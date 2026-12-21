@@ -5,17 +5,18 @@
 
 ## 何を作るか
 
-会話ごとに、いまどの工程にいるかと、PR がどの段階にあるかを決める機能である。完了と PR より前の工程は会話の AI が知らせ、PR と merge 済みはアプリが GitHub の PR を見て決める。完了は、AI が依頼された作業全体のゴールを達成したと確かめたときだけ知らせる。
+会話ごとに、いまどの工程にいるかと、PR がどの段階にあるかを決める機能である。完了と PR より前の工程は会話の AI が知らせ、PR と merge 済みはアプリが GitHub の PR を見て決める。完了の会話に開発者が入力すると、アプリが応答に戻す。完了は、AI が依頼された作業全体のゴールを達成したと確かめたときだけ知らせる。
 
 **使う人**: 開発者。一覧のカードと会話の画面で、工程と PR の段階を読む。工程を知らせるのは会話の AI で、PR を見るのはアプリである
 
 **流れ**:
 
 1. 開発者が設計や実装を頼む。設計を完了すると、実装は別の会話で進む。設計だけの依頼なら実装は始まらない
-2. AI は、工程が変わるたびにツールで知らせる。依頼された作業全体のゴールを達成したと確かめたら、完了を知らせる
+2. AI は、工程が変わるたびにツールで知らせる。依頼された作業全体のゴールを達成したと確かめたら、完了を知らせる。会話の worktree に未コミットの変更が残っていれば、アプリは完了を記録せずにツールの失敗を返す
 3. AI は PR を作ると、その URL をツールで知らせる。アプリは、知らされた PR と会話のブランチの PR の状態を GitHub で確かめる
 4. open の PR がある会話は PR の工程になる。会話の PR がすべて merge され、完了や設計完了の知らせが無く、merge より後に別の工程も知らせていなければ merge 済みになる。merge 済みは PR のカラムに残り、AI が完了を知らせると完了になる
 5. 一覧のカードが工程のカラムへ移る。PR と merge 済みのカードは PR のカラムに残り、PR の段階を出す
+6. 完了の会話に開発者が発言か回答を送ると、アプリは工程を応答に戻す。AI は、その作業の工程を知らせ直す
 
 **工程**:
 
@@ -36,6 +37,8 @@
 - merge されずに閉じた PR は数えない
 - PR がすべて merge されても、AI が完了を知らせるまでは完了にしない
 - 完了は、AI が依頼された作業全体のゴールを達成したと確かめて知らせたときだけにする。1 件の PR の merge だけでは知らせない
+- 会話の worktree に未コミットの変更が残っているあいだは、完了の知らせを受け付けない
+- 完了の会話に開発者の入力が届くと、工程を応答に戻す
 - アプリは工程を見て AI を始めることも止めることもしない。工程は表示と記録のためだけに使う
 - 工程が変わるたびに時刻を付けて記録し、あとから工程ごとの時間を数えられるようにする
 
@@ -43,7 +46,7 @@
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
-| AI が知らせる工程の記録 (`report_conversation_stage`、`complete_design`、開き直し) | 契約 | 状態機械: どの工程からどの工程へも知らせだけで移り、移れない組が無い。開き直しは工程を空にするだけで、移る先は応答の 1 つである |
+| AI が知らせる工程の記録 (`report_conversation_stage`、`complete_design`、開き直し、完了の会話への開発者の入力) | 契約 | 状態機械: どの工程からどの工程へも知らせだけで移り、移れない組が無い。完了の知らせを受け付けない条件は、知らせを記録する前の検査で、工程を増やさない。開き直しと完了の会話への開発者の入力は工程を応答に戻すだけで、移る先は応答の 1 つである |
 | AI が知らせる PR の記録 (`report_pull_request`) | 契約 | 状態機械: 結びつけを足すだけで、外す操作が無い |
 | PR の確認 (取得の契機、gh の呼び出し、保存) | シーケンス | 状態機械: PR の状態は GitHub が持ち、アプリは取得した値を写すだけである。取得は契機によらず同じ手順をたどる |
 | PR の段階と、会話の工程の決め方 | デシジョンテーブル | 状態機械: AI が知らせた工程と PR の集合から毎回決まり、自分では状態を持たない |
@@ -79,15 +82,41 @@
 | `done` | 完了 | 完了 | 依頼された作業全体のゴールを達成したことを確かめた |
 
 - 空と `reply` は、どちらも応答として扱う。比べるときは空を `reply` と読み替える
-- `done` は、依頼全体のゴールを達成したと AI が確かめたときに知らせる。1 件の PR が merge されただけや、作業の途中では知らせない。質問への回答だけの会話では知らせない。設計の完了は `complete_design` で知らせ、`done` は使わない
-- `done` のあとに同じ会話で別の作業を頼まれたら、AI はその作業の工程 (`design` や `implement` など) を知らせる。AI が完了の判断を間違えたときや、呼び忘れたときは、開発者が会話で指示して `done` を知らせさせる
+- `done` は、依頼全体のゴールを達成したと AI が確かめたときに知らせる。変更をコミットして依頼どおりに反映し、開発者の選択や確認を待つことが残っていないときである。1 件の PR が merge されただけのとき、作業の途中、案を出して開発者の選択を待っているときは知らせない。質問への回答だけの会話では知らせない。設計の完了は `complete_design` で知らせ、`done` は使わない
+- `done` のあとに同じ会話で別の作業を頼まれると、アプリが工程を応答に戻す (下の「完了の会話への開発者の入力」)。AI は、その作業の工程 (`design` や `implement` など) を知らせる。AI が完了を呼び忘れたときは、開発者が会話で指示して `done` を知らせさせる
 - `report_conversation_stage` と `report_pull_request` は、どちらも開発者に許可を確かめずに実行する (`features/conversation.md`「AI に渡すツール」)
 - `report_conversation_stage` と `report_pull_request` は、開発者が始めた会話 (`chat`) にだけ渡す。ツールの登録で会話の種類を `chat` に限る (`features/conversation.md`「会話の種類ごとに渡すツール」)
 - ツールの入力は `stage` (上の表の空以外の値) だけである。表に無い値は、ツールの失敗「工程は reply・design・design_review・implement・impl_review・done のどれかを指定してください」を返し、何も書かない
+- `done` を受けたら、ランナーは下の「完了の知らせの受け付け」の検査をしてから、「工程の書き込み」に進む。ほかの値は検査せずに「工程の書き込み」に進む
+
+#### 完了の知らせの受け付け
+
+会話の worktree に未コミットの変更が残っていれば、ランナーは `done` を記録せず、ツールの失敗を返す。
+
+- 検査するのは、会話が worktree で作業している (`conversations.worktree_id` が空でない) ときだけである。作業場所の切り替えでほかの会話と同じ worktree を使う会話も検査する。worktree に残る変更は、そこで進めている作業の反映漏れだからである
+- その作業ディレクトリ (`conversations.cwd`) で `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` を実行し、変更のあるパスを数える。数え方は閉じる前の確認と同じで、名前の変更とコピーは 1 件と数える (`features/conversation-lifecycle.md`「閉じる前の確認」)。`--no-optional-locks` は、同じ worktree で AI が動かす git の操作を index のロックで止めないために付ける
+- 数えるのは、変更・追加・削除したファイルと、git が追跡していないファイルである。`.gitignore` で無視したファイルは `git status` が出さないので数えない
+- 1 件以上あれば、ツールの失敗「作業場所に未コミットの変更が <件数> 件あるので、完了を記録しませんでした (例: <パス>)。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。」を返し、何も書かない。例のパスは先頭から 3 件までを `、` で区切って並べる
+- ツールの呼び出しを受けてから記録するまでに、開発者の入力 (下の「完了の会話への開発者の入力」) を記録することがある。ランナーは呼び出しを受けた時点の会話の記録の最後の `seq` を控え、書くトランザクションの中で、それより後に開発者の入力が無いことを確かめる。入力があれば記録せず、ツールの失敗「完了を確かめているあいだに開発者から新しい入力が届いたので、完了を記録しませんでした。その入力に応えてください。」を返す。検査に最大 10 秒かかるあいだに届いた依頼を、後から書いた完了で消さないためである
+- 0 件なら「工程の書き込み」に進む。受けた工程が保存した工程と同じかを比べるのは、この検査の後である。open の PR がある会話でも検査する
+- スレッドにはこのツールを渡さないので、スレッドが検査を受けることは無い。元の会話の worktree でスレッドが残した変更は、元の会話の検査で数える
+- `git` が失敗したとき (作業ディレクトリが無い、git のリポジトリでない、10 秒で終わらない、出力を読めない) は検査せずに記録する。変更の有無が分からないだけで完了を止めないためである。失敗はランナーのログに警告で残す
+- 開発者が変更を残したまま作業を終えると決めたときは、会話を閉じる。閉じた会話は工程によらず完了のカラムに出る (`features/inbox.md`「ボードのカラム」)
+
+決定: 会話の worktree に未コミットの変更が残っているあいだは、アプリが `done` を受け付けない
+理由: 完了は AI の判断だけで決まるので、指示を守らないモデルは作業の途中でも完了を知らせることがある。未コミットの変更は、作業が反映されていないことを会話の外から確かめられる数少ない印である。ツールの失敗で返せば、AI はその番の中で知らせ方を直せる
+採らなかった案: 指示文の条件を強めるだけにする (指示を守らないモデルで同じことが起きる)。完了を開発者の承認で確定させる (すべての会話で承認の操作と画面が増える)。push していないコミットも数える (squash merge の後は、merge 済みのコミットも push していないように見えるので、終わった会話の完了を止める)
+
+決定: 会話が worktree を使わず、プロジェクトの clone で作業しているときは検査しない
+理由: clone には開発者自身や別の会話の変更が残ることがあり、その会話と関係のない変更で完了を止めてしまう
+採らなかった案: どの会話も作業ディレクトリで検査する (clone の変更が片付くまで、clone で作業する会話を完了にできない)
+
+#### 工程の書き込み
+
 - ランナーは、受けた工程が保存してある工程 (`conversations.stage`) と同じで、会話の `closed_at` が空で、`stage_changed_at` より後に merge された PR が無ければ、何も書かずに「記録しました」を返す。同じ知らせで工程の経過を数え直さないためである。merge の後に同じ工程を知らせ直したときは時刻を書き直すので、会話の工程は merge 済みから知らせた工程に戻る (下の「会話の工程の決め方」)
 - 工程が違うか `closed_at` が入っていれば、`conversations.stage` と `conversations.stage_changed_at` (受けた時刻) を書き、「記録しました」を返す。同じトランザクションで下の「工程の移り変わりの記録」を行う。続けて、知らせ `conversation_parts` (`stage`) を出す (`features/runtime.md`「ランナーからの知らせ」)
 - 画面のサーバーは、この知らせを受けると `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
-- 保存した工程は、別の工程の報告か設計の完了まで保つ。番が始まっても終わっても、AI が止まっても変えない (BR-120)
+- 保存した工程は、別の工程の報告か設計の完了まで保つ。番が始まっても終わっても、AI が止まっても変えない (BR-120)。例外は、下の「完了の会話への開発者の入力」と開き直しである
 - 閉じても設計完了を含めて保存した工程は消さない。閉じた会話の工程の移り変わりを記録として残すためである。PR は閉じた後も読むので、閉じた後に merge された会話は、カードの段階の行が `merge 済み` に変わる
 - 開き直すとき、画面のサーバーは `closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前なら `stage` と `stage_changed_at` を空にする。開き直す経路のすべてで同じにする (`features/conversation-lifecycle.md`「開き直す (再開)」)。結びついた PR は外さない
 - ランナーが送信を受け付けてから画面のサーバーが開き直すまでに AI が知らせた工程は、`closed_at` より後の時刻で書かれるので消さない
@@ -96,6 +125,24 @@
 決定: 閉じた会話を開き直すと、AI が知らせた工程を応答に戻す
 理由: 閉じた時点で作業は一区切りついている。開き直すのは、多くが続きの相談のためである。実装の続きを頼めば、AI が実装を知らせ直す。PR は GitHub の状態なので、開き直しでは変えない
 採らなかった案: 閉じたときの工程を保つ (相談のつもりで開き直した会話が、実装のカラムに戻る)
+
+### 完了の会話への開発者の入力
+
+保存した工程が `done` の会話に開発者の入力が届くと、ランナーは工程を応答 (`reply`) に戻す。
+
+- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`) と、止まった AI の再開 (`resumed`) は数えない
+- 届く前の指示 (`queued`) は、予約した時点ではなく、会話の記録に書いた時点で数える。届ける前に取り消した指示は数えない
+- スレッドに送った入力は、閉じていない元の会話の工程を変えない。閉じた元の会話は、スレッドへの返信で開き直すので、開き直しで応答に戻る (`features/conversation-lifecycle.md`)
+- ランナーは入力を会話の記録に書いた後、`conversations.stage` が `done` のときだけ、`stage` を `reply` に、`stage_changed_at` を書いた時刻にする。`stage` は開き直しで画面のサーバーも書く列なので、`done` であることを条件にした更新にする (`features/runtime.md`「書くプロセスの分担」)。同じトランザクションで「工程の移り変わりの記録」を行い、知らせ `conversation_parts` (`stage`) を出す
+- 戻した後に AI が新しい作業を始めれば、その工程を知らせる。質問に答えただけで元のゴールが達成されたままなら、AI は番の終わりに `done` を知らせ直す (下の「AI への追加の指示」)。知らせ直さずに番を終えると、会話は要対応に指示待ちとして出る (`features/inbox.md`「一覧のセクション分け」)
+- 保存した工程が `done` 以外なら何もしない。設計完了 (`design_completed`) も対象にしない。設計完了は AI の知らせではなく、開発者が承認した設計の完了をアプリが受け付けて書く値だからである
+- open の PR がある会話では、会話の工程は PR のままである。保存した工程は応答になるので、その後に PR がすべて merge されると、AI が完了を知らせ直すまで merge 済みになる
+- 閉じた会話に送った入力も同じに扱う。開き直しは `closed_at` より後に書いた工程を消さないので、どちらの順で書いても工程は応答になる。設計完了の会話も、閉じてから送れば開き直しで応答に戻る。閉じていない設計完了の会話は、入力では戻らない
+- 開発者が入力を取り消しても、工程は完了に戻さない
+
+決定: 完了の会話に開発者の入力が届いたら、アプリが工程を応答に戻す
+理由: 完了の会話に開発者が依頼を送るのは、作業が残っているか、次の作業を頼むときである。AI が工程を知らせ直さないと、会話は完了のカラムに残り、作業中だと一覧から分からない。応答に戻しておけば、AI が知らせ直すまでのあいだも、作業中の会話として一覧に出る
+採らなかった案: 指示文で AI に知らせ直させるだけにする (知らせ忘れると完了のカラムに残る)。番の始まりで戻す (開発者の入力の無い再開でも完了が消える)
 
 ### AI が知らせる PR
 
@@ -233,8 +280,8 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 
 - 足すのは、AI の工程の知らせや設計完了を書いたとき、PR の行を足したとき、PR の確認で PR の値か `fetch_error` を書いたときである。書いた後に会話の工程を求め直し、最後に記録した工程と違えば、同じトランザクションで 1 行足す。記録がまだ無い会話では、応答と比べる
 - `seq` は、同じトランザクションの中で、その会話の行の最大値 + 1 (行が無ければ 1) とする
-- きっかけは、AI の工程の知らせと設計完了の確定が `report`、PR の行の追加と PR の確認が `pull_request`、開き直しが `reopen` である
-- 行は、会話の ID・求めた工程 (`reply` / `design` / `design_review` / `implement` / `impl_review` / `done` / `design_completed` / `pr` / `merged`)・時刻・きっかけ (`report` / `pull_request` / `reopen`) を持つ
+- きっかけは、AI の工程の知らせと設計完了の確定が `report`、PR の行の追加と PR の確認が `pull_request`、開き直しが `reopen`、完了の会話への開発者の入力が `input` である
+- 行は、会話の ID・求めた工程 (`reply` / `design` / `design_review` / `implement` / `impl_review` / `done` / `design_completed` / `pr` / `merged`)・時刻・きっかけ (`report` / `pull_request` / `reopen` / `input`) を持つ
 - 開き直しで保存した工程を空にしたときも、求め直して変わっていれば足す
 - この記録を読む画面と API は、本書では作らない
 
@@ -251,7 +298,9 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 - 設計書を書き始めるか、設計の相談を始めたら design、設計のレビューを始めたら design_review
 - ソースコードやテストを変え始めたら implement、変更のレビューを始めたら impl_review
 - 設計や実装をやめて、質問への回答や調査だけに戻ったら reply
-- 依頼された作業全体のゴールを達成したことを確かめたら done を知らせてください。複数の issue などを頼まれたときは、すべてが終わってから知らせてください。1 件の PR が merge されただけや、作業の途中では知らせないでください。質問への回答だけの会話では done を知らせないでください。設計の完了は mcp__mantra__complete_design で知らせてください。
+- 依頼された作業全体のゴールを達成したことを確かめたら done を知らせてください。変更をコミットして依頼どおりに反映し (PR の作成や merge など)、開発者の選択や確認を待つことが残っていないときだけです。複数の issue などを頼まれたときは、すべてが終わってから知らせてください。1 件の PR が merge されただけのとき、作業の途中、案を出して開発者の選択を待っているときは知らせないでください。質問への回答だけの会話では done を知らせないでください。設計の完了は mcp__mantra__complete_design で知らせてください。
+- 会話の worktree に未コミットの変更が残っていると、アプリは done を受け付けません。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。
+- done のあとに開発者から新しい入力が届くと、アプリは工程を応答に戻します。新しい作業を始めたら、その工程を知らせてください。質問に答えただけで、依頼された作業全体のゴールが達成されたままなら、番の終わりに done を知らせ直してください。
 - 工程が変わらないあいだは、知らせ直さないでください。作業の途中で寄り道の質問に答えるときも、工程は変えないでください。
 PR を作ったら、そのたびに URL を mcp__mantra__report_pull_request で知らせてください。PR からあとの工程は、アプリが GitHub で確かめます。PR がすべて merge されても、done を知らせるまでは PR のカラムに merge 済みで残ります。
 PR の URL が間違っていたら、その PR はアプリが数えません。開発者が正しい PR の URL を伝えて知らせてと言ったときは、mcp__mantra__report_pull_request で知らせてください。
@@ -261,29 +310,35 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 工程の値と分類、会話の工程の決め方 | ドメイン | `src/shared/activity/stage.ts` | 足す |
+| 工程の値と分類、記録のきっかけの値 (`input` を足す)、会話の工程の決め方 | ドメイン | `src/shared/activity/stage.ts` | 足す |
 | PR の段階の決め方と、検査の行から `checks` を決めること | ドメイン | `src/shared/pull-request/pr-stage.ts` | 作る |
-| `report_conversation_stage` の値の検査と記録 → conversations, conversation_stage_events | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
+| `report_conversation_stage` の値の検査、完了の知らせの受け付けの検査、記録 → conversations, conversation_stage_events | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
+| 完了を書くトランザクションの中で、控えた `seq` より後の開発者の入力を確かめる → conversations, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
+| 控えた `seq` より後の開発者の入力の有無を読む → conversation_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 足す |
+| 会話の worktree で `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` を実行し、閉じる前の確認と同じ数え方で、未コミットの変更の件数と先頭のパスを返す | アダプター | `src/runner/modules/conversation/adapter/worktree-changes.ts` | 作る |
+| `git status` の出力から変更のあるパスを読む (閉じる前の確認とランナーで共有する。`src/server/modules/conversation/domain/closing-summary.ts` の読み取りを移す) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 作る |
 | 追加の指示の文 | ドメイン | `src/runner/modules/conversation/domain/stage-instructions.ts` | 足す |
 | `report_pull_request` の URL の検査と結びつけ → conversation_pull_requests | アダプター (MCP) | `src/runner/modules/pull-request/adapter/pull-request-tool.ts` | 作る |
 | `gh pr view` と `gh pr list --head` の実行と応答の読み取り | アダプター | `src/runner/modules/pull-request/adapter/gh-pull-requests.ts` | 作る |
 | 取得の契機、重ねない制御、保存、工程の求め直し、知らせ → conversation_pull_requests, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 作る |
+| 完了の会話への開発者の入力で工程を応答に戻すことと、その記録 → conversations, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
 | 表の読み書き → conversation_pull_requests, conversation_stage_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 作る |
-| 番の終わりと起動と 60 秒ごとの契機、ツールの登録の配線 | 配線 | `src/runner/app.ts` | 足す |
+| 番の終わりと起動と 60 秒ごとの契機、開発者の入力を記録したときの契機、ツールの登録の配線 | 配線 | `src/runner/app.ts` | 足す |
 | 開き直しで工程を空にするときの記録 → conversations, conversation_stage_events | アダプター (Repository) | `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| 開発者の入力の記録の知らせ (`inputRecorded`) のうち、`user_message` (上の `origin`) と `answer` だけを完了の会話を戻す処理に渡し、`resumed` を除く | 配線 | `src/runner/app.ts` | 足す |
 | 表の定義と移行 | インフラ | `src/shared/db/schema.ts` | 足す |
 
 ## エッジケースの決定
 
 1. **空・最小データ**: PR も工程の知らせも無い会話の工程は応答である。PR が 1 件だけで一度も読めていなければ、工程は PR で、段階は確認中 (取得に失敗していれば読めない) である。`done` だけを知らせた PR の無い会話は完了である
 2. **上限・境界値**: 1 つの会話に結びつく PR の数に上限は設けない。`gh pr list --head` は 5 件までを読む。同じブランチに 6 件以上の PR が作られることは無いと見なす。`merged_at` と `stage_changed_at` が同じ時刻なら、`stage_changed_at` が merge より後に当たらない。完了か設計完了の知らせが無ければ merge 済みにする (「より後」に当たらない)
-3. **エラー時に利用者へ見えるもの**: `gh` が失敗したら前に読めた値を残す。一度も読めていない PR は、段階の文 `PR を読めません` で出る。失敗の理由の文は画面に出さない。`gh` の認証切れも同じに扱う
-4. **並行操作・二重実行**: 同じ PR の取得は重ねない。AI の工程の知らせと PR の値の書き込みが同時に来ても、どちらも書いた後に工程を求め直すので、最後に書いた側の求め直しが最新の値になる。記録の行は、最後に記録した工程と違うときだけ足す。open の PR があるあいだに `done` を知らせても、PR の工程のままにする
+3. **エラー時に利用者へ見えるもの**: `gh` が失敗したら前に読めた値を残す。一度も読めていない PR は、段階の文 `PR を読めません` で出る。失敗の理由の文は画面に出さない。`gh` の認証切れも同じに扱う。完了の知らせの受け付けで `git` が失敗したら、検査せずに完了を記録する
+4. **並行操作・二重実行**: 同じ PR の取得は重ねない。AI の工程の知らせと PR の値の書き込みが同時に来ても、どちらも書いた後に工程を求め直すので、最後に書いた側の求め直しが最新の値になる。記録の行は、最後に記録した工程と違うときだけ足す。open の PR があるあいだに `done` を知らせても、PR の工程のままにする。完了の検査のあいだに開発者の入力が届いたら、完了を記録しない (「完了の知らせの受け付け」)
 5. **再表示時の整合**: 一覧と会話の画面は、`inbox` と `conversation:<id>` の `changed` を受けて読み直す。開いていなかった画面は、開いたときに最新の値を読む
-6. **表示の寿命**: PR の段階の文は、次に読めた値で変わるまで残る。merge されずに閉じた PR と、GitHub に PR が無いと返された PR は、読めた時点で数えなくなる。`done` は、次に別の工程を知らせるか、会話を閉じて開き直すまで残る
-7. **送る前のデータ**: 該当なし (開発者が入力するものが無い)
-8. **状態の移り変わり**: 会話の工程は「会話の工程の決め方」の表で毎回求め、移れない組は無い。`done` のあとに別の工程を知らせると、その工程へ移る。open の PR があるあいだは、`done` を知らせていても PR の工程のままである。開き直しは `done` を含む保存した工程を空にし、PR は外さない
-9. **自動で進むこと**: アプリは 60 秒ごとと起動時に PR を読み直す。読んだ結果で AI を始めたり止めたりはしない。PR がすべて merge されても、アプリは完了にしない。完了は AI が `done` を知らせたときにだけ進む
+6. **表示の寿命**: PR の段階の文は、次に読めた値で変わるまで残る。merge されずに閉じた PR と、GitHub に PR が無いと返された PR は、読めた時点で数えなくなる。`done` は、次に別の工程を知らせるか、開発者の入力が届くか、会話を閉じて開き直すまで残る
+7. **送る前のデータ**: 届く前の指示は、会話の記録に書いた時点で開発者の入力として数え、完了を応答に戻す。届ける前に取り消した指示は数えない
+8. **状態の移り変わり**: 会話の工程は「会話の工程の決め方」の表で毎回求め、移れない組は無い。`done` のあとに別の工程を知らせると、その工程へ移る。open の PR があるあいだは、`done` を知らせていても PR の工程のままである。開き直しは `done` を含む保存した工程を空にし、PR は外さない。完了の会話に開発者の入力が届くと応答へ移る
+9. **自動で進むこと**: アプリは 60 秒ごとと起動時に PR を読み直す。読んだ結果で AI を始めたり止めたりはしない。PR がすべて merge されても、アプリは完了にしない。完了は AI が `done` を知らせたときにだけ進む。完了の会話に開発者の入力が届くと、アプリは工程を応答に戻すが、AI を始めたり止めたりはしない
 10. **端末と画面をまたぐこと**: 工程と PR の値はサーバーに 1 つだけ持ち、どの端末も同じ値を読む
 11. **並びと数え方**: 会話に PR が複数あるときは、段階の順がいちばん小さい PR を代表にし、同じ順なら番号の小さい PR を選ぶ。工程の経過は「会話の工程の決め方」の始まりから数える。完了の時刻は、閉じていない会話では `done` と `design_completed` は `stage_changed_at`、閉じた会話では `closed_at` とする
 12. **既存への波及**:
@@ -291,7 +346,8 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
     - 閉じていない会話で、PR がすべて merge 済みのものは、保存した工程が設計完了か、最後の merge より後に工程を知らせた会話を除き、この変更のあと `merge 済み` になる。完了のカラムから PR のカラム (AI が作業を終えていれば要対応の指示待ち) へ移る。最後の merge より後に知らせた工程があれば、その工程のカラムのままになる
     - 移った会話のデータは移行せず、開発者が会話で `done` を知らせるように指示する
     - `report_conversation_stage` の古い値 (`review`・`pr`・`ci`・`merge`) を知らせる AI は、ツールの失敗で新しい値を知る。`done` を知らない実行中の会話は、完了の知らせをしないまま `merge 済み` に残る
-    - 工程の値で要素や文言を探しているテスト (`src/shared/activity/stage.test.ts`、`src/shared/activity/stage.prop.test.ts`、`src/shared/activity/conversation-stage.test.ts`、`src/runner/modules/conversation/adapter/stage-tool.test.ts`、`src/server/modules/conversation/adapter/stage-reopen.integration.test.ts`、`src/server/modules/conversation/adapter/design-links.integration.test.ts`、`src/runner/modules/pull-request/watch-pull-requests.integration.test.ts`、`src/server/modules/inbox/` の下のテスト) は、新しい値に合わせて直す。`design-links.integration.test.ts` は、設計完了のあとに PR が merge されても `design_completed` のままになる期待値に直す。E2E (`e2e/conversation-stage.spec.ts`) と UI スケッチ (`docs/design/UI_SKETCH.html`) も、完了の知らせで完了のカラムへ移る流れに直す
+    - 完了の知らせの受け付けの検査と、開発者の入力で応答に戻す決まりは、変更の後に届いた知らせと入力にだけ効く。変更の前に完了になった会話は移行しない。未コミットの変更が残る完了の会話も完了のまま残り、開発者が入力を送ると応答に戻る
+    - 工程の値で要素や文言を探しているテスト (`src/shared/activity/stage.test.ts`、`src/shared/activity/stage.prop.test.ts`、`src/shared/activity/conversation-stage.test.ts`、`src/runner/modules/conversation/adapter/stage-tool.test.ts`、`src/server/modules/conversation/adapter/stage-reopen.integration.test.ts`、`src/server/modules/conversation/adapter/design-links.integration.test.ts`、`src/runner/modules/pull-request/watch-pull-requests.integration.test.ts`、`src/server/modules/inbox/` の下のテスト) は、新しい値に合わせて直す。`git status` の出力の読み取りを移すので、それを確かめる `src/server/modules/conversation/domain/closing-summary.test.ts` と `closing-summary.prop.test.ts` も、移した先に合わせて直す。`design-links.integration.test.ts` は、設計完了のあとに PR が merge されても `design_completed` のままになる期待値に直す。E2E (`e2e/conversation-stage.spec.ts`) と UI スケッチ (`docs/design/UI_SKETCH.html`) も、完了の知らせで完了のカラムへ移る流れに直す
 
 ## テスト方針
 
@@ -309,8 +365,17 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 | （US-093）PR がすべて merge された後に AI が工程を知らせると、その工程に戻る | 単体 |
 | （US-093）完了の後に AI が別の工程を知らせると、その工程に戻る | 単体 |
 | （US-093）工程が変わるたびに、工程と時刻ときっかけが記録される | 結合 |
+| （US-093）会話の worktree に未コミットの変更が残っているあいだに AI が完了を知らせると、ツールの失敗が返り、会話の工程は変わらない | 結合 |
+| （US-093）会話が worktree を使わずプロジェクトの clone で作業しているときは、未コミットの変更があっても、AI の完了の知らせが記録される | 結合 |
+| （US-093）未コミットの変更を数える git が失敗したときは、AI の完了の知らせが記録される | 結合 |
+| （US-093）完了の会話に開発者が発言か質問への回答を送ると、会話の工程が応答に戻る | 結合 |
+| （US-093）PR が無いか、PR がすべて merge 済みの完了の会話に開発者が発言を送ると、カードが完了のカラムから出る | 結合 |
+| （US-093）完了の会話で、止まった AI を再開したときと、アプリが発言を送ったときは、会話の工程は完了のままである | 結合 |
+| （US-093）完了を確かめているあいだに開発者の入力が届くと、AI の完了の知らせは記録されない | 結合 |
 
 - 結合は本物の SQLite と `gh` の偽物で確かめる。60 秒ごとの契機は時計を差し替えて進める
+- 完了の知らせの受け付けは、一時ディレクトリに作った本物の git のリポジトリを会話の worktree にして確かめる
+- 追加の指示の文はテストで固定しない。AI がその文に従うかはモデルにより、アプリのテストでは確かめられないためである。指示文を渡すこと自体は既存の「AI の実行の設定」のテストが確かめる
 - E2E は、`gh` の偽物が返す PR を open から merged に替えただけでは完了のカラムへ移らず、AI が完了を知らせると完了のカラムへ移ることを確かめる
 
 E2E 対象動線: （US-093）AI が依頼された作業のゴールを達成して完了を知らせると、会話の工程が完了になり、カードが完了のカラムへ移る

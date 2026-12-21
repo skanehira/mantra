@@ -116,7 +116,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときと作業場所を切り替えたときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
-| `conversations` の `stage`、`stage_changed_at` | ランナー | AI がアプリのツールで知らせる (`features/conversation-stage.md`「AI が知らせる工程」)。開き直すときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
+| `conversations` の `stage`、`stage_changed_at` | ランナー | AI がアプリのツールで知らせる (`features/conversation-stage.md`「AI が知らせる工程」)。完了の会話に開発者の入力が届くと、ランナーが `done` を条件に応答へ戻す。開き直すときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
