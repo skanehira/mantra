@@ -5,7 +5,7 @@
   "mutate": ["src/**/*.{ts,tsx}", "!src/**/*.test.{ts,tsx}", "!src/test/**", "!src/**/*.d.ts"],
   "reporters": ["clear-text", "progress", "html"],
   "coverageAnalysis": "perTest",
-  "ignorePatterns": ["src/runner/dev.test.ts"],
+  "ignorePatterns": ["src/runner/dev.test.ts", ".claude", ".dsh"],
   "tempDirName": ".stryker-tmp",
   "tsconfigFile": "stryker-skip-tsconfig.json"
 }
