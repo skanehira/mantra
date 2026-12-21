@@ -208,7 +208,13 @@ export type AgentOutput =
       parentToolUseId: string | null;
       usage?: TokenUsage;
     }
-  | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null }
+  | {
+      kind: "assistant_text";
+      uuid: string;
+      text: string;
+      parentToolUseId: string | null;
+      apiError?: true;
+    }
   | { kind: "context_usage"; model: string; tokens: number | null }
   | { kind: "effort"; level: string | null }
   | ({ kind: "usage_windows" } & ObservedUsageWindows)

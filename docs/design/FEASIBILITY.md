@@ -1000,6 +1000,15 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - Claude Code 2.1.353 に、Ollama Cloud と同じ実行専用の変数を Fireworks の値で渡した。`--model deepseek-v4p1-flash-1214-ultrafast --effort max` で Bash を呼ぶ指示が成功した。`modelUsage` の `contextWindow` は 1,000,000 で、Fireworks のカタログの `context_length` は 1,048,576 だった。
 - 同じ設定で stdio の MCP サーバーを渡すと、AI は `ToolSearch` で探してから MCP のツールを呼び、結果を使った。`ENABLE_TOOL_SEARCH=true` の有無で結果は変わらなかった。
 - Anthropic の Haiku で始めたセッションを Fireworks で再開し、前の発言を答えた。逆に、Fireworks で思考の記録を含む番を終えたセッションを Haiku で再開し、前の発言を答えた。
+- Fireworks の Anthropic 互換 API は、ツールの `input_schema` に `items` が配列のタプル形式の JSON Schema を含むと 400 `invalid_request_error` を返した。メッセージは「Invalid request. Check the request parameters.」である。
+- `items` を 1 つのスキーマにした配列は通った。`done` の形は `{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}` である。
+- この `done` の形を含む要求は HTTP 200 だった。
+- 実際の会話の Claude Code 2.1.332 のセッション記録では、`deepseek-v4p1-flash-1214-ultrafast` への要求が 400 `invalid_request_error` を返した。
+- そのあと `model_fallback` (`trigger` は `last_resort`) で `claude-opus-4-8` に移っていた。Fireworks はこのモデルを「FireRouter needs an Anthropic credential to serve 'claude-opus-4-8'」の 400 で断った。
+- 常に 400 `invalid_request_error` を返す模擬サーバーに Claude Code 2.1.332 をつなぐと、`claude-opus-4-8` への要求が届いた。
+- 環境変数 `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡すと、この模擬サーバーに `claude-opus-4-8` への要求は届かなかった。
+- `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡しても、Claude Code は合成の assistant メッセージで「API Error: 400 …」の本文を出力した。このメッセージは `message.model` が `<synthetic>`、`is_api_error_message` が真である。
+- mantra はクラウドの実行でこのメッセージを会話に表示せず、失敗の文に置き換える。
 - 検証日: 2026-12-21
 
 ### agent-sdk-resume-notice — verified (confidence 0.8)

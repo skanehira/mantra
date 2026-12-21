@@ -612,6 +612,10 @@ export class ClaudeAgentSdk implements AgentPort {
               }
               for (const mapped of outputs) {
                 if (cloudModel && mapped.kind === "rate_limit") continue;
+                if (cloudModel && mapped.kind === "assistant_text" && mapped.apiError) {
+                  yield { kind: "assistant_error", error: sanitize(mapped.text) };
+                  continue;
+                }
                 const output: AgentOutput =
                   mapped.kind === "init"
                     ? {

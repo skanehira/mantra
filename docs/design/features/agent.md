@@ -138,7 +138,7 @@ Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Co
 1. ランナーの環境変数 `OLLAMA_API_KEY` が未設定か空なら処理を始めない。設定画面では Ollama Cloud を選べないようにし、「Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。」と表示する。保存済みの値は残し、デフォルトへの変更は妨げない。
 2. Claude Code の実行用に環境を複製し、別の認証、接続先、クラウドの選択、モデルや effort を指定する環境変数を引き継がない。親の環境、設定ファイル、Codex と他の会話には書き込まない。選択モデルは `options.model` に渡す。
 3. 次の表の値をその実行の `options.env` に渡す。子プロセスの起動処理で失わない。設定ファイルの読み込み自体は止めず、指示、許可、スキル、MCP とハーネスを保つ。単発生成は従来どおりツールを渡さない。
-4. 失敗は対象の会話か単発処理だけに返す。認証、モデル名、ツール非対応や時間切れを区別し、キーや上流の応答本文を表示しない。デフォルトや別モデルへの自動切り替えは行わない。
+4. 失敗は対象の会話か単発処理だけに返す。認証、モデル名、ツール非対応や時間切れを区別し、キーや上流の応答本文を表示しない。Claude Code が API エラーの本文を assistant メッセージとして流しても、会話には表示せず、接続先ごとの失敗の文に置き換える。デフォルトや別モデルへの自動切り替えは行わない。
 
 | 実行専用の変数 | 値 |
 | --- | --- |
@@ -146,6 +146,7 @@ Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Co
 | `ANTHROPIC_AUTH_TOKEN` | `OLLAMA_API_KEY` の値。Bearer 認証だけに使う |
 | `ANTHROPIC_API_KEY` | 空文字。Anthropic のキーを送らない |
 | `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` | `1`。[Claude Code の接続設定](https://code.claude.com/docs/en/env-vars)による上書きを防ぐ |
+| `CLAUDE_CODE_NO_MODEL_FALLBACK` | `1`。Claude Code のモデルの自動切り替えを止める |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` | 選んだモデル。子や補助呼び出しが Claude 用の別名を送らないようにする |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | `1`。[子のモデルの固定](https://code.claude.com/docs/en/sub-agents)を有効にし、子の定義や起動時のモデル指定よりも選択モデルを優先する |
 
@@ -188,6 +189,8 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 | `ANTHROPIC_BASE_URL` (替える) | `https://api.fireworks.ai/inference` |
 | `ANTHROPIC_AUTH_TOKEN` (替える) | `FIREWORKS_API_KEY` の値。Bearer 認証だけに使う |
 | `ENABLE_TOOL_SEARCH` (足す) | `true`。Fireworks の手順書は、`ANTHROPIC_BASE_URL` が Anthropic 以外だと Claude Code が MCP のツール検索を止めるとして、この値を指定している。版によっては渡さなくてもツール検索が動く (FEASIBILITY.md「Claude Code の Fireworks 用の接続設定」) が、版が変わっても動くよう手順書どおりに渡す |
+
+アプリのツールの入力の形に、タプル形式の JSON Schema (`items` が配列) を使わない。Fireworks の Anthropic 互換 API は、その形のツールを含む要求を 400 で断るためである。固定長の配列は、`items` を 1 つのスキーマにし、`minItems` と `maxItems` で長さを決める (FEASIBILITY.md「Claude Code の Fireworks 用の接続設定」)。
 
 | 失敗 | 会話や単発処理に返す文 |
 | --- | --- |

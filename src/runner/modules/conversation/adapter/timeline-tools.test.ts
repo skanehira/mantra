@@ -34,4 +34,12 @@ describe("計画ツールの分類の検査", () => {
     );
     expect(result).toEqual({ isError: false, text: "計画の操作を受け付けました" });
   });
+
+  it("done は数の 2 つの配列だけを受け付ける", async () => {
+    const call = (done: unknown) =>
+      writeTool().handler({ ops: [{ op: "update", id: "a", done }] }, context);
+    expect(await call([1, 2])).toEqual({ isError: false, text: "計画の操作を受け付けました" });
+    expect((await call([1])).isError).toBe(true);
+    expect((await call([1, 2, 3])).isError).toBe(true);
+  });
 });

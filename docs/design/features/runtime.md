@@ -473,6 +473,8 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `canUseTool` のほかのツール | Port の `onPermission` | `permission_request` |
 | 上のどれでもない `type` | 出さない | 書かない |
 
+API エラーの合成メッセージ (`is_api_error_message` が真の `assistant` の `text`) は、`assistant_text` に `apiError: true` を付ける。Ollama Cloud と Fireworks の実行では、これを記録せず、接続先の失敗の文にサニタイズした `assistant_error` として扱う。
+
 - SDK のメッセージの流れには、開発者の指示は出てこない。ランナーは指示を送る直前に `user_message` を自分で書く
 - `sdk_uuid` は SDK の `uuid` に、ブロックの種類と 0 始まりの番号を付けて作る (例: `<uuid>:text:0`)。1 件の SDK メッセージに複数のブロックが入るためである。同じ識別子の 2 件目は書かない。差分は、ツールの結果の識別子に `:diff` を付ける
 - `parent_tool_use_id` がある発言・ツール・結果・差分は、サブエージェントのものである。同じ種類で保存し、`parent_tool_use_id` で親のツールの実行に結びつける。結果と差分では、`parent_tool_use_id` が無いとき (会話の AI のツール) は項目ごと省く
@@ -1075,7 +1077,7 @@ type AgentOutput =
   | { kind: "message_start"; parentToolUseId: string | null; messageId?: string; model?: string | null }
   | { kind: "output_chars"; characters: number; parentToolUseId: string | null }
   | { kind: "message_usage"; outputTokens: number; parentToolUseId: string | null; usage?: TokenUsage } // 1 つのメッセージの中の累計
-  | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null }
+  | { kind: "assistant_text"; uuid: string; text: string; parentToolUseId: string | null; apiError?: true } // apiError は API エラーの合成メッセージ
   | { kind: "context_usage"; model: string; tokens: number | null } // 主の発言の入力・キャッシュの作成・キャッシュの読み取りの和
   | { kind: "effort"; level: string | null } // Stop のフックの入力
   | { kind: "usage_windows"; fiveHour: UsageWindowAnswer; sevenDay: UsageWindowAnswer } // Codex の通知から得た窓
