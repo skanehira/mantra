@@ -249,7 +249,7 @@ type ColumnDef = {
 - 札 (`speaker`) の行から、次の札か `separator`・`heading`・`section`・`row`・`note`・`queued` の行の手前までを、同じ発言者の帯とする。会話で AI の札を置く位置は `features/conversation.md`「会話に並べる行」に従う
 - あなたの発言の行は、地の色を raised にし、左に 3px の accent の帯を引く。右の余白は 16px で、発言の最初と最後の行の右の角を 8px 丸める
 - あなたの帯の右下の角は、発言の最後に見えるものの下で丸める。発言が折りたたみの節の終了行で終わるときは、閉じた節では見出しの行を、開いた節では終了行のすぐ上の行を最後に見える行とする。すぐ上の行も節の終了行なら、その節に同じ決まりを当てる
-- 最後に見える行の下に Mermaid の図か Markdown の画像の並びが出るなら、右下の角はその図か並びの下で丸め、その行では丸めない。図や並びの後に本文か送った画像が続くときは、図や並びの角を丸めない (送った画像の並びの角は `features/conversation.md`「送った画像」)
+- 最後に見える行の下に Mermaid の図か、スマホの Markdown の画像の並びが出るなら、右下の角はその図か並びの下で丸め、その行では丸めない。図や並びの後に本文か送った画像が続くときは、図や並びの角を丸めない (送った画像の並びの角は `features/conversation.md`「送った画像」)
 - あなたの発言の中のコードの囲み (`features/files.md`「見出しとコードの見た目」で ground の地の箱にする範囲。コードの行と、囲みの記号の行) は、箱の地の色を ground にする。帯の raised より優先し、左の accent の帯と角の丸めは残す。カーソルの行は、あなたの発言の中のほかのカーソルの行と同じく line の地にする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の箱として見分けられる
 - AI の発言の行は、左に 3px の帯 (ink を 28% にした色) を引く
 - 発言の行の左の余白は 12px、外の左の余白は 8px とする
@@ -370,7 +370,7 @@ type BufferProps = {
 - 複数行にまたがる選択や画面上で折り返す選択も、文字の範囲に沿って表示する。端の行では、選択の外にある文字の地を保つ
 - 発言の帯や追加・削除の行では、選ばれた文字の地を選択色で描く。選択の外には、発言や差分の元の色を出す
 - カーソルが空白にあるか、表示する文字が無い位置にあるときは、空白の 1 マスにブロックを出す
-- Markdown の印 (リストとタスクの印、画像の「[画像: <代わりの文>]」) の上では、画面に出ている印に重ねて、印の全体を覆うブロックを出す (`features/files.md`「隠した記号とカーソル」)
+- Markdown のリストの印 (番号・箇条書き) の上では、画面に出ている印に重ねて、印の全体を覆うブロックを出す。画像とチェックボックスの上では、覆わずに左の端に縦の棒を出す (`features/files.md`「隠した記号とカーソル」)
 - メニューの行には、ブロックカーソルを出さず、ボタンの地と輪郭で示す (「メニューの行」)
 - 画像の行にも、ブロックカーソルを出さず、選んだ画像の枠で示す (`features/conversation.md`「画像の並び」)
 - 選択の計算には CodeMirror Vim の範囲を使う。表示とコピーで同じ文字を扱う
@@ -437,11 +437,13 @@ type BufferProps = {
 
 **Markdown の行を部品で描く**:
 
-- かたまりの文字を `@lezer/markdown` で読み、構文木から React の要素を作る。見出し・強調・リスト・引用・表・コードの囲み・横線・リンクの見た目は、`features/files.md`「ファイルの表示」の整えた表示に合わせる
-- `features/markdown-fold.md`「折りたたむ範囲の判定」に合うタグは見出しと本文に分ける。表のセル内では `features/files.md`「表の出し方」に従って改行する。ほかの HTML はタグも含めて文字のまま出す。`dangerouslySetInnerHTML` は使わない。AI の出力に入った HTML をページで動かさないためである
+- かたまりの文字を `@lezer/markdown` で読み、構文木から React の要素を作る。見出し・強調・リスト・引用・表・コードの囲み・横線・リンク・余白・画像・HTML・文字参照・絵文字の見た目は、`features/files.md`「ファイルの表示」の整えた表示に合わせる
+- ブロックの間の余白は `features/files.md`「ブロックの間の余白」に従い、ブロックの要素に margin を当てる。`flex` の `gap` は使わない。余白の em は本文の大きさを基準にし、見出しの font-size を基準にしない。本文の大きさを CSS の変数に置き、`calc` で計算する
+- `features/markdown-fold.md`「折りたたむ範囲の判定」に合うタグは見出しと本文に分ける。表のセル内では `features/files.md`「表の出し方」に従って改行する
+- HTML は `features/files.md`「HTML と文字参照」に従い、許可したタグと属性だけを React の要素として描く。表に無いタグは文字のまま出す。`dangerouslySetInnerHTML` は使わない。AI の出力に入った HTML をページで動かさないためである
+- 文字参照は文字にし、絵文字のショートコードは絵文字にする (`features/files.md`「HTML と文字参照」「絵文字のショートコード」)
 - `mermaid` のコードの囲みは、`features/files.md`「Mermaid の図」に従って図にする。閉じた囲みはコードを出さずに図だけを出す
-- 画像の記法は、`features/files.md`「画像の出し方」に従って出す。文の中では「[画像: <代わりの文>]」の文字に変え、画像を含む段落の下に画像の並びを出す。表のセルの中の画像は、セルの中に出す
-- 「[画像: <代わりの文>]」は、バッファのウィンドウの Markdown (`features/files.md`「ファイルの表示」) と同じ文にする。例: `![設計の画面](docs/screen.png)` は「[画像: 設計の画面]」になる
+- 画像は、`features/files.md`「画像の出し方」に従い、画像の記法の位置に画像を出す。段落の下の並びは出さない。表のセルの中の画像は、セルの中に出す
 - 部品のウィンドウではリンクを押しても開かない。`yy` で段落の原文をコピーできる。文字の上にカーソルを置ける画面の操作は `features/files.md`「Web リンクを開く」に従う
 - 番号付きのリストの番号は、`features/files.md`「リストと引用と横線の出し方」に従う。例: `3. 保存する` だけのかたまりは「3.」から始まる
 
@@ -1545,8 +1547,8 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 地と文字の色 | ground #f4f5f7、surface #ffffff、raised #eceef2、line #e1e4ea、ink #1a1d24、muted #646c7c |
 | 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9 |
 | 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
-| 文字の大きさ | 12 / 13 / 14 / 15px だけを使う。例外は Markdown の整えた表示で、`features/files.md`「見出しとコードの見た目」「表の出し方」「リストと引用と横線の出し方」に従う (本文の大きさを基準にした em と % と、見出しの大きさ) |
-| 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px と Markdown の整えた表示の寸法 (`features/files.md`「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
+| 文字の大きさ | 12 / 13 / 14 / 15px だけを使う。例外は Markdown の整えた表示で、`features/files.md`「見出しとコードの見た目」「表の出し方」「リストと引用と横線の出し方」「HTML と文字参照」に従う (本文の大きさを基準にした em と % と、見出しの大きさ) |
+| 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px と Markdown の整えた表示の寸法 (`features/files.md`「ブロックの間の余白」「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
 | 行の高さ | 「ウィンドウの構成と移動」の表のとおり。例外は Markdown の整えた表示の見出しとコードの囲み (`features/files.md`「見出しとコードの見た目」) と表の区切りの行 (`features/files.md`「表の出し方」) |
 | 角 | 外枠 12px、入力欄と左のツリーの全文のカード 8px、行とボタン 6px。サブエージェント一覧とコマンド一覧の行は角を丸めない。Markdown のインラインコードとコードの囲みは 6px (`features/files.md`「見出しとコードの見た目」) |
 | 影 | 入力欄・通知の領域・左のツリーの全文のカードの float の 1 段だけ |
@@ -1579,7 +1581,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 部品のウィンドウの移動先の計算 (置ける行の単位、`j`・`k` の回数とボタンの並びを 1 行と数えること、並びの中の `h`・`l`、`gg`・`G`・`<数>G`、`Ctrl+d` などの移動先、`{ }`、検索の一致) | UI (土台) | `src/front/items/motions.ts` | 作る |
 | 値の欄の描画 (文字の欄、選択肢と複数の選択肢、切り替え) | UI | `src/front/items/FieldRow.tsx` | 作る |
 | 値の欄の値の読み取り (全角の数字を半角に直す、範囲と整数の判定、空の判定) | UI (土台) | `src/front/items/field-value.ts` | 作る |
-| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法を「[画像: <代わりの文>]」で出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
+| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法の位置に画像を出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
 | 行を受け取ってウィンドウを描く包み。`ListingBuffer` と `LifecycleBuffer` は、指定で `ItemWindow` と `Buffer` のどちらかを描く。`SettingsBuffer` はヘルプとバックアップの一覧を `ItemWindow` で描く。`ListingBuffer` は、開く位置の指定 (`initialPosition`) を `ItemWindow` の側にも渡す。`ItemWindow` はこの指定を、開いたときに 1 回だけ、覚えた位置より先に使う (ストックの一覧から引用した行へ移るため)。表示を取り直すたびには当て直さない。`FileBuffer` はバッファの画面 (ファイル、スレッド) だけの包みにし、ほかの部品のウィンドウの画面は `ItemWindow` を直接使う | UI | `src/front/components/listing-buffer.tsx`、`src/front/components/lifecycle/LifecycleBuffer.tsx`、`src/front/components/settings/SettingsBuffer.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |
@@ -1608,7 +1610,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
 | あなたの発言の帯の中のコードの囲みの箱の地を ground にする (囲みの記号の行も含む。帯の地より優先し、カーソルの行は line のまま) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
-| あなたの帯の右下の角を、発言の最後に見える行か、その下の図か Markdown の画像の並びで丸める (Markdown のかたまりが帯の最後の行で終わるかを求め、折りたたみで隠れる行を除いて最後に見える行を決める。その行に角の class を付け、行の下の図か並びにも角の class を付けたときは、その行に角を外す class を付ける) | UI (土台) | `src/front/buffer/markdown.ts`、`src/front/buffer/band.ts`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-mermaid.ts`、`src/front/lib/files/markdown-images.ts` | 足す |
+| あなたの帯の右下の角を、発言の最後に見える行か、その下の図で丸める (Markdown のかたまりが帯の最後の行で終わるかを求め、折りたたみで隠れる行を除いて最後に見える行を決める。その行に角の class を付け、行の下の図にも角の class を付けたときは、その行に角を外す class を付ける) | UI (土台) | `src/front/buffer/markdown.ts`、`src/front/buffer/band.ts`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-mermaid.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |
 | ヘルプの行の生成。設定と左のツリーの操作、補完に使える場所とターミナルの Normal モードのキーを示す | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 今の割り当ての Vim への当て直し (`lines` の合わない行で組み込みの動きへ渡すことを含む) と、モードの変更を画面に伝える処理 | UI (土台) | `src/front/buffer/keymap/apply-vim.ts` | 足す |
@@ -1708,7 +1710,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 部品のウィンドウで V で 3 行を選んで y を押すと、3 行の文字が改行でつながってクリップボードに書かれる | 単体 |
 | 部品のウィンドウのメニューの行の外で h・w・$ を押してもカーソルの行は変わらず、ファイルツリーのフォルダの行では l / h でフォルダが開き / 閉じる | 単体 |
 | 1 万行の部品のウィンドウでは、画面に置く行の部品が、見えている範囲と前後 100 行に限られる | 単体 |
-| 部品のウィンドウの Markdown では、折りたたみと表のセル内の改行に使うタグだけを解釈し、ほかの HTML タグは文字のまま出す | 単体 |
+| 部品のウィンドウの Markdown では、許可したタグと属性だけを描画し、表に無いタグは文字のまま出す | 単体 |
 | 部品のウィンドウの Markdown のかたまりで、`3.` から始まる番号付きのリストは「3.」から数える | 単体 |
 | 折りたたみの区切りごとに文を段落に分けると、囲みの外の空行でかたまりが変わり、コード例の空行とタグは残る | 単体 |
 | 設定の数の欄で Ctrl+a を 3 回続けて押すと、値が 3 増えて出て、最後に押してから 500 ミリ秒後に保存が 1 回だけ呼ばれる。max の値では増えない | 単体 |

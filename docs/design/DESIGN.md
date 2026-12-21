@@ -804,6 +804,11 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - SWR 2.5.1 の既定のフォーカスの検知は、受け取ったイベントを `setTimeout` の待ち時間の引数に渡す。jsdom のテストで `window` に `focus` を送ると、Node が `TimeoutNaNWarning` を出す。テストでフォーカスによる読み直しを起こすときは、`SWRConfig` に `initFocus` を渡し、受け取った関数を呼ぶ
 - `@lezer/markdown` は `</details>` の次に空行がないと、続く本文も HTML ブロックに含める。原文からリンクを探すときは、解析用の文で折りたたみの開始行・見出し行・終了行をそれぞれ同じ長さの空白に置き換える。これで原文の行と桁を保てる (`features/markdown-fold.md`「折りたたむ範囲の判定」)
 - `@lezer/markdown` の GitHub Flavored Markdown (GFM) 拡張は、`www.example.com/p。![図](a.png)` の画像まで 1 つの URL として読む。Web リンクを開ける画面では、自動リンクの判定より先に原文で URL の範囲を決める。強調と取り消し線の記号は、自動リンクを無効にした構文木で対を確かめる。URL の範囲を反映した構文木を本文の装飾と画像の一覧で共有する (`features/files.md`「Web リンクを開く」)
+- PC のバッファと部品のウィンドウの Markdown の見出しの太さは GitHub と同じ 600 を指定する。このアプリの Zen Kaku Gothic New は 400・500・700 のウェイトだけを持つので、画面では 700 のウェイトで描かれる (`features/files.md`「見出しとコードの見た目」)
+- PC のバッファと部品のウィンドウの Markdown の絵文字のショートコードの名前の一覧は、gemoji の aliases を同梱する。GitHub の一覧が変わっても、同梱した一覧を更新するまで変わらない (`features/files.md`「絵文字のショートコード」)
+- PC のバッファと部品のウィンドウの Markdown の文字参照の名前は、ブラウザの HTML の解釈で文字にする。名前の一覧をアプリに持たない。テストの jsdom も同じ解釈を使う (`features/files.md`「HTML と文字参照」)
+- PC のバッファの Markdown のブロックの間の余白は、行の間の block widget で入れる。空行の行は高さ 0 にし、選択がかかる行だけ通常の高さにする。カーソルを置いても高さ 0 のままである (`features/files.md`「ブロックの間の余白」)
+- GitHub の見出しにマウスを重ねると出るアンカーリンクは描かない。このアプリの Markdown の表示には、見出しへのリンクを作る機能が無い (`features/files.md`「見出しとコードの見た目」)
 - CodeMirror のエディターの状態は、開くときに 1 度だけ作る。追記と行の書き換えは transaction の dispatch で行い、状態を作り直さない。読み取り専用は、追記用の印が付いた transaction だけを通す形で作る (PoC `codemirror-vim-buffer`)
 - CodeMirror は文書に取り付けたテーマの CSS を保持する。静的なテーマは、種類ごとに同じ拡張を再利用する
 - CodeMirror の更新中は、表示位置などのレイアウトを読み取れない。Vim のイベントに反応して表示位置を読む処理は、更新が終わってから呼ぶ

@@ -517,14 +517,14 @@ const TOOL_RESULTS = mk([
   ["ai", "AI"],
   ["text", "テストはすべて通りました。Issue #42 は承認待ちです。"],
 ]);
-/* AI の発言に Markdown の画像の記法がある会話。画像の行は「[画像: <代わりの文>]」の文字で出す */
+/* AI の発言に Markdown の画像の記法がある会話。画像は記法の位置に出し、読み込めない画像は代わりの文を出す */
 const MD_IMAGES = mk([
   ["you", "あなた"],
   ["text", "差し戻しの指摘に沿って、予約の一覧の画面を撮り直して報告して。"],
   ["ai", "AI"],
   ["text", "予約の一覧の画面を撮り、設計レビューに報告しました。"],
   ["text", "変更後: 予約の一覧の上に、空き枠の検索の欄が出ます。"],
-  ["text", "[画像: 変更後 (予約の一覧)] [画像: 変更前]", { mdImage: true }],
+  ["text", "![変更後 (予約の一覧)](shot.png) ![変更前](missing.png)", { mdImage: true }],
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
 /* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
@@ -850,9 +850,10 @@ const mdInline = (t) => t.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((x, n) => x.start
   : x.startsWith("**") ? <strong key={n}>{x.slice(2, -2)}</strong> : x);
 const mdLines = (text, change) => text.split(/\n\s*\n/).filter((b) => b.trim()).map((b) => {
   const rows = b.split("\n"), items = rows.filter((r) => r.startsWith("- "));
-  const node = <div className="flex flex-col gap-1 py-0.5">{rows.filter((r) => !r.startsWith("- ")).map((r, n) => r.startsWith("## ")
-    ? <div key={n} className="text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]">{mdInline(r.slice(3))}</div> : <p key={n} className="whitespace-pre-wrap">{mdInline(r)}</p>)}
-    {items.length > 0 && <ul className="md-part-list">{items.map((r, n) => <li key={n}>{mdInline(r.slice(2))}</li>)}</ul>}</div>;
+  /* 余白は本文の大きさ (--md-em、既定 13px。主のウィンドウは 14px) を基準にする。見出しの font-size を基準にしない */
+  const node = <div>{rows.filter((r) => !r.startsWith("- ")).map((r, n) => r.startsWith("## ")
+    ? <div key={n} className="text-[1.5em] leading-[1.25] font-semibold border-b border-line pb-[0.3em] mt-[calc(1.5*var(--md-em,13px))] mb-[calc(1*var(--md-em,13px))] first:mt-0 last:mb-0">{mdInline(r.slice(3))}</div> : <p key={n} className="whitespace-pre-wrap mb-[calc(1*var(--md-em,13px))] last:mb-0">{mdInline(r)}</p>)}
+    {items.length > 0 && <ul className="md-part-list mb-[calc(1*var(--md-em,13px))] last:mb-0">{items.map((r, n) => <li key={n}>{mdInline(r.slice(2))}</li>)}</ul>}</div>;
   return { k: "text", t: b, node, change };
 });
 /* 設計の表示。v.design で、衝突の解消待ち (resolving) と、衝突を解いた版で承認を引き継げなかった設計レビュー (not-carried) を描く */
@@ -1504,20 +1505,30 @@ const fileBody = (f) => (/\.md$/.test(f || "") ? ["# 在庫", "", "## 引き当�
 const SIDE_FILE = { path: "~/memo/2026-12-11-suite-security.markdown", size: "1.2 KB", lines: ["# suite のセキュリティ定例 (12/11)", "", "## 決めること", "", "- SSO の必須化をいつからにするか (15 分)", "- 脆弱性の通知の窓口を 1 本にするか (10 分)", "- 年次の侵入テストの業者を選ぶ (10 分)", "", "## 参考", "", "- 先月の監査の指摘は 4 件、すべて対応済み", "- 鍵のローテーションの手順書を更新した"].map((t) => ({ k: "text", t })) };
 /* 横のファイルの Markdown のプレビュー (files.md「ファイルの表示」)。カーソルの行も整えたまま出し、カーソルは見えている文字にだけ止める。記号は選択がかかる行でだけ出し、Normal モードのカーソルの下のリンクだけは原文で出す (files.md「記号を出す行」「カーソルの下のリンク」) */
 function SideMarkdown({ lines, cur, onFocus }) {
+  /* GitHub の余白: 本文 15px を基準に、見出しは下に 1em (15px)。ブロックの間の空行は高さ 0 にし、次のブロックが何かで余白を持つ (見出しの前は 1.5em (22.5px)、それ以外は 1em)。カーソルを置いても空行は高さ 0 のまま */
+  const head = (t) => t.startsWith("# ") || t.startsWith("## ");
+  const gap = (n) => {
+    const t = lines[n].t;
+    if (t) return head(t) ? " mb-[15px]" : "";
+    const next = lines[n + 1]?.t ?? "";
+    return head(next) ? " mt-[22.5px]" : next ? " mt-[15px]" : "";
+  };
   return (
     <div tabIndex={-1} onMouseDown={onFocus} className="flex-1 min-h-0 overflow-auto bg-surface py-2 pl-6 pr-4 text-[15px] leading-[24px] outline-none">
       {lines.map((l, n) => {
         const t = l.t;
         const block = (c) => <span className="bg-accent text-white">{c}</span>;
         const listGap = n > 0 && lines[n - 1].t.startsWith("- ") ? " mt-[0.25em]" : "";
-        if (n === cur && t.startsWith("- ")) return <div key={n} className={"bg-raised rounded pl-[30px] -indent-[30px]" + listGap}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0"><span className="bg-accent text-white">•</span></span>{t.slice(2)}</div>;
-        if (n === cur && t.startsWith("# ")) return <div key={n} className="bg-raised rounded text-[30px] leading-[38px] font-bold border-b border-line pb-[0.3em]">{block(t.slice(2, 3))}{t.slice(3)}</div>;
-        if (n === cur && t.startsWith("## ")) return <div key={n} className="bg-raised rounded text-[22.5px] leading-[28px] font-bold border-b border-line pb-[0.3em]">{block(t.slice(3, 4))}{t.slice(4)}</div>;
-        if (n === cur) return <div key={n} className="bg-raised rounded px-1 -mx-1 min-h-6">{t ? block(t.slice(0, 1)) : block(" ")}{t.slice(1)}</div>;
-        if (t.startsWith("# ")) return <div key={n} className="text-[30px] leading-[38px] font-bold border-b border-line pb-[0.3em]">{t.slice(2)}</div>;
-        if (t.startsWith("## ")) return <div key={n} className="text-[22.5px] leading-[28px] font-bold border-b border-line pb-[0.3em]">{t.slice(3)}</div>;
-        if (t.startsWith("- ")) return <div key={n} className={"pl-[30px] -indent-[30px]" + listGap}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0">•</span>{t.slice(2)}</div>;
-        return <div key={n} className="h-6">{t}</div>;
+        const g = gap(n);
+        if (n === cur && t.startsWith("- ")) return <div key={n} className={"bg-raised rounded pl-[30px] -indent-[30px]" + listGap + g}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0"><span className="bg-accent text-white">•</span></span>{t.slice(2)}</div>;
+        if (n === cur && t.startsWith("# ")) return <div key={n} className={"bg-raised rounded text-[30px] leading-[38px] font-semibold border-b border-line pb-[0.3em]" + g}>{block(t.slice(2, 3))}{t.slice(3)}</div>;
+        if (n === cur && t.startsWith("## ")) return <div key={n} className={"bg-raised rounded text-[22.5px] leading-[28px] font-semibold border-b border-line pb-[0.3em]" + g}>{block(t.slice(3, 4))}{t.slice(4)}</div>;
+        if (n === cur && !t) return <div key={n} className={g} />;
+        if (n === cur) return <div key={n} className={"bg-raised rounded px-1 -mx-1 min-h-6" + g}>{block(t.slice(0, 1))}{t.slice(1)}</div>;
+        if (t.startsWith("# ")) return <div key={n} className={"text-[30px] leading-[38px] font-semibold border-b border-line pb-[0.3em]" + g}>{t.slice(2)}</div>;
+        if (t.startsWith("## ")) return <div key={n} className={"text-[22.5px] leading-[28px] font-semibold border-b border-line pb-[0.3em]" + g}>{t.slice(3)}</div>;
+        if (t.startsWith("- ")) return <div key={n} className={"pl-[30px] -indent-[30px]" + listGap + g}><span className="inline-block box-border w-[30px] pr-[0.35em] text-right indent-0">•</span>{t.slice(2)}</div>;
+        return <div key={n} className={(t ? "h-6" : "") + g}>{t}</div>;
       })}
     </div>
   );
@@ -2383,24 +2394,19 @@ class ShotWidget extends WidgetType {
     return box;
   }
 }
-/* Markdown の画像。行の文字の下に、ツールの結果の画像の並びと同じ見た目で横に並べ、行には数えない。番号は重ねず、選べない */
+/* Markdown の画像。画像の記法の位置に画像を出す (GitHub と同じ)。元の大きさで出し、本文の幅に収まるように縮める。枠は付けず、読み込めない画像は代わりの文を出す */
 class MdImageWidget extends WidgetType {
-  constructor(alt) { super(); this.alt = alt; }
-  eq(o) { return o.alt === this.alt; }
+  eq() { return true; }
   toDOM() {
-    const box = document.createElement("div");
-    box.className = "app-mdimage";
-    box.setAttribute("data-sketch-change", "md-image:行の下の画像の並び");
+    const box = document.createElement("span");
+    box.className = "app-mdimage-inline";
+    box.setAttribute("data-sketch-change", "md-image:画像の記法の位置の画像");
     const img = document.createElement("img");
-    img.src = SHOTS[0].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'"); img.alt = this.alt;
-    const item = document.createElement("span");
-    item.className = "app-shot-item";
-    item.append(img);
-    /* 読み込めない画像は、ツールの結果の並びと同じく、高さ 4rem の枠に「画像が見つかりません」を出す */
+    img.src = SHOTS[0]; img.alt = "変更後 (予約の一覧)";
     const missing = document.createElement("span");
-    missing.className = "app-shot-item app-mdimage-missing";
-    missing.textContent = "画像が見つかりません";
-    box.append(item, missing);
+    missing.className = "app-mdimage-alt";
+    missing.textContent = "変更前";
+    box.append(img, missing);
     return box;
   }
 }
@@ -2474,8 +2480,7 @@ function decorate(lines, doc, demo) {
     if (l.qhead && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 1 }));
     if (l.qbtn && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 2 }));
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
-    if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
-    if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
+    if (l.mdImage) b.add(line.from, line.to, Decoration.replace({ widget: new MdImageWidget() }));
     if (l.mermaid) b.add(line.to, line.to, Decoration.widget({ widget: new MermaidWidget(l.mermaid === "tall" ? MERMAID_TALL : MERMAID_STEPS), block: true, side: 1 }));
     if ((l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
     if (l.k === "bar") { let p = line.from; l.parts.forEach((w, m) => { if (w) b.add(p, p + w, Decoration.mark({ class: BAR[m] })); p += w; }); }
@@ -2562,6 +2567,8 @@ const THEME = (side) => EditorView.theme({
   ".app-shot-num": { position: "absolute", left: "0", top: "0", backgroundColor: "var(--raised)", fontFamily: MONO, fontSize: "11px", lineHeight: "16px", padding: "0 4px", borderBottomRightRadius: "4px" },
   ".app-mermaid": { display: "flex", padding: "8px 0", overflowX: "auto", marginLeft: "8px", paddingLeft: "16px", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
   ".app-mermaid svg": { maxWidth: "100%", height: "auto" },
+  ".app-mdimage-inline img": { display: "inline-block", maxWidth: "100%", height: "auto", verticalAlign: "bottom" },
+  ".app-mdimage-alt": { display: "inline-block", marginLeft: "4px", color: "var(--muted)", fontSize: "13px" },
   ".app-mdimage-missing": { height: "4rem", lineHeight: "4rem", padding: "0 12px", fontSize: "13px", color: "var(--muted)", verticalAlign: "top" },
   ".app-mdimage::-webkit-scrollbar": { height: "8px" }, ".app-mdimage::-webkit-scrollbar-thumb": { backgroundColor: "var(--line)", borderRadius: "4px" },
   ".app-mdimage": { whiteSpace: "nowrap", overflowX: "auto", lineHeight: "0", padding: "4px 16px 8px 16px", marginLeft: "8px", containerType: "inline-size", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
