@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -49,7 +49,7 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await capture(another, "新しいキーを反映したヘルプと動作の名前");
 
   await startInProjectDirectory(page, "shop-api");
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   const conversationBuffer = conversation.getByRole("textbox", { name: "バッファ" });
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");

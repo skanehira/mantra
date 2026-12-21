@@ -36,7 +36,7 @@ export function worktreeSafety(input: WorktreeSafetyInput): {
   if (running)
     return reject(
       "running",
-      `会話: ${running.title ?? "無題"} の AI が動いています。止めてから消してください`,
+      `${running.title ?? "無題"} の AI が動いています。止めてから消してください`,
     );
   if (input.locked !== null)
     return reject("locked", `この worktree はロックされています: ${input.locked}`);

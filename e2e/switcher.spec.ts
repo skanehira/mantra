@@ -42,7 +42,7 @@ test("（US-090）`Space p` で切り替えの窓を開き、表示中でない�
 
     await page.keyboard.press("Enter");
     await expect(workspace).toHaveText(/読書会/);
-    await expect(page.getByRole("region", { name: "会話: 目次の並べ替え" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "目次の並べ替え" })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/conversations/${conversation}$`));
     await capture(page, "表示先が切り替わり会話が開いた状態");
   } finally {

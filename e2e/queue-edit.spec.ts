@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 async function queueWhileWorking(request: APIRequestContext, queued: string[]) {
   const started = await request.post("/api/conversations", {
@@ -36,7 +37,7 @@ test("作業中に預けた指示を ↑ で呼び出して直し、Ctrl+Enter �
   ]);
 
   await page.goto(`/conversations/${conversation.id}`);
-  const view = page.getByRole("region", { name: /^会話: / });
+  const view = conversationFrame(page);
   await expect(view.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
@@ -66,9 +67,7 @@ test("届く前の指示を空にして保存すると、メッセージ行に�
 }) => {
   const { conversation, path } = await queueWhileWorking(request, ["BOM 付きのときも確かめて"]);
   await page.goto(`/conversations/${conversation.id}`);
-  await expect(
-    page.getByRole("region", { name: /^会話: / }).getByRole("textbox", { name: "バッファ" }),
-  ).toBeFocused();
+  await expect(conversationFrame(page).getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowUp");

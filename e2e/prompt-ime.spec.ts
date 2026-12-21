@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -31,7 +31,7 @@ async function openConversationPrompt(page: Page) {
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   return conversation;
 }
@@ -60,7 +60,9 @@ test("（US-085）入力欄の Insert で Ctrl+j を押し、nihongo と打っ�
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
   await expect(conversation.locator(".cm-kind-speaker")).toHaveCount(1);
-  await expect(conversation.getByText("日本語", { exact: true })).toBeVisible();
+  await expect(
+    conversation.getByRole("textbox", { name: "バッファ" }).getByText("日本語", { exact: true }),
+  ).toBeVisible();
   await capture(page, "送った文が会話の開発者の発言に出た状態");
 });
 

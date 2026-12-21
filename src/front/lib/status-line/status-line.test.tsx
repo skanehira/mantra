@@ -248,7 +248,7 @@ describe("ステータス行", () => {
         "NORMAL個人開発6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
-    const conversation = screen.getByRole("region", { name: "会話: 決済" });
+    const conversation = screen.getByRole("region", { name: "決済" });
     await waitFor(() =>
       expect(within(conversation).getByLabelText("作業中の状況").textContent).toBe("· 考え中…"),
     );
@@ -272,7 +272,7 @@ describe("ステータス行", () => {
     const { controller, realtime, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+      within(screen.getByRole("region", { name: "決済" })).queryByLabelText("作業中の状況")
         ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     const started: Event = {
@@ -305,7 +305,7 @@ describe("ステータス行", () => {
     const { controller, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+      within(screen.getByRole("region", { name: "決済" })).queryByLabelText("作業中の状況")
         ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     await act(async () => controller.navigate("/"));
@@ -535,7 +535,7 @@ describe("ステータス行", () => {
         })}
       />,
     );
-    await screen.findByText("会話: 予約 API の壁打ち", { exact: true });
+    await screen.findByText("予約 API の壁打ち", { exact: true });
     expect(status()).toBe("NORMAL");
   });
 });

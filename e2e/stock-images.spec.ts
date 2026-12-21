@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -46,7 +47,7 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   };
 
   await page.goto(`/conversations/${conversation.id}`);
-  const main = page.getByRole("region", { name: /^会話: / });
+  const main = conversationFrame(page);
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
   const marks = main.locator(".cm-gutter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();

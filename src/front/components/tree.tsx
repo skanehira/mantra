@@ -575,9 +575,7 @@ export function Tree({
           </button>
           {contents.expanded ? (
             contents.urgent.length ? (
-              contents.urgent.map((item) =>
-                entry("urgent:" + item.key, item.title.replace(/^会話: /, ""), item, item),
-              )
+              contents.urgent.map((item) => entry("urgent:" + item.key, item.title, item, item))
             ) : (
               <div className="px-3 py-2 text-xs text-muted">要対応はありません</div>
             )

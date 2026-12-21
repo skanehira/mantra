@@ -211,7 +211,7 @@ it("主の会話の送信が 409 になると、会話の設定の説明は読�
     },
   });
   await openThread();
-  const main = within(screen.getByRole("region", { name: "会話: 決済" }));
+  const main = within(screen.getByRole("region", { name: "決済" }));
   const thread = within(screen.getByRole("region", { name: "スレッド: 前提のスレッド" }));
 
   await act(async () => {

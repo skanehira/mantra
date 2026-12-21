@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -97,7 +97,7 @@ test("（US-096）設定の全体でエージェントを Codex にすると、�
     await expect(inbox.getByRole("listbox")).toBeFocused();
     await startInProjectDirectory(page, "global-agent");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-    const conversation = page.getByRole("region", { name: /^会話: / });
+    const conversation = conversationFrame(page);
     await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
     await page.keyboard.insertText("会話の切り替えを試す");
     await page.keyboard.press("Escape");
@@ -199,7 +199,7 @@ test("（US-097）プロジェクトで Ollama Cloud のモデルを個別に選
     await expect(inbox.getByRole("listbox")).toBeFocused();
     await startInProjectDirectory(page, "project-cloud-a");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-    const conversation = page.getByRole("region", { name: /^会話: / });
+    const conversation = conversationFrame(page);
     await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
     await page.keyboard.insertText("使用量を測る クラウド");
     await page.keyboard.press("Escape");

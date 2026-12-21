@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { ConversationEventsPage } from "../src/shared/conversation/api";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test("別のタブで回答を減らした後は確認し直してから送れる", async ({ page, request }) => {
   const started = await request.post("/api/conversations", {
@@ -61,7 +62,7 @@ test("別のタブで回答を減らした後は確認し直してから送れ�
     });
   });
   await page.goto(`/conversations/${id}`);
-  const pane = page.getByRole("region", { name: /^会話: / });
+  const pane = conversationFrame(page);
   const confirmation = page.getByLabel("操作の確認");
   const selected = pane.locator(".cm-menu-done");
   const continuation = pane.getByText("回答を受け取りました。", { exact: true });
@@ -73,7 +74,7 @@ test("別のタブで回答を減らした後は確認し直してから送れ�
 
   const another = await page.context().newPage();
   await another.goto(`/conversations/${id}`);
-  const otherSelected = another.getByRole("region", { name: /^会話: / }).locator(".cm-menu-done");
+  const otherSelected = conversationFrame(another).locator(".cm-menu-done");
   await expect(otherSelected).toHaveCount(2);
   await page.bringToFront();
   await expect(selected).toHaveCount(2);

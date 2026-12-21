@@ -69,7 +69,7 @@ it("（US-078）生きている裏の作業を待つ会話は、作業中に内�
         key: "conversation:c",
         id: "c",
         project: { id: "p", name: "project-p" },
-        title: "会話: (題名なし)",
+        title: "(題名なし)",
         section: "working",
         reason: "background_waiting",
         status,
@@ -90,5 +90,5 @@ it("番の終わりのあとに足されたタスクの集合の記録は、会�
   const project = implementing(null);
   const chat = project.conversations[0]!;
   const row = refreshRow(projectRelations(project), chat, deps);
-  expect(row).toEqual(expectedRow({ title: "会話: (題名なし)" }));
+  expect(row).toEqual(expectedRow({ title: "(題名なし)" }));
 });

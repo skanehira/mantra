@@ -11,7 +11,7 @@ import { board, card } from "./inbox.test-support";
 const empty: InboxResponse = board({});
 const projects: ProjectsResponse = { urgent: [], projects: [], homeTerminals: [] };
 const projectBoard: InboxResponse = board({
-  reply: [card({ title: "会話: プロジェクトのボード" })],
+  reply: [card({ title: "プロジェクトのボード" })],
 });
 function fixture(onData?: (data: ProjectsResponse) => void) {
   vi.useFakeTimers();
@@ -48,7 +48,7 @@ type ResourceKind = "inbox" | "projects" | "board";
 const resourceKinds: ResourceKind[] = ["inbox", "projects", "board"];
 function listingData(version: number) {
   return {
-    inbox: inboxResponseSchema.parse(board({ urgent: [card({ title: `会話: 予約-${version}` })] })),
+    inbox: inboxResponseSchema.parse(board({ urgent: [card({ title: `予約-${version}` })] })),
     projects: projectsResponseSchema.parse({
       homeTerminals: [],
       urgent: [],
@@ -62,7 +62,7 @@ function listingData(version: number) {
         },
       ],
     }),
-    board: inboxResponseSchema.parse(board({ reply: [card({ title: `会話: 作業-${version}` })] })),
+    board: inboxResponseSchema.parse(board({ reply: [card({ title: `作業-${version}` })] })),
   };
 }
 function tabVisibility() {
@@ -373,7 +373,7 @@ describe("一覧の読み直し", () => {
     ];
     await Promise.all([store.inbox.load(), store.projects.load(), view.load()]);
     const next = board({ urgent: [card()] });
-    const nextBoard = board({ reply: [card({ title: "会話: 更新後" })] });
+    const nextBoard = board({ reply: [card({ title: "更新後" })] });
     api.inbox.mockImplementation(async (query) => (query.project === undefined ? next : nextBoard));
     const boardCalls = () => api.inbox.mock.calls.filter(([query]) => query.project === "p");
     store.receive({ topic: "inbox", seq: 0, type: "changed", payload: { project_ids: ["q"] } });

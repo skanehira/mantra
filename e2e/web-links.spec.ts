@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
 
 test("（US-024）PC の会話からクリックと go で同じ行の別々の Web リンクを開く", async ({
@@ -13,9 +13,7 @@ test("（US-024）PC の会話からクリックと go で同じ行の別々の 
     page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
-  const buffer = page
-    .getByRole("region", { name: /^会話: / })
-    .getByRole("textbox", { name: "バッファ" });
+  const buffer = conversationFrame(page).getByRole("textbox", { name: "バッファ" });
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(linkPrompt);
   await page.keyboard.press("Escape");

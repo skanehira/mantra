@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 const projectId = "inbox-e2e-project";
@@ -62,7 +63,7 @@ test("（US-024）一覧のボードの上で、Vim と同じキーでカード�
   const selected = inbox.getByRole("option", { selected: true });
   const selectedColumn = selected.locator("xpath=ancestor::*[@data-column][1]");
   for (const [, title] of conversations)
-    await expect(urgent.getByText(`会話: ${title}`, { exact: true })).toHaveCount(1);
+    await expect(urgent.getByText(title, { exact: true })).toHaveCount(1);
   await expect(board).toBeFocused();
   await expect(selectedColumn).toHaveAttribute("data-column", "urgent");
   await capture(page, "一覧のボードの初期表示");
@@ -91,9 +92,9 @@ test("（US-024）一覧のボードの上で、Vim と同じキーでカード�
   await page.keyboard.insertText("ボード検索");
   await page.keyboard.press("Enter");
   await expect(board).toBeFocused();
-  await expect(selected.getByText("会話: ボード検索の期限", { exact: true })).toBeVisible();
+  await expect(selected.getByText("ボード検索の期限", { exact: true })).toBeVisible();
   await page.keyboard.press("n");
-  await expect(selected.getByText("会話: ボード検索の壁打ち", { exact: true })).toBeVisible();
+  await expect(selected.getByText("ボード検索の壁打ち", { exact: true })).toBeVisible();
   await capture(page, "検索と n で開く会話のカードを選んだ状態");
 
   await page.keyboard.press("Enter");
@@ -172,6 +173,6 @@ test("左のツリーで要対応を畳んでプロジェクトを展開し、�
   await capture(page, "検索をやめると以前の開閉に戻る");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/conversations/" + targetId);
-  await expect(page.getByRole("region", { name: /^会話: / })).toBeVisible();
+  await expect(conversationFrame(page)).toBeVisible();
   await capture(page, "ツリーから会話を開いた");
 });

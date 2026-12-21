@@ -161,7 +161,7 @@ async function openConversation(
     expect(controller.windowLines("main").some((line) => line.quoteCard !== undefined)).toBe(true),
   );
   const view = EditorView.findFromDOM(
-    screen.getByRole("region", { name: "会話: 決済" }).querySelector<HTMLElement>(".cm-editor")!,
+    screen.getByRole("region", { name: "決済" }).querySelector<HTMLElement>(".cm-editor")!,
   )!;
   return { controller, clock, realtime, view };
 }

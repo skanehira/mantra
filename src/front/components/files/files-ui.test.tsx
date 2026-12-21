@@ -372,7 +372,7 @@ function select(view: EditorView, text: string, inLine = "") {
 test("閉じたフォルダを開いてファイルを選ぶと、主に読み取り専用の本文が出る", async () => {
   const app = mount();
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     key(conversation, " ", "e");
     const tree = await buffer("ファイル", "▸ src");
     expect(tree.state.doc.toString()).not.toContain("order.ts");
@@ -402,7 +402,7 @@ test("閉じたフォルダを開いてファイルを選ぶと、主に読み�
 test("ファイルツリーでは l でフォルダが開き h で閉じ、ファイルの行の l と h では何も起きない", async () => {
   const app = mount();
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "▸ src");
     select(tree, "▸ src");
     key(tree, "l");
@@ -428,7 +428,7 @@ test("ファイルツリーでは l でフォルダが開き h で閉じ、フ�
 test("回答のパスで gf を押すと指定行へ移り、戻ると元の行に戻る", async () => {
   const app = mount();
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     select(conversation, "詳しくは", "src");
     key(conversation, "g", "f");
     const file = await buffer(/src\/order.ts.*読み取り専用/, "const b");
@@ -437,7 +437,7 @@ test("回答のパスで gf を押すと指定行へ移り、戻ると元の行�
     key(file, "k");
     expect(caret(file).line).toBe(1);
     key(file, "-");
-    const returned = await buffer("会話: 予約", "詳しくは");
+    const returned = await buffer("予約", "詳しくは");
     expect(caret(returned).text).toContain("詳しくは");
     select(returned, "詳しくは", "src");
     key(returned, "g", "f");
@@ -456,7 +456,7 @@ test("スレッド一覧を待つ間の変更は、後から取得した最新�
   const threads = vi.fn<FilesApi["threads"]>().mockResolvedValue([]);
   const app = mount({ threads });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     await openToolGroups(conversation);
     key(conversation, " ", "e");
     await buffer("ファイル", "▸ src");
@@ -490,7 +490,7 @@ test("読取開始前に観測した番号までの差分は通知せず、開�
   const threads = vi.fn<FilesApi["threads"]>().mockResolvedValue([]);
   const app = mount({ threads });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     key(conversation, " ", "e");
     await buffer("ファイル", "▸ src");
     act(() => app.controller.focus("main"));
@@ -529,7 +529,7 @@ test("既存のスレッドの状態が一時取得できなくても、反映�
   });
   try {
     app.record(diff, "child");
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     key(conversation, " ", "e");
     await buffer("ファイル", "▸ src");
     await waitFor(() =>
@@ -815,7 +815,7 @@ test.each(["gf", "Enter"])(
       { child: "child" },
     );
     try {
-      const conversation = await buffer("会話: 予約", "詳しくは");
+      const conversation = await buffer("予約", "詳しくは");
       await openToolGroups(conversation);
       key(conversation, " ", "e");
       await buffer("ファイル", "▸ src");
@@ -897,7 +897,7 @@ test("取得中にスレッドから別のファイルへ移っても中止し�
   );
   const app = mount({ content }, "/conversations/c1", { child: "child" });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     select(conversation, "詳しくは", "src");
     key(conversation, "g", "f");
     await waitFor(() => expect(content).toHaveBeenCalledTimes(1));
@@ -906,7 +906,7 @@ test("取得中にスレッドから別のファイルへ移っても中止し�
       "child",
     );
     await act(() => app.controller.navigate("/conversations/child"));
-    const thread = await buffer("会話: 予約", "README.md を開いてください。");
+    const thread = await buffer("予約", "README.md を開いてください。");
     expect(content.mock.calls[0][2]?.aborted).toBe(true);
     select(thread, "README.md", "README");
     key(thread, "g", "f");
@@ -988,17 +988,17 @@ test("ファイル本文の取得中に届いた差分は取得後も通知す�
 test("別画面の読み込みを挟んでも Ctrl+o は保存した位置よりジャンプ先を優先する", async () => {
   const app = mount();
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     select(conversation, "詳しくは", "src");
     key(conversation, "g", "f");
     const file = await buffer(/src\/order.ts.*読み取り専用/, "const b");
     key(file, "-");
-    const returned = await buffer("会話: 予約", "詳しくは");
+    const returned = await buffer("予約", "詳しくは");
     select(returned, "最後の行です。");
     await act(() => app.controller.command(":files order"));
     await buffer("ファイルの名前を検索", "src/order.ts");
     await act(() => app.controller.jumpBack());
-    const jumped = await buffer("会話: 予約", "詳しくは");
+    const jumped = await buffer("予約", "詳しくは");
     expect(caret(jumped).text).toContain("詳しくは");
   } finally {
     app.close();
@@ -1008,7 +1008,7 @@ test("別画面の読み込みを挟んでも Ctrl+o は保存した位置より
 test("右ツリーから続けてファイルを開くと、Ctrl+o で本文と右の選択を復元する", async () => {
   const app = mount();
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     key(conversation, " ", "e");
     const tree = await buffer("ファイル", "README.md");
     select(tree, "README.md");
@@ -1100,7 +1100,7 @@ test.each([
     ]);
     const scroll = vi.spyOn(EditorView, "scrollIntoView");
     try {
-      const conversation = await buffer("会話: 予約", "▸ ツールの実行を表示 (2 件)");
+      const conversation = await buffer("予約", "▸ ツールの実行を表示 (2 件)");
       select(conversation, "▸ ツールの実行を表示 (2 件)");
       key(conversation, "Enter");
       await waitFor(() => expect(conversation.state.doc.toString()).toContain("▸ 結果を表示"));
@@ -1122,7 +1122,7 @@ test.each([
       await buffer(/src\/order.ts.*読み取り専用/, "const b");
       scroll.mockClear();
       await act(() => app.controller.jumpBack());
-      const back = await buffer("会話: 予約", "結果");
+      const back = await buffer("予約", "結果");
       await waitFor(() => expect(back.state.doc.toString()).toBe(returned.join("\n")));
       expect(caret(back).text).toBe(from);
       const top = scroll.mock.calls.findLast(([, options]) => options?.y === "start");
@@ -1146,7 +1146,7 @@ test("消えたファイルをツリーで選ぶと、主に失敗が出てツ�
     },
   });
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "gone.md");
     select(tree, "gone.md");
     key(tree, "Enter");
@@ -1175,7 +1175,7 @@ test("（US-066）PC のファイルツリーでファイルかフォルダの�
   const { open, requests } = openOnServer(() => Response.json({ path: "README.md" }));
   const app = mount({ open });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     key(conversation, " ", "e");
     const tree = await buffer("ファイル", "README.md");
 
@@ -1212,7 +1212,7 @@ test("（US-066）x で開こうとしたファイルが無くなっていると
   );
   const app = mount({ list, open });
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "gone.md");
 
     select(tree, "gone.md");
@@ -1240,7 +1240,7 @@ test("x で開くのが 404 のほかの理由で失敗すると、その文を�
   );
   const app = mount({ open });
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "README.md");
 
     select(tree, "README.md");
@@ -1350,7 +1350,7 @@ test("（US-077）画像の記法を含む Markdown のファイルを開くと�
 test("rgの空白を含む式をそのまま送り、一致の行と桁へ移る", async () => {
   const app = mount();
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     await act(() => app.controller.command(":rg  const  b "));
     const results = await buffer("ファイルの中身を検索", "src/order.ts:2:  const b = 2;");
     expect(
@@ -1433,14 +1433,14 @@ test("差分の編集行のEnterで元の会話の記録へ移る", async () => 
     const view = await buffer("AI が変えた箇所", "-before");
     select(view, " 編集");
     key(view, "Enter");
-    const conversation = await buffer("会話: 予約", "1 -old");
+    const conversation = await buffer("予約", "1 -old");
     expect(caret(conversation).text).toBe("1 -old");
     select(conversation, "最後の行です。");
     expect(caret(conversation).text).toBe("最後の行です。");
     await act(() => app.controller.command(":files order"));
     const results = await buffer("ファイルの名前を検索", "src/order.ts");
     key(results, "-");
-    const returned = await buffer("会話: 予約", "1 -old");
+    const returned = await buffer("予約", "1 -old");
     expect(caret(returned).text).toBe("最後の行です。");
   } finally {
     app.close();
@@ -1450,7 +1450,7 @@ test("差分の編集行のEnterで元の会話の記録へ移る", async () => 
 test("名前検索の結果を選ぶとファイルを開き、戻ると検索結果とカーソルを復元する", async () => {
   const app = mount();
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     await act(() => app.controller.command(":files order ts"));
     const results = await buffer("ファイルの名前を検索", "src/order.ts");
     expect(caret(results).text).toBe("src/order.ts");
@@ -1481,7 +1481,7 @@ test("二つ目の検索は先の通信を止め、先の応答が後着して�
   });
   const app = mount({ search });
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     await act(() => app.controller.command(":files old"));
     await waitFor(() => expect(previous).toBeDefined());
     await act(() => app.controller.command(":files old"));
@@ -1542,7 +1542,7 @@ test("スレッドの差分も開いているファイルの通知対象にし�
     expect(await screen.findByText(/AI がこのファイルを変えました/)).toBeVisible();
     expect(file.state.doc.toString()).toContain("const b");
     await act(() => app.controller.navigate("/conversations/c1"));
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     expect(app.socketMessages()).toContainEqual({ op: "unsubscribe", topic: "conversation:child" });
   } finally {
     app.close();
@@ -1561,7 +1561,7 @@ test("作成の配信が続いてもツリーを一度だけ読み直す", async
     });
   const app = mount({ list }, "/conversations/c1", { scheduled });
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "README.md");
     app.publish({
       ...diff,
@@ -1602,7 +1602,7 @@ test.each(["rg", "files"])("同じ %s 検索を再実行しても古い履歴の
   );
   const app = mount({ search });
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     await act(() => app.controller.command(`:${command} order`));
     const title = command === "rg" ? "ファイルの中身を検索" : "ファイルの名前を検索";
     await buffer(title, "src/order.ts");
@@ -1625,7 +1625,7 @@ test("ファイルの差分メニューは削除済みの差分も数え、印�
     changes: async () => ({ files: [{ path: "deleted.ts", added: 0, removed: 1, changes: [] }] }),
   });
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "AI が変えた箇所 (1 ファイル)");
     expect(tree.state.doc.toString()).not.toContain("deleted.ts");
     expect([...tree.dom.querySelectorAll(".item-mark")].map((mark) => mark.textContent)).toEqual(
@@ -1828,7 +1828,7 @@ const marked = (title: string | RegExp) =>
   screen.getByRole("region", { name: title }).querySelector(":scope > div > span.bg-accent") !==
   null;
 async function openSide() {
-  const conversation = await buffer("会話: 予約", "詳しくは");
+  const conversation = await buffer("予約", "詳しくは");
   select(conversation, "詳しくは", "src");
   key(conversation, "g", "f");
   const side = await buffer(sideTitle, "const b");
@@ -1844,10 +1844,10 @@ test("（US-049）会話の横に開いたファイルと会話のあいだを C
   const app = mount({}, "/conversations/c1", { mainWidth: 40 });
   try {
     const { conversation, side } = await openSide();
-    const opened = [app.url(), caret(side).line, marked(sideTitle), marked("会話: 予約")];
+    const opened = [app.url(), caret(side).line, marked(sideTitle), marked("予約")];
     ctrl(side, "w");
     key(side, "h");
-    const left = [marked(sideTitle), marked("会話: 予約"), document.activeElement];
+    const left = [marked(sideTitle), marked("予約"), document.activeElement];
     ctrl(conversation, "w");
     key(conversation, "l");
 
@@ -1961,13 +1961,9 @@ test("（US-049）会話の横のファイルで Ctrl+w o を押すと、その�
     ctrl(side, "w");
     key(side, "o");
     const full = await buffer(/src\/order.ts.*読み取り専用/, "const b");
-    const opened = [
-      app.url(),
-      caret(full).line,
-      screen.queryByRole("region", { name: "会話: 予約" }),
-    ];
+    const opened = [app.url(), caret(full).line, screen.queryByRole("region", { name: "予約" })];
     await act(() => app.controller.jumpBack());
-    const back = await buffer("会話: 予約", "詳しくは");
+    const back = await buffer("予約", "詳しくは");
 
     expect([opened, caret(back).text, screen.queryByRole("region", { name: sideTitle })]).toEqual([
       ["/conversations/c1/file?path=src%2Forder.ts&line=2", 2, null],
@@ -2148,7 +2144,7 @@ test("画面の記憶から戻した横のファイルを開けなかったと�
   missing = true;
   const reloaded = mount({ content }, "/conversations/c1", { mainWidth: 40, storage });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     await waitFor(() => expect(document.activeElement).toBe(conversation.contentDOM));
     expect({
       active: reloaded.controller.snapshot().active,
@@ -2281,7 +2277,7 @@ test("横のファイルを操作したまま再読み込みし、主のウィ�
   }
   const reloaded = mount({}, "/conversations/c1", { mainWidth: 40 - 1 / 16, storage });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     await waitFor(() => expect(document.activeElement).toBe(conversation.contentDOM));
 
     expect([
@@ -2295,7 +2291,7 @@ test("横のファイルを操作したまま再読み込みし、主のウィ�
 
 test.each([
   { name: "右のツリー", region: "ファイル", text: "▸ src", active: "right" },
-  { name: "会話のウィンドウ", region: "会話: 予約", text: "詳しくは", active: "main" },
+  { name: "会話のウィンドウ", region: "予約", text: "詳しくは", active: "main" },
 ])(
   "横のファイルを出したまま $name を操作して再読み込みすると、横のファイルを開き直し、フォーカスは $name に残る",
   async ({ region, text, active }) => {
@@ -2336,7 +2332,7 @@ test("会話の横にファイルを出したまま別の会話の画面へ移�
     await act(async () => {
       await app.controller.navigate("/conversations/c2");
     });
-    await buffer("会話: 見積もり", "詳しくは");
+    await buffer("見積もり", "詳しくは");
     const elsewhere = screen.queryByRole("region", { name: sideTitle });
     expect(app.controller.snapshot().active).toBe("main");
     await act(async () => {
@@ -2367,7 +2363,7 @@ test("会話の横にファイルを出したまま別の会話の画面へ移�
     await act(async () => {
       await app.controller.navigate("/conversations/c2");
     });
-    const conversation = await buffer("会話: 見積もり", "詳しくは");
+    const conversation = await buffer("見積もり", "詳しくは");
     select(conversation, "詳しくは", "src");
     key(conversation, "g", "f");
     await buffer(sideTitle, "const b = 2;");
@@ -2405,7 +2401,7 @@ test("横のファイルで :e を押すと、中身を読み直す", async () =
 test("（US-049）主のウィンドウが 40rem に満たないときに gf を押すと、会話の横に開かずにファイルを画面いっぱいに開き、幅が足りないことを知らせる", async () => {
   const app = mount({}, "/conversations/c1", { mainWidth: 40 - 1 / 16 });
   try {
-    const conversation = await buffer("会話: 予約", "詳しくは");
+    const conversation = await buffer("予約", "詳しくは");
     select(conversation, "詳しくは", "src");
     key(conversation, "g", "f");
     await buffer(/src\/order.ts.*読み取り専用/, "const b");
@@ -2433,7 +2429,7 @@ test("（US-049）会話の横にファイルを出しているときに回答�
   };
   const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [reply]);
   try {
-    const conversation = await buffer("会話: 予約", "README.md");
+    const conversation = await buffer("予約", "README.md");
     select(conversation, "README.md", "src");
     key(conversation, "g", "f");
     await buffer(/^src\/order.ts /, "src/order.ts の中身");
@@ -2471,7 +2467,7 @@ test.each(["ツールの実行の行の Enter", "ツリーのファイルの行�
     };
     const app = mount({}, "/conversations/c1", { mainWidth: 40 }, [reply, diff, tool]);
     try {
-      const conversation = await buffer("会話: 予約", "詳しくは");
+      const conversation = await buffer("予約", "詳しくは");
       if (name.startsWith("ツール")) {
         await openToolGroups(conversation);
         select(conversation, "● Read(src/order.ts)");
@@ -2514,7 +2510,7 @@ test("（US-066）会話の画面のツリーで消えたファイルを選ぶ�
     { mainWidth: 40 },
   );
   try {
-    key(await buffer("会話: 予約", "詳しくは"), " ", "e");
+    key(await buffer("予約", "詳しくは"), " ", "e");
     const tree = await buffer("ファイル", "gone.md");
     select(tree, "gone.md");
     key(tree, "Enter");
@@ -2562,7 +2558,7 @@ test("（US-049）回答の ~/ のパスで gf を押すと、外のファイル
     memoReply,
   ]);
   try {
-    const conversation = await buffer("会話: 予約", "並べ替えました");
+    const conversation = await buffer("予約", "並べ替えました");
     select(conversation, "並べ替えました", "memo");
     key(conversation, "g", "f");
     await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "(5 分)");
@@ -2599,7 +2595,7 @@ test("会話の横に ~/ のパスで開いたファイルの別の行で gf を
   };
   const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
   try {
-    const conversation = await buffer("会話: 予約", "見てください");
+    const conversation = await buffer("予約", "見てください");
     select(conversation, "見てください", "memo");
     key(conversation, "g", "f");
     const side = await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "2 つ目");
@@ -2632,7 +2628,7 @@ test("会話の横に絶対パスで開いた外のファイルを、同じフ�
   const title = "~/memo/suite.markdown 0.0 KB 読み取り専用";
   const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
   try {
-    const conversation = await buffer("会話: 予約", "見てください");
+    const conversation = await buffer("予約", "見てください");
     select(conversation, "見てください", "home");
     key(conversation, "g", "f");
     const first = await buffer(title, "2 つ目");
@@ -2733,7 +2729,7 @@ test.each([
       { ...reply, payload: { text, parent_tool_use_id: null } },
     ]);
     try {
-      const conversation = await buffer("会話: 予約", text);
+      const conversation = await buffer("予約", text);
       select(conversation, text, at);
       key(conversation, "g", "f");
       const side = await buffer(title, shown);
@@ -2774,7 +2770,7 @@ test("主のウィンドウが 40rem に満たないときに ~/ のパスで gf
   }));
   const app = mount({ content }, "/conversations/c1", { mainWidth: 0 }, [memoReply]);
   try {
-    const conversation = await buffer("会話: 予約", "並べ替えました");
+    const conversation = await buffer("予約", "並べ替えました");
     select(conversation, "並べ替えました", "memo");
     key(conversation, "g", "f");
     await buffer("~/memo/suite.markdown 0.0 KB 読み取り専用", "メモ");
@@ -2807,7 +2803,7 @@ test("（US-049）~/ のパスで開く横のファイルの読み込みを待�
   };
   const app = mount({ content }, "/conversations/c1", { mainWidth: 40 }, [memoReply]);
   try {
-    const conversation = await buffer("会話: 予約", "並べ替えました");
+    const conversation = await buffer("予約", "並べ替えました");
     select(conversation, "並べ替えました", "memo");
     key(conversation, "g", "f");
     await waitFor(() => expect(content).toHaveBeenCalledTimes(1));
@@ -2938,7 +2934,7 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
   });
   const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
     const status = () =>
       itemTexts(
@@ -2998,7 +2994,7 @@ test("送った指示のファイルの引用の囲みで Enter を押すと、�
     [reply, message],
   );
   try {
-    const main = await buffer(/^会話: /, "> const a = 1;");
+    const main = await buffer("予約", "> const a = 1;");
     await waitFor(() =>
       expect(app.controller.windowLines("main").some((line) => line.quoteCard)).toBe(true),
     );
@@ -3079,7 +3075,7 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
     expect(row).toBeVisible();
 
     await act(async () => app.controller.open());
-    const main = await buffer(/^会話: /, "最後の行です。");
+    const main = await buffer("予約", "最後の行です。");
 
     await waitFor(() =>
       expect({
@@ -3124,7 +3120,7 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
   });
   const app = mount({}, "/conversations/c1", { progress, runState: () => runState });
   try {
-    await buffer("会話: 予約", "詳しくは");
+    await buffer("予約", "詳しくは");
     act(() => app.controller.openRight({ view: "timeline", target: "c1" }));
     const status = () =>
       itemTexts(

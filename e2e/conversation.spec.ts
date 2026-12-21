@@ -5,7 +5,11 @@ import { mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
-import { openConversationStarter, startInProjectDirectory } from "./start-conversation";
+import {
+  conversationFrame,
+  openConversationStarter,
+  startInProjectDirectory,
+} from "./start-conversation";
 
 test("（US-065）一覧で Space n を押し、プロジェクトの欄に名前の一部を打って候補から選ぶと「worktree を作って始める」が選ばれ、Enter を押すと新しい worktree が作られ、その中で動く会話が開く", async ({
   page,
@@ -104,7 +108,7 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
   await startInProjectDirectory(page, "shop-api");
 
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await capture(page, "新しい会話を開いた状態");
   await page.keyboard.type("予約 API を作って");
@@ -208,7 +212,7 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("テストを実行して、Issue #4201 の内容も確認して");
   await page.keyboard.press("Escape");
@@ -290,7 +294,7 @@ test("（US-024）入力欄を開いても左のツリーとほかのウィン�
   await page.keyboard.type("更新の結果を表にまとめて");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(
     conversation.getByText("次の文では、失敗した場合の動作を説明します。", { exact: true }),
   ).toBeVisible();

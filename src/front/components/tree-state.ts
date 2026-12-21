@@ -15,7 +15,7 @@ export function treeContents(
   const term = query.trim().toLowerCase();
   const matches = (label: string) => label.toLowerCase().includes(term);
   const urgent = (data?.urgent ?? []).filter(
-    (item) => matches(item.project.name) || matches(item.title.replace(/^会話: /, "")),
+    (item) => matches(item.project.name) || matches(item.title),
   );
   const projects = (data?.projects ?? []).flatMap((project, index) => {
     const { name, conversations, terminals } = project;

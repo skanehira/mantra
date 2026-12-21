@@ -35,7 +35,7 @@ export function registerCardActions(
       run(context) {
         const card = current(context);
         if (!card) return true;
-        const title = card.title.replace(/^会話: /, "");
+        const title = card.title;
         if (card.closedAt !== null)
           controller.confirm(
             "「" + title + "」とそのスレッドを削除しますか? 取り消せません",

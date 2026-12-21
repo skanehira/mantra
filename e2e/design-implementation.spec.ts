@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -64,7 +64,7 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
   await startInProjectDirectory(page, "handoff-repo");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const designUrl = new URL(page.url());
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(designPrompt);
   await page.keyboard.press("Escape");
@@ -84,7 +84,7 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
   await expect(page).not.toHaveURL(designUrl.href);
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const implementation = page.getByRole("region", {
-    name: "会話: 実装 · 予約の取消期限",
+    name: "実装 · 予約の取消期限",
   });
   await expect(implementation).toBeVisible();
   await expect(implementation.getByText(/^mantra/)).toBeVisible();
@@ -108,7 +108,7 @@ test("（US-040）設計を承認し、実装スキルが決まって手順が�
   await page.keyboard.press("h");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const done = inbox.locator('[data-column="done"]');
-  await expect(done.getByText(/会話: 予約の取消期限を設計して/)).toBeVisible();
+  await expect(done.getByText(/予約の取消期限を設計して/)).toBeVisible();
   await expect(done.getByText(/設計完了/)).toBeVisible();
   await capture(page, "設計の会話が完了のカラムに移った状態");
 });

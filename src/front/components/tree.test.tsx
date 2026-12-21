@@ -101,7 +101,7 @@ function urgentData(): ProjectsResponse {
         lastActivityAt: 60000,
         id: "c",
         project: { id: "p", name: "shop-api" },
-        title: "会話: 壁打ち",
+        title: "壁打ち",
         sign: "instruction",
         unread: true,
       },
@@ -343,7 +343,7 @@ describe("左のツリー", () => {
         lastActivityAt: 60000,
         id: "d",
         project: { id: "p", name: "shop-api" },
-        title: "会話: 追加",
+        title: "追加",
         sign: "instruction",
         unread: false,
       });
@@ -862,7 +862,7 @@ it("行の文字が変わって切れなくなると全文の表示を消す", a
   width = 160;
   data = {
     ...data,
-    urgent: [{ ...data.urgent[0], title: "会話: 短い" }],
+    urgent: [{ ...data.urgent[0], title: "短い" }],
   };
   await act(() => tree.store.reload());
   expect(screen.queryByRole("tooltip")).toBeNull();

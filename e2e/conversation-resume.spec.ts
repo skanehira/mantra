@@ -153,9 +153,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   });
   await page.goto("/conversations/" + ids.initial);
   await expect(
-    page
-      .getByRole("region", { name: "会話: " + titles.initial })
-      .getByRole("textbox", { name: "バッファ" }),
+    page.getByRole("region", { name: titles.initial }).getByRole("textbox", { name: "バッファ" }),
   ).toBeFocused();
   const dialog = await resume(page, true);
   const search = dialog.getByRole("combobox");
@@ -182,7 +180,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(preview.getByText("再試行のテストを見てください。", { exact: true })).toBeVisible();
   await capture(page, "Codex CLI の会話を絞り込み履歴を表示");
   await dialog.getByRole("button", { name: "Mantra で開く" }).click();
-  const imported = page.getByRole("region", { name: "会話: 決済の再試行テストを整理する" });
+  const imported = page.getByRole("region", { name: "決済の再試行テストを整理する" });
   const importedBuffer = imported.getByRole("textbox", { name: "バッファ" });
   await expect(importedBuffer).toBeFocused();
   await expect(importedBuffer.getByText("再試行のテストを見てください。")).toBeVisible();
@@ -221,12 +219,12 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
 
   await page.goto("/");
   const board = page.getByRole("region", { name: "一覧", exact: true });
-  const reopeningCard = board.getByText("会話: " + titles.closed, { exact: true });
-  const stillClosedCard = board.getByText("会話: " + titles.stillClosed, { exact: true });
+  const reopeningCard = board.getByText(titles.closed, { exact: true });
+  const stillClosedCard = board.getByText(titles.stillClosed, { exact: true });
   const done = board.getByRole("group", { name: "完了", exact: true });
   await expect(board.getByRole("listbox")).toBeFocused();
-  await expect(done.getByText("会話: " + titles.closed, { exact: true })).toBeVisible();
-  await expect(done.getByText("会話: " + titles.stillClosed, { exact: true })).toBeVisible();
+  await expect(done.getByText(titles.closed, { exact: true })).toBeVisible();
+  await expect(done.getByText(titles.stillClosed, { exact: true })).toBeVisible();
   await expect(done.getByText(/^閉じた/).first()).toBeVisible();
   await capture(page, "閉じた会話が完了のカラムに並ぶ一覧");
   const projects = await resume(page, false);
@@ -237,7 +235,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(preview.getByText("支払いの調査を終えました。", { exact: true })).toBeVisible();
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/conversations/${ids.closed}$`));
-  const chat = page.getByRole("region", { name: "会話: " + titles.closed });
+  const chat = page.getByRole("region", { name: titles.closed });
   await expect(chat.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   const notice = page.getByRole("status", { name: "メッセージ" });
   await expect(notice).toHaveText(/閉じた会話です/);
@@ -252,8 +250,8 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await page.keyboard.press("Space");
   await page.keyboard.press("h");
   await expect(reopeningCard).toBeVisible();
-  await expect(done.getByText("会話: " + titles.closed, { exact: true })).toHaveCount(0);
-  await expect(done.getByText("会話: " + titles.stillClosed, { exact: true })).toBeVisible();
+  await expect(done.getByText(titles.closed, { exact: true })).toHaveCount(0);
+  await expect(done.getByText(titles.stillClosed, { exact: true })).toBeVisible();
   await expect(stillClosedCard).toBeVisible();
   await capture(page, "続きを送って開き直した会話を元のカラムに表示");
   expect(errors).toEqual([]);

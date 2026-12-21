@@ -106,7 +106,7 @@ export function evaluateConversation(
       ...action,
     };
   }
-  const title = `会話: ${conversation.title || "(題名なし)"}`;
+  const title = conversation.title || "(題名なし)";
   const row: InboxRow | null =
     placement === null
       ? null

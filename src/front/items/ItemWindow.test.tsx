@@ -1734,7 +1734,7 @@ describe("ツリーの行の省略", () => {
     screen
       .queryAllByRole("tooltip")
       .map((element) => element.querySelector(".item-text")?.textContent);
-  const LONG = "  会話: Webhook の二重受信で注文が 2 回確定する不具合の調査";
+  const LONG = "  Webhook の二重受信で注文が 2 回確定する不具合の調査";
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1845,12 +1845,9 @@ describe("ツリーの行の省略", () => {
     measure({
       screenWidth: 1440,
       textLeft: 20,
-      widths: { "  会話: 短い題名": { shown: 120, full: 120 }, [LONG]: { shown: 200, full: 420 } },
+      widths: { "  短い題名": { shown: 120, full: 120 }, [LONG]: { shown: 200, full: 420 } },
     });
-    const { window } = tree(
-      [treeLine("  会話: 短い題名", "short"), treeLine(LONG, "long")],
-      "tree",
-    );
+    const { window } = tree([treeLine("  短い題名", "short"), treeLine(LONG, "long")], "tree");
 
     fireEvent.mouseEnter(itemRows(window)[0]);
     const short = fullTexts();

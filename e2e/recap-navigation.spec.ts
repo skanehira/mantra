@@ -110,21 +110,19 @@ test.afterAll(() => {
 test("一覧から会話を開き、未読の先頭を読んで、キーだけで回答を送る", async ({ page }) => {
   const keys = page.keyboard;
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
-  const conversation = page.getByRole("region", { name: `会話: ${title}`, exact: true });
+  const conversation = page.getByRole("region", { name: title, exact: true });
   const body = conversation.getByRole("textbox", { name: "バッファ", exact: true });
   const cursor = conversation.locator(".cm-line.cm-activeLine");
 
   await page.goto("/");
   await expect(inbox.getByRole("listbox")).toBeFocused();
-  await expect(inbox.getByText(`会話: ${title}`, { exact: true })).toBeVisible();
+  await expect(inbox.getByText(title, { exact: true })).toBeVisible();
   await keys.press("/");
   await expect(inbox.page().getByRole("textbox", { name: "検索" })).toBeFocused();
   await keys.insertText(title);
   await keys.press("Enter");
   await expect(
-    inbox
-      .locator('[role="option"][aria-selected="true"]')
-      .getByText(`会話: ${title}`, { exact: true }),
+    inbox.locator('[role="option"][aria-selected="true"]').getByText(title, { exact: true }),
   ).toBeVisible();
   await capture(page, "一覧で未読の会話を選択");
   await keys.press("Enter");

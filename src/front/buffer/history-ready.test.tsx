@@ -86,7 +86,7 @@ it.each([
   async ({ side, empty, newer }) => {
     const origin = side === "tree" ? "/" : "/conversations/c1";
     const destination = side === "tree" ? "/projects/q" : "/conversations/c2";
-    const target = side === "tree" ? "docs-site" : "会話: 別の会話";
+    const target = side === "tree" ? "docs-site" : "別の会話";
     window.history.replaceState(null, "", origin);
     window.sessionStorage.clear();
     async function setup(readProjects: () => Promise<ProjectsResponse>) {
@@ -280,7 +280,7 @@ it.each([
           within(region()).getByRole("button", { name: empty ? "一覧" : target }),
         ).toHaveFocus();
       if (newer !== "none") return;
-      const after = side === "tree" ? "一覧" : "会話: 最初の会話";
+      const after = side === "tree" ? "一覧" : "最初の会話";
       if (!empty || side === "tree") {
         const item = within(region()).getByText(after, { exact: true });
         if (!reopened) act(() => homeButton().focus());

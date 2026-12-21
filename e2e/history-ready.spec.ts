@@ -194,7 +194,7 @@ for (const { side, scenario } of cases) {
     await page.goto(origin);
     if (side === "right") {
       await page
-        .getByRole("region", { name: "会話: 元の会話", exact: true })
+        .getByRole("region", { name: "元の会話", exact: true })
         .locator(".cm-content")
         .focus();
       await page.keyboard.press("Space");
@@ -268,7 +268,7 @@ for (const { side, scenario } of cases) {
       await page.keyboard.press("Control+o");
       await expect(page).toHaveURL(origin);
       if (newer) {
-        const main = page.getByRole("region", { name: "会話: 元の会話", exact: true });
+        const main = page.getByRole("region", { name: "元の会話", exact: true });
         if (scenario === "search") {
           await expect(region.getByRole("listbox")).toBeFocused();
           await main.locator(".cm-activeLine").getByText("作業末尾", { exact: true }).click();
@@ -315,7 +315,7 @@ for (const { side, scenario } of cases) {
       if ((side === "right" || newer) && scenario !== "search")
         await expect(
           page
-            .getByRole("region", { name: "会話: 元の会話", exact: true })
+            .getByRole("region", { name: "元の会話", exact: true })
             .locator(".cm-activeLine")
             .getByText("作業末尾", { exact: true }),
         ).toBeVisible();
@@ -340,16 +340,14 @@ for (const { side, scenario } of cases) {
           await expect(input).toHaveValue("he");
         } else if (scenario === "search") {
           const input = page
-            .getByRole("region", { name: "会話: 元の会話", exact: true })
+            .getByRole("region", { name: "元の会話", exact: true })
             .locator(".cm-vim-panel input");
           await expect(input).toBeFocused();
           await page.keyboard.press("e");
           await expect(input).toHaveValue("ae");
         } else
           await expect(
-            page
-              .getByRole("region", { name: "会話: 元の会話", exact: true })
-              .locator(".cm-content"),
+            page.getByRole("region", { name: "元の会話", exact: true }).locator(".cm-content"),
           ).toBeFocused();
         if (side === "tree") {
           if (scenario !== "main") await page.keyboard.press("Escape");
@@ -361,9 +359,7 @@ for (const { side, scenario } of cases) {
         await expect(
           side === "tree"
             ? page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox")
-            : page
-                .getByRole("region", { name: "会話: 元の会話", exact: true })
-                .locator(".cm-content"),
+            : page.getByRole("region", { name: "元の会話", exact: true }).locator(".cm-content"),
         ).toBeFocused();
         await expect(
           page
