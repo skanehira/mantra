@@ -1,3 +1,4 @@
+import { ok } from "neverthrow";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import {
@@ -35,14 +36,17 @@ function fixture(stage: ConversationStage | null) {
   const registry = new AppToolRegistry();
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
   registerStageTool(registry, {
+    conversation: () => ({ worktreeId: null, cwd: "/tmp", lastSeq: 0 }),
+    uncommittedChanges: async () => ok([]),
     report: (id, next) => {
       const current = store.conversationStage(id);
       if (current === null || current.closedAt !== null || (current.stage ?? "reply") === next)
-        return false;
+        return "unchanged";
       store.saveConversationStage(id, next, 500);
-      return true;
+      return "recorded";
     },
     changed: (id) => changed.push(id),
+    log: () => {},
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
   return {

@@ -55,8 +55,11 @@ beforeEach(() => {
     log: () => {},
   });
   registerStageTool(registry, {
+    conversation: () => null,
+    uncommittedChanges: async () => ok([]),
     report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
     changed: () => {},
+    log: () => {},
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
   const accepted = async (id: string) => {

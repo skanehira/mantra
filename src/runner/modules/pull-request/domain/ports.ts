@@ -29,6 +29,7 @@ export type PullRequestConversation = {
   stage: ConversationStage | null;
   stageChangedAt: number | null;
   closedAt: number | null;
+  lastSeq: number;
 };
 
 export type PullRequestStore = {
@@ -66,6 +67,8 @@ export type PullRequestStore = {
     fetchedAt: number;
   }): void;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
+  developerInputAfter(conversationId: string, seq: number): boolean;
+  revertDoneStage(conversationId: string, at: number): boolean;
   appendStageEvent(row: {
     conversationId: string;
     stage: ConversationStageEventStage;

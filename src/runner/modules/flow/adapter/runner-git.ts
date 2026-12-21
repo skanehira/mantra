@@ -6,11 +6,13 @@ import type { RestoreWorktreeGit } from "../../conversation/usecase/restore-work
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImplementationGit } from "../../conversation/usecase/start-implementation";
 import { createImplementationGit } from "../../conversation/adapter/implementation-git";
+import type { WorktreeChanges } from "../../conversation/adapter/worktree-changes";
 
 export type RunnerGitPorts = {
   workspace: RestoreWorktreeGit;
   improvement?: ImprovementGit;
   implementation?: ImplementationGit;
+  worktreeChanges?: WorktreeChanges;
 };
 
 export function createRunnerGitPorts(): RunnerGitPorts {
