@@ -6,7 +6,6 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -381,7 +380,7 @@ describe("起動の処理", () => {
       if (!result.isOk()) throw new Error("起動に失敗しました");
       const opened = result.value;
       try {
-        expect(tableNames(opened.sqlite)).toHaveLength(36);
+        expect(tableNames(opened.sqlite)).toHaveLength(39);
         expect(
           [directories.data, directories.state, directories.runtime].map(
             (directory) => statSync(directory).mode & 0o777,
@@ -397,7 +396,7 @@ describe("起動の処理", () => {
     }
   });
 
-  it("既にある置き場所のディレクトリは持ち主だけの権限に直し、データのディレクトリに images と backups を作る", async () => {
+  it("既にある置き場所のディレクトリは持ち主だけの権限に直し、データのディレクトリに backups を作る", async () => {
     const home = createTempHome();
     const directories = xdgDirectoriesIn(home);
     for (const directory of [directories.data, directories.state, directories.runtime])
@@ -411,14 +410,12 @@ describe("起動の処理", () => {
       expect(
         [
           directories.data,
-          join(directories.data, "images"),
           join(directories.data, "backups"),
           directories.state,
           directories.runtime,
         ].map((directory) => [directory, statSync(directory).mode & 0o777]),
       ).toEqual([
         [directories.data, 0o700],
-        [join(directories.data, "images"), 0o700],
         [join(directories.data, "backups"), 0o700],
         [directories.state, 0o700],
         [directories.runtime, 0o700],
@@ -444,25 +441,6 @@ describe("起動の処理", () => {
       });
       expect(statSync(home).mode & 0o777).toBe(0o755);
       expect(existsSync(join(directories.state, "db.lock"))).toBe(false);
-    } finally {
-      removeTempHome(home);
-    }
-  });
-
-  it("置き場所の中の images がディレクトリでなければ、起動の処理は失敗を返す", async () => {
-    const home = createTempHome();
-    const directories = xdgDirectoriesIn(home);
-    mkdirSync(directories.data, { recursive: true });
-    mkdirSync(join(home, "elsewhere"));
-    symlinkSync(join(home, "elsewhere"), join(directories.data, "images"));
-
-    try {
-      const result = await startDatabase({ directories, userHome: home });
-
-      expect(result._unsafeUnwrapErr()).toEqual({
-        type: "open_failed",
-        message: `データのディレクトリ ${join(directories.data, "images")} の所有者または種類を確認してください。`,
-      });
     } finally {
       removeTempHome(home);
     }

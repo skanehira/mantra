@@ -1,8 +1,7 @@
-import { lstat, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import { err, ok } from "neverthrow";
 import { z } from "zod";
 import type { OpenedDatabase } from "../../../../shared/db/open";
+import { deleteConversationImages } from "../../../../shared/images/store";
 import { releaseReservationSchema } from "../../../../shared/ipc";
 import type { ClosedWorktree } from "../../../../shared/lifecycle";
 import type { Logger } from "../../../../shared/log";
@@ -21,7 +20,6 @@ const ipcError = z.object({ error: z.object({ message: z.string() }) });
 
 export function createLifecycleDependencies(options: {
   database: () => OpenedDatabase;
-  home: string;
   runner: Pick<RunnerLink, "forward">;
   worktrees: WorktreeDependencies;
   git?: LifecycleDependencies["git"];
@@ -91,17 +89,8 @@ export function createLifecycleDependencies(options: {
       try {
         if (!id || id === "." || id === ".." || /[\\/]/.test(id))
           throw new Error("画像の保存先が正しくありません");
-        const directory = join(options.home, "images");
-        const entry = await lstat(directory);
-        if (
-          !entry.isDirectory() ||
-          (await realpath(directory)) !== resolve(await realpath(options.home), "images")
-        )
-          throw new Error("画像の保存先が正しくありません");
-        await rm(join(directory, id), { recursive: true, force: true });
+        deleteConversationImages(options.database().sqlite, id);
       } catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-          return;
         options.log({
           level: "error",
           component: "server.conversation",

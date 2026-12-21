@@ -23,7 +23,6 @@ export function createLifecycleSearchFixture() {
     build: "test",
     lifecycle: createLifecycleDependencies({
       database: () => database,
-      home,
       runner: {
         async forward() {
           throw new Error("検索ではランナーを呼びません");

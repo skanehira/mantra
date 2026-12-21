@@ -459,3 +459,50 @@ it("全体設定の接続先変更で継承中の枠を配信し、同じ設定�
     );
   }
 });
+
+it("購読で送るツールの結果には本文を含めず、表示する行数を入れる", () => {
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversations (id, project_id, kind, cwd, run_state, last_seq) VALUES ('t', 'p', 'chat', '/tmp', 'idle', 1)",
+    )
+    .run();
+  const content = "一行目\n\n三行目\n";
+  database.sqlite
+    .prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES ('t', 1, 'tool_result', ?, 1)",
+    )
+    .run(
+      JSON.stringify({
+        tool_use_id: "u",
+        is_error: false,
+        content,
+        truncated: false,
+        bytes: Buffer.byteLength(content),
+      }),
+    );
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "conversation:t" });
+  expect(c.sent).toEqual([
+    {
+      topic: "conversation:t",
+      seq: 1,
+      type: "event",
+      payload: {
+        conversation_id: "t",
+        seq: 1,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "u",
+          is_error: false,
+          lines: 2,
+          truncated: false,
+          bytes: Buffer.byteLength(content),
+        },
+        sdk_uuid: null,
+        created_at: 1,
+      },
+    },
+  ]);
+});

@@ -119,20 +119,39 @@ export function ConversationPage({
             return;
           }
           if (recordSeq === undefined) return;
+          const jump = (target: { seq: number; seqLine?: number } | undefined) => {
+            const found = handle.findSeq(
+              target?.seq ?? recordSeq,
+              target ? target.seqLine : recordLine,
+            );
+            if (found === null) return;
+            handle.jumpTo(found, { remember: false, column: recordColumn });
+            if (recordEnd)
+              session.flashLines(
+                handle,
+                found,
+                handle.findSeq(recordEnd.seq, recordEnd.line) ?? found,
+              );
+          };
           let record = handle.findSeq(recordSeq, recordLine);
           if (record === null) {
             if (recordLine !== undefined) session.expandDiff(recordSeq, true);
             const target = session.openRecord(recordSeq, recordLine);
-            record = handle.findSeq(target?.seq ?? recordSeq, target ? target.seqLine : recordLine);
+            if (target instanceof Promise) {
+              void target
+                .then(jump)
+                .catch((error: unknown) =>
+                  session.controller.notify(
+                    error instanceof Error ? error.message : "開けませんでした",
+                    "error",
+                  ),
+                );
+              return;
+            }
+            jump(target);
+            return;
           }
-          if (record === null) return;
-          handle.jumpTo(record, { remember: false, column: recordColumn });
-          if (recordEnd)
-            session.flashLines(
-              handle,
-              record,
-              handle.findSeq(recordEnd.seq, recordEnd.line) ?? record,
-            );
+          jump({ seq: recordSeq, ...(recordLine === undefined ? {} : { seqLine: recordLine }) });
         }}
       />
       {activity}

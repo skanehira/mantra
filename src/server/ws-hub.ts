@@ -5,7 +5,7 @@ import {
 import type Database from "better-sqlite3";
 import type { RunnerNotice } from "../shared/ipc";
 import { clientMessageSchema, type ServerMessage } from "../shared/ws";
-import type { RunState, StopReason } from "../shared/events";
+import { publicToolResultPayload, type RunState, type StopReason } from "../shared/events";
 import { createNotificationRepository } from "./modules/inbox/adapter/notification-repository";
 import type { InboxDependencies } from "./modules/inbox/domain/ports";
 import { createNotifications } from "./modules/inbox/usecase/notify";
@@ -201,11 +201,12 @@ export class WsHub {
       return;
     }
     for (const record of records) {
+      const parsed = JSON.parse(record.payload) as Record<string, unknown>;
       const payload = {
         conversation_id: id,
         ...record,
         sdk_uuid: record.sdk_uuid ?? null,
-        payload: JSON.parse(record.payload) as Record<string, unknown>,
+        payload: record.type === "tool_result" ? publicToolResultPayload(parsed) : parsed,
       };
       this.send(client, { topic, seq: record.seq, type: "event", payload } as ServerMessage);
       subscription.after = record.seq;

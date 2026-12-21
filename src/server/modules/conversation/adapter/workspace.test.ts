@@ -118,7 +118,6 @@ async function fixture(
     build: "test",
     conversations: createConversationDependencies({
       sqlite: serverDb.sqlite,
-      home,
       runner: link,
       id: () => "image",
       now: clock.now,

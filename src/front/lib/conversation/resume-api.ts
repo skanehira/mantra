@@ -87,6 +87,14 @@ export function createResumeApi(fetcher: typeof fetch) {
       const { messages } = await read(history(project, agent, id), cliSessionHistorySchema, signal);
       return { cwd: "", events: cliEvents(messages) };
     },
+    toolResultContent: (id: string, seq: number, signal?: AbortSignal) =>
+      request<{ content: string }>(
+        `${conversations(id)}/events/${seq}/content`,
+        "GET",
+        undefined,
+        undefined,
+        signal,
+      ),
     openCli: (project: string, agent: FixedAgent, id: string, input: OpenCliSession) =>
       request(history(project, agent, id) + "/open", "POST", input, async (response) =>
         openedCliSessionSchema.parse(await response.json()),

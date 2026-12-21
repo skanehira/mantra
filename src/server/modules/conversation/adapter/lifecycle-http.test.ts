@@ -1,7 +1,7 @@
 import { createStockDependencies } from "../../stock/adapter/dependencies";
 import { ulid } from "ulid";
 import { failWritesAsBusy } from "../../../../test/sqlite-busy";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ok } from "neverthrow";
 import { z } from "zod";
@@ -117,7 +117,6 @@ async function fixture(
     build: "test",
     conversations: createConversationDependencies({
       sqlite,
-      home,
       runner: link,
       id: () => "image",
       now: () => closedAt,
@@ -134,7 +133,6 @@ async function fixture(
     }),
     lifecycle: createLifecycleDependencies({
       database: () => database,
-      home,
       now: () => closedAt,
       runner: {
         forward: async (method, path, input) => {
@@ -485,9 +483,14 @@ it("通知を先に取り下げて会話と子のデータと画像を消し、�
         "INSERT INTO questions(id,conversation_id,seq,kind,text) VALUES (?,?,1,'text','question')",
       )
       .run(id, id);
-    const dir = join(f.home, "images", id);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "image.png"), "example");
+    f.sqlite
+      .prepare("INSERT INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)")
+      .run(`hash-${id}`, "image/png", 7, Buffer.from("example"));
+    f.sqlite
+      .prepare(
+        "INSERT INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(id, `image-${id}`, `hash-${id}`, startedAt);
   }
   expect(await f.request("DELETE", "/conversations/chat")).toEqual({
     status: 200,
@@ -508,7 +511,12 @@ it("通知を先に取り下げて会話と子のデータと画像を消し、�
   ])
     expect(f.sqlite.prepare(`SELECT count(*) AS count FROM ${table}`).get()).toEqual({ count: 0 });
   expect(f.sqlite.prepare("SELECT id FROM conversations").all()).toEqual([]);
-  for (const id of ["chat", "thread"]) expect(existsSync(join(f.home, "images", id))).toBe(false);
+  expect(f.sqlite.prepare("SELECT count(*) AS count FROM conversation_images").get()).toEqual({
+    count: 0,
+  });
+  expect(f.sqlite.prepare("SELECT count(*) AS count FROM image_blobs").get()).toEqual({
+    count: 0,
+  });
   expect(f.fake.worktreePaths(f.project)).toContain(actualWorktree);
   expect(f.sqlite.prepare("SELECT removed_at FROM worktrees WHERE id='wt'").get()).toEqual({
     removed_at: null,

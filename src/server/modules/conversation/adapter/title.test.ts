@@ -86,7 +86,6 @@ async function fixture() {
     build: "test",
     conversations: createConversationDependencies({
       sqlite: database.sqlite,
-      home,
       runner: link,
       id: (() => {
         let n = 0;

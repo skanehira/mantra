@@ -37,6 +37,7 @@ import { validTimelineAnchors } from "../../../../shared/progress/draft";
 import { editQueue, cancelQueue } from "../usecase/edit-queue";
 import { uploadImage } from "../usecase/upload-image";
 import { readImage } from "../usecase/read-image";
+import { publicEvent } from "../../../../shared/events";
 import { resumeConversation } from "../usecase/resume";
 import { agentChangeReplySchema } from "../../../../shared/ipc";
 import type { Context } from "hono";
@@ -273,15 +274,26 @@ export function createConversationRoutes(
     const { after, limit } = parsed.data;
     const events = deps.repository.events(id, after, limit + 1);
     return c.json({
-      events: events.slice(0, limit).map(({ seq, type, payload, createdAt }) => ({
-        seq,
-        type,
-        payload,
-        createdAt,
-      })),
+      events: events
+        .slice(0, limit)
+        .map(publicEvent)
+        .map(({ seq, type, payload, createdAt }) => ({
+          seq,
+          type,
+          payload,
+          createdAt,
+        })),
       lastSeq: deps.repository.conversation(id)!.lastSeq,
       hasMore: events.length > limit,
     });
+  });
+  app.get("/conversations/:id/events/:seq/content", (c) => {
+    const seq = Number(c.req.param("seq"));
+    if (!Number.isSafeInteger(seq) || seq <= 0) return c.json({ error: invalid }, 400);
+    const content = deps.repository.toolResultContent(c.req.param("id"), seq);
+    if (content === null)
+      return c.json({ error: { code: "not_found", message: "結果が見つかりません。" } }, 404);
+    return c.json({ content });
   });
   app.post(
     "/conversations/:id/messages",
@@ -381,7 +393,7 @@ export function createConversationRoutes(
   app.post("/conversations/:id/images", async (c) =>
     respond(
       c,
-      uploadImage(
+      await uploadImage(
         c.req.param("id"),
         c.req.header("content-type") ?? "",
         new Uint8Array(await c.req.arrayBuffer()),

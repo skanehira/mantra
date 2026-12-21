@@ -126,24 +126,36 @@ async function mount(
   initial: Event[] = events,
   load: "all" | "snapshot" = "all",
   tree?: ReactNode,
+  options: { contents?: Record<number, string> } = {},
 ) {
   const recorded = [...initial, ...extra];
   const lastSeq = recorded.at(-1)?.seq ?? 0;
+  const requests: string[] = [];
   const controller = new BufferController({ url: "/conversations/c" });
   const session = new ConversationSession(
     "c",
-    createConversationApi(async (url) =>
-      Response.json(
-        (typeof url === "string" ? url : url instanceof URL ? url.href : url.url).includes(
-          "/events",
-        )
+    createConversationApi(async (url) => {
+      const requested = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      requests.push(requested);
+      const contentPath = /\/conversations\/c\/events\/(\d+)\/content$/.exec(requested);
+      if (contentPath) {
+        const content = options.contents?.[Number(contentPath[1])];
+        return content === undefined
+          ? Response.json(
+              { error: { code: "not_found", message: "結果が見つかりません。" } },
+              { status: 404 },
+            )
+          : Response.json({ content });
+      }
+      return Response.json(
+        requested.includes("/events")
           ? { events: recorded, hasMore: false, lastSeq }
           : {
               ...structuredClone(snapshot),
               conversation: { ...snapshot.conversation, lastSeq, lastReadSeq: lastSeq },
             },
-      ),
-    ),
+      );
+    }),
     controller,
     { clientId: "tab", id: () => "id", now: () => at, schedule: () => () => {} },
   );
@@ -169,7 +181,7 @@ async function mount(
   await act(async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
-  return { controller, session };
+  return { controller, session, requests };
 }
 const text = (view: EditorView) => view.state.doc.toString().split("\n");
 
@@ -585,7 +597,7 @@ it("（US-082）動いているあいだは一覧の状況が動作中で、終�
 it("（US-082）サブエージェントの差分へ移ると、右にそのサブエージェントの表示を開いて差分の行に置く", async () => {
   const { session } = await mount();
   act(() => {
-    session.openRecord(5, 1);
+    void session.openRecord(5, 1);
   });
   const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
   await waitFor(() => {
@@ -836,4 +848,118 @@ it("（US-082）途中までを出した依頼の閉じていないコードの�
     "(長いため途中までを出しています)",
     "AI",
   ]);
+});
+
+it("終了の記録が無い回の報告と、サブエージェントの結果の本文を API から取得して表示する", async () => {
+  const started: Event = {
+    seq: 3,
+    createdAt: at,
+    type: "subagent_started",
+    payload: {
+      task_id: "a1",
+      run_id: null,
+      agent_tool_use_id: "agent",
+      tool_use_id: "agent",
+      background: false,
+      description: "期限を調べる",
+      subagent_type: null,
+      prompt: "決済の期限を調べて",
+      prompt_truncated: false,
+    },
+  };
+  const reportEvents: Event[] = [
+    {
+      seq: 1,
+      createdAt: at,
+      type: "user_message",
+      payload: { text: "調べて", images: [], origin: "developer" },
+    },
+    {
+      seq: 2,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "agent",
+        name: "Agent",
+        input: { description: "期限を調べる", prompt: "決済の期限を調べて" },
+        parent_tool_use_id: null,
+      },
+    },
+    started,
+    {
+      seq: 4,
+      createdAt: at,
+      type: "tool_result",
+      payload: {
+        tool_use_id: "agent",
+        is_error: false,
+        lines: 1,
+        truncated: false,
+        bytes: 24,
+      },
+    },
+  ];
+  const first = await mount("c", [], reportEvents, "all", undefined, {
+    contents: { 4: "期限は 30 日です。" },
+  });
+  act(() => first.session.openSubagent?.("agent"));
+  const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
+  await waitFor(() => expect(text(lineView(shown)).join("\n")).toContain("期限は 30 日です。"));
+  expect(first.requests).toContain("/api/conversations/c/events/4/content");
+
+  cleanup();
+  const resultEvents: Event[] = [
+    reportEvents[0]!,
+    reportEvents[1]!,
+    started.type === "subagent_started"
+      ? { ...started, payload: { ...started.payload, background: true } }
+      : started,
+    {
+      seq: 4,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "read",
+        name: "Read",
+        input: { file_path: "a.ts" },
+        parent_tool_use_id: "agent",
+      },
+    },
+    {
+      seq: 5,
+      createdAt: at,
+      type: "tool_result",
+      payload: {
+        tool_use_id: "read",
+        is_error: false,
+        lines: 2,
+        truncated: false,
+        bytes: 10,
+        parent_tool_use_id: "agent",
+      },
+    },
+  ];
+  const second = await mount("c", [], resultEvents, "all", undefined, {
+    contents: { 5: "一行目\n二行目" },
+  });
+  act(() => second.session.openSubagent?.("agent"));
+  const window = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
+  const view = lineView(window);
+  const enterOn = (line: string) => {
+    act(() => {
+      view.focus();
+      view.dispatch({
+        selection: {
+          anchor: view.state.doc.line(text(view).findIndex((value) => value.includes(line)) + 1)
+            .from,
+        },
+      });
+    });
+    fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+  };
+  enterOn("▸ ツールの実行を表示 (1 件)");
+  await waitFor(() => expect(text(view).join("\n")).toContain("▸ 結果を表示 (2 行"));
+  enterOn("▸ 結果を表示 (2 行");
+  await waitFor(() => expect(text(view).join("\n")).toContain("二行目"));
+  expect(second.requests).toContain("/api/conversations/c/events/5/content");
 });

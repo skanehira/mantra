@@ -28,6 +28,7 @@ import type {
 } from "../activity/stage";
 import type { PullRequestChecks, PullRequestState } from "../pull-request/pr-stage";
 import {
+  blob,
   check,
   index,
   integer,
@@ -761,5 +762,35 @@ export const improvementFailureMessages = sqliteTable(
   },
   (table) => [index("improvement_failure_messages_thread").on(table.threadId)],
 );
+
+export const imageBlobs = sqliteTable("image_blobs", {
+  hash: text("hash").primaryKey(),
+  mediaType: text("media_type").notNull(),
+  bytes: integer("bytes").notNull(),
+  data: blob("data").$type<Buffer>().notNull(),
+});
+
+export const conversationImages = sqliteTable(
+  "conversation_images",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    imageId: text("image_id").notNull(),
+    blobHash: text("blob_hash")
+      .notNull()
+      .references(() => imageBlobs.hash),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.imageId] }),
+    index("conversation_images_blob_hash_index").on(table.blobHash),
+  ],
+);
+
+export const imeLearning = sqliteTable("ime_learning", {
+  name: text("name").primaryKey(),
+  content: blob("content").$type<Buffer>().notNull(),
+});
 
 export type ImprovementSkipReasonRow = ImprovementSkipReason;

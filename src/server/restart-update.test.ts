@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
@@ -399,10 +400,7 @@ it("2 つのプロセスを 3 つの別々のディレクトリで起動して�
     .toEqual({
       data: [
         "backups",
-        expect.stringMatching(/^backups\/mantra-\d{4}-\d{2}-\d{2}\.db$/),
-        "images",
-        `images/${id}`,
-        `images/${id}/${image}.png`,
+        expect.stringMatching(/^backups\/mantra-\d{4}-\d{2}-\d{2}\.db\.zst$/),
         "mantra.db",
         "mantra.db-shm",
         "mantra.db-wal",
@@ -418,18 +416,29 @@ it("2 つのプロセスを 3 つの別々のディレクトリで起動して�
     });
 }, 30_000);
 
-it("画像を送った会話を消すと、データのディレクトリからその会話の画像が消える", async ({
-  onTestFinished,
-}) => {
+it("画像を送った会話を消すと、DB からその会話の画像が消える", async ({ onTestFinished }) => {
   const app = await application(onTestFinished);
   const id = await app.chat();
   const image = await app.upload(id);
   await app.send(id, "作業を続ける", [image]);
   await expect.poll(() => app.reply(id, "新しい指示を受け取りました")).toBeDefined();
-  const images = join(app.directories.data, "images");
-  expect(readdirSync(images)).toEqual([id]);
+  const counts = () => {
+    const database = new Database(join(app.directories.data, "mantra.db"), { readonly: true });
+    try {
+      return {
+        references: (
+          database.prepare("SELECT count(*) AS n FROM conversation_images").get() as { n: number }
+        ).n,
+        blobs: (database.prepare("SELECT count(*) AS n FROM image_blobs").get() as { n: number }).n,
+      };
+    } finally {
+      database.close();
+    }
+  };
+  expect(counts()).toEqual({ references: 1, blobs: 1 });
 
   expect(await app.request(`/conversations/${id}`, "DELETE")).toEqual({ deleted: [id] });
 
-  expect(readdirSync(images)).toEqual([]);
+  expect(counts()).toEqual({ references: 0, blobs: 0 });
+  expect(existsSync(join(app.directories.data, "images"))).toBe(false);
 }, 30_000);

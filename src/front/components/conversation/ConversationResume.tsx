@@ -234,7 +234,24 @@ function PreviewPane({
           className="flex min-h-0 flex-1 flex-col"
         >
           {preview.events.length ? (
-            <ConversationPreview key={previewKey} preview={preview} />
+            <ConversationPreview
+              key={previewKey}
+              preview={preview}
+              {...(preview.id
+                ? {
+                    loadContent: (seq: number) =>
+                      picker
+                        .toolResultContent(preview.id!, seq)
+                        .then(({ content }) => content)
+                        .catch((error: unknown) => {
+                          picker.notifyError(
+                            error instanceof Error ? error.message : "結果を読み込めませんでした",
+                          );
+                          throw error;
+                        }),
+                  }
+                : {})}
+            />
           ) : (
             <p className="p-3 text-[13px] text-muted">表示できる発言はありません</p>
           )}

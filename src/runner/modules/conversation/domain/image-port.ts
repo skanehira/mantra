@@ -12,5 +12,5 @@ export interface ImageWritePort {
     imageId: string,
     mediaType: string,
     data: Buffer,
-  ): Result<void, ImageWriteError>;
+  ): Promise<Result<{ mediaType: string; bytes: number }, ImageWriteError>>;
 }

@@ -114,7 +114,7 @@ export type SubagentDisplay = {
   openDiffs: ReadonlySet<number>;
   openKey?: string | null;
   toggleGroup(seq: number): void;
-  toggleResult(seq: number): void;
+  toggleResult(seq: number): void | Promise<void>;
   openDiff(seq: number): void;
   openLaunch(toolUseId: string): void;
   openImages: OpenImages;
@@ -226,7 +226,7 @@ function endLines(run: SubagentRun<SubagentEvent>): LineInfo[] {
         ? []
         : [
             { kind: "separator" as const, text: "報告", seq: result.seq },
-            ...textLines(result.payload.content, result.seq, { markdown: true }),
+            ...textLines(result.payload.content ?? "", result.seq, { markdown: true }),
             ...(result.payload.truncated ? [truncatedNote] : []),
           ]),
       { kind: "separator", text: word, seq: result.seq },

@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, readdirSync, utimesSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 import { acquireLock } from "../shared/db/startup";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { xdgDirectoriesIn, xdgVariablesIn } from "../test/directories";
+import { compressBackupFile } from "../shared/settings/backup-codec";
 
 const childCode = `
   import { createServer } from "vite";
@@ -54,12 +55,16 @@ it.each([
     mkdirSync(directories.state, { recursive: true });
     const root = fileURLToPath(new URL("../..", import.meta.url));
     const at = new Date(2026, 10, 21, 3).getTime();
-    const yesterday = "mantra-2026-11-20.db";
-    const today = "mantra-2026-11-21.db";
+    const yesterday = "mantra-2026-11-20.db.zst";
+    const today = "mantra-2026-11-21.db.zst";
     const existing = join(directories.data, "backups", saved ? today : yesterday);
     const database = openMigratedDatabase(directories.data);
-    mkdirSync(join(directories.data, "backups"));
-    await database.sqlite.backup(existing);
+    const backups = join(directories.data, "backups");
+    mkdirSync(backups);
+    const raw = join(backups, "existing.tmp");
+    await database.sqlite.backup(raw);
+    await compressBackupFile(raw, existing);
+    rmSync(raw, { force: true });
     database.close();
     const mtime = new Date(saved ? at + 1 : at - 86_400_000 + 100);
     utimesSync(existing, mtime, mtime);

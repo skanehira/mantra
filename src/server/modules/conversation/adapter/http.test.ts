@@ -18,7 +18,7 @@ import type {
 } from "../../../../shared/conversation/api";
 import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { join } from "node:path";
-import { mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { err, ok } from "neverthrow";
 import { collectCommands } from "../../../../shared/conversation/commands";
 import { questionGuidance } from "../../../../runner/modules/recap/domain/question-guidance";
@@ -175,7 +175,6 @@ async function fixture(
   });
   const deps = createConversationDependencies({
     sqlite: database.sqlite,
-    home,
     runner: link,
     id: (() => {
       let n = 0;
@@ -260,6 +259,11 @@ async function fixture(
     start,
     send,
     upload,
+    removeImage: (conversationId: string, imageId: string) => {
+      database.sqlite
+        .prepare("DELETE FROM conversation_images WHERE conversation_id = ? AND image_id = ?")
+        .run(conversationId, imageId);
+    },
     deps,
     runner: () => runner,
     restart: async () => {
@@ -1484,7 +1488,7 @@ it("画像を保存して順番どおり実データを届け、イベントに�
       uuid: "uuid-1",
     },
   ]);
-  rmSync(join(f.home, "images", id, `${images[0]}.png`));
+  f.removeImage(id, images[0]!);
   const page = await f.request<ConversationEventsPage>(`/conversations/${id}/events?limit=1`);
   expect(page.body.events[0]).toEqual({
     seq: 1,
@@ -1536,11 +1540,15 @@ it("（US-014）ツールの結果の画像をファイルに保存して記録�
   expect(await f.send(id, "画面を確かめて")).toEqual(delivered);
   await settled(f, id, "idle");
   const page = await f.request<ConversationEventsPage>(`/conversations/${id}/events`);
-  const [file] = readdirSync(join(f.home, "images", id));
-  const imageId = file!.replace(/\.png$/, "");
+  const row = f.database.sqlite
+    .prepare(
+      "SELECT ci.image_id AS id, b.media_type AS mediaType, b.data AS data FROM conversation_images ci JOIN image_blobs b ON b.hash = ci.blob_hash WHERE ci.conversation_id = ?",
+    )
+    .get(id) as { id: string; mediaType: string; data: Buffer };
+  const imageId = row.id;
   expect({
     result: page.body.events.find((event) => event.type === "tool_result"),
-    file: readFileSync(join(f.home, "images", id, file!)),
+    stored: { mediaType: row.mediaType, data: row.data },
   }).toEqual({
     result: {
       seq: 3,
@@ -1548,14 +1556,14 @@ it("（US-014）ツールの結果の画像をファイルに保存して記録�
       payload: {
         tool_use_id: expect.any(String),
         is_error: false,
-        content: summary,
+        lines: 1,
         truncated: false,
         bytes: Buffer.byteLength(summary),
         images: [{ id: imageId, media_type: "image/png" }],
       },
       createdAt: 1000,
     },
-    file: png,
+    stored: { mediaType: "image/png", data: png },
   });
   const response = await f.app.request(
     `/api/conversations/${id}/images/${imageId}`,
@@ -1581,32 +1589,6 @@ it("（US-014）ツールの結果の画像をファイルに保存して記録�
     await f.request(`/conversations/${id}/images/01J00000000000000000000999`),
     await f.request(`/conversations/${id}/images/not-a-ulid`),
   ]).toEqual([notFound, notFound]);
-});
-
-it.each([
-  "画像のディレクトリが無い",
-  "画像のファイルが会話の外へのシンボリックリンク",
-  "画像のディレクトリが会話の外へのシンボリックリンク",
-])("画像の API は、%s とき画像を返さずに 404 を返す", async (kind) => {
-  const f = await fixture();
-  const id = await f.start();
-  const imageId = "01J0000000000000000000000A";
-  const directory = join(f.home, "images", id);
-  const outside = join(f.home, "outside");
-  mkdirSync(outside);
-  writeFileSync(join(outside, `${imageId}.png`), png);
-  if (kind === "画像のファイルが会話の外へのシンボリックリンク") {
-    mkdirSync(directory, { recursive: true });
-    symlinkSync(join(outside, `${imageId}.png`), join(directory, `${imageId}.png`));
-  }
-  if (kind === "画像のディレクトリが会話の外へのシンボリックリンク") {
-    mkdirSync(join(f.home, "images"), { recursive: true });
-    symlinkSync(outside, directory);
-  }
-  expect(await f.request(`/conversations/${id}/images/${imageId}`)).toEqual({
-    status: 404,
-    body: { error: { code: "not_found", message: "画像が見つかりません。" } },
-  });
 });
 
 it("キューの編集・取消しは書きかけとストックへ戻り、停止後も自動配達されず、送信したstockのseqを保存する", async () => {
@@ -3357,8 +3339,7 @@ it.each([
       editedAt: draft.updatedAt,
       clientId: draft.updatedBy,
     });
-    for (const image of images.slice(0, missing))
-      rmSync(join(f.home, "images", id, `${image}.png`));
+    for (const image of images.slice(0, missing)) f.removeImage(id, image);
     const notices: unknown[] = [];
     f.runner().changes.subscribe((notice) => {
       if (notice.kind === "notice") notices.push(notice);
@@ -3688,7 +3669,7 @@ function startQueueServer() {
     const server = serve({port:0,hostname:'127.0.0.1',fetch:async(request)=>{
       const sqlite = new Database(request.headers.get('x-queue-database'));
       try {
-        const deps = createConversationDependencies({sqlite,home:request.headers.get('x-queue-home'),runner:{call:async()=>err({code:'runner_unavailable',message:'unused'})},id:()=> 'unused',now:()=>1000,changed:()=>{},reopened:()=>{}});
+        const deps = createConversationDependencies({sqlite,runner:{call:async()=>err({code:'runner_unavailable',message:'unused'})},id:()=> 'unused',now:()=>1000,changed:()=>{},reopened:()=>{}});
         return await new Hono().route('/api',createConversationRoutes(deps)).fetch(request);
       } finally {
         sqlite.close();
@@ -5552,5 +5533,42 @@ describe("実行中のコマンドの API", () => {
       ["c2", "running"],
       ["c1", "running"],
     ]);
+  });
+});
+
+it("ツールの結果の記録は本文を返さず、結果の本文の API で展開用の本文を返す", async () => {
+  const content = "一行目\n\n三行目\n";
+  const f = await fixture({
+    rules: [
+      {
+        match: "^調べ",
+        steps: [{ tool: "Bash", input: { command: "echo" }, result: content }, { end: "success" }],
+      },
+    ],
+  });
+  const id = await f.start();
+  expect(await f.send(id, "調べ")).toEqual(delivered);
+  await settled(f, id, "idle");
+  const page = await f.request<ConversationEventsPage>(`/conversations/${id}/events`);
+  const result = page.body.events.find((event) => event.type === "tool_result")!;
+  expect(result.payload).toEqual({
+    tool_use_id: expect.any(String),
+    is_error: false,
+    lines: 2,
+    truncated: false,
+    bytes: Buffer.byteLength(content),
+  });
+  expect("content" in result.payload).toBe(false);
+  expect(await f.request(`/conversations/${id}/events/${result.seq}/content`)).toEqual({
+    status: 200,
+    body: { content },
+  });
+  expect(await f.request(`/conversations/${id}/events/999/content`)).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "結果が見つかりません。" } },
+  });
+  expect(await f.request(`/conversations/${id}/events/abc/content`)).toEqual({
+    status: 400,
+    body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
   });
 });

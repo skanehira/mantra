@@ -201,6 +201,8 @@ export class ConversationSession {
   private loadingUnboundHistory = false;
   private openResults = new Set<number>();
   private openGroups = new Set<number>();
+  private resultContents = new Map<number, string>();
+  private loadingResults = new Map<number, Promise<string>>();
   private sentQuotes = new Map<number, StockItem[]>();
   private openQuotes = new Set<string>();
   openQuote?: (quote: Quote) => void;
@@ -2606,6 +2608,39 @@ export class ConversationSession {
       line.id === id ? { ...line, open: () => this.toggleResult(event.seq) } : line,
     );
   }
+  private patchResultContent(seq: number, content: string): void {
+    this.resultContents.set(seq, content);
+    const patch = (event: Event) => {
+      if (event.type !== "tool_result" || event.payload.content !== undefined) return;
+      (event.payload as { content?: string }).content = content;
+    };
+    for (const event of this.events) if (event.seq === seq) patch(event);
+    for (const block of this.blocks) if (block.event.seq === seq) patch(block.event);
+  }
+  async ensureResultContent(seq: number): Promise<string> {
+    const event = this.events.find((entry) => entry.seq === seq);
+    if (event?.type === "tool_result" && event.payload.content !== undefined)
+      return event.payload.content;
+    const cached = this.resultContents.get(seq);
+    if (cached !== undefined) {
+      this.patchResultContent(seq, cached);
+      return cached;
+    }
+    const loading = this.loadingResults.get(seq);
+    if (loading) return loading;
+    const request = this.api
+      .toolResultContent(this.id, seq)
+      .then(({ content }) => {
+        this.patchResultContent(seq, content);
+        this.emit();
+        return content;
+      })
+      .finally(() => {
+        this.loadingResults.delete(seq);
+      });
+    this.loadingResults.set(seq, request);
+    return request;
+  }
   private showResult(seq: number, open: boolean): Block | undefined {
     const block = this.blocks.find((block) => block.event.seq === seq);
     if (block?.event.type !== "tool_result") return undefined;
@@ -2615,14 +2650,35 @@ export class ConversationSession {
     if (this.view === "stock-thread") this.emit();
     return block;
   }
-  private toggleResult(seq: number): void {
-    this.showResult(seq, !this.openResults.has(seq));
+  private toggleResult(seq: number): Promise<void> | void {
+    if (this.openResults.has(seq)) {
+      this.showResult(seq, false);
+      return;
+    }
+    const block = this.blocks.find((entry) => entry.event.seq === seq);
+    const cached = this.resultContents.get(seq);
+    if (
+      block?.event.type === "tool_result" &&
+      block.event.payload.content === undefined &&
+      cached !== undefined
+    )
+      this.patchResultContent(seq, cached);
+    if (block?.event.type === "tool_result" && block.event.payload.content !== undefined) {
+      this.showResult(seq, true);
+      return;
+    }
+    return this.ensureResultContent(seq).then(() => {
+      this.showResult(seq, true);
+    });
   }
   launchSeqInBody(seq: number): number | null {
     const agent = this.subagentOf(seq);
     return agent === undefined ? null : (this.launchInBody(agent)?.event.seq ?? null);
   }
-  openRecord(seq: number, seqLine?: number): RecordTarget | undefined {
+  openRecord(
+    seq: number,
+    seqLine?: number,
+  ): RecordTarget | undefined | Promise<RecordTarget | undefined> {
     const agent = this.subagentOf(seq);
     if (agent !== undefined) {
       const launch = this.launchInBody(agent);
@@ -2636,8 +2692,24 @@ export class ConversationSession {
     if (block.event.type === "user_message" && seqLine !== undefined)
       return this.openFoldedQuote(block, seqLine) ? { seq, seqLine } : undefined;
     const opened = this.openGroupOf(block);
-    if (seqLine !== undefined && block.event.type === "tool_result") this.showResult(seq, true);
-    else if (!opened) return undefined;
+    if (seqLine !== undefined && block.event.type === "tool_result") {
+      const target = () =>
+        seqLine !== undefined && block.lines.some((line) => line.seqLine === seqLine)
+          ? { seq, seqLine }
+          : { seq };
+      const cached = this.resultContents.get(seq);
+      if (block.event.payload.content === undefined && cached !== undefined)
+        this.patchResultContent(seq, cached);
+      if (block.event.payload.content !== undefined) {
+        this.showResult(seq, true);
+        return target();
+      }
+      return this.ensureResultContent(seq).then(() => {
+        this.showResult(seq, true);
+        return target();
+      });
+    }
+    if (!opened) return undefined;
     return seqLine !== undefined && block.lines.some((line) => line.seqLine === seqLine)
       ? { seq, seqLine }
       : { seq };

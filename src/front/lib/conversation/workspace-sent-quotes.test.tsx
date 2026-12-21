@@ -534,8 +534,8 @@ it("畳んだ引用の中の行へ移るときは、その引用を開いてか�
   );
 
   let placed = false;
-  act(() => {
-    placed = controller.placeRecord("main", 2, 10, 0);
+  await act(async () => {
+    placed = await controller.placeRecord("main", 2, 10, 0);
   });
 
   expect({ placed, cursor: controller.currentLine("main")?.text }).toEqual({

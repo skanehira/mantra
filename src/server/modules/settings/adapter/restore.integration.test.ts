@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -13,13 +13,24 @@ import { createSettingsRoutes } from "./routes";
 import { runRestore } from "../usecase/run-restore";
 import type { RestoreSupervisor } from "../domain/ports";
 import { separateDirectoriesIn } from "../../../../test/directories";
+import { compressBackupFile } from "../../../../shared/settings/backup-codec";
 
 const at = new Date(2026, 10, 28, 10, 15).getTime();
 const outsideProd = {
   error: { code: "conflict", message: "復元は vp run prod で起動したときだけできます。" },
 };
 const supervised = (): RestoreSupervisor => ({ request: async () => true });
-const backupPath = (home: string) => join(home, "backups", "mantra-2026-11-25.db");
+const backupPath = (home: string) => join(home, "backups", "mantra-2026-11-25.db.zst");
+
+async function writeBackup(
+  home: string,
+  sqlite: ReturnType<typeof openMigratedDatabase>["sqlite"],
+) {
+  const raw = join(home, "backups", "raw.tmp");
+  await sqlite.backup(raw);
+  await compressBackupFile(raw, backupPath(home));
+  rmSync(raw, { force: true });
+}
 
 function setValue(db: ReturnType<typeof openMigratedDatabase>["sqlite"], value: string) {
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('sample', ?)").run(
@@ -50,7 +61,12 @@ it.each([false, true])(
       mkdirSync(join(home, "backups"));
       setValue(database.sqlite, "before");
       if (corrupt) writeFileSync(backupPath(home), "invalid backup");
-      else await database.sqlite.backup(backupPath(home));
+      else {
+        const raw = join(home, "backups", "raw.tmp");
+        await database.sqlite.backup(raw);
+        await compressBackupFile(raw, backupPath(home));
+        rmSync(raw, { force: true });
+      }
       setValue(database.sqlite, "current");
       database.close();
       files.createRequest({ backupId: "2026-11-25", requestedAt: at });
@@ -79,8 +95,8 @@ it.each([false, true])(
         );
         expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
         expect(readdirSync(join(home, "backups")).sort()).toEqual([
-          "before-restore-20261128-101500.db",
-          "mantra-2026-11-25.db",
+          "before-restore-20261128-101500.db.zst",
+          "mantra-2026-11-25.db.zst",
         ]);
         expect({
           data: readdirSync(home).sort(),
@@ -137,7 +153,7 @@ it("親との IPC が無い画面のサーバーに復元を依頼すると、40
   const database = openMigratedDatabase(directories.data);
   try {
     mkdirSync(join(directories.data, "backups"));
-    await database.sqlite.backup(backupPath(directories.data));
+    await writeBackup(directories.data, database.sqlite);
     const app = createSettingsRoutes(
       createSettingsDependencies(
         () => database.db,
@@ -182,7 +198,7 @@ it("復元の公開APIが対象なし・親へ送れない依頼・二重依頼�
         body: JSON.stringify({ backupId }),
       });
     expect((await post("2026-11-25")).status).toBe(404);
-    await database.sqlite.backup(backupPath(home));
+    await writeBackup(home, database.sqlite);
     const unsent = await post("2026-11-25");
     expect([unsent.status, await unsent.json()]).toEqual([409, outsideProd]);
     expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
@@ -220,7 +236,7 @@ it("復元の処理が置き換えの前に止まっているあいだに起動�
   try {
     mkdirSync(join(home, "backups"));
     setValue(database.sqlite, "restored");
-    await database.sqlite.backup(backupPath(home));
+    await writeBackup(home, database.sqlite);
     setValue(database.sqlite, "current");
     const deps = createSettingsDependencies(
       () => database.db,
@@ -279,7 +295,7 @@ it("置き換えに失敗しても接続中のHTTPから同じ依頼の結果を
   const files = createRestoreFiles(directories);
   try {
     mkdirSync(join(home, "backups"));
-    await database.sqlite.backup(backupPath(home));
+    await writeBackup(home, database.sqlite);
     const app = createSettingsRoutes(
       createSettingsDependencies(
         () => database.db,
@@ -337,7 +353,7 @@ it("補助の結果ファイルを置き換えられなくても置き換えの�
   const files = createRestoreFiles(directories);
   try {
     mkdirSync(join(home, "backups"));
-    await db.sqlite.backup(backupPath(home));
+    await writeBackup(home, db.sqlite);
     mkdirSync(join(directories.state, "restore-result.json"));
     const app = createSettingsRoutes(
       createSettingsDependencies(
@@ -430,7 +446,7 @@ it("置き換えたデータベースに受付番号と成功を書き、置き�
   try {
     mkdirSync(join(home, "backups"));
     setValue(db.sqlite, "saved");
-    await db.sqlite.backup(backupPath(home));
+    await writeBackup(home, db.sqlite);
     setValue(db.sqlite, "current");
     db.close();
     files.createRequest({ requestId, backupId: "2026-11-25", requestedAt: at });
@@ -463,6 +479,37 @@ it("置き換えたデータベースに受付番号と成功を書き、置き�
     expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
   } finally {
     if (db.sqlite.open) db.close();
+    removeTempHome(root);
+  }
+});
+
+it("旧い .db の写しからも復元でき、復元直前の写しは圧縮して残す", async () => {
+  const root = createTempHome();
+  const directories = separateDirectoriesIn(root);
+  const home = directories.data;
+  const database = openMigratedDatabase(home);
+  const files = createRestoreFiles(directories);
+  try {
+    mkdirSync(join(home, "backups"), { recursive: true });
+    setValue(database.sqlite, "before");
+    await database.sqlite.backup(join(home, "backups", "mantra-2026-11-25.db"));
+    setValue(database.sqlite, "current");
+    database.close();
+    files.createRequest({ backupId: "2026-11-25", requestedAt: at });
+    const result = await runRestore({ files, now: () => at });
+    expect(result.status).toBe("done");
+    expect(readdirSync(join(home, "backups")).sort()).toEqual([
+      "before-restore-20261128-101500.db.zst",
+      "mantra-2026-11-25.db",
+    ]);
+    const opened = openMigratedDatabase(home);
+    try {
+      expect(values(opened.sqlite).sample).toBe("before");
+    } finally {
+      opened.close();
+    }
+  } finally {
+    if (database.sqlite.open) database.close();
     removeTempHome(root);
   }
 });

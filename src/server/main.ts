@@ -71,7 +71,7 @@ if (initialized.isErr()) {
   process.exit(1);
 }
 try {
-  ensureVapidKey(env.directories.data);
+  ensureVapidKey(getDatabase().sqlite);
 } catch (error) {
   log({ level: "error", component: "server", message: "通知の鍵を用意できませんでした。", error });
   process.exit(1);

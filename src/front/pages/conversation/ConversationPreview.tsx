@@ -101,10 +101,36 @@ function previewLines(
   });
 }
 
-export function ConversationPreview({ preview }: { preview: ResumePreview }) {
+export function ConversationPreview({
+  preview,
+  loadContent,
+}: {
+  preview: ResumePreview;
+  loadContent?: (seq: number) => Promise<string>;
+}) {
   const handle = useRef<BufferHandle | null>(null);
   const open = useRef<Folds>({ groups: new Set(), results: new Set(), diffs: new Set() });
+  const contents = useRef(new Map<number, string>());
   function toggle(kind: keyof Folds, seq: number) {
+    if (kind === "results" && !open.current.results.has(seq)) {
+      const event = preview.events.find((entry) => entry.seq === seq);
+      if (event?.type === "tool_result" && event.payload.content === undefined) {
+        const cached = contents.current.get(seq);
+        if (cached !== undefined) {
+          (event.payload as { content?: string }).content = cached;
+        } else if (loadContent) {
+          void loadContent(seq)
+            .then((content) => {
+              contents.current.set(seq, content);
+              (event.payload as { content?: string }).content = content;
+              open.current.results.add(seq);
+              handle.current?.replaceAll(previewLines(preview, open.current, toggle));
+            })
+            .catch(() => undefined);
+          return;
+        }
+      }
+    }
     const folded = open.current[kind];
     if (!folded.delete(seq)) folded.add(seq);
     handle.current?.replaceAll(previewLines(preview, open.current, toggle));

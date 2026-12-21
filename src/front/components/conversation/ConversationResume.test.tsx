@@ -553,3 +553,61 @@ it("プレビューを展開してから一覧の会話を選ぶと検索欄へ�
   expect(search).toHaveFocus();
   expect(await pane.findByText("別の会話の本文", { exact: true })).toBeVisible();
 });
+
+it("プレビューの結果を開くと本文の API から本文を取得して表示する", async () => {
+  const reads: string[] = [];
+  const { dialog } = await openResume(async (input) => {
+    const path = requestPath(input);
+    if (path.endsWith("/conversations"))
+      return Response.json({
+        conversations: [candidate("a", "結果の履歴", 100)],
+        issueThreads: [],
+      });
+    if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+    if (path === "/api/conversations/a")
+      return Response.json({ conversation: { cwd: "/project", lastSeq: 2 } });
+    if (path === "/api/conversations/a/events?after=0&limit=2000")
+      return Response.json({
+        events: [
+          {
+            seq: 1,
+            createdAt: 0,
+            type: "tool_use",
+            payload: {
+              tool_use_id: "tool",
+              name: "Bash",
+              input: { command: "echo" },
+              parent_tool_use_id: null,
+            },
+          },
+          {
+            seq: 2,
+            createdAt: 0,
+            type: "tool_result",
+            payload: {
+              tool_use_id: "tool",
+              lines: 2,
+              bytes: 16,
+              truncated: false,
+              is_error: false,
+            },
+          },
+        ],
+        hasMore: false,
+      });
+    if (path === "/api/conversations/a/events/2/content") {
+      reads.push(path);
+      return Response.json({ content: "一行目\n二行目" });
+    }
+    throw new Error("Unexpected route " + path);
+  });
+  const pane = within(dialog.getByRole("region", { name: "プレビュー" }));
+  await act(async () =>
+    fireEvent.click(await pane.findByRole("button", { name: /ツールの実行を表示/ })),
+  );
+  await act(async () =>
+    fireEvent.click(await pane.findByRole("button", { name: /結果を表示 \(2 行/ })),
+  );
+  expect(await pane.findByText(/一行目/)).toBeVisible();
+  expect(reads).toEqual(["/api/conversations/a/events/2/content"]);
+});

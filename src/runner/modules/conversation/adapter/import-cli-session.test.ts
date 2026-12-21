@@ -38,7 +38,7 @@ import {
 } from "../usecase/cli-history-port";
 import { CliSessionImports, type ImportGit } from "../usecase/import-cli-session";
 import { ConversationRuntime } from "../usecase/runtime";
-import { createImageFiles } from "./image-files";
+import { createImageStore } from "./image-store";
 import { createIpcRoutes } from "./ipc-routes";
 import { ScriptedAgent } from "./scripted-agent";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
@@ -644,7 +644,7 @@ it("消えた作業場所を選び直して引き継ぐと、元エージェン�
   const runtime = new ConversationRuntime({
     store,
     agent,
-    images: createImageFiles(home),
+    images: createImageStore(database.sqlite),
     clock: { now: () => 30, setTimeout: () => () => {} },
     id: () => `continuation-${++next}`,
     uuid: () => `generated-session-${++next}`,
@@ -1561,7 +1561,7 @@ it("変更通知を失敗後の再開でも渡し、初めて成功した後に�
     new ConversationRuntime({
       store,
       agent,
-      images: createImageFiles(home),
+      images: createImageStore(database.sqlite),
       clock: { now: () => 30, setTimeout: () => () => {} },
       id: () => `resumed-${++next}`,
       uuid: () => `uuid-${++next}`,

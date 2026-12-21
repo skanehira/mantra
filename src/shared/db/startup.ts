@@ -267,11 +267,7 @@ function prepareDirectories(
           "データの置き場所には、利用者のホームを含まない専用のディレクトリを指定してください。",
         );
     }
-    for (const path of [
-      ...roots,
-      join(directories.data, "images"),
-      join(directories.data, "backups"),
-    ]) {
+    for (const path of [...roots, join(directories.data, "backups")]) {
       mkdirSync(path, { recursive: true, mode: 0o700 });
       const stat = lstatSync(path);
       if (!stat.isDirectory() || stat.uid !== (process.getuid?.() ?? stat.uid))

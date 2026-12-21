@@ -81,7 +81,7 @@ PORT=4580 vp run prod
 5. 画面のサーバーから復元の依頼を受けると、下の「復元」の手順で両方を止め、データベースを置き換えてから起動し直す
 
 - アプリは OS に登録しないので、Mac の再起動のあとは自動で起動しない。開発者が `vp run prod` を実行し直す (下の「Mac の再起動のあと」)
-- 両方のプロセスは、起動のときに「データの置き場所」のディレクトリを作る。`vapid.json` は、画面のサーバーが起動のときに無ければ作る
+- 両方のプロセスは、起動のときに「データの置き場所」のディレクトリを作る。Web Push の VAPID の鍵は `settings` の `vapid_key` に持ち、画面のサーバーが起動のときに無ければ作る
 - 両方のプロセスのログは、ファイルに書かない。`vp run prod` を動かしている端末の標準出力と標準エラーに出る
 - 起動に失敗したときは、その理由が同じ端末に出る
 
@@ -127,7 +127,7 @@ PORT=4580 vp run prod
 
 | ディレクトリ | パス | 既定のパス (環境変数が無いとき) | 置くもの |
 | --- | --- | --- | --- |
-| データのディレクトリ | `$XDG_DATA_HOME/mantra` | `~/.local/share/mantra` | 失うと困るもの (データベース、画像、鍵、バックアップ、日本語入力の学習) |
+| データのディレクトリ | `$XDG_DATA_HOME/mantra` | `~/.local/share/mantra` | 失うと困るもの (データベース、バックアップ)。会話の画像、VAPID の鍵、日本語入力の学習はデータベースに入る |
 | 状態のディレクトリ | `$XDG_STATE_HOME/mantra` | `~/.local/state/mantra` | 再起動のあとも残すが、失っても作り直せるもの (ロック、子プロセスの記録、復元の受け渡し) |
 | 実行時のディレクトリ | `$XDG_RUNTIME_DIR/mantra` | 状態のディレクトリ | プロセスが動いているあいだだけ要るもの (ランナーのソケット) |
 
@@ -137,7 +137,7 @@ PORT=4580 vp run prod
 
 - 環境変数の値が空か、絶対パスでなければ、設定されていないとして既定のパスを使う (XDG Base Directory の決まりのとおり)
 - 3 つのパスは、両方のプロセスと復元の処理が、同じ規則で 1 か所 (`src/shared/env.ts`) で求める。各処理はデータベースのパスなどからディレクトリを導かず、求めたパスを受け取って使う
-- 2 つのプロセスは、起動のときに 3 つのディレクトリと、データのディレクトリの `images/`・`backups/` を権限 0700 で作る。既にあるものも 0700 に直す
+- 2 つのプロセスは、起動のときに 3 つのディレクトリと、データのディレクトリの `backups/` を権限 0700 で作る。既にあるものも 0700 に直す
 - 起動のときに、3 つのディレクトリのどれかが利用者のホーム (`os.homedir()` で求める) を含むか、上のディレクトリの持ち主が自分でないかディレクトリでなければ、起動を失敗させる。この確かめは `src/shared/db/startup.ts` で行う
 - 設定ファイルは持たないので、`XDG_CONFIG_HOME` は使わない。アプリの設定はデータベースの `settings` にある
 
@@ -145,9 +145,7 @@ PORT=4580 vp run prod
 
 | パス | 中身 | 書くプロセス |
 | --- | --- | --- |
-| `mantra.db` (と `-wal`・`-shm`) | SQLite のデータベース | 両方 |
-| `images/<conversation_id>/` | 貼り付けた画像とツールの結果の画像。名前と記録の形は `features/runtime.md`「書くプロセスの分担」 | 画面のサーバー (貼り付けた画像)、ランナー (ツールの結果の画像) |
-| `vapid.json` | Web Push の VAPID の鍵 (権限 0600)。無ければ起動のときに作る | 画面のサーバー |
+| `mantra.db` (と `-wal`・`-shm`) | SQLite のデータベース。設定、会話、画像、日本語入力の学習、VAPID の鍵を含む | 両方 |
 | `backups/` | バックアップ (下の「バックアップ」) | ランナー、復元の処理 |
 | `restore-db.tmp` (と `-journal`・`-wal`・`-shm`) | 復元で置き換える前のデータベースの写し (復元のあいだだけある) | 復元の処理 |
 
@@ -199,14 +197,15 @@ PORT=4580 vp run prod
 
 ### バックアップ
 
-- ランナーが、毎日 03:00 (Mac の時刻) に、SQLite のバックアップの機能 (`better-sqlite3` の `backup()`) でデータベースを写す。写し先は `backups/mantra-<YYYY-MM-DD>.db` で、一時ファイルに書いてから名前を変える
+- ランナーは毎日 03:00 (Mac の時刻) に、SQLite のバックアップの機能 (`better-sqlite3` の `backup()`) でデータベースを一時ファイルに写す
+- 写したファイルを Node.js の `node:zlib` の zstd 圧縮 (水準 9) で流しながら圧縮し、一時ファイルから `backups/mantra-<YYYY-MM-DD>.db.zst` に名前を変える
 - 日ごとのバックアップは新しい 7 つを残し、古いものを消す (UC-015 B)
 - ランナーの起動時に、いちばん新しい日ごとのバックアップが 24 時間より古ければ、すぐに 1 回とる。起動の準備（データベースのロック待ちを含む）が 03:00 をまたいだときは、準備の完了後に予定分をとる。当日の予定分が保存済みなら、次の 03:00 を待つ
 - 新しい写しをとるとき、同じ日付のファイルがすでにあれば上書きする
-- バックアップの id は、ファイル名から先頭の `mantra-` と末尾の `.db` を外したものとする。`mantra-2026-11-26.db` は `2026-11-26`、`before-restore-20261125-101500.db` は `before-restore-20261125-101500` になる
+- バックアップの id は、日ごとのファイルなら `mantra-` と末尾の `.db.zst` または `.db` を外した日付、復元の直前の写しなら末尾の `.db.zst` または `.db` を外した名前にする。`mantra-2026-11-26.db.zst` は `2026-11-26`、`before-restore-20261125-101500.db.zst` は `before-restore-20261125-101500` になる
+- 旧い `.db` のバックアップも一覧に出し、復元に使える。同じ id の `.db` と `.db.zst` があるときは、一覧には `.db.zst` を出す。バックアップの大きさを表す `sizeBytes` は、一覧に出すファイルのバイト数とする。`.db.zst` を出すときは圧縮したファイルの大きさ、旧い `.db` だけのときは圧縮していないファイルの大きさになる
 - 結果は `settings` の `backup_status` (`{ "lastAt": <時刻>, "lastError": <文か null> }`) に書く。失敗しても、次の 03:00 まで取り直さない
-- 会話の画像 (`images/`) は含めない。復元したあとに無い画像は、会話の表示で見つからないと出す (`features/conversation.md`)。ストックの件に添えた画像も同じで、送る前の件は送らずに残り、送った件はスレッドの見出しと会話の発言で見つからないと出す (`features/stock-thread.md`「画像の持ち方」)
-- 日本語入力の学習 (`ime/`) も含めない。復元しても、学習は復元の前のまま残る (`features/prompt-ime.md`「学習の保存」)
+- バックアップには、データベースにあるアプリのデータすべてが入る。会話の画像、日本語入力の学習、VAPID の鍵もデータベースにあるので含まれ、復元するとその時点に戻る
 
 ### 復元
 
@@ -234,8 +233,8 @@ PORT=4580 vp run prod
 2. 画面のサーバーは、親の `scripts/prod.mjs` に IPC で復元を依頼し、202 を返す。依頼を送れなければ `restore.json` を消し、親との IPC が無いときと同じ 409 を返す
 3. `scripts/prod.mjs` は、202 を届けるために 2 秒待つ。ランナーと画面のサーバーに終わるよう伝え、両方が終わるのを待つ。20 秒たっても終わらない子は、SIGKILL で止める。このあいだの子の終了は、失敗として扱わない
 4. `scripts/prod.mjs` は、復元の処理 (`dist/server/restore.js`) を、2 つの子と同じく別のプロセスグループの子プロセスとして起動し、終わるのを待つ。端末の Ctrl+C を復元の処理が直接受けないためである。終わるまでの時間に上限は設けない (`db.lock` を待つ 60 秒の上限は「データベースのロック」に従う)
-5. 復元の処理は、`restore-worker.lock` と `db.lock` を取り、依頼を読む。元のデータベースを SQLite で `backups/before-restore-<YYYYMMDD-HHMMSS>.db` に写す
-6. 対象のバックアップを一時ファイルに写して `PRAGMA integrity_check` で検査する。検査を通ったら、`last_restore` と、置き換えを識別する `restore_generation` を一時ファイルに記録する。`last_restore` には、この依頼の受付番号と `status: done`、`message: null` を書く。手順 7 と 8 のあいだで止まっても、次の起動の後始末が同じ受付番号の結果を成功として採る
+5. 復元の処理は、`restore-worker.lock` と `db.lock` を取り、依頼を読む。置き換えの始めに、復元の直前の写しの一時ファイルを消す。元のデータベースを SQLite のバックアップで一時ファイルに写し、zstd で圧縮して `backups/before-restore-<YYYYMMDD-HHMMSS>.db.zst` にする。この写しは、対象のバックアップを展開して検査する前に作る
+6. 対象のバックアップを `restore-db.tmp` に展開する。`.db` のファイルはそのまま写す。`PRAGMA integrity_check` で検査する。検査を通ったら、`last_restore` と、置き換えを識別する `restore_generation` を一時ファイルに記録する。`last_restore` には、この依頼の受付番号と `status: done`、`message: null` を書く。手順 7 と 8 のあいだで止まっても、次の起動の後始末が同じ受付番号の結果を成功として採る
 7. 元のデータベースに WAL を反映する。接続を閉じ、`-wal` と `-shm` を消してから、一時ファイルを正規の名前に変える。データベースのロックを外す
 8. SQLite に結果を確定し、`restore-result.json` にも受付番号と結果を書いて、同じ依頼の `restore.json` を消す。置き換えを終えたら、結果は成功とする。置き換えのあとに SQLite へ保存できなくても、`restore-result.json` の結果を失敗に変えない
 9. `scripts/prod.mjs` は、復元の処理の成否を問わず、ランナーと画面のサーバーを起動し直す。起動時のマイグレーションと会話の状態は、ふだんの起動と同じ規則で扱う
@@ -255,8 +254,9 @@ PORT=4580 vp run prod
 - 依頼に復元の処理の PID (`workerPid`) は書かない。画面のサーバーが依頼を書いてから復元の処理が終わるまで、`vp run prod` が新しく起動するプロセスは無い。2 つは復元の処理が終わってから起動するためである。同じ置き場所で `vp dev` を同時に動かさない。依頼を受けてから復元の処理がロックを取るまでに `vp dev` を起動すると、依頼は「復元の途中で止まりました」で消える。起動時の後始末は、作業のロックが取れれば、残った依頼を途中で止まったものとして扱う
 - 復元の処理が途中で終わったときと Mac が止まったときは、次の起動で同じ受付番号の結果を探す。結果が無ければ「復元の途中で止まりました」と記録する。結果を保存し、依頼を消す。補助の結果ファイルの読み書きに失敗したときも、SQLite に結果を保存して後始末する
 - 起動し直した画面のサーバーかランナーが起動に失敗したら、`scripts/prod.mjs` は「起動」の手順 4 のとおりに終わる。データベースは置き換えたまま残り、開発者が `vp run prod` で起動し直す
-- 復元で戻るのはアプリのデータベースにある会話・ストックなどである (UC-015 B)。リポジトリ、worktree、PR、Agent SDK の会話の記録は復元の対象外とする
-- 復元直前の写しは最新の 1 つを残す。日ごとの 7 つとは別に数える
+- 復元で戻るのは、アプリのデータベースにある会話・ストック・画像・日本語入力の学習・VAPID の鍵などである (UC-015 B)。リポジトリ、worktree、PR、Agent SDK の会話の記録は復元の対象外とする
+- 画像・日本語入力の学習・VAPID の鍵をデータベースへ移す前のバックアップから戻すと、画像と日本語入力の学習は空で始まり、VAPID の鍵は起動したときに作り直す (既存の購読は使えなくなる)
+- 復元直前の写しは最新の 1 つを残す。日ごとの 7 つとは別に数える。古い写しは `.db` と `.db.zst` の両方を消す
 - バックアップの検査に失敗したら、元のデータベースに失敗の理由を記録する。依頼は手順 8 で、2 つのプロセスは手順 9 で扱う
 
 ### データベースのロック
@@ -510,7 +510,7 @@ BR-072 は、次の作りで満たす。
 ```
 
 - `runningAiCount` は、解除していない全プロジェクトの会話のうち、`run_state` が `working` / `waiting_answer` / `waiting_permission` のものの数である。復元の確認の件数に使う
-- `backup.items` は新しい順に返す。`id` はバックアップの id (上の「バックアップ」)、`kind` は `daily` か `before_restore` である
+- `backup.items` は新しい順に返す。`id` はバックアップの id (上の「バックアップ」)、`kind` は `daily` か `before_restore`、`sizeBytes` は一覧に出すファイルのバイト数である。`.db.zst` を出すときは圧縮したファイルの大きさ、旧い `.db` だけのときは圧縮していないファイルの大きさになる
 - `lastRestore` は、復元をしたことが無ければ `null` にする。`status` は `done` か `failed` である
 - `push.vapidPublicKey` は、通知の購読に使う VAPID の公開鍵である (`features/inbox.md`)
 - `defaultAgent` は全体の AI の設定である (`features/project-settings.md`「全体の AI の設定」)。API キーは返さない
@@ -567,14 +567,16 @@ BR-072 は、次の作りで満たす。
 | 復元の処理 (依頼を読み、置き換え、結果を記録する。2 つのプロセスの停止と起動は受け持たない) → settings | ユースケース | `src/server/modules/settings/usecase/run-restore.ts` | 足す |
 | 親のプロセスへ復元を依頼する Port | ドメイン | `src/server/modules/settings/domain/ports.ts` | 足す |
 | 親のプロセスへ復元を依頼する実物 (IPC の有無の判定と送信) | アダプター | `src/server/modules/settings/adapter/restore-supervisor.ts` | 作る |
-| 起動のときに `vapid.json` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
-| 画面のサーバーの入口で、復元の依頼の実物と `vapid.json` の用意を渡し、ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
+| 起動のときに `settings` の `vapid_key` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
+| 画面のサーバーの入口で、復元の依頼の実物を渡し、起動のときに VAPID の鍵を用意する。ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
 | ランナーの入口で、ログのファイルの整理を外す | インフラ | `src/runner/main.ts` | 足す |
 | AI ごとに渡す環境変数を組み立てる (「起動」)。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替える | ビルド | `vite.config.ts` | 足す |
 | 接続範囲と `/api/me` | TCP の入り口と API ハンドラ | `src/server/network-access.ts`、`src/server/modules/settings/adapter/server-state.ts` | 足す |
-| `db.lock` の取り方、ロックの中でのマイグレーションの呼び出し (当て方は `features/runtime.md` の `migrate.ts`)、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |
-| バックアップのタイマーと世代の管理 → settings | ユースケース | `src/runner/modules/settings/usecase/backup.ts` | 足す |
+| `db.lock` の取り方、ロックの中での SQL のマイグレーション、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |
+| バックアップのタイマーと世代の管理、日ごとのファイルの書き出し → settings | ユースケース、アダプター、共有 | `src/runner/modules/settings/usecase/backup.ts`、`src/runner/modules/settings/adapter/backup-files.ts`、`src/shared/settings/backup-codec.ts`、`src/shared/settings/backup-paths.ts` | 足す |
+| 復元の直前の写しの圧縮と、`.db.zst` の展開 (`.db` はそのまま写す) | アダプター、共有 | `src/server/modules/settings/adapter/restore-files.ts`、`src/shared/settings/backup-codec.ts` | 足す |
+| 会話の画像の保存・読み出し・削除と、PNG から可逆 WebP への変換 | 共有 | `src/shared/images/store.ts` | 足す |
 | 復元の依頼 (`restore.json` を書き、親のプロセスに復元を依頼する) | ユースケース | `src/server/modules/settings/usecase/request-restore.ts` | 足す |
 | 親のプロセスが無いときの 409 の文 (「復元は vp run prod で起動したときだけできます。」)。依頼を渡す Port の型を launchd のものから替える | アダプター、API ハンドラ | `src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/adapter/routes.ts` | 足す |
 | 依頼の形から `workerPid` を外し、起動時の後始末で PID を見ない | 共有 | `src/shared/settings/restore-schema.ts`、`src/shared/db/restore-state.ts`、`src/shared/db/startup.ts`、`src/server/modules/settings/adapter/restore-files.ts` | 足す |
@@ -619,7 +621,7 @@ BR-072 は、次の作りで満たす。
 6. 表示の寿命: アプリの更新と復元の結果の通知、キーの割り当ての保存の成功を知らせるメッセージの寿命は、`features/notices.md` に従う
 7. 送る前のデータ: 設定画面で記録したキーは保存するまで編集中の行だけに残す。`:map` の入力はコマンド行にだけあり、Enter で送るか Esc で捨てる。重なりの確認のあいだは保存しない。復元は y を押すまで送らない
 8. 状態の移り変わり: Mac の再起動と更新で起動し直したあと、作業中だった会話と、バックグラウンドのタスクの終わりを待っていた会話はすべて `stopped` (`restarted`) になり、開発者の指示を待つ
-9. 自動で進むこと: 次は開発者の操作なしに行う。毎日 03:00 と起動時の補いのバックアップ、古いバックアップの削除、復元のときの 2 つのプロセスの止めと起動し直し、起動時のマイグレーション、途中で止まった復元の後始末。失敗したバックアップは、次の 03:00 まで取り直さない。落ちたプロセスは起動し直さず、`vp run prod` ごと終わる
+9. 自動で進むこと: 次は開発者の操作なしに行う。毎日 03:00 と起動時の補いのバックアップ、古いバックアップの削除を行う。復元のときの 2 つのプロセスの止めと起動し直し、起動時のマイグレーション、途中で止まった復元の後始末も行う。失敗したバックアップは、次の 03:00 まで取り直さない。落ちたプロセスは起動し直さず、`vp run prod` ごと終わる
 10. 端末と画面をまたぐこと: キーの割り当てはサーバーに持ち、すべての端末で同じにする (BR-071)。ヘルプのカーソルの位置と、設定の画面で開いている右のウィンドウは、タブごとに持つ。接続範囲は TCP の接続元で判定する
 11. 並びと数え方: バックアップの一覧は新しい順に並べる。保存する世代は日ごとのものだけを 7 つ数え、復元の直前の写しは数えない。キーの一覧は「キーの割り当ての設定」の順とする。ヘルプの行は見出しの中で動作の一覧の順に並べる
 

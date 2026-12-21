@@ -40,6 +40,41 @@ export function SubagentWindow({
   const { controller } = session;
   const bindings = useSyncExternalStore(controller.subscribe, controller.bindingSnapshot);
   const { openKey } = diffKeys(bindings, { controller, view: subagentView });
+  useEffect(() => {
+    if (!snapshot.data) return;
+    for (const value of collectSubagents(session.eventRecords()))
+      for (const run of value.runs) {
+        const result = run.result;
+        if (
+          !run.end &&
+          result &&
+          result.payload.content === undefined &&
+          !run.records.some((event) => event.type === "assistant_text")
+        )
+          void session
+            .ensureResultContent(result.seq)
+            .catch((error: unknown) =>
+              session.controller.notify(
+                error instanceof Error ? error.message : "結果を読み込めませんでした",
+                "error",
+              ),
+            );
+      }
+  }, [snapshot, session]);
+  const toggleResult = (seq: number): void | Promise<void> => {
+    if (results.has(seq)) {
+      state.toggleResult(seq);
+      return;
+    }
+    const event = session
+      .eventRecords()
+      .find((entry) => entry.seq === seq && entry.type === "tool_result");
+    if (event?.type === "tool_result" && event.payload.content !== undefined) {
+      state.toggleResult(seq);
+      return;
+    }
+    return session.ensureResultContent(seq).then(() => state.toggleResult(seq));
+  };
   const lines = useMemo((): LineInfo[] => {
     if (!snapshot.data) return [{ kind: "skeleton", text: "読み込み中" }];
     if (!agent) return [{ kind: "note", text: "このサブエージェントの記録が見つかりません。" }];
@@ -52,7 +87,7 @@ export function SubagentWindow({
       openDiffs: diffs,
       openKey,
       toggleGroup: state.toggleGroup,
-      toggleResult: state.toggleResult,
+      toggleResult,
       openDiff: state.openDiff,
       openLaunch: openChild,
       openImages: (urls, index) => session.controller.openImageModal(urls, index),

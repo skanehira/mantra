@@ -86,7 +86,7 @@ import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
 import { spawnCodex } from "./modules/conversation/adapter/codex-rpc";
-import { createImageFiles } from "./modules/conversation/adapter/image-files";
+import { createImageStore } from "./modules/conversation/adapter/image-store";
 import { ChildProcesses } from "./modules/conversation/adapter/child-processes";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
 import type { AgentPort } from "./modules/conversation/domain/agent-port";
@@ -215,7 +215,7 @@ export async function startRunnerApp(options: {
       const router: AgentRouter = new AgentRouter(claude, codex, clock);
       return router;
     }
-    const imageFiles = createImageFiles(env.directories.data);
+    const imageFiles = createImageStore(database.sqlite, () => clock.now());
     const commands = new CommandCache();
     const harnessGitStop = new AbortController();
     const harness = createHarness({

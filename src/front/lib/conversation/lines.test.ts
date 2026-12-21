@@ -194,6 +194,22 @@ describe("会話の行", () => {
       parent_tool_use_id: null,
     },
   }) as Extract<Event, { type: "tool_use" }>;
+  it("本文を送らない結果は行数だけで要約し、開いても画像を出す", () => {
+    const summary = result(4, {
+      content: undefined,
+      lines: 3,
+      truncated: true,
+      images: [{ id: "i1", media_type: "image/png" }],
+    });
+    expect(eventLines(summary, "c1", "/project", false).map((line) => line.text)).toEqual([
+      "  ▸ 結果を表示 (3 行・画像 1 件)",
+    ]);
+    const open = eventLines(summary, "c1", "/project", true);
+    expect(open[0]?.text).toBe("  ▾ 結果を隠す (3 行・画像 1 件)");
+    expect(open.some((line) => line.text.includes("出力の一部は保存されていません"))).toBe(true);
+    expect(open.some((line) => line.kind === "image")).toBe(true);
+  });
+
   it.each([
     { name: "空", payload: {}, text: "  ⎿  (出力なし)" },
     { name: "空白だけの行", payload: { content: "\n  \n\t\n" }, text: "  ⎿  (出力なし)" },

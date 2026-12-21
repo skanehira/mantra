@@ -8,7 +8,7 @@ import type { BufferController } from "../../buffer/controller";
 import { createBrowserController } from "../../lib/browser";
 import { createConversationApi } from "../../lib/conversation/api";
 import type { ConversationEnvironment } from "../../lib/conversation/session";
-import type { Snapshot } from "../../lib/conversation/types";
+import type { Event, Snapshot } from "../../lib/conversation/types";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import type { ClosingSummary } from "../../../shared/lifecycle";
 import { createLifecycleApi } from "../../lib/lifecycle/api";
@@ -701,6 +701,129 @@ it("（US-014）右のスレッドの記録でもツールの結果の画像を�
     await waitFor(() =>
       expect(app.controller.snapshot().imageModal).toEqual({ urls: [url], index: 0 }),
     );
+  } finally {
+    app.close();
+  }
+});
+
+it("（US-014）右のスレッドのプレビューで結果を開くと本文を API から取得し、記録を読み直しても表示を保つ", async () => {
+  const records: Event[] = [
+    {
+      seq: 1,
+      createdAt: 1,
+      type: "user_message",
+      payload: { text: "調べて", images: [], origin: "developer" },
+    },
+    {
+      seq: 2,
+      createdAt: 1,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "read",
+        name: "Read",
+        input: { file_path: "a.ts" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 3,
+      createdAt: 1,
+      type: "tool_result",
+      payload: { tool_use_id: "read", is_error: false, lines: 2, truncated: false, bytes: 10 },
+    },
+  ];
+  const contents: string[] = [];
+  const app = mount("/conversations/c1?thread=t1", (request) => {
+    if (request.path.startsWith("/api/conversations/t1/events?"))
+      return Response.json({ events: records, lastSeq: records.length, hasMore: false });
+    if (request.path === "/api/conversations/t1/events/3/content") {
+      contents.push(request.path);
+      return Response.json({ content: "一\n\n二" });
+    }
+    return undefined;
+  });
+  try {
+    act(() => app.socket.onopen?.());
+    const threadTitle = "スレッド: 在庫の質問";
+    await find(threadTitle, "▸ ツールの実行を表示 (1 件)");
+    key(choose(threadTitle, "▸ ツールの実行を表示 (1 件)"), "Enter");
+    await find(threadTitle, "▸ 結果を表示 (2 行)");
+    expect(contents).toEqual([]);
+    key(choose(threadTitle, "▸ 結果を表示 (2 行)"), "Enter");
+    await find(threadTitle, "二");
+    expect(contents).toEqual(["/api/conversations/t1/events/3/content"]);
+    records.push({
+      seq: 4,
+      createdAt: 1,
+      type: "assistant_text",
+      payload: { text: "読みました", parent_tool_use_id: null },
+    });
+    act(() =>
+      app.socket.onmessage?.({
+        data: JSON.stringify({
+          topic: "conversation:t1",
+          seq: 4,
+          type: "event",
+          payload: { ...records[3], conversation_id: "t1", created_at: 1, sdk_uuid: null },
+        }),
+      }),
+    );
+    await find(threadTitle, "読みました");
+    expect(editor(threadTitle).state.doc.toString()).toContain("二");
+    expect(contents).toEqual(["/api/conversations/t1/events/3/content"]);
+  } finally {
+    app.close();
+  }
+});
+
+it("（US-014）右のスレッドのプレビューで結果の本文を取得できないと、エラーを知らせて畳んだままにする", async () => {
+  const records: Event[] = [
+    {
+      seq: 1,
+      createdAt: 1,
+      type: "user_message",
+      payload: { text: "調べて", images: [], origin: "developer" },
+    },
+    {
+      seq: 2,
+      createdAt: 1,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "read",
+        name: "Read",
+        input: { file_path: "a.ts" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 3,
+      createdAt: 1,
+      type: "tool_result",
+      payload: { tool_use_id: "read", is_error: false, lines: 2, truncated: false, bytes: 10 },
+    },
+  ];
+  const app = mount("/conversations/c1?thread=t1", (request) => {
+    if (request.path.startsWith("/api/conversations/t1/events?"))
+      return Response.json({ events: records, lastSeq: records.length, hasMore: false });
+    if (request.path === "/api/conversations/t1/events/3/content")
+      return Response.json(
+        { error: { code: "internal", message: "結果を読み込めませんでした。" } },
+        { status: 500 },
+      );
+    return undefined;
+  });
+  try {
+    act(() => app.socket.onopen?.());
+    const threadTitle = "スレッド: 在庫の質問";
+    await find(threadTitle, "▸ ツールの実行を表示 (1 件)");
+    key(choose(threadTitle, "▸ ツールの実行を表示 (1 件)"), "Enter");
+    await find(threadTitle, "▸ 結果を表示 (2 行)");
+    key(choose(threadTitle, "▸ 結果を表示 (2 行)"), "Enter");
+    expect(await screen.findByRole("alert", { name: "メッセージ" })).toHaveTextContent(
+      "結果を読み込めませんでした。",
+    );
+    expect(editor(threadTitle).state.doc.toString()).toContain("▸ 結果を表示 (2 行)");
+    expect(editor(threadTitle).state.doc.toString()).not.toContain("一");
   } finally {
     app.close();
   }

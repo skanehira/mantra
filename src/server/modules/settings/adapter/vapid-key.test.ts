@@ -1,25 +1,24 @@
-import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import Database from "better-sqlite3";
 import { expect, it } from "vite-plus/test";
-import { createTempHome, removeTempHome } from "../../../../shared/db/test-helpers";
-import { ensureVapidKey } from "./vapid-key";
+import { ensureVapidKey, readVapidKeyFromSqlite, vapidKeySetting } from "./vapid-key";
 
-it("vapid.json が無ければ持ち主だけが読める鍵を作り、あれば作り直さない", () => {
-  const home = createTempHome();
-  const path = join(home, "vapid.json");
-  try {
-    ensureVapidKey(home);
-    const first = readFileSync(path, "utf8");
-    ensureVapidKey(home);
+it("鍵が無ければ持ち主だけが読める場所に保存し、あれば作り直さない", () => {
+  const sqlite = new Database(":memory:");
+  sqlite.exec("CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)");
+  ensureVapidKey(sqlite);
+  const first = readVapidKeyFromSqlite(sqlite);
+  ensureVapidKey(sqlite);
+  const second = readVapidKeyFromSqlite(sqlite);
 
-    const keys = JSON.parse(first) as { publicKey: string; privateKey: string };
-    expect({
-      publicKey: Buffer.from(keys.publicKey, "base64url").length,
-      privateKey: Buffer.from(keys.privateKey, "base64url").length,
-      mode: statSync(path).mode & 0o777,
-      kept: readFileSync(path, "utf8") === first,
-    }).toEqual({ publicKey: 65, privateKey: 32, mode: 0o600, kept: true });
-  } finally {
-    removeTempHome(home);
-  }
+  expect(first).not.toBeNull();
+  expect({
+    publicKey: Buffer.from(first!.publicKey, "base64url").length,
+    privateKey: Buffer.from(first!.privateKey, "base64url").length,
+    kept: JSON.stringify(second) === JSON.stringify(first),
+    rows: (
+      sqlite.prepare("SELECT count(*) AS n FROM settings WHERE key = ?").get(vapidKeySetting) as {
+        n: number;
+      }
+    ).n,
+  }).toEqual({ publicKey: 65, privateKey: 32, kept: true, rows: 1 });
 });

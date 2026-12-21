@@ -9,7 +9,7 @@ import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-work
 import type { AgentScript } from "../../../../shared/agent-script";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import { ScriptedAgent, turnEnd } from "./scripted-agent";
-import { createImageFiles } from "./image-files";
+import { createImageStore } from "./image-store";
 import type { AgentOutput, AgentSession, OpenParams } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import { ConversationRuntime } from "../usecase/runtime";
@@ -107,7 +107,7 @@ function fixture(agentScript: AgentScript = script) {
     const runtime = new ConversationRuntime({
       store,
       agent,
-      images: createImageFiles(home),
+      images: createImageStore(database.sqlite),
       clock,
       id: (() => {
         let n = 0;

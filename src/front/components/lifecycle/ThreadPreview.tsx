@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: スレッドを表示している間だけ配信先へ閲覧中と伝える
 import { useEffect } from "react";
 import type { ServerMessage } from "../../../shared/ws";
@@ -116,6 +116,11 @@ export function ThreadPreview({
     results: ReadonlySet<number>;
     groups: ReadonlySet<number>;
   }>(() => ({ results: new Set(), groups: new Set() }));
+  const contents = useRef(new Map<number, string>());
+  const [contentVersion, setContentVersion] = useState(0);
+  useEffect(() => {
+    contents.current.clear();
+  }, [id]);
   const missing = error instanceof ConversationApiError && error.status === 404;
   const thread = missing ? undefined : data;
   const displayed = thread !== undefined;
@@ -130,20 +135,53 @@ export function ThreadPreview({
         }
       : undefined;
     if (!thread) return [failure ?? { kind: "skeleton", text: "読み込み中" }];
-    const toggle = (kind: "results" | "groups", seq: number) =>
+    const toggle = (kind: "results" | "groups", seq: number) => {
+      if (kind === "results" && !opened.results.has(seq)) {
+        const event = thread.events.find((entry) => entry.seq === seq);
+        if (
+          event?.type === "tool_result" &&
+          event.payload.content === undefined &&
+          !contents.current.has(seq)
+        ) {
+          void api
+            .toolResultContent(id, seq)
+            .then(({ content }) => {
+              contents.current.set(seq, content);
+              setOpened((current) => {
+                const next = new Set(current.results);
+                next.add(seq);
+                return { ...current, results: next };
+              });
+              setContentVersion((version) => version + 1);
+            })
+            .catch((reason: unknown) =>
+              controller?.notify(
+                reason instanceof Error ? reason.message : "結果を読み込めませんでした",
+                "error",
+              ),
+            );
+          return;
+        }
+      }
       setOpened((current) => {
         const next = new Set(current[kind]);
         if (!next.delete(seq)) next.add(seq);
         return { ...current, [kind]: next };
       });
-    const records = recordLines(thread.events, id, thread.cwd, opened, toggle, (urls, index) =>
+    };
+    const events = thread.events.map((event) => {
+      if (event.type !== "tool_result" || event.payload.content !== undefined) return event;
+      const content = contents.current.get(event.seq);
+      return content === undefined ? event : { ...event, payload: { ...event.payload, content } };
+    });
+    const records = recordLines(events, id, thread.cwd, opened, toggle, (urls, index) =>
       controller?.openImageModal(urls, index),
     );
     const content: LineInfo[] = records.length
       ? records
       : [{ kind: "note", text: "このスレッドにまだ記録はありません" }];
     return failure ? [...content, failure] : content;
-  }, [thread, error, id, opened, controller]);
+  }, [thread, error, id, opened, controller, api, contentVersion]);
   return (
     <Frame title={thread ? "スレッド: " + thread.title : "スレッド"} side="right">
       <LifecycleBuffer

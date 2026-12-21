@@ -1,4 +1,4 @@
-import { createImageFiles } from "../../../../runner/modules/conversation/adapter/image-files";
+import { createImageStore } from "../../../../runner/modules/conversation/adapter/image-store";
 import type { AgentPort } from "../../../../runner/modules/conversation/domain/agent-port";
 import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
 import { createWorkspaceAgent, WorkspaceClock } from "./worktree-conversation-test-support";
@@ -115,6 +115,25 @@ describe("worktree API", () => {
       ...overrides,
     };
   }
+  function placeImage(
+    sqlite: ReturnType<typeof openDatabase>["sqlite"],
+    conversationId: string,
+    imageId: string,
+    data: Buffer,
+  ) {
+    const hash = `hash-${conversationId}-${imageId}`;
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO image_blobs (hash, media_type, bytes, data) VALUES (?, ?, ?, ?)",
+      )
+      .run(hash, "image/png", data.length, data);
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_images (conversation_id, image_id, blob_hash, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .run(conversationId, imageId, hash, 1000);
+  }
+
   async function create(name: string) {
     const response = await request("/api/projects/p/worktrees", "POST", { name });
     expect(response.status).toBe(201);
@@ -511,7 +530,7 @@ describe("worktree API", () => {
     const runtime = new ConversationRuntime({
       store: new SqliteConversationStore(runnerDb.sqlite, runnerDb.directories.state),
       agent,
-      images: createImageFiles(home),
+      images: createImageStore(runnerDb.sqlite),
       clock,
       id: () => `new-c-${++nextId}`,
       uuid: () => "new-session",
@@ -622,9 +641,7 @@ describe("worktree API", () => {
           truncated: false,
         });
         const image = Buffer.from([137, 80, 78, 71]);
-        const imagePath = join(home, "images", "new-c-1", "one.png");
-        mkdirSync(join(home, "images", "new-c-1"), { recursive: true });
-        writeFileSync(imagePath, image);
+        placeImage(runner.runnerDb.sqlite, "new-c-1", "one", image);
         expect(await send("queued", ["one"])).toEqual({
           status: 200,
           body: { result: "queued", queued_id: "new-c-2" },
@@ -704,7 +721,7 @@ describe("worktree API", () => {
             queuedDuplicate: runner.runtime.store.duplicate("new-c-1", "queued", 0),
             delivered: observed.delivered,
             opened: observed.opened.length,
-            image: readFileSync(imagePath),
+            image,
           }).toEqual({
             events,
             queue,
@@ -845,9 +862,7 @@ describe("worktree API", () => {
           truncated: false,
         });
         const image = Buffer.from([137, 80, 78, 71]);
-        const images = join(home, "images", "new-c-1");
-        mkdirSync(images, { recursive: true });
-        writeFileSync(join(images, "one.png"), image);
+        placeImage(runner.runnerDb.sqlite, "new-c-1", "one", image);
         if (first === "first-hold") {
           const busy = await request("/api/worktrees/w", "DELETE");
           expect(busy.status).toBe(409);
@@ -984,8 +999,7 @@ describe("worktree API", () => {
         runner.runtime.store.events("new-c-1").some((event) => event.type === "tool_result"),
       );
       const image = Buffer.from([137, 80, 78, 71]);
-      mkdirSync(join(home, "images", "new-c-1"), { recursive: true });
-      writeFileSync(join(home, "images", "new-c-1", "one.png"), image);
+      placeImage(runner.runnerDb.sqlite, "new-c-1", "one", image);
       expect(await send("queued", ["one"])).toEqual({
         status: 200,
         body: { result: "queued", queued_id: "new-c-2" },

@@ -14,6 +14,9 @@ import {
 } from "./test-helpers";
 
 const expectedColumns: Record<string, string[]> = {
+  image_blobs: ["hash", "media_type", "bytes", "data"],
+  conversation_images: ["conversation_id", "image_id", "blob_hash", "created_at"],
+  ime_learning: ["name", "content"],
   conversation_pull_requests: [
     "conversation_id",
     "url",
@@ -332,6 +335,7 @@ const expectedIndexes: {
   { table: "stock_items", columns: ["conversation_id", "state"], unique: false, partial: false },
   { table: "worktrees", columns: ["project_id", "path"], unique: false, partial: false },
   { table: "questions", columns: ["conversation_id", "seq"], unique: false, partial: false },
+  { table: "conversation_images", columns: ["blob_hash"], unique: false, partial: false },
   {
     table: "queued_instructions",
     columns: ["conversation_id", "position"],
