@@ -158,7 +158,7 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
     });
 
   await page.goto("/conversations/c1");
-  const conversation = page.getByRole("region", { name: "会話: 在庫の戻し方", exact: true });
+  const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
   await expect(conversation.locator(".cm-menu-button")).toHaveCount(4);
   await conversation.locator(".cm-content").focus();
   await page.keyboard.press("/");

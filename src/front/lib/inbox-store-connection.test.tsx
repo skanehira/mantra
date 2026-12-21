@@ -57,7 +57,7 @@ it.each([false, true])(
       sockets[0].onopen?.();
       await vi.advanceTimersByTimeAsync(50);
     });
-    expect(screen.getByText("会話: 予約 API の壁打ち", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("予約 API の壁打ち", { exact: true })).toBeInTheDocument();
     const resolvers: ((value: InboxResponse) => void)[] = [];
     if (pending) {
       api.inbox.mockImplementationOnce(() => new Promise((resolve) => resolvers.push(resolve)));
@@ -71,15 +71,15 @@ it.each([false, true])(
     expect(screen.queryByText("つながりません", { exact: true })).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.getByText("つながりません", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("会話: 予約 API の壁打ち", { exact: true })).toBeInTheDocument();
-    api.inbox.mockResolvedValue(board({ urgent: [card({ title: "会話: 再接続後" })] }));
+    expect(screen.getByText("予約 API の壁打ち", { exact: true })).toBeInTheDocument();
+    api.inbox.mockResolvedValue(board({ urgent: [card({ title: "再接続後" })] }));
     await act(async () => {
       sockets.at(-1)!.onopen?.();
       if (pending) resolvers[0](board({ urgent: [card()] }));
       await vi.advanceTimersByTimeAsync(50);
     });
     expect(screen.queryByText("つながりません", { exact: true })).toBeNull();
-    expect(screen.getByText("会話: 再接続後", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("再接続後", { exact: true })).toBeInTheDocument();
     expect(api.inbox.mock.calls.length).toBe(requests + 1);
     act(() => stop());
   },

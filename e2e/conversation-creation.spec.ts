@@ -4,7 +4,7 @@ import { readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -62,7 +62,7 @@ test("（US-099）会話で AI に複数の issue を会話ごとに分けて作
   await startInProjectDirectory(page, "creation-repo");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const sourceUrl = new URL(page.url());
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type(prompt);
   await page.keyboard.press("Escape");
@@ -102,7 +102,7 @@ test("（US-099）会話で AI に複数の issue を会話ごとに分けて作
   await expect(page).not.toHaveURL(sourceUrl.href);
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const firstUrl = new URL(page.url());
-  const firstTarget = page.getByRole("region", { name: "会話: #12 予約の重複を直す" });
+  const firstTarget = page.getByRole("region", { name: "#12 予約の重複を直す" });
   await expect(firstTarget).toBeVisible();
   await expect(firstTarget.getByText(/^mantra/)).toBeVisible();
   await expect(firstTarget.getByText(/^issue #12 を実装してください。/)).toBeVisible();
@@ -119,7 +119,7 @@ test("（US-099）会話で AI に複数の issue を会話ごとに分けて作
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const secondUrl = new URL(page.url());
   expect(secondUrl.href).not.toBe(firstUrl.href);
-  const secondTarget = page.getByRole("region", { name: "会話: #13 取消の期限を直す" });
+  const secondTarget = page.getByRole("region", { name: "#13 取消の期限を直す" });
   await expect(secondTarget).toBeVisible();
   await expect(secondTarget.getByText(/^mantra/)).toBeVisible();
   await expect(secondTarget.getByText(/^issue #13 を実装してください。/)).toBeVisible();
@@ -129,7 +129,7 @@ test("（US-099）会話で AI に複数の issue を会話ごとに分けて作
   await page.keyboard.press("h");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const reply = inbox.locator('[data-column="reply"]');
-  await expect(reply.getByText(/会話: #12 予約の重複を直す/)).toBeVisible();
-  await expect(reply.getByText(/会話: #13 取消の期限を直す/)).toBeVisible();
+  await expect(reply.getByText(/#12 予約の重複を直す/)).toBeVisible();
+  await expect(reply.getByText(/#13 取消の期限を直す/)).toBeVisible();
   await capture(page, "作った会話が一覧の応答のカラムに加わった状態");
 });

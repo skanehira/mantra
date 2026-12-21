@@ -4,6 +4,7 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -50,7 +51,7 @@ async function watchAndStop(page: Page, home: string) {
   );
   expect(started.ok()).toBe(true);
   await page.goto("/conversations/00000000000000000000000101");
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   const working = conversation.getByLabel("作業中の状況");
   await expect(working).toBeVisible();
   await expect(conversation.getByRole("textbox")).toBeFocused();
@@ -207,7 +208,7 @@ test("（US-078）作業中の会話で G を押して末尾に戻ると、作�
     });
     expect(started.ok()).toBe(true);
     await page.goto(`/conversations/${id}?tail=1`);
-    const conversation = page.getByRole("region", { name: /^会話: / });
+    const conversation = conversationFrame(page);
     const working = conversation.getByLabel("作業中の状況");
     const active = conversation.locator(".cm-line.cm-activeLine");
     const workingInView = async () => {
@@ -271,7 +272,7 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       },
     });
     await page.goto(`/conversations/${conversation.id}`);
-    const main = page.getByRole("region", { name: /^会話: / });
+    const main = conversationFrame(page);
     await expect(main.getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Space");
     await page.keyboard.press("t");

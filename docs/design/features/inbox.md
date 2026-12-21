@@ -197,7 +197,7 @@ PR の工程で待つ行: 表で指示待ちになった行 (理由が `turn_end
 
 | 段 | 中身 |
 | --- | --- |
-| 題名 | `会話: <題名>` (どのカラムでも同じ)。幅で切らずに全文を出し、折り返す。未読のカードは、題名の前に未読の印 `●` を付け、題名を太字にする |
+| 題名 | `<題名>` (どのカラムでも同じ)。幅で切らずに全文を出し、折り返す。未読のカードは、題名の前に未読の印 `●` を付け、題名を太字にする |
 | プロジェクト | プロジェクトの色の四角とプロジェクト名を出す。プロジェクトのボードでは段ごと出さない |
 | 状況の欄 | 先頭に記号を置き、続けて下の表の 2 行目の文を出す。文は 1 行にし、幅を超える分は末尾を `…` で切る。実装のカラムのカードは、文の下に進捗の行と進捗の棒を置く (下の「実装中のカードの状況の欄」) |
 | 補足 | 下の表の 3 行目。経過を出すカードは、経過を右に寄せる。語の途中では折り返さない |
@@ -681,7 +681,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
   "key": "conversation:01JE…",
   "id": "01JE…",
   "project": { "id": "01JC…", "name": "shop-api" },
-  "title": "会話: 在庫の引き当てを追加する",
+  "title": "在庫の引き当てを追加する",
   "sign": "instruction",
   "section": "instruction",
   "reason": "turn_ended",
@@ -723,7 +723,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 ```json
 {
   "urgent": [
-    { "key": "conversation:01JE…", "id": "01JE…", "project": { "id": "01JC…", "name": "shop-api" }, "title": "会話: 在庫の引き当てを追加する", "sign": "decision", "unread": true, "lastActivityAt": 1764140000000 }
+    { "key": "conversation:01JE…", "id": "01JE…", "project": { "id": "01JC…", "name": "shop-api" }, "title": "在庫の引き当てを追加する", "sign": "decision", "unread": true, "lastActivityAt": 1764140000000 }
   ],
   "projects": [
     {
@@ -740,7 +740,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 
 - `urgent` は、一覧の要対応のカラムと同じ会話を、同じ順に返す
 - `urgent` の各項目の `lastActivityAt` は、同じカードの最後の更新時刻 (Unix 時刻、ミリ秒) である。ボードを開いていないときもツリーの取得だけで経過を出せる
-- `urgent` の `title` はカードと同じ表記で返す。会話の表示では先頭の `会話: ` だけを吹き出しに替える。プロジェクトの下では `conversations` の題名をそのまま吹き出しに続ける
+- `urgent` の `title` はカードと同じ表記で返す。左のツリーでは、`conversations` の題名と同じく吹き出しに続けて出す
 - `conversations` は、一覧のセクション (判断待ち・指示待ち・作業中のどれか) に入る閉じていない `chat` の会話を、始めた順に全件返す。`urgent` にあるものも含める。完了や設計完了でセクションの無い会話と、閉じた会話は含めない
 - `terminals` は、そのプロジェクトで動いている通常のターミナルを、開いた順に返す。終了したものと入力欄の一時端末は含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - `homeTerminals` は、ホームのディレクトリで動いている通常のターミナルを、開いた順に返す。`name` は `~` である (`features/worktree-terminal.md`「開く場所」)

@@ -191,7 +191,7 @@ async function start(
     </SWRConfig>,
   );
   const main = await screen.findByRole("region", {
-    name: initialScreen === "help" ? "ヘルプ" : "会話: 予約 API",
+    name: initialScreen === "help" ? "ヘルプ" : "予約 API",
   });
   return {
     controller,

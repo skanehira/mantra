@@ -28,14 +28,14 @@ it("（US-028）スマホで一覧を開くと、判断待ち・指示待ち・�
           card({
             id: "c2",
             key: "conversation:c2",
-            title: "会話: 指示を待つ",
+            title: "指示を待つ",
             sign: "instruction",
             section: "instruction",
             reason: "turn_ended",
             status: "終わりました",
             unread: false,
           }),
-          card({ id: "c1", key: "conversation:c1", title: "会話: 期限を決める" }),
+          card({ id: "c1", key: "conversation:c1", title: "期限を決める" }),
         ],
         reply: [
           card({ id: "c3", key: "conversation:c3", section: null, reason: null, sign: "waiting" }),
@@ -53,8 +53,8 @@ it("（US-028）スマホで一覧を開くと、判断待ち・指示待ち・�
       empty: within(section).queryByRole("note")?.textContent ?? null,
     })),
   ).toEqual([
-    { name: "判断待ち", rows: ["●会話: 期限を決める1分前質問 1 件: 期限は?shop-api"], empty: null },
-    { name: "指示待ち", rows: ["会話: 指示を待つ1分前終わりましたshop-api"], empty: null },
+    { name: "判断待ち", rows: ["●期限を決める1分前質問 1 件: 期限は?shop-api"], empty: null },
+    { name: "指示待ち", rows: ["指示を待つ1分前終わりましたshop-api"], empty: null },
     { name: "作業中", rows: [], empty: "作業中はありません" },
   ]);
 });
@@ -181,7 +181,7 @@ it("設計中は工程と経過の後に最後の作業を出す", async () => {
 
 const chat = implementing("1", {
   key: "conversation:1",
-  title: "会話: 注文",
+  title: "注文",
   progress: 0,
   tree: { task: "調査する", startedAt: null },
 });
@@ -241,7 +241,7 @@ it("（US-028）一覧では開いた計画の割合・経過と最初の進行�
     "✕承認を待つ停止0.00%",
     "○取り込む未着手0.00%",
   ]);
-  expect(working.getByRole("link").textContent).toBe("会話: 注文1分前実装 判定を直すshop-api");
+  expect(working.getByRole("link").textContent).toBe("注文1分前実装 判定を直すshop-api");
   expect(working.getByRole("button", { expanded: true }).textContent).toBe("31.25%1分経過閉じる");
   fireEvent.click(working.getByRole("button"));
   expect(working.getByRole("button").textContent).toBe("0.00%タスク");

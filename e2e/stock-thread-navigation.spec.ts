@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 const PAINT_COLORS = ["surface", "raised", "line", "sel", "accent", "search"] as const;
 type PaintColor = (typeof PAINT_COLORS)[number];
@@ -87,7 +88,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   };
 
   await page.goto(`/conversations/${conversation.id}`);
-  const main = page.getByRole("region", { name: /^会話: / });
+  const main = conversationFrame(page);
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
   const marks = main.locator(".cm-gutter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();

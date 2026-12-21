@@ -262,7 +262,7 @@ it("サブエージェントのツールの行を引用した質問の印は、�
   };
   const { controller } = await openConversation([quoted]);
   await press(controller, "main", "▸ ツールの実行を表示 (1 件)", "Enter");
-  const main = screen.getByRole("region", { name: "会話: 決済" });
+  const main = screen.getByRole("region", { name: "決済" });
 
   const marks = () =>
     [...main.querySelectorAll(".cm-mark-gutter .cm-gutterElement")].map((node) => node.textContent);

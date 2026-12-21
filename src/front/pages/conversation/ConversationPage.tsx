@@ -67,7 +67,7 @@ export function ConversationPage({
   };
   return (
     <Frame
-      title={title ?? (data ? `会話: ${data.conversation.title}` : "会話")}
+      title={title ?? (data ? data.conversation.title || "(題名なし)" : "会話")}
       side="main"
       active
       aside={

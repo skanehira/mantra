@@ -226,7 +226,7 @@ it("（US-082）古い作業が動作中でも先頭を選び、表示中の一�
   expect(selected()).toBe("在庫を調べる  完了  ツール 0 回  14:02");
 
   await user.keyboard("j{Control>}w{/Control}h");
-  expect(lineView(screen.getByRole("region", { name: "会話: 決済" })).contentDOM).toHaveFocus();
+  expect(lineView(screen.getByRole("region", { name: "決済" })).contentDOM).toHaveFocus();
   await user.keyboard(" a");
 
   expect(list).toHaveFocus();
@@ -391,7 +391,7 @@ it.each(["/", "?"])(
     const { controller } = await mount("c", [{ ...stockStarted, seq: 6 }]);
     await act(() => controller.run("subagent.list"));
     const list = screen.getByRole("listbox", { name: "サブエージェント: 決済" });
-    const conversation = within(screen.getByRole("region", { name: "会話: 決済" }));
+    const conversation = within(screen.getByRole("region", { name: "決済" }));
     await user.keyboard(`j{Control>}w{/Control}hG${key}abc`);
     const search = conversation.getByRole("textbox", { name: "" });
     expect(search).toHaveFocus();
@@ -426,7 +426,7 @@ it("一覧の検索中に作業をクリックすると、検索が閉じて一�
 
 it.each([
   ["戻る", "サブエージェント: 期限を調べる"],
-  ["閉じる", "会話: 決済"],
+  ["閉じる", "決済"],
 ])("一覧を検索中に「%s」を押すと、検索を終了して「%s」にフォーカスする", async (button, title) => {
   const { controller, session } = await mount("c", [{ ...stockStarted, seq: 6 }]);
   act(() => session.openSubagent?.("agent"));
@@ -459,7 +459,7 @@ it("通常のコマンド入力中に一覧を閉じると入力は続き、Esc 
   expect(input).toHaveValue("help");
   expect(controller.snapshot().mode).toBe("COMMAND");
   fireEvent.keyDown(input, { key: "Escape" });
-  expect(lineView(screen.getByRole("region", { name: "会話: 決済" })).contentDOM).toHaveFocus();
+  expect(lineView(screen.getByRole("region", { name: "決済" })).contentDOM).toHaveFocus();
 });
 
 it("0 件の案内で始めた検索を取り消すと、最初に届いた一覧の先頭の作業を開ける", async () => {

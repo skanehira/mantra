@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import type { ConversationEventsPage } from "../src/shared/conversation/api";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import { conversationFrame } from "./start-conversation";
 
 test.use({
   viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1280), height: 410 },
@@ -91,7 +92,7 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
     await page.addStyleTag({
       content: '[role="listbox"]:has(.subagent-grid)::-webkit-scrollbar { width: 15px; }',
     });
-    const conversation = page.getByRole("region", { name: /^会話: / });
+    const conversation = conversationFrame(page);
     await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
     await page.keyboard.press("Space");
     await page.keyboard.press("a");

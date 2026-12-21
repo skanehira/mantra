@@ -129,7 +129,7 @@ test("ターミナルの出力を色のついたまま Normal モードで読み
   terminalConversation,
 }) => {
   await page.goto(`/conversations/${terminalConversation}`);
-  const conversation = page.getByRole("region", { name: "会話: テストの失敗を直す", exact: true });
+  const conversation = page.getByRole("region", { name: "テストの失敗を直す", exact: true });
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
@@ -193,7 +193,7 @@ test("ターミナルを開いたまま一覧へ移り、左のツリーのタ�
   terminalConversation,
 }) => {
   await page.goto(`/conversations/${terminalConversation}`);
-  const conversation = page.getByRole("region", { name: "会話: テストの失敗を直す", exact: true });
+  const conversation = page.getByRole("region", { name: "テストの失敗を直す", exact: true });
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");

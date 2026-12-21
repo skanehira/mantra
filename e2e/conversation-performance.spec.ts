@@ -101,7 +101,7 @@ test("12会話の出力中に1万行の会話でキーを押すと、次の描�
   workload,
 }) => {
   await page.goto("/conversations/" + workload.ids[0]);
-  const pane = page.getByRole("region", { name: "会話: " + title, exact: true });
+  const pane = page.getByRole("region", { name: title, exact: true });
   const editor = pane.getByRole("textbox", { name: "バッファ", exact: true });
   const cursor = pane.locator(".cm-line.cm-activeLine");
   await expect(editor).toBeFocused();

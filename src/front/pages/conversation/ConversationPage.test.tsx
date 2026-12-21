@@ -356,7 +356,7 @@ it.each([
           await flush();
           expect(screen.getByRole("status", { name: "読み込み中" })).toBeVisible();
           expect(statesRead).toHaveLength(readCount);
-          expect(screen.queryByRole("region", { name: "会話: 予約 API" })).not.toBeInTheDocument();
+          expect(screen.queryByRole("region", { name: "予約 API" })).not.toBeInTheDocument();
           const tree = lineView(screen.getByRole("region", { name: "mantra" }));
           if (action === "ツリーを選択") act(() => tree.focus());
           if (action === "離脱して再訪") {
@@ -459,7 +459,7 @@ it.each([
   navigationTestTimeout,
 );
 function main(): EditorView {
-  return lineView(screen.getByRole("region", { name: "会話: 予約 API" }));
+  return lineView(screen.getByRole("region", { name: "予約 API" }));
 }
 const navigationRecords: Event[] = [
   {
@@ -594,7 +594,7 @@ it.each([
     window.history.replaceState(null, "", "/");
     const navigation = createNavigation({ kind: "home" }, () => {});
     const { controller, dispose } = createBrowserController(window, navigation.open);
-    const inboxTitle = "会話: 作業中の予約 API";
+    const inboxTitle = "作業中の予約 API";
     const { store } = inboxFixture(
       board({
         reply: [
@@ -925,7 +925,7 @@ describe("会話を開いたときの入力欄", () => {
       </SWRConfig>,
     );
     const opened = async () => {
-      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await screen.findByRole("region", { name: "予約 API" });
       await flush();
       expect({
         label: controller.snapshot().prompt?.label,
@@ -1059,7 +1059,7 @@ describe("会話を開いたときの入力欄", () => {
       fireEvent.keyDown(document.body, { key: "x" });
       expect(controller.interactionRevision()).toBe(before);
       await act(async () => release());
-      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await screen.findByRole("region", { name: "予約 API" });
       await flush();
       expect({
         label: controller.snapshot().prompt?.label,
@@ -1136,6 +1136,13 @@ describe("右のウィンドウから開いた入力欄", () => {
 });
 
 describe("会話の画面", () => {
+  it("題名が空の会話は、ウィンドウの題名に「(題名なし)」を出す", async () => {
+    const data = structuredClone(snapshot);
+    data.conversation.title = "";
+    await mount(fakeApi({ get: async () => structuredClone(data) }));
+    expect(screen.getByRole("region", { name: "(題名なし)" })).toBeInTheDocument();
+  });
+
   it.each(
     [false, true].flatMap((closeFirst) => [false, true].map((saved) => ({ closeFirst, saved }))),
   )(
@@ -3299,7 +3306,7 @@ it(
     };
     const expected = "AI\n独立試験の途中出力";
     try {
-      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await screen.findByRole("region", { name: "予約 API" });
       await receive({
         topic: "conversation:c1",
         seq: 0,
@@ -4679,9 +4686,10 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
     );
 
   try {
-    const original = within(
-      await screen.findByRole("region", { name: "会話: 予約 API" }),
-    ).getByRole("textbox", { name: "バッファ" });
+    const original = within(await screen.findByRole("region", { name: "予約 API" })).getByRole(
+      "textbox",
+      { name: "バッファ" },
+    );
     await act(async () => {
       original.focus();
       await controller.command(":resume");
@@ -4697,7 +4705,7 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
     expect(target).toMatchObject({ lastReadSeq: 0, closedAt: 500 });
 
     await act(async () => controller.navigate("/conversations/archived"));
-    await screen.findByRole("region", { name: "会話: 閉じた履歴" });
+    await screen.findByRole("region", { name: "閉じた履歴" });
     await waitFor(() => expect(target.lastReadSeq).toBe(1));
     expect(target.closedAt).toBe(500);
     expect(targetMessages()).toEqual([
@@ -5465,7 +5473,7 @@ describe("作業中の表示の置き場所", () => {
     return mount(api, events);
   }
   const host = () =>
-    within(screen.getByRole("region", { name: "会話: 予約 API" }))
+    within(screen.getByRole("region", { name: "予約 API" }))
       .getByLabelText("作業中の状況")
       .closest<HTMLElement>(".cm-working")!;
   const lines = () => [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];

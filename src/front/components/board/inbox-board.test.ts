@@ -256,16 +256,14 @@ describe("（US-078）実装中のカードの状況の欄", () => {
     const prWaiting = card({
       key: "conversation:c",
       id: "c",
-      title: "会話: PR の確認",
+      title: "PR の確認",
       sign: "waiting",
       section: "working",
       reason: "pr_waiting",
       status: "状況の文は使わない",
       pullRequests: "PR #12 · CI の実行中",
     });
-    expect(cardItem(prWaiting, "pr", env(later)).copy).toBe(
-      "会話: PR の確認\nPR #12 · CI の実行中",
-    );
+    expect(cardItem(prWaiting, "pr", env(later)).copy).toBe("PR の確認\nPR #12 · CI の実行中");
     const prWorking = card({
       ...prWaiting,
       sign: "working",
@@ -278,7 +276,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     });
     expect(cardItem(prWorking, "pr", env(later)).copy).toBe(
-      "会話: PR の確認\nPR 11分 · Bash(npm test)\nPR #12 · CI の実行中",
+      "PR の確認\nPR 11分 · Bash(npm test)\nPR #12 · CI の実行中",
     );
   });
 
@@ -293,7 +291,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       lastActivityAt: later - 60_000,
     });
     expect(cardItem(urgent, "urgent", env(later)).copy).toBe(
-      "会話: 予約 API の壁打ち\nCI の失敗を直します\nPR #12 · CI の失敗 指示待ち PR 1分前",
+      "予約 API の壁打ち\nCI の失敗を直します\nPR #12 · CI の失敗 指示待ち PR 1分前",
     );
   });
 
@@ -307,16 +305,14 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       pullRequests: "PR #12 · merge 待ち",
     });
     expect(cardItem(closedWithPullRequest, "done", env(later)).copy).toBe(
-      "会話: 予約 API の壁打ち\n閉じた 1分前\nPR #12 · merge 待ち\nPR を残して閉じた会話",
+      "予約 API の壁打ち\n閉じた 1分前\nPR #12 · merge 待ち\nPR を残して閉じた会話",
     );
   });
 
   it("yy で写す文は、題名・文・進捗の行・補足を改行でつなぐ", () => {
     const item = cardItem(implementing({}), "implement", env(later));
 
-    expect(item.copy).toBe(
-      "会話: 予約 API の壁打ち\nレビューと修正\n53.85% · 1時間51分\nBash(npm test)",
-    );
+    expect(item.copy).toBe("予約 API の壁打ち\nレビューと修正\n53.85% · 1時間51分\nBash(npm test)");
   });
 });
 

@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1360), height: 900 } });
 
@@ -42,9 +43,7 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   };
   const url = `/conversations/${conversation.id}`;
   await page.goto(url);
-  const keyboard = page
-    .getByRole("region", { name: /^会話:/ })
-    .getByRole("textbox", { name: "バッファ" });
+  const keyboard = conversationFrame(page).getByRole("textbox", { name: "バッファ" });
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeFocused();
   let first = true;
@@ -134,9 +133,7 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   const { conversation } = (await created.json()) as { conversation: { id: string } };
   const url = `/conversations/${conversation.id}`;
   await page.goto(url);
-  const keyboard = page
-    .getByRole("region", { name: /^会話:/ })
-    .getByRole("textbox", { name: "バッファ" });
+  const keyboard = conversationFrame(page).getByRole("textbox", { name: "バッファ" });
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeFocused();
   let first = true;

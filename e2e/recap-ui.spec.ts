@@ -108,10 +108,10 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭を表示し、�
     },
   );
   await page.goto("/conversations/recap-ui?tail=1");
-  const conversation = page.getByRole("region", { name: "会話: 予約APIの壁打ち" });
+  const conversation = page.getByRole("region", { name: "予約APIの壁打ち" });
   await expect
     .poll(async () => {
-      const region = page.getByRole("region", { name: "会話: 予約APIの壁打ち" });
+      const region = page.getByRole("region", { name: "予約APIの壁打ち" });
       const cursor = await region.locator(".cm-activeLine").boundingBox();
       const window = await region.locator(".cm-scroller").boundingBox();
       const marker = await region.getByText("ここから未読", { exact: true }).boundingBox();

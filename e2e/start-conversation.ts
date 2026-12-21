@@ -28,3 +28,7 @@ export async function startInProjectDirectory(page: Page, project: string) {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
 }
+
+export function conversationFrame(page: Page) {
+  return page.locator("[data-main-window] section").first();
+}

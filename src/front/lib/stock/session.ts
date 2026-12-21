@@ -370,7 +370,7 @@ export class StockSession {
     };
     this.controller.openPrompt({
       label: name,
-      target: `会話: ${title}`,
+      target: title || "(題名なし)",
       verb: "ストックする",
       ...(projectId
         ? {

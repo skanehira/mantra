@@ -65,7 +65,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     key: "conversation:impl",
     id: "impl",
     project: { id: "p", name: "shop-api" },
-    title: "会話: impl",
+    title: "impl",
     sign: "done",
     section: null,
     reason: null,
@@ -238,7 +238,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:credits",
         id: "credits",
-        title: "会話: credits",
+        title: "credits",
         sign: "decision",
         section: "decision",
         reason: "failed",
@@ -310,7 +310,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-impl",
         id: "closed-impl",
-        title: "会話: closed-impl",
+        title: "closed-impl",
         lastActivityAt: 40,
         closedAt: 50,
       }),
@@ -338,7 +338,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:pr-open",
         id: "pr-open",
-        title: "会話: pr-open",
+        title: "pr-open",
         sign: "waiting",
         section: "working",
         reason: "pr_waiting",
@@ -372,7 +372,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:merged",
         id: "merged",
-        title: "会話: merged",
+        title: "merged",
         sign: "instruction",
         section: "instruction",
         reason: "turn_ended",
@@ -406,7 +406,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:merged-working",
         id: "merged-working",
-        title: "会話: merged-working",
+        title: "merged-working",
         sign: "working",
         section: "working",
         reason: "working",
@@ -446,7 +446,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:done",
         id: "done",
-        title: "会話: done",
+        title: "done",
         sign: "done",
         section: null,
         reason: null,
@@ -482,7 +482,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-pr",
         id: "closed-pr",
-        title: "会話: closed-pr",
+        title: "closed-pr",
         sign: "done",
         status: "PR を残して閉じた会話",
         pullRequests: "PR #12 · CI の実行中",
@@ -491,7 +491,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-merged",
         id: "closed-merged",
-        title: "会話: closed-merged",
+        title: "closed-merged",
         sign: "done",
         pullRequests: "PR #12 · merge 済み",
         closedAt: 40,
@@ -531,7 +531,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:design",
         id: "design",
-        title: "会話: design",
+        title: "design",
         sign: "done",
         section: null,
         reason: null,
@@ -545,7 +545,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:closed",
         id: "closed",
-        title: "会話: closed",
+        title: "closed",
         sign: "done",
         section: null,
         reason: null,
@@ -614,7 +614,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:closed-design",
         id: "closed-design",
-        title: "会話: closed-design",
+        title: "closed-design",
         closedAt: 200,
         designCompletedAt: null,
         status: "",
@@ -645,7 +645,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:design-question",
         id: "design-question",
-        title: "会話: design-question",
+        title: "design-question",
         sign: "decision",
         section: "decision",
         reason: "question",

@@ -1431,7 +1431,7 @@ export class ConversationSession {
       label: "",
       verb: "",
       ...this.promptChrome(stockIds),
-      target: `${this.view === "stock-thread" ? "スレッド" : "会話"}: ${this.state.data!.conversation.title}${stockIds === undefined ? "" : ` (ストックの指示 ${stockIds.length} 件と一緒に送る)`}`,
+      target: `${this.view === "stock-thread" ? "スレッド: " : ""}${this.state.data!.conversation.title || "(題名なし)"}${stockIds === undefined ? "" : ` (ストックの指示 ${stockIds.length} 件と一緒に送る)`}`,
       scope: this.id,
       initialText: content.text,
       removeImage: (id) => this.removeImage(id),

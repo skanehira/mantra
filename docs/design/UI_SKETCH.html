@@ -774,16 +774,16 @@ const WAITING_WHY = { alive: "裏の作業を待っています: サブエージ
 /* スマホの「会話を始める」で始めた、指示をまだ送っていない会話 (phone.md「画面ごとの操作」) */
 const NEW_CONV = (project) => ({ title: "新しい会話", project, fresh: true, why: "", ago: "いま", sect: "指示待ち", go: { s: "conv", project, conv: 99 } });
 const LIST = [
-  { sect: "判断待ち", project: "shop-api", title: "会話: 予約 API の壁打ち", why: "質問 2 件: 期限切れの戻し方 ほか", ago: "5分前", unread: true, go: { s: "conv", project: "shop-api", conv: 0 } },
+  { sect: "判断待ち", project: "shop-api", title: "予約 API の壁打ち", why: "質問 2 件: 期限切れの戻し方 ほか", ago: "5分前", unread: true, go: { s: "conv", project: "shop-api", conv: 0 } },
   /* PR の工程で、いちばん遠い PR の段階が CI の失敗なので、AI が止まると指示待ちになる。補足に PR の段階の行を出す */
-  { sect: "指示待ち", project: "booking-web", title: "会話: カレンダーの祝日表示", why: "PR #142 を作りました", ago: "25分前", pr: "PR #142 · CI の失敗", go: { s: "conv", project: "booking-web", conv: 2 } },
-  { sect: "指示待ち", project: "notes-cli", title: "会話: README の見直し", why: "構成の案を 3 つ出しました", ago: "8分前", unread: true, go: { s: "conv", project: "notes-cli", conv: 0 } },
-  { sect: "指示待ち", project: "shop-api", title: "会話: エラー処理の調査", why: "原因は再試行の上限でした", ago: "2時間前", go: { s: "conv", project: "shop-api", conv: 1 } },
+  { sect: "指示待ち", project: "booking-web", title: "カレンダーの祝日表示", why: "PR #142 を作りました", ago: "25分前", pr: "PR #142 · CI の失敗", go: { s: "conv", project: "booking-web", conv: 2 } },
+  { sect: "指示待ち", project: "notes-cli", title: "README の見直し", why: "構成の案を 3 つ出しました", ago: "8分前", unread: true, go: { s: "conv", project: "notes-cli", conv: 0 } },
+  { sect: "指示待ち", project: "shop-api", title: "エラー処理の調査", why: "原因は再試行の上限でした", ago: "2時間前", go: { s: "conv", project: "shop-api", conv: 1 } },
   /* AI は止まっているが、PR の CI の実行中かレビュー依頼中なので、開発者を待たない (pr_waiting)。作業中に入れ、記号は待ちの ○ にする */
-  { sect: "作業中", project: "booking-web", title: "会話: 空き枠の表示を速くする", why: "PR #131 · CI の実行中", ago: "3分前", prWait: true, go: { s: "conv", project: "booking-web", conv: 4 } },
-  { sect: "作業中", project: "shop-api", title: "会話: 在庫の引き当てを追加する", why: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", prWait: true, go: { s: "conv", project: "shop-api", conv: 4 } },
-  { sect: "作業中", project: "shop-api", title: "会話: 注文 CSV の文字化けを直す", why: "実装 11分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
-  { sect: "作業中", project: "booking-web", title: "会話: 予約の変更画面を作る", why: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
+  { sect: "作業中", project: "booking-web", title: "空き枠の表示を速くする", why: "PR #131 · CI の実行中", ago: "3分前", prWait: true, go: { s: "conv", project: "booking-web", conv: 4 } },
+  { sect: "作業中", project: "shop-api", title: "在庫の引き当てを追加する", why: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", prWait: true, go: { s: "conv", project: "shop-api", conv: 4 } },
+  { sect: "作業中", project: "shop-api", title: "注文 CSV の文字化けを直す", why: "実装 11分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
+  { sect: "作業中", project: "booking-web", title: "予約の変更画面を作る", why: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
 ];
 /* 画面の見本で開く会話 */
 const L_PLAN = LIST[0], L_ERR = LIST[3], L_CSV = LIST[6], L_DESIGN = LIST[7];
@@ -805,23 +805,23 @@ const BOARD_COLS = ["要対応", "応答", "設計", "実装", "PR", "完了"];
 /* 要対応のカードの補足に出す、会話の工程 */
 const STAGE_NOW = { "conv-shop-api--0": "設計" };
 const BOARD_REST = [
-  { col: "応答", project: "booking-web", title: "会話: 画面の相談", l2: "応答 2分 · Read(src/pages/reserve.tsx)", ago: "10秒前", go: { s: "conv", project: "booking-web", conv: 0 }, change: "conv-stage:応答のカラム" },
+  { col: "応答", project: "booking-web", title: "画面の相談", l2: "応答 2分 · Read(src/pages/reserve.tsx)", ago: "10秒前", go: { s: "conv", project: "booking-web", conv: 0 }, change: "conv-stage:応答のカラム" },
   /* 設計レビューは、状況の欄の工程の名前で分かる */
-  { col: "設計", project: "booking-web", title: "会話: 予約の変更画面を作る", l2: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
+  { col: "設計", project: "booking-web", title: "予約の変更画面を作る", l2: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
   /* 実装のカラムのカードは、文に進行中のタスクの題名を、進捗の行に進捗の割合と木の経過を出す。実装レビューの会話は進行中のタスクが無いので、文を工程と工程の経過にする */
-  { col: "実装", project: "shop-api", title: "会話: 注文 CSV の文字化けを直す", l2: "文字コードの判定を直す", prog: "37.50% · 11分", l3: "Bash(npm test -- csv)", pct: 37.5, tool: true, ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
-  { col: "実装", project: "shop-api", title: "会話: ログの保存期間を設定する", l2: "実装レビュー 2分", prog: "87.50% · 32分", l3: "Read(src/log/keep.ts)", pct: 87.5, tool: true, ago: "15秒前", go: { s: "conv", project: "shop-api", conv: 6 } },
-  { col: "実装", project: "booking-web", title: "会話: 確認メールの文面を直す", l2: "文面の差し替え", prog: "40.00% · 6分", l3: "Edit(src/mail.ts)", pct: 40, tool: true, ago: "20秒前", go: { s: "conv", project: "booking-web", conv: 1 }, change: "conv-stage:実装中の会話" },
+  { col: "実装", project: "shop-api", title: "注文 CSV の文字化けを直す", l2: "文字コードの判定を直す", prog: "37.50% · 11分", l3: "Bash(npm test -- csv)", pct: 37.5, tool: true, ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
+  { col: "実装", project: "shop-api", title: "ログの保存期間を設定する", l2: "実装レビュー 2分", prog: "87.50% · 32分", l3: "Read(src/log/keep.ts)", pct: 87.5, tool: true, ago: "15秒前", go: { s: "conv", project: "shop-api", conv: 6 } },
+  { col: "実装", project: "booking-web", title: "確認メールの文面を直す", l2: "文面の差し替え", prog: "40.00% · 6分", l3: "Edit(src/mail.ts)", pct: 40, tool: true, ago: "20秒前", go: { s: "conv", project: "booking-web", conv: 1 }, change: "conv-stage:実装中の会話" },
   /* PR のカラムは、CI の実行中かレビュー依頼中の PR を待つ会話 (pr_waiting)。記号は待ちの ○ で、状況の欄に PR の段階の行を出す */
-  { col: "PR", project: "booking-web", title: "会話: 空き枠の表示を速くする", l2: "PR #131 · CI の実行中", ago: "3分前", go: { s: "conv", project: "booking-web", conv: 4 } },
-  { col: "PR", project: "shop-api", title: "会話: 在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
+  { col: "PR", project: "booking-web", title: "空き枠の表示を速くする", l2: "PR #131 · CI の実行中", ago: "3分前", go: { s: "conv", project: "booking-web", conv: 4 } },
+  { col: "PR", project: "shop-api", title: "在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
   /* PR がすべて merge されても、AI が完了を知らせるまでは PR のカラムに merge 済みで残る */
-  { col: "PR", project: "shop-api", title: "会話: 注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
+  { col: "PR", project: "shop-api", title: "注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
   /* 完了のカラム: 閉じた会話と設計完了は従来どおり、完了の会話は「完了 <完了を知らせてからの経過>」 */
-  { col: "完了", project: "shop-api", title: "会話: 決済の二重確定を直す", l2: "完了 1時間前", ago: "1時間前", go: { s: "conv", project: "shop-api", conv: 2 } },
-  { col: "完了", project: "notes-cli", title: "会話: 検索に正規表現を使えるようにする", l2: "完了 3日前", ago: "3日前", go: { s: "conv", project: "notes-cli", conv: 1 } },
+  { col: "完了", project: "shop-api", title: "決済の二重確定を直す", l2: "完了 1時間前", ago: "1時間前", go: { s: "conv", project: "shop-api", conv: 2 } },
+  { col: "完了", project: "notes-cli", title: "検索に正規表現を使えるようにする", l2: "完了 3日前", ago: "3日前", go: { s: "conv", project: "notes-cli", conv: 1 } },
   /* PR を残したまま閉じた会話は完了のカラムに置き、PR の段階の行と「PR を残して閉じた会話」を補足に出す (inbox.md「カードの中身」) */
-  { col: "完了", project: "booking-web", title: "会話: 予約 API の利用量を制限する", l2: "完了 4時間前", l3: "PR #127 · レビュー依頼中 · PR を残して閉じた会話", ago: "4時間前", go: { s: "conv", project: "booking-web", conv: 7 } },
+  { col: "完了", project: "booking-web", title: "予約 API の利用量を制限する", l2: "完了 4時間前", l3: "PR #127 · レビュー依頼中 · PR を残して閉じた会話", ago: "4時間前", go: { s: "conv", project: "booking-web", conv: 7 } },
 ];
 const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.project] });
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
@@ -830,7 +830,7 @@ const PROJECT_COLOR = { "shop-api": "#0e7490", "booking-web": "#7c3aed", "notes-
 const toneOf = (col) => col === "PR" ? "idle" : col === "完了" ? "done" : "doing";
 const boardLines = (seen, hidden = [], waiting = null, only = null) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) =>
-    card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?"会話: "+LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
+    card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
   const rest = BOARD_REST.map((x) => {
     const waits = waiting && isCsv(x.go);
     return card({ ...x, l3: waits ? WAITING_WHY[waiting] : x.l3, note: waits, alert: waits && waiting === "unresponsive", tone: x.tone || toneOf(x.col), tool: !!x.tool && !waits });
@@ -2177,7 +2177,7 @@ function linesOf(v, ctx) {
   switch (v.s) {
     case "project": {
       const p = PROJECTS.find((x) => x.id === v.project) || PROJECTS[0];
-      const convs = p.convs.map((c, n) => { const x = LIST.find((y) => y.title === `会話: ${c}` && y.project === p.id); return { k: "irow", cols: [`会話: ${c}`, x?.why || "—", x?.ago || "—"], sect: x?.sect, unread: false, go: { s: "conv", project: p.id, conv: n } }; }).filter((r) => !(ctx.hidden || []).includes(goKey(r.go)));
+      const convs = p.convs.map((c, n) => { const x = LIST.find((y) => y.title === c && y.project === p.id); return { k: "irow", cols: [c, x?.why || "—", x?.ago || "—"], sect: x?.sect, unread: false, go: { s: "conv", project: p.id, conv: n } }; }).filter((r) => !(ctx.hidden || []).includes(goKey(r.go)));
       return [
         ...(convs.length ? [{ k: "head", t: `会話  ${convs.length}` }, ...convs] : []),
         ...(convs.length ? [] : [{ k: "note", t: "会話はまだありません。Space n で始めます。" }]),
@@ -2189,7 +2189,7 @@ function linesOf(v, ctx) {
     case "grep": return grepOf(ctx.query || "reserve");
     case "search": return !ctx.inSpace("shop-api") ? [{ k: "note", t: "0 件" }] : [
       { k: "head", t: `「${ctx.query || "在庫"}」を含む会話   1 件` },
-      { k: "row", cols: ["会話: 予約 API の壁打ち", LIST[1].why, "shop-api", "5分前"], sect: "判断待ち", go: { s: "conv", project: "shop-api", conv: 0 } },
+      { k: "row", cols: ["予約 API の壁打ち", LIST[1].why, "shop-api", "5分前"], sect: "判断待ち", go: { s: "conv", project: "shop-api", conv: 0 } },
     ];
     case "help": {
       const prefix = prefixLabel(ctx.conf);
@@ -2224,7 +2224,7 @@ function convNameOf(v) { return (v.created === "source" ? CREATED.source : typeo
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
-  conv: `${v.project} / 会話: ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案",
+  conv: `${v.project} / ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案",
   terminal: "ターミナル", 404: "見つかりません", offline: "サーバーにつながりません", loading: "読み込み中",
 }[v.s] || v.s);
 
@@ -3377,9 +3377,9 @@ const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep"
 /* 通知の見本 (notices.md「通知の領域」「通知の中身」)。新しい順に並べる。
    kind: decision 判断待ち / instruction 指示待ち / alert AI 側の知らせ。level は AI 側の知らせのエラーで error */
 const NOTES0 = [
-  { id: "n3", kind: "decision", level: "info", title: "会話: 在庫の引き当てを追加する (shop-api)", body: "質問 2 件: 期限切れの戻し方", time: "15:56", go: { s: "conv", project: "shop-api", conv: 0 } },
+  { id: "n3", kind: "decision", level: "info", title: "在庫の引き当てを追加する (shop-api)", body: "質問 2 件: 期限切れの戻し方", time: "15:56", go: { s: "conv", project: "shop-api", conv: 0 } },
   { id: "n2", kind: "instruction", level: "info", title: "README の見直し (notes-cli)", body: "構成の案を 3 つ出しました", time: "15:48", go: { s: "conv", project: "notes-cli", conv: 0 } },
-  { id: "n1", kind: "alert", level: "error", title: "会話: エラー処理の調査 (shop-api)", body: "AI の実行が失敗しました", time: "昨日、18:20", go: { s: "conv", project: "shop-api", conv: 1 } },
+  { id: "n1", kind: "alert", level: "error", title: "エラー処理の調査 (shop-api)", body: "AI の実行が失敗しました", time: "昨日、18:20", go: { s: "conv", project: "shop-api", conv: 1 } },
 ];
 const hhmmss = (ms) => new Date(ms).toTimeString().slice(0, 8);
 /* カードの印。判断待ち ? (wait)、指示待ち › (accent)、AI 側の知らせのエラー ! (wait)、それ以外 i (muted) */
@@ -4275,7 +4275,7 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
     }
   };
   const attrs=(id,n)=>({"data-key":id,"data-line":n>=0?n:undefined,"aria-current":n>=0&&isNow(lines[n])?"page":undefined});
-  const title=l=>l.t.trim().replace(/^会話: /,"").replace(/^ターミナル: /,"");
+  const title=l=>l.t.trim().replace(/^ターミナル: /,"");
   const square=p=><i aria-hidden="true" className="sn-color" style={{"--project":PROJECT_COLOR[p]||"var(--muted)"}}/>;
   function entry(l,n,urgent){
     const key=goKey(l.go), pid=l.go.project;
@@ -4588,7 +4588,7 @@ function PC() {
   const rich = chat && !toolResultsDemo && !mdImagesDemo && !mermaidDemo && !userMdDemo && !working && !waitingShown && !stopped && (v.s === "issue" || (v.s === "conv" && v.project === "shop-api" && !v.conv));
   /* 質問と指示の送り先。会話か issue を開いていればそれ、ファイルなどを開いていれば、開く前の会話 */
   const chatV = [...hist].reverse().find((x) => x.s === "conv" || x.s === "issue");
-  const dest = chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") ? `会話: ${convName(chatV)}` : "";
+  const dest = chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") ? convName(chatV) : "";
   const ckey = dest ? `${chatV.project}-${chatV.issue ?? ""}-${chatV.conv ?? ""}-${chatV.s}-${chatV.agent ?? ""}` : "";
   const stockHere = stock.filter((s) => s.ckey === ckey).sort((a, b) => a.line - b.line);
   const threadsHere = threads.filter((t) => t.ckey === ckey);
@@ -4603,9 +4603,9 @@ function PC() {
     { k: "item", t: "一覧", go: { s: "home" } },
     ...projectsHere.flatMap((p) => [
       { k: "head", t: p.id + (p.auto ? "" : "  (自動の処理なし)"), go: { s: "project", project: p.id } },
-      ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  会話: ${v.longUrgent&&p.id==="shop-api"&&n===0?LONG_CONV:c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
-      ...(p.id === "shop-api" && (v.handoff || v.handoffBoard) ? ["implementation", "design"].map(part => ({ k:"item", t:"  会話: " + HANDOFF[part], go:handoffView(part) })) : []),
-      ...(p.id === "shop-api" && v.created !== undefined ? CREATED.items.map((it, n) => ({ k: "item", t: "  会話: " + it.title, go: createdTargetView(n) })) : []),
+      ...[...p.convs, ...(longTitle && p.id === "shop-api" ? [LONG_CONV] : [])].map((c, n) => ({ k: "item", t: `  ${v.longUrgent&&p.id==="shop-api"&&n===0?LONG_CONV:c}`, go: { s: "conv", project: p.id, conv: n }, ...(c === LONG_CONV ? { long: true } : {}) })).filter((x) => !hidden.includes(goKey(x.go))),
+      ...(p.id === "shop-api" && (v.handoff || v.handoffBoard) ? ["implementation", "design"].map(part => ({ k:"item", t:"  " + HANDOFF[part], go:handoffView(part) })) : []),
+      ...(p.id === "shop-api" && v.created !== undefined ? CREATED.items.map((it, n) => ({ k: "item", t: "  " + it.title, go: createdTargetView(n) })) : []),
       /* 動いているターミナルを、会話の後に開いた順で並べる。記号は $ (muted) で、要対応と件数には入れない */
       ...(p.terminals || []).filter((w) => !termGone.includes(`${p.id}/${w}`)).map((w) => ({ k: "item", t: `  ターミナル: ${w}`, go: { s: "terminal", project: p.id, conv: `t:${w}` }, term: w })),
     ]),
@@ -4638,8 +4638,8 @@ function PC() {
   if (v.created === "source") mainLines = createdPC();
   if (typeof v.created === "number") mainLines = createdTargetPC(v.created);
   if (v.handoffBoard) mainLines = [
-    card({ col:"実装", project:"shop-api", title:"会話: " + HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
-    card({ col:"完了", project:"shop-api", title:"会話: " + HANDOFF.design, l2:"設計完了 1分前", tone:"done", go:handoffView("design") }),
+    card({ col:"実装", project:"shop-api", title:HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
+    card({ col:"完了", project:"shop-api", title:HANDOFF.design, l2:"設計完了 1分前", tone:"done", go:handoffView("design") }),
     ...mainLines,
   ];
   mainLines = mainLines.flatMap((l) => l.groupKey ?
@@ -4688,7 +4688,7 @@ function PC() {
   const closeNow = (g, title, from) => {
     const k = goKey(g); setClosed((x) => [...x.filter((y) => y !== k), k]);
     if (!from || goKey(v) === k) { setRight(null); setRstack([]); open({ s: "home" }); } else setFocus(from);
-    showMessage(`会話: ${title} を閉じました。一覧から開き直せます`);
+    showMessage(`${title} を閉じました。一覧から開き直せます`);
   };
   const askClose = (g, title, from) => { const items = leftoversOf(g); if (items.length) setCloseAsk({ go: g, title, from, items, working: items.some(([n]) => n === "AI の作業") }); else closeNow(g, title, from); };
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
@@ -5256,9 +5256,9 @@ function PC() {
   const tabMark = () => null;
   const mainTitle = v.s === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : v.s === "file" && dest ? `${chatV.project} / ${dest} / ${v.file}` : titleOf(v);
   const activePane = panesDemo ? (focus === "main" || focus === "pane2" ? focus : activePaneState) : focus;
-  const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / 会話: 注文 CSV の文字化けを直す` : `${project} / 会話: 新しい会話`;
+  const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / 注文 CSV の文字化けを直す` : `${project} / 新しい会話`;
   const pane2Lines = panesDemo?.second === "terminal" ? term.map((t) => ({ k: "code", t })) : panesDemo?.second === "other" ? menuize(otherConv("注文 CSV の文字化けを直す"), false) : menuize([{ k: "note", t: "指示を書いて送ると、AI が作業を始めます。" }], false);
-  const WIN = { tree: "ツリー", main: v.s === "conv" ? `会話: ${convName(v)}` : mainTitle, right: RIGHT[right] || "", prompt: KIND[input?.kind] || "" };
+  const WIN = { tree: "ツリー", main: v.s === "conv" ? convName(v) : mainTitle, right: RIGHT[right] || "", prompt: KIND[input?.kind] || "" };
   const here = focus === "prompt" ? null : linesFor[focus]?.[at2[focus] ?? 0];
   const hereStock = focus === "main" ? stockAt(at2.main ?? 0) : null;
   const backHint = rstack.length || right === "task" ? [["Ctrl+h", "前の表示へ"]] : [];
@@ -5333,7 +5333,7 @@ function PC() {
         {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : registerTo ? [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]] : [["Enter", "登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
       </div>;
   const promptFromRight = input?.from === "right" && !!right;
-  const promptDest = panesDemo?.second === "empty" && panesDemo.focus === "pane2" ? "会話: 新しい会話" : dest;
+  const promptDest = panesDemo?.second === "empty" && panesDemo.focus === "pane2" ? "新しい会話" : dest;
   const promptBox = input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
           <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
@@ -5509,7 +5509,7 @@ function PC() {
         <div role="dialog" aria-label="会話を閉じますか?" onMouseDown={(e) => { if (e.target === e.currentTarget) setCloseAsk(null); }} className="absolute inset-x-0 top-0 bottom-7 z-20" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
           <div data-sketch-change="close-ask:閉じる前の確認" style={{ top: "20%" }} className="absolute left-1/2 -translate-x-1/2 w-[32rem] rounded-lg border border-line bg-surface shadow-float p-4 flex flex-col gap-3">
             <p className="text-[13px] font-bold flex items-baseline justify-between">会話を閉じますか?<span className="text-[12px] font-normal text-muted">{[["y", closeAsk.working ? "AI を止めて閉じる" : "閉じる"], ["n", "やめる"]].map(([k, d]) => <span key={k} className="ml-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
-            <p className="text-[13px]">会話: {closeAsk.title} に、残っているものがあります。</p>
+            <p className="text-[13px]">{closeAsk.title} に、残っているものがあります。</p>
             <div className="text-[13px] flex flex-col">{closeAsk.items.map(([n, d]) => <p key={n} className="leading-6 flex gap-3"><span className="w-[9rem] shrink-0 text-muted">{n}</span><span className="min-w-0 truncate">{d}</span></p>)}</div>
             <p className="text-[12px] text-muted">閉じても、会話の内容と未送信のストックは残ります。続きを送ると再開します。</p>
           </div>
@@ -5642,7 +5642,7 @@ const P_CSV = { ...LIST[6], stage:"実装", active:"文字コードの判定を�
 const P_DESIGN = { ...LIST[7], stage:"設計", active:"4分 · Read(docs/design/DESIGN.md)" };
 const P_SAMPLE = [
   LIST[3], LIST[1], LIST[4], P_CSV,
-  { sect:"作業中", project:"booking-web", title:"会話: 予約通知の重複を防ぐ", ago:"3分前", why:"レビュー 3分", go:{ s:"conv", project:"booking-web", conv:2 },
+  { sect:"作業中", project:"booking-web", title:"予約通知の重複を防ぐ", ago:"3分前", why:"レビュー 3分", go:{ s:"conv", project:"booking-web", conv:2 },
     stage:"レビュー", active:"再送時の二重通知を防ぐテストを追加する", pct:75, elapsed:"1時間12分",
     tasks:[["done","通知の送信条件を調べる",100],["done","重複を防ぐ処理を入れる",100],["done","レビューの指摘を確認する",100],["doing","再送時の二重通知を防ぐテストを追加する",0]] },
   P_DESIGN,
@@ -5924,7 +5924,7 @@ function Phone() {
   const rowsIn = (name) => (listSample && s.p === "inbox" ? P_SAMPLE : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x)).filter((x) => x.sect === name);
   const judge = rowsIn("判断待ち").length;
   const plus = <IconBtn label="会話を始める" d={ICONS.plus} onClick={() => setSheet("new")} tone="text-accent" />;
-  const rowsOf = (pid) => [...(PROJECTS.find((p) => p.id === pid)?.convs || []).filter((_, n) => !CLOSED0.includes(convKey(pid, n))).map((c) => LIST.find((x) => x.title === `会話: ${c}`) || { title: `会話: ${c}`, why: "指示待ち", project: pid, ago: "", sect: "指示待ち", go: { s: "conv", project: pid, conv: c } }) ]
+  const rowsOf = (pid) => [...(PROJECTS.find((p) => p.id === pid)?.convs || []).filter((_, n) => !CLOSED0.includes(convKey(pid, n))).map((c) => LIST.find((x) => x.title === c) || { title: c, why: "指示待ち", project: pid, ago: "", sect: "指示待ち", go: { s: "conv", project: pid, conv: c } }) ]
   const projectRows = s.p === "project" ? rowsOf(s.id).map((x) =>
     x.sect === "精査待ち" ? { ...x, sect:"作業中", stage:"精査", active:"1分未満 · Grep(refund)" } : planOf(x)) : [];
   const sections = SECTIONS.map(([name]) => name);
@@ -6242,7 +6242,7 @@ function Phone() {
         <Item a="ストック" b={`${stock.length} 件`} onClick={() => setSheet("stock")} /><Item a={threadUnknown && !threads.length ? "スレッド" : `スレッド (${threads.length} 件)`} b="" onClick={() => setSheet("threads")} /><span data-sketch-change="phone:状況のシートを開く" className="block"><Item a="状況" b="コンテキスト・利用枠・モデル" onClick={() => setSheet("status")} /></span><span data-sketch-change="conversation-agent:設定を開く" className="block"><Item a="会話の設定" b={phoneAgent} onClick={() => setSheet("agent")} /></span><span data-sketch-change="close-ask:残りが無ければすぐ閉じる" className="block"><Item a="会話を締めくくる" b="" onClick={() => (phoneLeftovers.length ? setSheet("close") : closePhoneConv())} /></span>
       </PSheet>}
       {sheet === "agent" && <PSheet onClose={closeSheet} title="会話の設定" bare>
-        <ConversationTitleDemo title={s.x.title.replace(/^(会話|スレッド): /, "")} titleDemo={phoneTitleDemo} />
+        <ConversationTitleDemo title={s.x.title.replace(/^スレッド: /, "")} titleDemo={phoneTitleDemo} />
         <ConversationSettingsDemo key={phoneAgent} current={phoneAgent} preferred={phoneAgentChanges.length || agentPreferred === phoneAgent ? null : agentPreferred}
           blocked={s.x.go.s === "issue" ? "この会話ではエージェントを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
           onSave={(value) => { setPhoneAgents((old) => ({ ...old, [phoneAgentKey]: [...phoneAgentChanges, value] })); }} />
@@ -6468,7 +6468,7 @@ const MSG_LOG_DEMO = [
   { at: "15:41:07", t: "これより先に印はありません" },
   { at: "15:43:22", kind: "error", t: "内容が空です。書いてから送ってください" },
   { at: "15:44:05", t: "預けた指示を取り消しました。u で戻せます" },
-  { at: "15:52:30", t: "会話: エラー処理の調査 を閉じました。一覧から開き直せます" },
+  { at: "15:52:30", t: "エラー処理の調査 を閉じました。一覧から開き直せます" },
   { at: "15:55:48", kind: "error", t: "コマンド :mesages はありません。:h で一覧を見られます" },
 ];
 const QUEUE_DEMO = [{ id: 1, text: "BOM 付きのときも確かめて" }, { id: 2, text: "終わったらテストの件数を教えて" }];
@@ -7290,7 +7290,7 @@ function PromptShellSample() {
         <strong className={active ? "text-doing" : ""}>{typing ? "! コマンド" : select ? "出力を選ぶ" : review ? "実行結果" : "指示"}</strong>
         {typing ? <span className="inline-flex gap-3 font-mono"><span>{manual ? "sh" : "zsh"}</span><span>~/src/shop-api</span></span>
           : (select || review) && <span className="font-mono">{step === "long" ? "cat paths.txt" : command}</span>}
-        <span className={"text-muted " + (active ? "ml-auto" : "")}>会話: 予約 API の壁打ち</span>
+        <span className={"text-muted " + (active ? "ml-auto" : "")}>予約 API の壁打ち</span>
         {inserted && <strong className="ml-auto text-done">結果を {result.length} 行挿入しました</strong>}
       </header>
       <div className="px-3 py-2">

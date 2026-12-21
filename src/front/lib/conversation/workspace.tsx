@@ -401,7 +401,7 @@ export function createConversationWorkspace(
     };
     return {
       kind: "ready",
-      title: `会話: ${session.snapshot().data!.conversation.title}`,
+      title: session.snapshot().data!.conversation.title || "(題名なし)",
       fullWindow: true,
       content: wrapConversation(
         session.id,

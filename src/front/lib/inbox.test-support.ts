@@ -14,7 +14,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     key: "conversation:c",
     id: "c",
     project: { id: "p", name: "shop-api" },
-    title: "会話: 予約 API の壁打ち",
+    title: "予約 API の壁打ち",
     sign: "decision",
     section: "decision",
     reason: "question",

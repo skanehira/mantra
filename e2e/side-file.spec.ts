@@ -56,7 +56,7 @@ test("（US-049）会話で回答に書かれたパスにカーソルを置い�
   conversation,
 }) => {
   await page.goto(`/conversations/${conversation}`);
-  const talk = page.getByRole("region", { name: `会話: ${title}`, exact: true });
+  const talk = page.getByRole("region", { name: title, exact: true });
   const talkBuffer = talk.getByRole("textbox", { name: "バッファ", exact: true });
   await expect(talkBuffer).toBeFocused();
   await expect(talk.getByText(answer, { exact: true })).toBeInViewport();

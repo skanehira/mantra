@@ -511,7 +511,7 @@ describe("worktree API", () => {
     expect(await response.json()).toEqual({
       error: {
         code: "conflict",
-        message: "会話: 会話 busy の AI が動いています。止めてから消してください",
+        message: "会話 busy の AI が動いています。止めてから消してください",
         details: { reason: "running", count: 0, sample: [] },
       },
     });

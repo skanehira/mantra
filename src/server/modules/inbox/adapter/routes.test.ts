@@ -94,7 +94,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         expectedCard({
           key: "conversation:c",
           id: "c",
-          title: "会話: c",
+          title: "c",
           sign: "instruction",
           section: "instruction",
           reason: "turn_ended",
@@ -107,7 +107,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         expectedCard({
           key: "conversation:work",
           id: "work",
-          title: "会話: work",
+          title: "work",
           sign: "working",
           section: "working",
           reason: "working",
@@ -127,7 +127,7 @@ describe("一覧のHTTP APIとSQLite", () => {
           key: "conversation:design",
           id: "design",
           project: { id: "q", name: "project-q" },
-          title: "会話: 設計の会話",
+          title: "設計の会話",
           sign: "working",
           section: "working",
           reason: "working",
@@ -330,7 +330,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         expectedCard({
           key: "conversation:work",
           id: "work",
-          title: "会話: work",
+          title: "work",
           sign: "working",
           section: "working",
           reason: "working",
@@ -372,7 +372,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         expectedCard({
           key: "conversation:work",
           id: "work",
-          title: "会話: work",
+          title: "work",
           sign: "working",
           section: "working",
           reason: "working",
@@ -486,7 +486,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         expectedCard({
           key: "conversation:c",
           id: "c",
-          title: "会話: c",
+          title: "c",
           sign: "decision",
           section: "decision",
           reason: "thread",
@@ -625,7 +625,7 @@ describe("一覧のHTTP APIとSQLite", () => {
             expectedCard({
               key: "conversation:w",
               id: "w",
-              title: "会話: w",
+              title: "w",
               sign: "working",
               section: "working",
               reason: "working",
@@ -687,7 +687,7 @@ describe("一覧のHTTP APIとSQLite", () => {
           expectedCard({
             key: "conversation:w",
             id: "w",
-            title: "会話: w",
+            title: "w",
             sign: "working",
             section: "working",
             reason: "working",

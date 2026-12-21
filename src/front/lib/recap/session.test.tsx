@@ -193,7 +193,7 @@ it.each([
   "開く条件を実Bufferのカーソルで確かめる $lastReadSeq/$working",
   async ({ lastReadSeq, working, text, marker }) => {
     const { controller } = await mount({ lastReadSeq, working });
-    const view = editor("会話: 再開");
+    const view = editor("再開");
     expect(selected(view)).toBe(text);
     expect(
       view.state.doc
@@ -238,7 +238,7 @@ it("（US-082）裏で動くサブエージェントの記録だけが既読の�
     },
   ];
   await mount({ lastReadSeq: 5, events: subagentEvents });
-  const view = editor("会話: 再開");
+  const view = editor("再開");
   expect({
     cursor: selected(view),
     markers: view.state.doc
@@ -277,7 +277,7 @@ it("（US-073）既読が質問を渡したツールの呼び出しの記録ま�
       },
     ],
   });
-  const view = editor("会話: 再開");
+  const view = editor("再開");
   expect({
     cursor: selected(view),
     markers: view.state.doc
@@ -303,7 +303,7 @@ it("前回読んでいた位置がサブエージェントの記録を指すと�
     },
   ];
   const { controller } = await mount({ lastReadSeq: 7, lastPosition: 6, events: subagentEvents });
-  const view = editor("会話: 再開");
+  const view = editor("再開");
   await act(() => controller.jumpBack());
   expect(selected(view)).toBe("親の続き");
 });
@@ -312,9 +312,9 @@ it("再読込は区切りを保ち、画面から離れてから開き直すと�
   const memory = first.memory;
   first.unmount();
   const reload = await mount({ lastReadSeq: 5, memory });
-  expect(selected(editor("会話: 再開"))).toBe("APIを使います。");
+  expect(selected(editor("再開"))).toBe("APIを使います。");
   expect(
-    editor("会話: 再開")
+    editor("再開")
       .state.doc.toString()
       .split("\n")
       .filter((line) => line === "ここから未読"),
@@ -322,9 +322,9 @@ it("再読込は区切りを保ち、画面から離れてから開き直すと�
   act(() => reload.recap.leave());
   reload.unmount();
   await mount({ lastReadSeq: 5, memory });
-  expect(selected(editor("会話: 再開"))).toBe("最後の指示");
+  expect(selected(editor("再開"))).toBe("最後の指示");
   expect(
-    editor("会話: 再開")
+    editor("再開")
       .state.doc.toString()
       .split("\n")
       .filter((line) => line === "ここから未読"),
@@ -333,7 +333,7 @@ it("再読込は区切りを保ち、画面から離れてから開き直すと�
 
 it("本文を移動した後の再検証はカーソルとジャンプの履歴を変えない", async () => {
   const { controller, session } = await mount();
-  const view = editor("会話: 再開");
+  const view = editor("再開");
   select(view, "最後の指示");
   await act(() => session.load());
   await flush();
@@ -357,7 +357,7 @@ it("（US-014）前回読んでいた行が畳んだまとまりの中にある�
     lastReadSeq: 8,
     lastPosition: 7,
   });
-  const view = editor("会話: 再開");
+  const view = editor("再開");
   expect(view.state.doc.toString().split("\n").slice(-3)).toEqual([
     "▸ ツールの実行を表示 (1 件)",
     "AI",
@@ -377,7 +377,7 @@ it("（US-014）前回読んでいた行が畳んだまとまりの中にある�
 it("開いた直後の前回位置はStrictModeでも履歴に1回だけ積まれる", async () => {
   const { controller } = await mount();
   await act(() => controller.jumpBack());
-  expect(selected(editor("会話: 再開"))).toBe("前の回答");
+  expect(selected(editor("再開"))).toBe("前の回答");
   expect(controller.positions.jumps()).toEqual([]);
 });
 
@@ -417,7 +417,7 @@ it.each([
     );
     await act(() => f.session.load());
     await flush();
-    const main = editor("会話: 再開");
+    const main = editor("再開");
     expect(selected(main)).toBe(expected);
     expect(
       main.state.doc
@@ -470,7 +470,7 @@ it("未読の許可の確認から開く", async () => {
     events: [...events, permission],
     pendingPermission: pending,
   });
-  const main = editor("会話: 再開");
+  const main = editor("再開");
   const expected = "許可の確認: Write(docs/a.md)";
   expect(main.state.doc.toString()).toContain(expected);
   expect({
@@ -500,7 +500,7 @@ it.each([
   });
   vi.useFakeTimers();
   try {
-    const main = editor("会話: 再開");
+    const main = editor("再開");
     act(() => {
       main.dispatch({ selection: { anchor: main.state.doc.line(2).from + 2 } });
     });
@@ -560,7 +560,7 @@ it.each([
   });
   vi.useFakeTimers();
   try {
-    const main = editor("会話: 再開");
+    const main = editor("再開");
     select(main, "最後の指示");
     select(main, item.heading);
     act(() => {
@@ -600,7 +600,7 @@ it("未記録の応答に移動したら位置送信を止め、記録の行に�
   });
   vi.useFakeTimers();
   try {
-    const main = editor("会話: 再開");
+    const main = editor("再開");
     act(() => session.delta("入力中の回答"));
     select(main, "保留の根拠");
     act(() => {
@@ -646,7 +646,7 @@ it("再取得を待つ間に選んだ行と列を、未読区切りが挿入さ�
     />,
   );
   await flush();
-  const main = editor("会話: 再開");
+  const main = editor("再開");
   select(main, "保留の根拠");
   act(() => {
     main.dispatch({ selection: { anchor: main.state.selection.main.head + 1 } });
@@ -735,7 +735,7 @@ it.each([
   "（US-014）未読の最初が$nameのとき、「ここから未読」のあとに「AI」の札とツールの実行のまとまりの要約の行が続く",
   async ({ events, lastReadSeq, folded, expected }) => {
     await mount({ events, lastReadSeq });
-    const view = editor("会話: 再開");
+    const view = editor("再開");
     expect(view.state.doc.toString().split("\n").slice(-folded.length)).toEqual(folded);
     await openToolGroups(view);
     expect(view.state.doc.toString().split("\n").slice(-expected.length)).toEqual(expected);

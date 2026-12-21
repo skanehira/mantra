@@ -2302,29 +2302,29 @@ it("開いたままの右のウィンドウから別会話へ移動して、Ctrl
     act(() => main.focus());
     act(() => controller.openRight({ view: linksView, target: "" }));
     const right = await screen.findByRole("region", { name: linksTitle });
-    await within(right).findByText("会話: 別の会話", { exact: true });
+    await within(right).findByText("別の会話", { exact: true });
     const view = getEditor(right);
-    choose(view, "会話: 別の会話");
+    choose(view, "別の会話");
     await key(view, "Enter");
     expect(window.location.pathname).toBe("/conversations/c2");
     await screen.findByRole("region", { name: "会話 c2" });
     expect(getEditor(screen.getByRole("region", { name: linksTitle })).contentDOM).toBe(
       view.contentDOM,
     );
-    choose(view, "会話: 三番目の会話");
+    choose(view, "三番目の会話");
     await key(view, "o", true);
     expect(window.location.pathname).toBe(path);
     await screen.findByRole("region", { name: "会話 c1" });
-    expect(currentLine(view)).toBe("会話: 別の会話");
+    expect(currentLine(view)).toBe("別の会話");
     await key(view, "Enter");
     await screen.findByRole("region", { name: "会話 c2" });
-    choose(view, "会話: 三番目の会話");
+    choose(view, "三番目の会話");
     await key(view, "Enter");
     await screen.findByRole("region", { name: "会話 c3" });
-    choose(view, "会話: 最初の会話");
+    choose(view, "最初の会話");
     await key(view, "o", true);
     expect(window.location.pathname).toBe("/conversations/c2");
-    expect(currentLine(view)).toBe("会話: 三番目の会話");
+    expect(currentLine(view)).toBe("三番目の会話");
   } finally {
     mounted.unmount();
     dispose();
