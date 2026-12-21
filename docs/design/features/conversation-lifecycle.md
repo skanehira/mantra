@@ -435,7 +435,8 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | --- | --- | --- | --- |
 | API の入出力のスキーマ (閉じる前に確かめる残りと、閉じる応答の `worktree` とその `keptBranch` を含む) | 共有 | `src/shared/lifecycle.ts` | 足す |
 | 閉じられるか・削除できるかの判定 (種類と状態) | ドメイン | `src/server/modules/conversation/domain/lifecycle.ts` | 足す |
-| Git の出力 (`git status`、`git rev-list`) の読み取り | ドメイン | `src/server/modules/conversation/domain/closing-summary.ts` | 足す |
+| `git rev-list` の出力の読み取り | ドメイン | `src/server/modules/conversation/domain/closing-summary.ts` | 足す |
+| `git status` の出力から変更のあるパスを読む (完了の知らせの受け付けと共有する。`features/conversation-stage.md`「完了の知らせの受け付け」) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 作る |
 | 閉じる前に確かめる残り → conversations、stock_items | ユースケース | `src/server/modules/conversation/usecase/get-closing-summary.ts` | 足す |
 | 閉じる → conversations (`closed_at`)、notifications | ユースケース | `src/server/modules/conversation/usecase/close.ts` | 足す |
 | 開き直す。閉じる前に知らせた会話の工程を空にして工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す → conversations (`closed_at`、`stage`、`stage_changed_at`)、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |

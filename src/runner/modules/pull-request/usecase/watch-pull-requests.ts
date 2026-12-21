@@ -16,12 +16,16 @@ export type WatchPullRequestsDependencies = {
   intervalMs?: number;
 };
 
+export type StageReportResult = "recorded" | "unchanged" | "input_arrived";
+
 export type WatchPullRequests = {
   reportPullRequest(input: { conversationId: string; url: string; number: number }): void;
   reportConversationStage(input: {
     conversationId: string;
     stage: ReportedConversationStage;
-  }): boolean;
+    inputAfterSeq?: number;
+  }): StageReportResult;
+  developerInputRecorded(conversationId: string): boolean;
   turnEnded(conversationId: string): Promise<void>;
   poll(): Promise<void>;
   start(): void;
@@ -59,7 +63,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
 
   function recordStageIfChanged(
     conversationId: string,
-    trigger: "report" | "pull_request",
+    trigger: "report" | "pull_request" | "input",
     at: number,
   ): void {
     const conversation = store.conversation(conversationId);
@@ -224,10 +228,12 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       changedAfterWrite(conversationId, before, url, true);
       void readOne(conversationId, url);
     },
-    reportConversationStage({ conversationId, stage }) {
-      return store.transaction(() => {
+    reportConversationStage({ conversationId, stage, inputAfterSeq }) {
+      return store.transaction((): StageReportResult => {
         const conversation = store.conversation(conversationId);
-        if (!conversation) return false;
+        if (!conversation) return "unchanged";
+        if (inputAfterSeq !== undefined && store.developerInputAfter(conversationId, inputAfterSeq))
+          return "input_arrived";
         const shouldWrite = shouldWriteReportedStage({
           current: {
             stage: conversation.stage,
@@ -237,10 +243,18 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
           reported: stage,
           pullRequests: store.pullRequests(conversationId),
         });
-        if (!shouldWrite) return false;
+        if (!shouldWrite) return "unchanged";
         const at = now();
         store.saveConversationStage(conversationId, stage, at);
         recordStageIfChanged(conversationId, "report", at);
+        return "recorded";
+      });
+    },
+    developerInputRecorded(conversationId) {
+      return store.transaction(() => {
+        const at = now();
+        if (!store.revertDoneStage(conversationId, at)) return false;
+        recordStageIfChanged(conversationId, "input", at);
         return true;
       });
     },

@@ -94,6 +94,7 @@ import { UsageWindowsQuery, type UsageWindowsDeps } from "./usage-windows";
 import type { TimelineInputComment } from "../../../../shared/progress/schema";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { countsFromEvent } from "../../../../shared/activity/last-action";
+import { developerMessageOrigins } from "../../../../shared/activity/stage";
 import {
   countOutputTokens,
   emptyOutputTokens,
@@ -457,9 +458,7 @@ export class ConversationRuntime {
         event.type === "answer" ||
         event.type === "resumed" ||
         (event.type === "user_message" &&
-          ["developer", "stock", "queued", "interrupt", "answer_text"].includes(
-            event.payload.origin,
-          ))
+          (developerMessageOrigins as readonly string[]).includes(event.payload.origin))
       )
         this.signal({
           type: "inputRecorded",

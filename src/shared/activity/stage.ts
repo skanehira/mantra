@@ -14,9 +14,16 @@ export const conversationStageEventStages = [...conversationStages, "pr", "merge
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
 export const stages = conversationStageEventStages;
 export type Stage = ConversationStageEventStage;
-export const stageTriggers = ["report", "pull_request", "reopen"] as const;
+export const stageTriggers = ["report", "pull_request", "reopen", "input"] as const;
 export type StageTrigger = (typeof stageTriggers)[number];
 export type StageCategory = "reply" | "design" | "implement" | "pr" | "done";
+export const developerMessageOrigins = [
+  "developer",
+  "queued",
+  "interrupt",
+  "stock",
+  "answer_text",
+] as const;
 
 export const conversationStageLabels: Record<ConversationStageEventStage, string> = {
   reply: "応答",

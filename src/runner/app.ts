@@ -22,6 +22,7 @@ import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapte
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
+import { createWorktreeChanges } from "./modules/conversation/adapter/worktree-changes";
 import {
   implementationInstructions,
   skillCommandName,
@@ -560,9 +561,28 @@ export async function startRunnerApp(options: {
           }),
         );
     });
+    runtime.subscribe((signal) => {
+      if (
+        signal.type === "inputRecorded" &&
+        signal.eventType !== "resumed" &&
+        pullRequests.developerInputRecorded(signal.conversationId)
+      )
+        runtime.partsChanged(signal.conversationId, ["stage"]);
+    });
     registerStageTool(runtime.tools, {
-      report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
+      conversation: (id) => pullRequestStore.conversation(id),
+      uncommittedChanges: git.worktreeChanges ?? createWorktreeChanges(createGitCli()),
+      report: (id, stage, inputAfterSeq) =>
+        pullRequests.reportConversationStage({ conversationId: id, stage, inputAfterSeq }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
+      log: (conversationId, message, error) =>
+        log({
+          level: "warn",
+          component: "runner.stage",
+          conversation_id: conversationId,
+          message,
+          error,
+        }),
     });
     const implementationGit = git.implementation ?? createImplementationGit(createGitCli());
     const worktreeDeps = {

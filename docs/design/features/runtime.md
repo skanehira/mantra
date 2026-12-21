@@ -1428,8 +1428,9 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/server/modules/workspace/adapter/git-cli.ts` | 入力欄の `@` の候補のディレクトリの API が、作業ディレクトリの中で .gitignore で除く名前を判定する `check-ignore -z --stdin` | `src/server/modules/workspace/adapter/directory-routes.test.ts` |
 | `src/runner/modules/settings/adapter/harness-git.ts` | 取得元の読み取りは `url.<base>.insteadOf` の書き換えを受けない。取得できない取得元で `clone --mirror` が失敗し、出力の 1 行目を理由として返す | `src/runner/modules/settings/adapter/harness-git.test.ts` |
 | `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、作業場所のファイルを並べる `ls-files -z`、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
+| `src/runner/modules/conversation/adapter/worktree-changes.ts` | 完了の知らせの受け付けで未コミットの変更を数える `--no-optional-locks status --porcelain=v1 -z --untracked-files=all` と、git が失敗したときに検査せずに完了を記録すること (`features/conversation-stage.md`「完了の知らせの受け付け」) | `src/runner/modules/pull-request/done-stage.integration.test.ts` |
 
-- この 5 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
+- この 6 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
 
 **git を使っていたテストの手段**: テストのコードが git を起動して状態を作ったり確かめたりしていた箇所は、次の手段に替える。
 

@@ -1,7 +1,8 @@
 import type Database from "better-sqlite3";
-import type {
-  ConversationStage,
-  ConversationStageEventStage,
+import {
+  developerMessageOrigins,
+  type ConversationStage,
+  type ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
 import type {
   PullRequestStore,
@@ -21,6 +22,7 @@ type ConversationRow = {
   stage: ConversationStage | null;
   stageChangedAt: number | null;
   closedAt: number | null;
+  lastSeq: number;
 };
 
 export function createSqlitePullRequestStore(sqlite: Database.Database): PullRequestStore {
@@ -32,7 +34,8 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           `SELECT c.id AS id, c.project_id AS projectId, p.path AS projectPath,
                   p.removed_at AS projectRemovedAt, p.default_branch AS projectDefaultBranch,
                   c.kind AS kind, c.cwd AS cwd, c.worktree_id AS worktreeId,
-                  c.stage AS stage, c.stage_changed_at AS stageChangedAt, c.closed_at AS closedAt
+                  c.stage AS stage, c.stage_changed_at AS stageChangedAt, c.closed_at AS closedAt,
+                  c.last_seq AS lastSeq
            FROM conversations c LEFT JOIN projects p ON p.id = c.project_id WHERE c.id = ?`,
         )
         .get(id) as ConversationRow | undefined;
@@ -49,6 +52,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         stage: row.stage,
         stageChangedAt: row.stageChangedAt,
         closedAt: row.closedAt,
+        lastSeq: row.lastSeq,
       };
     },
     pullRequests(id): StoredPullRequestRow[] {
@@ -123,6 +127,29 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
       sqlite
         .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")
         .run(stage, at, id);
+    },
+    developerInputAfter(conversationId, seq) {
+      return (
+        sqlite
+          .prepare(
+            `SELECT 1 FROM conversation_events
+             WHERE conversation_id = ? AND seq > ?
+               AND (type = 'answer'
+                 OR (type = 'user_message'
+                   AND json_extract(payload, '$.origin') IN (${developerMessageOrigins.map(() => "?").join(", ")})))
+             LIMIT 1`,
+          )
+          .get(conversationId, seq, ...developerMessageOrigins) !== undefined
+      );
+    },
+    revertDoneStage(conversationId, at) {
+      return (
+        sqlite
+          .prepare(
+            "UPDATE conversations SET stage = 'reply', stage_changed_at = ? WHERE id = ? AND stage = 'done'",
+          )
+          .run(at, conversationId).changes > 0
+      );
     },
     appendStageEvent({ conversationId, stage, trigger, at }) {
       const row = sqlite
