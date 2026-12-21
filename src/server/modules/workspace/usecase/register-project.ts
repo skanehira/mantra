@@ -27,11 +27,12 @@ export async function registerProject(
   if (resolved.isErr()) return err(resolved.error);
   const located = await deps.git.locate(resolved.value);
   if (located.isErr()) return err(located.error);
-  const { path, repositoryPath } = located.value;
-  if (path !== repositoryPath)
+  const location = located.value;
+  const path = location.git ? location.path : resolved.value;
+  if (location.git && path !== location.repositoryPath)
     return err({
       code: "invalid_input",
-      message: `これは worktree です。リポジトリ本体のパス ${repositoryPath} を指定してください`,
+      message: `これは worktree です。リポジトリ本体のパス ${location.repositoryPath} を指定してください`,
     });
   const notes = path === resolved.value ? [] : ["リポジトリの最上位のパスで登録しました"];
   const restore = (previous: ProjectRecord): Result<ProjectRegistered, ProjectError> => {
@@ -53,7 +54,7 @@ export async function registerProject(
   }
   const name = input.name ?? basename(path);
   if (!validProjectName(name)) return err(invalidProjectName);
-  const branch = await deps.git.defaultBranch(path);
+  const branch = location.git ? await deps.git.defaultBranch(path) : ok("");
   if (branch.isErr()) return err(branch.error);
   const result = deps.transaction((): Result<ProjectRegistered, ProjectError> => {
     const concurrent = deps.repository.findPath(path);

@@ -19,6 +19,7 @@ import {
   WorkspaceClock,
 } from "../../workspace/adapter/worktree-conversation-test-support";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
 import { FakeGit } from "../../../../test/fake-git";
 import { createConversationDependencies } from "./dependencies";
 import { directoriesIn, testEnvironment } from "../../../../test/directories";
@@ -128,6 +129,13 @@ async function fixture(
       now: () => date.getTime(),
       inboxChanged: () => {},
       git: fake.worktreePort(),
+    }),
+    projects: createProjectDependencies(() => serverDb, {
+      runner: () => link,
+      changed: () => {},
+      git: fake.projectPort(),
+      home,
+      id: () => "registered",
     }),
   });
 
@@ -336,6 +344,56 @@ it("Git リポジトリではない場所から worktree を作ると Git の理
   expect(f.serverDb.sqlite.prepare("SELECT COUNT(*) AS n FROM conversations").get()).toEqual({
     n: 0,
   });
+});
+
+it("Git のリポジトリでないディレクトリを登録すると、そのディレクトリで会話を始められ、worktree を作って始めると会話を残さない", async () => {
+  const f = await fixture();
+  const path = join(f.project, "../notes");
+  mkdirSync(path);
+  f.serverDb.sqlite.exec(
+    "INSERT INTO workspaces (id, name, created_at) VALUES ('01J0000000000000000000000W', '仕事', 0)",
+  );
+
+  const registered = await f.request("POST", "/projects", {
+    workspaceId: "01J0000000000000000000000W",
+    path,
+  });
+  const chat = await f.request<{ conversation: PublicConversation }>("POST", "/conversations", {
+    projectId: "registered",
+    workspace: { kind: "project" },
+  });
+  expect(chat.status).toBe(201);
+  await f.send(chat.body.conversation.id, "first");
+  await f.waitFor(chat.body.conversation.id, "idle");
+  const refused = await f.request("POST", "/conversations", {
+    projectId: "registered",
+    workspace: { kind: "new_worktree", name: "fail" },
+  });
+
+  expect(registered).toEqual({
+    status: 201,
+    body: {
+      project: { id: "registered", name: "notes", path, defaultBranch: "" },
+      restored: false,
+      notes: [],
+    },
+  });
+  expect(chat.body.conversation.cwd).toBe(path);
+  expect(f.sdk.opened).toMatchObject([{ cwd: path }]);
+  expect(refused).toMatchObject({
+    status: 500,
+    body: {
+      error: {
+        code: "worktree_failed",
+        message: expect.stringMatching(/^fatal: .*git repository/i),
+      },
+    },
+  });
+  expect(
+    f.serverDb.sqlite
+      .prepare("SELECT COUNT(*) AS n FROM conversations WHERE project_id='registered'")
+      .get(),
+  ).toEqual({ n: 1 });
 });
 
 it("待機中の会話を切り替えると実行を閉じ、同じ SDK セッションで新しい場所に配達する", async () => {

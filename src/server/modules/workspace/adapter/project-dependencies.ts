@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { realpath } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
@@ -88,11 +88,15 @@ export function createProjectDependencies(
           message: "パスは / または ~/ で始まる形で指定してください。",
         });
       const path = expandHome(home, input);
+      let real: string;
       try {
-        return ok(await realpath(path));
+        real = await realpath(path);
       } catch {
         return err({ code: "invalid_input", message: `パスがありません: ${path}` });
       }
+      if (!(await stat(real)).isDirectory())
+        return err({ code: "invalid_input", message: `ディレクトリではありません: ${path}` });
+      return ok(real);
     },
     readDirectory: (directory) =>
       withinReadLimit(wait, () => listDirectories(directories, expandHome(home, directory)), {

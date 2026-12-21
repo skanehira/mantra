@@ -5,7 +5,7 @@ import {
 import { createWorkspaceApi } from "../../../../front/lib/workspaces/api";
 import { createProjectSettingsApi } from "../../../../front/lib/project-settings-api";
 import { createServer } from "node:http";
-import { mkdirSync, realpathSync, symlinkSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -391,19 +391,15 @@ async function fixture(
   };
 }
 
-it("Git のリポジトリではないディレクトリを登録せず理由を返す", async () => {
+it("ファイルのパスはディレクトリではないとして登録しない", async () => {
   const f = await fixture();
-  expect(await f.register(f.home)).toEqual({
+  const file = join(f.home, "notes.txt");
+  writeFileSync(file, "memo");
+  expect(await f.register("~/notes.txt")).toEqual({
     status: 400,
-    body: {
-      error: {
-        code: "not_a_repository",
-        message: `Git のリポジトリではありません: ${f.home}。リポジトリのパスを指定してください`,
-      },
-    },
+    body: { error: { code: "invalid_input", message: `ディレクトリではありません: ${file}` } },
   });
   expect(f.database.sqlite.prepare("SELECT * FROM projects").all()).toEqual([]);
-  expect(f.calls).toEqual([]);
 });
 
 it("別の作業場所を登録せずリポジトリ本体を案内する", async () => {

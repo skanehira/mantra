@@ -634,12 +634,8 @@ export class FakeGit {
         const tree = this.liveTrees()
           .filter((t) => real === t.path || real.startsWith(`${t.path}/`))
           .sort((a, b) => b.path.length - a.path.length)[0];
-        if (!tree)
-          return err({
-            code: "not_a_repository",
-            message: `Git のリポジトリではありません: ${cwd}。リポジトリのパスを指定してください`,
-          });
-        return ok({ path: tree.path, repositoryPath: tree.repository.path });
+        if (!tree) return ok({ git: false });
+        return ok({ git: true, path: tree.path, repositoryPath: tree.repository.path });
       },
       defaultBranch: async (cwd) => {
         const repository = this.repository(cwd);

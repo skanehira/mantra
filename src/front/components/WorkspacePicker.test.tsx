@@ -1662,7 +1662,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
   ]).toEqual([
     "false",
     "選んでください",
-    "プロジェクトのパス Git リポジトリEnter 登録先を選ぶ　Esc キャンセル",
+    "プロジェクトのパス Git リポジトリかディレクトリEnter 登録先を選ぶ　Esc キャンセル",
   ]);
   expect(target).toHaveFocus();
   fireEvent.keyDown(target, { key: "Enter" });
@@ -1677,7 +1677,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
       ["個人", "false"],
       ["＋ ワークスペースを作成", null],
     ],
-    "プロジェクトのパス Git リポジトリ",
+    "プロジェクトのパス Git リポジトリかディレクトリ",
   ]);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => controller.replacePromptText("/work/new"));
