@@ -29,6 +29,7 @@ import {
   runnerCallerCancelled,
   sendMessageSchema,
   startConversationSchema,
+  statsAggregateInput,
   workspaceSchema,
 } from "../../../../shared/ipc";
 import {
@@ -55,6 +56,7 @@ export type IpcExtensions = {
   improvements?: Hono;
   refreshHarness?: () => void;
   refreshHarnessAndWait?: Harness["refreshAndWait"];
+  aggregateStats?: () => Promise<void>;
   sendStock?: (
     id: string,
     input: StockSendIpcInput,
@@ -364,6 +366,18 @@ export function createIpcRoutes(
       if (result.isOk()) return c.json({ harness: result.value });
       const status = { conflict: 409, runner_unavailable: 503, internal: 500 } as const;
       return c.json({ error: harnessRefreshErrors[result.error] }, status[result.error]);
+    });
+  const aggregateStats = extensions.aggregateStats;
+  if (aggregateStats)
+    app.post("/stats/aggregate", async (c) => {
+      const body = await c.req.json().catch(() => undefined);
+      if (!statsAggregateInput.safeParse(body).success)
+        return c.json(
+          { error: { code: "invalid_input", message: "入力を確認してください。" } },
+          400,
+        );
+      await aggregateStats();
+      return c.json({});
     });
   app.get("/health", (c) => c.json(health));
   return app;

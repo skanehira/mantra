@@ -105,6 +105,8 @@ import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
 import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
 import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
+import { createStatsAggregator } from "./modules/conversation/usecase/aggregate-stats";
+import { createStatsAggregateRepository } from "./modules/conversation/adapter/sqlite-stats";
 
 export async function startRunnerApp(options: {
   database: OpenedDatabase;
@@ -358,6 +360,11 @@ export async function startRunnerApp(options: {
       clock,
       log: (message, error) =>
         log({ level: "warn", component: "runner.task_categories", message, error }),
+    });
+    const statsAggregate = createStatsAggregator({
+      repo: createStatsAggregateRepository(() => database),
+      clock,
+      log: (message, error) => log({ level: "warn", component: "runner.stats", message, error }),
     });
     const titles = new TitleSummaries({
       store: runtime.store,
@@ -684,6 +691,7 @@ export async function startRunnerApp(options: {
         sendStock: createStockSender(database.db, runtime),
         refreshHarness: harness.refresh,
         refreshHarnessAndWait: harness.refreshAndWait,
+        aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,
           items: improvementItems,
@@ -704,6 +712,7 @@ export async function startRunnerApp(options: {
       harness,
       lessons,
       taskCategories,
+      statsAggregate,
       improvements: {
         ...improvementOps,
         async recover() {
@@ -721,6 +730,7 @@ export async function startRunnerApp(options: {
           titles.stop(),
           lessons.stop(),
           taskCategories.stop(),
+          statsAggregate.stop(),
           harness.stop(),
           improvementOps.idle(),
         ]);

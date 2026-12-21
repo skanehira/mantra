@@ -66,6 +66,7 @@ export const runnerApp = await startRunnerApp({
 });
 runnerApp.lessons.start();
 runnerApp.taskCategories.start();
+runnerApp.statsAggregate.start();
 void runnerApp.improvements.recover();
 const backup = startBackup(
   createBackupFiles(environment.value.directories.data, openedDatabase.sqlite),
