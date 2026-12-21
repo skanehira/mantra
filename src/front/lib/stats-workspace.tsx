@@ -19,7 +19,7 @@ import type { StatsApi } from "./stats-api";
 type Place = { remembered: () => StatsPlace | null; remember: (place: StatsPlace) => void };
 
 export function createStatsStore(deps: {
-  api: Pick<StatsApi, "stats">;
+  api: Pick<StatsApi, "stats" | "aggregate">;
   conditions: StatsConditions;
   replaceUrl: (url: string) => void;
   left?: () => void;
@@ -49,6 +49,11 @@ export function createStatsStore(deps: {
       for (const listener of listeners) listener();
       for (const effect of next.effects) {
         if (effect.type === "replaceUrl") deps.replaceUrl(statsUrl(effect.conditions));
+        else if (effect.type === "aggregate")
+          deps.api.aggregate().then(
+            () => store.dispatch({ type: "response", request: effect.request, data: null }),
+            () => store.dispatch({ type: "failure", request: effect.request }),
+          );
         else
           deps.api.stats(effect.conditions).then(
             (data) => store.dispatch({ type: "response", request: effect.request, data }),

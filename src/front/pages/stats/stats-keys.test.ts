@@ -108,6 +108,16 @@ describe("統計の画面のキー", () => {
     expect(press(start, keys)).toEqual(expected);
   });
 
+  it("R を押すと集計の要求を返し、r を押すと読み直しの要求を返す", () => {
+    expect({
+      aggregate: press({ area: "table" }, ["R"]),
+      reload: press({ area: "table" }, ["r"]),
+    }).toEqual({
+      aggregate: at("table", { effects: [{ type: "aggregate" }] }),
+      reload: at("table", { effects: [{ type: "reload" }] }),
+    });
+  });
+
   it("ワークスペースの一覧を読めず選択肢が無いとき、ワークスペースの欄の選択肢で Space と Enter を押しても何も選ばずに閉じ、求め直さない", () => {
     const fields = context.fields.with(2, { options: [], current: 0, picked: [] });
     expect(press({ area: "conditions", field: 2 }, ["<CR>", "<Space>", "<CR>"], fields)).toEqual(

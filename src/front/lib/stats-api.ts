@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { statsResponseSchema, type StatsResponse } from "../../shared/api/stats";
+import {
+  statsAggregateResponseSchema,
+  statsResponseSchema,
+  type StatsResponse,
+} from "../../shared/api/stats";
 import { workspaceProjectsSchema, workspacesSchema } from "../../shared/api/workspaces";
 import type { StatsConditions } from "../pages/stats/stats-state";
 import { statsQuery } from "./routes";
@@ -9,12 +13,13 @@ const problem = z.object({ error: z.object({ message: z.string() }) });
 export type StatsWorkspace = { id: string; name: string; projects: { id: string; name: string }[] };
 export type StatsApi = {
   stats(conditions: StatsConditions): Promise<StatsResponse>;
+  aggregate(): Promise<void>;
   workspaces(): Promise<StatsWorkspace[]>;
 };
 
 export function createStatsApi(fetcher: typeof fetch): StatsApi {
-  const request = async (path: string): Promise<unknown> => {
-    const response = await fetcher(path);
+  const request = async (path: string, init?: RequestInit): Promise<unknown> => {
+    const response = await fetcher(path, init);
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok)
       throw new Error(
@@ -25,6 +30,9 @@ export function createStatsApi(fetcher: typeof fetch): StatsApi {
   return {
     stats: async (conditions) =>
       statsResponseSchema.parse(await request(`/api/stats?${statsQuery(conditions)}`)),
+    async aggregate() {
+      statsAggregateResponseSchema.parse(await request("/api/stats/aggregate", { method: "POST" }));
+    },
     async workspaces() {
       const { workspaces } = workspacesSchema.parse(await request("/api/workspaces"));
       return Promise.all(

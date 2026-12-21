@@ -130,7 +130,7 @@ const server = serve(
       }),
 
       usage: createUsageDependencies(getDatabase),
-      stats: createStatsDependencies(getDatabase),
+      stats: createStatsDependencies(getDatabase, getRunnerLink),
       lessons: createLessonReader(getDatabase),
       improvements: createImprovementDependencies(getDatabase, getRunnerLink),
       projects: createProjectDependencies(getDatabase, {

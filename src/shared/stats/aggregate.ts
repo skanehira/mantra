@@ -1,10 +1,9 @@
-import type { StatsCall, StatsGroup, StatsItem, StatsResponse, StatsRow } from "../api/stats";
 import type { TimelineEntry } from "../progress/schema";
 import { replayTaskSpans, type PlanCall, type TaskSpan } from "../progress/timeline-replay";
 import type { LegacyAgent } from "../agent";
-import { categoryName, pendingCategory, taskCategoryKeys, type TaskCategory } from "./categories";
+import { pendingCategory, type TaskCategory } from "./categories";
 import {
-  partKeys,
+  emptyParts,
   subagentBreakdown,
   taskBreakdown,
   type BreakdownRecord,
@@ -24,7 +23,6 @@ export type StatsRecord = BreakdownRecord & {
 export type ClassifiedTask = { title: string; category: TaskCategory | null };
 export type StatsConversationInput = {
   id: string;
-  title: string;
   agent: LegacyAgent;
   journal: readonly TimelineEntry[];
   planCalls: ReadonlyMap<string, number>;
@@ -33,8 +31,46 @@ export type StatsConversationInput = {
   records: readonly StatsRecord[];
 };
 
+export type StatsSavedCall = {
+  seq: number;
+  tool: string;
+  text: string;
+  count: number;
+  durationMs: number;
+  endedAt: number;
+};
+export type StatsTaskRow = {
+  conversationId: string;
+  taskId: string;
+  category: string;
+  title: string;
+  seq: number | null;
+  startedAt: number | null;
+  endedAt: number;
+  durationMs: number | null;
+  tokens: number;
+  parts: Parts;
+  calls: StatsSavedCall[];
+};
+export type StatsSubagentRoundRow = {
+  conversationId: string;
+  startSeq: number;
+  subagentType: string;
+  description: string;
+  startedAt: number;
+  endedAt: number;
+  durationMs: number | null;
+  tokens: number | null;
+  parts: WorkParts | null;
+  calls: StatsSavedCall[] | null;
+  noRecord: boolean;
+};
+export type AggregatedConversation = {
+  tasks: StatsTaskRow[];
+  rounds: StatsSubagentRoundRow[];
+};
+
 type CallGroup = {
-  conversation: StatsConversationInput;
   seq: number;
   at: number;
   end: number;
@@ -42,33 +78,9 @@ type CallGroup = {
   text: string;
   count: number;
 };
-type Counted = {
-  key: string;
-  name: string;
-  conversation: StatsConversationInput;
-  title: string;
-  seq: number | null;
-  end: number;
-  duration: number;
-  tokens: number;
-  parts: Partial<Parts> & WorkParts;
-  calls: CallGroup[];
-};
 
 const callLimit = 10;
 const textLimit = 200;
-const noTypeName = "種類なし";
-
-export function percentiles(values: readonly number[]) {
-  const sorted = values.toSorted((a, b) => a - b);
-  const at = (p: number) => {
-    const h = (sorted.length - 1) * p;
-    const low = sorted[Math.floor(h)]!;
-    const high = sorted[Math.ceil(h)]!;
-    return Math.round(low + (h - Math.floor(h)) * (high - low));
-  };
-  return { p25: at(0.25), p50: at(0.5), p75: at(0.75), p90: at(0.9) };
-}
 
 const firstLine = (text: string) => Array.from(text.split("\n")[0]!).slice(0, textLimit).join("");
 const field = (input: Record<string, unknown>, key: string) =>
@@ -91,7 +103,6 @@ export function callText(input: unknown): string {
 }
 
 function callGroups(
-  conversation: StatsConversationInput,
   records: readonly StatsRecord[],
   fallbackEnd: (seq: number) => number | null,
 ): CallGroup[] {
@@ -114,7 +125,6 @@ function callGroups(
     const end = Math.max(...(ends as number[]));
     const text = callText(first.input);
     groups.push({
-      conversation,
       seq: first.seq,
       at: first.at,
       end,
@@ -135,13 +145,29 @@ function callGroups(
   return groups;
 }
 
+const bySavedCall = (a: StatsSavedCall, b: StatsSavedCall) =>
+  b.durationMs - a.durationMs || b.endedAt - a.endedAt;
+
+function savedCalls(groups: CallGroup[]): StatsSavedCall[] {
+  return groups
+    .map((group) => ({
+      seq: group.seq,
+      tool: group.tool,
+      text: group.text,
+      count: group.count,
+      durationMs: group.end - group.at,
+      endedAt: group.end,
+    }))
+    .toSorted(bySavedCall)
+    .slice(0, callLimit);
+}
+
 function chooseCategory(span: TaskSpan, classified: ReadonlyMap<string, ClassifiedTask>) {
   if (span.category !== null) return span.category;
   const row = classified.get(span.id);
   return row && row.title === span.title && row.category !== null ? row.category : pendingCategory;
 }
 
-type Window = (at: number) => boolean;
 type SubagentRound = { started: StatsRecord; ended: StatsRecord | undefined; end: number };
 
 function subagentRounds(records: readonly StatsRecord[]): SubagentRound[] {
@@ -190,11 +216,7 @@ function tokenRecords(conversation: StatsConversationInput): TokenRecord[] {
   return records;
 }
 
-function categoryTasks(
-  conversation: StatsConversationInput,
-  windows: { current: Window; previous: Window },
-  to: number,
-) {
+function taskRows(conversation: StatsConversationInput, aggregatedAt: number): StatsTaskRow[] {
   const inherited = (call: PlanCall) =>
     call.phase === 0 && !conversation.planCalls.has(call.toolUseId);
   const own = conversation.records.filter((record) => record.parentToolUseId === null);
@@ -211,7 +233,7 @@ function categoryTasks(
             {
               id: span.id,
               startedAt: span.started.at,
-              endedAt: span.completed?.at ?? to,
+              endedAt: span.completed?.at ?? aggregatedAt,
               inProgressOrder: span.startedOrder ?? 0,
             },
           ]
@@ -219,43 +241,49 @@ function categoryTasks(
     ),
   );
   let groups: CallGroup[] | undefined;
-  const current: Counted[] = [];
-  const previous: Counted[] = [];
-  let unknown = 0;
+  const rows: StatsTaskRow[] = [];
   for (const span of spans) {
     if (!span.leaf || span.status !== "completed" || !span.completed) continue;
-    const key = chooseCategory(span, conversation.classified);
-    if (key === "excluded") continue;
+    const category = chooseCategory(span, conversation.classified);
+    if (category === "excluded") continue;
     if (inherited(span.completed) || (span.started && inherited(span.started))) continue;
     const end = span.completed.at;
-    const list = windows.current(end) ? current : windows.previous(end) ? previous : null;
-    if (!end || !list) continue;
-    if (!span.started?.at) {
-      if (list === current) unknown++;
+    if (!span.started) {
+      rows.push({
+        conversationId: conversation.id,
+        taskId: span.id,
+        category,
+        title: span.title,
+        seq: null,
+        startedAt: null,
+        endedAt: end,
+        durationMs: null,
+        tokens: 0,
+        parts: emptyParts(),
+        calls: [],
+      });
       continue;
     }
     const start = span.started.at;
-    groups ??= callGroups(conversation, own, turnEnd);
-    list.push({
-      key,
-      name: categoryName(key),
-      conversation,
+    groups ??= callGroups(own, turnEnd);
+    rows.push({
+      conversationId: conversation.id,
+      taskId: span.id,
+      category,
       title: span.title,
       seq: conversation.planCalls.get(span.started.toolUseId) ?? null,
-      end,
-      duration: Math.max(0, end - start),
+      startedAt: start,
+      endedAt: end,
+      durationMs: Math.max(0, end - start),
       tokens: tokensByTask.get(span.id) ?? 0,
       parts: taskBreakdown(conversation.records, start, end),
-      calls: groups.filter((group) => group.at >= start && group.at <= end),
+      calls: savedCalls(groups.filter((group) => group.at >= start && group.at <= end)),
     });
   }
-  return { current, previous, unknown };
+  return rows;
 }
 
-function agentRuns(
-  conversation: StatsConversationInput,
-  windows: { current: Window; previous: Window },
-) {
+function roundRows(conversation: StatsConversationInput): StatsSubagentRoundRow[] {
   const { records } = conversation;
   const spans = replayTaskSpans(conversation.journal).filter((span) => span.leaf);
   const excludedOnly = (at: number) => {
@@ -270,15 +298,26 @@ function agentRuns(
       running.every((span) => chooseCategory(span, conversation.classified) === "excluded")
     );
   };
-  const current: Counted[] = [];
-  const previous: Counted[] = [];
-  let noRecord = 0;
+  const rows: StatsSubagentRoundRow[] = [];
   for (const round of subagentRounds(records)) {
     const { started, end } = round;
-    const list = windows.current(end) ? current : windows.previous(end) ? previous : null;
-    if (!list || excludedOnly(started.at)) continue;
+    if (excludedOnly(started.at)) continue;
+    const subagentType = started.subagentType ?? "";
+    const description = started.description ?? "";
     if (conversation.agent === "codex" || started.agentToolUseId === null) {
-      if (list === current) noRecord++;
+      rows.push({
+        conversationId: conversation.id,
+        startSeq: started.seq,
+        subagentType,
+        description,
+        startedAt: started.at,
+        endedAt: end,
+        durationMs: null,
+        tokens: null,
+        parts: null,
+        calls: null,
+        noRecord: true,
+      });
       continue;
     }
     const inner = records.filter(
@@ -287,153 +326,29 @@ function agentRuns(
         record.at >= started.at &&
         record.at <= end,
     );
-    const key = started.subagentType ?? "";
-    list.push({
-      key,
-      name: key || noTypeName,
-      conversation,
-      title: started.description ?? "",
-      seq: started.seq,
-      end,
-      duration: Math.max(0, end - started.at),
+    rows.push({
+      conversationId: conversation.id,
+      startSeq: started.seq,
+      subagentType,
+      description,
+      startedAt: started.at,
+      endedAt: end,
+      durationMs: Math.max(0, end - started.at),
       tokens: roundTokens(conversation, round),
       parts: subagentBreakdown(inner, started.at, end),
-      calls: callGroups(conversation, inner, () => end),
+      calls: savedCalls(callGroups(inner, () => end)),
+      noRecord: false,
     });
   }
-  return { current, previous, noRecord };
+  return rows;
 }
 
-const byDuration = <T extends { duration: number; end: number }>(a: T, b: T) =>
-  b.duration - a.duration || b.end - a.end;
-
-function buildRow(group: StatsGroup, entries: Counted[], before: Counted[]): StatsRow {
-  const keys = group === "category" ? partKeys : (["think", "tool"] as const);
-  const parts = Object.fromEntries(keys.map((key) => [key, 0])) as StatsRow["parts"];
-  for (const entry of entries)
-    for (const key of keys) (parts as Record<string, number>)[key]! += entry.parts[key] ?? 0;
-  const seen = new Set<string>();
-  const calls: StatsCall[] = entries
-    .flatMap((entry) => entry.calls)
-    .filter((call) => {
-      const id = `${call.conversation.id}:${call.seq}`;
-      if (seen.has(id)) return false;
-      seen.add(id);
-      return true;
-    })
-    .map((call) => ({ ...call, duration: call.end - call.at }))
-    .toSorted(byDuration)
-    .slice(0, callLimit)
-    .map((call) => ({
-      conversationId: call.conversation.id,
-      conversationTitle: call.conversation.title,
-      seq: call.seq,
-      tool: call.tool,
-      text: call.text,
-      count: call.count,
-      durationMs: call.duration,
-    }));
-  const items: StatsItem[] = entries
-    .toSorted(byDuration)
-    .slice(0, callLimit)
-    .map((entry) => ({
-      conversationId: entry.conversation.id,
-      conversationTitle: entry.conversation.title,
-      seq: entry.seq,
-      title: entry.title,
-      durationMs: entry.duration,
-      tokens: entry.tokens,
-      endedAt: entry.end,
-      parts: Object.fromEntries(
-        keys.map((key) => [key, entry.parts[key] ?? 0]),
-      ) as StatsItem["parts"],
-    }));
-  const durations = entries.map((entry) => entry.duration);
+export function aggregateConversation(
+  conversation: StatsConversationInput,
+  aggregatedAt: number,
+): AggregatedConversation {
   return {
-    key: entries[0]!.key,
-    name: entries[0]!.name,
-    count: entries.length,
-    durationMs: durations.reduce((sum, value) => sum + value, 0),
-    tokens: entries.reduce((sum, entry) => sum + entry.tokens, 0),
-    percentiles: percentiles(durations),
-    previous: before.length
-      ? {
-          count: before.length,
-          percentiles:
-            before.length >= 3 ? percentiles(before.map((entry) => entry.duration)) : null,
-        }
-      : null,
-    maxMs: Math.max(...durations),
-    parts,
-    calls,
-    items,
-  };
-}
-
-function order(group: StatsGroup) {
-  const rank = (key: string) =>
-    key === pendingCategory ? Infinity : taskCategoryKeys.indexOf(key as TaskCategory);
-  return (a: StatsRow, b: StatsRow) => {
-    if (group === "category" && (a.key === pendingCategory) !== (b.key === pendingCategory))
-      return a.key === pendingCategory ? 1 : -1;
-    return (
-      b.durationMs - a.durationMs ||
-      (group === "category" ? rank(a.key) - rank(b.key) : a.key.localeCompare(b.key))
-    );
-  };
-}
-
-export function aggregateStats(input: {
-  group: StatsGroup;
-  from: number;
-  to: number;
-  conversations: readonly StatsConversationInput[];
-}): StatsResponse {
-  const { group, from, to } = input;
-  const length = to - from;
-  const windows = {
-    current: (at: number) => at >= from && at <= to,
-    previous: (at: number) => at >= from - length && at < from,
-  };
-  const current: Counted[] = [];
-  const previous: Counted[] = [];
-  let unknownCount = 0;
-  let noRecordCount = 0;
-  for (const conversation of input.conversations) {
-    if (group === "category") {
-      const found = categoryTasks(conversation, windows, to);
-      current.push(...found.current);
-      previous.push(...found.previous);
-      unknownCount += found.unknown;
-    } else {
-      const found = agentRuns(conversation, windows);
-      current.push(...found.current);
-      previous.push(...found.previous);
-      noRecordCount += found.noRecord;
-    }
-  }
-  const keyed = (list: Counted[]) => {
-    const map = new Map<string, Counted[]>();
-    for (const entry of list) map.set(entry.key, [...(map.get(entry.key) ?? []), entry]);
-    return map;
-  };
-  const before = keyed(previous);
-  const rows = [...keyed(current)]
-    .map(([key, entries]) => buildRow(group, entries, before.get(key) ?? []))
-    .toSorted(order(group));
-  const sum = (list: Counted[]) => list.reduce((total, entry) => total + entry.duration, 0);
-  return {
-    group,
-    from,
-    to,
-    total: {
-      count: current.length,
-      durationMs: sum(current),
-      previousDurationMs: previous.length ? sum(previous) : null,
-      tokens: rows.reduce((total, row) => total + row.tokens, 0),
-    },
-    unknownCount,
-    noRecordCount,
-    rows,
+    tasks: taskRows(conversation, aggregatedAt),
+    rounds: roundRows(conversation),
   };
 }

@@ -24,6 +24,7 @@ const withRows = (count: number): StatsResponse => ({
   group: "category",
   from: 0,
   to: 1,
+  aggregatedAt: 0,
   total: { count, durationMs: 0, previousDurationMs: null, tokens: 0 },
   unknownCount: 0,
   noRecordCount: 0,
@@ -42,6 +43,9 @@ const withRows = (count: number): StatsResponse => ({
   })),
 });
 const waiting = (kind: Kind) => kind === "loading" || kind === "reloading";
+const busy = (kind: Kind) => waiting(kind) || kind === "aggregating";
+const keepsData = (kind: Kind) =>
+  kind === "shown" || kind === "reloading" || kind === "aggregating";
 
 function table(model: Model, event: StatsEvent): Expected {
   const same = { kind: model.kind, effects: [], kept: model.kept };
@@ -58,7 +62,7 @@ function table(model: Model, event: StatsEvent): Expected {
       return { kind: "loading", effects: [request(event.conditions)], kept: false };
     case "reopen":
       key("reopen");
-      if (waiting(model.kind)) return same;
+      if (busy(model.kind)) return same;
       return {
         kind: "reloading",
         effects: [request(model.conditions)],
@@ -66,26 +70,38 @@ function table(model: Model, event: StatsEvent): Expected {
       };
     case "send": {
       key(`send-${event.reason}`);
+      if (event.reason === "aggregate")
+        return {
+          kind: "aggregating",
+          effects: [{ type: "aggregate", request: model.issued + 1 }],
+          kept: keepsData(model.kind) ? model.kept : false,
+        };
       const conditions = event.reason === "change" ? event.conditions : model.conditions;
       const effects: StatsEffect[] = [
         ...(event.reason === "change" ? [{ type: "replaceUrl" as const, conditions }] : []),
         request(conditions),
       ];
-      if (waiting(model.kind)) return { kind: model.kind, effects, kept: model.kept };
-      return { kind: "reloading", effects, kept: model.kind === "shown" };
-    }
-    case "response": {
-      const current = waiting(model.kind) && event.request === model.issued;
-      key(current ? "response" : "staleResponse");
-      if (!current) return same;
       return {
-        kind: event.data.rows.length ? "shown" : "empty",
-        effects: [],
-        kept: event.data.rows.length > 0,
+        kind: model.kind === "loading" ? "loading" : "reloading",
+        effects,
+        kept: keepsData(model.kind) ? model.kept : false,
       };
     }
+    case "response": {
+      const current = busy(model.kind) && event.request === model.issued;
+      key(current ? "response" : "staleResponse");
+      if (!current) return same;
+      if (model.kind === "aggregating")
+        return {
+          kind: "reloading",
+          effects: [request(model.conditions)],
+          kept: model.kept,
+        };
+      const count = event.data?.rows.length ?? 0;
+      return { kind: count > 0 ? "shown" : "empty", effects: [], kept: count > 0 };
+    }
     case "failure": {
-      const current = waiting(model.kind) && event.request === model.issued;
+      const current = busy(model.kind) && event.request === model.issued;
       key(current ? "failure" : "staleFailure");
       return current ? { kind: "failed", effects: [], kept: false } : same;
     }
@@ -125,6 +141,7 @@ const event: fc.Arbitrary<Step> = fc.oneof(
     conditions: value,
   })),
   fc.constant({ type: "send" as const, reason: "reload" as const }),
+  fc.constant({ type: "send" as const, reason: "aggregate" as const }),
   fc.tuple(which, fc.integer({ min: 0, max: 2 })).map(([current, count]) => ({
     type: "response" as const,
     which: current,
@@ -140,28 +157,31 @@ const stateOf = (kind: Kind, issued: number, keep: boolean): StatsState => ({
   issued,
   conditions: base,
   data:
-    kind === "shown" || (kind === "reloading" && keep)
+    kind === "shown"
       ? withRows(1)
       : kind === "empty"
         ? withRows(0)
-        : null,
+        : (kind === "reloading" || kind === "aggregating") && keep
+          ? withRows(1)
+          : null,
 });
 const start: fc.Arbitrary<StatsState> = fc
   .tuple(
-    fc.constantFrom<Kind>("loading", "shown", "empty", "failed", "reloading"),
+    fc.constantFrom<Kind>("loading", "shown", "empty", "failed", "reloading", "aggregating"),
     fc.integer({ min: 0, max: 3 }),
     fc.boolean(),
   )
   .map(([kind, issued, keep]) => stateOf(kind, issued, keep));
 const kept = (state: StatsState) => state.data !== null && state.data.rows.length > 0;
 
-const kinds = ["loading", "shown", "empty", "failed", "reloading"] as const;
+const kinds: Kind[] = ["loading", "shown", "empty", "failed", "reloading", "aggregating"];
 const everyStep: Step[] = [
   { type: "open", conditions: other },
   { type: "back", conditions: other },
   { type: "reopen" },
   { type: "send", reason: "change", conditions: other },
   { type: "send", reason: "reload" },
+  { type: "send", reason: "aggregate" },
   { type: "response", which: "current", data: withRows(1) },
   { type: "response", which: "stale", data: withRows(1) },
   { type: "failure", which: "current" },
@@ -202,16 +222,20 @@ it("統計の画面は、状態機械の表のとおりに移って外で起こ�
           effects: actual.effects,
           kept: kept(actual.state),
         }).toEqual(expected);
-        const sent = expected.effects.find((effect) => effect.type === "request");
+        const sent = expected.effects.find(
+          (effect) => effect.type === "request" || effect.type === "aggregate",
+        );
         model = {
           kind: expected.kind,
           kept: expected.kept,
           issued:
             sent?.type === "request"
               ? sent.request
-              : item.type === "leave"
-                ? model.issued + 1
-                : model.issued,
+              : sent?.type === "aggregate"
+                ? sent.request
+                : item.type === "leave"
+                  ? model.issued + 1
+                  : model.issued,
           conditions: sent?.type === "request" ? sent.conditions : model.conditions,
         };
         state = actual.state;
@@ -229,6 +253,7 @@ it("統計の画面は、状態機械の表のとおりに移って外で起こ�
     "reopen",
     "send-change",
     "send-reload",
+    "send-aggregate",
     "response",
     "staleResponse",
     "failure",
@@ -242,7 +267,7 @@ it("統計の画面は、状態機械の表のとおりに移って外で起こ�
     "deleted",
   ];
   const reachable = (kind: Kind, name: string) =>
-    !((name === "response" || name === "failure") && !waiting(kind));
+    !((name === "response" || name === "failure") && !busy(kind));
   const missing = kinds
     .flatMap((kind) =>
       names.filter((name) => reachable(kind, name)).map((name) => `${kind}:${name}`),

@@ -25,8 +25,12 @@ const result = (toolUseId) => ({
 try {
   database.transaction(() => {
     database.prepare("DELETE FROM conversations WHERE id=?").run(id);
-    if (mode === "remove") return;
-    const t0 = Date.now() - 6 * hour;
+    if (mode === "remove") {
+      database.prepare("DELETE FROM settings WHERE key='stats_aggregated_at'").run();
+      return;
+    }
+    const now = Date.now();
+    const t0 = now - 6 * hour;
     const add = [
       {
         op: "add",
@@ -113,9 +117,9 @@ try {
     ];
     database
       .prepare(
-        "INSERT INTO conversations (id, project_id, kind, cwd, title, last_seq) VALUES (?, 'e2e-shop-api', 'chat', ?, '統計の確かめ', ?)",
+        "INSERT INTO conversations (id, project_id, kind, cwd, title, last_seq, closed_at) VALUES (?, 'e2e-shop-api', 'chat', ?, '統計の確かめ', ?, ?)",
       )
-      .run(id, join(home, "shop-api"), events.length);
+      .run(id, join(home, "shop-api"), events.length, t0 + 5 * hour + 2000);
     const event = database.prepare(
       "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)",
     );
@@ -136,6 +140,136 @@ try {
         ) + 1;
       entry.run(id, resultSeq, at, toolUseId, JSON.stringify(ops));
     }
+    const reviewEnd = t0 + 3 * hour + 1000;
+    const testEnd = t0 + 5 * hour + 1000;
+    const planText = (ops) => JSON.stringify({ ops }).slice(0, 200);
+    const task = database.prepare(
+      `INSERT INTO stats_tasks (
+         conversation_id, task_id, category, title, seq, started_at, ended_at, duration_ms,
+         tokens, think, tool, agent, developer, background, stopped, calls
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    task.run(
+      id,
+      "review",
+      "review",
+      "差分をレビューする",
+      2,
+      t0 + 1000,
+      reviewEnd,
+      3 * hour,
+      798_900_000,
+      2000,
+      0,
+      3 * hour - 2000,
+      0,
+      0,
+      0,
+      JSON.stringify([
+        {
+          seq: 4,
+          tool: "Agent",
+          text: "review-impl: 差分を見る",
+          count: 1,
+          durationMs: 3 * hour - 2000,
+          endedAt: t0 + 3 * hour,
+        },
+        {
+          seq: 8,
+          tool: planTool,
+          text: planText(switchTasks),
+          count: 1,
+          durationMs: 0,
+          endedAt: reviewEnd,
+        },
+        {
+          seq: 2,
+          tool: planTool,
+          text: planText(add),
+          count: 1,
+          durationMs: 0,
+          endedAt: t0 + 1000,
+        },
+      ]),
+    );
+    task.run(
+      id,
+      "test",
+      "test",
+      "テストを流して確かめる",
+      8,
+      t0 + 3 * hour + 1000,
+      testEnd,
+      2 * hour,
+      350_000_000,
+      1000,
+      2 * hour - 2000,
+      0,
+      1000,
+      0,
+      0,
+      JSON.stringify([
+        {
+          seq: 10,
+          tool: "Bash",
+          text: "vp test --run",
+          count: 1,
+          durationMs: 2 * hour - 2000,
+          endedAt: t0 + 5 * hour,
+        },
+        {
+          seq: 13,
+          tool: planTool,
+          text: planText(finish),
+          count: 1,
+          durationMs: 0,
+          endedAt: testEnd,
+        },
+        {
+          seq: 8,
+          tool: planTool,
+          text: planText(switchTasks),
+          count: 1,
+          durationMs: 0,
+          endedAt: t0 + 3 * hour + 1000,
+        },
+      ]),
+    );
+    database
+      .prepare(
+        `INSERT INTO stats_subagent_rounds (
+           conversation_id, start_seq, subagent_type, description, started_at, ended_at,
+           duration_ms, tokens, think, tool, calls, no_record
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        5,
+        "review-impl",
+        "差分を見る",
+        t0 + 2000,
+        t0 + 3 * hour - 1000,
+        3 * hour - 3000,
+        798_900_000,
+        3 * hour - 3000,
+        0,
+        JSON.stringify([]),
+        0,
+      );
+    database
+      .prepare(
+        `INSERT INTO stats_conversations (
+           conversation_id, last_seq, agent, timeline_entries, classified_at, usage_rows,
+           usage_finalized
+         ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+      )
+      .run(id, events.length, "claude", 3, 0, 0);
+    database
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES ('stats_aggregated_at', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(JSON.stringify(now));
   })();
 } finally {
   database.close();
