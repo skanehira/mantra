@@ -3,6 +3,13 @@ import { runStateSchema, stopReasonSchema, eventSchema } from "./events";
 import { usageWindowsResponseSchema } from "./status-line";
 import { notificationItemSchema } from "./inbox/notification";
 
+export const outputDecodeSchema = z.object({
+  tokens: z.number().int().nonnegative(),
+  ms: z.number().nonnegative(),
+  streaming: z.boolean(),
+});
+export type OutputDecode = z.infer<typeof outputDecodeSchema>;
+
 export const topicSchema = z.string().regex(/^(?:inbox|app|improvements|conversation:[^:]+)$/);
 export const clientMessageSchema = z.discriminatedUnion("op", [
   z.object({
@@ -36,7 +43,10 @@ export const serverMessageSchema = z
       z.object({ type: z.literal("delta"), payload: z.object({ text: z.string() }) }),
       z.object({
         type: z.literal("output_tokens"),
-        payload: z.object({ tokens: z.number().int().nonnegative() }),
+        payload: z.object({
+          tokens: z.number().int().nonnegative(),
+          decode: outputDecodeSchema.nullable(),
+        }),
       }),
       z.object({
         type: z.literal("state"),

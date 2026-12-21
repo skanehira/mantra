@@ -266,7 +266,7 @@ describe("ステータス行", () => {
     });
   });
 
-  it("つなぎ直した後に再送された番の始まりでは見本を置き換えず、再送の後に受けたトークンの数から速さを求める", async () => {
+  it("つなぎ直した後に再送された番の始まりでも材料を捨て、その後に受けた知らせの材料から速さを求める", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
     servedEvents = [];
     const { controller, realtime, message } = await openApp([windows], { progress });
@@ -282,6 +282,12 @@ describe("ステータス行", () => {
       payload: { text: "依頼", images: [], origin: "developer" },
     };
     servedEvents = [started];
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 999, decode: { tokens: 999, ms: 1000, streaming: false } },
+    });
     act(() => realtime.onclose?.());
     act(() => retries.splice(0).forEach((retry) => retry()));
     await act(async () => realtime.onopen?.());
@@ -292,14 +298,25 @@ describe("ステータス行", () => {
       type: "event",
       payload: { ...started, conversation_id: "c", sdk_uuid: null, created_at: started.createdAt },
     });
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1500 } });
+    expect(working()).toBe("· 考え中… (2秒)");
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1500, decode: { tokens: 1500, ms: 15000, streaming: true } },
+    });
     time += 1000;
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1520 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1520, decode: { tokens: 1520, ms: 15200, streaming: true } },
+    });
 
-    expect(working()).toBe("· 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)");
+    expect(working()).toBe("· 考え中… (3秒 · ↓ 1.5k トークン · 100 tok/s)");
   });
 
-  it("一覧へ移ってから同じ会話に戻ると、離れていたあいだに始まった番の再送の始まりでは見本を置き換えず、戻った後に新しく始まった番では始まりを最初の見本にする", async () => {
+  it("一覧へ移ってから同じ会話に戻ると、再送の知らせの材料で速さを求め、戻った後に新しく始まった番では材料を捨てて新しい知らせの材料で求める", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
     servedEvents = [];
     const { controller, message } = await openApp([windows], { progress });
@@ -327,16 +344,31 @@ describe("ステータス行", () => {
       });
 
     event(started);
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1500 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1500, decode: { tokens: 1500, ms: 15000, streaming: true } },
+    });
     time += 1000;
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1520 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1600, decode: { tokens: 1600, ms: 16000, streaming: true } },
+    });
     const replay = working();
     event({ ...started, seq: 2, createdAt: time });
     time += 1000;
-    message({ topic: "conversation:c", seq: 2, type: "output_tokens", payload: { tokens: 100 } });
+    message({
+      topic: "conversation:c",
+      seq: 2,
+      type: "output_tokens",
+      payload: { tokens: 100, decode: { tokens: 100, ms: 1000, streaming: true } },
+    });
 
     expect({ replay, fresh: working() }).toEqual({
-      replay: "· 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)",
+      replay: "· 考え中… (3秒 · ↓ 1.6k トークン · 100 tok/s)",
       fresh: "· 考え中… (1秒 · ↓ 100 トークン · 100 tok/s)",
     });
   });

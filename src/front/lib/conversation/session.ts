@@ -2824,11 +2824,8 @@ export class ConversationSession {
     if (message.type === "changed" || message.type === "state") this.recap?.changed();
     this.store.receive(message);
   }
-  expectReplay(reconnected?: boolean): void {
-    this.store.expectReplay(reconnected);
-  }
-  settleReplay(): Promise<void> {
-    return this.store.settleReplay();
+  breakReply(reconnected?: boolean): void {
+    this.store.breakReply(reconnected);
   }
   connection(online: boolean): void {
     this.store.connection(online);

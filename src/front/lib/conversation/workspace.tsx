@@ -111,7 +111,7 @@ export function createConversationWorkspace(
       for (const session of new Set([...active.keys(), ...rightTimelines]))
         session.connection(!value);
       if (!value) {
-        for (const session of active.keys()) session.expectReplay(socketOpened);
+        for (const session of active.keys()) session.breakReply(socketOpened);
         socketOpened = true;
       }
     },
@@ -295,9 +295,8 @@ export function createConversationWorkspace(
   function subscribe(session: ConversationSession, refresh = () => reloadConversation(session)) {
     active.set(session, refresh);
     session.connection(connected());
-    session.expectReplay(runnerOffline);
+    session.breakReply(runnerOffline);
     const unsubscribe = realtime.subscribe(`conversation:${session.id}`, session.receivedThrough());
-    void session.settleReplay().catch(() => {});
     const unshow = showConversation(session.id);
     return () => {
       active.delete(session);

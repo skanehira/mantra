@@ -2059,8 +2059,7 @@ describe("会話の画面", () => {
       controller.options.clipboard = { secure: true, write, fallback: vi.fn(), notify: vi.fn() };
       const partial = "<details>\n<summary>Results</summary>\none";
       await act(async () => {
-        session.expectReplay();
-        await session.settleReplay();
+        session.breakReply();
         const runner = (connected: boolean) =>
           session.receive({ topic: "app", type: "runner", seq: 1, payload: { connected } });
         runner(true);
@@ -2076,7 +2075,7 @@ describe("会話の画面", () => {
           runner(true);
         } else if (later) {
           session.connection(true);
-          session.expectReplay();
+          session.breakReply();
         }
         session.delta(partial);
       });
@@ -2118,7 +2117,7 @@ describe("会話の画面", () => {
         session.delta(intro);
         if (timing === "切断の表示後") session.connection(false);
         session.connection(true);
-        if (timing === "切断が表示される前") session.expectReplay();
+        if (timing === "切断が表示される前") session.breakReply();
         session.delta(section);
       });
       await flush();

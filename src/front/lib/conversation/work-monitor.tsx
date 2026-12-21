@@ -408,7 +408,8 @@ export function WorkingActivity({
           action: turn.action,
           turnStartedAt: turn.startedAt,
           outputTokens: signals.outputTokens,
-          samples: signals.samples,
+          decode: signals.decode,
+          decodeReceivedAt: signals.decodeReceivedAt,
           heldRate: signals.heldRate,
           online: signals.online,
           stage:

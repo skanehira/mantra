@@ -4175,7 +4175,6 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
     if (source !== "初回履歴") {
       await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
       const store = fixture.stores.get("c1")!;
-      if (source === "再接続の再送") store.expectReplay();
       switchAgent();
       await act(async () =>
         store.receive({

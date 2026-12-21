@@ -1313,9 +1313,128 @@ it("サブエージェントの出力は出力トークンの数に数えない"
   agent.outputs[0].push(turnEnd("success"));
   await f.until(id, () => f.store.get(id)?.runState === "idle");
   expect(f.signals.filter((s) => s.type === "outputTokens")).toEqual([
-    { type: "outputTokens", conversationId: id, tokens: 2 },
-    { type: "outputTokens", conversationId: id, tokens: 5 },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 2,
+      decode: { startedAt: 100000, characters: 8, confirmed: null, endedAt: null },
+    },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 5,
+      decode: { startedAt: 100000, characters: 8, confirmed: 5, endedAt: 100000 },
+    },
   ]);
+});
+
+it("メッセージの最初のトークンから確定までの時刻を測り、確定した数と時刻を速さの材料に載せる", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "あいうえお", parentToolUseId: null });
+  await f.until(id, () => signals().length === 1);
+  expect(signals()[0]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 2,
+    decode: { startedAt: 100000, characters: 5, confirmed: null, endedAt: null },
+  });
+  await f.clock.advance(1500);
+  agent.outputs[0].push({ kind: "message_usage", outputTokens: 12, parentToolUseId: null });
+  await f.until(id, () => signals().length === 2);
+  expect(signals()[1]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 12,
+    decode: { startedAt: 100000, characters: 5, confirmed: 12, endedAt: 101500 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
+});
+
+it("確定した数が届かないメッセージは、主の発言でデコードを確定する", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "abcd", parentToolUseId: null });
+  await f.until(id, () => signals().length === 1);
+  await f.clock.advance(2000);
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u",
+    text: "abcd",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 2);
+  expect(signals()[1]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 1,
+    decode: { startedAt: 100000, characters: 4, confirmed: null, endedAt: 102000 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
+});
+
+it("次のメッセージが始まるとデコードの材料を空にし、2 つ目のメッセージの最初のトークンから測り直す", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "abcd", parentToolUseId: null });
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u1",
+    text: "abcd",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 2);
+  await f.clock.advance(1000);
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "efgh", parentToolUseId: null });
+  await f.until(id, () => signals().length === 4);
+  expect(signals().slice(2)).toEqual([
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 1,
+      decode: { startedAt: null, characters: 0, confirmed: null, endedAt: null },
+    },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 2,
+      decode: { startedAt: 101000, characters: 4, confirmed: null, endedAt: null },
+    },
+  ]);
+  await f.clock.advance(1500);
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u2",
+    text: "efgh",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 5);
+  expect(signals()[4]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 2,
+    decode: { startedAt: 101000, characters: 4, confirmed: null, endedAt: 102500 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
 });
 
 async function startInWorktree(f: ReturnType<typeof fixture>) {

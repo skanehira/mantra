@@ -345,12 +345,24 @@ it("台本の text の段の usage を出力トークンの数として知らせ
     )._unsafeUnwrap().conversationId;
     await until(id, () => app.runtime.store.get(id)?.runState === "idle");
     await advance(500);
-    expect(tokens).toEqual([{ kind: "output_tokens", conversation_id: id, tokens: 300 }]);
+    expect(tokens).toEqual([
+      {
+        kind: "output_tokens",
+        conversation_id: id,
+        tokens: 300,
+        decode: { tokens: 300, ms: 0, streaming: false },
+      },
+    ]);
     await app.runtime.send(id, { text: "待って", images: [], origin: "developer" });
     await advance(500);
     expect(tokens).toEqual([
-      { kind: "output_tokens", conversation_id: id, tokens: 300 },
-      { kind: "output_tokens", conversation_id: id, tokens: 0 },
+      {
+        kind: "output_tokens",
+        conversation_id: id,
+        tokens: 300,
+        decode: { tokens: 300, ms: 0, streaming: false },
+      },
+      { kind: "output_tokens", conversation_id: id, tokens: 0, decode: null },
     ]);
   } finally {
     await app.shutdown();

@@ -299,6 +299,7 @@ export class ScriptedAgent implements AgentPort {
       emitTasks();
     };
     const emitText = (text: string) => {
+      output.push({ kind: "message_start", parentToolUseId: null });
       output.push({ kind: "text_delta", text, parentToolUseId: null });
       output.push({ kind: "assistant_text", uuid: this.uuid(), text, parentToolUseId: null });
     };
