@@ -436,6 +436,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/workspaces/:id/projects` | 移動元を選んだときにプロジェクトの候補を返す | `features/workspaces.md` |
 | DELETE | `/api/workspaces/:id` | 登録中のプロジェクトが無いワークスペースを削除する | `features/workspaces.md` |
 | GET | `/api/workspaces/:id/contains` | 表示先に対象が属するかを確認する。`:id` が `all` なら登録中かを確認する | `features/workspaces.md` |
+| GET | `/api/workspaces/locate` | 対象のプロジェクト・会話・ターミナルが属するワークスペースを返す | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
 | GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いている通常のターミナル | `features/inbox.md` |
 | GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧のセクションに入る閉じていない会話 | `features/switcher.md` |
@@ -501,6 +502,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | PUT | `/api/conversations/:id/agent` | 会話のエージェント、接続先、モデル指定をまとめて変更する | `features/agent.md` |
 | PUT | `/api/conversations/:id/workspace` | 会話の作業場所を切り替える | `features/worktree-terminal.md` |
 | POST | `/api/terminals` | ターミナルを開く | `features/worktree-terminal.md` |
+| GET | `/api/terminals/:id` | ターミナルの画面を開くのに要る情報を返す | `features/worktree-terminal.md` |
 | DELETE | `/api/terminals/:id` | ターミナルを終える | `features/worktree-terminal.md` |
 | POST | `/api/projects` | プロジェクトを登録する | `features/project-settings.md` |
 | GET | `/api/path-candidates` | 登録するパスの補完のための、ディレクトリの直下のディレクトリの一覧 (Mac Studio の上のディレクトリ) | `features/project-settings.md` |
