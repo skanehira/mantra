@@ -853,7 +853,7 @@ it("閉じた失敗会話の再開は届ける前の確認に断られた間は�
     })),
     sent: [
       { text: "失敗する指示", images: [], uuid: "uuid-1" },
-      { text: resumeText, images: [] },
+      { text: resumeText, images: [], uuid: expect.any(String) },
     ],
   });
 });
@@ -924,10 +924,16 @@ it.each(["開き直し前に成功", "開き直し後に成功", "失敗"] as co
       queue: failed ? [queued] : [],
       messages: [
         { text: "初回", images: [], uuid: "uuid-1" },
-        { text: resumeText, images: [] },
+        { text: resumeText, images: [], uuid: expect.any(String) },
         ...(failed
           ? []
-          : [{ text: "預けた指示", images: [{ data: png, mediaType: "image/png" }] }]),
+          : [
+              {
+                text: "預けた指示",
+                images: [{ data: png, mediaType: "image/png" }],
+                uuid: expect.any(String),
+              },
+            ]),
       ],
     });
   },
@@ -2699,6 +2705,7 @@ it("正常終了した番だけが預かった画像付き指示を順に届け�
         { data: png, mediaType: "image/png" },
         { data: png, mediaType: "image/png" },
       ],
+      uuid: expect.any(String),
     },
   ]);
   await expect
@@ -2881,7 +2888,7 @@ it("キューだけを配達して閉じた会話を開き直しても、未送�
     closedAt: null,
     messages: [
       { text: "最初", images: [], uuid: "uuid-1" },
-      { text: "預ける", images: [] },
+      { text: "預ける", images: [], uuid: expect.any(String) },
     ],
   });
 });
@@ -2932,7 +2939,7 @@ it.each(["text", "image"])(
       draft: expected,
       messages: [
         { text: "最初", images: [], uuid: "uuid-1" },
-        { text: "送る本文", images: [] },
+        { text: "送る本文", images: [], uuid: expect.any(String) },
       ],
     });
   },
@@ -3213,7 +3220,7 @@ it.each(["invalid_input", "internal"])(
     }).toEqual({
       messages: [
         { text: "最初", images: [], uuid: "uuid-1" },
-        { text: "直した内容\n\n次の指示", images: [] },
+        { text: "直した内容\n\n次の指示", images: [], uuid: expect.any(String) },
       ],
       draft: null,
       queue: [],
@@ -3264,6 +3271,7 @@ it.each(["text", "image"])(
         {
           text: kind === "text" ? "残る指示" : "",
           images: kind === "image" ? [{ data: png, mediaType: "image/png" }] : [],
+          uuid: expect.any(String),
         },
       ],
       queue: [],
@@ -3375,6 +3383,7 @@ it.each([
               {
                 text,
                 images: images.slice(missing).map(() => ({ data: png, mediaType: "image/png" })),
+                uuid: expect.any(String),
               },
             ]),
       ],
@@ -3438,7 +3447,7 @@ it.each([
       }).toEqual({
         sent: [
           { text: "初回", images: [], uuid: "uuid-1" },
-          { text: "", images: [{ data: png, mediaType: "image/png" }] },
+          { text: "", images: [{ data: png, mediaType: "image/png" }], uuid: expect.any(String) },
         ],
         queue: [],
         draft,
@@ -3622,7 +3631,11 @@ it.each(["edit", "cancel-all-draft", "cancel-all-stock", "cancel-one"])(
           leaseHeldAtSend: true,
           sent: [
             { text: "最初", images: [], uuid: "uuid-1" },
-            { text, images: [{ data: changedBytes, mediaType: "image/gif" }] },
+            {
+              text,
+              images: [{ data: changedBytes, mediaType: "image/gif" }],
+              uuid: expect.any(String),
+            },
           ],
           event: {
             text,
@@ -3836,6 +3849,7 @@ it.each([
                 ? { data: png, mediaType: "image/png" }
                 : { data: gif, mediaType: "image/gif" },
             ],
+            uuid: expect.any(String),
           },
         ],
         event: {
@@ -3940,6 +3954,7 @@ it.each(["id", "position", "client_id", "created_at", "timeline_comments", "stoc
           {
             text: ordered.map((item) => item.text).join("\n\n"),
             images: ordered.map(() => ({ data: png, mediaType: "image/png" })),
+            uuid: expect.any(String),
           },
         ],
         payload: {
@@ -4037,7 +4052,11 @@ it("画像準備中のキュー編集で再試行しても、停止した質問�
     }).toEqual({
       messages: [
         { text: "質問", images: [], uuid: "uuid-1" },
-        { text: "最新の相談指示\n\nQ: Q1\nA: A", images: [{ data: gif, mediaType: "image/gif" }] },
+        {
+          text: "最新の相談指示\n\nQ: Q1\nA: A",
+          images: [{ data: gif, mediaType: "image/gif" }],
+          uuid: expect.any(String),
+        },
       ],
       answers: [{ request_id: requested.payload.request_id, answers, as_message: true }],
       delivered: {

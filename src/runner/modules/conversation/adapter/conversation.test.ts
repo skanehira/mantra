@@ -1965,6 +1965,58 @@ describe("バックグラウンドのタスクの数", () => {
     );
   });
 
+  it("再起動のあとに再開した番は、SDK が指示より先に流す空の番の終わりでは終わらず、作業中のまま続く", async () => {
+    const f = fixture({
+      ...backgroundScript,
+      rules: [
+        { match: "^中断したところから", steps: [{ text: "再開しました" }, { hold: true }] },
+        ...backgroundScript.rules,
+      ],
+    });
+    const id = await f.start("chat", "終わりを待たない");
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 1,
+    );
+    const restarted = await f.restart();
+    const open = f.agent.open.bind(f.agent);
+    f.agent.open = (params) => {
+      const session = open(params);
+      let sent = false;
+      return {
+        ...session,
+        send: (input) => {
+          sent = true;
+          session.send(input);
+        },
+        output: (async function* () {
+          for await (const output of session.output) {
+            if (sent) {
+              sent = false;
+              yield turnEnd("success", null);
+            }
+            yield output;
+          }
+        })(),
+      };
+    };
+    const resumedFrom = f.store.get(id)!.lastSeq;
+
+    (await restarted.resume(id))._unsafeUnwrap();
+    await expect
+      .poll(() =>
+        f.store
+          .events(id)
+          .some((event) => event.seq > resumedFrom && event.type === "assistant_text"),
+      )
+      .toBe(true);
+
+    expect(
+      f.store.events(id).filter((event) => event.seq > resumedFrom && event.type === "turn_end"),
+    ).toEqual([]);
+    expect(f.store.get(id)?.runState).toBe("working");
+  });
+
   it("利用枠を使い切った会話でも、再起動で終わりの記録が無いコマンドに stopped を書く", async () => {
     const f = fixture(backgroundScript);
     const id = await f.start("chat", "利用枠を使い切る");
