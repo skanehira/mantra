@@ -1467,7 +1467,7 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 | `/settings` | 設定。対象を `project=<識別子>` で指定できる。`section=keymap` でキーの割り当てを開く | `operations` |
 | `/improvements`、`/improvements/<識別子>` | 改善案の画面。識別子があればその改善案を選んで開く | `improvements` |
 | `/usage` | 利用量 | `project-settings` |
-| `/stats` | 作業の統計。条件を `group`・`days`・`workspaces`・`project`・`kind` で指定できる | `stats` |
+| `/stats` | 作業の統計。条件を `group`・`days`・`workspaces`・`project` で指定できる | `stats` |
 
 - 通知を選んだときは、この URL で画面を開く。開く URL は `features/inbox.md`「通知」が決め、ここの表の形にする
 - URL から開いた画面 (再読み込み、通知、Service Worker からの `navigate`) は、画面を開く操作と同じに履歴に積む
