@@ -21,7 +21,7 @@ const totalTokens = (tokens: {
 
 const turnEvent = fc.record({
   agent: fc.constantFrom("claude", "codex", "dsh"),
-  provider: fc.constantFrom("default", "ollama-cloud", null),
+  provider: fc.constantFrom("default", "ollama-cloud", "fireworks", null),
   model: fc.constantFrom("m1", "m2", null),
   tokens: tokenCounts,
   age: fc.integer({ min: 0, max: 7 * 24 * 60 * 60 * 1000 }),

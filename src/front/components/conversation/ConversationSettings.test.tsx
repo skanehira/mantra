@@ -167,6 +167,16 @@ const cloudModels = [
 const available = [
   { id: "default" as const, available: true },
   { id: "ollama-cloud" as const, available: true },
+  { id: "fireworks" as const, available: true },
+];
+const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+const fireworksModels = [
+  {
+    id: fireworksModel,
+    displayName: `${fireworksModel} (既定)`,
+    isDefault: true,
+    apiProvider: "fireworks" as const,
+  },
 ];
 
 it("Codex の会話では API プロバイダーが OpenAI の読み取り専用になり、モデル欄は出ない", async () => {
@@ -285,7 +295,7 @@ it("利用可否の取得に失敗したときは Ollama Cloud を選べず、�
       throw new Error("つながりません");
     },
   });
-  expect(await screen.findByText("Ollama Cloud の利用可否を確認できませんでした。")).toBeVisible();
+  expect(await screen.findByText("接続先の利用可否を確認できませんでした。")).toBeVisible();
   expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeDisabled();
 });
 
@@ -570,4 +580,60 @@ it("モデル一覧の取得に失敗しても、別の接続先で保存した�
       (option) => option.textContent,
     ),
   ).toEqual(["接続先の既定 (deepseek-v4.1-flash:1214)", "deepseek-v4.1-flash:1214 (既定)"]);
+});
+
+it("（US-097）会話の接続先を Fireworks に選び直すと、Fireworks の固定のモデルを選び、送信先を知らせて接続先とモデルをまとめて送る", async () => {
+  const { fixture } = settings({
+    models: async (agent, apiProvider) =>
+      agent === "claude"
+        ? {
+            models: apiProvider === "fireworks" ? fireworksModels : [],
+            apiProviders: available,
+          }
+        : { models: [], apiProviders: [] },
+  });
+  await waitFor(() => expect(screen.getByRole("option", { name: "Fireworks" })).toBeEnabled());
+  fireEvent.change(screen.getByRole("combobox", { name: "API プロバイダー" }), {
+    target: { value: "fireworks" },
+  });
+  expect(
+    screen.getByText("次の指示と一緒に、これまでの発言やツールの結果も Fireworks に送ります。"),
+  ).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "モデル" })).toHaveValue(fireworksModel);
+  await waitFor(() =>
+    expect(
+      screen
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+        .filter((text) => text?.includes("deepseek")),
+    ).toEqual([`接続先の既定 (${fireworksModel})`, `${fireworksModel} (既定)`]),
+  );
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "切り替える" })));
+  expect(fixture.api.switchAgent).toHaveBeenCalledWith(
+    "c1",
+    "claude",
+    0,
+    "fireworks",
+    fireworksModel,
+  );
+});
+
+it("（US-097）FIREWORKS_API_KEY の無い環境では会話の接続先に Fireworks を選べず、キーの案内を出す", async () => {
+  settings({
+    models: async () => ({
+      models: [],
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: true },
+        { id: "fireworks", available: false },
+      ],
+    }),
+  });
+  expect(
+    await screen.findByText(
+      "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole("option", { name: "Fireworks" })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "Ollama Cloud" })).toBeEnabled();
 });

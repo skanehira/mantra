@@ -87,6 +87,7 @@ import {
 import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
 import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { OllamaCloud } from "./modules/conversation/adapter/ollama-cloud";
+import { Fireworks } from "./modules/conversation/adapter/fireworks";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -183,6 +184,7 @@ export async function startRunnerApp(options: {
           }),
         {
           ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey, clock }),
+          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey }),
           environment: () => process.env,
         },
       );

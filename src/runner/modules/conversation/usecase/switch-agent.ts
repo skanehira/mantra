@@ -4,10 +4,13 @@ import { emptyConversationStatusLine } from "../../../../shared/status-line";
 import { capHandoff, hasHandoffMessage } from "../../../../shared/conversation/agent-handoff";
 import type { Conversation } from "../domain/conversation-store";
 import {
+  apiProviderKeyMissingMessage,
+  apiProviderNames,
   claudeModels,
+  cloudDefaultModels,
   effectiveApiProvider,
+  isCloudApiProvider,
   modelIdSchema,
-  ollamaDefaultModel,
   type ApiProvider,
   type Agent,
 } from "../../../../shared/agent";
@@ -17,9 +20,6 @@ import {
   staleAgentMessage,
 } from "../../../../shared/conversation/agent-switch";
 import { conflict, InputRefused, type ConversationRuntime } from "./runtime";
-
-const ollamaKeyMissing =
-  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。";
 
 function validateModelChoice(
   agent: Agent,
@@ -32,7 +32,7 @@ function validateModelChoice(
     if (modelOverride !== null) return "Codex では個別のモデルを指定できません。";
     return null;
   }
-  if (apiProvider !== "default" && apiProvider !== "ollama-cloud")
+  if (apiProvider !== "default" && !isCloudApiProvider(apiProvider))
     return "エージェントと API プロバイダーの組み合わせを確認してください。";
   if (modelOverride === null) return null;
   if (apiProvider === "default") {
@@ -42,7 +42,7 @@ function validateModelChoice(
   }
   return modelIdSchema.safeParse(modelOverride).success
     ? null
-    : "Ollama Cloud のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。";
+    : `${apiProviderNames[apiProvider]} のモデルの ID は英数字、ピリオド、アンダースコア、コロン、ハイフンで 1〜100 字にしてください。`;
 }
 
 export function switchAgent(
@@ -92,26 +92,27 @@ export function switchAgent(
           model_override: modelOverride,
           agent_revision: initial.revision,
         });
-      const cloudSelected = agent === "claude" && normalizedProvider === "ollama-cloud";
+      const cloud =
+        agent === "claude" && isCloudApiProvider(normalizedProvider) ? normalizedProvider : null;
       const switchingToCloud =
-        cloudSelected &&
+        cloud !== null &&
         effectiveApiProvider(initial.conversation.agent, initial.conversation.apiProvider) !==
-          "ollama-cloud";
-      if (switchingToCloud || (cloudSelected && normalizedModel !== null)) {
-        const models = await this.options.agent.models("claude", "ollama-cloud");
+          cloud;
+      if (cloud !== null && (switchingToCloud || normalizedModel !== null)) {
+        const keyMissing = apiProviderKeyMissingMessage[cloud];
+        const models = await this.options.agent.models("claude", cloud);
         if (switchingToCloud && models.isOk()) {
           const available =
-            models.value.apiProviders.find((row) => row.id === "ollama-cloud")?.available ?? false;
-          if (!available)
-            throw new InputRefused({ code: "invalid_input", message: ollamaKeyMissing });
+            models.value.apiProviders.find((row) => row.id === cloud)?.available ?? false;
+          if (!available) throw new InputRefused({ code: "invalid_input", message: keyMissing });
         }
         if (switchingToCloud && models.isErr())
-          throw new InputRefused({ code: "invalid_input", message: ollamaKeyMissing });
+          throw new InputRefused({ code: "invalid_input", message: keyMissing });
         if (normalizedModel !== null) {
           const allowed = models.isOk()
             ? models.value.models.some((row) => row.id === normalizedModel)
             : normalizedModel === (initial.conversation.modelOverride ?? null) ||
-              normalizedModel === ollamaDefaultModel;
+              normalizedModel === cloudDefaultModels[cloud];
           if (!allowed)
             throw new InputRefused({
               code: "invalid_input",

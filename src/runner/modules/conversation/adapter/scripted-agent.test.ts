@@ -1213,3 +1213,17 @@ it("1 件止めたバックグラウンドのコマンドの after_background �
     session.close();
   }
 });
+
+describe("Fireworks の利用可否", () => {
+  it.each([[{ fireworks_available: false }, false]] as const)(
+    "台本 %j では Fireworks の利用可否が %s になり、利用できるときだけ固定の 1 件を返す",
+    async (script, available) => {
+      const agent = new ScriptedAgent({ rules: [], ...script });
+      const models = (await agent.models("claude", "fireworks"))._unsafeUnwrap();
+      expect(models.apiProviders).toContainEqual({ id: "fireworks", available });
+      expect(models.models.map((model) => model.id)).toEqual(
+        available ? ["deepseek-v4p1-flash-1214-ultrafast"] : [],
+      );
+    },
+  );
+});

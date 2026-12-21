@@ -1,8 +1,11 @@
 import {
   agentModelsSchema,
+  apiProviderKeyMissingMessage,
+  apiProviderNames,
   claudeModels,
+  cloudDefaultModels,
+  isCloudApiProvider,
   modelIdSchema,
-  ollamaDefaultModel,
   type Agent,
   type ApiProvider,
 } from "../../../../shared/agent";
@@ -17,10 +20,6 @@ export type DefaultAgentError = {
 const invalidCombo: DefaultAgentError = {
   code: "invalid_input",
   message: "エージェントと API プロバイダーの組み合わせを確認してください。",
-};
-const ollamaKeyMissing: DefaultAgentError = {
-  code: "invalid_input",
-  message: "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
 };
 const runnerUnavailable: DefaultAgentError = {
   code: "runner_unavailable",
@@ -46,12 +45,12 @@ function staticError(agent: Agent, apiProvider: ApiProvider | null, model: strin
       };
     return null;
   }
-  if (apiProvider !== "default" && apiProvider !== "ollama-cloud") return invalidCombo;
-  if (apiProvider === "ollama-cloud") {
+  if (apiProvider !== "default" && !isCloudApiProvider(apiProvider)) return invalidCombo;
+  if (isCloudApiProvider(apiProvider)) {
     if (model === null)
       return {
         code: "invalid_input" as const,
-        message: "Ollama Cloud のモデルを指定してください。",
+        message: `${apiProviderNames[apiProvider]} のモデルを指定してください。`,
       };
   } else if (model !== null && !(claudeModels as readonly string[]).includes(model))
     return {
@@ -92,14 +91,19 @@ export async function setDefaultAgent(
   const staticFailure = staticError(agent, apiProvider, model);
   if (staticFailure) return { ok: false, error: staticFailure };
   const saved: DefaultAgent = { agent, apiProvider, model };
-  if (agent === "claude" && apiProvider === "ollama-cloud") {
-    const result = await parseModels(await deps.models("claude", "ollama-cloud"));
+  if (agent === "claude" && isCloudApiProvider(apiProvider)) {
+    const defaultModel = cloudDefaultModels[apiProvider];
+    const result = await parseModels(await deps.models("claude", apiProvider));
     if (result.ok) {
       const available =
-        result.value.apiProviders.find((row) => row.id === "ollama-cloud")?.available ?? false;
-      if (!available) return { ok: false, error: ollamaKeyMissing };
-      if (model === ollamaDefaultModel) {
-        if (!result.value.models.some((row) => row.id === ollamaDefaultModel))
+        result.value.apiProviders.find((row) => row.id === apiProvider)?.available ?? false;
+      if (!available)
+        return {
+          ok: false,
+          error: { code: "invalid_input", message: apiProviderKeyMissingMessage[apiProvider] },
+        };
+      if (model === defaultModel) {
+        if (!result.value.models.some((row) => row.id === defaultModel))
           return { ok: false, error: defaultModelUnavailable };
       } else if (!result.value.models.some((row) => row.id === model))
         return { ok: false, error: modelUnavailable };
@@ -108,10 +112,8 @@ export async function setDefaultAgent(
     } else {
       const stored = deps.storedDefaultAgent();
       const allowed =
-        model === ollamaDefaultModel ||
-        (stored.agent === "claude" &&
-          stored.apiProvider === "ollama-cloud" &&
-          stored.model === model);
+        model === defaultModel ||
+        (stored.agent === "claude" && stored.apiProvider === apiProvider && stored.model === model);
       if (!allowed) return { ok: false, error: modelUnavailable };
     }
   }

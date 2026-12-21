@@ -2181,6 +2181,25 @@ it("エージェントのモデル一覧で Ollama Cloud を指定でき、未�
       apiProviders: [
         { id: "default", available: true },
         { id: "ollama-cloud", available: true },
+        { id: "fireworks", available: true },
+      ],
+    },
+  });
+  expect(await f.request("/api/agents/claude/models?apiProvider=fireworks")).toEqual({
+    status: 200,
+    body: {
+      models: [
+        {
+          id: "deepseek-v4p1-flash-1214-ultrafast",
+          displayName: "deepseek-v4p1-flash-1214-ultrafast (既定)",
+          isDefault: true,
+          apiProvider: "fireworks",
+        },
+      ],
+      apiProviders: [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: true },
+        { id: "fireworks", available: true },
       ],
     },
   });
@@ -2191,6 +2210,26 @@ it("エージェントのモデル一覧で Ollama Cloud を指定でき、未�
   expect(await f.request("/api/agents/codex/models?apiProvider=ollama-cloud")).toEqual({
     status: 400,
     body: { error: { code: "invalid_input", message: "API プロバイダーを確認してください。" } },
+  });
+});
+
+it("（US-097）プロジェクトで Fireworks を選ぶとモデルを省いても固定のモデルを保存し、ほかのモデルは 400 で断る", async () => {
+  const f = await fixture({ ollamaModels });
+  await f.register();
+  const path = "/api/projects/p1";
+  expect(await f.request(path, "PATCH", { apiProvider: "fireworks" })).toMatchObject({
+    status: 200,
+    body: {
+      apiProvider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+      modelApiProvider: "fireworks",
+      resolvedApiProvider: "fireworks",
+      resolvedModel: "deepseek-v4p1-flash-1214-ultrafast",
+    },
+  });
+  expect(await f.request(path, "PATCH", { model: "qwen3:cloud" })).toMatchObject({
+    status: 400,
+    body: { error: { code: "invalid_input" } },
   });
 });
 

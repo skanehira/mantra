@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentEnvironment,
+  fireworksEnvironment,
   ollamaCloudEnvironment,
   readEnvironment,
   resolveDirectories,
@@ -89,6 +90,7 @@ describe("起動の環境変数", () => {
       ghScript: null,
       anthyDictionary: "/dic/anthy.dic",
       ollamaApiKey: null,
+      fireworksApiKey: null,
       appRepository: null,
       claudeConfigDir: null,
       codexHome: null,
@@ -114,6 +116,7 @@ describe("起動の環境変数", () => {
       ghScript: null,
       anthyDictionary: null,
       ollamaApiKey: null,
+      fireworksApiKey: null,
       appRepository: null,
       claudeConfigDir: null,
       codexHome: null,
@@ -147,6 +150,23 @@ describe("起動の環境変数", () => {
       expect(
         readEnvironment(role, { OLLAMA_API_KEY: value }, "/home/test", () => false)._unsafeUnwrap()
           .ollamaApiKey,
+      ).toBe(expected);
+    },
+  );
+  it.each([
+    ["runner", "fw-secret", "fw-secret"],
+    ["runner", "", null],
+    ["server", "fw-secret", null],
+  ] as const)(
+    "%s の FIREWORKS_API_KEY が %j のとき fireworksApiKey は %j になる",
+    (role, value, expected) => {
+      expect(
+        readEnvironment(
+          role,
+          { FIREWORKS_API_KEY: value },
+          "/home/test",
+          () => false,
+        )._unsafeUnwrap().fireworksApiKey,
       ).toBe(expected);
     },
   );
@@ -230,6 +250,7 @@ describe("Ollama Cloud の環境変数", () => {
           CLAUDE_CODE_EFFORT_LEVEL: "low",
           CLAUDE_CONFIG_DIR: "/config",
           OLLAMA_API_KEY: "secret",
+          FIREWORKS_API_KEY: "fw-secret",
           HOME: "/home/test",
         },
         "secret",
@@ -251,9 +272,52 @@ describe("Ollama Cloud の環境変数", () => {
     });
   });
 
-  it("AI に渡す共通の環境から OLLAMA_API_KEY を外す", () => {
-    expect(agentEnvironment({ PATH: "/usr/bin", OLLAMA_API_KEY: "secret" }, undefined)).toEqual({
+  it("AI に渡す共通の環境から OLLAMA_API_KEY と FIREWORKS_API_KEY を外す", () => {
+    expect(
+      agentEnvironment(
+        { PATH: "/usr/bin", OLLAMA_API_KEY: "secret", FIREWORKS_API_KEY: "fw-secret" },
+        undefined,
+      ),
+    ).toEqual({
       PATH: "/usr/bin",
+    });
+  });
+});
+
+describe("Fireworks の環境変数", () => {
+  it("Fireworks の実行には Fireworks の接続先と認証、ツール検索の有効化を渡し、ほかの認証・接続先・モデル・effort の指定やキーを引き継がない", () => {
+    const model = "deepseek-v4p1-flash-1214-ultrafast";
+    expect(
+      fireworksEnvironment(
+        {
+          PATH: "/usr/bin",
+          ANTHROPIC_BASE_URL: "https://ollama.com",
+          ANTHROPIC_AUTH_TOKEN: "ollama-secret",
+          ANTHROPIC_API_KEY: "old-key",
+          CLAUDE_CODE_EFFORT_LEVEL: "low",
+          CLAUDE_CONFIG_DIR: "/config",
+          OLLAMA_API_KEY: "ollama-secret",
+          FIREWORKS_API_KEY: "fw-secret",
+          ENABLE_TOOL_SEARCH: "false",
+          HOME: "/home/test",
+        },
+        "fw-secret",
+        model,
+      ),
+    ).toEqual({
+      PATH: "/usr/bin",
+      CLAUDE_CONFIG_DIR: "/config",
+      HOME: "/home/test",
+      ANTHROPIC_BASE_URL: "https://api.fireworks.ai/inference",
+      ANTHROPIC_AUTH_TOKEN: "fw-secret",
+      ANTHROPIC_API_KEY: "",
+      CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+      CLAUDE_CODE_SUBAGENT_MODEL: model,
+      CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+      ENABLE_TOOL_SEARCH: "true",
     });
   });
 });

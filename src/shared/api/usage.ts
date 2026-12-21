@@ -17,7 +17,9 @@ const totals = z.object({
   tokens5h: z.number(),
   tokens7d: z.number(),
 });
-export const usageModelProviderSchema = z.enum(["default", "ollama-cloud", "openai"]).nullable();
+export const usageModelProviderSchema = z
+  .enum(["default", "ollama-cloud", "fireworks", "openai"])
+  .nullable();
 export const rateLimitReadingSchema = z.object({
   status: z.enum(["allowed", "allowed_warning", "rejected"]),
   resetsAt: z.number().nullable(),

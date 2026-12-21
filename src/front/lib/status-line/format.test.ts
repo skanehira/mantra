@@ -77,6 +77,31 @@ describe("ステータスラインの文字列", () => {
     ).toBe("6m37s | ctx:15% | Ollama Cloud / deepseek-v4.1-flash:1214, max, think | sid:a02857f8");
   });
 
+  it("（US-083）Fireworks の会話では、モデルを Fireworks / deepseek-v4p1-flash-1214-ultrafast と出し、利用枠の要素は出さない", () => {
+    expect(
+      formatStatusLine({
+        conversation: {
+          ...conversation,
+          model: "deepseek-v4p1-flash-1214-ultrafast",
+          effort: "max",
+        },
+        windows: {
+          claude: windows,
+          codex: windows,
+          "ollama-cloud": { ...windows, monthly: { percent: 27, resetsAt: sevenDayReset } },
+        },
+        agents: ["claude", "codex"],
+        providers: ["claude", "codex", "ollama-cloud"],
+        conversationAgent: "claude",
+        conversationApiProvider: "fireworks",
+        now,
+        timeZone: "Asia/Tokyo",
+      }),
+    ).toBe(
+      "6m37s | ctx:15% | Fireworks / deepseek-v4p1-flash-1214-ultrafast, max, think | sid:a02857f8",
+    );
+  });
+
   it.each([
     {
       name: "番が終わっていない会話は、経過時間とコンテキストを区切りごと出さない",

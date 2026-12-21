@@ -5,7 +5,7 @@ import {
   type UsageReport,
   type UsageTotals,
 } from "../../../../shared/api/usage";
-import { legacyAgentSchema, type LegacyAgent } from "../../../../shared/agent";
+import { legacyAgentSchema, type ApiProvider, type LegacyAgent } from "../../../../shared/agent";
 import { eventSchema, type ModelTokens, type tokenUsageSchema } from "../../../../shared/events";
 import type { z } from "zod";
 
@@ -27,12 +27,12 @@ type UsageEvent = {
   type: string;
   payload: unknown;
 };
-export type UsageProvider = "default" | "ollama-cloud" | "openai" | null;
+export type UsageProvider = "default" | "ollama-cloud" | "fireworks" | "openai" | null;
 type SubagentUsageRow = {
   conversationId: string;
   startSeq: number;
   endSeq: number;
-  apiProvider: "default" | "ollama-cloud" | null;
+  apiProvider: ApiProvider | null;
   usageByModel: ModelTokens[] | null;
   endedAt: number;
 };
@@ -44,7 +44,7 @@ export type UsageRecords = {
   subagentUsage: Iterable<SubagentUsageRow>;
   calls: Iterable<{
     agent: LegacyAgent;
-    apiProvider: "default" | "ollama-cloud" | null;
+    apiProvider: ApiProvider | null;
     model: string | null;
     conversationId: string | null;
     purpose: string;
@@ -155,8 +155,8 @@ function agentUsage(agent: LegacyAgent | null): AgentUsage {
 function providerFor(agent: LegacyAgent, apiProvider: string | null | undefined): UsageProvider {
   if (agent === "codex") return "openai";
   if (agent === "claude")
-    return apiProvider === "ollama-cloud"
-      ? "ollama-cloud"
+    return apiProvider === "ollama-cloud" || apiProvider === "fireworks"
+      ? apiProvider
       : apiProvider === null || apiProvider === undefined || apiProvider === "default"
         ? "default"
         : null;

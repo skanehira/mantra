@@ -2,15 +2,23 @@ import {
   agentNames,
   agentSchema,
   apiProviderNames,
+  apiProviderKeyMissingMessage,
   claudeModelList,
+  cloudDefaultModels,
   defaultModelLabel,
+  isCloudApiProvider,
   ollamaDefaultModel,
-  ollamaDefaultModelLabel,
   providerName,
   type AgentModels,
   type ApiProvider,
 } from "../../shared/agent";
 import type { DefaultAgentInput } from "../../shared/settings/default-agent";
+import {
+  cloudAvailable,
+  cloudModelFallback,
+  providerAvailabilityFailed,
+  providerNotices,
+} from "../components/settings/project-setting-values";
 import useSWR from "swr";
 import { useContext, useState, useSyncExternalStore } from "react";
 import {
@@ -168,7 +176,7 @@ export function SettingsPage({
     { shouldRetryOnError: false },
   );
   const modelListWanted =
-    aiModelsOpen || pendingCloud || (aiAgent === "claude" && aiProvider === "ollama-cloud");
+    aiModelsOpen || pendingCloud || (aiAgent === "claude" && isCloudApiProvider(aiProvider));
   const {
     data: aiModels,
     error: aiModelsError,
@@ -180,7 +188,7 @@ export function SettingsPage({
     ([, selectedAgent, selectedProvider]) =>
       settingsApi!.models(
         selectedAgent,
-        selectedProvider === "none" ? undefined : (selectedProvider as "default" | "ollama-cloud"),
+        selectedProvider === "none" ? undefined : (selectedProvider as ApiProvider),
       ),
     { shouldRetryOnError: false },
   );
@@ -232,16 +240,22 @@ export function SettingsPage({
             if ((saved.apiProvider ?? "default") === "default") return;
             return store.saveDefaultAgent({ ...saved, apiProvider: "default", model: null });
           }
-          if (saved.apiProvider === "ollama-cloud" && !pendingCloud) return;
-          if (!settingsApi) throw new Error("Ollama Cloud の利用可否を確認できませんでした。");
-          const cloud = await settingsApi.models("claude", "ollama-cloud").catch(() => null);
-          const available =
-            cloud?.apiProviders.find((entry) => entry.id === "ollama-cloud")?.available ?? false;
-          if (!cloud) throw new Error("Ollama Cloud の利用可否を確認できませんでした。");
-          if (!available)
-            throw new Error(
-              "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
-            );
+          if (saved.apiProvider === provider && !pendingCloud) return;
+          if (!settingsApi) throw new Error(providerAvailabilityFailed);
+          const cloud = await settingsApi.models("claude", provider).catch(() => null);
+          if (!cloud) throw new Error(providerAvailabilityFailed);
+          if (!cloudAvailable(cloud.apiProviders, provider))
+            throw new Error(apiProviderKeyMissingMessage[provider]);
+          if (provider === "fireworks") {
+            setPendingCloud(false);
+            setPendingCloudModels(null);
+            setCloudEmpty(false);
+            return store.saveDefaultAgent({
+              agent: "claude",
+              apiProvider: "fireworks",
+              model: cloudDefaultModels.fireworks,
+            });
+          }
           if (!cloud.models.some((model) => model.id === ollamaDefaultModel)) {
             if (cloud.models.length === 0) {
               setPendingCloud(false);
@@ -351,9 +365,6 @@ export function SettingsPage({
     };
   }
   const aiDefault = settings.defaultAgent;
-  const cloudAvailable =
-    aiAvailability?.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ===
-    true;
   const modelListPrefix = `${agentNames[aiDefault.agent]} のモデルの一覧を読めませんでした:`;
   const modelListError =
     aiModelsError instanceof Error && !(aiDefault.agent === "claude" && aiProvider === "default")
@@ -372,11 +383,10 @@ export function SettingsPage({
             ? [{ value: aiDefault.model, label: aiDefault.model }]
             : []),
       ];
-    if (aiProvider === "ollama-cloud") {
+    if (isCloudApiProvider(aiProvider)) {
       const source = pendingCloud && pendingCloudModels ? pendingCloudModels : aiModels;
       const list = source && !aiModelsError ? source.models : undefined;
-      const savedModel =
-        aiDefault.apiProvider === "ollama-cloud" ? (aiDefault.model ?? null) : null;
+      const savedModel = aiDefault.apiProvider === aiProvider ? (aiDefault.model ?? null) : null;
       if (list) {
         const options: ModelOption[] = list.map((model) => ({
           value: model.id,
@@ -390,10 +400,11 @@ export function SettingsPage({
           });
         return options;
       }
+      const fallbackModel = cloudModelFallback(aiProvider);
       const fallback: ModelOption[] = [
-        { value: ollamaDefaultModel, label: ollamaDefaultModelLabel },
+        { value: fallbackModel.id, label: fallbackModel.displayName },
       ];
-      if (savedModel !== null && savedModel !== ollamaDefaultModel)
+      if (savedModel !== null && savedModel !== fallbackModel.id)
         fallback.push({ value: savedModel, label: savedModel });
       return fallback;
     }
@@ -406,13 +417,7 @@ export function SettingsPage({
     typeof projectChoices === "string" || projectChoices.length === 0 || !projectSection;
   const applyAllAction = projectSection?.applyAllAction ?? "";
   const applyAllLabel = projectSection?.applyAllLabel ?? "";
-  const providerNotice = !aiAvailability
-    ? aiAvailabilityError
-      ? "Ollama Cloud の利用可否を確認できませんでした。"
-      : "Ollama Cloud の利用可否を確認しています…"
-    : !cloudAvailable
-      ? "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。"
-      : undefined;
+  const notices = providerNotices(aiAvailability?.apiProviders, aiAvailabilityError !== undefined);
   const aiGroup: Group = {
     heading: "AI の実行",
     description:
@@ -445,11 +450,11 @@ export function SettingsPage({
                 value: pendingCloud ? "ollama-cloud" : (aiDefault.apiProvider ?? "default"),
                 options: [
                   { value: "default", label: apiProviderNames.default },
-                  {
-                    value: "ollama-cloud",
-                    label: apiProviderNames["ollama-cloud"],
-                    disabled: !cloudAvailable,
-                  },
+                  ...(["ollama-cloud", "fireworks"] as const).map((id) => ({
+                    value: id,
+                    label: apiProviderNames[id],
+                    disabled: !cloudAvailable(aiAvailability?.apiProviders, id),
+                  })),
                 ],
                 onOpen: () => {
                   refreshAiAvailability();
@@ -465,8 +470,18 @@ export function SettingsPage({
                 value: providerName("codex", null),
                 editable: false,
               },
-        ...(aiDefault.agent === "claude" && providerNotice
-          ? { content: <p className="text-wait">{providerNotice}</p> }
+        ...(aiDefault.agent === "claude" && notices.length > 0
+          ? {
+              content: (
+                <>
+                  {notices.map((notice) => (
+                    <p key={notice} className="text-wait">
+                      {notice}
+                    </p>
+                  ))}
+                </>
+              ),
+            }
           : {}),
       },
       {

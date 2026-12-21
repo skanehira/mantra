@@ -3,10 +3,11 @@ import { z } from "zod";
 export const agentSchema = z.enum(["claude", "codex"]);
 export const fixedAgentSchema = agentSchema;
 export const legacyAgentSchema = z.enum(["claude", "codex", "dsh"]);
-export const apiProviderSchema = z.enum(["default", "ollama-cloud"]);
+export const apiProviderSchema = z.enum(["default", "ollama-cloud", "fireworks"]);
 export const legacyApiProviderSchema = z.enum([
   "default",
   "ollama-cloud",
+  "fireworks",
   "spark",
   "deepseek-cloud",
 ]);
@@ -16,6 +17,7 @@ export type FixedAgent = Agent;
 export type LegacyAgent = z.infer<typeof legacyAgentSchema>;
 export type ApiProvider = z.infer<typeof apiProviderSchema>;
 export type LegacyApiProvider = z.infer<typeof legacyApiProviderSchema>;
+export type CloudApiProvider = Exclude<ApiProvider, "default">;
 
 export const agentNames: Record<Agent, string> = {
   claude: "Claude Code",
@@ -28,10 +30,32 @@ export const legacyAgentNames: Record<LegacyAgent, string> = {
 export const apiProviderNames: Record<ApiProvider, string> = {
   default: "デフォルト",
   "ollama-cloud": "Ollama Cloud",
+  fireworks: "Fireworks",
 };
 
 export const ollamaDefaultModel = "deepseek-v4.1-flash:1214";
 export const ollamaDefaultModelLabel = `${ollamaDefaultModel} (既定)`;
+export const fireworksDefaultModel = "deepseek-v4p1-flash-1214-ultrafast";
+export const fireworksDefaultModelLabel = `${fireworksDefaultModel} (既定)`;
+export const cloudDefaultModels: Record<CloudApiProvider, string> = {
+  "ollama-cloud": ollamaDefaultModel,
+  fireworks: fireworksDefaultModel,
+};
+const cloudDefaultModelLabels: Record<CloudApiProvider, string> = {
+  "ollama-cloud": ollamaDefaultModelLabel,
+  fireworks: fireworksDefaultModelLabel,
+};
+export const apiProviderKeyMissingMessage: Record<CloudApiProvider, string> = {
+  "ollama-cloud":
+    "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+  fireworks: "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+};
+
+export function isCloudApiProvider(
+  apiProvider: ApiProvider | null | undefined,
+): apiProvider is CloudApiProvider {
+  return apiProvider === "ollama-cloud" || apiProvider === "fireworks";
+}
 export const modelIdSchema = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
 export const claudeDefaultModelLabel = "Claude Code の既定";
 export const codexDefaultModelLabel = "Codex の既定";
@@ -53,13 +77,14 @@ export function defaultModelFor(
   agent: Agent,
   apiProvider: ApiProvider | null | undefined,
 ): string | null {
-  return effectiveApiProvider(agent, apiProvider) === "ollama-cloud" ? ollamaDefaultModel : null;
+  const provider = effectiveApiProvider(agent, apiProvider);
+  return isCloudApiProvider(provider) ? cloudDefaultModels[provider] : null;
 }
 
 export function defaultModelLabel(agent: Agent, apiProvider: ApiProvider | null | undefined) {
   if (agent === "codex") return codexDefaultModelLabel;
-  return (apiProvider ?? "default") === "ollama-cloud"
-    ? ollamaDefaultModelLabel
+  return isCloudApiProvider(apiProvider)
+    ? cloudDefaultModelLabels[apiProvider]
     : claudeDefaultModelLabel;
 }
 
@@ -68,6 +93,7 @@ export const agentRevisionSchema = z.number().int().nonnegative();
 const legacyProviderLabels: Record<LegacyApiProvider, string> = {
   default: "デフォルト",
   "ollama-cloud": "Ollama Cloud",
+  fireworks: "Fireworks",
   spark: "DGX Spark",
   "deepseek-cloud": "DeepSeek Cloud",
 };
@@ -189,7 +215,7 @@ export function selectedModelFor(
   apiProvider: ApiProvider | null,
   model: string | null,
 ): string | null {
-  return agent === "claude" && apiProvider === "ollama-cloud" ? model : null;
+  return agent === "claude" && isCloudApiProvider(apiProvider) ? model : null;
 }
 
 export function defaultAgentFromProjects(agents: readonly (LegacyAgent | null)[]): Agent {

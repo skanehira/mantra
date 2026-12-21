@@ -1,4 +1,4 @@
-import { agentNames, type ApiProvider } from "../../../../shared/agent";
+import { agentNames, isCloudApiProvider, type ApiProvider } from "../../../../shared/agent";
 import { SubagentUsageRecorder } from "./record-subagent-usage";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
@@ -1815,14 +1815,14 @@ export class ConversationRuntime {
         end: output,
         context,
         initialModel: execution.initialModel,
-        cloud: execution.apiProvider === "ollama-cloud",
+        cloud: isCloudApiProvider(execution.apiProvider),
         effort: execution.effort,
       });
-      void this.usageQuery.afterTurn(
-        usageProvider(execution.agent, execution.apiProvider),
-        execution.session,
-        (message, error) => this.options.warn?.({ conversationId: id }, message, error),
-      );
+      const provider = usageProvider(execution.agent, execution.apiProvider);
+      if (provider !== null)
+        void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
+          this.options.warn?.({ conversationId: id }, message, error),
+        );
       this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)
