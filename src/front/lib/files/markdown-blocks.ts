@@ -105,20 +105,29 @@ export function blockLayout({ quotes, lists, marked }: BlockLine): BlockLayout {
   };
 }
 
+export const MARK_CURSOR_CLASS = "cm-file-mark-cursor";
+
 export class Marker extends WidgetType {
   readonly label: string;
+  readonly cursor: boolean;
 
-  constructor(label: string) {
+  constructor(label: string, cursor: boolean) {
     super();
     this.label = label;
+    this.cursor = cursor;
   }
   eq(other: Marker): boolean {
-    return other.label === this.label;
+    return other.label === this.label && other.cursor === this.cursor;
   }
   toDOM(): HTMLElement {
     const span = document.createElement("span");
     span.className = "cm-file-marker";
-    span.textContent = this.label;
+    if (this.cursor) {
+      const text = document.createElement("span");
+      text.className = MARK_CURSOR_CLASS;
+      text.textContent = this.label;
+      span.append(text);
+    } else span.textContent = this.label;
     return span;
   }
 }
@@ -158,6 +167,7 @@ export function blockRanges(
   lineLayers: QuotedRules,
   codeLines: ReadonlyMap<number, CodeLineInfo> | undefined,
   window?: { from: number; to: number },
+  cursor?: number,
 ): { ranges: Range<Decoration>[]; decorated: Set<number> } {
   const states = new Map<number, LineState>();
   const state = (number: number) => {
@@ -243,7 +253,7 @@ export function blockRanges(
       contentStart = Math.max(from, info.sourceStart);
     else contentStart = skipSpaces(doc, start, to, innermost?.column ?? 0);
     if (contentStart > from) {
-      const widget = layout.label === null ? undefined : new Marker(layout.label);
+      const widget = layout.label === null ? undefined : new Marker(layout.label, from === cursor);
       ranges.push(Decoration.replace({ widget }).range(from, contentStart));
     }
     const layers: Layer[] = layout.bars.map((bar) => ({

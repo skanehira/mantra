@@ -6,7 +6,8 @@ import { EditorView } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
-import { CONCEALED_CURSOR, CURSOR_LETTER } from "./theme";
+import { CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
+import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import type { ColumnDef, LineInfo } from "./line";
 
@@ -1513,6 +1514,173 @@ describe("（US-024）隠した記号とカーソル", () => {
     return mounted.view;
   };
 
+  const shownLine = (view: EditorView, index: number) =>
+    view.contentDOM.querySelectorAll(".cm-line")[index]?.textContent;
+
+  it("（US-077）Normal モードのカーソルがリンクの上にあると、そのリンクだけを角括弧と URL を含む原文で出し、カーソルがリンクを出ると整えた表示に戻る", () => {
+    const faq = "[よくある質問](https://example.com/faq)";
+    const row = `${link} と ${faq}`;
+    const { handle, view } = mount({ lines: [md(row)] });
+    act(() => handle.jumpTo(0, { column: 3 }));
+
+    expect(shownLine(view, 0)).toBe(`${link} と よくある質問`);
+
+    act(() => handle.jumpTo(0, { column: row.indexOf("と") }));
+
+    expect(shownLine(view, 0)).toBe("操作ガイド と よくある質問");
+  });
+
+  it.each([
+    {
+      name: "山括弧のリンク",
+      row: "前 <https://example.com/faq> 後",
+      column: 3,
+      shown: "前 <https://example.com/faq> 後",
+    },
+    {
+      name: "リンク名に画像の記法を含むリンク",
+      row: "前 [![図](a.png)](https://example.com/b) 後",
+      column: 3,
+      shown: "前 [![図](a.png)](https://example.com/b) 後",
+    },
+  ])(
+    "（US-077）カーソルを $name の上に置くと、リンクの記法だけを原文で出す",
+    ({ row, column, shown }) => {
+      const view = start([row], 0, column);
+
+      expect([caret(view).column, shownLine(view, 0)]).toEqual([column, shown]);
+    },
+  );
+
+  it("（US-077）表のセルの中のリンクを原文で出しても、列の幅は整えた表示の文字で測ったまま変えない", () => {
+    const row = `| 予約の変更 | ${link} |`;
+    const { handle, view } = mount({ lines: ["| 手順 | 参照 |", "| --- | --- |", row].map(md) });
+    const widths = () =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+        cell.style.getPropertyValue("--cell-width"),
+      );
+    const before = widths();
+
+    act(() => handle.jumpTo(2, { column: row.indexOf("操") }));
+
+    expect([widths(), shownLine(view, 2)]).toEqual([before, `予約の変更${link}`]);
+  });
+
+  it("（US-077）マウスのボタンを押しているあいだはカーソルの下のリンクの表示を押す前のまま保ち、離すとカーソルの位置で決め直す", () => {
+    const faq = "[よくある質問](https://example.com/faq)";
+    const row = `${link} と ${faq}`;
+    const view = start([row], 0, 3);
+    const pressed = view.state.doc.line(1).from + row.indexOf("よ") + 1;
+    vi.spyOn(view, "posAndSideAtCoords").mockReturnValue({ pos: pressed, assoc: 1 });
+
+    fireEvent.mouseDown(view.contentDOM, { button: 0, detail: 1, clientX: 1, clientY: 1 });
+
+    expect([view.state.selection.main.head, shownLine(view, 0)]).toEqual([
+      pressed,
+      `${link} と よくある質問`,
+    ]);
+
+    fireEvent.mouseUp(window, { button: 0, detail: 1 });
+
+    expect(shownLine(view, 0)).toBe(`操作ガイド と ${faq}`);
+  });
+
+  it("（US-077）ビジュアルモードでリンクの上を選んだままマウスのボタンを押すと、押しているあいだはリンクを原文に保たず整えた表示に戻す", () => {
+    const view = start(["前の行", `${link} です`], 1, 4);
+    press(view, ["v"]);
+    vi.spyOn(view, "posAndSideAtCoords").mockReturnValue({ pos: 1, assoc: 1 });
+
+    fireEvent.mouseDown(view.contentDOM, { button: 0, detail: 1, clientX: 1, clientY: 1 });
+
+    expect(shownLine(view, 1)).toBe("操作ガイド です");
+  });
+
+  it("（US-077）置けない行から元のリンクの行へ置き直すときは、移動を始めたときの表示で寄せ、原文のリンクの角括弧に置く", () => {
+    const { handle, view } = mount({
+      lines: [md(`${link} です`), { kind: "speaker", text: "AI" }],
+    });
+    act(() => handle.jumpTo(0, { column: 3 }));
+
+    act(() =>
+      view.dispatch({
+        selection: EditorSelection.single(view.state.doc.line(2).from),
+        userEvent: "select.pointer",
+      }),
+    );
+
+    expect(caret(view)).toEqual({ line: 0, column: 0 });
+  });
+
+  it("（US-024）リンクの外から l でリンク名に着くとリンクを原文で出し、続く h で角括弧に止まる", () => {
+    const view = start([`前の${link}`], 0, 1);
+
+    press(view, ["l"]);
+
+    expect([caret(view), shownLine(view, 0)]).toEqual([{ line: 0, column: 3 }, `前の${link}`]);
+
+    press(view, ["h"]);
+
+    expect(caret(view)).toEqual({ line: 0, column: 2 });
+  });
+
+  it("（US-077）G で行の頭がリンクの行へ移ると、移る前の表示で最初の見えている文字に置く", () => {
+    const view = start(["前の行", `${link} です`], 0, 1);
+
+    press(view, ["G"]);
+
+    expect(caret(view)).toEqual({ line: 1, column: 1 });
+  });
+
+  it("（US-024）タイトルの無いリンクのリンク名から f( で丸括弧へ移り yi( を押すと、URL だけを写す", () => {
+    const view = start([`前の${link}`], 0, 4);
+
+    press(view, ["f", "(", "y", "i", "("]);
+
+    expect(Vim.getVimGlobalState_().registerController.getRegister('"').toString()).toBe(
+      "https://example.com/guide",
+    );
+  });
+
+  it.each([
+    {
+      name: "vi( で URL を選んで y で抜ける",
+      from: 4,
+      keys: ["f", "(", "v", "i", "(", "y"],
+      to: 10,
+    },
+    {
+      name: "リンク名の最後の文字から v l で ] まで選んで Esc で抜ける",
+      from: 7,
+      keys: ["v", "l", "Escape"],
+      to: 8,
+    },
+  ])(
+    "（US-077）$name と、カーソルを見えている文字へ寄せずに残し、リンクを原文で出す",
+    ({ from, keys, to }) => {
+      const view = start([`前の${link}`], 0, from);
+
+      press(view, keys);
+
+      expect([caret(view), shownLine(view, 0)]).toEqual([{ line: 0, column: to }, `前の${link}`]);
+    },
+  );
+
+  it.each([
+    { name: "整えたリンクの隠した URL を押すと、リンク名の最後の文字へ寄せる", from: 0, to: 7 },
+    { name: "原文のリンクの URL を押すと、押した文字に置く", from: 4, to: 15 },
+  ])("（US-077）クリックの行き先は押した時点の表示で決め、$name", ({ from, to }) => {
+    const view = start([`前の${link}`], 0, from);
+
+    act(() =>
+      view.dispatch({
+        selection: EditorSelection.single(view.state.doc.line(1).from + 15),
+        userEvent: "select.pointer",
+      }),
+    );
+
+    expect(caret(view)).toEqual({ line: 0, column: to });
+  });
+
   it.each([
     { name: "l は隠した ** を飛ばす", rows: ["前の**太字**です"], from: 1, keys: "l", to: 4 },
     {
@@ -1692,18 +1860,27 @@ describe("（US-024）隠した記号とカーソル", () => {
       : null;
 
   it.each([
-    { name: "箇条書きの印の上では印の文字", rows: ["- 項目"], line: 0, column: 0, letter: "•" },
-    {
-      name: "見えている文字の上ではソースの文字",
-      rows: ["- 項目"],
-      line: 0,
-      column: 2,
-      letter: null,
-    },
-  ])("Normal モードのブロックカーソルは、$name を出す", ({ rows, line, column, letter }) => {
-    const view = start(rows, line, column);
+    { name: "箇条書きの印", row: "- 項目", column: 0, mark: "•" },
+    { name: "画像の印", row: "前 ![図](a.png)", column: 2, mark: "[画像: 図]" },
+  ])(
+    "（US-077）Normal モードのカーソルが $name の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない",
+    ({ row, column, mark }) => {
+      const view = start([row], 0, column);
 
-    expect(blockLetter(view)).toBe(letter);
+      expect([
+        [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
+          (node) => node.textContent,
+        ),
+        view.scrollDOM.classList.contains(MARK_CURSOR),
+        blockLetter(view),
+      ]).toEqual([[mark], true, null]);
+    },
+  );
+
+  it("Normal モードのブロックカーソルは、見えている文字の上ではソースの文字を出す", () => {
+    const view = start(["- 項目"], 0, 2);
+
+    expect(blockLetter(view)).toBe(null);
   });
 
   it("表の区切りの行でビジュアルモードに入るとソースの文字をブロックに出し、抜けると空白の 1 マスに戻す", () => {
@@ -1726,18 +1903,21 @@ describe("（US-024）隠した記号とカーソル", () => {
     expect(caret(view)).toEqual({ line: 0, column: 1 });
   });
 
-  it("検索の一致がリンクの URL にあると、リンク名の最後の文字に置き、n で次の一致へ進む", () => {
+  it("検索の一致がリンクの URL にあると、URL の一致した文字に置いてリンクを原文で出し、n で次の一致へ進む", () => {
     const view = start(["前", `${link} と ${link}`], 0, 0);
     press(view, ["/"]);
     const input = view.dom.querySelector<HTMLInputElement>(".cm-vim-panel input")!;
     fireEvent.input(input, { target: { value: "example" } });
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
 
-    expect(caret(view)).toEqual({ line: 1, column: 5 });
+    expect([caret(view), shownLine(view, 1)]).toEqual([
+      { line: 1, column: 16 },
+      `${link} と 操作ガイド`,
+    ]);
 
     press(view, ["n"]);
 
-    expect(caret(view)).toEqual({ line: 1, column: 42 });
+    expect(caret(view)).toEqual({ line: 1, column: 53 });
   });
 
   it.each([

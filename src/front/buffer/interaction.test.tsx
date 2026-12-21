@@ -2964,7 +2964,7 @@ describe("本文の Web リンク", () => {
     "markdown-file",
     "project-markdown-file",
   ])(
-    "（US-077）%s では Normal モードのカーソルの行でもリンク名だけを出し、go で開き、回数が付いても一つだけ開く",
+    "（US-077）%s では Normal モードのカーソルの下のリンクを原文で出し、リンク名と URL のどちらの go でも開き、括弧では開かず、回数が付いても一つだけ開く",
     async (name) => {
       const openLink = vi.fn();
       const file = name.endsWith("markdown-file");
@@ -2978,13 +2978,43 @@ describe("本文の Web リンク", () => {
         within(view.contentDOM)
           .getAllByRole("link")
           .map((node) => node.textContent),
-      ).toEqual(["操作ガイド"]);
+      ).toEqual(["操作ガイド", url]);
       await act(async () => {
         for (const token of "gol3go7lgovgo") key(view, token);
       });
-      expect(openLink.mock.calls).toEqual([[url], [url], [url]]);
+      expect(openLink.mock.calls).toEqual([[url], [url]]);
     },
   );
+
+  it("（US-077）:<数> で行の頭がリンクの行へ移ると、移る前の表示で最初の見えている文字に置く", async () => {
+    const controller = new BufferController({ url: "/conversations/c1" });
+    const { views } = mount(controller, [{ ...answer, text: "前の行" }, answer], {
+      view: "conversation",
+    });
+
+    await act(() => controller.command(":2"));
+
+    const view = views[1];
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(2).from + 1);
+  });
+
+  it("（US-077）保存した位置がリンクの URL の中なら、見えている文字へ寄せずにその桁に置き、リンクを原文で出す", () => {
+    const row = `前の${text}`;
+    const controller = new BufferController({ url: "/conversations/c1" });
+    controller.positions.setPosition("/conversations/c1:main:conversation", {
+      line: 0,
+      column: 15,
+      topLine: 0,
+    });
+
+    const { views } = mount(controller, [{ ...answer, text: row }], { view: "conversation" });
+
+    const view = views[1];
+    expect([
+      view.state.selection.main.head,
+      view.contentDOM.querySelector(".cm-line")?.textContent,
+    ]).toEqual([15, row]);
+  });
 
   it("（US-077）あなたの本文は原文を保ち、折りたたみの直後でも送った URL だけを開く。画像、コード、ツールの出力と相対パスは開かない", () => {
     const openLink = vi.fn();
@@ -3044,6 +3074,38 @@ describe("本文の Web リンク", () => {
       click({ detail: 2 });
       fireEvent.doubleClick(link(), { detail: 2 });
     });
+    expect({ links: openLink.mock.calls, rows: navigate.mock.calls }).toEqual({
+      links: [[url]],
+      rows: [],
+    });
+  });
+
+  it("（US-024）1 回目のクリックでリンクが原文に替わり、ダブルクリックの 2 回目がリンクの外に届いても、リンクを一つだけ開いて行の操作をしない", async () => {
+    const openLink = vi.fn();
+    const navigate = vi.fn();
+    const { views } = mount(
+      new BufferController({ openLink, navigate }),
+      [{ ...answer, text: `前の${text}`, target: { url: "/row" } }],
+      { view: "conversation" },
+    );
+    const view = views[1];
+    vi.spyOn(view, "posAndSideAtCoords").mockReturnValue({ pos: 4, assoc: 1 });
+    const label = within(view.contentDOM).getByRole("link");
+    const line = () => view.contentDOM.querySelector(".cm-line")!;
+
+    await act(async () => {
+      fireEvent.mouseDown(label, { detail: 1, button: 0 });
+      fireEvent.mouseUp(label, { detail: 1, button: 0 });
+      fireEvent.click(label, { detail: 1, button: 0 });
+    });
+    expect(line().textContent).toBe(`前の${text}`);
+    await act(async () => {
+      fireEvent.mouseDown(line(), { detail: 2, button: 0 });
+      fireEvent.mouseUp(line(), { detail: 2, button: 0 });
+      fireEvent.click(line(), { detail: 2, button: 0 });
+      fireEvent.doubleClick(line(), { detail: 2 });
+    });
+
     expect({ links: openLink.mock.calls, rows: navigate.mock.calls }).toEqual({
       links: [[url]],
       rows: [],

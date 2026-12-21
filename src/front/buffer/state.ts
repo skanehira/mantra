@@ -3,6 +3,7 @@ import {
   changeFolds,
   revealReply,
   confirmReply,
+  cursorLink,
   foldField,
   lineConcealed,
 } from "../lib/files/markdown-decorations";
@@ -209,6 +210,12 @@ function linesOf(tr: Transaction): LineInfo[] {
 }
 
 export const restoreFoldPosition = Annotation.define<boolean>();
+export const keepLinkColumn = Annotation.define<boolean>();
+
+function startLink(tr: Transaction) {
+  const link = cursorLink(tr.startState);
+  return link && { from: tr.changes.mapPos(link.from, 1), to: tr.changes.mapPos(link.to, -1) };
+}
 
 export type SearchMatch = { position: number; query: RegExp };
 const originalMatch = Annotation.define<SearchMatch>();
@@ -334,7 +341,8 @@ export function bufferCursorFilter(
     if (!tr.selection || (vim?.visualMode && !leaving)) return tr;
     const row = tr.newDoc.line(line + 1);
     const offset = selection.main.head - row.from;
-    const concealed = lineConcealed(tr.state, line);
+    const keep = !!match || leaving || tr.annotation(keepLinkColumn) === true;
+    const concealed = lineConcealed(tr.state, line, keep ? cursorLink(tr.state) : startLink(tr));
     const cursor = concealed.length
       ? stopAt(visibleStops(row.text, concealed), offset)
       : offset >= row.length
@@ -353,7 +361,7 @@ export function bufferCursorFilter(
   const previous = tr.startState.doc.lineAt(tr.startState.selection.main.head).number - 1;
   const resolved = placeCursor(lines, previous, line);
   const row = tr.newDoc.line(resolved + 1);
-  const concealed = lineConcealed(tr.state, resolved);
+  const concealed = lineConcealed(tr.state, resolved, startLink(tr));
   const cursor = concealed.length ? stopAt(visibleStops(row.text, concealed), 0) : 0;
   const annotated = tr.annotation(bufferChangeAnnotation) === true;
   return {
