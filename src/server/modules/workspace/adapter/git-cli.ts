@@ -11,11 +11,8 @@ import {
 import { isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
 import { parseDiffFiles } from "./diff-files";
 import type { ClosingGitSummary, LifecycleDependencies } from "../../conversation/domain/lifecycle";
-import {
-  limitClosingItems,
-  parseClosingCount,
-  parseUncommittedPaths,
-} from "../../conversation/domain/closing-summary";
+import { limitClosingItems, parseClosingCount } from "../../conversation/domain/closing-summary";
+import { parseUncommittedPaths } from "../../../../shared/conversation/uncommitted-paths";
 
 import { runCommand, type CommandOptions, type CommandResult } from "../../../../shared/command";
 import { readFileSync } from "node:fs";
