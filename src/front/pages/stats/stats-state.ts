@@ -7,7 +7,7 @@ export type StatsConditions = {
   project: string | null;
 };
 export type StatsState = {
-  kind: "loading" | "shown" | "empty" | "failed" | "reloading";
+  kind: "loading" | "shown" | "empty" | "failed" | "reloading" | "aggregating";
   issued: number;
   conditions: StatsConditions;
   data: StatsResponse | null;
@@ -18,7 +18,8 @@ export type StatsEvent =
   | { type: "reopen" }
   | { type: "send"; reason: "change"; conditions: StatsConditions }
   | { type: "send"; reason: "reload" }
-  | { type: "response"; request: number; data: StatsResponse }
+  | { type: "send"; reason: "aggregate" }
+  | { type: "response"; request: number; data: StatsResponse | null }
   | { type: "failure"; request: number }
   | { type: "leave" }
   | { type: "close" }
@@ -29,6 +30,7 @@ export type StatsEvent =
   | { type: "deleted" };
 export type StatsEffect =
   | { type: "request"; request: number; conditions: StatsConditions }
+  | { type: "aggregate"; request: number }
   | { type: "replaceUrl"; conditions: StatsConditions };
 
 export const defaultStatsConditions: StatsConditions = {
@@ -43,41 +45,75 @@ export function initialStatsState(conditions: StatsConditions): StatsState {
 }
 
 const waiting = (state: StatsState) => state.kind === "loading" || state.kind === "reloading";
+const busy = (state: StatsState) => waiting(state) || state.kind === "aggregating";
+const keepsData = (state: StatsState) =>
+  state.kind === "shown" || state.kind === "reloading" || state.kind === "aggregating";
 
 export function statsTransition(
   state: StatsState,
   event: StatsEvent,
 ): { state: StatsState; effects: StatsEffect[] } {
   const stay = { state, effects: [] };
-  const send = (conditions: StatsConditions, before: StatsEffect[] = []) => {
-    const request = state.issued + 1;
-    return {
-      state: {
-        kind: waiting(state) ? state.kind : ("reloading" as const),
-        issued: request,
-        conditions,
-        data: state.kind === "failed" || state.kind === "empty" ? null : state.data,
-      },
-      effects: [...before, { type: "request" as const, request, conditions }],
-    };
-  };
+  const request = state.issued + 1;
   switch (event.type) {
     case "open":
-    case "back": {
-      const request = state.issued + 1;
+    case "back":
       return {
         state: { kind: "loading", issued: request, conditions: event.conditions, data: null },
         effects: [{ type: "request", request, conditions: event.conditions }],
       };
-    }
     case "reopen":
-      return waiting(state) ? stay : send(state.conditions);
-    case "send":
-      return event.reason === "reload"
-        ? send(state.conditions)
-        : send(event.conditions, [{ type: "replaceUrl", conditions: event.conditions }]);
-    case "response":
-      if (!waiting(state) || event.request !== state.issued) return stay;
+      if (busy(state)) return stay;
+      return {
+        state: {
+          kind: "reloading",
+          issued: request,
+          conditions: state.conditions,
+          data: state.kind === "shown" ? state.data : null,
+        },
+        effects: [{ type: "request", request, conditions: state.conditions }],
+      };
+    case "send": {
+      if (event.reason === "aggregate")
+        return {
+          state: {
+            kind: "aggregating",
+            issued: request,
+            conditions: state.conditions,
+            data: keepsData(state) ? state.data : null,
+          },
+          effects: [{ type: "aggregate", request }],
+        };
+      const conditions = event.reason === "change" ? event.conditions : state.conditions;
+      const effects: StatsEffect[] = [
+        ...(event.reason === "change" ? [{ type: "replaceUrl" as const, conditions }] : []),
+        { type: "request", request, conditions },
+      ];
+      return {
+        state: {
+          kind: state.kind === "loading" ? "loading" : "reloading",
+          issued: request,
+          conditions,
+          data: keepsData(state) ? state.data : null,
+        },
+        effects,
+      };
+    }
+    case "response": {
+      if (!busy(state) || event.request !== state.issued) return stay;
+      if (state.kind === "aggregating") {
+        const next = state.issued + 1;
+        return {
+          state: {
+            kind: "reloading",
+            issued: next,
+            conditions: state.conditions,
+            data: state.data,
+          },
+          effects: [{ type: "request", request: next, conditions: state.conditions }],
+        };
+      }
+      if (event.data === null) return stay;
       return {
         state: {
           ...state,
@@ -86,8 +122,9 @@ export function statsTransition(
         },
         effects: [],
       };
+    }
     case "failure":
-      if (!waiting(state) || event.request !== state.issued) return stay;
+      if (!busy(state) || event.request !== state.issued) return stay;
       return { state: { ...state, kind: "failed", data: null }, effects: [] };
     case "leave":
       return { state: { ...state, issued: state.issued + 1 }, effects: [] };
