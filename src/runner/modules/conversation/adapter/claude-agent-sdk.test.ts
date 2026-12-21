@@ -1582,6 +1582,35 @@ it("Claude の会話の開始時に目標ごとの計画の書き方が届き、
   }
 });
 
+it("アプリのツールの入力の JSON Schema は、Fireworks が受け付けないタプル形式の items を使わない", async () => {
+  const f = await claudeRunner();
+  try {
+    (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "chat",
+        title: "スキーマ",
+        cwd: f.home,
+        message: "作業を始める",
+      })
+    )._unsafeUnwrap();
+    const server = f.options()?.mcpServers?.mantra;
+    if (server?.type !== "sdk") throw new Error("アプリの MCP サーバーがありません。");
+    const { tools } = await connectTools(server);
+    const ops = tools.find(({ name }) => name === "timeline_tasks")?.inputSchema.properties.ops as {
+      items?: { properties?: Record<string, unknown> };
+    };
+    expect(ops?.items?.properties?.done).toEqual({
+      minItems: 2,
+      maxItems: 2,
+      type: "array",
+      items: { type: "number" },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 it("Claude の再開時に目標ごとの計画の書き方が届き、最初の送信でも履歴の調べ方を伝える", async () => {
   const f = await claudeRunner();
   try {
@@ -2010,6 +2039,7 @@ it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数
     ANTHROPIC_AUTH_TOKEN: "ollama-secret",
     ANTHROPIC_API_KEY: "",
     CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
     ANTHROPIC_DEFAULT_OPUS_MODEL: "deepseek-v4.1-flash:1214",
     ANTHROPIC_DEFAULT_SONNET_MODEL: "deepseek-v4.1-flash:1214",
     ANTHROPIC_DEFAULT_HAIKU_MODEL: "deepseek-v4.1-flash:1214",
@@ -2588,6 +2618,7 @@ describe("Fireworks", () => {
       ANTHROPIC_AUTH_TOKEN: "fw-secret",
       ANTHROPIC_API_KEY: "",
       CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+      CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
       ANTHROPIC_DEFAULT_OPUS_MODEL: model,
       ANTHROPIC_DEFAULT_SONNET_MODEL: model,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
@@ -2854,6 +2885,60 @@ describe("Fireworks", () => {
     const auth =
       "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。";
     expect(failures).toEqual([{ error: auth }, { errorDetail: auth }]);
+  });
+
+  it("（US-097）Fireworks の会話では、Claude Code が作る API エラーの合成メッセージを流さず、Fireworks の文のエラーとして扱う", async () => {
+    const output = new AsyncQueue<unknown>();
+    const sdk = new ClaudeAgentSdk(
+      {
+        query: () => ({
+          [Symbol.asyncIterator]: () => output[Symbol.asyncIterator](),
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          close: () => output.close(),
+        }),
+        forkSession: async () => ({ sessionId: "fork" }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      { fireworks: new Fireworks({ apiKey: () => "fw-secret" }), environment: () => ({}) },
+    );
+    const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
+    output.push({
+      type: "assistant",
+      error: "unknown",
+      is_api_error_message: true,
+      message: {
+        id: "m",
+        model: "<synthetic>",
+        content: [{ type: "text", text: "API Error: 401 unauthorized fw-secret" }],
+      },
+    });
+    output.push({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      result: "API Error: 401 unauthorized fw-secret",
+      terminal_reason: "api_error",
+      api_error_status: 401,
+    });
+    output.close();
+    const texts: string[] = [];
+    const errors: string[] = [];
+    let detail: string | undefined;
+    for await (const value of session.output) {
+      if (value.kind === "assistant_text") texts.push(value.text);
+      if (value.kind === "assistant_error") errors.push(value.error);
+      if (value.kind === "turn_end") detail = value.errorDetail;
+    }
+    const auth =
+      "Fireworks の認証に失敗しました。ランナーの FIREWORKS_API_KEY を確認してください。";
+    expect(texts).toEqual([]);
+    expect(errors.at(-1)).toBe(auth);
+    expect(detail).toBe(auth);
+    expect(JSON.stringify({ texts, errors, detail })).not.toContain("fw-secret");
   });
 
   it("（US-097）Fireworks の単発生成の失敗は Fireworks の文で返し、上流の本文を残さない", async () => {
