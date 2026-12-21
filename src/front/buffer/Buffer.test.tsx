@@ -9,6 +9,9 @@ import { bufferField } from "./state";
 import { CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
 import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
+import { fullMotion } from "../components/working-line";
+import type { ConversationSession } from "../lib/conversation/session";
+import { workingSource } from "../lib/conversation/work-monitor";
 import type { ColumnDef, LineInfo } from "./line";
 
 function text(value: string, extra: Partial<LineInfo> = {}): LineInfo {
@@ -2764,5 +2767,47 @@ describe("折りたたみを含む発言の操作", () => {
     expect(
       [...view.contentDOM.querySelectorAll("button")].map((el) => el.getAttribute("aria-expanded")),
     ).toEqual(["true", "false"]);
+  });
+});
+
+describe("末尾の作業中の表示", () => {
+  function workingTarget() {
+    const snapshot = { data: { conversation: { runState: "working" } } };
+    const signals = { online: true, outputTokens: null, samples: [], heldRate: null };
+    const session = {
+      clock: { now: () => 0, schedule: () => () => {} },
+      subscribe: () => () => {},
+      snapshot: () => snapshot,
+      subscribeWorking: () => () => {},
+      workingSnapshot: () => signals,
+      eventRecords: () => [],
+    } as unknown as ConversationSession;
+    return { session, source: workingSource(session, fullMotion) };
+  }
+
+  it("followTail を渡さないバッファでも、最後に置ける行へスクロールに入れる要求があると、作業中の表示の下端まで画面に入れる", async () => {
+    const { view } = mount({ lines: [text("一"), text("二")], working: workingTarget() });
+    const host = view.contentDOM.querySelector<HTMLElement>(".cm-working")!;
+    const scroll = view.scrollDOM;
+    scroll.scrollTop = 0;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === host) return new DOMRect(0, 0, 0, 500);
+      if (this === scroll) return new DOMRect(0, 0, 0, 400);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    const range = EditorSelection.cursor(view.state.doc.length);
+    const handlers = view.state.facet(EditorView.scrollHandler);
+    act(() => {
+      for (const handler of handlers)
+        handler(view, range, { x: "nearest", y: "nearest", xMargin: 5, yMargin: 5 });
+    });
+    await nextFrame();
+    await nextFrame();
+    expect({ registered: handlers.length > 0, scrollTop: scroll.scrollTop }).toEqual({
+      registered: true,
+      scrollTop: 100,
+    });
   });
 });

@@ -20,6 +20,7 @@ import {
   Facet,
   findClusterBreak,
   type Extension,
+  type SelectionRange,
   type Text,
 } from "@codemirror/state";
 import {
@@ -272,16 +273,11 @@ function lastVisibleLine(state: EditorState) {
   return line;
 }
 
-export function revealTailAfterResize(view: EditorView): void {
+function revealTail(view: EditorView, head = view.state.selection.main.head): void {
   const { state } = view;
-  if (
-    !state.facet(tailFollowing) ||
-    isBusy(view) ||
-    state.doc.lineAt(state.selection.main.head).number - 1 !== lastVisibleLine(state)
-  )
-    return;
+  if (isBusy(view) || state.doc.lineAt(head).number - 1 !== lastVisibleLine(state)) return;
   view.requestMeasure({
-    key: revealTailAfterResize,
+    key: revealTail,
     read: (view) =>
       (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
       view.scrollDOM.getBoundingClientRect().bottom,
@@ -289,6 +285,16 @@ export function revealTailAfterResize(view: EditorView): void {
       if (overflow > 0) view.scrollDOM.scrollTop += overflow;
     },
   });
+}
+
+export function revealTailAfterResize(view: EditorView): void {
+  if (!view.state.facet(tailFollowing)) return;
+  revealTail(view);
+}
+
+function revealTailOnScroll(view: EditorView, range: SelectionRange): boolean {
+  revealTail(view, range.head);
+  return false;
 }
 
 function isBusy(view: EditorView): boolean {
@@ -690,7 +696,9 @@ export function Buffer({
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
-      ...(workingHost ? [workingDisplay(workingHost)] : []),
+      ...(workingHost
+        ? [workingDisplay(workingHost), EditorView.scrollHandler.of(revealTailOnScroll)]
+        : []),
       tailFollowing.of(config.followTail),
       EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "バッファ" }),
     ];
