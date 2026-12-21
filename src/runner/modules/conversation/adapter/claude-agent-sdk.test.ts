@@ -2605,6 +2605,23 @@ describe("Fireworks", () => {
     for (const session of sessions) session.close();
     expect(seen).toHaveLength(3);
     expect(seen[0]?.env).toBeUndefined();
+    expect(seen[0]?.systemPrompt).toEqual({
+      type: "preset",
+      preset: "claude_code",
+      append: "",
+    });
+    expect(seen[1]?.systemPrompt).toEqual({
+      type: "preset",
+      preset: "claude_code",
+      append: "",
+      snapshot: false,
+    });
+    expect(seen[2]?.systemPrompt).toEqual({
+      type: "preset",
+      preset: "claude_code",
+      append: "",
+      snapshot: false,
+    });
     expect(seen[1]?.env).toMatchObject({
       ANTHROPIC_BASE_URL: "https://ollama.com",
       ANTHROPIC_AUTH_TOKEN: "ollama-secret",
@@ -2626,6 +2643,54 @@ describe("Fireworks", () => {
       CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
       ENABLE_TOOL_SEARCH: "true",
     });
+  });
+
+  it("（US-097）Fireworks の再開では、プロンプトを毎回作らせ、履歴の調べ方を追加コンテキストに重ねない", async () => {
+    const seen: Options[] = [];
+    const sdk = new ClaudeAgentSdk(idleQuery(seen), undefined, undefined, undefined, {
+      fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+      environment: () => ({}),
+    });
+    const session = sdk.open(
+      openParams({
+        apiProvider: "fireworks",
+        model,
+        resume: true,
+        sessionId: "previous",
+        appendSystemPrompt: "追加の指示",
+        appTools: [
+          {
+            name: "history_read",
+            description: "履歴を読む",
+            input: {},
+            alwaysLoad: true,
+            handler: async () => ({ text: "{}", isError: false }),
+          },
+        ],
+      }),
+    );
+    session.close();
+    const options = seen[0];
+    expect(options?.systemPrompt).toEqual({
+      type: "preset",
+      preset: "claude_code",
+      append: "追加の指示",
+      snapshot: false,
+    });
+    const submit = options?.hooks?.UserPromptSubmit?.[0]?.hooks[0];
+    expect(
+      await submit?.(
+        {
+          hook_event_name: "UserPromptSubmit",
+          session_id: "previous",
+          transcript_path: "/transcript",
+          cwd: "/repo",
+          prompt: "続き",
+        },
+        undefined,
+        { signal: new AbortController().signal },
+      ),
+    ).toEqual({});
   });
 
   it.each([["title", "medium"]] as const)(

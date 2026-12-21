@@ -1021,6 +1021,8 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - 環境変数 `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡すと、この模擬サーバーに `claude-opus-4-8` への要求は届かなかった。
 - `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡しても、Claude Code は合成の assistant メッセージで「API Error: 400 …」の本文を出力した。このメッセージは `message.model` が `<synthetic>`、`is_api_error_message` が真である。
 - mantra はクラウドの実行でこのメッセージを会話に表示せず、失敗の文に置き換える。
+- セッションの記録の `prompt_snapshot` に、システムプロンプトとツールの定義が入っていた。再開した要求では、in-process の MCP サーバーが新しい `timeline_tasks` の `input_schema` を返しても、記録された古い定義が使われた。
+- `systemPrompt` に `snapshot: false` を渡すと、再開した要求でも、ライブの MCP サーバーが返す新しい定義と `append` の文を使った。
 - 検証日: 2026-12-21
 
 ### agent-sdk-resume-notice — verified (confidence 0.8)

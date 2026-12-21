@@ -396,7 +396,7 @@ export class ClaudeAgentSdk implements AgentPort {
     validateHistoryCalls(server);
     const harness = harnessOptions(params.harness);
     let resumeHistory =
-      params.resume && params.appTools.some(({ name }) => name === "history_read")
+      params.resume && !cloud && params.appTools.some(({ name }) => name === "history_read")
         ? historyInstructions
         : undefined;
     const timeline = params.appTools.some(({ name }) => isTimelineTool(name));
@@ -444,6 +444,7 @@ export class ClaudeAgentSdk implements AgentPort {
             type: "preset",
             preset: "claude_code",
             append: params.appendSystemPrompt,
+            ...(cloud ? { snapshot: false } : {}),
           },
           settings: {
             cleanupPeriodDays: 36500,

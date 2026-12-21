@@ -150,6 +150,8 @@ Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Co
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`、`ANTHROPIC_DEFAULT_SONNET_MODEL`、`ANTHROPIC_DEFAULT_HAIKU_MODEL`、`CLAUDE_CODE_SUBAGENT_MODEL` | 選んだモデル。子や補助呼び出しが Claude 用の別名を送らないようにする |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | `1`。[子のモデルの固定](https://code.claude.com/docs/en/sub-agents)を有効にし、子の定義や起動時のモデル指定よりも選択モデルを優先する |
 
+会話の `systemPrompt` には、Ollama Cloud と Fireworks のときだけ `snapshot: false` を渡す。Claude Code はセッションの `prompt_snapshot` に記録した古いツールの定義を使って再開することがある。`snapshot: false` を渡すと、再開した要求でも今のツールの定義を使い、追加の指示も届く (FEASIBILITY.md「Claude Code の Fireworks 用の接続設定」)。
+
 `OLLAMA_API_KEY` 自体は子の環境に複製しない。キーをコマンド引数、API 応答、DB、ログ、エラー、テスト証跡に書かない。個人の dsh 設定からキーを読み出さない。アプリの設定に秘密の入力欄は作らない。
 
 会話、再開、分岐後の実行、補完、単発生成のすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
