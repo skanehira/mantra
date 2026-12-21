@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { statsQuerySchema } from "../../../../shared/api/stats";
-import { getStats, type StatsDependencies } from "../usecase/get-stats";
+import { aggregateStatsNow, getStats, type StatsDependencies } from "../usecase/get-stats";
 
 const invalidMessage =
-  "統計の条件を読めません。まとめる単位・期間 (1・7・30・90 日)・会話の種類を選び直してください。";
+  "統計の条件を読めません。まとめる単位・期間 (1・7・30・90 日) を選び直してください。";
 const workspacesMessage = "ワークスペースは 1〜100 個を選んでください。";
 
 export function createStatsRoutes(deps: StatsDependencies) {
@@ -35,5 +35,11 @@ export function createStatsRoutes(deps: StatsDependencies) {
       }
       const result = getStats(deps, parsed.data);
       return result.isErr() ? c.json({ error: result.error }, 404) : c.json(result.value);
+    })
+    .post("/stats/aggregate", async (c) => {
+      const result = await aggregateStatsNow(deps);
+      return result.isErr()
+        ? c.json({ error: result.error }, result.error.code === "runner_unavailable" ? 503 : 500)
+        : c.json({});
     });
 }
