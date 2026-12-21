@@ -27,8 +27,7 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   await page.goto(`/conversations/${conversation.id}`);
   const main = page.getByRole("region", { name: /^会話: / });
   const buffer = main.getByRole("textbox", { name: "バッファ", exact: true });
-  await expect(buffer).toBeFocused();
-  await press("i");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "移行の手順を書いて");
   await expect(main.getByText("行を写す。", { exact: true })).toBeVisible();
 

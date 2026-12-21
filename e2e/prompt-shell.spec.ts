@@ -30,8 +30,6 @@ test("（US-098）PC の指示でコマンドの結果を確認し、挿入後�
     ).toBeFocused();
     await startInProjectDirectory(page, "shop-api");
     const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
     const prompt = page.getByRole("textbox", { name: "指示", exact: true });
     await expect(prompt).toBeFocused();
     await page.keyboard.type("この設定が使われる場所を調べて");

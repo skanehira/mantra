@@ -45,10 +45,13 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   const keyboard = page
     .getByRole("region", { name: /^会話:/ })
     .getByRole("textbox", { name: "バッファ" });
-  await expect(keyboard).toBeFocused();
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  let first = true;
   const send = async () => {
-    await page.keyboard.press("i");
-    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    if (!first) await page.keyboard.press("i");
+    first = false;
+    await expect(prompt).toBeFocused();
     await page.keyboard.insertText("会話の切り替えを試す");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Enter");
@@ -134,10 +137,13 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   const keyboard = page
     .getByRole("region", { name: /^会話:/ })
     .getByRole("textbox", { name: "バッファ" });
-  await expect(keyboard).toBeFocused();
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  let first = true;
   const send = async () => {
-    await page.keyboard.press("i");
-    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    if (!first) await page.keyboard.press("i");
+    first = false;
+    await expect(prompt).toBeFocused();
     await page.keyboard.insertText("会話の切り替えを試す");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Enter");

@@ -98,8 +98,6 @@ test("（US-096）設定の全体でエージェントを Codex にすると、�
     await startInProjectDirectory(page, "global-agent");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
     const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
     await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
     await page.keyboard.insertText("会話の切り替えを試す");
     await page.keyboard.press("Escape");
@@ -202,8 +200,6 @@ test("（US-097）プロジェクトで Ollama Cloud のモデルを個別に選
     await startInProjectDirectory(page, "project-cloud-a");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
     const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
     await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
     await page.keyboard.insertText("使用量を測る クラウド");
     await page.keyboard.press("Escape");
@@ -296,22 +292,20 @@ test("（US-095）PC の設定で利用量を見ると、同じ会話で変え�
   const { conversation } = (await created.json()) as { conversation: { id: string } };
   const url = `/conversations/${conversation.id}`;
   await page.goto(url);
-  const keyboard = page
-    .getByRole("region", { name: /^会話:/ })
-    .getByRole("textbox", { name: "バッファ" });
-  await expect(keyboard).toBeFocused();
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
   await capture(page, "会話を開いた初期表示");
   const replies: Record<string, number> = {};
-  const send = async (text: string, reply: string) => {
+  const send = async (text: string, reply: string, opened = false) => {
     replies[reply] = (replies[reply] ?? 0) + 1;
-    await page.keyboard.press("i");
-    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    if (!opened) await page.keyboard.press("i");
+    await expect(prompt).toBeFocused();
     await page.keyboard.insertText(text);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Enter");
     await expect(page.getByText(reply, { exact: true })).toHaveCount(replies[reply]!);
   };
-  await send("使用量を測る デフォルト", "デフォルトで動きました。");
+  await send("使用量を測る デフォルト", "デフォルトで動きました。", true);
   const switchTo = async (provider: string, model?: string) => {
     await page.keyboard.press("Space");
     await page.keyboard.press(",");

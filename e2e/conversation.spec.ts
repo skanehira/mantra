@@ -65,6 +65,9 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
     };
     await expect(page).toHaveURL(`/conversations/${conversation.id}`);
     await expect(starter.dialog).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Space");
     await page.keyboard.press("k");
     await expect(
@@ -102,10 +105,8 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
 
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await capture(page, "新しい会話を開いた状態");
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await capture(page, "新しい会話を開いた状態");
   await page.keyboard.type("予約 API を作って");
   await capture(page, "指示を入力した状態");
   await page.keyboard.press("Escape");
@@ -139,12 +140,9 @@ test("（US-046）指示をまだ送っていない会話でも、入力欄の�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await capture(page, "指示を送っていない新しい会話");
-  await page.keyboard.press("i");
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeFocused();
+  await capture(page, "指示を送っていない新しい会話");
   await page.keyboard.type("/dev");
   const candidates = page.getByLabel("補完の候補", { exact: true }).getByRole("option");
   await expect(candidates.locator("span:first-child")).toHaveText(["/dev-impl", "/dev-spec"]);
@@ -172,9 +170,6 @@ test("会話の入力欄に 3 行書き、3 行目で @ に続けてファイル
     ).toBeFocused();
     await startInProjectDirectory(page, "shop-api");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-    const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
     const prompt = page.getByRole("textbox", { name: "指示", exact: true });
     await expect(prompt).toBeFocused();
     await page.keyboard.type("一行目");
@@ -214,8 +209,6 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("テストを実行して、Issue #4201 の内容も確認して");
   await page.keyboard.press("Escape");
@@ -280,4 +273,48 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   await expect(group).toBeVisible();
   await expect(bash).toHaveCount(0);
   await capture(page, "ツールの実行のまとまりを畳み直した会話");
+});
+
+test("（US-024）入力欄を開いても左のツリーとほかのウィンドウの高さは変わらず、置いた先のウィンドウだけが縮む", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("更新の結果を表にまとめて");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  const conversation = page.getByRole("region", { name: /^会話: / });
+  await expect(
+    conversation.getByText("次の文では、失敗した場合の動作を説明します。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("作業中の状況")).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
+  const height = async (locator: ReturnType<typeof page.locator>) =>
+    (await locator.boundingBox())!.height;
+  const promptOuter = () =>
+    prompt.evaluate((element) => {
+      const frame = element.closest(".cm-editor")!.parentElement!.parentElement as HTMLElement;
+      const style = getComputedStyle(frame);
+      return (
+        frame.getBoundingClientRect().height +
+        parseFloat(style.marginTop) +
+        parseFloat(style.marginBottom)
+      );
+    });
+  const tree = page.locator("[data-tree-panel]");
+  const before = { main: await height(conversation), tree: await height(tree) };
+  await page.keyboard.press("i");
+  await expect(prompt).toBeFocused();
+  const promptHeight = await promptOuter();
+  const after = { main: await height(conversation), tree: await height(tree) };
+  expect(Math.abs(before.main - after.main - promptHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(before.tree - after.tree)).toBeLessThanOrEqual(1);
+  await capture(page, "入力欄を開いた画面");
 });

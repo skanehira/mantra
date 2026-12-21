@@ -79,7 +79,6 @@ test("（US-034）表示中でないワークスペースの会話が判断待�
   const conversationUrl = new URL(author.url());
   const id = conversationUrl.pathname.split("/").at(-1)!;
   await expect.poll(() => shown).toEqual(["conversation:" + id]);
-  await author.keyboard.press("i");
   await expect(author.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await author.keyboard.type(prompt);
   await author.keyboard.press("Escape");

@@ -14,8 +14,6 @@ test("（US-014）AI の発言に、ローカルの画像のファイルを絶�
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("撮った画面を Markdown で報告して");
   await page.keyboard.press("Escape");

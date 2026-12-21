@@ -98,8 +98,11 @@ test("（US-027）設定でプレフィックスと会話のキーを変更し�
   await page.keyboard.press("l");
   await page.keyboard.press("Enter");
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await capture(page, "プロジェクトのディレクトリで会話を開始");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await command("set");
   await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
   await page.keyboard.press("h");

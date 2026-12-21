@@ -12,8 +12,6 @@ test("（US-082）会話の AI が 2 体を起動し、Space a で開いた一�
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
   const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("決済の方法と期限を別々のサブエージェントに調べさせて");
   await page.keyboard.press("Escape");

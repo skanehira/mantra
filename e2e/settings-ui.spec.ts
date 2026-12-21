@@ -51,6 +51,9 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await startInProjectDirectory(page, "shop-api");
   const conversation = page.getByRole("region", { name: /^会話: / });
   const conversationBuffer = conversation.getByRole("textbox", { name: "バッファ" });
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(conversationBuffer).toBeFocused();
   await command(page, "h");
   const sameTabHelp = page.getByRole("region", { name: "ヘルプ" });
@@ -64,6 +67,9 @@ test("キーを変更し、別タブで開いているヘルプを更新して�
   await expect(timelineKey).toBeInViewport();
   await capture(page, "会話から開いたヘルプに、別タブで変更したタイムラインのキーが出る");
   await page.keyboard.press("-");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(conversationBuffer).toBeFocused();
   await page.keyboard.press("Space");
   await page.keyboard.press("Shift+M");

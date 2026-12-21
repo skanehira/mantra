@@ -61,6 +61,9 @@ test("会話からキーだけでツリーと検索を開き、一致したフ�
 }) => {
   await page.goto(`/conversations/${fileConversation}`);
   const conversation = page.getByRole("region", { name: `会話: ${title}`, exact: true });
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(conversation.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
 
   await page.keyboard.press("Space");
