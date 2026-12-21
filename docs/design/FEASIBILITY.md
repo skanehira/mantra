@@ -970,6 +970,18 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 結論: どちらのエージェントでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
 - 推奨アプローチ: 題名は sukuna の中だけで持ち、エージェント側には書き込まない (`features/conversation.md`「エージェント側の題名」)
 
+### agent-sdk-subagent-restart — verified (confidence 0.8)
+- 検証日: 2026-12-21
+- 観測した事実: Agent SDK 0.3.332 (Claude Code 2.1.332、モデルは `claude-opus-5-5`) で、`forwardSubagentText: true` と `bypassPermissions` を付けた会話の AI に、サブエージェントを起動させた。サブエージェントには、ファイルの値を読んで覚え、そのファイルを消し、8 個のファイルを 1 個ずつ作っては 4 秒待つ手順を頼んだ。3 個目のファイルを書いた直後の待ちの最中に、Claude Code の子プロセスを止めた。1 回目は SIGTERM を送った。2 回目は SIGKILL を送った。どちらの回も、SDK を動かしていた Node のプロセスも終了させた。別のプロセスで同じ `session_id` を `resume` した。再開の文ではサブエージェントの名前と agentId を示し、起動し直さずに `SendMessage` で続きを頼むよう指示した。各回 1 度ずつ試した
+  - 止めたあとも、サブエージェントの記録 (`<session>/subagents/agent-<id>.jsonl`) は残った。SIGTERM の回では、実行中の Bash の結果が `Exit code 137` で書かれた。SIGKILL の回では、結果の無い Bash の実行で記録が終わっていた
+  - 止めたあとの最初の `resume` では、会話の AI が指示を処理する前に 2 つの出力が流れた。1 つは元のサブエージェントの `task_notification` で、`status` は `stopped` だった。この知らせには `tool_use_id` のキーが無かった。`summary` は「Background agent "…" didn't finish before the previous session ended」だった。もう 1 つは本文が空の `result` (`success`) だった。同じ会話を 2 回目に `resume` したときは、どちらも流れなかった
+  - 空の `result` は、会話の AI の応答の終わりではなかった。SIGKILL の回では、空の `result` のあと、同じ実行の中で AI が `SendMessage` を呼んだ。SIGTERM の回では、検証のスクリプトが最初の `result` で読み取りを終えたため、AI の処理は途中で切れた。もう一度 `resume` すると、AI は続きを処理した
+  - AI は、遅れて読み込まれる `SendMessage` を `ToolSearch` で読み込んでから呼んだ。`SendMessage` の結果の `resumedAgentId` は、元の `task_id` と同じだった。続きの回の `task_started` も同じ `task_id` で届き、その `tool_use_id` は `SendMessage` の実行を指した。サブエージェントの発言の `parent_tool_use_id` は、最初の起動の `tool_use_id` だった
+  - どちらの回も、サブエージェントは手順の 1 と 2 をやり直さなかった。3 個目の Bash を最初から実行し直し、8 個目まで作った。消したファイルの値は、SIGTERM の回では報告に書き、SIGKILL の回では書かなかった。SIGKILL の回は、最初の依頼にあった「値を誰にも報告しない」を理由に挙げた。どちらの回も、最初の依頼の内容を覚えていた
+  - `run_in_background` を指定しない起動も、バックグラウンドで動いた (`task_started` の `is_backgrounded` が真)
+- 結論: Claude Code の子プロセスが止まっても、バックグラウンドで動いていたサブエージェントは、再開した会話の AI が `SendMessage` で頼めば、止まる前の文脈で続きから動く
+- 推奨アプローチ: タスクが止まった会話の再開の文で、止まったサブエージェントを `SendMessage` で続けられると AI に伝える (`features/runtime.md`「ランナーの再起動」)。再開で最初に流れる空の `result` の扱いは、`features/runtime.md`「番の始まりの番号」に従う (本書「agent-sdk-resume-notice」)
+
 ### Claude Agent SDK の Ollama Cloud 用の接続設定
 
 - [Ollama の案内](https://docs.ollama.com/integrations/claude-code) と [1214 版のモデル情報](https://ollama.com/library/deepseek-v4.1-flash:1214-cloud) を使う。直結で指定する名前は `deepseek-v4.1-flash:1214`。公開カタログの `capabilities` に `tools` を含む。

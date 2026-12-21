@@ -1876,7 +1876,7 @@ describe("バックグラウンドのタスクの数", () => {
     (await f.runtime.resume(id))._unsafeUnwrap();
 
     expect(f.agent.sent.at(-1)?.text).toBe(
-      "中断したところから続けてください。\n裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。止まったサブエージェントは、SendMessage で同じサブエージェントに続きを頼むと、止まる前の文脈のまま続きから動きます。ほかのタスクは、必要なら起動し直してください。",
     );
   });
 
@@ -1961,7 +1961,31 @@ describe("バックグラウンドのタスクの数", () => {
     (await restarted.resume(id))._unsafeUnwrap();
 
     expect(f.agent.sent.at(-1)?.text).toBe(
-      "中断したところから続けてください。\n裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。止まったサブエージェントは、SendMessage で同じサブエージェントに続きを頼むと、止まる前の文脈のまま続きから動きます。ほかのタスクは、必要なら起動し直してください。",
+    );
+  });
+
+  it("Codex の会話では、再起動のあとに再開すると、SendMessage の案内を含まない文でタスクが止まったことが届く", async () => {
+    const f = fixture(backgroundScript);
+    const id = await f.start("chat");
+    const switched = await f.runtime.switchAgent(id, "codex", 0, () => false);
+    if (switched.isErr()) throw new Error("SWITCH:" + JSON.stringify(switched.error));
+    (
+      await f.runtime.send(id, {
+        ...send("終わりを待たない"),
+        expectedAgentRevision: switched.value.agent_revision,
+      })
+    )._unsafeUnwrap();
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 1,
+    );
+
+    const restarted = await f.restart();
+    (await restarted.resume(id))._unsafeUnwrap();
+
+    expect(f.agent.sent.at(-1)?.text).toBe(
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
     );
   });
 

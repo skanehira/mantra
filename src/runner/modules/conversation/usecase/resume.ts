@@ -60,6 +60,7 @@ export function resume(
         text: withBackgroundTasksNote(
           initial ? `${base}\n\n最初の依頼:\n${initial.text}` : base,
           this.store.events(id),
+          c.agent,
         ),
         images: [],
         origin: "resume",
