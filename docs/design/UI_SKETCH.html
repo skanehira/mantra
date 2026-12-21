@@ -176,7 +176,7 @@ input, textarea, select { color:var(--ink); }
 .bd-t-wait .bd-st, .bd-t-ask .bd-st { font-weight:500; } .bd-t-idle .bd-st, .bd-t-draft .bd-st, .bd-t-gone .bd-st { color:var(--muted); } .bd-t-done .bd-st { color:var(--done); }
 .bd-bar { height:3px; margin:5px 0 1px calc(1em + 7px); border-radius:2px; background:color-mix(in srgb, var(--tone) 18%, white); overflow:hidden; } .bd-bar > span { display:block; height:100%; background:var(--tone); }
 .bd-foot { display:flex; gap:10px; align-items:baseline; margin-top:6px; color:var(--muted); font-size:12px; line-height:18px; }
-.bd-foot > :first-child { flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:0 10px; } .bd-foot > :first-child > span { white-space:nowrap; } .bd-foot .bd-tool > span { white-space:normal; overflow-wrap:anywhere; } .bd-foot .bd-tool { font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-size:11.5px; }
+.bd-foot > :first-child { flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:0 10px; } .bd-foot > :first-child > span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .bd-foot-lines { flex:1 1 100%; min-width:0; display:flex; flex-direction:column; } .bd-foot-lines > span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .bd-foot .bd-tool > span { white-space:normal; overflow-wrap:anywhere; } .bd-foot .bd-tool { font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-size:11.5px; }
 .bd-foot .bd-state { color:var(--tone); }
 /* 実装中のカードの進捗の行 (inbox.md「実装中のカードの状況の欄」)。記号の幅だけ字下げし、文より小さい muted の字で 1 行に収める */
 .bd-prog { margin:2px 0 0 calc(1em + 7px); font-size:12px; line-height:18px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -817,11 +817,11 @@ const BOARD_REST = [
   { col: "PR", project: "shop-api", title: "在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
   /* PR がすべて merge されても、AI が完了を知らせるまでは PR のカラムに merge 済みで残る */
   { col: "PR", project: "shop-api", title: "注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
-  /* 完了のカラム: 閉じた会話と設計完了は従来どおり、完了の会話は「完了 <完了を知らせてからの経過>」 */
-  { col: "完了", project: "shop-api", title: "決済の二重確定を直す", l2: "完了 1時間前", ago: "1時間前", go: { s: "conv", project: "shop-api", conv: 2 } },
-  { col: "完了", project: "notes-cli", title: "検索に正規表現を使えるようにする", l2: "完了 3日前", ago: "3日前", go: { s: "conv", project: "notes-cli", conv: 1 } },
+  /* 完了のカラム: カードには「閉じた」「設計完了」「完了」と作業にかかった時間を出す (inbox.md「完了のカードの作業にかかった時間」) */
+  { col: "完了", project: "shop-api", title: "決済の二重確定を直す", l2: "完了 作業 45分", ago: "45分", go: { s: "conv", project: "shop-api", conv: 2 } },
+  { col: "完了", project: "notes-cli", title: "検索に正規表現を使えるようにする", l2: "完了 作業 2時間30分", ago: "2時間30分", go: { s: "conv", project: "notes-cli", conv: 1 } },
   /* PR を残したまま閉じた会話は完了のカラムに置き、PR の段階の行と「PR を残して閉じた会話」を補足に出す (inbox.md「カードの中身」) */
-  { col: "完了", project: "booking-web", title: "予約 API の利用量を制限する", l2: "完了 4時間前", l3: "PR #127 · レビュー依頼中 · PR を残して閉じた会話", ago: "4時間前", go: { s: "conv", project: "booking-web", conv: 7 } },
+  { col: "完了", project: "booking-web", title: "予約 API の利用量を制限する", l2: "閉じた 作業 1時間10分", l3: "PR #127 · レビュー依頼中\nPR を残して閉じた会話", ago: "1時間10分", go: { s: "conv", project: "booking-web", conv: 7 } },
 ];
 const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.project] });
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
@@ -2972,7 +2972,7 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
                     {l.prog && <div className="bd-prog" data-sketch-change="inbox-progress:進捗の行" title={l.prog}>{l.prog}</div>}
                     {l.pct != null && <div className="bd-bar" role="progressbar" aria-valuenow={l.pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${l.pct}%` }} /></div>}
                   </div>
-                  {(l.l3 || l.showAgo) && <div className="bd-foot" {...(l.note ? { "data-sketch-change": "inbox-progress:待ちは補足へ" } : {})}><span className={l.tool ? "bd-tool" : l.note ? `bd-note${l.alert ? " bd-alert" : ""}` : ""}>{l.state && <span className="bd-state">{l.state}</span>}{l.l3 && <span>{l.l3}</span>}</span>{l.showAgo && <span className="bd-ago">{l.ago}</span>}</div>}
+                  {(l.l3 || l.showAgo) && <div className="bd-foot" {...(l.note ? { "data-sketch-change": "inbox-progress:待ちは補足へ" } : {})}><span className={l.tool ? "bd-tool" : l.note ? `bd-note${l.alert ? " bd-alert" : ""}` : ""}>{l.state && <span className="bd-state">{l.state}</span>}{l.l3 && (l.l3.includes("\n") ? <span className="bd-foot-lines">{l.l3.split("\n").map((line) => <span key={line}>{line}</span>)}</span> : <span>{l.l3}</span>)}</span>{l.showAgo && <span className="bd-ago">{l.ago}</span>}</div>}
                 </div>); })}
             {!xs.length && <div className="bd-empty">{c}はありません</div>}
           </section>); })}
@@ -4639,7 +4639,7 @@ function PC() {
   if (typeof v.created === "number") mainLines = createdTargetPC(v.created);
   if (v.handoffBoard) mainLines = [
     card({ col:"実装", project:"shop-api", title:HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
-    card({ col:"完了", project:"shop-api", title:HANDOFF.design, l2:"設計完了 1分前", tone:"done", go:handoffView("design") }),
+    card({ col:"完了", project:"shop-api", title:HANDOFF.design, l2:"設計完了 作業 25分", tone:"done", go:handoffView("design") }),
     ...mainLines,
   ];
   mainLines = mainLines.flatMap((l) => l.groupKey ?
