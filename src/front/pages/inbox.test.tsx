@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { InboxCard } from "../../shared/inbox/schema";
 import { BufferController } from "../buffer/controller";
 import { Layout } from "../buffer/Layout";
+import { Frame } from "../buffer/Frame";
+import { Buffer } from "../buffer/Buffer";
 import { registerBoardActions } from "../components/board/Board";
 import { fullMotion } from "../components/working-line";
 import { board, card, inboxFixture } from "../lib/inbox.test-support";
@@ -500,4 +502,86 @@ it("空の一覧から登録済みのプロジェクトを移す画面を開き�
   expect(screen.getByRole("combobox", { name: "移動元" })).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
   expect(move).toHaveFocus();
+});
+
+it("背景の分割ウィンドウのボードは自分の分割にウィンドウを登録し、操作中の分割の active と mode を変えず、背景のカードを押すとその分割と主のウィンドウへ移る", async () => {
+  const fixture = inboxFixture(board({ reply: [working({})] }));
+  const controller = new BufferController({ url: "/a" });
+  await controller.openInNewSplit("vertical", "/b", "none");
+  controller.focusSplit("w1");
+  const rows = { closeConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
+  disposals.push(registerBoardActions(controller, ["inbox"]));
+  render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) =>
+          id === "w1" ? (
+            <Frame title="操作中の画面" side="main">
+              <Buffer
+                side="main"
+                viewName="conversation"
+                lines={[{ kind: "text", text: "本文" }]}
+                onReady={() => {}}
+              />
+            </Frame>
+          ) : (
+            <InboxPage
+              store={fixture.store}
+              controller={controller}
+              rows={rows}
+              motion={fullMotion}
+              schedule={() => () => {}}
+            />
+          )
+        }
+      />
+    </SWRConfig>,
+  );
+  await screen.findByText("作業", { exact: true });
+  const w1 = document.querySelector<HTMLElement>('[data-split-window="w1"]')!;
+  const w2 = document.querySelector<HTMLElement>('[data-split-window="w2"]')!;
+  const boardElement = screen.getByRole("listbox", { name: "一覧のボード" });
+  act(() => controller.focus("main"));
+  const focused = {
+    inW1: w1.contains(document.activeElement),
+    inW2: w2.contains(document.activeElement),
+  };
+  act(() => controller.update({ active: "main", mode: "VISUAL" }));
+  act(() => boardElement.focus());
+  await act(async () => {
+    await fixture.store.reload();
+  });
+  const afterBackground = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+  };
+  const card = screen.getByText("作業", { exact: true }).closest<HTMLElement>('[role="option"]')!;
+  const backgroundOutline = card.className.includes("outline-accent");
+  act(() => {
+    fireEvent.mouseDown(card);
+  });
+  expect({
+    focused,
+    afterBackground,
+    backgroundOutline,
+    afterCard: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      boardFocused: document.activeElement === boardElement,
+      outline: card.className.includes("outline-accent"),
+    },
+  }).toEqual({
+    focused: { inW1: true, inW2: false },
+    afterBackground: { split: "w1", active: "main", mode: "VISUAL" },
+    backgroundOutline: false,
+    afterCard: {
+      split: "w2",
+      active: "main",
+      boardFocused: true,
+      outline: true,
+    },
+  });
 });

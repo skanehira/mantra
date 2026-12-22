@@ -104,6 +104,8 @@ async function mount(
     round?: ImprovementView;
     api?: Partial<ImprovementsApi>;
     id?: string;
+    background?: boolean;
+    backgroundUrl?: string;
   } = {},
 ) {
   const state: ImprovementsResponse = options.data ?? {
@@ -152,21 +154,36 @@ async function mount(
   });
   const replaceViewUrl = vi.fn();
   const controller = new BufferController({
-    url: options.id ? `/improvements/${options.id}` : "/improvements",
+    url: options.background ? "/" : options.id ? `/improvements/${options.id}` : "/improvements",
     navigate: vi.fn(),
     replaceViewUrl,
   });
+  let backgroundSplit: string | undefined;
+  if (options.background) {
+    await controller.openInNewSplit("vertical", "/improvements", "none");
+    const [first, second] = controller.splitWindows.ids();
+    backgroundSplit = second;
+    controller.splitWindows.setUrl(second, options.backgroundUrl ?? "/improvements", "e2");
+    controller.focusSplit(first);
+  }
+  const registerWindow = vi.spyOn(controller, "registerWindow");
+  const page = (
+    <ImprovementsPage
+      controller={controller}
+      store={store}
+      api={api}
+      formatTime={(at) => new Date(at).toISOString()}
+      id={options.id}
+    />
+  );
   const view = render(
     <Layout
       controller={controller}
-      main={
-        <ImprovementsPage
-          controller={controller}
-          store={store}
-          api={api}
-          formatTime={(at) => new Date(at).toISOString()}
-          id={options.id}
-        />
+      main={options.background ? null : page}
+      renderSplit={
+        options.background
+          ? (id) => (id === backgroundSplit ? page : <div data-focused-split="" />)
+          : undefined
       }
     />,
   );
@@ -201,6 +218,8 @@ async function mount(
     press,
     openThread,
     replaceViewUrl,
+    registerWindow,
+    backgroundSplit,
   };
 }
 
@@ -362,6 +381,58 @@ it.each([
     expect(api[action]).toHaveBeenCalledExactlyOnceWith(id, result);
   },
 );
+
+it("背景の分割ウィンドウの改善案は自分の分割にウィンドウを登録し、背景の更新やフォーカスで操作中の分割の active と mode を変えず、検索を閉じると自分の分割を操作中にし、URL と entry は自分の分割から読む", async () => {
+  const { controller, listeners, host, press, registerWindow, backgroundSplit } = await mount({
+    background: true,
+  });
+  const call = registerWindow.mock.calls.find((args) => args[3] === backgroundSplit)!;
+  const handle = call[1];
+  const expected = {
+    url: "/improvements",
+    entry: "e2",
+    opening: controller.splitOpening(backgroundSplit!),
+  };
+  act(() => controller.update({ active: "main", mode: "VISUAL" }));
+  await act(async () => {
+    listeners.get("improvements")?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  const afterUpdate = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+  };
+  await act(async () => {
+    fireEvent.focus(host());
+  });
+  const afterFocus = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+    memory: controller.positions.screen("/improvements")?.active,
+  };
+  await press("/");
+  const input = screen.getByRole("textbox", { name: "差分とコメントを検索" });
+  await act(async () => fireEvent.change(input, { target: { value: "索引" } }));
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  expect({
+    registered: { url: handle.url, entry: handle.entry, opening: handle.opening },
+    expected,
+    afterUpdate,
+    afterFocus,
+    afterSearch: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    },
+  }).toEqual({
+    registered: expected,
+    expected,
+    afterUpdate: { split: "w1", active: "main", mode: "VISUAL" },
+    afterFocus: { split: "w1", active: "main", mode: "VISUAL", memory: "main" },
+    afterSearch: { split: "w2", active: "main" },
+  });
+});
 
 it("/ で検索の欄を開くと、差分・変更背景・折りたたんだコメントの中を探して一致数と一致へ移る", async () => {
   const { controller, host, press } = await mount();
@@ -628,4 +699,55 @@ it("AI が差分を直したときは、直した差分を確かめてもう一�
   expect(
     screen.getByText("直した差分を確かめて、もう一度採用してから反映してください"),
   ).toBeTruthy();
+});
+
+it("背景の分割ウィンドウの改善案で id が見つからないときは、操作中の分割の URL と画面を変えず、背景の分割の URL だけを /improvements に置き換える", async () => {
+  const { controller, replaceViewUrl, backgroundSplit } = await mount({
+    background: true,
+    id: "missing",
+    backgroundUrl: "/improvements/missing",
+  });
+  await waitFor(() => {
+    expect(controller.splitWindows.state(backgroundSplit!)?.url).toBe("/improvements");
+  });
+  expect({
+    focused: controller.snapshot().splitId,
+    focusedUrl: controller.splitWindows.splits().find((split) => split.id !== backgroundSplit)?.url,
+    optionsUrl: controller.options.url,
+    background: {
+      url: controller.splitWindows.state(backgroundSplit!)?.url,
+      entry: controller.splitWindows.state(backgroundSplit!)?.entry,
+    },
+    shell: controller.splitShell().splits.map((split) => split.url),
+    replaceViewUrl: replaceViewUrl.mock.calls.filter(([url]) => url === "/improvements"),
+    notice: controller.snapshot().notice?.message,
+  }).toEqual({
+    focused: "w1",
+    focusedUrl: "/",
+    optionsUrl: "/",
+    background: { url: "/improvements", entry: undefined },
+    shell: ["/", "/improvements"],
+    replaceViewUrl: [],
+    notice: "改善案が見つかりません",
+  });
+});
+
+it("背景の分割ウィンドウの改善案にはカーソルの輪郭を出さず、その分割へフォーカスを移すと出す", async () => {
+  const { controller, backgroundSplit } = await mount({ background: true });
+  const row = () => document.querySelector<HTMLElement>('[data-diff-stop="0"]')!;
+  const before = row().className.includes("outline-accent");
+  act(() => {
+    controller.focusSplit(backgroundSplit!);
+  });
+  expect({
+    before,
+    after: row().className.includes("outline-accent"),
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+  }).toEqual({
+    before: false,
+    after: true,
+    split: "w2",
+    active: "main",
+  });
 });

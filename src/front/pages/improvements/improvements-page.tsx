@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,6 +18,7 @@ import {
   type ImprovementItemView,
 } from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
+import { SplitWindowContext } from "../../buffer/controller";
 import type {
   BufferController,
   ItemKeyTarget,
@@ -74,6 +76,7 @@ function errorMessage(error: unknown) {
 }
 
 export function ImprovementsPage({ controller, store, api, formatTime, id, place }: Props) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const storeChangeRef = useRef<() => void>(() => {});
   const subscribeStore = useCallback(
     (listener: () => void) =>
@@ -90,7 +93,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   const improvements = data?.improvements ?? [];
   const lastApply = data?.lastApply ?? null;
   const summary = useMemo(() => improvementsSummary(improvements), [improvements]);
-  const activeMain = controllerSnapshot.active === "main";
+  const activeMain =
+    (splitId === undefined || controllerSnapshot.splitId === splitId) &&
+    controllerSnapshot.active === "main";
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [openThreads, setOpenThreads] = useState<Set<string>>(new Set());
@@ -337,7 +342,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         const improvement = next.improvements.find((entry) => entry.id === id);
         if (!improvement) {
           controller.notify("改善案が見つかりません", "error");
-          controller.replaceViewUrl("/improvements");
+          if (splitId !== undefined && splitId !== controller.snapshot().splitId)
+            controller.replaceViewUrlInSplit(splitId, "/improvements");
+          else controller.replaceViewUrl("/improvements");
           return;
         }
         const first = improvement.items.find(
@@ -424,9 +431,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       identity,
       ready: () => true,
       name: improvementsTitle,
-      url: controller.options.url ?? "/improvements",
-      opening: controller.screenOpening(),
-      entry: controller.options.entry,
+      url: controller.splitUrl(splitId) ?? "/improvements",
+      opening: controller.splitOpening(splitId),
+      entry: controller.splitEntry(splitId),
       view: "improvements",
       posKey: "/improvements:main",
       restorePosition: true,
@@ -469,8 +476,8 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       },
       items: itemKeyTarget,
     };
-    return controller.registerWindow("main", handle);
-  }, [controller, identity, itemKeyTarget, setCursorAt]);
+    return controller.registerWindow("main", handle, undefined, splitId);
+  }, [controller, identity, itemKeyTarget, setCursorAt, splitId]);
 
   useEffect(() => {
     if (searchOpen) searchInputRef.current?.focus();
@@ -658,7 +665,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     const term = searchTerm.trim();
     if (!term) {
       setSearchOpen(false);
-      controller.focus("main");
+      controller.focusWindow(splitId ?? controller.snapshot().splitId, "main");
       return;
     }
     if (matches.length === 0) {
@@ -667,14 +674,14 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     }
     setActiveSearch(term);
     setSearchOpen(false);
-    controller.focus("main");
+    controller.focusWindow(splitId ?? controller.snapshot().splitId, "main");
   };
   const cancelSearch = () => {
     setSearchOpen(false);
     setActiveSearch("");
     setSearchTerm("");
     setCursorAt(searchStart);
-    controller.focus("main");
+    controller.focusWindow(splitId ?? controller.snapshot().splitId, "main");
   };
   const repeatSearch = (direction: 1 | -1) => {
     const term = activeSearch.trim();
@@ -888,8 +895,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         onKeyDownCapture={onKeyDownCapture}
         onFocus={(event) => {
           if (event.target !== rootRef.current) return;
-          controller.rememberActive("main");
-          controller.update({ active: "main", mode: "NORMAL" });
+          controller.rememberActive("main", splitId);
+          if (splitId === undefined || controller.snapshot().splitId === splitId)
+            controller.update({ active: "main", mode: "NORMAL" });
         }}
       >
         <HeaderBar

@@ -362,6 +362,7 @@ describe("入力欄の動作", () => {
       "Ctrl+p、↑  前の候補を選ぶ  prompt.completion.prev  入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき)",
       "Enter、Tab  選んでいる候補を入れる  prompt.completion.accept  入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき)",
       "Ctrl+e  補完のウィンドウを閉じる  prompt.completion.close  入力欄と本文の全体の語の欄の補完 (案内だけのときも含む)",
+      "Ctrl+w i  画像の段へ移る  prompt.image.focus  入力欄 (Normal)",
       "h  左の画像を選ぶ  prompt.image.prev  入力欄の画像の段",
       "l  右の画像を選ぶ  prompt.image.next  入力欄の画像の段",
       "d  選んだ画像を外す  prompt.image.delete  入力欄の画像の段",

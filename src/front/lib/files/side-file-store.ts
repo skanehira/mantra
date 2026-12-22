@@ -42,7 +42,7 @@ export function createSideFileStore({
   api: FilesApi;
   controller: BufferController;
   schedule: TimerPort["schedule"];
-  mainWidth: () => number;
+  mainWidth: (splitId?: string) => number;
   openScreen: (scope: string, path: string, line: number, column: number) => Promise<void>;
   reloadStock?: (scope: string) => void;
   reloadTree?: (scope: string) => void;
@@ -54,6 +54,7 @@ export function createSideFileStore({
     state: closedSideFile,
     revision: 0,
   };
+  let splitId: string | undefined;
   const listeners = new Set<() => void>();
   let request: AbortController | undefined;
   let fetched: FileContentResponse | undefined;
@@ -67,6 +68,7 @@ export function createSideFileStore({
   };
   const visual = () =>
     controller.snapshot().active === SIDE_FILE && controller.snapshot().mode.startsWith("VISUAL");
+  const focusedSplit = () => splitId === undefined || controller.snapshot().splitId === splitId;
   const shownPath = () => snapshot.data?.shownPath ?? snapshot.data?.path ?? "";
   const remember = (path: string) => {
     if (snapshot.conversation) controller.positions.setSideFile(snapshot.conversation, { path });
@@ -200,7 +202,7 @@ export function createSideFileStore({
   function syncWindow() {
     const open = snapshot.state.kind === "shown" || snapshot.state.kind === "replacing";
     if (open && !unregisterSide)
-      unregisterSide = controller.registerSideWindow({
+      unregisterSide = controller.registerSideWindow(snapshot.conversation!, {
         close: () => dispatch({ type: "close", how: "close" }),
         only: (fromSide) => dispatch({ type: "close", how: fromSide ? "full" : "close" }),
       });
@@ -244,7 +246,8 @@ export function createSideFileStore({
     syncWindow();
     syncWatch();
     effects.forEach(run);
-    if (restoreFailed && controller.snapshot().active === SIDE_FILE) controller.activate("main");
+    if (restoreFailed && controller.snapshot().active === SIDE_FILE && focusedSplit())
+      controller.activate("main");
   }
 
   const isOpen = () => snapshot.state.kind !== "closed";
@@ -264,14 +267,16 @@ export function createSideFileStore({
     snapshot: (): SideFileSnapshot => snapshot,
     isOpen,
     path: () => (snapshot.state.kind === "closed" ? undefined : snapshot.data?.path),
-    enter(conversation: string, scope: string) {
+    enter(conversation: string, scope: string, id?: string) {
       if (snapshot.conversation === conversation && isOpen()) return;
+      splitId = id;
       set({ conversation, scope });
       const remembered = controller.positions.sideFile(conversation);
       const wide =
-        openTarget({ from: "restore", sideOpen: false, mainWidth: mainWidth() }) === "side";
+        openTarget({ from: "restore", sideOpen: false, mainWidth: mainWidth(splitId) }) === "side";
       if (!remembered || !wide) {
-        if (controller.snapshot().active === SIDE_FILE) controller.activate("main");
+        if (controller.snapshot().active === SIDE_FILE && focusedSplit())
+          controller.activate("main");
         return;
       }
       dispatch({ type: "back", remembered: { path: remembered.path, line: 1 }, wide });

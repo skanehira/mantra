@@ -2511,3 +2511,55 @@ it("キー変更コマンドの確認中に別ボタンを押してもカーソ�
   await user.click(itemRows(window)[1]);
   expect(remove).toHaveBeenCalledOnce();
 });
+
+it("背景の分割ウィンドウの ItemWindow はカーソルの行に操作中の背景を付けず、その分割へフォーカスを移すと付ける", async () => {
+  const controller = new BufferController({ url: "/a" });
+  await controller.openInNewSplit("vertical", "/b", "none");
+  controller.focusSplit("w1");
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <Frame title={id === "w1" ? "操作中" : "背景"} side="main">
+          <ItemWindow
+            side="main"
+            viewName="list"
+            lines={[text(id === "w1" ? "操作中の行" : "背景の行")]}
+            onReady={() => {}}
+          />
+        </Frame>
+      )}
+    />,
+  );
+  const foreground = itemWindow("操作中");
+  const background = itemWindow("背景");
+  const cursorRow = () =>
+    background.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')!;
+  const before = cursorRow().className.includes("bg-[var(--color-cursor-line)]");
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  const afterW2 = {
+    after: cursorRow().className.includes("bg-[var(--color-cursor-line)]"),
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    focused: document.activeElement === background,
+  };
+  act(() => {
+    controller.focusWindow("w1", "main");
+  });
+  expect({
+    before,
+    afterW2,
+    afterW1: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      focused: document.activeElement === foreground,
+    },
+  }).toEqual({
+    before: false,
+    afterW2: { after: true, split: "w2", active: "main", focused: true },
+    afterW1: { split: "w1", active: "main", focused: true },
+  });
+});

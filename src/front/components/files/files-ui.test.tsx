@@ -114,6 +114,7 @@ function mount(
       visit(current.url, current.entry);
       return true;
     },
+    replaceViewUrl: (url, entry) => visit(url, entry),
   });
   const send = vi.fn<RealtimeSocket["send"]>();
   const socket: RealtimeSocket = {
@@ -1861,6 +1862,237 @@ test("（US-049）会話の横に開いたファイルと会話のあいだを C
   }
 });
 
+test("分割ウィンドウを 2 つにしても、横のファイルを開いた分割ウィンドウに戻ると横のファイルが同じ行で操作中になる", async () => {
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    });
+    const [first, second] = app.controller.splitWindows.ids();
+    await buffer("見積もり", "詳しくは");
+    act(() => {
+      app.controller.focusSplit(first);
+    });
+    const returned = await buffer(sideTitle, "const b");
+    await waitFor(() => expect(document.activeElement).toBe(returned.contentDOM));
+    expect({
+      otherSplit: second !== first,
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+      caret: caret(returned).line,
+      visible: screen.getByRole("region", { name: sideTitle }) !== null,
+    }).toEqual({
+      otherSplit: true,
+      split: first,
+      active: "side",
+      caret: 2,
+      visible: true,
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("背景の分割ウィンドウの会話をマウントしても、操作中の分割ウィンドウが横のファイルを操作中のままである", async () => {
+  const storage = new Map<string, string>();
+  storage.set(
+    "mantra:positions:v1",
+    JSON.stringify({
+      positions: [],
+      screens: [
+        [
+          "/conversations/c1",
+          {
+            right: { current: null, stack: [] },
+            active: "side",
+          },
+        ],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [["c1", { path: "src/order.ts" }]],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/c1", active: "side" },
+          { id: "w2", url: "/conversations/c2", active: "main" },
+        ],
+      },
+    }),
+  );
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    storage,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await waitFor(() => expect(screen.getByRole("region", { name: "見積もり" })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole("region", { name: sideTitle })).toBeVisible());
+    expect({
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
+test("背景の分割ウィンドウで横のファイルが復元できなくても、操作中の分割ウィンドウの active を変えずにその store を閉じる", async () => {
+  const storage = new Map<string, string>();
+  storage.set(
+    "mantra:positions:v1",
+    JSON.stringify({
+      positions: [],
+      screens: [
+        [
+          "/conversations/c1",
+          {
+            right: { current: null, stack: [] },
+            active: "side",
+          },
+        ],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [
+        ["c1", { path: "src/order.ts" }],
+        ["c2", { path: "src/order.ts" }],
+      ],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/c1", active: "side" },
+          { id: "w2", url: "/conversations/c2", active: "main" },
+        ],
+      },
+    }),
+  );
+  const app = mount(
+    {
+      content: vi.fn<FilesApi["content"]>(async (id, path) => {
+        if (id === "c2") throw new Error("読み込めません");
+        return { path, kind: "text", size: 32, content: "const a = 1;\nconst b = 2;\n" };
+      }),
+    },
+    "/conversations/c1",
+    { mainWidth: 40, storage, other: { id: "c2", title: "見積もり" } },
+  );
+  try {
+    await waitFor(() => expect(screen.getByRole("region", { name: "見積もり" })).toBeVisible());
+    await waitFor(() =>
+      expect(screen.getAllByRole("region", { name: /^src\/order\.ts/ })).toHaveLength(1),
+    );
+    expect({
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
+test("分割ウィンドウの横のファイルの見出しをマウスで押すと、その分割ウィンドウと横のファイルへフォーカスを移す", async () => {
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    });
+    const [first, second] = app.controller.splitWindows.ids();
+    fireEvent.mouseDown(screen.getByRole("heading", { name: sideTitle }));
+    expect({
+      otherSplit: second !== first,
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ otherSplit: true, split: first, active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
+test.each([
+  [40, "side"],
+  [0, "main"],
+] as const)(
+  "横のファイルの記憶がある分割ウィンドウへフォーカスを移すと、幅が %i のときは操作中のウィンドウが %s になる",
+  async (mainWidth, expected) => {
+    const storage = new Map<string, string>();
+    storage.set(
+      "mantra:positions:v1",
+      JSON.stringify({
+        positions: [],
+        screens: [],
+        commands: [],
+        jumps: [],
+        rightWidth: 23,
+        treeOpen: true,
+        sideFiles: [["c2", { path: "src/order.ts" }]],
+        sideRatio: 0.5,
+        window: {
+          layout: {
+            kind: "split",
+            direction: "horizontal",
+            children: [
+              { kind: "leaf", id: "w1" },
+              { kind: "leaf", id: "w2" },
+            ],
+          },
+          focused: "w1",
+          splits: [
+            { id: "w1", url: "/conversations/c1", active: "main" },
+            { id: "w2", url: "/conversations/c2", active: "side" },
+          ],
+        },
+      }),
+    );
+    const app = mount({}, "/conversations/c1", {
+      mainWidth,
+      storage,
+      other: { id: "c2", title: "見積もり" },
+    });
+    try {
+      act(() => {
+        app.controller.focusSplit("w2");
+      });
+      expect({
+        split: app.controller.snapshot().splitId,
+        active: app.controller.snapshot().active,
+      }).toEqual({ split: "w2", active: expected });
+    } finally {
+      app.close();
+    }
+  },
+);
+
 test.each(["q", "-", ":q", "見出しの閉じるボタン"])(
   "（US-049）会話の横のファイルで %s を押すと横のファイルが閉じ、会話が主のウィンドウいっぱいに戻る",
   async (name) => {
@@ -2959,6 +3191,58 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
   }
 });
 
+const timelineProgress: ProgressApi = async () => ({
+  conversationId: "c1",
+  activity: null,
+  readError: null,
+  timeline: {
+    defaultTreeId: null,
+    trees: [],
+    tasks: [],
+    history: [],
+    recap: null,
+    reports: [{ at: 1, text: "c1 のタイムライン" }],
+    comments: [],
+    unresolvedComments: [],
+  },
+});
+
+test("会話のファイルの画面で Space t を押すと、その会話のタイムラインが右のウィンドウに出て、開いたまま押し直しても消えない", async () => {
+  const app = mount({}, "/conversations/c1", { progress: timelineProgress });
+  try {
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order\.ts.*読み取り専用/, "const a");
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    const opened = app.controller.right.current;
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    expect({ opened, again: app.controller.right.current }).toEqual({
+      opened: { view: "timeline", target: "c1" },
+      again: { view: "timeline", target: "c1" },
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("会話の検索結果の画面で Space t を押すと、右のウィンドウに会話を開くよう案内し、右のウィンドウを消さない", async () => {
+  const app = mount({}, "/conversations/c1", { progress: timelineProgress });
+  try {
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.command(":rg  const  b "));
+    await buffer("ファイルの中身を検索", "src/order.ts:2:  const b = 2;");
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() =>
+      expect(screen.getByText("会話を開くと、タイムラインを使えます。")).toBeVisible(),
+    );
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "" });
+  } finally {
+    app.close();
+  }
+});
+
 test("送った指示のファイルの引用の囲みで Enter を押すと、ファイルを開いて引用した行に色を付け、Ctrl+o で囲みの行へ戻る", async () => {
   const quote = {
     kind: "file" as const,
@@ -3137,5 +3421,59 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
     await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
   } finally {
     app.close();
+  }
+});
+
+test("スレッドの会話を開いても、幅 40rem 以上で gf を押すと横のファイルが表示され、同じ positions で作り直しても表示される", async () => {
+  const storage = new Map<string, string>();
+  const threadReply: Event = {
+    ...reply,
+    payload: {
+      text: "スレッドの行です。\n詳しくは (`src/order.ts:2`) です。\n最後の行です。",
+      parent_tool_use_id: null,
+    },
+  };
+  const openThread = async () => {
+    const app = mount({}, "/conversations/c1", { child: "t1", mainWidth: 40, storage });
+    app.record(threadReply, "t1");
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.navigate("/conversations/t1"));
+    const conversation = await buffer("予約", "スレッドの行です");
+    select(conversation, "詳しくは", "src");
+    key(conversation, "g", "f");
+    const side = await buffer(sideTitle, "const b");
+    return { app, side };
+  };
+  const first = await openThread();
+  try {
+    expect({
+      url: first.app.url(),
+      path: first.side.state.doc.toString().includes("const b"),
+      side: screen.getByRole("region", { name: sideTitle }) !== null,
+      remembered: first.app.controller.positions.sideFile("t1"),
+    }).toEqual({
+      url: "/conversations/t1",
+      path: true,
+      side: true,
+      remembered: { path: "src/order.ts" },
+    });
+  } finally {
+    first.app.close();
+  }
+  const second = await openThread();
+  try {
+    expect({
+      url: second.app.url(),
+      side: screen.getByRole("region", { name: sideTitle }) !== null,
+      active: second.app.controller.snapshot().active,
+      text: second.side.state.doc.toString().includes("const b"),
+    }).toEqual({
+      url: "/conversations/t1",
+      side: true,
+      active: "side",
+      text: true,
+    });
+  } finally {
+    second.app.close();
   }
 });

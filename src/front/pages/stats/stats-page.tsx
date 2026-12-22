@@ -1,9 +1,20 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import type { StatsCall, StatsItem, StatsResponse, StatsRow } from "../../../shared/api/stats";
 import { formatTokenCount } from "../../../shared/activity/stage";
 import { pendingCategory } from "../../../shared/stats/categories";
-import type { BufferController, ItemKeyTarget } from "../../buffer/controller";
+import {
+  SplitWindowContext,
+  type BufferController,
+  type ItemKeyTarget,
+} from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import { statsQuery } from "../../lib/routes";
 import type { StatsWorkspace } from "../../lib/stats-api";
@@ -451,6 +462,7 @@ export function StatsPage({
   workspaces: readonly StatsWorkspace[];
   place: { remembered: () => StatsPlace | null; remember: (place: StatsPlace) => void };
 }) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const host = useRef<HTMLDivElement | null>(null);
   const [remembered] = useState(() =>
@@ -598,24 +610,30 @@ export function StatsPage({
         ).focus();
       };
       const unattended = () =>
+        (splitId === undefined || controller.snapshot().splitId === splitId) &&
         controller.snapshot().active === "main" &&
         (document.activeElement === document.body || document.activeElement === element);
-      const unregister = controller.registerWindow("main", {
-        name: statsTitle,
-        view: "stats",
-        temporary: true,
-        posKey: "stats",
-        url: controller.options.url ?? "/stats",
-        opening: controller.screenOpening(),
-        contains: (target) => target instanceof Node && element.contains(target),
-        focus: () => {
-          if (!element.contains(document.activeElement)) focusPage();
+      const unregister = controller.registerWindow(
+        "main",
+        {
+          name: statsTitle,
+          view: "stats",
+          temporary: true,
+          posKey: "stats",
+          url: controller.splitUrl(splitId) ?? "/stats",
+          opening: controller.splitOpening(splitId),
+          contains: (target) => target instanceof Node && element.contains(target),
+          focus: () => {
+            if (!element.contains(document.activeElement)) focusPage();
+          },
+          lines: () => [],
+          position: () => ({ line: 0, column: 0, topLine: 0 }),
+          place() {},
+          scrollCursor() {},
         },
-        lines: () => [],
-        position: () => ({ line: 0, column: 0, topLine: 0 }),
-        place() {},
-        scrollCursor() {},
-      });
+        undefined,
+        splitId,
+      );
       if (unattended()) focusPage();
       const stopWatching = store.subscribe(() => {
         if (store.snapshot().kind === "shown" && unattended()) requestAnimationFrame(focusPage);
@@ -627,7 +645,7 @@ export function StatsPage({
         unregister();
       };
     },
-    [controller, store, place, remembered],
+    [controller, store, place, remembered, splitId],
   );
 
   const keyContext = () => ({
@@ -696,7 +714,10 @@ export function StatsPage({
         className="min-h-0 flex-1 overflow-y-auto bg-ground p-5 text-[13px] leading-6 focus:outline-none"
         onKeyDown={keydown}
         onFocus={() => {
-          if (controller.snapshot().active !== "main") controller.focus("main");
+          const snapshot = controller.snapshot();
+          const id = splitId ?? snapshot.splitId;
+          if (snapshot.splitId !== id || snapshot.active !== "main")
+            controller.focusWindow(id, "main");
         }}
       >
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 pb-4">

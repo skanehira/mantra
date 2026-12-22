@@ -8,6 +8,7 @@ import {
   type StartProject,
 } from "../../lib/conversation/start-modal";
 import type { ConversationApi } from "../../lib/conversation/types";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { Spinner } from "../../shell/loading";
 
 type StartApi = Pick<ConversationApi, "projects" | "start">;
@@ -58,11 +59,18 @@ class Starter {
   private readonly controller: BufferController;
   private readonly api: StartApi;
   private readonly initial: StartProject | null;
+  private readonly direction?: SplitDirection;
   readonly modal: FeatureModal;
-  constructor(controller: BufferController, api: StartApi, initial: StartProject | null) {
+  constructor(
+    controller: BufferController,
+    api: StartApi,
+    initial: StartProject | null,
+    direction?: SplitDirection,
+  ) {
     this.controller = controller;
     this.api = api;
     this.initial = initial;
+    this.direction = direction;
     this.state = {
       text: initial?.name ?? "",
       edited: false,
@@ -163,7 +171,10 @@ class Starter {
       const { conversation, notice } = await this.api.start(project.id, worktree);
       if (this.controller.snapshot().modal === this.modal) {
         this.controller.closeModal(this.modal, false);
-        await this.controller.navigate(`/conversations/${encodeURIComponent(conversation.id)}`);
+        const url = `/conversations/${encodeURIComponent(conversation.id)}`;
+        if (this.direction)
+          await this.controller.openInNewSplit(this.direction, url, "conversation");
+        else await this.controller.navigate(url);
         if (notice) this.controller.notify(notice);
       } else {
         this.controller.notify(
@@ -183,6 +194,15 @@ class Starter {
   }
 }
 
+export function openConversationStart(
+  controller: BufferController,
+  api: StartApi,
+  initial: StartProject | null,
+  direction?: SplitDirection,
+): void {
+  new Starter(controller, api, initial, direction).open();
+}
+
 export function registerConversationStart(
   controller: BufferController,
   api: StartApi,
@@ -193,7 +213,7 @@ export function registerConversationStart(
     label: "会話を始める",
     group: "開く・戻る",
     where: "どこでも",
-    run: () => new Starter(controller, api, initial()).open(),
+    run: () => openConversationStart(controller, api, initial()),
   });
 }
 

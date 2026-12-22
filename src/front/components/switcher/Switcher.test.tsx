@@ -76,7 +76,15 @@ function memoryStorage() {
   };
 }
 
-async function openSwitcher(load: SwitcherDeps["api"]["load"]) {
+async function openSwitcher(
+  load: SwitcherDeps["api"]["load"],
+  shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [{ key: "conversation:c", splitId: "w1" }],
+  }),
+) {
   const controller = new BufferController({ navigate: vi.fn() });
   const open = vi.fn();
   const unsubscribe = vi.fn();
@@ -85,7 +93,7 @@ async function openSwitcher(load: SwitcherDeps["api"]["load"]) {
     cache: { response: null, readAt: 0 },
     recent: createRecentLog(memoryStorage(), () => 0),
     now: () => now,
-    shown: () => ({ workspaceId: "w", workspaceName: "仕事", current: "conversation:c" }),
+    shown,
     open,
     subscribeUpdates: () => unsubscribe,
     watchResize: () => unsubscribe,
@@ -183,4 +191,29 @@ it("表示先を作り直して窓の登録を外すと、開いている窓の�
   await within(dialog).findAllByRole("option");
   act(() => stop());
   expect(unsubscribe).toHaveBeenCalledTimes(2);
+});
+
+it("（US-090）分割ウィンドウが 2 つあるとき、いずれかの分割ウィンドウで開いている候補を表示中にして末尾に置き、別の分割ウィンドウの候補を選ぶとその分割ウィンドウへフォーカスを移す", async () => {
+  const shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [
+      { key: "conversation:c", splitId: "w2" },
+      { key: "project:p", splitId: "w1" },
+    ],
+  });
+  const { dialog, search, open } = await openSwitcher(async () => response, shown);
+  await within(dialog).findAllByRole("option");
+  const rows = within(dialog).getAllByRole("option");
+  const shownRows = rows
+    .filter((row) => row.textContent?.includes("表示中"))
+    .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent);
+  expect({
+    shown: shownRows,
+    tail: rows.slice(-3).every((row) => row.textContent?.includes("表示中")),
+  }).toEqual({ shown: ["予約 API の壁打ち", "shop-api", "仕事"], tail: true });
+  fireEvent.change(search, { target: { value: "予約 API" } });
+  await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+  expect(open.mock.calls.map(([plan]) => plan)).toEqual([{ kind: "focus", splitId: "w2" }]);
 });

@@ -19,7 +19,7 @@ import { fileViewName, fileViewNames, sideFileViewNames } from "./display";
 import { openTarget } from "./open-target";
 import { conversationFilePath, pathAtCursor } from "./path-at-cursor";
 import { fileDiff } from "./realtime";
-import { createSideFileStore } from "./side-file-store";
+import { createSideFileStore, type SideFileStore } from "./side-file-store";
 import { fileRange, projectFileViews, type FileRange } from "./scope";
 
 const outside = "会話のディレクトリの外のファイルは開けません";
@@ -83,7 +83,7 @@ export function createFilesWorkspace({
   entryId: () => string;
   scope: (id: string) => FileScope | undefined;
   stock?: (id: string) => StockSession;
-  mainWidth?: () => number;
+  mainWidth?: (splitId?: string) => number;
 }) {
   const files = new Map<string, FileControls>();
   const trees = new Map<string, TreeControls>();
@@ -187,26 +187,44 @@ export function createFilesWorkspace({
       if (pendingFile === request) pendingFile = undefined;
     }
   };
-  const side = createSideFileStore({
-    api,
-    controller,
-    schedule,
-    mainWidth,
-    openScreen: (id, path, line, column) =>
-      open("conversation", id, path, line, column, undefined, false),
-    reloadStock: (id) => void stock?.(id).load("stock"),
-    reloadTree: (id) => trees.get(treeKey("conversation", id))?.reload(),
-    watchFile: (id, changed) => {
-      const root = scope(id);
-      if (!root) return () => {};
-      return watch(readStart(root), (message) => {
-        const diff = fileDiff(message);
-        const path = diff && conversationFilePath(diff.path, root.cwd);
-        if (path) changed(path);
+  const sideStores = new Map<string, SideFileStore>();
+  const sideFor = (conversation: string): SideFileStore => {
+    let store = sideStores.get(conversation);
+    if (!store) {
+      store = createSideFileStore({
+        api,
+        controller,
+        schedule,
+        mainWidth,
+        openScreen: (id, path, line, column) =>
+          open("conversation", id, path, line, column, undefined, false),
+        reloadStock: (id) => void stock?.(id).load("stock"),
+        reloadTree: (id) => trees.get(treeKey("conversation", id))?.reload(),
+        watchFile: (id, changed) => {
+          const root = scope(id);
+          if (!root) return () => {};
+          return watch(readStart(root), (message) => {
+            const diff = fileDiff(message);
+            const path = diff && conversationFilePath(diff.path, root.cwd);
+            if (path) changed(path);
+          });
+        },
       });
-    },
-  });
+      sideStores.set(conversation, store);
+    }
+    return store;
+  };
+  const currentConversationId = () => {
+    const route = currentRoute();
+    return route.kind === "conversation" && route.id ? route.id : undefined;
+  };
+  controller.options.sideFileRestorable = (conversationId, splitId) =>
+    controller.positions.sideFile(conversationId) !== null &&
+    openTarget({ from: "restore", sideOpen: false, mainWidth: mainWidth(splitId) }) === "side";
   const openBeside = async (path: string, line: number, screen: () => Promise<boolean>) => {
+    const conversation = currentConversationId();
+    if (!conversation) return;
+    const side = sideFor(conversation);
     const target = openTarget({
       from: onConversationScreen() ? "conversation" : "other",
       sideOpen: side.isOpen(),
@@ -373,18 +391,22 @@ export function createFilesWorkspace({
   };
 
   return {
-    side,
-    enterConversation(id: string) {
-      const root = scope(id);
-      if (root) side.enter(id, root.id);
+    sidePath: () => {
+      const id = currentConversationId();
+      return id ? sideFor(id).path() : undefined;
     },
-    leaveConversation: (id: string) => side.leave(id),
+    enterConversation(id: string, splitId?: string) {
+      const root = scope(id);
+      if (root) sideFor(id).enter(id, root.id, splitId);
+    },
+    leaveConversation: (id: string) => sideStores.get(id)?.leave(id),
     split(id: string, children: ReactNode) {
       const root = scope(id);
       return (
         <ConversationSplit
-          store={side}
+          store={sideFor(id)}
           scope={root}
+          conversation={id}
           stock={root && stock?.(root.id)}
           controller={controller}
         >
@@ -434,18 +456,36 @@ export function createFilesWorkspace({
         return undefined;
       return screen(projectContext, route, projectScope(route.id));
     },
-    tree(view: RightView) {
-      const target = currentTarget();
-      if (!target || view.view !== treeView(target.kind) || view.target !== target.id) return null;
-      if (target.kind === "project")
-        return projectContext ? (
+    tree(view: RightView, conversation?: string) {
+      if (view.view === projectFileTreeView) {
+        if (!projectContext || !view.target) return null;
+        const target = currentTarget();
+        return (
           <FileTree
-            key={treeKey("project", target.id)}
+            key={treeKey("project", view.target)}
             files={projectContext}
-            scope={projectScope(target.id)}
-            currentPath={currentPath()}
+            scope={projectScope(view.target)}
+            currentPath={
+              target?.kind === "project" && target.id === view.target ? currentPath() : undefined
+            }
           />
-        ) : null;
+        );
+      }
+      if (view.view !== "file-tree") return null;
+      if (conversation) {
+        const root = scope(conversation);
+        if (!root || view.target !== root.id) return null;
+        return (
+          <FileTree
+            key={treeKey("conversation", root.id)}
+            files={context}
+            scope={root}
+            currentPath={undefined}
+          />
+        );
+      }
+      const target = currentTarget();
+      if (!target || target.kind !== "conversation" || view.target !== target.id) return null;
       const base = currentScope()!;
       return (
         <FileTree
@@ -564,7 +604,8 @@ export function createFilesWorkspace({
           label: "ファイルを読み直す",
           run: () => {
             const view = controller.context().view;
-            if (sideFileViewNames.includes(view)) side.reload();
+            const conversation = currentConversationId();
+            if (sideFileViewNames.includes(view) && conversation) sideFor(conversation).reload();
             else if (view === "file-tree") currentTree()?.reload();
             else if (fileViewNames.includes(view)) currentFile()?.reload();
           },
@@ -574,7 +615,8 @@ export function createFilesWorkspace({
         pendingFile?.abort();
         prepared = undefined;
         removers.forEach((remove) => remove());
-        side.dispose();
+        sideStores.forEach((store) => store.dispose());
+        sideStores.clear();
         if (controller.options.openTarget === intercept) controller.options.openTarget = oldTarget;
         pendingFile?.abort();
         pendingSearch?.abort();

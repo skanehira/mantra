@@ -11,6 +11,7 @@ import { createRecapApi, type RecapApi } from "../recap/api";
 import type { StockApi } from "../stock/api";
 import { ConversationApiError, createConversationApi } from "./api";
 import type { Event, Snapshot } from "./types";
+import { parseRoute } from "../routes";
 import { createConversationWorkspace } from "./workspace";
 
 function tabStorage() {
@@ -34,6 +35,7 @@ const said = (seq: number, type: "user_message" | "assistant_text", text: string
     : { seq, createdAt: seq, type, payload: { text, parent_tool_use_id: null } };
 const records: Record<string, Event[]> = {
   c: [said(1, "user_message", "調べて"), said(2, "assistant_text", "調べました")],
+  c2: [said(1, "user_message", "見積もって"), said(2, "assistant_text", "見積の答え")],
   t1: [said(1, "user_message", "この前提は?"), said(2, "assistant_text", "前提の答え")],
 };
 const conversation = (id: string, title: string, parent: string | null): Snapshot => ({
@@ -64,6 +66,7 @@ const conversation = (id: string, title: string, parent: string | null): Snapsho
 });
 const snapshots: Record<string, Snapshot> = {
   c: conversation("c", "決済", null),
+  c2: conversation("c2", "見積", null),
   t1: conversation("t1", "前提のスレッド", "c"),
 };
 const api = createConversationApi(async (input) => {
@@ -103,11 +106,19 @@ const stockApi = {
 function socket(): RealtimeSocket {
   return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
 }
-async function openConversation(conversationApi = api) {
+async function openConversation(conversationApi = api, options: { split?: boolean } = {}) {
   const timers = new Set<{ run: () => void; ms: number }>();
   const read = vi.fn<RecapApi["read"]>(async () => {});
   const navigation = createNavigation({ kind: "home" }, () => {});
-  const controller = new BufferController({ navigate: navigation.navigate });
+  const controller = new BufferController({
+    url: options.split ? "/conversations/c" : "/",
+    navigate: navigation.navigate,
+  });
+  if (options.split) {
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    navigation.open(parseRoute("/conversations/c"));
+  }
   const realtime = socket();
   const workspace = createConversationWorkspace(
     conversationApi,
@@ -161,11 +172,11 @@ async function openConversation(conversationApi = api) {
     );
     await act(async () => {});
   };
-  const receive = async (event: Event) => {
+  const receive = async (event: Event, id = "t1") => {
     await act(async () =>
       realtime.onmessage?.({
         data: JSON.stringify({
-          topic: "conversation:t1",
+          topic: `conversation:${id}`,
           seq: event.seq,
           type: "event",
           payload: {
@@ -187,7 +198,19 @@ async function openConversation(conversationApi = api) {
         timer.run();
       });
     });
-  return { controller, workspace, threadReads, openThread, receive, runTimers, realtime, timers };
+  const reads = () => read.mock.calls.map(([id, body, keepalive]) => ({ id, body, keepalive }));
+  return {
+    controller,
+    workspace,
+    threadReads,
+    reads,
+    read,
+    openThread,
+    receive,
+    runTimers,
+    realtime,
+    timers,
+  };
 }
 
 it("主の会話の送信が 409 になると、会話の設定の説明は読み直した接続先になり、スレッドは元の接続先を保つ", async () => {
@@ -257,6 +280,44 @@ it("タブが隠れているあいだはスレッドを右に開いても既読�
   await act(async () => workspace.visibility(true));
   runTimers();
   expect(threadReads()).toEqual([{ readSeq: 2 }]);
+});
+
+it("タブが隠れているあいだに背景の分割の会話へ届いた回答は既読に送らず、見えるようになると送る", async () => {
+  const { workspace, reads, read, receive, runTimers } = await openConversation(api, {
+    split: true,
+  });
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("region", { name: "見積" })).getByText("見積の答え", { exact: true }),
+    ).toBeVisible(),
+  );
+  read.mockClear();
+  act(() => workspace.visibility(false));
+  await receive(said(3, "assistant_text", "隠れている間の答え"), "c2");
+  runTimers();
+  const whileHidden = reads().filter(({ body }) => body.readSeq === 3);
+  await act(async () => workspace.visibility(true));
+  runTimers();
+  const afterShown = reads().filter(({ body }) => body.readSeq === 3);
+  expect({ whileHidden, afterShown }).toEqual({
+    whileHidden: [],
+    afterShown: [{ id: "c2", body: { readSeq: 3 }, keepalive: false }],
+  });
+});
+
+it("pagehide を呼ぶと、操作中の分割と背景の分割の両方の会話の位置を keepalive で保存する", async () => {
+  const { workspace, reads, read } = await openConversation(api, { split: true });
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("region", { name: "見積" })).getByText("見積の答え", { exact: true }),
+    ).toBeVisible(),
+  );
+  read.mockClear();
+  act(() => workspace.pagehide());
+  expect(reads().filter(({ keepalive }) => keepalive)).toEqual([
+    { id: "c", body: { position: 1 }, keepalive: true },
+    { id: "c2", body: { position: 1 }, keepalive: true },
+  ]);
 });
 
 it("右のウィンドウからスレッドを外したあとに届いた回答は、既読に送らない", async () => {

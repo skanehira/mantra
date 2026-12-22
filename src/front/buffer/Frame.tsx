@@ -1,5 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
-import { BufferControllerContext, windowId } from "./controller";
+import { BufferControllerContext, SplitWindowContext, windowId } from "./controller";
 
 export const FrameContext = createContext<string | null>(null);
 import { ColHead } from "./ColHead";
@@ -32,11 +32,22 @@ export function Frame({
   children,
 }: FrameProps) {
   const controller = useContext(BufferControllerContext);
+  const splitId = useContext(SplitWindowContext);
   const state = useSyncExternalStore(
     controller?.subscribe ?? (() => () => {}),
     controller?.snapshot ?? (() => null),
   );
-  const selected = state ? state.active === windowId(side) : active;
+  const ownSplit = splitId === null || !state || state.splitId === splitId;
+  const mainSide = windowId(side) === "main";
+  const selected = state
+    ? mainSide
+      ? ownSplit &&
+        (state.active === "main" ||
+          (state.active === "prompt" &&
+            state.splits.length > 1 &&
+            controller?.promptOpenedFrom() !== "right"))
+      : ownSplit && state.active === windowId(side)
+    : active;
   const keepInput = preserveCommandFocus && state?.command != null;
   return (
     <section
@@ -47,7 +58,10 @@ export function Frame({
         if (preserveCommandFocus) event.preventDefault();
         if (keepInput) return;
         beforeFocus?.();
-        controller?.focus(windowId(side));
+        const id = windowId(side);
+        if (splitId !== null && (id === "main" || id === "side"))
+          controller?.focusWindow(splitId, id);
+        else controller?.focus(id);
       }}
       onDoubleClickCapture={keepInput ? (event) => event.stopPropagation() : undefined}
     >

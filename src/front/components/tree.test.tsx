@@ -508,8 +508,11 @@ describe("左のツリー", () => {
     const notify = vi.fn();
     const controller = new BufferController({ navigate, notify });
     const unregister = registerInboxNavigation(controller, store);
+    controller.changeScreen("/elsewhere");
     await controller.run("home");
+    controller.changeScreen("/elsewhere");
     await controller.command("home");
+    controller.changeScreen("/elsewhere");
     await controller.command("ls");
     await controller.command("project shop");
     api.projects.mockResolvedValue({ urgent: [], projects: [], homeTerminals: [] });
@@ -1204,3 +1207,49 @@ it.each([
     }).toEqual(expected);
   },
 );
+
+it("（US-092）統計の画面が別の分割ウィンドウに開いているとき、左のツリーの「統計」を押すとその分割ウィンドウへフォーカスを移す", async () => {
+  const { store } = inboxFixture();
+  const navigate = vi.fn();
+  const replaceViewUrl = vi.fn();
+  const openStats = vi.fn();
+  const controller = new BufferController({ navigate, url: "/", replaceViewUrl });
+  await act(async () => {
+    await controller.openInNewSplit("horizontal", "/stats", "none");
+    controller.focusSplit("w1");
+  });
+  const home = { kind: "home" } as Route;
+  const stats = { kind: "stats" } as Route;
+  await act(async () => {
+    render(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={home}
+            routes={[home, stats]}
+            terminals={noTerminals}
+            openStats={openStats}
+            motion={fullMotion}
+            schedule={() => () => {}}
+          />
+        }
+        main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+      />,
+    );
+  });
+  const link = screen.getByRole("button", { name: "統計" });
+  navigate.mockClear();
+  replaceViewUrl.mockClear();
+  act(() => controller.focus("tree"));
+  act(() => link.focus());
+  act(() => press(link, "<CR>"));
+  expect({
+    opened: navigate.mock.calls.map(([url]) => url),
+    replaced: replaceViewUrl.mock.calls.map(([url]) => url),
+    reopened: openStats.mock.calls.length,
+    focused: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+  }).toEqual({ opened: [], replaced: ["/stats"], reopened: 0, focused: "w2", active: "main" });
+});

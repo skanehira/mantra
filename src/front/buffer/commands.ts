@@ -14,18 +14,35 @@ export class CommandRetry extends Error {
   }
 }
 export class CommandRegistry {
+  private readonly currentSplit?: () => string | undefined;
+  constructor(currentSplit?: () => string | undefined) {
+    this.currentSplit = currentSplit;
+  }
   private commands = new Map<string, CommandDef>();
+  private scoped = new Map<string, Map<string, CommandDef>>();
   private listeners = new Set<() => void>();
   private help = new Map<string, CommandInfo>();
   private current: CommandInfo[] = [];
-  register(command: CommandDef): () => void {
-    this.commands.set(command.name, command);
+  register(command: CommandDef, splitId?: string): () => void {
+    if (splitId === undefined) {
+      this.commands.set(command.name, command);
+      this.emit();
+      return () => {
+        if (this.commands.get(command.name) === command) {
+          this.commands.delete(command.name);
+          this.emit();
+        }
+      };
+    }
+    const own = this.scoped.get(splitId) ?? new Map<string, CommandDef>();
+    own.set(command.name, command);
+    this.scoped.set(splitId, own);
     this.emit();
     return () => {
-      if (this.commands.get(command.name) === command) {
-        this.commands.delete(command.name);
-        this.emit();
-      }
+      if (own.get(command.name) !== command) return;
+      own.delete(command.name);
+      if (own.size === 0) this.scoped.delete(splitId);
+      this.emit();
     };
   }
   declareHelp(commands: readonly CommandInfo[]): () => void {
@@ -39,7 +56,11 @@ export class CommandRegistry {
     };
   }
   get(name: string): CommandDef | undefined {
-    return this.commands.get(name);
+    const split = this.currentSplit?.();
+    return (
+      (split === undefined ? undefined : this.scoped.get(split)?.get(name)) ??
+      this.commands.get(name)
+    );
   }
   all(): CommandInfo[] {
     return this.current;
@@ -51,8 +72,14 @@ export class CommandRegistry {
       this.listeners.delete(listener);
     };
   };
+  refresh(): void {
+    this.emit();
+  }
   private emit(): void {
-    this.current = [...new Map<string, CommandInfo>([...this.help, ...this.commands]).values()];
+    const split = this.currentSplit?.();
+    const own = split === undefined ? undefined : this.scoped.get(split);
+    const commands = own?.size ? new Map([...this.commands, ...own]) : this.commands;
+    this.current = [...new Map<string, CommandInfo>([...this.help, ...commands]).values()];
     this.listeners.forEach((listener) => listener());
   }
 }
