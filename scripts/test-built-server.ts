@@ -119,6 +119,25 @@ await test("ビルド済みサーバーの入口", { timeout: 20_000 }, async (t
     assert.ok(received.equals(artifact), `${modulePath} の内容がビルド成果物と一致しません。`);
   });
 
+  await t.test("index.html のアイコンとロゴを画像として返す", async () => {
+    const iconPaths = [
+      ...indexHtml.matchAll(/<link\b[^>]*\brel="(?:icon|apple-touch-icon)"[^>]*\bhref="([^"]+)"/g),
+    ].map((match) => match[1]);
+    assert.ok(iconPaths.length > 0, "HTML にアイコンの link がありません。");
+    for (const path of [...iconPaths, "/logo.png"]) {
+      const response = await fetch(`${base}${path}`, request);
+      assert.equal(response.status, 200, `${path} が 200 で返りません。`);
+      assert.match(
+        response.headers.get("content-type") ?? "",
+        /^image\//,
+        `${path} が画像ではありません。`,
+      );
+      const received = Buffer.from(await response.arrayBuffer());
+      const artifact = await readFile(new URL(`.${path}`, client));
+      assert.ok(received.equals(artifact), `${path} の内容がビルド成果物と一致しません。`);
+    }
+  });
+
   await t.test("GET /api/health がヘルスチェックの JSON を返す", async () => {
     const response = await fetch(`${base}/api/health`, request);
     assert.equal(response.status, 200);
