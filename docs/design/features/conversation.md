@@ -1122,7 +1122,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 ### GET /api/conversations/:id
 
-会話の状態を返す。`currentStage` は PR を反映した現在の工程で、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。
+会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。
 
 ```json
 {

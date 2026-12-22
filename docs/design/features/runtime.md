@@ -116,7 +116,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときと作業場所を切り替えたときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
-| `conversations` の `stage`、`stage_changed_at` | ランナー | AI がアプリのツールで知らせる (`features/conversation-stage.md`「AI が知らせる工程」)。完了の会話に開発者の入力が届くと、ランナーが `done` を条件に応答へ戻す。開き直すときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
+| `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせと設計の完了で書き (`features/conversation-stage.md`「AI が知らせる工程」)、完了かペンディングの会話に開発者の入力が届くと、`done` か `pending` を条件に応答へ戻して手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、開き直すときに書く (表の下の、2 つのプロセスが書く列) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
@@ -179,8 +179,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `settings` の `runner-workspace-switch:` で始まるキー。ランナーは確定結果を、画面のサーバーは未確定の要求の取消しを書く。どちらも SQLite の書き込みロック内で同じ要求の行が無いことを確かめてから追加する。この名前で始まる期限切れの行だけを掃除する
 - `worktrees` の `removed_at`。どちらのプロセスも、`removed_at` が空のときだけ書く (`features/worktree-terminal.md`「書くプロセス」)
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときと作業場所を切り替えるときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
-- `conversations` の `stage` と `stage_changed_at`。ランナーは AI の知らせで書く。画面のサーバーは開き直すときに、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」)
-- `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときに足す。どちらも行を足すだけで、既存の行を書き換えない
+- `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了で書く。画面のサーバーは、開発者が `:status` でステータスを変えたときに書く。開き直すときは、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ `stage`・`stage_changed_at`・`stage_manual` を空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
+- `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
 - `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
 会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
@@ -955,7 +955,7 @@ type ClientMessage =
 | `background_tasks` | バックグラウンドのタスクの数 (本書「数の変わり方」) | ランナー |
 | `background_wait` | 待っている内訳 (本書「待っている内訳」) | ランナー |
 | `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
-| `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」) | ランナー、画面のサーバー (開き直しで工程を空にしたとき) |
+| `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (開き直しで工程を空にしたときと、手動のステータスを変えたとき) |
 
 - 知らせ `conversation_parts` の `pull_requests` (会話に結びついた PR の状態) を受けた画面のサーバーは、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。PR の状態で会話の工程が変わることがあるので、開いている会話の作業中の表示に工程を読み直させる (`features/conversation-stage.md`「PR の確認」)
 

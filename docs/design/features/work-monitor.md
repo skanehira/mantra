@@ -21,7 +21,7 @@ AI が裏の作業の終わりを待って番を終えたときは、待って�
 
 **主な決まり**:
 
-- 工程は、会話が応答・設計・設計レビュー・設計完了・実装・実装レビュー・完了・PR・merge 済みのどこにいるかを示す。設計完了はアプリが確定し、完了と PR より前の工程は AI が知らせ、PR と merge 済みはアプリが GitHub で確かめる。完了の会話に開発者が入力すると、アプリが応答に戻す (BR-055)
+- 工程は、会話が応答・設計・設計レビュー・設計完了・実装・実装レビュー・完了・ペンディング・PR・merge 済みのどこにいるかを示す。設計完了はアプリが確定し、PR より前の工程とペンディングは AI か開発者が決め、PR と merge 済みはアプリが決める。完了かペンディングの会話に開発者が入力すると、アプリが応答に戻す (BR-055)
 - どのエージェントでも、アプリに記録した計画と定期レポートをタイムラインで読める (BR-053)
 - 進捗の割合は小数 2 桁で出し、残りがあるあいだは 100% にしない (BR-054)
 - タスクにかかった時間は、初めて進行中になってから完了するまでの時間とする。完了していないタスクには、初めて進行中になってから今までの時間を出す (BR-140)
@@ -717,8 +717,8 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 ```
 
 - `activity` は、会話が `working` でないときは `null` にする
-- `activity.stage` は、開発者が始めた会話では会話の工程 (`features/conversation-stage.md`「会話の工程の決め方」) で、`reply`・`design`・`design_review`・`implement`・`impl_review`・`done`・`pr`・`merged` のどれかである。AI が知らせた工程が空なら `reply` にする。スレッドではいつも `reply` である
-- `stageLabel` は画面の工程の名前 (応答・設計・設計レビュー・設計完了・実装・実装レビュー・完了・PR・merge 済み) である
+- `activity.stage` は、開発者が始めた会話では会話の工程 (`features/conversation-stage.md`「会話の工程の決め方」) で、`reply`・`design`・`design_review`・`implement`・`impl_review`・`done`・`pending`・`pr`・`merged` のどれかである。AI が知らせた工程が空なら `reply` にする。スレッドではいつも `reply` である
+- `stageLabel` は画面の工程の名前 (応答・設計・設計レビュー・設計完了・実装・実装レビュー・完了・ペンディング・PR・merge 済み) である
 - `timeline` は、木や報告が 0 件でもオブジェクトを返し、該当の配列を空にする
 - `trees` は足した順、`tasks` は木ごとに深さ優先の順に返す
 - `tasks` の `firstInProgressAt` は「タスクにかかった時間」の始まりの時刻、`lastCompletedAt` は終わりの時刻である。分からないときは `null` にする。`lastCompletedAt` は、今の状態が完了でなければ `null` にする。`trees` の `startedAt` は木を足した時刻で、これとは別の値である
@@ -745,7 +745,7 @@ issue ごとの木の立て方と、止まったときの記録は `features/con
 | --- | --- | --- | --- |
 | 工程・工程の経過・最後にしたことの求め方 | 共有 | `src/shared/activity/stage.ts`, `src/shared/activity/last-action.ts` | 足す |
 | 知らせ `conversation_parts` と配信の `changed` の `parts` に `stage` を足す | 共有・アダプター | `src/shared/ipc.ts`, `src/shared/ws.ts`, `src/server/ws-hub.ts` | 足す |
-| 会話の進捗の組み立てで、会話の工程を読んで工程を求める → conversations (`stage`、`stage_changed_at`)、conversation_pull_requests、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/server/modules/conversation/domain/progress-port.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| 会話の進捗の組み立てで、会話の工程を読んで工程を求める → conversations (`stage`、`stage_changed_at`、`stage_manual`)、conversation_pull_requests、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/conversation-progress.ts`, `src/server/modules/conversation/domain/progress-port.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
 | `changed` (`parts` に `stage`) を受けて進捗の API を読み直し、作業中の表示の工程を書き換える | UI | `src/front/lib/conversation/session.ts`, `src/front/lib/conversation/work-monitor.tsx` | 足す |
 | 番の経過の起点と、動き (結果の届いていないツールの実行があるか) の求め方 | 共有 | `src/shared/activity/last-action.ts` | 足す |
 | 番の経過とトークンの数の書き方 | 共有 | `src/shared/activity/stage.ts` | 足す |

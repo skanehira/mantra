@@ -810,7 +810,7 @@ const listLines = (seen, hidden = [], waiting = null) => SECTIONS.flatMap(([name
 const listMarks = (lines) => Object.fromEntries(lines.map((l, n) => [n, l.unread ? "●" : ""]).filter((x) => x[1]));
 /* 一覧のボード (カンバン)。左端の要対応に判断待ちと指示待ちの会話を置き、残りを会話の工程のカラムに分ける。
    プロジェクトの画面は同じボードをそのプロジェクトで絞る。工程は conversation-stage.md「会話の工程の決め方」で求める (inbox.md「ボードのカラム」) */
-const BOARD_COLS = ["要対応", "応答", "設計", "実装", "PR", "完了"];
+const BOARD_COLS = ["要対応", "応答", "設計", "実装", "PR", "ペンディング", "完了"];
 /* 要対応のカードの補足に出す、会話の工程 */
 const STAGE_NOW = { "conv-shop-api--0": "設計" };
 const BOARD_REST = [
@@ -826,6 +826,10 @@ const BOARD_REST = [
   { col: "PR", project: "shop-api", title: "在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
   /* PR がすべて merge されても、AI が完了を知らせるまでは PR のカラムに merge 済みで残る */
   { col: "PR", project: "shop-api", title: "注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
+  /* ペンディングのカラム: 開発者が :status pending で置いた中断した会話。記号は待ちの ○、状況の欄は「ペンディング」、経過は補足の右に出す */
+  { col: "ペンディング", project: "shop-api", title: "在庫の引き当ての相談を続ける", l2: "ペンディング", ago: "2時間前", showAgo: true, tone: "idle", go: { s: "conv", project: "shop-api", conv: 8 }, change: "status-pending:ペンディングのカラム" },
+  /* open の PR がある会話を手動でペンディングにすると、PR のカラムではなくペンディングのカラムに置き、PR の段階の行を補足に残す */
+  { col: "ペンディング", project: "booking-web", title: "空き枠の表示の調査", l2: "ペンディング", l3: "PR #138 · 変更の依頼あり", ago: "1日前", showAgo: true, tone: "idle", go: { s: "conv", project: "booking-web", conv: 8 } },
   /* 完了のカラム: カードには「閉じた」「設計完了」「完了」と作業にかかった時間を出す (inbox.md「完了のカードの作業にかかった時間」) */
   { col: "完了", project: "shop-api", title: "決済の二重確定を直す", l2: "完了 作業 45分", ago: "45分", go: { s: "conv", project: "shop-api", conv: 2 } },
   { col: "完了", project: "notes-cli", title: "検索に正規表現を使えるようにする", l2: "完了 作業 2時間30分", ago: "2時間30分", go: { s: "conv", project: "notes-cli", conv: 1 } },
@@ -836,7 +840,7 @@ const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.proj
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
 const PROJECT_COLOR = { "shop-api": "#0e7490", "booking-web": "#7c3aed", "notes-cli": "#8a5a2b" };
 /* カードの帯の色 (CSS の bd-t-*)。PR のカラムは PR を待つ会話なので idle (記号 ○) にするが、merge 済みで次の作業を進めている会話は doing にする。完了のカラムは done */
-const toneOf = (col) => col === "PR" ? "idle" : col === "完了" ? "done" : "doing";
+const toneOf = (col) => col === "PR" || col === "ペンディング" ? "idle" : col === "完了" ? "done" : "doing";
 const boardLines = (seen, hidden = [], waiting = null, only = null) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) =>
     card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", change: "inbox-order:", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
@@ -1647,6 +1651,23 @@ const COMMANDS = [
     "Found 0 errors. Watching for file changes.",
   ] },
 ];
+/* :status の候補。説明にはカラムの名前を出す (features/conversation-stage.md「ステータスの候補」) */
+const STATUS_CANDS = [
+  { text: "reply", main: "reply", desc: "応答", stage: "応答" },
+  { text: "design", main: "design", desc: "設計", stage: "設計" },
+  { text: "design_review", main: "design_review", desc: "設計", stage: "設計レビュー" },
+  { text: "implement", main: "implement", desc: "実装", stage: "実装" },
+  { text: "impl_review", main: "impl_review", desc: "実装", stage: "実装レビュー" },
+  { text: "pending", main: "pending", desc: "ペンディング", stage: "ペンディング" },
+  { text: "done", main: "done", desc: "完了", stage: "完了" },
+];
+const cmdStatusCands = (c) => {
+  const m = /^status\s+(\S*)$/.exec(c);
+  if (!m) return [];
+  const q = m[1].toLowerCase();
+  const hit = STATUS_CANDS.filter((x) => x.text.toLowerCase().includes(q));
+  return [...hit.filter((x) => x.text.toLowerCase().startsWith(q)), ...hit.filter((x) => !x.text.toLowerCase().startsWith(q))];
+};
 const CMD_STATE = {
   実行中: ["doing", "M8 2a6 6 0 1 1-6 6"], 反応なし: ["wait", "M8 3v5m0 3v.5"],
   完了: ["done", "m5 8 2 2 4-4"], 失敗: ["wait", "m6 6 4 4m0-4-4 4"], 止まった: ["muted", "M6 6h4v4H6Z"],
@@ -3050,7 +3071,7 @@ const completionCands = (tok) => {
   const xs = SKETCH_PATHS.filter((p) => subseq(tok.q, p.toLowerCase()));
   return (tok.q ? xs.sort((a, b) => group(a) - group(b) || a.length - b.length || byName(a, b)) : xs).map((p) => ({ text: /\s/.test(p) ? `@"${p}"` : "@" + p, main: p, desc: "" }));
 };
-function CompletionWindow({ cands, sel, left, spot, onPick, change = "60:打っている行のすぐ上" }) {
+function CompletionWindow({ cands, sel, left, spot, onPick, change = "60:打っている行のすぐ上", hint = [["Ctrl+n Ctrl+p", "選ぶ"], ["Enter", "入れる"], ["Ctrl+e", "閉じる"]] }) {
   const list = useRef(null);
   useEffect(() => { list.current?.querySelector("[aria-selected='true']")?.scrollIntoView({ block: "nearest" }); }, [sel]);
   return (
@@ -3065,7 +3086,7 @@ function CompletionWindow({ cands, sel, left, spot, onPick, change = "60:打っ�
       </div>
       <div className="border-t border-line px-3 py-0.5 min-h-6 text-[12px] text-muted flex flex-wrap items-center justify-between gap-x-4">
         <span className="whitespace-nowrap">{cands.length > 100 ? `先頭 100 件 (全 ${cands.length} 件)` : `${cands.length} 件`}</span>
-        <span className="shrink-0"><Hint items={[["Ctrl+n Ctrl+p", "選ぶ"], ["Enter", "入れる"], ["Ctrl+e", "閉じる"]]} /></span>
+        <span className="shrink-0"><Hint items={hint} /></span>
       </div>
     </div>
   );
@@ -4413,7 +4434,7 @@ function PC() {
   useEffect(() => { const el = windowRow.current; if (!el) return; const ro = new ResizeObserver(() => setRowRem(el.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))); ro.observe(el); return () => ro.disconnect(); }, []);
   const shownW = rowRem === null ? rightW : fitRight(rightW, rowRem, treeOpen ? RIGHT_W.tree : 0);
   const [rstack, setRstack] = useKept("pc.rstack", []);
-  const [mode, setMode] = useState(() => (v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("once.pc.panes", null)?.second === "terminal" ? "TERMINAL" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
+  const [mode, setMode] = useState(() => (load("once.pc.cmd", null) ? "COMMAND" : v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("once.pc.panes", null)?.second === "terminal" ? "TERMINAL" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
   const [stock, setStock] = useKept("pc.stock", []);
   const [threads, setThreads] = useKept("pc.threads", []);
   const [queue, setQueue] = useKept("pc.queue", []);
@@ -4450,7 +4471,9 @@ function PC() {
   /* 入力欄の画像の段にいるか。上の段に「画像」の札を出す (stock-thread.md「画像を添えた件の入力欄」) */
   const [promptImages, setPromptImages] = useState(false);
   const [pathText, setPathText] = useState(input?.kind === "パス" ? input.text : "");
-  const [cmd, setCmd] = useState("");
+  const [cmd, setCmd] = useState(() => once("pc.cmd") ?? "");
+  const [cmdSel, setCmdSel] = useState(0);
+  const [cmdClosed, setCmdClosed] = useState(false);
   const [term, setTerm] = useState(() => (load("pc.termDemo", false) === "shop-api" ? TERM_DEMO_SHOP : load("pc.termDemo", false) ? TERM_DEMO : ["$ "]));
   /* ターミナルの Normal モードのカーソル [行, 桁] と、選択の始まり。見本の画面は、出力の 7 行目の語を選んだ状態から始める */
   const [termCur, setTermCur] = useState(() => (load("pc.termDemo", false) === "visual" ? [6, 16] : load("pc.termDemo", false) === "shop-api" ? [TERM_DEMO_SHOP.length - 1, 1] : load("pc.termDemo", false) ? [TERM_DEMO.length - 1, 1] : [0, 1]));
@@ -5120,6 +5143,11 @@ function PC() {
     else if (name === "home" || name === "ls") open({ s: "home" });
     else if (name === "usage") open({ s: "usage" });
     else if (name === "set") open({ s: "settings", project: arg || v.project });
+    else if (name === "status") {
+      const item = STATUS_CANDS.find((x) => x.text === arg);
+      if (!item) showMessage("ステータスは reply・design・design_review・implement・impl_review・pending・done のどれかを指定してください", "error");
+      else if (!(v.s === "home" || v.s === "project" || focus === "tree")) showMessage(`ステータスを${item.stage}にしました`);
+    }
     else if (name === "close") onAct("main")("closeconv");
     else if (name === "resume") setResumePicker({ project: v.project ?? null, query: "", picked: 0 });
     else if (name === "q") { if (right) closeRight(); else back(); }
@@ -5531,8 +5559,20 @@ function PC() {
       {/* メッセージ行。確認・コマンド行・メッセージのどれか 1 つを出し、出すものが無いときは場所を取らない (notices.md「メッセージ行」) */}
       {(confirm || mode === "COMMAND" || msg) && <div data-sketch-change="0:メッセージ行" className="h-7 shrink-0 border-t border-line bg-ground flex items-center gap-3 px-3 text-[13px] whitespace-nowrap">
         {confirm ? <span className="flex-1 min-w-0 truncate font-bold" role="alertdialog" aria-label="確認">{confirm.t}<span className="font-mono font-normal ml-3">(y / n)</span></span>
-          : mode === "COMMAND" ? <span className="flex-1 min-w-0 flex items-center font-mono">:<input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => setCmd(e.target.value)} className="flex-1 outline-none px-1 bg-transparent border-0"
-              onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; if (isEsc(e)) { e.preventDefault(); setMode("NORMAL"); } if (e.key === "Enter") { setMode("NORMAL"); runCmd(cmd); } }} /><span className="text-[12px] font-sans"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span></span>
+          : mode === "COMMAND" ? (() => {
+              const cands = cmdClosed ? [] : cmdStatusCands(cmd);
+              const sel = Math.min(cmdSel, Math.max(0, cands.length - 1));
+              const pick = (i) => { const c = cands[i]; if (!c) return; setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); };
+              return <span className="relative flex-1 min-w-0 flex items-center font-mono">:<input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="flex-1 outline-none px-1 bg-transparent border-0"
+                  onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : cmdStatusCands(cmd);
+                    if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
+                    if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
+                    if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
+                    if (e.key === "Tab" && list.length) { e.preventDefault(); const c = list[Math.min(cmdSel, list.length - 1)]; setCmd(`status ${c.text}`); setCmdClosed(true); return; }
+                    if (e.key === "Enter") { e.preventDefault(); setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); } }} />{cands.length === 0 && <span className="text-[12px] font-sans"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
+                {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change="status-pending:ステータスの候補" hint={[["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
+              </span>;
+            })()
           : msg ? <span role={msg.kind === "error" ? "alert" : "status"} className={`flex-1 min-w-0 truncate ${msg.kind === "error" ? "text-wait" : "text-ink"}`}>{msg.kind === "error" ? "! " : ""}{msg.t}</span>
           : <span className="flex-1" />}
       </div>}
@@ -6343,8 +6383,8 @@ function Phone() {
 const SCREENS = [
   ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
-  ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・PR・完了のカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
-  ["PC", "プロジェクト", "一覧と同じ 6 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
+  ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・PR・ペンディング・完了の 7 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
+  ["PC", "プロジェクト", "一覧と同じ 7 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
   ["PC", "会話", "issue にしない壁打ち。/dev-spec を起動する", "US-018, 064"],
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
@@ -6636,6 +6676,8 @@ const SKETCH_VIEWS = {
   "pc-conv--command": pc(CONV_V, "command", { keep: { "pc.commandId": "c1", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
   "pc-conv--command--stopped": pc(CONV_V, "command", { keep: { "pc.commandId": "c3", "pc.rstack": ["commands"], "once.pc.focus": "right" } }),
   "pc-conv--input": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
+  "pc-conv--status-complete": pc(CONV_V, null, { once: { "pc.cmd": "status " } }),
+  "pc-conv--status-filter": pc(CONV_V, null, { once: { "pc.cmd": "status de" } }),
   /* 入力欄の入力モードの札 (prompt-ime.md「入力モードの札」)。あ・A・直の 3 つの状態 */
   "pc-conv--input-ime": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "on" } } }),
   "pc-conv--input-ime-ascii": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "ascii" } } }),
