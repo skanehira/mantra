@@ -1897,6 +1897,126 @@ test("分割ウィンドウを 2 つにしても、横のファイルを開い�
   }
 });
 
+test("背景の分割ウィンドウの会話をマウントしても、操作中の分割ウィンドウが横のファイルを操作中のままである", async () => {
+  const storage = new Map<string, string>();
+  storage.set(
+    "mantra:positions:v1",
+    JSON.stringify({
+      positions: [],
+      screens: [
+        [
+          "/conversations/c1",
+          {
+            right: { current: null, stack: [] },
+            active: "side",
+          },
+        ],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [["c1", { path: "src/order.ts" }]],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/c1", active: "side" },
+          { id: "w2", url: "/conversations/c2", active: "main" },
+        ],
+      },
+    }),
+  );
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    storage,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await waitFor(() => expect(screen.getByRole("region", { name: "見積もり" })).toBeVisible());
+    await waitFor(() => expect(screen.getByRole("region", { name: sideTitle })).toBeVisible());
+    expect({
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
+test("背景の分割ウィンドウで横のファイルが復元できなくても、操作中の分割ウィンドウの active を変えずにその store を閉じる", async () => {
+  const storage = new Map<string, string>();
+  storage.set(
+    "mantra:positions:v1",
+    JSON.stringify({
+      positions: [],
+      screens: [
+        [
+          "/conversations/c1",
+          {
+            right: { current: null, stack: [] },
+            active: "side",
+          },
+        ],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [
+        ["c1", { path: "src/order.ts" }],
+        ["c2", { path: "src/order.ts" }],
+      ],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/c1", active: "side" },
+          { id: "w2", url: "/conversations/c2", active: "main" },
+        ],
+      },
+    }),
+  );
+  const app = mount(
+    {
+      content: vi.fn<FilesApi["content"]>(async (id, path) => {
+        if (id === "c2") throw new Error("読み込めません");
+        return { path, kind: "text", size: 32, content: "const a = 1;\nconst b = 2;\n" };
+      }),
+    },
+    "/conversations/c1",
+    { mainWidth: 40, storage, other: { id: "c2", title: "見積もり" } },
+  );
+  try {
+    await waitFor(() => expect(screen.getByRole("region", { name: "見積もり" })).toBeVisible());
+    await waitFor(() =>
+      expect(screen.getAllByRole("region", { name: /^src\/order\.ts/ })).toHaveLength(1),
+    );
+    expect({
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
 test("分割ウィンドウの横のファイルの見出しをマウスで押すと、その分割ウィンドウと横のファイルへフォーカスを移す", async () => {
   const app = mount({}, "/conversations/c1", {
     mainWidth: 40,

@@ -20,6 +20,7 @@ import { parseRoute } from "../../lib/routes";
 import type { TerminalOutputFrame } from "../../../shared/api/terminal";
 import { insertOutput } from "../../buffer/prompt-shell.test-support";
 import { Layout } from "../../buffer/Layout";
+import { projectFileTreeView } from "../../buffer/right-window";
 import { Frame } from "../../buffer/Frame";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
@@ -55,7 +56,7 @@ function mount(
     title: "作業の会話",
   }),
   entries: KeymapEntry[] = [],
-  split = false,
+  split: boolean | "background" = false,
 ) {
   const controller = new BufferController({
     keymap: {
@@ -233,7 +234,7 @@ function mount(
       renderSplit={
         split
           ? (id) =>
-              id === "w1" ? (
+              (split === "background" ? id === "w2" : id === "w1") ? (
                 page
               ) : (
                 <Frame title="下の画面" side="main">
@@ -1358,6 +1359,24 @@ it("ターミナルの分割ウィンドウで入力中のキーはプログラ�
   expect(ui.controller.windowPosition("main")?.line).toBe(2);
 });
 
+it("背景の分割ウィンドウのターミナルは自分の分割にウィンドウを登録し、フォーカスを移したあとキーを受ける", async () => {
+  const ui = mount(undefined, null, false, undefined, [], "background");
+  await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "line 1\r\nline 2\r\nline 3" });
+  act(() => {
+    ui.controller.focusSplit("w2");
+  });
+  act(() => {
+    ui.controller.focus("main");
+  });
+  normal(ui);
+  await ui.press({ key: "G" });
+  expect({
+    split: ui.controller.snapshot().splitId,
+    active: ui.controller.snapshot().active,
+    line: ui.controller.windowPosition("main")?.line,
+  }).toEqual({ split: "w2", active: "main", line: 2 });
+});
+
 function conversationWorkspace(
   destinationFor: (id: string) => string | null,
   initialUrl = "/conversations/c1",
@@ -1970,6 +1989,90 @@ it.each([
     }
   },
 );
+
+it.each([
+  {
+    name: "サブエージェントの一覧",
+    view: { view: "subagents", target: "c1", parent: "c1" },
+    region: "サブエージェント: 会話 c1",
+    text: "期限を調べる",
+  },
+  {
+    name: "サブエージェントの表示",
+    view: { view: "subagent", target: "c1/agent", parent: "c1" },
+    region: "サブエージェント: 期限を調べる",
+    text: "期限を調べるの依頼",
+  },
+  {
+    name: "コマンドの一覧",
+    view: { view: "commands", target: "c1", parent: "c1" },
+    region: "コマンド: 会話 c1",
+    text: "vp test --run",
+  },
+  {
+    name: "コマンドの表示",
+    view: { view: "command", target: "c1/task1", parent: "c1" },
+    region: "コマンド: vp test --run",
+    text: "vp test --run",
+  },
+  {
+    name: "ファイルツリー",
+    view: { view: "file-tree", target: "c1" },
+    region: "ファイル",
+    text: "README.md",
+  },
+])(
+  "送り先の会話を読み込んでいない状態からターミナルの分割ウィンドウで $name が中身を出す",
+  async ({ view, region, text }) => {
+    const { controller, workspace, stop } = terminalRightWorkspace({
+      url: "/terminals/t1",
+    });
+    controller.openRight(view);
+    const rendered = render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <Layout
+          controller={controller}
+          main={null}
+          renderSplit={(id) => <div>{id}</div>}
+          renderRight={(next) => workspace.renderRight(next)}
+        />
+      </SWRConfig>,
+    );
+    try {
+      const panel = await screen.findByRole("region", { name: region });
+      await waitFor(() => expect(within(panel).getByText(text)).toBeVisible());
+    } finally {
+      rendered.unmount();
+      stop();
+    }
+  },
+);
+
+it("プロジェクトの範囲のファイルツリーを右のウィンドウに開いたまま :new terminal すると、ターミナルの分割ウィンドウでもファイルツリーが出る", async () => {
+  const { controller, workspace, stop } = terminalRightWorkspace();
+  const rendered = render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) => <div>{id}</div>}
+        renderRight={(next) => workspace.renderRight(next)}
+      />
+    </SWRConfig>,
+  );
+  try {
+    await act(async () => {
+      controller.openRight({ view: projectFileTreeView, target: "p1" });
+      controller.focus("main");
+      await controller.openInNewSplit("vertical", "/terminals/t1", "terminal");
+    });
+    const panel = await screen.findByRole("region", { name: "ファイル" });
+    await waitFor(() => expect(within(panel).getByText("README.md")).toBeVisible());
+  } finally {
+    rendered.unmount();
+    stop();
+  }
+});
 
 it("再読み込みで背景の分割ウィンドウにファイルの画面を読み込んだあと、その分割にフォーカスすると保存していた右のタイムラインが出る", async () => {
   const positions = new PositionStore();

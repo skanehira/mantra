@@ -28,6 +28,7 @@ import { conversationSource, fileSource, makeQuote } from "./quote";
 import { StockSession, type QuoteSources } from "./session";
 
 type Scope = Pick<Conversation, "id" | "title" | "agentRevision"> & {
+  kind?: Conversation["kind"];
   projectId?: string;
   cwd?: string;
   agent?: Conversation["agent"];
@@ -63,6 +64,7 @@ export function createStockWorkspace({
   sidePath,
   motion,
   removeConversation,
+  terminalDestination,
 }: {
   api: StockApi;
   controller: BufferController;
@@ -89,6 +91,7 @@ export function createStockWorkspace({
   sidePath?: () => string | undefined;
   motion?: MotionPreference;
   removeConversation?: (id: string) => Promise<unknown>;
+  terminalDestination?: (terminalId: string) => string | null;
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
@@ -190,12 +193,22 @@ export function createStockWorkspace({
     return value;
   };
   const route = () => parseRoute(controller.options.url ?? "/");
-  const current = () => {
+  const focusedScope = () => {
     const value = route();
-    const scope =
-      value.kind === "conversation" && value.id
-        ? (lookup?.(value.id) ?? scopes.get(value.id))
-        : undefined;
+    if (value.kind === "conversation" && value.id) {
+      if (!scopes.has(value.id)) return undefined;
+      const scope = lookup?.(value.id) ?? scopes.get(value.id);
+      return scope && scope.kind !== "thread" ? scope : undefined;
+    }
+    if (value.kind === "terminal" && value.id) {
+      const id = terminalDestination?.(value.id);
+      const scope = id ? (lookup?.(id) ?? scopes.get(id)) : undefined;
+      return scope && scope.kind !== "thread" ? scope : undefined;
+    }
+    return undefined;
+  };
+  const current = () => {
+    const scope = focusedScope();
     return scope && active?.id === scope.id ? { stock: session(scope.id), scope } : undefined;
   };
   const context = () => {
@@ -236,13 +249,6 @@ export function createStockWorkspace({
     };
     controller.update({});
     void store.load();
-  }
-
-  function reenterConversation() {
-    const value = route();
-    if (active || value.kind !== "conversation" || !value.id) return;
-    const scope = scopes.has(value.id) && (lookup?.(value.id) ?? scopes.get(value.id));
-    if (scope) enter(scope);
   }
 
   function scopeSource(view: string): QuoteSources | undefined {
@@ -561,16 +567,15 @@ export function createStockWorkspace({
   }
 
   function start() {
-    let shownScreen = controller.screenOpening();
+    let lastFocused: string | undefined = active?.id;
     const stopRoute = controller.subscribe(() => {
       const right = controller.right.current;
       if (listCursor && (right?.view !== threadListView || right.target !== listCursor.stock.id))
         listCursor = undefined;
-      const value = route();
-      const screenChanged = shownScreen !== controller.screenOpening();
-      shownScreen = controller.screenOpening();
-      if (active && (value.kind !== "conversation" || value.id !== active.id)) leave();
-      if (screenChanged) reenterConversation();
+      const focused = focusedScope();
+      if (active && active.id !== focused?.id) leave();
+      if (focused && active?.id !== focused.id && lastFocused !== focused.id) enter(focused);
+      lastFocused = focused?.id;
       prepareThread();
       for (const session of threadConnections.keys()) syncThreadConnection(session);
     });

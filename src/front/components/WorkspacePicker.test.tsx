@@ -271,7 +271,9 @@ it("作成の失敗直後は名前を残し、画面移動で閉じて再度 Spa
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
   expect(screen.getByRole("alert").textContent).toBe("この名前は使用中です。");
   expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("読書会");
-  act(() => controller.changeScreen("/help"));
+  act(() => {
+    controller.changeScreen("/help");
+  });
   await act(async () => controller.run("workspace.select"));
   expect(screen.getByRole("button", { pressed: true })).toHaveFocus();
   create();

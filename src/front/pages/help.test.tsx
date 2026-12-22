@@ -80,15 +80,23 @@ describe("ヘルプとキーの設定", () => {
     const f = mountHelp();
     await act(async () => {
       await f.controller.command(":help");
+    });
+    expect(f.navigate.mock.calls).toEqual([["/help"]]);
+    await act(async () => {
+      await f.controller.navigate("/");
+    });
+    f.navigate.mockClear();
+    await act(async () => {
       await f.controller.command(":h");
     });
-    expect(f.navigate.mock.calls).toEqual([["/help"], ["/help"]]);
+    expect(f.navigate.mock.calls).toEqual([["/help"]]);
+    const before = f.navigate.mock.calls.length;
     act(() => f.unregister());
     await act(async () => {
       await f.controller.command(":help");
       await f.controller.command(":h");
     });
-    expect(f.navigate).toHaveBeenCalledTimes(2);
+    expect(f.navigate).toHaveBeenCalledTimes(before);
     expect(screen.getByRole("alert").textContent).toContain("コマンド :h はありません");
   });
 

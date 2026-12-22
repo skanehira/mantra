@@ -145,6 +145,8 @@ export function App({
         main={active ? main : undefined}
         onHome={() => {
           void controller.navigateInSplit(splitId, "/");
+          if (controller.splitUrl(splitId) === "/" && navigation.snapshot().kind !== "home")
+            void navigation.navigate("/");
         }}
         onReload={navigation.reload}
       />

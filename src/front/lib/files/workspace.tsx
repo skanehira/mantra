@@ -456,9 +456,24 @@ export function createFilesWorkspace({
       return screen(projectContext, route, projectScope(route.id));
     },
     tree(view: RightView, conversation?: string) {
+      if (view.view === projectFileTreeView) {
+        if (!projectContext || !view.target) return null;
+        const target = currentTarget();
+        return (
+          <FileTree
+            key={treeKey("project", view.target)}
+            files={projectContext}
+            scope={projectScope(view.target)}
+            currentPath={
+              target?.kind === "project" && target.id === view.target ? currentPath() : undefined
+            }
+          />
+        );
+      }
+      if (view.view !== "file-tree") return null;
       if (conversation) {
         const root = scope(conversation);
-        if (!root || view.view !== "file-tree" || view.target !== root.id) return null;
+        if (!root || view.target !== root.id) return null;
         return (
           <FileTree
             key={treeKey("conversation", root.id)}
@@ -469,16 +484,7 @@ export function createFilesWorkspace({
         );
       }
       const target = currentTarget();
-      if (!target || view.view !== treeView(target.kind) || view.target !== target.id) return null;
-      if (target.kind === "project")
-        return projectContext ? (
-          <FileTree
-            key={treeKey("project", target.id)}
-            files={projectContext}
-            scope={projectScope(target.id)}
-            currentPath={currentPath()}
-          />
-        ) : null;
+      if (!target || target.kind !== "conversation" || view.target !== target.id) return null;
       const base = currentScope()!;
       return (
         <FileTree

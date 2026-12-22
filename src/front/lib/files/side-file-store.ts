@@ -68,6 +68,7 @@ export function createSideFileStore({
   };
   const visual = () =>
     controller.snapshot().active === SIDE_FILE && controller.snapshot().mode.startsWith("VISUAL");
+  const focusedSplit = () => splitId === undefined || controller.snapshot().splitId === splitId;
   const shownPath = () => snapshot.data?.shownPath ?? snapshot.data?.path ?? "";
   const remember = (path: string) => {
     if (snapshot.conversation) controller.positions.setSideFile(snapshot.conversation, { path });
@@ -245,7 +246,8 @@ export function createSideFileStore({
     syncWindow();
     syncWatch();
     effects.forEach(run);
-    if (restoreFailed && controller.snapshot().active === SIDE_FILE) controller.activate("main");
+    if (restoreFailed && controller.snapshot().active === SIDE_FILE && focusedSplit())
+      controller.activate("main");
   }
 
   const isOpen = () => snapshot.state.kind !== "closed";
@@ -273,7 +275,8 @@ export function createSideFileStore({
       const wide =
         openTarget({ from: "restore", sideOpen: false, mainWidth: mainWidth(splitId) }) === "side";
       if (!remembered || !wide) {
-        if (controller.snapshot().active === SIDE_FILE) controller.activate("main");
+        if (controller.snapshot().active === SIDE_FILE && focusedSplit())
+          controller.activate("main");
         return;
       }
       dispatch({ type: "back", remembered: { path: remembered.path, line: 1 }, wide });

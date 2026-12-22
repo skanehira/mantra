@@ -258,6 +258,11 @@ export class WindowManager {
     if (state) state.prompt = null;
   }
 
+  setPromptSpec(id: string, spec: PromptSpec): void {
+    const prompt = this.states.get(id)?.prompt;
+    if (prompt) prompt.spec = spec;
+  }
+
   setPromptDraft(id: string, draft: string): void {
     const prompt = this.states.get(id)?.prompt;
     if (prompt) prompt.draft = draft;

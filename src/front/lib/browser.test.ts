@@ -500,6 +500,76 @@ describe("分割ウィンドウの記憶と履歴", () => {
     expect(second).not.toBe(first);
     app.close();
   });
+
+  it("操作中の分割に同じ URL を開いても、履歴を積まず、画面を作り直さない", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const depth = window.history.state.mantraDepth;
+    const openings = {
+      w1: app.controller.splitOpening("w1"),
+      w2: app.controller.splitOpening("w2"),
+    };
+    await app.controller.navigate("/conversations/c2");
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname,
+      state: window.history.state,
+      depth: window.history.state.mantraDepth,
+      push: push.mock.calls.length,
+      replace: replace.mock.calls.length,
+      openings: {
+        w1: app.controller.splitOpening("w1"),
+        w2: app.controller.splitOpening("w2"),
+      },
+    }).toEqual({
+      focused: "w2",
+      urls: ["/conversations/c1", "/conversations/c2"],
+      url: "/conversations/c2",
+      state: { mantraDepth: depth, splitId: "w2" },
+      depth,
+      push: 0,
+      replace: 0,
+      openings,
+    });
+    app.close();
+  });
+
+  it("同じ画面が別の分割ウィンドウにあって URL も同じなら、フォーカスだけを移し、履歴を積まず、画面を作り直さない", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const depth = window.history.state.mantraDepth;
+    const openings = {
+      w1: app.controller.splitOpening("w1"),
+      w2: app.controller.splitOpening("w2"),
+    };
+    await app.controller.navigate("/conversations/c1");
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname,
+      state: window.history.state,
+      push: push.mock.calls.length,
+      replace: replace.mock.calls.length,
+      openings: {
+        w1: app.controller.splitOpening("w1"),
+        w2: app.controller.splitOpening("w2"),
+      },
+    }).toEqual({
+      focused: "w1",
+      urls: ["/conversations/c1", "/conversations/c2"],
+      url: "/conversations/c1",
+      state: { mantraDepth: depth, splitId: "w1" },
+      push: 0,
+      replace: 1,
+      openings,
+    });
+    app.close();
+  });
 });
 
 describe("ブラウザのタブ", () => {

@@ -2803,7 +2803,9 @@ it("画面の切り替えを始めたら以前の候補を消し、同じ側の�
     views: [, view],
   } = mount(controller);
   key(view, " ");
-  act(() => controller.changeScreen("/settings"));
+  act(() => {
+    controller.changeScreen("/settings");
+  });
   expect(controller.snapshot().prefix).toBe("");
   const handle = {
     name: "設定",
@@ -3761,6 +3763,8 @@ describe("分割ウィンドウ", () => {
 
   it("右のウィンドウの入力欄では、下の分割ウィンドウがあっても Ctrl+w j で画像の段へ移り、画像が無ければ分割ウィンドウへ移らない", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
     controller.openRight({ view: "timeline", target: "c1" });
     controller.focus("right");
     controller.openPrompt(
@@ -3774,8 +3778,6 @@ describe("分割ウィンドウ", () => {
       },
       "right",
     );
-    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
-    controller.focusSplit("w1");
     controller.focus("prompt");
     await controller.run("win.down");
     const withImage = {
@@ -3973,6 +3975,245 @@ describe("分割ウィンドウ", () => {
       split: controller.snapshot().splitId,
       active: controller.snapshot().active,
     }).toEqual({ split: "w1", active: "side" });
+  });
+
+  it("横のファイルで開いた入力欄のまま別の分割へ移って戻っても、その分割の画面の記憶の操作中のウィンドウは横のファイルのまま", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.positions.setSideFile("c1", { path: "src/order.ts" });
+    controller.registerSideWindow("c1", { close: vi.fn(), only: vi.fn() });
+    controller.activate("side");
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    controller.focusSplit("w2");
+    controller.focusSplit("w1");
+    const reloaded = new BufferController({
+      url: "/conversations/c1",
+      positions: controller.positions,
+    });
+    expect({
+      active: controller.snapshot().active,
+      memory: controller.positions.screen("/conversations/c1")?.active,
+      reloaded: { split: reloaded.snapshot().splitId, active: reloaded.snapshot().active },
+    }).toEqual({
+      active: "side",
+      memory: "side",
+      reloaded: { split: "w1", active: "side" },
+    });
+  });
+
+  it("横のファイルで開いた入力欄のまま分割を閉じても、その画面の記憶の操作中のウィンドウは横のファイルのまま", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.positions.setSideFile("c1", { path: "src/order.ts" });
+    controller.registerSideWindow("c1", { close: vi.fn(), only: vi.fn() });
+    controller.activate("side");
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    expect(controller.closeSplitWindow()).toBe(true);
+    const reloaded = new BufferController({
+      url: "/conversations/c1",
+      positions: controller.positions,
+    });
+    expect({
+      memory: controller.positions.screen("/conversations/c1")?.active,
+      active: reloaded.snapshot().active,
+    }).toEqual({ memory: "side", active: "side" });
+  });
+
+  it("右のウィンドウの入力欄を開いたまま新しい分割を開くと、元の分割の入力欄は閉じ、戻っても開かない", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    controller.openRight({ view: "timeline", target: "c1" });
+    controller.focus("right");
+    const close = vi.fn();
+    controller.openPrompt(
+      { label: "返信", target: "会話", verb: "送る", submit: vi.fn(), close },
+      "right",
+    );
+    controller.focus("prompt");
+    await act(async () => {
+      await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    });
+    controller.focusSplit("w1");
+    expect({
+      prompt: controller.snapshot().prompt,
+      stored: controller.splitPromptsFor("w1"),
+      closed: close.mock.calls.length,
+      memory: controller.positions.screen("/conversations/c1")?.active,
+    }).toEqual({ prompt: null, stored: null, closed: 1, memory: "right" });
+  });
+
+  it("右のウィンドウの入力欄を開いたまま主のウィンドウへ移ると、:q と win.close は操作中の分割ウィンドウを閉じる", async () => {
+    const setup = async () => {
+      const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+      await controller.openInNewSplit("vertical", "/b", "none");
+      controller.focusSplit("w1");
+      controller.openRight({ view: "timeline", target: "a" });
+      controller.focus("right");
+      controller.openPrompt(
+        { label: "返信", target: "会話", verb: "送る", submit: vi.fn(), close: vi.fn() },
+        "right",
+      );
+      controller.activate("main");
+      return controller;
+    };
+    const byQuit = await setup();
+    await act(async () => {
+      await byQuit.command(":q");
+    });
+    const byClose = await setup();
+    await act(async () => {
+      await byClose.run("win.close");
+    });
+    expect({
+      quit: { ids: byQuit.splitWindows.ids(), right: byQuit.right.current },
+      close: { ids: byClose.splitWindows.ids(), right: byClose.right.current },
+    }).toEqual({
+      quit: { ids: ["w2"], right: null },
+      close: { ids: ["w2"], right: null },
+    });
+  });
+
+  it("右のウィンドウを閉じて入力欄が分割の下に移ったあと win.close を押すと分割が閉じ、1 つならメッセージを出す", async () => {
+    const two = new BufferController({ url: "/a", navigate: vi.fn() });
+    await two.openInNewSplit("vertical", "/b", "none");
+    two.focusSplit("w1");
+    two.openRight({ view: "timeline", target: "a" });
+    two.focus("right");
+    two.openPrompt(
+      { label: "返信", target: "会話", verb: "送る", submit: vi.fn(), close: vi.fn() },
+      "right",
+    );
+    two.closeRight();
+    const before = {
+      active: two.snapshot().active,
+      prompt: two.snapshot().prompt?.label,
+      right: two.right.current,
+      rightClosed: two.rightClosed,
+    };
+    await act(async () => {
+      await two.run("win.close");
+    });
+    const one = new BufferController({ url: "/a", navigate: vi.fn() });
+    one.openRight({ view: "timeline", target: "a" });
+    one.focus("right");
+    one.openPrompt(
+      { label: "返信", target: "会話", verb: "送る", submit: vi.fn(), close: vi.fn() },
+      "right",
+    );
+    one.closeRight();
+    await act(async () => {
+      await one.run("win.close");
+    });
+    expect({
+      before,
+      two: two.splitWindows.ids(),
+      one: { ids: one.splitWindows.ids(), notice: one.snapshot().notice },
+    }).toEqual({
+      before: { active: "prompt", prompt: "返信", right: null, rightClosed: true },
+      two: ["w2"],
+      one: {
+        ids: ["w1"],
+        notice: { message: "最後の分割ウィンドウは閉じられません", kind: "error" },
+      },
+    });
+  });
+
+  it("背景の分割ウィンドウの横のファイルの見出しには操作中の印を付けない", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.activate("side");
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) => (
+          <>
+            <Frame title={`主 ${id}`} side="main">
+              <div />
+            </Frame>
+            <Frame title={`横 ${id}`} side="side">
+              <div />
+            </Frame>
+          </>
+        )}
+      />,
+    );
+    const bold = (title: string) =>
+      screen.getByRole("heading", { name: title }).parentElement?.classList.contains("font-bold") ??
+      false;
+    expect({ w1: bold("横 w1"), w2: bold("横 w2") }).toEqual({ w1: true, w2: false });
+  });
+
+  it("操作中の分割に同じ URL を開いても画面を作り直さず、別の分割に同じ画面と URL があればフォーカスだけを移す", async () => {
+    const navigate = vi.fn();
+    const replaceViewUrl = vi.fn();
+    const controller = new BufferController({
+      url: "/conversations/c1",
+      navigate,
+      replaceViewUrl,
+    });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const openings = {
+      w1: controller.splitOpening("w1"),
+      w2: controller.splitOpening("w2"),
+    };
+    const navigateCalls = navigate.mock.calls.length;
+    await controller.navigate("/conversations/c2");
+    const sameFocused = {
+      split: controller.snapshot().splitId,
+      openings: {
+        w1: controller.splitOpening("w1"),
+        w2: controller.splitOpening("w2"),
+      },
+      navigate: navigate.mock.calls.length,
+      replace: replaceViewUrl.mock.calls.length,
+    };
+    await controller.navigate("/conversations/c1");
+    expect({
+      sameFocused,
+      other: {
+        split: controller.snapshot().splitId,
+        openings: {
+          w1: controller.splitOpening("w1"),
+          w2: controller.splitOpening("w2"),
+        },
+        navigate: navigate.mock.calls.length,
+        replace: replaceViewUrl.mock.calls,
+        navigateCalls,
+      },
+    }).toEqual({
+      sameFocused: {
+        split: "w2",
+        openings,
+        navigate: navigateCalls,
+        replace: 0,
+      },
+      other: {
+        split: "w1",
+        openings,
+        navigate: navigateCalls,
+        replace: [["/conversations/c1", undefined, "w1"]],
+        navigateCalls,
+      },
+    });
   });
 
   it("Ctrl+o は操作中の分割ウィンドウのジャンプだけを使い、閉じた分割ウィンドウのジャンプは捨てる", async () => {

@@ -182,16 +182,24 @@ function promptHints(entries: KeymapEntry[], spec: PromptSpec, insert: boolean, 
     .filter(Boolean)
     .join("　");
 }
-function promptImageHints(entries: KeymapEntry[]): [string, string][] {
+function promptImageHints(
+  entries: KeymapEntry[],
+  controller: BufferController,
+  splitId: string,
+): [string, string][] {
   const move = ["prompt.image.prev", "prompt.image.next"]
     .map((action) => firstKeys(entries, "prompt-images", action))
     .filter(Boolean)
     .join(" ");
+  const upBound = firstKeys(entries, "prompt-images", "win.up");
+  const hasUp = controller.splitWindows.neighbor(splitId, "up") !== null;
   return [
     ...(move ? [[move, "選ぶ"] as [string, string]] : []),
     ["prompt.image.delete", "外す"],
     ["prompt.image.open", "開く"],
-    [firstKeys(entries, "prompt-images", "win.up") ? "win.up" : "prompt.image.leave", "本文へ"],
+    ...(upBound && hasUp
+      ? []
+      : [[upBound ? "win.up" : "prompt.image.leave", "本文へ"] as [string, string]]),
   ];
 }
 function hintText(
@@ -953,7 +961,11 @@ export function PromptEditor({
         {shell
           ? shell.hints
           : selectedImage !== null
-            ? hintText(controller, promptImageHints(controller.entries()), "prompt-images")
+            ? hintText(
+                controller,
+                promptImageHints(controller.entries(), controller, splitId),
+                "prompt-images",
+              )
             : hints.filter(Boolean).join("　")}
         {shell?.result ? (
           <span className="ml-4 text-ink">挿入するまで下書きに保存しません</span>
@@ -967,7 +979,12 @@ export function PromptEditor({
           <span className="ml-4">
             {hintText(
               controller,
-              [[controller.hasNeighbor("down") ? "prompt.image.focus" : "win.down", "画像を選ぶ"]],
+              [
+                [
+                  controller.hasNeighbor("down", splitId) ? "prompt.image.focus" : "win.down",
+                  "画像を選ぶ",
+                ],
+              ],
               "prompt",
             )}
           </span>

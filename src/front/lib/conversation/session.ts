@@ -381,23 +381,29 @@ export class ConversationSession {
         : this.draft.receive(data.draft, readVersion);
     if (result.notice && this.queueEditing) this.heldDraftNotice = result.notice;
     else if (result.notice) this.controller.notify(result.notice);
-    const { prompt, promptId } = this.controller.snapshot();
-    if (prompt?.scope === this.id) {
+    const active = this.splitPrompt();
+    if (active?.prompt.scope === this.id) {
+      const { prompt, promptId, splitId } = active;
       const binding = prompt.draftBinding;
       if (
         (binding?.kind === "message" || binding?.kind === "finish") &&
         result.notice &&
         !result.replaced
       )
-        this.controller.syncPromptSource(previousDraft?.text ?? "", data.draft?.text ?? "", true);
+        this.controller.syncPromptSource(
+          previousDraft?.text ?? "",
+          data.draft?.text ?? "",
+          true,
+          splitId,
+        );
       if (binding?.kind === "queue" && this.queueEditing?.item.id === binding.itemId) {
         const item = data.queue.find((value) => value.id === binding.itemId);
-        if (item) this.syncQueueSource(this.queueEditing, item);
+        if (item) this.syncQueueSource(this.queueEditing, item, splitId);
       }
       const answer = this.answerPrompt;
       if (answer && answer.promptId === promptId && answer.questionSeq === this.question?.seq) {
         const text = this.answersForCurrentQuestion()[answer.index]?.text ?? "";
-        this.controller.syncPromptSource(answer.text, text);
+        this.controller.syncPromptSource(answer.text, text, false, splitId);
         answer.text = text;
       }
     }
@@ -1510,6 +1516,7 @@ export class ConversationSession {
     this.controller.showPromptItem(
       { ...this.promptChrome(), unsent: undefined },
       this.queueEditing!.content.text,
+      this.promptSplitId(),
     );
     this.settleQueueEdits();
   }
@@ -1517,6 +1524,7 @@ export class ConversationSession {
     this.controller.showPromptItem(
       { ...this.promptChrome(), unsent: undefined },
       this.draft.content().text,
+      this.promptSplitId(),
     );
   }
   private editQueueContent(
@@ -1542,12 +1550,19 @@ export class ConversationSession {
           }),
     };
     if (editing.content.images !== previous.images && this.queueEditing === editing)
-      this.controller.patchPrompt({
-        images: editing.content.images.length,
-        pastedImages: this.pastedImages(editing.content.images),
-      });
+      this.controller.patchPrompt(
+        {
+          images: editing.content.images.length,
+          pastedImages: this.pastedImages(editing.content.images),
+        },
+        this.promptSplitId(),
+      );
   }
-  private syncQueueSource(editing: QueueEdit, item: QueueItem): void {
+  private syncQueueSource(
+    editing: QueueEdit,
+    item: QueueItem,
+    splitId = this.promptSplitId(),
+  ): void {
     const next = queueEdit(item);
     const base = editing.base;
     if (
@@ -1565,7 +1580,7 @@ export class ConversationSession {
     editing.item = item;
     editing.head = next.head;
     editing.tail = next.tail;
-    this.controller.syncPromptSource(base.text, next.content.text);
+    this.controller.syncPromptSource(base.text, next.content.text, false, splitId);
   }
   private syncQueueText(editing: QueueEdit, text: string): void {
     if (this.queueEditing === editing && text !== editing.content.text)
@@ -1978,34 +1993,55 @@ export class ConversationSession {
   private ownsPrompt(): boolean {
     return this.controller.snapshot().prompt?.scope === this.id;
   }
+  private promptSplitId(): string {
+    return this.mainSplitId ?? this.controller.splitWindows.focused;
+  }
+  private splitPrompt(): { prompt: PromptSpec; promptId: number; splitId: string } | undefined {
+    const splitId = this.promptSplitId();
+    if (splitId === this.controller.splitWindows.focused) {
+      const { prompt, promptId } = this.controller.snapshot();
+      return prompt ? { prompt, promptId, splitId } : undefined;
+    }
+    const prompt = this.controller.splitWindows.state(splitId)?.prompt;
+    return prompt ? { prompt: prompt.spec, promptId: prompt.promptId, splitId } : undefined;
+  }
 
   private syncDraftPrompt({
     replaceText,
     clearUnsent,
   }: { replaceText?: boolean; clearUnsent?: boolean } = {}): void {
-    const prompt = this.controller.snapshot().prompt;
-    if (prompt?.scope !== this.id) return;
+    const active = this.splitPrompt();
+    if (active?.prompt.scope !== this.id) return;
+    const { prompt, splitId } = active;
     const main = this.mainPrompts.has(prompt.close);
     const chrome = main ? this.promptChrome(this.mainPrompts.get(prompt.close)) : {};
     const editing = this.queueEditing;
     if (editing) {
       const listed = this.state.data?.queue.some((item) => item.id === editing.item.id);
-      if (main && listed) this.controller.patchPrompt(chrome);
+      if (main && listed) this.controller.patchPrompt(chrome, splitId);
       return;
     }
     if (prompt.draftBinding?.kind === "finish") {
-      if (replaceText && this.controller.hasPromptShell()) this.controller.refreshFinishText();
+      if (
+        replaceText &&
+        splitId === this.controller.splitWindows.focused &&
+        this.controller.hasPromptShell()
+      )
+        this.controller.refreshFinishText();
       return;
     }
     if (prompt.draftBinding?.kind !== "message") return;
     const draft = this.draft.content();
-    if (replaceText) this.controller.replacePromptText(draft.text);
-    this.controller.patchPrompt({
-      images: draft.images.length,
-      ...(prompt.removeImage ? { pastedImages: this.pastedImages(draft.images) } : {}),
-      ...chrome,
-      ...(clearUnsent ? { unsent: undefined } : {}),
-    });
+    if (replaceText) this.controller.replacePromptText(draft.text, false, splitId);
+    this.controller.patchPrompt(
+      {
+        images: draft.images.length,
+        ...(prompt.removeImage ? { pastedImages: this.pastedImages(draft.images) } : {}),
+        ...chrome,
+        ...(clearUnsent ? { unsent: undefined } : {}),
+      },
+      splitId,
+    );
   }
 
   proposeFinish(

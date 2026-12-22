@@ -46,7 +46,7 @@ export function Frame({
           (state.active === "prompt" &&
             state.splits.length > 1 &&
             controller?.promptOpenedFrom() !== "right"))
-      : state.active === windowId(side)
+      : ownSplit && state.active === windowId(side)
     : active;
   const keepInput = preserveCommandFocus && state?.command != null;
   return (

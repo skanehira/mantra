@@ -3,7 +3,14 @@ import { conversationActionHelp, conversationCommands } from "./keymap";
 import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
-import { isTimelineView, projectFileTreeView, type RightView } from "../../buffer/right-window";
+import {
+  isThreadRight,
+  isTimelineView,
+  projectFileTreeView,
+  type RightView,
+} from "../../buffer/right-window";
+import { stockView } from "../../components/stock/StockWindow";
+import { threadListView } from "../../components/stock/ThreadList";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { createLifecycleWorkspace, type LifecycleOptions } from "../lifecycle/workspace";
 import { ItemWindow } from "../../items/ItemWindow";
@@ -205,6 +212,7 @@ export function createConversationWorkspace(
       },
       launchSeq: (id, seq) => sessions.get(id)?.launchSeqInBody(seq) ?? null,
       sidePath: () => sideFilePath?.(),
+      terminalDestination,
       ...(progress?.motion === undefined ? {} : { motion: progress.motion }),
     });
   const mainConversationSession = () => {
@@ -466,7 +474,6 @@ export function createConversationWorkspace(
     const focusedSplit = () => controller.splitWindows.focused === splitId;
     const onScreen = () => controller.splitOpening(splitId) === openingId && focusedSplit();
     const previous = focusedSplit() ? mainSession() : undefined;
-    if (focusedSplit() && route.kind !== "conversation") stock?.leave();
     if (
       focusedSplit() &&
       previous &&
@@ -648,6 +655,9 @@ export function createConversationWorkspace(
       return slash > 0 ? { ...view, target: `${destination}${view.target.slice(slash)}` } : view;
     }
     if (view.view === "file-tree") return { ...view, target: conversationRootId(destination) };
+    if (view.view === stockView || view.view === threadListView)
+      return { ...view, target: destination };
+    if (isThreadRight(view)) return { ...view, parent: destination };
     return view;
   };
   const currentProject = () => {
@@ -731,11 +741,34 @@ export function createConversationWorkspace(
       );
       const unsubscribeApp = realtime.subscribe("app");
       const unsubscribeInbox = inbox ? realtime.subscribe("inbox") : undefined;
+      const terminalLoads = new Map<string, "pending" | "done" | "failed">();
       const ensureTerminalSession = () => {
         const route = parseRoute(controller.options.url ?? "/");
         if (route.kind !== "terminal" || !route.id) return;
         const destination = terminalDestination?.(route.id);
-        if (destination) sessionFor(destination);
+        if (!destination) return;
+        const existing = sessions.get(destination);
+        if (existing && loadedSessions.has(existing)) {
+          terminalLoads.set(destination, "done");
+          return;
+        }
+        if (terminalLoads.has(destination)) return;
+        terminalLoads.set(destination, "pending");
+        void loadConversation(destination)
+          .then((loaded) => {
+            loadedSessions.add(loaded);
+            terminalLoads.set(destination, "done");
+            const current = parseRoute(controller.options.url ?? "/");
+            if (
+              current.kind === "terminal" &&
+              current.id &&
+              terminalDestination?.(current.id) === destination
+            )
+              controller.update({});
+          })
+          .catch(() => {
+            terminalLoads.set(destination, "failed");
+          });
       };
       const unsubscribeTerminalSession = controller.subscribe(ensureTerminalSession);
       ensureTerminalSession();

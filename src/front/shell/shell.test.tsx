@@ -183,7 +183,7 @@ describe("アプリシェル", () => {
     }).toEqual({ count: 1, footer: true, split: false, bodies: [true, true] });
   });
 
-  it("失敗した分割ウィンドウの「一覧へ戻る」は、ほかの分割ウィンドウに一覧があってもその分割ウィンドウの画面を一覧に替える", async () => {
+  it("失敗した分割ウィンドウの「一覧へ戻る」は通常の画面の移動として扱い、一覧が別の分割ウィンドウにあればその分割へフォーカスを移し、失敗した分割ウィンドウは失敗の表示のまま残す", async () => {
     const routeOf = (url: string) =>
       url === "/"
         ? ({ kind: "home" } as const)
@@ -213,14 +213,20 @@ describe("アプリシェル", () => {
     );
     const missing = await screen.findByRole("region", { name: "見つかりません" });
     fireEvent.click(within(missing).getByRole("button", { name: "一覧へ戻る" }));
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "見つかりません" })).toBeNull(),
-    );
+    await waitFor(() => expect(controller.snapshot().splitId).toBe("w2"));
     expect({
       focused: controller.snapshot().splitId,
       urls: controller.splitWindows.splits().map((split) => split.url),
       route: navigation.snapshot(),
-    }).toEqual({ focused: "w1", urls: ["/", "/"], route: { kind: "home" } });
+      missing: screen.getByRole("region", { name: "見つかりません" }) !== null,
+      home: screen.getByRole("region", { name: "一覧" }) !== null,
+    }).toEqual({
+      focused: "w2",
+      urls: ["/conversations/missing", "/"],
+      route: { kind: "home" },
+      missing: true,
+      home: true,
+    });
   });
 
   it.each([

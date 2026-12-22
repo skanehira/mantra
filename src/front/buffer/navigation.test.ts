@@ -332,8 +332,46 @@ describe("ジャンプ", () => {
       missing: null,
       w1: { url: "/c", window: "main", line: 3, splitId: "w1" },
     });
-    history.push({ url: "/legacy", window: "main", line: 4 });
-    expect(history.pop("w2")).toEqual({ url: "/legacy", window: "main", line: 4 });
+  });
+  it("旧い版の保存の splitId の無いジャンプは、復元した分割ウィンドウのものとして扱い、ほかの分割では使わず、その分割を閉じると捨てる", async () => {
+    const store = new PositionStore();
+    store.setJumps([{ url: "/legacy", window: "main", line: 4 }]);
+    const controller = new BufferController({
+      url: "/a",
+      positions: store,
+      navigate: vi.fn(),
+    });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    const assigned = store.jumps();
+    await controller.jumpBack();
+    const afterOther = { url: controller.options.url, jumps: store.jumps() };
+    controller.focusSplit("w1");
+    await controller.jumpBack();
+    const afterOwn = { url: controller.options.url, jumps: store.jumps() };
+    const closedStore = new PositionStore();
+    closedStore.setJumps([{ url: "/legacy", window: "main", line: 4 }]);
+    const closed = new BufferController({
+      url: "/a",
+      positions: closedStore,
+      navigate: vi.fn(),
+    });
+    await closed.openInNewSplit("vertical", "/b", "none");
+    closed.focusSplit("w1");
+    closed.closeSplitWindow();
+    expect({
+      assigned,
+      afterOther,
+      afterOwn,
+      afterClose: closedStore.jumps(),
+    }).toEqual({
+      assigned: [{ url: "/legacy", window: "main", line: 4, splitId: "w1" }],
+      afterOther: {
+        url: "/b",
+        jumps: [{ url: "/legacy", window: "main", line: 4, splitId: "w1" }],
+      },
+      afterOwn: { url: "/legacy", jumps: [] },
+      afterClose: [],
+    });
   });
 });
 

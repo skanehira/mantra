@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, expect, it } from "vite-plus/test";
 import type { Quote, StockItem, Thread } from "../../../shared/stock";
@@ -37,6 +37,7 @@ const said = (seq: number, text: string): Event => ({
 });
 const records: Record<string, Event[]> = {
   c: [said(1, "調べました")],
+  c2: [said(1, "別の会話")],
   t1: [said(1, "前提の答え")],
 };
 const conversation = (id: string, title: string, parent: string | null): Snapshot => ({
@@ -67,6 +68,7 @@ const conversation = (id: string, title: string, parent: string | null): Snapsho
 });
 const snapshots: Record<string, Snapshot> = {
   c: conversation("c", "決済", null),
+  c2: conversation("c2", "見積", null),
   t1: conversation("t1", "前提のスレッド", "c"),
 };
 const api = createConversationApi(async (input) => {
@@ -131,9 +133,16 @@ const stockApi = {
 function socket(): RealtimeSocket {
   return { onopen: null, onclose: null, onmessage: null, onerror: null, send() {}, close() {} };
 }
-async function openConversation(path: string, body: string) {
+async function openConversation(
+  path: string,
+  body: string,
+  terminalDestination?: (terminalId: string) => string | null,
+) {
   const navigation = createNavigation({ kind: "home" }, () => {});
-  const controller = new BufferController({ navigate: navigation.navigate });
+  const controller = new BufferController({
+    navigate: navigation.navigate,
+    replaceViewUrl: (url) => navigation.navigate(url),
+  });
   const realtime = socket();
   const workspace = createConversationWorkspace(
     api,
@@ -142,6 +151,7 @@ async function openConversation(path: string, body: string) {
     () => realtime,
     {
       stock: stockApi,
+      terminalDestination,
       recap: {
         api: {
           ...createRecapApi(async () => new Response(null, { status: 404 })),
@@ -210,6 +220,68 @@ it("スレッドの会話を主のウィンドウに開いてストックを開�
     notice: controller.snapshot().notice?.message,
     right: controller.right.current,
   }).toEqual({ notice: "会話を開いてから使えます", right: { view: "timeline", target: "t1" } });
+});
+
+it("分割ウィンドウのフォーカスを移しても、操作中の分割の会話のストックが消えず、移った先の会話のストックを使える", async () => {
+  const controller = await openConversation("/conversations/c", "調べました");
+  await act(async () => {
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  });
+  await waitFor(() =>
+    expect(controller.windowLines("main").map((line) => line.text)).toContain("別の会話"),
+  );
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  await act(() => controller.run("stock.list", controller.context("main")));
+  const first = controller.right.current;
+  const firstTitle = await screen.findByRole("region", { name: "ストック: 決済" });
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  await act(() => controller.run("stock.list", controller.context("main")));
+  const second = controller.right.current;
+  const secondTitle = await screen.findByRole("region", { name: "ストック: 見積" });
+  expect({
+    first,
+    second,
+    firstVisible: firstTitle !== null,
+    secondVisible: secondTitle !== null,
+  }).toEqual({
+    first: { view: "stock-list", target: "c" },
+    second: { view: "stock-list", target: "c2" },
+    firstVisible: true,
+    secondVisible: true,
+  });
+});
+
+it("ターミナルの分割ウィンドウの右のウィンドウに、送り先の会話のストック一覧・スレッド一覧・スレッド表示を出す", async () => {
+  const controller = await openConversation("/conversations/c", "調べました", (id) =>
+    id === "t1" ? "c" : null,
+  );
+  await act(() => controller.run("stock.list", controller.context("main")));
+  await act(async () => {
+    await controller.openInNewSplit("vertical", "/terminals/t1", "terminal");
+  });
+  const stock = await screen.findByRole("region", { name: "ストック: 決済" });
+  await act(() => controller.run("thread.list", controller.context("main")));
+  const threads = await screen.findByRole("region", { name: "スレッド: 決済" });
+  act(() => controller.openRight({ view: "thread", target: "t1", parent: "c" }));
+  const thread = await screen.findByRole("region", { name: "スレッド: 前提のスレッド" });
+  await waitFor(() =>
+    expect(within(thread).getByText("前提の答え", { exact: true })).toBeVisible(),
+  );
+  expect({
+    split: controller.snapshot().splitId,
+    stock: stock !== null,
+    threads: threads !== null,
+    right: controller.right.current,
+  }).toEqual({
+    split: "w2",
+    stock: true,
+    threads: true,
+    right: { view: "thread", target: "t1", parent: "c" },
+  });
 });
 
 it("背景の分割ウィンドウの画面を読み込んでも、操作中の分割ウィンドウのストックの送り先とリカップの記憶を変えない", async () => {
