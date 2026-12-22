@@ -664,6 +664,22 @@ const CONV = mk([
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
   ["action", "Q2 に文章で答える", { act: "answer" }],
 ]);
+const MERGE_CONV = mk([
+  ["you", "あなた"],
+  ["text", "注文 CSV の文字化けを直して。"],
+  ["ai", "AI"],
+  ["text", "文字コードの判定を直し、テストを通しました。"],
+  ["tool", "", { groupKey: "convtools", count: "2 件", id: "lastread", details: mk([
+    ["tool", "● Bash(npm test -- csv)  12 件成功"],
+    ["tool", "● take_screenshot()"],
+    ["tool", "", { resultKey: "screenshot", count: "1 行・画像 1 件", change: "171:画像付きの結果", details: mk([
+      ["tool", "  ⎿  Took a screenshot of the current page's viewport."],
+      ["shot", "     画像 1 / 1"],
+    ]) }],
+  ]) }],
+  ["text", "画面のスクリーンショットと API の結果を並べました。マージを承認してください。"],
+  ["action", "マージする", { act: "merge" }],
+]);
 const at = (id) => CONV.findIndex((l) => l.id === id);
 /* ほかの会話の見本。題名に合う短いやりとりだけを持つ */
 /* 見本では、shop-api の 3 つ目の会話を最初から閉じた会話にしておく */
@@ -810,7 +826,7 @@ const listLines = (seen, hidden = [], waiting = null) => SECTIONS.flatMap(([name
 const listMarks = (lines) => Object.fromEntries(lines.map((l, n) => [n, l.unread ? "●" : ""]).filter((x) => x[1]));
 /* 一覧のボード (カンバン)。左端の要対応に判断待ちと指示待ちの会話を置き、残りを会話の工程のカラムに分ける。
    プロジェクトの画面は同じボードをそのプロジェクトで絞る。工程は conversation-stage.md「会話の工程の決め方」で求める (inbox.md「ボードのカラム」) */
-const BOARD_COLS = ["要対応", "応答", "設計", "実装", "PR", "ペンディング", "完了"];
+const BOARD_COLS = ["要対応", "応答", "設計", "実装", "マージ承認", "PR", "ペンディング", "完了"];
 /* 要対応のカードの補足に出す、会話の工程 */
 const STAGE_NOW = { "conv-shop-api--0": "設計" };
 const BOARD_REST = [
@@ -818,9 +834,10 @@ const BOARD_REST = [
   /* 設計レビューは、状況の欄の工程の名前で分かる */
   { col: "設計", project: "booking-web", title: "予約の変更画面を作る", l2: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
   /* 実装のカラムのカードは、文に進行中のタスクの題名を、進捗の行に進捗の割合と木の経過を出す。実装レビューの会話は進行中のタスクが無いので、文を工程と工程の経過にする */
-  { col: "実装", project: "shop-api", title: "注文 CSV の文字化けを直す", l2: "文字コードの判定を直す", prog: "37.50% · 11分", l3: "Bash(npm test -- csv)", pct: 37.5, tool: true, ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
   { col: "実装", project: "shop-api", title: "ログの保存期間を設定する", l2: "実装レビュー 2分", prog: "87.50% · 32分", l3: "Read(src/log/keep.ts)", pct: 87.5, tool: true, ago: "15秒前", go: { s: "conv", project: "shop-api", conv: 6 } },
   { col: "実装", project: "booking-web", title: "確認メールの文面を直す", l2: "文面の差し替え", prog: "40.00% · 6分", l3: "Edit(src/mail.ts)", pct: 40, tool: true, ago: "20秒前", go: { s: "conv", project: "booking-web", conv: 1 }, change: "conv-stage:実装中の会話" },
+  /* マージ承認のカラムは、実装と検証が終わり、証跡を会話に並べて開発者の承認を待つ会話。記号は待ちの ○ で、状況の欄に工程と経過を出す (merge-approval.md) */
+  { col: "マージ承認", project: "shop-api", title: "注文 CSV の文字化けを直す", l2: "マージ承認 3分", ago: "3分前", tone: "idle", go: { s: "conv", project: "shop-api", conv: 3 }, change: "merge-approval:マージ承認のカラム" },
   /* PR のカラムは、CI の実行中かレビュー依頼中の PR を待つ会話 (pr_waiting)。記号は待ちの ○ で、状況の欄に PR の段階の行を出す */
   { col: "PR", project: "booking-web", title: "空き枠の表示を速くする", l2: "PR #131 · CI の実行中", ago: "3分前", go: { s: "conv", project: "booking-web", conv: 4 } },
   { col: "PR", project: "shop-api", title: "在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
@@ -840,7 +857,7 @@ const card = (x) => ({ k: "card", ...x, cols: [x.title, x.l2, x.l3 || "", x.proj
 /* プロジェクトの札の色。実際のアプリでは、登録した順に決まった色の並びから割り当てる */
 const PROJECT_COLOR = { "shop-api": "#0e7490", "booking-web": "#7c3aed", "notes-cli": "#8a5a2b" };
 /* カードの帯の色 (CSS の bd-t-*)。PR のカラムは PR を待つ会話なので idle (記号 ○) にするが、merge 済みで次の作業を進めている会話は doing にする。完了のカラムは done */
-const toneOf = (col) => col === "PR" || col === "ペンディング" ? "idle" : col === "完了" ? "done" : "doing";
+const toneOf = (col) => col === "PR" || col === "ペンディング" || col === "マージ承認" ? "idle" : col === "完了" ? "done" : "doing";
 const boardLines = (seen, hidden = [], waiting = null, only = null) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) =>
     card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", change: "inbox-order:", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
@@ -2214,7 +2231,7 @@ function linesOf(v, ctx) {
         { k: "action", t: "会話を始める", act: "newconv:" + p.id + ":main" },
       ];
     }
-    case "conv": return v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
+    case "conv": return v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.mergeApproval ? MERGE_CONV : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
     case "file": return fileBody(v.file);
     case "grep": return grepOf(ctx.query || "reserve");
     case "search": return !ctx.inSpace("shop-api") ? [{ k: "note", t: "0 件" }] : [
@@ -4564,7 +4581,7 @@ function PC() {
   const [noteCur, setNoteCur] = useState(0), [noteBtn, setNoteBtn] = useState(0);
   const noteFrom = useRef("main"), noteKey = useRef("");
   const isChat = (x) => x.s === "conv" || (x.s === "issue" && (x.tab || 0) === 0);
-  const isWorking = (x) => x.handoff === "implementation" || x.s === "conv" && x.project === "shop-api" && x.conv === 3;
+  const isWorking = (x) => x.handoff === "implementation" || (x.s === "conv" && x.project === "shop-api" && x.conv === 3 && !x.mergeApproval);
   const hasUnread = (x) => isChat(x) && !isWorking(x) && !seen.has(goKey(x)) && (x.s === "issue" || (x.s === "conv" && x.project === "shop-api" && !x.conv));
   /* 画面を開く。replace のときは履歴に積まない (issue の中の表示の切り替え) */
   const open = useCallback((g, replace) => {
@@ -4775,7 +4792,7 @@ function PC() {
     : right === "messages" ? (msgLog.length ? msgLog.map((m) => ({ k: m.kind === "error" ? "wait" : "text", t: `${m.at}  ${m.kind === "error" ? "! " : ""}${m.t}` })) : [{ k: "note", t: "メッセージはありません" }])
     : right === "worktree" ? [...proj.worktrees.map(([w, br, use]) => ({ k: "wt", cols: [w, br, use], act: "worktree:" + w, wt: w })), { k: "text", t: "" }, { k: "action", t: "worktree を作る", act: "newworktree" }, { k: "note", t: "● は、いま開いている会話か issue が動いている場所です。" }, { k: "note", t: "main はプロジェクトのディレクトリで、worktree を作らない会話はここで動きます。" }]
     : [];
-  const wtNow = v.created === "source" ? "chat-20261206-1520" : typeof v.created === "number" ? CREATED.items[v.created].work : v.handoff ? (v.handoff === "design" ? "chat-20261206-1420" : "chat-20261206-1530") : v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
+  const wtNow = v.mergeApproval ? "chat-20261206-1530" : v.created === "source" ? "chat-20261206-1520" : typeof v.created === "number" ? CREATED.items[v.created].work : v.handoff ? (v.handoff === "design" ? "chat-20261206-1420" : "chat-20261206-1530") : v.s === "issue" && v.issue ? `issue-${v.issue}` : wt;
   const rightMarks = right === "worktree" ? Object.fromEntries(proj.worktrees.map(([w], n) => [n, w === wtNow ? "●" : ""]).filter((x) => x[1])) : undefined;
   if (v.s === "conv" && agentChanges.length) {
     mainLines = [...mainLines, ...agentChanges.map((name, index) => ({
@@ -5373,6 +5390,7 @@ function PC() {
         <button data-register-submit="" onKeyDown={e=>{if(isEsc(e)){e.preventDefault();closeInput(pathText)}}} disabled={!pathEntry || !pathText.trim()} onClick={() => submit(pathText, 0)} className="mt-6 h-9 bg-accent disabled:bg-line disabled:text-muted rounded-md text-white text-[13px] font-bold px-4">登録する</button>
         {!pathEntry && <div className="col-span-full text-muted text-xs"><Hint items={registration.menu ? [["↑ ↓", "移動"], ["Enter", "登録先を確定"], ["Esc", "閉じる"]] : registerTo ? [["Enter", "この登録先を使う"], ["↓", "別の登録先を選ぶ"], ["Esc", "キャンセル"]] : [["Enter", "登録先を選ぶ"], ["Esc", "キャンセル"]]} /></div>}
       </div>;
+  const mergeApproval = load("once.pc.mergeApproval", false) || v.mergeApproval === true;
   const promptFromRight = input?.from === "right" && !!right;
   const promptDest = panesDemo?.second === "empty" && panesDemo.focus === "pane2" ? "新しい会話" : dest;
   const promptBox = input && !pathEntry && (
@@ -6044,8 +6062,21 @@ function Phone() {
         <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <SearchRow key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む 会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
       </>)}
       {s.p === "chat" && (<>
-        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
-        {s.x.title === LIST[1].title ? (<>
+        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
+        {s.x.mergeApproval ? (
+          <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
+            <div className="border-l-2 border-line pl-3 space-y-2">
+              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 3分前</div>
+              <p>文字コードの判定を直し、テストを通しました。</p>
+              <p>変更後の画面です。</p>
+              <PImgs list={P_SHOTS.md} num={false} mark="phone-img:Markdown の画像" onOpen={() => setViewer({ list: P_SHOTS.md, k: 0, descs: ["注文 CSV の画面"] })} />
+              <p>API の結果です。</p>
+              <pre className="whitespace-pre overflow-x-auto rounded bg-raised px-2 py-1 font-mono text-[13px] leading-6">{"$ curl -s localhost:3000/api/orders.csv\n200 OK  text/csv; charset=utf-8"}</pre>
+              <p>マージを承認してください。</p>
+              <button type="button" data-sketch-change="merge-approval:会話のマージするボタン" className="mt-3 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">マージする</button>
+            </div>
+          </div>
+        ) : s.x.title === LIST[1].title ? (<>
         <div data-sketch-change="recap:概要の帯" className="shrink-0 border-b border-line bg-surface">
           <button onClick={() => go({ p: "read", kind: "timeline", x: s.x })} className="w-full min-h-[44px] px-4 pt-2 pb-2 flex items-start gap-2 text-left">
             <span className="flex-1 min-w-0 text-[13px] leading-5">
@@ -6408,8 +6439,8 @@ function Phone() {
 const SCREENS = [
   ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
-  ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・PR・ペンディング・完了の 7 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
-  ["PC", "プロジェクト", "一覧と同じ 7 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
+  ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・マージ承認・PR・ペンディング・完了の 8 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
+  ["PC", "プロジェクト", "一覧と同じ 8 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
   ["PC", "会話", "issue にしない壁打ち。/dev-spec を起動する", "US-018, 064"],
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
@@ -6612,6 +6643,7 @@ const SKETCH_VIEWS = {
   "pc-home--cloud": pc({ s: "home", cloud: true }),
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
   "pc-conv--status": pc({ ...CONV_V, conv: 1 }),
+  "pc-conv--merge-approval": pc({ ...CSV_V, mergeApproval: true }),
   "pc-conv--provider-select": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {preferred:"選択可"} } }),
   "pc-conv--agent": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { preferred: "Codex" } } }),
   "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {} } }),
@@ -6797,6 +6829,7 @@ const SKETCH_VIEWS = {
   "phone-project": phone([{ p: "projects" }, { p: "project", id: "shop-api" }]),
   "phone-search": phone([{ p: "search" }]),
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
+  "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
   "phone-chat--skills": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "/dev" }, once: { "phone.completion": "chat" } }),
   "phone-chat--files": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src" }, once: { "phone.completion": "chat" } }),
   "phone-chat--path": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "@~/src/" }, once: { "phone.completion": "chat" } }),

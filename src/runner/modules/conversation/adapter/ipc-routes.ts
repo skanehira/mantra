@@ -67,6 +67,7 @@ export type IpcExtensions = {
     input: z.infer<typeof workspaceSchema>,
     cancelled: () => boolean,
   ) => Promise<Result<{ cwd: string }, OperationError>>;
+  merge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
 };
 export function createIpcRoutes(
   runtime: ConversationRuntime,
@@ -347,6 +348,26 @@ export function createIpcRoutes(
     route("/conversations/:id/workspace", workspaceSchema, (id, p, _params, callerCancelled) =>
       workspace(id, p, callerCancelled),
     );
+  const merge = extensions.merge;
+  if (merge)
+    app.post("/conversations/:id/merge", async (c) => {
+      const result = await merge(
+        c.req.param("id") ?? "",
+        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+      );
+      if (result.isOk()) return c.json(result.value);
+      const status =
+        result.error.code === "conflict"
+          ? 409
+          : result.error.code === "not_found"
+            ? 404
+            : result.error.code === "invalid_input"
+              ? 400
+              : result.error.code === "runner_unavailable"
+                ? 503
+                : 500;
+      return c.json({ error: result.error }, status);
+    });
   route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
     stopProject(runtime, id, callerCancelled),
   );

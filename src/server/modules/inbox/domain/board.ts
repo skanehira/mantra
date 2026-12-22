@@ -8,6 +8,7 @@ const conversationColumns: Record<StageCategory, ColumnName> = {
   reply: "reply",
   design: "design",
   implement: "implement",
+  merge: "merge",
   pr: "pr",
   pending: "pending",
   done: "done",

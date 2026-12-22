@@ -91,6 +91,7 @@ const question: Event = {
 };
 function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
   return {
+    merge: async () => ({ result: "merged", closedIssues: [], failedIssues: [] }),
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
     toolResultContent: async () => ({ content: "" }),

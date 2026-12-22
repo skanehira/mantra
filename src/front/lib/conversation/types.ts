@@ -15,6 +15,7 @@ import type {
   RelatedConversation,
   SendConversationAnswers,
   ConversationStatusResult,
+  MergeConversationResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
@@ -106,6 +107,7 @@ export type ConversationApi = {
   ): Promise<ConversationAgentChange>;
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   setStatus(this: void, id: string, status: ConversationStatus): Promise<ConversationStatusResult>;
+  merge(this: void, id: string): Promise<MergeConversationResult>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,

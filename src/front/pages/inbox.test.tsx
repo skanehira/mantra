@@ -31,6 +31,7 @@ function mount(
   disposals.push(registerBoardActions(controller, ["inbox"]));
   const closeConversation = vi.fn();
   const deleteConversation = vi.fn(async () => {});
+  const mergeConversation = vi.fn();
   const result = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <Layout
@@ -40,7 +41,7 @@ function mount(
           <InboxPage
             store={fixture.store}
             controller={controller}
-            rows={{ closeConversation, deleteConversation }}
+            rows={{ closeConversation, deleteConversation, mergeConversation }}
             motion={fullMotion}
             schedule={() => () => {}}
           />
@@ -58,6 +59,7 @@ function mount(
     notify,
     closeConversation,
     deleteConversation,
+    mergeConversation,
     boardElement,
   };
 }
@@ -333,6 +335,56 @@ describe("一覧のボード", () => {
     });
     expect(screen.getByRole("button", { name: "プロジェクトを登録する" })).toBeEnabled();
     expect(screen.queryByRole("listbox", { name: "一覧のボード" })).toBeNull();
+  });
+});
+
+describe("一覧のボードのマージ承認", () => {
+  it("マージ承認のカードで m を押すと、その会話のマージを頼む", async () => {
+    const f = mount(
+      inboxFixture(
+        board({
+          merge: [
+            card({
+              key: "conversation:m",
+              id: "m",
+              title: "注文 CSV を直す",
+              sign: "waiting",
+              section: null,
+              reason: null,
+              status: "",
+              stageLabel: "マージ承認",
+              stageChangedAt: 0,
+            }),
+          ],
+        }),
+      ),
+    );
+    await screen.findByText("注文 CSV を直す", { exact: true });
+    press(f.boardElement(), "m");
+    expect(f.mergeConversation).toHaveBeenCalledWith("m", "注文 CSV を直す", "p");
+  });
+
+  it("マージ承認でないカードで m を押しても、マージを頼まない", async () => {
+    const f = mount(
+      inboxFixture(
+        board({
+          reply: [
+            card({
+              key: "conversation:r",
+              id: "r",
+              title: "普通の会話",
+              sign: "waiting",
+              section: null,
+              reason: null,
+              status: "",
+            }),
+          ],
+        }),
+      ),
+    );
+    await screen.findByText("普通の会話", { exact: true });
+    press(f.boardElement(), "m");
+    expect(f.mergeConversation).not.toHaveBeenCalled();
   });
 });
 

@@ -537,7 +537,7 @@ export function createClosingGitCli(
       throw new Error(result.stderr.trim().split(/\r?\n/)[0] || "コマンドを実行できませんでした");
     return result.stdout;
   };
-  return async (cwd): Promise<ClosingGitSummary> => {
+  return async (cwd, mergedCommits = []): Promise<ClosingGitSummary> => {
     const repo = await timed(async (signal) => {
       const result = await git.run(["rev-parse", "--is-inside-work-tree"], { cwd, signal });
       if (result.exitCode !== 0 && /not a git repository/i.test(result.stderr))
@@ -547,6 +547,19 @@ export function createClosingGitCli(
     if (repo.ok && !repo.git) return { git: false, remaining: {} };
     if (!repo.ok) return { git: true, remaining: { uncommitted: repo, unpushed: repo } };
     const run = (signal: AbortSignal, args: string[]) => git.run(args, { cwd, signal });
+    const presentCommits = async (signal: AbortSignal) => {
+      const present: string[] = [];
+      for (const commit of mergedCommits) {
+        const resolved = await run(signal, [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          `${commit}^{commit}`,
+        ]);
+        if (resolved.exitCode === 0 && resolved.stdout.trim()) present.push(commit);
+      }
+      return present;
+    };
     const [uncommitted, unpushed] = await Promise.all([
       timed(async (signal) => {
         const result = await run(signal, [
@@ -565,7 +578,14 @@ export function createClosingGitCli(
         output(head);
         const upstream = await run(signal, ["rev-parse", "--verify", "--quiet", "@{u}"]);
         if (upstream.exitCode === 0) {
-          const result = await run(signal, ["rev-list", "--count", "@{u}..HEAD"]);
+          const result = await run(signal, [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "@{u}",
+            ...(await presentCommits(signal)),
+          ]);
           return { count: parseClosingCount(output(result)), upstream: true };
         }
         if (
@@ -575,7 +595,14 @@ export function createClosingGitCli(
           upstream.exitCode !== 1
         )
           output(upstream);
-        const result = await run(signal, ["rev-list", "--count", "HEAD", "--not", "--remotes"]);
+        const result = await run(signal, [
+          "rev-list",
+          "--count",
+          "HEAD",
+          "--not",
+          "--remotes",
+          ...(await presentCommits(signal)),
+        ]);
         return { count: parseClosingCount(output(result)), upstream: false };
       }),
     ]);

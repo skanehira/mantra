@@ -54,6 +54,15 @@ export const conversationStatusResultSchema = z.strictObject({
   status: z.enum(conversationStatuses),
 });
 export type ConversationStatusResult = { status: ConversationStatus };
+export const mergeConversationResultSchema = z.discriminatedUnion("result", [
+  z.strictObject({
+    result: z.literal("merged"),
+    closedIssues: z.array(z.number().int().positive()),
+    failedIssues: z.array(z.number().int().positive()),
+  }),
+  z.strictObject({ result: z.literal("conflict"), message: z.string() }),
+]);
+export type MergeConversationResult = z.infer<typeof mergeConversationResultSchema>;
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;

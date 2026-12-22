@@ -5,6 +5,7 @@ export const reportedConversationStages = [
   "design_review",
   "implement",
   "impl_review",
+  "merge_approval",
   "done",
 ] as const;
 export type ReportedConversationStage = (typeof reportedConversationStages)[number];
@@ -28,9 +29,16 @@ export const conversationStageEventStages = [...conversationStages, "pr", "merge
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
 export const stages = conversationStageEventStages;
 export type Stage = ConversationStageEventStage;
-export const stageTriggers = ["report", "manual", "pull_request", "reopen", "input"] as const;
+export const stageTriggers = [
+  "report",
+  "manual",
+  "pull_request",
+  "reopen",
+  "input",
+  "merge",
+] as const;
 export type StageTrigger = (typeof stageTriggers)[number];
-export type StageCategory = "reply" | "design" | "implement" | "pr" | "pending" | "done";
+export type StageCategory = "reply" | "design" | "implement" | "merge" | "pr" | "pending" | "done";
 export const developerMessageOrigins = [
   "developer",
   "queued",
@@ -45,6 +53,7 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
   design_review: "設計レビュー",
   implement: "実装",
   impl_review: "実装レビュー",
+  merge_approval: "マージ承認",
   done: "完了",
   pending: "ペンディング",
   design_completed: "設計完了",
@@ -53,7 +62,7 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
 };
 
 export const conversationStagePromptValues =
-  "reply・design・design_review・implement・impl_review・done";
+  "reply・design・design_review・implement・impl_review・merge_approval・done";
 export const invalidConversationStageMessage = `工程は ${conversationStagePromptValues} のどれかを指定してください`;
 export const conversationStatusPromptValues =
   "reply・design・design_review・implement・impl_review・pending・done";
@@ -147,6 +156,7 @@ export function classifyStage(stage: ConversationStageEventStage | null): StageC
   if (stage === null || stage === "reply") return "reply";
   if (stage === "design" || stage === "design_review") return "design";
   if (stage === "implement" || stage === "impl_review") return "implement";
+  if (stage === "merge_approval") return "merge";
   if (stage === "pr" || stage === "merged") return "pr";
   if (stage === "pending") return "pending";
   return "done";

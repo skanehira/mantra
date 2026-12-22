@@ -86,6 +86,7 @@ export interface ConversationRepository extends MessageRetractionReads {
     closedAt: number | null;
   } | null;
   saveConversationStatus(id: string, status: ConversationStatus, at: number): void;
+  deleteUnmergedMergeApproval(id: string): void;
 }
 export type ImageStorage = {
   save(

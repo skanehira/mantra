@@ -115,7 +115,7 @@ describe("プロジェクトのボード", () => {
     expect(navigate.mock.calls).toEqual([["/conversations/b?tail=1"]]);
   });
 
-  it("（US-003）7 つのカラムを出し、カードにプロジェクト名を出さない", async () => {
+  it("（US-003）8 つのカラムを出し、カードにプロジェクト名を出さない", async () => {
     fixture(
       projectBoard({
         urgent: [
@@ -140,7 +140,7 @@ describe("プロジェクトのボード", () => {
         .map((column) => within(column).getAllByText(/./)[0]?.textContent),
       urgent: within(columnOf("要対応")).getByRole("option").textContent,
     }).toEqual({
-      columns: ["要対応", "応答", "設計", "実装", "PR", "ペンディング", "完了"],
+      columns: ["要対応", "応答", "設計", "実装", "マージ承認", "PR", "ペンディング", "完了"],
       urgent: "●項目 2?設計の承認判断待ち 設計1分前",
     });
   });

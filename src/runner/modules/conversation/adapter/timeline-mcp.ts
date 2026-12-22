@@ -12,7 +12,8 @@ export const isSessionMcpTool = (name: string) =>
   isTimelineTool(name) ||
   historyToolSchema(name) !== undefined ||
   name === "complete_design" ||
-  name === "create_conversation";
+  name === "create_conversation" ||
+  name === "list_created_conversations";
 
 type RelayConfig = {
   command: string;

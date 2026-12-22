@@ -25,7 +25,9 @@ export function setStatus(
         });
       if (state.stageManual && state.stage === status) return ok({ status });
       const at = deps.now();
+      const leftMergeApproval = state.stage === "merge_approval";
       deps.repository.saveConversationStatus(id, status, at);
+      if (leftMergeApproval) deps.repository.deleteUnmergedMergeApproval(id);
       const pullRequests = deps.repository.pullRequestState(id).map((pr) => ({
         number: 0,
         state: pr.state,

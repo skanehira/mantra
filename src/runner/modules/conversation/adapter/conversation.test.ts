@@ -625,6 +625,102 @@ it.each(["event", "runStateChanged", "turnEnded"] as const)(
   },
 );
 
+it("番の終わりに child_merged の行を 2 件預けたとき、配達する user_message と AI への本文の順序が預けた順になる", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start("chat", "hold");
+  f.store.enqueue({
+    id: "child-a",
+    conversationId: id,
+    text: "A の実装が完了しました。",
+    images: [],
+    position: 1,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  f.store.enqueue({
+    id: "child-b",
+    conversationId: id,
+    text: "B の実装が完了しました。",
+    images: [],
+    position: 2,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.events(id).some((e) => e.type === "turn_end"));
+  await f.runtime.serial(id, () => Promise.resolve(ok(undefined)));
+  await f.until(id, () => f.store.events(id).filter((e) => e.type === "user_message").length >= 3);
+  expect({
+    messages: f.store
+      .events(id)
+      .filter((event) => event.type === "user_message")
+      .map((event) => ({
+        text: event.type === "user_message" ? event.payload.text : "",
+        origin: event.type === "user_message" ? event.payload.origin : "",
+      })),
+    queue: f.store.queue(id),
+    sent: agent.sent.map((message) => message.text),
+  }).toEqual({
+    messages: [
+      { text: "hold", origin: "developer" },
+      { text: "A の実装が完了しました。", origin: "child_merged" },
+      { text: "B の実装が完了しました。", origin: "child_merged" },
+    ],
+    queue: [],
+    sent: ["hold", "A の実装が完了しました。\n\nB の実装が完了しました。"],
+  });
+});
+
+it("番の終わりに child_merged の行を開発者の指示と混ぜず、別の user_message として届ける", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start("chat", "hold");
+  await f.runtime.send(id, send("one"));
+  await f.runtime.send(id, send("two"));
+  f.store.enqueue({
+    id: "child-merged",
+    conversationId: id,
+    text: "子の実装が完了しました。",
+    images: [],
+    position: 3,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.events(id).some((e) => e.type === "turn_end"));
+  await f.runtime.serial(id, () => Promise.resolve(ok(undefined)));
+  await f.until(id, () =>
+    f.store
+      .events(id)
+      .some((e) => e.type === "user_message" && e.payload.origin === "child_merged"),
+  );
+  expect({
+    messages: f.store
+      .events(id)
+      .filter((event) => event.type === "user_message")
+      .map((event) => ({
+        text: event.type === "user_message" ? event.payload.text : "",
+        origin: event.type === "user_message" ? event.payload.origin : "",
+      })),
+    queue: f.store.queue(id),
+    sent: agent.sent.map((message) => message.text),
+  }).toEqual({
+    messages: [
+      { text: "hold", origin: "developer" },
+      { text: "one\n\ntwo", origin: "queued" },
+      { text: "子の実装が完了しました。", origin: "child_merged" },
+    ],
+    queue: [],
+    sent: ["hold", "one\n\ntwo\n\n子の実装が完了しました。"],
+  });
+});
+
 it.each(["event"] as const)(
   "%s の同期・非同期購読者が失敗しても他の受け手と操作を続ける",
   async (type) => {

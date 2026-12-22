@@ -58,7 +58,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
-  it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 7 つのカラムに分けて返す", async () => {
+  it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 8 つのカラムに分けて返す", async () => {
     f.conversation("c", { lastSeq: 2, lastReadSeq: 1 });
     f.event("c", 1, "assistant_text", { text: "応答\n二行目" });
     f.event("c", 2, "turn_end");
@@ -90,6 +90,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         ["reply", 1],
         ["design", 1],
         ["implement", 0],
+        ["merge", 0],
         ["pr", 0],
         ["pending", 1],
         ["done", 0],
@@ -297,6 +298,7 @@ describe("一覧のHTTP APIとSQLite", () => {
       "reply",
       "design",
       "implement",
+      "merge",
       "pr",
       "pending",
       "done",

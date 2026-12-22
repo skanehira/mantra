@@ -1846,6 +1846,7 @@ async function expectCodexTimeline(
   expect(tools.map((entry) => entry.name)).toEqual([
     "complete_design",
     "create_conversation",
+    "list_created_conversations",
     "timeline_tasks",
     "timeline_read",
     "history_search",

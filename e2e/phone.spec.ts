@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { ulid } from "ulid";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
+import {
+  cleanupMergeApprovalConversation,
+  seedMergeApprovalConversation,
+} from "./merge-approval-fixture";
 import {
   improvementTitle,
   longDiffMarker,
@@ -666,5 +671,34 @@ test("（US-081）スマホの会話のスレッドの帯を押すとスレッ�
     await capture(page, "元の会話に戻った画面");
   } finally {
     await request.post(`/api/conversations/${conversation.id}/stop`).catch(() => {});
+  }
+});
+
+test("（US-093）スマホのマージ承認の会話の画面で「マージする」ボタンを押すと、確認なしで会話がマージされる", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME!;
+  const projectId = "e2e-merge-phone";
+  const conversationId = ulid();
+  const title = "注文 CSV の文字化けを直す";
+  seedMergeApprovalConversation(home, {
+    projectId,
+    projectName: "merge-phone",
+    conversationId,
+    title,
+    issues: [519],
+  });
+  try {
+    await page.goto(`/conversations/${conversationId}`);
+    const button = page.getByRole("button", { name: "マージする" });
+    await expect(button).toBeVisible();
+    await capture(page, "マージ承認の会話の画面にマージするボタンが出た状態");
+
+    await button.click();
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await capture(page, "マージが済み、一覧へ戻って完了を知らせた状態");
+  } finally {
+    cleanupMergeApprovalConversation(home, projectId, conversationId);
   }
 });

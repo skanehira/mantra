@@ -41,6 +41,8 @@ export const originSchema = z.enum([
   "question_rewrite",
   "implementation",
   "delegation",
+  "merge_conflict",
+  "child_merged",
 ]);
 export type Origin = z.infer<typeof originSchema>;
 export const questionsSchema = z.array(

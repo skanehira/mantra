@@ -148,13 +148,29 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
       );
     },
     revertFinishedStage(conversationId, at) {
-      return (
-        sqlite
-          .prepare(
-            "UPDATE conversations SET stage = 'reply', stage_changed_at = ?, stage_manual = 0 WHERE id = ? AND stage IN ('done', 'pending')",
-          )
-          .run(at, conversationId).changes > 0
-      );
+      return sqlite
+        .transaction(() => {
+          const previous = sqlite
+            .prepare("SELECT stage FROM conversations WHERE id = ?")
+            .get(conversationId) as { stage: string | null } | undefined;
+          const changed =
+            sqlite
+              .prepare(
+                `UPDATE conversations
+                    SET stage = CASE WHEN stage IN ('done', 'pending') THEN 'reply' ELSE 'implement' END,
+                        stage_changed_at = ?, stage_manual = 0
+                  WHERE id = ? AND stage IN ('done', 'pending', 'merge_approval')`,
+              )
+              .run(at, conversationId).changes > 0;
+          if (changed && previous?.stage === "merge_approval")
+            sqlite
+              .prepare(
+                "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
+              )
+              .run(conversationId);
+          return changed;
+        })
+        .immediate();
     },
     appendStageEvent({ conversationId, stage, trigger, at }) {
       const row = sqlite

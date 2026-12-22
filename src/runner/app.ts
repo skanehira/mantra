@@ -31,11 +31,16 @@ import { registerImplementationTool } from "./modules/conversation/adapter/imple
 import { createImplementationStore } from "./modules/conversation/adapter/implementation-store";
 import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
 import { registerCreateConversationTool } from "./modules/conversation/adapter/create-conversation-tool";
+import { registerListCreatedConversationsTool } from "./modules/conversation/adapter/list-created-conversations-tool";
 import { createConversationCreationStore } from "./modules/conversation/adapter/conversation-creation-store";
 import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
 import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
 import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
 import { createWatchPullRequests } from "./modules/pull-request/usecase/watch-pull-requests";
+import { createMergeApprovalStore } from "./modules/conversation/adapter/merge-approval-store";
+import { createMergeGit } from "./modules/conversation/adapter/merge-git";
+import { createGhIssues } from "./modules/pull-request/adapter/gh-issues";
+import { createMergeApproval } from "./modules/conversation/usecase/merge-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -550,14 +555,38 @@ export async function startRunnerApp(options: {
       }),
     );
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
+    const mergeApprovalStore = createMergeApprovalStore(database.sqlite);
+    const mergeGit = git.merge ?? createMergeGit(createGitCli());
+    const ghIssues = createGhIssues(gh);
     const pullRequests = createWatchPullRequests({
       store: pullRequestStore,
       gh: createGhPullRequests(gh),
+      mergeApprovals: mergeApprovalStore,
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
       log: (message, error) =>
         log({ level: "warn", component: "runner.pull_request", message, error }),
     });
+    const mergeApproval = createMergeApproval({
+      runtime,
+      store: mergeApprovalStore,
+      git: mergeGit,
+      ghIssues,
+      now: () => clock.now(),
+      log: (conversationId, message, error) =>
+        log({
+          level: "warn",
+          component: "runner.merge",
+          conversation_id: conversationId,
+          message,
+          error,
+        }),
+    });
+    runtime.options.childMerge = {
+      source: (targetId) => mergeApprovalStore.sourceConversationFor(targetId),
+      pendingQuestion: (conversationId) => mergeApprovalStore.hasPendingQuestion(conversationId),
+      decidedStage: (conversationId) => mergeApprovalStore.decidedStage(conversationId),
+    };
     runtime.subscribe((signal) => {
       if (signal.type === "turnEnded" || signal.type === "stopped")
         void pullRequests.turnEnded(signal.conversationId).catch((error: unknown) =>
@@ -580,9 +609,22 @@ export async function startRunnerApp(options: {
     });
     registerStageTool(runtime.tools, {
       conversation: (id) => pullRequestStore.conversation(id),
+      worktree: (id) => {
+        const worktree = mergeApprovalStore.worktree(id);
+        return worktree
+          ? { id: worktree.id, branch: worktree.branch, removedAt: worktree.removedAt }
+          : null;
+      },
       uncommittedChanges: git.worktreeChanges ?? createWorktreeChanges(createGitCli()),
-      report: (id, stage, inputAfterSeq) =>
-        pullRequests.reportConversationStage({ conversationId: id, stage, inputAfterSeq }),
+      headCommit: (cwd) => mergeGit.worktreeHead(cwd),
+      countedPullRequests: (id) => mergeApprovalStore.countedPullRequests(id),
+      report: (id, stage, inputAfterSeq, approval) =>
+        pullRequests.reportConversationStage({
+          conversationId: id,
+          stage,
+          inputAfterSeq,
+          ...(approval ? { approval } : {}),
+        }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
       log: (conversationId, message, error) =>
         log({
@@ -616,6 +658,9 @@ export async function startRunnerApp(options: {
     registerCreateConversationTool(runtime.tools, {
       ...worktreeDeps,
       store: createConversationCreationStore(database.sqlite),
+    });
+    registerListCreatedConversationsTool(runtime.tools, {
+      list: (id) => store.createdConversations(id),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
     registerAskTool(runtime.tools);
@@ -700,6 +745,7 @@ export async function startRunnerApp(options: {
           enabled: () => lessonRepo.enabled(),
           manual: (pickLimit) => lessons.manual(pickLimit),
         }),
+        merge: (id, cancelled) => runtime.serial(id, () => mergeApproval.merge(id), cancelled),
         ...options.ipc,
       },
     );
@@ -710,6 +756,7 @@ export async function startRunnerApp(options: {
       changes,
       gh,
       harness,
+      mergeApproval,
       lessons,
       taskCategories,
       statsAggregate,

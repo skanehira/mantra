@@ -1,4 +1,5 @@
 import { ok } from "neverthrow";
+import { z } from "zod";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import {
@@ -37,7 +38,10 @@ function fixture(stage: ConversationStage | null) {
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
   registerStageTool(registry, {
     conversation: () => ({ worktreeId: null, cwd: "/tmp", lastSeq: 0 }),
+    worktree: () => null,
     uncommittedChanges: async () => ok([]),
+    headCommit: async () => ok("0".repeat(40)),
+    countedPullRequests: () => 0,
     report: (id, next) => {
       const current = store.conversationStage(id);
       if (current === null || current.closedAt !== null || (current.stage ?? "reply") === next)
@@ -93,7 +97,7 @@ describe("会話の工程を知らせるツール", () => {
     async (stage) => {
       const f = fixture(null);
       expect(await f.report(stage)).toEqual({
-        text: "工程は reply・design・design_review・implement・impl_review・done のどれかを指定してください",
+        text: "工程は reply・design・design_review・implement・impl_review・merge_approval・done のどれかを指定してください",
         isError: true,
       });
       expect(f.saved()).toEqual({ stage: null, changedAt: null });
@@ -106,5 +110,18 @@ describe("会話の工程を知らせるツール", () => {
     expect(f.registry.all("chat").map((t) => [t.name, t.autoAllow])).toEqual([
       ["report_conversation_stage", true],
     ]);
+  });
+
+  it("入力スキーマは issues を正の整数の配列として AI に伝える", () => {
+    const f = fixture(null);
+    const tool = f.registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
+    expect(z.toJSONSchema(z.strictObject(tool.input), { io: "input" })).toMatchObject({
+      properties: {
+        issues: {
+          type: "array",
+          items: { type: "integer", exclusiveMinimum: 0 },
+        },
+      },
+    });
   });
 });

@@ -1,23 +1,67 @@
 import { z } from "zod";
+import type { Result } from "neverthrow";
 import {
   reportedConversationStages,
   invalidConversationStageMessage,
   type ReportedConversationStage,
 } from "../../../../shared/activity/stage";
-import type { StageReportResult } from "../../pull-request/usecase/watch-pull-requests";
+import type {
+  StageApprovalInput,
+  StageReportResult,
+} from "../../pull-request/usecase/watch-pull-requests";
 import type { AppToolRegistry } from "../usecase/app-tool-registry";
 import type { WorktreeChanges } from "./worktree-changes";
 
-const input = { stage: z.string() };
+const input = {
+  stage: z.string(),
+  issues: z.array(z.number().int().positive()).optional(),
+};
 const recorded = { text: "記録しました", isError: false };
 const stageSet: ReadonlySet<string> = new Set(reportedConversationStages);
 const inputArrived = {
   text: "完了を確かめているあいだに開発者から新しい入力が届いたので、完了を記録しませんでした。その入力に応えてください。",
   isError: true,
 };
+const mergeInputArrived = {
+  text: "マージ承認を確かめているあいだに開発者から新しい入力が届いたので、マージ承認を記録しませんでした。その入力に応えてください。",
+  isError: true,
+};
+const issuesOnlyForMerge = {
+  text: "issues は merge_approval を知らせるときだけ指定できます。",
+  isError: true,
+};
+const invalidIssues = {
+  text: "issues は正の整数の配列で、重複なく指定してください。",
+  isError: true,
+};
+const mergeWithoutWorktree = {
+  text: "マージ承認を知らせるには、作業場所が worktree である必要があります。",
+  isError: true,
+};
+const mergeWithPullRequests = {
+  text: "PR がある会話ではマージ承認を使えません。PR を merge するか閉じてから、もう一度お知らせください。",
+  isError: true,
+};
 
 function uncommittedDoneMessage(paths: readonly string[]): string {
   return `作業場所に未コミットの変更が ${paths.length} 件あるので、完了を記録しませんでした (例: ${paths.slice(0, 3).join("、")})。変更をコミットして依頼どおりに反映してから、もう一度 done を知らせてください。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。`;
+}
+function uncommittedMergeMessage(paths: readonly string[]): string {
+  return `作業場所に未コミットの変更が ${paths.length} 件あるので、マージ承認を記録しませんでした (例: ${paths.slice(0, 3).join("、")})。変更をコミットしてから、もう一度 merge_approval を知らせてください。`;
+}
+
+function validIssues(value: unknown): number[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const issues: number[] = [];
+  const seen = new Set<number>();
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isSafeInteger(item) || item <= 0) return null;
+    if (seen.has(item)) return null;
+    seen.add(item);
+    issues.push(item);
+  }
+  return issues;
 }
 
 export function registerStageTool(
@@ -26,11 +70,15 @@ export function registerStageTool(
     conversation(
       conversationId: string,
     ): { worktreeId: string | null; cwd: string; lastSeq: number } | null;
+    worktree(id: string): { id: string; branch: string; removedAt: number | null } | null;
     uncommittedChanges: WorktreeChanges;
+    headCommit(cwd: string): Promise<Result<string, string>>;
+    countedPullRequests(conversationId: string): number;
     report(
       conversationId: string,
       stage: ReportedConversationStage,
       inputAfterSeq?: number,
+      approval?: StageApprovalInput,
     ): StageReportResult;
     changed(id: string): void;
     log(conversationId: string, message: string, error: string): void;
@@ -55,19 +103,61 @@ export function registerStageTool(
     return recorded;
   }
 
+  async function acceptMergeApproval(conversationId: string, rawIssues: unknown) {
+    const conversation = deps.conversation(conversationId);
+    if (!conversation?.worktreeId) return mergeWithoutWorktree;
+    const worktree = deps.worktree(conversation.worktreeId);
+    if (!worktree || worktree.removedAt !== null) return mergeWithoutWorktree;
+    const paths = await deps.uncommittedChanges(conversation.cwd);
+    if (paths.isErr())
+      deps.log(
+        conversationId,
+        "未コミットの変更を数えられなかったので、検査せずにマージ承認を記録します。",
+        paths.error,
+      );
+    else if (paths.value.length > 0)
+      return { text: uncommittedMergeMessage(paths.value), isError: true };
+    const issues = validIssues(rawIssues);
+    if (issues === null) return invalidIssues;
+    if (deps.countedPullRequests(conversationId) > 0) return mergeWithPullRequests;
+    const head = await deps.headCommit(conversation.cwd);
+    if (head.isErr()) {
+      deps.log(conversationId, "作業場所の HEAD を確認できませんでした。", head.error);
+      return {
+        text: `マージ承認を記録できませんでした。作業場所の HEAD を確認できません: ${head.error}`,
+        isError: true,
+      };
+    }
+    const result = deps.report(conversationId, "merge_approval", conversation.lastSeq, {
+      worktreeId: worktree.id,
+      branch: worktree.branch,
+      commit: head.value,
+      issues,
+    });
+    if (result === "input_arrived") return mergeInputArrived;
+    if (result === "recorded") deps.changed(conversationId);
+    return recorded;
+  }
+
   registry.register(
     {
       name: "report_conversation_stage",
       description:
-        "この会話の工程 (reply / design / design_review / implement / impl_review / done) を mantra に知らせます。mantra は工程で一覧のカラムを決めます。",
+        "この会話の工程 (reply / design / design_review / implement / impl_review / merge_approval / done) を mantra に知らせます。mantra は工程で一覧のカラムを決めます。merge_approval を知らせるときは、実装と検証が終わった証跡 (画面のスクリーンショットと API の実行結果) を会話に並べてから知らせ、対象の issue があれば issues に番号を渡してください。マージと issue の close はアプリが行います。",
       input,
       alwaysLoad: true,
       autoAllow: true,
       handler: async (value, context) => {
-        const parsed = z.object(input).safeParse(value);
-        if (!parsed.success || !stageSet.has(parsed.data.stage))
+        const base = z.object({ stage: z.string() }).safeParse(value);
+        if (!base.success || !stageSet.has(base.data.stage))
           return { text: invalidConversationStageMessage, isError: true };
-        const stage = parsed.data.stage as ReportedConversationStage;
+        const stage = base.data.stage as ReportedConversationStage;
+        const rawIssues = (value as { issues?: unknown }).issues;
+        if (rawIssues !== undefined && stage !== "merge_approval") return issuesOnlyForMerge;
+        const parsed = z.object(input).safeParse(value);
+        if (!parsed.success) return invalidIssues;
+        if (stage === "merge_approval")
+          return acceptMergeApproval(context.conversationId, parsed.data.issues);
         if (stage === "done") return acceptDone(context.conversationId);
         if (deps.report(context.conversationId, stage) === "recorded")
           deps.changed(context.conversationId);

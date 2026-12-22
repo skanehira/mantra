@@ -11,6 +11,7 @@ export const columnLabels: Record<ColumnName, string> = {
   reply: "応答",
   design: "設計",
   implement: "実装",
+  merge: "マージ承認",
   pr: "PR",
   pending: "ペンディング",
   done: "完了",

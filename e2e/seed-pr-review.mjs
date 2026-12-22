@@ -92,6 +92,7 @@ writeFileSync(
     responses: [
       response(stageView, stagePr(true), stageMergedMarker),
       response(stageView, stagePr(false)),
+      { match: "^issue close ", stdout: "", stderr: "", exit_code: 0 },
     ],
     fallback: { stdout: "", stderr: "No GitHub fixture matched", exit_code: 1 },
   }),
