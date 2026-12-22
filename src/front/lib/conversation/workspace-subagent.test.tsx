@@ -221,7 +221,7 @@ it("会話の画面で、まとまりを開いて起動の行で Enter を押す
   await press(controller, "main", "● Agent(期限を調べる)", "Enter");
 
   const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
-  expect(text(lineView(shown)).slice(4, 6)).toEqual(["依頼", "期限を調べるの依頼"]);
+  expect(text(lineView(shown)).slice(5, 7)).toEqual(["依頼", "期限を調べるの依頼"]);
 });
 
 it("（US-014）サブエージェントの表示で画像を含む結果を開き、画像の行で Enter を押すと、その結果の画像の並びと行の位置で画像のモーダルが開く", async () => {
@@ -299,7 +299,7 @@ it("右のスレッドで、起動の行の Enter でそのサブエージェン
   act(() => controller.focus("right"));
   await act(async () => controller.run("subagent.list"));
   const list = await screen.findByRole("region", { name: "サブエージェント: 在庫のスレッド" });
-  expect(text(lineView(list))).toEqual(["在庫を調べる  動作中  ツール 0 回  14:02"]);
+  expect(text(lineView(list))).toEqual(["在庫を調べる  動作中  ツール 0 回  14:02  1分未満"]);
 
   await act(async () =>
     realtime.onmessage?.({
@@ -328,6 +328,6 @@ it("右のスレッドで、起動の行の Enter でそのサブエージェン
   );
 
   await waitFor(() =>
-    expect(text(lineView(list))).toEqual(["在庫を調べる  完了  ツール 0 回  14:02"]),
+    expect(text(lineView(list))).toEqual(["在庫を調べる  完了  ツール 0 回  14:02  1分未満"]),
   );
 });

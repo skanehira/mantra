@@ -10,6 +10,7 @@ import type { ConversationSession } from "../../lib/conversation/session";
 import { subagentColumns, subagentWindowLines } from "../../lib/subagent/lines";
 import type { SubagentViewState } from "../../lib/subagent/view-state";
 import { conversationDisplay } from "../../pages/conversation/tool-images";
+import { useTicks, type Schedule } from "../working-line";
 
 export const subagentView = "subagent";
 
@@ -18,12 +19,14 @@ export function SubagentWindow({
   agentId,
   state,
   now,
+  schedule,
   openChild,
 }: {
   session: ConversationSession;
   agentId: string;
   state: SubagentViewState;
   now(this: void): number;
+  schedule: Schedule;
   openChild(this: void, agentId: string): void;
 }) {
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
@@ -35,6 +38,11 @@ export function SubagentWindow({
         ? collectSubagents(session.eventRecords()).find((value) => value.id === agentId)
         : undefined,
     [snapshot, session, agentId],
+  );
+  const tick = useTicks(
+    schedule,
+    30_000,
+    agent?.runs.some((run) => run.status === "running") ?? false,
   );
   const { groups, results, diffs } = view;
   const { controller } = session;
@@ -92,7 +100,7 @@ export function SubagentWindow({
       openLaunch: openChild,
       openImages: (urls, index) => session.controller.openImageModal(urls, index),
     });
-  }, [snapshot, agent, session, state, now, openChild, groups, results, diffs, openKey]);
+  }, [snapshot, agent, session, state, now, openChild, groups, results, diffs, openKey, tick]);
   const previous = useRef(lines);
   const received = useRef(snapshot);
   const place = (target: BufferHandle) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ConversationEvent } from "../events";
-import { collectSubagents, recordOwners, type RecordedEvent } from "./subagents";
+import { collectSubagents, recordOwners, workDurationMs, type RecordedEvent } from "./subagents";
 
 function log(...events: ConversationEvent[]): RecordedEvent[] {
   return events.map((event, index) => ({ ...event, seq: index + 1, createdAt: 1000 + index }));
@@ -300,6 +300,144 @@ describe("回と状況", () => {
       ["failed", 4],
       ["running", null],
     ]);
+  });
+});
+
+describe("作業時間の求め方", () => {
+  const withTimes = (entries: [ConversationEvent, number][]): RecordedEvent[] =>
+    entries.map(([event, createdAt], index) => ({ ...event, seq: index + 1, createdAt }));
+  const workOf = (entries: [ConversationEvent, number][], now: number) => {
+    const [agent] = collectSubagents(withTimes(entries));
+    return workDurationMs(agent!, now);
+  };
+  type EndedUsage = Extract<ConversationEvent, { type: "subagent_ended" }>["payload"]["usage"];
+
+  it("1: subagent_started が無ければ、回の時間は決まらず null になる", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [tool("r1", "a"), 2000],
+          [result("a"), 3000],
+        ],
+        5000,
+      ),
+    ).toBeNull();
+  });
+  it("2: 終わりの記録があり usage に duration_ms があれば、その値を使う", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 2000],
+          [ended("a", "completed", { usage: { tool_uses: 1, duration_ms: 72_000 } }), 500_000],
+        ],
+        900_000,
+      ),
+    ).toBe(72_000);
+  });
+  it("3: 終わりの記録があり usage に duration_ms が無ければ、終わりの記録と始まりの記録の時刻の差を使い、0 未満は 0 にする", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 2000],
+          [ended("a", "completed", { usage: null }), 122_000],
+        ],
+        900_000,
+      ),
+    ).toBe(120_000);
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 2000],
+          [ended("a", "completed", { usage: { tool_uses: 1 } as unknown as EndedUsage }), 122_000],
+        ],
+        900_000,
+      ),
+    ).toBe(120_000);
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 10_000],
+          [ended("a", "completed", { usage: null }), 5_000],
+        ],
+        900_000,
+      ),
+    ).toBe(0);
+  });
+  it("4: 終わりの記録が無く前景の回で起動した実行の結果があれば、結果と始まりの記録の時刻の差を使う", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a", { background: false }), 2000],
+          [result("a"), 122_000],
+          [stopped("user"), 500_000],
+        ],
+        900_000,
+      ),
+    ).toBe(120_000);
+  });
+  it("終わりの記録が無く裏の回で起動した実行の結果があっても、作業時間は今の時刻と始まりの記録の時刻の差を使う", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a", { background: true }), 2000],
+          [result("a"), 5000],
+        ],
+        122_000,
+      ),
+    ).toBe(120_000);
+  });
+  it("5: 終わりの記録が無く回の始まりより後にタスクも止まる点があれば、止まったサブエージェントの作業時間は最初の止まる点と始まりの記録の時刻の差を使う", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 2000],
+          [stopped("user"), 62_000],
+          [stopped("restarted"), 122_000],
+        ],
+        900_000,
+      ),
+    ).toBe(60_000);
+  });
+  it("6: 終わりの記録が無ければ、今の時刻と始まりの記録の時刻の差を使い、0 未満は 0 にする", () => {
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 2000],
+        ],
+        122_000,
+      ),
+    ).toBe(120_000);
+    expect(
+      workOf(
+        [
+          [launch("a"), 1000],
+          [started("a"), 200_000],
+        ],
+        122_000,
+      ),
+    ).toBe(0);
+  });
+  it("続きの依頼の回は足し合わせ、続きの依頼までの待ち時間は含めない", () => {
+    const events = withTimes([
+      [launch("a", { prompt: "最初" }), 0],
+      [started("a", { prompt: "最初" }), 0],
+      [tool("r1", "a"), 60_000],
+      [ended("a", "completed"), 180_000],
+      [send("s1"), 3_600_000],
+      [started("a", { tool_use_id: "s1", prompt: "続き" }), 3_600_000],
+      [ended("a", "completed"), 3_720_000],
+    ]);
+    const [agent] = collectSubagents(events);
+    expect(workDurationMs(agent!, 9_000_000)).toBe(300_000);
   });
 });
 

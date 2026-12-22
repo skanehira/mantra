@@ -19,8 +19,8 @@ div:has(> h2 > .subagent-title) {
 
 .subagent-grid {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) 56px 92px;
-  gap: 12px;
+  grid-template-columns: 76px minmax(0, 1fr) 48px 88px 64px;
+  gap: 8px;
   align-items: center;
   min-height: 34px;
   white-space: nowrap;
@@ -35,7 +35,8 @@ div:has(> h2 > .subagent-title) {
   gap: 6px;
 }
 
-.subagent-count {
+.subagent-count,
+.subagent-work {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -72,8 +73,8 @@ div:has(> h2 > .subagent-title) {
   }
 
   .subagent-grid {
-    grid-template-columns: 72px minmax(0, 1fr) auto;
-    gap: 2px 8px;
+    grid-template-columns: 72px minmax(0, 1fr) 82px 80px;
+    gap: 2px 4px;
     padding-block: 6px 7px;
     font-size: 12px;
     line-height: 21px;
@@ -97,6 +98,10 @@ div:has(> h2 > .subagent-title) {
 
   .subagent-grid time::before {
     content: "開始 ";
+  }
+
+  .subagent-work::before {
+    content: "作業 ";
   }
 
   [role="option"]:has(.subagent-grid) {
@@ -143,7 +148,11 @@ div:has(> h2 > .subagent-title) {
     vertical-align: middle;
   }
 
-  .subagent-grid time::before {
+  .subagent-grid time {
+    display: none;
+  }
+
+  .subagent-work::before {
     content: none;
   }
 }

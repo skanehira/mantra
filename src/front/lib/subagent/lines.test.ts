@@ -127,9 +127,9 @@ describe("サブエージェントの一覧の行", () => {
       start: listStartLine,
     }).toEqual({
       rows: [
-        "期限を調べる  動作中  ツール 0 回  14:08",
-        "在庫を調べる  完了  ツール 2 回  14:01",
-        "  設定を確かめる  失敗  ツール 0 回  14:04",
+        "期限を調べる  動作中  ツール 0 回  14:08  52分",
+        "在庫を調べる  完了  ツール 2 回  14:01  5分",
+        "  設定を確かめる  失敗  ツール 0 回  14:04  1分",
       ],
       start: 0,
     });
@@ -153,8 +153,28 @@ describe("サブエージェントの一覧の行", () => {
       ).map((line) => line.text),
       start: listStartLine,
     }).toEqual({
-      rows: ["確認する  完了  ツール 0 回  11/30 09:05", "調べる  完了  ツール 0 回  11/30 09:05"],
+      rows: [
+        "確認する  完了  ツール 0 回  11/30 09:05  1分未満",
+        "調べる  完了  ツール 0 回  11/30 09:05  1分未満",
+      ],
       start: 0,
+    });
+  });
+  it("作業時間が決まらないサブエージェントは、一覧と詳細の先頭に「—」を出す", () => {
+    const agent = collectSubagents(log(launch("a", "調べる"), read("r1", "a")))[0];
+    expect({
+      row: subagentListLines(
+        [agent],
+        now,
+        () => {},
+        () => null,
+      )[0].text,
+      head: subagentWindowLines(agent, display)
+        .slice(0, 5)
+        .map((line) => line.text),
+    }).toEqual({
+      row: "調べる  不明  ツール 1 回  14:00  —",
+      head: ["種類  既定", "状況  不明", "開始  14:00", "作業時間  —", "ツール  1 回"],
     });
   });
   it("サブエージェントが 1 体も無ければ案内の 2 行を出す", () => {
@@ -233,6 +253,7 @@ describe("サブエージェントの表示", () => {
       "種類  Explore",
       "状況  完了",
       "開始  14:01",
+      "作業時間  1分",
       "ツール  1 回",
       "依頼",
       "在庫を調べて",
@@ -252,7 +273,7 @@ describe("サブエージェントの表示", () => {
           text("30 日です", "a"),
           ended("a", status, "理由"),
         ),
-      ).slice(4);
+      ).slice(5);
     expect({
       completed: run("completed"),
       failed: run("failed"),
@@ -287,7 +308,7 @@ describe("サブエージェントの表示", () => {
       markdown: true,
     });
 
-    expect(lines.slice(4)).toEqual([
+    expect(lines.slice(5)).toEqual([
       { kind: "separator", text: "依頼", seq: 2 },
       request("## 依頼", 2, 0),
       request("```ts", 2, 1),
@@ -309,7 +330,7 @@ describe("サブエージェントの表示", () => {
     );
     const last = events.at(-1)!;
     if (last.type === "subagent_ended") last.payload.truncated = true;
-    expect(windowTexts(events).slice(4)).toEqual([
+    expect(windowTexts(events).slice(5)).toEqual([
       "依頼",
       "長い依頼",
       "(長いため途中までを出しています)",
@@ -334,7 +355,7 @@ describe("サブエージェントの表示", () => {
           text("同じです", "a"),
           ended("a", "completed", "同じです"),
         ),
-      ).slice(4),
+      ).slice(5),
     ).toEqual([
       "依頼",
       "最初",

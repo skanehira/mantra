@@ -8,6 +8,7 @@ export type SubagentRun<E extends RecordedEvent = RecordedEvent> = {
   started: Of<E, "subagent_started"> | null;
   end: Of<E, "subagent_ended"> | null;
   result: Of<E, "tool_result"> | null;
+  stop: E | null;
   records: E[];
   status: SubagentStatus;
 };
@@ -27,6 +28,38 @@ export type Subagent<E extends RecordedEvent = RecordedEvent> = {
 
 export function isLaunchTool(name: string): boolean {
   return name === "Agent" || name === "Task";
+}
+
+function elapsedMs(end: number, start: number): number {
+  return Math.max(0, end - start);
+}
+
+function runDurationMs<E extends RecordedEvent>(
+  run: SubagentRun<E>,
+  started: Of<E, "subagent_started">,
+  now: number,
+): number {
+  const startAt = run.start.createdAt;
+  if (run.end) {
+    const duration = run.end.payload.usage?.duration_ms;
+    return typeof duration === "number" ? duration : elapsedMs(run.end.createdAt, startAt);
+  }
+  if (!started.payload.background && run.result) return elapsedMs(run.result.createdAt, startAt);
+  if (run.stop) return elapsedMs(run.stop.createdAt, startAt);
+  return elapsedMs(now, startAt);
+}
+
+export function workDurationMs<E extends RecordedEvent>(
+  agent: Subagent<E>,
+  now: number,
+): number | null {
+  let total = 0;
+  for (const run of agent.runs) {
+    const started = run.started;
+    if (!started) return null;
+    total += runDurationMs(run, started, now);
+  }
+  return total;
 }
 
 export class SubagentOwners {
@@ -93,9 +126,7 @@ function runStatus<E extends RecordedEvent>(
     if (!run.result.payload.is_error) return "completed";
     return stoppedAfterFailure(events, run.result.seq) ? "stopped" : "failed";
   }
-  return events.some((event) => event.seq > run.start.seq && stopsTasks(event))
-    ? "stopped"
-    : "running";
+  return run.stop ? "stopped" : "running";
 }
 
 function nonEmpty(value: unknown): string | null {
@@ -167,6 +198,7 @@ export function collectSubagents<E extends RecordedEvent>(events: readonly E[]):
         started,
         end,
         result: startedBy === null ? null : (results.get(startedBy) ?? null),
+        stop: events.find((event) => event.seq > start.seq && stopsTasks(event)) ?? null,
         records: body.filter(inRange),
       };
       return { ...run, status: runStatus(run, events) };
