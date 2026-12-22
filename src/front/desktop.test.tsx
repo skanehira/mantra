@@ -2,7 +2,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { mutate } from "swr";
 import { itemTexts, press } from "./items/item-window.test-support";
-import { mountDesktop } from "./desktop";
+import { mountDesktop, shownCandidates } from "./desktop";
+import { BufferController } from "./buffer/controller";
 import type { RealtimeSocket } from "./lib/realtime";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -296,6 +297,69 @@ it("（US-090）「すべてのワークスペース」の表示中にプロジ�
   await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
   expect(sessionStorage.getItem("mantra:workspace")).toBe("all");
+});
+
+it("切り替えの窓で別の分割ウィンドウに開いている候補を選ぶと、その分割ウィンドウにフォーカスを移し、画面を開き直さず履歴も増やさない", async () => {
+  const f = await setup();
+  f.move("q", f.work);
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/projects/p", active: "main" },
+          { id: "w2", url: "/projects/q", active: "main" },
+        ],
+      },
+    }),
+  );
+  await f.open("/projects/p");
+  await screen.findByRole("region", { name: "注文" });
+  const bold = (name: string) =>
+    screen.getByRole("heading", { name }).parentElement?.classList.contains("font-bold") ?? false;
+  const before = {
+    path: window.location.pathname,
+    depth: window.history.state?.mantraDepth,
+    bold: { p: bold("予約"), q: bold("注文") },
+  };
+  await chooseInSwitcher("注文");
+  await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
+  expect({
+    before,
+    after: {
+      path: window.location.pathname,
+      splitId: window.history.state?.splitId,
+      depth: window.history.state?.mantraDepth,
+      dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+      bold: { p: bold("予約"), q: bold("注文") },
+    },
+  }).toEqual({
+    before: { path: "/projects/p", depth: 0, bold: { p: true, q: false } },
+    after: {
+      path: "/projects/q",
+      splitId: "w2",
+      depth: 0,
+      dialog: null,
+      bold: { p: false, q: true },
+    },
+  });
 });
 
 it("（US-090）窓を開いた後に対象が別のワークスペースへ移っていたら、選んでも対象は開かず、エラーのメッセージが出る", async () => {
@@ -1056,4 +1120,13 @@ it("左のツリーの「改善案」は、設定の回の状態を読み、回�
       name: "改善案、会話から教訓を拾っています、12 / 40 件 · 30.00%",
     }),
   ).toBeInTheDocument();
+});
+
+it("分割ウィンドウごとに表示中の候補を集める", async () => {
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("horizontal", "/projects/p1", "none");
+  expect(shownCandidates(controller, { kind: "project", id: "p1" })).toEqual([
+    { key: "conversation:c1", splitId: "w1" },
+    { key: "project:p1", splitId: "w2" },
+  ]);
 });

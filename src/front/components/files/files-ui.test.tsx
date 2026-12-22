@@ -114,6 +114,7 @@ function mount(
       visit(current.url, current.entry);
       return true;
     },
+    replaceViewUrl: (url, entry) => visit(url, entry),
   });
   const send = vi.fn<RealtimeSocket["send"]>();
   const socket: RealtimeSocket = {
@@ -1860,6 +1861,117 @@ test("（US-049）会話の横に開いたファイルと会話のあいだを C
     app.close();
   }
 });
+
+test("分割ウィンドウを 2 つにしても、横のファイルを開いた分割ウィンドウに戻ると横のファイルが同じ行で操作中になる", async () => {
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    });
+    const [first, second] = app.controller.splitWindows.ids();
+    await buffer("見積もり", "詳しくは");
+    act(() => {
+      app.controller.focusSplit(first);
+    });
+    const returned = await buffer(sideTitle, "const b");
+    await waitFor(() => expect(document.activeElement).toBe(returned.contentDOM));
+    expect({
+      otherSplit: second !== first,
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+      caret: caret(returned).line,
+      visible: screen.getByRole("region", { name: sideTitle }) !== null,
+    }).toEqual({
+      otherSplit: true,
+      split: first,
+      active: "side",
+      caret: 2,
+      visible: true,
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("分割ウィンドウの横のファイルの見出しをマウスで押すと、その分割ウィンドウと横のファイルへフォーカスを移す", async () => {
+  const app = mount({}, "/conversations/c1", {
+    mainWidth: 40,
+    other: { id: "c2", title: "見積もり" },
+  });
+  try {
+    await openSide();
+    await act(async () => {
+      await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    });
+    const [first, second] = app.controller.splitWindows.ids();
+    fireEvent.mouseDown(screen.getByRole("heading", { name: sideTitle }));
+    expect({
+      otherSplit: second !== first,
+      split: app.controller.snapshot().splitId,
+      active: app.controller.snapshot().active,
+    }).toEqual({ otherSplit: true, split: first, active: "side" });
+  } finally {
+    app.close();
+  }
+});
+
+test.each([
+  [40, "side"],
+  [0, "main"],
+] as const)(
+  "横のファイルの記憶がある分割ウィンドウへフォーカスを移すと、幅が %i のときは操作中のウィンドウが %s になる",
+  async (mainWidth, expected) => {
+    const storage = new Map<string, string>();
+    storage.set(
+      "mantra:positions:v1",
+      JSON.stringify({
+        positions: [],
+        screens: [],
+        commands: [],
+        jumps: [],
+        rightWidth: 23,
+        treeOpen: true,
+        sideFiles: [["c2", { path: "src/order.ts" }]],
+        sideRatio: 0.5,
+        window: {
+          layout: {
+            kind: "split",
+            direction: "horizontal",
+            children: [
+              { kind: "leaf", id: "w1" },
+              { kind: "leaf", id: "w2" },
+            ],
+          },
+          focused: "w1",
+          splits: [
+            { id: "w1", url: "/conversations/c1", active: "main" },
+            { id: "w2", url: "/conversations/c2", active: "side" },
+          ],
+        },
+      }),
+    );
+    const app = mount({}, "/conversations/c1", {
+      mainWidth,
+      storage,
+      other: { id: "c2", title: "見積もり" },
+    });
+    try {
+      act(() => {
+        app.controller.focusSplit("w2");
+      });
+      expect({
+        split: app.controller.snapshot().splitId,
+        active: app.controller.snapshot().active,
+      }).toEqual({ split: "w2", active: expected });
+    } finally {
+      app.close();
+    }
+  },
+);
 
 test.each(["q", "-", ":q", "見出しの閉じるボタン"])(
   "（US-049）会話の横のファイルで %s を押すと横のファイルが閉じ、会話が主のウィンドウいっぱいに戻る",

@@ -12,7 +12,7 @@ import { keyInit, press } from "../../items/item-window.test-support";
 
 afterEach(cleanup);
 
-async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
+async function setup(entries: KeymapEntry[] = [], leader = "<Space>", split = false) {
   let keymap: KeymapConfig = { version: 1, leader, entries };
   const replace = vi.fn(async (entries: KeymapEntry[], _revision?: string, leader?: string) => {
     keymap = { version: 1, entries, leader };
@@ -56,14 +56,32 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>") {
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();
-  const controller = new BufferController({ url, navigate, keymap: store.keymap });
+  const controller = new BufferController({
+    url: split ? "/" : url,
+    navigate,
+    keymap: store.keymap,
+  });
   controller.actions.declareHelp([
     { name: "conversation.new", where: "どこでも", label: "会話を始める", group: "開く・戻る" },
   ]);
   const page = await loadSettingsScreen(parseRoute(url), controller, store, String);
   if (page?.kind !== "ready") throw new Error("設定を取得できません");
+  if (split) {
+    await controller.openInNewSplit("horizontal", url, "none");
+    controller.focusSplit("w1");
+  }
   await act(async () => {
-    render(<Layout controller={controller} main={page.content} />);
+    render(
+      <Layout
+        controller={controller}
+        main={split ? null : page.content}
+        renderSplit={
+          split
+            ? (id) => (id === "w2" ? page.content : <div data-other="">別の画面</div>)
+            : undefined
+        }
+      />,
+    );
   });
   return {
     controller,
@@ -914,4 +932,15 @@ it("初期化の承認後に別の確認が開いたら、読み直しで更新�
   await userEvent.keyboard("y");
   expect(send).toHaveBeenCalledOnce();
   expect(replace.mock.calls).toEqual([]);
+});
+
+it("操作中の分割ウィンドウが main のときでも、別の分割ウィンドウのキーの割り当て画面の欄にフォーカスするとその分割ウィンドウへ移る", async () => {
+  const { controller } = await setup([], "<Space>", true);
+  const search = screen.getByLabelText("操作名かキーで検索");
+  expect(controller.snapshot().splitId).toBe("w1");
+  act(() => search.focus());
+  expect({ split: controller.snapshot().splitId, active: controller.snapshot().active }).toEqual({
+    split: "w2",
+    active: "main",
+  });
 });

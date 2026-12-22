@@ -88,6 +88,7 @@ const actionOrder = new Map(
     "win.right",
     "win.down",
     "win.up",
+    "win.close",
     "win.only",
     "right.close",
     "workspace.select",
@@ -101,6 +102,7 @@ const actionOrder = new Map(
     "prompt.completion.prev",
     "prompt.completion.accept",
     "prompt.completion.close",
+    "prompt.image.focus",
     "prompt.image.prev",
     "prompt.image.next",
     "prompt.image.delete",
@@ -314,7 +316,7 @@ export function helpLines(
   }
   if (column) {
     for (const [keys, label] of [
-      [":q", "右を閉じる・前の画面へ戻る"],
+      [":q", "操作中の分割ウィンドウを閉じる (1 つなら右を閉じる・前の画面へ戻る)"],
       [":map <キー> <動作>", "Normal のキーを割り当てる"],
       [":unmap <キー>", "Normal の割り当てを外す"],
       [":tmap <キー> <動作>", "ターミナルのキーを割り当てる"],

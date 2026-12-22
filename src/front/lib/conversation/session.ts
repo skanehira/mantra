@@ -448,7 +448,9 @@ export class ConversationSession {
   settleRefresh(current: () => boolean): Promise<void> {
     return this.store.settleRefresh(current);
   }
-  connect(monitor = this.monitor): () => void {
+  private mainSplitId?: string;
+  connect(monitor = this.monitor, splitId?: string): () => void {
+    this.mainSplitId = splitId ?? this.controller.snapshot().splitId;
     this.viewConnection = Symbol();
     let connecting = true;
     const conversation = this.state.data?.conversation;
@@ -464,8 +466,14 @@ export class ConversationSession {
       : this.controller.registerWindowPrompt(this.view, () =>
           this.state.data ? this.openablePrompt() : undefined,
         );
+    const removeSplitPrompt = main
+      ? this.controller.registerSplitPrompt(this.mainSplitId, () => this.openablePrompt())
+      : undefined;
     if (main) {
-      this.controller.options.prompt = () => this.openablePrompt();
+      this.controller.options.prompt = () =>
+        this.mainSplitId === this.controller.splitWindows.focused
+          ? this.openablePrompt()
+          : undefined;
       this.removers.push(this.controller.subscribe(() => this.syncEmptyHint()));
       this.autoOpenPending = true;
       this.autoOpenPrompt();
@@ -555,8 +563,11 @@ export class ConversationSession {
         prompt?.scope === this.id &&
         prompt?.draftBinding?.kind === "queue" &&
         this.controller.right.current === null;
+      const ownsFocusedPrompt =
+        this.mainSplitId === undefined || this.mainSplitId === this.controller.splitWindows.focused;
       if (
         !keptQueueEdit &&
+        ownsFocusedPrompt &&
         (this.ownsPrompt() ||
           (main &&
             prompt?.scope === undefined &&
@@ -566,6 +577,8 @@ export class ConversationSession {
         this.controller.closePrompt();
       if (this.draft.dirty()) void this.saveDraft();
       if (main) this.controller.options.prompt = oldPrompt;
+      removeSplitPrompt?.();
+      if (main) this.mainSplitId = undefined;
       removePrompt?.();
       this.detachBuffer();
       this.removers.splice(0).forEach((remove) => remove());
@@ -786,16 +799,18 @@ export class ConversationSession {
     if (!this.autoOpenPending || this.view !== "conversation" || !this.eventsLoaded) return;
     if (!this.state.data) return;
     this.autoOpenPending = false;
+    const splitId = this.mainSplitId ?? this.controller.splitWindows.focused;
     if (
       this.state.data.conversation.kind !== "chat" ||
       !this.emptyConversation() ||
-      this.controller.snapshot().prompt
+      this.controller.splitPromptsFor(splitId)
     )
       return;
-    const active = this.controller.snapshot().active;
+    const active =
+      splitId === this.controller.splitWindows.focused ? this.controller.snapshot().active : "main";
     const origin = active === "tree" || active === "side" ? active : "main";
     const spec = this.openablePrompt();
-    if (spec) this.controller.openPrompt(spec, origin);
+    if (spec) this.controller.openPrompt(spec, origin, splitId);
   }
   private updateKeyHints() {
     if (this.emptyConversation() && !this.tailLines.reply?.length) {

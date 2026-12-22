@@ -314,6 +314,27 @@ describe("ジャンプ", () => {
     ]);
     expect(history.pop()).toBeNull();
   });
+
+  it("分割ウィンドウごとのジャンプを取り出し、ほかの分割ウィンドウの分は残す", () => {
+    const store = new PositionStore();
+    const history = new JumpHistory(store);
+    history.push({ url: "/a", window: "main", line: 1, splitId: "w1" });
+    history.push({ url: "/b", window: "main", line: 2, splitId: "w2" });
+    history.push({ url: "/c", window: "main", line: 3, splitId: "w1" });
+    expect({
+      w2: history.pop("w2"),
+      rest: store.jumps().map((jump) => jump.url),
+      missing: history.pop("w3"),
+      w1: history.pop("w1"),
+    }).toEqual({
+      w2: { url: "/b", window: "main", line: 2, splitId: "w2" },
+      rest: ["/a", "/c"],
+      missing: null,
+      w1: { url: "/c", window: "main", line: 3, splitId: "w1" },
+    });
+    history.push({ url: "/legacy", window: "main", line: 4 });
+    expect(history.pop("w2")).toEqual({ url: "/legacy", window: "main", line: 4 });
+  });
 });
 
 describe("通知の URL", () => {

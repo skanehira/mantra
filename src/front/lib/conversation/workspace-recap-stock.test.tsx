@@ -4,6 +4,7 @@ import { afterEach, expect, it } from "vite-plus/test";
 import type { Quote, StockItem, Thread } from "../../../shared/stock";
 import { App } from "../../App";
 import { BufferController } from "../../buffer/controller";
+import { PositionStore } from "../../buffer/position-store";
 import { cursorText, itemTexts, itemWindow } from "../../items/item-window.test-support";
 import { createNavigation } from "../../shell/navigation";
 import type { RealtimeSocket } from "../realtime";
@@ -209,4 +210,57 @@ it("スレッドの会話を主のウィンドウに開いてストックを開�
     notice: controller.snapshot().notice?.message,
     right: controller.right.current,
   }).toEqual({ notice: "会話を開いてから使えます", right: { view: "timeline", target: "t1" } });
+});
+
+it("背景の分割ウィンドウの画面を読み込んでも、操作中の分割ウィンドウのストックの送り先とリカップの記憶を変えない", async () => {
+  const positions = new PositionStore();
+  positions.setWindowLayout({
+    layout: {
+      kind: "split",
+      direction: "horizontal",
+      children: [
+        { kind: "leaf", id: "w1" },
+        { kind: "leaf", id: "w2" },
+      ],
+    },
+    focused: "w1",
+    splits: [
+      { id: "w1", url: "/conversations/c", active: "main" },
+      { id: "w2", url: "/", active: "main" },
+    ],
+  });
+  const controller = new BufferController({ url: "/conversations/c", positions });
+  const realtime = socket();
+  const storage = tabStorage();
+  const workspace = createConversationWorkspace(
+    api,
+    controller,
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    () => realtime,
+    {
+      stock: stockApi,
+      recap: {
+        api: {
+          ...createRecapApi(async () => new Response(null, { status: 404 })),
+          read: async () => {},
+        },
+        storage,
+      },
+    },
+  );
+  stops.push(workspace.start());
+  realtime.onopen?.();
+  await workspace.loadScreen({ kind: "conversation", id: "c" }, "w1");
+  const remembered = storage.getItem("mantra:recap:c");
+  const background = await workspace.loadScreen({ kind: "home" }, "w2");
+  await act(async () => controller.run("stock.list", controller.context("main")));
+  expect({
+    background: background.kind,
+    recap: storage.getItem("mantra:recap:c"),
+    stock: controller.right.current,
+  }).toEqual({
+    background: "ready",
+    recap: remembered,
+    stock: { view: "stock-list", target: "c" },
+  });
 });

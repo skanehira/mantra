@@ -1,4 +1,5 @@
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import useSWR, { SWRConfig, useSWRConfig, type Cache } from "swr";
 import {
   BufferController,
@@ -7,9 +8,9 @@ import {
 } from "./buffer/controller";
 import { ItemWindow } from "./items/ItemWindow";
 import { Frame } from "./buffer/Frame";
-import { Layout } from "./buffer/Layout";
+import { Layout, MainFooterContext } from "./buffer/Layout";
 import type { LineInfo } from "./buffer/line";
-import { requestsConversationTail, screenKey, type Route } from "./lib/routes";
+import { parseRoute, requestsConversationTail, screenKey, type Route } from "./lib/routes";
 import type { NavigationPort, StorePort } from "./shell/navigation";
 import { createNavigation } from "./shell/navigation";
 import { ShellBoundary, WindowError } from "./shell/ShellBoundary";
@@ -45,7 +46,7 @@ type ScreenFailure = {
   recovery?: StorePort<ReadyScreen | undefined>;
 };
 export type ScreenContent = ReadyScreen | ScreenFailure;
-export type ScreenLoader = (route: Route) => Promise<ScreenContent>;
+export type ScreenLoader = (route: Route, splitId?: string) => Promise<ScreenContent>;
 
 const noRecovery: StorePort<undefined> = { snapshot: () => undefined, subscribe: online.subscribe };
 const openingCache = { provider: () => new Map() };
@@ -70,7 +71,7 @@ type AppProps = {
   main?: ReactNode;
   right?: ReactNode;
   renderRight?: (view: RightView) => ReactNode;
-  renderTree?: (route: Route) => ReactNode;
+  renderTree?: (route: Route, routes?: readonly Route[]) => ReactNode;
   statusLine?: StatusLineSource;
 };
 
@@ -93,34 +94,69 @@ export function App({
   const [local] = useState(() => new BufferController({ navigate: navigation.navigate }));
   const controller = supplied ?? local;
   const route = useSyncExternalStore(navigation.subscribe, navigation.snapshot);
+  const shell = useSyncExternalStore(
+    controller.subscribe,
+    controller.splitShell,
+    controller.splitShell,
+  );
   const scope = route.kind === "usage" ? usageScope : noScope;
   const projects = useSyncExternalStore(scope.subscribe, scope.snapshot);
-  const opening = controller.screenOpening();
   const connected = useSyncExternalStore(connection.subscribe, connection.snapshot);
   const inConversation = route.kind === "conversation" && !route.view;
   const statusText = useStatusLine(statusLine, inConversation);
   const { cache: appCache } = useSWRConfig();
-  const cache = requestsConversationTail(route)
-    ? openingCache
-    : opensFile(route) || route.kind === "settings"
-      ? isolatedVisit
-      : undefined;
-  const screen = (
-    <MainWindow
-      route={route}
-      contentCache={route.kind === "settings" ? appCache : undefined}
-      usageProjects={projects}
-      connected={connected}
-      loadScreen={loadScreen}
-      readWindows={inConversation ? statusLine?.readWindows : undefined}
-      serverRecovery={serverRecovery}
-      main={main}
-      onHome={() => {
-        void navigation.navigate("/");
-      }}
-      onReload={navigation.reload}
-    />
+  const openRoutes = shell.splits.map((split) =>
+    split.id === shell.splitId
+      ? route
+      : {
+          ...parseRoute(split.url),
+          ...(split.entry === undefined ? {} : { entry: split.entry }),
+        },
   );
+  const renderSplit = (splitId: string): ReactNode => {
+    const active = splitId === shell.splitId;
+    const split = shell.splits.find((item) => item.id === splitId);
+    const splitRoute =
+      active && main === undefined
+        ? route
+        : split
+          ? {
+              ...parseRoute(split.url),
+              ...(split.entry === undefined ? {} : { entry: split.entry }),
+            }
+          : route;
+    const opening = controller.splitOpening(splitId);
+    const cache = requestsConversationTail(splitRoute)
+      ? openingCache
+      : opensFile(splitRoute) || splitRoute.kind === "settings"
+        ? isolatedVisit
+        : undefined;
+    const content = (
+      <MainWindow
+        splitId={splitId}
+        active={active}
+        route={splitRoute}
+        contentCache={splitRoute.kind === "settings" ? appCache : undefined}
+        usageProjects={projects}
+        connected={active ? connected : true}
+        loadScreen={loadScreen}
+        readWindows={active && inConversation ? statusLine?.readWindows : undefined}
+        serverRecovery={active ? serverRecovery : undefined}
+        main={active ? main : undefined}
+        onHome={() => {
+          void controller.navigateInSplit(splitId, "/");
+        }}
+        onReload={navigation.reload}
+      />
+    );
+    return (
+      <ShellBoundary key={`${splitId}:${screenKey(splitRoute)}:${opening}`}>
+        <ScreenOpeningContext value={opening}>
+          {cache ? <SWRConfig value={cache}>{content}</SWRConfig> : content}
+        </ScreenOpeningContext>
+      </ShellBoundary>
+    );
+  };
   return (
     <div className="relative h-full">
       <Layout
@@ -129,10 +165,11 @@ export function App({
         statusText={statusText}
         notifications={notifications}
         renderRight={renderRight}
+        renderSplit={renderSplit}
         tree={
           <ShellBoundary>
             {renderTree ? (
-              renderTree(route)
+              renderTree(route, openRoutes)
             ) : (
               <Frame title="mantra" side="tree">
                 <ItemWindow side="tree" lines={empty} onReady={() => undefined} />
@@ -140,17 +177,7 @@ export function App({
             )}
           </ShellBoundary>
         }
-        main={
-          <>
-            <div className="min-h-0 flex flex-1 flex-col">
-              <ShellBoundary key={`${screenKey(route)}:${opening}`}>
-                <ScreenOpeningContext value={opening}>
-                  {cache ? <SWRConfig value={cache}>{screen}</SWRConfig> : screen}
-                </ScreenOpeningContext>
-              </ShellBoundary>
-            </div>
-          </>
-        }
+        main={null}
         right={
           right === undefined ? undefined : (
             <Frame title="関連情報" side="right">
@@ -164,6 +191,8 @@ export function App({
 }
 
 function MainWindow({
+  splitId,
+  active,
   route,
   contentCache,
   usageProjects,
@@ -175,6 +204,8 @@ function MainWindow({
   onHome,
   onReload,
 }: {
+  splitId: string;
+  active: boolean;
   route: Route;
   contentCache?: Cache;
   usageProjects: string;
@@ -186,16 +217,17 @@ function MainWindow({
   onHome: () => void;
   onReload: () => void;
 }) {
+  const footer = useContext(MainFooterContext);
   const {
     data: loaded,
     error,
     isLoading,
     mutate,
   } = useSWR(
-    loadScreen ? ["screen", screenKey(route), usageProjects] : null,
+    loadScreen ? ["screen", splitId, screenKey(route), usageProjects] : null,
     async () => {
       readWindows?.();
-      const result = await loadScreen!(route);
+      const result = await loadScreen!(route, splitId);
       if (result.kind === "error" && result.error.code === "network_error")
         throw new ScreenNetworkError(result);
       return result;
@@ -231,19 +263,21 @@ function MainWindow({
     else if (loadScreen) void mutate().catch(() => undefined);
     else onReload();
   };
-  const recoveryNode = recovery ? (
-    <div className="shrink-0 border-t border-line bg-ground">
-      <WindowError
-        message={
-          serverRecovery?.message ??
-          networkFailure?.message ??
-          "サーバーにつながりません。最後に取得した内容を表示しています。"
-        }
-        onHome={onHome}
-        onReload={reload}
-      />
-    </div>
-  ) : null;
+  const recoveryNode =
+    active && recovery ? (
+      <div className="shrink-0 border-t border-line bg-ground">
+        <WindowError
+          message={
+            serverRecovery?.message ??
+            networkFailure?.message ??
+            "サーバーにつながりません。最後に取得した内容を表示しています。"
+          }
+          onHome={onHome}
+          onReload={reload}
+        />
+      </div>
+    ) : null;
+  const portal = recoveryNode && footer ? createPortal(recoveryNode, footer) : null;
   const title = failure
     ? failure.code === "not_found"
       ? "見つかりません"
@@ -259,39 +293,41 @@ function MainWindow({
         ) : (
           data.content
         )}
-        {recoveryNode}
+        {portal}
       </>
     );
   return (
-    <Frame title={title} side="main" active>
-      <ShellBoundary key={screenKey(route)}>
-        {failure ? (
-          <WindowError
-            message={serverRecovery?.message ?? failure.message}
-            onHome={onHome}
-            onReload={reload}
-            keyboardBuffer={opensFile(route)}
-          />
-        ) : isLoading ? (
-          requestsConversationTail(route) ? (
-            <BufferControllerContext.Provider value={null}>
+    <>
+      <Frame title={title} side="main" active>
+        <ShellBoundary key={screenKey(route)}>
+          {failure ? (
+            <WindowError
+              message={serverRecovery?.message ?? failure.message}
+              onHome={onHome}
+              onReload={reload}
+              keyboardBuffer={opensFile(route)}
+            />
+          ) : isLoading ? (
+            requestsConversationTail(route) ? (
+              <BufferControllerContext.Provider value={null}>
+                <Skeleton side="main" />
+              </BufferControllerContext.Provider>
+            ) : (
               <Skeleton side="main" />
-            </BufferControllerContext.Provider>
+            )
           ) : (
-            <Skeleton side="main" />
-          )
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
-            {main ??
-              (data?.kind === "ready" ? (
-                data.content
-              ) : (
-                <ItemWindow side="main" lines={initial} onReady={() => undefined} />
-              ))}
-          </div>
-        )}
-        {recoveryNode}
-      </ShellBoundary>
-    </Frame>
+            <div className="flex min-h-0 flex-1 flex-col">
+              {main ??
+                (data?.kind === "ready" ? (
+                  data.content
+                ) : (
+                  <ItemWindow side="main" lines={initial} onReady={() => undefined} />
+                ))}
+            </div>
+          )}
+        </ShellBoundary>
+      </Frame>
+      {portal}
+    </>
   );
 }

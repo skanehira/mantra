@@ -12,6 +12,7 @@ import { useEffect } from "react";
 import { copyText } from "../../buffer/clipboard";
 import {
   BufferControllerContext,
+  SplitWindowContext,
   ScreenOpeningContext,
   type BufferController,
   type ItemKeyTarget,
@@ -277,6 +278,7 @@ export function Board({
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
   const opening = useContext(ScreenOpeningContext);
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const snapshot = useSyncExternalStore(
     controller?.subscribe ?? noSubscribe,
     controller?.snapshot ?? noSnapshot,
@@ -314,8 +316,8 @@ export function Board({
       identity,
       ready: () => true,
       name: frameTitle ?? label,
-      url: controller?.options.url ?? "/",
-      opening: opening ?? controller?.screenOpening(),
+      url: controller?.splitUrl(splitId) ?? "/",
+      opening: opening ?? controller?.splitOpening(splitId),
       entry: controller?.options.entry,
       view: viewName,
       posKey,
@@ -330,7 +332,7 @@ export function Board({
       scrollCursor: () => rerender(),
       items: target,
     };
-    const unregister = controller?.registerWindow(SIDE, window);
+    const unregister = controller?.registerWindow(SIDE, window, undefined, splitId);
     return () => unregister?.();
   }, []);
 
@@ -366,8 +368,9 @@ export function Board({
       className="relative min-h-0 flex-1 overflow-auto px-3 pb-6 outline-none"
       onFocus={(event) => {
         if (event.target !== host.current) return;
-        controller?.rememberActive(SIDE);
-        controller?.update({ active: SIDE, mode: "NORMAL" });
+        controller?.rememberActive(SIDE, splitId);
+        if (splitId === undefined || controller?.snapshot().splitId === splitId)
+          controller?.update({ active: SIDE, mode: "NORMAL" });
       }}
       onKeyDown={(event) => {
         if (event.target !== host.current) return;
@@ -413,10 +416,10 @@ export function Board({
                       : "border-line"
                   }`}
                   onMouseDown={() => {
-                    controller?.focusFromPointer(SIDE);
+                    controller?.focusFromPointer(SIDE, splitId);
                     model.move({ column: columnIndex, index });
                   }}
-                  onDoubleClick={() => controller?.openFromPointer(SIDE, at)}
+                  onDoubleClick={() => controller?.openFromPointer(SIDE, at, undefined, splitId)}
                 >
                   {item.content}
                 </div>

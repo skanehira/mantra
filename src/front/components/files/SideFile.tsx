@@ -115,6 +115,7 @@ export function ConversationSplit({
   const view = useSyncExternalStore(store.subscribe, store.snapshot);
   const shown =
     scope !== undefined &&
+    view.conversation === scope.id &&
     view.data !== undefined &&
     (view.state.kind === "shown" || view.state.kind === "replacing");
   const [ratio, setRatio] = useState(() => controller.positions.sideRatio());

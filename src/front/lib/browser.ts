@@ -13,6 +13,7 @@ const historyState = z.object({
   revision: z.number().optional(),
   mantraDepth: z.number().int().nonnegative(),
   mantraEntry: z.string().optional(),
+  splitId: z.string().optional(),
 });
 export function openWebLink(browser: Window, url: string) {
   browser.open(url, "_blank", "noopener,noreferrer");
@@ -110,6 +111,7 @@ export function createBrowserController(
     >;
     navigate: WorkspaceStore["navigate"];
     rememberView?: WorkspaceStore["rememberView"];
+    replaceView?: WorkspaceStore["replaceView"];
   },
 ): { controller: BufferController; dispose: () => void } {
   const positions = new PositionStore(
@@ -133,11 +135,12 @@ export function createBrowserController(
   const overList =
     !!opened?.notification?.opened || (!!opened?.switcher?.opened && opened.url !== "/");
   let depth = initial?.mantraDepth ?? Number(overList);
-  const stateFor = (entry?: string, mantraDepth = depth) => ({
+  const stateFor = (entry?: string, mantraDepth = depth, splitId?: string) => ({
     mantraDepth,
     ...(workspace ? { workspaceId: workspace.id } : {}),
     ...(workspace?.revision ? { revision: workspace.revision } : {}),
     ...(entry === undefined ? {} : { mantraEntry: entry }),
+    ...(splitId === undefined ? {} : { splitId }),
   });
   const writeHistory = (
     url: string | undefined,
@@ -147,12 +150,6 @@ export function createBrowserController(
     if (push) browser.history.pushState(state, "", url);
     else browser.history.replaceState(state, "", url);
   };
-  if (overList) browser.history.replaceState(stateFor(undefined, 0), "", "/");
-  writeHistory(
-    workspace?.initial?.url,
-    stateFor(initialEntry),
-    overList || !!workspace?.initial?.pushHistory,
-  );
   const controller = new BufferController({
     promptShell: browserPromptShell(browser),
     positions,
@@ -166,12 +163,15 @@ export function createBrowserController(
       if (!active) return;
       const push = !replace;
       const preferMemory = controller.options.restoringPosition === true;
-      const state = stateFor(entry, depth + Number(push));
+      const splitId = controller.snapshot().splitId;
+      const state = stateFor(entry, depth + Number(push), splitId);
       const show = (url: string) => {
         if (!active) return;
         const permitted = destination === url;
         if (!permitted) controller.changeScreen(url);
-        const history = permitted ? state : stateFor();
+        const history = permitted
+          ? state
+          : stateFor(undefined, depth, controller.snapshot().splitId);
         depth = history.mantraDepth;
         writeHistory(url, history, permitted && push);
         workspace?.rememberView?.(url, history);
@@ -180,9 +180,13 @@ export function createBrowserController(
       if (workspace) return workspace.navigate(destination, show, undefined, { push, state });
       show(destination);
     },
-    replaceViewUrl(url, entry) {
-      if (!active || workspace?.rememberView?.(url, stateFor(entry)) === false) return;
-      browser.history.replaceState(stateFor(entry), "", url);
+    replaceViewUrl(url, entry, splitId) {
+      if (!active) return;
+      const id = splitId ?? controller.snapshot().splitId;
+      const history = stateFor(entry, depth, id);
+      if (workspace?.replaceView?.(url, history) === false) return;
+      browser.history.replaceState(history, "", url);
+      if (splitId !== undefined) openRoute(url, open, entry);
     },
     back() {
       if (!active || depth === 0) return false;
@@ -197,6 +201,13 @@ export function createBrowserController(
     browser.isSecureContext,
     controller.notify,
   );
+  if (overList)
+    browser.history.replaceState(stateFor(undefined, 0, controller.snapshot().splitId), "", "/");
+  writeHistory(
+    workspace?.initial?.url,
+    stateFor(initialEntry, depth, controller.snapshot().splitId),
+    overList || !!workspace?.initial?.pushHistory,
+  );
   const display = (url: string, entry?: string, preferMemory = false) => {
     applyScreenOpen(controller, url, preferMemory);
     openRoute(url, open, entry);
@@ -209,10 +220,12 @@ export function createBrowserController(
     const show = (next: string) => {
       if (!active) return;
       const entry = next === url ? (state?.mantraEntry ?? newEntry(next)) : undefined;
-      browser.history.replaceState(stateFor(entry), "", next);
-      workspace?.rememberView?.(next, stateFor(entry));
-      controller.changeScreen(next, entry, true);
+      controller.restoreHistoryUrl(next, entry, state?.splitId);
+      const history = stateFor(entry, depth, controller.snapshot().splitId);
+      browser.history.replaceState(history, "", next);
+      workspace?.rememberView?.(next, history);
       display(next, entry, true);
+      controller.finishScreenOpen();
     };
     if (workspace) void workspace.navigate(url, show, state ?? {});
     else show(url);

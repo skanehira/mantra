@@ -303,6 +303,7 @@ function ImprovementsLink({
 export function Tree({
   store,
   route,
+  routes,
   terminals,
   motion,
   schedule,
@@ -311,6 +312,7 @@ export function Tree({
 }: {
   store: InboxStore;
   route: Route;
+  routes?: readonly Route[];
   terminals: Pick<TreeTerminalActions, "open">;
   improvements?: ImprovementsStore;
   openStats?: () => void;
@@ -356,11 +358,15 @@ export function Tree({
       controller.positions.setExpansion(next);
     }
   }, [expanded, state.data, controller]);
-  const current =
-    route.kind === "improvements" ? "/improvements" : routeUrl({ kind: route.kind, id: route.id });
+  const openRoutes = routes ?? [route];
+  const current = new Set(
+    openRoutes.map((item) =>
+      item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id }),
+    ),
+  );
   const link = (id: string, url: string) => ({
     "data-focus": id,
-    "aria-current": url === current ? ("page" as const) : undefined,
+    "aria-current": current.has(url) ? ("page" as const) : undefined,
     onClick: () => {
       controller.pushJump("tree", 0);
       void controller.navigate(url);
@@ -463,7 +469,11 @@ export function Tree({
       }
       data-removable=""
       data-result=""
-      aria-current={route.kind === "terminal" && route.id === item.id ? "page" : undefined}
+      aria-current={
+        openRoutes.some((route) => route.kind === "terminal" && route.id === item.id)
+          ? "page"
+          : undefined
+      }
       onClick={() =>
         void controller.runMenu("tree", async () => {
           try {
@@ -693,7 +703,7 @@ export function Tree({
             type="button"
             {...statsLink}
             onClick={() => {
-              if (openStats && current === "/stats") openStats();
+              if (openStats && route.kind === "stats") openStats();
               else statsLink.onClick();
               controller.focus("main");
             }}

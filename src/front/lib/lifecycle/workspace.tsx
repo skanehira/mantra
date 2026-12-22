@@ -386,15 +386,23 @@ export function createLifecycleWorkspace({
         ),
       };
     },
-    right(view: RightView) {
+    right(view: RightView, destination?: string) {
       if (view.view === threadView) {
         const route = parseRoute(controller.options.url ?? "/");
-        if (route.kind !== "conversation" || !route.id || route.thread !== view.target) return null;
+        const parentId =
+          destination !== undefined
+            ? view.parent === destination
+              ? destination
+              : null
+            : route.kind === "conversation" && route.id && route.thread === view.target
+              ? route.id
+              : null;
+        if (!parentId) return null;
         return (
           <ThreadPreview
             key={view.target}
             id={view.target}
-            parentId={route.id}
+            parentId={parentId}
             api={conversations}
             subscribe={subscribe}
             showConversation={showConversation}

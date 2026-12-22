@@ -26,7 +26,12 @@ import {
 } from "../../lib/switcher/transition";
 
 export type SwitcherCache = { response: SwitcherResponse | null; readAt: number };
-export type SwitcherShown = { workspaceId: string; workspaceName: string; current: string | null };
+export type SwitcherShown = {
+  workspaceId: string;
+  workspaceName: string;
+  focusedSplitId: string;
+  current: readonly { key: string; splitId: string }[];
+};
 export type SwitcherDeps = {
   api: SwitcherApi;
   cache: SwitcherCache;
@@ -48,6 +53,7 @@ type View = {
   readAt: number;
   shown: SwitcherShown;
   current: ReadonlySet<string>;
+  owners: ReadonlyMap<string, string>;
 };
 
 const kindNames: Record<KindFilter, string> = {
@@ -91,6 +97,7 @@ export class SwitcherWindow {
       readAt: 0,
       shown,
       current: new Set(),
+      owners: new Map(),
     };
     this.modal = { content: <SwitcherDialog switcher={this} />, receiveKey: this.receiveKey };
   }
@@ -141,14 +148,16 @@ export class SwitcherWindow {
     const shown = this.deps.shown();
     const current = new Set([
       `workspace:${shown.workspaceId}`,
-      ...(shown.current ? [shown.current] : []),
+      ...shown.current.map(({ key }) => key),
     ]);
+    const owners = new Map(shown.current.map(({ key, splitId }) => [key, splitId]));
     const cached = this.deps.cache.response;
     this.set({
       query: "",
       kind: "all",
       shown,
       current,
+      owners,
       updateFailed: false,
       readAt: this.deps.cache.readAt,
       ordered: cached !== null,
@@ -244,6 +253,8 @@ export class SwitcherWindow {
       candidate,
       this.state.shown.workspaceId,
       this.state.current.has(candidate.key),
+      this.state.owners.get(candidate.key),
+      this.state.shown.focusedSplitId,
     );
     this.dismiss("close", plan.kind === "stay");
     this.deps.open(plan, candidate);

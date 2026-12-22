@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
+import { useContext, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
+import { SplitWindowContext } from "./controller";
 import type { BufferController, WindowHandle } from "./controller";
 import { parseKeys } from "./keymap/notation";
 
@@ -112,6 +113,7 @@ export function useFocusWindow(
   },
 ) {
   const side = view === "tree" ? "tree" : "main";
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const host = useRef<HTMLDivElement>(null);
   const current = useRef(options.initial);
   const pending = useRef<{ id: string; waitForData: boolean } | null>(null);
@@ -183,7 +185,7 @@ export function useFocusWindow(
     };
     handle.current = win;
     registering.current = true;
-    const stop = controller.registerWindow(side, win);
+    const stop = controller.registerWindow(side, win, undefined, splitId);
     registering.current = false;
     return () => {
       workspace?.removeEventListener("focus", workspaceFocused);
@@ -215,7 +217,7 @@ export function useFocusWindow(
       wanted.focus();
     }
     pending.current = null;
-    controller.windowChanged(side, win);
+    controller.windowChanged(side, win, splitId);
   });
   function recordFocus(element: HTMLElement) {
     const id = element.dataset.focus;
@@ -225,7 +227,7 @@ export function useFocusWindow(
     const mode = element instanceof HTMLInputElement ? "INSERT" : "NORMAL";
     const changed = current.current !== id;
     current.current = id;
-    controller.rememberActive(side);
+    controller.rememberActive(side, splitId);
     controller.positions.setPosition(config.current.key, position());
     controller.update({ active: side, mode, ...(changed ? { prefix: "", number: "" } : {}) });
     element.scrollIntoView?.({ block: "nearest" });

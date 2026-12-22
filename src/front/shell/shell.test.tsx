@@ -137,9 +137,8 @@ describe("アプリシェル", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("表示する項目はありません。", { exact: true })).toBeInTheDocument();
     expect(screen.getByText("つながりません", { exact: true })).toBeInTheDocument();
-    const main = screen.getByRole("region", { name: "一覧" });
-    expect(within(main).getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
-    fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
+    expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     expect(reload).toHaveBeenCalledOnce();
     act(() => {
       connected = true;
@@ -151,7 +150,77 @@ describe("アプリシェル", () => {
       }),
     ).toBeNull();
     expect(screen.getByRole("region", { name: "一覧" })).toBeInTheDocument();
-    expect(within(main).queryByRole("button", { name: "再読み込み" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
+  });
+
+  it("分割ウィンドウを 2 つ並べても、サーバーにつながらない行は主の領域の下に 1 つだけ出す", async () => {
+    const navigation = createNavigation({ kind: "conversation", id: "c1" }, reload);
+    const controller = new BufferController({
+      url: "/conversations/c1",
+      navigate: (url) => navigation.open({ kind: "conversation", id: url.split("/").at(-1)! }),
+    });
+    await act(async () => {
+      await controller.openInNewSplit("horizontal", "/conversations/c2", "none");
+    });
+    session(
+      <App
+        controller={controller}
+        navigation={navigation}
+        connection={{ snapshot: () => false, subscribe: () => () => {} }}
+        loadScreen={async (route) => ({
+          kind: "ready",
+          title: `会話 ${route.id}`,
+          content: <p>{`本文 ${route.id}`}</p>,
+        })}
+      />,
+    );
+    const alerts = await screen.findAllByRole("alert");
+    expect({
+      count: alerts.length,
+      footer: alerts[0]!.closest("[data-main-footer]") !== null,
+      split: alerts[0]!.closest("[data-split-window]") !== null,
+      bodies: ["c1", "c2"].map((id) => screen.queryByText(`本文 ${id}`, { exact: true }) !== null),
+    }).toEqual({ count: 1, footer: true, split: false, bodies: [true, true] });
+  });
+
+  it("失敗した分割ウィンドウの「一覧へ戻る」は、ほかの分割ウィンドウに一覧があってもその分割ウィンドウの画面を一覧に替える", async () => {
+    const routeOf = (url: string) =>
+      url === "/"
+        ? ({ kind: "home" } as const)
+        : ({ kind: "conversation", id: url.split("/").at(-1)! } as const);
+    const navigation = createNavigation(routeOf("/conversations/missing"), reload);
+    const controller = new BufferController({
+      url: "/conversations/missing",
+      navigate: (url) => navigation.open(routeOf(url)),
+      replaceViewUrl: (url) => navigation.open(routeOf(url)),
+    });
+    await act(async () => {
+      await controller.openInNewSplit("horizontal", "/", "none");
+    });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    session(
+      <App
+        controller={controller}
+        navigation={navigation}
+        loadScreen={async (route) =>
+          route.kind === "home"
+            ? { kind: "ready", title: "一覧", content: <p>一覧の本文</p> }
+            : { kind: "error", error: { code: "not_found", message: "ありません" } }
+        }
+      />,
+    );
+    const missing = await screen.findByRole("region", { name: "見つかりません" });
+    fireEvent.click(within(missing).getByRole("button", { name: "一覧へ戻る" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "見つかりません" })).toBeNull(),
+    );
+    expect({
+      focused: controller.snapshot().splitId,
+      urls: controller.splitWindows.splits().map((split) => split.url),
+      route: navigation.snapshot(),
+    }).toEqual({ focused: "w1", urls: ["/", "/"], route: { kind: "home" } });
   });
 
   it.each([
@@ -216,13 +285,13 @@ describe("アプリシェル", () => {
       await act(async () => undefined);
       expect(screen.getByText("最後に取得した会話の本文", { exact: true })).toBeInTheDocument();
       const main = screen.getByRole("region", { name: "会話" });
-      expect(within(main).getByRole("alert").textContent).toBe(
+      expect(screen.getByRole("alert").textContent).toBe(
         failure === "network_error"
           ? "サーバーに接続できません。接続を確認してください。"
           : "取得できませんでした。再読み込みしてください。",
       );
-      expect(within(main).getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
-      fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
+      expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
       await waitFor(() =>
         expect(requests).toEqual(["conversation", "home", "conversation", "conversation"]),
       );
@@ -234,12 +303,12 @@ describe("アプリシェル", () => {
         unavailable = false;
         listeners.forEach((listener) => listener());
       });
-      fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
-      await waitFor(() => expect(within(main).queryByRole("alert")).toBeNull());
+      fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
       expect(
         within(main).getByText("最後に取得した会話の本文", { exact: true }),
       ).toBeInTheDocument();
-      expect(within(main).queryByRole("button", { name: "再読み込み" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
       await act(async () => {
         navigation.open({ kind: "home" });
       });
@@ -247,11 +316,7 @@ describe("アプリシェル", () => {
         unavailable = true;
         navigation.open({ kind: "conversation", id: "cached" });
       });
-      fireEvent.click(
-        await within(screen.getByRole("region", { name: "会話" })).findByRole("button", {
-          name: "一覧へ戻る",
-        }),
-      );
+      fireEvent.click(await screen.findByRole("button", { name: "一覧へ戻る" }));
       expect(await screen.findByText("取得した一覧", { exact: true })).toBeInTheDocument();
       expect(navigation.snapshot()).toEqual({ kind: "home" });
     },
@@ -411,7 +476,7 @@ describe("サーバー接続の確認", () => {
         return Response.json({ login: "dev@example.com", device: "local", build: "test" });
       });
       const navigation = createNavigation({ kind: "conversation", id: "cached" }, reload);
-      const controller = new BufferController();
+      const controller = new BufferController({ navigate: (url) => navigation.navigate(url) });
       let connected = true;
       const listeners = new Set<() => void>();
       const connection = {
@@ -468,15 +533,15 @@ describe("サーバー接続の確認", () => {
         within(main).getByText("最後に取得した会話の本文", { exact: true }),
       ).toBeInTheDocument();
       if (result === "成功") {
-        expect(within(main).queryByRole("alert")).toBeNull();
-        expect(within(main).queryByRole("button", { name: "再読み込み" })).toBeNull();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
       } else {
-        expect(within(main).getByRole("alert").textContent).toBe(
+        expect(screen.getByRole("alert").textContent).toBe(
           "サーバーの状態を確認できませんでした。再読み込みしてください。",
         );
-        expect(within(main).getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeEnabled();
         await act(async () => {
-          fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
+          fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
         });
         expect(requests).toBe(3);
         expect(screenRequests).toEqual(["conversation"]);
@@ -487,17 +552,17 @@ describe("サーバー接続の確認", () => {
           connected = false;
           listeners.forEach((listener) => listener());
         });
-        expect(within(main).getAllByRole("alert")).toHaveLength(1);
-        expect(within(main).getAllByRole("button", { name: "再読み込み" })).toHaveLength(1);
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+        expect(screen.getAllByRole("button", { name: "再読み込み" })).toHaveLength(1);
         await act(async () => {
           connected = true;
           revalidating = false;
           listeners.forEach((listener) => listener());
-          fireEvent.click(within(main).getByRole("button", { name: "再読み込み" }));
+          fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
         });
         expect(requests).toBe(4);
-        expect(within(main).queryByRole("alert")).toBeNull();
-        expect(within(main).queryByRole("button", { name: "再読み込み" })).toBeNull();
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(screen.queryByRole("button", { name: "再読み込み" })).toBeNull();
         expect(screen.getByRole("textbox", { name: "書きかけの入力" })).toBe(input);
         expect(input).toHaveValue("送信前の指示");
         expect(screen.getByRole("region", { name: "mantra" })).toBe(tree);
@@ -508,7 +573,7 @@ describe("サーバー接続の確認", () => {
           fireEvent.click(screen.getByRole("button", { name: "サーバーを再確認" }));
         });
         await act(async () => {
-          fireEvent.click(within(main).getByRole("button", { name: "一覧へ戻る" }));
+          fireEvent.click(screen.getByRole("button", { name: "一覧へ戻る" }));
         });
         expect(navigation.snapshot()).toEqual({ kind: "home" });
         expect(await screen.findByText("取得した一覧", { exact: true })).toBeInTheDocument();

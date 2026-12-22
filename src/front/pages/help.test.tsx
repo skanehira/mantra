@@ -209,14 +209,16 @@ describe("ヘルプとキーの設定", () => {
     const f = mountHelp();
     await act(async () => {});
     expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
+    const names = ["win.left", "win.right", "win.down", "win.up", "win.close", "right.close"];
     const windowLabels = itemRows(itemWindow("ヘルプ"))
       .map((line) => line.textContent)
-      .filter((line) => /  (左へ|右へ|入力欄へ|会話へ|右を閉じる)  /.test(line ?? ""));
+      .filter((line) => names.some((name) => line?.includes(`  ${name}  `)));
     expect(windowLabels.map((line) => line?.split("  ")[1])).toEqual([
-      "左へ",
-      "右へ",
-      "入力欄へ",
-      "会話へ",
+      "左へ移る (分割ウィンドウかウィンドウ)",
+      "右へ移る (分割ウィンドウかウィンドウ)",
+      "下の分割ウィンドウか入力欄へ移る",
+      "上の分割ウィンドウか主のウィンドウへ移る",
+      "操作中のウィンドウを閉じる",
       "右を閉じる",
     ]);
     act(() => f.unregister());

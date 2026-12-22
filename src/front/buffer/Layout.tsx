@@ -1,4 +1,5 @@
 import {
+  createContext,
   useCallback,
   useRef,
   useState,
@@ -10,7 +11,8 @@ import {
 import { flushSync } from "react-dom";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: キー設定の配信と、ページ全体のキー入力・ポインターの購読を開始し、Layout の破棄時に解除する。溜めたキーを渡す DOM のフォーカスの場所は、子の部品の effect の登録で決まるので、その後に次のキーを渡す
 import { useEffect } from "react";
-import { BufferController, BufferControllerContext } from "./controller";
+import { BufferController, BufferControllerContext, SplitWindowContext } from "./controller";
+import type { LayoutNode } from "./window-layout";
 import type { RightView } from "./right-window";
 import { WhichKey } from "./WhichKey";
 import { StatusLine } from "./StatusLine";
@@ -23,6 +25,7 @@ const rootFontSize = (): number =>
   parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 const RESIZED_WINDOWS = ["main", "right"];
 const focusNowhere = (target: EventTarget | null): boolean => target === document.body;
+export const MainFooterContext = createContext<HTMLElement | null>(null);
 export type LayoutProps = {
   tree?: ReactNode;
   main: ReactNode;
@@ -32,6 +35,7 @@ export type LayoutProps = {
   disconnected?: boolean;
   notifications?: ReactNode;
   statusText?: string;
+  renderSplit?: (splitId: string) => ReactNode;
 };
 export function Layout({
   tree,
@@ -42,6 +46,7 @@ export function Layout({
   disconnected,
   notifications,
   statusText = "",
+  renderSplit,
 }: LayoutProps) {
   const [local] = useState(() => new BufferController());
   const controller = supplied ?? local;
@@ -89,6 +94,7 @@ export function Layout({
   const treeShown = tree !== undefined && state.treeOpen;
   const treeWidth = treeShown ? TREE_WIDTH : 0;
   const [remembered, setRemembered] = useState(() => controller.positions.rightWidth());
+  const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [rowWidth, setRowWidth] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const row = useRef<HTMLDivElement | null>(null);
@@ -195,6 +201,23 @@ export function Layout({
     controller.promptOpenedFrom() === "right" &&
     rightNode !== undefined &&
     rightNode !== null;
+  const splitPrompt = (splitId: string) => {
+    const prompt = controller.splitPromptsFor(splitId);
+    if (!prompt) return null;
+    const active = splitId === state.splitId;
+    if (active && controller.promptOpenedFrom() === "right" && rightNode != null) return null;
+    if (prompt.spec.registration) return active ? prompt.spec.registration() : null;
+    return (
+      <PromptEditor
+        key={`${splitId}:${prompt.promptId}`}
+        controller={controller}
+        spec={prompt.spec}
+        active={active && state.active === "prompt"}
+        selectedImage={active ? state.promptImage : prompt.image}
+        splitId={splitId}
+      />
+    );
+  };
   return (
     <BufferControllerContext value={controller}>
       <div
@@ -251,10 +274,21 @@ export function Layout({
           <div
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${treeShown ? "border-l border-line" : ""}`}
           >
-            <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {main}
-            </div>
-            {promptNode !== null && !promptInRight ? promptNode : null}
+            <MainFooterContext value={footer}>
+              {renderSplit ? (
+                <SplitNodeView
+                  node={state.layout}
+                  renderSplit={renderSplit}
+                  renderPrompt={splitPrompt}
+                />
+              ) : (
+                <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  {main}
+                </div>
+              )}
+              <div ref={setFooter} data-main-footer="" className="shrink-0" />
+            </MainFooterContext>
+            {!renderSplit && promptNode !== null && !promptInRight ? promptNode : null}
           </div>
           {rightNode === undefined || rightNode === null ? null : (
             <div
@@ -297,5 +331,51 @@ export function Layout({
         />
       </div>
     </BufferControllerContext>
+  );
+}
+
+function SplitNodeView({
+  node,
+  renderSplit,
+  renderPrompt,
+}: {
+  node: LayoutNode;
+  renderSplit: (splitId: string) => ReactNode;
+  renderPrompt: (splitId: string) => ReactNode;
+}) {
+  if (node.kind === "leaf") {
+    return (
+      <div
+        data-split-window={node.id}
+        data-main-window=""
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+        <SplitWindowContext value={node.id}>
+          {renderSplit(node.id)}
+          {renderPrompt(node.id)}
+        </SplitWindowContext>
+      </div>
+    );
+  }
+  const vertical = node.direction === "vertical";
+  return (
+    <div className={`flex min-h-0 min-w-0 flex-1 ${vertical ? "flex-col" : "flex-row"}`}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <SplitNodeView
+          node={node.children[0]}
+          renderSplit={renderSplit}
+          renderPrompt={renderPrompt}
+        />
+      </div>
+      <div
+        className={`flex min-h-0 min-w-0 flex-1 flex-col ${vertical ? "border-t border-line" : "border-l border-line"}`}
+      >
+        <SplitNodeView
+          node={node.children[1]}
+          renderSplit={renderSplit}
+          renderPrompt={renderPrompt}
+        />
+      </div>
+    </div>
   );
 }

@@ -37,6 +37,7 @@ import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
   linkViews,
   BufferControllerContext,
+  SplitWindowContext,
   ScreenOpeningContext,
   windowId,
   type WindowHandle,
@@ -607,6 +608,9 @@ export function Buffer({
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
   const opening = useContext(ScreenOpeningContext);
+  const splitId = useContext(SplitWindowContext) ?? undefined;
+  const splitUrl = controller?.splitUrl(splitId) ?? "/";
+  const splitEntry = controller?.splitEntry(splitId);
   useSyncExternalStore(
     controller?.subscribe ?? (() => () => {}),
     controller?.snapshot ?? (() => null),
@@ -846,7 +850,7 @@ export function Buffer({
         if (controller?.snapshot().active === logicalSide) controller.update({ number: "" });
       }
       contentReady = batch.ready ?? contentReady;
-      controller?.windowChanged(logicalSide, window);
+      controller?.windowChanged(logicalSide, window, splitId);
     };
     const flushNow = (): void => {
       if (batchRef.current === null) return;
@@ -892,14 +896,14 @@ export function Buffer({
       ready: () => contentReady,
       contains: (target) => target instanceof Node && view.dom.contains(target),
       name: name ?? frameTitle ?? side,
-      url: controller?.options.url ?? "/",
-      opening: logicalSide === "main" ? (opening ?? controller?.screenOpening()) : undefined,
-      entry: controller?.options.entry,
+      url: splitUrl,
+      opening: logicalSide === "main" ? (opening ?? controller?.splitOpening(splitId)) : undefined,
+      entry: splitEntry,
       restorePosition,
       historyKey: logicalSide === "main" ? undefined : posKey,
       temporary,
       view: viewName ?? side,
-      posKey: posKey ?? `${controller?.options.url ?? "/"}:${logicalSide}:${viewName ?? side}`,
+      posKey: posKey ?? `${splitUrl}:${logicalSide}:${viewName ?? side}`,
       focus: () => {
         view.focus();
         controller?.update({ mode: vimMode(view), number: vimCount(view) });
@@ -992,8 +996,9 @@ export function Buffer({
     };
     const focus = (event: FocusEvent) => {
       if (event.target !== view.contentDOM) return;
-      controller?.rememberActive(logicalSide);
-      controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
+      controller?.rememberActive(logicalSide, splitId);
+      if (splitId === undefined || controller?.snapshot().splitId === splitId)
+        controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
     };
     const pressFold = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest(foldButton))
@@ -1126,7 +1131,7 @@ export function Buffer({
       const index = lineAt(event.target);
       const line = window.lines()[index];
       if (line && line.kind !== "menu" && canPlaceCursor(line))
-        controller?.openFromPointer(logicalSide, index);
+        controller?.openFromPointer(logicalSide, index, undefined, splitId);
     };
     const click = (event: MouseEvent) => {
       const press = pressed;
@@ -1163,19 +1168,19 @@ export function Buffer({
       if (press && press.button !== button) return;
       if (!button) {
         if (event.target instanceof Node && view.contentDOM.contains(event.target))
-          controller.focusFromPointer(logicalSide);
+          controller.focusFromPointer(logicalSide, splitId);
         return;
       }
       const index = lineAt(button);
       flushNow();
       if (press && !sameMenuButton(press.line, window.lines()[index])) {
-        controller.focusFromPointer(logicalSide);
+        controller.focusFromPointer(logicalSide, splitId);
         return;
       }
       if (!controller.busy(logicalSide)) {
         const line = window.lines()[index];
         const action = button.matches(`.${QUOTE_BUTTON}`) ? line?.openButton : undefined;
-        controller.openFromPointer(logicalSide, index, action);
+        controller.openFromPointer(logicalSide, index, action, splitId);
       }
     };
     const handle: BufferHandle = {
@@ -1241,7 +1246,7 @@ export function Buffer({
       flushNow();
       if (previousAttachment.current) window.place(previousAttachment.current, { restore: true });
     };
-    const unregister = controller?.registerWindow(logicalSide, window, initialize);
+    const unregister = controller?.registerWindow(logicalSide, window, initialize, splitId);
     if (!controller) initialize();
     const unmap = controller
       ? applyVim(view, controller, logicalSide, viewName ?? side, (key, event) => {

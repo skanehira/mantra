@@ -438,7 +438,7 @@ describe("統計の画面", () => {
       jumps: view.controller.positions.jumps(),
     }).toEqual({
       opened: [["/conversations/c1?seq=9"]],
-      jumps: [{ url: "/stats", window: "main", line: 0 }],
+      jumps: [{ url: "/stats", window: "main", line: 0, splitId: "w1" }],
     });
   });
 
@@ -1041,4 +1041,94 @@ describe("統計の画面", () => {
       });
     },
   );
+});
+
+it("統計の条件を変えたあと別の分割へ移って戻っても、分割に保存した URL のクエリが保たれる", async () => {
+  const view = await open(async () => response([review]));
+  await screen.findByText("「レビュー」の内訳");
+  keys("K", "l", "<C-a>");
+  await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
+  const first = view.controller.splitWindows.focused;
+  await act(async () => {
+    await view.controller.openInNewSplit("horizontal", "/conversations/c1", "none");
+  });
+  const second = view.controller.splitWindows.ids()[1];
+  act(() => {
+    view.controller.focusSplit(first);
+  });
+  const moved = {
+    url: view.controller.options.url,
+    saved: view.controller.splitWindows.state(first)?.url,
+  };
+  act(() => {
+    view.controller.focusSplit(second);
+  });
+  act(() => {
+    view.controller.closeSplitWindow();
+  });
+  const closed = view.controller.options.url;
+  const reloaded = new BufferController({
+    url: "/stats?group=category&days=30",
+    positions: view.controller.positions,
+  });
+  expect({
+    moved,
+    closed,
+    reloaded: reloaded.options.url,
+    reloadedSaved: reloaded.splitWindows.state(first)?.url,
+  }).toEqual({
+    moved: { url: "/stats?group=category&days=30", saved: "/stats?group=category&days=30" },
+    closed: "/stats?group=category&days=30",
+    reloaded: "/stats?group=category&days=30",
+    reloadedSaved: "/stats?group=category&days=30",
+  });
+});
+
+it("背景の分割ウィンドウの統計は、行を選ぶとその分割ウィンドウへフォーカスが移り、背景の store 更新ではフォーカスを奪わない", async () => {
+  let answer: ((data: StatsResponse) => void) | undefined;
+  const api = {
+    stats: vi.fn(() => new Promise<StatsResponse>((resolve) => (answer = resolve))),
+    aggregate: vi.fn<StatsApi["aggregate"]>(async () => {}),
+    workspaces: vi.fn<StatsApi["workspaces"]>(async () => [
+      { id: w1, name: "仕事", projects: [{ id: "p1", name: "在庫" }] },
+    ]),
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  const screens = createStatsScreens({
+    controller,
+    api,
+    place: { remembered: () => null, remember: () => {} },
+  });
+  await controller.openInNewSplit("horizontal", "/stats", "none");
+  const statsScreen = await screens.load(undefined);
+  controller.focusSplit("w1");
+  const rendered = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (id === "w2" ? statsScreen.content : <div data-other="">別の画面</div>)}
+    />,
+  );
+  try {
+    await act(async () => {
+      answer?.(response([review]));
+    });
+    await screen.findByText("「レビュー」の内訳");
+    const background = {
+      focused: controller.snapshot().splitId,
+      active: document.activeElement,
+    };
+    const row = document.querySelector<HTMLButtonElement>('[data-stats-row="review"]')!;
+    act(() => row.focus());
+    await waitFor(() => expect(controller.snapshot().splitId).toBe("w2"));
+    expect({
+      background,
+      moved: { split: controller.snapshot().splitId, active: controller.snapshot().active },
+    }).toEqual({
+      background: { focused: "w1", active: document.body },
+      moved: { split: "w2", active: "main" },
+    });
+  } finally {
+    rendered.unmount();
+  }
 });

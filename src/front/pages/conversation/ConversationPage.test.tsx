@@ -3689,6 +3689,51 @@ describe("入力欄の画像の段", () => {
       saved: vi.mocked(api.saveDraft).mock.calls.map(([, body]) => body.images),
     }).toEqual({ images: null, saved: [[]] });
   });
+  it("下の隣の分割ウィンドウがあるときは Ctrl+w i で画像の段へ移り、Ctrl+w j は下の分割ウィンドウへ移り、ヒントは Ctrl+w i になる", async () => {
+    const { data, api } = withDraft(["img-a", "img-b"]);
+    const controller = new BufferController({ url: "/conversations/c1" });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    const session = new ConversationSession("c1", api, controller, {
+      clientId: "tab",
+      id: () => "message-id",
+      now: () => 1000,
+      schedule: (fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    });
+    await session.load();
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) =>
+          id === "w1" ? <ConversationPage session={session} /> : <div>下の画面</div>
+        }
+      />,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    key(main(), "i");
+    key(prompt(), "Escape");
+    const hint = () =>
+      screen.getByText("画像 2 件 (送信時に一緒に送る)", { exact: true }).parentElement!
+        .textContent;
+    expect(hint()).toContain("Ctrl+w i 画像を選ぶ");
+    expect(data.draft?.images).toEqual(["img-a", "img-b"]);
+    press("w", { ctrlKey: true });
+    press("i");
+    expect({ selected: selected(), mode: controller.snapshot().mode }).toEqual({
+      selected: 2,
+      mode: "IMAGE",
+    });
+    press("Escape");
+    press("w", { ctrlKey: true });
+    press("j");
+    expect(controller.snapshot().splitId).toBe("w2");
+  });
 });
 
 describe("届く前の指示を入力欄で直す", () => {

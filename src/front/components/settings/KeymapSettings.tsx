@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,7 +15,7 @@ import {
   normalizeKeys,
   validLeader,
 } from "../../../shared/settings/key-notation";
-import type { BufferController } from "../../buffer/controller";
+import { SplitWindowContext, type BufferController } from "../../buffer/controller";
 import { displayKeys, eventKey } from "../../buffer/keymap/notation";
 import type { KeymapConfig, KeymapEntry } from "../../buffer/keymap/registry";
 import type { SettingsStore } from "../../lib/settings-store";
@@ -54,6 +55,7 @@ type Edit = KeyDraft & {
 type Props = { controller: BufferController; store: SettingsStore; back: () => void };
 
 export function KeymapSettings({ controller, store, back }: Props) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const host = useRef<HTMLDivElement>(null);
   const focusedBeforeRefresh = useRef<HTMLButtonElement | null>(null);
   const subscribe = useCallback(
@@ -111,28 +113,33 @@ export function KeymapSettings({ controller, store, back }: Props) {
     (element: HTMLDivElement | null) => {
       if (!element) return;
       host.current = element;
-      const unregister = controller.registerWindow("main", {
-        name: "キーの割り当て",
-        view: "keymap",
-        temporary: true,
-        posKey: "keymap",
-        url: controller.options.url ?? "/settings?section=keymap",
-        opening: controller.screenOpening(),
-        contains: (target) => target instanceof Node && element.contains(target),
-        focus: () => {
-          if (!element.contains(element.ownerDocument.activeElement)) {
-            (
-              element.querySelector<HTMLElement>(
-                '[role="alertdialog"] button, .km-record, .km-editor button, .km-entry button:enabled',
-              ) ?? search.current
-            )?.focus();
-          }
+      const unregister = controller.registerWindow(
+        "main",
+        {
+          name: "キーの割り当て",
+          view: "keymap",
+          temporary: true,
+          posKey: "keymap",
+          url: controller.splitUrl(splitId) ?? "/settings?section=keymap",
+          opening: controller.splitOpening(splitId),
+          contains: (target) => target instanceof Node && element.contains(target),
+          focus: () => {
+            if (!element.contains(element.ownerDocument.activeElement)) {
+              (
+                element.querySelector<HTMLElement>(
+                  '[role="alertdialog"] button, .km-record, .km-editor button, .km-entry button:enabled',
+                ) ?? search.current
+              )?.focus();
+            }
+          },
+          lines: () => [],
+          position: () => ({ line: 0, column: 0, topLine: 0 }),
+          place() {},
+          scrollCursor() {},
         },
-        lines: () => [],
-        position: () => ({ line: 0, column: 0, topLine: 0 }),
-        place() {},
-        scrollCursor() {},
-      });
+        undefined,
+        splitId,
+      );
       return () => {
         pending.current = null;
         host.current = null;
@@ -149,26 +156,29 @@ export function KeymapSettings({ controller, store, back }: Props) {
   };
   const question = editing?.ask;
   useLayoutEffect(() => {
-    if (controller.snapshot().active !== "main") return;
+    const snapshot = controller.snapshot();
+    if (snapshot.active !== "main") return;
+    if (splitId !== undefined && snapshot.splitId !== splitId) return;
     const mode = name && !question ? "INSERT" : "NORMAL";
-    if (controller.snapshot().mode !== mode) controller.update({ mode });
+    if (snapshot.mode !== mode) controller.update({ mode });
     if (question)
       host.current?.querySelector<HTMLButtonElement>('[role="alertdialog"] button')?.focus();
     else if (!name && resume.current !== null) focusRow(resume.current);
     resume.current = null;
-  }, [controller, name, question, scene, query]);
+  }, [controller, name, question, scene, query, splitId]);
 
   useLayoutEffect(() => {
     const focused = focusedBeforeRefresh.current;
     focusedBeforeRefresh.current = null;
     if (!focused || name || controller.snapshot().active !== "main") return;
+    if (splitId !== undefined && controller.snapshot().splitId !== splitId) return;
     const { activeElement, body } = focused.ownerDocument;
     if (
       (!focused.isConnected || focused.disabled) &&
       (activeElement === body || activeElement === focused)
     )
       focusRow();
-  }, [config, controller, name]);
+  }, [config, controller, name, splitId]);
 
   const start = (row?: KeymapRow) => {
     controller.changeKeymapInput();
@@ -386,7 +396,10 @@ export function KeymapSettings({ controller, store, back }: Props) {
         onKeyDown={keydown}
         onFocus={() => {
           clearKeys();
-          if (controller.snapshot().active !== "main") controller.focus("main");
+          const snapshot = controller.snapshot();
+          const id = splitId ?? snapshot.splitId;
+          if (snapshot.splitId !== id || snapshot.active !== "main")
+            controller.focusWindow(id, "main");
         }}
       >
         <div className="km-prefix" {...(name === prefixName ? editScope : {})}>

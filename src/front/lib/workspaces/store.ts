@@ -514,6 +514,15 @@ export function createWorkspaceStore({
       };
       return true;
     },
+    replaceView(this: void, url: string, history: HistoryEntry) {
+      if (state.phase !== "visible" || history.workspaceId !== destination.id) return false;
+      destination = confirmed = {
+        ...destination,
+        url,
+        history: { ...history, revision: history.revision ?? 0 },
+      };
+      return true;
+    },
     refresh,
     async reconnect(verifyServer?: () => Promise<boolean>, inbox?: InboxCheck) {
       const request = state.request;

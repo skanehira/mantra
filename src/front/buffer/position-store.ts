@@ -28,6 +28,7 @@ const jumpSchema = z.object({
   entry: z.string().optional(),
   window: z.string(),
   windowKey: z.string().optional(),
+  splitId: z.string().optional(),
   line: z.number().int().nonnegative(),
   ...anchor,
 });
@@ -46,6 +47,7 @@ const schema = z.object({
   treeOpen: z.boolean().catch(true),
   sideFiles: z.array(z.tuple([z.string(), sideFileSchema])).catch([]),
   sideRatio: z.number().catch(0.5),
+  window: z.unknown().optional(),
 });
 export type SavedPosition = z.infer<typeof positionSchema>;
 export type Jump = z.infer<typeof jumpSchema>;
@@ -110,6 +112,7 @@ export class PositionStore {
         this.data.treeOpen = storage?.getItem("mantra:tree-open") !== "false";
         if (workspace.reset) {
           this.data.screens = [];
+          this.data.window = undefined;
           this.legacyScreen = null;
         }
       }
@@ -203,6 +206,13 @@ export class PositionStore {
   }
   setJumps(jumps: Jump[]): void {
     this.data.jumps = jumps.slice(-50);
+    this.changed();
+  }
+  windowLayout(): unknown {
+    return this.data.window;
+  }
+  setWindowLayout(window: unknown): void {
+    this.data.window = window;
     this.changed();
   }
   private changed(): void {

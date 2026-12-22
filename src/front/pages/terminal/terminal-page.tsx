@@ -1,9 +1,9 @@
-import { useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useContext, useReducer, useRef, useState, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: xterm.js と専用 WebSocket を画面の寿命に合わせて管理する
 import { useEffect } from "react";
 import type { OpenTerminalInput, TerminalOpened } from "../../../shared/api/terminal";
 import type { StockItem } from "../../../shared/stock";
-import type { BufferController } from "../../buffer/controller";
+import { SplitWindowContext, type BufferController } from "../../buffer/controller";
 import { Frame } from "../../buffer/Frame";
 import { firstKeys, resolveHints } from "../../buffer/hints";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
@@ -219,6 +219,7 @@ export function TerminalPage({
     record: TerminalRecord,
   ): Promise<"missing" | undefined>;
 }) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const [record, setRecord] = useState(initial);
   const [mode, setMode] = useState(initialMode);
   const entries = useSyncExternalStore(controller.subscribe, controller.bindingSnapshot);
@@ -458,54 +459,64 @@ export function TerminalPage({
       surface.current?.focus();
       controller.update({ mode: "TERMINAL" });
     };
-    return controller.registerWindow("main", {
-      identity: surface.current ?? undefined,
-      focus,
-      lines: () => [],
-      position: () => ({ line: 0, column: 0, topLine: 0 }),
-      place() {},
-      view: "terminal-input",
-      name: title,
-      posKey: `terminal-input:${id}`,
-      url: controller.options.url ?? "/",
-      scrollCursor() {},
-      temporary: true,
-    });
-  }, [controller, id, mode, title]);
+    return controller.registerWindow(
+      "main",
+      {
+        identity: surface.current ?? undefined,
+        focus,
+        lines: () => [],
+        position: () => ({ line: 0, column: 0, topLine: 0 }),
+        place() {},
+        view: "terminal-input",
+        name: title,
+        posKey: `terminal-input:${id}`,
+        url: controller.splitUrl(splitId),
+        scrollCursor() {},
+        temporary: true,
+      },
+      undefined,
+      splitId,
+    );
+  }, [controller, id, mode, splitId, title]);
 
   useEffect(() => {
     const normal = normalState.current;
     if (mode !== "normal" || !normal) return;
-    return controller.registerWindow("main", {
-      identity: normal,
-      focus() {
-        keys.current?.focus();
-        controller.update({
-          mode:
-            normal.visual === "char"
-              ? "VISUAL"
-              : normal.visual === "line"
-                ? "VISUAL LINE"
-                : "NORMAL",
-        });
+    return controller.registerWindow(
+      "main",
+      {
+        identity: normal,
+        focus() {
+          keys.current?.focus();
+          controller.update({
+            mode:
+              normal.visual === "char"
+                ? "VISUAL"
+                : normal.visual === "line"
+                  ? "VISUAL LINE"
+                  : "NORMAL",
+          });
+        },
+        lines: () => [],
+        position: () => ({
+          line: normal.cursor.row,
+          column: normal.cursor.col,
+          topLine: surface.current?.viewport().top ?? 0,
+        }),
+        place: (position) => normal.place(position.line),
+        selectedQuote: () => normal.selectedQuote(),
+        view: viewName,
+        name: title,
+        posKey: `terminal:${id}`,
+        url: controller.splitUrl(splitId),
+        scrollCursor() {},
+        temporary: true,
+        items: normal.target,
       },
-      lines: () => [],
-      position: () => ({
-        line: normal.cursor.row,
-        column: normal.cursor.col,
-        topLine: surface.current?.viewport().top ?? 0,
-      }),
-      place: (position) => normal.place(position.line),
-      selectedQuote: () => normal.selectedQuote(),
-      view: viewName,
-      name: title,
-      posKey: `terminal:${id}`,
-      url: controller.options.url ?? "/",
-      scrollCursor() {},
-      temporary: true,
-      items: normal.target,
-    });
-  }, [controller, id, mode, title]);
+      undefined,
+      splitId,
+    );
+  }, [controller, id, mode, splitId, title]);
 
   useEffect(() => {
     const input = async () => {
@@ -622,7 +633,7 @@ export function TerminalPage({
           }}
           onMouseDown={(event) => {
             if (mode !== "normal" || !normal) return;
-            controller.focus("main");
+            controller.focusWindow(splitId ?? controller.snapshot().splitId, "main");
             const point = pointAt(event);
             if (point) normal.click(point);
           }}
@@ -635,7 +646,11 @@ export function TerminalPage({
             tabIndex={-1}
             className="min-h-0 flex-1 overflow-hidden px-3 pb-2"
             onFocus={() => {
-              if (mode === "input" && controller.snapshot().mode !== "TERMINAL")
+              if (
+                mode === "input" &&
+                (splitId === undefined || controller.snapshot().splitId === splitId) &&
+                controller.snapshot().mode !== "TERMINAL"
+              )
                 controller.update({ active: "main", mode: "TERMINAL" });
             }}
           />

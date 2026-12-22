@@ -73,6 +73,8 @@ const windows: [string, string][] = [
   ["<C-w><C-l>", "win.right"],
   ["<C-w>j", "win.down"],
   ["<C-w>k", "win.up"],
+  ["<C-w>c", "win.close"],
+  ["<C-w>q", "win.close"],
   ["<C-w>o", "win.only"],
 ];
 const promptImages: [string, string][] = [
@@ -105,6 +107,7 @@ export const defaultKeymap: KeymapEntry[] = [
     context: "prompt-images",
     to: { action },
   })),
+  { keys: "<C-w>i", context: "prompt", to: { action: "prompt.image.focus" } },
   { keys: "<CR>", context: "prompt", to: { action: "prompt.submit" } },
   { keys: "<C-CR>", context: "prompt", to: { action: "prompt.interrupt" } },
   { keys: "<A-CR>", context: "prompt", to: { action: "prompt.interrupt" } },

@@ -208,12 +208,16 @@ export function PromptEditor({
   spec,
   active,
   selectedImage = null,
+  splitId = controller.snapshot().splitId,
 }: {
   controller: BufferController;
   spec: PromptSpec;
   active: boolean;
   selectedImage?: string | null;
+  splitId?: string;
 }) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const host = useRef<HTMLDivElement | null>(null);
   const frame = useRef<HTMLDivElement | null>(null);
   const imageRow = useRef<HTMLDivElement | null>(null);
@@ -228,7 +232,7 @@ export function PromptEditor({
   const [imeLabel, setImeLabel] = useState<ImeStatus | null>(null);
   const [mode, setMode] = useState("INSERT");
   const [line, setLine] = useState<ReturnType<typeof cursorLine>>(() =>
-    controller.promptText().includes("\n") ? "last" : "only",
+    controller.promptText(splitId).includes("\n") ? "last" : "only",
   );
   const [completion, setCompletion] = useState<{
     answer: CompletionAnswer;
@@ -243,7 +247,7 @@ export function PromptEditor({
   useEffect(() => {
     if (!host.current) return;
     const spec = initial.current;
-    const text = controller.promptText();
+    const text = controller.promptText(splitId);
     let running: PromptSession | null = null;
     let composing = false;
     let inserted = false;
@@ -447,7 +451,7 @@ export function PromptEditor({
               setStatus("");
               if (!keepingClosed) wholeClosed = false;
               const text = update.state.doc.toString();
-              controller.setPromptDraft(text);
+              controller.setPromptDraft(text, splitId);
               if (!externalChange) spec.change?.(text, update.changes);
             }
             if (update.docChanged || update.selectionSet || update.focusChanged)
@@ -551,9 +555,10 @@ export function PromptEditor({
         })
       : null;
     imePicker.current = (index) => ime?.select(index);
-    const removeFlush = controller.registerPromptFlush(() => ime?.flush());
-    const removeLabel = controller.registerPromptLabel(() =>
-      queueMicrotask(() => view.dispatch({})),
+    const removeFlush = controller.registerPromptFlush(() => ime?.flush(), splitId);
+    const removeLabel = controller.registerPromptLabel(
+      () => queueMicrotask(() => view.dispatch({})),
+      splitId,
     );
     const removeUpdate = controller.registerPromptUpdate((text, cursorToEnd) => {
       if (view.state.doc.toString() === text && !cursorToEnd) return;
@@ -565,12 +570,12 @@ export function PromptEditor({
         ...(cursorToEnd ? { selection: { anchor: end }, scrollIntoView: true } : {}),
       });
       externalChange = false;
-    });
+    }, splitId);
     const syncMode = () => {
       const next = vimMode(view);
       setMode(next);
       if (next !== "INSERT") hideImeLabel();
-      controller.update({ mode: next });
+      if (splitId === controller.splitWindows.focused) controller.update({ mode: next });
       refreshCompletion();
     };
     cm.on("vim-mode-change", syncMode);
@@ -760,19 +765,35 @@ export function PromptEditor({
     view.contentDOM.addEventListener("compositionend", endComposition);
     const unsubscribeCompletion = spec.completion?.subscribe(refreshCompletion);
     const removeKeys = applyVim(view, controller, "prompt", "prompt");
-    const focus = () => controller.focus("prompt");
+    const focus = () => {
+      if (!activeRef.current) {
+        controller.focusSplit(splitId);
+        controller.focus("prompt");
+        return;
+      }
+      controller.focus("prompt");
+    };
     view.dom.addEventListener("focusin", focus);
     const removeFocus = controller.registerPromptFocus((insert) => {
       view.focus();
       if (insert && !cm.state.vim?.insertMode) Vim.handleKey(cm, "i", "user");
       syncMode();
-    });
-    const removeImagesFocus = controller.registerPromptImagesFocus(() => imageRow.current?.focus());
+    }, splitId);
+    const removeImagesFocus = controller.registerPromptImagesFocus(
+      () => imageRow.current?.focus(),
+      splitId,
+    );
     ready = true;
     Vim.handleKey(cm, "a", "user");
     view.dispatch({ selection: { anchor: view.state.doc.length } });
-    const { active, workspaceMode, workspaceMenu } = controller.snapshot();
-    if (active === "prompt" && !workspaceMode && !workspaceMenu) controller.focus("prompt");
+    const { active: currentActive, workspaceMode, workspaceMenu } = controller.snapshot();
+    if (
+      splitId === controller.splitWindows.focused &&
+      currentActive === "prompt" &&
+      !workspaceMode &&
+      !workspaceMenu
+    )
+      controller.focus("prompt");
     return () => {
       destroyed = true;
       if (imeLabelTimer !== null) clearTimeout(imeLabelTimer);
@@ -944,7 +965,11 @@ export function PromptEditor({
         ) : null}
         {spec.pastedImages?.length && selectedImage === null && mode === "NORMAL" ? (
           <span className="ml-4">
-            {hintText(controller, [["win.down", "画像を選ぶ"]], "prompt")}
+            {hintText(
+              controller,
+              [[controller.hasNeighbor("down") ? "prompt.image.focus" : "win.down", "画像を選ぶ"]],
+              "prompt",
+            )}
           </span>
         ) : null}
       </div>

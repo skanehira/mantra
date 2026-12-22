@@ -147,9 +147,19 @@ export function createWorktreeWorkspace({
   const compose = createTerminalComposer(controller, findDestination, stockSession);
   const openTerminal = async (input: OpenTerminalInput) => {
     const opened = await api.openTerminal(input);
-    if (input.conversationId || !opened.conversationId) return opened;
-    const destination = await findDestination(opened.conversationId).catch(() => undefined);
-    return destination === null ? { ...opened, conversationId: null } : opened;
+    let result = opened;
+    if (!input.conversationId && opened.conversationId) {
+      const destination = await findDestination(opened.conversationId).catch(() => undefined);
+      if (destination === null) result = { ...opened, conversationId: null };
+    }
+    const previous = read(result.id);
+    if (previous && previous.opened.conversationId !== result.conversationId)
+      controller.retargetRight(
+        `/terminals/${encodeURIComponent(result.id)}`,
+        "conversation",
+        result.conversationId ?? "",
+      );
+    return result;
   };
   const showTerminal = (record: TerminalRecord) => {
     remember(record);
@@ -158,6 +168,11 @@ export function createWorktreeWorkspace({
 
   return {
     selection,
+    locate,
+    openTerminal,
+    rememberTerminal: remember,
+    terminalRecord: read,
+    terminalDestination: (id: string) => read(id)?.opened.conversationId ?? null,
     openFromTree: async (
       target: {
         projectId: string | null;
