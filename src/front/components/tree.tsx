@@ -506,7 +506,9 @@ export function Tree({
           onFocus(event);
           setFocused(event.target.closest("[data-tree-list] button"));
         }}
-        onBlur={() => setFocused(null)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null);
+        }}
         onKeyDown={(e) => focusKey(controller, e, "tree", local)}
       >
         <div className="flex shrink-0 gap-2 px-3 py-1 font-bold">
