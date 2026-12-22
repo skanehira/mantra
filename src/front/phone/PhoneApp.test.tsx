@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { inboxFixture } from "../lib/inbox.test-support";
+import { board, card, inboxFixture } from "../lib/inbox.test-support";
 import { diagramImageUrl } from "../lib/files/markdown-mermaid";
 import { appServices, openPhone } from "./app.test-support";
 import type { PhoneServices } from "./PhoneApp";
@@ -542,6 +542,34 @@ it("スマホでは利用枠の戻る時刻が過ぎると、一覧と会話の�
   } finally {
     stop();
   }
+});
+
+it("（US-028）スマホの一覧のタブの赤い丸に、要対応の行の数 (判断待ちと指示待ちの合計) を出す", async () => {
+  const fixture = inboxFixture(
+    board({
+      urgent: [
+        card({ id: "d", key: "conversation:d", title: "判断の行" }),
+        card({
+          id: "i",
+          key: "conversation:i",
+          title: "指示の行",
+          sign: "instruction",
+          section: "instruction",
+          reason: "turn_ended",
+          status: "終わりました",
+          unread: false,
+        }),
+      ],
+    }),
+  );
+  const { services } = appServices("/", { inbox: fixture.store });
+  await openPhone(services);
+  const badge = screen.getByLabelText("要対応 2 件");
+  expect({
+    text: badge.textContent,
+    red: badge.className.includes("bg-wait"),
+    tab: screen.getByRole("button", { name: /一覧/ }).textContent,
+  }).toEqual({ text: "2", red: true, tab: "一覧2" });
 });
 
 it("スマホでスレッドを開くと月枠を読み直し、状況の行とシートにスレッドの値を出し、更新日時で月枠を消す", async () => {

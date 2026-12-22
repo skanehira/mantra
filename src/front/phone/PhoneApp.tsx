@@ -161,7 +161,7 @@ function TabScreen({
       <TabBar
         current={tab}
         navigation={services.navigation}
-        decisions={inboxSections(inbox.data).decision.length}
+        urgent={inboxSections(inbox.data).urgent.length}
       />
     </>
   );

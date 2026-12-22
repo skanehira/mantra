@@ -10,8 +10,10 @@ import {
   ImprovementApiError,
   type ImprovementsApi,
 } from "../../lib/improvements-api";
+import { inboxFixture } from "../../lib/inbox.test-support";
 import { createMemoryNavigation } from "../phone.test-support";
 import { ImprovementScreen, ImprovementsListScreen, ImprovementsRow } from "./ImprovementScreens";
+import { InboxScreen } from "./ListScreens";
 
 afterEach(cleanup);
 
@@ -182,8 +184,44 @@ it("一覧の改善案の行は、状態が open の改善案の件数を出し�
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
-  fireEvent.click(screen.getByRole("button", { name: "改善案 1 件レビューを待っています" }));
+  const band = screen.getByRole("button", { name: "改善案 1 件レビューを待っています" });
+  expect({
+    raised: band.className.includes("bg-raised"),
+    tall: band.className.includes("min-h-11"),
+  }).toEqual({ raised: true, tall: true });
+  fireEvent.click(band);
   expect(open).toHaveBeenCalledWith("/improvements");
+});
+
+it("（US-028）一覧の改善案の帯は、セクションの上に出る", async () => {
+  const state: ImprovementsResponse = {
+    improvements: [improvement("a")],
+    lastApply: null,
+  };
+  const api = {
+    list: vi.fn(async () => state),
+    settings: vi.fn(async () => round),
+  } as unknown as ImprovementsApi;
+  const store = createImprovementsStore({ api, subscribe: () => () => {} });
+  const navigation = createMemoryNavigation("/");
+  const fixture = inboxFixture();
+  await act(async () => {
+    render(
+      <InboxScreen
+        inbox={fixture.store}
+        navigation={navigation}
+        header={<ImprovementsRow store={store} navigation={navigation} />}
+      />,
+    );
+  });
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  const band = screen.getByRole("button", { name: "改善案 1 件レビューを待っています" });
+  const section = screen.getByRole("region", { name: "要対応" });
+  expect((band.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(
+    true,
+  );
 });
 
 it("（US-089）スマホで変更の単位を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる", async () => {

@@ -30,7 +30,7 @@ test("（US-028）スマホの一覧でタスクの内訳を開き、題名を�
     });
 
     await page.goto("/");
-    const working = page.getByRole("region", { name: "作業中" });
+    const working = page.getByRole("region", { name: "進行中" });
     const tasks = working.getByRole("button", { name: /注文 CSV.*のタスク/ });
     await expect(tasks).toBeVisible();
     await capture(page, "一覧で注文 CSV の作業名の下に計画全体の進捗が出る");
@@ -68,10 +68,10 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   ).toBeOK();
 
   await page.goto("/");
-  const decisions = page.getByRole("region", { name: "判断待ち" });
+  const decisions = page.getByRole("region", { name: "要対応" });
   const row = decisions.getByRole("link").filter({ hasText: "予約の期限はどうしますか?" });
   await expect(row).toBeVisible();
-  await capture(page, "一覧の判断待ちに質問を待つ会話が出る");
+  await capture(page, "一覧の要対応に質問を待つ会話が出る");
 
   await row.click();
   const options = page.getByRole("group", { name: "Q1" });
@@ -474,7 +474,7 @@ improvementTest(
     await page.goto("/");
     const row = page.getByRole("button", { name: /改善案 \d+ 件/ });
     await expect(row).toBeVisible();
-    await capture(page, "一覧のセクションの上に改善案の件数の行が出る");
+    await capture(page, "一覧のセクションの上に改善案の帯が出る");
     await row.click();
     await expect(page).toHaveURL("/improvements");
     await expect(page.getByText(improvementTitle)).toBeVisible();
