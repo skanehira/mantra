@@ -241,6 +241,9 @@ export function Layout({
               className="flex min-h-0 shrink-0 flex-col bg-ground"
               style={{ width: `${TREE_WIDTH}rem` }}
             >
+              <div className="flex h-9 shrink-0 items-center px-3">
+                <img src="/logo.png" alt="mantra" className="h-6 w-auto" />
+              </div>
               {controller.options.workspace?.picker}
               {tree}
             </div>
