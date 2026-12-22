@@ -3759,7 +3759,13 @@ it("AI の発言の Markdown の画像を押すと、画像のビューアに出
   fireEvent.click(screen.getByRole("button", { name: "予約の画面" }));
 
   expect(navigation.viewer()).toEqual({
-    images: [{ url: "/api/conversations/c1/files/image?path=docs%2Fshot.png", alt: "予約の画面" }],
+    images: [
+      {
+        url: "/api/conversations/c1/files/image?path=docs%2Fshot.png",
+        alt: "予約の画面",
+        description: "予約の画面",
+      },
+    ],
     index: 0,
   });
 });
@@ -3779,7 +3785,13 @@ it("AI が書いている途中の文の Markdown の画像を押すと、画像
   fireEvent.click(screen.getByRole("button", { name: "撮った画面" }));
 
   expect(navigation.viewer()).toEqual({
-    images: [{ url: "/api/conversations/c1/files/image?path=docs%2Fshot.png", alt: "撮った画面" }],
+    images: [
+      {
+        url: "/api/conversations/c1/files/image?path=docs%2Fshot.png",
+        alt: "撮った画面",
+        description: "撮った画面",
+      },
+    ],
     index: 0,
   });
 });

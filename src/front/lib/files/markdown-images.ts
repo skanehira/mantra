@@ -82,6 +82,11 @@ export function imageLabel(alt: string): string {
   return `[画像: ${alt.replace(/\s+/g, " ")}]`;
 }
 
+export function imageDescription(alt: string): string | undefined {
+  const text = alt.replace(/\s+/g, " ").trim();
+  return text === "" ? undefined : text;
+}
+
 export function hasImageSyntax(source: string): boolean {
   return source.includes("![");
 }
@@ -371,7 +376,11 @@ export function markdownImageField(spans: ImageSpans, changed: (tr: Transaction)
   return [field, imageChunksOf.of((state) => state.field(field).chunks)];
 }
 
-export type ModalImages = { urls: string[]; index: number };
+export type ModalImages = {
+  urls: string[];
+  index: number;
+  descriptions: (string | undefined)[];
+};
 
 function modalList(view: EditorView, chunk: ImageChunk): ShownImage[] {
   const failed = failedImages(view);
@@ -393,7 +402,13 @@ export function imagesAtCursor(view: EditorView): ModalImages | null {
   if (!chunk) return null;
   const list = modalList(view, chunk);
   const index = list.findIndex((image) => image.line === line.number);
-  return index < 0 ? null : { urls: list.map(({ url }) => url), index };
+  return index < 0
+    ? null
+    : {
+        urls: list.map(({ url }) => url),
+        index,
+        descriptions: list.map(({ alt }) => imageDescription(alt)),
+      };
 }
 
 export function isMarkdownImage(target: Element): boolean {
@@ -421,7 +436,13 @@ export function imagesAtElement(view: EditorView, target: Element): ModalImages 
   if (!chunk) return null;
   const list = modalList(view, chunk);
   const index = image ? list.indexOf(image) : -1;
-  return index < 0 ? null : { urls: list.map(({ url }) => url), index };
+  return index < 0
+    ? null
+    : {
+        urls: list.map(({ url }) => url),
+        index,
+        descriptions: list.map(({ alt }) => imageDescription(alt)),
+      };
 }
 
 export const markdownImageTheme = {

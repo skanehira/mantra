@@ -108,7 +108,11 @@ export type WindowHandle = {
   cancelVimSearch?(): void;
   lines(): LineInfo[];
   markdownLink?(): string | undefined;
-  markdownImages?(): { urls: string[]; index: number } | null;
+  markdownImages?(): {
+    urls: string[];
+    index: number;
+    descriptions?: (string | undefined)[];
+  } | null;
   markdownDiagrams?(): { urls: string[]; index: number } | null;
   position(): SavedPosition;
   selectionLines?(): [number, number] | undefined;
@@ -198,7 +202,12 @@ export type BufferSnapshot = {
   layout: LayoutNode;
   splits: readonly { id: string; url: string; entry?: string }[];
 };
-export type ImageModal = { urls: readonly string[]; index: number; kind?: "diagram" };
+export type ImageModal = {
+  urls: readonly string[];
+  index: number;
+  kind?: "diagram";
+  descriptions?: readonly (string | undefined)[];
+};
 export type FeatureModal = {
   content: ReactNode;
   receiveKey(this: void, event: KeyboardEvent): void;
@@ -445,7 +454,7 @@ export class BufferController {
   private interaction = 0;
   private restoration: PendingJump | null = null;
   private imageReturn: ReturnPoint | null = null;
-  private diagramScroller: HTMLElement | null = null;
+  private modalScroller: { element: HTMLElement; verticalOnly: boolean } | null = null;
   private modalReturn: ReturnPoint | null = null;
   private treeResize: ((change: () => void) => void) | null = null;
   private switching: Switching | null = null;
@@ -727,10 +736,10 @@ export class BufferController {
     const modalActions: [string, string, () => void][] = [
       ["image.next", "次の画像か図を出す", () => this.stepImage(1)],
       ["image.prev", "前の画像か図を出す", () => this.stepImage(-1)],
-      ["image.down", "スクロールできる図を下へ動かす", () => this.scrollDiagram(0, DIAGRAM_STEP)],
-      ["image.up", "スクロールできる図を上へ動かす", () => this.scrollDiagram(0, -DIAGRAM_STEP)],
-      ["image.left", "スクロールできる図を左へ動かす", () => this.scrollDiagram(-DIAGRAM_STEP, 0)],
-      ["image.right", "スクロールできる図を右へ動かす", () => this.scrollDiagram(DIAGRAM_STEP, 0)],
+      ["image.down", "スクロールできる図を下へ動かす", () => this.scrollModal(0, DIAGRAM_STEP)],
+      ["image.up", "スクロールできる図を上へ動かす", () => this.scrollModal(0, -DIAGRAM_STEP)],
+      ["image.left", "スクロールできる図を左へ動かす", () => this.scrollModal(-DIAGRAM_STEP, 0)],
+      ["image.right", "スクロールできる図を右へ動かす", () => this.scrollModal(DIAGRAM_STEP, 0)],
       ["image.close", "画像のモーダルを閉じる", () => this.closeImageModal()],
     ];
     for (const [name, label, run] of modalActions)
@@ -2049,7 +2058,7 @@ export class BufferController {
     } else if (!number && line.kind !== "menu") {
       const images = handle.markdownImages?.();
       if (images) {
-        this.openImageModal(images.urls, images.index);
+        this.openImageModal(images.urls, images.index, "image", images.descriptions);
         return;
       }
       const diagrams = handle.markdownDiagrams?.();
@@ -2230,20 +2239,32 @@ export class BufferController {
     urls: readonly string[],
     index: number,
     kind: "image" | "diagram" = "image",
+    descriptions?: readonly (string | undefined)[],
   ): void {
     if (this.state.confirmation || this.state.modal) return;
     this.imageReturn = this.returnPoint();
+    const stored = descriptions
+      ? descriptions.some((description) => description !== undefined)
+        ? [...descriptions]
+        : undefined
+      : undefined;
     this.update({
-      imageModal: { urls: [...urls], index, ...(kind === "diagram" ? { kind } : {}) },
+      imageModal: {
+        urls: [...urls],
+        index,
+        ...(kind === "diagram" ? { kind } : {}),
+        ...(stored ? { descriptions: stored } : {}),
+      },
     });
   }
-  setDiagramScroller(element: HTMLElement | null): void {
-    this.diagramScroller = element;
+  setModalScroller(element: HTMLElement | null, verticalOnly = false): void {
+    this.modalScroller = element ? { element, verticalOnly } : null;
   }
-  private scrollDiagram(left: number, top: number): void {
-    if (!this.diagramScroller) return;
-    this.diagramScroller.scrollLeft += left;
-    this.diagramScroller.scrollTop += top;
+  private scrollModal(left: number, top: number): void {
+    const scroller = this.modalScroller;
+    if (!scroller) return;
+    if (!scroller.verticalOnly) scroller.element.scrollLeft += left;
+    scroller.element.scrollTop += top;
   }
   openModal(modal: FeatureModal, back = this.returnPoint()): boolean {
     if (this.state.confirmation || this.state.imageModal || this.state.modal) return false;

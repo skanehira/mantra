@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { BufferController, ImageModal as ImageModalState } from "./controller";
 import { resolveHints, type Hint } from "./hints";
 import { displayKeys } from "./keymap/notation";
@@ -24,7 +24,10 @@ const stepHints: Record<"image" | "diagram", Hint[]> = {
     ["image.next", "次の図"],
   ],
 };
-const moveActions = ["image.down", "image.up", "image.left", "image.right"];
+const moveActions: Record<"image" | "diagram", string[]> = {
+  image: ["image.down", "image.up"],
+  diagram: ["image.down", "image.up", "image.left", "image.right"],
+};
 
 function modalHints(
   controller: BufferController,
@@ -49,7 +52,7 @@ function modalHints(
       "action" in entry.to &&
       entry.to.action === "image.close",
   );
-  const moveKeys = moveActions.flatMap((action) => {
+  const moveKeys = moveActions[kind].flatMap((action) => {
     const keys = keysOf(action);
     return keys === undefined ? [] : [displayKeys(keys)];
   });
@@ -72,16 +75,18 @@ function ModalFrame({
   controller,
   name,
   hints,
+  frameRef = focusOnMount,
   children,
 }: {
   controller: BufferController;
   name: string;
   hints: string;
+  frameRef?: (element: HTMLDivElement | null) => void;
   children: ReactNode;
 }) {
   return (
     <div
-      ref={focusOnMount}
+      ref={frameRef}
       role="dialog"
       aria-label={name}
       tabIndex={-1}
@@ -106,18 +111,119 @@ export function ImageModal({
   controller: BufferController;
   modal: ImageModalState;
 }) {
+  return modal.kind === "diagram" ? (
+    <DiagramModal
+      key={`${modal.index}:${modal.urls[modal.index]}`}
+      controller={controller}
+      modal={modal}
+    />
+  ) : (
+    <ImageModalView controller={controller} modal={modal} />
+  );
+}
+
+function ImageModalView({
+  controller,
+  modal,
+}: {
+  controller: BufferController;
+  modal: ImageModalState;
+}) {
   const url = modal.urls[modal.index];
-  if (modal.kind === "diagram")
-    return <DiagramModal key={`${modal.index}:${url}`} controller={controller} modal={modal} />;
   const name = `画像 ${modal.index + 1} / ${modal.urls.length}`;
+  const description = modal.descriptions?.[modal.index];
+  const imageKey = `${modal.index}:${url}`;
+  const [scroll, setScroll] = useState<{ key: string; scrollable: boolean } | null>(null);
+  const scrollable = description !== undefined && scroll?.key === imageKey && scroll.scrollable;
+  const [ground, setGround] = useState<HTMLDivElement | null>(null);
+  const attachGround = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    setGround(element);
+    element.focus();
+  }, []);
+  const reportScrollable = useCallback(
+    (value: boolean) =>
+      setScroll((current) =>
+        current?.key === imageKey && current.scrollable === value
+          ? current
+          : { key: imageKey, scrollable: value },
+      ),
+    [imageKey],
+  );
   return (
     <ModalFrame
       controller={controller}
       name={name}
-      hints={modalHints(controller, modal.urls.length, "image", false)}
+      hints={modalHints(controller, modal.urls.length, "image", scrollable)}
+      frameRef={attachGround}
     >
-      <ModalImage key={url} url={url} alt={name} />
+      <ImageBody
+        key={imageKey}
+        controller={controller}
+        url={url}
+        alt={name}
+        description={description}
+        ground={ground}
+        onScrollableChange={reportScrollable}
+      />
     </ModalFrame>
+  );
+}
+
+function ImageBody({
+  controller,
+  url,
+  alt,
+  description,
+  ground,
+  onScrollableChange,
+}: {
+  controller: BufferController;
+  url: string;
+  alt: string;
+  description: string | undefined;
+  ground: HTMLDivElement | null;
+  onScrollableChange: (scrollable: boolean) => void;
+}) {
+  const descriptionRef = useRef<HTMLParagraphElement | null>(null);
+  const [limit, setLimit] = useState<number | null>(null);
+  const [scrollable, setScrollable] = useState(false);
+  const measure = useCallback(() => {
+    const element = descriptionRef.current;
+    const cap = ground && ground.clientHeight > 0 ? Math.floor(ground.clientHeight * 0.3) : 0;
+    setLimit(cap > 0 ? cap : null);
+    const next = element !== null && cap > 0 && element.scrollHeight > cap;
+    setScrollable(next);
+    onScrollableChange(next);
+  }, [ground, onScrollableChange]);
+  useLayoutEffect(() => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (ground) observer.observe(ground);
+    if (descriptionRef.current) observer.observe(descriptionRef.current);
+    return () => observer.disconnect();
+  }, [ground, measure]);
+  useLayoutEffect(() => {
+    if (description === undefined || !scrollable) {
+      controller.setModalScroller(null);
+      return;
+    }
+    controller.setModalScroller(descriptionRef.current, true);
+    return () => controller.setModalScroller(null);
+  }, [controller, description, scrollable]);
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-2">
+      <ModalImage url={url} alt={alt} />
+      {description === undefined ? null : (
+        <p
+          ref={descriptionRef}
+          className="w-full max-w-[48rem] shrink-0 overflow-x-hidden overflow-y-auto text-center text-[13px] text-ground [overflow-wrap:anywhere]"
+          style={limit === null ? undefined : { maxHeight: `${limit}px` }}
+        >
+          {description}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -133,8 +239,7 @@ function ModalImage({ url, alt }: { url: string; alt: string }) {
         referrerPolicy={/^https?:\/\//i.test(url) ? "no-referrer" : undefined}
         onLoad={() => setState("loaded")}
         onError={() => setState("missing")}
-        className={`min-h-0 max-w-full rounded border border-line object-contain ${state === "loading" ? "invisible absolute" : ""}`}
-        style={{ maxHeight: "calc(100% - 2rem)" }}
+        className={`min-h-0 max-h-full max-w-full shrink rounded border border-line object-contain ${state === "loading" ? "invisible absolute" : ""}`}
       />
     </>
   );
@@ -190,8 +295,8 @@ function DiagramModal({
     body = layout.scroll ? (
       <div
         ref={(element) => {
-          controller.setDiagramScroller(element);
-          return () => controller.setDiagramScroller(null);
+          controller.setModalScroller(element);
+          return () => controller.setModalScroller(null);
         }}
         className="overflow-auto rounded border border-line bg-ground"
         style={px(state.area)}

@@ -2096,6 +2096,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
       first: {
         urls: ["https://example.test/before.png", "https://example.test/after.png"],
         index: 0,
+        descriptions: ["前", "後"],
       },
       opened: 1,
       after: null,
@@ -2107,7 +2108,11 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
     await flush();
     expect({ opened: opened.mock.calls.length, modal: controller.snapshot().imageModal }).toEqual({
       opened: 1,
-      modal: { urls: ["https://example.test/question.png"], index: 0 },
+      modal: {
+        urls: ["https://example.test/question.png"],
+        index: 0,
+        descriptions: ["問"],
+      },
     });
   });
 
@@ -2154,7 +2159,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
         index: 0,
         kind: "diagram",
       },
-      images: { urls: ["https://example.test/a.png"], index: 0 },
+      images: { urls: ["https://example.test/a.png"], index: 0, descriptions: ["図"] },
     });
   });
 });
@@ -2193,7 +2198,11 @@ it("（US-077）同じ時刻と文の報告が先頭に加わっても元の開�
   fireEvent.mouseDown(headers()[1]);
   fireEvent.click(headers()[1]);
   press(window, "<CR>");
-  expect(controller.snapshot().imageModal).toEqual({ urls: ["https://a.test/out.png"], index: 0 });
+  expect(controller.snapshot().imageModal).toEqual({
+    urls: ["https://a.test/out.png"],
+    index: 0,
+    descriptions: ["外"],
+  });
 });
 
 it("行指定は内側の節まで開き、かたまりの Enter はその行の動きに使う", async () => {
@@ -2254,6 +2263,7 @@ describe("部品のウィンドウでの節の表示と移動", () => {
     expect(controller.snapshot().imageModal).toEqual({
       urls: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
       index: 2,
+      descriptions: ["前", "中", "後"],
     });
   });
 

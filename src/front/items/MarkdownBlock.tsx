@@ -20,6 +20,7 @@ import {
 import useSWR from "swr";
 import {
   findImages,
+  imageDescription,
   imageLabel,
   imageOf,
   recordSize,
@@ -209,7 +210,12 @@ function HtmlCode({ tag, children: content }: { tag: string; children: ReactNode
 export type MarkdownImages = {
   base: ImageBase | null;
   onSettled: () => void;
-  onOpen: (urls: string[], index: number, kind?: "diagram") => void;
+  onOpen: (
+    urls: string[],
+    index: number,
+    kind?: "diagram",
+    descriptions?: (string | undefined)[],
+  ) => void;
   failed: (url: string) => boolean;
   markFailed: (url: string) => void;
   windowHeight?: number;
@@ -237,6 +243,8 @@ function openFrom(context: ImagesContext, from: number): void {
     context.onOpen(
       list.map(({ url }) => url),
       index,
+      undefined,
+      list.map(({ alt }) => imageDescription(alt)),
     );
 }
 

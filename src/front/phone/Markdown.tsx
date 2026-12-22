@@ -20,7 +20,13 @@ import {
   type PointerEvent,
 } from "react";
 import useSWR from "swr";
-import { findImages, imageLabel, imageOf, type ImageBase } from "../lib/files/markdown-images";
+import {
+  findImages,
+  imageDescription,
+  imageLabel,
+  imageOf,
+  type ImageBase,
+} from "../lib/files/markdown-images";
 import {
   diagramsInSource,
   mermaidBlocks,
@@ -650,9 +656,18 @@ function markdownImages(
   base: ImageBase | null,
 ): LineImage[] {
   const doc = plainDoc(text);
-  return findImages(text, base, tree).flatMap(({ url, alt, to }) =>
-    url === null ? [] : [{ url, alt, line: doc.lineAt(to).number - 1 }],
-  );
+  return findImages(text, base, tree).flatMap(({ url, alt, to }) => {
+    if (url === null) return [];
+    const description = imageDescription(alt);
+    return [
+      {
+        url,
+        alt,
+        line: doc.lineAt(to).number - 1,
+        ...(description === undefined ? {} : { description }),
+      },
+    ];
+  });
 }
 
 export type OpenImages = (images: readonly ViewerImage[], index: number, kind?: ViewerKind) => void;
@@ -901,7 +916,11 @@ export function MarkdownContent({
     const index = shown.indexOf(image);
     if (index >= 0)
       onOpenImages(
-        shown.map(({ url, alt }) => ({ url, alt })),
+        shown.map(({ url, alt, description }) => ({
+          url,
+          alt,
+          ...(description === undefined ? {} : { description }),
+        })),
         index,
       );
   };

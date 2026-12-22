@@ -1119,7 +1119,8 @@ export function Buffer({
       }
       if (event.target instanceof Element && isMarkdownImage(event.target)) {
         const images = imagesAtElement(view, event.target);
-        if (images) controller?.openImageModal(images.urls, images.index);
+        if (images)
+          controller?.openImageModal(images.urls, images.index, "image", images.descriptions);
         return;
       }
       if (event.target instanceof Element && isMermaidDiagram(event.target)) {
