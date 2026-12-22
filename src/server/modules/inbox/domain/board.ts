@@ -9,6 +9,7 @@ const conversationColumns: Record<StageCategory, ColumnName> = {
   design: "design",
   implement: "implement",
   pr: "pr",
+  pending: "pending",
   done: "done",
 };
 
@@ -17,7 +18,10 @@ export function boardPlacement(
   conversation: ConversationPlacement,
 ): CardPlacement | null {
   if (conversation.closed) return { column: "done", sign: "done" };
-  if (placement === null) return { column: "done", sign: "done" };
+  if (placement === null)
+    return conversation.category === "done"
+      ? { column: "done", sign: "done" }
+      : { column: conversationColumns[conversation.category], sign: "waiting" };
   if (placement.section === "decision" || placement.section === "instruction")
     return { column: "urgent", sign: placement.section };
   if (placement.reason === "pr_waiting") return { column: "pr", sign: "waiting" };

@@ -119,6 +119,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
+    setStatus: async (_id, status) => ({ status }),
     send: vi.fn<ConversationApi["send"]>(async () => ({ result: "delivered", queueItem: null })),
     retract: vi.fn(async () => ({ draft: null })),
     saveDraft: vi.fn(async (_id, body) => ({

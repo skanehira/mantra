@@ -1,4 +1,5 @@
 import type { Agent, ApiProvider, AgentModels } from "../../../shared/agent";
+import type { ConversationStatus } from "../../../shared/activity/stage";
 import type { PublicStatusLine } from "../../../shared/status-line";
 import type { Answers, ConversationEvent, RunState, StopReason } from "../../../shared/events";
 import type {
@@ -13,6 +14,7 @@ import type {
   ConversationQueueItem,
   RelatedConversation,
   SendConversationAnswers,
+  ConversationStatusResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
@@ -103,6 +105,7 @@ export type ConversationApi = {
     modelOverride: string | null,
   ): Promise<ConversationAgentChange>;
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
+  setStatus(this: void, id: string, status: ConversationStatus): Promise<ConversationStatusResult>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,

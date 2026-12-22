@@ -236,6 +236,7 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
           ["design", []],
           ["implement", []],
           ["pr", []],
+          ["pending", []],
           ["done", []],
         ]),
       );
@@ -269,6 +270,7 @@ describe("一覧のHTTP・SQLite・WebSocketの接続", () => {
           ["design", []],
           ["implement", []],
           ["pr", []],
+          ["pending", []],
           ["done", []],
         ]),
       );

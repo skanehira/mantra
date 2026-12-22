@@ -1212,7 +1212,9 @@ export class SqliteConversationStore implements ConversationStore {
   }
   saveConversationStage(id: string, stage: ConversationStage, at: number): void {
     this.sqlite
-      .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")
+      .prepare(
+        "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
+      )
       .run(stage, at, id);
   }
   latestStopSeq(id: string): number | null {

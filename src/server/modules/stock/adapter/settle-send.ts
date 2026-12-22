@@ -69,7 +69,7 @@ function settle(
       closedAt !== null &&
       tx
         .update(conversations)
-        .set({ stage: null, stageChangedAt: null })
+        .set({ stage: null, stageChangedAt: null, stageManual: false })
         .where(
           and(
             eq(conversations.id, id),

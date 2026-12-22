@@ -80,6 +80,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           closedAt: conversations.closedAt,
           stage: conversations.stage,
           stageChangedAt: conversations.stageChangedAt,
+          stageManual: conversations.stageManual,
           backgroundWait: conversations.backgroundWait,
           backgroundTasks: conversations.backgroundTasks,
         })

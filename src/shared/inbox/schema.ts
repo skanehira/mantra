@@ -35,7 +35,15 @@ export const inboxRowSchema = z.strictObject({
   pullRequests: z.string().nullable(),
   doneAt: z.number().nullable(),
 });
-export const columnNames = ["urgent", "reply", "design", "implement", "pr", "done"] as const;
+export const columnNames = [
+  "urgent",
+  "reply",
+  "design",
+  "implement",
+  "pr",
+  "pending",
+  "done",
+] as const;
 export const signNames = ["decision", "instruction", "working", "waiting", "done"] as const;
 const signSchema = z.enum(signNames);
 export const inboxCardSchema = z.strictObject({
@@ -55,6 +63,8 @@ export const inboxCardSchema = z.strictObject({
   closedAt: z.number().nullable(),
   designCompletedAt: z.number().nullable(),
   doneAt: z.number().nullable(),
+  stageLabel: z.string().nullable(),
+  stageChangedAt: z.number().nullable(),
   workDurationMs: z.number().nullable(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,

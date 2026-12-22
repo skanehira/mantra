@@ -28,6 +28,7 @@ function conversation(values: Partial<InboxConversation> = {}): InboxConversatio
     closedAt: null,
     stage: null,
     stageChangedAt: null,
+    stageManual: false,
     pullRequests: [],
     stageEvents: [],
     backgroundWait: null,
@@ -76,6 +77,8 @@ function card(values: Partial<InboxCard>): InboxCard {
     lastActivityAt: 10,
     closedAt: null,
     designCompletedAt: null,
+    stageLabel: null,
+    stageChangedAt: null,
     threadAnswers: 0,
     activity: null,
     progress: null,
@@ -90,7 +93,7 @@ const columnOf = (board: InboxResponse, name: string) =>
   board.columns.find((column) => column.name === name);
 
 describe("ボードの組み立て", () => {
-  it("（US-002）一覧のボードは 6 つのカラムを左から決まった順で返す", async () => {
+  it("（US-002）一覧のボードは 7 つのカラムを左から決まった順で返す", async () => {
     const board = await buildInbox({ projects: [project({})] }, deps, { allClosed: false });
     expect(board.columns.map(({ name }) => name)).toEqual([
       "urgent",
@@ -98,6 +101,7 @@ describe("ボードの組み立て", () => {
       "design",
       "implement",
       "pr",
+      "pending",
       "done",
     ]);
   });
@@ -430,6 +434,7 @@ describe("ボードの組み立て", () => {
       ["design", [["conversation:working-design", "working", null, "設計"]]],
       ["implement", []],
       ["pr", []],
+      ["pending", []],
       [
         "done",
         [
@@ -604,6 +609,8 @@ describe("ボードの組み立て", () => {
         section: null,
         reason: null,
         doneAt: 300,
+        stageLabel: "完了",
+        stageChangedAt: 300,
       }),
     ]);
   });
@@ -693,6 +700,8 @@ describe("設計完了のカード", () => {
         closedAt: null,
         designCompletedAt: 300,
         doneAt: null,
+        stageLabel: "設計完了",
+        stageChangedAt: 300,
         activity: null,
       }),
       card({

@@ -20,6 +20,7 @@ export type InboxConversation = {
   closedAt: number | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  stageManual: boolean;
   pullRequests: InboxPullRequest[];
   stageEvents: InboxStageEvent[];
   backgroundWait: BackgroundWait | null;

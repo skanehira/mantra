@@ -239,6 +239,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
             stage: conversation.stage,
             closedAt: conversation.closedAt,
             stageChangedAt: conversation.stageChangedAt,
+            stageManual: conversation.stageManual,
           },
           reported: stage,
           pullRequests: store.pullRequests(conversationId),
@@ -253,7 +254,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
     developerInputRecorded(conversationId) {
       return store.transaction(() => {
         const at = now();
-        if (!store.revertDoneStage(conversationId, at)) return false;
+        if (!store.revertFinishedStage(conversationId, at)) return false;
         recordStageIfChanged(conversationId, "input", at);
         return true;
       });

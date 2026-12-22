@@ -26,6 +26,7 @@ import {
   decideConversationStage,
   type ConversationStage,
   type ConversationStageEventStage,
+  type ConversationStatus,
 } from "../../../../shared/activity/stage";
 import {
   conversationStatusLineSchema,
@@ -285,7 +286,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         if (
           sqlite
             .prepare(
-              "UPDATE conversations SET stage=NULL, stage_changed_at=NULL WHERE id=? AND closed_at IS NOT NULL AND stage IS NOT NULL AND (stage_changed_at IS NULL OR stage_changed_at <= closed_at)",
+              "UPDATE conversations SET stage=NULL, stage_changed_at=NULL, stage_manual=0 WHERE id=? AND closed_at IS NOT NULL AND stage IS NOT NULL AND (stage_changed_at IS NULL OR stage_changed_at <= closed_at)",
             )
             .run(target).changes
         )
@@ -314,13 +315,14 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     currentStage: (id) => {
       const row = sqlite
         .prepare(
-          "SELECT kind, stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt FROM conversations WHERE id = ?",
+          "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
         )
         .get(id) as
         | {
             kind: string;
             stage: ConversationStage | null;
             stageChangedAt: number | null;
+            stageManual: number;
             closedAt: number | null;
           }
         | undefined;
@@ -352,6 +354,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           stage: row.stage,
           stageChangedAt: row.stageChangedAt,
           closedAt: row.closedAt,
+          stageManual: row.stageManual === 1,
         },
         pullRequests,
         stageEvents,
@@ -425,8 +428,33 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     },
     saveConversationStage: (id, stage, at) => {
       sqlite
-        .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")
+        .prepare(
+          "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
+        )
         .run(stage, at, id);
+    },
+    conversationStageState: (id) => {
+      const row = sqlite
+        .prepare(
+          "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
+        )
+        .get(id) as
+        | {
+            kind: string;
+            stage: string | null;
+            stageChangedAt: number | null;
+            stageManual: number;
+            closedAt: number | null;
+          }
+        | undefined;
+      return row ? { ...row, stageManual: row.stageManual === 1 } : null;
+    },
+    saveConversationStatus: (id, status: ConversationStatus, at) => {
+      sqlite
+        .prepare(
+          "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 1 WHERE id = ?",
+        )
+        .run(status, at, id);
     },
     appendStageEvent: (id, stage, trigger, at) => {
       const row = sqlite

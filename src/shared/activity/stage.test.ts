@@ -3,6 +3,7 @@ import {
   formatStageElapsed,
   formatTokenCount,
   formatTurnElapsed,
+  filterConversationStatusCandidates,
   formatWorkDuration,
   resolveStage,
   stageCategory,
@@ -101,5 +102,41 @@ describe("経過の書き方", () => {
     [1_180_000_000, "1.1B"],
   ])("出力トークンの数 %i を %s と書く", (tokens, expected) => {
     expect(formatTokenCount(tokens)).toBe(expected);
+  });
+});
+
+describe("ステータスの候補", () => {
+  it("打った文字が空なら、表の値とカラムの名前を表の順にすべて返す", () => {
+    expect(filterConversationStatusCandidates("")).toEqual([
+      { value: "reply", column: "応答" },
+      { value: "design", column: "設計" },
+      { value: "design_review", column: "設計" },
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+      { value: "pending", column: "ペンディング" },
+      { value: "done", column: "完了" },
+    ]);
+  });
+  it("大文字と小文字を区別せずに値に含む候補を残し、値が打った文字で始まるものを先に、ほかを後に表の順で並べる", () => {
+    expect(filterConversationStatusCandidates("P")).toEqual([
+      { value: "pending", column: "ペンディング" },
+      { value: "reply", column: "応答" },
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+    ]);
+    expect(filterConversationStatusCandidates("review")).toEqual([
+      { value: "design_review", column: "設計" },
+      { value: "impl_review", column: "実装" },
+    ]);
+    expect(filterConversationStatusCandidates("IN")).toEqual([
+      { value: "pending", column: "ペンディング" },
+    ]);
+    expect(filterConversationStatusCandidates("IM")).toEqual([
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+    ]);
+  });
+  it("当てはまる候補が無ければ空を返す", () => {
+    expect(filterConversationStatusCandidates("zzz")).toEqual([]);
   });
 });

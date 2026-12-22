@@ -369,3 +369,104 @@ describe("設計完了のカード", () => {
     ).toBe("設計完了 作業 20分");
   });
 });
+
+describe("ペンディングのカラムと手動で設定したステータスのカード", () => {
+  const manual = (patch: Partial<InboxCard> = {}) =>
+    card({
+      sign: "waiting",
+      section: null,
+      reason: null,
+      status: "",
+      stage: null,
+      ...patch,
+    });
+  it("ペンディングのカラムのセクションが無いカードは、状況に「ペンディング」を出し、補足に経過を右に寄せて出す", () => {
+    const pending = manual({
+      stageLabel: "ペンディング",
+      stageChangedAt: now - 660_000,
+    });
+    expect(cardStatus(pending, "pending", now)).toBe("ペンディング");
+    expect(cardItem(pending, "pending", env()).copy).toBe(
+      "予約 API の壁打ち\nペンディング\n11分前",
+    );
+  });
+  it("ペンディングのカラムのカードは、数える PR があれば PR の段階の行を経過の左に並べる", () => {
+    const pending = manual({
+      stageLabel: "ペンディング",
+      stageChangedAt: now - 660_000,
+      pullRequests: "PR #12 · CI の実行中",
+    });
+    expect(cardItem(pending, "pending", env()).copy).toBe(
+      "予約 API の壁打ち\nペンディング\nPR #12 · CI の実行中 11分前",
+    );
+  });
+  it("ペンディングのカラムの作業中のカードは、状況に工程と経過と最後にしたことを出し、補足に経過を出さない", () => {
+    const pending = manual({
+      sign: "working",
+      section: "working",
+      reason: "working",
+      activity: {
+        ...activity,
+        stage: "pending",
+        stageLabel: "ペンディング",
+        stageStartedAt: now - 660_000,
+      },
+    });
+    expect(cardStatus(pending, "pending", now)).toBe("ペンディング 11分 · Bash(npm test)");
+    expect(cardItem(pending, "pending", env()).copy).toBe(
+      "予約 API の壁打ち\nペンディング 11分 · Bash(npm test)",
+    );
+  });
+  it("ペンディングのカラムの作業中のカードは、数える PR があれば PR の段階の行だけを補足に出す", () => {
+    const pending = manual({
+      sign: "working",
+      section: "working",
+      reason: "working",
+      activity: {
+        ...activity,
+        stage: "pending",
+        stageLabel: "ペンディング",
+        stageStartedAt: now - 660_000,
+      },
+      pullRequests: "PR #12 · CI の実行中",
+    });
+    expect(cardItem(pending, "pending", env()).copy).toBe(
+      "予約 API の壁打ち\nペンディング 11分 · Bash(npm test)\nPR #12 · CI の実行中",
+    );
+  });
+  it.each<[string, ColumnName, string, string]>([
+    ["応答のカード", "reply", "応答", "応答 11分"],
+    ["設計のカード", "design", "設計レビュー", "設計レビュー 11分"],
+  ])(
+    "セクションが無い手動で設定したステータスの%sは、状況に工程と経過を出し、PR があれば補足に出す",
+    (_case, column, stageLabel, expected) => {
+      const value = manual({
+        stageLabel,
+        stageChangedAt: now - 660_000,
+        pullRequests: "PR #12 · CI の実行中",
+      });
+      expect(cardStatus(value, column, now)).toBe(expected);
+      expect(cardItem(value, column, env()).copy).toBe(
+        `予約 API の壁打ち\n${expected}\nPR #12 · CI の実行中`,
+      );
+    },
+  );
+  it("実装のカラムのセクションが無い手動で設定したステータスのカードは、状況に工程と経過を出す", () => {
+    const value = manual({ stageLabel: "実装", stageChangedAt: now - 660_000 });
+    expect(cardStatus(value, "implement", now)).toBe("実装 11分");
+  });
+  it("手動で設定したステータスが完了のカードは、完了の作業にかかった時間と PR の段階の行を出す", () => {
+    const value = manual({
+      sign: "done",
+      doneAt: now - 60_000,
+      workDurationMs: 60_000,
+      stageLabel: "完了",
+      stageChangedAt: now - 60_000,
+      pullRequests: "PR #12 · CI の実行中",
+    });
+    expect(cardStatus(value, "done", now)).toBe("完了 作業 1分");
+    expect(cardItem(value, "done", env()).copy).toBe(
+      "予約 API の壁打ち\n完了 作業 1分\nPR #12 · CI の実行中",
+    );
+  });
+});

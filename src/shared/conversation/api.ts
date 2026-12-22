@@ -8,6 +8,7 @@ import {
 import type { WaitTaskView } from "../activity/background-wait";
 import type { PublicStatusLine } from "../status-line";
 import { z } from "zod";
+import { conversationStatuses, type ConversationStatus } from "../activity/stage";
 import { answersSchema, type Answers, type RunState, type StopReason } from "../events";
 import { timelineInputCommentSchema } from "../progress/schema";
 import { queueDraftContent, timelineAnchorSchema, validTimelineAnchors } from "../progress/draft";
@@ -46,6 +47,13 @@ export const switchConversationAgentSchema = z
     agent === "claude" ? apiProvider !== null : apiProvider === null && modelOverride === null,
   );
 export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
+export const setConversationStatusSchema = z.strictObject({
+  status: z.enum(conversationStatuses),
+});
+export const conversationStatusResultSchema = z.strictObject({
+  status: z.enum(conversationStatuses),
+});
+export type ConversationStatusResult = { status: ConversationStatus };
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;

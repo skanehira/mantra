@@ -606,3 +606,39 @@ describe("PR の確認の結合テスト", () => {
     });
   });
 });
+
+describe("手動で設定したステータスへの AI の工程の知らせ", () => {
+  const saved = (f: ReturnType<typeof setup>, id: string) =>
+    f.database.sqlite
+      .prepare(
+        "SELECT stage, stage_manual AS manual, stage_changed_at AS changedAt FROM conversations WHERE id = ?",
+      )
+      .get(id);
+
+  it("（US-093）手動で変えたステータスは、AI が次に工程を知らせると AI の知らせた工程に変わる", () => {
+    const f = setup([]);
+    f.conversation("c", { stage: "pending", stage_changed_at: 100 });
+    f.database.sqlite.prepare("UPDATE conversations SET stage_manual = 1 WHERE id = 'c'").run();
+    expect(f.watch.reportConversationStage({ conversationId: "c", stage: "design" })).toBe(
+      "recorded",
+    );
+    expect(saved(f, "c")).toEqual({ stage: "design", manual: 0, changedAt: 1000 });
+    expect(f.events("c")).toEqual([{ seq: 1, stage: "design", trigger: "report", at: 1000 }]);
+  });
+
+  it("手動で設定したステータスと同じ工程を AI が知らせても、手動の印を外して時刻を書き直す", () => {
+    const f = setup([]);
+    f.conversation("c", { stage: "implement", stage_changed_at: 100 });
+    f.database.sqlite.prepare("UPDATE conversations SET stage_manual = 1 WHERE id = 'c'").run();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES ('c', 1, 'implement', 'manual', 100)",
+      )
+      .run();
+    expect(f.watch.reportConversationStage({ conversationId: "c", stage: "implement" })).toBe(
+      "recorded",
+    );
+    expect(saved(f, "c")).toEqual({ stage: "implement", manual: 0, changedAt: 1000 });
+    expect(f.events("c")).toEqual([{ seq: 1, stage: "implement", trigger: "manual", at: 100 }]);
+  });
+});

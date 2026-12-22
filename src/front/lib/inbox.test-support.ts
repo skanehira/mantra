@@ -27,6 +27,8 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     closedAt: null,
     designCompletedAt: null,
     doneAt: null,
+    stageLabel: null,
+    stageChangedAt: null,
     workDurationMs: null,
     threadAnswers: 0,
     activity: null,
@@ -35,7 +37,15 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     ...patch,
   };
 }
-const homeColumns: ColumnName[] = ["urgent", "reply", "design", "implement", "pr", "done"];
+const homeColumns: ColumnName[] = [
+  "urgent",
+  "reply",
+  "design",
+  "implement",
+  "pr",
+  "pending",
+  "done",
+];
 export function board(
   columns: Partial<Record<ColumnName, InboxCard[]>>,
   options: { totals?: Partial<Record<ColumnName, number>> } = {},

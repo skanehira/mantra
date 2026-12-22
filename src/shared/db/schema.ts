@@ -133,6 +133,7 @@ export const conversations = sqliteTable(
     statusLine: text("status_line"),
     stage: text("stage").$type<ConversationStage>(),
     stageChangedAt: integer("stage_changed_at"),
+    stageManual: integer("stage_manual", { mode: "boolean" }).notNull().default(false),
     closedAt: integer("closed_at"),
     timelineSeed: text("timeline_seed", { mode: "json" }).$type<readonly TimelineEntry[]>(),
   },
