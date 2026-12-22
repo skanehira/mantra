@@ -20,7 +20,7 @@ import { createConversationRoutes } from "./modules/conversation/adapter/http";
 import type { ConversationDependencies } from "./modules/conversation/domain/ports";
 import { createConversationProgressHandler } from "./modules/conversation/adapter/progress-routes";
 import type { ProgressDependencies } from "./modules/conversation/domain/progress-port";
-import { treeProgress } from "./modules/conversation/usecase/conversation-progress";
+import { taskDurations, treeProgress } from "./modules/conversation/usecase/conversation-progress";
 import type { MessageDependencies } from "./modules/conversation/domain/message-port";
 import { createMessageHandler } from "./modules/conversation/adapter/message-routes";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -173,7 +173,10 @@ export function createApp(options: AppOptions): Hono {
       "/api",
       createInboxRoutes({
         ...options.inbox,
-        ...(progress && { progress: (ids: readonly string[]) => treeProgress(ids, progress) }),
+        ...(progress && {
+          progress: (ids: readonly string[]) => treeProgress(ids, progress),
+          taskDurations: (requests) => taskDurations(requests, progress),
+        }),
         ...(sessions && { terminals: () => sessions.running() }),
       }),
     );

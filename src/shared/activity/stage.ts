@@ -186,11 +186,15 @@ export function objectOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-export function formatStageElapsed(startedAt: number, clock: { now(): number }): string {
-  const minutes = Math.max(0, Math.floor((clock.now() - startedAt) / 60000));
+export function formatWorkDuration(durationMs: number): string {
+  const minutes = Math.max(0, Math.floor(durationMs / 60000));
   if (minutes === 0) return "1分未満";
   if (minutes < 60) return `${minutes}分`;
   return `${Math.floor(minutes / 60)}時間${minutes % 60}分`;
+}
+
+export function formatStageElapsed(startedAt: number, clock: { now(): number }): string {
+  return formatWorkDuration(clock.now() - startedAt);
 }
 
 export function formatTurnElapsed(startedAt: number, clock: { now(): number }): string {

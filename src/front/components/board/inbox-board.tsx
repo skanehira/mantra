@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { formatStageElapsed } from "../../../shared/activity/stage";
+import { formatStageElapsed, formatWorkDuration } from "../../../shared/activity/stage";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { CardSign, ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { MarkdownInline } from "../../items/MarkdownBlock";
@@ -64,6 +64,8 @@ export type CardEnvironment = {
 
 const stageText = (activity: NonNullable<InboxCard["activity"]>, now: number) =>
   `${activity.stageLabel} ${formatStageElapsed(activity.stageStartedAt, clock(now))}`;
+const workStatus = (label: string, card: InboxCard) =>
+  card.workDurationMs === null ? label : `${label} 作業 ${formatWorkDuration(card.workDurationMs)}`;
 
 export function threadAnswersPrefix(card: InboxCard): string {
   return card.threadAnswers > 0 ? `スレッドの回答 ${card.threadAnswers} 件 · ` : "";
@@ -109,10 +111,9 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
   else if (column === "done") {
     if (card.sign === "working" && activity)
       status = `${stageText(activity, now)} · ${activity.lastAction}`;
-    else if (card.closedAt !== null) status = `閉じた ${formatElapsed(card.closedAt, clock(now))}`;
-    else if (card.designCompletedAt !== null)
-      status = `設計完了 ${formatElapsed(card.designCompletedAt, clock(now))}`;
-    else if (card.doneAt !== null) status = `完了 ${formatElapsed(card.doneAt, clock(now))}`;
+    else if (card.closedAt !== null) status = workStatus("閉じた", card);
+    else if (card.designCompletedAt !== null) status = workStatus("設計完了", card);
+    else if (card.doneAt !== null) status = workStatus("完了", card);
   } else if (column === "pr") {
     status =
       card.sign === "waiting"

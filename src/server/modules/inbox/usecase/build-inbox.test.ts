@@ -82,6 +82,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     tree: null,
     pullRequests: null,
     doneAt: null,
+    workDurationMs: null,
     ...values,
   };
 }

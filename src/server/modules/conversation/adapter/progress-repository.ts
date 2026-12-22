@@ -7,7 +7,11 @@ import {
   conversationPullRequests,
   conversationStageEvents,
 } from "../../../../shared/db/schema";
-import { readTimeline, readTimelineSummaries } from "../../../../shared/progress/sqlite-timeline";
+import {
+  readTimeline,
+  readTimelinePlans,
+  readTimelineSummaries,
+} from "../../../../shared/progress/sqlite-timeline";
 import type { ProgressError, ProgressRepositoryPort } from "../domain/progress-port";
 
 export function createProgressRepository(
@@ -65,6 +69,7 @@ export function createProgressRepository(
             read({
               timeline: (id) => readTimeline(connection, id),
               summaries: (ids) => readTimelineSummaries(connection, ids),
+              plans: (ids) => readTimelinePlans(connection, ids),
             }),
           ),
         failure,

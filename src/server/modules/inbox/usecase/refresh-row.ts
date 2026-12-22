@@ -153,6 +153,7 @@ export function evaluateConversation(
       closedAt: closed ? conversation.closedAt : null,
       designCompletedAt,
       doneAt,
+      workDurationMs: null,
       threadAnswers,
       activity,
       progress: null,

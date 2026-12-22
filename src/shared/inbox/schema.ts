@@ -55,6 +55,7 @@ export const inboxCardSchema = z.strictObject({
   closedAt: z.number().nullable(),
   designCompletedAt: z.number().nullable(),
   doneAt: z.number().nullable(),
+  workDurationMs: z.number().nullable(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   progress: z.number().nullable(),
