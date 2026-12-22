@@ -87,6 +87,19 @@ describe("部品のウィンドウの移動", () => {
     expect(moves).toEqual(["a1", "a2", "a1", "c1", "a1", "c1", "a1", "a2", "b1", "c1", "b3", "b1"]);
   });
 
+  it("カーソルの行は淡い accent の地 (cursor-line) で示し、ほかの行には地を付けない", () => {
+    const { window } = setup([text("一行目"), text("二行目")]);
+    const grounds = () =>
+      itemRows(window).map((row) => row.classList.contains("bg-[var(--color-cursor-line)]"));
+    const first = grounds();
+    press(window, "j");
+
+    expect([first, grounds()]).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+  });
+
   it("メニューの行の外で h・w・$ を押してもカーソルの行は変わらない", () => {
     const { window } = setup([text("一行目"), text("二行目")]);
     press(window, "j");

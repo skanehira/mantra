@@ -2,7 +2,16 @@ import { expect, test, type Locator } from "@playwright/test";
 import { capture } from "./evidence";
 import { conversationFrame } from "./start-conversation";
 
-const PAINT_COLORS = ["surface", "raised", "line", "sel", "accent", "search"] as const;
+const PAINT_COLORS = [
+  "surface",
+  "raised",
+  "line",
+  "cursor-line",
+  "cursor-line-band",
+  "sel",
+  "accent",
+  "search",
+] as const;
 type PaintColor = (typeof PAINT_COLORS)[number];
 type PaintColumn = number | "after-text" | "right";
 
@@ -102,9 +111,9 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   const lastReply = mainBuffer.locator(".cm-line").filter({ hasText: "結果を返します。" });
   const instruction = mainBuffer.locator(".cm-line").filter({ hasText: "ストックの確認を始める" });
   await press("Shift+KeyG", "k", "k", "0");
-  await expectPaint(firstReply, [0, 1, "right"], ["accent", "raised", "raised"]);
+  await expectPaint(firstReply, [0, 1, "right"], ["accent", "cursor-line", "surface"]);
   await press("l");
-  await expectPaint(firstReply, [0, 1, "right"], ["raised", "accent", "raised"]);
+  await expectPaint(firstReply, [0, 1, "right"], ["cursor-line", "accent", "surface"]);
   await expect(cursorLayer).toHaveCSS("animation-name", "none");
   await capture(page, "Normal モードで会話の本文にブロックカーソルを表示");
 
@@ -137,11 +146,15 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await press("h", "h");
   await expectPaint(firstReply, [0, 1, 2], ["accent", "sel", "surface"]);
   await press("Escape", "l");
-  await expectPaint(firstReply, [0, 1, 2, "right"], ["raised", "accent", "raised", "raised"]);
+  await expectPaint(
+    firstReply,
+    [0, 1, 2, "right"],
+    ["cursor-line", "accent", "cursor-line", "surface"],
+  );
   await capture(page, "選択解除後に Normal モードでカーソルを移動");
 
   await press("Shift+Digit4");
-  await expectPaint(firstReply, [7, 8, "after-text"], ["raised", "accent", "raised"]);
+  await expectPaint(firstReply, [7, 8, "after-text"], ["cursor-line", "accent", "cursor-line"]);
   await press("v");
   await expectPaint(firstReply, [7, 8, "after-text"], ["surface", "accent", "surface"]);
   await press("h", "o");
@@ -152,7 +165,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await press("Escape");
 
   await press("Shift+KeyG", "Shift+Digit4");
-  await expectPaint(lastReply, [6, 7, "after-text"], ["raised", "accent", "raised"]);
+  await expectPaint(lastReply, [6, 7, "after-text"], ["cursor-line", "accent", "cursor-line"]);
   await press("v");
   await expectPaint(lastReply, [6, 7, "after-text"], ["surface", "accent", "surface"]);
   await press("h", "o");
@@ -169,7 +182,11 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   );
   await capture(page, "背景色のある発言の文字を選択");
   await press("Control+BracketLeft");
-  await expectPaint(instruction, [1, 3, "right"], ["line", "accent", "line"]);
+  await expectPaint(
+    instruction,
+    [1, 3, "right"],
+    ["cursor-line-band", "accent", "cursor-line-band"],
+  );
   expect(errors).toEqual([]);
 
   await press("/");

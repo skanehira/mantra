@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { EditorState, type Extension } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Decoration, EditorView } from "@codemirror/view";
+import { bufferTheme } from "../../buffer/theme";
 import { lineConcealed, markdownPreview } from "./markdown-decorations";
 import { markdownImageBase } from "./markdown-images";
 import { visibleStops } from "./markdown-stops";
@@ -1218,5 +1219,35 @@ describe("タスクと折りたたみと HTML の修正", () => {
     expect(html.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
     expect(htmlButton.textContent).toBe('<img src="https://e/a.png" alt="a">');
     expect(htmlButton.querySelector("img")).toBeNull();
+  });
+});
+
+describe("ファイル表示の Markdown の折り返し", () => {
+  function openFileLine(extensions: Extension[]): HTMLElement {
+    view?.destroy();
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: "長い段落の行",
+        extensions: [
+          bufferTheme("main"),
+          EditorView.decorations.of(
+            Decoration.set([Decoration.line({ class: "cm-kind-code" }).range(0)]),
+          ),
+          ...extensions,
+        ],
+      }),
+    });
+    return view.contentDOM.querySelector<HTMLElement>(".cm-line")!;
+  }
+
+  it("（US-077）Markdown のファイルの行はウィンドウの幅で折り返し、コードのファイルの行は折り返さない", () => {
+    const markdown = openFileLine([markdownPreview]);
+    expect(getComputedStyle(markdown).whiteSpace).toBe("break-spaces");
+
+    const code = openFileLine([]);
+    expect(getComputedStyle(code).whiteSpace).toBe("pre");
   });
 });

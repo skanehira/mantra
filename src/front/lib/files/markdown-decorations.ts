@@ -301,6 +301,7 @@ export function markdownRanges(
     fontSize = 16,
     link,
     cursor,
+    activeLine,
   }: {
     tree?: MarkdownTree;
     width?: TextWidth;
@@ -311,6 +312,7 @@ export function markdownRanges(
     fontSize?: number;
     link?: LinkSpan | null;
     cursor?: number;
+    activeLine?: number;
   } = {},
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
@@ -353,6 +355,7 @@ export function markdownRanges(
             cellWidth,
             fontSize,
             lineLayers,
+            activeLine,
           );
         case "line":
           if (range.format === "blank") {
@@ -383,6 +386,7 @@ export function markdownRanges(
     if (layersList.length === 0) continue;
     extra.push(
       Decoration.line({
+        class: "cm-file-table-row",
         attributes: { style: layersStyle(layersList, "content-box") },
       }).range(doc.line(number).from),
     );
@@ -842,6 +846,7 @@ function decorations(
           fontSize: layout.lineFont,
           link,
           cursor,
+          activeLine: doc.lineAt(selection.main.head).number,
         }),
       );
     }
@@ -1011,9 +1016,19 @@ export const markdownTheme: Extension = EditorView.theme({
   "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-line, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-pad":
     { backgroundColor: "var(--color-raised)" },
   "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-line::before, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-pad::before":
-    { backgroundColor: "var(--color-raised)" },
+    { backgroundColor: "var(--color-cursor-line)" },
   "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-line::before, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-pad::before":
-    { backgroundColor: "var(--color-line)" },
+    { backgroundColor: "var(--color-cursor-line-band)" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-table-row":
+    {
+      backgroundColor: "transparent",
+      "--table-cursor-fill": "var(--color-cursor-line)",
+    },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-table-row":
+    {
+      backgroundColor: "var(--color-raised)",
+      "--table-cursor-fill": "var(--color-cursor-line-band)",
+    },
   ".cm-file-strike": { textDecoration: "line-through" },
   ".cm-web-link": {
     color: "var(--color-accent)",
@@ -1133,7 +1148,13 @@ export const markdownDisplay: Extension = [
   markdownImageField((state) => state.field(foldField).groups, layoutChanged),
   markdownTheme,
 ];
-export const markdownPreview: Extension = [filePreview.of(true), markdownDisplay];
+export const markdownPreview: Extension = [
+  filePreview.of(true),
+  markdownDisplay,
+  EditorView.theme({
+    ".cm-content .cm-line.cm-kind-code": { whiteSpace: "break-spaces" },
+  }),
+];
 
 export function concealedRanges(
   doc: Text,

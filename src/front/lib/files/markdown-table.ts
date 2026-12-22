@@ -29,7 +29,12 @@ export type Rule = {
   width: number | "full";
   thickness?: string;
 };
-export type TableLineLayers = { rule?: Rule; stripe?: number; verticals?: number[] };
+export type TableLineLayers = {
+  rule?: Rule;
+  stripe?: number;
+  verticals?: number[];
+  highlight?: number;
+};
 export type QuotedRules = Map<number, TableLineLayers>;
 export type Layer = { image: string; position: string; size: string };
 
@@ -84,6 +89,13 @@ export function tableLayers(layers: TableLineLayers, left: string): Layer[] {
       result.push({ image: LINE, position: `${offset} 0`, size: "1px 100%" });
     });
   }
+  if (layers.highlight !== undefined)
+    result.push({
+      image:
+        "linear-gradient(var(--table-cursor-fill, transparent), var(--table-cursor-fill, transparent))",
+      position: `${left} 0`,
+      size: `${layers.highlight}em 100%`,
+    });
   if (layers.stripe !== undefined) result.push(stripeLayer(left, `${layers.stripe}em`));
   return result;
 }
@@ -586,6 +598,7 @@ export function tableRanges(
   imageWidth: ImageWidth,
   fontSize: number,
   lineLayers: QuotedRules,
+  activeLine?: number,
 ): Range<Decoration>[] {
   const rows: Row[] = [];
   const widths: number[] = [];
@@ -648,6 +661,7 @@ export function tableRanges(
     setLayers(row.line, {
       rule: { edge: row.head ? "top" : "bottom", width: total },
       verticals,
+      ...(row.line === activeLine ? { highlight: total } : {}),
       ...(!row.head && row.bodyIndex % 2 === 1 ? { stripe: total } : {}),
     });
     const line = doc.line(row.line);
@@ -673,7 +687,11 @@ export function tableRanges(
     gap(cursor, line.to, next, columns, row);
   }
   if (rule !== null && !reveal.has(rule)) {
-    setLayers(rule, { rule: { edge: "middle", width: total }, verticals });
+    setLayers(rule, {
+      rule: { edge: "middle", width: total },
+      verticals,
+      ...(rule === activeLine ? { highlight: total } : {}),
+    });
     const line = doc.line(rule);
     ranges.push(Decoration.line({ class: RULE }).range(line.from));
     if (line.from < line.to) ranges.push(Decoration.replace({}).range(line.from, line.to));

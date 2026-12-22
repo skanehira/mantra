@@ -94,7 +94,7 @@ const CURRENT_GROUND = "bg-[color-mix(in_srgb,var(--color-sel)_55%,white)]";
 
 function lineGround(line: LineInfo, selected: boolean, cursor: boolean): string {
   if (selected) return "bg-sel";
-  if (cursor) return "bg-raised";
+  if (cursor) return "bg-[var(--color-cursor-line)]";
   return line.current ? CURRENT_GROUND : "";
 }
 const noSubscribe = () => () => {};
