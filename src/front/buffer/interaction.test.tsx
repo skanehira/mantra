@@ -3835,6 +3835,30 @@ describe("分割ウィンドウ", () => {
     });
   });
 
+  it("forcedSide なしで別の分割ウィンドウへ戻っても、その分割の画面の記憶の操作中のウィンドウは上書きされない", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.openRight({ view: "timeline", target: "c1" });
+    controller.focusSplit("w2");
+    controller.focusSplit("w1");
+    const reloaded = new BufferController({
+      url: "/conversations/c1",
+      positions: controller.positions,
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      memory: controller.positions.screen("/conversations/c1")?.active,
+      reloaded: { split: reloaded.snapshot().splitId, active: reloaded.snapshot().active },
+    }).toEqual({
+      split: "w1",
+      active: "right",
+      memory: "right",
+      reloaded: { split: "w1", active: "right" },
+    });
+  });
+
   it("別の分割ウィンドウの主のウィンドウの見出しをマウスで押すと、その分割の画面の記憶の操作中のウィンドウを主にして再読み込みでも保つ", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     await controller.openInNewSplit("vertical", "/conversations/c2", "none");
@@ -3915,6 +3939,40 @@ describe("分割ウィンドウ", () => {
       memory: "side",
       reloaded: { split: "w2", active: "side" },
     });
+  });
+
+  it("横のファイルを開いて操作中のウィンドウを主にした分割へ戻ると、主のウィンドウのままにする", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.positions.setSideFile("c1", { path: "src/order.ts" });
+    controller.registerSideWindow("c1", { close: vi.fn(), only: vi.fn() });
+    controller.activate("main");
+    controller.focusSplit("w2");
+    controller.focusSplit("w1");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "main" });
+  });
+
+  it("横のファイルのウィンドウが登録済みなら、横のファイルを復元できないときでも操作中のウィンドウを横のファイルのままにする", async () => {
+    const controller = new BufferController({
+      url: "/conversations/c1",
+      navigate: vi.fn(),
+      sideFileRestorable: () => false,
+    });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.positions.setSideFile("c1", { path: "src/order.ts" });
+    controller.registerSideWindow("c1", { close: vi.fn(), only: vi.fn() });
+    controller.activate("side");
+    controller.focusSplit("w2");
+    controller.focusSplit("w1");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "side" });
   });
 
   it("Ctrl+o は操作中の分割ウィンドウのジャンプだけを使い、閉じた分割ウィンドウのジャンプは捨てる", async () => {
