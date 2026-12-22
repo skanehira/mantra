@@ -22,7 +22,6 @@ import {
   findImages,
   imageLabel,
   imageOf,
-  imageUrl,
   recordSize,
   type ImageBase,
 } from "../lib/files/markdown-images";
@@ -34,13 +33,12 @@ import {
 } from "../lib/files/markdown-blocks";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
 import { inlineMarkdown, markdown } from "../lib/files/markdown-syntax";
-import { BLOCK_NAMES } from "../lib/files/markdown-ranges";
+import { BLOCK_NAMES, inCell } from "../lib/files/markdown-ranges";
 import {
   ALLOWED_TAGS,
   allowedAttrs,
   decodeEntities,
   parseHtmlTag,
-  parsePx,
   tagTokens,
   type HtmlAttr,
   type HtmlTagToken,
@@ -230,7 +228,7 @@ const ImagesOfBlock = createContext<ImagesContext>({ ...noImages, source: "", di
 export const DiagramRenderer = createContext<MermaidRender>(renderWithMermaid);
 
 function openFrom(context: ImagesContext, from: number): void {
-  const list = findImages(context.source, context.base, undefined, true).filter(
+  const list = findImages(context.source, context.base).filter(
     (image): image is typeof image & { url: string } =>
       image.url !== null && !context.failed(image.url),
   );
@@ -242,63 +240,98 @@ function openFrom(context: ImagesContext, from: number): void {
     );
 }
 
-function MarkdownImageView({
+function BlockImage({
   url,
   alt,
-  width = null,
-  height = null,
   from,
-  query,
+  framed,
 }: {
-  url: string | null;
+  url: string;
   alt: string;
-  width?: number | null;
-  height?: number | null;
   from: number;
-  query: string | null;
+  framed: boolean;
 }) {
   const context = useContext(ImagesOfBlock);
   const offset = useContext(BlockOffset);
-  const { onSettled } = context;
+  const { onSettled, failed, markFailed } = context;
   const [state, setState] = useState<"loading" | "loaded" | "missing">(() =>
-    url === null || context.failed(url) ? "missing" : "loading",
+    failed(url) ? "missing" : "loading",
   );
   useLayoutEffect(() => {
     if (state !== "loading") onSettled();
   }, [state, onSettled]);
-  if (url === null) return alt === "" ? null : <span>{highlighted(alt, query)}</span>;
-  if (state === "missing") return alt === "" ? null : <span>{highlighted(alt, query)}</span>;
   const settle = (image: HTMLImageElement | null) => {
     if (image) recordSize(url, image);
-    else context.markFailed(url);
+    else markFailed(url);
     setState(image ? "loaded" : "missing");
   };
+  const image = (
+    <img
+      src={url}
+      alt={alt}
+      referrerPolicy={WEB.test(url) ? "no-referrer" : undefined}
+      onLoad={(event) => settle(event.currentTarget)}
+      onError={() => settle(null)}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        openFrom(context, offset + from);
+      }}
+      className={
+        framed
+          ? `block max-h-[16rem] max-w-[calc(100cqw-18px)] object-contain ${state === "loading" ? "absolute" : ""}`
+          : `${state === "loaded" ? "inline-block" : "hidden"} max-h-[16rem] max-w-full rounded-md border border-line align-top object-contain`
+      }
+    />
+  );
+  if (!framed)
+    return (
+      <>
+        {state === "loaded" ? null : <span className="text-accent">{imageLabel(alt)}</span>}
+        {state === "missing" ? null : image}
+      </>
+    );
   return (
-    <>
-      {state === "loading" && alt !== "" ? <span>{highlighted(alt, query)}</span> : null}
-      <img
-        src={url}
-        alt={alt}
-        referrerPolicy={WEB.test(url) ? "no-referrer" : undefined}
-        onLoad={(event) => settle(event.currentTarget)}
-        onError={() => settle(null)}
-        onDoubleClick={(event) => {
-          event.stopPropagation();
-          openFrom(context, offset + from);
-        }}
-        style={{
-          display: state === "loaded" ? "inline" : "none",
-          maxWidth: width !== null ? `min(100%, ${width}px)` : "100%",
-          maxHeight: height !== null ? `${height}px` : undefined,
-          height: "auto",
-          verticalAlign: "baseline",
-        }}
-      />
-    </>
+    <span
+      className={`relative mr-2 inline-block cursor-pointer overflow-hidden rounded-md border border-line align-top leading-none last:mr-4 ${state === "loading" ? "box-border h-16 w-24" : ""}`}
+    >
+      {state === "missing" ? (
+        <span className="box-border inline-flex h-16 min-w-24 items-center px-3 text-[13px] leading-normal text-muted">
+          画像が見つかりません
+        </span>
+      ) : (
+        image
+      )}
+    </span>
   );
 }
 
-function MarkdownImage({
+function ParagraphImages({ node, source }: { node: SyntaxNode; source: string }) {
+  const { base } = useContext(ImagesOfBlock);
+  const images: { url: string; alt: string; from: number }[] = [];
+  const slice = (from: number, to: number) => source.slice(from, to);
+  node.toTree().iterate({
+    enter(ref) {
+      if (ref.name !== "Image") return undefined;
+      const { url, alt } = imageOf(
+        ref.node,
+        (from, to) => slice(from + node.from, to + node.from),
+        base,
+      );
+      if (url !== null) images.push({ url, alt, from: ref.from + node.from });
+      return false;
+    },
+  });
+  if (images.length === 0) return null;
+  return (
+    <div className="overflow-x-auto overflow-y-hidden pt-1 pb-2 pl-4 leading-none whitespace-nowrap [container-type:inline-size]">
+      {images.map((image) => (
+        <BlockImage key={`${image.from}:${image.url}`} {...image} framed />
+      ))}
+    </div>
+  );
+}
+
+function InlineImage({
   node,
   source,
   query,
@@ -309,33 +342,9 @@ function MarkdownImage({
 }) {
   const { base } = useContext(ImagesOfBlock);
   const { url, alt } = imageOf(node, (from, to) => source.slice(from, to), base);
-  return (
-    <MarkdownImageView key={url ?? "none"} url={url} alt={alt} from={node.from} query={query} />
-  );
-}
-
-function HtmlImage({
-  from,
-  attrs,
-  query,
-}: {
-  from: number;
-  attrs: HtmlAttr;
-  query: string | null;
-}) {
-  const { base } = useContext(ImagesOfBlock);
-  const url = imageUrl(attrs.src ?? "", base);
-  return (
-    <MarkdownImageView
-      key={url ?? "none"}
-      url={url}
-      alt={attrs.alt ?? ""}
-      width={attrs.width === undefined ? null : parsePx(attrs.width)}
-      height={attrs.height === undefined ? null : parsePx(attrs.height)}
-      from={from}
-      query={query}
-    />
-  );
+  if (url === null || !inCell(node))
+    return <span className="text-accent">{highlighted(imageLabel(alt), query)}</span>;
+  return <BlockImage url={url} alt={alt} from={node.from} framed={false} />;
 }
 
 const HEADING_CLASS = [
@@ -453,8 +462,6 @@ function htmlElement(
   attrs: HtmlAttr,
   content: ReactNode[],
   key: string,
-  from: number,
-  query: string | null,
   summary = false,
 ): ReactNode {
   const name = tag.name;
@@ -517,15 +524,10 @@ function htmlElement(
       content,
     );
   if (name === "hr") return <hr key={key} className="border-t-[0.25em] border-line" />;
-  if (name === "img") return <HtmlImage key={key} from={from} attrs={attrs} query={query} />;
   return <Fragment key={key}>{content}</Fragment>;
 }
 
-function renderHtmlItems(
-  items: readonly HtmlRenderItem[],
-  query: string | null,
-  summary = false,
-): ReactNode[] {
+function renderHtmlItems(items: readonly HtmlRenderItem[], summary = false): ReactNode[] {
   const result: ReactNode[] = [];
   let detailsDepth = 0;
   const stack: {
@@ -560,15 +562,7 @@ function renderHtmlItems(
       const top = stack.at(-1);
       if (top && top.tag.name === tag.name) {
         stack.pop();
-        const element = htmlElement(
-          top.tag,
-          top.attrs,
-          top.children,
-          `html:${top.from}`,
-          top.from,
-          query,
-          summary,
-        );
+        const element = htmlElement(top.tag, top.attrs, top.children, `html:${top.from}`, summary);
         push(element);
       } else push(item.raw);
       continue;
@@ -578,29 +572,8 @@ function renderHtmlItems(
       else push(item.raw);
       continue;
     }
-    if (tag.name === "img") {
-      push(
-        <HtmlImage
-          key={`img:${item.token.from}`}
-          from={item.token.from}
-          attrs={allowedAttrs(tag)}
-          query={query}
-        />,
-      );
-      continue;
-    }
     if (tag.name === "hr") {
-      push(
-        htmlElement(
-          tag,
-          allowedAttrs(tag),
-          [],
-          `hr:${item.token.from}`,
-          item.token.from,
-          query,
-          summary,
-        ),
-      );
+      push(htmlElement(tag, allowedAttrs(tag), [], `hr:${item.token.from}`, summary));
       continue;
     }
     if (tag.selfClosing) {
@@ -620,17 +593,7 @@ function renderHtmlItems(
     const frame = stack[index];
     const content = [...frame.children, ...pending];
     if ((frame.tag.name === "p" || frame.tag.name === "div") && frame.attrs.align !== undefined)
-      pending = [
-        htmlElement(
-          frame.tag,
-          frame.attrs,
-          content,
-          `html:${frame.from}`,
-          frame.from,
-          query,
-          summary,
-        ),
-      ];
+      pending = [htmlElement(frame.tag, frame.attrs, content, `html:${frame.from}`, summary)];
     else pending = [frame.raw, ...content];
   }
   result.push(...pending);
@@ -709,7 +672,7 @@ function renderParts(
         ),
     });
   }
-  return renderHtmlItems(items, query, summary);
+  return renderHtmlItems(items, summary);
 }
 
 function children(
@@ -995,7 +958,7 @@ function renderHtmlBlock(
       className="whitespace-pre-wrap"
       style={marginStyle(options)}
     >
-      {renderHtmlItems(items, query)}
+      {renderHtmlItems(items)}
     </div>
   );
 }
@@ -1030,9 +993,12 @@ function element(
       return renderHtmlBlock(node, source, query, options);
     case "Paragraph":
       return (
-        <p key={key} className="whitespace-pre-wrap" style={marginStyle(options)}>
-          {children(node, source, query, legacy)}
-        </p>
+        <Fragment key={key}>
+          <p className="whitespace-pre-wrap" style={marginStyle(options)}>
+            {children(node, source, query, legacy)}
+          </p>
+          {legacy ? null : <ParagraphImages node={node} source={source} />}
+        </Fragment>
       );
     case "Task":
       return (
@@ -1061,7 +1027,7 @@ function element(
           </span>
         );
       }
-      return <MarkdownImage key={key} node={node} source={source} query={query} />;
+      return <InlineImage key={key} node={node} source={source} query={query} />;
     }
     case "Emphasis":
       return <em key={key}>{children(node, source, query, legacy)}</em>;

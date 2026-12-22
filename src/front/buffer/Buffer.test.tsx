@@ -503,7 +503,7 @@ describe("発言の帯と札", () => {
     },
   );
 
-  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、地の文の行は帯の地のまま、カーソルを置いた行は line の地にする", () => {
+  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、カーソルを置いた行は帯の地のままコードの箱の中だけを line の地にする", () => {
     const you = (value: string, seqLine: number) =>
       text(value, { seq: 1, seqLine, markdown: true });
     const { view } = mount({
@@ -535,7 +535,23 @@ describe("発言の帯と札", () => {
       ),
       padBox:
         /\.cm-file-code-pad::before[^{]*\{[^}]*background-color:\s*var\(--color-ground\)/.test(css),
-      cursorLine: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),
+      cursorLine: {
+        line: /\.cm-activeLine\.cm-file-code-line[^{]*\{[^}]*background-color:\s*transparent/.test(
+          css,
+        ),
+        bandLine:
+          /\.cm-activeLine\.cm-band-you\.cm-file-code-line[^{]*\{[^}]*background-color:\s*var\(--color-raised\)/.test(
+            css,
+          ),
+        box: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-raised\)/.test(
+          css,
+        ),
+        bandBox:
+          /\.cm-activeLine\.cm-band-you\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-line\)/.test(
+            css,
+          ),
+        hidden: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),
+      },
     }).toEqual({
       classes: [
         ["cm-band-you"],
@@ -548,12 +564,18 @@ describe("発言の帯と札", () => {
         "var(--color-raised)",
         "var(--color-raised)",
         "var(--color-raised)",
-        "var(--color-line)",
+        "var(--color-raised)",
         "var(--color-raised)",
       ],
       box: true,
       padBox: true,
-      cursorLine: true,
+      cursorLine: {
+        line: true,
+        bandLine: true,
+        box: true,
+        bandBox: true,
+        hidden: false,
+      },
     });
   });
 
@@ -1187,7 +1209,7 @@ describe("AI の発言の Markdown の表示", () => {
       expect(table).toBeGreaterThan(inner - size);
     });
 
-    it("画像だけのセルと、端に画像のあるセルも、セルの中に画像を出して列を保つ", () => {
+    it("画像だけのセルと、端に画像のあるセルも、枠の中に画像の印を出して列を保つ", () => {
       const { view } = mount({
         lines: [
           ai("前置き", 1),
@@ -1199,12 +1221,11 @@ describe("AI の発言の Markdown の表示", () => {
       });
       const [, only, edge] = rows(view);
 
-      expect(only.map((cell) => cell.textContent)).toEqual(["図", "x"]);
-      expect(edge.map((cell) => cell.textContent)).toEqual(["説明 図", "y"]);
-      expect(view.contentDOM.querySelectorAll(".cm-md-cell-image img")).toHaveLength(2);
+      expect(only.map((cell) => cell.textContent)).toEqual(["[画像: 図]", "x"]);
+      expect(edge.map((cell) => cell.textContent)).toEqual(["説明 [画像: 図]", "y"]);
     });
 
-    it("（US-077）表のセルの画像は、読み込むまで代わりの文を出し、読み込めたらセルの中に出して、元の大きさの幅で列を測り直す", async () => {
+    it("（US-077）表のセルの画像は、読み込むまで代わりの文を出し、読み込めたらセルの中に出して、高さ 16rem に縮めた幅で列を測り直す", async () => {
       const { view } = mount({
         lines: [
           ai("前置き", 1),
@@ -1217,7 +1238,7 @@ describe("AI の発言の Markdown の表示", () => {
       const [, before] = rows(view);
       const textWidth = widthEm(before[0]);
 
-      expect(before[0].textContent).toBe("設定");
+      expect(before[0].textContent).toBe("[画像: 設定]");
       expect(
         [...view.contentDOM.querySelectorAll(".cm-md-cell-image > img")].map((cell) =>
           cell.getAttribute("referrerpolicy"),
@@ -1240,7 +1261,7 @@ describe("AI の発言の Markdown の表示", () => {
       expect(loaded[0].textContent).toBe("");
       expect(loaded[0].querySelector("img[src]")?.getAttribute("alt")).toBe("設定");
       const lineSize = Number.parseFloat(getComputedStyle(loaded[0].closest(".cm-line")!).fontSize);
-      expect(widthEm(loaded[0])).toBeCloseTo(1024 / lineSize + 28 / lineSize + 0.1, 6);
+      expect(widthEm(loaded[0])).toBeCloseTo(512 / lineSize + 28 / lineSize + 0.1, 6);
       expect(widthEm(short[0])).toBe(widthEm(loaded[0]));
       expect(textWidth).toBeLessThan(widthEm(loaded[0]));
     });
@@ -1393,18 +1414,16 @@ describe("AI の発言の Markdown の表示", () => {
       {
         last: "図",
         body: ["![画面](/tmp/a.png)", ...diagram],
-        diagram: "8px",
-        lastLine: "0",
+        corners: { images: "0", diagram: "8px", line: "0" },
       },
       {
-        last: "画像の行",
+        last: "画像の並び",
         body: [...diagram, "![画面](/tmp/a.png)"],
-        diagram: "0",
-        lastLine: "8px",
+        corners: { images: "8px", diagram: "0", line: "0" },
       },
     ])(
-      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図は丸めない",
-      async ({ body, diagram: diagramCorner, lastLine }) => {
+      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図や並びは丸めない",
+      async ({ body, corners }) => {
         const { view } = mount({
           lines: [
             { kind: "speaker", text: "あなた", seq: 1 },
@@ -1414,20 +1433,14 @@ describe("AI の発言の Markdown の表示", () => {
           display: mermaidRenderer.of(async () => "<svg></svg>"),
         });
         await nextFrame();
-        const corners = [...view.contentDOM.querySelectorAll(".cm-band-you")].map(
-          (element) => getComputedStyle(element).borderBottomRightRadius,
-        );
+        const corner = (selector: string) =>
+          getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
 
         expect({
-          diagram: getComputedStyle(view.contentDOM.querySelector(".cm-mermaid")!)
-            .borderBottomRightRadius,
-          lastLine: corners.at(-1),
-          otherLines: corners.slice(0, -1),
-        }).toEqual({
-          diagram: diagramCorner,
-          lastLine,
-          otherLines: corners.slice(0, -1).map(() => "0"),
-        });
+          images: corner(".cm-md-images"),
+          diagram: corner(".cm-mermaid"),
+          line: corner(".cm-band-last"),
+        }).toEqual(corners);
       },
     );
 
@@ -1464,7 +1477,7 @@ describe("AI の発言の Markdown の表示", () => {
         corners: ["0", "8px"],
       },
       {
-        shape: "開いた節の最後の画像",
+        shape: "開いた節の最後の画像の並び",
         body: [
           "本文",
           "<details open>",
@@ -1472,7 +1485,7 @@ describe("AI の発言の Markdown の表示", () => {
           "![画面](/tmp/a.png)",
           "</details>",
         ],
-        corners: ["0", "0", "8px"],
+        corners: ["0", "0", "0", "8px"],
       },
       {
         shape: "開いた節の最後の図",
@@ -1493,9 +1506,9 @@ describe("AI の発言の Markdown の表示", () => {
         await nextFrame();
 
         expect(
-          [...view.contentDOM.querySelectorAll(".cm-band-you, .cm-mermaid-you")].map(
-            (element) => getComputedStyle(element).borderBottomRightRadius,
-          ),
+          [
+            ...view.contentDOM.querySelectorAll(".cm-band-you, .cm-md-images-you, .cm-mermaid-you"),
+          ].map((element) => getComputedStyle(element).borderBottomRightRadius),
         ).toEqual(corners);
       },
     );
@@ -1600,7 +1613,7 @@ it("開いた節の最後の行が画像の並びでも、並びと節の後の�
   await nextFrame();
 
   expect([...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent)).toEqual(
-    ["R", "画面", "後"],
+    ["R", "[画像: 画面]", "後"],
   );
 });
 
@@ -2006,22 +2019,28 @@ describe("（US-024）隠した記号とカーソル", () => {
     ]).toEqual([[true], true, null]);
   });
 
-  it.each([
-    { name: "画像", row: "前 ![図](a.png)", column: 2 },
-    { name: "チェックボックス", row: "- [ ] 未", column: 0 },
-  ])(
-    "（US-077）Normal モードのカーソルが $name の上にあると、覆わずに左の端に縦の棒を出し、印の要素はカーソルの見た目にしない",
-    ({ row, column }) => {
-      const view = start([row], 0, column);
+  it("（US-077）Normal モードのカーソルが画像の印の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない", () => {
+    const view = start(["前 ![図](a.png)"], 0, 2);
 
-      expect([
-        view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`).length,
-        view.scrollDOM.classList.contains(MARK_CURSOR),
-        view.scrollDOM.classList.contains(BAR_CURSOR),
-        view.contentDOM.querySelector(".cm-md-image, .cm-file-checkbox") !== null,
-      ]).toEqual([0, false, true, true]);
-    },
-  );
+    expect([
+      [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
+        (node) => node.textContent,
+      ),
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      blockLetter(view),
+    ]).toEqual([["[画像: 図]"], true, null]);
+  });
+
+  it("（US-077）Normal モードのカーソルがチェックボックスの上にあると、覆わずに左の端に縦の棒を出し、印の要素はカーソルの見た目にしない", () => {
+    const view = start(["- [ ] 未"], 0, 0);
+
+    expect([
+      view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`).length,
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      view.scrollDOM.classList.contains(BAR_CURSOR),
+      view.contentDOM.querySelector(".cm-file-checkbox") !== null,
+    ]).toEqual([0, false, true, true]);
+  });
 
   it("（US-077）チェックボックスの上のカーソルの縦の棒は、accent の 2px 幅にする", () => {
     start(["- [ ] 未"], 0, 0);

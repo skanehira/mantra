@@ -841,7 +841,7 @@ export function ItemWindow({
       markdownImages: () => {
         const source = cursorMarkdown(model);
         if (source === null) return null;
-        const urls = findImages(source, baseRef.current, undefined, true).flatMap(({ url }) =>
+        const urls = findImages(source, baseRef.current).flatMap(({ url }) =>
           url !== null && !failedImages.current.has(url) ? [url] : [],
         );
         return urls.length > 0 ? { urls, index: 0 } : null;

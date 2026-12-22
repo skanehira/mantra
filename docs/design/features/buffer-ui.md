@@ -444,7 +444,7 @@ type BufferProps = {
 - HTML は `features/files.md`「HTML と文字参照」に従い、許可したタグと属性だけを React の要素として描く。表に無いタグは文字のまま出す。`dangerouslySetInnerHTML` は使わない。AI の出力に入った HTML をページで動かさないためである
 - 文字参照は文字にし、絵文字のショートコードは絵文字にする (`features/files.md`「HTML と文字参照」「絵文字のショートコード」)
 - `mermaid` のコードの囲みは、`features/files.md`「Mermaid の図」に従って図にする。閉じた囲みはコードを出さずに図だけを出す
-- 画像は、`features/files.md`「画像の出し方」に従い、画像の記法の位置に画像を出す。段落の下の並びは出さない。表のセルの中の画像は、セルの中に出す
+- 画像の記法は、`features/files.md`「画像の出し方」に従って出す。文の中では「[画像: <代わりの文>]」の文字に変え、画像を含む段落の下に画像の並びを出す。表のセルの中の画像は、セルの中に出す
 - 部品のウィンドウではリンクを押しても開かない。`yy` で段落の原文をコピーできる。文字の上にカーソルを置ける画面の操作は `features/files.md`「Web リンクを開く」に従う
 - 番号付きのリストの番号は、`features/files.md`「リストと引用と横線の出し方」に従う。例: `3. 保存する` だけのかたまりは「3.」から始まる
 
@@ -1582,7 +1582,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 部品のウィンドウの移動先の計算 (置ける行の単位、`j`・`k` の回数とボタンの並びを 1 行と数えること、並びの中の `h`・`l`、`gg`・`G`・`<数>G`、`Ctrl+d` などの移動先、`{ }`、検索の一致) | UI (土台) | `src/front/items/motions.ts` | 作る |
 | 値の欄の描画 (文字の欄、選択肢と複数の選択肢、切り替え) | UI | `src/front/items/FieldRow.tsx` | 作る |
 | 値の欄の値の読み取り (全角の数字を半角に直す、範囲と整数の判定、空の判定) | UI (土台) | `src/front/items/field-value.ts` | 作る |
-| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法の位置に画像を出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
+| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法を「[画像: <代わりの文>]」で出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
 | 行を受け取ってウィンドウを描く包み。`ListingBuffer` と `LifecycleBuffer` は、指定で `ItemWindow` と `Buffer` のどちらかを描く。`SettingsBuffer` はヘルプとバックアップの一覧を `ItemWindow` で描く。`ListingBuffer` は、開く位置の指定 (`initialPosition`) を `ItemWindow` の側にも渡す。`ItemWindow` はこの指定を、開いたときに 1 回だけ、覚えた位置より先に使う (ストックの一覧から引用した行へ移るため)。表示を取り直すたびには当て直さない。`FileBuffer` はバッファの画面 (ファイル、スレッド) だけの包みにし、ほかの部品のウィンドウの画面は `ItemWindow` を直接使う | UI | `src/front/components/listing-buffer.tsx`、`src/front/components/lifecycle/LifecycleBuffer.tsx`、`src/front/components/settings/SettingsBuffer.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |

@@ -4,7 +4,7 @@ import { conversationFrame, startInProjectDirectory } from "./start-conversation
 
 test.use({ viewport: { width: 1000, height: 900 } });
 
-test("（US-014）AI の発言に、ローカルの画像のファイルを絶対パスで指す画像の記法があると、画像の記法の位置に画像が表示される", async ({
+test("（US-014）AI の発言に、ローカルの画像のファイルを絶対パスで指す画像の記法があると、その行の下に画像が表示される", async ({
   page,
 }) => {
   await page.goto("/");
@@ -19,12 +19,12 @@ test("（US-014）AI の発言に、ローカルの画像のファイルを絶�
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
 
-  const image = conversation.locator(".cm-md-image").getByRole("img", { name: "変更後の画面" });
+  const image = conversation.locator(".cm-md-images").getByRole("img", { name: "変更後の画面" });
   await expect(image).toBeVisible();
   await expect
     .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth), {
       timeout: 10_000,
     })
     .toBeGreaterThan(0);
-  await capture(page, "AI の発言の画像の記法の位置に、ローカルの画像が出た状態");
+  await capture(page, "AI の発言の画像の記法の行の下に、ローカルの画像が出た状態");
 });

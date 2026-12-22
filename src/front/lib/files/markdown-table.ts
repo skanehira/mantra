@@ -1,15 +1,8 @@
 import { StateEffect, type Range, type Text } from "@codemirror/state";
 import { Decoration, type EditorView, type ViewUpdate, WidgetType } from "@codemirror/view";
 import type { parser } from "@lezer/markdown";
-import { cellImageWidth, imageUrl, type ImageBase } from "./markdown-images";
-import {
-  allowedAttrs,
-  decodeEntities,
-  pairHtmlTags,
-  parseHtmlTag,
-  type HtmlPair,
-  type HtmlTagToken,
-} from "./markdown-html";
+import { cellImageWidth } from "./markdown-images";
+import { decodeEntities, pairHtmlTags, parseHtmlTag, type HtmlTagToken } from "./markdown-html";
 import { EMOJI } from "./emoji-data";
 
 type SyntaxNode = ReturnType<typeof parser.parse>["topNode"];
@@ -26,7 +19,6 @@ type HtmlTagInfo =
   | { kind: "raw" }
   | { kind: "break" }
   | { kind: "rule" }
-  | { kind: "image"; pair: HtmlPair }
   | { kind: "open"; frame: HtmlFrame }
   | { kind: "close"; frame: HtmlFrame };
 type HtmlState = { info: Map<number, HtmlTagInfo>; frames: HtmlFrame[]; fontSize: number };
@@ -354,10 +346,6 @@ function cellHtmlState(node: SyntaxNode, doc: Text, offset: number, fontSize: nu
       info.set(pair.open.from, { kind: "break" });
       continue;
     }
-    if (name === "img") {
-      info.set(pair.open.from, { kind: "image", pair });
-      continue;
-    }
     if (name === "hr") {
       info.set(pair.open.from, { kind: "rule" });
       continue;
@@ -395,7 +383,6 @@ function shownSegments(
   offset: number,
   style: TextStyle,
   imageWidth: ImageWidth,
-  base: ImageBase | null,
   state: EmojiState,
   code = false,
   html: HtmlState = { info: new Map(), frames: [], fontSize: 16 },
@@ -440,20 +427,6 @@ function shownSegments(
         continue;
       }
       if (info.kind === "rule") continue;
-      if (info.kind === "image") {
-        const attrs = allowedAttrs(info.pair.tag);
-        const url = imageUrl(attrs.src ?? "", base);
-        const em = url === null ? null : imageWidth(child);
-        if (em !== null) {
-          segments.push({ em });
-          continue;
-        }
-        const alt = attrs.alt ?? "";
-        const effective = effectiveStyle(style, html);
-        if (alt && !effective.hidden)
-          segments.push({ text: alt, font: fontOf(effective), scale: effective.scale });
-        continue;
-      }
       if (info.kind === "open") {
         if (info.frame.quote) {
           const effective = effectiveStyle(style, html);
@@ -502,7 +475,6 @@ function shownSegments(
         offset,
         inner,
         imageWidth,
-        base,
         state,
         code || child.name === "InlineCode",
         html,
@@ -609,7 +581,6 @@ export function tableRanges(
   imageWidth: ImageWidth,
   fontSize: number,
   lineLayers: QuotedRules,
-  base: ImageBase | null = null,
 ): Range<Decoration>[] {
   const rows: Row[] = [];
   const widths: number[] = [];
@@ -635,7 +606,6 @@ export function tableRanges(
         offset,
         { bold: head, mono: false, scale: 1, hidden: false },
         imageWidth,
-        base,
         { converted: false },
         false,
         cellHtmlState(cell.node, doc, offset, fontSize),

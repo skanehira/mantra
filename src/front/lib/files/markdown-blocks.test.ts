@@ -866,9 +866,8 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
     const lines = openView("# 題 &amp; :tada: <kbd>K</kbd> ![図](https://e/a.png)");
 
     expect(lines[0].classList.contains("cm-file-heading-1")).toBe(true);
-    expect(lines[0].textContent).toBe("題 & 🎉 K 図");
+    expect(lines[0].textContent).toBe("題 & 🎉 K [画像: 図]");
     expect(lines[0].querySelector(".cm-file-kbd")?.textContent).toBe("K");
-    expect(lines[0].querySelector(".cm-md-image img")?.getAttribute("src")).toBe("https://e/a.png");
     expect([...lines[0].querySelectorAll(".cm-file-atom")].map((node) => node.textContent)).toEqual(
       ["&", "🎉"],
     );
@@ -876,7 +875,7 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
 
   it("（US-077）許可した HTML のタグを隠して中の文字に装飾を付け、style と on で始まる属性と表に無いタグは文字のまま残し、選択がかかる行ではタグを出す", () => {
     const doc = [
-      '前 <kbd>K</kbd> <b style="color:red" onclick="x">太</b> <a href="https://e/a" target="_blank">リンク</a> <img src="https://e/a.png" alt="図"> 後',
+      '前 <kbd>K</kbd> <b style="color:red" onclick="x">太</b> <a href="https://e/a" target="_blank">リンク</a> 後',
       "",
       '<div align="center">中央</div>',
       "",
@@ -896,11 +895,10 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
     const breakLine = lines.find((line) => line.textContent === "前後")!;
     const table = lines.find((line) => line.textContent?.includes("<table>"))!;
 
-    expect(first.textContent).toBe("前 K 太 リンク 図 後");
+    expect(first.textContent).toBe("前 K 太 リンク 後");
     expect(first.querySelector(".cm-file-kbd")?.textContent).toBe("K");
     expect(first.querySelector(".cm-file-strong")?.textContent).toBe("太");
     expect(first.querySelector(".cm-file-link")?.textContent).toBe("リンク");
-    expect(first.querySelector(".cm-md-image img")?.getAttribute("src")).toBe("https://e/a.png");
     expect(first.innerHTML).not.toMatch(/color:red|onclick|target=/);
     expect(div.classList.contains("cm-file-align-center")).toBe(true);
     expect(div.classList.contains("cm-file-blank")).toBe(false);
@@ -1190,7 +1188,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     },
   );
 
-  it("折りたたみの summary のラベルの画像を本文と同じに描き、記法とタグの文字を出さない", () => {
+  it("折りたたみの summary のラベルの画像は描かず、画像の記法を隠す", () => {
     const markdown = openView(
       "<details>\n<summary><h2>![alt](img.png)</h2></summary>\n中\n</details>",
       [markdownImageBase.of({ conversation: "c" })],
@@ -1198,10 +1196,8 @@ describe("タスクと折りたたみと HTML の修正", () => {
     const markdownButton = markdown.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
     expect(markdown.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
     expect(markdownButton.classList.contains("cm-file-heading-2")).toBe(true);
-    expect(markdownButton.textContent).toBe("alt");
-    expect(markdownButton.querySelector(".cm-md-image img")?.getAttribute("src")).toBe(
-      "/api/conversations/c/files/image?path=img.png",
-    );
+    expect(markdownButton.textContent).toBe("");
+    expect(markdownButton.querySelector(".cm-md-image")).toBeNull();
     expect(markdown.contentDOM.textContent).not.toContain("![alt]");
 
     const html = openView(
@@ -1209,12 +1205,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     );
     const htmlButton = html.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
     expect(html.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
-    expect(htmlButton.textContent).toBe("a");
-    const image = htmlButton.querySelector(".cm-md-image img");
-    expect([image?.getAttribute("src"), image?.getAttribute("alt")]).toEqual([
-      "https://e/a.png",
-      "a",
-    ]);
-    expect(html.contentDOM.textContent).not.toContain("<img");
+    expect(htmlButton.textContent).toBe('<img src="https://e/a.png" alt="a">');
+    expect(htmlButton.querySelector("img")).toBeNull();
   });
 });

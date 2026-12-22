@@ -2327,7 +2327,7 @@ describe("会話の画面", () => {
         (line) => line.text.startsWith(start),
       )!;
     const frame = (alt: string) =>
-      view.contentDOM.querySelector(`.cm-md-image img[alt="${alt}"]`)!.parentElement!;
+      view.contentDOM.querySelector(`.cm-md-images img[alt="${alt}"]`)!.parentElement!;
 
     await openLine(lineOf("変更後").text);
     const entered = controller.snapshot().imageModal;

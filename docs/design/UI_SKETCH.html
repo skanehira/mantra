@@ -524,7 +524,7 @@ const MD_IMAGES = mk([
   ["ai", "AI"],
   ["text", "予約の一覧の画面を撮り、設計レビューに報告しました。"],
   ["text", "変更後: 予約の一覧の上に、空き枠の検索の欄が出ます。"],
-  ["text", "![変更後 (予約の一覧)](shot.png) ![変更前](missing.png)", { mdImage: true }],
+  ["text", "[画像: 変更後 (予約の一覧)] [画像: 変更前]", { mdImage: true }],
   ["text", "空き枠が無い日は、欄に「空き枠はありません」と出ます。変更前の画像は消してあります。"],
 ]);
 /* 開発者の発言に Markdown の記法がある会話。AI の発言と同じく整えて出す。
@@ -2394,19 +2394,24 @@ class ShotWidget extends WidgetType {
     return box;
   }
 }
-/* Markdown の画像。画像の記法の位置に画像を出す (GitHub と同じ)。元の大きさで出し、本文の幅に収まるように縮める。枠は付けず、読み込めない画像は代わりの文を出す */
+/* Markdown の画像。行の文字の下に、ツールの結果の画像の並びと同じ見た目で横に並べ、行には数えない。番号は重ねず、選べない */
 class MdImageWidget extends WidgetType {
-  eq() { return true; }
+  constructor(alt) { super(); this.alt = alt; }
+  eq(o) { return o.alt === this.alt; }
   toDOM() {
-    const box = document.createElement("span");
-    box.className = "app-mdimage-inline";
-    box.setAttribute("data-sketch-change", "md-image:画像の記法の位置の画像");
+    const box = document.createElement("div");
+    box.className = "app-mdimage";
+    box.setAttribute("data-sketch-change", "md-image:行の下の画像の並び");
     const img = document.createElement("img");
-    img.src = SHOTS[0]; img.alt = "変更後 (予約の一覧)";
+    img.src = SHOTS[0].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'"); img.alt = this.alt;
+    const item = document.createElement("span");
+    item.className = "app-shot-item";
+    item.append(img);
+    /* 読み込めない画像は、ツールの結果の並びと同じく、高さ 4rem の枠に「画像が見つかりません」を出す */
     const missing = document.createElement("span");
-    missing.className = "app-mdimage-alt";
-    missing.textContent = "変更前";
-    box.append(img, missing);
+    missing.className = "app-shot-item app-mdimage-missing";
+    missing.textContent = "画像が見つかりません";
+    box.append(item, missing);
     return box;
   }
 }
@@ -2480,7 +2485,8 @@ function decorate(lines, doc, demo) {
     if (l.qhead && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 1 }));
     if (l.qbtn && l.qjump) b.add(line.to, line.to, Decoration.widget({ widget: new QBtnWidget(l.qjump), side: 2 }));
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
-    if (l.mdImage) b.add(line.from, line.to, Decoration.replace({ widget: new MdImageWidget() }));
+    if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
+    if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
     if (l.mermaid) b.add(line.to, line.to, Decoration.widget({ widget: new MermaidWidget(l.mermaid === "tall" ? MERMAID_TALL : MERMAID_STEPS), block: true, side: 1 }));
     if ((l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
     if (l.k === "bar") { let p = line.from; l.parts.forEach((w, m) => { if (w) b.add(p, p + w, Decoration.mark({ class: BAR[m] })); p += w; }); }
@@ -2567,8 +2573,6 @@ const THEME = (side) => EditorView.theme({
   ".app-shot-num": { position: "absolute", left: "0", top: "0", backgroundColor: "var(--raised)", fontFamily: MONO, fontSize: "11px", lineHeight: "16px", padding: "0 4px", borderBottomRightRadius: "4px" },
   ".app-mermaid": { display: "flex", padding: "8px 0", overflowX: "auto", marginLeft: "8px", paddingLeft: "16px", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
   ".app-mermaid svg": { maxWidth: "100%", height: "auto" },
-  ".app-mdimage-inline img": { display: "inline-block", maxWidth: "100%", height: "auto", verticalAlign: "bottom" },
-  ".app-mdimage-alt": { display: "inline-block", marginLeft: "4px", color: "var(--muted)", fontSize: "13px" },
   ".app-mdimage-missing": { height: "4rem", lineHeight: "4rem", padding: "0 12px", fontSize: "13px", color: "var(--muted)", verticalAlign: "top" },
   ".app-mdimage::-webkit-scrollbar": { height: "8px" }, ".app-mdimage::-webkit-scrollbar-thumb": { backgroundColor: "var(--line)", borderRadius: "4px" },
   ".app-mdimage": { whiteSpace: "nowrap", overflowX: "auto", lineHeight: "0", padding: "4px 16px 8px 16px", marginLeft: "8px", containerType: "inline-size", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
