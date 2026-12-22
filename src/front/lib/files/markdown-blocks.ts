@@ -363,7 +363,10 @@ export function blockRanges(
     }
     ranges.push(
       Decoration.line({
-        class: line.quotes > 0 ? "cm-file-block cm-file-quote" : "cm-file-block",
+        class: [
+          line.quotes > 0 ? "cm-file-block cm-file-quote" : "cm-file-block",
+          ...(tableLine !== undefined ? ["cm-file-table-row"] : []),
+        ].join(" "),
         attributes: {
           style: lineStyle(layout, layers, {
             code: info?.kind === "line" && !info.revealed,

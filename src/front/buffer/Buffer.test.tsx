@@ -503,7 +503,32 @@ describe("発言の帯と札", () => {
     },
   );
 
-  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、カーソルを置いた行は帯の地のままコードの箱の中だけを line の地にする", () => {
+  it("カーソルの行は淡い accent の地を本文の桁に塗り、あなたの発言の帯の地 (raised) と分ける", () => {
+    mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("あなたの発言", { seq: 1 }),
+        { kind: "speaker", text: "AI", seq: 2 },
+        text("AI の発言", { seq: 2 }),
+      ],
+    });
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect({
+      active:
+        /\.cm-line\.cm-activeLine\s*\{[^}]*background-color:\s*var\(--color-cursor-line\)[^}]*background-clip:\s*content-box/.test(
+          css,
+        ),
+      you: /\.cm-line\.cm-activeLine\.cm-band-you\s*\{[^}]*background-color:\s*var\(--color-cursor-line-band\)[^}]*background-clip:\s*border-box/.test(
+        css,
+      ),
+      band: /\.cm-line\.cm-band-you\s*\{[^}]*background-color:\s*var\(--color-raised\)/.test(css),
+    }).toEqual({ active: true, you: true, band: true });
+  });
+
+  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、カーソルを置いた行は帯の地のままコードの箱の中だけを cursor-line-band の地にする", () => {
     const you = (value: string, seqLine: number) =>
       text(value, { seq: 1, seqLine, markdown: true });
     const { view } = mount({
@@ -543,11 +568,11 @@ describe("発言の帯と札", () => {
           /\.cm-activeLine\.cm-band-you\.cm-file-code-line[^{]*\{[^}]*background-color:\s*var\(--color-raised\)/.test(
             css,
           ),
-        box: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-raised\)/.test(
+        box: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-cursor-line\)/.test(
           css,
         ),
         bandBox:
-          /\.cm-activeLine\.cm-band-you\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-line\)/.test(
+          /\.cm-activeLine\.cm-band-you\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-cursor-line-band\)/.test(
             css,
           ),
         hidden: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),

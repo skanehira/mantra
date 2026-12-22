@@ -320,3 +320,56 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   expect(mark.x + mark.width).toBeLessThanOrEqual(box.x + box.width);
   await capture(page, "番号付きリストの印の上のカーソル");
 });
+
+test("（US-077）Markdown のファイルの長い行はウィンドウの幅で折り返し、横スクロールせずに表とコードの箱がウィンドウに収まる", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  const paragraph =
+    "長い段落の行はウィンドウの幅に収まらないときに折り返される必要があります。日本語の文章を続けて、右端ではみ出さずに次の行へ折り返されることを確かめます。さらに文章を足して、ウィンドウの幅より確実に長くします。";
+  const code =
+    "const veryLongLineInsideTheCodeBlock = 'this code block line is long enough that it must wrap inside the gray box instead of widening the scroller past the window edge, and it keeps going so that the line is wider than the whole window and has to wrap onto the next line inside the box';";
+  writeFileSync(
+    join(home, fileConversation, "WRAP.md"),
+    [
+      paragraph,
+      "",
+      "| 列 A | 列 B | 列 C | 列 D | 列 E | 列 F |",
+      "| --- | --- | --- | --- | --- | --- |",
+      "| 左のセルの内容がとても長い場合はどうなるでしょうか | 中央のセル | 右のセル | 値 1 | 値 2 | 値 3 |",
+      "",
+      "```",
+      code,
+      "```",
+      "",
+    ].join("\n"),
+  );
+
+  await page.goto(`/conversations/${fileConversation}/file?path=WRAP.md&line=1`);
+  const file = page.getByRole("region", { name: /^WRAP\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  const metrics = await file.locator(".cm-scroller").evaluate((scroller) => {
+    const lines = [...scroller.querySelectorAll<HTMLElement>(".cm-line")];
+    const cells = [...scroller.querySelectorAll<HTMLElement>(".cm-file-table-cell")];
+    const box = scroller.getBoundingClientRect();
+    const lineHeight = (line: HTMLElement) =>
+      Number.parseFloat(getComputedStyle(line).lineHeight) || line.getBoundingClientRect().height;
+    return {
+      scrollWidth: scroller.scrollWidth,
+      clientWidth: scroller.clientWidth,
+      boxRight: box.right,
+      paragraphRatio: lines[0].getBoundingClientRect().height / lineHeight(lines[0]),
+      codeRatio:
+        lines.find((line) => line.classList.contains("cm-file-code-line"))!.getBoundingClientRect()
+          .height / lineHeight(lines.find((line) => line.classList.contains("cm-file-code-line"))!),
+      maxRight: Math.max(...[...lines, ...cells].map((node) => node.getBoundingClientRect().right)),
+    };
+  });
+  expect(metrics.scrollWidth).toBe(metrics.clientWidth);
+  expect(metrics.paragraphRatio).toBeGreaterThan(1.5);
+  expect(metrics.codeRatio).toBeGreaterThan(1.2);
+  expect(metrics.maxRight).toBeLessThanOrEqual(metrics.boxRight);
+  await capture(page, "長い段落と表とコードの行がウィンドウの幅で折り返した Markdown のファイル");
+});

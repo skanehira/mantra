@@ -357,7 +357,7 @@ function createBufferTheme(side: BufferSide): Extension {
       fontSize: side === "list" ? "8px" : "12px",
     },
     ".cm-activeLine": { backgroundColor: "transparent" },
-    [activeLine]: { backgroundColor: "var(--color-raised)" },
+    [activeLine]: { backgroundColor: "var(--color-cursor-line)", backgroundClip: "content-box" },
     [`${activeLine}.${KIND_CLASS}output`]: {
       backgroundColor: "color-mix(in srgb, var(--color-ink) 6%, transparent)",
     },
@@ -377,7 +377,10 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
-    [`${activeLine}.${BAND_YOU}`]: { backgroundColor: "var(--color-line)" },
+    [`${activeLine}.${BAND_YOU}`]: {
+      backgroundColor: "var(--color-cursor-line-band)",
+      backgroundClip: "border-box",
+    },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}`]: {
       "--quote-fill": "var(--color-ground)",
       "--line-pad": "calc(24px - 1em)",

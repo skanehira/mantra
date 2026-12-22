@@ -560,4 +560,55 @@ describe("表の見た目", () => {
     expect(cells(body3)).toHaveLength(1);
     expect(styleOf(rule, "background-image")).not.toEqual([]);
   });
+
+  it("（US-077）カーソルのある表の行は、表の幅だけの地を塗る", () => {
+    const doc = Text.of(["前", "", "| 見出し | 値 |", "| --- | --- |", "| 一 | 二 |"]);
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const bodyLine = doc.line(5);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: bodyLine.from },
+        extensions: [markdownPreview],
+      }),
+    });
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const [, , head, rule, body] = lines;
+    const tableWidth = cells(head).reduce(
+      (sum, cell) =>
+        sum + Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+      0,
+    );
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect({
+      rows: [head, rule, body].map((line) => line.classList.contains("cm-file-table-row")),
+      bodySize: styleOf(body, "background-size")[0].split(",").at(-1),
+      bodyPosition: styleOf(body, "background-position")[0].split(",").at(-1),
+      bodyFill: styleOf(body, "background-image")[0].includes("var(--table-cursor-fill"),
+      otherFill: [head, rule].map((line) =>
+        styleOf(line, "background-image")[0].includes("--table-cursor-fill"),
+      ),
+      activeRule:
+        /\.cm-activeLine\.cm-file-table-row\s*\{[^}]*background-color:\s*transparent[^}]*--table-cursor-fill:\s*var\(--color-cursor-line\)/.test(
+          css,
+        ),
+      bandRule:
+        /\.cm-activeLine\.cm-band-you\.cm-file-table-row\s*\{[^}]*background-color:\s*var\(--color-raised\)[^}]*--table-cursor-fill:\s*var\(--color-cursor-line-band\)/.test(
+          css,
+        ),
+    }).toEqual({
+      rows: [true, true, true],
+      bodySize: `${tableWidth}em 100%`,
+      bodyPosition: "0 0",
+      bodyFill: true,
+      otherFill: [false, false],
+      activeRule: true,
+      bandRule: true,
+    });
+  });
 });

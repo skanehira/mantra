@@ -387,6 +387,7 @@ Normal モードのカーソルは、Markdown として整えた行では見え�
 - 隠している区切りの行は高さ 8px にし、その中央に表の幅の横線を引く。ブロックカーソルはその行に出す (「隠した記号とカーソル」)。見出しの行のセルの下の余白と、本文の 1 行目のセルの上の余白は 2px にし、これで見出しと本文の 1 行目の文字の間隔を、本文の行どうしの間隔と同じにする
 - 本文の 2 行目から 1 行おきに、表の幅の範囲で、行の地に ink を 3.5% 混ぜた薄い色を重ねる。見出しの行には重ねない。会話の発言の帯の上でも、帯の地の色と左の線を消さずに重ねる。縞は表の幅だけに重ね、表の外にはみ出させない
 - 横線と縦線は、行の地の色の上に重ねて引く。会話の発言の帯の地の色と左の線は消さない。選択がかかる行には線も縞も付けない
+- カーソルの行では、行の地を表の幅にだけ塗る。表の外の行の地には塗らない。あなたの発言の帯の中では、帯の地の上に表の幅だけ cursor-line-band を塗る
 - 引用の中の表 (`> | a | b |`) でも同じに引く。引用の縦の線と表の線と縞は、同じ行の背景の画像に並べて描き、どちらも消さない (「リストと引用と横線の出し方」)
 - 表がウィンドウより広いときは、収まる列を元の幅のまま残し、残りの幅を広い列で等しく分ける。分けた幅に収まらないセルは、セルの中で折り返す
 - 中身の無いセルにも枠を出す。行のセルが列の数より少なければ、足りない列を空のセルで埋める
@@ -1066,7 +1067,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | 画像のモーダルで、`http://` か `https://` で始まる URL の画像はリファラーを送らずに読む | UI | `src/front/buffer/ImageModal.tsx` | 足す |
 | 部品のウィンドウの Markdown のかたまりで、画像を含む段落の下に同じ見た目の並びを出し、表のセルの中に画像を出す。画像を読み込んで高さが変わったら、行の下の画像と同じく行の高さを測り直させる | UI | `src/front/items/MarkdownBlock.tsx`、`src/front/items/ItemWindow.tsx` | 足す |
 | 部品のウィンドウの Markdown の見た目 (見出し・リスト・表・インラインコード・コードの囲み・引用・横線を、PC のバッファと同じ新しい規則に合わせる) | UI | `src/front/items/MarkdownBlock.tsx` | 足す |
-| あなたの発言の帯の中のコードの囲みの箱の地 (囲みの記号の行も ground にする。帯の地より優先し、カーソルの行は line のまま) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
+| あなたの発言の帯の中のコードの囲みの箱の地 (囲みの記号の行も ground にする。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | ファイルの表示 (バッファのウィンドウ) | UI | `src/front/components/files/FileView.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | ファイルツリー、中身と名前の検索の結果、AI が変えた箇所の一覧 (部品のウィンドウ。行を `ItemWindow` で描く) | UI | `src/front/components/files/FileTree.tsx`、`src/front/components/files/SearchResults.tsx`、`src/front/components/files/ChangesView.tsx` | 足す |
 | 対象のディレクトリを範囲で求める (会話は `conversations.cwd`、プロジェクトは解除していない `projects.path`。無いときの 404 と 409 の文) → conversations、projects | ユースケース | `src/server/modules/workspace/usecase/workspace-context.ts` | 足す |
