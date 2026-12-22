@@ -406,6 +406,7 @@ export function createFilesWorkspace({
         <ConversationSplit
           store={sideFor(id)}
           scope={root}
+          conversation={id}
           stock={root && stock?.(root.id)}
           controller={controller}
         >

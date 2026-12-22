@@ -360,10 +360,10 @@ export function createConversationWorkspace(
     await session.load(current);
     return session;
   };
-  const subscribeTimeline = (monitor: WorkMonitor) => {
+  const subscribeTimeline = (monitor: WorkMonitor, splitId?: string) => {
     const id = monitor.conversationId;
     const session = sessions.get(id);
-    const disconnect = monitor.connect();
+    const disconnect = monitor.connect(splitId);
     if (session) {
       rightTimelines.add(session);
       if (!active.has(session)) session.connection(connected());
@@ -536,7 +536,10 @@ export function createConversationWorkspace(
           hasTimelineFile ? (available: boolean) => resolveFile(available, initial) : undefined;
         if (opening && (!restoreTimeline || sessions.has(id))) {
           const root = storedConversation(opening.scope.id);
-          if (root && onScreen()) stock?.enter(root);
+          if (root) {
+            if (onScreen()) stock?.enter(root);
+            else stock?.remember(root);
+          }
           return files.render(route, opening.scope, opening, fileResolved());
         }
         const initial = await getSnapshot(id);
@@ -545,6 +548,7 @@ export function createConversationWorkspace(
           ? await getConversation(conversation.parentConversationId)
           : conversation;
         if (onScreen()) stock?.enter(root);
+        else stock?.remember(root);
         controller.update({});
         return files.render(route, root, opening, fileResolved(initial));
       }
@@ -556,6 +560,9 @@ export function createConversationWorkspace(
         const conversation = session.snapshot().data!.conversation;
         if (conversation.kind !== "thread") stock?.enter(conversation);
         else stock?.leave();
+      } else {
+        const conversation = session.snapshot().data!.conversation;
+        if (conversation.kind !== "thread") stock?.remember(conversation);
       }
       loadedSessions.add(session);
       return conversationScreen(session, route);
@@ -614,6 +621,7 @@ export function createConversationWorkspace(
       const route = parseRoute(controller.options.url ?? "/");
       if (route.kind !== "conversation" || !route.id) return timelineGuide;
       const splitId = controller.snapshot().splitId;
+      if (route.view && route.view !== "file") return timelineGuide;
       const resolved = resolvedFiles.get(splitId);
       if (
         route.id !== view.target ||
@@ -629,6 +637,7 @@ export function createConversationWorkspace(
           key={view.target}
           monitor={monitor}
           view={view.view}
+          splitId={splitId}
           subscribe={subscribeTimeline}
         />
       ) : null;
@@ -687,6 +696,7 @@ export function createConversationWorkspace(
               key={destination}
               monitor={monitor}
               view={view.view}
+              splitId={controller.snapshot().splitId}
               subscribe={subscribeTimeline}
             />
           ) : null;
@@ -718,7 +728,12 @@ export function createConversationWorkspace(
             run: () => {
               const route = parseRoute(controller.options.url ?? "/");
               let target: string | null = null;
-              if (route.kind === "conversation" && route.id && !route.view) target = route.id;
+              if (
+                route.kind === "conversation" &&
+                route.id &&
+                (!route.view || route.view === "file")
+              )
+                target = route.id;
               else if (route.kind === "terminal" && route.id)
                 target = terminalDestination?.(route.id) ?? null;
               if (target) {
@@ -742,22 +757,42 @@ export function createConversationWorkspace(
       const unsubscribeApp = realtime.subscribe("app");
       const unsubscribeInbox = inbox ? realtime.subscribe("inbox") : undefined;
       const terminalLoads = new Map<string, "pending" | "done" | "failed">();
+      const terminalRetry = new Map<string, string>();
+      let terminalFocus = "";
+      let terminalConnection = 0;
       const ensureTerminalSession = () => {
         const route = parseRoute(controller.options.url ?? "/");
-        if (route.kind !== "terminal" || !route.id) return;
+        if (route.kind !== "terminal" || !route.id) {
+          terminalFocus = "";
+          return;
+        }
         const destination = terminalDestination?.(route.id);
-        if (!destination) return;
+        if (!destination) {
+          terminalFocus = "";
+          return;
+        }
         const existing = sessions.get(destination);
         if (existing && loadedSessions.has(existing)) {
           terminalLoads.set(destination, "done");
           return;
         }
-        if (terminalLoads.has(destination)) return;
+        const splitId = controller.snapshot().splitId;
+        const focus = `${splitId}:${route.id}:${controller.splitOpening(splitId)}:${destination}`;
+        if (focus !== terminalFocus) {
+          terminalFocus = focus;
+          terminalRetry.delete(destination);
+        }
+        const trigger = `${focus}:${terminalConnection}`;
+        const status = terminalLoads.get(destination);
+        if (status === "pending" || status === "done") return;
+        if (status === "failed" && terminalRetry.get(destination) === trigger) return;
+        terminalRetry.set(destination, trigger);
         terminalLoads.set(destination, "pending");
         void loadConversation(destination)
           .then((loaded) => {
             loadedSessions.add(loaded);
             terminalLoads.set(destination, "done");
+            terminalRetry.delete(destination);
             const current = parseRoute(controller.options.url ?? "/");
             if (
               current.kind === "terminal" &&
@@ -771,6 +806,11 @@ export function createConversationWorkspace(
           });
       };
       const unsubscribeTerminalSession = controller.subscribe(ensureTerminalSession);
+      const unsubscribeTerminalConnection = routing.connection.subscribe(() => {
+        if (!routing.connection.snapshot()) return;
+        terminalConnection++;
+        ensureTerminalSession();
+      });
       ensureTerminalSession();
       const stopFiles = files?.start();
       const stopStock = stock?.start();
@@ -788,6 +828,7 @@ export function createConversationWorkspace(
         unsubscribeApp();
         unsubscribeInbox?.();
         unsubscribeTerminalSession();
+        unsubscribeTerminalConnection();
         stopFiles?.();
         stopStock?.();
         stopSubagents();

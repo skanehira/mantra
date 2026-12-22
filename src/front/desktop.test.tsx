@@ -1130,3 +1130,59 @@ it("分割ウィンドウごとに表示中の候補を集める", async () => {
     { key: "project:p1", splitId: "w2" },
   ]);
 });
+
+it("背景の分割ウィンドウの会話を読み込んでも、操作中の分割ウィンドウのストックの送り先とリカップの記憶を変えない", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000021";
+  const c2 = "00000000000000000000000022";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/" + c1, active: "main" },
+          { id: "w2", url: "/conversations/" + c2, active: "main" },
+        ],
+      },
+    }),
+  );
+  const release = f.pause("/api/conversations/" + c2);
+  await f.open("/conversations/" + c1);
+  const first = await screen.findByRole("region", { name: "会話1" });
+  await waitFor(() => expect(within(first).getByText("一行目", { exact: true })).toBeVisible());
+  const before = sessionStorage.getItem("mantra:recap:" + c1);
+  release();
+  const second = await screen.findByRole("region", { name: "会話2" });
+  await waitFor(() => expect(within(second).getByText("二行目", { exact: true })).toBeVisible());
+  const editor = first.querySelector<HTMLElement>(".cm-content")!;
+  await act(async () => press(editor, "<Space>l"));
+  await screen.findByRole("region", { name: "ストック: 会話1" });
+  expect({
+    recapBefore: before !== null,
+    recap: sessionStorage.getItem("mantra:recap:" + c1),
+    stock: screen.getByRole("region", { name: "ストック: 会話1" }) !== null,
+  }).toEqual({
+    recapBefore: true,
+    recap: before,
+    stock: true,
+  });
+});

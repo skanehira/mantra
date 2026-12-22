@@ -93,7 +93,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
   const improvements = data?.improvements ?? [];
   const lastApply = data?.lastApply ?? null;
   const summary = useMemo(() => improvementsSummary(improvements), [improvements]);
-  const activeMain = controllerSnapshot.active === "main";
+  const activeMain =
+    (splitId === undefined || controllerSnapshot.splitId === splitId) &&
+    controllerSnapshot.active === "main";
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [openThreads, setOpenThreads] = useState<Set<string>>(new Set());
@@ -340,7 +342,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         const improvement = next.improvements.find((entry) => entry.id === id);
         if (!improvement) {
           controller.notify("改善案が見つかりません", "error");
-          controller.replaceViewUrl("/improvements");
+          if (splitId !== undefined && splitId !== controller.snapshot().splitId)
+            controller.replaceViewUrlInSplit(splitId, "/improvements");
+          else controller.replaceViewUrl("/improvements");
           return;
         }
         const first = improvement.items.find(

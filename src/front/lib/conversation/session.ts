@@ -455,6 +455,9 @@ export class ConversationSession {
     return this.store.settleRefresh(current);
   }
   private mainSplitId?: string;
+  get splitId(): string | undefined {
+    return this.mainSplitId;
+  }
   connect(monitor = this.monitor, splitId?: string): () => void {
     this.mainSplitId = splitId ?? this.controller.snapshot().splitId;
     this.viewConnection = Symbol();
@@ -485,7 +488,9 @@ export class ConversationSession {
       this.autoOpenPrompt();
     }
     this.activeMonitor = monitor;
-    const disconnectMonitor = main ? (monitor?.connect() ?? this.registerStop()) : undefined;
+    const disconnectMonitor = main
+      ? (monitor?.connect(this.mainSplitId) ?? this.registerStop(this.mainSplitId))
+      : undefined;
     if (!main) this.bindAction(conversationActions.stop, () => this.stopAgent());
     this.bindAction(
       {
@@ -534,16 +539,19 @@ export class ConversationSession {
     });
     if (main) {
       this.removers.push(
-        this.controller.commands.register({
-          ...conversationCommands.images,
-          run: async (args) => {
-            if (args.join(" ") !== "clear") throw new Error("使い方: :images clear");
-            const prompt = this.controller.snapshot().prompt;
-            if (!prompt?.clearImages)
-              throw new Error("画像を貼れる入力欄を開いてから使ってください");
-            await prompt.clearImages();
+        this.controller.commands.register(
+          {
+            ...conversationCommands.images,
+            run: async (args) => {
+              if (args.join(" ") !== "clear") throw new Error("使い方: :images clear");
+              const prompt = this.controller.snapshot().prompt;
+              if (!prompt?.clearImages)
+                throw new Error("画像を貼れる入力欄を開いてから使ってください");
+              await prompt.clearImages();
+            },
           },
-        }),
+          this.mainSplitId,
+        ),
       );
     }
     this.installQuestionActions();
@@ -608,15 +616,21 @@ export class ConversationSession {
       this.queueEditWatchers.delete(listener);
     };
   }
-  registerStop(): () => void {
-    const unbind = this.controller.actions.register({
-      ...timelineStopAction,
-      run: () => this.stopAgent(),
-    });
-    const unregister = this.controller.commands.register({
-      ...conversationCommands.stop,
-      run: () => this.controller.run("agent.stop"),
-    });
+  registerStop(splitId = this.mainSplitId): () => void {
+    const unbind = this.controller.actions.register(
+      {
+        ...timelineStopAction,
+        run: () => this.stopAgent(),
+      },
+      splitId,
+    );
+    const unregister = this.controller.commands.register(
+      {
+        ...conversationCommands.stop,
+        run: () => this.controller.run("agent.stop"),
+      },
+      splitId,
+    );
     return () => {
       unbind();
       unregister();
@@ -685,7 +699,10 @@ export class ConversationSession {
     confirm?: string,
   ): () => void {
     return this.view === "conversation"
-      ? this.controller.actions.register({ ...info, run, ...(confirm ? { confirm } : {}) })
+      ? this.controller.actions.register(
+          { ...info, run, ...(confirm ? { confirm } : {}) },
+          this.mainSplitId,
+        )
       : this.controller.registerActionInterceptor(info.name, {
           views: [this.view],
           menuTarget: info.menuTarget,
@@ -778,8 +795,8 @@ export class ConversationSession {
     );
   }
   private conversationPromptOpen(): boolean {
-    const prompt = this.controller.snapshot().prompt;
-    return prompt?.scope === this.id && prompt.draftBinding?.kind === "message";
+    const active = this.splitPrompt();
+    return active?.prompt.scope === this.id && active.prompt.draftBinding?.kind === "message";
   }
   private emptyHint(): LineInfo {
     const open = firstKeys(this.controller.entries(), "normal", "prompt.open");

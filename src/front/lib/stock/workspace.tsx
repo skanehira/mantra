@@ -755,6 +755,9 @@ export function createStockWorkspace({
     start,
     jumpQuote,
     enter,
+    remember(scope: Scope) {
+      scopes.set(scope.id, scope);
+    },
     leave,
     forget(id: string) {
       scopes.delete(id);

@@ -151,8 +151,8 @@ export function useFocusWindow(
       name: view === "tree" ? "mantra" : "設定",
       view,
       posKey: options.key,
-      url: controller.options.url ?? "/",
-      entry: controller.options.entry,
+      url: controller.splitUrl(splitId),
+      entry: controller.splitEntry(splitId),
       directFocus: true,
       restorePosition: view === "tree" || controller.options.restoringPosition !== false,
       lines: () => [],
@@ -206,6 +206,7 @@ export function useFocusWindow(
     if (
       wanted &&
       state.active === side &&
+      (splitId === undefined || state.splitId === splitId) &&
       !state.modal &&
       !state.imageModal &&
       !state.confirmation &&
@@ -229,7 +230,8 @@ export function useFocusWindow(
     current.current = id;
     controller.rememberActive(side, splitId);
     controller.positions.setPosition(config.current.key, position());
-    controller.update({ active: side, mode, ...(changed ? { prefix: "", number: "" } : {}) });
+    if (splitId === undefined || controller.snapshot().splitId === splitId)
+      controller.update({ active: side, mode, ...(changed ? { prefix: "", number: "" } : {}) });
     element.scrollIntoView?.({ block: "nearest" });
   }
   return { host, request, onFocus: (event: FocusEvent<HTMLElement>) => recordFocus(event.target) };

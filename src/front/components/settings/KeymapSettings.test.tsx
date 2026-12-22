@@ -12,7 +12,12 @@ import { keyInit, press } from "../../items/item-window.test-support";
 
 afterEach(cleanup);
 
-async function setup(entries: KeymapEntry[] = [], leader = "<Space>", split = false) {
+async function setup(
+  entries: KeymapEntry[] = [],
+  leader = "<Space>",
+  split = false,
+  prepare?: (controller: BufferController) => void,
+) {
   let keymap: KeymapConfig = { version: 1, leader, entries };
   const replace = vi.fn(async (entries: KeymapEntry[], _revision?: string, leader?: string) => {
     keymap = { version: 1, entries, leader };
@@ -70,6 +75,7 @@ async function setup(entries: KeymapEntry[] = [], leader = "<Space>", split = fa
     await controller.openInNewSplit("horizontal", url, "none");
     controller.focusSplit("w1");
   }
+  prepare?.(controller);
   await act(async () => {
     render(
       <Layout
@@ -943,4 +949,56 @@ it("操作中の分割ウィンドウが main のときでも、別の分割ウ�
     split: "w2",
     active: "main",
   });
+});
+
+it("背景の分割ウィンドウのキーの割り当て画面は自分の分割にウィンドウを登録し、操作中の分割の focus と背景の更新で操作中の分割の active と mode を変えない", async () => {
+  const focus = vi.fn();
+  let unregister: () => void = () => {};
+  const { controller, remote } = await setup([], "<Space>", true, (controller) => {
+    unregister = controller.registerWindow(
+      "main",
+      {
+        focus,
+        lines: () => [],
+        position: () => ({ line: 0, column: 0, topLine: 0 }),
+        place() {},
+        view: "other",
+        name: "操作中",
+        posKey: "other",
+        url: "/",
+        scrollCursor() {},
+      },
+      undefined,
+      "w1",
+    );
+  });
+  const settings = document.querySelector<HTMLElement>('[aria-label="設定 / キーの割り当て"]')!;
+  act(() => controller.update({ active: "main", mode: "VISUAL" }));
+  const before = focus.mock.calls.length;
+  act(() => controller.focus("main"));
+  const focused = {
+    calls: focus.mock.calls.length - before,
+    inSettings: settings.contains(document.activeElement),
+  };
+  await remote({ version: 1, entries: [], leader: "<F6>" });
+  const afterUpdate = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+  };
+  act(() => controller.focusWindow("w2", "main"));
+  expect({
+    focused,
+    afterUpdate,
+    afterFocusWindow: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      inSettings: settings.contains(document.activeElement),
+    },
+  }).toEqual({
+    focused: { calls: 1, inSettings: false },
+    afterUpdate: { split: "w1", active: "main", mode: "VISUAL" },
+    afterFocusWindow: { split: "w2", active: "main", inSettings: true },
+  });
+  act(() => unregister());
 });

@@ -105,6 +105,7 @@ async function mount(
     api?: Partial<ImprovementsApi>;
     id?: string;
     background?: boolean;
+    backgroundUrl?: string;
   } = {},
 ) {
   const state: ImprovementsResponse = options.data ?? {
@@ -162,7 +163,7 @@ async function mount(
     await controller.openInNewSplit("vertical", "/improvements", "none");
     const [first, second] = controller.splitWindows.ids();
     backgroundSplit = second;
-    controller.splitWindows.setUrl(second, "/improvements", "e2");
+    controller.splitWindows.setUrl(second, options.backgroundUrl ?? "/improvements", "e2");
     controller.focusSplit(first);
   }
   const registerWindow = vi.spyOn(controller, "registerWindow");
@@ -698,4 +699,55 @@ it("AI が差分を直したときは、直した差分を確かめてもう一�
   expect(
     screen.getByText("直した差分を確かめて、もう一度採用してから反映してください"),
   ).toBeTruthy();
+});
+
+it("背景の分割ウィンドウの改善案で id が見つからないときは、操作中の分割の URL と画面を変えず、背景の分割の URL だけを /improvements に置き換える", async () => {
+  const { controller, replaceViewUrl, backgroundSplit } = await mount({
+    background: true,
+    id: "missing",
+    backgroundUrl: "/improvements/missing",
+  });
+  await waitFor(() => {
+    expect(controller.splitWindows.state(backgroundSplit!)?.url).toBe("/improvements");
+  });
+  expect({
+    focused: controller.snapshot().splitId,
+    focusedUrl: controller.splitWindows.splits().find((split) => split.id !== backgroundSplit)?.url,
+    optionsUrl: controller.options.url,
+    background: {
+      url: controller.splitWindows.state(backgroundSplit!)?.url,
+      entry: controller.splitWindows.state(backgroundSplit!)?.entry,
+    },
+    shell: controller.splitShell().splits.map((split) => split.url),
+    replaceViewUrl: replaceViewUrl.mock.calls.filter(([url]) => url === "/improvements"),
+    notice: controller.snapshot().notice?.message,
+  }).toEqual({
+    focused: "w1",
+    focusedUrl: "/",
+    optionsUrl: "/",
+    background: { url: "/improvements", entry: undefined },
+    shell: ["/", "/improvements"],
+    replaceViewUrl: [],
+    notice: "改善案が見つかりません",
+  });
+});
+
+it("背景の分割ウィンドウの改善案にはカーソルの輪郭を出さず、その分割へフォーカスを移すと出す", async () => {
+  const { controller, backgroundSplit } = await mount({ background: true });
+  const row = () => document.querySelector<HTMLElement>('[data-diff-stop="0"]')!;
+  const before = row().className.includes("outline-accent");
+  act(() => {
+    controller.focusSplit(backgroundSplit!);
+  });
+  expect({
+    before,
+    after: row().className.includes("outline-accent"),
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+  }).toEqual({
+    before: false,
+    after: true,
+    split: "w2",
+    active: "main",
+  });
 });

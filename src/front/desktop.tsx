@@ -576,7 +576,7 @@ function startDesktop(
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
   });
-  const loadScreen: ScreenLoader = async (route) => {
+  const loadScreen: ScreenLoader = async (route, splitId) => {
     if (route.kind === "improvements")
       return loadImprovementsScreen({
         controller,
@@ -629,7 +629,7 @@ function startDesktop(
       loadSettingsScreen(route, controller, settings, formatTime, projectSettings) ??
       loadProjectUsageScreen(route, projectUsage, formatTime) ??
       worktrees.loadScreen(route) ??
-      conversations.loadScreen(route)
+      conversations.loadScreen(route, splitId)
     );
   };
   const statusLine = createStatusLineSource({

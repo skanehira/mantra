@@ -941,7 +941,9 @@ export function ItemWindow({
     }
   });
 
-  const active = snapshot ? snapshot.active === logicalSide : true;
+  const active = snapshot
+    ? (splitId === undefined || snapshot.splitId === splitId) && snapshot.active === logicalSide
+    : true;
   const busy = controller?.busy(logicalSide) ?? false;
   const choices = model.edit?.kind === "choice";
   const selection = model.selection();

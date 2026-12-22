@@ -553,12 +553,17 @@ export function TerminalPage({
       return true;
     };
     const remove = [
-      controller.registerActionInterceptor("prompt.open", { views: [viewName], run: input }),
+      controller.registerActionInterceptor("prompt.open", {
+        views: [viewName],
+        splitId,
+        run: input,
+      }),
       ...(["question", "instruction"] as const).map((kind) =>
         controller.registerActionInterceptor(
           kind === "question" ? "stock.question" : "stock.instruct",
           {
             views: [viewName],
+            splitId,
             async run(context) {
               const normal = normalState.current;
               if (!normal) return true;
@@ -578,7 +583,7 @@ export function TerminalPage({
       ),
     ];
     return () => remove.forEach((stop) => stop());
-  }, [compose, controller, record, remember, rememberMode, status.kind, terminal]);
+  }, [compose, controller, record, remember, rememberMode, splitId, status.kind, terminal]);
 
   const openKey = firstKeys(entries, "normal", "prompt.open");
   const guide =

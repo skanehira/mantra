@@ -318,7 +318,7 @@ export function Board({
       name: frameTitle ?? label,
       url: controller?.splitUrl(splitId) ?? "/",
       opening: opening ?? controller?.splitOpening(splitId),
-      entry: controller?.options.entry,
+      entry: controller?.splitEntry(splitId),
       view: viewName,
       posKey,
       focus: () => {
@@ -357,7 +357,9 @@ export function Board({
       element.scrollTop = bottom - element.clientHeight;
   }, [cursor, model]);
 
-  const active = snapshot ? snapshot.active === SIDE : true;
+  const active = snapshot
+    ? (splitId === undefined || snapshot.splitId === splitId) && snapshot.active === SIDE
+    : true;
   let flat = 0;
   return (
     <div

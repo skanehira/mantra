@@ -3191,6 +3191,58 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
   }
 });
 
+const timelineProgress: ProgressApi = async () => ({
+  conversationId: "c1",
+  activity: null,
+  readError: null,
+  timeline: {
+    defaultTreeId: null,
+    trees: [],
+    tasks: [],
+    history: [],
+    recap: null,
+    reports: [{ at: 1, text: "c1 のタイムライン" }],
+    comments: [],
+    unresolvedComments: [],
+  },
+});
+
+test("会話のファイルの画面で Space t を押すと、その会話のタイムラインが右のウィンドウに出て、開いたまま押し直しても消えない", async () => {
+  const app = mount({}, "/conversations/c1", { progress: timelineProgress });
+  try {
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.navigate("/conversations/c1/file?path=src%2Forder.ts"));
+    await buffer(/src\/order\.ts.*読み取り専用/, "const a");
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    const opened = app.controller.right.current;
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    expect({ opened, again: app.controller.right.current }).toEqual({
+      opened: { view: "timeline", target: "c1" },
+      again: { view: "timeline", target: "c1" },
+    });
+  } finally {
+    app.close();
+  }
+});
+
+test("会話の検索結果の画面で Space t を押すと、右のウィンドウに会話を開くよう案内し、右のウィンドウを消さない", async () => {
+  const app = mount({}, "/conversations/c1", { progress: timelineProgress });
+  try {
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.command(":rg  const  b "));
+    await buffer("ファイルの中身を検索", "src/order.ts:2:  const b = 2;");
+    await act(() => app.controller.run("timeline.open"));
+    await waitFor(() =>
+      expect(screen.getByText("会話を開くと、タイムラインを使えます。")).toBeVisible(),
+    );
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "" });
+  } finally {
+    app.close();
+  }
+});
+
 test("送った指示のファイルの引用の囲みで Enter を押すと、ファイルを開いて引用した行に色を付け、Ctrl+o で囲みの行へ戻る", async () => {
   const quote = {
     kind: "file" as const,
@@ -3369,5 +3421,59 @@ test("（US-093）タイムラインを開いたまま同じ会話のファイ�
     await waitFor(() => expect(status()).toBe("現状  書き出しの正常系が終わった"));
   } finally {
     app.close();
+  }
+});
+
+test("スレッドの会話を開いても、幅 40rem 以上で gf を押すと横のファイルが表示され、同じ positions で作り直しても表示される", async () => {
+  const storage = new Map<string, string>();
+  const threadReply: Event = {
+    ...reply,
+    payload: {
+      text: "スレッドの行です。\n詳しくは (`src/order.ts:2`) です。\n最後の行です。",
+      parent_tool_use_id: null,
+    },
+  };
+  const openThread = async () => {
+    const app = mount({}, "/conversations/c1", { child: "t1", mainWidth: 40, storage });
+    app.record(threadReply, "t1");
+    await buffer("予約", "詳しくは");
+    await act(() => app.controller.navigate("/conversations/t1"));
+    const conversation = await buffer("予約", "スレッドの行です");
+    select(conversation, "詳しくは", "src");
+    key(conversation, "g", "f");
+    const side = await buffer(sideTitle, "const b");
+    return { app, side };
+  };
+  const first = await openThread();
+  try {
+    expect({
+      url: first.app.url(),
+      path: first.side.state.doc.toString().includes("const b"),
+      side: screen.getByRole("region", { name: sideTitle }) !== null,
+      remembered: first.app.controller.positions.sideFile("t1"),
+    }).toEqual({
+      url: "/conversations/t1",
+      path: true,
+      side: true,
+      remembered: { path: "src/order.ts" },
+    });
+  } finally {
+    first.app.close();
+  }
+  const second = await openThread();
+  try {
+    expect({
+      url: second.app.url(),
+      side: screen.getByRole("region", { name: sideTitle }) !== null,
+      active: second.app.controller.snapshot().active,
+      text: second.side.state.doc.toString().includes("const b"),
+    }).toEqual({
+      url: "/conversations/t1",
+      side: true,
+      active: "side",
+      text: true,
+    });
+  } finally {
+    second.app.close();
   }
 });

@@ -48,21 +48,39 @@ export type KeymapPort = {
 );
 export class ActionRegistry {
   private readonly resolveName?: (name: string) => ActionInfo | undefined;
-  constructor(resolveName?: (name: string) => ActionInfo | undefined) {
+  private readonly currentSplit?: () => string | undefined;
+  constructor(
+    resolveName?: (name: string) => ActionInfo | undefined,
+    currentSplit?: () => string | undefined,
+  ) {
     this.resolveName = resolveName;
+    this.currentSplit = currentSplit;
   }
   private actions = new Map<string, ActionDef>();
+  private scoped = new Map<string, Map<string, ActionDef>>();
   private help = new Map<string, ActionInfo>();
   private current: ActionInfo[] = [];
   private listeners = new Set<() => void>();
-  register(action: ActionDef): () => void {
-    this.actions.set(action.name, action);
+  register(action: ActionDef, splitId?: string): () => void {
+    if (splitId === undefined) {
+      this.actions.set(action.name, action);
+      this.emit();
+      return () => {
+        if (this.actions.get(action.name) === action) {
+          this.actions.delete(action.name);
+          this.emit();
+        }
+      };
+    }
+    const own = this.scoped.get(splitId) ?? new Map<string, ActionDef>();
+    own.set(action.name, action);
+    this.scoped.set(splitId, own);
     this.emit();
     return () => {
-      if (this.actions.get(action.name) === action) {
-        this.actions.delete(action.name);
-        this.emit();
-      }
+      if (own.get(action.name) !== action) return;
+      own.delete(action.name);
+      if (own.size === 0) this.scoped.delete(splitId);
+      this.emit();
     };
   }
   declareHelp(actions: readonly ActionInfo[]): () => void {
@@ -76,13 +94,23 @@ export class ActionRegistry {
     };
   }
   describe(name: string): ActionInfo | undefined {
-    return this.help.get(name) ?? this.resolveName?.(name) ?? this.actions.get(name);
+    return this.help.get(name) ?? this.resolveName?.(name) ?? this.get(name);
+  }
+  private effective(): Map<string, ActionDef> {
+    const split = this.currentSplit?.();
+    const own = split === undefined ? undefined : this.scoped.get(split);
+    if (!own?.size) return this.actions;
+    return new Map([...this.actions, ...own]);
   }
   get(name: string): ActionDef | undefined {
-    return this.actions.get(name);
+    const split = this.currentSplit?.();
+    return (
+      (split === undefined ? undefined : this.scoped.get(split)?.get(name)) ??
+      this.actions.get(name)
+    );
   }
   all(): ActionDef[] {
-    return [...this.actions.values()];
+    return [...this.effective().values()];
   }
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -91,9 +119,12 @@ export class ActionRegistry {
     };
   };
   snapshot = (): ActionInfo[] => this.current;
+  refresh(): void {
+    this.emit();
+  }
   private emit(): void {
     const descriptions = new Map(this.help);
-    for (const [name, action] of this.actions)
+    for (const [name, action] of this.effective())
       if (!descriptions.has(name)) descriptions.set(name, action);
     this.current = [...descriptions.values()];
     this.listeners.forEach((listener) => listener());

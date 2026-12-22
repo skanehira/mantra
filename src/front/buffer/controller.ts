@@ -287,13 +287,25 @@ export type TabNotification = {
 type ActionInterceptor = {
   menuTarget?: string;
   views: readonly string[];
+  splitId?: string;
   run(context: ActionContext): boolean | Promise<boolean>;
 };
 type WindowRegistration = { handle: WindowHandle; initialized: boolean };
 export type OuterButton = { open(this: void): void | Promise<void> };
 type OuterMenuRegistration = { view: string; menu: () => OuterMenu<OuterButton> };
 const noOuterMenu: OuterMenu<OuterButton> = { before: [], after: [] };
-type PendingJump = { opening: number; jump: Jump; target?: object; interaction: number };
+type PromptShellHandle = {
+  focus(): void;
+  discard(): void;
+  normal?: Pick<import("./terminal").TerminalNormal, "visual" | "target">;
+};
+type PendingJump = {
+  opening: number;
+  jump: Jump;
+  target?: object;
+  interaction: number;
+  splitId: string;
+};
 type Switching = { started: number; windows: ReadonlyMap<string, WindowRegistration> };
 type KeyWait = { delivered: number };
 
@@ -331,8 +343,8 @@ const imeActions: [string, string, string][] = [
 ];
 
 export class BufferController {
-  readonly actions = new ActionRegistry(describeDynamicAction);
-  readonly commands = new CommandRegistry();
+  readonly actions = new ActionRegistry(describeDynamicAction, () => this.splitWindows?.focused);
+  readonly commands = new CommandRegistry(() => this.splitWindows?.focused);
   readonly positions: PositionStore;
   readonly right: RightWindow;
   readonly jumps: JumpHistory;
@@ -377,7 +389,7 @@ export class BufferController {
     this.numberedLines = undefined;
     this.state = { ...this.state, prefix: "", prefixChoices: [], number: "" };
     this.windows.forEach(({ handle }) => handle.items?.clearPending?.());
-    this.shell?.normal?.target.clearPending?.();
+    this.activeShell()?.normal?.target.clearPending?.();
     this.inputResets.forEach((reset) => reset());
   }
   private keymapListeners = new Set<() => void>();
@@ -413,17 +425,16 @@ export class BufferController {
   private promptOrigin = "main";
   private rightUnavailable = false;
   private promptDraft = "";
-  private shell?: {
-    focus(): void;
-    discard(): void;
-    normal?: Pick<import("./terminal").TerminalNormal, "visual" | "target">;
-  };
-  registerPromptShell(shell: NonNullable<BufferController["shell"]>) {
-    this.shell = shell;
+  private shells = new Map<string, PromptShellHandle>();
+  private activeShell() {
+    return this.shells.get(this.splitWindows.focused);
+  }
+  registerPromptShell(shell: PromptShellHandle, splitId = this.splitWindows.focused) {
+    this.shells.set(splitId, shell);
     return () => {
-      if (this.shell !== shell) return;
-      this.shell = undefined;
-      if (shell.normal) {
+      if (this.shells.get(splitId) !== shell) return;
+      this.shells.delete(splitId);
+      if (shell.normal && splitId === this.splitWindows.focused) {
         this.itemSearch = null;
         this.update({ command: null, number: "", prefix: "" });
       }
@@ -879,9 +890,15 @@ export class BufferController {
     );
     return entry?.to && "action" in entry.to ? entry.to.action : undefined;
   }
+  private interceptorMatches(interceptor: ActionInterceptor, view: string): boolean {
+    return (
+      interceptor.views.includes(view) &&
+      (interceptor.splitId === undefined || interceptor.splitId === this.splitWindows.focused)
+    );
+  }
   private menuTarget(name: string, view: string): string | undefined {
     const interceptor = [...(this.interceptors.get(name) ?? [])].find((item) =>
-      item.views.includes(view),
+      this.interceptorMatches(item, view),
     );
     if (interceptor) return interceptor.menuTarget;
     const action = this.actions.get(name);
@@ -1016,7 +1033,8 @@ export class BufferController {
       if (entry.context !== context || entry.to === null || !entry.keys.startsWith(keys))
         return false;
       if ("keys" in entry.to) return true;
-      if (this.shell?.normal && (context === "normal" || context === "visual")) return false;
+      if (this.activeShell()?.normal && (context === "normal" || context === "visual"))
+        return false;
       const kinds = lines(entry);
       if (kinds && (lineKind === undefined || !kinds.includes(lineKind))) return false;
       return this.canRun(entry.to.action, view, prompt);
@@ -1134,8 +1152,8 @@ export class BufferController {
   private windowKey(side: string, splitId = this.splitWindows.focused): string {
     return side === "main" || side === SIDE_FILE ? `${splitId}:${side}` : side;
   }
-  private window(side: string): WindowHandle | undefined {
-    return this.windows.get(this.windowKey(side))?.handle;
+  private window(side: string, splitId = this.splitWindows.focused): WindowHandle | undefined {
+    return this.windows.get(this.windowKey(side, splitId))?.handle;
   }
   splitPromptsFor(splitId: string): SplitPromptState | null {
     return this.splitWindows.state(splitId)?.prompt ?? null;
@@ -1194,7 +1212,7 @@ export class BufferController {
     initialize?.();
     if (stored) handle.place(stored, { restore: true });
     registration.initialized = true;
-    if (current) this.restoreWindow(side);
+    if (current) this.restoreWindow(side, ownSplit ?? this.splitWindows.focused);
     if (current && this.state.active === side && this.windowCanTakeFocus()) this.focus(side);
     else if (
       current &&
@@ -1218,14 +1236,10 @@ export class BufferController {
     this.window(side)?.flush?.();
   }
   windowChanged(side: string, handle: WindowHandle, splitId?: string): void {
-    if (this.windows.get(this.windowKey(side, splitId))?.handle !== handle) return;
-    if (
-      (side === "main" || side === SIDE_FILE) &&
-      (splitId ?? this.splitWindows.focused) !== this.splitWindows.focused
-    )
-      return;
-    this.restoreWindow(side);
-    this.queueDelivery();
+    const id = splitId ?? this.splitWindows.focused;
+    if (this.windows.get(this.windowKey(side, id))?.handle !== handle) return;
+    this.restoreWindow(side, id);
+    if (id === this.splitWindows.focused) this.queueDelivery();
   }
   private activePromptCallback<T>(map: Map<string, T>): T | undefined {
     return map.get(this.splitWindows.focused);
@@ -1304,7 +1318,8 @@ export class BufferController {
     this.update({ active }, false);
   }
   focus(side: string, insert = false): void {
-    if (this.shell) return this.shell.focus();
+    const shell = this.activeShell();
+    if (shell) return shell.focus();
     if (side === "prompt") {
       if (!this.state.prompt) return;
       this.leavePromptImages();
@@ -1371,7 +1386,7 @@ export class BufferController {
     else this.right.restore({ current: null, stack: [] });
     this.rightClosed = this.right.current === null;
     const resolved = this.resolveSplitActive(memory?.active ?? target.active);
-    const active = forcedSide ?? resolved;
+    const active = forcedSide ?? (this.shells.has(id) ? "prompt" : resolved);
     const prompt = target.prompt;
     this.promptDraft = prompt?.draft ?? "";
     this.promptOrigin = prompt?.origin ?? "main";
@@ -1389,6 +1404,12 @@ export class BufferController {
       false,
     );
     this.focusDom(active);
+    const pending = this.restoration;
+    if (pending && pending.splitId === id) this.restoreWindow(pending.jump.window, id, true);
+  }
+  private refreshSplitScoped(): void {
+    this.actions.refresh();
+    this.commands.refresh();
   }
   private focusDom(active: string): void {
     if (
@@ -1400,6 +1421,11 @@ export class BufferController {
     )
       return;
     if (active === "prompt") {
+      const shell = this.activeShell();
+      if (shell) {
+        shell.focus();
+        return;
+      }
       if (this.state.prompt) this.activePromptCallback(this.promptFocuses)?.(false);
       return;
     }
@@ -1418,6 +1444,7 @@ export class BufferController {
     this.splitRevisionValue++;
     this.shellVersion++;
     this.loadSplitRuntime(id, forcedSide);
+    this.refreshSplitScoped();
     const target = this.splitWindows.current();
     if (forcedSide) this.writeScreen({ active: this.storedActiveFrom(forcedSide) }, id);
     if (replaceAddress) {
@@ -1472,16 +1499,18 @@ export class BufferController {
       false,
     );
     this.persistSplits();
+    this.refreshSplitScoped();
     const result = this.options.navigate?.(url, entry);
     if (result) await result;
   }
   private closeSplitPrompt(splitId: string, restoreFocus = true): void {
     const prompt = this.splitWindows.state(splitId)?.prompt;
-    if (!prompt) return;
     if (splitId === this.splitWindows.focused) {
       this.closePrompt(undefined, undefined, restoreFocus);
       return;
     }
+    this.shells.get(splitId)?.discard();
+    if (!prompt) return;
     this.promptFlushes.get(splitId)?.();
     this.splitWindows.closePrompt(splitId);
     prompt.spec.close(prompt.draft);
@@ -1494,11 +1523,13 @@ export class BufferController {
     this.closeSplitPrompt(target, false);
     const jumps = this.positions.jumps().filter((jump) => jump.splitId !== target);
     this.positions.setJumps(jumps);
+    if (this.restoration?.splitId === target) this.restoration = null;
     const closed = this.splitWindows.close(target);
     if (!closed) return false;
     this.splitRevisionValue++;
     this.shellVersion++;
     this.loadSplitRuntime(closed.nextFocus);
+    this.refreshSplitScoped();
     const next = this.splitWindows.current();
     this.options.replaceViewUrl?.(next.url, next.entry, next.id);
     this.persistSplits();
@@ -1525,7 +1556,7 @@ export class BufferController {
     return this.splitWindows.neighbor(this.splitWindows.focused, direction);
   }
   private enterPromptImages(): void {
-    if (this.shell) return;
+    if (this.activeShell()) return;
     const images = this.state.prompt?.pastedImages ?? [];
     if (!images.length) return;
     this.update({ promptImage: images[images.length - 1].id, mode: "IMAGE", prefix: "" });
@@ -1820,7 +1851,9 @@ export class BufferController {
     const action = this.actions.get(name);
     return (
       (!prompt &&
-        [...(this.interceptors.get(name) ?? [])].some((entry) => entry.views.includes(view))) ||
+        [...(this.interceptors.get(name) ?? [])].some((entry) =>
+          this.interceptorMatches(entry, view),
+        )) ||
       (action !== undefined &&
         (!prompt || action.fromPrompt === true || name === "cmdline") &&
         (!action.views || action.views.includes(view)))
@@ -1861,7 +1894,11 @@ export class BufferController {
     await this.perform(async () => {
       if (!fromPrompt && interceptors)
         for (const interceptor of interceptors)
-          if (interceptor.views.includes(context.view) && (await interceptor.run(context))) return;
+          if (
+            this.interceptorMatches(interceptor, context.view) &&
+            (await interceptor.run(context))
+          )
+            return;
       if (!action || (action.views && !action.views.includes(context.view))) return;
       if (action.confirm) this.confirm(action.confirm, context, () => action.run(context));
       else await action.run(context);
@@ -2161,7 +2198,7 @@ export class BufferController {
     return handled;
   }
   private searchTarget(side: string) {
-    return side === "prompt" ? this.shell?.normal?.target : this.window(side)?.items;
+    return side === "prompt" ? this.activeShell()?.normal?.target : this.window(side)?.items;
   }
   openItemSearch(side: string, direction: 1 | -1): void {
     this.startCommand(direction === 1 ? "/" : "?");
@@ -2296,7 +2333,7 @@ export class BufferController {
     const item = this.currentItemSearch();
     this.itemSearch = null;
     item?.owner?.endSearch();
-    const visual = this.shell?.normal?.visual;
+    const visual = this.activeShell()?.normal?.visual;
     this.update({
       command: null,
       mode: visual === "line" ? "VISUAL LINE" : visual ? "VISUAL" : "NORMAL",
@@ -2477,8 +2514,8 @@ export class BufferController {
     );
     return result;
   }
-  hasPromptShell(): boolean {
-    return this.shell !== undefined;
+  hasPromptShell(splitId = this.splitWindows.focused): boolean {
+    return this.shells.has(splitId);
   }
   syncPromptSource(
     previous: string,
@@ -2489,7 +2526,7 @@ export class BufferController {
     if (previous === next || this.promptText(splitId) === next) return;
     if (!preserve && this.promptText(splitId) === previous)
       this.replacePromptText(next, false, splitId);
-    else if (splitId === this.splitWindows.focused) this.shell?.discard();
+    else if (splitId === this.splitWindows.focused) this.activeShell()?.discard();
   }
   refreshFinishText(splitId = this.splitWindows.focused): boolean {
     const prompt =
@@ -2505,7 +2542,7 @@ export class BufferController {
   }
   replacePromptText(text: string, cursorToEnd = false, splitId = this.splitWindows.focused): void {
     if (splitId === this.splitWindows.focused) {
-      if (this.promptDraft !== text) this.shell?.discard();
+      if (this.promptDraft !== text) this.activeShell()?.discard();
       this.promptDraft = text;
     }
     this.splitWindows.setPromptDraft(splitId, text);
@@ -2519,13 +2556,14 @@ export class BufferController {
     if (splitId !== this.splitWindows.focused) {
       const prompt = this.splitWindows.state(splitId)?.prompt;
       if (!prompt) return;
+      this.shells.get(splitId)?.discard();
       this.splitWindows.setPromptSpec(splitId, { ...prompt.spec, ...patch });
       this.splitWindows.setPromptDraft(splitId, text);
       this.promptUpdates.get(splitId)?.(text, true);
       this.update({});
       return;
     }
-    this.shell?.discard();
+    this.activeShell()?.discard();
     if (!this.state.prompt) return;
     if (this.state.promptImage !== null) this.focus("prompt");
     this.update({ prompt: { ...this.state.prompt, ...patch } });
@@ -2548,11 +2586,27 @@ export class BufferController {
       if (this.promptLabels.get(splitId) === changed) this.promptLabels.delete(splitId);
     };
   }
+  private shellInvalidated(prompt: PromptSpec, patch: Partial<PromptSpec>): boolean {
+    const target = prompt.shell?.target;
+    return (
+      ("shell" in patch &&
+        (patch.shell?.target.projectId !== target?.projectId ||
+          patch.shell?.target.conversationId !== target?.conversationId ||
+          patch.shell?.target.worktreeId !== target?.worktreeId)) ||
+      ("draftBinding" in patch &&
+        (patch.draftBinding?.kind !== prompt.draftBinding?.kind ||
+          (patch.draftBinding?.kind === "queue" &&
+            prompt.draftBinding?.kind === "queue" &&
+            patch.draftBinding.itemId !== prompt.draftBinding.itemId))) ||
+      ("scope" in patch && patch.scope !== prompt.scope)
+    );
+  }
   patchPrompt(patch: Partial<PromptSpec>, splitId = this.splitWindows.focused): void {
     if (splitId !== this.splitWindows.focused) {
       const stored = this.splitWindows.state(splitId)?.prompt;
       if (!stored) return;
       const spec = stored.spec;
+      if (this.shellInvalidated(spec, patch)) this.shells.get(splitId)?.discard();
       if (patch.label !== undefined && patch.label !== spec.label)
         this.promptLabels.get(splitId)?.();
       const selected = stored.image;
@@ -2568,21 +2622,7 @@ export class BufferController {
     }
     const prompt = this.state.prompt;
     if (!prompt) return;
-    const target = prompt.shell?.target;
-    if (
-      this.shell &&
-      (("shell" in patch &&
-        (patch.shell?.target.projectId !== target?.projectId ||
-          patch.shell?.target.conversationId !== target?.conversationId ||
-          patch.shell?.target.worktreeId !== target?.worktreeId)) ||
-        ("draftBinding" in patch &&
-          (patch.draftBinding?.kind !== prompt.draftBinding?.kind ||
-            (patch.draftBinding?.kind === "queue" &&
-              prompt.draftBinding?.kind === "queue" &&
-              patch.draftBinding.itemId !== prompt.draftBinding.itemId))) ||
-        ("scope" in patch && patch.scope !== prompt.scope))
-    )
-      this.shell.discard();
+    if (this.shellInvalidated(prompt, patch)) this.activeShell()?.discard();
     if (patch.label !== undefined && patch.label !== prompt.label)
       this.activePromptCallback(this.promptLabels)?.();
     const selected = this.state.promptImage;
@@ -2609,7 +2649,11 @@ export class BufferController {
     if (splitId === this.splitWindows.focused && this.state.prompt?.registration) this.update({});
   }
   openPrompt(spec: PromptSpec, origin?: string, splitId = this.splitWindows.focused): void {
-    if (this.shell) return this.shell.focus();
+    const shell = this.shells.get(splitId);
+    if (shell) {
+      if (splitId === this.splitWindows.focused) shell.focus();
+      return;
+    }
     if (spec.registration) this.dismissConfirmation();
     if (splitId === this.splitWindows.focused) {
       this.flushPrompt();
@@ -2662,7 +2706,7 @@ export class BufferController {
       this.closeSplitPrompt(splitId, restoreFocus);
       return;
     }
-    this.shell?.discard();
+    this.activeShell()?.discard();
     const spec = this.state.prompt;
     if (!spec) return;
     const before = this.promptDraft;
@@ -2675,7 +2719,7 @@ export class BufferController {
     this.restoreInputFocus(origin?.side ?? this.promptOrigin);
   }
   async submitPrompt(text: string, interrupt = false): Promise<boolean> {
-    if (this.shell) return false;
+    if (this.activeShell()) return false;
     const spec = this.state.prompt;
     const promptId = this.state.promptId;
     if (!spec) return false;
@@ -2698,7 +2742,7 @@ export class BufferController {
     }
   }
   async movePrompt(direction: "prev" | "next", text = this.promptDraft): Promise<void> {
-    if (this.shell) return;
+    if (this.activeShell()) return;
     try {
       await this.state.prompt?.[direction]?.(text);
     } catch (error) {
@@ -2879,7 +2923,7 @@ export class BufferController {
     };
   }
   beginNavigation(): void {
-    this.shell?.discard();
+    this.activeShell()?.discard();
     if (this.heldOrigin) this.discardHeldKeys();
     this.leaving.forEach((listener) => listener());
   }
@@ -3007,6 +3051,16 @@ export class BufferController {
     }
     this.options.replaceViewUrl?.(url, this.options.entry);
   }
+  replaceViewUrlInSplit(splitId: string, url: string): void {
+    if (splitId === this.splitWindows.focused) {
+      this.replaceViewUrl(url);
+      return;
+    }
+    this.splitWindows.setUrl(splitId, url);
+    this.persistSplits();
+    this.shellVersion++;
+    this.update({});
+  }
   pushJump(side: string, line: number, record?: { seq: number }): void {
     const handle = this.window(side);
     if (handle?.temporary) return;
@@ -3042,24 +3096,30 @@ export class BufferController {
       line: 0,
     });
   }
-  private pendingJump(jump: Jump): PendingJump | null {
+  private pendingJump(jump: Jump, splitId = this.splitWindows.focused): PendingJump | null {
     if (this.closedTree(jump.window)) return null;
-    const handle = jump.window === "main" ? undefined : this.window(jump.window);
+    const handle = jump.window === "main" ? undefined : this.window(jump.window, splitId);
     return {
       opening: this.opening,
       jump,
       target: handle?.identity ?? handle,
       interaction: this.interaction,
+      splitId,
     };
   }
   private cancelWindowRestoration(side: string): void {
     if (this.restoration?.jump.window === side) this.restoration = null;
   }
-  private restoreWindow(side: string): void {
-    if (this.deferRestore) return;
+  private restoreWindow(
+    side: string,
+    splitId = this.splitWindows.focused,
+    keepFocus = false,
+  ): void {
+    const focused = splitId === this.splitWindows.focused;
+    if (focused && this.deferRestore) return;
     const pending = this.restoration;
-    const registration = this.windows.get(this.windowKey(side));
-    if (!pending || !registration) return;
+    const registration = this.windows.get(this.windowKey(side, splitId));
+    if (!pending || !registration || pending.splitId !== splitId) return;
     const { handle, initialized } = registration;
     const { jump, opening, target } = pending;
     if (
@@ -3074,9 +3134,11 @@ export class BufferController {
         : jump.url !== handle.url || jump.entry !== handle.entry)
     )
       return;
-    const preserveFocus = pending.interaction !== this.interaction && this.held.length === 0;
+    const preserveFocus =
+      keepFocus || !focused || (pending.interaction !== this.interaction && this.held.length === 0);
     if (handle.ready?.() === false) {
       if (
+        focused &&
         side === "tree" &&
         !preserveFocus &&
         this.held.length === 0 &&
@@ -3094,7 +3156,7 @@ export class BufferController {
         const opened = this.openRecordLine(side, jump.seq, jump.seqLine);
         if (opened instanceof Promise) {
           void opened.then((resolved) => {
-            if (resolved !== null) this.place(side, resolved, 0);
+            if (resolved !== null) handle.place({ line: resolved, column: 0, topLine: resolved });
           });
           bySeq = findSeqLine(handle.lines(), jump.seq, jump.seqLine);
         } else bySeq = opened;
@@ -3295,9 +3357,10 @@ export class BufferController {
       {
         open: (url, jump) => {
           discarded = this.closedTree(jump.window);
-          this.changeScreen(url, jump.entry, true, jump);
+          const changed = this.changeScreen(url, jump.entry, true, jump);
           opening = this.opening;
           pending = this.restoration;
+          if (!changed) return;
           return this.settlePending(
             jump.entry === undefined
               ? this.options.navigate?.(url)

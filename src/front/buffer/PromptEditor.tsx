@@ -587,17 +587,25 @@ export function PromptEditor({
       refreshCompletion();
     };
     cm.on("vim-mode-change", syncMode);
+    const splitPrompt = () => {
+      if (splitId === controller.splitWindows.focused) {
+        const { prompt, promptId } = controller.snapshot();
+        return { prompt, promptId };
+      }
+      const stored = controller.splitWindows.state(splitId)?.prompt;
+      return { prompt: stored?.spec ?? null, promptId: stored?.promptId ?? -1 };
+    };
     const startShell = () => {
-      const { prompt, promptId } = controller.snapshot();
+      const { prompt, promptId } = splitPrompt();
       const port = controller.options.promptShell;
       if (!port || !prompt?.shell || running) return;
-      if (controller.refreshFinishText() && !emptyLine(view.state)) return;
+      if (controller.refreshFinishText(splitId) && !emptyLine(view.state)) return;
       const { doc, selection } = view.state;
       const body = doc.toString();
       const from = selection.main.head;
       const current = () =>
-        !destroyed && controller.snapshot().promptId === promptId && view.state.doc === doc
-          ? controller.snapshot().prompt
+        !destroyed && splitPrompt().promptId === promptId && view.state.doc === doc
+          ? splitPrompt().prompt
           : null;
       showCompletion(null);
       setStatus("");
@@ -605,6 +613,7 @@ export function PromptEditor({
         controller,
         port,
         spec: prompt.shell,
+        splitId,
         before: body.slice(0, Math.max(0, from - 1)),
         after: body.slice(from + 1),
         changed: () => refresh((value) => value + 1),
@@ -628,7 +637,11 @@ export function PromptEditor({
           if (destroyed) return;
           setShell(null);
           if (!current()) return;
-          if (controller.snapshot().active === "prompt") controller.update({ mode: "INSERT" });
+          if (
+            splitId === controller.splitWindows.focused &&
+            controller.snapshot().active === "prompt"
+          )
+            controller.update({ mode: "INSERT" });
           if (!focus) return;
           if (host.current) host.current.hidden = false;
           if (insert !== undefined) {

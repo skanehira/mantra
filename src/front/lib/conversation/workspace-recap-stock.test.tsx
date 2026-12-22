@@ -7,6 +7,7 @@ import { BufferController } from "../../buffer/controller";
 import { PositionStore } from "../../buffer/position-store";
 import { cursorText, itemTexts, itemWindow } from "../../items/item-window.test-support";
 import { createNavigation } from "../../shell/navigation";
+import { parseRoute } from "../routes";
 import type { RealtimeSocket } from "../realtime";
 import { createRecapApi } from "../recap/api";
 import type { StockApi } from "../stock/api";
@@ -334,5 +335,87 @@ it("背景の分割ウィンドウの画面を読み込んでも、操作中の�
     background: "ready",
     recap: remembered,
     stock: { view: "stock-list", target: "c" },
+  });
+});
+
+it("再読み込み相当の 2 分割で背景の会話にフォーカスすると、ストックの一覧とスレッドの一覧と引用が使える", async () => {
+  const positions = new PositionStore();
+  positions.setWindowLayout({
+    layout: {
+      kind: "split",
+      direction: "horizontal",
+      children: [
+        { kind: "leaf", id: "w1" },
+        { kind: "leaf", id: "w2" },
+      ],
+    },
+    focused: "w1",
+    splits: [
+      { id: "w1", url: "/conversations/c", active: "main" },
+      { id: "w2", url: "/conversations/c2", active: "main" },
+    ],
+  });
+  const navigation = createNavigation(parseRoute("/conversations/c"), () => {});
+  const controller = new BufferController({
+    url: "/conversations/c",
+    positions,
+    navigate: navigation.navigate,
+    replaceViewUrl: (url) => navigation.navigate(url),
+  });
+  const realtime = socket();
+  const workspace = createConversationWorkspace(
+    api,
+    controller,
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    () => realtime,
+    {
+      stock: stockApi,
+      recap: {
+        api: {
+          ...createRecapApi(async () => new Response(null, { status: 404 })),
+          read: async () => {},
+        },
+        storage: tabStorage(),
+      },
+    },
+  );
+  stops.push(workspace.start());
+  realtime.onopen?.();
+  render(
+    <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+      <App
+        controller={controller}
+        navigation={navigation}
+        loadScreen={workspace.loadScreen}
+        renderRight={workspace.renderRight}
+        connection={workspace.connection}
+      />
+    </SWRConfig>,
+  );
+  await screen.findByRole("region", { name: "見積" });
+  await waitFor(() =>
+    expect(controller.windowLines("main").map((line) => line.text)).toContain("調べました"),
+  );
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  await waitFor(() =>
+    expect(controller.windowLines("main").map((line) => line.text)).toContain("別の会話"),
+  );
+  await act(() => controller.run("stock.list", controller.context("main")));
+  const stockList = controller.right.current;
+  await act(() => controller.run("thread.list", controller.context("main")));
+  const threadList = controller.right.current;
+  const line = controller.windowLines("main").findIndex((entry) => entry.text.includes("別の会話"));
+  await act(() => controller.run("stock.question", { ...controller.context("main"), line }));
+  const prompt = controller.snapshot().prompt;
+  expect({
+    stockList,
+    threadList,
+    prompt: prompt && { label: prompt.label, target: prompt.target, quote: prompt.quote },
+  }).toEqual({
+    stockList: { view: "stock-list", target: "c2" },
+    threadList: { view: "stock-thread-list", target: "c2" },
+    prompt: { label: "質問", target: "見積", quote: ["別の会話"] },
   });
 });

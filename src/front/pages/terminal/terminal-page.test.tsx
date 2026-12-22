@@ -18,7 +18,9 @@ import type { ConversationApi } from "../../lib/conversation/types";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import type { TerminalOutputFrame } from "../../../shared/api/terminal";
+import type { ProgressResponse } from "../../../shared/progress/schema";
 import { insertOutput } from "../../buffer/prompt-shell.test-support";
+import { itemTexts } from "../../items/item-window.test-support";
 import { Layout } from "../../buffer/Layout";
 import { projectFileTreeView } from "../../buffer/right-window";
 import { Frame } from "../../buffer/Frame";
@@ -1381,10 +1383,19 @@ function conversationWorkspace(
   destinationFor: (id: string) => string | null,
   initialUrl = "/conversations/c1",
   beforeStart?: (controller: BufferController) => void,
+  timeline?: (id: string) => NonNullable<ProgressResponse["timeline"]>,
 ) {
   const controller = new BufferController({ url: initialUrl });
-  const fetcher = vi.fn<typeof fetch>(async (input) => {
+  const sent: { id: string; body: string }[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/messages") && init?.method === "POST") {
+      sent.push({
+        id: url.split("/").at(-2)!,
+        body: typeof init.body === "string" ? init.body : "",
+      });
+      return Response.json({ result: "delivered", queueItem: null });
+    }
     if (url.includes("/events"))
       return Response.json({
         events: [
@@ -1447,7 +1458,7 @@ function conversationWorkspace(
           conversationId: target.id,
           activity: null,
           readError: null,
-          timeline: {
+          timeline: timeline?.(target.id) ?? {
             defaultTreeId: null,
             trees: [],
             tasks: [],
@@ -1464,7 +1475,7 @@ function conversationWorkspace(
     },
   );
   beforeStart?.(controller);
-  return { controller, workspace, stop: workspace.start() };
+  return { controller, workspace, sent, stop: workspace.start() };
 }
 
 it("タイムラインを右のウィンドウに開いた会話で :new terminal を実行すると、新しい分割ウィンドウにターミナルが開き、右のウィンドウのタイムラインは閉じずにそのまま出て、フォーカスを移しても出たままになる", async () => {
@@ -1499,6 +1510,115 @@ it("タイムラインを右のウィンドウに開いた会話で :new termina
     });
     await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
     expect(controller.right.current).toEqual({ view: "timeline", target: "c1" });
+  } finally {
+    rendered.unmount();
+    stop();
+  }
+});
+
+it("会話 c1 のタイムラインを右に出したまま :new terminal で w2 を開くと、w2 にフォーカスして timeline.next / timeline.continue / timeline.task が効き、w1 を閉じた後も w2 で効く", async () => {
+  const tree = (id: string, title: string) => ({
+    id,
+    title,
+    status: "pending" as const,
+    completed: 0,
+    startedAt: null,
+    parts: { pending: 1, in_progress: 0, blocked: 0, completed: 0 },
+    leaves: { pending: 1, in_progress: 0, blocked: 0, completed: 0, total: 1 },
+  });
+  const task = (id: string, title: string) => ({
+    id,
+    parent: null,
+    title,
+    status: "pending" as const,
+    completed: 0,
+    weight: 1,
+    units: "0 / 1",
+    firstInProgressAt: null,
+    lastCompletedAt: null,
+  });
+  const { controller, workspace, sent, stop } = conversationWorkspace(
+    (id) => (id === "t1" ? "c1" : null),
+    "/conversations/c1",
+    undefined,
+    (id) => ({
+      defaultTreeId: "A",
+      trees: [tree("A", "木 A"), tree("B", "木 B")],
+      tasks: [task("A", "木 A"), task("B", "木 B")],
+      history: [],
+      recap: null,
+      reports: [{ at: 1, text: `${id} のタイムライン` }],
+      comments: [],
+      unresolvedComments: [],
+    }),
+  );
+  const rendered = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => <div>{id}</div>}
+      renderRight={(view) => workspace.renderRight(view)}
+    />,
+  );
+  try {
+    await act(async () => {
+      await workspace.loadScreen({ kind: "conversation", id: "c1" }, "w1");
+    });
+    await act(async () => {
+      controller.openRight({ view: "timeline", target: "c1" });
+      controller.focus("main");
+      await controller.openInNewSplit("vertical", "/terminals/t1", "terminal");
+    });
+    const [w1, w2] = controller.splitWindows.ids();
+    const pane = () =>
+      within(screen.getByRole("region", { name: "タイムライン" })).getByRole("listbox");
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    await waitFor(() => expect(itemTexts(pane())).toContain("タスク名  1 / 2  木 A"));
+
+    await act(() =>
+      controller.run("timeline.next", { window: "right", view: "timeline", line: 0 }),
+    );
+    await waitFor(() => expect(itemTexts(pane())).toContain("タスク名  2 / 2  木 B"));
+    await act(() =>
+      controller.run("timeline.continue", { window: "right", view: "timeline", line: 0 }),
+    );
+    const taskLine = controller.windowLines("right").findIndex((line) => line.id === "B");
+    act(() => controller.place("right", taskLine, 0));
+    await act(() => controller.run("timeline.task", controller.context("right")));
+    const opened = {
+      split: controller.snapshot().splitId,
+      right: controller.right.current,
+      sent: sent.map(({ id, body }) => [id, (JSON.parse(body) as { text: string }).text]),
+    };
+
+    act(() => {
+      controller.focusSplit(w1);
+    });
+    act(() => {
+      controller.closeSplitWindow();
+    });
+    act(() => controller.focus("right"));
+    await act(() => controller.run("view.prev"));
+    await waitFor(() => expect(itemTexts(pane())).toContain("タスク名  2 / 2  木 B"));
+    await act(() =>
+      controller.run("timeline.prev", { window: "right", view: "timeline", line: 0 }),
+    );
+    await waitFor(() => expect(itemTexts(pane())).toContain("タスク名  1 / 2  木 A"));
+    expect({
+      opened,
+      closed: {
+        split: controller.snapshot().splitId,
+        ids: controller.splitWindows.ids(),
+        w2,
+      },
+    }).toEqual({
+      opened: {
+        split: w2,
+        right: { view: "timeline-task", target: "c1" },
+        sent: [["c1", "タイムラインのタスクツリー「木 B」の作業を続けてください。"]],
+      },
+      closed: { split: w2, ids: [w2], w2 },
+    });
   } finally {
     rendered.unmount();
     stop();
@@ -1731,6 +1851,7 @@ function terminalRightWorkspace(
     positions?: PositionStore;
     url?: string;
     destination?: (id: string) => string | null;
+    failFirst?: string;
   } = {},
 ) {
   const controller = new BufferController({
@@ -1829,10 +1950,23 @@ function terminalRightWorkspace(
     pendingPermission: null,
     backgroundWait: null,
   });
+  let failures = options.failFirst ? 1 : 0;
   const fetcher = vi.fn<typeof fetch>(async (input) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/background-tasks/"))
       return Response.json({ output: "ok", total_bytes: 2, truncated: false });
+    if (
+      failures > 0 &&
+      options.failFirst &&
+      url.includes(`/conversations/${options.failFirst}`) &&
+      !url.includes("/events")
+    ) {
+      failures -= 1;
+      return Response.json(
+        { error: { code: "unavailable", message: "一時的な失敗" } },
+        { status: 503 },
+      );
+    }
     if (url.includes("/conversations/t1/events"))
       return Response.json({
         events: [
@@ -1904,7 +2038,7 @@ function terminalRightWorkspace(
       terminalDestination: options.destination ?? ((id) => (id === "t1" ? "c1" : null)),
     },
   );
-  return { controller, workspace, stop: workspace.start() };
+  return { controller, workspace, fetcher, stop: workspace.start() };
 }
 
 it("会話もターミナルも開いていない画面で Space t を押すと、右のウィンドウに会話を開くよう案内する", async () => {
@@ -2135,3 +2269,234 @@ it("再読み込みで背景の分割ウィンドウにファイルの画面を�
     stop();
   }
 });
+
+it("2 つのターミナル分割が両方 Normal モードのとき、操作中のターミナルの i と Space q / Space c は操作中のターミナルだけを変え、背景のターミナルと分割の URL を変えない", async () => {
+  const controller = new BufferController({ url: "/terminals/t1" });
+  await controller.openInNewSplit("vertical", "/terminals/t2", "terminal");
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  const makeRecord = (id: string, conversationId: string): TerminalRecord => ({
+    opened: { id, cwd: "/test", label: `worktree: ${id}`, conversationId, reused: false },
+    input: { projectId: "p", worktreeId: "w", conversationId, cols: 120, rows: 40 },
+    projectName: "demo",
+  });
+  const makePort = () => {
+    const send = vi.fn();
+    const handlers: ((event: KeyboardEvent) => boolean)[] = [];
+    const surfaceCalls: string[] = [];
+    const createSurface = vi.fn((host: HTMLDivElement, _input: (text: string) => void) => ({
+      focus: () => host.focus(),
+      blur: () => {},
+      fit: () => ({ cols: 20, rows: 4 }),
+      resize: () => {},
+      write: (_text: string, done: () => void) => done(),
+      reset: () => {},
+      scrollToBottom: () => {},
+      rows: () => ({
+        length: 1,
+        at: () => ({ wrapped: false, cells: [{ char: "a", width: 1 }] }),
+      }),
+      cursor: () => ({ row: 0, col: 0 }),
+      viewport: () => ({ top: 0, height: 1 }),
+      cols: () => 20,
+      alternate: () => false,
+      scrollToLine: () => {},
+      select: () => {},
+      selectLines: () => {},
+      clearSelection: () => {},
+      mouseReporting: () => false,
+      selectionRange: () => undefined,
+      onSelectionChange: () => () => {},
+      onChange: () => () => {},
+      marker: () => ({ line: () => 0, disposed: () => false, dispose: () => {} }),
+      setNormal: (on: boolean) => surfaceCalls.push(on ? "normal" : "input"),
+      geometry: () => ({ left: 0, top: 0, width: 8, height: 16 }),
+      onKey: (handler: (event: KeyboardEvent) => boolean) => {
+        handlers.push(handler);
+      },
+      observe: () => () => {},
+      dispose: vi.fn(),
+    }));
+    const connect = vi.fn(() => ({ send, close: vi.fn() }));
+    return {
+      port: {
+        connect,
+        createSurface,
+        exists: vi.fn(async () => true),
+        restart: vi.fn(async () => makeRecord("t1", "c1")),
+      },
+      handlers,
+      surfaceCalls,
+      send,
+    };
+  };
+  const first = makePort();
+  const second = makePort();
+  type Compose = Parameters<typeof TerminalPage>[0]["compose"];
+  const compose1 = vi.fn<Compose>(async () => undefined);
+  const compose2 = vi.fn<Compose>(async () => undefined);
+  const remember = vi.fn();
+  const rememberMode = vi.fn();
+  const record1 = makeRecord("t1", "c1");
+  const record2 = makeRecord("t2", "c2");
+  const page = (
+    port: ReturnType<typeof makePort>["port"],
+    record: TerminalRecord,
+    compose: typeof compose1,
+  ) => (
+    <TerminalPage
+      initial={record}
+      controller={controller}
+      terminal={port}
+      remember={remember}
+      initialMode="input"
+      rememberMode={rememberMode}
+      compose={compose}
+    />
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? page(first.port, record1, compose1) : page(second.port, record2, compose2)
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const split = (id: string) => document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+  const enterNormal = async (port: ReturnType<typeof makePort>, splitId: string) => {
+    act(() => {
+      controller.focusSplit(splitId);
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await act(async () => {
+      port.handlers[0]!(new KeyboardEvent("keydown", { key: "]", ctrlKey: true }));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+  };
+  await enterNormal(first, "w1");
+  await enterNormal(second, "w2");
+  const normalBefore = {
+    split: controller.snapshot().splitId,
+    w1: split("w1").querySelector("[data-terminal-cursor]") !== null,
+    w2: split("w2").querySelector("[data-terminal-cursor]") !== null,
+  };
+  const keys = within(split("w2")).getByLabelText("ターミナルの出力");
+  const press = async (...list: KeyboardEventInit[]) =>
+    act(async () => {
+      for (const init of list) fireEvent.keyDown(keys, init);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+  await press({ key: " " }, { key: "q" });
+  await press({ key: " " }, { key: "c" });
+  const afterStock = {
+    compose1: compose1.mock.calls.length,
+    compose2: compose2.mock.calls.map(([kind, , record]) => [kind, record.opened.id]),
+    urls: controller.splitWindows.splits().map((item) => item.url),
+    split: controller.snapshot().splitId,
+  };
+  await press({ key: "i" });
+  expect({
+    normalBefore,
+    afterStock,
+    afterInput: {
+      w1: split("w1").querySelector("[data-terminal-cursor]") !== null,
+      w2: split("w2").querySelector("[data-terminal-cursor]") !== null,
+      urls: controller.splitWindows.splits().map((item) => item.url),
+      split: controller.snapshot().splitId,
+      surface2: second.surfaceCalls,
+    },
+  }).toEqual({
+    normalBefore: { split: "w2", w1: true, w2: true },
+    afterStock: {
+      compose1: 0,
+      compose2: [
+        ["question", "t2"],
+        ["instruction", "t2"],
+      ],
+      urls: ["/terminals/t1", "/terminals/t2"],
+      split: "w2",
+    },
+    afterInput: {
+      w1: true,
+      w2: false,
+      urls: ["/terminals/t1", "/terminals/t2"],
+      split: "w2",
+      surface2: ["normal", "input"],
+    },
+  });
+});
+
+it.each([
+  {
+    name: "サブエージェントの一覧",
+    view: { view: "subagents", target: "c1", parent: "c1" },
+    region: "サブエージェント: 会話 c1",
+    text: "期限を調べる",
+  },
+  {
+    name: "コマンドの一覧",
+    view: { view: "commands", target: "c1", parent: "c1" },
+    region: "コマンド: 会話 c1",
+    text: "vp test --run",
+  },
+  {
+    name: "ファイルツリー",
+    view: { view: "file-tree", target: "c1" },
+    region: "ファイル",
+    text: "README.md",
+  },
+])(
+  "ターミナルの分割ウィンドウの送り先の会話の読み込みが 1 回失敗しても、フォーカスを移し直すと読み込み直して $name が中身を出す",
+  async ({ view, region, text }) => {
+    const { controller, workspace, fetcher, stop } = terminalRightWorkspace({
+      url: "/terminals/t1",
+      failFirst: "c1",
+    });
+    controller.openRight(view);
+    const rendered = render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <Layout
+          controller={controller}
+          main={null}
+          renderSplit={(id) => <div>{id}</div>}
+          renderRight={(next) => workspace.renderRight(next)}
+        />
+      </SWRConfig>,
+    );
+    const c1Loads = () =>
+      fetcher.mock.calls.filter(([input]) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        return url.endsWith("/conversations/c1");
+      }).length;
+    try {
+      await waitFor(() => expect(c1Loads()).toBe(1));
+      await act(async () => {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      });
+      await act(async () => {
+        await controller.openInNewSplit("vertical", "/", "none");
+      });
+      act(() => {
+        controller.focusSplit("w1");
+      });
+      const panel = await screen.findByRole("region", { name: region });
+      await waitFor(() => expect(within(panel).getByText(text)).toBeVisible());
+      expect({
+        right: controller.right.current,
+        split: controller.snapshot().splitId,
+        loads: c1Loads(),
+      }).toEqual({ right: view, split: "w1", loads: 2 });
+    } finally {
+      rendered.unmount();
+      stop();
+    }
+  },
+);

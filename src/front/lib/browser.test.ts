@@ -1140,3 +1140,75 @@ it("所属外の画面へ移ろうとして一覧に置き換えられても、�
     window.sessionStorage.clear();
   }
 });
+
+it("Ctrl+o で別の分割ウィンドウに同じ URL の画面が開いていれば、フォーカスを移して行を戻し、画面を替えず履歴も積まない", async () => {
+  const place = vi.fn();
+  const focus = vi.fn();
+  const handle = { ...fakeWindow("main", "/conversations/c1", focus), place };
+  const app = boot("/conversations/c1", {
+    window: {
+      layout: {
+        kind: "split",
+        direction: "horizontal",
+        children: [
+          { kind: "leaf", id: "w1" },
+          { kind: "leaf", id: "w2" },
+        ],
+      },
+      focused: "w2",
+      splits: [
+        { id: "w1", url: "/", active: "main" },
+        { id: "w2", url: "/conversations/c1", active: "main" },
+      ],
+    },
+  });
+  const unregister = app.controller.registerWindow("main", handle, undefined, "w1");
+  app.controller.jumps.push({
+    url: "/conversations/c1",
+    window: "main",
+    line: 2,
+    splitId: "w2",
+  });
+  await app.controller.navigate("/conversations/c2");
+  app.controller.focusSplit("w1");
+  await app.controller.navigate("/conversations/c1");
+  app.controller.focusSplit("w2");
+  const push = vi.spyOn(window.history, "pushState");
+  const before = {
+    path: window.location.pathname,
+    depth: window.history.state?.mantraDepth,
+    length: window.history.length,
+  };
+  await app.controller.jumpBack();
+  expect({
+    before,
+    after: {
+      path: window.location.pathname,
+      depth: window.history.state?.mantraDepth,
+      length: window.history.length,
+      state: window.history.state,
+    },
+    push: push.mock.calls.length,
+    focused: app.controller.snapshot().splitId,
+    active: app.controller.snapshot().active,
+    urls: app.controller.splitWindows.splits().map((split) => split.url),
+    place: place.mock.calls,
+    focusedHandle: focus.mock.calls.length > 0,
+  }).toEqual({
+    before: { path: "/conversations/c2", depth: 2, length: window.history.length },
+    after: {
+      path: "/conversations/c1",
+      depth: 2,
+      length: window.history.length,
+      state: { mantraDepth: 2, splitId: "w1" },
+    },
+    push: 0,
+    focused: "w1",
+    active: "main",
+    urls: ["/conversations/c1", "/conversations/c2"],
+    place: [[{ line: 2, column: 0, topLine: 2 }, { preserveFocus: false }]],
+    focusedHandle: true,
+  });
+  unregister();
+  app.close();
+});
