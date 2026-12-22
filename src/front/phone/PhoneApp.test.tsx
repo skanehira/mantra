@@ -268,6 +268,73 @@ it("画像のビューアで読み込めない画像は、画像の代わりに�
   expect(within(viewer).getByText("画像が見つかりません").textContent).toBe("画像が見つかりません");
 });
 
+it("（US-081）Markdown の画像をビューアに出すと、画像の下に説明文を出し、次の画像に替えると説明文も替わり、説明文の無い画像では出さず、スクロールの位置を先頭に戻す", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    assistantText(
+      1,
+      "![最初の画面](https://a.test/1.png)\n![次の画面](https://a.test/2.png)\n![](https://a.test/3.png)",
+    ),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1");
+  const { services } = appServices("/conversations/c1", { navigation }, fixture);
+  await openPhone(services);
+
+  fireEvent.click(await screen.findByRole("button", { name: "最初の画面" }));
+  const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+  const area = viewer.querySelector("[data-viewer-area]")!;
+  const nextButton = within(viewer).getByRole("button", { name: "次の画像" });
+  const first = within(viewer).getByText("最初の画面", { exact: true });
+  const opened = {
+    imgAlt: within(viewer).getByRole("img", { name: "画像 1 / 3" }).getAttribute("alt"),
+    description: first.textContent,
+    below: (area.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    beforeButtons:
+      (first.compareDocumentPosition(nextButton) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  };
+  first.scrollTop = 40;
+  fireEvent.click(nextButton);
+  const second = within(viewer).getByText("次の画面", { exact: true });
+  const switched = {
+    imgAlt: within(viewer).getByRole("img", { name: "画像 2 / 3" }).getAttribute("alt"),
+    description: second.textContent,
+    scrollTop: second.scrollTop,
+  };
+  fireEvent.click(within(viewer).getByRole("button", { name: "次の画像" }));
+  const third = {
+    imgAlt: within(viewer).getByRole("img", { name: "画像 3 / 3" }).getAttribute("alt"),
+    text: viewer.textContent,
+  };
+
+  expect({ opened, switched, third }).toEqual({
+    opened: {
+      imgAlt: "画像 1 / 3",
+      description: "最初の画面",
+      below: true,
+      beforeButtons: true,
+    },
+    switched: { imgAlt: "画像 2 / 3", description: "次の画面", scrollTop: 0 },
+    third: { imgAlt: "画像 3 / 3", text: "画像 3 / 3閉じる" },
+  });
+});
+
+it("（US-081）Markdown の画像をビューアで読み込めないときも説明文を出す", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    assistantText(1, "![壊れた画面](https://a.test/gone.png)"),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1");
+  const { services } = appServices("/conversations/c1", { navigation }, fixture);
+  await openPhone(services);
+
+  fireEvent.click(await screen.findByRole("button", { name: "壊れた画面" }));
+  const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+  fireEvent.error(viewer.querySelector("img")!);
+
+  expect({
+    missing: within(viewer).getByText("画像が見つかりません").textContent,
+    description: within(viewer).getByText("壊れた画面", { exact: true }).textContent,
+  }).toEqual({ missing: "画像が見つかりません", description: "壊れた画面" });
+});
+
 it("画像のビューアで 2 本の指で広げてから画面の向きを変えると、拡大を 1 倍に戻す", async () => {
   let current = "portrait";
   const listeners = new Set<() => void>();

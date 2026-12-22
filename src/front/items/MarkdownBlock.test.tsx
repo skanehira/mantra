@@ -216,6 +216,8 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
         `/api/local-images?path=${encodeURIComponent("/tmp/cell.png")}`,
       ],
       0,
+      undefined,
+      ["後", "表"],
     );
 
     act(() => {
@@ -227,6 +229,8 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
         `/api/local-images?path=${encodeURIComponent("/tmp/cell.png")}`,
       ],
       1,
+      undefined,
+      ["後", "表"],
     );
   });
 

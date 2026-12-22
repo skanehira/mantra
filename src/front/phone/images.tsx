@@ -252,6 +252,8 @@ export function ImageViewer({
     apply(gesture);
   };
   const image = images[view.index];
+  const name = `${what} ${view.index + 1} / ${images.length}`;
+  const description = diagram ? undefined : image.description;
   const many = images.length > 1;
   const size = natural?.url === image.url ? natural.size : null;
   const fit =
@@ -265,9 +267,7 @@ export function ImageViewer({
       className="fixed inset-0 z-10 flex flex-col bg-black text-surface select-none"
     >
       <div className="flex h-12 shrink-0 items-center justify-between px-3">
-        <h2 className="font-mono text-[14px]">
-          {what} {view.index + 1} / {images.length}
-        </h2>
+        <h2 className="font-mono text-[14px]">{name}</h2>
         <button
           type="button"
           className="button-content h-11 min-w-11 px-2 text-[15px] font-bold"
@@ -294,7 +294,7 @@ export function ImageViewer({
             key={view.index}
             ref={picture}
             src={image.url}
-            alt={image.alt}
+            alt={name}
             draggable={false}
             {...referrer(image.url)}
             className={
@@ -315,6 +315,15 @@ export function ImageViewer({
           />
         )}
       </div>
+      {description === undefined ? null : (
+        <p
+          key={view.index}
+          className="shrink-0 overflow-x-hidden overflow-y-auto px-3 py-2 text-center text-[14px] text-surface [overflow-wrap:anywhere]"
+          style={{ maxHeight: "calc(var(--phone-height, 100dvh) * 0.3)" }}
+        >
+          {description}
+        </p>
+      )}
       {many ? (
         <div className="flex h-14 shrink-0 items-center justify-between px-3">
           <button

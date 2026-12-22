@@ -39,7 +39,7 @@ import { shownColumnWidth } from "./column-width";
 import { FieldRow } from "./FieldRow";
 import { ItemModel, type ItemSource } from "./item-model";
 import { DiagramRenderer, MarkdownBlock, type MarkdownImages } from "./MarkdownBlock";
-import { findImages, type ImageBase } from "../lib/files/markdown-images";
+import { findImages, imageDescription, type ImageBase } from "../lib/files/markdown-images";
 import { diagramsInSource } from "../lib/files/markdown-mermaid";
 import { highlighted, partMarker } from "./highlighted";
 import { menuRun } from "../buffer/menu";
@@ -229,7 +229,12 @@ type RowProps = {
   windowHeight: number;
   imageFailed: (url: string) => boolean;
   markImageFailed: (url: string) => void;
-  onOpenImages: (urls: string[], index: number, kind?: "diagram") => void;
+  onOpenImages: (
+    urls: string[],
+    index: number,
+    kind?: "diagram",
+    descriptions?: (string | undefined)[],
+  ) => void;
   onPick: (index: number) => void;
   onOpen: (index: number) => void;
   onHover: (key: string) => void;
@@ -808,8 +813,12 @@ export function ItemWindow({
       if (canPlace(model.lines, picked))
         controller?.openFromPointer(logicalSide, picked, undefined, splitId);
     },
-    openImages: (urls: string[], index: number, kind?: "diagram") =>
-      controller?.openImageModal(urls, index, kind),
+    openImages: (
+      urls: string[],
+      index: number,
+      kind?: "diagram",
+      descriptions?: (string | undefined)[],
+    ) => controller?.openImageModal(urls, index, kind, descriptions),
     hover: (key: string) => setHovered(key),
     leave: (key: string) => setHovered((current) => (current === key ? null : current)),
   }));
@@ -846,10 +855,18 @@ export function ItemWindow({
       markdownImages: () => {
         const source = cursorMarkdown(model);
         if (source === null) return null;
-        const urls = findImages(source, baseRef.current).flatMap(({ url }) =>
-          url !== null && !failedImages.current.has(url) ? [url] : [],
+        const images = findImages(source, baseRef.current).flatMap((image) =>
+          image.url !== null && !failedImages.current.has(image.url)
+            ? [{ url: image.url, alt: image.alt }]
+            : [],
         );
-        return urls.length > 0 ? { urls, index: 0 } : null;
+        return images.length > 0
+          ? {
+              urls: images.map(({ url }) => url),
+              index: 0,
+              descriptions: images.map(({ alt }) => imageDescription(alt)),
+            }
+          : null;
       },
       markdownDiagrams: () => {
         const source = cursorMarkdown(model);

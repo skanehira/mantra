@@ -2343,7 +2343,7 @@ describe("会話の画面", () => {
     const previous = controller.snapshot().imageModal?.index;
     key(view, "L");
     expect({ entered, previous, next: controller.snapshot().imageModal?.index }).toEqual({
-      entered: { urls, index: 2 },
+      entered: { urls, index: 2, descriptions: ["前", "表", "後"] },
       previous: 1,
       next: 2,
     });
@@ -2360,7 +2360,11 @@ describe("会話の画面", () => {
     act(() => {
       fireEvent.doubleClick(cellImage());
     });
-    expect(controller.snapshot().imageModal).toEqual({ urls, index: 1 });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls,
+      index: 1,
+      descriptions: ["前", "表", "後"],
+    });
     act(() => controller.closeImageModal());
     act(() => {
       fireEvent.click(cellImage());
@@ -2380,7 +2384,11 @@ describe("会話の画面", () => {
     act(() => {
       fireEvent.doubleClick(frame("前"));
     });
-    expect(controller.snapshot().imageModal).toEqual({ urls, index: 0 });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls,
+      index: 0,
+      descriptions: ["前", "表", "後"],
+    });
     act(() => controller.closeImageModal());
 
     act(() => {
@@ -2391,7 +2399,7 @@ describe("会話の画面", () => {
     await openLine(lineOf("変更後").text);
     expect({ failedLine, after: controller.snapshot().imageModal }).toEqual({
       failedLine: null,
-      after: { urls: urls.slice(1), index: 1 },
+      after: { urls: urls.slice(1), index: 1, descriptions: ["表", "後"] },
     });
   });
   it("（US-047）発言の画像の並びにもあなたの帯を付けて並びの下で角を丸め、ツールの結果の画像の並びには付けない", async () => {
