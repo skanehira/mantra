@@ -5,12 +5,16 @@ import type { ActionContext } from "../../buffer/keymap/registry";
 export type CardActions = {
   closeConversation: (id: string, title: string, projectId: string) => void;
   deleteConversation: (id: string) => Promise<void>;
+  mergeConversation?: (id: string, title: string, projectId: string) => void;
 };
 
-function findCard(data: InboxResponse | null, key: string | undefined): InboxCard | undefined {
+function findCard(
+  data: InboxResponse | null,
+  key: string | undefined,
+): { card: InboxCard; column: string } | undefined {
   for (const column of data?.columns ?? []) {
     const card = column.cards.find((value) => value.key === key);
-    if (card) return card;
+    if (card) return { card, column: column.name };
   }
   return undefined;
 }
@@ -33,8 +37,9 @@ export function registerCardActions(
     controller.registerActionInterceptor("item.delete", {
       views: [view],
       run(context) {
-        const card = current(context);
-        if (!card) return true;
+        const found = current(context);
+        if (!found) return true;
+        const { card } = found;
         const title = card.title;
         if (card.closedAt !== null)
           controller.confirm(
@@ -46,6 +51,16 @@ export function registerCardActions(
             },
           );
         else actions.closeConversation(card.id, title, card.project.id);
+        return true;
+      },
+    }),
+    controller.registerActionInterceptor("board.merge", {
+      views: [view],
+      run(context) {
+        const found = current(context);
+        if (!found) return true;
+        if (found.column === "merge")
+          actions.mergeConversation?.(found.card.id, found.card.title, found.card.project.id);
         return true;
       },
     }),

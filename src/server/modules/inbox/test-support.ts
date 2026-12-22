@@ -170,6 +170,7 @@ export const emptyBoard = {
   reply: [],
   design: [],
   implement: [],
+  merge: [],
   pr: [],
   pending: [],
   done: [],

@@ -93,13 +93,14 @@ const columnOf = (board: InboxResponse, name: string) =>
   board.columns.find((column) => column.name === name);
 
 describe("ボードの組み立て", () => {
-  it("（US-002）一覧のボードは 7 つのカラムを左から決まった順で返す", async () => {
+  it("（US-002）一覧のボードは 8 つのカラムを左から決まった順で返す", async () => {
     const board = await buildInbox({ projects: [project({})] }, deps, { allClosed: false });
     expect(board.columns.map(({ name }) => name)).toEqual([
       "urgent",
       "reply",
       "design",
       "implement",
+      "merge",
       "pr",
       "pending",
       "done",
@@ -433,6 +434,7 @@ describe("ボードの組み立て", () => {
       ["reply", []],
       ["design", [["conversation:working-design", "working", null, "設計"]]],
       ["implement", []],
+      ["merge", []],
       ["pr", []],
       ["pending", []],
       [

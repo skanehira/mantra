@@ -86,8 +86,16 @@ export type QueuedInstruction = {
   createdAt: number;
   stockItemId?: string;
   deliveryContext?: QueueDeliveryContext;
+  origin?: "child_merged";
 };
 export type AcceptedInstruction = Omit<QueuedInstruction, "position" | "stockItemId">;
+export type CreatedConversationStatus = {
+  id: string;
+  title: string;
+  stage: string;
+  runState: string;
+  closed: boolean;
+};
 export type SendResult =
   | { result: "delivered"; seq: number }
   | { result: "queued"; queuedId: string };
@@ -229,6 +237,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
   firstInstruction(id: string, seq: number): string | null;
   initialImplementationRequest(id: string): { seq: number; text: string } | null;
   relatedConversationIds(id: string): string[];
+  createdConversations(sourceId: string): CreatedConversationStatus[];
   replaceTitle(id: string, from: string, to: string): boolean;
   renameTitle(id: string, title: string, editedAt: number): void;
   conversationStage(
@@ -244,6 +253,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
   writeDraft(id: string, draft: ConversationDraft): void;
   queue(id: string): QueuedInstruction[];
   enqueue(instruction: QueuedInstruction): void;
+  dequeueOne(id: string, queuedId: string): void;
   recordStockDelivery(id: string, stocks: readonly string[], seq: number): void;
   dequeue(id: string, deliveredSeq?: number): void;
   duplicate(id: string, clientId: string, since: number): SendResult | null;

@@ -183,6 +183,19 @@ export const conversationStageEvents = sqliteTable(
   (table) => [primaryKey({ columns: [table.conversationId, table.seq] })],
 );
 
+export const conversationMergeApprovals = sqliteTable("conversation_merge_approvals", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  worktreeId: text("worktree_id").notNull(),
+  branch: text("branch").notNull(),
+  commit: text("commit").notNull(),
+  issues: text("issues", { mode: "json" }).$type<number[]>().notNull(),
+  createdAt: integer("created_at").notNull(),
+  mergedAt: integer("merged_at"),
+  mergeCommit: text("merge_commit"),
+});
+
 export const designCompletions = sqliteTable(
   "design_completions",
   {
@@ -521,6 +534,7 @@ export const queuedInstructions = sqliteTable(
     stockItemId: text("stock_item_id"),
     deliveryContext: text("delivery_context", { mode: "json" }).$type<QueueDeliveryContext>(),
     clientId: text("client_id"),
+    origin: text("origin").$type<"child_merged">(),
     createdAt: integer("created_at").notNull(),
     timelineAnchors: text("timeline_anchors", { mode: "json" }).$type<TimelineAnchor[]>(),
     timelineComments: text("timeline_comments", { mode: "json" }).$type<

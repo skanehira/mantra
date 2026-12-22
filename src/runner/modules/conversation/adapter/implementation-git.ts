@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import type { GitRunner } from "../../../../server/modules/workspace/adapter/git-cli";
 import { createWorktreeGit } from "../../../../server/modules/workspace/adapter/git-cli";
+import { createWorktreeChanges } from "./worktree-changes";
 import type { ImplementationGit } from "../usecase/start-implementation";
 
 type Failure = { message: string };
@@ -17,6 +18,7 @@ function gitMessage(stderr: string, stdout: string, fallback: string): string {
 
 export function createImplementationGit(runner: GitRunner): ImplementationGit {
   const port = createWorktreeGit(runner);
+  const uncommittedChanges = createWorktreeChanges(runner);
   const run = async (cwd: string, args: string[]) => {
     try {
       return await runner.run(args, { cwd });
@@ -68,15 +70,11 @@ export function createImplementationGit(runner: GitRunner): ImplementationGit {
       const result = await port.deleteBranch(cwd, branch, tip);
       return result.isErr() ? err(failure(result.error.message)) : ok(undefined);
     },
-    async status(project, tree: GitTree) {
-      const result = await port.status(
-        { id: project.id, path: project.path, defaultBranch: project.defaultBranch },
-        tree,
-        [],
-      );
+    async status(_project, tree: GitTree) {
+      const result = await uncommittedChanges(tree.path);
       return result.isErr()
-        ? err(failure(result.error.message))
-        : ok({ uncommittedCount: result.value.uncommittedCount });
+        ? err(failure(result.error))
+        : ok({ uncommittedCount: result.value.length });
     },
     async resolveCommit(cwd, ref) {
       const result = await run(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);

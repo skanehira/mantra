@@ -1,15 +1,17 @@
 import { z } from "zod";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
   conversationCreations,
+  conversationMergeApprovals,
   conversations,
   designCompletions,
   notifications,
   projects,
   settings,
   stockItems,
+  worktrees,
 } from "../../../../shared/db/schema";
 import { releaseReservationKey, retiredUsageTimerKey } from "../../../../shared/ipc";
 import type { SearchResult } from "../../../../shared/lifecycle";
@@ -158,6 +160,16 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       database()
         .sqlite.prepare("DELETE FROM settings WHERE key=? AND json_extract(value,'$.closedAt')=?")
         .run(pendingWithdrawalKey(id), at);
+    },
+    mergedApprovalCommits(cwd) {
+      const rows = database()
+        .db.select({ commit: conversationMergeApprovals.commit })
+        .from(conversationMergeApprovals)
+        .innerJoin(conversations, eq(conversations.id, conversationMergeApprovals.conversationId))
+        .innerJoin(worktrees, eq(worktrees.id, conversations.worktreeId))
+        .where(and(eq(worktrees.path, cwd), isNotNull(conversationMergeApprovals.mergedAt)))
+        .all();
+      return [...new Set(rows.map((row) => row.commit))];
     },
     relatedConversationIds(ids) {
       if (ids.length === 0) return [];

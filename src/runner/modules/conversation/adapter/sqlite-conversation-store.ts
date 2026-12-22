@@ -18,7 +18,12 @@ import {
   backgroundWaitSchema,
   type BackgroundWait,
 } from "../../../../shared/activity/background-wait";
-import type { ConversationStage } from "../../../../shared/activity/stage";
+import {
+  decideConversationStage,
+  type ConversationStage,
+  type ConversationStageEventStage,
+  type StagePullRequest,
+} from "../../../../shared/activity/stage";
 import { queuedStockIds, queueDeliveryContextSchema } from "../../../../shared/conversation/api";
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
@@ -88,6 +93,7 @@ import type {
   AcceptedInstruction,
   Conversation,
   ConversationStore,
+  CreatedConversationStatus,
   ConversationTimelineReader,
   ConversationWorkspace,
   QueuedInstruction,
@@ -1189,6 +1195,72 @@ export class SqliteConversationStore implements ConversationStore {
       .all(id, id) as { id: string }[];
     return [...new Set([...rows, ...created].map((row) => row.id))];
   }
+  createdConversations(sourceId: string): CreatedConversationStatus[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT c.id AS id, COALESCE(c.title, '') AS title, c.kind AS kind,
+                c.stage AS stage, c.stage_changed_at AS stageChangedAt,
+                c.stage_manual AS stageManual, c.closed_at AS closedAt,
+                c.run_state AS runState
+         FROM conversation_creations cc
+         JOIN conversations c ON c.id = cc.target_id
+         JOIN conversations s ON s.id = cc.source_id
+         WHERE cc.source_id = ? AND cc.completed_at IS NOT NULL
+           AND cc.target_id IS NOT NULL AND c.project_id = s.project_id
+         ORDER BY cc.completed_at, cc.rowid`,
+      )
+      .all(sourceId) as {
+      id: string;
+      title: string;
+      kind: string;
+      stage: ConversationStage | null;
+      stageChangedAt: number | null;
+      stageManual: number;
+      closedAt: number | null;
+      runState: string;
+    }[];
+    return rows.map((row) => {
+      const pullRequests: StagePullRequest[] = (
+        this.sqlite
+          .prepare(
+            "SELECT state, merged_at AS mergedAt FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url",
+          )
+          .all(row.id) as { state: string | null; mergedAt: number | null }[]
+      ).map((pr) => ({
+        number: 0,
+        state: pr.state,
+        isDraft: false,
+        reviewDecision: "",
+        reviewRequested: false,
+        checks: null,
+        mergedAt: pr.mergedAt,
+        fetchError: "",
+      }));
+      const stageEvents = this.sqlite
+        .prepare(
+          "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
+        )
+        .all(row.id) as { stage: ConversationStageEventStage; at: number }[];
+      const decided = decideConversationStage({
+        conversation: {
+          kind: row.kind,
+          stage: row.stage,
+          stageChangedAt: row.stageChangedAt,
+          closedAt: row.closedAt,
+          stageManual: row.stageManual === 1,
+        },
+        pullRequests,
+        stageEvents,
+      });
+      return {
+        id: row.id,
+        title: row.title,
+        stage: decided.stage,
+        runState: row.runState,
+        closed: row.closedAt !== null,
+      };
+    });
+  }
   replaceTitle(id: string, from: string, to: string): boolean {
     return (
       this.sqlite
@@ -1483,7 +1555,7 @@ export class SqliteConversationStore implements ConversationStore {
   queue(id: string): QueuedInstruction[] {
     const rows = this.sqlite
       .prepare(
-        "SELECT id, conversation_id AS conversationId, text, images, position, client_id AS clientId, created_at AS createdAt, timeline_comments AS timelineComments, timeline_anchors AS timelineAnchors, stock_item_id AS stockItemId, delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id = ? ORDER BY position, rowid",
+        "SELECT id, conversation_id AS conversationId, text, images, position, client_id AS clientId, created_at AS createdAt, timeline_comments AS timelineComments, timeline_anchors AS timelineAnchors, stock_item_id AS stockItemId, delivery_context AS deliveryContext, origin FROM queued_instructions WHERE conversation_id = ? ORDER BY position, rowid",
       )
       .all(id) as (Omit<
       QueuedInstruction,
@@ -1494,9 +1566,10 @@ export class SqliteConversationStore implements ConversationStore {
       timelineAnchors: string | null;
       stockItemId: string | null;
       deliveryContext: string | null;
+      origin: "child_merged" | null;
     })[];
     return rows.map(
-      ({ timelineComments, timelineAnchors, stockItemId, deliveryContext, ...r }) => ({
+      ({ timelineComments, timelineAnchors, stockItemId, deliveryContext, origin, ...r }) => ({
         ...r,
         ...(timelineAnchors === null
           ? {}
@@ -1507,6 +1580,7 @@ export class SqliteConversationStore implements ConversationStore {
           : {
               deliveryContext: queueDeliveryContextSchema.parse(JSON.parse(deliveryContext)),
             }),
+        ...(origin === null ? {} : { origin }),
         images: JSON.parse(r.images) as string[],
         ...(timelineComments === null
           ? {}
@@ -1521,7 +1595,7 @@ export class SqliteConversationStore implements ConversationStore {
   enqueue(q: QueuedInstruction): void {
     this.sqlite
       .prepare(
-        "INSERT INTO queued_instructions (id, conversation_id, text, images, position, client_id, created_at, timeline_comments, stock_item_id, timeline_anchors, delivery_context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO queued_instructions (id, conversation_id, text, images, position, client_id, created_at, timeline_comments, stock_item_id, timeline_anchors, delivery_context, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         q.id,
@@ -1537,7 +1611,13 @@ export class SqliteConversationStore implements ConversationStore {
         q.stockItemId ?? null,
         q.timelineAnchors ? JSON.stringify(q.timelineAnchors) : null,
         q.deliveryContext ? JSON.stringify(q.deliveryContext) : null,
+        q.origin ?? null,
       );
+  }
+  dequeueOne(id: string, queuedId: string): void {
+    this.sqlite
+      .prepare("DELETE FROM queued_instructions WHERE conversation_id = ? AND id = ?")
+      .run(id, queuedId);
   }
   recordStockDelivery(id: string, stocks: readonly string[], seq: number): void {
     if (!stocks.length) return;
@@ -1553,7 +1633,11 @@ export class SqliteConversationStore implements ConversationStore {
         this.queue(id).flatMap((item) => [...queuedStockIds(item)]),
         deliveredSeq,
       );
-    this.sqlite.prepare("DELETE FROM queued_instructions WHERE conversation_id = ?").run(id);
+    this.sqlite
+      .prepare(
+        "DELETE FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin <> 'child_merged')",
+      )
+      .run(id);
   }
   duplicate(id: string, clientId: string, since: number): SendResult | null {
     for (const queued of this.queue(id)) {

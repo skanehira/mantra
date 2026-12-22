@@ -42,6 +42,7 @@ const homeColumns: ColumnName[] = [
   "reply",
   "design",
   "implement",
+  "merge",
   "pr",
   "pending",
   "done",

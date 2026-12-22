@@ -168,4 +168,24 @@ describe("実装の起点とファイルを読む Git のアダプタ", () => {
     const result = await createImplementationGit(git).isAncestor("/repo", rev, sha);
     expect(result._unsafeUnwrapErr()).toEqual({ message: "fatal: Not a valid commit name" });
   });
+
+  it("status は --no-optional-locks と --untracked-files=all で未コミットの変更をファイル単位に数える", async () => {
+    const git = new ScriptedGit([
+      {
+        match: /^--no-optional-locks status --porcelain=v1 -z --untracked-files=all$/,
+        stdout: "?? newdir/a.txt\0?? newdir/b.txt\0",
+      },
+    ]);
+    const result = await createImplementationGit(git).status(
+      { id: "p", path: "/repo", defaultBranch: "main" },
+      { path: "/repo/wt", branch: "feature", head: sha, locked: null },
+    );
+    expect({ result: result._unsafeUnwrap(), cwd: git.calls[0]?.cwd }).toEqual({
+      result: { uncommittedCount: 2 },
+      cwd: "/repo/wt",
+    });
+    expect(git.calls.map(({ args }) => args)).toEqual([
+      ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    ]);
+  });
 });

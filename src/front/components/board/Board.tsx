@@ -259,6 +259,16 @@ export function registerBoardActions(controller: BufferController, views: string
       run: (context) => move(context, next),
     }),
   );
+  removers.push(
+    controller.actions.register({
+      name: "board.merge",
+      label: "マージ承認の会話をマージする",
+      group: "そのほか",
+      where: "一覧とプロジェクトのボード",
+      views,
+      run: () => {},
+    }),
+  );
   return () => removers.forEach((remove) => remove());
 }
 

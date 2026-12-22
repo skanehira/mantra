@@ -40,6 +40,7 @@ export const columnNames = [
   "reply",
   "design",
   "implement",
+  "merge",
   "pr",
   "pending",
   "done",

@@ -1,0 +1,770 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { startRunnerApp } from "../../../app";
+import { createApp } from "../../../../server/app";
+import { incomingWith } from "../../../../server/modules/identity/test-support";
+import { createInboxRepository } from "../../../../server/modules/inbox/adapter/inbox-repository";
+import { inboxResponseSchema } from "../../../../shared/inbox/schema";
+import {
+  createTempHome,
+  openMigratedDatabase,
+  removeTempHome,
+} from "../../../../shared/db/test-helpers";
+import { testEnvironment } from "../../../../test/directories";
+import { ScriptedAgent } from "./scripted-agent";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+  }).trim();
+}
+
+function commit(cwd: string, message: string, files: Record<string, string>): string {
+  for (const [name, contents] of Object.entries(files)) writeFileSync(join(cwd, name), contents);
+  git(cwd, "add", ".");
+  git(
+    cwd,
+    "-c",
+    "user.name=E2E",
+    "-c",
+    "user.email=e2e@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "commit",
+    "-qm",
+    message,
+  );
+  return git(cwd, "rev-parse", "HEAD");
+}
+
+async function setup(
+  options: {
+    issues?: number[];
+    files?: Record<string, string>;
+    mainChange?: Record<string, string>;
+    extraBranchCommits?: { message: string; files: Record<string, string> }[];
+    agentRules?: unknown[];
+  } = {},
+) {
+  const home = realpathSync(createTempHome());
+  const projectPath = join(home, "project");
+  mkdirSync(projectPath, { recursive: true });
+  git(projectPath, "init", "-q", "-b", "main");
+  mkdirSync(join(projectPath, ".git", "info"), { recursive: true });
+  writeFileSync(join(projectPath, ".git", "info", "exclude"), ".claude/worktrees/\n");
+  const base = commit(projectPath, "最初のコミット", {
+    "app.txt": "最初の内容\n",
+    "other.txt": "そのまま\n",
+  });
+  const worktreePath = join(projectPath, ".claude", "worktrees", "chat-test");
+  mkdirSync(join(projectPath, ".claude", "worktrees"), { recursive: true });
+  git(projectPath, "worktree", "add", "-q", "-b", "feature/x", worktreePath, "refs/heads/main");
+  let head = commit(worktreePath, "最初の変更", options.files ?? { "app.txt": "変更した内容\n" });
+  for (const extra of options.extraBranchCommits ?? []) {
+    head = commit(worktreePath, extra.message, extra.files);
+  }
+  if (options.mainChange) commit(projectPath, "main の変更", options.mainChange);
+  const ghPath = join(home, "gh.json");
+  writeFileSync(
+    ghPath,
+    JSON.stringify({
+      responses: [
+        { match: "^issue close 12$", stdout: "", stderr: "", exit_code: 0 },
+        { match: "^issue close 13$", stdout: "", stderr: "not found", exit_code: 1 },
+      ],
+      fallback: { stdout: "", stderr: "unexpected gh call", exit_code: 1 },
+    }),
+  );
+  const database = openMigratedDatabase(home);
+  database.sqlite
+    .prepare("INSERT INTO workspaces (id,name,created_at) VALUES ('w','仕事',0)")
+    .run();
+  database.sqlite
+    .prepare(
+      "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('p','project',?,'main','w')",
+    )
+    .run(projectPath);
+  database.sqlite
+    .prepare(
+      "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt1','p',?,'feature/x','user')",
+    )
+    .run(worktreePath);
+  const agent = new ScriptedAgent({
+    rules: [
+      {
+        match: "コンフリクトを解いてください",
+        steps: [{ text: "コンフリクトを解きます。" }, { end: "success" }],
+      },
+      {
+        match: "の実装がマージされて完了しました",
+        steps: [{ text: "了解しました。" }, { end: "success" }],
+      },
+      {
+        match: "^直して$",
+        steps: [{ text: "直します。" }, { end: "success" }],
+      },
+      ...((options.agentRules as never[]) ?? []),
+    ],
+    fallback: [{ hold: true }],
+  });
+  const runner = await startRunnerApp({
+    database,
+    environment: testEnvironment(home, { MANTRA_GH: ghPath }),
+    agent,
+    log: () => {},
+  });
+  cleanups.push(async () => {
+    await runner.shutdown();
+    database.close();
+    removeTempHome(home);
+  });
+  const app = createApp({
+    build: "test",
+    inbox: {
+      repository: createInboxRepository(() => database.db),
+      resetTime: () => "12:34",
+    },
+  });
+  const tool = runner.runtime.tools
+    .all("chat")
+    .find((entry) => entry.name === "report_conversation_stage")!;
+  const conversation = (
+    id: string,
+    values: {
+      stage?: string | null;
+      stageChangedAt?: number | null;
+      runState?: string;
+      closedAt?: number | null;
+      cwd?: string;
+      worktreeId?: string | null;
+      title?: string;
+      projectId?: string;
+    } = {},
+  ) => {
+    database.sqlite
+      .prepare(
+        "INSERT INTO conversations (id,project_id,kind,cwd,title,run_state,stage,stage_changed_at,closed_at,worktree_id,last_seq,last_read_seq,last_activity_at) VALUES (?, ?, 'chat', ?, ?, ?, ?, ?, ?, ?, 0, 0, 1000)",
+      )
+      .run(
+        id,
+        values.projectId ?? "p",
+        values.cwd ?? worktreePath,
+        values.title ?? "注文 CSV を直す",
+        values.runState ?? "idle",
+        values.stage === undefined ? "implement" : values.stage,
+        values.stageChangedAt === undefined ? 100 : values.stageChangedAt,
+        values.closedAt ?? null,
+        values.worktreeId === undefined ? "wt1" : values.worktreeId,
+      );
+  };
+  const report = (id: string, input: Record<string, unknown>) =>
+    tool.handler(input, { conversationId: id, projectId: "p" });
+  const approval = (conversationId: string, issues: number[] = options.issues ?? []) => {
+    database.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals (conversation_id,worktree_id,branch,"commit",issues,created_at) VALUES (?,?,?,?,?,100)`,
+      )
+      .run(conversationId, "wt1", "feature/x", head, JSON.stringify(issues));
+  };
+  const card = async (column: string, id: string) => {
+    const board = inboxResponseSchema.parse(
+      await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 5000))).json(),
+    );
+    return (
+      board.columns.find((entry) => entry.name === column)?.cards.find((c) => c.id === id) ?? null
+    );
+  };
+  const events = (conversationId: string) =>
+    database.sqlite
+      .prepare(
+        "SELECT seq, stage, trigger, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
+      )
+      .all(conversationId);
+  const messages = (conversationId: string) =>
+    database.sqlite
+      .prepare(
+        "SELECT seq, payload FROM conversation_events WHERE conversation_id = ? AND type = 'user_message' ORDER BY seq",
+      )
+      .all(conversationId) as { seq: number; payload: string }[];
+  return {
+    home,
+    projectPath,
+    worktreePath,
+    base,
+    head,
+    database,
+    runner,
+    agent,
+    conversation,
+    report,
+    approval,
+    card,
+    events,
+    messages,
+  };
+}
+
+describe("マージ承認とローカルでのマージの結合テスト", () => {
+  it("（US-093）AI が merge_approval を知らせると、会話の工程がマージ承認になり、一覧のカードがマージ承認のカラムへ移る", async () => {
+    const f = await setup();
+    f.conversation("c");
+    expect(await f.report("c", { stage: "merge_approval" })).toEqual({
+      text: "記録しました",
+      isError: false,
+    });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_changed_at AS changedAt FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ stage: "merge_approval", changedAt: expect.any(Number) });
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "merge_approval", trigger: "report", at: expect.any(Number) },
+    ]);
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "waiting",
+      stageLabel: "マージ承認",
+      stageChangedAt: expect.any(Number),
+    });
+  });
+
+  it("（US-093）AI が merge_approval を issue の番号つきで知らせると、承認の記録にその番号と worktree の HEAD が保存される", async () => {
+    const f = await setup();
+    f.conversation("c");
+    expect(await f.report("c", { stage: "merge_approval", issues: [12, 13] })).toEqual({
+      text: "記録しました",
+      isError: false,
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT worktree_id AS worktreeId, branch, "commit", issues FROM conversation_merge_approvals WHERE conversation_id='c'`,
+        )
+        .get(),
+    ).toEqual({
+      worktreeId: "wt1",
+      branch: "feature/x",
+      commit: f.head,
+      issues: JSON.stringify([12, 13]),
+    });
+  });
+
+  it("（US-093）会話の worktree に未コミットの変更が残っているあいだに AI が merge_approval を知らせると、ツールの失敗が返り、工程は変わらない", async () => {
+    const f = await setup();
+    f.conversation("c");
+    writeFileSync(join(f.worktreePath, "draft.txt"), "書きかけ\n");
+    expect(await f.report("c", { stage: "merge_approval" })).toEqual({
+      text: "作業場所に未コミットの変更が 1 件あるので、マージ承認を記録しませんでした (例: draft.txt)。変更をコミットしてから、もう一度 merge_approval を知らせてください。",
+      isError: true,
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "implement" },
+    );
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("AI がマージ承認から別の工程を知らせると、承認の記録を消す", async () => {
+    const f = await setup();
+    f.conversation("c");
+    expect(await f.report("c", { stage: "merge_approval" })).toEqual({
+      text: "記録しました",
+      isError: false,
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 1 });
+    expect(await f.report("c", { stage: "implement" })).toEqual({
+      text: "記録しました",
+      isError: false,
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "implement" },
+    );
+  });
+
+  it("（US-093）merge_approval 以外で issues を指定すると失敗し、PR がある会話でもマージ承認を受け付けない", async () => {
+    const f = await setup();
+    f.conversation("c");
+    expect(await f.report("c", { stage: "implement", issues: [12] })).toEqual({
+      text: "issues は merge_approval を知らせるときだけ指定できます。",
+      isError: true,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_pull_requests (conversation_id,url,source,number,state,is_draft,review_decision,review_requested,checks,fetched_at,fetch_error,created_at) VALUES ('c','https://github.com/o/r/pull/1','reported',1,'open',0,'',0,'none',100,'',100)",
+      )
+      .run();
+    expect(await f.report("c", { stage: "merge_approval" })).toEqual({
+      text: "PR がある会話ではマージ承認を使えません。PR を merge するか閉じてから、もう一度お知らせください。",
+      isError: true,
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "implement" },
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["0", [0]],
+    ["負の整数", [-1]],
+    ["小数", [1.5]],
+    ["文字列", ["12"]],
+    ["重複", [12, 12]],
+  ])(
+    "（US-093）merge_approval の issues に %s を渡すと失敗し、承認の記録も工程も変わらない",
+    async (_case, issues) => {
+      const f = await setup();
+      f.conversation("c");
+      expect(await f.report("c", { stage: "merge_approval", issues })).toEqual({
+        text: "issues は正の整数の配列で、重複なく指定してください。",
+        isError: true,
+      });
+      expect(
+        f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get(),
+      ).toEqual({ stage: "implement" });
+      expect(
+        f.database.sqlite
+          .prepare(
+            "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+          )
+          .get(),
+      ).toEqual({ count: 0 });
+    },
+  );
+
+  it("（US-093）マージ承認の会話で開発者がマージすると、会話のブランチが手元の既定ブランチへ squash merge され、issue が閉じられ、工程が完了になる", async () => {
+    const f = await setup({
+      extraBranchCommits: [{ message: "次の変更", files: { "other.txt": "変更 2\n" } }],
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const mainHead = git(f.projectPath, "rev-parse", "refs/heads/main");
+    const mergeCommit = f.database.sqlite
+      .prepare(
+        "SELECT merged_at AS mergedAt, merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+      )
+      .get() as { mergedAt: number | null; mergeCommit: string | null };
+    expect(mergeCommit.mergedAt).toEqual(expect.any(Number));
+    expect(mergeCommit.mergeCommit).toBe(mainHead);
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main^")).toBe(f.base);
+    expect(git(f.projectPath, "show", `${mainHead}:app.txt`)).toBe("変更した内容");
+    expect(git(f.projectPath, "show", `${mainHead}:other.txt`)).toBe("変更 2");
+    expect(git(f.projectPath, "log", "-1", "--format=%B", mainHead)).toBe("最初の変更\n\n次の変更");
+    expect(git(f.projectPath, "status", "--porcelain")).toBe("");
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT stage, stage_changed_at AS changedAt, stage_manual AS manual FROM conversations WHERE id='c'",
+        )
+        .get(),
+    ).toEqual({ stage: "done", changedAt: expect.any(Number), manual: 0 });
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "done", trigger: "merge", at: expect.any(Number) },
+    ]);
+    const ghCalls = (f.runner.gh as unknown as { calls: { args: string[] }[] }).calls.map((call) =>
+      call.args.join(" "),
+    );
+    expect(ghCalls).toEqual(["issue close 12"]);
+  });
+
+  it("（US-093）プロジェクトのディレクトリが既定ブランチ以外を checkout していて、既定ブランチを開く worktree が無いときも、一時的な worktree で既定ブランチを進めて片付ける", async () => {
+    const f = await setup();
+    git(f.projectPath, "checkout", "-q", "-b", "dev");
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const mainHead = git(f.projectPath, "rev-parse", "refs/heads/main");
+    expect(git(f.projectPath, "show", `${mainHead}:app.txt`)).toBe("変更した内容");
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main^")).toBe(f.base);
+    expect(git(f.projectPath, "symbolic-ref", "HEAD")).toBe("refs/heads/dev");
+    expect(
+      git(f.projectPath, "worktree", "list", "--porcelain")
+        .split("\n\n")
+        .filter((block) => block.trim() !== ""),
+    ).toHaveLength(2);
+  });
+
+  it("（US-093）既定ブランチがプロジェクトのディレクトリ以外の worktree で checkout されているときは、その worktree で既定ブランチを進める", async () => {
+    const f = await setup();
+    git(f.projectPath, "checkout", "-q", "-b", "dev");
+    const mainWorktree = join(f.projectPath, ".claude", "worktrees", "main-holder");
+    mkdirSync(join(f.projectPath, ".claude", "worktrees"), { recursive: true });
+    git(f.projectPath, "worktree", "add", "-q", mainWorktree, "main");
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const mainHead = git(f.projectPath, "rev-parse", "refs/heads/main");
+    expect(git(mainWorktree, "rev-parse", "HEAD")).toBe(mainHead);
+    expect(git(mainWorktree, "symbolic-ref", "HEAD")).toBe("refs/heads/main");
+    expect(git(mainWorktree, "show", `${mainHead}:app.txt`)).toBe("変更した内容");
+    expect(existsSync(mainWorktree)).toBe(true);
+  });
+
+  it("（US-093）既定ブランチの作業場所に未コミットの変更があるときは、マージせず main も変更も残す", async () => {
+    const f = await setup();
+    writeFileSync(join(f.projectPath, "dirty.txt"), "書きかけ\n");
+    const mainBefore = git(f.projectPath, "rev-parse", "refs/heads/main");
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message:
+        "既定ブランチ main に未コミットの変更があるのでマージできません。片付けてから、もう一度押してください。",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mainBefore);
+    expect(readFileSync(join(f.projectPath, "dirty.txt"), "utf8")).toBe("書きかけ\n");
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it.each(["MERGE_HEAD", "rebase-merge"] as const)(
+    "（US-093）既定ブランチが %s の途中のときはマージせず、状態を残す",
+    async (marker) => {
+      const f = await setup();
+      if (marker === "MERGE_HEAD")
+        writeFileSync(join(f.projectPath, ".git", "MERGE_HEAD"), `${f.base}\n`);
+      else mkdirSync(join(f.projectPath, ".git", "rebase-merge"), { recursive: true });
+      const mainBefore = git(f.projectPath, "rev-parse", "refs/heads/main");
+      f.conversation("c", { stage: "merge_approval" });
+      f.approval("c", [12]);
+      const result = await f.runner.mergeApproval.merge("c");
+      expect(result._unsafeUnwrapErr()).toEqual({
+        code: "conflict",
+        message:
+          "既定ブランチ main が merge か rebase の途中なのでマージできません。片付けてから、もう一度押してください。",
+      });
+      expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mainBefore);
+      expect(existsSync(join(f.projectPath, ".git", marker))).toBe(true);
+      expect(
+        f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get(),
+      ).toEqual({ stage: "merge_approval" });
+    },
+  );
+
+  it("（US-093）merge_commit が入っていて既定ブランチの先端が merge_commit のときは、そのまま記録する", async () => {
+    const f = await setup();
+    const mergeCommit = commit(f.projectPath, "途中のマージ", { "app.txt": "変更した内容\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare("UPDATE conversation_merge_approvals SET merge_commit=? WHERE conversation_id='c'")
+      .run(mergeCommit);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mergeCommit);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merged_at AS mergedAt, merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ mergedAt: expect.any(Number), mergeCommit });
+  });
+
+  it("（US-093）merge_commit が入っていて既定ブランチの先端がその親のときは、merge_commit まで進める", async () => {
+    const f = await setup();
+    const mergeCommit = commit(f.projectPath, "途中のマージ", { "app.txt": "変更した内容\n" });
+    git(f.projectPath, "reset", "--hard", f.base);
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare("UPDATE conversation_merge_approvals SET merge_commit=? WHERE conversation_id='c'")
+      .run(mergeCommit);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mergeCommit);
+    expect(readFileSync(join(f.projectPath, "app.txt"), "utf8")).toBe("変更した内容\n");
+  });
+
+  it("（US-093）merge_commit が入っていて既定ブランチの先端が merge_commit ともその親とも違うときは、失敗して merge_commit を空に戻す", async () => {
+    const f = await setup();
+    const mergeCommit = commit(f.projectPath, "途中のマージ", { "app.txt": "変更した内容\n" });
+    const other = commit(f.projectPath, "別の変更", { "other.txt": "別の内容\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare("UPDATE conversation_merge_approvals SET merge_commit=? WHERE conversation_id='c'")
+      .run(mergeCommit);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrapErr()).toEqual({
+      code: "internal",
+      message:
+        "マージできませんでした。既定ブランチの先端がマージのコミットと合いません。状態を確認してください。",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(other);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merged_at AS mergedAt, merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ mergedAt: null, mergeCommit: null });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it("（US-093）issue を閉じられなかったときは、マージは完了し、閉じられなかった番号が応答に出る", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12, 13]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [13],
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "done" },
+    );
+  });
+
+  it("（US-093）マージ承認の会話で既定ブランチとコンフリクトすると、既定ブランチは変わらず、工程が実装に戻り、会話に main を取り込んで解くよう発言が届く", async () => {
+    const f = await setup({ mainChange: { "app.txt": "main の内容\n" } });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const mainBefore = git(f.projectPath, "rev-parse", "refs/heads/main");
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "conflict",
+      message:
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mainBefore);
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ stage: "implement", manual: 0 });
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "implement", trigger: "merge", at: expect.any(Number) },
+    ]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+    await expect
+      .poll(() =>
+        f.messages("c").map((row) => {
+          const payload = JSON.parse(row.payload) as { origin: string; text: string };
+          return { origin: payload.origin, text: payload.text };
+        }),
+      )
+      .toEqual([
+        {
+          origin: "merge_conflict",
+          text: "既定ブランチ main へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。",
+        },
+      ]);
+  });
+
+  it("（US-093）マージ承認の会話に開発者が指摘を送ると、工程が実装に戻り、承認の記録が消える", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const sent = await f.runner.runtime.send("c", {
+      text: "直して",
+      images: [],
+      origin: "developer",
+    });
+    expect(sent.isOk()).toBe(true);
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ stage: "implement", manual: 0 });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("（US-093）マージ承認のあとに worktree の HEAD が変わっているか、未コミットの変更があるときは、マージできない", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const changed = commit(f.worktreePath, "承認のあとの変更", { "other.txt": "変えた\n" });
+    expect(changed).not.toBe(f.head);
+    const moved = await f.runner.mergeApproval.merge("c");
+    expect(moved.isErr()).toBe(true);
+    expect(moved._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message:
+        "マージ承認したときと作業場所の状態が変わっています。証跡を取り直して、もう一度マージ承認を知らせてください。",
+    });
+    git(f.worktreePath, "reset", "--hard", f.head);
+    writeFileSync(join(f.worktreePath, "draft.txt"), "書きかけ\n");
+    const dirty = await f.runner.mergeApproval.merge("c");
+    expect(dirty._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message:
+        "マージ承認したときと作業場所の状態が変わっています。作業場所に未コミットの変更が 1 件あります。証跡を取り直して、もう一度マージ承認を知らせてください。",
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it("（US-093）マージが済むと、元の会話に child_merged の発言が届き、元の会話の工程は変わらない", async () => {
+    const f = await setup();
+    f.conversation("source", {
+      cwd: f.projectPath,
+      worktreeId: null,
+      stage: "implement",
+      title: "元の会話",
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES ('source','注文 CSV を直す','hash','c',1,100)",
+      )
+      .run();
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toMatchObject({ result: "merged", closedIssues: [12] });
+    await expect
+      .poll(() =>
+        f.messages("source").map((row) => {
+          const payload = JSON.parse(row.payload) as { origin: string; text: string };
+          return { origin: payload.origin, text: payload.text };
+        }),
+      )
+      .toEqual([
+        {
+          origin: "child_merged",
+          text: "「注文 CSV を直す」の実装がマージされて完了しました。\nissue #12 を閉じました。",
+        },
+      ]);
+    expect(
+      f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='source'").get(),
+    ).toEqual({ stage: "implement" });
+  });
+
+  it("（US-099）元の会話が閉じているか、完了かペンディングの工程か、質問待ちか許可待ちか止まった状態か idle で判断待ちの質問があるなら、child_merged の発言を送らない", async () => {
+    const f = await setup();
+    const conditions = [
+      { id: "closed", values: { closedAt: 200 } },
+      { id: "done", values: { stage: "done", stageChangedAt: 200 } },
+      { id: "pending", values: { stage: "pending", stageChangedAt: 200 } },
+      { id: "waiting-answer", values: { runState: "waiting_answer" } },
+      { id: "waiting-permission", values: { runState: "waiting_permission" } },
+      { id: "stopped", values: { runState: "stopped" } },
+      { id: "failed", values: { runState: "failed" } },
+      { id: "limited", values: { runState: "usage_limited" } },
+      { id: "question", values: { runState: "idle" } },
+    ] as const;
+    for (const [index, condition] of conditions.entries()) {
+      f.conversation(condition.id, {
+        cwd: f.projectPath,
+        worktreeId: null,
+        ...condition.values,
+      });
+      const targetId = `target-${index}`;
+      f.conversation(targetId);
+      f.database.sqlite
+        .prepare(
+          "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES (?,?,?,?,1,100)",
+        )
+        .run(condition.id, `依頼 ${index}`, `hash-${index}`, targetId);
+      if (condition.id === "question")
+        f.database.sqlite
+          .prepare(
+            "INSERT INTO questions (id,conversation_id,seq,kind,text) VALUES ('q-1','question',1,'choice','どれにしますか?')",
+          )
+          .run();
+      await f.runner.runtime.notifyChildMerged({
+        targetId,
+        title: "注文 CSV を直す",
+        closedIssues: [12],
+      });
+      expect(f.messages(condition.id), condition.id).toEqual([]);
+    }
+    f.conversation("working", {
+      cwd: f.projectPath,
+      worktreeId: null,
+      runState: "working",
+    });
+    f.conversation("working-target");
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES ('working','依頼 working','hash-working','working-target',1,100)",
+      )
+      .run();
+    await f.runner.runtime.notifyChildMerged({
+      targetId: "working-target",
+      title: "注文 CSV を直す",
+      closedIssues: [],
+    });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT origin, text FROM queued_instructions WHERE conversation_id='working'")
+        .all(),
+    ).toEqual([
+      {
+        origin: "child_merged",
+        text: "「注文 CSV を直す」の実装がマージされて完了しました。",
+      },
+    ]);
+  });
+});

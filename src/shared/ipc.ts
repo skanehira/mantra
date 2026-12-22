@@ -5,7 +5,11 @@ import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
 import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
-import { restoreConversationDraftSchema, type PublicConversation } from "./conversation/api";
+import {
+  mergeConversationResultSchema,
+  restoreConversationDraftSchema,
+  type PublicConversation,
+} from "./conversation/api";
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
 import { outputDecodeSchema } from "./ws";
@@ -55,6 +59,7 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
   return () => request.signal.aborted || (Number.isSafeInteger(deadline) && now() >= deadline);
 }
 
+export const mergeConversationIpcResponseSchema = mergeConversationResultSchema;
 export const runnerApplyImprovementsInput = applyImprovementsSchema;
 export type RunnerApplyImprovementsInput = ApplyImprovementsInput;
 export type RunnerApplyImprovementsOutput = { runId: string; state: "applying" };

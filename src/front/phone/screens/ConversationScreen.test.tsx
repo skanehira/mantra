@@ -5839,3 +5839,74 @@ describe("設計と実装の会話", () => {
     expect(screen.queryByText("設計完了")).toBeNull();
   });
 });
+
+describe("マージ承認の会話", () => {
+  it("工程がマージ承認のときだけ「マージする」ボタンを出し、押すと確認なしでマージして一覧へ戻る", async () => {
+    const normal = conversationFixture(snapshot(), [userMessage(1, "調べて")]);
+    await open(normal);
+    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockResolvedValueOnce({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const navigation = createMemoryNavigation("/conversations/c1");
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={navigation}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージする" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
+    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
+    expect(navigation.current()).toBe("/");
+  });
+
+  it("コンフリクトしたときはサーバーの文を出し、工程が実装に戻るとボタンを消す", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockResolvedValueOnce({
+      result: "conflict",
+      message:
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージする" });
+    data.currentStage = "implement";
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(
+      await screen.findByText(
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "マージする" })).toBeNull());
+  });
+});

@@ -45,6 +45,8 @@ import type { WorkMonitor } from "./work-monitor";
 import type { RecapSession } from "../recap/session";
 import type { ShownRead } from "../recap/shown-read";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
+import { mergeConversation, openMergeConfirm } from "./merge-approval";
+import { registerMergeCommand } from "./merge-command";
 import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
   ConversationStore,
@@ -256,6 +258,7 @@ export class ConversationSession {
     remove(): void;
   };
   private readonly questionRemovers: (() => void)[] = [];
+  private merging = false;
   private answerPrompt:
     | { questionSeq: number; index: number; text: string; promptId: number }
     | undefined;
@@ -507,6 +510,13 @@ export class ConversationSession {
     });
     this.bindAction(
       {
+        ...conversationActions.merge,
+        menuTarget: this.menuTarget(conversationActions.merge.name),
+      },
+      () => this.requestMerge(),
+    );
+    this.bindAction(
+      {
         ...conversationActions.sendQueue,
         menuTarget: this.menuTarget(conversationActions.sendQueue.name),
       },
@@ -538,6 +548,14 @@ export class ConversationSession {
       this.controller.notify("この質問には、回答を送ってあります");
     });
     if (main) {
+      this.removers.push(
+        registerMergeCommand({
+          controller: this.controller,
+          splitId: this.mainSplitId,
+          stage: () => this.state.data?.currentStage,
+          merge: () => this.requestMerge(),
+        }),
+      );
       this.removers.push(
         this.controller.commands.register(
           {
@@ -1393,7 +1411,65 @@ export class ConversationSession {
         menuTarget: this.menuTarget(conversationActions.resume.name),
       });
     }
+    if (
+      data.conversation.kind === "chat" &&
+      data.conversation.closedAt === null &&
+      data.currentStage === "merge_approval"
+    )
+      queued.push({
+        kind: "menu",
+        text: "マージする",
+        action: conversationActions.merge.name,
+        menuTarget: this.menuTarget(conversationActions.merge.name),
+        main: true,
+      });
     this.setTail("queue", queued);
+  }
+  private async requestMerge(): Promise<void> {
+    const data = this.state.data;
+    if (!data || this.merging) return;
+    if (data.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    const title = data.conversation.title || "(題名なし)";
+    let defaultBranch: string;
+    try {
+      const project = await this.api.projectSettings(data.conversation.projectId);
+      defaultBranch = project.defaultBranch;
+    } catch (error) {
+      this.controller.notify(
+        error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
+        "error",
+      );
+      return;
+    }
+    const current = this.state.data;
+    if (!current || current.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    openMergeConfirm({
+      controller: this.controller,
+      title,
+      defaultBranch,
+      confirm: () => {
+        if (this.merging) return;
+        this.merging = true;
+        void mergeConversation({
+          api: this.api,
+          id: this.id,
+          title,
+          defaultBranch,
+          controller: this.controller,
+          refresh: async () => {
+            await this.refresh();
+          },
+        }).finally(() => {
+          this.merging = false;
+        });
+      },
+    });
   }
   private working(): boolean {
     return this.store.working();

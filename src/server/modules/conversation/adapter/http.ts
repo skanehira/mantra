@@ -31,6 +31,7 @@ import {
   type ConversationWorktrees,
 } from "../domain/ports";
 import { createMessageHandler, createRetractHandler } from "./message-routes";
+import { createMergeHandler } from "./merge-routes";
 import { startConversation } from "../usecase/start-conversation";
 import { switchWorkspace } from "../usecase/switch-workspace";
 import { prepareMessageAcceptance } from "../usecase/send-message";
@@ -210,6 +211,7 @@ export function createConversationRoutes(
       ),
     );
   });
+  app.post("/conversations/:id/merge", createMergeHandler(deps));
   app.put("/conversations/:id/status", async (c) => {
     const input = await body(c, setConversationStatusSchema);
     if (!input.success)

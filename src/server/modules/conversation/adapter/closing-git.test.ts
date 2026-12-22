@@ -4,6 +4,8 @@ import { createClosingGitCli } from "../../workspace/adapter/git-cli";
 
 const hash = "a".repeat(40);
 
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function repository(
   overrides: {
     remote?: string;
@@ -11,9 +13,10 @@ function repository(
     status?: ScriptedGitResponse;
     upstream?: boolean;
     unpushed?: string;
+    resolvable?: Record<string, boolean>;
   } = {},
 ) {
-  return new ScriptedGit([
+  const responses: ScriptedGitResponse[] = [
     { match: /^rev-parse --is-inside-work-tree$/, stdout: "true\n" },
     overrides.status ?? { match: /^status /, stdout: "?? unfinished.txt\0" },
     overrides.remoteResponse ?? { match: /^remote$/, stdout: overrides.remote ?? "origin\n" },
@@ -26,7 +29,16 @@ function repository(
           exitCode: 128,
         },
     { match: /^rev-list --count /, stdout: overrides.unpushed ?? "1\n" },
-  ]);
+  ];
+  for (const [commit, found] of Object.entries(overrides.resolvable ?? {})) {
+    const match = new RegExp(`^rev-parse --verify --quiet ${escape(commit)}\\^\\{commit\\}$`);
+    responses.push(
+      found
+        ? { match, stdout: `${commit}\n` }
+        : { match, stderr: `fatal: Needed a single revision\n`, exitCode: 1 },
+    );
+  }
+  return new ScriptedGit(responses);
 }
 
 describe("会話を閉じる前の Git の残りのアダプタ", () => {
@@ -126,6 +138,46 @@ describe("会話を閉じる前の Git の残りのアダプタ", () => {
     });
   });
 
+  it("マージ承認済みのコミットを未 push の数から除く", async () => {
+    const git = repository({
+      status: { match: /^status /, stdout: "" },
+      upstream: false,
+      unpushed: "0\n",
+      resolvable: { merged1: true, merged2: true },
+    });
+    const summary = await createClosingGitCli(git)("/repo", ["merged1", "merged2"]);
+    expect({
+      remaining: summary.remaining,
+      unpushed: git.calls.find(({ args }) => args[0] === "rev-list")?.args,
+    }).toEqual({
+      remaining: {
+        uncommitted: { ok: true, items: [], more: 0 },
+        unpushed: { ok: true, count: 0, upstream: false },
+      },
+      unpushed: ["rev-list", "--count", "HEAD", "--not", "--remotes", "merged1", "merged2"],
+    });
+  });
+
+  it("上流のブランチがあるときも、手元に有るマージ承認済みのコミットだけを未 push の数から除く", async () => {
+    const git = repository({
+      status: { match: /^status /, stdout: "" },
+      upstream: true,
+      unpushed: "0\n",
+      resolvable: { merged1: true, missing: false },
+    });
+    const summary = await createClosingGitCli(git)("/repo", ["merged1", "missing"]);
+    expect({
+      remaining: summary.remaining,
+      unpushed: git.calls.find(({ args }) => args[0] === "rev-list")?.args,
+    }).toEqual({
+      remaining: {
+        uncommitted: { ok: true, items: [], more: 0 },
+        unpushed: { ok: true, count: 0, upstream: true },
+      },
+      unpushed: ["rev-list", "--count", "HEAD", "--not", "@{u}", "merged1"],
+    });
+  });
+
   it("未コミットは 20 件までを返し、上流があれば上流にないコミットを数える", async () => {
     const paths = Array.from(
       { length: 21 },
@@ -147,7 +199,7 @@ describe("会話を閉じる前の Git の残りのアダプタ", () => {
         uncommitted: { ok: true, items: paths.slice(0, 20), more: 1 },
         unpushed: { ok: true, count: 2, upstream: true },
       },
-      unpushed: ["rev-list", "--count", "@{u}..HEAD"],
+      unpushed: ["rev-list", "--count", "HEAD", "--not", "@{u}"],
     });
   });
 });

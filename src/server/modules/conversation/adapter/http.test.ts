@@ -496,6 +496,7 @@ it.each([
           "report_conversation_stage",
           "complete_design",
           "create_conversation",
+          "list_created_conversations",
           "report_pull_request",
           "ask_developer",
           "timeline_tasks",
@@ -1327,6 +1328,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       "report_conversation_stage",
       "complete_design",
       "create_conversation",
+      "list_created_conversations",
       "report_pull_request",
       "ask_developer",
       "timeline_tasks",
@@ -1673,6 +1675,40 @@ it("キューの編集・取消しは書きかけとストックへ戻り、停�
     f.database.sqlite.prepare("SELECT state,sent_seq FROM stock_items WHERE id='s'").get(),
   ).toEqual({ state: "sent", sent_seq: seq });
   expect(await f.request(`/conversations/${id}/queue/stock-q`, "DELETE")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "すでに届きました" } },
+  });
+});
+
+it("会話の詳細の届く前の指示と切り替えの判定から child_merged の発言を除き、取り消しの対象にしない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child',?,'子の実装が完了しました。','[]',1,1000,'child_merged')",
+    )
+    .run(id);
+  const childOnly = (await f.snapshot(id)).body;
+  expect({
+    queue: childOnly.queue,
+    agentSwitchBlocked: childOnly.conversation.agentSwitchBlocked,
+  }).toEqual({ queue: [], agentSwitchBlocked: null });
+
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',2,1000)",
+    )
+    .run(id);
+  const withDeveloper = (await f.snapshot(id)).body;
+  expect({
+    queue: withDeveloper.queue.map((item) => item.id),
+    agentSwitchBlocked: withDeveloper.conversation.agentSwitchBlocked,
+  }).toEqual({
+    queue: ["dev"],
+    agentSwitchBlocked: "届く前の指示を送るか取り消すと切り替えられます。",
+  });
+
+  expect(await f.request(`/conversations/${id}/queue/child`, "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });
@@ -5678,6 +5714,57 @@ it("ツールの結果の記録は本文を返さず、結果の本文の API �
     status: 400,
     body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
   });
+});
+
+it("マージ承認の会話のステータスを手動で変えると、未マージの承認の記録を消し、マージ済みの記録は残す", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      `UPDATE conversations SET stage = 'merge_approval', stage_changed_at = 100 WHERE id = ?`,
+    )
+    .run(id);
+  f.database.sqlite
+    .prepare(
+      `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at)
+       VALUES (?, 'wt', 'feature/x', 'abc', '[]', 100)`,
+    )
+    .run(id);
+  expect(await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect(
+    f.database.sqlite
+      .prepare(
+        "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id = ?",
+      )
+      .get(id),
+  ).toEqual({ count: 0 });
+
+  const merged = await f.start();
+  f.database.sqlite
+    .prepare(
+      `UPDATE conversations SET stage = 'merge_approval', stage_changed_at = 100 WHERE id = ?`,
+    )
+    .run(merged);
+  f.database.sqlite
+    .prepare(
+      `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at)
+       VALUES (?, 'wt', 'feature/x', 'abc', '[]', 100, 200)`,
+    )
+    .run(merged);
+  expect(await f.request(`/conversations/${merged}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect(
+    f.database.sqlite
+      .prepare(
+        "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id = ?",
+      )
+      .get(merged),
+  ).toEqual({ count: 1 });
 });
 
 it("手動で設定したステータスは会話の現在の工程として PR より優先し、AI が工程を知らせると知らせた工程に変わる", async () => {

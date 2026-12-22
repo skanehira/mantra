@@ -34,6 +34,16 @@ const expectedColumns: Record<string, string[]> = {
     "created_at",
   ],
   conversation_stage_events: ["conversation_id", "seq", "stage", "trigger", "at"],
+  conversation_merge_approvals: [
+    "conversation_id",
+    "worktree_id",
+    "branch",
+    "commit",
+    "issues",
+    "created_at",
+    "merged_at",
+    "merge_commit",
+  ],
   completion_usage: [
     "id",
     "agent",
@@ -319,6 +329,7 @@ const expectedColumns: Record<string, string[]> = {
     "timeline_comments",
     "timeline_anchors",
     "delivery_context",
+    "origin",
   ],
   pending_answers: ["conversation_id", "question_seq", "answers", "updated_at", "revision"],
   stock_items: [

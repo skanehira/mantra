@@ -56,7 +56,10 @@ beforeEach(() => {
   });
   registerStageTool(registry, {
     conversation: () => null,
+    worktree: () => null,
     uncommittedChanges: async () => ok([]),
+    headCommit: async () => ok("0".repeat(40)),
+    countedPullRequests: () => 0,
     report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
     changed: () => {},
     log: () => {},
@@ -217,6 +220,38 @@ it.each(Object.keys(send) as (keyof typeof send)[])(
       { seq: 1, stage: "pending", trigger: "manual" },
       { seq: 2, stage: "reply", trigger: "reopen" },
     ]);
+  },
+);
+
+it.each(Object.keys(send) as (keyof typeof send)[])(
+  "%sでマージ承認で閉じた会話を開き直すと、承認の記録も消す",
+  async (path) => {
+    runnerDb.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'merge_approval', stage_changed_at = ? WHERE id = 'before'",
+      )
+      .run(closedAt);
+    runnerDb.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at)
+         VALUES ('before', 'wt', 'feature/x', 'abc', '[]', ?)`,
+      )
+      .run(closedAt);
+    expect((await send[path]("before")).ok).toBe(true);
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT stage, stage_changed_at AS changedAt, closed_at AS closedAt FROM conversations WHERE id='before'",
+        )
+        .get(),
+    ).toEqual({ stage: null, changedAt: null, closedAt: null });
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='before'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
   },
 );
 
