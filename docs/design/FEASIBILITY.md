@@ -778,6 +778,38 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 成功 → 設計のとおり渡す
 - 失敗 → `<版>/claude` を `skills/extraRoots/set` に渡す案と比べる
 
+### PoC: サブエージェントを常に裏で動かすフック
+<!-- POC_STATUS: id=agent-sdk-force-background, blocker=false, status=unresolved -->
+
+**id**: agent-sdk-force-background
+**目的**: `PreToolUse` フックの `updatedInput` で `Agent` ツールの `run_in_background` を `true` に書き換えると、AI が前景を指定した起動も裏で動くことを確かめる (`features/runtime.md`「サブエージェントを常に裏で動かす」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: AI に `Agent` ツールを `run_in_background: false` 付きで呼ばせたときの `task_started.is_backgrounded`、フックの `updatedInput` が Agent ツールに拒否されないこと、サブエージェントの中から起動したサブエージェントにもフックが効くこと、`permissionMode` が `default` のときの許可の確認
+- 含まない: 前景の起動を断る代替案
+
+**実装内容**:
+1. 一時ディレクトリで、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true`、`canUseTool` を渡して Agent SDK の `query` を開き、`options.hooks.PreToolUse` に、`Agent` ツールの入力の `run_in_background` を `true` にした `updatedInput` を返すフックを渡す
+2. 会話の AI に、`run_in_background: false` を付けてサブエージェントを 1 体起動させ、`task_started` の `is_backgrounded` と起動の `tool_result` を見る
+3. `permissionMode` を `default` に替えて、フックが `updatedInput` だけを返したときに `canUseTool` が書き換えた入力で呼ばれるかを見る
+4. サブエージェントの中でサブエージェントを起動させ、内側の起動も裏で動くかを見る
+
+**必要なリソース**:
+- 技術: Claude Agent SDK (TypeScript)
+- 環境: Claude Code にログイン済みの Mac
+
+**成功基準**:
+- `run_in_background: false` を付けた起動の `task_started.is_backgrounded` が真になる
+- `updatedInput` を返した起動が拒否されず、起動の結果は受け付けた旨の文になる
+- サブエージェントの中の起動も裏で動く
+- `permissionMode` が `default` のとき、フックが `updatedInput` だけを返しても起動が拒否されず、`canUseTool` が書き換えた入力を受け取る
+
+**判断**:
+- 成功 → フックで常に裏で動かす
+- 失敗 → 前景の起動を断り、裏で呼び直すよう理由で伝える形に変える (設計を直す)
+
 ## 技術スタック（案）
 
 `fullstack-worker-template` の構成を出発点にし、Cloudflare に依存する部分を Node.js の部品に置き換える。
