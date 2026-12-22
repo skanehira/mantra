@@ -64,6 +64,8 @@ async function setup(
   const projectPath = join(home, "project");
   mkdirSync(projectPath, { recursive: true });
   git(projectPath, "init", "-q", "-b", "main");
+  git(projectPath, "config", "user.name", "E2E");
+  git(projectPath, "config", "user.email", "e2e@example.invalid");
   mkdirSync(join(projectPath, ".git", "info"), { recursive: true });
   writeFileSync(join(projectPath, ".git", "info", "exclude"), ".claude/worktrees/\n");
   const base = commit(projectPath, "最初のコミット", {

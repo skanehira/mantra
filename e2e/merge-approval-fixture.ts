@@ -30,6 +30,8 @@ export function seedMergeApprovalConversation(
   rmSync(projectPath, { recursive: true, force: true });
   mkdirSync(join(projectPath, ".git", "info"), { recursive: true });
   git(projectPath, "init", "-q", "-b", "main");
+  git(projectPath, "config", "user.name", "E2E");
+  git(projectPath, "config", "user.email", "e2e@example.invalid");
   writeFileSync(join(projectPath, ".git", "info", "exclude"), ".claude/worktrees/\n");
   writeFileSync(join(projectPath, "app.txt"), "最初の内容\n");
   git(projectPath, "add", "app.txt");
