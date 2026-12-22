@@ -86,7 +86,7 @@ describe("表のセルの幅の測り方", () => {
 
   it.each([
     { source: "<h2>ab</h2>", width: 3 },
-    { source: "<code>ab</code>", width: 2 * 0.85 },
+    { source: "<code>ab</code>", width: 2 * 0.85 + 2 * 0.4 * 0.85 },
     { source: "<kbd>ab</kbd>", width: 2 * (11 / 16) },
     { source: "<sub>ab</sub>", width: 2 * 0.75 },
     { source: "<rt>ab</rt>", width: 2 * 0.5 },
@@ -106,6 +106,16 @@ describe("表のセルの幅の測り方", () => {
     );
 
     expect(measuredWidth).toBeCloseTo(width + 28 / 16 + 0.1, 6);
+  });
+
+  it("Markdown のインラインコードも左右の余白を含めて列の幅を測る", () => {
+    const doc = Text.of(["| `code` | b |", "| --- | --- |", "| x | y |"]);
+    const ranges = markdownRanges(doc, new Set(), 0, doc.length, { width: (text) => text.length });
+    const widths = ranges
+      .filter(({ value }) => value.spec.class?.includes("cm-file-table-cell"))
+      .map(({ value }) => Number(/--cell-width:([\d.]+)em/.exec(value.spec.attributes.style)?.[1]));
+
+    expect(widths[0]).toBeCloseTo(4 * 0.85 + 2 * 0.4 * 0.85 + 28 / 16 + 0.1, 6);
   });
 
   it("使える幅より広い表は、短い列の幅を保ち、長い列だけを縮める", () => {

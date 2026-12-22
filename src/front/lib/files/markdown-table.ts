@@ -45,6 +45,9 @@ const CELL_DELIMITER_PADDING = 2;
 const CELL_CHROME = CELL_PADDING_X * 2 + CELL_BORDER * 2;
 const CELL_SLACK = 0.1;
 const AVAILABLE_MARGIN = 0.5;
+const INLINE_CODE_SCALE = 0.85;
+const INLINE_CODE_PADDING_X = 0.4;
+const HTML_CODE_TAGS = new Set(["code", "tt", "samp", "var"]);
 const SKIPPED = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark", "LinkMark"]);
 const LINE = "linear-gradient(var(--color-line), var(--color-line))";
 const STRIPE =
@@ -299,7 +302,7 @@ function tagStyle(name: string, fontSize: number): TextStyle {
   if (heading) return { ...base, bold: true, scale: HEADING_SCALES[Number(heading[1]) - 1] };
   if (name === "b" || name === "strong") return { ...base, bold: true };
   if (name === "code" || name === "tt" || name === "samp" || name === "var")
-    return { ...base, mono: true, scale: 0.85 };
+    return { ...base, mono: true, scale: INLINE_CODE_SCALE };
   if (name === "sub" || name === "sup") return { ...base, scale: 0.75 };
   if (name === "rt") return { ...base, scale: 0.5 };
   if (name === "kbd") return { ...base, scale: 11 / (fontSize > 0 ? fontSize : 16) };
@@ -434,6 +437,10 @@ function shownSegments(
             segments.push({ text: '"', font: fontOf(effective), scale: effective.scale });
         }
         html.frames.push(info.frame);
+        if (HTML_CODE_TAGS.has(info.frame.name)) {
+          const effective = effectiveStyle(style, html);
+          if (!effective.hidden) segments.push({ em: INLINE_CODE_PADDING_X * effective.scale });
+        }
         continue;
       }
       if (info.frame.quote) {
@@ -445,7 +452,13 @@ function shownSegments(
         continue;
       }
       const index = html.frames.lastIndexOf(info.frame);
-      if (index >= 0) html.frames.splice(index, 1);
+      if (index >= 0) {
+        if (HTML_CODE_TAGS.has(info.frame.name)) {
+          const effective = effectiveStyle(style, html);
+          if (!effective.hidden) segments.push({ em: INLINE_CODE_PADDING_X * effective.scale });
+        }
+        html.frames.splice(index, 1);
+      }
       continue;
     }
     if (child.name === "Image") {
@@ -462,24 +475,16 @@ function shownSegments(
         segments.push({ text: alt, font: fontOf(effective), scale: effective.scale });
       continue;
     }
-    const inner =
-      child.name === "StrongEmphasis"
-        ? { ...style, bold: true }
-        : child.name === "InlineCode"
-          ? { ...style, mono: true, scale: style.scale * 0.85 }
-          : style;
-    segments.push(
-      ...shownSegments(
-        doc,
-        child,
-        offset,
-        inner,
-        imageWidth,
-        state,
-        code || child.name === "InlineCode",
-        html,
-      ),
-    );
+    if (child.name === "InlineCode") {
+      const inner = { ...style, mono: true, scale: style.scale * INLINE_CODE_SCALE };
+      const padding = { em: INLINE_CODE_PADDING_X * effectiveStyle(inner, html).scale };
+      segments.push(padding);
+      segments.push(...shownSegments(doc, child, offset, inner, imageWidth, state, true, html));
+      segments.push(padding);
+      continue;
+    }
+    const inner = child.name === "StrongEmphasis" ? { ...style, bold: true } : style;
+    segments.push(...shownSegments(doc, child, offset, inner, imageWidth, state, code, html));
   }
   text(node.to);
   return segments;
