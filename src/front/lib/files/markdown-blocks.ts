@@ -199,6 +199,7 @@ function lineStyle(
   { code, pad, gap }: { code: boolean; pad: boolean; gap: number },
 ): string {
   const styles = [`padding-left:calc(${LINE_PAD} + ${layout.indent}em${code ? " + 16px" : ""})`];
+  if (layout.indent > 0) styles.push(`--line-indent:${layout.indent}em`);
   if (layout.hang > 0) styles.push(`text-indent:-${layout.hang}em`);
   if (gap > 0) styles.push(`padding-top:${gap}em`);
   if (code || pad) styles.push(`--code-box-left:calc(${LINE_PAD} + ${layout.indent}em)`);

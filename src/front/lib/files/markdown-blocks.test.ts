@@ -319,8 +319,6 @@ describe("見出しとコードの見た目", () => {
           fontWeight: style.fontWeight,
           lineHeight: style.lineHeight,
           paddingBottom: style.paddingBottom,
-          bordered:
-            style.borderBottomWidth === "1px" && style.borderBottomColor === "var(--color-line)",
           color: style.color,
           expectedSize: sizes[index],
         };
@@ -335,11 +333,24 @@ describe("見出しとコードの見た目", () => {
         fontWeight: "600",
         lineHeight: "1.25",
         paddingBottom: index < 2 ? "0.3em" : "0px",
-        bordered: index < 2,
         color: index === 5 ? "var(--color-muted)" : "rgb(0, 0, 0)",
         expectedSize: size,
       })),
     );
+    const border =
+      /\.cm-line\.cm-file-heading-border::after\s*\{([^}]*)\}/.exec(themeCss())?.[1] ?? "";
+    expect(border).toMatch(/left:\s*calc\(var\(--line-pad, 0px\) \+ var\(--line-indent, 0em\)\)/);
+    expect(border).toMatch(/right:\s*var\(--line-end, 16px\)/);
+    expect(border).toMatch(/height:\s*1px/);
+    expect(border).toMatch(/background-color:\s*var\(--color-line\)/);
+  });
+
+  it("見出しの下線は見出しの文字の位置から始め、引用とリストの中では字下げに合わせる", () => {
+    const lines = open(["> # 引用の見出し", "", "- # 項目の見出し"]);
+
+    expect(lines[0].getAttribute("style")).toContain("--line-indent: 1.25em");
+    expect(lines[2].getAttribute("style")).toContain("--line-indent: 2em");
+    expect(themeCss()).toMatch(/\.cm-line\.cm-file-heading-border\s*\{[^}]*position:\s*relative/);
   });
 
   it("（US-077）インラインコードは 85% の等幅に地色と余白と角丸を付け、見出しの中では大きさを見出しに合わせる", () => {
@@ -568,10 +579,12 @@ describe("見出しとコードの見た目", () => {
 
     expect(lines[0].textContent).toBe(headingText);
     expect(lines[0].classList.contains("cm-file-heading-1")).toBe(true);
+    expect(lines[0].classList.contains("cm-file-heading-border")).toBe(true);
     expect(lines[0].querySelector(".cm-file-inline-code")).not.toBeNull();
     expect(styles(lines[0]).fontSize).toBe("2em");
-    expect(styles(lines[0]).borderBottomWidth).toBe("1px");
-    expect(styles(lines[0]).borderBottomColor).toBe("var(--color-line)");
+    expect(themeCss()).toMatch(
+      /\.cm-line\.cm-file-heading-border::after\s*\{[^}]*background-color:\s*var\(--color-line\)/,
+    );
 
     const [bodyCode] = openDoc("本文の `code`", { anchor: 0, head: "本文の `code`".length });
     expect(bodyCode.querySelector(".cm-file-inline-code")!.textContent).toBe("`code`");
@@ -624,7 +637,6 @@ describe("見出しとコードの見た目", () => {
         classes: [...heading.classList].filter((name) => name.startsWith("cm-file-")),
         fontSize: styles(heading).fontSize,
         fontWeight: styles(heading).fontWeight,
-        borderBottomWidth: styles(heading).borderBottomWidth,
         inlineCode: {
           text: heading.querySelector(".cm-file-inline-code")?.textContent,
           fontSize: styles(heading.querySelector(".cm-file-inline-code")!).fontSize,
@@ -676,7 +688,6 @@ describe("見出しとコードの見た目", () => {
         classes: ["cm-file-heading", "cm-file-heading-1", "cm-file-heading-border"],
         fontSize: "2em",
         fontWeight: "600",
-        borderBottomWidth: "1px",
         inlineCode: {
           text: "`code`",
           fontSize: "1em",
