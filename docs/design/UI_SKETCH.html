@@ -54,18 +54,18 @@ input, textarea, select { color:var(--ink); }
 .iw-sign { flex:none; text-align:center; color:var(--accent); font-weight:700; font-family:"Cica","JetBrains Mono",ui-monospace,monospace; }
 .iw-line { flex:1; min-width:0; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; padding:0 16px 0 8px; }
 .iw-tree .iw-line { padding:0 8px 0 4px; } .iw-right .iw-line { padding:0 12px 0 4px; }
-/* サブエージェントは右の幅に合わせて、同じ項目を 4 列か 2 段で描く */
+/* サブエージェントは右の幅に合わせて、同じ項目を 5 列か 2 段で描く */
 .sa-title { display:flex; gap:8px; align-items:center; min-width:0; font-size:14px; }
 .sa-title small { font-size:12px; font-weight:500; color:var(--muted); white-space:nowrap; }
 .sa-subject { border-left:1px solid var(--line); padding-left:12px; font-weight:500; color:var(--muted); font-size:13px; }
-.sa-grid { display:grid; grid-template-columns:76px minmax(0,1fr) 56px 92px; gap:12px; align-items:center; min-height:34px; white-space:nowrap; }
+.sa-grid { display:grid; grid-template-columns:76px minmax(0,1fr) 48px 88px 64px; gap:8px; align-items:center; min-height:34px; white-space:nowrap; }
 .sa-head { color:var(--muted); border-bottom:1px solid var(--line); padding:0 12px 0 20px; min-height:28px; font-size:12px; }
 .sa-state { display:flex; align-items:center; gap:6px; }
 .sa-name { font-size:14px; font-weight:500; }
-.sa-grid :is(time,.sa-count) { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
+.sa-grid :is(time,.sa-time,.sa-count) { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
 .sa-grid .sa-count b { display:inline-block; font-weight:inherit; min-width:3ch; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:right; }
 .sa-grid .sa-label, .sa-wrench { display:none; }
-.sa-grid .sa-count { white-space:normal; overflow-wrap:anywhere; }
+.sa-grid :is(.sa-count,.sa-time) { white-space:normal; overflow-wrap:anywhere; }
 .iw-right .sa-row { border-radius:0; }
 .iw-right:focus-within .iw-row:has(> .sa-row.iw-cur) { background:var(--raised); }
 @container (width < 31rem) {
@@ -73,7 +73,7 @@ input, textarea, select { color:var(--ink); }
   .sa-title { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 8px; }
   .sa-subject { grid-column:1/-1; border:0; padding:0; font-size:12px; }
   .sa-head { display:none; }
-  .sa-grid { grid-template-columns:72px minmax(0,1fr) auto; padding-block:6px; gap:2px 8px; font-size:12px; line-height:21px; }
+  .sa-grid { grid-template-columns:72px minmax(0,1fr) 82px 80px; padding-block:6px; gap:2px 4px; font-size:12px; line-height:21px; }
   .sa-name { grid-area:1/1/2/-1; }
   .sa-grid .sa-count { text-align:left; }
   .sa-grid .sa-label { display:inline; }
@@ -84,6 +84,7 @@ input, textarea, select { color:var(--ink); }
   .sa-bar:has(button + button) button { padding-inline:2px; }
   .sa-bar:has(button + button) { gap:4px; }
   .sa-grid { grid-template-columns:68px minmax(0,1fr) auto; column-gap:4px; }
+  .sa-grid time { display:none; }
   .sa-state { gap:4px; }
   .sa-grid .sa-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   .sa-wrench { display:inline-block; vertical-align:middle; }
@@ -1559,13 +1560,13 @@ const grepOf = (q) => [
 ];
 const rkv = (a, b) => ({ k: "rkv", cols: [a, b] });
 /* サブエージェントの一覧と表示 (features/subagent.md) */
-const STOCK_AGENT = { id: "s1", depth: 0, d: "在庫の引き当て処理を調べる", st: "完了", n: 6, at: "12/11 14:02" };
+const STOCK_AGENT = { id: "s1", depth: 0, d: "在庫の引き当て処理を調べる", st: "完了", n: 6, at: "12/11 14:02", t: "1分" };
 const SUBAGENTS = [
-  { id: "s5", depth: 0, d: "通知の送信条件を調べる", st: "不明", n: 123, at: "14:11" },
-  { id: "s4", depth: 0, d: "予約の取り消しをテストする", st: "止まった", n: 0, at: "14:10" },
-  { id: "s2", depth: 0, d: "決済の期限の扱いを調べる", st: "動作中", n: 3, at: "14:05" },
-  { id: "s6", depth: 1, d: "決済期限のテストを確認する", st: "完了", n: 4, at: "14:08" },
-  { id: "s3", depth: 1, d: "設定値の読み込みと決済の期限を過ぎたときの処理を確かめる", st: "失敗", n: 2, at: "14:06" },
+  { id: "s5", depth: 0, d: "通知の送信条件を調べる", st: "不明", n: 123, at: "14:11", t: "—" },
+  { id: "s4", depth: 0, d: "予約の取り消しをテストする", st: "止まった", n: 0, at: "14:10", t: "1分未満" },
+  { id: "s2", depth: 0, d: "決済の期限の扱いを調べる", st: "動作中", n: 3, at: "14:05", t: "9分" },
+  { id: "s6", depth: 1, d: "決済期限のテストを確認する", st: "完了", n: 4, at: "14:08", t: "2分" },
+  { id: "s3", depth: 1, d: "設定値の読み込みと決済の期限を過ぎたときの処理を確かめる", st: "失敗", n: 2, at: "14:06", t: "1分未満" },
   STOCK_AGENT,
 ];
 const SA_STATE = {
@@ -1586,10 +1587,11 @@ function SubagentRow({ agent: x }) {
       <svg className="sa-wrench" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M18 5a5.5 5.5 0 0 1-7 7l-6 6a2 2 0 0 1-3-3l6-6a5.5 5.5 0 0 1 7-7l-4 4 1 2 2 1Z"/></svg>
       <b>{x.n}</b> 回</span>
     <time><span className="sa-label">開始 </span>{x.at}</time>
+    <span className="sa-time" data-sketch-change="505:"><span className="sa-label">作業 </span>{x.t}</span>
   </div>;
 }
 const SUBAGENT_VIEW = [
-  rkv("種類", "Explore"), rkv("状況", "完了"), rkv("開始", "12/11 14:02"), rkv("ツール", "6 回"),
+  rkv("種類", "Explore"), rkv("状況", "完了"), rkv("開始", "12/11 14:02"), { ...rkv("作業時間", "1分"), change: "505:作業時間の行" }, rkv("ツール", "6 回"),
   { k: "text", t: "" },
   { k: "sep", t: "依頼" },
   { k: "text", t: "src/order/ の下で、次の 2 つを調べて報告してください。", change: "61:Markdown で描く" },
@@ -4735,9 +4737,9 @@ function PC() {
           { k: "action", t: "確定事項をまとめて終える", act: "finish:" + t.id }, { k: "action", t: "閉じるだけ", act: "close:" + t.id }, { k: "action", t: "このスレッドの AI を止める", act: "halt:" + t.id }])])
         : [{ k: "note", t: "この会話のスレッドはありません。" }, { k: "note", t: "質問をストックして送ると、質問ごとにスレッドが始まります。" }])
     : right === "subagents"
-    ? SUBAGENTS.map((x) => ({ k: "item", cls: "sa-row", node: <SubagentRow agent={x} />, t: `${"  ".repeat(x.depth)}${x.d}  ${x.st}  ツール ${x.n} 回  ${x.at}`, sub: x.id }))
+    ? SUBAGENTS.map((x) => ({ k: "item", cls: "sa-row", node: <SubagentRow agent={x} />, t: `${"  ".repeat(x.depth)}${x.d}  ${x.st}  ツール ${x.n} 回  ${x.at}  ${x.t}`, sub: x.id }))
     : right === "subagent" ? agent.id === STOCK_AGENT.id ? SUBAGENT_VIEW : [
-        rkv("種類", "既定"), rkv("状況", agent.st), rkv("開始", agent.at), rkv("ツール", agent.n + " 回"),
+        rkv("種類", "既定"), rkv("状況", agent.st), rkv("開始", agent.at), { ...rkv("作業時間", agent.t ?? "—"), change: "505:作業時間の行" }, rkv("ツール", agent.n + " 回"),
         { k: "sep", t: "依頼" }, { k: "text", t: agent.d },
         { k: "note", t: agent.st === "動作中" ? "動作中…" : "（スケッチでは作業と報告を省略しています）" },
       ]
@@ -5429,7 +5431,7 @@ function PC() {
             <span className="whitespace-nowrap">コマンド</span><small className="justify-self-start">{COMMANDS.length}件</small>
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
           </span> : null} title={right === "stock" || right === "thread" || right === "subagents" || right === "commands" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : right === "command" ? `${RIGHT.command}: ${command.cmd}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "commands" ? "commands:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
-            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
+            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span><span className="text-right" data-sketch-change="505:作業時間の列">作業時間</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
             <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent" || right === "command"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" || right === "commands" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
