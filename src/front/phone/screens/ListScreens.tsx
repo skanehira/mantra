@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import useSWR from "swr";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import { compareInboxRows } from "../../../shared/inbox/order";
+import { compareInboxRows, compareUrgentCards } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
@@ -35,7 +35,9 @@ export function inboxSections(data: InboxResponse | null) {
   const section = (name: keyof typeof sectionTitles) =>
     listed
       .filter(({ card }) => card.section === name)
-      .sort((a, b) => compareInboxRows(a.card, b.card));
+      .sort((a, b) =>
+        name === "working" ? compareInboxRows(a.card, b.card) : compareUrgentCards(a.card, b.card),
+      );
   return {
     listed,
     decision: section("decision"),

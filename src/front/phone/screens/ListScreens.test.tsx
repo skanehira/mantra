@@ -87,6 +87,88 @@ const implementing = (id: string, patch: Parameters<typeof card>[0]) =>
     ...patch,
   });
 
+const sortableCards = () =>
+  board({
+    urgent: [
+      card({ id: "d2", key: "conversation:d2", title: "古い判断待ち", lastActivityAt: 60000 }),
+      card({
+        id: "d1",
+        key: "conversation:d1",
+        title: "新しい判断待ち",
+        lastActivityAt: 90000,
+      }),
+      card({
+        id: "i2",
+        key: "conversation:i2",
+        title: "古い指示待ち",
+        sign: "instruction",
+        section: "instruction",
+        reason: "turn_ended",
+        status: "終わりました",
+        unread: false,
+        lastActivityAt: 60000,
+      }),
+      card({
+        id: "i1",
+        key: "conversation:i1",
+        title: "新しい指示待ち",
+        sign: "instruction",
+        section: "instruction",
+        reason: "turn_ended",
+        status: "終わりました",
+        unread: false,
+        lastActivityAt: 90000,
+      }),
+    ],
+    implement: [
+      implementing("w1", {
+        key: "conversation:w1",
+        title: "先に作った作業",
+        lastActivityAt: 90000,
+      }),
+      implementing("w2", {
+        key: "conversation:w2",
+        title: "後に作った作業",
+        lastActivityAt: 60000,
+      }),
+    ],
+  });
+
+it("（US-028）スマホの一覧とプロジェクトの画面で、判断待ちと指示待ちのセクションの中は最後の更新が新しい順に並び、作業中は作った時刻が新しい順に並ぶ", async () => {
+  const sections = () =>
+    screen.getAllByRole("region").map((section) => ({
+      name: section.getAttribute("aria-label"),
+      rows: within(section)
+        .queryAllByRole("link")
+        .map((row) => row.textContent),
+    }));
+  const expected = (project: string) => [
+    {
+      name: "判断待ち",
+      rows: [
+        `●新しい判断待ち30秒前質問 1 件: 期限は?${project}`,
+        `●古い判断待ち1分前質問 1 件: 期限は?${project}`,
+      ],
+    },
+    {
+      name: "指示待ち",
+      rows: [
+        `新しい指示待ち30秒前終わりました${project}`,
+        `古い指示待ち1分前終わりました${project}`,
+      ],
+    },
+    {
+      name: "作業中",
+      rows: [`後に作った作業1分前実装 2分${project}`, `先に作った作業30秒前実装 2分${project}`],
+    },
+  ];
+  await mountInbox(inboxFixture(sortableCards()));
+  expect(sections()).toEqual(expected("shop-api"));
+  cleanup();
+  await mountProject(inboxFixture(sortableCards()));
+  expect(sections()).toEqual(expected(""));
+});
+
 it("（US-028）スマホの一覧では実装中の計画の割合と経過を状況の下に出す。裏の作業の待機中もタスクを開ける", async () => {
   const tree = { progress: 53.846, tree: { task: "レビューと修正", startedAt: 0 } };
   await mountInbox(

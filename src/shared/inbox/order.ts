@@ -3,13 +3,10 @@ export function compareInboxRows(a: OrderedRow, b: OrderedRow): number {
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
 export function compareUrgentCards(
-  a: OrderedRow & { section: string | null },
-  b: OrderedRow & { section: string | null },
+  a: OrderedRow & { lastActivityAt: number },
+  b: OrderedRow & { lastActivityAt: number },
 ): number {
-  return (
-    Number(a.section === "instruction") - Number(b.section === "instruction") ||
-    compareInboxRows(a, b)
-  );
+  return b.lastActivityAt - a.lastActivityAt || compareInboxRows(a, b);
 }
 const completedAt = (card: {
   closedAt: number | null;
