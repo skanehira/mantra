@@ -504,7 +504,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 2. 新規・再開の両方で、`config.mcp_servers.mantra_timeline` に stdio の中継を指定する。Node.js で中継専用の入口を実行し、稼働中のランナーの Unix ソケットへ接続する
 3. 中継は `initialize`、`tools/list`、`tools/call` を扱う。ツールの定義と実行は Unix ソケット経由でランナーに求める。設定の `required` を真にする。接続に失敗したら、既存の起動失敗の経路で知らせる。再開では `threadId` に会話の既存の ID を使う
 4. Unix ソケットの MCP 中継専用の IPC は、トークンに結び付けた会話だけを扱う。台帳には期限を設けず、実行を閉じるときに取り消す。トークンは中継の環境に渡し、会話の記録やログには書かない
-5. `mantra_timeline` では `timeline_tasks`、`timeline_read`、`history_search`、`history_read` を公開する。通常の会話にだけ `complete_design` と `create_conversation` も公開する。これらは許可の確認を省く。主のスレッドの呼び出しは共通名 `mcp__mantra__<名前>` で記録する
+5. `mantra_timeline` では `timeline_tasks`、`timeline_read`、`history_search`、`history_read` を公開する。通常の会話にだけ `complete_design`、`create_conversation`、`list_created_conversations` も公開する。これらは許可の確認を省く。主のスレッドの呼び出しは共通名 `mcp__mantra__<名前>` で記録する
 
 - 中継はツールの成否を MCP の応答に入れ、`structuredContent.mantraAccepted` にも真偽を入れる。アダプターは、エラーが無く、`completed` と真の値が揃ったときだけ `tool_result` に成功を記録する。接続や検査に失敗した呼び出しを計画の木に反映させない
 - この中継で渡すツールは `dynamicTools` にも `mantra_import` にも登録しない。ほかのアプリのツールの登録と許可は「アプリのツール」に従う

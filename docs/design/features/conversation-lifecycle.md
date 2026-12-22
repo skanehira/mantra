@@ -129,7 +129,7 @@
 | --- | --- | --- |
 | AI の作業 | 会話の `run_state` が `working` / `waiting_answer` / `waiting_permission` | 「AI の作業」 / `working` なら「作業中です。閉じると止めます」、ほかは「判断を待っています。閉じると止めます」 |
 | 未コミットの変更 | 作業ディレクトリの `git status --porcelain=v1 -z --untracked-files=all`。名前の変更とコピーは 1 件と数える | 「未コミットの変更」 / 「<n> 件 (<先頭のパス> ほか <n - 1> 件)」。1 件なら「ほか」を付けない |
-| 未 push のコミット | `git rev-list --count @{u}..HEAD`。上流のブランチが無ければ `git rev-list --count HEAD --not --remotes`。`git remote` が何も返さない (リモートが 1 つも無い) リポジトリでは数えない | 「未 push のコミット」 / 「<n> 件」。上流のブランチが無ければ「(上流のブランチなし)」を添える |
+| 未 push のコミット | `git rev-list --count @{u}..HEAD`。上流のブランチが無ければ `git rev-list --count HEAD --not --remotes`。マージ承認済みのコミット (`features/worktree-terminal.md`「消す」の 1) は数えない。`git remote` が何も返さない (リモートが 1 つも無い) リポジトリでは数えない | 「未 push のコミット」 / 「<n> 件」。上流のブランチが無ければ「(上流のブランチなし)」を添える |
 | 未送信のストック | `stocked` のストックの件数 (質問と指示) | 「未送信のストック」 / 「質問 <n> 件、指示 <n> 件」。0 件の種類は書かない |
 | 動いているスレッド | 閉じていないスレッドのうち、`run_state` が `working` / `waiting_answer` / `waiting_permission` のもの | 「動いているスレッド」 / 「<n> 件 (<先頭の題名> ほか <n - 1> 件)。閉じると止めます」。1 件なら「ほか」を付けない |
 
@@ -206,7 +206,7 @@
 ### 開き直す (再開)
 
 - 閉じた会話かスレッドに開発者が何かを送ると、ランナーがそれを受け付けたあとに `closed_at` を空にする
-- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了、手動で設定したステータスを含む保存した工程を空にし、手動で設定した印も外す。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
+- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了、手動で設定したステータスを含む保存した工程を空にし、手動で設定した印も外す。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行も消す (ただし `merged_at` がある行は残す。`features/merge-approval.md`)条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
 - 開き直す経路は 2 つある。指示の送信などは下の `reopen.ts` を通る。ストックの送信は、ランナーが受け付けたあとに `src/server/modules/stock/adapter/settle-send.ts` で開き直す (`features/stock-thread.md`)。どちらも同じ条件で工程を空にし、空にしたら `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
 - 送るとは、指示の送信、ストックの指示の送信、回答をまとめて送る、届く前の指示を送る、再開の操作である
 - ランナーが受け付けなかったとき (503、409 など) は、`closed_at` を書き換えず、閉じたままにする
@@ -439,8 +439,8 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | `git status` の出力から変更のあるパスを読む (完了の知らせの受け付けと共有する。`features/conversation-stage.md`「完了の知らせの受け付け」) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 作る |
 | 閉じる前に確かめる残り → conversations、stock_items | ユースケース | `src/server/modules/conversation/usecase/get-closing-summary.ts` | 足す |
 | 閉じる → conversations (`closed_at`)、notifications | ユースケース | `src/server/modules/conversation/usecase/close.ts` | 足す |
-| 開き直す。閉じる前に知らせた会話の工程を空にし、手動で設定した印も外して工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
-| ストックの送信で開き直すときも、同じ条件で会話の工程と手動で設定した印を空にし、空にしたかを返す → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
+| 開き直す。閉じる前に知らせた会話の工程を空にし、手動で設定した印も外して工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| ストックの送信で開き直すときも、同じ条件で会話の工程と手動で設定した印を空にし、空にしたかを返す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
 | ストックの送信で開き直して工程を空にしたら、`conversation:<id>` の `changed` を `parts` に `stage` を入れて出す | ユースケース | `src/server/modules/stock/usecase/send-stock.ts` | 足す |
 | 削除 → conversations (子の行は ON DELETE CASCADE で消える)、notifications、stock_items (`thread_conversation_id`)。コミットのあとに参照の無くなった `image_blobs` の行を消す | ユースケース | `src/server/modules/conversation/usecase/delete.ts` | 足す |
 | 削除で残った `conversation_images` の参照と、参照の無くなった `image_blobs` の行を消す口と、その実物の配線 | ドメイン、インフラ | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts`、`src/shared/images/store.ts` | 足す |

@@ -948,6 +948,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:stats` | 作業の統計を開く | `stats` |
 | `:project <名前>` | プロジェクトを開く | `inbox` |
 | `:status <値>` | 会話のステータスを変える。対象と値は `features/conversation-stage.md`「開発者がステータスを変える」に従う | `conversation-stage` |
+| `:merge` | 表示中の会話を既定ブランチにマージする。対象と確認は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
 | `:resume` | プロジェクトの会話を探す | `conversation-resume` |
 | `:stop` | AI を止める | `conversation` |
 | `:images clear` | 入力欄に貼った画像をすべて外す | `conversation` |
@@ -1179,6 +1180,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
 - 会話の設定は `features/agent.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
 - 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
+- マージの承認の確認は `features/merge-approval.md`「画面 (PC とスマホ)」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 切り替えの窓は `features/switcher.md`
 

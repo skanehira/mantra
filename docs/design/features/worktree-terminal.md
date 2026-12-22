@@ -58,12 +58,14 @@
 | --- | --- | --- | --- |
 | 開発者が名前を付けて作る worktree | 開発者が書いた名前 | 名前と同じ | 本書 |
 | 会話を始めるときに名前を省いて作る worktree (`features/conversation.md` の `new_worktree`) | `chat-<YYYYMMDD-HHMM>` (作った時刻)。同じ名前の worktree かブランチがあれば、`-<k>` (k は 2 から、空いている最小の数) を付ける | 名前と同じ | 本書 |
-| 承認を受けて実装を始める worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/design-implementation.md`「作成と配達の順」 |
+| 設計から実装へ引き渡すときの worktree (設計の会話が worktree で作業していないときだけ作る) | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/design-implementation.md`「作成と配達の順」 |
 | AI が新しい会話を作るときの worktree | 上と同じ自動の名前で、既存のブランチは使わない | 名前と同じ | `features/conversation-creation.md`「作成と配達の順」 |
 
 - 開発者が書く名前は 1〜60 字で、英数字と `.`、`_`、`-` だけを使う。先頭は英数字とし、`.lock` で終わる名前と `main` は使えない
 - `mantra` と `sukuna` も使えない。アプリが改善案に作るブランチ (`mantra/improve-<改善案の id>`。`features/improvements.md`「対象のリポジトリの手元の clone」) と、既存のブランチ (`sukuna/issue-*` など) があると、同じ名前のブランチを git が作れないためである
-- 設計から実装に移るときは、指定したコミットを使う。ほかの新規作成では既定ブランチの最新を使う。`git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作る。取得に失敗したら手元の既定ブランチから作り、メッセージ「GitHub から取得できなかったので、手元の既定ブランチから作りました」を出す。指定できる既定ブランチは `features/project-settings.md`「設定の項目」に従う
+- 設計から実装に移るときは、設計の会話が worktree で作業していればその worktree とブランチを引き継ぎ、新しく作らない。そうでないときは手元の既定ブランチの `base_commit` から作る。AI が新しい会話を作るときは、手元の既定ブランチ (`refs/heads/<既定ブランチ>`) の先端から作る。どちらも `git fetch` と `origin/<既定ブランチ>` は使わず、取得の失敗のメッセージ (`notice`) も出さない
+- 開発者が名前を付けて作る worktree は、これまでどおり `git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作り、取得に失敗したら手元の既定ブランチから作ってメッセージ「GitHub から取得できなかったので、手元の既定ブランチから作りました」を出す
+- 指定できる既定ブランチは `features/project-settings.md`「設定の項目」に従う
 - 開発者が名前を指定し、同じ名前のブランチがあり、どの worktree でも開かれていなければ、そのブランチで作る。このとき `worktrees.branch_created` を偽にし、ブランチはアプリが作ったものとして扱わない。ブランチを新しく作ったときは真にする。既存のブランチを使うときは fetch を行わず、`notice` は `null` にする
 - 本書の作る処理は、作った後に依存の導入などのコマンドを実行しない
 
@@ -81,7 +83,7 @@
 
 未 push のコミットは、worktree の HEAD から辿れるコミットのうち、変更がまだ既定ブランチにもリモートのブランチにも入っていないものとする。次の順に数える。
 
-1. HEAD から辿れて、どのリモートのブランチにも、手元の既定ブランチにも、merge 済みの PR の先頭のコミットにも含まれないコミットを集める (`git rev-list HEAD --not --remotes refs/heads/<既定ブランチ> <merge 済みの PR の head_commit>...`)。リモートの無いプロジェクトでは、既定ブランチに入っていないコミットになる
+1. HEAD から辿れて、どのリモートのブランチにも、手元の既定ブランチにも、merge 済みの PR の先頭のコミットにも、マージ承認済みのコミットにも含まれないコミットを集める (`git rev-list HEAD --not --remotes refs/heads/<既定ブランチ> <merge 済みの PR の head_commit>... <マージ承認済みのコミット>...`)。リモートの無いプロジェクトでは、既定ブランチに入っていないコミットになる
 2. 1 のうち、同じ変更のコミットが既定ブランチにあるものを除く (`git cherry <既定ブランチ> HEAD` で先頭が `-` の行)。rebase してから push したときに当たる
 3. 2 で残ったコミットがあっても、HEAD を既定ブランチへ merge した結果の tree が既定ブランチの tree と同じなら、0 とする (`git merge-tree --write-tree <既定ブランチ> HEAD`)。複数のコミットを squash で merge したときに当たる
 4. 3 で 0 にならなければ、2 で残ったコミットの数を未 push の数とする
@@ -89,6 +91,7 @@
 - 2 と 3 で比べる既定ブランチは、手元の `refs/heads/<既定ブランチ>` と `refs/remotes/origin/<既定ブランチ>` とする。どちらかに入っていれば、入ったとみなす
 - 比べる前に fetch はしない。取得していない変更は入っていないとみなすので、消さない側に倒れる
 - 1 で除く merge 済みの PR は、その worktree を作業ディレクトリにしている会話 (`conversations.worktree_id` がその worktree。閉じた会話を含む) に結びついた PR のうち、`state` が `merged` のものである。それぞれの `head_commit` (`features/conversation-stage.md`「PR の確認」) から辿れるコミットは、未 push と数えない
+- 1 で除くマージ承認済みのコミットは、その worktree を作業ディレクトリにしている会話 (閉じた会話を含む) の `conversation_merge_approvals` の行のうち、`merged_at` があるものの `commit` である。`commit` から辿れるコミットは、未 push と数えない。手元の既定ブランチで squash merge した後に既定ブランチが同じ行を変えると、3 の merge が衝突し、入ったと分からなくなるためである (`features/merge-approval.md`)
 - `head_commit` が空の PR と、`head_commit` のコミットが手元のリポジトリに無い PR は、除く材料に使わない
 - 3 の merge は、利用者の merge driver・属性・merge の設定を使わずに行う (DESIGN.md「既知の制約」の `git merge-tree`)。衝突したら、入っていないとみなす
 
@@ -128,7 +131,7 @@ worktree を消したら、続けてその worktree のブランチを消す。�
 | 5 | 4 で読んだ先端から変わった、または git が失敗した | 残す | 「ブランチを消せませんでした: <git の出力の最初のエラーの 1 行>」。先端が変わったときは「確かめているあいだにブランチが変わったため残しました」 |
 | 6 | どれにも当たらない | 消す (`git update-ref -d refs/heads/<ブランチ> <4 で読んだ先端>`)。続けて、そのブランチの設定 (`branch.<ブランチ>` の節) を `git config --remove-section` で消す。同じ名前で作り直したブランチが、古い上流を引き継がないためである | (伝えない) |
 
-- 4 の未 push の数え方は、上の 1〜4 で HEAD の代わりにブランチの先端を使う。merge 済みの PR の `head_commit` も同じに除く
+- 4 の未 push の数え方は、上の 1〜4 で HEAD の代わりにブランチの先端を使う。merge 済みの PR の `head_commit` とマージ承認済みのコミットも同じに除く
 - ふつうは worktree の HEAD がそのブランチなので、worktree を消せればブランチも消せる。3〜5 で残るのは、worktree の中で別のブランチに切り替えていたときなどである
 - ブランチを消すのは、worktree のフォルダを消し、DB を更新し、HEAD と参照のロックを外したあとである。消せなくても、worktree の削除は取り消さない
 - 削除の途中経過の記録には、ブランチの段を入れない。ブランチを消す前にプロセスが止まると、ブランチは残る
@@ -514,7 +517,7 @@ HTTP と同じ接続範囲を適用する。オリジンの照合に通らなけ
 | 一覧 → worktrees, conversations, conversation_pull_requests | ユースケース | `src/server/modules/workspace/usecase/list-worktrees.ts` | 足す |
 | 作る → worktrees | ユースケース | `src/server/modules/workspace/usecase/create-worktree.ts` | 足す |
 | 消す → worktrees, conversations, conversation_pull_requests。消し終えたあとの `inbox` の `changed` | ユースケース | `src/server/modules/workspace/usecase/remove-worktree.ts` | 足す |
-| git の実行 (`worktree list / add / remove / prune`、`status`、`rev-list`、`cherry`、`merge-tree`、`fetch`、現在の HEAD と参照のロック)。未 push の数え方 (「消す」の 1〜4。merge 済みの PR の `head_commit` を受け取り、手元にあるものを除く材料に足す) | インフラ (git の Port) | `src/server/modules/workspace/adapter/git-cli.ts` | 足す |
+| git の実行 (`worktree list / add / remove / prune`、`status`、`rev-list`、`cherry`、`merge-tree`、`fetch`、現在の HEAD と参照のロック)。未 push の数え方 (「消す」の 1〜4。merge 済みの PR の `head_commit` とマージ承認済みのコミットを受け取り、手元にあるものを除く材料に足す) | インフラ (git の Port) | `src/server/modules/workspace/adapter/git-cli.ts` | 足す |
 | 利用者の merge driver・属性・merge の設定を使わない `merge-tree` (未 push の数え方が使う) | インフラ | `src/shared/workspace/isolated-merge-tree.ts` | 足す |
 | 消し終えたことを `inbox` に知らせる口 (`src/server/ws-hub.ts` の `inbox`) を、組み立てで渡す | 組み立て | `src/server/modules/workspace/domain/worktree-ports.ts`、`src/server/modules/workspace/adapter/worktree-dependencies.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
 | 画面のサーバーの worktree 削除の途中経過と、Git の管理ディレクトリの識別情報 | インフラ | `src/server/modules/workspace/adapter/worktree-removal-storage.ts` | 足す |
