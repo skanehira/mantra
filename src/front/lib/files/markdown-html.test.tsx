@@ -47,10 +47,6 @@ describe("HTML のタグの解析", () => {
       pairHtmlTags(tokens('<div align="center" style="color:red" onclick="x" class="c">'), 100)
         .pairs[0]!.attrs,
     ).toEqual({ align: "center" });
-    expect(
-      pairHtmlTags(tokens('<img src="a.png" alt="図" width="120px" height="bad" style="x">'), 100)
-        .pairs[0]!.attrs,
-    ).toEqual({ src: "a.png", alt: "図", width: "120px" });
     expect(pairHtmlTags(tokens('<div align="justify">中央</div>'), 100).pairs[0]!.attrs).toEqual(
       {},
     );

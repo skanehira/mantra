@@ -44,7 +44,6 @@ export const ALLOWED_TAGS = new Set([
   "rt",
   "rp",
   "a",
-  "img",
   "p",
   "div",
   "h1",
@@ -63,7 +62,6 @@ const FOLD_TAGS = new Set(["details", "summary"]);
 const VOID_TAGS = new Set(["br", "img", "hr"]);
 const TAG_ATTRS: Record<string, readonly string[]> = {
   a: ["href"],
-  img: ["src", "alt", "width", "height"],
   p: ["align"],
   div: ["align"],
   details: ["open"],
@@ -194,10 +192,6 @@ export function allowedAttrs(tag: ParsedHtmlTag): HtmlAttr {
     if (!allowed.includes(name)) continue;
     if ((tag.name === "p" || tag.name === "div") && name === "align") {
       if (raw === "left" || raw === "center" || raw === "right") result[name] = raw;
-      continue;
-    }
-    if (tag.name === "img" && (name === "width" || name === "height")) {
-      if (parsePx(raw) !== null) result[name] = raw;
       continue;
     }
     if (name === "open") {

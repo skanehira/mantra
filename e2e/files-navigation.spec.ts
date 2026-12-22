@@ -287,7 +287,7 @@ test("（US-077）Markdown のファイルを v で選ぶと、選択がかか�
   );
   const plain = await cursorX();
   for (const key of ["4", "k"]) await page.keyboard.press(key);
-  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText("•see guide now");
+  await expect(file.locator(".cm-line.cm-activeLine")).toHaveText("see guide now");
   expect(Math.abs((await cursorX()) - plain)).toBeLessThan(width);
   await page.keyboard.press("k");
 

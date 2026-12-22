@@ -14,7 +14,14 @@ export type ListLevel = {
   number?: number;
 };
 export type BlockLine = { quotes: number; lists: ListLevel[]; marked: boolean };
-export type BlockLayout = { label: string | null; indent: number; hang: number; bars: number[] };
+export type BulletShape = "disc" | "circle" | "square";
+export type BlockLayout = {
+  label: string | null;
+  bullet: BulletShape | null;
+  indent: number;
+  hang: number;
+  bars: number[];
+};
 export type CodeLineInfo = {
   kind: "line" | "pad";
   revealed: boolean;
@@ -29,7 +36,8 @@ const QUOTE_STEP = 1.25;
 const LIST_STEP = 2;
 const MARKER_GAP = 0.35;
 const ITEM_GAP = 0.25;
-const BULLETS = ["•", "◦", "▪"];
+const BULLET_LABELS = ["•", "◦", "▪"];
+const BULLETS: readonly BulletShape[] = ["disc", "circle", "square"];
 const LINE_PAD = "var(--line-pad, 0px)";
 const BAR = "linear-gradient(var(--color-line), var(--color-line))";
 const ROMAN: readonly [number, string][] = [
@@ -80,6 +88,10 @@ export function orderedLabel(depth: number, number: number): string {
 }
 
 export function bulletLabel(depth: number): string {
+  return BULLET_LABELS[Math.min(depth, BULLET_LABELS.length - 1)];
+}
+
+export function bulletShape(depth: number): BulletShape {
   return BULLETS[Math.min(depth, BULLETS.length - 1)];
 }
 
@@ -98,9 +110,13 @@ export function blockLayout({ quotes, lists, marked }: BlockLine): BlockLayout {
   const indent = quotes * QUOTE_STEP + lists.length * LIST_STEP;
   const bars = Array.from({ length: quotes }, (_, index) => index * QUOTE_STEP);
   const innermost = lists.at(-1);
-  if (!marked || innermost === undefined) return { label: null, indent, hang: 0, bars };
+  if (!marked || innermost === undefined)
+    return { label: null, bullet: null, indent, hang: 0, bars };
+  const bullet =
+    innermost.task === null && !innermost.ordered ? bulletShape(lists.length - 1) : null;
   return {
     label: markerLabel(innermost, lists.length - 1),
+    bullet,
     indent,
     hang: LIST_STEP,
     bars,
@@ -136,18 +152,34 @@ export class TaskCheckbox extends WidgetType {
 export class Marker extends WidgetType {
   readonly label: string;
   readonly cursor: boolean;
+  readonly bullet: BulletShape | null;
 
-  constructor(label: string, cursor: boolean) {
+  constructor(label: string, cursor: boolean, bullet: BulletShape | null = null) {
     super();
     this.label = label;
     this.cursor = cursor;
+    this.bullet = bullet;
   }
   eq(other: Marker): boolean {
-    return other.label === this.label && other.cursor === this.cursor;
+    return (
+      other.label === this.label && other.cursor === this.cursor && other.bullet === this.bullet
+    );
   }
   toDOM(): HTMLElement {
     const span = document.createElement("span");
-    span.className = "cm-file-marker";
+    if (this.bullet !== null) {
+      span.className = `cm-file-marker cm-file-marker-bullet cm-file-marker-bullet-${this.bullet}`;
+      const shape = document.createElement("span");
+      shape.className = `cm-file-bullet cm-file-bullet-${this.bullet}`;
+      if (this.cursor) {
+        const cursor = document.createElement("span");
+        cursor.className = `${MARK_CURSOR_CLASS} cm-file-bullet-cursor`;
+        cursor.append(shape);
+        span.append(cursor);
+      } else span.append(shape);
+      return span;
+    }
+    span.className = "cm-file-marker cm-file-marker-number";
     if (this.cursor) {
       const text = document.createElement("span");
       text.className = MARK_CURSOR_CLASS;
@@ -167,6 +199,7 @@ function lineStyle(
   { code, pad, gap }: { code: boolean; pad: boolean; gap: number },
 ): string {
   const styles = [`padding-left:calc(${LINE_PAD} + ${layout.indent}em${code ? " + 16px" : ""})`];
+  if (layout.indent > 0) styles.push(`--line-indent:${layout.indent}em`);
   if (layout.hang > 0) styles.push(`text-indent:-${layout.hang}em`);
   if (gap > 0) styles.push(`padding-top:${gap}em`);
   if (code || pad) styles.push(`--code-box-left:calc(${LINE_PAD} + ${layout.indent}em)`);
@@ -316,7 +349,7 @@ export function blockRanges(
           ? new TaskCheckbox(innermost.level.task === "done")
           : layout.label === null
             ? undefined
-            : new Marker(layout.label, from === cursor);
+            : new Marker(layout.label, from === cursor, layout.bullet);
       ranges.push(Decoration.replace({ widget }).range(from, contentStart));
     }
     const layers: Layer[] = layout.bars.map((bar) => ({
@@ -642,10 +675,53 @@ export const blockTheme = {
     whiteSpace: "nowrap",
     textIndent: "0",
   },
+  ".cm-file-marker.cm-file-marker-number": { paddingRight: "0.375em" },
+  ".cm-file-marker.cm-file-marker-bullet-disc, .cm-file-marker.cm-file-marker-bullet-square": {
+    paddingRight: "0.78125em",
+  },
+  ".cm-file-marker.cm-file-marker-bullet-circle": { paddingRight: "0.71875em" },
+  ".cm-file-marker.cm-file-task": {
+    width: "calc(0.8em + 13px)",
+    paddingLeft: "0.6em",
+    paddingRight: "0",
+    textAlign: "left",
+  },
+  ".cm-file-bullet": {
+    display: "inline-block",
+    verticalAlign: "middle",
+    boxSizing: "border-box",
+  },
+  ".cm-file-bullet-disc": {
+    width: "0.3125em",
+    height: "0.3125em",
+    borderRadius: "50%",
+    backgroundColor: "currentColor",
+  },
+  ".cm-file-bullet-circle": {
+    width: "0.4375em",
+    height: "0.4375em",
+    borderRadius: "50%",
+    border: "1px solid currentColor",
+  },
+  ".cm-file-bullet-square": {
+    width: "0.3125em",
+    height: "0.3125em",
+    backgroundColor: "currentColor",
+  },
+  ".cm-file-bullet-cursor": {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: "-0.1em",
+    padding: "0.15em 0.1em",
+    verticalAlign: "middle",
+  },
   ".cm-file-quote": { color: "var(--color-muted)" },
   ".cm-file-checkbox": {
     accentColor: "var(--color-accent)",
-    margin: "0",
+    width: "13px",
+    height: "13px",
+    margin: "0 0.2em 0 0",
     verticalAlign: "middle",
     pointerEvents: "none",
   },

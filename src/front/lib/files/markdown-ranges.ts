@@ -2,9 +2,7 @@ import {
   decodeEntities,
   pairHtmlTags,
   parseHtmlTag,
-  parsePx,
   tagTokens,
-  type HtmlImageSpec,
   type HtmlTagToken,
   type ParsedHtmlTag,
 } from "./markdown-html";
@@ -35,7 +33,7 @@ export type InlineFormat =
   | "ruby"
   | "rt"
   | "rp";
-export type LineFormat = "heading" | "code" | "rule";
+export type LineFormat = "heading" | "code" | "rule" | "blank";
 export type Align = "left" | "center" | "right";
 export type MarkdownRange =
   | {
@@ -45,7 +43,6 @@ export type MarkdownRange =
       image?: MarkdownNode;
       text?: string;
       lineBreak?: boolean;
-      htmlImage?: HtmlImageSpec;
     }
   | { kind: "cell-break"; from: number; to: number }
   | { kind: "mark"; from: number; to: number; format: InlineFormat }
@@ -211,11 +208,7 @@ export function markdownSpans(
     if (link && link.from <= start && end <= link.to) return;
     ranges.push({ kind: "hide", from: start, to: end, text });
   };
-  const hideReplacement = (
-    start: number,
-    end: number,
-    replacement: { lineBreak?: boolean; htmlImage?: HtmlImageSpec },
-  ) => {
+  const hideReplacement = (start: number, end: number, replacement: { lineBreak?: boolean }) => {
     if (start >= end) return;
     if (link && link.from <= start && end <= link.to) return;
     const firstLine = doc.lineAt(start).number;
@@ -327,6 +320,15 @@ export function markdownSpans(
             });
             hideHeadingSpaces(line);
           }
+          if (!reveal.has(underlineLine)) {
+            const line = doc.line(underlineLine);
+            ranges.push({
+              kind: "line",
+              at: line.from,
+              number: underlineLine,
+              format: "blank",
+            });
+          }
         } else {
           const line = doc.lineAt(start);
           ranges.push({
@@ -419,17 +421,6 @@ export function markdownSpans(
       const openLine = doc.lineAt(pair.open.from);
       if (name === "br") {
         hideReplacement(pair.open.from, pair.open.to, { lineBreak: true });
-      } else if (name === "img") {
-        const width = pair.attrs.width === undefined ? null : parsePx(pair.attrs.width);
-        const height = pair.attrs.height === undefined ? null : parsePx(pair.attrs.height);
-        hideReplacement(pair.open.from, pair.open.to, {
-          htmlImage: {
-            src: pair.attrs.src ?? "",
-            alt: pair.attrs.alt ?? "",
-            width,
-            height,
-          },
-        });
       } else if (name === "hr") {
         if (!reveal.has(openLine.number)) {
           ranges.push({

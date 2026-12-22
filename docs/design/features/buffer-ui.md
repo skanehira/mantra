@@ -252,6 +252,7 @@ type ColumnDef = {
 - 最後に見える行の下に Mermaid の図か、スマホの Markdown の画像の並びが出るなら、右下の角はその図か並びの下で丸め、その行では丸めない。図や並びの後に本文か送った画像が続くときは、図や並びの角を丸めない (送った画像の並びの角は `features/conversation.md`「送った画像」)
 - あなたの発言の中のコードの囲み (`features/files.md`「見出しとコードの見た目」で ground の地の箱にする範囲。コードの行と、囲みの記号の行) は、箱の地の色を ground にする。帯の raised より優先し、左の accent の帯と角の丸めは残す。カーソルの行は、あなたの発言の中のほかのカーソルの行と同じく line の地にする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の箱として見分けられる
 - AI の発言の行は、左に 3px の帯 (ink を 28% にした色) を引く
+- 発言の帯の地の色と左の線は、ブロックの間の余白の要素にも続ける (`features/files.md`「ブロックの間の余白」)
 - 発言の行の左の余白は 12px、外の左の余白は 8px とする
 - 札の文字は 12px 太字、角 4px で、あなたは accent の地に surface の字、AI は raised の地に ink の字とする。札の行の上に 4px 空ける
 - メニューの行は発言の帯の外に置き、帯はボタンの並びの前後の空きで途切れさせる
@@ -443,7 +444,7 @@ type BufferProps = {
 - HTML は `features/files.md`「HTML と文字参照」に従い、許可したタグと属性だけを React の要素として描く。表に無いタグは文字のまま出す。`dangerouslySetInnerHTML` は使わない。AI の出力に入った HTML をページで動かさないためである
 - 文字参照は文字にし、絵文字のショートコードは絵文字にする (`features/files.md`「HTML と文字参照」「絵文字のショートコード」)
 - `mermaid` のコードの囲みは、`features/files.md`「Mermaid の図」に従って図にする。閉じた囲みはコードを出さずに図だけを出す
-- 画像は、`features/files.md`「画像の出し方」に従い、画像の記法の位置に画像を出す。段落の下の並びは出さない。表のセルの中の画像は、セルの中に出す
+- 画像の記法は、`features/files.md`「画像の出し方」に従って出す。文の中では「[画像: <代わりの文>]」の文字に変え、画像を含む段落の下に画像の並びを出す。表のセルの中の画像は、セルの中に出す
 - 部品のウィンドウではリンクを押しても開かない。`yy` で段落の原文をコピーできる。文字の上にカーソルを置ける画面の操作は `features/files.md`「Web リンクを開く」に従う
 - 番号付きのリストの番号は、`features/files.md`「リストと引用と横線の出し方」に従う。例: `3. 保存する` だけのかたまりは「3.」から始まる
 
@@ -1549,7 +1550,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
 | 文字の大きさ | 12 / 13 / 14 / 15px だけを使う。例外は Markdown の整えた表示で、`features/files.md`「見出しとコードの見た目」「表の出し方」「リストと引用と横線の出し方」「HTML と文字参照」に従う (本文の大きさを基準にした em と % と、見出しの大きさ) |
 | 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px と Markdown の整えた表示の寸法 (`features/files.md`「ブロックの間の余白」「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
-| 行の高さ | 「ウィンドウの構成と移動」の表のとおり。例外は Markdown の整えた表示の見出しとコードの囲み (`features/files.md`「見出しとコードの見た目」) と表の区切りの行 (`features/files.md`「表の出し方」) |
+| 行の高さ | 「ウィンドウの構成と移動」の表のとおり。例外は Markdown の整えた表示の見出し・インラインコード・コードの囲み・横線 (`features/files.md`「見出しとコードの見た目」) と表の区切りの行 (`features/files.md`「表の出し方」) |
 | 角 | 外枠 12px、入力欄と左のツリーの全文のカード 8px、行とボタン 6px。サブエージェント一覧とコマンド一覧の行は角を丸めない。Markdown のインラインコードとコードの囲みは 6px (`features/files.md`「見出しとコードの見た目」) |
 | 影 | 入力欄・通知の領域・左のツリーの全文のカードの float の 1 段だけ |
 | カーソル | バッファのウィンドウでは accent の地に surface の字を出す (角 2px)。表示するモードとウィンドウは「カーソルと文字単位の選択」に従う。部品のウィンドウには文字の上のカーソルを出さない |
@@ -1581,7 +1582,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 部品のウィンドウの移動先の計算 (置ける行の単位、`j`・`k` の回数とボタンの並びを 1 行と数えること、並びの中の `h`・`l`、`gg`・`G`・`<数>G`、`Ctrl+d` などの移動先、`{ }`、検索の一致) | UI (土台) | `src/front/items/motions.ts` | 作る |
 | 値の欄の描画 (文字の欄、選択肢と複数の選択肢、切り替え) | UI | `src/front/items/FieldRow.tsx` | 作る |
 | 値の欄の値の読み取り (全角の数字を半角に直す、範囲と整数の判定、空の判定) | UI (土台) | `src/front/items/field-value.ts` | 作る |
-| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法の位置に画像を出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
+| 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法を「[画像: <代わりの文>]」で出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
 | 行を受け取ってウィンドウを描く包み。`ListingBuffer` と `LifecycleBuffer` は、指定で `ItemWindow` と `Buffer` のどちらかを描く。`SettingsBuffer` はヘルプとバックアップの一覧を `ItemWindow` で描く。`ListingBuffer` は、開く位置の指定 (`initialPosition`) を `ItemWindow` の側にも渡す。`ItemWindow` はこの指定を、開いたときに 1 回だけ、覚えた位置より先に使う (ストックの一覧から引用した行へ移るため)。表示を取り直すたびには当て直さない。`FileBuffer` はバッファの画面 (ファイル、スレッド) だけの包みにし、ほかの部品のウィンドウの画面は `ItemWindow` を直接使う | UI | `src/front/components/listing-buffer.tsx`、`src/front/components/lifecycle/LifecycleBuffer.tsx`、`src/front/components/settings/SettingsBuffer.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |

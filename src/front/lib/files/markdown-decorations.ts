@@ -50,9 +50,8 @@ import {
 import {
   CellImage,
   hasImageSyntax,
+  imageLabel,
   imageOf,
-  imageUrl,
-  InlineImage,
   markdownImageBase,
   markdownImageField,
   markdownImageTheme,
@@ -62,8 +61,7 @@ import {
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { inlineMarkdown, markdown } from "./markdown-syntax";
-import { allowedAttrs, parseHtmlTag, type HtmlImageSpec } from "./markdown-html";
-import { BAND_END } from "../../buffer/band";
+import { BAND_END, type Band } from "../../buffer/band";
 import {
   inCell,
   markdownSpans,
@@ -97,6 +95,29 @@ class CellBreak extends WidgetType {
   }
 }
 const cellBreak = Decoration.replace({ widget: new CellBreak() });
+
+class ImageLabel extends WidgetType {
+  private readonly alt: string;
+  private readonly cursor: boolean;
+
+  constructor(alt: string, cursor: boolean) {
+    super();
+    this.alt = alt;
+    this.cursor = cursor;
+  }
+  get label(): string {
+    return imageLabel(this.alt);
+  }
+  eq(other: ImageLabel): boolean {
+    return other.alt === this.alt && other.cursor === this.cursor;
+  }
+  toDOM(): HTMLElement {
+    const span = document.createElement("span");
+    span.textContent = this.label;
+    span.className = this.cursor ? `cm-file-link ${MARK_CURSOR_CLASS}` : "cm-file-link";
+    return span;
+  }
+}
 
 class LineBreak extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
@@ -135,18 +156,21 @@ const QUOTE_STEP = 1.25;
 class MarginWidget extends WidgetType {
   private readonly gap: number;
   private readonly quotes: number;
+  private readonly band: Band | null;
 
-  constructor(gap: number, quotes: number) {
+  constructor(gap: number, quotes: number, band: Band | null) {
     super();
     this.gap = gap;
     this.quotes = quotes;
+    this.band = band;
   }
   eq(other: MarginWidget): boolean {
-    return other.gap === this.gap && other.quotes === this.quotes;
+    return other.gap === this.gap && other.quotes === this.quotes && other.band === this.band;
   }
   toDOM(): HTMLElement {
     const div = document.createElement("div");
-    div.className = "cm-file-margin";
+    div.className =
+      this.band === null ? "cm-file-margin" : `cm-file-margin cm-file-margin-${this.band}`;
     div.setAttribute("aria-hidden", "true");
     div.style.height = `${this.gap}em`;
     if (this.quotes > 0) {
@@ -291,33 +315,14 @@ export function markdownRanges(
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
   const cellWidth = (node: SyntaxNode) => {
-    if (node.name === "HTMLTag") {
-      const tag = parseHtmlTag(doc.sliceString(node.from + from, node.to + from));
-      if (!tag || tag.closing || tag.name !== "img") return null;
-      const url = imageUrl(allowedAttrs(tag).src ?? "", base);
-      return url === null ? null : imageWidth(url);
-    }
     const { url } = imageOf(node, slice, base);
     return url === null ? null : imageWidth(url);
   };
-  const imageWidget = (node: SyntaxNode) => {
+  const imageWidget = (node: SyntaxNode, at: number) => {
     const { alt, url } = imageOf(node, slice, base);
-    return inCell(node) ? new CellImage(url, alt, relayoutTables) : new InlineImage(url, alt);
-  };
-  const inTableCell = (position: number) => {
-    for (
-      let node: SyntaxNode | null = tree.resolveInner(position - from, 1);
-      node;
-      node = node.parent
-    )
-      if (node.name === "TableCell") return true;
-    return false;
-  };
-  const htmlImageWidget = (spec: HtmlImageSpec, position: number) => {
-    const url = imageUrl(spec.src, base);
-    return inTableCell(position)
-      ? new CellImage(url, spec.alt, relayoutTables, spec.width, spec.height)
-      : new InlineImage(url, spec.alt, { width: spec.width, height: spec.height });
+    return url !== null && inCell(node)
+      ? new CellImage(url, alt, relayoutTables)
+      : new ImageLabel(alt, at === cursor);
   };
   const lineLayers: QuotedRules = new Map();
   const ranges = markdownSpans(doc, reveal, from, to, tree, window, link, true).flatMap(
@@ -327,11 +332,10 @@ export function markdownRanges(
           return [cellBreak.range(range.from, range.to)];
         case "hide": {
           let widget;
-          if (range.image) widget = imageWidget(range.image);
+          if (range.image) widget = imageWidget(range.image, range.from);
           else if (range.text !== undefined)
             widget = new TextAtom(range.text, range.from === cursor);
           else if (range.lineBreak) widget = new LineBreak();
-          else if (range.htmlImage) widget = htmlImageWidget(range.htmlImage, range.from);
           return [Decoration.replace(widget ? { widget } : {}).range(range.from, range.to)];
         }
         case "mark":
@@ -349,9 +353,11 @@ export function markdownRanges(
             cellWidth,
             fontSize,
             lineLayers,
-            base,
           );
         case "line":
+          if (range.format === "blank") {
+            return [Decoration.line({ class: "cm-file-blank" }).range(range.at)];
+          }
           if (range.format === "heading") {
             const classes = ["cm-file-heading", `cm-file-heading-${range.level}`];
             if (range.border) classes.push("cm-file-heading-border");
@@ -468,7 +474,6 @@ function decorateFold(
   open: boolean,
   ranges: Range<Decoration>[],
   prefix: number,
-  base: ImageBase | null,
 ) {
   const { start, heading, column, end } = fold;
   const from = doc.line(start + 1).from + prefix;
@@ -497,7 +502,6 @@ function decorateFold(
           : { class: `cm-file-heading cm-file-heading-${headingLevel}` }),
       }).range(heading === start ? from : line.from, line.to),
     );
-    const slice = (start: number, end: number) => inner.slice(start, end);
     const spans = inner
       ? markdownSpans(
           plainDoc(inner),
@@ -514,19 +518,7 @@ function decorateFold(
       if (span.kind === "hide") {
         const spanFrom = innerFrom + span.from;
         const spanTo = innerFrom + span.to;
-        if (span.image) {
-          const { alt, url } = imageOf(span.image, slice, base);
-          ranges.push(
-            Decoration.replace({ widget: new InlineImage(url, alt) }).range(spanFrom, spanTo),
-          );
-        } else if (span.htmlImage) {
-          const { src, alt, width, height } = span.htmlImage;
-          ranges.push(
-            Decoration.replace({
-              widget: new InlineImage(imageUrl(src, base), alt, { width, height }),
-            }).range(spanFrom, spanTo),
-          );
-        } else if (span.text !== undefined)
+        if (span.text !== undefined)
           ranges.push(
             Decoration.replace({ widget: new TextAtom(span.text, false) }).range(spanFrom, spanTo),
           );
@@ -610,7 +602,7 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       headings.set(fold.heading, fold);
       for (let i = fold.start; i < fold.heading; i++) hidden.set(i, fold);
       for (let i = open ? fold.end : fold.heading + 1; i <= fold.end; i++) hidden.set(i, fold);
-      decorateFold(doc, fold, open, decorations, fold.prefix, state.facet(markdownImageBase));
+      decorateFold(doc, fold, open, decorations, fold.prefix);
     }
     const bandEnd = source.closesBand
       ? doc.line(lastShownLine(last, hidden, headings) + 1)
@@ -886,17 +878,37 @@ export const markdownTheme: Extension = EditorView.theme({
   ".cm-file-heading-4": { fontSize: "1em" },
   ".cm-file-heading-5": { fontSize: "0.875em" },
   ".cm-file-heading-6": { fontSize: "0.85em", color: "var(--color-muted)" },
-  ".cm-file-heading-border": {
+  ".cm-line.cm-file-heading-border": {
     paddingBottom: "0.3em",
-    borderBottomWidth: "1px",
-    borderBottomStyle: "solid",
-    borderBottomColor: "var(--color-line)",
+    position: "relative",
   },
-  ".cm-file-strong": { fontWeight: "700" },
+  ".cm-line.cm-file-heading-border::after": {
+    content: '""',
+    position: "absolute",
+    left: "calc(var(--line-pad, 0px) + var(--line-indent, 0em))",
+    right: "var(--line-end, 16px)",
+    bottom: "0",
+    height: "1px",
+    backgroundColor: "var(--color-line)",
+    pointerEvents: "none",
+  },
+  ".cm-file-strong": { fontWeight: "600" },
   ".cm-file-emphasis": { fontStyle: "italic" },
   ".cm-file-underline": { textDecoration: "underline" },
-  ".cm-file-sub": { fontSize: "75%", verticalAlign: "sub" },
-  ".cm-file-sup": { fontSize: "75%", verticalAlign: "super" },
+  ".cm-file-sub": {
+    fontSize: "75%",
+    lineHeight: "0",
+    position: "relative",
+    verticalAlign: "baseline",
+    bottom: "-0.25em",
+  },
+  ".cm-file-sup": {
+    fontSize: "75%",
+    lineHeight: "0",
+    position: "relative",
+    verticalAlign: "baseline",
+    top: "-0.5em",
+  },
   ".cm-file-kbd": {
     display: "inline-block",
     fontFamily: "var(--font-mono)",
@@ -920,17 +932,34 @@ export const markdownTheme: Extension = EditorView.theme({
     paddingBottom: "0",
   },
   ".cm-file-margin": { pointerEvents: "none" },
+  ".cm-file-margin-you": {
+    marginLeft: "8px",
+    marginRight: "16px",
+    backgroundColor: "var(--color-raised)",
+    boxShadow: "inset 3px 0 0 var(--color-accent)",
+    "--line-pad": "12px",
+  },
+  ".cm-file-margin-ai": {
+    marginLeft: "8px",
+    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+    "--line-pad": "12px",
+  },
   ".cm-file-align-left": { textAlign: "left" },
   ".cm-file-align-center": { textAlign: "center" },
   ".cm-file-align-right": { textAlign: "right" },
   ".cm-file-inline-code": {
     fontFamily: "var(--font-mono)",
     fontSize: "85%",
+    lineHeight: "1.5",
     padding: "0.2em 0.4em",
     borderRadius: "6px",
     backgroundColor: "var(--color-ground)",
   },
-  ".cm-file-heading .cm-file-inline-code": { fontSize: "1em", padding: "0 0.2em" },
+  ".cm-file-heading .cm-file-inline-code": {
+    fontSize: "1em",
+    lineHeight: "inherit",
+    padding: "0 0.2em",
+  },
   ".cm-file-code-line, .cm-file-code-pad": { position: "relative", isolation: "isolate" },
   ".cm-file-code-line::before, .cm-file-code-pad::before": {
     content: '""',
@@ -951,30 +980,35 @@ export const markdownTheme: Extension = EditorView.theme({
     borderBottomLeftRadius: "6px",
     borderBottomRightRadius: "6px",
   },
-  ".cm-file-code-line": {
+  ".cm-content .cm-line.cm-file-code-line": {
     fontFamily: "var(--font-mono)",
     fontSize: "85%",
     lineHeight: "1.45",
     paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
     paddingRight: "calc(var(--line-end, 16px) + 16px)",
   },
-  ".cm-file-code-line.cm-file-code-first": { paddingTop: "16px" },
-  ".cm-file-code-line.cm-file-code-last": { paddingBottom: "16px" },
-  ".cm-file-code-line.cm-file-code-revealed": {
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-first": { paddingTop: "16px" },
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-last": { paddingBottom: "16px" },
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-revealed": {
     paddingLeft: "var(--line-pad, 0px)",
     paddingRight: "var(--line-end, 16px)",
     paddingTop: "0",
     paddingBottom: "0",
   },
-  ".cm-file-code-pad": {
+  ".cm-content .cm-line.cm-file-code-pad": {
+    height: "16px",
     lineHeight: "16px",
     paddingLeft: "var(--line-pad, 0px)",
     paddingRight: "var(--line-end, 16px)",
   },
-  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-line::before":
-    { display: "none" },
-  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-pad::before":
-    { display: "none" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-line, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-pad":
+    { backgroundColor: "transparent" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-line, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-pad":
+    { backgroundColor: "var(--color-raised)" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-line::before, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-file-code-pad::before":
+    { backgroundColor: "var(--color-raised)" },
+  "&.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-line::before, &.cm-focused > .cm-scroller:not(.cm-buffer-visual-char) .cm-line.cm-activeLine.cm-band-you.cm-file-code-pad::before":
+    { backgroundColor: "var(--color-line)" },
   ".cm-file-strike": { textDecoration: "line-through" },
   ".cm-web-link": {
     color: "var(--color-accent)",
@@ -989,6 +1023,8 @@ export const markdownTheme: Extension = EditorView.theme({
     borderRadius: "2px",
   },
   ".cm-file-rule": {
+    height: "0.25em",
+    lineHeight: "0.25em",
     backgroundImage: "linear-gradient(var(--color-line), var(--color-line))",
     backgroundRepeat: "no-repeat",
     backgroundPosition: "0 50%",
@@ -1049,7 +1085,7 @@ function marginDecorations(state: EditorState): DecorationSet {
       if (line.from < from || line.to > to) continue;
       ranges.push(
         Decoration.widget({
-          widget: new MarginWidget(gap, quotes),
+          widget: new MarginWidget(gap, quotes, group.band ?? null),
           block: true,
           side: 1,
         }).range(line.to),
@@ -1111,14 +1147,10 @@ export function concealedRanges(
     let mark = false;
     let label: string | undefined;
     let bar = false;
-    if (widget instanceof Marker || widget instanceof TextAtom) {
+    if (widget instanceof Marker || widget instanceof ImageLabel || widget instanceof TextAtom) {
       mark = true;
       label = widget.label;
-    } else if (
-      widget instanceof TaskCheckbox ||
-      widget instanceof InlineImage ||
-      widget instanceof CellImage
-    ) {
+    } else if (widget instanceof TaskCheckbox || widget instanceof CellImage) {
       mark = true;
       bar = true;
     }
