@@ -1181,8 +1181,6 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 
 ランナーは、Claude Code の会話の実行を開くたびに、サブエージェントの起動を常に裏で動かすフックを 1 つ渡す。AI が `run_in_background: false` を指定しても、サブエージェントは裏で動く。Codex のサブエージェントは常に裏で動く (`features/agent.md`「Codex の出力の写し方」)。
 
-<!-- POC_NEEDED: id=agent-sdk-force-background, scope=PreToolUse フックの updatedInput で Agent ツールの run_in_background を true に書き換えると、AI が前景を指定した起動も裏で動くこと, risk=medium, blocker=false -->
-
 フックは `options.hooks.PreToolUse` に渡す。フックの入力の `tool_name` と `tool_input` から、返すものを次の表で決める。上から順に見て、最初に当てはまる行を使う。
 
 | ツールの名前 | `tool_input` | `isolation` | `run_in_background` | フックが返すもの |
