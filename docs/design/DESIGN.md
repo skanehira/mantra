@@ -96,7 +96,7 @@ flowchart LR
 | 画像の変換 | `sharp` | PNG を可逆 WebP に変換してデータベースに保存する。変換できない PNG は元のまま保存する |
 | 画面との通信 | REST の API と WebSocket (`ws`) | 操作は API、AI の出力と状態の変化の配信は WebSocket に分ける |
 | 検証と型 | Zod、neverthrow、ulid | テンプレートと同じ |
-| テスト | Vitest (`vp test`)、Testing Library、Playwright、fast-check (`@fast-check/vitest`)、Stryker | 画面 (jsdom) とサーバー (本物の SQLite) を 1 つの設定で流せた (PoC `vite-plus-node-stack`)。fast-check と Stryker は、Vitest と Vite+ の設定を変えずに、project を分けても動く |
+| テスト | Vitest (`vp test`)、Testing Library、Playwright、fast-check (`@fast-check/vitest`) | 画面 (jsdom) とサーバー (本物の SQLite) を 1 つの設定で流せた (PoC `vite-plus-node-stack`)。fast-check は、Vitest と Vite+ の設定を変えずに、project を分けても動く |
 | 接続範囲 | ループバックと Tailscale IPv4 | TCP の接続元で判定する |
 | 通知 | Web Push (`web-push`、VAPID)、Service Worker | 購読・送信・ページを閉じた状態での受信・取り下げが通った (PoC `web-push-tailscale`) |
 | ターミナル | `node-pty`、xterm.js | 擬似端末がビルドの成果物から動いた (PoC `vite-plus-node-stack`)。Normal モードも xterm.js の表示の上で、選択とスクロールの API を使って作る (`features/buffer-ui.md`「ターミナルの Normal モード」) |
@@ -143,9 +143,6 @@ flowchart LR
 | マイグレーションの生成 | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
 | 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
-| 変異テスト (全体) | `vp run mutation` |
-| 変異テスト (ファイルを指定) | `vp run mutation --mutate <パス>[,<パス>]` |
-| 変異テスト (基準から変えた行) | `vp run mutation:changed [<基準の ref>]` (既定は `origin/main`) |
 | 本番の起動 | `PORT=<port> vp run prod` (`vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 
 - コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない
@@ -154,8 +151,7 @@ flowchart LR
   - 理由: 一部のテストは、設定ファイルを使わない Vite のサーバーを作る (`configFile: false`)。そのサーバーは、既定の置き場所 `node_modules/.vite` を自分の設定で作り直す。開発サーバーが同じ場所を使うと、動いている間に事前変換したファイルが消える。消えたファイルを初めて読むと、開発サーバーは 504 (Outdated Optimize Dep) を返し、Mermaid の図などが描けなくなる
   - 採らなかった案: Vite のサーバーを作るテストごとに、別の `cacheDir` を渡す。テストを足すときに渡し忘れると、同じことが起きる
 - 入出力を持たない関数で入力の組み合わせが多いものは、fast-check の property テストで性質を確かめる。ファイルは対象の隣に `<対象>.prop.test.ts` の名前で置く。性質には、対象を何もしない処理に置き換えると落ちる正の性質を 1 つ以上入れる。不変条件だけでは、何もしない処理でも通るためである
-- property テストの seed は、いつものテストでは実行のたびに変わり、落ちたテストの名前に出る。Stryker が流すときだけ、`src/test/fast-check.ts` が seed を固定する。変異ごとに入力が変わると、同じ変異でも、捕まえたかどうかが実行のたびに変わるためである
-- 変異テストの設定は `stryker.config.json` に置き、レポートは `reports/mutation/mutation.html` に出る。`mutation:changed` は `scripts/mutation-changed.sh` を呼び、基準から変えた `src` のソース (テスト・`.d.ts`・`src/test/` を除く) の、変えた行だけを対象にする。基準は、指定した ref と HEAD の分岐点である。変えた行には、コミットしていない変更と、git に追加していない新しいファイルも含める。実装のレビューはコミットの前に行うためである。行の範囲は、Stryker の `--mutate` に `<パス>:<開始行>-<終了行>` の形で渡す。数行だけ変えたファイルでも、変えていない行は変異させない。対象の行が無ければ流さずに終わる
+- property テストの seed は、実行のたびに変わり、落ちたテストの名前に出る
 - テストの DB は、マイグレーション済みのテンプレートを 1 回作って、新しいテストの一時ディレクトリへコピーして使う (`src/shared/db/test-helpers.ts` の `openMigratedDatabase`)。既に DB のファイルがあるときはコピーせず、そのまま開いて未適用のマイグレーションを当てる。理由: テストごとにすべてのマイグレーションを当てると 1 回に約 20 ms かかり、テンプレートのコピーは約 1.5 ms だったためである
 - 画面のテストは、DOM を使うものだけを jsdom の project `front` で流し、DOM を使わない `.test.ts` は node 環境の project `front-node` で流す。jsdom で流す `.test.ts` の一覧は `vite.config.ts` の `frontJsdomTsTests` に置く。理由: jsdom の環境と `src/test/setup.ts` の用意はテストファイルごとにかかり、DOM を使わないテストには要らないためである
 - worktree のセットアップ: チェックアウトの直後に `vp install` を実行する。`.env` 系のファイルは使わず、設定は環境変数で渡す
@@ -705,7 +701,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して zstd で圧縮し、`.db.zst` に保存する。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
-- CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる。変異テストは CI で流さない。PR で変えたファイルを対象にすると、1 つの PR に数時間かかることがあるためである
+- CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 
 ## 既知の制約
@@ -859,14 +855,9 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - SQLite の `PRAGMA journal_mode = WAL` はファイルに残るが、`busy_timeout` と `foreign_keys` は接続ごとの設定である。`journal_mode` と `foreign_keys` はトランザクションの中では変えられない。接続を開いた直後に 3 つとも設定する
 - ロックファイルの PID を読んでから削除する間には、別のプロセスが同じパスを取得できる。読み直すだけではこの競合を防げない。ファイルの作成・確認・削除を OS の排他の中で行う手順は `features/operations.md`「データベースのロック」に従う
 - Node.js の ECDH で得た P-256 の秘密鍵が 32 バイトより短いときは、先頭をゼロで埋める。VAPID の鍵は 32 バイトで保存する
-- TypeScript 7 には JS の API が無い。Stryker は既定で `tsconfig.json` をこの API で読み書きするので、`TypeError: ts.parseConfigFileTextToJson is not a function` で起動に失敗する。`stryker.config.json` の `tsconfigFile` に存在しないファイルの名前を指定して、この処理を止める。このリポジトリの tsconfig は Stryker の sandbox の外を参照しないので、書き換えは要らない
-- Vite は `import.meta.glob` の引数を、文字列と object のリテラルとしてしか読めない。Stryker が引数を変異させると、そのモジュールを import するテストが `Parse failed` で落ちる。`import.meta.glob` の呼び出しは `// Stryker disable all: <理由>` と `// Stryker restore all` で囲む
 - Vite+ の `vp` は、自分の Node.js と pnpm の置き場所も `XDG_DATA_HOME` などから決める。テストと E2E が一時の XDG の環境変数で `vp` を起動するときは、`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を起動元の値に固定する。固定しないと、`vp` が一時ディレクトリに Node.js と pnpm を入れ直し、起動が 10 秒ほど遅れる ([Vite+ の公式ドキュメント](https://viteplus.dev/guide/global-cli))
 - macOS の `fs.watch` は、ディレクトリの変更を FSEvents の通知で受ける ([Node.js の公式ドキュメント](https://nodejs.org/api/fs.html#availability))。負荷が高いと、通知が数秒遅れるか届かない。開発用ランナーは `src/runner/dev-watch.ts` で 200 ms ごとにファイルを走査する。入力欄の一時端末では、監視役がシェルを起動すると専用の一時ディレクトリにファイルを作る。画面サーバーは起動を待つ間だけ、15 ms ごとにそのファイルの有無を確かめる
 - Vite+ の `vp` は、自分の環境を用意し終えた印を `$XDG_STATE_HOME/vite-plus/self-setup/` に置く。テストが一時の `XDG_STATE_HOME` で `vp` を起動すると、印が無いので、起動のたびに環境を用意し直す (`Preparing vite-plus environment`。共有の `VP_BIN_DIR` のシムを作り直し、シェルのプロファイルへの書き込みを試みる)。`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を固定しても (上の項目)、この印の置き場所は変わらない。用意し直しが同時に走ると、シムの作成がぶつかり `File exists (os error 17)` で失敗する。`src/runner/dev.test.ts` だけを 6 本同時に流すのを 3 回繰り返すと、`vp run dev:runner` で起動する形では 18 本中 15 本が落ち、`node src/runner/dev.mjs` を直接起動する形では 0 本だった (2026-12-04)。確かめた版は、グローバルの `vp` が v1.0.0、プロジェクトの vite-plus が v1.3.0 である。`vp test` で流すテストは、確かめる振る舞いが `vp` の起動そのものでない限り、`vp` を子のプロセスとして起動しない。`vp dev` を起動する `src/server/dev-startup.test.ts` と、E2E の `e2e/start-server.sh` には、この衝突のおそれが残る
-- `src/runner/dev.test.ts` は、子のプロセスで開発用ランナーを起動する結合テストである。`src` 全体を変異の対象にすると、Stryker の初回のテスト実行で落ちる。`stryker.config.json` の `ignorePatterns` で、Stryker の sandbox から外す。いつものテストでは流れる
-- `.claude/skills/verify-app` と `.dsh/skills/verify-app` は、`.agents/skills/verify-app` を指すディレクトリへのシンボリックリンクである。Stryker は sandbox を作るときにこのリンクを複製できず、`ENOTSUP` で起動に失敗する。`stryker.config.json` の `ignorePatterns` で `.claude` と `.dsh` を sandbox から外す
-- 変異テストにかかる時間は、ファイルによって大きく変わる。28 スレッドの Mac では、`notation.ts` (jsdom の project のテストが流れる。変異 189 件) が 2 分 41 秒、`transition.ts` (node の project。変異 273 件) が 10 秒である
 - `node-pty` は、導入のあとに補助の実行ファイルへ実行権限を付けないと動かない。`postinstall` で付ける
 - `node-pty` の終了操作は、擬似端末で直接起動したプロセスだけを止める。監視役が生きている間に、macOS では制御端末、Linux ではセッションでジョブの所属を確認して止める
 - Linux のファイルシステムは、削除したディレクトリの inode 番号を再利用できる。端末が動く間は作業ディレクトリのファイル記述子を開いたままにし、同じパスに作り直したディレクトリと区別する

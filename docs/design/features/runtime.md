@@ -1379,7 +1379,6 @@ interface GhRunner {
 | `scripts/prod.test.ts` | `vp run prod` の `scripts/prod.mjs` と、偽物の画面のサーバー・ランナー・復元の処理。確かめる振る舞いが、子プロセスの起動・停止・起動し直しだからである |
 | `src/runner/dev.test.ts`、`src/server/dev-startup.test.ts` | 開発用のコマンド。`dev.test.ts` は、`vp run dev:runner` が動かす `node src/runner/dev.mjs` を `vp` を通さずに直接起動する (DESIGN.md「既知の制約」の `vp` の同時起動)。`dev-startup.test.ts` は `vp dev` を起動する。確かめる振る舞いが `vp dev` の起動そのものだからである |
 | `src/server/modules/conversation/adapter/http.test.ts` の待ち行列の競合のテスト | 指示を届ける途中に割り込む、別の接続の編集。テストのプロセスは `curl` の同期の呼び出しで止まるので、編集を受けるサーバーは別のプロセスに置く。サーバーはテストのファイルで 1 つだけ起動し、データベースのパスと HOME のディレクトリを要求ごとに渡す。テストのケースごとにサーバーを起動し直さない。要求を送る `curl` も、この表の起動に含める |
-| `scripts/mutation-changed.test.ts` | 確かめる対象のシェルのスクリプト。スクリプトが呼ぶ `git` は、`git diff` の見本を出す偽の実行ファイルを `PATH` の先頭に置いて差し替える |
 
 - ユニットテストが外界の実物を使っていないかは、子プロセスの起動を記録する仕組みを付けてテスト全体を流して確かめる。たとえば、`node:child_process` の起動の関数を包み、テストのファイルの名前と起動したコマンドを書き出す。この表と各節の「実物で残すテスト」に無い起動が出たら、偽物に替えるか、表に足す
 - 上の表のテストが別のプロセスとして起動した画面のサーバーやランナーは、その中でさらにコマンドを起動する (ビルドの ID の `git rev-parse`、`tailscale`、`ps`、偽物の AI の `shell` の段)。これらは、そのプロセスを起動したテストのファイルの起動として数える
@@ -1460,7 +1459,6 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - git の呼び出しの前後に割り込む競合のテストは、割り込む場所で分ける。アダプタの中の git の呼び出しのあいだに割り込むものは、実行器の偽物の前後の処理でアダプタのテストに移す。Port の呼び出しのあいだに割り込むものは、Port の偽物の前後の処理で結合のテストに残す
 - 「リポジトリにファイルが増えない」のような確かめは、`git status --porcelain` の代わりに、プロジェクトのディレクトリのファイルの一覧を前後で比べる
 - rg が `.gitignore` を読むには、ディレクトリに `.git` があればよい。`git init` の代わりに `.git` のディレクトリを作る
-- `scripts/mutation-changed.test.ts` は、`git diff` の見本を出す偽の `git` の実行ファイルを `PATH` の先頭に置いて、`scripts/mutation-changed.sh` を流す
 
 ### アプリの AI 呼び出しの利用量の記録
 
