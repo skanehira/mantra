@@ -1827,6 +1827,76 @@ it("端末用プラグインのある Claude の自動開始の番にも催促�
   }
 });
 
+it("Claude Code の実行に渡す PreToolUse フックは Agent と Task の前景の起動を裏に書き換え、ほかの入力は変えない", async () => {
+  const f = await claudeRunner();
+  try {
+    const { conversationId: id } = (
+      await f.runner.runtime.start({
+        projectId: "p",
+        kind: "chat",
+        title: "裏で動かす",
+        cwd: f.home,
+      })
+    )._unsafeUnwrap();
+    (
+      await f.runner.runtime.send(id, { text: "開始", images: [], origin: "developer" })
+    )._unsafeUnwrap();
+    const hook = f.options()?.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (!hook) throw new Error("PreToolUse が登録されていません。");
+    const run = (toolName: string, toolInput: unknown, agentId?: string) =>
+      hook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id: "session",
+          transcript_path: "/transcript",
+          cwd: f.home,
+          tool_name: toolName,
+          tool_input: toolInput,
+          tool_use_id: "tool",
+          ...(agentId === undefined ? {} : { agent_id: agentId }),
+        },
+        "tool",
+        { signal: new AbortController().signal },
+      );
+    const forced = (toolInput: Record<string, unknown>) => ({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        updatedInput: { ...toolInput, run_in_background: true },
+      },
+    });
+    for (const toolName of ["Agent", "Task"]) {
+      const foreground = {
+        description: "調査",
+        prompt: "調べる",
+        subagent_type: "general-purpose",
+        run_in_background: false,
+      };
+      expect(await run(toolName, foreground)).toEqual(forced(foreground));
+      const omitted = { description: "調査", prompt: "調べる" };
+      expect(await run(toolName, omitted)).toEqual(forced(omitted));
+      const nested = { description: "子", prompt: "子を調べる", run_in_background: false };
+      expect(await run(toolName, nested, "agent-1")).toEqual(forced(nested));
+      expect(await run(toolName, { prompt: "そのまま", run_in_background: true })).toEqual({});
+      expect(
+        await run(toolName, { prompt: "遠隔", isolation: "remote", run_in_background: false }),
+      ).toEqual({});
+      expect(await run(toolName, "文字列")).toEqual({});
+      expect(await run(toolName, null)).toEqual({});
+      expect(await run(toolName, ["配列"])).toEqual({});
+    }
+    expect(await run("Read", { file_path: "/tmp/x", run_in_background: false })).toEqual({});
+    const result = await run("Agent", { prompt: "調べる", run_in_background: false });
+    expect(result).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        updatedInput: { prompt: "調べる", run_in_background: true },
+      },
+    });
+  } finally {
+    await f.close();
+  }
+});
+
 it("Claude の候補を全ディレクトリから読み、アーカイブを除いて利用者と AI のテキストだけ表示する", async () => {
   const calls: unknown[] = [];
   const metadata = { summary: "題名", createdAt: 21, lastModified: 45, cwd: "/project/src" };

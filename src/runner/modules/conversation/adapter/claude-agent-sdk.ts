@@ -130,6 +130,20 @@ const pluginPresent = (server: McpServerStatus) =>
   server.status !== "disabled" &&
   (server.name === "plugin:timeline:timeline" ||
     (server.name === "timeline" && server.source === "plugin"));
+const forceBackgroundHook: HookCallback = async (event) => {
+  if (event.hook_event_name !== "PreToolUse") return {};
+  if (event.tool_name !== "Agent" && event.tool_name !== "Task") return {};
+  const input = event.tool_input;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return {};
+  const fields = input as Record<string, unknown>;
+  if (fields.isolation === "remote" || fields.run_in_background === true) return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      updatedInput: { ...fields, run_in_background: true },
+    },
+  } satisfies HookJSONOutput;
+};
 
 const usageTimeoutMs = 10_000;
 const usageWindow = (window: RateLimitWindow): UsageWindowAnswer => {
@@ -453,6 +467,7 @@ export class ClaudeAgentSdk implements AgentPort {
           },
           mcpServers: { mantra: server },
           hooks: {
+            PreToolUse: [{ hooks: [forceBackgroundHook] }],
             UserPromptSubmit: [
               {
                 hooks: [
