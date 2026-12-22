@@ -153,6 +153,131 @@ test("（US-085）入力欄に 3 行書き、3 行目の末尾で日本語入力
   await capture(page, "3 行目で hontou と打ち、候補のウィンドウが 3 行目のすぐ上に出た状態");
 });
 
+test("（US-085）主のウィンドウに Vim の検索のメッセージが出ているときも、日本語入力の候補のウィンドウはそのメッセージより手前に出る", async ({
+  page,
+}) => {
+  const conversation = await openConversationPrompt(page);
+  await conversation.getByRole("textbox", { name: "バッファ" }).click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("LOCAL/m");
+  await page.keyboard.press("Enter");
+  await expect(conversation.locator(".cm-vim-message")).toBeVisible();
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await prompt.click();
+  await page.keyboard.press("Control+j");
+  await page.keyboard.type("ha");
+  await expect(candidates(page)).toBeVisible();
+  const window = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
+  await expect
+    .poll(() =>
+      window.evaluate((element) => {
+        const message = document.querySelector(".cm-vim-message");
+        if (!message) return null;
+        const a = element.getBoundingClientRect();
+        const b = message.getBoundingClientRect();
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.right, b.right);
+        const bottom = Math.min(a.bottom, b.bottom);
+        if (right <= left || bottom <= top) return { overlap: false };
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { overlap: true, inWindow: hit !== null && element.contains(hit) };
+      }),
+    )
+    .toEqual({ overlap: true, inWindow: true });
+  await capture(
+    page,
+    "主のウィンドウの Vim のメッセージの上に、日本語入力の候補のウィンドウが重なった状態",
+  );
+});
+
+test("（US-085）入力欄に画像を貼って画像の段が増えたときも、入力欄の Vim の検索のメッセージは補完・日本語入力の候補のウィンドウより後ろに隠れる", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.grantPermissions(["clipboard-write"], { origin: baseURL });
+  await page.setViewportSize({ width: 900, height: 800 });
+  await openConversationPrompt(page);
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#2f6fdf";
+    context.fillRect(0, 0, 1280, 720);
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("no png"))), "image/png"),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  for (let index = 0; index < 16; index += 1) await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.getByRole("listbox", { name: "貼った画像" }).getByRole("option")).toHaveCount(
+    16,
+  );
+  await page.locator("[data-main-window] .cm-content").first().click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("zzz");
+  await page.keyboard.press("Enter");
+  await page.locator('[aria-label="指示"] .cm-content').click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("n");
+  const message = page.locator('[aria-label="指示"] .cm-vim-message');
+  await expect(message).toBeVisible();
+  await page.keyboard.press("i");
+  await page.keyboard.type("/dev");
+  const completion = page.getByLabel("補完の候補", { exact: true });
+  await expect(completion.getByRole("option")).toHaveCount(2);
+  await expect
+    .poll(() =>
+      completion.evaluate((element) => {
+        const target = document.querySelector('[aria-label="指示"] .cm-vim-message');
+        if (!target) return null;
+        const a = element.getBoundingClientRect();
+        const b = target.getBoundingClientRect();
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.right, b.right);
+        const bottom = Math.min(a.bottom, b.bottom);
+        if (right <= left || bottom <= top) return { overlap: false };
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { overlap: true, inWindow: hit !== null && element.contains(hit) };
+      }),
+    )
+    .toEqual({ overlap: true, inWindow: true });
+  await capture(
+    page,
+    "画像を貼った入力欄の Vim のメッセージの上に、入力欄の補完のウィンドウが重なった状態",
+  );
+  await page.keyboard.press("Control+e");
+  for (let index = 0; index < 4; index += 1) await page.keyboard.press("Backspace");
+  await page.keyboard.press("Control+j");
+  await page.keyboard.type("ha");
+  await expect(candidates(page)).toBeVisible();
+  const window = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
+  await expect
+    .poll(() =>
+      window.evaluate((element) => {
+        const target = document.querySelector('[aria-label="指示"] .cm-vim-message');
+        if (!target) return null;
+        const a = element.getBoundingClientRect();
+        const b = target.getBoundingClientRect();
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.right, b.right);
+        const bottom = Math.min(a.bottom, b.bottom);
+        if (right <= left || bottom <= top) return { overlap: false };
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { overlap: true, inWindow: hit !== null && element.contains(hit) };
+      }),
+    )
+    .toEqual({ overlap: true, inWindow: true });
+  await capture(
+    page,
+    "画像を貼った入力欄の Vim のメッセージの上に、日本語入力の候補のウィンドウが重なった状態",
+  );
+});
+
 test("（US-085）入力欄の Insert で Ctrl+j を押すと、カーソルの右上に「あ」が出て 1 秒たつと消え、ステータス行のモードの札は「INSERT」のままである", async ({
   page,
 }) => {

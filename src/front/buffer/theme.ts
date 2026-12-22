@@ -83,6 +83,8 @@ function createBufferTheme(side: BufferSide): Extension {
     "&": {
       flex: "1",
       minHeight: "0",
+      // CodeMirror のパネルやツールチップの z-index を編集器の中に閉じ込め、補完と日本語入力の候補のウィンドウより手前に出ないようにする
+      isolation: "isolate",
       color: "var(--color-ink)",
       backgroundColor: "transparent",
       fontSize: `${metrics.fontSize}px`,

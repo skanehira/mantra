@@ -203,6 +203,50 @@ test("会話の入力欄に 3 行書き、3 行目で @ に続けてファイル
   }
 });
 
+test("主のウィンドウに Vim の検索のメッセージが出ているときも、入力欄の補完のウィンドウはそのメッセージより手前に出る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  const conversation = conversationFrame(page);
+  await conversation.getByRole("textbox", { name: "バッファ" }).click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("LOCAL/m");
+  await page.keyboard.press("Enter");
+  await expect(conversation.locator(".cm-vim-message")).toBeVisible();
+  await prompt.click();
+  await page.keyboard.type("/dev");
+  const completion = page.getByLabel("補完の候補", { exact: true });
+  await expect(completion.getByRole("option")).toHaveCount(2);
+  await expect
+    .poll(() =>
+      completion.evaluate((element) => {
+        const message = document.querySelector(".cm-vim-message");
+        if (!message) return null;
+        const a = element.getBoundingClientRect();
+        const b = message.getBoundingClientRect();
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.right, b.right);
+        const bottom = Math.min(a.bottom, b.bottom);
+        if (right <= left || bottom <= top) return { overlap: false };
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { overlap: true, inWindow: hit !== null && element.contains(hit) };
+      }),
+    )
+    .toEqual({ overlap: true, inWindow: true });
+  await capture(
+    page,
+    "主のウィンドウの Vim のメッセージの上に、入力欄の補完のウィンドウが重なった状態",
+  );
+});
+
 test("（US-014）開発者の発言の直後に AI がツールを続けて実行すると、「AI」の札の下に「▸ ツールの実行を表示 (n 件)」の 1 行だけが並び、その行の Enter でツールの実行が並び、結果の行の Enter で開閉できる", async ({
   page,
 }) => {

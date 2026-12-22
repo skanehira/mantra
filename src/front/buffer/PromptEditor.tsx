@@ -428,7 +428,8 @@ export function PromptEditor({
             "aria-label": controller.snapshot().prompt?.label ?? spec.label,
           })),
           EditorView.theme({
-            "&": { maxHeight: "10rem", fontSize: "15px" },
+            // CodeMirror のパネルやツールチップの z-index を編集器の中に閉じ込め、補完と日本語入力の候補のウィンドウより手前に出ないようにする
+            "&": { maxHeight: "10rem", fontSize: "15px", isolation: "isolate" },
             ".cm-scroller": { overflow: "auto", fontFamily: "inherit", lineHeight: "24px" },
             ".cm-content": { padding: "8px 12px" },
             "&.cm-focused": { outline: "none" },
