@@ -290,8 +290,9 @@ it("台本の text の段の usage を出力トークンの数として知らせ
   const database = openMigratedDatabase(home);
   const timers: { at: number; callback: () => void | Promise<void> }[] = [];
   let offset = 0;
+  const base = Date.now();
   const clock = {
-    now: () => Date.now() + offset,
+    now: () => base + offset,
     setTimeout: (callback: () => void | Promise<void>, ms: number) => {
       const timer = { at: offset + ms, callback };
       timers.push(timer);
