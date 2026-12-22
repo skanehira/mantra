@@ -196,6 +196,7 @@ export function createConversationWorkspace(
   const subagents = createSubagentWorkspace({
     controller,
     now: () => env.now(),
+    schedule: (fn, ms) => env.schedule(fn, ms),
     session: (id) => sessions.get(id) ?? stock?.threadSession(id),
     mainSession: mainConversationSession,
     follow: (session) => (active.has(session) ? () => {} : subscribe(session)),

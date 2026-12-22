@@ -5,6 +5,7 @@ import type { BufferController, RecordTarget } from "../../buffer/controller";
 import { isThreadRight, type RightView } from "../../buffer/right-window";
 import { SubagentList, subagentListView } from "../../components/subagent/SubagentList";
 import { SubagentWindow, subagentView } from "../../components/subagent/SubagentWindow";
+import type { Schedule } from "../../components/working-line";
 import type { ConversationSession } from "../conversation/session";
 import { SubagentViewState } from "./view-state";
 
@@ -18,12 +19,14 @@ function Following({ follow, children }: { follow(this: void): () => void; child
 export function createSubagentWorkspace({
   controller,
   now,
+  schedule,
   session,
   mainSession,
   follow,
 }: {
   controller: BufferController;
   now(this: void): number;
+  schedule: Schedule;
   session(this: void, id: string): ConversationSession | undefined;
   mainSession(this: void): { session: ConversationSession; parent: string } | undefined;
   follow(this: void, session: ConversationSession): () => void;
@@ -98,6 +101,7 @@ export function createSubagentWorkspace({
             <SubagentList
               session={value}
               now={now}
+              schedule={schedule}
               open={(agent) => open(value.id, agent.id, parent)}
             />
           </Following>
@@ -115,6 +119,7 @@ export function createSubagentWorkspace({
             agentId={agentId}
             state={stateOf(view.target)}
             now={now}
+            schedule={schedule}
             openChild={(child) =>
               value.subagentStarted(child)
                 ? open(value.id, child, parent)

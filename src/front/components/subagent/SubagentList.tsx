@@ -6,6 +6,7 @@ import { ItemWindow } from "../../items/ItemWindow";
 import type { ConversationSession } from "../../lib/conversation/session";
 import type { Event } from "../../lib/conversation/types";
 import { listStartLine, subagentListLines, type SubagentListRow } from "../../lib/subagent/lines";
+import { useTicks, type Schedule } from "../working-line";
 import "./SubagentList.css";
 
 export const subagentListView = "subagents";
@@ -64,7 +65,7 @@ function renderRow(row: SubagentListRow) {
         >
           <path d="M18 5a5.5 5.5 0 0 1-7 7l-6 6a2 2 0 0 1-3-3l6-6a5.5 5.5 0 0 1 7-7l-4 4 1 2 2 1Z" />
         </svg>
-        <span className="inline-block min-w-[6ch] max-w-full text-right">{row.count}</span>
+        <span className="inline-block min-w-[3ch] max-w-full text-right">{row.count}</span>
       </span>
       {"  "}
       <time
@@ -73,6 +74,13 @@ function renderRow(row: SubagentListRow) {
       >
         {row.time}
       </time>
+      {"  "}
+      <span
+        className="subagent-work text-right text-[12px] text-muted tabular-nums"
+        aria-label={`作業時間 ${row.worked}`}
+      >
+        {row.work}
+      </span>
     </div>
   );
 }
@@ -90,20 +98,28 @@ function alignColumns(header: HTMLDivElement | null) {
 export function SubagentList({
   session,
   now,
+  schedule,
   open,
 }: {
   session: ConversationSession;
   now(this: void): number;
+  schedule: Schedule;
   open(this: void, agent: Subagent<Event>): void;
 }) {
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
-  const { lines, count } = useMemo(() => {
-    const agents = collectSubagents(snapshot.data ? session.eventRecords() : []);
-    return {
+  const agents = useMemo(
+    () => collectSubagents(snapshot.data ? session.eventRecords() : []),
+    [snapshot, session],
+  );
+  const running = agents.some((agent) => agent.runs.some((run) => run.status === "running"));
+  const tick = useTicks(schedule, 30_000, running);
+  const { lines, count } = useMemo(
+    () => ({
       lines: subagentListLines(agents, now(), open, renderRow),
       count: agents.length,
-    };
-  }, [snapshot, session, now, open]);
+    }),
+    [agents, now, open, tick],
+  );
   const title = snapshot.data?.conversation.title ?? "";
   const loaded =
     snapshot.data !== null && session.receivedThrough() >= snapshot.data.conversation.lastSeq;
@@ -162,6 +178,7 @@ export function SubagentList({
             <span>作業内容</span>
             <span className="text-right">ツール</span>
             <span className="text-right">開始時刻</span>
+            <span className="text-right">作業時間</span>
           </div>
         ) : null
       }

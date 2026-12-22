@@ -1,7 +1,7 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import type { ConversationEvent } from "../events";
-import { collectSubagents, type RecordedEvent } from "./subagents";
+import { collectSubagents, workDurationMs, type RecordedEvent } from "./subagents";
 
 const ids = ["a", "b", "c"];
 const parent = fc.option(fc.constantFrom(...ids), { nil: null });
@@ -147,6 +147,127 @@ test.prop([fc.array(fc.nat(), { minLength: 2, maxLength: 30 })])(
     }
   },
 );
+
+const runSpec = fc.record({
+  duration: fc.integer({ min: 1, max: 10_000_000 }),
+  gap: fc.integer({ min: 0, max: 10_000_000 }),
+  usage: fc.boolean(),
+});
+
+test.prop([fc.array(runSpec, { minLength: 1, maxLength: 5 })])(
+  "作業時間は回ごとの時間の和になり、回の間に待った時間は含まれない",
+  (runs) => {
+    const events: RecordedEvent[] = [];
+    let at = 0;
+    runs.forEach((spec, index) => {
+      if (index > 0) at += spec.gap;
+      const start = at;
+      const end = start + spec.duration;
+      events.push(
+        {
+          seq: events.length + 1,
+          createdAt: start,
+          type: "subagent_started",
+          payload: {
+            task_id: "t",
+            run_id: null,
+            agent_tool_use_id: "a",
+            tool_use_id: `run-${index}`,
+            background: true,
+            description: "",
+            subagent_type: null,
+            prompt: null,
+            prompt_truncated: false,
+          },
+        },
+        {
+          seq: events.length + 2,
+          createdAt: start + 1,
+          type: "assistant_text",
+          payload: { text: "作業", parent_tool_use_id: "a" },
+        },
+        {
+          seq: events.length + 3,
+          createdAt: end,
+          type: "subagent_ended",
+          payload: {
+            task_id: "t",
+            run_id: null,
+            agent_tool_use_id: "a",
+            status: "completed",
+            summary: "",
+            truncated: false,
+            usage: spec.usage
+              ? { total_tokens: 0, tool_uses: 1, duration_ms: spec.duration }
+              : null,
+          },
+        },
+      );
+      at = end;
+    });
+    const [agent] = collectSubagents(events);
+    const expected = runs.reduce((sum, spec) => sum + spec.duration, 0);
+    expect(workDurationMs(agent!, 100_000_000)).toBe(expected);
+  },
+);
+
+test.prop([
+  fc.integer({ min: 0, max: 1_000_000 }),
+  fc.integer({ min: 0, max: 1_000_000 }),
+  fc.integer({ min: 1, max: 1_000_000 }),
+])("動いている回の作業時間は、今の時刻を進めた分だけ増える", (done, runningStart, delta) => {
+  const events: RecordedEvent[] = [
+    {
+      seq: 1,
+      createdAt: 0,
+      type: "subagent_started",
+      payload: {
+        task_id: "t",
+        run_id: null,
+        agent_tool_use_id: "a",
+        tool_use_id: "first",
+        background: true,
+        description: "",
+        subagent_type: null,
+        prompt: null,
+        prompt_truncated: false,
+      },
+    },
+    {
+      seq: 2,
+      createdAt: done,
+      type: "subagent_ended",
+      payload: {
+        task_id: "t",
+        run_id: null,
+        agent_tool_use_id: "a",
+        status: "completed",
+        summary: "",
+        truncated: false,
+        usage: { total_tokens: 0, tool_uses: 1, duration_ms: done },
+      },
+    },
+    {
+      seq: 3,
+      createdAt: 1000 + runningStart,
+      type: "subagent_started",
+      payload: {
+        task_id: "t",
+        run_id: null,
+        agent_tool_use_id: "a",
+        tool_use_id: "second",
+        background: true,
+        description: "",
+        subagent_type: null,
+        prompt: null,
+        prompt_truncated: false,
+      },
+    },
+  ];
+  const [agent] = collectSubagents(events);
+  const now = 1000 + runningStart + 500;
+  expect(workDurationMs(agent!, now + delta)).toBe(workDurationMs(agent!, now)! + delta);
+});
 
 const preamble = fc.array(fc.constantFrom("", "  ", " A=", "export _2=3", "  ROOT_1=/work  "));
 
