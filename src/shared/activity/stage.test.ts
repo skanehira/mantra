@@ -3,6 +3,7 @@ import {
   formatStageElapsed,
   formatTokenCount,
   formatTurnElapsed,
+  formatWorkDuration,
   resolveStage,
   stageCategory,
 } from "./stage";
@@ -61,6 +62,15 @@ describe("経過の書き方", () => {
   });
   it("開発者が始めた会話で AI が応答に戻したと知らせた工程は、応答に分類する", () => {
     expect(stageCategory("reply")).toBe("reply");
+  });
+  it.each([
+    [59_999, "1分未満"],
+    [60_000, "1分"],
+    [3_599_999, "59分"],
+    [3_600_000, "1時間0分"],
+    [366_000_000, "101時間40分"],
+  ])("作業にかかった時間 %i ms を %s と書く", (duration, expected) => {
+    expect(formatWorkDuration(duration)).toBe(expected);
   });
   it("設計完了の工程を完了に分類し、画面の工程の名前を設計完了とする", () => {
     expect(stageCategory("design_completed")).toBe("done");

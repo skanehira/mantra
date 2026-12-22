@@ -1,7 +1,15 @@
 import { isSubagentRecord } from "../../../../shared/activity/turn-origin";
+import { decodeTime, type ULID } from "ulid";
 import type { InboxConversation } from "./ports";
 import type { ProjectRelations } from "./project-relations";
 import type { ConversationFacts } from "./section";
+export function conversationCreatedAt(id: string): number | null {
+  try {
+    return decodeTime(id as ULID);
+  } catch {
+    return null;
+  }
+}
 export function conversationFacts(c: InboxConversation): ConversationFacts {
   const alive = c.backgroundWait?.tasks.some((task) => task.alive) ?? false;
   return {
