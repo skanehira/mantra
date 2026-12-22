@@ -93,7 +93,7 @@
 - 会話を閉じる・削除する・閉じた会話の一覧は `features/conversation-lifecycle.md`、設計を承認した後の会話と worktree の作成は `features/design-implementation.md`、通常の worktree の作成は `features/worktree-terminal.md`、ストックとスレッドは `features/stock-thread.md` が持つ
 - 未読の区切り・判断待ちの質問・既読の位置は `features/recap.md` が持つ。会話を開いたときにカーソルを置く行も recap.md が決める
 - 未読の区切り・直近・判断待ちの質問・既読の位置は `features/recap.md` が持つ。会話を開いたときにカーソルを置く行も recap.md が決める
-- 会話は、`conversations.run_state` と `conversations.stop_reason` で状態を持つ (DESIGN.md「データスキーマ」)。一覧のセクションへの振り分けは `features/inbox.md` が決める
+- 会話は、`conversations.run_state` と `conversations.stop_reason` で状態を持つ (DESIGN.md「データスキーマ」)。行のセクションへの振り分けは `features/inbox.md` が決める
 - AI は、画面を開いているかどうかに関係なく動き続ける (BR-011)。画面を閉じても、ランナーは同じ実行を続ける
 
 ### 状態と止まった理由

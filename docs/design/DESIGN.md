@@ -253,7 +253,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `drafts.images`、`queued_instructions.images` と `delivery_context` の `original.images`、`stock_items.images`、`user_message` と `tool_result` の記録の `images` は、画像の識別子で会話ごとの画像を指す。ストックの件の画像は、件を持つ会話の画像として持つ (`features/stock-thread.md`「画像の持ち方」)
 - 日本語入力の学習は `ime_learning` にファイルごとの行で持つ。学習の 3 ファイルのうち、あるファイルだけが行を持つ
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
-- `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
+- `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧の行のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
 - `conversations.stage` は、空か `reply` / `design` / `design_review` / `implement` / `impl_review` / `done` / `pending` / `design_completed` とする。設計完了はランナーだけが書く。`pending` は画面のサーバーが開発者の `:status` で書く。会話の工程は、この値と `conversations.stage_manual` と `conversation_pull_requests` から求める (決まりは `features/conversation-stage.md`「会話の工程の決め方」)
 - `conversations.stage_manual` は、開発者が `:status` で設定したステータスに付ける印 (真偽、既定は偽)。移行では既存の行を偽で足す。AI の知らせ、設計の完了、完了かペンディングの会話への開発者の入力、開き直しで工程を書くときは偽にする
 - `conversation_pull_requests` は `(conversation_id, url)` を主キーにし、`conversation_stage_events` は `(conversation_id, seq)` を主キーにする。どちらも会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーが書き、画面のサーバーは読むだけである。ただし、画面のサーバーは、開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えたときに `conversation_stage_events` の行を足す
@@ -437,7 +437,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/workspaces/locate` | 対象のプロジェクト・会話・ターミナルが属するワークスペースを返す | `features/workspaces.md` |
 | GET | `/api/inbox` | 一覧とプロジェクトの画面のボード (カラムとカード、未読、作業中の状況、進捗)。`project` で 1 つのプロジェクトに絞る | `features/inbox.md` |
 | GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いている通常のターミナル | `features/inbox.md` |
-| GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧のセクションに入る閉じていない会話 | `features/switcher.md` |
+| GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧の行のセクションに入る閉じていない会話 | `features/switcher.md` |
 | POST | `/api/push/subscriptions` | 通知の購読の登録 | `features/inbox.md` |
 | DELETE | `/api/push/subscriptions/:id` | 通知の購読の解除 | `features/inbox.md` |
 | GET | `/api/notifications` | 消していない通知の一覧 | `features/notices.md` |

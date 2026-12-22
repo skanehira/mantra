@@ -4692,7 +4692,7 @@ function PC() {
   if (input && input.key === key && input.line !== undefined && !input.id) for (let n = input.line; n <= input.line2; n++) marks[n] = "›";
   const stockAt = (n) => stockHere.find((s) => s.key === key && n >= s.line && n <= s.line2);
   /* ツリーにもボードと同じ状態を出す。「一覧」の下に要対応のセクションを置き、判断待ちと指示待ちの会話をそこにも並べる。
-     要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて残し、一覧のセクションに入らない完了や設計完了の会話は出さない (見本では完了のカラムの会話を外す)。会話は始めた順のまま動かさない。
+     要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて残し、行のセクションに入らない完了や設計完了の会話は出さない (見本では完了のカラムの会話を外す)。会話は始めた順のまま動かさない。
      会話の行は印の桁に状態の記号を置き、プロジェクトの見出しには判断待ち・指示待ち・作業中の件数を出す。主のウィンドウで開いている行は、印の桁ではなく行の地と太字で示す */
   const isNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
   const stateOf = {}; PROJECTS.forEach((p) => boardLines(seen, hidden, waiting, p.id, []).forEach((c) => { if (c.k === "card") stateOf[goKey(c.go)] = c; }));
@@ -5705,7 +5705,10 @@ const P_SAMPLE = [
     tasks:[["done","通知の送信条件を調べる",100],["done","重複を防ぐ処理を入れる",100],["done","レビューの指摘を確認する",100],["doing","再送時の二重通知を防ぐテストを追加する",0]] },
   P_DESIGN,
 ];
+const P_EMPTY = [LIST[4], P_CSV, P_DESIGN];
 const P_GROUPS = {
+  要対応:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
+  進行中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
   判断待ち:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
   指示待ち:["text-accent","M4 6l6 6-6 6M13 18h7"],
   作業中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
@@ -5729,7 +5732,7 @@ function PTasks({ row, state, retry }) {
           return <li key={i} style={{marginLeft:12 * Math.min(depth, 3)}} className={status === "doing" ? "font-bold text-ink" : "text-muted"}>
             <span className={tone + " text-center text-[15px]"} aria-hidden="true">{mark}</span>
             <span className="p-clamp">{name}</span>
-            <span className={tone + " text-xs"}>{label}</span><span className="text-right text-xs">{pct.toFixed(2)}%</span>
+            <span className={tone + " text-xs"}>{label}</span><span className="text-right text-xs">{pct >= 100 ? 100 : Math.min(99, Math.round(pct))}%</span>
           </li>;
         })}
       </ol>}
@@ -5746,28 +5749,36 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
     let x = item;
     if (sample === "warning" && item === P_CSV) x = { ...item, warning:"裏の作業が反応しません: サブエージェント 1 体" };
     if (sample === "nested" && item === P_CSV) x = P_NESTED;
-    const key = goKey(x.go), unread = x.unread && !seen.has(key);
+    const key = goKey(x.go), unread = x.sect !== "作業中" && x.unread && !seen.has(key);
     const meter = x.pct != null && !x.warning, open = meter && opened?.key === key;
-    const tone = x.warning || x.sect === "判断待ち" ? "text-wait" : x.stage ? "text-ink" : "text-muted";
+    const pct = x.pct != null ? (x.pct >= 100 ? 100 : Math.min(99, Math.round(x.pct))) : null;
+    const isDecision = x.sect === "判断待ち", isInstruction = x.sect === "指示待ち", prWait = x.prWait === true;
+    const primary = x.warning || (isDecision ? x.why : isInstruction ? (x.pr || x.why) : prWait ? "○ " + x.why : (x.active || x.why));
+    const secondary = x.warning ? null : isDecision ? (x.pr || null) : isInstruction ? (x.pr ? x.why : null) : (!prWait && x.pr ? x.pr : null);
+    const tone = x.warning || isDecision || (isInstruction && x.pr) ? "text-wait" : isInstruction ? "text-ink" : x.stage ? (x.pct != null ? "text-ink" : "text-muted") : "text-muted";
+    const sign = isDecision ? <span className="shrink-0 text-[15px] leading-[22px] font-bold text-wait" aria-hidden="true">?</span> : isInstruction ? <span className="shrink-0 text-[15px] leading-[22px] font-bold text-accent" aria-hidden="true">›</span> : null;
+    const showUpdate = x.sect === "作業中" && !prWait;
     return <div key={key} className="border-b border-line">
       <button type="button" onClick={() => openRow(x)} {...(x.sect !== "作業中" ? { "data-sketch-change": "inbox-order:" } : {})} className={"block w-full text-left pl-5 pr-4 pt-2 min-h-11 " + (meter ? "" : "pb-2.5")}>
         <span className="p-title relative">
-          {unread && <span className="absolute -left-3.5 top-2 rounded-full w-[7px] h-[7px] bg-accent" aria-label="未読" />}
+          {unread && <span className="absolute -left-3.5 top-[7.5px] rounded-full w-[7px] h-[7px] bg-accent" role="img" aria-label="未読" />}
+          {sign}
           <span className={"p-subject flex-1 min-w-0 truncate " + (unread ? "font-bold" : "")}>{x.title}</span>
-          <span className="p-time shrink-0 text-xs text-muted">{x.ago}</span>
+          <span className="p-time shrink-0 text-xs text-muted">{showUpdate ? "更新 " : ""}{x.ago}</span>
         </span>
         {x.answers > 0 && <span className="block text-xs text-muted">スレッドの回答 {x.answers} 件</span>}
         <span className="p-status">
           {x.stage && !x.warning && <span className="text-[13px] text-doing font-bold max-w-[40%]">{x.stage}</span>}
-          <span className={"p-clamp flex-1 " + tone}>{x.warning || x.active || x.why}</span>
+          <span className={"p-clamp flex-1 " + tone}>{primary}</span>
           {!project && <span className="p-project max-w-[28%] truncate text-xs text-muted">{x.project}</span>}
         </span>
+        {secondary && <span className="block truncate text-[12px] leading-[18px] text-muted">{secondary}</span>}
         <span className="p-meta text-xs text-muted">{!project && <span className="max-w-[60%] truncate">{x.project}</span>}<span>更新 {x.ago}</span></span>
       </button>
-      {meter && <button type="button" aria-expanded={open} aria-label={x.title + "のタスク、計画全体 " + x.pct.toFixed(2) + "%" + (x.elapsed ? "、" + x.elapsed + "経過" : "") + (open ? "、閉じる" : "")}
+      {meter && <button type="button" aria-expanded={open} aria-label={x.title + "のタスク、計画全体 " + pct + "%" + (x.elapsed ? "、" + x.elapsed + "経過" : "") + (open ? "、閉じる" : "")}
         className="p-meter text-left text-accent" onClick={() => setOpened(open ? null : {key, state:"tasks"})}>
-        <b>{x.pct.toFixed(2)}%</b>
-        <span aria-hidden="true" className="h-1.5 rounded-full bg-sel"><span className="block h-full rounded-full bg-accent" style={{width:x.pct+"%"}} /></span>
+        <b>{pct}%</b>
+        <span aria-hidden="true" className="h-1.5 rounded-full bg-sel"><span className="block h-full rounded-full bg-accent" style={{width:pct+"%"}} /></span>
         <span className="text-xs text-muted text-right">{x.elapsed && x.elapsed + "経過"}</span>
         <span className="flex items-center justify-end gap-1 text-[13px] font-bold">{open ? "閉じる" : "タスク"}
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"} stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -5780,12 +5791,18 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
     {top}
     {groups.map(([name, rows]) => {
       const [tone, icon] = P_GROUPS[name] || [];
+      if (name === "進行中" && rows.length === 0) return null;
+      const work = rows.filter((x) => !x.prWait).length;
+      const wait = rows.filter((x) => x.prWait).length;
+      const sub = name === "進行中" ? [work ? `作業 ${work}` : "", wait ? `PR 待ち ${wait}` : ""].filter(Boolean).join("・") : "";
       return <section aria-label={name} key={name} className="bg-surface">
-        <h2 className="sticky top-0 z-[1] h-[35px] px-4 flex items-center gap-2 bg-ground text-[14px] font-bold border-b border-line" {...(name !== "作業中" && rows.length ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}>
-          {icon && <svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg>}
-          {name}<span className="text-[13px] text-muted font-medium">{rows.length}</span>
-        </h2>
-        {rows.length ? rows.map(renderRow) : <p className="px-4 py-3 text-[13px] text-muted">{name}はありません</p>}
+        {name === "要対応" && rows.length === 0
+          ? <p className="px-4 py-3 text-[13px] text-muted border-b border-line">要対応はありません</p>
+          : <h2 className="sticky top-0 z-[1] h-[35px] px-4 flex items-center gap-2 bg-ground text-[14px] font-bold shadow-[inset_0_-1px_0_var(--line)]" {...(name !== "進行中" && rows.length ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}>
+              {icon && <span className="grid h-[17px] w-[17px] flex-none place-items-center"><svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}
+              <span className="flex items-baseline gap-2 min-w-0"><span className="leading-none">{name}</span><span className="text-[13px] leading-none text-muted font-medium">{rows.length}</span>{sub && <span className="text-[12px] leading-none text-muted font-medium">{sub}</span>}</span>
+            </h2>}
+        {rows.map(renderRow)}
       </section>;
     })}
   </div>;
@@ -5979,29 +5996,32 @@ function Phone() {
   const tabs = [["inbox", "一覧", ICONS.inbox], ["projects", "プロジェクト", ICONS.folder], ["search", "検索", ICONS.search]];
   /* 承認や許可を済ませた行は、判断待ちから作業中へ移る */
   const planOf = (x) => x === LIST[6] ? P_CSV : x === LIST[7] ? P_DESIGN : x;
-  /* 判断待ちと指示待ちのセクションの中は、最後の更新が新しい順にする (phone.md「画面ごとの操作」)。作業中は会話を作った時刻が新しい順のまま */
+  /* 一覧は、判断待ちと指示待ちを要対応にまとめ、作業中を進行中に置く (phone.md「一覧のセクション」)。要対応は最後の更新が新しい順、進行中は会話を作った時刻が新しい順のまま */
+  const sourceRows = () => (listSample && s.p === "inbox" ? (listSample === "empty" ? P_EMPTY : P_SAMPLE) : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x));
   const rowsIn = (name) => {
-    const rows = (listSample && s.p === "inbox" ? P_SAMPLE : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x)).filter((x) => x.sect === name);
+    const rows = sourceRows().filter((x) => x.sect === name);
     return name === "作業中" ? rows : [...rows].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago));
   };
-  const judge = rowsIn("判断待ち").length;
+  const phoneGroups = () => [
+    ["要対応", [...rowsIn("判断待ち"), ...rowsIn("指示待ち")].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))],
+    ["進行中", rowsIn("作業中")],
+  ];
+  const judge = rowsIn("判断待ち").length + rowsIn("指示待ち").length;
   const plus = <IconBtn label="会話を始める" d={ICONS.plus} onClick={() => setSheet("new")} tone="text-accent" />;
   const rowsOf = (pid) => [...(PROJECTS.find((p) => p.id === pid)?.convs || []).filter((_, n) => !CLOSED0.includes(convKey(pid, n))).map((c) => LIST.find((x) => x.title === c) || { title: c, why: "指示待ち", project: pid, ago: "", sect: "指示待ち", go: { s: "conv", project: pid, conv: c } }) ]
   const projectRows = s.p === "project" ? rowsOf(s.id).map((x) =>
     x.sect === "精査待ち" ? { ...x, sect:"作業中", stage:"精査", active:"1分未満 · Grep(refund)" } : planOf(x)) : [];
-  const sections = SECTIONS.map(([name]) => name);
-  const projectGroups = [...new Set([...sections, ...projectRows.map((x) => x.sect)])]
-    .map((name) => {
-      const rows = projectRows.filter((x) => x.sect === name);
-      return [name, name === "作業中" ? rows : [...rows].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))];
-    });
+  const projectGroups = [
+    ["要対応", [...projectRows.filter((x) => x.sect === "判断待ち"), ...projectRows.filter((x) => x.sect === "指示待ち")].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))],
+    ["進行中", projectRows.filter((x) => x.sect === "作業中")],
+  ];
   return (
     <div className="mx-auto w-full max-w-[390px] h-[800px] rounded-[2rem] border border-line bg-ground shadow-overlay overflow-hidden flex flex-col relative">
       {viewer && <PViewer list={viewer.list} k={viewer.k} diagram={viewer.diagram} descs={viewer.descs} setK={(k) => setViewer((v) => ({ ...v, k }))} onClose={() => setViewer(null)} />}
       {s.p === "inbox" && (<>
         <Top title="一覧" right={plus} />
-        <PWorkList top={impOpen.length > 0 && <button data-sketch-change="improvements:改善案の行" onClick={() => go({ p: "improvements" })} className="w-full min-h-[48px] pl-4 pr-3 flex items-center gap-2 text-left border-b border-line bg-surface active:bg-raised">
-            <span className="flex-1 min-w-0 text-[14px] font-medium">改善案 {impOpen.length} 件</span><span className="text-[12px] text-muted">レビューを待っています</span><span className="text-muted text-[18px] leading-none">›</span></button>} groups={sections.map((name) => [name, rowsIn(name)])} seen={seen} openRow={openRow} sample={listSample} />
+        <PWorkList top={impOpen.length > 0 && <button data-sketch-change="improvements:改善案の帯" onClick={() => go({ p: "improvements" })} className="w-full min-h-[44px] pl-4 pr-3 flex items-center gap-2 text-left border-b border-line bg-raised active:bg-sel">
+            <span className="flex-1 min-w-0 text-[14px] font-bold">改善案 {impOpen.length} 件</span><span className="text-[12px] text-muted">レビューを待っています</span><span className="text-muted text-[18px] leading-none">›</span></button>} groups={phoneGroups()} seen={seen} openRow={openRow} sample={listSample} />
       </>)}
       {s.p === "projects" && (<>
         <Top title="プロジェクト" right={plus} />
@@ -6373,7 +6393,7 @@ function Phone() {
         <nav className="h-14 border-t border-line bg-surface grid grid-cols-3 shrink-0">
           {tabs.map(([id, label, d]) => (
             <button key={id} onClick={() => go({ p: id })} aria-current={s.p === id ? "page" : undefined} className={`flex flex-col items-center justify-center text-[12px] font-medium relative ${s.p === id ? "text-accent" : "text-muted"}`}>
-              <Icon d={d} />{label}{id === "inbox" && judge > 0 && <span className="absolute top-1 left-1/2 ml-2 min-w-[18px] h-[18px] rounded-full bg-wait text-ground text-[12px] font-bold grid place-items-center px-1">{judge}</span>}
+              <Icon d={d} />{label}{id === "inbox" && judge > 0 && <span aria-label={`要対応 ${judge} 件`} className="absolute top-1 left-1/2 ml-2 min-w-[18px] h-[18px] rounded-full bg-wait text-ground text-[12px] font-bold grid place-items-center px-1">{judge}</span>}
             </button>))}
         </nav>
       )}
@@ -6400,9 +6420,9 @@ const SCREENS = [
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
-  ["スマホ", "一覧 / プロジェクト / 検索", "判断待ち・指示待ち・作業中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
+  ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする、入力欄の上のスレッドの帯 (押すとスレッドの一覧)。帯の状態は phone-chat--band-unread / phone-chat--band-closed / phone-chat--band-unknown / phone-chat--band-typing / phone-chat--threads-error / phone-chat--band-empty", "US-029, 081"],
-  ["スマホ", "改善案", "一覧の上の「改善案 n 件」から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
+  ["スマホ", "改善案", "一覧の上の「改善案 n 件」の帯から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
