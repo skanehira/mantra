@@ -414,7 +414,7 @@ export async function startRunnerApp(options: {
       if (signal.type === "inputRecorded") titles.recorded(signal.conversationId, signal.seq);
       if (signal.type === "delta") changes.delta(signal.conversationId, signal.text);
       if (signal.type === "outputTokens")
-        changes.outputTokens(signal.conversationId, signal.tokens);
+        changes.outputTokens(signal.conversationId, signal.tokens, signal.decode);
       if (signal.type === "event" && conversation) {
         if (endsPartialReply(signal.event)) changes.discardDelta(conversation.id);
         changes.publish({

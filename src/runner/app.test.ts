@@ -290,8 +290,9 @@ it("台本の text の段の usage を出力トークンの数として知らせ
   const database = openMigratedDatabase(home);
   const timers: { at: number; callback: () => void | Promise<void> }[] = [];
   let offset = 0;
+  const base = Date.now();
   const clock = {
-    now: () => Date.now() + offset,
+    now: () => base + offset,
     setTimeout: (callback: () => void | Promise<void>, ms: number) => {
       const timer = { at: offset + ms, callback };
       timers.push(timer);
@@ -345,12 +346,24 @@ it("台本の text の段の usage を出力トークンの数として知らせ
     )._unsafeUnwrap().conversationId;
     await until(id, () => app.runtime.store.get(id)?.runState === "idle");
     await advance(500);
-    expect(tokens).toEqual([{ kind: "output_tokens", conversation_id: id, tokens: 300 }]);
+    expect(tokens).toEqual([
+      {
+        kind: "output_tokens",
+        conversation_id: id,
+        tokens: 300,
+        decode: { tokens: 300, ms: 0, streaming: false },
+      },
+    ]);
     await app.runtime.send(id, { text: "待って", images: [], origin: "developer" });
     await advance(500);
     expect(tokens).toEqual([
-      { kind: "output_tokens", conversation_id: id, tokens: 300 },
-      { kind: "output_tokens", conversation_id: id, tokens: 0 },
+      {
+        kind: "output_tokens",
+        conversation_id: id,
+        tokens: 300,
+        decode: { tokens: 300, ms: 0, streaming: false },
+      },
+      { kind: "output_tokens", conversation_id: id, tokens: 0, decode: null },
     ]);
   } finally {
     await app.shutdown();

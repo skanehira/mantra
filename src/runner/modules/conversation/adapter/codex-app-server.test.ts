@@ -951,6 +951,40 @@ it("コマンドと編集を、Bash の結果と行番号付きの Edit の差�
   ]);
 });
 
+it("1 つの番に 2 つの発言があると、それぞれの発言の始まりで message_start を出す", async () => {
+  const { agent, connections } = setup();
+  const session = agent.open(settings);
+  await session.initialized?.();
+  const { events } = connections[0];
+  notify(events, "turn/started", { turn: { id: "turn" } });
+  notify(events, "item/started", { item: { type: "agentMessage", id: "first", text: "" } });
+  notify(events, "item/agentMessage/delta", { itemId: "first", delta: "一つ目" });
+  notify(events, "item/completed", {
+    item: { type: "agentMessage", id: "first", text: "一つ目" },
+  });
+  notify(events, "item/started", { item: { type: "agentMessage", id: "second", text: "" } });
+  notify(events, "item/agentMessage/delta", { itemId: "second", delta: "二つ目" });
+  notify(events, "item/completed", {
+    item: { type: "agentMessage", id: "second", text: "二つ目" },
+  });
+  session.close();
+  const output: AgentOutput[] = [];
+  for await (const entry of session.output) output.push(entry);
+  expect(
+    output.filter((entry) =>
+      ["message_start", "text_delta", "assistant_text"].includes(entry.kind),
+    ),
+  ).toMatchObject([
+    { kind: "message_start" },
+    { kind: "message_start" },
+    { kind: "text_delta", text: "一つ目" },
+    { kind: "assistant_text", text: "一つ目" },
+    { kind: "message_start" },
+    { kind: "text_delta", text: "二つ目" },
+    { kind: "assistant_text", text: "二つ目" },
+  ]);
+});
+
 it("知らない app-server の項目を許し、項目の型が不正な知らせを落とす", () => {
   expect(
     codexProtocol.notification.safeParse({

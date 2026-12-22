@@ -170,9 +170,15 @@ it("ランナーの出力トークンの数を、会話の購読者へ最後の�
   hub.add(other.socket);
   hub.receive(a.socket, { op: "subscribe", topic: "conversation:a", after: 3 });
   hub.receive(other.socket, { op: "subscribe", topic: "conversation:other" });
-  hub.notice({ kind: "output_tokens", conversation_id: "a", tokens: 2149 });
+  const decode = { tokens: 2149, ms: 1000, streaming: true };
+  hub.notice({ kind: "output_tokens", conversation_id: "a", tokens: 2149, decode });
   expect(a.sent).toEqual([
-    { topic: "conversation:a", seq: 3, type: "output_tokens", payload: { tokens: 2149 } },
+    {
+      topic: "conversation:a",
+      seq: 3,
+      type: "output_tokens",
+      payload: { tokens: 2149, decode },
+    },
   ]);
   expect(other.sent).toEqual([]);
 });

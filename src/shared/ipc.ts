@@ -8,6 +8,7 @@ import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
 import { restoreConversationDraftSchema, type PublicConversation } from "./conversation/api";
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
+import { outputDecodeSchema } from "./ws";
 
 export const agentModelsPath = (agent: string, apiProvider?: string) =>
   `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`;
@@ -151,6 +152,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
     kind: z.literal("output_tokens"),
     conversation_id: z.string(),
     tokens: z.number().int().nonnegative(),
+    decode: outputDecodeSchema.nullable(),
   }),
   z.object({
     kind: z.literal("conversation_parts"),

@@ -1,20 +1,14 @@
-export type OutputSample = { at: number; tokens: number };
+import type { OutputDecode } from "../../../shared/ws";
 
-const shortestMs = 1000;
+const streamingShortestMs = 1000;
 
-export function outputRate(samples: readonly OutputSample[], now: number): number | null {
-  const base = samples[0];
-  const last = samples.at(-1);
-  if (!base || !last) return null;
-  const elapsed = now - base.at;
-  if (elapsed < shortestMs) return null;
-  return Math.floor((Math.max(0, last.tokens - base.tokens) * 1000) / elapsed);
-}
-
-export function addOutputSample(
-  samples: readonly OutputSample[],
-  sample: OutputSample,
-): OutputSample[] {
-  const base = samples[0];
-  return base ? [base, sample] : [sample];
+export function outputRate(
+  decode: OutputDecode | null,
+  receivedAt: number,
+  now: number,
+): number | null {
+  if (!decode || decode.tokens <= 0) return null;
+  const elapsed = decode.streaming ? decode.ms + Math.max(0, now - receivedAt) : decode.ms;
+  if (decode.streaming ? elapsed < streamingShortestMs : elapsed <= 0) return null;
+  return Math.floor((decode.tokens * 1000) / elapsed);
 }

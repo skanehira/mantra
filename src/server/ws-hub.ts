@@ -339,7 +339,10 @@ export class WsHub {
           seq: row.last_seq,
           ...(notice.kind === "delta"
             ? { type: "delta", payload: { text: notice.text } }
-            : { type: "output_tokens", payload: { tokens: notice.tokens } }),
+            : {
+                type: "output_tokens",
+                payload: { tokens: notice.tokens, decode: notice.decode },
+              }),
         });
     } else if (notice.kind === "conversation_parts") {
       const row = this.conversationParts(notice.conversation_id, notice.parts);

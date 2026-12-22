@@ -1,74 +1,91 @@
 import { expect, it } from "vite-plus/test";
-import { addOutputSample, outputRate } from "./output-rate";
+import { outputRate } from "./output-rate";
 
 it.each([
   {
-    name: "基準から 999 ミリ秒では出さない",
-    samples: [
-      { at: 0, tokens: 0 },
-      { at: 500, tokens: 50 },
-    ],
-    now: 999,
+    name: "確定した材料は、受けた時刻と今の時刻に関係なくトークン数とデコードの時間から求める",
+    decode: { tokens: 100, ms: 1000, streaming: false },
+    receivedAt: 5000,
+    now: 9000,
+    rate: 100,
+  },
+  {
+    name: "確定した材料は、デコードの経過が 0 ミリ秒なら出さない",
+    decode: { tokens: 100, ms: 0, streaming: false },
+    receivedAt: 5000,
+    now: 9000,
     rate: null,
   },
   {
-    name: "基準から 1,000 ミリ秒ちょうどで出す",
-    samples: [
-      { at: 0, tokens: 0 },
-      { at: 500, tokens: 50 },
-    ],
-    now: 1000,
+    name: "確定した材料は、デコードの経過が 1 ミリ秒から出す",
+    decode: { tokens: 1, ms: 1, streaming: false },
+    receivedAt: 5000,
+    now: 9000,
+    rate: 1000,
+  },
+  {
+    name: "生成中の材料は、デコードの経過が 999 ミリ秒では出さない",
+    decode: { tokens: 50, ms: 999, streaming: true },
+    receivedAt: 5000,
+    now: 5000,
+    rate: null,
+  },
+  {
+    name: "生成中の材料は、デコードの経過が 1,000 ミリ秒ちょうどで出す",
+    decode: { tokens: 50, ms: 999, streaming: true },
+    receivedAt: 5000,
+    now: 5001,
     rate: 50,
   },
   {
-    name: "5 秒より前に始まった区間でも、区間の始まりの見本を基準にする",
-    samples: [
-      { at: 0, tokens: 0 },
-      { at: 2000, tokens: 100 },
-      { at: 7000, tokens: 600 },
-    ],
-    now: 8000,
-    rate: 75,
+    name: "生成中の材料は、受けた時刻から今までの経過を足して割る",
+    decode: { tokens: 150, ms: 500, streaming: true },
+    receivedAt: 5000,
+    now: 6000,
+    rate: 100,
   },
   {
-    name: "求めた値が負なら 0 にする",
-    samples: [
-      { at: 0, tokens: 500 },
-      { at: 2000, tokens: 400 },
-    ],
-    now: 2000,
-    rate: 0,
+    name: "生成中の材料は、今の時刻が受けた時刻より前なら足さない",
+    decode: { tokens: 100, ms: 1000, streaming: true },
+    receivedAt: 5000,
+    now: 4000,
+    rate: 100,
+  },
+  {
+    name: "トークン数が 0 のときは出さない",
+    decode: { tokens: 0, ms: 1000, streaming: false },
+    receivedAt: 5000,
+    now: 6000,
+    rate: null,
+  },
+  {
+    name: "材料が無いときは出さない",
+    decode: null,
+    receivedAt: 5000,
+    now: 6000,
+    rate: null,
   },
   {
     name: "小数を切り捨てる (99.9 は 99)",
-    samples: [
-      { at: 0, tokens: 0 },
-      { at: 1001, tokens: 100 },
-    ],
-    now: 1001,
+    decode: { tokens: 100, ms: 1001, streaming: false },
+    receivedAt: 5000,
+    now: 5000,
     rate: 99,
   },
   {
+    name: "1 未満の値は 0 になる (0.4 は 0)",
+    decode: { tokens: 1, ms: 2500, streaming: false },
+    receivedAt: 5000,
+    now: 5000,
+    rate: 0,
+  },
+  {
     name: "割り切れる値を 1 小さくしない (1.1 秒で 110 は 100)",
-    samples: [
-      { at: 0, tokens: 0 },
-      { at: 1100, tokens: 110 },
-    ],
-    now: 1100,
+    decode: { tokens: 110, ms: 1100, streaming: false },
+    receivedAt: 5000,
+    now: 5000,
     rate: 100,
   },
-])("$name", ({ samples, now, rate }) => {
-  expect(outputRate(samples, now)).toBe(rate);
-});
-
-it("見本を足すとき、区間の始まりの見本と足した見本だけを残す", () => {
-  const samples = [
-    { at: 0, tokens: 0 },
-    { at: 3000, tokens: 150 },
-  ];
-
-  expect(addOutputSample(samples, { at: 8000, tokens: 600 })).toEqual([
-    { at: 0, tokens: 0 },
-    { at: 8000, tokens: 600 },
-  ]);
+])("$name", ({ decode, receivedAt, now, rate }) => {
+  expect(outputRate(decode, receivedAt, now)).toBe(rate);
 });

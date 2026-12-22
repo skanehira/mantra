@@ -11,9 +11,9 @@ import { countsFromEvent, turnProgress } from "../../../shared/activity/last-act
 import type { Agent, ApiProvider } from "../../../shared/agent";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ConversationApiError } from "./api";
-import type { ServerMessage } from "../../../shared/ws";
+import type { OutputDecode, ServerMessage } from "../../../shared/ws";
 import { DraftSync } from "./draft-sync";
-import { addOutputSample, outputRate, type OutputSample } from "./output-rate";
+import { outputRate } from "./output-rate";
 import type { ConversationApi, Event, Snapshot } from "./types";
 
 export type MessageAttempt = { clientId: string; after: number };
@@ -28,7 +28,8 @@ export type ConversationEnvironment = {
 export type WorkingSignals = {
   online: boolean;
   outputTokens: number | null;
-  samples: readonly OutputSample[];
+  decode: OutputDecode | null;
+  decodeReceivedAt: number | null;
   heldRate: number | null;
 };
 export type QuestionEvent = Extract<Event, { type: "question" }>;
@@ -66,7 +67,8 @@ export class ConversationStore {
   private signals: WorkingSignals = {
     online: true,
     outputTokens: null,
-    samples: [],
+    decode: null,
+    decodeReceivedAt: null,
     heldRate: null,
   };
   private readonly owners = new SubagentOwners();
@@ -74,7 +76,7 @@ export class ConversationStore {
   private contiguousSeq = 0;
   private readonly pendingEvents = new Map<number, Event>();
   private readonly observedMessages = new WeakMap<Event, number>();
-  private replay: { through: number } | null = null;
+  private subscribed = false;
   private nextFetch = 0;
   private nextRead = 0;
   private readonly readListeners = new Set<() => void>();
@@ -161,7 +163,6 @@ export class ConversationStore {
     return true;
   }
   async read(current?: () => boolean): Promise<boolean> {
-    const replay = this.replay;
     const read = ++this.nextRead;
     const record = (failure: ReadFailure) => {
       if (read === this.nextRead && (!current || current())) this.setFailure("events", failure);
@@ -191,7 +192,6 @@ export class ConversationStore {
       const needsCatchUp =
         this.contiguousSeq < page.lastSeq || (firstPage && this.contiguousSeq < snapshotSeq);
       if (!page.hasMore && !needsCatchUp) {
-        if (replay?.through === Infinity) replay.through = next;
         record(null);
         if (failure) throw failure.error;
         await this.refreshAgentBoundary(current);
@@ -534,15 +534,21 @@ export class ConversationStore {
     )
       return;
     if (message.type === "delta") this.appendReply(message.payload.text);
-    else if (message.type === "output_tokens")
-      this.updateWorking({
+    else if (message.type === "output_tokens") {
+      const receivedAt = this.env.now();
+      const change: Partial<WorkingSignals> = {
         outputTokens: message.payload.tokens,
-        samples: addOutputSample(this.signals.samples, {
-          at: this.env.now(),
-          tokens: message.payload.tokens,
-        }),
-      });
-    else if (message.type === "event") this.receiveRecorded(message);
+        decode: message.payload.decode,
+        decodeReceivedAt: receivedAt,
+      };
+      if (
+        turnProgress(this.events).action === "ツールを実行中" &&
+        message.payload.decode &&
+        !message.payload.decode.streaming
+      )
+        change.heldRate = outputRate(message.payload.decode, receivedAt, receivedAt);
+      this.updateWorking(change);
+    } else if (message.type === "event") this.receiveRecorded(message);
     else if (message.type === "state" || message.type === "changed") {
       if (this.hooks.changed) this.hooks.changed();
       else void this.refresh().catch(() => {});
@@ -567,43 +573,41 @@ export class ConversationStore {
     if (countsFromEvent(value.data.type))
       this.updateWorking({
         outputTokens: null,
-        samples: this.replayed(message.seq) ? [] : [{ at: this.env.now(), tokens: 0 }],
+        decode: null,
+        decodeReceivedAt: null,
         heldRate: null,
       });
     else if (running && turnProgress(this.events).action === "考え中")
-      this.updateWorking({ samples: [] });
-    else if (thinking && turnProgress(this.events).action === "ツールを実行中")
-      this.updateWorking({
-        heldRate: outputRate(this.signals.samples, this.env.now()) ?? this.signals.heldRate,
-      });
+      this.updateWorking({ decode: null, decodeReceivedAt: null });
+    else if (thinking && turnProgress(this.events).action === "ツールを実行中") {
+      const now = this.env.now();
+      const measured =
+        this.signals.decodeReceivedAt === null
+          ? null
+          : outputRate(this.signals.decode, this.signals.decodeReceivedAt, now);
+      this.updateWorking({ heldRate: measured ?? this.signals.heldRate });
+    }
   }
   appendReply(text: string): void {
     this.reply += text;
     if (this.hooks.delta) this.hooks.delta();
     else this.emit();
   }
-  private replayed(seq: number): boolean {
-    return this.replay !== null && seq <= this.replay.through;
-  }
   markReplyBreak(): void {
     if (this.replyBreaks.at(-1) !== this.reply.length)
       this.replyBreaks = [...this.replyBreaks, this.reply.length];
   }
-  expectReplay(reconnected = this.replay !== null): void {
-    if (this.reply || reconnected) this.markReplyBreak();
-    this.replay = { through: Infinity };
-  }
-  async settleReplay(): Promise<void> {
-    const replay = this.replay;
-    if (!replay) return;
-    const page = await this.api.events(this.id, this.receivedThrough());
-    replay.through = page.lastSeq;
+  breakReply(reconnected?: boolean): void {
+    if (this.reply || (reconnected ?? this.subscribed)) this.markReplyBreak();
+    this.subscribed = true;
   }
   connection(online: boolean): void {
     if (!online && this.online) this.markReplyBreak();
     this.online = online;
     this.updateWorking(
-      online ? { online, outputTokens: null, samples: [], heldRate: null } : { online },
+      online
+        ? { online, outputTokens: null, decode: null, decodeReceivedAt: null, heldRate: null }
+        : { online },
     );
   }
   working(): boolean {

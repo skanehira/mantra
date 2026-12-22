@@ -97,9 +97,11 @@ import { countsFromEvent } from "../../../../shared/activity/last-action";
 import { developerMessageOrigins } from "../../../../shared/activity/stage";
 import {
   countOutputTokens,
+  decodeMaterial,
   emptyOutputTokens,
   outputTokenTotal,
   type CountedOutput,
+  type DecodeState,
   type OutputTokens,
 } from "../domain/output-tokens";
 
@@ -116,7 +118,7 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "inputRecorded"; seq: number; eventType: string }
   | { type: "backgroundTasksChanged"; previous: number; current: number }
   | { type: "delta"; text: string }
-  | { type: "outputTokens"; tokens: number }
+  | { type: "outputTokens"; tokens: number; decode: DecodeState }
   | { type: "parts"; parts: ConversationPart[] }
   | { type: "conversationClosed" }
 );
@@ -473,7 +475,12 @@ export class ConversationRuntime {
       const counted = this.outputTokens.get(id);
       this.outputTokens.delete(id);
       if (counted && outputTokenTotal(counted) > 0)
-        this.signal({ type: "outputTokens", conversationId: id, tokens: 0 });
+        this.signal({
+          type: "outputTokens",
+          conversationId: id,
+          tokens: 0,
+          decode: emptyOutputTokens.decode,
+        });
     }
     const current = this.store.get(id)?.runState;
     if (previous && current && previous !== current)
@@ -1719,6 +1726,11 @@ export class ConversationRuntime {
       this.countOutputTokens(id, output);
       return;
     }
+    if (
+      (output.kind === "assistant_text" || output.kind === "tool_use") &&
+      output.parentToolUseId === null
+    )
+      this.countOutputTokens(id, { kind: "message_closed" });
     if (output.kind === "assistant_error") {
       execution.assistantError = output;
       return;
@@ -2114,12 +2126,16 @@ export class ConversationRuntime {
     }
   }
   private countOutputTokens(id: string, output: CountedOutput): void {
+    const now = this.options.clock.now();
     const previous = this.outputTokens.get(id) ?? emptyOutputTokens;
-    const next = countOutputTokens(previous, output);
+    const next = countOutputTokens(previous, output, now);
     this.outputTokens.set(id, next);
     const tokens = outputTokenTotal(next);
-    if (tokens !== outputTokenTotal(previous))
-      this.signal({ type: "outputTokens", conversationId: id, tokens });
+    if (
+      tokens !== outputTokenTotal(previous) ||
+      !sameDecode(decodeMaterial(previous.decode, now), decodeMaterial(next.decode, now))
+    )
+      this.signal({ type: "outputTokens", conversationId: id, tokens, decode: next.decode });
   }
   private async writeToolImage(
     id: string,
@@ -2435,4 +2451,12 @@ export class ConversationRuntime {
     );
     this.executions.clear();
   }
+}
+
+function sameDecode(
+  a: { tokens: number; ms: number; streaming: boolean } | null,
+  b: { tokens: number; ms: number; streaming: boolean } | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  return a.tokens === b.tokens && a.ms === b.ms && a.streaming === b.streaming;
 }
