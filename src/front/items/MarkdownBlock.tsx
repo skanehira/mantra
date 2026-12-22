@@ -26,7 +26,12 @@ import {
   recordSize,
   type ImageBase,
 } from "../lib/files/markdown-images";
-import { bulletLabel, orderedLabel } from "../lib/files/markdown-blocks";
+import {
+  bulletLabel,
+  bulletShape,
+  orderedLabel,
+  type BulletShape,
+} from "../lib/files/markdown-blocks";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
 import { inlineMarkdown, markdown } from "../lib/files/markdown-syntax";
 import { BLOCK_NAMES } from "../lib/files/markdown-ranges";
@@ -85,6 +90,7 @@ type ElementOptions = {
   marginBottom?: number;
   tight?: boolean;
   task?: "open" | "done" | null;
+  bullet?: BulletShape;
 };
 
 function marginStyle(options: ElementOptions): CSSProperties {
@@ -180,8 +186,8 @@ function InlineCode({
     <code
       className={
         heading
-          ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"
-          : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]"
+          ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em] leading-[inherit]"
+          : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em] leading-[1.5]"
       }
     >
       {children(node, source, query)}
@@ -195,8 +201,8 @@ function HtmlCode({ tag, children: content }: { tag: string; children: ReactNode
     tag,
     {
       className: heading
-        ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"
-        : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]",
+        ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em] leading-[inherit]"
+        : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em] leading-[1.5]",
     },
     content,
   );
@@ -351,8 +357,8 @@ const SUMMARY_HEADING_CLASS = [
 const KBD_CLASS =
   "inline-block rounded-[6px] border border-line p-[4px] font-mono text-[11px] leading-[10px] shadow-[inset_0_-1px_0_var(--color-line)] align-middle";
 const FORMAT_CLASS: Record<string, string | undefined> = {
-  b: "font-bold",
-  strong: "font-bold",
+  b: "font-semibold",
+  strong: "font-semibold",
   i: "italic",
   em: "italic",
   s: "line-through",
@@ -478,8 +484,19 @@ function htmlElement(
     );
   if (Object.hasOwn(FORMAT_CLASS, name))
     return createElement(name, { key, className: FORMAT_CLASS[name] }, content);
-  if (["sub", "sup", "q", "ruby", "rt", "rp"].includes(name))
-    return createElement(name, { key }, content);
+  if (name === "sub")
+    return createElement(
+      name,
+      { key, className: "relative bottom-[-0.25em] text-[75%] leading-[0] align-baseline" },
+      content,
+    );
+  if (name === "sup")
+    return createElement(
+      name,
+      { key, className: "relative top-[-0.5em] text-[75%] leading-[0] align-baseline" },
+      content,
+    );
+  if (["q", "ruby", "rt", "rp"].includes(name)) return createElement(name, { key }, content);
   if (name === "p" || name === "div")
     return createElement(
       name,
@@ -798,24 +815,23 @@ function taskState(item: SyntaxNode, source: string): "open" | "done" | null {
   return /x/i.test(source.slice(marker.from, marker.to)) ? "done" : "open";
 }
 
-const LIST_ITEM_CLASS =
-  "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.35em] before:content-[attr(data-marker)]";
-const CHECKBOX_WRAP: CSSProperties = {
-  position: "absolute",
-  left: 0,
-  top: 0,
-  width: "2em",
-  boxSizing: "border-box",
-  paddingRight: "0.35em",
-  display: "flex",
-  justifyContent: "flex-end",
+const LIST_ITEM_BASE = "relative pl-[2em]";
+const LIST_ITEM_NUMBER = `${LIST_ITEM_BASE} before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.375em] before:content-[attr(data-marker)]`;
+const BULLET_ITEM_CLASS: Record<BulletShape, string> = {
+  disc: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:rounded-full before:bg-current before:content-['']`,
+  circle: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.28125em)] before:h-[0.4375em] before:w-[0.4375em] before:rounded-full before:border before:border-current before:box-border before:content-['']`,
+  square: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:bg-current before:content-['']`,
 };
 
 function renderBlocks(
   parent: SyntaxNode,
   source: string,
   query: string | null,
-  options: { container: "root" | "quote" | "item"; tight?: boolean },
+  options: {
+    container: "root" | "quote" | "item";
+    tight?: boolean;
+    task?: "open" | "done" | null;
+  },
 ): ReactNode[] {
   const all: SyntaxNode[] = [];
   for (let child = parent.firstChild; child; child = child.nextSibling) all.push(child);
@@ -845,6 +861,7 @@ function renderBlocks(
         marginTop: margins.top,
         marginBottom: margins.bottom,
         tight: options.tight ?? false,
+        task: options.task,
       }),
     );
   }
@@ -878,7 +895,7 @@ function TableRowCells({
           <Tag
             key={column}
             className={`border border-line px-[13px] py-[6px] align-middle tabular-nums ${
-              head ? "font-bold text-center" : "text-left"
+              head ? "font-semibold text-center" : "text-left"
             }`}
             style={side === undefined ? undefined : { textAlign: side }}
           >
@@ -1020,6 +1037,18 @@ function element(
     case "Task":
       return (
         <div key={key} className="whitespace-pre-wrap" style={marginStyle(options)}>
+          {options.task ? (
+            <input
+              type="checkbox"
+              disabled
+              checked={options.task === "done"}
+              style={{
+                accentColor: "var(--color-accent)",
+                margin: "0 0.2em 0.25em -1.4em",
+                verticalAlign: "middle",
+              }}
+            />
+          ) : null}
           {trimmedChildren(node, source, query, legacy)}
         </div>
       );
@@ -1037,7 +1066,11 @@ function element(
     case "Emphasis":
       return <em key={key}>{children(node, source, query, legacy)}</em>;
     case "StrongEmphasis":
-      return <strong key={key}>{children(node, source, query, legacy)}</strong>;
+      return (
+        <strong key={key} className={legacy ? undefined : "font-semibold"}>
+          {children(node, source, query, legacy)}
+        </strong>
+      );
     case "Strikethrough":
       return <del key={key}>{children(node, source, query, legacy)}</del>;
     case "InlineCode":
@@ -1084,28 +1117,28 @@ function element(
                 : ordered
                   ? orderedLabel(depth, start + index)
                   : bulletLabel(depth);
-            return element(item, source, query, itemMarker, { tight: !loose, task });
+            const bullet = task === null && !ordered ? bulletShape(depth) : undefined;
+            return element(item, source, query, itemMarker, { tight: !loose, task, bullet });
           })}
         </ListTag>
       );
     }
     case "ListItem": {
       const task = options.task ?? null;
+      const className =
+        task !== null
+          ? LIST_ITEM_BASE
+          : options.bullet
+            ? BULLET_ITEM_CLASS[options.bullet]
+            : marker !== undefined
+              ? LIST_ITEM_NUMBER
+              : LIST_ITEM_BASE;
       return (
-        <li key={key} data-marker={marker} className={LIST_ITEM_CLASS}>
-          {task !== null ? (
-            <span style={CHECKBOX_WRAP}>
-              <input
-                type="checkbox"
-                disabled
-                checked={task === "done"}
-                style={{ accentColor: "var(--color-accent)", margin: 0 }}
-              />
-            </span>
-          ) : null}
+        <li key={key} data-marker={marker} className={className}>
           {renderBlocks(node, source, query, {
             container: "item",
             tight: options.tight ?? false,
+            task,
           })}
         </li>
       );

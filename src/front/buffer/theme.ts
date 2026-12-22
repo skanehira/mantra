@@ -243,7 +243,6 @@ function createBufferTheme(side: BufferSide): Extension {
       backgroundPosition: "8px center",
       animation: "buffer-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
     },
-    [`.cm-line.${KIND_CLASS}text`]: { lineHeight: "inherit" },
     [`.cm-line.${KIND_CLASS}ask`]: { fontWeight: "700" },
     [`.cm-line.${KIND_CLASS}tool`]: {
       fontFamily: "var(--font-mono)",

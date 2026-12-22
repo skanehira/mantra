@@ -384,7 +384,7 @@ describe("表の見た目", () => {
         paddingRight: "13px",
         verticalAlign: "middle",
         textAlign: "center",
-        fontWeight: "700",
+        fontWeight: "600",
         fontVariantNumeric: "tabular-nums",
       },
       headLast: {
@@ -396,7 +396,7 @@ describe("表の見た目", () => {
         paddingRight: "13px",
         verticalAlign: "middle",
         textAlign: "center",
-        fontWeight: "700",
+        fontWeight: "600",
         fontVariantNumeric: "tabular-nums",
       },
       body: {

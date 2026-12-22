@@ -573,6 +573,48 @@ describe("発言の帯と札", () => {
     expect(lineClasses(view.state, 2)).not.toContain("cm-band-you");
     expect(lineClasses(view.state, 3)).not.toContain("cm-band-you");
   });
+
+  it("発言の帯の中のブロックの間の余白にも、帯の左の線と地の色を引き、引用の線を帯の字下げに合わせる", () => {
+    const markdownLine = (value: string, seq: number, seqLine: number) =>
+      text(value, { seq, seqLine, markdown: true });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        markdownLine("> 引用1", 1, 0),
+        markdownLine(">", 1, 1),
+        markdownLine("> 引用2", 1, 2),
+        { kind: "speaker", text: "AI", seq: 2 },
+        markdownLine("一", 2, 0),
+        markdownLine("", 2, 1),
+        markdownLine("二", 2, 2),
+      ],
+    });
+    const margins = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")];
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const rule = (selector: string) =>
+      css.match(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+    expect(margins.map((margin) => [...margin.classList])).toEqual([
+      ["cm-file-margin", "cm-file-margin-you"],
+      ["cm-file-margin", "cm-file-margin-ai"],
+    ]);
+    expect(margins[0].style.backgroundPosition).toBe("calc(var(--line-pad, 0px) + 0em) 0");
+    expect(rule(".cm-file-margin-you")).toMatch(/background-color:\s*var\(--color-raised\)/);
+    expect(rule(".cm-file-margin-you")).toMatch(
+      /box-shadow:\s*inset 3px 0 0 var\(--color-accent\)/,
+    );
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-left:\s*8px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-right:\s*16px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/--line-pad:\s*12px/);
+    expect(rule(".cm-file-margin-ai")).toMatch(
+      /box-shadow:\s*inset 3px 0 0 color-mix\(in srgb, var\(--color-ink\) 28%, transparent\)/,
+    );
+    expect(rule(".cm-file-margin-ai")).toMatch(/margin-left:\s*8px/);
+    expect(rule(".cm-file-margin-ai")).not.toMatch(/margin-right/);
+    expect(rule(".cm-file-margin-ai")).toMatch(/--line-pad:\s*12px/);
+  });
 });
 
 describe("カーソルを置けない行の飛ばし", () => {
@@ -911,6 +953,57 @@ describe("AI の発言の Markdown の表示", () => {
     expect(view.state.doc.line(4).text).toBe("**太字** と `origin/main`");
   });
 
+  it("（US-077）見出しとコードの囲みと表の区切りと横線と太字とインラインコードは、バッファの基本の行の指定に負けずに GitHub と同じ大きさと余白で出る", () => {
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "AI" },
+        ai("## 見出し", 1),
+        ai("", 1),
+        ai("```", 1),
+        ai("code", 1),
+        ai("```", 1),
+        ai("", 1),
+        ai("| 見出し |", 1),
+        ai("| --- |", 1),
+        ai("| 値 |", 1),
+        ai("", 1),
+        ai("---", 1),
+        ai("", 1),
+        ai("**太字** と `code`", 1),
+      ],
+    });
+    const pick = (selector: string) => view.contentDOM.querySelector<HTMLElement>(selector)!;
+    const style = (selector: string) => getComputedStyle(pick(selector));
+    const css = [...document.head.querySelectorAll("style")]
+      .map((sheet) => sheet.textContent ?? "")
+      .join("\n");
+
+    expect({
+      heading: style(".cm-file-heading-2").lineHeight,
+      code: style(".cm-file-code-line").lineHeight,
+      pad: style(".cm-file-code-pad").lineHeight,
+      tableRule: style(".cm-file-table-rule").lineHeight,
+      rule: [style(".cm-file-rule").lineHeight, style(".cm-file-rule").height],
+      strong: style(".cm-file-strong").fontWeight,
+      inlineCode: style(".cm-file-inline-code").lineHeight,
+    }).toEqual({
+      heading: "1.25",
+      code: "1.45",
+      pad: "16px",
+      tableRule: "8px",
+      rule: ["0.25em", "0.25em"],
+      strong: "600",
+      inlineCode: "1.5",
+    });
+    expect(css).toMatch(/\.cm-line\.cm-file-heading-border\s*\{[^}]*padding-bottom:\s*0\.3em/);
+    expect(css).toMatch(
+      /\.cm-content \.cm-line\.cm-file-code-line\s*\{[^}]*padding-left:\s*calc\(var\(--line-pad, 0px\) \+ 16px\)/,
+    );
+    expect(css).toMatch(
+      /\.cm-content \.cm-line\.cm-file-code-line\s*\{[^}]*padding-right:\s*calc\(var\(--line-end, 16px\) \+ 16px\)/,
+    );
+  });
+
   it("（US-077）Normal モードのカーソルを置いた行も、記号を隠して整えて出す", () => {
     const { view } = mount({ lines: [ai("**太字**", 1), ai("次の行", 1)] });
 
@@ -941,16 +1034,18 @@ describe("AI の発言の Markdown の表示", () => {
         fireEvent.keyDown(view.contentDOM, event);
 
       expect(texts(view, ".cm-line")).toEqual([
-        "•前",
+        "前",
         "**一二三四五**",
         "`短`",
         "**六七八九十**",
-        "•後",
+        "後",
       ]);
+      expect(view.contentDOM.querySelectorAll(".cm-file-bullet-disc")).toHaveLength(2);
 
       fireEvent.keyDown(view.contentDOM, { key: "y" });
 
-      expect(texts(view, ".cm-line")).toEqual(["•前", "一二三四五", "短", "六七八九十", "•後"]);
+      expect(texts(view, ".cm-line")).toEqual(["前", "一二三四五", "短", "六七八九十", "後"]);
+      expect(view.contentDOM.querySelectorAll(".cm-file-bullet-disc")).toHaveLength(2);
     },
   );
 
@@ -1000,10 +1095,10 @@ describe("AI の発言の Markdown の表示", () => {
       lines: [{ kind: "speaker", text: "AI" }, ai("前置き", 1), ai("- 項目", 1)],
     });
     const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
-    const line = lines.find((element) => element.textContent === "•項目")!;
+    const line = lines.find((element) => element.textContent === "項目")!;
     const plain = lines[lines.indexOf(line) - 1];
 
-    expect(line.textContent).toBe("•項目");
+    expect(line.querySelector(".cm-file-bullet-disc")).not.toBeNull();
     expect(line.style.paddingLeft).toContain("var(--line-pad, 0px)");
     expect(getComputedStyle(line).getPropertyValue("--line-pad").trim()).toBe(
       getComputedStyle(plain).paddingLeft,
@@ -1904,11 +1999,11 @@ describe("（US-024）隠した記号とカーソル", () => {
 
     expect([
       [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
-        (node) => node.textContent,
+        (node) => node.querySelector(".cm-file-bullet-disc") !== null,
       ),
       view.scrollDOM.classList.contains(MARK_CURSOR),
       blockLetter(view),
-    ]).toEqual([["•"], true, null]);
+    ]).toEqual([[true], true, null]);
   });
 
   it.each([

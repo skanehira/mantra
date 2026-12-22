@@ -75,7 +75,7 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     expect(container.querySelectorAll("p br")).toHaveLength(1);
     expect(container.querySelector("th")?.innerHTML).toBe("上<br>下");
     const [body, literal] = container.querySelectorAll("td");
-    expect(body.innerHTML).toBe("<strong>一<br>二</strong><br>三");
+    expect(body.innerHTML).toBe('<strong class="font-semibold">一<br>二</strong><br>三');
     expect(literal.textContent).toBe('<br> <br> <br title="説明">');
   });
 
@@ -88,6 +88,7 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
 
     expect(container.querySelector("h1")?.textContent).toBe("要約");
     expect(container.querySelector("li strong")?.textContent).toBe("太字");
+    expect(container.querySelector("li strong")?.className).toBe("font-semibold");
     expect(container.querySelector("li code")?.textContent).toBe("code");
     expect([...container.querySelectorAll("th, td")].map((cell) => cell.textContent)).toEqual([
       "列",
@@ -404,8 +405,8 @@ describe("部品のウィンドウの Markdown の見た目", () => {
         code.className,
       ]),
     ).toEqual([
-      ["P", "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]"],
-      ["H2", "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"],
+      ["P", "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em] leading-[1.5]"],
+      ["H2", "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em] leading-[inherit]"],
       ["PRE", ""],
     ]);
     expect([...container.querySelectorAll("pre")].map((pre) => pre.className)).toEqual([
@@ -429,11 +430,12 @@ describe("部品のウィンドウの Markdown の見た目", () => {
   });
 
   it("ボードのカードの題名のインラインコードは今までの見た目のままにする", () => {
-    const { container } = render(<MarkdownInline source={"題名の `code`"} />);
+    const { container } = render(<MarkdownInline source={"題名の **太字** と `code`"} />);
 
     expect(container.querySelector("code")?.className).toBe(
       "rounded bg-raised px-1 font-mono text-[12px]",
     );
+    expect(container.querySelector("strong")?.className).toBe("");
   });
 
   it("（US-077）箇条書き・番号付き・タスクのリストが段の印と字下げと項目の余白を持つ", () => {
@@ -490,7 +492,11 @@ describe("部品のウィンドウの Markdown の見た目", () => {
     );
     expect(new Set(items.map((item) => item.className))).toEqual(
       new Set([
-        "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.35em] before:content-[attr(data-marker)]",
+        "relative pl-[2em]",
+        "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.375em] before:content-[attr(data-marker)]",
+        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:bg-current before:content-['']",
+        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:rounded-full before:bg-current before:content-['']",
+        "relative pl-[2em] before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.28125em)] before:h-[0.4375em] before:w-[0.4375em] before:rounded-full before:border before:border-current before:box-border before:content-['']",
       ]),
     );
   });
@@ -515,10 +521,10 @@ describe("部品のウィンドウの Markdown の見た目", () => {
 
     expect(table.className).toBe("max-w-full border-collapse");
     expect(head.map((cell) => cell.className)).toEqual([
-      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
-      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
-      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
-      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-bold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-semibold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-semibold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-semibold text-center",
+      "border border-line px-[13px] py-[6px] align-middle tabular-nums font-semibold text-center",
     ]);
     expect(head.map((cell) => [cell.textContent, cell.style.textAlign])).toEqual([
       ["左", "left"],

@@ -35,7 +35,7 @@ export type InlineFormat =
   | "ruby"
   | "rt"
   | "rp";
-export type LineFormat = "heading" | "code" | "rule";
+export type LineFormat = "heading" | "code" | "rule" | "blank";
 export type Align = "left" | "center" | "right";
 export type MarkdownRange =
   | {
@@ -326,6 +326,15 @@ export function markdownSpans(
               border: number === last && level <= 2,
             });
             hideHeadingSpaces(line);
+          }
+          if (!reveal.has(underlineLine)) {
+            const line = doc.line(underlineLine);
+            ranges.push({
+              kind: "line",
+              at: line.from,
+              number: underlineLine,
+              format: "blank",
+            });
           }
         } else {
           const line = doc.lineAt(start);

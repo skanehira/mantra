@@ -24,7 +24,18 @@ function open(lines: string[]): HTMLElement[] {
   return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].slice(2);
 }
 
-const marker = (line: HTMLElement) => line.querySelector(".cm-file-marker")?.textContent ?? null;
+const marker = (line: HTMLElement) => {
+  const element = line.querySelector(".cm-file-marker");
+  if (!element) return null;
+  const bullet = [...element.querySelectorAll(".cm-file-bullet")].find((node) =>
+    [...node.classList].some((name) => name.startsWith("cm-file-bullet-")),
+  );
+  if (bullet)
+    return [...bullet.classList]
+      .find((name) => name.startsWith("cm-file-bullet-"))!
+      .slice("cm-file-bullet-".length);
+  return element.textContent ?? "";
+};
 const em = (line: HTMLElement, property: string) =>
   Number(
     new RegExp(`${property}:\\s*(?:calc\\(var\\(--line-pad, 0px\\) \\+ )?(-?[\\d.]+)em`).exec(
@@ -48,12 +59,12 @@ describe("リストの出し方", () => {
       "- [x] 済",
     ]);
 
-    expect(lines.map(marker)).toEqual(["•", "◦", "▪", "▪", "1.", "", ""]);
+    expect(lines.map(marker)).toEqual(["disc", "circle", "square", "square", "1.", "", ""]);
     expect(lines.map((line) => line.textContent)).toEqual([
-      "•一",
-      "◦二",
-      "▪三",
-      "▪四",
+      "一",
+      "二",
+      "三",
+      "四",
       "1.番号",
       "未",
       "済",
@@ -67,6 +78,39 @@ describe("リストの出し方", () => {
       ["checkbox", true, false],
       ["checkbox", true, true],
     ]);
+  });
+
+  it("箇条書きの印は GitHub と同じ丸と四角の形にし、タスクの印はチェックボックスを印の桁に置いて文の頭を 2em に保つ", () => {
+    const bullet = open(["- 一", "  - 二", "    - 三"]);
+    expect(bullet.map((line) => [...line.querySelector(".cm-file-bullet")!.classList])).toEqual([
+      ["cm-file-bullet", "cm-file-bullet-disc"],
+      ["cm-file-bullet", "cm-file-bullet-circle"],
+      ["cm-file-bullet", "cm-file-bullet-square"],
+    ]);
+    const [task] = open(["- [ ] 未"]);
+    const markerElement = task.querySelector(".cm-file-marker")!;
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect(markerElement.classList.contains("cm-file-task")).toBe(true);
+    expect(em(task, "padding-left")).toBe(2);
+    expect(em(task, "text-indent")).toBe(-2);
+    expect(css).toMatch(
+      /\.cm-file-marker\.cm-file-marker-bullet-disc[^{]*\{[^}]*padding-right:\s*0\.78125em/,
+    );
+    expect(css).toMatch(
+      /\.cm-file-marker\.cm-file-marker-bullet-circle[^{]*\{[^}]*padding-right:\s*0\.71875em/,
+    );
+    expect(css).toMatch(
+      /\.cm-file-marker\.cm-file-task[^{]*\{[^}]*width:\s*calc\(0\.8em \+ 13px\)/,
+    );
+    expect(css).toMatch(/\.cm-file-marker\.cm-file-task[^{]*\{[^}]*padding-left:\s*0\.6em/);
+    expect(css).toMatch(/\.cm-file-checkbox[^{]*\{[^}]*margin:\s*0 0\.2em 0 0/);
+    expect(css).toMatch(
+      /\.cm-file-marker\.cm-file-marker-number[^{]*\{[^}]*padding-right:\s*0\.375em/,
+    );
+    expect(css).toMatch(/\.cm-file-bullet-cursor[^{]*\{[^}]*margin-right:\s*-0\.1em/);
   });
 
   it("1 段ごとに 2em 字下げし、印を右寄せし、折り返した行を文の頭に揃える", () => {
@@ -100,7 +144,7 @@ describe("リストの出し方", () => {
       "  1. 七",
     ]);
 
-    expect(lines.map(marker)).toEqual(["3.", "4.", "i.", "ii.", "a.", "b.", "•", "i."]);
+    expect(lines.map(marker)).toEqual(["3.", "4.", "i.", "ii.", "a.", "b.", "disc", "i."]);
   });
 
   it("項目の中の印の無い行は、行頭の空白を隠して項目の文の頭に揃える", () => {
@@ -125,9 +169,9 @@ describe("記号を出す行", () => {
       }),
     });
 
-    expect(
-      [...view.contentDOM.querySelectorAll(".cm-line")].map((line) => line.textContent),
-    ).toEqual(["- 項目", "•二"]);
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    expect(lines.map((line) => line.textContent)).toEqual(["- 項目", "二"]);
+    expect(lines[1].querySelector(".cm-file-bullet-disc")).not.toBeNull();
     expect(view.contentDOM.querySelector(".cm-line")!.getAttribute("style") ?? "").not.toContain(
       "padding-left",
     );
@@ -154,7 +198,12 @@ describe("記号を出す行", () => {
     });
     const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
 
-    expect(lines.map((item) => item.textContent)).toEqual(["•親", "  - 子1", "▪孫", "◦子2"]);
+    expect(lines.map((item) => item.textContent)).toEqual(["親", "  - 子1", "孫", "子2"]);
+    expect([
+      lines[0].querySelector(".cm-file-bullet-disc") !== null,
+      lines[2].querySelector(".cm-file-bullet-square") !== null,
+      lines[3].querySelector(".cm-file-bullet-circle") !== null,
+    ]).toEqual([true, true, true]);
     expect([em(lines[0], "padding-left"), em(lines[1], "padding-left")]).toEqual([2, 0]);
     expect(em(lines[0], "text-indent")).toBe(-2);
     expect([em(lines[2], "padding-left"), em(lines[2], "text-indent")]).toEqual([6, -2]);
@@ -169,7 +218,7 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
     expect([quote.textContent, nested.textContent, list.textContent]).toEqual([
       "引用",
       "二重",
-      "•項目",
+      "項目",
     ]);
     expect(quote.classList.contains("cm-file-quote")).toBe(true);
     expect(declarations(quote, "background-position")).toEqual([
@@ -191,6 +240,8 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
 
     expect(rule.textContent).toBe("");
     expect(rule.classList.contains("cm-file-rule")).toBe(true);
+    expect(getComputedStyle(rule).height).toBe("0.25em");
+    expect(getComputedStyle(rule).lineHeight).toBe("0.25em");
     expect(getComputedStyle(rule).backgroundSize).toBe("100% 0.25em");
     expect(getComputedStyle(rule).backgroundImage).toBe(
       "linear-gradient(var(--color-line), var(--color-line))",
@@ -310,6 +361,48 @@ describe("見出しとコードの見た目", () => {
       heading: {
         fontSize: "1em",
         padding: "0px 0.2em",
+      },
+    });
+    expect(themeCss()).toMatch(
+      /\.cm-file-heading \.cm-file-inline-code \{[^}]*line-height:\s*inherit/,
+    );
+  });
+
+  it("強調と下付き文字と上付き文字は GitHub と同じ太さと位置にする", () => {
+    const [line] = open(["**太** <sub>下</sub> <sup>上</sup>"]);
+    const strong = line.querySelector(".cm-file-strong")!;
+    const sub = line.querySelector(".cm-file-sub")!;
+    const sup = line.querySelector(".cm-file-sup")!;
+    const style = (element: Element) => {
+      const computed = getComputedStyle(element);
+      return {
+        lineHeight: computed.lineHeight,
+        verticalAlign: computed.verticalAlign,
+        position: computed.position,
+        bottom: computed.bottom,
+        top: computed.top,
+      };
+    };
+
+    expect({
+      strong: getComputedStyle(strong).fontWeight,
+      sub: style(sub),
+      sup: style(sup),
+    }).toEqual({
+      strong: "600",
+      sub: {
+        lineHeight: "0",
+        verticalAlign: "baseline",
+        position: "relative",
+        bottom: "-0.25em",
+        top: "auto",
+      },
+      sup: {
+        lineHeight: "0",
+        verticalAlign: "baseline",
+        position: "relative",
+        bottom: "auto",
+        top: "-0.5em",
       },
     });
   });
@@ -691,10 +784,10 @@ describe("ブロックの間の余白", () => {
 
   it("項目の中の 2 つ目以降の段落の上と、項目の間に空行があるリストの項目の間には 1em の余白を置き、入れ子のリストの上下には余白を置かない", () => {
     openView("- 一\n\n- 二");
-    expect(gaps()).toEqual([["•一", "1em"]]);
+    expect(gaps()).toEqual([["一", "1em"]]);
 
     openView("- 一\n\n  二");
-    expect(gaps()).toEqual([["•一", "1em"]]);
+    expect(gaps()).toEqual([["一", "1em"]]);
 
     openView("- 親\n  - 子");
     expect(gaps()).toEqual([]);
@@ -738,7 +831,8 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
     [...document.head.querySelectorAll("style")].map((style) => style.textContent).join("\n");
 
   it("（US-077）複数行の Setext 見出しはすべての行が見出しになり、下の線は最後の行にだけ引かれ、先頭の 1 から 3 文字の空白は隠れる", () => {
-    const lines = openView("  一行目\n二行目\n===");
+    const doc = "  一行目\n二行目\n===";
+    const lines = openView(doc);
 
     expect(lines.map((line) => line.textContent)).toEqual(["一行目", "二行目", ""]);
     expect(
@@ -753,10 +847,16 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
       [true, true],
     ]);
     expect(lines[2].classList.contains("cm-file-heading")).toBe(false);
+    expect(lines[2].classList.contains("cm-file-blank")).toBe(true);
+    expect(getComputedStyle(lines[2]).height).toBe("0px");
     expect(getComputedStyle(lines[0]).fontWeight).toBe("600");
     expect(getComputedStyle(lines[0]).fontSize).toBe("2em");
     expect(themeCss()).toMatch(/\.cm-file-heading \{[^}]*font-weight:\s*600/);
     expect(themeCss()).toMatch(/\.cm-file-heading \{[^}]*overflow-wrap:\s*break-word/);
+
+    const selected = openView(doc, { anchor: 0, head: doc.length });
+    expect(selected[2].textContent).toBe("===");
+    expect(selected[2].classList.contains("cm-file-blank")).toBe(false);
 
     const atx = openView("  # 見出し");
     expect(atx[0].textContent).toBe("見出し");
@@ -853,7 +953,7 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
       "# 題 :tada:\n\n- 項 :tada:\n\n> 引 :tada:\n\n| :tada: |\n| --- |\n| :+1: |",
     );
     expect(nested.map((line) => line.textContent)).toContain("題 🎉");
-    expect(nested.map((line) => line.textContent)).toContain("•項 🎉");
+    expect(nested.map((line) => line.textContent)).toContain("項 🎉");
     expect(nested.map((line) => line.textContent)).toContain("引 🎉");
     expect(view!.contentDOM.textContent).toContain("👍");
   });
@@ -946,7 +1046,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     const quoteItem = linesOf(quote).find((line) => line.textContent?.includes("二"))!;
     expect(quoteItem.style.getPropertyValue("padding-top")).toBe("");
     expect(gapsOf(quote)).toEqual([
-      ["•一", "1em"],
+      ["一", "1em"],
       ["引用", "1em"],
     ]);
 

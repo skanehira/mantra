@@ -63,7 +63,7 @@ import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { inlineMarkdown, markdown } from "./markdown-syntax";
 import { allowedAttrs, parseHtmlTag, type HtmlImageSpec } from "./markdown-html";
-import { BAND_END } from "../../buffer/band";
+import { BAND_END, type Band } from "../../buffer/band";
 import {
   inCell,
   markdownSpans,
@@ -135,18 +135,21 @@ const QUOTE_STEP = 1.25;
 class MarginWidget extends WidgetType {
   private readonly gap: number;
   private readonly quotes: number;
+  private readonly band: Band | null;
 
-  constructor(gap: number, quotes: number) {
+  constructor(gap: number, quotes: number, band: Band | null) {
     super();
     this.gap = gap;
     this.quotes = quotes;
+    this.band = band;
   }
   eq(other: MarginWidget): boolean {
-    return other.gap === this.gap && other.quotes === this.quotes;
+    return other.gap === this.gap && other.quotes === this.quotes && other.band === this.band;
   }
   toDOM(): HTMLElement {
     const div = document.createElement("div");
-    div.className = "cm-file-margin";
+    div.className =
+      this.band === null ? "cm-file-margin" : `cm-file-margin cm-file-margin-${this.band}`;
     div.setAttribute("aria-hidden", "true");
     div.style.height = `${this.gap}em`;
     if (this.quotes > 0) {
@@ -352,6 +355,9 @@ export function markdownRanges(
             base,
           );
         case "line":
+          if (range.format === "blank") {
+            return [Decoration.line({ class: "cm-file-blank" }).range(range.at)];
+          }
           if (range.format === "heading") {
             const classes = ["cm-file-heading", `cm-file-heading-${range.level}`];
             if (range.border) classes.push("cm-file-heading-border");
@@ -886,17 +892,29 @@ export const markdownTheme: Extension = EditorView.theme({
   ".cm-file-heading-4": { fontSize: "1em" },
   ".cm-file-heading-5": { fontSize: "0.875em" },
   ".cm-file-heading-6": { fontSize: "0.85em", color: "var(--color-muted)" },
-  ".cm-file-heading-border": {
+  ".cm-line.cm-file-heading-border": {
     paddingBottom: "0.3em",
     borderBottomWidth: "1px",
     borderBottomStyle: "solid",
     borderBottomColor: "var(--color-line)",
   },
-  ".cm-file-strong": { fontWeight: "700" },
+  ".cm-file-strong": { fontWeight: "600" },
   ".cm-file-emphasis": { fontStyle: "italic" },
   ".cm-file-underline": { textDecoration: "underline" },
-  ".cm-file-sub": { fontSize: "75%", verticalAlign: "sub" },
-  ".cm-file-sup": { fontSize: "75%", verticalAlign: "super" },
+  ".cm-file-sub": {
+    fontSize: "75%",
+    lineHeight: "0",
+    position: "relative",
+    verticalAlign: "baseline",
+    bottom: "-0.25em",
+  },
+  ".cm-file-sup": {
+    fontSize: "75%",
+    lineHeight: "0",
+    position: "relative",
+    verticalAlign: "baseline",
+    top: "-0.5em",
+  },
   ".cm-file-kbd": {
     display: "inline-block",
     fontFamily: "var(--font-mono)",
@@ -920,17 +938,34 @@ export const markdownTheme: Extension = EditorView.theme({
     paddingBottom: "0",
   },
   ".cm-file-margin": { pointerEvents: "none" },
+  ".cm-file-margin-you": {
+    marginLeft: "8px",
+    marginRight: "16px",
+    backgroundColor: "var(--color-raised)",
+    boxShadow: "inset 3px 0 0 var(--color-accent)",
+    "--line-pad": "12px",
+  },
+  ".cm-file-margin-ai": {
+    marginLeft: "8px",
+    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+    "--line-pad": "12px",
+  },
   ".cm-file-align-left": { textAlign: "left" },
   ".cm-file-align-center": { textAlign: "center" },
   ".cm-file-align-right": { textAlign: "right" },
   ".cm-file-inline-code": {
     fontFamily: "var(--font-mono)",
     fontSize: "85%",
+    lineHeight: "1.5",
     padding: "0.2em 0.4em",
     borderRadius: "6px",
     backgroundColor: "var(--color-ground)",
   },
-  ".cm-file-heading .cm-file-inline-code": { fontSize: "1em", padding: "0 0.2em" },
+  ".cm-file-heading .cm-file-inline-code": {
+    fontSize: "1em",
+    lineHeight: "inherit",
+    padding: "0 0.2em",
+  },
   ".cm-file-code-line, .cm-file-code-pad": { position: "relative", isolation: "isolate" },
   ".cm-file-code-line::before, .cm-file-code-pad::before": {
     content: '""',
@@ -951,22 +986,23 @@ export const markdownTheme: Extension = EditorView.theme({
     borderBottomLeftRadius: "6px",
     borderBottomRightRadius: "6px",
   },
-  ".cm-file-code-line": {
+  ".cm-content .cm-line.cm-file-code-line": {
     fontFamily: "var(--font-mono)",
     fontSize: "85%",
     lineHeight: "1.45",
     paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
     paddingRight: "calc(var(--line-end, 16px) + 16px)",
   },
-  ".cm-file-code-line.cm-file-code-first": { paddingTop: "16px" },
-  ".cm-file-code-line.cm-file-code-last": { paddingBottom: "16px" },
-  ".cm-file-code-line.cm-file-code-revealed": {
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-first": { paddingTop: "16px" },
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-last": { paddingBottom: "16px" },
+  ".cm-content .cm-line.cm-file-code-line.cm-file-code-revealed": {
     paddingLeft: "var(--line-pad, 0px)",
     paddingRight: "var(--line-end, 16px)",
     paddingTop: "0",
     paddingBottom: "0",
   },
-  ".cm-file-code-pad": {
+  ".cm-content .cm-line.cm-file-code-pad": {
+    height: "16px",
     lineHeight: "16px",
     paddingLeft: "var(--line-pad, 0px)",
     paddingRight: "var(--line-end, 16px)",
@@ -989,6 +1025,8 @@ export const markdownTheme: Extension = EditorView.theme({
     borderRadius: "2px",
   },
   ".cm-file-rule": {
+    height: "0.25em",
+    lineHeight: "0.25em",
     backgroundImage: "linear-gradient(var(--color-line), var(--color-line))",
     backgroundRepeat: "no-repeat",
     backgroundPosition: "0 50%",
@@ -1049,7 +1087,7 @@ function marginDecorations(state: EditorState): DecorationSet {
       if (line.from < from || line.to > to) continue;
       ranges.push(
         Decoration.widget({
-          widget: new MarginWidget(gap, quotes),
+          widget: new MarginWidget(gap, quotes, group.band ?? null),
           block: true,
           side: 1,
         }).range(line.to),

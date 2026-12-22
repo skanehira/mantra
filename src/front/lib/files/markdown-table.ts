@@ -726,12 +726,12 @@ export const tableTheme = {
   },
   [`.${LAST}`]: { borderRightWidth: "1px" },
   [`.${HEAD}`]: {
-    fontWeight: "700",
+    fontWeight: "600",
     textAlign: "center",
     paddingBottom: `${CELL_DELIMITER_PADDING}px`,
   },
   [`.${BODY_FIRST}`]: { paddingTop: `${CELL_DELIMITER_PADDING}px` },
   [`.${CELL}:empty::before`]: { content: '"\\200b"' },
   [`.${CELL} .cm-file-inline-code`]: { lineHeight: "1" },
-  [`.${RULE}`]: { lineHeight: "8px" },
+  [`.${RULE}`]: { height: "8px", lineHeight: "8px", overflow: "hidden" },
 };
