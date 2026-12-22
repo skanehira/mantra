@@ -1199,7 +1199,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     },
   );
 
-  it("折りたたみの summary のラベルの画像は描かず、画像の記法を隠す", () => {
+  it("折りたたみの summary のラベルの画像は、本文と同じく画像の文字を出し、画像の記法を隠す", () => {
     const markdown = openView(
       "<details>\n<summary><h2>![alt](img.png)</h2></summary>\n中\n</details>",
       [markdownImageBase.of({ conversation: "c" })],
@@ -1207,7 +1207,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     const markdownButton = markdown.contentDOM.querySelector<HTMLElement>("[data-md-fold]")!;
     expect(markdown.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
     expect(markdownButton.classList.contains("cm-file-heading-2")).toBe(true);
-    expect(markdownButton.textContent).toBe("");
+    expect(markdownButton.textContent).toBe("[画像: alt]");
     expect(markdownButton.querySelector(".cm-md-image")).toBeNull();
     expect(markdown.contentDOM.textContent).not.toContain("![alt]");
 

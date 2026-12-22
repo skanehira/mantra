@@ -518,7 +518,12 @@ function decorateFold(
       if (span.kind === "hide") {
         const spanFrom = innerFrom + span.from;
         const spanTo = innerFrom + span.to;
-        if (span.text !== undefined)
+        if (span.image) {
+          const { alt } = imageOf(span.image, (start, end) => inner.slice(start, end), null);
+          ranges.push(
+            Decoration.replace({ widget: new ImageLabel(alt, false) }).range(spanFrom, spanTo),
+          );
+        } else if (span.text !== undefined)
           ranges.push(
             Decoration.replace({ widget: new TextAtom(span.text, false) }).range(spanFrom, spanTo),
           );
