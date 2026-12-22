@@ -779,7 +779,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 失敗 → `<版>/claude` を `skills/extraRoots/set` に渡す案と比べる
 
 ### PoC: サブエージェントを常に裏で動かすフック
-<!-- POC_STATUS: id=agent-sdk-force-background, blocker=false, status=unresolved -->
+<!-- POC_STATUS: id=agent-sdk-force-background, blocker=false, status=verified, confidence=0.85 -->
 
 **id**: agent-sdk-force-background
 **目的**: `PreToolUse` フックの `updatedInput` で `Agent` ツールの `run_in_background` を `true` に書き換えると、AI が前景を指定した起動も裏で動くことを確かめる (`features/runtime.md`「サブエージェントを常に裏で動かす」)
@@ -1064,6 +1064,15 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
   - 新しいセッションで `uuid` を付けた指示と、`/cost`・`/context` を送ると、どれも `command_lifecycle` (`started`) が `result` より前に流れた
 - 結論: 開き直したセッションでは、SDK が止まったタスクの知らせを指示より先に処理し、その結果として空の `result` を流す。指示の `started` より前に届いた `result` は、指示の番の終わりではない
 - 推奨アプローチ: 保存済みの `session_id` で開いた実行の最初の指示では、`started` より前に届いた、トークンが 0 の `success` の番の終わりを記録しない (`features/runtime.md`「番の始まりの番号」)
+
+### agent-sdk-force-background — verified (confidence 0.85)
+- 検証日: 2026-12-22
+- 観測した事実: Agent SDK 0.3.332 (Claude Code 2.1.332) で一時ディレクトリに `PreToolUse` フックを渡した `query` を開いた。AI に `Agent` ツールを `run_in_background: false` 付きで呼ばせた。フックは `tool_input` の全項目を写し、`run_in_background` を `true` にした `updatedInput` を返した
+  - `bypassPermissions` の実行では、`task_started` の `is_backgrounded` が真になり、起動の `tool_result` は `is_error` が偽の「Async agent launched successfully.」だった。`task_started` の `tool_use_id` は起動の `tool_use` を指した
+  - `permissionMode` が `default` の実行では、プロジェクトの許可の設定に `Agent` の確認の指定が無ければ、許可の確認 (`canUseTool`) は呼ばれずに起動が通った。`.claude/settings.json` の `permissions.ask` に `Agent` を入れると `canUseTool` が呼ばれ、受け取った入力の `run_in_background` は `true` だった。許可すると `is_backgrounded` が真の起動になった
+  - サブエージェントの中の起動にもフックが効いた。内側のフックの入力には `agent_id` があり、返した `updatedInput` で内側の `task_started` も `is_backgrounded` が真になった
+- 結論: `PreToolUse` フックの `updatedInput` で `Agent` ツールの `run_in_background` を `true` に書き換えると、前景を指定した起動も裏で動き、起動の結果は受け付けた旨の文ですぐ返る。サブエージェントの中の起動にも効き、`permissionMode` が `default` のときも起動は拒否されず、許可の確認には書き換えた入力が渡る
+- 推奨アプローチ: `features/runtime.md`「サブエージェントを常に裏で動かす」のとおり、会話の実行の `options.hooks.PreToolUse` に、`Agent` と `Task` の `run_in_background` を `true` にした `updatedInput` を返すフックを 1 つ渡す。`permissionDecision` は付けない
 
 ## dsh の実測記録
 
