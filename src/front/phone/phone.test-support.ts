@@ -220,6 +220,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     deleteQueue: vi.fn(async () => {}),
     sendStock: vi.fn(async () => ({})),
     upload: vi.fn<ConversationApi["upload"]>(async () => ({ image: { id: "img" } })),
+    setStatus: vi.fn<ConversationApi["setStatus"]>(async (_id, status) => ({ status })),
     commands: vi.fn<ConversationApi["commands"]>(async () => ({ commands: [], loading: false })),
     files: vi.fn<ConversationApi["files"]>(async () => ({ files: [], truncated: false })),
     directory: vi.fn<ConversationApi["directory"]>(async () => ({

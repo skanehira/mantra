@@ -205,6 +205,7 @@ const expectedColumns: Record<string, string[]> = {
     "api_provider",
     "session_cwd",
     "model_override",
+    "stage_manual",
   ],
   subagent_usage: [
     "conversation_id",

@@ -59,6 +59,7 @@ import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
 import { registerBoardActions } from "./components/board/Board";
+import { createStatusCardLookup, registerStatusCommand } from "./lib/conversation/status-command";
 import { ProjectPage, shownProject } from "./pages/project";
 import { settingsPositionKey, settingsTab } from "./components/settings/SettingsForm";
 import { SettingsSaves } from "./components/settings/field-saves";
@@ -478,6 +479,16 @@ function startDesktop(
     deleteConversation: conversations.deleteConversation,
   };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
+  const stopStatusCommand = registerStatusCommand({
+    controller,
+    setStatus: (id, status) => conversationApi.setStatus(id, status),
+    lookup: createStatusCardLookup({
+      url: () => controller.options.url ?? "/",
+      inbox: () => inbox.inbox.snapshot().data,
+      board: (id) => inbox.board(id).snapshot().data,
+      projects: () => inbox.projects.snapshot().data,
+    }),
+  });
   const motion = reducedMotionPreference(window);
   const worktreeApi = createWorktreeApi(request);
   const worktrees = createWorktreeWorkspace({
@@ -713,6 +724,7 @@ function startDesktop(
     stopWorktrees();
     stopInboxNavigation();
     stopBoardActions();
+    stopStatusCommand();
     stopTreeActions();
     inbox.dispose();
     stopVisibility();

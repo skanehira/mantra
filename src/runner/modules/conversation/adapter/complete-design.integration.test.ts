@@ -493,6 +493,32 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(stale.text).toContain("全体の設定の実装スキルは「api-build」です");
   });
 
+  it("手動で設定したステータスの設計の会話も、設計の完了を確定すると手動で設定した印を外す", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計だけを頼みます。");
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'pending', stage_changed_at = 1, stage_manual = 1 WHERE id = ?",
+      )
+      .run(designId);
+    const result = await f.complete(designId, {
+      mode: "design_only",
+      skill: undefined,
+      skill_source: undefined,
+      subject: undefined,
+      base_commit: undefined,
+      documents: undefined,
+      requirements: undefined,
+      instructions: undefined,
+    });
+    expect(result).toEqual({ isError: false, text: '{"result":"design_only"}' });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id=?")
+        .get(designId),
+    ).toEqual({ stage: "design_completed", manual: 0 });
+  });
+
   it("設計だけの依頼なら設計を完了にし、worktree も新しい会話も作らない", async () => {
     const f = await setup();
     const designId = await f.designConversation("設計だけを頼みます。");

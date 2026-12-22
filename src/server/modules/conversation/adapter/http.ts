@@ -19,7 +19,10 @@ import {
   switchPublicWorkspaceSchema,
   switchConversationAgentSchema,
   changeConversationTitleSchema,
+  setConversationStatusSchema,
 } from "../../../../shared/conversation/api";
+import { invalidConversationStatusMessage } from "../../../../shared/activity/stage";
+import { setStatus } from "../usecase/set-status";
 import { validateTitle } from "../../../../shared/conversation/title";
 import {
   emptyDraft,
@@ -206,6 +209,15 @@ export function createConversationRoutes(
         { missingRouteMessage: "ランナーを更新してから、題名を変えてください。" },
       ),
     );
+  });
+  app.put("/conversations/:id/status", async (c) => {
+    const input = await body(c, setConversationStatusSchema);
+    if (!input.success)
+      return c.json(
+        { error: { code: "invalid_input", message: invalidConversationStatusMessage } },
+        400,
+      );
+    return respond(c, setStatus(c.req.param("id"), input.data.status, deps));
   });
   app.put("/conversations/:id/workspace", async (c) => {
     const input = await body(c, switchPublicWorkspaceSchema);

@@ -1,7 +1,11 @@
 import type { ActionRegistry, KeymapEntry } from "./keymap/registry";
+import type { CompletionItem } from "./completion-window";
 import { normalizeKeys, parseKeys, sourceKeys } from "../../shared/settings/key-notation";
 export type CommandInfo = { name: string; label: string; where?: string };
-export type CommandDef = CommandInfo & { run(args: string[], raw: string): void | Promise<void> };
+export type CommandDef = CommandInfo & {
+  run(args: string[], raw: string): void | Promise<void>;
+  complete?: (arg: string) => CompletionItem[];
+};
 export class CommandRetry extends Error {
   readonly run: () => Promise<void>;
   constructor(message: string, run: () => Promise<void>) {

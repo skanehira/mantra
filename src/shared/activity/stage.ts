@@ -8,15 +8,29 @@ export const reportedConversationStages = [
   "done",
 ] as const;
 export type ReportedConversationStage = (typeof reportedConversationStages)[number];
-export const conversationStages = [...reportedConversationStages, "design_completed"] as const;
+export const conversationStatuses = [
+  "reply",
+  "design",
+  "design_review",
+  "implement",
+  "impl_review",
+  "pending",
+  "done",
+] as const;
+export type ConversationStatus = (typeof conversationStatuses)[number];
+export const conversationStages = [
+  ...reportedConversationStages,
+  "pending",
+  "design_completed",
+] as const;
 export type ConversationStage = (typeof conversationStages)[number];
 export const conversationStageEventStages = [...conversationStages, "pr", "merged"] as const;
 export type ConversationStageEventStage = (typeof conversationStageEventStages)[number];
 export const stages = conversationStageEventStages;
 export type Stage = ConversationStageEventStage;
-export const stageTriggers = ["report", "pull_request", "reopen", "input"] as const;
+export const stageTriggers = ["report", "manual", "pull_request", "reopen", "input"] as const;
 export type StageTrigger = (typeof stageTriggers)[number];
-export type StageCategory = "reply" | "design" | "implement" | "pr" | "done";
+export type StageCategory = "reply" | "design" | "implement" | "pr" | "pending" | "done";
 export const developerMessageOrigins = [
   "developer",
   "queued",
@@ -32,6 +46,7 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
   implement: "実装",
   impl_review: "実装レビュー",
   done: "完了",
+  pending: "ペンディング",
   design_completed: "設計完了",
   pr: "PR",
   merged: "merge 済み",
@@ -40,12 +55,35 @@ export const conversationStageLabels: Record<ConversationStageEventStage, string
 export const conversationStagePromptValues =
   "reply・design・design_review・implement・impl_review・done";
 export const invalidConversationStageMessage = `工程は ${conversationStagePromptValues} のどれかを指定してください`;
+export const conversationStatusPromptValues =
+  "reply・design・design_review・implement・impl_review・pending・done";
+export const invalidConversationStatusMessage = `ステータスは ${conversationStatusPromptValues} のどれかを指定してください`;
+export const conversationStatusOptions: readonly { value: ConversationStatus; column: string }[] = [
+  { value: "reply", column: "応答" },
+  { value: "design", column: "設計" },
+  { value: "design_review", column: "設計" },
+  { value: "implement", column: "実装" },
+  { value: "impl_review", column: "実装" },
+  { value: "pending", column: "ペンディング" },
+  { value: "done", column: "完了" },
+];
+export function filterConversationStatusCandidates(query: string) {
+  const needle = query.toLowerCase();
+  const matched = conversationStatusOptions.filter(({ value }) =>
+    value.toLowerCase().includes(needle),
+  );
+  return [
+    ...matched.filter(({ value }) => value.toLowerCase().startsWith(needle)),
+    ...matched.filter(({ value }) => !value.toLowerCase().startsWith(needle)),
+  ];
+}
 
 export type StageConversation = {
   kind: string;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
   closedAt: number | null;
+  stageManual: boolean;
 };
 
 export type StagePullRequest = {
@@ -86,6 +124,8 @@ export function decideConversationStage(input: {
   const ownStart = conversation.stage === null ? null : conversation.stageChangedAt;
   if (conversation.kind !== "chat")
     return { stage: own, classification: classifyStage(own), start: ownStart };
+  if (conversation.stageManual)
+    return { stage: own, classification: classifyStage(own), start: ownStart };
   const counted = pullRequests.filter(countsPullRequest);
   if (counted.length === 0)
     return { stage: own, classification: classifyStage(own), start: ownStart };
@@ -108,6 +148,7 @@ export function classifyStage(stage: ConversationStageEventStage | null): StageC
   if (stage === "design" || stage === "design_review") return "design";
   if (stage === "implement" || stage === "impl_review") return "implement";
   if (stage === "pr" || stage === "merged") return "pr";
+  if (stage === "pending") return "pending";
   return "done";
 }
 
@@ -124,11 +165,13 @@ export function shouldWriteReportedStage(input: {
     stage: ConversationStage | null;
     closedAt: number | null;
     stageChangedAt: number | null;
+    stageManual: boolean;
   };
   reported: ReportedConversationStage;
   pullRequests: readonly StagePullRequest[];
 }): boolean {
   const { current, reported, pullRequests } = input;
+  if (current.stageManual) return true;
   const mergedAfter = pullRequests.some(
     (pr) =>
       pr.state === "merged" &&
@@ -171,6 +214,7 @@ export function resolveStage(input: {
         stage: conversation.stage,
         stageChangedAt: conversation.changedAt,
         closedAt: null,
+        stageManual: false,
       },
       pullRequests: [],
       stageEvents: [],

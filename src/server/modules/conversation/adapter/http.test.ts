@@ -5679,3 +5679,29 @@ it("ツールの結果の記録は本文を返さず、結果の本文の API �
     body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
   });
 });
+
+it("手動で設定したステータスは会話の現在の工程として PR より優先し、AI が工程を知らせると知らせた工程に変わる", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  expect((await f.snapshot(id)).body.currentStage).toBe("reply");
+  expect(await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect((await f.snapshot(id)).body.currentStage).toBe("pending");
+
+  const tool = f
+    .runner()
+    .runtime.tools.all("chat")
+    .find((entry) => entry.name === "report_conversation_stage")!;
+  await tool.handler({ stage: "design" }, { conversationId: id, projectId: "p" });
+  expect((await f.snapshot(id)).body.currentStage).toBe("design");
+
+  await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" });
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO conversation_pull_requests (conversation_id,url,source,number,state,created_at) VALUES (?, 'https://github.com/o/r/pull/1', 'reported', 1, 'open', 1)",
+    )
+    .run(id);
+  expect((await f.snapshot(id)).body.currentStage).toBe("pending");
+});

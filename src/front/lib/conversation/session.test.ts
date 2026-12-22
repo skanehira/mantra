@@ -91,6 +91,7 @@ function fixture(
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
+    setStatus: async (_id, status) => ({ status }),
     send: async () => {
       data.draft = null;
       return { result: "delivered", queueItem: null };

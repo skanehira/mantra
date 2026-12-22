@@ -21,6 +21,7 @@ export type ProgressConversation = {
   runState: string;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  stageManual: boolean;
   closedAt: number | null;
   pullRequests: StagePullRequest[];
   stageEvents: StageHistoryRow[];

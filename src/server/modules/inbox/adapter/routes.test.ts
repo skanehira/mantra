@@ -58,7 +58,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
-  it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 6 つのカラムに分けて返す", async () => {
+  it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 7 つのカラムに分けて返す", async () => {
     f.conversation("c", { lastSeq: 2, lastReadSeq: 1 });
     f.event("c", 1, "assistant_text", { text: "応答\n二行目" });
     f.event("c", 2, "turn_end");
@@ -70,6 +70,12 @@ describe("一覧のHTTP APIとSQLite", () => {
       runState: "working",
     });
     f.conversation("work", { runState: "working", lastSeq: 2, lastReadSeq: 1 });
+    f.conversation("pending", {
+      stage: "pending",
+      stageChangedAt: 40,
+      stageManual: true,
+      runState: "idle",
+    });
     f.event("work", 1, "user_message", { origin: "developer", text: "開始" }, 20);
     f.event("work", 2, "tool_use", { name: "Bash", input: { command: "vp test\n次" } }, 30);
     const response = await f.request("/api/inbox");
@@ -85,6 +91,7 @@ describe("一覧のHTTP APIとSQLite", () => {
         ["design", 1],
         ["implement", 0],
         ["pr", 0],
+        ["pending", 1],
         ["done", 0],
       ],
     });
@@ -139,6 +146,19 @@ describe("一覧のHTTP APIとSQLite", () => {
             lastAction: "応答を作成中",
             lastActionAt: null,
           },
+        }),
+      ],
+      pending: [
+        expectedCard({
+          key: "conversation:pending",
+          id: "pending",
+          title: "pending",
+          sign: "waiting",
+          section: null,
+          reason: null,
+          stage: null,
+          stageLabel: "ペンディング",
+          stageChangedAt: 40,
         }),
       ],
     });
@@ -278,6 +298,7 @@ describe("一覧のHTTP APIとSQLite", () => {
       "design",
       "implement",
       "pr",
+      "pending",
       "done",
     ]);
     const missing = await f.request("/api/inbox?project=missing");
@@ -727,3 +748,225 @@ function record(
   const parsed = eventSchema.parse(event);
   f.event(id, seq, parsed.type, parsed.payload, at);
 }
+
+describe("会話のステータスを手動で変える API と一覧", () => {
+  const f = inboxFixture();
+  const putStatus = (id: string, input: unknown) =>
+    f.send(`/api/conversations/${id}/status`, "PUT", input);
+  const saved = (id: string) =>
+    f.sqlite
+      .prepare(
+        "SELECT stage, stage_manual AS manual, stage_changed_at AS changedAt FROM conversations WHERE id = ?",
+      )
+      .get(id);
+  const events = (id: string) =>
+    f.sqlite
+      .prepare(
+        "SELECT seq, stage, trigger, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
+      )
+      .all(id);
+
+  it("（US-093）手動でステータスを変えた会話のカードは、要対応でないあいだ指定したステータスのカラムに置かれ、工程と経過が表示される", async () => {
+    f.conversation("c", { runState: "idle" });
+    const response = await putStatus("c", { status: "pending" });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: { status: "pending" },
+    });
+    expect(saved("c")).toEqual({ stage: "pending", manual: 1, changedAt: 1000 });
+    expect(events("c")).toEqual([{ seq: 1, stage: "pending", trigger: "manual", at: 1000 }]);
+    expect(f.changed).toEqual([{ id: "c", parts: ["stage"] }]);
+    const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(boardOf(board).urgent).toEqual([]);
+    expect(boardOf(board).pending).toEqual([
+      expectedCard({
+        key: "conversation:c",
+        id: "c",
+        title: "c",
+        sign: "waiting",
+        section: null,
+        reason: null,
+        stage: null,
+        stageLabel: "ペンディング",
+        stageChangedAt: 1000,
+      }),
+    ]);
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect(tree.projects[0]!.conversations.map(({ id }) => id)).toEqual([]);
+  });
+
+  it("（US-093）open の PR がある会話のステータスを手動で変えると、PR のカラムではなく指定したステータスのカラムに移り、カードに PR の段階の行が表示される", async () => {
+    f.conversation("c", { runState: "idle", stage: "implement", stageChangedAt: 100 });
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "c",
+        url: "https://github.com/o/r/pull/12",
+        source: "reported",
+        number: 12,
+        state: "open",
+        checks: "running",
+        createdAt: 1,
+      })
+      .run();
+    const before = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(boardOf(before).pr?.map(({ id, pullRequests }) => ({ id, pullRequests }))).toEqual([
+      { id: "c", pullRequests: "PR #12 · CI の実行中" },
+    ]);
+
+    await putStatus("c", { status: "pending" });
+
+    const after = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(boardOf(after).pr).toEqual([]);
+    expect(boardOf(after).pending).toEqual([
+      expectedCard({
+        key: "conversation:c",
+        id: "c",
+        title: "c",
+        sign: "waiting",
+        section: null,
+        reason: null,
+        stage: null,
+        pullRequests: "PR #12 · CI の実行中",
+        stageLabel: "ペンディング",
+        stageChangedAt: 1000,
+      }),
+    ]);
+  });
+
+  it("AI の知らせで入っている工程と同じステータスを手動で設定すると、手動の印を付けて時刻を書き直し、ステータスのカラムへ移す", async () => {
+    f.conversation("c", { runState: "idle", stage: "implement", stageChangedAt: 100 });
+    f.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES ('c', 1, 'implement', 'report', 100)",
+      )
+      .run();
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "c",
+        url: "https://github.com/o/r/pull/12",
+        source: "reported",
+        number: 12,
+        state: "open",
+        checks: "running",
+        createdAt: 1,
+      })
+      .run();
+    await putStatus("c", { status: "implement" });
+    expect(saved("c")).toEqual({ stage: "implement", manual: 1, changedAt: 1000 });
+    expect(events("c")).toEqual([{ seq: 1, stage: "implement", trigger: "report", at: 100 }]);
+    const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(boardOf(board).pr).toEqual([]);
+    expect(boardOf(board).implement).toEqual([
+      expectedCard({
+        key: "conversation:c",
+        id: "c",
+        title: "c",
+        sign: "waiting",
+        section: null,
+        reason: null,
+        stage: null,
+        pullRequests: "PR #12 · CI の実行中",
+        stageLabel: "実装",
+        stageChangedAt: 1000,
+      }),
+    ]);
+  });
+
+  it.each([
+    ["waiting_answer", "question"],
+    ["waiting_permission", "permission"],
+  ] as const)(
+    "（US-093）手動で設定したステータスの会話でも、AI が %s で判断を求めているあいだは要対応のカラムに出る",
+    async (runState, reason) => {
+      f.conversation("c", { runState });
+      await putStatus("c", { status: "pending" });
+      const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+      expect(boardOf(board).pending).toEqual([]);
+      expect(boardOf(board).urgent).toEqual([
+        expect.objectContaining({
+          id: "c",
+          sign: "decision",
+          section: "decision",
+          reason,
+          stage: "ペンディング",
+        }),
+      ]);
+    },
+  );
+
+  it("手動で設定したステータスが今の工程と同じなら、工程の移り変わりの記録を足さない", async () => {
+    f.conversation("c", { runState: "working" });
+    await putStatus("c", { status: "reply" });
+    expect(saved("c")).toEqual({ stage: "reply", manual: 1, changedAt: 1000 });
+    expect(events("c")).toEqual([]);
+  });
+
+  it("同じステータスが既に手動で設定されているときは、時刻も履歴も書き直さない", async () => {
+    f.conversation("c", { runState: "idle" });
+    await putStatus("c", { status: "pending" });
+    f.setNow(2000);
+    await putStatus("c", { status: "pending" });
+    expect(saved("c")).toEqual({ stage: "pending", manual: 1, changedAt: 1000 });
+    expect(events("c")).toEqual([{ seq: 1, stage: "pending", trigger: "manual", at: 1000 }]);
+  });
+
+  it("指定できないステータスや読めない本文は 400 invalid_input で、ステータスを変えない", async () => {
+    f.conversation("c");
+    const message =
+      "ステータスは reply・design・design_review・implement・impl_review・pending・done のどれかを指定してください";
+    const invalid = await putStatus("c", { status: "pr" });
+    const broken = await putStatus("c", {});
+    expect([
+      { status: invalid.status, body: await invalid.json() },
+      { status: broken.status, body: await broken.json() },
+    ]).toEqual([
+      { status: 400, body: { error: { code: "invalid_input", message } } },
+      { status: 400, body: { error: { code: "invalid_input", message } } },
+    ]);
+    expect(saved("c")).toEqual({ stage: null, manual: 0, changedAt: null });
+    expect(events("c")).toEqual([]);
+    expect(f.changed).toEqual([]);
+  });
+
+  it("会話が無ければ 404 not_found を返す", async () => {
+    const response = await putStatus("missing", { status: "pending" });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 404,
+      body: { error: { code: "not_found", message: "会話が見つかりません。" } },
+    });
+  });
+
+  it("スレッドは 400 invalid_input で、ステータスを変えない", async () => {
+    f.conversation("c");
+    f.conversation("t", { kind: "thread", parentConversationId: "c" });
+    const response = await putStatus("t", { status: "pending" });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 400,
+      body: {
+        error: { code: "invalid_input", message: "スレッドのステータスは変えられません" },
+      },
+    });
+    expect(saved("t")).toEqual({ stage: null, manual: 0, changedAt: null });
+    expect(events("t")).toEqual([]);
+    expect(f.changed).toEqual([]);
+  });
+
+  it("閉じた会話は 409 conflict で、ステータスを変えない", async () => {
+    f.conversation("c", { closedAt: 50 });
+    const response = await putStatus("c", { status: "pending" });
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 409,
+      body: {
+        error: {
+          code: "conflict",
+          message: "閉じた会話のステータスは変えられません。開き直してから変更してください",
+        },
+      },
+    });
+    expect(saved("c")).toEqual({ stage: null, manual: 0, changedAt: null });
+    expect(events("c")).toEqual([]);
+    expect(f.changed).toEqual([]);
+  });
+});

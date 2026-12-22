@@ -53,7 +53,8 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
   ) => {
     const conversation = sqlite
       .prepare(
-        `SELECT kind, stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt
+        `SELECT kind, stage, stage_changed_at AS stageChangedAt,
+                stage_manual AS stageManual, closed_at AS closedAt
          FROM conversations WHERE id = ?`,
       )
       .get(conversationId) as
@@ -61,6 +62,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
           kind: string;
           stage: ConversationStage | null;
           stageChangedAt: number | null;
+          stageManual: number;
           closedAt: number | null;
         }
       | undefined;
@@ -86,7 +88,11 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
       )
       .all(conversationId) as { stage: ConversationStageEventStage; at: number }[];
-    const decided = decideConversationStage({ conversation, pullRequests, stageEvents: events });
+    const decided = decideConversationStage({
+      conversation: { ...conversation, stageManual: conversation.stageManual === 1 },
+      pullRequests,
+      stageEvents: events,
+    });
     const last = events.at(-1)?.stage ?? null;
     if ((last ?? "reply") === decided.stage) return;
     const next = sqlite
@@ -103,7 +109,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
   const markDesignCompleted = (sourceId: string, at: number) => {
     sqlite
       .prepare(
-        "UPDATE conversations SET stage = 'design_completed', stage_changed_at = ? WHERE id = ?",
+        "UPDATE conversations SET stage = 'design_completed', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
       )
       .run(at, sourceId);
     recordStageIfChanged(sourceId, "report", at);
