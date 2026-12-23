@@ -143,6 +143,13 @@ function samePath(left: string, right: string): boolean {
   return resolve(left) === resolve(right);
 }
 
+function isWorking(
+  deps: ImplementationDependencies,
+  source: Pick<Conversation, "id" | "runState">,
+): boolean {
+  return source.runState === "working" || deps.isActiveExecution?.(source.id) === true;
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "実装を始められませんでした。";
 }
@@ -203,7 +210,7 @@ async function completeSerialized(
       "終了した実行からは設計の完了を知らせられません。開いている会話の実行から呼んでください。",
     );
   if (source.closedAt !== null) return fail("閉じた会話では設計の完了を知らせられません。");
-  if (source.runState !== "working") return fail("作業中の会話から設計の完了を知らせてください。");
+  if (!isWorking(deps, source)) return fail("作業中の会話から設計の完了を知らせてください。");
   const project = store.project(source.projectId);
   if (!project || project.removed)
     return fail("プロジェクトの登録が解除されています。設計の完了を記録できません。");
@@ -355,7 +362,7 @@ function completeDesignOnly(
       if (
         !current ||
         current.closedAt !== null ||
-        current.runState !== "working" ||
+        !isWorking(deps, current) ||
         current.projectId !== source.projectId
       )
         throw new FinalizeRefused(
@@ -562,7 +569,7 @@ async function startInheritedImplementation(
             if (
               !current ||
               current.closedAt !== null ||
-              current.runState !== "working" ||
+              !isWorking(deps, current) ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)
             )
@@ -695,7 +702,7 @@ async function launchImplementation(
             if (
               !current ||
               current.closedAt !== null ||
-              current.runState !== "working" ||
+              !isWorking(deps, current) ||
               current.projectId !== source.projectId ||
               turnChangedAfter(runtime.store.events(source.id), startSeq)
             )
