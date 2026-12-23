@@ -428,6 +428,7 @@ export function Tree({
       type="button"
       key={id}
       {...link(id, "/conversations/" + encodeURIComponent(item.id))}
+      data-conversation-id={item.id}
       data-removable=""
       data-result=""
       className={

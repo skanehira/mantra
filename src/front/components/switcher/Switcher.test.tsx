@@ -193,6 +193,127 @@ it("表示先を作り直して窓の登録を外すと、開いている窓の�
   expect(unsubscribe).toHaveBeenCalledTimes(2);
 });
 
+it("下端の案内に Ctrl+v 左右分割と Ctrl+s 上下分割を 1 行に並べる", async () => {
+  const { dialog } = await openSwitcher(async () => response);
+  await within(dialog).findAllByRole("option");
+  const footer = dialog.querySelector("footer")!;
+  expect({
+    items: [...footer.querySelectorAll("span")].map((item) => item.textContent),
+    wrap: footer.className.includes("flex-wrap"),
+    nowrap: footer.className.includes("whitespace-nowrap"),
+  }).toEqual({
+    items: [
+      "↑↓ Ctrl+n/p 選ぶ",
+      "Tab・Ctrl+i 種類を切り替える",
+      "Enter 開く",
+      "Ctrl+v 左右分割",
+      "Ctrl+s 上下分割",
+      "↗ 別のワークスペース",
+      "Esc 閉じる",
+    ],
+    wrap: false,
+    nowrap: true,
+  });
+});
+
+it("会話の候補を Ctrl+v / Ctrl+s で開くと、表示先と同じワークスペースは分割、別のワークスペースは表示先の切り替えと分割の計画を返し、窓を閉じる", async () => {
+  const shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [],
+  });
+  for (const [query, key, expected] of [
+    [
+      "予約 API",
+      { key: "v", ctrlKey: true },
+      { kind: "split", direction: "horizontal", url: "/conversations/c" },
+    ],
+    [
+      "README",
+      { key: "s", ctrlKey: true },
+      {
+        kind: "switch-split",
+        direction: "vertical",
+        workspaceId: "w2",
+        url: "/conversations/readme",
+      },
+    ],
+  ] as const) {
+    const { dialog, search, open } = await openSwitcher(async () => response, shown);
+    await within(dialog).findAllByRole("option");
+    fireEvent.change(search, { target: { value: query } });
+    await act(async () => fireEvent.keyDown(search, key));
+    expect({
+      dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+      plans: open.mock.calls.map(([plan]) => plan),
+    }).toEqual({ dialog: null, plans: [expected] });
+    cleanup();
+  }
+});
+
+it("会話以外の候補で Ctrl+v / Ctrl+s を押しても窓を閉じず、検索語も変えない", async () => {
+  const { dialog, search, open } = await openSwitcher(async () => response);
+  await within(dialog).findAllByRole("option");
+  fireEvent.change(search, { target: { value: "shop-api" } });
+  for (const key of [
+    { key: "v", ctrlKey: true },
+    { key: "s", ctrlKey: true },
+  ])
+    await act(async () => fireEvent.keyDown(search, key));
+  expect({
+    dialog: screen.getByRole("dialog", { name: "切り替える" }),
+    query: (search as HTMLInputElement).value,
+    open: open.mock.calls,
+  }).toEqual({ dialog, query: "shop-api", open: [] });
+});
+
+it("候補を読み込めなかったときに Ctrl+v / Ctrl+s を押しても何もしない", async () => {
+  const { dialog, search, open } = await openSwitcher(async () => {
+    throw new Error("つながらない");
+  });
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("候補を取得できませんでした");
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
+  expect([screen.getByRole("dialog", { name: "切り替える" }), open.mock.calls]).toEqual([
+    dialog,
+    [],
+  ]);
+});
+
+it("会話の候補を Ctrl+v で押し続けたときは最初の 1 回だけを受け付け、別の分割ウィンドウにある会話はその分割へフォーカスを移す", async () => {
+  const shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [{ key: "conversation:c", splitId: "w2" }],
+  });
+  const { dialog, search, open } = await openSwitcher(async () => response, shown);
+  await within(dialog).findAllByRole("option");
+  fireEvent.change(search, { target: { value: "予約 API" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true, repeat: true }));
+  expect([screen.getByRole("dialog", { name: "切り替える" }), open.mock.calls]).toEqual([
+    dialog,
+    [],
+  ]);
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+    plans: open.mock.calls.map(([plan]) => plan),
+  }).toEqual({ dialog: null, plans: [{ kind: "focus", splitId: "w2" }] });
+});
+
+it("操作中の分割ウィンドウにある会話を Ctrl+v で選ぶと、窓を閉じるだけで開く操作はしない", async () => {
+  const { dialog, search, open } = await openSwitcher(async () => response);
+  await within(dialog).findAllByRole("option");
+  fireEvent.change(search, { target: { value: "予約 API" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+    plans: open.mock.calls.map(([plan]) => plan),
+  }).toEqual({ dialog: null, plans: [{ kind: "stay" }] });
+});
+
 it("（US-090）分割ウィンドウが 2 つあるとき、いずれかの分割ウィンドウで開いている候補を表示中にして末尾に置き、別の分割ウィンドウの候補を選ぶとその分割ウィンドウへフォーカスを移す", async () => {
   const shown: SwitcherDeps["shown"] = () => ({
     workspaceId: "w",

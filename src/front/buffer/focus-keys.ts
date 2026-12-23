@@ -28,6 +28,21 @@ export function focusKey(
     return;
   const key = controller.bindingKey(event.nativeEvent);
   if (!key) return;
+  if (view === "tree" && (key === "<C-v>" || key === "<C-s>")) {
+    const conversation =
+      event.target instanceof HTMLElement
+        ? event.target.closest<HTMLElement>("[data-conversation-id]")?.dataset.conversationId
+        : undefined;
+    if (!conversation) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat)
+      void controller.openExistingInNewSplit(
+        key === "<C-v>" ? "horizontal" : "vertical",
+        `/conversations/${encodeURIComponent(conversation)}`,
+      );
+    return;
+  }
   const { prefix } = controller.snapshot();
   const consume = () => {
     event.preventDefault();

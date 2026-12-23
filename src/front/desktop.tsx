@@ -354,6 +354,12 @@ function startDesktop(
     history,
     stop: stopMessagesCommand,
   } = attachScreenMessages(controller, () => Date.now(), initial, previousMessages);
+  if (initial.splitOpen) {
+    const target = initial.splitOpen;
+    queueMicrotask(() => {
+      if (running) void controller.openExistingInNewSplit(target.direction, target.url);
+    });
+  }
   const projectIds = [...space.projectIds];
   const center = createNotificationCenter({
     scoped: true,
@@ -702,6 +708,35 @@ function startDesktop(
     if (plan.kind === "stay") return;
     if (plan.kind === "focus") {
       controller.focusSplit(plan.splitId);
+      return;
+    }
+    if (plan.kind === "split") {
+      const included = await workspaceApi
+        .contains(space.id, "conversation", candidate.id)
+        .catch(() => undefined);
+      if (!running) return;
+      if (included === false) {
+        controller.notify(switcherTargetMissing, "error");
+        controller.restoreWindowFocus();
+        return;
+      }
+      void controller.openExistingInNewSplit(plan.direction, plan.url);
+      return;
+    }
+    if (plan.kind === "switch-split") {
+      const included = await workspaceApi
+        .contains(plan.workspaceId, "conversation", candidate.id)
+        .catch(() => undefined);
+      if (!running) return;
+      if (included === false) {
+        controller.notify(switcherTargetMissing, "error");
+        controller.restoreWindowFocus();
+        return;
+      }
+      if (await workspaces.openFromSwitcherInSplit(plan.workspaceId, plan.direction, plan.url))
+        return;
+      controller.notify(switcherWorkspaceDeleted, "error");
+      controller.restoreWindowFocus();
       return;
     }
     if (plan.kind === "select" && plan.workspaceId === allWorkspacesId) {

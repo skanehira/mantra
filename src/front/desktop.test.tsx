@@ -362,6 +362,261 @@ it("切り替えの窓で別の分割ウィンドウに開いている候補を�
   });
 });
 
+it("（US-090）表示中でないワークスペースの会話を切り替えの窓で Ctrl+v で選ぶと、そのワークスペースに切り替えて一覧と会話を左右に分割して開く", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "注文の会話" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
+      "/conversations/" + conversation,
+      f.personal,
+    ]),
+  );
+  await waitFor(() =>
+    expect(JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.personal)!).window).toEqual(
+      {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w2",
+        splits: [
+          { id: "w1", url: "/", active: "main" },
+          { id: "w2", url: "/conversations/" + conversation, active: "main" },
+        ],
+      },
+    ),
+  );
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+    depth: window.history.state?.mantraDepth,
+    splitId: window.history.state?.splitId,
+  }).toEqual({ dialog: null, depth: 1, splitId: "w2" });
+  expect(await screen.findByRole("region", { name: "注文の会話" })).toBeVisible();
+});
+
+it("（US-090）表示先と同じワークスペースの会話を切り替えの窓で Ctrl+s で選ぶと、上下に分割して下の分割ウィンドウに開く", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000031";
+  f.seedConversation(conversation, "p", "予約の会話", "本文");
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "予約の会話" } });
+  await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
+  await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    window: JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.work)!).window,
+    depth: window.history.state?.mantraDepth,
+    splitId: window.history.state?.splitId,
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+  }).toEqual({
+    workspace: f.work,
+    window: {
+      layout: {
+        kind: "split",
+        direction: "vertical",
+        children: [
+          { kind: "leaf", id: "w1" },
+          { kind: "leaf", id: "w2" },
+        ],
+      },
+      focused: "w2",
+      splits: [
+        { id: "w1", url: "/", active: "main" },
+        { id: "w2", url: "/conversations/" + conversation, active: "main" },
+      ],
+    },
+    depth: 1,
+    splitId: "w2",
+    dialog: null,
+  });
+  expect(await screen.findByRole("region", { name: "予約の会話" })).toBeVisible();
+});
+
+it("（US-090）「すべてのワークスペース」の表示中に切り替えの窓で会話を Ctrl+v で選ぶと、表示先を変えずに右の分割ウィンドウで開く", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  await f.open("/", "all");
+  await screen.findByRole("button", { name: "注文 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "注文の会話" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    splits: JSON.parse(sessionStorage.getItem("mantra:positions:v1:all")!).window.splits,
+  }).toEqual({
+    workspace: "all",
+    splits: [
+      { id: "w1", url: "/", active: "main" },
+      { id: "w2", url: "/conversations/" + conversation, active: "main" },
+    ],
+  });
+});
+
+it("（US-090）切り替えの窓で Ctrl+v を押した会話が別の分割ウィンドウに開いていれば、新しい分割を作らずその分割へフォーカスを移す", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000032";
+  f.seedConversation(conversation, "p", "予約の会話", "本文");
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/", active: "main" },
+          { id: "w2", url: "/conversations/" + conversation, active: "main" },
+        ],
+      },
+    }),
+  );
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "予約の会話" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
+  await waitFor(() =>
+    expect(
+      JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.work)!).window.focused,
+    ).toBe("w2"),
+  );
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+    splitId: window.history.state?.splitId,
+    depth: window.history.state?.mantraDepth,
+    window: JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.work)!).window,
+  }).toEqual({
+    dialog: null,
+    splitId: "w2",
+    depth: 0,
+    window: {
+      layout: {
+        kind: "split",
+        direction: "horizontal",
+        children: [
+          { kind: "leaf", id: "w1" },
+          { kind: "leaf", id: "w2" },
+        ],
+      },
+      focused: "w2",
+      splits: [
+        { id: "w1", url: "/", active: "main" },
+        { id: "w2", url: "/conversations/" + conversation, active: "main" },
+      ],
+    },
+  });
+});
+
+it("（US-090）切り替えの窓を開いた後に同じワークスペースの会話が別のワークスペースへ移っていたら、Ctrl+v で分割せずエラーのメッセージを出す", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000033";
+  f.seedConversation(conversation, "p", "予約の会話", "本文");
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "予約の会話" } });
+  f.move("p", f.other);
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    path: window.location.pathname,
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ workspace: f.work, path: "/", splits: 1 });
+});
+
+it("（US-090）切り替えの窓を開いた後に別のワークスペースの会話がさらに別のワークスペースへ移っていたら、Ctrl+v で切り替えずエラーのメッセージを出す", async () => {
+  const f = await setup();
+  f.seedTargets();
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "注文の会話" } });
+  f.move("q", f.other);
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    path: window.location.pathname,
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ workspace: f.work, path: "/", splits: 1 });
+});
+
+it("（US-090）切り替えの窓を開いた後に会話の所属するワークスペースが削除されていたら、Ctrl+v で切り替えず削除されているメッセージを出す", async () => {
+  const f = await setup();
+  f.seedTargets();
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "注文の会話" } });
+  f.move("q", f.other);
+  expect((await f.requestApi("/api/workspaces/" + f.personal, { method: "DELETE" })).status).toBe(
+    204,
+  );
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  expect(
+    await screen.findByText(
+      "選んだワークスペースは削除されています。切り替えの窓から選び直してください。",
+    ),
+  ).toBeVisible();
+});
+
 it("（US-090）窓を開いた後に対象が別のワークスペースへ移っていたら、選んでも対象は開かず、エラーのメッセージが出る", async () => {
   const f = await setup();
   f.seedTargets();

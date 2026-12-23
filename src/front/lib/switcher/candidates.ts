@@ -1,5 +1,6 @@
 import { allWorkspacesId, allWorkspacesName } from "../../../shared/api/workspaces";
 import type { SwitcherResponse } from "../../../shared/inbox/schema";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { matchedPositions, searchResumeCandidates } from "../conversation/resume-search";
 import type { RecentEntry } from "./recent";
 
@@ -164,7 +165,9 @@ export type OpenPlan =
   | { kind: "select"; workspaceId: string }
   | { kind: "navigate"; url: string }
   | { kind: "switch"; workspaceId: string; url: string }
-  | { kind: "focus"; splitId: string };
+  | { kind: "focus"; splitId: string }
+  | { kind: "split"; direction: SplitDirection; url: string }
+  | { kind: "switch-split"; direction: SplitDirection; workspaceId: string; url: string };
 
 export function candidateUrl(candidate: Exclude<Candidate, WorkspaceCandidate>): string {
   const base = { project: "/projects/", conversation: "/conversations/" };
@@ -192,4 +195,25 @@ export function planOpen(
   return shown === allWorkspacesId || candidate.workspaceId === shown
     ? { kind: "navigate", url }
     : { kind: "switch", workspaceId: candidate.workspaceId, url };
+}
+
+export function planSplitOpen(
+  candidate: Candidate,
+  direction: SplitDirection,
+  shown: string,
+  current: boolean,
+  ownerSplitId?: string,
+  focusedSplitId?: string,
+): OpenPlan | null {
+  if (candidate.kind !== "conversation") return null;
+  if (current)
+    return ownerSplitId !== undefined &&
+      focusedSplitId !== undefined &&
+      ownerSplitId !== focusedSplitId
+      ? { kind: "focus", splitId: ownerSplitId }
+      : { kind: "stay" };
+  const url = candidateUrl(candidate);
+  return shown === allWorkspacesId || candidate.workspaceId === shown
+    ? { kind: "split", direction, url }
+    : { kind: "switch-split", direction, workspaceId: candidate.workspaceId, url };
 }
