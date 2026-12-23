@@ -545,7 +545,7 @@ describe("AI が新しい会話を作る", () => {
     const f = await setup();
     const sourceId = await f.sourceConversation();
     const cases: [Record<string, unknown>, string][] = [
-      [{ title: "あ".repeat(41) }, "40 文字以内"],
+      [{ title: "あ".repeat(81) }, "80 文字以内"],
       [{ title: "題名\n二行目" }, "改行や制御文字を含めない"],
       [{ instruction: "あ".repeat(8_001) }, "8,000 文字以内"],
       [{ instruction: " \n " }, "空白だけでない"],

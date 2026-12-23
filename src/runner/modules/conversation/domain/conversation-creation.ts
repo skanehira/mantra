@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-export const conversationTitleMax = 40;
+export const conversationTitleMax = 80;
 export const conversationInstructionMax = 8_000;
 
 export const createConversationInputSchema = z.strictObject({
@@ -21,7 +21,7 @@ export type CreateConversationValidation =
 
 const invalidInput =
   "create_conversation の引数は title と instruction の 2 つを指定してください。";
-const invalidTitle = "title には空白だけでない 1〜40 文字の題名を指定してください。";
+const invalidTitle = "title には空白だけでない 1〜80 文字の題名を指定してください。";
 const invalidInstruction = "instruction には空白だけでない最初の指示を指定してください。";
 const controlCharacters = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
