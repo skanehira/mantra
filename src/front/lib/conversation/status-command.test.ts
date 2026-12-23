@@ -211,6 +211,15 @@ describe(":status の対象の会話", () => {
     },
   );
 
+  it("右のウィンドウでストックの 1 件の表示を出しているときは、parent の会話のステータスを変える", async () => {
+    const f = setup();
+    f.controller.openRight({ view: "stock-item", target: "item1", parent: "c" }, { focus: false });
+    f.controller.update({ active: "right" });
+    await f.run(["pending"]);
+    expect(f.setStatus).toHaveBeenCalledWith("c", "pending");
+    expect(f.notices).toEqual([{ message: "ステータスをペンディングにしました", kind: "info" }]);
+  });
+
   it.each([
     ["プロジェクトの worktree", "worktree", "p"],
     ["プロジェクトのファイルツリー", "project-file-tree", "p"],

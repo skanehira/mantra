@@ -540,6 +540,22 @@ const stockSeed = (id: string, text: string, start: number, end = start): StockI
     end: { seq: 1, line: end, col: 4 },
   },
 });
+const quotedItem = (
+  id: string,
+  text: string,
+  quoteText: string,
+  extra: Partial<StockItem> = {},
+): StockItem => ({
+  ...stockSeed(id, text, 0),
+  quote: {
+    kind: "conversation",
+    mode: "line",
+    text: quoteText,
+    start: { seq: 1, line: 0, col: 0 },
+    end: { seq: 1, line: 1, col: 4 },
+  },
+  ...extra,
+});
 
 async function openStockForSend() {
   const instruction = stockSeed("i", "残す指示", 1);
@@ -645,8 +661,19 @@ async function sendingFixture(
 const back = { key: "h", ctrlKey: true };
 const threadRegion = (title: string) => screen.findByRole("region", { name: `スレッド: ${title}` });
 
-it("（US-020）ストックを開くと、内訳の帯の下に、質問と指示が種類・本文・引用の 3 段の 1 件として並び、1 件を編集または削除できる", async () => {
-  const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
+it("（US-020）ストックを開くと、内訳の帯の下に、質問と指示が種類と位置・引用元の先頭 1 行・本文の抜粋 2 行の 3 段の 1 件として並び、続きがある件には「… 残り n 行 (Enter で開く)」が出て、1 件を編集または削除できる", async () => {
+  const question: StockItem = {
+    ...stockSeed("q1", "**質問**する\n続きの行", 0),
+    kind: "question",
+    quote: {
+      kind: "file",
+      mode: "line",
+      text: "引用元の行\n引用の二行目",
+      path: "src/a.ts",
+      start: { line: 1, col: 0 },
+      end: { line: 2, col: 1 },
+    },
+  };
   const instruction = stockSeed("i1", "指示する", 1);
   const f = await fixture(conversationLines, "conversation", [question, instruction]);
   try {
@@ -656,9 +683,10 @@ it("（US-020）ストックを開くと、内訳の帯の下に、質問と指�
     await waitFor(() =>
       expect(itemTexts(stock)).toEqual([
         "ストック 2 件? 質問 1! 指示 1",
-        "?質問会話",
+        "?質問src/a.ts:1",
+        "引用元の行",
         "質問する",
-        "質問する",
+        "… 残り 2 行 (Enter で開く)",
         "1  編集",
         "2  削除",
         "!指示会話",
@@ -673,11 +701,19 @@ it("（US-020）ストックを開くと、内訳の帯の下に、質問と指�
     expect(within(stock).getByText("ストック 2 件")).toBeVisible();
     expect(within(stock).getByText("? 質問 1")).toBeVisible();
     expect(within(stock).getByText("! 指示 1")).toBeVisible();
+    expect(
+      [...stock.querySelectorAll('[data-kind="row"]')].map((row) => row.getAttribute("aria-label")),
+    ).toEqual([
+      "? 質問 src/a.ts:1 引用元の行 **質問**する\n続きの行",
+      "! 指示 会話 指示する 指示する",
+    ]);
     const body = stock.querySelector('[data-kind="text"] .item-text p')!;
     expect(body.textContent).toBe("質問する");
-    expect(body.className).toContain("font-bold");
+    expect(body.querySelector("strong")?.textContent).toBe("質問");
+    expect(body.className).toContain("line-clamp-2");
+    expect(body.className).toContain("font-medium");
     const quote = stock.querySelector('[data-kind="note"] .item-text p')!;
-    expect(quote.textContent).toBe("質問する");
+    expect(quote.textContent).toBe("引用元の行");
     expect(quote.className).toContain("border-l-2");
   } finally {
     f.close();
@@ -782,13 +818,13 @@ it("（US-020）ストックの一覧で j / k でカーソルを移すと、「
     expect(stages()).toEqual([
       { kind: "note", text: "ストック 2 件? 質問 1! 指示 1" },
       { kind: "row", text: "?質問会話" },
-      { kind: "text", text: "質問する" },
       { kind: "note", text: "質問する" },
+      { kind: "text", text: "質問する" },
       { kind: "menu", text: "1  編集" },
       { kind: "menu", text: "2  削除" },
       { kind: "row", text: "!指示会話" },
-      { kind: "text", text: "指示する" },
       { kind: "note", text: "指示する" },
+      { kind: "text", text: "指示する" },
       { kind: "section", text: "送る (送り先: 予約の会話)" },
       { kind: "menu", text: "3  全部送る (2 件)" },
       { kind: "menu", text: "4  質問だけ送る (1 件)" },
@@ -798,11 +834,11 @@ it("（US-020）ストックの一覧で j / k でカーソルを移すと、「
     expect(stages()).toEqual([
       { kind: "note", text: "ストック 2 件? 質問 1! 指示 1" },
       { kind: "row", text: "?質問会話" },
-      { kind: "text", text: "質問する" },
       { kind: "note", text: "質問する" },
+      { kind: "text", text: "質問する" },
       { kind: "row", text: "!指示会話" },
-      { kind: "text", text: "指示する" },
       { kind: "note", text: "指示する" },
+      { kind: "text", text: "指示する" },
       { kind: "menu", text: "1  編集" },
       { kind: "menu", text: "2  削除" },
       { kind: "section", text: "送る (送り先: 予約の会話)" },
@@ -870,7 +906,166 @@ it("（US-020）ストックの一覧でカーソルが送るのボタンにあ�
   }
 });
 
-it("ストックの一覧の本文と引用の段をクリックすると、その件の 1 段目の open を呼んで引用した箇所へ移る", async () => {
+it("（US-020）ストックの一覧の 1 件の 1 段目で Enter かダブルクリック、2 段目以降をクリックすると、右のウィンドウにその件の表示が開き、引用元と本文 (Markdown) の全文が並ぶ", async () => {
+  const body = "**太字**と`コード`\n\n# 見出し\n\n- 箇条書き\n\n段落";
+  const item = quotedItem("q1", body, "引用の一行目\n引用の二行目\n引用の三行目");
+  const f = await fixture(conversationLines, "conversation", [item]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    expect(stock.querySelector('[data-kind="text"] .item-text p strong')?.textContent).toBe("太字");
+    expect(stock.querySelector('[data-kind="text"] .item-text p code')?.textContent).toBe("コード");
+    expect(stock.querySelector('[data-kind="text"] .item-text p')!.className).toContain(
+      "line-clamp-2",
+    );
+    await f.press("Enter");
+    const detail = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    expect(within(detail).getByRole("heading", { name: "見出し" })).toBeVisible();
+    expect(within(detail).getByRole("listitem")).toHaveTextContent("箇条書き");
+    expect(within(detail).getByText("太字")).toBeVisible();
+    expect(within(detail).getByText("コード")).toBeVisible();
+    expect(
+      [...detail.querySelectorAll('[data-kind="note"] .item-text p')].map(
+        (paragraph) => paragraph.textContent,
+      ),
+    ).toEqual(["引用の一行目\n引用の二行目", "… 残り 1 行 (zo で開く)"]);
+
+    await f.press(back);
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    const list = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(list)).toBe("!指示会話"));
+    act(() => {
+      fireEvent.doubleClick(list.querySelector('[data-kind="row"]')!);
+    });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    await f.press(back);
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    const reopened = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    const quoteRow = [
+      ...reopened.querySelectorAll<HTMLElement>('[data-kind="note"][role="option"]'),
+    ].find((row) => row.querySelector(".item-text")?.textContent === "引用の一行目")!;
+    act(() => {
+      fireEvent.mouseDown(quoteRow);
+    });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    await f.press(back);
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    const again = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    const bodyRow = [
+      ...again.querySelectorAll<HTMLElement>('[data-kind="text"][role="option"]'),
+    ].find((row) => row.querySelector(".item-text")?.textContent === "太字とコード")!;
+    act(() => {
+      fireEvent.mouseDown(bodyRow);
+    });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの 1 件の表示で、「元の箇所へ」「編集」「削除」のボタンは、クリックでも番号を押して Enter でも押せる", async () => {
+  const first = stockSeed("q1", "最初の指示", 0);
+  const f = await fixture(conversationLines, "conversation", [first]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await f.press("Enter");
+    const detail = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    const menu = (region: HTMLElement) =>
+      [...region.querySelectorAll<HTMLElement>('[data-kind="menu"] .item-text')].map(
+        (row) => row.textContent,
+      );
+    expect(menu(detail)).toEqual(["1  元の箇所へ", "2  編集", "3  削除"]);
+    await f.press("1", "Enter");
+    await waitFor(() => expect(f.controller.snapshot().active).toBe("main"));
+    expect(f.controller.windowPosition("main")?.line).toBe(0);
+    expect(f.controller.snapshot().notice?.message).toBe(
+      "引用した箇所へ移りました。Ctrl+o で戻ります",
+    );
+    await f.press({ key: "o", ctrlKey: true });
+    await waitFor(() => expect(f.controller.snapshot().active).toBe("right"));
+    expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" });
+    await f.press("2", "Enter");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("最初の指示");
+    await act(async () => f.controller.closePrompt());
+    await f.press("3", "Enter");
+    expect(f.api.cancel).toHaveBeenCalledWith("q1");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    expect(f.controller.snapshot().notice?.message).toBe("指示を削除しました。u で戻せます");
+  } finally {
+    f.close();
+  }
+
+  const second = stockSeed("i1", "次の指示", 1);
+  const clicked = await fixture(conversationLines, "conversation", [second]);
+  try {
+    clicked.focus(0, 0);
+    await clicked.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await clicked.press("Enter");
+    const detail = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(clicked.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "i1",
+        parent: "c",
+      }),
+    );
+    const click = (region: HTMLElement, label: string) => {
+      const button = [...region.querySelectorAll<HTMLElement>('[data-kind="menu"]')].find((row) =>
+        row.querySelector(".item-text")?.textContent?.endsWith(label),
+      )!;
+      act(() => {
+        fireEvent.mouseDown(button);
+        fireEvent.click(button, { detail: 1 });
+      });
+    };
+    click(detail, "元の箇所へ");
+    await waitFor(() => expect(clicked.controller.snapshot().active).toBe("main"));
+    expect(clicked.controller.windowPosition("main")?.line).toBe(1);
+    await clicked.press({ key: "o", ctrlKey: true });
+    await waitFor(() => expect(clicked.controller.snapshot().active).toBe("right"));
+    const reopened = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    click(reopened, "編集");
+    expect(clicked.controller.snapshot().prompt?.initialText).toBe("次の指示");
+    await act(async () => clicked.controller.closePrompt());
+    const editing = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    click(editing, "削除");
+    expect(clicked.api.cancel).toHaveBeenCalledWith("i1");
+    await waitFor(() =>
+      expect(clicked.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+  } finally {
+    clicked.close();
+  }
+});
+
+it("（US-020）ストックの 1 件の表示から Ctrl+h で一覧へ戻ると、開いた件にカーソルがある", async () => {
   const question = { ...stockSeed("q1", "質問する", 0), kind: "question" as const };
   const instruction = stockSeed("i1", "指示する", 1);
   const f = await fixture(conversationLines, "conversation", [question, instruction]);
@@ -878,28 +1073,250 @@ it("ストックの一覧の本文と引用の段をクリックすると、そ�
     f.focus(0, 0);
     await f.press(" ", "l");
     const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
-    await waitFor(() => expect(itemTexts(stock)).toContain("指示する"));
-    const stages = (kind: string) => [
-      ...stock.querySelectorAll<HTMLElement>(`[data-kind="${kind}"][role="option"]`),
-    ];
-    for (const row of [...stages("text"), ...stages("note")]) {
-      const text = row.querySelector(".item-text")!.textContent;
-      if (text !== "指示する" && text !== "質問する") continue;
-      act(() => {
-        fireEvent.mouseDown(row);
-      });
-      await waitFor(() =>
-        expect(f.controller.snapshot().notice?.message).toBe(
-          "引用した箇所へ移りました。Ctrl+o で戻ります",
-        ),
-      );
-    }
-    expect(stages("text").map((row) => row.querySelector(".item-text")!.textContent)).toEqual([
-      "質問する",
-      "指示する",
-    ]);
+    await waitFor(() => expect(cursorText(stock)).toBe("?質問会話"));
+    await f.press("j", "Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "i1", parent: "c" }),
+    );
+    await f.press(back);
+    const list = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(list)).toBe("!指示会話"));
+    expect(f.controller.windowPosition("right")?.id).toBe("i1");
   } finally {
     f.close();
+  }
+});
+
+it("（US-020）ストックの 1 件の表示の 1 段目で Enter を押すか「元の箇所へ」を押すと、引用した箇所へ移り、Ctrl+o で 1 件の表示へ戻る。ターミナルの引用では「元の箇所へ」を出さず、メッセージが出る", async () => {
+  const conversation = stockSeed("q1", "会話の指示", 1);
+  const terminal: StockItem = {
+    ...stockSeed("t1", "ターミナルの指示", 0),
+    quote: { kind: "terminal", mode: "line", text: "出力" },
+  };
+  const f = await fixture(conversationLines, "conversation", [conversation, terminal]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await f.press("Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    await f.press("Enter");
+    await waitFor(() => expect(f.controller.snapshot().active).toBe("main"));
+    expect(f.controller.windowPosition("main")?.line).toBe(1);
+    expect(f.controller.snapshot().notice?.message).toBe(
+      "引用した箇所へ移りました。Ctrl+o で戻ります",
+    );
+    await f.press({ key: "o", ctrlKey: true });
+    await waitFor(() => expect(f.controller.snapshot().active).toBe("right"));
+    expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" });
+    await f.press(back);
+    const list = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(list)).toBe("!指示会話"));
+    await f.press("j", "Enter");
+    const detail = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "t1", parent: "c" }),
+    );
+    expect(
+      [...detail.querySelectorAll<HTMLElement>('[data-kind="menu"] .item-text')].map(
+        (row) => row.textContent,
+      ),
+    ).toEqual(["1  編集", "2  削除"]);
+    await f.press("Enter");
+    await waitFor(() =>
+      expect(f.controller.snapshot().notice?.message).toBe(
+        "ターミナルの出力の引用は、移る先がありません",
+      ),
+    );
+    expect(f.controller.snapshot().active).toBe("right");
+    expect(f.controller.right.current).toEqual({ view: "stock-item", target: "t1", parent: "c" });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの 1 件の表示で、3 行以上の引用は先頭 2 行と「… 残り n 行 (zo で開く)」で畳まれ、zo で全文が開き、zc で先頭 2 行に畳まれる", async () => {
+  const longQuote = quotedItem("q1", "長い引用の指示", "一行目\n二行目\n三行目\n四行目");
+  const shortQuote = quotedItem("q2", "短い引用の指示", "一行目\n二行目");
+  const f = await fixture(conversationLines, "conversation", [longQuote, shortQuote]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await f.press("Enter");
+    const detail = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    const quote = (region: HTMLElement) =>
+      [...region.querySelectorAll('[data-kind="note"] .item-text p')].map(
+        (paragraph) => paragraph.textContent,
+      );
+    expect(quote(detail)).toEqual(["一行目\n二行目", "… 残り 2 行 (zo で開く)"]);
+    await f.press("z", "o");
+    await waitFor(() => expect(quote(detail)).toEqual(["一行目\n二行目\n三行目\n四行目"]));
+    await f.press("z", "c");
+    await waitFor(() =>
+      expect(quote(detail)).toEqual(["一行目\n二行目", "… 残り 2 行 (zo で開く)"]),
+    );
+    await f.press("z", "o");
+    await waitFor(() => expect(quote(detail)).toEqual(["一行目\n二行目\n三行目\n四行目"]));
+    await f.press(back);
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    const list = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(list)).toBe("!指示会話"));
+    await f.press("j", "Enter");
+    const second = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q2", parent: "c" }),
+    );
+    expect(quote(second)).toEqual(["一行目\n二行目"]);
+    await f.press("z", "o");
+    expect(quote(second)).toEqual(["一行目\n二行目"]);
+    await f.press(back);
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    const again = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(again)).toBe("!指示会話"));
+    await f.press("k", "Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    const reopened = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    expect(quote(reopened)).toEqual(["一行目\n二行目", "… 残り 2 行 (zo で開く)"]);
+  } finally {
+    f.close();
+  }
+});
+
+it("別の件を開いてもカーソルは 1 段目に置かれ、Enter で元の箇所へ移る (前の件のメニューの位置を復元しない)", async () => {
+  const first = quotedItem("q1", "最初の指示", "引用");
+  const terminal: StockItem = {
+    ...stockSeed("t1", "ターミナルの指示", 1),
+    quote: { kind: "terminal", mode: "line", text: "出力" },
+  };
+  const f = await fixture(conversationLines, "conversation", [first, terminal]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await f.press("Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "q1",
+        parent: "c",
+      }),
+    );
+    await f.press("2", "Enter");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("最初の指示");
+    await act(async () => f.controller.closePrompt());
+    await f.press(back);
+    const list = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(list)).toBe("!指示会話"));
+    await f.press("j", "Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "t1",
+        parent: "c",
+      }),
+    );
+    await waitFor(() => expect(f.controller.windowPosition("right")?.line).toBe(0));
+    await f.press("Enter");
+    await waitFor(() =>
+      expect(f.controller.snapshot().notice?.message).toBe(
+        "ターミナルの出力の引用は、移る先がありません",
+      ),
+    );
+    expect(f.api.cancel).not.toHaveBeenCalled();
+  } finally {
+    f.close();
+  }
+});
+
+it("ストックの一覧で検索中にヘッダーの「閉じる」を押すと、検索のコマンド行を閉じてから右のウィンドウを閉じる", async () => {
+  const f = await fixture();
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    act(() => {
+      lineView(stock).focus();
+    });
+    await f.press("/");
+    expect(f.controller.searchingItems("right")).toBe(true);
+    await act(async () => {
+      fireEvent.click(within(stock).getByRole("button", { name: /閉じる/ }));
+    });
+    expect({
+      searching: f.controller.searchingItems("right"),
+      command: f.controller.snapshot().command,
+      right: f.controller.right.current,
+    }).toEqual({ searching: false, command: null, right: null });
+  } finally {
+    f.close();
+  }
+});
+
+it("（US-020）ストックの 1 件の表示で cc / dd を押すか「編集」「削除」を押すと、編集の入力欄が開く / その件が削除されて一覧へ戻る。他のタブや端末で件が送られたときも一覧へ戻る", async () => {
+  const item = stockSeed("q1", "直す指示", 0);
+  const f = await fixture(conversationLines, "conversation", [item]);
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await f.press("Enter");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-item", target: "q1", parent: "c" }),
+    );
+    await f.press("c", "c");
+    expect(f.controller.snapshot().prompt?.initialText).toBe("直す指示");
+    await act(async () => f.controller.closePrompt());
+    await f.press("d", "d");
+    expect(f.api.cancel).toHaveBeenCalledWith("q1");
+    await waitFor(() =>
+      expect(f.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+    expect(f.controller.snapshot().notice?.message).toBe("指示を削除しました。u で戻せます");
+  } finally {
+    f.close();
+  }
+
+  const sent = await fixture(conversationLines, "conversation", [
+    stockSeed("q2", "送られる指示", 0),
+  ]);
+  try {
+    sent.focus(0, 0);
+    await sent.press(" ", "l");
+    const stock = await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await waitFor(() => expect(cursorText(stock)).toBe("!指示会話"));
+    await sent.press("Enter");
+    await waitFor(() =>
+      expect(sent.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "q2",
+        parent: "c",
+      }),
+    );
+    await sent.update([{ ...stockSeed("q2", "送られる指示", 0), state: "sent" }]);
+    await waitFor(() =>
+      expect(sent.controller.right.current).toEqual({ view: "stock-list", target: "c" }),
+    );
+  } finally {
+    sent.close();
   }
 });
 
@@ -2838,6 +3255,25 @@ it("開始タグと見出しに別の印があると、見出しの Enter は表
     expect(f.controller.currentLine()?.id).toBe("b");
     await f.press("c", "c");
     expect(f.controller.snapshot().prompt?.initialText).toBe("開始行への指示");
+  } finally {
+    f.close();
+  }
+});
+
+it("ストックの 1 件の表示の引用元の開閉は、ヘルプに「ストックの 1 件の表示」で並ぶ", async () => {
+  const f = await fixture();
+  try {
+    const rows = helpLines(f.controller.entries(), f.controller.actions, f.controller.commands);
+    expect(
+      rows
+        .filter((line) =>
+          ["stock.quote.expand", "stock.quote.collapse"].includes(line.cols?.[2] ?? ""),
+        )
+        .map((line) => line.cols),
+    ).toEqual([
+      ["z o", "引用元を開く", "stock.quote.expand", "ストックの 1 件の表示"],
+      ["z c", "引用元を畳む", "stock.quote.collapse", "ストックの 1 件の表示"],
+    ]);
   } finally {
     f.close();
   }

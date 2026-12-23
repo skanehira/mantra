@@ -448,6 +448,18 @@ it("設定とツリーのヘルプからプレフィックスと重なる固定�
   act(() => f.unregister());
 });
 
+it("ヘルプの編集と削除はストックの 1 件の表示でも使え、取り消しは一覧へ戻ってから使うと書く", () => {
+  const help = conversationActionHelp();
+  expect(
+    Object.fromEntries(
+      ["item.edit", "item.delete", "item.undo"].map((name) => [
+        name,
+        help.find((action) => action.name === name)?.views?.includes("stock-item"),
+      ]),
+    ),
+  ).toEqual({ "item.edit": true, "item.delete": true, "item.undo": false });
+});
+
 it("ヘルプで固定操作に重なる別名だけの使える場所を絞り、同じ動作の各行を区別する", () => {
   const controller = new BufferController();
   controller.actions.declareHelp(conversationActionHelp());
@@ -463,8 +475,14 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
     "<Space>",
   ).filter((line) => line.cols?.[2] === "item.delete" || line.cols?.[2] === "field.increment");
   expect(rows.map((row) => [row.cols?.[0], row.cols?.[3]])).toEqual([
-    ["d d", "会話・ボード・ツリー・通知・worktree・ストック・ファイル・スレッドの一覧"],
-    ["k", "会話・ボード・通知・worktree・ストック・ファイル・スレッドの一覧"],
+    [
+      "d d",
+      "会話・ボード・ツリー・通知・worktree・ストック・ファイル・スレッドの一覧・ストックの 1 件の表示",
+    ],
+    [
+      "k",
+      "会話・ボード・通知・worktree・ストック・ファイル・スレッドの一覧・ストックの 1 件の表示",
+    ],
     ["Ctrl+a", "設定と部品のウィンドウの値の欄"],
     ["/", "部品のウィンドウの値の欄"],
   ]);

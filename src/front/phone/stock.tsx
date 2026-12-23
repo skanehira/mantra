@@ -7,10 +7,16 @@ import type {
 import type { Quote, StockItem, StockSendInput, Thread } from "../../shared/stock";
 import type { ServerMessage } from "../../shared/ws";
 import type { StockApi } from "../lib/stock/api";
-import { quoteSummary } from "../lib/stock/quote";
+import { excerpt, remainingLines } from "../lib/stock/excerpt";
 import { label, StockSession, type StockHost, type StockPrompt } from "../lib/stock/session";
 import { FlashLine, Sheet } from "./parts";
 import { AttachedImages } from "./images";
+import { Markdown } from "./Markdown";
+import {
+  stockItemKindLabel,
+  stockItemMark,
+  stockItemPosition,
+} from "../components/stock/stock-item-parts";
 import { ThreadCard, ThreadSectionHead, threadGroups } from "../components/stock/thread-parts";
 import { usePromptCompletion } from "./PromptCompletion";
 import type { PhoneNavigation } from "./routes";
@@ -485,6 +491,7 @@ export function StockSheet({
 }) {
   const state = useSyncExternalStore(session.subscribe, session.snapshot);
   const [sending, setSending] = useState(false);
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const items = state.items.filter((item) => item.state === "stocked");
   const run = async (operation: () => Promise<unknown>) => {
     try {
@@ -503,31 +510,103 @@ export function StockSheet({
           ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。
         </p>
       ) : (
-        items.map((item) => (
-          <div key={item.id} className="border-b border-line px-4 py-2 text-[14px]">
-            <p className="truncate text-xs text-muted">
-              {item.kind === "instruction" ? "!" : "?"} {quoteSummary(item.quote)} &gt;{" "}
-              {firstLine(item.quote.text)}
-            </p>
-            <p className="whitespace-pre-wrap break-words">{item.text}</p>
-            <div className="flex gap-2">
+        items.map((item) => {
+          const open = openIds.has(item.id);
+          const question = item.kind === "question";
+          const tone = question ? "var(--color-accent)" : "var(--color-ink)";
+          const excerptText = excerpt(item.text);
+          const remaining = remainingLines(item.quote.text, item.text);
+          return (
+            <div key={item.id} className="border-b border-line px-4 py-2 text-[14px]">
               <button
                 type="button"
-                className="h-11 px-2 text-[13px] text-accent"
-                onClick={() => session.compose(item.kind, title, item.quote, item)}
+                aria-expanded={open}
+                className="block w-full text-left"
+                onClick={() =>
+                  setOpenIds((current) => {
+                    const next = new Set(current);
+                    if (next.has(item.id)) next.delete(item.id);
+                    else next.add(item.id);
+                    return next;
+                  })
+                }
               >
-                編集
+                <span className="flex items-center gap-1.5 text-[12px] leading-[18px]">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold"
+                    style={
+                      question
+                        ? {
+                            color: "var(--color-accent)",
+                            background: "color-mix(in srgb, var(--color-accent) 11%, transparent)",
+                          }
+                        : { color: "var(--color-ink)", background: "var(--color-raised)" }
+                    }
+                  >
+                    {stockItemMark(item)}
+                  </span>
+                  <span className="text-[11px] font-bold" style={{ color: tone }}>
+                    {stockItemKindLabel(item)}
+                  </span>
+                  <span className="ml-auto font-mono text-[11px] text-muted">
+                    {stockItemPosition(item)}
+                  </span>
+                </span>
+                {open ? (
+                  <span className="mt-1 block border-l-2 border-line pl-2 text-[12px] leading-[18px] whitespace-pre-wrap text-muted">
+                    {item.quote.text.split(/\r?\n/).join("\n")}
+                  </span>
+                ) : (
+                  <span className="mt-1 block truncate border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted">
+                    {firstLine(item.quote.text)}
+                  </span>
+                )}
+                {open ? (
+                  <span className="mt-1 block">
+                    {item.text ? (
+                      <Markdown
+                        text={item.text}
+                        imageConversation={null}
+                        onOpenImages={() => {}}
+                        className="text-[14px] leading-6"
+                      />
+                    ) : (
+                      <span className="text-[14px] leading-6 text-muted">（本文なし）</span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="mt-1 block truncate text-[14px] text-ink">
+                    {excerptText || <span className="text-muted">（本文なし）</span>}
+                  </span>
+                )}
+                {open ? (
+                  <span className="mt-1 block text-[12px] text-muted">押すと畳む</span>
+                ) : remaining > 0 ? (
+                  <span className="mt-1 block text-[12px] text-muted">
+                    … 残り {remaining} 行 (押すと開く)
+                  </span>
+                ) : null}
               </button>
-              <button
-                type="button"
-                className="h-11 px-2 text-[13px] text-accent"
-                onClick={() => void run(() => session.withdraw(item))}
-              >
-                削除
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="h-11 px-2 text-[13px] text-accent"
+                  onClick={() => session.compose(item.kind, title, item.quote, item)}
+                >
+                  編集
+                </button>
+                <button
+                  type="button"
+                  className="h-11 px-2 text-[13px] text-accent"
+                  onClick={() => void run(() => session.withdraw(item))}
+                >
+                  削除
+                </button>
+              </div>
             </div>
-          </div>
-        ))
+          );
+        })
       )}
       <div className="flex gap-2 px-4 pt-2">
         {sendLabels.map(([kinds, text]) => (

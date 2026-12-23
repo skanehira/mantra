@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
 import {
+  isStockItemRight,
   isThreadRight,
   isTimelineView,
   projectFileTreeView,
@@ -666,7 +667,7 @@ export function createConversationWorkspace(
     if (view.view === "file-tree") return { ...view, target: conversationRootId(destination) };
     if (view.view === stockView || view.view === threadListView)
       return { ...view, target: destination };
-    if (isThreadRight(view)) return { ...view, parent: destination };
+    if (isThreadRight(view) || isStockItemRight(view)) return { ...view, parent: destination };
     return view;
   };
   const currentProject = () => {

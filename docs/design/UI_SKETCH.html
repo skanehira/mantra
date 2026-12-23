@@ -144,6 +144,7 @@ input, textarea, select { color:var(--ink); }
 .iw-row:has(> .iw-line.app-stock) { border-radius: 0; }
 .iw-line.app-stockband { padding: 0 12px 0 14px !important; border-bottom: 1px solid var(--line); border-radius: 0; }
 .iw-line.app-stockband > div { height: 32px; }
+.iw-line.app-stockhead, .iw-line.app-stockquote, .iw-line.app-stockbody { padding: 0 !important; border-radius: 0; }
 .iw-line.app-skel { background-image:linear-gradient(var(--raised), var(--raised)); background-size:60% 12px; background-repeat:no-repeat; background-position:8px center; animation:pulse 2s cubic-bezier(0.4,0,0.6,1) infinite; }
 /* カーソルの行は行全体の地を cursor-line にする。メニューの行は行に地を付けず、ボタンで示す。操作中でないウィンドウでは地を付けない */
 .iw:focus-within .iw-cur { background-color:var(--cursor-line); }
@@ -2326,7 +2327,7 @@ const SHOT = (accent, title) => "data:image/svg+xml;utf8," + encodeURIComponent(
 const SHOTS = [SHOT("#4f46e5", "予約の一覧"), SHOT("#dc2626", "予約の確認 (エラー)"), SHOT("#059669", "空き枠の検索")];
 /* 行の種類ごとの見た目。上の余白は PAD で持ち、印も同じだけ下げて揃える */
 const LINE = {
-  head: "text-[13px] font-bold text-ink app-head", stock: "app-stock", stockband: "app-stockband", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
+  head: "text-[13px] font-bold text-ink app-head", stock: "app-stock", stockband: "app-stockband", stockhead: "app-stockhead", stockquote: "app-stockquote", stockbody: "app-stockbody", you: "!leading-5", ai: "!leading-5", text: "", ask: "font-bold", tool: "font-mono text-[12px] text-muted", note: "text-[13px] text-muted",
   choice: "", action: "", item: "", wait: "text-wait", add: "font-mono text-[12px] bg-add", del: "font-mono text-[12px] bg-del", code: "font-mono text-[13px] whitespace-pre", tree: "font-mono text-[13px] whitespace-pre",
   dir: "font-mono text-[12px] text-muted whitespace-pre", file: "font-mono text-[13px] whitespace-pre", task: "whitespace-pre", bar: "", sep: "text-accent text-[12px] font-medium", gone: "!leading-[0px]", sect: "whitespace-pre app-head", row: "whitespace-pre", irow: "whitespace-pre",
   act: "app-act", kv: "", rkv: "app-hang", key: "", agent: "whitespace-pre", ahead: "whitespace-pre app-colhead", step: "whitespace-pre", flow: "whitespace-pre text-[13px] text-muted", wt: "whitespace-pre", queued: "text-muted", working: "text-doing tabular-nums whitespace-nowrap overflow-hidden text-ellipsis", skeleton: "app-skel", shot: "font-mono text-[12px] text-muted", output: "app-output",
@@ -2834,21 +2835,81 @@ function TermView({ lines, mode, cur, anchor }) {
       : <span key={c} className={inSel(r, c) ? "bg-sel" : ""}>{ch}</span>) : <>{t}{r === lines.length - 1 && "█"}</>}</div>)}
   </pre>;
 }
-/* ストックの一覧の 1 件の部品。スレッドの一覧の 1 件 (ThRow) と同じく、上に種類と位置、中に本文、下に引用を並べる。
-   種類は色付きの小さな四角の印と語で示し、本文は太め、引用は左に細い線を付けて 1 行に切る */
-function StockCard({ s, cur }) {
-  const q = s.quote.slice(0, 1).join("").replace(/^\[[ x]\] /, "");
+const stockPos = (s) => s.pos ?? "会話";
+const stockQuoteLines = (s) => s.quote.join("\n").split("\n");
+const stockBodyLines = (s) => (s.text || "（本文なし）").split("\n");
+/* 本文の抜粋: コードブロックの囲みと表の区切りの行を飛ばし、行頭の Markdown の記号を除いた最初の空でない行。
+   行の番号も返し、残りの行の数に使う */
+const stockExcerptAt = (text) => {
+  const leading = /^(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/;
+  const lines = (text || "").split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (/^\s*```/.test(line) || /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(line)) continue;
+    let rest = line.trim();
+    for (let next = rest.replace(leading, ""); next !== rest; next = rest.replace(leading, "")) rest = next.trimStart();
+    if (rest) return { text: rest, index };
+  }
+  return { text: "", index: Math.max(0, lines.length - 1) };
+};
+const stockExcerpt = (text) => stockExcerptAt(text).text;
+const stockHidden = (s) => Math.max(0, stockQuoteLines(s).length - 1) + Math.max(0, stockBodyLines(s).length - 1 - stockExcerptAt(s.text).index);
+/* 本文の Markdown を描く見本 (見本の本文は段落と箇条書きだけを持つ) */
+const mdBlocks = (text, cls = "text-[13px] leading-[22px]") => {
+  const blocks = [];
+  let list = null;
+  const flush = () => { if (!list) return; blocks.push(<ul key={blocks.length} className="my-1 list-disc pl-5">{list.map((t, n) => <li key={n}>{mdInline(t)}</li>)}</ul>); list = null; };
+  for (const raw of text.split("\n")) {
+    if (/^- /.test(raw)) { (list ??= []).push(raw.slice(2)); continue; }
+    flush();
+    if (raw.trim()) blocks.push(<p key={blocks.length} className="my-1">{mdInline(raw)}</p>);
+  }
+  flush();
+  return <div className={`${cls} text-ink`}>{blocks}</div>;
+};
+function StockHeadRow({ s, cur }) {
   const qq = s.kind === "質問";
-  return <div role="option" aria-label={s.t || s.text} data-stock-card={s.id} className="flex flex-col gap-[5px] py-[10px] pr-3 pl-3.5">
-    <div className="flex items-center gap-1.5 min-w-0 text-[12px] leading-[18px]">
-      <span aria-hidden="true" className="inline-flex w-[18px] h-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold" style={qq ? { color: "var(--accent)", background: "color-mix(in srgb, var(--accent) 11%, transparent)" } : { color: "var(--ink)", background: cur ? "var(--line)" : "var(--raised)" }}>{qq ? "?" : "!"}</span>
-      <span className="shrink-0 text-[11px] text-muted">{s.kind}</span>
-      <span className="min-w-0 truncate ml-auto font-mono text-[11px] text-muted">{s.at ? "会話 " + s.at : "会話"}</span>
-    </div>
-    <p className="m-0 text-[13px] leading-5 font-bold text-ink overflow-wrap-anywhere">{s.text || "（本文なし）"}</p>
-    <p className="m-0 truncate border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted">{q}</p>
-    {s.stale && <p className="m-0 text-[11px] font-bold text-wait">箇所が古くなっています (保存した引用の文を出しています)</p>}
+  return <div className="flex items-center gap-1.5 min-w-0 text-[12px] leading-[18px]">
+    <span aria-hidden="true" className="inline-flex w-[18px] h-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold" style={qq ? { color: "var(--accent)", background: "color-mix(in srgb, var(--accent) 11%, transparent)" } : { color: "var(--ink)", background: cur ? "var(--line)" : "var(--raised)" }}>{qq ? "?" : "!"}</span>
+    <span className="shrink-0 text-[11px]" style={{ color: qq ? "var(--accent)" : "var(--ink)" }}>{s.kind}</span>
+    <span className="min-w-0 truncate ml-auto font-mono text-[11px] text-muted">{stockPos(s)}</span>
   </div>;
+}
+/* ストックの一覧の 1 件 (features/stock-thread.md「ストックの一覧の行」)。種類と位置・引用元 1 行・本文の抜粋 2 行を並べ、
+   続きがあれば「… 残り n 行 (Enter で開く)」を出す。本文の抜粋は Markdown を描画して 2 行に切る */
+function StockListCard({ s, cur }) {
+  const quoteLines = stockQuoteLines(s);
+  const hidden = stockHidden(s);
+  const excerpt = stockExcerpt(s.text);
+  return <div role="option" aria-label={s.text || s.quote.join("")} data-stock-card={s.id} className="flex flex-col gap-[5px] py-[10px] pr-3 pl-3.5">
+    <StockHeadRow s={s} cur={cur} />
+    <p className="m-0 truncate border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted">{quoteLines[0]}</p>
+    {s.stale && <p className="m-0 text-[11px] font-bold text-wait">箇所が古くなっています (保存した引用の文を出しています)</p>}
+    <p className="m-0 line-clamp-2 text-[13px] leading-5 font-medium text-ink">{excerpt ? mdInline(excerpt) : <span className="text-muted">（本文なし）</span>}</p>
+    {hidden > 0 && <p className="m-0 text-[12px] leading-[18px] text-muted">… 残り {hidden} 行 (Enter で開く)</p>}
+  </div>;
+}
+/* 1 件の表示の 1 段目 (種類と位置) */
+function StockDetailHead({ s }) {
+  return <div className="px-3.5 pt-[10px] pb-[6px]"><StockHeadRow s={s} cur={false} /></div>;
+}
+/* 1 件の表示の引用元。先頭 2 行を出し、3 行以上なら「… 残り n 行 (zo で開く)」を添える。zo で全文を開く */
+function StockDetailQuote({ s, open = false }) {
+  const lines = stockQuoteLines(s);
+  const folded = lines.length > 2 && !open;
+  const shown = folded ? lines.slice(0, 2) : lines;
+  return <div className="px-3.5 pb-[6px]">
+    <div className="rounded-md bg-ground px-2.5 py-2">
+      <div className="mb-1 text-[12px] text-muted">引用元</div>
+      <p className="m-0 border-l-2 border-line pl-2 text-[13px] leading-[22px] text-muted whitespace-pre-wrap overflow-wrap-anywhere">{shown.join("\n")}</p>
+      {folded && <p className="m-0 mt-1 text-[12px] leading-[18px] text-muted">… 残り {lines.length - 2} 行 (zo で開く)</p>}
+      {s.stale && <p className="m-0 mt-1 text-[11px] font-bold text-wait">箇所が古くなっています (保存した引用の文を出しています)</p>}
+    </div>
+  </div>;
+}
+/* 1 件の表示の本文。Markdown として描画する */
+function StockDetailBody({ s }) {
+  return <div className="px-3.5 pb-[12px]">{s.text ? mdBlocks(s.text) : <p className="m-0 text-[13px] leading-[22px] text-muted">（本文なし）</p>}</div>;
 }
 function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, range, change, act, onKeys, onMode, onView, onFocus, onLine, onFieldText, onFieldSave, onFieldCancel }) {
   if (crash) throw new Error("demo");
@@ -4616,7 +4677,9 @@ function PC() {
   const box = useRef(null), notesBox = useRef(null), views = useRef({}), prev = useRef(null), uid = useRef(0), removed = useRef(null), lead = useRef("");
   const [at2, setAt2] = useState({});
   /* ストックの一覧のカーソルのある件の id。メニューの行をその件の下に出すのに使う */
-  const [stockCur, setStockCur] = useState(null);
+  const [stockCur, setStockCur] = useState(() => once("pc.stockCur") ?? null);
+  const [stockUi] = useState(() => once("pc.stockUi") ?? null);
+  const [stockQuoteOpen] = useState(() => once("pc.stockQuoteOpen") === true);
 
   /* メッセージは押したキーへの応答で、最新の 1 件だけをステータス行のすぐ上のメッセージ行に出す。時間では消さず、次に操作のキーを押すと消える。
      出したメッセージは :messages の一覧にも古い順に 100 件まで残す (notices.md「メッセージ行」) */
@@ -4803,10 +4866,14 @@ function PC() {
   const span = (s) => `${s.line + 1}${s.line2 > s.line ? "-" + (s.line2 + 1) : ""}`;
   const stockCounts = { q: stockHere.filter((s) => s.kind === "質問").length, c: stockHere.filter((s) => s.kind === "指示").length };
   /* ストックの一覧の 1 件 (features/stock-thread.md「ストックの一覧の行」)。3 段を node で描き、1 段目にだけカーソルを置く。
-     カーソルのある 1 件のすぐ下に、その件の「編集」「削除」のメニューの行を出す (group を件ごとに分ける) */
-  /* 1 件は 1 段目だけがカーソルを置ける行 (node の行)。メニューの行の「編集」「削除」は j / k で止まらず、番号 + Enter で押す */
-  const stockLine = (s, cur) => ({ k: "stock", stock: s.id, node: <StockCard s={s} cur={cur} />, t: `${s.kind === "質問" ? "?" : "!"} ${span(s)}  ${s.text}  ${s.quote.slice(0, 1).join("")}` });
+     カーソルのある 1 件のすぐ下に、その件の「編集」「削除」のメニューの行を出す (group を件ごとに分ける)。
+     1 件の表示 (stockUi === "item") では、1 段目・操作のボタン・引用元・本文を上から並べる */
   /* 1 件のメニューの行は、カーソルのある件の 1 段目に付く。j / k ではそこに止まらず、番号 + Enter で押す */
+  const stockDetailMenu = (s) => [
+    ...(s.kind && s.pos !== "ターミナル" ? [{ k: "action", t: "元の箇所へ", act: "stockjump:" + s.id, group: "stockdetail", d: "引用した箇所へ移る", skip: true }] : []),
+    { k: "action", t: "編集", act: "stockedit:" + s.id, group: "stockdetail", d: "入力欄が開く", skip: true },
+    { k: "action", t: "削除", act: "stockdel:" + s.id, group: "stockdetail", d: "削除して u で戻せる", skip: true },
+  ];
   const stockMenu = (s) => [
     { k: "action", t: "編集", act: "stockedit:" + s.id, group: "stockmenu:" + s.id, d: "入力欄が開く", skip: true },
     { k: "action", t: "削除", act: "stockdel:" + s.id, group: "stockmenu:" + s.id, d: "削除して u で戻せる", skip: true },
@@ -4814,18 +4881,31 @@ function PC() {
   /* カーソルのある件の下にだけメニューの行を出す。カーソルの行の件の id (stockCur) や印から決める。
      行の位置 (添え字) で決めると、メニューの行を足したぶんだけ並びがずれ、次の押鍵で違う件に置かれてしまう */
   const stockBase = [];
-  if (right === "stock" && stockHere.length) stockBase.push({ k: "stockband", t: `ストック ${stockHere.length} 件`, counts: stockCounts });
-  stockHere.forEach((s, i) => {
-    const cur = stockCur !== null ? s.id === stockCur : i === 0;
-    stockBase.push(stockLine(s, cur), ...(cur ? stockMenu(s) : []));
-  });
+  const stockSel = stockHere.find((s, i) => (stockCur !== null ? s.id === stockCur : i === 0)) || stockHere[0];
+  if (right === "stock" && stockHere.length) {
+    if (stockUi === "item") {
+      stockBase.push(
+        { k: "stockhead", stock: stockSel.id, node: <StockDetailHead s={stockSel} />, t: `${stockSel.kind === "質問" ? "?" : "!"} ${stockPos(stockSel)} ${stockSel.quote.join(" ")} ${stockSel.text}` },
+        ...stockDetailMenu(stockSel),
+        { k: "stockquote", t: "", node: <StockDetailQuote s={stockSel} open={stockQuoteOpen} /> },
+        { k: "stockbody", t: "", node: <StockDetailBody s={stockSel} /> },
+      );
+    } else {
+      stockBase.push({ k: "stockband", t: `ストック ${stockHere.length} 件`, counts: stockCounts });
+      stockHere.forEach((s, i) => {
+        const cur = stockCur !== null ? s.id === stockCur : i === 0;
+        stockBase.push({ k: "stock", stock: s.id, node: <StockListCard s={s} cur={cur} />, t: `${s.kind === "質問" ? "?" : "!"} ${stockPos(s)} ${s.quote.slice(0, 1).join("")} ${s.text}` }, ...(cur ? stockMenu(s) : []));
+      });
+    }
+  }
   const rightLines = right === "stock"
     ? (stockHere.length ? [
         ...stockBase,
+        ...(stockUi === "item" ? [] : [
         { k: "head", t: `送る (送り先: ${dest})` },
         { k: "action", t: `全部送る (${stockHere.length} 件)`, act: "senda", group: "send" },
         { k: "action", t: `質問だけ送る (${stockCounts.q} 件)`, act: "sendq", group: "send" },
-        { k: "action", t: `指示だけ送る (${stockCounts.c} 件)`, act: "sendc", group: "send" }]
+        { k: "action", t: `指示だけ送る (${stockCounts.c} 件)`, act: "sendc", group: "send" }])]
         : [{ k: "note", t: dest ? "この会話のストックはありません。" : "会話を開くと、ストックを使えます。" }, { k: "note", t: "箇所を v か V で選び、Space q (質問) か Space c (指示) を押します。" }])
     : right === "thread"
     ? (threadsHere.length ? threadsHere.flatMap((t) => [{ k: "head", t: `${t.done ? "✓ 終了" : "? 進行中"}  ${t.text}`, thread: t.id }, ...t.quote.slice(0, 2).map((q) => ({ k: "tool", t: `    > ${q.replace(/^\[[ x]\] /, "")}`, thread: t.id })),
@@ -5531,7 +5611,7 @@ function PC() {
             <span className="whitespace-nowrap">コマンド</span><small className="justify-self-start">{COMMANDS.length}件</small>
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
           </span> : null} title={right === "stock" || right === "thread" || right === "subagents" || right === "commands" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : right === "command" ? `${RIGHT.command}: ${command.desc ?? command.cmd}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "commands" ? "commands:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
-            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span><span className="text-right" data-sketch-change="505:作業時間の列">作業時間</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
+            sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span><span className="text-right" data-sketch-change="505:作業時間の列">作業時間</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task" || (right === "stock" && stockUi === "item")) && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
             <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent" || right === "command"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" || right === "commands" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
@@ -6017,6 +6097,7 @@ function Phone() {
   }, []);
   const quoteOf = (x) => x.quote || P_AI.find((p) => p[0] === x.id)?.[1] || "";
   const [stock, setStock] = useKept("phone.stock", []);
+  const [phoneStockOpen, setPhoneStockOpen] = useState(() => once("phone.stockOpen") ?? null);
   const [threads, setThreads] = useKept("phone.threads", []);
   /* スレッドを一度も読めていない状態 (読み込み中・初回の失敗) の見本 */
   const [threadUnknown] = useState(() => once("phone.threadUnknown") === true);
@@ -6480,8 +6561,26 @@ function Phone() {
         </div>
       </PSheet>}
       {sheet === "stock" && <PSheet onClose={closeSheet} title={`ストック ${stock.length} 件 · 送り先: ${s.x?.title || "会話"}`}>
-        {stock.length ? stock.map((x) => <div key={x.id} className="py-1 border-b border-line text-[14px] flex items-center gap-1"><div className="flex-1 min-w-0"><p className="text-[12px] text-muted truncate">&gt; {quoteOf(x)}</p><p className="truncate"><span className="font-bold mr-2">{x.kind}</span>{x.text}</p></div>
-          <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>編集</button><button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("削除しました"); }}>削除</button></div>) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
+        {stock.length ? stock.map((x) => {
+          const edit = <button className="h-11 px-2 text-[13px] font-bold text-accent" onClick={() => { setSel(x.id); setSelText(x.quote || null); setNote(x.text); setStockAttached(Array.from({ length: x.images || 0 }, (_, n) => [1280, 800, ["#0891b2", "#db2777", "#0f766e"][n % 3]])); openStockSheet(x.kind, x); }}>編集</button>;
+          const del = <button className="h-11 px-2 text-[13px] font-bold text-muted" onClick={() => { setStock((y) => y.filter((z) => z.id !== x.id)); say("削除しました"); }}>削除</button>;
+          const open = phoneStockOpen === x.id, qq = x.kind === "質問";
+          const quoteLines = (x.quote || quoteOf(x)).split("\n");
+          const hidden = Math.max(0, quoteLines.length - 1) + Math.max(0, (x.text || "").split("\n").length - 1 - stockExcerptAt(x.text).index);
+          return <div key={x.id} className="py-2 border-b border-line text-[14px]">
+            <button type="button" aria-expanded={open} className="block w-full text-left" onClick={() => setPhoneStockOpen(open ? null : x.id)}>
+              <span className="flex items-center gap-1.5 text-[12px] leading-[18px]">
+                <span aria-hidden="true" className="inline-flex w-[18px] h-[18px] shrink-0 items-center justify-center rounded font-mono text-[11px] font-bold" style={qq ? { color: "var(--accent)", background: "color-mix(in srgb, var(--accent) 11%, transparent)" } : { color: "var(--ink)", background: "var(--raised)" }}>{qq ? "?" : "!"}</span>
+                <span className="text-[11px] font-bold" style={{ color: qq ? "var(--accent)" : "var(--ink)" }}>{x.kind}</span>
+                <span className="ml-auto font-mono text-[11px] text-muted">{x.pos || "会話"}</span>
+              </span>
+              {open ? <span className="mt-1 block border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted whitespace-pre-wrap">{quoteLines.join("\n")}</span> : <span className="mt-1 block truncate border-l-2 border-line pl-2 text-[12px] leading-[18px] text-muted">{quoteLines[0]}</span>}
+              {open ? <span className="mt-1 block">{x.text ? mdBlocks(x.text, "text-[14px] leading-6") : <span className="text-[14px] leading-6 text-muted">（本文なし）</span>}</span> : <span className="mt-1 block truncate text-[14px] text-ink">{stockExcerpt(x.text) || "（本文なし）"}</span>}
+              {open ? <span className="mt-1 block text-[12px] text-muted">押すと畳む</span> : hidden > 0 && <span className="mt-1 block text-[12px] text-muted">… 残り {hidden} 行 (押すと開く)</span>}
+            </button>
+            <div className="flex gap-2">{edit}{del}</div>
+          </div>;
+        }) : <p className="text-[14px] text-muted py-2">ストックはありません。AI の発言の文字を長押しで選んで、質問か指示を書きます。</p>}
         {(() => { const send = (kinds, label) => { const out = stock.filter((x) => kinds.includes(x.kind)); if (!out.length) return say(`送る${label}がありません`); setThreads((t) => [...t, ...out.filter((x) => x.kind === "質問").map((x, n) => ({ id: "sent-" + Date.now() + "-" + n, st: "working", unread: false, title: (x.text || "無題").split("\n")[0], quote: typeof x.quote === "string" ? x.quote : "", ans: null, at: "いま" }))]); setStock((x) => x.filter((y) => !kinds.includes(y.kind))); setSheet(null); say(`${out.length} 件を送りました。質問はスレッドで答えが返ります`); }; return (
           <div className="mt-3 flex gap-2"><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["質問"], "質問")}>質問だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg border border-line font-bold text-[13px] disabled:bg-raised disabled:text-muted" onClick={() => send(["指示"], "指示")}>指示だけ</button><button disabled={!stock.length} className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted" onClick={() => send(["質問", "指示"], "もの")}>全部送る</button></div>); })()}
       </PSheet>}
@@ -6684,6 +6783,22 @@ const STOCK_DEMO = [
   { id: 2, kind: "質問", text: "定期処理の負荷は問題ない?", quote: [CONV[at("q1") + 1].t], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-", at: at("q1") + 2 },
   { id: 3, kind: "指示", text: "定期処理の間隔は 1 分ではなく 5 分に広げて", quote: ["A (推奨): 1 分ごとの定期処理で戻す"], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-", at: at("q1") + 3 },
 ];
+/* ストックの一覧の見本。本文が長い指示を 1 件含む */
+const STOCK_LONG = [
+  { id: 1, kind: "指示", pos: "会話", text: "新規会話 (タイトル「everystate 適合検査 PoC の計画」) を作り、次の内容で PoC の作業計画を立てさせること。計画の作成だけに留め、実装や依存の追加には着手させないこと。\n\n- 目的: Hono サーバー + ランナー + SQLite の実装から実行の観測列 (JSONL) を出すテスト側のアダプターを作り、`everystate` 0.4.14 の `conform` (trace conformance) で TLA+ 仕様と照合する PoC の計画を立てる。方向は実装→仕様 (記録した実行を仕様に照らす) とし、モデル→実装の再生は対象外とする。\n- 対象: docs/design/features/conversation-stage.md「完了の知らせの受け付け」。AI の `done` 知らせが `seq` を控えて git 検査 (最大 10 秒) をしているあいだに開発者の入力が届くと完了を記録しない、という競合を題材にする。\n- 既知の前提: `everystate` 0.4.14 は Node >= 20・MIT・Java 不要。CLI `everystate conform --trace run.jsonl Spec.tla` と JS API `conform({root, modules, config, trace})` がある。観測は `{\"action\":\"…\",\"state\":{…}}` の形で、`state` は仕様変数の一部だけ書けば残りは制約なし。`action` は `Next` で名付けた操作名に一致させる。時相性質は有限の記録では検査されない。環境は Node 26.15.1、pnpm、Hono ^4.13.16、better-sqlite3、vitest、fast-check 4.11。\n- アダプターは Hono のミドルウェアにせず、テスト側のコードにする (モデルの操作名→実装呼び出しの対応、各ステップ後の状態の射影、JSONL の書き出し)。\n- 割り込みの作り方 (偽 git を待てるようにする、開発者入力を API かランナー経由で呼ぶ、一時 SQLite を使う、本物のサーバーとランナーを立てるか `app.request()` で済ませるか) と、vitest の結合テストおよび `everystate conform` の CI への組み込み方を計画に含める。\n- 計画には、TLA+ 仕様の変数・操作・不変条件の設計、変更するファイル、手順、検証方法、完了の判定条件を含める。\n- 制約: 依存の追加は devDependency に限る。本番コードと Hono のルーティングに手を入れない。既存テストを壊さない。計画は提示して終え、ユーザーが精査してから実装を依頼する。", quote: ["つまり **決定表そのものは純粋関数で、property テストで足りる**部分です。TLA+ が効くのは、その表を**複数の操作がどんな順番で重なっても満たすか**を調べる部分です。"], key: "conv-shop-api--0--0-", line: at("limit"), line2: at("limit"), ckey: "shop-api--0-conv-" },
+  { id: 2, kind: "質問", pos: "会話", text: "定期処理の負荷は問題ない?", quote: ["A (推奨): 1 分ごとの定期処理で戻す"], key: "conv-shop-api--0--0-", line: at("q1"), line2: at("q1"), ckey: "shop-api--0-conv-" },
+  { id: 3, kind: "指示", pos: "src/order/confirm.ts:5", stale: true, text: "期限は設定値から読むようにして。既定は 30 分のまま", quote: ["const LIMIT_MINUTES = 30;"], key: "conv-shop-api--0--0-", line: at("q1") + 1, line2: at("q1") + 1, ckey: "shop-api--0-conv-" },
+  { id: 4, kind: "質問", pos: "会話", text: "トランザクションを分けたときの扱いも教えて", quote: ["在庫の引き当ては、予約の作成と同じトランザクションで行います。"], key: "conv-shop-api--0--0-", line: at("q1") + 2, line2: at("q1") + 2, ckey: "shop-api--0-conv-" },
+];
+/* 1 件の表示の引用元の畳みを見せる見本。1 件目の引用を 4 行にする */
+const STOCK_LONG_QUOTE = [
+  { ...STOCK_LONG[0], quote: ["つまり **決定表そのものは純粋関数で、property テストで足りる**部分です。", "TLA+ が効くのは、その表を**複数の操作がどんな順番で重なっても満たすか**を調べる部分です。", "決定表の検証は、表そのものを property テストで確かめます。", "TLA+ は、複数の操作が重なるときの満たし方を調べるときだけ使います。"] },
+  ...STOCK_LONG.slice(1),
+];
+const PHONE_STOCK_LONG = [
+  { id: "p2", kind: "指示", pos: "会話", text: "新規会話 (タイトル「everystate 適合検査 PoC の計画」) を作り、次の内容で PoC の作業計画を立てさせること。計画の作成だけに留め、実装や依存の追加には着手させないこと。\n\n- 目的: Hono サーバー + ランナー + SQLite の実装から実行の観測列 (JSONL) を出すテスト側のアダプターを作り、`everystate` 0.4.14 の `conform` で TLA+ 仕様と照合する PoC の計画を立てる。\n- 制約: 依存の追加は devDependency に限る。既存テストを壊さない。", quote: "つまり **決定表そのものは純粋関数で、property テストで足りる**部分です。TLA+ が効くのは、その表を**複数の操作がどんな順番で重なっても満たすか**を調べる部分です。" },
+  { id: "p1", kind: "質問", pos: "会話", text: "定期処理の負荷は問題ない?", quote: "A (推奨): 1 分ごとの定期処理で戻す" },
+];
 /* ターミナルの Normal モードの画面に出す出力の見本 */
 const TERM_DEMO = ["$ vp test", "", " RUN  v3.2.4 /Users/dev/booking-web", "", " ✓ src/calendar/holiday.test.ts (6 tests) 12ms", " ✗ src/calendar/month.test.ts > 祝日を赤く表示する", "   AssertionError: expected 'black' to be 'red'", "", " Test Files  1 failed | 1 passed (2)", "      Tests  1 failed | 6 passed (7)", "$ "];
 const TERM_DEMO_SHOP = ["$ vp test", "", " RUN  v3.2.4 /Users/dev/shop-api", "", " ✓ src/order/csv.test.ts (4 tests) 9ms", " ✗ src/order/csv.test.ts > 文字化けを直す", "   AssertionError: expected '\\uFEFF' to be ''", "", " Test Files  1 failed | 0 passed (1)", "      Tests  1 failed | 4 passed (5)", "$ "];
@@ -6835,7 +6950,9 @@ const SKETCH_VIEWS = {
   "pc-conv-working--timeline-read-error-empty": pc(CSV_V, "timeline", { once: { "pc.timelineReadError": "empty" } }),
   "pc-conv-working--task": pc(CSV_V, "task"),
   "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "A", q2: "変えられるようにして。既定は 30 分" } } }),
-  "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_DEMO } }),
+  "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG } }),
+  "pc-conv--stock--item": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG_QUOTE }, once: { "pc.stockUi": "item", "pc.stockCur": 1 } }),
+  "pc-conv--stock--item--quote-open": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG_QUOTE }, once: { "pc.stockUi": "item", "pc.stockCur": 1, "pc.stockQuoteOpen": true } }),
   "pc-conv--thread": pc(CONV_V, "thread", { keep: { "pc.threads": [{ ...STOCK_DEMO[1], done: false }] } }),
   "pc-conv--subagents": pc(CONV_V, "subagents", { keep: { "once.pc.focus": "right" } }),
   "pc-conv--subagents-wide": pc(CONV_V, "subagents", { keep: { "pc.rightW": 39.5 }, once: { "pc.focus": "right" } }),
@@ -6975,7 +7092,8 @@ const SKETCH_VIEWS = {
   "phone-chat--diff-open": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.diffOpen": true } }),
   "phone-chat--select": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sel": "p1", "phone.selText": "在庫が足りないときは、予約を作らずにエラーを返します。" } }),
   "phone-chat--offline": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "期限は設定で変えられるようにして" }, once: { "phone.offline": true } }),
-  "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "stock" } }),
+  "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": PHONE_STOCK_LONG }, once: { "phone.sheet": "stock" } }),
+  "phone-chat--stock--open": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": PHONE_STOCK_LONG }, once: { "phone.sheet": "stock", "phone.stockOpen": "p2" } }),
   /* ストックの質問を書くシートに、画像を添えた状態 */
   "phone-chat--stock-image": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "質問", "phone.sel": "p1", "phone.note": "この画面のエラーはどう直す?", "phone.stock-image": true } }),
   "phone-chat--threads": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "threads" } }),

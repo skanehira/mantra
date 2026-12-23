@@ -6,19 +6,21 @@ import { destinationName } from "../../../shared/agent";
 import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
 import type { StockSession } from "../../lib/stock/session";
+import { remainingLines } from "../../lib/stock/excerpt";
 import { ItemWindow } from "../../items/ItemWindow";
 import {
   StockBand,
+  StockHeaderButtons,
   StockItemBody,
   StockItemHead,
+  StockItemMore,
   StockItemQuote,
   StockItemStale,
   firstLine,
   staleNotice,
-  stockItemBody,
-  stockItemKindLabel,
-  stockItemMark,
-  stockItemPosition,
+  stockItemExcerpt,
+  stockItemHeadText,
+  stockItemMore,
 } from "./stock-item-parts";
 
 export const stockView = "stock-list";
@@ -26,22 +28,18 @@ export const stockView = "stock-list";
 function stockItemLines(
   item: StockItem,
   cursor: boolean,
-  jump: (this: void, item: StockItem) => void | Promise<void>,
+  openItem: (this: void, item: StockItem) => void,
 ): LineInfo[] {
-  const open = () => jump(item);
+  const open = () => openItem(item);
+  const remaining = remainingLines(item.quote.text, item.text);
+  const head = stockItemHeadText(item);
   return [
     {
       kind: "row",
       id: item.id,
-      text: `${stockItemMark(item)} ${stockItemKindLabel(item)} ${stockItemPosition(item)} ${stockItemBody(item)} ${firstLine(item.quote.text)}`,
+      text: head,
+      ariaLabel: head,
       node: () => <StockItemHead item={item} cursor={cursor} />,
-      open,
-    },
-    {
-      kind: "text",
-      text: stockItemBody(item),
-      unplaceable: true,
-      node: () => <StockItemBody item={item} />,
       open,
     },
     {
@@ -62,17 +60,35 @@ function stockItemLines(
           },
         ]
       : []),
+    {
+      kind: "text",
+      text: stockItemExcerpt(item),
+      unplaceable: true,
+      node: () => <StockItemBody item={item} />,
+      open,
+    },
+    ...(remaining > 0
+      ? [
+          {
+            kind: "note" as const,
+            text: stockItemMore(remaining),
+            unplaceable: true as const,
+            node: () => <StockItemMore count={remaining} />,
+            open,
+          },
+        ]
+      : []),
   ];
 }
 
 export function StockWindow({
   stock,
   title,
-  jump,
+  openItem,
 }: {
   stock: StockSession;
   title: string;
-  jump(this: void, item: StockItem): void | Promise<void>;
+  openItem(this: void, item: StockItem): void;
 }) {
   const state = useSyncExternalStore(stock.subscribe, stock.snapshot, stock.snapshot);
   const owner = useContext(BufferControllerContext)!;
@@ -93,7 +109,7 @@ export function StockWindow({
       });
     const cursorItem = items.find((item) => item.id === cursorId);
     for (const item of items) {
-      rows.push(...stockItemLines(item, item === cursorItem, jump));
+      rows.push(...stockItemLines(item, item === cursorItem, openItem));
       if (item === cursorItem && item.state === "stocked" && rightView === stockView)
         rows.push(
           {
@@ -160,9 +176,13 @@ export function StockWindow({
         },
       );
     return rows;
-  }, [state, stock, title, jump, bindings, cursorId, rightView]);
+  }, [state, stock, title, openItem, bindings, cursorId, rightView]);
   return (
-    <Frame title={`ストック: ${title}`} side="right">
+    <Frame
+      title={`ストック: ${title}`}
+      side="right"
+      aside={<StockHeaderButtons controller={owner} />}
+    >
       <ItemWindow
         side="right"
         viewName={stockView}

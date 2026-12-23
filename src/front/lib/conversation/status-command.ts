@@ -73,6 +73,7 @@ const conversationRightViews = new Set([
   "timeline-task",
   "file-tree",
   "stock-list",
+  "stock-item",
   "stock-thread-list",
   "subagents",
   "subagent",
@@ -121,7 +122,10 @@ export function resolveStatusTarget(
     if (!view) return { kind: "none" };
     if (threadViews.has(view.view)) return { kind: "thread" };
     if (conversationRightViews.has(view.view)) {
-      const id = rightConversationId(view.view, view.target);
+      const id =
+        view.view === "stock-item"
+          ? (view.parent ?? null)
+          : rightConversationId(view.view, view.target);
       return id ? { kind: "conversation", id, surface: "other" } : { kind: "none" };
     }
     return { kind: "none" };

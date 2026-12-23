@@ -3120,6 +3120,16 @@ test("引用した箇所のファイルを開いたまま、ストックの一�
 
     await act(async () => app.controller.open());
     await waitFor(() =>
+      expect(app.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "s3",
+        parent: "c1",
+      }),
+    );
+    const detail = await screen.findByRole("region", { name: /^ストック: / });
+    await within(detail).findByText("引用元");
+    await act(async () => app.controller.open());
+    await waitFor(() =>
       expect(app.controller.snapshot().notice?.message).toBe(
         "引用した箇所へ移りました。Ctrl+o で戻ります",
       ),
@@ -3358,6 +3368,16 @@ test("ファイルの画面からストックの一覧の会話の引用で Ente
     });
     expect(row).toBeVisible();
 
+    await act(async () => app.controller.open());
+    await waitFor(() =>
+      expect(app.controller.right.current).toEqual({
+        view: "stock-item",
+        target: "s2",
+        parent: "c1",
+      }),
+    );
+    const detail = await screen.findByRole("region", { name: /^ストック: / });
+    await within(detail).findByText("引用元");
     await act(async () => app.controller.open());
     const main = await buffer("予約", "最後の行です。");
 

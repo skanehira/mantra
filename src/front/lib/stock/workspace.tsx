@@ -7,6 +7,11 @@ import type { BufferController } from "../../buffer/controller";
 import type { ActionContext, ActionDef } from "../../buffer/keymap/registry";
 import { isThreadRight, type RightView } from "../../buffer/right-window";
 import { StockWindow, stockView } from "../../components/stock/StockWindow";
+import {
+  StockItemWindow,
+  StockQuoteOpen,
+  stockItemView,
+} from "../../components/stock/StockItemWindow";
 import { ThreadList, threadListView } from "../../components/stock/ThreadList";
 import { ThreadWindow, stockThreadView } from "../../components/stock/ThreadWindow";
 import {
@@ -14,7 +19,11 @@ import {
   type ObserveOverflow,
 } from "../../components/stock/thread-parts";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
-import { stockQuoteViews as quoteViews, stockUndoViews as undoViews } from "../conversation/keymap";
+import {
+  stockItemViews,
+  stockQuoteViews as quoteViews,
+  stockUndoViews as undoViews,
+} from "../conversation/keymap";
 import { ConversationApiError } from "../conversation/api";
 import type { ConversationApi, Conversation } from "../conversation/types";
 import { ConversationSession, type ConversationEnvironment } from "../conversation/session";
@@ -95,6 +104,7 @@ export function createStockWorkspace({
 }) {
   const scopes = new Map<string, Scope>();
   const sessions = new Map<string, StockSession>();
+  const quoteOpen = new StockQuoteOpen();
   const threadSessions = new WeakMap<StockSession, Map<string, ConversationSession>>();
   type ThreadConnection = {
     views: number;
@@ -291,6 +301,20 @@ export function createStockWorkspace({
     if (item) stock.setPlacement(item);
     controller.openRight({ view: stockView, target: stock.id });
   }
+  function openItem(stock: StockSession, item: StockItem) {
+    stock.setPlacement(item.id);
+    quoteOpen.reset();
+    controller.openRight({ view: stockItemView, target: item.id, parent: stock.id });
+  }
+  const itemOpeners = new WeakMap<StockSession, (item: StockItem) => void>();
+  const opener = (stock: StockSession) => {
+    let open = itemOpeners.get(stock);
+    if (!open) {
+      open = (item) => openItem(stock, item);
+      itemOpeners.set(stock, open);
+    }
+    return open;
+  };
   const shownRight = () => {
     const view = controller.right.current;
     return view && JSON.stringify([view.view, view.target, view.parent]);
@@ -485,6 +509,13 @@ export function createStockWorkspace({
   }
 
   function itemAt(ctx: ActionContext, stock: StockSession) {
+    if (ctx.view === stockItemView) {
+      const right = controller.right.current;
+      if (!right || right.view !== stockItemView) return undefined;
+      return stock
+        .snapshot()
+        .items.find((item) => item.id === right.target && item.state === "stocked");
+    }
     if (ctx.view !== stockView) return markedItem(ctx, stock);
     const id = controller.currentLine(ctx.window)?.id;
     return stock.snapshot().items.find((item) => item.id === id && item.state === "stocked");
@@ -566,6 +597,21 @@ export function createStockWorkspace({
       controller.closeRight();
   }
 
+  function missingStockItem(id: string, parent: string) {
+    const view = controller.right.current;
+    if (view && view.view === stockItemView && view.target === id && view.parent === parent)
+      controller.previousRight();
+  }
+
+  const quoteItem = () => {
+    const view = controller.right.current;
+    if (!view || view.view !== stockItemView) return undefined;
+    const item = current()
+      ?.stock.snapshot()
+      .items.find((entry) => entry.id === view.target && entry.state === "stocked");
+    return item && item.quote.text.split(/\r?\n/).length > 2 ? item : undefined;
+  };
+
   function start() {
     let lastFocused: string | undefined = active?.id;
     const stopRoute = controller.subscribe(() => {
@@ -632,8 +678,30 @@ export function createStockWorkspace({
       ),
       register("mark.next", "次の印へ", (ctx) => navigateMark(ctx, 1), quoteViews),
       register("mark.prev", "前の印へ", (ctx) => navigateMark(ctx, -1), quoteViews),
+      controller.actions.register({
+        name: "stock.quote.expand",
+        label: "引用元を開く",
+        group: "質問と指示",
+        where: "ストックの 1 件の表示",
+        views: [stockItemView],
+        run: () => {
+          const item = quoteItem();
+          if (item) quoteOpen.set(item.id, true);
+        },
+      }),
+      controller.actions.register({
+        name: "stock.quote.collapse",
+        label: "引用元を畳む",
+        group: "質問と指示",
+        where: "ストックの 1 件の表示",
+        views: [stockItemView],
+        run: () => {
+          const item = quoteItem();
+          if (item) quoteOpen.set(item.id, false);
+        },
+      }),
       controller.registerActionInterceptor("item.edit", {
-        views: undoViews,
+        views: [...undoViews, ...stockItemViews],
         run(ctx) {
           const value = current();
           const item = value && itemAt(ctx, value.stock);
@@ -643,7 +711,7 @@ export function createStockWorkspace({
         },
       }),
       controller.registerActionInterceptor("item.delete", {
-        views: undoViews,
+        views: [...undoViews, ...stockItemViews],
         async run(ctx) {
           const value = current();
           const item = value && itemAt(ctx, value.stock);
@@ -730,15 +798,11 @@ export function createStockWorkspace({
     };
   }
 
-  const jumpItem = (item: StockItem) => {
-    const scope = scopes.get(item.conversationId);
-    if (scope) return jump(scope, item.quote);
-  };
   const jumpQuote = (conversationId: string, quote: Quote) => {
     const scope = lookup?.(conversationId) ?? scopes.get(conversationId);
     if (scope) return jump(scope, quote);
   };
-  const jumpThread = (quote: Quote) => {
+  const jumpCurrent = (quote: Quote) => {
     const value = current();
     if (value) return jump(value.scope, quote);
   };
@@ -772,7 +836,23 @@ export function createStockWorkspace({
       if (!value) return null;
       const { stock, scope } = value;
       if (view.view === stockView && view.target === stock.id)
-        return <StockWindow key={stock.id} stock={stock} title={scope.title} jump={jumpItem} />;
+        return (
+          <StockWindow key={stock.id} stock={stock} title={scope.title} openItem={opener(stock)} />
+        );
+      if (view.view === stockItemView && view.parent === stock.id)
+        return (
+          <StockItemWindow
+            key={`${stock.id}:${view.target}`}
+            stock={stock}
+            id={view.target}
+            parent={stock.id}
+            title={scope.title}
+            controller={controller}
+            jump={jumpCurrent}
+            missing={missingStockItem}
+            quoteOpen={quoteOpen}
+          />
+        );
       if (view.view === threadListView && view.target === stock.id) {
         const cursor = listCursor?.stock === stock ? listCursor : undefined;
         return (
@@ -800,7 +880,7 @@ export function createStockWorkspace({
             conversations={conversations}
             subscribe={subscribe}
             connectThread={connectThread}
-            jump={jumpThread}
+            jump={jumpCurrent}
             finished={finishThread}
             missing={missingThread}
             now={() => env.now()}
