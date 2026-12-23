@@ -349,6 +349,34 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         .run(input.now, input.targetId);
       recordStageIfChanged(input.targetId, "report", input.now);
     },
+    completeRoot(input) {
+      sqlite
+        .prepare(
+          `INSERT INTO design_completions
+             (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, target_id, source_seq, completed_at)
+           VALUES (?, ?, ?, 'implement', ?, NULL, ?, ?, ?)
+           ON CONFLICT(source_id, approval_seq) DO UPDATE SET
+             request_hash = excluded.request_hash,
+             base_commit = excluded.base_commit,
+             target_id = excluded.target_id,
+             source_seq = excluded.source_seq,
+             completed_at = excluded.completed_at`,
+        )
+        .run(
+          input.sourceId,
+          input.approvalSeq,
+          input.requestHash,
+          input.baseCommit,
+          input.targetId,
+          input.sourceSeq,
+          input.now,
+        );
+      markDesignCompleted(input.sourceId, input.now);
+      sqlite
+        .prepare("UPDATE conversations SET stage = 'implement', stage_changed_at = ? WHERE id = ?")
+        .run(input.now, input.targetId);
+      recordStageIfChanged(input.targetId, "report", input.now);
+    },
     completeImplement(input) {
       const result = sqlite
         .prepare(

@@ -4,6 +4,7 @@ import {
   designSkillFromMessage,
   implementationInstructions,
   implementationRequestTooLong,
+  implementationRunsAtRoot,
   implementationSkillFor,
   implementationTitle,
   parseCompleteDesignInput,
@@ -177,6 +178,12 @@ describe("設計スキルと実装スキルの対応", () => {
     expect(implementationSkillFor("dev-feat-spec")).toBe("dev-feat-impl");
     expect(implementationSkillFor("dev-spec")).toBe("dev-impl");
   });
+
+  it("dev-impl はプロジェクトのルートで動かし、dev-feat-impl は worktree で動かす", () => {
+    expect(implementationRunsAtRoot("dev-impl")).toBe(true);
+    expect(implementationRunsAtRoot("dev-feat-impl")).toBe(false);
+    expect(implementationRunsAtRoot("api-build")).toBe(false);
+  });
 });
 
 describe("初回の指示", () => {
@@ -207,6 +214,26 @@ describe("初回の指示", () => {
     expect(text).toContain(
       "再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。",
     );
+  });
+
+  it("オーケストレーターの初回の指示はプロジェクトのルートで動くことを伝え、worktree の利用を求めない", () => {
+    const text = buildImplementationRequest({
+      subject: "予約の取消期限",
+      skill: "dev-impl",
+      skillCommand: "/dev-impl",
+      documents: ["docs/design/booking.md"],
+      issues: [12],
+      requirements: null,
+      instructions: null,
+      worktreePath: "/repo/shop-api",
+      orchestrator: true,
+    });
+    expect(text).toContain("作業場所　/repo/shop-api");
+    expect(text).toContain(
+      "このプロジェクトのルートで、issue ごとに実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
+    );
+    expect(text).not.toContain("作成済みのこの worktree を使い");
+    expect(text).not.toContain("別の worktree を作らず");
   });
 
   it("設計の完了を知らせる判断と、実装スキルの決め方を開発者が始めた会話の実行にだけ渡す", () => {

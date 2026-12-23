@@ -4,6 +4,7 @@ import type { WorktreeActivity } from "../../../../shared/workspace/worktree-act
 import {
   buildImplementationRequest,
   implementationRequestTooLong,
+  implementationRunsAtRoot,
   implementationSkillFor,
   implementationTitle,
   parseCompleteDesignInput,
@@ -96,6 +97,15 @@ export type ImplementationStore = {
     sourceSeq: number;
     now: number;
   }): void;
+  completeRoot(input: {
+    sourceId: string;
+    approvalSeq: number;
+    requestHash: string;
+    baseCommit: string;
+    targetId: string;
+    sourceSeq: number;
+    now: number;
+  }): void;
 };
 
 export type ImplementationDependencies = {
@@ -121,7 +131,7 @@ export type CompleteDesignSuccess =
       result: "started" | "existing";
       conversation_id: string;
       title: string;
-      worktree: string;
+      worktree: string | null;
       run_state: string;
     };
 
@@ -165,7 +175,7 @@ function implementSuccess(
     result,
     conversation_id: target.id,
     title: target.title,
-    worktree: basename(target.cwd),
+    worktree: target.worktreeId === null ? null : basename(target.cwd),
     run_state: target.runState,
   });
 }
@@ -227,6 +237,8 @@ async function completeSerialized(
   if (!resolved) return fail(missingDesignSkill);
   const invalid = await validateImplement(deps, source, project, resolved);
   if (invalid) return fail(invalid);
+  if (implementationRunsAtRoot(resolved.skill))
+    return startRootImplementation(deps, source, project, resolved, hash, startSeq);
   return startImplementation(deps, source, project, resolved, hash, startSeq);
 }
 
@@ -267,6 +279,8 @@ async function handleExisting(
   if (!resolved) return fail(missingDesignSkill);
   const invalid = await validateImplement(deps, source, project, resolved);
   if (invalid) return fail(invalid);
+  if (implementationRunsAtRoot(resolved.skill))
+    return startRootImplementation(deps, source, project, resolved, hash, startSeq);
   return resumeImplementation(deps, source, project, existing, resolved, hash, startSeq);
 }
 
@@ -501,6 +515,120 @@ async function resumeImplementation(
     }
     if (error instanceof WorktreePreparationFailed) return fail(error.message);
     return fail(errorText(error));
+  }
+}
+
+async function startRootImplementation(
+  deps: ImplementationDependencies,
+  source: Conversation,
+  project: { id: string; path: string; defaultBranch: string; removed: boolean },
+  request: ResolvedImplementRequest,
+  hash: string,
+  startSeq: number,
+): Promise<CompleteDesignOutcome> {
+  const { runtime, store } = deps;
+  const requestText = buildImplementationRequest({
+    subject: request.subject,
+    skill: request.skill,
+    skillCommand: `/${deps.skillCommandName(request.skill, project.id)}`,
+    documents: request.documents,
+    issues: request.issues,
+    requirements: request.requirements,
+    instructions: request.instructions,
+    worktreePath: project.path,
+    orchestrator: true,
+  });
+  if (implementationRequestTooLong(requestText))
+    return fail(
+      "最初の指示が 8,000 文字を超えます。設計書や issue にまとめて参照先を指定し、要件や追加の指示を短くしてから、もう一度お知らせください。",
+    );
+  const title = implementationTitle(request.subject);
+  let committedTarget: string | null = null;
+  try {
+    const result = await runtime.start(
+      {
+        projectId: project.id,
+        kind: "chat",
+        cwd: project.path,
+        title,
+      },
+      {
+        message: { text: requestText, images: [], origin: "implementation" },
+        acceptance: (targetId) => ({
+          events: [],
+          before: () => {
+            const current = runtime.store.get(source.id);
+            if (
+              !current ||
+              current.closedAt !== null ||
+              current.runState !== "working" ||
+              current.projectId !== source.projectId ||
+              turnChangedAfter(runtime.store.events(source.id), startSeq)
+            )
+              throw new FinalizeRefused(
+                "設計の会話の状態が変わりました。読み直してから、もう一度お知らせください。",
+              );
+            const currentProject = store.project(current.projectId);
+            if (
+              !currentProject ||
+              currentProject.removed ||
+              !samePath(currentProject.path, project.path)
+            )
+              throw new FinalizeRefused(
+                "プロジェクトの登録が解除されました。実装を始められません。",
+              );
+            if (!store.approval(current.id, request.approvalSeq))
+              throw new FinalizeRefused(missingApproval);
+            if (store.queuedCount(current.id) > 0) throw new FinalizeRefused(undeliveredMessage);
+            if (store.get(current.id, request.approvalSeq))
+              throw new FinalizeRefused(existingDifferent);
+            const target = runtime.store.get(targetId);
+            if (
+              !target ||
+              target.kind !== "chat" ||
+              !samePath(target.cwd, project.path) ||
+              target.worktreeId !== null
+            )
+              throw new FinalizeRefused(
+                "実装の会話を作成できませんでした。もう一度お知らせください。",
+              );
+            store.completeRoot({
+              sourceId: current.id,
+              approvalSeq: request.approvalSeq,
+              requestHash: hash,
+              baseCommit: request.baseCommit,
+              targetId,
+              sourceSeq: current.lastSeq,
+              now: deps.now(),
+            });
+            committedTarget = targetId;
+          },
+        }),
+      },
+    );
+    if (result.isOk()) {
+      runtime.partsChanged(source.id, ["stage"]);
+      const target = runtime.store.get(result.value.conversationId);
+      if (!target) return fail("実装の会話を確認できませんでした。");
+      return implementSuccess("started", target);
+    }
+    const after = store.get(source.id, request.approvalSeq);
+    const target =
+      after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
+    if (after?.completedAt != null && target && committedTarget) {
+      runtime.partsChanged(source.id, ["stage"]);
+      return implementSuccess("started", target);
+    }
+    return fail(result.error.message);
+  } catch (error) {
+    const after = store.get(source.id, request.approvalSeq);
+    const target =
+      after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
+    if (after?.completedAt != null && target) {
+      runtime.partsChanged(source.id, ["stage"]);
+      return implementSuccess("started", target);
+    }
+    return fail(error instanceof FinalizeRefused ? error.message : errorText(error));
   }
 }
 

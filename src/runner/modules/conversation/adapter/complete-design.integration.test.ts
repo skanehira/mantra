@@ -339,10 +339,62 @@ describe("設計の完了と実装への引き継ぎ", () => {
     });
     expect(chosen.isError).toBe(false);
     const target2 = JSON.parse(chosen.text).conversation_id as string;
+    const targetConversation = second.runner.runtime.store.get(target2)!;
+    expect({ cwd: targetConversation.cwd, worktreeId: targetConversation.worktreeId }).toEqual({
+      cwd: second.projectPath,
+      worktreeId: null,
+    });
     const event2 = second.runner.runtime.store.events(target2)[0]!;
     const instruction2 = event2.type === "user_message" ? event2.payload.text : "";
     expect(instruction2.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
     expect(instruction2).toContain("実装スキル　dev-impl");
+    expect(instruction2).toContain(
+      "このプロジェクトのルートで、issue ごとに実装の会話を作って管理してください。",
+    );
+    expect(instruction2).not.toContain("作成済みのこの worktree を使い");
+    expect(second.fake.worktreePaths(second.projectPath)).toEqual([second.projectPath]);
+  });
+
+  it("dev-spec で設計したときは、設計の会話が worktree にあっても実装の会話をプロジェクトのルートで始める", async () => {
+    const f = await setup();
+    const designTree = join(f.projectPath, ".claude", "worktrees", "design-shared");
+    f.fake.addWorktree(f.projectPath, designTree, {
+      branch: "design-shared",
+      start: f.baseCommit,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt-design','p',?, 'design-shared','user')",
+      )
+      .run(designTree);
+    const designId = await f.designConversation(undefined, designTree, "wt-design", "dev-spec");
+    const result = await f.complete(designId);
+    expect(result.isError).toBe(false);
+    const answer = JSON.parse(result.text) as { conversation_id: string; result: string };
+    expect(answer.result).toBe("started");
+    const target = f.runner.runtime.store.get(answer.conversation_id)!;
+    expect({ cwd: target.cwd, worktreeId: target.worktreeId }).toEqual({
+      cwd: f.projectPath,
+      worktreeId: null,
+    });
+    expect(f.fake.worktreePaths(f.projectPath)).toEqual([f.projectPath, designTree]);
+    expect(f.fake.calls.filter((call) => call.method === "add")).toEqual([]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT worktree_id AS worktreeId, creation, base_commit AS baseCommit, target_id AS targetId FROM design_completions WHERE source_id=?",
+        )
+        .get(designId),
+    ).toEqual({
+      worktreeId: null,
+      creation: null,
+      baseCommit: f.baseCommit,
+      targetId: answer.conversation_id,
+    });
+    const event = f.runner.runtime.store.events(answer.conversation_id)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction).toContain("作業場所　" + f.projectPath);
+    expect(instruction).not.toContain("作成済みのこの worktree を使い");
   });
 
   it("設計に使ったスキルが dev-spec か dev-feat-spec でなければ実装を始めない", async () => {

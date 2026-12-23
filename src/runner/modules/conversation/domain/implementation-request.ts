@@ -57,6 +57,10 @@ export function implementationSkillFor(designSkill: DesignSkill): string {
   return implementationSkillByDesign[designSkill];
 }
 
+export function implementationRunsAtRoot(skill: string): boolean {
+  return skill === "dev-impl";
+}
+
 export type CompleteDesignRequest = DesignOnlyRequest | ImplementRequest;
 export type CompleteDesignValidation =
   | { ok: true; request: CompleteDesignRequest }
@@ -230,6 +234,7 @@ export function buildImplementationRequest(input: {
   requirements: string | null;
   instructions: string | null;
   worktreePath: string;
+  orchestrator?: boolean;
 }): string {
   const lines = [`${input.skillCommand} ${input.subject}を実装してください。`];
   for (const document of input.documents) lines.push(`設計書　${document}`);
@@ -239,15 +244,25 @@ export function buildImplementationRequest(input: {
   lines.push(`実装スキル　${input.skill}`);
   if (input.instructions !== null) lines.push(`追加の指示　${input.instructions}`);
   lines.push(`作業場所　${input.worktreePath}`);
-  lines.push(
-    "作成済みのこの worktree を使い、ここでプロジェクトのセットアップを行ってください。別の worktree を作らず、この worktree で実装してください。",
-  );
-  lines.push(
-    `指定された実装スキル「${input.skill}」が使えることを確かめ、対象「${input.subject}」と作業場所「${input.worktreePath}」を伝えてください。使えないときは作業を始めず、この会話で再指定を求めてください。再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。`,
-  );
-  lines.push(
-    "別の worktree の作成や対象外の issue の処理が必須で両立できなければ、作業を広げず理由を伝えてください。",
-  );
+  if (input.orchestrator) {
+    lines.push(
+      "このプロジェクトのルートで、issue ごとに実装の会話を作って管理してください。実装は子の会話が worktree を作って行います。",
+    );
+    lines.push(
+      `指定された実装スキル「${input.skill}」が使えることを確かめ、対象「${input.subject}」と作業場所「${input.worktreePath}」を伝えてください。使えないときは作業を始めず、この会話で再指定を求めてください。再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。`,
+    );
+    lines.push("対象外の issue の処理が必要になったら、作業を広げず理由を伝えてください。");
+  } else {
+    lines.push(
+      "作成済みのこの worktree を使い、ここでプロジェクトのセットアップを行ってください。別の worktree を作らず、この worktree で実装してください。",
+    );
+    lines.push(
+      `指定された実装スキル「${input.skill}」が使えることを確かめ、対象「${input.subject}」と作業場所「${input.worktreePath}」を伝えてください。使えないときは作業を始めず、この会話で再指定を求めてください。再指定の返答があるまでプロジェクトのセットアップや変更を行わず、同じ会話で続けてください。`,
+    );
+    lines.push(
+      "別の worktree の作成や対象外の issue の処理が必須で両立できなければ、作業を広げず理由を伝えてください。",
+    );
+  }
   return lines.join("\n");
 }
 
