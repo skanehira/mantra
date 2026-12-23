@@ -67,10 +67,7 @@ export function* readHistoryMessages(
        FROM conversation_events AS e
        WHERE e.conversation_id=? AND e.seq ${direction === "before" ? "<" : ">="} ?
          AND (
-           (e.type='user_message' AND json_extract(e.payload, '$.origin') IN ('developer','queued','interrupt','answer_text')
-             AND NOT EXISTS (
-               SELECT 1 FROM stock_items AS stock WHERE stock.conversation_id=e.conversation_id AND stock.sent_seq=e.seq
-             ))
+           (e.type='user_message' AND json_extract(e.payload, '$.origin') IN ('developer','queued','interrupt','stock','answer_text'))
            OR (e.type='assistant_text' AND json_extract(e.payload, '$.parent_tool_use_id') IS NULL)
            OR (e.type='answer' AND json_extract(e.payload, '$.as_message')=0)
          )
