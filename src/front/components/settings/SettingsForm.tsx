@@ -827,8 +827,8 @@ export function SettingsForm({ controller, section, global, project, save }: For
                 className="pr-dot"
                 style={{
                   backgroundColor:
-                    section?.projectIndex !== undefined && section.projectIndex >= 0
-                      ? projectColor(section.projectIndex)
+                    section?.colorIndex !== undefined
+                      ? projectColor(section.colorIndex)
                       : undefined,
                 }}
               />

@@ -23,13 +23,20 @@ export function createWorkspaceRepository(
       return [...spaces.values()];
     },
     projects(id) {
-      const rows = database()
-        .sqlite.prepare(`SELECT p.id,p.name FROM workspaces w
-        LEFT JOIN projects p ON p.workspace_id=w.id AND p.removed_at IS NULL
-        WHERE w.id=? ORDER BY p.rowid`)
-        .all(id) as (WorkspaceProject | { id: null; name: null })[];
-      if (!rows.length) return undefined;
-      return rows.filter((row) => row.id !== null);
+      const db = database().sqlite;
+      if (!db.prepare("SELECT 1 FROM workspaces WHERE id=?").get(id)) return undefined;
+      const rows = db
+        .prepare(
+          "SELECT id, name, rowid AS rowId, COALESCE(sort_order, rowid) AS sortValue FROM projects WHERE workspace_id=? AND removed_at IS NULL ORDER BY rowid",
+        )
+        .all(id) as { id: string; name: string; rowId: number; sortValue: number }[];
+      return rows
+        .map((row, colorIndex): WorkspaceProject & { rowId: number; sortValue: number } => ({
+          ...row,
+          colorIndex,
+        }))
+        .sort((a, b) => a.sortValue - b.sortValue || a.rowId - b.rowId)
+        .map(({ id: projectId, name, colorIndex }) => ({ id: projectId, name, colorIndex }));
     },
     deleteEmpty(id) {
       const db = database().sqlite;

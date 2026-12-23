@@ -1,17 +1,28 @@
 import { z } from "zod";
 import { errorResponseSchema } from "../../shared/api";
 import {
+  projectOrderResponseSchema,
+  projectOrderSaveFailureMessage,
+} from "../../shared/api/project";
+import {
   inboxResponseSchema,
   projectsResponseSchema,
+  type ColumnName,
   type InboxResponse,
   type ProjectsResponse,
 } from "../../shared/inbox/schema";
+import {
+  boardColumnsInputSchema,
+  boardColumnsSaveFailureMessage,
+} from "../../shared/settings/board-columns";
 import type { ServerMessage } from "../../shared/ws";
 
 export type BoardQuery = { project?: string; closed: boolean };
 export type InboxApi = {
   inbox: (query: BoardQuery) => Promise<InboxResponse>;
   projects: () => Promise<ProjectsResponse>;
+  saveBoardColumns: (columns: ColumnName[]) => Promise<{ columns: ColumnName[] }>;
+  saveProjectOrder: (projectIds: string[]) => Promise<{ projectIds: string[] }>;
 };
 type Failure = { code: string; message: string };
 type QueuedRefresh = { after: Promise<void>; promise: Promise<void> };
@@ -28,10 +39,24 @@ export function createInboxApi(
   fetcher: typeof fetch,
   deadline = () => AbortSignal.timeout(10_000),
 ): InboxApi {
-  async function request<T>(path: string, schema: z.ZodType<T>): Promise<T> {
+  async function request<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    init?: { method: "GET" | "PUT"; body?: unknown },
+  ): Promise<T> {
     const signal = deadline();
     try {
-      const response = await fetcher(path, { method: "GET", cache: "no-store", signal });
+      const response = await fetcher(path, {
+        method: init?.method ?? "GET",
+        cache: "no-store",
+        signal,
+        ...(init?.body === undefined
+          ? {}
+          : {
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(init.body),
+            }),
+      });
       if (!response.ok) {
         const failure = errorResponseSchema.safeParse(await response.json().catch(() => null));
         throw new InboxApiError(
@@ -57,6 +82,16 @@ export function createInboxApi(
       return request(`/api/inbox${query ? `?${query}` : ""}`, inboxResponseSchema);
     },
     projects: () => request("/api/projects", projectsResponseSchema),
+    saveBoardColumns: (columns) =>
+      request("/api/settings/board-columns", boardColumnsInputSchema, {
+        method: "PUT",
+        body: { columns },
+      }),
+    saveProjectOrder: (projectIds) =>
+      request("/api/projects/order", projectOrderResponseSchema, {
+        method: "PUT",
+        body: { projectIds },
+      }),
   };
 }
 export type TabVisibility = {
@@ -354,6 +389,26 @@ export class InboxStore {
         .map((resource) => resource.refresh()),
     );
   };
+  private async saveOrder<T>(call: () => Promise<T>, fallback: string): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      throw new Error(
+        error instanceof InboxApiError && error.status !== undefined ? error.message : fallback,
+      );
+    }
+  }
+  async saveBoardColumns(columns: ColumnName[]) {
+    await this.saveOrder(() => this.api.saveBoardColumns(columns), boardColumnsSaveFailureMessage);
+    await this.reload();
+  }
+  async saveProjectOrder(projectIds: string[]) {
+    await this.saveOrder(
+      () => this.api.saveProjectOrder(projectIds),
+      projectOrderSaveFailureMessage,
+    );
+    await this.reload();
+  }
   dispose() {
     for (const resource of [this.inbox, this.projects, ...this.boards.values()]) resource.dispose();
     this.runnerListeners.clear();

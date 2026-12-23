@@ -3,11 +3,15 @@ import { Hono, type Context } from "hono";
 import { err, type Result } from "neverthrow";
 import { z, type ZodError } from "zod";
 import {
+  projectOrderInputSchema,
+  projectOrderInvalidMessage,
+  projectOrderSaveFailureMessage,
   projectPatchSchema,
   projectRegistrationSchema,
   projectSettingsRevisionHeader,
 } from "../../../../shared/api/project";
 import type { ProjectDependencies, ProjectError } from "../domain/project-settings";
+import { reorderProjects } from "../usecase/reorder-projects";
 import { getProject } from "../usecase/get-project";
 import { listPathCandidates } from "../usecase/list-path-candidates";
 import { registerProject } from "../usecase/register-project";
@@ -175,6 +179,16 @@ export function createProjectRoutes(deps: ProjectDependencies) {
       apiProvider = provider.data;
     }
     return deps.models(parsed.data, apiProvider);
+  });
+  app.put("/projects/order", async (c) => {
+    const parsed = projectOrderInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: { code: "invalid_input", message: projectOrderInvalidMessage } }, 400);
+    try {
+      return respond(c, await reorderProjects(parsed.data.projectIds, deps));
+    } catch {
+      return c.json({ error: { code: "internal", message: projectOrderSaveFailureMessage } }, 500);
+    }
   });
   app.get("/projects/:id", (c) => {
     const result = getProject(c.req.param("id"), deps);

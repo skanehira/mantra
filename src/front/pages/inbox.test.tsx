@@ -10,6 +10,7 @@ import { Buffer } from "../buffer/Buffer";
 import { registerBoardActions } from "../components/board/Board";
 import { fullMotion } from "../components/working-line";
 import { board, card, inboxFixture } from "../lib/inbox.test-support";
+import { InboxApiError } from "../lib/inbox-store";
 import { press } from "../items/item-window.test-support";
 import { registerWorkspaceControls } from "../components/WorkspacePicker";
 import { createProjectSettingsApi } from "../lib/project-settings-api";
@@ -634,5 +635,267 @@ it("背景の分割ウィンドウのボードは自分の分割にウィンド�
       boardFocused: true,
       outline: true,
     },
+  });
+});
+
+describe("一覧のボードのカラムの並び替え", () => {
+  const labels = () =>
+    screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
+  const defaultLabels = [
+    "要対応",
+    "応答",
+    "設計",
+    "実装",
+    "マージ承認",
+    "PR",
+    "ペンディング",
+    "完了",
+  ];
+  function mockBoardRects(host: HTMLElement) {
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 1600, 600);
+    const columns = Array.from(host.querySelectorAll<HTMLElement>("[data-column]"));
+    columns.forEach((column, index) => {
+      column.getBoundingClientRect = () => new DOMRect(index * 190, 0, 180, 400);
+    });
+    const row = host.querySelector<HTMLElement>("[data-board-row]")!;
+    row.getBoundingClientRect = () => new DOMRect(0, 0, 1520, 420);
+    return columns;
+  }
+  it("（US-002）カラムの見出しをドラッグして離すと、そのカラムが離した位置に移り、同じ会話のカードにカーソルが付いていく", async () => {
+    const initial = board({ urgent: [card()], reply: [working({})] });
+    const fixture = inboxFixture(initial);
+    let current = initial;
+    fixture.api.saveBoardColumns.mockImplementation(async (columns) => {
+      current = {
+        columns: columns.map((name) => current.columns.find((column) => column.name === name)!),
+      };
+      return { columns };
+    });
+    fixture.api.inbox.mockImplementation(async () => current);
+    const { boardElement, controller } = mount(fixture);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    fireEvent.mouseDown(cardOf("予約 API の壁打ち"));
+    const columns = mockBoardRects(boardElement());
+    const reply = columns[1]!.getBoundingClientRect();
+    const design = columns[2]!.getBoundingClientRect();
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(header, { button: 0, clientX: design.left + 90, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: reply.left + reply.width / 4, clientY: 100 });
+    expect({
+      badge: boardElement().querySelector("[data-column-drag-badge]")?.textContent,
+      badgeHidden: boardElement()
+        .querySelector("[data-column-drag-badge]")
+        ?.getAttribute("aria-hidden"),
+      lineHidden: boardElement()
+        .querySelector("[data-column-drop-line]")
+        ?.getAttribute("aria-hidden"),
+      grabbing: boardElement().className.includes("cursor-grabbing"),
+      order: labels(),
+    }).toEqual({
+      badge: "設計0",
+      badgeHidden: "true",
+      lineHidden: "true",
+      grabbing: true,
+      order: defaultLabels,
+    });
+    fireEvent.pointerUp(window, { clientX: reply.left + reply.width / 4, clientY: 100 });
+    await waitFor(() =>
+      expect(fixture.api.saveBoardColumns).toHaveBeenCalledWith([
+        "urgent",
+        "design",
+        "reply",
+        "implement",
+        "merge",
+        "pr",
+        "pending",
+        "done",
+      ]),
+    );
+    await waitFor(() =>
+      expect(labels()).toEqual([
+        "要対応",
+        "設計",
+        "応答",
+        "実装",
+        "マージ承認",
+        "PR",
+        "ペンディング",
+        "完了",
+      ]),
+    );
+    expect(controller.currentLine()?.id).toBe("conversation:c");
+    expect(screen.getByRole("option", { selected: true }).textContent).toContain(
+      "予約 API の壁打ち",
+    );
+  });
+
+  it("カラムの見出しを押したまま動かさずに離すと、並びは変わらず保存もしない", async () => {
+    const fixture = inboxFixture(board({ urgent: [card()] }));
+    const { boardElement } = mount(fixture);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    const columns = mockBoardRects(boardElement());
+    const rect = columns[2]!.getBoundingClientRect();
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(header, { button: 0, clientX: rect.left + 90, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: rect.left + 92, clientY: 100 });
+    fireEvent.pointerUp(window, { clientX: rect.left + 92, clientY: 100 });
+    expect({
+      order: labels(),
+      saved: fixture.api.saveBoardColumns.mock.calls,
+      badge: boardElement().querySelector("[data-column-drag-badge]"),
+    }).toEqual({ order: defaultLabels, saved: [], badge: null });
+  });
+
+  it("（US-002）カラムのドラッグ中に Esc を押すか、ボードの外で離すと、並びは変わらず元の位置に戻る", async () => {
+    const fixture = inboxFixture(board({ urgent: [card()] }));
+    const { boardElement } = mount(fixture);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    const columns = mockBoardRects(boardElement());
+    const targetX = columns[1]!.getBoundingClientRect().left + 45;
+    const startX = columns[2]!.getBoundingClientRect().left + 90;
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    for (const finish of [
+      () => fireEvent.pointerUp(window, { clientX: 2000, clientY: 100 }),
+      () => fireEvent.keyDown(window, { key: "Escape" }),
+      () => fireEvent.pointerCancel(window, { clientX: targetX, clientY: 100 }),
+    ]) {
+      fireEvent.pointerDown(header, { button: 0, clientX: startX, clientY: 100 });
+      fireEvent.pointerMove(window, { clientX: targetX, clientY: 100 });
+      expect(boardElement().querySelector("[data-column-drag-badge]")).not.toBeNull();
+      finish();
+      expect(boardElement().querySelector("[data-column-drag-badge]")).toBeNull();
+      fireEvent.pointerUp(window, { clientX: targetX, clientY: 100 });
+      expect(labels()).toEqual(defaultLabels);
+    }
+    expect(fixture.api.saveBoardColumns).not.toHaveBeenCalled();
+  });
+
+  it("（US-002）カラムの並び順の保存に失敗すると、最後に保存できた並びに戻り、メッセージ行にエラーを出す", async () => {
+    const fixture = inboxFixture(board({ urgent: [card()] }));
+    fixture.api.saveBoardColumns
+      .mockRejectedValueOnce(new InboxApiError("internal", "サーバーが保存できません", 500))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const { boardElement } = mount(fixture);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    const columns = mockBoardRects(boardElement());
+    const targetX = columns[1]!.getBoundingClientRect().left + 45;
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    const startX = columns[2]!.getBoundingClientRect().left + 90;
+    fireEvent.pointerDown(header, { button: 0, clientX: startX, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: targetX, clientY: 100 });
+    fireEvent.pointerUp(window, { clientX: targetX, clientY: 100 });
+    await waitFor(() =>
+      expect(screen.getByLabelText("メッセージ").textContent).toBe("! サーバーが保存できません"),
+    );
+    expect(labels()).toEqual(defaultLabels);
+    fireEvent.pointerDown(header, { button: 0, clientX: startX, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: targetX, clientY: 100 });
+    fireEvent.pointerUp(window, { clientX: targetX, clientY: 100 });
+    await waitFor(() =>
+      expect(screen.getByLabelText("メッセージ").textContent).toBe(
+        "! カラムの並び順を保存できませんでした。もう一度お試しください。",
+      ),
+    );
+    expect(labels()).toEqual(defaultLabels);
+  });
+
+  it("保存が終わるまで次のカラムのドラッグを始められない", async () => {
+    const fixture = inboxFixture(board({ urgent: [card()] }));
+    let finish: (columns: typeof defaultLabels) => void = () => {};
+    fixture.api.saveBoardColumns.mockImplementationOnce(
+      (columns) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ columns });
+        }),
+    );
+    const { boardElement } = mount(fixture);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    const columns = mockBoardRects(boardElement());
+    const reply = columns[1]!.getBoundingClientRect();
+    const design = columns[2]!.getBoundingClientRect();
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(header, { button: 0, clientX: design.left + 90, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: reply.left + 45, clientY: 100 });
+    fireEvent.pointerUp(window, { clientX: reply.left + 45, clientY: 100 });
+    await waitFor(() => expect(fixture.api.saveBoardColumns).toHaveBeenCalledTimes(1));
+    const current = mockBoardRects(boardElement());
+    const second = current[0]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(second, { button: 0, clientX: 90, clientY: 100 });
+    fireEvent.pointerMove(window, {
+      clientX: current[1]!.getBoundingClientRect().left + 135,
+      clientY: 100,
+    });
+    expect(boardElement().querySelector("[data-column-drag-badge]")).toBeNull();
+    fireEvent.pointerUp(window, {
+      clientX: current[1]!.getBoundingClientRect().left + 135,
+      clientY: 100,
+    });
+    expect(fixture.api.saveBoardColumns).toHaveBeenCalledTimes(1);
+    finish(defaultLabels);
+    await act(async () => {
+      await Promise.resolve();
+    });
+  });
+
+  it("別の分割ウィンドウが操作先のときにカラムの見出しを押すと、ボードの分割に操作先とフォーカスが移る", async () => {
+    const fixture = inboxFixture(board({ urgent: [card()] }));
+    const controller = new BufferController({ url: "/a" });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    controller.focusSplit("w1");
+    const rows = { closeConversation: vi.fn(), deleteConversation: vi.fn(async () => {}) };
+    disposals.push(registerBoardActions(controller, ["inbox"]));
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <Layout
+          controller={controller}
+          main={null}
+          renderSplit={(id) =>
+            id === "w1" ? (
+              <Frame title="操作中の画面" side="main">
+                <Buffer
+                  side="main"
+                  viewName="conversation"
+                  lines={[{ kind: "text", text: "本文" }]}
+                  onReady={() => {}}
+                />
+              </Frame>
+            ) : (
+              <InboxPage
+                store={fixture.store}
+                controller={controller}
+                rows={rows}
+                motion={fullMotion}
+                schedule={() => () => {}}
+              />
+            )
+          }
+        />
+      </SWRConfig>,
+    );
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    const w1 = document.querySelector<HTMLElement>('[data-split-window="w1"]')!;
+    const boardElement = screen.getByRole("listbox", { name: "一覧のボード" });
+    act(() => controller.focus("main"));
+    const before = {
+      inW1: w1.contains(document.activeElement),
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    };
+    const columns = mockBoardRects(boardElement);
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(header, { button: 0, clientX: 90, clientY: 100 });
+    expect({
+      before,
+      after: {
+        boardFocused: document.activeElement === boardElement,
+        split: controller.snapshot().splitId,
+        active: controller.snapshot().active,
+        mode: controller.snapshot().mode,
+      },
+    }).toEqual({
+      before: { inW1: true, split: "w1", active: "main" },
+      after: { boardFocused: true, split: "w2", active: "main", mode: "NORMAL" },
+    });
+    fireEvent.pointerUp(window, { clientX: 90, clientY: 100 });
   });
 });

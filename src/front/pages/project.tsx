@@ -7,6 +7,7 @@ import { registerCardActions } from "../components/board/board-actions";
 import { actionItem, boardColumns } from "../components/board/inbox-board";
 import type { StartProject } from "../lib/conversation/start-modal";
 import type { InboxStore } from "../lib/inbox-store";
+import type { ColumnName } from "../../shared/inbox/schema";
 import type { Route } from "../lib/routes";
 import { Skeleton } from "../shell/loading";
 import { WindowError } from "../shell/ShellBoundary";
@@ -77,6 +78,7 @@ export function ProjectPage({
           label={`${name ?? "プロジェクト"}のボード`}
           viewName="project"
           posKey={`/projects/${id}:main:project`}
+          onReorderColumns={(order) => store.saveBoardColumns(order as ColumnName[])}
           columns={
             state.data
               ? boardColumns(

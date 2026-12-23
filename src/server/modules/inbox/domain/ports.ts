@@ -2,6 +2,7 @@ import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { WorkTime } from "../../../../shared/activity/work-time";
+import type { ColumnName } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
 import type { ProgressEvent, TaskDurationRequest } from "../../conversation/domain/progress-port";
 import type { Agent } from "../../../../shared/agent";
@@ -44,9 +45,10 @@ export type InboxPullRequest = {
 export type InboxProject = {
   id: string;
   name: string;
+  colorIndex?: number;
   conversations: InboxConversation[];
 };
-export type InboxSnapshot = { projects: InboxProject[] };
+export type InboxSnapshot = { projects: InboxProject[]; columnOrder?: ColumnName[] };
 export type InboxError = { code: "not_found" | "internal"; message: string };
 export type SwitcherSources = {
   snapshot: InboxSnapshot;

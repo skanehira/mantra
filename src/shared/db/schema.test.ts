@@ -183,6 +183,7 @@ const expectedColumns: Record<string, string[]> = {
     "settings_revision",
     "removed_at",
     "model_api_provider",
+    "sort_order",
   ],
   conversations: [
     "id",

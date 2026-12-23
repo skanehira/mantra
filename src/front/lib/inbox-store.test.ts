@@ -18,6 +18,10 @@ function fixture(onData?: (data: ProjectsResponse) => void) {
   const api = {
     inbox: vi.fn(async (query: BoardQuery) => (query.project === undefined ? empty : projectBoard)),
     projects: vi.fn(async () => projects),
+    saveBoardColumns: vi.fn(async (columns: Parameters<InboxApi["saveBoardColumns"]>[0]) => ({
+      columns,
+    })),
+    saveProjectOrder: vi.fn(async (projectIds: string[]) => ({ projectIds })),
   } satisfies InboxApi;
   const store = new InboxStore(
     api,
@@ -56,6 +60,7 @@ function listingData(version: number) {
         {
           id: "p",
           name: `project-${version}`,
+          colorIndex: 0,
           counts: { decision: 0, instruction: 0, working: 0 },
           conversations: [],
           terminals: [],
@@ -110,6 +115,8 @@ function delayedFixture(
         ? get("inbox", listingData(version).inbox)
         : get("board", listingData(version).board),
     projects: () => get("projects", listingData(version).projects),
+    saveBoardColumns: async (columns) => ({ columns }),
+    saveProjectOrder: async (projectIds) => ({ projectIds }),
   };
   const store = new InboxStore(api, {
     now: () => Date.now(),
@@ -433,6 +440,57 @@ describe("一覧の読み直し", () => {
     expect(api.inbox.mock.calls).toEqual([query(false), query(true), query(true)]);
     stopAgain();
   });
+  it("カラムとプロジェクトの並びの保存は PUT で JSON を送り、応答を読む", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const columns = [
+      "urgent",
+      "reply",
+      "design",
+      "implement",
+      "merge",
+      "pr",
+      "pending",
+      "done",
+    ] as const;
+    const api = createInboxApi(async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      calls.push({ url, init });
+      return Response.json(
+        url === "/api/settings/board-columns"
+          ? { columns: [...columns] }
+          : { projectIds: ["a", "b"] },
+      );
+    });
+    const savedColumns = await api.saveBoardColumns([...columns]);
+    const savedOrder = await api.saveProjectOrder(["a", "b"]);
+    expect({
+      savedColumns,
+      savedOrder,
+      calls: calls.map(({ url, init }) => ({
+        url,
+        method: init?.method,
+        body: init?.body,
+        contentType: (init?.headers as Record<string, string> | undefined)?.["content-type"],
+      })),
+    }).toEqual({
+      savedColumns: { columns: [...columns] },
+      savedOrder: { projectIds: ["a", "b"] },
+      calls: [
+        {
+          url: "/api/settings/board-columns",
+          method: "PUT",
+          body: JSON.stringify({ columns }),
+          contentType: "application/json",
+        },
+        {
+          url: "/api/projects/order",
+          method: "PUT",
+          body: JSON.stringify({ projectIds: ["a", "b"] }),
+          contentType: "application/json",
+        },
+      ],
+    });
+  });
   it("ボードの取得は project と closed を問い合わせに付ける", async () => {
     const paths: string[] = [];
     const api = createInboxApi(async (input) => {
@@ -511,6 +569,10 @@ describe("開いているあいだの 5 秒ごとの読み直し", () => {
     const api = {
       inbox: vi.fn(async () => empty),
       projects: vi.fn(async () => projects),
+      saveBoardColumns: vi.fn(async (columns: Parameters<InboxApi["saveBoardColumns"]>[0]) => ({
+        columns,
+      })),
+      saveProjectOrder: vi.fn(async (projectIds: string[]) => ({ projectIds })),
     } satisfies InboxApi;
     const store = new InboxStore(
       api,

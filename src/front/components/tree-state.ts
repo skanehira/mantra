@@ -17,7 +17,7 @@ export function treeContents(
   const urgent = (data?.urgent ?? []).filter(
     (item) => matches(item.project.name) || matches(item.title),
   );
-  const projects = (data?.projects ?? []).flatMap((project, index) => {
+  const projects = (data?.projects ?? []).flatMap((project) => {
     const { name, conversations, terminals } = project;
     const all = matches(name);
     const children = {
@@ -29,7 +29,6 @@ export function treeContents(
       {
         ...project,
         ...children,
-        index,
         match: all,
         expanded: !!term || expansion.projects.includes(project.id),
       },

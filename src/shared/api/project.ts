@@ -13,6 +13,14 @@ export const projectRegistrationSchema = z.strictObject({
   name: z.string().optional(),
 });
 
+export const projectOrderInputSchema = z.strictObject({ projectIds: z.array(z.string()) });
+export const projectOrderResponseSchema = z.object({ projectIds: z.array(z.string()) });
+export const projectOrderInvalidMessage =
+  "プロジェクトの並び順が正しくありません。読み直してください。";
+export const projectOrderSaveFailureMessage =
+  "プロジェクトの並び順を保存できませんでした。もう一度お試しください。";
+export type ProjectOrderInput = z.infer<typeof projectOrderInputSchema>;
+
 const projectSettingsFields = {
   agent: agentSchema.nullable(),
   apiProvider: apiProviderSchema.nullable(),

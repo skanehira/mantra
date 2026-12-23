@@ -244,7 +244,7 @@ function MoveProjectDialog({
               ) : null}
             </legend>
             <div className="max-h-52 overflow-auto rounded-lg border border-line p-1.5">
-              {projects.map(({ id, name }, index) => (
+              {projects.map(({ id, name, colorIndex }) => (
                 <label
                   key={id}
                   className={`relative flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 outline-accent outline-offset-[-2px] has-[:focus-visible]:outline-2 ${id === picked ? "bg-indigo-50 font-bold text-accent" : "hover:bg-ground"}`}
@@ -259,7 +259,7 @@ function MoveProjectDialog({
                   />
                   <span
                     className="h-2 w-2 shrink-0 rounded-sm"
-                    style={{ background: projectColor(index) }}
+                    style={{ background: projectColor(colorIndex) }}
                   />
                   <span className="flex-1 break-all">{name}</span>
                   {picked === id ? <span aria-hidden="true">✓</span> : null}

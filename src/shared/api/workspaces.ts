@@ -16,7 +16,7 @@ export const workspaceSchema = z.object({
 });
 export const workspacesSchema = z.object({ workspaces: z.array(workspaceSchema) });
 export const workspaceProjectsSchema = z.object({
-  projects: z.array(z.object({ id: z.string(), name: z.string() })),
+  projects: z.array(z.object({ id: z.string(), name: z.string(), colorIndex: z.number() })),
 });
 export type WorkspaceProject = z.infer<typeof workspaceProjectsSchema>["projects"][number];
 export const containsSchema = z.object({ included: z.boolean() });

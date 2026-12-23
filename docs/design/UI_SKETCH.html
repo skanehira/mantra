@@ -156,7 +156,17 @@ input, textarea, select { color:var(--ink); }
    題名と 3 行目は切らずに全文を出して折り返す。状況の文 (2 行目) は 1 行に収め、超える分は「…」で切る */
 .bd { position:relative; flex:1; min-height:0; overflow:auto; outline:none; padding:0 12px 24px; }
 .bd-cols { display:flex; gap:10px; align-items:flex-start; padding-top:8px; }
-.bd-col { flex:1 1 0; min-width:11rem; overflow:hidden; background:var(--ground); border-radius:8px; padding:0 6px 6px; }
+.bd-col { position:relative; flex:1 1 0; min-width:11rem; overflow:hidden; background:var(--ground); border-radius:8px; padding:0 6px 6px; }
+/* カラムをドラッグしているあいだの表示 (features/ordering.md)。元のカラムを薄くし、挿入位置に accent の縦線を出す */
+.bd.bd--dragging { padding-top:34px; }
+.bd--dragging .bd-cols { padding-top:0; }
+.bd-drag-source { opacity:.42; }
+.bd-col.bd-drop-before, .bd-col.bd-drop-after { overflow:visible; }
+.bd-drop-before::before, .bd-drop-after::after { content:""; position:absolute; top:0; bottom:0; width:2px; border-radius:1px; background:var(--accent); z-index:4; }
+.bd-drop-before::before { left:-6px; }
+.bd-drop-after::after { right:-6px; }
+.bd-drag-ghost { position:absolute; top:-30px; left:50%; transform:translateX(-50%); display:flex; gap:8px; align-items:baseline; padding:5px 10px; border-radius:6px; border:1px solid var(--line); background:var(--surface); box-shadow:0 8px 20px -8px rgb(0 0 0 / .3); font-size:13px; font-weight:700; white-space:nowrap; z-index:6; pointer-events:none; opacity:.92; }
+.bd-drag-ghost .bd-n { font-weight:400; color:var(--muted); font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-size:12px; }
 .bd-colhead { position:sticky; top:0; z-index:1; display:flex; gap:8px; align-items:baseline; padding:10px 4px 4px; font-size:13px; font-weight:700; background:var(--ground); border-radius:8px 8px 0 0; }
 .bd-colhead .bd-n { font-weight:400; color:var(--muted); font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-size:12px; }
 /* カードは 4 つの段: 題名 / 優先度とプロジェクト / 状況の窪み / 補足。帯や影で飾らず、状況の窪みだけに色を付ける。
@@ -398,6 +408,14 @@ input, textarea, select { color:var(--ink); }
 .sn-meta .sn-time {margin-left:auto; flex:none; font-variant-numeric:tabular-nums;}
 .sn-color {background:var(--project); width:8px; height:8px; border-radius:2px; display:inline-block; flex:none;}
 .sn-project {display:flex; align-items:center; min-height:33px; margin-top:2px;}
+/* プロジェクトをドラッグしているあいだの表示 (features/ordering.md) */
+.sn-proj {position:relative;}
+.sn-drag-source {opacity:.42;}
+.sn-drop-before::before, .sn-drop-after::after {content:""; position:absolute; left:0; right:0; height:2px; border-radius:1px; background:var(--accent); z-index:4;}
+.sn-drop-before::before {top:-1px;}
+.sn-drop-after::after {bottom:-1px;}
+.sn-drag-ghost {display:flex; align-items:center; gap:7px; width:max-content; max-width:13rem; margin:2px 0 2px 12px; padding:4px 8px; border-radius:6px; border:1px solid var(--line); background:var(--surface); box-shadow:0 8px 20px -8px rgb(0 0 0 / .3); font-size:13px; font-weight:700; white-space:normal; pointer-events:none; opacity:.92;}
+.sn-drag-ghost .sn-clip {white-space:normal; overflow-wrap:anywhere;}
 .sn-project .sn-util {width:25px; height:30px;}
 .sn-project .sn-name {min-height:32px; padding:0 6px 0 3px; flex:1; gap:7px; font-weight:700;}
 .sn-counts {margin-left:auto; display:flex; align-items:center; gap:7px; font:600 11.5px "JetBrains Mono",monospace;}
@@ -491,7 +509,7 @@ const PROJECTS = [
   { id: "booking-web", auto: true, worktrees: [["main", "main", "会話 2 件"]], convs: ["画面の相談", "確認メールの文面を直す"] },
   { id: "notes-cli", auto: false, worktrees: [["main", "main", "会話 1 件"]], convs: ["README の見直し"] },
 ];
-/* 会話を始めるモーダルの候補: 欄の文字を名前に含むプロジェクトを、一致・前方一致・それ以外の順に、同じ組の中は登録の順に並べる */
+/* 会話を始めるモーダルの候補: 欄の文字を名前に含むプロジェクトを、一致・前方一致・それ以外の順に、同じ組の中は保存した並び順に並べる */
 const starterCands = (t, projects) => { const q = t.toLowerCase(), rank = (id) => (id.toLowerCase() === q ? 0 : id.toLowerCase().startsWith(q) ? 1 : 2); return projects.map((x) => x.id).filter((id) => id.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b)); };
 
 const mk = (rows) => rows.map(([k, t, x]) => ({ k, t, ...(x || {}) }));
@@ -2971,7 +2989,7 @@ function Spin() {
 }
 const BOARD_LOCAL = ["h", "l", "j", "k", "gg", "G", "0", "^", "$", "<C-d>", "<C-u>", "yy", "<Esc>", "dd", "cc", "i", "a", "<CR>"];
 const BOARD_SEQS = [...BOARD_LOCAL, ...KEYS.map(([k]) => k).filter((k) => !BOARD_LOCAL.includes(k))];
-function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine }) {
+function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine, drag }) {
   if (crash) throw new Error("demo");
   const host = useRef(null), cards = useRef([]), seq = useRef(""), count = useRef(""), latest = useRef({});
   const fit = (n) => Math.max(0, Math.min(lines.length - 1, n));
@@ -3030,10 +3048,11 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
     seq.current = ""; count.current = "";
   };
   return (
-    <div ref={host} tabIndex={0} role="grid" aria-label="ボード" data-sketch-change="kanban:一覧をカンバンにする" className="bd" onKeyDown={onKeyDown} onFocus={() => latest.current.onFocus?.()}>
+    <div ref={host} tabIndex={0} role="grid" aria-label="ボード" data-sketch-change="kanban:一覧をカンバンにする" className={"bd" + (drag ? " bd--dragging" : "")} onKeyDown={onKeyDown} onFocus={() => latest.current.onFocus?.()}>
       <div className="bd-cols">
-        {columns.map((c) => { const xs = lines.flatMap((l, i) => (l.col === c ? [i] : [])), n = xs.filter((i) => lines[i].k === "card").length; return (
-          <section key={c} className="bd-col" aria-label={c}>
+        {columns.map((c) => { const xs = lines.flatMap((l, i) => (l.col === c ? [i] : [])), n = xs.filter((i) => lines[i].k === "card").length; const dragSource = drag?.from === c, dragTarget = drag?.to === c; return (
+          <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "")} aria-label={c}>
+            {dragTarget ? <div className="bd-drag-ghost" aria-hidden="true"><span>{drag.from}</span><span className="bd-n">{lines.filter((l) => l.col === drag.from && l.k === "card").length}</span></div> : null}
             <div className="bd-colhead" {...(c === "要対応" ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}><span>{c}</span>{c === "要対応" && n ? <span className="bd-hot">{n}</span> : <span className="bd-n">{n}</span>}</div>
             {xs.map((i) => { const l = lines[i], on = i === cur ? " bd-cur" : "";
               if (l.k !== "card") return <div key={i} ref={(el) => { cards.current[i] = el; }} className={"bd-card bd-new" + on} onMouseDown={() => setCur(i)} onClick={() => latest.current.act?.("enter")}>＋ {l.cols?.[1] || l.t}</div>;
@@ -4297,7 +4316,7 @@ function TreeTip({tip}){
     {tip.lines.map((t,i)=><span key={i} className={i===0?"sn-tip-title":"sn-tip-sub"}>{t}</span>)}
   </div>;
 }
-function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,act,open,paused,views,setFocus,atStart}) {
+function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,act,open,paused,views,setFocus,atStart,drag}) {
   const [folded,fold]=useKept("nav.hide."+space,!!atStart);
   const [expanded,expand]=useKept("nav.expanded."+space,atStart?["shop-api"]:[]);
   const [query,search]=useState(initialQuery??null), [tip,setTip]=useState(null);
@@ -4406,7 +4425,11 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
           const show=expanded.includes(pid)||!!q;
           const kids=rows.filter(({l})=>!l.urgent&&l.go?.project===pid&&l.go.s!=="project"&&has(l.t+" "+pid)).sort((a,b)=>a.l.go.s==="issue"&&b.l.go.s==="issue"?a.l.go.issue-b.l.go.issue:0);
           if(q&&!kids.length&&!has(pid))return null;
-          return <div key={pid}><div className="sn-project">
+          const dragSource = drag?.from === pid, dragTarget = drag?.to === pid;
+          return <React.Fragment key={pid}>
+            {dragTarget ? <div className="sn-drag-ghost" aria-hidden="true">{square(drag.from)}<span className="sn-clip">{drag.from}</span></div> : null}
+            <div className={"sn-proj" + (dragSource ? " sn-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " sn-drop-after" : " sn-drop-before") : "")}>
+            <div className="sn-project">
             <button className="sn-util" data-group={pid} aria-expanded={show} disabled={!!q} aria-label={pid+(show?" を折りたたむ":" を展開する")} onClick={()=>toggle(pid)}><PrefIcon name={show?"down":"right"} size={14}/></button>
             <button className="sn-name" data-match={has(pid)?"":undefined} data-group={pid} {...attrs(key,n)} onClick={()=>open(lines[n].go)}>
               {square(pid)}<span className="sn-clip">{pid}</span>
@@ -4414,7 +4437,7 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
             </button>
           </div>
           {show&&<div className="sn-children">{kids.map(({l,n})=>entry(l,n,false))}</div>}
-          </div>;
+          </div></React.Fragment>;
         })}
       </>
     </div>
@@ -4470,6 +4493,8 @@ function PC() {
   const [members, setMembers] = useKept("pc.members", {});
   const [extraProjects, setExtraProjects] = useKept("pc.extraProjects", []);
   const [moveHere, setMoveHere] = useState(() => once("pc.moveHere"));
+  const [columnDrag] = useState(() => once("pc.columnDrag"));
+  const [projectDrag] = useState(() => once("pc.projectDrag"));
   const [spaceMenu, setSpaceMenu] = useState(() => once("pc.spaceMenu"));
   const [registration, setRegistration] = useState(() => once("pc.registration"));
   const inSpace = (id) => space === WS_ALL || (members[id] ?? WS_NAMES[0]) === space;
@@ -5441,7 +5466,7 @@ function PC() {
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="mantra">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
-          <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle}}
+          <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle,drag:projectDrag}}
             act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
         </section>}
         <div className="main-col flex min-h-0 min-w-0 flex-col">
@@ -5465,7 +5490,7 @@ function PC() {
                   <button className={BTN} onClick={register}>＋ プロジェクトを登録する</button>
                 </div>
               </div>
-              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash}
+              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag}
                   {...bufProps("main")} />
               : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
@@ -6521,6 +6546,7 @@ const SCREENS = [
   ["PC", "コマンド行のシェルコマンド", "コマンド行の見た目は pc-conv--status-complete。:! のコマンド名の候補は pc-conv--cmdline-shell-command、ファイルの候補は pc-conv--cmdline-shell-path、結果は pc-conv--cmdline-shell-result、実行中は pc-conv--cmdline-shell-result-running、失敗は pc-conv--cmdline-shell-result-error。", "US-101, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・マージ承認・PR・ペンディング・完了の 8 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
+  ["PC", "並び替え", "一覧のカラムをドラッグしている画面は pc-home--column-drag、左のツリーのプロジェクトをドラッグしている画面は pc-home--project-drag。", "UC-001"],
   ["PC", "プロジェクト", "一覧と同じ 8 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
   ["PC", "会話", "issue にしない壁打ち。/dev-spec を起動する", "US-018, 064"],
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
@@ -6678,6 +6704,8 @@ const SKETCH_VIEWS = {
   ...Object.fromEntries(["draft", "ime", "open", "complete", "ready", "manual", "unmapped", "pick", "select", "review", "long", "inserted"].map(step =>
     ["pc-shell-" + step, pc(CONV_V, null, { width: 780, once: { "pc.shellDemo": step } })])),
   "pc-home": pc({ s: "home" }),
+  "pc-home--column-drag": pc({ s: "home" }, null, { once: { "pc.columnDrag": { from: "設計", to: "実装", side: "before" } } }),
+  "pc-home--project-drag": pc({ s: "home", navOpen: true }, null, { keep: { "nav.hide.仕事": false, "nav.expanded.仕事": [] }, once: { "pc.projectDrag": { from: "notes-cli", to: "booking-web", side: "before" } } }),
   "pc-home--improvements-round": pc({ s: "home" }, null, { keep: { "pc.impRound": "running" } }),
   "pc-home--improvements-applying": pc({ s: "home" }, null, { keep: { "pc.impWork": "applying" } }),
   "pc-home--workspaces": pc({ s: "home" }, null, { keep: { "pc.members": { "notes-cli": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
