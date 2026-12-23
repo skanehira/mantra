@@ -95,9 +95,9 @@ function ModalFrame({
         if (event.target === event.currentTarget) controller.closeImageModal();
       }}
     >
-      <div className="flex items-baseline gap-4">
-        <p className="text-[13px] font-bold text-ground">{name}</p>
-        <p className="text-xs text-ground">{hints}</p>
+      <div className="flex max-w-full flex-wrap items-baseline justify-center gap-x-4 gap-y-1">
+        <p className="shrink-0 whitespace-nowrap text-[13px] font-bold text-ground">{name}</p>
+        <p className="min-w-0 text-center text-xs text-ground">{hints}</p>
       </div>
       {children}
     </div>
