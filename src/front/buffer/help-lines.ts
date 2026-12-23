@@ -257,6 +257,7 @@ export function helpLines(
       [["h", "l", "<Left>", "<Right>"], "畳む・親へ / 展開する", "左のツリー"],
       [["/"], "絞り込む", both],
       [["<CR>"], "決定・実行する", both],
+      [["<C-v>", "<C-s>"], "会話の行を左右 / 上下に分割して開く", "左のツリー"],
       [["<Esc>"], "手前の操作を取り消す", both],
     ] as const) {
       const available = keys.filter(

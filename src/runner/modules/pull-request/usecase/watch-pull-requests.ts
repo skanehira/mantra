@@ -84,7 +84,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
     if (!conversation) return;
     const pullRequests = store.pullRequests(conversationId);
     const stageEvents = store.stageEvents(conversationId);
-    const decided = decideConversationStage({ conversation, pullRequests, stageEvents });
+    const decided = decideConversationStage({ conversation, pullRequests });
     const event = nextStageEvent(stageEvents.at(-1)?.stage ?? null, decided.stage);
     if (event === null) return;
     store.appendStageEvent({ conversationId, stage: event, trigger, at });
@@ -93,9 +93,8 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
   function snapshot(conversationId: string): Snapshot {
     const conversation = store.conversation(conversationId);
     const pullRequests = store.pullRequests(conversationId);
-    const stageEvents = store.stageEvents(conversationId);
     if (!conversation) return { stage: "", farthest: null, prs: new Map() };
-    const decided = decideConversationStage({ conversation, pullRequests, stageEvents });
+    const decided = decideConversationStage({ conversation, pullRequests });
     const farthest = farthestPullRequest(pullRequests);
     return {
       stage: decided.stage,

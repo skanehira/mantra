@@ -124,7 +124,6 @@ describe("一覧のHTTP APIとSQLite", () => {
           activity: {
             stage: "reply",
             stageLabel: "応答",
-            stageStartedAt: 20,
             lastAction: "Bash(vp test)",
             lastActionAt: 30,
           },
@@ -143,7 +142,6 @@ describe("一覧のHTTP APIとSQLite", () => {
           activity: {
             stage: "design",
             stageLabel: "設計",
-            stageStartedAt: 30,
             lastAction: "応答を作成中",
             lastActionAt: null,
           },
@@ -162,6 +160,22 @@ describe("一覧のHTTP APIとSQLite", () => {
           stageChangedAt: 40,
         }),
       ],
+    });
+  });
+
+  it("（US-078）閉じていないカードにはランナーが保存した作業時間を入れ、閉じたカードでは null にする", async () => {
+    f.conversation("open", { runState: "working", stage: "implement", stageChangedAt: 10 });
+    f.work("open", 660_000, 1_000);
+    f.conversation("closed", { closedAt: 30, stage: "implement" });
+    f.work("closed", 660_000);
+    const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    const cards = board.columns.flatMap((column) => column.cards);
+    expect({
+      open: cards.find(({ id }) => id === "open")?.workTime,
+      closed: cards.find(({ id }) => id === "closed")?.workTime,
+    }).toEqual({
+      open: { workTimeMs: 660_000, growingSince: 1_000 },
+      closed: null,
     });
   });
 
@@ -361,7 +375,6 @@ describe("一覧のHTTP APIとSQLite", () => {
           activity: {
             stage: "reply",
             stageLabel: "応答",
-            stageStartedAt: 20,
             lastAction: "Bash(vp test)",
             lastActionAt: 30,
           },
@@ -403,7 +416,6 @@ describe("一覧のHTTP APIとSQLite", () => {
           activity: {
             stage: "reply",
             stageLabel: "応答",
-            stageStartedAt: 20,
             lastAction: "Agent(調査)",
             lastActionAt: 30,
           },
@@ -656,7 +668,6 @@ describe("一覧のHTTP APIとSQLite", () => {
               activity: {
                 stage: "reply",
                 stageLabel: "応答",
-                stageStartedAt: 20,
                 lastAction: action.length > 60 ? `${action.slice(0, 60)}…` : action,
                 lastActionAt: 30,
               },
@@ -718,7 +729,6 @@ describe("一覧のHTTP APIとSQLite", () => {
             activity: {
               stage: "reply",
               stageLabel: "応答",
-              stageStartedAt: 0,
               lastAction: "list",
               lastActionAt: 30,
             },
@@ -768,19 +778,21 @@ describe("会話のステータスを手動で変える API と一覧", () => {
       )
       .all(id);
 
-  it("（US-093）手動でステータスを変えた会話のカードは、要対応でないあいだ指定したステータスのカラムに置かれ、工程と経過が表示される", async () => {
+  it("（US-093）手動でステータスを変えた会話のカードは、要対応でないあいだ指定したステータスのカラムに置かれ、ペンディングと完了を除くステータスでは工程と作業時間が表示される", async () => {
     f.conversation("c", { runState: "idle" });
-    const response = await putStatus("c", { status: "pending" });
+    f.work("c", 60_000, null);
+    const response = await putStatus("c", { status: "implement" });
     expect({ status: response.status, body: await response.json() }).toEqual({
       status: 200,
-      body: { status: "pending" },
+      body: { status: "implement" },
     });
-    expect(saved("c")).toEqual({ stage: "pending", manual: 1, changedAt: 1000 });
-    expect(events("c")).toEqual([{ seq: 1, stage: "pending", trigger: "manual", at: 1000 }]);
+    expect(saved("c")).toEqual({ stage: "implement", manual: 1, changedAt: 1000 });
+    expect(events("c")).toEqual([{ seq: 1, stage: "implement", trigger: "manual", at: 1000 }]);
     expect(f.changed).toEqual([{ id: "c", parts: ["stage"] }]);
     const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
     expect(boardOf(board).urgent).toEqual([]);
-    expect(boardOf(board).pending).toEqual([
+    expect(boardOf(board).pending).toEqual([]);
+    expect(boardOf(board).implement).toEqual([
       expectedCard({
         key: "conversation:c",
         id: "c",
@@ -789,8 +801,9 @@ describe("会話のステータスを手動で変える API と一覧", () => {
         section: null,
         reason: null,
         stage: null,
-        stageLabel: "ペンディング",
+        stageLabel: "実装",
         stageChangedAt: 1000,
+        workTime: { workTimeMs: 60_000, growingSince: null },
       }),
     ]);
     const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());

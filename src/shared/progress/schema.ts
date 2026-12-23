@@ -104,7 +104,6 @@ export const progressResponseSchema = z.strictObject({
     .strictObject({
       stage: z.enum(stages),
       stageLabel: z.string(),
-      stageStartedAt: z.number(),
       lastAction: z.string(),
       lastActionAt: z.number().nullable(),
     })

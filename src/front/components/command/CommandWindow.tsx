@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 届いた記録と読み直した出力を CodeMirror の既存バッファへ dispatch し、2 秒ごとの読み直しのタイマーを閉じると止める
 import { useEffect } from "react";
-import { collectCommands, commandFirstLine } from "../../../shared/conversation/commands";
+import { collectCommands, commandDisplayName } from "../../../shared/conversation/commands";
 import type { BackgroundCommandOutput } from "../../../shared/conversation/api";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import { Frame } from "../../buffer/Frame";
@@ -93,12 +93,11 @@ export function CommandWindow({
     };
   }, [loaded, taskId, status, schedule]);
   const tick = useTicks(schedule, 30_000, Boolean(command));
-  const currentNow = now();
   const lines = useMemo((): LineInfo[] => {
     if (!snapshot.data) return [{ kind: "skeleton", text: "読み込み中" }];
     if (!command) return [{ kind: "note", text: "このコマンドの記録が見つかりません。" }];
-    return commandWindowLines(command, { now: currentNow, output });
-  }, [snapshot.data, command, currentNow, output, tick]);
+    return commandWindowLines(command, { now: now(), output });
+  }, [snapshot.data, command, now, output, tick]);
   const previous = useRef(lines);
   useEffect(() => {
     const target = handle.current;
@@ -112,7 +111,7 @@ export function CommandWindow({
     );
   });
   return (
-    <Frame side="right" title={`コマンド: ${command ? commandFirstLine(command.command) : ""}`}>
+    <Frame side="right" title={`コマンド: ${command ? commandDisplayName(command) : ""}`}>
       <Buffer
         side="right"
         viewName={commandView}

@@ -11,7 +11,8 @@ export type CommandStatus =
 
 export type Command = {
   id: string;
-  command: string;
+  description: string;
+  command: string | null;
   status: CommandStatus;
   startedAt: number;
   startSeq: number;
@@ -19,6 +20,7 @@ export type Command = {
 };
 
 type BackgroundTasksEvent = Extract<RecordedEvent, { type: "background_tasks" }>;
+type ToolUseEvent = Extract<RecordedEvent, { type: "tool_use" }>;
 type TaskEntry = BackgroundTasksEvent["payload"]["tasks"][number];
 
 function stopsTasks(event: RecordedEvent): boolean {
@@ -35,23 +37,47 @@ function taskEntry(event: BackgroundTasksEvent, taskId: string): TaskEntry | und
   return event.payload.tasks.find((task) => task.task_id === taskId);
 }
 
-function bashCommand(events: readonly RecordedEvent[], toolUseId: string): string | null {
+function bashCommand(event: ToolUseEvent): string | null {
+  if (event.payload.name !== "Bash") return null;
+  const input = event.payload.input;
+  if (input === null || typeof input !== "object") return null;
+  const command = (input as Record<string, unknown>).command;
+  return typeof command === "string" && command.trim() !== "" ? command : null;
+}
+
+function launchedCommand(events: readonly RecordedEvent[], toolUseId: string): string | null {
   for (const event of events) {
-    if (event.type !== "tool_use" || event.payload.name !== "Bash") continue;
-    if (event.payload.tool_use_id !== toolUseId) continue;
-    const input = event.payload.input;
-    if (input === null || typeof input !== "object") continue;
-    const command = (input as Record<string, unknown>).command;
-    if (typeof command === "string" && command.trim() !== "") return command;
+    if (event.type !== "tool_use" || event.payload.tool_use_id !== toolUseId) continue;
+    const command = bashCommand(event);
+    if (command !== null) return command;
   }
   return null;
+}
+
+function matchingCommand(
+  events: readonly RecordedEvent[],
+  description: string,
+  beforeSeq: number,
+): string | null {
+  if (description === "") return null;
+  const matches: string[] = [];
+  for (const event of events) {
+    if (event.type !== "tool_use" || event.seq >= beforeSeq) continue;
+    if (event.payload.parent_tool_use_id !== null) continue;
+    const input = event.payload.input;
+    if (input === null || typeof input !== "object") continue;
+    if ((input as Record<string, unknown>).description !== description) continue;
+    const command = bashCommand(event);
+    if (command !== null) matches.push(command);
+  }
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 function commandText(
   events: readonly RecordedEvent[],
   records: readonly BackgroundTasksEvent[],
   taskId: string,
-): string {
+): { description: string; command: string | null } {
   let toolUseId: string | null = null;
   let description = "";
   for (const record of records) {
@@ -61,17 +87,30 @@ function commandText(
     if (typeof entry.tool_use_id === "string" && entry.tool_use_id !== "")
       toolUseId = entry.tool_use_id;
   }
-  const command = toolUseId === null ? null : bashCommand(events, toolUseId);
-  if (command !== null) return command;
-  return description !== "" ? description : "(コマンドなし)";
+  const first = records.find((record) => taskEntry(record, taskId) !== undefined)!;
+  const launched = toolUseId === null ? null : launchedCommand(events, toolUseId);
+  return {
+    description,
+    command: launched ?? matchingCommand(events, description, first.seq),
+  };
 }
 
-export function commandFirstLine(command: string): string {
+function commandFirstLine(command: string): string {
   for (const line of command.split(/\r\n?|\n/)) {
     const text = line.trim();
     if (text !== "") return text;
   }
   return "(コマンドなし)";
+}
+
+export function commandDisplayName(command: Pick<Command, "description" | "command">): string {
+  if (command.description !== "") return command.description;
+  return command.command !== null ? commandFirstLine(command.command) : "(コマンドなし)";
+}
+
+export function commandDetailText(command: Pick<Command, "description" | "command">): string {
+  if (command.command !== null) return command.command;
+  return command.description !== "" ? command.description : "(コマンドなし)";
 }
 
 export function collectCommands(events: readonly RecordedEvent[]): Command[] {
@@ -124,9 +163,11 @@ export function collectCommands(events: readonly RecordedEvent[]): Command[] {
         status = "unknown";
       }
     }
+    const { description, command } = commandText(events, containing, id);
     commands.push({
       id,
-      command: commandText(events, containing, id),
+      description,
+      command,
       status,
       startedAt,
       startSeq: first.seq,

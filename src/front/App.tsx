@@ -10,7 +10,14 @@ import { ItemWindow } from "./items/ItemWindow";
 import { Frame } from "./buffer/Frame";
 import { Layout, MainFooterContext } from "./buffer/Layout";
 import type { LineInfo } from "./buffer/line";
-import { parseRoute, requestsConversationTail, screenKey, type Route } from "./lib/routes";
+import {
+  parseRoute,
+  requestsConversationTail,
+  routeUrl,
+  screenKey,
+  screenMemoryKey,
+  type Route,
+} from "./lib/routes";
 import type { NavigationPort, StorePort } from "./shell/navigation";
 import { createNavigation } from "./shell/navigation";
 import { ShellBoundary, WindowError } from "./shell/ShellBoundary";
@@ -105,26 +112,27 @@ export function App({
   const inConversation = route.kind === "conversation" && !route.view;
   const statusText = useStatusLine(statusLine, inConversation);
   const { cache: appCache } = useSWRConfig();
+  const routeOfSplit = (split: { url: string; entry?: string }): Route => ({
+    ...parseRoute(split.url),
+    ...(split.entry === undefined ? {} : { entry: split.entry }),
+  });
+  const focusedRoute = (() => {
+    const split = shell.splits.find((item) => item.id === shell.splitId);
+    if (!split) return route;
+    if (main !== undefined) return routeOfSplit(split);
+    const screen = screenMemoryKey(routeUrl(route));
+    const screenInAnotherSplit = shell.splits.some(
+      (item) => item.id !== split.id && screenMemoryKey(item.url) === screen,
+    );
+    return screenInAnotherSplit ? routeOfSplit(split) : route;
+  })();
   const openRoutes = shell.splits.map((split) =>
-    split.id === shell.splitId
-      ? route
-      : {
-          ...parseRoute(split.url),
-          ...(split.entry === undefined ? {} : { entry: split.entry }),
-        },
+    split.id === shell.splitId ? focusedRoute : routeOfSplit(split),
   );
   const renderSplit = (splitId: string): ReactNode => {
     const active = splitId === shell.splitId;
     const split = shell.splits.find((item) => item.id === splitId);
-    const splitRoute =
-      active && main === undefined
-        ? route
-        : split
-          ? {
-              ...parseRoute(split.url),
-              ...(split.entry === undefined ? {} : { entry: split.entry }),
-            }
-          : route;
+    const splitRoute = active ? focusedRoute : split ? routeOfSplit(split) : route;
     const opening = controller.splitOpening(splitId);
     const cache = requestsConversationTail(splitRoute)
       ? openingCache

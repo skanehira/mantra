@@ -34,7 +34,7 @@ export async function assembleProgress(
   events: readonly ProgressEvent[],
   deps: ProgressDependencies,
 ): Promise<ProgressResponse> {
-  const { turnStartedAt, ...action } = lastActionInTurn(events, conversation.cwd);
+  const action = lastActionInTurn(events, conversation.cwd);
   const decided = decideConversationStage({
     conversation: {
       kind: conversation.kind,
@@ -44,10 +44,8 @@ export async function assembleProgress(
       stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
-    stageEvents: conversation.stageEvents,
   });
   const stage = resolveStage({
-    turnStartedAt,
     conversation: {
       stage: conversation.stage,
       changedAt: conversation.stageChangedAt,
@@ -71,7 +69,10 @@ export async function assembleProgress(
   }
   return {
     conversationId: conversation.id,
-    activity: conversation.runState === "working" ? { ...stage, ...action } : null,
+    activity:
+      conversation.runState === "working"
+        ? { ...stage, lastAction: action.lastAction, lastActionAt: action.lastActionAt }
+        : null,
     timeline,
     readError: read.isErr() ? read.error.message : null,
   };

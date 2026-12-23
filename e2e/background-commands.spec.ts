@@ -31,12 +31,12 @@ test("（US-078）AI が Bash を裏で動かしている会話で Space j を�
   await expect(list.getByRole("listbox")).toBeFocused();
   const rows = list.getByRole("option");
   await expect(rows).toHaveCount(2);
-  const row = list.getByRole("option", { name: /実行中.*vp run test -- --watch/ });
+  const row = list.getByRole("option", { name: /実行中.*テストの監視/ });
   await expect(row).toHaveAttribute("aria-selected", "true");
   await capture(page, "Space j で開いたコマンドの一覧");
 
   await page.keyboard.press("Enter");
-  const detail = page.getByRole("region", { name: "コマンド: vp run test -- --watch" });
+  const detail = page.getByRole("region", { name: "コマンド: テストの監視" });
   await expect(detail.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   const shownLines = detail.locator(".cm-line");
   await expect(shownLines.filter({ hasText: "テストが通りました" })).toBeVisible();

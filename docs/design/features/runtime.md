@@ -121,6 +121,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
+| `conversation_work` | ランナー | 会話の記録を保存するトランザクションで作業時間を書き、起動時に既存の会話の行を作る (`features/work-monitor.md`「作業の状況の求め方」) |
 | `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
 | `conversation_stage_events` | ランナー | 会話の工程が変わったときに足す。開き直しで工程を空にしたときの行だけは画面のサーバーが足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
@@ -308,8 +309,8 @@ type RunnerNotice =
 
 | `type` | いつ書くか | 主な `payload` |
 | --- | --- | --- |
-| `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ) |
-| `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id` |
+| `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
+| `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
 | `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
@@ -322,7 +323,7 @@ type RunnerNotice =
 | `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`usage_by_model?`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`agent` (その番の AI の情報) |
 | `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit`。保存済みの記録には `flow` もある) |
-| `background_tasks` | 持っているバックグラウンドのタスクか、その生きているかが変わったとき (本書「タスクの集合の記録」) | `tasks` |
+| `background_tasks` | 持っているバックグラウンドのタスク、その生きているか、起動したツールの ID が変わったとき (本書「タスクの集合の記録」) | `tasks` |
 | `background_command_ended` | バックグラウンドのコマンドが終わったとき、または 1 件止めたとき (本書「バックグラウンドのコマンドの終わり」) | `task_id`、`status` (`completed` / `failed` / `stopped`) |
 | `retracted` | 開発者が送った発言を取り消したとき (`features/conversation.md`「送った発言の取り消し」) | `seq` (取り消した `user_message` の `seq`)、`client_id` |
 | `agent_changed` | エージェントを替えたとき | エージェントの `from` と `to`、変更後の `to_api_provider` と `to_model_override` |
@@ -353,6 +354,7 @@ type UserMessage = {
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
   question_ids?: string[]; // 書き直しを頼んだ質問の id (origin が question_rewrite のときだけ。保存済みの記録だけが持つ)
   retract?: { sdk_uuid: string; turn_id?: string; resume_at: string | null; first: boolean; before: { run_state: string; stop_reason: string | null; resets_at: number | null } }; // 取り消せる発言だけに付ける。resume_at は first が真のときだけ null (本書「送った発言の取り消し」)
+  imported?: true; // CLI 履歴から引き継いだ発言だけに付ける
 };
 type ToolResult = {
   tool_use_id: string;
@@ -466,7 +468,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `assistant` の `error` | `assistant_error` | 書かない。番の終わりの理由の判定に使う |
 | 「デフォルト」の `rate_limit_event` | `rate_limit` | 書かない。会話ごとに最後の 1 件を覚え、受け取ったままの形をログに出す。`settings` の `usage.rate_limit` に保存する (形は `features/project-settings.md`「利用量」)。`rateLimitType` と `utilization` があれば `usage.windows` も替える (`features/status-line.md`「利用枠の取り方」) |
 | Stop のフックの入力 (`agent_id` が無いもの) | `effort` (`effort.level`。無ければ null) | 書かない。番の終わりに `conversations.status_line` の effort に写す |
-| `system` の `task_started`、`task_notification`、`background_tasks_changed` | `background_task` (`task_started` では `toolUseId` に `tool_use_id` を、`parentTaskId` に `parent_task_id` を入れる。ほかは null) | 書かない。止めるときと、活動をタスクに引き当てるときに使う |
+| `system` の `task_started`、`task_notification`、`background_tasks_changed` | `background_task` (`task_started` では `toolUseId` に `tool_use_id` を、`parentTaskId` に `parent_task_id` を入れる。ほかは null) | 書かない。止めるときと、活動をタスクに引き当てるときと、タスクの集合の記録に `tool_use_id` を入れるときに使う |
 | `system` の `task_started` で、`task_type` が `local_agent` | 上の `background_task` に加えて `subagent_started` (`uuid`、`taskId`、`runId`、`toolUseId`、`background`、`description`、`subagentType`、`prompt`) | `subagent_started` (本書「サブエージェントの記録」) |
 | `system` の `task_notification` | 上の `background_task` に加えて `subagent_ended` (`uuid`、`taskId`、`runId`、`status`、`summary`、`usage`) | サブエージェントの回が始まり、まだ終了の記録が無いときだけ `subagent_ended` を書く。`local_bash` のタスクなら、代わりに `background_command_ended` を書く (本書「バックグラウンドのコマンドの終わり」) |
 | `system` の `background_tasks_changed` | `background_tasks` (集合の全体。タスクごとの `task_id`、`task_type`、`subagent_type`、`parent_task_id`、`description`、`ambient`) | `background_tasks` (本書「タスクの集合の記録」)。本書「バックグラウンドのタスクの数」に使う |
@@ -874,7 +876,7 @@ type BackgroundWait = {
 
 #### タスクの集合の記録
 
-ランナーは、持っているタスクか、そのどれかの生きているかが変わったときに、会話の記録 `background_tasks` を書く。集合と判定の結果を後から確かめるためである。この記録は会話の本文と未読には使わない (`features/recap.md`)。
+ランナーは、持っているタスク、そのどれかの生きているか、起動したツールの ID が変わったときに、会話の記録 `background_tasks` を書く。集合と判定の結果を後から確かめるためである。この記録は会話の本文と未読には使わない (`features/recap.md`)。
 
 ```ts
 type BackgroundTasksRecord = {
@@ -895,6 +897,7 @@ type BackgroundTasksRecord = {
 - SDK の `background_tasks_changed` を受けたときは、変わらなくても書く。受けた集合を残すためである
 - 活動の時刻が進んだだけでは書かない
 - `tool_use_id` は、`task_started` の `tool_use_id` から作った引き当て (`launches`) を逆に引いて入れる。複数の起動があるタスクは、最後の起動の `tool_use_id` とする
+- `task_started` は、集合の知らせより後に届くことがある。そのときも、ID が変わったことで記録を書き直し、届いた `tool_use_id` を入れる。コマンドの詳細で、記録の ID から起動したツールの実行をたどれるようにするためである (`features/background-commands.md`「コマンドの束ね方と状況」)
 - この記録の保存では、`conversations.last_activity_at` を変えない。一覧の並びと経過 (`features/inbox.md`) は開発者が見る更新で決めるので、タスクの判定が変わっただけで会話を上へ動かさないためである。`last_seq` は進める
 
 #### バックグラウンドのコマンドの終わり
@@ -1585,7 +1588,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 作り直した直後に SDK が出す、空の `result` (`success`) は番の終わりとして扱わず、記録しない。扱うと、6 で戻した `run_state` が崩れる
 - `retracted` を書いた `client_id` に、同じ `client_id` の送信が届いたら、初回の結果を返さずに 409 にする (`features/conversation.md`「POST /api/conversations/:id/messages」)
 - 取り消したあいだに預けられた指示 (ほかのタブからの送信) は届けずに残す。番が `stopped` で終わったときと同じに、開発者が届ける (本書「届く前の指示と番の終わり」)
-- `retracted` が指す `user_message` は、記録を読むすべての処理で無いものとして扱う。画面の表示、最初の指示と題名 (`features/conversation.md`「会話の題名」)、会話を開いたときの位置 (`features/recap.md`)、番の始まりの番号 (本書「番の始まりの番号」)、一覧のセクション分け (`features/inbox.md`) が当たる
+- `retracted` が指す `user_message` は、記録を読むすべての処理で無いものとして扱う。画面の表示、最初の指示と題名 (`features/conversation.md`「会話の題名」)、会話を開いたときの位置 (`features/recap.md`)、番の始まりの番号 (本書「番の始まりの番号」)、一覧のセクション分け (`features/inbox.md`)、作業時間 (`features/work-monitor.md`「作業の状況の求め方」) が当たる
 - 題名の要約は、題名を書く前に、その `user_message` に `retracted` が書かれていないかを確かめる。書かれていれば題名を書かない。次に届いた発言が、新しい最初の指示になる
 - 一覧の行と通知は、戻した `run_state` から計算し直す。取り消した発言で一覧が作業中に移っていれば、元のセクションに戻る
 

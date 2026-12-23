@@ -128,6 +128,7 @@ type MountOptions = {
   initial?: Event[];
   output?: (taskId: string) => Promise<BackgroundCommandOutput>;
   stop?: (taskId: string) => Promise<{ stopped: true }>;
+  now?: () => number;
 };
 
 async function mount(
@@ -140,6 +141,7 @@ async function mount(
       truncated: true,
     }),
     stop = async () => ({ stopped: true as const }),
+    now,
   }: MountOptions = {},
 ) {
   const recorded = [...initial, ...extra];
@@ -150,7 +152,7 @@ async function mount(
   const env = {
     clientId: "tab",
     id: () => "id",
-    now: () => currentNow,
+    now: now ?? (() => currentNow),
     schedule: scheduler.schedule,
   };
   const session = new ConversationSession(
@@ -231,7 +233,7 @@ it("コマンドが無い会話では見出しに 0 件と出し、列名を省�
   ]);
 });
 
-it("（US-078）一覧には新しい順に状態とコマンドの 1 行目と開始時刻が並び、Enter で選んだコマンドの全文と出力の末尾が出る", async () => {
+it("（US-078）一覧には新しい順に状態と表示名と開始時刻が並び、Enter で選んだコマンドの実際のコマンドの全文と出力の末尾が出る", async () => {
   const { controller } = await mount();
   await act(() => controller.run("command.list"));
   const region = screen.getByRole("region", { name: "コマンド: 決済" });
@@ -239,20 +241,20 @@ it("（US-078）一覧には新しい順に状態とコマンドの 1 行目と�
   expect(list.getByRole("heading").textContent).toBe("コマンド2件決済");
   expect(list.getByText("開始時刻").parentElement!.textContent).toBe("状態コマンド開始時刻");
   expect(list.getAllByRole("option").map((row) => row.textContent)).toEqual([
-    "完了  echo done  14:12",
-    "実行中  vp run test -- --watch  14:12",
+    "完了  終わったコマンド  14:12",
+    "実行中  テストの監視  14:12",
     "Enter 開く",
   ]);
 
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    "実行中  vp run test -- --watch  14:12",
+    "実行中  テストの監視  14:12",
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く · x 止める");
   fireEvent.keyDown(list.getByRole("listbox"), { key: "Enter" });
 
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() =>
     expect(text(lineView(detail))).toEqual([
@@ -278,6 +280,94 @@ it("（US-078）一覧には新しい順に状態とコマンドの 1 行目と�
   ).toBe(true);
 });
 
+it("（US-078）説明が無いコマンドの詳細の見出しには、実際に実行しているコマンドの 1 行目が出る", async () => {
+  const events: Event[] = [
+    baseEvents[0]!,
+    {
+      seq: 2,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "bash-1",
+        name: "Bash",
+        input: { command: "\n  vp run test -- --watch  \n二行目のコマンド" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 3,
+      createdAt: at,
+      type: "background_tasks",
+      payload: {
+        tasks: [
+          {
+            task_id: "c1",
+            task_type: "local_bash",
+            subagent_type: null,
+            parent_task_id: null,
+            description: "",
+            counted: "alive",
+            started_at: at,
+            last_activity_at: null,
+            tool_use_id: "bash-1",
+          },
+        ],
+      },
+    },
+  ];
+  const { controller } = await mount([], { initial: events });
+  await openDetail(controller, 0);
+  await screen.findByRole("region", { name: "コマンド: vp run test -- --watch" });
+});
+
+it("（US-078）すでに保存された会話のコマンドでも、同じ説明のコマンドの実行が 1 つに決まるときは、詳細に実際に実行しているコマンドの全文が出る", async () => {
+  const events: Event[] = [
+    baseEvents[0]!,
+    {
+      seq: 2,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "saved-bash",
+        name: "Bash",
+        input: {
+          command: "vp run test -- --watch\n二行目のコマンド",
+          description: "テストの監視",
+        },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 3,
+      createdAt: at,
+      type: "background_tasks",
+      payload: {
+        tasks: [
+          {
+            task_id: "c1",
+            task_type: "local_bash",
+            subagent_type: null,
+            parent_task_id: null,
+            description: "テストの監視",
+            counted: "alive",
+            started_at: at,
+            last_activity_at: null,
+            tool_use_id: null,
+          },
+        ],
+      },
+    },
+  ];
+  const { controller } = await mount([], { initial: events });
+  await openDetail(controller, 0);
+  const detail = await screen.findByRole("region", { name: "コマンド: テストの監視" });
+  await waitFor(() => {
+    const lines = text(lineView(detail));
+    expect(lines).toContain("vp run test -- --watch");
+    expect(lines).toContain("二行目のコマンド");
+  });
+});
+
 it("（US-078）実行中のコマンドの出力は 2 秒ごとに読み直して新しいものに替わり、詳細を閉じると止める", async () => {
   let current = "最初の出力\n";
   const { controller, scheduler, calls } = await mount([], {
@@ -289,7 +379,7 @@ it("（US-078）実行中のコマンドの出力は 2 秒ごとに読み直し�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("最初の出力"));
   expect(calls.output).toEqual(["c1"]);
@@ -320,7 +410,7 @@ it("（US-078）終わりの記録を受けると 1 回だけ読み直し、読�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("前の出力"));
   expect(calls.output).toEqual(["c1"]);
@@ -356,7 +446,7 @@ it("（US-078）出力を読み取れないときはエラーと API のメッ�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("前の出力"));
 
@@ -388,7 +478,7 @@ it("出力を読み込んでいるあいだは読み込み中と出し、状況�
   const loading = await mount([], { output: () => pending });
   await openDetail(loading.controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("出力を読み込み中…"));
   await act(async () => {
@@ -410,7 +500,7 @@ it("状況が不明のコマンドの詳細では読み取りを試さず、出�
   const { controller, calls, scheduler } = await mount([], { initial: events });
   await openDetail(controller, 0);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("出力は分かりません。"));
   expect(calls.output).toEqual([]);
@@ -437,7 +527,7 @@ it("（US-078）一覧で x を押すと選んだ実行中のコマンドだけ�
   );
   await waitFor(() =>
     expect(list.getByRole("option", { selected: true }).textContent).toBe(
-      "止まった  vp run test -- --watch  14:12",
+      "止まった  テストの監視  14:12",
     ),
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く");
@@ -458,7 +548,7 @@ it("実行中でも反応なしでもないコマンドを止めようとする�
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   fireEvent.keyDown(list.getByRole("listbox"), { key: "Enter" });
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() =>
     expect(text(lineView(detail)).some((line) => line.includes("このコマンドを止める"))).toBe(true),
@@ -484,7 +574,7 @@ it("止める API が失敗したら API のメッセージをエラーのメッ
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() =>
     expect(text(lineView(detail)).some((line) => line.includes("このコマンドを止める"))).toBe(true),
@@ -504,7 +594,7 @@ it("コマンドの表示で i を押すと入力欄を開かずにエラーの�
   const { controller } = await mount();
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   fireEvent.keyDown(lineView(detail).contentDOM, { key: "i" });
   expect({
@@ -527,7 +617,7 @@ it("経過は 30 秒ごとに計算し直す", async () => {
   const { controller, scheduler, setNow } = await mount();
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("経過  1分"));
   setNow(at + 4 * 60_000);
@@ -568,7 +658,7 @@ it("反応なしのコマンドは一覧で止められ、詳細に止めるメ�
   await act(() => controller.run("command.list"));
   const list = within(screen.getByRole("region", { name: "コマンド: 決済" }));
   expect(list.getAllByRole("option").map((row) => row.textContent)).toEqual([
-    "反応なし  vp run test -- --watch  14:12",
+    "反応なし  テストの監視  14:12",
     "Enter 開く · x 止める",
   ]);
   await user.keyboard("x");
@@ -576,7 +666,7 @@ it("反応なしのコマンドは一覧で止められ、詳細に止めるメ�
 
   await openDetail(controller, 0);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => {
     const lines = text(lineView(detail));
@@ -598,7 +688,7 @@ it("詳細の出力が替わっても、カーソルが末尾に無ければ同�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("最初の出力"));
   act(() => controller.place("right", 1, 0));
@@ -621,7 +711,7 @@ it("詳細の出力が増えたとき、カーソルが末尾にあれば新し�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("最初の出力"));
   const last = text(lineView(detail)).length - 1;
@@ -661,7 +751,34 @@ it("一覧の末尾の案内向けに j を押しても最後のコマンドに�
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   expect(controller.currentLine("right")?.id).toBe("command:c1");
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    "実行中  vp run test -- --watch  14:12",
+    "実行中  テストの監視  14:12",
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く · x 止める");
+});
+
+it("詳細でカーソルが末尾にあるとき、上へ移した位置が描画を重ねても保たれる", async () => {
+  let clock = at + 60_000;
+  const { controller } = await mount([], {
+    now: () => clock++,
+    output: async () => ({ output: "", total_bytes: 0, truncated: false }),
+  });
+  await openDetail(controller, 1);
+  const detail = await screen.findByRole("region", {
+    name: "コマンド: テストの監視",
+  });
+  await waitFor(() => expect(text(lineView(detail))).toContain("まだ出力はありません。"));
+  const last = text(lineView(detail)).length - 1;
+  const frame = () =>
+    act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+
+  act(() => controller.place("right", last, 0));
+  await frame();
+  expect(controller.windowPosition("right")?.line).toBe(last);
+
+  act(() => controller.place("right", last - 2, 0));
+  await frame();
+  await frame();
+  expect(controller.windowPosition("right")?.line).toBe(last - 2);
 });

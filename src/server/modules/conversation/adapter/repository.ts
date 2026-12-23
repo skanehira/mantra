@@ -25,7 +25,6 @@ import type { ConversationRepository, PendingAnswerDraft } from "../domain/ports
 import {
   decideConversationStage,
   type ConversationStage,
-  type ConversationStageEventStage,
   type ConversationStatus,
 } from "../../../../shared/activity/stage";
 import {
@@ -355,11 +354,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         mergedAt: pr.mergedAt,
         fetchError: "",
       }));
-      const stageEvents = sqlite
-        .prepare(
-          "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
-        )
-        .all(id) as { stage: ConversationStageEventStage; at: number }[];
       return decideConversationStage({
         conversation: {
           kind: row.kind,
@@ -369,7 +363,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
           stageManual: row.stageManual === 1,
         },
         pullRequests,
-        stageEvents,
       }).stage;
     },
     relatedConversations: (id) => {

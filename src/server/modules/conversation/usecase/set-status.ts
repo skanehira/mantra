@@ -48,7 +48,6 @@ export function setStatus(
           stageManual: true,
         },
         pullRequests,
-        stageEvents,
       });
       const event = nextStageEvent(
         (stageEvents.at(-1)?.stage ?? null) as ConversationStageEventStage | null,

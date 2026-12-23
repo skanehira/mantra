@@ -76,10 +76,10 @@ const working = (patch: Partial<InboxCard>) =>
     status: "",
     stage: null,
     unread: false,
+    workTime: { workTimeMs: 120_000, growingSince: null },
     activity: {
       stage: "reply",
       stageLabel: "応答",
-      stageStartedAt: 0,
       lastAction: "Read(src/app.ts)",
       lastActionAt: 60000,
     },
@@ -94,7 +94,6 @@ const implementing = working({
   activity: {
     stage: "implement",
     stageLabel: "実装",
-    stageStartedAt: 0,
     lastAction: "Bash(npm test)",
     lastActionAt: 60000,
   },

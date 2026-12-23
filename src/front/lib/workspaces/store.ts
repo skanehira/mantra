@@ -9,6 +9,7 @@ import {
 import { ConversationApiError } from "../conversation/api";
 import { moveCandidates, type MoveState, type MoveEvent } from "./move-candidates";
 import type { WorkspaceActions } from "./api";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { parseRoute } from "../routes";
 import { transition, type TabState, type TabEvent } from "./transition";
 
@@ -29,6 +30,7 @@ export type WorkspaceDisplay = {
   pushHistory?: boolean;
   notification?: { id: string; opened: boolean };
   switcher?: { opened: boolean };
+  splitOpen?: { direction: SplitDirection; url: string };
 };
 export const notificationWorkspaceDeleted =
   "通知のワークスペースは削除されています。通知の一覧から開き直してください。";
@@ -50,6 +52,7 @@ type Destination = {
   navigation?: { push: boolean; state: HistoryEntry };
   notification?: string;
   switcher?: true;
+  splitOpen?: { direction: SplitDirection; url: string };
 };
 type Snapshot = {
   spaces: Workspace[];
@@ -350,6 +353,7 @@ export function createWorkspaceStore({
             ? { notification: { id: target.notification, opened: permitted } }
             : {}),
           ...(target.switcher ? { switcher: { opened: permitted } } : {}),
+          ...(permitted && target.splitOpen ? { splitOpen: target.splitOpen } : {}),
         });
     } catch {
       fail(request);
@@ -440,7 +444,7 @@ export function createWorkspaceStore({
   async function switchAndOpen(
     id: string,
     url: string,
-    origin: Pick<Destination, "notification" | "switcher">,
+    origin: Pick<Destination, "notification" | "switcher" | "splitOpen">,
   ) {
     if (!snapshot.spaces.some((space) => space.id === id)) return false;
     if (moveState.phase !== "closed") updateMove({ type: "navigate" });
@@ -489,6 +493,8 @@ export function createWorkspaceStore({
     openNotification: (id: string, url: string, notification: string) =>
       switchAndOpen(id, url, { notification }),
     openFromSwitcher: (id: string, url: string) => switchAndOpen(id, url, { switcher: true }),
+    openFromSwitcherInSplit: (id: string, direction: SplitDirection, url: string) =>
+      switchAndOpen(id, "/", { switcher: true, splitOpen: { direction, url } }),
     navigate(
       this: void,
       next: string,

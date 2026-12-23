@@ -90,7 +90,6 @@ const progress = {
   activity: {
     stage: "reply",
     stageLabel: "応答",
-    stageStartedAt: 100,
     lastAction: "Bash(npm test)",
     lastActionAt: 200,
   },
@@ -465,7 +464,6 @@ describe("進捗の API と SQLite に保存したタイムライン", () => {
           activity: {
             stage: "reply",
             stageLabel: "応答",
-            stageStartedAt: 400,
             lastAction: "応答を作成中",
             lastActionAt: null,
           },
@@ -692,7 +690,7 @@ it.each([
     },
   });
 });
-it("AI が実装を始めたと知らせた開発者が始めた会話は、工程を実装、始まりを知らせた時刻で返す", async () => {
+it("AI が実装を始めたと知らせた開発者が始めた会話は、工程を実装で返す", async () => {
   seedConversation();
   database.db
     .update(conversations)
@@ -708,7 +706,7 @@ it("AI が実装を始めたと知らせた開発者が始めた会話は、工�
     status: 200,
     body: {
       ...absent,
-      activity: { ...absent.activity, stage: "implement", stageLabel: "実装", stageStartedAt: 150 },
+      activity: { ...absent.activity, stage: "implement", stageLabel: "実装" },
     },
   });
 });

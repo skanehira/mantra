@@ -441,6 +441,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
   const element = editing ? (
     <>
       <input
+        data-1p-ignore=""
         ref={input}
         onFocus={() => controller.update({ mode: "INSERT", field: "text", editingSetting: name })}
         name={name}
@@ -837,6 +838,7 @@ export function SettingsForm({ controller, section, global, project, save }: For
           </div>
           <label className="pr-find">
             <input
+              data-1p-ignore=""
               ref={search}
               data-focus="search"
               data-tab-only=""

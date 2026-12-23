@@ -54,13 +54,13 @@ function integrate<K extends string>(
   return parts;
 }
 
-export function taskBreakdown(
-  records: readonly BreakdownRecord[],
-  start: number,
-  end: number,
-): Parts {
-  const agents = subagentIds(records);
-  const own = records.filter((record) => record.parentToolUseId === null);
+export type BreakdownMachine = {
+  part(): PartKey;
+  apply(record: BreakdownRecord): void;
+};
+
+export function createBreakdownMachine(agents: Iterable<string> = []): BreakdownMachine {
+  const agentIds = new Set(agents);
   let stopped = false;
   let inTurn = false;
   let background = false;
@@ -70,7 +70,7 @@ export function taskBreakdown(
     inTurn = false;
     calls.clear();
   };
-  return integrate(own, start, end, emptyParts(), {
+  return {
     part() {
       if (stopped) return "stopped";
       if (waits.size) return "developer";
@@ -81,7 +81,12 @@ export function taskBreakdown(
       return open.has("tool") ? "tool" : "think";
     },
     apply(record) {
+      if (record.parentToolUseId !== null) return;
       switch (record.type) {
+        case "subagent_started":
+          if (record.agentToolUseId !== null) agentIds.add(record.agentToolUseId);
+          if (record.toolUseId !== null) agentIds.add(record.toolUseId);
+          return;
         case "user_message":
           stopped = false;
           inTurn = true;
@@ -97,7 +102,7 @@ export function taskBreakdown(
               record.toolUseId,
               record.name === questionTool
                 ? "developer"
-                : agents.has(record.toolUseId)
+                : agentIds.has(record.toolUseId)
                   ? "agent"
                   : "tool",
             );
@@ -131,7 +136,16 @@ export function taskBreakdown(
           return;
       }
     },
-  });
+  };
+}
+
+export function taskBreakdown(
+  records: readonly BreakdownRecord[],
+  start: number,
+  end: number,
+): Parts {
+  const own = records.filter((record) => record.parentToolUseId === null);
+  return integrate(own, start, end, emptyParts(), createBreakdownMachine(subagentIds(records)));
 }
 
 export function subagentBreakdown(

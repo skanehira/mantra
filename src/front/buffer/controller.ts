@@ -23,7 +23,7 @@ import { PositionStore, type Jump, type SavedPosition, type ScreenMemory } from 
 import { RightWindow, type RightView } from "./right-window";
 import { WindowManager, type SplitActive, type SplitPromptState } from "./window-manager";
 import type { LayoutDirection, LayoutNode, SplitDirection } from "./window-layout";
-import { parseRoute, screenMemoryKey } from "../lib/routes";
+import { parseRoute, screenMemoryKey, type Route } from "../lib/routes";
 import { JumpHistory } from "./jump-history";
 import { imageRun, type LineInfo, type LineKind, type OpenTarget } from "./line";
 import { numberedMenu, stepMenu, type OuterMenu } from "./menu";
@@ -1369,7 +1369,8 @@ export class BufferController {
       active,
     });
     this.splitWindows.setActive(this.splitWindows.focused, active as SplitActive);
-    this.update({ active }, false);
+    const promptActive = this.state.active === "prompt" && this.state.prompt !== null;
+    this.update({ active: promptActive ? "prompt" : active }, false);
   }
   focus(side: string, insert = false): void {
     const shell = this.activeShell();
@@ -1415,7 +1416,9 @@ export class BufferController {
   }
   private persistCurrentSplit(): void {
     const splitId = this.splitWindows.focused;
-    const active = this.memoryActive(this.state.active);
+    const remembered = this.positions.screen(this.currentScreenKey())?.active;
+    const active =
+      this.state.active === "tree" ? (remembered ?? "main") : this.memoryActive(this.state.active);
     this.writeScreen({ right: this.right.state(), active });
     this.splitWindows.setActive(splitId, active as SplitActive);
     this.splitWindows.setMode(splitId, this.state.mode);
@@ -1508,10 +1511,38 @@ export class BufferController {
     }
     return true;
   }
+  resolveScreenActive(active: string, route: Route): string {
+    if (active === "main") return "main";
+    if (active === "right") return this.right.current ? "right" : "main";
+    if (active === "tree") return this.state.treeOpen ? "tree" : "main";
+    if (active === "side") {
+      const available =
+        route.kind === "conversation" &&
+        !route.view &&
+        !!route.id &&
+        this.positions.sideFile(route.id) !== null;
+      return available ? SIDE_FILE : "main";
+    }
+    return "main";
+  }
+  async openExistingInNewSplit(
+    direction: SplitDirection,
+    url: string,
+  ): Promise<"current" | "focused" | "opened"> {
+    const owner = this.splitWindows.findScreen(screenMemoryKey(url));
+    if (owner === this.splitWindows.focused) return "current";
+    if (owner) {
+      this.focusSplit(owner);
+      return "focused";
+    }
+    const memory = this.positions.screen(screenMemoryKey(url));
+    await this.openInNewSplit(direction, url, memory ? "existing" : "conversation");
+    return "opened";
+  }
   async openInNewSplit(
     direction: SplitDirection,
     url: string,
-    inherit: "conversation" | "terminal" | "none",
+    inherit: "conversation" | "terminal" | "none" | "existing",
     entry?: string,
   ): Promise<void> {
     this.pendingScreen = null;
@@ -1523,20 +1554,28 @@ export class BufferController {
     this.splitRevisionValue++;
     this.shellVersion++;
     const route = parseRoute(url);
+    let active = "main";
     if (inherit === "none") this.right.restore({ current: null, stack: [] });
-    else if (inherit === "conversation") {
-      const destination =
-        route.kind === "conversation" && route.view
-          ? route.view
-          : route.kind === "project" && route.view
-            ? `project-${route.view}`
-            : route.kind;
-      this.right.navigate(destination, route.id ?? "");
+    else if (inherit === "existing" || inherit === "conversation") {
+      const memory =
+        inherit === "existing" ? this.positions.screen(screenMemoryKey(url)) : undefined;
+      if (memory) {
+        this.right.restore(memory.right);
+        active = this.resolveScreenActive(memory.active, route);
+      } else {
+        const destination =
+          route.kind === "conversation" && route.view
+            ? route.view
+            : route.kind === "project" && route.view
+              ? `project-${route.view}`
+              : route.kind;
+        this.right.navigate(destination, route.id ?? "");
+      }
     }
     this.rightClosed = this.right.current === null;
     this.positions.setScreen(screenMemoryKey(url), {
       right: this.right.state(),
-      active: "main",
+      active,
     });
     this.options.url = url;
     this.options.entry = entry;
@@ -1546,7 +1585,7 @@ export class BufferController {
     this.update(
       {
         splitId: created.id,
-        active: "main",
+        active,
         mode: "NORMAL",
         prompt: null,
         promptImage: null,

@@ -113,6 +113,13 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
         .values({ conversationId, seq, type, payload, createdAt })
         .run();
     },
+    work(conversationId: string, workTimeMs: number, growingSince: number | null = null) {
+      opened.sqlite
+        .prepare(
+          "INSERT INTO conversation_work (conversation_id, work_time_ms, growing_since) VALUES (?, ?, ?)",
+        )
+        .run(conversationId, workTimeMs, growingSince);
+    },
   };
 }
 export function expectedRow(values: Partial<InboxRow>): InboxRow {
@@ -155,6 +162,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     stageLabel: null,
     stageChangedAt: null,
     workDurationMs: null,
+    workTime: null,
     threadAnswers: 0,
     activity: null,
     progress: null,

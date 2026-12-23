@@ -301,6 +301,8 @@ PC ではタブごとに選んだワークスペースの所属で表示を決�
 
 切り替えの窓で表示中でないワークスペースの候補を選んだときも、9〜11 と同じ手順で切り替えて開く。開けなかったときのメッセージは `features/switcher.md`「候補を開く」に従う。
 
+切り替えの窓で表示中でないワークスペースの会話を `Ctrl+v` / `Ctrl+s` で開いたときは、9〜11 と同じ手順で表示先を切り替える。切り替え先の一覧を 1 つの分割ウィンドウで開いたあと、その会話を新しい分割ウィンドウ (右 / 下) で開く (`features/window-manager.md`「既存の会話を新しい分割ウィンドウで開く」)。履歴には切り替え先の一覧と会話の画面を積む。開く前に会話がそのワークスペースにあることを確かめる。確かめられないときは、切り替えの窓から Enter で開くときと同じメッセージを出す (`features/switcher.md`「候補を開く」)。
+
 所属の再確認で画面を一時的に隠すときは、利用者が欄を離れたとは扱わない。同じ表示先で同じ画面に戻るときは、編集中の項目、入力した値、選択範囲、フォーカスを復元する。登録欄は登録先の確定の有無、パス、呼び出したボタンも引き継ぐ。設定欄は対象のプロジェクトと項目が一致するときだけ、保存中の値と応答を引き継ぐ。
 
 ### 読み込みと配信の順
@@ -385,6 +387,7 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | テストと E2E の前提データで、プロジェクトの行を所属付きで作る。前提データはワークスペースを 1 件作り、登録中のプロジェクトをそこに入れる。所属の無い登録中の行は検査の制約 (DESIGN.md「データスキーマ」) で入らないので、残りは `CI=1 vp test --run` と `vp run e2e` の失敗で見つかる | テスト | `src/test/workspace-fixture.ts`、`src/server/modules/inbox/test-support.ts`、`e2e/seed-project.mjs`、`e2e/project-registration.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/agent-settings.spec.ts` | 足す |
 | 選択、所属の確認と復元、候補の取得、削除の確認と保存 | UI | `src/front/lib/workspaces/api.ts`、`src/front/lib/workspaces/store.ts` | 足す |
 | 通知から表示先を切り替えて開き先を開く (「画面の切り替えと復元」の 9〜11)。開いた後に消す通知の識別子を、切り替えた後の画面に渡す。通知の一覧の取得に表示範囲を付けない | UI | `src/front/lib/workspaces/store.ts`、`src/front/lib/workspaces/api.ts`、`src/front/desktop.tsx` | 足す |
+| 切り替えの窓から別のワークスペースの会話を分割のキーで開く (切り替え先の一覧を 1 つの分割ウィンドウで開き、会話を新しい分割ウィンドウで開く) | UI | `src/front/lib/workspaces/store.ts`、`src/front/desktop.tsx`、`src/front/lib/browser.ts` | 足す |
 | 表示の切り替えと操作履歴 | UI | `src/front/desktop.tsx`、`src/front/lib/browser.ts`、`src/front/lib/realtime.ts`、`src/front/buffer/position-store.ts`、`src/front/buffer/controller.ts`、`src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/defaults.ts` | 足す |
 | 表示先と登録先を選ぶボタン、登録欄のパス用の input と登録ボタン、呼び出し元への復帰。パスの候補は project-settings.md「登録のパスの補完」に従う | UI | `src/front/components/WorkspacePicker.tsx` | 足す |
 | 登録欄の表示とフォーカスの引き継ぎ。パス欄は PromptEditor を経由せずに描き、補完のウィンドウと本文の全体の語の処理を共有する | UI | `src/front/buffer/Layout.tsx`、`src/front/buffer/controller.ts`、`src/front/desktop.tsx`、`src/front/buffer/CompletionWindow.tsx`、`src/front/buffer/completion-window.ts` | 足す |
@@ -441,6 +444,7 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
    - 直接の会話 URL を開き、`/api/workspaces` と `/contains` だけを偽物にしている E2E (`e2e/conversation-ui.spec.ts`、`e2e/lifecycle-ui.spec.ts`、`e2e/recap-ui.spec.ts`) は、`/api/workspaces/locate` の応答も偽物にする
    - store を組み立てるテストの偽物には `locate` を足す
    - 旧い版との混在: 画面のサーバーだけを先に新しくしても、ランナーとデータベースは変わらない。データの移行は要らない。履歴の項目に表示先の記録がない古い URL は、直接 URL として表示先を決める
+   - 切り替えの窓から別のワークスペースの会話を分割で開くときは、切り替え先の一覧と会話を 2 つの分割ウィンドウで開く。`src/front/lib/workspaces/store.ts`、`src/front/desktop.tsx`、`src/front/lib/browser.ts`、`src/front/lib/workspaces/store.test.ts`、`src/front/desktop.test.tsx`、`e2e/window-split.spec.ts` を合わせる
 
 ## テスト方針
 

@@ -39,6 +39,7 @@ export function ProjectPage({
   const resource = store.board(id);
   const state = useSyncExternalStore(resource.subscribe, resource.snapshot);
   const projects = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
+  const runnerConnected = useSyncExternalStore(store.subscribeRunner, store.runnerConnected);
   const project = projects.data?.projects.find((value) => value.id === id);
   const colorOf = useProjectColors(store);
   const name = project?.name;
@@ -80,7 +81,14 @@ export function ProjectPage({
             state.data
               ? boardColumns(
                   state.data,
-                  { now: state.now, showProject: false, colorOf, motion, schedule },
+                  {
+                    now: state.now,
+                    showProject: false,
+                    runnerConnected,
+                    colorOf,
+                    motion,
+                    schedule,
+                  },
                   { start: startCard },
                 )
               : []

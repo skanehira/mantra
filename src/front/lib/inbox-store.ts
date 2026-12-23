@@ -279,6 +279,8 @@ export class InboxStore {
   private expanded = new Map<string, boolean>();
   private api: InboxApi;
   private env: InboxEnvironment;
+  private runner = true;
+  private runnerListeners = new Set<() => void>();
   constructor(
     api: InboxApi,
     env: InboxEnvironment,
@@ -326,10 +328,24 @@ export class InboxStore {
     await (id === undefined ? this.inbox : this.board(id)).refresh();
   }
   receive = (message: ServerMessage) => {
+    if (message.topic === "app" && message.type === "runner") {
+      if (this.runner !== message.payload.connected) {
+        this.runner = message.payload.connected;
+        this.runnerListeners.forEach((listener) => listener());
+      }
+      return;
+    }
     if (message.topic !== "inbox" || message.type !== "changed") return;
     this.inbox.invalidate();
     this.projects.invalidate();
     for (const id of message.payload.project_ids ?? []) this.boards.get(id)?.invalidate();
+  };
+  runnerConnected = () => this.runner;
+  subscribeRunner = (listener: () => void) => {
+    this.runnerListeners.add(listener);
+    return () => {
+      this.runnerListeners.delete(listener);
+    };
   };
   reload = async () => {
     await Promise.all(
@@ -340,5 +356,6 @@ export class InboxStore {
   };
   dispose() {
     for (const resource of [this.inbox, this.projects, ...this.boards.values()]) resource.dispose();
+    this.runnerListeners.clear();
   }
 }

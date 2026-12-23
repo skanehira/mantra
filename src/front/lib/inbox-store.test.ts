@@ -540,3 +540,17 @@ describe("開いているあいだの 5 秒ごとの読み直し", () => {
     store.dispose();
   });
 });
+
+it("ランナーのつながりの知らせを受けると、つながり具合を配り直す", () => {
+  const { store } = fixture();
+  let notified = 0;
+  const unsubscribe = store.subscribeRunner(() => notified++);
+  expect(store.runnerConnected()).toBe(true);
+  store.receive({ topic: "app", seq: 1, type: "runner", payload: { connected: false } });
+  expect([store.runnerConnected(), notified]).toEqual([false, 1]);
+  store.receive({ topic: "app", seq: 2, type: "runner", payload: { connected: false } });
+  expect([store.runnerConnected(), notified]).toEqual([false, 1]);
+  store.receive({ topic: "app", seq: 3, type: "runner", payload: { connected: true } });
+  expect([store.runnerConnected(), notified]).toEqual([true, 2]);
+  unsubscribe();
+});

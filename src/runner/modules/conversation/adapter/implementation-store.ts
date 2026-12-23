@@ -88,7 +88,6 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
     const decided = decideConversationStage({
       conversation: { ...conversation, stageManual: conversation.stageManual === 1 },
       pullRequests,
-      stageEvents: events,
     });
     const last = events.at(-1)?.stage ?? null;
     if ((last ?? "reply") === decided.stage) return;
@@ -133,8 +132,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
            WHERE e.conversation_id = ? AND e.seq = ?
              AND ((
                (e.type='user_message'
-                 AND json_extract(e.payload,'$.origin') IN ('developer','queued','interrupt','answer_text')
-                 AND NOT EXISTS (SELECT 1 FROM stock_items s WHERE s.conversation_id=e.conversation_id AND s.sent_seq=e.seq))
+                 AND json_extract(e.payload,'$.origin') IN ('developer','queued','interrupt','stock','answer_text'))
                OR (e.type='answer' AND json_extract(e.payload,'$.as_message')=0)
              ))
              AND ((

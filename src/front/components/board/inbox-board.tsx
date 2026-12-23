@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { formatStageElapsed, formatWorkDuration } from "../../../shared/activity/stage";
+import { formatWorkTime } from "../../../shared/activity/work-time";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { CardSign, ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { MarkdownInline } from "../../items/MarkdownBlock";
@@ -59,17 +60,27 @@ const clock = (now: number) => ({ now: () => now });
 export type CardEnvironment = {
   now: number;
   showProject: boolean;
+  runnerConnected: boolean;
   colorOf(projectId: string): string;
   motion: MotionPreference;
   schedule: Schedule;
 };
 
-const stageText = (activity: NonNullable<InboxCard["activity"]>, now: number) =>
-  `${activity.stageLabel} ${formatStageElapsed(activity.stageStartedAt, clock(now))}`;
-const cardStageText = (card: InboxCard, now: number): string | null =>
-  card.stageLabel === null || card.stageChangedAt === null
+const stageText = (
+  activity: NonNullable<InboxCard["activity"]>,
+  workTime: InboxCard["workTime"],
+  now: number,
+  runnerConnected: boolean,
+) =>
+  `${activity.stageLabel}${
+    workTime === null ? "" : ` ${formatWorkTime(workTime, now, runnerConnected)}`
+  }`;
+const cardStageText = (card: InboxCard, now: number, runnerConnected: boolean): string | null =>
+  card.stageLabel === null
     ? null
-    : `${card.stageLabel} ${formatStageElapsed(card.stageChangedAt, clock(now))}`;
+    : card.workTime === null
+      ? card.stageLabel
+      : `${card.stageLabel} ${formatWorkTime(card.workTime, now, runnerConnected)}`;
 const workStatus = (label: string, card: InboxCard) =>
   card.workDurationMs === null ? label : `${label} 作業 ${formatWorkDuration(card.workDurationMs)}`;
 
@@ -84,13 +95,19 @@ export type ImplementingWell = {
   footTone: "tool" | "muted";
 };
 
-export function implementingWell(card: InboxCard, now: number): ImplementingWell {
-  const stage = card.activity ? stageText(card.activity, now) : null;
+export function implementingWell(
+  card: InboxCard,
+  now: number,
+  runnerConnected = true,
+): ImplementingWell {
+  const stage = card.activity
+    ? stageText(card.activity, card.workTime, now, runnerConnected)
+    : null;
   const startedAt = card.tree?.startedAt ?? null;
   const sentence =
     card.reason === "working" || card.reason === "background_waiting"
       ? (card.tree?.task ?? stage ?? card.status)
-      : (cardStageText(card, now) ?? card.status);
+      : (cardStageText(card, now, runnerConnected) ?? card.status);
   const foot =
     card.reason === "working"
       ? (card.activity?.lastAction ?? "")
@@ -110,13 +127,18 @@ export function implementingWell(card: InboxCard, now: number): ImplementingWell
   };
 }
 
-export function cardStatus(card: InboxCard, column: ColumnName, now: number): string {
+export function cardStatus(
+  card: InboxCard,
+  column: ColumnName,
+  now: number,
+  runnerConnected = true,
+): string {
   const activity = card.activity;
   let status = card.status;
-  if (column === "implement") status = implementingWell(card, now).sentence;
+  if (column === "implement") status = implementingWell(card, now, runnerConnected).sentence;
   else if (column === "done") {
     if (card.sign === "working" && activity)
-      status = `${stageText(activity, now)} · ${activity.lastAction}`;
+      status = `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`;
     else if (card.closedAt !== null) status = workStatus("閉じた", card);
     else if (card.designCompletedAt !== null) status = workStatus("設計完了", card);
     else if (card.doneAt !== null) status = workStatus("完了", card);
@@ -124,7 +146,7 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
     if (card.sign === "working")
       status =
         card.reason === "working" && activity
-          ? `${stageText(activity, now)} · ${activity.lastAction}`
+          ? `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`
           : card.status;
     else status = "ペンディング";
   } else if (column === "pr") {
@@ -132,12 +154,12 @@ export function cardStatus(card: InboxCard, column: ColumnName, now: number): st
       card.sign === "waiting"
         ? (card.pullRequests ?? card.status)
         : card.reason === "working" && activity
-          ? `${stageText(activity, now)} · ${activity.lastAction}`
+          ? `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`
           : card.status;
   } else if (card.reason === "working" && activity) {
-    status = `${stageText(activity, now)} · ${activity.lastAction}`;
+    status = `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`;
   } else if (card.section === null) {
-    status = cardStageText(card, now) ?? card.status;
+    status = cardStageText(card, now, runnerConnected) ?? card.status;
   }
   return threadAnswersPrefix(card) + status;
 }
@@ -195,9 +217,9 @@ function CardContent({
   env: CardEnvironment;
 }) {
   const tone = signTones[card.sign];
-  const status = cardStatus(card, column, env.now);
+  const status = cardStatus(card, column, env.now, env.runnerConnected);
   const foot = cardFoot(card, column, env.now);
-  const well = column === "implement" ? implementingWell(card, env.now) : null;
+  const well = column === "implement" ? implementingWell(card, env.now, env.runnerConnected) : null;
   const bar = column === "implement" ? card.progress : null;
   const pendingElapsed =
     column === "pending" && card.sign !== "working" && card.stageChangedAt !== null
@@ -329,9 +351,10 @@ function CardContent({
 }
 
 export function cardItem(card: InboxCard, column: ColumnName, env: CardEnvironment): BoardItem {
-  const status = cardStatus(card, column, env.now);
+  const status = cardStatus(card, column, env.now, env.runnerConnected);
   const foot = cardFoot(card, column, env.now);
-  const progress = column === "implement" ? implementingWell(card, env.now).progress : null;
+  const progress =
+    column === "implement" ? implementingWell(card, env.now, env.runnerConnected).progress : null;
   return {
     line: {
       kind: "row",

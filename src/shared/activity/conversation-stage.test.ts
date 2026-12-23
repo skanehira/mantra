@@ -37,85 +37,73 @@ describe("会話の工程の決め方の表", () => {
       name: "数える PR が無く、知らせが空なら応答",
       conversation: chat(),
       pullRequests: [],
-      stageEvents: [],
-      expected: { stage: "reply", classification: "reply", start: null },
+      expected: { stage: "reply", classification: "reply" },
     },
     {
       name: "数える PR が無く、知らせが implement なら implement",
       conversation: chat({ stage: "implement", stageChangedAt: 100 }),
       pullRequests: [],
-      stageEvents: [],
-      expected: { stage: "implement", classification: "implement", start: 100 },
+      expected: { stage: "implement", classification: "implement" },
     },
     {
       name: "merge 済みでない PR が 1 件以上あり、知らせが implement でも PR",
       conversation: chat({ stage: "implement", stageChangedAt: 100 }),
       pullRequests: [pr({ state: "open" })],
-      stageEvents: [{ stage: "pr", at: 200 }],
-      expected: { stage: "pr", classification: "pr", start: 200 },
+      expected: { stage: "pr", classification: "pr" },
     },
     {
       name: "merge 済みでない PR が 1 件以上あり、知らせが空でも PR",
       conversation: chat(),
       pullRequests: [pr({ state: null })],
-      stageEvents: [],
-      expected: { stage: "pr", classification: "pr", start: null },
+      expected: { stage: "pr", classification: "pr" },
     },
     {
       name: "数える PR がすべて merge 済みで、知らせが merged_at より後なら知らせた工程",
       conversation: chat({ stage: "design", stageChangedAt: 300 }),
       pullRequests: [pr({ state: "merged", mergedAt: 200 })],
-      stageEvents: [{ stage: "merged", at: 200 }],
-      expected: { stage: "design", classification: "design", start: 300 },
+      expected: { stage: "design", classification: "design" },
     },
     {
       name: "数える PR がすべて merge 済みで、知らせが merged_at と同じ時刻なら merge 済み",
       conversation: chat({ stage: "design", stageChangedAt: 200 }),
       pullRequests: [pr({ state: "merged", mergedAt: 200 })],
-      stageEvents: [{ stage: "merged", at: 200 }],
-      expected: { stage: "merged", classification: "pr", start: 200 },
+      expected: { stage: "merged", classification: "pr" },
     },
     {
       name: "数える PR がすべて merge 済みで、知らせが無ければ merge 済み",
       conversation: chat(),
       pullRequests: [pr({ state: "merged", mergedAt: 200 })],
-      stageEvents: [{ stage: "merged", at: 210 }],
-      expected: { stage: "merged", classification: "pr", start: 210 },
+      expected: { stage: "merged", classification: "pr" },
     },
     {
       name: "数える PR がすべて merge 済みで、保存した工程が done なら done",
       conversation: chat({ stage: "done", stageChangedAt: 100 }),
       pullRequests: [pr({ state: "merged", mergedAt: 200 })],
-      stageEvents: [{ stage: "done", at: 100 }],
-      expected: { stage: "done", classification: "done", start: 100 },
+      expected: { stage: "done", classification: "done" },
     },
     {
       name: "数える PR がすべて merge 済みで、保存した工程が design_completed なら design_completed",
       conversation: chat({ stage: "design_completed", stageChangedAt: 100 }),
       pullRequests: [pr({ state: "merged", mergedAt: 200 })],
-      stageEvents: [{ stage: "design_completed", at: 100 }],
-      expected: { stage: "design_completed", classification: "done", start: 100 },
+      expected: { stage: "design_completed", classification: "done" },
     },
     {
       name: "merge 済みでない PR が 1 件以上あり、保存した工程が done でも PR",
       conversation: chat({ stage: "done", stageChangedAt: 100 }),
       pullRequests: [pr({ state: "open" })],
-      stageEvents: [{ stage: "pr", at: 200 }],
-      expected: { stage: "pr", classification: "pr", start: 200 },
+      expected: { stage: "pr", classification: "pr" },
     },
     {
       name: "merge されずに閉じた PR と not_found は数えない",
       conversation: chat({ stage: "implement", stageChangedAt: 100 }),
       pullRequests: [pr({ state: "closed" }), pr({ state: "not_found" })],
-      stageEvents: [],
-      expected: { stage: "implement", classification: "implement", start: 100 },
+      expected: { stage: "implement", classification: "implement" },
     },
     {
       name: "手動で設定した印があり、open の PR があっても保存した工程を返す",
       conversation: chat({ stage: "pending", stageChangedAt: 100, stageManual: true }),
       pullRequests: [pr({ state: "open" })],
-      stageEvents: [{ stage: "pr", at: 200 }],
-      expected: { stage: "pending", classification: "pending", start: 100 },
+      expected: { stage: "pending", classification: "pending" },
     },
     {
       name: "open の PR と merge 済みの PR が混ざれば PR",
@@ -124,11 +112,10 @@ describe("会話の工程の決め方の表", () => {
         pr({ number: 1, state: "merged", mergedAt: 100 }),
         pr({ number: 2, state: "open" }),
       ],
-      stageEvents: [{ stage: "pr", at: 150 }],
-      expected: { stage: "pr", classification: "pr", start: 150 },
+      expected: { stage: "pr", classification: "pr" },
     },
-  ])("$name", ({ conversation, pullRequests, stageEvents, expected }) => {
-    expect(decideConversationStage({ conversation, pullRequests, stageEvents })).toEqual(expected);
+  ])("$name", ({ conversation, pullRequests, expected }) => {
+    expect(decideConversationStage({ conversation, pullRequests })).toEqual(expected);
   });
 
   it("スレッドは AI が知らせる工程だけを返す", () => {
@@ -136,9 +123,8 @@ describe("会話の工程の決め方の表", () => {
       decideConversationStage({
         conversation: chat({ kind: "thread", stage: "reply", stageChangedAt: 10 }),
         pullRequests: [pr({ state: "open" })],
-        stageEvents: [],
       }),
-    ).toEqual({ stage: "reply", classification: "reply", start: 10 });
+    ).toEqual({ stage: "reply", classification: "reply" });
   });
 
   it.each<[ConversationStageEventStage, string]>([

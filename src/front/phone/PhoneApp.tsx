@@ -460,7 +460,11 @@ export function mountPhone(): void {
       ) as unknown as RealtimeSocket,
     verifyConnection: (signal) => restore.verify(signal, buildCheck.observe),
     schedule,
-    message: (message) => inbox.receive(message),
+    message: (message) => {
+      inbox.receive(message);
+      if (message.topic === "app" && message.type === "runner")
+        for (const store of shown) store.runnerConnection(message.payload.connected);
+    },
     reload: (topic) => {
       if (topic === "inbox") void inbox.reload();
     },

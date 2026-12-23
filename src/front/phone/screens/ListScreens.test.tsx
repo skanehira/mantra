@@ -91,10 +91,10 @@ const implementing = (id: string, patch: Parameters<typeof card>[0]) =>
     reason: "working",
     status: "",
     unread: false,
+    workTime: { workTimeMs: 120_000, growingSince: null },
     activity: {
       stage: "implement",
       stageLabel: "実装",
-      stageStartedAt: 0,
       lastAction: "Bash(npm test)",
       lastActionAt: 0,
     },
@@ -252,11 +252,10 @@ it("（US-028）スマホの一覧では実装中の計画の割合と経過を�
   expect(bar.querySelector("span")?.style.width).toBe("50%");
 });
 
-it("設計中は工程と経過の後に最後の作業を出す", async () => {
+it("設計中は工程と作業時間の後に最後の作業を出す", async () => {
   const stage = {
     stage: "design",
     stageLabel: "設計",
-    stageStartedAt: 0,
     lastAction: "Read(plan.md)",
     lastActionAt: 0,
   } as const;
@@ -264,8 +263,15 @@ it("設計中は工程と経過の後に最後の作業を出す", async () => {
     inboxFixture(
       board({
         design: [
-          implementing("2", { activity: stage, threadAnswers: 1 }),
-          implementing("1", { activity: stage }),
+          implementing("2", {
+            activity: stage,
+            workTime: { workTimeMs: 120_000, growingSince: null },
+            threadAnswers: 1,
+          }),
+          implementing("1", {
+            activity: stage,
+            workTime: { workTimeMs: 120_000, growingSince: null },
+          }),
         ],
       }),
     ),

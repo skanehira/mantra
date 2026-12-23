@@ -393,7 +393,7 @@ export function backgroundRecordChanged(
   next: BackgroundTasksRecord,
 ): boolean {
   const judged = (record: BackgroundTasksRecord) =>
-    JSON.stringify(record.tasks.map((task) => [task.task_id, task.counted]));
+    JSON.stringify(record.tasks.map((task) => [task.task_id, task.counted, task.tool_use_id]));
   return judged(previous) !== judged(next);
 }
 

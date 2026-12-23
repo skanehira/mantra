@@ -30,7 +30,7 @@ function conversation(values: Partial<InboxConversation> = {}): InboxConversatio
     stageChangedAt: null,
     stageManual: false,
     pullRequests: [],
-    stageEvents: [],
+    workTime: null,
     backgroundWait: null,
     backgroundTasks: 0,
     events: [],
@@ -86,6 +86,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     pullRequests: null,
     doneAt: null,
     workDurationMs: null,
+    workTime: null,
     ...values,
   };
 }
@@ -518,7 +519,6 @@ describe("ボードの組み立て", () => {
                 stage: "implement",
                 stageChangedAt: 100,
                 pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
-                stageEvents: [{ stage: "merged", at: 5_000 }],
               }),
             ],
           }),
@@ -553,7 +553,6 @@ describe("ボードの組み立て", () => {
                 stage: "implement",
                 stageChangedAt: 100,
                 pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
-                stageEvents: [{ stage: "merged", at: 5_000 }],
               }),
             ],
           }),
@@ -574,7 +573,6 @@ describe("ボードの組み立て", () => {
         activity: {
           stage: "merged",
           stageLabel: "merge 済み",
-          stageStartedAt: 5_000,
           lastAction: "応答を作成中",
           lastActionAt: null,
         },
@@ -631,7 +629,6 @@ describe("ボードの組み立て", () => {
                 closedAt: 40,
                 stage: "implement",
                 pullRequests: [pullRequest({ state: "merged", mergedAt: 5_000 })],
-                stageEvents: [{ stage: "merged", at: 5_000 }],
               }),
             ],
           }),
@@ -820,5 +817,39 @@ describe("設計完了のカード", () => {
       }),
     ]);
     expect(columnOf(board, "done")?.cards).toEqual([]);
+  });
+
+  it("（US-078）閉じていないカードに会話の作業時間を入れ、閉じたカードでは null にする", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("open", {
+                runState: "working",
+                stage: "implement",
+                stageChangedAt: 10,
+                workTime: { workTimeMs: 60_000, growingSince: 20 },
+              }),
+              chatConversation("closed", {
+                closedAt: 30,
+                stage: "implement",
+                workTime: { workTimeMs: 60_000, growingSince: null },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    const cards = board.columns.flatMap((column) => column.cards);
+    expect({
+      open: cards.find(({ id }) => id === "open")?.workTime,
+      closed: cards.find(({ id }) => id === "closed")?.workTime,
+    }).toEqual({
+      open: { workTimeMs: 60_000, growingSince: 20 },
+      closed: null,
+    });
   });
 });

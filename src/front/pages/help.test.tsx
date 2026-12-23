@@ -471,6 +471,14 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
   expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
 });
 
+it("ヘルプの「設定と左のツリー」に会話の行を分割して開く固定キーの行を出す", () => {
+  const controller = new BufferController();
+  const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
+  expect(
+    rows.find((line) => line.id === "focus:会話の行を左右 / 上下に分割して開く")?.cols,
+  ).toEqual(["Ctrl+v / Ctrl+s", "会話の行を左右 / 上下に分割して開く", "—", "左のツリー"]);
+});
+
 it("ヘルプのコマンドの節に :! の行を出す", () => {
   const controller = new BufferController();
   const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");

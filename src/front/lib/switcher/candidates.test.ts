@@ -5,6 +5,7 @@ import {
   mergeOrder,
   orderCandidates,
   planOpen,
+  planSplitOpen,
   visibleCandidates,
   type Candidate,
 } from "./candidates";
@@ -145,5 +146,71 @@ it("表示中の候補が別の分割ウィンドウにあるときはその分�
   }).toEqual({
     other: { kind: "focus", splitId: "w2" },
     same: { kind: "stay" },
+  });
+});
+
+it.each([
+  [
+    "表示先と同じワークスペースの会話",
+    "conversation:c-old",
+    "horizontal" as const,
+    "w",
+    false,
+    { kind: "split", direction: "horizontal", url: "/conversations/c-old" },
+  ],
+  [
+    "別のワークスペースの会話",
+    "conversation:c-old",
+    "vertical" as const,
+    "w2",
+    false,
+    {
+      kind: "switch-split",
+      direction: "vertical",
+      workspaceId: "w",
+      url: "/conversations/c-old",
+    },
+  ],
+  [
+    "すべてのワークスペースを表示中の会話",
+    "conversation:c-old",
+    "vertical" as const,
+    "all",
+    false,
+    { kind: "split", direction: "vertical", url: "/conversations/c-old" },
+  ],
+  [
+    "操作中の分割ウィンドウにある会話",
+    "conversation:c-old",
+    "horizontal" as const,
+    "w",
+    true,
+    { kind: "stay" },
+  ],
+])(
+  "%sを Ctrl+v / Ctrl+s で開く開き方が決まる",
+  (_name, key, direction, shown, current, expected) => {
+    const candidate = buildCandidates(response).find((c) => c.key === key)!;
+    expect(planSplitOpen(candidate, direction, shown, current, "w1", "w1")).toEqual(expected);
+  },
+);
+
+it("別の分割ウィンドウにある会話を Ctrl+v / Ctrl+s で開くとその分割へフォーカスを移し、会話以外の候補では何もしない", () => {
+  const candidates = buildCandidates(response);
+  const conversation = candidates.find((c) => c.key === "conversation:c-a")!;
+  const project = candidates.find((c) => c.key === "project:p")!;
+  expect({
+    other: planSplitOpen(conversation, "horizontal", "w", true, "w2", "w1"),
+    project: planSplitOpen(project, "horizontal", "w", false),
+    workspace: planSplitOpen(
+      candidates.find((c) => c.key === "workspace:w")!,
+      "vertical",
+      "w",
+      false,
+    ),
+  }).toEqual({
+    other: { kind: "focus", splitId: "w2" },
+    project: null,
+    workspace: null,
   });
 });

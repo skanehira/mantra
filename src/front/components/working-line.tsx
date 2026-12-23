@@ -1,9 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
-import {
-  formatStageElapsed,
-  formatTokenCount,
-  formatTurnElapsed,
-} from "../../shared/activity/stage";
+import { formatTokenCount, formatTurnElapsed } from "../../shared/activity/stage";
+import { formatWorkTime, type WorkTime } from "../../shared/activity/work-time";
 import { outputRate } from "../lib/conversation/output-rate";
 import type { OutputDecode } from "../../shared/ws";
 
@@ -15,7 +12,8 @@ export type WorkingStatus = {
   decodeReceivedAt: number | null;
   heldRate: number | null;
   online: boolean;
-  stage: { label: string; startedAt: number } | null;
+  runnerConnected: boolean;
+  stage: { label: string; workTime: WorkTime | null } | null;
 };
 export type MotionPreference = {
   subscribe: (listener: () => void) => () => void;
@@ -72,13 +70,20 @@ function rateText(status: WorkingStatus, now: number): string | null {
 }
 
 function workingText(status: WorkingStatus, now: () => number): string {
+  const current = now();
   const details = [
-    status.turnStartedAt === null ? null : formatTurnElapsed(status.turnStartedAt, { now }),
+    status.turnStartedAt === null
+      ? null
+      : formatTurnElapsed(status.turnStartedAt, { now: () => current }),
     status.outputTokens ? `↓ ${formatTokenCount(status.outputTokens)} トークン` : null,
-    rateText(status, now()),
+    rateText(status, current),
   ].filter((detail) => detail !== null);
   const stage = status.stage
-    ? ` / ${status.stage.label} ${formatStageElapsed(status.stage.startedAt, { now })}`
+    ? ` / ${status.stage.label}${
+        status.stage.workTime === null
+          ? ""
+          : ` ${formatWorkTime(status.stage.workTime, current, status.runnerConnected)}`
+      }`
     : "";
   return `${status.action}…${details.length ? ` (${details.join(" · ")})` : ""}${stage}`;
 }

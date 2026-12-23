@@ -4,6 +4,7 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { CardSign, SwitcherResponse } from "../../../shared/inbox/schema";
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { projectColor } from "../../lib/project-color";
 import type { SwitcherApi } from "../../lib/switcher/api";
 import {
@@ -12,6 +13,7 @@ import {
   mergeOrder,
   orderCandidates,
   planOpen,
+  planSplitOpen,
   visibleCandidates,
   type Candidate,
   type KindFilter,
@@ -259,6 +261,24 @@ export class SwitcherWindow {
     this.dismiss("close", plan.kind === "stay");
     this.deps.open(plan, candidate);
   };
+  private split(direction: SplitDirection) {
+    if (this.state.phase !== "shown") return;
+    const candidate = this.visible().find(
+      ({ candidate }) => candidate.key === this.state.selected,
+    )?.candidate;
+    if (!candidate) return;
+    const plan = planSplitOpen(
+      candidate,
+      direction,
+      this.state.shown.workspaceId,
+      this.state.current.has(candidate.key),
+      this.state.owners.get(candidate.key),
+      this.state.shown.focusedSplitId,
+    );
+    if (!plan) return;
+    this.dismiss("close", plan.kind === "stay");
+    this.deps.open(plan, candidate);
+  }
   close = () => this.dismiss("close", true);
   detach = () => this.dismiss("navigate");
   private dismiss(reason: "close" | "navigate", restore = false) {
@@ -284,6 +304,15 @@ export class SwitcherWindow {
     } else if (key === "ArrowUp" || (ctrlKey && key === "p")) {
       handled();
       this.move(false);
+    } else if (
+      ctrlKey &&
+      !shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      (key.toLowerCase() === "v" || key.toLowerCase() === "s")
+    ) {
+      handled();
+      if (!event.repeat) this.split(key.toLowerCase() === "v" ? "horizontal" : "vertical");
     } else if (key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
       handled();
       if (!event.repeat) this.confirm();
@@ -542,6 +571,7 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
         </header>
         <div className="shrink-0 border-b border-line p-3">
           <input
+            data-1p-ignore=""
             autoFocus
             role="combobox"
             aria-label="名前や題名で絞り込む"
@@ -608,10 +638,12 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             </p>
           ) : null}
         </div>
-        <footer className="flex shrink-0 flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
+        <footer className="flex shrink-0 items-center gap-x-2 overflow-hidden border-t border-line bg-ground px-3 py-2 text-[12px] whitespace-nowrap text-muted">
           <span>↑↓ Ctrl+n/p 選ぶ</span>
           <span>Tab・Ctrl+i 種類を切り替える</span>
           <span>Enter 開く</span>
+          <span>Ctrl+v 左右分割</span>
+          <span>Ctrl+s 上下分割</span>
           <span>↗ 別のワークスペース</span>
           <span>Esc 閉じる</span>
         </footer>

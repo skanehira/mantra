@@ -23,7 +23,6 @@ const work = (id: string, title: string, patch: Partial<InboxCard> = {}): InboxC
     activity: {
       stage: "reply",
       stageLabel: "応答",
-      stageStartedAt: 0,
       lastAction: "Read(a.ts)",
       lastActionAt: 60000,
     },

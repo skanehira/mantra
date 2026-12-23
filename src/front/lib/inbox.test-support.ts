@@ -30,6 +30,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     stageLabel: null,
     stageChangedAt: null,
     workDurationMs: null,
+    workTime: null,
     threadAnswers: 0,
     activity: null,
     progress: null,

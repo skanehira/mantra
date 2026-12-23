@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { progressResponseSchema } from "../progress/schema";
 import { agentSchema } from "../agent";
+import { workTimeSchema } from "../activity/work-time";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -67,6 +68,7 @@ export const inboxCardSchema = z.strictObject({
   stageLabel: z.string().nullable(),
   stageChangedAt: z.number().nullable(),
   workDurationMs: z.number().nullable(),
+  workTime: workTimeSchema.nullable(),
   threadAnswers: z.number(),
   activity: progressResponseSchema.shape.activity,
   progress: z.number().nullable(),

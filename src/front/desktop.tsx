@@ -280,16 +280,12 @@ function shownCandidate(route: Route): string | null {
   return route.kind === "project" && !route.view ? `project:${route.id}` : null;
 }
 
-export function shownCandidates(controller: BufferController, route: Route) {
-  const focused = controller.snapshot().splitId;
+export function shownCandidates(controller: BufferController) {
   return controller.splitWindows.splits().flatMap((split) => {
-    const splitRoute =
-      split.id === focused
-        ? route
-        : {
-            ...parseRoute(split.url),
-            ...(split.entry === undefined ? {} : { entry: split.entry }),
-          };
+    const splitRoute = {
+      ...parseRoute(split.url),
+      ...(split.entry === undefined ? {} : { entry: split.entry }),
+    };
     const key = shownCandidate(splitRoute);
     return key ? [{ key, splitId: split.id }] : [];
   });
@@ -354,6 +350,12 @@ function startDesktop(
     history,
     stop: stopMessagesCommand,
   } = attachScreenMessages(controller, () => Date.now(), initial, previousMessages);
+  if (initial.splitOpen) {
+    const target = initial.splitOpen;
+    queueMicrotask(() => {
+      if (running) void controller.openExistingInNewSplit(target.direction, target.url);
+    });
+  }
   const projectIds = [...space.projectIds];
   const center = createNotificationCenter({
     scoped: true,
@@ -704,6 +706,35 @@ function startDesktop(
       controller.focusSplit(plan.splitId);
       return;
     }
+    if (plan.kind === "split") {
+      const included = await workspaceApi
+        .contains(space.id, "conversation", candidate.id)
+        .catch(() => undefined);
+      if (!running) return;
+      if (included === false) {
+        controller.notify(switcherTargetMissing, "error");
+        controller.restoreWindowFocus();
+        return;
+      }
+      void controller.openExistingInNewSplit(plan.direction, plan.url);
+      return;
+    }
+    if (plan.kind === "switch-split") {
+      const included = await workspaceApi
+        .contains(plan.workspaceId, "conversation", candidate.id)
+        .catch(() => undefined);
+      if (!running) return;
+      if (included === false) {
+        controller.notify(switcherTargetMissing, "error");
+        controller.restoreWindowFocus();
+        return;
+      }
+      if (await workspaces.openFromSwitcherInSplit(plan.workspaceId, plan.direction, plan.url))
+        return;
+      controller.notify(switcherWorkspaceDeleted, "error");
+      controller.restoreWindowFocus();
+      return;
+    }
     if (plan.kind === "select" && plan.workspaceId === allWorkspacesId) {
       void workspaces.select(allWorkspacesId);
       return;
@@ -748,7 +779,7 @@ function startDesktop(
       workspaceId: space.id,
       workspaceName: space.name,
       focusedSplitId: controller.snapshot().splitId,
-      current: shownCandidates(controller, navigation.snapshot()),
+      current: shownCandidates(controller),
     }),
     open: (plan, candidate) => void openCandidate(plan, candidate),
     subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),

@@ -94,7 +94,6 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
         stageManual: row.stageManual === 1,
       },
       pullRequests: pullRequests(conversationId),
-      stageEvents: events,
     });
     const next = nextStageEvent(events.at(-1)?.stage ?? null, decided.stage);
     if (next !== null) appendStageEvent(conversationId, next, "merge", at);
@@ -252,7 +251,6 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
           stageManual: row.stageManual === 1,
         },
         pullRequests: pullRequests(conversationId),
-        stageEvents: stageEvents(conversationId),
       }).stage;
     },
     hasPendingQuestion(conversationId) {

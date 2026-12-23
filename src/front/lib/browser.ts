@@ -24,22 +24,8 @@ const opensMain = (route: Route) =>
     mainViews.has(route.view ?? "")) ||
   route.kind === "stats" ||
   (route.kind === "conversation" && !route.view && !!route.query);
-const sideAvailable = (route: Route, positions: PositionStore) =>
-  route.kind === "conversation" &&
-  !route.view &&
-  !!route.id &&
-  positions.sideFile(route.id) !== null;
-function resolveActive(
-  active: string,
-  route: Route,
-  controller: BufferController,
-  positions: PositionStore,
-): string {
-  if (active === "main") return "main";
-  if (active === "right") return controller.right.current ? "right" : "main";
-  if (active === "tree") return controller.snapshot().treeOpen ? "tree" : "main";
-  if (active === "side") return sideAvailable(route, positions) ? "side" : "main";
-  return "main";
+function resolveActive(active: string, route: Route, controller: BufferController): string {
+  return controller.resolveScreenActive(active, route);
 }
 export function applyScreenOpen(
   controller: BufferController,
@@ -59,13 +45,11 @@ export function applyScreenOpen(
   const opensMainView = !preferMemory && opensMain(route);
   if (memory) {
     controller.right.restore(memory.right);
-    const active = opensMainView
-      ? "main"
-      : resolveActive(memory.active, route, controller, controller.positions);
+    const active = opensMainView ? "main" : resolveActive(memory.active, route, controller);
     controller.applyScreen(url, active);
   } else {
     controller.right.navigate(destination, route.id ?? "");
-    const inherited = resolveActive(previousActive, route, controller, controller.positions);
+    const inherited = resolveActive(previousActive, route, controller);
     controller.applyScreen(url, opensMainView ? "main" : inherited);
   }
   if (route.kind === "conversation" && route.id && route.thread && (!preferMemory || !memory)) {

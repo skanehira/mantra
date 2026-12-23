@@ -111,12 +111,6 @@ export type ConversationStageValue = ConversationStageEventStage;
 export type DecidedConversationStage = {
   stage: ConversationStageValue;
   classification: StageCategory;
-  start: number | null;
-};
-
-export type StageHistoryRow = {
-  stage: string;
-  at: number;
 };
 
 export function countsPullRequest(pr: Pick<StagePullRequest, "state">): boolean {
@@ -126,30 +120,20 @@ export function countsPullRequest(pr: Pick<StagePullRequest, "state">): boolean 
 export function decideConversationStage(input: {
   conversation: StageConversation;
   pullRequests: readonly StagePullRequest[];
-  stageEvents: readonly StageHistoryRow[];
 }): DecidedConversationStage {
-  const { conversation, pullRequests, stageEvents } = input;
+  const { conversation, pullRequests } = input;
   const own = (conversation.stage ?? "reply") as ConversationStageValue;
-  const ownStart = conversation.stage === null ? null : conversation.stageChangedAt;
-  if (conversation.kind !== "chat")
-    return { stage: own, classification: classifyStage(own), start: ownStart };
-  if (conversation.stageManual)
-    return { stage: own, classification: classifyStage(own), start: ownStart };
+  if (conversation.kind !== "chat") return { stage: own, classification: classifyStage(own) };
+  if (conversation.stageManual) return { stage: own, classification: classifyStage(own) };
   const counted = pullRequests.filter(countsPullRequest);
-  if (counted.length === 0)
-    return { stage: own, classification: classifyStage(own), start: ownStart };
+  if (counted.length === 0) return { stage: own, classification: classifyStage(own) };
   const allMerged = counted.every((pr) => pr.state === "merged");
-  if (!allMerged) {
-    const last = stageEvents.findLast((event) => event.stage === "pr");
-    return { stage: "pr", classification: "pr", start: last?.at ?? conversation.stageChangedAt };
-  }
-  if (own === "done" || own === "design_completed")
-    return { stage: own, classification: "done", start: ownStart };
+  if (!allMerged) return { stage: "pr", classification: "pr" };
+  if (own === "done" || own === "design_completed") return { stage: own, classification: "done" };
   const latestMerge = Math.max(...counted.map((pr) => pr.mergedAt ?? 0));
   if (conversation.stageChangedAt !== null && conversation.stageChangedAt > latestMerge)
-    return { stage: own, classification: classifyStage(own), start: ownStart };
-  const last = stageEvents.findLast((event) => event.stage === "merged");
-  return { stage: "merged", classification: "pr", start: last?.at ?? latestMerge };
+    return { stage: own, classification: classifyStage(own) };
+  return { stage: "merged", classification: "pr" };
 }
 
 export function classifyStage(stage: ConversationStageEventStage | null): StageCategory {
@@ -202,20 +186,15 @@ export function nextStageEvent(
 }
 
 export function resolveStage(input: {
-  turnStartedAt: number;
   conversation?: {
     stage: ConversationStage | null;
     changedAt: number | null;
     conversationStage?: DecidedConversationStage;
   };
-}): { stage: Stage; stageLabel: string; stageStartedAt: number } {
-  const { turnStartedAt, conversation } = input;
+}): { stage: Stage; stageLabel: string } {
+  const { conversation } = input;
   if (conversation === undefined)
-    return {
-      stage: "reply",
-      stageLabel: conversationStageLabels.reply,
-      stageStartedAt: turnStartedAt,
-    };
+    return { stage: "reply", stageLabel: conversationStageLabels.reply };
   const decided =
     conversation.conversationStage ??
     decideConversationStage({
@@ -227,13 +206,8 @@ export function resolveStage(input: {
         stageManual: false,
       },
       pullRequests: [],
-      stageEvents: [],
     });
-  return {
-    stage: decided.stage,
-    stageLabel: conversationStageLabels[decided.stage],
-    stageStartedAt: decided.start ?? conversation.changedAt ?? turnStartedAt,
-  };
+  return { stage: decided.stage, stageLabel: conversationStageLabels[decided.stage] };
 }
 
 export function objectOf(value: unknown): Record<string, unknown> {

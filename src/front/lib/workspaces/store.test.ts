@@ -36,6 +36,33 @@ function fixture(saved: string | null = "A") {
   });
   return { store, screens, list, contains, selection: () => saved, suspend, resume, verified };
 }
+it("切り替えの窓から別のワークスペースの会話を分割で開くと、表示先を切り替えて一覧の URL と分割の指定を渡し、消えた表示先なら切り替えない", async () => {
+  const { store, screens, selection } = fixture();
+  await store.open("/projects/p");
+  const opened = await store.openFromSwitcherInSplit("B", "horizontal", "/conversations/c");
+  const beforeGone = screens.length;
+  const gone = await store.openFromSwitcherInSplit("Z", "vertical", "/conversations/c");
+  expect({
+    opened,
+    selection: selection(),
+    screen: screens.at(-1),
+    gone,
+    extra: screens.length - beforeGone,
+  }).toEqual({
+    opened: true,
+    selection: "B",
+    screen: {
+      space: b,
+      url: "/",
+      reset: true,
+      switcher: { opened: true },
+      splitOpen: { direction: "horizontal", url: "/conversations/c" },
+    },
+    gone: false,
+    extra: 0,
+  });
+});
+
 it("初回に複数の候補があれば、所属名だけを出し、選択後は一覧を開く", async () => {
   const { store, selection, screens } = fixture(null);
   await store.open("/projects/p");
