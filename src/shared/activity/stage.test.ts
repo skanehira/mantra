@@ -10,44 +10,35 @@ import {
 } from "./stage";
 
 describe("作業の工程", () => {
-  it("会話が無ければ応答を返し、番の始まりを工程の始まりにする", () => {
-    expect(resolveStage({ turnStartedAt: 100 })).toEqual({
-      stage: "reply",
-      stageLabel: "応答",
-      stageStartedAt: 100,
+  it("会話が無ければ応答を返す", () => {
+    expect(resolveStage({})).toEqual({ stage: "reply", stageLabel: "応答" });
+  });
+  it.each<["implement" | "design" | "reply", string]>([
+    ["implement", "実装"],
+    ["design", "設計"],
+    ["reply", "応答"],
+  ])("会話の工程が %s なら、画面の工程の名前 %s を返す", (stage, stageLabel) => {
+    expect(resolveStage({ conversation: { stage, changedAt: 300 } })).toEqual({
+      stage,
+      stageLabel,
     });
   });
-  it.each<["implement" | "design" | "reply", string, number]>([
-    ["implement", "実装", 300],
-    ["design", "設計", 300],
-    ["reply", "応答", 300],
-  ])(
-    "会話の工程が %s なら、画面の工程の名前 %s と知らせた時刻を返す",
-    (stage, stageLabel, startedAt) => {
-      expect(
-        resolveStage({
-          turnStartedAt: 500,
-          conversation: { stage, changedAt: 300 },
-        }),
-      ).toEqual({ stage, stageLabel, stageStartedAt: startedAt });
-    },
-  );
-  it("会話の工程が空なら応答として扱い、始まりは番の始まりにする", () => {
-    expect(
-      resolveStage({ turnStartedAt: 500, conversation: { stage: null, changedAt: null } }),
-    ).toEqual({ stage: "reply", stageLabel: "応答", stageStartedAt: 500 });
+  it("会話の工程が空なら応答として扱う", () => {
+    expect(resolveStage({ conversation: { stage: null, changedAt: null } })).toEqual({
+      stage: "reply",
+      stageLabel: "応答",
+    });
   });
   it("PR と merge 済みの画面の工程の名前を返す", () => {
     expect(
       resolveStage({
-        turnStartedAt: 0,
         conversation: {
           stage: "implement",
           changedAt: 10,
-          conversationStage: { stage: "pr", classification: "pr", start: 20 },
+          conversationStage: { stage: "pr", classification: "pr" },
         },
       }),
-    ).toEqual({ stage: "pr", stageLabel: "PR", stageStartedAt: 20 });
+    ).toEqual({ stage: "pr", stageLabel: "PR" });
   });
 });
 
@@ -75,12 +66,10 @@ describe("経過の書き方", () => {
   });
   it("設計完了の工程を完了に分類し、画面の工程の名前を設計完了とする", () => {
     expect(stageCategory("design_completed")).toBe("done");
-    expect(
-      resolveStage({
-        turnStartedAt: 0,
-        conversation: { stage: "design_completed", changedAt: 10 },
-      }),
-    ).toEqual({ stage: "design_completed", stageLabel: "設計完了", stageStartedAt: 10 });
+    expect(resolveStage({ conversation: { stage: "design_completed", changedAt: 10 } })).toEqual({
+      stage: "design_completed",
+      stageLabel: "設計完了",
+    });
   });
   it.each([
     [-1, "0秒"],

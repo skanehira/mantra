@@ -21,9 +21,16 @@ import {
 import {
   decideConversationStage,
   type ConversationStage,
-  type ConversationStageEventStage,
   type StagePullRequest,
 } from "../../../../shared/activity/stage";
+import {
+  applyWorkTimeEvent,
+  workTimeOf,
+  workTimeStateFromEvents,
+  type WorkEvent,
+  type WorkTime,
+  type WorkTimeState,
+} from "../../../../shared/activity/work-time";
 import { queuedStockIds, queueDeliveryContextSchema } from "../../../../shared/conversation/api";
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
@@ -183,10 +190,57 @@ export function copyTimelineEntries(sqlite: Database.Database): boolean {
     .immediate();
 }
 
+function parseEventPayload(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
+}
+
+function readWorkEvents(sqlite: Database.Database, id: string): WorkEvent[] {
+  const rows = sqlite
+    .prepare(
+      "SELECT seq, type, payload, created_at AS createdAt FROM conversation_events WHERE conversation_id = ? ORDER BY seq",
+    )
+    .all(id) as { seq: number; type: string; payload: string; createdAt: number }[];
+  return rows.map(({ payload, ...row }) => ({ ...row, payload: parseEventPayload(payload) }));
+}
+
+function writeConversationWork(sqlite: Database.Database, id: string, time: WorkTime): void {
+  sqlite
+    .prepare(
+      `INSERT INTO conversation_work (conversation_id, work_time_ms, growing_since) VALUES (?, ?, ?)
+       ON CONFLICT(conversation_id) DO UPDATE SET work_time_ms=excluded.work_time_ms, growing_since=excluded.growing_since`,
+    )
+    .run(id, time.workTimeMs, time.growingSince);
+}
+
+export function backfillConversationWork(sqlite: Database.Database): boolean {
+  return sqlite
+    .transaction(() => {
+      const rows = sqlite
+        .prepare(
+          `SELECT c.id AS id FROM conversations c
+           LEFT JOIN conversation_work w ON w.conversation_id = c.id
+           WHERE w.conversation_id IS NULL
+           ORDER BY c.rowid`,
+        )
+        .all() as { id: string }[];
+      for (const { id } of rows) {
+        const time = workTimeOf(workTimeStateFromEvents(readWorkEvents(sqlite, id)));
+        writeConversationWork(sqlite, id, time);
+      }
+      return rows.length > 0;
+    })
+    .immediate();
+}
+
 export class SqliteConversationStore implements ConversationStore {
   private sqlite: Database.Database;
   private stateDirectory: string;
   private reservation: WorktreeActivityReservation | null = null;
+  private workStates = new Map<string, WorkTimeState>();
   constructor(sqlite: Database.Database, stateDirectory: string) {
     this.sqlite = sqlite;
     this.stateDirectory = stateDirectory;
@@ -195,6 +249,7 @@ export class SqliteConversationStore implements ConversationStore {
     try {
       return this.withReservations([], () => this.sqlite.transaction(operation).immediate());
     } catch (error) {
+      this.workStates.clear();
       if (
         error instanceof Error &&
         "code" in error &&
@@ -723,8 +778,14 @@ export class SqliteConversationStore implements ConversationStore {
           this.appendUnreserved(
             conversation.id,
             role === "user"
-              ? { type: "user_message", payload: { text, images: [], origin: "developer" } }
-              : { type: "assistant_text", payload: { text, parent_tool_use_id: null } },
+              ? {
+                  type: "user_message",
+                  payload: { text, images: [], origin: "developer", imported: true },
+                }
+              : {
+                  type: "assistant_text",
+                  payload: { text, parent_tool_use_id: null, imported: true },
+                },
             conversation.lastActivityAt!,
           );
         }
@@ -791,6 +852,11 @@ export class SqliteConversationStore implements ConversationStore {
             c.runState,
           );
         inheritTimeline(this.sqlite, c.id, c.inheritedTimeline ?? []);
+        this.sqlite
+          .prepare(
+            "INSERT INTO conversation_work (conversation_id, work_time_ms, growing_since) VALUES (?, 0, NULL)",
+          )
+          .run(c.id);
       },
     );
   }
@@ -1236,11 +1302,6 @@ export class SqliteConversationStore implements ConversationStore {
         mergedAt: pr.mergedAt,
         fetchError: "",
       }));
-      const stageEvents = this.sqlite
-        .prepare(
-          "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
-        )
-        .all(row.id) as { stage: ConversationStageEventStage; at: number }[];
       const decided = decideConversationStage({
         conversation: {
           kind: row.kind,
@@ -1250,7 +1311,6 @@ export class SqliteConversationStore implements ConversationStore {
           stageManual: row.stageManual === 1,
         },
         pullRequests,
-        stageEvents,
       });
       return {
         id: row.id,
@@ -1414,7 +1474,24 @@ export class SqliteConversationStore implements ConversationStore {
           .run(`${id}:${seq}:${index}`, id, seq, q.question);
     const stored = { ...event, conversationId: id, seq, createdAt: now };
     this.recordTimeline(id, stored);
+    this.updateConversationWork(id, stored);
     return stored;
+  }
+  private updateConversationWork(id: string, event: StoredEvent): void {
+    if (event.type === "retracted") {
+      const state = workTimeStateFromEvents(readWorkEvents(this.sqlite, id));
+      this.workStates.set(id, state);
+      writeConversationWork(this.sqlite, id, workTimeOf(state));
+      return;
+    }
+    let state = this.workStates.get(id);
+    if (state === undefined) {
+      state = workTimeStateFromEvents(readWorkEvents(this.sqlite, id));
+      this.workStates.set(id, state);
+    } else {
+      applyWorkTimeEvent(state, event);
+    }
+    writeConversationWork(this.sqlite, id, workTimeOf(state));
   }
   private recordTimeline(id: string, event: StoredEvent) {
     if (event.type === "subagent_started") {

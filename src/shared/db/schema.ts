@@ -377,6 +377,14 @@ export const conversationEvents = sqliteTable(
   ],
 );
 
+export const conversationWork = sqliteTable("conversation_work", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  workTimeMs: integer("work_time_ms").notNull(),
+  growingSince: integer("growing_since"),
+});
+
 export const timelineReports = sqliteTable(
   "timeline_reports",
   {

@@ -20,25 +20,20 @@ const stages = [
   { stage: "pr", stageLabel: "PR" },
   { stage: "merged", stageLabel: "merge 済み" },
 ] as const;
-test.prop([fc.constantFrom(...stages), fc.integer({ min: 1, max: 100000 })])(
-  "会話の工程の名前と、知らせた時刻を返す",
-  (stage, recorded) => {
-    expect(
-      resolveStage({
-        turnStartedAt: 0,
-        conversation: {
-          stage: "implement",
-          changedAt: recorded,
-          conversationStage: {
-            stage: stage.stage,
-            classification: "reply",
-            start: recorded,
-          },
+test.prop([fc.constantFrom(...stages)])("会話の工程の名前を返す", (stage) => {
+  expect(
+    resolveStage({
+      conversation: {
+        stage: "implement",
+        changedAt: 1,
+        conversationStage: {
+          stage: stage.stage,
+          classification: "reply",
         },
-      }),
-    ).toEqual({ ...stage, stageStartedAt: recorded });
-  },
-);
+      },
+    }),
+  ).toEqual(stage);
+});
 test.prop([
   fc.integer({ min: 0, max: 2880 }),
   fc.integer({ min: 0, max: 59999 }),

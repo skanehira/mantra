@@ -248,10 +248,20 @@ it("同時の確定と再度開く要求で分岐が一度だけ作られ、分�
   ).toEqual([
     {
       type: "user_message",
-      payload: { text: "first instruction", images: [], origin: "developer" },
+      payload: { text: "first instruction", images: [], origin: "developer", imported: true },
     },
-    { type: "assistant_text", payload: { text: "saved answer", parent_tool_use_id: null } },
+    {
+      type: "assistant_text",
+      payload: { text: "saved answer", parent_tool_use_id: null, imported: true },
+    },
   ]);
+  expect(
+    database.sqlite
+      .prepare(
+        "SELECT work_time_ms AS workTimeMs, growing_since AS growingSince FROM conversation_work WHERE conversation_id=?",
+      )
+      .get(opened.conversationId),
+  ).toEqual({ workTimeMs: 0, growingSince: null });
 });
 
 it("消えた worktree の会話でプロジェクトを明示すると、指定した場所で分岐する", async () => {

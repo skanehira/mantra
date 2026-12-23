@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { turnProgress } from "../../shared/activity/last-action";
 import { WorkingLine, type MotionPreference, type Schedule } from "../components/working-line";
 import type { ConversationStore } from "../lib/conversation/conversation-store";
+import { displayedWorkTime } from "../lib/conversation/work-monitor";
 import type { StatusLineElement } from "../lib/status-line/format";
 import { Sheet } from "./parts";
 
@@ -29,7 +30,7 @@ export function ConversationWorking({
   schedule,
 }: {
   store: ConversationStore;
-  stage: { label: string; startedAt: number } | null;
+  stage: { label: string } | null;
   motion: MotionPreference;
   now: () => number;
   schedule: Schedule;
@@ -39,6 +40,8 @@ export function ConversationWorking({
   const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
   if (data?.conversation.runState !== "working") return null;
   const turn = turnProgress(store.events);
+  const workTime =
+    store.receivedThrough() >= data.conversation.lastSeq ? displayedWorkTime(store.events) : null;
   return (
     <span aria-label="作業中の状況" aria-live="off" className="tabular-nums text-doing">
       <WorkingLine
@@ -50,7 +53,8 @@ export function ConversationWorking({
           decodeReceivedAt: signals.decodeReceivedAt,
           heldRate: signals.heldRate,
           online: signals.online,
-          stage,
+          runnerConnected: signals.runnerConnected,
+          stage: stage ? { label: stage.label, workTime } : null,
         }}
         still={reduced || !signals.online}
         now={now}

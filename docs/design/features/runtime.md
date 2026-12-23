@@ -121,6 +121,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
+| `conversation_work` | ランナー | 会話の記録を保存するトランザクションで作業時間を書き、起動時に既存の会話の行を作る (`features/work-monitor.md`「作業の状況の求め方」) |
 | `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
 | `conversation_stage_events` | ランナー | 会話の工程が変わったときに足す。開き直しで工程を空にしたときの行だけは画面のサーバーが足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
@@ -308,8 +309,8 @@ type RunnerNotice =
 
 | `type` | いつ書くか | 主な `payload` |
 | --- | --- | --- |
-| `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ) |
-| `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id` |
+| `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
+| `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
 | `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
@@ -353,6 +354,7 @@ type UserMessage = {
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
   question_ids?: string[]; // 書き直しを頼んだ質問の id (origin が question_rewrite のときだけ。保存済みの記録だけが持つ)
   retract?: { sdk_uuid: string; turn_id?: string; resume_at: string | null; first: boolean; before: { run_state: string; stop_reason: string | null; resets_at: number | null } }; // 取り消せる発言だけに付ける。resume_at は first が真のときだけ null (本書「送った発言の取り消し」)
+  imported?: true; // CLI 履歴から引き継いだ発言だけに付ける
 };
 type ToolResult = {
   tool_use_id: string;
@@ -1585,7 +1587,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 作り直した直後に SDK が出す、空の `result` (`success`) は番の終わりとして扱わず、記録しない。扱うと、6 で戻した `run_state` が崩れる
 - `retracted` を書いた `client_id` に、同じ `client_id` の送信が届いたら、初回の結果を返さずに 409 にする (`features/conversation.md`「POST /api/conversations/:id/messages」)
 - 取り消したあいだに預けられた指示 (ほかのタブからの送信) は届けずに残す。番が `stopped` で終わったときと同じに、開発者が届ける (本書「届く前の指示と番の終わり」)
-- `retracted` が指す `user_message` は、記録を読むすべての処理で無いものとして扱う。画面の表示、最初の指示と題名 (`features/conversation.md`「会話の題名」)、会話を開いたときの位置 (`features/recap.md`)、番の始まりの番号 (本書「番の始まりの番号」)、一覧のセクション分け (`features/inbox.md`) が当たる
+- `retracted` が指す `user_message` は、記録を読むすべての処理で無いものとして扱う。画面の表示、最初の指示と題名 (`features/conversation.md`「会話の題名」)、会話を開いたときの位置 (`features/recap.md`)、番の始まりの番号 (本書「番の始まりの番号」)、一覧のセクション分け (`features/inbox.md`)、作業時間 (`features/work-monitor.md`「作業の状況の求め方」) が当たる
 - 題名の要約は、題名を書く前に、その `user_message` に `retracted` が書かれていないかを確かめる。書かれていれば題名を書かない。次に届いた発言が、新しい最初の指示になる
 - 一覧の行と通知は、戻した `run_state` から計算し直す。取り消した発言で一覧が作業中に移っていれば、元のセクションに戻る
 

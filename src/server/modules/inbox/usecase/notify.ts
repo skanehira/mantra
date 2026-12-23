@@ -54,7 +54,6 @@ export function createNotifications(deps: {
           stageManual: conversation.stageManual,
         },
         pullRequests: conversation.pullRequests,
-        stageEvents: conversation.stageEvents,
       }).stage;
       yield {
         row,

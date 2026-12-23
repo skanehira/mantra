@@ -5,6 +5,7 @@ import { compareInboxRows, compareUrgentCards } from "../../../shared/inbox/orde
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
+import { formatWorkTime } from "../../../shared/activity/work-time";
 import type { Timeline } from "../../../shared/progress/schema";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines";
@@ -114,23 +115,28 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
   return { subscribe, snapshot: () => state, dispatch };
 }
 
-function rowStatus(card: InboxCard, column: ColumnName, now: number) {
+function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConnected: boolean) {
   const busy =
     card.reason === "working" || (column === "implement" && card.reason === "background_waiting");
   if (busy && card.activity) {
-    const { stageLabel, stageStartedAt, lastAction } = card.activity;
-    const elapsed = formatStageElapsed(stageStartedAt, { now: () => now });
+    const { stageLabel, lastAction } = card.activity;
+    const workTime =
+      card.workTime === null ? null : formatWorkTime(card.workTime, now, runnerConnected);
+    const detail =
+      column === "implement"
+        ? (card.tree?.task ?? workTime)
+        : [workTime, lastAction].filter(Boolean).join(" · ");
     return {
       primary: (
         <>
-          <b className="text-[13px] text-doing">{stageLabel}</b>{" "}
-          {column === "implement" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
+          <b className="text-[13px] text-doing">{stageLabel}</b>
+          {detail ? <> {detail}</> : null}
         </>
       ),
       secondary: card.pullRequests,
     };
   }
-  const status = cardStatus({ ...card, threadAnswers: 0 }, column, now);
+  const status = cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
   if (card.reason === "pr_waiting")
     return {
       primary: <span className="text-muted">○ {card.pullRequests ?? status}</span>,
@@ -257,6 +263,7 @@ function CardRow({
   now,
   navigation,
   showProject,
+  runnerConnected,
   state,
   dispatch,
 }: {
@@ -264,6 +271,7 @@ function CardRow({
   now: number;
   navigation: Pick<PhoneNavigation, "open">;
   showProject: boolean;
+  runnerConnected: boolean;
   state: TaskState;
   dispatch: (event: TaskEvent) => void;
 }) {
@@ -278,7 +286,7 @@ function CardRow({
     plan && lastResult === "shown" ? { ...card, progress: plan.progress, tree: plan.tree } : card;
   const value = hasProgress(column, card) ? display.progress : null;
   const shown = value === null ? null : shownPercent(value);
-  const status = rowStatus(display, column, now);
+  const status = rowStatus(display, column, now, runnerConnected);
   const startedAt = display.tree?.startedAt;
   const elapsed =
     startedAt == null ? "" : `${formatStageElapsed(startedAt, { now: () => now })}経過`;
@@ -356,6 +364,7 @@ function Sections({
   now,
   navigation,
   showProject,
+  runnerConnected,
 }: {
   board: ListingResource<InboxResponse>;
   progress: ProgressApi | undefined;
@@ -363,6 +372,7 @@ function Sections({
   now: number;
   navigation: Pick<PhoneNavigation, "open">;
   showProject: boolean;
+  runnerConnected: boolean;
 }) {
   const tasks = useMemo(() => createListTasks(board, progress), [board, progress]);
   const state = useSyncExternalStore(tasks.subscribe, tasks.snapshot);
@@ -374,6 +384,7 @@ function Sections({
       now={now}
       navigation={navigation}
       showProject={showProject}
+      runnerConnected={runnerConnected}
       state={state}
       dispatch={tasks.dispatch}
     />
@@ -428,13 +439,14 @@ export function InboxScreen({
   actions,
   header,
 }: {
-  inbox: Pick<InboxStore, "inbox">;
+  inbox: Pick<InboxStore, "inbox" | "runnerConnected" | "subscribeRunner">;
   navigation: PhoneNavigation;
   actions?: ReactNode;
   progress?: ProgressApi;
   header?: ReactNode;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
+  const runnerConnected = useSyncExternalStore(inbox.subscribeRunner, inbox.runnerConnected);
   return (
     <>
       <TopBar title="一覧" actions={actions} />
@@ -448,6 +460,7 @@ export function InboxScreen({
             now={state.now}
             navigation={navigation}
             showProject
+            runnerConnected={runnerConnected}
           />
         ) : (
           <ListingState
@@ -511,7 +524,7 @@ export function ProjectScreen({
   navigation,
   actions,
 }: {
-  inbox: Pick<InboxStore, "board" | "projects">;
+  inbox: Pick<InboxStore, "board" | "projects" | "runnerConnected" | "subscribeRunner">;
   id: string;
   navigation: PhoneNavigation;
   actions?: ReactNode;
@@ -520,6 +533,7 @@ export function ProjectScreen({
   const board = inbox.board(id);
   const state = useSyncExternalStore(board.subscribe, board.snapshot);
   const projects = useSyncExternalStore(inbox.projects.subscribe, inbox.projects.snapshot);
+  const runnerConnected = useSyncExternalStore(inbox.subscribeRunner, inbox.runnerConnected);
   const name = projects.data?.projects.find((project) => project.id === id)?.name ?? "プロジェクト";
   const { listed } = inboxSections(state.data);
   const empty = listed.length === 0;
@@ -546,6 +560,7 @@ export function ProjectScreen({
             now={state.now}
             navigation={navigation}
             showProject={false}
+            runnerConnected={runnerConnected}
           />
         )}
       </main>

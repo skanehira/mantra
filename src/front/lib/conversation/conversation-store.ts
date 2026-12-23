@@ -27,6 +27,7 @@ export type ConversationEnvironment = {
 };
 export type WorkingSignals = {
   online: boolean;
+  runnerConnected: boolean;
   outputTokens: number | null;
   decode: OutputDecode | null;
   decodeReceivedAt: number | null;
@@ -66,6 +67,7 @@ export class ConversationStore {
   online = true;
   private signals: WorkingSignals = {
     online: true,
+    runnerConnected: true,
     outputTokens: null,
     decode: null,
     decodeReceivedAt: null,
@@ -609,6 +611,10 @@ export class ConversationStore {
         ? { online, outputTokens: null, decode: null, decodeReceivedAt: null, heldRate: null }
         : { online },
     );
+  }
+  runnerConnection(connected: boolean): void {
+    if (this.signals.runnerConnected === connected) return;
+    this.updateWorking({ runnerConnected: connected });
   }
   working(): boolean {
     return ["working", "waiting_answer", "waiting_permission"].includes(

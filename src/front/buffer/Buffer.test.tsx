@@ -3006,6 +3006,7 @@ describe("末尾の作業中の表示", () => {
       subscribeWorking: () => () => {},
       workingSnapshot: () => signals,
       eventRecords: () => [],
+      receivedThrough: () => 0,
     } as unknown as ConversationSession;
     return { session, source: workingSource(session, fullMotion) };
   }
@@ -3034,5 +3035,180 @@ describe("末尾の作業中の表示", () => {
       registered: true,
       scrollTop: 100,
     });
+  });
+
+  function fakeResize() {
+    const observed = new Map<Element, () => void>();
+    const Original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        observed.set(target, () => this.callback([], this as unknown as ResizeObserver));
+      }
+      unobserve(target: Element) {
+        observed.delete(target);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    } as unknown as typeof ResizeObserver;
+    return {
+      observed: () => [...observed.keys()],
+      run: (target: Element) => {
+        const callback = observed.get(target);
+        if (!callback) throw new Error("観測されていない要素です");
+        act(() => callback());
+      },
+      restore: () => {
+        globalThis.ResizeObserver = Original;
+      },
+    };
+  }
+
+  function mockTailRects(state: {
+    scrollerWidth?: () => number;
+    scrollerHeight: () => number;
+    workingTop: () => number;
+    workingHeight: () => number;
+    lastLineTop: () => number;
+  }) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("cm-scroller"))
+        return new DOMRect(0, 0, state.scrollerWidth?.() ?? 400, state.scrollerHeight());
+      if (this.classList.contains("cm-working"))
+        return new DOMRect(0, state.workingTop(), 0, state.workingHeight());
+      if (this.classList.contains("cm-line") && this.textContent === "三")
+        return new DOMRect(0, state.lastLineTop(), 0, 24);
+      return new DOMRect(0, 0, 0, 0);
+    });
+  }
+
+  it("末尾について行くとき、作業中の表示が後から出てきても画面の下端まで見える", async () => {
+    const resize = fakeResize();
+    try {
+      let workingHeight = 0;
+      mockTailRects({
+        scrollerHeight: () => 400,
+        workingTop: () => 400,
+        workingHeight: () => workingHeight,
+        lastLineTop: () => 376,
+      });
+      const { handle, view } = mount({
+        lines: [text("一"), text("二")],
+        followTail: true,
+        working: workingTarget(),
+      });
+      const host = view.contentDOM.querySelector<HTMLElement>(".cm-working")!;
+      handle.jumpTo(1);
+      handle.append([text("三")]);
+      await nextFrame();
+      await nextFrame();
+      workingHeight = 24;
+      resize.run(host);
+      await nextFrame();
+      await nextFrame();
+
+      expect({
+        observed: resize.observed().includes(host) && resize.observed().includes(view.scrollDOM),
+        scrollTop: view.scrollDOM.scrollTop,
+      }).toEqual({ observed: true, scrollTop: 24 });
+    } finally {
+      resize.restore();
+    }
+  });
+
+  it("末尾について行くとき、画面の下端が縮んでも末尾の行が見えたままになる", async () => {
+    const resize = fakeResize();
+    try {
+      let scrollerHeight = 400;
+      mockTailRects({
+        scrollerHeight: () => scrollerHeight,
+        workingTop: () => 400,
+        workingHeight: () => 0,
+        lastLineTop: () => 376,
+      });
+      const { handle, view } = mount({
+        lines: [text("一"), text("二")],
+        followTail: true,
+        working: workingTarget(),
+      });
+      handle.jumpTo(1);
+      handle.append([text("三")]);
+      await nextFrame();
+      await nextFrame();
+      scrollerHeight = 372;
+      resize.run(view.scrollDOM);
+      await nextFrame();
+      await nextFrame();
+
+      expect(view.scrollDOM.scrollTop).toBe(28);
+    } finally {
+      resize.restore();
+    }
+  });
+
+  it("幅だけが変わったときは、末尾の行が見えていてもスクロールしない", async () => {
+    const resize = fakeResize();
+    try {
+      let scrollerWidth = 400;
+      mockTailRects({
+        scrollerWidth: () => scrollerWidth,
+        scrollerHeight: () => 400,
+        workingTop: () => 400,
+        workingHeight: () => 24,
+        lastLineTop: () => 376,
+      });
+      const { handle, view } = mount({
+        lines: [text("一"), text("二")],
+        followTail: true,
+        working: workingTarget(),
+      });
+      handle.jumpTo(1);
+      handle.append([text("三")]);
+      await nextFrame();
+      await nextFrame();
+      scrollerWidth = 200;
+      resize.run(view.scrollDOM);
+      await nextFrame();
+      await nextFrame();
+
+      expect(view.scrollDOM.scrollTop).toBe(0);
+    } finally {
+      resize.restore();
+    }
+  });
+
+  it("上へスクロールして末尾の行が見えていないときは、大きさが変わっても表示を動かさない", async () => {
+    const resize = fakeResize();
+    try {
+      mockTailRects({
+        scrollerHeight: () => 400,
+        workingTop: () => 1200,
+        workingHeight: () => 24,
+        lastLineTop: () => 1200,
+      });
+      const { handle, view } = mount({
+        lines: [text("一"), text("二")],
+        followTail: true,
+        working: workingTarget(),
+      });
+      const host = view.contentDOM.querySelector<HTMLElement>(".cm-working")!;
+      handle.jumpTo(1);
+      handle.append([text("三")]);
+      await nextFrame();
+      await nextFrame();
+      resize.run(host);
+      await nextFrame();
+      await nextFrame();
+
+      expect(view.scrollDOM.scrollTop).toBe(0);
+    } finally {
+      resize.restore();
+    }
   });
 });

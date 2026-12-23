@@ -270,6 +270,7 @@ const expectedColumns: Record<string, string[]> = {
     "creation",
   ],
   conversation_events: ["conversation_id", "seq", "type", "payload", "sdk_uuid", "created_at"],
+  conversation_work: ["conversation_id", "work_time_ms", "growing_since"],
   timeline_imports: ["conversation_id", "journal", "reports", "comments"],
   timeline_reports: ["conversation_id", "through_seq", "created_at", "text", "recap"],
   timeline_entries: ["conversation_id", "phase", "seq", "at", "tool_use_id", "agent_id", "ops"],

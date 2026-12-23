@@ -721,7 +721,7 @@ const HANDOFF = {
 };
 const implementationStatus = [["経過時間", "1m54s"], ["コンテキスト", "ctx:4%"], ["利用枠", "claude 7d:78% →12/6 16:00"], ["モデル", "デフォルト / Opus 5.5, high, think"], ["セッション", "sid:b73120ce"]];
 const implementationLine = implementationStatus.map(([, value]) => value).join(" | ");
-const handoffWorking = "✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 1分";
+const handoffWorking = "✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 1時間24分";
 const handoffView = (handoff) => ({ s: "conv", project: "shop-api", tab: 0, handoff, conv: handoff === "design" ? 7 : 8 });
 const handoffOther = (part) => part === "design" ? "implementation" : "design";
 const handoffLabel = (part) => (part === "design" ? "実装の会話へ　" : "設計の会話へ　") + HANDOFF[handoffOther(part)];
@@ -734,7 +734,7 @@ const handoffPC = (part) => {
   if (part === "implementation") lines.push({ k:"working", t:handoffWorking });
   return lines;
 };
-const handoffPhone = (part) => ({p: "chat", x: {project:"shop-api", go:handoffView(part), title:HANDOFF[part], handoff:part, sect:part === "design" ? "完了" : "作業中", why:part === "design" ? "設計完了" : "実装 1分"}});
+const handoffPhone = (part) => ({p: "chat", x: {project:"shop-api", go:handoffView(part), title:HANDOFF[part], handoff:part, sect:part === "design" ? "完了" : "作業中", why:part === "design" ? "設計完了" : "実装 1時間24分"}});
 /* AI が新しい会話を作った後の元の会話と、作った会話。リンクは発言の外に置く (features/conversation-creation.md) */
 const CREATED = {
   source: "予約 API の不具合を分けて直す",
@@ -765,8 +765,8 @@ const createdTargetPC = (i) => {
     { k: "working", t: "✻ 考え中… (12秒 · ↓ 180 トークン · 20 tok/s)" },
   ];
 };
-const createdPhone = () => ({ p: "chat", x: { project: "shop-api", go: createdView(), title: CREATED.source, created: "source", sect: "指示待ち", why: "応答 1分" } });
-const createdTargetPhone = (i) => ({ p: "chat", x: { project: "shop-api", go: createdTargetView(i), title: CREATED.items[i].title, created: i, sect: "作業中", why: "応答 1分" } });
+const createdPhone = () => ({ p: "chat", x: { project: "shop-api", go: createdView(), title: CREATED.source, created: "source", sect: "指示待ち", why: "応答 1時間24分" } });
+const createdTargetPhone = (i) => ({ p: "chat", x: { project: "shop-api", go: createdTargetView(i), title: CREATED.items[i].title, created: i, sect: "作業中", why: "応答 1時間24分" } });
 const WORKING_HEAD = [
   ["you", "あなた"],
   ["text", "#43 の実装を進めてください。"],
@@ -803,8 +803,8 @@ const LIST = [
   /* AI は止まっているが、PR の CI の実行中かレビュー依頼中なので、開発者を待たない (pr_waiting)。作業中に入れ、記号は待ちの ○ にする */
   { sect: "作業中", project: "booking-web", title: "空き枠の表示を速くする", why: "PR #131 · CI の実行中", ago: "3分前", prWait: true, go: { s: "conv", project: "booking-web", conv: 4 } },
   { sect: "作業中", project: "shop-api", title: "在庫の引き当てを追加する", why: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", prWait: true, go: { s: "conv", project: "shop-api", conv: 4 } },
-  { sect: "作業中", project: "shop-api", title: "注文 CSV の文字化けを直す", why: "実装 11分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
-  { sect: "作業中", project: "booking-web", title: "予約の変更画面を作る", why: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
+  { sect: "作業中", project: "shop-api", title: "注文 CSV の文字化けを直す", why: "実装 1時間24分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
+  { sect: "作業中", project: "booking-web", title: "予約の変更画面を作る", why: "設計レビュー 1時間24分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
 ];
 /* 最後の更新が新しい順に並べるための、経過の分数 (小さいほど新しい) */
 const updatedMinutes = (ago) => {
@@ -834,19 +834,19 @@ const BOARD_COLS = ["要対応", "応答", "設計", "実装", "マージ承認"
 /* 要対応のカードの補足に出す、会話の工程 */
 const STAGE_NOW = { "conv-shop-api--0": "設計" };
 const BOARD_REST = [
-  { col: "応答", project: "booking-web", title: "画面の相談", l2: "応答 2分 · Read(src/pages/reserve.tsx)", ago: "10秒前", go: { s: "conv", project: "booking-web", conv: 0 }, change: "conv-stage:応答のカラム" },
+  { col: "応答", project: "booking-web", title: "画面の相談", l2: "応答 1時間24分 · Read(src/pages/reserve.tsx)", ago: "10秒前", go: { s: "conv", project: "booking-web", conv: 0 }, change: "conv-stage:応答のカラム" },
   /* 設計レビューは、状況の欄の工程の名前で分かる */
-  { col: "設計", project: "booking-web", title: "予約の変更画面を作る", l2: "設計レビュー 4分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
-  /* 実装のカラムのカードは、文に進行中のタスクの題名を、進捗の行に進捗の割合と木の経過を出す。実装レビューの会話は進行中のタスクが無いので、文を工程と工程の経過にする */
-  { col: "実装", project: "shop-api", title: "ログの保存期間を設定する", l2: "実装レビュー 2分", prog: "87.50% · 32分", l3: "Read(src/log/keep.ts)", pct: 87.5, tool: true, ago: "15秒前", go: { s: "conv", project: "shop-api", conv: 6 } },
+  { col: "設計", project: "booking-web", title: "予約の変更画面を作る", l2: "設計レビュー 1時間24分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
+  /* 実装のカラムのカードは、文に進行中のタスクの題名を、進捗の行に進捗の割合と木の経過を出す。実装レビューの会話は進行中のタスクが無いので、文を工程と作業時間にする */
+  { col: "実装", project: "shop-api", title: "ログの保存期間を設定する", l2: "実装レビュー 1時間24分", prog: "87.50% · 32分", l3: "Read(src/log/keep.ts)", pct: 87.5, tool: true, ago: "15秒前", go: { s: "conv", project: "shop-api", conv: 6 } },
   { col: "実装", project: "booking-web", title: "確認メールの文面を直す", l2: "文面の差し替え", prog: "40.00% · 6分", l3: "Edit(src/mail.ts)", pct: 40, tool: true, ago: "20秒前", go: { s: "conv", project: "booking-web", conv: 1 }, change: "conv-stage:実装中の会話" },
-  /* マージ承認のカラムは、実装と検証が終わり、証跡を会話に並べて開発者の承認を待つ会話。記号は待ちの ○ で、状況の欄に工程と経過を出す (merge-approval.md) */
-  { col: "マージ承認", project: "shop-api", title: "注文 CSV の文字化けを直す", l2: "マージ承認 3分", ago: "3分前", tone: "idle", go: { s: "conv", project: "shop-api", conv: 3 }, change: "merge-approval:マージ承認のカラム" },
+  /* マージ承認のカラムは、実装と検証が終わり、証跡を会話に並べて開発者の承認を待つ会話。記号は待ちの ○ で、状況の欄に工程と作業時間を出す (merge-approval.md) */
+  { col: "マージ承認", project: "shop-api", title: "注文 CSV の文字化けを直す", l2: "マージ承認 1時間24分", ago: "3分前", tone: "idle", go: { s: "conv", project: "shop-api", conv: 3 }, change: "merge-approval:マージ承認のカラム" },
   /* PR のカラムは、CI の実行中かレビュー依頼中の PR を待つ会話 (pr_waiting)。記号は待ちの ○ で、状況の欄に PR の段階の行を出す */
   { col: "PR", project: "booking-web", title: "空き枠の表示を速くする", l2: "PR #131 · CI の実行中", ago: "3分前", go: { s: "conv", project: "booking-web", conv: 4 } },
   { col: "PR", project: "shop-api", title: "在庫の引き当てを追加する", l2: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", go: { s: "conv", project: "shop-api", conv: 4 } },
   /* PR がすべて merge されても、AI が完了を知らせるまでは PR のカラムに merge 済みで残る */
-  { col: "PR", project: "shop-api", title: "注文番号の採番を変える", l2: "merge 済み 2分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
+  { col: "PR", project: "shop-api", title: "注文番号の採番を変える", l2: "merge 済み 1時間24分 · Bash(gh pr view 143)", l3: "PR #143 · merge 済み", tone: "doing", ago: "2分前", go: { s: "conv", project: "shop-api", conv: 5 }, change: "stage-done:merge 済みで完了を待つ会話" },
   /* ペンディングのカラム: 開発者が :status pending で置いた中断した会話。記号は待ちの ○、状況の欄は「ペンディング」、経過は補足の右に出す */
   { col: "ペンディング", project: "shop-api", title: "在庫の引き当ての相談を続ける", l2: "ペンディング", ago: "2時間前", showAgo: true, tone: "idle", go: { s: "conv", project: "shop-api", conv: 8 }, change: "status-pending:ペンディングのカラム" },
   /* open の PR がある会話を手動でペンディングにすると、PR のカラムではなくペンディングのカラムに置き、PR の段階の行を補足に残す */
@@ -4706,7 +4706,7 @@ function PC() {
     : working ? (() => {
       const mode = chatWorking && v.s === "conv" ? "chat" : thinking ? "thinking" : "tools";
       const content = mode === "chat" ? WORKING_CHAT : mode === "thinking" ? WORKING_THINKING : WORKING;
-      const text = mode === "chat" ? "✻ 考え中… (8秒 · ↓ 120 トークン · 20 tok/s)" : mode === "thinking" ? "✻ 考え中… (2分31秒 · ↓ 2.4k トークン · 100 tok/s) / 実装 11分" : "✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン · 90 tok/s) / 実装 11分";
+      const text = mode === "chat" ? "✻ 考え中… (8秒 · ↓ 120 トークン · 20 tok/s)" : mode === "thinking" ? "✻ 考え中… (2分31秒 · ↓ 2.4k トークン · 100 tok/s) / 実装 1時間24分" : "✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン · 90 tok/s) / 実装 1時間24分";
       return [...content, { k: "working", t: text }, ...queue.map((q) => ({ k: "queued", t: `届く前の指示: ${q.text}`, queued: q.id }))];
     })()
     : toolResultsDemo ? TOOL_RESULTS
@@ -4722,7 +4722,7 @@ function PC() {
   if (v.created === "source") mainLines = createdPC();
   if (typeof v.created === "number") mainLines = createdTargetPC(v.created);
   if (v.handoffBoard) mainLines = [
-    card({ col:"実装", project:"shop-api", title:HANDOFF.implementation, l2:"実装 1分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
+    card({ col:"実装", project:"shop-api", title:HANDOFF.implementation, l2:"実装 1時間24分", l3:"Read(docs/design/booking.md)", tool:true, tone:"doing", go:handoffView("implementation") }),
     card({ col:"完了", project:"shop-api", title:HANDOFF.design, l2:"設計完了 作業 25分", tone:"done", go:handoffView("design") }),
     ...mainLines,
   ];
@@ -5782,7 +5782,7 @@ function PSheet({ title, onClose, children, closeLabel = "閉じる", bare = fal
 /* 一覧とプロジェクトで同じ計画を開く。割合は計画全体の値とタスクごとの値を別に持つ。 */
 const P_CSV = { ...LIST[6], stage:"実装", active:"文字コードの判定を直す", pct:37.5, elapsed:"11分",
   tasks:[["done","不具合を再現する",100],["doing","文字コードの判定を直す",50],["todo","出力した CSV を検証する",0],["todo","変更をレビューする",0]] };
-const P_DESIGN = { ...LIST[7], stage:"設計", active:"4分 · Read(docs/design/DESIGN.md)" };
+const P_DESIGN = { ...LIST[7], stage:"設計", active:"1時間24分 · Read(docs/design/DESIGN.md)" };
 const P_SAMPLE = [
   LIST[1], { ...LIST[3], ago: "1分前" }, LIST[4], P_CSV,
   { sect:"作業中", project:"booking-web", title:"予約通知の重複を防ぐ", ago:"3分前", why:"レビュー 3分", go:{ s:"conv", project:"booking-web", conv:2 },
@@ -6265,7 +6265,7 @@ function Phone() {
               <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · {s.x.ago}</div>
               <p>{s.x.why}</p>
             </div>
-            {s.x.sect === "作業中" && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 11分</p>}
+            {s.x.sect === "作業中" && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 1時間24分</p>}
             {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1] ?? initialAgentFor(s.x?.cloud), name)}<span className="h-px flex-1 bg-line" /></div>)}
             {s.x.stopped && <div className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />止めました<span className="h-px flex-1 bg-line" /></div>}
             {/* 届いていない指示の行。「今すぐ送る」は、AI が作業中なら止めてから、届いていない指示をすべて 1 通にまとめて届ける。書きかけは入力欄に残す */}

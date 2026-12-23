@@ -128,6 +128,7 @@ export const eventSchema = z.discriminatedUnion("type", [
           ]),
         )
         .optional(),
+      imported: z.literal(true).optional(),
       retract: z
         .object({
           sdk_uuid: z.string(),
@@ -141,7 +142,11 @@ export const eventSchema = z.discriminatedUnion("type", [
   ),
   event(
     "assistant_text",
-    z.object({ text: z.string(), parent_tool_use_id: z.string().nullable() }),
+    z.object({
+      text: z.string(),
+      parent_tool_use_id: z.string().nullable(),
+      imported: z.literal(true).optional(),
+    }),
   ),
   event(
     "tool_use",

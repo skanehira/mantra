@@ -2955,8 +2955,10 @@ export class ConversationSession {
     this.restyle();
   }
   receive(message: ServerMessage): void {
-    if (message.topic === "app" && message.type === "runner" && !message.payload.connected)
-      this.store.markReplyBreak();
+    if (message.topic === "app" && message.type === "runner") {
+      this.store.runnerConnection(message.payload.connected);
+      if (!message.payload.connected) this.store.markReplyBreak();
+    }
     if (message.topic !== `conversation:${this.id}`) return;
     (this.activeMonitor ?? this.monitor)?.receive(message);
     if (
@@ -2974,6 +2976,9 @@ export class ConversationSession {
   connection(online: boolean): void {
     this.store.connection(online);
     if (online) void this.saveDraft();
+  }
+  runnerConnection(connected: boolean): void {
+    this.store.runnerConnection(connected);
   }
   private reason(error: unknown): string {
     return error instanceof Error ? error.message : "操作に失敗しました";

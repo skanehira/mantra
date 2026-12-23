@@ -8,7 +8,10 @@ import { startDatabase } from "../shared/db/startup";
 import { readEnvironment } from "../shared/env";
 import { createLogger } from "../shared/log";
 import { startRunnerApp } from "./app";
-import { copyTimelineEntries } from "./modules/conversation/adapter/sqlite-conversation-store";
+import {
+  copyTimelineEntries,
+  backfillConversationWork,
+} from "./modules/conversation/adapter/sqlite-conversation-store";
 
 const startedAt = systemClock.now();
 const environment = readEnvironment("runner", process.env, homedir(), (path) => {
@@ -48,6 +51,13 @@ try {
   copyTimelineEntries(openedDatabase.sqlite);
 } catch (error) {
   log({ level: "error", component: "runner", message: "計画の操作を写せませんでした。", error });
+  openedDatabase.close();
+  process.exit(1);
+}
+try {
+  backfillConversationWork(openedDatabase.sqlite);
+} catch (error) {
+  log({ level: "error", component: "runner", message: "作業時間を作れませんでした。", error });
   openedDatabase.close();
   process.exit(1);
 }

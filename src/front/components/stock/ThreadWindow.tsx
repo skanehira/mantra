@@ -130,6 +130,13 @@ export function ThreadWindow({
       if (!message || message.type === "resync") void mutate().catch(() => undefined);
     });
   }, [retryOnReconnect, subscribe, mutate]);
+  useEffect(
+    () =>
+      subscribe("app", (message) => {
+        if (message?.type === "runner") session.runnerConnection(message.payload.connected);
+      }),
+    [subscribe, session],
+  );
 
   const captureInteraction = (): Interaction => ({
     interaction: controller.interactionRevision(),

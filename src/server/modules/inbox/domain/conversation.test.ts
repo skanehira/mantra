@@ -21,7 +21,7 @@ function conversation(events: InboxConversation["events"]): InboxConversation {
     stageChangedAt: null,
     stageManual: false,
     pullRequests: [],
-    stageEvents: [],
+    workTime: null,
     backgroundWait: null,
     backgroundTasks: 0,
     events,

@@ -51,7 +51,6 @@ export function evaluateConversation(
       stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
-    stageEvents: conversation.stageEvents,
   });
   const basePlacement =
     conversation.closedAt !== null
@@ -101,17 +100,17 @@ export function evaluateConversation(
   let activity: InboxRow["activity"] = null;
   const waiting = placement?.reason === "background_waiting";
   if ((placement?.reason === "working" || waiting) && decided !== null) {
-    const { turnStartedAt, ...action } = lastActionInTurn(conversation.events, conversation.cwd);
+    const action = lastActionInTurn(conversation.events, conversation.cwd);
     activity = {
       ...resolveStage({
-        turnStartedAt,
         conversation: {
           stage: conversation.stage,
           changedAt: conversation.stageChangedAt,
           conversationStage: decided,
         },
       }),
-      ...action,
+      lastAction: action.lastAction,
+      lastActionAt: action.lastActionAt,
     };
   }
   const title = conversation.title || "(題名なし)";
@@ -164,6 +163,7 @@ export function evaluateConversation(
       stageLabel: !closed && placement === null ? conversationStageLabels[decided.stage] : null,
       stageChangedAt: !closed && placement === null ? conversation.stageChangedAt : null,
       workDurationMs: null,
+      workTime: closed ? null : conversation.workTime,
       threadAnswers,
       activity,
       progress: null,

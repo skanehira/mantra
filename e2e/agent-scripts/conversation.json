@@ -703,6 +703,12 @@
       "match": "^タイムラインの作業を始める$",
       "steps": [
         {
+          "tool": "mcp__mantra__report_conversation_stage",
+          "input": {
+            "stage": "implement"
+          }
+        },
+        {
           "tool": "mcp__mantra__timeline_tasks",
           "input": {
             "ops": [

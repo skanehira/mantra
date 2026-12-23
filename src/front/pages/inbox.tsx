@@ -30,6 +30,7 @@ export function useProjectColors(store: InboxStore) {
 export function InboxPage({ store, controller, rows, motion, schedule }: BoardPageOptions) {
   const state = useSyncExternalStore(store.inbox.subscribe, store.inbox.snapshot);
   const projects = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
+  const runnerConnected = useSyncExternalStore(store.subscribeRunner, store.runnerConnected);
   const colorOf = useProjectColors(store);
   useEffect(
     () =>
@@ -75,6 +76,7 @@ export function InboxPage({ store, controller, rows, motion, schedule }: BoardPa
               ? boardColumns(state.data, {
                   now: state.now,
                   showProject: true,
+                  runnerConnected,
                   colorOf,
                   motion,
                   schedule,

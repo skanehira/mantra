@@ -7,7 +7,7 @@ import {
   conversations,
   conversationEvents,
   conversationPullRequests,
-  conversationStageEvents,
+  conversationWork,
   questions,
   workspaces,
   worktrees,
@@ -99,14 +99,16 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
         .all(),
       (pr) => pr.conversationId,
     );
-    const stageEventRows = groupBy(
+    const workTimeRows = new Map(
       db
         .select()
-        .from(conversationStageEvents)
-        .where(inArray(conversationStageEvents.conversationId, conversationIds))
-        .orderBy(asc(conversationStageEvents.seq))
-        .all(),
-      (event) => event.conversationId,
+        .from(conversationWork)
+        .where(inArray(conversationWork.conversationId, conversationIds))
+        .all()
+        .map((row) => [
+          row.conversationId,
+          { workTimeMs: row.workTimeMs, growingSince: row.growingSince },
+        ]),
     );
 
     return ok({
@@ -130,10 +132,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
             headCommit: pr.headCommit,
             fetchError: pr.fetchError,
           })),
-          stageEvents: (stageEventRows.get(conversation.id) ?? []).map((event) => ({
-            stage: event.stage,
-            at: event.at,
-          })),
+          workTime: workTimeRows.get(conversation.id) ?? null,
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

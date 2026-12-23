@@ -34,6 +34,22 @@ const message = (seq: number, at: number): Event => ({
   type: "user_message",
   payload: { text: "依頼", images: [], origin: "developer" },
 });
+const turnEnd = (seq: number, at: number): Event => ({
+  seq,
+  createdAt: at,
+  type: "turn_end",
+  payload: {
+    subtype: "success",
+    usage: {
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    },
+    duration_ms: 0,
+    permission_denials: 0,
+  },
+});
 const toolUse = (seq: number, at: number): Event => ({
   seq,
   createdAt: at,
@@ -52,7 +68,7 @@ async function open({
   reducedMotion = false,
 }: {
   events: Event[];
-  issueStage?: { stageStartedAt: number };
+  issueStage?: boolean;
   reducedMotion?: boolean;
 }) {
   const snapshot: Snapshot = {
@@ -99,14 +115,12 @@ async function open({
       ? {
           stage: "implement",
           stageLabel: "実装",
-          stageStartedAt: issueStage.stageStartedAt,
           lastAction: "Bash(npm test)",
           lastActionAt: start,
         }
       : {
           stage: "reply",
           stageLabel: "応答",
-          stageStartedAt: events[0]!.createdAt,
           lastAction: "応答を作成中",
           lastActionAt: null,
         },
@@ -166,6 +180,7 @@ it("印を 120 ミリ秒ごとに替え、✽ まで進んだら同じ形を逆�
         decodeReceivedAt: null,
         heldRate: null,
         online: true,
+        runnerConnected: true,
         stage: null,
       }}
       still={false}
@@ -192,6 +207,7 @@ it("番の経過もトークンの数も分からなければ、括弧ごと出�
         decodeReceivedAt: null,
         heldRate: null,
         online: true,
+        runnerConnected: true,
         stage: null,
       }}
       still
@@ -213,6 +229,7 @@ it("印を止めていても、番の経過を 1 秒ごとに計算し直す", (
         decodeReceivedAt: null,
         heldRate: null,
         online: true,
+        runnerConnected: true,
         stage: null,
       }}
       still
@@ -234,16 +251,46 @@ it("開発者が始めた会話では、動き・番の経過・トークンの�
   expect(text()).toBe("✻ 考え中… (8秒 · ↓ 120 トークン)");
 });
 
-it("（US-078）開発者が始めた会話の AI が実装を始めたことを知らせると、工程の変化を受けて読み直し、工程「実装」とその経過を続ける", async () => {
+it("（US-078）作業中の会話を開くと、工程が応答でなければ今の工程と作業時間が表示される", async () => {
+  const { text } = await open({
+    events: [
+      message(1, start - 10 * 60_000),
+      turnEnd(2, start - 7 * 60_000),
+      message(3, start - 8000),
+    ],
+    issueStage: true,
+    reducedMotion: true,
+  });
+  expect(text()).toBe("✻ 考え中… (8秒) / 実装 3分");
+});
+
+it("ランナーとつながっていないあいだは、作業時間に増えている区間を足さない", async () => {
+  const { session, text } = await open({
+    events: [message(1, start - 10 * 60_000), turnEnd(2, start - 7 * 60_000), message(3, start)],
+    issueStage: true,
+    reducedMotion: true,
+  });
+  expect(text()).toBe("✻ 考え中… (0秒) / 実装 3分");
+  act(() =>
+    session.receive({ topic: "app", seq: 1, type: "runner", payload: { connected: false } }),
+  );
+  advance(60_000);
+  expect(text()).toBe("✻ 考え中… (1分0秒) / 実装 3分");
+});
+
+it("（US-078）開発者が始めた会話の AI が実装を始めたことを知らせると、作業中の表示に、工程「実装」と作業時間が表示され、工程が変わっても数え直さない", async () => {
   const { monitor, text, ...progress } = await open({
-    events: [message(1, start - 8000)],
+    events: [
+      message(1, start - 10 * 60_000),
+      turnEnd(2, start - 7 * 60_000),
+      message(3, start - 8000),
+    ],
     reducedMotion: true,
   });
   expect(text()).toBe("✻ 考え中… (8秒)");
   progress.answer({
     stage: "implement",
     stageLabel: "実装",
-    stageStartedAt: start - 3 * 60_000,
     lastAction: "応答を作成中",
     lastActionAt: null,
   });
@@ -259,21 +306,21 @@ it("（US-078）開発者が始めた会話の AI が実装を始めたことを
   expect(text()).toBe("✻ 考え中… (8秒) / 実装 3分");
 });
 
-it("issue では工程とその経過を続け、結果の届いていないツールの実行があるあいだはツールを実行中と出す", async () => {
+it("issue では工程と作業時間を続け、結果の届いていないツールの実行があるあいだはツールを実行中と出す", async () => {
   const { receive, receiveEvent, text } = await open({
     events: [message(1, start - 125_000), toolUse(2, start - 10_000)],
-    issueStage: { stageStartedAt: start - 11 * 60_000 },
+    issueStage: true,
     reducedMotion: true,
   });
   receive({ seq: 2, type: "output_tokens", payload: { tokens: 2149, decode: null } });
-  expect(text()).toBe("✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン) / 実装 11分");
+  expect(text()).toBe("✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン) / 実装 2分");
   receiveEvent({
     seq: 3,
     createdAt: start,
     type: "tool_result",
     payload: { tool_use_id: "call", is_error: false, content: "ok", truncated: false, bytes: 2 },
   });
-  expect(text()).toBe("✻ 考え中… (2分5秒 · ↓ 2.1k トークン) / 実装 11分");
+  expect(text()).toBe("✻ 考え中… (2分5秒 · ↓ 2.1k トークン) / 実装 2分");
 });
 
 it.each([

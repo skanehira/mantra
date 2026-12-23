@@ -91,7 +91,6 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
     const decided = decideConversationStage({
       conversation: { ...conversation, stageManual: conversation.stageManual === 1 },
       pullRequests,
-      stageEvents: events,
     });
     const last = events.at(-1)?.stage ?? null;
     if ((last ?? "reply") === decided.stage) return;

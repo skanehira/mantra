@@ -34,7 +34,6 @@ function isPrStage(conversation: InboxConversation): boolean {
       stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
-    stageEvents: conversation.stageEvents,
   }).stage;
   return stage === "pr" || stage === "merged";
 }

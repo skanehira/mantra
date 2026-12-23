@@ -33,7 +33,7 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
     stageChangedAt: 10,
     stageManual: false,
     pullRequests: [],
-    stageEvents: [],
+    workTime: null,
     backgroundWait,
     backgroundTasks: 0,
     events: [
@@ -78,7 +78,6 @@ it("（US-078）生きている裏の作業を待つ会話は、作業中に内�
         activity: {
           stage: "implement",
           stageLabel: "実装",
-          stageStartedAt: 10,
           lastAction: "応答を作成中",
           lastActionAt: null,
         },

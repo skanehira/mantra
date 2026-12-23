@@ -1799,11 +1799,7 @@ function ConversationWorkingRow({ conversation }: { conversation: PhoneConversat
     <div className="mx-4 my-2 text-[15px] leading-6">
       <ConversationWorking
         store={store}
-        stage={
-          activity && activity.stage !== "reply"
-            ? { label: activity.stageLabel, startedAt: activity.stageStartedAt }
-            : null
-        }
+        stage={activity && activity.stage !== "reply" ? { label: activity.stageLabel } : null}
         motion={services.motion}
         now={() => services.env.now()}
         schedule={(callback, ms) => services.env.schedule(callback, ms)}

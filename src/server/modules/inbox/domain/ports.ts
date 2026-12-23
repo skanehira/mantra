@@ -1,6 +1,7 @@
 import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
+import type { WorkTime } from "../../../../shared/activity/work-time";
 import type { Result } from "neverthrow";
 import type { ProgressEvent, TaskDurationRequest } from "../../conversation/domain/progress-port";
 import type { Agent } from "../../../../shared/agent";
@@ -22,7 +23,7 @@ export type InboxConversation = {
   stageChangedAt: number | null;
   stageManual: boolean;
   pullRequests: InboxPullRequest[];
-  stageEvents: InboxStageEvent[];
+  workTime: WorkTime | null;
   backgroundWait: BackgroundWait | null;
   backgroundTasks: number;
   events: ProgressEvent[];
@@ -39,10 +40,6 @@ export type InboxPullRequest = {
   mergedAt: number | null;
   headCommit: string | null;
   fetchError: string;
-};
-export type InboxStageEvent = {
-  stage: string;
-  at: number;
 };
 export type InboxProject = {
   id: string;

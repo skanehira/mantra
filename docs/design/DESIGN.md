@@ -209,6 +209,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `cli_session_imports` | `id`、`project_id`、`agent`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
 | `cli_session_workspaces` | `project_id`、`agent`、`source_session_id`、`worktree_id`、`branch`、`existing_registration`、`creation` | CLI 履歴から作る worktree の予約。Git を操作する前に `creation` へディレクトリの実体、開始コミット、予約固有のロック理由を保存する。引き継ぎが確定すると予約を削除する |
 | `conversation_events` | `conversation_id`、`seq`、`type`、`payload`、`sdk_uuid`、`created_at` | 会話のイベントの記録。画面はこの記録を表示する |
+| `conversation_work` | `conversation_id`、`work_time_ms`、`growing_since` | 会話の作業時間の確定分と、いま増えている区間の始まりの時刻。ランナーが会話の記録を保存するたびに更新し、画面のサーバーが読む (`features/work-monitor.md`「作業の状況の求め方」) |
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text`、`recap` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文と、同じ呼び出しで作った会話の概要を持つ。`recap` は JSON の文字列で、概要の無い行は null (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文を持つ |
 | `timeline_imports` | `conversation_id`、`journal`、`reports`、`comments` | 旧版から移行した計画の操作・報告・相談。3 列には JSON の配列を保存する |
@@ -269,6 +270,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `task` は進行中か停止のタスクの題名、`started_at` は既定の木を足した時刻、`blocked_trees` は停止のタスクを含む木の数で、どれも無ければ空にする。列の意味と値の求め方は `features/work-monitor.md`「計画の持ち方」に従う
 - `timeline_entries` と `timeline_summaries` は、会話への外部キーに `ON DELETE CASCADE` を付ける
 - `task_categories` は `(conversation_id, task_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読むだけである
+- `conversation_work` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`work_time_ms` は作業時間の確定分、`growing_since` はいま増えている区間の始まりの時刻 (増えていないときは空) である。ランナーだけが書き、画面のサーバーは読むだけである。会話を作るときに行を作り、会話を消すと行も消える。既存の会話の行は、ランナーの起動時に会話の記録から作る (`features/work-monitor.md`「作業の状況の求め方」)
+- 会話の作成と記録の保存は、会話ストアの作成と追加の処理を通り、そこで `conversation_work` の行を作り更新する。CLI 履歴の引き継ぎも同じ処理で発言を保存する
 - `stats_tasks` は `(conversation_id, task_id)` を、`stats_subagent_rounds` は `(conversation_id, start_seq)` を主キーにし、どちらも会話への外部キーに `ON DELETE CASCADE` を付け、`ended_at` に索引を付ける。`stats_conversations` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。3 つの表はランナーだけが書き、画面のサーバーは読むだけである
 - 統計の集計の行は、会話 1 つを 1 つのトランザクションで、その会話の前の行を消してから入れ直し、`stats_conversations` の指紋を書き換える。会話を消すと行と指紋も消える (`features/stats.md`「統計の集計」)
 - `lesson_failures` は `conversation_id` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。ランナーだけが書き、画面のサーバーは読まない
@@ -398,7 +401,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | --- | --- |
 | プロジェクトの登録・復元・移動 | 所属先の存在を確認して登録する。復元と移動では所属と設定の版を同時に更新する。復元では解除時刻も空にする |
 | ワークスペースの削除 | 対象の存在と、登録中のプロジェクトが無いことを確かめる。解除済みの行の所属を空にし、設定の版を 1 増やしてから対象のワークスペースを消す。解除時刻は変えない |
-| 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」)。計画ツールの呼び出しと成功結果が揃った記録か、サブエージェントの起動の記録を保存したときは、`timeline_entries` の追加か `agent_id` の更新と、`timeline_summaries` の書き直し (`features/work-monitor.md`「計画の持ち方」) |
+| 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`conversation_work` の更新 (`features/work-monitor.md`「作業の状況の求め方」)、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」)。計画ツールの呼び出しと成功結果が揃った記録か、サブエージェントの起動の記録を保存したときは、`timeline_entries` の追加か `agent_id` の更新と、`timeline_summaries` の書き直し (`features/work-monitor.md`「計画の持ち方」) |
 | Claude Code の子の終了 | 会話のイベントの保存と同じ書き込みに加えて、対応する `subagent_usage` の行を 1 件作る。前景の子で終了通知がなければ起動ツールの結果を保存するときに作る |
 | 子の利用量の確定 | SDK の履歴をトランザクションの外で読み、`subagent_usage` の内訳の保存と再読用の情報の消去を同時に行う。会話のイベントは追加しない |
 | 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |

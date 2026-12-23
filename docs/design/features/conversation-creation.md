@@ -185,7 +185,7 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 10. 端末と画面をまたぐこと: リンクと新しい会話の状態はサーバーに 1 つだけ持ち、どの端末でも同じに見える。リンクは PC では Enter かダブルクリック、スマホではタップで同じタブに開く。画面を開いていない間も作った会話の AI は作業を続ける
 11. 並びと数え方: 作った会話は、一覧、通知、タイムライン、統計で別の会話として数える。1 つの番で作った複数のリンクは作った順に並べる。元の会話のカードのカラムは、作成で工程を変えないのでそのままである。作った会話の題名は、指定した題名のまま数える
 12. 既存への波及:
-    - `origin` に `delegation` を足す。教訓を拾うときは `mantra` が会話に送った発言として扱い、開発者の発言に数えない。開発者の発言を使う確認、承認の根拠、題名の最初の指示には含めない。工程の経過の始まりを求める処理 (`features/work-monitor.md`「作業の状況の求め方」) も、`delegation` の `user_message` を番の始まりとして扱う
+    - `origin` に `delegation` を足す。教訓を拾うときは `mantra` が会話に送った発言として扱い、開発者の発言に数えない。開発者の発言を使う確認、承認の根拠、題名の最初の指示には含めない。作業時間の数え方 (`features/work-monitor.md`「作業の状況の求め方」) でも、`delegation` の `user_message` を番の始まりとして扱う
     - 仮の題名の書き込みは、`inputRecorded` を出す発言 (`origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message`) のときだけにする。`delegation` と `implementation` の最初の指示で、指定した題名が最初の行に変わらないようにする
     - 設計から実装への引き渡しは、worktree の作成と会話の開始を共通のユースケースに移す。`complete_design` の入力、二重作成の考え方、結果は変えない。作業場所の照合と作成の規則は `features/design-implementation.md`「作成と配達の順」の新しい手順に従い、設計の会話が worktree で作業しているときはその worktree を引き継いで新しい worktree を作らない
     - `relatedConversations` の `direction` に `created` を足す。設計と実装のリンクの扱いと、`direction` が `design` か `implementation` のときの動きは変えない。フロントの `relatedLinkText` と `relatedTargets` は、`created` を実装側と同じく番の末尾に置く

@@ -14,7 +14,9 @@ import { WorkingLine, fullMotion, type MotionPreference } from "../../components
 import { WaitingLine } from "../../components/waiting-line";
 import { firstKeys } from "../../buffer/hints";
 import { turnProgress } from "../../../shared/activity/last-action";
+import { workTimeFromEvents, type WorkTime } from "../../../shared/activity/work-time";
 import { progressResponseSchema, type ProgressResponse } from "../../../shared/progress/schema";
+import type { Event } from "./types";
 import type { ServerMessage } from "../../../shared/ws";
 import type { ActionContext, ActionInfo } from "../../buffer/keymap/registry";
 import { isTimelineView } from "../../buffer/right-window";
@@ -408,6 +410,21 @@ export function workingSource(
   return source;
 }
 
+const workTimeCache = new WeakMap<
+  readonly Event[],
+  { length: number; lastSeq: number; workTime: WorkTime }
+>();
+
+export function displayedWorkTime(events: readonly Event[]): WorkTime {
+  const lastSeq = events.at(-1)?.seq ?? 0;
+  const cached = workTimeCache.get(events);
+  if (cached && cached.length === events.length && cached.lastSeq === lastSeq)
+    return cached.workTime;
+  const workTime = workTimeFromEvents(events);
+  workTimeCache.set(events, { length: events.length, lastSeq, workTime });
+  return workTime;
+}
+
 export function WorkingActivity({
   monitor,
   session,
@@ -423,6 +440,10 @@ export function WorkingActivity({
   if (data?.conversation.runState !== "working") return null;
   const turn = turnProgress(session.eventRecords());
   const activity = progress?.activity;
+  const workTime =
+    session.receivedThrough() >= data.conversation.lastSeq
+      ? displayedWorkTime(session.eventRecords())
+      : null;
   return (
     <span
       className="shrink-0 whitespace-nowrap text-doing tabular-nums"
@@ -438,9 +459,10 @@ export function WorkingActivity({
           decodeReceivedAt: signals.decodeReceivedAt,
           heldRate: signals.heldRate,
           online: signals.online,
+          runnerConnected: signals.runnerConnected,
           stage:
             activity && activity.stage !== "reply"
-              ? { label: activity.stageLabel, startedAt: activity.stageStartedAt }
+              ? { label: activity.stageLabel, workTime }
               : null,
         }}
         still={reducedMotion || !signals.online}

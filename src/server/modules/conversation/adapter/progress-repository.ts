@@ -5,7 +5,6 @@ import {
   conversations,
   conversationEvents,
   conversationPullRequests,
-  conversationStageEvents,
 } from "../../../../shared/db/schema";
 import {
   readTimeline,
@@ -42,14 +41,7 @@ export function createProgressRepository(
             mergedAt: pr.mergedAt,
             fetchError: pr.fetchError,
           }));
-        const stageEvents = db
-          .select()
-          .from(conversationStageEvents)
-          .where(eq(conversationStageEvents.conversationId, id))
-          .orderBy(asc(conversationStageEvents.seq))
-          .all()
-          .map((event) => ({ stage: event.stage, at: event.at }));
-        return { ...row, pullRequests, stageEvents };
+        return { ...row, pullRequests };
       }, failure)(),
     conversationEvents: (id) =>
       Result.fromThrowable(

@@ -5,16 +5,17 @@ import { cardItem, cardStatus, cardUrl, implementingWell } from "./inbox-board";
 import { fullMotion } from "../working-line";
 
 const now = 3_600_000;
+const workTime = { workTimeMs: 660_000, growingSince: null };
 const activity = {
   stage: "implement" as const,
   stageLabel: "実装",
-  stageStartedAt: now - 660_000,
   lastAction: "Bash(npm test)",
   lastActionAt: now,
 };
 const env = (at = now) => ({
   now: at,
   showProject: true,
+  runnerConnected: true,
   colorOf: () => "",
   motion: fullMotion,
   schedule: () => () => {},
@@ -33,15 +34,15 @@ describe("カードの状況の欄の文", () => {
 
   it.each<[string, ColumnName, Partial<InboxCard>, string]>([
     [
-      "応答の作業中は工程と経過と最後にしたこと",
+      "応答の作業中は工程と作業時間と最後にしたこと",
       "reply",
-      { reason: "working", status: "", activity },
+      { reason: "working", status: "", activity, workTime },
       "実装 11分 · Bash(npm test)",
     ],
     [
-      "設計の作業中は工程と経過と最後にしたこと",
+      "設計の作業中は工程と作業時間と最後にしたこと",
       "design",
-      { reason: "working", status: "", activity },
+      { reason: "working", status: "", activity, workTime },
       "実装 11分 · Bash(npm test)",
     ],
     [
@@ -79,12 +80,13 @@ describe("カードの状況の欄の文", () => {
       "PR #12 · CI の実行中",
     ],
     [
-      "PR の作業中のカードは工程と経過と最後にしたこと",
+      "PR の作業中のカードは工程と作業時間と最後にしたこと",
       "pr",
       {
         sign: "working",
         reason: "working",
         status: "",
+        workTime,
         activity: { ...activity, stage: "pr", stageLabel: "PR" },
       },
       "PR 11分 · Bash(npm test)",
@@ -108,9 +110,9 @@ describe("カードの状況の欄の文", () => {
       "レビューと修正",
     ],
     [
-      "進捗の無い実装中のカードは工程と経過",
+      "進捗の無い実装中のカードは工程と作業時間",
       "implement",
-      { reason: "working", status: "", activity },
+      { reason: "working", status: "", activity, workTime },
       "実装 11分",
     ],
     [
@@ -154,6 +156,14 @@ describe("カードの状況の欄の文", () => {
     expect(cardStatus(conversation(patch), column, now)).toBe(expected);
   });
 
+  it("作業時間がまだ無い作業中のカードは、工程の名前だけを出して時間を出さない", () => {
+    const value = conversation({ reason: "working", status: "", activity, workTime: null });
+    expect(cardStatus(value, "reply", now)).toBe("実装 · Bash(npm test)");
+    expect(implementingWell({ ...value, progress: null, tree: null }, now)).toMatchObject({
+      sentence: "実装",
+    });
+  });
+
   it("（US-002）完了のカードの作業にかかった時間は、完了してからの経過時間ではなく、画面を開いているあいだに変わらない", () => {
     const done = conversation({
       sign: "done",
@@ -191,7 +201,8 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       section: "working",
       reason: "working",
       status: "",
-      activity: { ...activity, stageStartedAt: later - 660_000 },
+      activity,
+      workTime,
       progress: 53.846,
       tree: { task: "レビューと修正", startedAt: later - 111 * 60_000 },
       ...patch,
@@ -213,7 +224,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "作業中で進行中のタスクが無ければ、文を工程と工程の経過にする",
+      "作業中で進行中のタスクが無ければ、文を工程と作業時間にする",
       { tree: { task: null, startedAt: later - 111 * 60_000 } },
       {
         sentence: "実装 11分",
@@ -223,7 +234,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "木が無い作業中のカードは、文を工程と工程の経過にし、進捗の行を出さない",
+      "木が無い作業中のカードは、文を工程と作業時間にし、進捗の行を出さない",
       { progress: null, tree: null },
       {
         sentence: "実装 11分",
@@ -243,7 +254,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "裏の作業を待ち、進行中のタスクが無ければ、文を工程と工程の経過にする",
+      "裏の作業を待ち、進行中のタスクが無ければ、文を工程と作業時間にする",
       { ...backgroundWaiting(), tree: { task: null, startedAt: later - 111 * 60_000 } },
       {
         sentence: "実装 11分",
@@ -253,7 +264,7 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       },
     ],
     [
-      "裏の作業を待つカードで木が無ければ、文を工程と工程の経過にし、進捗の行を出さない",
+      "裏の作業を待つカードで木が無ければ、文を工程と作業時間にし、進捗の行を出さない",
       { ...backgroundWaiting(), progress: null, tree: null },
       {
         sentence: "実装 11分",
@@ -301,11 +312,11 @@ describe("（US-078）実装中のカードの状況の欄", () => {
       ...prWaiting,
       sign: "working",
       reason: "working",
+      workTime,
       activity: {
         ...activity,
         stage: "pr",
         stageLabel: "PR",
-        stageStartedAt: later - 660_000,
       },
     });
     expect(cardItem(prWorking, "pr", env(later)).copy).toBe(
@@ -400,16 +411,16 @@ describe("ペンディングのカラムと手動で設定したステータス�
       "予約 API の壁打ち\nペンディング\nPR #12 · CI の実行中 11分前",
     );
   });
-  it("ペンディングのカラムの作業中のカードは、状況に工程と経過と最後にしたことを出し、補足に経過を出さない", () => {
+  it("ペンディングのカラムの作業中のカードは、状況に工程と作業時間と最後にしたことを出し、補足に経過を出さない", () => {
     const pending = manual({
       sign: "working",
       section: "working",
       reason: "working",
+      workTime,
       activity: {
         ...activity,
         stage: "pending",
         stageLabel: "ペンディング",
-        stageStartedAt: now - 660_000,
       },
     });
     expect(cardStatus(pending, "pending", now)).toBe("ペンディング 11分 · Bash(npm test)");
@@ -422,11 +433,11 @@ describe("ペンディングのカラムと手動で設定したステータス�
       sign: "working",
       section: "working",
       reason: "working",
+      workTime,
       activity: {
         ...activity,
         stage: "pending",
         stageLabel: "ペンディング",
-        stageStartedAt: now - 660_000,
       },
       pullRequests: "PR #12 · CI の実行中",
     });
@@ -438,11 +449,11 @@ describe("ペンディングのカラムと手動で設定したステータス�
     ["応答のカード", "reply", "応答", "応答 11分"],
     ["設計のカード", "design", "設計レビュー", "設計レビュー 11分"],
   ])(
-    "セクションが無い手動で設定したステータスの%sは、状況に工程と経過を出し、PR があれば補足に出す",
+    "セクションが無い手動で設定したステータスの%sは、状況に工程と作業時間を出し、PR があれば補足に出す",
     (_case, column, stageLabel, expected) => {
       const value = manual({
         stageLabel,
-        stageChangedAt: now - 660_000,
+        workTime,
         pullRequests: "PR #12 · CI の実行中",
       });
       expect(cardStatus(value, column, now)).toBe(expected);
@@ -451,9 +462,25 @@ describe("ペンディングのカラムと手動で設定したステータス�
       );
     },
   );
-  it("実装のカラムのセクションが無い手動で設定したステータスのカードは、状況に工程と経過を出す", () => {
-    const value = manual({ stageLabel: "実装", stageChangedAt: now - 660_000 });
+  it("実装のカラムのセクションが無い手動で設定したステータスのカードは、状況に工程と作業時間を出す", () => {
+    const value = manual({ stageLabel: "実装", workTime });
     expect(cardStatus(value, "implement", now)).toBe("実装 11分");
+  });
+  it("（US-002）マージ承認のカードの状況の欄に、工程「マージ承認」と作業時間が表示される", () => {
+    const value = manual({ stageLabel: "マージ承認", workTime });
+    expect(cardStatus(value, "merge", now)).toBe("マージ承認 11分");
+    expect(cardItem(value, "merge", env()).copy).toBe("予約 API の壁打ち\nマージ承認 11分");
+  });
+  it("ランナーとつながっていないあいだは、作業時間に増えている区間を足さない", () => {
+    const value = manual({
+      sign: "working",
+      section: "working",
+      reason: "working",
+      workTime: { workTimeMs: 60_000, growingSince: now - 660_000 },
+      activity,
+    });
+    expect(cardStatus(value, "reply", now, true)).toBe("実装 12分 · Bash(npm test)");
+    expect(cardStatus(value, "reply", now, false)).toBe("実装 1分 · Bash(npm test)");
   });
   it("手動で設定したステータスが完了のカードは、完了の作業にかかった時間と PR の段階の行を出す", () => {
     const value = manual({

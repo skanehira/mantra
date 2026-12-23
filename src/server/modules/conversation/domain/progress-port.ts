@@ -3,7 +3,6 @@ import type {
   ActivityEvent,
   ConversationStage,
   StagePullRequest,
-  StageHistoryRow,
 } from "../../../../shared/activity/stage";
 import type {
   readTimeline,
@@ -24,7 +23,6 @@ export type ProgressConversation = {
   stageManual: boolean;
   closedAt: number | null;
   pullRequests: StagePullRequest[];
-  stageEvents: StageHistoryRow[];
 };
 export type ProgressError = { code: "not_found" | "internal"; message: string };
 type TimelineReader = {
