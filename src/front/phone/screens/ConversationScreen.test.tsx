@@ -140,7 +140,7 @@ it("未読の先頭がツールの実行の会話を開くと、畳んだツー�
   });
 });
 
-it("未読の先頭がサブエージェントの記録の会話を開くと、その記録を含む畳んだツールの行の前に「ここから未読」を出して画面の上端に出す", async () => {
+it("（US-081）スマホの会話で、未読の先頭の記録がまとまりの途中にあるときは、その記録から新しいまとまりになり、未読の区切りはまとまりの行の前に出る", async () => {
   const fixture = conversationFixture(snapshot({ lastReadSeq: 3, runState: "waiting_answer" }), [
     userMessage(1, "調べて"),
     {
@@ -165,7 +165,12 @@ it("未読の先頭がサブエージェントの記録の会話を開くと、�
   expect({
     scrolled: scrolled.map((element) => element.textContent),
     next: screen.getByText("ここから未読").nextElementSibling?.textContent,
-  }).toEqual({ scrolled: ["ここから未読"], next: "● Agent()" });
+    groups: screen.getAllByRole("button", { name: /^● / }).map((button) => button.textContent),
+  }).toEqual({
+    scrolled: ["ここから未読"],
+    next: "● ツールの結果",
+    groups: ["● Agent()", "● ツールの結果"],
+  });
 });
 
 it("URL に発言の番号があれば、最後の自分の発言ではなくその記録を画面の上端に出す", async () => {
@@ -220,7 +225,7 @@ it("既読の後にサブエージェントの記録しか無い会話を開く�
   }).toEqual({ scrolled: ["あなた · 1分前調べて"], unread: null });
 });
 
-it("既読の後の最初の記録が空のファイルを作った差分の会話を開くと、差分の前に「ここから未読」を出して画面の上端に出す", async () => {
+it("既読の後の最初の記録が空のファイルを作った差分の会話を開くと、まとまりの行の前に「ここから未読」を出して画面の上端に出す", async () => {
   const fixture = conversationFixture(snapshot({ lastReadSeq: 2 }), [
     userMessage(1, "作って"),
     assistantText(2, "作ります"),
@@ -244,7 +249,7 @@ it("既読の後の最初の記録が空のファイルを作った差分の会�
   expect({
     scrolled: scrolled.map((element) => element.textContent),
     divider: screen.getByText("ここから未読").parentElement?.textContent,
-  }).toEqual({ scrolled: ["ここから未読"], divider: "ここから未読/project/empty.ts" });
+  }).toEqual({ scrolled: ["ここから未読"], divider: "ここから未読● 差分 /project/empty.ts" });
 });
 
 it("既読の後の最初の記録が選択式の質問の会話を開くと、質問の前に「ここから未読」を出して画面の上端に出す", async () => {
@@ -3519,6 +3524,41 @@ function toolResult(seq: number, ids: string[], omitted?: number): Event {
   } as Event;
 }
 
+function editUse(seq: number, path: string): Event {
+  return {
+    type: "tool_use",
+    payload: {
+      tool_use_id: `t${seq}`,
+      name: "Edit",
+      input: { file_path: path },
+      parent_tool_use_id: null,
+    },
+    seq,
+    createdAt: seq * 1000,
+  } as Event;
+}
+
+function diffEvent(seq: number, path: string, lines: string[]): Event {
+  return {
+    type: "diff",
+    payload: {
+      tool_use_id: `t${seq}`,
+      path,
+      change: "edit",
+      hunks: [
+        { old_start: 1, old_lines: lines.length, new_start: 1, new_lines: lines.length, lines },
+      ],
+      content: "",
+      truncated: false,
+    },
+    seq,
+    createdAt: seq * 1000,
+  } as Event;
+}
+
+const numberedDiffLines = (count: number) =>
+  Array.from({ length: count }, (_, index) => `+line ${index + 1}`);
+
 const stripOf = (element: Element | null | undefined) =>
   element?.getAttribute("aria-label") === "画像の並び"
     ? [...element.querySelectorAll("button")].map((button) => ({
@@ -3581,7 +3621,7 @@ it("（US-081）ツールの結果の画像は、畳んだツールの行を開�
   });
 });
 
-it("差分をはさんだツールの結果の画像は、畳んだ行ごとに別の並びにする", async () => {
+it("（US-081）差分をはさんだツールの結果の画像は、同じまとまりの畳んだ行の下に 1 つの並びにまとまり、1 から続けて番号が付く", async () => {
   const fixture = conversationFixture(snapshot(), [
     toolUse(1, "npx playwright screenshot"),
     toolResult(2, ["a"]),
@@ -3600,11 +3640,256 @@ it("差分をはさんだツールの結果の画像は、畳んだ行ごとに�
   expect(
     screen
       .getAllByRole("button", { name: /^● Bash/ })
-      .map((row) => stripOf(row.nextElementSibling)),
+      .map((row) => ({ label: row.textContent, strip: stripOf(row.nextElementSibling) })),
   ).toEqual([
-    [{ src: "/api/conversations/c1/images/a", number: "1" }],
-    [{ src: "/api/conversations/c1/images/b", number: "1" }],
+    {
+      label: "● Bash(npx playwright screenshot) ほか 1 件",
+      strip: [
+        { src: "/api/conversations/c1/images/a", number: "1" },
+        { src: "/api/conversations/c1/images/b", number: "2" },
+      ],
+    },
   ]);
+});
+
+it("スマホの会話で、まとまりを開くと、ツールの実行の行・結果の要約・差分・許可の答えが記録の順に並ぶ", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    toolResult(3, []),
+    diffEvent(4, "src/order/reserve.ts", ["-old", "+new"]),
+    {
+      type: "permission_decision",
+      payload: { request_id: "r1", behavior: "allow" },
+      seq: 5,
+      createdAt: 5000,
+    } as Event,
+  ]);
+  await open(fixture);
+  const row = screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" });
+  fireEvent.click(row);
+
+  expect(row.parentElement?.textContent).toBe(
+    "● Edit(src/order/reserve.ts)● Edit(src/order/reserve.ts)  ⎿  (出力なし)src/order/reserve.ts1 -old1 +new許可しました",
+  );
+});
+
+it("（US-081）スマホの会話で、ツールの実行のまとまりの行をタップすると差分が出て、もう一度押すと閉じる", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", ["-const old = 1;", "+const next = 1;"]),
+  ]);
+  await open(fixture);
+  const row = screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" });
+  const closed = {
+    expanded: row.getAttribute("aria-expanded"),
+    heading: screen.queryByText("src/order/reserve.ts", { exact: true }),
+  };
+  fireEvent.click(row);
+  const opened = {
+    expanded: row.getAttribute("aria-expanded"),
+    heading: screen.getByText("src/order/reserve.ts", { exact: true }).textContent,
+    lines: screen.getAllByText(/^[-+]const /).map((line) => line.textContent),
+  };
+  fireEvent.click(row);
+  const reclosed = {
+    expanded: row.getAttribute("aria-expanded"),
+    heading: screen.queryByText("src/order/reserve.ts", { exact: true }),
+  };
+
+  expect({ closed, opened, reclosed }).toEqual({
+    closed: { expanded: "false", heading: null },
+    opened: {
+      expanded: "true",
+      heading: "src/order/reserve.ts",
+      lines: ["-const old = 1;", "+const next = 1;"],
+    },
+    reclosed: { expanded: "false", heading: null },
+  });
+});
+
+it("（US-081）スマホの会話で、ツールの実行が無く差分だけのまとまりは「● 差分 <ファイルのパス>」の行になり、タップすると差分が出る", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    diffEvent(2, "src/order/reserve.ts", ["-old", "+new"]),
+  ]);
+  await open(fixture);
+  const row = screen.getByRole("button", { name: "● 差分 src/order/reserve.ts" });
+  const before = row.getAttribute("aria-expanded");
+  fireEvent.click(row);
+
+  expect({
+    before,
+    after: row.getAttribute("aria-expanded"),
+    heading: screen.getByText("src/order/reserve.ts", { exact: true }).textContent,
+    lines: screen.getAllByText(/^[-+](old|new)$/).map((line) => line.textContent),
+  }).toEqual({
+    before: "false",
+    after: "true",
+    heading: "src/order/reserve.ts",
+    lines: ["-old", "+new"],
+  });
+});
+
+it("（US-081）スマホの会話で、25 行を超える差分は、まとまりを開くと先頭 10 行と「残り n 行」が出て、押すと残りの行が全部出る", async () => {
+  const lines = numberedDiffLines(30);
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", lines),
+  ]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
+  const shown = () => screen.getAllByText(/^\+line /).map((line) => line.textContent);
+  const folded = {
+    lines: shown(),
+    more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
+    fold: screen.queryByRole("button", { name: "畳む" }),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "残り 20 行" }));
+  const opened = {
+    lines: shown(),
+    more: screen.queryByRole("button", { name: "残り 20 行" }),
+    fold: screen.getByRole("button", { name: "畳む" }).textContent,
+  };
+
+  expect({ folded, opened }).toEqual({
+    folded: {
+      lines: lines.slice(0, 10),
+      more: "残り 20 行",
+      fold: null,
+    },
+    opened: {
+      lines,
+      more: null,
+      fold: "畳む",
+    },
+  });
+});
+
+it("（US-081）スマホの会話で、開いた長い差分の末尾の「畳む」を押すと、先頭 10 行と「残り n 行」に戻る", async () => {
+  const lines = numberedDiffLines(30);
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", lines),
+  ]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
+  fireEvent.click(screen.getByRole("button", { name: "残り 20 行" }));
+  const before = screen.getAllByText(/^\+line /).length;
+  fireEvent.click(screen.getByRole("button", { name: "畳む" }));
+
+  expect({
+    before,
+    lines: screen.getAllByText(/^\+line /).map((line) => line.textContent),
+    more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
+    fold: screen.queryByRole("button", { name: "畳む" }),
+  }).toEqual({
+    before: 30,
+    lines: lines.slice(0, 10),
+    more: "残り 20 行",
+    fold: null,
+  });
+});
+
+it("（US-081）スマホの会話で、まとまりを閉じて開き直しても、開いていた差分は開いたまま出る", async () => {
+  const lines = numberedDiffLines(30);
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", lines),
+  ]);
+  await open(fixture);
+  const row = screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" });
+  fireEvent.click(row);
+  fireEvent.click(screen.getByRole("button", { name: "残り 20 行" }));
+  fireEvent.click(row);
+  const closed = screen.queryAllByText(/^\+line /).length;
+  fireEvent.click(row);
+
+  expect({
+    closed,
+    lines: screen.getAllByText(/^\+line /).length,
+    fold: screen.getByRole("button", { name: "畳む" }).textContent,
+    more: screen.queryByRole("button", { name: "残り 20 行" }),
+  }).toEqual({ closed: 0, lines: 30, fold: "畳む", more: null });
+});
+
+it("スマホの会話で、まとまりを開いて出た差分の行を選ぶと、PC と同じ行と桁で引用をストックできる", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", ["-old", "+new"]),
+  ]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
+  selectText("-old", 1, 4);
+  fireEvent.click(await screen.findByRole("button", { name: "質問" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "何を変えた?" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+  });
+
+  expect(fixture.stockApi.add.mock.calls).toEqual([
+    [
+      "c1",
+      {
+        kind: "question",
+        text: "何を変えた?",
+        quote: {
+          kind: "conversation",
+          mode: "char",
+          text: "old",
+          start: { seq: 3, line: 0, col: 3 },
+          end: { seq: 3, line: 0, col: 6 },
+        },
+      },
+    ],
+  ]);
+});
+
+it("スマホで差分の引用へ移ると、まとまりだけを開いて差分は先頭 10 行のまま出し、差分の先頭に移る", async () => {
+  const lines = numberedDiffLines(30);
+  const fixture = conversationFixture(snapshot({ lastSeq: 3, lastReadSeq: 3 }), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", lines),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1?seq=3&quote=1");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ConversationScreen
+          id="c1"
+          tail={false}
+          focusSeq={3}
+          services={fixture.services}
+          navigation={navigation}
+        />
+      </SWRConfig>,
+    );
+  });
+  await screen.findByRole("textbox", { name: "返事" });
+  const row = screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" });
+  const arrived = document.querySelector(".quote-arrival");
+
+  expect({
+    expanded: row.getAttribute("aria-expanded"),
+    lines: screen.getAllByText(/^\+line /).length,
+    more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
+    arrived: arrived?.textContent?.startsWith("src/order/reserve.ts"),
+    scrolled: scrolled.map((element) => element === arrived),
+  }).toEqual({
+    expanded: "true",
+    lines: 10,
+    more: "残り 20 行",
+    arrived: true,
+    scrolled: [true],
+  });
 });
 
 it("（US-081）AI の発言の Markdown の画像は、「[画像: <代わりの文>]」の行のすぐ下に、番号を付けずに並べ、相対パスは会話の作業ディレクトリから読む", async () => {

@@ -311,7 +311,7 @@ test("（US-081）スマホで Markdown の表を開くと、列を揃えた表�
   await capture(page, "表を左に送ると右の列が見え、会話の画面は横に動かない");
 });
 
-test("スマホで会話の差分を横に送っても、追加行と削除行の背景色が右端まで続く", async ({
+test("（US-081）スマホの会話で、ツールの実行のまとまりの行をタップすると差分が出て、横に送っても追加行と削除行の背景色が右端まで続く", async ({
   page,
   request,
 }) => {
@@ -332,8 +332,13 @@ test("スマホで会話の差分を横に送っても、追加行と削除行�
   ).toBeOK();
 
   await page.goto(`/conversations/${conversation.id}`);
+  const group = page.getByRole("button", { name: "● Edit(reservation.ts)" });
+  await expect(group).toBeVisible();
+  await capture(page, "会話の差分がまとまりの行に畳まれている状態");
+  await group.click();
   const file = page.getByText("reservation.ts", { exact: true });
   await expect(file).toBeVisible();
+  await capture(page, "まとまりの行を押して会話の差分が開いた状態");
   const scroller = file.locator("xpath=following-sibling::*");
   await scroller.hover();
   await page.mouse.wheel(1000, 0);

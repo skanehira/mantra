@@ -5967,6 +5967,7 @@ function Phone() {
     if (s.p !== "inbox" && s.p !== "project") setListSample(null);
   }, [s.p]);
   const [tableView] = useState(() => once("phone.table"));
+  const [diffOpen, setDiffOpen] = useState(() => once("phone.diffOpen") === true);
   const [userMd] = useState(() => once("phone.userMd") ?? false);
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
   /* ストックの質問と指示のシートに添えた画像。ストックすると件に付き、シートを閉じても残る */
@@ -6064,12 +6065,6 @@ function Phone() {
   const phoneLeftovers = [["未コミットの変更", "1 件 (src/order/stock.ts)"], ...(stock.length ? [["未送信のストック", [phoneQ ? `質問 ${phoneQ} 件` : "", phoneC ? `指示 ${phoneC} 件` : ""].filter(Boolean).join("、")]] : []), ...(movingPhoneThreads.length ? [["動いているスレッド", `${movingPhoneThreads.length} 件。閉じると止めます`]] : [])];
   const closePhoneConv = () => { setSheet(null); setStack([{ p: "inbox" }]); say("会話を閉じました。検索から開き直せます"); };
   const Item = ({ a, b, onClick }) => <button onClick={onClick} className="w-full h-12 flex items-center justify-between text-left text-[15px] border-b border-line active:bg-raised"><span>{a}</span><span className="text-[12px] text-muted">{b}</span></button>;
-  const Diff = ({ file, rows }) => (
-    <div className="rounded-lg border border-line overflow-hidden font-mono text-[12px] leading-5">
-      <div className="px-3 py-1 bg-raised text-muted truncate">{file}</div>
-      {rows.map((r) => <div key={r} className={`px-3 whitespace-pre ${r.includes(" + ") ? "bg-add" : "bg-del"}`}>{r}</div>)}
-    </div>
-  );
   const H = ({ children }) => <h3 className="text-[12px] font-bold text-muted mt-4 mb-1">{children}</h3>;
   /* 改善案の差分。ファイルごとに見出しを置き、押すと開閉する。最初のファイルだけ開いて出す */
   const DiffFile = ({ f, open, onToggle }) => (
@@ -6202,7 +6197,23 @@ function Phone() {
               <PTable table={P_TABLE_IMG} code={false} fits />
               <PImgs list={[[1280, 800, "#0d9488"], [1280, 800, "#7c3aed"]]} num={false} mark={tableView === "images" ? "phone-table:表の下の画像" : undefined} onOpen={(k) => setViewer({ list: [[1280, 800, "#0d9488"], [1280, 800, "#7c3aed"]], k, descs: ["予約の一覧", "予約の作成"] })} />
             </div>
-            <Diff file="docs/design/features/stock.md" rows={["12 - 在庫は出荷時に減らす。", "12 + 在庫は予約の作成時に引き当て、出荷時に減らす。", "13 + 引き当ては 30 分で期限切れになる。"]} />
+            <div ref={(el) => { if (el && diffOpen) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }} className="-ml-3">
+              <button type="button" aria-expanded={diffOpen ? "true" : "false"} onClick={() => setDiffOpen((v) => !v)} data-sketch-change="diff-group:差分のまとまり" className="min-h-11 w-full truncate text-left pl-3 font-mono text-[13px] text-muted">● Edit(docs/design/features/stock.md)</button>
+              {diffOpen && <>
+                <div className="pl-3 font-mono text-xs whitespace-pre text-muted">● Edit(docs/design/features/stock.md)</div>
+                <div className="pl-3 font-mono text-xs whitespace-pre text-muted">  ▸ 結果を表示 (2 行)</div>
+                <div className="pl-3 py-1" data-sketch-change="diff-group:開いた差分">
+                  <p className="truncate font-mono text-xs font-bold select-none">docs/design/features/stock.md</p>
+                  <div className="overflow-x-auto font-mono text-xs whitespace-pre">
+                    <div className="w-max min-w-full">
+                      <div className="bg-del">12 - 在庫は出荷時に減らす。</div>
+                      <div className="bg-add">12 + 在庫は予約の作成時に引き当て、出荷時に減らす。</div>
+                      <div className="bg-add">13 + 引き当ては 30 分で期限切れになる。</div>
+                    </div>
+                  </div>
+                </div>
+              </>}
+            </div>
             <div id="pq1" className="rounded-lg bg-surface border border-line p-3">
               <p className="font-bold">{CONV[at("q1")].t}</p>
               {[["A", "1 分ごとの定期処理で戻す", "推奨"], ["B", "次の引き当てのときに戻す", ""]].map(([k, t, tag]) => (
@@ -6522,7 +6533,7 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
-  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする、入力欄の上のスレッドの帯 (押すとスレッドの一覧)。帯の状態は phone-chat--band-unread / phone-chat--band-closed / phone-chat--band-unknown / phone-chat--band-typing / phone-chat--threads-error / phone-chat--band-empty", "US-029, 081"],
+  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする、入力欄の上のスレッドの帯 (押すとスレッドの一覧)、差分はツールの実行のまとまりの行に畳み、押すと開く (phone-chat--diff-open)。帯の状態は phone-chat--band-unread / phone-chat--band-closed / phone-chat--band-unknown / phone-chat--band-typing / phone-chat--threads-error / phone-chat--band-empty", "US-029, 081"],
   ["スマホ", "改善案", "一覧の上の「改善案 n 件」の帯から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -6933,6 +6944,7 @@ const SKETCH_VIEWS = {
   "phone-chat--table": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "top" } }),
   "phone-chat--table-scrolled": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "scrolled" } }),
   "phone-chat--table-images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "images" } }),
+  "phone-chat--diff-open": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.diffOpen": true } }),
   "phone-chat--select": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sel": "p1", "phone.selText": "在庫が足りないときは、予約を作らずにエラーを返します。" } }),
   "phone-chat--offline": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "期限は設定で変えられるようにして" }, once: { "phone.offline": true } }),
   "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] }, once: { "phone.sheet": "stock" } }),

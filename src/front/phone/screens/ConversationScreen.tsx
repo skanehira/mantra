@@ -160,7 +160,7 @@ type Reply = {
   targetSeq?: number;
 };
 
-const toolTypes = new Set(["tool_use", "tool_result", "permission_decision"]);
+const toolTypes = new Set(["tool_use", "tool_result", "diff", "permission_decision"]);
 const messageMs = 3000;
 const retractPending = "送った発言を取り消しています。入力欄は、取り消しの結果が出てから使えます";
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
@@ -970,20 +970,36 @@ function Speaker({
 
 const itemKey = (item: Item) =>
   item.kind === "tools" ? `tools:${item.events[0].seq}` : `event:${item.event.seq}`;
+const diffKey = (event: Event) => `diff:${event.seq}`;
+
+function diffEventLines(
+  event: Extract<Event, { type: "diff" }>,
+  id: string,
+  cwd: string,
+  open: boolean,
+) {
+  const lines = eventLines(event, id, cwd, true);
+  if (lines.length <= 25) return lines;
+  return open
+    ? [...lines, { kind: "menu" as const, text: "畳む" }]
+    : [...lines.slice(0, 10), { kind: "menu" as const, text: `残り ${lines.length - 10} 行` }];
+}
+
+const groupedEventLines = (event: Event, id: string, cwd: string, expanded: ReadonlySet<string>) =>
+  event.type === "diff"
+    ? diffEventLines(event, id, cwd, expanded.has(diffKey(event)))
+    : eventLines(event, id, cwd);
 
 function itemLines(item: Item, id: string, cwd: string, expanded: ReadonlySet<string>) {
   if (item.kind === "tools")
     return expanded.has(itemKey(item))
-      ? item.events.flatMap((event) => eventLines(event, id, cwd))
+      ? item.events.flatMap((event) => groupedEventLines(event, id, cwd, expanded))
       : [];
   const { event } = item;
   if (item.asked) return askedLines(event.seq, item.asked);
   if (event.type === "assistant_text") return eventLines(event, id, cwd);
   if (event.type !== "diff") return [];
-  const lines = eventLines(event, id, cwd, true);
-  return lines.length > 25 && !expanded.has(itemKey(item))
-    ? [...lines.slice(0, 10), { kind: "menu" as const, text: `残り ${lines.length - 10} 行` }]
-    : lines;
+  return groupedEventLines(event, id, cwd, expanded);
 }
 
 const quotableKinds = new Set(["text", "tool", "add", "del", "code"]);
@@ -1050,11 +1066,14 @@ function ToolGroup({
   if (item.kind !== "tools") return null;
   const open = quoting.expanded.has(itemKey(item));
   const uses = item.events.filter((event) => event.type === "tool_use");
+  const diffs = item.events.filter((event) => event.type === "diff");
   const first = uses[0] ? (eventLines(uses[0], id, cwd)[0]?.text ?? "") : "";
-  const label = `${first || "● ツールの結果"}${uses.length > 1 ? ` ほか ${uses.length - 1} 件` : ""}`;
+  const label = uses.length
+    ? `${first || "● ツールの結果"}${uses.length > 1 ? ` ほか ${uses.length - 1} 件` : ""}`
+    : diffs.length
+      ? `● 差分 ${diffs[0].payload.path}`
+      : "● ツールの結果";
   const { images, omitted } = toolImages(item.events, id);
-  const arrivalFrom = arrival ? lines.findIndex((line) => line.seq === arrival.seq) : -1;
-  const arrivalTo = arrival ? lines.findLastIndex((line) => line.seq === arrival.seq) + 1 : -1;
   const toolLines = (from: number, to: number) =>
     lines
       .slice(from, to)
@@ -1067,6 +1086,13 @@ function ToolGroup({
           number={false}
         />
       ));
+  const segments = open
+    ? item.events.reduce<{ event: Event; from: number; to: number }[]>((all, event) => {
+        const from = all.at(-1)?.to ?? 0;
+        const to = from + groupedEventLines(event, id, cwd, quoting.expanded).length;
+        return [...all, { event, from, to }];
+      }, [])
+    : [];
   return (
     <div className="px-4 py-1">
       <button
@@ -1086,18 +1112,30 @@ function ToolGroup({
         </p>
       ) : null}
       {open ? (
-        <div className="overflow-x-auto font-mono text-xs whitespace-pre text-muted">
-          {arrival ? (
-            <>
-              {toolLines(0, arrivalFrom)}
-              <div ref={arrival.scroll} className="quote-arrival">
-                {toolLines(arrivalFrom, arrivalTo)}
+        <div>
+          {segments.map(({ event, from, to }) => {
+            const arriving = arrival?.seq === event.seq;
+            return (
+              <div
+                key={event.seq}
+                ref={arriving ? arrival.scroll : undefined}
+                className={arriving ? "quote-arrival" : undefined}
+              >
+                {event.type === "diff" ? (
+                  <DiffBlock
+                    event={event}
+                    lines={lines.slice(from, to)}
+                    indexes={indexes.slice(from, to)}
+                    quoting={quoting}
+                  />
+                ) : (
+                  <div className="overflow-x-auto font-mono text-xs whitespace-pre text-muted">
+                    {toolLines(from, to)}
+                  </div>
+                )}
               </div>
-              {toolLines(arrivalTo, lines.length)}
-            </>
-          ) : (
-            toolLines(0, lines.length)
-          )}
+            );
+          })}
         </div>
       ) : null}
     </div>
@@ -1108,17 +1146,21 @@ const quoteMark = (quoting: Quoting, index: number | undefined) =>
   index === undefined ? undefined : quoting.marks.get(index)?.symbol;
 
 function DiffBlock({
-  prepared: { item, lines, indexes },
+  event,
+  lines,
+  indexes,
   quoting,
 }: {
-  prepared: Prepared;
+  event: Extract<Event, { type: "diff" }>;
+  lines: ConversationLine[];
+  indexes: (number | undefined)[];
   quoting: Quoting;
 }) {
-  if (item.kind !== "event" || item.event.type !== "diff") return null;
   const tone = { add: "bg-add", del: "bg-del" } as Record<string, string>;
+  const key = diffKey(event);
   return (
-    <div className="px-4 py-1">
-      <p className="truncate font-mono text-xs font-bold select-none">{item.event.payload.path}</p>
+    <div className="py-1">
+      <p className="truncate font-mono text-xs font-bold select-none">{event.payload.path}</p>
       <div className="overflow-x-auto font-mono text-xs whitespace-pre">
         <div className="w-max min-w-full">
           {lines.map((line, index) =>
@@ -1127,7 +1169,7 @@ function DiffBlock({
                 key={index}
                 type="button"
                 className="min-h-11 font-sans text-[13px] text-accent select-none"
-                onClick={() => quoting.toggle(itemKey(item))}
+                onClick={() => quoting.toggle(key)}
               >
                 {line.text}
               </button>
@@ -1181,17 +1223,25 @@ function shownEvents(events: readonly Event[], id: string, data: Snapshot): Even
   );
 }
 
-function eventItems(events: readonly Event[]): Item[] {
+function eventItems(
+  events: readonly Event[],
+  id: string,
+  data: Snapshot,
+  unreadSeq: number | null,
+  keepSeqs: ReadonlySet<number>,
+): Item[] {
   const owners = recordOwners(events);
   const { asked, answered } = askedQuestions(events);
+  const visible = new Set(shownEvents(events, id, data).map((event) => event.seq));
   const items: Item[] = [];
   for (const event of events) {
+    if (!visible.has(event.seq) && !keepSeqs.has(event.seq)) continue;
     if (isSubagentRecord(event, owners.get(event.seq) ?? null) || answered.has(event.seq)) continue;
     const last = items.at(-1);
     const texts = asked.get(event.seq);
     if (texts) items.push({ kind: "event", event, asked: texts });
     else if (toolTypes.has(event.type)) {
-      if (last?.kind === "tools") last.events.push(event);
+      if (last?.kind === "tools" && event.seq !== unreadSeq) last.events.push(event);
       else items.push({ kind: "tools", events: [event] });
     } else items.push({ kind: "event", event });
   }
@@ -1272,7 +1322,6 @@ function EventView({
   }
   if (event.type === "permission_request" && retiredPermissions.has(event.seq))
     return <Separator text={retiredPermissionText(event)} />;
-  if (event.type === "diff") return <DiffBlock prepared={prepared} quoting={quoting} />;
   const lines = eventLines(event, id, cwd);
   if (lines.length === 0) return null;
   if (lines[0].kind === "separator")
@@ -1831,9 +1880,14 @@ function Timeline({
   const arrival =
     focusSeq !== null &&
     new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
+  const unreadSeq = opening.tail ? null : opening.unreadSeq;
+  const related = relatedTargets(data.relatedConversations ?? [], store.events);
+  const items = eventItems(store.events, store.id, data, unreadSeq, new Set(related.keys())).filter(
+    (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
+  );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const group = arrival
-      ? eventItems(store.events).find(
+      ? items.find(
           (item) => item.kind === "tools" && item.events.some((event) => event.seq === focusSeq),
         )
       : undefined;
@@ -1848,10 +1902,6 @@ function Timeline({
   const scrollTo =
     focusSeq !== null ? null : opening.tail ? null : opening.recent ? "unread" : lastUser;
   const queue = [...data.queue].sort((a, b) => a.position - b.position);
-  const items = eventItems(store.events).filter(
-    (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
-  );
-  const related = relatedTargets(data.relatedConversations ?? [], store.events);
   const reply = useMarkdownDocument(store.reply);
   const after = store.events.findLast(endsPartialReply)?.seq ?? 0;
   const [partial, setPartial] = useState<{ after: number; states: FoldStates }>();
@@ -1891,7 +1941,6 @@ function Timeline({
             (event) => event.seq >= focusSeq,
           ),
         );
-  const unreadSeq = opening.tail ? null : opening.unreadSeq;
   const unreadIndex =
     unreadSeq === null
       ? -1
