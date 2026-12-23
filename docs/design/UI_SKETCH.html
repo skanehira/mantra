@@ -1902,6 +1902,7 @@ const HELP = [
   hk("h / l、← / →", "畳む・親へ / 展開する", "左のツリー", "—"),
   hk("/", "絞り込む", "設定と左のツリー", "—"),
   hk("Enter", "決定・実行する", "設定と左のツリー", "—"),
+  hk("Ctrl+v / Ctrl+s", "会話の行を左右 / 上下に分割して開く", "左のツリー", "—"),
   hk("Esc", "手前の操作を取り消す", "設定と左のツリー", "—"),
   { k: "head", t: "ウィンドウ" },
   hk("Ctrl+w h / l", "左 / 右の分割ウィンドウかウィンドウへ"), hk("Ctrl+w j / k", "下 / 上の分割ウィンドウか入力欄・主のウィンドウへ (入力欄の本文で画像があれば、下の隣の分割ウィンドウが無いときは画像の段へ)"), hk("Ctrl+w c / q", "操作中の分割ウィンドウを閉じる"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
@@ -3646,8 +3647,8 @@ function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current 
           {error && <p className="flex items-center gap-3 p-2 text-[13px]"><span className="text-wait">候補を取得できませんでした</span><button className="app-btn" onClick={() => setState({ ...state, error: false })}>再試行</button></p>}
           {!error && !rows.length && <p className="p-2 text-[13px] text-muted">一致するものはありません</p>}
         </div>
-        <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
-          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
+        <footer className="flex flex-wrap gap-x-2 gap-y-1 border-t border-line bg-ground px-3 py-2 text-[12px] text-muted">
+          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>Ctrl+v 左右分割</span><span>Ctrl+s 上下分割</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
         </footer>
       </section>
     </div>
