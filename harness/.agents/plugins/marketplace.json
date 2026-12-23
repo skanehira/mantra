@@ -1,0 +1,14 @@
+{
+  "name": "harness",
+  "description": "開発の流れ (設計・実装・レビュー・文書) のハーネス",
+  "owner": {
+    "name": "skanehira"
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./codex",
+      "description": "開発の流れ (設計・実装・レビュー・文書) のスキル・subagent・規約"
+    }
+  ]
+}

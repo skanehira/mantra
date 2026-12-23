@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 生成物を作り直して差分が無いことを確かめる
+        run: |
+          deno run -A tools/build.ts
+          changes="$(git status --porcelain -- claude codex opencode dsh)"
+          if [ -n "$changes" ]; then
+            echo "生成物が原本と食い違う。deno run -A tools/build.ts を実行してコミットする:"
+            echo "$changes"
+            exit 1
+          fi
+      - name: Deno のテスト
+        run: deno test --allow-read --allow-write --allow-run --allow-env src/scripts/ src/opencode/ tools/
+      - name: Python のテスト
+        run: |
+          (cd src/skills/utility-harness-measure/scripts && python3 -B -m unittest measure_test)
+          (cd src/skills/workflow-doc-write/scripts && python3 -B -m unittest doc_check_test)
+      - name: シェルのテスト
+        run: for t in src/skills/*/scripts/tests/*_test.sh; do sh "$t" || exit 1; done

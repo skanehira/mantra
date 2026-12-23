@@ -1,0 +1,10 @@
+{
+  "name": "harness",
+  "version": "0.2.0",
+  "description": "開発の流れ (設計・実装・レビュー・文書) のスキル・subagent・規約",
+  "author": {
+    "name": "skanehira"
+  },
+  "repository": "https://github.com/skanehira/harness",
+  "license": "MIT"
+}
