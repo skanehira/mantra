@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { writeFileSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
 import { createTempHome, openMigratedDatabase, removeTempHome } from "../shared/db/test-helpers";
 import { startRunnerApp } from "./app";
@@ -398,6 +398,35 @@ it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけ�
       { key: "usage.windows", value: JSON.stringify(keep) },
       { key: "usage.windows.codex", value: JSON.stringify(keep) },
     ]);
+  } finally {
+    await app.shutdown();
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("起動の後始末で、前の版のハーネスの取得物と改善案の clone を消す", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const environment = testEnvironment(home);
+  const state = environment.directories.state;
+  const leftovers = [
+    join(state, "harness", "repo.git"),
+    join(state, "harness", "versions", "abc"),
+    join(state, "improvements", "repos", "harness"),
+  ];
+  for (const path of leftovers) {
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "x"), "x");
+  }
+  const app = await startRunnerApp({
+    database,
+    environment,
+    agent: new ScriptedAgent({ rules: [] }),
+    log: () => {},
+  });
+  try {
+    expect(leftovers.map((path) => existsSync(path))).toEqual([false, false, false]);
   } finally {
     await app.shutdown();
     database.close();

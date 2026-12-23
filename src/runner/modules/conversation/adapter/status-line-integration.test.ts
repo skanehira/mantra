@@ -43,9 +43,7 @@ function fixture(script: AgentScript, previousWindows?: UsageWindows) {
 function runtimeFixture(
   agent: AgentPort,
   previousWindows?: UsageWindows,
-  options?: Partial<
-    Pick<ConstructorParameters<typeof ConversationRuntime>[0], "clock" | "harness">
-  >,
+  options?: Partial<Pick<ConstructorParameters<typeof ConversationRuntime>[0], "clock">>,
 ) {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
@@ -67,7 +65,6 @@ function runtimeFixture(
     commands: new CommandCache(),
     images: createImageStore(database.sqlite),
     clock: options?.clock ?? { now: () => 5_000, setTimeout: () => () => {} },
-    harness: options?.harness,
     id: () => `id-${++n}`,
     uuid: () => `session-${++n}`,
     log: () => {},
@@ -585,42 +582,23 @@ it("まだ通知を受けていない Codex の実行も、保存済みの窓の
   await expect.poll(() => f.store.get(id)?.resetsAt).toBe(reset);
 });
 
-it("停止した Codex の実行は版を返し、次のスキル一覧を取り直す", async () => {
+it("停止した Codex の実行は閉じ、次のスキル一覧を取り直す", async () => {
   const codex = codexFixture(undefined, "/synthetic/harness/SKILL.md");
-  const release = vi.fn();
-  const f = runtimeFixture(codex.agent, undefined, {
-    harness: {
-      borrow: () => ({
-        harness: { name: "fixture", version: "1", path: "/synthetic/harness" },
-        commit: "a".repeat(40),
-        release,
-      }),
-      samePath: (left, right) => left === right,
-    },
-  });
+  const f = runtimeFixture(codex.agent);
   f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
   const consuming = f.runtime.executions.get(id)?.consuming;
   await expect.poll(() => f.runtime.executions.get(id)?.initialized).toBe(true);
   expect((await f.runtime.commands(id))._unsafeUnwrap().loading).toBe(false);
-  expect(release).not.toHaveBeenCalled();
   codex.events.closed(new Error("合成の切断"));
   await consuming;
   expect(f.store.get(id)?.runState).toBe("failed");
   expect(f.store.events(id).filter(({ type }) => type === "stopped")).toHaveLength(1);
-  expect(release).toHaveBeenCalledTimes(1);
   expect(f.runtime.executions.has(id)).toBe(false);
-  f.runtime.harnessChanged();
-  expect((await f.runtime.commands(id))._unsafeUnwrap()).toEqual({ commands: [], loading: true });
-  await flushCommands();
-  expect((await f.runtime.commands(id))._unsafeUnwrap()).toEqual({
-    commands: [{ name: "fixture", description: "skill" }],
-    loading: false,
-  });
 });
 
-it("Codex が同じスレッドを利用枠から再開するとき、更新した版で実行を開き直す", async () => {
+it("Codex が同じスレッドを利用枠から再開するとき、続きから動く", async () => {
   let now = 5_000;
   const timers = new Map<symbol, { callback: () => void | Promise<void>; at: number }>();
   const clock: Clock = {
@@ -634,23 +612,8 @@ it("Codex が同じスレッドを利用枠から再開するとき、更新し�
     },
   };
   const codex = codexFixture(clock);
-  let version = "a";
   const open = vi.spyOn(codex.agent, "open");
-  const released = vi.fn();
-  const f = runtimeFixture(codex.agent, undefined, {
-    clock,
-    harness: {
-      borrow: () => {
-        const borrowed = version;
-        return {
-          harness: { name: "fixture", version: borrowed, path: "/synthetic/" + borrowed },
-          commit: borrowed.repeat(40),
-          release: () => released(borrowed),
-        };
-      },
-      samePath: (left, right) => left === right,
-    },
-  });
+  const f = runtimeFixture(codex.agent, undefined, { clock });
   f.setAgent("codex");
   const id = await f.start("指示");
   await expect.poll(() => codex.turns.length).toBe(1);
@@ -659,20 +622,11 @@ it("Codex が同じスレッドを利用枠から再開するとき、更新し�
   await expect.poll(() => f.store.get(id)?.runState).toBe("usage_limited");
   const next = [...timers.values()].find(({ at }) => at === 160_000);
   expect(next?.at).toBe(160_000);
-  version = "b";
-  f.runtime.harnessChanged();
   now = 160_000;
   await next?.callback();
   await expect.poll(() => codex.turns.length).toBe(2);
-  expect(open.mock.calls.map(([params]) => params.harness?.path)).toEqual([
-    "/synthetic/a",
-    "/synthetic/b",
-  ]);
-  expect(codex.openings.at(-1)).toMatchObject({
-    method: "thread/resume",
-    params: { threadId: "thread" },
-  });
-  expect(released.mock.calls).toEqual([["a"]]);
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(codex.openings.at(-1)).toMatchObject({ method: "thread/start" });
   codex.complete();
   await f.turnEnds(id, 2);
 });

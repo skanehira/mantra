@@ -12,13 +12,6 @@ import { SettingsPage } from "./settings";
 
 afterEach(() => cleanup());
 
-const noHarness: Settings["harness"] = {
-  repository: null,
-  status: "none",
-  current: null,
-  error: null,
-};
-
 const baseSettings: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
@@ -27,7 +20,6 @@ const baseSettings: Settings = {
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   implementationSkill: null,
-  harness: noHarness,
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -107,8 +99,6 @@ async function setup(
   const store = createSettingsStore({
     load: async () => ({ ...baseSettings, implementationSkill: currentSkill }),
     replace: async (entries) => ({ version: 1, entries }),
-    saveHarness: async () => {},
-    refreshHarness: async () => noHarness,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
     saveImplementationSkill: async (skill) => {

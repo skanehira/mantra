@@ -613,7 +613,7 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
   session.close();
 });
 
-it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには、版のディレクトリをプラグインとして渡し、端末用の harness@harness を止める", async () => {
+it("ハーネスを渡す実行と一覧だけを取る呼び出しには、ハーネスのディレクトリをプラグインとして渡す", async () => {
   const options: (Options | undefined)[] = [];
   const messages = new AsyncQueue<unknown>();
   const sdk = new ClaudeAgentSdk({
@@ -629,7 +629,7 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     },
     forkSession: () => Promise.resolve({ sessionId: "fork" }),
   });
-  const harness = { path: "/state/harness/versions/abc", name: "harness", version: null };
+  const harness = { path: "/repo/harness" };
   const session = sdk.open({
     apiProvider: null,
     agent: "claude",
@@ -654,14 +654,48 @@ it("ハーネスの版を渡す実行と一覧だけを取る呼び出しには�
     harness,
   });
 
-  const plugins = [{ type: "local", path: "/state/harness/versions/abc" }];
-  const enabledPlugins = { "harness@harness": false };
+  const plugins = [{ type: "local", path: "/repo/harness" }];
   expect(
     options.map((option) => ({ plugins: option?.plugins, settings: option?.settings })),
   ).toEqual([
-    { plugins, settings: { cleanupPeriodDays: 36500, enabledPlugins } },
-    { plugins, settings: { enabledPlugins } },
+    { plugins, settings: { cleanupPeriodDays: 36500 } },
+    { plugins, settings: undefined },
   ]);
+});
+
+it("1 回きりの呼び出しにはハーネスのプラグインを渡さない", async () => {
+  let captured: Options | undefined;
+  const sdk = new ClaudeAgentSdk({
+    query: ({ options }) => {
+      captured = options;
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield {
+            type: "assistant",
+            uuid: "a",
+            message: { model: "haiku-4", content: [{ type: "text", text: "回答" }] },
+          };
+          yield successResult;
+        },
+        interrupt: async () => {},
+        stopTask: async () => {},
+        supportedCommands: async () => [],
+        close: () => {},
+      };
+    },
+    forkSession: async () => ({ sessionId: "unused" }),
+  });
+  await sdk.complete({
+    selectedModel: null,
+    apiProvider: null,
+    agent: "claude",
+    model: "small",
+    purpose: "summary",
+    prompt: "要約",
+    system: "system",
+    title: "題名",
+  });
+  expect(captured?.plugins).toBeUndefined();
 });
 
 it("確認なしで使わせるアプリのツールだけを options.allowedTools に渡す", () => {
@@ -1320,7 +1354,7 @@ it.each([
       apiProvider: "default",
       model: null,
       cwd: "/repo",
-      harness: { path: "/harness", name: "harness", version: null },
+      harness: { path: "/harness" },
     });
     const session = adapter.open({
       apiProvider: null,
@@ -1331,7 +1365,7 @@ it.each([
       model: null,
       permissionMode: "default",
       appendSystemPrompt: "",
-      harness: { path: "/harness", name: "harness", version: null },
+      harness: { path: "/harness" },
       appTools: [
         {
           name: "timeline_tasks",
@@ -1349,7 +1383,6 @@ it.each([
       const disabled = {
         "timeline@claude-timeline": false,
         "timeline@alternate": false,
-        "harness@harness": false,
       };
       expect({
         commands: result.isOk() ? result.value : result.error.message,

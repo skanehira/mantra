@@ -2,7 +2,6 @@ import { completion } from "../../../../test/completion";
 import { historyInstructions } from "../../../../runner/modules/conversation/domain/history-instructions";
 import { timelineInstructions } from "../../../../runner/modules/conversation/domain/timeline-instructions";
 import { getRequestListener } from "@hono/node-server";
-import { harnessInstructions } from "../../../../runner/modules/settings/domain/harness-instructions";
 import { Hono } from "hono";
 import { createServer } from "node:http";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
@@ -159,6 +158,7 @@ async function fixture(
     clock,
     uuid,
     log: () => {},
+    appRepository: home,
   });
   const hub = new WsHub(database.sqlite);
   const notices: unknown[] = [];
@@ -275,6 +275,7 @@ async function fixture(
         clock,
         uuid,
         log: () => {},
+        appRepository: home,
       });
     },
   };
@@ -491,7 +492,7 @@ it.each([
         cwd: f.home,
         model: "sonnet",
         permissionMode: "acceptEdits",
-        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}`,
+        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}`,
         tools: [
           "report_conversation_stage",
           "complete_design",
@@ -1323,7 +1324,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
     cwd: f.home,
     model: "sonnet",
     permissionMode: "acceptEdits",
-    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n${harnessInstructions(null)}\n\n追加の指示`,
+    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n追加の指示`,
     tools: [
       "report_conversation_stage",
       "complete_design",

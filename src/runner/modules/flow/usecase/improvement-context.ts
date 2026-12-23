@@ -49,5 +49,6 @@ export function itemEditPaths(
 ): string[] {
   if (improvement.source === "criteria") return ["docs/improvement-criteria.md"];
   if (improvement.target === "personal") return parsePaths(settings.personalPaths);
+  if (improvement.target === "harness") return ["harness"];
   return [];
 }

@@ -281,49 +281,16 @@ it("取り消す番がページの後ろに残っていれば、その手前か�
   session.close();
 });
 
-it("借りた版のスキルを先に渡し、版の外にある同名の端末用スキルを止める", async () => {
-  const { agent, connections, listHarnessFiles } = setup({
-    "skills/list": () => ({
-      data: [
-        {
-          skills: [
-            {
-              name: "harness:dev",
-              path: "/version/skills/dev/SKILL.md",
-              enabled: true,
-              description: "Versioned",
-            },
-            {
-              name: "harness:dev",
-              path: "/terminal/skills/dev/SKILL.md",
-              enabled: true,
-              description: "Terminal",
-            },
-            {
-              name: "other",
-              path: "/terminal/other/SKILL.md",
-              enabled: true,
-              description: "Other",
-            },
-          ],
-          errors: [],
-        },
-      ],
-    }),
-  });
+it("ハーネスのサブエージェントの定義を codex-agents から渡し、スキルは extraRoots に渡す", async () => {
+  const { agent, connections, listHarnessFiles } = setup();
   listHarnessFiles.mockReturnValue(['helper"\n\x7f.toml']);
-  const session = agent.open({
-    ...settings,
-    harness: { path: "/version", name: "harness", version: "1.2.3" },
-  });
+  const session = agent.open({ ...settings, harness: { path: "/harness" } });
   await session.initialized?.();
-  expect(connections[1].flags).toEqual([
+  expect(connections[0].flags).toEqual([
     "-c",
-    'agents={"helper\\"\\n\\u007f"={config_file="/version/agents/helper\\"\\n\\u007f.toml"}}',
-    "-c",
-    'skills.config=[{path="/terminal/skills/dev/SKILL.md",enabled=false}]',
+    'agents={"helper\\"\\n\\u007f"={config_file="/harness/codex-agents/helper\\"\\n\\u007f.toml"}}',
   ]);
-  expect(connections[1].calls.map(({ method }) => method).slice(0, 4)).toEqual([
+  expect(connections[0].calls.map(({ method }) => method).slice(0, 4)).toEqual([
     "initialize",
     "initialized",
     "skills/extraRoots/set",
@@ -332,21 +299,22 @@ it("借りた版のスキルを先に渡し、版の外にある同名の端末�
   const output = session.output[Symbol.asyncIterator]();
   expect((await output.next()).value).toMatchObject({
     kind: "init",
-    plugins: [{ path: "/version", name: "harness", version: "1.2.3" }],
+    plugins: [],
+    pluginErrors: [],
   });
   session.close();
 });
 
-it("（US-086）端末用のスキルがなくても、候補の一覧と会話に版の Codex 用の定義をすべて渡す", async () => {
-  const harness = { path: "/a version/codex", name: "fork", version: null };
+it("（US-086）候補の一覧と会話に、ハーネスの Codex 用の定義をすべて渡す", async () => {
+  const harness = { path: "/a version/harness" };
   const { agent, connections, listHarnessFiles } = setup({
     "skills/list": () => ({
       data: [
         {
           skills: [
             {
-              name: "fork:dev",
-              path: "/a version/codex/skills/dev/SKILL.md",
+              name: "harness:dev",
+              path: "/a version/harness/skills/dev/SKILL.md",
               enabled: true,
               description: "Versioned",
             },
@@ -357,7 +325,7 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
     }),
   });
   listHarnessFiles.mockImplementation((directory) =>
-    directory === "/a version/codex/agents"
+    directory === "/a version/harness/codex-agents"
       ? [
           "agent-one.toml",
           "agent-one.md",
@@ -375,17 +343,17 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
     model: null,
     harness,
   });
-  expect(listed._unsafeUnwrap()).toEqual([{ name: "fork:dev", description: "Versioned" }]);
+  expect(listed._unsafeUnwrap()).toEqual([{ name: "harness:dev", description: "Versioned" }]);
   const session = agent.open({ ...settings, harness });
   try {
     const output = session.output[Symbol.asyncIterator]();
-    expect((await output.next()).value.plugins).toEqual([harness]);
+    expect((await output.next()).value.plugins).toEqual([]);
     const flags = [
       "-c",
-      'agents={"agent-one"={config_file="/a version/codex/agents/agent-one.toml"},' +
-        '"ロール"={config_file="/a version/codex/agents/ロール.toml"},' +
-        '"other.name"={config_file="/a version/codex/agents/other.name.toml"},' +
-        '"other=value"={config_file="/a version/codex/agents/other=value.toml"}}',
+      'agents={"agent-one"={config_file="/a version/harness/codex-agents/agent-one.toml"},' +
+        '"ロール"={config_file="/a version/harness/codex-agents/ロール.toml"},' +
+        '"other.name"={config_file="/a version/harness/codex-agents/other.name.toml"},' +
+        '"other=value"={config_file="/a version/harness/codex-agents/other=value.toml"}}',
     ];
     const extraRoots = { extraRoots: [harness.path] };
     expect(
@@ -394,7 +362,6 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
         roots: c.calls.find(({ method }) => method === "skills/extraRoots/set")?.params,
       })),
     ).toEqual([
-      { flags: [], roots: extraRoots },
       { flags, roots: extraRoots },
       { flags, roots: extraRoots },
     ]);
@@ -403,7 +370,7 @@ it("（US-086）端末用のスキルがなくても、候補の一覧と会話�
   }
 });
 
-it("先頭がスキルのスラッシュコマンドなら、ハーネスの版のスキルの一覧にその名前があるときは $ に替えて送る", async () => {
+it("先頭がスキルのスラッシュコマンドなら、ハーネスのスキルの一覧にその名前があるときは $ に替えて送る", async () => {
   const { agent, connections } = setup({
     "skills/list": () => ({
       data: [
@@ -423,7 +390,7 @@ it("先頭がスキルのスラッシュコマンドなら、ハーネスの版�
   });
   const session = agent.open({
     ...settings,
-    harness: { path: "/version/codex", name: "harness", version: "1.0.0" },
+    harness: { path: "/version" },
   });
   try {
     await session.initialized?.();
@@ -2103,12 +2070,10 @@ it.each(["initialize", "skills/extraRoots/set"] as const)(
       required: true as const,
       default_tools_approval_mode: "approve" as const,
     }));
-    let requests = 0;
     const { agent, connections } = setup(
       {
         "skills/list": () => ({ data: [] }),
         [method]: () => {
-          if (++requests === 1 && method === "skills/extraRoots/set") return {};
           requested.resolve();
           return pending.promise;
         },
@@ -2118,7 +2083,7 @@ it.each(["initialize", "skills/extraRoots/set"] as const)(
     const session = agent.open({
       ...settings,
       ...(method === "skills/extraRoots/set" && {
-        harness: { path: "/state/harness/versions/abc", name: "harness", version: null },
+        harness: { path: "/state/harness" },
       }),
     });
     try {

@@ -19,12 +19,14 @@ import { FakeGit } from "../fake-git";
 import { registeredCommands, type RegisteredCommand } from "../registered-commands";
 import { defaultCriteria } from "../../runner/modules/flow/domain/improvements";
 import type { ImprovementGitHub } from "../../runner/modules/flow/domain/improvement-github-port";
+import type { HarnessBuild } from "../../runner/modules/flow/domain/harness-build-port";
 
 export function flowFixture(
   script: AgentScript = { rules: [], fallback: [{ hold: true }] },
   options: {
     commands?: (git: FakeGit) => Record<string, RegisteredCommand>;
     improvementGithub?: ImprovementGitHub;
+    harnessBuild?: HarnessBuild;
   } = {},
 ) {
   let fake = new FakeGit();
@@ -49,7 +51,8 @@ export function flowFixture(
       options.commands ? registeredCommands(options.commands(fake)) : undefined,
     );
     const appRepository = join(home, "app");
-    fake.init(appRepository, { files: { "docs/improvement-criteria.md": defaultCriteria } });
+    if (!fake.hasRepository(appRepository))
+      fake.init(appRepository, { files: { "docs/improvement-criteria.md": defaultCriteria } });
     runner = await startRunnerApp({
       lessonGroupSize,
       database: runnerDatabase,
@@ -57,6 +60,7 @@ export function flowFixture(
       agent,
       appRepository,
       improvementGithub: options.improvementGithub,
+      ...(options.harnessBuild ? { harnessBuild: options.harnessBuild } : {}),
       git: () => fake.runnerPorts(),
       clock: {
         now: () => time,
@@ -167,6 +171,9 @@ export function flowFixture(
     },
     get home() {
       return home;
+    },
+    get appRepository() {
+      return join(home, "app");
     },
     get link() {
       return link;

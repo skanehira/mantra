@@ -66,7 +66,6 @@ const settingsSeed: Settings = {
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   implementationSkill: null,
-  harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -290,8 +289,6 @@ async function setup(
     {
       load,
       replace: async (entries) => ({ version: 1, entries }),
-      saveHarness: async () => {},
-      refreshHarness: async () => settingsSeed.harness,
       saveImprovement: async () => {},
       saveDefaultAgent: async (input) => {
         const response = await fetcher("/api/settings/agent", {
@@ -1903,7 +1900,7 @@ it("別タブの検索結果で選択肢を増やして Esc を押すと、元�
   await app.press("Enter");
   await app.press("<C-a>");
   await app.press("Escape");
-  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "エージェント" })).toHaveFocus();
   expect(app.writes()).toEqual([
     { method: "PATCH", path: "/api/projects/p1", body: { permissionMode: "acceptEdits" } },
   ]);
@@ -1935,7 +1932,7 @@ it("タブ移動後も送信中の名前の編集を止め、非表示での失�
   expect(name()).toHaveValue("saved-name");
   expect(name()).toHaveAttribute("readonly");
   fireEvent.click(globalTab);
-  const repository = screen.getByRole("button", { name: "リポジトリ" });
+  const repository = screen.getByRole("button", { name: "エージェント" });
   expect(repository).toHaveFocus();
   await act(async () =>
     response.resolve(
@@ -1959,7 +1956,7 @@ it("プロジェクト指定なしで先頭の読み込みに失敗しても全�
   expect(screen.getByRole("alert").textContent).toBe("設定取得失敗");
   expect(screen.getByRole("button", { name: "一覧へ戻る" })).toBeVisible();
   await app.press("h");
-  expect(screen.getByRole("button", { name: "リポジトリ" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "エージェント" })).toHaveFocus();
   await app.press("l");
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "再読み込み" })));
   expect(screen.getByRole("tab", { name: "shop-api", selected: true })).toBeVisible();
@@ -1975,35 +1972,6 @@ it("登録順で2番目のプロジェクトは、欄を検索してもツリー
   expect(screen.getByRole("tab", { name: "web" }).querySelector("span")).toHaveStyle({
     backgroundColor: "#7c3aed",
   });
-});
-
-it("名前の保存中でも全体の更新を選べて、遅い応答はリポジトリの編集を終わらせない", async () => {
-  const response = deferredResponse();
-  const app = await setup([first], "/settings?project=p1", undefined, {
-    saveSettings: () => response.promise,
-  });
-  app.load.mockResolvedValue({
-    ...settingsSeed,
-    harness: { repository: "test/repo", status: "preparing", current: null, error: null },
-  });
-  await act(async () => app.store.refresh());
-  await app.select("名前");
-  await app.press("Enter");
-  await app.writeField("名前", "testing");
-  fireEvent.click(screen.getByRole("tab", { name: "全体" }));
-  await app.press("j");
-  const refresh = screen.getByRole("button", { name: "ハーネスを更新する" });
-  expect(refresh).toHaveFocus();
-  await app.press("k");
-  await app.press("Enter");
-  const field = screen.getByRole("textbox", { name: "リポジトリ" });
-  fireEvent.change(field, { target: { value: "other/repo" } });
-  await act(async () =>
-    response.resolve(Response.json({ ...first, name: "testing", settingsRevision: 1 })),
-  );
-  expect(field).toHaveFocus();
-  expect(field).toHaveValue("other/repo");
-  expect(refresh).toBeDisabled();
 });
 
 it("Claude Code の API プロバイダーで使えない Ollama Cloud は選べず、デフォルトを選ぶと保存する", async () => {

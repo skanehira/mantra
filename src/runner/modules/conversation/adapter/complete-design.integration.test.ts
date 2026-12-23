@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { err } from "neverthrow";
@@ -12,7 +12,6 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
-import { FakeHarnessGit } from "../../settings/adapter/harness-test-support";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
 
@@ -24,7 +23,8 @@ afterEach(async () => {
 async function setup(
   options: {
     onAdd?: AddHook;
-    harness?: { name?: string; skills?: string[]; agent?: "claude" | "codex" };
+    agent?: "claude" | "codex";
+    harness?: { skills?: string[] };
   } = {},
 ) {
   const home = createTempHome();
@@ -46,7 +46,7 @@ async function setup(
     .prepare(
       "INSERT INTO projects (id,name,path,default_branch,workspace_id,agent) VALUES ('p','shop-api',?,'main','w',?)",
     )
-    .run(projectPath, options.harness?.agent ?? null);
+    .run(projectPath, options.agent ?? null);
   const agent = new ScriptedAgent({ rules: [], fallback: [{ hold: true }] });
   let addHook = options.onAdd;
   let failAdd = false;
@@ -63,26 +63,14 @@ async function setup(
       },
     },
   };
-  let harnessGit: FakeHarnessGit | undefined;
+  const appRepository = join(root, "app");
+  mkdirSync(appRepository);
   if (options.harness) {
-    harnessGit = new FakeHarnessGit();
-    const runtime = options.harness.agent ?? "claude";
-    const files = Object.fromEntries(
-      (options.harness.skills ?? []).map((name) => [
-        `${runtime}/skills/${name}/SKILL.md`,
-        `# ${name}\n`,
-      ]),
-    );
-    harnessGit.plugin(
-      "https://github.com/me/harness.git",
-      "b".repeat(40),
-      { name: options.harness.name ?? "harness", version: "0.1.0" },
-      "main",
-      files,
-    );
-    database.sqlite
-      .prepare("INSERT INTO settings (key,value) VALUES ('harness_repository', ?)")
-      .run(JSON.stringify("me/harness"));
+    for (const name of options.harness.skills ?? []) {
+      const skill = join(appRepository, "harness", "skills", name);
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(join(skill, "SKILL.md"), `# ${name}\n`);
+    }
   }
   const runner = await startRunnerApp({
     database,
@@ -90,9 +78,8 @@ async function setup(
     agent,
     log: () => {},
     git: () => gitPorts,
-    ...(harnessGit ? { harnessGit } : {}),
+    appRepository,
   });
-  if (harnessGit) await runner.harness.idle();
   cleanups.push(async () => {
     await runner.shutdown();
     database.close();
@@ -357,8 +344,8 @@ describe("設計の完了と実装への引き継ぎ", () => {
     );
   });
 
-  it("ハーネスの現在の版にスキルがあれば、最初の指示の先頭をハーネスのプラグイン名を付けたスラッシュコマンドにする", async () => {
-    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+  it("ハーネスの原本にスキルがあれば、最初の指示の先頭をハーネスのプラグイン名を付けたスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { skills: ["dev-impl"] } });
     const designId = await f.designConversation(
       "設計を承認します。実装スキルは dev-impl を使ってください。",
     );
@@ -370,14 +357,12 @@ describe("設計の完了と実装への引き継ぎ", () => {
     const targetId = JSON.parse(result.text).conversation_id as string;
     const event = f.runner.runtime.store.events(targetId)[0]!;
     const instruction = event.type === "user_message" ? event.payload.text : "";
-    expect(instruction.split("\n")[0]).toBe("/fork:dev-impl 予約の取消期限を実装してください。");
+    expect(instruction.split("\n")[0]).toBe("/harness:dev-impl 予約の取消期限を実装してください。");
     expect(instruction).toContain("実装スキル　dev-impl");
   });
 
-  it("Codex の会話ではハーネスの codex 用のスキルから接頭辞を付ける", async () => {
-    const f = await setup({
-      harness: { name: "fork", skills: ["dev-impl"], agent: "codex" },
-    });
+  it("Codex の会話でもハーネスのスキルから接頭辞を付ける", async () => {
+    const f = await setup({ agent: "codex", harness: { skills: ["dev-impl"] } });
     const designId = await f.designConversation(
       "設計を承認します。実装スキルは dev-impl を使ってください。",
     );
@@ -390,11 +375,11 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(f.runner.runtime.store.get(targetId)?.agent).toBe("codex");
     const event = f.runner.runtime.store.events(targetId)[0]!;
     const instruction = event.type === "user_message" ? event.payload.text : "";
-    expect(instruction.split("\n")[0]).toBe("/fork:dev-impl 予約の取消期限を実装してください。");
+    expect(instruction.split("\n")[0]).toBe("/harness:dev-impl 予約の取消期限を実装してください。");
   });
 
-  it("ハーネスの版に無いスキルは、接頭辞を付けずにスラッシュコマンドにする", async () => {
-    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+  it("ハーネスの原本に無いスキルは、接頭辞を付けずにスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { skills: ["dev-impl"] } });
     const designId = await f.designConversation();
     const result = await f.complete(designId);
     expect(result.isError).toBe(false);
@@ -404,8 +389,26 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(instruction.split("\n")[0]).toBe("/api-build 予約の取消期限を実装してください。");
   });
 
-  it("接頭辞を明示したスキルは、ハーネスの版にあっても名前を変えずにスラッシュコマンドにする", async () => {
-    const f = await setup({ harness: { name: "fork", skills: ["dev-impl"] } });
+  it("ハーネスのディレクトリがあるときは、会話の実行にそのディレクトリを渡し、プラグインの読み方を追加の指示に書く", async () => {
+    const f = await setup({ harness: { skills: ["dev-impl"] } });
+    await f.designConversation();
+    const opened = f.agent.opened.at(-1)!;
+    expect(opened.harness).toEqual({ path: join(f.root, "app", "harness") });
+    expect(opened.appendSystemPrompt).toContain(
+      "このセッションには、ハーネスのプラグイン harness を読み込んでいます。",
+    );
+  });
+
+  it("ハーネスのディレクトリが無いときは、会話の実行にハーネスも追加の指示も渡さない", async () => {
+    const f = await setup();
+    await f.designConversation();
+    const opened = f.agent.opened.at(-1)!;
+    expect(opened.harness).toBeUndefined();
+    expect(opened.appendSystemPrompt).not.toContain("ハーネスのプラグイン");
+  });
+
+  it("接頭辞を明示したスキルは、ハーネスの原本にあっても名前を変えずにスラッシュコマンドにする", async () => {
+    const f = await setup({ harness: { skills: ["dev-impl"] } });
     const designId = await f.designConversation(
       "設計を承認します。実装スキルは my:dev-impl を使ってください。",
     );

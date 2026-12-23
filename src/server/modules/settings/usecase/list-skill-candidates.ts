@@ -4,7 +4,6 @@ import type {
   SkillCandidates,
   SkillCandidateSource,
 } from "../../../../shared/api/skill-candidates";
-import { harnessStateFor } from "../../../../shared/settings/harness";
 import { mergeSkillCandidates } from "../domain/skill-candidates";
 import type { SettingsDependencies } from "../domain/ports";
 
@@ -29,27 +28,11 @@ export function globalSkillLocations(deps: {
   ];
 }
 
-async function harnessSkillLocations(
-  values: Map<string, unknown>,
-  isDirectory: (path: string) => Promise<boolean>,
-): Promise<string[]> {
-  const repository = values.get("harness_repository");
-  if (typeof repository !== "string") return [];
-  const state = harnessStateFor(repository, values.get("harness_state"));
-  const version = state?.current?.path;
-  if (!version) return [];
-  const claude = join(version, "claude", "skills");
-  const codex = join(version, "codex", "skills");
-  const [hasClaude, hasCodex] = await Promise.all([isDirectory(claude), isDirectory(codex)]);
-  if (hasClaude || hasCodex) return [...(hasClaude ? [claude] : []), ...(hasCodex ? [codex] : [])];
-  return [join(version, "skills")];
-}
-
 export async function listSkillCandidates(
   projectId: string | undefined,
   deps: Pick<
     SettingsDependencies,
-    "projectPath" | "readValues" | "skillFiles" | "home" | "claudeConfigDir" | "codexHome"
+    "projectPath" | "skillFiles" | "home" | "appRepository" | "claudeConfigDir" | "codexHome"
   >,
 ): Promise<Result<SkillCandidates, SkillCandidatesError>> {
   let projectPath: string | null = null;
@@ -58,10 +41,7 @@ export async function listSkillCandidates(
     if (projectPath === null)
       return err({ code: "not_found", message: skillCandidatesProjectNotFound });
   }
-  const skillFiles = deps.skillFiles;
-  const harnessPaths = await harnessSkillLocations(deps.readValues(), (path) =>
-    skillFiles.isDirectory(path),
-  );
+  const harnessPaths = deps.appRepository ? [join(deps.appRepository, "harness", "skills")] : [];
   const locations: { source: SkillCandidateSource; path: string }[] = [
     ...harnessPaths.map((path) => ({ source: "harness" as const, path })),
     ...(projectPath === null

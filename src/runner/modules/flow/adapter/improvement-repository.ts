@@ -47,9 +47,7 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
 
   return {
     settings() {
-      const harness = setting("harness_repository");
       return {
-        harnessRepository: typeof harness === "string" && harness ? harness : null,
         personalRepository: keys.personal_repository.parse(setting("personal_repository")) || null,
         personalPaths: keys.personal_paths.parse(setting("personal_paths")),
       };

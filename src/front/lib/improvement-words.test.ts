@@ -19,8 +19,8 @@ describe("直す先と変え方の言葉", () => {
     expect(targetWords({ ...base, target: "harness" })).toEqual({
       full: "AI の開発手順",
       short: "AI の開発手順",
-      where: "ハーネス: owner/harness",
-      note: "ハーネス: owner/harness",
+      where: "このアプリの harness/",
+      note: "このアプリの harness/",
     });
     expect(targetWords({ ...base, target: "personal" }).full).toBe("あなたの共通の指示");
     expect(

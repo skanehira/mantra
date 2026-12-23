@@ -153,13 +153,8 @@ const usageWindow = (window: RateLimitWindow): UsageWindowAnswer => {
 };
 const errorMessage = (error: unknown, fallback: string) =>
   error instanceof Error ? error.message : fallback;
-const harnessOptions = (harness: OpenParams["harness"]) =>
-  harness
-    ? {
-        plugins: [{ type: "local" as const, path: harness.path }],
-        enabledPlugins: { "harness@harness": false },
-      }
-    : null;
+const harnessPlugins = (harness: OpenParams["harness"]) =>
+  harness ? [{ type: "local" as const, path: harness.path }] : null;
 const toCommands = (listed: SlashCommand[]): Command[] =>
   listed.map(({ name, description }) => ({ name, description }));
 const questions = z.array(
@@ -408,7 +403,7 @@ export class ClaudeAgentSdk implements AgentPort {
       }),
     });
     validateHistoryCalls(server);
-    const harness = harnessOptions(params.harness);
+    const plugins = harnessPlugins(params.harness);
     let resumeHistory =
       params.resume && params.appTools.some(({ name }) => name === "history_read")
         ? historyInstructions
@@ -438,7 +433,7 @@ export class ClaudeAgentSdk implements AgentPort {
           cwd: params.cwd,
           ...(cloudEnv ? { env: cloudEnv, effort: "max" as const } : {}),
           ...(timeline ? { disallowedTools: builtInPlanTools } : {}),
-          ...(harness ? { plugins: harness.plugins } : {}),
+          ...(plugins ? { plugins } : {}),
           ...(params.additionalDirectories
             ? { additionalDirectories: params.additionalDirectories }
             : {}),
@@ -461,9 +456,7 @@ export class ClaudeAgentSdk implements AgentPort {
           },
           settings: {
             cleanupPeriodDays: 36500,
-            ...(harness || timeline
-              ? { enabledPlugins: { ...harness?.enabledPlugins, ...disabled } }
-              : {}),
+            ...(timeline ? { enabledPlugins: disabled } : {}),
           },
           mcpServers: { mantra: server },
           hooks: {
@@ -794,7 +787,7 @@ export class ClaudeAgentSdk implements AgentPort {
     const cloudEnv = cloud && params.model ? this.cloudEnv(cloud, params.model) : null;
     if (cloud && !cloudEnv) return err({ message: apiProviderKeyMissingMessage[cloud] });
     const input = new AsyncQueue<SDKUserMessage>();
-    const harness = harnessOptions(params.harness);
+    const plugins = harnessPlugins(params.harness);
     let run: QueryLike | undefined;
     let closed = false;
     try {
@@ -808,10 +801,8 @@ export class ClaudeAgentSdk implements AgentPort {
           options: {
             cwd: params.cwd,
             ...(cloudEnv ? { env: cloudEnv, model: params.model! } : {}),
-            ...(harness ? { plugins: harness.plugins } : {}),
-            ...(disabled || harness
-              ? { settings: { enabledPlugins: { ...harness?.enabledPlugins, ...disabled } } }
-              : {}),
+            ...(plugins ? { plugins } : {}),
+            ...(disabled ? { settings: { enabledPlugins: disabled } } : {}),
             permissionMode: "bypassPermissions",
             allowDangerouslySkipPermissions: true,
             spawnClaudeCodeProcess: this.spawnProcess,

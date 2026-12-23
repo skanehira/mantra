@@ -8,8 +8,7 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import { projects, settings } from "../../../../shared/db/schema";
-import type { HarnessState } from "../../../../shared/settings/harness";
+import { projects } from "../../../../shared/db/schema";
 import { createApp } from "../../../app";
 import { incomingWith } from "../../identity/test-support";
 import { directoriesIn } from "../../../../test/directories";
@@ -30,28 +29,6 @@ function folder(directory: string, name: string) {
   mkdirSync(join(directory, name), { recursive: true });
 }
 
-function harnessState(
-  repository: string,
-  status: HarnessState["status"],
-  path: string | null,
-): HarnessState {
-  return {
-    repository,
-    status,
-    current:
-      path === null
-        ? null
-        : {
-            name: "harness",
-            version: "0.1.0",
-            commit: "a".repeat(40),
-            path,
-            preparedAt: 1,
-          },
-    error: status === "failed" ? { message: "offline", at: 2 } : null,
-  };
-}
-
 function fixture(
   options: {
     home?: string;
@@ -66,6 +43,8 @@ function fixture(
   cleanups.push(() => removeTempHome(home));
   const database: OpenedDatabase = openMigratedDatabase(home);
   cleanups.push(() => database.close());
+  const appRepository = join(home, "app");
+  mkdirSync(appRepository, { recursive: true });
   const app = createApp({
     build: "test",
     settings: createSettingsDependencies(
@@ -76,6 +55,7 @@ function fixture(
       undefined,
       {
         home,
+        appRepository,
         claudeConfigDir: options.claudeConfigDir,
         codexHome: options.codexHome,
         directories: options.directories,
@@ -92,30 +72,16 @@ function fixture(
     );
     return { status: response.status, body: await response.json() };
   };
-  const setHarness = (repository: string | null, state: HarnessState | null) => {
-    const rows = [
-      ...(repository === null ? [] : [{ key: "harness_repository", value: repository as unknown }]),
-      ...(state === null ? [] : [{ key: "harness_state", value: state as unknown }]),
-    ];
-    for (const row of rows)
-      database.db
-        .insert(settings)
-        .values(row)
-        .onConflictDoUpdate({ target: settings.key, set: { value: row.value } })
-        .run();
-  };
-  return { home, database, candidates, setHarness };
+  return { home, appRepository, database, candidates };
 }
 
 describe("実装スキルの候補", () => {
   it("ハーネス・プロジェクト・グローバルの置き場所から SKILL.md のあるディレクトリだけを集め、名前でまとめ、出どころを順に添える", async () => {
     const f = fixture();
-    const version = join(f.home, "state", "harness", "versions", "a".repeat(40));
-    skill(join(version, "claude", "skills"), "shared");
-    skill(join(version, "claude", "skills"), "alpha");
-    skill(join(version, "codex", "skills"), "beta");
-    skill(join(version, "skills"), "root-only");
-    f.setHarness("me/harness", harnessState("me/harness", "ready", version));
+    const harnessSkills = join(f.appRepository, "harness", "skills");
+    skill(harnessSkills, "shared");
+    skill(harnessSkills, "alpha");
+    skill(harnessSkills, "beta");
 
     const projectPath = join(f.home, "project");
     const projectSkills = join(projectPath, ".claude", "skills");
@@ -195,71 +161,23 @@ describe("実装スキルの候補", () => {
     });
   });
 
-  it("ハーネスは claude/skills と codex/skills がどちらも無いときだけ版の根の skills を読む", async () => {
+  it("ハーネスの置き場所が無いときは、ハーネスの候補を返さない", async () => {
     const f = fixture();
-    const rootVersion = join(f.home, "state", "harness", "versions", "root");
-    skill(join(rootVersion, "skills"), "root-only");
-    f.setHarness("me/harness", harnessState("me/harness", "ready", rootVersion));
+    mkdirSync(join(f.appRepository, "harness", "skills", "no-skill"), { recursive: true });
     expect(await f.candidates()).toEqual({
       status: 200,
-      body: { skills: [{ name: "root-only", sources: ["harness"] }], truncated: false },
-    });
-
-    const claudeOnly = join(f.home, "state", "harness", "versions", "claude-only");
-    skill(join(claudeOnly, "skills"), "root-only");
-    skill(join(claudeOnly, "claude", "skills"), "claude-only");
-    f.setHarness("me/harness", harnessState("me/harness", "ready", claudeOnly));
-    expect(await f.candidates()).toEqual({
-      status: 200,
-      body: { skills: [{ name: "claude-only", sources: ["harness"] }], truncated: false },
+      body: { skills: [], truncated: false },
     });
   });
 
-  it.each([
-    {
-      name: "ハーネスが未設定",
-      repository: null,
-      state: null,
-      harness: [],
-    },
-    {
-      name: "取得中でまだ版が無い",
-      repository: "me/harness",
-      state: harnessState("me/harness", "preparing", null),
-      harness: [],
-    },
-    {
-      name: "取得に失敗して版が無い",
-      repository: "me/harness",
-      state: harnessState("me/harness", "failed", null),
-      harness: [],
-    },
-    {
-      name: "取得に失敗しても前の版がある",
-      repository: "me/harness",
-      state: harnessState("me/harness", "failed", "version"),
-      harness: [{ name: "from-harness", sources: ["harness"] }],
-    },
-    {
-      name: "ハーネスの版のリポジトリが設定と違う",
-      repository: "me/harness",
-      state: harnessState("me/other", "ready", "version"),
-      harness: [],
-    },
-  ])("$nameときは、その場合のハーネスの候補を返す", async ({ repository, state, harness }) => {
+  it("ハーネスの skills が読めないときは、その置き場所を飛ばす", async () => {
     const f = fixture();
-    const version = join(f.home, "state", "harness", "versions", "a".repeat(40));
-    skill(join(version, "claude", "skills"), "from-harness");
-    f.setHarness(
-      repository,
-      state && {
-        ...state,
-        current: state.current ? { ...state.current, path: version } : null,
-      },
-    );
+    mkdirSync(join(f.appRepository, "harness"), { recursive: true });
+    writeFileSync(join(f.appRepository, "harness", "skills"), "file\n");
+    skill(join(f.home, ".claude", "skills"), "global-only");
     expect(await f.candidates()).toEqual({
       status: 200,
-      body: { skills: harness, truncated: false },
+      body: { skills: [{ name: "global-only", sources: ["global"] }], truncated: false },
     });
   });
 

@@ -10,8 +10,6 @@ import {
   type LessonCandidate,
   type Lesson,
   type LessonAction,
-  type LessonHarness,
-  lessonHarnessSchema,
 } from "../../../../shared/api/lessons";
 import { turnAgentSchema, type TurnAgent } from "../../../../shared/events";
 import type { ImprovementState } from "../../../../shared/settings/improvement";
@@ -169,7 +167,7 @@ export function extractionPrompt(
 ) {
   return `${extractionQuestions}
 ハーネスの目次
-${index ?? "ハーネスは設定されていない"}
+${index ?? "ハーネスは見つからない"}
 会話の前提
 ${JSON.stringify(context)}
 mantra が足した指示
@@ -405,7 +403,6 @@ export type Scan = {
 export type EvidenceCandidate = LessonCandidate & {
   occurredAt: number;
   agent: TurnAgent | null;
-  harness: LessonHarness | null;
 };
 export type RecordedLesson = Lesson & { removed: boolean; createdAt: number };
 
@@ -445,7 +442,6 @@ export function closedForLessons(row: {
 
 const turnInfo = z.object({
   agent: turnAgentSchema.optional(),
-  harness: lessonHarnessSchema.optional(),
 });
 
 export function evidenceFor(scan: Scan, items: LessonCandidate[]): EvidenceCandidate[] {
@@ -458,6 +454,6 @@ export function evidenceFor(scan: Scan, items: LessonCandidate[]): EvidenceCandi
       turns.findLast((event) => event.seq >= item.seqFrom && event.seq <= item.seqTo) ??
       turns.find((event) => event.seq > item.seqTo);
     const info = turnInfo.safeParse(turn?.payload).data;
-    return [{ ...item, occurredAt, agent: info?.agent ?? null, harness: info?.harness ?? null }];
+    return [{ ...item, occurredAt, agent: info?.agent ?? null }];
   });
 }

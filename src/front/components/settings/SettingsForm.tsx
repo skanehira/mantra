@@ -75,7 +75,7 @@ type FormProps = {
   save: SaveField;
 };
 type Tab = "global" | "project";
-const firstGlobal = "settings.harness";
+const firstGlobal = "settings.agent";
 
 const decrease = "1 件減らす";
 const increase = "1 件増やす";
@@ -719,6 +719,7 @@ export function SettingsForm({ controller, section, global, project, save }: For
   const { host, request, onFocus } = useFocusWindow(controller, "settings", {
     key,
     initial: first(tab),
+    fallback: (id) => (id === firstGlobal ? "settings.implementationSkill" : undefined),
     ready: tab === "global" || !section?.loading,
     flush: () => flush.current?.(),
     remember: (id) =>

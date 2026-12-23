@@ -110,16 +110,16 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
 }) => {
   await page.goto("/settings");
   const settings = page.getByRole("region", { name: "設定", exact: true });
-  const repository = settings.getByRole("button", { name: "リポジトリ", exact: true });
+  const agent = settings.getByRole("button", { name: "エージェント", exact: true });
   const model = settings.getByRole("button", { name: "モデル" });
-  await expect(repository).toBeFocused();
-  await capture(page, "全体の設定を開いてリポジトリを選択");
-  await page.keyboard.press("Shift+Tab");
-  await expect(settings.getByRole("button", { name: "実装スキル" })).toBeFocused();
+  await expect(agent).toBeFocused();
+  await capture(page, "全体の設定を開いてエージェントを選択");
   await page.keyboard.press("Tab");
-  await expect(repository).toBeFocused();
+  await expect(settings.getByRole("button", { name: "API プロバイダー" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(agent).toBeFocused();
   await page.keyboard.press("l");
-  await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
+  await expect(agent).toBeFocused();
   await page.keyboard.press("j");
   await expect(settings.getByRole("button", { name: "API プロバイダー" })).toBeFocused();
   await page.keyboard.press("j");
@@ -130,7 +130,7 @@ test("設定で Tab と j / k で項目を移り、h / l で対象を切り替�
   await expect(model).toBeFocused();
   await capture(page, "プロジェクトの設定でモデルを選択");
   await page.keyboard.press("h");
-  await expect(repository).toBeFocused();
+  await expect(agent).toBeFocused();
   await page.keyboard.press("l");
   await expect(model).toBeFocused();
   await page.keyboard.press("Control+w");

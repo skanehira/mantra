@@ -9,9 +9,11 @@ import {
 import type { LessonStrength } from "../../../../shared/api/lessons";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImprovementGitHub, ImprovementPullRequest } from "../domain/improvement-github-port";
+import type { HarnessBuild } from "../domain/harness-build-port";
 import {
   checkReapply,
   commitMessage,
+  editablePath,
   lessonText,
   maxSelectedFiles,
   parseFileSelection,
@@ -40,8 +42,8 @@ export type ApplyDependencies = {
   id: () => string;
   now: () => number;
   changed: (id: string) => void;
-  refreshHarness: () => void;
   inspect: (diff: string) => Promise<Result<void, string>>;
+  harnessBuild: HarnessBuild;
   log: (message: string, error?: unknown) => void;
   state: string;
   appRepository: string;
@@ -50,6 +52,8 @@ export type ApplyDependencies = {
 
 const staleClone =
   "手元の clone が古いので、新しい版はまだ取り込めません。手元で pull してください";
+const staleHarnessClone =
+  "手元の clone が古いので、新しいハーネスはまだ会話に使えません。手元で pull してください";
 const interruptedReason = "反映の途中でランナーが止まりました。もう一度反映してください";
 const cannotReapply =
   "最新の内容に変更を当て直せませんでした。もう一度反映するか、AI と話して直してください";
@@ -167,7 +171,6 @@ function sameDiff(
 function repositoryName(improvement: ImprovementRow, repo: ImprovementRepository): string {
   if (improvement.target === "project")
     return repo.project(improvement.projectId ?? "")?.name ?? "";
-  if (improvement.target === "harness") return repo.settings().harnessRepository ?? "";
   if (improvement.target === "personal") return repo.settings().personalRepository ?? "";
   return improvement.repositoryPath ? basename(improvement.repositoryPath) : "";
 }
@@ -194,13 +197,13 @@ export function createImprovementApply(deps: ApplyDependencies) {
     const settings = repo.settings();
     const configured =
       improvement.target === "harness"
-        ? settings.harnessRepository
+        ? deps.appRepository
         : improvement.target === "personal"
           ? settings.personalRepository
           : null;
     if (
       !configured ||
-      !isAbsoluteClone(configured) ||
+      (improvement.target === "personal" && !isAbsoluteClone(configured)) ||
       !improvement.repositoryPath ||
       !improvement.defaultBranch
     )
@@ -208,7 +211,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (!(await git.hasOrigin(improvement.repositoryPath))) return;
     if (await git.fastForward(improvement.repositoryPath, improvement.defaultBranch)) return;
     const at = deps.now();
-    for (const item of selected) repo.updateItem(item.id, { error: staleClone, updatedAt: at });
+    const message = improvement.target === "harness" ? staleHarnessClone : staleClone;
+    for (const item of selected) repo.updateItem(item.id, { error: message, updatedAt: at });
     deps.changed(improvement.id);
   }
 
@@ -303,9 +307,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
   }
 
   type Outcome =
-    | { kind: "applied"; harness: boolean; count: number }
+    | { kind: "applied"; count: number }
     | { kind: "conflictResolved" }
-    | { kind: "failed"; failures: ImprovementFailure[]; harness: boolean };
+    | { kind: "failed"; failures: ImprovementFailure[] };
 
   async function applyImprovement(
     improvement: ImprovementRow,
@@ -320,7 +324,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (!repositoryPath || !defaultBranch || !branch || !baseCommit || !headCommit) {
       const failure = await failureEntry(improvement, selected, "改善案のブランチがありません。");
       failItems(selected, "adopted", false);
-      return { kind: "failed", failures: [failure], harness: false };
+      return { kind: "failed", failures: [failure] };
     }
     const lessonIds = repo.lessonIds(improvement.id);
     const lessons = improvementLessons(repo, improvement.id);
@@ -338,7 +342,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (headContents.isErr()) {
       const failure = await failureEntry(improvement, selected, unexpectedFailure);
       failItems(selected, "adopted", false);
-      return { kind: "failed", failures: [failure], harness: false };
+      return { kind: "failed", failures: [failure] };
     }
     const selectedHead = await workspace.withWorkspace(
       repositoryPath,
@@ -356,7 +360,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (selectedHead.isErr()) {
       const failure = await failureEntry(improvement, selected, unexpectedFailure);
       failItems(selected, "adopted", false);
-      return { kind: "failed", failures: [failure], harness: false };
+      return { kind: "failed", failures: [failure] };
     }
     const adoptedDiff = (await git.diff(repositoryPath, baseCommit, selectedHead.value)).unwrapOr(
       "",
@@ -371,7 +375,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
 
     const revertWith = async (
       reason: string,
-      options: { conflict?: boolean; repositoryLevel?: boolean; harness?: boolean } = {},
+      options: { conflict?: boolean; repositoryLevel?: boolean } = {},
     ): Promise<Outcome> => {
       failItems(selected, options.conflict ? "open" : "adopted", options.conflict === true);
       if (options.repositoryLevel) {
@@ -386,13 +390,11 @@ export function createImprovementApply(deps: ApplyDependencies) {
               reason,
             },
           ],
-          harness: false,
         };
       }
       return {
         kind: "failed",
         failures: [await failureEntry(improvement, selected, reason)],
-        harness: options.harness === true,
       };
     };
 
@@ -457,7 +459,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
             const listed = await git.listFiles(ws);
             if (listed.isErr())
               return ok({ kind: "failed" as const, reason: listed.error.message, conflict: true });
-            const files = listed.value;
+            const files = listed.value.filter((file) =>
+              editablePath(improvement.target, file.path, targetPaths),
+            );
             const tracked = new Set(files.map((file) => file.path));
             const tipDiff = (await git.diff(repositoryPath, baseCommit, tip)).unwrapOr("");
             const selectionPrompt = [
@@ -595,6 +599,29 @@ export function createImprovementApply(deps: ApplyDependencies) {
       }
 
       if (improvement.target === "harness") {
+        const built = await workspace.withWorkspace(
+          repositoryPath,
+          `harness-build-${id()}`,
+          newHead,
+          async (ws) => {
+            const result = await deps.harnessBuild.build(ws);
+            if (result.isErr()) return err(result.error.message);
+            const amended = await git.amend(ws);
+            return amended.mapErr((error) => error.message);
+          },
+        );
+        if (built.isErr()) {
+          return revertWith(
+            `ハーネスの Codex 用のサブエージェントの定義を作り直せませんでした: ${built.error}`,
+          );
+        }
+        if (built.value.changed) {
+          newHead = built.value.commit;
+          if (tip !== baseCommit) {
+            const updated = await git.updateBranch(repositoryPath, branch, newHead);
+            if (updated.isErr()) return revertWith(updated.error.message, { conflict: true });
+          }
+        }
         const diff = await git.diff(repositoryPath, tip, newHead);
         const inspected = await deps.inspect(diff.unwrapOr(""));
         if (inspected.isErr()) {
@@ -684,7 +711,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
       if (!partial && fullyApplied) await fastForwardClone(improvement, selected);
       return {
         kind: "applied",
-        harness: improvement.target === "harness",
         count: selected.length,
       };
     }
@@ -771,7 +797,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
     if (!run) return;
     const failures: ImprovementFailure[] = [];
     let appliedCount = 0;
-    let harness = false;
     const touched = new Set<string>();
     try {
       const items = run.itemIds
@@ -788,10 +813,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
         const outcome = await applyImprovement(improvement, selected, runId);
         if (outcome.kind === "applied") {
           appliedCount += outcome.count;
-          harness = harness || outcome.harness;
         } else if (outcome.kind === "failed") {
           failures.push(...outcome.failures);
-          harness = harness || outcome.harness;
         }
       }
     } catch (error) {
@@ -816,7 +839,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
       threadId,
     });
     for (const improvementId of touched) deps.changed(improvementId);
-    if (harness) deps.refreshHarness();
     activeRun = null;
     runForcePush.delete(runId);
   }
@@ -901,10 +923,18 @@ export function createImprovementApply(deps: ApplyDependencies) {
         if (repo.items(improvement.id).length > 0) continue;
         if (!improvement.repositoryPath || !improvement.baseCommit || !improvement.headCommit)
           continue;
-        const paths = await git.changedPaths(
-          improvement.repositoryPath,
-          improvement.baseCommit,
-          improvement.headCommit,
+        const paths = (
+          await git.changedPaths(
+            improvement.repositoryPath,
+            improvement.baseCommit,
+            improvement.headCommit,
+          )
+        ).filter((path) =>
+          editablePath(
+            improvement.target,
+            path,
+            itemEditPaths(improvement, repo.settings(), parsePaths),
+          ),
         );
         if (paths.length === 0) continue;
         const at = deps.now();
@@ -932,7 +962,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
         });
         deps.changed(improvement.id);
       }
-      let harness = false;
       for (const run of repo.applyingRuns()) {
         const failures: ImprovementFailure[] = [];
         let appliedCount = 0;
@@ -1001,10 +1030,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
                 await git.removeBranch(improvement.repositoryPath, improvement.branch);
               } else await git.removeBranch(improvement.repositoryPath, improvement.branch);
             }
-            if (fully) {
-              if (improvement.target === "harness") harness = true;
-              await fastForwardClone(improvement, selected);
-            }
+            if (fully) await fastForwardClone(improvement, selected);
           } else {
             failItems(selected, "adopted", false);
             failures.push(await failureEntry(improvement, selected, interruptedReason));
@@ -1023,7 +1049,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
       }
       const stray = repo.allItems().filter((item) => item.state === "applying");
       if (stray.length > 0) failItems(stray, "adopted", false);
-      if (harness) deps.refreshHarness();
     },
     idle: () => queue.idle(),
   };

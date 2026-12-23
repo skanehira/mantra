@@ -24,7 +24,6 @@ const emptySettings: Settings = {
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
   implementationSkill: null,
-  harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -223,7 +222,7 @@ describe("設定の通常操作", () => {
       const settings = await screen.findByRole("region", { name: "設定" });
       await act(async () => {
         for (const key of secondKeys)
-          fireEvent.keyDown(within(settings).getByRole("button", { name: "リポジトリ" }), {
+          fireEvent.keyDown(within(settings).getByRole("button", { name: "実装スキル" }), {
             key,
             shiftKey: true,
           });
@@ -268,7 +267,7 @@ describe("設定の通常操作", () => {
     await f.command(":set");
     const settings = await screen.findByRole("region", { name: "設定" });
     await act(async () => {
-      const editor = within(settings).getByRole("button", { name: "リポジトリ" });
+      const editor = within(settings).getByRole("button", { name: "実装スキル" });
       fireEvent.keyDown(editor, { key: "Q", shiftKey: true });
       fireEvent.keyDown(editor, { key: "q" });
     });
@@ -433,7 +432,7 @@ describe("設定の通常操作", () => {
     const f = await start({ entries: [conversationBinding] });
     await f.command(":set");
     const settings = await screen.findByRole("region", { name: "設定" });
-    const input = within(settings).getByRole("button", { name: "リポジトリ" });
+    const input = within(settings).getByRole("button", { name: "実装スキル" });
     await f.command(":map j settings.keymap-reset");
     expect(screen.getByLabelText("操作の確認").textContent).toContain("j は「Vim j」");
     await act(async () => {

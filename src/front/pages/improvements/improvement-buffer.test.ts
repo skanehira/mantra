@@ -119,7 +119,7 @@ describe("改善案の画面の変更の単位とカーソルの止まる行", (
     expect(stops[0]).toMatchObject({ id: "item:i1", type: "item" });
     expect(stops[0]?.searchText).toContain("索引の確認を足す");
     expect(stops[0]?.searchText).toContain("［レビュー待ち］");
-    expect(stops[0]?.searchText).toContain("owner/harness");
+    expect(stops[0]?.searchText).toContain("このアプリの harness/");
     expect(card.rows[0]).toMatchObject({
       index: 0,
       lineNo: 1,

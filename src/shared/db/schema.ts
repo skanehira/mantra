@@ -3,7 +3,6 @@ import type {
   LessonFailureKind,
   LessonFields,
   LessonStrength,
-  LessonHarness,
 } from "../api/lessons";
 import type {
   CommentAuthor,
@@ -728,7 +727,6 @@ export const lessonCandidates = sqliteTable(
     urgency: text("urgency").$type<"high" | "normal">().notNull(),
     note: text("note").notNull(),
     agent: text("agent", { mode: "json" }).$type<TurnAgent>(),
-    harness: text("harness", { mode: "json" }).$type<LessonHarness>(),
     lessonId: text("lesson_id"),
     discardReason: text("discard_reason"),
     createdAt: integer("created_at").notNull(),

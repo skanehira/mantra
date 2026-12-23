@@ -72,15 +72,11 @@ async function drain(iterator: AsyncIterator<AgentOutput>): Promise<AgentOutput[
 }
 
 describe("台本型の AI", () => {
-  it("Codex の生成物だけを渡しても、受け取った名前と版でプラグインを知らせる", async () => {
+  it("ハーネスを渡しても init の plugins は空にする", async () => {
     const agent = new ScriptedAgent({ rules: [] });
-    const harness = { path: "/versions/abc/codex", name: "fork", version: "0.2.0" };
-    const session = agent.open({ ...params, agent: "codex", harness });
+    const session = agent.open({ ...params, agent: "codex", harness: { path: "/harness" } });
     const iterator = session.output[Symbol.asyncIterator]();
-    expect((await iterator.next()).value).toEqual({
-      ...initOutput(params.sessionId),
-      plugins: [harness],
-    });
+    expect((await iterator.next()).value).toEqual(initOutput(params.sessionId));
     session.close();
   });
 

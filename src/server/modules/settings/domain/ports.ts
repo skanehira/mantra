@@ -1,4 +1,3 @@
-import type { HarnessView } from "../../../../shared/settings/harness";
 import type { ImprovementInput } from "../../../../shared/settings/improvement";
 import type { SkillDirectoryRead } from "./skill-candidates";
 import type {
@@ -43,7 +42,6 @@ export type SettingsDependencies = {
   }): void;
   registeredProjectIds(): string[];
   models(agent: Agent, apiProvider?: ApiProvider): Promise<Response>;
-  putHarnessRepository(repository: string | null): void;
   defaultAgent(): ResolvedAgent;
   storedDefaultAgent(): DefaultAgentValues;
   storedProjectAgents(): (string | null)[];
@@ -51,13 +49,10 @@ export type SettingsDependencies = {
   putImprovement(input: ImprovementInput): void;
   putImplementationSkill(skill: string | null): void;
   projectPath(id: string): string | null;
+  appRepository: string | null;
   claudeConfigDir: string | null;
   codexHome: string | null;
   skillFiles: SkillFiles;
-  refreshHarness(): Promise<void>;
-  refreshHarnessAndWait(
-    repository: string,
-  ): Promise<Result<HarnessView, "conflict" | "runner_unavailable" | "unsupported" | "internal">>;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(
     backupId: string,

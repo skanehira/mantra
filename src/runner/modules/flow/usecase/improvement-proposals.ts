@@ -13,11 +13,11 @@ import {
   criteriaPath,
   criteriaPrompt,
   defaultCriteria,
+  editablePath,
   editsPrompt,
   fileSelectionPrompt,
   groupingPrompt,
   hasFlaggedEvidence,
-  insidePaths,
   parseFileSelection,
   parsePaths,
   selectContents,
@@ -43,6 +43,7 @@ export type ProposalDependencies = {
   id: () => string;
   state: string;
   appRepository: string;
+  harnessAvailable: () => boolean;
   changed: (id: string) => void;
   stateChanged: () => void;
 };
@@ -126,10 +127,17 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       if (!project || project.removedAt !== null) return ok(null);
       return ok({ path: project.path, defaultBranch: project.defaultBranch });
     }
-    if (target !== "harness" && target !== "personal") return ok(null);
+    if (target === "harness") {
+      if (!deps.harnessAvailable()) return ok(null);
+      const branch = await serializedGit(deps.appRepository, () =>
+        git.defaultBranch(deps.appRepository),
+      );
+      if (branch.isErr()) return err(branch.error.message);
+      return ok({ path: deps.appRepository, defaultBranch: branch.value });
+    }
+    if (target !== "personal") return ok(null);
     const settings = repo.settings();
-    const configured =
-      target === "harness" ? settings.harnessRepository : settings.personalRepository;
+    const configured = settings.personalRepository;
     if (!configured) return ok(null);
     const cloned = await serializedGit(`${target}:${configured}`, () =>
       git.clone({ target, repository: configured }),
@@ -240,7 +248,12 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       repo: attachMode ? { ...deps.lessons.repo, enabled: () => true } : deps.lessons.repo,
       round: options.round,
     };
-    const paths = options.target === "personal" ? options.personalPaths : [];
+    const paths =
+      options.target === "personal"
+        ? options.personalPaths
+        : options.target === "harness"
+          ? ["harness"]
+          : [];
     const fetched = await serializedGit(repoDir.path, () =>
       git.fetchTip(repoDir.path, repoDir.defaultBranch),
     );
@@ -253,7 +266,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       async (workspace): Promise<Result<DraftOutcome, string>> => {
         const listed = await serializedGit(repoDir.path, () => git.listFiles(workspace));
         if (listed.isErr()) return err(listed.error.message);
-        const files = listed.value.filter((file) => insidePaths(file.path, paths));
+        const files = listed.value.filter((file) => editablePath(options.target, file.path, paths));
         const tracked = new Set(files.map((file) => file.path));
         const existingFiles = existingFilesNow(options.target, options.projectId, attach?.id);
         const context: ProposalContext = {
@@ -331,10 +344,14 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               return err(
                 `変えるファイルが、ほかのレビュー待ちの案と同じです: ${overlap.join(", ")}`,
               );
-            if (options.target === "personal") {
-              const outside = changed.filter((path) => !insidePaths(path, paths));
+            if (options.target === "personal" || options.target === "harness") {
+              const outside = changed.filter((path) => !editablePath(options.target, path, paths));
               if (outside.length > 0)
-                return err(`対象のパスの外のファイルは変えられません: ${outside.join(", ")}`);
+                return err(
+                  options.target === "harness"
+                    ? `ハーネスの原本の外や生成物は変えられません: ${outside.join(", ")}`
+                    : `対象のパスの外のファイルは変えられません: ${outside.join(", ")}`,
+                );
             }
             return ok(result.value);
           },

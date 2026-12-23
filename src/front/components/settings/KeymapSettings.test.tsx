@@ -33,7 +33,6 @@ async function setup(
       push: { vapidPublicKey: null },
       defaultAgent: { agent: "claude", apiProvider: "default", model: null },
       implementationSkill: null,
-      harness: { repository: null, status: "none", current: null, error: null },
       improvement: {
         enabled: true,
         personalRepository: "",
@@ -51,10 +50,6 @@ async function setup(
       },
     }),
     replace,
-    saveHarness: async () => {},
-    refreshHarness: async () => {
-      throw new Error("キーの割り当てからハーネスを更新できません");
-    },
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
     saveImplementationSkill: async () => {},

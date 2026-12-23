@@ -1,16 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { harnessRefreshInput, harnessRefreshErrors } from "../../../../shared/ipc";
-import { refreshHarness } from "../usecase/refresh-harness";
 import { restoreBackupIdSchema, restoreIdSchema } from "../../../../shared/settings/restore-schema";
-import { harnessInputSchema } from "../../../../shared/settings/settings-schema";
 import { keymapInputSchema } from "../../../../shared/settings/keymap-schema";
 import type { SettingsDependencies } from "../domain/ports";
 import { getSettings } from "../usecase/get-settings";
 import { saveKeymap } from "../usecase/save-keymap";
 import { setDefaultAgent } from "../usecase/set-default-agent";
 import { defaultAgentInputSchema } from "../../../../shared/settings/default-agent";
-import { invalidHarnessMessage, saveHarness } from "../usecase/save-harness";
 import { keymapRevision } from "./keymap-revision";
 import { improvementInputSchema } from "../../../../shared/settings/improvement";
 import { saveImprovement } from "../usecase/improvement-settings";
@@ -85,20 +81,6 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
       );
     }
   });
-  app.put("/settings/harness", async (c) => {
-    const parsed = harnessInputSchema.safeParse(await c.req.json().catch(() => null));
-    const invalid = { error: { code: "invalid_input", message: invalidHarnessMessage } };
-    if (!parsed.success) return c.json(invalid, 400);
-    try {
-      const saved = await saveHarness(parsed.data.repository, deps);
-      return saved === null ? c.json(invalid, 400) : c.json(saved);
-    } catch {
-      return c.json(
-        { error: { code: "internal", message: "ハーネスの設定を保存できませんでした。" } },
-        500,
-      );
-    }
-  });
   app.put("/settings/improvement", async (c) => {
     const parsed = improvementInputSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success)
@@ -145,23 +127,6 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
         { error: { code: "internal", message: "スキルの候補を読み込めませんでした。" } },
         500,
       );
-    }
-  });
-  app.post("/settings/harness/refresh", async (c) => {
-    const input = harnessRefreshInput.safeParse(await c.req.json().catch(() => null));
-    if (!input.success) return c.json({ error: harnessRefreshErrors.invalid_input }, 400);
-    try {
-      const result = await refreshHarness(input.data.repository, deps);
-      if (result.isOk()) return c.json({ harness: result.value });
-      const status = {
-        conflict: 409,
-        runner_unavailable: 503,
-        unsupported: 503,
-        internal: 500,
-      } as const;
-      return c.json({ error: harnessRefreshErrors[result.error] }, status[result.error]);
-    } catch {
-      return c.json({ error: harnessRefreshErrors.internal }, 500);
     }
   });
   app.post("/backup/restore", async (c) => {

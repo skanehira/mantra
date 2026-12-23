@@ -26,14 +26,8 @@ const statuses = z.enum([
   "collecting",
 ]);
 const strengths = z.enum(["none", "text", "review", "check"]);
-export const lessonHarnessSchema = z.object({
-  name: z.string(),
-  version: z.string().nullable(),
-  commit: z.string(),
-});
 export type LessonStrength = z.infer<typeof strengths>;
 export type LessonStatus = z.infer<typeof statuses>;
-export type LessonHarness = z.infer<typeof lessonHarnessSchema>;
 
 export const lessonFailureKinds = z.enum([
   "truncated",
@@ -168,7 +162,6 @@ const evidence = z.object({
   flagged: z.boolean(),
   note: z.string(),
   agent: turnAgentSchema.nullable(),
-  harness: lessonHarnessSchema.nullable(),
 });
 export const lessonsResponse = z.object({
   lessons: z.array(

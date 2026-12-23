@@ -7,7 +7,6 @@ import {
   restoreStatusSchema,
   type Settings,
 } from "../../../../shared/settings/settings-schema";
-import { harnessView } from "../../../../shared/settings/harness";
 import {
   implementationSkillKey,
   readImplementationSkill,
@@ -18,14 +17,6 @@ import type { SettingsDependencies } from "../domain/ports";
 export function readKeymap(value: unknown): Settings["keymap"] {
   const stored = keymapSchema.safeParse(value).data;
   return { version: 1, leader: stored?.leader ?? defaultLeader, entries: stored?.entries ?? [] };
-}
-
-export function readHarness(values: Map<string, unknown>): Settings["harness"] {
-  const repository = values.get("harness_repository");
-  return harnessView(
-    typeof repository === "string" ? repository : null,
-    values.get("harness_state"),
-  );
 }
 
 export async function getSettings(
@@ -51,7 +42,6 @@ export async function getSettings(
     push: { vapidPublicKey },
     defaultAgent: deps.defaultAgent(),
     implementationSkill: readImplementationSkill(values.get(implementationSkillKey)),
-    harness: readHarness(values),
     improvement: readImprovement(deps),
   });
 }

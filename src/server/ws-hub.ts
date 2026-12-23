@@ -351,8 +351,7 @@ export class WsHub {
     } else if (notice.kind === "project") {
       this.inbox([], [notice.project_id], membershipChanged);
       this.refreshUsageProviders();
-    } else if (notice.kind === "harness" || notice.kind === "improvement_state")
-      this.settingsChanged();
+    } else if (notice.kind === "improvement_state") this.settingsChanged();
     else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);
     else if (notice.kind === "usage_windows") this.usageWindowsChanged();
     else if (notice.kind === "notice") {

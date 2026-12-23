@@ -5,6 +5,7 @@ import {
   checkCommentReply,
   commentReplyPrompt,
   commitMessage,
+  editablePath,
   historyText,
   lessonText,
   maxSelectedFiles,
@@ -96,7 +97,9 @@ export function createImprovementComments(deps: CommentDependencies) {
         async (workspacePath): Promise<Result<void, string>> => {
           const listed = await git.listFiles(workspacePath);
           if (listed.isErr()) return err(listed.error.message);
-          const files = listed.value;
+          const files = listed.value.filter((file) =>
+            editablePath(improvement.target, file.path, paths),
+          );
           const tracked = new Set(files.map((file) => file.path));
           const selection = await askLessons(
             ask,

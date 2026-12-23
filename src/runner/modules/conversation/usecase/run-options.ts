@@ -8,7 +8,6 @@ import type { AppToolRegistry } from "./app-tool-registry";
 import { err, ok, type Result } from "neverthrow";
 import type { Conversation, ConversationStore } from "../domain/conversation-store";
 import type { AgentHarness, OpenParams } from "../domain/agent-port";
-import type { HarnessCurrent } from "../../../../shared/settings/harness";
 import {
   conflict,
   type DeliveryError,
@@ -70,17 +69,8 @@ export function prepareAcceptance(prepared: PreparedDelivery, acceptance?: Input
   };
 }
 
-export function runtimeHarness(
-  current: HarnessCurrent,
-  agent: Conversation["agent"],
-  isDirectory: (path: string) => boolean,
-): AgentHarness {
-  const { name, version, path } = current;
-  const directory = `${path}/${agent}`;
-  return { name, version, path: isDirectory(directory) ? directory : path };
-}
-
 export class RunOptions {
+  private harnessProvider?: () => AgentHarness | null;
   private startGuard?: (conversation: Conversation, checkOwner: boolean) => OperationError | null;
   private sdkTurnRequestGuard?: (conversation: Conversation) => boolean;
   private preparer?: DeliveryPreparer;
@@ -98,6 +88,12 @@ export class RunOptions {
   constructor(store: ConversationStore, tools: AppToolRegistry) {
     this.store = store;
     this.tools = tools;
+  }
+  registerHarness(provider: () => AgentHarness | null): void {
+    this.harnessProvider = provider;
+  }
+  harness(): AgentHarness | null {
+    return this.harnessProvider?.() ?? null;
   }
   registerInstructions(
     provider: (conversation: Conversation, harness: AgentHarness | null) => string,
@@ -197,7 +193,6 @@ export class RunOptions {
   }
   build(
     conversation: Conversation,
-    harness: AgentHarness | null = null,
   ): Pick<
     OpenParams,
     | "agent"
@@ -213,6 +208,7 @@ export class RunOptions {
     const directories = [
       ...new Set(this.directories.flatMap((provider) => provider(conversation))),
     ];
+    const harness = this.harness();
     return {
       ...(directories.length ? { additionalDirectories: directories } : {}),
       ...(harness ? { harness } : {}),
@@ -222,7 +218,7 @@ export class RunOptions {
       appendSystemPrompt: this.instructions(conversation, harness),
     };
   }
-  instructions(conversation: Conversation, harness: AgentHarness | null): string {
+  instructions(conversation: Conversation, harness: AgentHarness | null = this.harness()): string {
     return this.providers
       .map((provider) => provider(conversation, harness))
       .filter(Boolean)

@@ -26,6 +26,7 @@ import {
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
 import { defaultCriteria } from "./domain/improvements";
 import type { CompleteError, Completion } from "../conversation/domain/agent-port";
+import type { HarnessBuild } from "./domain/harness-build-port";
 
 const proposal = {
   title: "設計の規約に索引の確認を足す",
@@ -37,6 +38,17 @@ const proposal = {
   ],
 };
 const original = "# 規約\n- 既存\n";
+const harnessProposal = {
+  ...proposal,
+  edits: [
+    {
+      path: "harness/guidelines/core/rule.md",
+      op: "replace",
+      old: "- 既存\n",
+      new: "- 既存\n- 索引を確かめる\n",
+    },
+  ],
+};
 
 function defaultGithub() {
   const state: {
@@ -71,6 +83,7 @@ const githubPort: ImprovementGitHub = {
     github.impl.mergedPullRequest(repositoryPath, branch),
 };
 
+const harnessBuild = { build: vi.fn<HarnessBuild["build"]>(async () => ok(undefined)) };
 const f = flowFixture(
   {
     rules: [],
@@ -127,6 +140,72 @@ const f = flowFixture(
         purpose: "improvement_group",
         match: '"id":"H"',
         text: JSON.stringify([{ op: "create", lessons: ["H"] }]),
+      },
+      {
+        purpose: "improvement_files",
+        match: '"target":"harness"',
+        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
+      },
+      {
+        purpose: "improvement_edits",
+        match: '"target":"harness"',
+        text: JSON.stringify(harnessProposal),
+      },
+      {
+        purpose: "improvement_comment_files",
+        match: '"target":"harness"',
+        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
+      },
+      {
+        purpose: "improvement_comment_reply",
+        match: '"target":"harness"',
+        text: JSON.stringify({
+          reply: "直しました",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      {
+        purpose: "improvement_reapply_files",
+        match: '"target":"harness"',
+        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
+      },
+      {
+        purpose: "improvement_reapply_edits",
+        match: '"target":"harness"',
+        text: JSON.stringify({
+          comment: "当て直した",
+          loosensVerification: false,
+          justification: null,
+          edits: [
+            {
+              path: "harness/guidelines/core/rule.md",
+              op: "replace",
+              old: "# 規約\n- 既存\n",
+              new: "# 規約\n- 既存\n- 索引を確かめる\n",
+            },
+          ],
+        }),
+      },
+      {
+        purpose: "improvement_failure_files",
+        match: '"target":"harness"',
+        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
+      },
+      {
+        purpose: "improvement_failure_reply",
+        match: '"target":"harness"',
+        text: JSON.stringify({
+          reply: "原因を確認しました",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
       },
       { purpose: "improvement_files", match: ".", text: JSON.stringify(["docs/rule.md"]) },
       { purpose: "improvement_edits", match: ".", text: JSON.stringify(proposal) },
@@ -190,12 +269,17 @@ const f = flowFixture(
       },
     ],
   },
-  { improvementGithub: githubPort },
+  {
+    improvementGithub: githubPort,
+    harnessBuild,
+  },
 );
 
 beforeEach(() => {
   const fresh = defaultGithub();
   github.impl = fresh.impl;
+  harnessBuild.build.mockReset();
+  harnessBuild.build.mockImplementation(async () => ok(undefined));
   const store = f.db.select().from(settings).all();
   void store;
 });
@@ -207,9 +291,7 @@ function setting(key: string, value: unknown) {
     .onConflictDoUpdate({ target: settings.key, set: { value } })
     .run();
 }
-function prepare(path = f.home) {
-  f.git.init(path, { files: { "docs/rule.md": original } });
-  f.git.addRemote(path);
+function setImprovementState() {
   setting("improvement_state", {
     lastStartedAt: null,
     lastFinishedAt: null,
@@ -220,6 +302,21 @@ function prepare(path = f.home) {
     progress: null,
     criteriaCheckedAt: null,
   });
+}
+function prepare(path = f.home) {
+  f.git.init(path, { files: { "docs/rule.md": original } });
+  f.git.addRemote(path);
+  setImprovementState();
+}
+function prepareHarness() {
+  const harness = f.appRepository;
+  f.git.commit(harness, "ハーネス", {
+    "harness/skills/dev-spec/SKILL.md": "---\nname: dev-spec\ndescription: 設計\n---\n",
+    "harness/guidelines/core/rule.md": original,
+  });
+  f.git.addRemote(harness);
+  setImprovementState();
+  return harness;
 }
 function evidence(
   lessonId: string,
@@ -904,10 +1001,12 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
   const script = (
-    f.agent as unknown as { script: { completions: { purpose: string; text: string }[] } }
+    f.agent as unknown as {
+      script: { completions: { purpose: string; match?: string; text: string }[] };
+    }
   ).script;
   const replyCompletion = script.completions.find(
-    (c) => c.purpose === "improvement_comment_reply",
+    (c) => c.purpose === "improvement_comment_reply" && c.match === ".",
   )!;
   replyCompletion.text = JSON.stringify({
     reply: "直しました",
@@ -1164,9 +1263,7 @@ it("起動時の後始末で、既定ブランチに入っていない反映中�
 });
 
 it("起動時の後始末でハーネスの改善案を反映済みに直したら、手元の clone を 1 回進めて、新しい版を取り込む", async () => {
-  const harness = join(f.home, "harness");
-  prepare(harness);
-  setting("harness_repository", harness);
+  const harness = prepareHarness();
   lesson("H", "harness");
   await round();
   const [row] = rows();
@@ -1193,7 +1290,6 @@ it("起動時の後始末でハーネスの改善案を反映済みに直した�
     })
     .run();
   await f.restart();
-  const refresh = vi.spyOn(f.runner.harness, "refresh").mockImplementation(() => {});
   const before = f.git.calls.length;
   await f.runner.improvements.recover();
   expect([
@@ -1201,14 +1297,11 @@ it("起動時の後始末でハーネスの改善案を反映済みに直した�
     f.git.calls.slice(before).filter((call) => call.method === "improvement.fastForward").length,
     f.git.branchHead(harness, "main"),
     f.git.remoteHeadOf(harness, "main"),
-    refresh.mock.calls.length,
-  ]).toEqual(["applied", 1, row!.headCommit, row!.headCommit, 1]);
+  ]).toEqual(["applied", 1, row!.headCommit, row!.headCommit]);
 });
 
 it("起動時の後始末で手元の clone を進められないときは、変更の単位に注意を書く", async () => {
-  const harness = join(f.home, "harness");
-  prepare(harness);
-  setting("harness_repository", harness);
+  const harness = prepareHarness();
   lesson("H", "harness");
   await round();
   const [row] = rows();
@@ -1247,7 +1340,7 @@ it("起動時の後始末で手元の clone を進められないときは、変
     f.git.remoteHeadOf(harness, "main"),
   ]).toEqual([
     "applied",
-    "手元の clone が古いので、新しい版はまだ取り込めません。手元で pull してください",
+    "手元の clone が古いので、新しいハーネスはまだ会話に使えません。手元で pull してください",
     1,
     local,
     row!.headCommit,
@@ -1255,9 +1348,7 @@ it("起動時の後始末で手元の clone を進められないときは、変
 });
 
 it("ハーネスの改善案を反映すると、手元の clone を 1 回進め、進められないときは変更の単位に注意を書く", async () => {
-  const harness = join(f.home, "harness");
-  prepare(harness);
-  setting("harness_repository", harness);
+  const harness = prepareHarness();
   lesson("H", "harness");
   await round();
   const [row] = rows();
@@ -1277,9 +1368,7 @@ it("ハーネスの改善案を反映すると、手元の clone を 1 回進め
 });
 
 it("ハーネスの手元の clone に未コミットの変更があれば、反映済みにして、手元で pull するよう書く", async () => {
-  const harness = join(f.home, "harness");
-  prepare(harness);
-  setting("harness_repository", harness);
+  const harness = prepareHarness();
   lesson("H", "harness");
   await round();
   const [row] = rows();
@@ -1296,7 +1385,7 @@ it("ハーネスの手元の clone に未コミットの変更があれば、反
     f.git.remoteHeadOf(harness, "main"),
   ]).toEqual([
     "applied",
-    "手元の clone が古いので、新しい版はまだ取り込めません。手元で pull してください",
+    "手元の clone が古いので、新しいハーネスはまだ会話に使えません。手元で pull してください",
     rows()[0]!.appliedCommit,
   ]);
 });
@@ -1319,15 +1408,62 @@ it("直す先のプロジェクトの登録を解除していたら、反映を 
   });
 });
 
-it("ハーネスの改善案を反映すると、差分を検査してから push し、ハーネスを取得し直す", async () => {
-  const harness = join(f.home, "harness");
-  prepare(harness);
-  setting("harness_repository", harness);
+it("ハーネスの改善案を反映すると、生成物を作り直して同じコミットに入れ、生成物は変更の単位にしない", async () => {
+  const harness = prepareHarness();
   lesson("H", "harness");
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
-  const refresh = vi.spyOn(f.runner.harness, "refresh");
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  harnessBuild.build.mockImplementation(async (workspace) => {
+    f.git.edit(workspace, "harness/codex-agents/generated.toml", "generated\n");
+    return ok(undefined);
+  });
+  await respond("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const after = rows()[0]!;
+  expect([after.state, f.git.remoteHeadOf(harness, "main")]).toEqual(["applied", after.headCommit]);
+  expect(f.git.commits.get(after.headCommit!)!.files["harness/codex-agents/generated.toml"]).toBe(
+    "generated\n",
+  );
+  expect(itemsOf(row!.id).map((entry) => entry.path)).toEqual(["harness/guidelines/core/rule.md"]);
+});
+
+it("ハーネスの生成物を作り直せないときは反映せず、失敗の理由を残す", async () => {
+  const harness = prepareHarness();
+  lesson("H", "harness");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  const beforeRemote = f.git.remoteHeadOf(harness, "main");
+  harnessBuild.build.mockImplementationOnce(async () => err({ message: "生成に失敗" }));
+  await respond("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect([
+    rows()[0]!.state,
+    itemsOf(row!.id)[0]!.state,
+    run.failures.map((failure) => failure.reason),
+    f.git.remoteHeadOf(harness, "main"),
+  ]).toEqual([
+    "open",
+    "adopted",
+    ["ハーネスの Codex 用のサブエージェントの定義を作り直せませんでした: 生成に失敗"],
+    beforeRemote,
+  ]);
+});
+
+it("ハーネスの改善案を反映すると、差分を検査してから push し、ハーネスを取得し直す", async () => {
+  const harness = prepareHarness();
+  lesson("H", "harness");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
   const complete = vi.spyOn(f.agent, "complete");
   await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
   await post("/improvements/apply", {
@@ -1339,7 +1475,6 @@ it("ハーネスの改善案を反映すると、差分を検査してから pus
     rows()[0]!.headCommit,
   ]);
   expect(complete.mock.calls.some(([p]) => p.purpose === "harness_diff")).toBe(true);
-  expect(refresh).toHaveBeenCalled();
 });
 
 it("反映の要求は、採用していない変更の単位や headCommit の違う変更の単位を断り、ほかの反映が動いているあいだも断る", async () => {
@@ -1559,7 +1694,7 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
 
 it("ハーネスの改善案で 1 プロジェクトだけの話は直す先がそのプロジェクトになり、複数のプロジェクトの話は却下と同じ扱いになる", async () => {
   prepare();
-  setting("harness_repository", f.home);
+  prepareHarness();
   f.db
     .insert(projects)
     .values({
@@ -2357,17 +2492,6 @@ it("作業場所を作れなかった教訓は飛ばし、回の失敗の理由�
   ]);
 });
 
-it("ハーネスのリポジトリを clone できなかった教訓は飛ばし、回の失敗の理由に書く", async () => {
-  prepare();
-  setting("harness_repository", "owner/missing");
-  lesson("H", "harness");
-  await round();
-  expect([rows(), improvementState()!.lastError]).toEqual([
-    [],
-    "作業場所を作れませんでした: fatal: repository 'owner/missing' does not exist",
-  ]);
-});
-
 it("1 件の教訓の改善案で例外が起きても、回は失敗を書いて次の教訓の改善案を作る", async () => {
   prepare();
   lesson("L");
@@ -2409,7 +2533,7 @@ it("1 件の教訓の改善案で例外が起きても、回は失敗を書い�
 
 it("組分けの既存案の一覧には、直す先が違う改善案を入れない", async () => {
   prepare();
-  setting("harness_repository", f.home);
+  prepareHarness();
   lesson("L");
   await round();
   const [projectImprovement] = rows();

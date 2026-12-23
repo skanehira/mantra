@@ -11,6 +11,8 @@ import { createImprovementFailureChat } from "./modules/flow/usecase/improvement
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
 import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
+import { createHarnessBuild } from "./modules/flow/adapter/harness-build";
+import type { HarnessBuild } from "./modules/flow/domain/harness-build-port";
 import { createTimelineMcp } from "./modules/conversation/adapter/timeline-mcp";
 import { registerTimelineTools } from "./modules/conversation/adapter/timeline-tools";
 import { registerHistoryTools } from "./modules/conversation/adapter/history-tools";
@@ -42,24 +44,16 @@ import { createMergeGit } from "./modules/conversation/adapter/merge-git";
 import { createGhIssues } from "./modules/pull-request/adapter/gh-issues";
 import { createMergeApproval } from "./modules/conversation/usecase/merge-approval";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { createGitCli, createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
-import type { Agent, FixedAgent } from "../shared/agent";
+import type { FixedAgent } from "../shared/agent";
 import { homedir } from "node:os";
-import { runtimeHarness } from "./modules/conversation/usecase/run-options";
-import { createHarness } from "./modules/settings/usecase/harness";
-import type { HarnessGit } from "./modules/settings/domain/harness-git";
-import { createHarnessGit } from "./modules/settings/adapter/harness-git";
-import {
-  createHarnessFiles,
-  createHarnessSettings,
-  sameRealPath,
-} from "./modules/settings/adapter/harness-files";
+import { createHarnessSource } from "./modules/settings/adapter/harness-source";
 import { harnessInstructions } from "./modules/settings/domain/harness-instructions";
 import { ulid } from "ulid";
 import type { OpenedDatabase } from "../shared/db/open";
@@ -100,7 +94,7 @@ import { spawnCodex } from "./modules/conversation/adapter/codex-rpc";
 import { createImageStore } from "./modules/conversation/adapter/image-store";
 import { ChildProcesses } from "./modules/conversation/adapter/child-processes";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
-import type { AgentPort } from "./modules/conversation/domain/agent-port";
+import type { AgentHarness, AgentPort } from "./modules/conversation/domain/agent-port";
 import { ChangeFeed } from "./modules/conversation/adapter/change-feed";
 import { createIpcRoutes, type IpcExtensions } from "./modules/conversation/adapter/ipc-routes";
 import { reserveRunnerSocket } from "./modules/conversation/adapter/ipc-socket";
@@ -127,8 +121,8 @@ export async function startRunnerApp(options: {
   timelineRelay?: string;
   appBin?: string;
   git?: () => RunnerGitPorts;
-  harnessGit?: HarnessGit;
   improvementGithub?: ReturnType<typeof createImprovementGitHub>;
+  harnessBuild?: HarnessBuild;
   appRepository?: string;
   lessonGroupSize?: number;
 }) {
@@ -148,12 +142,34 @@ export async function startRunnerApp(options: {
       });
     const store = new SqliteConversationStore(database.sqlite, database.directories.state);
     store.saveUsageWindows(null, "ollama-cloud");
+    for (const leftover of [
+      join(env.directories.state, "harness", "repo.git"),
+      join(env.directories.state, "harness", "versions"),
+      join(env.directories.state, "improvements", "repos", "harness"),
+    ]) {
+      try {
+        rmSync(leftover, { recursive: true, force: true });
+      } catch (error) {
+        log({
+          level: "warn",
+          component: "runner.recovery",
+          message: `前の版のデータを消せませんでした: ${leftover}`,
+          error,
+        });
+      }
+    }
     const timelineMcp = options.timelineRelay
       ? createTimelineMcp(env.socket, options.timelineRelay, process.execPath, () =>
           randomBytes(32).toString("hex"),
         )
       : undefined;
-    const harnessFiles = createHarnessFiles(env.directories.state);
+    const appRepository = options.appRepository ?? process.cwd();
+    const harnessDir = join(appRepository, "harness");
+    const harnessSource = createHarnessSource(harnessDir, (message) =>
+      log({ level: "warn", component: "runner.lessons", message }),
+    );
+    const harness = (): AgentHarness | null =>
+      statSync(harnessDir, { throwIfNoEntry: false })?.isDirectory() ? { path: harnessDir } : null;
     const script =
       !options.agent && env.agent === "fake"
         ? agentScriptSchema.parse(JSON.parse(readFileSync(env.agentScript ?? "", "utf8")))
@@ -203,19 +219,15 @@ export async function startRunnerApp(options: {
         tools: () => runtime.tools.all(),
         previousDuration: (id) => store.statusLine(id)?.apiDurationMs ?? 0,
         previousUsageWindows: () => store.usageWindows("codex"),
-        canonicalPath: (path) => {
+        listHarnessFiles: (directory) => {
           try {
-            return realpathSync(path);
+            return readdirSync(directory).filter((file) =>
+              statSync(join(directory, file), { throwIfNoEntry: false })?.isFile(),
+            );
           } catch {
-            return path;
+            return [];
           }
         },
-        listHarnessFiles: (directory) =>
-          harnessFiles
-            .list(directory)
-            .filter((file) =>
-              statSync(`${directory}/${file}`, { throwIfNoEntry: false })?.isFile(),
-            ),
         warn: (context, message, error) =>
           log({
             level: "warn",
@@ -231,58 +243,11 @@ export async function startRunnerApp(options: {
     }
     const imageFiles = createImageStore(database.sqlite, () => clock.now());
     const commands = new CommandCache();
-    const harnessGitStop = new AbortController();
-    const harness = createHarness({
-      git: options.harnessGit ?? createHarnessGit(harnessGitStop.signal),
-      stopGit: () => harnessGitStop.abort(),
-      files: harnessFiles,
-      settings: createHarnessSettings(database.db),
-      clock,
-      uuid: randomUUID,
-      home: homedir(),
-      changed: () => changes.publish({ kind: "harness" }),
-      currentChanged: () => runtime.harnessChanged(),
-      failure: (error) =>
-        log({
-          level: "error",
-          component: "runner.harness",
-          message: "ハーネスを取得できませんでした。",
-          error,
-        }),
-    });
-    const borrowHarness = (agent: Agent) => {
-      const lease = harness.borrow();
-      if (!lease) return null;
-      try {
-        return {
-          harness: runtimeHarness(
-            lease.current,
-            agent,
-            (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
-          ),
-          commit: lease.current.commit,
-          release: () => lease.release(),
-        };
-      } catch (error) {
-        lease.release();
-        throw error;
-      }
-    };
-    const implementationSkillCommandName = (skill: string, projectId: string): string => {
-      if (skill.includes(":") || skill === "." || skill === ".." || /[/\\\0]/.test(skill))
-        return skill;
-      const borrowed = borrowHarness(store.projectOptions(projectId).agent);
-      if (!borrowed) return skillCommandName(skill, null);
-      try {
-        const path = join(borrowed.harness.path, "skills", skill, "SKILL.md");
-        return skillCommandName(skill, {
-          name: borrowed.harness.name,
-          hasSkill: () => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false,
-        });
-      } finally {
-        borrowed.release();
-      }
-    };
+    const implementationSkillCommandName = (skill: string, _projectId: string): string =>
+      skillCommandName(skill, {
+        name: "harness",
+        hasSkill: (name) => harnessSource.hasSkill(name),
+      });
     const runtime: ConversationRuntime = new ConversationRuntime({
       store,
       agent,
@@ -290,7 +255,6 @@ export async function startRunnerApp(options: {
       toolImages: imageFiles,
       clock,
       commands,
-      harness: { borrow: borrowHarness, samePath: sameRealPath },
       id: ulid,
       uuid: options.uuid ?? randomUUID,
       log: (context, message, error) =>
@@ -325,11 +289,8 @@ export async function startRunnerApp(options: {
         });
       },
     });
-    const lessonRepo = createLessonRepository(
-      database,
-      ulid,
-      () => harness.borrow(),
-      (id) => runtime.turnRunning(id),
+    const lessonRepo = createLessonRepository(database, ulid, harnessSource, (id) =>
+      runtime.turnRunning(id),
     );
     const lessonLog = (message: string, conversation_id?: string) =>
       log({ level: "warn", component: "runner.lessons", message, conversation_id });
@@ -340,13 +301,7 @@ export async function startRunnerApp(options: {
     let proposals: ReturnType<typeof createImprovementProposals> | undefined;
     const lessonInstructions = (id: string) => {
       const conversation = store.get(id);
-      if (!conversation) return null;
-      const lease = borrowHarness(conversation.agent);
-      try {
-        return runtime.runOptions.instructions(conversation, lease?.harness ?? null);
-      } finally {
-        lease?.release();
-      }
+      return conversation ? runtime.runOptions.instructions(conversation) : null;
     };
     const lessons = createLessonRound({
       repo: lessonRepo,
@@ -389,6 +344,7 @@ export async function startRunnerApp(options: {
         }),
     });
     const implementationStore = createImplementationStore(database.sqlite);
+    runtime.runOptions.registerHarness(harness);
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
     runtime.runOptions.registerInstructions((conversation) =>
@@ -460,7 +416,6 @@ export async function startRunnerApp(options: {
         home: homedir(),
         stop: improvementStop.signal,
       });
-    const appRepository = options.appRepository ?? process.cwd();
     const gh = createGhRunner(env.ghScript);
     const improvementGithub = options.improvementGithub ?? createImprovementGitHub(gh);
     const improvementQueue = createImprovementQueue((message, error) =>
@@ -480,6 +435,7 @@ export async function startRunnerApp(options: {
       id: ulid,
       state: env.directories.state,
       appRepository,
+      harnessAvailable: () => harnessSource.hasSkills(),
       changed: improvementChanged,
       stateChanged: () => changes.publish({ kind: "improvement_state" }),
     });
@@ -524,7 +480,7 @@ export async function startRunnerApp(options: {
       now: () => clock.now(),
       changed: improvementChanged,
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
-      refreshHarness: () => harness.refresh(),
+      harnessBuild: options.harnessBuild ?? createHarnessBuild({ stop: improvementStop.signal }),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
       state: env.directories.state,
@@ -666,7 +622,6 @@ export async function startRunnerApp(options: {
     registerAskTool(runtime.tools);
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
-    harness.start();
     recover(runtime);
     void pullRequests
       .recoverAfterMigration(async (conversationIds) => {
@@ -734,8 +689,6 @@ export async function startRunnerApp(options: {
           ),
         cliImports,
         sendStock: createStockSender(database.db, runtime),
-        refreshHarness: harness.refresh,
-        refreshHarnessAndWait: harness.refreshAndWait,
         aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,
@@ -755,7 +708,6 @@ export async function startRunnerApp(options: {
       runtime,
       changes,
       gh,
-      harness,
       mergeApproval,
       lessons,
       taskCategories,
@@ -778,7 +730,6 @@ export async function startRunnerApp(options: {
           lessons.stop(),
           taskCategories.stop(),
           statsAggregate.stop(),
-          harness.stop(),
           improvementOps.idle(),
         ]);
         changes.close();

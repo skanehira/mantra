@@ -4,9 +4,7 @@ import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { err, ok } from "neverthrow";
-import { harnessRefreshErrors, agentModelsPath } from "../../../../shared/ipc";
-import { harnessRefreshResponse, harnessTimeoutMs } from "../../../../shared/settings/harness";
+import { agentModelsPath } from "../../../../shared/ipc";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { Directories } from "../../../../shared/env";
 import type { ApiProvider } from "../../../../shared/agent";
@@ -35,8 +33,6 @@ const settingKeys = [
   "keymap",
   "backup_status",
   "last_restore",
-  "harness_repository",
-  "harness_state",
   "improvement_enabled",
   "personal_repository",
   "personal_paths",
@@ -60,6 +56,7 @@ export function createSettingsDependencies(
   flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(projectIds?: string[]): void },
   options: {
     home?: string;
+    appRepository?: string | null;
     claudeConfigDir?: string | null;
     codexHome?: string | null;
     directories?: SkillDirectoryReader;
@@ -88,6 +85,7 @@ export function createSettingsDependencies(
       return saved?.requestId === id ? saved : undefined;
     },
     home: options.home !== undefined ? () => options.home! : homedir,
+    appRepository: options.appRepository ?? null,
     claudeConfigDir: options.claudeConfigDir ?? null,
     codexHome: options.codexHome ?? null,
     skillFiles: createSkillCandidateFiles({
@@ -248,47 +246,6 @@ export function createSettingsDependencies(
             .onConflictDoUpdate({ target: settings.key, set: { value } })
             .run();
       }),
-    putHarnessRepository: (value) => {
-      if (value === null) {
-        database().delete(settings).where(eq(settings.key, "harness_repository")).run();
-        return;
-      }
-      database()
-        .insert(settings)
-        .values({ key: "harness_repository", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
-    },
-    async refreshHarness() {
-      await flow
-        ?.runner()
-        .forward("POST", "/harness/refresh")
-        .catch(() => {});
-    },
-    async refreshHarnessAndWait(repository) {
-      const missingRouteMessage = harnessRefreshErrors.unsupported.message;
-      const response = await flow
-        ?.runner()
-        .forward(
-          "POST",
-          "/harness/refresh-and-wait",
-          { repository },
-          { timeoutMs: harnessTimeoutMs, missingRouteMessage },
-        )
-        .catch(() => null);
-      if (!response) return err("runner_unavailable");
-      if (response.status === 404) return err("unsupported");
-      if (response.status === 409) return err("conflict");
-      const body: unknown = await response.json().catch(() => null);
-      if (response.status === 503) {
-        const unsupported = z.object({
-          error: z.object({ message: z.literal(missingRouteMessage) }),
-        });
-        return err(unsupported.safeParse(body).success ? "unsupported" : "runner_unavailable");
-      }
-      const parsed = harnessRefreshResponse.safeParse(body);
-      return response.status === 200 && parsed.success ? ok(parsed.data.harness) : err("internal");
-    },
     inboxChanged: (projectIds) => flow?.inboxChanged(projectIds),
   };
 }

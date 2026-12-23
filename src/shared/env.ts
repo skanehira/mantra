@@ -67,7 +67,7 @@ export function readEnvironment(
   const forbidden =
     role === "runner"
       ? ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"]
-      : ["MANTRA_GH"];
+      : ["MANTRA_GH", "MANTRA_APP_REPOSITORY"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
@@ -101,7 +101,7 @@ export function readEnvironment(
     anthyDictionary: env.MANTRA_ANTHY_DIC || null,
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
     fireworksApiKey: role === "runner" && env.FIREWORKS_API_KEY ? env.FIREWORKS_API_KEY : null,
-    appRepository: role === "runner" ? (env.MANTRA_APP_REPOSITORY ?? null) : null,
+    appRepository: env.MANTRA_APP_REPOSITORY ?? null,
     claudeConfigDir: config.claudeConfigDir,
     codexHome: config.codexHome,
     logLevel:

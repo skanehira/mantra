@@ -35,7 +35,7 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
     await command("set");
     const settings = page.getByRole("region", { name: "設定" });
     const register = settings.getByRole("button", { name: "プロジェクトを登録する" });
-    await expect(settings.getByRole("button", { name: "リポジトリ", exact: true })).toBeFocused();
+    await expect(settings.getByRole("button", { name: "エージェント", exact: true })).toBeFocused();
     await page.keyboard.press("l");
     await page.keyboard.press("/");
     await page.keyboard.insertText("プロジェクトを登録する");
@@ -98,7 +98,7 @@ test("左のツリーと設定から登録を開き、Esc で補完と登録を�
   execFileSync("git", ["-C", path, "init", "-b", "main"]);
   await page.goto("/settings");
   const settings = page.getByRole("region", { name: "設定", exact: true });
-  await expect(settings.getByRole("button", { name: "リポジトリ", exact: true })).toBeFocused();
+  await expect(settings.getByRole("button", { name: "エージェント", exact: true })).toBeFocused();
   const tree = page.getByRole("region", { name: "mantra" });
   const target = page.getByRole("button", { name: "登録先のワークスペース" });
   const pathField = page.getByRole("textbox", { name: "プロジェクトのパス" });
@@ -114,7 +114,9 @@ test("左のツリーと設定から登録を開き、Esc で補完と登録を�
       await page.keyboard.press("h");
       await page.keyboard.press("j");
     } else {
-      await expect(settings.getByRole("button", { name: "リポジトリ", exact: true })).toBeFocused();
+      await expect(
+        settings.getByRole("button", { name: "エージェント", exact: true }),
+      ).toBeFocused();
       await page.keyboard.press("/");
       await page.keyboard.insertText("プロジェクトを登録する");
       await page.keyboard.press("Enter");
