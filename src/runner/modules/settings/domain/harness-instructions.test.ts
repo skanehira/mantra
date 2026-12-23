@@ -7,15 +7,13 @@ const section = readFileSync(
   "utf8",
 )
   .split("### ハーネスの追加の指示\n")[1]!
-  .split("### 廃止前の DeepSeek Harness のテスト用資料")[0]!;
-const block = (label: string) => section.split(`${label}:\n\n\`\`\`text\n`)[1]!.split("\n```")[0]!;
+  .split("\n### ")[0]!;
+const block = section.split("```text\n")[1]!.split("\n```")[0]!;
 
-it("版があるときの追加の指示は、プラグインの名前の付いたスキルを使わせる設計書の文と一致する", () => {
-  expect(harnessInstructions({ name: "my-harness" })).toBe(
-    block("版があるとき").replaceAll("<name>", "my-harness"),
-  );
+it("ハーネスがあるときの追加の指示は、プラグインの名前の付いたスキルを使わせる設計書の文と一致する", () => {
+  expect(harnessInstructions({ name: "harness" })).toBe(block);
 });
 
-it("版が無いときの追加の指示は、接頭辞の無い名前で見つからなければ名前の付いたスキルを使わせる設計書の文と一致する", () => {
-  expect(harnessInstructions(null)).toBe(block("版が無いとき"));
+it("ハーネスが無いときは追加の指示を渡さない", () => {
+  expect(harnessInstructions(null)).toBe("");
 });
