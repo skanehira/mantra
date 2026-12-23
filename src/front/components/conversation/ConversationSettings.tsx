@@ -1,4 +1,11 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 import useSWR from "swr";
 import {
   agentNames,
@@ -20,6 +27,7 @@ import { agentHandoffLimit } from "../../../shared/conversation/agent-handoff";
 import { agentFirstPromptMessage } from "../../../shared/conversation/agent-switch";
 import type { ConversationStore } from "../../lib/conversation/conversation-store";
 import { ConversationApiError } from "../../lib/conversation/api";
+import type { Snapshot } from "../../lib/conversation/types";
 import {
   closedTitleField,
   titleFieldNotice,
@@ -36,6 +44,8 @@ import {
 
 const heading = "会話の設定";
 const inheritModel = "__inherit__";
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
 type Choice = {
   agent: Agent;
@@ -44,6 +54,33 @@ type Choice = {
   revision: number;
   projectDefaults?: boolean;
 };
+
+type SelectField = "agent" | "provider" | "model";
+type SelectOption = { value: string; label: string; disabled?: boolean };
+type SelectFieldDef = {
+  id: string;
+  label: string;
+  value: string;
+  valueLabel: string;
+  options: SelectOption[];
+  disabled: boolean;
+};
+type SettingsDialogBridge = {
+  onClose: () => void;
+  keyHandler: { current: ((event: KeyboardEvent) => void) | null };
+  dismissOutside: { current: ((target: EventTarget | null) => void) | null };
+};
+const targetOrderJk = ["change-title", "agent", "provider", "model", "switch"] as const;
+const targetOrderTab = [
+  "close",
+  "title",
+  "change-title",
+  "agent",
+  "provider",
+  "model",
+  "switch",
+] as const;
+type SettingsTarget = (typeof targetOrderTab)[number];
 
 export function ConversationSettingsButton({
   store,
@@ -72,9 +109,12 @@ export function ConversationSettingsButton({
   );
 }
 
+const focusDialog = (element: HTMLElement | null) => element?.focus();
+
 export function openConversationSettings(store: ConversationStore, controller: BufferController) {
-  let dialog: HTMLElement | null = null;
   const close = () => controller.closeModal(modal);
+  const keyHandler: SettingsDialogBridge["keyHandler"] = { current: null };
+  const dismissOutside: SettingsDialogBridge["dismissOutside"] = { current: null };
   const modal: FeatureModal = {
     content: (
       <div
@@ -88,43 +128,142 @@ export function openConversationSettings(store: ConversationStore, controller: B
           aria-modal="true"
           aria-label={heading}
           tabIndex={-1}
-          ref={(element) => {
-            dialog = element;
-            element?.focus();
-          }}
-          className="w-full max-w-[32rem] rounded-xl border border-line bg-surface shadow-lg outline-none"
+          ref={focusDialog}
+          onClickCapture={(event) => dismissOutside.current?.(event.target)}
+          className="@container w-full max-w-[32rem] rounded-xl border border-line bg-surface shadow-lg outline-none"
         >
-          <div className="flex items-center justify-between border-b border-line px-4 py-2">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2">
             <h2 className="text-[15px] font-bold">{heading}</h2>
-            <button type="button" className="px-2 py-1 text-sm text-accent" onClick={close}>
+            <span className="flex items-center gap-3 text-[12px] font-normal text-muted @max-[26rem]:hidden">
+              <span>
+                <span className="font-mono text-ink">j / k</span> 移動
+              </span>
+              <span>
+                <span className="font-mono text-ink">Enter</span> 決める
+              </span>
+              <span>
+                <span className="font-mono text-ink">Esc</span> 閉じる
+              </span>
+            </span>
+            <button
+              type="button"
+              data-settings-target="close"
+              className={`px-2 py-1 text-sm text-accent ${focusRing}`}
+              onClick={close}
+            >
               閉じる
             </button>
           </div>
-          <ConversationSettings store={store} />
+          <ConversationSettings
+            store={store}
+            dialog={{ onClose: close, keyHandler, dismissOutside }}
+          />
         </section>
       </div>
     ),
     receiveKey(event) {
-      if (event.isComposing) return;
-      if (eventKey(event) === "<Esc>") {
-        event.preventDefault();
-        close();
-      } else if (event.key === "Tab") {
-        const controls = [
-          ...(dialog?.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>(
-            "input, button, select",
-          ) ?? []),
-        ].filter((control) => !control.disabled);
-        if (!controls.length) return;
-        const index = controls.findIndex((control) => control === document.activeElement);
-        const step = event.shiftKey ? -1 : 1;
-        const next = index < 0 ? (event.shiftKey ? controls.length - 1 : 0) : index + step;
-        event.preventDefault();
-        controls[(next + controls.length) % controls.length]!.focus();
-      }
+      keyHandler.current?.(event);
     },
   };
   controller.openModal(modal);
+}
+
+function ensureMenuVisible(option: HTMLElement, select: HTMLElement | null) {
+  const menu = option.closest<HTMLElement>('[role="menu"]');
+  if (menu) {
+    const menuBox = menu.getBoundingClientRect();
+    const optionBox = option.getBoundingClientRect();
+    if (optionBox.top < menuBox.top) menu.scrollTop -= menuBox.top - optionBox.top;
+    else if (optionBox.bottom > menuBox.bottom) menu.scrollTop += optionBox.bottom - menuBox.bottom;
+  }
+  let scroller = select?.parentElement ?? option.parentElement;
+  while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY))
+    scroller = scroller.parentElement;
+  if (!scroller) return;
+  const view = scroller.getBoundingClientRect();
+  const optionBox = option.getBoundingClientRect();
+  const selectBox = select?.getBoundingClientRect();
+  let delta = 0;
+  if (optionBox.bottom > view.bottom) delta = optionBox.bottom - view.bottom;
+  if (optionBox.top - delta < view.top) delta = optionBox.top - view.top;
+  if (selectBox) {
+    if (selectBox.top - delta < view.top) delta = selectBox.top - view.top;
+    if (selectBox.bottom - delta > view.bottom) delta = selectBox.bottom - view.bottom;
+  }
+  if (delta !== 0) scroller.scrollTop += delta;
+}
+
+function SettingsSelect({
+  field,
+  id,
+  label,
+  valueLabel,
+  options,
+  current,
+  open,
+  disabled,
+  onToggle,
+  onChoose,
+  containerRef,
+}: {
+  field: SelectField;
+  id: string;
+  label: string;
+  valueLabel: string;
+  options: readonly SelectOption[];
+  current: string;
+  open: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  onChoose: (value: string) => void;
+  containerRef: RefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className="relative" ref={containerRef} data-settings-select={field}>
+      <button
+        type="button"
+        id={id}
+        data-settings-target={field}
+        aria-label={label}
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={onToggle}
+        className={`flex h-11 w-full items-center justify-between rounded-lg border border-line bg-ground px-3 text-left text-[14px] disabled:opacity-60 ${focusRing}`}
+      >
+        <span className="min-w-0 truncate">{valueLabel}</span>
+        <span aria-hidden="true" className="ml-2 shrink-0 text-muted">
+          ⌄
+        </span>
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={`${label}の選択肢`}
+          className="absolute z-10 mt-1 max-h-[min(38vh,190px)] w-full overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-[0_5px_16px_#141f471c]"
+        >
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="menuitemradio"
+              value={option.value}
+              aria-checked={current === option.value}
+              disabled={option.disabled === true}
+              onClick={() => onChoose(option.value)}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[14px] focus:bg-[#edf0ff] focus:outline-none disabled:opacity-50 ${
+                current === option.value ? "font-bold text-accent" : ""
+              }`}
+            >
+              <span aria-hidden="true" className="w-4 shrink-0 text-center">
+                {current === option.value ? "✓" : ""}
+              </span>
+              <span className="min-w-0">{option.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function modelCandidates(
@@ -148,23 +287,47 @@ function modelCandidates(
   return models?.models ?? [];
 }
 
-export function ConversationSettings({ store }: { store: ConversationStore }) {
+export function ConversationSettings({
+  store,
+  dialog,
+}: {
+  store: ConversationStore;
+  dialog?: SettingsDialogBridge;
+}) {
   const { data } = useSyncExternalStore(store.subscribe, store.snapshot);
+  if (!data) return null;
+  return <ConversationSettingsBody store={store} dialog={dialog} data={data} />;
+}
+
+function ConversationSettingsBody({
+  store,
+  dialog,
+  data,
+}: {
+  store: ConversationStore;
+  dialog?: SettingsDialogBridge;
+  data: Snapshot;
+}) {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const conversation = data?.conversation;
-  const revision = conversation?.agentRevision ?? 0;
+  const [menu, setMenu] = useState<{ field: SelectField; focused: string } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const agentContainer = useRef<HTMLDivElement>(null);
+  const providerContainer = useRef<HTMLDivElement>(null);
+  const modelContainer = useRef<HTMLDivElement>(null);
+  const conversation = data.conversation;
+  const revision = conversation.agentRevision ?? 0;
   const active = choice?.revision === revision ? choice : null;
-  const savedAgent = conversation?.agent ?? "claude";
-  const savedProvider = effectiveApiProvider(savedAgent, conversation?.apiProvider ?? null);
-  const savedModel = conversation?.modelOverride ?? null;
-  const editable = data !== undefined && !conversation?.agentSwitchBlocked;
+  const savedAgent = conversation.agent ?? "claude";
+  const savedProvider = effectiveApiProvider(savedAgent, conversation.apiProvider ?? null);
+  const savedModel = conversation.modelOverride ?? null;
+  const editable = !conversation.agentSwitchBlocked;
   const { data: project } = useSWR(
-    editable && conversation && savedAgent === "codex"
+    editable && savedAgent === "codex"
       ? (["conversation-project", conversation.projectId] as const)
       : null,
-    () => store.projectSettings(conversation!.projectId),
+    () => store.projectSettings(conversation.projectId),
     { shouldRetryOnError: false },
   );
   const projectProvider: ApiProvider =
@@ -185,7 +348,7 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     error: availabilityError,
     mutate: refreshAvailability,
   } = useSWR(
-    editable && conversation ? (["conversation-availability", conversation.id] as const) : null,
+    editable ? (["conversation-availability", conversation.id] as const) : null,
     () => store.models("claude"),
     { shouldRetryOnError: false },
   );
@@ -196,7 +359,7 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     error: modelsError,
     mutate: refreshModels,
   } = useSWR(
-    editable && conversation && (selectedAgent === "codex" || wantsModels)
+    editable && (selectedAgent === "codex" || wantsModels)
       ? ([
           "conversation-models",
           conversation.id,
@@ -207,7 +370,6 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     () => store.models(selectedAgent, selectedProvider ?? undefined),
     { shouldRetryOnError: false },
   );
-  if (!data || !conversation) return null;
   const { agentSwitchBlocked } = conversation;
   const currentProvider = selectedProvider ?? "default";
   const cloudModelsLoaded = models !== undefined && !modelsError;
@@ -305,8 +467,335 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
     if (model !== null) return model;
     return conversation.resolvedModel ?? defaultModelLabel(selectedAgent, selectedProvider);
   };
+
+  const selectFields: Record<SelectField, SelectFieldDef | null> = {
+    agent: agentSwitchBlocked
+      ? null
+      : {
+          id: "conversation-agent",
+          label: "エージェント",
+          value: selectedAgent,
+          valueLabel: agentNames[selectedAgent],
+          options: agentSchema.options.map((value) => ({ value, label: agentNames[value] })),
+          disabled: saving,
+        },
+    provider:
+      selectedAgent === "claude" && !agentSwitchBlocked
+        ? {
+            id: "conversation-provider",
+            label: "API プロバイダー",
+            value: currentProvider,
+            valueLabel: providerName("claude", currentProvider),
+            options: [
+              { value: "default", label: providerName("claude", "default") },
+              ...(["ollama-cloud", "fireworks"] as const).map((id) => ({
+                value: id,
+                label: providerName("claude", id),
+                disabled: !cloudAvailable(availability?.apiProviders, id) && savedProvider !== id,
+              })),
+            ],
+            disabled: saving || (availabilityFailed && switchingToCloud),
+          }
+        : null,
+    model:
+      selectedAgent === "claude" && !agentSwitchBlocked
+        ? {
+            id: "conversation-model",
+            label: "モデル",
+            value: effectiveModel,
+            valueLabel:
+              effectiveModel === inheritModel
+                ? inheritLabel
+                : (modelOptions.find((option) => option.value === effectiveModel)?.label ??
+                  effectiveModel),
+            options: [
+              { value: inheritModel, label: inheritLabel },
+              ...modelOptions.map((option) => ({
+                value: option.value,
+                label: option.label,
+                disabled: "disabled" in option && option.disabled === true,
+              })),
+            ],
+            disabled: saving,
+          }
+        : null,
+  };
+  const containerFor = (field: SelectField): RefObject<HTMLDivElement | null> =>
+    field === "agent" ? agentContainer : field === "provider" ? providerContainer : modelContainer;
+  const dialogElement = () => rootRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null;
+  const targetElement = (target: SettingsTarget) =>
+    dialogElement()?.querySelector<HTMLElement>(`[data-settings-target="${target}"]`) ?? null;
+  const isEnabled = (element: HTMLElement | null): element is HTMLElement =>
+    element !== null && !(element as HTMLButtonElement).disabled;
+  const enabledTargets = (order: readonly SettingsTarget[]) =>
+    order.flatMap((id) => {
+      const element = targetElement(id);
+      return isEnabled(element) ? [{ id, element }] : [];
+    });
+  const focusElement = (element: HTMLElement | null) => {
+    if (!element) return;
+    element.focus();
+    element.scrollIntoView?.({ block: "nearest" });
+  };
+  const activeTarget = (): SettingsTarget | null => {
+    const activeElement = document.activeElement;
+    for (const id of targetOrderTab) {
+      const element = targetElement(id);
+      if (element && element === activeElement) return id;
+    }
+    return null;
+  };
+  const openMenu = (field: SelectField) => {
+    const def = selectFields[field];
+    if (!def || def.disabled) return;
+    const enabled = def.options.filter((option) => !option.disabled);
+    if (!enabled.length) return;
+    const focused = enabled.some((option) => option.value === def.value)
+      ? def.value
+      : enabled[0]!.value;
+    setMenu({ field, focused });
+  };
+  const toggleMenu = (field: SelectField) => {
+    if (menu?.field === field) setMenu(null);
+    else openMenu(field);
+  };
+  const applySelection = (field: SelectField, value: string) => {
+    setError(null);
+    if (field === "agent") {
+      const agent = agentSchema.parse(value);
+      if (agent === selectedAgent) return;
+      if (agent === savedAgent) {
+        setChoice(null);
+        return;
+      }
+      const fromCodexToClaude = agent === "claude" && savedAgent === "codex";
+      setChoice({
+        agent,
+        apiProvider:
+          agent === "claude"
+            ? fromCodexToClaude && project === undefined
+              ? "default"
+              : fromCodexToClaude
+                ? projectProvider
+                : "default"
+            : null,
+        modelOverride: null,
+        revision,
+        ...(fromCodexToClaude && project === undefined ? { projectDefaults: true } : {}),
+      });
+      return;
+    }
+    if (field === "provider") {
+      const provider = apiProviderSchema.parse(value);
+      if (provider === currentProvider) return;
+      changeProvider(provider);
+      return;
+    }
+    if (value === effectiveModel) return;
+    setChoice({
+      agent: selectedAgent,
+      apiProvider: currentProvider,
+      modelOverride: value === inheritModel ? null : value,
+      revision,
+    });
+  };
+  const choose = (field: SelectField, value: string) => {
+    setMenu(null);
+    applySelection(field, value);
+    focusElement(targetElement(field));
+  };
+  const closeMenuFocusSelect = (field: SelectField) => {
+    setMenu(null);
+    focusElement(targetElement(field));
+  };
+  const moveCandidate = (field: SelectField, step: number) => {
+    const def = selectFields[field];
+    if (!def || !menu) return;
+    const enabled = def.options.filter((option) => !option.disabled);
+    if (!enabled.length) return;
+    const index = enabled.findIndex((option) => option.value === menu.focused);
+    const next =
+      index < 0
+        ? step > 0
+          ? 0
+          : enabled.length - 1
+        : Math.max(0, Math.min(enabled.length - 1, index + step));
+    if (enabled[next]!.value !== menu.focused) setMenu({ field, focused: enabled[next]!.value });
+  };
+  const chooseFocused = (field: SelectField) => {
+    const def = selectFields[field];
+    if (!def || !menu) return;
+    const option = def.options.find((item) => item.value === menu.focused && !item.disabled);
+    if (!option) return;
+    setMenu(null);
+    applySelection(field, option.value);
+    focusElement(targetElement(field));
+  };
+  const moveJk = (from: SettingsTarget | null, step: number) => {
+    const targets = enabledTargets(targetOrderJk);
+    if (!targets.length) return;
+    if (from === null || from === "close") {
+      focusElement((step > 0 ? targets[0] : targets[targets.length - 1])!.element);
+      return;
+    }
+    const index = targets.findIndex((target) => target.id === from);
+    if (index < 0) {
+      focusElement((step > 0 ? targets[0] : targets[targets.length - 1])!.element);
+      return;
+    }
+    const next = Math.max(0, Math.min(targets.length - 1, index + step));
+    focusElement(targets[next]!.element);
+  };
+  const moveTab = (from: SettingsTarget | null, step: number) => {
+    const targets = enabledTargets(targetOrderTab);
+    if (!targets.length) return;
+    const index = from === null ? -1 : targets.findIndex((target) => target.id === from);
+    if (index < 0) {
+      focusElement((step > 0 ? targets[0] : targets[targets.length - 1])!.element);
+      return;
+    }
+    const next = (index + step + targets.length) % targets.length;
+    focusElement(targets[next]!.element);
+  };
+  const activateTarget = (target: SettingsTarget) => {
+    if (target === "close") {
+      dialog?.onClose();
+      return;
+    }
+    if (target === "change-title" || target === "switch") {
+      targetElement(target)?.click();
+      return;
+    }
+    if (target === "agent" || target === "provider" || target === "model") openMenu(target);
+  };
+  function handleKey(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    const key = eventKey(event);
+    if (key === null) return;
+    const activeElement = document.activeElement;
+    if (menu) {
+      if (key === "j" || key === "<Down>" || key === "k" || key === "<Up>") {
+        event.preventDefault();
+        moveCandidate(menu.field, key === "j" || key === "<Down>" ? 1 : -1);
+        return;
+      }
+      if (key === "<CR>") {
+        event.preventDefault();
+        chooseFocused(menu.field);
+        return;
+      }
+      if (key === "<Esc>") {
+        event.preventDefault();
+        closeMenuFocusSelect(menu.field);
+        return;
+      }
+      if (key === "<Tab>" || key === "<S-Tab>") {
+        event.preventDefault();
+        const field = menu.field;
+        setMenu(null);
+        moveTab(field, key === "<Tab>" ? 1 : -1);
+        return;
+      }
+      event.preventDefault();
+      return;
+    }
+    const titleElement = targetElement("title");
+    if (titleElement && activeElement === titleElement) {
+      if (key === "<Esc>") {
+        event.preventDefault();
+        dialog?.onClose();
+        return;
+      }
+      if (key === "<Tab>" || key === "<S-Tab>") {
+        event.preventDefault();
+        moveTab("title", key === "<Tab>" ? 1 : -1);
+        return;
+      }
+      return;
+    }
+    const active = activeTarget();
+    if (key === "j" || key === "<Down>" || key === "k" || key === "<Up>") {
+      event.preventDefault();
+      moveJk(active, key === "j" || key === "<Down>" ? 1 : -1);
+      return;
+    }
+    if (key === "<CR>") {
+      event.preventDefault();
+      if (active !== null && active !== "title") activateTarget(active);
+      return;
+    }
+    if (key === "<Esc>") {
+      event.preventDefault();
+      dialog?.onClose();
+      return;
+    }
+    if (key === "<Tab>" || key === "<S-Tab>") {
+      event.preventDefault();
+      moveTab(active, key === "<Tab>" ? 1 : -1);
+      return;
+    }
+    event.preventDefault();
+  }
+  const dismissOutside = (target: EventTarget | null) => {
+    setMenu((current) => {
+      if (!current) return current;
+      const container = containerFor(current.field).current;
+      if (target instanceof Node && container?.contains(target)) return current;
+      return null;
+    });
+  };
+  useLayoutEffect(() => {
+    if (!dialog) return;
+    dialog.keyHandler.current = handleKey;
+    dialog.dismissOutside.current = dismissOutside;
+    return () => {
+      dialog.keyHandler.current = null;
+      dialog.dismissOutside.current = null;
+    };
+  });
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const def = selectFields[menu.field];
+    if (!def || def.disabled) {
+      setMenu(null);
+      if (
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.getAttribute("role") === "menuitemradio"
+      )
+        document.activeElement.blur();
+      return;
+    }
+    const enabled = def.options.filter((option) => !option.disabled);
+    if (!enabled.length) {
+      setMenu(null);
+      focusElement(targetElement(menu.field));
+      return;
+    }
+    if (!enabled.some((option) => option.value === menu.focused)) {
+      const next = enabled.find((option) => option.value === def.value) ?? enabled[0]!;
+      setMenu({ field: menu.field, focused: next.value });
+      return;
+    }
+    const container = containerFor(menu.field).current;
+    const option = Array.from(
+      container?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [],
+    ).find((element) => element.value === menu.focused && !element.disabled);
+    if (!option) return;
+    if (document.activeElement !== option) {
+      option.focus();
+      ensureMenuVisible(option, targetElement(menu.field));
+    }
+  });
+
+  const agentField = selectFields.agent;
+  const providerField = selectFields.provider;
+  const modelField = selectFields.model;
   return (
-    <div className="flex flex-col text-sm">
+    <div
+      className="flex flex-col text-sm"
+      ref={rootRef}
+      onClickCapture={dialog ? undefined : (event) => dismissOutside(event.target)}
+    >
       <ConversationTitleField store={store} saved={conversation.title} />
       <form
         className="mx-auto w-full max-w-[32rem] px-4 py-4 text-sm"
@@ -321,77 +810,44 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
             <label htmlFor="conversation-agent" className="mb-1 block text-[13px] font-bold">
               エージェント
             </label>
-            {agentSwitchBlocked ? (
+            {agentField ? (
+              <SettingsSelect
+                field="agent"
+                id={agentField.id}
+                label={agentField.label}
+                valueLabel={agentField.valueLabel}
+                options={agentField.options}
+                current={agentField.value}
+                open={menu?.field === "agent"}
+                disabled={agentField.disabled}
+                onToggle={() => toggleMenu("agent")}
+                onChoose={(value) => choose("agent", value)}
+                containerRef={agentContainer}
+              />
+            ) : (
               <span id="conversation-agent" className="min-h-11 py-2 text-[14px]">
                 {agentNames[selectedAgent]}
               </span>
-            ) : (
-              <select
-                id="conversation-agent"
-                className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[14px] disabled:opacity-60"
-                value={selectedAgent}
-                disabled={saving}
-                onChange={(event) => {
-                  setError(null);
-                  const agent = agentSchema.parse(event.currentTarget.value);
-                  if (agent === savedAgent) {
-                    setChoice(null);
-                    return;
-                  }
-                  const fromCodexToClaude = agent === "claude" && savedAgent === "codex";
-                  setChoice({
-                    agent,
-                    apiProvider:
-                      agent === "claude"
-                        ? fromCodexToClaude && project === undefined
-                          ? "default"
-                          : fromCodexToClaude
-                            ? projectProvider
-                            : "default"
-                        : null,
-                    modelOverride: null,
-                    revision,
-                    ...(fromCodexToClaude && project === undefined
-                      ? { projectDefaults: true }
-                      : {}),
-                  });
-                }}
-              >
-                {agentSchema.options.map((value) => (
-                  <option key={value} value={value}>
-                    {agentNames[value]}
-                  </option>
-                ))}
-              </select>
             )}
           </div>
           <div>
             <label htmlFor="conversation-provider" className="mb-1 block text-[13px] font-bold">
               API プロバイダー
             </label>
-            {selectedAgent === "claude" && !agentSwitchBlocked ? (
-              <select
-                id="conversation-provider"
-                className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[14px] disabled:opacity-60"
-                value={currentProvider}
-                disabled={saving || (availabilityFailed && switchingToCloud)}
-                onChange={(event) => {
-                  changeProvider(apiProviderSchema.parse(event.currentTarget.value));
-                }}
-              >
-                <option value="default">{providerName("claude", "default")}</option>
-                {(["ollama-cloud", "fireworks"] as const).map((id) => (
-                  <option
-                    key={id}
-                    value={id}
-                    disabled={
-                      !cloudAvailable(availability?.apiProviders, id) && savedProvider !== id
-                    }
-                  >
-                    {providerName("claude", id)}
-                  </option>
-                ))}
-              </select>
+            {providerField ? (
+              <SettingsSelect
+                field="provider"
+                id={providerField.id}
+                label={providerField.label}
+                valueLabel={providerField.valueLabel}
+                options={providerField.options}
+                current={providerField.value}
+                open={menu?.field === "provider"}
+                disabled={providerField.disabled}
+                onToggle={() => toggleMenu("provider")}
+                onChoose={(value) => choose("provider", value)}
+                containerRef={providerContainer}
+              />
             ) : (
               <span id="conversation-provider" className="min-h-11 py-2 text-[14px]">
                 {providerName(selectedAgent, selectedProvider)}
@@ -410,48 +866,27 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
               <label htmlFor="conversation-model" className="mb-1 block text-[13px] font-bold">
                 モデル
               </label>
-              {agentSwitchBlocked ? (
+              {modelField ? (
+                <SettingsSelect
+                  field="model"
+                  id={modelField.id}
+                  label={modelField.label}
+                  valueLabel={modelField.valueLabel}
+                  options={modelField.options}
+                  current={modelField.value}
+                  open={menu?.field === "model"}
+                  disabled={modelField.disabled}
+                  onToggle={() => toggleMenu("model")}
+                  onChoose={(value) => choose("model", value)}
+                  containerRef={modelContainer}
+                />
+              ) : (
                 <span
                   id="conversation-model"
                   className="min-h-11 py-2 text-[14px] [overflow-wrap:anywhere]"
                 >
                   {modelLabel(selectedModel)}
                 </span>
-              ) : (
-                <select
-                  id="conversation-model"
-                  className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[14px] disabled:opacity-60"
-                  value={effectiveModel}
-                  disabled={
-                    saving || (wantsModels && modelsError !== undefined && switchingToCloud)
-                  }
-                  onChange={(event) => {
-                    setError(null);
-                    const value = event.currentTarget.value;
-                    setChoice({
-                      agent: selectedAgent,
-                      apiProvider: currentProvider,
-                      modelOverride: value === inheritModel ? null : value,
-                      revision,
-                    });
-                  }}
-                >
-                  {defaultModelNeedsChoice ? (
-                    <option value="" disabled>
-                      モデルを選んでください
-                    </option>
-                  ) : null}
-                  <option value={inheritModel}>{inheritLabel}</option>
-                  {modelOptions.map((option) => (
-                    <option
-                      key={option.value}
-                      value={option.value}
-                      disabled={"disabled" in option && option.disabled === true}
-                    >
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
               )}
               {selectedModel !== null && selectedModel.length > 20 && !agentSwitchBlocked ? (
                 <p className="mt-1 text-[12px] leading-5 text-muted [overflow-wrap:anywhere]">
@@ -509,8 +944,9 @@ export function ConversationSettings({ store }: { store: ConversationStore }) {
             ) : null}
             <button
               type="submit"
+              data-settings-target="switch"
               disabled={disabled}
-              className="mt-4 h-11 w-full rounded-md bg-accent text-[14px] font-bold text-surface disabled:cursor-default disabled:bg-raised disabled:text-muted"
+              className={`mt-4 h-11 w-full rounded-md bg-accent text-[14px] font-bold text-surface disabled:cursor-default disabled:bg-raised disabled:text-muted ${focusRing}`}
             >
               {saving ? "切り替え中…" : "切り替える"}
             </button>
@@ -571,6 +1007,7 @@ function ConversationTitleField({ store, saved }: { store: ConversationStore; sa
           data-1p-ignore=""
           ref={input}
           id="conversation-title"
+          data-settings-target="title"
           value={field.text}
           readOnly={field.kind === "saving"}
           aria-describedby={notice ? "conversation-title-notice" : undefined}
@@ -579,8 +1016,9 @@ function ConversationTitleField({ store, saved }: { store: ConversationStore; sa
         />
         <button
           type="submit"
+          data-settings-target="change-title"
           disabled={!submittable}
-          className="h-11 shrink-0 rounded-md border border-line bg-surface px-4 text-[14px] font-bold text-accent disabled:cursor-default disabled:border-transparent disabled:bg-raised disabled:text-muted"
+          className={`h-11 shrink-0 rounded-md border border-line bg-surface px-4 text-[14px] font-bold text-accent disabled:cursor-default disabled:border-transparent disabled:bg-raised disabled:text-muted ${focusRing}`}
         >
           変える
         </button>

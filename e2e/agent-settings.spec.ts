@@ -306,12 +306,20 @@ test("（US-095）PC の設定で利用量を見ると、同じ会話で変え�
     await expect(page.getByText(reply, { exact: true })).toHaveCount(replies[reply]!);
   };
   await send("使用量を測る デフォルト", "デフォルトで動きました。", true);
+  const choose = async (field: string, option: string) => {
+    const dialog = page.getByRole("dialog", { name: "会話の設定" });
+    await dialog.getByRole("button", { name: field }).click();
+    await dialog
+      .getByRole("menu", { name: `${field}の選択肢` })
+      .getByRole("menuitemradio", { name: option, exact: true })
+      .click();
+  };
   const switchTo = async (provider: string, model?: string) => {
     await page.keyboard.press("Space");
     await page.keyboard.press(",");
     const dialog = page.getByRole("dialog", { name: "会話の設定" });
-    await dialog.getByRole("combobox", { name: "API プロバイダー" }).selectOption(provider);
-    if (model) await dialog.getByRole("combobox", { name: "モデル" }).selectOption(model);
+    await choose("API プロバイダー", provider);
+    if (model) await choose("モデル", model);
     const switched = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/api/conversations/${conversation.id}/agent` &&
@@ -321,9 +329,9 @@ test("（US-095）PC の設定で利用量を見ると、同じ会話で変え�
     expect((await switched).ok()).toBe(true);
     await dialog.getByRole("button", { name: "閉じる" }).click();
   };
-  await switchTo("ollama-cloud");
+  await switchTo("Ollama Cloud");
   await send("使用量を測る クラウド", "クラウドで動きました。");
-  await switchTo("ollama-cloud", "qwen3:cloud");
+  await switchTo("Ollama Cloud", "qwen3:cloud");
   await send("使用量を測る クラウド", "クラウドで動きました。");
 
   await page.goto("/settings?project=e2e-shop-api");
