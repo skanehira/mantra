@@ -13,6 +13,7 @@ const now = at(15, 0);
 function command(extra: Partial<Command> = {}): Command {
   return {
     id: "c1",
+    description: "テストの監視",
     command: "vp run test -- --watch",
     status: "running",
     startedAt: at(14, 12),
@@ -24,20 +25,30 @@ function command(extra: Partial<Command> = {}): Command {
 const display: CommandOutputDisplay = { loading: false, error: null, data: null };
 
 describe("コマンドの一覧の行", () => {
-  it("状態・コマンドの 1 行目・開始時刻を並べ、長い文は 1 行目のまま検索に使う", () => {
+  it("状態・表示名・開始時刻を並べ、説明が無ければ実際のコマンドの 1 行目、どちらも無ければ (コマンドなし) を出す", () => {
     const commands = [
       command({
-        id: "new",
+        id: "described",
+        description: "テストの監視",
         command: "\n  vp run test -- --watch  \n二行目",
         status: "running",
         startedAt: at(14, 12),
+        startSeq: 4,
+      }),
+      command({
+        id: "unlabeled",
+        description: "",
+        command: "\n  vp run test -- --watch  \n二行目",
+        status: "failed",
+        startedAt: at(13, 5),
         startSeq: 3,
       }),
       command({
-        id: "old",
-        command: "echo old",
-        status: "failed",
-        startedAt: at(13, 5),
+        id: "empty",
+        description: "",
+        command: null,
+        status: "unknown",
+        startedAt: at(12, 0),
         startSeq: 2,
       }),
     ];
@@ -49,8 +60,9 @@ describe("コマンドの一覧の行", () => {
     );
 
     expect(lines.map(({ kind, id, text, open }) => [kind, id, text, typeof open])).toEqual([
-      ["row", "command:new", "実行中  vp run test -- --watch  14:12", "function"],
-      ["row", "command:old", "失敗  echo old  13:05", "function"],
+      ["row", "command:described", "実行中  テストの監視  14:12", "function"],
+      ["row", "command:unlabeled", "失敗  vp run test -- --watch  13:05", "function"],
+      ["row", "command:empty", "不明  (コマンドなし)  12:00", "function"],
     ]);
   });
 
@@ -87,7 +99,7 @@ describe("コマンドの一覧の行", () => {
         () => {},
         () => null,
       )[0]!.text,
-    ).toBe("実行中  vp run test -- --watch  11/30 09:07");
+    ).toBe("実行中  テストの監視  11/30 09:07");
   });
 
   it("端にある操作の案内は、実行中か反応なしのときだけ止める操作を並べ、割り当ての無い語は省く", () => {
@@ -128,6 +140,26 @@ describe("コマンドの詳細の行", () => {
     expect(commandElapsed(completed, now)).toBe("33分");
     expect(commandElapsed(unknown, now)).toBe("—");
     expect(commandElapsed(command({ status: "unresponsive" }), now)).toBe("48分");
+  });
+
+  it("「コマンド」の節には実際のコマンドの全文を改行ごとに出し、実際のコマンドが分からなければ説明、どちらも無ければ (コマンドなし) を出す", () => {
+    const section = (value: Command) => {
+      const texts = commandWindowLines(value, { now, output: display }).map(({ text }) => text);
+      return texts.slice(texts.indexOf("コマンド") + 1, texts.indexOf("出力"));
+    };
+
+    expect(
+      section(
+        command({
+          description: "テストの監視",
+          command: "vp run test -- --watch\n二行目のコマンド",
+        }),
+      ),
+    ).toEqual(["vp run test -- --watch", "二行目のコマンド"]);
+    expect(section(command({ description: "テストの監視", command: null }))).toEqual([
+      "テストの監視",
+    ]);
+    expect(section(command({ description: "", command: null }))).toEqual(["(コマンドなし)"]);
   });
 
   it("最初の読み取りが終わるまでは読み込み中と出し、失敗したら API のメッセージを出し、前に読めた出力を下に残す", () => {

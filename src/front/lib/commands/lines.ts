@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { formatStageElapsed } from "../../../shared/activity/stage";
 import {
-  commandFirstLine,
+  commandDetailText,
+  commandDisplayName,
   type Command,
   type CommandStatus,
 } from "../../../shared/conversation/commands";
@@ -48,7 +49,7 @@ export function commandListLines(
     ];
   return commands.map((command) => {
     const { word, tone } = commandStatus[command.status];
-    const name = commandFirstLine(command.command);
+    const name = commandDisplayName(command);
     const time = startTime(command.startedAt, now);
     const nameAt = word.length + 2;
     const timeAt = nameAt + name.length + 2;
@@ -159,7 +160,8 @@ export function commandWindowLines(
       action: "command.stop",
     });
   lines.push({ kind: "heading", text: "コマンド" });
-  for (const line of command.command.split(/\r\n?|\n/)) lines.push({ kind: "code", text: line });
+  for (const line of commandDetailText(command).split(/\r\n?|\n/))
+    lines.push({ kind: "code", text: line });
   lines.push({ kind: "heading", text: "出力" });
   lines.push(...commandOutputLines(command, output));
   return lines;

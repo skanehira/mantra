@@ -2084,7 +2084,7 @@ it.each([
   {
     name: "コマンドの表示",
     view: { view: "command", target: "c1/task1", parent: "c1" },
-    region: "コマンド: vp test --run",
+    region: "コマンド: テスト",
   },
   {
     name: "ファイルツリー",
@@ -2141,12 +2141,12 @@ it.each([
     name: "コマンドの一覧",
     view: { view: "commands", target: "c1", parent: "c1" },
     region: "コマンド: 会話 c1",
-    text: "vp test --run",
+    text: "テスト",
   },
   {
     name: "コマンドの表示",
     view: { view: "command", target: "c1/task1", parent: "c1" },
-    region: "コマンド: vp test --run",
+    region: "コマンド: テスト",
     text: "vp test --run",
   },
   {
@@ -2444,7 +2444,7 @@ it.each([
     name: "コマンドの一覧",
     view: { view: "commands", target: "c1", parent: "c1" },
     region: "コマンド: 会話 c1",
-    text: "vp test --run",
+    text: "テスト",
   },
   {
     name: "ファイルツリー",

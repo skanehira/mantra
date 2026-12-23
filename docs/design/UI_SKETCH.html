@@ -1637,7 +1637,7 @@ const SUBAGENT_VIEW = [
 const seg = (...parts) => { let at = 0; const spans = []; for (const [text, style] of parts) { if (style) spans.push([at, at + text.length, style]); at += text.length; } return { t: parts.map(([text]) => text).join(""), spans }; };
 const ANSI = { green: "color:#176b43", red: "color:#a51f40", yellow: "color:#7d5200", blue: "color:#3f4ad0", cyan: "color:#0b657e", cyanBright: "color:#0b697f", magenta: "color:#8b1f8a", white: "color:#5c6474", whiteBright: "color:#374151", dim: "color:#5c6474", bold: "font-weight:700" };
 const COMMANDS = [
-  { id: "c1", st: "実行中", cmd: "vp run test -- --watch", at: "14:12", elapsed: "1分", out: [
+  { id: "c1", st: "実行中", desc: "テストの監視", cmd: "vp run test -- --watch", at: "14:12", elapsed: "1分", out: [
     seg(["  ✓ ", ANSI.green], ["src/order/stock.test.ts", ANSI.green], [" (12 tests) ", ANSI.cyan], ["48ms", ANSI.dim]),
     seg(["  ✓ ", ANSI.green], ["src/order/confirm.test.ts", ANSI.green], [" (8 tests) ", ANSI.cyan], ["132ms", ANSI.dim]),
     "",
@@ -1646,28 +1646,28 @@ const COMMANDS = [
     "",
     seg(["  ✓ ", ANSI.green], ["src/order/reserve.test.ts", ANSI.green], [" (5 tests) ", ANSI.cyan], ["61ms", ANSI.dim]),
   ] },
-  { id: "c2", st: "実行中", cmd: "pnpm dev --port 4173", at: "14:10", elapsed: "3分", out: [
+  { id: "c2", st: "実行中", desc: "開発サーバーを起動", cmd: "pnpm dev --port 4173", at: "14:10", elapsed: "3分", out: [
     seg(["VITE ", ANSI.cyanBright + ";" + ANSI.bold], ["v7.1.2", ANSI.green], ["  ready in 412 ms", ANSI.dim]),
     "",
     seg(["  ➜  Local:   ", ANSI.magenta], ["http://localhost:4173/", ANSI.cyan]),
     seg(["  ➜  press ", ANSI.dim], ["h + enter", ANSI.yellow], [" to show help", ANSI.dim]),
   ] },
-  { id: "c3", st: "止まった", cmd: "vp run e2e --project=chromium", at: "14:05", elapsed: "1分未満", out: [
+  { id: "c3", st: "止まった", desc: "E2E の実行", cmd: "vp run e2e --project=chromium", at: "14:05", elapsed: "1分未満", out: [
     seg(["Running 6 tests using 1 worker", ANSI.dim]),
     "",
     seg(["  ✓ 1 ", ANSI.green], ["e2e/inbox.spec.ts:12:3", ANSI.cyan], [" › 一覧を開く ", ANSI.whiteBright], ["(1.2s)", ANSI.dim]),
     "",
   ] },
-  { id: "c4", st: "失敗", cmd: "vp run build", at: "13:58", elapsed: "1分未満", out: [
+  { id: "c4", st: "失敗", desc: "ビルド", cmd: "vp run build", at: "13:58", elapsed: "1分未満", out: [
     seg(["src/order/confirm.ts(24,7): ", ANSI.white], ["error TS2322: ", ANSI.red], ["Type 'string' is not assignable to type 'number'.", ANSI.red]),
     "",
     seg(["error: Command failed with exit code 1.", ANSI.red]),
   ] },
-  { id: "c5", st: "完了", cmd: "rg -n \"retry\" src/order", at: "13:55", elapsed: "1分未満", out: [
+  { id: "c5", st: "完了", desc: "retry を検索", cmd: "rg -n \"retry\" src/order", at: "13:55", elapsed: "1分未満", out: [
     seg(["src/order/confirm.ts", ANSI.magenta], [":18:", ANSI.green], ["  const retry = options.retry ?? 0;", ""]),
     seg(["src/order/stock.ts", ANSI.magenta], [":7:", ANSI.green], ["export const retryLimit = 3;", ""]),
   ] },
-  { id: "c6", st: "反応なし", cmd: "vp run typecheck --watch", at: "12:48", elapsed: "1時間25分", out: [
+  { id: "c6", st: "反応なし", desc: "型検査の監視", cmd: "vp run typecheck --watch", at: "12:48", elapsed: "1時間25分", out: [
     "tsc -w --noEmit",
     "Found 0 errors. Watching for file changes.",
   ] },
@@ -1724,7 +1724,7 @@ function CommandRow({ command: x }) {
         <circle cx="8" cy="8" r="6" opacity={tone === "doing" ? .25 : 1} /><path d={path} />
       </svg>{x.st}
     </span>
-    <span className="cmd-name truncate">{x.cmd}</span>
+    <span className="cmd-name truncate">{x.desc ?? x.cmd}</span>
     <time><span className="cmd-label">開始 </span>{x.at}</time>
   </div>;
 }
@@ -4814,7 +4814,7 @@ function PC() {
         { k: "sep", t: "依頼" }, { k: "text", t: agent.d },
         { k: "note", t: agent.st === "動作中" ? "動作中…" : "（スケッチでは作業と報告を省略しています）" },
       ]
-    : right === "commands" ? [...COMMANDS.map((x) => ({ k: "item", cls: "cmd-row", node: <CommandRow command={x} />, t: `${x.st}  ${x.cmd}  ${x.at}`, cmd: x.id })), { k: "note", t: "Enter 開く · x 止める" }]
+    : right === "commands" ? [...COMMANDS.map((x) => ({ k: "item", cls: "cmd-row", node: <CommandRow command={x} />, t: `${x.st}  ${x.desc ?? x.cmd}  ${x.at}`, cmd: x.id })), { k: "note", t: "Enter 開く · x 止める" }]
     : right === "command" ? commandDetailLines(command)
     : right === "timeline" || right === "task"
     ? [...(timelineErrorRow ? [timelineErrorRow] : []),
@@ -5505,7 +5505,7 @@ function PC() {
           </span> : right === "commands" ? <span className="sa-title">
             <span className="whitespace-nowrap">コマンド</span><small className="justify-self-start">{COMMANDS.length}件</small>
             <span className="sa-subject truncate">{dest || "送り先なし"}</span>
-          </span> : null} title={right === "stock" || right === "thread" || right === "subagents" || right === "commands" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : right === "command" ? `${RIGHT.command}: ${command.cmd}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "commands" ? "commands:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
+          </span> : null} title={right === "stock" || right === "thread" || right === "subagents" || right === "commands" ? `${RIGHT[right]}: ${dest || "送り先なし"}` : right === "subagent" ? `${RIGHT.subagent}: ${agent.d}` : right === "command" ? `${RIGHT.command}: ${command.desc ?? command.cmd}` : RIGHT[right]} focused={focus === "right"} handle={<WidthHandle setWidth={setRightW} tree={treeOpen ? RIGHT_W.tree : 0} />} change={right === "subagents" ? "subagents:幅に応じた一覧" : right === "commands" ? "commands:幅に応じた一覧" : right === "messages" ? "0:メッセージの一覧" : undefined}
             sub={right === "subagents" ? <div className="sa-grid sa-head"><span>状態</span><span>作業内容</span><span className="text-right">ツール</span><span className="text-right">開始時刻</span><span className="text-right" data-sketch-change="505:作業時間の列">作業時間</span></div> : right === "commands" ? <div className="cmd-grid cmd-head"><span>状態</span><span>コマンド</span><span className="text-right">開始時刻</span></div> : right === "worktree" ? <ColHead kind="wt" side="right" /> : null} right={<span className="flex items-center shrink-0 text-[12px] font-normal">{(rstack.length > 0 || right === "task") && <button tabIndex={-1} onClick={backRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">Ctrl+h</span><span className="text-muted ml-1">戻る</span></button>}<button tabIndex={-1} onClick={closeRight} className="rounded px-1.5 py-0.5 hover:bg-raised"><span className="font-mono text-ink">q</span><span className="text-muted ml-1">閉じる</span></button></span>}>
             <Boundary scope="ウィンドウ">{right === "thread" ? <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto bg-surface"><ThreadList items={threadsHere.length ? TH_DEMO : []} /></div> : right === "subagent" || right === "command"
               ? <Buffer key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} {...bufProps("right")} />

@@ -52,7 +52,7 @@ const interrupt: ConversationEvent = {
 };
 
 describe("実行中のコマンドの一覧の組み立て", () => {
-  it("親の無いコマンドだけを新しい順に並べ、最初の記録の開始時刻とコマンドの文を使う", () => {
+  it("親の無いコマンドだけを新しい順に並べ、最初の記録の開始時刻と説明と実際のコマンドを使う", () => {
     const events = log(
       bashTool("first", "echo first"),
       tasks(task("first", { tool_use_id: "first", started_at: 3_000 })),
@@ -79,7 +79,8 @@ describe("実行中のコマンドの一覧の組み立て", () => {
     expect(collectCommands(events)).toEqual([
       {
         id: "newer",
-        command: "見出しだけのコマンド",
+        description: "見出しだけのコマンド",
+        command: null,
         status: "running",
         startedAt: 3_000,
         startSeq: 3,
@@ -87,6 +88,7 @@ describe("実行中のコマンドの一覧の組み立て", () => {
       },
       {
         id: "first",
+        description: "バックグラウンドのテスト",
         command: "echo first",
         status: "running",
         startedAt: 3_000,
@@ -96,10 +98,11 @@ describe("実行中のコマンドの一覧の組み立て", () => {
     ]);
   });
 
-  it("コマンドの文は最後に tool_use_id がある記録の Bash の入力を使い、無いか空なら説明を使い、説明も空なら (コマンドなし) とする", () => {
+  it("実際のコマンドは最後に tool_use_id がある記録の Bash の入力から探し、無いか見つからなければ説明だけを使う", () => {
     const events = log(
       bashTool("old", "echo old"),
       bashTool("new", "echo new"),
+      bashTool("kept", "echo kept"),
       {
         type: "tool_use",
         payload: {
@@ -109,16 +112,82 @@ describe("実行中のコマンドの一覧の組み立て", () => {
           parent_tool_use_id: null,
         },
       },
+      {
+        type: "tool_use",
+        payload: {
+          tool_use_id: "blank",
+          name: "Bash",
+          input: { command: "  \n" },
+          parent_tool_use_id: null,
+        },
+      },
       tasks(task("t", { tool_use_id: "old", description: "説明" })),
       tasks(task("t", { tool_use_id: "new", description: "説明" })),
+      tasks(task("kept", { tool_use_id: "kept", description: "保持" })),
+      tasks(task("kept", { tool_use_id: null, description: "保持" })),
       tasks(task("empty", { tool_use_id: "missing", description: "説明" })),
       tasks(task("none", { tool_use_id: "not-bash", description: "" })),
+      tasks(task("blank", { tool_use_id: "blank", description: "空白のコマンド" })),
     );
 
-    expect(collectCommands(events).map((command) => [command.id, command.command])).toEqual([
-      ["none", "(コマンドなし)"],
-      ["empty", "説明"],
-      ["t", "echo new"],
+    expect(
+      collectCommands(events).map(({ id, description, command }) => [id, description, command]),
+    ).toEqual([
+      ["blank", "空白のコマンド", null],
+      ["none", "", null],
+      ["empty", "説明", null],
+      ["kept", "保持", "echo kept"],
+      ["t", "説明", "echo new"],
+    ]);
+  });
+
+  it("保存された会話では、同じ説明で親の無い Bash の実行が 1 つだけ前にあれば実際のコマンドを使い、2 つ以上か説明が空なら使わない", () => {
+    const describedBash = (
+      id: string,
+      command: string,
+      description: string,
+      options: { parent?: string | null; name?: string } = {},
+    ): ConversationEvent => ({
+      type: "tool_use",
+      payload: {
+        tool_use_id: id,
+        name: options.name ?? "Bash",
+        input: { command, description },
+        parent_tool_use_id: options.parent ?? null,
+      },
+    });
+    const events = log(
+      describedBash("missing-id", "echo fallback", "見つからない ID"),
+      describedBash("dup-1", "echo dup1", "重複"),
+      describedBash("dup-2", "echo dup2", "重複"),
+      describedBash("nested", "echo nested", "子", { parent: "parent" }),
+      describedBash("blank", "   ", "空白"),
+      describedBash("empty-desc", "echo no description", ""),
+      describedBash("wrong", "echo wrong", "違う説明"),
+      describedBash("other-tool", "echo read", "別のツール", { name: "Read" }),
+      tasks(task("missing-id", { tool_use_id: "missing", description: "古い説明" })),
+      tasks(task("missing-id", { tool_use_id: "missing", description: "見つからない ID" })),
+      tasks(task("dup", { tool_use_id: null, description: "重複" })),
+      tasks(task("nested", { tool_use_id: null, description: "子" })),
+      tasks(task("blank", { tool_use_id: null, description: "空白" })),
+      tasks(task("empty", { tool_use_id: null, description: "" })),
+      tasks(task("wrong", { tool_use_id: null, description: "別の説明" })),
+      tasks(task("other", { tool_use_id: null, description: "別のツール" })),
+      tasks(task("late", { tool_use_id: null, description: "後" })),
+      describedBash("late", "echo late", "後"),
+    );
+
+    expect(
+      collectCommands(events).map(({ id, description, command }) => [id, description, command]),
+    ).toEqual([
+      ["late", "後", null],
+      ["other", "別のツール", null],
+      ["wrong", "別の説明", null],
+      ["empty", "", null],
+      ["blank", "空白", null],
+      ["nested", "子", null],
+      ["dup", "重複", null],
+      ["missing-id", "見つからない ID", "echo fallback"],
     ]);
   });
 

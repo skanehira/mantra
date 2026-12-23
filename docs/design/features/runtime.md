@@ -323,7 +323,7 @@ type RunnerNotice =
 | `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`usage_by_model?`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`agent` (その番の AI の情報) |
 | `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit`。保存済みの記録には `flow` もある) |
-| `background_tasks` | 持っているバックグラウンドのタスクか、その生きているかが変わったとき (本書「タスクの集合の記録」) | `tasks` |
+| `background_tasks` | 持っているバックグラウンドのタスク、その生きているか、起動したツールの ID が変わったとき (本書「タスクの集合の記録」) | `tasks` |
 | `background_command_ended` | バックグラウンドのコマンドが終わったとき、または 1 件止めたとき (本書「バックグラウンドのコマンドの終わり」) | `task_id`、`status` (`completed` / `failed` / `stopped`) |
 | `retracted` | 開発者が送った発言を取り消したとき (`features/conversation.md`「送った発言の取り消し」) | `seq` (取り消した `user_message` の `seq`)、`client_id` |
 | `agent_changed` | エージェントを替えたとき | エージェントの `from` と `to`、変更後の `to_api_provider` と `to_model_override` |
@@ -468,7 +468,7 @@ SDK のメッセージは、まず Port の出力 (「Agent SDK を包む Port�
 | `assistant` の `error` | `assistant_error` | 書かない。番の終わりの理由の判定に使う |
 | 「デフォルト」の `rate_limit_event` | `rate_limit` | 書かない。会話ごとに最後の 1 件を覚え、受け取ったままの形をログに出す。`settings` の `usage.rate_limit` に保存する (形は `features/project-settings.md`「利用量」)。`rateLimitType` と `utilization` があれば `usage.windows` も替える (`features/status-line.md`「利用枠の取り方」) |
 | Stop のフックの入力 (`agent_id` が無いもの) | `effort` (`effort.level`。無ければ null) | 書かない。番の終わりに `conversations.status_line` の effort に写す |
-| `system` の `task_started`、`task_notification`、`background_tasks_changed` | `background_task` (`task_started` では `toolUseId` に `tool_use_id` を、`parentTaskId` に `parent_task_id` を入れる。ほかは null) | 書かない。止めるときと、活動をタスクに引き当てるときに使う |
+| `system` の `task_started`、`task_notification`、`background_tasks_changed` | `background_task` (`task_started` では `toolUseId` に `tool_use_id` を、`parentTaskId` に `parent_task_id` を入れる。ほかは null) | 書かない。止めるときと、活動をタスクに引き当てるときと、タスクの集合の記録に `tool_use_id` を入れるときに使う |
 | `system` の `task_started` で、`task_type` が `local_agent` | 上の `background_task` に加えて `subagent_started` (`uuid`、`taskId`、`runId`、`toolUseId`、`background`、`description`、`subagentType`、`prompt`) | `subagent_started` (本書「サブエージェントの記録」) |
 | `system` の `task_notification` | 上の `background_task` に加えて `subagent_ended` (`uuid`、`taskId`、`runId`、`status`、`summary`、`usage`) | サブエージェントの回が始まり、まだ終了の記録が無いときだけ `subagent_ended` を書く。`local_bash` のタスクなら、代わりに `background_command_ended` を書く (本書「バックグラウンドのコマンドの終わり」) |
 | `system` の `background_tasks_changed` | `background_tasks` (集合の全体。タスクごとの `task_id`、`task_type`、`subagent_type`、`parent_task_id`、`description`、`ambient`) | `background_tasks` (本書「タスクの集合の記録」)。本書「バックグラウンドのタスクの数」に使う |
@@ -876,7 +876,7 @@ type BackgroundWait = {
 
 #### タスクの集合の記録
 
-ランナーは、持っているタスクか、そのどれかの生きているかが変わったときに、会話の記録 `background_tasks` を書く。集合と判定の結果を後から確かめるためである。この記録は会話の本文と未読には使わない (`features/recap.md`)。
+ランナーは、持っているタスク、そのどれかの生きているか、起動したツールの ID が変わったときに、会話の記録 `background_tasks` を書く。集合と判定の結果を後から確かめるためである。この記録は会話の本文と未読には使わない (`features/recap.md`)。
 
 ```ts
 type BackgroundTasksRecord = {
@@ -897,6 +897,7 @@ type BackgroundTasksRecord = {
 - SDK の `background_tasks_changed` を受けたときは、変わらなくても書く。受けた集合を残すためである
 - 活動の時刻が進んだだけでは書かない
 - `tool_use_id` は、`task_started` の `tool_use_id` から作った引き当て (`launches`) を逆に引いて入れる。複数の起動があるタスクは、最後の起動の `tool_use_id` とする
+- `task_started` は、集合の知らせより後に届くことがある。そのときも、ID が変わったことで記録を書き直し、届いた `tool_use_id` を入れる。コマンドの詳細で、記録の ID から起動したツールの実行をたどれるようにするためである (`features/background-commands.md`「コマンドの束ね方と状況」)
 - この記録の保存では、`conversations.last_activity_at` を変えない。一覧の並びと経過 (`features/inbox.md`) は開発者が見る更新で決めるので、タスクの判定が変わっただけで会話を上へ動かさないためである。`last_seq` は進める
 
 #### バックグラウンドのコマンドの終わり

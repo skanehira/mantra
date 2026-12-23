@@ -4428,6 +4428,60 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     ]);
   });
 
+  it("バックグラウンドのコマンドを始めた直後に起動のツールの ID が届くと、記録を書き直して実際のコマンドの全文をたどれる", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start();
+    await f.runtime.send(id, send("run"));
+    agent.outputs[0]!.push({
+      kind: "tool_use",
+      uuid: "bash-use",
+      toolUseId: "bash-1",
+      name: "Bash",
+      input: { command: "vp run test -- --watch\n二行目のコマンド" },
+      parentToolUseId: null,
+    });
+    agent.outputs[0]!.push({
+      kind: "background_tasks",
+      tasks: [
+        {
+          taskId: "c1",
+          taskType: "local_bash",
+          subagentType: null,
+          parentTaskId: null,
+          description: "テストの監視",
+          ambient: false,
+        },
+      ],
+    });
+    await f.until(id, () => f.store.get(id)?.backgroundTasks === 1);
+
+    expect(
+      collectCommands(f.store.events(id)).map(({ description, command }) => [description, command]),
+    ).toEqual([["テストの監視", null]]);
+
+    agent.outputs[0]!.push({
+      kind: "background_task",
+      taskId: "c1",
+      running: true,
+      toolUseId: "bash-1",
+      parentTaskId: null,
+    });
+    agent.outputs[0]!.push(turnEnd("success"));
+    await f.until(id, () => f.store.get(id)?.runState === "idle");
+
+    const record = f.store.events(id).findLast((event) => event.type === "background_tasks");
+    expect(
+      record?.type === "background_tasks"
+        ? record.payload.tasks.map(({ task_id, tool_use_id }) => [task_id, tool_use_id])
+        : null,
+    ).toEqual([["c1", "bash-1"]]);
+    expect(
+      collectCommands(f.store.events(id)).map(({ description, command }) => [description, command]),
+    ).toEqual([["テストの監視", "vp run test -- --watch\n二行目のコマンド"]]);
+  });
+
   it("background_command_ended を書いても会話の last_activity_at は変えず、last_seq だけ進める", async () => {
     const f = fixture(commandScript);
     const id = await started(f);
