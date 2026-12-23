@@ -316,6 +316,7 @@ export function helpLines(
   }
   if (column) {
     for (const [keys, label] of [
+      [":! <コマンド>", "シェルコマンドを実行して結果を表示する"],
       [":q", "操作中の分割ウィンドウを閉じる (1 つなら右を閉じる・前の画面へ戻る)"],
       [":map <キー> <動作>", "Normal のキーを割り当てる"],
       [":unmap <キー>", "Normal の割り当てを外す"],

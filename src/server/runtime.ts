@@ -32,6 +32,7 @@ import {
 } from "./modules/workspace/adapter/worktree-dependencies";
 import type { WorktreeGitPort } from "./modules/workspace/domain/worktree-ports";
 import { connectPromptShell } from "./modules/workspace/adapter/prompt-shell-ws";
+import { connectCommandShell } from "./modules/workspace/adapter/command-shell-ws";
 import type { TerminalDependencies } from "./modules/workspace/domain/terminal-ports";
 import { connectTerminal } from "./modules/workspace/adapter/terminal-ws";
 
@@ -60,6 +61,7 @@ function rejectUpgrade(socket: Duplex, status: 401 | 404, message: string): void
 export function createUpgradeHandler(options: {
   terminals: Pick<PtySessions, "find">;
   promptShell?: TerminalDependencies;
+  commandShell?: TerminalDependencies;
   hostnames?: ReadonlySet<string>;
   connectHub?: (client: WebSocket) => void;
   // ほかに upgrade を受け取るリスナー (開発時の Vite の HMR) がいないときに true にする。
@@ -81,7 +83,8 @@ export function createUpgradeHandler(options: {
     const connectHub = path === WS_PATH ? options.connectHub : undefined;
     const isTerminal = path.startsWith(TERMINAL_PREFIX);
     const promptShell = path === "/ws/prompt-shell" ? options.promptShell : undefined;
-    if (!connectHub && !isTerminal && !promptShell) {
+    const commandShell = path === "/ws/command-shell" ? options.commandShell : undefined;
+    if (!connectHub && !isTerminal && !promptShell && !commandShell) {
       if (options.closeUnhandled) socket.destroy();
       return;
     }
@@ -103,6 +106,12 @@ export function createUpgradeHandler(options: {
       if (promptShell) {
         wss.handleUpgrade(request, socket, head, (client) =>
           connectPromptShell(client, promptShell),
+        );
+        return;
+      }
+      if (commandShell) {
+        wss.handleUpgrade(request, socket, head, (client) =>
+          connectCommandShell(client, commandShell),
         );
         return;
       }
@@ -170,6 +179,7 @@ export function createRuntimeUpgradeHandler({
   return createUpgradeHandler({
     terminals: terminalSessions,
     promptShell: createTerminalDependencies(getDatabase, terminalSessions),
+    commandShell: createTerminalDependencies(getDatabase, terminalSessions),
     hostnames,
     connectHub: (client) => connectWsHub(client, getHub()),
     closeUnhandled,

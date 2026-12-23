@@ -1,6 +1,7 @@
 export type ClipboardPort = {
   secure: boolean;
   mac?: boolean;
+  read?: () => Promise<string | null>;
   write(text: string): Promise<void>;
   fallback(text: string): boolean;
   notify(message: string, kind: "error"): void;
@@ -27,6 +28,17 @@ export function browserClipboard(
     secure,
     mac: navigator.platform.startsWith("Mac"),
     notify,
+    ...(secure && typeof navigator.clipboard?.readText === "function"
+      ? {
+          read: async () => {
+            try {
+              return await navigator.clipboard.readText();
+            } catch {
+              return null;
+            }
+          },
+        }
+      : {}),
     write: (text) => navigator.clipboard.writeText(text),
     fallback(text) {
       const focused = document.activeElement;

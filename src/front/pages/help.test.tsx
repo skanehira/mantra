@@ -470,3 +470,14 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
   ]);
   expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
 });
+
+it("ヘルプのコマンドの節に :! の行を出す", () => {
+  const controller = new BufferController();
+  const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
+  expect(rows.find((line) => line.id === ":! <コマンド>")?.cols).toEqual([
+    ":! <コマンド>",
+    "シェルコマンドを実行して結果を表示する",
+    "—",
+    "共通",
+  ]);
+});

@@ -1,7 +1,13 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect, it } from "vite-plus/test";
 import { insertionError, transition, type ShellEvent, type Phase } from "./prompt-shell";
-import { ShellOutput } from "./prompt-shell-output";
+import { CommandShellOutput, ShellOutput } from "./prompt-shell-output";
+import { parseAnsiOutput } from "../lib/commands/ansi";
+import {
+  commandShellOutputTooLong,
+  commandShellUnreadable,
+  maxCommandShellOutput,
+} from "../../shared/api/command-shell";
 const phases: Phase[] = ["draft", "starting", "terminal", "select", "review"];
 const table: Record<ShellEvent, string[]> = {
   open: ["starting:connect", "-", "-", "-", "-"],
@@ -182,4 +188,123 @@ it("バックスペースは各行の末尾を 1 文字ずつ消し、フレー�
   output.write(begin + "abc\b\n\bZ\ud83d");
   output.write("\udc08\b猫" + end);
   expect(output.result).toEqual({ text: "ab\nZ猫", code: 2 });
+});
+
+const commandVisible = fc.constantFrom(..."abXY09 .,-_\n\r\t\b".split(""), "あ", "漢", "😀");
+const commandText = fc.string({ unit: commandVisible, maxLength: 40 });
+test.prop([commandText, fc.array(fc.integer({ min: 1, max: 8 }), { minLength: 1, maxLength: 12 })])(
+  "コマンドの出力は見える文字と改行・復帰・タブ・バックスペースを保ち、制御列だけを除く",
+  (text, sizes) => {
+    const output = new CommandShellOutput();
+    let rest = text;
+    for (const size of sizes) {
+      output.write(rest.slice(0, size));
+      rest = rest.slice(size);
+    }
+    output.write(rest);
+    expect(output.error).toBeUndefined();
+    expect(output.text).toBe(text);
+  },
+);
+
+const commandControl = fc.constantFrom(
+  "\u001b[31m",
+  "\u001b[0m",
+  "\u001b[1;4m",
+  "\u001b[38;5;208m",
+  "\u001b[48;2;1;2;3m",
+  "\u001b[2J",
+  "\u001b]0;title\u0007",
+  "\u001bPabc\u001b\\",
+  "\u001b(B",
+  "\u0007",
+  "\u009b",
+  "\u007f",
+);
+const commandPlain = fc.constantFrom(..."abXY09 .,-_".split(""), "あ", "漢", "😀");
+const commandPart = fc.oneof(fc.string({ unit: commandPlain, maxLength: 12 }), commandControl);
+const hasControlCharacters = (text: string) =>
+  Array.from(text).some((char) => {
+    const code = char.codePointAt(0)!;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
+const sgrPattern = new RegExp(`${String.fromCharCode(27)}\\[[0-9;:]*m`, "g");
+test.prop([fc.array(commandPart, { maxLength: 20 }), fc.array(fc.integer({ min: 1, max: 5 }))])(
+  "コマンドの出力は SGR の色と装飾を残し、SGR 以外の制御列を除いて見える文字の順を保つ",
+  (parts, sizes) => {
+    const raw = parts.join("");
+    const output = new CommandShellOutput();
+    let rest = raw;
+    for (const size of sizes) {
+      output.write(rest.slice(0, size));
+      rest = rest.slice(size);
+    }
+    output.write(rest);
+    const visible = parts
+      .filter(
+        (part) =>
+          !part.startsWith("\u001b") && part !== "\u0007" && part !== "\u009b" && part !== "\u007f",
+      )
+      .join("");
+    const lines = parseAnsiOutput(output.text);
+    expect(lines.map(({ text }) => text).join("")).toBe(visible);
+    expect(hasControlCharacters(output.text.replace(sgrPattern, ""))).toBe(false);
+  },
+);
+
+test("コマンドの出力は SGR の色と装飾を残して描ける", () => {
+  const output = new CommandShellOutput();
+  output.write("前\u001b[31m赤\u001b[0m後");
+  expect(parseAnsiOutput(output.text)).toEqual([
+    {
+      text: "前赤後",
+      ansi: [{ from: 1, to: 2, style: "color:#a51f40" }],
+    },
+  ]);
+});
+
+test("コマンドの出力は 10 万文字を超えるとそれ以上溜めず、失敗の理由を残す", () => {
+  const exact = new CommandShellOutput();
+  exact.write("a".repeat(maxCommandShellOutput));
+  expect({ text: exact.text.length, error: exact.error }).toEqual({
+    text: maxCommandShellOutput,
+    error: undefined,
+  });
+  exact.write("a");
+  expect({ text: exact.text.length, error: exact.error }).toEqual({
+    text: maxCommandShellOutput,
+    error: commandShellOutputTooLong,
+  });
+  const split = new CommandShellOutput();
+  split.write("a".repeat(maxCommandShellOutput - 1));
+  split.write("a");
+  split.write("a");
+  expect({ text: split.text.length, error: split.error }).toEqual({
+    text: maxCommandShellOutput,
+    error: commandShellOutputTooLong,
+  });
+});
+
+it.each(["\x1b[?1049h", "\x1b[?47;25h", "\x1b[?25;1047h", "\x1b[?1049:1h"])(
+  "代替画面へ切り替える出力を拒否する %j",
+  (data) => {
+    const output = new CommandShellOutput();
+    for (const char of data + "text") output.write(char);
+    expect(output.error).toBe(commandShellUnreadable);
+  },
+);
+
+it.each(["\0", "�"])("テキストとして読めない出力 %j を拒否する", (data) => {
+  const output = new CommandShellOutput();
+  output.write(`前${data}後`);
+  expect(output.error).toBe(commandShellUnreadable);
+});
+
+test("代替画面へ切り替えないモード設定と色の制御列では出力を保つ", () => {
+  const output = new CommandShellOutput();
+  output.write("普\u001b[?25l通\u001b[?25h\u001b[31m色\u001b[0m");
+  expect({ text: output.text, error: output.error }).toEqual({
+    text: "普通\u001b[31m色\u001b[0m",
+    error: undefined,
+  });
 });

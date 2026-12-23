@@ -18,10 +18,14 @@ export type DirectoryLookup<T> =
   | { kind: "ready"; listing: T }
   | { kind: "failed"; error: unknown };
 
+export type DirectoryLookupFunction<T> = ((directory: string) => DirectoryLookup<T>) & {
+  peek(directory: string): DirectoryLookup<T> | undefined;
+};
+
 export function createDirectoryListings<T>(
   read: (directory: string) => Promise<T>,
   changed: () => void,
-): (directory: string) => DirectoryLookup<T> {
+): DirectoryLookupFunction<T> {
   const listings = new Map<string, DirectoryLookup<T>>();
   const load = (directory: string) => {
     listings.set(directory, { kind: "loading" });
@@ -35,8 +39,10 @@ export function createDirectoryListings<T>(
       (error: unknown) => settle({ kind: "failed", error }),
     );
   };
-  return (directory) => {
+  const lookup = ((directory: string) => {
     if (!listings.has(directory)) load(directory);
     return listings.get(directory)!;
-  };
+  }) as DirectoryLookupFunction<T>;
+  lookup.peek = (directory) => listings.get(directory);
+  return lookup;
 }

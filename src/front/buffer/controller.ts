@@ -30,6 +30,24 @@ import { numberedMenu, stepMenu, type OuterMenu } from "./menu";
 import { findSeqLine } from "./seq-index";
 import type { ClipboardPort } from "./clipboard";
 import type { CompletionSpec } from "./completion-window";
+import {
+  closedCommandShell,
+  commandShellDisconnected,
+  commandShellOutputTooLong,
+  commandShellRemoved,
+  commandShellTargetMissing,
+  commandShellUnreadable,
+  transition,
+  type CommandShellEvent,
+  type CommandShellState,
+} from "./command-shell";
+import { CommandShellOutput } from "./prompt-shell-output";
+import type { ShellPort } from "../lib/shell/workspace";
+import type {
+  CommandShellInput,
+  CommandShellOutput as CommandShellFrame,
+  CommandShellTarget,
+} from "../../shared/api/command-shell";
 import { eventKey, parseKeys } from "./keymap/notation";
 import type { ImeEngine } from "../ime/engine";
 import { clearsMessage, type MessageOwner } from "../shell/messages";
@@ -193,6 +211,7 @@ export type BufferSnapshot = {
   editingSetting?: string;
   imageModal: ImageModal | null;
   modal: FeatureModal | null;
+  commandShell: CommandShellState | null;
   modalInsert: boolean;
   ime: "off" | "on" | "ascii";
   treeOpen: boolean;
@@ -231,6 +250,7 @@ export const linkViews = [
 ];
 export type ControllerOptions = {
   promptShell?: import("./prompt-shell-client").ShellPort;
+  shell?: ShellPort;
   resumeField?: FieldDraft & { interaction: number };
   workspace?: { name: string; picker: ReactNode; register: () => void; moveButton?: ReactNode };
   positions?: PositionStore;
@@ -435,6 +455,19 @@ export class BufferController {
   private rightUnavailable = false;
   private promptDraft = "";
   private shells = new Map<string, PromptShellHandle>();
+  private commandShellRevision = 0;
+  private commandShellConnection: {
+    send: (frame: CommandShellInput) => void;
+    close: () => void;
+  } | null = null;
+  private commandShellConnectionSent = false;
+  private commandShellFilter: CommandShellOutput | null = null;
+  private commandShellOrigin = "main";
+  private commandShellScroller: {
+    line(delta: 1 | -1): void;
+    page(delta: 1 | -1): void;
+    edge(which: "home" | "end"): void;
+  } | null = null;
   private activeShell() {
     return this.shells.get(this.splitWindows.focused);
   }
@@ -511,6 +544,7 @@ export class BufferController {
       notice: null,
       imageModal: null,
       modal: null,
+      commandShell: null,
       modalInsert: false,
       ime: "off",
       treeOpen,
@@ -861,6 +895,7 @@ export class BufferController {
       previous.promptImage !== this.state.promptImage ||
       previous.imageModal !== this.state.imageModal ||
       previous.modal !== this.state.modal ||
+      (previous.commandShell === null) !== (this.state.commandShell === null) ||
       (previous.active === "prompt" && previous.prompt !== null && !this.state.prompt)
     ) {
       this.changeKeymapInput();
@@ -1128,9 +1163,13 @@ export class BufferController {
       void reload();
     });
     if (port) void reload();
+    const shellLeave = this.options.shell?.onLeave(() =>
+      this.applyCommandShellEvent({ type: "hidden", leaving: true }),
+    );
     return () => {
       active = false;
       unsubscribe?.();
+      shellLeave?.();
       this.positions.flush();
     };
   }
@@ -1155,7 +1194,13 @@ export class BufferController {
     if (this.state.notice?.message === message) this.update({ notice: null });
   }
   clearMessage(event: Pick<KeyboardEvent, "key" | "isComposing">): void {
-    if (this.state.notice && !this.state.imageModal && !this.state.modal && clearsMessage(event))
+    if (
+      this.state.notice &&
+      !this.state.imageModal &&
+      !this.state.modal &&
+      !this.state.commandShell &&
+      clearsMessage(event)
+    )
       this.update({ notice: null });
   }
   private windowKey(side: string, splitId = this.splitWindows.focused): string {
@@ -1168,9 +1213,9 @@ export class BufferController {
     return this.splitWindows.state(splitId)?.prompt ?? null;
   }
   private focusOverlay(): "command" | "modal" | "workspace" | null {
-    const { command, modal, imageModal, workspaceMenu, workspaceMode } = this.state;
+    const { command, modal, imageModal, commandShell, workspaceMenu, workspaceMode } = this.state;
     if (command !== null) return "command";
-    if (modal || imageModal) return "modal";
+    if (modal || imageModal || commandShell) return "modal";
     if (workspaceMenu || workspaceMode) return "workspace";
     return null;
   }
@@ -1425,6 +1470,7 @@ export class BufferController {
       this.state.command !== null ||
       this.state.modal ||
       this.state.imageModal ||
+      this.state.commandShell ||
       this.state.workspaceMenu ||
       this.state.workspaceMode
     )
@@ -2241,7 +2287,7 @@ export class BufferController {
     kind: "image" | "diagram" = "image",
     descriptions?: readonly (string | undefined)[],
   ): void {
-    if (this.state.confirmation || this.state.modal) return;
+    if (this.state.confirmation || this.state.modal || this.state.commandShell) return;
     this.imageReturn = this.returnPoint();
     const stored = descriptions
       ? descriptions.some((description) => description !== undefined)
@@ -2267,7 +2313,13 @@ export class BufferController {
     scroller.element.scrollTop += top;
   }
   openModal(modal: FeatureModal, back = this.returnPoint()): boolean {
-    if (this.state.confirmation || this.state.imageModal || this.state.modal) return false;
+    if (
+      this.state.confirmation ||
+      this.state.imageModal ||
+      this.state.modal ||
+      this.state.commandShell
+    )
+      return false;
     this.modalReturn = back;
     this.update({ modal, modalInsert: false });
     return true;
@@ -2328,6 +2380,7 @@ export class BufferController {
     this.startCommand(":", initial);
   }
   private startCommand(prefix: ":" | "/" | "?", initial?: string): void {
+    if (this.state.commandShell !== null) return;
     this.currentItemSearch()?.owner?.endSearch();
     this.commandRetry = null;
     this.itemSearch = null;
@@ -2410,6 +2463,7 @@ export class BufferController {
             { select: true, firstCharacter: true },
           ),
         save: (entry) => this.proposeKeymap(entry, this.context(this.origin)),
+        shell: (command) => this.openCommandShell(command),
       });
     } catch (error) {
       if (error instanceof CommandRetry) {
@@ -2424,6 +2478,199 @@ export class BufferController {
       }
       this.notify(error instanceof Error ? error.message : "コマンドの実行に失敗しました", "error");
     }
+  }
+  openCommandShell(command: string): void {
+    if (this.state.commandShell !== null) return;
+    if (this.state.confirmation || this.state.imageModal || this.state.modal) return;
+    this.commandShellOrigin = this.origin;
+    this.commandShellRevision += 1;
+    this.commandShellConnectionSent = false;
+    this.commandShellConnection = null;
+    this.commandShellFilter = new CommandShellOutput();
+    this.applyCommandShellEvent({ type: "open", command });
+  }
+  measureCommandShell(size: { cols: number; rows: number }): void {
+    const state = this.state.commandShell;
+    if (!state || state.phase !== "starting") return;
+    const cols = Math.max(2, Math.min(500, size.cols));
+    const rows = Math.max(1, Math.min(200, size.rows));
+    const next = { ...state, cols, rows };
+    this.update({ commandShell: next });
+    if (!this.commandShellConnectionSent) void this.connectCommandShell();
+  }
+  resizeCommandShell(size: { cols: number; rows: number }): void {
+    const state = this.state.commandShell;
+    if (!state || state.phase === "closed") return;
+    const cols = Math.max(2, Math.min(500, size.cols));
+    const rows = Math.max(1, Math.min(200, size.rows));
+    if (cols === state.cols && rows === state.rows) return;
+    const result = transition(state, { type: "resize", cols, rows });
+    let next = result.state;
+    if (!this.commandShellConnectionSent && next.phase === "starting")
+      next = { ...next, pendingResize: false };
+    this.update({ commandShell: next });
+    if (next.phase === "running") this.commandShellConnection?.send({ type: "resize", cols, rows });
+  }
+  setCommandShellScroller(
+    scroller: {
+      line(delta: 1 | -1): void;
+      page(delta: 1 | -1): void;
+      edge(which: "home" | "end"): void;
+    } | null,
+  ): void {
+    this.commandShellScroller = scroller;
+  }
+  closeCommandShellFromGround(): void {
+    if (this.state.commandShell === null) return;
+    this.applyCommandShellEvent({ type: "close" });
+  }
+  receiveCommandShellKey = (event: KeyboardEvent): boolean => {
+    const state = this.state.commandShell;
+    if (!state || event.metaKey) return false;
+    event.preventDefault();
+    if (event.isComposing) return true;
+    const key = event.key;
+    if (event.ctrlKey && (key === "c" || key === "C")) {
+      if (state.phase === "starting" || state.phase === "running")
+        this.applyCommandShellEvent({ type: "request" });
+      return true;
+    }
+    if (key === "Escape" || (event.ctrlKey && key === "[")) {
+      if (!event.repeat) this.applyCommandShellEvent({ type: "close" });
+      return true;
+    }
+    if (key === "Enter") {
+      if (!event.repeat && (state.phase === "result" || state.phase === "failure"))
+        this.applyCommandShellEvent({ type: "close" });
+      return true;
+    }
+    if (key === "ArrowUp" || key === "k") this.commandShellScroller?.line(-1);
+    else if (key === "ArrowDown" || key === "j") this.commandShellScroller?.line(1);
+    else if (key === "PageUp") this.commandShellScroller?.page(-1);
+    else if (key === "PageDown") this.commandShellScroller?.page(1);
+    else if (key === "Home") this.commandShellScroller?.edge("home");
+    else if (key === "End") this.commandShellScroller?.edge("end");
+    return true;
+  };
+  private async connectCommandShell(): Promise<void> {
+    const port = this.options.shell;
+    const revision = this.commandShellRevision;
+    this.commandShellConnectionSent = true;
+    if (!port) {
+      this.applyCommandShellEvent({ type: "failure", reason: commandShellTargetMissing });
+      return;
+    }
+    let target: CommandShellTarget | null;
+    try {
+      target = await port.resolveTarget();
+    } catch {
+      target = null;
+    }
+    if (revision !== this.commandShellRevision) return;
+    const current = this.state.commandShell;
+    if (!current || current.phase !== "starting") return;
+    if (!target) {
+      this.applyCommandShellEvent({ type: "failure", reason: commandShellTargetMissing });
+      return;
+    }
+    const connection = port.connect(
+      { ...target, command: current.command, cols: current.cols, rows: current.rows },
+      {
+        frame: (frame) => this.receiveCommandShellFrame(revision, frame),
+        close: () => this.commandShellClosed(revision),
+      },
+    );
+    if (revision !== this.commandShellRevision) {
+      connection.close();
+      return;
+    }
+    this.commandShellConnection = connection;
+  }
+  private receiveCommandShellFrame(revision: number, frame: CommandShellFrame): void {
+    if (revision !== this.commandShellRevision) return;
+    if (!this.state.commandShell) return;
+    if (frame.type === "started") {
+      this.applyCommandShellEvent({
+        type: "response",
+        kind: "started",
+        shell: frame.shell,
+        cwd: frame.cwd,
+      });
+      this.flushCommandShellPending();
+      return;
+    }
+    if (frame.type === "output") {
+      const filter = this.commandShellFilter;
+      if (!filter) return;
+      const appended = filter.write(frame.data);
+      if (filter.error === commandShellOutputTooLong)
+        this.applyCommandShellEvent({ type: "response", kind: "overflow" });
+      else if (filter.error === commandShellUnreadable)
+        this.applyCommandShellEvent({ type: "response", kind: "unreadable" });
+      else if (filter.error) this.applyCommandShellEvent({ type: "failure", reason: filter.error });
+      else this.applyCommandShellEvent({ type: "response", kind: "output", data: appended });
+      return;
+    }
+    if (frame.type === "exit") {
+      this.applyCommandShellEvent({
+        type: "response",
+        kind: "exit",
+        code: frame.code,
+        signal: frame.signal,
+      });
+      return;
+    }
+    if (frame.message === commandShellRemoved) this.applyCommandShellEvent({ type: "removed" });
+    else this.applyCommandShellEvent({ type: "failure", reason: frame.message });
+  }
+  private flushCommandShellPending(): void {
+    const state = this.state.commandShell;
+    if (!state || state.phase !== "running") return;
+    let next = state;
+    if (next.pendingInterrupt) {
+      this.commandShellConnection?.send({ type: "interrupt" });
+      next = { ...next, pendingInterrupt: false };
+    }
+    if (next.pendingResize) {
+      this.commandShellConnection?.send({ type: "resize", cols: next.cols, rows: next.rows });
+      next = { ...next, pendingResize: false };
+    }
+    if (next !== state) this.update({ commandShell: next });
+  }
+  private commandShellClosed(revision: number): void {
+    if (revision !== this.commandShellRevision) return;
+    const state = this.state.commandShell;
+    if (!state || (state.phase !== "starting" && state.phase !== "running")) return;
+    this.commandShellConnection = null;
+    this.applyCommandShellEvent({ type: "failure", reason: commandShellDisconnected });
+  }
+  private applyCommandShellEvent(event: CommandShellEvent): void {
+    const current = this.state.commandShell;
+    if (!current && event.type !== "open") return;
+    const result = transition(current ?? closedCommandShell(), event);
+    if (result.state.phase === "closed") this.update({ commandShell: null });
+    else this.update({ commandShell: result.state });
+    const effect = result.effect;
+    if (effect === "abort" || effect === "return") {
+      this.closeCommandShellConnection();
+      this.restoreInputFocus(this.commandShellOrigin);
+    } else if (effect === "discard" || effect === "fail") {
+      this.closeCommandShellConnection();
+    }
+    if (effect === "send" && event.type === "request")
+      this.commandShellConnection?.send({ type: "interrupt" });
+    if (effect === "resize" && result.state.phase === "running")
+      this.commandShellConnection?.send({
+        type: "resize",
+        cols: result.state.cols,
+        rows: result.state.rows,
+      });
+  }
+  private closeCommandShellConnection(): void {
+    this.commandShellRevision += 1;
+    const connection = this.commandShellConnection;
+    this.commandShellConnection = null;
+    connection?.close();
   }
   changeKeymapInput(): void {
     this.keymapInputRevision++;
@@ -2945,6 +3192,7 @@ export class BufferController {
   }
   beginNavigation(): void {
     this.activeShell()?.discard();
+    if (this.state.commandShell !== null) this.applyCommandShellEvent({ type: "navigate" });
     if (this.heldOrigin) this.discardHeldKeys();
     this.leaving.forEach((listener) => listener());
   }

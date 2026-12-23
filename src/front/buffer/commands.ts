@@ -1,6 +1,29 @@
 import type { ActionRegistry, KeymapEntry } from "./keymap/registry";
 import type { CompletionItem } from "./completion-window";
 import { normalizeKeys, parseKeys, sourceKeys } from "../../shared/settings/key-notation";
+import {
+  emptyShellCommandMessage,
+  longShellCommandMessage,
+  maxShellCommandBytes,
+} from "../../shared/api/command-shell";
+
+export type ShellCommandLine =
+  | { kind: "command"; command: string }
+  | { kind: "error"; message: string };
+
+export function isShellCommandLine(input: string, prefix?: string): boolean {
+  return (prefix === undefined || prefix === ":") && input.startsWith("!");
+}
+
+export function shellCommandLine(input: string): ShellCommandLine | null {
+  const body = input.startsWith(":") ? input.slice(1) : input;
+  if (!body.startsWith("!")) return null;
+  const command = body.slice(1);
+  if (command.trim() === "") return { kind: "error", message: emptyShellCommandMessage };
+  if (new TextEncoder().encode(command).length > maxShellCommandBytes)
+    return { kind: "error", message: longShellCommandMessage };
+  return { kind: "command", command };
+}
 export type CommandInfo = { name: string; label: string; where?: string };
 export type CommandDef = CommandInfo & {
   run(args: string[], raw: string): void | Promise<void>;
@@ -90,8 +113,22 @@ export type CommandEnvironment = {
   save(entry: KeymapEntry): Promise<void>;
   quit(): void;
   jump?(line: number): void;
+  shell?(command: string): void | Promise<void>;
 };
 export async function executeCommand(input: string, env: CommandEnvironment): Promise<void> {
+  const shell = shellCommandLine(input);
+  if (shell) {
+    if (shell.kind === "error") {
+      env.notify(shell.message, "error");
+      return;
+    }
+    if (!env.shell) {
+      env.notify("シェルコマンドを実行できません", "error");
+      return;
+    }
+    await env.shell(shell.command);
+    return;
+  }
   const [name, ...args] = input.trim().replace(/^:/, "").split(/\s+/);
   if (/^\d+$/.test(name)) {
     env.jump?.(Math.max(0, Number(name) - 1));

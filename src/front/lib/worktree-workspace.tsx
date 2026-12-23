@@ -10,6 +10,7 @@ import { Skeleton } from "../shell/loading";
 import type { Conversation, ConversationApi } from "./conversation/types";
 import { ConversationApiError } from "./conversation/api";
 import { parseRoute, type Route } from "./routes";
+import type { CommandShellTarget } from "../../shared/api/command-shell";
 import type { StockSession } from "./stock/session";
 import type { StartProject } from "./conversation/start-modal";
 import {
@@ -169,6 +170,38 @@ export function createWorktreeWorkspace({
   return {
     selection,
     locate,
+    async shellTarget(route: Route): Promise<CommandShellTarget | null> {
+      if (route.kind === "terminal" && route.id) {
+        const record = read(route.id);
+        return record
+          ? {
+              projectId: record.input.projectId,
+              conversationId: record.input.conversationId,
+              worktreeId: record.input.worktreeId,
+            }
+          : null;
+      }
+      if (route.kind === "conversation" || route.kind === "project") {
+        try {
+          const location = await locate(route);
+          if (!location) return null;
+          return route.kind === "conversation"
+            ? {
+                projectId: location.projectId,
+                conversationId: location.conversationId,
+                worktreeId: null,
+              }
+            : {
+                projectId: location.projectId,
+                conversationId: null,
+                worktreeId: location.worktreeId,
+              };
+        } catch {
+          return null;
+        }
+      }
+      return { projectId: null, conversationId: null, worktreeId: null };
+    },
     openTerminal,
     rememberTerminal: remember,
     terminalRecord: read,

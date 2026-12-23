@@ -18,6 +18,7 @@ import { WhichKey } from "./WhichKey";
 import { StatusLine } from "./StatusLine";
 import { PromptEditor } from "./PromptEditor";
 import { ImageModal } from "./ImageModal";
+import { CommandShellModal } from "./CommandShellModal";
 import { RIGHT_WIDTH, shownRightWidth } from "./right-width";
 import { MessageLine } from "../shell/MessageLine";
 const TREE_WIDTH = 15;
@@ -242,7 +243,10 @@ export function Layout({
         onKeyDownCapture={(event) => {
           controller.recordInteraction();
           controller.clearMessage(event.nativeEvent);
-          if (controller.answer(event.nativeEvent)) {
+          if (controller.receiveCommandShellKey(event.nativeEvent)) {
+            event.preventDefault();
+            event.stopPropagation();
+          } else if (controller.answer(event.nativeEvent)) {
             event.preventDefault();
             event.stopPropagation();
           } else if (
@@ -322,6 +326,9 @@ export function Layout({
         {state.prefix ? <WhichKey controller={controller} prefix={state.prefix} /> : null}
         <MessageLine controller={controller} state={state} />
         {state.imageModal ? <ImageModal controller={controller} modal={state.imageModal} /> : null}
+        {state.commandShell ? (
+          <CommandShellModal controller={controller} state={state.commandShell} />
+        ) : null}
         {state.modal?.content ?? null}
         <StatusLine
           state={state}
