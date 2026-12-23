@@ -3,12 +3,8 @@ import {
   compareInboxRows,
   compareUrgentCards,
 } from "../../../../shared/inbox/order";
-import {
-  columnNames,
-  type ColumnName,
-  type InboxCard,
-  type InboxResponse,
-} from "../../../../shared/inbox/schema";
+import { normalizeBoardColumns } from "../../../../shared/settings/board-columns";
+import type { ColumnName, InboxCard, InboxResponse } from "../../../../shared/inbox/schema";
 import type {
   InboxConversation,
   InboxDependencies,
@@ -94,7 +90,7 @@ export async function buildInbox(
     card.workDurationMs = createdAt === null ? null : Math.max(0, completedAt - createdAt);
   }
   return {
-    columns: columnNames.map((name) => {
+    columns: normalizeBoardColumns(snapshot.columnOrder).map((name) => {
       const cards = placed
         .filter(({ column }) => column === name)
         .map(({ card }) => card)

@@ -54,6 +54,8 @@ function fixture({
     {
       inbox,
       projects,
+      saveBoardColumns: async (columns) => ({ columns }),
+      saveProjectOrder: async (projectIds) => ({ projectIds }),
     },
     {
       ...timers(),
@@ -81,6 +83,8 @@ it("ボードを開いていなくてもツリーの取得だけでタブの未�
     {
       inbox,
       projects: async () => data([row("decision", true)]),
+      saveBoardColumns: async (columns) => ({ columns }),
+      saveProjectOrder: async (projectIds) => ({ projectIds }),
     },
     { ...timers(), now: () => 0, storage: { getItem: () => null, setItem: () => {} } },
     notifications.updateTitle,
@@ -108,6 +112,7 @@ it("未読の判断待ちと指示待ちだけをタイトルに数え、更新�
     projects: [
       {
         ...entries[0].project,
+        colorIndex: 0,
         counts: { decision: 1, instruction: 2, working: 1 },
         conversations: entries.map(({ id, title, sign, unread }) => ({ id, title, sign, unread })),
         terminals: [],

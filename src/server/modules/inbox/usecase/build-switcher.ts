@@ -57,6 +57,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
       id: project.id,
       name: project.name,
       workspaceId: owner.get(project.id) ?? "",
+      colorIndex: project.colorIndex ?? 0,
       counts,
       conversationCount: conversations.length,
     })),

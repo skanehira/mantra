@@ -34,6 +34,7 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
       return {
         id: p.id,
         name: p.name,
+        colorIndex: p.colorIndex ?? 0,
         counts: Object.fromEntries(
           counted.map((sign) => [sign, cards.filter(({ card }) => card.sign === sign).length]),
         ) as Record<(typeof counted)[number], number>,

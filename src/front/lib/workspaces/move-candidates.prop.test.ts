@@ -2,7 +2,7 @@ import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import { moveCandidates, type MoveState, type MoveEvent } from "./move-candidates";
 
-const projects = [{ id: "p", name: "shop-api" }];
+const projects = [{ id: "p", name: "shop-api", colorIndex: 0 }];
 const ticket = { destination: "to", source: "from", request: 1 };
 const closed = { phase: "closed" } as const;
 const empty = {

@@ -54,6 +54,7 @@ async function listDirectories(reader: DirectoryReader, path: string): Promise<D
 type Options = {
   runner(): Pick<RunnerLink, "forward">;
   changed(projectId: string, membershipChanged?: boolean): void;
+  projectOrderChanged?(projectIds: string[]): void;
   workspacesChanged?(projectIds: string[]): void;
   terminals?: Parameters<typeof createWorkspaceRepository>[1];
   notifications?: ProjectDependencies["notifications"];
@@ -145,6 +146,9 @@ export function createProjectDependencies(
     },
     async changed(id, membershipChanged) {
       options.changed(id, membershipChanged);
+    },
+    async projectOrderChanged(projectIds) {
+      options.projectOrderChanged?.(projectIds);
     },
   };
 }

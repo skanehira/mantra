@@ -80,6 +80,30 @@ describe("マイグレーション", () => {
       close();
     }
   });
+  it("projects.sort_order を足す移行は、既存の行を登録順 (rowid) の値で埋める", () => {
+    const home = createTempHome();
+    const opened = openDatabase(directoriesIn(home));
+    try {
+      const at = migrations.findIndex(({ tag }) => tag.startsWith("0046_"));
+      expect(at).toBeGreaterThan(0);
+      expect(applyMigrations(opened.sqlite, migrations.slice(0, at)).isOk()).toBe(true);
+      opened.sqlite.exec("INSERT INTO workspaces (id,name,created_at) VALUES ('w','仕事',0)");
+      opened.sqlite.exec(
+        "INSERT INTO projects (id,name,path,default_branch,workspace_id,removed_at) VALUES ('z','z','/z','main','w',NULL), ('gap','gap','/gap','main','w',1), ('b','b','/b','main','w',1)",
+      );
+      opened.sqlite.exec("DELETE FROM projects WHERE id='gap'");
+      expect(applyMigrations(opened.sqlite, migrations).isOk()).toBe(true);
+      expect(
+        opened.sqlite.prepare("SELECT id, rowid, sort_order FROM projects ORDER BY rowid").all(),
+      ).toEqual([
+        { id: "z", rowid: 1, sort_order: 1 },
+        { id: "b", rowid: 3, sort_order: 3 },
+      ]);
+    } finally {
+      opened.close();
+      removeTempHome(home);
+    }
+  });
   it("SQLiteが解析できない深さのツール入力があっても索引を追加し、その入力を保存できる", () => {
     const home = createTempHome();
     const opened = openDatabase(directoriesIn(home));

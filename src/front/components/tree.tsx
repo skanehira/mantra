@@ -1,7 +1,17 @@
 import { reviewCount, type ImprovementsStore } from "../lib/improvements-api";
 import { improvementWork } from "../lib/improvement-work";
-import { useContext, useSyncExternalStore, useLayoutEffect, useState, useRef } from "react";
+import {
+  useContext,
+  useSyncExternalStore,
+  useLayoutEffect,
+  useState,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: ツリーを離れたらドラッグ中の window の listener を外す
+import { useEffect } from "react";
 import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
+import { projectOrderSaveFailureMessage } from "../../shared/api/project";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
 import { formatElapsed } from "../../shared/inbox/elapsed";
 import { controls, focusKey, moveFocus, useFocusWindow } from "../buffer/focus-keys";
@@ -9,6 +19,7 @@ import { highlighted } from "../items/highlighted";
 import { treeContents, treeParent } from "./tree-state";
 import { placeTreeTip } from "./tree-tip";
 import { eventKey } from "../buffer/keymap/notation";
+import { decideProjectDrop, type DragRect, type ProjectBlockGeometry } from "./tree-drag";
 
 import { ConversationApiError } from "../lib/conversation/api";
 import type { InboxStore } from "../lib/inbox-store";
@@ -33,6 +44,75 @@ const counted = [
 ] as const;
 
 type TreeMotion = { motion: MotionPreference; schedule: Schedule };
+type ProjectDragView = {
+  active: boolean;
+  projectId: string;
+  name: string;
+  x: number;
+  y: number;
+  gap: number | null;
+  lineTop: number | null;
+  orderIds: string[];
+  maxWidth: number;
+};
+type ProjectDragSession = {
+  projectId: string;
+  name: string;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+  orderIds: string[];
+  maxWidth: number;
+  frame?: number;
+  cleanup: () => void;
+};
+
+function orderedProjects<T extends { id: string }>(
+  projects: readonly T[],
+  order: readonly string[] | null,
+): T[] {
+  if (!order) return [...projects];
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  const result = order.flatMap((id) => {
+    const project = byId.get(id);
+    return project ? [project] : [];
+  });
+  for (const project of projects) if (!order.includes(project.id)) result.push(project);
+  return result;
+}
+
+function measureProjects(list: HTMLElement) {
+  const blocks: ProjectBlockGeometry[] = Array.from(
+    list.querySelectorAll<HTMLElement>("[data-project-block]"),
+  ).flatMap((element) => {
+    const id = element.dataset.projectBlock;
+    if (!id) return [];
+    const rect = element.getBoundingClientRect();
+    return [{ id, top: rect.top, height: rect.height }];
+  });
+  const rect = list.getBoundingClientRect();
+  const area: DragRect = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+  return { blocks, area };
+}
+
+function projectDropLine(
+  blocks: readonly ProjectBlockGeometry[],
+  gap: number,
+  list: HTMLElement,
+): number | null {
+  if (!blocks.length) return null;
+  const first = blocks[0]!;
+  const last = blocks[blocks.length - 1]!;
+  const y =
+    gap <= 0
+      ? first.top - 2
+      : gap >= blocks.length
+        ? last.top + last.height + 2
+        : (blocks[gap - 1]!.top + blocks[gap - 1]!.height + blocks[gap]!.top) / 2;
+  return y - list.getBoundingClientRect().top;
+}
 
 function Sign({ sign, motion }: { sign: CardSign; motion: TreeMotion }) {
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
@@ -193,12 +273,12 @@ function FullTitle({ button }: { button: HTMLElement }) {
   );
 }
 
-function Dot({ index }: { index: number }) {
+function Dot({ colorIndex }: { colorIndex: number }) {
   return (
     <span
       aria-hidden="true"
       className="inline-block size-2 shrink-0 rounded-[2px]"
-      style={{ background: projectColor(index) }}
+      style={{ background: projectColor(colorIndex) }}
     />
   );
 }
@@ -333,6 +413,208 @@ export function Tree({
     remember: (id) => (id === "filter" || id === "clear" ? "search" : id),
   });
   const search = useRef<HTMLInputElement>(null);
+  const projectColors = new Map(
+    (state.data?.projects ?? []).map((project) => [project.id, project.colorIndex]),
+  );
+  const [drag, setDrag] = useState<ProjectDragView | null>(null);
+  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const dragSession = useRef<ProjectDragSession | null>(null);
+  const savingDrag = useRef(false);
+  const suppressClick = useRef(false);
+  const suppressClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const releaseClickCleanup = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      dragSession.current?.cleanup();
+      releaseClickCleanup.current?.();
+      releaseClickCleanup.current = null;
+      if (suppressClickTimer.current !== null) clearTimeout(suppressClickTimer.current);
+    },
+    [],
+  );
+  const endClickSuppression = () => {
+    if (suppressClickTimer.current !== null) clearTimeout(suppressClickTimer.current);
+    suppressClickTimer.current = setTimeout(() => {
+      suppressClick.current = false;
+      suppressClickTimer.current = null;
+    }, 0);
+  };
+
+  const startProjectDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    project: { id: string; name: string },
+  ) => {
+    if (
+      event.button !== 0 ||
+      contents.filtering ||
+      savingDrag.current ||
+      dragSession.current !== null
+    )
+      return;
+    const hostElement = host.current;
+    const list = hostElement?.querySelector<HTMLElement>("[data-project-list]");
+    if (!hostElement || !list) return;
+    suppressClick.current = false;
+    releaseClickCleanup.current?.();
+    releaseClickCleanup.current = null;
+    event.currentTarget.focus();
+    const orderIds = Array.from(list.querySelectorAll<HTMLElement>("[data-project-block]")).flatMap(
+      (element) => (element.dataset.projectBlock ? [element.dataset.projectBlock] : []),
+    );
+    const maxWidth =
+      hostElement.closest<HTMLElement>("[data-tree-panel]")?.getBoundingClientRect().width ??
+      hostElement.getBoundingClientRect().width ??
+      240;
+    const session: ProjectDragSession = {
+      projectId: project.id,
+      name: project.name,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+      orderIds,
+      maxWidth,
+      cleanup: () => {},
+    };
+    const updateGap = () => {
+      const currentList = host.current?.querySelector<HTMLElement>("[data-project-list]");
+      if (!currentList) return;
+      const { blocks, area } = measureProjects(currentList);
+      const order = blocks.map((block) => block.id);
+      const decision = decideProjectDrop({
+        order,
+        dragged: session.projectId,
+        blocks,
+        list: area,
+        pointer: { x: session.x, y: session.y },
+      });
+      const gap = decision.kind === "outside" ? null : decision.gap;
+      setDrag({
+        active: true,
+        projectId: session.projectId,
+        name: session.name,
+        x: session.x,
+        y: session.y,
+        gap,
+        lineTop: gap === null ? null : projectDropLine(blocks, gap, currentList),
+        orderIds: session.orderIds,
+        maxWidth: session.maxWidth,
+      });
+    };
+    const startAutoScroll = () => {
+      const tick = () => {
+        if (!session.active || dragSession.current !== session) return;
+        const scroller = host.current?.querySelector<HTMLElement>("[data-tree-list]");
+        if (scroller) {
+          const rect = scroller.getBoundingClientRect();
+          const edge = 48;
+          const speed = 12;
+          const delta =
+            session.y < rect.top + edge ? -speed : session.y > rect.bottom - edge ? speed : 0;
+          if (delta !== 0) {
+            const before = scroller.scrollTop;
+            scroller.scrollTop = Math.max(0, before + delta);
+            if (scroller.scrollTop !== before) updateGap();
+          }
+        }
+        if (typeof requestAnimationFrame === "function")
+          session.frame = requestAnimationFrame(tick);
+      };
+      if (typeof requestAnimationFrame === "function") session.frame = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancelPointer);
+      window.removeEventListener("keydown", key, true);
+      if (session.frame !== undefined && typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(session.frame);
+      session.cleanup = () => {};
+      if (dragSession.current === session) dragSession.current = null;
+    };
+    const move = (next: PointerEvent) => {
+      if (!session.active) {
+        if (Math.hypot(next.clientX - session.startX, next.clientY - session.startY) < 4) return;
+        session.active = true;
+        suppressClick.current = true;
+        host.current?.ownerDocument.getSelection()?.removeAllRanges();
+        startAutoScroll();
+      }
+      next.preventDefault();
+      session.x = next.clientX;
+      session.y = next.clientY;
+      updateGap();
+    };
+    const up = (next: PointerEvent) => {
+      const wasActive = session.active;
+      const pointer = { x: next.clientX, y: next.clientY };
+      stop();
+      if (!wasActive) {
+        setDrag(null);
+        return;
+      }
+      endClickSuppression();
+      const currentList = host.current?.querySelector<HTMLElement>("[data-project-list]");
+      setDrag(null);
+      if (!currentList) return;
+      const { blocks, area } = measureProjects(currentList);
+      const decision = decideProjectDrop({
+        order: blocks.map((block) => block.id),
+        dragged: session.projectId,
+        blocks,
+        list: area,
+        pointer,
+      });
+      if (decision.kind !== "move") return;
+      setOptimisticOrder(decision.order);
+      savingDrag.current = true;
+      void store
+        .saveProjectOrder(decision.order)
+        .then(() => setOptimisticOrder(null))
+        .catch((error: unknown) => {
+          setOptimisticOrder(null);
+          controller.notify(
+            error instanceof Error ? error.message : projectOrderSaveFailureMessage,
+            "error",
+          );
+        })
+        .finally(() => {
+          savingDrag.current = false;
+        });
+    };
+    const cancel = (cause: "escape" | "pointer") => {
+      const wasActive = session.active;
+      stop();
+      setDrag(null);
+      if (!wasActive) return;
+      suppressClick.current = true;
+      if (cause === "escape") {
+        const onRelease = () => {
+          releaseClickCleanup.current = null;
+          window.removeEventListener("pointerup", onRelease);
+          endClickSuppression();
+        };
+        releaseClickCleanup.current = () => window.removeEventListener("pointerup", onRelease);
+        window.addEventListener("pointerup", onRelease);
+        return;
+      }
+      endClickSuppression();
+    };
+    const cancelPointer = () => cancel("pointer");
+    const key = (next: KeyboardEvent) => {
+      if (next.key !== "Escape") return;
+      next.preventDefault();
+      next.stopPropagation();
+      cancel("escape");
+    };
+    session.cleanup = cancelPointer;
+    dragSession.current = session;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancelPointer);
+    window.addEventListener("keydown", key, true);
+  };
   const toggle = (id: string, open: boolean) => {
     if (contents.filtering) return;
     const project = id.slice("project:".length);
@@ -447,9 +729,7 @@ export function Tree({
         </span>
         {urgent ? (
           <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
-            <Dot
-              index={state.data!.projects.findIndex((project) => project.id === urgent.project.id)}
-            />
+            <Dot colorIndex={projectColors.get(urgent.project.id) ?? 0} />
             <span data-clip="" className="min-w-0 flex-1 truncate">
               {highlighted(urgent.project.name, term)}
             </span>
@@ -501,7 +781,11 @@ export function Tree({
       : (Array.from(
           host.current?.querySelectorAll<HTMLElement>("[data-tree-list] button[data-focus]") ?? [],
         ).find((button) => button.dataset.focus === hover) ?? null);
-  const tooltip = hovered ?? (focused?.isConnected ? focused : null);
+  const tooltip = drag?.active ? null : (hovered ?? (focused?.isConnected ? focused : null));
+  const projects = orderedProjects(
+    contents.projects,
+    drag?.active ? drag.orderIds : optimisticOrder,
+  );
   return (
     <section
       aria-label="mantra"
@@ -512,7 +796,7 @@ export function Tree({
     >
       <div
         ref={host}
-        className="flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[aria-current]]:bg-sel [&_button[aria-current]]:font-bold"
+        className={`flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[aria-current]]:bg-sel [&_button[aria-current]]:font-bold ${drag?.active ? "cursor-grabbing select-none [&_button]:cursor-grabbing" : ""}`}
         onFocus={(event) => {
           onFocus(event);
           setFocused(event.target.closest("[data-tree-list] button"));
@@ -608,67 +892,94 @@ export function Tree({
               </button>
             ) : null}
           </div>
-          {contents.projects.map((project) => {
-            const id = "project:" + project.id;
-            return (
-              <div key={id}>
-                <div className="flex items-start">
-                  <button
-                    type="button"
-                    data-tab-only=""
-                    data-focus={"toggle:" + project.id}
-                    aria-label={project.name + " を開閉"}
-                    aria-expanded={project.expanded}
-                    aria-disabled={contents.filtering}
-                    onClick={() => toggle(id, !project.expanded)}
-                  >
-                    {project.expanded ? "▾" : "▸"}
-                  </button>
-                  <button
-                    type="button"
-                    {...link(id, "/projects/" + encodeURIComponent(project.id))}
-                    data-result={project.match ? "" : undefined}
-                    className="min-w-0 flex-1 flex-col !items-start justify-center !gap-0 text-left font-bold"
-                  >
-                    <span className="flex w-full min-w-0 items-center gap-1.5">
-                      <Dot index={project.index} />
-                      <span className="min-w-0 flex-1 truncate" data-clip="">
-                        {highlighted(project.name, term)}
+          <div data-project-list="" className="relative pt-1 pb-2">
+            {drag?.active && drag.lineTop !== null ? (
+              <div
+                aria-hidden="true"
+                data-project-drop-line=""
+                className="pointer-events-none absolute right-0 left-0 z-20 h-[2px] bg-accent"
+                style={{ top: drag.lineTop }}
+              />
+            ) : null}
+            {projects.map((project) => {
+              const id = "project:" + project.id;
+              const navigation = link(id, "/projects/" + encodeURIComponent(project.id));
+              return (
+                <div
+                  key={id}
+                  data-project-block={project.id}
+                  className={drag?.active && drag.projectId === project.id ? "opacity-40" : ""}
+                >
+                  <div className="flex items-start">
+                    <button
+                      type="button"
+                      data-tab-only=""
+                      data-focus={"toggle:" + project.id}
+                      aria-label={project.name + " を開閉"}
+                      aria-expanded={project.expanded}
+                      aria-disabled={contents.filtering}
+                      onClick={() => toggle(id, !project.expanded)}
+                    >
+                      {project.expanded ? "▾" : "▸"}
+                    </button>
+                    <button
+                      type="button"
+                      {...navigation}
+                      onClick={(event) => {
+                        if (suppressClick.current) {
+                          suppressClick.current = false;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          return;
+                        }
+                        navigation.onClick();
+                      }}
+                      onPointerDown={(event) =>
+                        startProjectDrag(event, { id: project.id, name: project.name })
+                      }
+                      data-result={project.match ? "" : undefined}
+                      className="min-w-0 flex-1 flex-col !items-start justify-center !gap-0 text-left font-bold"
+                    >
+                      <span className="flex w-full min-w-0 items-center gap-1.5">
+                        <Dot colorIndex={project.colorIndex} />
+                        <span className="min-w-0 flex-1 truncate" data-clip="">
+                          {highlighted(project.name, term)}
+                        </span>
+                        {counted.map(([sign, word]) =>
+                          project.counts[sign] ? (
+                            <span
+                              key={sign}
+                              role="img"
+                              aria-label={word + " " + project.counts[sign] + " 件"}
+                              title={word + " " + project.counts[sign] + " 件"}
+                              className={"font-mono text-[11.5px] " + treeSigns[sign].tone}
+                            >
+                              {treeSigns[sign].mark}
+                              {project.counts[sign]}
+                            </span>
+                          ) : null,
+                        )}
                       </span>
-                      {counted.map(([sign, word]) =>
-                        project.counts[sign] ? (
-                          <span
-                            key={sign}
-                            role="img"
-                            aria-label={word + " " + project.counts[sign] + " 件"}
-                            title={word + " " + project.counts[sign] + " 件"}
-                            className={"font-mono text-[11.5px] " + treeSigns[sign].tone}
-                          >
-                            {treeSigns[sign].mark}
-                            {project.counts[sign]}
-                          </span>
-                        ) : null,
-                      )}
-                    </span>
-                  </button>
-                </div>
-                {project.expanded ? (
-                  <div className="ml-3 border-l border-line pl-1 [&>button]:w-full">
-                    {project.conversations.map((c) =>
-                      entry(id + ":conversation:" + c.id, c.title || "(題名なし)", c),
-                    )}
-                    {project.terminals.map((t) =>
-                      terminal(t, {
-                        projectId: project.id,
-                        projectName: project.name,
-                        worktreeId: t.worktreeId,
-                      }),
-                    )}
+                    </button>
                   </div>
-                ) : null}
-              </div>
-            );
-          })}
+                  {project.expanded ? (
+                    <div className="ml-3 border-l border-line pl-1 [&>button]:w-full">
+                      {project.conversations.map((c) =>
+                        entry(id + ":conversation:" + c.id, c.title || "(題名なし)", c),
+                      )}
+                      {project.terminals.map((t) =>
+                        terminal(t, {
+                          projectId: project.id,
+                          projectName: project.name,
+                          worktreeId: t.worktreeId,
+                        }),
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
           {contents.home.length ? (
             <>
               <div className="p-2 font-bold">ホーム</div>
@@ -722,6 +1033,20 @@ export function Tree({
             ヘルプ
           </button>
         </div>
+        {drag?.active ? (
+          <div
+            aria-hidden="true"
+            data-project-drag-badge=""
+            className="pointer-events-none fixed z-50 rounded-md border border-line bg-surface/85 px-2 py-1 text-[13px] font-bold wrap-anywhere shadow-lg"
+            style={{
+              left: drag.x + 12,
+              top: drag.y + 12,
+              maxWidth: drag.maxWidth,
+            }}
+          >
+            {drag.name}
+          </div>
+        ) : null}
         {tooltip ? <FullTitle button={tooltip} /> : null}
       </div>
     </section>

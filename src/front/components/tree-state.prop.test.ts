@@ -13,6 +13,7 @@ test.prop({
     const projects = names.map((name, i) => ({
       id: String(i),
       name,
+      colorIndex: i,
       counts: { decision: 0, instruction: 0, working: 0 },
       conversations: [{ id: "c", title: "会話", sign: "working" as const, unread: false }],
       terminals: [],
@@ -23,13 +24,12 @@ test.prop({
     const term = names[selected];
     const found = treeContents(data, " " + term.toUpperCase() + " ", expansion);
     expect(found.projects).toEqual(
-      projects.flatMap((project, i) =>
-        project.name.includes(term) ? [{ ...project, index: i, expanded: true, match: true }] : [],
+      projects.flatMap((project) =>
+        project.name.includes(term) ? [{ ...project, expanded: true, match: true }] : [],
       ),
     );
     expect(treeContents(data, "", expansion).projects[selected]).toEqual({
       ...projects[selected],
-      index: selected,
       expanded,
       match: true,
     });

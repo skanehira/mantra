@@ -314,9 +314,10 @@ async function setup(
   const projectIndex = async (): Promise<ProjectsResponse> => ({
     homeTerminals: [],
     urgent: [],
-    projects: [...details.values()].map(({ id, name }) => ({
+    projects: [...details.values()].map(({ id, name }, index) => ({
       id,
       name,
+      colorIndex: index,
       counts: { decision: 0, instruction: 0, working: 0 },
       conversations:
         id === second.id ? [{ id: "c2", title: "web work", sign: "working", unread: false }] : [],
@@ -324,7 +325,12 @@ async function setup(
     })),
   });
   const inbox = new InboxStore(
-    { projects: projectIndex, inbox: async () => ({ columns: [] }) },
+    {
+      projects: projectIndex,
+      inbox: async () => ({ columns: [] }),
+      saveBoardColumns: async (columns) => ({ columns }),
+      saveProjectOrder: async (projectIds) => ({ projectIds }),
+    },
     { now: Date.now, schedule: () => () => {}, storage: window.sessionStorage },
   );
   const navigate = vi.fn();

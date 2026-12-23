@@ -249,6 +249,7 @@ async function fixture(
     },
     projects: createProjectDependencies(() => database, {
       runner: () => ({ forward }),
+      projectOrderChanged: (ids) => hub.inbox([], ids, false),
       workspacesChanged: (ids) => hub.inbox([], ids),
       terminals: options.running
         ? () => ({ projectId: (id) => options.running?.().find((t) => t.id === id)?.projectId })
@@ -1568,8 +1569,8 @@ it("移動元で登録中の ID と名前だけを登録順に返し、空と消
     status: 200,
     body: {
       projects: [
-        { id: "z", name: "zeta" },
-        { id: "a", name: "alpha" },
+        { id: "z", name: "zeta", colorIndex: 0 },
+        { id: "a", name: "alpha", colorIndex: 1 },
       ],
     },
   });
@@ -1608,6 +1609,179 @@ async function removedOnlyFixture() {
   f.messages.length = f.calls.length = 0;
   return { ...f, db, conversation };
 }
+
+it("プロジェクトの並びを保存すると登録中の全プロジェクトを配信し、ツリーと移動候補の応答を保存した並びと登録順の色の位置で返す", async () => {
+  const { request, database, messages } = await fixture();
+  const db = database.sqlite;
+  db.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
+  db.prepare(
+    "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('a','a','/a','main',?),('b','b','/b','main',?),('c','c','/c','main',?),('d','d','/d','main',?)",
+  ).run(initialId, secondId, initialId, secondId);
+  messages.length = 0;
+  const order = (projectIds: string[]) => request("/api/projects/order", "PUT", { projectIds });
+  const projectsOf = async (path: string) => {
+    const body = (await request(path)).body as {
+      projects: { id: string; colorIndex: number }[];
+    };
+    return body.projects.map(({ id, colorIndex }) => [id, colorIndex]);
+  };
+  expect(await projectsOf("/api/projects")).toEqual([
+    ["a", 0],
+    ["b", 1],
+    ["c", 2],
+    ["d", 3],
+  ]);
+  expect(await projectsOf("/api/workspaces/" + initialId + "/projects")).toEqual([
+    ["a", 0],
+    ["c", 1],
+  ]);
+  expect(await order(["d", "c", "b", "a"])).toEqual({
+    status: 200,
+    body: { projectIds: ["d", "c", "b", "a"] },
+  });
+  expect(messages.map(({ topic, type, payload }) => ({ topic, type, payload }))).toEqual([
+    {
+      topic: "inbox",
+      type: "changed",
+      payload: {
+        conversation_ids: [],
+        project_ids: ["d", "c", "b", "a"],
+        membership_changed: false,
+      },
+    },
+  ]);
+  expect(await projectsOf("/api/projects")).toEqual([
+    ["d", 3],
+    ["c", 2],
+    ["b", 1],
+    ["a", 0],
+  ]);
+  expect(await projectsOf("/api/workspaces/" + initialId + "/projects")).toEqual([
+    ["c", 1],
+    ["a", 0],
+  ]);
+  expect(await projectsOf("/api/workspaces/" + secondId + "/projects")).toEqual([
+    ["d", 1],
+    ["b", 0],
+  ]);
+  const workspaces = (await request("/api/workspaces")).body as {
+    workspaces: { id: string; projectIds: string[] }[];
+  };
+  expect(workspaces.workspaces.map(({ id, projectIds }) => [id, projectIds])).toEqual([
+    [initialId, ["a", "c"]],
+    [secondId, ["b", "d"]],
+  ]);
+  messages.length = 0;
+  expect(await order(["a", "c"])).toEqual({
+    status: 200,
+    body: { projectIds: ["d", "a", "b", "c"] },
+  });
+  expect(await projectsOf("/api/projects")).toEqual([
+    ["d", 3],
+    ["a", 0],
+    ["b", 1],
+    ["c", 2],
+  ]);
+  messages.length = 0;
+  expect(await order([])).toEqual({
+    status: 200,
+    body: { projectIds: ["d", "a", "b", "c"] },
+  });
+  expect(messages).toEqual([]);
+  for (const body of [
+    { projectIds: ["unknown"] },
+    { projectIds: ["a", "a"] },
+    { projectIds: ["a", 1] },
+    { projectIds: "a" },
+    { projectIds: [], extra: true },
+    null,
+  ]) {
+    expect(await request("/api/projects/order", "PUT", body)).toEqual({
+      status: 400,
+      body: {
+        error: {
+          code: "invalid_input",
+          message: "プロジェクトの並び順が正しくありません。読み直してください。",
+        },
+      },
+    });
+  }
+  expect(await projectsOf("/api/projects")).toEqual([
+    ["d", 3],
+    ["a", 0],
+    ["b", 1],
+    ["c", 2],
+  ]);
+  db.exec(
+    "CREATE TRIGGER reject_order BEFORE UPDATE ON projects BEGIN SELECT RAISE(ABORT, 'fail'); END",
+  );
+  expect(await order(["c", "b", "a", "d"])).toEqual({
+    status: 500,
+    body: {
+      error: {
+        code: "internal",
+        message: "プロジェクトの並び順を保存できませんでした。もう一度お試しください。",
+      },
+    },
+  });
+  expect(await projectsOf("/api/projects")).toEqual([
+    ["d", 3],
+    ["a", 0],
+    ["b", 1],
+    ["c", 2],
+  ]);
+  expect(messages).toEqual([]);
+});
+
+it("新しいプロジェクトは解除済みも含む全行の最大値の次に並び、復元しても移動しても位置を変えない", async () => {
+  const f = await fixture();
+  f.database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
+  expect((await f.register()).status).toBe(201);
+  expect(
+    f.database.sqlite.prepare("SELECT id, sort_order FROM projects ORDER BY rowid").all(),
+  ).toEqual([{ id: "p1", sort_order: 1 }]);
+  expect((await f.request("/api/projects/p1", "DELETE")).status).toBe(200);
+  const other = join(f.home, "second");
+  f.fake.init(other);
+  expect((await f.register(other, "second")).status).toBe(201);
+  const third = join(f.home, "third");
+  f.fake.init(third);
+  expect((await f.register(third, "third")).status).toBe(201);
+  expect(
+    f.database.sqlite.prepare("SELECT id, sort_order FROM projects ORDER BY rowid").all(),
+  ).toEqual([
+    { id: "p1", sort_order: 1 },
+    { id: "p2", sort_order: 2 },
+    { id: "p3", sort_order: 3 },
+  ]);
+  expect((await f.register()).status).toBe(200);
+  expect(
+    (
+      await f.request("/api/projects/p1", "PATCH", {
+        workspaceId: secondId,
+        expectedWorkspaceId: initialId,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    f.database.sqlite.prepare("SELECT id, sort_order FROM projects ORDER BY rowid").all(),
+  ).toEqual([
+    { id: "p1", sort_order: 1 },
+    { id: "p2", sort_order: 2 },
+    { id: "p3", sort_order: 3 },
+  ]);
+  expect(
+    (
+      (await f.request("/api/projects")).body as {
+        projects: { id: string; colorIndex: number }[];
+      }
+    ).projects.map(({ id, colorIndex }) => [id, colorIndex]),
+  ).toEqual([
+    ["p1", 0],
+    ["p2", 1],
+    ["p3", 2],
+  ]);
+});
 
 it("削除の保存が途中で失敗したら所属の変更も取り消し、配信しない", async () => {
   const { request, messages, db, calls } = await removedOnlyFixture();

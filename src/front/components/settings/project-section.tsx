@@ -58,7 +58,7 @@ export type ProjectSectionOptions = {
 
 export type ProjectSection = {
   schedule: TimerPort["schedule"];
-  projectIndex?: number;
+  colorIndex?: number;
   project?: ProjectSettings;
   fields: Record<string, FieldDef>;
   notes: string[];
@@ -618,7 +618,9 @@ export function useProjectSection(
   const waiting = !problem && !project && (!index.data || id !== undefined);
   return {
     schedule: options.schedule,
-    projectIndex: project ? index.data?.projects.findIndex((p) => p.id === project.id) : undefined,
+    colorIndex: project
+      ? index.data?.projects.find((candidate) => candidate.id === project.id)?.colorIndex
+      : undefined,
     project,
     problem,
     loading: waiting,

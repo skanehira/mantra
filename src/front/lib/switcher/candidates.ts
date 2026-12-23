@@ -9,7 +9,7 @@ type Counts = Response["workspaces"][number]["counts"];
 type Owned = {
   projectId: string;
   projectName: string;
-  projectIndex: number;
+  colorIndex: number;
   workspaceName: string;
 };
 type Base = { key: string; id: string; title: string; workspaceId: string };
@@ -20,7 +20,7 @@ export type WorkspaceCandidate = Base & {
 };
 export type ProjectCandidate = Base & {
   kind: "project";
-  projectIndex: number;
+  colorIndex: number;
   workspaceName: string;
 } & Pick<Response["projects"][number], "counts" | "conversationCount">;
 export type ConversationCandidate = Base &
@@ -35,18 +35,16 @@ export type KindFilter = (typeof kindFilters)[number];
 
 export function buildCandidates(response: Response): Candidate[] {
   const spaces = new Map(response.workspaces.map((space) => [space.id, space]));
-  const projects = new Map(
-    response.projects.map((project, index) => [project.id, { project, index }]),
-  );
+  const projects = new Map(response.projects.map((project) => [project.id, project]));
   const sum = (key: keyof Counts) =>
     response.workspaces.reduce((total, space) => total + space.counts[key], 0);
   const owned = (projectId: string): Owned & { workspaceId: string } => {
     const entry = projects.get(projectId);
-    const workspaceId = entry?.project.workspaceId ?? "";
+    const workspaceId = entry?.workspaceId ?? "";
     return {
       projectId,
-      projectName: entry?.project.name ?? "",
-      projectIndex: entry?.index ?? 0,
+      projectName: entry?.name ?? "",
+      colorIndex: entry?.colorIndex ?? 0,
       workspaceId,
       workspaceName: spaces.get(workspaceId)?.name ?? "",
     };
@@ -59,7 +57,7 @@ export function buildCandidates(response: Response): Candidate[] {
       title: space.name,
       workspaceId: space.id,
       counts: space.counts,
-      projectNames: space.projectIds.flatMap((id) => projects.get(id)?.project.name ?? []),
+      projectNames: space.projectIds.flatMap((id) => projects.get(id)?.name ?? []),
     })),
     {
       key: `workspace:${allWorkspacesId}`,
@@ -74,16 +72,18 @@ export function buildCandidates(response: Response): Candidate[] {
       },
       projectNames: response.projects.map(({ name }) => name),
     },
-    ...response.projects.map(({ id, name, workspaceId, ...rest }, index): ProjectCandidate => ({
-      key: `project:${id}`,
-      kind: "project",
-      id,
-      title: name,
-      workspaceId,
-      workspaceName: spaces.get(workspaceId)?.name ?? "",
-      projectIndex: index,
-      ...rest,
-    })),
+    ...response.projects.map(
+      ({ id, name, workspaceId, colorIndex, ...rest }): ProjectCandidate => ({
+        key: `project:${id}`,
+        kind: "project",
+        id,
+        title: name,
+        workspaceId,
+        workspaceName: spaces.get(workspaceId)?.name ?? "",
+        colorIndex,
+        ...rest,
+      }),
+    ),
     ...response.conversations.map(({ id, projectId, title, ...rest }): ConversationCandidate => ({
       key: `conversation:${id}`,
       kind: "conversation",

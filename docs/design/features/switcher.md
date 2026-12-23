@@ -125,7 +125,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 | --- | --- |
 | 会話 | 状況の文 (例: 「質問 2 件: 期限切れの戻し方」)、作業場所 (「worktree: <名前>」、または「プロジェクトのディレクトリ」)、AI (「Claude Code」か「Codex」) |
 | プロジェクト | 「会話 <n> 件」 |
-| ワークスペース | 所属プロジェクトの名前を登録順に並べる。無ければ「プロジェクトはありません」 |
+| ワークスペース | 所属プロジェクトの名前を保存した並び順 (`features/ordering.md`) に並べる。無ければ「プロジェクトはありません」 |
 
 状況の文は、一覧のカードの 2 行目と同じ文である (features/inbox.md「GET /api/inbox」の `status`)。作業中の会話のように、カードの 2 行目が空のものは省く。
 
@@ -156,7 +156,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
 
 1. 「最近開いた記録」にある候補を、開いた時刻の新しい順に並べる
 2. 記録の無い会話を、最後の更新が新しい順に並べる。同じ時刻なら識別子の順にする
-3. 記録の無いプロジェクトを登録順に並べ、続けてワークスペースを作った順に並べ、最後に「すべてのワークスペース」を置く
+3. 記録の無いプロジェクトを保存した並び順 (`features/ordering.md`) に並べ、続けてワークスペースを作った順に並べ、最後に「すべてのワークスペース」を置く
 4. 表示中の候補 (いずれかの分割ウィンドウで開いているもの、表示先のワークスペース) は、上の順から外して末尾に置く
 
 窓を開いているあいだは、配信で読み直しても基準の順を変えない。各候補の状態・件数・経過だけを新しくし、増えた候補は表示中の候補の手前に足し、消えた候補は外す。
@@ -233,21 +233,19 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (検索語が空)、`
     { "id": "01JA…", "name": "仕事", "projectIds": ["01JC…", "01JK…"], "counts": { "decision": 4, "instruction": 1, "working": 6 } }
   ],
   "projects": [
-    { "id": "01JC…", "name": "shop-api", "workspaceId": "01JA…", "counts": { "decision": 3, "instruction": 1, "working": 2 }, "conversationCount": 3 }
+    { "id": "01JC…", "name": "shop-api", "workspaceId": "01JA…", "colorIndex": 0, "counts": { "decision": 3, "instruction": 1, "working": 2 }, "conversationCount": 3 }
   ],
   "conversations": [
     { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "agent": "claude" }
-    { "id": "01JE…", "projectId": "01JC…", "title": "予約 API の壁打ち", "sign": "decision", "unread": true, "status": "質問 2 件: 期限切れの戻し方", "lastActivityAt": 1764140000000, "worktreeName": "try-cache", "provider": "claude" }
   ]
 }
 ```
 
-- `workspaces` は全ワークスペースを作った順に返す。空のワークスペースも含める。`projectIds` は登録中のプロジェクトを登録順に並べる。`counts` は所属プロジェクトの `counts` の合計である
-- `projects` は登録中のプロジェクトを登録順に返す。`counts` は features/inbox.md「GET /api/projects」と同じ決め方にする。`conversationCount` は、この応答に入れたそのプロジェクトの会話の件数である
+- `workspaces` は全ワークスペースを作った順に返す。空のワークスペースも含める。`projectIds` は登録中のプロジェクトを保存した並び順 (`features/ordering.md`) に並べる。`counts` は所属プロジェクトの `counts` の合計である
+- `projects` は登録中のプロジェクトを保存した並び順 (`features/ordering.md`) に返す。各プロジェクトの `colorIndex` は、登録中のプロジェクトを登録順に並べたときの 0 から始まる位置で、色の割り当てに使う。`counts` は features/inbox.md「GET /api/projects」と同じ決め方にする。`conversationCount` は、この応答に入れたそのプロジェクトの会話の件数である
 - `conversations` は、登録中のプロジェクトの、行のセクション (判断待ち・指示待ち・作業中のどれか) に入る閉じていない `chat` の会話を全件返す。スレッドと、完了や設計完了、手動で設定したステータスで行のセクションの無い会話は入れない
 - `sign`・`unread`・`status`・`lastActivityAt` は、一覧のカードと同じ決め方にする (features/inbox.md「GET /api/inbox」)。`status` はカードの 2 行目の文で、空のカードでは空にする
 - `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`agent` は `conversations.agent` の値である
-- `worktreeName` は会話の作業場所が worktree ならその名前、プロジェクトのディレクトリなら `null` である。`provider` は `conversations.provider` の値である
 - 並べ替えは画面が行うので、`conversations` の順は決めない
 - 失敗は DESIGN.md「エラー応答」の共通のエラーとする
 

@@ -819,8 +819,8 @@ it("選んだ移動元の候補だけを表示し、行のフォーカスと選�
   request.mockResolvedValueOnce(
     Response.json({
       projects: [
-        { id: "p1", name: "shop" },
-        { id: "p2", name: "notes" },
+        { id: "p1", name: "shop", colorIndex: 0 },
+        { id: "p2", name: "notes", colorIndex: 1 },
       ],
     }),
   );
@@ -889,7 +889,9 @@ it("選び直し前の応答や閉じた後の失敗を捨て、移動元の削�
 it("同じ画面を作り直しても移動候補を保ち、取り消すと現在名にフォーカスを戻す", async () => {
   const { drop, request } = await reloadingForm(undefined, board);
   const { source } = openMoveDialog();
-  request.mockResolvedValueOnce(Response.json({ projects: [{ id: "item", name: "注文" }] }));
+  request.mockResolvedValueOnce(
+    Response.json({ projects: [{ id: "item", name: "注文", colorIndex: 0 }] }),
+  );
   await act(async () => fireEvent.change(source, { target: { value: "b" } }));
   fireEvent.click(screen.getByRole("radio", { name: "注文" }));
   await drop("q");
@@ -953,7 +955,9 @@ it("ツリーを閉じて右から移動を開き、画面が作り直されて�
 it("移動元の所属が変われば選択を破棄し、無関係の候補更新では選択を保つ", async () => {
   const { store, spaces, request } = await setup();
   const { source, submit } = openMoveDialog();
-  request.mockResolvedValueOnce(Response.json({ projects: [{ id: "p2", name: "shop" }] }));
+  request.mockResolvedValueOnce(
+    Response.json({ projects: [{ id: "p2", name: "shop", colorIndex: 0 }] }),
+  );
   await act(async () => fireEvent.change(source, { target: { value: "b" } }));
   const row = screen.getByRole("radio", { name: "shop" });
   act(() => row.focus());
@@ -1346,7 +1350,9 @@ it("移動を確定したときだけ選択した移動元を指定し、競合�
   const { list, request } = await reloadingForm();
   const { source, submit } = openMoveDialog();
   request
-    .mockResolvedValueOnce(Response.json({ projects: [{ id: "item", name: "shop" }] }))
+    .mockResolvedValueOnce(
+      Response.json({ projects: [{ id: "item", name: "shop", colorIndex: 0 }] }),
+    )
     .mockResolvedValueOnce(
       Response.json(
         { error: { code: "conflict", message: "所属が変わりました。" } },

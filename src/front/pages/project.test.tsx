@@ -285,3 +285,63 @@ describe("プロジェクトのボード", () => {
     expect(notify.mock.calls).toEqual([]);
   });
 });
+
+describe("プロジェクトのボードのカラムの並び替え", () => {
+  const labels = () =>
+    screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"));
+  function mockBoardRects(host: HTMLElement) {
+    host.getBoundingClientRect = () => new DOMRect(0, 0, 1600, 600);
+    const columns = Array.from(host.querySelectorAll<HTMLElement>("[data-column]"));
+    columns.forEach((column, index) => {
+      column.getBoundingClientRect = () => new DOMRect(index * 190, 0, 180, 400);
+    });
+    const row = host.querySelector<HTMLElement>("[data-board-row]")!;
+    row.getBoundingClientRect = () => new DOMRect(0, 0, 1520, 420);
+    return columns;
+  }
+
+  it("カラムの見出しをドラッグして離すと、そのカラムが離した位置に移り、並びを保存する", async () => {
+    const initial = projectBoard({ urgent: [card()] });
+    const { api, boardElement } = fixture(initial);
+    await screen.findByText("予約 API の壁打ち", { exact: true });
+    let current = initial;
+    api.saveBoardColumns.mockImplementation(async (columns) => {
+      current = {
+        columns: columns.map((name) => current.columns.find((column) => column.name === name)!),
+      };
+      return { columns };
+    });
+    api.inbox.mockImplementation(async () => current);
+    const columns = mockBoardRects(boardElement());
+    const reply = columns[1]!.getBoundingClientRect();
+    const design = columns[2]!.getBoundingClientRect();
+    const header = columns[2]!.querySelector<HTMLElement>("[data-column-head]")!;
+    fireEvent.pointerDown(header, { button: 0, clientX: design.left + 90, clientY: 100 });
+    fireEvent.pointerMove(window, { clientX: reply.left + reply.width / 4, clientY: 100 });
+    fireEvent.pointerUp(window, { clientX: reply.left + reply.width / 4, clientY: 100 });
+    await waitFor(() =>
+      expect(api.saveBoardColumns).toHaveBeenCalledWith([
+        "urgent",
+        "design",
+        "reply",
+        "implement",
+        "merge",
+        "pr",
+        "pending",
+        "done",
+      ]),
+    );
+    await waitFor(() =>
+      expect(labels()).toEqual([
+        "要対応",
+        "設計",
+        "応答",
+        "実装",
+        "マージ承認",
+        "PR",
+        "ペンディング",
+        "完了",
+      ]),
+    );
+  });
+});
