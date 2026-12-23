@@ -1,6 +1,13 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { formatStageElapsed, formatTokenCount, formatTurnElapsed, resolveStage } from "./stage";
+import {
+  conversationStatusOptions,
+  filterConversationStatusCandidates,
+  formatStageElapsed,
+  formatTokenCount,
+  formatTurnElapsed,
+  resolveStage,
+} from "./stage";
 
 const stages = [
   { stage: "reply", stageLabel: "応答" },
@@ -9,6 +16,7 @@ const stages = [
   { stage: "implement", stageLabel: "実装" },
   { stage: "impl_review", stageLabel: "実装レビュー" },
   { stage: "done", stageLabel: "完了" },
+  { stage: "pending", stageLabel: "ペンディング" },
   { stage: "pr", stageLabel: "PR" },
   { stage: "merged", stageLabel: "merge 済み" },
 ] as const;
@@ -69,6 +77,25 @@ test.prop([fc.integer({ min: 0, max: 9_999_999_999 })])(
           : tokens < 1_000_000_000
             ? 1_000_000
             : 1_000_000_000,
+    );
+  },
+);
+
+test.prop([
+  fc.string({ maxLength: 30 }),
+  fc.constantFrom(...conversationStatusOptions.map(({ value }) => value)),
+])(
+  "ステータスの候補は、打った文字を値に含む候補を残し、候補の値を打ったときはその値を必ず含む",
+  (query, value) => {
+    const needle = query.toLowerCase();
+    const result = filterConversationStatusCandidates(query).map((option) => option.value);
+    expect(
+      conversationStatusOptions.every(
+        ({ value: option }) => result.includes(option) === option.toLowerCase().includes(needle),
+      ),
+    ).toBe(true);
+    expect(filterConversationStatusCandidates(value).map((option) => option.value)).toContain(
+      value,
     );
   },
 );

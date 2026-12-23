@@ -1,13 +1,13 @@
 import { useMemo, useSyncExternalStore, type ReactNode } from "react";
 import useSWR from "swr";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import { compareInboxRows } from "../../../shared/inbox/order";
+import { compareInboxRows, compareUrgentCards } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
 import type { Timeline } from "../../../shared/progress/schema";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
-import { percent, taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines";
+import { taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines";
 import type { InboxStore, ListingResource } from "../../lib/inbox-store";
 import { transitionTasks, type TaskEvent, type TaskState } from "../list-tasks/transition";
 import type { SearchResult } from "../../lib/lifecycle/api";
@@ -26,21 +26,23 @@ import type { PhoneNavigation } from "../routes";
 import "./ListScreens.css";
 
 type Listed = { card: InboxCard; column: ColumnName };
-const sectionTitles = { decision: "判断待ち", instruction: "指示待ち", working: "作業中" } as const;
+
+function shownPercent(value: number) {
+  return value >= 100 ? 100 : Math.min(99, Math.round(value));
+}
 
 export function inboxSections(data: InboxResponse | null) {
   const listed = (data?.columns ?? []).flatMap((column) =>
     column.cards.map((card) => ({ card, column: column.name })),
   );
-  const section = (name: keyof typeof sectionTitles) =>
-    listed
-      .filter(({ card }) => card.section === name)
-      .sort((a, b) => compareInboxRows(a.card, b.card));
+  const bySection = (name: NonNullable<InboxCard["section"]>) =>
+    listed.filter(({ card }) => card.section === name);
   return {
     listed,
-    decision: section("decision"),
-    instruction: section("instruction"),
-    working: section("working"),
+    urgent: [...bySection("decision"), ...bySection("instruction")].sort((a, b) =>
+      compareUrgentCards(a.card, b.card),
+    ),
+    working: bySection("working").sort((a, b) => compareInboxRows(a.card, b.card)),
   };
 }
 
@@ -118,15 +120,41 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number) {
   if (busy && card.activity) {
     const { stageLabel, stageStartedAt, lastAction } = card.activity;
     const elapsed = formatStageElapsed(stageStartedAt, { now: () => now });
-    return (
-      <>
-        <b className="text-[13px] text-doing">{stageLabel}</b>{" "}
-        {column === "implement" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
-      </>
-    );
+    return {
+      primary: (
+        <>
+          <b className="text-[13px] text-doing">{stageLabel}</b>{" "}
+          {column === "implement" ? (card.tree?.task ?? elapsed) : `${elapsed} · ${lastAction}`}
+        </>
+      ),
+      secondary: card.pullRequests,
+    };
   }
   const status = cardStatus({ ...card, threadAnswers: 0 }, column, now);
-  return <span className={card.section === "decision" ? "text-wait" : "text-muted"}>{status}</span>;
+  if (card.reason === "pr_waiting")
+    return {
+      primary: <span className="text-muted">○ {card.pullRequests ?? status}</span>,
+      secondary: null,
+    };
+  if (card.section === "instruction" && card.pullRequests !== null)
+    return {
+      primary: <span className="text-wait">{card.pullRequests}</span>,
+      secondary: status,
+    };
+  if (card.section === "decision")
+    return {
+      primary: <span className="text-wait">{status}</span>,
+      secondary: card.pullRequests,
+    };
+  if (card.section === "instruction")
+    return {
+      primary: <span className="text-ink">{status}</span>,
+      secondary: null,
+    };
+  return {
+    primary: <span className="text-muted">{status}</span>,
+    secondary: card.pullRequests,
+  };
 }
 
 function selectedPlan(timeline: Timeline | null | undefined) {
@@ -214,7 +242,7 @@ function TaskPanel({
                 </span>
                 <span className="line-clamp-2 min-w-0 wrap-anywhere">{task.title}</span>
                 <span className={`text-xs ${tone}`}>{status.label}</span>
-                <span className="text-right text-xs">{percent(task.completed)}</span>
+                <span className="text-right text-xs">{shownPercent(task.completed * 100)}%</span>
               </li>
             );
           })}
@@ -249,34 +277,40 @@ function CardRow({
   const display =
     plan && lastResult === "shown" ? { ...card, progress: plan.progress, tree: plan.tree } : card;
   const value = hasProgress(column, card) ? display.progress : null;
+  const shown = value === null ? null : shownPercent(value);
+  const status = rowStatus(display, column, now);
   const startedAt = display.tree?.startedAt;
   const elapsed =
     startedAt == null ? "" : `${formatStageElapsed(startedAt, { now: () => now })}経過`;
+  const sign =
+    card.section === "decision"
+      ? { mark: "?", tone: "text-wait" }
+      : card.section === "instruction"
+        ? { mark: "›", tone: "text-accent" }
+        : null;
   return (
     <div className="border-b border-line bg-surface">
       <WorkLink
         {...openTarget(card)}
         navigation={navigation}
         title={card.title}
-        unread={card.unread}
+        sign={sign}
+        unread={card.unread && (card.section === "decision" || card.section === "instruction")}
         updated={formatElapsed(card.lastActivityAt, { now: () => now })}
+        updatePrefix={card.section === "working" && card.reason !== "pr_waiting"}
         project={showProject ? card.project.name : null}
         answers={card.threadAnswers}
-        withProgress={value !== null}
+        secondary={status.secondary}
+        withProgress={shown !== null}
       >
-        {rowStatus(display, column, now)}
+        {status.primary}
       </WorkLink>
-      {card.pullRequests !== null && card.reason !== "pr_waiting" ? (
-        <p className="px-4 pb-1 text-[12px] leading-[18px] text-muted">
-          <span className="block truncate">{card.pullRequests}</span>
-        </p>
-      ) : null}
-      {value !== null ? (
+      {shown !== null ? (
         <button
           type="button"
           className="phone-meter text-left text-accent"
           aria-expanded={open}
-          aria-label={`${card.title}のタスク、計画全体 ${value.toFixed(2)}%${elapsed ? "、" + elapsed : ""}${open ? "、閉じる" : ""}`}
+          aria-label={`${card.title}のタスク、計画全体 ${shown}%${elapsed ? "、" + elapsed : ""}${open ? "、閉じる" : ""}`}
           onClick={() =>
             dispatch(
               open
@@ -285,14 +319,14 @@ function CardRow({
             )
           }
         >
-          <b>{value.toFixed(2)}%</b>
+          <b>{shown}%</b>
           <span
             role="progressbar"
             aria-label="計画全体"
-            aria-valuenow={value}
+            aria-valuenow={shown}
             className="h-1.5 rounded-full bg-sel"
           >
-            <span className="block h-full rounded-full bg-accent" style={{ width: `${value}%` }} />
+            <span className="block h-full rounded-full bg-accent" style={{ width: `${shown}%` }} />
           </span>
           <span className="text-right text-xs text-muted">{elapsed}</span>
           <span className="flex items-center justify-end gap-1 text-[13px] font-bold">
@@ -344,18 +378,19 @@ function Sections({
       dispatch={tasks.dispatch}
     />
   );
+  const work = sections.working.filter(({ card }) => card.reason !== "pr_waiting").length;
+  const prWait = sections.working.length - work;
+  const sub = [work > 0 ? `作業 ${work}` : "", prWait > 0 ? `PR 待ち ${prWait}` : ""]
+    .filter(Boolean)
+    .join("・");
   return (
     <>
-      {(["decision", "instruction", "working"] as const).map((name) => (
-        <Section
-          key={name}
-          title={sectionTitles[name]}
-          icon={name}
-          empty={`${sectionTitles[name]}はありません`}
-        >
-          {sections[name].map(row)}
-        </Section>
-      ))}
+      <Section title="要対応" icon="decision" empty="要対応はありません">
+        {sections.urgent.map(row)}
+      </Section>
+      <Section title="進行中" icon="working" sub={sub}>
+        {sections.working.map(row)}
+      </Section>
     </>
   );
 }

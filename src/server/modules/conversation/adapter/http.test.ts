@@ -496,6 +496,7 @@ it.each([
           "report_conversation_stage",
           "complete_design",
           "create_conversation",
+          "list_created_conversations",
           "report_pull_request",
           "ask_developer",
           "timeline_tasks",
@@ -853,7 +854,7 @@ it("閉じた失敗会話の再開は届ける前の確認に断られた間は�
     })),
     sent: [
       { text: "失敗する指示", images: [], uuid: "uuid-1" },
-      { text: resumeText, images: [] },
+      { text: resumeText, images: [], uuid: expect.any(String) },
     ],
   });
 });
@@ -924,10 +925,16 @@ it.each(["開き直し前に成功", "開き直し後に成功", "失敗"] as co
       queue: failed ? [queued] : [],
       messages: [
         { text: "初回", images: [], uuid: "uuid-1" },
-        { text: resumeText, images: [] },
+        { text: resumeText, images: [], uuid: expect.any(String) },
         ...(failed
           ? []
-          : [{ text: "預けた指示", images: [{ data: png, mediaType: "image/png" }] }]),
+          : [
+              {
+                text: "預けた指示",
+                images: [{ data: png, mediaType: "image/png" }],
+                uuid: expect.any(String),
+              },
+            ]),
       ],
     });
   },
@@ -1321,6 +1328,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       "report_conversation_stage",
       "complete_design",
       "create_conversation",
+      "list_created_conversations",
       "report_pull_request",
       "ask_developer",
       "timeline_tasks",
@@ -1667,6 +1675,40 @@ it("キューの編集・取消しは書きかけとストックへ戻り、停�
     f.database.sqlite.prepare("SELECT state,sent_seq FROM stock_items WHERE id='s'").get(),
   ).toEqual({ state: "sent", sent_seq: seq });
   expect(await f.request(`/conversations/${id}/queue/stock-q`, "DELETE")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "すでに届きました" } },
+  });
+});
+
+it("会話の詳細の届く前の指示と切り替えの判定から child_merged の発言を除き、取り消しの対象にしない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child',?,'子の実装が完了しました。','[]',1,1000,'child_merged')",
+    )
+    .run(id);
+  const childOnly = (await f.snapshot(id)).body;
+  expect({
+    queue: childOnly.queue,
+    agentSwitchBlocked: childOnly.conversation.agentSwitchBlocked,
+  }).toEqual({ queue: [], agentSwitchBlocked: null });
+
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',2,1000)",
+    )
+    .run(id);
+  const withDeveloper = (await f.snapshot(id)).body;
+  expect({
+    queue: withDeveloper.queue.map((item) => item.id),
+    agentSwitchBlocked: withDeveloper.conversation.agentSwitchBlocked,
+  }).toEqual({
+    queue: ["dev"],
+    agentSwitchBlocked: "届く前の指示を送るか取り消すと切り替えられます。",
+  });
+
+  expect(await f.request(`/conversations/${id}/queue/child`, "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });
@@ -2699,6 +2741,7 @@ it("正常終了した番だけが預かった画像付き指示を順に届け�
         { data: png, mediaType: "image/png" },
         { data: png, mediaType: "image/png" },
       ],
+      uuid: expect.any(String),
     },
   ]);
   await expect
@@ -2881,7 +2924,7 @@ it("キューだけを配達して閉じた会話を開き直しても、未送�
     closedAt: null,
     messages: [
       { text: "最初", images: [], uuid: "uuid-1" },
-      { text: "預ける", images: [] },
+      { text: "預ける", images: [], uuid: expect.any(String) },
     ],
   });
 });
@@ -2932,7 +2975,7 @@ it.each(["text", "image"])(
       draft: expected,
       messages: [
         { text: "最初", images: [], uuid: "uuid-1" },
-        { text: "送る本文", images: [] },
+        { text: "送る本文", images: [], uuid: expect.any(String) },
       ],
     });
   },
@@ -3213,7 +3256,7 @@ it.each(["invalid_input", "internal"])(
     }).toEqual({
       messages: [
         { text: "最初", images: [], uuid: "uuid-1" },
-        { text: "直した内容\n\n次の指示", images: [] },
+        { text: "直した内容\n\n次の指示", images: [], uuid: expect.any(String) },
       ],
       draft: null,
       queue: [],
@@ -3264,6 +3307,7 @@ it.each(["text", "image"])(
         {
           text: kind === "text" ? "残る指示" : "",
           images: kind === "image" ? [{ data: png, mediaType: "image/png" }] : [],
+          uuid: expect.any(String),
         },
       ],
       queue: [],
@@ -3375,6 +3419,7 @@ it.each([
               {
                 text,
                 images: images.slice(missing).map(() => ({ data: png, mediaType: "image/png" })),
+                uuid: expect.any(String),
               },
             ]),
       ],
@@ -3438,7 +3483,7 @@ it.each([
       }).toEqual({
         sent: [
           { text: "初回", images: [], uuid: "uuid-1" },
-          { text: "", images: [{ data: png, mediaType: "image/png" }] },
+          { text: "", images: [{ data: png, mediaType: "image/png" }], uuid: expect.any(String) },
         ],
         queue: [],
         draft,
@@ -3622,7 +3667,11 @@ it.each(["edit", "cancel-all-draft", "cancel-all-stock", "cancel-one"])(
           leaseHeldAtSend: true,
           sent: [
             { text: "最初", images: [], uuid: "uuid-1" },
-            { text, images: [{ data: changedBytes, mediaType: "image/gif" }] },
+            {
+              text,
+              images: [{ data: changedBytes, mediaType: "image/gif" }],
+              uuid: expect.any(String),
+            },
           ],
           event: {
             text,
@@ -3836,6 +3885,7 @@ it.each([
                 ? { data: png, mediaType: "image/png" }
                 : { data: gif, mediaType: "image/gif" },
             ],
+            uuid: expect.any(String),
           },
         ],
         event: {
@@ -3940,6 +3990,7 @@ it.each(["id", "position", "client_id", "created_at", "timeline_comments", "stoc
           {
             text: ordered.map((item) => item.text).join("\n\n"),
             images: ordered.map(() => ({ data: png, mediaType: "image/png" })),
+            uuid: expect.any(String),
           },
         ],
         payload: {
@@ -4037,7 +4088,11 @@ it("画像準備中のキュー編集で再試行しても、停止した質問�
     }).toEqual({
       messages: [
         { text: "質問", images: [], uuid: "uuid-1" },
-        { text: "最新の相談指示\n\nQ: Q1\nA: A", images: [{ data: gif, mediaType: "image/gif" }] },
+        {
+          text: "最新の相談指示\n\nQ: Q1\nA: A",
+          images: [{ data: gif, mediaType: "image/gif" }],
+          uuid: expect.any(String),
+        },
       ],
       answers: [{ request_id: requested.payload.request_id, answers, as_message: true }],
       delivered: {
@@ -5376,6 +5431,94 @@ it("Ollama Cloud の一覧の取得に失敗している間は保存していな
   });
 });
 
+it("（US-097）会話を Fireworks に切り替えると固定のモデルを保存して Fireworks で再開し、ほかのモデルは 400 で断る", async () => {
+  const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+  const f = await fixture({
+    rules: [
+      { match: "^一回目$", steps: [{ text: "一" }, { end: "success" }] },
+      { match: "^二回目$", steps: [{ text: "二" }, { end: "success" }] },
+    ],
+  });
+  const id = await f.start();
+  const turnEnds = () =>
+    f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "turn_end").length;
+  expect(await f.send(id, "一回目", "m1")).toEqual(delivered);
+  await expect.poll(turnEnds).toBe(1);
+  expect(
+    await f.request(`/conversations/${id}/agent`, "PUT", {
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: "qwen3:cloud",
+      expectedRevision: 0,
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message: "選んだ API プロバイダーのモデルを指定してください。",
+      },
+    },
+  });
+  const switched = await f.request<{ agentRevision: number }>(`/conversations/${id}/agent`, "PUT", {
+    agent: "claude",
+    apiProvider: "fireworks",
+    modelOverride: fireworksModel,
+    expectedRevision: 0,
+  });
+  expect(switched.status).toBe(200);
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    apiProvider: "fireworks",
+    modelOverride: fireworksModel,
+    resolvedModel: fireworksModel,
+    inheritedModel: fireworksModel,
+  });
+  expect(
+    await f.request(`/conversations/${id}/messages`, "POST", {
+      text: "二回目",
+      images: [],
+      clientMessageId: "m2",
+      mode: "send",
+      expectedAgentRevision: switched.body.agentRevision,
+    }),
+  ).toMatchObject({ status: 202 });
+  await expect.poll(turnEnds).toBe(2);
+  expect(f.agent.opened.at(-1)).toMatchObject({
+    apiProvider: "fireworks",
+    model: fireworksModel,
+    resume: true,
+  });
+});
+
+it("（US-097）FIREWORKS_API_KEY が無いランナーでは会話を Fireworks に切り替えず、キーの案内を 400 で返す", async () => {
+  const f = await fixture({ fireworks_available: false, rules: [] });
+  const id = await f.start();
+  expect(
+    await f.request(`/conversations/${id}/agent`, "PUT", {
+      agent: "claude",
+      apiProvider: "fireworks",
+      modelOverride: "deepseek-v4p1-flash-1214-ultrafast",
+      expectedRevision: 0,
+    }),
+  ).toEqual({
+    status: 400,
+    body: {
+      error: {
+        code: "invalid_input",
+        message:
+          "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+      },
+    },
+  });
+  expect((await f.snapshot(id)).body.conversation).toMatchObject({
+    apiProvider: "default",
+    agentRevision: 0,
+  });
+});
+
 describe("実行中のコマンドの API", () => {
   const commandScript: AgentScript = {
     rules: [
@@ -5571,4 +5714,81 @@ it("ツールの結果の記録は本文を返さず、結果の本文の API �
     status: 400,
     body: { error: { code: "invalid_input", message: "入力を確認してください。" } },
   });
+});
+
+it("マージ承認の会話のステータスを手動で変えると、未マージの承認の記録を消し、マージ済みの記録は残す", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  f.database.sqlite
+    .prepare(
+      `UPDATE conversations SET stage = 'merge_approval', stage_changed_at = 100 WHERE id = ?`,
+    )
+    .run(id);
+  f.database.sqlite
+    .prepare(
+      `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at)
+       VALUES (?, 'wt', 'feature/x', 'abc', '[]', 100)`,
+    )
+    .run(id);
+  expect(await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect(
+    f.database.sqlite
+      .prepare(
+        "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id = ?",
+      )
+      .get(id),
+  ).toEqual({ count: 0 });
+
+  const merged = await f.start();
+  f.database.sqlite
+    .prepare(
+      `UPDATE conversations SET stage = 'merge_approval', stage_changed_at = 100 WHERE id = ?`,
+    )
+    .run(merged);
+  f.database.sqlite
+    .prepare(
+      `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at)
+       VALUES (?, 'wt', 'feature/x', 'abc', '[]', 100, 200)`,
+    )
+    .run(merged);
+  expect(await f.request(`/conversations/${merged}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect(
+    f.database.sqlite
+      .prepare(
+        "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id = ?",
+      )
+      .get(merged),
+  ).toEqual({ count: 1 });
+});
+
+it("手動で設定したステータスは会話の現在の工程として PR より優先し、AI が工程を知らせると知らせた工程に変わる", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  expect((await f.snapshot(id)).body.currentStage).toBe("reply");
+  expect(await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect((await f.snapshot(id)).body.currentStage).toBe("pending");
+
+  const tool = f
+    .runner()
+    .runtime.tools.all("chat")
+    .find((entry) => entry.name === "report_conversation_stage")!;
+  await tool.handler({ stage: "design" }, { conversationId: id, projectId: "p" });
+  expect((await f.snapshot(id)).body.currentStage).toBe("design");
+
+  await f.request(`/conversations/${id}/status`, "PUT", { status: "pending" });
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO conversation_pull_requests (conversation_id,url,source,number,state,created_at) VALUES (?, 'https://github.com/o/r/pull/1', 'reported', 1, 'open', 1)",
+    )
+    .run(id);
+  expect((await f.snapshot(id)).body.currentStage).toBe("pending");
 });

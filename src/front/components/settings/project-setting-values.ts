@@ -1,13 +1,15 @@
 import {
   agentNames,
   agentSchema,
+  apiProviderKeyMissingMessage,
   apiProviderNames,
   claudeModelList,
+  cloudDefaultModels,
   defaultModelLabel,
-  ollamaDefaultModel,
-  ollamaDefaultModelLabel,
+  isCloudApiProvider,
   providerName,
   type AgentModels,
+  type CloudApiProvider,
   type ModelInfo,
 } from "../../../shared/agent";
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
@@ -27,6 +29,36 @@ type Setting = {
   toPatch?: (value: FieldValue) => unknown;
 };
 
+export const providerAvailabilityChecking = "接続先の利用可否を確認しています…";
+export const providerAvailabilityFailed = "接続先の利用可否を確認できませんでした。";
+const cloudProviders: readonly CloudApiProvider[] = ["ollama-cloud", "fireworks"];
+
+export function providerNotices(
+  providers: AgentModels["apiProviders"] | undefined,
+  failed: boolean,
+): string[] {
+  if (!providers) return [failed ? providerAvailabilityFailed : providerAvailabilityChecking];
+  return cloudProviders
+    .filter((id) => !cloudAvailable(providers, id))
+    .map((id) => apiProviderKeyMissingMessage[id]);
+}
+
+export function cloudAvailable(
+  providers: AgentModels["apiProviders"] | undefined,
+  id: CloudApiProvider,
+): boolean {
+  return providers?.find((provider) => provider.id === id)?.available === true;
+}
+
+export function cloudModelFallback(provider: CloudApiProvider): ModelInfo {
+  return {
+    id: cloudDefaultModels[provider],
+    displayName: defaultModelLabel("claude", provider),
+    isDefault: true,
+    apiProvider: provider,
+  };
+}
+
 const options = (entries: [string, string][]) =>
   entries.map(([value, label]) => ({ value, label }));
 
@@ -41,20 +73,17 @@ function modelProviderMatches(project: ProjectSettings): boolean {
 
 function modelOptions(project: ProjectSettings, models: ModelInfo[] | undefined) {
   const saved = modelProviderMatches(project) ? project.model : null;
+  const cloud =
+    project.resolvedAgent === "claude" && isCloudApiProvider(project.resolvedApiProvider)
+      ? project.resolvedApiProvider
+      : null;
   const list =
     project.resolvedAgent === "claude" && project.resolvedApiProvider === "default"
       ? claudeModelList
-      : project.resolvedAgent === "claude" && project.resolvedApiProvider === "ollama-cloud"
+      : cloud
         ? models
-          ? models.filter((model) => model.apiProvider === "ollama-cloud")
-          : [
-              {
-                id: ollamaDefaultModel,
-                displayName: ollamaDefaultModelLabel,
-                isDefault: true,
-                apiProvider: "ollama-cloud" as const,
-              },
-            ]
+          ? models.filter((model) => model.apiProvider === cloud)
+          : [cloudModelFallback(cloud)]
         : (models ?? []);
   const entries = list.map((model) => ({ value: model.id, label: model.displayName }));
   const found = saved !== null && list.some((model) => model.id === saved);
@@ -95,7 +124,6 @@ export const projectSettings: readonly Setting[] = [
           value: providerName("codex", null),
           editable: false,
         };
-      const available = providers?.find((provider) => provider.id === "ollama-cloud")?.available;
       return {
         label: "API プロバイダー",
         type: "choice",
@@ -106,11 +134,11 @@ export const projectSettings: readonly Setting[] = [
             label: `全体の設定と同じ (${apiProviderNames[project.resolvedApiProvider ?? "default"]})`,
           },
           { value: "default", label: apiProviderNames.default },
-          {
-            value: "ollama-cloud",
-            label: apiProviderNames["ollama-cloud"],
-            ...(available !== true ? { disabled: true } : {}),
-          },
+          ...cloudProviders.map((id) => ({
+            value: id,
+            label: apiProviderNames[id],
+            ...(cloudAvailable(providers, id) ? {} : { disabled: true }),
+          })),
         ],
         editable: true,
       };

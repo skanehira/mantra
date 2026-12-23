@@ -337,3 +337,53 @@ describe("完了の会話への開発者の入力", () => {
     expect(f.stageNotices).toEqual([id]);
   });
 });
+
+describe("ペンディングの会話への開発者の入力", () => {
+  const pending = async (f: Awaited<ReturnType<typeof setup>>) => {
+    const id = await f.start();
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'pending', stage_changed_at = 100, stage_manual = 1 WHERE id = ?",
+      )
+      .run(id);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES (?, 1, 'pending', 'manual', 100)",
+      )
+      .run(id);
+    expect(await f.card("pending", id)).toMatchObject({
+      sign: "waiting",
+      stageLabel: "ペンディング",
+      stageChangedAt: 100,
+    });
+    return id;
+  };
+  const manual = (f: Awaited<ReturnType<typeof setup>>, id: string) =>
+    f.database.sqlite
+      .prepare("SELECT stage_manual AS manual FROM conversations WHERE id = ?")
+      .get(id) as { manual: number };
+  const inputs = {
+    発言: (f: Awaited<ReturnType<typeof setup>>, id: string) => f.send(id, "developer"),
+    質問への回答: async (f: Awaited<ReturnType<typeof setup>>, id: string) => {
+      f.runner.runtime.record(id, [developerInputs.質問への回答]);
+    },
+  };
+
+  it.each(Object.keys(inputs) as (keyof typeof inputs)[])(
+    "（US-093）ペンディングの会話に開発者が%sを送ると、会話のステータスが応答に戻り、カードがペンディングのカラムから出る",
+    async (input) => {
+      const f = await setup();
+      const id = await pending(f);
+
+      await inputs[input](f, id);
+
+      expect(f.stage(id)).toEqual({ stage: "reply" });
+      expect(manual(f, id)).toEqual({ manual: 0 });
+      expect(f.events(id)).toEqual([
+        { stage: "pending", trigger: "manual" },
+        { stage: "reply", trigger: "input" },
+      ]);
+      expect(await f.card("pending", id)).toBeNull();
+    },
+  );
+});

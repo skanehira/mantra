@@ -625,6 +625,102 @@ it.each(["event", "runStateChanged", "turnEnded"] as const)(
   },
 );
 
+it("番の終わりに child_merged の行を 2 件預けたとき、配達する user_message と AI への本文の順序が預けた順になる", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start("chat", "hold");
+  f.store.enqueue({
+    id: "child-a",
+    conversationId: id,
+    text: "A の実装が完了しました。",
+    images: [],
+    position: 1,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  f.store.enqueue({
+    id: "child-b",
+    conversationId: id,
+    text: "B の実装が完了しました。",
+    images: [],
+    position: 2,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.events(id).some((e) => e.type === "turn_end"));
+  await f.runtime.serial(id, () => Promise.resolve(ok(undefined)));
+  await f.until(id, () => f.store.events(id).filter((e) => e.type === "user_message").length >= 3);
+  expect({
+    messages: f.store
+      .events(id)
+      .filter((event) => event.type === "user_message")
+      .map((event) => ({
+        text: event.type === "user_message" ? event.payload.text : "",
+        origin: event.type === "user_message" ? event.payload.origin : "",
+      })),
+    queue: f.store.queue(id),
+    sent: agent.sent.map((message) => message.text),
+  }).toEqual({
+    messages: [
+      { text: "hold", origin: "developer" },
+      { text: "A の実装が完了しました。", origin: "child_merged" },
+      { text: "B の実装が完了しました。", origin: "child_merged" },
+    ],
+    queue: [],
+    sent: ["hold", "A の実装が完了しました。\n\nB の実装が完了しました。"],
+  });
+});
+
+it("番の終わりに child_merged の行を開発者の指示と混ぜず、別の user_message として届ける", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start("chat", "hold");
+  await f.runtime.send(id, send("one"));
+  await f.runtime.send(id, send("two"));
+  f.store.enqueue({
+    id: "child-merged",
+    conversationId: id,
+    text: "子の実装が完了しました。",
+    images: [],
+    position: 3,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "child_merged",
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.events(id).some((e) => e.type === "turn_end"));
+  await f.runtime.serial(id, () => Promise.resolve(ok(undefined)));
+  await f.until(id, () =>
+    f.store
+      .events(id)
+      .some((e) => e.type === "user_message" && e.payload.origin === "child_merged"),
+  );
+  expect({
+    messages: f.store
+      .events(id)
+      .filter((event) => event.type === "user_message")
+      .map((event) => ({
+        text: event.type === "user_message" ? event.payload.text : "",
+        origin: event.type === "user_message" ? event.payload.origin : "",
+      })),
+    queue: f.store.queue(id),
+    sent: agent.sent.map((message) => message.text),
+  }).toEqual({
+    messages: [
+      { text: "hold", origin: "developer" },
+      { text: "one\n\ntwo", origin: "queued" },
+      { text: "子の実装が完了しました。", origin: "child_merged" },
+    ],
+    queue: [],
+    sent: ["hold", "one\n\ntwo\n\n子の実装が完了しました。"],
+  });
+});
+
 it.each(["event"] as const)(
   "%s の同期・非同期購読者が失敗しても他の受け手と操作を続ける",
   async (type) => {
@@ -1313,9 +1409,128 @@ it("サブエージェントの出力は出力トークンの数に数えない"
   agent.outputs[0].push(turnEnd("success"));
   await f.until(id, () => f.store.get(id)?.runState === "idle");
   expect(f.signals.filter((s) => s.type === "outputTokens")).toEqual([
-    { type: "outputTokens", conversationId: id, tokens: 2 },
-    { type: "outputTokens", conversationId: id, tokens: 5 },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 2,
+      decode: { startedAt: 100000, characters: 8, confirmed: null, endedAt: null },
+    },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 5,
+      decode: { startedAt: 100000, characters: 8, confirmed: 5, endedAt: 100000 },
+    },
   ]);
+});
+
+it("メッセージの最初のトークンから確定までの時刻を測り、確定した数と時刻を速さの材料に載せる", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "あいうえお", parentToolUseId: null });
+  await f.until(id, () => signals().length === 1);
+  expect(signals()[0]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 2,
+    decode: { startedAt: 100000, characters: 5, confirmed: null, endedAt: null },
+  });
+  await f.clock.advance(1500);
+  agent.outputs[0].push({ kind: "message_usage", outputTokens: 12, parentToolUseId: null });
+  await f.until(id, () => signals().length === 2);
+  expect(signals()[1]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 12,
+    decode: { startedAt: 100000, characters: 5, confirmed: 12, endedAt: 101500 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
+});
+
+it("確定した数が届かないメッセージは、主の発言でデコードを確定する", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "abcd", parentToolUseId: null });
+  await f.until(id, () => signals().length === 1);
+  await f.clock.advance(2000);
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u",
+    text: "abcd",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 2);
+  expect(signals()[1]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 1,
+    decode: { startedAt: 100000, characters: 4, confirmed: null, endedAt: 102000 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
+});
+
+it("次のメッセージが始まるとデコードの材料を空にし、2 つ目のメッセージの最初のトークンから測り直す", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start();
+  await f.runtime.send(id, { text: "run", images: [], origin: "developer" });
+  const signals = () => f.signals.filter((s) => s.type === "outputTokens");
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "abcd", parentToolUseId: null });
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u1",
+    text: "abcd",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 2);
+  await f.clock.advance(1000);
+  agent.outputs[0].push({ kind: "message_start", parentToolUseId: null });
+  agent.outputs[0].push({ kind: "text_delta", text: "efgh", parentToolUseId: null });
+  await f.until(id, () => signals().length === 4);
+  expect(signals().slice(2)).toEqual([
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 1,
+      decode: { startedAt: null, characters: 0, confirmed: null, endedAt: null },
+    },
+    {
+      type: "outputTokens",
+      conversationId: id,
+      tokens: 2,
+      decode: { startedAt: 101000, characters: 4, confirmed: null, endedAt: null },
+    },
+  ]);
+  await f.clock.advance(1500);
+  agent.outputs[0].push({
+    kind: "assistant_text",
+    uuid: "u2",
+    text: "efgh",
+    parentToolUseId: null,
+  });
+  await f.until(id, () => signals().length === 5);
+  expect(signals()[4]).toEqual({
+    type: "outputTokens",
+    conversationId: id,
+    tokens: 2,
+    decode: { startedAt: 101000, characters: 4, confirmed: null, endedAt: 102500 },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.get(id)?.runState === "idle");
 });
 
 async function startInWorktree(f: ReturnType<typeof fixture>) {
@@ -1876,7 +2091,7 @@ describe("バックグラウンドのタスクの数", () => {
     (await f.runtime.resume(id))._unsafeUnwrap();
 
     expect(f.agent.sent.at(-1)?.text).toBe(
-      "中断したところから続けてください。\n裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。止まったサブエージェントは、SendMessage で同じサブエージェントに続きを頼むと、止まる前の文脈のまま続きから動きます。ほかのタスクは、必要なら起動し直してください。",
     );
   });
 
@@ -1961,8 +2176,84 @@ describe("バックグラウンドのタスクの数", () => {
     (await restarted.resume(id))._unsafeUnwrap();
 
     expect(f.agent.sent.at(-1)?.text).toBe(
-      "中断したところから続けてください。\n裏で動かしていた作業 (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。止まったサブエージェントは、SendMessage で同じサブエージェントに続きを頼むと、止まる前の文脈のまま続きから動きます。ほかのタスクは、必要なら起動し直してください。",
     );
+  });
+
+  it("Codex の会話では、再起動のあとに再開すると、SendMessage の案内を含まない文でタスクが止まったことが届く", async () => {
+    const f = fixture(backgroundScript);
+    const id = await f.start("chat");
+    const switched = await f.runtime.switchAgent(id, "codex", 0, () => false);
+    if (switched.isErr()) throw new Error("SWITCH:" + JSON.stringify(switched.error));
+    (
+      await f.runtime.send(id, {
+        ...send("終わりを待たない"),
+        expectedAgentRevision: switched.value.agent_revision,
+      })
+    )._unsafeUnwrap();
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 1,
+    );
+
+    const restarted = await f.restart();
+    (await restarted.resume(id))._unsafeUnwrap();
+
+    expect(f.agent.sent.at(-1)?.text).toBe(
+      "中断したところから続けてください。\nバックグラウンドのタスク (サブエージェント、Monitor、バックグラウンドのコマンド) も止まり、その結果は届きません。必要なら起動し直してください。",
+    );
+  });
+
+  it("再起動のあとに再開した番は、SDK が指示より先に流す空の番の終わりでは終わらず、作業中のまま続く", async () => {
+    const f = fixture({
+      ...backgroundScript,
+      rules: [
+        { match: "^中断したところから", steps: [{ text: "再開しました" }, { hold: true }] },
+        ...backgroundScript.rules,
+      ],
+    });
+    const id = await f.start("chat", "終わりを待たない");
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "idle" && f.store.get(id)?.backgroundTasks === 1,
+    );
+    const restarted = await f.restart();
+    const open = f.agent.open.bind(f.agent);
+    f.agent.open = (params) => {
+      const session = open(params);
+      let sent = false;
+      return {
+        ...session,
+        send: (input) => {
+          sent = true;
+          session.send(input);
+        },
+        output: (async function* () {
+          for await (const output of session.output) {
+            if (sent) {
+              sent = false;
+              yield turnEnd("success", null);
+            }
+            yield output;
+          }
+        })(),
+      };
+    };
+    const resumedFrom = f.store.get(id)!.lastSeq;
+
+    (await restarted.resume(id))._unsafeUnwrap();
+    await expect
+      .poll(() =>
+        f.store
+          .events(id)
+          .some((event) => event.seq > resumedFrom && event.type === "assistant_text"),
+      )
+      .toBe(true);
+
+    expect(
+      f.store.events(id).filter((event) => event.seq > resumedFrom && event.type === "turn_end"),
+    ).toEqual([]);
+    expect(f.store.get(id)?.runState).toBe("working");
   });
 
   it("利用枠を使い切った会話でも、再起動で終わりの記録が無いコマンドに stopped を書く", async () => {

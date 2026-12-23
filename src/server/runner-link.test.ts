@@ -112,6 +112,34 @@ it("未対応の操作が平文の404を返したとき、API にランナー更
   }
 });
 
+it("期限を過ぎたときは、指定した期限切れの文で 503 を返す", async () => {
+  const s = await fixture();
+  const connected = s.connected();
+  s.link.start();
+  await connected;
+  s.operation(() => {});
+  try {
+    const pending = s.link.call(
+      "POST",
+      "/slow",
+      {},
+      {
+        missingRouteMessage: "更新してください。",
+        timeoutMs: 100,
+        timeoutMessage: "期限切れです。",
+      },
+    );
+    s.clock.advance(100);
+    const result = await pending;
+    expect(result.isErr() ? result.error : null).toEqual({
+      code: "runner_unavailable",
+      message: "期限切れです。",
+    });
+  } finally {
+    await s.close();
+  }
+});
+
 it.each(["end", "close", "error"] as const)(
   "初回未接続とchangesの%s後は操作せず503を返し、回復後は成功する",
   async (ending) => {

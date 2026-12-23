@@ -72,7 +72,7 @@ function CloseConfirm({
             ))}
           </span>
         </p>
-        <p className="text-[13px]">会話: {title} に、残っているものがあります。</p>
+        <p className="text-[13px]">{title} に、残っているものがあります。</p>
         <div className="flex flex-col text-[13px]">
           {rows.map(([name, value]) => (
             <p key={name} className="flex gap-3 leading-6">

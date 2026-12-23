@@ -12,6 +12,7 @@ import type {
   RelatedConversation,
 } from "../../../../shared/conversation/api";
 import type { StoredEvent } from "../../../../shared/events";
+import type { ConversationStatus } from "../../../../shared/activity/stage";
 import type { QueueItem, MessageDependencies } from "./message-port";
 export type ConversationError = {
   code:
@@ -77,6 +78,15 @@ export interface ConversationRepository extends MessageRetractionReads {
   relatedConversations(id: string): RelatedConversation[];
   saveConversationStage(id: string, stage: string, at: number): void;
   appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
+  conversationStageState(id: string): {
+    kind: string;
+    stage: string | null;
+    stageChangedAt: number | null;
+    stageManual: boolean;
+    closedAt: number | null;
+  } | null;
+  saveConversationStatus(id: string, status: ConversationStatus, at: number): void;
+  deleteUnmergedMergeApproval(id: string): void;
 }
 export type ImageStorage = {
   save(

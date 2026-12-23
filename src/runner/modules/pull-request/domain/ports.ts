@@ -28,8 +28,21 @@ export type PullRequestConversation = {
   worktreeId: string | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  stageManual: boolean;
   closedAt: number | null;
   lastSeq: number;
+};
+
+export type MergeApprovalWriter = {
+  saveApproval(row: {
+    conversationId: string;
+    worktreeId: string;
+    branch: string;
+    commit: string;
+    issues: number[];
+    createdAt: number;
+  }): void;
+  deleteUnmerged(conversationId: string): void;
 };
 
 export type PullRequestStore = {
@@ -68,7 +81,7 @@ export type PullRequestStore = {
   }): void;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
   developerInputAfter(conversationId: string, seq: number): boolean;
-  revertDoneStage(conversationId: string, at: number): boolean;
+  revertFinishedStage(conversationId: string, at: number): boolean;
   appendStageEvent(row: {
     conversationId: string;
     stage: ConversationStageEventStage;

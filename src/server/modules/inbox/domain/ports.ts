@@ -2,7 +2,7 @@ import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { Result } from "neverthrow";
-import type { ProgressEvent } from "../../conversation/domain/progress-port";
+import type { ProgressEvent, TaskDurationRequest } from "../../conversation/domain/progress-port";
 import type { Agent } from "../../../../shared/agent";
 export type InboxConversation = {
   id: string;
@@ -20,6 +20,7 @@ export type InboxConversation = {
   closedAt: number | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  stageManual: boolean;
   pullRequests: InboxPullRequest[];
   stageEvents: InboxStageEvent[];
   backgroundWait: BackgroundWait | null;
@@ -74,6 +75,7 @@ export type InboxDependencies = {
   terminals?: () => InboxTerminal[];
   resetTime(at: number): string;
   progress?: (conversationIds: readonly string[]) => ReadonlyMap<string, CardProgress>;
+  taskDurations?: (requests: readonly TaskDurationRequest[]) => ReadonlyMap<string, number | null>;
   closedShown?: number;
   notifications?: {
     list(limit: number, workspaceId?: string): NotificationItem[];

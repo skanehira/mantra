@@ -20,7 +20,7 @@ import { lineView } from "../../items/item-window.test-support";
 
 vi.setConfig({ testTimeout: 15_000 });
 
-const mainTitle = "会話: 在庫の設計";
+const mainTitle = "在庫の設計";
 const searchTitle = "会話を検索";
 
 function conversation(id: string): Snapshot {
@@ -40,7 +40,7 @@ function conversation(id: string): Snapshot {
       runState: "idle",
       stopReason: null,
       resetsAt: null,
-      lastSeq: thread ? 1 : 0,
+      lastSeq: thread || id !== "closed" ? 1 : 0,
       lastReadSeq: 0,
       lastPosition: null,
       closedAt: id === "closed" ? 90_000 : null,
@@ -164,16 +164,17 @@ function mount(
     if (request.path.endsWith("/messages"))
       return Response.json({ result: "delivered", queueItem: null }, { status: 202 });
     if (request.path.includes("/events?")) {
-      const events = request.path.includes("/t")
-        ? [
-            {
-              seq: 1,
-              type: "assistant_text",
-              payload: { text: "在庫を確認しました", parent_tool_use_id: null },
-              createdAt: 1,
-            },
-          ]
-        : [];
+      const events =
+        request.path.includes("/t") || !request.path.includes("/conversations/closed")
+          ? [
+              {
+                seq: 1,
+                type: "assistant_text",
+                payload: { text: "在庫を確認しました", parent_tool_use_id: null },
+                createdAt: 1,
+              },
+            ]
+          : [];
       return Response.json({ events, lastSeq: events.length, hasMore: false });
     }
     const id = request.path.split("/").at(-1)!;
@@ -305,7 +306,7 @@ it("（US-076）AI が作業中で確かめられなかった項目がある会�
     await waitFor(() => expect(dialog()).not.toBeNull());
     expect(dialog()!.textContent).toBe(
       "会話を閉じますか?y AI を止めて閉じるn やめる" +
-        "会話: 在庫の設計 に、残っているものがあります。" +
+        "在庫の設計 に、残っているものがあります。" +
         "AI の作業作業中です。閉じると止めます" +
         "未コミットの変更確かめられませんでした (10 秒で取得を打ち切りました)" +
         footer,
@@ -350,7 +351,7 @@ it("（US-076）残りの無い会話は確認を出さずに閉じ、閉じて�
     );
     await waitFor(() =>
       expect(screen.getByLabelText("メッセージ")).toHaveTextContent(
-        "会話: 在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。一覧から開き直せます",
+        "在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。一覧から開き直せます",
       ),
     );
     expect(location.pathname).toBe("/");
@@ -463,7 +464,7 @@ it(":close で Git の管理外の会話を閉じる操作をすると、スト�
     await waitFor(() => expect(dialog()).not.toBeNull());
     expect(dialog()!.textContent).toBe(
       "会話を閉じますか?y 閉じるn やめる" +
-        "会話: 在庫の設計 に、残っているものがあります。" +
+        "在庫の設計 に、残っているものがあります。" +
         "未送信のストック質問 2 件、指示 1 件" +
         footer,
     );
@@ -527,8 +528,8 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z");
     await act(async () => app.controller.navigate("/search?q=在庫"));
-    await find(searchTitle, "会話: 在庫の設計");
-    const rows = choose(searchTitle, "会話: 在庫の設計");
+    await find(searchTitle, "在庫の設計");
+    const rows = choose(searchTitle, "在庫の設計");
     key(rows, "j");
     expect(app.controller.currentLine()?.text).toContain("スレッド: 在庫の質問");
     await act(async () => resolveSummary(Response.json(leftover)));
@@ -552,6 +553,9 @@ it("閉じた会話を開いても読み取りだけで、入力欄から送っ�
       /^閉じた会話です。続きを書いて送ると再開します$/,
     );
     expect(app.requests.map(({ method }) => method).every((method) => method === "GET")).toBe(true);
+    const prompt = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
+    expect(prompt.contentDOM).toHaveFocus();
+    key(prompt, "Escape", "Escape");
     key(editor(mainTitle), " ", "z");
     await waitFor(() => expect(dialog()).not.toBeNull());
     press("n");

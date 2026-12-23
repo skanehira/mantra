@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test("（US-014）AI の発言の表をクリックで開き Enter で閉じても続きの文が読める", async ({
   page,
@@ -10,10 +10,8 @@ test("（US-014）AI の発言の表をクリックで開き Enter で閉じて�
     page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   const buffer = conversation.getByRole("textbox", { name: "バッファ" });
-  await expect(buffer).toBeFocused();
-  await page.keyboard.press("i");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("更新の結果を表にまとめて");
   await page.keyboard.press("Escape");

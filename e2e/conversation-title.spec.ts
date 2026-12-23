@@ -32,7 +32,10 @@ test("（US-091）会話の設定の題名の欄に新しい題名を打って�
 }) => {
   const renamed = "決済 API のリトライ上限";
   await page.goto(`/conversations/${conversationId}`);
-  const conversation = page.getByRole("region", { name: "会話: エラー処理の調査" });
+  const conversation = page.getByRole("region", { name: "エラー処理の調査" });
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
 
   await page.keyboard.press("Space");
@@ -56,7 +59,7 @@ test("（US-091）会話の設定の題名の欄に新しい題名を打って�
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  await expect(page.getByRole("region", { name: `会話: ${renamed}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: renamed })).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: "mantra", exact: true })

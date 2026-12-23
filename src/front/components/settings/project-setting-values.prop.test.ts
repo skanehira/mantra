@@ -16,7 +16,7 @@ const editable = fc.record({
   defaultBranch: nameArbitrary.map((value) => `feature/${value}`),
 });
 
-const providers = fc.constantFrom("default", "ollama-cloud");
+const providers = fc.constantFrom("default", "ollama-cloud", "fireworks");
 
 test.prop([editable, providers, providers])(
   "設定の欄の値を変えずに保存すると、表示していた値と同じ値を送る",

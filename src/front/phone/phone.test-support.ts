@@ -211,6 +211,11 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       return { pendingAnswers: structuredClone(data.pendingAnswers) };
     }),
     sendAnswers: vi.fn(async () => ({})),
+    merge: vi.fn<ConversationApi["merge"]>(async () => ({
+      result: "merged",
+      closedIssues: [],
+      failedIssues: [],
+    })),
     permission: vi.fn(async () => ({})),
     stop: vi.fn(async () => ({})),
     stopBackgroundTask: vi.fn(async () => ({ stopped: true as const })),
@@ -220,6 +225,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     deleteQueue: vi.fn(async () => {}),
     sendStock: vi.fn(async () => ({})),
     upload: vi.fn<ConversationApi["upload"]>(async () => ({ image: { id: "img" } })),
+    setStatus: vi.fn<ConversationApi["setStatus"]>(async (_id, status) => ({ status })),
     commands: vi.fn<ConversationApi["commands"]>(async () => ({ commands: [], loading: false })),
     files: vi.fn<ConversationApi["files"]>(async () => ({ files: [], truncated: false })),
     directory: vi.fn<ConversationApi["directory"]>(async () => ({

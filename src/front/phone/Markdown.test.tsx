@@ -50,8 +50,8 @@ it("Markdown の画像を押すと、同じかたまりの別の行の画像も�
   expect(open.mock.calls).toEqual([
     [
       [
-        { url: "https://a.test/1.png", alt: "前の画面" },
-        { url: "https://a.test/2.png", alt: "後の画面" },
+        { url: "https://a.test/1.png", alt: "前の画面", description: "前の画面" },
+        { url: "https://a.test/2.png", alt: "後の画面", description: "後の画面" },
       ],
       1,
     ],
@@ -73,8 +73,8 @@ it("本文と表で URL の直後にある画像を表示し、表の画像か�
   expect(open.mock.calls).toEqual([
     [
       [
-        { url: first, alt: "前" },
-        { url: second, alt: "後" },
+        { url: first, alt: "前", description: "前" },
+        { url: second, alt: "後", description: "後" },
       ],
       1,
     ],
@@ -100,7 +100,53 @@ it("並びで読み込めなかった Markdown の画像はビューアに入れ
     calls: open.mock.calls,
   }).toEqual({
     missing: "画像が見つかりません",
-    calls: [[[{ url: "https://a.test/ok.png", alt: "有る" }], 0]],
+    calls: [[[{ url: "https://a.test/ok.png", alt: "有る", description: "有る" }], 0]],
+  });
+});
+
+it("代わりの文の前後の空白を除き、連続する空白を 1 つの半角空白にまとめた文を説明文として渡し、空なら渡さない", () => {
+  const open = vi.fn();
+  const { container } = render(
+    <Markdown
+      text={"![  変更後\tの  画面  ](https://a.test/1.png)\n![ \t ](https://a.test/2.png)"}
+      imageConversation={null}
+      onOpenImages={open}
+    />,
+  );
+  const buttons = [...container.querySelectorAll("button")];
+
+  fireEvent.click(buttons[0]);
+  const withDescription = open.mock.calls;
+  open.mockClear();
+  fireEvent.click(buttons[1]);
+
+  expect({ withDescription, withoutDescription: open.mock.calls }).toEqual({
+    withDescription: [
+      [
+        [
+          {
+            url: "https://a.test/1.png",
+            alt: "  変更後\tの  画面  ",
+            description: "変更後 の 画面",
+          },
+          { url: "https://a.test/2.png", alt: " \t " },
+        ],
+        0,
+      ],
+    ],
+    withoutDescription: [
+      [
+        [
+          {
+            url: "https://a.test/1.png",
+            alt: "  変更後\tの  画面  ",
+            description: "変更後 の 画面",
+          },
+          { url: "https://a.test/2.png", alt: " \t " },
+        ],
+        1,
+      ],
+    ],
   });
 });
 
@@ -488,5 +534,32 @@ describe("Mermaid の図", () => {
       ],
       frame: "?",
     });
+  });
+});
+
+it("（US-077）スマホの Markdown は見出し・HTML・文字参照・絵文字・タスクの印を今のまま出し、画像は行に「[画像: <代わりの文>]」の文字を残して行の下に並べる", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        "# 見出し\n\n前 <kbd>K</kbd> &amp; :tada:\n\n- [ ] 未\n- [x] 済\n\n前 ![図](https://a.test/x.png) 後"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const heading = [...container.querySelectorAll("div")].find(
+    (element) => element.textContent === "見出し",
+  )!;
+
+  expect({
+    heading: heading.className,
+    text: container.textContent,
+    kbd: container.querySelectorAll("kbd").length,
+    images: screen.getAllByRole("img").map((image) => image.getAttribute("src")),
+  }).toEqual({
+    heading: "relative min-h-[1em] whitespace-pre-wrap break-words text-[17px] font-bold",
+    text: "見出し前 <kbd>K</kbd> &amp; :tada:• ☐ 未• ☑ 済前 [画像: 図]  後",
+    kbd: 0,
+    images: ["https://a.test/x.png"],
   });
 });

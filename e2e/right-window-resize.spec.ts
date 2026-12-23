@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -81,7 +82,10 @@ test.describe("末尾の近くまで読んだ右のウィンドウ", () => {
 
 async function readNearEndAndWiden(page: Page) {
   await page.goto("/conversations/00000000000000000000000101");
-  await expect(page.getByRole("region", { name: /^会話: / }).getByRole("textbox")).toBeFocused();
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(conversationFrame(page).getByRole("textbox")).toBeFocused();
   await page.keyboard.press(" ");
   await page.keyboard.press("t");
   const timeline = page.getByRole("region", { name: "タイムライン", exact: true });

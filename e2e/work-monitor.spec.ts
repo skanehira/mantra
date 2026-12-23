@@ -4,6 +4,7 @@ import { unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -50,7 +51,7 @@ async function watchAndStop(page: Page, home: string) {
   );
   expect(started.ok()).toBe(true);
   await page.goto("/conversations/00000000000000000000000101");
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = conversationFrame(page);
   const working = conversation.getByLabel("作業中の状況");
   await expect(working).toBeVisible();
   await expect(conversation.getByRole("textbox")).toBeFocused();
@@ -153,6 +154,105 @@ async function watchAndStop(page: Page, home: string) {
   await capture(page, "AI を止めて指示待ちになった会話");
 }
 
+test("（US-078）作業中の会話で G を押して末尾に戻ると、作業中の表示が見える", async ({
+  page,
+  request,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME!;
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  expect(created.ok()).toBe(true);
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const id = conversation.id;
+  const gates = [".monitor-plan-1", ".monitor-plan-2", ".monitor-plan-3"].map((name) =>
+    join(home, "shop-api", name),
+  );
+  const clearGates = () => {
+    for (const path of gates) {
+      try {
+        unlinkSync(path);
+      } catch {}
+    }
+  };
+  clearGates();
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.transaction(() => {
+      db.prepare(
+        "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+      ).run(
+        id,
+        JSON.stringify({
+          text: Array.from(
+            { length: 120 },
+            (_, index) => "履歴 " + String(index + 1).padStart(5, "0"),
+          ).join("\n"),
+          parent_tool_use_id: null,
+        }),
+        Date.now(),
+      );
+      db.prepare("UPDATE conversations SET last_seq = 1, last_read_seq = 1 WHERE id = ?").run(id);
+    })();
+  } finally {
+    db.close();
+  }
+  try {
+    const started = await request.post(`/api/conversations/${id}/messages`, {
+      data: {
+        text: "タイムラインの作業を始める",
+        images: [],
+        mode: "send",
+        clientMessageId: "e2e-tail-g",
+      },
+    });
+    expect(started.ok()).toBe(true);
+    await page.goto(`/conversations/${id}?tail=1`);
+    const conversation = conversationFrame(page);
+    const working = conversation.getByLabel("作業中の状況");
+    const active = conversation.locator(".cm-line.cm-activeLine");
+    const workingInView = async () => {
+      if (!(await working.isVisible())) return false;
+      const scroller = await conversation.locator(".cm-scroller").first().boundingBox();
+      const box = await working.boundingBox();
+      if (!scroller || !box) return false;
+      return box.y >= scroller.y - 1 && box.y + box.height <= scroller.y + scroller.height + 1;
+    };
+    await expect(working).toBeVisible();
+    await expect(
+      conversation.getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await expect(active).not.toHaveText("履歴 00001");
+    const tailText = (await active.textContent()) ?? "";
+    await expect.poll(workingInView).toBe(true);
+    await capture(page, "作業中の会話を末尾から開いた状態");
+
+    await page.keyboard.press("g");
+    await page.keyboard.press("g");
+    await expect(active).toHaveText("履歴 00001");
+    expect(await workingInView()).toBe(false);
+
+    await page.keyboard.press("Shift+KeyG");
+    await expect(active).toHaveText(tailText);
+    await expect.poll(workingInView).toBe(true);
+    await capture(page, "G を押して末尾に戻り、作業中の表示が見える状態");
+
+    await conversation.locator(".cm-scroller").first().hover();
+    await page.mouse.wheel(0, -600);
+    await expect.poll(workingInView).toBe(false);
+    await page.keyboard.press("Shift+KeyG");
+    await expect.poll(workingInView).toBe(true);
+
+    writeFileSync(gates[0]!, "");
+    await expect.poll(async () => (await active.textContent()) ?? "").not.toBe(tailText);
+    await expect.poll(workingInView).toBe(true);
+    await capture(page, "新しい出力が届き、末尾について行った状態");
+  } finally {
+    clearGates();
+    await request.post(`/api/conversations/${id}/stop`);
+  }
+});
+
 test("（US-069）タイムラインを狭めてもタスク名と番号は同じ行に残り、広げると題名の末尾まで見える", async ({
   page,
   request,
@@ -172,7 +272,7 @@ test("（US-069）タイムラインを狭めてもタスク名と番号は同�
       },
     });
     await page.goto(`/conversations/${conversation.id}`);
-    const main = page.getByRole("region", { name: /^会話: / });
+    const main = conversationFrame(page);
     await expect(main.getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Space");
     await page.keyboard.press("t");

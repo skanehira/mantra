@@ -1,0 +1,312 @@
+import { err, ok, type Result } from "neverthrow";
+import { resolve } from "node:path";
+import type { OperationError } from "./runtime";
+import type { ConversationRuntime } from "./runtime";
+import type {
+  GhIssues,
+  MergeApprovalConversation,
+  MergeApprovalRow,
+  MergeApprovalStore,
+  MergeGit,
+} from "../domain/merge-approval";
+
+export type MergeApprovalResult =
+  | { result: "merged"; closedIssues: number[]; failedIssues: number[] }
+  | { result: "conflict"; message: string };
+
+export type MergeApprovalDependencies = {
+  runtime: ConversationRuntime;
+  store: MergeApprovalStore;
+  git: MergeGit;
+  ghIssues: GhIssues;
+  now(): number;
+  log(conversationId: string, message: string, error?: unknown): void;
+};
+
+export type MergeApproval = {
+  merge(id: string): Promise<Result<MergeApprovalResult, OperationError>>;
+};
+
+class RecheckFailed extends Error {
+  readonly error: OperationError;
+  constructor(error: OperationError) {
+    super(error.message);
+    this.error = error;
+  }
+}
+
+const stateChanged = (uncommittedCount?: number): OperationError => ({
+  code: "conflict",
+  message: `マージ承認したときと作業場所の状態が変わっています。${
+    uncommittedCount ? `作業場所に未コミットの変更が ${uncommittedCount} 件あります。` : ""
+  }証跡を取り直して、もう一度マージ承認を知らせてください。`,
+});
+
+const internalError = (reason: string): OperationError => ({
+  code: "internal",
+  message: `マージできませんでした。${reason}`,
+});
+
+function checkReady(
+  store: MergeApprovalStore,
+  id: string,
+): { conversation: MergeApprovalConversation; approval: MergeApprovalRow } | OperationError {
+  const conversation = store.conversation(id);
+  if (!conversation) return { code: "not_found", message: "会話が見つかりません。" };
+  if (conversation.kind !== "chat")
+    return { code: "conflict", message: "開発者が始めた会話だけマージできます。" };
+  if (conversation.closedAt !== null)
+    return {
+      code: "conflict",
+      message: "閉じた会話はマージできません。開き直してから操作してください。",
+    };
+  if (conversation.projectRemoved)
+    return {
+      code: "conflict",
+      message: "プロジェクトの登録が解除されているのでマージできません。",
+    };
+  if (conversation.stage !== "merge_approval" || conversation.stageManual)
+    return { code: "conflict", message: "この会話はマージ承認の工程ではありません。" };
+  const approval = store.approval(id);
+  if (!approval)
+    return {
+      code: "conflict",
+      message: "マージ承認の記録がありません。AI にマージ承認を知らせてもらってください。",
+    };
+  if (store.countedPullRequests(id) > 0)
+    return {
+      code: "conflict",
+      message:
+        "PR がある会話ではマージできません。PR を merge するか閉じてから、もう一度押してください。",
+    };
+  if (conversation.runState !== "idle")
+    return {
+      code: "conflict",
+      message:
+        "会話が作業中か止まっているのでマージできません。作業を終えるか再開してから、もう一度押してください。",
+    };
+  return { conversation, approval };
+}
+
+function isError(
+  value: { conversation: MergeApprovalConversation; approval: MergeApprovalRow } | OperationError,
+): value is OperationError {
+  return "code" in value;
+}
+
+export function createMergeApproval(deps: MergeApprovalDependencies): MergeApproval {
+  const { runtime, store, git, ghIssues } = deps;
+  const projectLocks = new Map<string, Promise<void>>();
+  async function withProjectLock<T>(projectId: string, task: () => Promise<T>): Promise<T> {
+    const previous = projectLocks.get(projectId) ?? Promise.resolve();
+    const run = previous.then(task, task);
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    projectLocks.set(projectId, settled);
+    try {
+      return await run;
+    } finally {
+      if (projectLocks.get(projectId) === settled) projectLocks.delete(projectId);
+    }
+  }
+
+  async function merge(id: string): Promise<Result<MergeApprovalResult, OperationError>> {
+    try {
+      return await runMerge(id);
+    } catch (error) {
+      deps.log(id, "マージに失敗しました。", error);
+      return err(
+        internalError(
+          error instanceof Error ? error.message : "操作に失敗しました。もう一度操作してください。",
+        ),
+      );
+    }
+  }
+
+  async function runMerge(id: string): Promise<Result<MergeApprovalResult, OperationError>> {
+    const initial = checkReady(store, id);
+    if (isError(initial)) return err(initial);
+    const { conversation, approval } = initial;
+    if (conversation.worktreeId !== approval.worktreeId) return err(stateChanged());
+    const worktree = conversation.worktreeId ? store.worktree(conversation.worktreeId) : null;
+    if (
+      !worktree ||
+      worktree.removedAt !== null ||
+      worktree.projectId !== conversation.projectId ||
+      worktree.branch !== approval.branch ||
+      resolve(worktree.path) !== resolve(conversation.cwd)
+    )
+      return err(stateChanged());
+    const head = await git.worktreeHead(worktree.path);
+    if (head.isErr()) return err(internalError(head.error));
+    if (head.value !== approval.commit) return err(stateChanged());
+    const changes = await git.uncommittedChanges(worktree.path);
+    if (changes.isErr()) return err(internalError(changes.error));
+    if (changes.value.length > 0) return err(stateChanged(changes.value.length));
+
+    const projectPath = conversation.projectPath;
+    const defaultBranch = conversation.projectDefaultBranch;
+    return withProjectLock(conversation.projectId, async () => {
+      let temporary: { path: string } | null = null;
+      try {
+        let branchWorktree = await git.findDefaultBranchWorktree(projectPath, defaultBranch);
+        if (branchWorktree.isErr()) return err(internalError(branchWorktree.error));
+        if (branchWorktree.value === null) {
+          const created = await git.createTemporaryWorktree(projectPath, defaultBranch);
+          if (created.isErr()) return err(internalError(created.error));
+          temporary = created.value;
+          branchWorktree = ok(created.value);
+        }
+        const branchPath = branchWorktree.value!.path;
+        const branchChanges = await git.uncommittedChanges(branchPath);
+        if (branchChanges.isErr()) return err(internalError(branchChanges.error));
+        if (branchChanges.value.length > 0)
+          return err({
+            code: "conflict",
+            message: `既定ブランチ ${defaultBranch} に未コミットの変更があるのでマージできません。片付けてから、もう一度押してください。`,
+          });
+        const inProgress = await git.inMergeOrRebase(branchPath);
+        if (inProgress.isErr()) return err(internalError(inProgress.error));
+        if (inProgress.value)
+          return err({
+            code: "conflict",
+            message: `既定ブランチ ${defaultBranch} が merge か rebase の途中なのでマージできません。片付けてから、もう一度押してください。`,
+          });
+
+        const tip = await git.defaultBranchTip(projectPath, defaultBranch);
+        if (tip.isErr()) return err(internalError(tip.error));
+        if (tip.value === null)
+          return err(internalError("既定ブランチの先端を確認できませんでした。"));
+        const tipBefore = tip.value;
+        let mergeCommit = approval.mergeCommit;
+        let baseTip = tipBefore;
+        if (mergeCommit) {
+          if (tipBefore === mergeCommit) {
+            const parent = await git.parentOf(projectPath, mergeCommit);
+            if (parent.isErr()) return err(internalError(parent.error));
+            baseTip = parent.value ?? tipBefore;
+          } else {
+            const parent = await git.parentOf(projectPath, mergeCommit);
+            if (parent.isErr()) return err(internalError(parent.error));
+            if (parent.value !== tipBefore) {
+              store.clearMergeCommit(id);
+              return err(
+                internalError(
+                  "既定ブランチの先端がマージのコミットと合いません。状態を確認してください。",
+                ),
+              );
+            }
+            baseTip = tipBefore;
+          }
+        } else {
+          const merged = await git.mergeTree(projectPath, tipBefore, approval.commit);
+          if (merged.isErr()) return err(internalError(merged.error));
+          if (merged.value.conflict) {
+            const at = deps.now();
+            store.transaction(() => store.markConflict({ conversationId: id, at }));
+            runtime.partsChanged(id, ["stage"]);
+            const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
+            const sent = await runtime.sendApplicationMessage(id, {
+              text: message,
+              origin: "merge_conflict",
+            });
+            if (sent.isErr())
+              deps.log(id, "コンフリクトの知らせを会話に送れませんでした。", sent.error.message);
+            return ok({
+              result: "conflict",
+              message: `既定ブランチ ${defaultBranch} とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。`,
+            });
+          }
+          if (merged.value.tree === null)
+            return err(internalError("マージの結果の木を確認できませんでした。"));
+          const log = await git.commitMessage(projectPath, tipBefore, approval.commit);
+          if (log.isErr()) return err(internalError(log.error));
+          const message = log.value.trim() !== "" ? log.value : conversation.title || "(題名なし)";
+          const created = await git.commitTree(projectPath, merged.value.tree, tipBefore, message);
+          if (created.isErr()) return err(internalError(created.error));
+          mergeCommit = created.value;
+          store.setMergeCommit(id, mergeCommit);
+        }
+
+        const branchHead = await git.worktreeHead(branchPath);
+        if (branchHead.isErr()) return err(internalError(branchHead.error));
+        if (branchHead.value !== mergeCommit) {
+          if (branchHead.value === tipBefore) {
+            const reset = await git.resetHard(branchPath, mergeCommit);
+            if (reset.isErr()) {
+              await git.resetHard(branchPath, baseTip);
+              store.clearMergeCommit(id);
+              return err(internalError(reset.error));
+            }
+          } else {
+            const parent = await git.parentOf(projectPath, mergeCommit);
+            if (parent.isErr()) return err(internalError(parent.error));
+            if (parent.value !== branchHead.value) {
+              store.clearMergeCommit(id);
+              return err(
+                internalError(
+                  "既定ブランチの先端がマージのコミットと合いません。状態を確認してください。",
+                ),
+              );
+            }
+            const reset = await git.resetHard(branchPath, mergeCommit);
+            if (reset.isErr()) {
+              await git.resetHard(branchPath, baseTip);
+              store.clearMergeCommit(id);
+              return err(internalError(reset.error));
+            }
+          }
+        }
+
+        const at = deps.now();
+        try {
+          store.transaction(() => {
+            const recheck = checkReady(store, id);
+            if (isError(recheck)) throw new RecheckFailed(recheck);
+            if (
+              recheck.approval.worktreeId !== approval.worktreeId ||
+              recheck.approval.branch !== approval.branch ||
+              recheck.approval.commit !== approval.commit ||
+              JSON.stringify(recheck.approval.issues) !== JSON.stringify(approval.issues)
+            )
+              throw new RecheckFailed(stateChanged());
+            store.markMerged({ conversationId: id, at, mergeCommit });
+          });
+        } catch (error) {
+          if (error instanceof RecheckFailed) {
+            await git.resetHard(branchPath, baseTip);
+            store.clearMergeCommit(id);
+            return err(error.error);
+          }
+          throw error;
+        }
+        runtime.partsChanged(id, ["stage"]);
+
+        let closedIssues: number[] = [];
+        let failedIssues: number[] = [];
+        if (approval.issues.length > 0) {
+          const closed = await ghIssues.close(approval.issues, projectPath);
+          closedIssues = closed.closed;
+          failedIssues = closed.failed;
+        }
+        await runtime
+          .notifyChildMerged({
+            targetId: id,
+            title: conversation.title || "(題名なし)",
+            closedIssues,
+          })
+          .catch((error: unknown) => deps.log(id, "元の会話への知らせを送れませんでした。", error));
+        return ok({ result: "merged", closedIssues, failedIssues });
+      } finally {
+        if (temporary) {
+          const removed = await git.removeTemporaryWorktree(projectPath, temporary.path);
+          if (removed.isErr())
+            deps.log(id, "一時的な worktree を片付けられませんでした。", removed.error);
+        }
+      }
+    });
+  }
+  return { merge };
+}

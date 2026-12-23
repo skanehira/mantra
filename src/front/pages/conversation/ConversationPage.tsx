@@ -1,10 +1,11 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useContext, useSyncExternalStore, type ReactNode } from "react";
 import { ConversationSettingsButton } from "../../components/conversation/ConversationSettings";
 import { destinationName } from "../../../shared/agent";
 import { queuedStockIds } from "../../../shared/conversation/api";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 会話画面のキーと入力欄の操作を登録し、画面を離れると解除する
 import { useEffect } from "react";
 import { Buffer } from "../../buffer/Buffer";
+import { SplitWindowContext } from "../../buffer/controller";
 import type { BufferMarks } from "../../buffer/marks";
 import { Frame } from "../../buffer/Frame";
 import type { ColumnDef } from "../../buffer/line";
@@ -37,7 +38,7 @@ export function ConversationPage({
   session: ConversationSession;
   activity?: ReactNode;
   openAtTail?: boolean;
-  subscribe?: (session: ConversationSession, monitor?: WorkMonitor) => () => void;
+  subscribe?: (session: ConversationSession, monitor?: WorkMonitor, splitId?: string) => () => void;
   recordSeq?: number;
   recordLine?: number;
   recordColumn?: number;
@@ -50,15 +51,16 @@ export function ConversationPage({
   columns?: ColumnDef[];
   monitor?: WorkMonitor;
 }) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const { data } = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
   useEffect(() => {
-    const disconnect = session.connect(monitor);
-    const unsubscribe = subscribe?.(session, monitor);
+    const disconnect = session.connect(monitor, splitId);
+    const unsubscribe = subscribe?.(session, monitor, splitId);
     return () => {
       unsubscribe?.();
       disconnect();
     };
-  }, [session, subscribe, monitor]);
+  }, [session, subscribe, monitor, splitId]);
   const destination =
     data && destinationName(data.conversation.agent, data.conversation.apiProvider);
   const working: WorkingTarget = {
@@ -67,7 +69,7 @@ export function ConversationPage({
   };
   return (
     <Frame
-      title={title ?? (data ? `会話: ${data.conversation.title}` : "会話")}
+      title={title ?? (data ? data.conversation.title || "(題名なし)" : "会話")}
       side="main"
       active
       aside={

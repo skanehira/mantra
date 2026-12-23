@@ -17,6 +17,7 @@ import { useEffect } from "react";
 import type { BufferHandle } from "../buffer/Buffer";
 import {
   BufferControllerContext,
+  SplitWindowContext,
   ScreenOpeningContext,
   windowId,
   type ItemKeyTarget,
@@ -38,7 +39,7 @@ import { shownColumnWidth } from "./column-width";
 import { FieldRow } from "./FieldRow";
 import { ItemModel, type ItemSource } from "./item-model";
 import { DiagramRenderer, MarkdownBlock, type MarkdownImages } from "./MarkdownBlock";
-import { findImages, type ImageBase } from "../lib/files/markdown-images";
+import { findImages, imageDescription, type ImageBase } from "../lib/files/markdown-images";
 import { diagramsInSource } from "../lib/files/markdown-mermaid";
 import { highlighted, partMarker } from "./highlighted";
 import { menuRun } from "../buffer/menu";
@@ -94,7 +95,7 @@ const CURRENT_GROUND = "bg-[color-mix(in_srgb,var(--color-sel)_55%,white)]";
 
 function lineGround(line: LineInfo, selected: boolean, cursor: boolean): string {
   if (selected) return "bg-sel";
-  if (cursor) return "bg-raised";
+  if (cursor) return "bg-[var(--color-cursor-line)]";
   return line.current ? CURRENT_GROUND : "";
 }
 const noSubscribe = () => () => {};
@@ -228,7 +229,12 @@ type RowProps = {
   windowHeight: number;
   imageFailed: (url: string) => boolean;
   markImageFailed: (url: string) => void;
-  onOpenImages: (urls: string[], index: number, kind?: "diagram") => void;
+  onOpenImages: (
+    urls: string[],
+    index: number,
+    kind?: "diagram",
+    descriptions?: (string | undefined)[],
+  ) => void;
   onPick: (index: number) => void;
   onOpen: (index: number) => void;
   onHover: (key: string) => void;
@@ -675,6 +681,9 @@ export function ItemWindow({
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
   const opening = useContext(ScreenOpeningContext);
+  const splitId = useContext(SplitWindowContext) ?? undefined;
+  const splitUrl = controller?.splitUrl(splitId) ?? "/";
+  const splitEntry = controller?.splitEntry(splitId);
   const snapshot = useSyncExternalStore(
     controller?.subscribe ?? noSubscribe,
     controller?.snapshot ?? noSnapshot,
@@ -778,7 +787,7 @@ export function ItemWindow({
     pick: (picked: number) => {
       if (model.edit?.kind === "choice") model.closeEdit();
       if (pickFocus.current) pickFocus.current(model.lines[picked]);
-      else controller?.focusFromPointer(logicalSide);
+      else controller?.focusFromPointer(logicalSide, splitId);
       const line = model.lines[picked];
       if (line?.unplaceable) {
         if (line.open) {
@@ -801,10 +810,15 @@ export function ItemWindow({
       model.moveCursor(settleLine(model.lines, model.cursor, picked), { select: true });
     },
     open: (picked: number) => {
-      if (canPlace(model.lines, picked)) controller?.openFromPointer(logicalSide, picked);
+      if (canPlace(model.lines, picked))
+        controller?.openFromPointer(logicalSide, picked, undefined, splitId);
     },
-    openImages: (urls: string[], index: number, kind?: "diagram") =>
-      controller?.openImageModal(urls, index, kind),
+    openImages: (
+      urls: string[],
+      index: number,
+      kind?: "diagram",
+      descriptions?: (string | undefined)[],
+    ) => controller?.openImageModal(urls, index, kind, descriptions),
     hover: (key: string) => setHovered(key),
     leave: (key: string) => setHovered((current) => (current === key ? null : current)),
   }));
@@ -818,14 +832,14 @@ export function ItemWindow({
       ready: () => model.ready,
       contains: (target) => target instanceof Node && scroller?.contains(target) === true,
       name: name ?? frameTitle ?? side,
-      url: controller?.options.url ?? "/",
-      opening: logicalSide === "main" ? (opening ?? controller?.screenOpening()) : undefined,
-      entry: controller?.options.entry,
+      url: splitUrl,
+      opening: logicalSide === "main" ? (opening ?? controller?.splitOpening(splitId)) : undefined,
+      entry: splitEntry,
       restorePosition,
       historyKey: logicalSide === "main" ? undefined : posKey,
       temporary,
       view,
-      posKey: posKey ?? `${controller?.options.url ?? "/"}:${logicalSide}:${view}`,
+      posKey: posKey ?? `${splitUrl}:${logicalSide}:${view}`,
       focus: () => {
         scroller?.focus();
         controller?.update({
@@ -841,10 +855,18 @@ export function ItemWindow({
       markdownImages: () => {
         const source = cursorMarkdown(model);
         if (source === null) return null;
-        const urls = findImages(source, baseRef.current).flatMap(({ url }) =>
-          url !== null && !failedImages.current.has(url) ? [url] : [],
+        const images = findImages(source, baseRef.current).flatMap((image) =>
+          image.url !== null && !failedImages.current.has(image.url)
+            ? [{ url: image.url, alt: image.alt }]
+            : [],
         );
-        return urls.length > 0 ? { urls, index: 0 } : null;
+        return images.length > 0
+          ? {
+              urls: images.map(({ url }) => url),
+              index: 0,
+              descriptions: images.map(({ alt }) => imageDescription(alt)),
+            }
+          : null;
       },
       markdownDiagrams: () => {
         const source = cursorMarkdown(model);
@@ -889,13 +911,13 @@ export function ItemWindow({
     const handle: BufferHandle = {
       append: (more) => {
         model.append(more);
-        controller?.windowChanged(logicalSide, window);
+        controller?.windowChanged(logicalSide, window, splitId);
       },
       replace: (from, to, more) => model.replace(from, to, more),
       setTail: () => {},
       replaceAll: (next, options) => {
         model.replaceAll(next, options);
-        controller?.windowChanged(logicalSide, window);
+        controller?.windowChanged(logicalSide, window, splitId);
       },
       jumpTo: (line, options) => {
         if (options?.remember !== false) controller?.pushJump(logicalSide, model.cursor);
@@ -906,12 +928,12 @@ export function ItemWindow({
       findSeq: (seq, seqLine) => findSeqLine(model.lines, seq, seqLine),
     };
     const initialize = () => onReady(handle);
-    const unregister = controller?.registerWindow(logicalSide, window, initialize);
+    const unregister = controller?.registerWindow(logicalSide, window, initialize, splitId);
     if (!controller) initialize();
     model.register(
       preserveRowPosition && scroller ? parseFloat(getComputedStyle(scroller).paddingTop) || 0 : 0,
     );
-    if (model.flushOutside()) controller?.windowChanged(logicalSide, window);
+    if (model.flushOutside()) controller?.windowChanged(logicalSide, window, splitId);
     return () => {
       model.flushField();
       model.closeEdit();
@@ -922,7 +944,7 @@ export function ItemWindow({
 
   useLayoutEffect(() => {
     if (model.flushOutside() && windowRef.current)
-      controller?.windowChanged(logicalSide, windowRef.current);
+      controller?.windowChanged(logicalSide, windowRef.current, splitId);
     if (model.finishPlacement() || model.settleScroll()) rerender();
     if (view === "settings" && model.scroller) model.resumeSaves();
     const draft = controller?.resumableField();
@@ -936,7 +958,9 @@ export function ItemWindow({
     }
   });
 
-  const active = snapshot ? snapshot.active === logicalSide : true;
+  const active = snapshot
+    ? (splitId === undefined || snapshot.splitId === splitId) && snapshot.active === logicalSide
+    : true;
   const busy = controller?.busy(logicalSide) ?? false;
   const choices = model.edit?.kind === "choice";
   const selection = model.selection();
@@ -1053,22 +1077,26 @@ export function ItemWindow({
         aria-label={name ?? frameTitle ?? "ウィンドウ"}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto pt-1 pb-6 text-ink outline-none"
-        style={{
-          overflowAnchor: preserveRowPosition ? "none" : undefined,
-          fontSize: `${METRICS[side].fontSize}px`,
-          lineHeight: `${METRICS[side].lineHeight}px`,
-        }}
+        style={
+          {
+            overflowAnchor: preserveRowPosition ? "none" : undefined,
+            fontSize: `${METRICS[side].fontSize}px`,
+            lineHeight: `${METRICS[side].lineHeight}px`,
+            "--md-body-size": `${METRICS[side].fontSize}px`,
+          } as React.CSSProperties
+        }
         onScroll={() => {
           model.remember();
           rerender();
         }}
         onFocus={(event) => {
           if (event.target !== scrollerRef.current) return;
-          controller?.rememberActive(logicalSide);
-          controller?.update({
-            active: logicalSide,
-            mode: model.anchor === null ? "NORMAL" : "VISUAL LINE",
-          });
+          controller?.rememberActive(logicalSide, splitId);
+          if (splitId === undefined || controller?.snapshot().splitId === splitId)
+            controller?.update({
+              active: logicalSide,
+              mode: model.anchor === null ? "NORMAL" : "VISUAL LINE",
+            });
         }}
         onBlur={(event) => {
           if (event.currentTarget.closest("[inert]")) return;

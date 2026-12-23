@@ -157,6 +157,13 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     alwaysLoad: true,
     handler: async () => ({ text: "{}", isError: false }),
   };
+  const listCreated: AppTool = {
+    name: "list_created_conversations",
+    description: "作った会話の状態を読む",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({ text: "{}", isError: false }),
+  };
   const ask: AppTool = {
     name: "ask_developer",
     description: "質問を渡す",
@@ -174,7 +181,7 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     permissionMode: "default",
     appendSystemPrompt: "",
     context: { conversationId: "c", projectId: "project" },
-    appTools: [complete, create, ask],
+    appTools: [complete, create, listCreated, ask],
     onQuestion: async () => ({}),
     onPermission: async () => ({ behavior: "allow" }),
   });
@@ -182,7 +189,11 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
   });
   const body = (await response.json()) as { tools: { name: string; inputSchema: unknown }[] };
-  expect(body.tools.map((entry) => entry.name)).toEqual(["complete_design", "create_conversation"]);
+  expect(body.tools.map((entry) => entry.name)).toEqual([
+    "complete_design",
+    "create_conversation",
+    "list_created_conversations",
+  ]);
   expect(body.tools[0]?.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
   bridge.close(config);
 });

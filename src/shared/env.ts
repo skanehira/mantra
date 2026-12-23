@@ -18,6 +18,7 @@ export type Environment = {
   ghScript: string | null;
   anthyDictionary: string | null;
   ollamaApiKey: string | null;
+  fireworksApiKey: string | null;
   appRepository: string | null;
   claudeConfigDir: string | null;
   codexHome: string | null;
@@ -99,6 +100,7 @@ export function readEnvironment(
     ghScript: env.MANTRA_GH ?? null,
     anthyDictionary: env.MANTRA_ANTHY_DIC || null,
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
+    fireworksApiKey: role === "runner" && env.FIREWORKS_API_KEY ? env.FIREWORKS_API_KEY : null,
     appRepository: role === "runner" ? (env.MANTRA_APP_REPOSITORY ?? null) : null,
     claudeConfigDir: config.claudeConfigDir,
     codexHome: config.codexHome,
@@ -111,7 +113,13 @@ export function agentEnvironment(
   env: Variables,
   appBin: string | undefined,
 ): Record<string, string | undefined> {
-  const { NODE_ENV: _node, PORT: _port, OLLAMA_API_KEY: _key, ...rest } = env;
+  const {
+    NODE_ENV: _node,
+    PORT: _port,
+    OLLAMA_API_KEY: _ollamaKey,
+    FIREWORKS_API_KEY: _fireworksKey,
+    ...rest
+  } = env;
   if (appBin === undefined || rest.PATH === undefined) return rest;
   return {
     ...rest,
@@ -121,28 +129,50 @@ export function agentEnvironment(
   };
 }
 
-const inheritedForOllama = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_MODEL(?:_|$))/;
+const inheritedForCloud = /^(?:ANTHROPIC_|CLAUDE_CODE_|CLAUDE_MODEL(?:_|$))/;
+const cloudApiKeys = new Set(["OLLAMA_API_KEY", "FIREWORKS_API_KEY"]);
+
+function cloudEnvironment(
+  env: Variables,
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+): Record<string, string | undefined> {
+  const rest: Record<string, string | undefined> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined || cloudApiKeys.has(name) || inheritedForCloud.test(name)) continue;
+    rest[name] = value;
+  }
+  return {
+    ...rest,
+    ANTHROPIC_BASE_URL: baseUrl,
+    ANTHROPIC_AUTH_TOKEN: apiKey,
+    ANTHROPIC_API_KEY: "",
+    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
+    CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
+    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL: model,
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+  };
+}
 
 export function ollamaCloudEnvironment(
   env: Variables,
   apiKey: string,
   model: string,
 ): Record<string, string | undefined> {
-  const rest: Record<string, string | undefined> = {};
-  for (const [name, value] of Object.entries(env)) {
-    if (value === undefined || name === "OLLAMA_API_KEY" || inheritedForOllama.test(name)) continue;
-    rest[name] = value;
-  }
+  return cloudEnvironment(env, "https://ollama.com", apiKey, model);
+}
+
+export function fireworksEnvironment(
+  env: Variables,
+  apiKey: string,
+  model: string,
+): Record<string, string | undefined> {
   return {
-    ...rest,
-    ANTHROPIC_BASE_URL: "https://ollama.com",
-    ANTHROPIC_AUTH_TOKEN: apiKey,
-    ANTHROPIC_API_KEY: "",
-    CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1",
-    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-    CLAUDE_CODE_SUBAGENT_MODEL: model,
-    CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1",
+    ...cloudEnvironment(env, "https://api.fireworks.ai/inference", apiKey, model),
+    ENABLE_TOOL_SEARCH: "true",
   };
 }

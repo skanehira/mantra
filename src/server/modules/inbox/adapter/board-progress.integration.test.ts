@@ -9,8 +9,10 @@ import {
   conversationEvents,
   conversations,
   projects,
+  timelineEntries,
   timelineSummaries,
 } from "../../../../shared/db/schema";
+import { ulid } from "ulid";
 import { ManualClock } from "../../../../test/manual-clock";
 import { readRecordedTimelinePlans } from "../../../../shared/progress/sqlite-timeline";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
@@ -148,6 +150,124 @@ it("（US-002）会話で実装を頼み、AI が実装を始めたことを知�
   } finally {
     await runner.shutdown();
   }
+});
+
+it("（US-002）完了のカードの作業にかかった時間は、タイムラインに時間の分かるタスクがあれば子の無いタスクの時間の合計になり、無ければ会話を始めてから完了するまでの時間になる", async () => {
+  const minute = 60_000;
+  const created = 1_700_000_000_000;
+  const withTimeline = ulid(created);
+  const withoutTimeline = ulid(created + 60_000);
+  const parentOnly = ulid(created + 120_000);
+  const designWorking = ulid(created + 180_000);
+  const noCreatedTime = "closed-no-ulid";
+  const doneAt = created + 90 * minute;
+  const closedAt = created + 60_000 + 45 * minute;
+  database.db
+    .insert(conversations)
+    .values([
+      {
+        id: withTimeline,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        stage: "done",
+        stageChangedAt: doneAt,
+      },
+      {
+        id: withoutTimeline,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        closedAt,
+      },
+      {
+        id: parentOnly,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        closedAt: created + 120_000 + 30 * minute,
+      },
+      {
+        id: designWorking,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "working",
+        stage: "design_completed",
+        stageChangedAt: created + 180_000 + 30 * minute,
+      },
+      {
+        id: noCreatedTime,
+        projectId: "p",
+        kind: "chat",
+        cwd: "/p",
+        runState: "idle",
+        closedAt: created + 1_000,
+      },
+    ])
+    .run();
+  const entry = (conversationId: string, seq: number, at: number, ops: unknown[]) => ({
+    conversationId,
+    phase: 1,
+    seq,
+    at,
+    toolUseId: `call-${seq}`,
+    ops,
+  });
+  database.db
+    .insert(timelineEntries)
+    .values([
+      entry(withTimeline, 1, created, [
+        { op: "add", id: "parent", title: "まとめる", status: "in_progress" },
+        { op: "add", id: "a", parent: "parent", title: "調べる", status: "pending" },
+        { op: "add", id: "b", parent: "parent", title: "実装", status: "pending" },
+        { op: "add", id: "c", title: "後片付け", status: "pending" },
+        { op: "add", id: "d", title: "遅れて完了", status: "pending" },
+        { op: "add", id: "e", title: "未着手", status: "pending" },
+      ]),
+      entry(withTimeline, 2, created + 5 * minute, [
+        { op: "update", id: "b", status: "in_progress" },
+      ]),
+      entry(withTimeline, 3, created + 10 * minute, [
+        { op: "update", id: "a", status: "in_progress" },
+      ]),
+      entry(withTimeline, 4, created + 25 * minute, [
+        { op: "update", id: "b", status: "completed" },
+      ]),
+      entry(withTimeline, 5, created + 80 * minute, [
+        { op: "update", id: "d", status: "in_progress" },
+      ]),
+      entry(withTimeline, 6, created + 100 * minute, [
+        { op: "update", id: "c", status: "in_progress" },
+      ]),
+      entry(withTimeline, 7, created + 120 * minute, [
+        { op: "update", id: "d", status: "completed" },
+      ]),
+      entry(parentOnly, 1, created + 120_000, [
+        { op: "add", id: "p", title: "親", status: "in_progress" },
+        { op: "add", id: "child", parent: "p", title: "子", status: "pending" },
+      ]),
+    ])
+    .run();
+  const board = inboxResponseSchema.parse(
+    await (await boardApp().request("/api/inbox", {}, incomingWith("127.0.0.1", 1234))).json(),
+  );
+  const durations = Object.fromEntries(
+    (board.columns.find(({ name }) => name === "done")?.cards ?? []).map((card) => [
+      card.id,
+      card.workDurationMs,
+    ]),
+  );
+  expect(durations).toEqual({
+    [withTimeline]: 110 * minute,
+    [withoutTimeline]: 45 * minute,
+    [parentOnly]: 30 * minute,
+    [designWorking]: null,
+    [noCreatedTime]: null,
+  });
 });
 
 it("移行済みの計画の更新前後で、一覧と同じ会話の進捗が一致する", async () => {

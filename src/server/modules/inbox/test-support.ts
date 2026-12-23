@@ -1,4 +1,5 @@
 import { beforeEach, afterEach } from "vite-plus/test";
+import { ok } from "neverthrow";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -8,6 +9,7 @@ import {
 import { projects, workspaces, conversations, conversationEvents } from "../../../shared/db/schema";
 import { createApp } from "../../app";
 import { incomingWith } from "../identity/test-support";
+import { createConversationDependencies } from "../conversation/adapter/dependencies";
 import { createInboxRepository } from "./adapter/inbox-repository";
 import type { InboxDependencies } from "./domain/ports";
 import type { InboxCard, InboxResponse, InboxRow } from "../../../shared/inbox/schema";
@@ -15,7 +17,11 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
   let opened: OpenedDatabase;
   let home: string;
   let app: ReturnType<typeof createApp>;
+  let changed: { id: string; parts: string[] }[];
+  let now: number;
   beforeEach(() => {
+    changed = [];
+    now = 1000;
     home = createTempHome();
     opened = openMigratedDatabase(home);
     opened.db
@@ -39,6 +45,14 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
         resetTime: () => "12:34",
         ...inbox,
       },
+      conversations: createConversationDependencies({
+        sqlite: opened.sqlite,
+        runner: { call: async () => ok({ status: 200, body: {} }) },
+        id: () => "01J00000000000000000000009",
+        now: () => now,
+        changed: (id, parts) => changed.push({ id, parts }),
+        reopened: () => {},
+      }),
     });
   });
   afterEach(() => {
@@ -52,8 +66,26 @@ export function inboxFixture(inbox: Partial<InboxDependencies> = {}) {
     get sqlite() {
       return opened.sqlite;
     },
+    get changed() {
+      return changed;
+    },
+    setNow(value: number) {
+      now = value;
+    },
     request(path: string, ip = "127.0.0.1") {
       return app.request(path, {}, incomingWith(ip, 5000));
+    },
+    send(path: string, method: string, input?: unknown) {
+      return app.request(
+        path,
+        {
+          method,
+          ...(input === undefined
+            ? {}
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(input) }),
+        },
+        incomingWith("127.0.0.1", 5000),
+      );
     },
     conversation(id: string, values: Partial<typeof conversations.$inferInsert> = {}) {
       opened.db
@@ -88,7 +120,7 @@ export function expectedRow(values: Partial<InboxRow>): InboxRow {
     key: "conversation:c",
     id: "c",
     project: { id: "p", name: "project-p" },
-    title: "会話: c",
+    title: "c",
     section: "instruction",
     reason: "turn_ended",
     status: "",
@@ -107,7 +139,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     key: "conversation:c",
     id: "c",
     project: { id: "p", name: "project-p" },
-    title: "会話: c",
+    title: "c",
     sign: "instruction",
     section: "instruction",
     reason: "turn_ended",
@@ -120,6 +152,9 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     closedAt: null,
     designCompletedAt: null,
     doneAt: null,
+    stageLabel: null,
+    stageChangedAt: null,
+    workDurationMs: null,
     threadAnswers: 0,
     activity: null,
     progress: null,
@@ -135,6 +170,8 @@ export const emptyBoard = {
   reply: [],
   design: [],
   implement: [],
+  merge: [],
   pr: [],
+  pending: [],
   done: [],
 };

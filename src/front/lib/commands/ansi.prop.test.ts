@@ -229,3 +229,44 @@ test("SGR 以外の制御列と C0・DEL は出さず、SGR をまたいで色�
     { from: 0, to: 1, style: "color:#a51f40" },
   ]);
 });
+
+const partialVisible = fc.string({ unit: visibleWithoutNewline, maxLength: 8 });
+const partialControlValues = new Set([
+  "\u001b[31m",
+  "\u001b[1m",
+  "\u001b[0m",
+  "\u001b[38;5;208m",
+  "\u001b[2J",
+  "\u001b]0;title\u0007",
+  "\u001b]8;;https://example.com\u001b\\",
+  "\u001bPabc\u001b\\",
+  "\u001b(B",
+  "\u009b",
+  "\u0007",
+]);
+const partialControl = fc.constantFrom(...partialControlValues);
+const hasControlCharacters = (text: string) =>
+  Array.from(text).some((char) => {
+    const code = char.codePointAt(0)!;
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+  });
+test.prop([fc.array(fc.oneof(partialVisible, partialControl), { maxLength: 16 })])(
+  "途中の出力でも、そこまでに見える文字を保ち、SGR 以外の制御列を出さず、切れた制御列は出さない",
+  (parts) => {
+    const raw = parts.join("");
+    for (let at = 0; at <= raw.length; at += 1) {
+      const prefix = raw.slice(0, at);
+      let expected = "";
+      let consumed = 0;
+      for (const part of parts) {
+        if (consumed >= at) break;
+        const end = Math.min(part.length, at - consumed);
+        if (!partialControlValues.has(part)) expected += part.slice(0, end);
+        consumed += part.length;
+      }
+      const lines = parseAnsiOutput(prefix);
+      expect(lines.map(({ text }) => text).join("")).toBe(expected);
+      expect(lines.every(({ text }) => !hasControlCharacters(text))).toBe(true);
+    }
+  },
+);

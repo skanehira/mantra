@@ -6,9 +6,12 @@ import { EditorView } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
-import { CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
+import { BAR_CURSOR, CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
 import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
+import { fullMotion } from "../components/working-line";
+import type { ConversationSession } from "../lib/conversation/session";
+import { workingSource } from "../lib/conversation/work-monitor";
 import type { ColumnDef, LineInfo } from "./line";
 
 function text(value: string, extra: Partial<LineInfo> = {}): LineInfo {
@@ -500,7 +503,32 @@ describe("発言の帯と札", () => {
     },
   );
 
-  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、地の文の行は帯の地のまま、カーソルを置いた行は line の地にする", () => {
+  it("カーソルの行は淡い accent の地を本文の桁に塗り、あなたの発言の帯の地 (raised) と分ける", () => {
+    mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("あなたの発言", { seq: 1 }),
+        { kind: "speaker", text: "AI", seq: 2 },
+        text("AI の発言", { seq: 2 }),
+      ],
+    });
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect({
+      active:
+        /\.cm-line\.cm-activeLine\s*\{[^}]*background-color:\s*var\(--color-cursor-line\)[^}]*background-clip:\s*content-box/.test(
+          css,
+        ),
+      you: /\.cm-line\.cm-activeLine\.cm-band-you\s*\{[^}]*background-color:\s*var\(--color-cursor-line-band\)[^}]*background-clip:\s*border-box/.test(
+        css,
+      ),
+      band: /\.cm-line\.cm-band-you\s*\{[^}]*background-color:\s*var\(--color-raised\)/.test(css),
+    }).toEqual({ active: true, you: true, band: true });
+  });
+
+  it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、カーソルを置いた行は帯の地のままコードの箱の中だけを cursor-line-band の地にする", () => {
     const you = (value: string, seqLine: number) =>
       text(value, { seq: 1, seqLine, markdown: true });
     const { view } = mount({
@@ -532,7 +560,23 @@ describe("発言の帯と札", () => {
       ),
       padBox:
         /\.cm-file-code-pad::before[^{]*\{[^}]*background-color:\s*var\(--color-ground\)/.test(css),
-      cursorLine: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),
+      cursorLine: {
+        line: /\.cm-activeLine\.cm-file-code-line[^{]*\{[^}]*background-color:\s*transparent/.test(
+          css,
+        ),
+        bandLine:
+          /\.cm-activeLine\.cm-band-you\.cm-file-code-line[^{]*\{[^}]*background-color:\s*var\(--color-raised\)/.test(
+            css,
+          ),
+        box: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-cursor-line\)/.test(
+          css,
+        ),
+        bandBox:
+          /\.cm-activeLine\.cm-band-you\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-cursor-line-band\)/.test(
+            css,
+          ),
+        hidden: /\.cm-activeLine\.cm-file-code-line::before[^{]*\{[^}]*display:\s*none/.test(css),
+      },
     }).toEqual({
       classes: [
         ["cm-band-you"],
@@ -545,12 +589,18 @@ describe("発言の帯と札", () => {
         "var(--color-raised)",
         "var(--color-raised)",
         "var(--color-raised)",
-        "var(--color-line)",
+        "var(--color-raised)",
         "var(--color-raised)",
       ],
       box: true,
       padBox: true,
-      cursorLine: true,
+      cursorLine: {
+        line: true,
+        bandLine: true,
+        box: true,
+        bandBox: true,
+        hidden: false,
+      },
     });
   });
 
@@ -569,6 +619,48 @@ describe("発言の帯と札", () => {
 
     expect(lineClasses(view.state, 2)).not.toContain("cm-band-you");
     expect(lineClasses(view.state, 3)).not.toContain("cm-band-you");
+  });
+
+  it("発言の帯の中のブロックの間の余白にも、帯の左の線と地の色を引き、引用の線を帯の字下げに合わせる", () => {
+    const markdownLine = (value: string, seq: number, seqLine: number) =>
+      text(value, { seq, seqLine, markdown: true });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        markdownLine("> 引用1", 1, 0),
+        markdownLine(">", 1, 1),
+        markdownLine("> 引用2", 1, 2),
+        { kind: "speaker", text: "AI", seq: 2 },
+        markdownLine("一", 2, 0),
+        markdownLine("", 2, 1),
+        markdownLine("二", 2, 2),
+      ],
+    });
+    const margins = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")];
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const rule = (selector: string) =>
+      css.match(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+    expect(margins.map((margin) => [...margin.classList])).toEqual([
+      ["cm-file-margin", "cm-file-margin-you"],
+      ["cm-file-margin", "cm-file-margin-ai"],
+    ]);
+    expect(margins[0].style.backgroundPosition).toBe("calc(var(--line-pad, 0px) + 0em) 0");
+    expect(rule(".cm-file-margin-you")).toMatch(/background-color:\s*var\(--color-raised\)/);
+    expect(rule(".cm-file-margin-you")).toMatch(
+      /box-shadow:\s*inset 3px 0 0 var\(--color-accent\)/,
+    );
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-left:\s*8px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-right:\s*16px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/--line-pad:\s*12px/);
+    expect(rule(".cm-file-margin-ai")).toMatch(
+      /box-shadow:\s*inset 3px 0 0 color-mix\(in srgb, var\(--color-ink\) 28%, transparent\)/,
+    );
+    expect(rule(".cm-file-margin-ai")).toMatch(/margin-left:\s*8px/);
+    expect(rule(".cm-file-margin-ai")).not.toMatch(/margin-right/);
+    expect(rule(".cm-file-margin-ai")).toMatch(/--line-pad:\s*12px/);
   });
 });
 
@@ -908,6 +1000,57 @@ describe("AI の発言の Markdown の表示", () => {
     expect(view.state.doc.line(4).text).toBe("**太字** と `origin/main`");
   });
 
+  it("（US-077）見出しとコードの囲みと表の区切りと横線と太字とインラインコードは、バッファの基本の行の指定に負けずに GitHub と同じ大きさと余白で出る", () => {
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "AI" },
+        ai("## 見出し", 1),
+        ai("", 1),
+        ai("```", 1),
+        ai("code", 1),
+        ai("```", 1),
+        ai("", 1),
+        ai("| 見出し |", 1),
+        ai("| --- |", 1),
+        ai("| 値 |", 1),
+        ai("", 1),
+        ai("---", 1),
+        ai("", 1),
+        ai("**太字** と `code`", 1),
+      ],
+    });
+    const pick = (selector: string) => view.contentDOM.querySelector<HTMLElement>(selector)!;
+    const style = (selector: string) => getComputedStyle(pick(selector));
+    const css = [...document.head.querySelectorAll("style")]
+      .map((sheet) => sheet.textContent ?? "")
+      .join("\n");
+
+    expect({
+      heading: style(".cm-file-heading-2").lineHeight,
+      code: style(".cm-file-code-line").lineHeight,
+      pad: style(".cm-file-code-pad").lineHeight,
+      tableRule: style(".cm-file-table-rule").lineHeight,
+      rule: [style(".cm-file-rule").lineHeight, style(".cm-file-rule").height],
+      strong: style(".cm-file-strong").fontWeight,
+      inlineCode: style(".cm-file-inline-code").lineHeight,
+    }).toEqual({
+      heading: "1.25",
+      code: "1.45",
+      pad: "16px",
+      tableRule: "8px",
+      rule: ["0.25em", "0.25em"],
+      strong: "600",
+      inlineCode: "1.5",
+    });
+    expect(css).toMatch(/\.cm-line\.cm-file-heading-border\s*\{[^}]*padding-bottom:\s*0\.3em/);
+    expect(css).toMatch(
+      /\.cm-content \.cm-line\.cm-file-code-line\s*\{[^}]*padding-left:\s*calc\(var\(--line-pad, 0px\) \+ 16px\)/,
+    );
+    expect(css).toMatch(
+      /\.cm-content \.cm-line\.cm-file-code-line\s*\{[^}]*padding-right:\s*calc\(var\(--line-end, 16px\) \+ 16px\)/,
+    );
+  });
+
   it("（US-077）Normal モードのカーソルを置いた行も、記号を隠して整えて出す", () => {
     const { view } = mount({ lines: [ai("**太字**", 1), ai("次の行", 1)] });
 
@@ -938,16 +1081,18 @@ describe("AI の発言の Markdown の表示", () => {
         fireEvent.keyDown(view.contentDOM, event);
 
       expect(texts(view, ".cm-line")).toEqual([
-        "•前",
+        "前",
         "**一二三四五**",
         "`短`",
         "**六七八九十**",
-        "•後",
+        "後",
       ]);
+      expect(view.contentDOM.querySelectorAll(".cm-file-bullet-disc")).toHaveLength(2);
 
       fireEvent.keyDown(view.contentDOM, { key: "y" });
 
-      expect(texts(view, ".cm-line")).toEqual(["•前", "一二三四五", "短", "六七八九十", "•後"]);
+      expect(texts(view, ".cm-line")).toEqual(["前", "一二三四五", "短", "六七八九十", "後"]);
+      expect(view.contentDOM.querySelectorAll(".cm-file-bullet-disc")).toHaveLength(2);
     },
   );
 
@@ -996,10 +1141,11 @@ describe("AI の発言の Markdown の表示", () => {
     const { view } = mount({
       lines: [{ kind: "speaker", text: "AI" }, ai("前置き", 1), ai("- 項目", 1)],
     });
-    const line = view.contentDOM.querySelector<HTMLElement>(".cm-file-block")!;
-    const plain = line.previousElementSibling as HTMLElement;
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const line = lines.find((element) => element.textContent === "項目")!;
+    const plain = lines[lines.indexOf(line) - 1];
 
-    expect(line.textContent).toBe("•項目");
+    expect(line.querySelector(".cm-file-bullet-disc")).not.toBeNull();
     expect(line.style.paddingLeft).toContain("var(--line-pad, 0px)");
     expect(getComputedStyle(line).getPropertyValue("--line-pad").trim()).toBe(
       getComputedStyle(plain).paddingLeft,
@@ -1094,8 +1240,8 @@ describe("AI の発言の Markdown の表示", () => {
           ai("前置き", 1),
           ai("| a | b |", 1),
           ai("| --- | --- |", 1),
-          ai("| ![図](a.png) | x |", 1),
-          ai("| 説明 ![図](a.png) | y |", 1),
+          ai("| ![図](/tmp/a.png) | x |", 1),
+          ai("| 説明 ![図](/tmp/a.png) | y |", 1),
         ],
       });
       const [, only, edge] = rows(view);
@@ -1532,6 +1678,33 @@ describe("（US-024）隠した記号とカーソル", () => {
 
   it.each([
     {
+      name: "文字参照",
+      row: "前 [a &amp; b](https://e/a) 後",
+      shown: "前 [a &amp; b](https://e/a) 後",
+    },
+    {
+      name: "絵文字",
+      row: "前 [x :tada: y](https://e/a) 後",
+      shown: "前 [x :tada: y](https://e/a) 後",
+    },
+    {
+      name: "改行のタグ",
+      row: "前 [前<br>後](https://e/a) 後",
+      shown: "前 [前<br>後](https://e/a) 後",
+    },
+    {
+      name: "画像のタグ",
+      row: '前 [<img src="https://e/a.png">](https://e/a) 後',
+      shown: '前 [<img src="https://e/a.png">](https://e/a) 後',
+    },
+  ])("（US-077）カーソルをリンクの上に置くと $name も原文の文字で出る", ({ row, shown }) => {
+    const view = start([row], 0, 3);
+
+    expect([caret(view).column, shownLine(view, 0)]).toEqual([3, shown]);
+  });
+
+  it.each([
+    {
       name: "山括弧のリンク",
       row: "前 <https://example.com/faq> 後",
       column: 3,
@@ -1859,23 +2032,54 @@ describe("（US-024）隠した記号とカーソル", () => {
       ? (JSON.parse(view.scrollDOM.style.getPropertyValue(CURSOR_LETTER)) as string)
       : null;
 
-  it.each([
-    { name: "箇条書きの印", row: "- 項目", column: 0, mark: "•" },
-    { name: "画像の印", row: "前 ![図](a.png)", column: 2, mark: "[画像: 図]" },
-  ])(
-    "（US-077）Normal モードのカーソルが $name の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない",
-    ({ row, column, mark }) => {
-      const view = start([row], 0, column);
+  it("（US-077）Normal モードのカーソルが箇条書きの印の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない", () => {
+    const view = start(["- 項目"], 0, 0);
 
-      expect([
-        [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
-          (node) => node.textContent,
-        ),
-        view.scrollDOM.classList.contains(MARK_CURSOR),
-        blockLetter(view),
-      ]).toEqual([[mark], true, null]);
-    },
-  );
+    expect([
+      [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
+        (node) => node.querySelector(".cm-file-bullet-disc") !== null,
+      ),
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      blockLetter(view),
+    ]).toEqual([[true], true, null]);
+  });
+
+  it("（US-077）Normal モードのカーソルが画像の印の上にあると、印の要素をカーソルの見た目にし、行の頭にブロックの文字を出さない", () => {
+    const view = start(["前 ![図](a.png)"], 0, 2);
+
+    expect([
+      [...view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`)].map(
+        (node) => node.textContent,
+      ),
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      blockLetter(view),
+    ]).toEqual([["[画像: 図]"], true, null]);
+  });
+
+  it("（US-077）Normal モードのカーソルがチェックボックスの上にあると、覆わずに左の端に縦の棒を出し、印の要素はカーソルの見た目にしない", () => {
+    const view = start(["- [ ] 未"], 0, 0);
+
+    expect([
+      view.contentDOM.querySelectorAll(`.${MARK_CURSOR_CLASS}`).length,
+      view.scrollDOM.classList.contains(MARK_CURSOR),
+      view.scrollDOM.classList.contains(BAR_CURSOR),
+      view.contentDOM.querySelector(".cm-file-checkbox") !== null,
+    ]).toEqual([0, false, true, true]);
+  });
+
+  it("（US-077）チェックボックスの上のカーソルの縦の棒は、accent の 2px 幅にする", () => {
+    start(["- [ ] 未"], 0, 0);
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+
+    expect(css).toMatch(
+      /\.cm-buffer-bar-cursor > \.cm-vimCursorLayer \.cm-cursor-primary \{[^}]*width:\s*2px !important/,
+    );
+    expect(css).toMatch(
+      /\.cm-buffer-bar-cursor > \.cm-vimCursorLayer \.cm-cursor-primary \{[^}]*background-color:\s*var\(--color-accent\)/,
+    );
+  });
 
   it("Normal モードのブロックカーソルは、見えている文字の上ではソースの文字を出す", () => {
     const view = start(["- 項目"], 0, 2);
@@ -2032,6 +2236,30 @@ describe("折りたたみを含む発言の操作", () => {
     fireEvent.input(input, { target: { value: query } });
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
   };
+
+  it("summary のラベルが文字参照と絵文字で始まっても、見出しのボタンをクリックと Enter と Space で開閉でき、フォーカスを見出しに戻す", () => {
+    const { view } = mount({
+      lines: message(["<details>", "<summary>&amp; :tada:</summary>", "中身", "</details>"]),
+    });
+    const button = () => view.contentDOM.querySelector<HTMLButtonElement>("button[data-md-fold]")!;
+    expect(button().textContent).toBe("& 🎉");
+    expect(view.contentDOM.querySelectorAll("[data-md-fold]")).toHaveLength(1);
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(button());
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(view.contentDOM.textContent).toContain("中身");
+
+    button().focus();
+    fireEvent.keyDown(button(), { key: "Enter" });
+    expect(button().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button());
+
+    button().focus();
+    fireEvent.keyDown(button(), { key: " " });
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(button());
+  });
 
   it("追記で最終行が伸びて同じ語の行も増えたら、検索した行が見え、n で新しい行へ進む", async () => {
     const { view, handle } = mount({ lines: [text("前")], followTail: true });
@@ -2764,5 +2992,47 @@ describe("折りたたみを含む発言の操作", () => {
     expect(
       [...view.contentDOM.querySelectorAll("button")].map((el) => el.getAttribute("aria-expanded")),
     ).toEqual(["true", "false"]);
+  });
+});
+
+describe("末尾の作業中の表示", () => {
+  function workingTarget() {
+    const snapshot = { data: { conversation: { runState: "working" } } };
+    const signals = { online: true, outputTokens: null, samples: [], heldRate: null };
+    const session = {
+      clock: { now: () => 0, schedule: () => () => {} },
+      subscribe: () => () => {},
+      snapshot: () => snapshot,
+      subscribeWorking: () => () => {},
+      workingSnapshot: () => signals,
+      eventRecords: () => [],
+    } as unknown as ConversationSession;
+    return { session, source: workingSource(session, fullMotion) };
+  }
+
+  it("followTail を渡さないバッファでも、最後に置ける行へスクロールに入れる要求があると、作業中の表示の下端まで画面に入れる", async () => {
+    const { view } = mount({ lines: [text("一"), text("二")], working: workingTarget() });
+    const host = view.contentDOM.querySelector<HTMLElement>(".cm-working")!;
+    const scroll = view.scrollDOM;
+    scroll.scrollTop = 0;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this === host) return new DOMRect(0, 0, 0, 500);
+      if (this === scroll) return new DOMRect(0, 0, 0, 400);
+      return new DOMRect(0, 0, 0, 0);
+    });
+    const range = EditorSelection.cursor(view.state.doc.length);
+    const handlers = view.state.facet(EditorView.scrollHandler);
+    act(() => {
+      for (const handler of handlers)
+        handler(view, range, { x: "nearest", y: "nearest", xMargin: 5, yMargin: 5 });
+    });
+    await nextFrame();
+    await nextFrame();
+    expect({ registered: handlers.length > 0, scrollTop: scroll.scrollTop }).toEqual({
+      registered: true,
+      scrollTop: 100,
+    });
   });
 });

@@ -23,7 +23,7 @@ describe("worktree を消す前の判定", () => {
     >((runState) => [
       { conversations: [{ title: "予約 API の壁打ち", runState }], locked: "作業中" },
       "running",
-      "会話: 予約 API の壁打ち の AI が動いています。止めてから消してください",
+      "予約 API の壁打ち の AI が動いています。止めてから消してください",
       0,
       [],
     ]),

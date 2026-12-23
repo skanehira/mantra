@@ -778,6 +778,38 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 成功 → 設計のとおり渡す
 - 失敗 → `<版>/claude` を `skills/extraRoots/set` に渡す案と比べる
 
+### PoC: サブエージェントを常に裏で動かすフック
+<!-- POC_STATUS: id=agent-sdk-force-background, blocker=false, status=verified, confidence=0.85 -->
+
+**id**: agent-sdk-force-background
+**目的**: `PreToolUse` フックの `updatedInput` で `Agent` ツールの `run_in_background` を `true` に書き換えると、AI が前景を指定した起動も裏で動くことを確かめる (`features/runtime.md`「サブエージェントを常に裏で動かす」)
+**risk**: medium
+**blocker**: false
+
+**スコープ**:
+- 含む: AI に `Agent` ツールを `run_in_background: false` 付きで呼ばせたときの `task_started.is_backgrounded`、フックの `updatedInput` が Agent ツールに拒否されないこと、サブエージェントの中から起動したサブエージェントにもフックが効くこと、`permissionMode` が `default` のときの許可の確認
+- 含まない: 前景の起動を断る代替案
+
+**実装内容**:
+1. 一時ディレクトリで、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true`、`canUseTool` を渡して Agent SDK の `query` を開き、`options.hooks.PreToolUse` に、`Agent` ツールの入力の `run_in_background` を `true` にした `updatedInput` を返すフックを渡す
+2. 会話の AI に、`run_in_background: false` を付けてサブエージェントを 1 体起動させ、`task_started` の `is_backgrounded` と起動の `tool_result` を見る
+3. `permissionMode` を `default` に替えて、フックが `updatedInput` だけを返したときに `canUseTool` が書き換えた入力で呼ばれるかを見る
+4. サブエージェントの中でサブエージェントを起動させ、内側の起動も裏で動くかを見る
+
+**必要なリソース**:
+- 技術: Claude Agent SDK (TypeScript)
+- 環境: Claude Code にログイン済みの Mac
+
+**成功基準**:
+- `run_in_background: false` を付けた起動の `task_started.is_backgrounded` が真になる
+- `updatedInput` を返した起動が拒否されず、起動の結果は受け付けた旨の文になる
+- サブエージェントの中の起動も裏で動く
+- `permissionMode` が `default` のとき、フックが `updatedInput` だけを返しても起動が拒否されず、`canUseTool` が書き換えた入力を受け取る
+
+**判断**:
+- 成功 → フックで常に裏で動かす
+- 失敗 → 前景の起動を断り、裏で呼び直すよう理由で伝える形に変える (設計を直す)
+
 ## 技術スタック（案）
 
 `fullstack-worker-template` の構成を出発点にし、Cloudflare に依存する部分を Node.js の部品に置き換える。
@@ -970,6 +1002,18 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 結論: どちらのエージェントでも、会話の実行が開いているかを問わずに、外から題名を書ける。ただし sukuna が始めた Claude Code の会話は端末の `/resume` の一覧に出ないので、書いても端末の一覧で同じ名前では探せない
 - 推奨アプローチ: 題名は sukuna の中だけで持ち、エージェント側には書き込まない (`features/conversation.md`「エージェント側の題名」)
 
+### agent-sdk-subagent-restart — verified (confidence 0.8)
+- 検証日: 2026-12-21
+- 観測した事実: Agent SDK 0.3.332 (Claude Code 2.1.332、モデルは `claude-opus-5-5`) で、`forwardSubagentText: true` と `bypassPermissions` を付けた会話の AI に、サブエージェントを起動させた。サブエージェントには、ファイルの値を読んで覚え、そのファイルを消し、8 個のファイルを 1 個ずつ作っては 4 秒待つ手順を頼んだ。3 個目のファイルを書いた直後の待ちの最中に、Claude Code の子プロセスを止めた。1 回目は SIGTERM を送った。2 回目は SIGKILL を送った。どちらの回も、SDK を動かしていた Node のプロセスも終了させた。別のプロセスで同じ `session_id` を `resume` した。再開の文ではサブエージェントの名前と agentId を示し、起動し直さずに `SendMessage` で続きを頼むよう指示した。各回 1 度ずつ試した
+  - 止めたあとも、サブエージェントの記録 (`<session>/subagents/agent-<id>.jsonl`) は残った。SIGTERM の回では、実行中の Bash の結果が `Exit code 137` で書かれた。SIGKILL の回では、結果の無い Bash の実行で記録が終わっていた
+  - 止めたあとの最初の `resume` では、会話の AI が指示を処理する前に 2 つの出力が流れた。1 つは元のサブエージェントの `task_notification` で、`status` は `stopped` だった。この知らせには `tool_use_id` のキーが無かった。`summary` は「Background agent "…" didn't finish before the previous session ended」だった。もう 1 つは本文が空の `result` (`success`) だった。同じ会話を 2 回目に `resume` したときは、どちらも流れなかった
+  - 空の `result` は、会話の AI の応答の終わりではなかった。SIGKILL の回では、空の `result` のあと、同じ実行の中で AI が `SendMessage` を呼んだ。SIGTERM の回では、検証のスクリプトが最初の `result` で読み取りを終えたため、AI の処理は途中で切れた。もう一度 `resume` すると、AI は続きを処理した
+  - AI は、遅れて読み込まれる `SendMessage` を `ToolSearch` で読み込んでから呼んだ。`SendMessage` の結果の `resumedAgentId` は、元の `task_id` と同じだった。続きの回の `task_started` も同じ `task_id` で届き、その `tool_use_id` は `SendMessage` の実行を指した。サブエージェントの発言の `parent_tool_use_id` は、最初の起動の `tool_use_id` だった
+  - どちらの回も、サブエージェントは手順の 1 と 2 をやり直さなかった。3 個目の Bash を最初から実行し直し、8 個目まで作った。消したファイルの値は、SIGTERM の回では報告に書き、SIGKILL の回では書かなかった。SIGKILL の回は、最初の依頼にあった「値を誰にも報告しない」を理由に挙げた。どちらの回も、最初の依頼の内容を覚えていた
+  - `run_in_background` を指定しない起動も、バックグラウンドで動いた (`task_started` の `is_backgrounded` が真)
+- 結論: Claude Code の子プロセスが止まっても、バックグラウンドで動いていたサブエージェントは、再開した会話の AI が `SendMessage` で頼めば、止まる前の文脈で続きから動く
+- 推奨アプローチ: タスクが止まった会話の再開の文で、止まったサブエージェントを `SendMessage` で続けられると AI に伝える (`features/runtime.md`「ランナーの再起動」)。再開で最初に流れる空の `result` の扱いは、`features/runtime.md`「番の始まりの番号」に従う (本書「agent-sdk-resume-notice」)
+
 ### Claude Agent SDK の Ollama Cloud 用の接続設定
 
 - [Ollama の案内](https://docs.ollama.com/integrations/claude-code) と [1214 版のモデル情報](https://ollama.com/library/deepseek-v4.1-flash:1214-cloud) を使う。直結で指定する名前は `deepseek-v4.1-flash:1214`。公開カタログの `capabilities` に `tools` を含む。
@@ -991,6 +1035,44 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - 終了通知は最後の呼び出しだけを示した。途中の `assistant.message.usage` は各呼び出しの開始時点の値で、出力を含まなかった。
 - `getSubagentMessages` に親のセッション ID と子の `task_id` を渡した。終了直後に最初の発言しか返らなかった試行でも、読み直すと 2 件の確定値を取得できた。
 - 会話の `result.usage` は主の番の分である。子を含む `result.modelUsage` を主の分として足すと、子を重ねて数えてしまう。保存と集計の規則は `features/runtime.md`「サブエージェントの記録」に従う。
+
+### Claude Code の Fireworks 用の接続設定
+
+- [Fireworks の Claude Code の手動設定](https://docs.fireworks.ai/nexus/harnesses/claude-code.md#manual-setup-advanced) と [Anthropic 互換 API](https://docs.fireworks.ai/tools-sdks/anthropic-compatibility.md) を使う。接続先は `https://api.fireworks.ai/inference` で、`nexus.fireworks.ai` はどのパスも Web の画面の HTML を返した。
+- `FIREWORKS_API_KEY` を Bearer に付けた `POST /v1/messages` は、`deepseek-v4p1-flash-1214-ultrafast` を短い名前で受け付け、ツール呼び出しで `stop_reason` が `tool_use` になった。応答の `model` も同じ名前だった。`glm-5p3-flash-ultrafast` のように短い名前では 404 になり、`accounts/fireworks/routers/…` の形だけが通るモデルもあった。spot の版は 403 だった。
+- 生成の速さは、最初のトークンの後で ultrafast の版が約 830〜970 トークン/秒、標準と fast の版が約 120〜170 トークン/秒だった。
+- Claude Code 2.1.353 に、Ollama Cloud と同じ実行専用の変数を Fireworks の値で渡した。`--model deepseek-v4p1-flash-1214-ultrafast --effort max` で Bash を呼ぶ指示が成功した。`modelUsage` の `contextWindow` は 1,000,000 で、Fireworks のカタログの `context_length` は 1,048,576 だった。
+- 同じ設定で stdio の MCP サーバーを渡すと、AI は `ToolSearch` で探してから MCP のツールを呼び、結果を使った。`ENABLE_TOOL_SEARCH=true` の有無で結果は変わらなかった。
+- Anthropic の Haiku で始めたセッションを Fireworks で再開し、前の発言を答えた。逆に、Fireworks で思考の記録を含む番を終えたセッションを Haiku で再開し、前の発言を答えた。
+- Fireworks の Anthropic 互換 API は、ツールの `input_schema` に `items` が配列のタプル形式の JSON Schema を含むと 400 `invalid_request_error` を返した。メッセージは「Invalid request. Check the request parameters.」である。
+- `items` を 1 つのスキーマにした配列は通った。`done` の形は `{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}` である。
+- この `done` の形を含む要求は HTTP 200 だった。
+- 実際の会話の Claude Code 2.1.332 のセッション記録では、`deepseek-v4p1-flash-1214-ultrafast` への要求が 400 `invalid_request_error` を返した。
+- そのあと `model_fallback` (`trigger` は `last_resort`) で `claude-opus-4-8` に移っていた。Fireworks はこのモデルを「FireRouter needs an Anthropic credential to serve 'claude-opus-4-8'」の 400 で断った。
+- 常に 400 `invalid_request_error` を返す模擬サーバーに Claude Code 2.1.332 をつなぐと、`claude-opus-4-8` への要求が届いた。
+- 環境変数 `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡すと、この模擬サーバーに `claude-opus-4-8` への要求は届かなかった。
+- `CLAUDE_CODE_NO_MODEL_FALLBACK=1` を渡しても、Claude Code は合成の assistant メッセージで「API Error: 400 …」の本文を出力した。このメッセージは `message.model` が `<synthetic>`、`is_api_error_message` が真である。
+- mantra はクラウドの実行でこのメッセージを会話に表示せず、失敗の文に置き換える。
+- 検証日: 2026-12-21
+
+### agent-sdk-resume-notice — verified (confidence 0.8)
+- 検証日: 2026-12-21
+- 観測した事実: Agent SDK 0.3.332 で、会話の AI にサブエージェントをバックグラウンドで起動させ、その途中で Claude Code の子プロセスを止めた。別のプロセスで同じ `session_id` を `resume` し、`uuid` を付けた指示を送った
+  - 流れた順は、元のサブエージェントの `task_notification` (`stopped`) → 指示の `command_lifecycle` (`queued`) → `init` → `result` (`success`) → 指示の `command_lifecycle` (`started`) → AI の出力だった。`result` は、`num_turns` が 0、`duration_api_ms` が 0、トークンがすべて 0 だった
+  - 子プロセスを SIGKILL で止めたときは、この `result` の `modelUsage` が空だった。SIGTERM で止めたときは、`modelUsage` に前のセッションの累計が入っていた
+  - mantra のランナーを通した実行でも、再開の指示を届けた直後に、トークンが 0 の `turn_end` が AI の出力より先に記録された
+  - 新しいセッションで `uuid` を付けた指示と、`/cost`・`/context` を送ると、どれも `command_lifecycle` (`started`) が `result` より前に流れた
+- 結論: 開き直したセッションでは、SDK が止まったタスクの知らせを指示より先に処理し、その結果として空の `result` を流す。指示の `started` より前に届いた `result` は、指示の番の終わりではない
+- 推奨アプローチ: 保存済みの `session_id` で開いた実行の最初の指示では、`started` より前に届いた、トークンが 0 の `success` の番の終わりを記録しない (`features/runtime.md`「番の始まりの番号」)
+
+### agent-sdk-force-background — verified (confidence 0.85)
+- 検証日: 2026-12-22
+- 観測した事実: Agent SDK 0.3.332 (Claude Code 2.1.332) で一時ディレクトリに `PreToolUse` フックを渡した `query` を開いた。AI に `Agent` ツールを `run_in_background: false` 付きで呼ばせた。フックは `tool_input` の全項目を写し、`run_in_background` を `true` にした `updatedInput` を返した
+  - `bypassPermissions` の実行では、`task_started` の `is_backgrounded` が真になり、起動の `tool_result` は `is_error` が偽の「Async agent launched successfully.」だった。`task_started` の `tool_use_id` は起動の `tool_use` を指した
+  - `permissionMode` が `default` の実行では、プロジェクトの許可の設定に `Agent` の確認の指定が無ければ、許可の確認 (`canUseTool`) は呼ばれずに起動が通った。`.claude/settings.json` の `permissions.ask` に `Agent` を入れると `canUseTool` が呼ばれ、受け取った入力の `run_in_background` は `true` だった。許可すると `is_backgrounded` が真の起動になった
+  - サブエージェントの中の起動にもフックが効いた。内側のフックの入力には `agent_id` があり、返した `updatedInput` で内側の `task_started` も `is_backgrounded` が真になった
+- 結論: `PreToolUse` フックの `updatedInput` で `Agent` ツールの `run_in_background` を `true` に書き換えると、前景を指定した起動も裏で動き、起動の結果は受け付けた旨の文ですぐ返る。サブエージェントの中の起動にも効き、`permissionMode` が `default` のときも起動は拒否されず、許可の確認には書き換えた入力が渡る
+- 推奨アプローチ: `features/runtime.md`「サブエージェントを常に裏で動かす」のとおり、会話の実行の `options.hooks.PreToolUse` に、`Agent` と `Task` の `run_in_background` を `true` にした `updatedInput` を返すフックを 1 つ渡す。`permissionDecision` は付けない
 
 ## dsh の実測記録
 

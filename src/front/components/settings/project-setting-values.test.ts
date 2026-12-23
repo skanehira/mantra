@@ -2,7 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ProjectSettings } from "../../../shared/api/project";
 import type { FieldValue } from "../../buffer/line";
 import { displayValue } from "../../items/field-value";
-import { projectField, projectPatch, projectSettings } from "./project-setting-values";
+import {
+  projectField,
+  projectPatch,
+  projectSettings,
+  providerNotices,
+} from "./project-setting-values";
 
 const project: ProjectSettings = {
   id: "p1",
@@ -25,6 +30,7 @@ const choices = (entries: [string, string][]) =>
 const available = [
   { id: "default" as const, available: true },
   { id: "ollama-cloud" as const, available: true },
+  { id: "fireworks" as const, available: true },
 ];
 const fieldOf = (
   key: string,
@@ -69,6 +75,7 @@ describe("設定の項目の値の欄", () => {
           { value: "inherit", label: "全体の設定と同じ (デフォルト)" },
           { value: "default", label: "デフォルト" },
           { value: "ollama-cloud", label: "Ollama Cloud" },
+          { value: "fireworks", label: "Fireworks" },
         ],
         editable: true,
       },
@@ -240,12 +247,14 @@ describe("設定の項目の値の欄", () => {
       [
         { id: "default", available: true },
         { id: "ollama-cloud", available: false },
+        { id: "fireworks", available: true },
       ],
     );
     expect(provider.options).toEqual([
       { value: "inherit", label: "全体の設定と同じ (Ollama Cloud)" },
       { value: "default", label: "デフォルト" },
       { value: "ollama-cloud", label: "Ollama Cloud", disabled: true },
+      { value: "fireworks", label: "Fireworks" },
     ]);
     const model = fieldOf("model", cloud, [
       {
@@ -270,6 +279,67 @@ describe("設定の項目の値の欄", () => {
     expect(fallback.options?.map(({ value }) => value)).toEqual([
       "inherit",
       "deepseek-v4.1-flash:1214",
+    ]);
+  });
+
+  it("（US-097）Fireworks は利用可否で無効にし、選んだときのモデルの候補は固定の 1 件だけにする", () => {
+    const fireworks: ProjectSettings = {
+      ...project,
+      agent: "claude",
+      apiProvider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+      modelApiProvider: "fireworks",
+      resolvedAgent: "claude",
+      resolvedApiProvider: "fireworks",
+      resolvedModel: "deepseek-v4p1-flash-1214-ultrafast",
+    };
+    const provider = projectField(
+      projectSettings.find((entry) => entry.key === "apiProvider")!,
+      fireworks,
+      undefined,
+      [
+        { id: "default", available: true },
+        { id: "ollama-cloud", available: true },
+        { id: "fireworks", available: false },
+      ],
+    );
+    expect(provider.options).toEqual([
+      { value: "inherit", label: "全体の設定と同じ (Fireworks)" },
+      { value: "default", label: "デフォルト" },
+      { value: "ollama-cloud", label: "Ollama Cloud" },
+      { value: "fireworks", label: "Fireworks", disabled: true },
+    ]);
+    const fireworksRows = [
+      {
+        id: "deepseek-v4p1-flash-1214-ultrafast",
+        displayName: "deepseek-v4p1-flash-1214-ultrafast (既定)",
+        isDefault: true,
+        apiProvider: "fireworks" as const,
+      },
+    ];
+    for (const model of [fieldOf("model", fireworks, fireworksRows), fieldOf("model", fireworks)]) {
+      expect(model.value).toBe("deepseek-v4p1-flash-1214-ultrafast");
+      expect(model.options).toEqual([
+        { value: "inherit", label: "全体の設定と同じ (deepseek-v4p1-flash-1214-ultrafast)" },
+        {
+          value: "deepseek-v4p1-flash-1214-ultrafast",
+          label: "deepseek-v4p1-flash-1214-ultrafast (既定)",
+        },
+      ]);
+    }
+  });
+});
+
+describe("接続先の利用可否の案内", () => {
+  const providers = (ollama: boolean, fireworks: boolean) => [
+    { id: "default" as const, available: true },
+    { id: "ollama-cloud" as const, available: ollama },
+    { id: "fireworks" as const, available: fireworks },
+  ];
+  it("両方のキーが無いときは、Ollama Cloud と Fireworks の案内を、この順に 2 つ出す", () => {
+    expect(providerNotices(providers(false, false), false)).toEqual([
+      "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
+      "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
     ]);
   });
 });

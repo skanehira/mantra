@@ -1,5 +1,10 @@
 import { lastActionInTurn, toolTarget } from "../../../../shared/activity/last-action";
-import { decideConversationStage, objectOf, resolveStage } from "../../../../shared/activity/stage";
+import {
+  conversationStageLabels,
+  decideConversationStage,
+  objectOf,
+  resolveStage,
+} from "../../../../shared/activity/stage";
 import {
   isCountedPullRequest,
   farthestPullRequest,
@@ -43,6 +48,7 @@ export function evaluateConversation(
       stage: conversation.stage,
       stageChangedAt: conversation.stageChangedAt,
       closedAt: conversation.closedAt,
+      stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
     stageEvents: conversation.stageEvents,
@@ -54,6 +60,7 @@ export function evaluateConversation(
   const placement = refineSectionWithPullRequest(basePlacement, {
     stage: decided.stage,
     farthest: farthestStage(conversation),
+    manual: conversation.stageManual,
   });
   const closed = conversation.closedAt !== null;
   const cardPlacement = boardPlacement(placement, {
@@ -62,7 +69,8 @@ export function evaluateConversation(
   });
   const counted = conversation.pullRequests.filter(isCountedPullRequest);
   const showPullRequests =
-    counted.length > 0 && (decided.stage === "pr" || decided.stage === "merged" || closed);
+    counted.length > 0 &&
+    (decided.stage === "pr" || decided.stage === "merged" || closed || conversation.stageManual);
   const pullRequests = showPullRequests ? pullRequestStageLine(counted) : null;
   const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
   const threadAnswers = threadAnswerCount(conversation, relations);
@@ -106,7 +114,7 @@ export function evaluateConversation(
       ...action,
     };
   }
-  const title = `会話: ${conversation.title || "(題名なし)"}`;
+  const title = conversation.title || "(題名なし)";
   const row: InboxRow | null =
     placement === null
       ? null
@@ -153,6 +161,9 @@ export function evaluateConversation(
       closedAt: closed ? conversation.closedAt : null,
       designCompletedAt,
       doneAt,
+      stageLabel: !closed && placement === null ? conversationStageLabels[decided.stage] : null,
+      stageChangedAt: !closed && placement === null ? conversation.stageChangedAt : null,
+      workDurationMs: null,
       threadAnswers,
       activity,
       progress: null,

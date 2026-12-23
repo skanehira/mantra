@@ -85,7 +85,6 @@ export type CreateConversationSuccess = {
   title: string;
   worktree: string;
   run_state: string;
-  notice?: string;
 };
 
 export type CreateConversationOutcome =
@@ -106,7 +105,6 @@ const existingDifferentPreparing =
   "同じ題名の会話が別の内容で準備されています。題名を変えるか、前と同じ内容で送り直してください。";
 const deletedTarget =
   "作った会話は削除されています。同じ依頼で作り直すことはできません。必要なら別の題名で頼んでください。";
-const localBranchNotice = "GitHub から取得できなかったので、手元の既定ブランチから作りました";
 
 function fail(message: string): CreateConversationOutcome {
   return { ok: false, message };
@@ -129,7 +127,6 @@ class FinalizeRefused extends Error {}
 function createdSuccess(
   result: "started" | "existing",
   target: Conversation,
-  notice: string | null = null,
 ): CreateConversationOutcome {
   return successOutcome({
     result,
@@ -137,7 +134,6 @@ function createdSuccess(
     title: target.title,
     worktree: basename(target.cwd),
     run_state: target.runState,
-    ...(notice ? { notice } : {}),
   });
 }
 
@@ -238,18 +234,7 @@ function releaseReservationLock(
 async function resolveStart(
   deps: ConversationCreationDependencies,
   project: { id: string; path: string; defaultBranch: string },
-): Promise<{ startCommit: string; notice: string | null } | { message: string }> {
-  const fetched = await deps.git.fetch(project.path, project.defaultBranch, deps.fetchDeadline());
-  let startCommit: string | null = null;
-  if (fetched.isOk()) {
-    const remote = await deps.git.resolveCommit(
-      project.path,
-      `refs/remotes/origin/${project.defaultBranch}`,
-    );
-    if (remote.isErr()) return { message: remote.error.message };
-    startCommit = remote.value;
-  }
-  if (startCommit !== null) return { startCommit, notice: null };
+): Promise<{ startCommit: string } | { message: string }> {
   const local = await deps.git.resolveCommit(project.path, `refs/heads/${project.defaultBranch}`);
   if (local.isErr()) return { message: local.error.message };
   if (local.value === null)
@@ -257,7 +242,7 @@ async function resolveStart(
       message:
         "既定ブランチのコミットを確認できませんでした。プロジェクトの設定を確認してください。",
     };
-  return { startCommit: local.value, notice: localBranchNotice };
+  return { startCommit: local.value };
 }
 
 async function startCreation(
@@ -281,16 +266,7 @@ async function startCreation(
       duplicateMessage:
         "同じ題名の会話の準備が進んでいます。少し待ってから、もう一度お願いします。",
     });
-    return await launchConversation(
-      deps,
-      source,
-      project,
-      request,
-      hash,
-      prepared,
-      startSeq,
-      start.notice,
-    );
+    return await launchConversation(deps, source, project, request, hash, prepared, startSeq);
   } catch (error) {
     if (prepared) {
       prepared.lease.release();
@@ -327,7 +303,7 @@ async function resumeCreation(
       reservation,
     });
     if (!prepared) return startCreation(deps, source, project, request, hash, startSeq);
-    return await launchConversation(deps, source, project, request, hash, prepared, startSeq, null);
+    return await launchConversation(deps, source, project, request, hash, prepared, startSeq);
   } catch (error) {
     if (prepared) {
       prepared.lease.release();
@@ -353,7 +329,6 @@ async function launchConversation(
   hash: string,
   prepared: PreparedWorktree,
   startSeq: number,
-  notice: string | null,
 ): Promise<CreateConversationOutcome> {
   const { runtime, store } = deps;
   const abandon = (worktreeId: string | null, when: number) =>
@@ -436,7 +411,7 @@ async function launchConversation(
       runtime.partsChanged(source.id, []);
       const target = runtime.store.get(result.value.conversationId);
       if (!target) return fail("新しい会話を確認できませんでした。");
-      return createdSuccess("started", target, notice);
+      return createdSuccess("started", target);
     }
     const after = store.get(source.id, request.title);
     const target =
@@ -444,7 +419,7 @@ async function launchConversation(
     if (after?.completedAt != null && target && committedTarget) {
       releasePreparedLock(deps, prepared.path, prepared.creation);
       runtime.partsChanged(source.id, []);
-      return createdSuccess("started", target, notice);
+      return createdSuccess("started", target);
     }
     const left = await cleanupPrepared(deps, project, prepared, abandon);
     return fail(left ? `${result.error.message} 場所: ${left}` : result.error.message);
@@ -455,7 +430,7 @@ async function launchConversation(
     if (after?.completedAt != null && target) {
       releasePreparedLock(deps, prepared.path, prepared.creation);
       runtime.partsChanged(source.id, []);
-      return createdSuccess("started", target, notice);
+      return createdSuccess("started", target);
     }
     const left = await cleanupPrepared(deps, project, prepared, abandon);
     const message = error instanceof FinalizeRefused ? error.message : errorText(error);

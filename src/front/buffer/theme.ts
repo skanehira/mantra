@@ -58,6 +58,7 @@ export const STEADY_CURSOR = "cm-buffer-steady-cursor";
 export const CONCEALED_CURSOR = "cm-buffer-concealed-cursor";
 export const CURSOR_LETTER = "--cm-buffer-cursor-letter";
 export const MARK_CURSOR = "cm-buffer-mark-cursor";
+export const BAR_CURSOR = "cm-buffer-bar-cursor";
 export const VISUAL_SELECTION = "cm-buffer-visual-selection";
 export const VISUAL_LINE_END_CURSOR = "cm-buffer-visual-line-end-cursor";
 export const QUOTE_LINE = "cm-quote-line";
@@ -82,6 +83,8 @@ function createBufferTheme(side: BufferSide): Extension {
     "&": {
       flex: "1",
       minHeight: "0",
+      // CodeMirror のパネルやツールチップの z-index を編集器の中に閉じ込め、補完と日本語入力の候補のウィンドウより手前に出ないようにする
+      isolation: "isolate",
       color: "var(--color-ink)",
       backgroundColor: "transparent",
       fontSize: `${metrics.fontSize}px`,
@@ -99,6 +102,8 @@ function createBufferTheme(side: BufferSide): Extension {
       maxWidth: side === "list" || side === "table" ? "64rem" : "none",
       padding: "0",
       caretColor: "transparent",
+      "--line-pad": linePad,
+      "--line-end": lineEnd,
     },
     ".cm-line": {
       "--line-pad": linePad,
@@ -240,7 +245,6 @@ function createBufferTheme(side: BufferSide): Extension {
       backgroundPosition: "8px center",
       animation: "buffer-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
     },
-    [`.cm-line.${KIND_CLASS}text`]: { lineHeight: "inherit" },
     [`.cm-line.${KIND_CLASS}ask`]: { fontWeight: "700" },
     [`.cm-line.${KIND_CLASS}tool`]: {
       fontFamily: "var(--font-mono)",
@@ -353,7 +357,7 @@ function createBufferTheme(side: BufferSide): Extension {
       fontSize: side === "list" ? "8px" : "12px",
     },
     ".cm-activeLine": { backgroundColor: "transparent" },
-    [activeLine]: { backgroundColor: "var(--color-raised)" },
+    [activeLine]: { backgroundColor: "var(--color-cursor-line)", backgroundClip: "content-box" },
     [`${activeLine}.${KIND_CLASS}output`]: {
       backgroundColor: "color-mix(in srgb, var(--color-ink) 6%, transparent)",
     },
@@ -373,7 +377,10 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
-    [`${activeLine}.${BAND_YOU}`]: { backgroundColor: "var(--color-line)" },
+    [`${activeLine}.${BAND_YOU}`]: {
+      backgroundColor: "var(--color-cursor-line-band)",
+      backgroundClip: "border-box",
+    },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}`]: {
       "--quote-fill": "var(--color-ground)",
       "--line-pad": "calc(24px - 1em)",
@@ -507,6 +514,14 @@ function createBufferTheme(side: BufferSide): Extension {
       color: "transparent !important",
     },
     [`.${MARK_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary`]: { visibility: "hidden" },
+    [`.${BAR_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary`]: {
+      width: "2px !important",
+      minWidth: "2px",
+      padding: "0",
+      overflow: "hidden",
+      color: "transparent !important",
+      backgroundColor: "var(--color-accent)",
+    },
     [`&.cm-focused > .cm-scroller.${CONCEALED_CURSOR} > .cm-vimCursorLayer .cm-cursor-primary::after`]:
       {
         content: `var(${CURSOR_LETTER})`,

@@ -5,12 +5,16 @@ import {
   accessSync,
   closeSync,
   constants,
+  existsSync,
   fstatSync,
+  mkdtempSync,
   openSync,
   realpathSync,
+  rmSync,
   statSync,
 } from "node:fs";
-import { basename } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
 import { spawn, type IPty } from "node-pty";
@@ -18,6 +22,7 @@ import { ulid } from "ulid";
 import type { TerminalOutputFrame } from "../../../../shared/api/terminal";
 import type { Logger } from "../../../../shared/log";
 import { checkRunningTerminals } from "../domain/terminal-limit";
+import { shellCommandArgs, shellEnvironment } from "../domain/shell-command";
 import { preparePromptShell } from "./prompt-shell-init";
 import type {
   TerminalLocation,
@@ -195,7 +200,25 @@ type Session = ReturnType<typeof openSession> & {
   name: string;
   paths: Set<string>;
   destinations: Map<string | null, string>;
+  notifyRemoved?: () => void;
 };
+
+function prepareStartMarker() {
+  const dir = mkdtempSync(join(tmpdir(), "mantra-command-"));
+  const marker = join(dir, "started");
+  let exited: boolean | undefined;
+  return {
+    marker,
+    async spawned() {
+      while (exited === undefined && !existsSync(marker)) await sleep(15);
+      return exited ?? true;
+    },
+    cleanup() {
+      exited = existsSync(marker);
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
 
 function directoryAt(path: string): Result<{ cwd: string; key: string }, TerminalError> {
   const missing = {
@@ -248,6 +271,7 @@ export function createPtySessions(
   const directories = new Map<string, Session>();
   const ids = new Map<string, Session>();
   const prompts = new Set<Session>();
+  const commands = new Set<Session>();
   let closed = false;
 
   function byPath(path: string, includeMissing = false): Session | undefined {
@@ -264,17 +288,16 @@ export function createPtySessions(
     key: string,
     session?: Session,
     prompt?: SendPromptOutput,
+    command?: { text: string; marker: ReturnType<typeof prepareStartMarker> },
   ): Result<Session, TerminalError> {
     const limited = checkRunningTerminals(
-      [...ids.values(), ...prompts].filter((old) => old.running).length,
+      [...ids.values(), ...prompts, ...commands].filter((old) => old.running).length,
       options.maxRunning,
     );
     if (limited.isErr()) return err(limited.error);
 
     const env = options.env ?? process.env;
-    const shellEnv = Object.fromEntries(
-      Object.entries(env).filter(([key]) => !key.startsWith("MANTRA_") && key !== "OLLAMA_API_KEY"),
-    );
+    const shellEnv = shellEnvironment(env);
     const id = ulid();
     const shell = env.SHELL || "/bin/zsh";
     let startup: ReturnType<typeof preparePromptShell> | undefined;
@@ -287,7 +310,8 @@ export function createPtySessions(
           code: "conflict",
           message: "ターミナルの作業ディレクトリが変わりました。開き直してください。",
         });
-      if (prompt) startup = preparePromptShell(shellEnv, shell);
+      if (prompt && !command) startup = preparePromptShell(shellEnv, shell);
+      const marker = command?.marker ?? startup;
       pty = (options.spawn ?? spawn)(
         process.execPath,
         [
@@ -298,7 +322,8 @@ export function createPtySessions(
           shell,
           cwd,
           key,
-          ...(startup ? [startup.marker] : []),
+          ...(marker ? [marker.marker] : []),
+          ...(command ? shellCommandArgs(command.text) : []),
         ],
         {
           cwd: "/",
@@ -315,7 +340,11 @@ export function createPtySessions(
         directoryFd,
         options.stopJobs ?? stopTerminalJobs,
         () => {
-          if (prompt) {
+          if (command) {
+            commands.delete(next);
+            command.marker.cleanup();
+            void next.dispose();
+          } else if (prompt) {
             prompts.delete(next);
             startup?.cleanup();
             void next.dispose();
@@ -329,7 +358,7 @@ export function createPtySessions(
         id,
         key,
         shell: basename(shell),
-        spawned: startup?.spawned() ?? Promise.resolve(true),
+        spawned: command ? command.marker.spawned() : (startup?.spawned() ?? Promise.resolve(true)),
         projectId: location.projectId,
         worktreeId: location.worktreeId,
         name: location.name,
@@ -339,6 +368,7 @@ export function createPtySessions(
       return ok(next);
     } catch {
       startup?.cleanup();
+      command?.marker.cleanup();
       pty?.kill("SIGKILL");
       return err({
         code: "internal",
@@ -365,6 +395,22 @@ export function createPtySessions(
     }
   }
 
+  async function releaseCommand(session: Session) {
+    while (commands.has(session) && session.running) {
+      try {
+        await session.end();
+        return;
+      } catch {
+        options.log?.({
+          level: "warn",
+          component: "server.terminal",
+          message: "コマンドの終了を確認できません。再試行します。",
+        });
+        await (options.retryDelay?.() ?? sleep(1000, undefined, { ref: false }));
+      }
+    }
+  }
+
   return {
     openPrompt(location, size, send) {
       if (closed) return err({ code: "conflict", message: "端末を終了しています。" });
@@ -384,6 +430,35 @@ export function createPtySessions(
         resize: (cols, rows) => session.connection.resize(cols, rows),
         end: () => {
           void releasePrompt(session);
+        },
+      });
+    },
+    openCommand(location, size, command, send) {
+      if (closed) return err({ code: "conflict", message: "端末を終了しています。" });
+      const found = directoryAt(location.path);
+      if (found.isErr()) return err(found.error);
+      const { cwd, key } = found.value;
+      const marker = prepareStartMarker();
+      const opened = start(location, size, cwd, key, undefined, send, {
+        text: command,
+        marker,
+      });
+      if (opened.isErr()) {
+        marker.cleanup();
+        return err(opened.error);
+      }
+      const session = opened.value;
+      commands.add(session);
+      session.notifyRemoved = () =>
+        send({ type: "error", code: "conflict", message: "実行先が消えました" });
+      return ok({
+        shell: session.shell,
+        cwd,
+        spawned: session.spawned,
+        interrupt: () => session.connection.input("\x03"),
+        resize: (cols, rows) => session.connection.resize(cols, rows),
+        end: () => {
+          void releaseCommand(session);
         },
       });
     },
@@ -438,16 +513,20 @@ export function createPtySessions(
       if (current.isErr() || current.value.cwd !== path || current.value.key !== directoryKey)
         return;
       const session = directories.get(directoryKey);
-      const all = [...prompts].filter((item) => item.key === directoryKey);
+      const all = [...prompts, ...commands].filter((item) => item.key === directoryKey);
       if (session) all.push(session);
       if (all.some((item) => item.running && item.worktreeId !== worktreeId)) return;
-      return () => endAll(all);
+      return () => {
+        for (const item of all) if (commands.has(item)) item.notifyRemoved?.();
+        return endAll(all);
+      };
     },
     async endAt(path) {
       const current = directoryAt(path);
-      const matching = [...prompts].filter((item) =>
+      const matching = [...prompts, ...commands].filter((item) =>
         current.isOk() ? item.key === current.value.key : item.paths.has(path),
       );
+      for (const item of matching) if (commands.has(item)) item.notifyRemoved?.();
       const ordinary = byPath(path, true);
       if (ordinary) matching.push(ordinary);
       await endAll(matching);
@@ -474,7 +553,7 @@ export function createPtySessions(
       closed = true;
       const sessions = [...ids.values()];
       try {
-        await endAll([...prompts, ...sessions]);
+        await endAll([...prompts, ...commands, ...sessions]);
       } finally {
         for (const session of sessions) {
           if (session.running) continue;

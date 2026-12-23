@@ -4,6 +4,7 @@ import { err, ok, Result } from "neverthrow";
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
+  conversationMergeApprovals,
   conversationPullRequests,
   conversations,
   projects,
@@ -69,6 +70,18 @@ export function createWorktreeRepository(
               ...(mergedHeads.get(pr.conversationId) ?? []),
               pr.headCommit,
             ]);
+        for (const approval of db
+          .select({
+            conversationId: conversationMergeApprovals.conversationId,
+            commit: conversationMergeApprovals.commit,
+          })
+          .from(conversationMergeApprovals)
+          .where(isNotNull(conversationMergeApprovals.mergedAt))
+          .all())
+          mergedHeads.set(approval.conversationId, [
+            ...(mergedHeads.get(approval.conversationId) ?? []),
+            approval.commit,
+          ]);
         return {
           project,
           worktrees: registered,

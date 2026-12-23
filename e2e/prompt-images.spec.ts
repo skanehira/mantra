@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -15,8 +15,8 @@ test("（US-047）PC の入力欄にブラウザから画像を貼ると、縮�
   await expect(inbox.getByRole("listbox")).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+  const conversation = conversationFrame(page);
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
 
   await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -32,8 +32,6 @@ test("（US-047）PC の入力欄にブラウザから画像を貼ると、縮�
     );
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
   });
-  await page.keyboard.press("i");
-  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("この画面を確認して");
   await page.keyboard.press("ControlOrMeta+v");
 

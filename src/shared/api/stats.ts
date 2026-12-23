@@ -74,6 +74,7 @@ export const statsResponseSchema = z.strictObject({
   group: z.enum(statsGroups),
   from: z.number(),
   to: z.number(),
+  aggregatedAt: z.number().nullable(),
   total: z.strictObject({
     count: z.number(),
     durationMs: z.number(),
@@ -84,6 +85,7 @@ export const statsResponseSchema = z.strictObject({
   noRecordCount: z.number(),
   rows: z.array(statsRowSchema),
 });
+export const statsAggregateResponseSchema = z.strictObject({});
 export type Percentiles = z.infer<typeof percentilesSchema>;
 export type StatsParts = z.infer<typeof partsSchema>;
 export type StatsCall = z.infer<typeof statsCallSchema>;

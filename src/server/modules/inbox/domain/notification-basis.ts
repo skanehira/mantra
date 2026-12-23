@@ -31,6 +31,7 @@ function isPrStage(conversation: InboxConversation): boolean {
       stage: conversation.stage,
       stageChangedAt: conversation.stageChangedAt,
       closedAt: conversation.closedAt,
+      stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
     stageEvents: conversation.stageEvents,

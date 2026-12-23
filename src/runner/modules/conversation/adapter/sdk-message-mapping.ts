@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ApiProvider } from "../../../../shared/agent";
+import { isCloudApiProvider, type ApiProvider } from "../../../../shared/agent";
 import type { AgentOutput, DiffOutput, TokenUsage } from "../domain/agent-port";
 
 export type TurnUsageTracker = {
@@ -9,7 +9,7 @@ export type TurnUsageTracker = {
 };
 export function createTurnUsageTracker(provider?: ApiProvider | null): TurnUsageTracker {
   return {
-    cloud: provider === "ollama-cloud",
+    cloud: isCloudApiProvider(provider),
     messages: new Map(),
   };
 }
@@ -180,6 +180,7 @@ const replySchema = z.object({
 const assistantSchema = z.object({
   uuid: z.string().optional().catch(undefined),
   error: z.string().optional().catch(undefined),
+  is_api_error_message: z.boolean().optional().catch(undefined),
   message: replySchema
     .extend({
       content: z.array(blockSchema.optional().catch(undefined)).catch([]),
@@ -423,13 +424,15 @@ export function mapSdkMessage(
     const outputs: AgentOutput[] = m.error ? [{ kind: "assistant_error", error: m.error }] : [];
     for (const [index, block] of (m.message?.content ?? []).entries()) {
       if (!block) continue;
-      if (block.type === "text")
+      if (block.type === "text") {
         outputs.push({
           kind: "assistant_text",
           uuid: `${m.uuid}:text:${index}`,
           text: block.text ?? "",
           parentToolUseId,
+          ...(m.is_api_error_message === true ? { apiError: true as const } : {}),
         });
+      }
       if (block.type === "tool_use")
         outputs.push({
           kind: "tool_use",

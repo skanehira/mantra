@@ -13,14 +13,14 @@
 **流れ**:
 
 1. 会話で締めくくりの操作をするか、一覧・ツリー・プロジェクトの画面の開いている会話の行で dd を押すと、残っているもの (AI の作業、未コミットの変更、未 push のコミット、未送信のストック、動いているスレッド) を確かめる
-2. 残りが無ければ、すぐに閉じる。残りがあれば、モーダル「会話を閉じますか?」に残りを並べ、y で閉じ、ほかのキーでやめる。閉じた会話は、一覧の完了のカラムへ移り、カードに「閉じた <経過>」と出る。会話が使っていた worktree は、自動で消せる条件を満たしていれば消える
+2. 残りが無ければ、すぐに閉じる。残りがあれば、モーダル「会話を閉じますか?」に残りを並べ、y で閉じ、ほかのキーでやめる。閉じた会話は、一覧の完了のカラムへ移り、カードに「閉じた 作業 <作業にかかった時間>」と出る。会話が使っていた worktree は、自動で消せる条件を満たしていれば消える
 3. 閉じた会話は、一覧の完了のカラムか語の検索で探す。閉じた会話を開いて続きを送ると、会話が再開して一覧の元のカラムに戻る
 4. 要らない会話は、一覧の閉じた会話のカードで確認に答えて削除する。スレッドは、会話のスレッドの一覧で確認に答えて削除する
 
 **主な決まり**:
 
 - 閉じても、会話の内容は残る (BR-029)
-- 閉じた会話は、工程の分類によらず一覧の完了のカラムに残り、カードに「閉じた <経過>」を出す。閉じた会話のうち PR が残るものは、PR が残っていることもカードの段階の行で示す (BR-030)
+- 閉じた会話は、工程の分類によらず一覧の完了のカラムに残り、カードに「閉じた 作業 <作業にかかった時間>」を出す (features/inbox.md「完了のカードの作業にかかった時間」)。閉じた会話のうち PR が残るものは、PR が残っていることもカードの段階の行で示す (BR-030)
 - 閉じると、会話の worktree と、アプリが作ったそのブランチを消す。ほかの開いた会話が使っている場合や、変更が残る場合は残す。CLI 履歴から会話を引き継いだ worktree も残す (BR-032)
 - worktree を消した会話に続きを送ると、同じ場所に既定ブランチの最新から worktree を作り直して再開する (BR-128)
 - 閉じても、未送信のストック、送る前の回答、書きかけ、届く前の指示は残り、再開すると元のまま戻る。動いているスレッドの AI は閉じるときに止める (BR-097)
@@ -129,7 +129,7 @@
 | --- | --- | --- |
 | AI の作業 | 会話の `run_state` が `working` / `waiting_answer` / `waiting_permission` | 「AI の作業」 / `working` なら「作業中です。閉じると止めます」、ほかは「判断を待っています。閉じると止めます」 |
 | 未コミットの変更 | 作業ディレクトリの `git status --porcelain=v1 -z --untracked-files=all`。名前の変更とコピーは 1 件と数える | 「未コミットの変更」 / 「<n> 件 (<先頭のパス> ほか <n - 1> 件)」。1 件なら「ほか」を付けない |
-| 未 push のコミット | `git rev-list --count @{u}..HEAD`。上流のブランチが無ければ `git rev-list --count HEAD --not --remotes`。`git remote` が何も返さない (リモートが 1 つも無い) リポジトリでは数えない | 「未 push のコミット」 / 「<n> 件」。上流のブランチが無ければ「(上流のブランチなし)」を添える |
+| 未 push のコミット | `git rev-list --count @{u}..HEAD`。上流のブランチが無ければ `git rev-list --count HEAD --not --remotes`。マージ承認済みのコミット (`features/worktree-terminal.md`「消す」の 1) は数えない。`git remote` が何も返さない (リモートが 1 つも無い) リポジトリでは数えない | 「未 push のコミット」 / 「<n> 件」。上流のブランチが無ければ「(上流のブランチなし)」を添える |
 | 未送信のストック | `stocked` のストックの件数 (質問と指示) | 「未送信のストック」 / 「質問 <n> 件、指示 <n> 件」。0 件の種類は書かない |
 | 動いているスレッド | 閉じていないスレッドのうち、`run_state` が `working` / `waiting_answer` / `waiting_permission` のもの | 「動いているスレッド」 / 「<n> 件 (<先頭の題名> ほか <n - 1> 件)。閉じると止めます」。1 件なら「ほか」を付けない |
 
@@ -158,7 +158,7 @@
 **モーダル**: `features/buffer-ui.md`「機能が描くモーダル」の土台で描く。
 
 - 名前の行に「会話を閉じますか?」を 13px の太字で出し、右にキーの案内「y 閉じる」「n やめる」を 12px で出す。AI が作業中なら「y AI を止めて閉じる」にする
-- 次の行に「会話: <題名> に、残っているものがあります。」を出す
+- 次の行に「<題名> に、残っているものがあります。」を出す
 - 残りを上の表の順に 1 行ずつ、名前と値の 2 桁で出す。幅に収まらない値は末尾を「…」で切る。行は 5 つまでなので、モーダルはスクロールしない。行にカーソルは置かない
 - 最後に「閉じても、会話の内容と未送信のストックは残ります。続きを送ると再開します。」を 12px の muted で出す
 
@@ -183,7 +183,7 @@
 一覧・ツリー・プロジェクトの画面に並ぶ開いている会話の行で `dd` を押すと、その会話を開かずに閉じる。残りがあれば、閉じる前の確認のモーダルを出す。作業を終えた会話を、1 件ずつ開かずに続けて片付けられるようにするためである。
 
 - 対象は、一覧とプロジェクトのボードの開いている会話のカードと、左のツリーの吹き出しが付いた会話の項目である。どれも開発者が始めた会話 (`kind` が `chat`) だけが並ぶ (`features/inbox.md`)。閉じた会話のカードの `dd` は削除にする (`features/inbox.md`「一覧の操作」)
-- モーダルとメッセージの `<題名>` には、`dd` を押した行の会話の題名を使う。一覧から閉じるときは、会話の中身を読み込んでいないためである。一覧の行の題名は先頭に `会話: ` が付くので、これを除いて使う。題名が空の会話は `(題名なし)` とする
+- モーダルとメッセージの `<題名>` には、`dd` を押した行の会話の題名を使う。一覧から閉じるときは、会話の中身を読み込んでいないためである。題名が空の会話は `(題名なし)` とする
 - 閉じたら、主のウィンドウは元の画面のままにし、閉じる API が成功したらすぐにその画面とツリーを読み直して、一覧のボードではカードを完了のカラムへ移し、ツリーでは行を外す。主のウィンドウにその会話を開いていたとき (ツリーの行から閉じたとき) は、Space z と同じく一覧を開く
 - 閉じたときとやめたときは、カーソルを `dd` を押したウィンドウ (主のウィンドウかツリー) へ戻す。続けて隣の行で `dd` を押せるようにするためである。一覧・プロジェクトのボードでは、閉じた会話のカードが完了のカラムへ移っても、カーソルは元のカラムの同じ位置 (枚数を超えるときは最後のカード) に置く。そのあいだにツリーを閉じていれば、主のウィンドウへ戻す (`features/buffer-ui.md`「左のツリーの開閉」)
 
@@ -206,7 +206,7 @@
 ### 開き直す (再開)
 
 - 閉じた会話かスレッドに開発者が何かを送ると、ランナーがそれを受け付けたあとに `closed_at` を空にする
-- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了を含む保存した工程を空にする。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
+- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了、手動で設定したステータスを含む保存した工程を空にし、手動で設定した印も外す。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行も消す (ただし `merged_at` がある行は残す。`features/merge-approval.md`)条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
 - 開き直す経路は 2 つある。指示の送信などは下の `reopen.ts` を通る。ストックの送信は、ランナーが受け付けたあとに `src/server/modules/stock/adapter/settle-send.ts` で開き直す (`features/stock-thread.md`)。どちらも同じ条件で工程を空にし、空にしたら `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
 - 送るとは、指示の送信、ストックの指示の送信、回答をまとめて送る、届く前の指示を送る、再開の操作である
 - ランナーが受け付けなかったとき (503、409 など) は、`closed_at` を書き換えず、閉じたままにする
@@ -277,10 +277,10 @@ CLI の履歴から会話を引き継いで保護を付けた worktree は、会
 
 | `result` | メッセージ |
 | --- | --- |
-| `removed` | 「会話: <題名> を閉じ、worktree <名前> を消しました。一覧から開き直せます」。アプリが作ったブランチを残したとき (応答の `keptBranch`) は、「一覧」の前に「ブランチ <ブランチの名前> は残しました: <理由の文>。」を挟む。理由の文は `features/worktree-terminal.md`「ブランチを消す」の表の文である |
-| `blocked` | 「会話: <題名> を閉じました。worktree <名前> は残しました: <理由の文>」。理由の文は上の 3 の文か、`features/worktree-terminal.md`「消す」の表の文 |
-| `unknown` | 「会話: <題名> を閉じました。worktree <名前> を消せるか確かめられなかったので残しました」 |
-| `shared`、または `worktree` が `null` | 「会話: <題名> を閉じました。一覧から開き直せます」。ほかの会話が使う worktree を残すのは、開発者が対応することではないので、理由を出さない |
+| `removed` | 「<題名> を閉じ、worktree <名前> を消しました。一覧から開き直せます」。アプリが作ったブランチを残したとき (応答の `keptBranch`) は、「一覧」の前に「ブランチ <ブランチの名前> は残しました: <理由の文>。」を挟む。理由の文は `features/worktree-terminal.md`「ブランチを消す」の表の文である |
+| `blocked` | 「<題名> を閉じました。worktree <名前> は残しました: <理由の文>」。理由の文は上の 3 の文か、`features/worktree-terminal.md`「消す」の表の文 |
+| `unknown` | 「<題名> を閉じました。worktree <名前> を消せるか確かめられなかったので残しました」 |
+| `shared`、または `worktree` が `null` | 「<題名> を閉じました。一覧から開き直せます」。ほかの会話が使う worktree を残すのは、開発者が対応することではないので、理由を出さない |
 
 - どれも通常のメッセージで出す。閉じる操作は成功しているので、エラーのメッセージにしない (`features/notices.md`)
 - 応答を待つあいだは、メッセージ「会話を閉じています」を出し、2 回は送らない (「状態機械: 閉じる前の確認」)
@@ -439,8 +439,8 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | `git status` の出力から変更のあるパスを読む (完了の知らせの受け付けと共有する。`features/conversation-stage.md`「完了の知らせの受け付け」) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 作る |
 | 閉じる前に確かめる残り → conversations、stock_items | ユースケース | `src/server/modules/conversation/usecase/get-closing-summary.ts` | 足す |
 | 閉じる → conversations (`closed_at`)、notifications | ユースケース | `src/server/modules/conversation/usecase/close.ts` | 足す |
-| 開き直す。閉じる前に知らせた会話の工程を空にして工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す → conversations (`closed_at`、`stage`、`stage_changed_at`)、conversation_stage_events | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
-| ストックの送信で開き直すときも、同じ条件で会話の工程を空にし、空にしたかを返す → conversations (`closed_at`、`stage`、`stage_changed_at`)、conversation_stage_events | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
+| 開き直す。閉じる前に知らせた会話の工程を空にし、手動で設定した印も外して工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| ストックの送信で開き直すときも、同じ条件で会話の工程と手動で設定した印を空にし、空にしたかを返す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
 | ストックの送信で開き直して工程を空にしたら、`conversation:<id>` の `changed` を `parts` に `stage` を入れて出す | ユースケース | `src/server/modules/stock/usecase/send-stock.ts` | 足す |
 | 削除 → conversations (子の行は ON DELETE CASCADE で消える)、notifications、stock_items (`thread_conversation_id`)。コミットのあとに参照の無くなった `image_blobs` の行を消す | ユースケース | `src/server/modules/conversation/usecase/delete.ts` | 足す |
 | 削除で残った `conversation_images` の参照と、参照の無くなった `image_blobs` の行を消す口と、その実物の配線 | ドメイン、インフラ | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts`、`src/shared/images/store.ts` | 足す |

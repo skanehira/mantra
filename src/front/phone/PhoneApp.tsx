@@ -161,7 +161,7 @@ function TabScreen({
       <TabBar
         current={tab}
         navigation={services.navigation}
-        decisions={inboxSections(inbox.data).decision.length}
+        urgent={inboxSections(inbox.data).urgent.length}
       />
     </>
   );
@@ -467,7 +467,7 @@ export function mountPhone(): void {
     unavailable: (value) => {
       for (const store of shown) {
         store.connection(!value);
-        if (!value) store.expectReplay();
+        if (!value) store.breakReply();
       }
     },
     receivedThrough: (topic) => stores.get(topic.slice("conversation:".length))?.receivedThrough(),
@@ -505,10 +505,9 @@ export function mountPhone(): void {
     show: (store) => {
       shown.add(store);
       store.connection(routing.connected());
-      store.expectReplay();
+      store.breakReply();
       const topic = `conversation:${store.id}`;
       const unsubscribe = routing.subscribe(topic, (message) => store.receive(message));
-      void store.settleReplay().catch(() => {});
       const unshow = routing.show(topic);
       return () => {
         shown.delete(store);

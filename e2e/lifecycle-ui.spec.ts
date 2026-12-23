@@ -14,7 +14,7 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   page.on("console", (message) => {
     if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
   });
-  const mainTitle = "会話: 予約 API の壁打ち";
+  const mainTitle = "予約 API の壁打ち";
   const threadTitle = "在庫が足りないときの応答は?";
   const project = "shop-api";
   const snapshot: Snapshot = {

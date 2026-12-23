@@ -710,6 +710,25 @@ describe("AI が新しい会話を作る", () => {
     ).toEqual({ count: 1 });
   });
 
+  it("元の会話に child_merged の行だけが預けられていても作成を保留せず、開発者の届く前の指示があれば保留する", async () => {
+    const f = await setup();
+    const withChild = await f.sourceConversation("issue #12 を進めて");
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child',?,'「別の会話」の実装がマージされて完了しました。','[]',1,1,'child_merged')",
+      )
+      .run(withChild);
+    expect((await f.create(withChild)).isError).toBe(false);
+
+    const withDeveloper = await f.sourceConversation("issue #13 を進めて");
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',1,1)",
+      )
+      .run(withDeveloper);
+    expect(await f.create(withDeveloper)).toEqual({ isError: true, text: undelivered });
+  });
+
   it("作成途中の予約の worktree もブランチも無ければ予約を取り下げて作り直す", async () => {
     const f = await setup();
     const sourceId = await f.sourceConversation();
@@ -926,13 +945,13 @@ describe("AI が新しい会話を作る", () => {
     expect((await f.runner.runtime.stop(targetId)).isOk()).toBe(true);
   });
 
-  it("既定ブランチは GitHub から取得した最新を使い、取得できなければ手元から作って notice で知らせる", async () => {
+  it("作った会話の worktree は手元の既定ブランチの先端から作り、git fetch と origin/<既定ブランチ> は使わない", async () => {
     const remote = await setup({ remote: true });
-    const remoteCommit = remote.fake.commitOnRemote(remote.projectPath, "main", "リモートの更新", {
+    remote.fake.commitOnRemote(remote.projectPath, "main", "リモートの更新", {
       "remote.txt": "リモートから",
     });
-    const source1 = await remote.sourceConversation();
-    const created = await remote.create(source1);
+    const sourceId = await remote.sourceConversation();
+    const created = await remote.create(sourceId);
     expect(created.isError).toBe(false);
     const answer = JSON.parse(created.text) as {
       conversation_id: string;
@@ -940,12 +959,13 @@ describe("AI が新しい会話を作る", () => {
     };
     expect(answer.notice).toBeUndefined();
     const target = remote.runner.runtime.store.get(answer.conversation_id)!;
-    expect(remote.fake.head(target.cwd)).toBe(remoteCommit);
+    expect(remote.fake.head(target.cwd)).toBe(remote.initialCommit);
     expect(
       remote.database.sqlite
         .prepare("SELECT base_commit AS baseCommit FROM conversation_creations WHERE source_id=?")
-        .get(source1),
-    ).toEqual({ baseCommit: remoteCommit });
+        .get(sourceId),
+    ).toEqual({ baseCommit: remote.initialCommit });
+    expect(remote.fake.calls.filter((call) => call.method === "fetch")).toEqual([]);
 
     const local = await setup({ remote: false });
     const source2 = await local.sourceConversation();
@@ -955,10 +975,7 @@ describe("AI が新しい会話を作る", () => {
       conversation_id: string;
       notice?: string;
     };
-    expect(fallbackAnswer.notice).toBe(
-      "GitHub から取得できなかったので、手元の既定ブランチから作りました",
-    );
-    expect(local.runner.runtime.store.get(fallbackAnswer.conversation_id)?.cwd).toBeDefined();
+    expect(fallbackAnswer.notice).toBeUndefined();
     expect(
       local.fake.head(local.runner.runtime.store.get(fallbackAnswer.conversation_id)!.cwd),
     ).toBe(local.initialCommit);
@@ -978,6 +995,52 @@ describe("AI が新しい会話を作る", () => {
       creations: { count: 1 },
       worktrees: { count: 1 },
       conversations: { count: 2 },
+    });
+  });
+
+  it("list_created_conversations は作った残っている会話の id・題名・工程・実行の状態・閉じているかを、作った順に返す", async () => {
+    const f = await setup();
+    const sourceId = await f.sourceConversation();
+    const first = JSON.parse(
+      (await f.create(sourceId, { title: "#12 予約", instruction: "予約を直す" })).text,
+    ).conversation_id as string;
+    const second = JSON.parse(
+      (await f.create(sourceId, { title: "#13 取消", instruction: "取消を直す" })).text,
+    ).conversation_id as string;
+    f.database.sqlite
+      .prepare("UPDATE conversations SET stage='done', stage_changed_at=200 WHERE id=?")
+      .run(first);
+    f.database.sqlite
+      .prepare("UPDATE conversations SET stage='implement', stage_changed_at=300 WHERE id=?")
+      .run(second);
+    const listTool = f.runner.runtime.tools
+      .all("chat")
+      .find((entry) => entry.name === "list_created_conversations")!;
+    expect({ alwaysLoad: listTool.alwaysLoad, autoAllow: listTool.autoAllow }).toEqual({
+      alwaysLoad: true,
+      autoAllow: true,
+    });
+    expect(
+      f.runner.runtime.tools
+        .all("thread")
+        .some((entry) => entry.name === "list_created_conversations"),
+    ).toBe(false);
+    const listed = async () =>
+      JSON.parse(
+        (await listTool.handler({}, { conversationId: sourceId, projectId: "p" })).text,
+      ) as { conversations: unknown[] };
+    expect(await listed()).toEqual({
+      conversations: [
+        { id: first, title: "#12 予約", stage: "done", run_state: "working", closed: false },
+        { id: second, title: "#13 取消", stage: "implement", run_state: "working", closed: false },
+      ],
+    });
+    f.database.sqlite.prepare("UPDATE conversations SET closed_at=400 WHERE id=?").run(second);
+    f.database.sqlite.prepare("DELETE FROM conversations WHERE id=?").run(first);
+    expect(await listed()).toEqual({
+      conversations: [
+        { id: second, title: "#13 取消", stage: "implement", run_state: "working", closed: true },
+      ],
     });
   });
 

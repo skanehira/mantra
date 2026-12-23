@@ -161,7 +161,7 @@ function mapItem(
   switch (item.type) {
     case "agentMessage":
       return started
-        ? []
+        ? [{ kind: "message_start", parentToolUseId: null }]
         : [
             {
               kind: "assistant_text",

@@ -53,7 +53,8 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
   ) => {
     const conversation = sqlite
       .prepare(
-        `SELECT kind, stage, stage_changed_at AS stageChangedAt, closed_at AS closedAt
+        `SELECT kind, stage, stage_changed_at AS stageChangedAt,
+                stage_manual AS stageManual, closed_at AS closedAt
          FROM conversations WHERE id = ?`,
       )
       .get(conversationId) as
@@ -61,6 +62,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
           kind: string;
           stage: ConversationStage | null;
           stageChangedAt: number | null;
+          stageManual: number;
           closedAt: number | null;
         }
       | undefined;
@@ -86,7 +88,11 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         "SELECT stage, at FROM conversation_stage_events WHERE conversation_id = ? ORDER BY seq",
       )
       .all(conversationId) as { stage: ConversationStageEventStage; at: number }[];
-    const decided = decideConversationStage({ conversation, pullRequests, stageEvents: events });
+    const decided = decideConversationStage({
+      conversation: { ...conversation, stageManual: conversation.stageManual === 1 },
+      pullRequests,
+      stageEvents: events,
+    });
     const last = events.at(-1)?.stage ?? null;
     if ((last ?? "reply") === decided.stage) return;
     const next = sqlite
@@ -103,9 +109,14 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
   const markDesignCompleted = (sourceId: string, at: number) => {
     sqlite
       .prepare(
-        "UPDATE conversations SET stage = 'design_completed', stage_changed_at = ? WHERE id = ?",
+        "UPDATE conversations SET stage = 'design_completed', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
       )
       .run(at, sourceId);
+    sqlite
+      .prepare(
+        "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
+      )
+      .run(sourceId);
     recordStageIfChanged(sourceId, "report", at);
   };
   return {
@@ -221,7 +232,9 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
     },
     queuedCount(conversationId) {
       const row = sqlite
-        .prepare("SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ?")
+        .prepare(
+          "SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin <> 'child_merged')",
+        )
         .get(conversationId) as { count: number };
       return row.count;
     },
@@ -293,6 +306,29 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         )
         .run(input.sourceId, input.approvalSeq, input.requestHash, input.sourceSeq, input.now);
       markDesignCompleted(input.sourceId, input.now);
+    },
+    completeInherited(input) {
+      sqlite
+        .prepare(
+          `INSERT INTO design_completions
+             (source_id, approval_seq, request_hash, mode, base_commit, worktree_id, creation, target_id, source_seq, completed_at)
+           VALUES (?, ?, ?, 'implement', ?, ?, NULL, ?, ?, ?)`,
+        )
+        .run(
+          input.sourceId,
+          input.approvalSeq,
+          input.requestHash,
+          input.baseCommit,
+          input.worktreeId,
+          input.targetId,
+          input.sourceSeq,
+          input.now,
+        );
+      markDesignCompleted(input.sourceId, input.now);
+      sqlite
+        .prepare("UPDATE conversations SET stage = 'implement', stage_changed_at = ? WHERE id = ?")
+        .run(input.now, input.targetId);
+      recordStageIfChanged(input.targetId, "report", input.now);
     },
     completeImplement(input) {
       const result = sqlite

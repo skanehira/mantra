@@ -17,7 +17,7 @@ export function ConversationLinks({ api }: { api: ConversationApi }) {
         { kind: "heading" as const, text: project.name },
         ...project.conversations.map((conversation): LineInfo => ({
           kind: "row",
-          text: `会話: ${conversation.title}`,
+          text: `${conversation.title}`,
           id: `conversation:${conversation.id}`,
           target: { url: `/conversations/${encodeURIComponent(conversation.id)}` },
         })),

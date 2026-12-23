@@ -11,17 +11,27 @@ test.prop([fc.ulid(), fc.ulid()])("開いたカードは識別子の大きい順
 });
 const urgent = fc.record({
   id: fc.ulid(),
-  section: fc.constantFrom<"decision" | "instruction">("decision", "instruction"),
+  lastActivityAt: fc.integer({ min: 0, max: 999999 }),
 });
-test.prop([urgent, urgent])("要対応のカードは判断待ちを指示待ちより先に並べる", (a, b) => {
-  const decision = { ...a, section: "decision" as const };
-  const instruction = { ...b, section: "instruction" as const };
-  expect([instruction, decision].sort(compareUrgentCards)[0]?.section).toBe("decision");
-});
-test.prop([urgent, urgent])("要対応の同じ記号のカードは識別子の順に並べる", (a, b) => {
-  const same = { ...b, section: a.section };
-  expect(Math.sign(compareUrgentCards(a, same))).toBe(Math.sign(compareInboxRows(a, same)));
-});
+test.prop([urgent, urgent, fc.integer({ min: 1, max: 10000 })])(
+  "要対応のカードは最後の更新が新しい順に並べる",
+  (a, b, delta) => {
+    const older = { ...b, lastActivityAt: a.lastActivityAt };
+    const newer = { ...a, lastActivityAt: a.lastActivityAt + delta };
+    expect([older, newer].sort(compareUrgentCards)).toEqual([newer, older]);
+  },
+);
+test.prop([urgent, fc.uniqueArray(fc.ulid(), { minLength: 2, maxLength: 30 })])(
+  "要対応の最後の更新が同じカードは識別子の大きい順になる",
+  (c, ids) => {
+    expect(ids.map((id) => ({ ...c, id })).sort(compareUrgentCards)).toEqual(
+      [...ids]
+        .sort()
+        .reverse()
+        .map((id) => ({ ...c, id })),
+    );
+  },
+);
 const closed = fc.record({ id: fc.ulid(), closedAt: fc.integer({ min: 0, max: 999999 }) });
 test.prop([closed, closed, fc.integer({ min: 1, max: 10000 })])(
   "完了のカードは閉じた時刻の新しい順に並べる",

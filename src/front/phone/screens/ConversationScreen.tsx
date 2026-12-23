@@ -13,6 +13,8 @@ import { isSubagentRecord, recordOwners } from "../../../shared/conversation/sub
 import type { MotionPreference } from "../../components/working-line";
 import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
+import { mergedMessage } from "../../lib/conversation/merge-approval";
+import { MergeApprovalButton } from "../../components/conversation/merge-approval-button";
 import type { CompletionAnswer } from "../../buffer/completion-window";
 import { loadingSkills } from "../../lib/conversation/completion";
 import { usePromptCompletion } from "../PromptCompletion";
@@ -112,7 +114,7 @@ export type PhoneConversationServices = {
   store(this: void, id: string): ConversationStore;
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
-  api: Pick<ConversationApi, "upload">;
+  api: Pick<ConversationApi, "upload" | "merge" | "projectSettings">;
   recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
   watchTimeline?: LifecycleFeed;
@@ -2088,6 +2090,7 @@ function ConversationView({
   const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
   const [closing, setClosing] = useState<RemainingRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [typing, setTyping] = useState(false);
   const [questionOverflows, setQuestionOverflows] = useState(false);
   const notify = (text: string) => conversation.notify(text);
@@ -2168,6 +2171,24 @@ function ConversationView({
       } catch (error) {
         navigation.closeSheet();
         throw error;
+      }
+    });
+  const merge = () =>
+    act(async () => {
+      if (merging) return;
+      setMerging(true);
+      try {
+        const project = await services.api.projectSettings(data.conversation.projectId);
+        const result = await services.api.merge(store.id);
+        if (result.result === "merged") {
+          services.flash(mergedMessage(heading, project.defaultBranch, result.failedIssues));
+          navigation.home();
+          return;
+        }
+        notify(result.message);
+        await store.refresh().catch(() => undefined);
+      } finally {
+        setMerging(false);
       }
     });
   const leaveThread = (operation: () => Promise<unknown>, message: string | null) =>
@@ -2312,6 +2333,11 @@ function ConversationView({
                   onOpenImages={navigation.openViewer}
                   navigation={navigation}
                 />
+                {parent === null && data.currentStage === "merge_approval" ? (
+                  <div className="px-4 pb-3">
+                    <MergeApprovalButton disabled={busy || merging} onPress={() => void merge()} />
+                  </div>
+                ) : null}
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
                 ) : null}

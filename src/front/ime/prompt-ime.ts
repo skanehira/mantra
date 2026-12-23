@@ -114,6 +114,12 @@ function printable(event: KeyboardEvent): boolean {
   );
 }
 
+function inLeadingSlashWord(doc: string, head: number): boolean {
+  if (!doc.startsWith("/") || head <= 0) return false;
+  const end = doc.slice(1).search(/\s/);
+  return head <= (end < 0 ? doc.length : end + 1);
+}
+
 export function createPromptIme(host: PromptImeHost): PromptIme {
   const { view, engine } = host;
   const session = new ImeSession(() => engine.port());
@@ -226,15 +232,25 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
       }
       if (printable(event)) {
         const { ranges, main } = view.state.selection;
+        const single = ranges.length === 1 && main.empty;
         if (
           event.key === "/" &&
           status() === "on" &&
           session.empty() &&
-          ranges.length === 1 &&
-          main.empty &&
+          single &&
           main.head === 0
         ) {
           insert("/");
+          render();
+          return true;
+        }
+        if (
+          status() === "on" &&
+          session.empty() &&
+          single &&
+          inLeadingSlashWord(view.state.doc.toString(), main.head)
+        ) {
+          insert(event.key);
           render();
           return true;
         }

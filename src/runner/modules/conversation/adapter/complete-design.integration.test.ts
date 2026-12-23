@@ -102,12 +102,14 @@ async function setup(
   const designConversation = async (
     text = "設計を承認します。実装スキルは api-build を使ってください。",
     cwd = projectPath,
+    worktreeId: string | null = null,
   ) => {
     const started = await runner.runtime.start({
       projectId: "p",
       kind: "chat",
       title: "設計",
       cwd,
+      ...(worktreeId ? { worktreeId } : {}),
     });
     const id = started._unsafeUnwrap().conversationId;
     const sent = await runner.runtime.send(id, {
@@ -493,6 +495,32 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(stale.text).toContain("全体の設定の実装スキルは「api-build」です");
   });
 
+  it("手動で設定したステータスの設計の会話も、設計の完了を確定すると手動で設定した印を外す", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計だけを頼みます。");
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'pending', stage_changed_at = 1, stage_manual = 1 WHERE id = ?",
+      )
+      .run(designId);
+    const result = await f.complete(designId, {
+      mode: "design_only",
+      skill: undefined,
+      skill_source: undefined,
+      subject: undefined,
+      base_commit: undefined,
+      documents: undefined,
+      requirements: undefined,
+      instructions: undefined,
+    });
+    expect(result).toEqual({ isError: false, text: '{"result":"design_only"}' });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id=?")
+        .get(designId),
+    ).toEqual({ stage: "design_completed", manual: 0 });
+  });
+
   it("設計だけの依頼なら設計を完了にし、worktree も新しい会話も作らない", async () => {
     const f = await setup();
     const designId = await f.designConversation("設計だけを頼みます。");
@@ -559,6 +587,127 @@ describe("設計の完了と実装への引き継ぎ", () => {
     parts.length = 0;
     await f.runner.runtime.renameTitle(designId, "新しい設計の題名");
     expect(parts).toContainEqual({ id: created.conversation_id, parts: [] });
+  });
+
+  it("設計の会話が worktree で作業しているときは、実装の会話がその worktree とブランチを引き継ぎ、新しい worktree とブランチを作らない", async () => {
+    const f = await setup();
+    const designTree = join(f.projectPath, ".claude", "worktrees", "design-shared");
+    f.fake.addWorktree(f.projectPath, designTree, {
+      branch: "design-shared",
+      start: f.baseCommit,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt-design','p',?, 'design-shared','user')",
+      )
+      .run(designTree);
+    const designId = await f.designConversation(undefined, designTree, "wt-design");
+    const result = await f.complete(designId);
+    expect(result.isError).toBe(false);
+    const answer = JSON.parse(result.text) as { conversation_id: string; result: string };
+    expect(answer.result).toBe("started");
+    const target = f.runner.runtime.store.get(answer.conversation_id)!;
+    expect({ cwd: target.cwd, worktreeId: target.worktreeId }).toEqual({
+      cwd: designTree,
+      worktreeId: "wt-design",
+    });
+    expect(f.fake.worktreePaths(f.projectPath)).toEqual([f.projectPath, designTree]);
+    expect(f.fake.calls.filter((call) => call.method === "add")).toEqual([]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT worktree_id AS worktreeId, creation, base_commit AS baseCommit, target_id AS targetId FROM design_completions WHERE source_id=?",
+        )
+        .get(designId),
+    ).toEqual({
+      worktreeId: "wt-design",
+      creation: null,
+      baseCommit: f.baseCommit,
+      targetId: answer.conversation_id,
+    });
+    expect(
+      f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(designId),
+    ).toEqual({ stage: "design_completed" });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage FROM conversations WHERE id=?")
+        .get(answer.conversation_id),
+    ).toEqual({ stage: "implement" });
+    const events = f.runner.runtime.store.events(answer.conversation_id);
+    const instruction = events[0]!.type === "user_message" ? events[0]!.payload.text : "";
+    expect(instruction).toContain(`作業場所　${designTree}`);
+  });
+
+  it("設計の会話が worktree で作業しているとき、base_commit が worktree の HEAD と違うか、未コミットの変更があるときは、実装を始めない", async () => {
+    const f = await setup();
+    const designTree = join(f.projectPath, ".claude", "worktrees", "design-shared");
+    f.fake.addWorktree(f.projectPath, designTree, {
+      branch: "design-shared",
+      start: f.baseCommit,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt-design','p',?, 'design-shared','user')",
+      )
+      .run(designTree);
+    const designId = await f.designConversation(undefined, designTree, "wt-design");
+    const mismatch = await f.complete(designId, { base_commit: f.initialCommit });
+    expect(mismatch.isError).toBe(true);
+    expect(mismatch.text).toContain("が設計の worktree の HEAD と一致しません");
+    expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversations").get()).toEqual({
+      count: 1,
+    });
+
+    f.fake.edit(designTree, "draft.txt", "書きかけ\n");
+    const dirty = await f.complete(designId);
+    expect(dirty.isError).toBe(true);
+    expect(dirty.text).toBe(
+      "作業場所に未コミットの変更が 1 件あるので、実装に引き渡せません。変更をコミットするか片付けてから、もう一度お知らせください。",
+    );
+    expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversations").get()).toEqual({
+      count: 1,
+    });
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("設計の worktree に新しいディレクトリの複数ファイルが未コミットで残っているときは、ファイルごとに数えて実装に引き渡さない", async () => {
+    const f = await setup();
+    const designTree = join(f.projectPath, ".claude", "worktrees", "design-shared");
+    f.fake.addWorktree(f.projectPath, designTree, {
+      branch: "design-shared",
+      start: f.baseCommit,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt-design','p',?,'design-shared','user')",
+      )
+      .run(designTree);
+    const designId = await f.designConversation(undefined, designTree, "wt-design");
+    f.fake.edit(designTree, "newdir/a.txt", "a\n");
+    f.fake.edit(designTree, "newdir/b.txt", "b\n");
+    const dirty = await f.complete(designId);
+    expect(dirty).toEqual({
+      isError: true,
+      text: "作業場所に未コミットの変更が 2 件あるので、実装に引き渡せません。変更をコミットするか片付けてから、もう一度お知らせください。",
+    });
+  });
+
+  it("設計の会話が worktree で作業していないときは、手元の既定ブランチから base_commit の新しい worktree とブランチを作って実装を始める。git fetch と origin/<既定ブランチ> は使わない", async () => {
+    const f = await setup();
+    f.fake.addRemote(f.projectPath);
+    const remoteOnly = f.fake.commitOnRemote(f.projectPath, "main", "リモートだけの変更", {
+      "remote.txt": "リモート\n",
+    });
+    expect(f.fake.remoteHeadOf(f.projectPath, "main")).toBe(remoteOnly);
+    const designId = await f.designConversation();
+    const result = await f.complete(designId);
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const target = f.runner.runtime.store.get(targetId)!;
+    expect(f.fake.head(target.cwd)).toBe(f.baseCommit);
+    expect(f.fake.calls.filter((call) => call.method === "fetch")).toEqual([]);
   });
 
   it("既定ブランチの履歴に無いコミットでも、設計の作業場所の HEAD の履歴にあれば起点にできる", async () => {
@@ -674,6 +823,36 @@ describe("設計の完了を受け付けない場合", () => {
     });
     f.database.sqlite.prepare("DELETE FROM queued_instructions WHERE id='q'").run();
     expect((await f.complete(designId)).isError).toBe(false);
+  });
+
+  it("設計側に child_merged の行だけが預けられていても、実装への引き渡しと設計だけの完了を保留しない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child',?,'「別の会話」の実装がマージされて完了しました。','[]',1,1,'child_merged')",
+      )
+      .run(designId);
+    expect((await f.complete(designId)).isError).toBe(false);
+
+    const designOnlyId = await f.designConversation();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child2',?,'「別の会話」の実装がマージされて完了しました。','[]',1,1,'child_merged')",
+      )
+      .run(designOnlyId);
+    expect(
+      await f.complete(designOnlyId, {
+        mode: "design_only",
+        skill: undefined,
+        skill_source: undefined,
+        subject: undefined,
+        base_commit: undefined,
+        documents: undefined,
+        requirements: undefined,
+        instructions: undefined,
+      }),
+    ).toEqual({ isError: false, text: '{"result":"design_only"}' });
   });
 
   it("処理を始めた後に届いた指示があれば実装を確定せず、作成途中の予約と実体を片付ける", async () => {

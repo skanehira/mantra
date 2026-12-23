@@ -1,0 +1,1 @@
+ALTER TABLE `conversations` ADD `stage_manual` integer DEFAULT false NOT NULL;

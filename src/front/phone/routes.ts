@@ -82,7 +82,7 @@ export type PhoneSheet =
   | "feedback"
   | "prompt";
 
-export type ViewerImage = { url: string; alt: string };
+export type ViewerImage = { url: string; alt: string; description?: string };
 export type ViewerKind = "diagram";
 export type ViewerOpening = { images: readonly ViewerImage[]; index: number; kind?: ViewerKind };
 

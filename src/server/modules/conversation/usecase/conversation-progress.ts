@@ -7,8 +7,13 @@ import type {
   ProgressDependencies,
   ProgressError,
   ProgressEvent,
+  TaskDurationRequest,
 } from "../domain/progress-port";
-import { replayTimeline } from "../../../../shared/progress/timeline-replay";
+import {
+  replayTaskSpans,
+  replayTimeline,
+  sumLeafTaskDurations,
+} from "../../../../shared/progress/timeline-replay";
 import { buildTimelineComments } from "./timeline-comments";
 
 export async function conversationProgress(
@@ -36,6 +41,7 @@ export async function assembleProgress(
       stage: conversation.stage,
       stageChangedAt: conversation.stageChangedAt,
       closedAt: conversation.closedAt,
+      stageManual: conversation.stageManual,
     },
     pullRequests: conversation.pullRequests,
     stageEvents: conversation.stageEvents,
@@ -83,4 +89,24 @@ export function treeProgress(
   for (const [id, { completed, task, startedAt }] of summaries.value)
     progress.set(id, { progress: completed * 100, task, startedAt });
   return progress;
+}
+
+export function taskDurations(
+  requests: readonly TaskDurationRequest[],
+  deps: ProgressDependencies,
+): Map<string, number | null> {
+  if (!requests.length) return new Map();
+  const plans = deps.repository.readTimelineSnapshot((reader) =>
+    reader.plans(requests.map(({ conversationId }) => conversationId)),
+  );
+  if (plans.isErr()) return new Map(requests.map(({ conversationId }) => [conversationId, null]));
+  return new Map(
+    requests.map(({ conversationId, completedAt }) => {
+      const journal = plans.value.get(conversationId);
+      return [
+        conversationId,
+        journal === undefined ? null : sumLeafTaskDurations(replayTaskSpans(journal), completedAt),
+      ];
+    }),
+  );
 }

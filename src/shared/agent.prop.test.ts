@@ -21,15 +21,22 @@ const settingsChoices: DefaultAgentValues[] = [
   { agent: "claude", apiProvider: "default", model: "d-opus" },
   { agent: "claude", apiProvider: "ollama-cloud", model: null },
   { agent: "claude", apiProvider: "ollama-cloud", model: "o-1214" },
+  { agent: "claude", apiProvider: "fireworks", model: null },
+  { agent: "claude", apiProvider: "fireworks", model: "f-ultra" },
   { agent: "codex", apiProvider: null, model: null },
   { agent: "codex", apiProvider: null, model: "c-gpt" },
 ];
 const settingsArbitrary = fc.constantFrom(...settingsChoices);
 const projectArbitrary = fc.record<ProjectAgentValues>({
   agent: fc.constantFrom<Agent | null>(null, "claude", "codex"),
-  apiProvider: fc.constantFrom<ApiProvider | null>(null, "default", "ollama-cloud"),
-  model: fc.constantFrom(null, "d-opus", "o-1214", "c-gpt"),
-  modelApiProvider: fc.constantFrom<ApiProvider | null>(null, "default", "ollama-cloud"),
+  apiProvider: fc.constantFrom<ApiProvider | null>(null, "default", "ollama-cloud", "fireworks"),
+  model: fc.constantFrom(null, "d-opus", "o-1214", "f-ultra", "c-gpt"),
+  modelApiProvider: fc.constantFrom<ApiProvider | null>(
+    null,
+    "default",
+    "ollama-cloud",
+    "fireworks",
+  ),
 });
 
 function reference(project: ProjectAgentValues, settings: DefaultAgentValues): ResolvedAgent {
@@ -99,8 +106,8 @@ test.prop([projectArbitrary, settingsArbitrary])(
 
 test.prop([
   fc.constantFrom<Agent>("claude", "codex"),
-  fc.constantFrom<ApiProvider | null>(null, "default", "ollama-cloud"),
-  fc.constantFrom(null, "d-opus", "o-1214", "c-gpt"),
+  fc.constantFrom<ApiProvider | null>(null, "default", "ollama-cloud", "fireworks"),
+  fc.constantFrom(null, "d-opus", "o-1214", "f-ultra", "c-gpt"),
   projectArbitrary,
 ])(
   "会話のモデルは個別指定を優先し、プロジェクトと組が同じときだけプロジェクトのモデルを使う",
@@ -116,7 +123,9 @@ test.prop([
     const sameGroup = project.agent === agent && project.apiProvider === apiProvider;
     expect(selected).toBe(sameGroup ? project.model : defaultModelFor(agent, apiProvider));
     expect(selectedModelFor(agent, apiProvider, selected)).toBe(
-      agent === "claude" && apiProvider === "ollama-cloud" ? selected : null,
+      agent === "claude" && (apiProvider === "ollama-cloud" || apiProvider === "fireworks")
+        ? selected
+        : null,
     );
   },
 );

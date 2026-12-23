@@ -51,7 +51,7 @@
 
 1. 呼び出しを受けたランナーは、実行の情報から元の会話とプロジェクトを得る。引数を検査し、元の会話ごとに直列に処理する。同じ題名の記録がすでにあれば「同じ題名の依頼の結果」に従う。作成中の記録を再開するときも、先に手順 2 の確認をする
 2. 元の会話が `chat` で、実行が終わっておらず、閉じておらず、作業中 (`working`) で、プロジェクトの登録が解除されていないことを確かめる。届く前の指示が 1 件以上あれば、作成せずに「届く前の指示があります。作成を保留して、この番を終えてください」と返す
-3. ランナーは `features/worktree-terminal.md`「作る場所と名前」の自動の名前で、新しい worktree を予約して作る。起点は既定ブランチの最新とし、`git fetch origin <既定ブランチ>` のあと `origin/<既定ブランチ>` から作る。取得に失敗したら手元の既定ブランチから作り、結果の `notice` に書く。名前は既存の worktree、ブランチ、フォルダと重ならないように次の名前を使う。`worktrees` の行は `origin` を `user`、`branch_created` を真、`keep_after_conversation` を偽にする
+3. ランナーは `features/worktree-terminal.md`「作る場所と名前」の自動の名前で、新しい worktree を予約して作る。起点は手元の既定ブランチ (`refs/heads/<既定ブランチ>`) の先端とする。`git fetch` と `origin/<既定ブランチ>` は使わない (手元の既定ブランチに merge するため)。名前は既存の worktree、ブランチ、フォルダと重ならないように次の名前を使う。`worktrees` の行は `origin` を `user`、`branch_created` を真、`keep_after_conversation` を偽にする
 4. 予約と作業場所の確認は、`features/design-implementation.md`「作成と配達の順」の 4 と同じように行う。Git の操作の前に `worktrees` と `conversation_creations` に予約を保存し、作成中は worktree の排他を取り、作った実体、ブランチ、先端のコミット、ロックを予約と照合する
 5. ランナーは会話の作成と最初の指示をまとめて受け付ける。`conversations` の種類は `chat`、親とセッションは空、題名は入力の `title` とする。エージェント、接続先、モデル、許可の扱いは、作成時点の通常の新規会話と同じ規則で決め、元の会話の個別設定を写さない。最初の指示は `instruction` を本文とし、`images` を空、`origin` を `delegation` とする。同じトランザクションで `conversation_creations` の `target_id`、`source_seq` (元の会話のその時点の `last_seq`)、`completed_at` を確定する。どちらの会話の工程も変えない。確定の前に、元の会話と予約が変わっていないことを確かめ直す。元の会話が閉じていないこと、作業中であること、プロジェクトが登録されたままであること、番が呼び出しのあいだに変わっていないこと、届く前の指示が無いことを見る。予約と worktree がそのままであることも確かめ、変わっていれば確定せずに作成途中の worktree と予約を片付ける
 6. 保存後に新しい会話の AI に最初の指示を送り、作業を始めさせる。元の会話の詳細の更新を知らせ、新しい会話は一覧に出す。元の会話に返す結果は、新しい会話の `conversation_id`、`title`、`worktree`、`run_state` である
@@ -104,6 +104,14 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 - 作った会話の題名は、入力の `title` のままにする。最初の指示からの仮の題名と要約は行わない
 - 作った会話の最初の指示への応答が始まる前に止まったときは、手動の再開でも利用枠が戻ったときの再開でも、再開の文に元の `instruction` を添える。規則は `features/design-implementation.md`「確定後の再開」に従う
 
+### 作った会話の完了を知らせる
+
+作った会話の実装がマージされて完了したら、ランナーは元の会話にアプリからの発言 (origin `child_merged`) を送る。元の会話が閉じている、削除されている、完了かペンディングの工程、別のプロジェクトのときは知らせない。元の会話が作業中なら、番の終わりに届ける。文面と条件は `features/merge-approval.md`「元の会話への知らせ」に従う。
+
+### 作った会話の状態を読む
+
+会話の AI は、ツール `list_created_conversations` で、その会話が作った会話の状態を読める。入出力は下の「作った会話の一覧を読むツール」に従う。
+
 ## API
 
 ### 新しい会話を作るツール
@@ -120,8 +128,17 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 - 題名は前後の空白を除いてそのまま新しい会話の題名にし、最初の指示からの題名の付け直しと要約は行わない
 - 最初の指示は前後の空白を除き、画像を付けずに送る。文字列はシェルやコマンドとして実行しない
 - ツールの説明で、複数の issue を会話ごとに分けて作業させるときに使うこと、主の AI が呼んでサブエージェントに委ねないこと、元の会話の履歴や変更を引き継がないことを伝える
-- 成功は `isError: false` で、`text` に `{ result, conversation_id, title, worktree, run_state, notice? }` の JSON を返す。`result` は `started` (新しく作った) か `existing` (前の依頼で作った会話を返した)。`worktree` は新しい会話の作業ディレクトリのフォルダ名、`notice` は手元の既定ブランチから作ったときだけ入れる。成功は依頼の受け付けを示し、新しい会話の作業の完了は示さない
+- 成功は `isError: false` で、`text` に `{ result, conversation_id, title, worktree, run_state }` の JSON を返す。`result` は `started` (新しく作った) か `existing` (前の依頼で作った会話を返した)。`worktree` は新しい会話の作業ディレクトリのフォルダ名。成功は依頼の受け付けを示し、新しい会話の作業の完了は示さない
 - 失敗は `isError: true` で、失敗した箇所と次にできることを日本語の 1〜2 文で返す。例は「同じ題名の会話が別の内容で作成済みです。題名を変えるか、前と同じ内容で送り直してください。」「作った会話は削除されています。同じ依頼で作り直すことはできません。必要なら別の題名で頼んでください。」「元の会話の状態が変わりました。読み直してから、もう一度お願いします。」である
+
+### 作った会話の一覧を読むツール
+
+`list_created_conversations` は、呼び出した会話が作った会話 (`conversation_creations` の `source_id` がその会話で `completed_at` がある行の `target_id`) のうち、残っている会話の一覧を返す。`chat` の主の AI にだけ渡す。呼び出しのたびに開発者に許可を求めない (`autoAllow` を真にする)。
+
+- 入力は無い (空のオブジェクトを指定する)
+- 成功は `isError: false` で、`text` に `{ conversations: [{ id, title, stage, run_state, closed }] }` の JSON を返す。`stage` は `features/conversation-stage.md`「会話の工程の決め方」で求めた現在の工程 (スレッドは含まない)、`run_state` は会話の実行の状態、`closed` は閉じているかである。並びは作った順とする。作った会話が削除された行と、別のプロジェクトの会話は入れない
+- 会話が無ければ `conversations` は空配列である
+- ツールの説明で、作った会話の進み具合を確かめるときに使うこと、主の AI が呼んでサブエージェントに委ねないことを伝える
 
 ### リンクの取得
 
@@ -148,13 +165,17 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 | 元の会話の `relatedConversations` に作った会話のリンクを加える → conversation_creations, conversations | アダプター | `src/server/modules/conversation/adapter/repository.ts` | 足す |
 | 作った会話を削除したときの元の会話の更新を知らせる (関連する会話の取得) → conversation_creations | アダプター | `src/server/modules/conversation/adapter/lifecycle-repository.ts` | 足す |
 | ツールと共通の処理の組み立て | 組み立て | `src/runner/app.ts` | 足す |
+| 作った会話の状態を読むツールの登録と応答 | アダプター (MCP) | `src/runner/modules/conversation/adapter/list-created-conversations-tool.ts` | 作る |
+| 作った会話の一覧の読み出し → conversation_creations, conversations | アダプター | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 作った会話のマージが済んだときに、元の会話に `child_merged` の発言を送る (手順は features/merge-approval.md「元の会話への知らせ」) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
+| Codex の `mantra_timeline` に `list_created_conversations` を足す | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 | Codex の `mantra_timeline` で、再開した会話からも新しい会話を作れるようにする | アダプター | `src/runner/modules/conversation/adapter/timeline-mcp.ts` | 足す |
 
 ## エッジケースの決定
 
 1. 空・最小データ: 題名と最初の指示が空か空白だけなら、新しい会話を作らない。1 文字ずつの題名と指示では作れる。作った会話が 1 件も無い会話には、作った会話へのリンクを出さない。作った会話の別のプロジェクトへの移動は無い。元の会話を削除すると対応も消え、作った会話だけが残る
 2. 上限・境界値: 題名は 40 文字まで、最初の指示は 8,000 文字までをコードポイントで数え、超えたら切り捨てずに理由を返す。1 つの会話から作る会話の数に上限は設けない。1 回の呼び出しで作る会話は 1 つとする。1 つの番で複数の会話を作ったときは、作った順にリンクを並べる
-3. エラー時に利用者へ見えるもの: 作成に失敗したときは、元の会話の AI に失敗の理由と次にできることを返し、元の会話にリンクを出さない。新しい会話も作らない。照合できない作業場所を残したときは、失敗の理由に場所を添える。既定ブランチを取得できなかったときは手元から作り、結果の `notice` で知らせる。作った会話の AI が失敗で止まったときは、通常の会話と同じく、その会話に止まった理由を出す
+3. エラー時に利用者へ見えるもの: 作成に失敗したときは、元の会話の AI に失敗の理由と次にできることを返し、元の会話にリンクを出さない。新しい会話も作らない。照合できない作業場所を残したときは、失敗の理由に場所を添える。既定ブランチの取得はしないので、`notice` は返さない。作った会話の AI が失敗で止まったときは、通常の会話と同じく、その会話に止まった理由を出す
 4. 並行操作・二重実行: 同じ元の会話からの呼び出しは直列に処理する。同じ題名の依頼が重なったときは「同じ題名の依頼の結果」に従う。別の会話からの作成が重なっても、worktree の作成先の予約と排他で名前と実体の重複を防ぎ、重なった場合は次の自動の名前を使う。作成中に元の会話の番が変わったとき、止められたとき、閉じられたとき、プロジェクトの登録が解除されたときは確定せず、作成途中の worktree と予約を片付ける。作成中に届く前の指示が預けられたときは、作成を保留して番を終えさせ、届いた指示を読んでから決め直させる
 5. 再表示時の整合: 作った会話のリンクと題名は、会話の詳細を読み直すたびに `conversation_creations` と `conversations` から求める。確定のあとに元の会話の詳細の更新を知らせ、配信が途切れた端末も開き直したときに読み直す。作成の完了前に画面が読み直してもリンクを出さない
 6. 表示の寿命: リンクは作った会話を削除するまで残る。作った会話を改題すると題名が替わり、閉じてもリンクは残る。元の会話を閉じてもリンクは残り、削除すると対応と一緒に消える。作った会話の最初の指示は会話の記録とともに残る
@@ -166,11 +187,11 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 12. 既存への波及:
     - `origin` に `delegation` を足す。教訓を拾うときは `mantra` が会話に送った発言として扱い、開発者の発言に数えない。開発者の発言を使う確認、承認の根拠、題名の最初の指示には含めない。工程の経過の始まりを求める処理 (`features/work-monitor.md`「作業の状況の求め方」) も、`delegation` の `user_message` を番の始まりとして扱う
     - 仮の題名の書き込みは、`inputRecorded` を出す発言 (`origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message`) のときだけにする。`delegation` と `implementation` の最初の指示で、指定した題名が最初の行に変わらないようにする
-    - 設計から実装への引き渡しは、worktree の作成と会話の開始を共通のユースケースに移す。`complete_design` の入力、照合、結果、工程の記録、二重作成の扱いは変えない
+    - 設計から実装への引き渡しは、worktree の作成と会話の開始を共通のユースケースに移す。`complete_design` の入力、二重作成の考え方、結果は変えない。作業場所の照合と作成の規則は `features/design-implementation.md`「作成と配達の順」の新しい手順に従い、設計の会話が worktree で作業しているときはその worktree を引き継いで新しい worktree を作らない
     - `relatedConversations` の `direction` に `created` を足す。設計と実装のリンクの扱いと、`direction` が `design` か `implementation` のときの動きは変えない。フロントの `relatedLinkText` と `relatedTargets` は、`created` を実装側と同じく番の末尾に置く
     - Codex の `mantra_timeline` に `create_conversation` を足し、`dynamicTools` と `mantra_import` には入れない。既存の会話を再開しても使える。新しい会話を作るたびに `conversations.stage` や計画の記録を足さない
     - 会話の削除で関連する会話に詳細の更新を知らせる処理と、改題で関連する会話に知らせる処理は、作った会話を削除・改題したときに元の会話へ知らせる分も含める。既存の設計と実装のリンクの知らせ方は変えない
-    - 会話のツールの一覧をそのまま比べる `src/server/modules/conversation/adapter/http.test.ts` と、`mantra_timeline` で公開するツールを比べる `src/runner/modules/conversation/adapter/timeline-mcp.test.ts`、Codex のツールの一覧を比べる `src/runner/modules/conversation/adapter/codex-app-server.test.ts` は、`create_conversation` を足した一覧に合わせる。`src/server/modules/conversation/adapter/design-links.integration.test.ts`、`src/front/lib/conversation/related.test.ts`、`src/server/lifecycle-delete-link.test.ts` は、作った会話へのリンクと知らせの分を足す。画面の見本のデータ (`docs/design/UI_SKETCH.html`) は、作った会話の画面 (`pc-conv--created`、`pc-conv--created-target`、`phone-chat--created`、`phone-chat--created-target`) を足す
+    - 会話のツールの一覧をそのまま比べる `src/server/modules/conversation/adapter/http.test.ts` と、`mantra_timeline` で公開するツールを比べる `src/runner/modules/conversation/adapter/timeline-mcp.test.ts`、Codex のツールの一覧を比べる `src/runner/modules/conversation/adapter/codex-app-server.test.ts` は、`create_conversation` と `list_created_conversations` を足した一覧に合わせる。`features/conversation.md`「AI に渡すツール」と `features/agent.md`「アプリのツール」の一覧にも `list_created_conversations` を足す。`src/server/modules/conversation/adapter/design-links.integration.test.ts`、`src/front/lib/conversation/related.test.ts`、`src/server/lifecycle-delete-link.test.ts` は、作った会話へのリンクと知らせの分を足す。画面の見本のデータ (`docs/design/UI_SKETCH.html`) は、作った会話の画面 (`pc-conv--created`、`pc-conv--created-target`、`phone-chat--created`、`phone-chat--created-target`) を足す
 
 ## テスト方針
 
@@ -188,6 +209,9 @@ AI が作った会話へは、元の会話の、AI が作った番の末尾に�
 | （US-099）作成中に元の会話の番が変わったときと、開発者が次の指示を預けたときは、新しい会話を確定せず、作成途中の worktree と予約を片付ける | 結合 |
 | （US-099）作った会話の最初の応答が始まる前に止まったときは、手動の再開でも利用枠が戻ったときの再開でも、元の最初の指示を添えて続きを行う | 結合 |
 | （US-099）元の会話を閉じたり削除したりしても、作った会話の作業は続く。作った会話の worktree は、その会話を閉じると通常の会話と同じ条件で消える | 結合 |
+| （US-099）作った会話の worktree は、手元の既定ブランチの先端から作られる。`git fetch` と `origin/<既定ブランチ>` は使わない | 結合 |
+| （US-099）`list_created_conversations` は、その会話が作った残っている会話の id・題名・工程・実行の状態・閉じているかを、作った順に返す | 結合 |
+| （US-099）作った会話の実装がマージされると、元の会話に `child_merged` の発言が届く。元の会話が閉じているか完了かペンディングの工程なら届かない | 結合 |
 | （US-099）題名が 40 文字を超えるか改行を含むとき、最初の指示が 8,000 文字を超えるか空白だけのときは、新しい会話を作らずに理由を返す | 単体 |
 | （US-099）元の会話が閉じている、作業中でない、またはプロジェクトの登録が解除されているときは、新しい会話を作らない | 結合 |
 

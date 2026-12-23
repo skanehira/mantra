@@ -25,7 +25,7 @@ afterEach(() => {
   cleanup();
   stops.splice(0).forEach((stop) => stop());
   served = snapshot;
-  servedEvents = [];
+  servedEvents = [seed];
   eventReads.length = 0;
   time = now;
 });
@@ -57,7 +57,7 @@ const snapshot: Snapshot = {
     runState: "idle",
     stopReason: null,
     resetsAt: null,
-    lastSeq: 0,
+    lastSeq: 1,
     lastReadSeq: 0,
     lastPosition: null,
     closedAt: null,
@@ -70,7 +70,13 @@ const snapshot: Snapshot = {
   statusLine,
 };
 let served = snapshot;
-let servedEvents: Event[] = [];
+const seed: Event = {
+  seq: 1,
+  createdAt: 1,
+  type: "assistant_text",
+  payload: { text: "決済の確認を進めます。", parent_tool_use_id: null },
+};
+let servedEvents: Event[] = [seed];
 let time = now;
 const eventReads: Promise<unknown>[] = [];
 const conversationApi = createConversationApi(async (input) => {
@@ -242,7 +248,7 @@ describe("ステータス行", () => {
         "NORMAL個人開発6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8",
       ),
     );
-    const conversation = screen.getByRole("region", { name: "会話: 決済" });
+    const conversation = screen.getByRole("region", { name: "決済" });
     await waitFor(() =>
       expect(within(conversation).getByLabelText("作業中の状況").textContent).toBe("· 考え中…"),
     );
@@ -260,12 +266,13 @@ describe("ステータス行", () => {
     });
   });
 
-  it("つなぎ直した後に再送された番の始まりでは見本を置き換えず、再送の後に受けたトークンの数から速さを求める", async () => {
+  it("つなぎ直した後に再送された番の始まりでも材料を捨て、その後に受けた知らせの材料から速さを求める", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
+    servedEvents = [];
     const { controller, realtime, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+      within(screen.getByRole("region", { name: "決済" })).queryByLabelText("作業中の状況")
         ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     const started: Event = {
@@ -275,6 +282,12 @@ describe("ステータス行", () => {
       payload: { text: "依頼", images: [], origin: "developer" },
     };
     servedEvents = [started];
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 999, decode: { tokens: 999, ms: 1000, streaming: false } },
+    });
     act(() => realtime.onclose?.());
     act(() => retries.splice(0).forEach((retry) => retry()));
     await act(async () => realtime.onopen?.());
@@ -285,19 +298,31 @@ describe("ステータス行", () => {
       type: "event",
       payload: { ...started, conversation_id: "c", sdk_uuid: null, created_at: started.createdAt },
     });
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1500 } });
+    expect(working()).toBe("· 考え中… (2秒)");
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1500, decode: { tokens: 1500, ms: 15000, streaming: true } },
+    });
     time += 1000;
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1520 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1520, decode: { tokens: 1520, ms: 15200, streaming: true } },
+    });
 
-    expect(working()).toBe("· 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)");
+    expect(working()).toBe("· 考え中… (3秒 · ↓ 1.5k トークン · 100 tok/s)");
   });
 
-  it("一覧へ移ってから同じ会話に戻ると、離れていたあいだに始まった番の再送の始まりでは見本を置き換えず、戻った後に新しく始まった番では始まりを最初の見本にする", async () => {
+  it("一覧へ移ってから同じ会話に戻ると、再送の知らせの材料で速さを求め、戻った後に新しく始まった番では材料を捨てて新しい知らせの材料で求める", async () => {
     served = { ...snapshot, conversation: { ...snapshot.conversation, runState: "working" } };
+    servedEvents = [];
     const { controller, message } = await openApp([windows], { progress });
     await act(async () => controller.navigate("/conversations/c"));
     const working = () =>
-      within(screen.getByRole("region", { name: "会話: 決済" })).queryByLabelText("作業中の状況")
+      within(screen.getByRole("region", { name: "決済" })).queryByLabelText("作業中の状況")
         ?.textContent;
     await waitFor(() => expect(working()).toBe("· 考え中…"));
     await act(async () => controller.navigate("/"));
@@ -319,16 +344,31 @@ describe("ステータス行", () => {
       });
 
     event(started);
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1500 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1500, decode: { tokens: 1500, ms: 15000, streaming: true } },
+    });
     time += 1000;
-    message({ topic: "conversation:c", seq: 1, type: "output_tokens", payload: { tokens: 1520 } });
+    message({
+      topic: "conversation:c",
+      seq: 1,
+      type: "output_tokens",
+      payload: { tokens: 1600, decode: { tokens: 1600, ms: 16000, streaming: true } },
+    });
     const replay = working();
     event({ ...started, seq: 2, createdAt: time });
     time += 1000;
-    message({ topic: "conversation:c", seq: 2, type: "output_tokens", payload: { tokens: 100 } });
+    message({
+      topic: "conversation:c",
+      seq: 2,
+      type: "output_tokens",
+      payload: { tokens: 100, decode: { tokens: 100, ms: 1000, streaming: true } },
+    });
 
     expect({ replay, fresh: working() }).toEqual({
-      replay: "· 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)",
+      replay: "· 考え中… (3秒 · ↓ 1.6k トークン · 100 tok/s)",
       fresh: "· 考え中… (1秒 · ↓ 100 トークン · 100 tok/s)",
     });
   });
@@ -527,7 +567,7 @@ describe("ステータス行", () => {
         })}
       />,
     );
-    await screen.findByText("会話: 予約 API の壁打ち", { exact: true });
+    await screen.findByText("予約 API の壁打ち", { exact: true });
     expect(status()).toBe("NORMAL");
   });
 });

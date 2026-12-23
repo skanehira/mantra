@@ -86,10 +86,13 @@ export function WorkLink({
   sheet,
   navigation,
   title,
+  sign,
   unread,
   updated,
+  updatePrefix,
   project,
   answers,
+  secondary,
   withProgress,
   children,
 }: {
@@ -97,10 +100,13 @@ export function WorkLink({
   sheet: PhoneSheet | null;
   navigation: Pick<PhoneNavigation, "open">;
   title: string;
+  sign: { mark: string; tone: string } | null;
   unread: boolean;
   updated: string;
+  updatePrefix: boolean;
   project: string | null;
   answers: number;
+  secondary: string | null;
   withProgress: boolean;
   children: ReactNode;
 }) {
@@ -116,18 +122,30 @@ export function WorkLink({
       <span className="phone-title-line relative flex items-baseline gap-2">
         {unread ? (
           <span
-            className="phone-unread absolute -left-3.5 top-1 text-[10px] text-accent"
+            className="phone-unread absolute -left-3.5 top-[7.5px] h-[7px] w-[7px] rounded-full bg-accent"
+            role="img"
             aria-label="未読"
-          >
-            ●
-          </span>
+          />
         ) : null}
-        <span
-          className={`phone-subject min-w-0 flex-1 truncate text-[15px] leading-[22px] ${unread ? "font-bold" : ""}`}
-        >
-          {title}
+        <span className="phone-subject-line flex min-w-0 flex-1 items-baseline gap-2">
+          {sign ? (
+            <span
+              className={`phone-sign shrink-0 text-[15px] leading-[22px] font-bold ${sign.tone}`}
+              aria-hidden="true"
+            >
+              {sign.mark}
+            </span>
+          ) : null}
+          <span
+            className={`phone-subject min-w-0 flex-1 truncate text-[15px] leading-[22px] ${unread ? "font-bold" : ""}`}
+          >
+            {title}
+          </span>
         </span>
-        <span className="phone-updated shrink-0 text-xs text-muted">{updated}</span>
+        <span className="phone-updated shrink-0 text-xs text-muted">
+          {updatePrefix ? <span className="phone-updated-prefix">更新 </span> : null}
+          {updated}
+        </span>
       </span>
       {answers > 0 ? (
         <span className="phone-answers block text-xs text-muted">スレッドの回答 {answers} 件</span>
@@ -138,6 +156,11 @@ export function WorkLink({
           <span className="phone-project max-w-[28%] truncate text-xs text-muted">{project}</span>
         ) : null}
       </span>
+      {secondary !== null ? (
+        <span className="phone-secondary block truncate text-[12px] leading-[18px] text-muted">
+          {secondary}
+        </span>
+      ) : null}
     </a>
   );
 }
@@ -156,43 +179,56 @@ export function Section({
   empty,
   children,
   icon,
+  sub,
 }: {
   title: string;
-  empty: string;
+  empty?: string;
   children: ReactNode[];
   icon?: keyof typeof icons;
+  sub?: string;
 }) {
+  if (children.length === 0) {
+    if (!empty) return null;
+    return (
+      <section aria-label={title}>
+        <p role="note" className="border-b border-line bg-surface px-4 py-3 text-[13px] text-muted">
+          {empty}
+        </p>
+      </section>
+    );
+  }
   return (
     <section aria-label={title}>
       <h2 className="sticky top-0 z-[1] flex h-[35px] items-center gap-2 border-b border-line bg-ground px-4 text-sm font-bold">
         {icon ? (
-          <svg
-            className={icons[icon][0]}
-            width="17"
-            height="17"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              d={icons[icon][1]}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <span className="grid h-[17px] w-[17px] flex-none place-items-center">
+            <svg
+              className={icons[icon][0]}
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                d={icons[icon][1]}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
         ) : null}
-        {title}
-        <span className="text-[13px] font-medium text-muted">{children.length}</span>
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="leading-none">{title}</span>
+          <span className="text-[13px] leading-none font-medium text-muted">{children.length}</span>
+          {sub ? (
+            <span className="text-[12px] leading-none font-medium text-muted">{sub}</span>
+          ) : null}
+        </span>
       </h2>
-      {children.length === 0 ? (
-        <p role="note" className="border-b border-line bg-surface px-4 py-3 text-[13px] text-muted">
-          {empty}
-        </p>
-      ) : (
-        children
-      )}
+      {children}
     </section>
   );
 }
@@ -275,11 +311,11 @@ export function SheetButton({
 export function TabBar({
   current,
   navigation,
-  decisions,
+  urgent,
 }: {
   current: PhoneTab;
   navigation: Pick<PhoneNavigation, "replace">;
-  decisions: number;
+  urgent: number;
 }) {
   const tabs: [PhoneTab, string][] = [
     ["inbox", "一覧"],
@@ -297,12 +333,12 @@ export function TabBar({
           onClick={() => navigation.replace(tabUrls[tab])}
         >
           {label}
-          {tab === "inbox" && decisions > 0 ? (
+          {tab === "inbox" && urgent > 0 ? (
             <span
-              aria-label={`判断待ち ${decisions} 件`}
+              aria-label={`要対応 ${urgent} 件`}
               className="min-w-5 rounded-full bg-wait px-1.5 text-[11px] leading-4 font-bold text-surface"
             >
-              {decisions}
+              {urgent}
             </span>
           ) : null}
         </button>

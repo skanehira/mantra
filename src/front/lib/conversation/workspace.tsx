@@ -3,7 +3,14 @@ import { conversationActionHelp, conversationCommands } from "./keymap";
 import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
-import { isTimelineView, projectFileTreeView, type RightView } from "../../buffer/right-window";
+import {
+  isThreadRight,
+  isTimelineView,
+  projectFileTreeView,
+  type RightView,
+} from "../../buffer/right-window";
+import { stockView } from "../../components/stock/StockWindow";
+import { threadListView } from "../../components/stock/ThreadList";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { createLifecycleWorkspace, type LifecycleOptions } from "../lifecycle/workspace";
 import { ItemWindow } from "../../items/ItemWindow";
@@ -22,7 +29,14 @@ import { createFileRealtime } from "../files/realtime";
 import { createFilesWorkspace, filesRouteViews } from "../files/workspace";
 import type { RealtimeSocket } from "../realtime";
 import { createRealtimeRouting } from "../realtime-routing";
-import { parseRoute, requestsConversationTail, screenKey, type Route } from "../routes";
+import {
+  parseRoute,
+  requestsConversationTail,
+  screenKey,
+  screenMemoryKey,
+  type Route,
+} from "../routes";
+import { Frame } from "../../buffer/Frame";
 import { ConversationApiError } from "./api";
 import { ConversationSession, type ConversationEnvironment } from "./session";
 import { ConversationCompletion } from "./completion";
@@ -35,6 +49,10 @@ import { MonitorPane, WaitingActivity, WorkMonitor, type WorkMonitorOptions } fr
 import { timelineActions } from "../work-actions";
 import { createSubagentWorkspace } from "../subagent/workspace";
 import { createCommandWorkspace } from "../commands/workspace";
+import { subagentListView } from "../../components/subagent/SubagentList";
+import { subagentView } from "../../components/subagent/SubagentWindow";
+import { commandListView } from "../../components/command/CommandList";
+import { commandView } from "../../components/command/CommandWindow";
 
 export function createConversationWorkspace(
   api: ConversationApi,
@@ -55,6 +73,7 @@ export function createConversationWorkspace(
     screenProject,
     resumeApi,
     mainWidth,
+    terminalDestination,
   }: {
     progress?: Pick<WorkMonitorOptions, "api" | "storage" | "motion">;
     recap?: { api: RecapApi; storage: TabStorage };
@@ -68,7 +87,8 @@ export function createConversationWorkspace(
     stock?: StockApi;
     screenProject?: (route: Route) => StartProject | null;
     resumeApi?: ResumeApi;
-    mainWidth?: () => number;
+    mainWidth?: (splitId?: string) => number;
+    terminalDestination?: (terminalId: string) => string | null;
   } = {},
 ) {
   const completion = new ConversationCompletion(api, env);
@@ -78,16 +98,23 @@ export function createConversationWorkspace(
   const rightTimelines = new Set<ConversationSession>();
   let visible = true;
   const threadReads = new Set<ShownRead>();
-  let currentSession: ConversationSession | null = null;
+  const routeSession = (route: Route) =>
+    route.kind === "conversation" && !route.view && route.id ? sessions.get(route.id) : undefined;
+  const mainSession = () => {
+    const session = routeSession(parseRoute(controller.options.url ?? "/"));
+    return session && loadedSessions.has(session) ? session : undefined;
+  };
   const statusListeners = new Set<() => void>();
-  let resolvedFile: { opening: number; id: string; available: boolean } | undefined;
+  const resolvedFiles = new Map<string, { opening: number; id: string; available: boolean }>();
   const releaseUnavailableFileFocus = () => {
-    if (resolvedFile?.opening !== controller.screenOpening()) return;
+    const splitId = controller.snapshot().splitId;
+    const resolved = resolvedFiles.get(splitId);
+    if (!resolved || resolved.opening !== controller.splitOpening(splitId)) return;
     const right = controller.right.current;
     if (
       right &&
       isTimelineView(right.view) &&
-      (!resolvedFile.available || right.target !== resolvedFile.id)
+      (!resolved.available || right.target !== resolved.id)
     )
       controller.focusMainFromRight();
   };
@@ -111,7 +138,7 @@ export function createConversationWorkspace(
       for (const session of new Set([...active.keys(), ...rightTimelines]))
         session.connection(!value);
       if (!value) {
-        for (const session of active.keys()) session.expectReplay(socketOpened);
+        for (const session of active.keys()) session.breakReply(socketOpened);
         socketOpened = true;
       }
     },
@@ -185,17 +212,20 @@ export function createConversationWorkspace(
       },
       launchSeq: (id, seq) => sessions.get(id)?.launchSeqInBody(seq) ?? null,
       sidePath: () => sideFilePath?.(),
+      terminalDestination,
       ...(progress?.motion === undefined ? {} : { motion: progress.motion }),
     });
   const mainConversationSession = () => {
     const route = parseRoute(controller.options.url ?? "/");
-    if (!currentSession || !active.has(currentSession) || !route.id) return undefined;
-    const shown = route.kind === "conversation" && !route.view && currentSession.id === route.id;
-    return shown ? { session: currentSession, parent: route.id } : undefined;
+    const session = mainSession();
+    if (!session || !active.has(session) || !route.id) return undefined;
+    const shown = route.kind === "conversation" && !route.view && session.id === route.id;
+    return shown ? { session, parent: route.id } : undefined;
   };
   const subagents = createSubagentWorkspace({
     controller,
     now: () => env.now(),
+    schedule: (fn, ms) => env.schedule(fn, ms),
     session: (id) => sessions.get(id) ?? stock?.threadSession(id),
     mainSession: mainConversationSession,
     follow: (session) => (active.has(session) ? () => {} : subscribe(session)),
@@ -280,7 +310,7 @@ export function createConversationWorkspace(
       mainWidth,
     });
   openStockFile = files?.openFile;
-  sideFilePath = files?.side.path;
+  sideFilePath = files?.sidePath;
   const connection = routing.connection;
   const reloadConversation = (session: ConversationSession) => {
     void session
@@ -295,9 +325,8 @@ export function createConversationWorkspace(
   function subscribe(session: ConversationSession, refresh = () => reloadConversation(session)) {
     active.set(session, refresh);
     session.connection(connected());
-    session.expectReplay(runnerOffline);
+    session.breakReply(runnerOffline);
     const unsubscribe = realtime.subscribe(`conversation:${session.id}`, session.receivedThrough());
-    void session.settleReplay().catch(() => {});
     const unshow = showConversation(session.id);
     return () => {
       active.delete(session);
@@ -305,13 +334,15 @@ export function createConversationWorkspace(
       unshow();
     };
   }
-  const subscribeConversation = (session: ConversationSession) => {
+  const subscribeConversation = (
+    session: ConversationSession,
+    _monitor?: WorkMonitor,
+    splitId?: string,
+  ) => {
     const stop = subscribe(session);
-    const route = parseRoute(controller.options.url ?? "/");
-    const screen = route.kind === "conversation" && route.id === session.id && !route.view;
-    if (screen) files?.enterConversation(session.id);
+    files?.enterConversation(session.id, splitId);
     return () => {
-      if (screen) files?.leaveConversation(session.id);
+      files?.leaveConversation(session.id);
       stop();
       const next = parseRoute(controller.options.url ?? "/");
       if (next.kind !== "conversation" || next.id !== session.id || next.view) {
@@ -329,10 +360,10 @@ export function createConversationWorkspace(
     await session.load(current);
     return session;
   };
-  const subscribeTimeline = (monitor: WorkMonitor) => {
+  const subscribeTimeline = (monitor: WorkMonitor, splitId?: string) => {
     const id = monitor.conversationId;
     const session = sessions.get(id);
-    const disconnect = monitor.connect();
+    const disconnect = monitor.connect(splitId);
     if (session) {
       rightTimelines.add(session);
       if (!active.has(session)) session.connection(connected());
@@ -380,9 +411,17 @@ export function createConversationWorkspace(
     sessions.set(id, session);
     return session;
   };
-  const hasSavedTimeline = (id: string) => {
-    const { current, stack } = controller.right.state();
-    return [current, ...stack].some((view) => view?.target === id && isTimelineView(view.view));
+  const hasSavedTimeline = (id: string, splitId?: string) => {
+    const state =
+      splitId === undefined
+        ? controller.right.state()
+        : (controller.positions.screen(screenMemoryKey(controller.splitUrl(splitId)))?.right ?? {
+            current: null,
+            stack: [],
+          });
+    return [state.current, ...state.stack].some(
+      (view) => view?.target === id && isTimelineView(view.view),
+    );
   };
   const recordEnd = (seq: number | undefined, line: number | undefined) =>
     seq !== undefined && seq > 0 && line !== undefined ? { seq, line } : undefined;
@@ -401,7 +440,7 @@ export function createConversationWorkspace(
     };
     return {
       kind: "ready",
-      title: `会話: ${session.snapshot().data!.conversation.title}`,
+      title: session.snapshot().data!.conversation.title || "(題名なし)",
       fullWindow: true,
       content: wrapConversation(
         session.id,
@@ -430,16 +469,17 @@ export function createConversationWorkspace(
       ),
     };
   };
-  const loadScreen: ScreenLoader = async (route) => {
-    const openingId = controller.screenOpening();
-    const onScreen = () => controller.screenOpening() === openingId;
-    if (route.kind !== "conversation") stock?.leave();
+  const loadScreen: ScreenLoader = async (route, splitId = controller.snapshot().splitId) => {
+    const openingId = controller.splitOpening(splitId);
+    const focusedSplit = () => controller.splitWindows.focused === splitId;
+    const onScreen = () => controller.splitOpening(splitId) === openingId && focusedSplit();
+    const previous = focusedSplit() ? mainSession() : undefined;
     if (
-      currentSession &&
-      (route.kind !== "conversation" || route.id !== currentSession.id || route.view)
+      focusedSplit() &&
+      previous &&
+      (route.kind !== "conversation" || route.id !== previous.id || route.view)
     ) {
-      currentSession.recap?.leave();
-      currentSession = null;
+      previous.recap?.leave();
     }
     const openAtTail = requestsConversationTail(route);
     const lifecycleScreen = lifecycle?.screen(route);
@@ -470,32 +510,36 @@ export function createConversationWorkspace(
           message: "開いた対象が見つかりません。一覧から選び直してください。",
         },
       };
-    const openingRevision = controller.screenOpening();
+    const openingRevision = controller.splitOpening(splitId);
     const hasTimelineFile = progress !== undefined && route.view === "file";
     const id = route.id;
     const resolveFile = (available: boolean, initial?: Snapshot) => {
       if (!hasTimelineFile) return;
-      const current = parseRoute(controller.options.url ?? "/");
+      const current = parseRoute(controller.splitUrl(splitId));
+      const resolved = resolvedFiles.get(splitId);
       if (
-        openingRevision !== controller.screenOpening() ||
-        screenKey(route) !== screenKey({ ...current, entry: controller.options.entry }) ||
-        (openingRevision === resolvedFile?.opening && available === resolvedFile.available)
+        openingRevision !== controller.splitOpening(splitId) ||
+        screenKey(route) !== screenKey({ ...current, entry: controller.splitEntry(splitId) }) ||
+        (openingRevision === resolved?.opening && available === resolved.available)
       )
         return;
-      resolvedFile = { opening: openingRevision, id, available };
-      if (available && initial && hasSavedTimeline(id)) sessionFor(id, initial);
+      resolvedFiles.set(splitId, { opening: openingRevision, id, available });
+      if (available && initial && hasSavedTimeline(id, splitId)) sessionFor(id, initial);
       releaseUnavailableFileFocus();
       controller.update({});
     };
     try {
       if (route.view && files) {
         const opening = files.takePrepared(route);
-        const restoreTimeline = hasTimelineFile && hasSavedTimeline(id);
+        const restoreTimeline = hasTimelineFile && hasSavedTimeline(id, splitId);
         const fileResolved = (initial?: Snapshot) =>
           hasTimelineFile ? (available: boolean) => resolveFile(available, initial) : undefined;
         if (opening && (!restoreTimeline || sessions.has(id))) {
           const root = storedConversation(opening.scope.id);
-          if (root && onScreen()) stock?.enter(root);
+          if (root) {
+            if (onScreen()) stock?.enter(root);
+            else stock?.remember(root);
+          }
           return files.render(route, opening.scope, opening, fileResolved());
         }
         const initial = await getSnapshot(id);
@@ -504,11 +548,11 @@ export function createConversationWorkspace(
           ? await getConversation(conversation.parentConversationId)
           : conversation;
         if (onScreen()) stock?.enter(root);
+        else stock?.remember(root);
         controller.update({});
         return files.render(route, root, opening, fileResolved(initial));
       }
       const session = await loadConversation(route.id);
-      if (onScreen()) currentSession = session;
       const parent = session.snapshot().data?.conversation.parentConversationId;
       if (files && parent && !storedConversation(parent)) await getConversation(parent);
       if (files) controller.update({});
@@ -516,6 +560,9 @@ export function createConversationWorkspace(
         const conversation = session.snapshot().data!.conversation;
         if (conversation.kind !== "thread") stock?.enter(conversation);
         else stock?.leave();
+      } else {
+        const conversation = session.snapshot().data!.conversation;
+        if (conversation.kind !== "thread") stock?.remember(conversation);
       }
       loadedSessions.add(session);
       return conversationScreen(session, route);
@@ -539,10 +586,10 @@ export function createConversationWorkspace(
       };
     }
   };
-  const shownSession = (route: Route) =>
-    route.kind === "conversation" && !route.view && currentSession?.id === route.id
-      ? currentSession
-      : null;
+  const shownSession = (route: Route) => {
+    const session = routeSession(route);
+    return session && loadedSessions.has(session) ? session : null;
+  };
   const statusLine = {
     subscribe(this: void, listener: () => void) {
       statusListeners.add(listener);
@@ -556,8 +603,81 @@ export function createConversationWorkspace(
       return shownSession(parseRoute(controller.options.url ?? "/"))?.snapshot().data ?? null;
     },
   };
+  const timelineGuide = (
+    <Frame title="タイムライン" side="right">
+      <p className="px-4 py-2 text-[13px] text-muted">会話を開くと、タイムラインを使えます。</p>
+    </Frame>
+  );
+  const renderRightView = (view: RightView, destination?: string) => {
+    const stockPanel = stock?.right(view);
+    if (stockPanel) return stockPanel;
+    const subagentPanel = subagents.right(view);
+    if (subagentPanel) return subagentPanel;
+    const commandPanel = commands.right(view);
+    if (commandPanel) return commandPanel;
+    if (view.view === "file-tree" || view.view === projectFileTreeView)
+      return files?.tree(view, destination) ?? null;
+    if (isTimelineView(view.view)) {
+      const route = parseRoute(controller.options.url ?? "/");
+      if (route.kind !== "conversation" || !route.id) return timelineGuide;
+      const splitId = controller.snapshot().splitId;
+      if (route.view && route.view !== "file") return timelineGuide;
+      const resolved = resolvedFiles.get(splitId);
+      if (
+        route.id !== view.target ||
+        (route.view &&
+          (route.view !== "file" ||
+            resolved?.opening !== controller.splitOpening(splitId) ||
+            !resolved.available))
+      )
+        return null;
+      const monitor = sessions.get(view.target)?.monitor;
+      return monitor ? (
+        <MonitorPane
+          key={view.target}
+          monitor={monitor}
+          view={view.view}
+          splitId={splitId}
+          subscribe={subscribeTimeline}
+        />
+      ) : null;
+    }
+    return lifecycle?.right(view, destination) ?? null;
+  };
+  const conversationRootId = (id: string) => {
+    const conversation = storedConversation(id);
+    const root = conversation?.parentConversationId
+      ? storedConversation(conversation.parentConversationId)
+      : conversation;
+    return root?.id ?? id;
+  };
+  const terminalRightView = (view: RightView, destination: string): RightView => {
+    if (isTimelineView(view.view)) return { ...view, target: destination };
+    if (view.view === subagentListView || view.view === commandListView)
+      return {
+        ...view,
+        target: destination,
+        ...(view.parent === undefined ? {} : { parent: destination }),
+      };
+    if (view.view === subagentView || view.view === commandView) {
+      const slash = view.target.indexOf("/");
+      return slash > 0 ? { ...view, target: `${destination}${view.target.slice(slash)}` } : view;
+    }
+    if (view.view === "file-tree") return { ...view, target: conversationRootId(destination) };
+    if (view.view === stockView || view.view === threadListView)
+      return { ...view, target: destination };
+    if (isThreadRight(view)) return { ...view, parent: destination };
+    return view;
+  };
+  const currentProject = () => {
+    const route = parseRoute(controller.options.url ?? "/");
+    if (route.kind !== "conversation") return screenProject?.(route) ?? null;
+    const conversation = storedConversation(route.id ?? "");
+    return conversation ? { id: conversation.projectId, name: conversation.projectName } : null;
+  };
   return {
     completion,
+    currentProject,
     statusLine,
     loadScreen,
     loadConversation,
@@ -565,36 +685,26 @@ export function createConversationWorkspace(
     stopConversation: api.stop,
     connection,
     renderRight: (view: RightView) => {
-      const stockPanel = stock?.right(view);
-      if (stockPanel) return stockPanel;
-      const subagentPanel = subagents.right(view);
-      if (subagentPanel) return subagentPanel;
-      const commandPanel = commands.right(view);
-      if (commandPanel) return commandPanel;
-      if (view.view === "file-tree" || view.view === projectFileTreeView)
-        return files?.tree(view) ?? null;
-      if (isTimelineView(view.view)) {
-        const route = parseRoute(controller.options.url ?? "/");
-        if (
-          route.kind !== "conversation" ||
-          route.id !== view.target ||
-          (route.view &&
-            (route.view !== "file" ||
-              resolvedFile?.opening !== controller.screenOpening() ||
-              !resolvedFile.available))
-        )
-          return null;
-        const monitor = sessions.get(view.target)?.monitor;
-        return monitor ? (
-          <MonitorPane
-            key={view.target}
-            monitor={monitor}
-            view={view.view}
-            subscribe={subscribeTimeline}
-          />
-        ) : null;
+      const route = parseRoute(controller.options.url ?? "/");
+      if (route.kind === "terminal" && route.id) {
+        const destination = terminalDestination?.(route.id) ?? null;
+        if (isTimelineView(view.view)) {
+          if (!destination) return timelineGuide;
+          const monitor = sessions.get(destination)?.monitor;
+          return monitor ? (
+            <MonitorPane
+              key={destination}
+              monitor={monitor}
+              view={view.view}
+              splitId={controller.snapshot().splitId}
+              subscribe={subscribeTimeline}
+            />
+          ) : null;
+        }
+        if (!destination) return renderRightView(view);
+        return renderRightView(terminalRightView(view, destination), destination);
       }
-      return lifecycle?.right(view) ?? null;
+      return renderRightView(view);
     },
     projectForConversation,
     subscribeChanges,
@@ -605,12 +715,6 @@ export function createConversationWorkspace(
       await lifecycle?.deleteConversation(id);
     },
     start() {
-      const currentProject = () => {
-        const route = parseRoute(controller.options.url ?? "/");
-        if (route.kind !== "conversation") return screenProject?.(route) ?? null;
-        const conversation = storedConversation(route.id ?? "");
-        return conversation ? { id: conversation.projectId, name: conversation.projectName } : null;
-      };
       const unregister = registerConversationStart(controller, api, currentProject);
       const unregisterResume =
         resumeApi &&
@@ -623,14 +727,23 @@ export function createConversationWorkspace(
             group: "そのほか",
             run: () => {
               const route = parseRoute(controller.options.url ?? "/");
+              let target: string | null = null;
               if (
-                currentSession?.monitor &&
                 route.kind === "conversation" &&
-                route.id === currentSession.id &&
-                !route.view
+                route.id &&
+                (!route.view || route.view === "file")
               )
-                currentSession.monitor.open();
-              else controller.notify("会話を開くと、タイムラインを使えます。", "error");
+                target = route.id;
+              else if (route.kind === "terminal" && route.id)
+                target = terminalDestination?.(route.id) ?? null;
+              if (target) {
+                const monitor = sessions.get(target)?.monitor ?? sessionFor(target).monitor;
+                if (monitor) {
+                  monitor.open();
+                  return;
+                }
+              }
+              controller.openRight({ view: "timeline", target: target ?? "" });
             },
           })
         : undefined;
@@ -643,6 +756,62 @@ export function createConversationWorkspace(
       );
       const unsubscribeApp = realtime.subscribe("app");
       const unsubscribeInbox = inbox ? realtime.subscribe("inbox") : undefined;
+      const terminalLoads = new Map<string, "pending" | "done" | "failed">();
+      const terminalRetry = new Map<string, string>();
+      let terminalFocus = "";
+      let terminalConnection = 0;
+      const ensureTerminalSession = () => {
+        const route = parseRoute(controller.options.url ?? "/");
+        if (route.kind !== "terminal" || !route.id) {
+          terminalFocus = "";
+          return;
+        }
+        const destination = terminalDestination?.(route.id);
+        if (!destination) {
+          terminalFocus = "";
+          return;
+        }
+        const existing = sessions.get(destination);
+        if (existing && loadedSessions.has(existing)) {
+          terminalLoads.set(destination, "done");
+          return;
+        }
+        const splitId = controller.snapshot().splitId;
+        const focus = `${splitId}:${route.id}:${controller.splitOpening(splitId)}:${destination}`;
+        if (focus !== terminalFocus) {
+          terminalFocus = focus;
+          terminalRetry.delete(destination);
+        }
+        const trigger = `${focus}:${terminalConnection}`;
+        const status = terminalLoads.get(destination);
+        if (status === "pending" || status === "done") return;
+        if (status === "failed" && terminalRetry.get(destination) === trigger) return;
+        terminalRetry.set(destination, trigger);
+        terminalLoads.set(destination, "pending");
+        void loadConversation(destination)
+          .then((loaded) => {
+            loadedSessions.add(loaded);
+            terminalLoads.set(destination, "done");
+            terminalRetry.delete(destination);
+            const current = parseRoute(controller.options.url ?? "/");
+            if (
+              current.kind === "terminal" &&
+              current.id &&
+              terminalDestination?.(current.id) === destination
+            )
+              controller.update({});
+          })
+          .catch(() => {
+            terminalLoads.set(destination, "failed");
+          });
+      };
+      const unsubscribeTerminalSession = controller.subscribe(ensureTerminalSession);
+      const unsubscribeTerminalConnection = routing.connection.subscribe(() => {
+        if (!routing.connection.snapshot()) return;
+        terminalConnection++;
+        ensureTerminalSession();
+      });
+      ensureTerminalSession();
       const stopFiles = files?.start();
       const stopStock = stock?.start();
       const stopSubagents = subagents.start();
@@ -658,6 +827,8 @@ export function createConversationWorkspace(
         removeCommandHelp();
         unsubscribeApp();
         unsubscribeInbox?.();
+        unsubscribeTerminalSession();
+        unsubscribeTerminalConnection();
         stopFiles?.();
         stopStock?.();
         stopSubagents();
@@ -666,12 +837,12 @@ export function createConversationWorkspace(
       };
     },
     pagehide: () => {
-      currentSession?.recap?.pagehide();
+      sessions.forEach((session) => session.recap?.pagehide());
       threadReads.forEach((read) => read.pagehide());
     },
     visibility: (value: boolean) => {
       visible = value;
-      currentSession?.recap?.visibility(value);
+      sessions.forEach((session) => session.recap?.visibility(value));
       threadReads.forEach((read) => read.visibility(value));
       routing.visibility(value);
     },

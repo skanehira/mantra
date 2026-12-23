@@ -169,6 +169,7 @@ export async function superviseTerminal(
   cwd: string,
   directoryKey: string,
   started?: string,
+  ...shellArgs: string[]
 ): Promise<void> {
   const pid = process.pid;
   const ptsName =
@@ -194,7 +195,7 @@ export async function superviseTerminal(
       resolve({ code: null, signal: "SIGKILL" });
       return;
     }
-    const child = spawn(shell, ["-l"], {
+    const child = spawn(shell, shellArgs.length ? shellArgs : ["-l"], {
       cwd,
       stdio: "inherit",
       env: { ...process.env, PWD: cwd },

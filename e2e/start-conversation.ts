@@ -17,13 +17,28 @@ export async function openConversationStarter(page: Page) {
   return starter;
 }
 
-export async function startInProjectDirectory(page: Page, project: string) {
+async function chooseProject(page: Page, project: string) {
   const starter = await openConversationStarter(page);
   await expect(starter.field).toBeFocused();
   await page.keyboard.type(project);
   await expect(starter.candidate(project)).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Enter");
   await expect(starter.dialog).toBeFocused();
+}
+
+export async function startInProjectDirectory(page: Page, project: string) {
+  await chooseProject(page, project);
   await page.keyboard.press("l");
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+}
+
+export async function startInNewWorktree(page: Page, project: string) {
+  await chooseProject(page, project);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+}
+
+export function conversationFrame(page: Page) {
+  return page.locator("[data-main-window] section").first();
 }

@@ -1,6 +1,12 @@
 import { findClusterBreak } from "@codemirror/state";
 
-export type Concealed = { from: number; to: number; mark: boolean; label?: string };
+export type Concealed = {
+  from: number;
+  to: number;
+  mark: boolean;
+  label?: string;
+  bar?: boolean;
+};
 
 export function visibleStops(text: string, concealed: readonly Concealed[]): number[] {
   const stops: number[] = [];

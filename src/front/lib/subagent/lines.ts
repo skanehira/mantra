@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { formatTurnElapsed } from "../../../shared/activity/stage";
+import { formatTurnElapsed, formatWorkDuration } from "../../../shared/activity/stage";
 import {
   isLaunchTool,
+  workDurationMs,
   type Subagent,
   type SubagentRun,
   type SubagentStatus,
@@ -47,7 +48,14 @@ export type SubagentListRow = {
   count: ReactNode;
   time: ReactNode;
   started: string;
+  work: ReactNode;
+  worked: string;
 };
+
+function workTime(agent: Subagent<SubagentEvent>, now: number): string {
+  const duration = workDurationMs(agent, now);
+  return duration === null ? "—" : formatWorkDuration(duration);
+}
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -79,13 +87,16 @@ export function subagentListLines(
     const tools = "ツール ";
     const count = `${agent.toolUses} 回`;
     const time = startTime(agent.startedAt, now);
+    const work = workTime(agent, now);
     const wordAt = indent.length + name.length + 2;
     const toolsAt = wordAt + word.length + 2;
     const countAt = toolsAt + tools.length;
+    const timeAt = countAt + count.length + 2;
+    const workAt = timeAt + time.length + 2;
     return {
       kind: "row",
       id: `subagent:${agent.id}`,
-      text: `${indent}${name}  ${word}  ${tools}${count}  ${time}`,
+      text: `${indent}${name}  ${word}  ${tools}${count}  ${time}  ${work}`,
       node: (mark) =>
         render({
           depth: agent.depth,
@@ -95,8 +106,10 @@ export function subagentListLines(
           word: mark(word, wordAt),
           tools: mark(tools, toolsAt),
           count: mark(count, countAt),
-          time: mark(time, countAt + count.length + 2),
+          time: mark(time, timeAt),
           started: time,
+          work: mark(work, workAt),
+          worked: work,
         }),
       open: () => open(agent),
     };
@@ -249,6 +262,7 @@ export function subagentWindowLines(
     pair("種類", agent.subagentType ?? "既定"),
     pair("状況", statusWord(agent.status)),
     pair("開始", startTime(agent.startedAt, display.now)),
+    pair("作業時間", workTime(agent, display.now)),
     pair("ツール", `${agent.toolUses} 回`),
   ];
   const body = agent.runs.flatMap((run, index) => {

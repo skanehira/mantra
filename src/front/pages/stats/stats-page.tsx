@@ -1,14 +1,25 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import { flushSync } from "react-dom";
 import type { StatsCall, StatsItem, StatsResponse, StatsRow } from "../../../shared/api/stats";
 import { formatTokenCount } from "../../../shared/activity/stage";
 import { pendingCategory } from "../../../shared/stats/categories";
-import type { BufferController, ItemKeyTarget } from "../../buffer/controller";
+import {
+  SplitWindowContext,
+  type BufferController,
+  type ItemKeyTarget,
+} from "../../buffer/controller";
 import { eventKey } from "../../buffer/keymap/notation";
 import { statsQuery } from "../../lib/routes";
 import type { StatsWorkspace } from "../../lib/stats-api";
 import { DistributionBar, PercentileValue, percentileDiffs } from "./percentile-bar";
-import { formatDuration } from "./stats-format";
+import { formatDuration, formatLastAggregated } from "./stats-format";
 import {
   initialStatsKeys,
   statsKey,
@@ -31,7 +42,8 @@ export type StatsStore = {
   dispatch: (event: StatsEvent) => void;
 };
 
-const loadingText = "集計しています…";
+const loadingText = "読み込んでいます…";
+const aggregatingText = "集計しています…";
 const unlistedProject = "登録の見つからないプロジェクト";
 const pad = (value: number) => String(value).padStart(2, "0");
 const date = (at: number) => {
@@ -450,6 +462,7 @@ export function StatsPage({
   workspaces: readonly StatsWorkspace[];
   place: { remembered: () => StatsPlace | null; remember: (place: StatsPlace) => void };
 }) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
   const host = useRef<HTMLDivElement | null>(null);
   const [remembered] = useState(() =>
@@ -524,6 +537,7 @@ export function StatsPage({
   const run = (effects: StatsKeyEffect[]) => {
     for (const effect of effects) {
       if (effect.type === "reload") store.dispatch({ type: "send", reason: "reload" });
+      else if (effect.type === "aggregate") store.dispatch({ type: "send", reason: "aggregate" });
       else if (effect.type === "open") openSide(effect.index);
       else if (effect.type === "scroll") scrollHalf(effect.direction);
       else if (effect.type === "workspaces") {
@@ -596,24 +610,30 @@ export function StatsPage({
         ).focus();
       };
       const unattended = () =>
+        (splitId === undefined || controller.snapshot().splitId === splitId) &&
         controller.snapshot().active === "main" &&
         (document.activeElement === document.body || document.activeElement === element);
-      const unregister = controller.registerWindow("main", {
-        name: statsTitle,
-        view: "stats",
-        temporary: true,
-        posKey: "stats",
-        url: controller.options.url ?? "/stats",
-        opening: controller.screenOpening(),
-        contains: (target) => target instanceof Node && element.contains(target),
-        focus: () => {
-          if (!element.contains(document.activeElement)) focusPage();
+      const unregister = controller.registerWindow(
+        "main",
+        {
+          name: statsTitle,
+          view: "stats",
+          temporary: true,
+          posKey: "stats",
+          url: controller.splitUrl(splitId) ?? "/stats",
+          opening: controller.splitOpening(splitId),
+          contains: (target) => target instanceof Node && element.contains(target),
+          focus: () => {
+            if (!element.contains(document.activeElement)) focusPage();
+          },
+          lines: () => [],
+          position: () => ({ line: 0, column: 0, topLine: 0 }),
+          place() {},
+          scrollCursor() {},
         },
-        lines: () => [],
-        position: () => ({ line: 0, column: 0, topLine: 0 }),
-        place() {},
-        scrollCursor() {},
-      });
+        undefined,
+        splitId,
+      );
       if (unattended()) focusPage();
       const stopWatching = store.subscribe(() => {
         if (store.snapshot().kind === "shown" && unattended()) requestAnimationFrame(focusPage);
@@ -625,7 +645,7 @@ export function StatsPage({
         unregister();
       };
     },
-    [controller, store, place, remembered],
+    [controller, store, place, remembered, splitId],
   );
 
   const keyContext = () => ({
@@ -680,7 +700,12 @@ export function StatsPage({
       );
   };
 
-  const waiting = state.kind === "loading" || (state.kind === "reloading" && !data);
+  const boxText =
+    state.kind === "aggregating"
+      ? aggregatingText
+      : state.kind === "loading" || state.kind === "reloading"
+        ? loadingText
+        : null;
   return (
     <section aria-label={statsTitle} className="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <div
@@ -689,7 +714,10 @@ export function StatsPage({
         className="min-h-0 flex-1 overflow-y-auto bg-ground p-5 text-[13px] leading-6 focus:outline-none"
         onKeyDown={keydown}
         onFocus={() => {
-          if (controller.snapshot().active !== "main") controller.focus("main");
+          const snapshot = controller.snapshot();
+          const id = splitId ?? snapshot.splitId;
+          if (snapshot.splitId !== id || snapshot.active !== "main")
+            controller.focusWindow(id, "main");
         }}
       >
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 pb-4">
@@ -722,12 +750,25 @@ export function StatsPage({
               }}
             />
           ))}
-          <span className="ml-auto text-[12px] text-muted">K 条件を変える</span>
+          <span className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px]">
+            <span className="text-muted tabular-nums">{formatLastAggregated(data)}</span>
+            <button
+              type="button"
+              aria-label="今すぐ集計"
+              className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-2 focus:outline-none"
+              onClick={() => {
+                discardWaitingKeys();
+                store.dispatch({ type: "send", reason: "aggregate" });
+              }}
+            >
+              今すぐ集計
+              <span className="rounded bg-raised px-1 text-[11px] text-muted">R</span>
+            </button>
+            <span className="text-muted">K 条件を変える</span>
+          </span>
         </div>
-        {waiting ? (
-          <div className="rounded-lg border border-line bg-surface p-6 text-muted">
-            {loadingText}
-          </div>
+        {!data && boxText ? (
+          <div className="rounded-lg border border-line bg-surface p-6 text-muted">{boxText}</div>
         ) : state.kind === "failed" ? (
           <div role="alert" className="rounded-lg border border-line bg-surface p-6">
             <b className="text-wait">統計を読み込めませんでした。</b>
@@ -750,8 +791,10 @@ export function StatsPage({
                     <span className="text-[13px] font-normal text-muted tabular-nums">
                       トークン {formatTokenCount(data.total.tokens)}
                     </span>
-                    {state.kind === "reloading" ? (
-                      <span className="text-[12px] text-doing">{loadingText}</span>
+                    {state.kind === "reloading" || state.kind === "aggregating" ? (
+                      <span className="text-[12px] text-doing">
+                        {state.kind === "aggregating" ? aggregatingText : loadingText}
+                      </span>
                     ) : null}
                   </div>
                 ) : (

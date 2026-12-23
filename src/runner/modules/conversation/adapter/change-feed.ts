@@ -1,12 +1,13 @@
 import type { RunnerNotice } from "../../../../shared/ipc";
 import type { Clock } from "../domain/clock";
+import { decodeMaterial, type DecodeState } from "../domain/output-tokens";
 
 export class ChangeFeed {
   private listeners = new Set<(notice: RunnerNotice) => void>();
   private deltas = new Map<string, { text: string; cancel: () => void }>();
-  private tokens = new Map<string, { tokens: number; cancel: () => void }>();
-  private clock: Pick<Clock, "setTimeout">;
-  constructor(clock: Pick<Clock, "setTimeout">) {
+  private tokens = new Map<string, { tokens: number; decode: DecodeState; cancel: () => void }>();
+  private clock: Pick<Clock, "setTimeout" | "now">;
+  constructor(clock: Pick<Clock, "setTimeout" | "now">) {
     this.clock = clock;
   }
   subscribe(listener: (notice: RunnerNotice) => void): () => void {
@@ -33,17 +34,24 @@ export class ChangeFeed {
     };
     this.deltas.set(id, batch);
   }
-  outputTokens(id: string, tokens: number): void {
+  outputTokens(id: string, tokens: number, decode: DecodeState): void {
     const pending = this.tokens.get(id);
     if (pending) {
       pending.tokens = tokens;
+      pending.decode = decode;
       return;
     }
     const batch = {
       tokens,
+      decode,
       cancel: this.clock.setTimeout(() => {
         this.tokens.delete(id);
-        this.publish({ kind: "output_tokens", conversation_id: id, tokens: batch.tokens });
+        this.publish({
+          kind: "output_tokens",
+          conversation_id: id,
+          tokens: batch.tokens,
+          decode: decodeMaterial(batch.decode, this.clock.now()),
+        });
       }, 500),
     };
     this.tokens.set(id, batch);

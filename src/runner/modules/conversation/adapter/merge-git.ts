@@ -1,0 +1,130 @@
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { err, ok } from "neverthrow";
+import type { GitRunner } from "../../../../server/modules/workspace/adapter/git-cli";
+import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
+import { createWorktreeChanges } from "./worktree-changes";
+import type { MergeGit } from "../domain/merge-approval";
+
+function failure(result: { stderr: string; stdout: string }, fallback: string): string {
+  return gitMessage({ stdout: result.stdout, stderr: result.stderr, exitCode: 1 }) || fallback;
+}
+
+function parseWorktrees(output: string) {
+  const entries: { path: string; branch: string | null }[] = [];
+  let current: { path: string; branch: string | null } | undefined;
+  for (const token of output.split("\0")) {
+    if (token.startsWith("worktree ")) {
+      current = { path: token.slice(9), branch: null };
+      entries.push(current);
+    } else if (current && token.startsWith("branch "))
+      current.branch = token.slice(7).replace(/^refs\/heads\//, "");
+  }
+  return entries;
+}
+
+export function createMergeGit(git: GitRunner): MergeGit {
+  const run = (cwd: string, args: string[]) => git.run(args, { cwd });
+  const uncommittedChanges = createWorktreeChanges(git);
+  return {
+    async worktreeHead(cwd) {
+      const result = await run(cwd, ["rev-parse", "--verify", "HEAD"]);
+      if (result.exitCode !== 0)
+        return err(failure(result, "作業場所の HEAD を確認できませんでした"));
+      return ok(result.stdout.trim());
+    },
+    async findDefaultBranchWorktree(projectPath, defaultBranch) {
+      const result = await run(projectPath, ["worktree", "list", "--porcelain", "-z"]);
+      if (result.exitCode !== 0) return err(failure(result, "worktree を一覧できませんでした"));
+      const entry = parseWorktrees(result.stdout).find((value) => value.branch === defaultBranch);
+      return ok(entry ? { path: entry.path, temporary: false } : null);
+    },
+    async createTemporaryWorktree(projectPath, defaultBranch) {
+      const path = await mkdtemp(join(tmpdir(), "mantra-merge-"));
+      const cleanup = async () => {
+        await run(projectPath, ["worktree", "remove", "--force", path]).catch(() => undefined);
+        await rm(path, { recursive: true, force: true }).catch(() => undefined);
+      };
+      const result = await run(projectPath, ["worktree", "add", path, defaultBranch]);
+      if (result.exitCode !== 0) {
+        await rm(path, { recursive: true, force: true }).catch(() => undefined);
+        return err(failure(result, "一時的な worktree を作れませんでした"));
+      }
+      const head = await run(path, ["symbolic-ref", "--quiet", "HEAD"]);
+      if (head.exitCode !== 0 || head.stdout.trim() !== `refs/heads/${defaultBranch}`) {
+        await cleanup();
+        return err(
+          head.exitCode !== 0
+            ? failure(head, "一時的な worktree のブランチを確認できませんでした")
+            : `一時的な worktree が既定ブランチ ${defaultBranch} を checkout していません。`,
+        );
+      }
+      return ok({ path, temporary: true });
+    },
+    async removeTemporaryWorktree(projectPath, path) {
+      const result = await run(projectPath, ["worktree", "remove", "--force", path]);
+      await rm(path, { recursive: true, force: true }).catch(() => undefined);
+      if (result.exitCode !== 0)
+        return err(failure(result, "一時的な worktree を消せませんでした"));
+      return ok(undefined);
+    },
+    uncommittedChanges: (cwd) => uncommittedChanges(cwd),
+    async inMergeOrRebase(worktreePath) {
+      for (const name of ["MERGE_HEAD", "rebase-merge", "rebase-apply"]) {
+        const result = await run(worktreePath, [
+          "rev-parse",
+          "--path-format=absolute",
+          "--git-path",
+          name,
+        ]);
+        if (result.exitCode !== 0)
+          return err(failure(result, "作業場所の状態を確認できませんでした"));
+        if (existsSync(result.stdout.trim())) return ok(true);
+      }
+      return ok(false);
+    },
+    async defaultBranchTip(projectPath, defaultBranch) {
+      const result = await run(projectPath, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${defaultBranch}^{commit}`,
+      ]);
+      if (result.exitCode === 0) return ok(result.stdout.trim());
+      if (result.exitCode === 1) return ok(null);
+      return err(failure(result, "既定ブランチの先端を確認できませんでした"));
+    },
+    async mergeTree(projectPath, ours, theirs) {
+      const merged = await isolatedMergeTree(git, projectPath, ours, null, theirs, "repository");
+      if (merged.isErr()) return err(merged.error.message);
+      if (merged.value.exitCode === 0)
+        return ok({ conflict: false, tree: merged.value.stdout.split("\0")[0]!.trim() });
+      if (merged.value.exitCode === 1) return ok({ conflict: true, tree: null });
+      return err(failure(merged.value, "git merge-tree を実行できませんでした"));
+    },
+    async commitMessage(projectPath, from, to) {
+      const result = await run(projectPath, ["log", "--reverse", "--format=%B", `${from}..${to}`]);
+      if (result.exitCode !== 0)
+        return err(failure(result, "マージのコミットのメッセージを作れませんでした"));
+      return ok(result.stdout.trim());
+    },
+    async commitTree(projectPath, tree, parent, message) {
+      const result = await run(projectPath, ["commit-tree", tree, "-p", parent, "-m", message]);
+      if (result.exitCode !== 0) return err(failure(result, "マージのコミットを作れませんでした"));
+      return ok(result.stdout.trim());
+    },
+    async resetHard(worktreePath, commit) {
+      const result = await run(worktreePath, ["reset", "--hard", commit]);
+      if (result.exitCode !== 0) return err(failure(result, "既定ブランチを進められませんでした"));
+      return ok(undefined);
+    },
+    async parentOf(projectPath, commit) {
+      const result = await run(projectPath, ["rev-list", "--parents", "-n", "1", commit]);
+      if (result.exitCode !== 0) return err(failure(result, "コミットの親を確認できませんでした"));
+      const parts = result.stdout.trim().split(/\s+/);
+      return ok(parts.length > 1 ? parts[1]! : null);
+    },
+  };
+}

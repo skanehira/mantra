@@ -3759,7 +3759,13 @@ it("AI の発言の Markdown の画像を押すと、画像のビューアに出
   fireEvent.click(screen.getByRole("button", { name: "予約の画面" }));
 
   expect(navigation.viewer()).toEqual({
-    images: [{ url: "/api/conversations/c1/files/image?path=docs%2Fshot.png", alt: "予約の画面" }],
+    images: [
+      {
+        url: "/api/conversations/c1/files/image?path=docs%2Fshot.png",
+        alt: "予約の画面",
+        description: "予約の画面",
+      },
+    ],
     index: 0,
   });
 });
@@ -3779,7 +3785,13 @@ it("AI が書いている途中の文の Markdown の画像を押すと、画像
   fireEvent.click(screen.getByRole("button", { name: "撮った画面" }));
 
   expect(navigation.viewer()).toEqual({
-    images: [{ url: "/api/conversations/c1/files/image?path=docs%2Fshot.png", alt: "撮った画面" }],
+    images: [
+      {
+        url: "/api/conversations/c1/files/image?path=docs%2Fshot.png",
+        alt: "撮った画面",
+        description: "撮った画面",
+      },
+    ],
     index: 0,
   });
 });
@@ -4175,7 +4187,6 @@ it.each(["初回履歴", "再接続の再送", "ライブ通知"] as const)(
     if (source !== "初回履歴") {
       await act(async () => fireEvent.change(replyBox(), { target: { value: "入力中の文" } }));
       const store = fixture.stores.get("c1")!;
-      if (source === "再接続の再送") store.expectReplay();
       switchAgent();
       await act(async () =>
         store.receive({
@@ -5826,5 +5837,76 @@ describe("設計と実装の会話", () => {
     const third = conversationFixture(next, []);
     await renderWith(third);
     expect(screen.queryByText("設計完了")).toBeNull();
+  });
+});
+
+describe("マージ承認の会話", () => {
+  it("工程がマージ承認のときだけ「マージする」ボタンを出し、押すと確認なしでマージして一覧へ戻る", async () => {
+    const normal = conversationFixture(snapshot(), [userMessage(1, "調べて")]);
+    await open(normal);
+    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockResolvedValueOnce({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const navigation = createMemoryNavigation("/conversations/c1");
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={navigation}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージする" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
+    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
+    expect(navigation.current()).toBe("/");
+  });
+
+  it("コンフリクトしたときはサーバーの文を出し、工程が実装に戻るとボタンを消す", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockResolvedValueOnce({
+      result: "conflict",
+      message:
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージする" });
+    data.currentStage = "implement";
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(
+      await screen.findByText(
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "マージする" })).toBeNull());
   });
 });

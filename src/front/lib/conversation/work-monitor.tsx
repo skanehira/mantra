@@ -58,6 +58,7 @@ export class WorkMonitor {
   private treeId: string | null;
   private request = 0;
   private users = 0;
+  private splitConnections = new Map<string | undefined, { users: number; remove: () => void }>();
   private stop: (() => void) | undefined;
   private listeners = new Set<() => void>();
   private cancelTimer: (() => void) | undefined;
@@ -99,21 +100,37 @@ export class WorkMonitor {
   subscribeConversation = (listener: () => void) => this.conversation.subscribe(listener);
   working = () => this.conversation.snapshot().data?.conversation.runState === "working";
 
-  connect(): () => void {
+  connect(splitId?: string): () => void {
+    const target =
+      splitId ?? this.conversation.splitId ?? this.conversation.controller.snapshot().splitId;
+    const own = this.splitConnections.get(target);
+    if (own) own.users++;
+    else this.splitConnections.set(target, { users: 1, remove: this.registerSplitActions(target) });
     if (this.users++ === 0) this.stop = this.start();
+    let disconnected = false;
     return () => {
+      if (disconnected) return;
+      disconnected = true;
+      const entry = this.splitConnections.get(target);
+      if (entry) {
+        entry.users--;
+        if (entry.users === 0) {
+          this.splitConnections.delete(target);
+          entry.remove();
+        }
+      }
       if (--this.users !== 0) return;
       this.stop?.();
       this.stop = undefined;
     };
   }
 
-  private start(): () => void {
+  private registerSplitActions(splitId?: string): () => void {
     const { controller } = this.conversation;
     const register = (info: ActionInfo, run: (context: ActionContext) => void | Promise<void>) =>
-      controller.actions.register({ ...info, run });
+      controller.actions.register({ ...info, run }, splitId);
     const removers = [
-      this.conversation.registerStop(),
+      this.conversation.registerStop(splitId),
       register(timelineActions.next, () => this.shift(1)),
       register(timelineActions.prev, () => this.shift(-1)),
       register(timelineActions.task, ({ window }) => {
@@ -127,14 +144,17 @@ export class WorkMonitor {
         this.options.storage.setItem(`mantra:timeline:task:${this.url}`, taskId);
         controller.openRight({ view: "timeline-task", target: this.target.id });
       }),
-      controller.actions.register({
-        ...timelineActions.continue,
-        menuTarget: timelineActions.continue.name,
-        run: async () => {
-          const tree = selectedTree(this.state.data?.timeline ?? null, this.treeId);
-          if (tree) await this.conversation.continueTimeline(tree.title);
+      controller.actions.register(
+        {
+          ...timelineActions.continue,
+          menuTarget: timelineActions.continue.name,
+          run: async () => {
+            const tree = selectedTree(this.state.data?.timeline ?? null, this.treeId);
+            if (tree) await this.conversation.continueTimeline(tree.title);
+          },
         },
-      }),
+        splitId,
+      ),
       register(timelineActions.consult, async () => {
         const selected = this.selectedTask();
         const task = this.state.data?.timeline?.tasks.find(({ id }) => id === selected);
@@ -149,6 +169,11 @@ export class WorkMonitor {
         );
       }),
     ];
+    return () => removers.forEach((remove) => remove());
+  }
+
+  private start(): () => void {
+    const { controller } = this.conversation;
     let opening = controller.right.openingRevision();
     let screen = controller.screenOpening();
     const unsubscribeRight = controller.subscribe(() => {
@@ -167,7 +192,6 @@ export class WorkMonitor {
     this.scheduleTick();
     return () => {
       unsubscribeRight();
-      removers.forEach((remove) => remove());
       this.cancelTimer?.();
       this.cancelTimer = undefined;
       this.request++;
@@ -297,13 +321,15 @@ export class WorkMonitor {
 export function MonitorPane({
   monitor,
   view,
+  splitId,
   subscribe,
 }: {
   monitor: WorkMonitor;
   view: TimelineView;
-  subscribe?: (monitor: WorkMonitor) => () => void;
+  splitId?: string;
+  subscribe?: (monitor: WorkMonitor, splitId?: string) => () => void;
 }) {
-  useEffect(() => subscribe?.(monitor), [monitor, subscribe]);
+  useEffect(() => subscribe?.(monitor, splitId), [monitor, splitId, subscribe]);
   const snapshot = useSyncExternalStore(monitor.subscribe, monitor.snapshot);
   const working = useSyncExternalStore(monitor.subscribeConversation, monitor.working);
   const lines = useMemo(
@@ -408,7 +434,8 @@ export function WorkingActivity({
           action: turn.action,
           turnStartedAt: turn.startedAt,
           outputTokens: signals.outputTokens,
-          samples: signals.samples,
+          decode: signals.decode,
+          decodeReceivedAt: signals.decodeReceivedAt,
           heldRate: signals.heldRate,
           online: signals.online,
           stage:

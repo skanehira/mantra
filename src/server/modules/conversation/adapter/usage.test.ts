@@ -86,7 +86,7 @@ function turn(
   usage: ReturnType<typeof tokens>,
   agent: {
     agent: "claude" | "codex" | "dsh";
-    apiProvider?: "default" | "ollama-cloud" | null;
+    apiProvider?: "default" | "ollama-cloud" | "fireworks" | null;
     model?: string | null;
   } | null = {
     agent: "claude",
@@ -314,6 +314,41 @@ it("同じモデルでもプロバイダーが違えば別の行に分け、エ�
     null,
   ]);
   expect(report.agents[1].total).toEqual({ tokens5h: 30, tokens7d: 30 });
+});
+
+it("（US-097）Fireworks で使ったトークンは Fireworks の行に加わり、エージェントの表では Claude Code に数える", async () => {
+  seedConversation("chat");
+  turn("chat", 1, now, tokens(10), {
+    agent: "claude",
+    apiProvider: "default",
+    model: "claude-x",
+  });
+  turn("chat", 2, now, tokens(20), {
+    agent: "claude",
+    apiProvider: "fireworks",
+    model: "deepseek-v4p1-flash-1214-ultrafast",
+  });
+  database.db
+    .insert(completionUsage)
+    .values(
+      appCall("title", "title", 5, "chat", {
+        apiProvider: "fireworks",
+        model: "deepseek-v4p1-flash-1214-ultrafast",
+      }),
+    )
+    .run();
+  const report = await (await request()).json();
+  expect(report.models).toEqual([
+    {
+      provider: "fireworks",
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+      tokens5h: 25,
+      tokens7d: 25,
+    },
+    { provider: "default", model: "claude-x", tokens5h: 10, tokens7d: 10 },
+  ]);
+  expect(report.agents.map(({ agent }: { agent: string | null }) => agent)).toEqual(["claude"]);
+  expect(report.rateLimit).toBeNull();
 });
 
 it("DeepSeek Harness の会話の番は集計から除き、過去の単発呼び出しは DeepSeek Harness の行に数える", async () => {

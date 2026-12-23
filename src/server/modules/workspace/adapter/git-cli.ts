@@ -414,19 +414,23 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
     (await read(cwd, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`)) !== null;
   return {
     async locate(cwd) {
-      const path = await read(cwd, ...worktreeRootArgs);
-      if (!path)
+      const root = await git.run(worktreeRootArgs, { cwd });
+      if (root.exitCode !== 0) {
+        if (/not a git repository/i.test(root.stderr)) return ok({ git: false });
         return err({
-          code: "not_a_repository",
-          message: `Git のリポジトリではありません: ${cwd}。リポジトリのパスを指定してください`,
+          code: "invalid_input",
+          message:
+            root.stderr.trim().split(/\r?\n/)[0] || "Git のリポジトリかを確認できませんでした。",
         });
+      }
+      const path = root.stdout.replace(/\n$/, "");
       const [gitDir, commonDir] = await Promise.all([
         read(path, "rev-parse", "--path-format=absolute", "--git-dir"),
         read(path, "rev-parse", "--path-format=absolute", "--git-common-dir"),
       ]);
       if (!gitDir || !commonDir)
         return err({ code: "invalid_input", message: "Git の作業場所を確認できませんでした。" });
-      if (gitDir === commonDir) return ok({ path, repositoryPath: path });
+      if (gitDir === commonDir) return ok({ git: true, path, repositoryPath: path });
       const listing = await read(path, "worktree", "list", "--porcelain", "-z");
       const first = listing?.split("\0", 1)[0];
       if (!first?.startsWith("worktree "))
@@ -434,7 +438,7 @@ export function createProjectGit(git: GitRunner): import("../domain/project-sett
           code: "invalid_input",
           message: "Git のリポジトリ本体を確認できませんでした。",
         });
-      return ok({ path, repositoryPath: first.slice("worktree ".length) });
+      return ok({ git: true, path, repositoryPath: first.slice("worktree ".length) });
     },
     async defaultBranch(cwd) {
       const remoteRoot = "refs/remotes/origin/";
@@ -533,7 +537,7 @@ export function createClosingGitCli(
       throw new Error(result.stderr.trim().split(/\r?\n/)[0] || "コマンドを実行できませんでした");
     return result.stdout;
   };
-  return async (cwd): Promise<ClosingGitSummary> => {
+  return async (cwd, mergedCommits = []): Promise<ClosingGitSummary> => {
     const repo = await timed(async (signal) => {
       const result = await git.run(["rev-parse", "--is-inside-work-tree"], { cwd, signal });
       if (result.exitCode !== 0 && /not a git repository/i.test(result.stderr))
@@ -543,6 +547,19 @@ export function createClosingGitCli(
     if (repo.ok && !repo.git) return { git: false, remaining: {} };
     if (!repo.ok) return { git: true, remaining: { uncommitted: repo, unpushed: repo } };
     const run = (signal: AbortSignal, args: string[]) => git.run(args, { cwd, signal });
+    const presentCommits = async (signal: AbortSignal) => {
+      const present: string[] = [];
+      for (const commit of mergedCommits) {
+        const resolved = await run(signal, [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          `${commit}^{commit}`,
+        ]);
+        if (resolved.exitCode === 0 && resolved.stdout.trim()) present.push(commit);
+      }
+      return present;
+    };
     const [uncommitted, unpushed] = await Promise.all([
       timed(async (signal) => {
         const result = await run(signal, [
@@ -561,7 +578,14 @@ export function createClosingGitCli(
         output(head);
         const upstream = await run(signal, ["rev-parse", "--verify", "--quiet", "@{u}"]);
         if (upstream.exitCode === 0) {
-          const result = await run(signal, ["rev-list", "--count", "@{u}..HEAD"]);
+          const result = await run(signal, [
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "@{u}",
+            ...(await presentCommits(signal)),
+          ]);
           return { count: parseClosingCount(output(result)), upstream: true };
         }
         if (
@@ -571,7 +595,14 @@ export function createClosingGitCli(
           upstream.exitCode !== 1
         )
           output(upstream);
-        const result = await run(signal, ["rev-list", "--count", "HEAD", "--not", "--remotes"]);
+        const result = await run(signal, [
+          "rev-list",
+          "--count",
+          "HEAD",
+          "--not",
+          "--remotes",
+          ...(await presentCommits(signal)),
+        ]);
         return { count: parseClosingCount(output(result)), upstream: false };
       }),
     ]);

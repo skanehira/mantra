@@ -45,6 +45,8 @@ import type { WorkMonitor } from "./work-monitor";
 import type { RecapSession } from "../recap/session";
 import type { ShownRead } from "../recap/shown-read";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
+import { mergeConversation, openMergeConfirm } from "./merge-approval";
+import { registerMergeCommand } from "./merge-command";
 import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
   ConversationStore,
@@ -239,7 +241,11 @@ export class ConversationSession {
   private heldDraftNotice: string | null = null;
   private readonly uploads = new Set<Promise<unknown>>();
   private readonly mainPrompts = new WeakMap<PromptSpec["close"], string[] | undefined>();
+  private readonly queueEditWatchers = new Set<() => void>();
   private viewConnection: symbol | null = null;
+  private autoOpenPending = false;
+  private eventsLoaded = false;
+  private emptyHintText: string | null = null;
   readonly id: string;
   readonly api: ConversationApi;
   private readonly actions: ConversationActions;
@@ -252,6 +258,7 @@ export class ConversationSession {
     remove(): void;
   };
   private readonly questionRemovers: (() => void)[] = [];
+  private merging = false;
   private answerPrompt:
     | { questionSeq: number; index: number; text: string; promptId: number }
     | undefined;
@@ -356,9 +363,11 @@ export class ConversationSession {
         this.restyle();
       }
     }
+    this.eventsLoaded = true;
     this.refreshTail();
     this.recap?.loaded(this.state.data!, this.events);
     (this.activeMonitor ?? this.monitor)?.loaded();
+    this.autoOpenPrompt();
     this.emit();
     return this.id;
   }
@@ -375,23 +384,29 @@ export class ConversationSession {
         : this.draft.receive(data.draft, readVersion);
     if (result.notice && this.queueEditing) this.heldDraftNotice = result.notice;
     else if (result.notice) this.controller.notify(result.notice);
-    const { prompt, promptId } = this.controller.snapshot();
-    if (prompt?.scope === this.id) {
+    const active = this.splitPrompt();
+    if (active?.prompt.scope === this.id) {
+      const { prompt, promptId, splitId } = active;
       const binding = prompt.draftBinding;
       if (
         (binding?.kind === "message" || binding?.kind === "finish") &&
         result.notice &&
         !result.replaced
       )
-        this.controller.syncPromptSource(previousDraft?.text ?? "", data.draft?.text ?? "", true);
+        this.controller.syncPromptSource(
+          previousDraft?.text ?? "",
+          data.draft?.text ?? "",
+          true,
+          splitId,
+        );
       if (binding?.kind === "queue" && this.queueEditing?.item.id === binding.itemId) {
         const item = data.queue.find((value) => value.id === binding.itemId);
-        if (item) this.syncQueueSource(this.queueEditing, item);
+        if (item) this.syncQueueSource(this.queueEditing, item, splitId);
       }
       const answer = this.answerPrompt;
       if (answer && answer.promptId === promptId && answer.questionSeq === this.question?.seq) {
         const text = this.answersForCurrentQuestion()[answer.index]?.text ?? "";
-        this.controller.syncPromptSource(answer.text, text);
+        this.controller.syncPromptSource(answer.text, text, false, splitId);
         answer.text = text;
       }
     }
@@ -442,7 +457,12 @@ export class ConversationSession {
   settleRefresh(current: () => boolean): Promise<void> {
     return this.store.settleRefresh(current);
   }
-  connect(monitor = this.monitor): () => void {
+  private mainSplitId?: string;
+  get splitId(): string | undefined {
+    return this.mainSplitId;
+  }
+  connect(monitor = this.monitor, splitId?: string): () => void {
+    this.mainSplitId = splitId ?? this.controller.snapshot().splitId;
     this.viewConnection = Symbol();
     let connecting = true;
     const conversation = this.state.data?.conversation;
@@ -458,9 +478,22 @@ export class ConversationSession {
       : this.controller.registerWindowPrompt(this.view, () =>
           this.state.data ? this.openablePrompt() : undefined,
         );
-    if (main) this.controller.options.prompt = () => this.openablePrompt();
+    const removeSplitPrompt = main
+      ? this.controller.registerSplitPrompt(this.mainSplitId, () => this.openablePrompt())
+      : undefined;
+    if (main) {
+      this.controller.options.prompt = () =>
+        this.mainSplitId === this.controller.splitWindows.focused
+          ? this.openablePrompt()
+          : undefined;
+      this.removers.push(this.controller.subscribe(() => this.syncEmptyHint()));
+      this.autoOpenPending = true;
+      this.autoOpenPrompt();
+    }
     this.activeMonitor = monitor;
-    const disconnectMonitor = main ? (monitor?.connect() ?? this.registerStop()) : undefined;
+    const disconnectMonitor = main
+      ? (monitor?.connect(this.mainSplitId) ?? this.registerStop(this.mainSplitId))
+      : undefined;
     if (!main) this.bindAction(conversationActions.stop, () => this.stopAgent());
     this.bindAction(
       {
@@ -475,6 +508,13 @@ export class ConversationSession {
     this.bindAction(conversationActions.settings, () => {
       if (this.state.data) openConversationSettings(this.store, this.controller);
     });
+    this.bindAction(
+      {
+        ...conversationActions.merge,
+        menuTarget: this.menuTarget(conversationActions.merge.name),
+      },
+      () => this.requestMerge(),
+    );
     this.bindAction(
       {
         ...conversationActions.sendQueue,
@@ -509,16 +549,27 @@ export class ConversationSession {
     });
     if (main) {
       this.removers.push(
-        this.controller.commands.register({
-          ...conversationCommands.images,
-          run: async (args) => {
-            if (args.join(" ") !== "clear") throw new Error("使い方: :images clear");
-            const prompt = this.controller.snapshot().prompt;
-            if (!prompt?.clearImages)
-              throw new Error("画像を貼れる入力欄を開いてから使ってください");
-            await prompt.clearImages();
-          },
+        registerMergeCommand({
+          controller: this.controller,
+          splitId: this.mainSplitId,
+          stage: () => this.state.data?.currentStage,
+          merge: () => this.requestMerge(),
         }),
+      );
+      this.removers.push(
+        this.controller.commands.register(
+          {
+            ...conversationCommands.images,
+            run: async (args) => {
+              if (args.join(" ") !== "clear") throw new Error("使い方: :images clear");
+              const prompt = this.controller.snapshot().prompt;
+              if (!prompt?.clearImages)
+                throw new Error("画像を貼れる入力欄を開いてから使ってください");
+              await prompt.clearImages();
+            },
+          },
+          this.mainSplitId,
+        ),
       );
     }
     this.installQuestionActions();
@@ -528,6 +579,7 @@ export class ConversationSession {
     return () => {
       hideCompletion();
       connecting = false;
+      this.autoOpenPending = false;
       this.viewConnection = null;
       this.syncPermissionActions();
       this.dismissRetiredAnswers(Infinity);
@@ -537,34 +589,66 @@ export class ConversationSession {
       disconnectMonitor?.();
       if (this.activeMonitor === monitor) this.activeMonitor = undefined;
       this.cancelSave?.();
+      const prompt = this.controller.snapshot().prompt;
+      const keptQueueEdit =
+        this.view === "stock-thread" &&
+        prompt?.scope === this.id &&
+        prompt?.draftBinding?.kind === "queue" &&
+        this.controller.right.current === null;
+      const ownsFocusedPrompt =
+        this.mainSplitId === undefined || this.mainSplitId === this.controller.splitWindows.focused;
       if (
-        this.ownsPrompt() ||
-        (main &&
-          this.controller.snapshot().prompt?.scope === undefined &&
-          this.controller.snapshot().prompt?.label !== "質問" &&
-          this.controller.snapshot().prompt?.verb !== "ストックする")
+        !keptQueueEdit &&
+        ownsFocusedPrompt &&
+        (this.ownsPrompt() ||
+          (main &&
+            prompt?.scope === undefined &&
+            prompt?.label !== "質問" &&
+            prompt?.verb !== "ストックする"))
       )
         this.controller.closePrompt();
       if (this.draft.dirty()) void this.saveDraft();
       if (main) this.controller.options.prompt = oldPrompt;
+      removeSplitPrompt?.();
+      if (main) this.mainSplitId = undefined;
       removePrompt?.();
-      this.removeRecordOpener?.();
-      this.removeRecordOpener = null;
-      this.removeUnfoldedLines?.();
-      this.removeUnfoldedLines = null;
+      this.detachBuffer();
       this.removers.splice(0).forEach((remove) => remove());
-      this.handle = null;
     };
   }
-  registerStop(): () => void {
-    const unbind = this.controller.actions.register({
-      ...timelineStopAction,
-      run: () => this.stopAgent(),
-    });
-    const unregister = this.controller.commands.register({
-      ...conversationCommands.stop,
-      run: () => this.controller.run("agent.stop"),
-    });
+  detachBuffer(): void {
+    this.handle = null;
+    this.removeRecordOpener?.();
+    this.removeRecordOpener = null;
+    this.removeUnfoldedLines?.();
+    this.removeUnfoldedLines = null;
+  }
+  queueEditPending(): boolean {
+    return (
+      this.queueEditing !== null || [...this.queueEdits].some((editing) => editing.work.size > 0)
+    );
+  }
+  onQueueEditChange(listener: () => void): () => void {
+    this.queueEditWatchers.add(listener);
+    return () => {
+      this.queueEditWatchers.delete(listener);
+    };
+  }
+  registerStop(splitId = this.mainSplitId): () => void {
+    const unbind = this.controller.actions.register(
+      {
+        ...timelineStopAction,
+        run: () => this.stopAgent(),
+      },
+      splitId,
+    );
+    const unregister = this.controller.commands.register(
+      {
+        ...conversationCommands.stop,
+        run: () => this.controller.run("agent.stop"),
+      },
+      splitId,
+    );
     return () => {
       unbind();
       unregister();
@@ -633,7 +717,10 @@ export class ConversationSession {
     confirm?: string,
   ): () => void {
     return this.view === "conversation"
-      ? this.controller.actions.register({ ...info, run, ...(confirm ? { confirm } : {}) })
+      ? this.controller.actions.register(
+          { ...info, run, ...(confirm ? { confirm } : {}) },
+          this.mainSplitId,
+        )
       : this.controller.registerActionInterceptor(info.name, {
           views: [this.view],
           menuTarget: info.menuTarget,
@@ -718,18 +805,62 @@ export class ConversationSession {
     );
   }
   hasQuestion = (): boolean => this.question !== null;
+  private emptyConversation(): boolean {
+    return (
+      !this.blocks.some((block) => block.lines.length > 0) &&
+      !this.question &&
+      !this.state.data?.queue.length
+    );
+  }
+  private conversationPromptOpen(): boolean {
+    const active = this.splitPrompt();
+    return active?.prompt.scope === this.id && active.prompt.draftBinding?.kind === "message";
+  }
   private emptyHint(): LineInfo {
     const open = firstKeys(this.controller.entries(), "normal", "prompt.open");
     return {
       kind: "note",
-      text: (open ? `${open} で` : "") + "指示を書いて送ると、AI が作業を始めます。",
+      text:
+        (open && !this.conversationPromptOpen() ? `${open} で` : "") +
+        "指示を書いて送ると、AI が作業を始めます。",
     };
   }
-  private updateKeyHints() {
-    if (!this.blocks.length && !this.question && !this.state.data?.queue.length) {
-      this.handle?.replace(this.head.length, this.head.length + 1, [this.emptyHint()]);
+  private syncEmptyHint(): void {
+    if (this.view !== "conversation") return;
+    if (!this.emptyConversation() || this.tailLines.reply?.length) {
+      this.emptyHintText = null;
       return;
     }
+    const hint = this.emptyHint();
+    if (this.emptyHintText === hint.text) return;
+    this.emptyHintText = hint.text;
+    this.handle?.replace(this.head.length, this.head.length + 1, [hint]);
+  }
+  private autoOpenPrompt(): void {
+    if (!this.autoOpenPending || this.view !== "conversation" || !this.eventsLoaded) return;
+    if (!this.state.data) return;
+    this.autoOpenPending = false;
+    const splitId = this.mainSplitId ?? this.controller.splitWindows.focused;
+    if (
+      this.state.data.conversation.kind !== "chat" ||
+      !this.emptyConversation() ||
+      this.controller.splitPromptsFor(splitId)
+    )
+      return;
+    const active =
+      splitId === this.controller.splitWindows.focused ? this.controller.snapshot().active : "main";
+    const origin = active === "tree" || active === "side" ? active : "main";
+    const spec = this.openablePrompt();
+    if (spec) this.controller.openPrompt(spec, origin, splitId);
+  }
+  private updateKeyHints() {
+    if (this.emptyConversation() && !this.tailLines.reply?.length) {
+      const hint = this.emptyHint();
+      this.emptyHintText = hint.text;
+      this.handle?.replace(this.head.length, this.head.length + 1, [hint]);
+      return;
+    }
+    this.emptyHintText = null;
     const changed = new Set<Block>();
     for (const block of this.blocks) {
       if (block.lines.some((line) => line.quoteCard?.part === "more") && this.state.data) {
@@ -764,12 +895,13 @@ export class ConversationSession {
     );
     this.restyle();
     const body: LineInfo[] =
-      this.view === "stock-thread" ||
-      this.blocks.length ||
-      this.question ||
-      this.state.data?.queue.length
+      this.view === "stock-thread" || !this.emptyConversation()
         ? this.blocks.flatMap((block) => block.shown)
         : [this.emptyHint()];
+    this.emptyHintText =
+      this.view === "conversation" && this.emptyConversation() && body[0]
+        ? String(body[0].text)
+        : null;
     handle.replaceAll([...this.head, ...body]);
     this.refreshTail();
     if (this.recap) this.recap.bound(handle);
@@ -825,7 +957,10 @@ export class ConversationSession {
     this.layout(0);
   }
   private append(event: Event, lines: LineInfo[], clearReply = false, source?: ResultSource): void {
-    if (this.blocks.length === 0) this.handle?.replaceAll(this.head);
+    if (this.blocks.length === 0 || (this.emptyHintText !== null && lines.length > 0)) {
+      this.handle?.replaceAll(this.head);
+      this.emptyHintText = null;
+    }
     const block: Block = {
       event,
       lines,
@@ -970,6 +1105,7 @@ export class ConversationSession {
     );
     this.syncRelatedLines();
     this.refreshTail();
+    if (retracted !== null) this.syncEmptyHint();
     this.emit();
   }
   private toolUseLines(
@@ -1035,7 +1171,10 @@ export class ConversationSession {
     this.store.appendReply(text);
   }
   private showReply(): void {
-    if (!this.blocks.length) this.handle?.replaceAll(this.head);
+    if (!this.blocks.length || this.emptyHintText !== null) {
+      this.handle?.replaceAll(this.head);
+      this.emptyHintText = null;
+    }
     this.refreshTail();
   }
   private installQuestionActions(): void {
@@ -1272,7 +1411,65 @@ export class ConversationSession {
         menuTarget: this.menuTarget(conversationActions.resume.name),
       });
     }
+    if (
+      data.conversation.kind === "chat" &&
+      data.conversation.closedAt === null &&
+      data.currentStage === "merge_approval"
+    )
+      queued.push({
+        kind: "menu",
+        text: "マージする",
+        action: conversationActions.merge.name,
+        menuTarget: this.menuTarget(conversationActions.merge.name),
+        main: true,
+      });
     this.setTail("queue", queued);
+  }
+  private async requestMerge(): Promise<void> {
+    const data = this.state.data;
+    if (!data || this.merging) return;
+    if (data.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    const title = data.conversation.title || "(題名なし)";
+    let defaultBranch: string;
+    try {
+      const project = await this.api.projectSettings(data.conversation.projectId);
+      defaultBranch = project.defaultBranch;
+    } catch (error) {
+      this.controller.notify(
+        error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
+        "error",
+      );
+      return;
+    }
+    const current = this.state.data;
+    if (!current || current.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    openMergeConfirm({
+      controller: this.controller,
+      title,
+      defaultBranch,
+      confirm: () => {
+        if (this.merging) return;
+        this.merging = true;
+        void mergeConversation({
+          api: this.api,
+          id: this.id,
+          title,
+          defaultBranch,
+          controller: this.controller,
+          refresh: async () => {
+            await this.refresh();
+          },
+        }).finally(() => {
+          this.merging = false;
+        });
+      },
+    });
   }
   private working(): boolean {
     return this.store.working();
@@ -1311,6 +1508,7 @@ export class ConversationSession {
         prevHint: older ? "前の指示へ" : undefined,
         next: (text) => this.moveQueueEdit(text, 1),
         draftBinding: { kind: "queue", itemId: editing.item.id },
+        closeWithRight: false,
         images: editing.content.images.length,
         pastedImages: this.pastedImages(editing.content.images),
       };
@@ -1326,6 +1524,7 @@ export class ConversationSession {
       prevHint: recall ? "届く前の指示を直す" : undefined,
       next: undefined,
       draftBinding: { kind: "message" },
+      closeWithRight: this.view === "stock-thread",
       images: this.draft.content().images.length,
       pastedImages: this.pastedImages(this.draft.content().images),
     };
@@ -1346,7 +1545,7 @@ export class ConversationSession {
       label: "",
       verb: "",
       ...this.promptChrome(stockIds),
-      target: `${this.view === "stock-thread" ? "スレッド" : "会話"}: ${this.state.data!.conversation.title}${stockIds === undefined ? "" : ` (ストックの指示 ${stockIds.length} 件と一緒に送る)`}`,
+      target: `${this.view === "stock-thread" ? "スレッド: " : ""}${this.state.data!.conversation.title || "(題名なし)"}${stockIds === undefined ? "" : ` (ストックの指示 ${stockIds.length} 件と一緒に送る)`}`,
       scope: this.id,
       initialText: content.text,
       removeImage: (id) => this.removeImage(id),
@@ -1410,6 +1609,7 @@ export class ConversationSession {
     this.controller.showPromptItem(
       { ...this.promptChrome(), unsent: undefined },
       this.queueEditing!.content.text,
+      this.promptSplitId(),
     );
     this.settleQueueEdits();
   }
@@ -1417,6 +1617,7 @@ export class ConversationSession {
     this.controller.showPromptItem(
       { ...this.promptChrome(), unsent: undefined },
       this.draft.content().text,
+      this.promptSplitId(),
     );
   }
   private editQueueContent(
@@ -1442,12 +1643,19 @@ export class ConversationSession {
           }),
     };
     if (editing.content.images !== previous.images && this.queueEditing === editing)
-      this.controller.patchPrompt({
-        images: editing.content.images.length,
-        pastedImages: this.pastedImages(editing.content.images),
-      });
+      this.controller.patchPrompt(
+        {
+          images: editing.content.images.length,
+          pastedImages: this.pastedImages(editing.content.images),
+        },
+        this.promptSplitId(),
+      );
   }
-  private syncQueueSource(editing: QueueEdit, item: QueueItem): void {
+  private syncQueueSource(
+    editing: QueueEdit,
+    item: QueueItem,
+    splitId = this.promptSplitId(),
+  ): void {
     const next = queueEdit(item);
     const base = editing.base;
     if (
@@ -1465,7 +1673,7 @@ export class ConversationSession {
     editing.item = item;
     editing.head = next.head;
     editing.tail = next.tail;
-    this.controller.syncPromptSource(base.text, next.content.text);
+    this.controller.syncPromptSource(base.text, next.content.text, false, splitId);
   }
   private syncQueueText(editing: QueueEdit, text: string): void {
     if (this.queueEditing === editing && text !== editing.content.text)
@@ -1538,6 +1746,7 @@ export class ConversationSession {
       if (!editing.judgeRequested) this.releaseQueueEdit(editing);
       else if (!this.queueOperation) this.judgeQueueEdit(editing);
     }
+    this.queueEditWatchers.forEach((listener) => listener());
   }
   private releaseQueueEdit(editing: QueueEdit): void {
     if (editing !== this.queueEditing && sameDraftContent(editing.content, editing.base))
@@ -1877,34 +2086,55 @@ export class ConversationSession {
   private ownsPrompt(): boolean {
     return this.controller.snapshot().prompt?.scope === this.id;
   }
+  private promptSplitId(): string {
+    return this.mainSplitId ?? this.controller.splitWindows.focused;
+  }
+  private splitPrompt(): { prompt: PromptSpec; promptId: number; splitId: string } | undefined {
+    const splitId = this.promptSplitId();
+    if (splitId === this.controller.splitWindows.focused) {
+      const { prompt, promptId } = this.controller.snapshot();
+      return prompt ? { prompt, promptId, splitId } : undefined;
+    }
+    const prompt = this.controller.splitWindows.state(splitId)?.prompt;
+    return prompt ? { prompt: prompt.spec, promptId: prompt.promptId, splitId } : undefined;
+  }
 
   private syncDraftPrompt({
     replaceText,
     clearUnsent,
   }: { replaceText?: boolean; clearUnsent?: boolean } = {}): void {
-    const prompt = this.controller.snapshot().prompt;
-    if (prompt?.scope !== this.id) return;
+    const active = this.splitPrompt();
+    if (active?.prompt.scope !== this.id) return;
+    const { prompt, splitId } = active;
     const main = this.mainPrompts.has(prompt.close);
     const chrome = main ? this.promptChrome(this.mainPrompts.get(prompt.close)) : {};
     const editing = this.queueEditing;
     if (editing) {
       const listed = this.state.data?.queue.some((item) => item.id === editing.item.id);
-      if (main && listed) this.controller.patchPrompt(chrome);
+      if (main && listed) this.controller.patchPrompt(chrome, splitId);
       return;
     }
     if (prompt.draftBinding?.kind === "finish") {
-      if (replaceText && this.controller.hasPromptShell()) this.controller.refreshFinishText();
+      if (
+        replaceText &&
+        splitId === this.controller.splitWindows.focused &&
+        this.controller.hasPromptShell()
+      )
+        this.controller.refreshFinishText();
       return;
     }
     if (prompt.draftBinding?.kind !== "message") return;
     const draft = this.draft.content();
-    if (replaceText) this.controller.replacePromptText(draft.text);
-    this.controller.patchPrompt({
-      images: draft.images.length,
-      ...(prompt.removeImage ? { pastedImages: this.pastedImages(draft.images) } : {}),
-      ...chrome,
-      ...(clearUnsent ? { unsent: undefined } : {}),
-    });
+    if (replaceText) this.controller.replacePromptText(draft.text, false, splitId);
+    this.controller.patchPrompt(
+      {
+        images: draft.images.length,
+        ...(prompt.removeImage ? { pastedImages: this.pastedImages(draft.images) } : {}),
+        ...chrome,
+        ...(clearUnsent ? { unsent: undefined } : {}),
+      },
+      splitId,
+    );
   }
 
   proposeFinish(
@@ -1921,6 +2151,7 @@ export class ConversationSession {
       verb: "ストックして終える",
       shell: { target: this.shellTarget(), max: 10000 },
       draftBinding: { kind: "finish", currentText: () => this.draft.content().text },
+      closeWithRight: true,
       scope: this.id,
       initialText: draft.text,
       allowEmpty: true,
@@ -2737,11 +2968,8 @@ export class ConversationSession {
     if (message.type === "changed" || message.type === "state") this.recap?.changed();
     this.store.receive(message);
   }
-  expectReplay(reconnected?: boolean): void {
-    this.store.expectReplay(reconnected);
-  }
-  settleReplay(): Promise<void> {
-    return this.store.settleReplay();
+  breakReply(reconnected?: boolean): void {
+    this.store.breakReply(reconnected);
   }
   connection(online: boolean): void {
     this.store.connection(online);

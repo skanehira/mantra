@@ -3,7 +3,7 @@ import { helpLines } from "../../buffer/help-lines";
 import { conversationActionHelp } from "./keymap";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { ChangeSet } from "@codemirror/state";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { ConversationMessage } from "../../../shared/conversation/api";
 import type { BufferHandle } from "../../buffer/Buffer";
 import { BufferController, type PromptSpec } from "../../buffer/controller";
@@ -55,6 +55,7 @@ function fixture(
   const events = [event(1)];
   const afters: number[] = [];
   const api: ConversationApi = {
+    merge: async () => ({ result: "merged", closedIssues: [], failedIssues: [] }),
     get: async () => structuredClone(data),
     events: async (_id, after) => {
       afters.push(after);
@@ -91,6 +92,7 @@ function fixture(
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
+    setStatus: async (_id, status) => ({ status }),
     send: async () => {
       data.draft = null;
       return { result: "delivered", queueItem: null };
@@ -6114,5 +6116,107 @@ describe("本文を送らないツールの結果", () => {
     await expect(target).resolves.toEqual({ seq: 2, seqLine: 0 });
     expect(calls).toEqual([2]);
     expect(f.shown().some((line) => line.includes("一行目"))).toBe(true);
+  });
+});
+
+describe("マージ承認の会話", () => {
+  it("工程がマージ承認のときだけ、会話の中にマージするボタンを出す", async () => {
+    const normal = fixture();
+    await normal.session.load();
+    expect(normal.lines().some((line) => line.kind === "menu" && line.text === "マージする")).toBe(
+      false,
+    );
+    const merge = fixture();
+    merge.data.currentStage = "merge_approval";
+    await merge.session.load();
+    expect(
+      merge.lines().find((line) => line.kind === "menu" && line.text === "マージする")?.action,
+    ).toBe("conversation.merge");
+  });
+
+  it("会話の中の「マージする」ボタンの行を開くと、確認のモーダルが出て y でマージする", async () => {
+    const f = fixture();
+    f.data.conversation.title = "注文 CSV を直す";
+    f.data.currentStage = "merge_approval";
+    const merge = vi.fn(async () => ({
+      result: "merged" as const,
+      closedIssues: [],
+      failedIssues: [],
+    }));
+    f.api.merge = merge;
+    await f.session.load();
+    const disconnect = f.session.connect();
+    const unregister = f.controller.registerWindow("main", {
+      focus() {},
+      lines: () => f.lines(),
+      position: () => {
+        const index = f
+          .lines()
+          .findIndex((line) => line.kind === "menu" && line.text === "マージする");
+        return { line: Math.max(0, index), column: 0, topLine: 0 };
+      },
+      place() {},
+      view: "conversation",
+      name: "会話",
+      posKey: "c1",
+      url: "/conversations/c1",
+      scrollCursor() {},
+    });
+    f.controller.focus("main");
+    f.controller.open();
+    for (let tick = 0; tick < 10 && f.controller.snapshot().modal === null; tick += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    const modal = f.controller.snapshot().modal;
+    expect(modal).not.toBeNull();
+    f.data.currentStage = "implement";
+    modal!.receiveKey({ key: "y", preventDefault() {} } as KeyboardEvent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(merge).toHaveBeenCalledWith("c1");
+    expect(f.controller.snapshot().notice).toEqual({
+      message: "注文 CSV を直す を main にマージしました",
+      kind: "info",
+    });
+    expect(f.controller.snapshot().modal).toBeNull();
+    unregister();
+    disconnect();
+  });
+
+  it(":merge は引数があると使い方を出し、マージ承認でないとエラーを出し、確認のモーダルで y を押すとマージする", async () => {
+    const f = fixture();
+    f.data.conversation.title = "注文 CSV を直す";
+    await f.session.load();
+    const disconnect = f.session.connect();
+    const merge = vi.fn(async () => ({
+      result: "merged" as const,
+      closedIssues: [],
+      failedIssues: [],
+    }));
+    f.api.merge = merge;
+
+    await f.controller.command("merge 引数");
+    expect(f.controller.snapshot().notice).toEqual({ message: "使い方: :merge", kind: "error" });
+    await f.controller.command("merge");
+    expect(f.controller.snapshot().notice).toEqual({
+      message: "この会話はマージ承認の工程ではありません。".replace("マージ", "マージ"),
+      kind: "error",
+    });
+    expect(merge).not.toHaveBeenCalled();
+
+    f.data.currentStage = "merge_approval";
+    await f.session.refresh();
+    await f.controller.command("merge");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const modal = f.controller.snapshot().modal;
+    expect(modal).not.toBeNull();
+    f.data.currentStage = "implement";
+    modal!.receiveKey({ key: "y", preventDefault() {} } as KeyboardEvent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(merge).toHaveBeenCalledWith("c1");
+    expect(f.controller.snapshot().notice).toEqual({
+      message: "注文 CSV を直す を main にマージしました",
+      kind: "info",
+    });
+    expect(f.controller.snapshot().modal).toBeNull();
+    disconnect();
   });
 });

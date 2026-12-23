@@ -220,7 +220,7 @@ async function openDetail(controller: BufferController, row: number) {
 }
 
 it("コマンドが無い会話では見出しに 0 件と出し、列名を省いて案内の 2 行を出す", async () => {
-  const { controller } = await mount([], { initial: [] });
+  const { controller } = await mount([], { initial: [baseEvents[0]] });
   await act(() => controller.run("command.list"));
   const list = within(screen.getByRole("region", { name: "コマンド: 決済" }));
   expect(list.getByRole("heading").textContent).toBe("コマンド0件決済");

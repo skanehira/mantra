@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
-import { conversationStarter } from "./start-conversation";
+import { conversationFrame, conversationStarter } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -97,9 +97,12 @@ test("（US-027）設定でプレフィックスと会話のキーを変更し�
   await expect(starter.dialog).toBeFocused();
   await page.keyboard.press("l");
   await page.keyboard.press("Enter");
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+  const conversation = conversationFrame(page);
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await capture(page, "プロジェクトのディレクトリで会話を開始");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
   await command("set");
   await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
   await page.keyboard.press("h");

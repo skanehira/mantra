@@ -51,10 +51,13 @@ export type PullRequestSectionContext = {
     | "design_review"
     | "implement"
     | "impl_review"
+    | "merge_approval"
     | "done"
+    | "pending"
     | "design_completed"
     | "pr"
     | "merged";
+  manual: boolean;
   farthest:
     | "unreadable"
     | "confirming"
@@ -78,7 +81,9 @@ export function refineSectionWithPullRequest(
 ): RowPlacement | null {
   if (placement === null || placement.section !== "instruction") return placement;
   if (placement.reason !== "turn_ended" && placement.reason !== "stopped_by_user") return placement;
+  if (context.manual) return null;
   if (context.stage === "done" || context.stage === "design_completed") return null;
+  if (context.stage === "merge_approval") return null;
   if (context.stage !== "pr") return placement;
   if (context.farthest !== null && prWaitingStages.has(context.farthest))
     return { section: "working", reason: "pr_waiting" };

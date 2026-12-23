@@ -5,11 +5,24 @@ import {
   type ReportedConversationStage,
 } from "../../../../shared/activity/stage";
 import { farthestPullRequest } from "../../../../shared/pull-request/pr-stage";
-import type { GhPullRequests, PullRequestStore, StoredPullRequestRow } from "../domain/ports";
+import type {
+  GhPullRequests,
+  MergeApprovalWriter,
+  PullRequestStore,
+  StoredPullRequestRow,
+} from "../domain/ports";
+
+export type StageApprovalInput = {
+  worktreeId: string;
+  branch: string;
+  commit: string;
+  issues: number[];
+};
 
 export type WatchPullRequestsDependencies = {
   store: PullRequestStore;
   gh: GhPullRequests;
+  mergeApprovals?: MergeApprovalWriter;
   now(): number;
   changed(conversationId: string): void;
   log(message: string, error?: unknown): void;
@@ -24,6 +37,7 @@ export type WatchPullRequests = {
     conversationId: string;
     stage: ReportedConversationStage;
     inputAfterSeq?: number;
+    approval?: StageApprovalInput;
   }): StageReportResult;
   developerInputRecorded(conversationId: string): boolean;
   turnEnded(conversationId: string): Promise<void>;
@@ -228,7 +242,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       changedAfterWrite(conversationId, before, url, true);
       void readOne(conversationId, url);
     },
-    reportConversationStage({ conversationId, stage, inputAfterSeq }) {
+    reportConversationStage({ conversationId, stage, inputAfterSeq, approval }) {
       return store.transaction((): StageReportResult => {
         const conversation = store.conversation(conversationId);
         if (!conversation) return "unchanged";
@@ -239,12 +253,23 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
             stage: conversation.stage,
             closedAt: conversation.closedAt,
             stageChangedAt: conversation.stageChangedAt,
+            stageManual: conversation.stageManual,
           },
           reported: stage,
           pullRequests: store.pullRequests(conversationId),
         });
-        if (!shouldWrite) return "unchanged";
         const at = now();
+        if (stage === "merge_approval" && approval)
+          deps.mergeApprovals?.saveApproval({
+            conversationId,
+            worktreeId: approval.worktreeId,
+            branch: approval.branch,
+            commit: approval.commit,
+            issues: approval.issues,
+            createdAt: at,
+          });
+        else if (stage !== "merge_approval") deps.mergeApprovals?.deleteUnmerged(conversationId);
+        if (!shouldWrite) return "unchanged";
         store.saveConversationStage(conversationId, stage, at);
         recordStageIfChanged(conversationId, "report", at);
         return "recorded";
@@ -253,7 +278,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
     developerInputRecorded(conversationId) {
       return store.transaction(() => {
         const at = now();
-        if (!store.revertDoneStage(conversationId, at)) return false;
+        if (!store.revertFinishedStage(conversationId, at)) return false;
         recordStageIfChanged(conversationId, "input", at);
         return true;
       });

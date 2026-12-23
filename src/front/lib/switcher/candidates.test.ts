@@ -136,3 +136,14 @@ it.each([
   const candidate = buildCandidates(response).find((c) => c.key === key)!;
   expect(planOpen(candidate, shown, current)).toEqual(expected);
 });
+
+it("表示中の候補が別の分割ウィンドウにあるときはその分割ウィンドウへフォーカスを移す計画を返し、操作中の分割ウィンドウにあるときは閉じるだけにする", () => {
+  const candidate = buildCandidates(response).find((c) => c.key === "conversation:c-a")!;
+  expect({
+    other: planOpen(candidate, "w", true, "w2", "w1"),
+    same: planOpen(candidate, "w", true, "w1", "w1"),
+  }).toEqual({
+    other: { kind: "focus", splitId: "w2" },
+    same: { kind: "stay" },
+  });
+});

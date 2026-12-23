@@ -260,7 +260,7 @@ it.each(["manual", "send", "interrupt", "automatic"])(
     }).toEqual({
       messages: [
         { text: "作業開始", images: [], uuid: "uuid-1" },
-        { text, images: received(images) },
+        { text, images: received(images), uuid: expect.any(String) },
       ],
       queue: [],
       payload: {
@@ -322,6 +322,7 @@ it.each(["manual", "send", "interrupt"])(
         {
           text: mode === "manual" ? "預かった指示" : "預かった指示\n\n追加",
           images: received([fixtures[0]!, fixtures[0]!]),
+          uuid: expect.any(String),
         },
       ],
       queue: [],
@@ -415,6 +416,7 @@ it.each([false, true])(
         {
           text: "預かった指示",
           images: received(alsoMissing ? [fixtures[0]!, fixtures[0]!] : [fixtures[0]!]),
+          uuid: expect.any(String),
         },
       ],
       queue: [],
@@ -444,7 +446,11 @@ it.each([false, true])(
       queue: f.runner.runtime.store.queue(f.id),
       notices: f.notices,
     }).toEqual({
-      message: { text: "預かった指示", images: received(allMissing ? [] : [fixtures[0]!]) },
+      message: {
+        text: "預かった指示",
+        images: received(allMissing ? [] : [fixtures[0]!]),
+        uuid: expect.any(String),
+      },
       images: imageReferences(f.id, allMissing ? [] : [fixtures[0]!]),
       queue: [],
       notices: [
@@ -492,7 +498,7 @@ it("利用枠後の自動再開は、知らせを送らずに作業中に戻る"
   }).toEqual({
     messages: [
       { text: "作業開始", images: [], uuid: "uuid-1" },
-      { text: "中断したところから続けてください。", images: [] },
+      { text: "中断したところから続けてください。", images: [], uuid: expect.any(String) },
     ],
     notices: [],
     state: "working",

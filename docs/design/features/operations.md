@@ -64,6 +64,7 @@
 - Mac Studio が Tailscale につながっている
 - Node.js、`git`、`gh` が入っている。Claude Code の「デフォルト」と Codex は、この Mac で使うエージェントにログインしておく。Codex CLI はアプリの依存に入るので、別に入れなくてよい
 - Ollama Cloud を使う場合は、起動前にランナーの環境変数 `OLLAMA_API_KEY` にキーを設定する。キーを替えたらランナーを起動し直す。認証の手順は `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う
+- Fireworks を使う場合は、起動前にランナーの環境変数 `FIREWORKS_API_KEY` にキーを設定する。キーを替えたらランナーを起動し直す。認証の手順は `features/agent.md`「Claude Code から Fireworks に接続する」に従う
 
 起動の手順:
 
@@ -88,7 +89,7 @@ PORT=4580 vp run prod
 
 ランナーは、AI を起動するたびに子プロセスの環境変数を用意する。`NODE_ENV`、`PORT`、PATH にあるアプリの `node_modules/.bin` を外す。PATH のほかのディレクトリは、順を変えずに渡す。
 
-`OLLAMA_API_KEY` は子プロセスの共通の環境変数から外す。Ollama Cloud で Claude Code を動かすときだけ、専用の環境変数をその実行に渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。ランナー自身の環境変数や端末の設定を書き換えない。並行する別の会話や、次に起動する AI に接続先や認証情報を引き継がせないためである。
+`OLLAMA_API_KEY` と `FIREWORKS_API_KEY` は子プロセスの共通の環境変数から外す。Ollama Cloud か Fireworks で Claude Code を動かすときだけ、専用の環境変数をその実行に渡す。渡す値は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。ランナー自身の環境変数や端末の設定を書き換えない。並行する別の会話や、次に起動する AI に接続先や認証情報を引き継がせないためである。
 
 決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す
 理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`MANTRA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
@@ -107,6 +108,7 @@ PORT=4580 vp run prod
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決 (ランナーが子プロセスに渡す)、実装スキルの候補の置き場所 (画面のサーバー) | なし |
 | `CODEX_HOME` | Codex の設定のディレクトリのパス | `~/.codex` | Codex の実行 (子プロセスが読む)、実装スキルの候補の置き場所 (画面のサーバー) | なし |
 | `OLLAMA_API_KEY` | Ollama Cloud の API キー | 無し | ランナー | なし。未設定または空なら Ollama Cloud の実行だけを断る |
+| `FIREWORKS_API_KEY` | Fireworks の API キー | 無し | ランナー | なし。未設定または空なら Fireworks の実行だけを断る |
 | `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
 | `MANTRA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
 | `MANTRA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`MANTRA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`MANTRA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
@@ -120,7 +122,7 @@ PORT=4580 vp run prod
 
 - 起動を失敗させるときは、理由をログに出して終わる。`vp run prod` は、もう一方のプロセスも止めて終わる (「起動」)
 - 偽物の台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」と「`gh` の偽物」が持つ
-- 起動時の環境変数の読み取りと検査は、両方のプロセスで `src/shared/env.ts` を使う。ディレクトリの置き場所は、作成時に `src/shared/db/startup.ts` で確かめる。Ollama Cloud のキーはランナーだけが使い、画面のサーバーには利用可否だけを返す
+- 起動時の環境変数の読み取りと検査は、両方のプロセスで `src/shared/env.ts` を使う。ディレクトリの置き場所は、作成時に `src/shared/db/startup.ts` で確かめる。Ollama Cloud と Fireworks のキーはランナーだけが使い、画面のサーバーには利用可否だけを返す
 - テストと E2E では、このほかに `MANTRA_E2E_HOME`・`MANTRA_E2E_CREATED_HOME`・`MANTRA_E2E_PROMPT_SHELL` と、中継の `MANTRA_TIMELINE_SOCKET`・`MANTRA_TIMELINE_TOKEN` を使う
 
 ### データの置き場所
@@ -572,7 +574,7 @@ BR-072 は、次の作りで満たす。
 | 起動のときに `settings` の `vapid_key` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
 | 画面のサーバーの入口で、復元の依頼の実物を渡し、起動のときに VAPID の鍵を用意する。ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
 | ランナーの入口で、ログのファイルの整理を外す | インフラ | `src/runner/main.ts` | 足す |
-| AI ごとに渡す環境変数を組み立てる (「起動」)。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| AI ごとに渡す環境変数を組み立てる (「起動」)。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud と Fireworks のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替える | ビルド | `vite.config.ts` | 足す |
 | 接続範囲と `/api/me` | TCP の入り口と API ハンドラ | `src/server/network-access.ts`、`src/server/modules/settings/adapter/server-state.ts` | 足す |
 | `db.lock` の取り方、ロックの中での SQL のマイグレーション、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |

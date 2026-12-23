@@ -74,8 +74,10 @@ export function createMessageRepository({
         timelineComments,
         timelineAnchors,
         deliveryContext,
+        origin,
         ...item
       } = row;
+      if (origin === "child_merged") return null;
       return {
         ...item,
         ...(deliveryContext === null ? {} : { deliveryContext }),

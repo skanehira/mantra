@@ -47,7 +47,7 @@ export function conversationStatus(
 }
 
 export function lifecycleLine(row: SearchResult, project: string, now: number): LineInfo {
-  const rowTitle = (row.kind === "chat" ? "会話: " : "スレッド: ") + row.title;
+  const rowTitle = (row.kind === "thread" ? "スレッド: " : "") + row.title;
   const status = conversationStatus(row, row.kind);
   const cols = [
     singleLine(rowTitle),

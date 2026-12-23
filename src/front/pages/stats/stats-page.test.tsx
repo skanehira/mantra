@@ -40,6 +40,7 @@ function response(rows: StatsRow[], extra: Partial<StatsResponse> = {}): StatsRe
     group: "category",
     from: 0,
     to: 1,
+    aggregatedAt: null,
     total: {
       count: rows.reduce((sum, value) => sum + value.count, 0),
       durationMs: rows.reduce((sum, value) => sum + value.durationMs, 0),
@@ -74,10 +75,12 @@ async function open(
   options: {
     place?: Parameters<typeof createStatsScreens>[0]["place"];
     before?: (controller: BufferController) => void;
+    aggregate?: StatsApi["aggregate"];
   } = {},
 ) {
   const api = {
     stats: vi.fn(serve),
+    aggregate: vi.fn<StatsApi["aggregate"]>(options.aggregate ?? (async () => {})),
     workspaces: vi.fn<StatsApi["workspaces"]>(async () => [
       { id: w1, name: "仕事", projects: [{ id: "p1", name: "在庫" }] },
       { id: w2, name: "個人開発", projects: [{ id: "p2", name: "家計簿" }] },
@@ -162,6 +165,103 @@ describe("統計の画面", () => {
     expect(view.api.stats.mock.calls).toEqual([
       [{ group: "category", days: 30, workspaces: null, project: null }],
       [{ group: "category", days: 30, workspaces: null, project: null }],
+    ]);
+  });
+
+  it("最後に集計した日時があるときは題名の行に「最終集計: MM/DD HH:mm」を出し、まだ集計していなければ「まだ集計していません」を出し、「今すぐ集計」のボタンに R の札を添える", async () => {
+    const at = new Date(2026, 11, 21, 9, 5).getTime();
+    const first = await open(async () => response([review], { aggregatedAt: at }));
+    await screen.findByText("「レビュー」の内訳");
+    expect({
+      at: screen.getByText("最終集計: 12/21 09:05").textContent,
+      button: screen.getByRole("button", { name: "今すぐ集計" }).textContent,
+    }).toEqual({ at: "最終集計: 12/21 09:05", button: "今すぐ集計R" });
+    first.shown.unmount();
+    await open(async () => response([review], { aggregatedAt: null }));
+    await screen.findByText("「レビュー」の内訳");
+    expect(screen.getByText("まだ集計していません").textContent).toBe("まだ集計していません");
+  });
+
+  it("応答が届く前は題名の行に「最終集計: —」を出す", async () => {
+    let answer: (data: StatsResponse) => void = () => {};
+    await open(() => new Promise<StatsResponse>((resolve) => (answer = resolve)));
+    expect(screen.getByText("最終集計: —").textContent).toBe("最終集計: —");
+    await act(async () => answer(response([review], { aggregatedAt: 1000 })));
+    await screen.findByText("「レビュー」の内訳");
+  });
+
+  it.each([
+    { name: "「今すぐ集計」のボタン", trigger: "button" as const },
+    { name: "R キー", trigger: "key" as const },
+  ])(
+    "$name を押すと集計中の表示になり、集計が終わると統計を読み直して新しい結果を出す",
+    async ({ trigger }) => {
+      let finishAggregate = () => {};
+      let statsCalls = 0;
+      const view = await open(
+        async () => (statsCalls++ === 0 ? response([review]) : response([test])),
+        "/stats?group=category&days=30",
+        {
+          aggregate: () =>
+            new Promise<void>((resolve) => {
+              finishAggregate = resolve;
+            }),
+        },
+      );
+      await screen.findByText("「レビュー」の内訳");
+      act(() => {
+        if (trigger === "button")
+          fireEvent.click(screen.getByRole("button", { name: "今すぐ集計" }));
+        else keys("R");
+      });
+      expect({
+        aggregateCalls: view.api.aggregate.mock.calls.length,
+        aggregating: screen.getByText("集計しています…").tagName,
+        kept: screen.getByText("「レビュー」の内訳") !== null,
+      }).toEqual({ aggregateCalls: 1, aggregating: "SPAN", kept: true });
+      await act(async () => finishAggregate());
+      await screen.findByText("「テスト」の内訳");
+      expect({
+        statsCalls: view.api.stats.mock.calls,
+        aggregatingGone: screen.queryByText("集計しています…"),
+      }).toEqual({
+        statsCalls: [
+          [{ group: "category", days: 30, workspaces: null, project: null }],
+          [{ group: "category", days: 30, workspaces: null, project: null }],
+        ],
+        aggregatingGone: null,
+      });
+    },
+  );
+
+  it("「今すぐ集計」の要求に失敗すると「統計を読み込めませんでした。r で読み直します。」を出し、前の中身を消す", async () => {
+    const view = await open(async () => response([review]), "/stats", {
+      aggregate: async () => {
+        throw new Error("失敗");
+      },
+    });
+    await screen.findByText("「レビュー」の内訳");
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "今すぐ集計" }));
+    });
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "統計を読み込めませんでした。r で読み直します。",
+    );
+    expect({
+      kept: screen.queryByText("「レビュー」の内訳"),
+      aggregateCalls: view.api.aggregate.mock.calls.length,
+    }).toEqual({ kept: null, aggregateCalls: 1 });
+  });
+
+  it("r を押すと同じ条件で統計を読み直し、新しい結果を出す", async () => {
+    let calls = 0;
+    const view = await open(async () => (calls++ === 0 ? response([review]) : response([test])));
+    await screen.findByText("「レビュー」の内訳");
+    keys("r");
+    await screen.findByText("「テスト」の内訳");
+    expect(view.api.stats.mock.calls).toEqual([
+      [{ group: "category", days: 7, workspaces: null, project: null }],
+      [{ group: "category", days: 7, workspaces: null, project: null }],
     ]);
   });
 
@@ -338,7 +438,7 @@ describe("統計の画面", () => {
       jumps: view.controller.positions.jumps(),
     }).toEqual({
       opened: [["/conversations/c1?seq=9"]],
-      jumps: [{ url: "/stats", window: "main", line: 0 }],
+      jumps: [{ url: "/stats", window: "main", line: 0, splitId: "w1" }],
     });
   });
 
@@ -401,7 +501,7 @@ describe("統計の画面", () => {
     expect((await within(page).findByRole("status")).textContent).toBe(text);
   });
 
-  it("統計を開いたまま開き直すと、出している中身を残したまま、要約の 1 行目の右に「集計しています…」を出して同じ条件で求め直す", async () => {
+  it("統計を開いたまま開き直すと、出している中身を残したまま、要約の 1 行目の右に「読み込んでいます…」を出して同じ条件で求め直す", async () => {
     let answer: (data: StatsResponse) => void = () => {};
     let calls = 0;
     const view = await open(
@@ -413,7 +513,7 @@ describe("統計の画面", () => {
     );
     await screen.findByText("「レビュー」の内訳");
     act(() => view.screens.open());
-    const loading = screen.getByText("集計しています…");
+    const loading = screen.getByText("読み込んでいます…");
     expect({
       calls: view.api.stats.mock.calls,
       kept: screen.getByText("「レビュー」の内訳") !== null,
@@ -863,6 +963,23 @@ describe("統計の画面", () => {
     },
   );
 
+  it("Space のあとにマウスで今すぐ集計のボタンを押すと、待っているキー列と候補を捨てて集計する", async () => {
+    const view = await open(async () => response([review]));
+    await screen.findByText("「レビュー」の内訳");
+    keys("<Space>");
+    expect(screen.getByLabelText("続けて押せるキー")).toBeTruthy();
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "今すぐ集計" }));
+    });
+    expect({
+      prefix: view.controller.snapshot().prefix,
+      candidates: screen.queryByLabelText("続けて押せるキー"),
+    }).toEqual({ prefix: "", candidates: null });
+    await waitFor(() => expect(view.api.aggregate).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText("読み込んでいます…")).toBeNull());
+  });
+
   it("Space のあとにマウスで選択肢を押すと、待っているキー列と候補を捨てる", async () => {
     const view = await open(async () => response([review]));
     await screen.findByText("「レビュー」の内訳");
@@ -924,4 +1041,94 @@ describe("統計の画面", () => {
       });
     },
   );
+});
+
+it("統計の条件を変えたあと別の分割へ移って戻っても、分割に保存した URL のクエリが保たれる", async () => {
+  const view = await open(async () => response([review]));
+  await screen.findByText("「レビュー」の内訳");
+  keys("K", "l", "<C-a>");
+  await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));
+  const first = view.controller.splitWindows.focused;
+  await act(async () => {
+    await view.controller.openInNewSplit("horizontal", "/conversations/c1", "none");
+  });
+  const second = view.controller.splitWindows.ids()[1];
+  act(() => {
+    view.controller.focusSplit(first);
+  });
+  const moved = {
+    url: view.controller.options.url,
+    saved: view.controller.splitWindows.state(first)?.url,
+  };
+  act(() => {
+    view.controller.focusSplit(second);
+  });
+  act(() => {
+    view.controller.closeSplitWindow();
+  });
+  const closed = view.controller.options.url;
+  const reloaded = new BufferController({
+    url: "/stats?group=category&days=30",
+    positions: view.controller.positions,
+  });
+  expect({
+    moved,
+    closed,
+    reloaded: reloaded.options.url,
+    reloadedSaved: reloaded.splitWindows.state(first)?.url,
+  }).toEqual({
+    moved: { url: "/stats?group=category&days=30", saved: "/stats?group=category&days=30" },
+    closed: "/stats?group=category&days=30",
+    reloaded: "/stats?group=category&days=30",
+    reloadedSaved: "/stats?group=category&days=30",
+  });
+});
+
+it("背景の分割ウィンドウの統計は、行を選ぶとその分割ウィンドウへフォーカスが移り、背景の store 更新ではフォーカスを奪わない", async () => {
+  let answer: ((data: StatsResponse) => void) | undefined;
+  const api = {
+    stats: vi.fn(() => new Promise<StatsResponse>((resolve) => (answer = resolve))),
+    aggregate: vi.fn<StatsApi["aggregate"]>(async () => {}),
+    workspaces: vi.fn<StatsApi["workspaces"]>(async () => [
+      { id: w1, name: "仕事", projects: [{ id: "p1", name: "在庫" }] },
+    ]),
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  const screens = createStatsScreens({
+    controller,
+    api,
+    place: { remembered: () => null, remember: () => {} },
+  });
+  await controller.openInNewSplit("horizontal", "/stats", "none");
+  const statsScreen = await screens.load(undefined);
+  controller.focusSplit("w1");
+  const rendered = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (id === "w2" ? statsScreen.content : <div data-other="">別の画面</div>)}
+    />,
+  );
+  try {
+    await act(async () => {
+      answer?.(response([review]));
+    });
+    await screen.findByText("「レビュー」の内訳");
+    const background = {
+      focused: controller.snapshot().splitId,
+      active: document.activeElement,
+    };
+    const row = document.querySelector<HTMLButtonElement>('[data-stats-row="review"]')!;
+    act(() => row.focus());
+    await waitFor(() => expect(controller.snapshot().splitId).toBe("w2"));
+    expect({
+      background,
+      moved: { split: controller.snapshot().splitId, active: controller.snapshot().active },
+    }).toEqual({
+      background: { focused: "w1", active: document.body },
+      moved: { split: "w2", active: "main" },
+    });
+  } finally {
+    rendered.unmount();
+  }
 });

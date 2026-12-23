@@ -183,6 +183,27 @@ export function replayTaskSpans(journal: readonly TimelineEntry[]): TaskSpan[] {
   });
 }
 
+export function sumLeafTaskDurations(
+  spans: readonly TaskSpan[],
+  completedAt: number,
+): number | null {
+  let total = 0;
+  let known = false;
+  for (const span of spans) {
+    if (!span.leaf || span.started === null || span.status === "pending") continue;
+    let end: number;
+    if (span.status === "completed") {
+      if (span.completed === null) continue;
+      end = Math.min(span.completed.at, completedAt);
+    } else {
+      end = completedAt;
+    }
+    known = true;
+    total += Math.max(0, end - span.started.at);
+  }
+  return known ? total : null;
+}
+
 export function replayTimeline(data: {
   journal: readonly TimelineEntry[];
   reports?: Timeline["reports"];

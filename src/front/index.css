@@ -24,6 +24,8 @@
   --color-surface: #ffffff;
   --color-raised: #eceef2;
   --color-line: #e1e4ea;
+  --color-cursor-line: #e4e8fa;
+  --color-cursor-line-band: #d8ddf5;
   --color-ink: #1a1d24;
   --color-muted: #646c7c;
   --color-accent: #4753d6;

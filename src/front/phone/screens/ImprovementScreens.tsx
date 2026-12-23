@@ -53,11 +53,14 @@ export function ImprovementsRow({
   return (
     <button
       type="button"
-      className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-surface px-4 text-left text-[15px]"
+      className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
       onClick={() => navigation.open("/improvements")}
     >
-      <span className="font-bold">改善案 {count} 件</span>
-      <span className="text-[13px] text-muted">レビューを待っています</span>
+      <span className="flex-1 font-bold">改善案 {count} 件</span>
+      <span className="shrink-0 text-[13px] text-muted">レビューを待っています</span>
+      <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+        ›
+      </span>
     </button>
   );
 }

@@ -136,6 +136,7 @@ export const agentScriptSchema = z.object({
     })
     .optional(),
   ollama_available: z.boolean().default(true),
+  fireworks_available: z.boolean().default(true),
   models_failed: z.boolean().default(false),
   subagent_history: z
     .array(

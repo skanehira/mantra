@@ -369,6 +369,209 @@ describe("画面の記憶", () => {
   });
 });
 
+describe("分割ウィンドウの記憶と履歴", () => {
+  it("フォーカスを移すとアドレスバーの URL と履歴の状態を replaceState で替え、履歴を増やさない", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const [first, second] = app.controller.splitWindows.ids();
+    const length = window.history.length;
+    expect({
+      url: window.location.pathname,
+      state: window.history.state,
+      split: app.controller.snapshot().splitId,
+    }).toEqual({
+      url: "/conversations/c2",
+      state: { mantraDepth: 1, splitId: second },
+      split: second,
+    });
+    app.controller.focusSplit(first);
+    expect({
+      url: window.location.pathname,
+      state: window.history.state,
+      split: app.controller.snapshot().splitId,
+      length: window.history.length,
+    }).toEqual({
+      url: "/conversations/c1",
+      state: { mantraDepth: 1, splitId: first },
+      split: first,
+      length,
+    });
+    app.close();
+  });
+
+  it("再読み込みすると分割の構成とフォーカスを戻し、URL の画面の分割ウィンドウを操作中にする", async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/conversations/c1");
+    const app = createBrowserController(window, vi.fn());
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const [first, second] = app.controller.splitWindows.ids();
+    app.controller.focusSplit(first);
+    window.dispatchEvent(new Event("pagehide"));
+    app.dispose();
+    const reloaded = createBrowserController(window, vi.fn());
+    expect({
+      ids: reloaded.controller.splitWindows.ids(),
+      focused: reloaded.controller.snapshot().splitId,
+      urls: reloaded.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname,
+    }).toEqual({
+      ids: [first, second],
+      focused: first,
+      urls: ["/conversations/c1", "/conversations/c2"],
+      url: "/conversations/c1",
+    });
+    reloaded.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  });
+
+  it("再読み込みで URL の画面が保存したどの分割ウィンドウにも無ければ、分割の構成を戻さず 1 つだけで開く", async () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/conversations/c1");
+    const app = createBrowserController(window, vi.fn());
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    window.dispatchEvent(new Event("pagehide"));
+    app.dispose();
+    window.history.replaceState(null, "", "/conversations/other");
+    const reloaded = createBrowserController(window, vi.fn());
+    expect({
+      ids: reloaded.controller.splitWindows.ids(),
+      urls: reloaded.controller.splitWindows.splits().map((split) => split.url),
+    }).toEqual({
+      ids: [reloaded.controller.splitWindows.focused],
+      urls: ["/conversations/other"],
+    });
+    reloaded.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  });
+
+  it("戻る・進むでは URL の画面がどの分割ウィンドウかにあるならそこへ移し、無ければ記録した分割ウィンドウの画面を URL に替える", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const [first, second] = app.controller.splitWindows.ids();
+    await app.controller.navigate("/conversations/c3");
+    window.history.replaceState({ mantraDepth: 0, splitId: second }, "", "/conversations/c1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+    }).toEqual({
+      focused: first,
+      urls: ["/conversations/c1", "/conversations/c3"],
+    });
+    window.history.replaceState({ mantraDepth: 0, splitId: second }, "", "/conversations/new");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+    }).toEqual({
+      focused: second,
+      urls: ["/conversations/c1", "/conversations/new"],
+    });
+    window.history.replaceState({ mantraDepth: 0, splitId: "w-gone" }, "", "/conversations/other");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+    }).toEqual({
+      focused: second,
+      urls: ["/conversations/c1", "/conversations/other"],
+    });
+    app.close();
+  });
+
+  it("画面を開こうとしたとき同じ画面が別の分割ウィンドウにあれば、その分割ウィンドウへフォーカスを移し、要求された URL を開く", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const [first, second] = app.controller.splitWindows.ids();
+    await app.controller.navigate("/conversations/c1?seq=5");
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname + window.location.search,
+      state: window.history.state,
+    }).toEqual({
+      focused: first,
+      urls: ["/conversations/c1?seq=5", "/conversations/c2"],
+      url: "/conversations/c1?seq=5",
+      state: { mantraDepth: 2, splitId: first },
+    });
+    expect(second).not.toBe(first);
+    app.close();
+  });
+
+  it("操作中の分割に同じ URL を開いても、履歴を積まず、画面を作り直さない", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const depth = window.history.state.mantraDepth;
+    const openings = {
+      w1: app.controller.splitOpening("w1"),
+      w2: app.controller.splitOpening("w2"),
+    };
+    await app.controller.navigate("/conversations/c2");
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname,
+      state: window.history.state,
+      depth: window.history.state.mantraDepth,
+      push: push.mock.calls.length,
+      replace: replace.mock.calls.length,
+      openings: {
+        w1: app.controller.splitOpening("w1"),
+        w2: app.controller.splitOpening("w2"),
+      },
+    }).toEqual({
+      focused: "w2",
+      urls: ["/conversations/c1", "/conversations/c2"],
+      url: "/conversations/c2",
+      state: { mantraDepth: depth, splitId: "w2" },
+      depth,
+      push: 0,
+      replace: 0,
+      openings,
+    });
+    app.close();
+  });
+
+  it("同じ画面が別の分割ウィンドウにあって URL も同じなら、フォーカスだけを移し、履歴を積まず、画面を作り直さない", async () => {
+    const app = boot("/conversations/c1");
+    await app.controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const depth = window.history.state.mantraDepth;
+    const openings = {
+      w1: app.controller.splitOpening("w1"),
+      w2: app.controller.splitOpening("w2"),
+    };
+    await app.controller.navigate("/conversations/c1");
+    expect({
+      focused: app.controller.snapshot().splitId,
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      url: window.location.pathname,
+      state: window.history.state,
+      push: push.mock.calls.length,
+      replace: replace.mock.calls.length,
+      openings: {
+        w1: app.controller.splitOpening("w1"),
+        w2: app.controller.splitOpening("w2"),
+      },
+    }).toEqual({
+      focused: "w1",
+      urls: ["/conversations/c1", "/conversations/c2"],
+      url: "/conversations/c1",
+      state: { mantraDepth: depth, splitId: "w1" },
+      push: 0,
+      replace: 1,
+      openings,
+    });
+    app.close();
+  });
+});
+
 describe("ブラウザのタブ", () => {
   it("通知の URL を開き、画面の移動と戻る操作をそのタブの履歴につなぐ", () => {
     window.history.replaceState(null, "", "/conversations/c1?thread=t1");
@@ -546,9 +749,18 @@ it.each([
     const back = current.controller.options.back?.();
     await popped;
     expect([opened, back, navigate.mock.calls.at(-1)?.slice(0, 1), open.mock.calls.at(-1)]).toEqual(
-      [["/conversations/c", { mantraDepth: 1, workspaceId: "b" }], true, ["/"], [{ kind: "home" }]],
+      [
+        ["/conversations/c", { mantraDepth: 1, workspaceId: "b", splitId: "w1" }],
+        true,
+        ["/"],
+        [{ kind: "home" }],
+      ],
     );
-    expect(navigate.mock.calls.at(-1)?.[2]).toEqual({ mantraDepth: 0, workspaceId: "b" });
+    expect(navigate.mock.calls.at(-1)?.[2]).toEqual({
+      mantraDepth: 0,
+      workspaceId: "b",
+      splitId: "w1",
+    });
     current.dispose();
     window.history.replaceState(null, "", "/");
   },
@@ -623,6 +835,7 @@ async function workspaceTab(
   window.history.replaceState(null, "", "/");
   let space = { id: "A", name: "仕事", projectIds: ["p", "q"] };
   let current: ReturnType<typeof createBrowserController> | undefined;
+  const open = vi.fn();
   const store = createWorkspaceStore({
     storage: window.sessionStorage,
     api: {
@@ -635,13 +848,14 @@ async function workspaceTab(
       current?.dispose();
       current = undefined;
       if (!next) return;
-      current = createBrowserController(window, vi.fn(), {
+      current = createBrowserController(window, open, {
         id: next.space.id,
         initial: next,
         reset: next.reset,
         revision: next.revision,
         navigate: store.navigate,
         rememberView: store.rememberView,
+        replaceView: store.replaceView,
       });
     },
   });
@@ -650,6 +864,7 @@ async function workspaceTab(
   return {
     store,
     back,
+    open,
     controller: () => current!.controller,
     remove() {
       space = { ...space, projectIds: ["p"] };
@@ -698,7 +913,13 @@ it("移動中に別の所属変更で確認をやり直しても、許可され�
     });
     tab.release(true);
     await moving;
-    const state = { workspaceId: "A", revision: 1, mantraDepth: 2, mantraEntry: "f2" };
+    const state = {
+      workspaceId: "A",
+      revision: 1,
+      mantraDepth: 2,
+      mantraEntry: "f2",
+      splitId: "w1",
+    };
     expect([
       tab.push.mock.calls,
       window.location.pathname,
@@ -722,7 +943,7 @@ it("置き換え中の再接続では履歴を追加せず、深さと移動先�
     expect([tab.push.mock.calls, window.location.pathname, window.history.state]).toEqual([
       [],
       "/conversations/i",
-      { workspaceId: "A", mantraDepth: 1, mantraEntry: "f2" },
+      { workspaceId: "A", mantraDepth: 1, mantraEntry: "f2", splitId: "w1" },
     ]);
   } finally {
     tab.close();
@@ -740,9 +961,254 @@ it("移動中の再確認で所属外と分かった対象は、古い許可が�
     expect([tab.push.mock.calls, window.location.pathname, window.history.state]).toEqual([
       [],
       "/",
-      { workspaceId: "A", mantraDepth: 0 },
+      { workspaceId: "A", mantraDepth: 0, splitId: "w1" },
     ]);
   } finally {
     tab.close();
   }
+});
+
+it("分割ウィンドウへフォーカスを移す・分割を閉じるとき、表示先の URL とアドレスバーと開く画面を移った先の分割に合わせる", async () => {
+  const tab = await workspaceTab(async () => true);
+  try {
+    await tab.controller().navigate("/conversations/c1");
+    await tab.controller().openInNewSplit("horizontal", "/conversations/c2", "none");
+    const [first, second] = tab.controller().splitWindows.ids();
+    const before = {
+      path: window.location.pathname,
+      state: window.history.state,
+      open: tab.open.mock.calls.at(-1),
+    };
+    tab.open.mockClear();
+    tab.controller().focusSplit(first);
+    const focused = {
+      path: window.location.pathname,
+      state: window.history.state,
+      open: tab.open.mock.calls.at(-1),
+    };
+    tab.controller().focusSplit(second);
+    tab.controller().closeSplitWindow();
+    const closed = {
+      path: window.location.pathname,
+      state: window.history.state,
+      open: tab.open.mock.calls.at(-1),
+    };
+    expect({ before, focused, closed }).toEqual({
+      before: {
+        path: "/conversations/c2",
+        state: { workspaceId: "A", mantraDepth: 2, splitId: second },
+        open: [{ kind: "conversation", id: "c2" }],
+      },
+      focused: {
+        path: "/conversations/c1",
+        state: { workspaceId: "A", mantraDepth: 2, splitId: first },
+        open: [{ kind: "conversation", id: "c1" }],
+      },
+      closed: {
+        path: "/conversations/c1",
+        state: { workspaceId: "A", mantraDepth: 2, splitId: first },
+        open: [{ kind: "conversation", id: "c1" }],
+      },
+    });
+  } finally {
+    tab.close();
+  }
+});
+
+it("ページ内部の URL の置き換えは、操作中の分割の id を履歴に記録し、画面を開き直さない", () => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/conversations/c1");
+  const open = vi.fn();
+  const current = createBrowserController(window, open, {
+    id: "a",
+    reset: true,
+    navigate: async () => {},
+  });
+  try {
+    open.mockClear();
+    current.controller.replaceViewUrl("/conversations/c1?tab=2");
+    expect({
+      path: window.location.pathname + window.location.search,
+      state: window.history.state,
+      open: open.mock.calls,
+    }).toEqual({
+      path: "/conversations/c1?tab=2",
+      state: { workspaceId: "a", mantraDepth: 0, splitId: "w1" },
+      open: [],
+    });
+  } finally {
+    current.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  }
+});
+
+it("ページ内部の URL の置き換えで表示先が替わらないときは、履歴と URL を変えない", () => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/conversations/c1");
+  const open = vi.fn();
+  const replaceView = vi.fn(() => false);
+  const current = createBrowserController(window, open, {
+    id: "a",
+    reset: true,
+    navigate: async () => {},
+    replaceView,
+  });
+  try {
+    const before = {
+      path: window.location.pathname + window.location.search,
+      state: window.history.state,
+    };
+    open.mockClear();
+    current.controller.replaceViewUrl("/conversations/c1?tab=2");
+    expect({
+      replaceView: replaceView.mock.calls,
+      after: {
+        path: window.location.pathname + window.location.search,
+        state: window.history.state,
+      },
+      open: open.mock.calls,
+    }).toEqual({
+      replaceView: [
+        ["/conversations/c1?tab=2", { workspaceId: "a", mantraDepth: 0, splitId: "w1" }],
+      ],
+      after: before,
+      open: [],
+    });
+  } finally {
+    current.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  }
+});
+
+it("破棄したあとのページ内部の URL の置き換えは履歴を変えない", () => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/conversations/c1");
+  const open = vi.fn();
+  const current = createBrowserController(window, open, {
+    id: "a",
+    reset: true,
+    navigate: async () => {},
+  });
+  const before = {
+    path: window.location.pathname + window.location.search,
+    state: window.history.state,
+  };
+  current.dispose();
+  open.mockClear();
+  current.controller.replaceViewUrl("/conversations/c1?tab=2");
+  expect({
+    path: window.location.pathname + window.location.search,
+    state: window.history.state,
+    open: open.mock.calls,
+  }).toEqual({ ...before, open: [] });
+  window.history.replaceState(null, "", "/");
+  window.sessionStorage.clear();
+});
+
+it("所属外の画面へ移ろうとして一覧に置き換えられても、履歴の深さを増やさず戻る操作をしない", async () => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+  const open = vi.fn();
+  const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+  const current = createBrowserController(window, open, {
+    id: "a",
+    reset: true,
+    navigate: async (_url, show) => show("/"),
+  });
+  try {
+    const length = window.history.length;
+    await current.controller.navigate("/conversations/forbidden");
+    expect({
+      url: window.location.pathname,
+      state: window.history.state,
+      back: current.controller.options.back?.(),
+      backCalls: back.mock.calls.length,
+      length: window.history.length,
+    }).toEqual({
+      url: "/",
+      state: { mantraDepth: 0, workspaceId: "a", splitId: "w1" },
+      back: false,
+      backCalls: 0,
+      length,
+    });
+  } finally {
+    current.dispose();
+    back.mockRestore();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  }
+});
+
+it("Ctrl+o で別の分割ウィンドウに同じ URL の画面が開いていれば、フォーカスを移して行を戻し、画面を替えず履歴も積まない", async () => {
+  const place = vi.fn();
+  const focus = vi.fn();
+  const handle = { ...fakeWindow("main", "/conversations/c1", focus), place };
+  const app = boot("/conversations/c1", {
+    window: {
+      layout: {
+        kind: "split",
+        direction: "horizontal",
+        children: [
+          { kind: "leaf", id: "w1" },
+          { kind: "leaf", id: "w2" },
+        ],
+      },
+      focused: "w2",
+      splits: [
+        { id: "w1", url: "/", active: "main" },
+        { id: "w2", url: "/conversations/c1", active: "main" },
+      ],
+    },
+  });
+  const unregister = app.controller.registerWindow("main", handle, undefined, "w1");
+  app.controller.jumps.push({
+    url: "/conversations/c1",
+    window: "main",
+    line: 2,
+    splitId: "w2",
+  });
+  await app.controller.navigate("/conversations/c2");
+  app.controller.focusSplit("w1");
+  await app.controller.navigate("/conversations/c1");
+  app.controller.focusSplit("w2");
+  const push = vi.spyOn(window.history, "pushState");
+  const before = {
+    path: window.location.pathname,
+    depth: window.history.state?.mantraDepth,
+    length: window.history.length,
+  };
+  await app.controller.jumpBack();
+  expect({
+    before,
+    after: {
+      path: window.location.pathname,
+      depth: window.history.state?.mantraDepth,
+      length: window.history.length,
+      state: window.history.state,
+    },
+    push: push.mock.calls.length,
+    focused: app.controller.snapshot().splitId,
+    active: app.controller.snapshot().active,
+    urls: app.controller.splitWindows.splits().map((split) => split.url),
+    place: place.mock.calls,
+    focusedHandle: focus.mock.calls.length > 0,
+  }).toEqual({
+    before: { path: "/conversations/c2", depth: 2, length: window.history.length },
+    after: {
+      path: "/conversations/c1",
+      depth: 2,
+      length: window.history.length,
+      state: { mantraDepth: 2, splitId: "w1" },
+    },
+    push: 0,
+    focused: "w1",
+    active: "main",
+    urls: ["/conversations/c1", "/conversations/c2"],
+    place: [[{ line: 2, column: 0, topLine: 2 }, { preserveFocus: false }]],
+    focusedHandle: true,
+  });
+  unregister();
+  app.close();
 });

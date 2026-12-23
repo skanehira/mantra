@@ -12,6 +12,7 @@ import { buildId } from "./build-id";
 import { createProjectDependencies } from "./modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "./modules/workspace/adapter/worktree-dependencies";
 import { createWorkspaceDependencies } from "./modules/workspace/adapter/dependencies";
+import { createShellCandidatesDependencies } from "./modules/workspace/adapter/shell-candidates";
 import { ulid } from "ulid";
 import { createStockDependencies } from "./modules/stock/adapter/dependencies";
 
@@ -76,7 +77,7 @@ function createDevApp({
     }),
 
     usage: createUsageDependencies(getDatabase),
-    stats: createStatsDependencies(getDatabase),
+    stats: createStatsDependencies(getDatabase, getRunnerLink),
     lessons: createLessonReader(getDatabase),
     improvements: createImprovementDependencies(getDatabase, getRunnerLink),
     projects: createProjectDependencies(getDatabase, {
@@ -105,5 +106,6 @@ function createDevApp({
         }),
     ),
     ime: getImeDependencies(process.env.MANTRA_ANTHY_DIC || null),
+    shell: createShellCandidatesDependencies(getDatabase),
   });
 }

@@ -8,6 +8,8 @@ import { ConversationApiError } from "../../lib/conversation/api";
 import type { Conversation, ConversationApi, Project } from "../../lib/conversation/types";
 import type { StartProject } from "../../lib/conversation/start-modal";
 import { registerConversationStart } from "./ConversationStart";
+import { registerWindowCommands } from "../../buffer/window-commands";
+import { layoutRects } from "../../buffer/window-layout";
 
 const disposals: (() => void)[] = [];
 afterEach(() => {
@@ -392,3 +394,158 @@ it("Esc で閉じると、開く前のウィンドウへ戻る", async () => {
   expect(screen.queryByRole("dialog", { name: "会話を始める" })).toBeNull();
   expect(main).toHaveFocus();
 });
+
+function mountSplitCommand({
+  initial = { id: "p2", name: "shop-api" },
+  projects = async () => registered,
+  start = async (_: string, worktree: boolean) => started(worktree),
+  before,
+}: {
+  initial?: StartProject | null;
+  projects?: ConversationApi["projects"];
+  start?: ConversationApi["start"];
+  before?: (controller: BufferController) => void;
+} = {}) {
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate });
+  before?.(controller);
+  const api = { projects: vi.fn(projects), start: vi.fn(start) };
+  disposals.push(
+    registerWindowCommands(controller, {
+      conversationApi: api,
+      currentProject: () => initial,
+      locate: async () => null,
+      openTerminal: async () => {
+        throw new Error("使わない");
+      },
+      terminalRecord: () => undefined,
+      rememberTerminal: () => {},
+    }),
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <Buffer
+          side="main"
+          viewName="conversation"
+          lines={[{ kind: "text", text: `画面 ${id}` }]}
+          onReady={() => {}}
+        />
+      )}
+    />,
+  );
+  return { controller, api, navigate };
+}
+
+it.each([
+  { command: "new" as const, direction: "vertical" as const },
+  { command: "vnew" as const, direction: "horizontal" as const },
+])(
+  "会話の画面で :$command を実行するとモーダルが開き、プロジェクトを選んで始めると元の会話を残して新しい会話の分割ウィンドウが開く",
+  async ({ command, direction }) => {
+    const { controller, api, navigate } = mountSplitCommand();
+    const first = controller.splitWindows.focused;
+    await act(async () => {
+      await controller.command(`:${command}`);
+    });
+    expect(dialog()).toBeVisible();
+    expect(field()).toHaveValue("shop-api");
+    await press("Enter");
+    const ids = controller.splitWindows.ids();
+    expect(ids).toHaveLength(2);
+    const created = ids[1];
+    const rects = layoutRects(controller.snapshot().layout);
+    const [before, after] = [rects.get(first)!, rects.get(created)!];
+    expect({
+      api: api.start.mock.calls,
+      navigate: navigate.mock.calls,
+      focused: controller.snapshot().splitId,
+      urls: controller.splitWindows.splits().map((split) => split.url),
+      active: controller.snapshot().active,
+      relation:
+        direction === "vertical"
+          ? { below: after.top === before.bottom, right: after.left === before.left }
+          : { right: after.left === before.right, top: after.top === before.top },
+      modal: screen.queryByRole("dialog", { name: "会話を始める" }),
+    }).toEqual({
+      api: [["p2", true]],
+      navigate: [["/conversations/c2", undefined]],
+      focused: created,
+      urls: ["/", "/conversations/c2"],
+      active: "main",
+      relation:
+        direction === "vertical" ? { below: true, right: true } : { right: true, top: true },
+      modal: null,
+    });
+  },
+);
+
+it(":new のモーダルを閉じたときは画面を分けず、元の画面のままにする", async () => {
+  const { controller } = mountSplitCommand();
+  await act(async () => {
+    await controller.command(":new");
+  });
+  expect(dialog()).toBeVisible();
+  await press("Escape");
+  expect({
+    ids: controller.splitWindows.ids(),
+    urls: controller.splitWindows.splits().map((split) => split.url),
+    modal: screen.queryByRole("dialog", { name: "会話を始める" }),
+  }).toEqual({
+    ids: ["w1"],
+    urls: ["/"],
+    modal: null,
+  });
+});
+
+it(":new のモーダルで会話を始められなかったときは画面を分けず、モーダルを開いたまま理由を出す", async () => {
+  const { controller } = mountSplitCommand({
+    start: async () => {
+      throw new ConversationApiError(500, "worktree_failed", "fatal: invalid reference: main");
+    },
+  });
+  await act(async () => {
+    await controller.command(":new");
+  });
+  expect(dialog()).toBeVisible();
+  await press("Enter");
+  expect({
+    ids: controller.splitWindows.ids(),
+    modal: dialog(),
+    notice: controller.snapshot().notice,
+  }).toEqual({
+    ids: ["w1"],
+    modal: dialog(),
+    notice: { message: "fatal: invalid reference: main", kind: "error" },
+  });
+});
+
+it.each([
+  { command: "new" as const, direction: "vertical" as const },
+  { command: "vnew" as const, direction: "horizontal" as const },
+])(
+  ":$command で新しい分割ウィンドウに会話を開くと、右のウィンドウのタイムラインは新しい会話に切り替わり、会話に結び付いた表示は閉じる",
+  async ({ command }) => {
+    const { controller } = mountSplitCommand({
+      before: (target) => {
+        target.openRight({ view: "subagents", target: "c1", parent: "c1" });
+        target.openRight({ view: "timeline", target: "c1" });
+      },
+    });
+    await act(async () => {
+      await controller.command(`:${command}`);
+    });
+    await press("Enter");
+    expect({
+      right: controller.right.current,
+      stack: controller.right.state().stack,
+      memory: controller.positions.screen("/conversations/c2")?.right,
+    }).toEqual({
+      right: { view: "timeline", target: "c2" },
+      stack: [],
+      memory: { current: { view: "timeline", target: "c2" }, stack: [] },
+    });
+  },
+);

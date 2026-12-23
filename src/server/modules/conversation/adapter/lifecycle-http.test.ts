@@ -326,6 +326,53 @@ it("閉じる前の確認に、会話の AI の状態と、未コミット・未
   });
 });
 
+it("閉じる前の確認の未 push の数に、その worktree を作業ディレクトリにする会話のマージ承認済みのコミットだけを渡す", async () => {
+  const calls: { cwd: string; merged: readonly string[] | undefined }[] = [];
+  const f = await fixture({
+    closing: async (cwd, merged) => {
+      calls.push({ cwd, merged });
+      return {
+        git: true,
+        remaining: {
+          uncommitted: { ok: true, items: [], more: 0 },
+          unpushed: { ok: true, count: 0, upstream: false },
+        },
+      };
+    },
+  });
+  const worktreePath = join(f.project, ".claude", "worktrees", "merged-wt");
+  f.sqlite
+    .prepare(
+      "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('w','p',?, 'merged-wt','user')",
+    )
+    .run(worktreePath);
+  f.addConversation("chat", { cwd: worktreePath });
+  f.addConversation("unmerged", { cwd: worktreePath });
+  f.addConversation("moved", { cwd: f.project });
+  f.sqlite
+    .prepare("UPDATE conversations SET worktree_id='w' WHERE id IN ('chat','unmerged')")
+    .run();
+  f.sqlite
+    .prepare(
+      `INSERT INTO conversation_merge_approvals
+        (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at)
+       VALUES ('chat','w','merged-wt','merged-a','[]',0,100),
+              ('unmerged','w','merged-wt','unmerged-b','[]',0,NULL),
+              ('moved','w','merged-wt','moved-c','[]',0,100)`,
+    )
+    .run();
+  expect(await f.request("GET", "/conversations/chat/closing-summary")).toMatchObject({
+    status: 200,
+  });
+  expect(await f.request("GET", "/conversations/moved/closing-summary")).toMatchObject({
+    status: 200,
+  });
+  expect(calls).toEqual([
+    { cwd: worktreePath, merged: ["merged-a"] },
+    { cwd: f.project, merged: [] },
+  ]);
+});
+
 it("閉じた会話を一覧の完了に載せ、ツリーからは外し、開いて読んだあと送って再開すると戻す", async () => {
   const f = await fixture();
   f.addConversation("chat", { title: "会話の題名" });

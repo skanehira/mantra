@@ -1,7 +1,8 @@
 import type { InlineContext } from "@lezer/markdown";
 import { parseFolds } from "./markdown-fold";
-import { linkParts, type MarkdownNode } from "./markdown-ranges";
+import { BLOCK_PARENTS, linkParts, type MarkdownNode } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
+import { pairHtmlTags, parseHtmlTag, tagTokens, type HtmlTagToken } from "./markdown-html";
 
 export type WebLink = {
   from: number;
@@ -231,19 +232,90 @@ function withoutFoldTags(text: string) {
   return lines.join("\n");
 }
 
+const HTML_LINK_SCHEME = /^(?:https?:\/\/|mailto:)/i;
+
+function htmlLinks(
+  source: string,
+  tree: ReturnType<typeof markdown.parse>,
+  offset: number,
+  links: WebLink[],
+) {
+  if (!/<a\b/i.test(source)) return;
+  const contexts = new Map<object, { tokens: HtmlTagToken[]; end: number }>();
+  const add = (key: object, tokens: HtmlTagToken[], end: number) => {
+    const context = contexts.get(key) ?? { tokens: [], end };
+    context.tokens.push(...tokens);
+    contexts.set(key, context);
+  };
+  tree.iterate({
+    enter(ref) {
+      if (ref.name === "HTMLBlock") {
+        const raw = source.slice(ref.from, ref.to);
+        const tokens: HtmlTagToken[] = [];
+        for (const range of tagTokens(raw)) {
+          const tag = parseHtmlTag(raw.slice(range.from, range.to));
+          if (tag)
+            tokens.push({
+              from: offset + ref.from + range.from,
+              to: offset + ref.from + range.to,
+              tag,
+            });
+        }
+        add(ref.node, tokens, offset + ref.to);
+        return false;
+      }
+      if (ref.name === "HTMLTag") {
+        const raw = source.slice(ref.from, ref.to);
+        const tag = parseHtmlTag(raw);
+        if (tag) {
+          let parent = ref.node.parent;
+          while (parent && !BLOCK_PARENTS.has(parent.name)) parent = parent.parent;
+          if (parent)
+            add(
+              parent,
+              [{ from: offset + ref.from, to: offset + ref.to, tag }],
+              offset + parent.to,
+            );
+        }
+        return false;
+      }
+      return undefined;
+    },
+  });
+  const htmlSet = new Set<WebLink>();
+  for (const { tokens, end } of contexts.values()) {
+    for (const pair of pairHtmlTags(tokens, end).pairs) {
+      if (pair.tag.name !== "a" || !pair.close) continue;
+      const href = pair.attrs.href ?? "";
+      if (!HTML_LINK_SCHEME.test(href) || pair.innerFrom >= pair.innerTo) continue;
+      if (/^https?:\/\//i.test(href) && !isWebUrl(href)) continue;
+      for (let index = links.length - 1; index >= 0; index--) {
+        const existing = links[index];
+        if (pair.innerFrom <= existing.from && existing.to <= pair.innerTo) links.splice(index, 1);
+      }
+      const link = { from: pair.innerFrom, to: pair.innerTo, url: href };
+      htmlSet.add(link);
+      links.push(link);
+    }
+  }
+  links.sort((a, b) => a.from - b.from || Number(htmlSet.has(b)) - Number(htmlSet.has(a)));
+}
+
 export function markdownLinks(
   source: string,
   {
     tree,
     plain = false,
     offset = 0,
+    html = false,
   }: {
     tree?: ReturnType<typeof markdown.parse>;
     plain?: boolean;
     offset?: number;
+    html?: boolean;
   } = {},
 ): WebLink[] {
-  if (!/https?:\/\//i.test(source)) return [];
+  if (!/https?:\/\//i.test(source) && !(html && /<a\b/i.test(source))) return [];
   const text = withoutFoldTags(source);
   const parsed = tree && text === source ? tree : webMarkdown.parse(text);
   const links: WebLink[] = [];
@@ -268,5 +340,6 @@ export function markdownLinks(
     },
   });
   directLinks(text.slice(start), offset + start, links);
+  if (html && !plain) htmlLinks(text, parsed, offset, links);
   return links;
 }

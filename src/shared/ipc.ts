@@ -5,9 +5,14 @@ import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
 import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
-import { restoreConversationDraftSchema, type PublicConversation } from "./conversation/api";
+import {
+  mergeConversationResultSchema,
+  restoreConversationDraftSchema,
+  type PublicConversation,
+} from "./conversation/api";
 import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
+import { outputDecodeSchema } from "./ws";
 
 export const agentModelsPath = (agent: string, apiProvider?: string) =>
   `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`;
@@ -19,6 +24,11 @@ export const unavailableRunnerError = {
   code: "runner_unavailable",
   message: "AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。",
 } as const;
+
+export const statsAggregateInput = z.preprocess(
+  (input) => (input === undefined ? {} : input),
+  z.strictObject({}),
+);
 
 export const harnessRefreshInput = z.object({
   repository: z
@@ -49,6 +59,7 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
   return () => request.signal.aborted || (Number.isSafeInteger(deadline) && now() >= deadline);
 }
 
+export const mergeConversationIpcResponseSchema = mergeConversationResultSchema;
 export const runnerApplyImprovementsInput = applyImprovementsSchema;
 export type RunnerApplyImprovementsInput = ApplyImprovementsInput;
 export type RunnerApplyImprovementsOutput = { runId: string; state: "applying" };
@@ -146,6 +157,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
     kind: z.literal("output_tokens"),
     conversation_id: z.string(),
     tokens: z.number().int().nonnegative(),
+    decode: outputDecodeSchema.nullable(),
   }),
   z.object({
     kind: z.literal("conversation_parts"),

@@ -31,11 +31,16 @@ import { registerImplementationTool } from "./modules/conversation/adapter/imple
 import { createImplementationStore } from "./modules/conversation/adapter/implementation-store";
 import { createImplementationGit } from "./modules/conversation/adapter/implementation-git";
 import { registerCreateConversationTool } from "./modules/conversation/adapter/create-conversation-tool";
+import { registerListCreatedConversationsTool } from "./modules/conversation/adapter/list-created-conversations-tool";
 import { createConversationCreationStore } from "./modules/conversation/adapter/conversation-creation-store";
 import { createSqlitePullRequestStore } from "./modules/pull-request/adapter/sqlite-pull-request-store";
 import { createGhPullRequests } from "./modules/pull-request/adapter/gh-pull-requests";
 import { registerPullRequestTool } from "./modules/pull-request/adapter/pull-request-tool";
 import { createWatchPullRequests } from "./modules/pull-request/usecase/watch-pull-requests";
+import { createMergeApprovalStore } from "./modules/conversation/adapter/merge-approval-store";
+import { createMergeGit } from "./modules/conversation/adapter/merge-git";
+import { createGhIssues } from "./modules/pull-request/adapter/gh-issues";
+import { createMergeApproval } from "./modules/conversation/usecase/merge-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -87,6 +92,7 @@ import {
 import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
 import { AgentRouter } from "./modules/conversation/adapter/agent-router";
 import { OllamaCloud } from "./modules/conversation/adapter/ollama-cloud";
+import { Fireworks } from "./modules/conversation/adapter/fireworks";
 import { ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { ClaudeAgentSdk } from "./modules/conversation/adapter/claude-agent-sdk";
 import { CodexAppServer } from "./modules/conversation/adapter/codex-app-server";
@@ -104,6 +110,8 @@ import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
 import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
 import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
+import { createStatsAggregator } from "./modules/conversation/usecase/aggregate-stats";
+import { createStatsAggregateRepository } from "./modules/conversation/adapter/sqlite-stats";
 
 export async function startRunnerApp(options: {
   database: OpenedDatabase;
@@ -183,6 +191,7 @@ export async function startRunnerApp(options: {
           }),
         {
           ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey, clock }),
+          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey }),
           environment: () => process.env,
         },
       );
@@ -357,6 +366,11 @@ export async function startRunnerApp(options: {
       log: (message, error) =>
         log({ level: "warn", component: "runner.task_categories", message, error }),
     });
+    const statsAggregate = createStatsAggregator({
+      repo: createStatsAggregateRepository(() => database),
+      clock,
+      log: (message, error) => log({ level: "warn", component: "runner.stats", message, error }),
+    });
     const titles = new TitleSummaries({
       store: runtime.store,
       agent: options.titleAgent
@@ -405,7 +419,7 @@ export async function startRunnerApp(options: {
       if (signal.type === "inputRecorded") titles.recorded(signal.conversationId, signal.seq);
       if (signal.type === "delta") changes.delta(signal.conversationId, signal.text);
       if (signal.type === "outputTokens")
-        changes.outputTokens(signal.conversationId, signal.tokens);
+        changes.outputTokens(signal.conversationId, signal.tokens, signal.decode);
       if (signal.type === "event" && conversation) {
         if (endsPartialReply(signal.event)) changes.discardDelta(conversation.id);
         changes.publish({
@@ -541,14 +555,38 @@ export async function startRunnerApp(options: {
       }),
     );
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
+    const mergeApprovalStore = createMergeApprovalStore(database.sqlite);
+    const mergeGit = git.merge ?? createMergeGit(createGitCli());
+    const ghIssues = createGhIssues(gh);
     const pullRequests = createWatchPullRequests({
       store: pullRequestStore,
       gh: createGhPullRequests(gh),
+      mergeApprovals: mergeApprovalStore,
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
       log: (message, error) =>
         log({ level: "warn", component: "runner.pull_request", message, error }),
     });
+    const mergeApproval = createMergeApproval({
+      runtime,
+      store: mergeApprovalStore,
+      git: mergeGit,
+      ghIssues,
+      now: () => clock.now(),
+      log: (conversationId, message, error) =>
+        log({
+          level: "warn",
+          component: "runner.merge",
+          conversation_id: conversationId,
+          message,
+          error,
+        }),
+    });
+    runtime.options.childMerge = {
+      source: (targetId) => mergeApprovalStore.sourceConversationFor(targetId),
+      pendingQuestion: (conversationId) => mergeApprovalStore.hasPendingQuestion(conversationId),
+      decidedStage: (conversationId) => mergeApprovalStore.decidedStage(conversationId),
+    };
     runtime.subscribe((signal) => {
       if (signal.type === "turnEnded" || signal.type === "stopped")
         void pullRequests.turnEnded(signal.conversationId).catch((error: unknown) =>
@@ -571,9 +609,22 @@ export async function startRunnerApp(options: {
     });
     registerStageTool(runtime.tools, {
       conversation: (id) => pullRequestStore.conversation(id),
+      worktree: (id) => {
+        const worktree = mergeApprovalStore.worktree(id);
+        return worktree
+          ? { id: worktree.id, branch: worktree.branch, removedAt: worktree.removedAt }
+          : null;
+      },
       uncommittedChanges: git.worktreeChanges ?? createWorktreeChanges(createGitCli()),
-      report: (id, stage, inputAfterSeq) =>
-        pullRequests.reportConversationStage({ conversationId: id, stage, inputAfterSeq }),
+      headCommit: (cwd) => mergeGit.worktreeHead(cwd),
+      countedPullRequests: (id) => mergeApprovalStore.countedPullRequests(id),
+      report: (id, stage, inputAfterSeq, approval) =>
+        pullRequests.reportConversationStage({
+          conversationId: id,
+          stage,
+          inputAfterSeq,
+          ...(approval ? { approval } : {}),
+        }),
       changed: (id) => runtime.partsChanged(id, ["stage"]),
       log: (conversationId, message, error) =>
         log({
@@ -607,6 +658,9 @@ export async function startRunnerApp(options: {
     registerCreateConversationTool(runtime.tools, {
       ...worktreeDeps,
       store: createConversationCreationStore(database.sqlite),
+    });
+    registerListCreatedConversationsTool(runtime.tools, {
+      list: (id) => store.createdConversations(id),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
     registerAskTool(runtime.tools);
@@ -682,6 +736,7 @@ export async function startRunnerApp(options: {
         sendStock: createStockSender(database.db, runtime),
         refreshHarness: harness.refresh,
         refreshHarnessAndWait: harness.refreshAndWait,
+        aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,
           items: improvementItems,
@@ -690,6 +745,7 @@ export async function startRunnerApp(options: {
           enabled: () => lessonRepo.enabled(),
           manual: (pickLimit) => lessons.manual(pickLimit),
         }),
+        merge: (id, cancelled) => runtime.serial(id, () => mergeApproval.merge(id), cancelled),
         ...options.ipc,
       },
     );
@@ -700,8 +756,10 @@ export async function startRunnerApp(options: {
       changes,
       gh,
       harness,
+      mergeApproval,
       lessons,
       taskCategories,
+      statsAggregate,
       improvements: {
         ...improvementOps,
         async recover() {
@@ -719,6 +777,7 @@ export async function startRunnerApp(options: {
           titles.stop(),
           lessons.stop(),
           taskCategories.stop(),
+          statsAggregate.stop(),
           harness.stop(),
           improvementOps.idle(),
         ]);

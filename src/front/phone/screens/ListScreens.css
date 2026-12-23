@@ -65,14 +65,15 @@
   .phone-status-line {
     display: contents;
   }
+  .phone-subject-line,
   .phone-answers,
   .phone-status,
-  .phone-subject {
+  .phone-secondary {
     grid-column: 1/-1;
   }
   .phone-unread {
     left: 6px;
-    top: 12px;
+    top: 15.5px;
   }
   .phone-subject {
     display: -webkit-box;
@@ -83,6 +84,9 @@
   }
   .phone-updated {
     order: 2;
+  }
+  .phone-updated-prefix {
+    display: none;
   }
   .phone-updated::before {
     content: "更新 ";

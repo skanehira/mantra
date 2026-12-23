@@ -158,6 +158,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
         SHELL: "/bin/sh",
         MANTRA_TEST: "private-fixture",
         OLLAMA_API_KEY: "private-fixture",
+        FIREWORKS_API_KEY: "private-fixture",
       },
       maxRunning: runningLimit,
       waitForInputMode: () => f.waitForInputMode(),
@@ -191,6 +192,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
       createUpgradeHandler({
         terminals: f.sessions,
         promptShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
+        commandShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
       }),
     );
   });

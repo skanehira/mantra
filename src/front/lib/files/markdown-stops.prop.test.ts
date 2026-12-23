@@ -1,4 +1,3 @@
-import "../../../test/fast-check";
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import { Text } from "@codemirror/state";

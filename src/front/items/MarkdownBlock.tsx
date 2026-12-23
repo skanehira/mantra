@@ -1,26 +1,51 @@
-import { foldOpen, type FoldStates, type MarkdownFold } from "../lib/files/markdown-fold";
+import {
+  foldOpen,
+  foldParts,
+  summaryInner,
+  type FoldStates,
+  type MarkdownFold,
+} from "../lib/files/markdown-fold";
 import {
   createContext,
+  createElement,
   Fragment,
   useContext,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import useSWR from "swr";
 import {
   findImages,
+  imageDescription,
   imageLabel,
   imageOf,
   recordSize,
   type ImageBase,
 } from "../lib/files/markdown-images";
-import { inCell, isCellBreak } from "../lib/files/markdown-ranges";
-import { bulletLabel, orderedLabel } from "../lib/files/markdown-blocks";
+import {
+  bulletLabel,
+  bulletShape,
+  orderedLabel,
+  type BulletShape,
+} from "../lib/files/markdown-blocks";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
-import { markdown } from "../lib/files/markdown-syntax";
+import { inlineMarkdown, markdown } from "../lib/files/markdown-syntax";
+import { BLOCK_NAMES, inCell } from "../lib/files/markdown-ranges";
+import {
+  ALLOWED_TAGS,
+  allowedAttrs,
+  decodeEntities,
+  parseHtmlTag,
+  tagTokens,
+  type HtmlAttr,
+  type HtmlTagToken,
+  type ParsedHtmlTag,
+} from "../lib/files/markdown-html";
+import { findEmoji, type EmojiMatch, type SkipRange } from "../lib/files/emoji";
 import {
   diagramsInSource,
   fitDiagram,
@@ -54,6 +79,90 @@ const LINK_PARENTS = new Set(["Link", "Image"]);
 const WEB = /^https?:\/\//i;
 const HeadingContext = createContext(false);
 const LegacyInlineContext = createContext(false);
+const EmojiContext = createContext<readonly EmojiMatch[]>([]);
+
+const BODY = "var(--md-body-size, 1em)";
+const em = (value: number) => `calc(${value} * ${BODY})`;
+
+type ElementOptions = {
+  marginTop?: number;
+  marginBottom?: number;
+  tight?: boolean;
+  task?: "open" | "done" | null;
+  bullet?: BulletShape;
+};
+
+function marginStyle(options: ElementOptions): CSSProperties {
+  return {
+    marginTop: options.marginTop ? em(options.marginTop) : "0",
+    marginBottom: options.marginBottom ? em(options.marginBottom) : "0",
+  };
+}
+
+function blockKind(node: SyntaxNode): string {
+  if (node.name.startsWith("ATXHeading") || node.name.startsWith("SetextHeading")) return "heading";
+  if (node.name === "HorizontalRule") return "hr";
+  if (node.name === "Paragraph" || node.name === "Task") return "paragraph";
+  if (node.name === "Blockquote") return "quote";
+  if (node.name === "BulletList" || node.name === "OrderedList") return "list";
+  if (node.name === "Table") return "table";
+  if (node.name === "FencedCode" || node.name === "CodeBlock") return "code";
+  return "html";
+}
+
+function blockMargins(
+  kind: string,
+  options: {
+    first: boolean;
+    last: boolean;
+    container: "root" | "quote" | "item";
+    tight: boolean;
+    nested: boolean;
+  },
+): { top: number; bottom: number } {
+  let top = 0;
+  let bottom = 0;
+  if (kind === "heading") {
+    top = 1.5;
+    bottom = 1;
+  } else if (kind === "hr") {
+    top = 1.5;
+    bottom = 1.5;
+  } else if (
+    kind === "paragraph" ||
+    kind === "quote" ||
+    kind === "table" ||
+    kind === "code" ||
+    kind === "html"
+  ) {
+    bottom = 1;
+  } else if (kind === "list") {
+    bottom = options.nested ? 0 : 1;
+  }
+  if (options.first) top = 0;
+  if (options.last) bottom = 0;
+  if (options.container === "item" && kind === "paragraph" && !options.first) top = 1;
+  if (options.tight && kind === "paragraph") bottom = 0;
+  return { top, bottom };
+}
+
+function hasBlankLine(source: string, from: number, to: number): boolean {
+  return from < to && /\n[ \t]*\n/.test(source.slice(from, to));
+}
+
+function listIsLoose(list: SyntaxNode, source: string): boolean {
+  const items = list.getChildren("ListItem");
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (index > 0 && hasBlankLine(source, items[index - 1].to, item.from)) return true;
+    const blocks: SyntaxNode[] = [];
+    for (let child = item.firstChild; child; child = child.nextSibling)
+      if (BLOCK_NAMES.has(child.name)) blocks.push(child);
+    for (let child = 1; child < blocks.length; child++)
+      if (hasBlankLine(source, blocks[child - 1].to, blocks[child].from)) return true;
+  }
+  return false;
+}
 
 function InlineCode({
   node,
@@ -76,8 +185,8 @@ function InlineCode({
     <code
       className={
         heading
-          ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em]"
-          : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em]"
+          ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em] leading-[inherit]"
+          : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em] leading-[1.5]"
       }
     >
       {children(node, source, query)}
@@ -85,10 +194,28 @@ function InlineCode({
   );
 }
 
+function HtmlCode({ tag, children: content }: { tag: string; children: ReactNode }) {
+  const heading = useContext(HeadingContext);
+  return createElement(
+    tag,
+    {
+      className: heading
+        ? "rounded-[6px] bg-ground px-[0.2em] py-0 font-mono text-[1em] leading-[inherit]"
+        : "rounded-[6px] bg-ground px-[0.4em] py-[0.2em] font-mono text-[0.85em] leading-[1.5]",
+    },
+    content,
+  );
+}
+
 export type MarkdownImages = {
   base: ImageBase | null;
   onSettled: () => void;
-  onOpen: (urls: string[], index: number, kind?: "diagram") => void;
+  onOpen: (
+    urls: string[],
+    index: number,
+    kind?: "diagram",
+    descriptions?: (string | undefined)[],
+  ) => void;
   failed: (url: string) => boolean;
   markFailed: (url: string) => void;
   windowHeight?: number;
@@ -116,6 +243,8 @@ function openFrom(context: ImagesContext, from: number): void {
     context.onOpen(
       list.map(({ url }) => url),
       index,
+      undefined,
+      list.map(({ alt }) => imageDescription(alt)),
     );
 }
 
@@ -227,15 +356,43 @@ function InlineImage({
 }
 
 const HEADING_CLASS = [
-  "text-[2em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
-  "text-[1.5em] leading-[1.25] font-bold border-b border-line pb-[0.3em]",
-  "text-[1.25em] leading-[1.25] font-bold",
-  "text-[1em] leading-[1.25] font-bold",
-  "text-[0.875em] leading-[1.25] font-bold",
-  "text-[0.85em] leading-[1.25] font-bold text-muted",
+  "whitespace-pre-wrap text-[2em] leading-[1.25] font-semibold [overflow-wrap:break-word] border-b border-line pb-[0.3em]",
+  "whitespace-pre-wrap text-[1.5em] leading-[1.25] font-semibold [overflow-wrap:break-word] border-b border-line pb-[0.3em]",
+  "whitespace-pre-wrap text-[1.25em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+  "whitespace-pre-wrap text-[1em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+  "whitespace-pre-wrap text-[0.875em] leading-[1.25] font-semibold [overflow-wrap:break-word]",
+  "whitespace-pre-wrap text-[0.85em] leading-[1.25] font-semibold [overflow-wrap:break-word] text-muted",
 ];
+const SUMMARY_HEADING_CLASS = [
+  "whitespace-pre-wrap text-[2em] leading-[1.25] font-semibold [overflow-wrap:break-word] inline",
+  "whitespace-pre-wrap text-[1.5em] leading-[1.25] font-semibold [overflow-wrap:break-word] inline",
+  "whitespace-pre-wrap text-[1.25em] leading-[1.25] font-semibold [overflow-wrap:break-word] inline",
+  "whitespace-pre-wrap text-[1em] leading-[1.25] font-semibold [overflow-wrap:break-word] inline",
+  "whitespace-pre-wrap text-[0.875em] leading-[1.25] font-semibold [overflow-wrap:break-word] inline",
+  "whitespace-pre-wrap text-[0.85em] leading-[1.25] font-semibold [overflow-wrap:break-word] text-muted inline",
+];
+const KBD_CLASS =
+  "inline-block rounded-[6px] border border-line p-[4px] font-mono text-[11px] leading-[10px] shadow-[inset_0_-1px_0_var(--color-line)] align-middle";
+const FORMAT_CLASS: Record<string, string | undefined> = {
+  b: "font-semibold",
+  strong: "font-semibold",
+  i: "italic",
+  em: "italic",
+  s: "line-through",
+  strike: "line-through",
+  del: "line-through",
+  ins: "underline",
+};
 
-function MermaidFigure({ from, code }: { from: number; code: ReactNode }) {
+function MermaidFigure({
+  from,
+  code,
+  style,
+}: {
+  from: number;
+  code: ReactNode;
+  style: CSSProperties;
+}) {
   const render = useContext(DiagramRenderer);
   const context = useContext(ImagesOfBlock);
   const { onSettled, windowHeight = 0 } = context;
@@ -249,17 +406,23 @@ function MermaidFigure({ from, code }: { from: number; code: ReactNode }) {
   useLayoutEffect(() => {
     if (data !== undefined) onSettled();
   }, [data, windowHeight, onSettled]);
-  if (!block) return code;
+  if (!block) return <>{code}</>;
   if (error)
     return (
-      <div className="py-2 text-muted">
+      <div className="py-2 text-muted" style={style}>
         Mermaid の図を描けませんでした: {error instanceof Error ? error.message : String(error)}
       </div>
     );
-  if (data === undefined) return <div className="py-2 text-muted">Mermaid の図を描いています</div>;
+  if (data === undefined)
+    return (
+      <div className="py-2 text-muted" style={style}>
+        Mermaid の図を描いています
+      </div>
+    );
   return (
     <div
       className="overflow-x-auto py-2 [&_svg]:h-auto [&_svg]:max-w-full"
+      style={style}
       ref={(element) => {
         if (!element) return;
         element.innerHTML = data;
@@ -273,22 +436,318 @@ function MermaidFigure({ from, code }: { from: number; code: ReactNode }) {
           render,
           (block) => block.from === position,
         );
-        if (diagrams) context.onOpen(diagrams.urls, diagrams.index, "diagram");
+        if (diagrams) context.onOpen(diagrams.urls, diagrams.index, "diagram" as const);
       }}
     />
   );
 }
 
-function rawChildren(node: SyntaxNode, source: string, query: string | null): ReactNode[] {
+function MarkdownText({ text, from, query }: { text: string; from: number; query: string | null }) {
+  const emoji = useContext(EmojiContext);
+  const nodes: ReactNode[] = [];
+  let at = 0;
+  for (const match of emoji) {
+    if (match.from < from || match.to > from + text.length) continue;
+    const start = match.from - from;
+    const end = match.to - from;
+    if (start < at) continue;
+    if (start > at) nodes.push(highlighted(text.slice(at, start), query));
+    nodes.push(match.emoji);
+    at = end;
+  }
+  if (at < text.length) nodes.push(highlighted(text.slice(at), query));
+  return <>{nodes}</>;
+}
+
+type RawPart = { kind: "text"; text: string; from: number } | { kind: "node"; node: SyntaxNode };
+
+type HtmlRenderItem =
+  | { kind: "node"; node: ReactNode }
+  | { kind: "tag"; token: HtmlTagToken; raw: string };
+
+function htmlElement(
+  tag: ParsedHtmlTag,
+  attrs: HtmlAttr,
+  content: ReactNode[],
+  key: string,
+  summary = false,
+): ReactNode {
+  const name = tag.name;
+  if (name === "span") return <Fragment key={key}>{content}</Fragment>;
+  if (name === "a")
+    return (
+      <a
+        key={key}
+        href={attrs.href}
+        className="text-accent underline"
+        onClick={(event) => event.preventDefault()}
+      >
+        {content}
+      </a>
+    );
+  if (["code", "tt", "samp", "var"].includes(name))
+    return (
+      <HtmlCode key={key} tag={name}>
+        {content}
+      </HtmlCode>
+    );
+  if (name === "kbd")
+    return (
+      <kbd key={key} className={KBD_CLASS}>
+        {content}
+      </kbd>
+    );
+  if (Object.hasOwn(FORMAT_CLASS, name))
+    return createElement(name, { key, className: FORMAT_CLASS[name] }, content);
+  if (name === "sub")
+    return createElement(
+      name,
+      { key, className: "relative bottom-[-0.25em] text-[75%] leading-[0] align-baseline" },
+      content,
+    );
+  if (name === "sup")
+    return createElement(
+      name,
+      { key, className: "relative top-[-0.5em] text-[75%] leading-[0] align-baseline" },
+      content,
+    );
+  if (["q", "ruby", "rt", "rp"].includes(name)) return createElement(name, { key }, content);
+  if (name === "p" || name === "div")
+    return createElement(
+      name,
+      {
+        key,
+        style: attrs.align ? { textAlign: attrs.align as CSSProperties["textAlign"] } : undefined,
+      },
+      content,
+    );
+  const heading = /^h([1-6])$/.exec(name);
+  if (heading)
+    return createElement(
+      name,
+      {
+        key,
+        className: (summary ? SUMMARY_HEADING_CLASS : HEADING_CLASS)[Number(heading[1]) - 1],
+      },
+      content,
+    );
+  if (name === "hr") return <hr key={key} className="border-t-[0.25em] border-line" />;
+  return <Fragment key={key}>{content}</Fragment>;
+}
+
+function renderHtmlItems(items: readonly HtmlRenderItem[], summary = false): ReactNode[] {
+  const result: ReactNode[] = [];
+  let detailsDepth = 0;
+  const stack: {
+    tag: ParsedHtmlTag;
+    attrs: HtmlAttr;
+    children: ReactNode[];
+    raw: string;
+    from: number;
+  }[] = [];
+  const push = (node: ReactNode) => {
+    const top = stack.at(-1);
+    if (top) top.children.push(node);
+    else result.push(node);
+  };
+  for (const item of items) {
+    if (item.kind === "node") {
+      push(item.node);
+      continue;
+    }
+    const { tag } = item.token;
+    if (tag.name === "details") {
+      if (tag.closing) detailsDepth = Math.max(0, detailsDepth - 1);
+      else if (!tag.selfClosing) detailsDepth += 1;
+      push(item.raw);
+      continue;
+    }
+    if (detailsDepth > 0 || !ALLOWED_TAGS.has(tag.name) || tag.name === "summary") {
+      push(item.raw);
+      continue;
+    }
+    if (tag.closing) {
+      const top = stack.at(-1);
+      if (top && top.tag.name === tag.name) {
+        stack.pop();
+        const element = htmlElement(top.tag, top.attrs, top.children, `html:${top.from}`, summary);
+        push(element);
+      } else push(item.raw);
+      continue;
+    }
+    if (tag.name === "br") {
+      if (Object.keys(tag.attrs).length === 0) push(<br key={`br:${item.token.from}`} />);
+      else push(item.raw);
+      continue;
+    }
+    if (tag.name === "hr") {
+      push(htmlElement(tag, allowedAttrs(tag), [], `hr:${item.token.from}`, summary));
+      continue;
+    }
+    if (tag.selfClosing) {
+      push(item.raw);
+      continue;
+    }
+    stack.push({
+      tag,
+      attrs: allowedAttrs(tag),
+      children: [],
+      raw: item.raw,
+      from: item.token.from,
+    });
+  }
+  let pending: ReactNode[] = [];
+  for (let index = stack.length - 1; index >= 0; index--) {
+    const frame = stack[index];
+    const content = [...frame.children, ...pending];
+    if ((frame.tag.name === "p" || frame.tag.name === "div") && frame.attrs.align !== undefined)
+      pending = [htmlElement(frame.tag, frame.attrs, content, `html:${frame.from}`, summary)];
+    else pending = [frame.raw, ...content];
+  }
+  result.push(...pending);
+  return result;
+}
+
+function rawParts(node: SyntaxNode, source: string): RawPart[] {
+  const parts: RawPart[] = [];
+  let at = node.from;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.from > at) parts.push({ kind: "text", text: source.slice(at, child.from), from: at });
+    parts.push({ kind: "node", node: child });
+    at = child.to;
+  }
+  if (node.to > at) parts.push({ kind: "text", text: source.slice(at, node.to), from: at });
+  return parts;
+}
+
+function renderParts(
+  parts: readonly RawPart[],
+  source: string,
+  query: string | null,
+  summary = false,
+): ReactNode[] {
+  const items: HtmlRenderItem[] = [];
+  for (const part of parts) {
+    if (part.kind === "text") {
+      if (part.text !== "")
+        items.push({
+          kind: "node",
+          node: (
+            <MarkdownText key={`t:${part.from}`} text={part.text} from={part.from} query={query} />
+          ),
+        });
+      continue;
+    }
+    const { node } = part;
+    const key = `${node.name}:${node.from}`;
+    if (HIDDEN.has(node.name)) continue;
+    if (node.name === "Entity") {
+      const raw = source.slice(node.from, node.to);
+      const decoded = decodeEntities(raw);
+      items.push({
+        kind: "node",
+        node:
+          decoded !== raw ? (
+            <Fragment key={key}>{highlighted(decoded, query)}</Fragment>
+          ) : (
+            <MarkdownText key={key} text={raw} from={node.from} query={query} />
+          ),
+      });
+      continue;
+    }
+    if (node.name === "HTMLTag") {
+      const raw = source.slice(node.from, node.to);
+      const tag = parseHtmlTag(raw);
+      if (!tag) {
+        items.push({
+          kind: "node",
+          node: <MarkdownText key={key} text={raw} from={node.from} query={query} />,
+        });
+        continue;
+      }
+      items.push({ kind: "tag", token: { from: node.from, to: node.to, tag }, raw });
+      continue;
+    }
+    const rendered = element(node, source, query);
+    if (rendered === null || rendered === undefined) continue;
+    items.push({
+      kind: "node",
+      node:
+        typeof rendered === "string" ? (
+          <MarkdownText key={key} text={rendered} from={node.from} query={query} />
+        ) : (
+          <Fragment key={key}>{rendered}</Fragment>
+        ),
+    });
+  }
+  return renderHtmlItems(items, summary);
+}
+
+function children(
+  node: SyntaxNode,
+  source: string,
+  query: string | null,
+  legacy = false,
+): ReactNode[] {
+  if (legacy) return legacyChildren(node, source, query);
+  return renderParts(rawParts(node, source), source, query);
+}
+
+function trimmedChildren(
+  node: SyntaxNode,
+  source: string,
+  query: string | null,
+  legacy = false,
+): ReactNode[] {
+  if (legacy) return legacyTrimmedChildren(node, source, query);
+  const parts = rawParts(node, source);
+  const first = parts.find((part) => part.kind === "text" && part.text !== "");
+  if (first && first.kind === "text") {
+    const trimmed = first.text.replace(/^\s+/, "");
+    first.from += first.text.length - trimmed.length;
+    first.text = trimmed;
+  }
+  const lastIndex = parts.findLastIndex((part) => part.kind === "text" && part.text !== "");
+  if (lastIndex >= 0) {
+    const last = parts[lastIndex];
+    const trailingHidden = parts
+      .slice(lastIndex + 1)
+      .every((part) => part.kind === "node" && HIDDEN.has(part.node.name));
+    if (last.kind === "text" && trailingHidden) last.text = last.text.replace(/\s+$/, "");
+  }
+  return renderParts(parts, source, query);
+}
+
+function legacyChildren(node: SyntaxNode, source: string, query: string | null): ReactNode[] {
   const parts: ReactNode[] = [];
   let at = node.from;
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.from > at) parts.push(source.slice(at, child.from));
-    parts.push(element(child, source, query));
+    parts.push(element(child, source, query, undefined, {}, true));
     at = child.to;
   }
   if (node.to > at) parts.push(source.slice(at, node.to));
-  return parts;
+  return marked(parts, query);
+}
+
+function legacyTrimmedChildren(
+  node: SyntaxNode,
+  source: string,
+  query: string | null,
+): ReactNode[] {
+  const parts = rawParts(node, source);
+  const first = parts.find((part) => part.kind === "text" && part.text !== "");
+  if (first && first.kind === "text") {
+    const trimmed = first.text.replace(/^\s+/, "");
+    first.from += first.text.length - trimmed.length;
+    first.text = trimmed;
+  }
+  return marked(
+    parts.map((part) =>
+      part.kind === "text" ? part.text : element(part.node, source, query, undefined, {}, true),
+    ),
+    query,
+  );
 }
 
 function marked(parts: ReactNode[], query: string | null): ReactNode[] {
@@ -299,18 +758,6 @@ function marked(parts: ReactNode[], query: string | null): ReactNode[] {
       part
     ),
   );
-}
-
-function children(node: SyntaxNode, source: string, query: string | null): ReactNode[] {
-  return marked(rawChildren(node, source, query), query);
-}
-
-function trimmedChildren(node: SyntaxNode, source: string, query: string | null): ReactNode[] {
-  const parts = rawChildren(node, source, query);
-  const first = parts.findIndex((part) => part !== null && part !== "");
-  if (first >= 0 && typeof parts[first] === "string")
-    parts[first] = (parts[first] as string).replace(/^\s+/, "");
-  return marked(parts, query);
 }
 
 function codeText(node: SyntaxNode, source: string): string {
@@ -333,14 +780,64 @@ function listStart(list: SyntaxNode, source: string): number {
   return Number.isFinite(parsed) ? parsed : 1;
 }
 
-function taskMarker(item: SyntaxNode, source: string): string | null {
+function taskState(item: SyntaxNode, source: string): "open" | "done" | null {
   const marker = item.getChild("Task")?.getChild("TaskMarker");
   if (!marker) return null;
-  return /x/i.test(source.slice(marker.from, marker.to)) ? "☑" : "☐";
+  return /x/i.test(source.slice(marker.from, marker.to)) ? "done" : "open";
 }
 
-const LIST_ITEM_CLASS =
-  "relative pl-[2em] before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.35em] before:content-[attr(data-marker)]";
+const LIST_ITEM_BASE = "relative pl-[2em]";
+const LIST_ITEM_NUMBER = `${LIST_ITEM_BASE} before:absolute before:right-[calc(100%_-_2em)] before:whitespace-nowrap before:pr-[0.375em] before:content-[attr(data-marker)]`;
+const BULLET_ITEM_CLASS: Record<BulletShape, string> = {
+  disc: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:rounded-full before:bg-current before:content-['']`,
+  circle: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.28125em)] before:h-[0.4375em] before:w-[0.4375em] before:rounded-full before:border before:border-current before:box-border before:content-['']`,
+  square: `${LIST_ITEM_BASE} before:absolute before:top-[0.5lh] before:-translate-y-1/2 before:right-[calc(100%_-_1.21875em)] before:h-[0.3125em] before:w-[0.3125em] before:bg-current before:content-['']`,
+};
+
+function renderBlocks(
+  parent: SyntaxNode,
+  source: string,
+  query: string | null,
+  options: {
+    container: "root" | "quote" | "item";
+    tight?: boolean;
+    task?: "open" | "done" | null;
+  },
+): ReactNode[] {
+  const all: SyntaxNode[] = [];
+  for (let child = parent.firstChild; child; child = child.nextSibling) all.push(child);
+  const blocks = all.filter((child) => BLOCK_NAMES.has(child.name));
+  const indexOf = new Map(blocks.map((node, index) => [node, index]));
+  const nodes: ReactNode[] = [];
+  for (const child of all) {
+    if (HIDDEN.has(child.name)) continue;
+    const index = indexOf.get(child);
+    if (index === undefined) {
+      const rendered = element(child, source, query);
+      if (rendered !== null && rendered !== undefined)
+        nodes.push(<Fragment key={`${child.name}:${child.from}`}>{rendered}</Fragment>);
+      continue;
+    }
+    const kind = blockKind(child);
+    const nested = kind === "list" && child.parent?.name === "ListItem";
+    const margins = blockMargins(kind, {
+      first: index === 0,
+      last: index === blocks.length - 1,
+      container: options.container,
+      tight: options.tight ?? false,
+      nested,
+    });
+    nodes.push(
+      element(child, source, query, undefined, {
+        marginTop: margins.top,
+        marginBottom: margins.bottom,
+        tight: options.tight ?? false,
+        task: options.task,
+      }),
+    );
+  }
+  return nodes;
+}
 
 function TableRowCells({
   row,
@@ -369,7 +866,7 @@ function TableRowCells({
           <Tag
             key={column}
             className={`border border-line px-[13px] py-[6px] align-middle tabular-nums ${
-              head ? "font-bold text-center" : "text-left"
+              head ? "font-semibold text-center" : "text-left"
             }`}
             style={side === undefined ? undefined : { textAlign: side }}
           >
@@ -381,11 +878,106 @@ function TableRowCells({
   );
 }
 
+function renderHtmlText(text: string, from: number, query: string | null): ReactNode {
+  const nodes: ReactNode[] = [];
+  const pattern = /&(?:#x?[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);/g;
+  let at = 0;
+  for (let found; (found = pattern.exec(text));) {
+    if (found.index > at)
+      nodes.push(
+        <MarkdownText
+          key={`t:${from + at}`}
+          text={text.slice(at, found.index)}
+          from={from + at}
+          query={query}
+        />,
+      );
+    const raw = found[0];
+    const decoded = decodeEntities(raw);
+    nodes.push(
+      decoded !== raw ? (
+        <Fragment key={`e:${from + found.index}`}>{highlighted(decoded, query)}</Fragment>
+      ) : (
+        <MarkdownText
+          key={`e:${from + found.index}`}
+          text={raw}
+          from={from + found.index}
+          query={query}
+        />
+      ),
+    );
+    at = found.index + raw.length;
+  }
+  if (at < text.length)
+    nodes.push(
+      <MarkdownText key={`t:${from + at}`} text={text.slice(at)} from={from + at} query={query} />,
+    );
+  return nodes.length === 1 ? nodes[0] : <Fragment>{nodes}</Fragment>;
+}
+
+function renderHtmlBlock(
+  node: SyntaxNode,
+  source: string,
+  query: string | null,
+  options: ElementOptions,
+): ReactNode {
+  const raw = source.slice(node.from, node.to);
+  const rawItems: (
+    | { kind: "text"; text: string; from: number }
+    | { kind: "tag"; token: HtmlTagToken; raw: string }
+  )[] = [];
+  let cursor = 0;
+  for (const range of tagTokens(raw)) {
+    if (range.from > cursor)
+      rawItems.push({
+        kind: "text",
+        text: raw.slice(cursor, range.from),
+        from: node.from + cursor,
+      });
+    const tag = parseHtmlTag(raw.slice(range.from, range.to));
+    if (tag)
+      rawItems.push({
+        kind: "tag",
+        token: { from: node.from + range.from, to: node.from + range.to, tag },
+        raw: raw.slice(range.from, range.to),
+      });
+    else
+      rawItems.push({
+        kind: "text",
+        text: raw.slice(range.from, range.to),
+        from: node.from + range.from,
+      });
+    cursor = range.to;
+  }
+  if (cursor < raw.length)
+    rawItems.push({ kind: "text", text: raw.slice(cursor), from: node.from + cursor });
+  const items: HtmlRenderItem[] = [];
+  for (const item of rawItems) {
+    if (item.kind === "tag") {
+      items.push({ kind: "tag", token: item.token, raw: item.raw });
+      continue;
+    }
+    const text = item.text.replace(/^\n/, "").replace(/\n$/, "");
+    if (text !== "") items.push({ kind: "node", node: renderHtmlText(text, item.from, query) });
+  }
+  return (
+    <div
+      key={`HTMLBlock:${node.from}`}
+      className="whitespace-pre-wrap"
+      style={marginStyle(options)}
+    >
+      {renderHtmlItems(items)}
+    </div>
+  );
+}
+
 function element(
   node: SyntaxNode,
   source: string,
   query: string | null,
   marker?: string,
+  options: ElementOptions = {},
+  legacy = false,
 ): ReactNode {
   const key = `${node.name}:${node.from}`;
   const name = node.name;
@@ -396,46 +988,83 @@ function element(
     const Tag = `h${level}` as "h1";
     return (
       <HeadingContext key={key} value={true}>
-        <Tag className={HEADING_CLASS[level - 1]}>{trimmedChildren(node, source, query)}</Tag>
+        <Tag className={HEADING_CLASS[level - 1]} style={marginStyle(options)}>
+          {trimmedChildren(node, source, query, legacy)}
+        </Tag>
       </HeadingContext>
     );
   }
   switch (name) {
-    case "HTMLTag": {
-      const tag = source.slice(node.from, node.to);
-      return isCellBreak(node, tag) ? <br key={key} /> : tag;
-    }
+    case "HTMLTag":
+      return source.slice(node.from, node.to);
+    case "HTMLBlock":
+      return renderHtmlBlock(node, source, query, options);
     case "Paragraph":
       return (
         <Fragment key={key}>
-          <p className="whitespace-pre-wrap">{children(node, source, query)}</p>
-          <ParagraphImages node={node} source={source} />
+          <p className="whitespace-pre-wrap" style={marginStyle(options)}>
+            {children(node, source, query, legacy)}
+          </p>
+          {legacy ? null : <ParagraphImages node={node} source={source} />}
         </Fragment>
       );
-    case "Image":
+    case "Task":
+      return (
+        <div key={key} className="whitespace-pre-wrap" style={marginStyle(options)}>
+          {options.task ? (
+            <input
+              type="checkbox"
+              disabled
+              checked={options.task === "done"}
+              style={{
+                accentColor: "var(--color-accent)",
+                margin: "0 0.2em 0.25em -1.4em",
+                verticalAlign: "middle",
+              }}
+            />
+          ) : null}
+          {trimmedChildren(node, source, query, legacy)}
+        </div>
+      );
+    case "Image": {
+      if (legacy) {
+        const { alt } = imageOf(node, (from, to) => source.slice(from, to), null);
+        return (
+          <span key={key} className="text-accent">
+            {highlighted(imageLabel(alt), query)}
+          </span>
+        );
+      }
       return <InlineImage key={key} node={node} source={source} query={query} />;
+    }
     case "Emphasis":
-      return <em key={key}>{children(node, source, query)}</em>;
+      return <em key={key}>{children(node, source, query, legacy)}</em>;
     case "StrongEmphasis":
-      return <strong key={key}>{children(node, source, query)}</strong>;
+      return (
+        <strong key={key} className={legacy ? undefined : "font-semibold"}>
+          {children(node, source, query, legacy)}
+        </strong>
+      );
     case "Strikethrough":
-      return <del key={key}>{children(node, source, query)}</del>;
+      return <del key={key}>{children(node, source, query, legacy)}</del>;
     case "InlineCode":
       return <InlineCode key={key} node={node} source={source} query={query} />;
     case "FencedCode":
     case "CodeBlock": {
       const info = node.getChild("CodeInfo");
       const language = info ? source.slice(info.from, info.to).trim().split(/\s+/)[0] : "";
+      const style = marginStyle(options);
       const code = (
         <pre
           key={key}
+          style={style}
           className="overflow-x-auto rounded-[6px] bg-ground p-[16px] font-mono text-[0.85em] leading-[1.45]"
         >
           <code>{highlighted(codeText(node, source), query)}</code>
         </pre>
       );
       if (name === "FencedCode" && language.toLowerCase() === "mermaid")
-        return <MermaidFigure key={key} from={node.from} code={code} />;
+        return <MermaidFigure key={key} from={node.from} code={code} style={style} />;
       return code;
     }
     case "BulletList":
@@ -443,42 +1072,69 @@ function element(
       const depth = listDepth(node);
       const ordered = name === "OrderedList";
       const start = ordered ? listStart(node, source) : 1;
+      const loose = listIsLoose(node, source);
       const ListTag = ordered ? "ol" : "ul";
       return (
         <ListTag
           key={key}
           start={ordered ? start : undefined}
-          className="m-0 list-none p-0 [&>li+li]:mt-[0.25em]"
+          style={marginStyle(options)}
+          className={`m-0 list-none p-0 ${
+            loose ? "[&>li+li]:mt-[calc(1*var(--md-body-size,1em))]" : "[&>li+li]:mt-[0.25em]"
+          }`}
         >
           {node.getChildren("ListItem").map((item, index) => {
-            const task = taskMarker(item, source);
+            const task = taskState(item, source);
             const itemMarker =
-              task ?? (ordered ? orderedLabel(depth, start + index) : bulletLabel(depth));
-            return element(item, source, query, itemMarker);
+              task !== null
+                ? undefined
+                : ordered
+                  ? orderedLabel(depth, start + index)
+                  : bulletLabel(depth);
+            const bullet = task === null && !ordered ? bulletShape(depth) : undefined;
+            return element(item, source, query, itemMarker, { tight: !loose, task, bullet });
           })}
         </ListTag>
       );
     }
-    case "ListItem":
+    case "ListItem": {
+      const task = options.task ?? null;
+      const className =
+        task !== null
+          ? LIST_ITEM_BASE
+          : options.bullet
+            ? BULLET_ITEM_CLASS[options.bullet]
+            : marker !== undefined
+              ? LIST_ITEM_NUMBER
+              : LIST_ITEM_BASE;
       return (
-        <li key={key} data-marker={marker} className={LIST_ITEM_CLASS}>
-          {trimmedChildren(node, source, query)}
+        <li key={key} data-marker={marker} className={className}>
+          {renderBlocks(node, source, query, {
+            container: "item",
+            tight: options.tight ?? false,
+            task,
+          })}
         </li>
       );
-    case "Task":
-      return <Fragment key={key}>{trimmedChildren(node, source, query)}</Fragment>;
+    }
     case "Blockquote":
       return (
-        <blockquote key={key} className="border-l-[0.25em] border-line pl-[1em] text-muted">
-          {trimmedChildren(node, source, query)}
+        <blockquote
+          key={key}
+          className="border-l-[0.25em] border-line pl-[1em] text-muted"
+          style={marginStyle(options)}
+        >
+          {renderBlocks(node, source, query, { container: "quote" })}
         </blockquote>
       );
     case "HorizontalRule":
-      return <hr key={key} className="my-2 border-t-[0.25em] border-line" />;
+      return (
+        <hr key={key} className="border-t-[0.25em] border-line" style={marginStyle(options)} />
+      );
     case "Link":
       return (
         <span key={key} className="text-accent underline">
-          {children(node, source, query)}
+          {children(node, source, query, legacy)}
         </span>
       );
     case "URL":
@@ -502,7 +1158,7 @@ function element(
         ...rows.map(cellColumns),
       );
       return (
-        <table key={key} className="my-1 max-w-full border-collapse">
+        <table key={key} style={marginStyle(options)} className="max-w-full border-collapse">
           {head ? (
             <thead>
               <tr>
@@ -543,7 +1199,7 @@ function element(
     }
     default:
       return node.firstChild ? (
-        <span key={key}>{children(node, source, query)}</span>
+        <span key={key}>{children(node, source, query, legacy)}</span>
       ) : (
         source.slice(node.from, node.to)
       );
@@ -556,44 +1212,208 @@ type FoldOptions = {
   toggle?: (fold: MarkdownFold) => void;
 };
 
+function emojiRanges(source: string, tree: ReturnType<typeof markdown.parse>): EmojiMatch[] {
+  const skip: SkipRange[] = [];
+  tree.iterate({
+    enter(ref) {
+      const name = ref.name;
+      if (name === "InlineCode" || name === "FencedCode" || name === "CodeBlock") {
+        skip.push({ from: ref.from, to: ref.to });
+        return false;
+      }
+      if (name === "HTMLBlock") {
+        const raw = source.slice(ref.from, ref.to);
+        for (const range of tagTokens(raw))
+          skip.push({ from: ref.from + range.from, to: ref.from + range.to });
+        return false;
+      }
+      if (name === "Image") {
+        skip.push({ from: ref.from, to: ref.to });
+        return false;
+      }
+      if (
+        [
+          "Escape",
+          "HTMLTag",
+          "LinkReference",
+          "LinkTitle",
+          "LinkLabel",
+          "LinkMark",
+          "CodeMark",
+          "CodeInfo",
+          "HeaderMark",
+          "EmphasisMark",
+          "StrikethroughMark",
+          "TableDelimiter",
+          "ListMark",
+          "TaskMarker",
+          "QuoteMark",
+        ].includes(name)
+      )
+        skip.push({ from: ref.from, to: ref.to });
+      if (
+        name === "URL" &&
+        ["Link", "Image", "Autolink", "LinkReference"].includes(ref.node.parent?.name ?? "")
+      )
+        skip.push({ from: ref.from, to: ref.to });
+      return undefined;
+    },
+  });
+  return findEmoji(source, skip);
+}
+
+type BlockEntry = {
+  top: number;
+  bottom: number;
+  block: boolean;
+  render: (margins: { top: number; bottom: number }) => ReactNode;
+};
+
+function rawBlockMargins(kind: string): { top: number; bottom: number } {
+  if (kind === "heading") return { top: 1.5, bottom: 1 };
+  if (kind === "hr") return { top: 1.5, bottom: 1.5 };
+  return { top: 0, bottom: 1 };
+}
+
+function summaryLabel(fold: MarkdownFold, query: string | null): ReactNode {
+  const { headingLevel, inner } = summaryInner(fold);
+  const tree = inlineMarkdown.parse(inner);
+  const emoji = emojiRanges(inner, tree);
+  const node = tree.topNode.firstChild;
+  const content = (
+    <EmojiContext.Provider value={emoji}>
+      {node ? renderParts(rawParts(node, inner), inner, query, true) : highlighted(inner, query)}
+    </EmojiContext.Provider>
+  );
+  if (headingLevel === undefined) return <strong>{content}</strong>;
+  const Tag = `h${headingLevel}` as "h1";
+  return <Tag className={SUMMARY_HEADING_CLASS[headingLevel - 1]}>{content}</Tag>;
+}
+
+function topLevelEntries(
+  parent: SyntaxNode,
+  source: string,
+  query: string | null,
+  offset: number,
+  emoji: readonly EmojiMatch[],
+): BlockEntry[] {
+  const entries: BlockEntry[] = [];
+  const wrap = (key: string, node: ReactNode) => (
+    <EmojiContext.Provider key={key} value={emoji}>
+      <BlockOffset.Provider value={offset}>{node}</BlockOffset.Provider>
+    </EmojiContext.Provider>
+  );
+  for (let child = parent.firstChild; child; child = child.nextSibling) {
+    if (HIDDEN.has(child.name)) continue;
+    const key = `${offset}:${child.name}:${child.from}`;
+    if (!BLOCK_NAMES.has(child.name)) {
+      const rendered = element(child, source, query);
+      if (rendered !== null && rendered !== undefined)
+        entries.push({
+          top: 0,
+          bottom: 0,
+          block: false,
+          render: () => wrap(key, <Fragment key={key}>{rendered}</Fragment>),
+        });
+      continue;
+    }
+    const kind = blockKind(child);
+    const raw = rawBlockMargins(kind);
+    entries.push({
+      top: raw.top,
+      bottom: raw.bottom,
+      block: true,
+      render: ({ top, bottom }) =>
+        wrap(
+          key,
+          <Fragment key={key}>
+            {element(child, source, query, undefined, {
+              marginTop: top,
+              marginBottom: bottom,
+              tight: false,
+            })}
+          </Fragment>,
+        ),
+    });
+  }
+  return entries;
+}
+
 function blocks(
   source: string,
   query: string | null,
   { headings, states, toggle }: FoldOptions,
 ): ReactNode[] {
-  const parts: ReactNode[] = [];
-  let first = 0;
-  const through = (to: number) => {
-    const section = source.slice(first, to);
-    if (section.trim()) {
-      const body: ReactNode[] = [];
-      const tree = markdown.parse(section);
-      for (let child = tree.topNode.firstChild; child; child = child.nextSibling)
-        body.push(element(child, section, query));
-      parts.push(
-        <BlockOffset key={first} value={first}>
-          {marked(body, query)}
-        </BlockOffset>,
-      );
-    }
-    first = to;
+  const lines = source.split("\n");
+  const offsets: number[] = [];
+  let cursor = 0;
+  for (const line of lines) {
+    offsets.push(cursor);
+    cursor += line.length + 1;
+  }
+  const sliceOf = (first: number, last: number) => {
+    const from = offsets[first] ?? 0;
+    const to = (offsets[last] ?? 0) + (lines[last]?.length ?? 0);
+    return { text: source.slice(from, to), offset: from };
   };
+  type BlockNode =
+    | { kind: "prose"; first: number; last: number }
+    | { kind: "fold"; fold: MarkdownFold; open: boolean; children: BlockNode[] };
+  const root: BlockNode[] = [];
   if (headings && states) {
-    let at = 0;
-    const ends = new Set([...headings.values()].map((fold) => fold.end));
-    const lines = source.split("\n");
-    for (const [index, line] of lines.entries()) {
-      if (ends.has(index)) through(at);
-      const fold = headings.get(index);
-      if (fold) {
-        through(at);
-        const open = foldOpen(states, fold);
-        parts.push(
+    const folds = [...headings.values()].sort((a, b) => a.start - b.start);
+    const parts = foldParts(lines.length, folds);
+    const stack: { node: BlockNode & { kind: "fold" }; visible: boolean }[] = [];
+    for (const part of parts) {
+      while (stack.length > part.parents.length) stack.pop();
+      const parent = stack.at(-1);
+      const visible = stack.every((entry) => entry.visible);
+      if (part.heading) {
+        const open = foldOpen(states, part.heading);
+        const node = { kind: "fold" as const, fold: part.heading, open, children: [] };
+        if (visible) (parent ? parent.node.children : root).push(node);
+        stack.push({ node, visible: visible && open });
+      } else if (visible) {
+        const node = { kind: "prose" as const, first: part.first, last: part.last };
+        (parent ? parent.node.children : root).push(node);
+      }
+    }
+  } else {
+    root.push({ kind: "prose", first: 0, last: lines.length - 1 });
+  }
+  const renderContainer = (nodes: BlockNode[]): BlockEntry[] => {
+    const entries: BlockEntry[] = [];
+    for (const node of nodes) {
+      if (node.kind === "prose") {
+        const { text, offset } = sliceOf(node.first, node.last);
+        if (!text.trim()) continue;
+        const tree = markdown.parse(text);
+        const emoji = emojiRanges(text, tree);
+        entries.push(...topLevelEntries(tree.topNode, text, query, offset, emoji));
+        continue;
+      }
+      const fold = node.fold;
+      const open = node.open;
+      const inner = open ? renderContainer(node.children) : [];
+      const hasInner = inner.length > 0;
+      if (hasInner) {
+        const innerBlocks = inner.filter((entry) => entry.block);
+        if (innerBlocks.length > 0) {
+          innerBlocks[0].top = 0;
+          innerBlocks[innerBlocks.length - 1].bottom = 1;
+        }
+      }
+      entries.push({
+        top: 0,
+        bottom: hasInner ? 0 : 1,
+        block: true,
+        render: ({ top, bottom }) => (
           <button
-            key={fold.key}
+            key={`fold:${fold.key}`}
             type="button"
             aria-expanded={open}
             className="flex w-full cursor-pointer items-baseline gap-2 rounded py-1 text-left font-bold [overflow-wrap:anywhere] hover:bg-raised focus-visible:outline-accent"
+            style={marginStyle({ marginTop: top, marginBottom: bottom })}
             onMouseDown={(event) => event.preventDefault()}
             onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -604,32 +1424,23 @@ function blocks(
             <span aria-hidden="true" className="shrink-0 select-none text-accent">
               {open ? "▾" : "▸"}
             </span>
-            <strong>{highlighted(fold.label, query)}</strong>
-          </button>,
-        );
-      }
-      at += line.length + 1;
+            {summaryLabel(fold, query)}
+          </button>
+        ),
+      });
+      if (hasInner) entries.push(...inner);
     }
-  }
-  through(source.length);
-  return marked(parts, query);
+    const blocksInContainer = entries.filter((entry) => entry.block);
+    if (blocksInContainer.length > 0) {
+      blocksInContainer[0].top = 0;
+      blocksInContainer[blocksInContainer.length - 1].bottom = 0;
+    }
+    return entries;
+  };
+  return renderContainer(root).map((entry) =>
+    entry.render({ top: entry.top, bottom: entry.bottom }),
+  );
 }
-
-const inlineMarkdown = markdown.configure({
-  parseBlock: [
-    {
-      name: "InlineText",
-      before: "IndentedCode",
-      parse(context, { text }) {
-        const from = context.lineStart;
-        const parts = context.parser.parseInline(text, from);
-        context.addElement(context.elt("Paragraph", from, from + text.length, parts));
-        context.nextLine();
-        return true;
-      },
-    },
-  ],
-});
 
 export function MarkdownInline({ source }: { source: string }) {
   const text = source.replace(/\r\n?|\n/g, " ");
@@ -637,7 +1448,7 @@ export function MarkdownInline({ source }: { source: string }) {
   return (
     <span>
       <LegacyInlineContext value={true}>
-        {line ? children(line, text, null) : text}
+        {line ? legacyChildren(line, text, null) : text}
       </LegacyInlineContext>
     </span>
   );
@@ -667,7 +1478,7 @@ export function MarkdownBlock({
   );
   return (
     <ImagesOfBlock value={context}>
-      <div className="flex flex-col gap-1 py-0.5">{blocks(source, query, folds)}</div>
+      <div>{blocks(source, query, folds)}</div>
     </ImagesOfBlock>
   );
 }

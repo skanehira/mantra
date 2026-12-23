@@ -56,7 +56,10 @@ beforeEach(() => {
   });
   registerStageTool(registry, {
     conversation: () => null,
+    worktree: () => null,
     uncommittedChanges: async () => ok([]),
+    headCommit: async () => ok("0".repeat(40)),
+    countedPullRequests: () => 0,
     report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
     changed: () => {},
     log: () => {},
@@ -185,6 +188,72 @@ it("工程が完了で閉じた会話を開き直すと、保存した工程を�
     { seq: 2, stage: "reply", trigger: "reopen", at: reopenedAt },
   ]);
 });
+
+it.each(Object.keys(send) as (keyof typeof send)[])(
+  "%sで手動で設定したステータスで閉じた会話を開き直すと、保存した工程と手動で設定した印を空にする",
+  async (path) => {
+    runnerDb.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'pending', stage_changed_at = ?, stage_manual = 1 WHERE id = 'before'",
+      )
+      .run(closedAt);
+    runnerDb.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id,seq,stage,trigger,at) VALUES ('before',1,'pending','manual',?)",
+      )
+      .run(closedAt);
+    expect((await send[path]("before")).ok).toBe(true);
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT stage, stage_changed_at AS changedAt, stage_manual AS manual, closed_at AS closedAt FROM conversations WHERE id='before'",
+        )
+        .get(),
+    ).toEqual({ stage: null, changedAt: null, manual: 0, closedAt: null });
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT seq, stage, trigger FROM conversation_stage_events WHERE conversation_id='before' ORDER BY seq",
+        )
+        .all(),
+    ).toEqual([
+      { seq: 1, stage: "pending", trigger: "manual" },
+      { seq: 2, stage: "reply", trigger: "reopen" },
+    ]);
+  },
+);
+
+it.each(Object.keys(send) as (keyof typeof send)[])(
+  "%sでマージ承認で閉じた会話を開き直すと、承認の記録も消す",
+  async (path) => {
+    runnerDb.sqlite
+      .prepare(
+        "UPDATE conversations SET stage = 'merge_approval', stage_changed_at = ? WHERE id = 'before'",
+      )
+      .run(closedAt);
+    runnerDb.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals (conversation_id, worktree_id, branch, "commit", issues, created_at)
+         VALUES ('before', 'wt', 'feature/x', 'abc', '[]', ?)`,
+      )
+      .run(closedAt);
+    expect((await send[path]("before")).ok).toBe(true);
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT stage, stage_changed_at AS changedAt, closed_at AS closedAt FROM conversations WHERE id='before'",
+        )
+        .get(),
+    ).toEqual({ stage: null, changedAt: null, closedAt: null });
+    expect(
+      server.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='before'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+  },
+);
 
 it("閉じた会話のスレッドへ指示を送ると、実装の工程のまま閉じた元の会話も開き直り、工程は応答に戻る", async () => {
   runnerDb.sqlite

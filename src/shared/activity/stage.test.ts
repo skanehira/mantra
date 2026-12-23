@@ -3,6 +3,8 @@ import {
   formatStageElapsed,
   formatTokenCount,
   formatTurnElapsed,
+  filterConversationStatusCandidates,
+  formatWorkDuration,
   resolveStage,
   stageCategory,
 } from "./stage";
@@ -62,6 +64,15 @@ describe("経過の書き方", () => {
   it("開発者が始めた会話で AI が応答に戻したと知らせた工程は、応答に分類する", () => {
     expect(stageCategory("reply")).toBe("reply");
   });
+  it.each([
+    [59_999, "1分未満"],
+    [60_000, "1分"],
+    [3_599_999, "59分"],
+    [3_600_000, "1時間0分"],
+    [366_000_000, "101時間40分"],
+  ])("作業にかかった時間 %i ms を %s と書く", (duration, expected) => {
+    expect(formatWorkDuration(duration)).toBe(expected);
+  });
   it("設計完了の工程を完了に分類し、画面の工程の名前を設計完了とする", () => {
     expect(stageCategory("design_completed")).toBe("done");
     expect(
@@ -91,5 +102,41 @@ describe("経過の書き方", () => {
     [1_180_000_000, "1.1B"],
   ])("出力トークンの数 %i を %s と書く", (tokens, expected) => {
     expect(formatTokenCount(tokens)).toBe(expected);
+  });
+});
+
+describe("ステータスの候補", () => {
+  it("打った文字が空なら、表の値とカラムの名前を表の順にすべて返す", () => {
+    expect(filterConversationStatusCandidates("")).toEqual([
+      { value: "reply", column: "応答" },
+      { value: "design", column: "設計" },
+      { value: "design_review", column: "設計" },
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+      { value: "pending", column: "ペンディング" },
+      { value: "done", column: "完了" },
+    ]);
+  });
+  it("大文字と小文字を区別せずに値に含む候補を残し、値が打った文字で始まるものを先に、ほかを後に表の順で並べる", () => {
+    expect(filterConversationStatusCandidates("P")).toEqual([
+      { value: "pending", column: "ペンディング" },
+      { value: "reply", column: "応答" },
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+    ]);
+    expect(filterConversationStatusCandidates("review")).toEqual([
+      { value: "design_review", column: "設計" },
+      { value: "impl_review", column: "実装" },
+    ]);
+    expect(filterConversationStatusCandidates("IN")).toEqual([
+      { value: "pending", column: "ペンディング" },
+    ]);
+    expect(filterConversationStatusCandidates("IM")).toEqual([
+      { value: "implement", column: "実装" },
+      { value: "impl_review", column: "実装" },
+    ]);
+  });
+  it("当てはまる候補が無ければ空を返す", () => {
+    expect(filterConversationStatusCandidates("zzz")).toEqual([]);
   });
 });

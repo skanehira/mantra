@@ -38,6 +38,9 @@ else
   SHELL="$E2E_HOME/terminal-shell"
   cat > "$SHELL" <<'TERMINAL_SHELL'
 #!/bin/sh
+if [ "${1:-}" = "-c" ]; then
+  exec /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color /bin/sh "$@"
+fi
 exec /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color /bin/sh -i
 TERMINAL_SHELL
 fi

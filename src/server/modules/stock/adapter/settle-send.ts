@@ -4,6 +4,7 @@ import { and, desc, eq, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { err, ok, type Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
+  conversationMergeApprovals,
   conversationPullRequests,
   conversationStageEvents,
   conversations,
@@ -65,11 +66,29 @@ function settle(
   return transaction(database, (tx) => {
     const saved = stockSendReceipt(tx, attemptId, id).settle(interrupted, acknowledged);
     const closedAt = saved?.closedAt ?? null;
+    const previousStage =
+      closedAt === null
+        ? undefined
+        : tx
+            .select({ stage: conversations.stage })
+            .from(conversations)
+            .where(
+              and(
+                eq(conversations.id, id),
+                eq(conversations.closedAt, closedAt),
+                isNotNull(conversations.stage),
+                or(
+                  isNull(conversations.stageChangedAt),
+                  lte(conversations.stageChangedAt, closedAt),
+                ),
+              ),
+            )
+            .get();
     const stageCleared =
       closedAt !== null &&
       tx
         .update(conversations)
-        .set({ stage: null, stageChangedAt: null })
+        .set({ stage: null, stageChangedAt: null, stageManual: false })
         .where(
           and(
             eq(conversations.id, id),
@@ -79,6 +98,15 @@ function settle(
           ),
         )
         .run().changes === 1;
+    if (stageCleared && previousStage?.stage === "merge_approval")
+      tx.delete(conversationMergeApprovals)
+        .where(
+          and(
+            eq(conversationMergeApprovals.conversationId, id),
+            isNull(conversationMergeApprovals.mergedAt),
+          ),
+        )
+        .run();
     const reopened =
       closedAt !== null &&
       tx

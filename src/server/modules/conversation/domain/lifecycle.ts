@@ -61,6 +61,7 @@ export interface LifecycleRepository {
   completeWithdrawal(id: string, at: number): void;
   delete(ids: string[]): void;
   relatedConversationIds(ids: string[]): string[];
+  mergedApprovalCommits(cwd: string): string[];
 }
 
 export type WithdrawalTarget =
@@ -80,7 +81,7 @@ export interface ClosedWorktreePort {
 export interface LifecycleDependencies {
   repository: LifecycleRepository;
   worktree: ClosedWorktreePort;
-  git(cwd: string): Promise<ClosingGitSummary>;
+  git(cwd: string, mergedCommits?: readonly string[]): Promise<ClosingGitSummary>;
   reserve(id: string, onlyIdle: boolean): Promise<Result<Reservation, LifecycleError>>;
   withdraw(target: WithdrawalTarget): Promise<void>;
   removeImages(id: string): Promise<void>;

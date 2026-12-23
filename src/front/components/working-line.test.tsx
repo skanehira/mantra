@@ -162,7 +162,8 @@ it("印を 120 ミリ秒ごとに替え、✽ まで進んだら同じ形を逆�
         action: "考え中",
         turnStartedAt: start,
         outputTokens: null,
-        samples: [],
+        decode: null,
+        decodeReceivedAt: null,
         heldRate: null,
         online: true,
         stage: null,
@@ -187,7 +188,8 @@ it("番の経過もトークンの数も分からなければ、括弧ごと出�
         action: "考え中",
         turnStartedAt: null,
         outputTokens: null,
-        samples: [],
+        decode: null,
+        decodeReceivedAt: null,
         heldRate: null,
         online: true,
         stage: null,
@@ -207,7 +209,8 @@ it("印を止めていても、番の経過を 1 秒ごとに計算し直す", (
         action: "考え中",
         turnStartedAt: start - 59_000,
         outputTokens: null,
-        samples: [],
+        decode: null,
+        decodeReceivedAt: null,
         heldRate: null,
         online: true,
         stage: null,
@@ -227,7 +230,7 @@ it("開発者が始めた会話では、動き・番の経過・トークンの�
     events: [message(1, start - 8000)],
     reducedMotion: true,
   });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 120 } });
+  receive({ seq: 1, type: "output_tokens", payload: { tokens: 120, decode: null } });
   expect(text()).toBe("✻ 考え中… (8秒 · ↓ 120 トークン)");
 });
 
@@ -262,7 +265,7 @@ it("issue では工程とその経過を続け、結果の届いていないツ�
     issueStage: { stageStartedAt: start - 11 * 60_000 },
     reducedMotion: true,
   });
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 2149 } });
+  receive({ seq: 2, type: "output_tokens", payload: { tokens: 2149, decode: null } });
   expect(text()).toBe("✻ ツールを実行中… (2分5秒 · ↓ 2.1k トークン) / 実装 11分");
   receiveEvent({
     seq: 3,
@@ -288,24 +291,42 @@ it.each([
     events: [message(1, start - 600_000)],
     reducedMotion: true,
   });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 120 } });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 120, decode: { tokens: 120, ms: 1000, streaming: true } },
+  });
   receiveEvent({ seq: 2, createdAt: start, ...answer } as Event);
   advance(3000);
   expect(text()).toBe("✻ 考え中… (3秒)");
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 0 } });
+  receive({ seq: 2, type: "output_tokens", payload: { tokens: 0, decode: null } });
   expect(text()).toBe("✻ 考え中… (3秒)");
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 5 } });
-  expect(text()).toBe("✻ 考え中… (3秒 · ↓ 5 トークン · 1 tok/s)");
+  receive({
+    seq: 2,
+    type: "output_tokens",
+    payload: { tokens: 5, decode: { tokens: 5, ms: 1000, streaming: false } },
+  });
+  expect(text()).toBe("✻ 考え中… (3秒 · ↓ 5 トークン · 5 tok/s)");
 });
 
-it("（US-078）考え中のあいだは直近 5 秒の出力の速さを tok/s で出し、ツールを実行中のあいだは考え中の最後に求めた速さを出し続ける", async () => {
+it("（US-078）考え中のあいだは今のメッセージのデコードの速さを tok/s で出し、ツールを実行中のあいだは考え中の最後に求めた速さを出し続ける", async () => {
   const { receive, receiveEvent, text } = await open({
     events: [message(1, start)],
     reducedMotion: true,
   });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 100 } });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 0, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 100 トークン)");
   advance(1000);
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 200 } });
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 100 トークン · 100 tok/s)");
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 200, decode: { tokens: 200, ms: 2000, streaming: true } },
+  });
   expect(text()).toBe("✻ 考え中… (1秒 · ↓ 200 トークン · 100 tok/s)");
 
   receiveEvent(toolUse(2, start + 1000));
@@ -314,56 +335,40 @@ it("（US-078）考え中のあいだは直近 5 秒の出力の速さを tok/s 
   expect(text()).toBe("✻ ツールを実行中… (11秒 · ↓ 200 トークン · 100 tok/s)");
 });
 
+it("（US-078）メッセージが確定すると、出力の速さは API が数えた出力トークン数と最初のトークンから確定までの時間で計算し直す", async () => {
+  const { receive, text } = await open({
+    events: [message(1, start)],
+    reducedMotion: true,
+  });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 50, decode: { tokens: 50, ms: 1000, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 50 トークン · 50 tok/s)");
+  advance(1000);
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 50 トークン · 25 tok/s)");
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 2000, streaming: false } },
+  });
+  advance(5000);
+  expect(text()).toBe("✻ 考え中… (6秒 · ↓ 100 トークン · 50 tok/s)");
+});
+
 it("ツールを実行中から考え中に戻ると、新しい速さを求められるまではツールの前の速さを出し、求められたら置き換える", async () => {
   const { receive, receiveEvent, text } = await open({
     events: [message(1, start)],
     reducedMotion: true,
   });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 100 } });
-  advance(1000);
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 200 } });
-  receiveEvent(toolUse(2, start + 1000));
-  advance(1000);
-  receiveEvent({
-    seq: 3,
-    createdAt: start + 2000,
-    type: "tool_result",
-    payload: { tool_use_id: "call", is_error: false, content: "ok", truncated: false, bytes: 2 },
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 200, decode: { tokens: 200, ms: 1000, streaming: false } },
   });
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 300 } });
-  const resumed = text();
-  advance(1000);
-
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 350 } });
-
-  expect({ resumed, measured: text() }).toEqual({
-    resumed: "✻ 考え中… (2秒 · ↓ 300 トークン · 100 tok/s)",
-    measured: "✻ 考え中… (3秒 · ↓ 350 トークン · 50 tok/s)",
-  });
-});
-
-it("新しい番が始まると、前の番で求めた速さを出さない", async () => {
-  const { receive, receiveEvent, text } = await open({
-    events: [message(1, start)],
-    reducedMotion: true,
-  });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 100 } });
-  advance(1000);
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 200 } });
-  receiveEvent(toolUse(2, start + 1000));
-
-  receiveEvent(message(3, start + 1000));
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 50 } });
-
-  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 50 トークン)");
-});
-
-it("ツールを実行中から考え中に戻ると、戻った後に最初に受けたトークンの数を速さの基準にする", async () => {
-  const { receive, receiveEvent, text } = await open({
-    events: [message(1, start - 10_000), toolUse(2, start - 5000)],
-    reducedMotion: true,
-  });
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 1000 } });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 200 トークン · 200 tok/s)");
+  receiveEvent(toolUse(2, start));
   advance(1000);
   receiveEvent({
     seq: 3,
@@ -371,82 +376,123 @@ it("ツールを実行中から考え中に戻ると、戻った後に最初に�
     type: "tool_result",
     payload: { tool_use_id: "call", is_error: false, content: "ok", truncated: false, bytes: 2 },
   });
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 1200 } });
-  advance(1000);
-
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 1300 } });
-
-  expect(text()).toBe("✻ 考え中… (12秒 · ↓ 1.3k トークン · 100 tok/s)");
+  receive({
+    seq: 3,
+    type: "output_tokens",
+    payload: { tokens: 600, decode: { tokens: 600, ms: 500, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 600 トークン · 200 tok/s)");
+  advance(500);
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 600 トークン · 200 tok/s)");
+  advance(500);
+  expect(text()).toBe("✻ 考え中… (2秒 · ↓ 600 トークン · 400 tok/s)");
 });
 
-it("つながらないあいだは出力の速さを出さず、つなぎ直した後は最初に受けたトークンの数を速さの基準にする", async () => {
+it("ツールを実行中から考え中に戻ると材料を捨て、戻った後に最初に受けた材料から速さを求める", async () => {
+  const { receive, receiveEvent, text } = await open({
+    events: [message(1, start)],
+    reducedMotion: true,
+  });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 1000, streaming: true } },
+  });
+  receiveEvent(toolUse(2, start));
+  advance(1000);
+  receiveEvent({
+    seq: 3,
+    createdAt: start + 1000,
+    type: "tool_result",
+    payload: { tool_use_id: "call", is_error: false, content: "ok", truncated: false, bytes: 2 },
+  });
+  advance(5000);
+  expect(text()).toBe("✻ 考え中… (6秒 · ↓ 100 トークン · 100 tok/s)");
+  receive({
+    seq: 3,
+    type: "output_tokens",
+    payload: { tokens: 50, decode: { tokens: 50, ms: 0, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (6秒 · ↓ 50 トークン · 100 tok/s)");
+  advance(1000);
+  expect(text()).toBe("✻ 考え中… (7秒 · ↓ 50 トークン · 50 tok/s)");
+});
+
+it("ツールを実行中のあいだに確定した材料の知らせが届くと、止めた速さが確定した値に替わる", async () => {
+  const { receive, receiveEvent, text } = await open({
+    events: [message(1, start)],
+    reducedMotion: true,
+  });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 500, streaming: true } },
+  });
+  receiveEvent(toolUse(2, start));
+  advance(1000);
+  expect(text()).toBe("✻ ツールを実行中… (1秒 · ↓ 100 トークン)");
+  receive({
+    seq: 2,
+    type: "output_tokens",
+    payload: { tokens: 220, decode: { tokens: 220, ms: 500, streaming: true } },
+  });
+  expect(text()).toBe("✻ ツールを実行中… (1秒 · ↓ 220 トークン)");
+  receive({
+    seq: 2,
+    type: "output_tokens",
+    payload: { tokens: 200, decode: { tokens: 200, ms: 1000, streaming: false } },
+  });
+  expect(text()).toBe("✻ ツールを実行中… (1秒 · ↓ 200 トークン · 200 tok/s)");
+});
+
+it("新しい番が始まると、前の番で求めた速さを出さない", async () => {
+  const { receive, receiveEvent, text } = await open({
+    events: [message(1, start)],
+    reducedMotion: true,
+  });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 1000, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 100 トークン · 100 tok/s)");
+  receiveEvent(message(2, start));
+  expect(text()).toBe("✻ 考え中… (0秒)");
+  receive({
+    seq: 2,
+    type: "output_tokens",
+    payload: { tokens: 50, decode: { tokens: 50, ms: 0, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 50 トークン)");
+});
+
+it("つながらないあいだは出力の速さを出さず、つなぎ直した後は次の材料が届くまでトークンの数と速さを出さない", async () => {
   const { session, receive, text } = await open({
     events: [message(1, start)],
     reducedMotion: true,
   });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 100 } });
-  advance(1000);
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 200 } });
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 100, decode: { tokens: 100, ms: 1000, streaming: true } },
+  });
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 100 トークン · 100 tok/s)");
 
   act(() => session.connection(false));
-  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 200 トークン)");
+  expect(text()).toBe("✻ 考え中… (0秒 · ↓ 100 トークン)");
+  advance(1000);
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 100 トークン)");
 
   act(() => session.connection(true));
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 1000 } });
-  advance(1000);
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 1050 } });
-  expect(text()).toBe("✻ 考え中… (2秒 · ↓ 1.0k トークン · 50 tok/s)");
-});
-
-it("つなぎ直した後、つなぎ直しの読み直しの結果が届く前に再送された起点のイベントでは、つなぎ直す前に始めた読み込みが終わっていても見本を空のままにし、次のトークンの数から速さを求める", async () => {
-  const { session, receive, receiveEvent, text } = await open({
-    events: [message(1, start - 10_000)],
-    reducedMotion: true,
+  expect(text()).toBe("✻ 考え中… (1秒)");
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 50, decode: { tokens: 50, ms: 0, streaming: true } },
   });
-  const before = session.load();
-  act(() => session.connection(false));
-  act(() => {
-    session.connection(true);
-    session.expectReplay();
-  });
-  await act(() => before);
-
-  receiveEvent(message(2, start - 2000));
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 1500 } });
+  expect(text()).toBe("✻ 考え中… (1秒 · ↓ 50 トークン)");
   advance(1000);
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 1520 } });
-
-  expect(text()).toBe("✻ 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)");
-});
-
-it("つなぎ直した時点の最後のイベントまでの再送では見本を空のままにし、その後に届いた起点のイベントでは、後の読み込みで先に受けていても見本をその時刻と値 0 にする", async () => {
-  const events = [message(1, start - 10_000)];
-  const { session, receive, receiveEvent, text } = await open({ events, reducedMotion: true });
-  act(() => session.connection(false));
-  act(() => {
-    session.connection(true);
-    session.expectReplay();
-  });
-  const replayed = message(2, start - 2000);
-  events.push(replayed);
-  await act(() => session.load());
-
-  receiveEvent(replayed);
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 1500 } });
-  advance(1000);
-  receive({ seq: 2, type: "output_tokens", payload: { tokens: 1520 } });
-  const replay = text();
-  const fresh = message(3, start + 1000);
-  events.push(fresh);
-  await act(() => session.load());
-  receiveEvent(fresh);
-  advance(1000);
-  receive({ seq: 3, type: "output_tokens", payload: { tokens: 100 } });
-
-  expect({ replay, fresh: text() }).toEqual({
-    replay: "✻ 考え中… (3秒 · ↓ 1.5k トークン · 20 tok/s)",
-    fresh: "✻ 考え中… (1秒 · ↓ 100 トークン · 100 tok/s)",
-  });
+  expect(text()).toBe("✻ 考え中… (2秒 · ↓ 50 トークン · 50 tok/s)");
 });
 
 it("動きを減らす設定のときは、タイマーを進めても印を ✻ で止め、経過だけを進める", async () => {
@@ -458,8 +504,12 @@ it("動きを減らす設定のときは、タイマーを進めても印を ✻
 
 it("つながらないあいだは印を ✻ で止め、つなぎ直すと次の知らせまでトークンの数を出さない", async () => {
   const { session, receive, text } = await open({ events: [message(1, start)] });
-  receive({ seq: 1, type: "output_tokens", payload: { tokens: 120 } });
-  expect(text()).toBe("· 考え中… (0秒 · ↓ 120 トークン)");
+  receive({
+    seq: 1,
+    type: "output_tokens",
+    payload: { tokens: 120, decode: { tokens: 120, ms: 1000, streaming: false } },
+  });
+  expect(text()).toBe("· 考え中… (0秒 · ↓ 120 トークン · 120 tok/s)");
   act(() => session.connection(false));
   advance(1200);
   expect(text()).toBe("✻ 考え中… (1秒 · ↓ 120 トークン)");

@@ -4,13 +4,15 @@ import {
   formatTokenCount,
   formatTurnElapsed,
 } from "../../shared/activity/stage";
-import { outputRate, type OutputSample } from "../lib/conversation/output-rate";
+import { outputRate } from "../lib/conversation/output-rate";
+import type { OutputDecode } from "../../shared/ws";
 
 export type WorkingStatus = {
   action: "考え中" | "ツールを実行中";
   turnStartedAt: number | null;
   outputTokens: number | null;
-  samples: readonly OutputSample[];
+  decode: OutputDecode | null;
+  decodeReceivedAt: number | null;
   heldRate: number | null;
   online: boolean;
   stage: { label: string; startedAt: number } | null;
@@ -61,7 +63,10 @@ export function useTicks(schedule: Schedule, ms: number, running: boolean): numb
 
 function rateText(status: WorkingStatus, now: number): string | null {
   if (!status.outputTokens || !status.online) return null;
-  const measured = status.action === "考え中" ? outputRate(status.samples, now) : null;
+  const measured =
+    status.action === "考え中" && status.decodeReceivedAt !== null
+      ? outputRate(status.decode, status.decodeReceivedAt, now)
+      : null;
   const rate = measured ?? status.heldRate;
   return rate === null ? null : `${rate} tok/s`;
 }

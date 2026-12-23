@@ -379,6 +379,83 @@ describe("worktree API", () => {
     expect(fake.branches(cwd)).toEqual(["main"]);
   });
 
+  it("マージ承認済みのコミットは未 push に数えず、worktree とブランチを削除する", async () => {
+    const path = add("merged-approval");
+    record("w", path, "merged-approval", "user", true);
+    const head = fake.commit(path, "squashed elsewhere");
+    conversation("c", path);
+    database.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals
+          (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at)
+         VALUES ('c', 'w', 'merged-approval', ?, '[]', 0, 100)`,
+      )
+      .run(head);
+    const list = await request("/api/projects/p/worktrees");
+    const listed = worktreeListSchema.parse(await list.json());
+    expect(listed.worktrees).toEqual([
+      {
+        id: null,
+        name: "main",
+        path: cwd,
+        branch: "main",
+        origin: "main",
+        conversations: [],
+        uncommittedCount: 0,
+        uncommittedSample: [],
+        unpushedCount: 0,
+        locked: null,
+        missing: false,
+        terminalId: null,
+      },
+      row("merged-approval", {
+        id: "w",
+        conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
+      }),
+    ]);
+    const response = await request("/api/worktrees/w", "DELETE");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      removedBranch: true,
+      keptBranch: null,
+      movedConversationIds: ["c"],
+    });
+    expect(fake.branches(cwd)).toEqual(["main"]);
+  });
+
+  it("マージ承認の merged_at が空のコミットは未 push に数え、worktree を削除しない", async () => {
+    const path = add("unmerged-approval");
+    record("w", path, "unmerged-approval", "user", true);
+    const head = fake.commit(path, "not merged yet");
+    conversation("c", path);
+    database.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals
+          (conversation_id, worktree_id, branch, "commit", issues, created_at)
+         VALUES ('c', 'w', 'unmerged-approval', ?, '[]', 0)`,
+      )
+      .run(head);
+    const list = await request("/api/projects/p/worktrees");
+    const listed = worktreeListSchema.parse(await list.json());
+    expect(listed.worktrees[1]).toEqual(
+      row("unmerged-approval", {
+        id: "w",
+        conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
+        unpushedCount: 1,
+      }),
+    );
+    const response = await request("/api/worktrees/w", "DELETE");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: {
+        code: "conflict",
+        message: "未 push のコミットがあるため消していません",
+        details: { reason: "unpushed", count: 1, sample: [] },
+      },
+    });
+    expect(fake.branches(cwd)).toEqual(["main", "unmerged-approval"]);
+  });
+
   it("フォルダの無い worktree は一覧に missing を出し、削除時だけ prune する", async () => {
     const path = add("missing");
     record("w", path, "missing");
@@ -511,7 +588,7 @@ describe("worktree API", () => {
     expect(await response.json()).toEqual({
       error: {
         code: "conflict",
-        message: "会話: 会話 busy の AI が動いています。止めてから消してください",
+        message: "会話 busy の AI が動いています。止めてから消してください",
         details: { reason: "running", count: 0, sample: [] },
       },
     });
@@ -744,7 +821,7 @@ describe("worktree API", () => {
           const expected = [
             { text: first, images: [], uuid: "new-session" },
             ...(delivery === "resume" || delivery === "timer"
-              ? [{ text: "中断したところから続けてください。", images: [] }]
+              ? [{ text: "中断したところから続けてください。", images: [], uuid: "new-session" }]
               : []),
             {
               text: delivery === "messages" ? "queued\n\nagain" : "queued",
@@ -752,6 +829,7 @@ describe("worktree API", () => {
                 data: image,
                 mediaType: "image/png",
               })),
+              uuid: "new-session",
             },
           ];
           await runner.until(
@@ -934,7 +1012,7 @@ describe("worktree API", () => {
           expect(observed.delivered.at(-1)).toEqual({
             text: mode === "queue" ? "queued" : "again",
             images: [{ data: image, mediaType: "image/png" }],
-            ...(mode === "queue" ? {} : { uuid: "new-session" }),
+            uuid: "new-session",
           });
       } finally {
         await runner.close();
@@ -1097,7 +1175,7 @@ describe("worktree API", () => {
       ]);
       expect(observed.delivered).toEqual([
         { text: "first-hold", images: [], uuid: "new-session" },
-        { text: "queued", images: [{ data: image, mediaType: "image/png" }] },
+        { text: "queued", images: [{ data: image, mediaType: "image/png" }], uuid: "new-session" },
       ]);
       const results = runner.runtime.store
         .events("new-c-1")

@@ -84,6 +84,16 @@ export type ImplementationStore = {
     now: number;
     creation?: ReservationCreation;
   }): void;
+  completeInherited(input: {
+    sourceId: string;
+    approvalSeq: number;
+    requestHash: string;
+    baseCommit: string;
+    worktreeId: string;
+    targetId: string;
+    sourceSeq: number;
+    now: number;
+  }): void;
 };
 
 export type ImplementationDependencies = {
@@ -256,32 +266,47 @@ async function validateImplement(
   options: { skipSettingCheck?: boolean } = {},
 ): Promise<string | null> {
   const { git, store } = deps;
-  const fetched = await git.fetch(project.path, project.defaultBranch, deps.fetchDeadline());
   const base = await git.resolveCommit(project.path, request.baseCommit);
   if (base.isErr()) return base.error.message;
   if (base.value === null)
     return `実装を始められませんでした。指定したコミット ${request.baseCommit} をこのプロジェクトで確認できませんでした。反映先のコミットを確認してください。`;
-  const designHead = await git.resolveCommit(source.cwd, "HEAD");
-  const remoteTip = fetched.isOk()
-    ? await git.resolveCommit(project.path, `refs/remotes/origin/${project.defaultBranch}`)
-    : await git.resolveCommit(project.path, `refs/heads/${project.defaultBranch}`);
-  const localTip =
-    remoteTip.isOk() && remoteTip.value !== null
-      ? remoteTip
-      : await git.resolveCommit(project.path, `refs/heads/${project.defaultBranch}`);
-  let allowed = false;
-  if (designHead.isOk() && designHead.value !== null) {
-    const ancestor = await git.isAncestor(project.path, request.baseCommit, designHead.value);
-    if (ancestor.isErr()) return ancestor.error.message;
-    allowed ||= ancestor.value;
+  const sourceWorktree = source.worktreeId ? store.worktree(source.worktreeId) : null;
+  if (source.worktreeId) {
+    if (
+      !sourceWorktree ||
+      sourceWorktree.removedAt !== null ||
+      !samePath(sourceWorktree.path, source.cwd)
+    )
+      return "設計の会話の worktree が消えているので、実装を引き継げません。設計の作業場所を確かめてください。";
+    const designHead = await git.resolveCommit(sourceWorktree.path, "HEAD");
+    if (designHead.isErr()) return designHead.error.message;
+    if (designHead.value !== request.baseCommit)
+      return `実装を始められませんでした。指定したコミット ${request.baseCommit} が設計の worktree の HEAD と一致しません。base_commit を確認してください。`;
+    const listed = await git.list(project.path);
+    if (listed.isErr()) return listed.error.message;
+    const entry = listed.value.find((candidate) => samePath(candidate.path, sourceWorktree.path));
+    if (!entry) return "設計の会話の worktree を確認できませんでした。作業場所を確かめてください。";
+    const status = await git.status(project, entry);
+    if (status.isErr()) return status.error.message;
+    if (status.value.uncommittedCount > 0)
+      return `作業場所に未コミットの変更が ${status.value.uncommittedCount} 件あるので、実装に引き渡せません。変更をコミットするか片付けてから、もう一度お知らせください。`;
+  } else {
+    const designHead = await git.resolveCommit(source.cwd, "HEAD");
+    const localTip = await git.resolveCommit(project.path, `refs/heads/${project.defaultBranch}`);
+    let allowed = false;
+    if (designHead.isOk() && designHead.value !== null) {
+      const ancestor = await git.isAncestor(project.path, request.baseCommit, designHead.value);
+      if (ancestor.isErr()) return ancestor.error.message;
+      allowed ||= ancestor.value;
+    }
+    if (!allowed && localTip.isOk() && localTip.value !== null) {
+      const ancestor = await git.isAncestor(project.path, request.baseCommit, localTip.value);
+      if (ancestor.isErr()) return ancestor.error.message;
+      allowed = ancestor.value;
+    }
+    if (!allowed)
+      return `実装を始められませんでした。指定したコミット ${request.baseCommit} は設計の作業場所または既定ブランチの履歴にありません。base_commit を確認してください。`;
   }
-  if (!allowed && localTip.isOk() && localTip.value !== null) {
-    const ancestor = await git.isAncestor(project.path, request.baseCommit, localTip.value);
-    if (ancestor.isErr()) return ancestor.error.message;
-    allowed = ancestor.value;
-  }
-  if (!allowed)
-    return `実装を始められませんでした。指定したコミット ${request.baseCommit} は設計の作業場所または既定ブランチの履歴にありません。base_commit を確認してください。`;
 
   if ("seq" in request.skillSource) {
     const specified = store.approval(source.id, request.skillSource.seq);
@@ -415,6 +440,17 @@ async function startImplementation(
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
+  const sourceWorktree = source.worktreeId ? deps.store.worktree(source.worktreeId) : null;
+  if (sourceWorktree && sourceWorktree.removedAt === null)
+    return startInheritedImplementation(
+      deps,
+      source,
+      project,
+      request,
+      hash,
+      startSeq,
+      sourceWorktree,
+    );
   let prepared: PreparedWorktree | null = null;
   const reservation = implementationReservations(deps, source.id, request.approvalSeq, hash);
   try {
@@ -478,6 +514,132 @@ async function resumeImplementation(
     }
     if (error instanceof WorktreePreparationFailed) return fail(error.message);
     return fail(errorText(error));
+  }
+}
+
+async function startInheritedImplementation(
+  deps: ImplementationDependencies,
+  source: Conversation,
+  project: { id: string; path: string; defaultBranch: string; removed: boolean },
+  request: ImplementRequest,
+  hash: string,
+  startSeq: number,
+  worktree: { id: string; path: string; branch: string; removedAt: number | null },
+): Promise<CompleteDesignOutcome> {
+  const { runtime, store } = deps;
+  const requestText = buildImplementationRequest({
+    subject: request.subject,
+    skill: request.skill,
+    skillCommand: `/${deps.skillCommandName(request.skill, project.id)}`,
+    documents: request.documents,
+    issues: request.issues,
+    requirements: request.requirements,
+    instructions: request.instructions,
+    worktreePath: worktree.path,
+  });
+  if (implementationRequestTooLong(requestText))
+    return fail(
+      "最初の指示が 8,000 文字を超えます。設計書や issue にまとめて参照先を指定し、要件や追加の指示を短くしてから、もう一度お知らせください。",
+    );
+  const title = implementationTitle(request.subject);
+  let committedTarget: string | null = null;
+  try {
+    const result = await runtime.start(
+      {
+        projectId: project.id,
+        kind: "chat",
+        cwd: worktree.path,
+        title,
+        worktreeId: worktree.id,
+      },
+      {
+        message: { text: requestText, images: [], origin: "implementation" },
+        acceptance: (targetId) => ({
+          workspace: { path: worktree.path, id: worktree.id },
+          events: [],
+          before: () => {
+            const current = runtime.store.get(source.id);
+            if (
+              !current ||
+              current.closedAt !== null ||
+              current.runState !== "working" ||
+              current.projectId !== source.projectId ||
+              turnChangedAfter(runtime.store.events(source.id), startSeq)
+            )
+              throw new FinalizeRefused(
+                "設計の会話の状態が変わりました。読み直してから、もう一度お知らせください。",
+              );
+            const currentProject = store.project(current.projectId);
+            if (
+              !currentProject ||
+              currentProject.removed ||
+              !samePath(currentProject.path, project.path)
+            )
+              throw new FinalizeRefused(
+                "プロジェクトの登録が解除されました。実装を始められません。",
+              );
+            if (!store.approval(current.id, request.approvalSeq))
+              throw new FinalizeRefused(missingApproval);
+            if (store.queuedCount(current.id) > 0) throw new FinalizeRefused(undeliveredMessage);
+            if (store.get(current.id, request.approvalSeq))
+              throw new FinalizeRefused(existingDifferent);
+            const currentWorktree = store.worktree(worktree.id);
+            if (
+              !currentWorktree ||
+              currentWorktree.removedAt !== null ||
+              !samePath(currentWorktree.path, worktree.path)
+            )
+              throw new FinalizeRefused(
+                "設計の会話の worktree が変わりました。もう一度お知らせください。",
+              );
+            const target = runtime.store.get(targetId);
+            if (
+              !target ||
+              target.kind !== "chat" ||
+              !samePath(target.cwd, worktree.path) ||
+              target.worktreeId !== worktree.id
+            )
+              throw new FinalizeRefused(
+                "実装の会話を作成できませんでした。もう一度お知らせください。",
+              );
+            store.completeInherited({
+              sourceId: current.id,
+              approvalSeq: request.approvalSeq,
+              requestHash: hash,
+              baseCommit: request.baseCommit,
+              worktreeId: worktree.id,
+              targetId,
+              sourceSeq: current.lastSeq,
+              now: deps.now(),
+            });
+            committedTarget = targetId;
+          },
+        }),
+      },
+    );
+    if (result.isOk()) {
+      runtime.partsChanged(source.id, ["stage"]);
+      const target = runtime.store.get(result.value.conversationId);
+      if (!target) return fail("実装の会話を確認できませんでした。");
+      return implementSuccess("started", target);
+    }
+    const after = store.get(source.id, request.approvalSeq);
+    const target =
+      after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
+    if (after?.completedAt != null && target && committedTarget) {
+      runtime.partsChanged(source.id, ["stage"]);
+      return implementSuccess("started", target);
+    }
+    return fail(result.error.message);
+  } catch (error) {
+    const after = store.get(source.id, request.approvalSeq);
+    const target =
+      after?.completedAt != null && after.targetId ? runtime.store.get(after.targetId) : null;
+    if (after?.completedAt != null && target) {
+      runtime.partsChanged(source.id, ["stage"]);
+      return implementSuccess("started", target);
+    }
+    return fail(error instanceof FinalizeRefused ? error.message : errorText(error));
   }
 }
 

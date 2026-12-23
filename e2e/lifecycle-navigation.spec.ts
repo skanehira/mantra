@@ -61,20 +61,20 @@ test("（US-024）残りの無い会話を Space z で閉じ、一覧の完了�
 }) => {
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
-  const row = (region: Locator) => region.getByText("会話: " + title, { exact: true });
+  const row = (region: Locator) => region.getByText(title, { exact: true });
   const done = inbox.getByRole("group", { name: "完了", exact: true });
   await expect(row(inbox)).toBeVisible();
   await capture(page, "開いている会話が並ぶ一覧");
   await chooseConversation(page, inbox);
 
-  const chat = page.getByRole("region", { name: "会話: " + title });
+  const chat = page.getByRole("region", { name: title });
   await expect(chat.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
   await page.keyboard.press("Space");
   await page.keyboard.press("z");
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
   await expect(inbox.getByRole("listbox")).toBeFocused();
-  await expect(done.getByText("会話: " + title, { exact: true })).toBeVisible();
+  await expect(done.getByText(title, { exact: true })).toBeVisible();
   await expect(done.getByText(/^閉じた/)).toBeVisible();
   await capture(page, "閉じた会話が完了のカラムに移った一覧");
 
@@ -92,6 +92,6 @@ test("（US-024）残りの無い会話を Space z で閉じ、一覧の完了�
   await page.keyboard.press("h");
   await expect(page).toHaveURL("/");
   await expect(row(inbox)).toBeVisible();
-  await expect(done.getByText("会話: " + title, { exact: true })).toHaveCount(0);
+  await expect(done.getByText(title, { exact: true })).toHaveCount(0);
   await capture(page, "続きを送った会話が元のカラムに戻った状態");
 });

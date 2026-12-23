@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import type { BufferController } from "../../buffer/controller";
+import { SplitWindowContext, type BufferController } from "../../buffer/controller";
 import {
   candidateWindowMaxHeight,
   CompletionWindow,
@@ -695,8 +695,9 @@ export function settingsPositionKey(url: string, entry?: string) {
 }
 
 export function SettingsForm({ controller, section, global, project, save }: FormProps) {
+  const splitId = useContext(SplitWindowContext) ?? undefined;
   const [key] = useState(() =>
-    settingsPositionKey(controller.options.url ?? "/settings", controller.options.entry),
+    settingsPositionKey(controller.splitUrl(splitId), controller.splitEntry(splitId)),
   );
   const projectName = section?.project?.name ?? "プロジェクト";
   const agent = section?.fields.agent?.name ?? "settings.project.register";

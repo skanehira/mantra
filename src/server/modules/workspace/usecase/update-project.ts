@@ -4,9 +4,12 @@ import { workspaceNotFound } from "./workspaces";
 import {
   agentModelsSchema,
   agentNames,
+  apiProviderKeyMissingMessage,
   claudeModels,
+  cloudDefaultModels,
+  defaultModelFor,
+  isCloudApiProvider,
   modelIdSchema,
-  ollamaDefaultModel,
   resolveProjectAgent,
   type Agent,
   type ApiProvider,
@@ -36,10 +39,6 @@ const staleSettings: ProjectError = {
   code: "conflict",
   message: "設定が変更されました。読み直してから選び直してください。",
 };
-const ollamaKeyMissing = {
-  code: "invalid_input" as const,
-  message: "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
-};
 const invalidModelDefault = {
   code: "invalid_input" as const,
   message: "既定のモデルを利用できません。別のモデルを選んでください。",
@@ -59,7 +58,7 @@ function comboError(agent: Agent, apiProvider: ApiProvider | null): ProjectError
     agent === "claude" &&
     apiProvider !== null &&
     apiProvider !== "default" &&
-    apiProvider !== "ollama-cloud"
+    !isCloudApiProvider(apiProvider)
   )
     return {
       code: "invalid_input",
@@ -183,9 +182,7 @@ function nextValues(
       ? input.model
       : input.apiProvider !== undefined
         ? effectiveProvider !== previous.apiProvider
-          ? effectiveProvider === "ollama-cloud"
-            ? ollamaDefaultModel
-            : null
+          ? defaultModelFor(resolvedAgent, effectiveProvider)
           : latest.model
         : input.agent !== undefined && agentChanged
           ? null
@@ -217,17 +214,19 @@ async function validateModelAvailability(
   deps: ProjectDependencies,
 ): Promise<ProjectError | null> {
   const { resolved } = next;
-  if (resolved.agent === "claude" && resolved.apiProvider === "ollama-cloud") {
-    const response = await deps.models("claude", "ollama-cloud");
+  if (resolved.agent === "claude" && isCloudApiProvider(resolved.apiProvider)) {
+    const cloud = resolved.apiProvider;
+    const defaultModel = cloudDefaultModels[cloud];
+    const response = await deps.models("claude", cloud);
     const parsed = response.ok
       ? agentModelsSchema.safeParse(await response.json().catch(() => null)).data
       : undefined;
     if (parsed) {
-      const available =
-        parsed.apiProviders.find((row) => row.id === "ollama-cloud")?.available ?? false;
-      if (!available) return ollamaKeyMissing;
-      if (next.model === ollamaDefaultModel) {
-        if (!parsed.models.some((row) => row.id === ollamaDefaultModel)) return invalidModelDefault;
+      const available = parsed.apiProviders.find((row) => row.id === cloud)?.available ?? false;
+      if (!available)
+        return { code: "invalid_input", message: apiProviderKeyMissingMessage[cloud] };
+      if (next.model === defaultModel) {
+        if (!parsed.models.some((row) => row.id === defaultModel)) return invalidModelDefault;
       } else if (next.model !== null && !parsed.models.some((row) => row.id === next.model))
         return invalidModel;
       return null;
@@ -241,9 +240,9 @@ async function validateModelAvailability(
     }
     const previousModelAllowed =
       previous.agent === "claude" &&
-      previous.apiProvider === "ollama-cloud" &&
+      previous.apiProvider === cloud &&
       next.model === previous.model;
-    if (next.model === ollamaDefaultModel || previousModelAllowed) return null;
+    if (next.model === defaultModel || previousModelAllowed) return null;
     return invalidModel;
   }
   if (resolved.agent === "codex" && next.model !== null) {

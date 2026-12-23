@@ -112,6 +112,7 @@ it("Claude Code の候補は接続先を指定してそのまま選んだ実行�
     apiProviders: [
       { id: "default" as const, available: true },
       { id: "ollama-cloud" as const, available: true },
+      { id: "fireworks" as const, available: true },
     ],
   };
   const claude = new ScriptedAgent({

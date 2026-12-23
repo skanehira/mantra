@@ -1,6 +1,11 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { replayTimeline, timelineJournal } from "./timeline-replay";
+import {
+  replayTimeline,
+  sumLeafTaskDurations,
+  timelineJournal,
+  type TaskSpan,
+} from "./timeline-replay";
 
 test.prop([
   fc.array(fc.string(), { minLength: 1, maxLength: 20 }),
@@ -134,5 +139,51 @@ test.prop([fc.array(fc.constantFrom(...statuses), { maxLength: 30 })])(
     ).toEqual([
       { firstInProgressAt: first, lastCompletedAt: previous === "completed" ? last : null },
     ]);
+  },
+);
+
+const taskStatuses = ["pending", "in_progress", "completed", "blocked"] as const;
+const generatedSpan = fc
+  .record({
+    id: fc.string(),
+    leaf: fc.boolean(),
+    status: fc.constantFrom(...taskStatuses),
+    startedAt: fc.option(fc.integer({ min: 0, max: 200_000 }), { nil: null }),
+    completedAt: fc.option(fc.integer({ min: 0, max: 200_000 }), { nil: null }),
+  })
+  .map(({ id, leaf, status, startedAt, completedAt }): TaskSpan => ({
+    id,
+    title: id,
+    parentTitle: null,
+    leaf,
+    status,
+    category: null,
+    started: startedAt === null ? null : { at: startedAt, toolUseId: id },
+    completed: completedAt === null ? null : { at: completedAt, toolUseId: id },
+    startedOrder: null,
+  }));
+
+test.prop([
+  fc.array(generatedSpan, { minLength: 1, maxLength: 8 }),
+  fc.integer({ min: 0, max: 200_000 }),
+])(
+  "タスクの時間の合計は、子の無い時間の分かるタスクの時間を完了の時刻までに収めて足す",
+  (spans, completedAt) => {
+    const counted = spans.filter(
+      (span) =>
+        span.leaf &&
+        span.status !== "pending" &&
+        span.started !== null &&
+        (span.status !== "completed" || span.completed !== null),
+    );
+    const expected =
+      counted.length === 0
+        ? null
+        : counted.reduce((total, span) => {
+            const end =
+              span.status === "completed" ? Math.min(span.completed!.at, completedAt) : completedAt;
+            return total + Math.max(0, end - span.started!.at);
+          }, 0);
+    expect(sumLeafTaskDurations(spans, completedAt)).toBe(expected);
   },
 );

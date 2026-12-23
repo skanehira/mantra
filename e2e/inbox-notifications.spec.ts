@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 const test = base.extend<{ noticeProject: { name: string; marker: string } }>({
   noticeProject: async ({ request }, use) => {
@@ -49,7 +49,6 @@ test("（US-034）表示中でないワークスペースの会話が判断待�
   noticeProject,
 }) => {
   const prompt = "予約 API の通知を確認 " + noticeProject.name;
-  const title = "会話: " + prompt;
   const card = "判断待ち: " + prompt + " (" + noticeProject.name + ") (個人開発)";
   const workspace = (target: typeof page) =>
     target
@@ -79,7 +78,6 @@ test("（US-034）表示中でないワークスペースの会話が判断待�
   const conversationUrl = new URL(author.url());
   const id = conversationUrl.pathname.split("/").at(-1)!;
   await expect.poll(() => shown).toEqual(["conversation:" + id]);
-  await author.keyboard.press("i");
   await expect(author.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await author.keyboard.type(prompt);
   await author.keyboard.press("Escape");
@@ -91,9 +89,7 @@ test("（US-034）表示中でないワークスペースの会話が判断待�
   );
   await author.keyboard.press("Enter");
   await submitted;
-  await expect(
-    author.getByRole("region", { name: /^会話: / }).getByRole("textbox", { name: "バッファ" }),
-  ).toBeFocused();
+  await expect(conversationFrame(author).getByRole("textbox", { name: "バッファ" })).toBeFocused();
 
   await author.keyboard.press("-");
   await expect(author).toHaveURL(/\/$/);
@@ -114,10 +110,10 @@ test("（US-034）表示中でないワークスペースの会話が判断待�
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(conversationUrl.href);
   await expect(workspace(page)).toHaveText(/個人開発/);
-  await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: prompt, exact: true })).toBeVisible();
   await expect(
     page
-      .getByRole("region", { name: title, exact: true })
+      .getByRole("region", { name: prompt, exact: true })
       .getByRole("textbox", { name: "バッファ" }),
   ).toBeFocused();
   await capture(page, "個人開発に切り替わって判断待ちの会話を開いた状態");

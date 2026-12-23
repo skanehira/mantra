@@ -19,7 +19,10 @@ export async function getClosingSummary(
     .threads(id)
     .filter(({ runState }) => isWorking(runState))
     .map(({ id, title, runState }) => ({ id, title, runState }));
-  const git = await deps.git(source.conversation.cwd);
+  const git = await deps.git(
+    source.conversation.cwd,
+    deps.repository.mergedApprovalCommits(source.conversation.cwd),
+  );
   return ok({
     runState: source.conversation.runState,
     remaining: { stock: source.stock, runningThreads, ...git.remaining },

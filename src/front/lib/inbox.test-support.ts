@@ -14,7 +14,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     key: "conversation:c",
     id: "c",
     project: { id: "p", name: "shop-api" },
-    title: "会話: 予約 API の壁打ち",
+    title: "予約 API の壁打ち",
     sign: "decision",
     section: "decision",
     reason: "question",
@@ -27,6 +27,9 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     closedAt: null,
     designCompletedAt: null,
     doneAt: null,
+    stageLabel: null,
+    stageChangedAt: null,
+    workDurationMs: null,
     threadAnswers: 0,
     activity: null,
     progress: null,
@@ -34,7 +37,16 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     ...patch,
   };
 }
-const homeColumns: ColumnName[] = ["urgent", "reply", "design", "implement", "pr", "done"];
+const homeColumns: ColumnName[] = [
+  "urgent",
+  "reply",
+  "design",
+  "implement",
+  "merge",
+  "pr",
+  "pending",
+  "done",
+];
 export function board(
   columns: Partial<Record<ColumnName, InboxCard[]>>,
   options: { totals?: Partial<Record<ColumnName, number>> } = {},

@@ -4,7 +4,13 @@ import { EditorSelection, EditorState, type Extension } from "@codemirror/state"
 import { EditorView } from "@codemirror/view";
 import { imageResized } from "../../buffer/image-item";
 import { markdownPreview, webLinkSource } from "./markdown-decorations";
-import { findImages, imagesAtCursor, imagesAtElement, type ImageBase } from "./markdown-images";
+import {
+  findImages,
+  imageDescription,
+  imagesAtCursor,
+  imagesAtElement,
+  type ImageBase,
+} from "./markdown-images";
 
 const fileView: ImageBase = { conversation: "c1", file: "docs/guide/README.md" };
 const conversation: ImageBase = { conversation: "c1" };
@@ -137,6 +143,16 @@ describe("Markdown の画像の場所の解き方", () => {
   });
 });
 
+describe("画像の説明文", () => {
+  it("代わりの文の前後の空白を除き、連続する空白を 1 つの半角空白にまとめる", () => {
+    expect(imageDescription("  変更後 \t の\n画面  ")).toBe("変更後 の 画面");
+  });
+
+  it("代わりの文が空白だけか空なら説明文にしない", () => {
+    expect([imageDescription(""), imageDescription(" \t\n ")]).toEqual([undefined, undefined]);
+  });
+});
+
 describe("プレビューの Markdown の画像", () => {
   const views: EditorView[] = [];
   afterEach(() => views.splice(0).forEach((view) => view.destroy()));
@@ -161,9 +177,13 @@ describe("プレビューの Markdown の画像", () => {
     ]);
     const image = view.contentDOM.querySelector("img[src]")!;
     expect(sources(view)).toEqual([url]);
-    expect(imagesAtElement(view, image)).toEqual({ urls: [url], index: 0 });
+    expect(imagesAtElement(view, image)).toEqual({
+      urls: [url],
+      index: 0,
+      descriptions: [alt],
+    });
     view.dispatch({ selection: EditorSelection.single(view.state.doc.line(5).from) });
-    expect(imagesAtCursor(view)).toEqual({ urls: [url], index: 0 });
+    expect(imagesAtCursor(view)).toEqual({ urls: [url], index: 0, descriptions: [alt] });
   });
 
   it("表のセルの画像を読み込めたら、列を測り直した後で、画像の大きさが変わったことを知らせる", () => {

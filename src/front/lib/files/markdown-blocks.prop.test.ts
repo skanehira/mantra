@@ -33,6 +33,12 @@ test.prop([quotes, lists])(
     const continued = blockLayout({ quotes: depth, lists: levels, marked: false });
 
     expect(own.indent - own.hang).toBeCloseTo(parent.indent, 9);
-    expect(continued).toEqual({ label: null, indent: own.indent, hang: 0, bars: own.bars });
+    expect(continued).toEqual({
+      label: null,
+      bullet: null,
+      indent: own.indent,
+      hang: 0,
+      bars: own.bars,
+    });
   },
 );

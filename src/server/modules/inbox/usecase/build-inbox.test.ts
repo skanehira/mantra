@@ -28,6 +28,7 @@ function conversation(values: Partial<InboxConversation> = {}): InboxConversatio
     closedAt: null,
     stage: null,
     stageChangedAt: null,
+    stageManual: false,
     pullRequests: [],
     stageEvents: [],
     backgroundWait: null,
@@ -65,7 +66,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     key: "conversation:impl",
     id: "impl",
     project: { id: "p", name: "shop-api" },
-    title: "会話: impl",
+    title: "impl",
     sign: "done",
     section: null,
     reason: null,
@@ -76,12 +77,15 @@ function card(values: Partial<InboxCard>): InboxCard {
     lastActivityAt: 10,
     closedAt: null,
     designCompletedAt: null,
+    stageLabel: null,
+    stageChangedAt: null,
     threadAnswers: 0,
     activity: null,
     progress: null,
     tree: null,
     pullRequests: null,
     doneAt: null,
+    workDurationMs: null,
     ...values,
   };
 }
@@ -89,71 +93,225 @@ const columnOf = (board: InboxResponse, name: string) =>
   board.columns.find((column) => column.name === name);
 
 describe("ボードの組み立て", () => {
-  it("（US-002）一覧のボードは 6 つのカラムを左から決まった順で返す", async () => {
+  it("（US-002）一覧のボードは 8 つのカラムを左から決まった順で返す", async () => {
     const board = await buildInbox({ projects: [project({})] }, deps, { allClosed: false });
     expect(board.columns.map(({ name }) => name)).toEqual([
       "urgent",
       "reply",
       "design",
       "implement",
+      "merge",
       "pr",
+      "pending",
       "done",
     ]);
   });
-  it("（US-002）開いたままの会話のカードは、AI が作業を進めても、読んでもカラムと並びが変わらない", async () => {
-    const chat = (id: string, runState: string, lastReadSeq: number, lastActivityAt: number) =>
+  it("（US-002）要対応のカラムのカードは、判断待ちと指示待ちを分けずに、最後の更新が新しいものが上に並ぶ", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("d1", { runState: "failed", lastActivityAt: 10 }),
+              chatConversation("i1", { runState: "idle", lastActivityAt: 30 }),
+              chatConversation("d2", { runState: "failed", lastActivityAt: 20 }),
+              chatConversation("i2", { runState: "idle", lastActivityAt: 20 }),
+              chatConversation("none", { runState: "idle", lastActivityAt: null }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(
+      columnOf(board, "urgent")?.cards.map(({ id, section, lastActivityAt }) => [
+        id,
+        section,
+        lastActivityAt,
+      ]),
+    ).toEqual([
+      ["i1", "instruction", 30],
+      ["i2", "instruction", 20],
+      ["d2", "decision", 20],
+      ["d1", "decision", 10],
+      ["none", "instruction", 0],
+    ]);
+  });
+  it("（US-002）一覧を開いたまま、開発者が要対応のカードを開いて読んでも、そのカードの並びは変わらない", async () => {
+    const chat = (id: string, lastActivityAt: number, lastReadSeq: number) =>
       chatConversation(id, {
-        runState,
+        runState: "idle",
         lastSeq: 1,
         lastReadSeq,
         lastActivityAt,
         events: [{ seq: 1, type: "assistant_text", payload: {}, createdAt: 10 }],
       });
-    const columns = async (conversations: InboxConversation[]) => {
-      const board = await buildInbox({ projects: [project({ conversations })] }, deps, {
-        allClosed: false,
-      });
-      return ["urgent", "reply"].map((name) =>
-        columnOf(board, name)?.cards.map((c) => [c.key, c.section, c.unread, c.lastActivityAt]),
+    const urgent = async (readIds: string[]) => {
+      const board = await buildInbox(
+        {
+          projects: [
+            project({
+              conversations: [
+                chat("c1", 10, readIds.includes("c1") ? 1 : 0),
+                chat("c2", 50, readIds.includes("c2") ? 1 : 0),
+                chat("c3", 30, readIds.includes("c3") ? 1 : 0),
+              ],
+            }),
+          ],
+        },
+        deps,
+        { allClosed: false },
       );
+      return columnOf(board, "urgent")?.cards.map(({ id, unread, lastActivityAt }) => [
+        id,
+        unread,
+        lastActivityAt,
+      ]);
     };
-    const before = await columns([
-      chat("c1", "idle", 1, 10),
-      chat("c2", "idle", 1, 10),
-      chat("c3", "idle", 1, 10),
-      chat("c4", "working", 1, 10),
-      chat("c5", "working", 1, 10),
-    ]);
-    const after = await columns([
-      chat("c1", "idle", 0, 10),
-      chat("c2", "idle", 1, 50),
-      chat("c3", "idle", 1, 10),
-      chat("c4", "working", 1, 60),
-      chat("c5", "working", 1, 10),
-    ]);
-    expect([before, after]).toEqual([
+    expect([await urgent([]), await urgent(["c2"])]).toEqual([
       [
-        [
-          ["conversation:c3", "instruction", false, 10],
-          ["conversation:c2", "instruction", false, 10],
-          ["conversation:c1", "instruction", false, 10],
-        ],
-        [
-          ["conversation:c5", "working", false, 10],
-          ["conversation:c4", "working", false, 10],
-        ],
+        ["c2", true, 50],
+        ["c3", true, 30],
+        ["c1", true, 10],
       ],
       [
-        [
-          ["conversation:c3", "instruction", false, 10],
-          ["conversation:c2", "instruction", false, 50],
-          ["conversation:c1", "instruction", true, 10],
-        ],
-        [
-          ["conversation:c5", "working", false, 10],
-          ["conversation:c4", "working", false, 60],
-        ],
+        ["c2", false, 50],
+        ["c3", true, 30],
+        ["c1", true, 10],
       ],
+    ]);
+  });
+  it("（US-002）一覧の要対応のカードは、スレッドに回答が届くなどして最後の更新が変わると、最後の更新が新しい順の位置へ移る", async () => {
+    const thread = (parentId: string, lastActivityAt: number) =>
+      conversation({
+        id: `${parentId}-thread`,
+        kind: "thread",
+        parentConversationId: parentId,
+        title: "スレッド",
+        runState: "idle",
+        lastActivityAt,
+      });
+    const urgent = async (threadActivity: number) => {
+      const board = await buildInbox(
+        {
+          projects: [
+            project({
+              conversations: [
+                chatConversation("c1", { runState: "idle", lastActivityAt: 10 }),
+                chatConversation("c2", { runState: "idle", lastActivityAt: 50 }),
+                thread("c1", threadActivity),
+              ],
+            }),
+          ],
+        },
+        deps,
+        { allClosed: false },
+      );
+      return columnOf(board, "urgent")?.cards.map(({ id, lastActivityAt }) => [id, lastActivityAt]);
+    };
+    expect([await urgent(10), await urgent(60)]).toEqual([
+      [
+        ["c2", 50],
+        ["c1", 10],
+      ],
+      [
+        ["c1", 60],
+        ["c2", 50],
+      ],
+    ]);
+  });
+  it("（US-002）一覧を開いたまま、AI が作業を進めても、開発者が要対応のカードを開いて読んでも、応答・設計・実装・PR のカラムで、カラムが変わらないカードの並びは変わらない", async () => {
+    const working = (id: string, values: Partial<InboxConversation>, updated: boolean) =>
+      chatConversation(id, {
+        runState: "working",
+        lastSeq: 1,
+        lastReadSeq: updated ? 1 : 0,
+        lastActivityAt: updated ? 60 : 10,
+        events: [{ seq: 1, type: "assistant_text", payload: {}, createdAt: 10 }],
+        ...values,
+      });
+    const conversations = (progressed: boolean) => [
+      chatConversation("u", {
+        runState: "idle",
+        lastSeq: 1,
+        lastReadSeq: progressed ? 1 : 0,
+        lastActivityAt: 10,
+        events: [{ seq: 1, type: "assistant_text", payload: {}, createdAt: 10 }],
+      }),
+      working("reply-1", {}, progressed),
+      working("reply-2", {}, false),
+      working("design-1", { stage: "design", stageChangedAt: 30 }, progressed),
+      working("design-2", { stage: "design", stageChangedAt: 30 }, false),
+      working("implement-1", { stage: "implement", stageChangedAt: 30 }, progressed),
+      working("implement-2", { stage: "implement", stageChangedAt: 30 }, false),
+      working(
+        "pr-1",
+        { stage: "implement", stageChangedAt: 30, pullRequests: [pullRequest({})] },
+        progressed,
+      ),
+      working(
+        "pr-2",
+        { stage: "implement", stageChangedAt: 30, pullRequests: [pullRequest({})] },
+        false,
+      ),
+    ];
+    const boardOf = async (progressed: boolean) => {
+      const board = await buildInbox(
+        { projects: [project({ conversations: conversations(progressed) })] },
+        deps,
+        { allClosed: false },
+      );
+      return {
+        urgent: columnOf(board, "urgent")?.cards.map(({ id, unread }) => [id, unread]),
+        columns: ["reply", "design", "implement", "pr"].map((name) =>
+          columnOf(board, name)?.cards.map(({ id, lastActivityAt }) => [id, lastActivityAt]),
+        ),
+      };
+    };
+    expect([await boardOf(false), await boardOf(true)]).toEqual([
+      {
+        urgent: [["u", true]],
+        columns: [
+          [
+            ["reply-2", 10],
+            ["reply-1", 10],
+          ],
+          [
+            ["design-2", 10],
+            ["design-1", 10],
+          ],
+          [
+            ["implement-2", 10],
+            ["implement-1", 10],
+          ],
+          [
+            ["pr-2", 10],
+            ["pr-1", 10],
+          ],
+        ],
+      },
+      {
+        urgent: [["u", false]],
+        columns: [
+          [
+            ["reply-2", 10],
+            ["reply-1", 60],
+          ],
+          [
+            ["design-2", 10],
+            ["design-1", 60],
+          ],
+          [
+            ["implement-2", 10],
+            ["implement-1", 60],
+          ],
+          [
+            ["pr-2", 10],
+            ["pr-1", 60],
+          ],
+        ],
+      },
     ]);
   });
   it.each([
@@ -238,7 +396,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:credits",
         id: "credits",
-        title: "会話: credits",
+        title: "credits",
         sign: "decision",
         section: "decision",
         reason: "failed",
@@ -276,7 +434,9 @@ describe("ボードの組み立て", () => {
       ["reply", []],
       ["design", [["conversation:working-design", "working", null, "設計"]]],
       ["implement", []],
+      ["merge", []],
       ["pr", []],
+      ["pending", []],
       [
         "done",
         [
@@ -310,7 +470,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-impl",
         id: "closed-impl",
-        title: "会話: closed-impl",
+        title: "closed-impl",
         lastActivityAt: 40,
         closedAt: 50,
       }),
@@ -338,7 +498,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:pr-open",
         id: "pr-open",
-        title: "会話: pr-open",
+        title: "pr-open",
         sign: "waiting",
         section: "working",
         reason: "pr_waiting",
@@ -372,7 +532,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:merged",
         id: "merged",
-        title: "会話: merged",
+        title: "merged",
         sign: "instruction",
         section: "instruction",
         reason: "turn_ended",
@@ -406,7 +566,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:merged-working",
         id: "merged-working",
-        title: "会話: merged-working",
+        title: "merged-working",
         sign: "working",
         section: "working",
         reason: "working",
@@ -446,11 +606,13 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:done",
         id: "done",
-        title: "会話: done",
+        title: "done",
         sign: "done",
         section: null,
         reason: null,
         doneAt: 300,
+        stageLabel: "完了",
+        stageChangedAt: 300,
       }),
     ]);
   });
@@ -482,7 +644,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-pr",
         id: "closed-pr",
-        title: "会話: closed-pr",
+        title: "closed-pr",
         sign: "done",
         status: "PR を残して閉じた会話",
         pullRequests: "PR #12 · CI の実行中",
@@ -491,7 +653,7 @@ describe("ボードの組み立て", () => {
       card({
         key: "conversation:closed-merged",
         id: "closed-merged",
-        title: "会話: closed-merged",
+        title: "closed-merged",
         sign: "done",
         pullRequests: "PR #12 · merge 済み",
         closedAt: 40,
@@ -531,7 +693,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:design",
         id: "design",
-        title: "会話: design",
+        title: "design",
         sign: "done",
         section: null,
         reason: null,
@@ -540,12 +702,14 @@ describe("設計完了のカード", () => {
         closedAt: null,
         designCompletedAt: 300,
         doneAt: null,
+        stageLabel: "設計完了",
+        stageChangedAt: 300,
         activity: null,
       }),
       card({
         key: "conversation:closed",
         id: "closed",
-        title: "会話: closed",
+        title: "closed",
         sign: "done",
         section: null,
         reason: null,
@@ -614,7 +778,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:closed-design",
         id: "closed-design",
-        title: "会話: closed-design",
+        title: "closed-design",
         closedAt: 200,
         designCompletedAt: null,
         status: "",
@@ -645,7 +809,7 @@ describe("設計完了のカード", () => {
       card({
         key: "conversation:design-question",
         id: "design-question",
-        title: "会話: design-question",
+        title: "design-question",
         sign: "decision",
         section: "decision",
         reason: "question",

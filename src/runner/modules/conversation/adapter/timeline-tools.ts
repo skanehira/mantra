@@ -18,7 +18,7 @@ const requiredOperationFields = taskOpSchema.extend({
   title: field(1).optional(),
   description: field(16).optional(),
   note: field(16).optional(),
-  done: z.tuple([z.number(), z.number()]).optional(),
+  done: z.array(z.number()).length(2).optional(),
   category: z
     .enum(taskCategoryKeys, {
       error: `category は ${taskCategoryKeys.join(" / ")} のどれかで指定してください。`,

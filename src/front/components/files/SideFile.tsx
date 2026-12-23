@@ -102,12 +102,14 @@ function SideFileWindow({
 export function ConversationSplit({
   store,
   scope,
+  conversation,
   stock,
   controller,
   children,
 }: {
   store: SideFileStore;
   scope?: FileScope;
+  conversation: string;
   stock?: StockSession;
   controller: BufferController;
   children: ReactNode;
@@ -115,6 +117,7 @@ export function ConversationSplit({
   const view = useSyncExternalStore(store.subscribe, store.snapshot);
   const shown =
     scope !== undefined &&
+    view.conversation === conversation &&
     view.data !== undefined &&
     (view.state.kind === "shown" || view.state.kind === "replacing");
   const [ratio, setRatio] = useState(() => controller.positions.sideRatio());

@@ -24,7 +24,8 @@ export type StatsKeyEffect =
   | { type: "workspaces"; ids: readonly string[] }
   | { type: "open"; index: number }
   | { type: "scroll"; direction: 1 | -1 }
-  | { type: "reload" };
+  | { type: "reload" }
+  | { type: "aggregate" };
 
 export const initialStatsKeys: StatsKeyState = {
   area: "table",
@@ -124,6 +125,7 @@ export function statsKey(state: StatsKeyState, key: string, context: StatsKeyCon
   });
   if (state.menu) return menuKey(state, state.menu, key, context.fields[state.menu.field]!);
   if (key === "r") return next({}, [{ type: "reload" }]);
+  if (key === "R") return next({}, [{ type: "aggregate" }]);
   if (key === "K") return next({ area: "conditions", field: 0 });
   if (key === "<C-d>" || key === "<C-u>")
     return next({}, [{ type: "scroll", direction: key === "<C-d>" ? 1 : -1 }]);

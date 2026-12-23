@@ -140,7 +140,7 @@ async function openInApp(backgroundWait: BackgroundWaitView | null) {
   );
   await act(async () => realtime.onopen?.());
   await act(async () => controller.navigate("/conversations/c"));
-  const conversation = await screen.findByRole("region", { name: "会話: 会話" });
+  const conversation = await screen.findByRole("region", { name: "会話" });
   return {
     controller,
     current,

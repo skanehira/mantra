@@ -19,6 +19,7 @@ type Options = {
   controller: BufferController;
   port: ShellPort;
   spec: ShellSpec;
+  splitId: string;
   before: string;
   after: string;
   changed: () => void;
@@ -57,7 +58,7 @@ export class PromptSession {
     this.opts = opts;
     this.keyboard = new TerminalInput(opts.controller, this.input, () => this.leave());
     this.step("open");
-    this.release = opts.controller.registerPromptShell(this);
+    this.release = opts.controller.registerPromptShell(this, opts.splitId);
     this.keyboard.enter();
     this.stopLeave = opts.port.onLeave(this.history);
   }
@@ -263,7 +264,8 @@ export class PromptSession {
       this.command = terminalText(this.surface.rows(), { mode: "line", from: point, to: point });
     }
     this.result = result;
-    this.opts.controller.update({ mode: "TERMINAL" });
+    if (this.opts.splitId === this.opts.controller.splitWindows.focused)
+      this.opts.controller.update({ mode: "TERMINAL" });
     this.opts.changed();
   }
   private hasOutputStart() {

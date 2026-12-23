@@ -1,3 +1,4 @@
+import { ok } from "neverthrow";
 import { WsHub } from "../server/ws-hub";
 import { createApp } from "../server/app";
 import { incomingWith } from "../server/modules/identity/test-support";
@@ -6,6 +7,7 @@ import { createSettingsDependencies } from "../server/modules/settings/adapter/d
 import { createProjectDependencies } from "../server/modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "../server/modules/workspace/adapter/worktree-dependencies";
 import { createUsageDependencies } from "../server/modules/conversation/adapter/usage-routes";
+import { createConversationDependencies } from "../server/modules/conversation/adapter/dependencies";
 import { createPtySessions } from "../server/modules/workspace/adapter/pty-session";
 import { fakePtySpawner } from "../server/modules/workspace/adapter/fake-pty";
 import { WorkspaceClock } from "../server/modules/workspace/adapter/worktree-conversation-test-support";
@@ -31,6 +33,14 @@ export function workspaceFixture() {
   const app = createApp({
     build: __MANTRA_BUILD_ID__,
     usage: createUsageDependencies(() => database, clock.now),
+    conversations: createConversationDependencies({
+      sqlite,
+      runner: { call: async () => ok({ status: 200, body: {} }) },
+      id: () => "00000000000000000000000099",
+      now: clock.now,
+      changed: () => {},
+      reopened: () => {},
+    }),
     settings: createSettingsDependencies(
       () => database.db,
       database.directories,
@@ -87,6 +97,18 @@ export function workspaceFixture() {
         )
         .run(conversation);
       return { conversation };
+    },
+    seedConversation(this: void, id: string, projectId: string, title: string, text: string) {
+      sqlite
+        .prepare(
+          "INSERT INTO conversations(id,project_id,kind,cwd,title,last_seq) VALUES(?,?,'chat','/',?,1)",
+        )
+        .run(id, projectId, title);
+      sqlite
+        .prepare(
+          "INSERT INTO conversation_events(conversation_id,seq,type,created_at,payload) VALUES(?,1,'assistant_text',1,?)",
+        )
+        .run(id, JSON.stringify({ text, parent_tool_use_id: null }));
     },
     notify(this: void, conversation: string) {
       sqlite

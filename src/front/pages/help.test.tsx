@@ -80,15 +80,23 @@ describe("ヘルプとキーの設定", () => {
     const f = mountHelp();
     await act(async () => {
       await f.controller.command(":help");
+    });
+    expect(f.navigate.mock.calls).toEqual([["/help"]]);
+    await act(async () => {
+      await f.controller.navigate("/");
+    });
+    f.navigate.mockClear();
+    await act(async () => {
       await f.controller.command(":h");
     });
-    expect(f.navigate.mock.calls).toEqual([["/help"], ["/help"]]);
+    expect(f.navigate.mock.calls).toEqual([["/help"]]);
+    const before = f.navigate.mock.calls.length;
     act(() => f.unregister());
     await act(async () => {
       await f.controller.command(":help");
       await f.controller.command(":h");
     });
-    expect(f.navigate).toHaveBeenCalledTimes(2);
+    expect(f.navigate).toHaveBeenCalledTimes(before);
     expect(screen.getByRole("alert").textContent).toContain("コマンド :h はありません");
   });
 
@@ -209,14 +217,16 @@ describe("ヘルプとキーの設定", () => {
     const f = mountHelp();
     await act(async () => {});
     expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
+    const names = ["win.left", "win.right", "win.down", "win.up", "win.close", "right.close"];
     const windowLabels = itemRows(itemWindow("ヘルプ"))
       .map((line) => line.textContent)
-      .filter((line) => /  (左へ|右へ|入力欄へ|会話へ|右を閉じる)  /.test(line ?? ""));
+      .filter((line) => names.some((name) => line?.includes(`  ${name}  `)));
     expect(windowLabels.map((line) => line?.split("  ")[1])).toEqual([
-      "左へ",
-      "右へ",
-      "入力欄へ",
-      "会話へ",
+      "左へ移る (分割ウィンドウかウィンドウ)",
+      "右へ移る (分割ウィンドウかウィンドウ)",
+      "下の分割ウィンドウか入力欄へ移る",
+      "上の分割ウィンドウか主のウィンドウへ移る",
+      "操作中のウィンドウを閉じる",
       "右を閉じる",
     ]);
     act(() => f.unregister());
@@ -459,4 +469,15 @@ it("ヘルプで固定操作に重なる別名だけの使える場所を絞り�
     ["/", "部品のウィンドウの値の欄"],
   ]);
   expect(new Set(rows.map((row) => row.id)).size).toBe(rows.length);
+});
+
+it("ヘルプのコマンドの節に :! の行を出す", () => {
+  const controller = new BufferController();
+  const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
+  expect(rows.find((line) => line.id === ":! <コマンド>")?.cols).toEqual([
+    ":! <コマンド>",
+    "シェルコマンドを実行して結果を表示する",
+    "—",
+    "共通",
+  ]);
 });

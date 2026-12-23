@@ -29,7 +29,6 @@ import { moveProject, updateProject } from "../usecase/update-project";
 
 const status = {
   invalid_input: 400,
-  not_a_repository: 400,
   not_found: 404,
   conflict: 409,
   internal: 500,

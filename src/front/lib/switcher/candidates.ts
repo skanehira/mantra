@@ -163,19 +163,31 @@ export type OpenPlan =
   | { kind: "stay" }
   | { kind: "select"; workspaceId: string }
   | { kind: "navigate"; url: string }
-  | { kind: "switch"; workspaceId: string; url: string };
+  | { kind: "switch"; workspaceId: string; url: string }
+  | { kind: "focus"; splitId: string };
 
 export function candidateUrl(candidate: Exclude<Candidate, WorkspaceCandidate>): string {
   const base = { project: "/projects/", conversation: "/conversations/" };
   return base[candidate.kind] + encodeURIComponent(candidate.id);
 }
 
-export function planOpen(candidate: Candidate, shown: string, current: boolean): OpenPlan {
+export function planOpen(
+  candidate: Candidate,
+  shown: string,
+  current: boolean,
+  ownerSplitId?: string,
+  focusedSplitId?: string,
+): OpenPlan {
   if (candidate.kind === "workspace")
     return candidate.id === shown
       ? { kind: "stay" }
       : { kind: "select", workspaceId: candidate.id };
-  if (current) return { kind: "stay" };
+  if (current)
+    return ownerSplitId !== undefined &&
+      focusedSplitId !== undefined &&
+      ownerSplitId !== focusedSplitId
+      ? { kind: "focus", splitId: ownerSplitId }
+      : { kind: "stay" };
   const url = candidateUrl(candidate);
   return shown === allWorkspacesId || candidate.workspaceId === shown
     ? { kind: "navigate", url }

@@ -99,7 +99,7 @@ function changeProjectById(id: string, patch: object) {
 
 function putDefaultAgent(body: {
   agent: "claude" | "codex";
-  apiProvider: "default" | "ollama-cloud" | null;
+  apiProvider: "default" | "ollama-cloud" | "fireworks" | null;
   model: string | null;
 }) {
   return request("/api/settings/agent", "PUT", body);
@@ -107,7 +107,7 @@ function putDefaultAgent(body: {
 
 async function putDefaultAgentResult(body: {
   agent: "claude" | "codex";
-  apiProvider: "default" | "ollama-cloud" | null;
+  apiProvider: "default" | "ollama-cloud" | "fireworks" | null;
   model: string | null;
 }) {
   const response = await putDefaultAgent(body);
@@ -539,6 +539,73 @@ it("（US-097）全体の API プロバイダーを Ollama Cloud に変えると
       code: "invalid_input",
       message: "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
     },
+  });
+});
+
+it("（US-097）全体の API プロバイダーを Fireworks に変えると固定のモデルだけを保存でき、キーが無いときは Fireworks の案内で保存を断る", async () => {
+  const agent: AgentPort = flow.agent;
+  const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+  const available = (fireworks: boolean, apiProvider?: string) => ({
+    models:
+      apiProvider !== "fireworks"
+        ? [
+            {
+              id: "deepseek-v4.1-flash:1214",
+              displayName: "deepseek-v4.1-flash:1214 (既定)",
+              isDefault: true,
+              apiProvider: "ollama-cloud" as const,
+            },
+          ]
+        : fireworks
+          ? [
+              {
+                id: fireworksModel,
+                displayName: `${fireworksModel} (既定)`,
+                isDefault: true,
+                apiProvider: "fireworks" as const,
+              },
+            ]
+          : [],
+    apiProviders: [
+      { id: "default" as const, available: true },
+      { id: "ollama-cloud" as const, available: true },
+      { id: "fireworks" as const, available: fireworks },
+    ],
+  });
+  agent.models = async (_agent, apiProvider) => ok(available(true, apiProvider));
+  const other = await putDefaultAgent({
+    agent: "claude",
+    apiProvider: "fireworks",
+    model: "deepseek-v4.1-flash:1214",
+  });
+  expect(other.status).toBe(400);
+  const saved = await putDefaultAgent({
+    agent: "claude",
+    apiProvider: "fireworks",
+    model: fireworksModel,
+  });
+  expect(saved.status).toBe(200);
+  expect(await (await request("/api/projects/p")).json()).toMatchObject({
+    resolvedAgent: "claude",
+    resolvedApiProvider: "fireworks",
+    resolvedModel: fireworksModel,
+  });
+
+  agent.models = async (_agent, apiProvider) => ok(available(false, apiProvider));
+  const refused = await putDefaultAgent({
+    agent: "claude",
+    apiProvider: "fireworks",
+    model: fireworksModel,
+  });
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toEqual({
+    error: {
+      code: "invalid_input",
+      message: "Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。",
+    },
+  });
+  expect(await (await request("/api/settings")).json()).toMatchObject({
+    defaultAgent: { agent: "claude", apiProvider: "fireworks", model: fireworksModel },
   });
 });
 

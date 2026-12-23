@@ -101,7 +101,7 @@ function urgentData(): ProjectsResponse {
         lastActivityAt: 60000,
         id: "c",
         project: { id: "p", name: "shop-api" },
-        title: "会話: 壁打ち",
+        title: "壁打ち",
         sign: "instruction",
         unread: true,
       },
@@ -343,7 +343,7 @@ describe("左のツリー", () => {
         lastActivityAt: 60000,
         id: "d",
         project: { id: "p", name: "shop-api" },
-        title: "会話: 追加",
+        title: "追加",
         sign: "instruction",
         unread: false,
       });
@@ -508,8 +508,11 @@ describe("左のツリー", () => {
     const notify = vi.fn();
     const controller = new BufferController({ navigate, notify });
     const unregister = registerInboxNavigation(controller, store);
+    controller.changeScreen("/elsewhere");
     await controller.run("home");
+    controller.changeScreen("/elsewhere");
     await controller.command("home");
+    controller.changeScreen("/elsewhere");
     await controller.command("ls");
     await controller.command("project shop");
     api.projects.mockResolvedValue({ urgent: [], projects: [], homeTerminals: [] });
@@ -862,7 +865,7 @@ it("行の文字が変わって切れなくなると全文の表示を消す", a
   width = 160;
   data = {
     ...data,
-    urgent: [{ ...data.urgent[0], title: "会話: 短い" }],
+    urgent: [{ ...data.urgent[0], title: "短い" }],
   };
   await act(() => tree.store.reload());
   expect(screen.queryByRole("tooltip")).toBeNull();
@@ -1204,3 +1207,49 @@ it.each([
     }).toEqual(expected);
   },
 );
+
+it("（US-092）統計の画面が別の分割ウィンドウに開いているとき、左のツリーの「統計」を押すとその分割ウィンドウへフォーカスを移す", async () => {
+  const { store } = inboxFixture();
+  const navigate = vi.fn();
+  const replaceViewUrl = vi.fn();
+  const openStats = vi.fn();
+  const controller = new BufferController({ navigate, url: "/", replaceViewUrl });
+  await act(async () => {
+    await controller.openInNewSplit("horizontal", "/stats", "none");
+    controller.focusSplit("w1");
+  });
+  const home = { kind: "home" } as Route;
+  const stats = { kind: "stats" } as Route;
+  await act(async () => {
+    render(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={home}
+            routes={[home, stats]}
+            terminals={noTerminals}
+            openStats={openStats}
+            motion={fullMotion}
+            schedule={() => () => {}}
+          />
+        }
+        main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+      />,
+    );
+  });
+  const link = screen.getByRole("button", { name: "統計" });
+  navigate.mockClear();
+  replaceViewUrl.mockClear();
+  act(() => controller.focus("tree"));
+  act(() => link.focus());
+  act(() => press(link, "<CR>"));
+  expect({
+    opened: navigate.mock.calls.map(([url]) => url),
+    replaced: replaceViewUrl.mock.calls.map(([url]) => url),
+    reopened: openStats.mock.calls.length,
+    focused: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+  }).toEqual({ opened: [], replaced: ["/stats"], reopened: 0, focused: "w2", active: "main" });
+});

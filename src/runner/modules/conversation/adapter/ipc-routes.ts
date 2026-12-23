@@ -29,6 +29,7 @@ import {
   runnerCallerCancelled,
   sendMessageSchema,
   startConversationSchema,
+  statsAggregateInput,
   workspaceSchema,
 } from "../../../../shared/ipc";
 import {
@@ -55,6 +56,7 @@ export type IpcExtensions = {
   improvements?: Hono;
   refreshHarness?: () => void;
   refreshHarnessAndWait?: Harness["refreshAndWait"];
+  aggregateStats?: () => Promise<void>;
   sendStock?: (
     id: string,
     input: StockSendIpcInput,
@@ -65,6 +67,7 @@ export type IpcExtensions = {
     input: z.infer<typeof workspaceSchema>,
     cancelled: () => boolean,
   ) => Promise<Result<{ cwd: string }, OperationError>>;
+  merge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
 };
 export function createIpcRoutes(
   runtime: ConversationRuntime,
@@ -345,6 +348,26 @@ export function createIpcRoutes(
     route("/conversations/:id/workspace", workspaceSchema, (id, p, _params, callerCancelled) =>
       workspace(id, p, callerCancelled),
     );
+  const merge = extensions.merge;
+  if (merge)
+    app.post("/conversations/:id/merge", async (c) => {
+      const result = await merge(
+        c.req.param("id") ?? "",
+        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+      );
+      if (result.isOk()) return c.json(result.value);
+      const status =
+        result.error.code === "conflict"
+          ? 409
+          : result.error.code === "not_found"
+            ? 404
+            : result.error.code === "invalid_input"
+              ? 400
+              : result.error.code === "runner_unavailable"
+                ? 503
+                : 500;
+      return c.json({ error: result.error }, status);
+    });
   route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
     stopProject(runtime, id, callerCancelled),
   );
@@ -364,6 +387,18 @@ export function createIpcRoutes(
       if (result.isOk()) return c.json({ harness: result.value });
       const status = { conflict: 409, runner_unavailable: 503, internal: 500 } as const;
       return c.json({ error: harnessRefreshErrors[result.error] }, status[result.error]);
+    });
+  const aggregateStats = extensions.aggregateStats;
+  if (aggregateStats)
+    app.post("/stats/aggregate", async (c) => {
+      const body = await c.req.json().catch(() => undefined);
+      if (!statsAggregateInput.safeParse(body).success)
+        return c.json(
+          { error: { code: "invalid_input", message: "入力を確認してください。" } },
+          400,
+        );
+      await aggregateStats();
+      return c.json({});
     });
   app.get("/health", (c) => c.json(health));
   return app;

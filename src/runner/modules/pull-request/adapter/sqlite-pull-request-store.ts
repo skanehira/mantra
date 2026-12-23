@@ -21,6 +21,7 @@ type ConversationRow = {
   worktreeId: string | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
+  stageManual: number;
   closedAt: number | null;
   lastSeq: number;
 };
@@ -34,7 +35,8 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           `SELECT c.id AS id, c.project_id AS projectId, p.path AS projectPath,
                   p.removed_at AS projectRemovedAt, p.default_branch AS projectDefaultBranch,
                   c.kind AS kind, c.cwd AS cwd, c.worktree_id AS worktreeId,
-                  c.stage AS stage, c.stage_changed_at AS stageChangedAt, c.closed_at AS closedAt,
+                  c.stage AS stage, c.stage_changed_at AS stageChangedAt,
+                  c.stage_manual AS stageManual, c.closed_at AS closedAt,
                   c.last_seq AS lastSeq
            FROM conversations c LEFT JOIN projects p ON p.id = c.project_id WHERE c.id = ?`,
         )
@@ -51,6 +53,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         worktreeId: row.worktreeId,
         stage: row.stage,
         stageChangedAt: row.stageChangedAt,
+        stageManual: row.stageManual === 1,
         closedAt: row.closedAt,
         lastSeq: row.lastSeq,
       };
@@ -125,7 +128,9 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
     },
     saveConversationStage(id, stage, at) {
       sqlite
-        .prepare("UPDATE conversations SET stage = ?, stage_changed_at = ? WHERE id = ?")
+        .prepare(
+          "UPDATE conversations SET stage = ?, stage_changed_at = ?, stage_manual = 0 WHERE id = ?",
+        )
         .run(stage, at, id);
     },
     developerInputAfter(conversationId, seq) {
@@ -142,14 +147,30 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           .get(conversationId, seq, ...developerMessageOrigins) !== undefined
       );
     },
-    revertDoneStage(conversationId, at) {
-      return (
-        sqlite
-          .prepare(
-            "UPDATE conversations SET stage = 'reply', stage_changed_at = ? WHERE id = ? AND stage = 'done'",
-          )
-          .run(at, conversationId).changes > 0
-      );
+    revertFinishedStage(conversationId, at) {
+      return sqlite
+        .transaction(() => {
+          const previous = sqlite
+            .prepare("SELECT stage FROM conversations WHERE id = ?")
+            .get(conversationId) as { stage: string | null } | undefined;
+          const changed =
+            sqlite
+              .prepare(
+                `UPDATE conversations
+                    SET stage = CASE WHEN stage IN ('done', 'pending') THEN 'reply' ELSE 'implement' END,
+                        stage_changed_at = ?, stage_manual = 0
+                  WHERE id = ? AND stage IN ('done', 'pending', 'merge_approval')`,
+              )
+              .run(at, conversationId).changes > 0;
+          if (changed && previous?.stage === "merge_approval")
+            sqlite
+              .prepare(
+                "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
+              )
+              .run(conversationId);
+          return changed;
+        })
+        .immediate();
     },
     appendStageEvent({ conversationId, stage, trigger, at }) {
       const row = sqlite

@@ -1,4 +1,4 @@
-import { agentNames, type ApiProvider } from "../../../../shared/agent";
+import { agentNames, isCloudApiProvider, type ApiProvider } from "../../../../shared/agent";
 import { SubagentUsageRecorder } from "./record-subagent-usage";
 import { replayTimeline } from "../../../../shared/progress/timeline-replay";
 import { TimelineReports } from "./timeline-reports";
@@ -28,7 +28,7 @@ import { WorktreeActivityBusy } from "../../../../shared/workspace/worktree-acti
 import { RUNNER_IPC_TIMEOUT_MS, STOCK_SEND_SETTLEMENT_TIMEOUT_MS } from "../../../../shared/ipc";
 import { deliverQueue } from "./deliver-queue";
 import { createConversation, start } from "./start";
-import { send } from "./send";
+import { send, sendUnlocked } from "./send";
 import { stop } from "./stop";
 import { resume } from "./resume";
 import { fork } from "./fork";
@@ -97,9 +97,11 @@ import { countsFromEvent } from "../../../../shared/activity/last-action";
 import { developerMessageOrigins } from "../../../../shared/activity/stage";
 import {
   countOutputTokens,
+  decodeMaterial,
   emptyOutputTokens,
   outputTokenTotal,
   type CountedOutput,
+  type DecodeState,
   type OutputTokens,
 } from "../domain/output-tokens";
 
@@ -116,7 +118,7 @@ export type RuntimeSignal = { conversationId: string } & (
   | { type: "inputRecorded"; seq: number; eventType: string }
   | { type: "backgroundTasksChanged"; previous: number; current: number }
   | { type: "delta"; text: string }
-  | { type: "outputTokens"; tokens: number }
+  | { type: "outputTokens"; tokens: number; decode: DecodeState }
   | { type: "parts"; parts: ConversationPart[] }
   | { type: "conversationClosed" }
 );
@@ -156,6 +158,11 @@ export type RuntimeOptions = {
   commands?: CommandCache;
   toolImages?: ImageWritePort;
   harness?: HarnessLeases;
+  childMerge?: {
+    source(targetId: string): string | null;
+    pendingQuestion(conversationId: string): boolean;
+    decidedStage(conversationId: string): string;
+  };
 };
 export type HarnessLeases = {
   borrow(
@@ -280,6 +287,8 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   promptWaiters: (() => void)[];
   retracting?: number;
   awaitingRebuildResult: boolean;
+  awaitingPromptStart: boolean;
+  firstPromptAfterResume: boolean;
   initialized: boolean;
   subagentStarts: Map<string, SubagentStart[]>;
   taskTypes: Map<string, string>;
@@ -471,7 +480,12 @@ export class ConversationRuntime {
       const counted = this.outputTokens.get(id);
       this.outputTokens.delete(id);
       if (counted && outputTokenTotal(counted) > 0)
-        this.signal({ type: "outputTokens", conversationId: id, tokens: 0 });
+        this.signal({
+          type: "outputTokens",
+          conversationId: id,
+          tokens: 0,
+          decode: emptyOutputTokens.decode,
+        });
     }
     const current = this.store.get(id)?.runState;
     if (previous && current && previous !== current)
@@ -704,6 +718,61 @@ export class ConversationRuntime {
   partsChanged(id: string, parts: ConversationPart[]): void {
     this.signal({ type: "parts", conversationId: id, parts });
   }
+  sendApplicationMessage(
+    id: string,
+    input: { text: string; origin: "merge_conflict" | "child_merged" },
+  ): Promise<Result<SendResult, DeliveryError>> {
+    return sendUnlocked.call(this, id, { text: input.text, images: [], origin: input.origin });
+  }
+  async notifyChildMerged(input: {
+    targetId: string;
+    title: string;
+    closedIssues: readonly number[];
+  }): Promise<void> {
+    const deps = this.options.childMerge;
+    if (!deps) return;
+    const sourceId = deps.source(input.targetId);
+    if (!sourceId) return;
+    const source = this.store.get(sourceId);
+    const target = this.store.get(input.targetId);
+    if (!source || !target || source.projectId !== target.projectId) return;
+    if (source.closedAt !== null) return;
+    const stage = deps.decidedStage(sourceId);
+    if (stage === "done" || stage === "pending") return;
+    if (
+      source.runState === "waiting_answer" ||
+      source.runState === "waiting_permission" ||
+      source.runState === "stopped" ||
+      source.runState === "failed" ||
+      source.runState === "usage_limited"
+    )
+      return;
+    if (source.runState === "idle" && deps.pendingQuestion(sourceId)) return;
+    const text = childMergedText(input.title, input.closedIssues);
+    const aliveBackground =
+      this.store.backgroundWait(sourceId)?.tasks.some((task) => task.alive) ?? false;
+    if (source.runState === "working" || (source.runState === "idle" && aliveBackground)) {
+      this.store.transaction(() => {
+        const current = this.store.get(sourceId);
+        if (!current || current.closedAt !== null) return;
+        const last = this.store.queue(sourceId).at(-1)?.position ?? 0;
+        this.store.enqueue({
+          id: this.options.id(),
+          conversationId: sourceId,
+          text,
+          images: [],
+          position: last + 1,
+          clientId: null,
+          createdAt: this.options.clock.now(),
+          origin: "child_merged",
+        });
+      });
+      return;
+    }
+    const sent = await this.send(sourceId, { text, images: [], origin: "child_merged" });
+    if (sent.isErr())
+      this.log(sourceId, "元の会話への知らせを送れませんでした。", sent.error.message);
+  }
   deliverQueue = deliverQueue.bind(this);
   start = start.bind(this);
   send = send.bind(this);
@@ -821,6 +890,8 @@ export class ConversationRuntime {
       startedPrompts: new Set(),
       promptWaiters: [],
       awaitingRebuildResult: resumeAt !== null,
+      awaitingPromptStart: false,
+      firstPromptAfterResume: c.sessionId !== null && settings.agent === "claude",
       initialized: false,
       harness: lease ? { ...lease.harness, commit: lease.commit } : null,
       harnessGeneration: this.harnessGeneration,
@@ -871,14 +942,16 @@ export class ConversationRuntime {
     > = {},
   ) {
     const includeQueued = options.includeQueued ?? !options.afterAcceptance;
-    const queued = includeQueued ? this.store.queue(id) : [];
+    const allQueued = includeQueued ? this.store.queue(id) : [];
+    const queued = allQueued.filter((entry) => entry.origin !== "child_merged");
+    const childMerged = allQueued.filter((entry) => entry.origin === "child_merged");
     const inputs = [...queued, input];
     const text = inputs
       .map((entry) => entry.text)
       .filter((part) => part.length > 0)
       .join("\n\n");
     const imageIds = inputs.flatMap((entry) => entry.images);
-    if (!text.length && !imageIds.length)
+    if (!text.length && !imageIds.length && !childMerged.length)
       return err<never, OperationError>({
         code: "invalid_input",
         message: "入力を確認してください。",
@@ -900,14 +973,23 @@ export class ConversationRuntime {
         missingImages += 1;
       } else images.push(image.value);
     }
-    if (!text.length && !images.length)
+    if (!text.length && !images.length && !childMerged.length)
       return err<never, OperationError>({
         code: "invalid_input",
         message:
           "画像が見つからないため、指示を届けられませんでした。画像を添付し直して、もう一度送ってください。",
       });
     const message = [options.prefix, text, options.suffix].filter(Boolean).join("\n\n");
-    return ok({ includeQueued, queued, inputs, text: message, images, missingImages });
+    return ok({
+      includeQueued,
+      queued,
+      childMerged,
+      allQueued,
+      inputs,
+      text: message,
+      images,
+      missingImages,
+    });
   }
   private async deliverWithProjectRun(
     id: string,
@@ -1015,8 +1097,55 @@ export class ConversationRuntime {
           return opened;
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
-        const { includeQueued, queued, inputs, text, images, missingImages } = prepared.value;
-        const prompt = agentPrompt(this, c, text, false, null);
+        const {
+          includeQueued,
+          queued,
+          childMerged,
+          allQueued,
+          inputs,
+          text,
+          images,
+          missingImages,
+        } = prepared.value;
+        const childMergedEvents: ConversationEvent[] = [];
+        let eventText = text;
+        let eventOrigin = input.origin;
+        let promptText = text;
+        if (childMerged.length) {
+          if (!text.length && images.length === 0) {
+            const first = childMerged[0]!;
+            eventText = first.text;
+            eventOrigin = "child_merged";
+            for (const row of childMerged.slice(1))
+              childMergedEvents.push({
+                type: "user_message",
+                payload: {
+                  text: row.text,
+                  images: [],
+                  origin: "child_merged",
+                  client_ids: [],
+                  queued_ids: [row.id],
+                  client_receipts: [],
+                },
+              });
+            promptText = childMerged.map((row) => row.text).join("\n\n");
+          } else {
+            for (const row of childMerged)
+              childMergedEvents.push({
+                type: "user_message",
+                payload: {
+                  text: row.text,
+                  images: [],
+                  origin: "child_merged",
+                  client_ids: [],
+                  queued_ids: [row.id],
+                  client_receipts: [],
+                },
+              });
+            promptText = [text, ...childMerged.map((row) => row.text)].filter(Boolean).join("\n\n");
+          }
+        }
+        const prompt = agentPrompt(this, c, promptText, false, null);
         if (prompt.isErr()) return err(prompt.error);
         const hasStructuredComments = inputs.some((entry) => entry.timelineComments !== undefined);
         const legacyTexts = legacyDeliveryTexts(inputs);
@@ -1037,9 +1166,9 @@ export class ConversationRuntime {
         const event: ConversationEvent = {
           type: "user_message",
           payload: {
-            text,
+            text: eventText,
             images: images.map(({ path, mediaType }) => ({ path, media_type: mediaType })),
-            origin: input.origin,
+            origin: eventOrigin,
             ...(hasStructuredComments
               ? {
                   timeline_comments: inputs.flatMap((entry) => entry.timelineComments ?? []),
@@ -1055,6 +1184,7 @@ export class ConversationRuntime {
                 ...deliveryQueueIds(queued),
                 ...receipts.map(({ queuedId }) => queuedId),
                 ...(deferred ? [deferred.id] : []),
+                ...childMerged.map((row) => row.id),
               ]),
             ],
             client_receipts: [
@@ -1089,7 +1219,11 @@ export class ConversationRuntime {
         try {
           records = this.record(
             id,
-            [...(acceptance?.events ?? []), ...(deferred ? [] : [event])],
+            [
+              ...(acceptance?.events ?? []),
+              ...(deferred ? [] : [event]),
+              ...(deferred ? [] : childMergedEvents),
+            ],
             () => {
               if (newConversation) createConversation(this.store, newConversation);
               acceptance?.before?.();
@@ -1112,7 +1246,10 @@ export class ConversationRuntime {
               } else {
                 const seq =
                   (this.store.get(id)?.lastSeq ?? 0) + (acceptance?.events.length ?? 0) + 1;
-                if (includeQueued) this.store.dequeue(id, seq);
+                if (includeQueued) {
+                  this.store.dequeue(id, seq);
+                  for (const row of childMerged) this.store.dequeueOne(id, row.id);
+                }
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
               }
             },
@@ -1129,7 +1266,7 @@ export class ConversationRuntime {
                   current?.cwd === c.cwd &&
                   actualWorktreeId === worktreeId &&
                   (!includeQueued ||
-                    JSON.stringify(this.store.queue(id)) === JSON.stringify(queued))
+                    JSON.stringify(this.store.queue(id)) === JSON.stringify(allQueued))
                 );
               }),
             () => {
@@ -1192,11 +1329,13 @@ export class ConversationRuntime {
           activeExecution.ended = new Promise((resolve) => {
             activeExecution.end = resolve;
           });
+          activeExecution.awaitingPromptStart = activeExecution.firstPromptAfterResume;
+          activeExecution.firstPromptAfterResume = false;
           this.wakeTurnWaiters(activeExecution);
           activeExecution.session.send({
             ...prompt.value,
             images: images.map(({ data, mediaType }) => ({ data, mediaType })),
-            ...(retract && !deferred ? { uuid: retract.sdk_uuid } : {}),
+            uuid: retract && !deferred ? retract.sdk_uuid : this.options.uuid(),
             ...(c.previousImportCwd && {
               additionalContext: `作業ディレクトリが ${JSON.stringify(c.previousImportCwd)} から ${JSON.stringify(activeExecution.cwd)} に変わりました。今後は新しい作業ディレクトリで作業を続けてください。`,
             }),
@@ -1225,7 +1364,7 @@ export class ConversationRuntime {
             id,
             queued.some((entry) => queuedStockIds(entry).length) ? ["queue", "stock"] : ["queue"],
           );
-        const record = records.at(-1);
+        const record = records[acceptance?.events.length ?? 0];
         if (!record) throw new Error("指示を記録できません。");
         deliver(execution, record);
         return ok({ result: "delivered", seq: record.seq });
@@ -1676,8 +1815,10 @@ export class ConversationRuntime {
       output.kind === "message_start" ||
       output.kind === "assistant_text" ||
       output.kind === "tool_use"
-    )
+    ) {
       execution.awaitingRebuildResult = false;
+      execution.awaitingPromptStart = false;
+    }
     if (output.kind === "prompt_started") {
       if (output.turnId !== undefined) this.store.recordTurnId(id, output.uuid, output.turnId);
       execution.startedPrompts.add(output.uuid);
@@ -1711,6 +1852,11 @@ export class ConversationRuntime {
       this.countOutputTokens(id, output);
       return;
     }
+    if (
+      (output.kind === "assistant_text" || output.kind === "tool_use") &&
+      output.parentToolUseId === null
+    )
+      this.countOutputTokens(id, { kind: "message_closed" });
     if (output.kind === "assistant_error") {
       execution.assistantError = output;
       return;
@@ -1755,6 +1901,15 @@ export class ConversationRuntime {
         execution.awaitingRebuildResult = false;
         if (output.subtype === "success") return;
       }
+      if (
+        execution.awaitingPromptStart &&
+        output.subtype === "success" &&
+        output.usage.inputTokens === 0 &&
+        output.usage.outputTokens === 0 &&
+        output.usage.cacheCreationInputTokens === 0 &&
+        output.usage.cacheReadInputTokens === 0
+      )
+        return;
       if (
         execution.retracting !== undefined &&
         execution.turnActive &&
@@ -1815,14 +1970,14 @@ export class ConversationRuntime {
         end: output,
         context,
         initialModel: execution.initialModel,
-        cloud: execution.apiProvider === "ollama-cloud",
+        cloud: isCloudApiProvider(execution.apiProvider),
         effort: execution.effort,
       });
-      void this.usageQuery.afterTurn(
-        usageProvider(execution.agent, execution.apiProvider),
-        execution.session,
-        (message, error) => this.options.warn?.({ conversationId: id }, message, error),
-      );
+      const provider = usageProvider(execution.agent, execution.apiProvider);
+      if (provider !== null)
+        void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
+          this.options.warn?.({ conversationId: id }, message, error),
+        );
       this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)
@@ -2097,12 +2252,16 @@ export class ConversationRuntime {
     }
   }
   private countOutputTokens(id: string, output: CountedOutput): void {
+    const now = this.options.clock.now();
     const previous = this.outputTokens.get(id) ?? emptyOutputTokens;
-    const next = countOutputTokens(previous, output);
+    const next = countOutputTokens(previous, output, now);
     this.outputTokens.set(id, next);
     const tokens = outputTokenTotal(next);
-    if (tokens !== outputTokenTotal(previous))
-      this.signal({ type: "outputTokens", conversationId: id, tokens });
+    if (
+      tokens !== outputTokenTotal(previous) ||
+      !sameDecode(decodeMaterial(previous.decode, now), decodeMaterial(next.decode, now))
+    )
+      this.signal({ type: "outputTokens", conversationId: id, tokens, decode: next.decode });
   }
   private async writeToolImage(
     id: string,
@@ -2418,4 +2577,19 @@ export class ConversationRuntime {
     );
     this.executions.clear();
   }
+}
+
+export function childMergedText(title: string, closedIssues: readonly number[]): string {
+  const lines = [`「${title}」の実装がマージされて完了しました。`];
+  if (closedIssues.length)
+    lines.push(`issue ${closedIssues.map((number) => `#${number}`).join("、")} を閉じました。`);
+  return lines.join("\n");
+}
+
+function sameDecode(
+  a: { tokens: number; ms: number; streaming: boolean } | null,
+  b: { tokens: number; ms: number; streaming: boolean } | null,
+): boolean {
+  if (a === null || b === null) return a === b;
+  return a.tokens === b.tokens && a.ms === b.ms && a.streaming === b.streaming;
 }

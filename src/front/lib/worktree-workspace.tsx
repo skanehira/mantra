@@ -10,6 +10,7 @@ import { Skeleton } from "../shell/loading";
 import type { Conversation, ConversationApi } from "./conversation/types";
 import { ConversationApiError } from "./conversation/api";
 import { parseRoute, type Route } from "./routes";
+import type { CommandShellTarget } from "../../shared/api/command-shell";
 import type { StockSession } from "./stock/session";
 import type { StartProject } from "./conversation/start-modal";
 import {
@@ -147,9 +148,19 @@ export function createWorktreeWorkspace({
   const compose = createTerminalComposer(controller, findDestination, stockSession);
   const openTerminal = async (input: OpenTerminalInput) => {
     const opened = await api.openTerminal(input);
-    if (input.conversationId || !opened.conversationId) return opened;
-    const destination = await findDestination(opened.conversationId).catch(() => undefined);
-    return destination === null ? { ...opened, conversationId: null } : opened;
+    let result = opened;
+    if (!input.conversationId && opened.conversationId) {
+      const destination = await findDestination(opened.conversationId).catch(() => undefined);
+      if (destination === null) result = { ...opened, conversationId: null };
+    }
+    const previous = read(result.id);
+    if (previous && previous.opened.conversationId !== result.conversationId)
+      controller.retargetRight(
+        `/terminals/${encodeURIComponent(result.id)}`,
+        "conversation",
+        result.conversationId ?? "",
+      );
+    return result;
   };
   const showTerminal = (record: TerminalRecord) => {
     remember(record);
@@ -158,6 +169,43 @@ export function createWorktreeWorkspace({
 
   return {
     selection,
+    locate,
+    async shellTarget(route: Route): Promise<CommandShellTarget | null> {
+      if (route.kind === "terminal" && route.id) {
+        const record = read(route.id);
+        return record
+          ? {
+              projectId: record.input.projectId,
+              conversationId: record.input.conversationId,
+              worktreeId: record.input.worktreeId,
+            }
+          : null;
+      }
+      if (route.kind === "conversation" || route.kind === "project") {
+        try {
+          const location = await locate(route);
+          if (!location) return null;
+          return route.kind === "conversation"
+            ? {
+                projectId: location.projectId,
+                conversationId: location.conversationId,
+                worktreeId: null,
+              }
+            : {
+                projectId: location.projectId,
+                conversationId: null,
+                worktreeId: location.worktreeId,
+              };
+        } catch {
+          return null;
+        }
+      }
+      return { projectId: null, conversationId: null, worktreeId: null };
+    },
+    openTerminal,
+    rememberTerminal: remember,
+    terminalRecord: read,
+    terminalDestination: (id: string) => read(id)?.opened.conversationId ?? null,
     openFromTree: async (
       target: {
         projectId: string | null;

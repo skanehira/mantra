@@ -1,6 +1,7 @@
 import { matchReceivedText } from "../lib/files/received-text";
 import type { WebLink } from "../lib/files/markdown-links";
 import {
+  cursorBar,
   cursorLink,
   foldField,
   holdLink,
@@ -20,6 +21,7 @@ import {
   Facet,
   findClusterBreak,
   type Extension,
+  type SelectionRange,
   type Text,
 } from "@codemirror/state";
 import {
@@ -35,6 +37,7 @@ import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
   linkViews,
   BufferControllerContext,
+  SplitWindowContext,
   ScreenOpeningContext,
   windowId,
   type WindowHandle,
@@ -104,6 +107,7 @@ import {
   bufferTheme,
   CONCEALED_CURSOR,
   CURSOR_LETTER,
+  BAR_CURSOR,
   MARK_CURSOR,
   MENU_BUTTON,
   MENU_ON_CURSOR,
@@ -272,16 +276,11 @@ function lastVisibleLine(state: EditorState) {
   return line;
 }
 
-export function revealTailAfterResize(view: EditorView): void {
+function revealTail(view: EditorView, head = view.state.selection.main.head): void {
   const { state } = view;
-  if (
-    !state.facet(tailFollowing) ||
-    isBusy(view) ||
-    state.doc.lineAt(state.selection.main.head).number - 1 !== lastVisibleLine(state)
-  )
-    return;
+  if (isBusy(view) || state.doc.lineAt(head).number - 1 !== lastVisibleLine(state)) return;
   view.requestMeasure({
-    key: revealTailAfterResize,
+    key: revealTail,
     read: (view) =>
       (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
       view.scrollDOM.getBoundingClientRect().bottom,
@@ -289,6 +288,16 @@ export function revealTailAfterResize(view: EditorView): void {
       if (overflow > 0) view.scrollDOM.scrollTop += overflow;
     },
   });
+}
+
+export function revealTailAfterResize(view: EditorView): void {
+  if (!view.state.facet(tailFollowing)) return;
+  revealTail(view);
+}
+
+function revealTailOnScroll(view: EditorView, range: SelectionRange): boolean {
+  revealTail(view, range.head);
+  return false;
 }
 
 function isBusy(view: EditorView): boolean {
@@ -599,6 +608,9 @@ export function Buffer({
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
   const opening = useContext(ScreenOpeningContext);
+  const splitId = useContext(SplitWindowContext) ?? undefined;
+  const splitUrl = controller?.splitUrl(splitId) ?? "/";
+  const splitEntry = controller?.splitEntry(splitId);
   useSyncExternalStore(
     controller?.subscribe ?? (() => () => {}),
     controller?.snapshot ?? (() => null),
@@ -690,7 +702,9 @@ export function Buffer({
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(revealTailAfterResize),
       display.of(config.display ?? []),
-      ...(workingHost ? [workingDisplay(workingHost)] : []),
+      ...(workingHost
+        ? [workingDisplay(workingHost), EditorView.scrollHandler.of(revealTailOnScroll)]
+        : []),
       tailFollowing.of(config.followTail),
       EditorView.contentAttributes.of({ tabindex: "0", "aria-label": "バッファ" }),
     ];
@@ -711,7 +725,9 @@ export function Buffer({
     const updateConcealedCursor = () => {
       const normal = vimMode(view) === "NORMAL";
       const letter = normal ? concealedCursorLetter(view.state) : undefined;
-      view.scrollDOM.classList.toggle(MARK_CURSOR, normal && cursorOnMark(view.state));
+      const bar = normal && cursorBar(view.state);
+      view.scrollDOM.classList.toggle(BAR_CURSOR, bar);
+      view.scrollDOM.classList.toggle(MARK_CURSOR, normal && !bar && cursorOnMark(view.state));
       view.scrollDOM.classList.toggle(CONCEALED_CURSOR, letter !== undefined);
       if (letter === undefined) view.scrollDOM.style.removeProperty(CURSOR_LETTER);
       else view.scrollDOM.style.setProperty(CURSOR_LETTER, JSON.stringify(letter));
@@ -834,7 +850,7 @@ export function Buffer({
         if (controller?.snapshot().active === logicalSide) controller.update({ number: "" });
       }
       contentReady = batch.ready ?? contentReady;
-      controller?.windowChanged(logicalSide, window);
+      controller?.windowChanged(logicalSide, window, splitId);
     };
     const flushNow = (): void => {
       if (batchRef.current === null) return;
@@ -880,14 +896,14 @@ export function Buffer({
       ready: () => contentReady,
       contains: (target) => target instanceof Node && view.dom.contains(target),
       name: name ?? frameTitle ?? side,
-      url: controller?.options.url ?? "/",
-      opening: logicalSide === "main" ? (opening ?? controller?.screenOpening()) : undefined,
-      entry: controller?.options.entry,
+      url: splitUrl,
+      opening: logicalSide === "main" ? (opening ?? controller?.splitOpening(splitId)) : undefined,
+      entry: splitEntry,
       restorePosition,
       historyKey: logicalSide === "main" ? undefined : posKey,
       temporary,
       view: viewName ?? side,
-      posKey: posKey ?? `${controller?.options.url ?? "/"}:${logicalSide}:${viewName ?? side}`,
+      posKey: posKey ?? `${splitUrl}:${logicalSide}:${viewName ?? side}`,
       focus: () => {
         view.focus();
         controller?.update({ mode: vimMode(view), number: vimCount(view) });
@@ -980,8 +996,9 @@ export function Buffer({
     };
     const focus = (event: FocusEvent) => {
       if (event.target !== view.contentDOM) return;
-      controller?.rememberActive(logicalSide);
-      controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
+      controller?.rememberActive(logicalSide, splitId);
+      if (splitId === undefined || controller?.snapshot().splitId === splitId)
+        controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
     };
     const pressFold = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest(foldButton))
@@ -1102,7 +1119,8 @@ export function Buffer({
       }
       if (event.target instanceof Element && isMarkdownImage(event.target)) {
         const images = imagesAtElement(view, event.target);
-        if (images) controller?.openImageModal(images.urls, images.index);
+        if (images)
+          controller?.openImageModal(images.urls, images.index, "image", images.descriptions);
         return;
       }
       if (event.target instanceof Element && isMermaidDiagram(event.target)) {
@@ -1114,7 +1132,7 @@ export function Buffer({
       const index = lineAt(event.target);
       const line = window.lines()[index];
       if (line && line.kind !== "menu" && canPlaceCursor(line))
-        controller?.openFromPointer(logicalSide, index);
+        controller?.openFromPointer(logicalSide, index, undefined, splitId);
     };
     const click = (event: MouseEvent) => {
       const press = pressed;
@@ -1151,19 +1169,19 @@ export function Buffer({
       if (press && press.button !== button) return;
       if (!button) {
         if (event.target instanceof Node && view.contentDOM.contains(event.target))
-          controller.focusFromPointer(logicalSide);
+          controller.focusFromPointer(logicalSide, splitId);
         return;
       }
       const index = lineAt(button);
       flushNow();
       if (press && !sameMenuButton(press.line, window.lines()[index])) {
-        controller.focusFromPointer(logicalSide);
+        controller.focusFromPointer(logicalSide, splitId);
         return;
       }
       if (!controller.busy(logicalSide)) {
         const line = window.lines()[index];
         const action = button.matches(`.${QUOTE_BUTTON}`) ? line?.openButton : undefined;
-        controller.openFromPointer(logicalSide, index, action);
+        controller.openFromPointer(logicalSide, index, action, splitId);
       }
     };
     const handle: BufferHandle = {
@@ -1229,7 +1247,7 @@ export function Buffer({
       flushNow();
       if (previousAttachment.current) window.place(previousAttachment.current, { restore: true });
     };
-    const unregister = controller?.registerWindow(logicalSide, window, initialize);
+    const unregister = controller?.registerWindow(logicalSide, window, initialize, splitId);
     if (!controller) initialize();
     const unmap = controller
       ? applyVim(view, controller, logicalSide, viewName ?? side, (key, event) => {

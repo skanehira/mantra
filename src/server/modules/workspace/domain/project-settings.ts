@@ -9,13 +9,7 @@ import type { ProjectPatch, ProjectSettings } from "../../../../shared/api/proje
 import type { DirectoryListing } from "./path-candidates";
 
 export type ProjectError = {
-  code:
-    | "invalid_input"
-    | "not_a_repository"
-    | "conflict"
-    | "not_found"
-    | "internal"
-    | "runner_unavailable";
+  code: "invalid_input" | "conflict" | "not_found" | "internal" | "runner_unavailable";
   message: string;
 };
 export const projectNotFound: ProjectError = {
@@ -48,8 +42,9 @@ export type ProjectRecord = Omit<
   removedAt: number | null;
 };
 export type ProjectIdentity = Pick<ProjectRecord, "id" | "name" | "path" | "defaultBranch">;
+export type ProjectLocation = { git: true; path: string; repositoryPath: string } | { git: false };
 export type ProjectGit = {
-  locate(cwd: string): Promise<Result<{ path: string; repositoryPath: string }, ProjectError>>;
+  locate(cwd: string): Promise<Result<ProjectLocation, ProjectError>>;
   defaultBranch(cwd: string): Promise<Result<string, ProjectError>>;
   hasBranch(cwd: string, branch: string): Promise<boolean>;
 };

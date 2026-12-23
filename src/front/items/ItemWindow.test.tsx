@@ -87,6 +87,19 @@ describe("部品のウィンドウの移動", () => {
     expect(moves).toEqual(["a1", "a2", "a1", "c1", "a1", "c1", "a1", "a2", "b1", "c1", "b3", "b1"]);
   });
 
+  it("カーソルの行は淡い accent の地 (cursor-line) で示し、ほかの行には地を付けない", () => {
+    const { window } = setup([text("一行目"), text("二行目")]);
+    const grounds = () =>
+      itemRows(window).map((row) => row.classList.contains("bg-[var(--color-cursor-line)]"));
+    const first = grounds();
+    press(window, "j");
+
+    expect([first, grounds()]).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+  });
+
   it("メニューの行の外で h・w・$ を押してもカーソルの行は変わらない", () => {
     const { window } = setup([text("一行目"), text("二行目")]);
     press(window, "j");
@@ -1734,7 +1747,7 @@ describe("ツリーの行の省略", () => {
     screen
       .queryAllByRole("tooltip")
       .map((element) => element.querySelector(".item-text")?.textContent);
-  const LONG = "  会話: Webhook の二重受信で注文が 2 回確定する不具合の調査";
+  const LONG = "  Webhook の二重受信で注文が 2 回確定する不具合の調査";
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1845,12 +1858,9 @@ describe("ツリーの行の省略", () => {
     measure({
       screenWidth: 1440,
       textLeft: 20,
-      widths: { "  会話: 短い題名": { shown: 120, full: 120 }, [LONG]: { shown: 200, full: 420 } },
+      widths: { "  短い題名": { shown: 120, full: 120 }, [LONG]: { shown: 200, full: 420 } },
     });
-    const { window } = tree(
-      [treeLine("  会話: 短い題名", "short"), treeLine(LONG, "long")],
-      "tree",
-    );
+    const { window } = tree([treeLine("  短い題名", "short"), treeLine(LONG, "long")], "tree");
 
     fireEvent.mouseEnter(itemRows(window)[0]);
     const short = fullTexts();
@@ -2086,6 +2096,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
       first: {
         urls: ["https://example.test/before.png", "https://example.test/after.png"],
         index: 0,
+        descriptions: ["前", "後"],
       },
       opened: 1,
       after: null,
@@ -2097,7 +2108,11 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
     await flush();
     expect({ opened: opened.mock.calls.length, modal: controller.snapshot().imageModal }).toEqual({
       opened: 1,
-      modal: { urls: ["https://example.test/question.png"], index: 0 },
+      modal: {
+        urls: ["https://example.test/question.png"],
+        index: 0,
+        descriptions: ["問"],
+      },
     });
   });
 
@@ -2144,7 +2159,7 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
         index: 0,
         kind: "diagram",
       },
-      images: { urls: ["https://example.test/a.png"], index: 0 },
+      images: { urls: ["https://example.test/a.png"], index: 0, descriptions: ["図"] },
     });
   });
 });
@@ -2183,7 +2198,11 @@ it("（US-077）同じ時刻と文の報告が先頭に加わっても元の開�
   fireEvent.mouseDown(headers()[1]);
   fireEvent.click(headers()[1]);
   press(window, "<CR>");
-  expect(controller.snapshot().imageModal).toEqual({ urls: ["https://a.test/out.png"], index: 0 });
+  expect(controller.snapshot().imageModal).toEqual({
+    urls: ["https://a.test/out.png"],
+    index: 0,
+    descriptions: ["外"],
+  });
 });
 
 it("行指定は内側の節まで開き、かたまりの Enter はその行の動きに使う", async () => {
@@ -2244,6 +2263,7 @@ describe("部品のウィンドウでの節の表示と移動", () => {
     expect(controller.snapshot().imageModal).toEqual({
       urls: ["https://a.test/1.png", "https://a.test/2.png", "https://a.test/3.png"],
       index: 2,
+      descriptions: ["前", "中", "後"],
     });
   });
 
@@ -2500,4 +2520,56 @@ it("キー変更コマンドの確認中に別ボタンを押してもカーソ�
   expect(remove).not.toHaveBeenCalled();
   await user.click(itemRows(window)[1]);
   expect(remove).toHaveBeenCalledOnce();
+});
+
+it("背景の分割ウィンドウの ItemWindow はカーソルの行に操作中の背景を付けず、その分割へフォーカスを移すと付ける", async () => {
+  const controller = new BufferController({ url: "/a" });
+  await controller.openInNewSplit("vertical", "/b", "none");
+  controller.focusSplit("w1");
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <Frame title={id === "w1" ? "操作中" : "背景"} side="main">
+          <ItemWindow
+            side="main"
+            viewName="list"
+            lines={[text(id === "w1" ? "操作中の行" : "背景の行")]}
+            onReady={() => {}}
+          />
+        </Frame>
+      )}
+    />,
+  );
+  const foreground = itemWindow("操作中");
+  const background = itemWindow("背景");
+  const cursorRow = () =>
+    background.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')!;
+  const before = cursorRow().className.includes("bg-[var(--color-cursor-line)]");
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  const afterW2 = {
+    after: cursorRow().className.includes("bg-[var(--color-cursor-line)]"),
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    focused: document.activeElement === background,
+  };
+  act(() => {
+    controller.focusWindow("w1", "main");
+  });
+  expect({
+    before,
+    afterW2,
+    afterW1: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      focused: document.activeElement === foreground,
+    },
+  }).toEqual({
+    before: false,
+    afterW2: { after: true, split: "w2", active: "main", focused: true },
+    afterW1: { split: "w1", active: "main", focused: true },
+  });
 });

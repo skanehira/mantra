@@ -715,7 +715,7 @@ it("移った先の会話の検索が読み込み中の行を出すあいだに�
   app.press(lastLine);
   await act(async () => projects.resolve());
   const list = within(screen.getByRole("region", { name: "会話を検索" })).getByRole("listbox");
-  await waitFor(() => expect(cursorText(list)).toContain("会話: 相談 1"));
+  await waitFor(() => expect(cursorText(list)).toContain("相談 1"));
 });
 
 it("ツリーにフォーカスがあるあいだに画面を移ると、ツリーが一覧を読み込み中でも、キーはツリーに届き、溜まらない", async () => {

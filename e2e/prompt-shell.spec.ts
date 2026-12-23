@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test("（US-098）PC の指示でコマンドの結果を確認し、挿入後に追記して送る", async ({ page }) => {
   const home = process.env.MANTRA_E2E_HOME;
@@ -29,9 +29,7 @@ test("（US-098）PC の指示でコマンドの結果を確認し、挿入後�
       page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
     ).toBeFocused();
     await startInProjectDirectory(page, "shop-api");
-    const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
+    const conversation = conversationFrame(page);
     const prompt = page.getByRole("textbox", { name: "指示", exact: true });
     await expect(prompt).toBeFocused();
     await page.keyboard.type("この設定が使われる場所を調べて");

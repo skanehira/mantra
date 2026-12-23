@@ -8,6 +8,7 @@ import {
 import type { WaitTaskView } from "../activity/background-wait";
 import type { PublicStatusLine } from "../status-line";
 import { z } from "zod";
+import { conversationStatuses, type ConversationStatus } from "../activity/stage";
 import { answersSchema, type Answers, type RunState, type StopReason } from "../events";
 import { timelineInputCommentSchema } from "../progress/schema";
 import { queueDraftContent, timelineAnchorSchema, validTimelineAnchors } from "../progress/draft";
@@ -46,6 +47,22 @@ export const switchConversationAgentSchema = z
     agent === "claude" ? apiProvider !== null : apiProvider === null && modelOverride === null,
   );
 export const changeConversationTitleSchema = z.strictObject({ title: z.string() });
+export const setConversationStatusSchema = z.strictObject({
+  status: z.enum(conversationStatuses),
+});
+export const conversationStatusResultSchema = z.strictObject({
+  status: z.enum(conversationStatuses),
+});
+export type ConversationStatusResult = { status: ConversationStatus };
+export const mergeConversationResultSchema = z.discriminatedUnion("result", [
+  z.strictObject({
+    result: z.literal("merged"),
+    closedIssues: z.array(z.number().int().positive()),
+    failedIssues: z.array(z.number().int().positive()),
+  }),
+  z.strictObject({ result: z.literal("conflict"), message: z.string() }),
+]);
+export type MergeConversationResult = z.infer<typeof mergeConversationResultSchema>;
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;

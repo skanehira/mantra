@@ -271,7 +271,9 @@ it("作成の失敗直後は名前を残し、画面移動で閉じて再度 Spa
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
   expect(screen.getByRole("alert").textContent).toBe("この名前は使用中です。");
   expect(screen.getByRole("textbox", { name: "名前" })).toHaveValue("読書会");
-  act(() => controller.changeScreen("/help"));
+  act(() => {
+    controller.changeScreen("/help");
+  });
   await act(async () => controller.run("workspace.select"));
   expect(screen.getByRole("button", { pressed: true })).toHaveFocus();
   create();
@@ -1662,7 +1664,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
   ]).toEqual([
     "false",
     "選んでください",
-    "プロジェクトのパス Git リポジトリEnter 登録先を選ぶ　Esc キャンセル",
+    "プロジェクトのパス Git リポジトリかディレクトリEnter 登録先を選ぶ　Esc キャンセル",
   ]);
   expect(target).toHaveFocus();
   fireEvent.keyDown(target, { key: "Enter" });
@@ -1677,7 +1679,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
       ["個人", "false"],
       ["＋ ワークスペースを作成", null],
     ],
-    "プロジェクトのパス Git リポジトリ",
+    "プロジェクトのパス Git リポジトリかディレクトリ",
   ]);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => controller.replacePromptText("/work/new"));

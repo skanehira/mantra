@@ -105,24 +105,24 @@ describe("プロジェクトのボード", () => {
   it("回数を打ちかけてカードをダブルクリックすると、そのカードを開く", async () => {
     const { boardElement, navigate } = fixture(
       projectBoard({
-        reply: [work("a", "会話: 項目 1"), work("b", "会話: 項目 2")],
+        reply: [work("a", "項目 1"), work("b", "項目 2")],
       }),
     );
-    await screen.findByText("会話: 項目 2");
+    await screen.findByText("項目 2");
     press(boardElement(), "9");
-    placeCursor("会話: 項目 2");
-    fireEvent.doubleClick(cardOf("会話: 項目 2"));
+    placeCursor("項目 2");
+    fireEvent.doubleClick(cardOf("項目 2"));
     expect(navigate.mock.calls).toEqual([["/conversations/b?tail=1"]]);
   });
 
-  it("（US-003）6 つのカラムを出し、カードにプロジェクト名を出さない", async () => {
+  it("（US-003）8 つのカラムを出し、カードにプロジェクト名を出さない", async () => {
     fixture(
       projectBoard({
         urgent: [
           card({
             key: "conversation:s",
             id: "s",
-            title: "会話: 項目 2",
+            title: "項目 2",
             sign: "decision",
             section: "decision",
             reason: "question",
@@ -133,20 +133,20 @@ describe("プロジェクトのボード", () => {
         ],
       }),
     );
-    await screen.findByText("会話: 項目 2", { exact: true });
+    await screen.findByText("項目 2", { exact: true });
     expect({
       columns: screen
         .getAllByRole("group")
         .map((column) => within(column).getAllByText(/./)[0]?.textContent),
       urgent: within(columnOf("要対応")).getByRole("option").textContent,
     }).toEqual({
-      columns: ["要対応", "応答", "設計", "実装", "PR", "完了"],
-      urgent: "●会話: 項目 2?設計の承認判断待ち 設計1分前",
+      columns: ["要対応", "応答", "設計", "実装", "マージ承認", "PR", "ペンディング", "完了"],
+      urgent: "●項目 2?設計の承認判断待ち 設計1分前",
     });
   });
 
   it("完了の残りを「ほか N 件を表示する」の Enter で読み込んで展開する", async () => {
-    const done = Array.from({ length: 11 }, (_, i) => closed(`d${i}`, `会話: 項目 ${i + 1}`));
+    const done = Array.from({ length: 11 }, (_, i) => closed(`d${i}`, `項目 ${i + 1}`));
     const { api, controller, boardElement, cardKeys } = fixture(
       projectBoard({ done: done.slice(0, 10) }, { done: 11 }),
     );
@@ -155,7 +155,7 @@ describe("プロジェクトのボード", () => {
     api.inbox.mockResolvedValue(projectBoard({ done }));
     placeCursor("ほか 1 件を表示する");
     press(boardElement(), "<CR>");
-    await screen.findByText("会話: 項目 11", { exact: true });
+    await screen.findByText("項目 11", { exact: true });
     expect({
       cards: cardKeys().filter((key) => key?.startsWith("conversation:")).length,
       query: api.inbox.mock.calls.at(-1),
@@ -189,7 +189,7 @@ describe("プロジェクトのボード", () => {
 
   it("応答のカラムの最後の「会話を始める」の Enter で、プロジェクトのディレクトリの会話を始めて開き、メッセージは出さない", async () => {
     const { boardElement, navigate, notify, startConversation } = fixture(
-      projectBoard({ reply: [work("w", "会話: 作業")] }),
+      projectBoard({ reply: [work("w", "作業")] }),
     );
     await screen.findByText("＋ 会話を始める", { exact: true });
     expect(within(columnOf("応答")).getAllByRole("option").at(-1)?.textContent).toBe(
@@ -223,22 +223,22 @@ describe("プロジェクトのボード", () => {
   });
 
   it("カーソルを「会話を始める」のカードに置いたまま、会話が増えた内容で読み直しても、カーソルはそのカードに残る", async () => {
-    const { api, store, controller } = fixture(projectBoard({ design: [work("i", "会話: 依頼")] }));
+    const { api, store, controller } = fixture(projectBoard({ design: [work("i", "依頼")] }));
     await screen.findByText("＋ 会話を始める", { exact: true });
     placeCursor("＋ 会話を始める");
     api.inbox.mockResolvedValue(
       projectBoard({
-        design: [work("i", "会話: 依頼")],
-        reply: [work("w", "会話: 作業")],
+        design: [work("i", "依頼")],
+        reply: [work("w", "作業")],
       }),
     );
     await act(() => store.reload());
-    await screen.findByText("会話: 作業", { exact: true });
+    await screen.findByText("作業", { exact: true });
     expect(controller.currentLine()?.id).toBe("start");
   });
 
   it("「ほか N 件を表示する」と「会話を始める」のカードの dd は何もしない", async () => {
-    const done = Array.from({ length: 10 }, (_, i) => closed(`d${i}`, `会話: 項目 ${i + 1}`));
+    const done = Array.from({ length: 10 }, (_, i) => closed(`d${i}`, `項目 ${i + 1}`));
     const { boardElement, notify, closeConversation } = fixture(
       projectBoard({ done }, { done: 11 }),
     );
@@ -257,10 +257,10 @@ describe("プロジェクトのボード", () => {
 
   it("完了のカラムの閉じた会話のカードの dd は、確認に答えてから削除し、閉じる操作は呼ばない", async () => {
     const { boardElement, notify, closeConversation, deleteConversation } = fixture(
-      projectBoard({ done: [closed("d1", "会話: 済んだ件")] }),
+      projectBoard({ done: [closed("d1", "済んだ件")] }),
     );
-    await screen.findByText("会話: 済んだ件", { exact: true });
-    placeCursor("会話: 済んだ件");
+    await screen.findByText("済んだ件", { exact: true });
+    placeCursor("済んだ件");
     press(boardElement(), "dd");
     await waitFor(() =>
       expect(screen.getByLabelText("操作の確認")).toHaveTextContent(
@@ -274,13 +274,13 @@ describe("プロジェクトのボード", () => {
   });
 
   it("完了のカラムの閉じていない完了の会話のカードの dd は、確認を出して閉じる", async () => {
-    const done = closed("d1", "会話: 済んだ件", {
+    const done = closed("d1", "済んだ件", {
       closedAt: null,
       doneAt: 1000,
     });
     const { boardElement, notify, closeConversation } = fixture(projectBoard({ done: [done] }));
-    await screen.findByText("会話: 済んだ件", { exact: true });
-    placeCursor("会話: 済んだ件");
+    await screen.findByText("済んだ件", { exact: true });
+    placeCursor("済んだ件");
     press(boardElement(), "dd");
     await waitFor(() => expect(closeConversation.mock.calls).toEqual([["d1", "済んだ件", "p"]]));
     expect(notify.mock.calls).toEqual([]);

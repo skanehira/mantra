@@ -4,6 +4,7 @@ import Database from "better-sqlite3";
 import type { ConversationEventsPage } from "../src/shared/conversation/api";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import { conversationFrame } from "./start-conversation";
 
 test.use({
   viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1280), height: 410 },
@@ -57,18 +58,28 @@ async function rowGeometry(list: Locator) {
       const name = rect(".subagent-name");
       const count = rect(".subagent-count");
       const time = rect("time");
+      const work = rect(".subagent-work");
+      const timeShown = time.width > 0;
+      const center = (box: { top: number; height: number }) => box.top + box.height / 2;
       return {
-        columns: [status.left, count.left, time.right],
+        columns: [status.left, count.left, ...(timeShown ? [time.right] : []), work.right],
         stacked: name.bottom <= status.top,
         aligned:
-          status.top === count.top &&
-          count.top === time.top &&
+          center(status) === center(count) &&
+          center(status) === center(work) &&
+          (!timeShown || center(status) === center(time)) &&
           (labels[0].width === 0 ||
             (status.left === labels[0].left &&
               name.left === labels[1].left &&
               count.right === labels[2].right &&
-              time.right === labels[3].right)),
-        fits: count.right <= time.left && time.right <= row.getBoundingClientRect().right,
+              time.right === labels[3].right &&
+              work.right === labels[4].right)),
+        fits:
+          count.right <= work.left &&
+          work.right <= row.getBoundingClientRect().right &&
+          (!timeShown || (count.right <= time.left && time.left <= work.left)),
+        timeShown,
+        workShown: work.width > 0,
       };
     });
     return {
@@ -77,11 +88,13 @@ async function rowGeometry(list: Locator) {
       aligned: cells.every((cell) => cell.aligned && cell.fits),
       columns: new Set(cells.map((cell) => cell.columns.join())).size,
       stacked: [...new Set(cells.map((cell) => cell.stacked))],
+      timeShown: cells.every((cell) => cell.timeShown),
+      workShown: cells.every((cell) => cell.workShown),
     };
   });
 }
 
-test("（US-082）幅を変えても状態・回数・開始時刻が揃い、先頭行を保ったまま選んだ子の作業を開ける", async ({
+test("（US-082）幅を変えても状態・回数・作業時間が揃い、最小幅では開始時刻を省き、2 段表示でも選んだ作業を Enter で開ける", async ({
   page,
   request,
 }) => {
@@ -91,7 +104,7 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
     await page.addStyleTag({
       content: '[role="listbox"]:has(.subagent-grid)::-webkit-scrollbar { width: 15px; }',
     });
-    const conversation = page.getByRole("region", { name: /^会話: / });
+    const conversation = conversationFrame(page);
     await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
     await page.keyboard.press("Space");
     await page.keyboard.press("a");
@@ -128,7 +141,7 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
       await resize(width);
       await expect.poll(async () => (await rowGeometry(list)).first).toBe(tail.first);
       await expect(last).toBeInViewport();
-      if (width === 504) await capture(page, "4 列に広げても同じ行から始まる一覧の末尾");
+      if (width === 504) await capture(page, "5 列に広げても同じ行から始まる一覧の末尾");
     }
     const stock = list.getByRole("option", { name: /在庫の引き当て/ });
     const status = stock.locator(".subagent-status");
@@ -147,18 +160,26 @@ test("（US-082）幅を変えても状態・回数・開始時刻が揃い、�
     const expected = { first: 6, aligned: true, columns: 1 };
     await expect
       .poll(() => rowGeometry(list))
-      .toEqual({ ...expected, hidden: 40, stacked: [true] });
+      .toEqual({ ...expected, hidden: 40, stacked: [true], timeShown: true, workShown: true });
     for (const [width, state] of [
-      [504, "4 列で決済の子の作業を選んだ状態"],
+      [504, "5 列で決済の子の作業を選んだ状態"],
       [368, "既定幅の 2 段の一覧"],
-      [256, "最小幅でツールの回数と時刻を表示"],
+      [256, "最小幅でツールの回数と作業時間を表示"],
     ] as const) {
       await resize(width);
       await expect(panel.locator(".subagent-columns")).toBeVisible({ visible: width === 504 });
       await expect
         .poll(() => rowGeometry(list))
-        .toEqual({ ...expected, hidden: 0, stacked: [width !== 504] });
+        .toEqual({
+          ...expected,
+          hidden: 0,
+          stacked: [width !== 504],
+          timeShown: width !== 256,
+          workShown: true,
+        });
       await expect(chosen.locator(".subagent-wrench")).toBeVisible({ visible: width === 256 });
+      await expect(chosen.locator("time")).toBeVisible({ visible: width !== 256 });
+      await expect(chosen.locator(".subagent-work")).toBeVisible();
       await expect(chosen).toBeInViewport();
       await expect(chosen).toHaveCSS("background-color", "rgb(236, 238, 242)");
       await expect(chosen).toHaveCSS("border-left-width", "0px");

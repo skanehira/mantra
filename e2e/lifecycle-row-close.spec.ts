@@ -53,7 +53,7 @@ test("（US-076）一覧で残りの無い会話の行の dd を押すと、会�
   await page.goto("/");
   const inbox = page.getByRole("region", { name: "一覧", exact: true });
   const buffer = inbox.getByRole("listbox");
-  const row = inbox.getByText("会話: " + title, { exact: true });
+  const row = inbox.getByText(title, { exact: true });
   const done = inbox.getByRole("group", { name: "完了", exact: true });
   await expect(row).toBeVisible();
   await expect(buffer).toBeFocused();
@@ -66,7 +66,7 @@ test("（US-076）一覧で残りの無い会話の行の dd を押すと、会�
   await expect(buffer).toBeFocused();
   await page.keyboard.press("d");
   await page.keyboard.press("d");
-  await expect(done.getByText("会話: " + title, { exact: true })).toBeVisible();
+  await expect(done.getByText(title, { exact: true })).toBeVisible();
   await expect(done.getByText(/^閉じた/)).toBeVisible();
   await expect(page.getByRole("dialog", { name: "会話を閉じますか?" })).toHaveCount(0);
   await expect(page).toHaveURL("/");

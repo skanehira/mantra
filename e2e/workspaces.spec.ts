@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { join } from "node:path";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import { conversationFrame } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -13,7 +14,7 @@ test("別のワークスペースに切り替えると、会話と右の表示�
   const db = new Database(databasePath(home), { fileMustExist: true });
   const space = "00000000000000000000000042";
   const tree = page.getByRole("region", { name: "mantra" });
-  const conversation = page.getByRole("region", { name: /^会話: / });
+  const conversation = page.getByRole("region", { name: "注文 CSV の準備", exact: true });
   const right = page.getByRole("region", { name: "タイムライン", exact: true });
   try {
     db.prepare("INSERT INTO workspaces VALUES (?, '個人開発', 10)").run(space);
@@ -136,9 +137,7 @@ test("空の移動先に登録済みプロジェクトを移し、空のワー�
     await capture(page, "選び直した個人開発のプロジェクトと会話");
     await page.reload();
     await chat.click();
-    await expect(
-      page.getByRole("region", { name: /^会話: / }).getByRole("textbox", { name: "バッファ" }),
-    ).toBeVisible();
+    await expect(conversationFrame(page).getByRole("textbox", { name: "バッファ" })).toBeVisible();
     await capture(page, "再読み込み後も同じ会話を開ける");
     expect(errors).toEqual([]);
   } finally {

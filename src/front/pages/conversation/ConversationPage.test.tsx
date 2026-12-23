@@ -28,6 +28,7 @@ import { ConversationApiError, createConversationApi } from "../../lib/conversat
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { createRecapApi } from "../../lib/recap/api";
 import type { ConversationApi, Draft, Event, Snapshot } from "../../lib/conversation/types";
+import type { FilesApi } from "../../lib/files/api";
 import { ConversationPage } from "./ConversationPage";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import { lineView } from "../../items/item-window.test-support";
@@ -90,6 +91,7 @@ const question: Event = {
 };
 function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
   return {
+    merge: async () => ({ result: "merged", closedIssues: [], failedIssues: [] }),
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
     toolResultContent: async () => ({ content: "" }),
@@ -119,6 +121,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
       agentRevision: revision + 1,
     }),
     renameTitle: async (_id, title) => ({ title }),
+    setStatus: async (_id, status) => ({ status }),
     send: vi.fn<ConversationApi["send"]>(async () => ({ result: "delivered", queueItem: null })),
     retract: vi.fn(async () => ({ draft: null })),
     saveDraft: vi.fn(async (_id, body) => ({
@@ -205,11 +208,13 @@ async function mount(
   });
   await session.load();
   events.forEach((event) => session.receiveEvent(event));
-  render(<Layout controller={controller} main={<ConversationPage session={session} />} />);
+  const mounted = render(
+    <Layout controller={controller} main={<ConversationPage session={session} />} />,
+  );
   await act(async () => {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
-  return { session, api, controller };
+  return { session, api, controller, unmount: mounted.unmount };
 }
 function prompt(): EditorView {
   return EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" }))!;
@@ -354,7 +359,7 @@ it.each([
           await flush();
           expect(screen.getByRole("status", { name: "読み込み中" })).toBeVisible();
           expect(statesRead).toHaveLength(readCount);
-          expect(screen.queryByRole("region", { name: "会話: 予約 API" })).not.toBeInTheDocument();
+          expect(screen.queryByRole("region", { name: "予約 API" })).not.toBeInTheDocument();
           const tree = lineView(screen.getByRole("region", { name: "mantra" }));
           if (action === "ツリーを選択") act(() => tree.focus());
           if (action === "離脱して再訪") {
@@ -457,7 +462,7 @@ it.each([
   navigationTestTimeout,
 );
 function main(): EditorView {
-  return lineView(screen.getByRole("region", { name: "会話: 予約 API" }));
+  return lineView(screen.getByRole("region", { name: "予約 API" }));
 }
 const navigationRecords: Event[] = [
   {
@@ -578,7 +583,7 @@ it.each(["idle", "working"] as const)(
 it.each([
   ["一覧へ戻る", "通常表示より先", "working", "最後の行"],
   ["一覧へ戻る", "通常表示より後", "working", "最後の行"],
-  ["同じURLを開く", "通常表示より後", "working", "最後の行"],
+  ["同じURLを開く", "通常表示より後", "working", "リンクより前の行"],
   ["Ctrl+oを続ける", "通常表示より後", "working", "最後の行"],
   ["ブラウザで戻って進む", "通常表示より後", "idle", "リンクより前の行"],
 ] as const)(
@@ -592,7 +597,7 @@ it.each([
     window.history.replaceState(null, "", "/");
     const navigation = createNavigation({ kind: "home" }, () => {});
     const { controller, dispose } = createBrowserController(window, navigation.open);
-    const inboxTitle = "会話: 作業中の予約 API";
+    const inboxTitle = "作業中の予約 API";
     const { store } = inboxFixture(
       board({
         reply: [
@@ -714,6 +719,8 @@ it.each([
       } else if (cancel === "同じURLを開く") {
         await act(async () => controller.navigate(url));
         expect(path()).toBe(url);
+        expect(get).toHaveBeenCalledTimes(2);
+        await act(async () => releaseOldGet());
       } else if (cancel === "Ctrl+oを続ける") {
         await act(async () => {
           fireEvent.keyDown(tree, { key: "o", ctrlKey: true });
@@ -737,11 +744,16 @@ it.each([
 
       await screen.findByText("最後の行", { exact: true });
       const cursorLine = () => main().state.doc.lineAt(main().state.selection.main.head).text;
-      expect(completedGets).toEqual(oldResponse === "通常表示より先" ? [1, 2, 3] : [1, 3]);
+      const sameUrl = cancel === "同じURLを開く";
+      expect(completedGets).toEqual(
+        sameUrl ? [1, 2] : oldResponse === "通常表示より先" ? [1, 2, 3] : [1, 3],
+      );
       expect(cursorLine()).toBe(expected);
       await act(async () => releaseOldGet());
       await flush();
-      expect(completedGets).toEqual(oldResponse === "通常表示より先" ? [1, 2, 3] : [1, 3, 2]);
+      expect(completedGets).toEqual(
+        sameUrl ? [1, 2] : oldResponse === "通常表示より先" ? [1, 2, 3] : [1, 3, 2],
+      );
       expect(cursorLine()).toBe(expected);
     } finally {
       await act(async () => {
@@ -844,7 +856,303 @@ async function openLine(text: string) {
   await flush();
 }
 
+describe("会話を開いたときの入力欄", () => {
+  const emptyHint = "指示を書いて送ると、AI が作業を始めます。";
+  const closedHint = "i で指示を書いて送ると、AI が作業を始めます。";
+  const firstMessage = (seq = 1): Event => ({
+    seq,
+    createdAt: seq,
+    type: "user_message",
+    payload: { text: "最初の指示", images: [], origin: "developer" },
+  });
+  it("（US-015）指示をまだ送っていない会話を開くと、入力欄が開いて Insert モードになり、そのまま最初の指示を書いて送れる", async () => {
+    const { api, controller } = await mount();
+    expect({
+      mode: controller.snapshot().mode,
+      active: controller.snapshot().active,
+      focused: document.activeElement === prompt().contentDOM,
+    }).toEqual({ mode: "INSERT", active: "prompt", focused: true });
+    type(prompt(), "最初の指示");
+    key(prompt(), "Escape");
+    key(prompt(), "Enter");
+    await flush();
+    expect(api.send).toHaveBeenCalledWith("c1", {
+      text: "最初の指示",
+      images: [],
+      mode: "send",
+      clientMessageId: "message-id",
+    });
+  });
+  it("（US-015）指示をまだ送っていない会話で入力欄を閉じると、画面を開き直すまで閉じたままになり、開き直すとまた開く", async () => {
+    const { controller, session, unmount } = await mount();
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect(controller.snapshot().prompt).toBeNull();
+    act(() => controller.update({}));
+    await flush();
+    expect(controller.snapshot().prompt).toBeNull();
+    unmount();
+    render(<Layout controller={controller} main={<ConversationPage session={session} />} />);
+    await flush();
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+      focused: document.activeElement === prompt().contentDOM,
+    }).toEqual({ label: "指示", mode: "INSERT", focused: true });
+  });
+  it("（US-015）指示をまだ送っていない会話の画面は、一覧から開き直したときも、Ctrl+o で戻ったときも、入力欄が開いて Insert モードになる", async () => {
+    const navigation = createNavigation({ kind: "home" }, () => {});
+    const controller = new BufferController({ navigate: navigation.navigate });
+    const socket: RealtimeSocket = {
+      onopen: null,
+      onclose: null,
+      onmessage: null,
+      onerror: null,
+      send() {},
+      close() {},
+    };
+    const workspace = createConversationWorkspace(
+      fakeApi(),
+      controller,
+      { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+      () => socket,
+    );
+    const stop = workspace.start();
+    const home = {
+      kind: "ready" as const,
+      title: "一覧",
+      content: <Buffer side="main" lines={[{ kind: "text", text: "一覧" }]} onReady={() => {}} />,
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+        <App
+          controller={controller}
+          navigation={navigation}
+          loadScreen={async (route) => (route.kind === "home" ? home : workspace.loadScreen(route))}
+          connection={workspace.connection}
+        />
+      </SWRConfig>,
+    );
+    const opened = async () => {
+      await screen.findByRole("region", { name: "予約 API" });
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label,
+        mode: controller.snapshot().mode,
+        focused: document.activeElement === prompt().contentDOM,
+      }).toEqual({ label: "指示", mode: "INSERT", focused: true });
+    };
+    try {
+      await act(async () => controller.navigate("/conversations/c1"));
+      await opened();
+      await act(async () => controller.navigate("/"));
+      await flush();
+      expect(controller.snapshot().prompt).toBeNull();
+      await act(async () => controller.navigate("/conversations/c1"));
+      await opened();
+      act(() => controller.pushJump("main", 0));
+      await act(async () => controller.navigate("/"));
+      await flush();
+      await act(async () => controller.jumpBack());
+      await opened();
+    } finally {
+      act(() => stop());
+    }
+  });
+  it("（US-015）指示を送ったあとの会話の画面を開くと、入力欄は閉じたままで、i で開く", async () => {
+    const { controller } = await mount(fakeApi(), [firstMessage()]);
+    expect(controller.snapshot().prompt).toBeNull();
+    key(main(), "i");
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+    }).toEqual({ label: "指示", mode: "INSERT" });
+  });
+  it("（US-015）最初の指示を取り消した会話を開くと、入力欄が開いて Insert モードになり、本文の案内は「指示を書いて送ると、AI が作業を始めます。」になる", async () => {
+    const { controller } = await mount(fakeApi(), [
+      firstMessage(),
+      {
+        seq: 2,
+        createdAt: 2,
+        type: "retracted",
+        payload: { seq: 1, client_id: "message-id" },
+      },
+    ]);
+    expect({
+      label: controller.snapshot().prompt?.label,
+      mode: controller.snapshot().mode,
+      focused: document.activeElement === prompt().contentDOM,
+      text: main().state.doc.toString(),
+    }).toEqual({ label: "指示", mode: "INSERT", focused: true, text: emptyHint });
+  });
+  it.each([
+    { state: "開いたまま", close: false, label: "指示" },
+    { state: "閉じたまま", close: true, label: null },
+  ])(
+    "（US-015）指示をまだ送っていない会話の画面を開いているあいだに別の端末が最初の指示を送っても、入力欄は $state",
+    async ({ close, label }) => {
+      const { controller, session } = await mount();
+      if (close) {
+        key(prompt(), "Escape");
+        key(prompt(), "Escape");
+        await flush();
+      }
+      const promptId = controller.snapshot().promptId;
+      act(() => session.receiveEvent(firstMessage()));
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label ?? null,
+        promptId: controller.snapshot().promptId === promptId,
+      }).toEqual({ label, promptId: true });
+    },
+  );
+  it("（US-015）指示をまだ送っていない会話で入力欄を閉じると、本文の案内が「i で指示を書いて送ると、AI が作業を始めます。」になり、入力欄を開くと「指示を書いて送ると、AI が作業を始めます。」になる", async () => {
+    const { controller } = await mount();
+    expect(main().state.doc.toString()).toBe(emptyHint);
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect({ prompt: controller.snapshot().prompt, text: main().state.doc.toString() }).toEqual({
+      prompt: null,
+      text: closedHint,
+    });
+    key(main(), "i");
+    await flush();
+    expect(main().state.doc.toString()).toBe(emptyHint);
+  });
+  it("（US-024）指示をまだ送っていない会話の画面を開くあいだに押したキーは、開いた入力欄に入らず捨てられる", async () => {
+    const navigation = createNavigation({ kind: "home" }, () => {});
+    const controller = new BufferController({ navigate: navigation.navigate, now: () => 0 });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const get = vi.fn(async (): Promise<Snapshot> => {
+      await gate;
+      return structuredClone(snapshot);
+    });
+    const socket: RealtimeSocket = {
+      onopen: null,
+      onclose: null,
+      onmessage: null,
+      onerror: null,
+      send() {},
+      close() {},
+    };
+    const workspace = createConversationWorkspace(
+      fakeApi({ get }),
+      controller,
+      { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+      () => socket,
+    );
+    const stop = workspace.start();
+    const home = {
+      kind: "ready" as const,
+      title: "一覧",
+      content: <Buffer side="main" lines={[{ kind: "text", text: "一覧" }]} onReady={() => {}} />,
+    };
+    render(
+      <SWRConfig value={{ provider: () => new Map(), revalidateOnFocus: false }}>
+        <App
+          controller={controller}
+          navigation={navigation}
+          loadScreen={async (route) => (route.kind === "home" ? home : workspace.loadScreen(route))}
+          connection={workspace.connection}
+        />
+      </SWRConfig>,
+    );
+    try {
+      await act(async () => controller.navigate("/conversations/c1"));
+      const before = controller.interactionRevision();
+      fireEvent.keyDown(document.body, { key: "j" });
+      fireEvent.keyDown(document.body, { key: "x" });
+      expect(controller.interactionRevision()).toBe(before);
+      await act(async () => release());
+      await screen.findByRole("region", { name: "予約 API" });
+      await flush();
+      expect({
+        label: controller.snapshot().prompt?.label,
+        text: controller.promptText(),
+        mode: controller.snapshot().mode,
+        focused: document.activeElement === prompt().contentDOM,
+      }).toEqual({
+        label: "指示",
+        text: "",
+        mode: "INSERT",
+        focused: true,
+      });
+    } finally {
+      act(() => stop());
+    }
+  });
+});
+
+describe("右のウィンドウから開いた入力欄", () => {
+  it("右のウィンドウから開いた会話の指示の入力欄は、右のウィンドウを閉じても主のウィンドウの下に残る", async () => {
+    const controller = new BufferController({ url: "/conversations/c1" });
+    const session = new ConversationSession("c1", fakeApi(), controller, {
+      clientId: "tab",
+      id: () => "message-id",
+      now: () => 1000,
+      schedule: () => () => {},
+    });
+    await session.load();
+    act(() =>
+      session.receiveEvent({
+        seq: 1,
+        createdAt: 1,
+        type: "assistant_text",
+        payload: { text: "前の発言", parent_tool_use_id: null },
+      }),
+    );
+    const rendered = render(
+      <Layout
+        controller={controller}
+        main={<ConversationPage session={session} />}
+        right={
+          <Buffer side="right" lines={[{ kind: "text", text: "右の本文" }]} onReady={() => {}} />
+        }
+      />,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    act(() => controller.focus("right"));
+    await act(async () => {
+      await controller.run("prompt.open");
+    });
+    const promptFrame = () =>
+      screen.getByRole("textbox", { name: "指示" }).closest(".cm-editor")!.parentElement!
+        .parentElement!;
+    expect({
+      from: controller.promptOpenedFrom(),
+      label: controller.snapshot().prompt?.label,
+      scope: controller.snapshot().prompt?.scope,
+      inRight: screen
+        .getByRole("separator", { name: "右のウィンドウの幅" })
+        .parentElement!.contains(promptFrame()),
+    }).toEqual({ from: "right", label: "指示", scope: "c1", inRight: true });
+    act(() => controller.closeRight());
+    expect({
+      label: controller.snapshot().prompt?.label,
+      scope: controller.snapshot().prompt?.scope,
+      inMain: rendered.container
+        .querySelector("[data-main-window]")!
+        .parentElement!.contains(promptFrame()),
+      right: screen.queryByRole("separator", { name: "右のウィンドウの幅" }),
+    }).toEqual({ label: "指示", scope: "c1", inMain: true, right: null });
+  });
+});
+
 describe("会話の画面", () => {
+  it("題名が空の会話は、ウィンドウの題名に「(題名なし)」を出す", async () => {
+    const data = structuredClone(snapshot);
+    data.conversation.title = "";
+    await mount(fakeApi({ get: async () => structuredClone(data) }));
+    expect(screen.getByRole("region", { name: "(題名なし)" })).toBeInTheDocument();
+  });
+
   it.each(
     [false, true].flatMap((closeFirst) => [false, true].map((saved) => ({ closeFirst, saved }))),
   )(
@@ -908,7 +1216,7 @@ describe("会話の画面", () => {
           calls: send.mock.calls,
         }).toEqual({
           gets: 2,
-          queue: "",
+          queue: "指示を書いて送ると、AI が作業を始めます。",
           notice: {
             message: "この指示は取り消されました。直した内容を書きかけに戻しました",
             kind: "info",
@@ -1373,16 +1681,19 @@ describe("会話の画面", () => {
   });
   it("入力欄を開いたときのスキルの一覧の問い合わせ直しが Ctrl+n の後に届いても、選んだ行のまま Enter でそのスキルを入れる", async () => {
     let release = () => {};
-    let asked = 0;
+    let hold = false;
     const commands = vi.fn<ConversationApi["commands"]>(async () => {
-      asked += 1;
-      if (asked > 1)
+      if (hold)
         await new Promise<void>((resolve) => {
           release = resolve;
         });
       return { commands: skillList, loading: false };
     });
     await mount(fakeApi({ commands }));
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    hold = true;
     key(main(), "i");
     type(prompt(), "/");
     const before = completionRows();
@@ -1714,6 +2025,9 @@ describe("会話の画面", () => {
       }),
     );
     failing = false;
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     key(main(), "i");
     type(prompt(), "/");
     await flush();
@@ -1755,8 +2069,7 @@ describe("会話の画面", () => {
       controller.options.clipboard = { secure: true, write, fallback: vi.fn(), notify: vi.fn() };
       const partial = "<details>\n<summary>Results</summary>\none";
       await act(async () => {
-        session.expectReplay();
-        await session.settleReplay();
+        session.breakReply();
         const runner = (connected: boolean) =>
           session.receive({ topic: "app", type: "runner", seq: 1, payload: { connected } });
         runner(true);
@@ -1772,7 +2085,7 @@ describe("会話の画面", () => {
           runner(true);
         } else if (later) {
           session.connection(true);
-          session.expectReplay();
+          session.breakReply();
         }
         session.delta(partial);
       });
@@ -1814,7 +2127,7 @@ describe("会話の画面", () => {
         session.delta(intro);
         if (timing === "切断の表示後") session.connection(false);
         session.connection(true);
-        if (timing === "切断が表示される前") session.expectReplay();
+        if (timing === "切断が表示される前") session.breakReply();
         session.delta(section);
       });
       await flush();
@@ -1989,7 +2302,7 @@ describe("会話の画面", () => {
       opened: [],
     });
   });
-  it("（US-077）画像の記法がある行で Enter を押すと、その画像が画面に重ねたモーダルに大きく出て、H / L で同じ発言かファイルのほかの画像に替わる", async () => {
+  it("（US-077）画像の記法がある行で Enter を押すと、その画像が画面に重ねたモーダルに大きく出て、Ctrl+h / Ctrl+l で同じ発言かファイルのほかの画像に替わる", async () => {
     const local = (path: string) => `/api/local-images?path=${encodeURIComponent(path)}`;
     const text = (seq: number, body: string): Event => ({
       seq,
@@ -2027,11 +2340,11 @@ describe("会話の画面", () => {
 
     await openLine(lineOf("変更後").text);
     const entered = controller.snapshot().imageModal;
-    key(view, "H");
+    key(view, "h", { ctrlKey: true });
     const previous = controller.snapshot().imageModal?.index;
-    key(view, "L");
+    key(view, "l", { ctrlKey: true });
     expect({ entered, previous, next: controller.snapshot().imageModal?.index }).toEqual({
-      entered: { urls, index: 2 },
+      entered: { urls, index: 2, descriptions: ["前", "表", "後"] },
       previous: 1,
       next: 2,
     });
@@ -2048,7 +2361,11 @@ describe("会話の画面", () => {
     act(() => {
       fireEvent.doubleClick(cellImage());
     });
-    expect(controller.snapshot().imageModal).toEqual({ urls, index: 1 });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls,
+      index: 1,
+      descriptions: ["前", "表", "後"],
+    });
     act(() => controller.closeImageModal());
     act(() => {
       fireEvent.click(cellImage());
@@ -2068,7 +2385,11 @@ describe("会話の画面", () => {
     act(() => {
       fireEvent.doubleClick(frame("前"));
     });
-    expect(controller.snapshot().imageModal).toEqual({ urls, index: 0 });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls,
+      index: 0,
+      descriptions: ["前", "表", "後"],
+    });
     act(() => controller.closeImageModal());
 
     act(() => {
@@ -2079,7 +2400,7 @@ describe("会話の画面", () => {
     await openLine(lineOf("変更後").text);
     expect({ failedLine, after: controller.snapshot().imageModal }).toEqual({
       failedLine: null,
-      after: { urls: urls.slice(1), index: 1 },
+      after: { urls: urls.slice(1), index: 1, descriptions: ["表", "後"] },
     });
   });
   it("（US-047）発言の画像の並びにもあなたの帯を付けて並びの下で角を丸め、ツールの結果の画像の並びには付けない", async () => {
@@ -2513,7 +2834,14 @@ describe("会話の画面", () => {
         { text: "$ vp i", line: ["cm-file-code-line"], parts: [] },
         { text: "", line: ["cm-file-code-pad", "cm-file-code-pad-bottom"], parts: [] },
         { text: "残りの手順は次の 2 つ。", line: [], parts: ["cm-file-strong: 残りの手順"] },
-        { text: "•テストを流す", line: ["cm-file-block"], parts: ["cm-file-marker: •"] },
+        {
+          text: "テストを流す",
+          line: ["cm-file-block"],
+          parts: [
+            "cm-file-marker cm-file-marker-bullet cm-file-marker-bullet-disc: ",
+            "cm-file-bullet cm-file-bullet-disc: ",
+          ],
+        },
       ],
       ai: body(1),
     });
@@ -3002,7 +3330,7 @@ it(
     };
     const expected = "AI\n独立試験の途中出力";
     try {
-      await screen.findByRole("region", { name: "会話: 予約 API" });
+      await screen.findByRole("region", { name: "予約 API" });
       await receive({
         topic: "conversation:c1",
         seq: 0,
@@ -3159,7 +3487,7 @@ describe("入力欄の画像の段", () => {
       insert: getCM(prompt())?.state.vim?.insertMode,
     }).toEqual({ images: null, saved: [[]], mode: "NORMAL", focused: true, insert: false });
   });
-  it("（US-047）2 枚目を選んで Enter を押すとモーダルに 2 枚目が出て L で 3 枚目に替わり、Esc で閉じると画像の段に戻って 2 枚目が選ばれている", async () => {
+  it("（US-047）2 枚目を選んで Enter を押すとモーダルに 2 枚目が出て Ctrl+l で 3 枚目、Ctrl+h で 2 枚目に替わり、Esc で閉じると画像の段に戻って 2 枚目が選ばれている", async () => {
     const { controller } = await openImages(["img-a", "img-b", "img-c"]);
     press("h");
     press("Enter");
@@ -3171,12 +3499,15 @@ describe("入力欄の画像の段", () => {
       };
     };
     const opened = modal();
-    press("L");
+    press("l", { ctrlKey: true });
     const next = modal();
+    press("h", { ctrlKey: true });
+    const previous = modal();
     press("Escape");
     expect({
       opened,
       next,
+      previous,
       dialog: screen.queryByRole("dialog"),
       mode: controller.snapshot().mode,
       selected: selected(),
@@ -3184,6 +3515,7 @@ describe("入力欄の画像の段", () => {
     }).toEqual({
       opened: { name: "画像 2 / 3", src: imageUrl("img-b") },
       next: { name: "画像 3 / 3", src: imageUrl("img-c") },
+      previous: { name: "画像 2 / 3", src: imageUrl("img-b") },
       dialog: null,
       mode: "IMAGE",
       selected: 2,
@@ -3363,6 +3695,9 @@ describe("入力欄の画像の段", () => {
   it(":images clear は、入力欄を開いていなければエラーを出し、開いた入力欄の画像をすべて外す", async () => {
     const { api } = withDraft(["img-a", "img-b"]);
     const { controller } = await mount(api);
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     await act(async () => controller.command("images clear"));
     expect(controller.snapshot().notice).toEqual({
       message: "画像を貼れる入力欄を開いてから使ってください",
@@ -3374,6 +3709,508 @@ describe("入力欄の画像の段", () => {
       images: screen.queryByRole("listbox", { name: "貼った画像" }),
       saved: vi.mocked(api.saveDraft).mock.calls.map(([, body]) => body.images),
     }).toEqual({ images: null, saved: [[]] });
+  });
+  it("下の隣の分割ウィンドウがあるときは Ctrl+w i で画像の段へ移り、Ctrl+w j は下の分割ウィンドウへ移り、ヒントは Ctrl+w i になる", async () => {
+    const { data, api } = withDraft(["img-a", "img-b"]);
+    const controller = new BufferController({ url: "/conversations/c1" });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    const session = new ConversationSession("c1", api, controller, {
+      clientId: "tab",
+      id: () => "message-id",
+      now: () => 1000,
+      schedule: (fn, ms) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    });
+    await session.load();
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) =>
+          id === "w1" ? <ConversationPage session={session} /> : <div>下の画面</div>
+        }
+      />,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    key(main(), "i");
+    key(prompt(), "Escape");
+    const hint = () =>
+      screen.getByText("画像 2 件 (送信時に一緒に送る)", { exact: true }).parentElement!
+        .textContent;
+    expect(hint()).toContain("Ctrl+w i 画像を選ぶ");
+    expect(data.draft?.images).toEqual(["img-a", "img-b"]);
+    press("w", { ctrlKey: true });
+    press("i");
+    expect({ selected: selected(), mode: controller.snapshot().mode }).toEqual({
+      selected: 2,
+      mode: "IMAGE",
+    });
+    press("Escape");
+    press("w", { ctrlKey: true });
+    press("j");
+    expect(controller.snapshot().splitId).toBe("w2");
+  });
+  it("上の隣の分割ウィンドウがある分割では画像の段のヒントに Ctrl+w k 本文へを出さず、無い分割では出し、フォーカスのない分割のヒントもその分割の隣に従う", async () => {
+    const makeApi = (id: string, title: string) => {
+      const data = structuredClone(snapshot);
+      data.conversation = { ...data.conversation, id, title, lastSeq: 1 };
+      data.draft = {
+        text: "本文",
+        images: ["img-a", "img-b"],
+        updatedAt: 10,
+        updatedBy: "other",
+      };
+      return fakeApi({
+        get: async () => structuredClone(data),
+        events: async () => ({
+          events: [
+            {
+              seq: 1,
+              createdAt: 0,
+              type: "assistant_text",
+              payload: { text: "既存", parent_tool_use_id: null },
+            },
+          ],
+          hasMore: false,
+          lastSeq: 1,
+        }),
+      });
+    };
+    const env = {
+      clientId: "tab",
+      id: () => "message-id",
+      now: () => 1000,
+      schedule: (fn: () => void, ms: number) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    };
+    const controller = new BufferController({ url: "/conversations/c1" });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    const session1 = new ConversationSession("c1", makeApi("c1", "予約 API"), controller, env);
+    const session2 = new ConversationSession("c2", makeApi("c2", "見積もり"), controller, env);
+    await session1.load();
+    await session2.load();
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) =>
+          id === "w1" ? (
+            <ConversationPage session={session1} />
+          ) : (
+            <ConversationPage session={session2} />
+          )
+        }
+      />,
+    );
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    const split = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+    const viewOf = (id: string) => {
+      const region = within(split(id)).getByRole("region", {
+        name: id === "w1" ? "予約 API" : "見積もり",
+      });
+      return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+    };
+    const openPromptIn = (id: string) => {
+      key(viewOf(id), "i");
+      key(
+        EditorView.findFromDOM(within(split(id)).getByRole("textbox", { name: "指示" })!)!,
+        "Escape",
+      );
+    };
+    const hintOf = (id: string) =>
+      within(split(id)).getByText("画像 2 件 (送信時に一緒に送る)", { exact: true }).parentElement!
+        .textContent;
+    openPromptIn("w2");
+    const w2Normal = hintOf("w2");
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    const w2Background = hintOf("w2");
+    openPromptIn("w1");
+    const w1Normal = hintOf("w1");
+    press("w", { ctrlKey: true });
+    press("i");
+    const w1Image = hintOf("w1");
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => controller.focus("prompt"));
+    press("w", { ctrlKey: true });
+    press("j");
+    const w2Image = hintOf("w2");
+    expect({ w2Normal, w2Background, w1Normal, w1Image, w2Image }).toEqual({
+      w2Normal:
+        "Enter 送る　Ctrl+Enter 送る　Esc 閉じる (書きかけは残る)画像 2 件 (送信時に一緒に送る)Ctrl+w j 画像を選ぶ",
+      w2Background:
+        "Enter 送る　Ctrl+Enter 送る　Esc 閉じる (書きかけは残る)画像 2 件 (送信時に一緒に送る)Ctrl+w j 画像を選ぶ",
+      w1Normal:
+        "Enter 送る　Ctrl+Enter 送る　Esc 閉じる (書きかけは残る)画像 2 件 (送信時に一緒に送る)Ctrl+w i 画像を選ぶ",
+      w1Image: "h l 選ぶ　d 外す　Enter 開く　Ctrl+w k 本文へ画像 2 件 (送信時に一緒に送る)",
+      w2Image: "h l 選ぶ　d 外す　Enter 開く画像 2 件 (送信時に一緒に送る)",
+    });
+  });
+});
+
+it("背景の分割の空の会話は入力欄を自分の分割に開き、横のファイルの幅判定に自分の分割の mainWidth を使う", async () => {
+  const empty = structuredClone(snapshot);
+  empty.conversation = { ...empty.conversation, id: "c2", title: "空の会話" };
+  const api = fakeApi({
+    get: async (id) => structuredClone(id === "c2" ? empty : snapshot),
+    events: async () => ({ events: [], hasMore: false, lastSeq: 0 }),
+  });
+  const controller = new BufferController({ url: "/" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  const [w1, w2] = controller.splitWindows.ids();
+  controller.positions.setSideFile("c2", { path: "src/order.ts" });
+  const mainWidth = vi.fn((splitId?: string) => (splitId === w2 ? 40 : 0));
+  const files = {
+    list: vi.fn(async () => ({
+      files: ["src/order.ts"],
+      changed: [],
+      truncated: false,
+    })),
+    content: vi.fn(async (_id: string, path: string) => ({
+      path,
+      kind: "text" as const,
+      size: 1,
+      content: "x",
+    })),
+    search: vi.fn(),
+    changes: vi.fn(async () => ({ files: [] })),
+    threads: vi.fn(async () => []),
+    open: vi.fn(),
+  } as unknown as FilesApi;
+  const socket: RealtimeSocket = {
+    onopen: null,
+    onclose: null,
+    onmessage: null,
+    onerror: null,
+    send() {},
+    close() {},
+  };
+  const workspace = createConversationWorkspace(
+    api,
+    controller,
+    { clientId: "tab", id: () => "id", now: () => 0, schedule: () => () => {} },
+    () => socket,
+    { files, mainWidth },
+  );
+  const stop = workspace.start();
+  socket.onopen?.();
+  controller.focusSplit(w1);
+  const content = await workspace.loadScreen({ kind: "conversation", id: "c2" }, w2);
+  const mounted = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (id === w2 && content.kind === "ready" ? content.content : <div />)}
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const side = await screen.findByRole("region", { name: /^src\/order\.ts/ });
+  expect({
+    focused: controller.snapshot().splitId,
+    activePrompt: controller.snapshot().prompt,
+    storedPrompt: controller.splitPromptsFor(w2)?.spec.label,
+    widthCalls: mainWidth.mock.calls.map(([id]) => id),
+    side: side !== null,
+  }).toEqual({
+    focused: w1,
+    activePrompt: null,
+    storedPrompt: "指示",
+    widthCalls: [w2],
+    side: true,
+  });
+  mounted.unmount();
+  act(() => stop());
+});
+
+it("背景の分割の入力欄を開いたままサーバーが書きかけを差し替えても、戻ると文・画像数・ヒントが新しい値になる", async () => {
+  const data1 = structuredClone(snapshot);
+  data1.conversation = { ...data1.conversation, id: "c1", title: "予約 API", lastSeq: 1 };
+  const data2 = structuredClone(snapshot);
+  data2.conversation = { ...data2.conversation, id: "c2", title: "見積もり", lastSeq: 1 };
+  data2.draft = { text: "古い文", images: ["img-a", "img-b"], updatedAt: 10, updatedBy: "other" };
+  const events = async () => ({
+    events: [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "assistant_text" as const,
+        payload: { text: "既存", parent_tool_use_id: null },
+      },
+    ],
+    hasMore: false,
+    lastSeq: 1,
+  });
+  const env = {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  const session1 = new ConversationSession(
+    "c1",
+    fakeApi({ get: async () => structuredClone(data1), events }),
+    controller,
+    env,
+  );
+  const session2 = new ConversationSession(
+    "c2",
+    fakeApi({ get: async () => structuredClone(data2), events }),
+    controller,
+    env,
+  );
+  await session1.load();
+  await session2.load();
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? (
+          <ConversationPage session={session1} />
+        ) : (
+          <ConversationPage session={session2} />
+        )
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const split = (id: string) => document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+  const viewOf = (id: string) => {
+    const region = within(split(id)).getByRole("region", {
+      name: id === "w1" ? "予約 API" : "見積もり",
+    });
+    return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+  };
+  key(viewOf("w2"), "i");
+  key(
+    EditorView.findFromDOM(within(split("w2")).getByRole("textbox", { name: "指示" })!)!,
+    "Escape",
+  );
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  data2.draft = {
+    text: "新しい文",
+    images: ["img-a", "img-b", "img-c"],
+    updatedAt: 20,
+    updatedBy: "other",
+  };
+  await act(async () => {
+    session2.receive({
+      topic: "conversation:c2",
+      seq: 0,
+      type: "changed",
+      payload: { parts: ["draft"] },
+    });
+  });
+  await flush();
+  const hintOf = () =>
+    within(split("w2")).getByText("画像 3 件 (送信時に一緒に送る)", { exact: true }).parentElement!
+      .textContent;
+  const background = {
+    text: EditorView.findFromDOM(
+      within(split("w2")).getByRole("textbox", { name: "指示" })!,
+    )!.state.doc.toString(),
+    hint: hintOf(),
+  };
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  expect({
+    background,
+    focused: {
+      split: controller.snapshot().splitId,
+      text: controller.promptText(),
+      hint: hintOf(),
+    },
+  }).toEqual({
+    background: {
+      text: "新しい文",
+      hint: "Enter 送る　Ctrl+Enter 送る　Esc 閉じる (書きかけは残る)画像 3 件 (送信時に一緒に送る)Ctrl+w j 画像を選ぶ",
+    },
+    focused: {
+      split: "w2",
+      text: "新しい文",
+      hint: "Enter 送る　Ctrl+Enter 送る　Esc 閉じる (書きかけは残る)画像 3 件 (送信時に一緒に送る)Ctrl+w j 画像を選ぶ",
+    },
+  });
+});
+
+it("2 分割で A の入力欄の一時端末を開いたまま B へフォーカスを移しても、B の入力欄を開くと B に留まり、A へ戻ると A の一時端末が続きから使える", async () => {
+  const data1 = structuredClone(snapshot);
+  data1.conversation = { ...data1.conversation, id: "c1", title: "予約 API", lastSeq: 1 };
+  const data2 = structuredClone(snapshot);
+  data2.conversation = { ...data2.conversation, id: "c2", title: "見積もり", lastSeq: 1 };
+  const events = async () => ({
+    events: [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "assistant_text" as const,
+        payload: { text: "既存", parent_tool_use_id: null },
+      },
+    ],
+    hasMore: false,
+    lastSeq: 1,
+  });
+  const env = {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  const session1 = new ConversationSession(
+    "c1",
+    fakeApi({ get: async () => structuredClone(data1), events }),
+    controller,
+    env,
+  );
+  const session2 = new ConversationSession(
+    "c2",
+    fakeApi({ get: async () => structuredClone(data2), events }),
+    controller,
+    env,
+  );
+  await session1.load();
+  await session2.load();
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? (
+          <ConversationPage session={session1} />
+        ) : (
+          <ConversationPage session={session2} />
+        )
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const split = (id: string) => document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+  const viewOf = (id: string) => {
+    const region = within(split(id)).getByRole("region", {
+      name: id === "w1" ? "予約 API" : "見積もり",
+    });
+    return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+  };
+  key(viewOf("w1"), "i");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const target = (id: string) => ({ projectId: "p1", conversationId: id, worktreeId: null });
+  const shellA = fakePromptShell(controller, target("c1"));
+  await shellA.start();
+  shellA.opened();
+  shellA.press("a");
+  const sentA = shellA.send.mock.calls.length;
+  act(() => {
+    controller.focusSplit("w2");
+  });
+  const afterMove = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    prompt: controller.snapshot().prompt,
+    aConnected: shellA.disconnect.mock.calls.length,
+    aShell: controller.hasPromptShell("w1"),
+    bShell: controller.hasPromptShell("w2"),
+  };
+  key(viewOf("w2"), "i");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const shellB = fakePromptShell(controller, target("c2"));
+  await shellB.start();
+  shellB.opened();
+  const afterB = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    label: controller.snapshot().prompt?.label,
+    focusInB: split("w2").contains(document.activeElement),
+    aConnected: shellA.disconnect.mock.calls.length,
+    bConnect: shellB.connect.mock.calls.map(([spec]) => spec),
+    bConnected: shellB.disconnect.mock.calls.length,
+  };
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  const returned = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    prompt: controller.snapshot().prompt?.label,
+    focusInA: split("w1").contains(document.activeElement),
+    aConnected: shellA.disconnect.mock.calls.length,
+    bConnected: shellB.disconnect.mock.calls.length,
+  };
+  shellA.press("b");
+  expect({
+    afterMove,
+    afterB,
+    returned,
+    sentA,
+    sentAfterReturn: shellA.send.mock.calls.length,
+    lastSent: shellA.send.mock.calls.at(-1),
+  }).toEqual({
+    afterMove: {
+      split: "w2",
+      active: "main",
+      prompt: null,
+      aConnected: 0,
+      aShell: true,
+      bShell: false,
+    },
+    afterB: {
+      split: "w2",
+      active: "prompt",
+      label: "指示",
+      focusInB: true,
+      aConnected: 0,
+      bConnect: [{ projectId: "p1", conversationId: "c2", worktreeId: null, cols: 48, rows: 1 }],
+      bConnected: 0,
+    },
+    returned: {
+      split: "w1",
+      active: "prompt",
+      prompt: "指示",
+      focusInA: true,
+      aConnected: 0,
+      bConnected: 0,
+    },
+    sentA: 1,
+    sentAfterReturn: 2,
+    lastSent: [{ type: "input", data: "b" }],
   });
 });
 
@@ -4172,7 +5009,8 @@ describe("（US-015）送った発言の取り消し", () => {
   });
 
   it("取り消しの記録が届くと、取り消した発言とその番の書きかけの返事を会話に出さない", async () => {
-    const { session } = await sendRetractable();
+    const { controller, session } = await sendRetractable();
+    act(() => controller.closePrompt());
     act(() => session.delta("書きかけの返事"));
     await flush();
     const before = main().state.doc.toString();
@@ -4189,7 +5027,37 @@ describe("（US-015）送った発言の取り消し", () => {
 
     expect({ before, after: main().state.doc.toString() }).toEqual({
       before: "あなた\n直して\nAI\n書きかけの返事",
-      after: "",
+      after: "i で指示を書いて送ると、AI が作業を始めます。",
+    });
+  });
+
+  it("最初の指示を取り消したあとに新しい発言が届くと、空の会話の案内を消して発言を並べる", async () => {
+    const { controller, session } = await sendRetractable();
+    act(() => controller.closePrompt());
+    act(() =>
+      session.receiveEvent({
+        seq: 2,
+        createdAt: 2000,
+        type: "retracted",
+        payload: { seq: 1, client_id: "message-id" },
+      }),
+    );
+    await flush();
+    const afterRetract = main().state.doc.toString();
+
+    act(() =>
+      session.receiveEvent({
+        seq: 3,
+        createdAt: 3000,
+        type: "user_message",
+        payload: { text: "新しい指示", images: [], origin: "developer" },
+      }),
+    );
+    await flush();
+
+    expect({ afterRetract, afterMessage: main().state.doc.toString() }).toEqual({
+      afterRetract: "i で指示を書いて送ると、AI が作業を始めます。",
+      afterMessage: "あなた\n新しい指示",
     });
   });
 });
@@ -4213,7 +5081,7 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
   async (key) => {
     await mount();
     const view = main();
-    view.focus();
+    act(() => view.focus());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
@@ -4348,9 +5216,10 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
     );
 
   try {
-    const original = within(
-      await screen.findByRole("region", { name: "会話: 予約 API" }),
-    ).getByRole("textbox", { name: "バッファ" });
+    const original = within(await screen.findByRole("region", { name: "予約 API" })).getByRole(
+      "textbox",
+      { name: "バッファ" },
+    );
     await act(async () => {
       original.focus();
       await controller.command(":resume");
@@ -4366,7 +5235,7 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
     expect(target).toMatchObject({ lastReadSeq: 0, closedAt: 500 });
 
     await act(async () => controller.navigate("/conversations/archived"));
-    await screen.findByRole("region", { name: "会話: 閉じた履歴" });
+    await screen.findByRole("region", { name: "閉じた履歴" });
     await waitFor(() => expect(target.lastReadSeq).toBe(1));
     expect(target.closedAt).toBe(500);
     expect(targetMessages()).toEqual([
@@ -5134,7 +6003,7 @@ describe("作業中の表示の置き場所", () => {
     return mount(api, events);
   }
   const host = () =>
-    within(screen.getByRole("region", { name: "会話: 予約 API" }))
+    within(screen.getByRole("region", { name: "予約 API" }))
       .getByLabelText("作業中の状況")
       .closest<HTMLElement>(".cm-working")!;
   const lines = () => [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
@@ -5219,5 +6088,438 @@ describe("作業中の表示の置き場所", () => {
     });
 
     expect(controller.currentLine()?.text).toBe("次の行");
+  });
+});
+
+it("2 つの会話分割で操作中の分割の Space x / dd / 回答 / :images clear は操作中の会話だけを変え、背景の分割を閉じた後も残った分割の操作が動く", async () => {
+  const makeData = (id: string, title: string) => {
+    const data = structuredClone(snapshot);
+    data.conversation = { ...data.conversation, id, title, lastSeq: 1, runState: "working" };
+    data.draft = { text: "", images: ["img-a"], updatedAt: 10, updatedBy: "other" };
+    data.queue = [
+      {
+        id: id === "c1" ? "q1" : "q2",
+        text: `${title} の指示`,
+        images: [],
+        position: 1,
+        stockItemId: null,
+        clientId: null,
+        createdAt: 0,
+      },
+    ];
+    return data;
+  };
+  const makeApi = (data: Snapshot) => {
+    const stop = vi.fn<ConversationApi["stop"]>(async () => ({}));
+    const deleteQueue = vi.fn<ConversationApi["deleteQueue"]>(async () => {});
+    const saveAnswers = vi.fn<ConversationApi["saveAnswers"]>(
+      async (_id, questionSeq, answers) => ({ pendingAnswers: { questionSeq, answers } }),
+    );
+    const saveDraft = vi.fn<ConversationApi["saveDraft"]>(async (_id, body) => ({
+      draft: {
+        text: body.text,
+        images: body.images,
+        updatedAt: body.editedAt,
+        updatedBy: body.clientId,
+      },
+      applied: true,
+    }));
+    const api = fakeApi({
+      get: async () => structuredClone(data),
+      events: async () => ({ events: [question], hasMore: false, lastSeq: 1 }),
+      stop,
+      deleteQueue,
+      saveAnswers,
+      saveDraft,
+    });
+    return { api, stop, deleteQueue, saveAnswers, saveDraft };
+  };
+  const env = {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  const first = makeApi(makeData("c1", "予約 API"));
+  const second = makeApi(makeData("c2", "見積もり"));
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  const session1 = new ConversationSession("c1", first.api, controller, env);
+  const session2 = new ConversationSession("c2", second.api, controller, env);
+  await session1.load();
+  await session2.load();
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? (
+          <ConversationPage session={session1} />
+        ) : (
+          <ConversationPage session={session2} />
+        )
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const queueLine = controller.windowLines("main").findIndex((line) => line.id === "queue:q1");
+  act(() => controller.place("main", queueLine, 0));
+  await act(async () => {
+    await controller.run("agent.stop");
+  });
+  await act(async () => {
+    await controller.run("item.delete");
+  });
+  await act(async () => {
+    await controller.run("conversation.answer.0", controller.context("main"));
+  });
+  const answerPrompt = {
+    label: controller.snapshot().prompt?.label,
+    target: controller.snapshot().prompt?.target,
+  };
+  act(() => controller.setPromptDraft("回答文"));
+  await act(async () => {
+    await controller.submitPrompt("回答文");
+  });
+  await act(async () => {
+    await controller.run("prompt.open", controller.context("main"));
+  });
+  const promptBefore = {
+    label: controller.snapshot().prompt?.label,
+    images: controller.snapshot().prompt?.images,
+  };
+  first.saveDraft.mockClear();
+  second.saveDraft.mockClear();
+  await act(async () => {
+    await controller.command("images clear");
+  });
+  const cleared = {
+    images: controller.snapshot().prompt?.images,
+    saved1: first.saveDraft.mock.calls.map(([, body]) => body.images),
+    saved2: second.saveDraft.mock.calls.map(([, body]) => body.images),
+  };
+  act(() => {
+    controller.focusSplit("w2");
+    controller.closeSplitWindow();
+  });
+  act(() => controller.closePrompt());
+  await act(async () => {
+    await controller.command("images clear");
+  });
+  const afterCloseCommand = controller.snapshot().notice;
+  await act(async () => {
+    await controller.run("agent.stop");
+  });
+  expect({
+    queueLine: queueLine >= 0,
+    answerPrompt,
+    promptBefore,
+    cleared,
+    stopped: {
+      first: first.stop.mock.calls.map(([id]) => id),
+      second: second.stop.mock.calls.map(([id]) => id),
+    },
+    deleted: {
+      first: first.deleteQueue.mock.calls.map(([id, item]) => [id, item]),
+      second: second.deleteQueue.mock.calls.map(([id, item]) => [id, item]),
+    },
+    answered: {
+      first: first.saveAnswers.mock.calls.map(([id]) => id),
+      second: second.saveAnswers.mock.calls.map(([id]) => id),
+    },
+    ids: controller.splitWindows.ids(),
+    afterCloseCommand,
+  }).toEqual({
+    queueLine: true,
+    answerPrompt: { label: "Q1 への回答", target: "予約 API" },
+    promptBefore: { label: "指示", images: 1 },
+    cleared: { images: 0, saved1: [[]], saved2: [] },
+    stopped: { first: ["c1", "c1"], second: [] },
+    deleted: { first: [["c1", "q1"]], second: [] },
+    answered: { first: ["c1"], second: [] },
+    ids: ["w1"],
+    afterCloseCommand: {
+      message: "画像を貼れる入力欄を開いてから使ってください",
+      kind: "error",
+    },
+  });
+});
+
+async function mountTwoSplitDrafts() {
+  const data1 = structuredClone(snapshot);
+  data1.conversation = { ...data1.conversation, id: "c1", title: "予約 API", lastSeq: 1 };
+  const data2 = structuredClone(snapshot);
+  data2.conversation = { ...data2.conversation, id: "c2", title: "見積もり", lastSeq: 0 };
+  data2.draft = { text: "書きかけ B", images: [], updatedAt: 10, updatedBy: "other" };
+  const send1 = vi.fn<ConversationApi["send"]>(async () => ({
+    result: "delivered",
+    queueItem: null,
+  }));
+  const send2 = vi.fn<ConversationApi["send"]>(async () => ({
+    result: "delivered",
+    queueItem: null,
+  }));
+  const api1 = fakeApi({
+    get: async () => structuredClone(data1),
+    events: async () => ({
+      events: [
+        {
+          seq: 1,
+          createdAt: 0,
+          type: "assistant_text" as const,
+          payload: { text: "既存", parent_tool_use_id: null },
+        },
+      ],
+      hasMore: false,
+      lastSeq: 1,
+    }),
+    send: send1,
+  });
+  const api2 = fakeApi({
+    get: async () => structuredClone(data2),
+    events: async () => ({ events: [], hasMore: false, lastSeq: 0 }),
+    send: send2,
+  });
+  const env = {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  const session1 = new ConversationSession("c1", api1, controller, env);
+  const session2 = new ConversationSession("c2", api2, controller, env);
+  await session1.load();
+  await session2.load();
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? (
+          <ConversationPage session={session1} />
+        ) : (
+          <ConversationPage session={session2} />
+        )
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const split = (id: string) => document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+  const viewOf = (id: string) => {
+    const region = within(split(id)).getByRole("region", {
+      name: id === "w1" ? "予約 API" : "見積もり",
+    });
+    return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+  };
+  key(viewOf("w1"), "i");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const w1Prompt = EditorView.findFromDOM(
+    within(split("w1")).getByRole("textbox", { name: "指示" })!,
+  )!;
+  type(w1Prompt, "A");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  return { controller, send1, send2, split, w1Prompt };
+}
+
+it("背景の分割ウィンドウの入力欄は自分の分割の書きかけで開き、フォーカスを移してから送るとその書きかけを送る", async () => {
+  const { controller, send1, send2, split } = await mountTwoSplitDrafts();
+  const w2Prompt = EditorView.findFromDOM(
+    within(split("w2")).getByRole("textbox", { name: "指示" })!,
+  )!;
+  const background = {
+    split: controller.snapshot().splitId,
+    text: w2Prompt.state.doc.toString(),
+    stored: controller.splitPromptsFor("w2")?.draft,
+    w1: controller.splitPromptsFor("w1")?.draft,
+  };
+  act(() => w2Prompt.contentDOM.focus());
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const focused = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    text: controller.promptText(),
+  };
+  key(w2Prompt, "Escape");
+  key(w2Prompt, "Enter");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect({
+    background,
+    focused,
+    sent: send2.mock.calls.map(([id, body]) => [id, body.text]),
+    firstSent: send1.mock.calls.length,
+  }).toEqual({
+    background: { split: "w1", text: "書きかけ B", stored: "書きかけ B", w1: "A" },
+    focused: { split: "w2", active: "prompt", text: "書きかけ B" },
+    sent: [["c2", "書きかけ B"]],
+    firstSent: 0,
+  });
+});
+
+it("操作中を w1 にしたまま背景の分割の入力欄にフォーカスすると w2 の入力欄が操作中になり、w1 の入力欄の書きかけと開閉は変わらない", async () => {
+  const { controller, split, w1Prompt } = await mountTwoSplitDrafts();
+  const w2Prompt = EditorView.findFromDOM(
+    within(split("w2")).getByRole("textbox", { name: "指示" })!,
+  )!;
+  const before = {
+    split: controller.snapshot().splitId,
+    active: controller.snapshot().active,
+    w1Text: w1Prompt.state.doc.toString(),
+    w1Stored: controller.splitPromptsFor("w1")?.draft,
+  };
+  act(() => w2Prompt.contentDOM.focus());
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect({
+    before,
+    after: {
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      w1Text: EditorView.findFromDOM(
+        within(split("w1")).getByRole("textbox", { name: "指示" })!,
+      )!.state.doc.toString(),
+      w1Stored: controller.splitPromptsFor("w1")?.draft,
+      w1Open: controller.splitPromptsFor("w1") !== null,
+      w2Stored: controller.splitPromptsFor("w2")?.draft,
+    },
+  }).toEqual({
+    before: { split: "w1", active: "prompt", w1Text: "A", w1Stored: "A" },
+    after: {
+      split: "w2",
+      active: "prompt",
+      w1Text: "A",
+      w1Stored: "A",
+      w1Open: true,
+      w2Stored: "書きかけ B",
+    },
+  });
+});
+
+it("背景の空の会話は自分の分割の入力欄が開いているときの案内を出し、操作中の分割の入力欄の開閉で案内が変わらない", async () => {
+  const data1 = structuredClone(snapshot);
+  data1.conversation = { ...data1.conversation, id: "c1", title: "予約 API", lastSeq: 1 };
+  const data2 = structuredClone(snapshot);
+  data2.conversation = { ...data2.conversation, id: "c2", title: "見積もり", lastSeq: 0 };
+  const send1 = vi.fn<ConversationApi["send"]>(async () => ({
+    result: "delivered",
+    queueItem: null,
+  }));
+  const send2 = vi.fn<ConversationApi["send"]>(async () => ({
+    result: "delivered",
+    queueItem: null,
+  }));
+  const api1 = fakeApi({
+    get: async () => structuredClone(data1),
+    events: async () => ({
+      events: [
+        {
+          seq: 1,
+          createdAt: 0,
+          type: "assistant_text" as const,
+          payload: { text: "既存", parent_tool_use_id: null },
+        },
+      ],
+      hasMore: false,
+      lastSeq: 1,
+    }),
+    send: send1,
+  });
+  const api2 = fakeApi({
+    get: async () => structuredClone(data2),
+    events: async () => ({ events: [], hasMore: false, lastSeq: 0 }),
+    send: send2,
+  });
+  const env = {
+    clientId: "tab",
+    id: () => "message-id",
+    now: () => 1000,
+    schedule: (fn: () => void, ms: number) => {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  const controller = new BufferController({ url: "/conversations/c1" });
+  await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+  act(() => {
+    controller.focusSplit("w1");
+  });
+  const session1 = new ConversationSession("c1", api1, controller, env);
+  const session2 = new ConversationSession("c2", api2, controller, env);
+  await session1.load();
+  await session2.load();
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) =>
+        id === "w1" ? (
+          <ConversationPage session={session1} />
+        ) : (
+          <ConversationPage session={session2} />
+        )
+      }
+    />,
+  );
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const split = (id: string) => document.querySelector<HTMLElement>(`[data-split-window="${id}"]`)!;
+  const viewOf = (id: string) => {
+    const region = within(split(id)).getByRole("region", {
+      name: id === "w1" ? "予約 API" : "見積もり",
+    });
+    return EditorView.findFromDOM(region.querySelector<HTMLElement>(".cm-editor")!)!;
+  };
+  const backgroundHint = () => viewOf("w2").state.doc.toString();
+  const initial = {
+    hint: backgroundHint(),
+    prompt: controller.splitPromptsFor("w2")?.spec.label,
+  };
+  key(viewOf("w1"), "i");
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  const opened = {
+    hint: backgroundHint(),
+    focusedPrompt: controller.snapshot().prompt?.label,
+  };
+  act(() => controller.closePrompt());
+  await act(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  });
+  expect({
+    initial,
+    opened,
+    closed: { hint: backgroundHint(), focusedPrompt: controller.snapshot().prompt },
+  }).toEqual({
+    initial: { hint: "指示を書いて送ると、AI が作業を始めます。", prompt: "指示" },
+    opened: { hint: "指示を書いて送ると、AI が作業を始めます。", focusedPrompt: "指示" },
+    closed: { hint: "指示を書いて送ると、AI が作業を始めます。", focusedPrompt: null },
   });
 });

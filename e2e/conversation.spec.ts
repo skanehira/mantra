@@ -5,7 +5,11 @@ import { mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
-import { openConversationStarter, startInProjectDirectory } from "./start-conversation";
+import {
+  conversationFrame,
+  openConversationStarter,
+  startInProjectDirectory,
+} from "./start-conversation";
 
 test("（US-065）一覧で Space n を押し、プロジェクトの欄に名前の一部を打って候補から選ぶと「worktree を作って始める」が選ばれ、Enter を押すと新しい worktree が作られ、その中で動く会話が開く", async ({
   page,
@@ -65,6 +69,9 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
     };
     await expect(page).toHaveURL(`/conversations/${conversation.id}`);
     await expect(starter.dialog).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Space");
     await page.keyboard.press("k");
     await expect(
@@ -101,11 +108,9 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
   await startInProjectDirectory(page, "shop-api");
 
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await capture(page, "新しい会話を開いた状態");
-  await page.keyboard.press("i");
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await capture(page, "新しい会話を開いた状態");
   await page.keyboard.type("予約 API を作って");
   await capture(page, "指示を入力した状態");
   await page.keyboard.press("Escape");
@@ -139,12 +144,9 @@ test("（US-046）指示をまだ送っていない会話でも、入力欄の�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await capture(page, "指示を送っていない新しい会話");
-  await page.keyboard.press("i");
   const prompt = page.getByRole("textbox", { name: "指示", exact: true });
   await expect(prompt).toBeFocused();
+  await capture(page, "指示を送っていない新しい会話");
   await page.keyboard.type("/dev");
   const candidates = page.getByLabel("補完の候補", { exact: true }).getByRole("option");
   await expect(candidates.locator("span:first-child")).toHaveText(["/dev-impl", "/dev-spec"]);
@@ -172,9 +174,6 @@ test("会話の入力欄に 3 行書き、3 行目で @ に続けてファイル
     ).toBeFocused();
     await startInProjectDirectory(page, "shop-api");
     await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-    const conversation = page.getByRole("region", { name: /^会話: / });
-    await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-    await page.keyboard.press("i");
     const prompt = page.getByRole("textbox", { name: "指示", exact: true });
     await expect(prompt).toBeFocused();
     await page.keyboard.type("一行目");
@@ -204,6 +203,50 @@ test("会話の入力欄に 3 行書き、3 行目で @ に続けてファイル
   }
 });
 
+test("主のウィンドウに Vim の検索のメッセージが出ているときも、入力欄の補完のウィンドウはそのメッセージより手前に出る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  const conversation = conversationFrame(page);
+  await conversation.getByRole("textbox", { name: "バッファ" }).click();
+  await page.keyboard.press("/");
+  await page.keyboard.type("LOCAL/m");
+  await page.keyboard.press("Enter");
+  await expect(conversation.locator(".cm-vim-message")).toBeVisible();
+  await prompt.click();
+  await page.keyboard.type("/dev");
+  const completion = page.getByLabel("補完の候補", { exact: true });
+  await expect(completion.getByRole("option")).toHaveCount(2);
+  await expect
+    .poll(() =>
+      completion.evaluate((element) => {
+        const message = document.querySelector(".cm-vim-message");
+        if (!message) return null;
+        const a = element.getBoundingClientRect();
+        const b = message.getBoundingClientRect();
+        const left = Math.max(a.left, b.left);
+        const top = Math.max(a.top, b.top);
+        const right = Math.min(a.right, b.right);
+        const bottom = Math.min(a.bottom, b.bottom);
+        if (right <= left || bottom <= top) return { overlap: false };
+        const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        return { overlap: true, inWindow: hit !== null && element.contains(hit) };
+      }),
+    )
+    .toEqual({ overlap: true, inWindow: true });
+  await capture(
+    page,
+    "主のウィンドウの Vim のメッセージの上に、入力欄の補完のウィンドウが重なった状態",
+  );
+});
+
 test("（US-014）開発者の発言の直後に AI がツールを続けて実行すると、「AI」の札の下に「▸ ツールの実行を表示 (n 件)」の 1 行だけが並び、その行の Enter でツールの実行が並び、結果の行の Enter で開閉できる", async ({
   page,
 }) => {
@@ -213,9 +256,7 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("テストを実行して、Issue #4201 の内容も確認して");
   await page.keyboard.press("Escape");
@@ -280,4 +321,48 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   await expect(group).toBeVisible();
   await expect(bash).toHaveCount(0);
   await capture(page, "ツールの実行のまとまりを畳み直した会話");
+});
+
+test("（US-024）入力欄を開いても左のツリーとほかのウィンドウの高さは変わらず、置いた先のウィンドウだけが縮む", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("更新の結果を表にまとめて");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  const conversation = conversationFrame(page);
+  await expect(
+    conversation.getByText("次の文では、失敗した場合の動作を説明します。", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("作業中の状況")).toHaveCount(0);
+  await expect(prompt).toHaveCount(0);
+  const height = async (locator: ReturnType<typeof page.locator>) =>
+    (await locator.boundingBox())!.height;
+  const promptOuter = () =>
+    prompt.evaluate((element) => {
+      const frame = element.closest(".cm-editor")!.parentElement!.parentElement as HTMLElement;
+      const style = getComputedStyle(frame);
+      return (
+        frame.getBoundingClientRect().height +
+        parseFloat(style.marginTop) +
+        parseFloat(style.marginBottom)
+      );
+    });
+  const tree = page.locator("[data-tree-panel]");
+  const before = { main: await height(conversation), tree: await height(tree) };
+  await page.keyboard.press("i");
+  await expect(prompt).toBeFocused();
+  const promptHeight = await promptOuter();
+  const after = { main: await height(conversation), tree: await height(tree) };
+  expect(Math.abs(before.main - after.main - promptHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(before.tree - after.tree)).toBeLessThanOrEqual(1);
+  await capture(page, "入力欄を開いた画面");
 });

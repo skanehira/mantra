@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./evidence";
-import { startInProjectDirectory } from "./start-conversation";
+import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test("（US-082）会話の AI が 2 体を起動し、Space a で開いた一覧の先頭で Enter を押すと最後に起動した作業の依頼・発言・ツールの実行・報告が並ぶ", async ({
   page,
@@ -11,9 +11,7 @@ test("（US-082）会話の AI が 2 体を起動し、Space a で開いた一�
   ).toBeFocused();
   await startInProjectDirectory(page, "shop-api");
   await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
-  const conversation = page.getByRole("region", { name: /^会話: / });
-  await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
-  await page.keyboard.press("i");
+  const conversation = conversationFrame(page);
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await page.keyboard.type("決済の方法と期限を別々のサブエージェントに調べさせて");
   await page.keyboard.press("Escape");

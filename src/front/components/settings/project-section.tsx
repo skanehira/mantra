@@ -4,8 +4,11 @@ import { useEffect } from "react";
 import useSWR from "swr";
 import {
   agentNames,
+  apiProviderKeyMissingMessage,
+  cloudDefaultModels,
   ollamaDefaultModel,
   type AgentModels,
+  type ApiProvider,
   type ModelInfo,
 } from "../../../shared/agent";
 import type { ProjectPatch, ProjectSettings } from "../../../shared/api/project";
@@ -22,10 +25,12 @@ import type { WorkspaceStore } from "../../lib/workspaces/store";
 import { useInitialProjectDetails, useProjectDetails } from "./project-details";
 import type { SettingsSaves } from "./field-saves";
 import {
+  cloudAvailable,
   inheritValue,
   projectField,
   projectPatch,
   projectSettings,
+  providerNotices,
 } from "./project-setting-values";
 
 const registerAction = "settings.project.register";
@@ -420,7 +425,7 @@ export function useProjectSection(
     ([, selectedAgent, selectedProvider]) =>
       api.models(
         selectedAgent,
-        selectedProvider === "none" ? undefined : (selectedProvider as "default" | "ollama-cloud"),
+        selectedProvider === "none" ? undefined : (selectedProvider as ApiProvider),
       ),
   );
   const listErrorPrefix = `${agentNames[agent ?? "codex"]} のモデルの一覧を読めませんでした:`;
@@ -521,14 +526,15 @@ export function useProjectSection(
         !pendingCloud
       )
         return;
+      if (project && name === `project.${project.id}.apiProvider` && value === "fireworks") {
+        const cloud = await api.models("claude", "fireworks");
+        if (!cloudAvailable(cloud.apiProviders, "fireworks"))
+          throw new Error(apiProviderKeyMissingMessage.fireworks);
+      }
       if (project && name === `project.${project.id}.apiProvider` && value === "ollama-cloud") {
         const cloud = await api.models("claude", "ollama-cloud");
-        const available =
-          cloud.apiProviders.find((provider) => provider.id === "ollama-cloud")?.available ?? false;
-        if (!available)
-          throw new Error(
-            "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
-          );
+        if (!cloudAvailable(cloud.apiProviders, "ollama-cloud"))
+          throw new Error(apiProviderKeyMissingMessage["ollama-cloud"]);
         if (!cloud.models.some((model) => model.id === ollamaDefaultModel)) {
           if (cloud.models.length === 0) {
             setPendingCloudId(null);
@@ -555,7 +561,12 @@ export function useProjectSection(
                   ? { apiProvider: null, model: null }
                   : { apiProvider: "ollama-cloud", model: String(value) },
             }
-          : projectPatch(name, value);
+          : project && name === `project.${project.id}.apiProvider` && value === "fireworks"
+            ? {
+                id: project.id,
+                patch: { apiProvider: "fireworks", model: cloudDefaultModels.fireworks },
+              }
+            : projectPatch(name, value);
       if (!target) return;
       if (name.endsWith(".agent") || (name.endsWith(".apiProvider") && value !== "ollama-cloud")) {
         setPendingCloudId(null);
@@ -620,19 +631,7 @@ export function useProjectSection(
       : [{ action: registerAction, label: registerTitle }],
     providerNotes:
       agent === "claude"
-        ? [
-            ...(!availability && availabilityError
-              ? ["Ollama Cloud の利用可否を確認できませんでした。"]
-              : []),
-            ...(availability &&
-            !availability.apiProviders.some(
-              (provider) => provider.id === "ollama-cloud" && provider.available,
-            )
-              ? [
-                  "Ollama Cloud を使うには、ランナーに OLLAMA_API_KEY を設定して再起動してください。",
-                ]
-              : []),
-          ]
+        ? providerNotices(availability?.apiProviders, availabilityError !== undefined)
         : [],
     notes: [
       ...(data?.modelConfirmationFailed

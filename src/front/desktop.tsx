@@ -39,6 +39,7 @@ import { createCloseRunner } from "./lib/lifecycle/workspace";
 import { createProgressApi } from "./lib/conversation/work-monitor";
 import { reducedMotionPreference } from "./components/working-line";
 import { createConversationWorkspace } from "./lib/conversation/workspace";
+import { registerWindowCommands } from "./buffer/window-commands";
 import { createStockApi } from "./lib/stock/api";
 import { createFilesApi } from "./lib/files/api";
 import { Realtime, type RealtimeSocket } from "./lib/realtime";
@@ -59,6 +60,8 @@ import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
 import { registerBoardActions } from "./components/board/Board";
+import { createStatusCardLookup, registerStatusCommand } from "./lib/conversation/status-command";
+import { mergeConversation, openMergeConfirm } from "./lib/conversation/merge-approval";
 import { ProjectPage, shownProject } from "./pages/project";
 import { settingsPositionKey, settingsTab } from "./components/settings/SettingsForm";
 import { SettingsSaves } from "./components/settings/field-saves";
@@ -81,6 +84,7 @@ import {
 import { createRestoreConnection } from "./lib/restore-connection";
 import { createWorktreeApi } from "./lib/worktree-api";
 import { createWorktreeWorkspace, homeTerminalRecord } from "./lib/worktree-workspace";
+import { createShellWorkspace } from "./lib/shell/workspace";
 import { tabVisibility, watchVisibility } from "./lib/visibility";
 import { createUsageWindowsApi } from "./lib/status-line/api";
 import { createStatusLineSource } from "./lib/status-line/use-status-line";
@@ -92,6 +96,7 @@ import { createSwitcherApi } from "./lib/switcher/api";
 import type { Candidate, OpenPlan } from "./lib/switcher/candidates";
 import { createRecentLog, type RecentLog } from "./lib/switcher/recent";
 import type { Route } from "./lib/routes";
+import type { BufferController } from "./buffer/controller";
 
 export function mountDesktop(): () => void {
   const reload = () => window.location.reload();
@@ -275,6 +280,21 @@ function shownCandidate(route: Route): string | null {
   return route.kind === "project" && !route.view ? `project:${route.id}` : null;
 }
 
+export function shownCandidates(controller: BufferController, route: Route) {
+  const focused = controller.snapshot().splitId;
+  return controller.splitWindows.splits().flatMap((split) => {
+    const splitRoute =
+      split.id === focused
+        ? route
+        : {
+            ...parseRoute(split.url),
+            ...(split.entry === undefined ? {} : { entry: split.entry }),
+          };
+    const key = shownCandidate(splitRoute);
+    return key ? [{ key, splitId: split.id }] : [];
+  });
+}
+
 function reveal(host: HTMLElement) {
   host.removeAttribute("aria-hidden");
   host.removeAttribute("inert");
@@ -327,6 +347,7 @@ function startDesktop(
     initial,
     navigate: workspaces.navigate,
     rememberView: workspaces.rememberView,
+    replaceView: workspaces.replaceView,
   });
   const {
     messages,
@@ -425,6 +446,7 @@ function startDesktop(
   const stopRestore = restore.start();
   const conversationApi = createConversationApi(request);
   const stockApi = createStockApi(request);
+  let worktrees: ReturnType<typeof createWorktreeWorkspace> | undefined;
   const conversations = createConversationWorkspace(
     conversationApi,
     controller,
@@ -460,33 +482,93 @@ function startDesktop(
       stock: stockApi,
       screenProject: (route) =>
         shownProject(inbox, route) ??
-        worktrees.screenProject(route) ??
+        worktrees?.screenProject(route) ??
         settingsProject(inbox.projects, route),
       lifecycle: { api: createLifecycleApi(request), closing },
       resumeApi: createResumeApi(request),
       notifications: center,
       settingsChanged: settings.refreshInBackground,
-      mainWidth: () => {
-        const main = document.querySelector<HTMLElement>("[data-main-window]");
+      mainWidth: (splitId = controller.snapshot().splitId) => {
+        const main =
+          document.querySelector<HTMLElement>(`[data-split-window="${splitId}"]`) ??
+          document.querySelector<HTMLElement>("[data-main-window]");
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         return main ? main.getBoundingClientRect().width / rem : 0;
       },
+      terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
     },
   );
+  const mergingConversations = new Set<string>();
   const rowActions = {
     closeConversation: conversations.closeConversation,
     deleteConversation: conversations.deleteConversation,
+    mergeConversation: (id: string, title: string, projectId: string) => {
+      if (mergingConversations.has(id)) return;
+      void (async () => {
+        let defaultBranch: string;
+        try {
+          defaultBranch = (await conversationApi.projectSettings(projectId)).defaultBranch;
+        } catch (error) {
+          controller.notify(
+            error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
+            "error",
+          );
+          return;
+        }
+        openMergeConfirm({
+          controller,
+          title,
+          defaultBranch,
+          confirm: () => {
+            if (mergingConversations.has(id)) return;
+            mergingConversations.add(id);
+            void mergeConversation({
+              api: conversationApi,
+              id,
+              title,
+              defaultBranch,
+              controller,
+              refresh: () => inbox.reload(),
+            }).finally(() => mergingConversations.delete(id));
+          },
+        });
+      })();
+    },
   };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
+  const stopStatusCommand = registerStatusCommand({
+    controller,
+    setStatus: (id, status) => conversationApi.setStatus(id, status),
+    lookup: createStatusCardLookup({
+      url: () => controller.options.url ?? "/",
+      inbox: () => inbox.inbox.snapshot().data,
+      board: (id) => inbox.board(id).snapshot().data,
+      projects: () => inbox.projects.snapshot().data,
+    }),
+  });
   const motion = reducedMotionPreference(window);
   const worktreeApi = createWorktreeApi(request);
-  const worktrees = createWorktreeWorkspace({
+  worktrees = createWorktreeWorkspace({
     space: { id: space.id, projectIds },
     browser: window,
     controller,
     api: worktreeApi,
     conversations: conversationApi,
     stockSession: conversations.stockSession!,
+  });
+  controller.options.shell = createShellWorkspace({
+    browser: window,
+    controller,
+    fetcher: request,
+    worktrees,
+  });
+  const stopWindowCommands = registerWindowCommands(controller, {
+    conversationApi,
+    currentProject: conversations.currentProject,
+    locate: worktrees.locate,
+    openTerminal: worktrees.openTerminal,
+    terminalRecord: worktrees.terminalRecord,
+    rememberTerminal: worktrees.rememberTerminal,
   });
   const treeTerminals = { open: worktrees.openFromTree, end: worktreeApi.endTerminal };
   const stopTreeActions = registerTreeActions(controller, inbox, rowActions, treeTerminals);
@@ -535,7 +617,7 @@ function startDesktop(
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
   });
-  const loadScreen: ScreenLoader = async (route) => {
+  const loadScreen: ScreenLoader = async (route, splitId) => {
     if (route.kind === "improvements")
       return loadImprovementsScreen({
         controller,
@@ -588,7 +670,7 @@ function startDesktop(
       loadSettingsScreen(route, controller, settings, formatTime, projectSettings) ??
       loadProjectUsageScreen(route, projectUsage, formatTime) ??
       worktrees.loadScreen(route) ??
-      conversations.loadScreen(route)
+      conversations.loadScreen(route, splitId)
     );
   };
   const statusLine = createStatusLineSource({
@@ -618,6 +700,10 @@ function startDesktop(
   const workspaceApi = createWorkspaceApi(request);
   async function openCandidate(plan: OpenPlan, candidate: Candidate) {
     if (plan.kind === "stay") return;
+    if (plan.kind === "focus") {
+      controller.focusSplit(plan.splitId);
+      return;
+    }
     if (plan.kind === "select" && plan.workspaceId === allWorkspacesId) {
       void workspaces.select(allWorkspacesId);
       return;
@@ -661,7 +747,8 @@ function startDesktop(
     shown: () => ({
       workspaceId: space.id,
       workspaceName: space.name,
-      current: shownCandidate(navigation.snapshot()),
+      focusedSplitId: controller.snapshot().splitId,
+      current: shownCandidates(controller, navigation.snapshot()),
     }),
     open: (plan, candidate) => void openCandidate(plan, candidate),
     subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),
@@ -691,6 +778,7 @@ function startDesktop(
     controller.notify(switcherTargetMissing, "error");
   const stop = () => {
     running = false;
+    stopWindowCommands();
     controller.closePrompt();
     conversations.visibility(false);
     stopMembership();
@@ -713,6 +801,7 @@ function startDesktop(
     stopWorktrees();
     stopInboxNavigation();
     stopBoardActions();
+    stopStatusCommand();
     stopTreeActions();
     inbox.dispose();
     stopVisibility();
@@ -739,10 +828,11 @@ function startDesktop(
     },
     statusLine,
     notifications: <NotificationCenter center={center} area={notificationArea} shown={space.id} />,
-    renderTree: (route) => (
+    renderTree: (route, routes) => (
       <Tree
         store={inbox}
         route={route}
+        routes={routes}
         improvements={improvementCount}
         openStats={stats.open}
         terminals={treeTerminals}
