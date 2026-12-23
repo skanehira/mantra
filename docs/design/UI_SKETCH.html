@@ -5651,6 +5651,7 @@ function PC() {
               return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span aria-hidden="true" className="pr-1">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 outline-none min-w-0 bg-transparent border-0"
                   onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
                     if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
+                    if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setCmdSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
                     if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
                     if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
                     if (e.key === "Tab" && list.length) { e.preventDefault(); pick(Math.min(cmdSel, list.length - 1)); return; }
