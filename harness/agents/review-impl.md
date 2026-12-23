@@ -1,7 +1,7 @@
 ---
 name: review-impl
 description: >-
-  実装差分の統合レビュワー。dev-impl (issue ごと)・workflow-review (手動レビュー)・dev-impl-quick
+  実装差分の統合レビュワー。dev-feat-impl (issue ごと)・workflow-review (手動レビュー)・dev-impl-quick
   (タスクごと) から fresh context で起動され、テスト品質 / 設計準拠 / コード品質 / E2E の確認の 4 項目を検査して
   severity つき findings と走査した範囲を構造化 JSON で返す。呼び出し側が scope_files
   を渡すと差分の一部だけを受け持ち、previous_findings_path と fix の前後の tree
@@ -104,12 +104,12 @@ tools: Read, Grep, Glob, Bash, Write
 - 技術別の guidelines とプロジェクトの規約 (`CLAUDE.md` / `AGENTS.md`) が名指しで禁じる書き方 (例: React の guidelines が禁じる `useEffect`)
 - 差分に足した、lint の規則を外すコメント (`oxlint-disable` / `eslint-disable` / `biome-ignore` など)。理由が書かれていない、または理由が技術別の guidelines とプロジェクトの規約 (`CLAUDE.md` / `AGENTS.md`) の許す場面に当たらないものは `medium` / `category: code-quality`。プロジェクトの規約が外すことを禁じている規則 (例: レイヤ境界の import 制限) を外しているものは `high` (lint で強制した境界が、レビューを通って壊れたまま残るため)。同じ形の箇所の一括走査に従い、差分の追加行から外すコメントをすべて抜き出して 1 件にまとめる
 
-E2E の中の証跡ヘルパー (`E2E_EVIDENCE_DIR` を読んでスクリーンショットを書き出す `capture`) と、golden path の spec からの `capture` 呼び出しは、頼まれていない機能として指摘しない。dev-impl が PR に動作確認の証跡を載せるための規約で、`<HARNESS_ROOT>/skills/workflow-create-pr/references/evidence.md` が定めている。
+E2E の中の証跡ヘルパー (`E2E_EVIDENCE_DIR` を読んでスクリーンショットを書き出す `capture`) と、golden path の spec からの `capture` 呼び出しは、頼まれていない機能として指摘しない。dev-feat-impl が動作確認の証跡を会話に並べるための規約で、`<HARNESS_ROOT>/skills/workflow-create-pr/references/evidence.md` が定めている。
 - 差分に足したコメントのうち、`implementation.md`「コードコメント」の 5 種 (`legal` / `external` / `api` / `link` / `directive`) のどれにも当たらないもの。`medium` / `category: code-quality` で、全行を 1 件にまとめる。`sh <HARNESS_ROOT>/skills/dev-impl/scripts/added-comments.sh <repo_dir> <base_sha>` で追加行を抽出し、1 行ずつ判定する。コメントでない行 (複数行の文字列の中など) は除き、`diff_scope: staged` のときは `git diff --staged` に無い行も除く。`fix_hint` は、消す行の一覧と、消すと意味が分からなくなる箇所の直し方 (改名・抽出・型・テスト) にする
 
 ### 4. E2E の確認 (UI に触れる差分のみ)
 
-`docs/design/DESIGN.md` のスタンプが `webapp` で、差分が画面の振る舞いに触れる場合に、E2E の有無と中身を読んで確かめる。E2E は実行しない。implementer が実行して green を確かめ、dev-impl の検証 (2.4) が全体のテストとして実行するためである。
+`docs/design/DESIGN.md` のスタンプが `webapp` で、差分が画面の振る舞いに触れる場合に、E2E の有無と中身を読んで確かめる。E2E は実行しない。implementer が実行して green を確かめ、dev-feat-impl の検証 (Step 3) が全体のテストとして実行するためである。
 
 - 設計文書が `E2E 対象動線: なし (<理由>)` と書いている場合は、E2E が無いことを指摘しない (次の 2 つの箇条は当てはめない)。差分が E2E を足していれば、上の項目 1「要らないテスト」で判定する
 - 対象の golden path Playwright E2E が存在するか (設計文書 (項目 2) の「テスト方針」にある `E2E 対象動線:` 行が指定する動線)。無ければ `high`
@@ -204,7 +204,7 @@ severity は、その指摘を誰がいつ直すかを表す。次の 4 値の�
 
 - **走査の打ち切り**: 同じ形の箇所の走査は high 候補 → medium 候補の順に行う。同じ形の箇所の要素が 20 個を超える場合は、判定した要素と**残りが未走査であること**を `evidence` に明記し、残りを `coverage.unscanned` に書いて打ち切ってよい (「全部見た」と書けないものを書かないことが目的で、走査そのものを完遂することではない)
 - **検出コマンドの対照**: 自分で組んだ検出 rg・比較コマンドは `<HARNESS_ROOT>/guidelines/core/verification.md` の陽性・陰性対照を取ってから証跡に使う
-- **severity を呼び出し側の都合で調整しない**: 「severity と報告の基準」だけで決める。どの severity をどう処理するかは呼び出し側が決める。dev-impl は high と medium を直させ、high が無くなるまで確認レビューを回す。`decision` があれば駐車し、`preexisting` は PR ごとに 1 件の issue にまとめる。dev-impl-quick・workflow-review・単発起動は、high と medium をメインループで直し、`decision` をユーザーに聞き、`preexisting` をユーザーに伝える
+- **severity を呼び出し側の都合で調整しない**: 「severity と報告の基準」だけで決める。どの severity をどう処理するかは呼び出し側が決める。dev-feat-impl は high と medium を直させ、high が無くなるまで確認レビューを回す。`decision` があれば駐車し、`preexisting` は PR ごとに 1 件の issue にまとめる。dev-impl-quick・workflow-review・単発起動は、high と medium をメインループで直し、`decision` をユーザーに聞き、`preexisting` をユーザーに伝える
 
 ## 出力
 

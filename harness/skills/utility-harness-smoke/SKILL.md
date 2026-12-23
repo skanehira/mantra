@@ -1,7 +1,7 @@
 ---
 name: utility-harness-smoke
 description: >-
-  ハーネスの動作確認用の最小のスキル。各ランタイム (Claude Code・Codex・OpenCode・dsh) で、
+  ハーネスの動作確認用の最小のスキル。各ランタイム (Claude Code・Codex) で、
   スキルの実行とサブエージェントの呼び出しが動くかを確かめるときだけ使う。 「ハーネスのスモークテスト」「utility-harness-smoke
   を実行して」などで起動する。
 ---

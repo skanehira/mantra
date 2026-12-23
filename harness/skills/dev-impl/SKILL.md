@@ -40,10 +40,10 @@ sh <HARNESS_ROOT>/skills/dev-impl/scripts/next-issues.sh collect "$SCRATCH/issue
 `start` の行の issue ごとに、次の順で進める。
 
 1. 依存先がすべて close され、着手できることを確かめる。着手できなければ `wait` として後で見直す。
-2. `create_conversation` で実装の会話を作る。題名は issue の題名に `実装 · ` を付けたもの、指示は次の形にする。
+2. `create_conversation` で実装の会話を作る。題名は issue の題名に `実装 · ` を付けたもの、指示は次の形にする。先頭はハーネスのプラグインの名前を付けたスラッシュコマンド `/harness:dev-feat-impl` にする。
 
 ```text
-issue #<N> を dev-feat-impl の手順で実装してください。
+/harness:dev-feat-impl issue #<N> を実装してください。
 issue の本文と参照している設計書を読み、issue が無ければ実装せずに終わってください。
 ```
 

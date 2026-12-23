@@ -7,7 +7,7 @@ description: >-
   「設計フェーズを開始」「要件を整理したい」「計画を立てたい」「ユーザーストーリーを書きたい」
   「技術的に実現できるか確認したい」「機能設計を書きたい」「issue に落としたい」などで起動。 docs/design/
   の状態から途中再開・特定フェーズの部分実行も可能。 `cli` / `webapp` のプロダクトモード指定で CLI ツール開発時は UI
-  スケッチ等を軽量化できる。 issue 作成後、/dev-impl がそれを依存順に実装する (前提を満たせば着手できる issue を最大 3 並列)。
+  スケッチ等を軽量化できる。 issue 作成後、/dev-impl が issue ごとに実装の会話を作って管理する。
 argument-hint: '[cli|webapp] [タスク説明]'
 ---
 # dev-spec — 設計ループ
@@ -47,7 +47,7 @@ argument-hint: '[cli|webapp] [タスク説明]'
 sed -nE 's/.*<!-- product-mode: (cli|webapp) -->.*/\1/p' docs/design/DESIGN.md | head -1
 ```
 
-dev-impl が起動する implementer (`dev-impl-implementer`) は、このスタンプで UI の実機検証 (Playwright E2E) の要否を切り替える。レビュワー (`review-impl`) は、このスタンプで E2E の有無と中身を確かめるかを切り替える。
+dev-feat-impl が起動する implementer (`dev-impl-implementer`) は、このスタンプで UI の実機検証 (Playwright E2E) の要否を切り替える。レビュワー (`review-impl`) は、このスタンプで E2E の有無と中身を確かめるかを切り替える。
 
 **クイックモードとの合成規則**: 各フェーズの有効・無効は「クイックモード列を適用 → cli モード列を適用」の順で決める。どちらか一方でも「スキップ」ならスキップする。フェーズ 4・5 の条件は「フェーズ 0.4 (不確実性の確認) の結果 (あり/なし)」。
 
@@ -169,13 +169,13 @@ docs/design/ 配下の既存成果物 (USER_STORIES.md / UI_SKETCH.html / USECAS
 
 docs が完成した時点で、書き手と別コンテキストの subagent に全文を突合させる。書き手自身は「定義したつもり」バイアスで漏れ・矛盾を検出できないため。**issue 生成の前に行う** — 設計の穴は issue 化してから見つかるほど手戻りが大きい。
 
-**開始前に、dev-impl の開始ガードと同じコマンドで `blocker=true` のマーカーが残っていないことを確かめる**:
+**開始前に、`blocker=true` のマーカーが残っていないことを確かめる**:
 
 ```bash
 rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>/dev/null
 ```
 
-判定は終了コードではなく出力の行数で行う (渡したパスが無いと rg は終了コード 2 を返すが、`2>/dev/null` で警告を捨てているので、無いファイルは 0 件として読める)。1 件以上ヒットしたら、その id が FEASIBILITY.md の POC_STATUS で解決済み (`verified` / `fallback_adopted` / `scope_reduced`) なら結果を設計へ反映してマーカーを除去し、未解決ならフェーズ 5 (PoC 検証) へ戻る。0 件になってから検査 subagent を起動する (残したまま issue にすると、dev-impl が開始ガードで止まって設計ループへ差し戻される)。
+判定は終了コードではなく出力の行数で行う。渡したパスが無いと rg は終了コード 2 を返すが、`2>/dev/null` で警告を捨てているので、無いファイルは 0 件として読める。1 件以上ヒットしたら、その id が FEASIBILITY.md の POC_STATUS で解決済み (`verified` / `fallback_adopted` / `scope_reduced`) なら結果を設計へ反映してマーカーを除去する。未解決ならフェーズ 5 (PoC 検証) へ戻る。0 件になってから検査 subagent を起動する。残したまま issue にすると、未検証の技術前提のまま実装の会話が始まる。
 
 あわせて `sh <HARNESS_ROOT>/skills/dev-spec/scripts/overview-check.sh docs/design` を実行し、何も出力しなくなるまで直す。部分実行と更新モードでは、変えた機能設計書のうち「何を作るか」が新しい形のものを引数に渡し、この実行で変えたファイルの指摘だけを直す (旧い形の節は、概要の移行を頼まれたときだけ書き直す)。
 
@@ -222,7 +222,7 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/dep-depth.sh [--serial] <scratchpad>
 
 `references/issue-template.md` の「issue 作成手順」に従う。要点:
 
-1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする。コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う。設計書は手元の既定ブランチ (main) にコミットする。PR は作らず、push もしない。実装の会話は同じ worktree とブランチを引き継ぐため、設計書のコミットがそのまま読める
+1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする。コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う。設計書を会話のブランチにコミットする。worktree で作業していないときは手元の既定ブランチ (main) にコミットする。PR は作らず、push もしない。実装の会話は同じ worktree とブランチを引き継ぐため、設計書のコミットがそのまま読める
 
 2. **作成前に人間の同意を取る** (GitHub への書き込みなので):
 
@@ -249,9 +249,9 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/create-issues.sh <scratchpad>
 ✓ issue を作成しました:
 <create-issues.sh の最終報告をそのまま貼る>
 
-GitHub で issue をざっと確認し、設計書を手元の既定ブランチ (main) にコミットしてください。問題がなければ実装の会話を始めます:
+GitHub で issue をざっと確認し、設計書を会話のブランチ (worktree でなければ手元の既定ブランチ (main)) にコミットしてください。問題がなければ実装の会話を始めます:
 
-A (推奨): 新しい会話で実装 — complete_design で新しい dev-feat-impl の会話を作り、そこで実装する
+A (推奨): 新しい会話で実装 — complete_design で新しい dev-impl の会話を作り、そこで実装する
    (設計の対話履歴を持ち込まず、クリーンなコンテキストで実装ループが回る)
 B: このセッションで続行 — このセッションのまま、あなたが dev-impl スキルを起動する
 

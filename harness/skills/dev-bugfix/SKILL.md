@@ -71,7 +71,7 @@ DIAGNOSIS="$SCRATCH/diagnosis.md"
 - ブランチ名は、issue 番号から始めたときは `fix/issue-<N>`、症状の文から始めたときは `fix/<症状を表す短い英小文字の kebab-case>` にする。英小文字の名前を作りにくいときは `fix/bugfix-<時刻>` にする。既に存在すれば末尾に `-<時刻>` を付ける
 - `BASE_SHA` は修正前の基準 commit で、レビューの `base_sha` に渡す
 - Claude Code の Bash ではシェルの変数が呼び出しをまたいで残らない場合がある。`REPO_SLUG`・`DEFAULT`・`CLONE`・`WT`・`BASE_SHA`・`SCRATCH`・`DIAGNOSIS` の値を控え、以降のコマンドではその値に置き換えて書く。`git -C "$WT"` か `cd "$WT" && ...` の形で実行し、Read・Edit・Write も `$WT` の下の絶対パスを使う
-- worktree のセットアップ (`.worktreeinclude` の複製と依存のインストール) は、`<HARNESS_ROOT>/skills/dev-impl/SKILL.md`「2.0 worktree と並列実行」と「作業場所を決める」に従う。セットアップ後にプロジェクトのテストを 1 回流し、環境の原因で動かなければ診断に入らずに止まって報告する
+- worktree のセットアップは、`docs/design/DESIGN.md`「開発・検証コマンド」の worktree セットアップ手順に従う。無ければ `.worktreeinclude` に列挙された gitignored なファイルを複製し、lock ファイルから依存を入れる。セットアップ後にプロジェクトのテストを 1 回流し、環境の原因で動かなければ診断に入らずに止まって報告する
 - 診断サマリ `$DIAGNOSIS`、レビュー JSON、PR 本文の下書きは `$SCRATCH` に置く。**リポジトリに分析書を置かない。** `$DIAGNOSIS` は最終的に PR 本文と issue へのコメントに載せる 5 つの見出し (`症状` / `根本原因` / `設計との突き合わせ` / `影響と範囲` / `再発防止`) を同じ見出しで持つ
 - 終わった後: merge が済んだら worktree とローカルブランチを消し、`$SCRATCH` も消す。worktree は `git -C "$CLONE" worktree remove "$WT"`、ブランチは `git -C "$CLONE" branch -D "<ブランチ名>"` で消す。`$SCRATCH` は PR と issue へのコメントが済んだ後に消す (`rm -rf <SCRATCH の値>` の形で、変数ではなく控えたパスを書く)。撮り直しで残した前の `evidence-<k>` も、使わなくなった時点で消す (merge まで残っていれば `$SCRATCH` と一緒に消える)。merge の前に止まったとき (承認待ち・CI の失敗・merge の失敗など) は、worktree も `$SCRATCH` も消さず、パスを報告する
 
@@ -307,7 +307,7 @@ UI に触れる修正では、`$SCRATCH/evidence-<k>/screens/` のスクリー�
 
 #### CI ゲートと merge
 
-PR を作ったら、CI があれば pass を待ってから merge する。CI の有無の判定、待ち方、上限 (60 分)、`--match-head-commit` での merge は、`<HARNESS_ROOT>/skills/dev-impl/SKILL.md`「2.4 コミット・検証・PR・merge」に従う。詳しい規則はその節の「スクリプトが守っている規則」にある。merge の成否は、PR の状態が `MERGED` かどうかで判定する。issue の close とラベルの処理は行わない。issue 番号から始めたときは、PR の `Closes #<N>` が merge で issue を close する。
+PR を作ったら、CI があれば pass を待ってから merge する。workflow のファイルがあれば checks の登録を 10 秒おきに最大 12 回待ち、checks が 0 件なら CI なしとする。checks があれば 30 秒おきに引き直し、fail か cancel が出たら止め、全件が pass か skipping になるまで上限 60 分待つ。merge は `gh pr merge <PR> --squash --match-head-commit <手元の HEAD>` で行い、PR の状態が `MERGED` かどうかで判定する。issue の close とラベルの処理は行わない。issue 番号から始めたときは、PR の `Closes #<N>` が merge で issue を close する。
 
 CI が失敗したとき、上限を過ぎても終わらないとき、merge できないときは、merge せずに止まり、PR の URL と CI か merge の状態を報告する。merge が済んだら、「作業場所を用意する」の「終わった後」に従って worktree・ローカルブランチ・`$SCRATCH` を消す。
 
