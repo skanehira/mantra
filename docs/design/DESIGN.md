@@ -514,6 +514,8 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | DELETE | `/api/projects/:id` | プロジェクトを解除する | `features/project-settings.md` |
 | GET | `/api/usage` | 利用量 | `features/project-settings.md` |
 | GET | `/api/usage/windows` | ステータス行に出す利用枠の最後の値 | `features/status-line.md` |
+| GET | `/api/shell/commands` | コマンド行の `:!` の補完のための、PATH にある実行ファイルの名前の一覧 | `features/command-line-shell.md` |
+| GET | `/api/shell/directory` | コマンド行の `:!` の補完のための、実行先のディレクトリからの名前の一覧 | `features/command-line-shell.md` |
 | GET | `/api/ime/dictionary` | 入力欄の日本語入力の辞書 (Mac の anthy-unicode の辞書のファイル) | `features/prompt-ime.md` |
 | GET | `/api/ime/learning` | 入力欄の日本語入力の学習 | `features/prompt-ime.md` |
 | PUT | `/api/ime/learning` | 入力欄の日本語入力の学習を保存する | `features/prompt-ime.md` |
@@ -539,13 +541,14 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
-WebSocket の接続先は次の 3 つとする。
+WebSocket の接続先は次の 4 つとする。
 
 | パス | 概要 | 機能設計書 |
 | --- | --- | --- |
 | `/ws` | サーバーから画面への配信 (会話のイベント、一覧の変化、通知)。形は「横断規約 > 配信」 | 横断規約 |
 | `/ws/prompt-shell` | 入力欄で開く一時端末の起動と入出力 | `features/prompt-shell.md` |
 | `/ws/terminals/:id` | ターミナルの入出力 | `features/worktree-terminal.md` |
+| `/ws/command-shell` | コマンド行の `:!` で実行するコマンドの出力 | `features/command-line-shell.md` |
 
 AI に渡すアプリのツールは、API とは別に `features/conversation.md`「AI に渡すツール」に書く。工程と PR を知らせるツールは `features/conversation-stage.md` が正本である。
 
@@ -609,7 +612,7 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 - `/ws` にも HTTP と同じ接続範囲とホスト名の検証を適用する。ブラウザーからの変更要求と WebSocket は、Origin があるときに接続先と一致することを確かめる。画面は、見ている対象 (一覧、会話) を購読として送り、サーバーはその対象の変化だけを配信する。死活確認の `app` の `ping` は購読によらず全接続へ送る (`features/runtime.md`「配信」)
 - 配信の 1 件は `{ "topic": "<対象>", "seq": <通し番号>, "type": "<種類>", "payload": { ... } }` とする。画面は、受け取った `seq` を覚え、つなぎ直したときに続きから受け取る
 - 配信が途切れたあいだの分は、つなぎ直したときに API で読み直す。配信だけを頼りに画面の状態を作らない
-- 指示の送信や停止には HTTP API を使う。通常のターミナルと入力欄の一時端末では、キー入力と出力を専用の WebSocket でやりとりする
+- 指示の送信や停止には HTTP API を使う。通常のターミナルと入力欄の一時端末では、キー入力と出力を専用の WebSocket でやりとりする。コマンド行の `:!` で実行するコマンドも、専用の WebSocket で出力を受け取る
 
 ### 既存のスキルと GitHub
 

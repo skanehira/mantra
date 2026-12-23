@@ -37,6 +37,8 @@
 <style>
 :root { --ground:#f4f5f7; --surface:#ffffff; --raised:#eceef2; --line:#e1e4ea; --cursor-line:#e4e8fa; --cursor-line-band:#d8ddf5; --ink:#1a1d24; --muted:#646c7c; --sel:#dde1ff; --accent:#4753d6; --done:#1c8650; --doing:#946200; --wait:#b8264c; --add:#e0f4e7; --del:#fde4e9; color-scheme:light; }
 body { background:var(--ground); color:var(--ink); font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif; -webkit-font-smoothing:antialiased; word-break:auto-phrase; }
+.cmd-input { caret-color:var(--accent); }
+.cmd-input::selection { background:var(--sel); }
 .md-part-list { list-style:none; margin:0; padding:0; }
 .md-part-list > li { position:relative; padding-left:2em; }
 .md-part-list > li + li { margin-top:0.25em; }
@@ -1684,6 +1686,28 @@ const cmdStatusCands = (c) => {
   const q = m[1].toLowerCase();
   const hit = STATUS_CANDS.filter((x) => x.text.toLowerCase().includes(q));
   return [...hit.filter((x) => x.text.toLowerCase().startsWith(q)), ...hit.filter((x) => !x.text.toLowerCase().startsWith(q))];
+};
+/* コマンド行の :! の候補の見本。コマンド名と、実行先 (src/) のファイルの 2 通りを表す */
+const SHELL_COMMANDS = ["git", "gitui", "grep", "rg", "vp", "node"];
+const SHELL_FILES = [{ name: "booking.ts", directory: false }, { name: "order", directory: true }, { name: "stock", directory: true }];
+const cmdShellCands = (c) => {
+  if (!c.startsWith("!")) return [];
+  const rest = c.slice(1).replace(/^[ \t]+/, "");
+  if (!rest) return [];
+  const m = /^([^\s]*)\s(.*)$/.exec(rest);
+  if (!m) {
+    const q = rest.toLowerCase();
+    if (!q) return [];
+    return SHELL_COMMANDS.filter((n) => n.toLowerCase().startsWith(q)).map((n) => ({ text: n, main: n, desc: "", cont: false }));
+  }
+  const word = m[2].split(/\s/).at(-1) ?? "";
+  if (word.startsWith("-") || word.includes("=") || /["'`$]/.test(word)) return [];
+  const cut = word.lastIndexOf("/") + 1;
+  const dir = word.slice(0, cut), prefix = word.slice(cut).toLowerCase();
+  return SHELL_FILES.filter((e) => e.name.toLowerCase().startsWith(prefix) && (!e.name.startsWith(".") || prefix.startsWith("."))).map((e) => {
+    const insert = dir + e.name + (e.directory ? "/" : "");
+    return { text: insert, main: insert, desc: "", cont: e.directory };
+  });
 };
 const CMD_STATE = {
   実行中: ["doing", "M8 2a6 6 0 1 1-6 6"], 反応なし: ["wait", "M8 3v5m0 3v.5"],
@@ -4506,6 +4530,8 @@ function PC() {
   const [confirm, setConfirm] = useState(() => once("pc.confirm"));
   /* 画像のモーダル。k は出している画像の位置 (1 から)、n は並びの数 */
   const [viewer, setViewer] = useState(() => once("pc.viewer"));
+  /* コマンド行の :! の結果の画面 (command-line-shell.md)。state は running / done / error */
+  const [shellResult, setShellResult] = useState(() => once("pc.shellResult"));
   /* 会話を始めるモーダル (conversation.md「会話を始めるモーダル」)。text は欄の文字、focus は欄 (field) かボタン (btn)、btn はカーソルのボタン、sel は選んでいる候補 */
   const [starter, setStarter] = useState(() => once("pc.starter"));
   const [resumePicker, setResumePicker] = useState(() => once("pc.resumePicker"));
@@ -5577,21 +5603,58 @@ function PC() {
           </div>
         </div>
       )}
+      {/* コマンド行の :! の結果の画面 (command-line-shell.md「結果の画面」)。Vim の :! と同じく画面に重ねて出し、Enter で戻る */}
+      {shellResult && (
+        <div role="dialog" aria-modal="true" aria-label="コマンドの実行結果" onMouseDown={(e) => { if (e.target === e.currentTarget) setShellResult(null); }} className="absolute inset-x-0 top-0 bottom-7 z-20 flex items-center justify-center" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
+          <section data-sketch-change="cmdline:結果の画面" className={`flex flex-col overflow-hidden rounded-lg border border-line border-l-2 bg-surface shadow-float ${shellResult.state === "running" ? "border-l-doing" : shellResult.state === "error" || shellResult.signal || shellResult.code ? "border-l-wait" : "border-l-done"}`} style={{ width: "min(72rem, calc(100% - 2rem))", maxHeight: "calc(100% - 2rem)" }}>
+            <header className="shrink-0 border-b border-line px-3 pt-2 pb-1.5">
+              <div className="flex items-baseline gap-3">
+                <span className="min-w-0 truncate font-mono text-[13px] font-bold text-ink">!{shellResult.command}</span>
+                <span className="ml-auto shrink-0 text-[13px] font-bold">
+                  {shellResult.state === "running" ? <span className="text-doing">実行中</span> : shellResult.state === "error" ? <span className="text-wait">失敗</span> : shellResult.signal ? <span className="text-wait">シグナル {shellResult.signal}</span> : shellResult.code ? <span className="text-wait">終了コード {shellResult.code}</span> : null}
+                </span>
+              </div>
+              {shellResult.cwd ? <div className="mt-0.5 break-all font-mono text-[12px] text-muted">{shellResult.shell}　{shellResult.cwd}</div> : null}
+            </header>
+            <div role="region" aria-label="出力" className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-[14px] leading-6">
+              {shellResult.state === "error" ? <span className="text-wait">{shellResult.error}</span> : shellResult.output.trim() ? shellResult.output : shellResult.state === "done" ? <span className="text-[13px] text-muted">出力がありません</span> : null}
+            </div>
+            <footer className="shrink-0 border-t border-line px-3 py-1.5 text-[12px] text-muted">
+              <Hint items={shellResult.state === "running" ? [["Ctrl+C", "止める"], ["Esc", "やめる"]] : shellResult.state === "error" ? [["Enter", "閉じる"]] : [["Enter", "続ける"], ["Esc", "閉じる"]]} />
+            </footer>
+          </section>
+        </div>
+      )}
       {/* メッセージ行。確認・コマンド行・メッセージのどれか 1 つを出し、出すものが無いときは場所を取らない (notices.md「メッセージ行」) */}
-      {(confirm || mode === "COMMAND" || msg) && <div data-sketch-change="0:メッセージ行" className="h-7 shrink-0 border-t border-line bg-ground flex items-center gap-3 px-3 text-[13px] whitespace-nowrap">
+      {(confirm || mode === "COMMAND" || msg) && <div data-sketch-change="0:メッセージ行" className={`${mode === "COMMAND" ? "min-h-10 py-2 px-3 text-[15px] leading-6" : "h-7 px-3 text-[13px]"} shrink-0 border-t border-line bg-ground flex items-center gap-3 whitespace-nowrap`}>
         {confirm ? <span className="flex-1 min-w-0 truncate font-bold" role="alertdialog" aria-label="確認">{confirm.t}<span className="font-mono font-normal ml-3">(y / n)</span></span>
           : mode === "COMMAND" ? (() => {
-              const cands = cmdClosed ? [] : cmdStatusCands(cmd);
+              const shellMode = cmd.startsWith("!");
+              const cands = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
               const sel = Math.min(cmdSel, Math.max(0, cands.length - 1));
-              const pick = (i) => { const c = cands[i]; if (!c) return; setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); };
-              return <span className="relative flex-1 min-w-0 flex items-center font-mono">:<input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="flex-1 outline-none px-1 bg-transparent border-0"
-                  onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : cmdStatusCands(cmd);
+              const replaceShellWord = (c, insert, cont) => {
+                const rest = c.slice(1).replace(/^[ \t]+/, "");
+                const m = /^([^\s]*)\s(.*)$/.exec(rest);
+                if (!m) return "!" + insert + (cont ? "" : " ");
+                const parts = m[2].split(/\s/);
+                const before = parts.slice(0, -1).join(" ");
+                return "!" + m[1] + " " + (before ? before + " " : "") + insert + (cont ? "" : " ");
+              };
+              const pick = (i) => { const c = cands[i]; if (!c) return; if (shellMode) { setCmd(replaceShellWord(cmd, c.text, c.cont)); setCmdSel(0); setCmdClosed(!c.cont); } else { setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); } };
+              const runShell = () => {
+                const text = cmd.slice(1).trim();
+                if (!text) { showMessage("実行するコマンドを入れてください", "error"); return; }
+                setShellResult({ command: text, shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean", error: "" });
+                setMode("NORMAL");
+              };
+              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span aria-hidden="true" className="pr-1">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 outline-none min-w-0 bg-transparent border-0"
+                  onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
                     if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
                     if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
                     if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
-                    if (e.key === "Tab" && list.length) { e.preventDefault(); const c = list[Math.min(cmdSel, list.length - 1)]; setCmd(`status ${c.text}`); setCmdClosed(true); return; }
-                    if (e.key === "Enter") { e.preventDefault(); setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); } }} />{cands.length === 0 && <span className="text-[12px] font-sans"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
-                {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change="status-pending:ステータスの候補" hint={[["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
+                    if (e.key === "Tab" && list.length) { e.preventDefault(); pick(Math.min(cmdSel, list.length - 1)); return; }
+                    if (e.key === "Enter") { e.preventDefault(); if (list.length) { if (shellMode) { pick(Math.min(cmdSel, list.length - 1)); return; } setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); return; } setMode("NORMAL"); if (shellMode) runShell(); else runCmd(cmd); } }} />{cands.length === 0 && <span className="text-[12px] font-sans shrink-0"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
+                {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change={shellMode ? "cmdline:シェルコマンドの候補" : "status-pending:ステータスの候補"} hint={shellMode ? [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab / Enter", "入れる"], ["Esc", "閉じる"]] : [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
               </span>;
             })()
           : msg ? <span role={msg.kind === "error" ? "alert" : "status"} className={`flex-1 min-w-0 truncate ${msg.kind === "error" ? "text-wait" : "text-ink"}`}>{msg.kind === "error" ? "! " : ""}{msg.t}</span>
@@ -6438,6 +6501,7 @@ function Phone() {
  * ------------------------------------------------------------------ */
 const SCREENS = [
   ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
+  ["PC", "コマンド行のシェルコマンド", "コマンド行の見た目は pc-conv--status-complete。:! のコマンド名の候補は pc-conv--cmdline-shell-command、ファイルの候補は pc-conv--cmdline-shell-path、結果は pc-conv--cmdline-shell-result、実行中は pc-conv--cmdline-shell-result-running、失敗は pc-conv--cmdline-shell-result-error。", "US-101, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・マージ承認・PR・ペンディング・完了の 8 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
   ["PC", "プロジェクト", "一覧と同じ 8 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
@@ -6500,6 +6564,7 @@ const INTERACTIONS = [
   ["Space", "続けて押せるキーの候補を出す", "ステータス行の上に、キーと動作の一覧が出る"],
   ["Space / と Space f", "コマンド行に rg / find を出す", "語を入れて Enter で検索する"],
   [":h", "ヘルプを開く", "今の割り当てでのキーとコマンドを表示する"],
+  [":! <コマンド>", "シェルコマンドを補完して実行する", "コマンド名とファイル名が候補のウィンドウに並び、Tab / Enter で入れる。ウィンドウを閉じてから Enter で実行し、結果の画面に出力が出る。Enter で元の画面に戻る"],
   ["改善案の画面で「反映する」", "操作の欄に「はい (y)」「いいえ (n)」の確認を出す", "「はい (y)」か y で直す先の既定ブランチへ commit・push する。スマホは確認なしですぐ実行する"],
   ["改善案の画面で「コメントする」/「却下する」", "コメント / 理由を書く入力欄を開く", "Normal で Enter を押すと送る。どちらも空では送れない。Esc で閉じると書いた文は捨てる"],
 ];
@@ -6736,6 +6801,11 @@ const SKETCH_VIEWS = {
   "pc-conv--input": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-conv--status-complete": pc(CONV_V, null, { once: { "pc.cmd": "status " } }),
   "pc-conv--status-filter": pc(CONV_V, null, { once: { "pc.cmd": "status de" } }),
+  "pc-conv--cmdline-shell-command": pc(CONV_V, null, { once: { "pc.cmd": "!gi" } }),
+  "pc-conv--cmdline-shell-path": pc(CONV_V, null, { once: { "pc.cmd": "!cat src/" } }),
+  "pc-conv--cmdline-shell-result": pc(CONV_V, null, { once: { "pc.shellResult": { command: "git status", shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   src/order/confirm.ts\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")", error: "" } } }),
+  "pc-conv--cmdline-shell-result-running": pc(CONV_V, null, { once: { "pc.shellResult": { command: "vp test", shell: "zsh", cwd: "~/src/shop-api", state: "running", code: null, output: " RUN  v3.2.4 /Users/dev/src/shop-api\n\n ✓ src/order/confirm.test.ts (4 tests) 12ms\n", error: "" } } }),
+  "pc-conv--cmdline-shell-result-error": pc(CONV_V, null, { once: { "pc.shellResult": { command: "vp test", shell: "zsh", cwd: "", state: "error", code: null, output: "", error: "シェルを開けませんでした。設定を確かめてください" } } }),
   /* 入力欄の入力モードの札 (prompt-ime.md「入力モードの札」)。あ・A・直の 3 つの状態 */
   "pc-conv--input-ime": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "on" } } }),
   "pc-conv--input-ime-ascii": pc(CONV_V, null, { once: { "pc.input": { uid: 1, kind: "プロンプト", text: "在庫が足りないときの応答を直して。", ime: "ascii" } } }),
