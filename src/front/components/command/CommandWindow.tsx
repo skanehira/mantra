@@ -93,12 +93,11 @@ export function CommandWindow({
     };
   }, [loaded, taskId, status, schedule]);
   const tick = useTicks(schedule, 30_000, Boolean(command));
-  const currentNow = now();
   const lines = useMemo((): LineInfo[] => {
     if (!snapshot.data) return [{ kind: "skeleton", text: "読み込み中" }];
     if (!command) return [{ kind: "note", text: "このコマンドの記録が見つかりません。" }];
-    return commandWindowLines(command, { now: currentNow, output });
-  }, [snapshot.data, command, currentNow, output, tick]);
+    return commandWindowLines(command, { now: now(), output });
+  }, [snapshot.data, command, now, output, tick]);
   const previous = useRef(lines);
   useEffect(() => {
     const target = handle.current;
