@@ -190,3 +190,63 @@ test("会話の画面で :new terminal を実行すると上下に分かれ、�
   await expect(page.locator('div[aria-label="指示"]').filter({ hasText: title })).toBeVisible();
   await capture(page, "ターミナルの出力を引用した指示の入力欄 (送り先は元の会話)");
 });
+
+test("会話の画面で :new を実行して新しい分割ウィンドウの会話を始め、2 つの会話で同時に AI が返事を返すと、元の会話の分割ウィンドウにも返事が最後まで表示される", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  let created: string | undefined;
+  try {
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    await page.keyboard.press("i");
+    const promptA = page.getByRole("textbox", { name: "指示", exact: true });
+    await expect(promptA).toBeFocused();
+    await page.keyboard.type("並行の返事 A");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Enter");
+    await expect(promptA).toHaveCount(0);
+    const splits = page.locator("[data-split-window]");
+    await expect(splits.nth(0).getByText("返事1", { exact: true })).toBeVisible();
+    await capture(page, "元の会話で AI が返事を返している状態");
+
+    await page.keyboard.press(":");
+    await page.keyboard.type("new");
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "会話を始める" });
+    await expect(dialog).toBeVisible();
+    const response = page.waitForResponse(
+      (value) =>
+        new URL(value.url()).pathname === "/api/conversations" &&
+        value.request().method() === "POST",
+    );
+    await page.keyboard.press("l");
+    await page.keyboard.press("Enter");
+    const body = (await (await response).json()) as { conversation: { id: string } };
+    created = body.conversation.id;
+    await expect(dialog).toHaveCount(0);
+    await expect(splits).toHaveCount(2);
+    const promptB = page.getByRole("textbox", { name: "指示", exact: true });
+    await expect(promptB).toBeFocused();
+    await capture(page, "上下に分割して新しい会話の入力欄にフォーカスがある状態");
+
+    await page.keyboard.type("並行の返事 B");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Enter");
+    for (const pane of [splits.nth(0), splits.nth(1)]) {
+      await expect(pane.getByText("返事20", { exact: true })).toBeVisible({ timeout: 20000 });
+    }
+    await capture(page, "2 つの分割ウィンドウの両方に AI の返事が最後まで表示された状態");
+    expect(errors).toEqual([]);
+  } finally {
+    if (created)
+      withDatabase((db) => {
+        db.prepare("DELETE FROM conversations WHERE id=?").run(created);
+      });
+  }
+});

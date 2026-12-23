@@ -764,7 +764,7 @@ it("詳細でカーソルが末尾にあるとき、上へ移した位置が描�
   });
   await openDetail(controller, 1);
   const detail = await screen.findByRole("region", {
-    name: "コマンド: vp run test -- --watch",
+    name: "コマンド: テストの監視",
   });
   await waitFor(() => expect(text(lineView(detail))).toContain("まだ出力はありません。"));
   const last = text(lineView(detail)).length - 1;
