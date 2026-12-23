@@ -276,6 +276,7 @@ input, textarea, select { color:var(--ink); }
   .km .km-tools small { margin-left:0; margin-right:auto; }
 }
 /* PC 設定。タブとフォーム */
+@media (max-width: 28rem) { .conv-key-hint { display:none; } }
 .pref { display:flex; flex:1; min-height:0; flex-direction:column; font-size:14px; font-weight:500; line-height:1.55; color:var(--ink); }
 .pref button, .pref input { font:inherit; }
 .pref button { cursor:pointer; }
@@ -3344,12 +3345,13 @@ function ConversationTitleDemo({ title, titleDemo }) {
   </form>;
 }
 
-function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
+function ConversationSettingsDemo({ current, onSave, blocked, preferred, menu = null, focus = null }) {
   const [initial, initialApi="デフォルト", initialModel=""] = current.split(" · ");
   const preview = preferred==="選択可";
   const [agent, setAgent] = useState(preferred==="Codex" ? preferred : initial);
   const [api, setApi] = useState(preview ? "Ollama Cloud" : initialApi);
   const [model, setModel] = useState(preview ? CLOUD_DEFAULT : initialModel);
+  const [open, setOpen] = useState(menu);
   const claude = agent==="Claude Code", cloud = api==="Ollama Cloud", fw = api==="Fireworks";
   const changedAgent = agent!==initial;
   const changedProvider = !changedAgent && claude && api!==initialApi;
@@ -3357,32 +3359,50 @@ function ConversationSettingsDemo({ current, onSave, blocked, preferred }) {
   const selected = claude ? [agent, api, model].join(" · ") : "Codex";
   const effective = model || (cloud ? CLOUD_DEFAULT : fw ? FW_DEFAULT : "opus");
   const label = "block mb-1 text-[13px] font-bold";
-  const field = "w-full h-11 px-3 rounded-lg border border-line bg-ground text-[14px] disabled:opacity-60";
   const value = "min-h-11 py-2 text-[14px]";
+  const ring = "outline outline-2 outline-accent outline-offset-2";
   const changeProvider = (next) => {
     setApi(next);
     setModel(next===initialApi ? initialModel : next==="Ollama Cloud" ? CLOUD_DEFAULT : next==="Fireworks" ? FW_DEFAULT : "");
   };
+  const choice = (id, text, current, options, onChange, disabled) => (
+    <div className="relative">
+      <button type="button" id={id} aria-label={text} aria-expanded={open===id} disabled={disabled}
+        onClick={() => setOpen(open===id ? null : id)}
+        className={`h-11 w-full rounded-lg border border-line bg-ground px-3 text-left text-[14px] flex items-center justify-between disabled:opacity-60 ${focus===id ? ring : ""}`}>
+        <span className="min-w-0 truncate">{options.find(o=>o.value===current)?.label ?? current}</span>
+        <span aria-hidden="true" className="ml-2 shrink-0 text-muted">⌄</span>
+      </button>
+      {open===id && <div role="menu" aria-label={text + "の選択肢"} className="absolute z-10 mt-1 max-h-[min(38vh,190px)] w-full overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-lg">
+        {options.map(o => <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value===current} disabled={o.disabled}
+          onClick={() => { setOpen(null); onChange?.(o.value); }}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-[14px] disabled:opacity-50 ${focus===id+":"+o.value ? "bg-[#edf0ff]" : ""} ${o.value===current ? "font-bold text-accent" : ""}`}>
+          <span aria-hidden="true" className="w-4 shrink-0 text-center">{o.value===current ? "✓" : ""}</span><span className="min-w-0">{o.label}</span>
+        </button>)}
+      </div>}
+    </div>
+  );
+  const modelOptions = [
+    { value: "", label: cloud ? "接続先の既定 ("+CLOUD_DEFAULT+")" : fw ? "接続先の既定 ("+FW_DEFAULT+")" : "プロジェクトに従う (opus)" },
+    ...(cloud ? CLOUD_MODELS : fw ? [FW_DEFAULT] : ["opus","sonnet","haiku"]).map(id=>({ value: id, label: id===CLOUD_DEFAULT||id===FW_DEFAULT?id+" (既定)":id })),
+  ];
   return <form data-sketch-change="ollama:会話の設定" onSubmit={e=>{e.preventDefault();if(changed&&!blocked)onSave(selected)}} className="mx-auto w-full max-w-[32rem] px-4 py-4 text-sm">
     <h3 className="text-[12px] font-bold text-muted">AI の設定</h3>
     <div className="mt-2 space-y-3">
       <div>
         <label htmlFor="conversation-agent" className={label}>エージェント</label>
         {blocked ? <span id="conversation-agent" className={value}>{initial}</span> :
-          <select id="conversation-agent" aria-label="エージェント" className={field} value={agent} onChange={e=>{setAgent(e.target.value); changeProvider(initialApi)}}><option>Claude Code</option><option>Codex</option></select>}
+          choice("conversation-agent", "エージェント", agent, [{value:"Claude Code",label:"Claude Code"},{value:"Codex",label:"Codex"}], (v)=>{ setAgent(v); changeProvider(initialApi); }, false)}
       </div>
       <div>
         <label htmlFor="conversation-provider" className={label}>API プロバイダー</label>
         {!claude ? <span id="conversation-provider" className={value}>OpenAI</span> : blocked ? <span id="conversation-provider" className={value}>{initialApi}</span> :
-          <select id="conversation-provider" aria-label="API プロバイダー" className={field} value={api} onChange={e=>changeProvider(e.target.value)}><option>デフォルト</option><option>Ollama Cloud</option><option>Fireworks</option></select>}
+          choice("conversation-provider", "API プロバイダー", api, [{value:"デフォルト",label:"デフォルト"},{value:"Ollama Cloud",label:"Ollama Cloud"},{value:"Fireworks",label:"Fireworks"}], changeProvider, false)}
       </div>
       {claude && <div>
         <label htmlFor="conversation-model" className={label}>モデル</label>
         {blocked ? <span id="conversation-model" className={value + " [overflow-wrap:anywhere]"}>{effective}</span> :
-          <select id="conversation-model" aria-label="モデル" className={field} value={model} onChange={e=>setModel(e.target.value)}>
-            <option value="">{cloud ? "接続先の既定 ("+CLOUD_DEFAULT+")" : fw ? "接続先の既定 ("+FW_DEFAULT+")" : "プロジェクトに従う (opus)"}</option>
-            {(cloud ? CLOUD_MODELS : fw ? [FW_DEFAULT] : ["opus","sonnet","haiku"]).map(id=><option key={id} value={id}>{id===CLOUD_DEFAULT||id===FW_DEFAULT?id+" (既定)":id}</option>)}
-          </select>}
+          choice("conversation-model", "モデル", model, modelOptions, setModel, false)}
         {!blocked && model.length>20 && <p className="mt-1 text-[12px] leading-5 text-muted [overflow-wrap:anywhere]">{model}</p>}
       </div>}
     </div>
@@ -5534,9 +5554,9 @@ function PC() {
       )}
       {agentMenu && <div className="absolute inset-0 bottom-7 z-20 bg-ink/60 px-4 pt-[15vh] pb-10 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) setAgentMenu(null); }}>
         <div role="dialog" aria-label="会話の設定" aria-modal="true" onKeyDown={(e) => e.stopPropagation()} className="mx-auto w-full max-w-lg rounded-xl border border-line bg-surface shadow-float outline-none">
-          <div className="flex items-center justify-between border-b border-line px-4 py-2"><h2 className="text-[15px] font-bold">会話の設定</h2><button onClick={() => { setAgentMenu(null); views.current[focus]?.focus(); }} className="px-2 py-1 text-sm text-accent">閉じる</button></div>
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2"><h2 className="text-[15px] font-bold">会話の設定</h2><span className="conv-key-hint flex items-center gap-3 text-[12px] font-normal text-muted">{[["j / k","移動"],["Enter","決める"],["Esc","閉じる"]].map(([k,d]) => <span key={k}><span className="font-mono text-ink">{k}</span> {d}</span>)}</span><button onClick={() => { setAgentMenu(null); views.current[focus]?.focus(); }} className="px-2 py-1 text-sm text-accent">閉じる</button></div>
           <ConversationTitleDemo title={convName(v)} titleDemo={agentMenu.title} />
-          <ConversationSettingsDemo key={currentAgent} current={currentAgent} preferred={agentMenu.preferred}
+          <ConversationSettingsDemo key={currentAgent} current={currentAgent} preferred={agentMenu.preferred} menu={agentMenu.menu} focus={agentMenu.focus}
             blocked={v.s === "issue" ? "この会話ではエージェントを切り替えられません。" : working || (rich && !ansSent) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
             onSave={(value) => { setAgents((old) => ({ ...old, [goKey(v)]: [...agentChanges, value] })); setAgentMenu({}); }} />
         </div>
@@ -5951,6 +5971,8 @@ function Phone() {
   const [phoneAgents, setPhoneAgents] = useState(() => once("phone.agents") || {});
   const [agentPreferred] = useState(() => once("phone.agentPreferred"));
   const [phoneTitleDemo] = useState(() => once("phone.titleDemo"));
+  const [phoneMenu] = useState(() => once("phone.menu"));
+  const [phoneFocus] = useState(() => once("phone.focus"));
   const phoneAgentKey = s.x ? goKey(s.x.go) : "";
   const phoneAgentChanges = phoneAgents[phoneAgentKey] || [];
   const phoneAgent = phoneAgentChanges.at(-1) || initialAgentFor(s.x?.cloud);
@@ -6422,7 +6444,7 @@ function Phone() {
       </PSheet>}
       {sheet === "agent" && <PSheet onClose={closeSheet} title="会話の設定" bare>
         <ConversationTitleDemo title={s.x.title.replace(/^スレッド: /, "")} titleDemo={phoneTitleDemo} />
-        <ConversationSettingsDemo key={phoneAgent} current={phoneAgent} preferred={phoneAgentChanges.length || agentPreferred === phoneAgent ? null : agentPreferred}
+        <ConversationSettingsDemo key={phoneAgent} current={phoneAgent} preferred={phoneAgentChanges.length || agentPreferred === phoneAgent ? null : agentPreferred} menu={phoneMenu} focus={phoneFocus}
           blocked={s.x.go.s === "issue" ? "この会話ではエージェントを切り替えられません。" : ["判断待ち", "作業中"].includes(s.x.sect) ? "AI の作業や回答待ちが終わると切り替えられます。" : queue.length ? "届く前の指示を送るか取り消すと切り替えられます。" : null}
           onSave={(value) => { setPhoneAgents((old) => ({ ...old, [phoneAgentKey]: [...phoneAgentChanges, value] })); }} />
       </PSheet>}
@@ -6712,6 +6734,8 @@ const SKETCH_VIEWS = {
   "pc-conv--provider-select": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {preferred:"選択可"} } }),
   "pc-conv--agent": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { preferred: "Codex" } } }),
   "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {} } }),
+  "pc-conv--settings-focus": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { focus: "conversation-agent" } } }),
+  "pc-conv--settings-choice": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { menu: "conversation-agent", focus: "conversation-agent:Claude Code" } } }),
   "pc-conv--settings-title": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限" } } } }),
   "pc-conv--settings-title-long": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限を 5 回にし、上限に達したら注文を保留にして管理画面に出し、担当者が手で再送できるようにする件の調査と、障害の振り返りの資料づくりと、再発を防ぐ監視とアラートの追加と、手順書の更新" } } } }),
   "pc-conv--settings-title-error": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { title: { draft: "決済 API のリトライ上限", error: "題名を変えられませんでした。" } } } }),
@@ -6914,6 +6938,7 @@ const SKETCH_VIEWS = {
   "phone-chat--provider-select": phone([{ p: "chat", x: LIST[3] }], { once: { "phone.sheet": "agent", "phone.agentPreferred": "選択可" } }),
   "phone-chat--agent": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent", "phone.agentPreferred": "Codex" } }),
   "phone-chat--settings": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent" } }),
+  "phone-chat--settings-choice": phone([{ p: "chat", x: LIST[3] }], { once: { "phone.sheet": "agent", "phone.menu": "conversation-agent" } }),
   "phone-chat--settings-title": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.sheet": "agent", "phone.titleDemo": { draft: "決済 API のリトライ上限" } } }),
   "phone-chat--agent-changed": phone([{ p: "chat", x: LIST[5] }], { once: { "phone.agents": { [goKey(LIST[5].go)]: ["Codex"] } } }),
   "phone-chat--sent": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sent": "期限は設定で変えられるようにして" } }),
