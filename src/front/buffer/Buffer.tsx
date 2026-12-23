@@ -295,6 +295,25 @@ export function revealTailAfterResize(view: EditorView): void {
   revealTail(view);
 }
 
+function tailLineInView(view: EditorView, head: number, height: number): boolean {
+  const { node } = view.domAtPos(head);
+  const element = node instanceof Element ? node : node.parentElement;
+  const line = element?.closest(".cm-line");
+  if (!line) return false;
+  const rect = line.getBoundingClientRect();
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  return rect.top < scroller.top + height && rect.bottom > scroller.top;
+}
+
+function revealTailWhenVisible(view: EditorView, previousHeight: number): void {
+  if (!view.state.facet(tailFollowing)) return;
+  const head = view.state.selection.main.head;
+  if (isBusy(view) || view.state.doc.lineAt(head).number - 1 !== lastVisibleLine(view.state))
+    return;
+  if (!tailLineInView(view, head, previousHeight)) return;
+  revealTail(view, head);
+}
+
 function revealTailOnScroll(view: EditorView, range: SelectionRange): boolean {
   revealTail(view, range.head);
   return false;
@@ -716,6 +735,18 @@ export function Buffer({
       extensions,
     });
     const view = new EditorView({ parent: host, state });
+    let tailWidth = view.scrollDOM.getBoundingClientRect().width;
+    let tailHeight = view.scrollDOM.getBoundingClientRect().height;
+    const tailObserver = new ResizeObserver(() => {
+      const rect = view.scrollDOM.getBoundingClientRect();
+      const widthChanged = rect.width !== tailWidth;
+      const previousHeight = tailHeight;
+      tailWidth = rect.width;
+      tailHeight = rect.height;
+      if (!widthChanged) revealTailWhenVisible(view, previousHeight);
+    });
+    tailObserver.observe(view.scrollDOM);
+    if (workingHost) tailObserver.observe(workingHost);
     const cm = getCM(view);
     const updateCursorMode = () => {
       const mode = vimMode(view);
@@ -1281,6 +1312,7 @@ export function Buffer({
 
     return () => {
       if (!temporary) previousAttachment.current = window.position();
+      tailObserver.disconnect();
       unregister?.();
       unmap?.();
       cm?.off("vim-mode-change", updateCursorMode);
