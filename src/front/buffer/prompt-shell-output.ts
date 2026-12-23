@@ -1,7 +1,15 @@
+import {
+  commandShellOutputTooLong,
+  commandShellUnreadable,
+  maxCommandShellOutput,
+} from "../../shared/api/command-shell";
 import { maxResultLength, tooLong } from "./prompt-shell";
 
 const maxCsiParameters = 32;
 const unreadable = "テキストで出力するコマンドを使ってください";
+export function switchesAlternateScreen(values: readonly number[]): boolean {
+  return values.some((mode) => mode === 47 || mode === 1047 || mode === 1049);
+}
 export type ShellResult = { text: string; code?: number };
 export class ShellOutput {
   started = false;
@@ -75,11 +83,7 @@ export class ShellOutput {
   private csi(char: string) {
     const modes = this.modes;
     if (char >= "@" && char <= "~") {
-      if (
-        char === "h" &&
-        modes?.values.some((mode) => mode === 47 || mode === 1047 || mode === 1049)
-      )
-        this.error = unreadable;
+      if (char === "h" && modes && switchesAlternateScreen(modes.values)) this.error = unreadable;
       if (char === "K" && this.started && (this.carriage || this.control === "2")) this.line = "";
       this.modes = undefined;
       this.sequence = "text";
@@ -126,5 +130,125 @@ export class ShellOutput {
     this.carriage = false;
     if (this.lines.length + this.line.length > maxResultLength + (char === "\n" ? 1 : 0))
       this.error = tooLong;
+  }
+}
+
+function csiParameters(sequence: string): number[] {
+  const values: number[] = [];
+  for (const parameter of sequence.split(";")) {
+    if (values.length >= maxCsiParameters) break;
+    const main = parameter.split(":")[0] ?? "";
+    if (/^\d+$/.test(main)) values.push(Number(main));
+  }
+  return values;
+}
+
+export class CommandShellOutput {
+  text = "";
+  error?: string;
+  private sequence: "text" | "escape" | "osc" | "string" | "csi" | "charset" = "text";
+  private csi = "";
+  private escape = false;
+  private count = 0;
+
+  write(data: string): string {
+    const start = this.text.length;
+    for (const char of data) {
+      if (this.error) break;
+      this.consume(char);
+    }
+    return this.text.slice(start);
+  }
+
+  private append(char: string, raw = false) {
+    if (raw) {
+      this.text += char;
+      return;
+    }
+    if (this.count + 1 > maxCommandShellOutput) {
+      this.error = commandShellOutputTooLong;
+      return;
+    }
+    this.count += 1;
+    this.text += char;
+  }
+
+  private consume(char: string) {
+    const code = char.codePointAt(0)!;
+    switch (this.sequence) {
+      case "text":
+        if (char === "\x1b") {
+          this.sequence = "escape";
+          this.csi = "";
+          this.escape = false;
+          return;
+        }
+        if (char === "\0" || char === "�") {
+          this.error = commandShellUnreadable;
+          return;
+        }
+        if (code >= 0x80 && code <= 0x9f) return;
+        if (char === "\n" || char === "\r" || char === "\b" || char === "\t") {
+          this.append(char);
+          return;
+        }
+        if (code < 0x20 || code === 0x7f) return;
+        this.append(char);
+        return;
+      case "escape":
+        if (char === "[") {
+          this.sequence = "csi";
+          this.csi = "";
+        } else if (char === "]") {
+          this.sequence = "osc";
+          this.escape = false;
+        } else if ("P^_X".includes(char)) {
+          this.sequence = "string";
+          this.escape = false;
+        } else if (char >= " " && char <= "/") {
+          this.sequence = "charset";
+        } else if (char === "\x1b") {
+          this.sequence = "escape";
+        } else {
+          this.sequence = "text";
+        }
+        return;
+      case "charset":
+        if (char >= "0") this.sequence = "text";
+        return;
+      case "csi":
+        if (code >= 0x40 && code <= 0x7e) {
+          this.finishCsi(char);
+          this.sequence = "text";
+          return;
+        }
+        if (char === "\x1b") {
+          this.sequence = "escape";
+          return;
+        }
+        if (code < 0x20 || code === 0x7f) return;
+        if (this.csi.length < 80) this.csi += char;
+        return;
+      case "osc":
+      case "string":
+        if ((this.escape && char === "\\") || (this.sequence === "osc" && char === "\x07")) {
+          this.sequence = "text";
+          this.escape = false;
+          return;
+        }
+        this.escape = char === "\x1b";
+        return;
+    }
+  }
+
+  private finishCsi(final: string) {
+    if (final === "m" && /^[0-9;:]*$/.test(this.csi)) {
+      this.append(`\x1b[${this.csi}m`, true);
+      return;
+    }
+    if (final === "h" && this.csi.startsWith("?")) {
+      if (switchesAlternateScreen(csiParameters(this.csi.slice(1))))
+        this.error = commandShellUnreadable;
+    }
   }
 }

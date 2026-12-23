@@ -84,6 +84,7 @@ import {
 import { createRestoreConnection } from "./lib/restore-connection";
 import { createWorktreeApi } from "./lib/worktree-api";
 import { createWorktreeWorkspace, homeTerminalRecord } from "./lib/worktree-workspace";
+import { createShellWorkspace } from "./lib/shell/workspace";
 import { tabVisibility, watchVisibility } from "./lib/visibility";
 import { createUsageWindowsApi } from "./lib/status-line/api";
 import { createStatusLineSource } from "./lib/status-line/use-status-line";
@@ -554,6 +555,12 @@ function startDesktop(
     api: worktreeApi,
     conversations: conversationApi,
     stockSession: conversations.stockSession!,
+  });
+  controller.options.shell = createShellWorkspace({
+    browser: window,
+    controller,
+    fetcher: request,
+    worktrees,
   });
   const stopWindowCommands = registerWindowCommands(controller, {
     conversationApi,
