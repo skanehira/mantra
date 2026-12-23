@@ -206,7 +206,7 @@ rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>
 
 `references/issue-template.md` を Read し、テンプレートに従って**親 <m> 件 + 子 <n> 件のドラフトを scratchpad にファイルとして書き出す** (まだ GitHub に作らない)。**ファイル名は子が `issue-<連番>.md`、親が `parent-<識別子>.md`** (フェーズ 10 の作成手順と同じ規約。子の連番はドラフト段階の依存 `Depends on issue-<連番>` と `dep-depth.sh` の段数の計算が参照する)。タイトルはドラフトのファイルに入らないので、全ドラフトのファイル名とタイトルを `<scratchpad>/titles.tsv` に書き出す (形式は issue-template.md「タイトル一覧ファイル」)。子のタイトルは、GitHub に既存の子 issue があれば issue-template.md「子 issue テンプレート」の引き継ぎ規則で既存のタイトルを使う (docs から作り直したドラフトの言い回しがずれると、フェーズ 10 のタイトル突き合わせが外れて子が二重に作られるため)。親は USECASES.md の UC 1 件につき 1 件。例外 (基盤親・UC 統合親・クイックモードのフォールバック) は issue-template.md「親 issue テンプレート」の表に従う。再実行時 (issue への反映・別セッションからの再開) もドラフトは docs から再生成する — 前セッションの scratchpad は残っていない。子の切り方は issue-template.md「issue の分け方」に従う。既定は親 1 件につき子 1 件で、分けるのは同節の理由に当たるときだけである。**分けたときの依存は、issue-template.md「依存の段数」の書く基準に当たるものだけに絞る** (段数の算出も同じ節にある。依存の段数がそのまま実装ループの所要時間の下限になる)。
 
-全ドラフトが揃ったら、`sh <HARNESS_ROOT>/skills/dev-spec/scripts/issue-check.sh <scratchpad>/issue-*.md` を実行し、何も出力しなくなるまで直す。続けて、依存の段数を計算する。dev-impl の SKILL.md (`<HARNESS_ROOT>/skills/dev-impl/SKILL.md`)「2.0 worktree と並列実行」を Read して、対象のリポジトリが並列実行の条件を満たすかを判定し、満たさなければ `--serial` を付ける:
+全ドラフトが揃ったら、`sh <HARNESS_ROOT>/skills/dev-spec/scripts/issue-check.sh <scratchpad>/issue-*.md` を実行し、何も出力しなくなるまで直す。続けて、issue の `Depends on` を書く。dev-impl は依存を守って issue ごとに実装の会話を作る:
 
 ```bash
 sh <HARNESS_ROOT>/skills/dev-spec/scripts/dep-depth.sh [--serial] <scratchpad>
@@ -222,7 +222,7 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/dep-depth.sh [--serial] <scratchpad>
 
 `references/issue-template.md` の「issue 作成手順」に従う。要点:
 
-1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする (コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う)。**/dev-impl は origin のデフォルトブランチから切ったブランチで docs を読むため、実装開始前にこのコミットが origin のデフォルトブランチに入っている必要がある。** デフォルトブランチ上でコミットした場合は push を、デフォルトブランチが保護されていて直接 push できない場合は docs のブランチから PR を作って merge することを、下の 4. の案内に含める
+1. **docs をコミットする**: docs/design/ 配下の成果物 (DESIGN.md / features/ ほか) の変更を Conventional Commit でコミットする。コミット実行の委譲は `<HARNESS_ROOT>/guidelines/core/orchestration.md` に従う。設計書は手元の既定ブランチ (main) にコミットする。PR は作らず、push もしない。実装の会話は同じ worktree とブランチを引き継ぐため、設計書のコミットがそのまま読める
 
 2. **作成前に人間の同意を取る** (GitHub への書き込みなので):
 
@@ -249,16 +249,16 @@ sh <HARNESS_ROOT>/skills/dev-spec/scripts/create-issues.sh <scratchpad>
 ✓ issue を作成しました:
 <create-issues.sh の最終報告をそのまま貼る>
 
-GitHub で issue をざっと確認し、docs のコミットを origin のデフォルトブランチへ入れてください (push。保護ブランチなら PR を merge)。/dev-impl は origin のデフォルトブランチの docs を読みます。問題がなければ実装ループを起動します:
+GitHub で issue をざっと確認し、設計書を手元の既定ブランチ (main) にコミットしてください。問題がなければ実装の会話を始めます:
 
-A (推奨): 新しいセッションで起動 — 対象リポジトリで同じランタイムの新しいセッションを開き、dev-impl スキルを起動する
+A (推奨): 新しい会話で実装 — complete_design で新しい dev-feat-impl の会話を作り、そこで実装する
    (設計の対話履歴を持ち込まず、クリーンなコンテキストで実装ループが回る)
 B: このセッションで続行 — このセッションのまま、あなたが dev-impl スキルを起動する
 
 修正したい issue があれば、指摘してください (docs を直してフェーズ 8 → 9 → 10 で issue に反映します)。
 ```
 
-**実装ループ (スキル `dev-impl`) を自動起動しない** — issue を人間が確認して GO を出すことが承認であり、`/dev-impl` はユーザーが起動する。
+**実装ループを自動で始めない** — issue を人間が確認して GO を出すことが承認であり、実装の会話は承認のあとに始める。
 
 ## 完了条件
 
@@ -280,6 +280,6 @@ B: このセッションで続行 — このセッションのまま、あなた
 
 ## 関連スキル・エージェント
 
-- **dev-impl**: issue 駆動の実装ループ。issue を依存順に実装する (前提を満たせば着手できる issue を最大 3 並列)。フェーズ 10 が issue を作った後、ユーザーが起動する
+- **dev-impl**: issue ごとに実装の会話 (dev-feat-impl) を作るオーケストレーター。フェーズ 10 が issue を作った後、ユーザーが起動する
 - **tech-investigation** (subagent): フェーズ 5 の PoC 検証で並列 fan-out される
 - **workflow-debate**: 設計判断の壁打ちが必要なとき

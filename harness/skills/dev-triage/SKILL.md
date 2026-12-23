@@ -4,7 +4,7 @@ description: >-
   issue の整理ループ。状態のラベルが無い open の issue を、ユーザーに質問せずに 1 件ずつ整理する。 種別のラベルを確かめ、11
   観点で採点して本文に `## 優先度` を書き、状態のラベルを 1 つ付ける (親は
   `tracking`、人か顧客の判断・情報・緊急の確認が要るものはコメントを書いて `needs-human`、それ以外は `needs-design`)。
-  `needs-design` の issue は /dev-feat-spec が設計する。本文の書き直しや子への分割はしない。
+  `needs-design` の issue は、人が /dev-feat-spec の対話の設計で設計する。本文の書き直しや子への分割はしない。
   状態の定義・着手可能の基準・優先度の定義はこのスキルの references が正本で、 対象のリポジトリの docs/ISSUE_TRIAGE.md
   に緊急枠・点数の定義・要件の正本・着手可能の基準などが書かれていれば、そちらを優先する。 人が手元で起動する。「issue を整理して」「未整理の
   issue を採点して」 「issue にラベルを付けて」「issue をトリアージして」などで起動する。
@@ -154,6 +154,6 @@ issue ごとに 1 行で並べる: 番号、付けたラベル (種別と状態)
 
 ## 関連
 
-- `/dev-feat-spec`: `needs-design` の issue を、緊急枠を先頭に、スコアの高い順に設計する
+- `/dev-feat-spec`: 人が会話で要望を渡して設計し、issue を作って `ready` を付ける。`needs-design` の issue も会話で設計する
 - `/dev-impl`: `ready` の issue を、依存を守って実効スコアの高い順 (緊急枠が先頭) に実装する (`dev-impl/SKILL.md`「Step 1」)
 - 運用の決定の記録: dotfiles リポジトリの `docs/DESIGN_NOTES.md`「優先度」「状態の定義」「整理のスキル (dev-triage)」

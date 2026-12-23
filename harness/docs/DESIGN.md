@@ -26,7 +26,7 @@
 
 | 種類 | 置くもの |
 | --- | --- |
-| スキル (23 本) | 開発の流れの 17 本と、アプリの雛形づくりと設計の 3 本、ハーネスの動作確認用の `utility-harness-smoke`、スキルを作ってレビューするための 2 本 |
+| スキル (24 本) | 開発の流れの 18 本と、アプリの雛形づくりと設計の 3 本、ハーネスの動作確認用の `utility-harness-smoke`、スキルを作ってレビューするための 2 本 |
 | subagent (5 本) | `dev-impl-implementer`、`review-impl`、`review-bugfix`、`tech-investigation`、`harness-smoke-agent` |
 | 規約 | `guidelines/core/`、`guidelines/backend/`、`guidelines/frontend/` |
 | スクリプト | `scripts/` の `check-ac-coverage.ts` とそのテスト |

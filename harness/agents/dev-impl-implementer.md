@@ -1,14 +1,14 @@
 ---
 name: dev-impl-implementer
 description: >-
-  dev-impl から起動される実装専用 agent。GitHub issue 1 件を入力に、issue 本文と参照 docs
+  dev-feat-impl から起動される実装専用 agent。GitHub issue 1 件を入力に、issue 本文と参照 docs
   (docs/design/DESIGN.md / docs/design/features/) を自分で読み、TDD
   (RED→GREEN→REFACTOR) で実装してテスト green まで持っていく。UI に触れる issue では golden path の
-  Playwright E2E も書く。PR に載せる動作確認の証跡 (画面のスクリーンショットと API の実行結果)
+  Playwright E2E も書く。会話に並べる動作確認の証跡 (画面のスクリーンショットと API の実行結果)
   も取る。実装後はレビューと同じ観点のセルフチェック (基本のチェック・変更の種類ごとの早見表・表にない変更の 4 問い・コメントの自己点検)
   を行い、結果を報告に残す。レビュー・コミット・PR は行わず、子 subagent も起動しない「葉」。mode: implement
   で新規実装、mode: fix で親から渡された findings を、各 finding の修正方針 (fix_hint)
-  に従って修正する。dev-impl 以外からの直接起動は想定しない。
+  に従って修正する。dev-feat-impl 以外からの直接起動は想定しない。
 model: opus
 tools: Read, Edit, Write, Glob, Grep, Bash
 ---

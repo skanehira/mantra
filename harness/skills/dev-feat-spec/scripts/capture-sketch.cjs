@@ -7,6 +7,10 @@
 // `--highlight <key>` を渡すと、`data-sketch-change="<key>:<説明>"` の要素に枠と説明のラベルを重ねて撮る。
 // 枠はスケッチの CSS ではなく撮影のときだけ重ねる。スケッチに枠を描くと、次の設計 PR の変更前の画像にも
 // 前の変更の枠が写るため。key で絞るのも同じ理由で、残った前の印には枠を付けない。
+//
+// 出力先に既にファイルがあるときは撮らずに終了する。会話に出した画像と同じパスに上書きすると、
+// ブラウザが前の画像をキャッシュしてリロードするまで古い画像を出し続けるため (references/sketch-capture.md)。
+const fs = require("node:fs");
 const { chromium } = require("playwright");
 
 function parseArgs(argv) {
@@ -26,6 +30,10 @@ if (!html || !screen || !out || !options.width || options.highlight === undefine
   console.error(
     "usage: capture-sketch.cjs <UI_SKETCH.html の絶対パス> <画面 ID> <出力 png> [--width N] [--highlight <key>]",
   );
+  process.exit(2);
+}
+if (fs.existsSync(out)) {
+  console.error(`output already exists: ${out}`);
   process.exit(2);
 }
 

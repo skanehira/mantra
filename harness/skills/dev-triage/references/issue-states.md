@@ -13,14 +13,13 @@ issue の状態はラベルで管理する。スキルはどれも人が手元�
 | 状態 | ラベル | 次に動く人 | 次へ進む条件 |
 | --- | --- | --- | --- |
 | 未整理 | なし | AI (`dev-triage`) | 状態のラベルを付けた |
-| 設計待ち | `needs-design` | AI (`dev-feat-spec`) | 設計 PR か修正方針を出した |
-| 設計レビュー | `design-review` | 人 | 承認して `ready` を付けた |
-| 着手可能 | `ready` | AI (`/dev-impl`) | `/dev-impl` が着手した |
-| 作業中 | `in-progress` | AI (`/dev-impl`) | PR を merge した |
+| 設計待ち | `needs-design` | 人 (`dev-feat-spec`) | 会話で設計して issue を作り `ready` を付けた |
+| 着手可能 | `ready` | AI (`/dev-impl`) | `/dev-impl` が実装の会話を作った |
+| 作業中 | `in-progress` | AI (`/dev-impl`) | 開発者がマージ承認でマージした |
 | 判断待ち | `needs-human` | 人 | 回答を issue に書き、`needs-human` を外した |
 
 - `ready` は人が仕様を承認した印で、`/dev-impl` の入力である。AI は自分で付けない
-- 人は承認した issue のラベルを `gh issue edit <番号> --add-label ready --remove-label design-review` で付け替える。設計 PR なら merge した後に、修正方針なら issue の本文を読んで付け替える
+- `dev-feat-spec` の対話の設計では、開発者が会話で承認したら issue を作るときに `ready` を付ける。`needs-design` の issue は、人が会話で `/dev-feat-spec <要望の文>` を起動して設計する
 - 設計 PR は本文に `Design-for: #<issue 番号>` の行を書く。この行は、承認したら `ready` にする issue を人に示し、`dev-feat-spec` が設計済みの issue を見分けるのにも使う。設計 PR は issue の Development に紐づけない (`Closes` などのキーワードを書かない)。紐づいた PR は merge で issue を close するため
 - 実装の PR は本文の先頭行に `Closes #<issue 番号>` を書き、issue の Development に必ず紐づける。人が確認せず、AI が merge する。merge で issue は close される
 - 親 issue は `tracking` を付け、進捗は子に任せる。親は実装の対象ではない

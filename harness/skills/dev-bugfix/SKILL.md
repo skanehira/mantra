@@ -73,7 +73,7 @@ DIAGNOSIS="$SCRATCH/diagnosis.md"
 - Claude Code の Bash ではシェルの変数が呼び出しをまたいで残らない場合がある。`REPO_SLUG`・`DEFAULT`・`CLONE`・`WT`・`BASE_SHA`・`SCRATCH`・`DIAGNOSIS` の値を控え、以降のコマンドではその値に置き換えて書く。`git -C "$WT"` か `cd "$WT" && ...` の形で実行し、Read・Edit・Write も `$WT` の下の絶対パスを使う
 - worktree のセットアップ (`.worktreeinclude` の複製と依存のインストール) は、`<HARNESS_ROOT>/skills/dev-impl/SKILL.md`「2.0 worktree と並列実行」と「作業場所を決める」に従う。セットアップ後にプロジェクトのテストを 1 回流し、環境の原因で動かなければ診断に入らずに止まって報告する
 - 診断サマリ `$DIAGNOSIS`、レビュー JSON、PR 本文の下書きは `$SCRATCH` に置く。**リポジトリに分析書を置かない。** `$DIAGNOSIS` は最終的に PR 本文と issue へのコメントに載せる 5 つの見出し (`症状` / `根本原因` / `設計との突き合わせ` / `影響と範囲` / `再発防止`) を同じ見出しで持つ
-- 終わった後: merge が済んだら worktree とローカルブランチを消し、`$SCRATCH` も消す。worktree は `git -C "$CLONE" worktree remove "$WT"`、ブランチは `git -C "$CLONE" branch -D "<ブランチ名>"` で消す。`$SCRATCH` は PR と issue へのコメントが済んだ後に消す (`rm -rf <SCRATCH の値>` の形で、変数ではなく控えたパスを書く)。merge の前に止まったとき (承認待ち・CI の失敗・merge の失敗など) は、worktree も `$SCRATCH` も消さず、パスを報告する
+- 終わった後: merge が済んだら worktree とローカルブランチを消し、`$SCRATCH` も消す。worktree は `git -C "$CLONE" worktree remove "$WT"`、ブランチは `git -C "$CLONE" branch -D "<ブランチ名>"` で消す。`$SCRATCH` は PR と issue へのコメントが済んだ後に消す (`rm -rf <SCRATCH の値>` の形で、変数ではなく控えたパスを書く)。撮り直しで残した前の `evidence-<k>` も、使わなくなった時点で消す (merge まで残っていれば `$SCRATCH` と一緒に消える)。merge の前に止まったとき (承認待ち・CI の失敗・merge の失敗など) は、worktree も `$SCRATCH` も消さず、パスを報告する
 
 ## 読むもの
 
@@ -254,7 +254,7 @@ report_path: <SCRATCH>/review-bugfix-r2.json   # review-impl は review-impl-r2.
 
 最後の変更 (レビュー指摘の修正を含む) の後に、プロジェクトの検証コマンドを `$WT` で流す。コマンドは `$WT` の `docs/design/DESIGN.md`「開発・検証コマンド」とプロジェクトの規約から決め、全テスト・lint・型検査・フォーマット検査を 1 巡する。出力が巨大な検証は `<HARNESS_ROOT>/guidelines/core/orchestration.md`「委譲の判断」に従って haiku に実行だけを委譲し、終了コードとログを自分で確かめる。判定は `<HARNESS_ROOT>/guidelines/core/verification.md` に従い、終了コード・落ちたテスト・警告を確認する。
 
-UI に触れる修正では、実画面でも確かめる。dev server とブラウザ (`chrome-devtools` MCP または Playwright) で変更した画面を操作し、変更の核になる表示と操作が期待どおりで、コンソールエラーが増えていないことを確かめる。このとき、変更の核になる表示と操作の前後のスクリーンショットを `$SCRATCH/evidence/screens/` に残し、`<HARNESS_ROOT>/skills/workflow-create-pr/references/evidence.md` の形で `$SCRATCH/evidence/manifest.json` を作る。E2E に `capture()` があるプロジェクトでは `E2E_EVIDENCE_DIR` を指定して golden path の spec から撮り、無ければ Playwright などで撮る。撮った画像を開き、写っていることを確かめる。UI の変更が無いときは `screens` と `api` を空にし、`note` に理由を書いた manifest を作る。実画面で検査できない範囲があるときは、その範囲と理由を完了報告に書く。
+UI に触れる修正では、実画面でも確かめる。dev server とブラウザ (`chrome-devtools` MCP または Playwright) で変更した画面を操作し、変更の核になる表示と操作が期待どおりで、コンソールエラーが増えていないことを確かめる。このとき、変更の核になる表示と操作の前後のスクリーンショットを `$SCRATCH/evidence-<k>/screens/` に残し、`<HARNESS_ROOT>/skills/workflow-create-pr/references/evidence.md` の形で `$SCRATCH/evidence-<k>/manifest.json` を作る。`<k>` は 1 から始め、検証をやり直すたびに 2、3 と進める。撮り直しは新しいディレクトリに撮り、前に会話に出した画像のパスを上書きしない。同じパスに上書きすると、ブラウザがリロードするまで古い画像を出し続ける。前のディレクトリは、会話に画像を出している間は残し、使わなくなったら消す。E2E に `capture()` があるプロジェクトでは `E2E_EVIDENCE_DIR` を指定して golden path の spec から撮り、無ければ Playwright などで撮る。撮った画像を開き、写っていることを確かめる。UI の変更が無いときは `screens` と `api` を空にし、`note` に理由を書いた manifest を作る。実画面で検査できない範囲があるときは、その範囲と理由を完了報告に書く。
 
 #### 片付ける
 
@@ -269,7 +269,7 @@ UI に触れる修正では、実画面でも確かめる。dev server とブラ
 
 検証が通ったら、コミットと PR の前に、修正の結果を開発者に見せて承認を求める。見せるものは、変更の要約 (症状、根本原因、直した範囲、別 issue にするもの・直さない理由)、検証結果 (流したコマンドと件数、`review-bugfix` と `review-impl` の指摘の有無と周回数)、既知の残骸である。
 
-UI に触れる修正では、`$SCRATCH/evidence/screens/` のスクリーンショットを操作の順に並べ、各画像の説明のすぐ下に `![画面名と状態](画像の絶対パス)` を置く。各画像の説明には、変更の核になる表示と操作の前後が写っていることを 1 文で書く。UI の変更が無いときは、スクリーンショットが無いこととその理由を書く。
+UI に触れる修正では、`$SCRATCH/evidence-<k>/screens/` のスクリーンショット (最後に撮った k) を操作の順に並べ、各画像の説明のすぐ下に `![画面名と状態](画像の絶対パス)` を置く。各画像の説明には、変更の核になる表示と操作の前後が写っていることを 1 文で書く。UI の変更が無いときは、スクリーンショットが無いこととその理由を書く。
 
 「この内容で PR を作成し、CI が通ったら merge してよいですか?」のように Yes / No で答えられる形で尋ね、答えを得るまで止まる。尋ね方は `<HARNESS_ROOT>/guidelines/core/questions.md` に従い、結果とスクリーンショットは開発者が回答する時点で目に入る場所に置く。コミット・PR の作成・issue へのコメント・merge は、承認を得てから行う。承認されなければ指摘に沿って直し、手順 8 の検査とこの検証をやり直してから、もう一度承認を求める。
 
@@ -295,13 +295,13 @@ UI に触れる修正では、`$SCRATCH/evidence/screens/` のスクリーンシ
 <どの確認がどの条件を検査していなかったか、入れた対策 1 つと、そのテストが修正した箇所を固定していると読んだ根拠、または対策が要らない理由>
 ```
 
-3. PR は必ず Skill ツールで `workflow-create-pr` を起動して作る。`gh pr create` を直接打たない。`--evidence` に手順 9 で作った `$SCRATCH/evidence/manifest.json` を渡し、次の引数で起動する (非対話モード)。
+3. PR は必ず Skill ツールで `workflow-create-pr` を起動して作る。`gh pr create` を直接打たない。`--evidence` に手順 9 で作った `$SCRATCH/evidence-<k>/manifest.json` (最後に撮った k) を渡し、次の引数で起動する (非対話モード)。
 
 ```
---yes --repo <REPO_SLUG> --repo-dir <WT> --base <DEFAULT> --head <ブランチ名> --title "🐛 fix: [BEHAVIORAL] <症状を要約した平叙文>" --body-file <SCRATCH>/pr-body.md --evidence <SCRATCH>/evidence/manifest.json
+--yes --repo <REPO_SLUG> --repo-dir <WT> --base <DEFAULT> --head <ブランチ名> --title "🐛 fix: [BEHAVIORAL] <症状を要約した平叙文>" --body-file <SCRATCH>/pr-body.md --evidence <SCRATCH>/evidence-<k>/manifest.json
 ```
 
-最終行が `PR_CREATED <url>` / `PR_UPDATED <url>` なら次へ進む。`PR_FAILED` なら理由を読み、引数の誤りや紐づけの不足は直して 1 回だけ再起動する。直せなければ止まって報告する。
+最終行が `PR_CREATED <url>` / `PR_UPDATED <url>` なら次へ進む。`PR_FAILED` なら理由を読み、引数の誤りや紐づけの不足は直して 1 回だけ再起動する。直せなければ止まって報告する。PR に画像を添付できたら、PR の本文はアップロード先の URL を参照する。ローカルの画像は使わなくなるので消す。
 
 4. issue 番号から始めたときは、その issue に診断サマリをコメントする。本文の 5 つの節と PR の URL を `$SCRATCH/issue-comment.md` に書き、`gh issue comment <N> --repo "$REPO_SLUG" --body-file "$SCRATCH/issue-comment.md"` で投稿する。issue の状態とラベルは変えない
 
