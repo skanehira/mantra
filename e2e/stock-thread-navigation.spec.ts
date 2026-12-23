@@ -278,3 +278,63 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await capture(page, "確定事項を送った会話と終了したスレッドの印");
   expect(errors).toEqual([]);
 });
+
+test("ストックの一覧の 1 件で Enter を押して 1 件の表示を開き、「元の箇所へ」で引用した箇所へ移り、Ctrl+o で 1 件の表示へ戻り、Ctrl+h で一覧へ戻る", async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  const response = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(response).toBeOK();
+  const { conversation } = (await response.json()) as { conversation: { id: string } };
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key);
+  };
+  const enterPrompt = async (label: string, text: string) => {
+    await expect(page.getByRole("textbox", { name: label, exact: true })).toBeFocused();
+    await page.keyboard.insertText(text);
+    await press("Escape", "Enter");
+  };
+  await page.goto(`/conversations/${conversation.id}`);
+  const main = conversationFrame(page);
+  const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
+  const marks = main.locator(".cm-gutter");
+  await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+  await enterPrompt("指示", "ストックの確認を始める");
+  await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
+  await press("Shift+KeyG", "k", "k", "0");
+  await press("Space", "c");
+  await enterPrompt("指示", "在庫は永続化してください");
+  await expect(marks.getByText("!", { exact: true }).first()).toBeVisible();
+  await press("Space", "l");
+  const right = page.getByRole("region", { name: /^ストック: / });
+  const listbox = right.getByRole("listbox");
+  const selected = listbox.locator('[role="option"][aria-selected="true"]');
+  await expect(selected).toHaveAttribute("aria-label", /在庫は永続化してください/);
+  await capture(page, "ストックの一覧の 1 件");
+  await press("Enter");
+  await expect(right.getByText("引用元", { exact: true })).toBeVisible();
+  await expect(right.getByText("在庫を記録します。", { exact: true }).first()).toBeVisible();
+  await expect(right.getByText("在庫は永続化してください", { exact: true })).toBeVisible();
+  await capture(page, "ストックの 1 件の表示");
+  await press("1", "Enter");
+  await expect(mainBuffer).toBeFocused();
+  await expect(
+    mainBuffer.locator(".cm-line").filter({ hasText: "在庫を記録します。" }),
+  ).toBeVisible();
+  await capture(page, "「元の箇所へ」で移った会話の箇所");
+  await press("Control+o");
+  await expect(listbox).toBeFocused();
+  await expect(right.getByText("引用元", { exact: true })).toBeVisible();
+  await press("Control+h");
+  await expect(right.getByText("引用元", { exact: true })).toHaveCount(0);
+  await expect(selected).toHaveAttribute("aria-label", /在庫は永続化してください/);
+  await capture(page, "Ctrl+h で戻ったストックの一覧");
+  expect(errors).toEqual([]);
+});

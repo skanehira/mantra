@@ -574,7 +574,7 @@ type BufferProps = {
 - 右のウィンドウは 1 つで、操作中の分割ウィンドウの画面の記憶に従う。フォーカスを移すと切り替わり、戻すと前に開いていた表示に戻る (`features/window-manager.md`「右のウィンドウの切り替え」)。操作中の分割ウィンドウがターミナルのときは、会話の記録を読む表示はそのターミナルの送り先の会話を読む (`features/window-manager.md`「右のウィンドウの切り替え」)
 - 右のウィンドウの表示と積んだ順、操作中のウィンドウは、画面ごとに覚える (「画面ごとの右のウィンドウと操作中のウィンドウ」)。画面を開いたときは、その画面の記憶があれば記憶のとおりにし、記憶が無ければ (初めて開く画面) 次の箇条書きで前の画面から引き継ぐ
 - 初めて開く画面では、移った先が会話・ファイルの画面なら、右のウィンドウを保ち、移った先の中身に切り替える。それ以外の画面へ移ると閉じる。ファイルの画面は、ファイルの表示の画面 (会話の範囲の `/conversations/:id/file` とプロジェクトの範囲の `/projects/:id/file`) である。検索の結果と差分の一覧の画面、プロジェクトの画面 (ボード) は含めない (`features/files.md`「ファイルの範囲」)。プロジェクトの範囲のファイルの表示の画面へ移るときに保つのはファイルツリーだけで、ほかの表示は閉じる。ほかの表示は会話を前提に作られているためである。新しい分割ウィンドウでターミナルを開くときは、この決まりによらず、元の分割ウィンドウの右のウィンドウをそのまま引き継ぐ (`features/window-manager.md`「新しい分割ウィンドウでターミナルを開く」)
-- 引き継ぐとき、スレッドの表示・サブエージェントの一覧と表示・コマンドの一覧と表示は、別の会話へ移ると閉じ、積んだ順からも外す。中身がその会話の記録だけから作られるためである (`features/subagent.md`、`features/background-commands.md`)
+- 引き継ぐとき、スレッドの表示・ストックの 1 件の表示・サブエージェントの一覧と表示・コマンドの一覧と表示は、別の会話へ移ると閉じ、積んだ順からも外す。中身がその会話の記録だけから作られるためである (`features/subagent.md`、`features/background-commands.md`、`features/stock-thread.md`)
 - 引き継ぐとき、スレッドの一覧はストックの一覧と同じく、移った先の会話のものに切り替わる
 - 主のウィンドウで押した `q` でも、右のウィンドウを閉じる
 
@@ -880,6 +880,8 @@ type KeymapEntry = {
 | `go` | `link.open` | カーソルの下のリンクを開く | Normal (会話・スレッド・サブエージェント・Markdown ファイル) | `files` |
 | `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話) | `conversation` |
 | `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話) | `conversation` |
+| `zo` | `stock.quote.expand` | ストックの 1 件の表示の引用元を全文に開く。引用の行が 3 行以上のときだけ | Normal (ストックの 1 件の表示) | `stock-thread` |
+| `zc` | `stock.quote.collapse` | 開いた引用元を先頭 2 行に畳む | Normal (ストックの 1 件の表示) | `stock-thread` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
 | `x` | `files.system-open` | サーバーの Mac で開く。カーソルの行のファイルかフォルダを open コマンドに渡す | Normal (ファイルツリー) | `files` |
 | `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする | Normal、Visual | `stock-thread` |
@@ -1031,7 +1033,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open`、`switcher.open` |
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
-| 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
+| 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
 | 状況を思い出す | `recap.recent` |
 | そのほか | `menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
@@ -1644,7 +1646,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 値の欄の描画 (文字の欄、選択肢と複数の選択肢、切り替え) | UI | `src/front/items/FieldRow.tsx` | 作る |
 | 値の欄の値の読み取り (全角の数字を半角に直す、範囲と整数の判定、空の判定) | UI (土台) | `src/front/items/field-value.ts` | 作る |
 | 部品のウィンドウの Markdown のかたまり (`@lezer/markdown` の構文木から要素を作る。画像の記法を「[画像: <代わりの文>]」で出し、番号付きのリストを最初の番号から数える) | UI | `src/front/items/MarkdownBlock.tsx` | 作る |
-| 行を受け取ってウィンドウを描く包み。`ListingBuffer` と `LifecycleBuffer` は、指定で `ItemWindow` と `Buffer` のどちらかを描く。`SettingsBuffer` はヘルプとバックアップの一覧を `ItemWindow` で描く。`ListingBuffer` は、開く位置の指定 (`initialPosition`) を `ItemWindow` の側にも渡す。`ItemWindow` はこの指定を、開いたときに 1 回だけ、覚えた位置より先に使う (ストックの一覧から引用した行へ移るため)。表示を取り直すたびには当て直さない。`FileBuffer` はバッファの画面 (ファイル、スレッド) だけの包みにし、ほかの部品のウィンドウの画面は `ItemWindow` を直接使う | UI | `src/front/components/listing-buffer.tsx`、`src/front/components/lifecycle/LifecycleBuffer.tsx`、`src/front/components/settings/SettingsBuffer.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
+| 行を受け取ってウィンドウを描く包み。`ListingBuffer` と `LifecycleBuffer` は、指定で `ItemWindow` と `Buffer` のどちらかを描く。`SettingsBuffer` はヘルプとバックアップの一覧を `ItemWindow` で描く。`ListingBuffer` は、開く位置の指定 (`initialPosition`) を `ItemWindow` の側にも渡す。`ItemWindow` はこの指定を、開いたときに 1 回だけ、覚えた位置より先に使う (ストックの 1 件の表示から引用した行へ移るため)。表示を取り直すたびには当て直さない。`FileBuffer` はバッファの画面 (ファイル、スレッド) だけの包みにし、ほかの部品のウィンドウの画面は `ItemWindow` を直接使う | UI | `src/front/components/listing-buffer.tsx`、`src/front/components/lifecycle/LifecycleBuffer.tsx`、`src/front/components/settings/SettingsBuffer.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |
 | 装飾の作り直し (帯、桁、空き、メニューの行のボタンの並び・改行を隠す置き換え・カーソルのあるボタン・説明の行) | UI (土台) | `src/front/buffer/decorate.ts` | 足す |
@@ -1852,7 +1854,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | （US-024）右のウィンドウに積んだ表示の順も画面ごとに戻り、別の画面へ移って元の画面へ戻ったあと、Ctrl+h で 1 つ前の表示に戻れる | 単体 |
 | （US-024）画面ごとに覚えた右のウィンドウの表示は、`-`・Ctrl+o・再読み込み・一覧やツリーや切り替えの窓から開き直したときのどれでも戻る | 単体 |
 | （US-024）右のウィンドウを q で閉じてから別の画面へ移り、元の画面へ戻っても閉じたままである | 単体 |
-| （US-024）初めて開く画面へ移ったときは、今までどおり前の画面の右のウィンドウを引き継ぐ。別の会話へ初めて移ると前の会話のスレッドの表示・サブエージェントの一覧と表示・コマンドの一覧と表示は閉じる。スレッドの一覧・ストックの一覧・ファイルツリーは移った先の会話のものに切り替わる | 単体 |
+| （US-024）初めて開く画面へ移ったときは、今までどおり前の画面の右のウィンドウを引き継ぐ。別の会話へ初めて移ると前の会話のスレッドの表示・ストックの 1 件の表示・サブエージェントの一覧と表示・コマンドの一覧と表示は閉じる。スレッドの一覧・ストックの一覧・ファイルツリーは移った先の会話のものに切り替わる | 単体 |
 | （US-024）スレッドを指定した URL を新しく開くと、そのスレッドが右のウィンドウに出て右のウィンドウが操作中になる。履歴の戻る・進む、Ctrl+o、再読み込みでは、画面の記憶を優先し、URL のスレッドを開き直さない | 単体 |
 | （US-024）左のツリーへフォーカスを移してから別の画面へ移り、元の画面へ戻っても、最後に操作していた画面のウィンドウが操作中になる | 単体 |
 | （US-024）画面の記憶の操作中のウィンドウがその画面に無いとき (右のウィンドウを閉じている、会話の横のファイルを出していない、左のツリーを閉じている) は、操作中の分割ウィンドウの主のウィンドウが操作中になる | 単体 |

@@ -181,7 +181,7 @@ test("（US-082）幅を変えても状態・回数・作業時間が揃い、�
       await expect(chosen.locator("time")).toBeVisible({ visible: width !== 256 });
       await expect(chosen.locator(".subagent-work")).toBeVisible();
       await expect(chosen).toBeInViewport();
-      await expect(chosen).toHaveCSS("background-color", "rgb(236, 238, 242)");
+      await expect(chosen).toHaveCSS("background-color", "rgb(228, 232, 250)");
       await expect(chosen).toHaveCSS("border-left-width", "0px");
       await expect(chosen).toHaveCSS("border-radius", "0px");
       await capture(page, state);

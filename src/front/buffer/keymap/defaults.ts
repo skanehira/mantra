@@ -58,6 +58,8 @@ const normal: [string, string][] = [
   ["go", "link.open"],
   ["zo", "diff.expand"],
   ["zc", "diff.collapse"],
+  ["zo", "stock.quote.expand"],
+  ["zc", "stock.quote.collapse"],
   ["zo", "files.folder-open"],
   ["zc", "files.folder-close"],
   ["l", "files.folder-open"],

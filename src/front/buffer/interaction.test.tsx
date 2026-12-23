@@ -641,6 +641,7 @@ describe("キーとコマンド", () => {
     });
     const expand = register(controller, "diff.expand", vi.fn(), { views: ["conversation"] });
     register(controller, "files.folder-open", vi.fn(), { views: ["file-tree"] });
+    register(controller, "stock.quote.expand", vi.fn(), { views: ["stock-item"] });
     register(controller, "example.here", vi.fn(), { views: ["inbox"] });
     const { views } = mount(controller, lines, { view: "conversation" });
     await act(async () => {});

@@ -1,6 +1,7 @@
 import { projectFileTreeView } from "../buffer/right-window";
 import { threadView } from "../components/lifecycle/ThreadPreview";
 import { stockView } from "../components/stock/StockWindow";
+import { stockItemView } from "../components/stock/StockItemWindow";
 import { threadListView } from "../components/stock/ThreadList";
 import { stockThreadView } from "../components/stock/ThreadWindow";
 import { commandListView } from "../components/command/CommandList";
@@ -18,6 +19,7 @@ export const rightViews: ReadonlySet<string> = new Set([
   "backups",
   threadView,
   stockView,
+  stockItemView,
   threadListView,
   stockThreadView,
   subagentListView,

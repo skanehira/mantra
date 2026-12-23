@@ -67,6 +67,7 @@ export const stockQuoteViews = [
   "side-markdown-file",
 ];
 export const stockUndoViews = ["stock-list", ...stockQuoteViews];
+export const stockItemViews = ["stock-item"];
 
 const sharedItems = [
   { names: ["item.delete", "item.edit"], where: "ボード", views: ["inbox", "project"] },
@@ -81,6 +82,11 @@ const sharedItems = [
     views: stockUndoViews,
   },
   { names: ["item.delete"], where: "スレッドの一覧", views: ["stock-thread-list"] },
+  {
+    names: ["item.edit", "item.delete"],
+    where: "ストックの 1 件の表示",
+    views: stockItemViews,
+  },
 ];
 
 export function conversationActionHelp(timeline = false, threads = false): ActionInfo[] {
