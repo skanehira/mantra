@@ -892,7 +892,7 @@ const prOf = (v) => v.issue === 8 ? [
    PC も通常の部品 (カード・見出し・ボタン) で描く。詳細は「何を変えるか → なぜ変えるか → 根拠の会話 → 差分 → 気を付ける点 → コメント → 操作」の順。
    内部の値 (harness・absent など) はそのまま出さず、何が起きるかの言葉にする */
 const IMP_TARGET = {
-  ハーネス: (x) => ({ name: "AI の開発手順", note: `ハーネス: ${x.repo}` }),
+  ハーネス: (x) => ({ name: "AI の開発手順", note: "このアプリの harness/" }),
   個人の指示: (x) => ({ name: "あなたの共通の指示", note: x.repo }),
   プロジェクト: (x) => ({ name: `プロジェクト ${x.project} の設計書・規約`, note: x.repo }),
 };
@@ -908,7 +908,7 @@ const impKind = (l) => l.improvementKind === "add" ? (l.rule === "wrong" ? { nam
 const IMP_RULE = { absent: "規約が無かった", not_followed: "規約はあったが、守られなかった", wrong: "規約が誤っていた" };
 const IMP_DIR = { short: "すべきことをしなかった (足りなかった)", excess: "しなくてよいことをした (やりすぎだった)" };
 const IMPROVEMENTS = [
-  { id: "i1", source: "lessons", title: "レビューの観点からコメントの言語の指摘を外し、DB のクエリに索引の観点を足す", target: "ハーネス", repo: "skanehira/harness", branch: "main", state: "open", ago: "今日 04:18",
+  { id: "i1", source: "lessons", title: "レビューの観点からコメントの言語の指摘を外し、DB のクエリに索引の観点を足す", target: "ハーネス", repo: "mantra", branch: "main", state: "open", ago: "今日 04:18",
     loosens: "この観点は直近 60 日の 120 回のレビューで指摘を 1 件も出していない",
     body: "レビュー役の観点から「コメントと識別子の言語が揃っているか」を外し、DB のクエリに索引を実行計画で確かめる観点を足す。書式の指摘は開発者が 2 回とも取り下げさせ、索引の不足は 2 回直している。",
     lessons: [
@@ -916,39 +916,39 @@ const IMPROVEMENTS = [
       { improvementKind: "add", statement: "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる", appliesWhen: "新しい検索・並び替え・絞り込みを入れる機能追加", rule: "absent", dir: "short" },
     ],
     evidence: [
-      { title: "注文 CSV の文字化けを直す (#43 の実装)", from: 812, to: 845, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", note: "英語のコメントを日本語に直す指摘を、開発者が取り下げさせた" },
-      { title: "DBアクセスに合わせたインデックス追加と性能改善", from: 1, to: 283, agent: "Codex / GPT-6.2-Sol / xhigh", harness: "0.1.0 (b80c804)", note: "開発の流れの外で、索引の不足と画面の遅さを直した" },
-      { title: "商品検索を速くする", from: 40, to: 112, agent: null, harness: "0.1.0 (40c3e04)", note: "開発者が「索引を見て」と指摘した" },
+      { title: "注文 CSV の文字化けを直す (#43 の実装)", from: 812, to: 845, agent: "Claude Code / claude-opus-5-5 / high", note: "英語のコメントを日本語に直す指摘を、開発者が取り下げさせた" },
+      { title: "DBアクセスに合わせたインデックス追加と性能改善", from: 1, to: 283, agent: "Codex / GPT-6.2-Sol / xhigh", note: "開発の流れの外で、索引の不足と画面の遅さを直した" },
+      { title: "商品検索を速くする", from: 40, to: 112, agent: null, note: "開発者が「索引を見て」と指摘した" },
     ],
     files: [
-      { path: "agents/review-impl.md", st: "変更", add: 0, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"]] },
-      { path: "guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼る。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
+      { path: "harness/agents/review-impl.md", st: "変更", add: 0, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"]] },
+      { path: "harness/guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼る。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
     ],
     comments: [
       { author: "developer", time: "今日 04:30", body: "索引の観点は、レビューだけでなく設計のときにも要りますか?" },
-      { author: "ai", time: "今日 04:31", changedDiff: true, body: "設計のときにも要るので、`guidelines/core/db.md` に設計で確かめる手順を足しました。差分を確かめてください。" },
+      { author: "ai", time: "今日 04:31", changedDiff: true, body: "設計のときにも要るので、`harness/guidelines/core/db.md` に設計で確かめる手順を足しました。差分を確かめてください。" },
     ] },
   { id: "i2", source: "lessons", title: "共通の指示の「造語を作らない」を、hook の検査に移す", target: "個人の指示", repo: "skanehira/dotfiles", branch: "main", state: "open", ago: "今日 04:09", replying: true,
     body: "共通の指示に書いてある「造語を作らない」が 3 回守られなかった。文のまま残さず、返答の後に走る hook で、辞書に無い複合語を見つけて知らせる。",
     lessons: [{ improvementKind: "enforce", statement: "返答と文書で、言い回しから造語を作らない", appliesWhen: "設計書と返答を書くとき", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", harness: null, flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" }],
+    evidence: [{ title: "予約 API の壁打ち", from: 3, to: 18, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "開発者が「その呼び名は何?」と聞き返し、「次から言われないようにメモして」と頼んだ" }],
     files: [{ path: "agents/hooks/coined-words.ts", st: "新しいファイル", add: 33, del: 0, rows: [["add", "   1 + // 返答の中の、辞書に無い複合語を知らせる"], ["add", "   2 + export function check(text: string) {"], ["add", "   3 +   const words = compounds(text);"], ["add", "   4 +   const unknown = words.filter((w) => !dictionary.has(w));"], ["add", "   5 +   if (unknown.length === 0) return null;"]], rest: 28 }],
     comments: [{ author: "developer", time: "今日 04:20", body: "hook で知らせるだけにすると、直す手間が増えますか?" }] },
   { id: "i4", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
     error: "反映できませんでした: 最新の内容に変更を当て直せませんでした。コメントに直したい点を書くと、AI が差分を直します",
     body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
     lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "   5 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [] },
   { id: "i5", source: "lessons", title: "設計書の冒頭に、在庫の不変条件への索引を足す", target: "プロジェクト", project: "shop-api", repo: "shop-api", branch: "main", state: "open", ago: "昨日 04:11",
     error: "最新の内容に当て直したので、差分が変わりました。読んでから、もう一度反映してください",
     body: "在庫を変える処理を足す設計で、DESIGN.md の在庫の不変条件が 2 回読まれなかった。設計書の冒頭に、不変条件の節への索引を足す。",
     lessons: [{ improvementKind: "enforce", statement: "在庫を変える処理を足す設計では、DESIGN.md の在庫の不変条件を読んでから書く", appliesWhen: "在庫・引き当て・出荷の処理を足す設計", rule: "not_followed", dir: "short" }],
-    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", harness: "0.1.0 (40c3e04)", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
+    evidence: [{ title: "在庫の引き当てを追加する (#42 の設計)", from: 20, to: 96, agent: "Claude Code / claude-opus-5-5 / high", flagged: true, note: "差し戻しで「不変条件を読んで」と指摘され、開発者が「次から同じことを言われないようにメモして」と頼んだ" }],
     files: [{ path: "docs/design/DESIGN.md", st: "変更", add: 1, del: 0, rows: [["add", "  12 + 在庫に触れる設計は、先に「在庫の不変条件」を読む。"]] }],
     comments: [{ author: "ai", time: "今日 05:02", changedDiff: true, body: "既定ブランチの変更と在庫の索引の行がぶつかったので、自動で直しました。ぶつかった箇所を含めて、もう一度提案しなおしています。" }] },
-  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "skanehira/mantra", branch: "main", state: "open", ago: "昨日 04:00",
+  { id: "i3", source: "criteria", title: "改善案を作る基準に、却下された案を細かくしすぎない規則を足す", target: "アプリ", repo: "mantra", branch: "main", state: "open", ago: "昨日 04:00",
     body: "直近の 2 件の却下は、既存の規則に似た文を足す案だった。基準に「既存の規則と重なる案は、文を足さずに既存の規則を直す案にする」を 1 行足す。",
     lessons: [],
     judgments: [
@@ -1867,7 +1867,6 @@ const WS_ALL = "すべてのワークスペース";
 const FIELDS = {
   ワークスペース: { type: "choice", options: opts(...WS_NAMES) },
   バックアップ: { type: "text" },
-  ハーネス: { type: "text", allowEmpty: true },
   /* 設計の完了後に実装するスキル (features/design-implementation.md「設定の「全体」の実装スキル」) */
   実装スキル: { type: "text", allowEmpty: true },
   /* 改善の設定 (features/improvements.md「改善の設定」) */
@@ -1885,13 +1884,12 @@ const FIELDS = {
   親: { type: "text", allowEmpty: true }, 依存: { type: "text", allowEmpty: true },
   優先度: { type: "choice", options: opts("高", "中", "低", "なし") },
 };
-const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", ハーネス: "skanehira/harness", 実装スキル: "", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
+const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", 実装スキル: "", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
 const FORM0 = { 題名: "在庫の引き当てを追加する", 本文: "## 背景\n予約の作成時に在庫を引き当てる。\n\n- 期限は `30 分`", 親: "#40", 依存: "", 優先度: "高" };
 const shownOf = (name, value) => {
   const f = FIELDS[name];
   if (f.type === "multi") return value.length ? value.join(" / ") : "なし";
   if (f.options) return f.options.find((o) => o.value === value)?.label ?? String(value);
-  if (name === "ハーネス" && !value) return "未設定";
   if (name === "実装スキル" && !value) return "未設定";
   if (name === "個人の指示のリポジトリ" && !value) return "未設定 (個人の指示を直す先にしない)";
   if (name === "個人の指示の対象のパス" && !value) return "リポジトリ全体";
@@ -3965,7 +3963,7 @@ function SkillCompletionField({ initial, onSave, onCancel, onBlur }) {
     {place && cands.length > 0 && <CompletionWindow cands={cands} sel={Math.min(sel, cands.length - 1)} left={0} spot={place} onPick={pick} change="handoff:実装スキルの候補"/>}
   </div>;
 }
-function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementError,setMode,focusMain,moveProject,blocked,spaces,command,returning}) {
+function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setMode,focusMain,moveProject,blocked,spaces,command,returning}) {
   const [scope,setScope] = useState(returning?"global":v.scope || (v.project ? "project":"global"));
   const [query,setQuery] = useState(returning?"":v.filter||"");
   const [editing,edit] = useState(v.edit?.field||null);
@@ -4041,10 +4039,10 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     ["エージェント","API プロバイダー","モデル"].includes(k)?here[k]:conf[k];
   const controls = () => [...root.current.querySelectorAll("[data-focus]:not(:disabled)")].filter(el=>!el.closest("[hidden]"));
   useLayoutEffect(()=>{ if(open){const row=target(open); row?.parentElement.scrollIntoView({block:"nearest"}); (root.current.querySelector('[aria-selected="true"][role=option]') || root.current.querySelector('[role=option]:not(:disabled)'))?.focus();} },[open]);
-  useEffect(()=>{ if(!open && !blocked && !editing && (returning||!v.filter)) (target(returning?"キーの割り当てを開く":v.at || (scope==="project"?"エージェント":"ハーネス")) || controls()[0])?.focus(); },[]);
+  useEffect(()=>{ if(!open && !blocked && !editing && (returning||!v.filter)) (target(returning?"キーの割り当てを開く":v.at || "エージェント") || controls()[0])?.focus(); },[]);
   function switchTo(s){
     setScope(s); setQuery(""); show(null); chooseModel(false);
-    move(memory.current[s] || (s==="global"?"ハーネス":"エージェント"));
+    move(memory.current[s] || "エージェント");
   }
   const keydown = e => {
     if(e.nativeEvent.isComposing||e.metaKey||e.altKey) return;
@@ -4100,7 +4098,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
       if(e.key==="Enter"){
         const val=e.target.value.normalize("NFKC").trim();
         if(k==="実装の同時実行"&&(!/^\d+$/.test(val)||+val<1||+val>20))return;
-        if(!val&&!["ハーネス","実装スキル","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
+        if(!val&&!["実装スキル","個人の指示のリポジトリ","個人の指示の対象のパス"].includes(k))return;
         update(k,k==="実装の同時実行"?+val:val);
       }
       if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
@@ -4121,11 +4119,6 @@ function Preferences({v,conf,setConf,act,back,paused,space,harness,improvementEr
     ]),
     part("設計から実装へ","設計が終わったあと、別の会話で実装を始めるときに使うスキルです。",[
       row("実装スキル",<div data-sketch-change="handoff:実装スキル" className="w-full">{text("実装スキル")}</div>,conf.実装スキル||"未設定")
-    ]),
-    part("ハーネス","AI が使うスキルと作業手順を管理します。",[
-      row("リポジトリ",text("ハーネス"),conf.ハーネス), row("ハーネスの版",<div className="pr-control">{conf.ハーネス?<><span>{harness.failed?"0.1.0 (40c3e04)":harness.updated?"0.2.0 (8a5bd19、今日 11:52 から使用)":"0.1.0 (40c3e04、今日 10:20 から使用)"}</span><button className="pr-btn" data-focus="更新する" onClick={()=>act("refreshHarness")} disabled={editing==="ハーネス"} aria-disabled={harness.result==="pending"} aria-label={harness.result==="pending"?"ハーネスを更新中":"ハーネスを更新する"}><PrefIcon name="update" size={14}/>{harness.result==="pending"?"更新中…":"更新する"}</button>
-        {harness.failed?<span role="status" className="text-wait">取得に失敗: 取得元に接続できませんでした (今日 11:52)</span>
-          :["updated","latest"].includes(harness.result)&&<span role="status" className="text-done">{harness.result==="updated"?"✓ 更新しました":"✓ すでに最新版です"}</span>}</>:"未設定 (端末の Claude Code と同じスキルを使う)"}</div>,"更新する")
     ]),
     part("改善","閉じた会話から教訓を拾い、改善案を作ります。",[
       row("改善",<div className="pr-control" data-sketch-change="improvements:改善の設定"><button className="pr-switch" role="switch" aria-checked={conf.改善==="動かす"} data-focus="改善" onClick={()=>update("改善",conf.改善==="動かす"?"止める":"動かす")}><i/>{conf.改善}</button>
@@ -4469,8 +4462,6 @@ function PC() {
   const [fieldEdit, setFieldEdit] = useState(() => once("pc.fieldEdit"));
   const [fieldOpen, setFieldOpen] = useState(() => once("pc.fieldOpen"));
   const [fieldAt] = useState(() => once("pc.fieldAt"));
-  /* 表示例。最初の取得で新しい版を得て、次の取得では同じコミットを返す。 */
-  const [harness, setHarness] = useState(() => once("pc.harness") || {});
   /* 改善案の状態 (反映・却下の後) と、0 件の見本、改善の設定の最後の回の失敗の見本 */
   const [impStates, setImpStates] = useKept("pc.impStates", {});
   const impNone = load("pc.impNone", false);
@@ -4479,14 +4470,6 @@ function PC() {
   const [impCursor] = useState(() => once("pc.impDemo"));
   const [impRound, setImpRound] = useKept("pc.impRound", null);
   const impCount = impNone ? 0 : IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "open").length;
-  const refreshHarness = () => {
-    if (!conf.ハーネス || fieldEdit?.field === "ハーネス" || harness.result === "pending") return;
-    const request = { ...harness, result: "pending" };
-    setHarness(request);
-    setTimeout(() => setHarness((current) => current === request
-      ? { updated: true, result: current.updated ? "latest" : "updated" } : current), 900);
-  };
-  useEffect(() => { if (v.s !== "settings") setHarness((h) => ({ updated: h.updated, failed: h.failed })); }, [v.s]);
   const incTimer = useRef(null);
   const box = useRef(null), notesBox = useRef(null), views = useRef({}), prev = useRef(null), uid = useRef(0), removed = useRef(null), lead = useRef("");
   const [at2, setAt2] = useState({});
@@ -4617,7 +4600,7 @@ function PC() {
         : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: answers.q2 ? "Q2 の回答を書き直す" : l.t }])
         : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
       ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る  (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])]
-    : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, harness, refreshHarness, improvementError }, impStates, impNone, impRound });
+    : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, improvementError }, impStates, impNone, impRound });
   if (v.handoff) mainLines = handoffPC(v.handoff);
   if (v.created === "source") mainLines = createdPC();
   if (typeof v.created === "number") mainLines = createdTargetPC(v.created);
@@ -4750,7 +4733,6 @@ function PC() {
     } else (l.store === "conf" ? setConf : setForm)((f) => ({ ...f, [l.field]: value }));
   };
   const saveField = (l, value) => {
-    if (l.field === "ハーネス" && value !== conf.ハーネス) setHarness({});
     setFieldValue(l, value);
   };
   const cursorTo = (n) => setTimeout(() => views.current.main?.setLine?.(n), 0);
@@ -4837,7 +4819,6 @@ function PC() {
     else if (name === "reopen") { setThreads((t) => t.map((x) => (String(x.id) === arg ? { ...x, done: false } : x))); }
     else if (a === "usage") open({ s: "usage" });
     else if (a === "keymap") open({ s: "settings", keys: true });
-    else if (a === "refreshHarness") refreshHarness();
     else if (name === "newconv") { open({ s: "conv", project: arg || project, conv: 0 }); if (!a.endsWith(":main")) setRight(null); }
     else if (name === "worktree") setWt(arg);
     else if (a === "newworktree") { /* 何もしない (プロトタイプ) */ }
@@ -5345,7 +5326,7 @@ function PC() {
           <button data-sketch-change="conversation-agent:設定を開く" onClick={() => setAgentMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
-            {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,harness,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
+            {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
                 command={()=>onAct("main")("cmd")} returning={prefLast.current==="keymap"} blocked={!!(registration||input)} focusMain={()=>{if(prefLast.current==="keymap")prefLast.current=null;setFocus("main")}}/> : keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
               : v.s === "terminal"
               ? <TermView lines={term} mode={mode} cur={termCur} anchor={termAnchor} />
@@ -6149,7 +6130,7 @@ function Phone() {
               <span className="block text-[14px] font-medium">{e.title}</span>
               <span className="block text-[12px] text-muted font-mono">発言 {e.from}〜{e.to}{e.flagged && <span className="ml-2 font-sans font-bold text-wait">記録を頼まれた会話</span>}</span>
               <span className="block text-[13px] mt-1 border-l-2 border-line pl-2">{e.note}</span>
-              <span className="block text-[12px] text-muted mt-1">使った AI: {e.agent || "(記録なし)"}<br />ハーネスの版: {e.harness || "(記録なし)"}</span></button>)}</>}
+              <span className="block text-[12px] text-muted mt-1">使った AI: {e.agent || "(記録なし)"}</span></button>)}</>}
           <><Sec id="diff">差分 {x.files.length} ファイル</Sec>
           {x.files.map((f, n) => <div key={f.path} id={`imp-file-${n}`}><DiffFile f={f} open={open(n)} onToggle={() => setImpShown((m) => ({ ...m, [x.id + n]: !open(n) }))} /></div>)}</>
           {cautions.length > 0 && <div data-imp="caution" data-sketch-change="improvements:気を付ける点" className="mt-4 rounded-lg border border-wait px-3 py-2">
@@ -6623,7 +6604,7 @@ const SKETCH_VIEWS = {
   "pc-settings": pc({ s: "settings", tab: 0 }),
   "pc-settings--implementation-skill": pc({ s: "settings", tab: 0, edit: { field: "実装スキル", text: "" } }),
   "pc-settings--project": pc({s:"settings",project:"shop-api"}),
-  "pc-settings--search": pc({s:"settings",filter:"ハーネス"}),
+  "pc-settings--search": pc({s:"settings",filter:"改善"}),
   "pc-settings--keys": keysScreen(),
   "pc-settings--keys-search": keysScreen({ group: "入力欄", query: "送る" }),
   "pc-settings--keys-changed": keysScreen({}, { "conversation.new": "<Leader>N <Space>T" }),
@@ -6631,11 +6612,6 @@ const SKETCH_VIEWS = {
   "pc-settings--keys-edit": keysScreen({ editing: "conversation.new", draft: "<Leader>N <Space>T" }, { プレフィックス: "," }),
   "pc-settings--prefix-confirm": keysScreen({ editing: KM_PREFIX, draft: ",", ask: kmConfirm }),
   "pc-settings--prefix-error": keysScreen({ editing: KM_PREFIX, slot: 0, strokes: "jk", error: kmError }),
-  "pc-settings--harness-updating": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { result: "pending" } } }),
-  "pc-settings--harness-updated": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { updated: true, result: "updated" } } }),
-  "pc-settings--harness-latest": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { result: "latest" } } }),
-  "pc-settings--harness-failed": pc({ s: "settings", tab: 0 }, null, { once: { "pc.harness": { failed: true } } }),
-  "pc-settings--harness-none": pc({ s: "settings", tab: 0 }, null, { keep: { "pc.conf2": { ...CONF0, ハーネス: "" } } }),
   "pc-settings--improvement": pc({ s: "settings", at: "改善" }, null, { once: { "pc.improvementError": true } }),
   "pc-settings--editing": pc({s:"settings",project:"shop-api",edit:{field:"既定ブランチ",text:"develop"}}),
   "pc-settings--choice": pc({s:"settings",project:"shop-api",choice:"許可の扱い"}),
@@ -6652,8 +6628,8 @@ const SKETCH_VIEWS = {
   "pc-settings--register-nomatch": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/x" } } }),
   "pc-improvements": pc({ s: "improvements" }),
   "pc-improvements--apply-failed": pc({ s: "improvements" }, null, { once: { "pc.impDemo": { applyFailures: [
-    "skanehira/harness への push を拒まれました: non-fast-forward。既定ブランチが保護されているなら、却下するか、手元で入れてください。採用した 2 件は既定ブランチに入っていません",
-    "docs/design/DESIGN.md 行 5 の変更は、ハーネスの差分に個別プロジェクトの情報が含まれるため反映できませんでした",
+    "skanehira/dotfiles への push を拒まれました: non-fast-forward。既定ブランチが保護されているなら、却下するか、手元で入れてください。採用した 2 件は既定ブランチに入っていません",
+    "harness/skills/dev-spec/SKILL.md 行 5 の変更は、ハーネスの差分に個別プロジェクトの情報が含まれるため反映できませんでした",
   ] } } }),
   "pc-improvements--empty": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true } }),
   "pc-improvements--round": pc({ s: "improvements" }, null, { keep: { "pc.impRound": "running" } }),
@@ -7044,32 +7020,32 @@ function MarkdownFoldSample({ issue, mobile, expanded }) {
   const table = {
     head: ["状態", "出来事", "結果"],
     rows: [
-      ["通常", "更新を押す", "更新を始める"],
-      ["更新中", "もう一度押す", "要求を重ねて送らない"],
-      ["更新中", "成功する", "取得した版を表示する"],
-      ["更新中", "失敗する", "理由を表示し、再試行できるようにする"],
+      ["通常", "回を始めるボタンを押す", "回を始める"],
+      ["実行中", "もう一度押す", "要求を重ねて送らない"],
+      ["実行中", "成功する", "回の状態を表示する"],
+      ["実行中", "失敗する", "理由を表示し、再試行できるようにする"],
     ],
   };
   return (
     <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-6 p-4">
       <div className={issue ? "" : mobile ? "border-l-2 border-line pl-3" : "pl-4"} style={issue || mobile ? {} : { boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
         <div className="text-muted font-bold text-[13px] mb-1">{issue ? "本文" : "AI"}</div>
-        {issue ? <><b>ゴール</b><p>設定画面からハーネスを手動で更新できるようにする。</p></> : <p>「ハーネスの版」に更新ボタンを置きます。</p>}
+        {issue ? <><b>ゴール</b><p>設定画面から改善の回を手動で始められるようにする。</p></> : <p>「改善」の行に回を始めるボタンを置きます。</p>}
         <details className="my-1" open={expanded} data-sketch-change="md-fold:見出しで開閉">
           <summary className="font-bold cursor-pointer marker:text-accent rounded hover:bg-raised focus-visible:outline-accent" style={{ paddingBlock: mobile ? 10 : 4 }}
             onClick={(e) => { if (!mobile && e.detail > 1) e.preventDefault(); }}>
-            {issue ? "実装用 (AI が読む。上のゴールだけで内容は分かる)" : "ハーネスの手動更新で、画面の状態ごとに決めた動き"}
+            {issue ? "実装用 (AI が読む。上のゴールだけで内容は分かる)" : "改善の回の手動の開始で、画面の状態ごとに決めた動き"}
           </summary>
           {issue ? <div className="space-y-1">
-            <b>設計</b><p>更新中はボタンを無効にし、同じ要求を重ねて送らない。</p>
-            <b>完了条件</b><p>更新後に、取得した版と結果が表示される。</p>
+            <b>設計</b><p>回が動いているあいだはボタンを無効にし、同じ要求を重ねて送らない。</p>
+            <b>完了条件</b><p>回を終えた後に、回の状態と結果が表示される。</p>
           </div> : mobile ? <PTable table={table} code={false} /> :
             <table className="my-2 w-max max-w-full border-collapse text-left">
               <thead><tr>{table.head.map(t => <th className="border border-line px-[13px] py-1.5 text-center font-bold" key={t}>{t}</th>)}</tr></thead>
               <tbody>{table.rows.map((row, i) => <tr key={row[1]} style={i % 2 === 1 ? { backgroundColor: "rgba(26,29,36,.035)" } : undefined}>{row.map(t => <td className="border border-line px-[13px] py-1.5 align-middle" key={t}>{t}</td>)}</tr>)}</tbody>
             </table>}
         </details>
-        {!issue && <p>更新に失敗した場合は、同じボタンからやり直せます。</p>}
+        {!issue && <p>開始に失敗した場合は、同じボタンからやり直せます。</p>}
       </div>
     </main>
   );

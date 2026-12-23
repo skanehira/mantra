@@ -45,7 +45,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 - AI の実行の Port (`AgentPort`) の契約は `features/runtime.md`「Agent SDK を包む Port」が正本である。本書は、エージェントと API プロバイダーを選ぶ規則と、Codex の実物の作りを持つ。
 - プロジェクトの設定の項目と画面の行は `features/project-settings.md`「設定の項目」が正本である。本書は、エージェントごとのモデルの選択肢を持つ
 - Codex には、Codex CLI の `codex app-server` (標準入出力の上の JSON-RPC) でつなぐ。Codex CLI は、依存に版を固定して入れる `@openai/codex` のものを使う (DESIGN.md「技術選定」)
-- Codex の実行は、端末の Codex と同じ設定 (`~/.codex` の設定・ログイン・スキル・プラグイン・`AGENTS.md`・hooks) を読み込む。例外は、ハーネスを渡す実行で止める端末用のハーネスのスキルと、版の定義で上書きするサブエージェントの定義だけである (「ハーネスの渡し方」)
+- Codex の実行は、端末の Codex と同じ設定 (`~/.codex` の設定・ログイン・スキル・プラグイン・`AGENTS.md`・hooks) を読み込む。例外は、ハーネスのスキルを足すことと、ハーネスの定義で上書きするサブエージェントの定義だけである (「ハーネスの渡し方」)
 - 偽物の指定 (`MANTRA_AGENT=fake`) は、どのエージェントの実行も同じ偽物 (`ScriptedAgent`) に差し替える (`features/runtime.md`「偽物 (`ScriptedAgent`)」)
 
 ### エージェントの値
@@ -68,7 +68,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 - 全体・プロジェクトの設定は PC 専用である。既存の「AI の実行」の「エージェント」「API プロバイダー」「モデル」を使う。
 - Claude Code では「デフォルト」「Ollama Cloud」の順に出す。プロジェクトでは先頭に「全体の設定と同じ」を足す。Codex では OpenAI を表示するだけである。
 - クリックか Enter で候補を開き、上下キーか j / k で移動し、Enter かクリックで保存する。Esc は未確定の選択を捨てる。Ctrl+a / Ctrl+x でも選べない候補は飛ばす。
-- 全体の設定には、改善処理で別の接続先の会話の内容や差分も全体の接続先に送ることを選択前から明示する。ハーネスの版や端末側の設定は書き換えない。
+- 全体の設定には、改善処理で別の接続先の会話の内容や差分も全体の接続先に送ることを選択前から明示する。ハーネスや端末側の設定は書き換えない。
 - 保存が始まったら関連する3欄を止める。完了時の照合と失敗からの復帰は `features/project-settings.md` に従う。操作例は `pc-settings--provider-picker`、`pc-settings--cloud`、`pc-settings--cloud-project`。
 
 ### 全体の設定からプロジェクトの値を求める
@@ -273,8 +273,8 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 ランナーは、Codex の会話の実行 (`AgentSession`) ごとに、`codex app-server` のプロセスを 1 つ起動する。1 回きりの呼び出し、一覧だけを取る呼び出し、モデルの一覧、分岐も、それぞれ短い間だけ動くプロセスを起動する。
 
 決定: Codex の会話の実行ごとに、app-server のプロセスを 1 つ起動する
-理由: 渡すハーネスの版はプロセス全体の設定 (`skills/extraRoots/set`) で渡すので、会話ごとに違う版を使うには、プロセスを分ける必要がある。子プロセスを PID で止める後始末も、Claude Code の会話と同じ作りで済む
-採らなかった案: 1 つの app-server に、すべての会話のスレッドを載せる (1 つのプロセスで複数のスレッドを同時に動かせるが、ハーネスの版を会話ごとに分けられない。プロセスが落ちると、すべての会話が止まる)
+理由: 子プロセスを PID で止める後始末を、Claude Code の会話と同じ作りにできる。1 つのプロセスが落ちても、ほかの会話は止まらない
+採らなかった案: 1 つの app-server に、すべての会話のスレッドを載せる (1 つのプロセスで複数のスレッドを同時に動かせるが、プロセスが落ちると、すべての会話が止まる)
 
 **起動と初期化**:
 
@@ -385,20 +385,16 @@ CLI 履歴から分岐した Codex のセッションを再開するときは、
 
 **ハーネスの渡し方**: 渡すものの表は `features/harness.md`「実行に渡すもの」が正本である。Codex の実物は次のとおりに渡す。
 
-以下の `<ランタイムのディレクトリ>` は `<版のディレクトリ>/codex` で、無い古い版では版のディレクトリである (`features/harness.md`「実行に渡すもの」)。
+`<ハーネスのディレクトリ>` は `<アプリのリポジトリ>/harness` である。
 
-1. ハーネスの版があれば、プロセスを起動するときに、端末用に入れた同じ名前のハーネスのスキルを止める設定を渡す。止めるのは、スキルの名前が `<ハーネスの名前>:` で始まり、パスがランタイムのディレクトリの下に無いスキルである。設定は、スキルのパスごとの `skills.config` (`enabled` を偽) にする
-2. 同じく起動するときに、版のサブエージェントの定義を設定の上書きで渡す。`<ランタイムのディレクトリ>/agents/<名前>.toml` ごとに、`agents.<名前>.config_file` にそのパスを渡す。端末の `~/.codex/config.toml` が同じ名前で端末用の定義を指していても、上書きが勝つ
-3. `initialize` のあと、`skills/extraRoots/set` にランタイムのディレクトリを渡す
-4. 止めるスキルのパスは、版ごとに 1 度、指示を送らない app-server で `skills/extraRoots/set` と `skills/list` を呼んで求め、ランナーのメモリに覚える。ランナーの再起動で消え、次に要るときに求め直す
+1. プロセスを起動するときに、ハーネスのサブエージェントの定義を設定の上書きで渡す。`<ハーネスのディレクトリ>/codex-agents/<名前>.toml` ごとに、`agents.<名前>.config_file` にそのパスを渡す (`features/harness.md`「Codex 用のサブエージェントの定義」)。端末の `~/.codex/config.toml` が同じ名前で端末用の定義を指していても、上書きが勝つ
+2. `initialize` のあと、`skills/extraRoots/set` に `<ハーネスのディレクトリ>` を渡す
 
-Codex CLI 0.177.1 で skanehira/harness 0.2.0 の `codex/` を `skills/extraRoots/set` に渡すと、版のスキルが `skills/list` に並んだ。端末用のスキルを止め、版の TOML を起動引数で指定すると `harness-smoke-agent` が応答した (FEASIBILITY.md「PoC 結果 > codex-harness-runtime-dir」)。
+- 端末の CLI にはハーネスのプラグインを入れないので、端末用のハーネスのスキルを止める設定は渡さない
+- `init` の `plugins` と `pluginErrors` は空にする
 
-- `init` の `plugins` には、`skills/list` にランタイムのディレクトリの下のスキルが 1 つでもあれば、`{ name: OpenParams.harness.name, path: <ランタイムのディレクトリ>, version: OpenParams.harness.version }` を入れる。無ければ空にし、`pluginErrors` に `skills/list` の失敗を入れる。使った版の記録は `features/harness.md`「使った版の記録」に従う
-
-決定: 端末用のハーネスは、スキルのパスごとに止める
-理由: プラグインの名前で止める設定 (`plugins."harness@harness".enabled`) を起動の引数で渡しても、スキルの一覧から端末用のハーネスのスキルが消えなかった。パスごとの設定では消えた (FEASIBILITY.md「PoC 結果 > codex-app-server」)
-採らなかった案: 端末用のハーネスを止めずに並べる (同じ名前のスキルが 2 つ並び、どちらの版で動いたかが記録と食い違う)
+Codex CLI 0.178.0 で、Claude Code の形式の `SKILL.md` を置いたディレクトリを `skills/extraRoots/set` に渡すと、`skills/list` にスキルが並んだ。
+FEASIBILITY.md「PoC 結果 > codex-harness-runtime-dir」の PoC とは形式が違うが、同じく読めた。
 
 ### Codex の出力の写し方
 
@@ -606,7 +602,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-088）Codex の会話で AI がアプリのツールで工程を知らせると、Claude Code の会話と同じに工程が記録される | 単体 |
 | （US-088）Codex の会話から分岐したスレッドは、元の会話の文脈を持って Codex で動く | 単体 |
 | （US-088）Codex の会話で送った発言を取り消すと、AI の文脈からもその発言が消える | 単体 |
-| （US-088）ハーネスを設定すると、Codex の会話にもその版のスキルが渡り、端末用に入れたハーネスのスキルは止められる | 単体 |
+| （US-088）Codex の会話を始めると、アプリのリポジトリの harness がスキルの置き場所として、harness/codex-agents の TOML がサブエージェントの定義として渡る | 単体 |
 | （US-088）Codex の会話の題名は、Claude Code を呼ばずに Codex の小さいモデルで作られる | 単体 |
 | （US-088）Codex の会話が利用枠切れで止まると、会話は利用枠切れになり、戻る時刻のあとに自動で再開する | 単体 |
 | （US-088）会話の設定で Claude Code から Codex に切り替えると、同じ会話で過去の発言と作業場所を確認でき、次に送った指示から Codex で動く | E2E |

@@ -70,6 +70,7 @@ flowchart LR
 | `src/server` | 画面のサーバー。`main.ts` (入口)、`app.ts` (組み立て)、`modules/<コンテキスト>/{domain,usecase,adapter}`。プロセスに 1 つだけ置く部品として `runtime.ts` (データベースの接続と WebSocket の受け口)、`ws-hub.ts` (配信)、`runner-link.ts` (ランナーとの接続) |
 | `src/runner` | ランナー。`main.ts` (入口)、`app.ts` (組み立て)、`modules/<コンテキスト>/{domain,usecase,adapter}` |
 | `src/shared` | 画面・サーバー・ランナーが共有する型と Zod のスキーマ (API の入出力、イベント、プロセスの間のやりとり、データベースのスキーマ)。入出力を持たないドメインの関数 (例: 会話の工程の決め方) も置く |
+| `harness/` | ハーネスの原本と、Codex 用のサブエージェントの生成物と生成の道具。Claude Code のプラグインの形で置く。アプリのコードではなく、アプリから import しない (`features/harness.md`「置き場所」) |
 
 - `domain` はフレームワークにも外側の層にも依存しない。`usecase` は `domain` だけに依存する。`src/front` は `src/server` と `src/runner` を import しない。境界は lint で強制する (PoC `vite-plus-node-stack`)
 - 外界 (Agent SDK、Codex の app-server、`git`、`gh`、時計、乱数、Tailscale、Web Push) は `domain` の Port で受け、組み立ての場所で実物を渡す。テストでは偽物に差し替える
@@ -116,8 +117,8 @@ flowchart LR
 - 会話で使うエージェントとモデルは `features/agent.md`「エージェントとモデルの選び方」に従う。実行は共通の Port (`AgentPort`) の後ろで選ぶ
 - 1 つの会話は、ランナーの中の 1 本の実行として動かす。開発者の指示は、開いたままの入力の流れに足して送る。Codex では、番が動いていなければ新しい番として、動いていればその番に足して送る
 - ユーザーのスキル、プラグイン、指示ファイル、フックは、端末の Claude Code と Codex と同じ設定から読む
-- ハーネスを渡す実行では、端末用のハーネスを止める。Claude Code の会話では、端末用のタイムラインプラグインも止める (`features/runtime.md`「Claude Code の実行でタイムラインを渡す」)
-- 設定したハーネスのリポジトリ (開発の流れのスキル・サブエージェント・規約の一式) は、ランナーが取得してコミットごとに展開し、どの会話の実行にもプラグインとして渡す。端末用に入れた同じプラグインは、その実行の中でだけ止める。どの版を使ったかは番ごとに記録する (`features/harness.md`)
+- Claude Code の会話では、端末用のタイムラインプラグインを止める (`features/runtime.md`「Claude Code の実行でタイムラインを渡す」)
+- ハーネス (開発の流れのスキル・サブエージェント・規約の一式) は、mantra のリポジトリの `harness/` に原本だけで置く。アプリは会話の実行を開くたびに、その `harness/` をプラグインとして渡す。Codex には、同じスキルと、`harness/codex-agents/` の TOML を渡す。端末の CLI には入れない。どの版で動いたかは記録しない (`features/harness.md`)
 - 選択式の質問と許可の確認は、ランナーが受け取って保存し、開発者の回答が届くまで待たせる
 - スレッドは、元の会話の分岐として作る。分岐は会話の履歴だけを分け、ファイルは元の会話と共有する
 - 開発者が会話で頼んだ設計の続きは、承認と設計手順の完了後、指定された実装スキルで別の会話から始める。設計時の履歴、セッション、作業場所を引き継がない (「横断規約 > 既存のスキルと GitHub」)
@@ -138,6 +139,7 @@ flowchart LR
 | 型・lint・フォーマットの検査 | `vp check` |
 | ビルド | `vp build` |
 | ビルド済みサーバーの結合テスト (`scripts/test-built-server.ts`) | `vp build && vp run test:built-server` |
+| Codex 用のサブエージェントの生成 (確認は `--check` を付ける) | `deno run -A harness/tools/build-codex-agents.ts` (`features/harness.md`「Codex 用のサブエージェントの定義」) |
 | マイグレーションの生成 | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
 | 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
@@ -146,7 +148,7 @@ flowchart LR
 | 変異テスト (基準から変えた行) | `vp run mutation:changed [<基準の ref>]` (既定は `origin/main`) |
 | 本番の起動 | `PORT=<port> vp run prod` (`vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 
-- コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない
+- コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない。例外は `harness/` の下で、Deno と Python とシェルで動かす。`harness/` は `vp check` と TypeScript の検査の対象から外す
 - `vp dev` は画面サーバーとランナーを起動する。ランナーのソケットに接続できれば、そのランナーを使う。`vp dev` の終了や全体の再起動では、自分が起動したランナーを止める
 - `vp dev` は、Vite の依存の事前変換 (dependency pre-bundling) の結果を `node_modules/.vite-dev` に置く。`vite.config.ts` のルートの `cacheDir` で決める
   - 理由: 一部のテストは、設定ファイルを使わない Vite のサーバーを作る (`configFile: false`)。そのサーバーは、既定の置き場所 `node_modules/.vite` を自分の設定で作り直す。開発サーバーが同じ場所を使うと、動いている間に事前変換したファイルが消える。消えたファイルを初めて読むと、開発サーバーは 504 (Outdated Optimize Dep) を返し、Mermaid の図などが描けなくなる
@@ -181,7 +183,7 @@ flowchart LR
 | `OLLAMA_API_KEY` | ランナーの Ollama Cloud 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う |
 | `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `MANTRA_GH` | `gh` を偽物に差し替える指定 |
-| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) |
+| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) |
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `MANTRA_LOG_LEVEL` | ログの細かさ |
 | `MANTRA_RESTORE_DELAY_MS`、`MANTRA_RESTORE_KILL_MS` | `vp run prod` の復元で、2 つのプロセスに終わるよう伝えるまでの待ちと、強制で止めるまでの上限。テストが短くするために使う |
@@ -226,10 +228,10 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
-| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、ハーネスのリポジトリと取得の状態、設計の完了後に実装するスキル (`features/design-implementation.md`「設定の「全体」の実装スキル」)、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON) など |
+| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、設計の完了後に実装するスキル (`features/design-implementation.md`「設定の「全体」の実装スキル」)、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON) など |
 | `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
-| `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`harness`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` と `harness` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
+| `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
 | `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は変更の単位から求める `open` / `applying` / `applied` / `rejected` (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_items` | `id`、`improvement_id`、`path`、`state`、`reject_reason`、`replying_since`、`conflict_resolved`、`error`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`state` は `open` / `adopted` / `rejected` / `applying` / `applied`。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印 (`features/improvements.md`「改善案の持ち方と状態」) |
@@ -507,8 +509,6 @@ Claude の全体設定と会話では `default` か `ollama-cloud`、Codex は n
 | PUT | `/api/ime/learning` | 入力欄の日本語入力の学習を保存する | `features/prompt-ime.md` |
 | GET | `/api/settings` | アプリの設定 (キーの割り当てを含む) | `features/operations.md` |
 | PUT | `/api/settings/keymap` | キーの割り当てと共通のプレフィックスを変える | `features/operations.md` |
-| PUT | `/api/settings/harness` | ハーネスのリポジトリを設定する | `features/harness.md` |
-| POST | `/api/settings/harness/refresh` | 設定済みのハーネスを手動で取得し、結果を返す | `features/harness.md` |
 | PUT | `/api/settings/agent` | 全体のエージェント、接続先、モデルをまとめて保存する | `features/project-settings.md` |
 | PUT | `/api/settings/implementation-skill` | 全体の設定の実装スキルを保存する | `features/design-implementation.md` |
 | GET | `/api/skill-candidates` | 設定の「実装スキル」の欄の補完に使う、スキル名の候補 | `features/design-implementation.md` |
@@ -604,7 +604,7 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 - 設計の AI は承認と手順の完了を確認して `complete_design` を呼ぶ。設計のみなら完了を記録する。実装を伴う場合は会話・プロジェクトの指示・全体の設定からスキルを決め、指定がないか一意に決まらないときは設計側で開発者に尋ねる。ランナーは新しい会話と worktree を作り、設計と実装を相互に結ぶ (`features/design-implementation.md`)
 - 会話の AI は、同じプロジェクトに新しい会話と worktree を作り、最初の指示を送って作業を始めさせられる (`features/conversation-creation.md`)。作成のきっかけは AI の呼び出しだけとし、工程や PR の知らせからは作らない
 - 本書と機能設計書の「開発者が始めた会話」(`chat`) には、開発者の承認を受けて作る実装の会話と、AI が作る新しい会話も含む。手動の作成操作と最初の指示はそれぞれの作り方に従う
-- ハーネスの版のスキルを使わせる文は、実行ごとの追加の指示で渡す (`features/harness.md`「ハーネスの追加の指示」)
+- ハーネスのスキルを `harness:` の付いた名前で使わせる文は、実行ごとの追加の指示で渡す (`features/harness.md`「ハーネスの追加の指示」)
 - GitHub の issue・PR・CI・merge は、AI が会話の中で `gh` で扱う。アプリは GitHub の issue を読み書きしない
 - アプリが `gh` で読むのは、会話に結びついた PR の状態 (`features/conversation-stage.md`「PR の確認」) である
 - ハーネスのスキルは mantra に依存しない。設計の完了を知らせる手順、計画の組み立て、工程と PR の報告はアプリが追加の指示で渡す (`features/conversation.md`「AI の実行の設定」)
@@ -689,7 +689,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 
 - 動かす場所: Mac Studio。`vp run prod` が、画面のサーバーとランナーを子プロセスとして起動する。OS のサービスには登録しないので、Mac の再起動のあとは開発者が起動し直す (UC-015 C)
 - 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
-- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録、ハーネスの取得と展開した版を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
+- ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して zstd で圧縮し、`.db.zst` に保存する。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
@@ -700,7 +700,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 
 - Claude Agent SDK での Ollama Cloud の利用は [Ollama の互換 API](https://docs.ollama.com/integrations/claude-code) に依存する。利用できるツール、接続先と認証情報の分離は `features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う。
 
-- Git のコミット ID は SHA-1 で 40 桁、SHA-256 で 64 桁の 16 進数になる ([Git の規定](https://git-scm.com/docs/hash-function-transition))。ランナーはハーネスの展開前と起動時の復元前に、ID が 40 桁の 16 進数かを確かめる (`features/harness.md`「ハーネスの取得」)
+- Git のコミット ID は SHA-1 で 40 桁、SHA-256 で 64 桁の 16 進数になる ([Git の規定](https://git-scm.com/docs/hash-function-transition))
 - `git remote get-url` は `url.<base>.insteadOf` の書き換えを当てた URL を返す。取得元が設定と同じかを比べるときは、書き換えを当てない `git config --get remote.origin.url` で読む ([Git の規定](https://git-scm.com/docs/git-remote#Documentation/git-remote.txt-get-url))
 - `git update-ref -d <参照> <旧い値>` は、参照が旧い値から変わっていたときも、ロックやほかの理由で失敗したときも、終了コード 1 で終わる。先端が変わったことは、エラーの文の `is at <コミット> but expected <コミット>` で見分ける
 - `git config --remove-section <節>` は、節が無いと `no such section` を出して終了コード 128 で終わる。ブランチの設定の節を消すときは、失敗を無視する
@@ -762,7 +762,6 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Codex の app-server では、動的なツール (`dynamicTools`)、スレッドの途中からの分岐、バックグラウンドの端末の一覧と停止は実験扱いである。`initialize` で `experimentalApi` を宣言しないと断られる。選択式の質問 (`item/tool/requestUserInput`) は開発中の機能で、設定で有効にする。互換を約束する記述は無いので、`@openai/codex` の版を固定し、上げるときは手元の Codex CLI で確かめる (`features/runtime.md`「外界を使うテスト」)
 - Node.js の `readline` は入力ストリームの `error` を再び送る。子プロセスの出力を読むときは、ストリームと `readline` の両方でエラーを受け、終了処理を一度だけ行う
 - Codex の停止 (`turn/interrupt`) は番を止めるが、実行中のコマンドのプロセスはバックグラウンドの端末として残る。停止では、残った端末も止める (PoC `codex-app-server`)
-- Codex で、端末用に入れたプラグインのスキルを止めるには、スキルのパスごとの設定 (`skills.config`) を使う。プラグインの名前で止める設定 (`plugins."<名前>@<marketplace>".enabled`) を起動の引数で渡しても、スキルの一覧から消えない (PoC `codex-app-server`)
 - Agent SDK の停止は、入力を流れとして渡した実行でだけ使える。バックグラウンドへ移ったコマンドは停止では止まらず、終わると AI の番が自動で始まる。停止の操作では、動いているバックグラウンドのタスクも止める (PoC `agent-sdk-interrupt`)
 - Claude Agent SDK 0.3.332 では、`stopTask(taskId)` は公開の型定義にあり、止めたタスクの `task_notification` (`status` が `stopped`) を流すと型定義にある。`getTaskOutput(taskId)` は実行時のオブジェクトにあり、公開の型定義に無い。ランナーは `getTaskOutput` を実行時に確かめて呼び、無いか形が違うときは失敗を返す。この 2 つの実機のセッションでの挙動は、この設計が置く仮定であり、実装の最初に実際の実行で確認して、設計と食い違えば設計を直す (`features/background-commands.md`)
 - Agent SDK 0.3.332 の options の `perTaskStopAffordance` を宣言すると、`interrupt()` はバックグラウンドのサブエージェントとワークフローを止めなくなる。ランナーはこれを渡さず、Space x の停止 (`interrupt()`) でバックグラウンドのタスクもすべて止める既存の動きを保つ。コマンドを 1 件止める操作は `stopTask(taskId)` を直接呼ぶ (`features/background-commands.md`)
@@ -773,8 +772,8 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 再開のあとの作業ディレクトリは、渡したディレクトリになる。Agent SDK が返す会話の情報の作業ディレクトリは最初のままなので、いまの作業ディレクトリは `conversations.cwd` で持つ
 - 同じ会話を、同時に 2 つのプロセスで再開しない。画面のサーバーやランナーを強制終了すると、Claude Code の子プロセスが残って作業を続ける
 - Unix ドメインソケットは、待ち受け中でもファイルを削除できる。ランナーは `<ソケットのパス>.lock` の排他のロックで、残ったファイルの確認・削除・待ち受けの確保を直列にする。ロックは確保後に外し、復旧処理の前にほかのランナーの起動を拒む。
-- Agent SDK の `plugins` で渡したプラグインは、端末用に入れたプラグインと同じ名前なら、渡した方だけが読み込まれる。`settings` の `enabledPlugins` で 1 つのキーを `false` にすると、そのプラグインは読み込まれない。読み込んだプラグインは、`init` の `plugins` にパスと `plugin.json` の `version` が並び、読み込めなかったものは `plugin_errors` に出る。`enabledPlugins` で同じ名前のキーを止めても、`plugins` で渡したプラグインは読み込まれる (Agent SDK 0.3.332。FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」、`features/harness.md`)
-- Agent SDK は、`init` (`system` の `init`) を実行の始めだけでなく番ごとに流す。`init` から決める番の値 (渡したプラグインを読み込めたか) は番ごとに決め直し、`init` を受けずに終わった番へ前の番の値を持ち越さない (FEASIBILITY.md「PoC 結果 > agent-sdk-conversation」、`features/harness.md`「使った版の記録」)
+- Agent SDK の `plugins` で渡したプラグインは、端末用に入れたプラグインと同じ名前なら、渡した方だけが読み込まれる。`settings` の `enabledPlugins` で 1 つのキーを `false` にすると、そのプラグインは読み込まれない。読み込んだプラグインは、`init` の `plugins` にパスと `plugin.json` の `version` が並び、読み込めなかったものは `plugin_errors` に出る。`enabledPlugins` で同じ名前のキーを止めても、`plugins` で渡したプラグインは読み込まれる (Agent SDK 0.3.332。FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」、`features/harness.md`「実行に渡すもの」)
+- Agent SDK は、`init` (`system` の `init`) を実行の始めだけでなく番ごとに流す。`init` から決める番の値 (モデルと fast mode) は番ごとに決め直し、`init` を受けずに終わった番へ前の番の値を持ち越さない (FEASIBILITY.md「PoC 結果 > agent-sdk-conversation」)
 - Claude Agent SDK 0.3.332 は、MCP の `tools/call` で `arguments` を省くと、空のオブジェクトを受け付けるツールでも入力エラーを返す。履歴ツールでは SDK が検査する前に、省略時だけ `{}` を補って引数を検査する。入力に誤りがあれば、最初の誤りの直し方だけを日本語で返す。
 - Agent SDK のアプリのツールに入力の形 (zod の shape) を渡すと、最上位に余分なキーを付けた呼び出しを断らず、そのキーを除いてハンドラに渡す。会話の記録には除く前の入力が残るので、記録を読み直す処理とツールの判定が食い違う。アプリのツールは、最上位も余分なキーを断る形 (`z.strictObject`) で登録する (Agent SDK 0.3.332。`features/recap.md`「エッジケースの決定」2)
 - Claude Code の会話の記録は、既定で 30 日後に消える。会話の実行には SDK の `settings: { cleanupPeriodDays: 36500 }` を渡し、保存期間を 36,500 日にする。ユーザーの設定ファイルは書き換えない。`0` は無効なので使わない (PoC `session-retention`)

@@ -36,13 +36,14 @@
 | プレフィックスと個別の割り当ての保存 | 契約, シーケンス | 状態機械: 設定の取得、版の照合、配信の順を決める。設定に新しい状態を持たせない |
 | タイムラインのバックアップと環境変数 | 契約 | 状態機械: 保管先と復元の対象を定める。復元の手順はアプリのデータベースと共通である |
 | `vp run prod` の子プロセスの扱い | デシジョンテーブル | 状態機械: 扱いは「復元のどの段階か」と「どの出来事か」の 2 つの条件の組で決まる。段階は復元の手順 1〜9 の一本道で進み、`docs/design/EVENTS.md` の画面の出来事 (画面の移動・削除など) は届かないので、条件 × 結果の表で書く |
-| 設定のタブと操作先 | デシジョンテーブル | 状態機械: 初期表示は指定と所属先の組で決まる。編集中の値と手動更新は各欄が管理する |
+| 設定のタブと操作先 | デシジョンテーブル | 状態機械: 初期表示は指定と所属先の組で決まる。編集中の値は各欄が管理する |
 
 ## 入出力と振る舞い
 
 ### この機能の前提
 
 - 接続範囲は DESIGN.md「横断規約 > 接続範囲」に従う。本書では `/api/me` の役割と起動の設定を定める
+- Mac Studio には Deno を入れ、`vp run prod` を起動するシェルの `PATH` から使えるようにする。ランナーは、ハーネスの改善案を反映するときに、作業場所で `deno run -A harness/tools/build-codex-agents.ts` を実行する (`features/improvements.md`「反映の手順」)
 - 環境変数の値の形、既定の値、読むプロセス、起動を失敗させる条件は、本書の「環境変数」が正本である。名前と用途の一覧は DESIGN.md「開発・検証コマンド」にある
 - ランナーの再起動の扱いは DESIGN.md「横断規約 > ランナーの再起動」が正本である。Mac の再起動のあとも、この扱いで動く
 - キーの割り当ての仕組み (既定の割り当て、動作の名前、コマンド行、キーの書き方) は `features/buffer-ui.md` が持つ。本書は、割り当ての保存・API・重なりの扱い・ヘルプの画面を持つ
@@ -110,7 +111,7 @@ PORT=4580 vp run prod
 | `MANTRA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
 | `MANTRA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`MANTRA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`MANTRA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
 | `MANTRA_GH` | `gh` の偽物の台本のファイルのパス。あると `gh` を偽物にする | 無し (実物を使う) | 画面のサーバー、ランナー | 本番の起動である (両方) |
-| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに基準のファイルを読むリポジトリのパス (テストと E2E 用) | 無し (ランナーの起動に使うファイルの 2 つ上のディレクトリ) | ランナー | 本番の起動である (ランナー) |
+| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) | 無し (起動に使うファイルの 2 つ上のディレクトリ) | ランナー、画面のサーバー | 本番の起動である (ランナー、画面のサーバー) |
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書 (anthy-unicode の `anthy.dic`) のファイルのパス | 無し (決まった場所を探す。`features/prompt-ime.md`「辞書の配信」) | 画面のサーバー | なし (日本語入力を使うときに、ファイルが無ければ辞書が無いと、読めなければ読めないと知らせる) |
 | `MANTRA_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` | 画面のサーバー、ランナー | なし |
 | `MANTRA_RESTORE_DELAY_MS` | 「復元」の手順 3 で、2 つのプロセスに終わるよう伝えるまで待つミリ秒。テストが短くするために使う | `2000` | `vp run prod` (`scripts/prod.mjs`) | なし |
@@ -165,7 +166,6 @@ PORT=4580 vp run prod
 | `restore.json` と、それを書くときの一時ファイル `restore-<UUID>.tmp` | 復元の依頼 (復元のあいだだけある) | 画面のサーバーが書き、復元の処理か起動の処理が消す |
 | `restore-worker.lock` と `restore-worker.lock.guard` | 復元の受理・実行・後始末を直列に行うロック | 復元の処理、画面のサーバー、ランナー |
 | `restore-result.json` | 最後に処理した復元の結果 | 復元の処理、起動の処理 |
-| `harness/` | ハーネスのリポジトリの取得 (`repo.git`) と、コミットごとに展開した版のディレクトリ (`versions/`)。中身は `features/harness.md`「ハーネスの取得」 | ランナー |
 
 実行時のディレクトリの中身:
 
@@ -417,7 +417,7 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 
 | プロジェクトの指定 | 選択中のワークスペースのプロジェクト | 初めて開くタブとフォーカス |
 | --- | --- | --- |
-| なし | 1 件以上 | 「全体」の「ハーネス」のリポジトリ。もう一方のタブにはツリーの先頭のプロジェクト名を出す |
+| なし | 1 件以上 | 「全体」の「AI の実行」の「エージェント」。もう一方のタブにはツリーの先頭のプロジェクト名を出す |
 | なし | 0 件 | 同じく「全体」。もう一方は「プロジェクト」とし、開くと「プロジェクトはまだありません」と「プロジェクトを登録する」を出す |
 | あり | 指定先がある | プロジェクト名のタブの「エージェント」 |
 | あり | 指定先を開けない | 別のプロジェクトに切り替えず、所属の確認とエラーの表示は下記に従う |
@@ -434,7 +434,6 @@ PC の主のウィンドウに「全体」とプロジェクト名のタブを�
 | --- | --- |
 | AI の実行 | 全体の既定を選ぶ。項目と保存の操作は `features/project-settings.md`「全体の AI の設定」に従う |
 | 設計から実装へ | 「実装スキル」を置く。値、保存、補完は `features/design-implementation.md`「設定の「全体」の実装スキル」「実装スキルの補完」に従う |
-| ハーネス | 「リポジトリ」と「ハーネスの版」。手動更新と結果は `features/harness.md`「設定の画面」に従う |
 | 改善 | 「改善」「個人の指示のリポジトリ」「個人の指示の対象のパス」をこの順に置く。「改善」の右には毎日の回の時刻と、最後の回の失敗を出す。形と保存は `features/improvements.md`「改善の設定」に従う |
 | バックアップ | 「自動バックアップ」に毎日の時刻、「前回の保存」に日時と日数を出す。失敗時は失敗の表示と記録された日時・理由を出す。日時は端末の時刻で表示する。「バックアップから復元する」で「復元」の一覧を開く |
 | キーの割り当て | プレフィックスと変更した項目の件数を示し、「キーの割り当てを開く」を置く |
@@ -508,7 +507,6 @@ BR-072 は、次の作りで満たす。
   "push": { "vapidPublicKey": "BEl6…" },
   "defaultAgent": { "agent": "claude", "apiProvider": "default", "model": null },
   "implementationSkill": "dev-impl",
-  "harness": { "repository": "skanehira/harness", "status": "ready", "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f…", "preparedAt": 1764093600000 }, "error": null },
   "improvement": { "enabled": true, "personalRepository": "", "personalPaths": "", "state": { "running": false, "progress": null, "criteriaCheckedAt": null, "lastFullStartedAt": null, "lastKind": null, "lastStartedAt": null, "lastFinishedAt": null, "lastError": null } }
 }
 ```
@@ -519,7 +517,6 @@ BR-072 は、次の作りで満たす。
 - `push.vapidPublicKey` は、通知の購読に使う VAPID の公開鍵である (`features/inbox.md`)
 - `defaultAgent` は全体の AI の設定である (`features/project-settings.md`「全体の AI の設定」)。API キーは返さない
 - `implementationSkill` は全体の設定の実装スキルで、保存しているスキル名か `null` である。形と保存の決まりは `features/design-implementation.md`「PUT `/api/settings/implementation-skill`」が持つ
-- `harness` は、ハーネスのリポジトリと取得の状態である。形と値の決め方は `features/harness.md`「`GET /api/settings` の `harness`」が持つ
 - `improvement` は、改善を止めているかと、個人の指示のリポジトリ・対象のパス、改善の回の状態である。形と値の決め方は `features/improvements.md`「`GET /api/settings` の `improvement` と、PUT `/api/settings/improvement`」が持つ
 
 ### PUT /api/settings/keymap
@@ -558,7 +555,7 @@ BR-072 は、次の作りで満たす。
 
 ### 配信
 
-キーの割り当てを保存したときと、ハーネスの設定か取得の状態が変わったとき (`features/harness.md`「ランナーとのやりとり」) に、`app` の `settings_changed` を送る (`features/runtime.md`「配信」)。画面は `GET /api/settings` を読み直す。
+キーの割り当てを保存したときに、`app` の `settings_changed` を送る (`features/runtime.md`「配信」)。画面は `GET /api/settings` を読み直す。
 
 ## 実装の配置
 
