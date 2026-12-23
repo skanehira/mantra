@@ -1410,7 +1410,6 @@ export class BufferController {
         : "main";
     }
     if (stored === "right") return this.right.current ? "right" : "main";
-    if (stored === "tree") return this.state.treeOpen ? "tree" : "main";
     return "main";
   }
   private persistCurrentSplit(): void {
