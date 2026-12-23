@@ -312,6 +312,7 @@ function ConversationResume({ picker }: { picker: ResumePicker }) {
             >
               <div className="shrink-0 border-b border-line p-3">
                 <input
+                  data-1p-ignore=""
                   key={project?.id ?? "projects"}
                   autoFocus
                   role="combobox"

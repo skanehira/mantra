@@ -258,6 +258,7 @@ function ConversationStart({ starter }: { starter: Starter }) {
           <span className="shrink-0 leading-7 text-muted">プロジェクト</span>
           <div className="min-w-0 flex-1">
             <input
+              data-1p-ignore=""
               role="combobox"
               aria-label="プロジェクト"
               aria-expanded={state.focus === "field"}

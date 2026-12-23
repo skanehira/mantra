@@ -620,6 +620,7 @@ export function SearchScreen({
       <TopBar title="検索" />
       <div className="shrink-0 border-b border-line bg-surface p-2">
         <input
+          data-1p-ignore=""
           type="search"
           aria-label="探す語"
           defaultValue={query}

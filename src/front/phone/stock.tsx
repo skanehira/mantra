@@ -379,6 +379,7 @@ function StockInput({
           />
         </label>
         <textarea
+          data-1p-ignore=""
           {...completion.input}
           aria-label={prompt.label}
           rows={3}

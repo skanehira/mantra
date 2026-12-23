@@ -10,3 +10,7 @@
 ## テスト
 
 - 入出力を持たない関数で入力の組み合わせが多いものには、property テストを書く。ファイルの名前、正の性質、seed の扱いは DESIGN.md「開発・検証コマンド」に従う
+
+## 入力欄
+
+1Password のブラウザーの拡張機能が補完候補を出さないよう、文字を入力する欄 (`input` と `textarea`) には `data-1p-ignore=""` を付ける。`autocomplete="off"` だけでは、1Password はその欄を無視しない。
