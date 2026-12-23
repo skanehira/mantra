@@ -42,6 +42,21 @@
   },
   "rules": [
     {
+      "match": "^並行の返事 [AB]$",
+      "steps": [
+        {
+          "stream": {
+            "prefix": "返事",
+            "count": 20,
+            "interval_ms": 150
+          }
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
       "match": "予約の変更手順を確認して$",
       "steps": [
         {

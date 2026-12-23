@@ -1369,7 +1369,8 @@ export class BufferController {
       active,
     });
     this.splitWindows.setActive(this.splitWindows.focused, active as SplitActive);
-    this.update({ active }, false);
+    const promptActive = this.state.active === "prompt" && this.state.prompt !== null;
+    this.update({ active: promptActive ? "prompt" : active }, false);
   }
   focus(side: string, insert = false): void {
     const shell = this.activeShell();

@@ -280,16 +280,12 @@ function shownCandidate(route: Route): string | null {
   return route.kind === "project" && !route.view ? `project:${route.id}` : null;
 }
 
-export function shownCandidates(controller: BufferController, route: Route) {
-  const focused = controller.snapshot().splitId;
+export function shownCandidates(controller: BufferController) {
   return controller.splitWindows.splits().flatMap((split) => {
-    const splitRoute =
-      split.id === focused
-        ? route
-        : {
-            ...parseRoute(split.url),
-            ...(split.entry === undefined ? {} : { entry: split.entry }),
-          };
+    const splitRoute = {
+      ...parseRoute(split.url),
+      ...(split.entry === undefined ? {} : { entry: split.entry }),
+    };
     const key = shownCandidate(splitRoute);
     return key ? [{ key, splitId: split.id }] : [];
   });
@@ -783,7 +779,7 @@ function startDesktop(
       workspaceId: space.id,
       workspaceName: space.name,
       focusedSplitId: controller.snapshot().splitId,
-      current: shownCandidates(controller, navigation.snapshot()),
+      current: shownCandidates(controller),
     }),
     open: (plan, candidate) => void openCandidate(plan, candidate),
     subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),

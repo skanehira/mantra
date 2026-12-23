@@ -3787,6 +3787,27 @@ describe("分割ウィンドウ", () => {
     }).toEqual({ w1: false, w2: false, active: "prompt" });
   });
 
+  it("入力欄を開いているあいだに画面を表示しても、操作中のウィンドウは入力欄のままにする", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    act(() => {
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        submit: vi.fn(),
+        close: vi.fn(),
+      });
+    });
+    act(() => {
+      controller.applyScreen("/conversations/c2", "main");
+    });
+    expect({ active: controller.snapshot().active, split: controller.snapshot().splitId }).toEqual({
+      active: "prompt",
+      split: "w2",
+    });
+  });
+
   it("分割ウィンドウの中の見出しをマウスで押すと、その分割ウィンドウとウィンドウへフォーカスを移し、見出しの印が移る", async () => {
     const controller = new BufferController({ url: "/a", navigate: vi.fn() });
     await controller.openInNewSplit("vertical", "/b", "none");

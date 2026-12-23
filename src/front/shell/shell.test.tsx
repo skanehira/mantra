@@ -5,6 +5,7 @@ import { errorResponseSchema } from "../../shared/api";
 import { App, type ScreenLoader } from "../App";
 import type { NavigationPort, StorePort } from "./navigation";
 import { BufferController } from "../buffer/controller";
+import { parseRoute } from "../lib/routes";
 import { createNavigation } from "./navigation";
 import { ServerConnectionGate, createServerStateLoader } from "./ServerConnectionGate";
 import { ShellBoundary } from "./ShellBoundary";
@@ -227,6 +228,46 @@ describe("アプリシェル", () => {
       missing: true,
       home: true,
     });
+  });
+
+  it("分割で新しい会話を開くあいだナビゲーションの画面が遅れても、新しい分割ウィンドウに前の会話の画面を読み込まない", async () => {
+    const navigation = createNavigation({ kind: "conversation", id: "a" }, reload);
+    let release: () => void = () => {};
+    const controller = new BufferController({
+      url: "/conversations/a",
+      navigate: (url) =>
+        new Promise<void>((resolve) => {
+          release = () => {
+            navigation.open(parseRoute(url));
+            resolve();
+          };
+        }),
+    });
+    const loaded: string[] = [];
+    const loadScreen: ScreenLoader = async (route, splitId) => {
+      const name = route.kind === "conversation" ? route.id! : route.kind;
+      loaded.push(`${splitId}:${name}`);
+      return {
+        kind: "ready",
+        title: `${splitId} の ${name}`,
+        content: <p>{`本文 ${splitId} の ${name}`}</p>,
+      };
+    };
+    session(<App controller={controller} navigation={navigation} loadScreen={loadScreen} />);
+    await screen.findByText("本文 w1 の a", { exact: true });
+    loaded.length = 0;
+    let opening!: Promise<void>;
+    act(() => {
+      opening = controller.openInNewSplit("horizontal", "/conversations/b", "none");
+    });
+    await waitFor(() => expect(loaded).toContain("w2:b"));
+    expect(loaded).not.toContain("w2:a");
+    await act(async () => {
+      release();
+      await opening;
+    });
+    expect(await screen.findByText("本文 w2 の b", { exact: true })).toBeInTheDocument();
+    expect(screen.getAllByText("本文 w1 の a", { exact: true })).toHaveLength(1);
   });
 
   it.each([

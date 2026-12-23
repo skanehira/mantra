@@ -1380,7 +1380,7 @@ it("左のツリーの「改善案」は、設定の回の状態を読み、回�
 it("分割ウィンドウごとに表示中の候補を集める", async () => {
   const controller = new BufferController({ url: "/conversations/c1" });
   await controller.openInNewSplit("horizontal", "/projects/p1", "none");
-  expect(shownCandidates(controller, { kind: "project", id: "p1" })).toEqual([
+  expect(shownCandidates(controller)).toEqual([
     { key: "conversation:c1", splitId: "w1" },
     { key: "project:p1", splitId: "w2" },
   ]);
