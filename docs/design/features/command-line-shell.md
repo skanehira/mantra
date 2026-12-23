@@ -242,7 +242,7 @@ PC のコマンド行で :! に続けてシェルコマンドを書き、候補�
 | 実行先の解決に使う場所とターミナルの記録を渡す | UI | `src/front/lib/worktree-workspace.tsx` | 足す |
 | 出力の代替画面の検出と長さの上限 (入力欄の一時端末と共有し、開始の通知を待たない読み方と上限の文を足す) | UI (土台) | `src/front/buffer/prompt-shell-output.ts` | 足す |
 | 出力の行と SGR の色と装飾を読む (裏で動くコマンドの詳細と共用し、途中の出力でも読めるようにする) | UI | `src/front/lib/commands/ansi.ts` | 足す |
-| 途中の出力の SGR の読み取りの property テスト (裏で動くコマンドの詳細の分に足す) | テスト | `src/front/lib/commands/ansi.prop.test.ts` | 足す |
+| 途中の出力の SGR の読み取りと、見える文字を保って SGR 以外の制御列を出さない性質の property テスト (裏で動くコマンドの詳細の分に足す) | テスト | `src/front/lib/commands/ansi.prop.test.ts` | 足す |
 | `:!` のヘルプの行 | UI (土台) | `src/front/buffer/help-lines.ts` | 足す |
 | シェルコマンドの接続のフレームの型とスキーマ | 共有 | `src/shared/api/command-shell.ts` | 作る |
 | コマンド名と実行先のディレクトリの候補を返す API の道 | API ハンドラ | `src/server/modules/workspace/adapter/shell-routes.ts` | 作る |
@@ -251,6 +251,8 @@ PC のコマンド行で :! に続けてシェルコマンドを書き、候補�
 | 実行先のディレクトリと PATH の実行ファイルを読むユースケース | ユースケース | `src/server/modules/workspace/usecase/shell-candidates.ts` | 作る |
 | PATH の実行ファイルと実行先のディレクトリを読む実物 (ディレクトリの読み取りは `src/server/modules/workspace/adapter/directory-reader.ts` を共用する) | インフラ | `src/server/modules/workspace/adapter/shell-candidates.ts` | 作る |
 | シェルコマンドの接続 (`/ws/command-shell`) | インフラ | `src/server/modules/workspace/adapter/command-shell-ws.ts` | 作る |
+| シェルに渡すコマンドの検査 (空・長さ・NUL と改行) と、シェルに渡す引数と環境変数の組み立てを純粋な関数にする | ドメイン | `src/server/modules/workspace/domain/shell-command.ts` | 作る |
+| コマンドの検査とシェルに渡す引数の property テスト | テスト | `src/server/modules/workspace/domain/shell-command.prop.test.ts` | 作る |
 | 1 回の実行のためにシェルを `-c` で起動する口と、割り込みと大きさの変更、後始末 | インフラ | `src/server/modules/workspace/adapter/pty-session.ts`、`src/server/modules/workspace/adapter/terminal-jobs.ts` | 足す |
 | 実行の口の型と、実行のセッションの数え方 | ドメイン | `src/server/modules/workspace/domain/terminal-ports.ts` | 足す |
 | 実行先の解決を補完の API からも使えるようにする | ユースケース | `src/server/modules/workspace/usecase/open-terminal.ts` | 足す |
@@ -258,8 +260,8 @@ PC のコマンド行で :! に続けてシェルコマンドを書き、候補�
 | コマンド行の編集と `:!` の補完の単体テスト | テスト | `src/front/buffer/CommandLine.test.tsx` | 足す |
 | コマンド行のシェルコマンドの状態遷移の単体テスト | テスト | `src/front/buffer/command-shell.test.ts` | 作る |
 | 結果の画面のモーダルの単体テスト (ヘッダーの状態の文言、キー、スクロール、空の出力、SGR の色と装飾の描画) | テスト | `src/front/buffer/CommandShellModal.test.tsx` | 作る |
-| 出力の制御列の読み取りの property テスト (入力欄の一時端末の分に足す) | テスト | `src/front/buffer/prompt-shell.prop.test.ts` | 足す |
-| 補完の対象の語の切り出しの property テスト | テスト | `src/front/buffer/command-shell.prop.test.ts` | 作る |
+| 出力の制御列の読み取り・上限・代替画面の検出の property テスト (入力欄の一時端末の分に足す) | テスト | `src/front/buffer/prompt-shell.prop.test.ts` | 足す |
+| 補完の対象の語の切り出しと状態機械の遷移の property テスト | テスト | `src/front/buffer/command-shell.prop.test.ts` | 作る |
 | シェルコマンドの補完の単体テスト | テスト | `src/front/buffer/shell-completion.test.ts` | 作る |
 | 補完の候補の規則の property テスト | テスト | `src/front/buffer/shell-completion.prop.test.ts` | 作る |
 | コマンド名と実行先のディレクトリの候補の API の結合テスト | テスト | `src/server/modules/workspace/adapter/shell-routes.test.ts` | 作る |
@@ -303,5 +305,5 @@ PC のコマンド行で :! に続けてシェルコマンドを書き、候補�
 
 E2E 対象動線: （US-101）`:!` で始まるコマンド行で Enter を押すと、操作中の分割ウィンドウの画面の場所でシェルがコマンドを実行し、結果の画面が開いて出力が表示され、終了コードが 0 でないときは終了コードも表示され、Enter で元の画面に戻る
 
-- 前提。単体では状態機械をモデルと照合し、語の切り出しと補完の候補の規則を `*.prop.test.ts` の property テストで確かめる。結合では擬似端末とジョブ、PATH のディレクトリと実行先のディレクトリを偽物にし、シェルの出力を分割して流す。実物を使う範囲は `features/runtime.md`「外界を使うテスト」に従う
+- 前提。単体では状態機械をモデルと照合し、語の切り出しと補完の候補の規則を `*.prop.test.ts` の property テストで確かめる。コマンド実行は危険なので、決めた安全の性質も property テストで確かめる: シェルを起動するのは前置きが `:` で入力が `!` で始まり、`!` の後ろが空か空白だけでないときだけで、ほかの入力や補完・履歴の操作では起動しない。シェルに渡すコマンドは `!` の後ろの文字と 1 文字も変わらず、`$SHELL` の `-c` の 1 引数として渡す。64 KiB を超えるコマンドと、NUL や改行を含むコマンドは起動しない。実行先は ID の組からだけ決まり、自由なパス・シェル・環境変数は受け付けず、環境変数から `MANTRA_` で始まるものと API の鍵を除く。出力は 10 万文字を超えたらそれ以上溜めず、接続を閉じて失敗にする。制御列を除いた見える文字の順と行を保ち、SGR 以外の制御列を出さない。補完の操作で実行の状態は変わらない。結合では擬似端末とジョブ、PATH のディレクトリと実行先のディレクトリを偽物にし、シェルの出力を分割して流す。実物を使う範囲は `features/runtime.md`「外界を使うテスト」に従う
 - E2E の流れ。既定の実行では `e2e/start-server.sh` が用意する terminal-shell が、引数付きの起動では引数をそのまま渡す。見本の会話とファイルを用意し、`:!` にコマンドを打って補完し、実行して結果を確かめ、Enter で元の画面に戻ることを確かめる。画面の見本は `UI_SKETCH.html` の `pc-conv--cmdline-shell-command`、`pc-conv--cmdline-shell-path`、`pc-conv--cmdline-shell-result` を使う
