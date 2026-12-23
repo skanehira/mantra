@@ -48,6 +48,8 @@ import type { StockDependencies } from "./modules/stock/domain/ports";
 
 import { createWorktreeRoutes } from "./modules/workspace/adapter/worktree-routes";
 import type { WorktreeDependencies } from "./modules/workspace/domain/worktree-ports";
+import { createShellRoutes } from "./modules/workspace/adapter/shell-routes";
+import type { ShellCandidatesDependencies } from "./modules/workspace/usecase/shell-candidates";
 import { createRecapRoutes } from "./modules/recap/adapter/http";
 import type { RecapDependencies } from "./modules/recap/domain/ports";
 import { createSettingsRoutes } from "./modules/settings/adapter/routes";
@@ -76,6 +78,7 @@ export type AppOptions = {
   worktrees?: WorktreeDependencies;
   recap?: RecapDependencies;
   ime?: ImeDependencies;
+  shell?: ShellCandidatesDependencies;
 };
 
 export function createApp(options: AppOptions): Hono {
@@ -199,6 +202,7 @@ export function createApp(options: AppOptions): Hono {
   if (options.stock) app.route("/api", createStockRoutes(options.stock));
   if (options.worktrees) app.route("/api", createWorktreeRoutes(options.worktrees));
   if (options.ime) app.route("/api", createImeRoutes(options.ime));
+  if (options.shell) app.route("/api", createShellRoutes(options.shell));
 
   if (options.clientDir !== undefined) {
     const serveClient = serveStatic({ root: options.clientDir });

@@ -35,6 +35,7 @@ import { createStockDependencies } from "./modules/stock/adapter/dependencies";
 import { createProjectDependencies } from "./modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "./modules/workspace/adapter/worktree-dependencies";
 import { createWorkspaceDependencies } from "./modules/workspace/adapter/dependencies";
+import { createShellCandidatesDependencies } from "./modules/workspace/adapter/shell-candidates";
 
 const environment = readEnvironment("server", process.env, homedir(), (path) => {
   try {
@@ -159,6 +160,7 @@ const server = serve(
           }),
       ),
       ime: getImeDependencies(env.anthyDictionary),
+      shell: createShellCandidatesDependencies(getDatabase),
     }).fetch,
     port: env.port,
     hostname: "0.0.0.0",

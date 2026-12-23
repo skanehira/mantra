@@ -1,10 +1,14 @@
 import { err, type Result } from "neverthrow";
 import type { OpenTerminalInput } from "../../../../shared/api/terminal";
+import type { CommandShellRun } from "../../../../shared/api/command-shell";
+import { parseShellCommand } from "../domain/shell-command";
 import type {
   TerminalDependencies,
   TerminalLocation,
   TerminalError,
+  TerminalTarget,
   SendPromptOutput,
+  SendCommandOutput,
 } from "../domain/terminal-ports";
 
 export function openTerminal(input: OpenTerminalInput, deps: TerminalDependencies) {
@@ -18,6 +22,33 @@ export function openPromptShell(
 ) {
   return withLocation(input, deps, true, (location) =>
     deps.sessions.openPrompt(location, input, send),
+  );
+}
+
+export function resolveTerminalLocation(
+  input: TerminalTarget,
+  deps: Pick<TerminalDependencies, "location">,
+): Result<TerminalLocation, TerminalError> {
+  return deps.location(input, true);
+}
+
+export function openCommandShell(
+  input: Pick<
+    CommandShellRun,
+    "projectId" | "conversationId" | "worktreeId" | "command" | "cols" | "rows"
+  >,
+  deps: TerminalDependencies,
+  send: SendCommandOutput,
+) {
+  const command = parseShellCommand(input.command);
+  if (command.isErr()) return err(command.error);
+  return withLocation(input, deps, true, (location) =>
+    deps.sessions.openCommand(
+      location,
+      { cols: input.cols, rows: input.rows },
+      command.value,
+      send,
+    ),
   );
 }
 
