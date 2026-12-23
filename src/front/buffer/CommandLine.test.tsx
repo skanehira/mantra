@@ -118,6 +118,24 @@ describe(":status の引数の補完", () => {
     expect(controller.snapshot().command).not.toBeNull();
   });
 
+  it("↑ / ↓ で候補を選び、端では反対の端へ移る", () => {
+    const { controller, input } = statusCommandLine();
+    fireEvent.change(input, { target: { value: "status " } });
+    expect(selectedOption().textContent).toBe("reply応答");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selectedOption().textContent).toBe("design設計");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(selectedOption().textContent).toBe("done完了");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selectedOption().textContent).toBe("reply応答");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input).toHaveValue("status design");
+    expect(candidates()).toBeNull();
+    expect(controller.snapshot().command).not.toBeNull();
+  });
+
   it("候補を選んで Enter を押すと、選んだ値を引数に入れてコマンドを実行する", async () => {
     const { controller, input, setStatus, notices } = statusCommandLine();
     fireEvent.change(input, { target: { value: "status " } });
@@ -137,6 +155,17 @@ describe(":status の引数の補完", () => {
     expect(controller.snapshot().command).not.toBeNull();
     fireEvent.keyDown(input, { key: "Escape" });
     expect(controller.snapshot().command).toBeNull();
+  });
+
+  it("Ctrl+e で閉じた後は ↑ / ↓ で履歴を呼び戻す", () => {
+    const { controller, input } = statusCommandLine();
+    controller.positions.addCommand("status done");
+    fireEvent.change(input, { target: { value: "status p" } });
+    expect(candidates()).not.toBeNull();
+    fireEvent.keyDown(input, { key: "e", ctrlKey: true });
+    expect(candidates()).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input).toHaveValue("status done");
   });
 
   it("Ctrl+e で値を入れずにウィンドウを閉じ、入力が変わるまで出し直さない", () => {
@@ -392,6 +421,34 @@ describe(":! の補完と実行", () => {
     );
   });
 
+  it("↑ / ↓ で候補を選び、端では反対の端へ移って Tab で入れる", async () => {
+    const { input } = shellCommandLine();
+    fireEvent.change(input, { target: { value: "!gi" } });
+    await waitFor(() => expect(candidates()).not.toBeNull());
+    expect(selectedOption().textContent).toBe("Git");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selectedOption().textContent).toBe("git");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(selectedOption().textContent).toBe("git");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(selectedOption().textContent).toBe("Git");
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input).toHaveValue("!Git ");
+    expect(candidates()).toBeNull();
+  });
+
+  it("IME の変換中の ↑ / ↓ は候補を選ばず、履歴も呼び戻さず IME に渡す", async () => {
+    const { controller, input } = shellCommandLine();
+    controller.positions.addCommand("!echo hi");
+    fireEvent.change(input, { target: { value: "!gi" } });
+    await waitFor(() => expect(candidates()).not.toBeNull());
+    expect(fireEvent.keyDown(input, { key: "ArrowDown", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: "ArrowUp", isComposing: true })).toBe(true);
+    expect(selectedOption().textContent).toBe("Git");
+    expect(input).toHaveValue("!gi");
+  });
+
   it("Tab で候補を入れ、候補が読み込み中のあいだの Enter は何も実行しない", async () => {
     let resolveCommands!: (value: { names: string[]; truncated: boolean }) => void;
     const pending = new Promise<{ names: string[]; truncated: boolean }>((resolve) => {
@@ -493,6 +550,8 @@ describe(":! の補完と実行", () => {
     controller.positions.addCommand("!cat ");
     fireEvent.change(input, { target: { value: "!gi" } });
     await waitFor(() => expect(candidates()).not.toBeNull());
+    fireEvent.keyDown(input, { key: "e", ctrlKey: true });
+    expect(candidates()).toBeNull();
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expect(input).toHaveValue("!cat ");
     await waitFor(() => expect(directory).toHaveBeenCalledWith(expect.anything(), ""));
@@ -503,6 +562,33 @@ describe(":! の補完と実行", () => {
           .map((option) => option.textContent),
       ).toEqual(["docs/", "my\\ file.txt"]),
     );
+  });
+
+  it.each([
+    {
+      name: "読み込み中",
+      overrides: {
+        commands: vi.fn(() => new Promise<{ names: string[]; truncated: boolean }>(() => {})),
+      },
+      shown: "候補を読み込んでいます…",
+    },
+    {
+      name: "失敗の案内だけ",
+      overrides: {
+        commands: vi.fn(async () => {
+          throw new Error("サーバーにつながりません");
+        }),
+      },
+      shown: "候補を読み込めませんでした: サーバーにつながりません",
+    },
+  ])("候補が並んでいないとき ($name) は ↑ / ↓ で履歴を呼び戻す", async ({ overrides, shown }) => {
+    const { controller, input } = shellCommandLine(overrides);
+    controller.positions.addCommand("!echo hi");
+    fireEvent.change(input, { target: { value: "!gi" } });
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(candidates()).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input).toHaveValue("!echo hi");
   });
 
   it(":! の後ろが空か空白だけなら実行せずメッセージを出し、64 KiB を超えると断る", async () => {

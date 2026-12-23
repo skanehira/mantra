@@ -38,6 +38,7 @@
 :root { --ground:#f4f5f7; --surface:#ffffff; --raised:#eceef2; --line:#e1e4ea; --cursor-line:#e4e8fa; --cursor-line-band:#d8ddf5; --ink:#1a1d24; --muted:#646c7c; --sel:#dde1ff; --accent:#4753d6; --done:#1c8650; --doing:#946200; --wait:#b8264c; --add:#e0f4e7; --del:#fde4e9; color-scheme:light; }
 body { background:var(--ground); color:var(--ink); font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif; -webkit-font-smoothing:antialiased; word-break:auto-phrase; }
 .cmd-input { caret-color:var(--accent); }
+.cmd-input:focus-visible { outline:none; }
 .cmd-input::selection { background:var(--sel); }
 .md-part-list { list-style:none; margin:0; padding:0; }
 .md-part-list > li { position:relative; padding-left:2em; }
@@ -5648,14 +5649,14 @@ function PC() {
                 setShellResult({ command: text, shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean", error: "" });
                 setMode("NORMAL");
               };
-              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span aria-hidden="true" className="pr-1">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 outline-none min-w-0 bg-transparent border-0"
+              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span className="flex min-w-0 flex-1 items-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent"><span aria-hidden="true">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 min-w-0 bg-transparent border-0"
                   onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
                     if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
                     if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setCmdSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
                     if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
                     if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
                     if (e.key === "Tab" && list.length) { e.preventDefault(); pick(Math.min(cmdSel, list.length - 1)); return; }
-                    if (e.key === "Enter") { e.preventDefault(); if (list.length) { if (shellMode) { pick(Math.min(cmdSel, list.length - 1)); return; } setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); return; } setMode("NORMAL"); if (shellMode) runShell(); else runCmd(cmd); } }} />{cands.length === 0 && <span className="text-[12px] font-sans shrink-0"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
+                    if (e.key === "Enter") { e.preventDefault(); if (list.length) { if (shellMode) { pick(Math.min(cmdSel, list.length - 1)); return; } setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); return; } setMode("NORMAL"); if (shellMode) runShell(); else runCmd(cmd); } }} /></span>{cands.length === 0 && <span className="ml-2 text-[12px] font-sans shrink-0"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
                 {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change={shellMode ? "cmdline:シェルコマンドの候補" : "status-pending:ステータスの候補"} hint={shellMode ? [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab / Enter", "入れる"], ["Esc", "閉じる"]] : [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
               </span>;
             })()

@@ -331,6 +331,11 @@ export function CommandLine({
         if (shownItems.length > 0) setSelected(stepSelection(selectedIndex, shownItems.length, -1));
         return;
       }
+      if ((key === "ArrowDown" || key === "ArrowUp") && shownItems.length > 0) {
+        event.preventDefault();
+        setSelected(stepSelection(selectedIndex, shownItems.length, key === "ArrowDown" ? 1 : -1));
+        return;
+      }
       if (ctrl && key === "e") {
         event.preventDefault();
         setClosedFrom(value);
@@ -433,33 +438,35 @@ export function CommandLine({
   return (
     <div
       ref={frameRef}
-      className="relative flex h-10 shrink-0 items-center gap-2 border-t border-line bg-ground px-3 py-2 font-sans text-[15px] leading-6"
+      className="relative flex h-10 shrink-0 items-center border-t border-line bg-ground px-3 py-2 font-sans text-[15px] leading-6"
     >
-      <span aria-hidden="true" className="shrink-0">
-        {prefix ?? ":"}
+      <span className="flex min-w-0 flex-1 items-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+        <span aria-hidden="true" className="shrink-0">
+          {prefix ?? ":"}
+        </span>
+        <input
+          data-1p-ignore=""
+          ref={inputRef}
+          aria-label={(prefix ?? ":") === ":" ? "コマンド" : "検索"}
+          className="min-w-0 flex-1 bg-transparent caret-accent selection:bg-sel focus:outline-none"
+          value={value}
+          autoFocus
+          onChange={(event) => {
+            const next = event.target.value;
+            const at = event.target.selectionStart ?? next.length;
+            changeValue(next, at);
+          }}
+          onSelect={(event) => {
+            pendingCursor.current = null;
+            const next = event.currentTarget.selectionStart ?? 0;
+            if (next === cursorRef.current) return;
+            cursorRef.current = next;
+            setCursor(next);
+            refreshShell(valueRef.current, next);
+          }}
+          onKeyDown={onKeyDown}
+        />
       </span>
-      <input
-        data-1p-ignore=""
-        ref={inputRef}
-        aria-label={(prefix ?? ":") === ":" ? "コマンド" : "検索"}
-        className="min-w-0 flex-1 bg-transparent caret-accent selection:bg-sel focus:outline-2 focus:outline-offset-2 focus:outline-accent"
-        value={value}
-        autoFocus
-        onChange={(event) => {
-          const next = event.target.value;
-          const at = event.target.selectionStart ?? next.length;
-          changeValue(next, at);
-        }}
-        onSelect={(event) => {
-          pendingCursor.current = null;
-          const next = event.currentTarget.selectionStart ?? 0;
-          if (next === cursorRef.current) return;
-          cursorRef.current = next;
-          setCursor(next);
-          refreshShell(valueRef.current, next);
-        }}
-        onKeyDown={onKeyDown}
-      />
       {shown ? (
         <CompletionWindow
           answer={shown}
@@ -469,7 +476,7 @@ export function CommandLine({
           pick={(at) => pick(at, shown)}
         />
       ) : (
-        <span className="shrink-0 text-xs text-muted">Enter 実行　Esc やめる　:h ヘルプ</span>
+        <span className="ml-2 shrink-0 text-xs text-muted">Enter 実行　Esc やめる　:h ヘルプ</span>
       )}
     </div>
   );
