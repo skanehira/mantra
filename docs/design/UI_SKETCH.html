@@ -1921,8 +1921,8 @@ const HELP = [
   hk("l", "次の画像", "添付画像", "prompt.image.next"),
   hk("d", "画像を外す", "添付画像", "prompt.image.delete"),
   hk("Enter", "画像を開く", "添付画像", "prompt.image.open"),
-  hk("L", "次の画像か図を出す", "画像表示", "image.next"),
-  hk("H", "前の画像か図を出す", "画像表示", "image.prev"),
+  hk("Ctrl+l", "次の画像か図を出す", "画像表示", "image.next"),
+  hk("Ctrl+h", "前の画像か図を出す", "画像表示", "image.prev"),
   hk("Esc", "画像を閉じる", "画像表示", "image.close"),
   hk("Space x", "AI を止める", "会話"), hk("Enter", "その選択肢で答える", "選択肢の行"),
   { k: "head", t: "質問と指示" },
@@ -2038,8 +2038,8 @@ const KEY_EXAMPLES = {
     "prompt.ime.commit": ["確定する", "<CR>"],
   },
   画像表示: {
-    "image.next": ["次の画像か図を出す", "L"],
-    "image.prev": ["前の画像か図を出す", "H"],
+    "image.next": ["次の画像か図を出す", "<C-l>"],
+    "image.prev": ["前の画像か図を出す", "<C-h>"],
     "image.close": ["画像を閉じる", "<Esc> q"],
   },
   ターミナル入力: {
@@ -5368,7 +5368,7 @@ function PC() {
   const backHint = rstack.length || right === "task" ? [["Ctrl+h", "前の表示へ"]] : [];
   const tabHint = v.s === "issue" ? [["Ctrl+l", `${TABS[((v.tab || 0) + 1) % TABS.length]}へ`], ["Ctrl+h", `${TABS[((v.tab || 0) + TABS.length - 1) % TABS.length]}へ`]] : [];
   const hints = confirm ? [["y", "実行する"], ["n", "やめる"]]
-    : viewer ? (viewer.n > 1 ? [["H", viewer.diagram ? "前の図" : "前の画像"], ["L", viewer.diagram ? "次の図" : "次の画像"], ["Esc", "閉じる"]] : [["Esc", "閉じる"]])
+    : viewer ? (viewer.n > 1 ? [["Ctrl+h", viewer.diagram ? "前の図" : "前の画像"], ["Ctrl+l", viewer.diagram ? "次の図" : "次の画像"], ["Esc", "閉じる"]] : [["Esc", "閉じる"]])
     : mode === "TERMINAL" ? [["Ctrl+]", "Normal へ"]]
     : focus === "prompt" && mode === "IMAGE" ? [["h l", "選ぶ"], ["d", "外す"], ["Enter", "開く"], ...(panesDemo && panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2" ? [] : [["Ctrl+w k", "本文へ"]])]
     : focus === "prompt" ? (panesDemo && panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2" ? [["Ctrl+w k", "上の分割ウィンドウへ"]] : [["Ctrl+w k", "会話へ移る (入力欄は開いたまま)"]])
@@ -5487,7 +5487,7 @@ function PC() {
               : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
-                  startLine={fieldStart ?? undefined}
+                  startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
               : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
@@ -5541,7 +5541,7 @@ function PC() {
       )}
       {viewer && (
         <div role="dialog" aria-label={`${viewer.diagram ? "図" : "画像"} ${viewer.k} / ${viewer.n}`} data-sketch-change={viewer.diagram ? "mermaid:図のモーダル" : "image-modal:画像のモーダル"} onMouseDown={(e) => { if (e.target === e.currentTarget) setViewer(null); }} className="absolute inset-x-0 top-0 bottom-14 z-20 flex flex-col items-center justify-center gap-2 p-8" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
-          <p className="text-[13px] font-bold text-ground flex items-baseline gap-4">{viewer.diagram ? "図" : "画像"} {viewer.k} / {viewer.n}<span data-sketch-change="statusline:キーの案内" className="text-[12px] font-normal">{[...(viewer.n > 1 ? [["H", viewer.diagram ? "前の図" : "前の画像"], ["L", viewer.diagram ? "次の図" : "次の画像"]] : []), ...(viewer.tall ? [["j / k / h / l", "動かす"]] : []), ["Esc", "閉じる"]].map(([k, d]) => <span key={k} className="mr-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
+          <p className="text-[13px] font-bold text-ground flex flex-wrap items-baseline justify-center gap-4">{viewer.diagram ? "図" : "画像"} {viewer.k} / {viewer.n}<span data-sketch-change="statusline:キーの案内" className="text-[12px] font-normal">{[...(viewer.n > 1 ? [["Ctrl+h", viewer.diagram ? "前の図" : "前の画像"], ["Ctrl+l", viewer.diagram ? "次の図" : "次の画像"]] : []), ...(viewer.tall ? [["j / k / h / l", "動かす"]] : []), ["Esc", "閉じる"]].map(([k, d]) => <span key={k} className="mr-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
           {viewer.diagram && viewer.tall
             ? <div className="min-h-0 w-full flex-1 overflow-auto rounded border border-line bg-ground p-4" style={{ maxHeight: "calc(100% - 2rem)" }}><img src={"data:image/svg+xml;utf8," + encodeURIComponent(mermaidSvg(MERMAID_TALL))} alt={`図 ${viewer.k} / ${viewer.n}`} className="mx-auto block max-w-none" /></div>
             : viewer.diagram
@@ -6782,6 +6782,7 @@ const SKETCH_VIEWS = {
   "pc-conv--quote-card-long": pc(CONV_V, null, { once: { "pc.userMd": "long" } }),
   "pc-conv--quote-card-jump": pc(CONV_V, null, { once: { "pc.userMd": "jump", "pc.msg": { t: "引用した箇所へ移りました。Ctrl+o で戻ります" } } }),
   "pc-conv--mermaid-modal": pc(CONV_V, null, { once: { "pc.mermaid": true, "pc.viewer": { k: 1, n: 1, diagram: true } } }),
+  "pc-conv--mermaid-modal-many": pc(CONV_V, null, { once: { "pc.mermaid": true, "pc.viewer": { k: 1, n: 2, diagram: true } } }),
   "pc-conv--mermaid-modal-tall": pc(CONV_V, null, { once: { "pc.mermaid": "tall", "pc.viewer": { k: 1, n: 1, diagram: true, tall: true } } }),
   "pc-conv--tool-group-open": pc(CONV_V, null, { once: { "pc.toolResults": true, "pc.openResults": { tools: true } } }),
   "pc-conv--tool-results-open": pc(CONV_V, null, { once: { "pc.toolResults": true, "pc.openResults": { tools: true, bash: true } } }),
@@ -6863,6 +6864,7 @@ const SKETCH_VIEWS = {
   "pc-terminal--normal": pc({ s: "terminal", tab: 0 }, null, { keep: { "pc.termDemo": true } }),
   "pc-terminal--visual": pc({ s: "terminal", tab: 0 }, null, { keep: { "pc.termDemo": "visual" } }),
   "pc-help": pc({ s: "help", tab: 0 }),
+  "pc-help--conversation": pc({ s: "help", tab: 0, helpAt: 50 }),
   "pc-help--prefix": pc({ s: "help", tab: 0 }, null, { keep: { "pc.conf2": { ...CONF0, プレフィックス: "," } } }),
   "pc-home--prefix": pc({ s: "home" }, null, { keep: { "pc.conf2": { ...CONF0, プレフィックス: "," } }, once: { "pc.leader": " " } }),
   "pc-usage": pc({ s: "usage" }),
@@ -6880,6 +6882,7 @@ const SKETCH_VIEWS = {
   "pc-settings--project": pc({s:"settings",project:"shop-api"}),
   "pc-settings--search": pc({s:"settings",filter:"ハーネス"}),
   "pc-settings--keys": keysScreen(),
+  "pc-settings--keys-images": keysScreen({ group: "画像表示" }),
   "pc-settings--keys-search": keysScreen({ group: "入力欄", query: "送る" }),
   "pc-settings--keys-changed": keysScreen({}, { "conversation.new": "<Leader>N <Space>T" }),
   "pc-settings--keys-record": keysScreen({ editing: "conversation.new", draft: "<Leader>N", slot: 1, strokes: "<Space>T" }, { プレフィックス: "," }),

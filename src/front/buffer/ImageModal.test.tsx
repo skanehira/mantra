@@ -77,16 +77,20 @@ async function mount(
   };
 }
 
-it("画像 3 枚の 2 枚目で開くと L / H で替わって端で止まり、j・Space・:・変換中のキーでは何も起きず、Command を伴うキーはブラウザに渡る", async () => {
+it("画像 3 枚の 2 枚目で開くと Ctrl+l / Ctrl+h で替わって端で止まり、H / L では替わらず、j・Space・:・変換中のキーでは何も起きず、Command を伴うキーはブラウザに渡る", async () => {
   const { controller, press, shown } = await mount(urls, 1);
   const opened = { ...shown(), hint: hint() };
   press("L");
+  const upperL = shown();
+  press("H");
+  const upperH = shown();
+  press("l", { ctrlKey: true });
   const next = shown();
-  press("L");
+  press("l", { ctrlKey: true });
   const last = shown();
-  press("H");
-  press("H");
-  press("H");
+  press("h", { ctrlKey: true });
+  press("h", { ctrlKey: true });
+  press("h", { ctrlKey: true });
   const first = shown();
   press("j");
   press(" ");
@@ -98,6 +102,8 @@ it("画像 3 枚の 2 枚目で開くと L / H で替わって端で止まり、
   });
   expect({
     opened,
+    upperL,
+    upperH,
     next,
     last,
     first,
@@ -110,8 +116,10 @@ it("画像 3 枚の 2 枚目で開くと L / H で替わって端で止まり、
     opened: {
       name: "画像 2 / 3",
       src: urls[1],
-      hint: "H 前の画像　L 次の画像　Esc 閉じる",
+      hint: "Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる",
     },
+    upperL: { name: "画像 2 / 3", src: urls[1] },
+    upperH: { name: "画像 2 / 3", src: urls[1] },
     next: { name: "画像 3 / 3", src: urls[2] },
     last: { name: "画像 3 / 3", src: urls[2] },
     first: { name: "画像 1 / 3", src: urls[0] },
@@ -120,6 +128,45 @@ it("画像 3 枚の 2 枚目で開くと L / H で替わって端で止まり、
     prefix: "",
     cursor: 1,
     passed: true,
+  });
+});
+
+it("前後の画像のキーを自分で変えていても変えたキーと新しい既定の Ctrl+h / Ctrl+l の両方が当たり、H / L の解除は新しい既定を外さない", async () => {
+  const { press, shown } = await mount(urls, 2, [
+    { context: "image-modal", keys: "p", to: { action: "image.prev" } },
+    { context: "image-modal", keys: "H", to: null },
+  ]);
+  press("p");
+  const saved = shown();
+  press("l", { ctrlKey: true });
+  const next = shown();
+  press("h", { ctrlKey: true });
+  const previous = shown();
+  press("p");
+  const savedAgain = shown();
+  press("H");
+  const upperH = shown();
+  expect({ saved, next, previous, savedAgain, upperH }).toEqual({
+    saved: { name: "画像 2 / 3", src: urls[1] },
+    next: { name: "画像 3 / 3", src: urls[2] },
+    previous: { name: "画像 2 / 3", src: urls[1] },
+    savedAgain: { name: "画像 1 / 3", src: urls[0] },
+    upperH: { name: "画像 1 / 3", src: urls[0] },
+  });
+});
+
+it("画像のモーダルの前後のキーに保存した別の割り当てがあるときは、新しい既定の Ctrl+h / Ctrl+l より保存した割り当てが優先される", async () => {
+  const { press, shown } = await mount(urls, 1, [
+    { context: "image-modal", keys: "<C-l>", to: { action: "image.left" } },
+    { context: "image-modal", keys: "<C-h>", to: { action: "image.right" } },
+  ]);
+  press("l", { ctrlKey: true });
+  const next = shown();
+  press("h", { ctrlKey: true });
+  const previous = shown();
+  expect({ next, previous }).toEqual({
+    next: { name: "画像 2 / 3", src: urls[1] },
+    previous: { name: "画像 2 / 3", src: urls[1] },
   });
 });
 
@@ -258,12 +305,12 @@ it("（US-077）URL の画像はリファラーを送らずに読み、ローカ
   const policy = () =>
     within(screen.getByRole("dialog")).getByRole("img").getAttribute("referrerpolicy");
   const first = policy();
-  press("L");
+  press("l", { ctrlKey: true });
 
   expect([first, policy()]).toEqual(["no-referrer", null]);
 });
 
-it("（US-077）説明文を渡した画像では画像の下に説明文を出し、H / L で画像を替えると説明文も替わり、説明文の無い画像では出さない", async () => {
+it("（US-077）説明文を渡した画像では画像の下に説明文を出し、Ctrl+h / Ctrl+l で画像を替えると説明文も替わり、説明文の無い画像では出さない", async () => {
   const { press, shown } = await mount(urls, 0, [], "image", [
     "変更前の画面",
     undefined,
@@ -277,31 +324,31 @@ it("（US-077）説明文を渡した画像では画像の下に説明文を出�
     text: dialog.textContent,
     below: (image.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
   };
-  press("L");
+  press("l", { ctrlKey: true });
   const middle = { name: shown().name, text: dialog.textContent };
-  press("L");
+  press("l", { ctrlKey: true });
   const last = { name: shown().name, text: dialog.textContent };
-  press("H");
-  press("H");
+  press("h", { ctrlKey: true });
+  press("h", { ctrlKey: true });
   const back = { name: shown().name, text: dialog.textContent };
 
   expect({ opened, middle, last, back }).toEqual({
     opened: {
       name: "画像 1 / 3",
-      text: "画像 1 / 3H 前の画像　L 次の画像　Esc 閉じる読み込み中変更前の画面",
+      text: "画像 1 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中変更前の画面",
       below: true,
     },
     middle: {
       name: "画像 2 / 3",
-      text: "画像 2 / 3H 前の画像　L 次の画像　Esc 閉じる読み込み中",
+      text: "画像 2 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中",
     },
     last: {
       name: "画像 3 / 3",
-      text: "画像 3 / 3H 前の画像　L 次の画像　Esc 閉じる読み込み中変更後の画面",
+      text: "画像 3 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中変更後の画面",
     },
     back: {
       name: "画像 1 / 3",
-      text: "画像 1 / 3H 前の画像　L 次の画像　Esc 閉じる読み込み中変更前の画面",
+      text: "画像 1 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中変更前の画面",
     },
   });
 });
@@ -337,19 +384,22 @@ it("（US-077）説明文が長くて収まらないときは、j / k で動か�
   press("l");
   const horizontal = { left: first().scrollLeft, top: first().scrollTop };
   press("j");
-  press("L");
+  press("l", { ctrlKey: true });
   const second = within(dialog).getByText("別の長い説明文", { exact: true });
   const next = { hint: hint(), scrollTop: second.scrollTop, maxHeight: second.style.maxHeight };
   press("j");
   const nextDown = second.scrollTop;
 
   expect({ opened, down, up, horizontal, next, nextDown }).toEqual({
-    opened: { hint: "H 前の画像　L 次の画像　j / k 動かす　Esc 閉じる", maxHeight: "180px" },
+    opened: {
+      hint: "Ctrl+h 前の画像　Ctrl+l 次の画像　j / k 動かす　Esc 閉じる",
+      maxHeight: "180px",
+    },
     down: 64,
     up: 0,
     horizontal: { left: 0, top: 0 },
     next: {
-      hint: "H 前の画像　L 次の画像　j / k 動かす　Esc 閉じる",
+      hint: "Ctrl+h 前の画像　Ctrl+l 次の画像　j / k 動かす　Esc 閉じる",
       scrollTop: 0,
       maxHeight: "180px",
     },
@@ -374,7 +424,7 @@ function loadDiagram(width: number, height: number) {
   return within(screen.getByRole("dialog")).getByRole("img");
 }
 
-it("Mermaid の図 2 つの並びで画像のモーダルを開くと「図 1 / 2」が出て、キーの案内は「H 前の図」「L 次の図」「Esc 閉じる」になり、図は ground の地の上に出る", async () => {
+it("Mermaid の図 2 つの並びで画像のモーダルを開くと「図 1 / 2」が出て、キーの案内は「Ctrl+h 前の図」「Ctrl+l 次の図」「Esc 閉じる」になり、図は ground の地の上に出る", async () => {
   areaOf(1000, 600);
   const { shown } = await mount(diagrams, 0, [], "diagram");
   const loading = screen.getByRole("dialog").textContent;
@@ -387,15 +437,15 @@ it("Mermaid の図 2 つの並びで画像のモーダルを開くと「図 1 / 
     size: [image.style.width, image.style.height],
     ground: image.classList.contains("bg-ground"),
   }).toEqual({
-    loading: "図 1 / 2H 前の図　L 次の図　Esc 閉じる",
+    loading: "図 1 / 2Ctrl+h 前の図　Ctrl+l 次の図　Esc 閉じる",
     shown: { name: "図 1 / 2", src: diagrams[0] },
-    hint: "H 前の図　L 次の図　Esc 閉じる",
+    hint: "Ctrl+h 前の図　Ctrl+l 次の図　Esc 閉じる",
     size: ["1000px", "500px"],
     ground: true,
   });
 });
 
-it("出す範囲に収まらない図をモーダルで開くと、図の上端が元の大きさで出て、j / l で下と右へ動き、L で次の図に替えると最初の位置に戻る", async () => {
+it("出す範囲に収まらない図をモーダルで開くと、図の上端が元の大きさで出て、j / l で下と右へ動き、Ctrl+l で次の図に替えると最初の位置に戻る", async () => {
   areaOf(1000, 600);
   const { press, shown } = await mount(diagrams, 0, [], "diagram");
   const image = loadDiagram(200, 1000);
@@ -409,12 +459,12 @@ it("出す範囲に収まらない図をモーダルで開くと、図の上端�
   press("j");
   press("l");
   const moved = [scroller.scrollTop, scroller.scrollLeft];
-  press("L");
+  press("l", { ctrlKey: true });
   const next = loadDiagram(200, 1000).parentElement!;
 
   expect({ opened, moved, next: [shown().name, next.scrollTop, next.scrollLeft] }).toEqual({
     opened: {
-      hint: "H 前の図　L 次の図　j / k / h / l 動かす　Esc 閉じる",
+      hint: "Ctrl+h 前の図　Ctrl+l 次の図　j / k / h / l 動かす　Esc 閉じる",
       image: ["200px", "1000px"],
       scroller: ["1000px", "600px", 0],
       ground: true,
@@ -493,7 +543,7 @@ async function mountDiagrams() {
   return { controller, view, enterAt, press };
 }
 
-it("（US-077）Mermaid のブロックの行で Enter を押すと、その図が画面に重ねたモーダルに大きく出て、画面に収まらない図はスクロールして読め、H / L で同じ発言かファイルのほかの図に替わる", async () => {
+it("（US-077）Mermaid のブロックの行で Enter を押すと、その図が画面に重ねたモーダルに大きく出て、画面に収まらない図はスクロールして読め、Ctrl+h / Ctrl+l で同じ発言かファイルのほかの図に替わる", async () => {
   const { controller, enterAt, press } = await mountDiagrams();
   const urls = [diagramImageUrl(svgOf["graph TD\nA-->B"]), diagramImageUrl(svgOf["graph TB"])];
 
@@ -503,9 +553,9 @@ it("（US-077）Mermaid のブロックの行で Enter を押すと、その図�
   const scroller = loadDiagram(200, 1000).parentElement!;
   press("j");
   const scrolled = scroller.scrollTop;
-  press("H");
+  press("h", { ctrlKey: true });
   const previous = screen.getByRole("dialog").getAttribute("aria-label");
-  press("L");
+  press("l", { ctrlKey: true });
 
   expect({
     entered,

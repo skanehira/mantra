@@ -2302,7 +2302,7 @@ describe("会話の画面", () => {
       opened: [],
     });
   });
-  it("（US-077）画像の記法がある行で Enter を押すと、その画像が画面に重ねたモーダルに大きく出て、H / L で同じ発言かファイルのほかの画像に替わる", async () => {
+  it("（US-077）画像の記法がある行で Enter を押すと、その画像が画面に重ねたモーダルに大きく出て、Ctrl+h / Ctrl+l で同じ発言かファイルのほかの画像に替わる", async () => {
     const local = (path: string) => `/api/local-images?path=${encodeURIComponent(path)}`;
     const text = (seq: number, body: string): Event => ({
       seq,
@@ -2340,9 +2340,9 @@ describe("会話の画面", () => {
 
     await openLine(lineOf("変更後").text);
     const entered = controller.snapshot().imageModal;
-    key(view, "H");
+    key(view, "h", { ctrlKey: true });
     const previous = controller.snapshot().imageModal?.index;
-    key(view, "L");
+    key(view, "l", { ctrlKey: true });
     expect({ entered, previous, next: controller.snapshot().imageModal?.index }).toEqual({
       entered: { urls, index: 2, descriptions: ["前", "表", "後"] },
       previous: 1,
@@ -3487,7 +3487,7 @@ describe("入力欄の画像の段", () => {
       insert: getCM(prompt())?.state.vim?.insertMode,
     }).toEqual({ images: null, saved: [[]], mode: "NORMAL", focused: true, insert: false });
   });
-  it("（US-047）2 枚目を選んで Enter を押すとモーダルに 2 枚目が出て L で 3 枚目に替わり、Esc で閉じると画像の段に戻って 2 枚目が選ばれている", async () => {
+  it("（US-047）2 枚目を選んで Enter を押すとモーダルに 2 枚目が出て Ctrl+l で 3 枚目、Ctrl+h で 2 枚目に替わり、Esc で閉じると画像の段に戻って 2 枚目が選ばれている", async () => {
     const { controller } = await openImages(["img-a", "img-b", "img-c"]);
     press("h");
     press("Enter");
@@ -3499,12 +3499,15 @@ describe("入力欄の画像の段", () => {
       };
     };
     const opened = modal();
-    press("L");
+    press("l", { ctrlKey: true });
     const next = modal();
+    press("h", { ctrlKey: true });
+    const previous = modal();
     press("Escape");
     expect({
       opened,
       next,
+      previous,
       dialog: screen.queryByRole("dialog"),
       mode: controller.snapshot().mode,
       selected: selected(),
@@ -3512,6 +3515,7 @@ describe("入力欄の画像の段", () => {
     }).toEqual({
       opened: { name: "画像 2 / 3", src: imageUrl("img-b") },
       next: { name: "画像 3 / 3", src: imageUrl("img-c") },
+      previous: { name: "画像 2 / 3", src: imageUrl("img-b") },
       dialog: null,
       mode: "IMAGE",
       selected: 2,
