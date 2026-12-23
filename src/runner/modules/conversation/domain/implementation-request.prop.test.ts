@@ -2,6 +2,7 @@ import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import {
   buildImplementationRequest,
+  implementationSkillFor,
   parseCompleteDesignInput,
   requestHash,
   type ImplementRequest,
@@ -15,14 +16,6 @@ const nonBlank = (min: number, max: number) =>
     })
     .map((items) => items.join(""))
     .filter((text) => text.trim() !== "" && !text.includes("\n") && !text.includes("\r"));
-
-const skill = fc
-  .array(fc.constantFrom("a", "b", "Z", "0", "-", "_", ":", ".", "/"), {
-    minLength: 1,
-    maxLength: 20,
-  })
-  .map((items) => items.join(""))
-  .filter((text) => text.trim() === text && !/\s/.test(text));
 
 const hex = (length: number) =>
   fc
@@ -50,13 +43,7 @@ const optionalText = (min: number, max: number) =>
 const validInput = fc
   .record({
     approval_seq: fc.integer({ min: 1, max: 1_000_000 }),
-    skill,
-    skill_source: fc.oneof(
-      fc.integer({ min: 1, max: 1_000_000 }).map((seq) => ({ seq })),
-      fc.constant({ path: "AGENTS.md" }),
-      fc.constant({ path: "CLAUDE.md" }),
-      fc.constant({ setting: "implementation_skill" }),
-    ),
+    design_skill: fc.constantFrom("dev-feat-spec" as const, "dev-spec" as const),
     subject: nonBlank(1, 40),
     base_commit: baseCommit,
     documents,
@@ -76,8 +63,6 @@ test.prop([validInput])(
     const parsed = parseCompleteDesignInput({
       mode: "implement",
       approval_seq: input.approval_seq,
-      skill: input.skill,
-      skill_source: input.skill_source,
       subject: input.subject,
       base_commit: input.base_commit,
       ...(input.documents.length ? { documents: input.documents } : {}),
@@ -88,8 +73,8 @@ test.prop([validInput])(
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const request = parsed.request as ImplementRequest;
+    const skill = implementationSkillFor(input.design_skill);
     expect(request.subject).toBe(input.subject.trim());
-    expect(request.skill).toBe(input.skill);
     expect(request.baseCommit).toBe(input.base_commit);
     expect(request.documents).toEqual(input.documents);
     expect(request.issues).toEqual(input.issues);
@@ -97,17 +82,15 @@ test.prop([validInput])(
     expect(request.instructions).toBe(input.instructions?.trim() ?? null);
     const text = buildImplementationRequest({
       subject: request.subject,
-      skill: request.skill,
-      skillCommand: `/${request.skill}`,
+      skill,
+      skillCommand: `/${skill}`,
       documents: request.documents,
       issues: request.issues,
       requirements: request.requirements,
       instructions: request.instructions,
       worktreePath: input.worktree,
     });
-    expect(text.startsWith(`/${request.skill} ${request.subject}を実装してください。\n`)).toBe(
-      true,
-    );
+    expect(text.startsWith(`/${skill} ${request.subject}を実装してください。\n`)).toBe(true);
     const positions: number[] = [];
     const addPosition = (needle: string, from = 0) => {
       const index = text.indexOf(needle, from);
@@ -127,7 +110,7 @@ test.prop([validInput])(
         ) + 1;
     if (request.requirements !== null)
       cursor = addPosition(`要件　${request.requirements}`, cursor) + 1;
-    cursor = addPosition(`実装スキル　${request.skill}`, cursor) + 1;
+    cursor = addPosition(`実装スキル　${skill}`, cursor) + 1;
     if (request.instructions !== null)
       cursor = addPosition(`追加の指示　${request.instructions}`, cursor) + 1;
     cursor = addPosition(`作業場所　${input.worktree}`, cursor) + 1;
@@ -143,8 +126,6 @@ test.prop([validInput])(
     const raw = {
       mode: "implement" as const,
       approval_seq: input.approval_seq,
-      skill: input.skill,
-      skill_source: input.skill_source,
       subject: input.subject,
       base_commit: input.base_commit,
       ...(input.documents.length ? { documents: input.documents } : {}),

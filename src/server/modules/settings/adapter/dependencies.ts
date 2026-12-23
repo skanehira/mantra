@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lstat, readdir } from "node:fs/promises";
@@ -12,16 +11,9 @@ import { conversations, projects, settings } from "../../../../shared/db/schema"
 import { restoreReceiptSchema } from "../../../../shared/settings/restore-schema";
 import type { BackupItem } from "../../../../shared/settings/settings-schema";
 import type { RunnerLink } from "../../../runner-link";
-import type {
-  ReadWait,
-  RestoreSupervisor,
-  SettingsDependencies,
-  SkillDirectoryReader,
-} from "../domain/ports";
+import type { RestoreSupervisor, SettingsDependencies } from "../domain/ports";
 import { readKeymap } from "../usecase/get-settings";
 import { keymapRevision } from "./keymap-revision";
-import { createSkillCandidateFiles } from "./skill-candidate-files";
-import { implementationSkillKey } from "../../../../shared/settings/implementation-skill";
 
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { resolveDefaultAgent } from "../../../../shared/agent";
@@ -40,7 +32,6 @@ const settingKeys = [
   "default_agent",
   "default_api_provider",
   "default_model",
-  implementationSkillKey,
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
 
@@ -54,15 +45,6 @@ export function createSettingsDependencies(
     receiptWarning?: (error: unknown) => void;
   },
   flow?: { runner(): Pick<RunnerLink, "forward">; inboxChanged(projectIds?: string[]): void },
-  options: {
-    home?: string;
-    appRepository?: string | null;
-    claudeConfigDir?: string | null;
-    codexHome?: string | null;
-    directories?: SkillDirectoryReader;
-    wait?: ReadWait;
-    skillLocationLimit?: number;
-  } = {},
 ): SettingsDependencies {
   const files = createRestoreFiles(directories, restore?.receiptWarning);
   return {
@@ -83,32 +65,6 @@ export function createSettingsDependencies(
         .get();
       const saved = restoreReceiptSchema.safeParse(row?.value).data;
       return saved?.requestId === id ? saved : undefined;
-    },
-    home: options.home !== undefined ? () => options.home! : homedir,
-    appRepository: options.appRepository ?? null,
-    claudeConfigDir: options.claudeConfigDir ?? null,
-    codexHome: options.codexHome ?? null,
-    skillFiles: createSkillCandidateFiles({
-      directories: options.directories,
-      wait: options.wait,
-      limit: options.skillLocationLimit,
-    }),
-    projectPath: (id) =>
-      database()
-        .select({ path: projects.path })
-        .from(projects)
-        .where(and(eq(projects.id, id), isNull(projects.removedAt)))
-        .get()?.path ?? null,
-    putImplementationSkill: (skill) => {
-      if (skill === null) {
-        database().delete(settings).where(eq(settings.key, implementationSkillKey)).run();
-        return;
-      }
-      database()
-        .insert(settings)
-        .values({ key: implementationSkillKey, value: skill })
-        .onConflictDoUpdate({ target: settings.key, set: { value: skill } })
-        .run();
     },
     readValues: () =>
       new Map(

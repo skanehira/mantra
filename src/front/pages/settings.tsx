@@ -31,7 +31,6 @@ import { BufferControllerContext } from "../buffer/controller";
 import { Frame } from "../buffer/Frame";
 import type { SaveField } from "../buffer/line";
 import { SettingsForm, type Group } from "../components/settings/SettingsForm";
-import { createSkillCompletion } from "../components/settings/skill-completion";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
 import type { ProjectChoice, ProjectSection } from "../components/settings/project-section";
@@ -48,7 +47,6 @@ const improvementPrefix = "settings.improvement.";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
 const modelField = "settings.model";
-const implementationSkillField = "settings.implementationSkill";
 
 export function settingsProject(
   projects: Pick<ListingResource<ProjectsResponse>, "snapshot">,
@@ -219,10 +217,6 @@ export function SettingsPage({
           ...saved,
           model: value === "" ? null : String(value),
         });
-      }
-      if (name === implementationSkillField) {
-        const skill = String(value);
-        return store.saveImplementationSkill(skill.trim() === "" ? null : skill);
       }
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
@@ -466,31 +460,6 @@ export function SettingsPage({
   };
   const global: Group[] = [
     ...(projectSection ? [aiGroup] : []),
-    {
-      heading: "設計から実装へ",
-      description: "設計が終わったあと、別の会話で実装を始めるときに使うスキルです。",
-      rows: [
-        {
-          label: "実装スキル",
-          field: {
-            name: implementationSkillField,
-            label: "実装スキル",
-            type: "text",
-            value: settings.implementationSkill ?? "",
-            editable: true,
-            allowEmpty: true,
-            emptyLabel: "未設定",
-            resumeSave: () => projectSection?.saves?.resume(implementationSkillField),
-            completion: () =>
-              createSkillCompletion(() => {
-                if (!settingsApi)
-                  return Promise.reject(new Error("スキルの候補を読み込めませんでした"));
-                return settingsApi.skillCandidates(projectSection?.project?.id);
-              }),
-          },
-        },
-      ],
-    },
     {
       heading: "改善",
       description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",

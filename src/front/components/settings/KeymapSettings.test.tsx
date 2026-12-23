@@ -32,7 +32,6 @@ async function setup(
       lastRestore: null,
       push: { vapidPublicKey: null },
       defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-      implementationSkill: null,
       improvement: {
         enabled: true,
         personalRepository: "",
@@ -52,7 +51,6 @@ async function setup(
     replace,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();

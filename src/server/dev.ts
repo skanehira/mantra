@@ -4,8 +4,6 @@ import { createUsageDependencies } from "./modules/conversation/adapter/usage-ro
 import { createStatsDependencies } from "./modules/conversation/adapter/stats-repository";
 import { readRestoreGeneration } from "../shared/db/restore-state";
 import { createSettingsDependencies } from "./modules/settings/adapter/dependencies";
-import { fileURLToPath } from "node:url";
-import { configDirectories } from "../shared/env";
 import { createInboxRepository, formatResetTime } from "./modules/inbox/adapter/inbox-repository";
 import { createRecapDependencies } from "./modules/recap/adapter/dependencies";
 import { createApp } from "./app";
@@ -52,11 +50,6 @@ function createDevApp({
       {
         runner: getRunnerLink,
         inboxChanged: (projectIds) => getWsHub().inbox([], projectIds ?? [], false),
-      },
-      {
-        appRepository:
-          process.env.MANTRA_APP_REPOSITORY ?? fileURLToPath(new URL("../..", import.meta.url)),
-        ...configDirectories(process.env),
       },
     ),
     workspace,

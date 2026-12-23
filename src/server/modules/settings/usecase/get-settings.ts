@@ -7,10 +7,6 @@ import {
   restoreStatusSchema,
   type Settings,
 } from "../../../../shared/settings/settings-schema";
-import {
-  implementationSkillKey,
-  readImplementationSkill,
-} from "../../../../shared/settings/implementation-skill";
 import { readImprovement } from "./improvement-settings";
 import type { SettingsDependencies } from "../domain/ports";
 
@@ -41,7 +37,6 @@ export async function getSettings(
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,
     push: { vapidPublicKey },
     defaultAgent: deps.defaultAgent(),
-    implementationSkill: readImplementationSkill(values.get(implementationSkillKey)),
     improvement: readImprovement(deps),
   });
 }

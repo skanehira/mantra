@@ -106,11 +106,6 @@ const server = serve(
           runner: getRunnerLink,
           inboxChanged: (projectIds) => getWsHub().inbox([], projectIds ?? [], false),
         },
-        {
-          appRepository: env.appRepository ?? fileURLToPath(new URL("../..", import.meta.url)),
-          claudeConfigDir: env.claudeConfigDir,
-          codexHome: env.codexHome,
-        },
       ),
       workspace,
       inbox: {

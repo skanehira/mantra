@@ -719,7 +719,7 @@ export function SettingsForm({ controller, section, global, project, save }: For
   const { host, request, onFocus } = useFocusWindow(controller, "settings", {
     key,
     initial: first(tab),
-    fallback: (id) => (id === firstGlobal ? "settings.implementationSkill" : undefined),
+    fallback: (id) => (id === firstGlobal ? "settings.improvement.enabled" : undefined),
     ready: tab === "global" || !section?.loading,
     flush: () => flush.current?.(),
     remember: (id) =>

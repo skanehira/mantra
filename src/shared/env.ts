@@ -20,24 +20,12 @@ export type Environment = {
   ollamaApiKey: string | null;
   fireworksApiKey: string | null;
   appRepository: string | null;
-  claudeConfigDir: string | null;
-  codexHome: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
 };
 
 function baseDirectory(env: Variables, name: string): string | undefined {
   const value = env[name];
   return value && isAbsolute(value) ? value : undefined;
-}
-
-export function configDirectories(env: Variables): {
-  claudeConfigDir: string | null;
-  codexHome: string | null;
-} {
-  return {
-    claudeConfigDir: baseDirectory(env, "CLAUDE_CONFIG_DIR") ?? null,
-    codexHome: baseDirectory(env, "CODEX_HOME") ?? null,
-  };
 }
 
 export function resolveDirectories(env: Variables, userHome: string): Directories {
@@ -67,7 +55,7 @@ export function readEnvironment(
   const forbidden =
     role === "runner"
       ? ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"]
-      : ["MANTRA_GH", "MANTRA_APP_REPOSITORY"];
+      : ["MANTRA_GH"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
@@ -90,7 +78,6 @@ export function readEnvironment(
     });
   }
   const logLevel = env.MANTRA_LOG_LEVEL;
-  const config = configDirectories(env);
   return ok({
     directories,
     socket,
@@ -102,8 +89,6 @@ export function readEnvironment(
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
     fireworksApiKey: role === "runner" && env.FIREWORKS_API_KEY ? env.FIREWORKS_API_KEY : null,
     appRepository: env.MANTRA_APP_REPOSITORY ?? null,
-    claudeConfigDir: config.claudeConfigDir,
-    codexHome: config.codexHome,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
   });

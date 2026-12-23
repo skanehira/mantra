@@ -65,7 +65,6 @@ const settingsSeed: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-  implementationSkill: null,
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -304,7 +303,6 @@ async function setup(
           );
         defaultAgent = data as Settings["defaultAgent"];
       },
-      saveImplementationSkill: async () => {},
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),
   );

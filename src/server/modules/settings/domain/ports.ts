@@ -1,5 +1,4 @@
 import type { ImprovementInput } from "../../../../shared/settings/improvement";
-import type { SkillDirectoryRead } from "./skill-candidates";
 import type {
   Agent,
   ApiProvider,
@@ -15,20 +14,7 @@ export type RestoreSupervisor = {
   request(): Promise<boolean>;
 };
 
-export type SkillDirectoryReader = {
-  readdir(path: string): Promise<{ name: string }[]>;
-  stat(path: string): Promise<{ isDirectory(): boolean; isFile(): boolean }>;
-};
-
-export type ReadWait = (ms: number, signal: AbortSignal) => Promise<void>;
-
-export type SkillFiles = {
-  readLocation(path: string): Promise<SkillDirectoryRead | null>;
-  isDirectory(path: string): Promise<boolean>;
-};
-
 export type SettingsDependencies = {
-  home(): string;
   readValues(): Map<string, unknown>;
   countRunningAi(): number;
   listBackups(): Promise<BackupItem[]>;
@@ -47,12 +33,6 @@ export type SettingsDependencies = {
   storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
-  putImplementationSkill(skill: string | null): void;
-  projectPath(id: string): string | null;
-  appRepository: string | null;
-  claudeConfigDir: string | null;
-  codexHome: string | null;
-  skillFiles: SkillFiles;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(
     backupId: string,

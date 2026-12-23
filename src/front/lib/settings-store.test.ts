@@ -12,7 +12,6 @@ const defaults: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-  implementationSkill: null,
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -55,7 +54,6 @@ describe("端末間の設定", () => {
         replace: async () => defaults.keymap,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
-        saveImplementationSkill: async () => {},
       },
       notify,
     );
@@ -81,7 +79,6 @@ describe("端末間の設定", () => {
       replace: async () => local,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     await store.refresh();
     const olderRequest = store.refresh();
@@ -112,7 +109,6 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     await store.refresh();
 
@@ -144,7 +140,6 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     await store.refresh();
     const fresh = store.keymap.loadLatest!();
@@ -181,7 +176,6 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     replace: () => later.promise,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   await store.refresh();
   const writing = store.keymap.replace([], "initial", ",");
@@ -202,7 +196,6 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     replace: async () => defaults.keymap,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
   const opened = loadSettingsScreen(
@@ -221,44 +214,6 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
   expect(await opened).toEqual({ kind: "ready", keymap });
 });
 
-it("実装スキルを保存するときは PUT /api/settings/implementation-skill に skill を送り、失敗したらサーバーの message を出す", async () => {
-  const fetcher = vi.fn(async () => Response.json({ implementationSkill: "dev-impl" }));
-  await createSettingsApi(fetcher).saveImplementationSkill("dev-impl");
-  await createSettingsApi(fetcher).saveImplementationSkill(null);
-  expect(fetcher.mock.calls).toEqual([
-    [
-      "/api/settings/implementation-skill",
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skill: "dev-impl" }),
-      },
-    ],
-    [
-      "/api/settings/implementation-skill",
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skill: null }),
-      },
-    ],
-  ]);
-  const failed = vi.fn(async () =>
-    Response.json(
-      {
-        error: {
-          code: "invalid_input",
-          message: "実装スキルには空白を含まない 1〜200 文字で指定してください。",
-        },
-      },
-      { status: 400 },
-    ),
-  );
-  await expect(createSettingsApi(failed).saveImplementationSkill("a b")).rejects.toThrow(
-    "実装スキルには空白を含まない 1〜200 文字で指定してください。",
-  );
-});
-
 describe("設定の読み直し", () => {
   const previous: Settings = defaults;
   const other: Settings = { ...defaults, keymap: config("Q") };
@@ -270,7 +225,6 @@ describe("設定の読み直し", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     const opening = store.open();
     await store.refresh();
@@ -291,7 +245,6 @@ describe("設定の読み直し", () => {
       replace: () => writing.promise,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     const opening = store.open();
     const save = store.keymap.replace([]);

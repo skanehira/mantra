@@ -6,10 +6,7 @@ import {
 } from "../../../../shared/activity/stage";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { eventSchema } from "../../../../shared/events";
-import {
-  implementationSkillKey,
-  readImplementationSkill,
-} from "../../../../shared/settings/implementation-skill";
+import { designSkillFromMessage, type DesignSkill } from "../domain/implementation-request";
 import type {
   DesignCompletionRow,
   ImplementationStore,
@@ -170,16 +167,38 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
         text: formatAnswerMessage(question.data.payload, answer.data.payload.answers),
       };
     },
-    implementationSkill() {
-      const row = sqlite
-        .prepare("SELECT value FROM settings WHERE key = ?")
-        .get(implementationSkillKey) as { value: string } | undefined;
-      if (!row) return null;
-      try {
-        return readImplementationSkill(JSON.parse(row.value) as unknown);
-      } catch {
-        return null;
+    designSkill(sourceId) {
+      const retracted = new Set<number>();
+      for (const row of sqlite
+        .prepare(
+          "SELECT payload FROM conversation_events WHERE conversation_id = ? AND type = 'retracted'",
+        )
+        .all(sourceId) as { payload: string }[]) {
+        try {
+          const payload = JSON.parse(row.payload) as { seq?: unknown };
+          if (typeof payload.seq === "number") retracted.add(payload.seq);
+        } catch {
+          continue;
+        }
       }
+      const rows = sqlite
+        .prepare(
+          "SELECT seq, payload FROM conversation_events WHERE conversation_id = ? AND type = 'user_message' ORDER BY seq",
+        )
+        .all(sourceId) as { seq: number; payload: string }[];
+      let skill: DesignSkill | null = null;
+      for (const row of rows) {
+        if (retracted.has(row.seq)) continue;
+        try {
+          const payload = JSON.parse(row.payload) as { text?: unknown };
+          if (typeof payload.text !== "string") continue;
+          const found = designSkillFromMessage(payload.text);
+          if (found) skill = found;
+        } catch {
+          continue;
+        }
+      }
+      return skill;
     },
     project(id) {
       const row = sqlite

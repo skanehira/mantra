@@ -151,19 +151,16 @@ execFileSync("git", [
 const handoffBase = execFileSync("git", ["-C", handoffRepo, "rev-parse", "HEAD"], {
   encoding: "utf8",
 }).trim();
-const handoffPrompt =
-  "予約の取消期限を設計して。実装スキルは api-build を使ってください。承認します。";
+const handoffPrompt = "/dev-feat-spec 予約の取消期限を設計して。承認します。";
 agent.rules.push(
   {
-    match: "^予約の取消期限を設計して",
+    match: "^/dev-feat-spec 予約の取消期限を設計して",
     steps: [
       {
         tool: "mcp__mantra__complete_design",
         input: {
           mode: "implement",
           approval_seq: 1,
-          skill: "api-build",
-          skill_source: { seq: 1 },
           subject: "予約の取消期限",
           base_commit: handoffBase,
           documents: ["docs/design/booking.md"],
@@ -176,7 +173,7 @@ agent.rules.push(
     ],
   },
   {
-    match: "^/api-build 予約の取消期限を実装してください",
+    match: "^/dev-feat-impl 予約の取消期限を実装してください",
     steps: [{ text: "設計書を確認しました。" }, { end: "success" }],
   },
 );

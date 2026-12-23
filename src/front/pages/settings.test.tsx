@@ -27,7 +27,6 @@ const settingsSeed: Settings = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-  implementationSkill: null,
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -69,7 +68,6 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
-        saveImplementationSkill: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
     );
@@ -94,7 +92,6 @@ describe("設定画面", () => {
         lastRestore: null,
         push: { vapidPublicKey: null },
         defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-        implementationSkill: null,
         improvement: {
           enabled: true,
           personalRepository: "",
@@ -120,7 +117,6 @@ describe("設定画面", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
     const { container } = render(
@@ -130,7 +126,7 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(4, 6)).toEqual([
+      expect(settingsRows().slice(3, 5)).toEqual([
         "自動バックアップ  毎日 03:00",
         "前回の保存  まだありません",
       ]),
@@ -164,7 +160,6 @@ describe("設定画面", () => {
         lastRestore: null,
         push: { vapidPublicKey: null },
         defaultAgent: { agent: "claude" as const, apiProvider: null, model: null },
-        implementationSkill: null,
         improvement: {
           enabled: true,
           personalRepository: "",
@@ -190,7 +185,6 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
-        saveImplementationSkill: async () => {},
       });
       const navigate = vi.fn();
       const controller = new BufferController({ keymap: store.keymap, navigate });
@@ -202,7 +196,7 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(4, 6)).toEqual([
+        expect(settingsRows().slice(3, 5)).toEqual([
           "自動バックアップ  毎日 03:00",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
@@ -255,7 +249,6 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   const stop = registerSettingsCommands(controller);
   await act(async () => {
@@ -280,7 +273,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
   expect(screen.getByRole("tab", { name: "全体", selected: true })).toBeVisible();
   await act(async () => controller.navigate("/help"));
   await act(async () => controller.navigate("/settings"));
-  expect(screen.getByRole("button", { name: "実装スキル" })).toHaveFocus();
+  expect(screen.getByRole("switch", { name: "改善" })).toHaveFocus();
   act(() => stop());
 });
 
@@ -290,7 +283,6 @@ it("プレフィックスが / なら設定の検索案内を外し、Tab で検
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   await store.refresh();
   const controller = new BufferController({ keymap: store.keymap });
@@ -310,15 +302,15 @@ it("プレフィックスが / なら設定の検索案内を外し、Tab で検
     });
   };
   const search = screen.getByRole("textbox", { name: "設定を検索" });
-  expect(screen.getByRole("button", { name: "実装スキル" })).toHaveFocus();
+  expect(screen.getByRole("switch", { name: "改善" })).toHaveFocus();
   expect(within(settingsWindow()).queryByText("/", { selector: "kbd" })).toBeNull();
   act(() => screen.getByRole("tab", { name: "プロジェクト" }).focus());
   await press("Tab");
   expect(search).toHaveFocus();
   await press("Enter");
-  expect(screen.getByRole("button", { name: "実装スキル" })).toHaveFocus();
+  expect(screen.getByRole("switch", { name: "改善" })).toHaveFocus();
   await press("/");
-  expect(screen.getByRole("button", { name: "実装スキル" })).toHaveFocus();
+  expect(screen.getByRole("switch", { name: "改善" })).toHaveFocus();
   await press("m");
   expect(controller.snapshot().treeOpen).toBe(false);
   expect(screen.queryByText("ツリー")).toBeNull();
@@ -333,7 +325,6 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   try {
     await act(async () => {
@@ -351,7 +342,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     await act(async () => controller.navigate("/help"));
     const middle = history.state;
     await act(async () => controller.navigate("/settings"));
-    expect(screen.getByRole("button", { name: "実装スキル" })).toHaveFocus();
+    expect(screen.getByRole("switch", { name: "改善" })).toHaveFocus();
     act(() => screen.getByRole("button", { name: "キーの割り当てを開く" }).focus());
     const pop = async (url: string, state: unknown) =>
       act(async () => {
@@ -375,7 +366,6 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
-    saveImplementationSkill: async () => {},
   });
   await store.refresh();
   const controller = new BufferController({ keymap: store.keymap });
@@ -404,7 +394,6 @@ describe("改善の設定", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement,
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     });
     await store.refresh();
     const controller = new BufferController({ keymap: store.keymap });

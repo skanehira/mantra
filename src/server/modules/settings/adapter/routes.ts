@@ -11,9 +11,6 @@ import { keymapRevision } from "./keymap-revision";
 import { improvementInputSchema } from "../../../../shared/settings/improvement";
 import { saveImprovement } from "../usecase/improvement-settings";
 import { outsideProd } from "../usecase/request-restore";
-import { parseImplementationSkillInput } from "../../../../shared/settings/implementation-skill";
-import { saveImplementationSkill } from "../usecase/implementation-skill";
-import { listSkillCandidates } from "../usecase/list-skill-candidates";
 
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
@@ -99,32 +96,6 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "改善の設定を保存できませんでした。" } },
-        500,
-      );
-    }
-  });
-  app.put("/settings/implementation-skill", async (c) => {
-    const parsed = parseImplementationSkillInput(await c.req.json().catch(() => null));
-    if (!parsed.ok)
-      return c.json({ error: { code: "invalid_input", message: parsed.message } }, 400);
-    try {
-      return c.json(saveImplementationSkill(parsed.skill, deps));
-    } catch {
-      return c.json(
-        { error: { code: "internal", message: "実装スキルを保存できませんでした。" } },
-        500,
-      );
-    }
-  });
-  app.get("/skill-candidates", async (c) => {
-    const raw = c.req.query("projectId");
-    const projectId = raw === undefined || raw === "" ? undefined : raw;
-    try {
-      const result = await listSkillCandidates(projectId, deps);
-      return result.isOk() ? c.json(result.value) : c.json({ error: result.error }, 404);
-    } catch {
-      return c.json(
-        { error: { code: "internal", message: "スキルの候補を読み込めませんでした。" } },
         500,
       );
     }

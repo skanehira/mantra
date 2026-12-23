@@ -573,7 +573,7 @@ it("ハーネスの設定と取得物の片付けの移行で、旧設定とレ�
     sqlite.pragma("foreign_keys = ON");
     applyMigrations(sqlite, migrations.slice(0, 44))._unsafeUnwrap();
     sqlite.exec(`
-      INSERT INTO settings (key, value) VALUES ('harness_repository', '"me/harness"'), ('harness_state', '{}'), ('implementation_skill', '"dev-impl"');
+      INSERT INTO settings (key, value) VALUES ('harness_repository', '"me/harness"'), ('harness_state', '{}'), ('implementation_skill', '"dev-impl"'), ('vapid_key', '{"publicKey":"p","privateKey":"q"}');
       INSERT INTO lessons (id, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, created_at, updated_at)
       VALUES ('l', 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 1, 1);
       INSERT INTO improvements (id, source, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, created_at, updated_at)
@@ -616,7 +616,8 @@ it("ハーネスの設定と取得物の片付けの移行で、旧設定とレ�
       .prepare("SELECT key FROM settings ORDER BY key")
       .all()
       .map((row) => (row as { key: string }).key);
-    expect(keys).toContain("implementation_skill");
+    expect(keys).not.toContain("implementation_skill");
+    expect(keys).toContain("vapid_key");
     expect(keys).not.toEqual(expect.arrayContaining(["harness_repository", "harness_state"]));
     expect(
       sqlite

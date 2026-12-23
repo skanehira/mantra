@@ -32,7 +32,6 @@ export const settingsSchema = z.object({
   lastRestore: restoreStatusSchema.nullable(),
   push: z.object({ vapidPublicKey: z.string().nullable() }),
   defaultAgent: defaultAgentSchema,
-  implementationSkill: z.string().nullable(),
   improvement: improvementViewSchema,
 });
 

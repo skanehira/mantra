@@ -4,12 +4,14 @@ import type { WorktreeActivity } from "../../../../shared/workspace/worktree-act
 import {
   buildImplementationRequest,
   implementationRequestTooLong,
+  implementationSkillFor,
   implementationTitle,
-  mentionsSkill,
   parseCompleteDesignInput,
   requestHash,
   type CompleteDesignRequest,
+  type DesignSkill,
   type ImplementRequest,
+  type ResolvedImplementRequest,
 } from "../domain/implementation-request";
 import type { Conversation } from "../domain/conversation-store";
 import type { ConversationRuntime } from "./runtime";
@@ -51,7 +53,7 @@ export type ImplementationStore = {
   transaction<T>(fn: () => T): T;
   get(sourceId: string, approvalSeq: number): DesignCompletionRow | null;
   approval(sourceId: string, seq: number): { text: string } | null;
-  implementationSkill(): string | null;
+  designSkill(sourceId: string): DesignSkill | null;
   project(id: string): { id: string; path: string; defaultBranch: string; removed: boolean } | null;
   worktrees(projectId: string): ImplementationWorktree[];
   worktree(id: string): ImplementationWorktree | null;
@@ -134,6 +136,8 @@ const existingDifferent =
   "この承認には別の内容で実装の依頼が記録されています。内容を変えずに再送するか、承認し直してください。";
 const deletedTarget =
   "実装先の会話は削除されています。同じ承認で作り直すことはできません。必要なら設計を確認して新しい承認を受けてください。";
+const missingDesignSkill =
+  "設計に使ったスキルを確認できませんでした。設計の会話で dev-spec か dev-feat-spec を起動してから、もう一度お知らせください。";
 
 function fail(message: string): CompleteDesignOutcome {
   return { ok: false, message };
@@ -218,13 +222,21 @@ async function completeSerialized(
   const approval = store.approval(source.id, request.approvalSeq);
   if (!approval || approval.text.trim() === "") return fail(missingApproval);
   if (store.queuedCount(source.id) > 0) return fail(undeliveredMessage);
-  if (request.mode === "implement") {
-    const invalid = await validateImplement(deps, source, project, request);
-    if (invalid) return fail(invalid);
-  }
-
   if (request.mode === "design_only") return completeDesignOnly(deps, source, request, hash);
-  return startImplementation(deps, source, project, request, hash, startSeq);
+  const resolved = resolveImplement(store, source.id, request);
+  if (!resolved) return fail(missingDesignSkill);
+  const invalid = await validateImplement(deps, source, project, resolved);
+  if (invalid) return fail(invalid);
+  return startImplementation(deps, source, project, resolved, hash, startSeq);
+}
+
+function resolveImplement(
+  store: ImplementationStore,
+  sourceId: string,
+  request: ImplementRequest,
+): ResolvedImplementRequest | null {
+  const designSkill = store.designSkill(sourceId);
+  return designSkill ? { ...request, skill: implementationSkillFor(designSkill) } : null;
 }
 
 async function handleExisting(
@@ -251,19 +263,18 @@ async function handleExisting(
   const approval = deps.store.approval(source.id, request.approvalSeq);
   if (!approval || approval.text.trim() === "") return fail(missingApproval);
   if (deps.store.queuedCount(source.id) > 0) return fail(undeliveredMessage);
-  const invalid = await validateImplement(deps, source, project, request, {
-    skipSettingCheck: true,
-  });
+  const resolved = resolveImplement(deps.store, source.id, request);
+  if (!resolved) return fail(missingDesignSkill);
+  const invalid = await validateImplement(deps, source, project, resolved);
   if (invalid) return fail(invalid);
-  return resumeImplementation(deps, source, project, existing, request, hash, startSeq);
+  return resumeImplementation(deps, source, project, existing, resolved, hash, startSeq);
 }
 
 async function validateImplement(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ImplementRequest,
-  options: { skipSettingCheck?: boolean } = {},
+  request: ResolvedImplementRequest,
 ): Promise<string | null> {
   const { git, store } = deps;
   const base = await git.resolveCommit(project.path, request.baseCommit);
@@ -308,30 +319,6 @@ async function validateImplement(
       return `実装を始められませんでした。指定したコミット ${request.baseCommit} は設計の作業場所または既定ブランチの履歴にありません。base_commit を確認してください。`;
   }
 
-  if ("seq" in request.skillSource) {
-    const specified = store.approval(source.id, request.skillSource.seq);
-    if (!specified || !mentionsSkill(specified.text, request.skill))
-      return `実装スキル「${request.skill}」の指定を会話の発言 ${request.skillSource.seq} で確認できませんでした。開発者が今回の実装に使うスキルを指定した発言を確かめ、skill_source を直してください。`;
-  } else if ("path" in request.skillSource) {
-    const path = request.skillSource.path;
-    const regular = await git.regularFileAt(project.path, request.baseCommit, path);
-    if (regular.isErr()) return regular.error.message;
-    if (!regular.value)
-      return `実装スキル「${request.skill}」の指定を ${path} で確認できませんでした。指定したコミットで追跡している ${path} を確かめてください。`;
-    const content = await git.readFileAt(project.path, request.baseCommit, path);
-    if (content.isErr()) return content.error.message;
-    if (content.value === null || !mentionsSkill(content.value, request.skill))
-      return `実装スキル「${request.skill}」の指定を ${path} で確認できませんでした。プロジェクトの指示に今回使うスキルが明記されているか確かめ、skill_source を直してください。`;
-  } else if (!options.skipSettingCheck) {
-    const current = store.implementationSkill();
-    if (current !== request.skill) {
-      const stored =
-        current === null
-          ? "全体の設定の実装スキルは未設定です"
-          : `全体の設定の実装スキルは「${current}」です`;
-      return `実装スキル「${request.skill}」の指定を全体の設定で確認できませんでした。${stored}。設定の「全体」の「実装スキル」を確かめるか、開発者に尋ねて skill_source を直してください。`;
-    }
-  }
   for (const document of request.documents) {
     const regular = await git.regularFileAt(project.path, request.baseCommit, document);
     if (regular.isErr()) return regular.error.message;
@@ -436,7 +423,7 @@ async function startImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ImplementRequest,
+  request: ResolvedImplementRequest,
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
@@ -485,7 +472,7 @@ async function resumeImplementation(
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
   existing: DesignCompletionRow,
-  request: ImplementRequest,
+  request: ResolvedImplementRequest,
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
@@ -521,7 +508,7 @@ async function startInheritedImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ImplementRequest,
+  request: ResolvedImplementRequest,
   hash: string,
   startSeq: number,
   worktree: { id: string; path: string; branch: string; removedAt: number | null },
@@ -647,7 +634,7 @@ async function launchImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ImplementRequest,
+  request: ResolvedImplementRequest,
   hash: string,
   prepared: PreparedWorktree,
   startSeq: number,

@@ -348,7 +348,7 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
     runtime.runOptions.registerInstructions((conversation) =>
-      implementationInstructions(conversation, implementationStore.implementationSkill()),
+      implementationInstructions(conversation),
     );
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
