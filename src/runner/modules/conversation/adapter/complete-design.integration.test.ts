@@ -15,6 +15,7 @@ import { fakeImplementationGit, type AddHook } from "../../../../test/fake-imple
 import { FakeHarnessGit } from "../../settings/adapter/harness-test-support";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
+import type { AgentScript } from "../../../../shared/agent-script";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -25,6 +26,7 @@ async function setup(
   options: {
     onAdd?: AddHook;
     harness?: { name?: string; skills?: string[]; agent?: "claude" | "codex" };
+    rules?: (baseCommit: string) => AgentScript["rules"];
   } = {},
 ) {
   const home = createTempHome();
@@ -47,7 +49,10 @@ async function setup(
       "INSERT INTO projects (id,name,path,default_branch,workspace_id,agent) VALUES ('p','shop-api',?,'main','w',?)",
     )
     .run(projectPath, options.harness?.agent ?? null);
-  const agent = new ScriptedAgent({ rules: [], fallback: [{ hold: true }] });
+  const agent = new ScriptedAgent({
+    rules: options.rules?.(baseCommit) ?? [],
+    fallback: [{ hold: true }],
+  });
   let addHook = options.onAdd;
   let failAdd = false;
   const implementationGit = fakeImplementationGit(fake, projectPath, (...args) =>
@@ -183,6 +188,89 @@ async function setup(
     },
   };
 }
+
+const approvalText = "設計を承認します。実装スキルは api-build を使ってください。";
+
+function sdkTurnRules(input: (baseCommit: string) => Record<string, unknown>) {
+  return (baseCommit: string): AgentScript["rules"] => [
+    {
+      match: "^設計を承認します",
+      steps: [
+        { text: "設計書をまとめ、別の作業の終わりを待ちます。" },
+        { background: "t1" },
+        { end: "success" },
+      ],
+      after_background: [
+        { shell: "true" },
+        { tool: "mcp__mantra__complete_design", input: input(baseCommit) },
+        { text: "設計の完了を知らせました。" },
+        { end: "success" },
+      ],
+    },
+  ];
+}
+
+async function completeFromSdkTurn(
+  f: Awaited<ReturnType<typeof setup>>,
+  options: { cwd?: string; worktreeId?: string } = {},
+): Promise<{ designId: string; content: string }> {
+  const started = await f.runner.runtime.start({
+    projectId: "p",
+    kind: "chat",
+    title: "設計",
+    cwd: options.cwd ?? f.projectPath,
+    ...(options.worktreeId ? { worktreeId: options.worktreeId } : {}),
+  });
+  const designId = started._unsafeUnwrap().conversationId;
+  const sent = await f.runner.runtime.send(designId, {
+    text: approvalText,
+    images: [],
+    origin: "developer",
+  });
+  expect(sent.isOk()).toBe(true);
+  await expect
+    .poll(
+      () =>
+        f.runner.runtime.store.get(designId)?.runState === "idle" &&
+        f.runner.runtime.store.get(designId)?.backgroundTasks === 1,
+    )
+    .toBe(true);
+  f.agent.finishBackground("t1");
+  await expect
+    .poll(
+      () =>
+        f.runner.runtime.store.events(designId).filter((event) => event.type === "turn_end").length,
+    )
+    .toBe(2);
+  const events = f.runner.runtime.store.events(designId);
+  const toolUse = events.find(
+    (event) => event.type === "tool_use" && event.payload.name === "mcp__mantra__complete_design",
+  );
+  expect(toolUse).toBeDefined();
+  const toolResult = events.find(
+    (event) =>
+      event.type === "tool_result" &&
+      toolUse?.type === "tool_use" &&
+      event.payload.tool_use_id === toolUse.payload.tool_use_id,
+  );
+  expect(toolResult?.type).toBe("tool_result");
+  if (toolResult?.type !== "tool_result") throw new Error("complete_design の結果がありません");
+  const { is_error: isError, content } = toolResult.payload;
+  expect(isError, content).toBe(false);
+  return { designId, content: content ?? "" };
+}
+
+const implementInput = (baseCommit: string) => ({
+  mode: "implement",
+  approval_seq: 1,
+  skill: "api-build",
+  skill_source: { seq: 1 },
+  subject: "予約の取消期限",
+  base_commit: baseCommit,
+  documents: ["docs/design/booking.md"],
+  requirements: "24 時間前まで",
+  instructions: "期限を過ぎた場合もテストする",
+});
 
 describe("設計の完了と実装への引き継ぎ", () => {
   it("承認済みの設計を指定したスキルで実装に渡すと、新しい会話と worktree を作り、設計と実装を相互に結ぶ", async () => {
@@ -636,6 +724,71 @@ describe("設計の完了と実装への引き継ぎ", () => {
     const events = f.runner.runtime.store.events(answer.conversation_id);
     const instruction = events[0]!.type === "user_message" ? events[0]!.payload.text : "";
     expect(instruction).toContain(`作業場所　${designTree}`);
+  });
+
+  it("バックグラウンドのタスクの終わりに SDK が始めた番から知らせても、作業中として受け付ける", async () => {
+    const f = await setup({ rules: sdkTurnRules(implementInput) });
+    const { designId, content } = await completeFromSdkTurn(f);
+    expect(JSON.parse(content)).toMatchObject({
+      result: "started",
+      title: "実装 · 予約の取消期限",
+    });
+    expect(
+      f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(designId),
+    ).toEqual({ stage: "design_completed" });
+    const target = f.database.sqlite
+      .prepare("SELECT stage FROM conversations WHERE id <> ?")
+      .get(designId) as { stage: string } | undefined;
+    expect(target?.stage).toBe("implement");
+  });
+
+  it("バックグラウンドのタスクの終わりに SDK が始めた番から design_only の完了を知らせても受け付ける", async () => {
+    const f = await setup({
+      rules: sdkTurnRules(() => ({ mode: "design_only", approval_seq: 1 })),
+    });
+    const { designId, content } = await completeFromSdkTurn(f);
+    expect(JSON.parse(content)).toEqual({ result: "design_only" });
+    expect(
+      f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(designId),
+    ).toEqual({ stage: "design_completed" });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT mode FROM design_completions WHERE source_id=?")
+        .get(designId),
+    ).toEqual({ mode: "design_only" });
+    expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversations").get()).toEqual({
+      count: 1,
+    });
+    expect(f.fake.worktreePaths(f.projectPath)).toEqual([f.projectPath]);
+  });
+
+  it("バックグラウンドのタスクの終わりに SDK が始めた番から worktree を引き継ぐ実装を始めても受け付ける", async () => {
+    const f = await setup({ rules: sdkTurnRules(implementInput) });
+    const designTree = join(f.projectPath, ".claude", "worktrees", "design-shared");
+    f.fake.addWorktree(f.projectPath, designTree, {
+      branch: "design-shared",
+      start: f.baseCommit,
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt-design','p',?, 'design-shared','user')",
+      )
+      .run(designTree);
+    const { designId, content } = await completeFromSdkTurn(f, {
+      cwd: designTree,
+      worktreeId: "wt-design",
+    });
+    const answer = JSON.parse(content) as { result: string; conversation_id: string };
+    expect(answer.result).toBe("started");
+    const target = f.runner.runtime.store.get(answer.conversation_id)!;
+    expect({ cwd: target.cwd, worktreeId: target.worktreeId }).toEqual({
+      cwd: designTree,
+      worktreeId: "wt-design",
+    });
+    expect(f.fake.calls.filter((call) => call.method === "add")).toEqual([]);
+    expect(
+      f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id=?").get(designId),
+    ).toEqual({ stage: "design_completed" });
   });
 
   it("設計の会話が worktree で作業しているとき、base_commit が worktree の HEAD と違うか、未コミットの変更があるときは、実装を始めない", async () => {
@@ -1363,22 +1516,48 @@ describe("設計の完了の承認の根拠", () => {
     expect(result.isError).toBe(false);
   });
 
-  it("ストックから送った指示は承認の根拠にしない", async () => {
+  it("ストックから送った引用付きの発言は承認の根拠にする", async () => {
     const f = await setup();
     const designId = await f.designConversation();
+    const seq = f.appendEvent(designId, {
+      type: "user_message",
+      payload: {
+        text: "> この設計で実装の会話を始めてよいですか?\n\nOK",
+        images: [],
+        origin: "stock",
+      },
+    });
     f.database.sqlite
       .prepare(
-        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', '直してください', 'sent', 1)",
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', 'OK', 'sent', ?)",
       )
-      .run(designId);
-    const result = await f.complete(designId);
-    expect(result).toEqual({
-      isError: true,
-      text: "承認した発言を確認できませんでした。history_read で承認した発言の番号を確かめ、取り消されていない発言を指定してください。",
+      .run(designId, seq);
+    const result = await f.complete(designId, {
+      approval_seq: seq,
+      skill_source: { path: "AGENTS.md" },
     });
-    expect(
-      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
-    ).toEqual({ count: 0 });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ result: "started" });
+  });
+
+  it("ストックと入力欄をまとめて送った発言も承認の根拠にする", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    const seq = f.appendEvent(designId, {
+      type: "user_message",
+      payload: { text: "> 承認しますか\n\nOK", images: [], origin: "developer" },
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', 'OK', 'sent', ?)",
+      )
+      .run(designId, seq);
+    const result = await f.complete(designId, {
+      approval_seq: seq,
+      skill_source: { path: "AGENTS.md" },
+    });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ result: "started" });
   });
 
   it("メッセージとして扱う回答は承認の根拠にしない", async () => {

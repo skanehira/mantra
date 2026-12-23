@@ -137,6 +137,7 @@ function RoundRow({
           <label className="flex flex-col gap-1 text-[12px] text-muted">
             拾う会話の件数
             <input
+              data-1p-ignore=""
               type="text"
               placeholder="空なら全部"
               value={pickLimit}
@@ -436,6 +437,7 @@ function FailureSheet({
         ) : (
           <>
             <textarea
+              data-1p-ignore=""
               ref={inputRef}
               aria-label="失敗を AI と直す"
               className="mt-2 block h-28 w-full rounded border border-line p-2 text-[15px]"
@@ -756,6 +758,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
                 : "変更の単位へのコメントを AI に送ります"}
             </p>
             <textarea
+              data-1p-ignore=""
               ref={sheetInputRef}
               aria-label={sheetKind === "reject" ? "却下の理由 (必須)" : "コメント"}
               placeholder={sheetKind === "reject" ? "却下の理由 (必須)" : "コメント"}

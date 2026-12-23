@@ -61,23 +61,36 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   await page.keyboard.press("Space");
   await page.keyboard.press(",");
   const dialog = page.getByRole("dialog", { name: "会話の設定" });
-  const select = dialog.getByRole("combobox", { name: "エージェント" });
-  await expect(select).toBeEnabled();
-  await expect(select).toHaveValue("claude");
+  const agent = dialog.getByRole("button", { name: "エージェント" });
+  await expect(agent).toBeEnabled();
+  await expect(agent).toHaveText(/^Claude Code⌄$/);
   await capture(page, "PC で開いた会話の設定");
-  await select.selectOption("codex");
+  await page.keyboard.press("j");
+  await expect(agent).toBeFocused();
+  await capture(page, "PC でエージェントにフォーカスした状態");
+  await page.keyboard.press("Enter");
+  const agentMenu = dialog.getByRole("menu", { name: "エージェントの選択肢" });
+  await expect(agentMenu.getByRole("menuitemradio", { name: "Claude Code" })).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(agentMenu.getByRole("menuitemradio", { name: "Codex" })).toBeFocused();
+  await capture(page, "PC でエージェントの候補の一覧を開いた状態");
+  await page.keyboard.press("Enter");
+  await expect(agentMenu).toBeHidden();
+  await expect(agent).toHaveText(/^Codex⌄$/);
   const switchButton = dialog.getByRole("button", { name: "切り替える" });
   await expect(switchButton).toBeEnabled();
   await capture(page, "PC で Codex を選んだ状態");
   const viewport = page.viewportSize()!;
   await page.setViewportSize({ width: 640, height: 330 });
-  await select.hover();
+  await agent.hover();
   await page.mouse.wheel(0, 450);
   await expect(switchButton).toBeInViewport({ ratio: 1 });
-  await switchButton.click();
   await page.setViewportSize(viewport);
+  await page.keyboard.press("j");
+  await expect(switchButton).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(switchButton).toBeDisabled();
-  await expect(select).toHaveValue("codex");
+  await expect(agent).toHaveText(/^Codex⌄$/);
   await expect(keyboard.locator(".cm-kind-separator").filter({ hasText: "Codex" })).toBeVisible();
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(keyboard).toBeFocused();
@@ -154,7 +167,12 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   await page.keyboard.press("Space");
   await page.keyboard.press(",");
   const dialog = page.getByRole("dialog", { name: "会話の設定" });
-  await dialog.getByRole("combobox", { name: "API プロバイダー" }).selectOption("ollama-cloud");
+  const provider = dialog.getByRole("button", { name: "API プロバイダー" });
+  await provider.click();
+  await dialog
+    .getByRole("menu", { name: "API プロバイダーの選択肢" })
+    .getByRole("menuitemradio", { name: "Ollama Cloud", exact: true })
+    .click();
   const providerSave = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/api/conversations/${conversation.id}/agent` &&
@@ -162,12 +180,9 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   );
   await dialog.getByRole("button", { name: "切り替える" }).click();
   expect((await providerSave).ok()).toBe(true);
-  await expect(dialog.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue(
-    "ollama-cloud",
-  );
-  await expect(dialog.getByRole("combobox", { name: "モデル" })).toHaveValue(
-    "deepseek-v4.1-flash:1214",
-  );
+  await expect(provider).toHaveText(/^Ollama Cloud⌄$/);
+  const model = dialog.getByRole("button", { name: "モデル" });
+  await expect(model).toHaveText(/^deepseek-v4\.1-flash:1214 \(既定\)⌄$/);
   await capture(page, "PC の会話の設定で Ollama Cloud の既定モデルを選んだ状態");
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await expect(keyboard).toBeFocused();
@@ -180,7 +195,11 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
 
   await page.keyboard.press("Space");
   await page.keyboard.press(",");
-  await dialog.getByRole("combobox", { name: "モデル" }).selectOption("qwen3:cloud");
+  await model.click();
+  await dialog
+    .getByRole("menu", { name: "モデルの選択肢" })
+    .getByRole("menuitemradio", { name: "qwen3:cloud", exact: true })
+    .click();
   const modelSave = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === `/api/conversations/${conversation.id}/agent` &&
@@ -188,7 +207,7 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   );
   await dialog.getByRole("button", { name: "切り替える" }).click();
   expect((await modelSave).ok()).toBe(true);
-  await expect(dialog.getByRole("combobox", { name: "モデル" })).toHaveValue("qwen3:cloud");
+  await expect(model).toHaveText(/^qwen3:cloud⌄$/);
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await send();
   await expect(
@@ -197,10 +216,8 @@ test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと
   await expect(page.getByRole("status")).toContainText("Ollama Cloud / qwen3:cloud");
   await page.keyboard.press("Space");
   await page.keyboard.press(",");
-  await expect(dialog.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue(
-    "ollama-cloud",
-  );
-  await expect(dialog.getByRole("combobox", { name: "モデル" })).toHaveValue("qwen3:cloud");
+  await expect(provider).toHaveText(/^Ollama Cloud⌄$/);
+  await expect(model).toHaveText(/^qwen3:cloud⌄$/);
   await dialog.getByRole("button", { name: "閉じる" }).click();
   await capture(page, "PC の同じ会話で接続先とモデルを変えて続けた状態");
   await request.delete(`/api/projects/${project.id}`);

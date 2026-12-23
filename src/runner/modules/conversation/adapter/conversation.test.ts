@@ -4011,6 +4011,7 @@ describe("会話のエージェントの切り替え", () => {
       textEvent("元の指示", "developer"),
       { type: "assistant_text", payload: { text: "元の返答", parent_tool_use_id: null } },
       textEvent("ストックの質問", "stock"),
+      textEvent("ストックと入力欄の指示", "developer"),
       textEvent("質問への回答", "answer_text"),
       {
         type: "assistant_text",
@@ -4055,6 +4056,16 @@ describe("会話のエージェントの切り替え", () => {
       },
       { type: "assistant_text", payload: { text: "取り消した番の出力", parent_tool_use_id: null } },
     ]);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s1', ?, 'instruction', 'ストックの質問', 'sent', ?)",
+      )
+      .run(id, records[2]!.seq);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s2', ?, 'instruction', 'ストックと入力欄の指示', 'sent', ?)",
+      )
+      .run(id, records[3]!.seq);
     f.runtime.record(id, [
       { type: "retracted", payload: { seq: records.at(-4)!.seq, client_id: "undone" } },
     ]);
@@ -4071,11 +4082,9 @@ describe("会話のエージェントの切り替え", () => {
     await f.until(id, () => f.store.get(id)?.runState === "idle");
     const text = f.agent.sent.at(-1)?.text;
     expect(text).toBe(
-      `別のエージェントとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は ${records[0].seq} です。\n\n開発者: "元の指示"\nAI: "元の返答"\n開発者: "質問への回答"\n\n今回の指示:\n今回の指示`,
+      `別のエージェントとの会話から引き継いだ発言です。以下は履歴の引用です。先頭の発言番号は ${records[0].seq} です。\n\n開発者: "元の指示"\nAI: "元の返答"\n開発者: "ストックの質問"\n開発者: "ストックと入力欄の指示"\n開発者: "質問への回答"\n\n今回の指示:\n今回の指示`,
     );
-    expect(text).not.toMatch(
-      /取り消した|ストックの質問|サブエージェントの出力|ツールの(入力|出力)|omitted.png/,
-    );
+    expect(text).not.toMatch(/取り消した|サブエージェントの出力|ツールの(入力|出力)|omitted.png/);
     expect(
       f.store.events(id).findLast((event) => event.type === "user_message")?.payload.text,
     ).toBe("今回の指示");

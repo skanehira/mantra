@@ -410,20 +410,24 @@ test("（US-088）スマホからエージェントを切り替えると、同�
     await pc.goto(url);
     await pc.getByRole("button", { name: "会話の設定" }).click();
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
-    const pcSelect = pcDialog.getByRole("combobox", { name: "エージェント" });
-    await expect(pcSelect).toBeEnabled();
-    await expect(pcSelect).toHaveValue("claude");
+    const pcAgent = pcDialog.getByRole("button", { name: "エージェント" });
+    await expect(pcAgent).toBeEnabled();
+    await expect(pcAgent).toHaveText(/^Claude Code⌄$/);
 
     await page.goto(url);
     await page.getByRole("button", { name: "この会話", exact: true }).click();
     await capture(page, "phone の「この会話」メニュー");
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
-    await settings.getByRole("combobox", { name: "エージェント" }).selectOption("codex");
+    await settings.getByRole("button", { name: "エージェント" }).click();
+    await settings
+      .getByRole("menu", { name: "エージェントの選択肢" })
+      .getByRole("menuitemradio", { name: "Codex", exact: true })
+      .click();
     const save = settings.getByRole("button", { name: "切り替える" });
     await capture(page, "phone で Codex を選んだ状態");
     await save.click();
-    await expect(pcSelect).toHaveValue("codex");
+    await expect(pcAgent).toHaveText(/^Codex⌄$/);
     await expect(pcDialog.getByRole("button", { name: "切り替える" })).toBeDisabled();
     await capture(pc, "スマホの変更後、desktop の設定も Codex になる");
     await settings.getByRole("button", { name: "閉じる" }).click();
@@ -555,9 +559,9 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
     await pc.goto(url);
     await pc.getByRole("button", { name: "会話の設定" }).click();
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
-    const pcModel = pcDialog.getByRole("combobox", { name: "モデル" });
-    await expect(pcDialog.getByRole("combobox", { name: "API プロバイダー" })).toHaveValue(
-      "default",
+    const pcModel = pcDialog.getByRole("button", { name: "モデル" });
+    await expect(pcDialog.getByRole("button", { name: "API プロバイダー" })).toHaveText(
+      /^デフォルト⌄$/,
     );
     await expect(pcModel).toBeEnabled();
 
@@ -569,9 +573,13 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
     await page.getByRole("button", { name: "この会話", exact: true }).click();
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
-    const model = settings.getByRole("combobox", { name: "モデル" });
+    const model = settings.getByRole("button", { name: "モデル" });
     await expect(model).toBeEnabled();
-    await model.selectOption("sonnet");
+    await model.click();
+    await settings
+      .getByRole("menu", { name: "モデルの選択肢" })
+      .getByRole("menuitemradio", { name: "sonnet", exact: true })
+      .click();
     const save = settings.getByRole("button", { name: "切り替える" });
     const saved = page.waitForResponse(
       (response) =>
@@ -581,7 +589,7 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
     await capture(page, "スマホで Claude Code のモデルに sonnet を選んだ状態");
     await save.click();
     expect((await saved).ok()).toBe(true);
-    await expect(pcModel).toHaveValue("sonnet");
+    await expect(pcModel).toHaveText(/^sonnet⌄$/);
     await expect(pcDialog.getByRole("button", { name: "切り替える" })).toBeDisabled();
     await capture(pc, "スマホのモデル変更が desktop の会話の設定に届く");
     await settings.getByRole("button", { name: "閉じる" }).click();

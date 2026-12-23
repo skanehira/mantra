@@ -571,6 +571,7 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
         </header>
         <div className="shrink-0 border-b border-line p-3">
           <input
+            data-1p-ignore=""
             autoFocus
             role="combobox"
             aria-label="名前や題名で絞り込む"

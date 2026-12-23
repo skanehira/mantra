@@ -450,6 +450,7 @@ export function KeymapSettings({ controller, store, back }: Props) {
               <path d="m16 16 5 5" />
             </svg>
             <input
+              data-1p-ignore=""
               ref={search}
               type="search"
               aria-label="操作名かキーで検索"

@@ -1,456 +1,276 @@
-# ハーネスの読み込みと版の記録
+# ハーネスの置き場所と受け渡し
 
 - 種別: 機能設計書
 - 対象 UC: UC-014 (docs/design/USECASES.md)
 
 ## 何を作るか
 
-会話の AI に、設定したハーネスのリポジトリをプラグインとして渡し、AI がどの版のハーネスで動いたかを記録する機能である。ハーネスは、開発の流れに使うスキル・サブエージェント・規約の一式で、Claude Code のプラグインの形のリポジトリ (例: skanehira/harness) にある。
+ハーネスを mantra のリポジトリに原本だけで置き、会話の実行を開くときに、そのパスをプラグインとして AI に渡す機能である。ハーネスとは、開発の流れに使うスキル・サブエージェント・規約の一式を指す。端末の CLI では使わず、mantra の会話の AI だけが使う。
 
 **使う人**: 開発者
 
 **流れ**:
 
-1. 設定の画面の「全体」タブで、ハーネスのリポジトリを書く。GitHub のリポジトリの名前 (例: skanehira/harness)、git の URL、Mac Studio の上の clone の絶対パスのどれでもよい
-2. アプリがそのリポジトリを取得し、設定の画面に取得した版とコミットを出す
-3. 以後に AI を始めるたびに、アプリはそのときの最新の版をプラグインとして渡し、スキルが指定されたらその版から探すよう AI に伝える
-4. AI の番が終わるたびに、その番で使った版とコミットを会話の記録に残す
-5. アプリは約 10 分ごとにハーネスを取得する。開発者は設定の画面からすぐに更新することもできる
+1. 開発者か、ハーネスを直す改善案が、mantra のリポジトリにあるハーネスの原本を直す。
+2. 開発者が原本を直したときは main にコミットする。ハーネスを直す改善案を反映すると、アプリが main に直でコミットする。
+3. 会話を始めるときや実行を開くたびに、アプリはその時点の作業ツリーのハーネスをプラグインとして渡す。スキルの名前の付け方は、追加の指示で伝える。
+4. 新しい会話は、いつもその時点の新しいハーネスで動く。
 
 **主な決まり**:
 
-- ハーネスのリポジトリは、アプリ全体に 1 つだけ設定する。どのプロジェクトの AI にも同じものを渡す (BR-123)
-- 設定しないときと、まだ 1 度も取得できていないときは、プラグインを渡さない。AI は端末の Claude Code と同じスキルで動く (BR-123)
-- 端末用に入れたハーネスのプラグインは、アプリの AI の実行の中でだけ止める。ユーザーの CLAUDE.md とほかの設定は、これまでどおり読み込ませる
-- 動いている AI が使う版は、新しい版を取得しても変えない。新しい版は、次に実行を開くときから使う (BR-124)
-- 取得に失敗したら、同じリポジトリで前に取得した版があれば使い続け、設定の画面に失敗の理由を出す
-- 使った版は、プラグインが実際に読み込まれたかと合わせて記録する。読み込めなかったときは、その会話の知らせを出す
+- ハーネスは Claude Code がそのままプラグインとして読める形の原本だけで置く。ランタイムごとの生成物は持たない
+- アプリはハーネスの取得・版の管理・番ごとの記録をしない。会話を開くたびに、作業ツリーのハーネスをプラグインとして AI に渡す (BR-123)
+- ハーネスを直す改善案は原本だけを直し、main に直でコミットする
+- 実装スキルの候補、教訓を拾う AI に渡す目次、スキルの名前の付け方の判定は、原本から読む
+- Codex には、スキルは同じ原本を渡し、サブエージェントの定義は原本から作った TOML を渡す
+- 端末の CLI にはハーネスのプラグインを入れない。CLI で入れたハーネスは使わない
 
 ## 部品と設計手法
 
 | 部品 | 選んだ手法 | 選ばなかった手法と理由 |
 | --- | --- | --- |
-| ハーネスの取得 (clone・取得・版の展開・片付け) | シーケンス | 状態機械: 取得の状態 (`none`・`preparing`・`ready`・`failed`) は手順の結果を画面に写す値で、次に何をするかを決めない。取得は、どの状態からでも毎回同じ手順を最初からたどり、リポジトリの変更と失敗の分岐は手順の中で決める |
-| 実行に渡すもの (プラグイン、端末用のプラグインを止める設定、ハーネスの追加の指示) | デシジョンテーブル | 状態機械: 渡すものは、現在の版の有無と呼び出しの種類だけで決まり、移り変わる状態を持たない |
-| 展開した版のディレクトリ | 不変条件 | シーケンス: 消してよいかは、そのときの現在の版と借りている実行だけで決まる |
-| 使った版の記録 | 契約 | 不変条件: 記録は番の終わりの記録に足す項目で、守り続ける約束を持たない |
-| ハーネスの設定と手動更新の API | 契約, シーケンス | 状態機械: 取得の順序はランナーの列で決まり、取得の結果を要求元へ返す |
-| ハーネスの手動更新 | 状態機械 | デシジョンテーブル: 同じ操作でも更新中は送らず、画面を離れたあとは応答を反映しない |
-
-## 状態機械
-
-### 状態機械: ハーネスの手動更新
-
-状態: 通常, 更新中, 完了表示
-
-この表の状態は設定を開いたタブだけが持つ。取得の成否と現在の版は「取得の状態の記録」に従い、全端末で共有する。
-
-| 状態 | 出来事 | 結果 |
-| --- | --- | --- |
-| * | 開く | 通常へ。保存済みの設定と版を読む |
-| * | 開き直す | 通常へ。設定を読み直し、古い要求の応答を無視する |
-| * | 閉じる | 通常へ。表示と要求の対応を破棄し、受付済みの取得は続ける |
-| * | ほかの画面へ移る | 通常へ。閉じるときと同じ |
-| * | 履歴で戻る | 通常へ。開き直すときと同じ |
-| 通常, 完了表示 | 要求を送る | 操作できれば更新中へ。完了の表示を消して 1 回送る。操作できなければそのまま |
-| 更新中 | 要求を送る | そのまま。重ねて送らない |
-| 更新中 | 応答が届く | 今回の取得に成功し、読み直した版と一致すれば完了表示へ。ほかは通常へ。古い要求の応答は無視し、更新中のまま待つ |
-| 更新中 | 失敗が届く | 今回の失敗なら通常へ。理由を表示し、再試行できるようにする。古い失敗ならそのまま |
-| 通常, 完了表示 | 応答が届く | そのまま。古い応答を無視する |
-| 通常, 完了表示 | 失敗が届く | そのまま。古い失敗を無視する |
-| * | 外から更新が届く | 設定を読み直す。取得元が替わるか、完了表示中に版や成否が変わったら通常へ。ほかはそのまま |
-| * | 時間が過ぎる | そのまま。完了表示は時間で消さない。通信の期限切れは「失敗が届く」で扱う |
-| * | 大きさが変わる | そのまま。値の幅に合わせて折り返す |
-| * | 画面が隠れる | そのまま。タブが裏に回っても取得は続く。ページを離れたら閉じる |
-| * | 削除される | 通常へ。設定が外れたらボタンと結果を消し、古い応答を無視する |
+| 実行に渡すもの (プラグイン、ハーネスの追加の指示) | デシジョンテーブル | 状態機械: 渡すものは、ハーネスのディレクトリがあるかと呼び出しの種類で決まり、移り変わる状態を持たない |
+| Codex 用のサブエージェントの定義 (原本から TOML を作る) | 契約 | 不変条件: 変換は原本の md と TOML の対応で決まり、守り続ける状態を持たない |
+| ハーネスの原本の読み出し (実装スキルの候補・スキルの名前の判定・教訓の目次) | 契約 | 不変条件: 読み出すたびにファイルを読むだけで、守り続ける約束を持たない |
+| 前の版のデータの片付け | シーケンス | 状態機械: 起動のたびに同じ順で、残っているものだけを消す |
 
 ## 入出力と振る舞い
 
 ### この機能の前提
 
-- 会話の実行を開く手順と、Agent SDK に渡す共通の `options` は `features/runtime.md`「Agent SDK を包む Port」に従う。本書は、ハーネスについて足すものだけを決める
-- 設定の画面の作り (`:set`、「全体」タブの行の並び) は `features/operations.md`「設定の画面」に従う。本書は、ハーネスの 2 行の中身を持つ
-- ハーネスのリポジトリの形 (`.claude-plugin/plugin.json` の `name` と `version`、スキルの置き場所 `<ランタイムのディレクトリ>/skills/<スキル名>/SKILL.md`。古い版は版の根の `skills/`) は、ハーネスの側の決まりに従う。mantra は、この形に合うリポジトリなら fork でも手元の clone でも読む
-- ハーネスのリポジトリの形 (`.claude-plugin/plugin.json` の `name` と `version`、スキルの置き場所 `skills/<スキル名>/SKILL.md`) は、ハーネスの側の決まりに従う。mantra は、この形に合うリポジトリなら fork でも手元の clone でも読む
-- 版を選んで固定する画面、プロジェクトごとにスキルを選ぶこと、使った版を画面に出すことは、この機能に含めない
+- アプリのリポジトリの場所は `features/improvements.md`「対象のリポジトリの手元の clone」の「アプリ・ハーネス」の行に従う。その下の `harness/` を「ハーネスのディレクトリ」と呼ぶ
+- ハーネスの中の決まりは `harness/docs/DESIGN.md` が正本である。例は、`<HARNESS_ROOT>` の決め方、スキルと subagent の名前の読み替えである。本書は、mantra のリポジトリに置くことで決まる点と、mantra のアプリとの関係だけを持つ
+- プラグインの名前は `harness` に固定する。Claude Code と Codex でのスキルの名前は `harness:<スキル名>` になる
+- 端末の CLI ではハーネスを使わない。端末の Claude Code と Codex にはハーネスのプラグインを入れない
+- ハーネスは mantra 専用である。Claude Code のプラグインの形の原本だけを持ち、Codex・OpenCode・dsh 向けの生成物は持たない
 
-### ハーネスの設定
+### 置き場所
 
-ハーネスのリポジトリは `settings` のキー `harness_repository` に文字列で持つ。設定していなければキーを持たない。
+ハーネスの原本は、mantra のリポジトリの `harness/` に置く。Claude Code がそのままプラグインとして読める形である。
 
-| 書ける値 | 例 | 取得に使う場所 |
-| --- | --- | --- |
-| GitHub の `owner/repo` | `skanehira/harness` | `https://github.com/<owner>/<repo>.git` |
-| git の URL (`https://`・`ssh://`・`git@<ホスト>:<パス>` で始まる) | `git@github.com:me/harness.git` | 書いたまま |
-| 絶対パス (`/` か `~/` で始まる) | `~/dev/github.com/me/harness` | `~/` を開発者のホームディレクトリに直したパス |
-
-- 前後の空白は除く。空にすると、設定を外す
-- 上の 3 つの形のどれにも合わないか、500 字を超えると、保存しない
-- `owner/repo` の `owner` は英数字と `-`、`repo` は英数字と `.`・`_`・`-` だけを受ける
-- 書いた値を Mac Studio の git が取得できるかは、保存のときには確かめない。取得の結果を「ハーネスの版」の行に出す
-- 使うのは、取得元の HEAD が指すブランチの先頭のコミットである。GitHub では既定ブランチになる。手元の clone では、取得したときに開いているブランチになる
-
-決定: ハーネスのリポジトリは、アプリ全体に 1 つだけ持つ
-理由: ハーネスは開発者の開発の流れそのもので、どのプロジェクトでも同じものを使う
-採らなかった案: プロジェクトごとに持つ (登録するたびに同じ値を書くことになり、ハーネスを直したときに全プロジェクトの値を揃える手間が増える)
-
-決定: 取得元が手元の clone でも、そのディレクトリをそのまま渡さず、コミット済みの中身を取得して展開した版を渡す
-理由: 手元の clone は、開発者が編集中の未コミットの変更を含むことがある。コミットに無い中身で動かすと、記録したコミットと AI が読んだ中身が食い違う
-採らなかった案: 絶対パスのときだけ、そのディレクトリを渡す (版の記録が当てにならなくなる)
-
-### 設定の画面
-
-設定の画面の「全体」タブに、次の 2 行を置く (UI_SKETCH.html の `pc-settings`)。並びは `features/operations.md`「設定の画面」の表に従う。
-
-| 行 | 行の種類 | 値 |
-| --- | --- | --- |
-| リポジトリ | 「ハーネス」の文字入力欄。空にして保存すると設定を外す | 設定した値。設定していなければ `未設定` |
-| ハーネスの版 | 版は読み取り専用 | 下の表の値。設定済みなら「更新する」を添える |
-
-「ハーネスの版」の行は、値、更新ボタン、結果の順に並べる。値と失敗の理由は、`GET /api/settings` の `harness` から次のとおりに作る。`<版>` は `version` で、無ければ `版なし` と出す。`<コミット>` はコミットの先頭の 7 文字である。日時の書き方は、バックアップの行と同じにする (`features/operations.md`「設定の画面」)。
-
-| `status` | `current` | 値 |
-| --- | --- | --- |
-| `none` | どれでも | `未設定 (端末の Claude Code と同じスキルを使う)` |
-| `preparing` | 無い | `取得中` |
-| `ready` | ある | `<版> (<コミット>、<preparedAt の日時> から使用)` |
-| `failed` | 無い | 値は空。ボタンの右に `取得に失敗: <理由> (<日時>)` |
-| `failed` | ある | `<版> (<コミット>)`。ボタンの右に `取得に失敗: <理由> (<日時>)` |
-
-- `preparing` は、そのリポジトリの版がまだ無いときだけ書く (下の「取得の手順」)。そのため `preparing` と版のある組は起きない
-
-| 操作 | 画面に起きること |
-| --- | --- |
-| 「リポジトリ」で Enter を押して入力し、もう一度 Enter | `PUT /api/settings/harness` に書いた値を送る。空なら `null` を送る。成功すると、「リポジトリ」に新しい値が出る。値を変えたときは、ハーネスの版の行に `取得中` が出る |
-| 書ける形に合わない値で Enter | 応答の `message` をエラーのメッセージに出し、欄を書いているままにする |
-| 同じ値のまま Enter | 保存し、すぐに取得し直す。認証を直したあとなどに、10 分を待たずに取り直せる |
-| 取得の状態が変わる | 配信の `app` の `settings_changed` を受けて `GET /api/settings` を読み直し、ハーネスの版の行に反映する |
-| 「更新する」をクリックするか、このボタンで Enter を押す | 保存済みのリポジトリから確認なしで取得する。現在の版を残して「更新中…」と表示し、同じ操作を受け付けない |
-| 手動更新で初めて版を取得したか、押したときと異なるコミットを取得した | 版とコミットを表示し、ボタンの右に「✓ 更新しました」と出す |
-| 手動更新で同じコミットを取得した | 使用開始日時を保ち、ボタンの右に「✓ すでに最新版です」と出す。比較にはコミットの全 40 文字を使う |
-| 取得に失敗した | 同じリポジトリの版があれば残し、「取得に失敗」から始まる理由と日時をボタンの右に出す。再度押して取り直せる |
-| リポジトリを外す | 未設定の表示に戻す。更新ボタンは出さない |
-
-- 版番号が同じ場合や「版なし」の場合も、コミットが違えば「✓ 更新しました」と出す
-- 版の右に回転矢印と「更新する」を並べた小さなボタンを置く。ボタンの読み上げ名は「ハーネスを更新する」とし、更新中は「ハーネスを更新中」とする
-- 取得中にボタンからフォーカスを奪わず、多重操作やダブルクリックで 2 回実行しない
-- 失敗の理由は赤、完了の表示は緑で、どちらも文字で結果を伝える。幅が足りなければ、ボタンと結果を値の桁で折り返す
-- リポジトリを編集中・保存中は更新を受け付けない。入力欄の Enter は保存に使う。未保存の値は手動更新に使わない
-- 版がまだなく「取得中」のときも、保存済みなら手動で取得できる。設定保存の知らせがランナーに届かなかった場合にも取り直せる
-- スケッチは `pc-settings` と、末尾に `--harness-updating`、`--harness-updated`、`--harness-latest`、`--harness-failed`、`--harness-none` を付けた画面で示す
-- リポジトリの入力と保存失敗時の動作は `features/operations.md`「設定の画面」に従う
-- スマホの画面には出さない。設定は PC だけで行う (BR-080)
-
-### ハーネスの取得
-
-ランナーが、設定したリポジトリを状態のディレクトリの下に取得し、コミットごとに中身を展開する。展開した 1 つのディレクトリを「版のディレクトリ」と呼ぶ。AI の実行には、その中のランタイムのディレクトリを渡す (「実行に渡すもの」)。ハーネスの名前と版は、現在の版が持つ `name` と `version` (「取得の手順」の 7 で版の根の `.claude-plugin/plugin.json` から読んだ値) を、`OpenParams.harness` の `name` と `version` に入れる。
-ランナーが、設定したリポジトリを状態のディレクトリの下に取得し、コミットごとに中身を展開する。展開した 1 つのディレクトリを「版のディレクトリ」と呼び、AI の実行にはこのパスを渡す。
-
-| パス (状態のディレクトリから) | 中身 |
-| --- | --- |
-| `harness/repo.git` | 設定したリポジトリの `git clone --mirror` |
-| `harness/versions/<コミット>/` | そのコミットの中身を `git archive` で展開したもの。git の管理のファイルを持たない |
-| `harness/versions/<コミット>.tmp-<UUID>/` | 展開の途中のディレクトリ。展開し終えたら `<コミット>/` へ名前を付け替える |
-
-- 現在の版は、いまの設定のリポジトリから最後に展開した版のディレクトリである。ランナーは現在の版を `settings` のキー `harness_state` に書く (下の「取得の状態の記録」)
-- 置き場所を状態のディレクトリにするのは、消えてもリポジトリから作り直せるためである。バックアップには含めない
-
-決定: 取得のたびに、コミットごとの版のディレクトリを作り、clone の作業ツリーを書き換えない
-理由: AI は、実行のあいだずっと、スキルの本文と規約のファイルを必要になったときに読む。渡したディレクトリを取得で書き換えると、1 つの実行が 2 つの版を混ぜて読み、記録した版と食い違う
-採らなかった案: 1 つの clone を取得のたびに更新して渡す (動いている AI の読むファイルが途中で変わる)。版のディレクトリを `git worktree` で作る (clone を作り直すと、残った版のディレクトリの git の管理が壊れる。AI は中身を読むだけなので、git の管理は要らない)
-
-**取得する時機**:
-
-| きっかけ | すること |
-| --- | --- |
-| ランナーの起動 | 起動時に `harness_state` から、いまの設定と同じリポジトリの版を復元する。復元するのは、コミット ID が 40 桁の 16 進数で、版のディレクトリがある場合だけとする。片付けをしてから、待たずに取得を始める |
-| 前の取得の終わりから 10 分たった | 取得する |
-| 画面のサーバーから `POST /harness/refresh` を受けた (設定を保存したとき) | すぐに取得する |
-| 画面のサーバーから `POST /harness/refresh-and-wait` を受けた (手動更新) | すぐに取得を依頼し、対象の取得が完了したら結果を返す |
-
-- 取得と片付けは、ランナーの中の 1 つの列で 1 つずつ行う。取得の途中に次の取得のきっかけが来たら、終わってからもう 1 回だけ取得する
-- 10 分の間隔は、偽物の時計で進めて確かめる
-
-決定: ランナーの起動、前の取得の終了から 10 分後、設定の保存、手動更新をきっかけに取得する。AI の実行を開くときは取得しない
-理由: 実行を開くときに取得すると、通信のたびに AI の開始が遅れる。開発者は新しい版をすぐに使いたいときだけ手動で取得できる
-採らなかった案: 段階の AI を始めるたびに取得する (開始が遅れ、開発者が始めた会話と再開には効かない)。ランナーの起動のときだけ取得する (ランナーは更新か Mac の再起動のときしか起動し直さないので、ハーネスの変更が何日も入らない)
-
-**取得の手順** (シーケンス。送り手はランナー、受け手は git とファイルシステム):
-
-1. 設定に `harness_repository` が無ければ、現在の版を無しにして `harness_state` を `none` で書き、終える
-2. 現在の版が、いまの設定と違うリポジトリのものなら、現在の版を無しにする。現在の版が無く、前の状態が同じリポジトリの `failed` でなければ、`harness_state` を `preparing` で書く。それ以外は、ここでは書かない
-3. `harness/repo.git` があり、その取得元 (`git -C harness/repo.git config --get remote.origin.url`) が、いまの設定の「取得に使う場所」と違えば、`repo.git` を消す
-4. `repo.git` が無ければ `git clone --mirror <取得に使う場所> harness/repo.git` を実行する。あれば `git -C harness/repo.git fetch --prune origin` を実行する
-5. `git -C harness/repo.git ls-remote --symref origin HEAD` で、取得元の HEAD が指すブランチを得る。`git -C harness/repo.git rev-parse refs/heads/<ブランチ>^{commit}` で、その先頭のコミットを得る
-6. `harness/versions/<コミット>/` が無ければ、`.tmp-<UUID>/` に `git archive <コミット>` を展開し、`<コミット>/` へ名前を付け替える
-7. `<コミット>/.claude-plugin/plugin.json` を読む。JSON として読めて、`name` が空でない文字列なら、`version` (文字列でなければ無し) と合わせて、その版を現在の版にする
-8. `harness_state` を `ready` にする。現在の版が替わったら、片付けをする (下の「展開した版のディレクトリ」)
-
-- git は、環境変数 `GIT_TERMINAL_PROMPT=0` を付けて起動する。認証の入力を待って止まらないためである。認証は Mac Studio の git の設定 (`gh` の認証の手伝いなど) に任せる
-- 1 つの git のコマンドが 120 秒で終わらなければ止め、失敗として扱う
-- 3〜7 のどこかで失敗したら、`harness_state` を `failed` にし、現在の版は変えない。理由は次のとおりに書く
-  - git のコマンドが失敗したら、git の出力の 1 行目
-  - 5 で取得元の HEAD がブランチを指さない (手元の clone が detached HEAD の) ときは、「取得元の HEAD がブランチを指していません」
-  - 5 でコミット ID が 40 桁の 16 進数でなければ、「このコミットの形式には対応していません。SHA-1 のリポジトリを指定してください。」
-  - 7 で `plugin.json` を読めないか、読めても形が違うときは、「.claude-plugin/plugin.json を読めません」
-  - ファイルの操作 (消す・名前の付け替え・ディレクトリの作成) が例外を投げたら、例外の文の 1 行目。7 の読み取りの例外は、上の 7 の理由にする。どちらの例外も、ランナーのログに出す
-- 前と同じリポジトリで同じ理由の失敗なら書き直さず、`error.at` は最初に失敗した時刻のまま残す
-- 3〜5 で失敗したら、`repo.git` を消す。次の取得は clone からやり直す。途中で止めた clone や壊れた clone を残さないためである
-- 失敗のあとも、10 分の間隔の取得は続ける
-- `harness_state` は、中身が前と変わるときだけ書く。書いたら、ランナーの知らせ `harness` を出す。中身の変わらない 10 分ごとの取得では、書き込みも知らせも起きない
-- `harness_state` が無いことは、`none` を書いたのと同じ中身として扱う。一度も設定していないランナーは、起動のたびに書き込みも知らせも出さない
-
-**取得の状態の記録**: ランナーは `settings` のキー `harness_state` に次の JSON を書く。形は `src/shared/settings/harness.ts` の Zod のスキーマが正本である。
-
-```ts
-type HarnessState = {
-  repository: string | null; // 取得に使った設定の値 (harness_repository のまま)
-  status: "none" | "preparing" | "ready" | "failed";
-  current: { name: string; version: string | null; commit: string; path: string; preparedAt: number } | null; // commit は 40 文字、path は版のディレクトリの絶対パス、preparedAt はその版を現在の版にした時刻
-  error: { message: string; at: number } | null; // status が failed のときだけ値を持つ
-};
+```text
+mantra/
+└── harness/
+    ├── .claude-plugin/plugin.json  # プラグインの定義。name: harness
+    ├── skills/<スキル名>/SKILL.md
+    ├── agents/<subagent 名>.md
+    ├── codex-agents/<subagent 名>.toml  # 生成物。agents/*.md から作る
+    ├── guidelines/
+    ├── scripts/
+    ├── tools/build-codex-agents.ts  # codex-agents を作る
+    ├── docs/DESIGN.md        # ハーネスの中の決まり
+    ├── AGENTS.md             # ハーネスを直す人とエージェントへの案内
+    ├── README.md
+    ├── LICENSE
+    └── LICENSE-yomiyasu
 ```
 
-- `harness_state` の `repository` が、いまの `harness_repository` と違うあいだは、まだ新しい設定で取得していない。画面のサーバーはこのとき `status` を `preparing`、`current` を無しとして返す。ランナーも、設定を保存してから手順 2 を終えるまでのあいだ、前のリポジトリの版を実行に渡さない
+- スキルとサブエージェントの frontmatter は Claude Code の形式で書く。skill は `name`・`description`・`allowed-tools` などを、サブエージェントの定義は `name`・`description`・`tools`・`model` などを持つ
+- 手で直すのは原本 (`harness/skills/`・`harness/agents/*.md`・`harness/guidelines/`・`harness/scripts/` など) だけである。`harness/codex-agents/` の TOML は `harness/tools/build-codex-agents.ts` が `harness/agents/*.md` から作る生成物である。rulesync・ランタイムごとのディレクトリ (`claude/`・`codex/` など) は持たない
+- `deno run -A harness/tools/build-codex-agents.ts` で `harness/codex-agents/` を作る。`--check` を付けると、作った結果とコミットしたファイルが一致するかを確かめ、違えば終了コード 1 で終わる
+- 原本を直したら生成を実行し、生成物も同じコミットに入れる。push の前に `--check` を通す (`lefthook.yml` の pre-push でも流す)
+- `harness/` の下の `.ts` は Deno で動かす。mantra の `vp check` と TypeScript の検査の対象から外す (DESIGN.md「開発・検証コマンド」)
+
+決定: ハーネスを mantra のリポジトリに置き、ハーネスの固有の知識をアプリの一部にする (開発者の判断)
+理由: ハーネスを任意のリポジトリとして登録できる作りでは、アプリがハーネスの構成を知らない。そのため、取得・版の展開・受け渡し・直す先の clone といった仕組みが増え、生成物の写しを改善案が書き換える不具合も起きた。同じリポジトリに置けば、原本の場所をアプリが前提にでき、改善案の編集先も `harness/` に限れる
+採らなかった案: ハーネスを別のリポジトリのまま、直す先の設定に生成のコマンドを足す (汎用の仕組みがさらに増える)
+
+決定: Claude Code のプラグインの形の原本だけを持ち、Codex 用のサブエージェントの TOML だけを原本から作ってコミットする (開発者の判断)
+理由: ハーネスは mantra 専用で、ほかの端末の CLI には配らない。スキルは Codex も同じ形式をそのまま読める。サブエージェントの定義だけは Codex が TOML を要るので、dotfiles で nix が設定の TOML を生成していたのと同じく、1 つの原本から作る。生成物もコミットすれば、会話を開くたびに作る処理が要らない
+採らなかった案: これまでのように原本から各ランタイムの生成物を作る (スキルや規約の写しまで持つことになる)。Codex 用の TOML を手で書く (サブエージェントの本文を 2 か所に持つ)
+
+決定: skanehira/harness は、git subtree で履歴ごと `harness/` に取り込む。取り込みの PR は、squash ではなく merge のコミットで入れる (開発者の判断)
+理由: mantra の git の履歴で、ハーネスのファイルをいつ誰がどう直したかを辿れる。squash で入れると、取り込んだ履歴が 1 つのコミットにまとまり、履歴ごと取り込む意味が無くなる
+採らなかった案: 履歴を含めずに写す (取り込む前の履歴は、元のリポジトリでしか辿れない)
 
 ### 実行に渡すもの
 
-ランナーは実行を開くときに、現在の版からエージェントに合うディレクトリを選ぶ。Claude Code では接続先が「デフォルト」、Ollama Cloud、Fireworks のどれでも、`<版のディレクトリ>/claude` を使う。Codex では `<版のディレクトリ>/codex` を使う。該当するディレクトリが無い版では、版の根を使う。
+ランナーは実行を開くたびに、アプリのリポジトリの作業ツリーにある `harness/` をハーネスとして選ぶ。Claude Code でも Codex でも同じ `harness/` を使う。
 
-次の表では、選んだ場所を `<ランタイムのディレクトリ>` と書く。`options` の列は Claude Code に渡す値である。Codex には `features/agent.md`「ハーネスの渡し方」に従って同じ版を渡す。実行を閉じるまでその版を使い、再開のたびに選び直す (DESIGN.md「既知の制約」)。
+次の表では、選んだ場所を `<ハーネスのディレクトリ>` と書く。`options` の列は Claude Code に渡す値である。Codex には `features/agent.md`「ハーネスの渡し方」に従って同じハーネスを渡す。実行を開くたびに選び直す。
 
-| 現在の版 | 呼び出しの種類 | `options.plugins` | `options.settings.enabledPlugins` | ハーネスの追加の指示 |
-| --- | --- | --- | --- | --- |
-| ある | 会話の実行 (開発者が始めた会話とスレッド) | `[{ type: "local", path: <ランタイムのディレクトリ> }]` | `{ "harness@harness": false }` | 版があるときの文 |
-| ある | 一覧だけを取る呼び出し (`features/runtime.md`「候補の一覧の取り方」) | 会話の実行と同じ | 会話の実行と同じ | (使わない) |
-| 無い | 会話の実行 | 渡さない | 渡さない | 版が無いときの文 |
-| 無い | 一覧だけを取る呼び出し | 渡さない | 渡さない | (使わない) |
-| どれでも | 1 回きりの呼び出し (題名や定期レポートなど) | 渡さない | 渡さない | (使わない) |
+| 呼び出しの種類 | `options.plugins` | ハーネスの追加の指示 |
+| --- | --- | --- |
+| 会話の実行 (開発者が始めた会話とスレッド) | `[{ type: "local", path: <ハーネスのディレクトリ> }]` | 「ハーネスの追加の指示」の文 |
+| 一覧だけを取る呼び出し (`features/runtime.md`「候補の一覧の取り方」) | 会話の実行と同じ | (使わない) |
+| 1 回きりの呼び出し (題名や定期レポートなど) | 渡さない | (使わない) |
 
-- `options.settings` は、`cleanupPeriodDays` (`features/runtime.md`) と同じオブジェクトに入れる。会話の実行と一覧だけを取る呼び出しでは、`settingSources` は渡さないままにし、ユーザーの設定を読ませる。1 回きりの呼び出しでは `features/runtime.md`「Agent SDK を包む Port」に従う
-- `plugins` で渡したプラグインと同じ名前のプラグインが端末用に入っていれば、渡した方だけが読み込まれる。`enabledPlugins` で `harness@harness` を止めるのは、取得したリポジトリの `name` が `harness` と違うとき (名前を変えた fork など) にも、端末用のハーネスが並んで読み込まれないようにするためである。止めても、渡したプラグインは読み込まれる (FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」)
-- 現在の版が無いときに `enabledPlugins` を渡さないのは、端末用に入れたハーネスのプラグインが、そのときの唯一のスキルの置き場所になりうるためである
-- 現在の版が替わったら、ランナーは覚えたスキルの一覧をすべて消す (`features/runtime.md`「候補の一覧の取り方」)。入力欄の補完に、新しい版のスキルが出るようにするためである
+- `options.settings` にハーネスのために足すものは無い。タイムラインを止める `enabledPlugins` は `features/runtime.md`「Claude Code の実行でタイムラインを渡す」に従う。会話の実行と一覧だけを取る呼び出しでは、`settingSources` は渡さないままにし、ユーザーの設定を読ませる。1 回きりの呼び出しでは `features/runtime.md`「Agent SDK を包む Port」に従う
+- 端末にハーネスのプラグインを入れないので、`enabledPlugins` でハーネスを止める設定は渡さない
+- `<ハーネスのディレクトリ>` が無いときは、プラグインを渡さず、追加の指示も渡さない
+- 実行を開くたびに選ぶので、新しい会話を始めるときは、その時点の作業ツリーのハーネスが渡る。作業ツリーに未コミットの変更があれば、それも含めて渡る。動いている会話も同じパスを読むので、会話の途中でハーネスが変わると、後に読み込むファイルは新しい中身になることがある。版を記録しないので、どの版で動いたかは分からない
+- Codex では、同じ `harness/` をスキルの置き場所として渡し、サブエージェントの定義は `harness/codex-agents/*.toml` を渡す (`features/agent.md`「ハーネスの渡し方」)
 
-決定: エージェントに合うランタイムのディレクトリを渡す
-理由: ハーネスは、スキルとサブエージェントをランタイムごとの形式で生成し、各ディレクトリはそのランタイムが読むものだけで完結する。版の根には `skills/` も `agents/` も無い
-採らなかった案: 版の根を渡し、ランタイムごとの形式への変換を mantra が持つ (ハーネスの生成と同じ変換を mantra でも持つことになる)
+決定: アプリが、会話の実行を開くたびに、作業ツリーのハーネスのパスを渡す (開発者の判断)
+理由: CLI でハーネスのプラグインを入れずに済む。ハーネスが mantra のリポジトリの作業ツリーにあるので、取得も版の管理も要らない。新しい会話はいつも作業ツリーの最新のハーネスで始まる
+採らなかった案: CLI でプラグインを入れて端末と同じハーネスを使う (ハーネスを直すたびに端末ごとに導入し直す)。取得した版を状態のディレクトリに置いて渡す (版の管理が要る)
 
 ### ハーネスの追加の指示
 
-ランナーは、会話の実行を開くたびに、次の文を追加の指示として渡す (`features/conversation.md`「AI の実行の設定」)。`<name>` は現在の版の `plugin.json` の `name` である (例: `harness`)。
-
-版があるとき:
+ランナーは、会話の実行を開くたびに、次の文を追加の指示として渡す (`features/conversation.md`「AI の実行の設定」)。
 
 ```text
-このセッションには、ハーネスのプラグイン <name> を読み込んでいます。
-- 指示や手順が、スキルやサブエージェントを接頭辞の無い名前 (dev-triage、dev-impl、review-impl など) で指していても、<name>: の付いた同じ名前のもの (<name>:dev-triage など) を使ってください。
-- <name>: の付いたものが無いときだけ、接頭辞の無い名前のものを使ってください。
+このセッションには、ハーネスのプラグイン harness を読み込んでいます。
+- 指示や手順が、スキルやサブエージェントを接頭辞の無い名前 (dev-triage、dev-impl、review-impl など) で指していても、harness: の付いた同じ名前のもの (harness:dev-triage など) を使ってください。
+- harness: の付いたものが無いときだけ、接頭辞の無い名前のものを使ってください。
 ```
 
-版が無いとき:
+- 接頭辞のない名前でスキルが指定されたときに、渡したハーネスのスキルを使うかを決める指示である。実装スキルの指定がないときに、例に挙げたスキルを呼ぶ指示ではない (`features/design-implementation.md`「スキルを選ぶ人」)
 
-```text
-指示や手順が指すスキル (dev-triage、dev-impl など) が接頭辞の無い名前で見つからないときは、名前の前にプラグインの名前の付いた同じ名前のスキル (harness:dev-triage など) を使ってください。
-```
+決定: スキルの名前の付け方は、実行を開くたびに渡す追加の指示で伝える
+理由: スキルの名前は、プラグインの名前が付けられた `harness:<スキル名>` になる。指示や手順は接頭辞の無い名前で書かれているので、渡したハーネスのスキルを使うよう実行ごとに伝える
+採らなかった案: 追加の指示を渡さず、接頭辞の無い名前に任せる (端末のスキルや別のスキルと取り違える)
 
-- 接頭辞のない名前でスキルが指定されたときに、どの版を使うかを決める指示である。実装スキルの指定がないときに、例に挙げたスキルを呼ぶ指示ではない (`features/design-implementation.md`「スキルを選ぶ人」)
-- 版が無いときの文は、端末用のハーネスのプラグインだけにスキルがある環境 (手元のスキルを外したあと) でも、接頭辞の無い名前で指したスキルを見つけさせるためにある
+### Codex 用のサブエージェントの定義
 
-決定: 指定されたスキルをどの版から探すかは、実行を開くたびに渡す追加の指示で伝える
-理由: 渡す版は実行を開くたびに決まる。会話の記録に残る文は再開したあとも同じ文が読まれるので、そこにプラグインの名前を書くと、設定を外したときや名前の違う fork に替えたときに、再開した会話が無いスキルを指す。手元のスキルが残る環境では、接頭辞の無い名前は手元のスキルを指すことがあるので、渡した版のスキルを使うよう実行ごとに伝える (FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」)
-採らなかった案: 追加の指示を渡さず、接頭辞の無い名前に任せる (手元のスキルが残る環境で、記録した版と使ったスキルが食い違う)
+Codex は、サブエージェントの定義に TOML の設定ファイルを読む。md のファイルは読めない。ハーネスのリポジトリには md の定義を原本として置き、Codex 用の TOML はスクリプトで原本から作って、同じリポジトリにコミットする。
 
-### 使った版の記録
+- 生成物は `harness/codex-agents/<subagent 名>.toml` に置く。`harness/tools/build-codex-agents.ts` が `harness/agents/*.md` から作る
+- TOML は、`name` (frontmatter の `name`)、`description` (frontmatter の `description`)、`developer_instructions` (本文) を持つ
+- TOML のパスを `agents.<名前>.config_file` に渡す (`features/agent.md`「ハーネスの渡し方」)
+- 開発者が原本を直したときの生成と、push の前の確認は「置き場所」に従う
+- ハーネスの改善案を反映するときは、アプリが手順 5 で生成を実行し、生成物を同じコミットに入れる (`features/improvements.md`「反映の手順」)。生成物は変更の単位にしない
+- 原本の md が読めないか、`name` か `description` が無いときは、生成のスクリプトは理由を出して終了コード 1 で終わる
 
-AI の番が終わるたびに、その番の実行に渡した版を、会話の記録 `turn_end` の `payload` の `harness` に書く。現在の版が無いまま開いた実行の番では、`harness` を書かない。
+決定: Codex 用の TOML は原本から作るスクリプトで生成し、コミットする (開発者の判断)
+理由: Codex のサブエージェントの定義は TOML でしか渡せない。dotfiles で nix が設定の TOML を生成していたのと同じく、1 つの原本から TOML を作れば、本文を 2 か所に持たずに済む。生成物もコミットすれば、会話を開くたびに作る処理が要らない。push の前の `--check` で、原本を直して生成し忘れたまま push するのを防ぐ
+採らなかった案: 実行を開くたびに状態のディレクトリに作る (実行のたびに作る処理と状態のディレクトリの管理が要る)。Codex 用の TOML を手で書く (サブエージェントの本文を 2 か所に持つ)
 
-```ts
-type TurnEndHarness = {
-  name: string; // plugin.json の name
-  version: string | null; // plugin.json の version
-  commit: string; // 40 文字のコミット
-  loaded: boolean; // 渡した版を読み込んだことを init で確認できた
-};
-```
+### ハーネスの原本の読み出し
 
-- `loaded` は、`AgentOutput` の `init.plugins` に、渡したランタイムのディレクトリのパスがあれば真にする。実体のパス (`realpath`) に直して比べる。Claude Code は番ごとの `init` を使う。Codex は実行を開いたときの `init` で確認し、同じ実行の次の番にもその結果を使う。該当する `init` を受ける前に終わった番では偽にする
-- 実行を開いて最初に受けた `init` に渡したパスが無ければ、ランナーはその会話の知らせ (`notice`、`level` は `error`) を 1 回だけ出す。文は「ハーネスのプラグインを読み込めませんでした: <理由>」とし、理由は `init` の `plugin_errors` のうちそのパスの行の `message`、無ければ「理由は分かりません」とする
-- 記録は会話の記録だけに置く。どの版で動いたかは、会話の `turn_end` から読む
+アプリは、次の 3 つの用途で、アプリのリポジトリの作業ツリーにある `harness/` を読む。読むたびにファイルを読み、覚えておかない。
 
-決定: 使った版は、番の終わりの記録 `turn_end` に書く
-理由: 実行は再開のたびに開き直すので、1 つの会話の中でも番ごとに版が替わりうる。番の終わりに書けば、どの会話でも、どの結果がどの版で出たかを番の単位で辿れる。記録の種類を増やさないので、会話の本文と一覧の決まりも変わらない
-採らなかった案: `conversations` に列を足す (最後の版しか残らない)
-
-### 展開した版のディレクトリ
-
-版のディレクトリは、次の約束を守って消す。約束はランナーの取得の処理 (`src/runner/modules/settings/usecase/harness.ts`) が守る。
-
-| 約束 | 崩れうる操作 | 守り方 |
+| 用途 | 読むもの | 結果 |
 | --- | --- | --- |
-| 現在の版のディレクトリは消さない | 片付け | 片付けは現在の版を除いて消す |
-| 開いている実行 (会話の実行と一覧だけを取る呼び出し) が使う版のディレクトリは消さない | 片付け | 実行を開くときに版を借り、閉じるときに返す。借りている数が 1 以上の版は消さない |
-| 展開の途中のディレクトリと、現在の版にする前のディレクトリは消さない | 片付け | 片付けは取得と同じ列で行い、取得の途中には走らない |
-| 現在の版でも借りてもいない版のディレクトリは残さない | 取得、実行を閉じる、ランナーの起動 | 現在の版が替わったあと、実行を閉じて借りている数が 0 になったあと、ランナーの起動の後始末で、`harness/versions/` の下を片付ける。`.tmp-` を含む展開の途中のディレクトリも、このときに消す |
+| 実装スキルの候補 (`features/design-implementation.md`「実装スキルの候補」) | `harness/skills/<スキル名>/SKILL.md` があるディレクトリの名前 | 出どころ「ハーネス」の候補 |
+| 実装スキルの名前の付け方 (`features/design-implementation.md`「スキルを選ぶ人」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、新しい会話の最初のコマンドを `/harness:<スキル名>` にする |
+| 教訓を拾う AI に渡す目次 (`features/lessons.md`「拾う AI」) | `harness/skills/*/SKILL.md` と `harness/agents/*.md` の frontmatter の `name`・`description`、`harness/guidelines/` の下の `.md` のパス | スキル・サブエージェント・規約の一覧。規約のパスは `guidelines/` から始まる形で書く |
 
-- ランナーの起動の後始末では、開いている実行が無いので、現在の版のほかはすべて消す
-- 借りている数はランナーのメモリに持つ。ランナーの再起動で実行はすべて閉じるので、残す必要が無い
-- 止まった会話を再開すると、そのときの現在の版で開き直す。前に使った版のディレクトリが消えていても、再開には影響しない。追加の指示は、版のディレクトリのパスを再開をまたいで持ち越さないためである
+- アプリのリポジトリの場所は、ランナーと画面のサーバーのどちらも、起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、両方のプロセスがその値を使う (`features/operations.md`「環境変数」)
+- `harness/skills/` が無いか読めないときは、3 つとも「ハーネスが無い」として扱う。実装スキルの候補にハーネスの行を出さず、名前に接頭辞を付けず、目次には「ハーネスは見つからない」と書く
+- frontmatter が読めないファイルは、目次から外す。外したことはランナーのログに出す
 
-## API
+決定: 原本を、アプリのリポジトリの作業ツリーから読む
+理由: 会話に渡すハーネスと同じリポジトリの作業ツリーにあり、別の置き場所を探さなくてよい。原本はスキルの名前と説明を持ち、サブエージェントの本来の定義もそこにある
+採らなかった案: 生成物の TOML からサブエージェントの定義を読む (原本と写しのどちらを読むかを決めることになる)
 
-`/api/settings` の下の API は `src/server/modules/settings/adapter/routes.ts` に置く (`features/operations.md`「実装の配置」)。エラーの形と共通のコードは DESIGN.md「横断規約 > エラー応答」に従う。
+### 前の版のデータの片付け
 
-### `GET /api/settings` の `harness`
+この機能に合わせたデータの移行は、`vp run prod` を起動し直す更新で入れる (`features/operations.md`「更新」)。
 
-`features/operations.md`「GET /api/settings」の応答に、次の `harness` を足す。
+**マイグレーション**:
 
-```json
-{
-  "harness": {
-    "repository": "skanehira/harness",
-    "status": "ready",
-    "current": { "name": "harness", "version": "0.1.0", "commit": "40c3e04f0d6a2b1c9e8f7a6b5c4d3e2f1a0b9c8d", "preparedAt": 1796800863953 },
-    "error": null
-  }
-}
-```
+1. `settings` のキー `harness_repository` と `harness_state` の行を消す
+2. `improvements` の `target` が `harness` で、状態が `open` か `applying` の行を消す。変更の単位・コメント・教訓との対応は、外部キーの連鎖で消える。結びついていた教訓は、改善案の対象に戻る (`features/lessons.md`「教訓の状態と、改善案の対象」)
+3. `lesson_candidates` の列 `harness` を消す
 
-- `repository` は `harness_repository` の値で、設定していなければ `null` である
-- `status`・`current`・`error` は `harness_state` から写す。`current` の `path` は返さない
-- `repository` が `null` なら、`status` を `none`、`current` と `error` を `null` にする
-- `harness_state` の `repository` が `harness_repository` と違うか、`harness_state` が無ければ、`status` を `preparing`、`current` と `error` を `null` にする
+**ランナーの起動の後始末**:
 
-### `PUT /api/settings/harness`
+1. 状態のディレクトリの `harness/repo.git` と `harness/versions/` があれば消す
+2. 状態のディレクトリの `improvements/repos/harness/` があれば消す
 
-ハーネスのリポジトリを設定する。
+- 会話の記録の `turn_end` の `payload` に残る `harness` は消さない。読む側は、この項目を読まない
+- 改善の回は、切り替えの間は止めておく (下の「切り替えの手順」)。そのため、マイグレーションの 2 で消す行は、ふつうは無い
 
-```json
-{ "repository": "skanehira/harness" }
-```
+**切り替えの手順** (開発者が 1 回だけ行う):
 
-- `repository` は文字列か `null` である。前後の空白を除いて空なら `null` と同じに扱い、設定を外す
-- 200: `settings` の `harness_repository` を書き (`null` ならキーを消し)、上の `GET /api/settings` の `harness` の形を `{ "harness": ... }` で返す。値が前と同じでも、ランナーのソケットの `POST /harness/refresh` を送り、配信の `app` の `settings_changed` を送る
-- 400 `invalid_input`: 書ける形に合わないか 500 字を超える。`message` は「ハーネスのリポジトリは、owner/repo、git の URL、/ か ~/ で始まる絶対パスのどれかで書いてください。」とする
-- ランナーに `POST /harness/refresh` が届かなくても 200 を返す。ランナーは次の 10 分の取得か起動のときに、新しい設定で取得する
+1. 改善の設定で、改善を止める
+2. レビュー待ちのハーネスの改善案を、今の仕組みで反映するか却下し終える (開発者の判断)
+3. dotfiles のリポジトリに PR を出し、`agents/bindings/claude/settings.json` から `enabledPlugins` の `harness@harness` と `extraKnownMarketplaces` の `harness` を消す
+4. 端末から、CLI で入れたハーネスの登録を外す。Codex の `~/.codex/config.toml` から `[marketplaces.harness]`・`[plugins."harness@harness"]`・`[agents.<名前>]` の行を消し、OpenCode の `~/.config/opencode/plugins/harness.ts` と dsh のプロファイルの行を消す
+5. skanehira/harness を `harness/` に subtree で取り込み、原本だけの形にする PR を、merge のコミットで入れる。`claude/` の中身を `harness/` の直下に移し、`src/`・`codex/`・`opencode/`・`dsh/`・`tools/`・`.agents/`・`.github/`・marketplace の定義を消す。代わりに `harness/tools/build-codex-agents.ts` を置き、生成した `harness/codex-agents/` をコミットする
+6. mantra を更新する (マイグレーションと後始末が入る)。会話の実行が、作業ツリーのハーネスを渡すようになる
+7. 改善を再開する
 
-### `POST /api/settings/harness/refresh`
+- skanehira/harness は、アーカイブせずに残す (開発者の判断)
 
-画面で見ている取得元と保存済みの設定が一致するときだけ、ランナーに取得を頼む。`harness_repository` は書かない。
-
-- 入力は `{ "repository": "skanehira/harness" }`。`repository` は押したときの保存済みの値で、照合だけに使う
-- 200 は `{ "harness": ... }`。形は `GET /api/settings` の `harness` と同じで、今回の取得の結果を返す。`ready` で版があれば成功、`failed` なら取得失敗である
-- 400 `invalid_input` は、入力が「ハーネスの設定」の空でない文字列の条件を満たさない場合。文は「更新するハーネスの設定を確認してください。」
-- 409 `conflict` は、設定が無いか取得元が一致しない場合。文は「ハーネスの設定が変わりました。取得元を確認してください。」
-- 503 `runner_unavailable` は、ランナーに接続できないか、期限までに応答を得られない場合。未対応のランナーから 404 が返ったときも 503 とし、「ランナーを更新してから、ハーネスを更新してください。」と案内する
-- 500 `internal` は、取得結果を読み出せない場合。文は「ハーネスの更新結果を確認できませんでした。設定を開き直してください。」
-
-決定: 手動更新は、設定の保存と別の操作にする
-理由: 同じ版を取得したときも、端末で完了を確認できる必要がある。設定の保存は取得の完了を待たない
-採らなかった案: 画面の値を保存し直す。別の端末で保存したリポジトリを上書きするおそれがある
-
-### ランナーとのやりとり
-
-設定の保存と手動更新は同じ取得の列を使う。手動更新のときだけ、画面は次の順で結果を受け取る。
-
-1. 画面のサーバーは入力を検査し、保存済みの取得元と照合する。一致したら、同じ入力でランナーに `POST /harness/refresh-and-wait` を送る
-2. ランナーは取得の列に 1 回分を予約する。すでに取得中なら、その後に始まる 1 回にまとめる。予約済みの取得があれば、その回の結果を共有する
-3. ランナーは取得開始時の設定と一致しない要求に 409 を返す。ほかに取得のきっかけがなければ取得しない。取得するときは保存済みの値で「取得の手順」を進め、終了時にも設定が一致しなければ 409 を返す
-4. 一致したら、その回の `ready` か `failed` を画面のサーバーへ返す。同じコミットや同じ理由の失敗で書き込みがなくても返す。公開 API と同じ形で、版のディレクトリのパスは含めない
-5. 画面のサーバーは取得元を再照合し、一致すれば結果を返す。不一致なら 409 を返す。ランナーの応答を待つのは、git のコマンド 1 回の制限と同じ 120 秒までとする。期限を過ぎたら 503 を返す
-6. 画面は応答後に設定を読み直す。成功の表示は、最新の設定の取得元・コミットが応答と一致し、どちらも `ready` のときだけ出す。先に届いた配信だけでは成功としない
-
-- ランナーが受け付けた取得は、順番待ちの間に通信が切れたり期限が過ぎたりしても取り消さない。完了後に状態が変われば、配信で版の行に反映する。手動更新の完了表示は出さない
-- 画面は要求を送るたびに番号を振る。設定を開き直したときや取得元が替わったときは番号を無効にし、古い応答や読み直しで表示を戻さない。配信と手動更新の読み直しが重なったら、最新の読み直しの結果を使う
-- API のエラーは `message` をメッセージ行に出す。通信や読み直しに失敗したら、500 と同じ文を出す。どちらも完了表示を出さず、再試行を受け付ける
-- 取得に失敗した場合の理由と現在の版は、設定から読み直したものを表示する。再試行中も失敗の理由と日時は残す。同じ失敗を繰り返した場合もボタンは「更新する」に戻す
-- 取得後の 10 分の間隔は自動取得と同じにする。取得や片付けを待っているあいだも、進行中の AI の版は変えない
-- 設定を保存したときは、画面のサーバーからランナーへ `POST /harness/refresh` (入力も出力も無し) を送る。ランナーは「取得する時機」の表のとおりに取得を始め、取得の終わりを待たずに 204 を返す
-- ランナーは `harness_state` を書いたら、ランナーの知らせ `{ "kind": "harness" }` を出す。画面のサーバーは、受けたら配信の `app` の `settings_changed` を送る
+決定: 切り替えの時点でレビュー待ちのハーネスの改善案が残っていれば、消して教訓を改善案の対象に戻す
+理由: 残った改善案のブランチは skanehira/harness の clone にあり、mantra のリポジトリには反映できない。教訓を対象に戻せば、次の回で原本を直す案として作り直される
+採らなかった案: 残った改善案を mantra のリポジトリへ写す (多くの案が生成物の写しを書き換えており、そのままでは使えない)
 
 ## 実装の配置
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| ハーネスの設定の値の検査と取得に使う場所への直し方、`HarnessState` の Zod のスキーマ、「ハーネスの版」の行の値の作り方 → settings | 共有 | `src/shared/settings/harness.ts` | 作る |
-| `GET /api/settings` の応答のスキーマに `harness` を足す | 共有 | `src/shared/settings/settings-schema.ts` | 足す |
-| `GET /api/settings` の `harness`、設定の保存と手動更新のハンドラ | API ハンドラ | `src/server/modules/settings/adapter/routes.ts` | 足す |
-| `harness` の組み立て (`harness_repository` と `harness_state` から) → settings | ユースケース | `src/server/modules/settings/usecase/get-settings.ts` | 足す |
-| ハーネスの設定の保存、ランナーへの知らせ、`settings_changed` の配信 → settings | ユースケース | `src/server/modules/settings/usecase/save-harness.ts` | 作る |
-| 手動更新の取得元の照合と結果の判定 → settings | ユースケース | `src/server/modules/settings/usecase/refresh-harness.ts` | 作る |
-| ランナーへの手動更新の依頼と応答期限 | ポート、アダプター | `src/server/modules/settings/domain/ports.ts`、`src/server/modules/settings/adapter/dependencies.ts` | 足す |
-| ランナーの知らせ `harness` を受けて `settings_changed` を配る | インフラ | `src/server/ws-hub.ts` | 足す |
-| `POST /harness/refresh` 、`POST /harness/refresh-and-wait` と知らせ `harness` のスキーマ | 共有 | `src/shared/ipc.ts` | 足す |
-| 取得の git の Port (`clone --mirror`、`fetch --prune`、`config --get remote.origin.url`、`ls-remote --symref`、`rev-parse`、`archive` の展開) | ドメイン | `src/runner/modules/settings/domain/harness-git.ts` | 作る |
-| 取得の git の実物 (`GIT_TERMINAL_PROMPT=0`、120 秒の期限) | アダプター | `src/runner/modules/settings/adapter/harness-git.ts` | 作る |
-| 取得の手順、10 分の間隔、取得と片付けの列、現在の版、版の貸し借り、片付け → settings (`harness_state`) | ユースケース | `src/runner/modules/settings/usecase/harness.ts` | 作る |
-| 取得のファイルの操作 (版のディレクトリの一覧・名前の付け替え・削除、`plugin.json` の読み取り)、`settings` の `harness_repository` と `harness_state` の読み書き、`init` のパスとの実体のパスでの比べ方 | アダプター | `src/runner/modules/settings/adapter/harness-files.ts` | 作る |
-| 版の有無に応じてハーネスの追加の指示を組み立てる | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 足す |
-| 設定保存と手動更新の依頼を取得の列につなぐ。手動更新は対象の取得の結果を返す | インフラ | `src/runner/app.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts` | 足す |
-| 実行を開くときに現在の版を 1 回だけ借り、その版から `OpenParams.harness` とハーネスの追加の指示を作る (追加の指示を作る処理にも借りた版を渡す)。閉じるときに返す。`turn_end` の `harness` と読み込めなかった知らせ。版が替わったら覚えたスキルの一覧を消す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| `OpenParams.harness` と `init` の `plugins`・`pluginErrors` の型 | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
-| `options.plugins` と `options.settings.enabledPlugins` を渡す (会話の実行と一覧だけを取る呼び出し) | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
-| Codex の実行と一覧だけを取る呼び出しに、ランタイムのディレクトリと、サブエージェントの定義ごとの `agents.<名前>.config_file` の上書きを渡す (`features/agent.md`「ハーネスの渡し方」)。ハーネスの名前は `harness` の `name` を使い、渡したディレクトリの `plugin.json` は読まない | アダプター・インフラ | `src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/app.ts` | 足す |
-| `init` の `plugins` と `plugin_errors` を写す | アダプター | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
-| `turn_end` の `payload` の `harness` のスキーマ | 共有 | `src/shared/events.ts` | 足す |
-| 偽物の AI の `init` の `plugins` と台本の `plugin_load` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
-| ハーネスのリポジトリと版、更新ボタンと結果の表示 | UI | `src/front/pages/settings.tsx` | 足す |
-| 手動更新の要求、設定の読み直し | UI | `src/front/lib/settings-store.ts` | 足す |
-| 手動更新の状態と、要求に対応する応答の判定 | UI | `src/front/components/settings/harness-refresh.ts` | 作る |
+| ハーネスの原本 (skanehira/harness を subtree で取り込む) | ハーネス | `harness/.claude-plugin/plugin.json`、`harness/tools/build-codex-agents.ts`、`harness/docs/DESIGN.md`、`harness/AGENTS.md`、`harness/README.md` | 作る |
+| ハーネスの中の決まりを、mantra のリポジトリに原本だけを置く形に合わせる (置き場所・原本と Codex 用の生成物・`<HARNESS_ROOT>`・名前の読み替えの節と、`.claude-plugin/plugin.json` の `repository`) | ハーネス | `harness/docs/DESIGN.md`、`harness/AGENTS.md`、`harness/README.md` | 足す |
+| push の前に、Codex 用のサブエージェントの生成物が原本と一致するかを確かめる | 設定 | `./lefthook.yml` | 足す |
+| ハーネスを直すときは `harness/AGENTS.md` に従う旨の案内 | 文書 | `./AGENTS.md` | 足す |
+| `vp check` と TypeScript の検査からハーネスのディレクトリを外す | 設定 | `./vite.config.ts`、`./tsconfig.node.json` | 足す |
+| ハーネスの原本の読み出し (名前の判定・目次) | アダプター | `src/runner/modules/settings/adapter/harness-source.ts` | 作る |
+| ハーネスの原本の読み出しのテスト | テスト | `src/runner/modules/settings/adapter/harness-source.test.ts` | 作る |
+| 画面のサーバーがアプリのリポジトリの場所を求め、実装スキルの候補を集める処理に渡す。`MANTRA_APP_REPOSITORY` を両方のプロセスで読む | インフラ・共有 | `src/server/main.ts`、`src/server/dev.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/domain/ports.ts`、`src/shared/env.ts` | 足す |
+| 教訓の目次を、ハーネスの原本の読み出しから作る | アダプター | `src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
+| 実装スキルの名前の付け方を、ハーネスの原本から判定する | インフラ | `src/runner/app.ts` | 足す |
+| 実装スキルの候補のハーネスの行を、アプリのリポジトリの原本から読む | ユースケース | `src/server/modules/settings/usecase/list-skill-candidates.ts` | 足す |
+| 実行を開くたびに、`OpenParams.harness` にハーネスのディレクトリを入れ、会話の実行に追加の指示を渡す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
+| `OpenParams.harness` の型 (ハーネスのディレクトリ) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| 会話の実行と一覧だけを取る呼び出しに `options.plugins` を渡す | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| Codex に、ハーネスのサブエージェントの TOML (`harness/codex-agents/<名前>.toml`) の上書きと `skills/extraRoots/set` を渡す (`features/agent.md`「ハーネスの渡し方」) | アダプター・インフラ | `src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/app.ts` | 足す |
+| 追加の指示の文を返す (プラグインの名前は `harness` に固定) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 足す |
+| ハーネスの改善案の直す先をアプリのリポジトリにし、`harness/` の外を変える差分を断る。強さと検証を緩める判定のパスを `harness/` の形にする (`features/improvements.md`) | ユースケース・ドメイン・アダプター | `src/runner/modules/flow/usecase/improvement-proposals.ts`、`src/runner/modules/flow/domain/improvements.ts`、`src/runner/modules/flow/adapter/improvement-repository.ts`、`src/runner/modules/flow/adapter/improvement-git.ts`、`src/runner/modules/flow/domain/improvement-git-port.ts` | 足す |
+| ハーネスの改善案を main に直で反映する (差分の検査、生成物の作り直し、push のやり直し、手元の clone の fast-forward、起動時の後始末) | ユースケース・ドメイン・アダプター | `src/runner/modules/flow/usecase/apply-improvement.ts`、`src/runner/modules/flow/usecase/inspect-harness-diff.ts` | 足す |
+| 改善案の直す先の表示 (「このアプリの harness/」) とリポジトリの名前 | UI・アダプター | `src/front/lib/improvement-words.ts`、`src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
+| 個人の指示のリポジトリの書き方の検査と git の期限を、ハーネスの設定から移す | 共有 | `src/shared/settings/improvement.ts` | 足す |
+| 設定の画面と API からハーネスの行を外す | UI・API ハンドラ・ユースケース | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/SettingsForm.tsx`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/usecase/get-settings.ts`、`src/shared/settings/settings-schema.ts` | 足す |
+| マイグレーション (`settings` の 2 つのキー、`improvements` の行、`lesson_candidates` の列) → settings, improvements, lesson_candidates | インフラ | `src/shared/db/schema.ts` | 足す |
+| 起動の後始末で `harness/repo.git`・`harness/versions/`・`improvements/repos/harness/` を消す | インフラ | `src/runner/app.ts` | 足す |
+
+次のものを消す。
+
+- ファイル: `src/shared/settings/harness.ts` のうち、ハーネスの設定と取得の状態の部分 (個人の指示のリポジトリが使う、取得元の書き方の検査と git の期限は `src/shared/settings/improvement.ts` に移す)、`src/server/modules/settings/usecase/save-harness.ts`、`src/server/modules/settings/usecase/refresh-harness.ts`、`src/runner/modules/settings/domain/harness-git.ts`、`src/runner/modules/settings/adapter/harness-git.ts`、`src/runner/modules/settings/usecase/harness.ts`、`src/runner/modules/settings/adapter/harness-files.ts`、`src/runner/modules/settings/adapter/harness-test-support.ts`、`src/front/components/settings/harness-refresh.ts`、`e2e/harness-settings.spec.ts`
+- ランナーの口 `POST /harness/refresh`・`POST /harness/refresh-and-wait` とランナーの知らせ `harness` (`src/shared/ipc.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/server/ws-hub.ts`)
+- `turn_end` の `payload` の `harness` のスキーマ (`src/shared/events.ts`) と、偽物の AI の `plugin_load` (`src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`)
+- 教訓の根拠の `harness` (`src/runner/modules/flow/domain/lessons.ts`、`src/shared/api/lessons.ts`、`src/server/modules/flow/adapter/lesson-read-repository.ts`)
 
 ## エッジケースの決定
 
-1. 空・最小データ: 設定していなければ、プラグインを渡さず、記録も書かない。「ハーネスの版」の行は `未設定 (端末の Claude Code と同じスキルを使う)` と出す。`plugin.json` に `version` が無ければ版を無しとし、行に `版なし` と出す。`plugin.json` が無いか `name` が無いリポジトリは、取得の失敗として扱う
-2. 上限・境界値: 設定の値は 500 字まで。git の 1 つのコマンドは 120 秒まで。取得の間隔は、前の取得の終わりからちょうど 10 分で次を始める。版のディレクトリは、現在の版と借りている版の数だけ残る
-3. エラー時に利用者へ見えるもの: 書ける形に合わない値は 400 で、エラーのメッセージに出す。取得の失敗は「ハーネスの版」の行に理由と日時を出す。同じリポジトリの版があれば、それを使い続ける。プラグインを読み込めなかった実行は、その会話の AI 側の知らせ (`features/notices.md`「AI 側の知らせ」) に出す。取得の失敗は特定の会話に結び付かないので、通知には出さない
-4. 並行操作・二重実行: ハーネスの手動更新は状態機械の表で決めた。取得と片付けは 1 つの列で 1 つずつ行い、取得の途中のきっかけはまとめて 1 回にする。取得の途中に実行を開くと、その時点の現在の版を借りる。展開は途中のディレクトリに書いてから名前を付け替えるので、借りた版のディレクトリが書きかけになることは無い。同じコミットの版のディレクトリが既にあれば、展開し直さない。設定を 2 つの端末から続けて保存したら、後の値を残し、取得は後の値で行う
-5. 再表示時の整合: ハーネスの手動更新は状態機械の表で決めた。設定の画面は `settings_changed` を受けるたびと、開き直すたびに `GET /api/settings` を読み直す。リポジトリの入力中はその値を保つ (`features/operations.md`「設定の画面」)
-6. 表示の寿命: 「ハーネスの版」の行の `取得に失敗` は、取得が成功するか取得元を変更・解除するまで出し続ける。プラグインを読み込めなかった知らせは、AI 側の知らせの寿命に従う
-7. 送る前のデータ: 書いているハーネスの欄の値は、Enter で送るまでタブの中だけにある。Esc で捨てる (`features/buffer-ui.md`「値の欄」)
-8. 状態の移り変わり: ハーネスの手動更新は状態機械の表で決めた。取得の状態は「取得の手順」の順に移る。設定を外すと次の取得で `none` になり、以後に開く実行にはプラグインを渡さない。リポジトリを替えると、新しいリポジトリの版ができるまでプラグインを渡さない。動いている実行は、開いたときの版のまま動き続ける (BR-124)
-9. 自動で進むこと: ハーネスの手動更新は状態機械の表で決めた。ランナーの起動、前の取得の終わりから 10 分ごと、設定の保存のときに、開発者の操作なしに取得する。現在の版が替わったとき、実行を閉じたとき、ランナーの起動のときに、版のディレクトリを片付ける。取得に失敗した clone は消し、次の取得で clone し直す
-10. 端末と画面をまたぐこと: ハーネスの設定と取得の状態はサーバーに持ち、どの端末の設定の画面にも同じに出る。更新中と完了の表示は操作したタブにだけ出す。端末の Claude Code に入れたハーネスのプラグインは、mantra の AI の実行の中でだけ止め、端末では止めない
-11. 並びと数え方: 取得の間隔は、前の取得が終わった時刻から数える。「ハーネスの版」の行の日時は、その版を現在の版にした時刻 (`preparedAt`) と、同じ理由で失敗し始めた時刻 (`error.at`) である。中身の変わらない取得では、どちらの時刻も変えない
+1. 空・最小データ: `harness/skills/` が無いときは「ハーネスの原本の読み出し」の決めたとおり「ハーネスが無い」として扱う。`<ハーネスのディレクトリ>` が無いときは、プラグインも追加の指示も渡さない。そのときの会話の AI は、ハーネスのスキルを持たずに動く
+2. 上限・境界値: 目次は原本のスキル・サブエージェント・規約をすべて並べ、件数の上限は設けない。Codex 用の TOML は原本のファイル 1 つにつき 1 つ作る。生成のコマンドの期限は 5 分とする
+3. エラー時に利用者へ見えるもの: 端末の CLI には知らせない (使わない)。生成のスクリプトは、読めない原本か `name`・`description` の無い原本があれば理由を出して終了コード 1 で終わる。ハーネスの改善案の反映で生成に失敗したときは、反映の失敗として理由を出す (`features/improvements.md`「反映の手順」)
+4. 並行操作・二重実行: 反映の回は 1 つずつ行う。生成は反映の作業場所で行い、別の反映が間に入らないようにする
+5. 再表示時の整合: 該当なし (画面を持たない)
+6. 表示の寿命: 該当なし (画面に出す表示を持たない)
+7. 送る前のデータ: 該当なし (入力を持たない)
+8. 状態の移り変わり: 会話の途中でハーネスが変わったときの扱いは「実行に渡すもの」に従う。ハーネスはアプリのリポジトリの作業ツリーに 1 つだけあり、版を記録しないので、どの版で動いたかは分からない。Codex のサブエージェントの TOML はコミットした生成物を渡す
+9. 自動で進むこと: ハーネスの改善案を反映すると、アプリが生成物を作り直して main に push し、手元の clone を進める。ランナーの起動のたびに、前の版のデータを片付ける
+10. 端末と画面をまたぐこと: ハーネスはアプリのリポジトリに 1 つだけで、端末ごとに持たない。会話の AI は、開いた実行ごとにその時点の作業ツリーのハーネスを受け取る
+11. 並びと数え方: 該当なし (数えない)
+12. 既存への波及: 次の箇所を合わせて変える
+    - 設定の画面のハーネスの 2 行と、最初に選ぶ行 (`features/operations.md`「設定の画面」「開く先」)
+    - 会話の実行の設定 (`features/runtime.md`「Agent SDK を包む Port」、`features/agent.md`「ハーネスの渡し方」、`features/conversation.md`「AI の実行の設定」)
+    - 実装スキルの候補と名前の付け方 (`features/design-implementation.md`)
+    - 教訓の目次と根拠 (`features/lessons.md`)
+    - ハーネスを直す改善案と反映 (`features/improvements.md`)
+    - テスト: 消すファイルに頼るテスト (`src/runner/modules/settings/adapter/harness.test.ts`、`harness-files.test.ts`、`harness-git.test.ts`、`harness-integration.test.ts`、`src/shared/settings/harness.test.ts`、`harness.prop.test.ts`、`src/front/components/settings/harness-refresh.prop.test.ts`、`e2e/harness-settings.spec.ts`) も合わせて消す
+    - テスト: 次のテストを、ハーネスの渡し方、原本の読み出し、直す先に合わせて書き換える。`src/runner/modules/settings/domain/harness-instructions.test.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`codex-app-server.test.ts`、`scripted-agent.test.ts`、`complete-design.integration.test.ts`、`status-line-integration.test.ts`、`src/runner/modules/conversation/domain/implementation-request.test.ts`、`src/server/modules/settings/adapter/skill-candidates.integration.test.ts`、`settings.integration.test.ts`、`src/server/modules/flow/adapter/lesson-routes.test.ts`、`src/runner/modules/flow/lesson-integration.test.ts`、`src/runner/modules/flow/improvement-integration.test.ts`、`src/runner/modules/flow/domain/improvements.test.ts`、`src/runner/modules/flow/adapter/improvement-git.test.ts`、`src/server/modules/stock/adapter/entrypoint.test.ts`、`src/front/pages/settings.test.tsx`、`src/front/desktop.test.tsx`、`src/front/components/settings/project-section.test.tsx`、`KeymapSettings.test.tsx`、`src/front/pages/help-conversation.test.tsx`、`settings-restore.test.tsx`、`settings-implementation-skill.test.tsx`、`src/front/lib/settings-store.test.ts`、`src/front/lib/improvement-words.test.ts`
+    - テスト: `src/shared/settings/harness.prop.test.ts` の検査は、`src/shared/settings/improvement.ts` に移す関数のテストとして `src/shared/settings/improvement.test.ts` に移す
+    - 旧い版との混在は、上の「前の版のデータの片付け」で扱う
 
 ## テスト方針
 
 | 受け入れ基準 (docs/design/USECASES.md) | レベル |
 | --- | --- |
-| （US-086）設定の「全体」でハーネスのリポジトリを入力して Enter を押すと、取得した版とコミットが出る | E2E |
-| （US-086）設定の「ハーネスの版」の右にある「更新する」をクリックすると、定期取得を待たずに保存済みのリポジトリから新しいコミットを取得し、そのコミットと「更新しました」が表示される | E2E |
-| （US-086）「更新する」に移って Enter を押しても更新できる。リポジトリが未設定ならボタンは出ず、更新できない | 単体 |
-| （US-086）手動更新中は現在の版と「更新中…」が見え、クリックや Enter を繰り返しても重ねて送らない | 単体 |
-| （US-086）手動更新で同じコミットを取得したときも完了が分かり、「すでに最新版です」と出る。使用開始日時は変わらない | 結合 |
-| （US-086）手動更新に失敗すると成功の表示は出ず、前の版があれば残る。「更新する」で再試行できる | 結合 |
-| （US-086）別の端末でハーネスの設定を変更したら、手動更新でその設定を上書きせず、変更前の結果を新しい設定に表示しない | 結合 |
-| （US-086）手動更新中に設定を開き直すと、最新の設定が表示される。開き直す前の応答で完了の表示は出ない | 単体 |
-| （US-086）ハーネスを設定すると、次に始まる会話の AI に、そのリポジトリの最新の版がプラグインとして渡り、端末用に入れたハーネスのプラグインは止められる | 結合 |
-| （US-086）ハーネスを設定すると、AI の実行に、プラグインの名前の付いたスキル (例: harness:dev-impl) を使うよう指示が渡る | 単体 |
-| （US-086）生成物の claude・codex を持つ版を設定すると、Claude Code には版の claude を、Codex には版の codex とサブエージェントの定義を渡す。古い版では版の根を渡す | 単体 |
-| （US-086）AI の番が終わるたびに、その番で使ったハーネスの版とコミットと、プラグインを読み込めたかが会話の記録に残る | 結合 |
-| （US-086）ハーネスを設定していないときは、AI にプラグインを渡さず、スキルが接頭辞の無い名前で見つからなければプラグインの名前の付いたスキルを使うよう指示が渡る | 単体 |
-| （US-086）ハーネスのリポジトリを取得できないときは、ハーネスの版の行に失敗の理由が出て、同じリポジトリで前に取得した版があればそれを使い続ける | 単体 |
-| （US-086）ハーネスの新しい版を取得しても、動いている AI は開いたときの版のまま動き、次に開く実行から新しい版を使う | 単体 |
+| （US-086）アプリのリポジトリの harness の原本を直して main に入れると、次に始まる会話の AI にそのハーネスがプラグインとして渡る | 結合 |
+| （US-086）会話を始めると、Claude Code にはアプリのリポジトリの harness がプラグインとして渡る | 単体 |
+| （US-086）一覧だけを取る呼び出しにも、会話の実行と同じハーネスのプラグインを渡す。1 回きりの呼び出しには渡さない | 単体 |
+| （US-086）会話の AI の実行には、名前に harness: の付いたスキル (例: harness:dev-impl) を使うよう指示が渡る | 単体 |
+| （US-086）ハーネスのディレクトリが無いときは、プラグインを渡さず、追加の指示も渡さない | 単体 |
+| （US-086）ハーネスの改善案の差分は、harness/ の外のファイルを変えられない | 単体 |
+| （US-086）設定の「全体」に、ハーネスのリポジトリと版の行が出ない | 単体 |
+| （US-086）前の版のハーネスの設定と取得したハーネスがある状態で mantra を更新すると、設定と取得したハーネスが消え、レビュー待ちのハーネスの改善案に結びついていた教訓が改善案の対象に戻る | 結合 |
 
-E2E 対象動線: （US-086）設定の「全体」でハーネスのリポジトリを入力して Enter を押すと、取得した版とコミットが出る
+E2E 対象動線: なし (設定画面のハーネスの行が減るだけで、確かめる操作の流れが無い)
 
-E2E 対象動線: （US-086）設定の「ハーネスの版」の右にある「更新する」をクリックすると、定期取得を待たずに保存済みのリポジトリから新しいコミットを取得し、そのコミットと「更新しました」が表示される
+- 結合は、本物の SQLite と Agent SDK の偽物 (`ScriptedAgent`) で確かめる。偽物が `OpenParams` を覚える決まりは `features/runtime.md`「偽物 (`ScriptedAgent`)」に従う
+- `options.plugins` の組み立ては、Agent SDK の `query` を偽物にした `claude-agent-sdk.ts` のアダプタのテストで確かめる。結合のテストは `OpenParams` までしか見ないためである
+- 移行の結合は、本物の SQLite と一時ディレクトリの状態のディレクトリで確かめる
 
-- E2E は、テストが一時ディレクトリに作った git のリポジトリ (`.claude-plugin/plugin.json` を持つ) の絶対パスを書く。取得は本物の git で行う
-- 手動更新の E2E は、最初の版を取得したあとで、版番号を変えずに取得元に別のコミットを作る。設定を書き直さずに「更新する」を押す
-- 結合は、本物の SQLite と Agent SDK の偽物 (`ScriptedAgent`) で確かめる。偽物が `OpenParams` を覚え、`init` の `plugins` を返す決まりは `features/runtime.md`「偽物 (`ScriptedAgent`)」に従う。取得の git は Port の偽物にする
-- `options.plugins` と `options.settings.enabledPlugins` の組み立ては、Agent SDK の `query` を偽物にした `claude-agent-sdk.ts` のアダプタのテストで確かめる。結合のテストは `OpenParams` までしか見ないためである
-- 取得の処理の単体は、取得の git の Port の偽物と偽物の時計で確かめる。この偽物はテストの中で作り、`src/test/fake-git.ts` の状態は使わない (`features/runtime.md`「git の偽物」の例外)
+## 依拠する外部事実
 
-### 廃止前の DeepSeek Harness のテスト用資料
-
-次の文は、廃止前の実装と `src/runner/modules/settings/domain/harness-instructions.test.ts` が照合する見本である。Claude Code と Codex には渡さない。dsh の実行処理とそのテストを削除するときに、この見本も削除する。
-
-DeepSeek Harness の会話で版があるとき (dsh はスキルを接頭辞の無い名前で読むため、上の文の代わりに渡す):
-
-```text
-このセッションには、ハーネス <name> のスキルを読み込んでいます。
-- スキルは接頭辞の無い名前 (dev-triage、dev-impl など) で使ってください。<name>: の付いた名前はありません。
-- スキルの置き場所は <ランタイムのディレクトリ>/skills です。
-- 指示が「Skill ツール」と書いていたら、skill ツールを使ってください。
-```
+| 確かめた事柄 | 確かめた版と日付 | 確かめ方 |
+| --- | --- | --- |
+| Agent SDK は、`plugins` で渡したローカルのプラグインを読み込み、そのスキルをプラグインの名前の付いた `harness:<スキル名>` で使わせる。端末用に入れた同じ名前のプラグインがあっても、渡した方が読み込まれる | — | FEASIBILITY.md「PoC 結果 > agent-sdk-harness-plugin」 |
+| Codex の app-server は、`skills/extraRoots/set` に渡したディレクトリの `skills/` の下のスキルを一覧に出し、`agents.<名前>.config_file` の上書きでサブエージェントの定義を使う | codex-cli 0.177.1 | FEASIBILITY.md「PoC 結果 > codex-harness-runtime-dir」 |
+| Codex は、Claude Code の形式の `SKILL.md` (`allowed-tools` や `model` の欄がある) をそのままスキルとして読める。プラグインの定義の無いディレクトリでも、`skills/` の下のスキルを `skills/extraRoots/set` で読める | codex-cli 0.178.0、2026-12-23 | 使い捨ての `CODEX_HOME` と app-server で、`skills/hello/SKILL.md` に Claude Code の欄を書いたディレクトリを `skills/extraRoots/set` に渡し、`skills/list` に `hello` が出ることを見た |
+| Codex の `agents.<名前>.config_file` は TOML のファイルしか読まない。md のファイルを渡すと TOML として読めずに失敗する | codex-cli 0.178.0、2026-12-23 | app-server を md のファイルを指す設定で起動し、TOML の構文エラーで止まることを見た |

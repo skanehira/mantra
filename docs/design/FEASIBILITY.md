@@ -728,7 +728,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 <!-- POC_STATUS: id=agent-sdk-harness-plugin, blocker=false, status=verified, confidence=0.8 -->
 
 **id**: agent-sdk-harness-plugin
-**目的**: ハーネスのリポジトリを Agent SDK の `plugins` で渡し、`settings` の `enabledPlugins` で `harness@harness` を止めても、渡したプラグインが読み込まれることを確かめる (`features/harness.md`「実行に渡すもの」)
+**目的**: ハーネスのリポジトリを Agent SDK の `plugins` で渡し、`settings` の `enabledPlugins` で `harness@harness` を止めても、渡したプラグインが読み込まれることを確かめる (`features/harness.md`「実行に渡すもの」)。`enabledPlugins` を渡すのは、端末用のハーネスのプラグインがあるときの確認である
 **risk**: medium
 **blocker**: false
 
@@ -748,7 +748,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - `enabledPlugins` で `harness@harness` を止めても、`harness:dev-triage` と `harness:review-impl` が一覧に出る
 
 **判断**:
-- 成功 → 設計のとおり、ハーネスを渡す実行で `harness@harness` を止める
+- 成功 → `enabledPlugins` で `harness@harness` を止めても、渡したハーネスは読み込まれる
 - 失敗 → `enabledPlugins` を渡さず、`plugins` で同じ名前を渡したときに渡した方だけが読まれることに頼る
 
 ### PoC: Codex にランタイムのディレクトリでハーネスを渡す
@@ -960,7 +960,7 @@ UC-001〜UC-006、UC-011、UC-013〜UC-016 を対象にする。Mac Studio に�
 - 検証日: 2026-12-09
 - 観測した事実: SDK 0.3.332 で、指示を送らずに `query` を開き、`initializationResult()` の一覧を 3 つの渡し方で比べた。`plugins` に skanehira/harness の手元の clone を渡すと、`harness:dev-triage`・`harness:dev-impl` のスキルと `harness:review-impl`・`harness:dev-impl-implementer` のサブエージェントが出た。`settings` の `enabledPlugins` で `harness@harness` を `false` にしても、同じものが出た。どちらも渡さないと、`harness:` の付いた名前は出なかった。この Mac は `~/.claude/skills` にも同じスキルを持つので、どの渡し方でも接頭辞の無い `dev-triage`・`dev-impl` も並んだ
 - 結論: ハーネスを渡す実行で `harness@harness` を止めても、渡したハーネスは読み込まれる。手元のスキルが残る環境では、接頭辞の無い名前と名前の付いた名前のスキルが両方見える
-- 推奨アプローチ: `features/harness.md`「実行に渡すもの」のとおり、`plugins` と `enabledPlugins` を渡す。手元のスキルが残る環境でも渡した版を使わせるため、ハーネスを渡す実行では、プラグインの名前の付いたスキルを使うよう追加の指示で伝える
+- 推奨アプローチ: `features/harness.md`「実行に渡すもの」のとおり、`plugins` を渡す。`enabledPlugins` で `harness@harness` を止めるのは、端末用のハーネスのプラグインがあるときである。手元のスキルが残る環境でも渡したハーネスを使わせるため、実行では、プラグインの名前の付いたスキルを使うよう追加の指示で伝える
 
 ### codex-app-server — verified (confidence 0.8)
 - 検証日: 2026-12-10

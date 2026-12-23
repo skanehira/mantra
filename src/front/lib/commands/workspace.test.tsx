@@ -128,6 +128,7 @@ type MountOptions = {
   initial?: Event[];
   output?: (taskId: string) => Promise<BackgroundCommandOutput>;
   stop?: (taskId: string) => Promise<{ stopped: true }>;
+  now?: () => number;
 };
 
 async function mount(
@@ -140,6 +141,7 @@ async function mount(
       truncated: true,
     }),
     stop = async () => ({ stopped: true as const }),
+    now,
   }: MountOptions = {},
 ) {
   const recorded = [...initial, ...extra];
@@ -150,7 +152,7 @@ async function mount(
   const env = {
     clientId: "tab",
     id: () => "id",
-    now: () => currentNow,
+    now: now ?? (() => currentNow),
     schedule: scheduler.schedule,
   };
   const session = new ConversationSession(
@@ -664,4 +666,31 @@ it("一覧の末尾の案内向けに j を押しても最後のコマンドに�
     "実行中  vp run test -- --watch  14:12",
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く · x 止める");
+});
+
+it("詳細でカーソルが末尾にあるとき、上へ移した位置が描画を重ねても保たれる", async () => {
+  let clock = at + 60_000;
+  const { controller } = await mount([], {
+    now: () => clock++,
+    output: async () => ({ output: "", total_bytes: 0, truncated: false }),
+  });
+  await openDetail(controller, 1);
+  const detail = await screen.findByRole("region", {
+    name: "コマンド: vp run test -- --watch",
+  });
+  await waitFor(() => expect(text(lineView(detail))).toContain("まだ出力はありません。"));
+  const last = text(lineView(detail)).length - 1;
+  const frame = () =>
+    act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+
+  act(() => controller.place("right", last, 0));
+  await frame();
+  expect(controller.windowPosition("right")?.line).toBe(last);
+
+  act(() => controller.place("right", last - 2, 0));
+  await frame();
+  await frame();
+  expect(controller.windowPosition("right")?.line).toBe(last - 2);
 });

@@ -1005,6 +1005,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
                 /
               </span>
               <input
+                data-1p-ignore=""
                 ref={searchInputRef}
                 aria-label="差分とコメントを検索"
                 type="text"
