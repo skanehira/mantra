@@ -439,6 +439,7 @@ export function CommandLine({
         {prefix ?? ":"}
       </span>
       <input
+        data-1p-ignore=""
         ref={inputRef}
         aria-label={(prefix ?? ":") === ":" ? "コマンド" : "検索"}
         className="min-w-0 flex-1 bg-transparent caret-accent selection:bg-sel focus:outline-2 focus:outline-offset-2 focus:outline-accent"

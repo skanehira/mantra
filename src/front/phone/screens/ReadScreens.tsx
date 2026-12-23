@@ -231,6 +231,7 @@ export function FilesScreen({
       <TopBar title="ファイル" onBack={navigation.back} />
       <div className="shrink-0 border-b border-line bg-surface p-2">
         <input
+          data-1p-ignore=""
           type="search"
           aria-label="ファイルの名前"
           defaultValue={query}

@@ -16,6 +16,7 @@ function TextInput({
   return (
     <span className="inline-flex items-baseline gap-1">
       <input
+        data-1p-ignore=""
         name={field.name}
         aria-label={field.label}
         className="min-w-[4rem] rounded-md border border-line bg-surface px-1 text-ink outline-2 outline-offset-2 outline-accent"

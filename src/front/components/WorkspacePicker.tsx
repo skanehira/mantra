@@ -350,6 +350,7 @@ function WorkspacePicker({
               <label className="text-xs text-muted">
                 名前
                 <input
+                  data-1p-ignore=""
                   ref={form.nameRef}
                   {...form.control("name")}
                   className="mt-1 w-full rounded border border-line px-2 py-1.5 text-sm text-ink"
@@ -1048,6 +1049,7 @@ function Registration({
             プロジェクトのパス{" "}
             <span className="font-normal text-muted">Git リポジトリかディレクトリ</span>
             <input
+              data-1p-ignore=""
               aria-label="プロジェクトのパス"
               className="mt-1.5 block h-9 w-full rounded-md border border-line bg-raised px-3 text-sm font-normal"
               disabled
@@ -1268,6 +1270,7 @@ function RegistrationPath({
       </label>
       <div className="registration-path relative">
         <input
+          data-1p-ignore=""
           ref={path}
           type="text"
           autoComplete="off"

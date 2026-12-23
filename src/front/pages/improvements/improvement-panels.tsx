@@ -134,6 +134,7 @@ export function HeaderBar({
             <label className="flex items-center gap-1 text-[12px] text-muted">
               拾う会話の件数
               <input
+                data-1p-ignore=""
                 type="text"
                 placeholder="空なら全部"
                 value={pickLimit}

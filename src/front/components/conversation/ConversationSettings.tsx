@@ -568,6 +568,7 @@ function ConversationTitleField({ store, saved }: { store: ConversationStore; sa
       </label>
       <div className="flex gap-2">
         <input
+          data-1p-ignore=""
           ref={input}
           id="conversation-title"
           value={field.text}

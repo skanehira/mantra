@@ -894,6 +894,7 @@ function QuestionBlock({
             })}
             {pending ? (
               <textarea
+                data-1p-ignore=""
                 aria-label={`Q${index + 1} に文章で答える`}
                 placeholder="文章で答える"
                 rows={1}
@@ -1605,6 +1606,7 @@ function Composer({
           <span aria-hidden="true" className="button-icon button-icon-add" />
         </button>
         <textarea
+          data-1p-ignore=""
           {...completion.input}
           onFocus={(event) => {
             completion.input.onFocus(event);

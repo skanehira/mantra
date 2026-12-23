@@ -538,6 +538,7 @@ export function Tree({
         {query !== null ? (
           <div className="mx-3 my-1 flex gap-1 rounded-md border border-line bg-surface pl-2 focus-within:outline-2 focus-within:outline-accent">
             <input
+              data-1p-ignore=""
               data-focus="filter"
               ref={search}
               className="min-w-0 flex-1 outline-none"
