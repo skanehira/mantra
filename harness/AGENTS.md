@@ -4,63 +4,51 @@
 
 ## 構成と編集先
 
-harness は開発用のスキルと subagent を配布する[プラグイン](docs/DESIGN.md)です。
+ハーネスは、mantra のリポジトリの `harness/` に原本だけを置く Claude Code のプラグインである。構成と決まりは [docs/DESIGN.md](docs/DESIGN.md) にある。
 
-手で直すのは `src/` の原本だけです。根の `claude/`・`codex/`・`opencode/`・`dsh/` は `tools/build.ts` の生成物なので、手で直さずに作り直します。
+手で直すのは、次の原本だけである。`codex-agents/` の TOML は生成物なので、手で直さずに作り直す。
 
 | 変更する内容 | 編集先 |
 | --- | --- |
-| スキルの手順と入出力 | `src/skills/<名前>/SKILL.md`。資料は同階層の `references/`、テンプレートは `assets/` |
-| subagent の指示 | `src/subagents/<名前>.md` |
-| 共通の規約 | `src/guidelines/core/` |
-| スキルと subagent が実行するスクリプト | `src/scripts/` |
-| OpenCode への登録 | `src/opencode/plugin.ts` |
-| 生成と端末への導入 | `tools/build.ts`・`tools/install.ts` |
-| 版と marketplace | `.claude-plugin/` と `.agents/plugins/` |
+| スキルの手順と入出力 | `skills/<名前>/SKILL.md`。資料は同階層の `references/`、テンプレートは `assets/` |
+| subagent の指示 | `agents/<名前>.md` |
+| 共通の規約 | `guidelines/core/` |
+| スキルと subagent が実行するスクリプト | `scripts/` |
+| Codex 用の subagent の TOML を作る道具 | `tools/build-codex-agents.ts` |
+| プラグインの定義 | `.claude-plugin/plugin.json` |
 
-原本を直したら `deno run -A tools/build.ts` を実行し、生成物を同じコミットに含めます。作り直して差分が出ないかは、CI が確かめます。
+subagent の原本 (`agents/*.md`) を直したら `deno run -A harness/tools/build-codex-agents.ts` を実行し、`codex-agents/*.toml` も同じコミットに含める。push の前に `deno run -A harness/tools/build-codex-agents.ts --check` を通す (mantra の `lefthook.yml` の pre-push でも流れる)。
 
-スキルと subagent の frontmatter は rulesync の形式で書きます。どのランタイムにも出す `name`・`description` と、Claude Code だけに出す項目を入れる `claudecode:` の節に分けます。`description` は `>-` か引用符で書いてください。引用符なしの「語: 」があれば、`tools/build.ts` は読めずに止まります。
+スキルと subagent の frontmatter は Claude Code の形式で書く。スキルは `name`・`description`・`allowed-tools` など、subagent は `name`・`description`・`tools`・`model` などを持つ。`description` は `>-` か引用符で書く。
 
 ## 命名と書式
 
-スキル名は `dev-impl` のように小文字とハイフンで書き、ディレクトリ名と `name` をそろえます。TypeScript とシェルのインデントは空白 2 個、Python は 4 個です。
+スキル名は `dev-impl` のように小文字とハイフンで書き、ディレクトリ名と `name` をそろえる。TypeScript とシェルのインデントは空白 2 個、Python は 4 個です。
 
-スキル内の参照は `<HARNESS_ROOT>/guidelines/core/testing.md` のように書きます。`<HARNESS_ROOT>` は `SKILL.md` のあるディレクトリから 2 階層上の絶対パスです。subagent への依頼は `HARNESS_ROOT=<絶対パス>` の行で始めてください。
+スキル内の参照は `<HARNESS_ROOT>/guidelines/core/testing.md` のように書きます。`<HARNESS_ROOT>` は `SKILL.md` のあるディレクトリから 2 階層上の絶対パスで、`harness/` のルートを指します。subagent への依頼は `HARNESS_ROOT=<絶対パス>` の行で始めてください。
 
-## ローカル実行と文書の検査
+スキルと subagent を名前で起動するときは、接頭辞の無い名前で書く。Claude Code と Codex では、プラグインの名前の付いた `harness:<スキル名>` に読み替えられる。Claude Code の subagent は `harness:<subagent 名>` に読み替える。Codex の subagent は、設定の `agents.<名前>` の名前で起動する。
 
-`deno run -A tools/build.ts` で生成してから、リポジトリ直下で `claude --plugin-dir "$PWD/claude"` を実行すれば試せます。文書の重複や長文は `doc_check.py`、日本語の表現は `yomiyasu_lint.py` で確認してください。
+## 文書の検査
+
+文書の重複や長文は `doc_check.py`、日本語の表現は `yomiyasu_lint.py` で確認してください。コマンドは mantra のリポジトリの直下から実行します。
 
 ```sh
-python3 src/skills/workflow-doc-write/scripts/doc_check.py AGENTS.md
-python3 src/skills/yomiyasu/scripts/yomiyasu_lint.py AGENTS.md
+python3 harness/skills/workflow-doc-write/scripts/doc_check.py harness/AGENTS.md
+python3 harness/skills/yomiyasu/scripts/yomiyasu_lint.py harness/AGENTS.md
 ```
-
-## ランタイムでの動作確認
-
-生成物が各ランタイムで動くかは、動作確認用のスキル `utility-harness-smoke` と subagent `harness-smoke-agent` で確かめます。どちらも合言葉を 1 つずつ持ち、その合言葉は定義のファイルにしか書かれていません。返答に合言葉があれば、その定義が読み込まれたと分かります。
-
-| 確かめること | 依頼の文 (Claude Code では名前に `harness:` を付けます) | 返答に出る合言葉 |
-| --- | --- | --- |
-| スキルを実行できる | スキル utility-harness-smoke を読み込み、その手順どおりに返答してください | `SMOKE-SKILL-OK-7c41` |
-| サブエージェントを実行できる | サブエージェント harness-smoke-agent を起動し、「合言葉を返して」と頼んで、返ってきた文をそのまま報告してください | `SMOKE-AGENT-OK-2b9e` |
-| スキルからサブエージェントを呼べる | スキル utility-harness-smoke を読み込んでください。依頼: サブエージェントも起動して、その手順どおりに返答してください | 両方 |
-| サブエージェントでスキルを使える | サブエージェント harness-smoke-agent を起動し、「合言葉を返して。スキルも読み込んで」と頼んで、返ってきた文をそのまま報告してください | 両方 (サブエージェントの返答の中に) |
-
-端末の設定を変えずに確かめるときは、`CODEX_HOME`・`DSH_HOME`・`XDG_CONFIG_HOME`・`CLAUDE_CONFIG_DIR` を一時ディレクトリに向けて `tools/install.ts` を実行し、同じ変数のまま各ランタイムを起動します。Claude Code は、`claude -p` に `--plugin-dir "$PWD/claude"` を渡しても確かめられます。
 
 ## テスト
 
 まず、変更前の実装で失敗するテストを書きます。`test_levels_cycle_exits_3` のように、対象・条件・期待結果を名前に含めてください。
 
-Deno の `*_test.ts`、Python の `unittest`、シェルの `*_test.sh` はリポジトリ直下から実行します。カバレッジ率の下限はありません。
+Deno の `*_test.ts`、Python の `unittest`、シェルの `*_test.sh` は mantra のリポジトリの直下から実行します。カバレッジ率の下限はありません。
 
 ```sh
-deno test --allow-read --allow-write --allow-run --allow-env src/scripts/ src/opencode/ tools/
-(cd src/skills/utility-harness-measure/scripts && python3 -B -m unittest measure_test)
-(cd src/skills/workflow-doc-write/scripts && python3 -B -m unittest doc_check_test)
-(for t in src/skills/*/scripts/tests/*_test.sh; do sh "$t" || exit 1; done)
+deno test --allow-read --allow-write --allow-run --allow-env harness/scripts/ harness/tools/
+(cd harness/skills/utility-harness-measure/scripts && python3 -B -m unittest measure_test)
+(cd harness/skills/workflow-doc-write/scripts && python3 -B -m unittest doc_check_test)
+(for t in harness/skills/*/scripts/tests/*_test.sh; do sh "$t" || exit 1; done)
 ```
 
 ## 規則を直すとき

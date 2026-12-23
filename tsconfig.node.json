@@ -27,5 +27,6 @@
     "src/runner",
     "src/shared",
     "scripts"
-  ]
+  ],
+  "exclude": ["harness"]
 }

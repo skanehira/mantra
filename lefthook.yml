@@ -2,5 +2,7 @@ pre-push:
   jobs:
     - name: check
       run: vp check < /dev/null
+    - name: codex-agents
+      run: deno run -A harness/tools/build-codex-agents.ts --check < /dev/null
     - name: build
       run: vp build < /dev/null
