@@ -1363,22 +1363,48 @@ describe("設計の完了の承認の根拠", () => {
     expect(result.isError).toBe(false);
   });
 
-  it("ストックから送った指示は承認の根拠にしない", async () => {
+  it("ストックから送った引用付きの発言は承認の根拠にする", async () => {
     const f = await setup();
     const designId = await f.designConversation();
+    const seq = f.appendEvent(designId, {
+      type: "user_message",
+      payload: {
+        text: "> この設計で実装の会話を始めてよいですか?\n\nOK",
+        images: [],
+        origin: "stock",
+      },
+    });
     f.database.sqlite
       .prepare(
-        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', '直してください', 'sent', 1)",
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', 'OK', 'sent', ?)",
       )
-      .run(designId);
-    const result = await f.complete(designId);
-    expect(result).toEqual({
-      isError: true,
-      text: "承認した発言を確認できませんでした。history_read で承認した発言の番号を確かめ、取り消されていない発言を指定してください。",
+      .run(designId, seq);
+    const result = await f.complete(designId, {
+      approval_seq: seq,
+      skill_source: { path: "AGENTS.md" },
     });
-    expect(
-      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
-    ).toEqual({ count: 0 });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ result: "started" });
+  });
+
+  it("ストックと入力欄をまとめて送った発言も承認の根拠にする", async () => {
+    const f = await setup();
+    const designId = await f.designConversation();
+    const seq = f.appendEvent(designId, {
+      type: "user_message",
+      payload: { text: "> 承認しますか\n\nOK", images: [], origin: "developer" },
+    });
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO stock_items (id, conversation_id, kind, text, state, sent_seq) VALUES ('s', ?, 'instruction', 'OK', 'sent', ?)",
+      )
+      .run(designId, seq);
+    const result = await f.complete(designId, {
+      approval_seq: seq,
+      skill_source: { path: "AGENTS.md" },
+    });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({ result: "started" });
   });
 
   it("メッセージとして扱う回答は承認の根拠にしない", async () => {
