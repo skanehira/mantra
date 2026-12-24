@@ -49,24 +49,30 @@ const response: SwitcherResponse = {
 };
 const keys = (candidates: readonly Candidate[]) => candidates.map(({ key }) => key);
 
-it("（US-090）検索語が空のときは、このブラウザで最近開いた順に候補が並び、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は末尾に並ぶ", () => {
-  const candidates = buildCandidates(response);
-  const recent = [
-    { kind: "project" as const, id: "q", at: 5 },
-    { kind: "conversation" as const, id: "c-old", at: 9 },
-    { kind: "conversation" as const, id: "c-b", at: 7 },
-  ];
+it("（US-090）切り替えの窓を開くと「会話」の候補が並び、検索語が空のときは、このブラウザで最近開いた順に、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は末尾に並ぶ", () => {
+  const candidates = buildCandidates({
+    ...response,
+    conversations: [
+      conversation("c-old", 10),
+      conversation("c-new", 30),
+      conversation("c-mid", 20),
+      conversation("c-cur", 40),
+    ],
+  });
+  const recent = [{ kind: "conversation" as const, id: "c-old", at: 9 }];
   expect(
-    keys(orderCandidates(candidates, recent, new Set(["conversation:c-b", "workspace:w"]))),
+    keys(
+      visibleCandidates(
+        orderCandidates(candidates, recent, new Set(["conversation:c-cur"])),
+        "",
+        "conversation",
+      ).map(({ candidate }) => candidate),
+    ),
   ).toEqual([
     "conversation:c-old",
-    "project:q",
-    "conversation:c-a",
-    "project:p",
-    "workspace:w2",
-    "workspace:all",
-    "conversation:c-b",
-    "workspace:w",
+    "conversation:c-new",
+    "conversation:c-mid",
+    "conversation:c-cur",
   ]);
 });
 

@@ -3646,8 +3646,8 @@ function moveResumeFocus(event) {
   const current = controls.indexOf(document.activeElement);
   controls[(current + offset + controls.length) % controls.length]?.focus();
 }
-/* 切り替えの窓 (提案): ワークスペース・プロジェクト・会話・issue を名前と題名の離れた文字で絞って開く */
-const SW_KINDS = ["すべて", "ワークスペース", "プロジェクト", "会話"];
+/* 切り替えの窓: 会話・ワークスペース・プロジェクトを名前と題名の離れた文字で絞って開く。開いたときは会話を選ぶ */
+const SW_KINDS = ["会話", "ワークスペース", "プロジェクト"];
 const SW_PCOLOR = { "shop-api": "#0f766e", "booking-web": "#7c3aed", "notes-cli": "#a16207", "rust-book-notes": "#be185d" };
 /* sign: wait=判断待ち ? / ask=指示待ち › / work=作業中 ✻ */
 const SW_ROWS = [
@@ -3687,11 +3687,11 @@ function SwKind({ row }) {
 }
 function SwPlace({ row, current }) {
   if (row.kind === "ワークスペース") return <span className="w-[12rem] shrink-0" />;
-  const other = row.space !== current;
+  const other = current !== WS_ALL && row.space !== current;
   return (
     <span className={`flex w-[12rem] shrink-0 items-center justify-end gap-1 truncate text-[12px] ${other ? "text-accent" : "text-muted"}`}>
       {row.project && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: SW_PCOLOR[row.project] }} />}
-      <span className="truncate">{other && row.project ? `${row.space} / ${row.project}` : row.project ?? row.space}</span>
+      {row.project ? <span className="truncate">{row.project}</span> : null}
       {other && <span aria-label="別のワークスペース">↗</span>}
     </span>
   );
@@ -3705,9 +3705,8 @@ function SwStatus({ row }) {
   );
 }
 function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current = "仕事" }) {
-  const { query = "", picked = 0, kind = "すべて", error = false } = state;
-  const only = kind === "すべて" ? null : kind;
-  const rows = SW_ROWS.filter((r) => !only || r.kind === only)
+  const { query = "", picked = 0, kind = "会話", error = false } = state;
+  const rows = SW_ROWS.filter((r) => r.kind === kind)
     .map((r) => ({ ...r, marks: swMarks(r.title, query) })).filter((r) => r.marks)
     .map((r) => ({ ...r, score: query ? resumeMatches(r.title, query) : { rank: 0, span: 0, start: 0 } }))
     .sort((a, b) => a.score.rank - b.score.rank || a.score.span - b.score.span || a.score.start - b.score.start);
@@ -3768,9 +3767,6 @@ function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current 
           {error && <p className="flex items-center gap-3 p-2 text-[13px]"><span className="text-wait">候補を取得できませんでした</span><button className="app-btn" onClick={() => setState({ ...state, error: false })}>再試行</button></p>}
           {!error && !rows.length && <p className="p-2 text-[13px] text-muted">一致するものはありません</p>}
         </div>
-        <footer className="flex flex-wrap gap-x-2 gap-y-1 border-t border-line bg-ground px-3 py-2 text-[12px] text-muted">
-          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>Ctrl+v 左右分割</span><span>Ctrl+x 上下分割</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
-        </footer>
       </section>
     </div>
   );
@@ -5210,7 +5206,7 @@ function PC() {
       notifications: () => openNotes(),
       /* Space m: ツリーを閉じるときにツリーを操作中なら主のウィンドウへ移る。開くときは操作中のウィンドウを変えない */
       workspaceSelect: () => { setLeader(""); setSpaceMenu("list"); },
-      switcher: () => { setLeader(""); setSwitchFinder({ query: "", picked: 0, kind: "すべて" }); },
+      switcher: () => { setLeader(""); setSwitchFinder({ query: "", picked: 0, kind: "会話" }); },
       treeToggle: () => { if (treeOpen && where === "tree") setFocus("main"); setTreeOpen(!treeOpen); },
     };
     if (where === "prompt" && !["cmd", "winUp", "winLeft", "winRight", "stock", "thread"].includes(name)) return;
@@ -6665,7 +6661,7 @@ const INTERACTIONS = [
   ["↑ (入力欄の先頭の行)", "届く前の指示を新しい順に呼び出して直す", "↓ で書きかけに戻る。直したあと Ctrl+Enter で、届く前の指示をすぐ届ける"],
   ["/ (入力欄の先頭) / @", "スキル / ファイルの候補のウィンドウを出す", "続けて打って絞り、Ctrl+n / Ctrl+p で選び、Enter で入れる。Ctrl+e で閉じる"],
   ["Space w", "ワークスペースの名前を選ぶ", "切り替えると選択先の一覧を開く"],
-  ["Space p", "切り替えの窓を開く", "名前や題名の一部を打ち、どのワークスペースの候補も Enter で開く。Tab・Ctrl+i で種類を切り替える"],
+  ["Space p", "切り替えの窓を開く", "開くと会話が並び、名前や題名の一部を打って Enter で開く。Tab・Ctrl+i で種類を切り替える"],
   [moveLabel, "移動元を選び、プロジェクトを 1 件選ぶ", "「ここに移す」で移動を確定する。Esc でやめる"],
   [removeSpaceLabel, "名前を確認する。登録中のプロジェクトがあれば移すか解除するよう案内する", "y で削除する。n でやめる"],
   ["登録先を確定してパスを打つ", "ホームの中からディレクトリの候補が並び、打った文字で絞られる", "Enter で入れる。Git リポジトリを入れるとウィンドウが閉じ、もう一度 Enter で登録する"],
@@ -6809,10 +6805,10 @@ const SKETCH_VIEWS = {
   "pc-home--workspace-all-menu": pc({ s: "home" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発", "booking-web": "個人開発" } }, once: { "pc.spaceMenu": "list" } }),
   "pc-home--workspace-all": pc({ s: "home" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発", "booking-web": "個人開発" } }, once: {} }),
   "pc-home--workspace-selected": pc({ s: "home" }, null, { keep: { "pc.space": "個人開発", "pc.members": { "notes-cli": "個人開発" } }, once: {} }),
-  "pc-conv--switch": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "すべて" } } }),
-  "pc-conv--switch-query": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "readme", picked: 0, kind: "すべて" } } }),
+  "pc-conv--switch": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "会話" } } }),
+  "pc-conv--switch-query": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "readme", picked: 0, kind: "会話" } } }),
   "pc-conv--switch-kind": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "プロジェクト" } } }),
-  "pc-conv--switch-error": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "すべて", error: true } } }),
+  "pc-conv--switch-error": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "会話", error: true } } }),
   "pc-home--resume-project": pc({ s: "home" }, null, { once: { "pc.resumePicker": { project: null, query: "", picked: 0 } } }),
   "pc-conv--resume-list": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 4 } } }),
   "pc-conv--resume": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "予壁", picked: 0 } } }),

@@ -403,10 +403,19 @@ it("（US-034）通知に付いたワークスペースが削除されていた�
   expect(screen.getByRole("listbox", { name: "通知の一覧" })).toHaveFocus();
 });
 
+async function switcherLoaded(dialog: HTMLElement) {
+  await waitFor(() =>
+    expect(
+      within(dialog).queryAllByRole("option").length > 0 ||
+        within(dialog).queryByText("一致するものはありません") !== null,
+    ).toBe(true),
+  );
+}
+
 async function chooseInSwitcher(text: string, kinds = 0) {
   await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-  await within(dialog).findAllByRole("option");
+  await switcherLoaded(dialog);
   const search = within(dialog).getByRole("combobox");
   for (let count = 0; count < kinds; count++)
     await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
@@ -482,7 +491,7 @@ it("切り替えの窓で別の分割ウィンドウに開いている候補を�
     depth: window.history.state?.mantraDepth,
     bold: { p: bold("予約"), q: bold("注文") },
   };
-  await chooseInSwitcher("注文");
+  await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
   expect({
     before,
@@ -790,26 +799,54 @@ it("画面と表示先を開くと記録し、窓を開くと記録の新しい�
   await waitFor(() => expect(window.location.pathname).toBe("/projects/p"));
   await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
-  const titles = async () => {
+  const read = async () => {
     await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
     const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-    const options = await within(dialog).findAllByRole("option");
-    return {
-      search: within(dialog).getByRole("combobox"),
-      titles: options.map((option) => option.querySelector(".flex-1")?.firstChild?.textContent),
-    };
+    await within(dialog).findAllByRole("option");
+    const search = within(dialog).getByRole("combobox");
+    const titles = () =>
+      within(dialog)
+        .getAllByRole("option")
+        .map((option) => option.querySelector(".flex-1")?.firstChild?.textContent);
+    const next = () => act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+    return { search, titles, next };
   };
-  const inWork = await titles();
-  await act(async () => fireEvent.keyDown(inWork.search, { key: "Tab" }));
+  const inWork = await read();
+  const workConversation = inWork.titles();
+  await inWork.next();
+  const workWorkspace = inWork.titles();
+  await inWork.next();
+  const workProject = inWork.titles();
+  await inWork.next();
+  await inWork.next();
   fireEvent.change(inWork.search, { target: { value: "個人" } });
   await act(async () => fireEvent.keyDown(inWork.search, { key: "Enter" }));
   await screen.findByText("プロジェクトはまだありません");
-  const inPersonal = await titles();
-  expect([inWork.titles[0], inPersonal.titles[0], new Set(inPersonal.titles.slice(1, 3))]).toEqual([
-    "予約",
-    "注文",
-    new Set(["予約", "仕事"]),
-  ]);
+  const inPersonal = await read();
+  const personalConversation = inPersonal.titles();
+  await inPersonal.next();
+  const personalWorkspace = inPersonal.titles();
+  await inPersonal.next();
+  const personalProject = inPersonal.titles();
+  expect({
+    inWork: { conversation: workConversation, workspace: workWorkspace, project: workProject },
+    inPersonal: {
+      conversation: personalConversation,
+      workspace: personalWorkspace,
+      project: personalProject,
+    },
+  }).toEqual({
+    inWork: {
+      conversation: ["注文の会話"],
+      workspace: ["個人", "別の所属", "すべてのワークスペース", "仕事"],
+      project: ["予約", "注文"],
+    },
+    inPersonal: {
+      conversation: ["注文の会話"],
+      workspace: ["仕事", "別の所属", "すべてのワークスペース", "個人"],
+      project: ["注文", "予約"],
+    },
+  });
 });
 
 it.each([["プロジェクト", "予約"]])(
@@ -821,8 +858,11 @@ it.each([["プロジェクト", "予約"]])(
     expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
     await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
     const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-    await within(dialog).findAllByRole("option");
-    fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: query } });
+    await switcherLoaded(dialog);
+    const search = within(dialog).getByRole("combobox");
+    for (let count = 0; count < 2; count++)
+      await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+    fireEvent.change(search, { target: { value: query } });
     f.move("p", f.other);
     await act(async () =>
       fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }),
@@ -869,7 +909,7 @@ it("選んだワークスペースが窓を開いた後に削除されていた�
   await screen.findByRole("button", { name: "予約 を開閉" });
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-  await within(dialog).findAllByRole("option");
+  await switcherLoaded(dialog);
   const search = within(dialog).getByRole("combobox");
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   fireEvent.change(search, { target: { value: "別の所属" } });

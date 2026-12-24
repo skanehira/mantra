@@ -112,31 +112,82 @@ async function openSwitcher(
   return { dialog, search: within(dialog).getByRole("combobox"), open, stop, unsubscribe };
 }
 
-it("（US-090）候補の行に種類、状態の記号、題名、未読の印、状態と経過、所属が出る。表示中でないワークスペースの候補には ↗ が付き、選んでいる行の下にだけ補足が出る", async () => {
+it("（US-090）候補の行に種類、状態の記号、題名、未読の印、状態と経過、所属が出る。会話の所属にはプロジェクト名だけを出し、ワークスペース名は出さない。表示中でないワークスペースの候補には ↗ が付き、選んでいる行の下にだけ補足が出る", async () => {
   const { dialog, search } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
+  const rows = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map((row) => [
+        within(row).getByRole("img").getAttribute("aria-label"),
+        row.textContent,
+        within(row).queryByLabelText("未読") !== null,
+        row.querySelector("p")?.textContent ?? null,
+      ]);
+  expect(rows()).toEqual([
+    [
+      "会話",
+      "›README の見直し指示待ち · 8分前notes-cli↗構成の案を 3 つ出しました · worktree: docs-rewrite · Codex",
+      true,
+      "構成の案を 3 つ出しました · worktree: docs-rewrite · Codex",
+    ],
+    ["会話", "?予約 API の壁打ち表示中判断待ち · 5分前shop-api", true, null],
+  ]);
   await act(async () => fireEvent.keyDown(search, { key: "ArrowDown" }));
-  const rows = within(dialog)
-    .getAllByRole("option")
-    .map((row) => [
-      within(row).getByRole("img").getAttribute("aria-label"),
-      row.textContent,
-      within(row).queryByLabelText("未読") !== null,
-    ]);
-  expect(rows).toEqual([
-    ["会話", "›README の見直し指示待ち · 8分前個人開発 / notes-cli↗", true],
-    ["プロジェクト", "shop-api?2✻1仕事会話 1 件", false],
-    ["プロジェクト", "notes-cli›1個人開発↗", false],
-    ["ワークスペース", "個人開発›1", false],
-    ["ワークスペース", "すべてのワークスペース?2›1✻1", false],
-    ["会話", "?予約 API の壁打ち表示中判断待ち · 5分前shop-api", true],
-    ["ワークスペース", "仕事表示中?2✻1", false],
+  expect(rows()[1]).toEqual([
+    "会話",
+    "?予約 API の壁打ち表示中判断待ち · 5分前shop-api質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+    true,
+    "質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+  ]);
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  expect(rows()).toEqual([
+    ["ワークスペース", "個人開発›1notes-cli", false, "notes-cli"],
+    ["ワークスペース", "すべてのワークスペース?2›1✻1", false, null],
+    ["ワークスペース", "仕事表示中?2✻1", false, null],
+  ]);
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  expect(rows()).toEqual([
+    ["プロジェクト", "shop-api?2✻1会話 1 件", false, "会話 1 件"],
+    ["プロジェクト", "notes-cli›1↗", false, null],
   ]);
 });
 
-it("（US-090）`Tab` か `Ctrl+i` を押すと種類が「すべて」「ワークスペース」「プロジェクト」「会話」の順に進み、`Shift+Tab` か `Shift+Ctrl+i` で戻る。種類を変えても検索語は残る", async () => {
+it("「すべてのワークスペース」の表示中は候補の所属に ↗ を付けない", async () => {
+  const { dialog, search } = await openSwitcher(
+    async () => response,
+    () => ({
+      workspaceId: "all",
+      workspaceName: "すべてのワークスペース",
+      focusedSplitId: "w1",
+      current: [],
+    }),
+  );
+  await within(dialog).findAllByRole("option");
+  const rows = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map((row) => row.textContent);
+  const conversation = rows();
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  const project = rows();
+  expect({ conversation, project }).toEqual({
+    conversation: [
+      "?予約 API の壁打ち判断待ち · 5分前shop-api質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+      "›README の見直し指示待ち · 8分前notes-cli",
+    ],
+    project: ["shop-api?2✻1会話 1 件", "notes-cli›1"],
+  });
+});
+
+it("（US-090）切り替えの窓を開くと「会話」が選ばれており、`Tab` か `Ctrl+i` を押すと種類が「会話」「ワークスペース」「プロジェクト」の順に進み、`Shift+Tab` か `Shift+Ctrl+i` で戻る。種類を変えても検索語は残る", async () => {
   const { dialog, search } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
+  const tabs = within(dialog)
+    .getAllByRole("tab")
+    .map((tab) => tab.textContent);
+  const initial = within(dialog).getByRole("tab", { selected: true }).textContent;
   fireEvent.change(search, { target: { value: "a" } });
   const seen: [string | null, string][] = [];
   for (const key of [
@@ -154,15 +205,19 @@ it("（US-090）`Tab` か `Ctrl+i` を押すと種類が「すべて」「ワー
       (search as HTMLInputElement).value,
     ]);
   }
-  expect(seen).toEqual([
-    ["ワークスペース", "a"],
-    ["プロジェクト", "a"],
-    ["会話", "a"],
-    ["すべて", "a"],
-    ["ワークスペース", "a"],
-    ["すべて", "a"],
-    ["会話", "a"],
-  ]);
+  expect({ tabs, initial, seen }).toEqual({
+    tabs: ["会話", "ワークスペース", "プロジェクト"],
+    initial: "会話",
+    seen: [
+      ["ワークスペース", "a"],
+      ["プロジェクト", "a"],
+      ["会話", "a"],
+      ["ワークスペース", "a"],
+      ["プロジェクト", "a"],
+      ["ワークスペース", "a"],
+      ["会話", "a"],
+    ],
+  });
 });
 
 it("かな漢字の変換中に押した Enter と Esc は変換に渡し、窓を閉じず候補も開かない", async () => {
@@ -185,7 +240,7 @@ it("（US-090）候補を読めないと「候補を取得できませんでし�
   const { dialog } = await openSwitcher(load);
   expect((await within(dialog).findByRole("alert")).textContent).toBe("候補を取得できませんでした");
   await act(async () => within(dialog).getByRole("button", { name: "再試行" }).click());
-  expect(within(dialog).getAllByRole("option")).toHaveLength(7);
+  expect(within(dialog).getAllByRole("option")).toHaveLength(2);
 });
 
 it("表示先を作り直して窓の登録を外すと、開いている窓の更新と大きさの購読を外す", async () => {
@@ -193,29 +248,6 @@ it("表示先を作り直して窓の登録を外すと、開いている窓の�
   await within(dialog).findAllByRole("option");
   act(() => stop());
   expect(unsubscribe).toHaveBeenCalledTimes(2);
-});
-
-it("下端の案内に Ctrl+v 左右分割と Ctrl+x 上下分割を 1 行に並べる", async () => {
-  const { dialog } = await openSwitcher(async () => response);
-  await within(dialog).findAllByRole("option");
-  const footer = dialog.querySelector("footer")!;
-  expect({
-    items: [...footer.querySelectorAll("span")].map((item) => item.textContent),
-    wrap: footer.className.includes("flex-wrap"),
-    nowrap: footer.className.includes("whitespace-nowrap"),
-  }).toEqual({
-    items: [
-      "↑↓ Ctrl+n/p 選ぶ",
-      "Tab・Ctrl+i 種類を切り替える",
-      "Enter 開く",
-      "Ctrl+v 左右分割",
-      "Ctrl+x 上下分割",
-      "↗ 別のワークスペース",
-      "Esc 閉じる",
-    ],
-    wrap: false,
-    nowrap: true,
-  });
 });
 
 it("会話の候補を Ctrl+v / Ctrl+x で開くと、表示先と同じワークスペースは分割、別のワークスペースは表示先の切り替えと分割の計画を返し、窓を閉じる", async () => {
@@ -268,6 +300,8 @@ it("会話の候補を選んで Ctrl+s を押しても分割の計画を返さ�
 it("会話以外の候補で Ctrl+v / Ctrl+x を押しても窓を閉じず、検索語も変えない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   fireEvent.change(search, { target: { value: "shop-api" } });
   for (const key of [
     { key: "v", ctrlKey: true },
@@ -339,15 +373,32 @@ it("（US-090）分割ウィンドウが 2 つあるとき、いずれかの分�
   });
   const { dialog, search, open } = await openSwitcher(async () => response, shown);
   await within(dialog).findAllByRole("option");
-  const rows = within(dialog).getAllByRole("option");
-  const shownRows = rows
-    .filter((row) => row.textContent?.includes("表示中"))
-    .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent);
-  expect({
-    shown: shownRows,
-    tail: rows.slice(-3).every((row) => row.textContent?.includes("表示中")),
-  }).toEqual({ shown: ["予約 API の壁打ち", "shop-api", "仕事"], tail: true });
+  const shownRows = () => {
+    const rows = within(dialog).getAllByRole("option");
+    return {
+      shown: rows
+        .filter((row) => row.textContent?.includes("表示中"))
+        .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent),
+      tail: rows.at(-1)?.textContent?.includes("表示中") ?? false,
+    };
+  };
+  const conversation = shownRows();
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  const workspace = shownRows();
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  const project = shownRows();
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   fireEvent.change(search, { target: { value: "予約 API" } });
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
-  expect(open.mock.calls.map(([plan]) => plan)).toEqual([{ kind: "focus", splitId: "w2" }]);
+  expect({
+    conversation,
+    workspace,
+    project,
+    plans: open.mock.calls.map(([plan]) => plan),
+  }).toEqual({
+    conversation: { shown: ["予約 API の壁打ち"], tail: true },
+    workspace: { shown: ["仕事"], tail: true },
+    project: { shown: ["shop-api"], tail: true },
+    plans: [{ kind: "focus", splitId: "w2" }],
+  });
 });

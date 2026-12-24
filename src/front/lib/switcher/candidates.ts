@@ -10,7 +10,6 @@ type Owned = {
   projectId: string;
   projectName: string;
   colorIndex: number;
-  workspaceName: string;
 };
 type Base = { key: string; id: string; title: string; workspaceId: string };
 export type WorkspaceCandidate = Base & {
@@ -21,7 +20,6 @@ export type WorkspaceCandidate = Base & {
 export type ProjectCandidate = Base & {
   kind: "project";
   colorIndex: number;
-  workspaceName: string;
 } & Pick<Response["projects"][number], "counts" | "conversationCount">;
 export type ConversationCandidate = Base &
   Owned & { kind: "conversation" } & Omit<
@@ -30,11 +28,10 @@ export type ConversationCandidate = Base &
   >;
 export type Candidate = WorkspaceCandidate | ProjectCandidate | ConversationCandidate;
 export type CandidateKind = Candidate["kind"];
-export const kindFilters = ["all", "workspace", "project", "conversation"] as const;
+export const kindFilters = ["conversation", "workspace", "project"] as const;
 export type KindFilter = (typeof kindFilters)[number];
 
 export function buildCandidates(response: Response): Candidate[] {
-  const spaces = new Map(response.workspaces.map((space) => [space.id, space]));
   const projects = new Map(response.projects.map((project) => [project.id, project]));
   const sum = (key: keyof Counts) =>
     response.workspaces.reduce((total, space) => total + space.counts[key], 0);
@@ -46,7 +43,6 @@ export function buildCandidates(response: Response): Candidate[] {
       projectName: entry?.name ?? "",
       colorIndex: entry?.colorIndex ?? 0,
       workspaceId,
-      workspaceName: spaces.get(workspaceId)?.name ?? "",
     };
   };
   return [
@@ -79,7 +75,6 @@ export function buildCandidates(response: Response): Candidate[] {
         id,
         title: name,
         workspaceId,
-        workspaceName: spaces.get(workspaceId)?.name ?? "",
         colorIndex,
         ...rest,
       }),
@@ -153,7 +148,7 @@ export function visibleCandidates(
   query: string,
   kind: KindFilter,
 ): { candidate: Candidate; marks: number[] }[] {
-  const shown = ordered.filter((candidate) => kind === "all" || candidate.kind === kind);
+  const shown = ordered.filter((candidate) => candidate.kind === kind);
   return searchResumeCandidates(shown, query).map((candidate) => ({
     candidate,
     marks: matchedPositions(candidate.title, query) ?? [],

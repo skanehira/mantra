@@ -59,10 +59,9 @@ type View = {
 };
 
 const kindNames: Record<KindFilter, string> = {
-  all: "すべて",
+  conversation: "会話",
   workspace: "ワークスペース",
   project: "プロジェクト",
-  conversation: "会話",
 };
 const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string }>> = {
   decision: { mark: "?", tone: "text-wait", word: "判断待ち" },
@@ -91,7 +90,7 @@ export class SwitcherWindow {
     this.state = {
       phase: "closed",
       query: "",
-      kind: "all",
+      kind: "conversation",
       order: [],
       ordered: false,
       selected: null,
@@ -156,7 +155,7 @@ export class SwitcherWindow {
     const cached = this.deps.cache.response;
     this.set({
       query: "",
-      kind: "all",
+      kind: "conversation",
       shown,
       current,
       owners,
@@ -424,12 +423,6 @@ function statusOf(candidate: Candidate, switcher: SwitcherWindow) {
 function Place({ candidate, shown }: { candidate: Candidate; shown: string }) {
   if (candidate.kind === "workspace") return <span className="w-[12rem] shrink-0" />;
   const other = shown !== allWorkspacesId && candidate.workspaceId !== shown;
-  const text =
-    candidate.kind === "project"
-      ? candidate.workspaceName
-      : other
-        ? `${candidate.workspaceName} / ${candidate.projectName}`
-        : candidate.projectName;
   return (
     <span
       className={`flex w-[12rem] shrink-0 items-center justify-end gap-1 text-[12px] ${other ? "text-accent" : "text-muted"}`}
@@ -440,7 +433,9 @@ function Place({ candidate, shown }: { candidate: Candidate; shown: string }) {
           style={{ background: projectColor(candidate.colorIndex) }}
         />
       )}
-      <span className="truncate">{text}</span>
+      {candidate.kind === "conversation" ? (
+        <span className="truncate">{candidate.projectName}</span>
+      ) : null}
       {other ? <span aria-label="別のワークスペース">↗</span> : null}
     </span>
   );
@@ -638,15 +633,6 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             </p>
           ) : null}
         </div>
-        <footer className="flex shrink-0 items-center gap-x-2 overflow-hidden border-t border-line bg-ground px-3 py-2 text-[12px] whitespace-nowrap text-muted">
-          <span>↑↓ Ctrl+n/p 選ぶ</span>
-          <span>Tab・Ctrl+i 種類を切り替える</span>
-          <span>Enter 開く</span>
-          <span>Ctrl+v 左右分割</span>
-          <span>Ctrl+x 上下分割</span>
-          <span>↗ 別のワークスペース</span>
-          <span>Esc 閉じる</span>
-        </footer>
       </section>
     </div>
   );
