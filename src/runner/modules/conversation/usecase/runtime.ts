@@ -55,6 +55,7 @@ import type {
   Conversation,
   ConversationStore,
   ProjectRunReservation,
+  QueuedInstruction,
   SendResult,
 } from "../domain/conversation-store";
 import { classifyStop, type RateLimit, type StopIntent } from "../domain/stop-reason";
@@ -162,6 +163,10 @@ export type RuntimeOptions = {
     pendingQuestion(conversationId: string): boolean;
     decidedStage(conversationId: string): string;
   };
+  commandStopped?: {
+    pendingQuestion(conversationId: string): boolean;
+    decidedStage(conversationId: string): string;
+  };
 };
 export type SendInput = {
   text: string;
@@ -237,6 +242,24 @@ type BackgroundPlan = {
 };
 
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
+type SeparateQueuedOrigin = "child_merged" | "command_stopped";
+type SeparateQueuedInstruction = QueuedInstruction & { origin: SeparateQueuedOrigin };
+function isSeparateQueuedInstruction(entry: QueuedInstruction): entry is SeparateQueuedInstruction {
+  return entry.origin === "child_merged" || entry.origin === "command_stopped";
+}
+function separateQueuedEvent(row: SeparateQueuedInstruction): ConversationEvent {
+  return {
+    type: "user_message",
+    payload: {
+      text: row.text,
+      images: [],
+      origin: row.origin,
+      client_ids: [],
+      queued_ids: [row.id],
+      client_receipts: [],
+    },
+  };
+}
 type SubagentStart = {
   startSeq: number;
   runId: string | null;
@@ -709,7 +732,7 @@ export class ConversationRuntime {
   }
   sendApplicationMessage(
     id: string,
-    input: { text: string; origin: "merge_conflict" | "child_merged" },
+    input: { text: string; origin: "merge_conflict" | "child_merged" | "command_stopped" },
   ): Promise<Result<SendResult, DeliveryError>> {
     return sendUnlocked.call(this, id, { text: input.text, images: [], origin: input.origin });
   }
@@ -921,15 +944,15 @@ export class ConversationRuntime {
   ) {
     const includeQueued = options.includeQueued ?? !options.afterAcceptance;
     const allQueued = includeQueued ? this.store.queue(id) : [];
-    const queued = allQueued.filter((entry) => entry.origin !== "child_merged");
-    const childMerged = allQueued.filter((entry) => entry.origin === "child_merged");
+    const queued = allQueued.filter((entry) => !isSeparateQueuedInstruction(entry));
+    const separate = allQueued.filter(isSeparateQueuedInstruction);
     const inputs = [...queued, input];
     const text = inputs
       .map((entry) => entry.text)
       .filter((part) => part.length > 0)
       .join("\n\n");
     const imageIds = inputs.flatMap((entry) => entry.images);
-    if (!text.length && !imageIds.length && !childMerged.length)
+    if (!text.length && !imageIds.length && !separate.length)
       return err<never, OperationError>({
         code: "invalid_input",
         message: "入力を確認してください。",
@@ -951,7 +974,7 @@ export class ConversationRuntime {
         missingImages += 1;
       } else images.push(image.value);
     }
-    if (!text.length && !images.length && !childMerged.length)
+    if (!text.length && !images.length && !separate.length)
       return err<never, OperationError>({
         code: "invalid_input",
         message:
@@ -961,7 +984,7 @@ export class ConversationRuntime {
     return ok({
       includeQueued,
       queued,
-      childMerged,
+      separate,
       allQueued,
       inputs,
       text: message,
@@ -1074,52 +1097,22 @@ export class ConversationRuntime {
           return opened;
         const prepared = prepare();
         if (prepared.isErr()) return err(prepared.error);
-        const {
-          includeQueued,
-          queued,
-          childMerged,
-          allQueued,
-          inputs,
-          text,
-          images,
-          missingImages,
-        } = prepared.value;
-        const childMergedEvents: ConversationEvent[] = [];
+        const { includeQueued, queued, separate, allQueued, inputs, text, images, missingImages } =
+          prepared.value;
+        const separateEvents: ConversationEvent[] = [];
         let eventText = text;
         let eventOrigin = input.origin;
         let promptText = text;
-        if (childMerged.length) {
+        if (separate.length) {
           if (!text.length && images.length === 0) {
-            const first = childMerged[0]!;
+            const first = separate[0]!;
             eventText = first.text;
-            eventOrigin = "child_merged";
-            for (const row of childMerged.slice(1))
-              childMergedEvents.push({
-                type: "user_message",
-                payload: {
-                  text: row.text,
-                  images: [],
-                  origin: "child_merged",
-                  client_ids: [],
-                  queued_ids: [row.id],
-                  client_receipts: [],
-                },
-              });
-            promptText = childMerged.map((row) => row.text).join("\n\n");
+            eventOrigin = first.origin;
+            for (const row of separate.slice(1)) separateEvents.push(separateQueuedEvent(row));
+            promptText = separate.map((row) => row.text).join("\n\n");
           } else {
-            for (const row of childMerged)
-              childMergedEvents.push({
-                type: "user_message",
-                payload: {
-                  text: row.text,
-                  images: [],
-                  origin: "child_merged",
-                  client_ids: [],
-                  queued_ids: [row.id],
-                  client_receipts: [],
-                },
-              });
-            promptText = [text, ...childMerged.map((row) => row.text)].filter(Boolean).join("\n\n");
+            for (const row of separate) separateEvents.push(separateQueuedEvent(row));
+            promptText = [text, ...separate.map((row) => row.text)].filter(Boolean).join("\n\n");
           }
         }
         const prompt = agentPrompt(this, c, promptText, false, null);
@@ -1161,7 +1154,7 @@ export class ConversationRuntime {
                 ...deliveryQueueIds(queued),
                 ...receipts.map(({ queuedId }) => queuedId),
                 ...(deferred ? [deferred.id] : []),
-                ...childMerged.map((row) => row.id),
+                ...separate.map((row) => row.id),
               ]),
             ],
             client_receipts: [
@@ -1199,7 +1192,7 @@ export class ConversationRuntime {
             [
               ...(acceptance?.events ?? []),
               ...(deferred ? [] : [event]),
-              ...(deferred ? [] : childMergedEvents),
+              ...(deferred ? [] : separateEvents),
             ],
             () => {
               if (newConversation) createConversation(this.store, newConversation);
@@ -1225,7 +1218,7 @@ export class ConversationRuntime {
                   (this.store.get(id)?.lastSeq ?? 0) + (acceptance?.events.length ?? 0) + 1;
                 if (includeQueued) {
                   this.store.dequeue(id, seq);
-                  for (const row of childMerged) this.store.dequeueOne(id, row.id);
+                  for (const row of separate) this.store.dequeueOne(id, row.id);
                 }
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
               }

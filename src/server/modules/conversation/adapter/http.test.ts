@@ -1681,12 +1681,17 @@ it("キューの編集・取消しは書きかけとストックへ戻り、停�
   });
 });
 
-it("会話の詳細の届く前の指示と切り替えの判定から child_merged の発言を除き、取り消しの対象にしない", async () => {
+it("会話の詳細の届く前の指示と切り替えの判定から child_merged と command_stopped の発言を除き、取り消しの対象にしない", async () => {
   const f = await fixture();
   const id = await f.start();
   f.database.sqlite
     .prepare(
       "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('child',?,'子の実装が完了しました。','[]',1,1000,'child_merged')",
+    )
+    .run(id);
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('stopped',?,'バックグラウンドのコマンドを止めました。','[]',2,1000,'command_stopped')",
     )
     .run(id);
   const childOnly = (await f.snapshot(id)).body;
@@ -1697,7 +1702,7 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
 
   f.database.sqlite
     .prepare(
-      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',2,1000)",
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',3,1000)",
     )
     .run(id);
   const withDeveloper = (await f.snapshot(id)).body;
@@ -1710,6 +1715,10 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
   });
 
   expect(await f.request(`/conversations/${id}/queue/child`, "DELETE")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "すでに届きました" } },
+  });
+  expect(await f.request(`/conversations/${id}/queue/stopped`, "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });

@@ -543,6 +543,10 @@ export async function startRunnerApp(options: {
       pendingQuestion: (conversationId) => mergeApprovalStore.hasPendingQuestion(conversationId),
       decidedStage: (conversationId) => mergeApprovalStore.decidedStage(conversationId),
     };
+    runtime.options.commandStopped = {
+      pendingQuestion: (conversationId) => mergeApprovalStore.hasPendingQuestion(conversationId),
+      decidedStage: (conversationId) => mergeApprovalStore.decidedStage(conversationId),
+    };
     runtime.subscribe((signal) => {
       if (signal.type === "turnEnded" || signal.type === "stopped")
         void pullRequests.turnEnded(signal.conversationId).catch((error: unknown) =>

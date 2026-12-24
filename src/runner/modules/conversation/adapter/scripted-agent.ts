@@ -748,8 +748,6 @@ export class ScriptedAgent implements AgentPort {
             usage: null,
           });
         this.stoppedTasks.push(taskId);
-        if (task.after && playing) afterTurn.push(task.after);
-        else if (task.after) startTurn(task.after, undefined);
         return Promise.resolve(ok(undefined));
       },
       taskOutput: (taskId: string) => {

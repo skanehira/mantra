@@ -133,7 +133,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
-| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` のときだけ入れ、配達のときの `user_message` の origin に使う (`features/merge-approval.md`「元の会話への知らせ」) |
+| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` のときだけ入れ、配達のときの `user_message` の origin に使う (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
 | `pending_answers` の保存 | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
@@ -263,9 +263,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | 会話の状態 | `interrupt` | 動き |
 | --- | --- | --- |
-| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 | `working` / `waiting_answer` / `waiting_permission` | `false` | `queued_instructions` に預ける |
-| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 
 1 通にまとめるときは、各指示の本文を空行 1 つで区切ってつなぐ。画像は、まとめた指示の画像を書いた順に並べる。ストックから送った指示も同じで、件の順に件の画像を並べる (`features/stock-thread.md`「画像の持ち方」)。
 
@@ -348,7 +348,7 @@ type RunnerNotice =
 type UserMessage = {
   text: string;
   images: { path: string; media_type: string }[]; // path はデータのディレクトリからの相対
-  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged";
+  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged" | "command_stopped";
   client_receipts?: ({ client_id: string; received_at: number } & ({ result: "queued"; queued_id: string } | { result: "delivered" }))[];
   client_ids?: string[]; // 1 通にまとめた指示の client_id (届く前の指示の分を含む)
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
@@ -432,7 +432,7 @@ type SubagentEnded = {
 | `origin` | 出どころ |
 | --- | --- |
 | `developer` | 開発者が入力欄で書いて送った。会話には開発者の発言として出す |
-| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` があるときは、その値を origin にして記録する |
+| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` か `command_stopped` があるときは、その値を origin にして記録する |
 | `interrupt` | 割り込みで、届く前の指示と新しい指示をまとめて届けた |
 | `stock` | ストックの指示を送った (`features/stock-thread.md`) |
 | `resume` | アプリが再開の文を送った。必要なら初回の実装の依頼や、AI が作った会話の最初の指示も添える |
@@ -444,6 +444,7 @@ type SubagentEnded = {
 | `question_rewrite` | 質問の書き直しを、ランナーが決まった文で頼んだ。保存済みの記録を読むためだけに残し、ランナーはもう送らない |
 | `merge_conflict` | マージがコンフリクトしたとき、ランナーが会話に送った。既定ブランチの変更を取り込んで解くよう頼む。開発者の発言には数えない (`features/merge-approval.md`「コンフリクトしたとき」) |
 | `child_merged` | 作った会話の実装がマージされて完了したとき、ランナーが元の会話に送った。開発者の発言には数えない (`features/merge-approval.md`「元の会話への知らせ」) |
+| `command_stopped` | コマンドを止めたとき、ランナーが会話に送った。開発者の発言には数えない。工程を変えず、題名の要約のきっかけにしない (`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 
 ### Agent SDK のメッセージからの写し方
 
@@ -722,7 +723,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 
 ### 届く前の指示と番の終わり
 
-- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
+- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` か `command_stopped` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
 - 画像を準備したあと、配達を確定するトランザクションの中で、控えた指示の ID・本文・画像 ID・順序・受付情報・相談コメント・ストック参照を照合する。一致したときだけ実行を開き、指示の削除と `user_message` の追加、`stock_items.sent_seq` の更新を行う。変わっていれば確定せずにトランザクションを抜け、現在の作業場所と最新の指示・画像でやり直す (DESIGN.md「トランザクション境界」)
 - 番が `stopped` で終わったときは届けない (BR-088)。開発者が `queue/deliver` か、指示の送信で届ける
 - 発言の取り消しで中断した番の後も届けない。`stopped` と同じに扱う (本書「送った発言の取り消し」)
@@ -1135,7 +1136,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 発言の手前からの作り直し | `options.resume` に保存した `session_id`、`options.resumeSessionAt` に `resumeAt.sessionAt`、`options.resumeDropsTurn` に `resumeAt.dropsTurn` を渡して開く。`Query.initializationResult()` を待ち、失敗ならその文を返す。`session_id` は変わらない (同じ記録のファイルに枝分かれして追記される) |
 | 発言の始まりの知らせ | `uuid` を付けて送った発言の `command_lifecycle` (`state` が `started`) を `prompt_started` にする |
 | バックグラウンドのタスクだけを止める | 動いているバックグラウンドのタスク (最後に受けた `background_tasks_changed` の集合のうち、`ambient` が偽のもの) ごとに `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。番が終わったあとの会話で使うためである |
-| バックグラウンドのタスクを 1 件止める | そのタスクの ID で `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。SDK は止めたタスクの `task_notification` (`status` が `stopped`) を流す |
+| バックグラウンドのタスクを 1 件止める | そのタスクの ID で `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。SDK は止めたタスクの `task_notification` (`status` が `stopped`) を流すが、その場ではモデルに渡さず (停止の通知はキューに残り、次の番が始まるまで届かない)、次の番も始めない。ランナーは止めたあとに、会話の AI へ知らせる発言を送る (`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | バックグラウンドのコマンドの出力を読む | `getTaskOutput(taskId)` を呼び、`{ output, total_bytes, truncated }` を返す。この関数は Agent SDK 0.3.332 の実行時のオブジェクトにあり、公開の型定義に無い。実行時にメソッドの有無と戻り値の形を確かめ、無いか形が違えば失敗を返す |
 | 分岐 | `forkSession(元の session_id, { dir: 元の cwd })`。失敗したら `dir` を外して呼び直し、すべてのプロジェクトのフォルダから記録を探す。Claude Code は記録を、会話を始めた作業ディレクトリのフォルダに置く。作業場所を切り替えても、記録はそのフォルダに残るためである。呼び直しも失敗したら、その文で失敗を返す。元の会話の履歴が成立していなければ 409 にする。返った ID は成立済みとしてスレッドの会話の行に保存し、最初の指示から `resume` で送る |
 | 質問への回答 | `canUseTool` の `AskUserQuestion` を `onQuestion` が返すまで保留し、`{ behavior: "allow", updatedInput: { questions, answers } }` を返す。`onQuestion` が断ったら、その文で `{ behavior: "deny" }` を返す |
@@ -1313,7 +1314,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 
 - 指示を受けるたびに、本文が `match` の正規表現に合う最初の規則の `steps` を流す。合う規則が無ければ `fallback` を流す
 - テストは偽物の `progressBackground(taskId)` を呼んで、そのタスクの `task_activity` を流す。サブエージェントが進み具合の知らせを出したときの代わりで、時計を進めたテストで活動が戻ることを確かめるためである
-- 偽物の `stopBackgroundTask(taskId)` は、そのタスクを集合から外し、`background_task` (`running: false`) と `background_tasks` を流す。タスクが `local_bash` なら `subagent_ended` (`status: "stopped"`) も流す。番は止めない。`taskOutput(taskId)` は、台本の `background` の段の `output` を返す
+- 偽物の `stopBackgroundTask(taskId)` は、そのタスクを集合から外し、`background_task` (`running: false`) と `background_tasks` を流す。タスクが `local_bash` なら `subagent_ended` (`status: "stopped"`) も流す。番は止めず、始めもしない (実物の SDK と同じ。ランナーが送る止めたことを伝える文が `match` に当たる規則で番が始まる)。`after_background` は流さない。`taskOutput(taskId)` は、台本の `background` の段の `output` を返す
 - テストは偽物の `finishBackground(taskId, status)` を呼んで、バックグラウンドのタスクを終わらせる。`status` は `completed` (既定)・`failed`・`stopped` のどれかである。偽物は、いま開いている実行の集合からタスクを外して `background_task` (`running: false`) と `background_tasks` を流す。タスクが `local_bash` なら `subagent_ended` (`status` 付き) も流し、ランナーが `background_command_ended` を書くようにする。続けて、そのタスクの `background` の段を流した規則の `after_background` の段を、指示を受けずに流す。SDK がタスクの終わりで始める番の代わりである。`after_background` が無い規則では、終わりの出力だけを流す
 - 番が動いているあいだにタスクを終わらせたときは、`after_background` をその番の `turn_end` のあとに流す。その番を停止の操作で止めたときと、実行を閉じたときは流さない。SDK は番の途中に次の番を始めず、止めた会話と閉じた実行ではタスクの終わりで番を始めないためである
 - 偽物の `stopBackgroundTasks` と停止は、集合にタスクがあれば、すべて外して `background_task` (`running: false`) と空の `background_tasks` を流す。`after_background` は流さない。止めたタスクの ID を覚え、テストから読める

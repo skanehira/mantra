@@ -214,7 +214,7 @@
 
 保存した工程が `done` か `pending` の会話に開発者の入力が届くと、ランナーは工程を応答 (`reply`) に戻し、手動で設定した印を外す。保存した工程が `merge_approval` の会話に開発者の入力が届くと、ランナーは工程を `implement` に戻し、手動で設定した印を外し、`conversation_merge_approvals` の行を消す (`features/merge-approval.md`)。
 
-- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`) と、止まった AI の再開 (`resumed`) は数えない
+- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`・`command_stopped`) と、止まった AI の再開 (`resumed`) は数えない
 - 届く前の指示 (`queued`) は、予約した時点ではなく、会話の記録に書いた時点で数える。届ける前に取り消した指示は数えない
 - スレッドに送った入力は、閉じていない元の会話の工程を変えない。閉じた元の会話は、スレッドへの返信で開き直すので、開き直しで応答に戻る (`features/conversation-lifecycle.md`)
 - ランナーは入力を会話の記録に書いた後、`conversations.stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする。`stage_changed_at` を書いた時刻にし、`stage_manual` を外し、`merge_approval` のときは `conversation_merge_approvals` の行を消す。`stage` は開き直しと手動の変更で画面のサーバーも書く列なので、`done`・`pending`・`merge_approval` であることを条件にした更新にする (`features/runtime.md`「書くプロセスの分担」)。同じトランザクションで「工程の移り変わりの記録」を行い、知らせ `conversation_parts` (`stage`) を出す

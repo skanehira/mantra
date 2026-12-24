@@ -250,7 +250,7 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
     queuedCount(conversationId) {
       const row = sqlite
         .prepare(
-          "SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin <> 'child_merged')",
+          "SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped'))",
         )
         .get(conversationId) as { count: number };
       return row.count;

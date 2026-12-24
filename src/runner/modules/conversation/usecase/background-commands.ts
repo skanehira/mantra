@@ -6,6 +6,56 @@ import type { ConversationRuntime, OperationError } from "./runtime";
 
 type CommandEndStatus = "completed" | "failed" | "stopped";
 
+export const commandStoppedText = "バックグラウンドのコマンドを止めました。";
+
+function queueCommandStopped(runtime: ConversationRuntime, id: string): boolean {
+  let queued = false;
+  runtime.store.transaction(() => {
+    const current = runtime.store.get(id);
+    if (!current || current.closedAt !== null || current.runState !== "working") return;
+    const last = runtime.store.queue(id).at(-1)?.position ?? 0;
+    runtime.store.enqueue({
+      id: runtime.options.id(),
+      conversationId: id,
+      text: commandStoppedText,
+      images: [],
+      position: last + 1,
+      clientId: null,
+      createdAt: runtime.options.clock.now(),
+      origin: "command_stopped",
+    });
+    queued = true;
+  });
+  return queued;
+}
+
+export async function notifyCommandStopped(
+  runtime: ConversationRuntime,
+  id: string,
+): Promise<void> {
+  const conversation = runtime.store.get(id);
+  if (!conversation || conversation.closedAt !== null) return;
+  const deps = runtime.options.commandStopped;
+  const stage = deps?.decidedStage(id) ?? "reply";
+  if (stage === "done" || stage === "pending") return;
+  if (conversation.runState === "working") {
+    if (queueCommandStopped(runtime, id)) return;
+  }
+  const current = runtime.store.get(id);
+  if (!current || current.closedAt !== null || current.runState !== "idle") return;
+  if (deps?.pendingQuestion(id)) return;
+  const sent = await runtime.sendApplicationMessage(id, {
+    text: commandStoppedText,
+    origin: "command_stopped",
+  });
+  if (sent.isErr())
+    runtime.options.log(
+      { conversationId: id },
+      "コマンドを止めた知らせを会話に送れませんでした。",
+      sent.error.message,
+    );
+}
+
 export function commandEndedEvents(
   entries: readonly { taskId: string; status: CommandEndStatus }[],
 ): ConversationEvent[] {
@@ -73,6 +123,15 @@ export function stopBackgroundCommand(
       runtime.record(id, commandEndedEvents([{ taskId, status: "stopped" }]), () =>
         runtime.markBackgroundTaskStopped(id, taskId),
       );
+      try {
+        await notifyCommandStopped(runtime, id);
+      } catch (error) {
+        runtime.options.log(
+          { conversationId: id },
+          "コマンドを止めた知らせを会話に送れませんでした。",
+          error,
+        );
+      }
       return ok({ stopped: true as const });
     },
     callerCancelled,

@@ -1171,13 +1171,17 @@ it("background の段の tool_use_id・description・output を流し、taskOutp
   }
 });
 
-it("1 件止めたバックグラウンドのコマンドの after_background の段を、指示を受けずに流す", async () => {
+it("1 件止めたバックグラウンドのコマンドの after_background の段を流さず、番も始めない", async () => {
   const agent = new ScriptedAgent({
     rules: [
       {
         match: "^裏で止める",
         steps: [{ background: "c1" }, { end: "success" }],
-        after_background: [{ text: "止めたので続けます" }, { end: "success" }],
+        after_background: [{ text: "止めたので自動で続けます" }, { end: "success" }],
+      },
+      {
+        match: "^バックグラウンドのコマンドを止めました。$",
+        steps: [{ text: "知らせを受けて続けます" }, { end: "success" }],
       },
     ],
   });
@@ -1187,24 +1191,32 @@ it("1 件止めたバックグラウンドのコマンドの after_background �
     session.send({ text: "裏で止める", images: [] });
     await turn(output);
     expect((await session.stopBackgroundTask?.("c1"))?.isOk()).toBe(true);
-
-    expect(await turn(output)).toEqual([
+    const ended = [];
+    for (let index = 0; index < 3; index += 1) ended.push((await output.next()).value);
+    expect(ended).toEqual([
       edge("c1", false),
       { kind: "background_tasks", tasks: [] },
       commandEnded("c1", "stopped"),
+    ]);
+    expect(agent.stoppedTasks).toEqual(["c1"]);
+
+    session.send({
+      text: "バックグラウンドのコマンドを止めました。",
+      images: [],
+    });
+    expect(await turn(output)).toEqual([
       initOutput("session"),
       { kind: "message_start", parentToolUseId: null },
-      { kind: "text_delta", text: "止めたので続けます", parentToolUseId: null },
+      { kind: "text_delta", text: "知らせを受けて続けます", parentToolUseId: null },
       { kind: "message_usage", outputTokens: 3, parentToolUseId: null },
       {
         kind: "assistant_text",
         uuid: expect.any(String),
-        text: "止めたので続けます",
+        text: "知らせを受けて続けます",
         parentToolUseId: null,
       },
       turnEnd("success"),
     ]);
-    expect(agent.stoppedTasks).toEqual(["c1"]);
   } finally {
     session.close();
   }

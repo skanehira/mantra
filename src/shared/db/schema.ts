@@ -542,7 +542,7 @@ export const queuedInstructions = sqliteTable(
     stockItemId: text("stock_item_id"),
     deliveryContext: text("delivery_context", { mode: "json" }).$type<QueueDeliveryContext>(),
     clientId: text("client_id"),
-    origin: text("origin").$type<"child_merged">(),
+    origin: text("origin").$type<"child_merged" | "command_stopped">(),
     createdAt: integer("created_at").notNull(),
     timelineAnchors: text("timeline_anchors", { mode: "json" }).$type<TimelineAnchor[]>(),
     timelineComments: text("timeline_comments", { mode: "json" }).$type<

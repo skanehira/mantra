@@ -216,6 +216,7 @@ it("会話の本文に開発者の発言と mantra が送った発言を、記�
     "question_rewrite",
     "implementation",
     "delegation",
+    "command_stopped",
   ];
   const prompt = extractionPrompt(
     { projectName: "在庫", kind: "impl" },
@@ -227,7 +228,7 @@ it("会話の本文に開発者の発言と mantra が送った発言を、記�
     })),
   );
   expect(prompt.split("会話の本文\n").at(-1)).toBe(
-    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text\n6 mantra_message flow\n7 mantra_message resume\n8 mantra_message finish_proposal\n9 mantra_message question_rewrite\n10 mantra_message implementation\n11 mantra_message delegation",
+    "1 user_message developer\n2 user_message queued\n3 user_message interrupt\n4 user_message stock\n5 user_message answer_text\n6 mantra_message flow\n7 mantra_message resume\n8 mantra_message finish_proposal\n9 mantra_message question_rewrite\n10 mantra_message implementation\n11 mantra_message delegation\n12 mantra_message command_stopped",
   );
 });
 

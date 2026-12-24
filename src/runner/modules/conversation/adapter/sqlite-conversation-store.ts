@@ -1643,7 +1643,7 @@ export class SqliteConversationStore implements ConversationStore {
       timelineAnchors: string | null;
       stockItemId: string | null;
       deliveryContext: string | null;
-      origin: "child_merged" | null;
+      origin: "child_merged" | "command_stopped" | null;
     })[];
     return rows.map(
       ({ timelineComments, timelineAnchors, stockItemId, deliveryContext, origin, ...r }) => ({
@@ -1712,7 +1712,7 @@ export class SqliteConversationStore implements ConversationStore {
       );
     this.sqlite
       .prepare(
-        "DELETE FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin <> 'child_merged')",
+        "DELETE FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped'))",
       )
       .run(id);
   }

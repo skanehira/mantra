@@ -531,4 +531,28 @@ describe("アプリが送った最初の指示", () => {
       ]);
     },
   );
+
+  it("コマンドを止めたことを伝える発言は「mantra」の札と本文を出す", () => {
+    const lines = eventLines(
+      event(1, {
+        type: "user_message",
+        payload: {
+          text: "バックグラウンドのコマンドを止めました。",
+          images: [],
+          origin: "command_stopped",
+        },
+      }),
+      "c1",
+      "/project",
+    );
+    expect(lines).toEqual([
+      { kind: "speaker", text: "mantra", seq: 1 },
+      {
+        kind: "text",
+        text: "バックグラウンドのコマンドを止めました。",
+        seq: 1,
+        seqLine: 0,
+      },
+    ]);
+  });
 });

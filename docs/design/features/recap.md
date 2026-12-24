@@ -139,7 +139,7 @@
 開発者が質問を読んだ後に送った発言は、`origin` が `developer`・`interrupt`・`stock`・`answer_text` の `user_message` とする (`origin` の値は `features/runtime.md`「会話の記録の種類」)。一覧の「最後にしたこと」などが使う「開発者の発言」より狭く、次のものは数えない。
 
 - 届く前の指示を番の終わりに届けた文 (`queued`)。AI の作業中に書いた指示なので、開発者はその番の最後の質問を読む前に書いている
-- 再開の文 (`resume`)、確定事項の案を求めた文 (`finish_proposal`)、保存済みの記録にある、質問の書き直しを頼んだ文 (`question_rewrite`)。開発者が書いた文ではない
+- 再開の文 (`resume`)、確定事項の案を求めた文 (`finish_proposal`)、コマンドを止めたことを伝える文 (`command_stopped`)、保存済みの記録にある、質問の書き直しを頼んだ文 (`question_rewrite`)。開発者が書いた文ではない
 - 選択式の質問への回答 (`answer` の記録)。`user_message` ではない
 
 選択式の質問は `answered` だけで決まる。待たなくなった選択式の質問の扱いは `features/inbox.md`「一覧のセクション分け」に従う。

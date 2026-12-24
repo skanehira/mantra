@@ -75,7 +75,7 @@ PR は作らず、push もしない。マージできないときはマージを
 - 同じ会話に行がすでにあれば上書きし、`merged_at` と `merge_commit` を空に戻す (コンフリクトや指摘のあとに知らせ直したとき)
 - 同じ値の `merge_approval` を知らせ直したときも、承認の記録は上書きする。工程と工程の履歴は、上のとおり工程が変わるときだけ書く
 - 工程がマージ承認から離れたら、`conversation_merge_approvals` の行を消す。離れる契機は AI の知らせ・開発者の入力・マージの操作・手動のステータス・開き直しで工程を空にしたとき (その工程がマージ承認だったとき) である。ただし `merged_at` がある行は残す (会話の worktree を消すときの判定に使う)
-- 保存した工程が `merge_approval` の会話に開発者の入力が届いたら、ランナーは工程を `implement` に戻し、`stage_manual` を外し、工程の履歴を足し、行を消す。この規則は `features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」に従う。開発者の入力の範囲は同じ節のとおりとし、アプリが送る発言 (`merge_conflict`・`child_merged`) は数えない
+- 保存した工程が `merge_approval` の会話に開発者の入力が届いたら、ランナーは工程を `implement` に戻し、`stage_manual` を外し、工程の履歴を足し、行を消す。この規則は `features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」に従う。開発者の入力の範囲は同じ節のとおりとし、アプリが送る発言 (`merge_conflict`・`child_merged`・`command_stopped`) は数えない
 - マージ承認は `:status` の値に無い。AI の知らせかマージの操作でだけ移る
 
 ### マージを承認する

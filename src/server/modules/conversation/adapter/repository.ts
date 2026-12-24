@@ -45,7 +45,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     (
       sqlite
         .prepare(
-          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin <> 'child_merged') ORDER BY position,rowid",
+          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped')) ORDER BY position,rowid",
         )
         .all(id) as (Omit<QueueItem, "images" | "deliveryContext"> & {
         images: string;

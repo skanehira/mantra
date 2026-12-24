@@ -19,6 +19,7 @@ import { recover } from "../usecase/recover";
 import { createIpcRoutes } from "./ipc-routes";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
 import { collectCommands } from "../../../../shared/conversation/commands";
+import { commandStoppedText } from "../usecase/background-commands";
 
 class TestClock implements Clock {
   time = 100000;
@@ -463,6 +464,10 @@ class ControlledAgent extends ScriptedAgent {
         this.sent.push({ sessionId: params.sessionId, text });
       },
       stopBackgroundTasks: () => Promise.resolve(),
+      stopBackgroundTask: (taskId) => {
+        this.stoppedTasks.push(taskId);
+        return Promise.resolve(ok(undefined));
+      },
       interrupt: () => {
         output.push(turnEnd("error_during_execution"));
         return Promise.resolve();
@@ -4385,6 +4390,10 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
           { end: "success" },
         ],
       },
+      {
+        match: "^バックグラウンドのコマンドを止めました。$",
+        steps: [{ text: "止めたので続けます。" }, { end: "success" }],
+      },
     ],
   };
   const started = async (f: ReturnType<typeof fixture>) => {
@@ -4551,7 +4560,16 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     expect((await f.runtime.stopBackgroundCommand(id, "c1"))._unsafeUnwrap()).toEqual({
       stopped: true,
     });
-    await settled();
+    await f.until(
+      id,
+      () =>
+        f.store
+          .events(id)
+          .some(
+            (event) =>
+              event.type === "assistant_text" && event.payload.text === "止めたので続けます。",
+          ) && f.store.get(id)?.runState === "idle",
+    );
 
     expect(f.agent.stoppedTasks).toEqual(["c1"]);
     expect(
@@ -4564,7 +4582,7 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
       ["c1", "stopped"],
     ]);
     expect(f.store.backgroundWait(id)?.tasks).toHaveLength(1);
-    expect(f.store.get(id)?.backgroundTasks).toBe(2);
+    expect(f.store.get(id)?.backgroundTasks).toBe(1);
     expect((await f.runtime.stopBackgroundCommand(id, "c1"))._unsafeUnwrapErr()).toEqual({
       code: "conflict",
       message: "このコマンドはもう止まっています",
@@ -4627,7 +4645,6 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
       rules: [
         {
           match: "^止めても続ける$",
-          after_background: [{ text: "止めても続けます" }, { end: "success" }],
           steps: [
             {
               tool: "Bash",
@@ -4645,6 +4662,10 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
             { background: "c2", tool_use_id: "bash-2", output: "出力2\n" },
             { end: "success" },
           ],
+        },
+        {
+          match: "^バックグラウンドのコマンドを止めました。$",
+          steps: [{ text: "止めても続けます" }, { end: "success" }],
         },
       ],
     };
@@ -4668,12 +4689,235 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
           ) && f.store.get(id)?.runState === "idle",
     );
 
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) =>
+          event.type === "user_message" && event.payload.origin === "command_stopped"
+            ? [{ text: event.payload.text, origin: event.payload.origin }]
+            : [],
+        ),
+    ).toEqual([{ text: commandStoppedText, origin: "command_stopped" }]);
     expect(collectCommands(f.store.events(id)).map(({ id, status }) => [id, status])).toEqual([
       ["c2", "stopped"],
       ["c1", "running"],
     ]);
     expect(f.store.backgroundWait(id)?.tasks).toHaveLength(1);
     expect(f.agent.stoppedTasks).toEqual(["c2"]);
+  });
+
+  it("AI が作業中にコマンドを止めると、知らせは届く前の指示に預けられ、番が終わったあとに別の user_message として届く", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start("chat", "hold");
+    agent.outputs[0]!.push({
+      kind: "background_task",
+      taskId: "c1",
+      running: true,
+      toolUseId: "bash-1",
+      parentTaskId: null,
+    });
+    agent.outputs[0]!.push({
+      kind: "background_tasks",
+      tasks: [
+        {
+          taskId: "c1",
+          taskType: "local_bash",
+          subagentType: null,
+          parentTaskId: null,
+          description: "待つ",
+          ambient: false,
+        },
+      ],
+    });
+    await f.until(
+      id,
+      () => f.store.get(id)?.runState === "working" && f.store.get(id)?.backgroundTasks === 1,
+    );
+
+    expect((await f.runtime.stopBackgroundCommand(id, "c1"))._unsafeUnwrap()).toEqual({
+      stopped: true,
+    });
+
+    expect(f.store.queue(id).map((row) => ({ text: row.text, origin: row.origin }))).toEqual([
+      { text: commandStoppedText, origin: "command_stopped" },
+    ]);
+    expect(
+      f.store
+        .events(id)
+        .some(
+          (event) => event.type === "user_message" && event.payload.origin === "command_stopped",
+        ),
+    ).toBe(false);
+    expect(agent.sent.map((message) => message.text)).toEqual(["hold"]);
+
+    agent.outputs[0]!.push(turnEnd("success"));
+    await f.until(id, () =>
+      f.store
+        .events(id)
+        .some(
+          (event) => event.type === "user_message" && event.payload.origin === "command_stopped",
+        ),
+    );
+
+    expect(
+      f.store
+        .events(id)
+        .flatMap((event) =>
+          event.type === "user_message" && event.payload.origin === "command_stopped"
+            ? [{ text: event.payload.text, origin: event.payload.origin }]
+            : [],
+        ),
+    ).toEqual([{ text: commandStoppedText, origin: "command_stopped" }]);
+    expect(f.store.queue(id)).toEqual([]);
+    expect(agent.sent.map((message) => message.text)).toEqual(["hold", commandStoppedText]);
+    expect(agent.stoppedTasks).toEqual(["c1"]);
+  });
+
+  it("番の終わりに command_stopped の行を開発者の指示と混ぜず、預けた順に別の user_message として届ける", async () => {
+    const f = fixture(holdScript);
+    const agent = new ControlledAgent({ rules: [] });
+    f.runtime.options.agent = agent;
+    const id = await f.start("chat", "hold");
+    f.store.enqueue({
+      id: "dev",
+      conversationId: id,
+      text: "one",
+      images: [],
+      position: 1,
+      clientId: null,
+      createdAt: f.clock.now(),
+    });
+    f.store.enqueue({
+      id: "stopped-1",
+      conversationId: id,
+      text: "止めた 1",
+      images: [],
+      position: 2,
+      clientId: null,
+      createdAt: f.clock.now(),
+      origin: "command_stopped",
+    });
+    f.store.enqueue({
+      id: "stopped-2",
+      conversationId: id,
+      text: "止めた 2",
+      images: [],
+      position: 3,
+      clientId: null,
+      createdAt: f.clock.now(),
+      origin: "command_stopped",
+    });
+    agent.outputs[0]!.push(turnEnd("success"));
+    await f.until(id, () =>
+      f.store
+        .events(id)
+        .some(
+          (event) => event.type === "user_message" && event.payload.origin === "command_stopped",
+        ),
+    );
+
+    expect({
+      messages: f.store
+        .events(id)
+        .flatMap((event) =>
+          event.type === "user_message"
+            ? [{ text: event.payload.text, origin: event.payload.origin }]
+            : [],
+        ),
+      queue: f.store.queue(id),
+      sent: agent.sent.map((message) => message.text),
+    }).toEqual({
+      messages: [
+        { text: "hold", origin: "developer" },
+        { text: "one", origin: "queued" },
+        { text: "止めた 1", origin: "command_stopped" },
+        { text: "止めた 2", origin: "command_stopped" },
+      ],
+      queue: [],
+      sent: ["hold", "one\n\n止めた 1\n\n止めた 2"],
+    });
+  });
+
+  it("質問待ちか止まった会話と、工程が完了かペンディングの会話でコマンドを止めても、AI への知らせは送られず、会話は再開しない", async () => {
+    const setState = (state: string) => (f: ReturnType<typeof fixture>, id: string) => {
+      f.database.sqlite
+        .prepare("UPDATE conversations SET run_state = ? WHERE id = ?")
+        .run(state, id);
+    };
+    const setStage = (stage: string) => (f: ReturnType<typeof fixture>) => {
+      f.runtime.options.commandStopped = {
+        pendingQuestion: () => false,
+        decidedStage: () => stage,
+      };
+    };
+    const conditions: {
+      name: string;
+      setup: (f: ReturnType<typeof fixture>, id: string) => void;
+      runState: string;
+    }[] = [
+      {
+        name: "closed",
+        setup: (f, id) => {
+          f.database.sqlite
+            .prepare("UPDATE conversations SET closed_at = 1000 WHERE id = ?")
+            .run(id);
+        },
+        runState: "idle",
+      },
+      { name: "done", setup: setStage("done"), runState: "idle" },
+      { name: "pending", setup: setStage("pending"), runState: "idle" },
+      { name: "waiting_answer", setup: setState("waiting_answer"), runState: "waiting_answer" },
+      {
+        name: "waiting_permission",
+        setup: setState("waiting_permission"),
+        runState: "waiting_permission",
+      },
+      { name: "stopped", setup: setState("stopped"), runState: "stopped" },
+      { name: "failed", setup: setState("failed"), runState: "failed" },
+      { name: "usage_limited", setup: setState("usage_limited"), runState: "usage_limited" },
+      {
+        name: "question",
+        setup: (f) => {
+          f.runtime.options.commandStopped = {
+            pendingQuestion: () => true,
+            decidedStage: () => "reply",
+          };
+        },
+        runState: "idle",
+      },
+    ];
+    for (const condition of conditions) {
+      const f = fixture(commandScript);
+      const id = await started(f);
+      condition.setup(f, id);
+      const sentBefore = f.agent.sent.length;
+
+      expect((await f.runtime.stopBackgroundCommand(id, "c1")).isOk(), condition.name).toBe(true);
+      await settled();
+
+      expect(
+        f.store
+          .events(id)
+          .filter(
+            (event) => event.type === "user_message" && event.payload.origin === "command_stopped",
+          ),
+        condition.name,
+      ).toEqual([]);
+      expect(f.store.queue(id), condition.name).toEqual([]);
+      expect(f.agent.sent.length, condition.name).toBe(sentBefore);
+      expect(
+        f.store
+          .events(id)
+          .some(
+            (event) =>
+              event.type === "assistant_text" && event.payload.text === "止めたので続けます。",
+          ),
+        condition.name,
+      ).toBe(false);
+      expect(f.store.get(id)?.runState, condition.name).toBe(condition.runState);
+    }
   });
 
   it("コマンドの出力を読み、コマンドでないか実行が閉じていれば not_found を返す", async () => {
