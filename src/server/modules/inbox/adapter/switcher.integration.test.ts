@@ -10,13 +10,14 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
-  it("一覧のセクションに入らない完了や設計完了の会話は候補に出ない", async () => {
+  it("一覧のセクションに入らない完了や設計完了やマージ承認の会話は候補に出ない", async () => {
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
     f.conversation("design-done", {
       stage: "design_completed",
       stageChangedAt: 30,
       runState: "idle",
     });
+    f.conversation("merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
     f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
     f.conversation("working", { stage: "implement", stageChangedAt: 30, runState: "working" });
     const body = await read();

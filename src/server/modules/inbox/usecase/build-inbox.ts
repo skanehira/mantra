@@ -36,15 +36,32 @@ export function projectCards(project: InboxProject, deps: InboxDependencies): Pl
     });
 }
 
+function listedConversations(
+  project: InboxProject,
+  cards: readonly PlacedCard[],
+  include: (entry: PlacedCard) => boolean,
+): InboxConversation[] {
+  const listed = new Set(cards.filter(include).map(({ conversationId }) => conversationId));
+  return project.conversations.filter(
+    (c) => c.kind === "chat" && c.closedAt === null && listed.has(c.id),
+  );
+}
+
 export function sectionedConversations(
   project: InboxProject,
   cards: readonly PlacedCard[],
 ): InboxConversation[] {
-  const sectioned = new Set(
-    cards.filter(({ card }) => card.section !== null).map(({ conversationId }) => conversationId),
-  );
-  return project.conversations.filter(
-    (c) => c.kind === "chat" && c.closedAt === null && sectioned.has(c.id),
+  return listedConversations(project, cards, ({ card }) => card.section !== null);
+}
+
+export function treeConversations(
+  project: InboxProject,
+  cards: readonly PlacedCard[],
+): InboxConversation[] {
+  return listedConversations(
+    project,
+    cards,
+    ({ card, column }) => card.section !== null || (column === "merge" && card.sign === "waiting"),
   );
 }
 

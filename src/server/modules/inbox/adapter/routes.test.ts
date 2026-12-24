@@ -63,6 +63,39 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
+  it("（US-002）マージ承認で開発者の承認を待つ会話はツリーのプロジェクトの一覧に待ちとして出し、完了や設計完了や手動のステータスの会話は出さない", async () => {
+    f.conversation("1-merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
+    f.event("1-merge", 1, "assistant_text", { text: "承認してください" }, 20);
+    f.conversation("2-merge-working", {
+      stage: "merge_approval",
+      stageChangedAt: 30,
+      runState: "working",
+    });
+    f.conversation("3-merge-question", {
+      stage: "merge_approval",
+      stageChangedAt: 30,
+      runState: "waiting_answer",
+    });
+    f.conversation("4-done", { stage: "done", stageChangedAt: 30, runState: "idle" });
+    f.conversation("5-design-done", {
+      stage: "design_completed",
+      stageChangedAt: 30,
+      runState: "idle",
+    });
+    f.conversation("6-manual", {
+      stage: "pending",
+      stageChangedAt: 30,
+      stageManual: true,
+      runState: "idle",
+    });
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect(tree.projects[0]!.conversations).toEqual([
+      { id: "1-merge", title: "1-merge", sign: "waiting", unread: false },
+      { id: "2-merge-working", title: "2-merge-working", sign: "working", unread: false },
+      { id: "3-merge-question", title: "3-merge-question", sign: "decision", unread: false },
+    ]);
+  });
+
   it("（US-028）プロジェクトの会話の数は、スマホのプロジェクトの画面の 4 つのセクションに出す会話の数になる", async () => {
     f.conversation("urgent");
     f.conversation("working", { runState: "working" });

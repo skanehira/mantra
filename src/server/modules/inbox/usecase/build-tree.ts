@@ -1,7 +1,7 @@
 import { compareUrgentCards } from "../../../../shared/inbox/order";
 import type { CardSign, InboxCard, ProjectsResponse } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, InboxSnapshot } from "../domain/ports";
-import { projectCards, sectionedConversations } from "./build-inbox";
+import { projectCards, treeConversations } from "./build-inbox";
 
 const counted = ["decision", "instruction", "working"] as const;
 
@@ -42,7 +42,7 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
           cards.filter(
             ({ card, column }) => column === "done" || card.section !== null || column === "merge",
           ).length + p.closedChatCount,
-        conversations: sectionedConversations(p, cards)
+        conversations: treeConversations(p, cards)
           .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
           .map((c) => ({
             id: c.id,
