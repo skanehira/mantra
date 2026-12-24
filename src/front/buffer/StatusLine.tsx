@@ -9,6 +9,7 @@ const colors = {
   COMMAND: "bg-ink",
   TERMINAL: "bg-doing",
   IMAGE: "bg-accent",
+  RESIZE: "bg-accent",
 };
 export function StatusLine({
   state,
@@ -21,7 +22,9 @@ export function StatusLine({
   disconnected?: boolean;
   text: string;
 }) {
-  const mode = state.workspaceMode ?? (state.modalInsert ? "INSERT" : state.mode);
+  const mode = state.resize
+    ? "RESIZE"
+    : (state.workspaceMode ?? (state.modalInsert ? "INSERT" : state.mode));
   return (
     <div
       role="status"

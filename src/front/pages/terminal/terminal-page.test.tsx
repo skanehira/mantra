@@ -25,6 +25,7 @@ import { projectFileTreeView } from "../../buffer/right-window";
 import { Frame } from "../../buffer/Frame";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
+import { layoutRects } from "../../buffer/window-layout";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
 import { terminalRowsOf } from "../../buffer/terminal-motions";
 import { Terminal } from "@xterm/headless";
@@ -2548,3 +2549,56 @@ it.each([
     }
   },
 );
+
+it("失敗したターミナルの Normal でも、リサイズモードのあいだは Enter で再試行せず、j / k で高さを変え、Esc で終わる", async () => {
+  const exists = vi.fn(async (): Promise<boolean> => {
+    throw new Error("offline");
+  });
+  const ui = mount(exists, null, false, undefined, [], true);
+  await ui.disconnect();
+  await screen.findByText("ターミナルにつながりません");
+  const existsCalls = exists.mock.calls.length;
+  await ui.press({ key: "r", ctrlKey: true });
+  const entered = ui.controller.snapshot().resize;
+  const id = ui.controller.snapshot().splitId;
+  const height = () => {
+    const rect = layoutRects(ui.controller.snapshot().layout).get(id)!;
+    return rect.bottom - rect.top;
+  };
+  const before = height();
+  await ui.press({ key: "j" });
+  const taller = height();
+  await ui.press({ key: "k" });
+  const shorter = height();
+  await ui.press({ key: "v" });
+  const modeAfterV = ui.controller.snapshot().mode;
+  const stillResizing = ui.controller.snapshot().resize;
+  await ui.press({ key: "Enter" });
+  const afterEnter = ui.controller.snapshot().resize;
+  const existsAfterEnter = exists.mock.calls.length;
+  await ui.press({ key: "r", ctrlKey: true });
+  await ui.press({ key: "Escape" });
+  expect({
+    entered,
+    before,
+    taller,
+    shorter,
+    modeAfterV,
+    stillResizing,
+    afterEnter,
+    existsCalls,
+    existsAfterEnter,
+    afterEsc: ui.controller.snapshot().resize,
+  }).toEqual({
+    entered: "split",
+    before: 0.5,
+    taller: 0.55,
+    shorter: 0.5,
+    modeAfterV: "NORMAL",
+    stillResizing: "split",
+    afterEnter: null,
+    existsCalls,
+    existsAfterEnter: existsCalls,
+    afterEsc: null,
+  });
+});

@@ -3,13 +3,17 @@ import {
   closeLeaf,
   layoutIds,
   layoutRects,
+  moveLeaf,
   neighborOf,
+  resizeLeaf,
   restoreLayout,
   saveLayout,
   singleLayout,
   splitLeaf,
   type LayoutDirection,
   type LayoutNode,
+  type MoveEdge,
+  type ResizeKind,
   type SplitDirection,
 } from "./window-layout";
 import type { Mode, PromptSpec } from "./controller";
@@ -317,6 +321,20 @@ export class WindowManager {
 
   neighbor(id: string, direction: LayoutDirection): string | null {
     return neighborOf(this.layout, id, direction);
+  }
+
+  resize(kind: ResizeKind): boolean {
+    const result = resizeLeaf(this.layout, this.focused, kind);
+    if (!result.changed) return false;
+    this.layout = result.node;
+    return true;
+  }
+
+  move(edge: MoveEdge): boolean {
+    const next = moveLeaf(this.layout, this.focused, edge);
+    if (next === this.layout) return false;
+    this.layout = next;
+    return true;
   }
 
   leftmostTop(): string {

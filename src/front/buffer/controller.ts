@@ -28,7 +28,14 @@ import {
   type SplitPromptState,
   type BottomRowWindow,
 } from "./window-manager";
-import type { LayoutDirection, LayoutNode, SplitDirection } from "./window-layout";
+import type {
+  LayoutDirection,
+  LayoutNode,
+  MoveEdge,
+  ResizeKind,
+  SplitDirection,
+} from "./window-layout";
+import { stepRightWidth } from "./right-width";
 import { opensMainView, parseRoute, screenMemoryKey, type Route } from "../lib/routes";
 import { JumpHistory } from "./jump-history";
 import { imageRun, type LineInfo, type LineKind, type OpenTarget } from "./line";
@@ -84,6 +91,7 @@ export type SideWindowControls = { close(): void; only(fromSide: boolean): void 
 export function windowId(side: string): string {
   return side === "list" || side === "table" ? "main" : side;
 }
+export type LayoutChangeKind = "resize" | "move";
 
 export type ShellReadHandle = {
   snapshot(): ShellReadTarget | null;
@@ -249,6 +257,8 @@ export type BufferSnapshot = {
   layout: LayoutNode;
   splits: readonly { id: string; url: string; entry?: string; pending?: boolean }[];
   boardMarks: BoardMarksStatus | null;
+  resize: "split" | "right" | null;
+  rightWidth: number;
 };
 export type ImageModal = {
   urls: readonly string[];
@@ -416,6 +426,8 @@ export class BufferController {
   private promptFlushes = new Map<string, () => void>();
   private splitRevisionValue = 0;
   private shellVersion = 0;
+  private rowMetrics: { row: number; tree: number } | null = null;
+  private layoutResize: ((change: () => void, kind: LayoutChangeKind) => void) | null = null;
   private pendingScreen: { key: string; splitId: string } | null = null;
   private deferRestore = false;
   private splitOpenings = new Map<string, number>();
@@ -671,6 +683,8 @@ export class BufferController {
       layout: this.splitWindows.layout,
       splits: this.splitSnapshot(),
       boardMarks: null,
+      resize: null,
+      rightWidth: this.positions.rightWidth(),
     };
     this.actions.register({
       name: "link.open",
@@ -780,6 +794,52 @@ export class BufferController {
       views: conversationSplitViews,
       run: () => this.focusedSideControls()?.only(this.state.active === SIDE_FILE),
     });
+    const windowActions: [string, string, string, () => void][] = [
+      [
+        "win.resize",
+        "ウィンドウの大きさを変えるモードに入る",
+        "分割ウィンドウ・右のウィンドウ",
+        () => this.enterResize(),
+      ],
+      ["win.resize.narrow", "幅を狭める", "リサイズモード", () => this.resizeWindow("narrow")],
+      ["win.resize.widen", "幅を広げる", "リサイズモード", () => this.resizeWindow("widen")],
+      ["win.resize.shorter", "高さを狭める", "リサイズモード", () => this.resizeWindow("shorter")],
+      ["win.resize.taller", "高さを広げる", "リサイズモード", () => this.resizeWindow("taller")],
+      ["win.resize.leave", "リサイズモードを終わる", "リサイズモード", () => this.leaveResize()],
+      [
+        "win.move.left",
+        "操作中の分割ウィンドウを画面の左端へ移す",
+        "分割ウィンドウ・入力欄",
+        () => this.moveSplitWindow("left"),
+      ],
+      [
+        "win.move.right",
+        "操作中の分割ウィンドウを画面の右端へ移す",
+        "分割ウィンドウ・入力欄",
+        () => this.moveSplitWindow("right"),
+      ],
+      [
+        "win.move.up",
+        "操作中の分割ウィンドウを画面の上端へ移す",
+        "分割ウィンドウ・入力欄",
+        () => this.moveSplitWindow("up"),
+      ],
+      [
+        "win.move.down",
+        "操作中の分割ウィンドウを画面の下端へ移す",
+        "分割ウィンドウ・入力欄",
+        () => this.moveSplitWindow("down"),
+      ],
+    ];
+    for (const [name, label, where, run] of windowActions)
+      this.actions.register({
+        name,
+        label,
+        group: "ウィンドウ",
+        where,
+        fromPrompt: true,
+        run,
+      });
     const promptActions: [string, string, string, (() => unknown) | undefined][] = [
       [
         "prompt.submit",
@@ -996,7 +1056,7 @@ export class BufferController {
         ? null
         : (patch.noticeOwner ?? this.outputWindowForActive(patch.active ?? this.state.active))
       : this.state.noticeOwner;
-    this.state = {
+    const next: BufferSnapshot = {
       ...this.state,
       ...(leavesPromptImages
         ? { promptImage: null, ...(this.state.mode === "IMAGE" ? { mode: "NORMAL" } : {}) }
@@ -1007,8 +1067,18 @@ export class BufferController {
       layout: this.splitWindows.layout,
       splits: this.splitSnapshot(),
       boardMarks: this.boardMarks.get(`${this.splitWindows.focused}:main`) ?? null,
+      rightWidth: this.positions.rightWidth(),
       version: this.state.version + 1,
     };
+    const overlayOpened =
+      (previous.command === null && next.command !== null) ||
+      (previous.confirmation === null && next.confirmation !== null) ||
+      (previous.modal === null && next.modal !== null) ||
+      (previous.imageModal === null && next.imageModal !== null) ||
+      (previous.commandShell === null && next.commandShell !== null);
+    if (previous.resize !== null && (overlayOpened || next.active !== previous.active))
+      next.resize = null;
+    this.state = next;
     this.syncSplitRuntime(previous, this.state);
     const after = this.state.commandFocused ? "command" : this.state.active;
     if (!previous.number && this.state.number)
@@ -1253,7 +1323,9 @@ export class BufferController {
     for (const entry of defaultKeymap) {
       if (
         entry.keys === "<Esc>" &&
-        (entry.context === "image-modal" || entry.context === "prompt-images") &&
+        (entry.context === "image-modal" ||
+          entry.context === "prompt-images" ||
+          entry.context === "window-resize") &&
         !this.contextAction(entry.context, entry.keys)
       )
         this.bindings.push(entry);
@@ -1631,6 +1703,7 @@ export class BufferController {
       },
       false,
     );
+    if (prompt) this.promptUpdates.get(id)?.(prompt.draft);
     this.focusDom(active);
     const pending = this.restoration;
     if (pending && pending.splitId === id) this.restoreWindow(pending.jump.window, id, true);
@@ -1664,6 +1737,7 @@ export class BufferController {
       if (forcedSide) this.focus(forcedSide);
       return true;
     }
+    this.leaveResize();
     if (this.state.prompt && this.promptOrigin === "right")
       this.closeSplitPrompt(this.splitWindows.focused);
     this.persistCurrentSplit();
@@ -1701,6 +1775,7 @@ export class BufferController {
       .ids()
       .filter((id) => id !== keep && this.splitWindows.isPending(id));
     if (!pending.length) return;
+    this.leaveResize();
     const focused = this.splitWindows.focused;
     let closedFocused = false;
     for (const id of pending) {
@@ -1858,6 +1933,7 @@ export class BufferController {
     inherit: "conversation" | "terminal" | "none" | "existing",
     entry?: string,
   ): Promise<void> {
+    this.leaveResize();
     this.closePendingSplits();
     this.pendingScreen = null;
     this.deferRestore = false;
@@ -1933,6 +2009,7 @@ export class BufferController {
   closeSplitWindow(): boolean {
     const ids = this.splitWindows.ids();
     if (ids.length <= 1) return false;
+    this.leaveResize();
     const target = this.splitWindows.focused;
     this.persistCurrentSplit();
     this.closeSplitPrompt(target, false);
@@ -1970,6 +2047,130 @@ export class BufferController {
   }
   private neighborSplit(direction: LayoutDirection): string | null {
     return this.splitWindows.neighbor(this.splitWindows.focused, direction);
+  }
+  setRowMetrics(row: number | null, tree: number): void {
+    this.rowMetrics = row === null ? null : { row, tree };
+  }
+  registerLayoutResize(apply: (change: () => void, kind: LayoutChangeKind) => void): () => void {
+    this.layoutResize = apply;
+    return () => {
+      if (this.layoutResize === apply) this.layoutResize = null;
+    };
+  }
+  setRightWidth(width: number): void {
+    this.positions.setRightWidth(width);
+    this.update({});
+  }
+  leaveResize(): void {
+    if (this.state.resize === null) return;
+    this.update({ resize: null, prefix: "", number: "", prefixChoices: [] }, false);
+  }
+  private withHeldLayout(change: () => void, kind: LayoutChangeKind = "resize"): void {
+    if (this.layoutResize) this.layoutResize(change, kind);
+    else change();
+  }
+  private restoreFocusAfterLayout(): void {
+    if (!this.keyDelivery) return;
+    if (this.state.active === "prompt") {
+      if (this.state.promptImage !== null) this.activePromptCallback(this.promptImagesFocuses)?.();
+      else this.activePromptCallback(this.promptFocuses)?.(this.state.mode === "INSERT");
+      return;
+    }
+    this.window(this.state.active)?.focus();
+  }
+  private isSettingsScreen(): boolean {
+    const view = this.window("main")?.view;
+    if (view === "settings" || view === "keymap") return true;
+    return parseRoute(this.options.url ?? "/").kind === "settings";
+  }
+  private enterResize(): void {
+    if (this.focusOverlay() !== null || this.state.confirmation) return;
+    const active = this.state.active;
+    if (active === "prompt") return;
+    if (active === "tree" || active === NOTIFICATIONS_SIDE) {
+      this.notify("分割ウィンドウか右のウィンドウにフォーカスがあるときに使えます", "error");
+      return;
+    }
+    if (active === "main" && this.isSettingsScreen()) {
+      this.notify("設定の画面では大きさを変えられません", "error");
+      return;
+    }
+    if (this.state.mode !== "NORMAL") return;
+    if (active === "right") {
+      if (!this.rightShown()) return;
+      this.update({ resize: "right", prefix: "", number: "", prefixChoices: [] });
+      return;
+    }
+    if (active !== "main" && active !== SIDE_FILE) return;
+    if (this.splitWindows.ids().length < 2) {
+      this.notify("分割ウィンドウが 1 つなので、大きさを変えられません", "error");
+      return;
+    }
+    this.update({ resize: "split", prefix: "", number: "", prefixChoices: [] });
+  }
+  private resizeWindow(kind: ResizeKind): void {
+    const target = this.state.resize;
+    if (target === null) return;
+    if (target === "right") {
+      const direction = kind === "widen" ? 1 : kind === "narrow" ? -1 : 0;
+      if (direction === 0 || !this.rowMetrics) return;
+      const next = stepRightWidth(
+        this.positions.rightWidth(),
+        direction,
+        this.rowMetrics.row,
+        this.rowMetrics.tree,
+        this.sideWindowShown(),
+      );
+      if (next === null) return;
+      this.withHeldLayout(() => {
+        this.positions.setRightWidth(next);
+        this.update({});
+      });
+      return;
+    }
+    this.withHeldLayout(() => {
+      if (!this.splitWindows.resize(kind)) return;
+      this.shellVersion++;
+      this.persistSplits();
+      this.update({}, false);
+    });
+  }
+  private moveSplitWindow(edge: MoveEdge): void {
+    const active = this.state.active;
+    if (this.focusOverlay() !== null || this.state.confirmation) return;
+    if (active === "tree" || active === NOTIFICATIONS_SIDE || active === "right") return;
+    if (active === "prompt" && this.promptOpenedFrom() === "right") return;
+    if (active !== "main" && active !== SIDE_FILE && active !== "prompt") return;
+    if (active === "main" && this.isSettingsScreen()) return;
+    if (active === "prompt" && this.state.mode !== "NORMAL" && this.state.mode !== "IMAGE") return;
+    if (this.splitWindows.ids().length < 2) return;
+    let moved = false;
+    this.withHeldLayout(() => {
+      if (!this.splitWindows.move(edge)) return;
+      moved = true;
+      this.shellVersion++;
+      this.persistSplits();
+      this.update({ resize: null, prefix: "", number: "", prefixChoices: [] }, false);
+    }, "move");
+    if (moved) this.restoreFocusAfterLayout();
+  }
+  resizeKey(token: string): void {
+    if (this.state.resize === null) return;
+    if (token === "<Esc>") {
+      this.leaveResize();
+      return;
+    }
+    const entries = this.bindings.filter(
+      (entry) =>
+        entry.context === "window-resize" &&
+        entry.to !== null &&
+        "action" in entry.to &&
+        this.canRun(entry.to.action, "", false),
+    );
+    const exact = entries.find((entry) => entry.keys === token);
+    if (exact?.to && "action" in exact.to) {
+      void this.run(exact.to.action);
+    }
   }
   private enterPromptImages(): void {
     const images = this.state.prompt?.pastedImages ?? [];
@@ -2505,6 +2706,14 @@ export class BufferController {
       return;
     }
     if (event.isComposing || event.defaultPrevented) return;
+    if (this.state.resize !== null) {
+      if (event.metaKey) return;
+      const token = this.bindingKey(event);
+      if (!token) return;
+      consume();
+      this.resizeKey(token);
+      return;
+    }
     const token = this.bindingKey(event);
     if (!token) return;
     const { prefix, number } = this.state;
@@ -3479,6 +3688,7 @@ export class BufferController {
     if (prompt.closeWithRight) this.closePrompt();
   }
   closeRight(): void {
+    this.leaveResize();
     this.cancelWindowRestoration("right");
     this.rightClosed = true;
     this.right.close();
@@ -3539,6 +3749,7 @@ export class BufferController {
     this.writeScreen({ right: this.right.state() });
     const changed = this.rightDisplay() !== before;
     if (!this.right.current) {
+      this.leaveResize();
       this.rightClosed = true;
       this.closePromptOnRightClose();
       if (changed) this.closeRightRow(false);
@@ -3638,6 +3849,7 @@ export class BufferController {
     }
     const splitId = this.splitWindows.focused;
     const split = this.splitWindows.current();
+    this.leaveResize();
     this.closePendingSplits(splitId);
     if (this.splitWindows.isPending(splitId)) this.splitWindows.markPending(splitId);
     this.beginNavigation();
@@ -3731,6 +3943,7 @@ export class BufferController {
   }
   replaceViewUrl(url: string): void {
     if (this.options.url === url) return;
+    this.leaveResize();
     this.options.url = url;
     if (this.pendingScreen === null) {
       this.splitWindows.setUrl(this.splitWindows.focused, url, this.options.entry);
@@ -3743,6 +3956,7 @@ export class BufferController {
       this.replaceViewUrl(url);
       return;
     }
+    this.leaveResize();
     this.splitWindows.setUrl(splitId, url);
     this.persistSplits();
     this.shellVersion++;

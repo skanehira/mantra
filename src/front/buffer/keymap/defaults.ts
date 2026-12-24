@@ -18,6 +18,7 @@ const normal: [string, string][] = [
   ["<C-h>", "view.prev"],
   ["<C-l>", "view.next"],
   ["<C-o>", "jump.back"],
+  ["<C-r>", "win.resize"],
   ["<Leader>q", "stock.question"],
   ["<Leader>c", "stock.instruct"],
   ["<Leader>q", "files.diff-question"],
@@ -79,6 +80,18 @@ const windows: [string, string][] = [
   ["<C-w>c", "win.close"],
   ["<C-w>q", "win.close"],
   ["<C-w>o", "win.only"],
+  ["<C-w>H", "win.move.left"],
+  ["<C-w>L", "win.move.right"],
+  ["<C-w>K", "win.move.up"],
+  ["<C-w>J", "win.move.down"],
+];
+const resize: [string, string][] = [
+  ["h", "win.resize.narrow"],
+  ["l", "win.resize.widen"],
+  ["k", "win.resize.shorter"],
+  ["j", "win.resize.taller"],
+  ["<Esc>", "win.resize.leave"],
+  ["<CR>", "win.resize.leave"],
 ];
 const promptImages: [string, string][] = [
   ["h", "prompt.image.prev"],
@@ -108,6 +121,11 @@ export const defaultKeymap: KeymapEntry[] = [
   ...promptImages.map(([keys, action]): KeymapEntry => ({
     keys,
     context: "prompt-images",
+    to: { action },
+  })),
+  ...resize.map(([keys, action]): KeymapEntry => ({
+    keys,
+    context: "window-resize",
     to: { action },
   })),
   { keys: "<C-w>i", context: "prompt", to: { action: "prompt.image.focus" } },

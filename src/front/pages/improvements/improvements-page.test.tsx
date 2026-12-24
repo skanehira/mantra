@@ -8,6 +8,7 @@ import type {
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
 import { BufferController } from "../../buffer/controller";
+import { layoutRects } from "../../buffer/window-layout";
 import { runShellRead } from "../../buffer/shell-read.test-support";
 import { Layout } from "../../buffer/Layout";
 import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
@@ -751,5 +752,54 @@ it("背景の分割ウィンドウの改善案にはカーソルの輪郭を出�
     after: true,
     split: "w2",
     active: "main",
+  });
+});
+
+it("リサイズモードのあいだは、Ctrl+r のあと j / k で高さを変え、/ や x では画面の操作をせず、Enter と Esc で終わる", async () => {
+  const { controller, host, press } = await mount();
+  await act(async () => {
+    await controller.openInNewSplit("vertical", "/other", "none");
+  });
+  await act(async () => {
+    host().focus();
+  });
+  const id = controller.snapshot().splitId;
+  const height = () => {
+    const rect = layoutRects(controller.snapshot().layout).get(id)!;
+    return rect.bottom - rect.top;
+  };
+  await press("r", { ctrlKey: true });
+  const entered = controller.snapshot().resize;
+  await press("j");
+  const taller = height();
+  await press("k");
+  const shorter = height();
+  await press("/");
+  const search = screen.queryByRole("textbox", { name: "差分とコメントを検索" });
+  await press("x");
+  const prompt = controller.snapshot().prompt;
+  const stillResizing = controller.snapshot().resize;
+  await press("Enter");
+  const afterEnter = controller.snapshot().resize;
+  await press("r", { ctrlKey: true });
+  await press("Escape");
+  expect({
+    entered,
+    taller,
+    shorter,
+    search,
+    prompt,
+    stillResizing,
+    afterEnter,
+    afterEsc: controller.snapshot().resize,
+  }).toEqual({
+    entered: "split",
+    taller: 0.55,
+    shorter: 0.5,
+    search: null,
+    prompt: null,
+    stillResizing: "split",
+    afterEnter: null,
+    afterEsc: null,
   });
 });

@@ -38,6 +38,24 @@ describe("ステータス行の並び", () => {
     expect(screen.getByRole("status").textContent).toBe("NORMAL");
   });
 
+  it("（US-100）リサイズモードのあいだはモードの札が RESIZE (地は accent) になり、終わると前のモードに戻る", () => {
+    const controller = new BufferController();
+    render(<Layout controller={controller} main={<div>一覧</div>} />);
+    const badge = () => screen.getByRole("status").firstElementChild!;
+    const shown = () => ({
+      text: badge().textContent,
+      accent: badge().classList.contains("bg-accent"),
+    });
+    expect(shown()).toEqual({ text: "NORMAL", accent: false });
+    act(() => controller.update({ resize: "split" }));
+    const resizing = shown();
+    act(() => controller.update({ resize: null }));
+    expect({ resizing, after: shown() }).toEqual({
+      resizing: { text: "RESIZE", accent: true },
+      after: { text: "NORMAL", accent: false },
+    });
+  });
+
   it("（US-083）ほかの分割ウィンドウを操作しているときは、そのボードのマークを出さない", async () => {
     const controller = new BufferController();
     controller.setBoardMarks("w1", { count: 2, targetLabel: "ペンディング" });

@@ -11,7 +11,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 **流れ**:
 
-1. 開発者が画面を開くと、左にツリー、中央に主の領域、下にステータス行が出る。主の領域は上下・左右に分割したウィンドウに分けられる。右のウィンドウは必要なときだけ出る。右のウィンドウの幅は、主の領域との境目をマウスでドラッグして変える。左のツリーは Space m で閉じ、もう一度押すと開く
+1. 開発者が画面を開くと、左にツリー、中央に主の領域、下にステータス行が出る。主の領域は上下・左右に分割したウィンドウに分けられる。右のウィンドウは必要なときだけ出る。右のウィンドウの幅は、境目のドラッグか Ctrl+r のリサイズモード (h / l) で変える。左のツリーは Space m で閉じ、もう一度押すと開く
 2. 会話やファイルでは文字・行・矩形を選んで引用する。会話や Markdown ファイルでは Web リンクも開ける。ターミナルの Normal モードでは文字か行を選んで引用にする
 3. 一覧とプロジェクトのボードでは h / j / k / l でカードを選び、Enter で開く。同じカラムのカードは m でマークして移動先のカラムへまとめて移せる。左のツリーでは上下で項目を移り、左右で見出しを開閉する
 4. 設定では左右で全体とプロジェクトのタブを切り替え、Tab や j / k で項目を選ぶ。Enter で編集を始めるか、選択肢を開く。数の値は Ctrl+a / Ctrl+x でも増減できる
@@ -44,6 +44,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | 画面を切り替えるあいだのキー | デシジョンテーブル | 状態機械: 押したキーの扱いは、切り替えのあいだか (渡している途中を含む)・溜めたキーがあるか・フォーカスの場所の 3 つの条件の組で決まり、1 つ目の表に組をすべて書いた。溜めたキーは、渡し終えるか、捨てるか、画面の移動で引き継ぐかのどれかになり、引き継いでも、渡したキーの操作を待っても、1 秒ごとに必ず終わる。溜めたキーに起きる出来事は 2 つ目の表に 1 行ずつ書き、結果は出来事だけで決まる |
 | 画面ごとの右のウィンドウと操作中のウィンドウの記憶 | デシジョンテーブル | 状態機械: 記憶は画面ごとに持つ値で、画面を開くたびに記憶の状態に置き換わる。結果は画面の記憶があるかと、記憶の操作中のウィンドウがその画面にあるかで決まる |
 | 分割ウィンドウの並びと移動 | なし | 状態機械: 分割の木の形の数だけ状態があり、状態 × 出来事の表に書き切れない。`features/window-manager.md`「部品と設計手法」が正本 |
+| 右のウィンドウの幅をキーで変える操作 | なし | 状態機械: 幅はタブごとに 1 つの数値で、押したキーと段の幅・上限・下限から新しい幅が決まる。デシジョンテーブル: 条件は押したキーと上限か下限に達しているかの組み合わせで、行が 4 つに収まり、「右のウィンドウの幅」の操作の表と箇条書きで足りる |
 | Markdown の行と段落の表示 | なし | 状態機械: 開閉は `features/markdown-fold.md`「状態機械: 節の開閉」が持つ |
 | Web リンクを開くキー | なし | デシジョンテーブル: キーは「キーの割り当て」で照合し、開くかどうかは `features/files.md`「Web リンクを開く」で決める |
 | あなたの発言の帯の中のコードの囲みの地 | なし | 状態機械: 地の色は行の種類と帯の持ち主で描くたびに決まる。デシジョンテーブル: 条件はあなたの帯の中のコードの囲みの行 (コードの行と囲みの記号の行) か、カーソルの行かの 2 つで、カーソルの行が先に決まる |
@@ -530,8 +531,8 @@ type BufferProps = {
 | 主のウィンドウ (表の形の画面) | 中央、残りの幅。中身は 64rem まで | ヘルプ、利用量、会話を検索 (`features/conversation-lifecycle.md`「会話の検索」)、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 14px / 26px |
 | 主のウィンドウ (会話と文書) | 中央、残りの幅いっぱい | 会話、ファイル | バッファ | 15px / 24px |
 | 主のウィンドウ (会話の横のファイル) | 会話の分割ウィンドウの主のウィンドウを左右に分けた右側。既定は半分で、境目のドラッグで変えられる (`features/files.md`「会話の横に開く」) | gf などで会話の画面から開いたファイル | バッファ | 15px / 24px |
-| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
-| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | 直近、ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
+| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグかリサイズモードのキーで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
+| 右のウィンドウ | 右、既定は 23rem で、境目のドラッグかリサイズモードのキーで変えられる (「右のウィンドウの幅」)。必要なときだけ出す | 直近、ストック、スレッドの一覧、サブエージェントの一覧、コマンドの一覧、タイムライン、タスクの詳細、ファイルツリー、worktree、復元するバックアップの一覧、メッセージ (`:messages`) | 部品 | 13px / 22px |
 | 右のウィンドウ (スレッド、サブエージェント、コマンド) | 右のウィンドウと同じ | スレッドの本文、サブエージェントの表示、コマンドの表示 | バッファ | 13px / 22px |
 | 入力欄 | 操作中の分割ウィンドウの下。右のウィンドウから開いたときは右のウィンドウの下。開いたときだけ出す (`i`、入力欄を開くメニューの行) | 指示、質問 | 編集できるバッファ | 15px / 24px |
 
@@ -678,7 +679,7 @@ type BufferProps = {
 
 #### 右のウィンドウの幅
 
-右のウィンドウの幅は、主の領域との境目をマウスでドラッグして変える。既定は 23rem で、変えた幅はタブごとに 1 つだけ覚え、どの表示にも使う。
+右のウィンドウの幅は、主の領域との境目をマウスでドラッグして変える。右のウィンドウにフォーカスがあるときは、`Ctrl+r` のリサイズモードで `l` / `h` を押しても変えられる (`features/window-manager.md`「リサイズモード」)。既定は 23rem で、変えた幅はタブごとに 1 つだけ覚え、どの表示にも使う。
 
 | 操作 | 画面に起きること |
 | --- | --- |
@@ -686,7 +687,12 @@ type BufferProps = {
 | 境目を主ボタンで押してドラッグする | 右のウィンドウの右端は動かず、左端がマウスについて動く。幅は下限と上限のあいだで止まる。ドラッグのあいだは、境目の線を accent のまま保ち、文字を選ばない |
 | ボタンを離す | そのときの幅を覚える。押した位置から動かさずに離したときは、覚えた幅を変えない |
 | 境目をダブルクリックする | 幅を既定の 23rem に戻して覚える |
+| リサイズモードで `l` を押す | 幅を 5% 広げて覚える。上限に達しているときは変わらない |
+| リサイズモードで `h` を押す | 幅を 5% 狭めて覚える。下限に達しているときは変わらない |
 
+- キーで変える幅の 5% は、ツリー・主の領域・右のウィンドウを並べた段の幅から、ツリーの幅を引いた幅に対する割合とする。ツリーを閉じているあいだは、ツリーの幅を 0 とする
+- キーで変える幅は、覚えた幅ではなく、今出ている幅 (出す幅) を基準にする。ドラッグと同じである。覚えた幅が 38rem で、画面が狭くて出ている幅が 33rem のときは、33rem から 5% を引いた幅にする
+- キーで変えて幅が変わったときは、ドラッグのときと同じく、変えた後の出す幅を覚える。上限か下限に達して幅が変わらないときは、覚えた幅も変えない。段の幅をまだ測れていないときは、キーで変えても幅は変わらない
 - 境目の線は、右のウィンドウの左の 1px の線 (line) である。つかめる範囲は、線を中心に幅 8px とする
 - 境目はどのウィンドウにも属さず、フォーカスを取らない。境目を押してもドラッグしても、操作中のウィンドウは変わらず、キーはそのウィンドウに届き続ける
 - 境目の操作は、利用者のキーやクリックとして数えない。準備が済んでから行うフォーカスの移動と位置合わせ (閉じた後に主へ戻すフォーカスなど) は、境目を操作しても取り消さない
@@ -774,6 +780,7 @@ type BufferProps = {
 | 入力欄でのウィンドウ移動 | 1 打以上 | Normal でだけ使う。Esc と Enter を含む列は指定できない |
 | 入力欄の送信、すぐ送る、前後の項目、補完、日本語入力 | 1 打 | 文字を入力中に、次の打鍵を待って入力を止めない。入力欄と補完ではモードを戻す Esc を指定できない。入力欄の Enter は「送る」だけに指定できる |
 | 添付画像、画像表示 | 1 打以上 | Command を含む指定は受け付けない。Esc は単独で閉じる操作か画像の段を離れる操作にだけ指定できる。解除しても Esc で抜けられる |
+| ウィンドウのリサイズ | 1 打 | Command を含む指定は受け付けない。Esc は「リサイズモードを終わる」にだけ指定できる。解除しても Esc で抜けられる |
 | ターミナル入力 | 1 打以上 | Command を含む指定と Esc は受け付けない。Ctrl+[ を含めて端末へ渡すためである |
 
 #### 割り当てを変えた後の操作
@@ -807,8 +814,8 @@ type KeymapEntry = {
   keys: string; // Vim の記法 (例: "<Space>q", "<C-w>h", "dd")
   // prompt-images は入力欄の画像の段、prompt-completion は入力欄の補完のウィンドウ
   // prompt-ime は入力欄の Insert の日本語入力 (features/prompt-ime.md)
-  // image-modal は画像のモーダル
-  context: "normal" | "visual" | "prompt" | "prompt-images" | "prompt-completion" | "prompt-ime" | "image-modal" | "terminal";
+  // image-modal は画像のモーダル、window-resize はウィンドウのリサイズ
+  context: "normal" | "visual" | "prompt" | "prompt-images" | "prompt-completion" | "prompt-ime" | "image-modal" | "terminal" | "window-resize";
   to: { action: string } | { keys: string } | null; // 動作、Vim のキー列、割り当てを外す
 };
 // 設定の keymap の値は { version: 1, leader?: string, entries: KeymapEntry[] }。leader の省略時は "<Space>"
@@ -865,6 +872,11 @@ type KeymapEntry = {
 | `Ctrl+w h` / `Ctrl+w l` (`Ctrl+w Ctrl+h` / `Ctrl+w Ctrl+l`) | `win.left` / `win.right` | 左 / 右の分割ウィンドウかウィンドウへ | Normal、入力欄 (Normal)、入力欄の画像の段 | `buffer-ui` |
 | `Ctrl+w j` / `Ctrl+w k` | `win.down` / `win.up` | 下の分割ウィンドウか入力欄へ / 上の分割ウィンドウか主のウィンドウへ。上下の隣の分割ウィンドウが無いときは、入力欄の本文では `win.down` で画像の段へ、画像の段では `win.up` で本文へ。移り先は `features/window-manager.md`「分割ウィンドウの間の移動」に従う | Normal、入力欄 (Normal)、入力欄の画像の段 | `buffer-ui` |
 | `Ctrl+w c` / `Ctrl+w q` | `win.close` | 操作中のウィンドウを閉じる。閉じ方は `features/window-manager.md`「閉じる」 | Normal、入力欄 (Normal)、入力欄の画像の段 | `window-manager` |
+| `Ctrl+w H` / `Ctrl+w L` | `win.move.left` / `win.move.right` | 操作中の分割ウィンドウを画面の左端 / 右端へ移す。画面いっぱいの高さになる | Normal、入力欄 (Normal)、入力欄の画像の段 | `window-manager` |
+| `Ctrl+w K` / `Ctrl+w J` | `win.move.up` / `win.move.down` | 操作中の分割ウィンドウを画面の上端 / 下端へ移す。画面いっぱいの幅になる | Normal、入力欄 (Normal)、入力欄の画像の段 | `window-manager` |
+| `Ctrl+r` | `win.resize` | リサイズモードに入る。対象はフォーカス中の分割ウィンドウか右のウィンドウ | Normal (分割ウィンドウ、右のウィンドウ) | `window-manager` |
+| `h` / `l` / `k` / `j` | `win.resize.narrow` / `win.resize.widen` / `win.resize.shorter` / `win.resize.taller` | フォーカス中のウィンドウの幅を狭める / 広げる、高さを狭める / 広げる | ウィンドウのリサイズ | `window-manager` |
+| `Esc` / `Enter` | `win.resize.leave` | リサイズモードを終わる | ウィンドウのリサイズ | `window-manager` |
 | `Ctrl+w i` | `prompt.image.focus` | 添付した画像の段へ移る。画像が無ければ何もしない | 入力欄 (Normal) | `buffer-ui` |
 | `h` / `l` | `prompt.image.prev` / `prompt.image.next` | 左 / 右の画像を選ぶ | 入力欄の画像の段 | `conversation` |
 | `d` | `prompt.image.delete` | 選んだ画像を外す | 入力欄の画像の段 | `conversation` |
@@ -924,6 +936,7 @@ type KeymapEntry = {
 | `Ctrl+]` | `terminal.normal` | Normal モードへ戻る。`:tmap` で割り当てを変えられる (BR-061) | ターミナルの入力中 | `worktree-terminal` |
 
 - 表の「処理を持つ機能」の名前は、`features/<名前>.md` の機能設計書を指す
+- `Ctrl+w H` / `Ctrl+w J` / `Ctrl+w K` / `Ctrl+w L` は、Shift を押した大文字のキーである。Vim のウィンドウの移動と同じキーである
 - バッファのウィンドウでは、`h j k l`、`w b e`、`0 ^ $`、`gg G`、`{ }`、`Ctrl+d Ctrl+u`、`/ ? n N *`、`f t ; ,`、`v V Ctrl+v`、テキストオブジェクト、`y` は Vim のままにする
 - 部品のウィンドウでは、これらのキーを「部品のウィンドウの操作」の表のとおりに読み替える
 - 確認の `y` と `n` は割り当ての対象にしない。確認は 1 回の答えで、操作のキーではないためである
@@ -1036,7 +1049,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | 節 | 動作の名前 |
 | --- | --- |
 | 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open`、`switcher.open` |
-| ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`right.close`、`workspace.select`、`tree.toggle` |
+| ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`win.resize`、`win.resize.narrow`、`win.resize.widen`、`win.resize.shorter`、`win.resize.taller`、`win.resize.leave`、`win.move.left`、`win.move.right`、`win.move.up`、`win.move.down`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
 | 状況を思い出す | `recap.recent` |
@@ -1485,12 +1498,12 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 
 ステータス行は、画面のいちばん下に高さ 28px で置く。並べるものと値の書式は `features/status-line.md`「ステータス行の並び」「出す要素と書式」が正本で、本節は見た目の土台を持つ。
 
-- モードの札には、NORMAL、INSERT、REPLACE、VISUAL、VISUAL LINE、VISUAL BLOCK、COMMAND、TERMINAL、IMAGE (入力欄の画像の段) のどれかを出す
+- モードの札には、NORMAL、INSERT、REPLACE、VISUAL、VISUAL LINE、VISUAL BLOCK、COMMAND、TERMINAL、IMAGE (入力欄の画像の段)、RESIZE のどれかを出す
 - 入力欄の日本語入力の状態 (オフ・オン・ASCII モード) は、モードの札に付けず、カーソルの右上に 1 秒ほど出る札で知らせる (`features/prompt-ime.md`「入力モードの札」)
 - 部品のウィンドウでは、モードの札に NORMAL、VISUAL LINE (行単位の選択)、INSERT (値の欄の文字の欄を書いているとき)、COMMAND (コマンド行と検索の欄) だけを出す
 - 設定と左のツリーでは、通常は NORMAL、文字や数の編集と絞り込みの文字の入力中は INSERT、コマンド行では COMMAND とする。登録のパス欄も INSERT とする。ここでの INSERT はブラウザで文字を入力できる印である
 - ターミナルの画面では、モードの札に TERMINAL (入力中)、NORMAL、VISUAL (文字単位の選択)、VISUAL LINE (行単位の選択)、COMMAND (コマンド行と検索の欄) だけを出す
-- モードの札は等幅 12px 太字、角 4px、字は ground にし、左右 8px の余白を取る。高さは 16px とする。地は NORMAL が muted、INSERT と REPLACE が done、VISUAL と IMAGE が accent、COMMAND が ink、TERMINAL が doing である
+- モードの札は等幅 12px 太字、角 4px、字は ground にし、左右 8px の余白を取る。高さは 16px とする。地は NORMAL が muted、INSERT と REPLACE が done、VISUAL と IMAGE と RESIZE が accent、COMMAND が ink、TERMINAL が doing である
 - 文字は 12px とし、はみ出した分は切る
 - ステータス行には、キーのヒント、操作中のウィンドウの名前、各機能の件数や状況、「:h ヘルプ」を出さない。例外として、一覧とプロジェクトのボードでカードをマークしているあいだは、マークの件数と移動先のカラムを出す (`features/status-line.md`「ステータス行の並び」)。ワークスペース名は `features/status-line.md`「ステータス行の並び」に、AI の作業中の表示は `features/work-monitor.md`「作業中の会話の表示」に従う。キーは `:h` のヘルプ (`features/operations.md`「ヘルプの画面」) とプレフィックスの候補で調べる。入力欄の下の段 (「入力欄」) の案内は、ステータス行とは別に出す
 
@@ -1708,6 +1721,11 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 画面の記憶の復元と、操作中のウィンドウを画面ごとに戻すことの単体テスト | テスト | `src/front/buffer/navigation.test.ts`、`src/front/lib/browser.test.ts`、`src/front/buffer/interaction.test.tsx` | 足す |
 | スレッドを開いたまま一覧へ移り、`-` で戻ると、スレッドが開いたまま右のウィンドウが操作中になる E2E | テスト | `e2e/right-window-return.spec.ts` | 作る |
 | 右のウィンドウの幅の下限・上限・既定の値と、覚えた幅・ツリー・主・右を並べた段の幅・ツリーの幅から出す幅を求める計算 | UI (土台) | `src/front/buffer/right-width.ts` | 作る |
+| 右のウィンドウの幅をキーで変える計算 (段の幅からツリーの幅を引いた幅の 5% ずつ、下限と上限で止める) | UI (土台) | `src/front/buffer/right-width.ts` | 足す |
+| 右のウィンドウの幅をキーで変える計算の property テスト | テスト | `src/front/buffer/right-width.prop.test.ts` | 足す |
+| `window-resize` の文脈、`win.resize` / `win.resize.*` / `win.move.*` の既定のキー、ヘルプの行、設定の文脈名 | UI (土台) | `src/shared/settings/keymap-schema.ts`、`src/front/components/settings/keymap-fields.ts`、`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
+| ステータス行の RESIZE の札 (地は accent) | UI | `src/front/buffer/StatusLine.tsx` | 足す |
+| リサイズモードと右のウィンドウの幅の単体テスト | テスト | `src/front/buffer/interaction.test.tsx`、`src/front/buffer/StatusLine.test.tsx`、`src/front/buffer/keymap/keymap.test.ts`、`src/front/components/settings/KeymapSettings.test.tsx`、`src/front/components/settings/keymap-fields.test.ts`、`src/front/pages/help.test.tsx` | 足す |
 | 操作中の分割ウィンドウで会話の横のファイルを出しているあいだ、右のウィンドウの上限で主の領域に 40rem を残すこと | UI (土台) | `src/front/buffer/right-width.ts` | 足す |
 | 会話の横のファイルをウィンドウの並びに入れること (`Ctrl+w h` / `Ctrl+w l` の順、`Ctrl+w k` の戻り先)、`win.only` の動作と既定のキー `Ctrl+w o`、ヘルプの行 | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 会話ごとの横のファイルと境目の比を覚える | UI (土台) | `src/front/buffer/position-store.ts` | 足す |
@@ -1749,7 +1767,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 ## エッジケースの決定
 
 1. **空・最小データ**: 設定と左のツリーは「設定と左のツリーのキー」で参照する各画面の空の表示に従う。行を持つ画面が空なら、各機能が `note` の行で知らせる。カーソルを置ける行がないバッファでは 1 行目にカーソルを保ち、Enter などの行の動作は何もしない
-2. **上限・境界値**: 1 万行のバッファに追記を続けても、状態を作り直さない作りで応答を保つ。部品のウィンドウは、1 万行でも見えている範囲と前後 100 行だけを描く。数の欄は `min` と `max` の外へ `Ctrl+a` / `Ctrl+x` で出ず、書いた値が外なら保存しない。`replaceAll` で比べるのは、変わった行が 1,000 行までとし、超えたら前後の共通の行を除いた 1 つの範囲を替える (「追記と行の書き換え」)。番号 + Enter の番号は、そのウィンドウのメニューの行の数までとする。入力欄は 10rem を超えたら欄の中でスクロールする。補完のウィンドウは先頭 100 件までを並べ、10 行を超えたらウィンドウの中でスクロールする。補完のウィンドウの上下は、候補の行 10 行と下の段の高さで決める (「補完のウィンドウ」の「出す場所」)。右のウィンドウの幅は 16rem から、主の領域に 30rem を残す幅までとする (「右のウィンドウの幅」)。位置の記憶は新しい方から 200 件、画面の記憶は新しい方から 50 件 (右のウィンドウの積んだ表示は 1 つの記憶の中で 20 件)、ジャンプの履歴は 50 件、コマンドの履歴は 50 件とする。画面を切り替えるあいだに溜めたキーは、画面の移動を始めてから 1 秒で渡せなければ捨てる。渡したキーの操作が 1 秒で終わらなければ、残りのキーを捨てる (「画面を切り替えるあいだのキー」)。ツリーの全文の幅と折り返しは左右で分ける (「ツリーの行の省略」)。画像のモーダルの説明文は、地の高さの 3 割を超えるときは、その高さまでで縦にスクロールして読む (「画像のモーダル」)。マウスのホイールとトラックパッドのほか、j / k でも動かせる。ウィンドウの大きさが変わると、説明文は折り返し直し、画像は収まる範囲に合わせて縮め直す。説明文がスクロールできるかと、その案内を出すかも、そのときの幅と地の高さで決め直す
+2. **上限・境界値**: 1 万行のバッファに追記を続けても、状態を作り直さない作りで応答を保つ。部品のウィンドウは、1 万行でも見えている範囲と前後 100 行だけを描く。数の欄は `min` と `max` の外へ `Ctrl+a` / `Ctrl+x` で出ず、書いた値が外なら保存しない。`replaceAll` で比べるのは、変わった行が 1,000 行までとし、超えたら前後の共通の行を除いた 1 つの範囲を替える (「追記と行の書き換え」)。番号 + Enter の番号は、そのウィンドウのメニューの行の数までとする。入力欄は 10rem を超えたら欄の中でスクロールする。補完のウィンドウは先頭 100 件までを並べ、10 行を超えたらウィンドウの中でスクロールする。補完のウィンドウの上下は、候補の行 10 行と下の段の高さで決める (「補完のウィンドウ」の「出す場所」)。右のウィンドウの幅は 16rem から、主の領域に 30rem を残す幅までとする (「右のウィンドウの幅」)。キーで変えるときも、段の幅からツリーの幅を引いた幅の 5% ずつ変え、この下限と上限のあいだで止める。位置の記憶は新しい方から 200 件、画面の記憶は新しい方から 50 件 (右のウィンドウの積んだ表示は 1 つの記憶の中で 20 件)、ジャンプの履歴は 50 件、コマンドの履歴は 50 件とする。画面を切り替えるあいだに溜めたキーは、画面の移動を始めてから 1 秒で渡せなければ捨てる。渡したキーの操作が 1 秒で終わらなければ、残りのキーを捨てる (「画面を切り替えるあいだのキー」)。ツリーの全文の幅と折り返しは左右で分ける (「ツリーの行の省略」)。画像のモーダルの説明文は、地の高さの 3 割を超えるときは、その高さまでで縦にスクロールして読む (「画像のモーダル」)。マウスのホイールとトラックパッドのほか、j / k でも動かせる。ウィンドウの大きさが変わると、説明文は折り返し直し、画像は収まる範囲に合わせて縮め直す。説明文がスクロールできるかと、その案内を出すかも、そのときの幅と地の高さで決め直す
 3. **エラー時に利用者へ見えるもの**: 無いコマンドと引数の不足はエラーのメッセージを出す。無い番号と、今の画面で使えない動作はエラーのメッセージを出して何もしない。使えない動作の文は、動作を持つ機能が決める (例: 「締めくくる操作は会話の表示で使えます」)。画面の記憶から戻した表示が読めないとき (スレッドが消えているなど) は、その表示の既存の失敗の表示に従う。補完のウィンドウの候補を読めないときは、メッセージではなく、ウィンドウに開いた機能の案内を出す。動作の処理が例外を投げたら、エラーのメッセージを出し、ウィンドウの ErrorBoundary が描画の失敗を受ける。画像のモーダルでは、画像を読み込めないときも説明文を出す
 4. **並行操作・二重実行**: AI の出力の追記と、利用者のキーの入力が重なっても、追記は dispatch で入るので、回数の入力・ビジュアルモード・検索の入力は保たれる。メニューの行の動作は、終わるまで同じウィンドウの Enter とボタンのクリックを受け付けない。確認を出しているあいだは、ほかのキーを受け付けない。モーダルを開いている間のキー操作は、画像のモーダルは「画像のモーダル」に、会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」に、閉じる前の確認のモーダルは `features/conversation-lifecycle.md`「閉じる前の確認」に従う。画面を切り替えるあいだに押したキーは溜め、移った先のウィンドウの準備が済んだ後に押した順に渡す (「画面を切り替えるあいだのキー」)。値の欄の保存の応答を待つあいだは、その欄の Enter・`Ctrl+a`・`Ctrl+x` を受け付けない。続けて押した `Ctrl+a` / `Ctrl+x` は、最後に押してから 500 ミリ秒後に 1 回だけ保存する。書いている欄の値は、配信で行を読み直しても書き換えない。補完のウィンドウは、候補の読み込みを待つあいだも打てて、読み込みが終わった時点の語で絞る。右のウィンドウの幅をドラッグしているあいだも、キーの入力と追記は同じに受ける。ドラッグのあいだに右のウィンドウが閉じたら、ドラッグを終え、最後に出していた幅を覚える。ドラッグのあいだに Space m でツリーを開け閉めしたら、その時点のツリーの幅で上限を求め直す
 5. **再表示時の整合**: 設定と左のツリーの操作先は「位置の記憶」に従う。画面に戻ると、画面の記憶から右のウィンドウの表示と積んだ表示の順、操作中のウィンドウを戻す (「画面ごとの右のウィンドウと操作中のウィンドウ」)。行を持つ画面に戻ると、覚えたカーソルの位置を `id`、記録と本文の行番号の順に探して置く。行が消えていれば同じ行番号に詰める。開いている画面の行を `replaceAll` で読み直したときは、表示の先頭が文字の変わらない行にあれば、表示の位置を動かさない。キーの割り当てが別の端末で変わったら、配信を受けて読み直し、開いている画面のまま新しいキーで動く。ブラウザの窓の大きさが変わると、覚えた幅から右のウィンドウの出す幅を求め直す。ウィンドウの幅か行の文字が変わると、ツリーとファイルツリーの行が切れているかを測り直す。ツリーを閉じて再読み込みすると、ツリーを閉じたまま出し、覚えた操作中のウィンドウがツリーなら主のウィンドウを操作中にする (「左のツリーの開閉」)。補完のウィンドウを置き直すきっかけは「補完のウィンドウ」の「出す場所」に従う
@@ -1769,6 +1787,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 19. **既存への波及**: 補完のウィンドウの候補を選ぶキーに ↑ / ↓ を足す。コマンド行の補完のウィンドウに候補が並んでいるときは、↑ / ↓ が履歴の呼び戻しではなく候補の選択になる。履歴は、候補が並んでいないとき (ウィンドウを閉じたときと、読み込み中や失敗の案内だけのときを含む) に呼び戻せる。入力欄の補完は既定で ↑ / ↓ と Ctrl+n / Ctrl+p の両方を受けるので、振る舞いを変えない。`src/front/buffer/CommandLine.test.tsx` の `:status` の補完のテストに ↑ / ↓ で候補を移ることを足す。`docs/design/UI_SKETCH.html` の `pc-conv--status-complete`・`pc-conv--status-filter` のコマンド行のキーの動きを合わせる
 20. **既存への波及**: 左のツリーの会話の行に `Ctrl+v` / `Ctrl+x` を足す。固定のキーなので、キーの割り当ての画面の候補と衝突の判定には出さない (Vim の `<C-v>` はバッファの Normal の矩形選択のまま)。左のツリーの検索欄にフォーカスがあるときは、今までどおり欄の貼り付けなどの操作を優先する。ヘルプの「設定と左のツリー」に `Ctrl+v` / `Ctrl+x` の行を足し、`docs/design/UI_SKETCH.html` の `pc-help` を合わせる。`src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts`、`src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` を合わせる
 21. **既存への波及**: 確認・コマンド行・検索の欄・メッセージを、画面の下のメッセージ行から各ウィンドウの下の行に移す。`src/front/buffer/Layout.tsx`、`src/front/shell/MessageLine.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/CommandLine.tsx` を合わせ、`src/front/shell/shell.test.tsx`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/CommandLine.test.tsx`、`src/front/buffer/switching-keys.test.tsx`、`src/front/buffer/window-manager.test.ts`、`e2e/window-split.spec.ts` を合わせる。`docs/design/UI_SKETCH.html` のメッセージ行を、置いたウィンドウの中に移す
+22. **既存への波及**: ウィンドウのリサイズと移動のキーを足す。キーの割り当ての文脈に `window-resize` を足し、`win.resize` / `win.resize.*` / `win.move.*` の既定のキーとヘルプの行を足す。入力欄の Normal の `Ctrl+r` のやり直しと、コマンド行の `Ctrl+r` は変えない。ステータス行に RESIZE の札を足す。右のウィンドウの幅は、キーでも変えられるようにする。設定の画面ではリサイズモードに入らず、`win.resize` と `win.move.*` は動かない。`src/shared/settings/keymap-schema.ts`、`src/front/components/settings/keymap-fields.ts`、`src/front/components/settings/keymap-fields.test.ts`、`src/front/components/settings/KeymapSettings.test.tsx`、`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/keymap.test.ts`、`src/front/buffer/help-lines.ts`、`src/front/pages/help.test.tsx`、`src/front/buffer/StatusLine.tsx`、`src/front/buffer/StatusLine.test.tsx`、`src/front/buffer/right-width.ts`、`src/front/buffer/right-width.prop.test.ts`、`src/front/buffer/interaction.test.tsx`、`docs/design/features/operations.md`、`docs/design/USECASES.md`、`docs/design/UI_SKETCH.html` を合わせる。詳しい振る舞いは `features/window-manager.md`「エッジケースの決定」の 12 に従う
 
 ## テスト方針
 
@@ -1820,6 +1839,10 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 無いコマンドを打つと、エラーのメッセージに名前とヘルプの案内が出る | 単体 |
 | コマンド行で `:status` の引数を打つと、補完のウィンドウが出て、↑ / ↓ と Ctrl+n / Ctrl+p で候補を移り、Tab で値を入れて閉じ、Enter で値を入れてコマンドを実行する。候補が 0 件ならウィンドウを出さない。ウィンドウを閉じた後は、↑ / ↓ でコマンドの履歴を呼び戻す | 単体 |
 | 設定でキーの割り当てを変えると、新しいキーで動作が呼ばれ、外したキーでは呼ばれず、ヘルプの行のキーも変わる | 単体 |
+| ステータス行のモードの札は、リサイズモードのあいだ RESIZE (地は accent) になり、終わると前のモードに戻る | 単体 |
+| `window-resize` の文脈に `h` / `l` / `k` / `j` と `Esc` / `Enter` の既定のキーがあり、`Esc` は `win.resize.leave` にだけ割り当てられ、解除しても `Esc` で抜けられる | 単体 |
+| `Ctrl+w H` / `Ctrl+w J` / `Ctrl+w K` / `Ctrl+w L` の既定のキーが Normal・入力欄 (Normal)・入力欄の画像の段にあり、ヘルプのウィンドウの節に出る | 単体 |
+| 右のウィンドウにフォーカスがあるときの `Ctrl+r` のリサイズモードで、`l` / `h` を押すと幅が 5% ずつ変わり、下限と上限で止まる。`j` / `k` では変わらない | 単体 |
 | 同じキーか先頭の重なるキー (Vim の組み込みのキーを含む) に割り当てようとすると、重なる割り当てが返る | 単体 |
 | 読めないキーの書き方か無い動作の名前で :map を打つと、保存されずにメッセージが出る | 単体 |
 | Vim の記法と画面の表記が、表のとおりに変換される | 単体 |

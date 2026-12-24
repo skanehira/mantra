@@ -625,6 +625,10 @@ export function TerminalPage({
             if (mode !== "normal" || !normal) return;
             const native = event.nativeEvent;
             const snapshot = controller.snapshot();
+            if (snapshot.resize !== null) {
+              controller.receiveItemKey(native, "main", viewName, normal.target);
+              return;
+            }
             if (
               status.kind === "failed" &&
               !snapshot.prefix &&

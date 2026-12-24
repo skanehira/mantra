@@ -702,6 +702,10 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
 
   const onKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (controller.snapshot().resize !== null) {
+      controller.receiveItemKey(event.nativeEvent, "main", "improvements", itemKeyTarget);
+      return;
+    }
     const key = eventKey(event.nativeEvent);
     if (key === null) return;
     const target = event.target as HTMLElement;

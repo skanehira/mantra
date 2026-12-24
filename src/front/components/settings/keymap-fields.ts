@@ -27,6 +27,7 @@ export const contextNames: Record<Context, string> = {
   "prompt-ime": "日本語入力",
   "image-modal": "画像表示",
   terminal: "ターミナル入力",
+  "window-resize": "ウィンドウのリサイズ",
 };
 
 type Field = { context: Context; action: string };
@@ -160,6 +161,10 @@ function allowed(entry: KeymapEntry, leader: string) {
         !escape ||
         (keys === "<Esc>" && (action === "image.close" || action === "prompt.image.leave"))
       );
+    case "window-resize":
+      if (tokens.length !== 1) return false;
+      if (tokens.some((token) => /^<(?:[CA]-)*M-/.test(token))) return false;
+      return !escape || action === "win.resize.leave";
   }
 }
 

@@ -131,6 +131,7 @@ it("（US-027）場面を切り替え各欄を個別に保存しても、他の�
     ["日本語入力", "変換を始める。変換中は次の候補を選ぶ", "prompt.ime.convert", "prompt-ime"],
     ["画像表示", "次の画像か図を出す", "image.next", "image-modal"],
     ["ターミナル入力", "Normal モードへ戻る", "terminal.normal", "terminal"],
+    ["ウィンドウのリサイズ", "幅を狭める", "win.resize.narrow", "window-resize"],
   ];
   for (const [scene, label] of edits) {
     tab(scene);
@@ -141,7 +142,7 @@ it("（US-027）場面を切り替え各欄を個別に保存しても、他の�
   expect(controller.entries().filter(({ keys }) => keys === "<C-z>")).toEqual(
     edits.map(([, , action, context]) => ({ context, keys: "<C-z>", to: { action } })),
   );
-  expect(screen.getByText("変更した項目 8 件")).toBeVisible();
+  expect(screen.getByText("変更した項目 9 件")).toBeVisible();
 });
 
 it("（US-027）通常操作を最初に選び、場面を切り替え、操作名と実際のキーで絞って入力を取り消す", async () => {
@@ -796,7 +797,7 @@ it("キー一覧では選んだ場所で最後まで押せる割り当てだけ�
   fireEvent.keyDown(document.activeElement!, { key: "," });
   expect(candidates()).toBe(",m ツリーを開く・閉じるW 戻る");
   fireEvent.keyDown(document.activeElement!, { key: "h" });
-  expect(screen.getByRole("tab", { name: "ターミナル入力", selected: true })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "ウィンドウのリサイズ", selected: true })).toBeVisible();
   const tab = screen.getByRole("tab", { name: "通常操作" });
   act(() => tab.focus());
   press(tab, ",");
@@ -1012,3 +1013,35 @@ it("背景の分割ウィンドウのキーの割り当て画面は自分の分�
   });
   act(() => unregister());
 });
+
+it.each([
+  { label: "1 つ", split: false },
+  { label: "2 つ", split: true },
+])(
+  "キーの割り当ての設定画面 (分割 %s) で Ctrl+r を押すと設定の画面のメッセージを出してリサイズモードに入らず、Ctrl+w H でも分割が移らない",
+  async ({ split }) => {
+    const { controller } = await setup([], "<Space>", split);
+    if (split)
+      act(() => {
+        controller.focusSplit("w2");
+      });
+    const row = screen.getByRole("button", { name: "開く・実行するを編集" });
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: "r", ctrlKey: true });
+    const afterResize = {
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    };
+    const ids = controller.splitWindows.ids();
+    fireEvent.keyDown(row, { key: "w", ctrlKey: true });
+    fireEvent.keyDown(row, { key: "H" });
+    expect({ afterResize, ids, afterMove: controller.splitWindows.ids() }).toEqual({
+      afterResize: {
+        resize: null,
+        notice: { message: "設定の画面では大きさを変えられません", kind: "error" },
+      },
+      ids,
+      afterMove: ids,
+    });
+  },
+);

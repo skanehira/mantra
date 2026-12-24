@@ -213,11 +213,28 @@ describe("ヘルプとキーの設定", () => {
     act(() => f.unregister());
   });
 
-  it("ウィンドウ内の移動を先に、閉じる動作を最後に表示する", async () => {
+  it("ウィンドウ内の移動とリサイズを先に、閉じる動作を最後に表示する", async () => {
     const f = mountHelp();
     await act(async () => {});
     expect(document.querySelectorAll(".cm-editor")).toHaveLength(0);
-    const names = ["win.left", "win.right", "win.down", "win.up", "win.close", "right.close"];
+    const names = [
+      "win.left",
+      "win.right",
+      "win.down",
+      "win.up",
+      "win.close",
+      "win.resize",
+      "win.resize.narrow",
+      "win.resize.widen",
+      "win.resize.shorter",
+      "win.resize.taller",
+      "win.resize.leave",
+      "win.move.left",
+      "win.move.right",
+      "win.move.up",
+      "win.move.down",
+      "right.close",
+    ];
     const windowLabels = itemRows(itemWindow("ヘルプ"))
       .map((line) => line.textContent)
       .filter((line) => names.some((name) => line?.includes(`  ${name}  `)));
@@ -227,6 +244,16 @@ describe("ヘルプとキーの設定", () => {
       "下の分割ウィンドウか入力欄へ移る",
       "上の分割ウィンドウか主のウィンドウへ移る",
       "操作中のウィンドウを閉じる",
+      "ウィンドウの大きさを変えるモードに入る",
+      "幅を狭める",
+      "幅を広げる",
+      "高さを狭める",
+      "高さを広げる",
+      "リサイズモードを終わる",
+      "操作中の分割ウィンドウを画面の左端へ移す",
+      "操作中の分割ウィンドウを画面の右端へ移す",
+      "操作中の分割ウィンドウを画面の上端へ移す",
+      "操作中の分割ウィンドウを画面の下端へ移す",
       "右を閉じる",
     ]);
     act(() => f.unregister());

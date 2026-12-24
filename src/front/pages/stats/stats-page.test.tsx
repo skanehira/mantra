@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { StatsResponse, StatsRow } from "../../../shared/api/stats";
 import { Layout } from "../../buffer/Layout";
 import { BufferController } from "../../buffer/controller";
+import { layoutRects } from "../../buffer/window-layout";
 import { press } from "../../items/item-window.test-support";
 import type { StatsApi } from "../../lib/stats-api";
 import { createStatsScreens } from "../../lib/stats-workspace";
@@ -1131,4 +1132,44 @@ it("背景の分割ウィンドウの統計は、行を選ぶとその分割ウ�
   } finally {
     rendered.unmount();
   }
+});
+
+it("リサイズモードのあいだは、Ctrl+r のあと j / k で高さを変え、r で読み直さず、Esc で終わる", async () => {
+  const view = await open(async () => response([review]), "/stats", {
+    before: (controller) => {
+      void controller.openInNewSplit("vertical", "/stats-other", "none");
+    },
+  });
+  await screen.findByText("「レビュー」の内訳");
+  const id = view.controller.snapshot().splitId;
+  const height = () => {
+    const rect = layoutRects(view.controller.snapshot().layout).get(id)!;
+    return rect.bottom - rect.top;
+  };
+  const target = document.querySelector<HTMLElement>("[data-stats-table]")!;
+  const statsCalls = view.api.stats.mock.calls.length;
+  act(() => press(target, "<C-r>"));
+  const entered = view.controller.snapshot().resize;
+  act(() => press(target, "j"));
+  const taller = height();
+  act(() => press(target, "k"));
+  const shorter = height();
+  act(() => press(target, "r"));
+  const callsAfterR = view.api.stats.mock.calls.length;
+  act(() => press(target, "<Esc>"));
+  expect({
+    entered,
+    taller,
+    shorter,
+    statsCalls,
+    callsAfterR,
+    afterEsc: view.controller.snapshot().resize,
+  }).toEqual({
+    entered: "split",
+    taller: 0.55,
+    shorter: 0.5,
+    statsCalls,
+    callsAfterR: statsCalls,
+    afterEsc: null,
+  });
 });

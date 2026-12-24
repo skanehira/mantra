@@ -1253,7 +1253,7 @@ it.each([
       focused: tree.controller.snapshot().splitId,
       urls: tree.controller.splitWindows.splits().map((split) => split.url),
     }).toEqual({
-      layout: { kind: "split", direction, children },
+      layout: { kind: "split", direction, ratio: 0.5, children },
       focused: "w2",
       urls,
     });

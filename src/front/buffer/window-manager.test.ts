@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { WindowManager, bottomRowOwner } from "./window-manager";
-import { layoutIds } from "./window-layout";
+import { layoutIds, layoutRects } from "./window-layout";
 import type { PromptSpec } from "./controller";
 
 const prompt = (label: string): PromptSpec => ({
@@ -325,6 +325,78 @@ describe("分割ウィンドウの管理", () => {
       leftOfA: topLeft.id,
       rightOfBottomRight: bottomLeft.id,
       upOfBottomRight: topLeft.id,
+    });
+  });
+
+  it("操作中の分割ウィンドウをリサイズし、割合を保存して再読み込みで戻す", () => {
+    const manager = new WindowManager({ url: "/a" });
+    const a = manager.focused;
+    const b = manager.split("horizontal", "/b");
+    expect(manager.resize("widen")).toBe(true);
+    expect(layoutRects(manager.layout).get(b.id)!.right).toBeCloseTo(0.55, 9);
+    expect(manager.resize("widen")).toBe(true);
+    expect(layoutRects(manager.layout).get(b.id)!.right).toBeCloseTo(0.6, 9);
+    expect(manager.resize("narrow")).toBe(true);
+    expect(layoutRects(manager.layout).get(b.id)!.right).toBeCloseTo(0.55, 9);
+    for (let step = 0; step < 20; step += 1) manager.resize("widen");
+    expect(layoutRects(manager.layout).get(a)!.left).toBeCloseTo(0.9, 9);
+    expect(manager.resize("widen")).toBe(false);
+    const restored = WindowManager.restore(manager.save(), { url: "/ignored" });
+    expect(restored.layout).toEqual(manager.layout);
+    expect(layoutRects(restored.layout).get(a)!.left).toBeCloseTo(0.9, 9);
+    expect(restored.focused).toBe(b.id);
+  });
+
+  it("操作中の分割ウィンドウを端へ移し、フォーカスを変えずに並びと割合を保存して再読み込みで戻す", () => {
+    const manager = new WindowManager({ url: "/a" });
+    const a = manager.focused;
+    const b = manager.split("horizontal", "/b");
+    const c = manager.split("horizontal", "/c");
+    manager.focus(a);
+    expect(manager.move("right")).toBe(true);
+    expect(layoutIds(manager.layout)).toEqual([c.id, b.id, a]);
+    expect(manager.focused).toBe(a);
+    const rects = layoutRects(manager.layout);
+    for (const id of [a, b.id, c.id]) {
+      expect(rects.get(id)!.right - rects.get(id)!.left).toBeCloseTo(1 / 3, 9);
+    }
+    const restored = WindowManager.restore(manager.save(), { url: "/ignored" });
+    expect(restored.layout).toEqual(manager.layout);
+    expect(restored.focused).toBe(a);
+  });
+
+  it("分割ウィンドウが 1 つだけのときは移動しない", () => {
+    const manager = new WindowManager({ url: "/a" });
+    const before = manager.layout;
+    expect(manager.move("left")).toBe(false);
+    expect(manager.layout).toBe(before);
+  });
+
+  it("割合の無い旧い保存や壊れた割合の保存を読み込める", () => {
+    const saved = {
+      layout: {
+        kind: "split",
+        direction: "horizontal",
+        children: [
+          { kind: "leaf", id: "w1" },
+          { kind: "leaf", id: "w2" },
+        ],
+      },
+      focused: "w1",
+      splits: [
+        { id: "w1", url: "/a", active: "main" },
+        { id: "w2", url: "/b", active: "main" },
+      ],
+    };
+    const manager = WindowManager.restore(saved, { url: "/ignored" });
+    expect(manager.layout).toEqual({
+      kind: "split",
+      direction: "horizontal",
+      ratio: 0.5,
+      children: [
+        { kind: "leaf", id: "w1" },
+        { kind: "leaf", id: "w2" },
+      ],
     });
   });
 });

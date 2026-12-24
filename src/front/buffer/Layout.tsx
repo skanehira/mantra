@@ -14,10 +14,12 @@ import { useEffect } from "react";
 import {
   BufferController,
   BufferControllerContext,
+  SIDE_FILE,
   SplitWindowContext,
   type BufferSnapshot,
+  type LayoutChangeKind,
 } from "./controller";
-import type { LayoutNode } from "./window-layout";
+import { layoutIds, layoutRects, type LayoutNode } from "./window-layout";
 import type { RightView } from "./right-window";
 import { WhichKey } from "./WhichKey";
 import { StatusLine } from "./StatusLine";
@@ -30,7 +32,25 @@ const TREE_WIDTH = 15;
 const rootFontSize = (): number =>
   parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 const RESIZED_WINDOWS = ["main", "right"];
+const LAYOUT_WINDOWS = ["main", SIDE_FILE, "right", "tree"];
 const focusNowhere = (target: EventTarget | null): boolean => target === document.body;
+type SavedScroll = { element: Element; top: number; left: number };
+const saveSplitScroll = (root: HTMLElement | null): SavedScroll[] => {
+  if (!root) return [];
+  const saved: SavedScroll[] = [];
+  for (const element of root.querySelectorAll("[data-split-window], [data-split-window] *")) {
+    if (element.scrollTop === 0 && element.scrollLeft === 0) continue;
+    saved.push({ element, top: element.scrollTop, left: element.scrollLeft });
+  }
+  return saved;
+};
+const restoreSplitScroll = (saved: readonly SavedScroll[]): void => {
+  for (const { element, top, left } of saved) {
+    if (!element.isConnected) continue;
+    element.scrollTop = top;
+    element.scrollLeft = left;
+  }
+};
 export const MainFooterContext = createContext<HTMLElement | null>(null);
 export type LayoutProps = {
   tree?: ReactNode;
@@ -97,13 +117,15 @@ export function Layout({
       window.removeEventListener("pointerdown", pointerdown, true);
     };
   }, [controller]);
-  const treeShown = tree !== undefined && state.treeOpen;
+  const hasTree = tree !== undefined;
+  const treeShown = hasTree && state.treeOpen;
   const treeWidth = treeShown ? TREE_WIDTH : 0;
-  const [remembered, setRemembered] = useState(() => controller.positions.rightWidth());
+  const remembered = state.rightWidth;
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [rowWidth, setRowWidth] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const row = useRef<HTMLDivElement | null>(null);
+  const rowWidthRef = useRef<number | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
   const sideShown = controller.sideWindowShown();
@@ -117,31 +139,57 @@ export function Layout({
     },
     [controller],
   );
-  const remember = (width: number) => {
-    setRemembered(width);
-    controller.positions.setRightWidth(width);
-  };
+  const moveKeepingScroll = useCallback(
+    (sides: readonly string[], move: () => void) => {
+      const saved = saveSplitScroll(row.current);
+      const restore = controller.holdScroll(sides);
+      flushSync(move);
+      restore();
+      restoreSplitScroll(saved);
+    },
+    [controller],
+  );
+  const remember = (width: number) => controller.setRightWidth(width);
   const observeRow = useCallback(
     (element: HTMLDivElement | null) => {
       row.current = element;
       if (!element) return;
       let last: number | null = null;
+      const report = (width: number) => {
+        rowWidthRef.current = width;
+        controller.setRowMetrics(width, hasTree && controller.snapshot().treeOpen ? TREE_WIDTH : 0);
+      };
       const observer = new ResizeObserver(() => {
         const width = element.getBoundingClientRect().width / rootFontSize();
+        report(width);
         if (last === null || width === last || !pane.current) setRowWidth(width);
         else resizeKeepingScroll(["right"], () => setRowWidth(width));
         last = width;
       });
       observer.observe(element);
       const unregister = controller.registerTreeResize((change) =>
-        resizeKeepingScroll(RESIZED_WINDOWS, change),
+        resizeKeepingScroll(RESIZED_WINDOWS, () => {
+          change();
+          if (rowWidthRef.current === null) controller.setRowMetrics(null, 0);
+          else report(rowWidthRef.current);
+        }),
       );
       return () => {
         observer.disconnect();
         unregister();
+        rowWidthRef.current = null;
+        controller.setRowMetrics(null, 0);
       };
     },
-    [controller, resizeKeepingScroll],
+    [controller, resizeKeepingScroll, hasTree],
+  );
+  useEffect(
+    () =>
+      controller.registerLayoutResize((change, kind: LayoutChangeKind) => {
+        if (kind === "move") moveKeepingScroll(LAYOUT_WINDOWS, change);
+        else resizeKeepingScroll(LAYOUT_WINDOWS, change);
+      }),
+    [controller, moveKeepingScroll, resizeKeepingScroll],
   );
   const endDragOnClose = useCallback((element: HTMLDivElement | null) => {
     pane.current = element;
@@ -242,6 +290,7 @@ export function Layout({
           focused.current = event.target;
         }}
         onPointerDownCapture={(event) => {
+          controller.leaveResize();
           blockedPress.current = !!controller.snapshot().confirmation;
           if (blockedPress.current) return blockConfirmationClick(event);
           if (!(event.target instanceof Node && edge.current?.contains(event.target)))
@@ -297,7 +346,7 @@ export function Layout({
             <MainFooterContext value={footer}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {renderSplit ? (
-                  <SplitNodeView
+                  <SplitLayout
                     node={state.layout}
                     renderSplit={renderSplit}
                     renderPrompt={splitPrompt}
@@ -363,7 +412,7 @@ export function Layout({
   );
 }
 
-function SplitNodeView({
+function SplitLayout({
   node,
   renderSplit,
   renderPrompt,
@@ -376,44 +425,33 @@ function SplitNodeView({
   controller: BufferController;
   state: BufferSnapshot;
 }) {
-  if (node.kind === "leaf") {
-    return (
-      <div
-        data-split-window={node.id}
-        data-main-window=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        <SplitWindowContext value={node.id}>
-          {renderSplit(node.id)}
-          {renderPrompt(node.id)}
-          <MessageLine controller={controller} state={state} owner={node.id} />
-        </SplitWindowContext>
-      </div>
-    );
-  }
-  const vertical = node.direction === "vertical";
+  const rects = layoutRects(node);
   return (
-    <div className={`flex min-h-0 min-w-0 flex-1 ${vertical ? "flex-col" : "flex-row"}`}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <SplitNodeView
-          node={node.children[0]}
-          renderSplit={renderSplit}
-          renderPrompt={renderPrompt}
-          controller={controller}
-          state={state}
-        />
-      </div>
-      <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col ${vertical ? "border-t border-line" : "border-l border-line"}`}
-      >
-        <SplitNodeView
-          node={node.children[1]}
-          renderSplit={renderSplit}
-          renderPrompt={renderPrompt}
-          controller={controller}
-          state={state}
-        />
-      </div>
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      {layoutIds(node).map((id) => {
+        const rect = rects.get(id)!;
+        const border = `${rect.left > 1e-9 ? " border-l border-line" : ""}${rect.top > 1e-9 ? " border-t border-line" : ""}`;
+        return (
+          <div
+            key={id}
+            data-split-window={id}
+            data-main-window=""
+            className={`absolute box-border flex min-h-0 min-w-0 flex-col${border}`}
+            style={{
+              left: `${rect.left * 100}%`,
+              top: `${rect.top * 100}%`,
+              width: `${(rect.right - rect.left) * 100}%`,
+              height: `${(rect.bottom - rect.top) * 100}%`,
+            }}
+          >
+            <SplitWindowContext value={id}>
+              {renderSplit(id)}
+              {renderPrompt(id)}
+              <MessageLine controller={controller} state={state} owner={id} />
+            </SplitWindowContext>
+          </div>
+        );
+      })}
     </div>
   );
 }

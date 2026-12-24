@@ -244,6 +244,54 @@ const builtinKeys = [
   "a(",
 ];
 
+describe("ウィンドウのリサイズと移動", () => {
+  it("window-resize の文脈に h / l / k / j と Esc / Enter の既定のキーがある", () => {
+    expect(
+      defaultKeymap
+        .filter((entry) => entry.context === "window-resize")
+        .map(({ keys, to }) => [keys, to && "action" in to ? to.action : null]),
+    ).toEqual([
+      ["h", "win.resize.narrow"],
+      ["l", "win.resize.widen"],
+      ["k", "win.resize.shorter"],
+      ["j", "win.resize.taller"],
+      ["<Esc>", "win.resize.leave"],
+      ["<CR>", "win.resize.leave"],
+    ]);
+  });
+
+  it("Ctrl+w H / Ctrl+w J / Ctrl+w K / Ctrl+w L の既定のキーが Normal・入力欄 (Normal)・入力欄の画像の段にあり、ヘルプのウィンドウの節に出る", () => {
+    const entries: [string, string][] = [
+      ["<C-w>H", "win.move.left"],
+      ["<C-w>L", "win.move.right"],
+      ["<C-w>K", "win.move.up"],
+      ["<C-w>J", "win.move.down"],
+    ];
+    for (const [keys, action] of entries)
+      for (const context of ["normal", "prompt", "prompt-images"] as const)
+        expect(defaultKeymap).toContainEqual({ keys, context, to: { action } });
+    const controller = new BufferController();
+    const lines = helpLines(controller.entries(), controller.actions, []);
+    const start = lines.findIndex((line) => line.kind === "heading" && line.text === "ウィンドウ");
+    const end = lines.findIndex((line, index) => index > start && line.kind === "heading");
+    const texts = lines.slice(start + 1, end).map((line) => line.text);
+    expect(texts).toEqual(
+      expect.arrayContaining([
+        "Ctrl+w H  操作中の分割ウィンドウを画面の左端へ移す  win.move.left  分割ウィンドウ・入力欄",
+        "Ctrl+w L  操作中の分割ウィンドウを画面の右端へ移す  win.move.right  分割ウィンドウ・入力欄",
+        "Ctrl+w K  操作中の分割ウィンドウを画面の上端へ移す  win.move.up  分割ウィンドウ・入力欄",
+        "Ctrl+w J  操作中の分割ウィンドウを画面の下端へ移す  win.move.down  分割ウィンドウ・入力欄",
+        "Ctrl+r  ウィンドウの大きさを変えるモードに入る  win.resize  分割ウィンドウ・右のウィンドウ",
+        "h  幅を狭める  win.resize.narrow  リサイズモード",
+        "l  幅を広げる  win.resize.widen  リサイズモード",
+        "k  高さを狭める  win.resize.shorter  リサイズモード",
+        "j  高さを広げる  win.resize.taller  リサイズモード",
+        "Esc、Enter  リサイズモードを終わる  win.resize.leave  リサイズモード",
+      ]),
+    );
+  });
+});
+
 describe("Vim のモードごとの重なり", () => {
   it.each([
     ...builtinKeys.map((keys) => ({ context: "normal" as KeymapEntry["context"], keys })),

@@ -659,6 +659,10 @@ export function StatsPage({
   });
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (controller.snapshot().resize !== null) {
+      controller.receiveItemKey(event.nativeEvent, "main", "stats", itemKeyTarget);
+      return;
+    }
     const key = eventKey(event);
     if (key === null) return;
     if (!keys.menu && controller.snapshot().prefix) {

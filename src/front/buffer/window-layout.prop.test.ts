@@ -4,13 +4,17 @@ import {
   closeLeaf,
   layoutIds,
   layoutRects,
+  moveLeaf,
   neighborOf,
+  resizeLeaf,
   restoreLayout,
   saveLayout,
   singleLayout,
   splitLeaf,
   type LayoutDirection,
   type LayoutNode,
+  type MoveEdge,
+  type ResizeKind,
   type SplitDirection,
 } from "./window-layout";
 
@@ -221,4 +225,211 @@ describe("分割の木", () => {
       }),
     ).toBeNull();
   });
+
+  it("割合を持たない保存は 0.5 として読み、有限でない割合は 0.5、範囲外は近い端に収める", () => {
+    const saved = (ratio?: unknown) => ({
+      kind: "split",
+      direction: "horizontal",
+      ...(ratio === undefined ? {} : { ratio }),
+      children: [
+        { kind: "leaf", id: "a" },
+        { kind: "leaf", id: "b" },
+      ],
+    });
+    const ratioOf = (value: unknown) => {
+      const restored = restoreLayout(value) as Extract<LayoutNode, { kind: "split" }>;
+      return restored.ratio;
+    };
+    expect([
+      ratioOf(saved()),
+      ratioOf(saved(Number.NaN)),
+      ratioOf(saved(Number.POSITIVE_INFINITY)),
+      ratioOf(saved(-1)),
+      ratioOf(saved(5)),
+      ratioOf(saved(0.35)),
+    ]).toEqual([0.5, 0.5, 0.5, 0.1, 0.9, 0.35]);
+  });
+
+  it("リサイズは向きが合う一番近い分割の割合を 0.05 ずつ変え、向きが無いか端では変えない", () => {
+    const horizontal = splitLeaf(singleLayout("a"), "a", "b", "horizontal");
+    const ratio = (node: LayoutNode) => (node.kind === "split" ? node.ratio : Number.NaN);
+    const resized = (node: LayoutNode, id: string, kind: ResizeKind) => resizeLeaf(node, id, kind);
+    expect([
+      ratio(resized(horizontal, "a", "widen").node),
+      ratio(resized(horizontal, "b", "widen").node),
+      ratio(resized(horizontal, "a", "narrow").node),
+      ratio(resized(horizontal, "b", "narrow").node),
+    ]).toEqual([0.45, 0.55, 0.55, 0.45]);
+    expect(resized(horizontal, "a", "taller")).toEqual({ node: horizontal, changed: false });
+    expect(resized(horizontal, "a", "shorter")).toEqual({ node: horizontal, changed: false });
+    const vertical = splitLeaf(singleLayout("a"), "a", "b", "vertical");
+    expect(resized(vertical, "a", "widen")).toEqual({ node: vertical, changed: false });
+    expect(resized(vertical, "a", "narrow")).toEqual({ node: vertical, changed: false });
+    expect(ratio(resized(vertical, "b", "taller").node)).toBe(0.45);
+    expect(ratio(resized(vertical, "b", "shorter").node)).toBe(0.55);
+    const upper = {
+      kind: "split" as const,
+      direction: "horizontal" as const,
+      ratio: 0.9,
+      children: [singleLayout("a"), singleLayout("b")] as [LayoutNode, LayoutNode],
+    };
+    expect(resized(upper, "a", "widen")).toEqual({ node: upper, changed: false });
+    const lower = { ...upper, ratio: 0.1 };
+    expect(resized(lower, "b", "widen")).toEqual({ node: lower, changed: false });
+    expect(resized({ ...upper, ratio: 0.85 }, "a", "widen")).toMatchObject({
+      changed: true,
+      node: { ratio: 0.9 },
+    });
+  });
+
+  it("入れ子の分割ではフォーカス中の分割に一番近い向きの節を変える", () => {
+    const tree = splitLeaf(
+      splitLeaf(singleLayout("a"), "a", "b", "horizontal"),
+      "b",
+      "c",
+      "vertical",
+    );
+    const top = resizeLeaf(tree, "c", "taller");
+    expect(top.changed).toBe(true);
+    const rects = layoutRects(top.node);
+    expect(rects.get("c")!.bottom - rects.get("c")!.top).toBeCloseTo(0.55, 9);
+    const wide = resizeLeaf(tree, "c", "widen");
+    expect(wide.changed).toBe(true);
+    expect(layoutRects(wide.node).get("c")!.right).toBeCloseTo(0.55, 9);
+  });
+
+  it("リサイズを繰り返しても割合は 0.1 から 0.9 の間に収まり、端に達すると変わらなくなる", () => {
+    const kindArb = fc.constantFrom<ResizeKind>("narrow", "widen", "shorter", "taller");
+    fc.assert(
+      fc.property(treeArb, fc.integer({ min: 0, max: 100 }), kindArb, (tree, pick, kind) => {
+        const ids = layoutIds(tree);
+        const id = ids[pick % ids.length];
+        let current = tree;
+        for (let step = 0; step < 30; step += 1) {
+          const next = resizeLeaf(current, id, kind);
+          for (const ratio of ratios(current)) {
+            expect(ratio).toBeGreaterThanOrEqual(0.1 - 1e-9);
+            expect(ratio).toBeLessThanOrEqual(0.9 + 1e-9);
+          }
+          if (next.changed) {
+            const before = ratios(current);
+            const after = ratios(next.node);
+            const changed = before.flatMap((ratio, index) =>
+              Math.abs(ratio - after[index]) > 1e-9 ? [{ before: ratio, after: after[index] }] : [],
+            );
+            expect(changed).toHaveLength(1);
+            expect(Math.abs(changed[0].after - changed[0].before)).toBeCloseTo(0.05, 9);
+          } else {
+            expect(next.node).toBe(current);
+            break;
+          }
+          current = next.node;
+        }
+        expect(resizeLeaf(current, id, kind).changed).toBe(false);
+      }),
+    );
+  });
+
+  it("保存と復元は割合を保つ", () => {
+    const resized = resizeLeaf(
+      splitLeaf(singleLayout("a"), "a", "b", "horizontal"),
+      "a",
+      "widen",
+    ).node;
+    expect(restoreLayout(saveLayout(resized))).toEqual(resized);
+  });
+
+  it("移動すると、同じ向きの行 (列) が 10 個以下なら等分し、向きが違うか残りが 1 つなら半分ずつにする", () => {
+    const edgeArb = fc.constantFrom<MoveEdge>("left", "right", "up", "down");
+    fc.assert(
+      fc.property(
+        treeArb.filter((tree) => layoutIds(tree).length > 1),
+        fc.integer({ min: 0, max: 100 }),
+        edgeArb,
+        (tree, pick, edge) => {
+          const ids = layoutIds(tree);
+          const id = ids[pick % ids.length];
+          const remaining = closeLeaf(tree, id)!;
+          const direction: SplitDirection =
+            edge === "left" || edge === "right" ? "horizontal" : "vertical";
+          const next = moveLeaf(tree, id, edge);
+          expect(layoutIds(next).slice().sort()).toEqual(ids.slice().sort());
+          for (const ratio of ratios(next)) {
+            expect(ratio).toBeGreaterThanOrEqual(0.1 - 1e-9);
+            expect(ratio).toBeLessThanOrEqual(0.9 + 1e-9);
+          }
+          const flattened =
+            remaining.kind === "split" && remaining.direction === direction
+              ? flattenSame(remaining, direction)
+              : null;
+          if (flattened && flattened.length + 1 <= 10) {
+            const ordered =
+              edge === "left" || edge === "up"
+                ? [{ kind: "leaf" as const, id }, ...flattened]
+                : [...flattened, { kind: "leaf" as const, id }];
+            const flattenedNext = flattenSame(next, direction);
+            expect(flattenedNext.map((node) => layoutIds(node))).toEqual(
+              ordered.map((node) => layoutIds(node)),
+            );
+            const rects = layoutRects(next);
+            for (const child of flattenedNext) {
+              const boxes = layoutIds(child).map((leaf) => rects.get(leaf)!);
+              const size =
+                direction === "horizontal"
+                  ? Math.max(...boxes.map((box) => box.right)) -
+                    Math.min(...boxes.map((box) => box.left))
+                  : Math.max(...boxes.map((box) => box.bottom)) -
+                    Math.min(...boxes.map((box) => box.top));
+              expect(size).toBeCloseTo(1 / ordered.length, 9);
+            }
+          } else {
+            expect(next.kind).toBe("split");
+            if (next.kind !== "split") return;
+            expect(next.direction).toBe(direction);
+            expect(next.ratio).toBe(0.5);
+            const first = edge === "left" || edge === "up";
+            expect(next.children[first ? 0 : 1]).toEqual({ kind: "leaf", id });
+            expect(next.children[first ? 1 : 0]).toEqual(remaining);
+          }
+        },
+      ),
+    );
+  });
+
+  it("移動する分割ウィンドウを足すと同じ行 (列) の子が 10 個なら 0.1 ずつに等分し、11 個なら半分ずつにする", () => {
+    const build = (count: number) => {
+      let tree: LayoutNode = singleLayout("w0");
+      for (let index = 1; index < count; index += 1) {
+        tree = splitLeaf(tree, `w${index - 1}`, `w${index}`, "horizontal");
+      }
+      return tree;
+    };
+    const ten = build(10);
+    const movedTen = moveLeaf(ten, "w0", "right");
+    const rectsTen = layoutRects(movedTen);
+    for (const id of layoutIds(ten)) {
+      expect(rectsTen.get(id)!.right - rectsTen.get(id)!.left).toBeCloseTo(0.1, 9);
+    }
+    const eleven = build(11);
+    const movedEleven = moveLeaf(eleven, "w0", "right");
+    const rectsEleven = layoutRects(movedEleven);
+    expect(rectsEleven.get("w0")!.left).toBeCloseTo(0.5, 9);
+    expect(rectsEleven.get("w0")!.right).toBeCloseTo(1, 9);
+    const rest = layoutRects(closeLeaf(eleven, "w0")!);
+    expect(rectsEleven.get("w1")!.right - rectsEleven.get("w1")!.left).toBeCloseTo(
+      (rest.get("w1")!.right - rest.get("w1")!.left) * 0.5,
+      9,
+    );
+  });
 });
+
+function ratios(node: LayoutNode): number[] {
+  if (node.kind === "leaf") return [];
+  return [...ratios(node.children[0]), ...ratios(node.children[1]), node.ratio];
+}
+
+function flattenSame(node: LayoutNode, direction: SplitDirection): LayoutNode[] {
+  if (node.kind === "leaf") return [node];
+  if (node.direction !== direction) return [node];
+  return [...flattenSame(node.children[0], direction), ...flattenSame(node.children[1], direction)];
+}

@@ -537,6 +537,7 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
         layout: {
           kind: "split",
           direction: "horizontal",
+          ratio: 0.5,
           children: [
             { kind: "leaf", id: "w2" },
             { kind: "leaf", id: "w1" },
@@ -583,6 +584,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
       layout: {
         kind: "split",
         direction: "vertical",
+        ratio: 0.5,
         children: [
           { kind: "leaf", id: "w1" },
           { kind: "leaf", id: "w2" },
@@ -684,6 +686,7 @@ it("（US-090）切り替えの窓で Ctrl+v を押した会話が別の分割�
       layout: {
         kind: "split",
         direction: "horizontal",
+        ratio: 0.5,
         children: [
           { kind: "leaf", id: "w1" },
           { kind: "leaf", id: "w2" },

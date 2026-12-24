@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { App } from "../App";
 import { Buffer, type BufferHandle } from "./Buffer";
 import { BufferController } from "./controller";
+import { Frame } from "./Frame";
+import { Layout } from "./Layout";
 import type { KeymapEntry } from "./keymap/registry";
 import type { LineInfo } from "./line";
 import { diagramImageUrl, mermaidRenderer } from "../lib/files/markdown-mermaid";
@@ -672,6 +674,62 @@ it("添付画像から本文へ戻る割り当てをすべて解除しても常�
   );
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus();
+});
+
+it("分割ウィンドウの入力欄の画像の段で Ctrl+w H を押すと、その分割ウィンドウが左端へ移り、画像の段とフォーカスが残る", async () => {
+  const controller = new BufferController({
+    url: "/conversations/c1",
+    navigate: vi.fn(),
+  });
+  await controller.openInNewSplit("horizontal", "/conversations/c2", "none");
+  controller.focusSplit("w1");
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <Frame title={`画面 ${id}`} side="main">
+          <Buffer side="main" lines={[{ kind: "text", text: id }]} onReady={() => {}} />
+        </Frame>
+      )}
+    />,
+  );
+  act(() =>
+    controller.openPrompt({
+      label: "指示",
+      target: "会話",
+      verb: "送る",
+      pastedImages: [{ id: "a", url: urls[0] }],
+      submit: vi.fn(),
+      close: vi.fn(),
+    }),
+  );
+  const prompt = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" })!)!;
+  act(() => {
+    fireEvent.keyDown(prompt.contentDOM, { key: "Escape" });
+  });
+  await act(async () => {
+    await controller.run("win.down");
+  });
+  const imageRow = screen.getByRole("listbox", { name: "貼った画像" });
+  expect(imageRow).toHaveFocus();
+  act(() => {
+    fireEvent.keyDown(imageRow, { key: "w", ctrlKey: true });
+    fireEvent.keyDown(imageRow, { key: "H" });
+  });
+  expect({
+    ids: controller.splitWindows.ids(),
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+    image: controller.snapshot().promptImage,
+    focused: document.activeElement === imageRow,
+  }).toEqual({
+    ids: ["w1", "w2"],
+    active: "prompt",
+    mode: "IMAGE",
+    image: "a",
+    focused: true,
+  });
 });
 
 it("画像表示、添付画像と入力欄の移動は未知の打鍵で中断し、Shift だけでは続けられる", async () => {

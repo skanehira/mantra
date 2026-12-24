@@ -379,6 +379,118 @@ test("会話の画面で :new を実行して新しい分割ウィンドウの�
   }
 });
 
+test("左右に分割した右の分割ウィンドウと上下に分割した下の分割ウィンドウを Ctrl+r のリサイズモードで変え、Esc と Enter で終わり、再読み込みでも同じ大きさで戻る", async ({
+  page,
+}) => {
+  const created: string[] = [];
+  try {
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    const splits = page.locator("[data-split-window]");
+    const boxes = () =>
+      splits.evaluateAll((elements) =>
+        elements.map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            id: element.getAttribute("data-split-window"),
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+          };
+        }),
+      );
+    const startSplit = async (command: "new" | "vnew") => {
+      await page.keyboard.press(":");
+      await page.keyboard.type(command);
+      await page.keyboard.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "会話を始める" });
+      await expect(dialog).toBeVisible();
+      const response = page.waitForResponse(
+        (value) =>
+          new URL(value.url()).pathname === "/api/conversations" &&
+          value.request().method() === "POST",
+      );
+      await page.keyboard.press("l");
+      await page.keyboard.press("Enter");
+      const body = (await (await response).json()) as { conversation: { id: string } };
+      created.push(body.conversation.id);
+      await expect(dialog).toHaveCount(0);
+      await expect(page).toHaveURL(`/conversations/${body.conversation.id}`);
+      await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+    };
+
+    await startSplit("vnew");
+    await expect(splits).toHaveCount(2);
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("l");
+    await expect(
+      splits.nth(1).getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Control+r");
+    await expect(page.getByRole("status").first()).toContainText("RESIZE");
+    await capture(page, "左右に分割した右の分割ウィンドウでリサイズモードに入った状態");
+    const rightWidth = async () => (await splits.nth(1).boundingBox())!.width;
+    const beforeRight = await rightWidth();
+    await page.keyboard.press("l");
+    await expect.poll(async () => (await rightWidth()) - beforeRight).toBeGreaterThan(20);
+    const widened = await rightWidth();
+    await page.keyboard.press("l");
+    await expect.poll(async () => (await rightWidth()) - widened).toBeGreaterThan(20);
+    const wider = await rightWidth();
+    await page.keyboard.press("h");
+    await expect.poll(async () => wider - (await rightWidth())).toBeGreaterThan(20);
+    await capture(page, "右の分割ウィンドウの幅を広げて狭めた状態");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("status").first()).not.toContainText("RESIZE");
+
+    await startSplit("new");
+    await expect(splits).toHaveCount(3);
+    const bottom = splits.nth(2);
+    await expect(bottom.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    await page.keyboard.press("Control+r");
+    await expect(page.getByRole("status").first()).toContainText("RESIZE");
+    await capture(page, "上下に分割した下の分割ウィンドウでリサイズモードに入った状態");
+    const bottomHeight = async () => (await bottom.boundingBox())!.height;
+    const beforeBottom = await bottomHeight();
+    await page.keyboard.press("j");
+    await expect.poll(async () => (await bottomHeight()) - beforeBottom).toBeGreaterThan(20);
+    const taller = await bottomHeight();
+    await page.keyboard.press("j");
+    await expect.poll(async () => (await bottomHeight()) - taller).toBeGreaterThan(20);
+    const tallest = await bottomHeight();
+    await page.keyboard.press("k");
+    await expect.poll(async () => tallest - (await bottomHeight())).toBeGreaterThan(20);
+    await capture(page, "下の分割ウィンドウの高さを広げて狭めた状態");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").first()).not.toContainText("RESIZE");
+
+    const beforeReload = await boxes();
+    await page.reload();
+    await expect(splits).toHaveCount(3);
+    await expect
+      .poll(async () => (await boxes()).map(({ id }) => id))
+      .toEqual(beforeReload.map(({ id }) => id));
+    const afterReload = await boxes();
+    for (const box of beforeReload) {
+      const same = afterReload.find(({ id }) => id === box.id)!;
+      expect(Math.abs(same.x - box.x)).toBeLessThan(2);
+      expect(Math.abs(same.y - box.y)).toBeLessThan(2);
+      expect(Math.abs(same.width - box.width)).toBeLessThan(2);
+      expect(Math.abs(same.height - box.height)).toBeLessThan(2);
+    }
+    await capture(page, "再読み込みして同じ大きさで戻った状態");
+  } finally {
+    if (created.length)
+      withDatabase((db) => {
+        for (const id of created) db.prepare("DELETE FROM conversations WHERE id=?").run(id);
+      });
+  }
+});
+
 test("分割ウィンドウで開いた確認・コマンド行・検索の欄・メッセージは操作した分割ウィンドウの下の行に出て、その分割ウィンドウだけが縮み、左のツリーとほかの分割ウィンドウは変わらない", async ({
   page,
 }) => {

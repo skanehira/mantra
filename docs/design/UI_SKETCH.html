@@ -1979,7 +1979,7 @@ const HELP = [
   hk("Ctrl+v / Ctrl+x", "会話の行を左右 (左) / 上下 (下) に分割して開く", "左のツリー", "—"),
   hk("Esc", "手前の操作を取り消す", "設定と左のツリー", "—"),
   { k: "head", t: "ウィンドウ" },
-  hk("Ctrl+w h / l", "左 / 右の分割ウィンドウかウィンドウへ"), hk("Ctrl+w j / k", "下 / 上の分割ウィンドウか入力欄・主のウィンドウへ (入力欄の本文で画像があれば、下の隣の分割ウィンドウが無いときは画像の段へ)"), hk("Ctrl+w c / q", "操作中の分割ウィンドウを閉じる"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
+  hk("Ctrl+w h / l", "左 / 右の分割ウィンドウかウィンドウへ"), hk("Ctrl+w j / k", "下 / 上の分割ウィンドウか入力欄・主のウィンドウへ (入力欄の本文で画像があれば、下の隣の分割ウィンドウが無いときは画像の段へ)"), hk("Ctrl+w c / q", "操作中の分割ウィンドウを閉じる"), hk("Ctrl+w H", "操作中の分割ウィンドウを画面の左端へ移す", "分割ウィンドウ・入力欄", "win.move.left"), hk("Ctrl+w L", "操作中の分割ウィンドウを画面の右端へ移す", "分割ウィンドウ・入力欄", "win.move.right"), hk("Ctrl+w K", "操作中の分割ウィンドウを画面の上端へ移す", "分割ウィンドウ・入力欄", "win.move.up"), hk("Ctrl+w J", "操作中の分割ウィンドウを画面の下端へ移す", "分割ウィンドウ・入力欄", "win.move.down"), hk("Ctrl+r", "ウィンドウの大きさを変えるモードに入る", "分割ウィンドウ・右のウィンドウ", "win.resize"), hk("h", "幅を狭める", "リサイズモード", "win.resize.narrow"), hk("l", "幅を広げる", "リサイズモード", "win.resize.widen"), hk("k", "高さを狭める", "リサイズモード", "win.resize.shorter"), hk("j", "高さを広げる", "リサイズモード", "win.resize.taller"), hk("Esc / Enter", "リサイズモードを終わる", "リサイズモード", "win.resize.leave"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
   { k: "head", t: "会話" },
   hk("i", "入力欄を開く (Vim と同じモードで編集する)", "会話"), hk("Enter", "送る", "入力欄 (Normal)"), hk("Esc / Ctrl+[", "Insert から Normal へ。Normal で押すと閉じる", "入力欄"),
   hk("Ctrl+Enter / Alt+Enter", "すぐ送る (AI が作業中なら止めて送る)", "入力欄"), hk("↑", "前の項目", "入力欄 (先頭の行)", "prompt.prev"),
@@ -2113,6 +2113,13 @@ const KEY_EXAMPLES = {
   },
   ターミナル入力: {
     "terminal.normal": ["Normal モードに戻る", "<C-]>"],
+  },
+  ウィンドウのリサイズ: {
+    "win.resize.narrow": ["幅を狭める", "h"],
+    "win.resize.widen": ["幅を広げる", "l"],
+    "win.resize.shorter": ["高さを狭める", "k"],
+    "win.resize.taller": ["高さを広げる", "j"],
+    "win.resize.leave": ["リサイズモードを終わる", "<Esc> <CR>"],
   },
 };
 const KM_PREFIX = "プレフィックス";
@@ -4556,7 +4563,7 @@ function PC() {
   useEffect(() => { const el = windowRow.current; if (!el) return; const ro = new ResizeObserver(() => setRowRem(el.getBoundingClientRect().width / parseFloat(getComputedStyle(document.documentElement).fontSize))); ro.observe(el); return () => ro.disconnect(); }, []);
   const shownW = rowRem === null ? rightW : fitRight(rightW, rowRem, treeOpen ? RIGHT_W.tree : 0);
   const [rstack, setRstack] = useKept("pc.rstack", []);
-  const [mode, setMode] = useState(() => (load("once.pc.cmd", null) ? "COMMAND" : v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("once.pc.panes", null)?.second === "terminal" ? "TERMINAL" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL"));
+  const [mode, setMode] = useState(() => (load("once.pc.cmd", null) ? "COMMAND" : load("once.pc.mode", null) || (v.edit || v.filter || v.navQuery || load("once.pc.fieldEdit", null) ? "INSERT" : load("once.pc.panes", null)?.second === "terminal" ? "TERMINAL" : load("pc.hist", [{}]).slice(-1)[0].s === "terminal" && !load("pc.termDemo", false) ? "TERMINAL" : load("pc.termDemo", false) === "visual" ? "VISUAL" : "NORMAL")));
   const [stock, setStock] = useKept("pc.stock", []);
   const [threads, setThreads] = useKept("pc.threads", []);
   const [queue, setQueue] = useKept("pc.queue", []);
@@ -5537,7 +5544,7 @@ function PC() {
         <div className="main-col flex min-h-0 min-w-0 flex-col">
         <div className={`flex min-h-0 min-w-0 flex-1 ${panesDemo?.orientation === "horizontal" ? "flex-col" : "flex-row"}`}>
         <div className="main-pane flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="split-row flex min-h-0 min-w-0 flex-1">
+        <div className="split-row flex min-h-0 min-w-0 flex-1" style={panesDemo?.ratio ? { flexGrow: panesDemo.ratio } : undefined}>
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
           right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
@@ -5578,7 +5585,7 @@ function PC() {
         {rowOwner === "main" ? <PcMessageRow {...messageRow} /> : null}
         </div>
         {panesDemo && (
-          <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${panesDemo.orientation === "horizontal" ? "border-t" : "border-l"} border-line`}>
+          <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${panesDemo.orientation === "horizontal" ? "border-t" : "border-l"} border-line`} style={panesDemo.ratio ? { flexGrow: 1 - panesDemo.ratio } : undefined}>
             <div className="split-row flex min-h-0 min-w-0 flex-1">
               <Frame edge="bare" dark={panesDemo.second === "terminal"} title={pane2Title} focused={activePane === "pane2"} right={panesDemo.second === "terminal" ? (mode === "TERMINAL" ? <span className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : undefined) : <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">worktree なし<button type="button" tabIndex={-1} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button></span>}>
                 {panesDemo.second === "terminal" ? <TermView lines={term} mode={mode} cur={termCur} anchor={termAnchor} /> : <Buffer key="pane2" side="main" posKey="pane2" lines={pane2Lines} marks={{}} onFocus={() => setFocus("pane2")} />}
@@ -5724,7 +5731,7 @@ function PC() {
         </div>
       )}
       <div className="h-7 shrink-0 text-[12px] flex gap-3 border-t border-line bg-ground items-center px-2 overflow-hidden whitespace-nowrap">
-        {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-2 text-[12px] leading-4 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
+        {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-2 text-[12px] leading-4 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent", RESIZE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
         {multi && <span className="font-bold text-accent shrink-0">{`マーク ${multi.cards.length} 件`}{multi.target ? ` → ${multi.target}` : ""}</span>}
         <div data-sketch-change="ws:現在の表示先" className="flex items-center gap-2 max-w-[25%] font-bold shrink-0">
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
@@ -6722,6 +6729,8 @@ const INTERACTIONS = [
   ["スレッドで「確定事項をまとめて終える」", "AI の案を入力欄に出す", "直して決定すると、指示としてストックに入る"],
   ["選択肢の行で Enter", "その選択肢で答える", "AI が続きを行う"],
   ["Ctrl+w h / l / j / k", "ウィンドウを移る", "入力欄を開いたまま、回答を読める"],
+  ["Ctrl+r (分割ウィンドウと右のウィンドウ)", "ウィンドウの大きさを変えるモードに入る", "ステータス行のモードの札が RESIZE になる。分割ウィンドウは h / l で幅、k / j で高さを 5% ずつ変え、右のウィンドウは h / l で幅だけを変える (j / k では変わらない)。Esc か Enter で終わる。入力欄の Normal では Ctrl+r はやり直しのまま"],
+  ["Ctrl+w H / L / K / J (分割ウィンドウ)", "操作中の分割ウィンドウを左端 / 右端 / 上端 / 下端へ移す", "H と L は画面いっぱいの高さ、K と J は画面いっぱいの幅になる。同じ行 (列) に並ぶ分割は等分される。向きが違うときや残りが 1 つのときは半分ずつ、10 個を超える行 (列) は等分しない"],
   ["- / q", "1 つ前の画面へ戻る / 右のウィンドウを閉じる", ""],
   ["Space", "続けて押せるキーの候補を出す", "ステータス行の上に、キーと動作の一覧が出る"],
   ["Space / と Space f", "コマンド行に rg / find を出す", "語を入れて Enter で検索する"],
@@ -6912,6 +6921,8 @@ const SKETCH_VIEWS = {
   "pc-windows--cmdline-input": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.input": { uid: 1, kind: "プロンプト", text: "" }, "pc.cmd": "status zzz" } }),
   "pc-windows--message": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.msg": { t: "内容が空です。書いてから送ってください", kind: "error" } } }),
   "pc-windows--right-cmdline": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "main" }, "pc.focus": "right", "pc.cmd": "status " } }),
+  "pc-windows--resize": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2", ratio: 0.35 }, "pc.focus": "pane2", "pc.mode": "RESIZE" } }),
+  "pc-windows--resize-right": pc(CONV_V, "timeline", { keep: { "pc.rightW": 38 }, once: { "pc.focus": "right", "pc.mode": "RESIZE" } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),

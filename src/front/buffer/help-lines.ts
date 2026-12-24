@@ -90,6 +90,16 @@ const actionOrder = new Map(
     "win.up",
     "win.close",
     "win.only",
+    "win.resize",
+    "win.resize.narrow",
+    "win.resize.widen",
+    "win.resize.shorter",
+    "win.resize.taller",
+    "win.resize.leave",
+    "win.move.left",
+    "win.move.right",
+    "win.move.up",
+    "win.move.down",
     "right.close",
     "workspace.select",
     "tree.toggle",
@@ -315,6 +325,7 @@ export function helpLines(
     "prompt-ime": "入力欄の日本語入力",
     "image-modal": "画像のモーダル",
     terminal: "ターミナル",
+    "window-resize": "リサイズモード",
   };
   for (const entry of entries) {
     if (!entry.to || !("keys" in entry.to)) continue;
