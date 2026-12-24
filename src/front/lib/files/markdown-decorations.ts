@@ -161,23 +161,32 @@ class MarginWidget extends WidgetType {
   private readonly gap: number;
   private readonly quotes: number;
   private readonly band: Band | null;
+  private readonly quoteCard: boolean;
 
-  constructor(gap: number, quotes: number, band: Band | null) {
+  constructor(gap: number, quotes: number, band: Band | null, quoteCard = false) {
     super();
     this.gap = gap;
     this.quotes = quotes;
     this.band = band;
+    this.quoteCard = quoteCard;
   }
   eq(other: MarginWidget): boolean {
-    return other.gap === this.gap && other.quotes === this.quotes && other.band === this.band;
+    return (
+      other.gap === this.gap &&
+      other.quotes === this.quotes &&
+      other.band === this.band &&
+      other.quoteCard === this.quoteCard
+    );
   }
   toDOM(): HTMLElement {
     const div = document.createElement("div");
-    div.className =
-      this.band === null ? "cm-file-margin" : `cm-file-margin cm-file-margin-${this.band}`;
+    const classes = ["cm-file-margin"];
+    if (this.band !== null) classes.push(`cm-file-margin-${this.band}`);
+    if (this.quoteCard) classes.push("cm-file-quote-block");
+    div.className = classes.join(" ");
     div.setAttribute("aria-hidden", "true");
     div.style.height = mdBody(this.gap);
-    if (this.quotes > 0) {
+    if (this.quotes > 0 && !this.quoteCard) {
       const positions = Array.from(
         { length: this.quotes },
         (_, index) => `calc(var(--line-pad, 0px) + ${index * QUOTE_STEP} * ${MD_BODY}) 0`,
@@ -439,6 +448,8 @@ export type MarkdownSource = {
   scope: string;
   band?: ImageSpan["band"];
   closesBand?: boolean;
+  quoteCard?: boolean;
+  quoteCardEnd?: boolean;
   prefix?: number;
   partial?: number;
   seq?: number;
@@ -628,6 +639,8 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       from: doc.line(first + 1).from,
       to: doc.line(last + 1).to,
       band: source.band,
+      quoteCard: source.quoteCard === true,
+      quoteCardEnd: source.quoteCardEnd === true,
       bandEnd: bandEnd?.number,
       ranges,
       folds: absolute,
@@ -963,6 +976,32 @@ export const markdownTheme: Extension = EditorView.theme({
     boxShadow: "inset 3px 0 0 var(--color-accent)",
     "--line-pad": "12px",
   },
+  ".cm-file-quote-block": { position: "relative", isolation: "isolate" },
+  ".cm-file-quote-block::before": {
+    content: '""',
+    position: "absolute",
+    inset: "0 12px",
+    zIndex: "-1",
+    pointerEvents: "none",
+    backgroundColor: "var(--color-ground)",
+  },
+  ".cm-file-quote-block::after": {
+    content: '""',
+    position: "absolute",
+    left: "14px",
+    top: "0",
+    bottom: "0",
+    width: "2px",
+    backgroundColor: "var(--color-line)",
+    pointerEvents: "none",
+  },
+  ".cm-file-quote-block.cm-file-quote-block-end": { paddingBottom: "5px" },
+  ".cm-file-quote-block.cm-file-quote-block-end::before": {
+    bottom: "4px",
+    borderBottomLeftRadius: "6px",
+    borderBottomRightRadius: "6px",
+  },
+  ".cm-file-quote-block.cm-file-quote-block-end::after": { bottom: "4px" },
   ".cm-file-margin-ai": {
     marginLeft: "8px",
     boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
@@ -1119,7 +1158,7 @@ function marginDecorations(state: EditorState): DecorationSet {
       if (line.from < from || line.to > to) continue;
       ranges.push(
         Decoration.widget({
-          widget: new MarginWidget(gap, quotes, group.band ?? null),
+          widget: new MarginWidget(gap, quotes, group.band ?? null, group.quoteCard),
           block: true,
           side: 1,
         }).range(line.to),
@@ -1153,6 +1192,11 @@ export const markdownDisplay: Extension = [
               ...block,
               band: group.band,
               closesBand: state.doc.lineAt(block.end).number === group.bandEnd,
+              quoteCard: group.quoteCard,
+              quoteCardEnd:
+                group.quoteCardEnd &&
+                state.doc.lineAt(Math.max(block.end - 1, 0)).number ===
+                  state.doc.lineAt(Math.max(group.to - 1, 0)).number,
             }),
           ),
         ),

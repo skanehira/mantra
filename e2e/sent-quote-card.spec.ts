@@ -42,8 +42,13 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   const card = buffer.locator(".cm-line.cm-quote-line");
   await expect(card.filter({ hasText: "古い表を読み取り専用にする。" })).toBeVisible();
   await expect(
-    card.filter({ hasText: "新しい表を作る。" }).getByRole("button", { name: "元の箇所へ" }),
+    card
+      .filter({ hasText: "古い表を読み取り専用にする。" })
+      .getByRole("button", { name: "元の箇所へ" }),
   ).toBeVisible();
+  await expect(
+    card.filter({ hasText: "新しい表を作る。" }).getByRole("button", { name: "元の箇所へ" }),
+  ).toHaveCount(0);
   await capture(page, "送った指示の引用が薄いグレーの囲みに出た会話");
 
   await press("Shift+KeyG", "?");
@@ -62,7 +67,7 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   expect(errors).toEqual([]);
 });
 
-test("送った指示の引用の囲みの中でブロックが変わるときの余白と引用の線は、引用の行と同じ 13px と 11px を基準にする", async ({
+test("送った指示の引用の囲みの中でブロックが変わるときの余白は、引用の行と同じ 13px を基準にし、囲みの地と左の線を引く", async ({
   page,
   request,
 }) => {
@@ -97,40 +102,36 @@ test("送った指示の引用の囲みの中でブロックが変わるとき�
     buffer.locator(".cm-line.cm-quote-line").filter({ hasText: "本文の段落です。" }),
   ).toBeVisible();
   const measured = await buffer.evaluate((content) => {
-    const lines = [...content.querySelectorAll<HTMLElement>(".cm-line")];
-    const quote = lines.find(
-      (line) => line.classList.contains("cm-quote-line") && line.textContent?.includes("題名"),
-    )!;
     const px = (value: string) => Number.parseFloat(value);
-    const margins = [...content.querySelectorAll<HTMLElement>(".cm-file-margin")]
-      .filter((margin) => margin.previousElementSibling?.classList.contains("cm-quote-line"))
-      .map((margin) => {
-        const style = getComputedStyle(margin);
-        return {
-          height: px(style.height),
-          bodySize: style.getPropertyValue("--md-body-size").trim(),
-          linePad: style.getPropertyValue("--line-pad").trim(),
-          barLeft: px(style.backgroundPosition.split(" ")[0]),
-          barWidth: px(style.backgroundSize.split(" ")[0]),
-        };
-      });
+    const margin = [...content.querySelectorAll<HTMLElement>(".cm-file-margin")].find((entry) =>
+      entry.previousElementSibling?.classList.contains("cm-quote-line"),
+    )!;
+    const style = getComputedStyle(margin);
+    const fill = getComputedStyle(margin, "::before");
+    const bar = getComputedStyle(margin, "::after");
     return {
-      quoteBarLeft: px(getComputedStyle(quote).backgroundPosition.split(" ")[0]),
-      quoteBarWidth: px(getComputedStyle(quote).backgroundSize.split(" ")[0]),
-      margins,
+      height: px(style.height),
+      bodySize: style.getPropertyValue("--md-body-size").trim(),
+      linePad: style.getPropertyValue("--line-pad").trim(),
+      quoteBlock: margin.classList.contains("cm-file-quote-block"),
+      backgroundImage: style.backgroundImage,
+      fillLeft: px(fill.left),
+      fillBackground: fill.backgroundColor,
+      barLeft: px(bar.left),
+      barWidth: px(bar.width),
+      barBackground: bar.backgroundColor,
     };
   });
   expect(measured).toEqual({
-    quoteBarLeft: 11,
-    quoteBarWidth: 3.25,
-    margins: [
-      {
-        height: 13,
-        bodySize: "13px",
-        linePad: "calc(24px - 13px)",
-        barLeft: 11,
-        barWidth: 3.25,
-      },
-    ],
+    height: 13,
+    bodySize: "13px",
+    linePad: "calc(24px - 13px)",
+    quoteBlock: true,
+    backgroundImage: "none",
+    fillLeft: 12,
+    fillBackground: "rgb(244, 245, 247)",
+    barLeft: 14,
+    barWidth: 2,
+    barBackground: "rgb(225, 228, 234)",
   });
 });

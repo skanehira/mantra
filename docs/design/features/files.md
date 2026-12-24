@@ -269,6 +269,7 @@ PC のバッファでは、行の間の余白の要素 (行ではない、CodeMi
 - 余白の要素は、前のブロックの最後の行の後ろに置く。大きさは上の規則で決める (前の下の余白と次の上の余白の大きい方)
 - 引用の中の余白の要素には、引用の縦の線を引き、隣の行の引用の線と同じ位置に置く
 - 会話の発言の帯の中の余白の要素には、帯の地の色と左の線を引く。あなたの帯では地の色を raised にし、右に 16px 空ける。帯の地の色と左の線は、余白の要素のところでも途切れさせない
+- 送った指示の引用の囲みの中の余白の要素には、ground の地と左の 2px の line の線を引き、隣の行の囲みの地と線と同じ位置に置く。囲みの中の markdown の引用の線と帯の地の色は引かない
 - 余白の要素は行ではないので、カーソルの移動、選択、引用の行番号は変わらない。選択がかかる行でも余白は残す
 - コードの囲みの箱の内側の余白 (16px)、表のセルの余白、リストの字下げは今のままにする
 - リストの項目の間の 0.25em の余白は行の padding のままにする。項目の間に空行があるリストの項目の間の 1em と、項目の中の 2 つ目以降の段落の上の 1em は、余白の要素で入れる
@@ -1086,7 +1087,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | プロジェクトの画面へ戻ったときに、画面の記憶からファイルツリーを戻す単体テスト | テスト | `src/front/lib/browser.test.ts` | 足す |
 | 絵文字の一覧とショートコードの変換 (gemoji の aliases の一覧を同梱し、行頭か半角の空白の後ろの `:name:` を絵文字にする) | UI | `src/front/lib/files/emoji.ts` | 作る |
 | HTML のタグと属性の解析、描画するタグと属性の許可リスト、文字参照の解釈 | UI | `src/front/lib/files/markdown-html.ts` | 作る |
-| ブロックの間の余白の計算と、空行の高さ 0 と余白の要素の装飾 (見出し・段落・リスト・表・コードの囲み・引用・折りたたみ・横線の余白を GitHub の規則で決め、空行の行を高さ 0 にし、前のブロックの最後の行の後ろに余白の block widget を置く。引用の中の余白の要素に引用の線を引き、発言の帯の中の余白の要素に帯の地の色と左の線を引く。引用の線は帯の行の字下げに合わせる) | UI | `src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-blocks.ts` | 足す |
+| ブロックの間の余白の計算と、空行の高さ 0 と余白の要素の装飾 (見出し・段落・リスト・表・コードの囲み・引用・折りたたみ・横線の余白を GitHub の規則で決め、空行の行を高さ 0 にし、前のブロックの最後の行の後ろに余白の block widget を置く。引用の中の余白の要素に引用の線を引き、発言の帯の中の余白の要素に帯の地の色と左の線を引き、送った指示の引用の囲みの中の余白の要素に囲みの地と左の線を引く。引用の線は帯の行の字下げに合わせる) | UI | `src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-blocks.ts` | 足す |
 | 見出しの装飾 (太さ 600、折り返し、複数行の Setext 見出しのすべての行と最後の行だけの下線、隠した Setext の下線の行の高さ 0、先頭の空白を隠す) | UI | `src/front/lib/files/markdown-ranges.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | HTML と文字参照と絵文字の装飾 (タグを隠して装飾を付け、文字参照と絵文字のショートコードを隠して文字を出す。選択がかかる行ではソースの文字のまま) | UI | `src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-ranges.ts` | 足す |
 | スマホの Markdown が使う範囲の計算と、PC のバッファだけに当てる範囲 (HTML のタグ、文字参照、絵文字のショートコード、見出しの先頭の空白、複数行の Setext 見出しの行) を分ける。スマホの Markdown は今のままの範囲だけを使う | UI | `src/front/lib/files/markdown-ranges.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/phone/Markdown.tsx` | 足す |

@@ -1471,6 +1471,72 @@ describe("AI の発言の Markdown の表示", () => {
       },
     );
 
+    it("送った指示の引用の囲みの中の画像と図は、囲みの地と左の線を引き継ぐ", async () => {
+      const quote = {
+        kind: "conversation" as const,
+        mode: "line" as const,
+        text: "![画面](/tmp/a.png)\n\n```mermaid\ngraph TD\nA-->B\n```",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 5, col: 3 },
+      };
+      const card = (first: boolean, last: boolean) => ({
+        itemId: "s",
+        part: "body" as const,
+        first,
+        last,
+        button: first,
+        stale: false,
+        quote,
+      });
+      const quoted = (value: string, seqLine: number, first: boolean, last: boolean): LineInfo =>
+        text(value, { seq: 1, seqLine, markdown: true, quoteCard: card(first, last) });
+      const { view } = mount({
+        lines: [
+          { kind: "speaker", text: "あなた", seq: 1 },
+          quoted("> ![画面](/tmp/a.png)", 0, true, false),
+          quoted(">", 1, false, false),
+          quoted("> ```mermaid", 2, false, false),
+          quoted("> graph TD", 3, false, false),
+          quoted("> A-->B", 4, false, false),
+          quoted("> ```", 5, false, true),
+          text("直して", { seq: 1, seqLine: 6 }),
+        ],
+        display: [mermaidRenderer.of(async () => "<svg></svg>"), conversationDisplay("c")],
+      });
+      await nextFrame();
+      const css = [...document.head.querySelectorAll("style")]
+        .map((style) => style.textContent ?? "")
+        .join("\n");
+      const rule = (selector: string) =>
+        css.match(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+      const cardLines = Array.from(view.contentDOM.querySelectorAll(".cm-line.cm-quote-line"));
+      expect({
+        images: [...view.contentDOM.querySelector(".cm-md-images")!.classList],
+        diagram: [...view.dom.querySelector(".cm-mermaid")!.classList],
+        lastBeforeBlock: cardLines.at(-1)?.classList.contains("cm-quote-before-block"),
+        firstBeforeBlock: cardLines[0]?.classList.contains("cm-quote-before-block"),
+        fill: rule(".cm-file-quote-block::before"),
+        line: rule(".cm-file-quote-block::after"),
+        endFill: rule(".cm-file-quote-block.cm-file-quote-block-end::before"),
+        endLine: rule(".cm-file-quote-block.cm-file-quote-block-end::after"),
+        cancel: rule(".cm-line.cm-quote-line.cm-quote-last.cm-quote-before-block::before"),
+      }).toEqual({
+        images: ["cm-md-images", "cm-md-images-you", "cm-file-quote-block"],
+        diagram: ["cm-mermaid", "cm-mermaid-you", "cm-file-quote-block", "cm-file-quote-block-end"],
+        lastBeforeBlock: true,
+        firstBeforeBlock: false,
+        fill: expect.stringMatching(/background-color:\s*var\(--color-ground\)/),
+        line: expect.stringMatching(/width:\s*2px[^}]*background-color:\s*var\(--color-line\)/),
+        endFill: expect.stringMatching(
+          /bottom:\s*4px[^}]*border-bottom-left-radius:\s*6px[^}]*border-bottom-right-radius:\s*6px/,
+        ),
+        endLine: expect.stringMatching(/bottom:\s*4px/),
+        cancel: expect.stringMatching(
+          /bottom:\s*0[^}]*border-bottom-left-radius:\s*0[^}]*border-bottom-right-radius:\s*0/,
+        ),
+      });
+    });
+
     it("あなたの発言の本文が図で終わっても、送った画像が続くときは、帯の右下の角を送った画像の並びで丸め、図は丸めない", async () => {
       const sent = {
         kind: "image" as const,

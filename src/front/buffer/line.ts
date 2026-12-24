@@ -65,7 +65,9 @@ export type FieldDef = {
 export type QuoteCardPart = {
   itemId: string;
   part: "head" | "body" | "more";
+  first: boolean;
   last: boolean;
+  button: boolean;
   stale: boolean;
   quote: Quote;
 };

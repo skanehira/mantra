@@ -1049,7 +1049,9 @@ describe("画面の復元とコピー", () => {
     const card = (part: "head" | "body" | "more") => ({
       itemId: "s",
       part,
+      first: part === "head",
       last: part === "more",
+      button: part === "head",
       stale: false,
       quote,
     });

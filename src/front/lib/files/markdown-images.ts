@@ -250,17 +250,29 @@ class ImageRow extends WidgetType {
   private readonly images: readonly ShownImage[];
   private readonly band: Band | null;
   private readonly closesBand: boolean;
+  private readonly quoteCard: boolean;
+  private readonly quoteCardEnd: boolean;
 
-  constructor(images: readonly ShownImage[], band: Band | null, closesBand: boolean) {
+  constructor(
+    images: readonly ShownImage[],
+    band: Band | null,
+    closesBand: boolean,
+    quoteCard = false,
+    quoteCardEnd = false,
+  ) {
     super();
     this.images = images;
     this.band = band;
     this.closesBand = closesBand;
+    this.quoteCard = quoteCard;
+    this.quoteCardEnd = quoteCardEnd;
   }
   eq(other: ImageRow): boolean {
     return (
       other.band === this.band &&
       other.closesBand === this.closesBand &&
+      other.quoteCard === this.quoteCard &&
+      other.quoteCardEnd === this.quoteCardEnd &&
       other.images.length === this.images.length &&
       other.images.every(
         (image, index) =>
@@ -277,6 +289,8 @@ class ImageRow extends WidgetType {
       IMAGE_ROW,
       ...(this.band ? [BAND_CLASS[this.band]] : []),
       ...(this.closesBand ? [BAND_END] : []),
+      ...(this.quoteCard ? ["cm-file-quote-block"] : []),
+      ...(this.quoteCard && this.quoteCardEnd ? ["cm-file-quote-block-end"] : []),
     ].join(" ");
     const failed = failedImages(view);
     for (const image of this.images) {
@@ -326,6 +340,8 @@ export type ImageSpan = {
   to: number;
   band?: Band | null;
   bandEnd?: number;
+  quoteCard?: boolean;
+  quoteCardEnd?: boolean;
   ranges?: ImageRange[];
 };
 
@@ -333,7 +349,15 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
   const base = state.facet(markdownImageBase);
   const ranges: Range<Decoration>[] = [];
   const chunks: ImageChunk[] = [];
-  for (const { from, to, band = null, bandEnd, ranges: parts = [{ from, to }] } of spans) {
+  for (const {
+    from,
+    to,
+    band = null,
+    bandEnd,
+    quoteCard = false,
+    quoteCardEnd = false,
+    ranges: parts = [{ from, to }],
+  } of spans) {
     const chunk = {
       from,
       to,
@@ -344,13 +368,16 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
     const rows = new Map<number, ShownImage[]>();
     for (const image of chunk.images)
       if (!image.cell) rows.set(image.line, [...(rows.get(image.line) ?? []), image]);
+    const lastLine = state.doc.lineAt(Math.max(to - 1, 0)).number;
     for (const [line, images] of rows) {
       const closes = line === bandEnd;
+      const closesCard = quoteCard && quoteCardEnd && line === lastLine;
       const { from: start, to: end } = state.doc.line(line);
       if (closes) ranges.push(Decoration.line({ class: BAND_BEFORE_END }).range(start));
+      if (closesCard) ranges.push(Decoration.line({ class: "cm-quote-before-block" }).range(start));
       ranges.push(
         Decoration.widget({
-          widget: new ImageRow(images, band, closes),
+          widget: new ImageRow(images, band, closes, quoteCard, closesCard),
           block: true,
           side: 1,
         }).range(end),

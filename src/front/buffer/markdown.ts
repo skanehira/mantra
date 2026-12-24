@@ -59,6 +59,8 @@ function messages(state: EditorState) {
       prefix: questionPrefix(line),
       band,
       closesBand: band === "you" && !isBody(lines[last + 1]),
+      quoteCard: line.quoteCard !== undefined,
+      quoteCardEnd: lines[last].quoteCard?.last === true,
     });
     first = last + 1;
   }

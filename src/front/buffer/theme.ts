@@ -426,6 +426,13 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.cm-line.${QUOTE_LINE}.${QUOTE_FIRST}:not(.${QUOTE_HEAD})::after`]: { top: "8px" },
     [`.cm-line.${QUOTE_LINE}.${QUOTE_LAST}::after`]: { bottom: "4px" },
+    [`.cm-line.${QUOTE_LINE}.${QUOTE_LAST}.cm-quote-before-block`]: { paddingBottom: "0" },
+    [`.cm-line.${QUOTE_LINE}.${QUOTE_LAST}.cm-quote-before-block::before`]: {
+      bottom: "0",
+      borderBottomLeftRadius: "0",
+      borderBottomRightRadius: "0",
+    },
+    [`.cm-line.${QUOTE_LINE}.${QUOTE_LAST}.cm-quote-before-block::after`]: { bottom: "0" },
     [`.cm-line.${QUOTE_LINE}:not(.${QUOTE_HEAD}):not(.${QUOTE_MORE})`]: {
       fontSize: `${QUOTE_BODY_FONT_SIZE}px`,
       "--md-body-size": `${QUOTE_BODY_FONT_SIZE}px`,
@@ -445,6 +452,11 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.${QUOTE_HEAD} .${QUOTE_SOURCE}`]: { fontFamily: "var(--font-mono)" },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_ACT}`]: { paddingRight: "112px" },
+    [`.cm-line.${QUOTE_LINE}.${QUOTE_ACT}.cm-file-blank`]: {
+      height: "22px",
+      lineHeight: "22px",
+      overflow: "visible",
+    },
     [`.${QUOTE_BUTTON}`]: {
       position: "absolute",
       right: "20px",
@@ -460,11 +472,13 @@ function createBufferTheme(side: BufferSide): Extension {
       backgroundColor: "var(--color-surface)",
     },
     [`.${QUOTE_HEAD} .${QUOTE_BUTTON}`]: { top: "7px" },
+    [`.cm-line.${QUOTE_LINE}.${QUOTE_FIRST} .${QUOTE_BUTTON}`]: { top: "7px" },
     [`.${QUOTE_MORE} .${QUOTE_BUTTON}`]: { top: "3px" },
     [`.${QUOTE_STALE}`]: { color: "var(--color-wait)", marginLeft: "1em" },
     [`${activeLine}.${QUOTE_LINE}`]: { "--quote-fill": "var(--color-sel)" },
     [`.cm-line.${QUOTE_FLASH}:not(.${BAND_YOU}.${QUOTE_LINE})`]: {
       backgroundColor: "var(--color-sel) !important",
+      backgroundClip: "border-box !important",
     },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_FLASH}`]: { "--quote-fill": "var(--color-sel)" },
     [`.cm-line.${KIND_CLASS}image`]: {

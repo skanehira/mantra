@@ -152,8 +152,7 @@ function lineDecoration(
   if (card) {
     classes.push(QUOTE_LINE);
     if (card.part === "head") classes.push(QUOTE_HEAD);
-    if (index === 0 || lines[index - 1]?.quoteCard?.itemId !== card.itemId)
-      classes.push(QUOTE_FIRST);
+    if (card.first) classes.push(QUOTE_FIRST);
     if (card.last) classes.push(QUOTE_LAST);
     if (card.part === "more") classes.push(QUOTE_MORE);
     if (card.part === "body" && card.quote.kind !== "conversation") classes.push(QUOTE_SOURCE);
@@ -247,9 +246,7 @@ class QuoteWidget extends WidgetType {
 }
 
 function quoteHasButton(card: QuoteCardPart): boolean {
-  if (card.quote.kind === "terminal") return false;
-  if (card.quote.kind === "file") return card.part === "head";
-  return card.last;
+  return card.button;
 }
 
 function quoteDecorations(line: LineInfo, from: number, to: number): Range<Decoration>[] {
