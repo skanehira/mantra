@@ -78,6 +78,7 @@ export function ProjectPage({
           label={`${name ?? "プロジェクト"}のボード`}
           viewName="project"
           posKey={`/projects/${id}:main:project`}
+          setStatus={rows.setStatus}
           onReorderColumns={(order) => store.saveBoardColumns(order as ColumnName[])}
           columns={
             state.data

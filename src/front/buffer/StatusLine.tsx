@@ -30,6 +30,11 @@ export function StatusLine({
       <span className={`shrink-0 rounded font-mono px-2 font-bold text-ground ${colors[mode]}`}>
         {mode}
       </span>
+      {state.boardMarks ? (
+        <span className="shrink-0 font-bold text-accent">
+          {`マーク ${state.boardMarks.count} 件${state.boardMarks.targetLabel ? ` → ${state.boardMarks.targetLabel}` : ""}`}
+        </span>
+      ) : null}
       {workspaceName ? (
         <span className="max-w-1/4 shrink-0 truncate font-bold text-ink" title={workspaceName}>
           {state.prompt?.registration ? "表示中 " : ""}

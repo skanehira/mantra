@@ -1,12 +1,36 @@
 import type { InboxCard, InboxResponse } from "../../../shared/inbox/schema";
+import type { ConversationStatus } from "../../../shared/activity/stage";
 import type { BufferController } from "../../buffer/controller";
 import type { ActionContext } from "../../buffer/keymap/registry";
 
 export type CardActions = {
   closeConversation: (id: string, title: string, projectId: string) => void;
   deleteConversation: (id: string) => Promise<void>;
-  mergeConversation?: (id: string, title: string, projectId: string) => void;
+  setStatus?: (id: string, status: ConversationStatus) => Promise<unknown>;
 };
+export type MarkedCardMoveResult =
+  | { key: string; ok: true }
+  | { key: string; ok: false; message: string | null };
+export async function moveMarkedCards(
+  cards: readonly { key: string; id: string }[],
+  status: ConversationStatus,
+  setStatus: (id: string, status: ConversationStatus) => Promise<unknown>,
+): Promise<MarkedCardMoveResult[]> {
+  const results: MarkedCardMoveResult[] = [];
+  for (const card of cards) {
+    try {
+      await setStatus(card.id, status);
+      results.push({ key: card.key, ok: true });
+    } catch (error) {
+      results.push({
+        key: card.key,
+        ok: false,
+        message: error instanceof Error && error.message ? error.message : null,
+      });
+    }
+  }
+  return results;
+}
 
 function findCard(
   data: InboxResponse | null,
@@ -51,16 +75,6 @@ export function registerCardActions(
             },
           );
         else actions.closeConversation(card.id, title, card.project.id);
-        return true;
-      },
-    }),
-    controller.registerActionInterceptor("board.merge", {
-      views: [view],
-      run(context) {
-        const found = current(context);
-        if (!found) return true;
-        if (found.column === "merge")
-          actions.mergeConversation?.(found.card.id, found.card.title, found.card.project.id);
         return true;
       },
     }),

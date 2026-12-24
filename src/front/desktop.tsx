@@ -61,7 +61,6 @@ import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
 import { registerBoardActions } from "./components/board/Board";
 import { createStatusCardLookup, registerStatusCommand } from "./lib/conversation/status-command";
-import { mergeConversation, openMergeConfirm } from "./lib/conversation/merge-approval";
 import { ProjectPage, shownProject } from "./pages/project";
 import { settingsPositionKey, settingsTab } from "./components/settings/SettingsForm";
 import { SettingsSaves } from "./components/settings/field-saves";
@@ -517,42 +516,11 @@ function startDesktop(
       terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
     },
   );
-  const mergingConversations = new Set<string>();
   const rowActions = {
     closeConversation: conversations.closeConversation,
     deleteConversation: conversations.deleteConversation,
-    mergeConversation: (id: string, title: string, projectId: string) => {
-      if (mergingConversations.has(id)) return;
-      void (async () => {
-        let defaultBranch: string;
-        try {
-          defaultBranch = (await conversationApi.projectSettings(projectId)).defaultBranch;
-        } catch (error) {
-          controller.notify(
-            error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
-            "error",
-          );
-          return;
-        }
-        openMergeConfirm({
-          controller,
-          title,
-          defaultBranch,
-          confirm: () => {
-            if (mergingConversations.has(id)) return;
-            mergingConversations.add(id);
-            void mergeConversation({
-              api: conversationApi,
-              id,
-              title,
-              defaultBranch,
-              controller,
-              refresh: () => inbox.reload(),
-            }).finally(() => mergingConversations.delete(id));
-          },
-        });
-      })();
-    },
+    setStatus: (id: string, status: Parameters<typeof conversationApi.setStatus>[1]) =>
+      conversationApi.setStatus(id, status),
   };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
   const stopStatusCommand = registerStatusCommand({

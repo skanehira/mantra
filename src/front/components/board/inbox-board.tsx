@@ -211,10 +211,12 @@ function CardContent({
   card,
   column,
   env,
+  marked,
 }: {
   card: InboxCard;
   column: ColumnName;
   env: CardEnvironment;
+  marked: boolean;
 }) {
   const tone = signTones[card.sign];
   const status = cardStatus(card, column, env.now, env.runnerConnected);
@@ -230,6 +232,11 @@ function CardContent({
       <div
         className={`text-[14px] leading-[21px] [overflow-wrap:anywhere] ${card.unread ? "font-bold" : "font-medium"}`}
       >
+        {marked ? (
+          <span className="mr-1.5 inline-block rounded-[3px] bg-accent px-1 text-[10px] leading-4 font-bold text-white align-[1px]">
+            マーク
+          </span>
+        ) : null}
         {card.unread ? (
           <span aria-label="未読" className="mr-1.5 align-[2px] text-[9px] text-accent">
             ●
@@ -364,7 +371,10 @@ export function cardItem(card: InboxCard, column: ColumnName, env: CardEnvironme
     },
     copy: [card.title, status, progress, foot].filter(Boolean).join("\n"),
     dashed: false,
-    content: <CardContent card={card} column={column} env={env} />,
+    content: (marked) => <CardContent card={card} column={column} env={env} marked={marked} />,
+    conversationId: card.id,
+    closed: card.closedAt !== null,
+    remainsUrgent: card.section === "decision",
   };
 }
 
@@ -373,7 +383,7 @@ export function actionItem(id: string, text: string, action: string): BoardItem 
     line: { kind: "row", id, text, action },
     copy: text,
     dashed: true,
-    content: <div className="text-muted">{text}</div>,
+    content: () => <div className="text-muted">{text}</div>,
   };
 }
 

@@ -8,7 +8,7 @@ import {
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("（US-093）PC の一覧のマージ承認のカードで m を押し、確認のモーダルで y を押すと、会話がマージされる", async ({
+test("（US-093）PC のマージ承認の会話の画面で「マージする」ボタンを押し、確認のモーダルで y を押すと、会話がマージされる", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME!;
@@ -38,15 +38,21 @@ test("（US-093）PC の一覧のマージ承認のカードで m を押し、�
       "data-column",
       "merge",
     );
-    await capture(page, "一覧のマージ承認のカードを選んだ状態");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(`/conversations/${conversationId}`);
+    const button = page.locator(".cm-menu-button", { hasText: "マージする" });
+    await expect(button).toBeVisible();
+    await capture(page, "マージ承認の会話の画面にマージするボタンが出た状態");
 
-    await page.keyboard.press("m");
+    await button.click();
     const dialog = page.getByRole("dialog", { name: `「${title}」を main にマージしますか?` });
     await expect(dialog).toBeVisible();
     await capture(page, "マージの確認のモーダルを出した状態");
 
     await page.keyboard.press("y");
     await expect(dialog).toHaveCount(0);
+    await expect(button).toHaveCount(0);
+    await page.goBack();
     const done = inbox.locator('[data-column="done"]');
     await expect(done.getByText(title, { exact: true })).toBeVisible();
     await expect(

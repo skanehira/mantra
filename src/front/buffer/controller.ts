@@ -177,6 +177,7 @@ export type WindowHandle = {
 export type ItemKeyTarget = {
   acceptsKey?(this: void, token: string): boolean;
   clearPending?(): void;
+  beforeOpen?(): boolean;
   visual(): boolean;
   builtin(key: string, count: number | undefined): boolean;
   escape(): void;
@@ -187,6 +188,7 @@ export type ItemKeyTarget = {
   search(query: string, direction: 1 | -1, preview: boolean): boolean;
   endSearch(): void;
 };
+export type BoardMarksStatus = { count: number; targetLabel: string | null };
 export type ItemSearch = { query: string; direction: 1 | -1 };
 export type RecordTarget = { seq: number; seqLine?: number };
 export type RecordOpener = (
@@ -236,6 +238,7 @@ export type BufferSnapshot = {
   splitId: string;
   layout: LayoutNode;
   splits: readonly { id: string; url: string; entry?: string; pending?: boolean }[];
+  boardMarks: BoardMarksStatus | null;
 };
 export type ImageModal = {
   urls: readonly string[];
@@ -394,6 +397,7 @@ export class BufferController {
   private state: BufferSnapshot;
   private listeners = new Set<() => void>();
   private windows = new Map<string, WindowRegistration>();
+  private boardMarks = new Map<string, BoardMarksStatus>();
   private splitPrompts = new Map<string, () => PromptSpec | undefined>();
   private promptUpdates = new Map<string, (text: string, cursorToEnd?: boolean) => void>();
   private promptFocuses = new Map<string, (insert: boolean) => void>();
@@ -555,6 +559,7 @@ export class BufferController {
       splitId: activeSplit.id,
       layout: this.splitWindows.layout,
       splits: this.splitSnapshot(),
+      boardMarks: null,
     };
     this.actions.register({
       name: "link.open",
@@ -879,6 +884,7 @@ export class BufferController {
       splitId: this.splitWindows.focused,
       layout: this.splitWindows.layout,
       splits: this.splitSnapshot(),
+      boardMarks: this.boardMarks.get(`${this.splitWindows.focused}:main`) ?? null,
       version: this.state.version + 1,
     };
     this.syncSplitRuntime(previous, this.state);
@@ -1258,6 +1264,17 @@ export class BufferController {
     )
       return draft;
     return { ...draft, background: true };
+  }
+  setBoardMarks(splitId: string, status: BoardMarksStatus | null): void {
+    const key = `${splitId}:main`;
+    if (status === null) {
+      if (!this.boardMarks.delete(key)) return;
+    } else {
+      const previous = this.boardMarks.get(key);
+      if (previous?.count === status.count && previous.targetLabel === status.targetLabel) return;
+      this.boardMarks.set(key, status);
+    }
+    this.update({});
   }
   registerWindow(
     side: string,
@@ -2371,6 +2388,7 @@ export class BufferController {
       }
       const action = exact.to.action;
       if (action === "open") {
+        if (!number && target.beforeOpen?.()) return;
         this.open({ keepCursor: visual });
         if (visual) target.exitVisual();
         return;

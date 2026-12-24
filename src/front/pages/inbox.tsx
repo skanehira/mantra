@@ -74,6 +74,7 @@ export function InboxPage({ store, controller, rows, motion, schedule }: BoardPa
           }
           viewName="inbox"
           posKey="/:main:inbox"
+          setStatus={rows.setStatus}
           onReorderColumns={(order) => store.saveBoardColumns(order as ColumnName[])}
           columns={
             state.data && !noProjects

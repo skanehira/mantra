@@ -211,6 +211,10 @@ input, textarea, select { color:var(--ink); }
 .bd-new { border-style:dashed; color:var(--muted); }
 .bd-empty { color:var(--muted); font-size:12px; padding:8px 4px 2px; }
 .bd-card.bd-cur { border-color:var(--muted); }
+.bd-card.bd-sel { background:var(--sel); border-color:color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.bd-mark { display:inline-block; margin-right:6px; padding:0 4px; border-radius:3px; background:var(--accent); color:#fff; font-size:10px; line-height:16px; font-weight:700; vertical-align:1px; }
+.bd-col.bd-target { outline:2px solid var(--accent); outline-offset:-2px; }
+.bd-target-tag { margin-left:auto; font-size:11px; font-weight:700; color:var(--accent); }
 /* ツリーの状態の記号と件数 (ボードの記号と同じ意味と色) */
 .tr-sign { font-family:"Cica","JetBrains Mono",ui-monospace,monospace; font-weight:700; }
 .tr-wait { color:var(--wait); } .tr-ask { color:var(--accent); } .tr-doing { color:var(--doing); } .tr-idle, .tr-draft, .tr-gone { color:var(--muted); } .tr-done { color:var(--done); }
@@ -1934,7 +1938,7 @@ const HELP = [
   { k: "note", t: "名前の列の値を :map <キー> <動作> の <動作> に書くと、キーを割り当てられます。" },
   { k: "head", t: "開く・戻る" },
   hk("go", "カーソルの下のリンクを開く", "会話・スレッド・サブエージェント・Markdown ファイル", "link.open"),
-  hk("Enter", "開く・選ぶ"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"),
+  hk("Enter", "開く・選ぶ (ボードでマークがあるときは移動)", "どこでも", "open"), hk("番号 + Enter", "その番号の操作を実行する (例: 2 Enter)", "操作の一覧がある画面"), hk("-", "1 つ前の画面へ戻る"),
   hk("Ctrl+o", "飛ぶ前の位置へ戻る", "会話"), hk("Space h", "一覧を開く"), hk("Space p", "切り替えの窓を開く"), hk("Space n", "会話を始める"), hk("Space z", "会話を締めくくる", "会話"),
   { k: "head", t: "設定と左のツリー" },
   hk("Tab / Shift+Tab", "次 / 前の操作先へ", "設定と左のツリー", "—"),
@@ -1972,6 +1976,7 @@ const HELP = [
   hk("Space s c", "指示だけ送る", "会話", "stock.send.instructions"),
   hk("Space s g", "GitHub に投稿する", "範囲選択", "stock.publish"), hk("Space r", "スレッド"), hk("Space a", "サブエージェントの一覧", "会話"),
   { k: "head", t: "そのほか" },
+  hk("m", "カードをマークする・外す", "一覧とプロジェクトのボード", "board.mark"),
   hk("Space j", "実行中のコマンドの一覧", "会話", "command.list"),
   hk("x", "選んだコマンドを止める", "コマンドの一覧・表示", "command.stop"),
   hk("Space t", "タイムライン"), hk("Space e", "ファイルツリー"), hk("Space /", "ファイルの中身を検索"), hk("Space f", "会話を検索"), hk("Space u", "通知の領域へ移る", "どこでも", "notifications.open"),
@@ -3066,11 +3071,11 @@ function Spin() {
 }
 const BOARD_LOCAL = ["h", "l", "j", "k", "gg", "G", "0", "^", "$", "<C-d>", "<C-u>", "yy", "<Esc>", "dd", "cc", "i", "a", "<CR>"];
 const BOARD_SEQS = [...BOARD_LOCAL, ...KEYS.map(([k]) => k).filter((k) => !BOARD_LOCAL.includes(k))];
-function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine, drag }) {
+function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine, drag, multi }) {
   if (crash) throw new Error("demo");
   const host = useRef(null), cards = useRef([]), seq = useRef(""), count = useRef(""), latest = useRef({});
   const fit = (n) => Math.max(0, Math.min(lines.length - 1, n));
-  const [cur, setCur] = useState(() => fit(startLine ?? POS["bd:" + posKey] ?? 0));
+  const [cur, setCur] = useState(() => { const m = multi?.startTitle ? lines.findIndex((l) => l.title === multi.startTitle) : -1; return fit(startLine ?? (m >= 0 ? m : undefined) ?? POS["bd:" + posKey] ?? 0); });
   latest.current = { act, onKeys, onMode, onFocus, onLine, lines, cur };
   const ids = (c) => latest.current.lines.flatMap((l, i) => (l.col === c ? [i] : []));
   useEffect(() => { setCur((c) => fit(c)); }, [lines.length]);
@@ -3128,14 +3133,15 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
     <div ref={host} tabIndex={0} role="grid" aria-label="ボード" data-sketch-change="kanban:一覧をカンバンにする" className={"bd" + (drag ? " bd--dragging" : "")} onKeyDown={onKeyDown} onFocus={() => latest.current.onFocus?.()}>
       <div className="bd-cols">
         {columns.map((c) => { const xs = lines.flatMap((l, i) => (l.col === c ? [i] : [])), n = xs.filter((i) => lines[i].k === "card").length; const dragSource = drag?.from === c, dragTarget = drag?.to === c; return (
-          <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "")} aria-label={c}>
+          <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "") + (multi?.target === c ? " bd-target" : "")} aria-label={c}>
             {dragTarget ? <div className="bd-drag-ghost" aria-hidden="true"><span>{drag.from}</span><span className="bd-n">{lines.filter((l) => l.col === drag.from && l.k === "card").length}</span></div> : null}
-            <div className="bd-colhead" {...(c === "要対応" ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}><span>{c}</span>{c === "要対応" && n ? <span className="bd-hot">{n}</span> : <span className="bd-n">{n}</span>}</div>
+            <div className="bd-colhead" {...(c === "要対応" ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}><span>{c}</span>{c === "要対応" && n ? <span className="bd-hot">{n}</span> : <span className="bd-n">{n}</span>}{multi?.target === c && <span className="bd-target-tag">移動先</span>}</div>
             {xs.map((i) => { const l = lines[i], on = i === cur ? " bd-cur" : "";
               if (l.k !== "card") return <div key={i} ref={(el) => { cards.current[i] = el; }} className={"bd-card bd-new" + on} onMouseDown={() => setCur(i)} onClick={() => latest.current.act?.("enter")}>＋ {l.cols?.[1] || l.t}</div>;
+              const sel = multi && multi.cards.includes(l.title), marked = sel;
               return (
-                <div key={i} ref={(el) => { cards.current[i] = el; }} className={`bd-card bd-t-${l.tone || "idle"}` + on} onMouseDown={() => setCur(i)} onDoubleClick={() => latest.current.act?.("enter")} {...(l.change ? { "data-sketch-change": l.change } : {})}>
-                  <div className="bd-title">{l.unread && <span className="bd-unread" aria-label="未読">●</span>}<span className={l.unread ? "font-bold" : ""}>{l.title}</span></div>
+                <div key={i} ref={(el) => { cards.current[i] = el; }} className={`bd-card bd-t-${l.tone || "idle"}` + on + (sel ? " bd-sel" : "")} onMouseDown={() => setCur(i)} onDoubleClick={() => latest.current.act?.("enter")} {...(l.change ? { "data-sketch-change": l.change } : {})}>
+                  <div className="bd-title">{marked && <span className="bd-mark">マーク</span>}{l.unread && <span className="bd-unread" aria-label="未読">●</span>}<span className={l.unread ? "font-bold" : ""}>{l.title}</span></div>
                   {(l.pri === "高" || l.pri === "低" || !l.noTag) && <div className="bd-meta">
                     {l.pri === "高" ? <span className="bd-pri">優先度 高</span> : l.pri === "低" ? <span className="bd-pri bd-pri-low">優先度 低</span> : null}
                     {!l.noTag && <span className="bd-proj" style={{ "--pc": PROJECT_COLOR[l.project] || "var(--muted)" }}>{l.project}</span>}</div>}
@@ -4522,6 +4528,7 @@ function PC() {
   const [promptImages, setPromptImages] = useState(false);
   const [pathText, setPathText] = useState(input?.kind === "パス" ? input.text : "");
   const [cmd, setCmd] = useState(() => once("pc.cmd") ?? "");
+  const [multi] = useState(() => once("pc.multi"));
   const [cmdSel, setCmdSel] = useState(0);
   const [cmdClosed, setCmdClosed] = useState(false);
   const [term, setTerm] = useState(() => (load("pc.termDemo", false) === "shop-api" ? TERM_DEMO_SHOP : load("pc.termDemo", false) ? TERM_DEMO : ["$ "]));
@@ -5478,7 +5485,7 @@ function PC() {
                   <button className={BTN} onClick={register}>＋ プロジェクトを登録する</button>
                 </div>
               </div>
-              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag}
+              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi}
                   {...bufProps("main")} />
               : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
@@ -5680,6 +5687,7 @@ function PC() {
       </div>}
       <div className="h-7 shrink-0 text-[12px] flex gap-3 border-t border-line bg-ground items-center px-2 overflow-hidden whitespace-nowrap">
         {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-2 text-[12px] leading-4 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
+        {multi && <span className="font-bold text-accent shrink-0">{`マーク ${multi.cards.length} 件`}{multi.target ? ` → ${multi.target}` : ""}</span>}
         <div data-sketch-change="ws:現在の表示先" className="flex items-center gap-2 max-w-[25%] font-bold shrink-0">
           {(registration || pathEntry) && <span className="text-muted font-normal">表示中</span>}<WorkspaceName name={space} index={spaces.indexOf(space)}/>
         </div>
@@ -6589,6 +6597,7 @@ const SCREENS = [
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・マージ承認・PR・ペンディング・完了の 8 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
   ["PC", "並び替え", "一覧のカラムをドラッグしている画面は pc-home--column-drag、左のツリーのプロジェクトをドラッグしている画面は pc-home--project-drag。", "UC-001"],
+  ["PC", "まとめて移す", "同じカラムのカードを m でマークし、移動先のカラムを選んだ画面は pc-home--multi-marks。", "UC-001, US-024"],
   ["PC", "プロジェクト", "一覧と同じ 8 つのカラムのボードをそのプロジェクトに絞る。応答のカラムの最後に「会話を始める」", "US-003, 018, 064, 065"],
   ["PC", "会話", "issue にしない壁打ち。/dev-spec を起動する", "US-018, 064"],
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
@@ -6767,6 +6776,7 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
 const SKETCH_VIEWS = {
   "pc-home": pc({ s: "home" }),
   "pc-home--column-drag": pc({ s: "home" }, null, { once: { "pc.columnDrag": { from: "設計", to: "実装", side: "before" } } }),
+  "pc-home--multi-marks": pc({ s: "home" }, null, { keep: { "pc.treeOpen": false }, once: { "pc.multi": { cards: ["ログの保存期間を設定する", "確認メールの文面を直す"], startTitle: "ログの保存期間を設定する", target: "ペンディング" } } }),
   "pc-home--project-drag": pc({ s: "home", navOpen: true }, null, { keep: { "nav.hide.仕事": false, "nav.expanded.仕事": [] }, once: { "pc.projectDrag": { from: "notes-cli", to: "booking-web", side: "before" } } }),
   "pc-home--improvements-round": pc({ s: "home" }, null, { keep: { "pc.impRound": "running" } }),
   "pc-home--improvements-applying": pc({ s: "home" }, null, { keep: { "pc.impWork": "applying" } }),

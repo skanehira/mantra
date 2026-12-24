@@ -13,7 +13,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 1. 開発者が画面を開くと、左にツリー、中央に主の領域、下にステータス行が出る。主の領域は上下・左右に分割したウィンドウに分けられる。右のウィンドウは必要なときだけ出る。右のウィンドウの幅は、主の領域との境目をマウスでドラッグして変える。左のツリーは Space m で閉じ、もう一度押すと開く
 2. 会話やファイルでは文字・行・矩形を選んで引用する。会話や Markdown ファイルでは Web リンクも開ける。ターミナルの Normal モードでは文字か行を選んで引用にする
-3. 一覧とプロジェクトのボードでは h / j / k / l でカードを選び、Enter で開く。左のツリーでは上下で項目を移り、左右で見出しを開閉する
+3. 一覧とプロジェクトのボードでは h / j / k / l でカードを選び、Enter で開く。同じカラムのカードは m でマークして移動先のカラムへまとめて移せる。左のツリーでは上下で項目を移り、左右で見出しを開閉する
 4. 設定では左右で全体とプロジェクトのタブを切り替え、Tab や j / k で項目を選ぶ。Enter で編集を始めるか、選択肢を開く。数の値は Ctrl+a / Ctrl+x でも増減できる
 5. プレフィックス (既定は Space) を押すと、続けて押せるキーの候補が出る。コロンを押すと、コマンドを打てる。コマンド行でも Vim のコマンド行の編集キーが使え、:! でシェルコマンドを実行して結果を確かめ、:r! で出力を入力欄に入れられる
 6. 会話で i を押すと入力欄が開き、Vim と同じモードで書く。Normal モードの Enter で送り、どちらのモードでも Ctrl+Enter ですぐ送る
@@ -850,11 +850,12 @@ type KeymapEntry = {
 
 | キー | 動作の名前 | 動作 | 使える場所 | 処理を持つ機能 |
 | --- | --- | --- | --- | --- |
-| Enter | `open` | 行の先を開く。Markdown の折りたたみの見出しでは開閉する。メニューの行では実行する。値の欄では値を書く (「値の欄」) | Normal、部品のウィンドウの行単位の選択 | `buffer-ui` |
+| Enter | `open` | 行の先を開く。Markdown の折りたたみの見出しでは開閉する。メニューの行では実行する。値の欄では値を書く (「値の欄」)。ボードでマークしたカードがあるときは、マークしたカードを移動先のカラムへ移す (`features/inbox.md`「カードをまとめて移す」) | Normal、部品のウィンドウの行単位の選択 | `buffer-ui` |
 | 番号 + Enter | `open` | その番号のメニューの行を実行する | Normal | `buffer-ui` |
 | `h` / `l` | `menu.prev` / `menu.next` | 並びの左 / 右のボタンへ移る (「メニューの行」) | Normal (メニューの行) | `buffer-ui` |
 | `h` / `l` | `image.row.prev` / `image.row.next` | 画像の並びの左 / 右の画像を選ぶ (`features/conversation.md`「画像の並び」) | Normal (画像の行) | `conversation` |
-| `h` / `l`、`0` / `^` / `$` | `board.left` / `board.right`、`board.first` / `board.last` | ボードの左 / 右のカラム、最初 / 最後のカラムのカードへ移る。ボードのほかの移動は `features/inbox.md`「一覧の操作」にある | Normal (ボード) | `inbox` |
+| `h` / `l`、`0` / `^` / `$` | `board.left` / `board.right`、`board.first` / `board.last` | ボードの左 / 右のカラム、最初 / 最後のカラムのカードへ移る。マークしたカードがあるあいだは、移動先の列を移る。ボードのほかの移動は `features/inbox.md`「一覧の操作」にある | Normal (ボード) | `inbox` |
+| `m` | `board.mark` | カーソルのカードのマークを付ける / 外す。同じカラムのカードに複数付けられる。マークしたカードがあるあいだは、`board.left` / `board.right` / `board.first` / `board.last` と `open` が移動先のカラムの選択と移動の実行になる (`features/inbox.md`「カードをまとめて移す」) | Normal (ボード) | `inbox` |
 | `-` | `back` | 1 つ前の画面へ戻る。右のウィンドウでは 1 つ前の表示へ | Normal | `buffer-ui` |
 | `:` | `cmdline` | コマンド行を開く | Normal、Visual | `buffer-ui` |
 | `q` | `right.close` | 右のウィンドウを閉じる | Normal | `buffer-ui` |
@@ -1039,7 +1040,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
 | 状況を思い出す | `recap.recent` |
-| そのほか | `menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
+| そのほか | `board.left`、`board.right`、`board.first`、`board.last`、`board.mark`、`menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`worktree.list`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |
 | 移動と選択 (Vim と同じ) | 組み込みのキー (「既定の割り当て」の表の下の一覧) と、その一覧に無い `Ctrl+f` `Ctrl+b` `←` `→` `↓` `↑` (「ターミナルの Normal モード」の表のキー)。部品のウィンドウで何もしないキーには「バッファだけ」と書く (メニューの行と画像の行の `h` / `l` と、ファイルツリーの `l` / `h` はアプリの動作の節に出る)。ターミナルの Normal モードで使えるキーには、使える場所に「ターミナルの Normal モード」も書く |
@@ -1491,10 +1492,10 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 - ターミナルの画面では、モードの札に TERMINAL (入力中)、NORMAL、VISUAL (文字単位の選択)、VISUAL LINE (行単位の選択)、COMMAND (コマンド行と検索の欄) だけを出す
 - モードの札は等幅 12px 太字、角 4px、字は ground にし、左右 8px の余白を取る。高さは 16px とする。地は NORMAL が muted、INSERT と REPLACE が done、VISUAL と IMAGE が accent、COMMAND が ink、TERMINAL が doing である
 - 文字は 12px とし、はみ出した分は切る
-- ステータス行には、キーのヒント、操作中のウィンドウの名前、各機能の件数や状況、「:h ヘルプ」を出さない。ワークスペース名は `features/status-line.md`「ステータス行の並び」に、AI の作業中の表示は `features/work-monitor.md`「作業中の会話の表示」に従う。キーは `:h` のヘルプ (`features/operations.md`「ヘルプの画面」) とプレフィックスの候補で調べる。入力欄の下の段 (「入力欄」) とコマンド行 (「コマンド (`:` で始まる)」) の案内は、ステータス行とは別に出す
+- ステータス行には、キーのヒント、操作中のウィンドウの名前、各機能の件数や状況、「:h ヘルプ」を出さない。例外として、一覧とプロジェクトのボードでカードをマークしているあいだは、マークの件数と移動先のカラムを出す (`features/status-line.md`「ステータス行の並び」)。ワークスペース名は `features/status-line.md`「ステータス行の並び」に、AI の作業中の表示は `features/work-monitor.md`「作業中の会話の表示」に従う。キーは `:h` のヘルプ (`features/operations.md`「ヘルプの画面」) とプレフィックスの候補で調べる。入力欄の下の段 (「入力欄」) とコマンド行 (「コマンド (`:` で始まる)」) の案内は、ステータス行とは別に出す
 
 決定: ステータス行には、モードの札と表示中のワークスペース名を置く。接続状態と AI の表示をその右に並べる。
-理由: 開発者が会話を読みながら、AI の値 (コンテキストの使用率、利用枠、プロバイダーとモデル) を確認できる。キーはヘルプとプレフィックスの候補で引ける。件数は一覧の見出しにも出ている。
+理由: 開発者が会話を読みながら、AI の値 (コンテキストの使用率、利用枠、プロバイダーとモデル) を確認できる。キーはヘルプとプレフィックスの候補で引ける。件数は一覧の見出しにも出ている。ただし、ボードでマークしているあいだのマークの件数と移動先のカラムは操作に要るので出す。
 採らなかった案: ステータス行の右寄せの場所に値を足す (ヒントと幅を取り合い、狭い窓で切れる)。値のために、メッセージ行とは別の行をステータス行の上に足す (主のウィンドウがさらに 1 行分狭くなる)。
 
 ### 位置の記憶

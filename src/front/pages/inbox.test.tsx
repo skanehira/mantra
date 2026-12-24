@@ -2,6 +2,7 @@ import { createWorkspaceApi } from "../lib/workspaces/api";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ConversationStatus } from "../../shared/activity/stage";
 import type { InboxCard } from "../../shared/inbox/schema";
 import { BufferController } from "../buffer/controller";
 import { Layout } from "../buffer/Layout";
@@ -32,7 +33,7 @@ function mount(
   disposals.push(registerBoardActions(controller, ["inbox"]));
   const closeConversation = vi.fn();
   const deleteConversation = vi.fn(async () => {});
-  const mergeConversation = vi.fn();
+  const setStatus = vi.fn(async (_id: string, _status: ConversationStatus) => ({}));
   const result = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <Layout
@@ -42,7 +43,7 @@ function mount(
           <InboxPage
             store={fixture.store}
             controller={controller}
-            rows={{ closeConversation, deleteConversation, mergeConversation }}
+            rows={{ closeConversation, deleteConversation, setStatus }}
             motion={fullMotion}
             schedule={() => () => {}}
           />
@@ -60,7 +61,7 @@ function mount(
     notify,
     closeConversation,
     deleteConversation,
-    mergeConversation,
+    setStatus,
     boardElement,
   };
 }
@@ -338,8 +339,754 @@ describe("一覧のボード", () => {
   });
 });
 
+describe("一覧のボードのカードをまとめて移す", () => {
+  const waiting = (patch: Partial<InboxCard> = {}) =>
+    card({ sign: "waiting", section: null, reason: null, status: "", ...patch });
+  const columnOf = (name: string) => screen.getByRole("group", { name });
+  const statusLine = () => screen.getAllByRole("status").at(-1)?.textContent ?? "";
+  const markOf = (title: string) => within(cardOf(title)).queryByText("マーク", { exact: true });
+  const isMarked = (title: string) => ({
+    badge: markOf(title)?.textContent ?? null,
+    background: cardOf(title).className.includes("bg-sel"),
+  });
+  const targetColumns = () =>
+    screen
+      .getAllByRole("group")
+      .flatMap((column) =>
+        within(column).queryByText("移動先", { exact: true })
+          ? [column.getAttribute("aria-label")]
+          : [],
+      );
+
+  it("（US-024）m でカーソルのカードをマークし、同じカラムのほかのカードもマークでき、m と Esc で外せる", async () => {
+    const first = waiting({ key: "conversation:a", id: "a", title: "一枚目" });
+    const second = waiting({ key: "conversation:b", id: "b", title: "二枚目" });
+    const { boardElement } = mount(inboxFixture(board({ reply: [first, second] })));
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+
+    press(boardElement(), "m");
+    expect({
+      first: isMarked("一枚目"),
+      second: isMarked("二枚目"),
+      status: statusLine(),
+    }).toEqual({
+      first: { badge: "マーク", background: true },
+      second: { badge: null, background: false },
+      status: "NORMALマーク 1 件",
+    });
+
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    expect({ first: isMarked("一枚目"), second: isMarked("二枚目"), status: statusLine() }).toEqual(
+      {
+        first: { badge: "マーク", background: true },
+        second: { badge: "マーク", background: true },
+        status: "NORMALマーク 2 件",
+      },
+    );
+
+    press(boardElement(), "m");
+    expect({ first: isMarked("一枚目"), second: isMarked("二枚目"), status: statusLine() }).toEqual(
+      {
+        first: { badge: "マーク", background: true },
+        second: { badge: null, background: false },
+        status: "NORMALマーク 1 件",
+      },
+    );
+
+    press(boardElement(), "m");
+    press(boardElement(), "<Esc>");
+    expect({
+      first: isMarked("一枚目"),
+      second: isMarked("二枚目"),
+      status: statusLine(),
+      target: targetColumns(),
+    }).toEqual({
+      first: { badge: null, background: false },
+      second: { badge: null, background: false },
+      status: "NORMAL",
+      target: [],
+    });
+  });
+
+  it("（US-024）マーク中に h / l と 0 / ^ / $ と回数で移動先のカラムを選び、カーソルは動かさず、候補でないカラムを飛ばす", async () => {
+    const { boardElement, controller } = mount(
+      inboxFixture(
+        board({
+          urgent: [card({ key: "conversation:u", id: "u", title: "要対応の会話" })],
+          reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })],
+          design: [waiting({ key: "conversation:d", id: "d", title: "設計の会話" })],
+          implement: [waiting({ key: "conversation:i", id: "i", title: "実装の会話" })],
+          merge: [
+            waiting({
+              key: "conversation:m",
+              id: "m",
+              title: "マージの会話",
+              stageLabel: "マージ承認",
+            }),
+          ],
+          pr: [waiting({ key: "conversation:pr", id: "pr", title: "PR の会話" })],
+          pending: [waiting({ key: "conversation:pe", id: "pe", title: "ペンディングの会話" })],
+          done: [waiting({ key: "conversation:do", id: "do", title: "完了の会話" })],
+        }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    const before = controller.currentLine()?.id;
+
+    press(boardElement(), "l");
+    expect({
+      cursor: controller.currentLine()?.id,
+      target: targetColumns(),
+      status: statusLine(),
+    }).toEqual({ cursor: before, target: ["設計"], status: "NORMALマーク 1 件 → 設計" });
+    expect(columnOf("設計").style.outline).toContain("2px solid");
+
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual(["実装"]);
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual(["ペンディング"]);
+    press(boardElement(), "h");
+    expect(targetColumns()).toEqual(["実装"]);
+    press(boardElement(), "0");
+    expect({ target: targetColumns(), status: statusLine() }).toEqual({
+      target: [],
+      status: "NORMALマーク 1 件",
+    });
+    press(boardElement(), "$");
+    expect(targetColumns()).toEqual(["完了"]);
+    press(boardElement(), "^");
+    expect(targetColumns()).toEqual([]);
+    press(boardElement(), "3l");
+    expect(targetColumns()).toEqual(["ペンディング"]);
+    press(boardElement(), "9l");
+    expect(targetColumns()).toEqual(["完了"]);
+    press(boardElement(), "9h");
+    expect({ target: targetColumns(), status: statusLine() }).toEqual({
+      target: [],
+      status: "NORMALマーク 1 件",
+    });
+    expect(controller.currentLine()?.id).toBe(before);
+  });
+
+  it("マークしたカラムが要対応・マージ承認・PR のときも、左右で候補のカラムを選べる", async () => {
+    const { boardElement } = mount(
+      inboxFixture(
+        board({
+          reply: [waiting({ key: "conversation:r", id: "r", title: "応答の会話" })],
+          design: [waiting({ key: "conversation:d", id: "d", title: "設計の会話" })],
+          implement: [waiting({ key: "conversation:i", id: "i", title: "実装の会話" })],
+          merge: [
+            waiting({
+              key: "conversation:m",
+              id: "m",
+              title: "マージの会話",
+              stageLabel: "マージ承認",
+            }),
+          ],
+          pending: [waiting({ key: "conversation:pe", id: "pe", title: "ペンディングの会話" })],
+        }),
+      ),
+    );
+    await screen.findByText("マージの会話", { exact: true });
+    fireEvent.mouseDown(cardOf("マージの会話"));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual(["ペンディング"]);
+    press(boardElement(), "h");
+    expect(targetColumns()).toEqual(["実装"]);
+    press(boardElement(), "h");
+    expect(targetColumns()).toEqual(["設計"]);
+    press(boardElement(), "0");
+    expect(targetColumns()).toEqual(["応答"]);
+  });
+
+  it("並び替えたあとの表示順に従って移動先のカラムを選ぶ", async () => {
+    const base = board({
+      reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })],
+      design: [waiting({ key: "conversation:d", id: "d", title: "設計の会話" })],
+      implement: [waiting({ key: "conversation:i", id: "i", title: "実装の会話" })],
+    });
+    const order = [
+      "urgent",
+      "design",
+      "reply",
+      "implement",
+      "merge",
+      "pr",
+      "pending",
+      "done",
+    ] as const;
+    const reordered = {
+      columns: order.map((name) => base.columns.find((column) => column.name === name)!),
+    };
+    const { boardElement } = mount(inboxFixture(reordered));
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "h");
+    expect(targetColumns()).toEqual(["設計"]);
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual([]);
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual(["実装"]);
+  });
+
+  it("（US-024）マーク中に Enter を押すと会話を開かず、移動先が決まっていないか同じなら移動せずメッセージを出す", async () => {
+    const { boardElement, navigate, notify, setStatus } = mount(
+      inboxFixture(
+        board({ reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        "移動先のカラムを h / l で選んでから Enter を押してください",
+        "info",
+      ),
+    );
+    expect({
+      navigate: navigate.mock.calls,
+      status: setStatus.mock.calls,
+      statusLine: statusLine(),
+      marks: isMarked("一枚目"),
+    }).toEqual({
+      navigate: [],
+      status: [],
+      statusLine: "NORMALマーク 1 件",
+      marks: { badge: "マーク", background: true },
+    });
+  });
+
+  it.each<[string, Partial<Record<string, InboxCard[]>>, string, ConversationStatus]>([
+    [
+      "応答",
+      { design: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] },
+      "0",
+      "reply",
+    ],
+    [
+      "設計",
+      { reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] },
+      "l",
+      "design",
+    ],
+    [
+      "実装",
+      { reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] },
+      "2l",
+      "implement",
+    ],
+    [
+      "ペンディング",
+      { reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] },
+      "3l",
+      "pending",
+    ],
+    [
+      "完了",
+      { reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] },
+      "$",
+      "done",
+    ],
+  ])(
+    "（US-093）マークしたカードを%sのカラムへ移すと、%s のステータスをカードごとに送る",
+    async (_label, columns, keys, expected) => {
+      const { boardElement, setStatus } = mount(inboxFixture(board(columns)));
+      await screen.findByText("一枚目", { exact: true });
+      fireEvent.mouseDown(cardOf("一枚目"));
+      press(boardElement(), "m");
+      press(boardElement(), keys);
+      press(boardElement(), "<CR>");
+      await waitFor(() => expect(setStatus.mock.calls).toEqual([["a", expected]]));
+    },
+  );
+
+  it("（US-024）Enter でマークしたカードをまとめて移し、成功したマークと移動先を消す", async () => {
+    const { boardElement, navigate, notify, setStatus } = mount(
+      inboxFixture(
+        board({
+          reply: [
+            waiting({ key: "conversation:a", id: "a", title: "一枚目" }),
+            waiting({ key: "conversation:b", id: "b", title: "二枚目" }),
+          ],
+        }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "3l");
+    expect(targetColumns()).toEqual(["ペンディング"]);
+    expect(
+      within(columnOf("ペンディング")).getByText("移動先", { exact: true }),
+    ).toBeInTheDocument();
+
+    press(boardElement(), "<CR>");
+    await waitFor(() => expect(statusLine()).toBe("NORMAL"));
+    expect({
+      calls: setStatus.mock.calls,
+      navigate: navigate.mock.calls,
+      notify: notify.mock.calls,
+      target: targetColumns(),
+      first: isMarked("一枚目"),
+      second: isMarked("二枚目"),
+    }).toEqual({
+      calls: [
+        ["a", "pending"],
+        ["b", "pending"],
+      ],
+      navigate: [],
+      notify: [],
+      target: [],
+      first: { badge: null, background: false },
+      second: { badge: null, background: false },
+    });
+  });
+
+  it("（US-024）マークしたカードがあるときにダブルクリックすると、移動せずそのカードの会話を開く", async () => {
+    const { boardElement, navigate, setStatus } = mount(
+      inboxFixture(
+        board({ reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    fireEvent.doubleClick(cardOf("一枚目"));
+    expect({ navigate: navigate.mock.calls, status: setStatus.mock.calls }).toEqual({
+      navigate: [["/conversations/a"]],
+      status: [],
+    });
+  });
+
+  it("（US-024）閉じた会話と会話でないカードはマークできず、別のカラムのカードもマークできない", async () => {
+    const done = Array.from({ length: 11 }, (_, i) =>
+      card({
+        key: `conversation:d${i}`,
+        id: `d${i}`,
+        title: `項目 ${i + 1}`,
+        sign: "done",
+        section: null,
+        reason: null,
+        status: "",
+        closedAt: 100 - i,
+      }),
+    );
+    const { boardElement, notify } = mount(
+      inboxFixture(
+        board(
+          {
+            reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })],
+            design: [waiting({ key: "conversation:b", id: "b", title: "別カラム" })],
+            done: done.slice(0, 10),
+          },
+          { totals: { done: 11 } },
+        ),
+      ),
+    );
+    await screen.findByText("項目 1", { exact: true });
+
+    fireEvent.mouseDown(cardOf("項目 1"));
+    press(boardElement(), "m");
+    expect({
+      notify: notify.mock.calls,
+      marks: isMarked("項目 1"),
+      status: statusLine(),
+    }).toEqual({
+      notify: [["閉じた会話はマークできません", "info"]],
+      marks: { badge: null, background: false },
+      status: "NORMAL",
+    });
+
+    fireEvent.mouseDown(cardOf("ほか 1 件を表示する"));
+    press(boardElement(), "m");
+    expect({ notify: notify.mock.calls, status: statusLine() }).toEqual({
+      notify: [["閉じた会話はマークできません", "info"]],
+      status: "NORMAL",
+    });
+
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    fireEvent.mouseDown(cardOf("別カラム"));
+    press(boardElement(), "m");
+    expect({
+      notify: notify.mock.calls.at(-1),
+      status: statusLine(),
+      first: isMarked("一枚目"),
+      other: isMarked("別カラム"),
+    }).toEqual({
+      notify: ["別のカラムのカードはマークできません", "info"],
+      status: "NORMALマーク 1 件",
+      first: { badge: "マーク", background: true },
+      other: { badge: null, background: false },
+    });
+  });
+
+  it("（US-024）要対応の判断待ちのカードを移しても要対応に残り、残った件数をメッセージで出す", async () => {
+    const decision = card({
+      key: "conversation:q",
+      id: "q",
+      title: "判断待ちの会話",
+      sign: "decision",
+      section: "decision",
+      reason: "question",
+      status: "質問 1 件: 期限は?",
+      unread: true,
+    });
+    const instruction = card({
+      key: "conversation:i",
+      id: "i",
+      title: "指示待ちの会話",
+      sign: "instruction",
+      section: "instruction",
+      reason: "turn_ended",
+      status: "最後の発言",
+      unread: false,
+    });
+    const { boardElement, notify, setStatus } = mount(
+      inboxFixture(board({ urgent: [decision, instruction] })),
+    );
+    await screen.findByText("判断待ちの会話", { exact: true });
+
+    fireEvent.mouseDown(cardOf("判断待ちの会話"));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith("判断待ちのカード 1 件は要対応に残りました", "info"),
+    );
+    expect({ calls: setStatus.mock.calls, status: statusLine() }).toEqual({
+      calls: [["q", "reply"]],
+      status: "NORMAL",
+    });
+
+    fireEvent.mouseDown(cardOf("指示待ちの会話"));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(setStatus.mock.calls).toEqual([
+        ["q", "reply"],
+        ["i", "reply"],
+      ]),
+    );
+    expect(notify.mock.calls).toEqual([["判断待ちのカード 1 件は要対応に残りました", "info"]]);
+  });
+
+  it("（US-024）移動に失敗したカードはマークを残し、最初の失敗の message を出し、要対応に残った件数を続ける", async () => {
+    const decision = card({
+      key: "conversation:q",
+      id: "q",
+      title: "判断待ちの会話",
+      sign: "decision",
+      section: "decision",
+      reason: "question",
+      status: "質問 1 件: 期限は?",
+      unread: true,
+    });
+    const instruction = card({
+      key: "conversation:i",
+      id: "i",
+      title: "指示待ちの会話",
+      sign: "instruction",
+      section: "instruction",
+      reason: "turn_ended",
+      status: "最後の発言",
+      unread: false,
+    });
+    const { boardElement, notify, setStatus } = mount(
+      inboxFixture(board({ urgent: [decision, instruction] })),
+    );
+    await screen.findByText("判断待ちの会話", { exact: true });
+    setStatus.mockImplementation(async (id) => {
+      if (id === "i") throw new Error("会話を移動できません");
+      return {};
+    });
+    fireEvent.mouseDown(cardOf("判断待ちの会話"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        "移動できませんでした: 会話を移動できません。判断待ちのカード 1 件は要対応に残りました",
+        "error",
+      ),
+    );
+    expect({
+      status: statusLine(),
+      decision: isMarked("判断待ちの会話"),
+      instruction: isMarked("指示待ちの会話"),
+    }).toEqual({
+      status: "NORMALマーク 1 件 → 応答",
+      decision: { badge: null, background: false },
+      instruction: { badge: "マーク", background: true },
+    });
+  });
+
+  it("複数のカードが失敗したときは最初に失敗したカードの message を使う", async () => {
+    const first = waiting({ key: "conversation:a", id: "a", title: "一枚目" });
+    const second = waiting({ key: "conversation:b", id: "b", title: "二枚目" });
+    const { boardElement, notify, setStatus } = mount(
+      inboxFixture(board({ reply: [first, second] })),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    setStatus.mockImplementationOnce(async () => {
+      throw new Error("最初の失敗");
+    });
+    setStatus.mockImplementationOnce(async () => {
+      throw new Error("二番目の失敗");
+    });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith("移動できませんでした: 最初の失敗", "error"),
+    );
+    expect({
+      status: statusLine(),
+      first: isMarked("一枚目"),
+      second: isMarked("二枚目"),
+    }).toEqual({
+      status: "NORMALマーク 2 件 → 設計",
+      first: { badge: "マーク", background: true },
+      second: { badge: "マーク", background: true },
+    });
+  });
+
+  it("サーバーが message を返さない失敗は「移動できませんでした」と出す", async () => {
+    const { boardElement, notify, setStatus } = mount(
+      inboxFixture(
+        board({ reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    setStatus.mockImplementationOnce(async () => {
+      throw new Error("");
+    });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("移動できませんでした", "error"));
+    expect({ status: statusLine(), marks: isMarked("一枚目") }).toEqual({
+      status: "NORMALマーク 1 件 → 設計",
+      marks: { badge: "マーク", background: true },
+    });
+  });
+
+  it("移動の要求が終わるまでマークと移動の操作を受け付けず、Enter を二重に押しても 1 回だけ実行する", async () => {
+    let resolveStatus = () => {};
+    const pending = new Promise<void>((resolve) => {
+      resolveStatus = resolve;
+    });
+    const { boardElement, setStatus, notify } = mount(
+      inboxFixture(
+        board({
+          reply: [
+            waiting({ key: "conversation:a", id: "a", title: "一枚目" }),
+            waiting({ key: "conversation:b", id: "b", title: "二枚目" }),
+          ],
+        }),
+      ),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    setStatus.mockImplementation(async () => {
+      await pending;
+      return {};
+    });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() => expect(setStatus).toHaveBeenCalledTimes(1));
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<Esc>");
+    press(boardElement(), "<CR>");
+    expect({
+      calls: setStatus.mock.calls.length,
+      status: statusLine(),
+      target: targetColumns(),
+      first: isMarked("一枚目"),
+      notify: notify.mock.calls,
+    }).toEqual({
+      calls: 1,
+      status: "NORMALマーク 2 件 → 設計",
+      target: ["設計"],
+      first: { badge: "マーク", background: true },
+      notify: [],
+    });
+    await act(async () => resolveStatus());
+    await waitFor(() => expect(setStatus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(statusLine()).toBe("NORMAL"));
+    expect(setStatus.mock.calls).toEqual([
+      ["a", "design"],
+      ["b", "design"],
+    ]);
+  });
+
+  it("（US-024）読み直しでマークしたカラムから別のカラムへ移ったカードのマークを外し、全部外れたらマークと移動先を消す", async () => {
+    const first = waiting({ key: "conversation:a", id: "a", title: "一枚目" });
+    const second = waiting({ key: "conversation:b", id: "b", title: "二枚目" });
+    const fixture = inboxFixture(board({ reply: [first, second] }));
+    const { store, api, boardElement } = mount(fixture);
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "3l");
+    expect(statusLine()).toBe("NORMALマーク 2 件 → ペンディング");
+
+    api.inbox.mockResolvedValue(
+      board({
+        reply: [second],
+        done: [{ ...first, sign: "done", section: null, reason: null, closedAt: 1000 }],
+      }),
+    );
+    await act(() => store.reload());
+    await waitFor(() =>
+      expect({
+        status: statusLine(),
+        first: isMarked("一枚目"),
+        second: isMarked("二枚目"),
+      }).toEqual({
+        status: "NORMALマーク 1 件 → ペンディング",
+        first: { badge: null, background: false },
+        second: { badge: "マーク", background: true },
+      }),
+    );
+
+    api.inbox.mockResolvedValue(board({}));
+    await act(() => store.reload());
+    await waitFor(() =>
+      expect({
+        status: statusLine(),
+        target: targetColumns(),
+        second: screen.queryByText("二枚目", { exact: true }),
+      }).toEqual({
+        status: "NORMAL",
+        target: [],
+        second: null,
+      }),
+    );
+  });
+
+  it("（US-024）読み直しでマークしたカードが同じカラムのまま閉じた会話になったら、マークと移動先を消す", async () => {
+    const openDone = card({
+      key: "conversation:a",
+      id: "a",
+      title: "一枚目",
+      sign: "done",
+      section: null,
+      reason: null,
+      status: "",
+      closedAt: null,
+      doneAt: 1000,
+    });
+    const fixture = inboxFixture(board({ done: [openDone] }));
+    const { store, api, boardElement } = mount(fixture);
+    await screen.findByText("一枚目", { exact: true });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "h");
+    expect(statusLine()).toBe("NORMALマーク 1 件 → ペンディング");
+
+    api.inbox.mockResolvedValue(board({ done: [{ ...openDone, closedAt: 1000 }] }));
+    await act(() => store.reload());
+    await waitFor(() =>
+      expect({
+        status: statusLine(),
+        target: targetColumns(),
+        first: isMarked("一枚目"),
+      }).toEqual({
+        status: "NORMAL",
+        target: [],
+        first: { badge: null, background: false },
+      }),
+    );
+  });
+
+  it("（US-024）ボードを離れるとマークを消す", async () => {
+    const fixture = inboxFixture(
+      board({ reply: [waiting({ key: "conversation:a", id: "a", title: "一枚目" })] }),
+    );
+    const view = mount(fixture);
+    await screen.findByText("一枚目", { exact: true });
+    press(view.boardElement(), "m");
+    expect(view.controller.snapshot().boardMarks).toEqual({ count: 1, targetLabel: null });
+    view.unmount();
+    expect(view.controller.snapshot().boardMarks).toBeNull();
+  });
+
+  it("移動の途中に読み直しでマークしたカラムから消えたカードは、失敗してもマークを外す", async () => {
+    let rejectStatus = () => {};
+    const pending = new Promise<void>((_resolve, reject) => {
+      rejectStatus = () => reject(new Error("閉じた会話は移動できません"));
+    });
+    const first = waiting({ key: "conversation:a", id: "a", title: "一枚目" });
+    const second = waiting({ key: "conversation:b", id: "b", title: "二枚目" });
+    const fixture = inboxFixture(board({ reply: [first, second] }));
+    const { store, api, boardElement, setStatus, notify } = mount(fixture);
+    await screen.findByText("一枚目", { exact: true });
+    setStatus.mockImplementation(async () => {
+      await pending;
+      return {};
+    });
+    fireEvent.mouseDown(cardOf("一枚目"));
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    press(boardElement(), "<CR>");
+    await waitFor(() => expect(setStatus).toHaveBeenCalledTimes(1));
+    api.inbox.mockResolvedValue(
+      board({
+        reply: [second],
+        done: [{ ...first, sign: "done", section: null, reason: null, closedAt: 1000 }],
+      }),
+    );
+    await act(() => store.reload());
+    await act(async () => rejectStatus());
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        "移動できませんでした: 閉じた会話は移動できません",
+        "error",
+      ),
+    );
+    await waitFor(() =>
+      expect({
+        status: statusLine(),
+        first: isMarked("一枚目"),
+        second: isMarked("二枚目"),
+      }).toEqual({
+        status: "NORMALマーク 1 件 → 設計",
+        first: { badge: null, background: false },
+        second: { badge: "マーク", background: true },
+      }),
+    );
+  });
+});
+
 describe("一覧のボードのマージ承認", () => {
-  it("マージ承認のカードで m を押すと、その会話のマージを頼む", async () => {
+  it("マージ承認のカードで m を押すと、マージの確認は出さずにマークする", async () => {
     const f = mount(
       inboxFixture(
         board({
@@ -361,30 +1108,11 @@ describe("一覧のボードのマージ承認", () => {
     );
     await screen.findByText("注文 CSV を直す", { exact: true });
     press(f.boardElement(), "m");
-    expect(f.mergeConversation).toHaveBeenCalledWith("m", "注文 CSV を直す", "p");
-  });
-
-  it("マージ承認でないカードで m を押しても、マージを頼まない", async () => {
-    const f = mount(
-      inboxFixture(
-        board({
-          reply: [
-            card({
-              key: "conversation:r",
-              id: "r",
-              title: "普通の会話",
-              sign: "waiting",
-              section: null,
-              reason: null,
-              status: "",
-            }),
-          ],
-        }),
-      ),
-    );
-    await screen.findByText("普通の会話", { exact: true });
-    press(f.boardElement(), "m");
-    expect(f.mergeConversation).not.toHaveBeenCalled();
+    expect({
+      dialog: screen.queryByRole("dialog"),
+      marked: within(cardOf("注文 CSV を直す")).getByText("マーク", { exact: true }).textContent,
+      status: screen.getByRole("status").textContent,
+    }).toEqual({ dialog: null, marked: "マーク", status: "NORMALマーク 1 件" });
   });
 });
 

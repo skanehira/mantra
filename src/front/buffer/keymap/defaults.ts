@@ -47,7 +47,7 @@ const normal: [string, string][] = [
   ["i", "prompt.open"],
   ["a", "prompt.open"],
   ["dd", "item.delete"],
-  ["m", "board.merge"],
+  ["m", "board.mark"],
   ["cc", "item.edit"],
   ["u", "item.undo"],
   ["]c", "mark.next"],

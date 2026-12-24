@@ -17,6 +17,7 @@ import {
   BufferControllerContext,
   SplitWindowContext,
   ScreenOpeningContext,
+  type BoardMarksStatus,
   type BufferController,
   type ItemKeyTarget,
   type WindowHandle,
@@ -25,6 +26,22 @@ import { FrameContext } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
 import type { SavedPosition } from "../../buffer/position-store";
 import { searchLine } from "../../items/motions";
+import type { ConversationStatus } from "../../../shared/activity/stage";
+import { moveMarkedCards } from "./board-actions";
+import {
+  canMove,
+  edgeTarget,
+  isMarkableCard,
+  markCard,
+  markMessages,
+  moveResultMessage,
+  moveStatus,
+  noMarks,
+  reconcileMarks,
+  removeMarks,
+  shiftTarget,
+  type BoardMarks,
+} from "./board-marks";
 import {
   columnEdge,
   firstCursor,
@@ -40,7 +57,10 @@ export type BoardItem = {
   line: LineInfo & { id: string };
   copy: string;
   dashed?: boolean;
-  content: ReactNode;
+  content: (marked: boolean) => ReactNode;
+  conversationId?: string;
+  closed?: boolean;
+  remainsUrgent?: boolean;
 };
 export type BoardColumnView = {
   name: string;
@@ -131,13 +151,18 @@ type BoardEnvironment = {
   controller: BufferController | null;
   changed: () => void;
   halfPage: (cursor: BoardCursor) => number;
+  setStatus?: (id: string, status: ConversationStatus) => Promise<unknown>;
 };
 type BoardMove = (shape: BoardShape, at: BoardCursor, count: number) => BoardCursor;
+type TargetMove = "left" | "right" | "first" | "last";
 
 class BoardModel {
   columns: BoardColumnView[] = [];
   cursor: BoardCursor | null = null;
   pending = "";
+  marks: BoardMarks = noMarks;
+  moving = false;
+  disposed = false;
   private searchOrigin: BoardCursor | null = null;
   private env: BoardEnvironment;
   constructor(env: BoardEnvironment) {
@@ -145,6 +170,20 @@ class BoardModel {
   }
   shape(): BoardShape {
     return this.columns.map((column) => column.items.length);
+  }
+  private columnKeys(): { name: string; keys: string[] }[] {
+    return this.columns.map((column) => ({
+      name: column.name,
+      keys: column.items
+        .filter((item) =>
+          isMarkableCard({
+            key: item.line.id,
+            conversationId: item.conversationId,
+            closed: item.closed,
+          }),
+        )
+        .map((item) => item.line.id),
+    }));
   }
   sync(columns: BoardColumnView[]): void {
     if (columns === this.columns) return;
@@ -156,6 +195,76 @@ class BoardModel {
       this.cursor === null
         ? firstCursor(this.shape())
         : followCursor(before, keys(columns), this.cursor);
+    this.marks = reconcileMarks(this.marks, this.columnKeys());
+  }
+  mark(): void {
+    if (this.moving) return;
+    const at = this.cursor;
+    const column = at === null ? undefined : this.columns[at.column];
+    const item = column?.items[at?.index ?? -1];
+    const result = markCard(
+      item
+        ? { key: item.line.id, conversationId: item.conversationId, closed: item.closed }
+        : undefined,
+      this.marks,
+      column?.name ?? "",
+    );
+    this.marks = result.marks;
+    if (result.message) this.env.controller?.notify(result.message);
+    this.env.changed();
+  }
+  selectTarget(move: TargetMove, count: number): void {
+    if (this.moving || this.marks.keys.length === 0) return;
+    const order = this.columns.map((column) => column.name);
+    const target =
+      move === "first" || move === "last"
+        ? edgeTarget(order, move === "last")
+        : shiftTarget(order, this.marks, move === "left" ? -1 : 1, count);
+    if (target === null || target === this.marks.target) return;
+    this.marks = { ...this.marks, target };
+    this.env.changed();
+  }
+  beforeOpen(): boolean {
+    if (this.marks.keys.length === 0) return false;
+    if (this.moving) return true;
+    if (!canMove(this.marks)) {
+      this.env.controller?.notify(markMessages.chooseTarget);
+      return true;
+    }
+    void this.moveMarked();
+    return true;
+  }
+  private async moveMarked(): Promise<void> {
+    const status = moveStatus(this.marks);
+    const setStatus = this.env.setStatus;
+    if (status === null || !setStatus) return;
+    const column = this.columns.find((value) => value.name === this.marks.column);
+    const cards = this.marks.keys.flatMap((key) => {
+      const item = column?.items.find((value) => value.line.id === key);
+      return item?.conversationId === undefined
+        ? []
+        : [{ key, id: item.conversationId, remainsUrgent: item.remainsUrgent === true }];
+    });
+    this.moving = true;
+    this.env.changed();
+    try {
+      const results = await moveMarkedCards(cards, status, setStatus);
+      const succeeded = new Set(results.flatMap((result) => (result.ok ? [result.key] : [])));
+      const firstFailure = results.find((result) => !result.ok);
+      const remaining = cards.filter(
+        (card) => succeeded.has(card.key) && card.remainsUrgent,
+      ).length;
+      this.marks = reconcileMarks(removeMarks(this.marks, succeeded), this.columnKeys());
+      const message = moveResultMessage({
+        failed: firstFailure !== undefined,
+        message: firstFailure?.message ?? null,
+        remaining,
+      });
+      if (message) this.env.controller?.notify(message.message, message.kind);
+    } finally {
+      this.moving = false;
+      if (!this.disposed) this.env.changed();
+    }
   }
   items(): BoardItem[] {
     return this.columns.flatMap((column) => column.items);
@@ -235,7 +344,9 @@ class BoardModel {
       );
   }
   escape(): void {
+    if (this.moving) return;
     this.pending = "";
+    if (this.marks.keys.length > 0) this.marks = noMarks;
     this.env.changed();
   }
   builtin(key: string, count: number | undefined): boolean {
@@ -335,8 +446,8 @@ export function registerBoardActions(controller: BufferController, views: string
   );
   removers.push(
     controller.actions.register({
-      name: "board.merge",
-      label: "マージ承認の会話をマージする",
+      name: "board.mark",
+      label: "カーソルのカードのマークを付ける / 外す",
       group: "そのほか",
       where: "一覧とプロジェクトのボード",
       views,
@@ -346,6 +457,15 @@ export function registerBoardActions(controller: BufferController, views: string
   return () => removers.forEach((remove) => remove());
 }
 
+function boardMarksStatus(marks: BoardMarks, columns: BoardColumnView[]): BoardMarksStatus | null {
+  if (marks.keys.length === 0) return null;
+  const targetLabel =
+    marks.target !== null && marks.target !== marks.column
+      ? (columns.find((column) => column.name === marks.target)?.label ?? marks.target)
+      : null;
+  return { count: marks.keys.length, targetLabel };
+}
+
 export function Board({
   label,
   viewName,
@@ -353,6 +473,7 @@ export function Board({
   columns,
   empty,
   onReorderColumns,
+  setStatus,
 }: {
   empty?: ReactNode;
   label: string;
@@ -360,11 +481,13 @@ export function Board({
   posKey: string;
   columns: BoardColumnView[];
   onReorderColumns?: (order: string[]) => Promise<void>;
+  setStatus?: (id: string, status: ConversationStatus) => Promise<unknown>;
 }) {
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
   const opening = useContext(ScreenOpeningContext);
   const splitId = useContext(SplitWindowContext) ?? undefined;
+  const [ownSplit] = useState(() => splitId ?? controller?.splitWindows.focused ?? "w1");
   const snapshot = useSyncExternalStore(
     controller?.subscribe ?? noSubscribe,
     controller?.snapshot ?? noSnapshot,
@@ -377,6 +500,7 @@ export function Board({
         controller,
         changed: () => rerender(),
         halfPage: (cursor) => halfPage(host.current, cursor),
+        setStatus,
       }),
   );
   const [drag, setDrag] = useState<DragView | null>(null);
@@ -390,6 +514,7 @@ export function Board({
     clearPending: () => {
       model.pending = "";
     },
+    beforeOpen: () => model.beforeOpen(),
     builtin: (key, count) => model.builtin(key, count),
     escape: () => model.escape(),
     exitVisual: () => {},
@@ -400,6 +525,51 @@ export function Board({
     endSearch: () => model.endSearch(),
   }));
   const [identity] = useState(() => ({}));
+
+  useEffect(() => {
+    if (!controller) return;
+    const moves: [string, TargetMove][] = [
+      ["board.left", "left"],
+      ["board.right", "right"],
+      ["board.first", "first"],
+      ["board.last", "last"],
+    ];
+    const removers = [
+      controller.registerActionInterceptor("board.mark", {
+        views: [viewName],
+        splitId: ownSplit,
+        run: () => {
+          model.mark();
+          return true;
+        },
+      }),
+      ...moves.map(([name, move]) =>
+        controller.registerActionInterceptor(name, {
+          views: [viewName],
+          splitId: ownSplit,
+          run(context) {
+            if (model.marks.keys.length === 0) return false;
+            model.selectTarget(move, context.count ?? 1);
+            return true;
+          },
+        }),
+      ),
+    ];
+    return () => removers.forEach((remove) => remove());
+  }, [controller, viewName, ownSplit, model]);
+
+  useEffect(() => {
+    if (!controller) return;
+    controller.setBoardMarks(ownSplit, boardMarksStatus(model.marks, model.columns));
+  }, [controller, ownSplit, model, model.marks, model.columns]);
+
+  useEffect(() => {
+    model.disposed = false;
+    return () => {
+      model.disposed = true;
+      controller?.setBoardMarks(ownSplit, null);
+    };
+  }, [controller, ownSplit, model]);
 
   useEffect(() => {
     const element = host.current;
@@ -601,6 +771,11 @@ export function Board({
   const active = snapshot
     ? (splitId === undefined || snapshot.splitId === splitId) && snapshot.active === SIDE
     : true;
+  const markedKeys = new Set(model.marks.keys);
+  const targetShown =
+    model.marks.keys.length > 0 &&
+    model.marks.target !== null &&
+    model.marks.target !== model.marks.column;
   let flat = 0;
   return (
     <div
@@ -630,58 +805,72 @@ export function Board({
             style={{ left: drag.line.left, top: drag.line.top, height: drag.line.height }}
           />
         ) : null}
-        {visibleColumns.map((column, columnIndex) => (
-          <section
-            key={column.name}
-            role="group"
-            aria-label={column.label}
-            data-column={column.name}
-            className={`min-w-[11rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5 ${drag?.active && drag.name === column.name ? "opacity-40" : ""}`}
-          >
-            <div
-              data-column-head=""
-              onPointerDown={(event) => startColumnDrag(event, column.name)}
-              className="sticky top-0 z-[1] flex items-baseline gap-2 rounded-t-lg bg-ground px-1 pt-2.5 pb-1 text-[13px] font-bold"
+        {visibleColumns.map((column, columnIndex) => {
+          const isTarget = targetShown && column.name === model.marks.target;
+          return (
+            <section
+              key={column.name}
+              role="group"
+              aria-label={column.label}
+              data-column={column.name}
+              style={
+                isTarget
+                  ? { outline: "2px solid var(--color-accent)", outlineOffset: "-2px" }
+                  : undefined
+              }
+              className={`min-w-[11rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5 ${drag?.active && drag.name === column.name ? "opacity-40" : ""}`}
             >
-              <span>{column.label}</span>
-              <span
-                className={`font-mono text-[12px] ${column.hot ? "font-bold text-wait" : "font-normal text-muted"}`}
+              <div
+                data-column-head=""
+                onPointerDown={(event) => startColumnDrag(event, column.name)}
+                className="sticky top-0 z-[1] flex items-baseline gap-2 rounded-t-lg bg-ground px-1 pt-2.5 pb-1 text-[13px] font-bold"
               >
-                {column.count}
-              </span>
-            </div>
-            {column.items.map((item, index) => {
-              const at = flat++;
-              const here = cursor?.column === columnIndex && cursor.index === index;
-              return (
-                <div
-                  key={item.line.id}
-                  role="option"
-                  aria-selected={here}
-                  data-card={at}
-                  data-line={at}
-                  className={`mt-2 rounded-md border bg-surface px-2.5 pt-[9px] pb-2 text-[13px] leading-5 ${item.dashed ? "border-dashed" : ""} ${
-                    here
-                      ? active
-                        ? "border-line outline-2 outline-offset-1 outline-accent"
-                        : "border-muted"
-                      : "border-line"
-                  }`}
-                  onMouseDown={() => {
-                    controller?.focusFromPointer(SIDE, splitId);
-                    model.move({ column: columnIndex, index });
-                  }}
-                  onDoubleClick={() => controller?.openFromPointer(SIDE, at, undefined, splitId)}
+                <span>{column.label}</span>
+                <span
+                  className={`font-mono text-[12px] ${column.hot ? "font-bold text-wait" : "font-normal text-muted"}`}
                 >
-                  {item.content}
-                </div>
-              );
-            })}
-            {column.items.length === 0 && column.empty !== null ? (
-              <div className="px-1 pt-2 pb-0.5 text-[12px] text-muted">{column.empty}</div>
-            ) : null}
-          </section>
-        ))}
+                  {column.count}
+                </span>
+                {isTarget ? (
+                  <span className="ml-auto text-[11px] font-bold text-accent">移動先</span>
+                ) : null}
+              </div>
+              {column.items.map((item, index) => {
+                const at = flat++;
+                const here = cursor?.column === columnIndex && cursor.index === index;
+                const marked = markedKeys.has(item.line.id);
+                return (
+                  <div
+                    key={item.line.id}
+                    role="option"
+                    aria-selected={here}
+                    data-card={at}
+                    data-line={at}
+                    className={`mt-2 rounded-md border px-2.5 pt-[9px] pb-2 text-[13px] leading-5 ${marked ? "bg-sel" : "bg-surface"} ${item.dashed ? "border-dashed" : ""} ${
+                      here
+                        ? active
+                          ? "border-line outline-2 outline-offset-1 outline-accent"
+                          : "border-muted"
+                        : marked
+                          ? "border-[color-mix(in_srgb,var(--color-accent)_35%,var(--color-line))]"
+                          : "border-line"
+                    }`}
+                    onMouseDown={() => {
+                      controller?.focusFromPointer(SIDE, splitId);
+                      model.move({ column: columnIndex, index });
+                    }}
+                    onDoubleClick={() => controller?.openFromPointer(SIDE, at, undefined, splitId)}
+                  >
+                    {item.content(marked)}
+                  </div>
+                );
+              })}
+              {column.items.length === 0 && column.empty !== null ? (
+                <div className="px-1 pt-2 pb-0.5 text-[12px] text-muted">{column.empty}</div>
+              ) : null}
+            </section>
+          );
+        })}
         <div aria-hidden="true" className="w-0.5 flex-none self-stretch" />
       </div>
       {drag?.active ? (
