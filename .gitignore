@@ -4,3 +4,4 @@ dist/
 test-results/
 playwright-report/
 .envrc
+harness/skills/workflow-doc-write/scripts/__pycache__/*
