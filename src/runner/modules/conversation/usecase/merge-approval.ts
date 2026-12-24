@@ -170,7 +170,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           const at = deps.now();
           store.transaction(() => store.markConflict({ conversationId: id, at }));
           runtime.partsChanged(id, ["stage"]);
-          const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
+          const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。既定ブランチの変更を取り込んだことで自分の変更の振る舞いが変わったとき (ロジックや画面・応答に手を入れた)、またはテストを直したときだけ、レビューと検証をやり直してください。両方の変更を機械的に並べただけなら省き、省いた理由を開発者への報告に書いてください。画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
           const sent = await runtime.sendApplicationMessage(id, {
             text: message,
             origin: "merge_conflict",
