@@ -269,8 +269,8 @@ describe("ファイルのプレビューの表の行", () => {
       ["選んだ行", "> | a | b |", "> | --- | --- |", "> | c | d |"],
       1,
     );
-    const bar = "calc(var(--line-pad, 0px) + 0em) 0";
-    const start = "calc(var(--line-pad, 0px) + 1.25em)";
+    const bar = "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0";
+    const start = "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))";
     const widths = [...head.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
       Number(/--cell-width:\s*([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
     );

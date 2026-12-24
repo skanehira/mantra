@@ -265,6 +265,7 @@ it("（US-020）会話の開発者の発言で、会話から引用した文の�
     ).length,
     headingText: view.contentDOM.textContent?.includes("AI の発言から"),
     fill: getComputedStyle(body).getPropertyValue("--quote-fill").trim(),
+    bodySize: getComputedStyle(body).getPropertyValue("--md-body-size").trim(),
     fontSize: getComputedStyle(body).fontSize,
     color: getComputedStyle(body).color,
     leftLineOnBody: leftLineSelector !== undefined && body.matches(leftLineSelector),
@@ -275,12 +276,30 @@ it("（US-020）会話の開発者の発言で、会話から引用した文の�
     conversationHeadRows: 0,
     headingText: false,
     fill: "var(--color-ground)",
+    bodySize: "13px",
     fontSize: "13px",
     color: "var(--color-muted)",
     leftLineOnBody: true,
     leftLineOnHead: false,
     first: true,
     last: true,
+  });
+});
+
+it("（US-020）会話の引用の囲みの中のブロックの間の余白は、引用の行と同じ本文の大きさと線の位置を基準にする", async () => {
+  const items = [sentItem("01", conversationQuote("# 見出し\n段落"), "直して")];
+  const { view } = await openConversation(() => items);
+  const margin = view.contentDOM.querySelector<HTMLElement>(".cm-file-margin")!;
+
+  expect(margin.previousElementSibling?.classList.contains("cm-quote-line")).toBe(true);
+  expect({
+    bodySize: getComputedStyle(margin).getPropertyValue("--md-body-size").trim(),
+    linePad: getComputedStyle(margin).getPropertyValue("--line-pad").trim(),
+    height: margin.style.height,
+  }).toEqual({
+    bodySize: "13px",
+    linePad: "calc(24px - 13px)",
+    height: "calc(1 * var(--md-body-size, 1em))",
   });
 });
 

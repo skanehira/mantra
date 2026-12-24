@@ -647,7 +647,9 @@ describe("発言の帯と札", () => {
       ["cm-file-margin", "cm-file-margin-you"],
       ["cm-file-margin", "cm-file-margin-ai"],
     ]);
-    expect(margins[0].style.backgroundPosition).toBe("calc(var(--line-pad, 0px) + 0em) 0");
+    expect(margins[0].style.backgroundPosition).toBe(
+      "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0",
+    );
     expect(rule(".cm-file-margin-you")).toMatch(/background-color:\s*var\(--color-raised\)/);
     expect(rule(".cm-file-margin-you")).toMatch(
       /box-shadow:\s*inset 3px 0 0 var\(--color-accent\)/,
