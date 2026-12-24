@@ -127,6 +127,8 @@ const actionOrder = new Map(
     "item.edit",
     "item.delete",
     "item.undo",
+    "stock.quote.expand",
+    "stock.quote.collapse",
     "mark.next",
     "mark.prev",
     "stock.send.all",

@@ -9,9 +9,8 @@
 Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張る Web アプリである。
 
 - Mac Studio で動かし、Tailscale につないだ PC とスマホのブラウザから使う。使うのは開発者 1 人で、GitHub のリポジトリかディレクトリを登録する
-- PC の画面は Vim と同じキーで操作し、マウスなしで読む・選ぶ・指示できる。スマホの画面はタッチで操作する。AI は Claude Code か Codex で、Claude Code は Ollama Cloud と Fireworks でも動く ([AI のエージェント](features/agent.md))
+- PC は Vim のキーで操作できる。スマホはタッチで操作する。AI は Claude Code か Codex で、Claude Code は Ollama Cloud と Fireworks でも動く ([AI のエージェント](features/agent.md))
 - AI は画面を開いていない間も動き続ける。設計を承認し、設計の手順が済むと、別の会話で実装が始まる。対応が要るものは一覧と PC の右上の通知で知る
-
 ## だれが何をするか
 
 | 利用者 | すること | しないこと |
@@ -102,6 +101,7 @@ stateDiagram-v2
 | 状況をつかむ | [ワークスペース](features/workspaces.md) | プロジェクトをまとめ、画面共有の前に表示先を切り替える。全体もまとめて見られる |
 | 状況をつかむ | [切り替えの窓](features/switcher.md) | 名前や題名の一部で、別のワークスペースのプロジェクトや一覧の行のセクションに入る閉じていない会話に移れる |
 | 状況をつかむ | [一覧と通知](features/inbox.md) | 会話を、要対応と工程のカラムのボードに並べ、変化を知らせる |
+| 状況をつかむ | [並び替え](features/ordering.md) | カラムとプロジェクトを並び替える |
 | 状況をつかむ | [会話の工程と PR](features/conversation-stage.md) | AI の知らせと PR、手動のステータスから工程を決める |
 | 状況をつかむ | [通知とメッセージ](features/notices.md) | 対応の要る出来事を右上の通知に、押したキーへの応答をステータス行の上に出す |
 | 状況をつかむ | [作業の見守り](features/work-monitor.md) | AI の工程と裏の作業を見せる。タイムラインで概要・計画・レポートを読める |

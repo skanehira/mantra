@@ -55,7 +55,39 @@ export function createProjectRepository(database: () => OpenedDatabase): Project
         .where(eq(projects.id, id))
         .returning()
         .get(),
-    settings({ removedAt: _removedAt, workspaceId: _workspaceId, ...project }) {
+    orderRows: () =>
+      (
+        database()
+          .sqlite.prepare(
+            "SELECT id, removed_at IS NOT NULL AS removed, rowid AS rowId, sort_order AS sortOrder FROM projects ORDER BY COALESCE(sort_order, rowid), rowid",
+          )
+          .all() as {
+          id: string;
+          removed: number;
+          rowId: number;
+          sortOrder: number | null;
+        }[]
+      ).map((row) => ({ ...row, removed: row.removed !== 0 })),
+    nextSortOrder: () =>
+      (
+        database()
+          .sqlite.prepare(
+            "SELECT COALESCE(MAX(COALESCE(sort_order, rowid)), 0) + 1 AS next FROM projects",
+          )
+          .get() as { next: number }
+      ).next,
+    saveSortOrders: (entries) => {
+      const statement = database().sqlite.prepare(
+        "UPDATE projects SET sort_order = ? WHERE id = ?",
+      );
+      for (const { id, sortOrder } of entries) statement.run(sortOrder, id);
+    },
+    settings({
+      removedAt: _removedAt,
+      workspaceId: _workspaceId,
+      sortOrder: _sortOrder,
+      ...project
+    }) {
       const { sqlite } = database();
       const { agent, apiProvider, model, modelApiProvider, ...rest } = project;
       const resolved = resolveProjectAgent(

@@ -11,7 +11,12 @@ import { keymapRevision } from "./keymap-revision";
 import { improvementInputSchema } from "../../../../shared/settings/improvement";
 import { saveImprovement } from "../usecase/improvement-settings";
 import { outsideProd } from "../usecase/request-restore";
-
+import {
+  boardColumnsInputSchema,
+  boardColumnsInvalidMessage,
+  boardColumnsSaveFailureMessage,
+} from "../../../../shared/settings/board-columns";
+import { saveBoardColumns } from "../usecase/save-board-columns";
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
   app.get("/settings", async (c) => {
@@ -52,6 +57,16 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
         { error: { code: "internal", message: "キーの割り当てを保存できませんでした。" } },
         500,
       );
+    }
+  });
+  app.put("/settings/board-columns", async (c) => {
+    const parsed = boardColumnsInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: { code: "invalid_input", message: boardColumnsInvalidMessage } }, 400);
+    try {
+      return c.json(saveBoardColumns(parsed.data.columns, deps));
+    } catch {
+      return c.json({ error: { code: "internal", message: boardColumnsSaveFailureMessage } }, 500);
     }
   });
   app.put("/settings/agent", async (c) => {

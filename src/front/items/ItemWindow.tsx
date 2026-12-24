@@ -345,6 +345,7 @@ const Row = memo(function Row({
     <div
       role="option"
       aria-selected={cursor}
+      aria-label={line.ariaLabel}
       data-line={index}
       data-visual={selected ? "" : undefined}
       data-kind={line.kind}

@@ -2498,6 +2498,64 @@ it("ストックのシートで「質問だけ」を押すと、質問のスト�
   ]);
 });
 
+it("（US-020）スマホのストックのシートで 1 件を押すと引用元と本文の全文 (本文は Markdown で描画) が開き、もう一度押すと畳まれる。続きがある件には「… 残り n 行 (押すと開く)」が出る", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await fixture.stockApi.add("c1", {
+    kind: "instruction",
+    text: "# 見出し\n\n- 箇条書き\n\n`コード` と **強調**",
+    quote: {
+      kind: "conversation",
+      mode: "line",
+      text: "引用の一行目\n引用の二行目\n引用の三行目",
+      start: { seq: 2, line: 0, col: 0 },
+      end: { seq: 2, line: 2, col: 4 },
+    },
+  });
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ストック (1 件)" }));
+  const closed = screen.getByRole("button", { expanded: false });
+  expect(closed.textContent).toBe("!指示会話引用の一行目見出し… 残り 6 行 (押すと開く)");
+  fireEvent.click(closed);
+  const opened = screen.getByRole("button", { expanded: true });
+  expect(opened.textContent).toContain("引用の一行目\n引用の二行目\n引用の三行目");
+  expect(within(opened).getByText("見出し")).toBeVisible();
+  expect(within(opened).getByText("箇条書き")).toBeVisible();
+  expect(within(opened).getByText("コード")).toBeVisible();
+  expect(within(opened).getByText("強調")).toBeVisible();
+  expect(within(opened).getByText("押すと畳む")).toBeVisible();
+  fireEvent.click(opened);
+  expect(screen.getByRole("button", { expanded: false }).textContent).toBe(
+    "!指示会話引用の一行目見出し… 残り 6 行 (押すと開く)",
+  );
+});
+
+it("（US-020）スマホのストックのシートで 2 件を続けて押すと両方が開いたまま残り、シートを閉じて開き直すと両方とも畳まれる", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await fixture.stockApi.add("c1", {
+    kind: "instruction",
+    text: "一件目",
+    quote: { kind: "terminal", mode: "line", text: "引用一" },
+  });
+  await fixture.stockApi.add("c1", {
+    kind: "question",
+    text: "二件目",
+    quote: { kind: "terminal", mode: "line", text: "引用二" },
+  });
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ストック (2 件)" }));
+  const closed = screen.getAllByRole("button", { expanded: false });
+  expect(closed).toHaveLength(2);
+  fireEvent.click(closed[0]!);
+  fireEvent.click(closed[1]!);
+  expect(screen.getAllByRole("button", { expanded: true })).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ストック (2 件)" }));
+  expect(screen.getAllByRole("button", { expanded: false })).toHaveLength(2);
+});
+
 it("残りの無い会話を締めくくると、確かめずに閉じて一覧へ戻り、「会話を閉じました。検索から開き直せます」を出す", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
   const navigation = createMemoryNavigation("/conversations/c1");

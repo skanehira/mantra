@@ -9,6 +9,7 @@ import type {
   InboxResponse,
   ProjectsResponse,
 } from "../../shared/inbox/schema";
+
 export function card(patch: Partial<InboxCard> = {}): InboxCard {
   return {
     key: "conversation:c",
@@ -68,6 +69,7 @@ export function inboxFixture(data = board({ urgent: [card()] }), visibility?: Ta
       {
         id: "p",
         name: "shop-api",
+        colorIndex: 0,
         counts: { decision: 1, instruction: 0, working: 0 },
         conversations: [{ id: "c", title: "予約 API の壁打ち", sign: "decision", unread: true }],
         terminals: [],
@@ -77,6 +79,8 @@ export function inboxFixture(data = board({ urgent: [card()] }), visibility?: Ta
   const api = {
     inbox: vi.fn(async (_query: Parameters<InboxApi["inbox"]>[0]) => data),
     projects: vi.fn(async () => projects),
+    saveBoardColumns: vi.fn(async (columns: ColumnName[]) => ({ columns })),
+    saveProjectOrder: vi.fn(async (projectIds: string[]) => ({ projectIds })),
   } satisfies InboxApi;
   const values = new Map<string, string>();
   const store = new InboxStore(api, {

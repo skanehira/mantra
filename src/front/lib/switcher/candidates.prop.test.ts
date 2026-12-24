@@ -20,6 +20,7 @@ test.prop([fc.array(target, { maxLength: 12 })])(
           id: "p",
           name: "shop-api",
           workspaceId: "w",
+          colorIndex: 0,
           counts,
           conversationCount: conversations.length,
         },

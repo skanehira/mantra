@@ -8,6 +8,7 @@ import { registerCardActions, type CardActions } from "../components/board/board
 import { boardColumns } from "../components/board/inbox-board";
 import type { MotionPreference, Schedule } from "../components/working-line";
 import type { InboxStore } from "../lib/inbox-store";
+import type { ColumnName } from "../../shared/inbox/schema";
 import { projectColor } from "../lib/project-color";
 import { Skeleton } from "../shell/loading";
 import { WindowError } from "../shell/ShellBoundary";
@@ -23,8 +24,10 @@ export type BoardPageOptions = {
 
 export function useProjectColors(store: InboxStore) {
   const projects = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
-  const order = projects.data?.projects.map((project) => project.id) ?? [];
-  return (id: string) => projectColor(Math.max(0, order.indexOf(id)));
+  const colorIndexes = new Map(
+    (projects.data?.projects ?? []).map((project) => [project.id, project.colorIndex]),
+  );
+  return (id: string) => projectColor(colorIndexes.get(id) ?? 0);
 }
 
 export function InboxPage({ store, controller, rows, motion, schedule }: BoardPageOptions) {
@@ -71,6 +74,7 @@ export function InboxPage({ store, controller, rows, motion, schedule }: BoardPa
           }
           viewName="inbox"
           posKey="/:main:inbox"
+          onReorderColumns={(order) => store.saveBoardColumns(order as ColumnName[])}
           columns={
             state.data && !noProjects
               ? boardColumns(state.data, {

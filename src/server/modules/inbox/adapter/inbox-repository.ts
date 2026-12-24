@@ -1,5 +1,5 @@
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
-import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -9,6 +9,7 @@ import {
   conversationPullRequests,
   conversationWork,
   questions,
+  settings,
   workspaces,
   worktrees,
 } from "../../../../shared/db/schema";
@@ -16,6 +17,10 @@ import { basename } from "node:path";
 import type { InboxRepositoryPort } from "../domain/ports";
 import { groupBy } from "../domain/project-relations";
 import { awaitingDecision } from "../../../../shared/conversation/sqlite-question";
+import {
+  boardColumnsSettingKey,
+  normalizeBoardColumns,
+} from "../../../../shared/settings/board-columns";
 
 export function createInboxRepository(database: () => OpenedDatabase["db"]): InboxRepositoryPort {
   function loadSnapshot(
@@ -25,7 +30,11 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
     workspaceId?: string,
   ) {
     const projectRows = db
-      .select()
+      .select({
+        ...getTableColumns(projects),
+        rowId: sql<number>`projects.rowid`,
+        sortValue: sql<number>`coalesce(projects.sort_order, projects.rowid)`,
+      })
       .from(projects)
       .where(
         and(
@@ -34,8 +43,20 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           projectId === undefined ? undefined : eq(projects.id, projectId),
         ),
       )
-      .orderBy(sql`projects.rowid`)
+      .orderBy(sql`coalesce(projects.sort_order, projects.rowid)`, sql`projects.rowid`)
       .all();
+    const colorIndex = new Map(
+      [...projectRows]
+        .sort((a, b) => a.rowId - b.rowId)
+        .map((project, index) => [project.id, index]),
+    );
+    const columnOrder = normalizeBoardColumns(
+      db
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, boardColumnsSettingKey))
+        .get()?.value,
+    );
     const projectIds = projectRows.map((project) => project.id);
     const projectConversations = inArray(conversations.projectId, projectIds);
     const conversationFilter = includeClosedStandaloneChats
@@ -112,9 +133,11 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
     );
 
     return ok({
+      columnOrder,
       projects: projectRows.map((project) => ({
         id: project.id,
         name: project.name,
+        colorIndex: colorIndex.get(project.id) ?? 0,
         conversations: (conversationRows.get(project.id) ?? []).map((conversation) => ({
           ...conversation,
           backgroundWait: conversation.backgroundWait
@@ -153,7 +176,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
             .select({ id: projects.id, workspaceId: projects.workspaceId })
             .from(projects)
             .where(isNull(projects.removedAt))
-            .orderBy(sql`projects.rowid`)
+            .orderBy(sql`coalesce(projects.sort_order, projects.rowid)`, sql`projects.rowid`)
             .all();
           const spaces = tx
             .select({ id: workspaces.id, name: workspaces.name })

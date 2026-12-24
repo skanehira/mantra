@@ -20,6 +20,7 @@ import { resolveDefaultAgent } from "../../../../shared/agent";
 import { backupFileId, isCompressedBackup } from "../../../../shared/settings/backup-paths";
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
+import { boardColumnsSettingKey } from "../../../../shared/settings/board-columns";
 
 const settingKeys = [
   "keymap",
@@ -117,6 +118,13 @@ export function createSettingsDependencies(
         { behavior: "immediate" },
       ),
     changed,
+    putBoardColumns: (columns) => {
+      database()
+        .insert(settings)
+        .values({ key: boardColumnsSettingKey, value: columns })
+        .onConflictDoUpdate({ target: settings.key, set: { value: columns } })
+        .run();
+    },
     putDefaultAgent: ({ agent, apiProvider, model }) =>
       database().transaction((db) => {
         for (const [key, value] of [

@@ -8,6 +8,7 @@ export type RightState = { current: RightView | null; stack: RightView[] };
 export const projectFileTreeView = "project-file-tree";
 export const isThreadRight = (view: RightView) =>
   view.view === "thread" || view.view === "stock-thread";
+export const isStockItemRight = (view: RightView) => view.view === "stock-item";
 export const isSubagentRight = (view: RightView) =>
   view.view === "subagents" || view.view === "subagent";
 export const isCommandRight = (view: RightView) =>
@@ -15,7 +16,7 @@ export const isCommandRight = (view: RightView) =>
 const isFileTree = (view: RightView) =>
   view.view === "file-tree" || view.view === projectFileTreeView;
 const followsConversation = (view: RightView) =>
-  isThreadRight(view) || isSubagentRight(view) || isCommandRight(view);
+  isThreadRight(view) || isStockItemRight(view) || isSubagentRight(view) || isCommandRight(view);
 export const isTimelineView = (view: string): view is "timeline" | "timeline-task" =>
   view === "timeline" || view === "timeline-task";
 const transient = (view: RightView) => isThreadRight(view) && !view.parent;

@@ -9,6 +9,7 @@ import type { KeymapConfig } from "../../../../shared/settings/keymap-schema";
 import type { BackupItem } from "../../../../shared/settings/settings-schema";
 import type { Result } from "neverthrow";
 import type { RestoreLookup } from "../../../../shared/settings/restore-schema";
+import type { ColumnName } from "../../../../shared/inbox/schema";
 
 export type RestoreSupervisor = {
   request(): Promise<boolean>;
@@ -20,6 +21,7 @@ export type SettingsDependencies = {
   listBackups(): Promise<BackupItem[]>;
   readVapidPublicKey(): Promise<string | null>;
   putKeymap(keymap: KeymapConfig, revision?: string): KeymapConfig | null;
+  putBoardColumns(columns: ColumnName[]): void;
   changed(): void;
   putDefaultAgent(values: {
     agent: Agent;

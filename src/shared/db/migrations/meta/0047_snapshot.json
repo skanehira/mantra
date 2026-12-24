@@ -2,7 +2,7 @@
   "version": "6",
   "dialect": "sqlite",
   "id": "8ed3122a-5fbf-4a84-a549-10fbfa20b63d",
-  "prevId": "c7449b0b-218b-4c4b-9b76-9d64521ac704",
+  "prevId": "fef9d0de-57f8-468d-ada1-6ebe4173f686",
   "tables": {
     "cli_session_imports": {
       "name": "cli_session_imports",
@@ -2479,6 +2479,13 @@
         },
         "removed_at": {
           "name": "removed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

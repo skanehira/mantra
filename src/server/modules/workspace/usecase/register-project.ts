@@ -68,7 +68,11 @@ export async function registerProject(
     };
     const { workspaceId } = input;
     if (!deps.workspaces.exists(workspaceId)) return err(workspaceNotFound);
-    deps.repository.create({ ...project, workspaceId });
+    deps.repository.create({
+      ...project,
+      workspaceId,
+      sortOrder: deps.repository.nextSortOrder(),
+    });
     return ok({
       project,
       restored: false,

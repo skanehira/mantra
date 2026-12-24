@@ -99,6 +99,7 @@ export const projectsResponseSchema = z.strictObject({
   ),
   projects: z.array(
     projectSchema.extend({
+      colorIndex: z.number(),
       counts: z.strictObject({
         decision: z.number(),
         instruction: z.number(),
@@ -140,6 +141,7 @@ export const switcherResponseSchema = z.strictObject({
       id: z.string(),
       name: z.string(),
       workspaceId: z.string(),
+      colorIndex: z.number(),
       counts: countsSchema,
       conversationCount: z.number(),
     }),

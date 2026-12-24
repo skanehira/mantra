@@ -5,11 +5,14 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: ボードを画面の土台 (BufferController) にウィンドウとして登録し、離れたら外す
 import { useEffect } from "react";
 import { copyText } from "../../buffer/clipboard";
+import { boardColumnsSaveFailureMessage } from "../../../shared/settings/board-columns";
+import { decideColumnDrop, type ColumnGeometry, type DragRect } from "./board-drag";
 import {
   BufferControllerContext,
   SplitWindowContext,
@@ -47,6 +50,77 @@ export type BoardColumnView = {
   empty: string | null;
   items: BoardItem[];
 };
+type DropLine = { left: number; top: number; height: number };
+type DragView = {
+  active: boolean;
+  name: string;
+  x: number;
+  y: number;
+  gap: number | null;
+  line: DropLine | null;
+  order: string[];
+};
+type ColumnDragSession = {
+  name: string;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+  gap: number | null;
+  line: DropLine | null;
+  order: string[];
+  frame?: number;
+  cleanup: () => void;
+};
+
+function orderedColumns(
+  columns: BoardColumnView[],
+  order: readonly string[] | null,
+): BoardColumnView[] {
+  if (!order) return columns;
+  const byName = new Map(columns.map((column) => [column.name, column]));
+  const result = order.flatMap((name) => {
+    const column = byName.get(name);
+    return column ? [column] : [];
+  });
+  for (const column of columns) if (!order.includes(column.name)) result.push(column);
+  return result;
+}
+
+function measureBoard(host: HTMLElement) {
+  const columns: ColumnGeometry[] = Array.from(
+    host.querySelectorAll<HTMLElement>("[data-column]"),
+  ).flatMap((element) => {
+    const name = element.dataset.column;
+    if (!name) return [];
+    const rect = element.getBoundingClientRect();
+    return [{ name, left: rect.left, width: rect.width, top: rect.top, height: rect.height }];
+  });
+  const board: DragRect = host.getBoundingClientRect();
+  const row = host.querySelector<HTMLElement>("[data-board-row]");
+  return { columns, board, row };
+}
+
+function dropLine(
+  columns: readonly ColumnGeometry[],
+  gap: number,
+  row: HTMLElement | null,
+): DropLine | null {
+  if (!row || !columns.length) return null;
+  const first = columns[0]!;
+  const last = columns[columns.length - 1]!;
+  const x =
+    gap <= 0
+      ? first.left - 5
+      : gap >= columns.length
+        ? last.left + last.width + 5
+        : (columns[gap - 1]!.left + columns[gap - 1]!.width + columns[gap]!.left) / 2;
+  const top = Math.min(...columns.map((column) => column.top));
+  const bottom = Math.max(...columns.map((column) => column.top + column.height));
+  const rect = row.getBoundingClientRect();
+  return { left: x - rect.left, top: top - rect.top, height: Math.max(1, bottom - top) };
+}
 
 const COPY_FAILURE = "クリップボードに書けませんでした";
 const SIDE = "main";
@@ -278,12 +352,14 @@ export function Board({
   posKey,
   columns,
   empty,
+  onReorderColumns,
 }: {
   empty?: ReactNode;
   label: string;
   viewName: string;
   posKey: string;
   columns: BoardColumnView[];
+  onReorderColumns?: (order: string[]) => Promise<void>;
 }) {
   const controller = useContext(BufferControllerContext);
   const frameTitle = useContext(FrameContext);
@@ -303,7 +379,12 @@ export function Board({
         halfPage: (cursor) => halfPage(host.current, cursor),
       }),
   );
-  model.sync(columns);
+  const [drag, setDrag] = useState<DragView | null>(null);
+  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const dragSession = useRef<ColumnDragSession | null>(null);
+  const savingDrag = useRef(false);
+  const visibleColumns = orderedColumns(columns, drag?.order ?? optimisticOrder);
+  model.sync(visibleColumns);
   const [target] = useState<ItemKeyTarget>(() => ({
     visual: () => false,
     clearPending: () => {
@@ -343,7 +424,10 @@ export function Board({
       items: target,
     };
     const unregister = controller?.registerWindow(SIDE, window, undefined, splitId);
-    return () => unregister?.();
+    return () => {
+      dragSession.current?.cleanup();
+      unregister?.();
+    };
   }, []);
 
   const cursor = model.cursor;
@@ -367,6 +451,153 @@ export function Board({
       element.scrollTop = bottom - element.clientHeight;
   }, [cursor, model]);
 
+  const startColumnDrag = (event: ReactPointerEvent<HTMLDivElement>, name: string) => {
+    if (
+      event.button !== 0 ||
+      !onReorderColumns ||
+      savingDrag.current ||
+      dragSession.current !== null
+    )
+      return;
+    const hostElement = host.current;
+    if (!hostElement) return;
+    controller?.focusFromPointer(SIDE, splitId);
+    event.preventDefault();
+    const order = Array.from(hostElement.querySelectorAll<HTMLElement>("[data-column]")).flatMap(
+      (element) => (element.dataset.column ? [element.dataset.column] : []),
+    );
+    const session: ColumnDragSession = {
+      name,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+      gap: null,
+      line: null,
+      order,
+      cleanup: () => {},
+    };
+    const updateGap = () => {
+      const element = host.current;
+      if (!element) return;
+      const geometry = measureBoard(element);
+      const currentOrder = geometry.columns.map((column) => column.name);
+      const decision = decideColumnDrop({
+        order: currentOrder,
+        dragged: session.name,
+        columns: geometry.columns,
+        board: geometry.board,
+        pointer: { x: session.x, y: session.y },
+      });
+      const gap = decision.kind === "outside" ? null : decision.gap;
+      session.gap = gap;
+      session.line = gap === null ? null : dropLine(geometry.columns, gap, geometry.row);
+      setDrag({
+        active: true,
+        name: session.name,
+        x: session.x,
+        y: session.y,
+        gap,
+        line: session.line,
+        order: session.order,
+      });
+    };
+    const startAutoScroll = () => {
+      const tick = () => {
+        if (!session.active || dragSession.current !== session) return;
+        const element = host.current;
+        if (element) {
+          const rect = element.getBoundingClientRect();
+          const edge = 48;
+          const speed = 12;
+          const delta =
+            session.x < rect.left + edge ? -speed : session.x > rect.right - edge ? speed : 0;
+          if (delta !== 0) {
+            const before = element.scrollLeft;
+            element.scrollLeft = Math.max(0, before + delta);
+            if (element.scrollLeft !== before) updateGap();
+          }
+        }
+        if (typeof requestAnimationFrame === "function")
+          session.frame = requestAnimationFrame(tick);
+      };
+      if (typeof requestAnimationFrame === "function") session.frame = requestAnimationFrame(tick);
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      if (session.frame !== undefined && typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(session.frame);
+      session.cleanup = () => {};
+      if (dragSession.current === session) dragSession.current = null;
+    };
+    const move = (next: PointerEvent) => {
+      if (!session.active) {
+        if (Math.hypot(next.clientX - session.startX, next.clientY - session.startY) < 4) return;
+        session.active = true;
+        startAutoScroll();
+      }
+      next.preventDefault();
+      session.x = next.clientX;
+      session.y = next.clientY;
+      updateGap();
+    };
+    const up = (next: PointerEvent) => {
+      const wasActive = session.active;
+      const pointer = { x: next.clientX, y: next.clientY };
+      stop();
+      if (!wasActive) {
+        setDrag(null);
+        return;
+      }
+      const element = host.current;
+      setDrag(null);
+      if (!element) return;
+      const geometry = measureBoard(element);
+      const decision = decideColumnDrop({
+        order: geometry.columns.map((column) => column.name),
+        dragged: session.name,
+        columns: geometry.columns,
+        board: geometry.board,
+        pointer,
+      });
+      if (decision.kind !== "move") return;
+      setOptimisticOrder(decision.order);
+      savingDrag.current = true;
+      void onReorderColumns(decision.order)
+        .then(() => setOptimisticOrder(null))
+        .catch((error: unknown) => {
+          setOptimisticOrder(null);
+          controller?.notify(
+            error instanceof Error ? error.message : boardColumnsSaveFailureMessage,
+            "error",
+          );
+        })
+        .finally(() => {
+          savingDrag.current = false;
+        });
+    };
+    const cancel = () => {
+      stop();
+      setDrag(null);
+    };
+    const key = (next: KeyboardEvent) => {
+      if (next.key !== "Escape") return;
+      next.preventDefault();
+      next.stopPropagation();
+      cancel();
+    };
+    session.cleanup = cancel;
+    dragSession.current = session;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+  };
+
   const active = snapshot
     ? (splitId === undefined || snapshot.splitId === splitId) && snapshot.active === SIDE
     : true;
@@ -377,7 +608,7 @@ export function Board({
       role={empty ? "group" : "listbox"}
       aria-label={label}
       tabIndex={0}
-      className="relative min-h-0 flex-1 overflow-auto px-3 pb-6 outline-none"
+      className={`relative min-h-0 flex-1 overflow-auto px-3 pb-6 outline-none ${drag?.active ? "cursor-grabbing select-none" : ""}`}
       onFocus={(event) => {
         if (event.target !== host.current) return;
         controller?.rememberActive(SIDE, splitId);
@@ -390,17 +621,26 @@ export function Board({
       }}
     >
       {empty}
-      <div className="flex items-start gap-[10px] pt-2">
-        {columns.map((column, columnIndex) => (
+      <div data-board-row="" className="relative flex items-start gap-[10px] pt-2">
+        {drag?.active && drag.line ? (
+          <div
+            aria-hidden="true"
+            data-column-drop-line=""
+            className="pointer-events-none absolute z-20 w-[2px] bg-accent"
+            style={{ left: drag.line.left, top: drag.line.top, height: drag.line.height }}
+          />
+        ) : null}
+        {visibleColumns.map((column, columnIndex) => (
           <section
             key={column.name}
             role="group"
             aria-label={column.label}
             data-column={column.name}
-            className="min-w-[11rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5"
+            className={`min-w-[11rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5 ${drag?.active && drag.name === column.name ? "opacity-40" : ""}`}
           >
             <div
               data-column-head=""
+              onPointerDown={(event) => startColumnDrag(event, column.name)}
               className="sticky top-0 z-[1] flex items-baseline gap-2 rounded-t-lg bg-ground px-1 pt-2.5 pb-1 text-[13px] font-bold"
             >
               <span>{column.label}</span>
@@ -444,6 +684,19 @@ export function Board({
         ))}
         <div aria-hidden="true" className="w-0.5 flex-none self-stretch" />
       </div>
+      {drag?.active ? (
+        <div
+          aria-hidden="true"
+          data-column-drag-badge=""
+          className="pointer-events-none fixed z-50 flex items-baseline gap-2 rounded-md border border-line bg-surface/80 px-2 py-1 text-[13px] font-bold shadow-lg"
+          style={{ left: drag.x + 12, top: drag.y + 12 }}
+        >
+          <span>{columns.find((column) => column.name === drag.name)?.label}</span>
+          <span className="font-mono text-[12px] font-normal text-muted">
+            {columns.find((column) => column.name === drag.name)?.count}
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

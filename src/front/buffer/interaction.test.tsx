@@ -641,6 +641,7 @@ describe("キーとコマンド", () => {
     });
     const expand = register(controller, "diff.expand", vi.fn(), { views: ["conversation"] });
     register(controller, "files.folder-open", vi.fn(), { views: ["file-tree"] });
+    register(controller, "stock.quote.expand", vi.fn(), { views: ["stock-item"] });
     register(controller, "example.here", vi.fn(), { views: ["inbox"] });
     const { views } = mount(controller, lines, { view: "conversation" });
     await act(async () => {});
@@ -2244,6 +2245,7 @@ it("（US-068）左のツリーのターミナルの行で Enter を押してタ
       {
         id: "p",
         name: "shop-api",
+        colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversations: [],
         terminals: [{ id: "t1", worktreeId: null, name: "main" }],
@@ -3484,6 +3486,79 @@ describe("分割ウィンドウ", () => {
       split: controller.snapshot().splitId,
       active: controller.snapshot().active,
     }).toEqual({ split: "w1", active: "main" });
+  });
+
+  it("下の分割ウィンドウから左のツリーへ移り Ctrl+w l で上の分割ウィンドウへ入ったあと、Ctrl+w j で下の分割ウィンドウの主のウィンドウへ移る", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    const { viewOf, headingBold } = mountSplits(controller);
+    act(() => viewOf("画面 w2").focus());
+    key(viewOf("画面 w2"), "w", true);
+    key(viewOf("画面 w2"), "h");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w2", active: "tree" });
+    key(viewOf("ツリー"), "w", true);
+    key(viewOf("ツリー"), "l");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w1", active: "main" });
+    key(viewOf("画面 w1"), "w", true);
+    key(viewOf("画面 w1"), "j");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      w2: headingBold("画面 w2"),
+      focus: viewOf("画面 w2").hasFocus,
+    }).toEqual({ split: "w2", active: "main", w2: true, focus: true });
+  });
+
+  it("左のツリーへ移ってから別の分割ウィンドウへ移っても、元の分割ウィンドウの画面の記憶の操作中のウィンドウはツリーにならず、戻ると前のウィンドウが操作中になる", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.openRight({ view: "timeline", target: "c2" });
+    mountSplits(controller, { right: true });
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w2", active: "right" });
+    act(() => controller.focus("tree"));
+    await act(async () => {
+      await controller.run("win.right");
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      memory: controller.positions.screen("/conversations/c2")?.active,
+    }).toEqual({ split: "w1", active: "main", memory: "right" });
+    await act(async () => {
+      await controller.run("win.down");
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w2", active: "right" });
+  });
+
+  it("左のツリーから開いた画面の分割ウィンドウへ Ctrl+w で移ると、左のツリーではなく主のウィンドウへフォーカスを置く", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w1");
+    controller.positions.setScreen("/conversations/c2", {
+      right: { current: null, stack: [] },
+      active: "tree",
+    });
+    const { headingBold } = mountSplits(controller);
+    await act(async () => {
+      await controller.run("win.down");
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      w2: headingBold("画面 w2"),
+    }).toEqual({ split: "w2", active: "main", w2: true });
   });
 
   it("上下の分割ウィンドウがあるときは Ctrl+w j / k が分割ウィンドウへ移り、無いときは入力欄と会話の間を移る", async () => {

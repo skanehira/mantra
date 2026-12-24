@@ -40,6 +40,13 @@ export type ProjectRecord = Omit<
 > & {
   workspaceId: string | null;
   removedAt: number | null;
+  sortOrder: number | null;
+};
+export type ProjectOrderRow = {
+  id: string;
+  removed: boolean;
+  rowId: number;
+  sortOrder: number | null;
 };
 export type ProjectIdentity = Pick<ProjectRecord, "id" | "name" | "path" | "defaultBranch">;
 export type ProjectLocation = { git: true; path: string; repositoryPath: string } | { git: false };
@@ -52,13 +59,16 @@ export type ProjectRepository = {
   find(id: string): ProjectRecord | undefined;
   findPath(path: string): ProjectRecord | undefined;
   nameTaken(name: string, exceptId?: string): boolean;
-  create(project: ProjectIdentity & { workspaceId: string }): void;
+  create(project: ProjectIdentity & { workspaceId: string; sortOrder: number }): void;
   update(
     id: string,
     patch: ProjectPatch & { workspaceId?: string; removedAt?: number | null },
   ): ProjectRecord;
   settings(project: ProjectRecord): ProjectSettings;
   defaultAgent(): DefaultAgentValues;
+  orderRows(): ProjectOrderRow[];
+  nextSortOrder(): number;
+  saveSortOrders(entries: readonly { id: string; sortOrder: number }[]): void;
 };
 export type WorkspaceRepository = {
   list(): Workspace[];
@@ -82,6 +92,7 @@ export type ProjectDependencies = {
   stop(projectId: string): Promise<Result<string[], ProjectError>>;
   reserve(projectId: string): Result<{ release(): void }, ProjectError>;
   changed(projectId: string, membershipChanged?: boolean): Promise<void>;
+  projectOrderChanged(projectIds: string[]): Promise<void>;
   verifyAgentSupport(): Promise<Result<void, ProjectError>>;
   models(agent: Agent, apiProvider?: ApiProvider): Promise<Response>;
   notifications?: {

@@ -131,7 +131,7 @@ it("開いていたプロジェクトが所属を外れて一覧に戻るとき�
   list.mockResolvedValue([a, source]);
   await store.open("/projects/p");
   store.beginMove();
-  await store.chooseSource("B", async () => [{ id: "q", name: "注文" }]);
+  await store.chooseSource("B", async () => [{ id: "q", name: "注文", colorIndex: 0 }]);
   store.pickProject("q");
   list.mockResolvedValue([{ ...a, projectIds: [] }, source]);
   await store.refresh();

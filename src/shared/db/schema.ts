@@ -91,6 +91,7 @@ export const projects = sqliteTable(
     workspaceId: text("workspace_id"),
     settingsRevision: integer("settings_revision").notNull().default(0),
     removedAt: integer("removed_at"),
+    sortOrder: integer("sort_order"),
   },
   (table) => [
     uniqueIndex("projects_path_unique").on(table.path),

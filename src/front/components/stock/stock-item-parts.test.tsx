@@ -5,6 +5,7 @@ import {
   StockBand,
   StockItemBody,
   StockItemHead,
+  StockItemMore,
   StockItemQuote,
   StockItemStale,
 } from "./stock-item-parts";
@@ -74,22 +75,38 @@ it("1 段目は、質問の印と語を accent で、位置を「会話」とす
   expect(container.textContent).toBe("?質問会話");
 });
 
-it("2 段目は本文を太めに出し、本文が空なら「（本文なし）」と出す", () => {
-  const { container, rerender } = render(<StockItemBody item={item()} />);
+it("3 段目は行頭の Markdown の記号を除いた本文の抜粋をインラインの Markdown で描き、2 行に切る", () => {
+  const { container } = render(
+    <StockItemBody item={item({ text: "```ts\n- **太字**と`コード`\n続き" })} />,
+  );
   const body = container.querySelector("p")!;
-  expect(body.textContent).toBe("期限は設定値から読むようにして");
-  expect(body.className).toContain("font-bold");
-  rerender(<StockItemBody item={item({ text: "" })} />);
-  expect(container.textContent).toBe("（本文なし）");
+  expect(body.textContent).toBe("太字とコード");
+  expect(body.querySelector("strong")?.textContent).toBe("太字");
+  expect(body.querySelector("code")?.textContent).toBe("コード");
+  expect(body.className).toContain("line-clamp-2");
+  expect(body.className).toContain("font-medium");
+  expect(body.className).toContain("text-[13px]");
 });
 
-it("3 段目は引用の先頭 1 行を、左に線を付けて muted の 12px で出す", () => {
+it("本文の抜粋に使える行が無いときは「（本文なし）」を muted で出す", () => {
+  const { container } = render(<StockItemBody item={item({ text: "```\n```" })} />);
+  expect(container.textContent).toBe("（本文なし）");
+  expect(container.querySelector("span")!.className).toContain("text-muted");
+});
+
+it("2 段目は引用の先頭 1 行を、左に線を付けて muted の 12px で出す", () => {
   const { container } = render(<StockItemQuote item={item()} />);
   const quote = container.querySelector("p")!;
   expect(quote.textContent).toBe("const a = 1;");
   expect(quote.className).toContain("border-l-2");
   expect(quote.className).toContain("text-muted");
   expect(quote.className).toContain("truncate");
+});
+
+it("続きの案内は残りの行の数を出し、12px の muted で出す", () => {
+  const { container } = render(<StockItemMore count={3} />);
+  expect(container.textContent).toBe("… 残り 3 行 (Enter で開く)");
+  expect(container.querySelector("p")!.className).toContain("text-muted");
 });
 
 it("古い引用の注意は待ちの色 (wait) で出す", () => {

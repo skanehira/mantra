@@ -137,6 +137,7 @@ const server = serve(
         runner: getRunnerLink,
         changed: (id, membershipChanged) =>
           getWsHub().notice({ kind: "project", project_id: id }, membershipChanged),
+        projectOrderChanged: (ids) => getWsHub().inbox([], ids, false),
         workspacesChanged: (ids) => getWsHub().inbox([], ids),
         terminals: getPtySessions,
         notifications: {

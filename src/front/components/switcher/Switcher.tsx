@@ -362,7 +362,7 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
       <span role="img" aria-label="プロジェクト" className={box}>
         <span
           className="h-2.5 w-2.5 rounded-[2px]"
-          style={{ background: projectColor(candidate.projectIndex) }}
+          style={{ background: projectColor(candidate.colorIndex) }}
         />
       </span>
     );
@@ -437,7 +437,7 @@ function Place({ candidate, shown }: { candidate: Candidate; shown: string }) {
       {candidate.kind === "project" ? null : (
         <span
           className="h-2 w-2 shrink-0 rounded-[2px]"
-          style={{ background: projectColor(candidate.projectIndex) }}
+          style={{ background: projectColor(candidate.colorIndex) }}
         />
       )}
       <span className="truncate">{text}</span>

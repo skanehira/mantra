@@ -7,6 +7,7 @@ import { BufferController } from "../buffer/controller";
 import { ConversationApiError } from "../lib/conversation/api";
 import { createImprovementsStore } from "../lib/improvements-api";
 import { inboxFixture } from "../lib/inbox.test-support";
+import { InboxApiError } from "../lib/inbox-store";
 import type { ProjectsResponse } from "../../shared/inbox/schema";
 import type { Route } from "../lib/routes";
 import { Tree, registerInboxNavigation, registerTreeActions } from "./tree";
@@ -47,6 +48,7 @@ function terminalTree(
       {
         id: "p",
         name: "shop-api",
+        colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversations: [{ id: "c", title: "壁打ち", sign: "waiting", unread: false }],
         terminals: [
@@ -110,6 +112,7 @@ function urgentData(): ProjectsResponse {
       {
         id: "p",
         name: "shop-api",
+        colorIndex: 0,
         counts: { decision: 0, instruction: 1, working: 1 },
         conversations: [
           { id: "c", title: "壁打ち", sign: "instruction", unread: true },
@@ -213,6 +216,7 @@ describe("左のツリー", () => {
         {
           id: "p",
           name: "shop-api",
+          colorIndex: 0,
           counts: { decision: 0, instruction: 0, working: 0 },
           conversations: [{ id: "c", title: "", sign: "working", unread: false }],
           terminals: [],
@@ -525,6 +529,7 @@ describe("左のツリー", () => {
         {
           id: "p",
           name: "shop-api",
+          colorIndex: 0,
           counts,
           conversations: [],
           terminals: [],
@@ -532,6 +537,7 @@ describe("左のツリー", () => {
         {
           id: "q",
           name: "shop-web",
+          colorIndex: 1,
           counts,
           conversations: [],
           terminals: [],
@@ -1345,4 +1351,327 @@ it("（US-092）統計の画面が別の分割ウィンドウに開いている�
     focused: controller.snapshot().splitId,
     active: controller.snapshot().active,
   }).toEqual({ opened: [], replaced: ["/stats"], reopened: 0, focused: "w2", active: "main" });
+});
+
+describe("左のツリーのプロジェクトの並び替え", () => {
+  const counts = { decision: 0, instruction: 0, working: 0 };
+  const project = (id: string, name: string, colorIndex: number) => ({
+    id,
+    name,
+    colorIndex,
+    counts,
+    conversations: [
+      { id: `${id}-c`, title: `${name} の会話`, sign: "working" as const, unread: false },
+    ],
+    terminals: [],
+  });
+  const initial = {
+    homeTerminals: [],
+    urgent: [],
+    projects: [
+      project("p", "shop-api", 0),
+      project("q", "notes-cli", 1),
+      project("r", "booking-web", 2),
+    ],
+  };
+  function treeFixture() {
+    let current = initial;
+    const tree = urgentTree({ kind: "home" }, { load: async () => current });
+    tree.api.saveProjectOrder.mockImplementation(async (projectIds) => {
+      const byId = new Map(current.projects.map((item) => [item.id, item]));
+      current = { ...current, projects: projectIds.map((id) => byId.get(id)!) };
+      return { projectIds };
+    });
+    return { ...tree, current: () => current };
+  }
+  function mockProjectRects() {
+    const tree = screen.getByRole("region", { name: "mantra" });
+    const list = tree.querySelector<HTMLElement>("[data-project-list]")!;
+    list.getBoundingClientRect = () => new DOMRect(0, 0, 240, 300);
+    const blocks = Array.from(list.querySelectorAll<HTMLElement>("[data-project-block]"));
+    blocks.forEach((block, index) => {
+      block.getBoundingClientRect = () => new DOMRect(0, 20 + index * 50, 240, 40);
+    });
+    const scroller = tree.querySelector<HTMLElement>("[data-tree-list]")!;
+    scroller.getBoundingClientRect = () => new DOMRect(0, 0, 240, 800);
+    return { tree, list, blocks };
+  }
+  const button = (id: string) =>
+    screen
+      .getByRole("region", { name: "mantra" })
+      .querySelector<HTMLElement>(`button[data-focus="project:${id}"]`)!;
+  const projectOrder = () =>
+    Array.from(
+      screen
+        .getByRole("region", { name: "mantra" })
+        .querySelectorAll("button[data-focus^='project:']"),
+    )
+      .map((item) => item.getAttribute("data-focus"))
+      .filter((value) => /^project:[^:]+$/.test(value ?? ""));
+
+  it("（US-002）プロジェクトの名前をドラッグして離すと、その位置に移り、色と開閉とフォーカスを保ったまま並びを保存する", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    fireEvent.click(screen.getByRole("button", { name: "notes-cli を開閉" }));
+    const colors = Object.fromEntries(
+      ["p", "q", "r"].map((id) => [
+        id,
+        button(id).querySelector<HTMLElement>('span[aria-hidden="true"]')!.style.backgroundColor,
+      ]),
+    );
+    const q = button("q");
+    act(() => q.focus());
+    const { tree: region, blocks } = mockProjectRects();
+    const targetY = blocks[0]!.getBoundingClientRect().top + 10;
+    const startX = 100;
+    const startY = blocks[1]!.getBoundingClientRect().top + 20;
+    fireEvent.pointerDown(q, { button: 0, clientX: startX, clientY: startY });
+    fireEvent.pointerMove(window, { clientX: startX, clientY: targetY });
+    expect({
+      badge: region.querySelector("[data-project-drag-badge]")?.textContent,
+      badgeHidden: region.querySelector("[data-project-drag-badge]")?.getAttribute("aria-hidden"),
+      lineHidden: region.querySelector("[data-project-drop-line]")?.getAttribute("aria-hidden"),
+      grabbing: region
+        .querySelector("[data-tree-list]")
+        ?.parentElement?.className.includes("cursor-grabbing"),
+      dimmed: blocks[1]!.className.includes("opacity-40"),
+      order: projectOrder(),
+    }).toEqual({
+      badge: "notes-cli",
+      badgeHidden: "true",
+      lineHidden: "true",
+      grabbing: true,
+      dimmed: true,
+      order: ["project:p", "project:q", "project:r"],
+    });
+    fireEvent.pointerUp(window, { clientX: startX, clientY: targetY });
+    fireEvent.click(button("q"));
+    expect(tree.navigate.mock.calls).toEqual([]);
+    await waitFor(() => expect(tree.api.saveProjectOrder).toHaveBeenCalledWith(["q", "p", "r"]));
+    await waitFor(() => expect(projectOrder()).toEqual(["project:q", "project:p", "project:r"]));
+    expect({
+      focused: document.activeElement === button("q"),
+      expanded: screen.getByText("notes-cli の会話"),
+      colors: Object.fromEntries(
+        ["p", "q", "r"].map((id) => [
+          id,
+          button(id).querySelector<HTMLElement>('span[aria-hidden="true"]')!.style.backgroundColor,
+        ]),
+      ),
+      navigate: tree.navigate.mock.calls,
+    }).toEqual({ focused: true, expanded: expect.anything(), colors, navigate: [] });
+    fireEvent.click(screen.getByRole("button", { name: "notes-cli を開閉" }));
+    act(() => button("q").focus());
+    press(button("q"), "j");
+    expect(document.activeElement).toBe(button("p"));
+  });
+
+  it("プロジェクト名を押したまま動かさずに離すと、並びは変わらずプロジェクトのボードが開く", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { blocks } = mockProjectRects();
+    const q = button("q");
+    const rect = blocks[1]!.getBoundingClientRect();
+    fireEvent.pointerDown(q, { button: 0, clientX: 100, clientY: rect.top + 20 });
+    fireEvent.pointerMove(window, { clientX: 102, clientY: rect.top + 20 });
+    fireEvent.pointerUp(window, { clientX: 102, clientY: rect.top + 20 });
+    expect({
+      order: projectOrder(),
+      saved: tree.api.saveProjectOrder.mock.calls,
+    }).toEqual({
+      order: ["project:p", "project:q", "project:r"],
+      saved: [],
+    });
+    fireEvent.click(q);
+    expect(tree.navigate.mock.calls).toEqual([["/projects/q"]]);
+  });
+
+  it("プロジェクトをドラッグして離したあと、フォーカスが残るプロジェクト名で Enter を 1 回押すとボードが開く", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { list, blocks } = mockProjectRects();
+    const startY = blocks[1]!.getBoundingClientRect().top + 20;
+    const targetY = blocks[0]!.getBoundingClientRect().top + 10;
+    fireEvent.pointerDown(button("q"), { button: 0, clientX: 100, clientY: startY });
+    fireEvent.pointerMove(window, { clientX: 100, clientY: targetY });
+    fireEvent.pointerUp(window, { clientX: 100, clientY: targetY });
+    fireEvent.click(list);
+    await waitFor(() => expect(projectOrder()).toEqual(["project:q", "project:p", "project:r"]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.activeElement).toBe(button("q"));
+    act(() => press(document.activeElement as HTMLElement, "<CR>"));
+    expect(tree.navigate.mock.calls).toEqual([["/projects/q"]]);
+  });
+
+  it("ドラッグ中に Esc を押したあと、同じプロジェクト名の上で pointerUp と click を送ってもボードが開かず、そのあとの Enter では開く", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { blocks } = mockProjectRects();
+    const q = button("q");
+    const startY = blocks[1]!.getBoundingClientRect().top + 20;
+    fireEvent.pointerDown(q, { button: 0, clientX: 100, clientY: startY });
+    fireEvent.pointerMove(window, {
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 10,
+    });
+    fireEvent.keyDown(window, { key: "Escape" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.pointerUp(window, { clientX: 100, clientY: startY });
+    fireEvent.click(q);
+    expect(tree.navigate.mock.calls).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    act(() => press(document.activeElement as HTMLElement, "<CR>"));
+    expect(tree.navigate.mock.calls).toEqual([["/projects/q"]]);
+  });
+
+  it("（US-002）左のツリーで検索語を入れているあいだはプロジェクトをドラッグできず、検索語を消すと元の並びのままになる", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
+    const search = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
+    fireEvent.change(search, { target: { value: "notes" } });
+    await waitFor(() => expect(projectOrder()).toEqual(["project:q"]));
+    const { blocks } = mockProjectRects();
+    const q = button("q");
+    fireEvent.pointerDown(q, {
+      button: 0,
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 20,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 40,
+    });
+    fireEvent.pointerUp(window, {
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 40,
+    });
+    expect({
+      badge: screen
+        .getByRole("region", { name: "mantra" })
+        .querySelector("[data-project-drag-badge]"),
+      saved: tree.api.saveProjectOrder.mock.calls,
+    }).toEqual({ badge: null, saved: [] });
+    fireEvent.change(search, { target: { value: "" } });
+    await waitFor(() => expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]));
+  });
+
+  it("（US-002）プロジェクトのドラッグ中に Esc を押すか、プロジェクトの一覧の外で離すと、並びは変わらず元の位置に戻る", async () => {
+    const tree = treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { blocks } = mockProjectRects();
+    const q = button("q");
+    const rect = blocks[1]!.getBoundingClientRect();
+    for (const finish of [
+      () => fireEvent.keyDown(window, { key: "Escape" }),
+      () => fireEvent.pointerUp(window, { clientX: 100, clientY: 1000 }),
+      () => fireEvent.pointerCancel(window, { clientX: 100, clientY: rect.top }),
+    ]) {
+      fireEvent.pointerDown(q, { button: 0, clientX: 100, clientY: rect.top + 20 });
+      fireEvent.pointerMove(window, {
+        clientX: 100,
+        clientY: blocks[0]!.getBoundingClientRect().top + 10,
+      });
+      expect(
+        screen.getByRole("region", { name: "mantra" }).querySelector("[data-project-drag-badge]"),
+      ).not.toBeNull();
+      finish();
+      expect(
+        screen.getByRole("region", { name: "mantra" }).querySelector("[data-project-drag-badge]"),
+      ).toBeNull();
+      fireEvent.pointerUp(window, {
+        clientX: 100,
+        clientY: blocks[0]!.getBoundingClientRect().top + 10,
+      });
+      expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]);
+    }
+    expect(tree.api.saveProjectOrder).not.toHaveBeenCalled();
+  });
+
+  it("（US-002）プロジェクトの並び順の保存に失敗すると、最後に保存できた並びに戻り、メッセージ行にエラーを出す", async () => {
+    const tree = treeFixture();
+    tree.api.saveProjectOrder
+      .mockRejectedValueOnce(new InboxApiError("internal", "サーバーが保存できません", 500))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { blocks } = mockProjectRects();
+    const q = button("q");
+    const rect = blocks[1]!.getBoundingClientRect();
+    const dropY = blocks[0]!.getBoundingClientRect().top + 10;
+    const drag = () => {
+      fireEvent.pointerDown(q, { button: 0, clientX: 100, clientY: rect.top + 20 });
+      fireEvent.pointerMove(window, { clientX: 100, clientY: dropY });
+      fireEvent.pointerUp(window, { clientX: 100, clientY: dropY });
+    };
+    drag();
+    await waitFor(() =>
+      expect(screen.getByLabelText("メッセージ").textContent).toBe("! サーバーが保存できません"),
+    );
+    expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]);
+    drag();
+    await waitFor(() =>
+      expect(screen.getByLabelText("メッセージ").textContent).toBe(
+        "! プロジェクトの並び順を保存できませんでした。もう一度お試しください。",
+      ),
+    );
+    expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]);
+  });
+  it("プロジェクトをドラッグしているあいだは、マウスを乗せたプロジェクト名の全文カードを出さない", async () => {
+    treeFixture();
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const name = button("q").querySelector<HTMLElement>("[data-clip]")!;
+    measureClip(name, 200);
+    fireEvent.mouseOver(button("q"));
+    expect(screen.getByRole("tooltip").textContent?.trim()).toBe("notes-cli");
+    const { blocks } = mockProjectRects();
+    fireEvent.pointerDown(button("q"), {
+      button: 0,
+      clientX: 100,
+      clientY: blocks[1]!.getBoundingClientRect().top + 20,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 10,
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+  });
+
+  it("保存が終わるまで次のプロジェクトのドラッグを始められない", async () => {
+    const tree = treeFixture();
+    let finish: () => void = () => {};
+    tree.api.saveProjectOrder.mockImplementationOnce(
+      (projectIds) =>
+        new Promise((resolve) => {
+          finish = () => resolve({ projectIds });
+        }),
+    );
+    await screen.findByRole("button", { name: "shop-api を開閉" });
+    const { blocks } = mockProjectRects();
+    const rect = blocks[1]!.getBoundingClientRect();
+    const dropY = blocks[0]!.getBoundingClientRect().top + 10;
+    fireEvent.pointerDown(button("q"), { button: 0, clientX: 100, clientY: rect.top + 20 });
+    fireEvent.pointerMove(window, { clientX: 100, clientY: dropY });
+    fireEvent.pointerUp(window, { clientX: 100, clientY: dropY });
+    await waitFor(() => expect(tree.api.saveProjectOrder).toHaveBeenCalledTimes(1));
+    fireEvent.pointerDown(button("p"), {
+      button: 0,
+      clientX: 100,
+      clientY: blocks[0]!.getBoundingClientRect().top + 20,
+    });
+    fireEvent.pointerMove(window, {
+      clientX: 100,
+      clientY: blocks[2]!.getBoundingClientRect().top + 10,
+    });
+    expect(
+      screen.getByRole("region", { name: "mantra" }).querySelector("[data-project-drag-badge]"),
+    ).toBeNull();
+    fireEvent.pointerUp(window, {
+      clientX: 100,
+      clientY: blocks[2]!.getBoundingClientRect().top + 10,
+    });
+    expect(tree.api.saveProjectOrder).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]));
+  });
 });

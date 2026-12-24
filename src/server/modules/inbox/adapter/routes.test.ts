@@ -5,9 +5,14 @@ import {
   conversations,
   projects,
   questions,
+  settings,
 } from "../../../../shared/db/schema";
 import { boardOf, emptyBoard, expectedCard, inboxFixture } from "../test-support";
-import { inboxResponseSchema, projectsResponseSchema } from "../../../../shared/inbox/schema";
+import {
+  inboxResponseSchema,
+  projectsResponseSchema,
+  switcherResponseSchema,
+} from "../../../../shared/inbox/schema";
 import { createInboxRepository } from "./inbox-repository";
 import { eq } from "drizzle-orm";
 
@@ -324,6 +329,114 @@ describe("一覧のHTTP APIとSQLite", () => {
         error: { code: "not_found", message: "プロジェクトが見つかりません。読み直してください。" },
       },
     });
+  });
+
+  it("保存したカラムの並びで一覧のカラムを返し、保存値が無ければ既定の順で返す", async () => {
+    f.db
+      .insert(settings)
+      .values({
+        key: "board_column_order",
+        value: ["done", "pending", "urgent", "pr", "merge", "implement", "design", "reply"],
+      })
+      .run();
+    const saved = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(saved.columns.map(({ name }) => name)).toEqual([
+      "done",
+      "pending",
+      "urgent",
+      "pr",
+      "merge",
+      "implement",
+      "design",
+      "reply",
+    ]);
+    f.db
+      .update(settings)
+      .set({ value: ["done", "done", "unknown"] })
+      .where(eq(settings.key, "board_column_order"))
+      .run();
+    const normalized = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    expect(normalized.columns.map(({ name }) => name)).toEqual([
+      "done",
+      "urgent",
+      "reply",
+      "design",
+      "implement",
+      "merge",
+      "pr",
+      "pending",
+    ]);
+  });
+
+  it("保存したプロジェクトの並びでツリーと切り替えの窓を返し、colorIndex は登録順の位置にする", async () => {
+    f.db
+      .insert(projects)
+      .values({
+        workspaceId: "w",
+        id: "r",
+        name: "project-r",
+        path: "/r",
+        defaultBranch: "main",
+        sortOrder: 0,
+      })
+      .run();
+    f.db.update(projects).set({ sortOrder: 10 }).where(eq(projects.id, "q")).run();
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect(tree.projects.map(({ id, colorIndex }) => [id, colorIndex])).toEqual([
+      ["r", 2],
+      ["p", 0],
+      ["q", 1],
+    ]);
+    const switcher = switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
+    expect(switcher.projects.map(({ id, colorIndex }) => [id, colorIndex])).toEqual([
+      ["r", 2],
+      ["p", 0],
+      ["q", 1],
+    ]);
+    expect(switcher.workspaces.map(({ id, projectIds }) => [id, projectIds])).toEqual([
+      ["w", ["r", "p"]],
+      ["w2", ["q"]],
+    ]);
+  });
+
+  it("sort_order が同じプロジェクトと値の無いプロジェクトは登録順 (rowid) で並べる", async () => {
+    f.db
+      .insert(projects)
+      .values([
+        {
+          workspaceId: "w",
+          id: "r",
+          name: "project-r",
+          path: "/r",
+          defaultBranch: "main",
+          sortOrder: 5,
+        },
+        {
+          workspaceId: "w",
+          id: "s",
+          name: "project-s",
+          path: "/s",
+          defaultBranch: "main",
+          sortOrder: 5,
+        },
+        {
+          workspaceId: "w",
+          id: "t",
+          name: "project-t",
+          path: "/t",
+          defaultBranch: "main",
+          sortOrder: 2,
+        },
+      ])
+      .run();
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect(tree.projects.map(({ id, colorIndex }) => [id, colorIndex])).toEqual([
+      ["p", 0],
+      ["q", 1],
+      ["t", 4],
+      ["r", 2],
+      ["s", 3],
+    ]);
   });
 
   it("ツリーは登録順にプロジェクトを返し、解除したプロジェクトを除く", async () => {

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c7449b0b-218b-4c4b-9b76-9d64521ac704",
+  "id": "fef9d0de-57f8-468d-ada1-6ebe4173f686",
   "prevId": "1169496b-67b4-4c84-adea-d0d6fd639874",
   "tables": {
     "cli_session_imports": {
@@ -1949,6 +1949,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "harness": {
+          "name": "harness",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "lesson_id": {
           "name": "lesson_id",
           "type": "text",
@@ -2479,6 +2486,13 @@
         },
         "removed_at": {
           "name": "removed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
           "type": "integer",
           "primaryKey": false,
           "notNull": false,

@@ -246,7 +246,7 @@ worktree の作成と照合、失敗のときの片付け、最初の指示の�
 | 実行ごとの指示、入力検査、実装の依頼文 | ドメイン | `src/runner/modules/conversation/domain/implementation-request.ts` | 作る |
 | 設計に使ったスキルと実装スキルの対応、追加の指示 | ドメイン、ユースケース | `src/runner/modules/conversation/domain/implementation-request.ts`、`src/runner/modules/conversation/usecase/start-implementation.ts` | 足す |
 | 設計に使ったスキルの読み出し → conversation_events | インフラ | `src/runner/modules/conversation/adapter/implementation-store.ts` | 足す |
-| 旧い実装スキルの設定を消す移行 → settings | 共有 | `src/shared/db/migrations/0046_remove_implementation_skill.sql` | 作る |
+| 旧い実装スキルの設定を消す移行 → settings | 共有 | `src/shared/db/migrations/0048_remove_implementation_skill.sql` | 作る |
 | 設定画面から実装スキルの行を外す | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts` | 足す |
 | 設計の完了を知らせるツールの登録と応答 | アダプター | `src/runner/modules/conversation/adapter/implementation-tool.ts` | 作る |
 | 承認の照合、重複の判定、設計の完了の記録、worktree を引き継ぐときの会話・工程・最初の指示の確定 (worktree の作成予約をしない) | ユースケース | `src/runner/modules/conversation/usecase/start-implementation.ts` | 作る |

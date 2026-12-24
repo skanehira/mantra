@@ -11,6 +11,7 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
+import { eq } from "drizzle-orm";
 import { conversations, projects, settings } from "../../../../shared/db/schema";
 import type { ServerMessage } from "../../../../shared/ws";
 import {
@@ -219,6 +220,84 @@ describe("設定と配信", () => {
       },
       push: { vapidPublicKey: "public-only" },
     });
+  });
+
+  it("カラムの並びを保存すると settings に書き、登録中の全プロジェクトの変更を配信し、形の正しくない並びは保存しない", async () => {
+    const f = await fixture();
+    f.database.db
+      .insert(projects)
+      .values([
+        { workspaceId: "w", id: "a", name: "a", path: "/a", defaultBranch: "main" },
+        {
+          workspaceId: "w",
+          id: "b",
+          name: "b",
+          path: "/b",
+          defaultBranch: "main",
+          removedAt: 1,
+        },
+      ])
+      .run();
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const received: ServerMessage[] = [];
+    ws.on("message", (raw: Buffer) => received.push(JSON.parse(raw.toString()) as ServerMessage));
+    ws.send(JSON.stringify({ op: "subscribe", topic: "inbox", ack: true }));
+    await waitForEvents(received, 1);
+    received.length = 0;
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/board-columns", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const columns = ["done", "urgent", "pending", "pr", "merge", "implement", "design", "reply"];
+    const response = await put({ columns });
+    expect([response.status, await response.json()]).toEqual([200, { columns }]);
+    expect(
+      f.database.db.select().from(settings).where(eq(settings.key, "board_column_order")).get(),
+    ).toEqual({ key: "board_column_order", value: columns });
+    await waitForEvents(received, 1);
+    expect(received.map(({ topic, type, payload }) => ({ topic, type, payload }))).toEqual([
+      {
+        topic: "inbox",
+        type: "changed",
+        payload: { conversation_ids: [], project_ids: ["a"], membership_changed: false },
+      },
+    ]);
+    received.length = 0;
+    for (const body of [
+      { columns: columns.slice(0, 7) },
+      { columns: [...columns.slice(0, 7), "urgent"] },
+      { columns: [...columns.slice(0, 7), "unknown"] },
+      { columns: [...columns.slice(0, 7), 1] },
+      { columns, extra: true },
+      null,
+    ]) {
+      const rejected = await put(body);
+      expect([rejected.status, await rejected.json()]).toEqual([
+        400,
+        {
+          error: {
+            code: "invalid_input",
+            message: "カラムの並び順が正しくありません。読み直してください。",
+          },
+        },
+      ]);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(received).toEqual([]);
+    f.database.sqlite.exec("DROP TABLE settings");
+    const failed = await put({ columns });
+    expect([failed.status, await failed.json()]).toEqual([
+      500,
+      {
+        error: {
+          code: "internal",
+          message: "カラムの並び順を保存できませんでした。もう一度お試しください。",
+        },
+      },
+    ]);
   });
 
   it("PUT の後、別の本人物理接続へ設定変更が届き、GET で最後に保存した割り当てを読める", async () => {
