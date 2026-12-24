@@ -83,6 +83,8 @@ export class WindowManager {
   layout: LayoutNode;
   focused: string;
   private states = new Map<string, SplitWindowState>();
+  private pending = new Map<string, number>();
+  private pendingCounter = 0;
   private counter = 0;
 
   constructor(seed: WindowManagerSeed) {
@@ -106,6 +108,8 @@ export class WindowManager {
     manager.layout = parsed.layout;
     manager.focused = parsed.focused;
     manager.states = new Map();
+    manager.pending = new Map();
+    manager.pendingCounter = 0;
     manager.counter = 0;
     for (const split of parsed.splits) {
       manager.states.set(split.id, {
@@ -158,6 +162,7 @@ export class WindowManager {
     const id = this.nextId();
     this.focused = id;
     this.layout = singleLayout(id);
+    this.pending.clear();
     this.states = new Map([
       [
         id,
@@ -219,8 +224,29 @@ export class WindowManager {
     const nextFocus = ids[index + 1] ?? ids[index - 1];
     this.layout = closeLeaf(this.layout, id)!;
     this.states.delete(id);
+    this.pending.delete(id);
     if (this.focused === id) this.focused = nextFocus;
     return { closed, nextFocus };
+  }
+
+  markPending(id: string): number {
+    const token = ++this.pendingCounter;
+    if (this.states.has(id)) this.pending.set(id, token);
+    return token;
+  }
+
+  isPending(id: string, token?: number): boolean {
+    const current = this.pending.get(id);
+    if (current === undefined) return false;
+    return token === undefined || current === token;
+  }
+
+  clearPending(id: string, token?: number): boolean {
+    const current = this.pending.get(id);
+    if (current === undefined) return false;
+    if (token !== undefined && current !== token) return false;
+    this.pending.delete(id);
+    return true;
   }
 
   focus(id: string): SplitWindowState | null {

@@ -4,6 +4,7 @@ import { App } from "../App";
 import { BufferController } from "../buffer/controller";
 import { ItemWindow } from "../items/ItemWindow";
 import type { NotificationItem } from "../../shared/inbox/notification";
+import { applyScreenOpen } from "../lib/browser";
 import { createNotificationCenter } from "../lib/notifications";
 import { NotificationCenter, createNotificationArea } from "./NotificationCenter";
 
@@ -264,3 +265,184 @@ it("（US-034）表示中でないワークスペースの通知を一覧で選�
     area: null,
   });
 });
+
+it.each([
+  ["v", "horizontal", ["w2", "w1"], ["/conversations/a", "/"]],
+  ["x", "vertical", ["w1", "w2"], ["/", "/conversations/a"]],
+] as const)(
+  "通知のカードにフォーカスがあるとき Ctrl+%s で同じ表示先の開き先を新しい分割ウィンドウに開き、通知を消して通知の領域を閉じる",
+  async (key, direction, ids, urls) => {
+    const f = mount([item("a", 1, "/conversations/a")]);
+    f.press(" ", "u");
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key, ctrlKey: true }));
+    expect({
+      ids: f.controller.splitWindows.ids(),
+      layout: f.controller.snapshot().layout,
+      focused: f.controller.snapshot().splitId,
+      urls: f.controller.splitWindows.splits().map((split) => split.url),
+      sent: f.dismiss.mock.calls,
+      area: screen.queryByRole("region", { name: "通知" }),
+    }).toEqual({
+      ids,
+      layout: {
+        kind: "split",
+        direction,
+        children: ids.map((id) => ({ kind: "leaf", id })),
+      },
+      focused: "w2",
+      urls,
+      sent: [[["a"]]],
+      area: null,
+    });
+  },
+);
+
+it.each([
+  ["v", "horizontal"],
+  ["x", "vertical"],
+] as const)(
+  "通知の領域で Ctrl+%s を押しても、見出しの項目や開き先の無い通知では何もしない",
+  async (key, _direction) => {
+    const f = mount([item("a", 1, "/conversations/a"), item("c", 2, null)]);
+    f.press(" ", "u");
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key, ctrlKey: true }));
+    const noTarget = {
+      sent: f.dismiss.mock.calls.slice(),
+      ids: f.controller.splitWindows.ids(),
+      area: screen.queryByRole("region", { name: "通知" }) !== null,
+    };
+    f.press("g", "g");
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key, ctrlKey: true }));
+    expect({
+      noTarget,
+      header: {
+        sent: f.dismiss.mock.calls.slice(),
+        ids: f.controller.splitWindows.ids(),
+        area: screen.queryByRole("region", { name: "通知" }) !== null,
+      },
+    }).toEqual({
+      noTarget: { sent: [], ids: ["w1"], area: true },
+      header: { sent: [], ids: ["w1"], area: true },
+    });
+  },
+);
+
+it("通知の領域で Ctrl+s を押しても分割しない", async () => {
+  const f = mount([item("a", 1, "/conversations/a")]);
+  f.press(" ", "u");
+  await act(async () => fireEvent.keyDown(document.activeElement!, { key: "s", ctrlKey: true }));
+  expect({
+    ids: f.controller.splitWindows.ids(),
+    sent: f.dismiss.mock.calls,
+    area: screen.queryByRole("region", { name: "通知" }) !== null,
+  }).toEqual({ ids: ["w1"], sent: [], area: true });
+});
+
+it("同じ画面が既に別の分割ウィンドウに開いているときは、通知から Ctrl+v を押しても新しい分割を作らずその分割ウィンドウにフォーカスを移す", async () => {
+  const f = mount([item("a", 1, "/conversations/a")]);
+  await act(async () => {
+    await f.controller.openInNewSplit("horizontal", "/conversations/a", "none");
+    f.controller.focusSplit("w1");
+  });
+  f.press(" ", "u");
+  await act(async () => fireEvent.keyDown(document.activeElement!, { key: "v", ctrlKey: true }));
+  expect({
+    ids: f.controller.splitWindows.ids(),
+    focused: f.controller.snapshot().splitId,
+    sent: f.dismiss.mock.calls,
+    area: screen.queryByRole("region", { name: "通知" }),
+  }).toEqual({ ids: ["w2", "w1"], focused: "w2", sent: [[["a"]]], area: null });
+});
+
+it.each([["v"], ["x"]] as const)(
+  "親の会話が既に開いているスレッドの通知で Ctrl+%s を押すと、新しい分割を作らずその分割ウィンドウにフォーカスを移してスレッドを右のウィンドウに開き、通知を消す",
+  async (key) => {
+    const f = mount([item("a", 1, "/conversations/a?thread=t1")]);
+    await act(async () => {
+      await f.controller.openInNewSplit("vertical", "/conversations/a", "none");
+      f.controller.focusSplit("w1");
+    });
+    f.controller.options.navigate = (url) => {
+      f.navigate(url);
+      applyScreenOpen(f.controller, url);
+    };
+    f.press(" ", "u");
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key, ctrlKey: true });
+      await Promise.resolve();
+    });
+    expect({
+      ids: f.controller.splitWindows.ids(),
+      focused: f.controller.snapshot().splitId,
+      urls: f.controller.splitWindows.splits().map((split) => split.url),
+      right: f.controller.right.current,
+      active: f.controller.snapshot().active,
+      sent: f.dismiss.mock.calls,
+      area: screen.queryByRole("region", { name: "通知" }),
+    }).toEqual({
+      ids: ["w1", "w2"],
+      focused: "w2",
+      urls: ["/", "/conversations/a?thread=t1"],
+      right: { view: "thread", target: "t1", parent: "a" },
+      active: "right",
+      sent: [[["a"]]],
+      area: null,
+    });
+  },
+);
+
+it("操作中の分割ウィンドウに親の会話が開いているスレッドの通知で Ctrl+v を押すと、分割を作らずにその画面をスレッドの URL に替えて右のウィンドウにスレッドを開き、通知を消す", async () => {
+  const f = mount([item("a", 1, "/conversations/a?thread=t1")]);
+  await act(async () => {
+    f.controller.options.navigate = (url) => {
+      f.navigate(url);
+      applyScreenOpen(f.controller, url);
+    };
+    await f.controller.navigate("/conversations/a");
+  });
+  f.press(" ", "u");
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement!, { key: "v", ctrlKey: true });
+    await Promise.resolve();
+  });
+  expect({
+    ids: f.controller.splitWindows.ids(),
+    focused: f.controller.snapshot().splitId,
+    urls: f.controller.splitWindows.splits().map((split) => split.url),
+    right: f.controller.right.current,
+    active: f.controller.snapshot().active,
+    sent: f.dismiss.mock.calls,
+    area: screen.queryByRole("region", { name: "通知" }),
+  }).toEqual({
+    ids: ["w1"],
+    focused: "w1",
+    urls: ["/conversations/a?thread=t1"],
+    right: { view: "thread", target: "t1", parent: "a" },
+    active: "right",
+    sent: [[["a"]]],
+    area: null,
+  });
+});
+
+it.each([
+  ["v", "horizontal"],
+  ["x", "vertical"],
+] as const)(
+  "表示中でないワークスペースの通知で Ctrl+%s を押すと、そのワークスペースへの切り替えと分割を頼み、通知はまだ消さない",
+  async (key, direction) => {
+    const f = mount([
+      { ...item("b", 2, "/conversations/b"), workspace: { id: "private", name: "個人開発" } },
+    ]);
+    f.press(" ", "u");
+    await act(async () => fireEvent.keyDown(document.activeElement!, { key, ctrlKey: true }));
+    expect({
+      switched: f.switchTo.mock.calls,
+      sent: f.dismiss.mock.calls,
+      area: screen.queryByRole("region", { name: "通知" }),
+    }).toEqual({
+      switched: [[{ workspaceId: "private", url: "/conversations/b", id: "b" }, direction]],
+      sent: [],
+      area: null,
+    });
+  },
+);

@@ -12,7 +12,7 @@ const prompt = (label: string): PromptSpec => ({
 });
 
 describe("分割ウィンドウの管理", () => {
-  it(":new は操作中の分割ウィンドウの下、:vnew は右に新しい分割ウィンドウを作り、フォーカスを移す", () => {
+  it(":new は操作中の分割ウィンドウの下、:vnew は左に新しい分割ウィンドウを作り、フォーカスを移す", () => {
     const manager = new WindowManager({ url: "/conversations/a" });
     const first = manager.focused;
     const below = manager.split("vertical", "/conversations/b");
@@ -20,9 +20,9 @@ describe("分割ウィンドウの管理", () => {
       layout: [first, below.id],
       focused: below.id,
     });
-    const right = manager.split("horizontal", "/conversations/c");
-    expect(layoutIds(manager.layout)).toEqual([first, below.id, right.id]);
-    expect(manager.focused).toBe(right.id);
+    const left = manager.split("horizontal", "/conversations/c");
+    expect(layoutIds(manager.layout)).toEqual([first, left.id, below.id]);
+    expect(manager.focused).toBe(left.id);
   });
 
   it("閉じると木から外れ、並び順で次の分割ウィンドウへフォーカスを移す", () => {
@@ -37,6 +37,25 @@ describe("分割ウィンドウの管理", () => {
     manager.focus(c.id);
     expect(manager.close(c.id)?.nextFocus).toBe(a);
     expect(manager.focused).toBe(a);
+  });
+
+  it("確認待ちの分割ウィンドウを覚え、古い確認や閉じた分割の確認待ちを捨てる", () => {
+    const manager = new WindowManager({ url: "/a" });
+    const b = manager.split("vertical", "/b");
+    const old = manager.markPending(b.id);
+    const latest = manager.markPending(b.id);
+    expect({
+      pending: manager.isPending(b.id),
+      old: manager.isPending(b.id, old),
+      latest: manager.isPending(b.id, latest),
+    }).toEqual({ pending: true, old: false, latest: true });
+    expect([manager.clearPending(b.id, old), manager.isPending(b.id)]).toEqual([false, true]);
+    const saved = manager.save();
+    const restored = WindowManager.restore(saved, { url: "/ignored" });
+    expect(restored.isPending(b.id)).toBe(false);
+    manager.markPending(b.id);
+    manager.close(b.id);
+    expect(manager.isPending(b.id)).toBe(false);
   });
 
   it("最後の 1 つの分割ウィンドウは閉じられない", () => {
@@ -170,26 +189,33 @@ describe("分割ウィンドウの管理", () => {
     const manager = new WindowManager({ url: "/a" });
     const a = manager.focused;
     const b = manager.split("horizontal", "/b");
-    expect(manager.leftmostTop()).toBe(a);
+    expect(manager.leftmostTop()).toBe(b.id);
     manager.focus(a);
     const c = manager.split("vertical", "/c");
-    expect(manager.leftmostTop()).toBe(a);
+    expect(manager.leftmostTop()).toBe(b.id);
     manager.focus(c.id);
     manager.split("horizontal", "/d");
-    expect(manager.leftmostTop()).toBe(a);
+    expect(manager.leftmostTop()).toBe(b.id);
     expect(b.id).not.toBe(a);
   });
 
   it("左右の隣は向きの側で上下が重なる分割ウィンドウから近いもの、同じなら重なりが大きいもの、同じなら並び順で先のものを選ぶ", () => {
-    const manager = new WindowManager({ url: "/left" });
-    const left = manager.focused;
-    const right = manager.split("horizontal", "/right");
-    manager.focus(left);
+    const manager = new WindowManager({ url: "/right" });
+    const right = manager.focused;
+    const left = manager.split("horizontal", "/left");
+    manager.focus(right);
     const lower = manager.split("vertical", "/lower");
-    expect(manager.neighbor(left, "right")).toBe(right.id);
-    expect(manager.neighbor(right.id, "left")).toBe(left);
-    expect(manager.neighbor(lower.id, "up")).toBe(left);
-    expect(manager.neighbor(left, "down")).toBe(lower.id);
+    expect({
+      rightOfLeft: manager.neighbor(left.id, "right"),
+      leftOfRight: manager.neighbor(right, "left"),
+      downOfRight: manager.neighbor(right, "down"),
+      upOfLower: manager.neighbor(lower.id, "up"),
+    }).toEqual({
+      rightOfLeft: right,
+      leftOfRight: left.id,
+      downOfRight: lower.id,
+      upOfLower: right,
+    });
   });
 
   it("左右の隣は近さを重なりより先に比べ、重なりが同じなら並び順で先の分割ウィンドウを選ぶ", () => {
@@ -198,28 +224,28 @@ describe("分割ウィンドウの管理", () => {
     const x = distance.split("horizontal", "/x");
     distance.focus(x.id);
     const y = distance.split("horizontal", "/y");
-    const overlap = new WindowManager({ url: "/a" });
-    const left = overlap.focused;
-    const top = overlap.split("horizontal", "/r");
-    overlap.focus(top.id);
+    const overlap = new WindowManager({ url: "/right" });
+    const top = overlap.focused;
+    const left = overlap.split("horizontal", "/left");
+    overlap.focus(top);
     const lower = overlap.split("vertical", "/lower");
     overlap.focus(lower.id);
     overlap.split("vertical", "/deeper");
-    const tie = new WindowManager({ url: "/a" });
-    const tieLeft = tie.focused;
-    const tieTop = tie.split("horizontal", "/r");
-    tie.focus(tieTop.id);
+    const tie = new WindowManager({ url: "/right" });
+    const tieRight = tie.focused;
+    const tieLeft = tie.split("horizontal", "/left");
+    tie.focus(tieRight);
     tie.split("vertical", "/lower");
     expect({
-      distanceRight: distance.neighbor(a, "right"),
-      distanceLeft: distance.neighbor(y.id, "left"),
-      overlapRight: overlap.neighbor(left, "right"),
-      tieRight: tie.neighbor(tieLeft, "right"),
+      distanceRightOfY: distance.neighbor(y.id, "right"),
+      distanceLeftOfA: distance.neighbor(a, "left"),
+      overlapRightOfLeft: overlap.neighbor(left.id, "right"),
+      tieRightOfLeft: tie.neighbor(tieLeft.id, "right"),
     }).toEqual({
-      distanceRight: x.id,
-      distanceLeft: x.id,
-      overlapRight: top.id,
-      tieRight: tieTop.id,
+      distanceRightOfY: x.id,
+      distanceLeftOfA: x.id,
+      overlapRightOfLeft: top,
+      tieRightOfLeft: tieRight,
     });
   });
 
@@ -259,12 +285,12 @@ describe("分割ウィンドウの管理", () => {
   it("左右の隣は近さが同じなら重なりが大きい分割ウィンドウを選ぶ", () => {
     const manager = new WindowManager({ url: "/w1" });
     const w1 = manager.focused;
-    const w2 = manager.split("horizontal", "/w2");
+    manager.split("horizontal", "/w2");
     manager.focus(w1);
     const w3 = manager.split("horizontal", "/w3");
-    manager.focus(w2.id);
+    manager.focus(w1);
     const w4 = manager.split("vertical", "/w4");
-    manager.focus(w2.id);
+    manager.focus(w1);
     manager.split("vertical", "/w5");
     expect(manager.neighbor(w3.id, "right")).toBe(w4.id);
   });
@@ -287,18 +313,18 @@ describe("分割ウィンドウの管理", () => {
     const a = manager.focused;
     const bottom = manager.split("vertical", "/bottom");
     manager.focus(a);
-    const rightTop = manager.split("horizontal", "/r");
+    const topLeft = manager.split("horizontal", "/r");
     manager.focus(bottom.id);
     const bottomLeft = manager.split("horizontal", "/l");
     const bottomRight = manager.split("horizontal", "/r2");
     expect({
-      right: manager.neighbor(a, "right"),
-      leftOfBottomRight: manager.neighbor(bottomRight.id, "left"),
+      leftOfA: manager.neighbor(a, "left"),
+      rightOfBottomRight: manager.neighbor(bottomRight.id, "right"),
       upOfBottomRight: manager.neighbor(bottomRight.id, "up"),
     }).toEqual({
-      right: rightTop.id,
-      leftOfBottomRight: bottomLeft.id,
-      upOfBottomRight: rightTop.id,
+      leftOfA: topLeft.id,
+      rightOfBottomRight: bottomLeft.id,
+      upOfBottomRight: topLeft.id,
     });
   });
 });

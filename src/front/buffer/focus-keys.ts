@@ -28,7 +28,7 @@ export function focusKey(
     return;
   const key = controller.bindingKey(event.nativeEvent);
   if (!key) return;
-  if (view === "tree" && (key === "<C-v>" || key === "<C-s>")) {
+  if (view === "tree" && (key === "<C-v>" || key === "<C-x>")) {
     const conversation =
       event.target instanceof HTMLElement
         ? event.target.closest<HTMLElement>("[data-conversation-id]")?.dataset.conversationId

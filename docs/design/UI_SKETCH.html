@@ -1937,7 +1937,7 @@ const HELP = [
   hk("h / l、← / →", "畳む・親へ / 展開する", "左のツリー", "—"),
   hk("/", "絞り込む", "設定と左のツリー", "—"),
   hk("Enter", "決定・実行する", "設定と左のツリー", "—"),
-  hk("Ctrl+v / Ctrl+s", "会話の行を左右 / 上下に分割して開く", "左のツリー", "—"),
+  hk("Ctrl+v / Ctrl+x", "会話の行を左右 (左) / 上下 (下) に分割して開く", "左のツリー", "—"),
   hk("Esc", "手前の操作を取り消す", "設定と左のツリー", "—"),
   { k: "head", t: "ウィンドウ" },
   hk("Ctrl+w h / l", "左 / 右の分割ウィンドウかウィンドウへ"), hk("Ctrl+w j / k", "下 / 上の分割ウィンドウか入力欄・主のウィンドウへ (入力欄の本文で画像があれば、下の隣の分割ウィンドウが無いときは画像の段へ)"), hk("Ctrl+w c / q", "操作中の分割ウィンドウを閉じる"), hk("Ctrl+h", "1 つ前の表示へ戻る", "右のウィンドウ"), hk("q", "閉じる", "右のウィンドウ"), hk("Space w", "ワークスペースを選ぶ"), hk("Space m", "ツリーを開く・閉じる"),
@@ -1974,7 +1974,7 @@ const HELP = [
   { k: "head", t: "コマンド" },
   hk(":h", "このヘルプ"), hk(":home", "一覧"), hk(":set", "設定"), hk(":usage", "利用量"), hk(":project shop-api", "プロジェクトを開く"),
   hk(":resume", "プロジェクトの会話を探す"),
-  hk(":stop", "AI を止める", "会話"), hk(":q", "分割が 2 つ以上なら操作中の分割ウィンドウを閉じる。横のファイルや右のウィンドウではそちらを閉じる。1 つだけなら右のウィンドウを閉じる。無ければ戻る"), hk(":new [terminal]", "上下に分割して新しい会話かターミナルを開く"), hk(":vnew [terminal]", "左右に分割して新しい会話かターミナルを開く"), hk(":messages", "このタブで出したメッセージの一覧"), hk(":map <キー> <コマンド>", "キーの割り当てを変える (すべてのキーを変えられる)"),
+  hk(":stop", "AI を止める", "会話"), hk(":q", "分割が 2 つ以上なら操作中の分割ウィンドウを閉じる。横のファイルや右のウィンドウではそちらを閉じる。1 つだけなら右のウィンドウを閉じる。無ければ戻る"), hk(":new [terminal]", "上下に分割して下に新しい会話かターミナルを開く"), hk(":vnew [terminal]", "左右に分割して左に新しい会話かターミナルを開く"), hk(":messages", "このタブで出したメッセージの一覧"), hk(":map <キー> <コマンド>", "キーの割り当てを変える (すべてのキーを変えられる)"),
   { k: "head", t: "移動と選択 (Vim と同じ)" },
   hk("h j k l", "1 文字・1 行"), hk("w b e", "単語"), hk("0 ^ $", "行頭・行末"), hk("gg / G", "先頭・末尾"), hk("{ }", "段落"), hk("Ctrl+d / Ctrl+u", "半画面"),
   hk("/ ? n N *", "検索"), hk("f t ; ,", "行の中の文字へ"), hk("v / V / Ctrl+v", "文字・行・矩形の選択"), hk("iw ap など", "テキストオブジェクト", "選択中"), hk("y", "コピー"),
@@ -3758,7 +3758,7 @@ function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current 
           {!error && !rows.length && <p className="p-2 text-[13px] text-muted">一致するものはありません</p>}
         </div>
         <footer className="flex flex-wrap gap-x-2 gap-y-1 border-t border-line bg-ground px-3 py-2 text-[12px] text-muted">
-          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>Ctrl+v 左右分割</span><span>Ctrl+s 上下分割</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
+          <span>↑↓ Ctrl+n/p 選ぶ</span><span>Tab・Ctrl+i 種類を切り替える</span><span>Enter 開く</span><span>Ctrl+v 左右分割</span><span>Ctrl+x 上下分割</span><span>↗ 別のワークスペース</span><span>Esc 閉じる</span>
         </footer>
       </section>
     </div>

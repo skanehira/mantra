@@ -20,10 +20,10 @@ import { defaultKeymap } from "./keymap/defaults";
 import { resolveKeymap } from "./keymap/resolve";
 import { CommandRegistry, CommandRetry, executeCommand } from "./commands";
 import { PositionStore, type Jump, type SavedPosition, type ScreenMemory } from "./position-store";
-import { RightWindow, type RightView } from "./right-window";
+import { RightWindow, isThreadRight, type RightState, type RightView } from "./right-window";
 import { WindowManager, type SplitActive, type SplitPromptState } from "./window-manager";
 import type { LayoutDirection, LayoutNode, SplitDirection } from "./window-layout";
-import { parseRoute, screenMemoryKey, type Route } from "../lib/routes";
+import { opensMainView, parseRoute, screenMemoryKey, type Route } from "../lib/routes";
 import { JumpHistory } from "./jump-history";
 import { imageRun, type LineInfo, type LineKind, type OpenTarget } from "./line";
 import { numberedMenu, stepMenu, type OuterMenu } from "./menu";
@@ -219,7 +219,7 @@ export type BufferSnapshot = {
   workspaceMode?: "NORMAL" | "INSERT";
   splitId: string;
   layout: LayoutNode;
-  splits: readonly { id: string; url: string; entry?: string }[];
+  splits: readonly { id: string; url: string; entry?: string; pending?: boolean }[];
 };
 export type ImageModal = {
   urls: readonly string[];
@@ -799,23 +799,24 @@ export class BufferController {
       this.listeners.delete(listener);
     };
   };
-  splitSnapshot(): readonly { id: string; url: string; entry?: string }[] {
+  splitSnapshot(): readonly { id: string; url: string; entry?: string; pending?: boolean }[] {
     return this.splitWindows.splits().map((split) => ({
       id: split.id,
       url: split.url,
       ...(split.entry === undefined ? {} : { entry: split.entry }),
+      ...(this.splitWindows.isPending(split.id) ? { pending: true } : {}),
     }));
   }
   private shellCache: {
     version: number;
     splitId: string;
     layout: LayoutNode;
-    splits: readonly { id: string; url: string; entry?: string }[];
+    splits: readonly { id: string; url: string; entry?: string; pending?: boolean }[];
   } | null = null;
   splitShell = (): {
     splitId: string;
     layout: LayoutNode;
-    splits: readonly { id: string; url: string; entry?: string }[];
+    splits: readonly { id: string; url: string; entry?: string; pending?: boolean }[];
   } => {
     const previous = this.shellCache;
     if (previous && previous.version === this.shellVersion) return previous;
@@ -1209,6 +1210,16 @@ export class BufferController {
   private window(side: string, splitId = this.splitWindows.focused): WindowHandle | undefined {
     return this.windows.get(this.windowKey(side, splitId))?.handle;
   }
+  windowOf(target: EventTarget | null): { splitId: string | null; side: string } | null {
+    for (const [key, { handle }] of this.windows) {
+      if (!handle.contains?.(target)) continue;
+      if (key === "right" || key === "tree") return { splitId: null, side: key };
+      const colon = key.lastIndexOf(":");
+      if (colon > 0) return { splitId: key.slice(0, colon), side: key.slice(colon + 1) };
+      return { splitId: null, side: key };
+    }
+    return null;
+  }
   splitPromptsFor(splitId: string): SplitPromptState | null {
     return this.splitWindows.state(splitId)?.prompt ?? null;
   }
@@ -1524,17 +1535,153 @@ export class BufferController {
     }
     return "main";
   }
+  private closePendingSplits(keep?: string): void {
+    const pending = this.splitWindows
+      .ids()
+      .filter((id) => id !== keep && this.splitWindows.isPending(id));
+    if (!pending.length) return;
+    const focused = this.splitWindows.focused;
+    let closedFocused = false;
+    for (const id of pending) {
+      if (this.restoration?.splitId === id) this.restoration = null;
+      this.positions.setJumps(this.positions.jumps().filter((jump) => jump.splitId !== id));
+      this.closeSplitPrompt(id, false);
+      if (!this.splitWindows.close(id)) continue;
+      if (id === focused) closedFocused = true;
+    }
+    this.splitRevisionValue++;
+    this.shellVersion++;
+    if (closedFocused) {
+      this.loadSplitRuntime(this.splitWindows.focused);
+      const next = this.splitWindows.current();
+      this.options.replaceViewUrl?.(next.url, next.entry, next.id);
+    }
+    this.persistSplits();
+    this.refreshSplitScoped();
+    this.update({}, false);
+  }
+  finishSplitPending(splitId: string, token?: number): void {
+    if (!this.splitWindows.clearPending(splitId, token)) return;
+    this.shellVersion++;
+    this.update({}, false);
+  }
+  setSplitUrlForConfirmation(splitId: string, url: string, entry?: string): void {
+    const state = this.splitWindows.state(splitId);
+    if (!state) return;
+    if (splitId === this.splitWindows.focused) {
+      const changed = url !== state.url || entry !== state.entry;
+      this.options.url = url;
+      this.options.entry = entry;
+      this.pendingScreen = changed ? { key: screenMemoryKey(url), splitId } : null;
+      this.deferRestore = changed;
+    }
+    this.splitWindows.setUrl(splitId, url, entry);
+    this.persistSplits();
+  }
+  private resolveSplitScreenActive(
+    stored: string,
+    route: Route,
+    rightCurrent: RightView | null,
+  ): string {
+    if (stored === "main") return "main";
+    if (stored === "right") return rightCurrent ? "right" : "main";
+    if (stored === "side") {
+      const available =
+        route.kind === "conversation" &&
+        !route.view &&
+        !!route.id &&
+        this.positions.sideFile(route.id) !== null;
+      return available ? SIDE_FILE : "main";
+    }
+    return "main";
+  }
+  private splitScreenState(
+    splitId: string,
+    url: string,
+    preferMemory: boolean,
+  ): { right: RightState; active: SplitActive } {
+    const route = parseRoute(url);
+    const destination =
+      route.kind === "conversation" && route.view
+        ? route.view
+        : route.kind === "project" && route.view
+          ? `project-${route.view}`
+          : route.kind;
+    const key = screenMemoryKey(url);
+    const memory = this.positions.screen(key);
+    const current = this.splitWindows.state(splitId);
+    const opensMain = !preferMemory && opensMainView(route);
+    let right: RightWindow;
+    let rightState: RightState;
+    let active: string;
+    if (memory) {
+      right = new RightWindow(memory.right, this.options.rightViews);
+      rightState = memory.right;
+      active = opensMain
+        ? "main"
+        : this.resolveSplitScreenActive(memory.active, route, rightState.current);
+    } else {
+      const base = this.positions.screen(screenMemoryKey(current?.url ?? "/"))?.right ?? {
+        current: null,
+        stack: [],
+      };
+      right = new RightWindow(base, this.options.rightViews);
+      right.navigate(destination, route.id ?? "");
+      rightState = right.state();
+      active = opensMain
+        ? "main"
+        : this.resolveSplitScreenActive(current?.active ?? "main", route, rightState.current);
+    }
+    if (route.kind === "conversation" && route.id && route.thread && (!preferMemory || !memory)) {
+      const currentRight = rightState.current;
+      if (
+        !(
+          currentRight &&
+          isThreadRight(currentRight) &&
+          currentRight.target === route.thread &&
+          currentRight.parent === route.id
+        )
+      ) {
+        right.open({ view: "thread", target: route.thread, parent: route.id });
+        rightState = right.state();
+        active = "right";
+      }
+    }
+    return { right: rightState, active: active as SplitActive };
+  }
+  completeBackgroundSplit(splitId: string, url: string, preferMemory: boolean): void {
+    const state = this.splitWindows.state(splitId);
+    if (!state || splitId === this.splitWindows.focused) return;
+    const { right, active } = this.splitScreenState(splitId, url, preferMemory);
+    this.positions.setScreen(screenMemoryKey(url), { right, active });
+    if (url !== state.url) this.splitWindows.setUrl(splitId, url);
+    this.splitWindows.setActive(splitId, active);
+    this.splitWindows.clearPending(splitId);
+    this.splitRevisionValue++;
+    this.shellVersion++;
+    this.persistSplits();
+    this.update({}, false);
+  }
   async openExistingInNewSplit(
     direction: SplitDirection,
     url: string,
+    { openUrl = false }: { openUrl?: boolean } = {},
   ): Promise<"current" | "focused" | "opened"> {
-    const owner = this.splitWindows.findScreen(screenMemoryKey(url));
-    if (owner === this.splitWindows.focused) return "current";
+    const key = screenMemoryKey(url);
+    const owner = this.splitWindows.findScreen(key);
     if (owner) {
-      this.focusSplit(owner);
-      return "focused";
+      const focused = owner === this.splitWindows.focused;
+      const state = this.splitWindows.state(owner);
+      const move = openUrl && state?.url !== url;
+      if (!move) {
+        if (focused) return "current";
+        this.focusSplit(owner);
+        return "focused";
+      }
+      await this.navigateInSplit(owner, url);
+      return focused ? "current" : "focused";
     }
-    const memory = this.positions.screen(screenMemoryKey(url));
+    const memory = this.positions.screen(key);
     await this.openInNewSplit(direction, url, memory ? "existing" : "conversation");
     return "opened";
   }
@@ -1544,12 +1691,14 @@ export class BufferController {
     inherit: "conversation" | "terminal" | "none" | "existing",
     entry?: string,
   ): Promise<void> {
+    this.closePendingSplits();
     this.pendingScreen = null;
     this.deferRestore = false;
     if (this.state.prompt && this.promptOrigin === "right")
       this.closeSplitPrompt(this.splitWindows.focused);
     this.persistCurrentSplit();
     const created = this.splitWindows.split(direction, url, entry);
+    const confirmation = this.splitWindows.markPending(created.id);
     this.splitRevisionValue++;
     this.shellVersion++;
     const route = parseRoute(url);
@@ -1560,7 +1709,8 @@ export class BufferController {
         inherit === "existing" ? this.positions.screen(screenMemoryKey(url)) : undefined;
       if (memory) {
         this.right.restore(memory.right);
-        active = this.resolveScreenActive(memory.active, route);
+        const remembered = memory.active === "tree" ? "main" : memory.active;
+        active = this.resolveScreenActive(remembered, route);
       } else {
         const destination =
           route.kind === "conversation" && route.view
@@ -1593,8 +1743,12 @@ export class BufferController {
     );
     this.persistSplits();
     this.refreshSplitScoped();
-    const result = this.options.navigate?.(url, entry);
-    if (result) await result;
+    try {
+      const result = this.options.navigate?.(url, entry);
+      if (result) await result;
+    } finally {
+      this.finishSplitPending(created.id, confirmation);
+    }
   }
   private closeSplitPrompt(splitId: string, restoreFocus = true): void {
     const prompt = this.splitWindows.state(splitId)?.prompt;
@@ -3261,6 +3415,8 @@ export class BufferController {
     }
     const splitId = this.splitWindows.focused;
     const split = this.splitWindows.current();
+    this.closePendingSplits(splitId);
+    if (this.splitWindows.isPending(splitId)) this.splitWindows.markPending(splitId);
     this.beginNavigation();
     if (url !== split.url || entry !== split.entry) {
       if (this.state.active === "main" && this.windowCanTakeFocus()) {

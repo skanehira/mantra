@@ -493,8 +493,13 @@ it("ヘルプの「設定と左のツリー」に会話の行を分割して開�
   const controller = new BufferController();
   const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
   expect(
-    rows.find((line) => line.id === "focus:会話の行を左右 / 上下に分割して開く")?.cols,
-  ).toEqual(["Ctrl+v / Ctrl+s", "会話の行を左右 / 上下に分割して開く", "—", "左のツリー"]);
+    rows.find((line) => line.id === "focus:会話の行を左右 (左) / 上下 (下) に分割して開く")?.cols,
+  ).toEqual([
+    "Ctrl+v / Ctrl+x",
+    "会話の行を左右 (左) / 上下 (下) に分割して開く",
+    "—",
+    "左のツリー",
+  ]);
 });
 
 it("ヘルプのコマンドの節に :! の行を出す", () => {

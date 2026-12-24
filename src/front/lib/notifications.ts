@@ -38,6 +38,11 @@ export type ChooseResult =
   | { kind: "switch"; workspaceId: string; url: string; id: string }
   | { kind: "reload" }
   | { kind: "removed" };
+export type SplitChooseResult =
+  | { kind: "open"; url: string }
+  | { kind: "switch"; workspaceId: string; url: string; id: string }
+  | { kind: "removed" }
+  | { kind: "none" };
 
 export const BANNER_MS = 6_000;
 export const CLOCK_MS = 60_000;
@@ -357,6 +362,21 @@ export function createNotificationCenter(deps: {
       }
       void dismissOnServer([item]);
       if (item.url === null) return { kind: "removed" };
+      stopCounting();
+      update({ mode: "hidden", banner: null });
+      return { kind: "open", url: item.url };
+    },
+    splitChoose: (id: string): SplitChooseResult => {
+      const item = state.items.find((entry) => entry.id === id);
+      if (!item) return { kind: "removed" };
+      if (item.local === "update" || item.url === null) return { kind: "none" };
+      const target = item.workspace;
+      if (target && otherWorkspaceName(item, deps.workspaceId ?? "") !== undefined) {
+        stopCounting();
+        update({ mode: "hidden", banner: null });
+        return { kind: "switch", workspaceId: target.id, url: item.url, id: item.id };
+      }
+      void dismissOnServer([item]);
       stopCounting();
       update({ mode: "hidden", banner: null });
       return { kind: "open", url: item.url };

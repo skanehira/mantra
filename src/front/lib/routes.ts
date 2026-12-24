@@ -18,6 +18,15 @@ export function requestsConversationTail(route: Route): boolean {
   );
 }
 
+const mainViews = new Set(["file", "grep", "files", "changes"]);
+export function opensMainView(route: Route): boolean {
+  return (
+    ((route.kind === "conversation" || route.kind === "project") &&
+      mainViews.has(route.view ?? "")) ||
+    route.kind === "stats" ||
+    (route.kind === "conversation" && !route.view && !!route.query)
+  );
+}
 export function parseRoute(url: string): Route {
   const [path, query] = url.split("?");
   const parts = path.split("/").filter(Boolean).map(decodeURIComponent);

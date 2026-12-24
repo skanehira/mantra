@@ -16,6 +16,8 @@ const b = { id: "B", name: "個人", projectIds: [] };
 function fixture(saved: string | null = "A") {
   const resume = vi.fn();
   const suspend = vi.fn(() => resume);
+  const resumeHold = vi.fn();
+  const hold = vi.fn(() => resumeHold);
   const verified = vi.fn();
   const screens: (WorkspaceDisplay | null)[] = [];
   const list = vi.fn(async (): Promise<Workspace[]> => [a, b]);
@@ -32,9 +34,21 @@ function fixture(saved: string | null = "A") {
     },
     display: (screen) => screens.push(screen),
     suspend,
+    hold,
     verified,
   });
-  return { store, screens, list, contains, selection: () => saved, suspend, resume, verified };
+  return {
+    store,
+    screens,
+    list,
+    contains,
+    selection: () => saved,
+    suspend,
+    resume,
+    hold,
+    resumeHold,
+    verified,
+  };
 }
 it("切り替えの窓から別のワークスペースの会話を分割で開くと、表示先を切り替えて一覧の URL と分割の指定を渡し、消えた表示先なら切り替えない", async () => {
   const { store, screens, selection } = fixture();
@@ -367,6 +381,74 @@ it("購読後の会話の所属確認中に切断したら再試行を出し、�
   late.resolve(true);
   expect(await checking).toBe(false);
   expect(screens.at(-1)).toEqual({ space: b, url: "/", reset: true });
+});
+
+it("同じ表示先の中で画面を移すときは、所属を確かめるあいだも画面を隠さず、キーと保存だけを保留して、確認が済んでから移動先を出す", async () => {
+  const { store, list, screens, suspend, hold, resume, resumeHold } = fixture();
+  await store.open("/");
+  const before = screens.length;
+  const pending = deferredResult<Workspace[]>();
+  list.mockReturnValueOnce(pending.promise);
+  const show = vi.fn();
+  const navigating = store.navigate("/help", show);
+  await Promise.resolve();
+  const during = {
+    suspend: suspend.mock.calls.slice(),
+    hold: hold.mock.calls.slice(),
+    show: show.mock.calls.slice(),
+    screens: screens.slice(before),
+  };
+  pending.resolve([a, b]);
+  await navigating;
+  expect({
+    during,
+    show: show.mock.calls.slice(),
+    resume: resume.mock.calls.slice(),
+    resumeHold: resumeHold.mock.calls.slice(),
+  }).toEqual({
+    during: { suspend: [], hold: [[]], show: [], screens: [] },
+    show: [["/help"]],
+    resume: [],
+    resumeHold: [[]],
+  });
+});
+
+it("画面を隠すのは、別の表示先へ切り替えるときと所属を再確認するとき、確認に失敗したときだけにする", async () => {
+  const { store, list, screens, suspend, hold } = fixture();
+  await store.open("/");
+  suspend.mockClear();
+  hold.mockClear();
+  const show = vi.fn();
+  await store.navigate("/help", show);
+  const afterNavigate = { suspend: suspend.mock.calls.slice(), hold: hold.mock.calls.slice() };
+  const refreshingList = deferredResult<Workspace[]>();
+  list.mockReturnValueOnce(refreshingList.promise);
+  const refreshing = store.refresh();
+  await Promise.resolve();
+  const duringRefresh = suspend.mock.calls.length;
+  refreshingList.resolve([a, b]);
+  await refreshing;
+  const beforeSwitch = screens.length;
+  await store.select("B");
+  const switched = screens.slice(beforeSwitch);
+  const beforeSave = screens.length;
+  await store.save("B", async () => "p");
+  const saved = screens.slice(beforeSave);
+  list.mockRejectedValueOnce(new Error("offline"));
+  await store.refresh();
+  expect({
+    afterNavigate,
+    duringRefresh,
+    switched: switched.map((screen) => screen === null),
+    saved: saved.map((screen) => screen === null),
+    failed: screens.at(-1),
+  }).toEqual({
+    afterNavigate: { suspend: [], hold: [[]] },
+    duringRefresh: 1,
+    switched: [true, false],
+    saved: [true, false],
+    failed: null,
+  });
 });
 
 it("再接続の途中で履歴を戻すと、古い確認の完了後も新しい所属を確認するまで接続を再開しない", async () => {

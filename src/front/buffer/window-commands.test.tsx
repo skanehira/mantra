@@ -82,7 +82,7 @@ describe(":new / :vnew のコマンド", () => {
     },
   );
 
-  it(":vnew terminal は左右に分割し、右の分割ウィンドウにターミナルを開き、右のウィンドウを引き継ぐ", async () => {
+  it(":vnew terminal は左右に分割し、左の分割ウィンドウにターミナルを開き、右のウィンドウを引き継ぐ", async () => {
     const { controller, openTerminal, navigate, records } = setup();
     controller.openRight({ view: "timeline", target: "c1" });
     const first = controller.splitWindows.focused;
@@ -91,22 +91,22 @@ describe(":new / :vnew のコマンド", () => {
     const ids = controller.splitWindows.ids();
     expect(ids).toHaveLength(2);
     const [left, right] = ids;
-    expect(left).toBe(first);
+    expect(right).toBe(first);
     const rects = layoutRects(controller.snapshot().layout);
-    expect(rects.get(right)!.left).toBeCloseTo(rects.get(left)!.right, 9);
+    expect(rects.get(left)!.right).toBeCloseTo(rects.get(right)!.left, 9);
     expect({
       focused: controller.snapshot().splitId,
-      rightUrl: controller.splitWindows.state(right)?.url,
-      rightActive: controller.snapshot().active,
-      rightView: controller.right.current,
+      leftUrl: controller.splitWindows.state(left)?.url,
+      leftActive: controller.snapshot().active,
+      leftView: controller.right.current,
       navigate: navigate.mock.calls,
       records: [...records.keys()],
       input: openTerminal.mock.calls[0],
     }).toEqual({
-      focused: right,
-      rightUrl: "/terminals/t1",
-      rightActive: "main",
-      rightView: { view: "timeline", target: "c1" },
+      focused: left,
+      leftUrl: "/terminals/t1",
+      leftActive: "main",
+      leftView: { view: "timeline", target: "c1" },
       navigate: [["/terminals/t1", undefined]],
       records: ["t1"],
       input: [{ projectId: "p1", worktreeId: null, conversationId: "c1", cols: 120, rows: 40 }],
@@ -187,8 +187,8 @@ describe(":new / :vnew のコマンド", () => {
       urls: controller.splitWindows.splits().map((split) => split.url),
       records: [...records.keys()],
     }).toEqual({
-      ids: ["w1", "w2"],
-      urls: ["/conversations/c1", "/conversations/other"],
+      ids: ["w2", "w1"],
+      urls: ["/conversations/other", "/conversations/c1"],
       records: ["t1"],
     });
   });
@@ -278,8 +278,8 @@ describe(":new / :vnew のコマンド", () => {
       urls: controller.splitWindows.splits().map((split) => split.url),
       calls: openTerminal.mock.calls,
     }).toEqual({
-      ids: ["w1", "w2"],
-      urls: ["/conversations/c1", "/conversations/other"],
+      ids: ["w2", "w1"],
+      urls: ["/conversations/other", "/conversations/c1"],
       calls: [],
     });
   });

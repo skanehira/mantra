@@ -29,10 +29,16 @@ export function splitLeaf(
     return {
       kind: "split",
       direction,
-      children: [
-        { kind: "leaf", id: targetId },
-        { kind: "leaf", id: newId },
-      ],
+      children:
+        direction === "horizontal"
+          ? [
+              { kind: "leaf", id: newId },
+              { kind: "leaf", id: targetId },
+            ]
+          : [
+              { kind: "leaf", id: targetId },
+              { kind: "leaf", id: newId },
+            ],
     };
   }
   return {

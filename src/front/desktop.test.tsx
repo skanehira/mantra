@@ -109,6 +109,12 @@ async function setup() {
   return { ...f, requestApi: f.request, open, socket, connect, change, request, pause };
 }
 
+function treeConversation(conversationId: string) {
+  return screen
+    .getByRole("region", { name: "mantra" })
+    .querySelector<HTMLButtonElement>(`button[data-conversation-id="${conversationId}"]`)!;
+}
+
 it("表示を切り替えて画面を外しても元の未読、通知、下書き、実行中の AI と端末が残る", async () => {
   const f = await setup();
   const work = await f.startWork();
@@ -154,6 +160,143 @@ it("表示中でないワークスペースの通知を選ぶと、そのワー�
         .map(([, init]) => init?.body),
     ).toEqual([JSON.stringify({ ids: ["n-other"] })]),
   );
+});
+
+it.each([
+  ["v", "horizontal", 0],
+  ["x", "vertical", 1],
+] as const)(
+  "通知の領域のカードで Ctrl+%s を押すと、所属を確かめるあいだも今の画面は隠れず、確認が済むまで新しい分割ウィンドウに読み込み中の表示が出て、確認が済むと新しい分割ウィンドウに開き先が開いてフォーカスが移り、通知を消す",
+  async (key, _direction, newIndex) => {
+    const f = await setup();
+    const c1 = "00000000000000000000000051";
+    const c2 = "00000000000000000000000052";
+    f.seedConversation(c1, "p", "会話1", "一行目");
+    f.seedConversation(c2, "p", "会話2", "二行目");
+    f.notify(c2);
+    await f.open("/conversations/" + c1);
+    const first = await screen.findByRole("region", { name: "会話1" });
+    await waitFor(() => expect(within(first).getByText("一行目", { exact: true })).toBeVisible());
+    await act(async () => press(document.activeElement as HTMLElement, "<Space>u"));
+    await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文)" });
+    const listbox = screen.getByRole("listbox", { name: "通知の一覧" });
+    const resume = f.pause("/api/workspaces");
+    await act(async () => fireEvent.keyDown(listbox, { key, ctrlKey: true }));
+    const skeleton = await screen.findByRole("status", { name: "読み込み中" });
+    const duringState = {
+      inert: document.getElementById("root")?.hasAttribute("inert"),
+      clip: document.getElementById("root")?.style.clipPath,
+      old: screen.queryByRole("region", { name: "会話1" }) !== null,
+      next: screen.queryByRole("region", { name: "会話2" }) !== null,
+      skeleton: skeleton !== null,
+      loaded: f.request.mock.calls.some(([url]) => url === "/api/conversations/" + c2),
+      splits: document.querySelectorAll("[data-split-window]").length,
+      area: screen.queryByRole("region", { name: "通知" }) !== null,
+    };
+    await act(async () => resume());
+    const second = await screen.findByRole("region", { name: "会話2" });
+    const splits = [...document.querySelectorAll<HTMLElement>("[data-split-window]")];
+    expect({
+      during: duringState,
+      after: {
+        inert: document.getElementById("root")?.hasAttribute("inert"),
+        focused: second.contains(document.activeElement),
+        path: window.location.pathname,
+        splits: splits.length,
+        newSplit: splits[newIndex]?.contains(second),
+        area: screen.queryByRole("region", { name: "通知" }) !== null,
+        dismissed: f.request.mock.calls
+          .filter(([url]) => url === "/api/notifications/dismiss")
+          .map(([, init]) => init?.body),
+      },
+    }).toEqual({
+      during: {
+        inert: false,
+        clip: "",
+        old: true,
+        next: false,
+        skeleton: true,
+        loaded: false,
+        splits: 2,
+        area: false,
+      },
+      after: {
+        inert: false,
+        focused: true,
+        path: "/conversations/" + c2,
+        splits: 2,
+        newSplit: true,
+        area: false,
+        dismissed: [JSON.stringify({ ids: ["n-other"] })],
+      },
+    });
+  },
+);
+
+it("表示中でないワークスペースの通知のカードで Ctrl+v を押すと、そのワークスペースに切り替えて一覧と開き先を左右に分割して開き、通知を消す", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (個人)" });
+  const listbox = screen.getByRole("listbox", { name: "通知の一覧" });
+  await act(async () => fireEvent.keyDown(listbox, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
+      "/conversations/" + conversation,
+      f.personal,
+    ]),
+  );
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus());
+  const splits = [...document.querySelectorAll<HTMLElement>("[data-split-window]")];
+  const conversationRegion = screen.getByRole("region", { name: "注文の会話" });
+  const listRegion = screen.getByRole("region", { name: "一覧" });
+  expect({
+    splits: splits.length,
+    leftConversation: splits[0]?.contains(conversationRegion),
+    rightList: splits[1]?.contains(listRegion),
+    area: screen.queryByRole("region", { name: "通知" }) !== null,
+    dismissed: f.request.mock.calls
+      .filter(([url]) => url === "/api/notifications/dismiss")
+      .map(([, init]) => init?.body),
+  }).toEqual({
+    splits: 2,
+    leftConversation: true,
+    rightList: true,
+    area: false,
+    dismissed: [JSON.stringify({ ids: ["n-other"] })],
+  });
+});
+
+it("表示中でないワークスペースの通知の対象がそのワークスペースから移っていたら、Ctrl+v で切り替えずエラーのメッセージを出す", async () => {
+  const f = await setup();
+  const { conversation } = f.seedTargets();
+  f.notify(conversation);
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
+  await screen.findByRole("option", { name: "知らせ: 注文の会話 (注文) (個人)" });
+  const listbox = screen.getByRole("listbox", { name: "通知の一覧" });
+  f.move("q", f.other);
+  await act(async () => fireEvent.keyDown(listbox, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 通知の対象をこのワークスペースで開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    path: window.location.pathname,
+    splits: document.querySelectorAll("[data-split-window]").length,
+    dismissed: f.request.mock.calls.filter(([url]) => url === "/api/notifications/dismiss"),
+  }).toEqual({
+    workspace: f.work,
+    path: "/",
+    splits: 1,
+    dismissed: [],
+  });
 });
 
 it("（US-034）表示中でないワークスペースの通知を選んだときに対象が別のワークスペースへ移っていたら、通知に付いたワークスペースの一覧を開いてエラーのメッセージを出し、通知は残って移った先の名前が付く", async () => {
@@ -386,14 +529,14 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
           kind: "split",
           direction: "horizontal",
           children: [
-            { kind: "leaf", id: "w1" },
             { kind: "leaf", id: "w2" },
+            { kind: "leaf", id: "w1" },
           ],
         },
         focused: "w2",
         splits: [
-          { id: "w1", url: "/", active: "main" },
           { id: "w2", url: "/conversations/" + conversation, active: "main" },
+          { id: "w1", url: "/", active: "main" },
         ],
       },
     ),
@@ -406,7 +549,7 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
   expect(await screen.findByRole("region", { name: "注文の会話" })).toBeVisible();
 });
 
-it("（US-090）表示先と同じワークスペースの会話を切り替えの窓で Ctrl+s で選ぶと、上下に分割して下の分割ウィンドウに開く", async () => {
+it("（US-090）表示先と同じワークスペースの会話を切り替えの窓で Ctrl+x で選ぶと、上下に分割して下の分割ウィンドウに開く", async () => {
   const f = await setup();
   const conversation = "00000000000000000000000031";
   f.seedConversation(conversation, "p", "予約の会話", "本文");
@@ -417,7 +560,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
   fireEvent.change(search, { target: { value: "予約の会話" } });
-  await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
+  await act(async () => fireEvent.keyDown(search, { key: "x", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect({
     workspace: sessionStorage.getItem("mantra:workspace"),
@@ -449,7 +592,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
   expect(await screen.findByRole("region", { name: "予約の会話" })).toBeVisible();
 });
 
-it("（US-090）「すべてのワークスペース」の表示中に切り替えの窓で会話を Ctrl+v で選ぶと、表示先を変えずに右の分割ウィンドウで開く", async () => {
+it("（US-090）「すべてのワークスペース」の表示中に切り替えの窓で会話を Ctrl+v で選ぶと、表示先を変えずに左の分割ウィンドウで開く", async () => {
   const f = await setup();
   const { conversation } = f.seedTargets();
   await f.open("/", "all");
@@ -467,8 +610,8 @@ it("（US-090）「すべてのワークスペース」の表示中に切り替�
   }).toEqual({
     workspace: "all",
     splits: [
-      { id: "w1", url: "/", active: "main" },
       { id: "w2", url: "/conversations/" + conversation, active: "main" },
+      { id: "w1", url: "/", active: "main" },
     ],
   });
 });
@@ -906,6 +1049,296 @@ it("再接続の購読直後に所属の変更を受けたら、遅れた確認�
   expect(socket.sent.map((frame) => JSON.parse(frame))).toEqual([
     { op: "subscribe", topic: "inbox", ack: true },
   ]);
+});
+
+it("同じ表示先で新しい分割ウィンドウに画面を開くとき、所属を確かめるあいだも今の画面は隠れず、確認が済むまで新しい分割ウィンドウには読み込み中の表示が出て、済むとその画面が開く", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000041";
+  const c2 = "00000000000000000000000042";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  await f.open("/conversations/" + c1);
+  const first = await screen.findByRole("region", { name: "会話1" });
+  await waitFor(() => expect(within(first).getByText("一行目", { exact: true })).toBeVisible());
+  fireEvent.click(screen.getByRole("button", { name: "予約 を開閉" }));
+  const row = treeConversation(c2);
+  const resume = f.pause("/api/workspaces");
+  await act(async () => press(row, "<C-v>"));
+  const skeleton = await screen.findByRole("status", { name: "読み込み中" });
+  const during = {
+    inert: document.getElementById("root")?.hasAttribute("inert"),
+    clip: document.getElementById("root")?.style.clipPath,
+    old: screen.queryByRole("region", { name: "会話1" }) !== null,
+    next: screen.queryByRole("region", { name: "会話2" }) !== null,
+    splits: document.querySelectorAll("[data-split-window]").length,
+    skeleton: skeleton !== null,
+    loaded: f.request.mock.calls.some(([url]) => String(url).includes(c2)),
+  };
+  await act(async () => resume());
+  const second = await screen.findByRole("region", { name: "会話2" });
+  expect({
+    during,
+    after: {
+      inert: document.getElementById("root")?.hasAttribute("inert"),
+      old: screen.queryByRole("region", { name: "会話1" }) !== null,
+      skeleton: screen.queryByRole("status", { name: "読み込み中" }) === null,
+      focused: second.contains(document.activeElement),
+    },
+  }).toEqual({
+    during: {
+      inert: false,
+      clip: "",
+      old: true,
+      next: false,
+      splits: 2,
+      skeleton: true,
+      loaded: false,
+    },
+    after: { inert: false, old: true, skeleton: true, focused: true },
+  });
+});
+
+it("確認待ちのあいだにフォーカスを別の分割ウィンドウへ移しても確認待ちは続き、確認が済んでもフォーカスは移らない", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000048";
+  const c2 = "00000000000000000000000049";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  await f.open("/conversations/" + c1);
+  const first = await screen.findByRole("region", { name: "会話1" });
+  await waitFor(() => expect(within(first).getByText("一行目", { exact: true })).toBeVisible());
+  fireEvent.click(screen.getByRole("button", { name: "予約 を開閉" }));
+  const row = treeConversation(c2);
+  const resume = f.pause("/api/workspaces");
+  await act(async () => press(row, "<C-v>"));
+  await screen.findByRole("status", { name: "読み込み中" });
+  const activeRegion = screen.getByRole("region", { name: "会話1" });
+  fireEvent.mouseDown(activeRegion);
+  expect(activeRegion.contains(document.activeElement)).toBe(true);
+  await act(async () => resume());
+  expect(await screen.findByRole("region", { name: "会話2" })).toBeVisible();
+  expect({
+    path: window.location.pathname,
+    focused: activeRegion.contains(document.activeElement),
+    pending: screen.queryByRole("status", { name: "読み込み中" }) === null,
+  }).toEqual({ path: "/conversations/" + c1, focused: true, pending: true });
+});
+
+it("分割で開く画面の所属確認に失敗したときは、新しい分割ウィンドウの中身は読み込まず、今までどおり再試行の画面に替わる", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000043";
+  const c2 = "00000000000000000000000044";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  await f.open("/conversations/" + c1);
+  await screen.findByRole("region", { name: "会話1" });
+  fireEvent.click(screen.getByRole("button", { name: "予約 を開閉" }));
+  const row = treeConversation(c2);
+  f.request.mockImplementation((url, init) =>
+    url === "/api/workspaces"
+      ? Promise.resolve(new Response(null, { status: 503 }))
+      : f.requestApi(url, init),
+  );
+  await act(async () => {
+    press(row, "<C-v>");
+  });
+  expect(await screen.findByRole("button", { name: "再試行" })).toBeVisible();
+  expect({
+    loaded: f.request.mock.calls.some(([url]) => String(url).includes(c2)),
+    skeleton: screen.queryByRole("status", { name: "読み込み中" }) === null,
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ loaded: false, skeleton: true, splits: 0 });
+});
+
+it("確認待ちの分割ウィンドウの対象が表示先に入らないときは、その分割ウィンドウに一覧を出す", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000045";
+  const c2 = "00000000000000000000000046";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  await f.open("/conversations/" + c1);
+  await screen.findByRole("region", { name: "会話1" });
+  fireEvent.click(screen.getByRole("button", { name: "予約 を開閉" }));
+  const row = treeConversation(c2);
+  f.request.mockImplementation(async (url, init) => {
+    if (
+      typeof url === "string" &&
+      url.startsWith(`/api/workspaces/${f.work}/contains`) &&
+      url.includes("target=" + c2)
+    )
+      return Response.json({ included: false });
+    return f.requestApi(url, init);
+  });
+  await act(async () => press(row, "<C-v>"));
+  await waitFor(() => expect(window.location.pathname).toBe("/"));
+  expect({
+    old: screen.queryByRole("region", { name: "会話1" }) !== null,
+    next: screen.queryByRole("region", { name: "会話2" }) === null,
+    list: screen.getByRole("region", { name: "一覧" }) !== null,
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ old: true, next: true, list: true, splits: 2 });
+});
+
+it("画面の記憶の操作中のウィンドウがツリーのままの指示をまだ送っていない会話を左のツリーから分割で開くと、入力欄にフォーカスが移り、記憶の操作中のウィンドウは主のウィンドウになる", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000047";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  const { conversation } = f.seedTargets();
+  f.move("q", f.work);
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [
+        ["/conversations/" + conversation, { right: { current: null, stack: [] }, active: "tree" }],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+    }),
+  );
+  await f.open("/conversations/" + c1);
+  await screen.findByRole("region", { name: "会話1" });
+  fireEvent.click(screen.getByRole("button", { name: "注文 を開閉" }));
+  const row = treeConversation(conversation);
+  await act(async () => press(row, "<C-v>"));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus());
+  await waitFor(() => {
+    const saved = JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.work)!);
+    expect(
+      saved.screens.find(([key]: [string]) => key === "/conversations/" + conversation)?.[1]
+        ?.active,
+    ).toBe("main");
+  });
+});
+
+it("画面の記憶の操作中のウィンドウがツリーのままの指示をまだ送っていない会話を切り替えの窓から分割で開くと、入力欄にフォーカスが移り、記憶の操作中のウィンドウは主のウィンドウになる", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000050";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  const { conversation } = f.seedTargets();
+  f.move("q", f.work);
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [
+        ["/conversations/" + conversation, { right: { current: null, stack: [] }, active: "tree" }],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+    }),
+  );
+  await f.open("/conversations/" + c1);
+  await screen.findByRole("region", { name: "会話1" });
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "バッファ" })).toHaveFocus());
+  await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
+  const dialog = await screen.findByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const search = within(dialog).getByRole("combobox");
+  fireEvent.change(search, { target: { value: "注文の会話" } });
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus());
+  await waitFor(() => {
+    const saved = JSON.parse(sessionStorage.getItem("mantra:positions:v1:" + f.work)!);
+    expect(
+      saved.screens.find(([key]: [string]) => key === "/conversations/" + conversation)?.[1]
+        ?.active,
+    ).toBe("main");
+  });
+});
+
+it("同じ表示先の中で別の画面へ移るとき、所属を確かめるあいだも今の画面は隠れず、確認が済んでから移動先の画面が出る", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000024";
+  const c2 = "00000000000000000000000025";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  await f.open("/conversations/" + c1);
+  await screen.findByRole("region", { name: "会話1" });
+  fireEvent.click(screen.getByRole("button", { name: "予約 を開閉" }));
+  const tree = screen.getByRole("region", { name: "mantra" });
+  const row = tree.querySelector<HTMLButtonElement>(`button[data-conversation-id="${c2}"]`)!;
+  const resume = f.pause("/api/workspaces");
+  await act(async () => fireEvent.click(row));
+  const during = {
+    inert: document.getElementById("root")?.hasAttribute("inert"),
+    clip: document.getElementById("root")?.style.clipPath,
+    old: screen.queryByRole("region", { name: "会話1" }) !== null,
+    next: screen.queryByRole("region", { name: "会話2" }) !== null,
+  };
+  await act(async () => resume());
+  expect(await screen.findByRole("region", { name: "会話2" })).toBeVisible();
+  expect({
+    during,
+    after: {
+      inert: document.getElementById("root")?.hasAttribute("inert"),
+      next: screen.queryByRole("region", { name: "会話2" }) !== null,
+    },
+  }).toEqual({
+    during: { inert: false, clip: "", old: true, next: false },
+    after: { inert: false, next: true },
+  });
+});
+
+it("所属の再確認で画面を隠して戻すとき、隠す前にフォーカスのあった要素が操作中のウィンドウに属していなければ、その要素ではなく今の操作中のウィンドウへフォーカスを置く", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000026";
+  const c2 = "00000000000000000000000027";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.seedConversation(c2, "p", "会話2", "二行目");
+  sessionStorage.setItem(
+    "mantra:positions:v1:" + f.work,
+    JSON.stringify({
+      positions: [],
+      screens: [],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+      sideFiles: [],
+      sideRatio: 0.5,
+      window: {
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+        focused: "w1",
+        splits: [
+          { id: "w1", url: "/conversations/" + c1, active: "main" },
+          { id: "w2", url: "/conversations/" + c2, active: "main" },
+        ],
+      },
+    }),
+  );
+  await f.open("/conversations/" + c1);
+  const first = await screen.findByRole("region", { name: "会話1" });
+  const second = await screen.findByRole("region", { name: "会話2" });
+  await waitFor(() => expect(within(second).getByText("二行目", { exact: true })).toBeVisible());
+  await f.connect();
+  await waitFor(() => expect(f.socket().sent.length).toBeGreaterThan(0));
+  const other = second.querySelector<HTMLElement>(".cm-content")!;
+  act(() => other.focus());
+  expect(other).toHaveFocus();
+  const resume = f.pause("/api/workspaces");
+  await f.change();
+  expect(document.getElementById("root")).toHaveAttribute("inert");
+  await act(async () => resume());
+  expect({
+    onOther: document.activeElement === other,
+    inActive: first.contains(document.activeElement),
+  }).toEqual({ onOther: false, inActive: true });
 });
 
 it("所属を再確認している間は古い行とフォーカスを外し、所属が同じときだけ元の操作に戻す", async () => {
@@ -1382,8 +1815,8 @@ it("分割ウィンドウごとに表示中の候補を集める", async () => {
   const controller = new BufferController({ url: "/conversations/c1" });
   await controller.openInNewSplit("horizontal", "/projects/p1", "none");
   expect(shownCandidates(controller)).toEqual([
-    { key: "conversation:c1", splitId: "w1" },
     { key: "project:p1", splitId: "w2" },
+    { key: "conversation:c1", splitId: "w1" },
   ]);
 });
 

@@ -1052,7 +1052,7 @@ it("統計の条件を変えたあと別の分割へ移って戻っても、分�
   await act(async () => {
     await view.controller.openInNewSplit("horizontal", "/conversations/c1", "none");
   });
-  const second = view.controller.splitWindows.ids()[1];
+  const second = view.controller.splitWindows.focused;
   act(() => {
     view.controller.focusSplit(first);
   });

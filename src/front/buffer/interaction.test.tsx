@@ -3468,16 +3468,16 @@ describe("分割ウィンドウ", () => {
     act(() => viewOf("画面 w1").focus());
     key(viewOf("画面 w1"), "w", true);
     key(viewOf("画面 w1"), "l");
-    expect(controller.snapshot().splitId).toBe("w2");
-    key(viewOf("画面 w2"), "w", true);
-    key(viewOf("画面 w2"), "l");
-    expect(controller.snapshot().splitId).toBe("w2");
-    key(viewOf("画面 w2"), "w", true);
-    key(viewOf("画面 w2"), "h");
     expect(controller.snapshot().splitId).toBe("w1");
     key(viewOf("画面 w1"), "w", true);
     key(viewOf("画面 w1"), "h");
-    expect(controller.snapshot().splitId).toBe("w1");
+    expect(controller.snapshot().splitId).toBe("w2");
+    key(viewOf("画面 w2"), "w", true);
+    key(viewOf("画面 w2"), "h");
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ split: "w2", active: "main" });
     act(() => controller.toggleTree());
     const tree = EditorView.findFromDOM(
       screen.getByRole("region", { name: "ツリー" }).querySelector<HTMLElement>(".cm-editor")!,
@@ -3488,7 +3488,7 @@ describe("分割ウィンドウ", () => {
     expect({
       split: controller.snapshot().splitId,
       active: controller.snapshot().active,
-    }).toEqual({ split: "w1", active: "main" });
+    }).toEqual({ split: "w2", active: "main" });
   });
 
   it("下の分割ウィンドウから左のツリーへ移り Ctrl+w l で上の分割ウィンドウへ入ったあと、Ctrl+w j で下の分割ウィンドウの主のウィンドウへ移る", async () => {
@@ -4577,7 +4577,7 @@ describe("分割ウィンドウ", () => {
     });
   });
 
-  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して右の分割にフォーカスを移し、右のウィンドウを引き継ぐ", async () => {
+  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して左の分割にフォーカスを移し、右のウィンドウを引き継ぐ", async () => {
     const navigate = vi.fn();
     const controller = new BufferController({ url: "/conversations/c1", navigate });
     controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
@@ -4593,7 +4593,7 @@ describe("分割ウィンドウ", () => {
       navigate: navigate.mock.calls,
     }).toEqual({
       result: "opened",
-      ids: ["w1", "w2"],
+      ids: ["w2", "w1"],
       focused: "w2",
       urls: ["/conversations/c1", "/conversations/c2"],
       active: "main",
@@ -4625,6 +4625,27 @@ describe("分割ウィンドウ", () => {
       memory: {
         right: { current: { view: "timeline", target: "c2" }, stack: [] },
         active: "right",
+      },
+    });
+  });
+
+  it("既存の会話を新しい分割ウィンドウで開くとき、画面の記憶の操作中のウィンドウが左のツリーなら主のウィンドウとして扱い、記憶も主のウィンドウに書き換える", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    controller.positions.setScreen("/conversations/c2", {
+      right: { current: { view: "timeline", target: "c2" }, stack: [] },
+      active: "tree",
+    });
+    await controller.openExistingInNewSplit("vertical", "/conversations/c2");
+    expect({
+      focused: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      memory: controller.positions.screen("/conversations/c2"),
+    }).toEqual({
+      focused: "w2",
+      active: "main",
+      memory: {
+        right: { current: { view: "timeline", target: "c2" }, stack: [] },
+        active: "main",
       },
     });
   });
@@ -4683,14 +4704,14 @@ describe("分割ウィンドウ", () => {
       focused: controller.snapshot().splitId,
       urls: controller.splitWindows.splits().map((split) => split.url),
     }).toEqual({
-      ids: ["w1", "w2", "w3", "w4", "w5"],
+      ids: ["w2", "w4", "w5", "w3", "w1"],
       focused: "w5",
       urls: [
-        "/conversations/c1",
         "/conversations/c2",
-        "/conversations/c3",
         "/conversations/c4",
         "/conversations/c5",
+        "/conversations/c3",
+        "/conversations/c1",
       ],
     });
   });

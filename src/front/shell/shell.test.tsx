@@ -223,14 +223,14 @@ describe("アプリシェル", () => {
       home: screen.getByRole("region", { name: "一覧" }) !== null,
     }).toEqual({
       focused: "w2",
-      urls: ["/conversations/missing", "/"],
+      urls: ["/", "/conversations/missing"],
       route: { kind: "home" },
       missing: true,
       home: true,
     });
   });
 
-  it("分割で新しい会話を開くあいだナビゲーションの画面が遅れても、新しい分割ウィンドウに前の会話の画面を読み込まない", async () => {
+  it("分割で新しい会話を開くあいだナビゲーションの画面が遅れても、新しい分割ウィンドウに前の会話の画面を読み込まず、読み込み中の表示を出す", async () => {
     const navigation = createNavigation({ kind: "conversation", id: "a" }, reload);
     let release: () => void = () => {};
     const controller = new BufferController({
@@ -260,13 +260,15 @@ describe("アプリシェル", () => {
     act(() => {
       opening = controller.openInNewSplit("horizontal", "/conversations/b", "none");
     });
-    await waitFor(() => expect(loaded).toContain("w2:b"));
+    expect(screen.getByRole("status", { name: "読み込み中" })).toBeVisible();
+    expect(loaded).toEqual([]);
     expect(loaded).not.toContain("w2:a");
     await act(async () => {
       release();
       await opening;
     });
     expect(await screen.findByText("本文 w2 の b", { exact: true })).toBeInTheDocument();
+    expect(loaded).toContain("w2:b");
     expect(screen.getAllByText("本文 w1 の a", { exact: true })).toHaveLength(1);
   });
 

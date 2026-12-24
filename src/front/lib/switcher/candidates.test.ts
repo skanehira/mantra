@@ -190,14 +190,14 @@ it.each([
     { kind: "stay" },
   ],
 ])(
-  "%sを Ctrl+v / Ctrl+s で開く開き方が決まる",
+  "%sを Ctrl+v / Ctrl+x で開く開き方が決まる",
   (_name, key, direction, shown, current, expected) => {
     const candidate = buildCandidates(response).find((c) => c.key === key)!;
     expect(planSplitOpen(candidate, direction, shown, current, "w1", "w1")).toEqual(expected);
   },
 );
 
-it("別の分割ウィンドウにある会話を Ctrl+v / Ctrl+s で開くとその分割へフォーカスを移し、会話以外の候補では何もしない", () => {
+it("別の分割ウィンドウにある会話を Ctrl+v / Ctrl+x で開くとその分割へフォーカスを移し、会話以外の候補では何もしない", () => {
   const candidates = buildCandidates(response);
   const conversation = candidates.find((c) => c.key === "conversation:c-a")!;
   const project = candidates.find((c) => c.key === "project:p")!;

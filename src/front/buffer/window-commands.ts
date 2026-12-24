@@ -83,8 +83,8 @@ export function registerWindowCommands(
       name,
       label:
         direction === "vertical"
-          ? "上下に分割して会話かターミナルを開く"
-          : "左右に分割して会話かターミナルを開く",
+          ? "上下に分割して下に会話かターミナルを開く"
+          : "左右に分割して左に会話かターミナルを開く",
       where: "共通",
       run(args) {
         if (args.length === 0) {

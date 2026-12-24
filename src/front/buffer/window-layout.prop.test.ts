@@ -80,7 +80,7 @@ describe("分割の木", () => {
     );
   });
 
-  it("垂直分割では新しい葉が元の葉の下、水平分割では右に置かれ、並び順の隣に来る", () => {
+  it("垂直分割では新しい葉が元の葉の下、水平分割では左に置かれ、並び順の隣に来る", () => {
     fc.assert(
       fc.property(treeArb, directionArb, (tree, direction) => {
         const before = layoutIds(tree);
@@ -88,7 +88,8 @@ describe("分割の木", () => {
         const next = splitLeaf(tree, target, "x", direction);
         const after = layoutIds(next);
         const index = after.indexOf(target);
-        expect(after[index + 1]).toBe("x");
+        if (direction === "vertical") expect(after[index + 1]).toBe("x");
+        else expect(after[index - 1]).toBe("x");
         const rects = layoutRects(next);
         const a = rects.get(target)!;
         const b = rects.get("x")!;
@@ -96,7 +97,7 @@ describe("分割の木", () => {
           expect(b.top).toBeCloseTo(a.bottom, 9);
           expect(b.left).toBeCloseTo(a.left, 9);
         } else {
-          expect(b.left).toBeCloseTo(a.right, 9);
+          expect(b.right).toBeCloseTo(a.left, 9);
           expect(b.top).toBeCloseTo(a.top, 9);
         }
       }),
@@ -187,8 +188,8 @@ describe("分割の木", () => {
     fc.assert(
       fc.property(directionArb, (direction) => {
         const tree = splitLeaf(singleLayout("a"), "a", "b", direction);
-        const forward = direction === "vertical" ? "down" : "right";
-        const backward = direction === "vertical" ? "up" : "left";
+        const forward = direction === "vertical" ? "down" : "left";
+        const backward = direction === "vertical" ? "up" : "right";
         expect(neighborOf(tree, "a", forward)).toBe("b");
         expect(neighborOf(tree, "b", backward)).toBe("a");
         expect(neighborOf(tree, "a", backward)).toBeNull();

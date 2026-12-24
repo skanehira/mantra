@@ -15,7 +15,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 - 会話で承認された設計を、設計の worktree とブランチを引き継ぐ新しい会話で実装する。実装の結果を確かめ、承認で手元の既定ブランチに merge する (UC-002、`features/design-implementation.md`、`features/merge-approval.md`)
 - 会話で AI に作業を頼み、発言・ツールの実行・差分を読み、質問に答える (UC-002〜UC-006)
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話をボードで見る (UC-001、UC-014)
-- PC で会話とターミナルを上下・左右に分割して並べ、`:new` / `:vnew` / `:new terminal` で開く。既存の会話は切り替えの窓と左のツリーから `Ctrl+v` / `Ctrl+s` で開き、`Ctrl+w` で移る (UC-002、UC-011、UC-013、`features/window-manager.md`)
+- PC で会話とターミナルを上下・左右に分割して並べ、`:new` / `:vnew` / `:new terminal` で開く。既存の会話は切り替えの窓と左のツリーから `Ctrl+v` / `Ctrl+x` で開き、`Ctrl+w` で移る (UC-002、UC-011、UC-013、`features/window-manager.md`)
 - PC の一覧のカラムと左のツリーのプロジェクトの並びを、マウスでドラッグして並び替え、全タブ・全端末で共有する (UC-001、`features/ordering.md`)
 - 会話の AI が知らせた工程と、会話が作った GitHub の PR の状態、開発者がコマンドで設定したステータスから、会話の工程を決めてボードのカラムに出す。ペンディングのカラムには中断した会話を置ける (UC-011、`features/conversation-stage.md`)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)

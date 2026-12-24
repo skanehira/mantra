@@ -143,6 +143,7 @@ export function App({
       <MainWindow
         splitId={splitId}
         active={active}
+        pending={split?.pending === true}
         route={splitRoute}
         contentCache={splitRoute.kind === "settings" ? appCache : undefined}
         usageProjects={projects}
@@ -203,6 +204,7 @@ export function App({
 function MainWindow({
   splitId,
   active,
+  pending = false,
   route,
   contentCache,
   usageProjects,
@@ -216,6 +218,7 @@ function MainWindow({
 }: {
   splitId: string;
   active: boolean;
+  pending?: boolean;
   route: Route;
   contentCache?: Cache;
   usageProjects: string;
@@ -234,7 +237,7 @@ function MainWindow({
     isLoading,
     mutate,
   } = useSWR(
-    loadScreen ? ["screen", splitId, screenKey(route), usageProjects] : null,
+    loadScreen && !pending ? ["screen", splitId, screenKey(route), usageProjects] : null,
     async () => {
       readWindows?.();
       const result = await loadScreen!(route, splitId);
@@ -295,7 +298,7 @@ function MainWindow({
     : data?.kind === "ready"
       ? data.title
       : "一覧";
-  if (!failure && data?.kind === "ready" && data.fullWindow)
+  if (!failure && !pending && data?.kind === "ready" && data.fullWindow)
     return (
       <>
         {contentCache ? (
@@ -317,7 +320,7 @@ function MainWindow({
               onReload={reload}
               keyboardBuffer={opensFile(route)}
             />
-          ) : isLoading ? (
+          ) : pending || isLoading ? (
             requestsConversationTail(route) ? (
               <BufferControllerContext.Provider value={null}>
                 <Skeleton side="main" />

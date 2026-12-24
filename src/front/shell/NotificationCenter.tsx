@@ -9,6 +9,7 @@ import {
 } from "../buffer/controller";
 import { eventKey } from "../buffer/keymap/notation";
 import type { LineInfo } from "../buffer/line";
+import type { SplitDirection } from "../buffer/window-layout";
 import {
   formatNotificationTime,
   otherWorkspaceName,
@@ -26,7 +27,10 @@ export function createNotificationArea(
   deps: {
     navigate(url: string): void;
     reload(): void;
-    switchTo(target: Omit<Extract<ChooseResult, { kind: "switch" }>, "kind">): void;
+    switchTo(
+      target: Omit<Extract<ChooseResult, { kind: "switch" }>, "kind">,
+      direction?: SplitDirection,
+    ): void;
   },
 ) {
   let previous = "main";
@@ -65,6 +69,18 @@ export function createNotificationArea(
       if (result.kind !== "open") return;
       controller.update({ active: "main" });
       deps.navigate(result.url);
+    },
+    splitChoose(id: string, direction: SplitDirection) {
+      const result = center.splitChoose(id);
+      if (result.kind === "switch") {
+        const { kind: _kind, ...target } = result;
+        leave(previous);
+        deps.switchTo(target, direction);
+        return;
+      }
+      if (result.kind !== "open") return;
+      leave(previous);
+      void controller.openExistingInNewSplit(direction, result.url, { openUrl: true });
     },
     register() {
       const dispose = [
@@ -350,9 +366,20 @@ function OpenList({
       };
       const keys = (event: KeyboardEvent) => {
         if (event.target !== element) return;
+        const key = eventKey(event);
+        const direction = key === "<C-v>" ? "horizontal" : key === "<C-x>" ? "vertical" : null;
+        if (direction) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.repeat) return;
+          const current = center.snapshot();
+          if (current.items.some(({ id }) => id === current.cursor))
+            area.splitChoose(current.cursor, direction);
+          return;
+        }
         if (
           !controller.snapshot().prefix &&
-          (eventKey(event) === controller.leader || ["/", "?"].includes(event.key))
+          (key === controller.leader || ["/", "?"].includes(event.key))
         ) {
           event.preventDefault();
           return;

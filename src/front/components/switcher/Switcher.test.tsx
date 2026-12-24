@@ -195,7 +195,7 @@ it("表示先を作り直して窓の登録を外すと、開いている窓の�
   expect(unsubscribe).toHaveBeenCalledTimes(2);
 });
 
-it("下端の案内に Ctrl+v 左右分割と Ctrl+s 上下分割を 1 行に並べる", async () => {
+it("下端の案内に Ctrl+v 左右分割と Ctrl+x 上下分割を 1 行に並べる", async () => {
   const { dialog } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
   const footer = dialog.querySelector("footer")!;
@@ -209,7 +209,7 @@ it("下端の案内に Ctrl+v 左右分割と Ctrl+s 上下分割を 1 行に並
       "Tab・Ctrl+i 種類を切り替える",
       "Enter 開く",
       "Ctrl+v 左右分割",
-      "Ctrl+s 上下分割",
+      "Ctrl+x 上下分割",
       "↗ 別のワークスペース",
       "Esc 閉じる",
     ],
@@ -218,7 +218,7 @@ it("下端の案内に Ctrl+v 左右分割と Ctrl+s 上下分割を 1 行に並
   });
 });
 
-it("会話の候補を Ctrl+v / Ctrl+s で開くと、表示先と同じワークスペースは分割、別のワークスペースは表示先の切り替えと分割の計画を返し、窓を閉じる", async () => {
+it("会話の候補を Ctrl+v / Ctrl+x で開くと、表示先と同じワークスペースは分割、別のワークスペースは表示先の切り替えと分割の計画を返し、窓を閉じる", async () => {
   const shown: SwitcherDeps["shown"] = () => ({
     workspaceId: "w",
     workspaceName: "仕事",
@@ -233,7 +233,7 @@ it("会話の候補を Ctrl+v / Ctrl+s で開くと、表示先と同じワー�
     ],
     [
       "README",
-      { key: "s", ctrlKey: true },
+      { key: "x", ctrlKey: true },
       {
         kind: "switch-split",
         direction: "vertical",
@@ -254,13 +254,24 @@ it("会話の候補を Ctrl+v / Ctrl+s で開くと、表示先と同じワー�
   }
 });
 
-it("会話以外の候補で Ctrl+v / Ctrl+s を押しても窓を閉じず、検索語も変えない", async () => {
+it("会話の候補を選んで Ctrl+s を押しても分割の計画を返さず、窓を閉じない", async () => {
+  const { dialog, search, open } = await openSwitcher(async () => response);
+  await within(dialog).findAllByRole("option");
+  fireEvent.change(search, { target: { value: "予約 API" } });
+  await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
+  expect({
+    dialog: screen.getByRole("dialog", { name: "切り替える" }),
+    open: open.mock.calls,
+  }).toEqual({ dialog, open: [] });
+});
+
+it("会話以外の候補で Ctrl+v / Ctrl+x を押しても窓を閉じず、検索語も変えない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
   fireEvent.change(search, { target: { value: "shop-api" } });
   for (const key of [
     { key: "v", ctrlKey: true },
-    { key: "s", ctrlKey: true },
+    { key: "x", ctrlKey: true },
   ])
     await act(async () => fireEvent.keyDown(search, key));
   expect({
@@ -270,13 +281,13 @@ it("会話以外の候補で Ctrl+v / Ctrl+s を押しても窓を閉じず、�
   }).toEqual({ dialog, query: "shop-api", open: [] });
 });
 
-it("候補を読み込めなかったときに Ctrl+v / Ctrl+s を押しても何もしない", async () => {
+it("候補を読み込めなかったときに Ctrl+v / Ctrl+x を押しても何もしない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => {
     throw new Error("つながらない");
   });
   expect((await within(dialog).findByRole("alert")).textContent).toBe("候補を取得できませんでした");
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
-  await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
+  await act(async () => fireEvent.keyDown(search, { key: "x", ctrlKey: true }));
   expect([screen.getByRole("dialog", { name: "切り替える" }), open.mock.calls]).toEqual([
     dialog,
     [],

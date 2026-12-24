@@ -1220,11 +1220,27 @@ it.each([
 );
 
 it.each([
-  ["<C-v>", "horizontal"],
-  ["<C-s>", "vertical"],
+  [
+    "<C-v>",
+    "horizontal",
+    [
+      { kind: "leaf", id: "w2" },
+      { kind: "leaf", id: "w1" },
+    ],
+    ["/conversations/c", "/"],
+  ],
+  [
+    "<C-x>",
+    "vertical",
+    [
+      { kind: "leaf", id: "w1" },
+      { kind: "leaf", id: "w2" },
+    ],
+    ["/", "/conversations/c"],
+  ],
 ] as const)(
   "（US-002）左のツリーで会話の行にフォーカスを置いて %s を押すと、%s に分割してその会話を新しい分割ウィンドウで開く",
-  async (keys, direction) => {
+  async (keys, direction, children, urls) => {
     const tree = urgentTree({ kind: "home" });
     await expandProject();
     const row = screen
@@ -1237,32 +1253,40 @@ it.each([
       focused: tree.controller.snapshot().splitId,
       urls: tree.controller.splitWindows.splits().map((split) => split.url),
     }).toEqual({
-      layout: {
-        kind: "split",
-        direction,
-        children: [
-          { kind: "leaf", id: "w1" },
-          { kind: "leaf", id: "w2" },
-        ],
-      },
+      layout: { kind: "split", direction, children },
       focused: "w2",
-      urls: ["/", "/conversations/c"],
+      urls,
     });
   },
 );
 
-it("（US-002）左のツリーで会話以外の行や検索欄にフォーカスがあるときは、Ctrl+v / Ctrl+s を押しても分割も画面の移動もしない", async () => {
+it("（US-002）左のツリーで会話の行にフォーカスを置いて Ctrl+s を押しても分割しない", async () => {
+  const tree = urgentTree({ kind: "home" });
+  await expandProject();
+  const row = screen
+    .getAllByRole("button")
+    .find((button) => button.dataset.conversationId === "c")!;
+  act(() => row.focus());
+  await act(async () => press(row, "<C-s>"));
+  expect({
+    ids: tree.controller.splitWindows.ids(),
+    focused: tree.controller.snapshot().splitId,
+    navigate: tree.navigate.mock.calls,
+  }).toEqual({ ids: ["w1"], focused: "w1", navigate: [] });
+});
+
+it("（US-002）左のツリーで会話以外の行や検索欄にフォーカスがあるときは、Ctrl+v / Ctrl+x を押しても分割も画面の移動もしない", async () => {
   const tree = urgentTree({ kind: "home" });
   await expandProject();
   const project = screen
     .getByRole("region", { name: "mantra" })
     .querySelector<HTMLButtonElement>('[data-focus="project:p"]')!;
   act(() => project.focus());
-  await act(async () => press(project, "<C-v><C-s>"));
+  await act(async () => press(project, "<C-v><C-x>"));
   fireEvent.click(screen.getByRole("button", { name: "ツリーを検索" }));
   const search = screen.getByRole("textbox", { name: "題名・プロジェクト名" });
   fireEvent.keyDown(search, { key: "v", ctrlKey: true });
-  fireEvent.keyDown(search, { key: "s", ctrlKey: true });
+  fireEvent.keyDown(search, { key: "x", ctrlKey: true });
   expect({
     ids: tree.controller.splitWindows.ids(),
     focused: tree.controller.snapshot().splitId,
@@ -1286,7 +1310,7 @@ it("（US-002）左のツリーで選んだ会話が既に別の分割ウィン�
     ids: tree.controller.splitWindows.ids(),
     focused: tree.controller.snapshot().splitId,
   };
-  await act(async () => press(row, "<C-s>"));
+  await act(async () => press(row, "<C-x>"));
   expect({
     focusedOther,
     afterCurrent: {
@@ -1296,6 +1320,49 @@ it("（US-002）左のツリーで選んだ会話が既に別の分割ウィン�
   }).toEqual({
     focusedOther: { ids: ["w1", "w2"], focused: "w2" },
     afterCurrent: { ids: ["w1", "w2"], focused: "w2" },
+  });
+});
+
+it("（US-002）左のツリーで選んだ会話が ?thread= 付きで分割ウィンドウに開いていても、Ctrl+v / Ctrl+x は画面・URL・履歴を変えず、別の分割ウィンドウならフォーカスだけを移す", async () => {
+  const tree = urgentTree({ kind: "home" });
+  await expandProject();
+  const row = screen
+    .getAllByRole("button")
+    .find((button) => button.dataset.conversationId === "c")!;
+  await act(async () => {
+    await tree.controller.openInNewSplit("vertical", "/conversations/c?thread=t1", "none");
+    tree.controller.focusSplit("w1");
+  });
+  tree.navigate.mockClear();
+  await act(async () => press(row, "<C-v>"));
+  const focusedOther = {
+    ids: tree.controller.splitWindows.ids(),
+    focused: tree.controller.snapshot().splitId,
+    urls: tree.controller.splitWindows.splits().map((split) => split.url),
+    navigate: tree.navigate.mock.calls,
+  };
+  await act(async () => press(row, "<C-x>"));
+  expect({
+    focusedOther,
+    afterCurrent: {
+      ids: tree.controller.splitWindows.ids(),
+      focused: tree.controller.snapshot().splitId,
+      urls: tree.controller.splitWindows.splits().map((split) => split.url),
+      navigate: tree.navigate.mock.calls,
+    },
+  }).toEqual({
+    focusedOther: {
+      ids: ["w1", "w2"],
+      focused: "w2",
+      urls: ["/", "/conversations/c?thread=t1"],
+      navigate: [],
+    },
+    afterCurrent: {
+      ids: ["w1", "w2"],
+      focused: "w2",
+      urls: ["/", "/conversations/c?thread=t1"],
+      navigate: [],
+    },
   });
 });
 
@@ -1309,7 +1376,7 @@ it("（US-002）左のツリーで Ctrl+v を押し続けたときは最初の 1
   fireEvent.keyDown(row, { key: "v", ctrlKey: true, repeat: true });
   expect(tree.controller.splitWindows.ids()).toEqual(["w1"]);
   await act(async () => press(row, "<C-v>"));
-  expect(tree.controller.splitWindows.ids()).toEqual(["w1", "w2"]);
+  expect(tree.controller.splitWindows.ids()).toEqual(["w2", "w1"]);
 });
 
 it("（US-092）統計の画面が別の分割ウィンドウに開いているとき、左のツリーの「統計」を押すとその分割ウィンドウへフォーカスを移す", async () => {

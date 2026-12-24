@@ -455,7 +455,7 @@ it.each([
     await press("Enter");
     const ids = controller.splitWindows.ids();
     expect(ids).toHaveLength(2);
-    const created = ids[1];
+    const created = direction === "vertical" ? ids[1] : ids[0];
     const rects = layoutRects(controller.snapshot().layout);
     const [before, after] = [rects.get(first)!, rects.get(created)!];
     expect({
@@ -467,16 +467,15 @@ it.each([
       relation:
         direction === "vertical"
           ? { below: after.top === before.bottom, right: after.left === before.left }
-          : { right: after.left === before.right, top: after.top === before.top },
+          : { left: after.right === before.left, top: after.top === before.top },
       modal: screen.queryByRole("dialog", { name: "会話を始める" }),
     }).toEqual({
       api: [["p2", true]],
       navigate: [["/conversations/c2", undefined]],
       focused: created,
-      urls: ["/", "/conversations/c2"],
+      urls: direction === "vertical" ? ["/", "/conversations/c2"] : ["/conversations/c2", "/"],
       active: "main",
-      relation:
-        direction === "vertical" ? { below: true, right: true } : { right: true, top: true },
+      relation: direction === "vertical" ? { below: true, right: true } : { left: true, top: true },
       modal: null,
     });
   },

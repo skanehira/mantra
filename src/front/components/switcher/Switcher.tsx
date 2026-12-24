@@ -309,7 +309,7 @@ export class SwitcherWindow {
       !shiftKey &&
       !event.altKey &&
       !event.metaKey &&
-      (key.toLowerCase() === "v" || key.toLowerCase() === "s")
+      (key.toLowerCase() === "v" || key.toLowerCase() === "x")
     ) {
       handled();
       if (!event.repeat) this.split(key.toLowerCase() === "v" ? "horizontal" : "vertical");
@@ -643,7 +643,7 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
           <span>Tab・Ctrl+i 種類を切り替える</span>
           <span>Enter 開く</span>
           <span>Ctrl+v 左右分割</span>
-          <span>Ctrl+s 上下分割</span>
+          <span>Ctrl+x 上下分割</span>
           <span>↗ 別のワークスペース</span>
           <span>Esc 閉じる</span>
         </footer>

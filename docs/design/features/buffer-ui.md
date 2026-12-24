@@ -466,10 +466,10 @@ type BufferProps = {
 | `h` / `l`、← / → | 左の「全体」/ 右のプロジェクト名のタブに切り替える | 左で見出しを畳み、右で展開する。開閉できる親があれば、子の左で親に移る |
 | `/` | 設定の検索欄に移る | ツリーの絞り込みを始める |
 | Enter、クリック | その項目を編集するか、ボタンの操作を 1 回実行する | そのボタンで行き先を開くか、表示を切り替える |
-| `Ctrl+v` / `Ctrl+s` | なし | 会話の行を左右 / 上下に分割して開く (`features/window-manager.md`「既存の会話を新しい分割ウィンドウで開く」) |
+| `Ctrl+v` / `Ctrl+x` | なし | 会話の行を左右 (左) / 上下 (下) に分割して開く (`features/window-manager.md`「既存の会話を新しい分割ウィンドウで開く」) |
 | Esc、Ctrl+[ | 編集、選択、絞り込みのうち手前の操作だけをやめる | 絞り込みをやめる |
 
-上下左右の移動は端で止める。非表示の項目とフォーカスを受け付けない項目は飛ばす。移動だけでは値を変えない。設定でタブを切り替えた後の操作先と、編集中や選択中の動きは `features/operations.md`「設定の画面」に従う。ツリーを絞り込んでいる間の展開と、項目ごとの操作は `features/inbox.md`「左のツリー」に従う。`Ctrl+v` / `Ctrl+s` は左のツリーの固定のキーで、割り当てでは変えられない。会話の行にフォーカスがあるときだけ働き、会話以外の行やボタンでは何もしない。左のツリーの検索欄にフォーカスがあるときは、欄の操作を優先する。
+上下左右の移動は端で止める。非表示の項目とフォーカスを受け付けない項目は飛ばす。移動だけでは値を変えない。設定でタブを切り替えた後の操作先と、編集中や選択中の動きは `features/operations.md`「設定の画面」に従う。ツリーを絞り込んでいる間の展開と、項目ごとの操作は `features/inbox.md`「左のツリー」に従う。`Ctrl+v` / `Ctrl+x` は左のツリーの固定のキーで、割り当てでは変えられない。会話の行にフォーカスがあるときだけ働き、会話以外の行やボタンでは何もしない。左のツリーの検索欄にフォーカスがあるときは、欄の操作を優先する。
 
 **キーの優先順位**
 
@@ -483,7 +483,7 @@ type BufferProps = {
 | 同上 | 先頭 | Enter、Tab、Shift+Tab、Esc | この画面での決定・移動・取消を優先する。プレフィックスに指定していても列を始めない |
 | 同上 | 先頭 | 現在のプレフィックス、Ctrl+w | 続きを待つ。ボタンを押したり画面をスクロールしたりしない |
 | 同上 | 先頭 | プレフィックスと重ならない移動・絞り込みのキー | この画面での移動・絞り込みを優先する |
-| 同上 | 先頭 | `Ctrl+v` / `Ctrl+s` (左のツリーの会話の行) | その会話を左右 / 上下に分割して開く。会話以外の行とボタンでは何もしない |
+| 同上 | 先頭 | `Ctrl+v` / `Ctrl+x` (左のツリーの会話の行) | その会話を左右 (左) / 上下 (下) に分割して開く。会話以外の行とボタンでは何もしない |
 | 同上 | 先頭 | ほかのキー | この場所で使える通常操作の割り当てだけを調べる。該当しなければブラウザに渡す |
 
 - Space がプレフィックスのとき、ボタンの実行には Enter を使う。プレフィックスをカンマに替えた場合は `, m` でツリーを開閉する。固定の Space で始まる割り当てもなければ、Space はボタンの通常の操作に戻る
@@ -593,7 +593,8 @@ type BufferProps = {
 | 有る | 無い | 記憶のとおり | 主のウィンドウ |
 
 - 初めて開く画面では、この表で決まった右のウィンドウと操作中のウィンドウを、その画面の記憶として覚える
-- 分割のキーで新しい分割ウィンドウに会話を開くときは、その会話の画面の記憶があれば上の表に従う。記憶が無ければ右のウィンドウを元の分割ウィンドウから引き継ぎ、操作中のウィンドウは主のウィンドウにする
+- 分割のキーで新しい分割ウィンドウに画面を開くときは、その画面の記憶があれば上の表に従う。ただし、記憶の操作中のウィンドウが左のツリーなら主のウィンドウとして扱い、その画面の記憶の操作中のウィンドウも主のウィンドウに書き換える。記憶が無ければ右のウィンドウを元の分割ウィンドウから引き継ぎ、操作中のウィンドウは主のウィンドウにする
+- 分割ウィンドウへフォーカスを移すときも、記憶の操作中のウィンドウが左のツリーなら主のウィンドウとする (記憶は書き換えない)
 - 記憶の表示のうち、アプリに無い表示 (版が変わって無くなった表示) は戻さずに捨てる。現在の表示を捨てたら、右のウィンドウは閉じたままにする (積んだ表示の順は残す)
 - 記憶の操作中のウィンドウが主のウィンドウなら、いつもあるものとする
 - それ以外は、記憶の右のウィンドウの現在の表示があるか、会話の横のファイルを覚えていて出せるか、左のツリーを開いているかで決める。会話の横のファイルを出せるのは、会話の分割ウィンドウの幅が 40rem 以上のときである
@@ -967,8 +968,8 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:e` | 開いているファイルかファイルツリーを読み直す | `files` |
 | `:find <語>` | 会話を検索する (`Space f` で `:find ` が入った状態で開く) | `conversation-lifecycle` |
 | `:q` | 操作中の場所が分割ウィンドウ・その入力欄・左のツリーで、分割が 2 つ以上あれば操作中の分割ウィンドウを閉じる。それ以外は「`:q` の結果」の表に従う | `window-manager` |
-| `:new [terminal]` | 「会話を始める」モーダルを開き、始めると上下に分割して新しい会話を開く。引数が `terminal` ならターミナルを開く | `window-manager` |
-| `:vnew [terminal]` | 「会話を始める」モーダルを開き、始めると左右に分割して新しい会話を開く。引数が `terminal` ならターミナルを開く | `window-manager` |
+| `:new [terminal]` | 「会話を始める」モーダルを開き、始めると上下に分割して下に新しい会話を開く。引数が `terminal` ならターミナルを開く | `window-manager` |
+| `:vnew [terminal]` | 「会話を始める」モーダルを開き、始めると左右に分割して左に新しい会話を開く。引数が `terminal` ならターミナルを開く | `window-manager` |
 | `:messages`、`:messages clear` | このタブで表示先を選んでから出したメッセージの一覧を右のウィンドウに開く / 一覧を空にする | `notices` |
 | `:map <キー> <動作の名前か Vim のキー列>` | Normal のキーの割り当てを変える | `buffer-ui` (読み取り)、`operations` (保存と重なりの確認) |
 | `:unmap <キー>` | Normal のキーの割り当てを外す | `buffer-ui` (読み取り)、`operations` (保存) |
@@ -1634,7 +1635,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 設定と左のツリーをウィンドウとして登録し、左右移動、キーの候補、コマンド、確認、モーダルと復帰をつなぐ。打ちかけの操作は対象の識別子で照合する | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/WhichKey.tsx` | 足す |
 | 操作先の識別子を位置とジャンプの履歴で読み書きする。保存済みの行番号だけの位置を別のボタンに当てない | UI (土台) | `src/front/buffer/position-store.ts`、`src/front/buffer/controller.ts` | 足す |
 | 設定の操作先と左のツリーのボタンにフォーカスを移す。ウィンドウの登録では、操作先の識別子と表示の準備ができたかを返す | UI | `src/front/pages/settings.tsx`、`src/front/components/tree.tsx` | 足す |
-| 左のツリーの会話の行の固定キー (`Ctrl+v` / `Ctrl+s`) をフォーカスのあるボタンに渡し、ヘルプの「設定と左のツリー」に出す | UI (土台) | `src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts` | 足す |
+| 左のツリーの会話の行の固定キー (`Ctrl+v` / `Ctrl+x`) をフォーカスのあるボタンに渡し、ヘルプの「設定と左のツリー」に出す | UI (土台) | `src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts` | 足す |
 | 設定の数と単一選択に値の検査と増減を使う。送信と応答の管理は設定の保存処理で行う | UI | `src/front/items/field-value.ts`、`src/front/components/settings/field-saves.ts` | 足す |
 | 入力欄の送信と編集の優先順、補完、日本語入力の案内 | UI | `src/front/buffer/PromptEditor.tsx`、`src/front/ime/prompt-ime.ts` | 足す |
 | 会話を閉じた後、ストック、ボードのキー案内 | UI | `src/front/lib/lifecycle/closing-worktree.ts`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/board/board-actions.ts` | 足す |
@@ -1765,7 +1766,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 17. **既存への波及**: コマンド行の見た目と編集キーを入力欄の本文に合わせる。コマンド行は `:` のコマンドと `/`・`?` の検索の欄で共有するので、検索の欄の見た目も変わり、編集キーも同じく使えるようになる。`:status` などの補完の Enter は今までどおり実行に使い、`:!` だけ入れるだけにする。`src/front/buffer/CommandLine.test.tsx`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/switching-keys.test.tsx` のコマンド行のテストと、`docs/design/UI_SKETCH.html` の `pc-conv--status-complete`・`pc-conv--status-filter` を合わせて確かめる
 18. **既存への波及**: 画像のモーダルで前後の画像か図を替える既定のキーを H / L から Ctrl+h / Ctrl+l にする。単体テストの `src/front/buffer/ImageModal.test.tsx`・`src/front/buffer/keymap/keymap.test.ts`・`src/front/pages/conversation/ConversationPage.test.tsx` と、E2E の `e2e/image-modal.spec.ts`・`e2e/files-navigation.spec.ts` の H / L の打鍵と期待値、`capture` の文言を合わせる。`docs/design/UI_SKETCH.html` の画像のモーダル・ヘルプ・キーの割り当ての画面の案内も合わせる。キーの割り当ては既定との差分だけを保存する。`image-modal` の文脈で前後の画像を替えるキーを自分で変えていない利用者には、新しい既定の Ctrl+h / Ctrl+l が当たる。自分で変えている利用者には保存した割り当てが優先され、同じキーがぶつからなければ新しい既定の Ctrl+h / Ctrl+l も当たる。H / L の割り当てを解除しただけの利用者には、新しい既定の Ctrl+h / Ctrl+l が当たる
 19. **既存への波及**: 補完のウィンドウの候補を選ぶキーに ↑ / ↓ を足す。コマンド行の補完のウィンドウに候補が並んでいるときは、↑ / ↓ が履歴の呼び戻しではなく候補の選択になる。履歴は、候補が並んでいないとき (ウィンドウを閉じたときと、読み込み中や失敗の案内だけのときを含む) に呼び戻せる。入力欄の補完は既定で ↑ / ↓ と Ctrl+n / Ctrl+p の両方を受けるので、振る舞いを変えない。`src/front/buffer/CommandLine.test.tsx` の `:status` の補完のテストに ↑ / ↓ で候補を移ることを足す。`docs/design/UI_SKETCH.html` の `pc-conv--status-complete`・`pc-conv--status-filter` のコマンド行のキーの動きを合わせる
-20. **既存への波及**: 左のツリーの会話の行に `Ctrl+v` / `Ctrl+s` を足す。固定のキーなので、キーの割り当ての画面の候補と衝突の判定には出さない (Vim の `<C-v>` はバッファの Normal の矩形選択のまま)。左のツリーの検索欄にフォーカスがあるときは、今までどおり欄の貼り付けなどの操作を優先する。ヘルプの「設定と左のツリー」に `Ctrl+v` / `Ctrl+s` の行を足し、`docs/design/UI_SKETCH.html` の `pc-help` を合わせる。`src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts`、`src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` を合わせる
+20. **既存への波及**: 左のツリーの会話の行に `Ctrl+v` / `Ctrl+x` を足す。固定のキーなので、キーの割り当ての画面の候補と衝突の判定には出さない (Vim の `<C-v>` はバッファの Normal の矩形選択のまま)。左のツリーの検索欄にフォーカスがあるときは、今までどおり欄の貼り付けなどの操作を優先する。ヘルプの「設定と左のツリー」に `Ctrl+v` / `Ctrl+x` の行を足し、`docs/design/UI_SKETCH.html` の `pc-help` を合わせる。`src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts`、`src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` を合わせる
 
 ## テスト方針
 

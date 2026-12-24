@@ -121,6 +121,7 @@ export function createWorkspaceStore({
   storage,
   display,
   suspend,
+  hold,
   verified,
   reportMoveFailure,
 }: {
@@ -128,6 +129,7 @@ export function createWorkspaceStore({
   storage: Pick<Storage, "getItem" | "setItem">;
   display: (value: WorkspaceDisplay | null, temporary?: boolean) => void;
   suspend?: () => (() => void) | undefined;
+  hold?: () => (() => void) | undefined;
   verified?: () => void;
   reportMoveFailure?: (message: string) => void;
 }) {
@@ -136,7 +138,22 @@ export function createWorkspaceStore({
   let operation = 0;
   let destination: Destination = { id: null, url: "/", reset: false };
   let confirmed: Destination | undefined;
-  let resume: (() => void) | undefined;
+  let resumeHide: (() => void) | undefined;
+  let resumeHold: (() => void) | undefined;
+  function beginHold() {
+    resumeHold ??= hold?.();
+  }
+  function beginHide() {
+    resumeHide ??= suspend?.();
+  }
+  function releaseChecks() {
+    const releaseHold = resumeHold;
+    resumeHold = undefined;
+    const releaseHide = resumeHide;
+    resumeHide = undefined;
+    releaseHold?.();
+    releaseHide?.();
+  }
   let connecting: (InboxCheck & { pending?: Promise<boolean>; subscribed?: boolean }) | undefined;
   let candidates = 0;
   let receivedChoices: Set<string> | undefined;
@@ -170,9 +187,7 @@ export function createWorkspaceStore({
   }
   const reconnects = new Set<() => void>();
   function finishChecks() {
-    const ready = resume;
-    resume = undefined;
-    ready?.();
+    releaseChecks();
     if (state.phase === "checking") return;
     reconnects.forEach((done) => done());
     reconnects.clear();
@@ -256,8 +271,12 @@ export function createWorkspaceStore({
     const request = state.request;
     candidates++;
     const resuming = target === confirmed;
-    if (resuming || show) {
-      resume ??= suspend?.();
+    if (resuming) {
+      beginHold();
+      beginHide();
+      listeners.forEach((notify) => notify());
+    } else if (show) {
+      beginHold();
       listeners.forEach((notify) => notify());
     } else if (snapshot.selected || confirmed) {
       connecting = undefined;
@@ -492,6 +511,12 @@ export function createWorkspaceStore({
     },
     openNotification: (id: string, url: string, notification: string) =>
       switchAndOpen(id, url, { notification }),
+    openNotificationInSplit: (
+      id: string,
+      direction: SplitDirection,
+      url: string,
+      notification: string,
+    ) => switchAndOpen(id, "/", { notification, splitOpen: { direction, url } }),
     openFromSwitcher: (id: string, url: string) => switchAndOpen(id, url, { switcher: true }),
     openFromSwitcherInSplit: (id: string, direction: SplitDirection, url: string) =>
       switchAndOpen(id, "/", { switcher: true, splitOpen: { direction, url } }),
@@ -533,7 +558,8 @@ export function createWorkspaceStore({
     async reconnect(verifyServer?: () => Promise<boolean>, inbox?: InboxCheck) {
       const request = state.request;
       if (verifyServer) {
-        resume ??= suspend?.();
+        beginHold();
+        beginHide();
         let ready = false;
         try {
           ready = await verifyServer();

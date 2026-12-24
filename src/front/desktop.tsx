@@ -192,6 +192,7 @@ export function mountDesktop(): () => void {
     ),
     storage: window.sessionStorage,
     suspend: () => active?.suspend(host),
+    hold: () => active?.hold(),
     verified: closing.resume,
     reportMoveFailure: (message) => active?.props.controller?.notify(message, "error"),
     display(next, temporary) {
@@ -376,11 +377,27 @@ function startDesktop(
     const owner = kind === "proposal" && id ? conversations.projectForConversation(id) : undefined;
     if (running) center.addLocal(kind, content, owner);
   };
+  const notificationWorkspaceApi = createWorkspaceApi(request);
   const notificationArea = createNotificationArea(controller, center, {
     navigate: (url) => void navigation.navigate(url),
     reload,
-    switchTo: async ({ workspaceId, url, id }) => {
-      if (await workspaces.openNotification(workspaceId, url, id)) return;
+    switchTo: async ({ workspaceId, url, id }, direction) => {
+      if (direction) {
+        const route = parseRoute(url);
+        const included =
+          route.kind === "conversation" && route.id
+            ? await notificationWorkspaceApi
+                .contains(workspaceId, "conversation", route.id)
+                .catch(() => undefined)
+            : true;
+        if (!running) return;
+        if (included === false) {
+          controller.notify(notificationTargetMissing, "error");
+          controller.restoreWindowFocus();
+          return;
+        }
+        if (await workspaces.openNotificationInSplit(workspaceId, direction, url, id)) return;
+      } else if (await workspaces.openNotification(workspaceId, url, id)) return;
       void center.reload();
       controller.notify(notificationWorkspaceDeleted, "error");
     },
@@ -880,15 +897,23 @@ function startDesktop(
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;
   let settingsProjectId: string | undefined;
-  function suspend(host: HTMLElement) {
-    suspended = true;
+  function hold() {
     closing.suspend();
     const keys = controller.holdKeys();
     const releaseSaves = saves.hold();
+    return () => {
+      releaseSaves();
+      keys.end(running);
+    };
+  }
+  function suspend(host: HTMLElement) {
+    suspended = true;
     const current = document.activeElement;
     const focus = current instanceof HTMLElement && host.contains(current) ? current : undefined;
+    const focusWindow = controller.windowOf(focus ?? null);
     const opening = controller.screenOpening();
     const origin = controller.snapshot().active;
+    const originSplit = controller.snapshot().splitId;
     const url = controller.options.url ?? "/";
     const route = parseRoute(url);
     const form =
@@ -920,14 +945,23 @@ function startDesktop(
     host.setAttribute("aria-hidden", "true");
     document.title = "mantra";
     return () => {
-      releaseSaves();
-      keys.end(running);
       if (!running) return;
       suspended = false;
       document.title = title;
       reveal(host);
       if (controller.screenOpening() === opening && document.activeElement === document.body) {
-        if (focus && host.contains(focus) && controller.snapshot().active === origin) {
+        const active = controller.snapshot();
+        const sameWindow = focusWindow
+          ? focusWindow.side === origin &&
+            (focusWindow.splitId === null || focusWindow.splitId === originSplit)
+          : active.active === origin;
+        if (
+          focus &&
+          host.contains(focus) &&
+          active.active === origin &&
+          active.splitId === originSplit &&
+          sameWindow
+        ) {
           focus.focus();
           if (field && input && focus === input) input.setSelectionRange(field.start, field.end);
         } else controller.restoreWindowFocus();
@@ -942,6 +976,7 @@ function startDesktop(
     center,
     stop,
     suspend,
+    hold,
     history,
     reportSettingsError,
     takeInputs: () => {

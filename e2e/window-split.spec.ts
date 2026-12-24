@@ -98,7 +98,7 @@ test("会話の画面で :new を実行するとモーダルが開き、プロ�
   }
 });
 
-test("切り替えの窓で会話を選んで Ctrl+v を押すと、窓が閉じ、左右に画面が分かれて右の分割ウィンドウにその会話が開き、指示をまだ送っていないので入力欄にフォーカスがある", async ({
+test("切り替えの窓で会話を選んで Ctrl+v を押すと、窓が閉じ、左右に画面が分かれて左の分割ウィンドウにその会話が開き、指示をまだ送っていないので入力欄にフォーカスがある", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME;
@@ -137,13 +137,141 @@ test("切り替えの窓で会話を選んで Ctrl+v を押すと、窓が閉じ
     expect(right).not.toBeNull();
     expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x + 1);
     expect(Math.abs(left!.width - right!.width)).toBeLessThan(2);
-    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: secondTitle, exact: true })).toBeVisible();
-    const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+    await expect(
+      splits.nth(0).getByRole("region", { name: secondTitle, exact: true }),
+    ).toBeVisible();
+    await expect(splits.nth(1).getByRole("region", { name: title, exact: true })).toBeVisible();
+    const prompt = splits.nth(0).getByRole("textbox", { name: "指示", exact: true });
     await expect(prompt).toBeFocused();
     await expect(page.getByRole("status").first()).toContainText("INSERT");
-    await capture(page, "切り替えの窓から左右に分割して会話を開いた状態");
+    await capture(page, "切り替えの窓から左右に分割して左の分割ウィンドウに会話を開いた状態");
   } finally {
+    db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
+    db.close();
+  }
+});
+
+test("左のツリーで会話の行にフォーカスを置いて Ctrl+v を押すと、左右に分割して新しい分割ウィンドウでその会話が開き、フォーカスが新しい分割ウィンドウに移る", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const secondId = "00000000000000000000000203";
+  const secondTitle = "分割で開く会話";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    const at = Date.now();
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,'idle',1,?)",
+    ).run(secondId, cwd, secondTitle, at);
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+    ).run(secondId, JSON.stringify({ text: "分割で開く会話の本文", parent_tool_use_id: null }), at);
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    const tree = page.getByRole("region", { name: "mantra" });
+    await tree.getByRole("button", { name: "shop-api を開閉" }).click();
+    const row = tree.locator(`button[data-focus="project:e2e-shop-api:conversation:${secondId}"]`);
+    await expect(row).toBeVisible();
+    await row.focus();
+    await expect(row).toBeFocused();
+    await capture(page, "左のツリーで分割して開く会話の行にフォーカスがある状態");
+    await page.keyboard.press("Control+v");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${secondId}$`));
+    const splits = page.locator("[data-split-window]");
+    await expect(splits).toHaveCount(2);
+    const [left, right] = await Promise.all([
+      splits.nth(0).boundingBox(),
+      splits.nth(1).boundingBox(),
+    ]);
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x + 1);
+    expect(Math.abs(left!.width - right!.width)).toBeLessThan(2);
+    await expect(
+      splits.nth(0).getByRole("region", { name: secondTitle, exact: true }),
+    ).toBeVisible();
+    await expect(splits.nth(1).getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(
+      splits.nth(0).getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await capture(page, "左のツリーから左右に分割して左の分割ウィンドウにフォーカスがある状態");
+    expect(errors).toEqual([]);
+  } finally {
+    db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
+    db.close();
+  }
+});
+
+test("通知の領域で通知のカードにフォーカスがあるとき Ctrl+v を押すと、通知を消して通知の領域を閉じ、左右に分割して左の新しい分割ウィンドウにその通知の開き先が開いてフォーカスが移る", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const secondId = "00000000000000000000000204";
+  const secondTitle = "通知から開く会話";
+  const notificationId = "n-split-204";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    const at = Date.now();
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,'idle',1,?)",
+    ).run(secondId, cwd, secondTitle, at);
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+    ).run(
+      secondId,
+      JSON.stringify({ text: "通知から開く会話の本文", parent_tool_use_id: null }),
+      at,
+    );
+    db.prepare(
+      "INSERT INTO notifications(id,target_kind,target_id,reason,title,body,created_at) VALUES (?,'conversation',?,'waiting',?,?,?)",
+    ).run(notificationId, secondId, secondTitle, "通知の本文", at);
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("u");
+    const list = page.getByRole("listbox", { name: "通知の一覧" });
+    await expect(list).toBeFocused();
+    await expect(list.getByRole("option", { name: "判断待ち: " + secondTitle })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await capture(page, "通知の一覧で分割して開く通知のカードを選んだ状態");
+    await page.keyboard.press("Control+v");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${secondId}$`));
+    const splits = page.locator("[data-split-window]");
+    await expect(splits).toHaveCount(2);
+    await expect(
+      splits.nth(0).getByRole("region", { name: secondTitle, exact: true }),
+    ).toBeVisible();
+    await expect(splits.nth(1).getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(
+      splits.nth(0).getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await expect(page.getByRole("listbox", { name: "通知の一覧" })).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await page.keyboard.press("u");
+    const reopened = page.getByRole("listbox", { name: "通知の一覧" });
+    await expect(reopened).toBeFocused();
+    await expect(reopened.getByRole("option", { name: "判断待ち: " + secondTitle })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await capture(page, "通知の一覧から左右に分割して左の分割ウィンドウに会話を開いた状態");
+  } finally {
+    db.prepare("DELETE FROM notifications WHERE id=?").run(notificationId);
     db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
     db.close();
   }

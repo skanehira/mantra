@@ -973,20 +973,20 @@ it("分割ウィンドウへフォーカスを移す・分割を閉じるとき�
   try {
     await tab.controller().navigate("/conversations/c1");
     await tab.controller().openInNewSplit("horizontal", "/conversations/c2", "none");
-    const [first, second] = tab.controller().splitWindows.ids();
+    const [left, right] = tab.controller().splitWindows.ids();
     const before = {
       path: window.location.pathname,
       state: window.history.state,
       open: tab.open.mock.calls.at(-1),
     };
     tab.open.mockClear();
-    tab.controller().focusSplit(first);
+    tab.controller().focusSplit(right);
     const focused = {
       path: window.location.pathname,
       state: window.history.state,
       open: tab.open.mock.calls.at(-1),
     };
-    tab.controller().focusSplit(second);
+    tab.controller().focusSplit(left);
     tab.controller().closeSplitWindow();
     const closed = {
       path: window.location.pathname,
@@ -996,19 +996,186 @@ it("分割ウィンドウへフォーカスを移す・分割を閉じるとき�
     expect({ before, focused, closed }).toEqual({
       before: {
         path: "/conversations/c2",
-        state: { workspaceId: "A", mantraDepth: 2, splitId: second },
+        state: { workspaceId: "A", mantraDepth: 2, splitId: left },
         open: [{ kind: "conversation", id: "c2" }],
       },
       focused: {
         path: "/conversations/c1",
-        state: { workspaceId: "A", mantraDepth: 2, splitId: first },
+        state: { workspaceId: "A", mantraDepth: 2, splitId: right },
         open: [{ kind: "conversation", id: "c1" }],
       },
       closed: {
         path: "/conversations/c1",
-        state: { workspaceId: "A", mantraDepth: 2, splitId: first },
+        state: { workspaceId: "A", mantraDepth: 2, splitId: right },
         open: [{ kind: "conversation", id: "c1" }],
       },
+    });
+  } finally {
+    tab.close();
+  }
+});
+
+it("確認待ちの分割ウィンドウを閉じたときは、後から届いた確認の結果で画面も URL も変わらない", async () => {
+  let release!: (value: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  const contains = vi.fn(async (_id: string, _kind: string, target: string) =>
+    target === "c2" ? pending : true,
+  );
+  const tab = await workspaceTab(contains);
+  try {
+    await tab.controller().navigate("/conversations/c1");
+    const original = tab.controller().snapshot().splitId;
+    const before = { path: window.location.pathname, state: window.history.state };
+    const opening = tab.controller().openExistingInNewSplit("horizontal", "/conversations/c2");
+    const [opened] = tab.controller().splitWindows.ids();
+    expect({
+      pending: tab
+        .controller()
+        .splitShell()
+        .splits.map((split) => split.pending === true),
+      focused: tab.controller().snapshot().splitId,
+      path: window.location.pathname,
+    }).toEqual({ pending: [true, false], focused: opened, path: "/conversations/c1" });
+    tab.controller().closeSplitWindow();
+    release(true);
+    await opening;
+    expect({
+      ids: tab.controller().splitWindows.ids(),
+      focused: tab.controller().snapshot().splitId,
+      path: window.location.pathname,
+      state: window.history.state,
+    }).toEqual({ ids: [original], focused: original, path: before.path, state: before.state });
+  } finally {
+    tab.close();
+  }
+});
+
+it("確認待ちのあいだに別の画面の移動が始まったときは、確認待ちの分割ウィンドウを閉じ、後から届いた確認の結果で画面も URL も変わらない", async () => {
+  let release!: (value: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  const contains = vi.fn(async (_id: string, _kind: string, target: string) =>
+    target === "c2" ? pending : true,
+  );
+  const tab = await workspaceTab(contains);
+  try {
+    await tab.controller().navigate("/conversations/c1");
+    const original = tab.controller().snapshot().splitId;
+    const opening = tab.controller().openExistingInNewSplit("horizontal", "/conversations/c2");
+    tab.controller().focusSplit(original);
+    await tab.controller().navigate("/help");
+    const moved = {
+      ids: tab.controller().splitWindows.ids(),
+      path: window.location.pathname,
+      state: window.history.state,
+      pending: tab
+        .controller()
+        .splitShell()
+        .splits.some((split) => split.pending === true),
+    };
+    release(true);
+    await opening;
+    expect({
+      moved,
+      after: {
+        ids: tab.controller().splitWindows.ids(),
+        path: window.location.pathname,
+        state: window.history.state,
+      },
+    }).toEqual({
+      moved: {
+        ids: [original],
+        path: "/help",
+        state: { workspaceId: "A", mantraDepth: 2, splitId: original },
+        pending: false,
+      },
+      after: {
+        ids: [original],
+        path: "/help",
+        state: { workspaceId: "A", mantraDepth: 2, splitId: original },
+      },
+    });
+  } finally {
+    tab.close();
+  }
+});
+
+it("確認待ちのあいだにフォーカスを別の分割ウィンドウへ移しても確認待ちは続き、確認が済んでもフォーカスは移らない", async () => {
+  let release!: (value: boolean) => void;
+  const pending = new Promise<boolean>((resolve) => {
+    release = resolve;
+  });
+  const contains = vi.fn(async (_id: string, _kind: string, target: string) =>
+    target === "c2" ? pending : true,
+  );
+  const tab = await workspaceTab(contains);
+  try {
+    await tab.controller().navigate("/conversations/c1");
+    const original = tab.controller().snapshot().splitId;
+    const opening = tab.controller().openExistingInNewSplit("horizontal", "/conversations/c2");
+    tab.controller().focusSplit(original);
+    const focusedPending = {
+      focused: tab.controller().snapshot().splitId,
+      pending: tab
+        .controller()
+        .splitShell()
+        .splits.map((split) => split.pending === true),
+      path: window.location.pathname,
+    };
+    release(true);
+    await opening;
+    expect({
+      focusedPending,
+      focused: tab.controller().snapshot().splitId,
+      path: window.location.pathname,
+      urls: tab
+        .controller()
+        .splitWindows.splits()
+        .map((split) => split.url),
+      pending: tab
+        .controller()
+        .splitShell()
+        .splits.map((split) => split.pending === true),
+    }).toEqual({
+      focusedPending: { focused: original, pending: [true, false], path: "/conversations/c1" },
+      focused: original,
+      path: "/conversations/c1",
+      urls: ["/conversations/c2", "/conversations/c1"],
+      pending: [false, false],
+    });
+  } finally {
+    tab.close();
+  }
+});
+
+it("確認待ちの分割ウィンドウの対象が表示先に入らないときは、その分割ウィンドウに一覧を出す", async () => {
+  const contains = vi.fn(async (_id: string, _kind: string, target: string) => target !== "c2");
+  const tab = await workspaceTab(contains);
+  try {
+    await tab.controller().navigate("/conversations/c1");
+    await tab.controller().openExistingInNewSplit("horizontal", "/conversations/c2");
+    const [opened] = tab.controller().splitWindows.ids();
+    expect({
+      focused: tab.controller().snapshot().splitId,
+      urls: tab
+        .controller()
+        .splitWindows.splits()
+        .map((split) => split.url),
+      path: window.location.pathname,
+      state: window.history.state,
+      pending: tab
+        .controller()
+        .splitShell()
+        .splits.some((split) => split.pending === true),
+    }).toEqual({
+      focused: opened,
+      urls: ["/", "/conversations/c1"],
+      path: "/",
+      state: { workspaceId: "A", mantraDepth: 1, splitId: opened },
+      pending: false,
     });
   } finally {
     tab.close();

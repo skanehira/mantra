@@ -5,7 +5,7 @@ import { BufferController } from "../buffer/controller";
 import { browserClipboard } from "../buffer/clipboard";
 import { isThreadRight } from "../buffer/right-window";
 import { PositionStore } from "../buffer/position-store";
-import { openRoute, parseRoute, screenMemoryKey, type Route } from "./routes";
+import { openRoute, opensMainView, parseRoute, screenMemoryKey, type Route } from "./routes";
 import { z } from "zod";
 import { rightViews } from "./right-views";
 const historyState = z.object({
@@ -18,12 +18,6 @@ const historyState = z.object({
 export function openWebLink(browser: Window, url: string) {
   browser.open(url, "_blank", "noopener,noreferrer");
 }
-const mainViews = new Set(["file", "grep", "files", "changes"]);
-const opensMain = (route: Route) =>
-  ((route.kind === "conversation" || route.kind === "project") &&
-    mainViews.has(route.view ?? "")) ||
-  route.kind === "stats" ||
-  (route.kind === "conversation" && !route.view && !!route.query);
 function resolveActive(active: string, route: Route, controller: BufferController): string {
   return controller.resolveScreenActive(active, route);
 }
@@ -42,15 +36,15 @@ export function applyScreenOpen(
   const key = screenMemoryKey(url);
   const memory = controller.positions.screen(key);
   const previousActive = controller.snapshot().active;
-  const opensMainView = !preferMemory && opensMain(route);
+  const opensMain = !preferMemory && opensMainView(route);
   if (memory) {
     controller.right.restore(memory.right);
-    const active = opensMainView ? "main" : resolveActive(memory.active, route, controller);
+    const active = opensMain ? "main" : resolveActive(memory.active, route, controller);
     controller.applyScreen(url, active);
   } else {
     controller.right.navigate(destination, route.id ?? "");
     const inherited = resolveActive(previousActive, route, controller);
-    controller.applyScreen(url, opensMainView ? "main" : inherited);
+    controller.applyScreen(url, opensMain ? "main" : inherited);
   }
   if (route.kind === "conversation" && route.id && route.thread && (!preferMemory || !memory)) {
     const current = controller.right.current;
@@ -150,16 +144,23 @@ export function createBrowserController(
       const splitId = controller.snapshot().splitId;
       const state = stateFor(entry, depth + Number(push), splitId);
       const show = (url: string) => {
-        if (!active) return;
+        if (!active || !controller.splitWindows.has(splitId)) return;
         const permitted = destination === url;
-        if (!permitted) controller.changeScreen(url);
-        const history = permitted
-          ? state
-          : stateFor(undefined, depth, controller.snapshot().splitId);
+        if (controller.snapshot().splitId !== splitId) {
+          controller.completeBackgroundSplit(splitId, url, preferMemory);
+          return;
+        }
+        const pending = controller.splitWindows.isPending(splitId);
+        if (!permitted) {
+          if (pending) controller.setSplitUrlForConfirmation(splitId, url);
+          else controller.changeScreen(url);
+        }
+        const history = permitted ? state : stateFor(undefined, depth, splitId);
         depth = history.mantraDepth;
         writeHistory(url, history, permitted && push);
         workspace?.rememberView?.(url, history);
         display(url, history.mantraEntry, preferMemory);
+        controller.finishSplitPending(splitId);
       };
       if (workspace) return workspace.navigate(destination, show, undefined, { push, state });
       show(destination);
