@@ -1055,6 +1055,7 @@ type OpenParams = {
   model: string | null; // 実行時のモデル。Ollama Cloud と Fireworks では既定を使うときも ID を渡す
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string; // 追加の指示 (features/conversation.md「AI の実行の設定」)
+  systemPromptSnapshot?: boolean; // false のとき、記録したシステムプロンプトを使わず要求ごとに作り直す (features/stock-thread.md「スレッドの AI への指示」)
   harness?: { path: string }; // 渡すハーネスのディレクトリ (features/harness.md「実行に渡すもの」)。ディレクトリが無ければ渡さない
   additionalDirectories?: string[];
   appTools: AppTool[];
@@ -1130,7 +1131,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 再開 | `options.resume` に保存した `session_id`、`cwd` に `conversations.cwd` を渡す。許可の設定・アプリのツールは毎回同じものを渡す |
 | 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。`settingSources` は渡さない (端末と同じ設定を読む) |
 | 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。いまは渡す機能が無い。Port と登録の口は、ほかの機能が使えるように残す |
-| 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt> }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す |
+| 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る |
 | 指示の送信 | `{ type: "user", message: { role: "user", content }, parent_tool_use_id: null, origin: { kind: "human" } }` を入力の流れへ足す。画像は base64 の `image` ブロックにする |
 | 停止 | `Query.interrupt()` を呼ぶ。続けて、動いているバックグラウンドのタスクごとに `stopTask(taskId)` を呼ぶ |
 | 発言の手前からの作り直し | `options.resume` に保存した `session_id`、`options.resumeSessionAt` に `resumeAt.sessionAt`、`options.resumeDropsTurn` に `resumeAt.dropsTurn` を渡して開く。`Query.initializationResult()` を待ち、失敗ならその文を返す。`session_id` は変わらない (同じ記録のファイルに枝分かれして追記される) |

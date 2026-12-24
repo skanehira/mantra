@@ -51,6 +51,7 @@ export type OpenParams = {
   model: string | null;
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string;
+  systemPromptSnapshot?: boolean;
   additionalDirectories?: string[];
   harness?: AgentHarness;
   appTools: AppTool[];

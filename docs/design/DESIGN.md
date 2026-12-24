@@ -128,6 +128,7 @@ flowchart LR
 - 開発者が始めた会話の実行には、工程と PR を知らせるツールと、その使い方の追加の指示を渡す (`features/conversation-stage.md`「AI への追加の指示」)
 - 会話の AI は、判断を求めるときにアプリのツールで質問を 1 件ずつ渡す。スレッドの AI だけは、判断を求める文を発言に書く。ランナーは、成功したツールの結果を記録するときに、渡された文をそのまま質問の一覧に足す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
 - どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、会話の種類に合う質問の渡し方を示す (`features/recap.md`「判断の求め方の指示」)
+- スレッドの実行には、結論が出てもその場でファイルを直さず、結論を発言に書くよう追加の指示で伝える。ファイルの変更は、開発者がスレッドで指示しない限り元の会話の AI が行う。スレッドの AI のツールは制限しない (BR-020)。Claude Code では、分岐元の会話の記録済みシステムプロンプトを使わないよう `systemPrompt.snapshot` を `false` にして開き、要求ごとに作り直したスレッドの追加の指示を届ける (`features/stock-thread.md`「スレッドの AI への指示」)
 - ランナーはどの会話でも、開始時と再開時に履歴ツールと共通の指示を AI に渡す。過去の決定やその理由、作業の流れが分からないときは、推測したり開発者に聞き直したりする前に履歴を調べるよう指示する。AI は `history_search` で同じ会話の発言を探し、`history_read` でその発言と前後のやり取りを読める (BR-131、`features/conversation.md`「AI に渡すツール」)
 - 題名は最初の指示から、概要と定期レポートは作業の記録から作る。対象会話の接続先を使い、モデルは `features/agent.md`「エージェントとモデルの選び方」に従う。
 
@@ -731,7 +732,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Git の短い参照名は、同名のタグがあると曖昧になる。新規 worktree の開始点には `refs/heads/` か `refs/remotes/origin/` で始まる完全な参照名を使う
 - `git clone --mirror` で作った clone は、そこから作った worktree からでも `git push origin <参照>` を `fatal: --mirror can't be combined with refspecs` で断る。ブランチを 1 本だけ push する作業には、mirror でない clone を使う (2026-12-13 に Git 2.x の手元で確かめた。`features/improvements.md`「対象のリポジトリの手元の clone」)
 - `git worktree list` の出力順は作成順ではない。worktree の一覧 API は、main を先頭にした git の出力順を保つ ([Git の実装](https://github.com/git/git/blob/master/builtin/worktree.c#L1040-L1083))
-- Claude Agent SDK 0.3.332 では、CLI 履歴から分岐した会話を `resume` すると `systemPrompt.append` で指定した文がモデルに届かない。再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
+- Claude Agent SDK 0.3.332 は、会話の最初の要求でシステムプロンプトを記録し、以後の要求と `resume` では記録した文をそのまま使う。分岐した会話も元の会話の記録を引き継ぐため、`systemPrompt.append` で渡した文は、`snapshot: false` にしない限りモデルに届かない。`systemPrompt.snapshot` を `false` にした会話は記録を使わず、次の番から毎回作り直した文を送る。CLI 履歴から分岐した会話の再開では、再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
 - Node.js の `existsSync` は、ファイルまでのディレクトリの探索権限がない場合も false を返す。読取りでは `readFileSync` を直接呼び、`ENOENT` だけを不存在とし、アクセス拒否はエラーにする
 
 - gh は未開始の CheckRun の日時をゼロ時刻として出す。ゼロ時刻は日時なしとして扱う。StatusContext の作成日時は `startedAt` に入る。そのため、PR の `checks` を決めるとき (`features/conversation-stage.md`「PR の確認」) は、`startedAt` がゼロ時刻の行も `startedAt` の無い行として扱う ([gh の出力](https://github.com/cli/cli/blob/v2.103.3/api/export_pr.go#L127-L155))

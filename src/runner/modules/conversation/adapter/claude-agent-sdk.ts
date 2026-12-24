@@ -453,6 +453,7 @@ export class ClaudeAgentSdk implements AgentPort {
             type: "preset",
             preset: "claude_code",
             append: params.appendSystemPrompt,
+            ...(params.systemPromptSnapshot === false && { snapshot: false }),
           },
           settings: {
             cleanupPeriodDays: 36500,

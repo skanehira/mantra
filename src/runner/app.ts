@@ -23,6 +23,7 @@ import { createStockSender } from "./modules/stock/adapter/dependencies";
 import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapter/runner-git";
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
+import { threadGuidance } from "./modules/stock/domain/thread-guidance";
 import { registerStageTool } from "./modules/conversation/adapter/stage-tool";
 import { createWorktreeChanges } from "./modules/conversation/adapter/worktree-changes";
 import {
@@ -350,6 +351,7 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerInstructions((conversation) =>
       implementationInstructions(conversation),
     );
+    runtime.runOptions.registerInstructions(threadGuidance);
     runtime.runOptions.registerInstructions(({ agent }) => timelineInstructions(agent));
     runtime.runOptions.registerInstructions(() => historyInstructions);
     runtime.runOptions.registerInstructions((_conversation, current) =>

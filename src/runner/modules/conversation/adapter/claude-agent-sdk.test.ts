@@ -449,6 +449,46 @@ it("complete は会話から独立した記録なしの 1 番の呼び出しで�
   });
 });
 
+it("systemPromptSnapshot が false のときは、記録したシステムプロンプトを使わず要求ごとに作り直すよう SDK に渡す", () => {
+  const captured: Options[] = [];
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk({
+    query: (args) => {
+      if (args.options) captured.push(args.options);
+      return {
+        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+        mcpServerStatus: async () => [],
+        interrupt: async () => {},
+        stopTask: async () => {},
+        supportedCommands: async () => [],
+        close: () => messages.close(),
+      };
+    },
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const params: OpenParams = {
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: true,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "bypassPermissions",
+    appendSystemPrompt: "追加",
+    appTools: [],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  };
+  sdk.open({ ...params, systemPromptSnapshot: false }).close();
+  sdk.open(params).close();
+
+  expect(captured.map((options) => options.systemPrompt)).toEqual([
+    { type: "preset", preset: "claude_code", append: "追加", snapshot: false },
+    { type: "preset", preset: "claude_code", append: "追加" },
+  ]);
+});
+
 it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許可・バックグラウンド停止を通す", async () => {
   const captured: { prompt?: AsyncIterable<SDKUserMessage>; options?: Options } = {};
   const messages = new AsyncQueue<unknown>();
