@@ -105,7 +105,13 @@ export function createMergeGit(git: GitRunner): MergeGit {
       return err(failure(merged.value, "git merge-tree を実行できませんでした"));
     },
     async commitMessage(projectPath, from, to) {
-      const result = await run(projectPath, ["log", "--reverse", "--format=%B", `${from}..${to}`]);
+      const result = await run(projectPath, [
+        "log",
+        "--reverse",
+        "--no-merges",
+        "--format=%B",
+        `${from}..${to}`,
+      ]);
       if (result.exitCode !== 0)
         return err(failure(result, "マージのコミットのメッセージを作れませんでした"));
       return ok(result.stdout.trim());
@@ -125,6 +131,41 @@ export function createMergeGit(git: GitRunner): MergeGit {
       if (result.exitCode !== 0) return err(failure(result, "コミットの親を確認できませんでした"));
       const parts = result.stdout.trim().split(/\s+/);
       return ok(parts.length > 1 ? parts[1]! : null);
+    },
+    async hasOrigin(projectPath) {
+      const result = await run(projectPath, ["remote"]);
+      if (result.exitCode !== 0) return err(failure(result, "リモートを確認できませんでした"));
+      return ok(result.stdout.split(/\r?\n/).includes("origin"));
+    },
+    async pushDefaultBranch(projectPath, defaultBranch, commit) {
+      const result = await run(projectPath, [
+        "push",
+        "origin",
+        `${commit}:refs/heads/${defaultBranch}`,
+      ]);
+      if (result.exitCode !== 0)
+        return err(failure(result, "既定ブランチを origin へ push できませんでした"));
+      return ok(undefined);
+    },
+    async fetchDefaultBranch(projectPath, defaultBranch) {
+      const fetched = await run(projectPath, ["fetch", "origin", defaultBranch]);
+      if (fetched.exitCode !== 0)
+        return err(failure(fetched, "origin から既定ブランチを取得できませんでした"));
+      const tip = await run(projectPath, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/remotes/origin/${defaultBranch}^{commit}`,
+      ]);
+      if (tip.exitCode === 0) return ok(tip.stdout.trim());
+      if (tip.exitCode === 1) return ok(null);
+      return err(failure(tip, "origin の既定ブランチの先端を確認できませんでした"));
+    },
+    async isAncestor(projectPath, ancestor, descendant) {
+      const result = await run(projectPath, ["merge-base", "--is-ancestor", ancestor, descendant]);
+      if (result.exitCode === 0) return ok(true);
+      if (result.exitCode === 1) return ok(false);
+      return err(failure(result, "既定ブランチの系譜を確認できませんでした"));
     },
   };
 }

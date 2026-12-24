@@ -206,7 +206,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/conversations/:id/messages` | 指示を送る | `text`、`images`、`interrupt`、`client_id`、`origin`、`restore_draft?`、`stock_ids?`、`expected_agent_revision?` | `result` (`delivered` / `queued`)、`queued_id?`、`seq?` |
 | POST | `/conversations/:id/queue/deliver` | 残った届く前の指示をいま届ける (BR-088) | なし | `seq` |
 | POST | `/conversations/:id/stop` | AI を止める | なし | `run_state` |
-| POST | `/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge する (`features/merge-approval.md`「API」) | なし | `result` (`merged` / `conflict`)、`closedIssues?`、`failedIssues?`、`message?` |
+| POST | `/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge し、origin があれば push する (`features/merge-approval.md`「API」) | なし | `result` (`merged` / `conflict`)、`closedIssues?`、`failedIssues?`、`message?` |
 | POST | `/conversations/:id/resume` | 止まった作業を再開する | なし | `seq` |
 | POST | `/conversations/:id/messages/:clientId/retract` | 送った発言を取り消す (`features/conversation.md`「送った発言の取り消し」) | なし | `draft` |
 | POST | `/conversations/:id/messages/:clientId/retract-record` | 番号を指定して送った発言を取り消す | `seq` | `draft` |

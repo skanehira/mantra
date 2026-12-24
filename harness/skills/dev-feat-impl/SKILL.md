@@ -4,7 +4,7 @@ description: >-
   1 件の issue、または設計書と確定した要件を実装する会話のスキル。対象を受け取り、対象が無ければ実装せずに終わる。 implementer →
   review-impl → high と medium の修正 → 検証 → 証跡を会話に並べて merge_approval の工程へ知らせる
   までの実装ループを 1 本にまとめる。PR は作らず push もしない。マージは開発者が会話の「マージする」ボタンで承認し、 アプリが手元の既定ブランチに
-  squash merge する。dev-impl が作る子の会話と、dev-feat-spec の complete_design の
+  squash merge し、origin があるときは push する。dev-impl が作る子の会話と、dev-feat-spec の complete_design の
   引き渡し先の両方で使う。
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Skill
 model: opus
@@ -14,7 +14,7 @@ argument-hint: '[issue 番号]'
 
 - 種別: skill (手順書)
 
-1 件の issue、または設計書と確定した要件を実装し、検証と証跡まで終えて、マージ承認の工程へ知らせる。PR は作らず、push もしない。マージはアプリが開発者の承認で行う。
+1 件の issue、または設計書と確定した要件を実装し、検証と証跡まで終えて、マージ承認の工程へ知らせる。PR は作らず、push もしない。マージはアプリが開発者の承認で行い、origin があるときは既定ブランチを push する。
 
 **`<HARNESS_ROOT>`**: このスキルの置き場所 (起動したときに渡される、この SKILL.md があるディレクトリ) の 2 つ上のディレクトリの絶対パスに置き換えて読む。subagent (dev-impl-implementer・review-impl) を起動するときは、依頼の本文の先頭に `HARNESS_ROOT=<その絶対パス>` の 1 行を入れる。
 
@@ -46,7 +46,7 @@ argument-hint: '[issue 番号]'
    2. 並列度を下げて全体を 1 回実行する
    3. 変更前のコミットで同じ条件で実行する (`git -C <作業ディレクトリ> worktree add --detach <一時パス> <実装を始めた時点のコミット>` で別の worktree を作り、終わったら消す)
    1 か 2 で通ったときと、3 でも同じく落ちたときは差分と無関係と判断し、試したコマンドと結果・根拠を最終報告に書いて先へ進む。
-3. 既定ブランチの最新を取り込む必要があれば、`git fetch origin` の後に `git rebase origin/<既定ブランチ>` を行う。衝突を解いたら Step 2 の確認レビューと Step 3 の検証をやり直す。push はしない。
+3. 既定ブランチの最新を取り込む必要があれば、`git merge <既定ブランチ>` を行う。衝突を解いたら Step 2 の確認レビューと Step 3 の検証をやり直す。push はしない。
 
 ## Step 4: 証跡を会話に並べる
 
@@ -63,7 +63,7 @@ argument-hint: '[issue 番号]'
 ## Step 6: マージ承認のあとの対応
 
 - 開発者が会話に指摘を書くと、工程は `implement` に戻り、承認の記録が消える。指摘に沿って Step 1〜5 をやり直す。
-- マージでコンフリクトすると、工程が `implement` に戻り、会話に `merge_conflict` の発言が届く。既定ブランチの変更を取り込み (`git rebase` か `git merge`)、衝突を解いて、検証をやり直し、画面や応答が変わるなら証跡も取り直して、もう一度 `merge_approval` を知らせる。
+- マージでコンフリクトすると、工程が `implement` に戻り、会話に `merge_conflict` の発言が届く。既定ブランチの変更を取り込み (`git merge <既定ブランチ>`)、衝突を解いて、検証をやり直し、画面や応答が変わるなら証跡も取り直して、もう一度 `merge_approval` を知らせる。
 - マージが済むとアプリが工程を `done` にし、対象の issue があれば issue を close する。AI が `done` を知らせる必要はない。
 
 ## テスト

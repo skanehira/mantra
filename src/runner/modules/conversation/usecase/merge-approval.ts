@@ -160,6 +160,36 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           branchWorktree = ok(created.value);
         }
         const branchPath = branchWorktree.value!.path;
+        const recordConflict = async (
+          resetTo: string | null,
+        ): Promise<Result<MergeApprovalResult, OperationError>> => {
+          if (resetTo !== null) {
+            const reset = await git.resetHard(branchPath, resetTo);
+            if (reset.isErr()) return err(internalError(reset.error));
+          }
+          const at = deps.now();
+          store.transaction(() => store.markConflict({ conversationId: id, at }));
+          runtime.partsChanged(id, ["stage"]);
+          const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
+          const sent = await runtime.sendApplicationMessage(id, {
+            text: message,
+            origin: "merge_conflict",
+          });
+          if (sent.isErr())
+            deps.log(id, "コンフリクトの知らせを会話に送れませんでした。", sent.error.message);
+          return ok({
+            result: "conflict",
+            message: `既定ブランチ ${defaultBranch} とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。`,
+          });
+        };
+        const failPush = async (
+          restoreTo: string,
+          reason: string,
+        ): Promise<Result<MergeApprovalResult, OperationError>> => {
+          const reset = await git.resetHard(branchPath, restoreTo);
+          store.clearMergeCommit(id);
+          return err(internalError(reset.isErr() ? `${reason} (${reset.error})` : reason));
+        };
         const branchChanges = await git.uncommittedChanges(branchPath);
         if (branchChanges.isErr()) return err(internalError(branchChanges.error));
         if (branchChanges.value.length > 0)
@@ -203,22 +233,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         } else {
           const merged = await git.mergeTree(projectPath, tipBefore, approval.commit);
           if (merged.isErr()) return err(internalError(merged.error));
-          if (merged.value.conflict) {
-            const at = deps.now();
-            store.transaction(() => store.markConflict({ conversationId: id, at }));
-            runtime.partsChanged(id, ["stage"]);
-            const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
-            const sent = await runtime.sendApplicationMessage(id, {
-              text: message,
-              origin: "merge_conflict",
-            });
-            if (sent.isErr())
-              deps.log(id, "コンフリクトの知らせを会話に送れませんでした。", sent.error.message);
-            return ok({
-              result: "conflict",
-              message: `既定ブランチ ${defaultBranch} とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。`,
-            });
-          }
+          if (merged.value.conflict) return recordConflict(null);
           if (merged.value.tree === null)
             return err(internalError("マージの結果の木を確認できませんでした。"));
           const log = await git.commitMessage(projectPath, tipBefore, approval.commit);
@@ -260,6 +275,84 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           }
         }
 
+        let pushedToOrigin = false;
+        const origin = await git.hasOrigin(projectPath);
+        if (origin.isErr()) return failPush(baseTip, origin.error);
+        if (origin.value) {
+          let currentMergeCommit = mergeCommit;
+          let currentBaseTip = baseTip;
+          let pushError = "";
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const push = await git.pushDefaultBranch(
+              projectPath,
+              defaultBranch,
+              currentMergeCommit,
+            );
+            if (push.isOk()) break;
+            pushError = push.error;
+            const fetched = await git.fetchDefaultBranch(projectPath, defaultBranch);
+            if (fetched.isErr())
+              return failPush(
+                currentBaseTip,
+                `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
+              );
+            const originTip = fetched.value;
+            if (originTip === currentMergeCommit) break;
+            if (originTip === null || originTip === currentBaseTip)
+              return failPush(
+                currentBaseTip,
+                `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
+              );
+            const ancestor = await git.isAncestor(projectPath, currentBaseTip, originTip);
+            if (ancestor.isErr()) return failPush(currentBaseTip, ancestor.error);
+            if (!ancestor.value) {
+              const reverse = await git.isAncestor(projectPath, originTip, currentBaseTip);
+              if (reverse.isErr()) return failPush(currentBaseTip, reverse.error);
+              if (!reverse.value)
+                return failPush(
+                  currentBaseTip,
+                  `既定ブランチ ${defaultBranch} が origin と分かれているので push できませんでした。手元で状態を確認してください。`,
+                );
+              return failPush(
+                currentBaseTip,
+                `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
+              );
+            }
+            if (attempt === 2)
+              return failPush(
+                currentBaseTip,
+                `既定ブランチ ${defaultBranch} を origin へ push できませんでした。${pushError}`,
+              );
+            const merged = await git.mergeTree(projectPath, originTip, approval.commit);
+            if (merged.isErr()) return failPush(currentBaseTip, merged.error);
+            if (merged.value.conflict) return recordConflict(originTip);
+            if (merged.value.tree === null)
+              return failPush(currentBaseTip, "マージの結果の木を確認できませんでした。");
+            const log = await git.commitMessage(projectPath, originTip, approval.commit);
+            if (log.isErr()) return failPush(currentBaseTip, log.error);
+            const message =
+              log.value.trim() !== "" ? log.value : conversation.title || "(題名なし)";
+            const created = await git.commitTree(
+              projectPath,
+              merged.value.tree,
+              originTip,
+              message,
+            );
+            if (created.isErr()) return failPush(currentBaseTip, created.error);
+            currentMergeCommit = created.value;
+            const reset = await git.resetHard(branchPath, currentMergeCommit);
+            if (reset.isErr()) {
+              await git.resetHard(branchPath, originTip);
+              store.clearMergeCommit(id);
+              return err(internalError(reset.error));
+            }
+            store.setMergeCommit(id, currentMergeCommit);
+            currentBaseTip = originTip;
+          }
+          mergeCommit = currentMergeCommit;
+          pushedToOrigin = true;
+        }
+
         const at = deps.now();
         try {
           store.transaction(() => {
@@ -276,8 +369,10 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           });
         } catch (error) {
           if (error instanceof RecheckFailed) {
-            await git.resetHard(branchPath, baseTip);
-            store.clearMergeCommit(id);
+            if (!pushedToOrigin) {
+              await git.resetHard(branchPath, baseTip);
+              store.clearMergeCommit(id);
+            }
             return err(error.error);
           }
           throw error;

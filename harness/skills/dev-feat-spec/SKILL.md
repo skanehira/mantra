@@ -37,7 +37,7 @@ argument-hint: <要望の文>
    あわせて `overview-check.sh`・`placement-check.sh`・`state-table-check.sh`・`doc_check.py`・`yomiyasu_lint.py` を実行し、指摘を無くす。
 4. 「何を決めたか」と確認点を会話に出す。確認点は `questions.md` に当たる分岐だけを多くても 3 問に絞り、`references/templates.md` の確認点の型に従い Q1 / Q2 と番号を振って推奨の案を先頭に置く。UI/UX の確認点ごとに操作と結果を説明し、該当する画像を添える。画像は `references/sketch-capture.md` の手順で撮り、Read で開いて確かめてから、`![説明](絶対パス)` で出す。撮り直しは別のファイル名で撮る。状態機械の表を変えたときは結果の表も出す。
 5. issue を作ってよいかを、Yes / No で答えられる形で尋ねる。答えを得るまで止まる。
-6. 入れる直前に既定ブランチの最新を取り込み、別の設計と衝突しないかを確かめる。`git rebase --autostash main` (既定ブランチ名はリポジトリに合わせる) を実行し、衝突すれば解す。設計書か本文を変える必要が出たら手順 4 の止まる位置に従う。そのうえで設計書を会話のブランチに Conventional Commit (`📝 docs: [BEHAVIORAL] ...`) でコミットする。PR は作らず、push もしない。
+6. 入れる直前に既定ブランチの最新を取り込み、別の設計と衝突しないかを確かめる。`git merge --autostash main` (既定ブランチ名はリポジトリに合わせる) を実行し、衝突すれば解す。設計書か本文を変える必要が出たら手順 4 の止まる位置に従う。そのうえで設計書を会話のブランチに Conventional Commit (`📝 docs: [BEHAVIORAL] ...`) でコミットする。PR は作らず、push もしない。
 7. issue を作る。プロジェクトの指示に従い、指示が無く GitHub で管理するなら `gh issue create` で作り、`ready` を付ける。開発者が会話で設計を承認したので、`ready` の意味 (人が設計を承認した印) に合う。
 8. アプリの追加の指示に `complete_design` の指示があるときは、報告の前に設計の完了を知らせる。開発者が設計を承認し、検査が成功し、設計書がコミットされ、issue を作成したことを確かめてから、`mode=implement` で呼ぶ。引数は `approval_seq` (承認した発言の番号)、`subject`、`base_commit` (コミットした HEAD)、`documents` (設計書のパス)、`issues`、`requirements` を渡す。実装スキルはランナーが設計に使ったスキルから決めるので、`skill` と `skill_source` は渡さない。成功したら結果を読み、返ってきた実装の会話の題名と ID を報告に含める。失敗したら理由を直して呼び直す。追加の指示が無い環境では呼ばずに報告して終わる。
 9. 作った issue の番号、設計書のコミット、検査の件数、実装の会話の題名と ID を報告する。

@@ -416,7 +416,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 会話のステータスを手動で変える | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加。マージ承認から離れるときは `conversation_merge_approvals` の行の削除 (merged_at がある行は残す) (`features/conversation-stage.md`「開発者がステータスを変える」) |
 | PR の値を保存する | `conversation_pull_requests` の行の追加か更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | 完了かペンディングの会話への開発者の入力で応答に戻し、マージ承認の会話への開発者の入力で実装に戻す | `stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加、`merge_approval` のときの `conversation_merge_approvals` の行の削除 (`features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」) |
-| マージの操作で既定ブランチへ squash merge し、承認の記録と工程を書く | ランナーが承認の行と worktree の状態を確かめ、`git merge-tree` と `git commit-tree` でコミットを作り、コミットの SHA を `conversation_merge_approvals.merge_commit` に書く。既定ブランチの worktree を進めた後、トランザクションで時刻を `merged_at` に書き、`conversations` の `stage` を `done` にし、`conversation_stage_events` を足す。コンフリクトしたときは工程を `implement` に戻し、承認の行を消す (`features/merge-approval.md`) |
+| マージの操作で既定ブランチへ squash merge し、origin があれば push し、承認の記録と工程を書く | ランナーが承認の行と worktree の状態を確かめ、`git merge-tree` と `git commit-tree` でコミットを作り、コミットの SHA を `conversation_merge_approvals.merge_commit` に書く。既定ブランチの worktree を進めた後、origin があれば push し、失敗したら origin の既定ブランチを取り込んでやり直す。トランザクションで時刻を `merged_at` に書き、`conversations` の `stage` を `done` にし、`conversation_stage_events` を足す。コンフリクトしたときは工程を `implement` に戻し、承認の行を消す (`features/merge-approval.md`) |
 | 会話を開き直す | `conversations` の `closed_at` を空にすること、条件に当たるときの `stage`・`stage_changed_at`・`stage_manual` を空にすること、求め直した工程が変わったときの `conversation_stage_events` への追加、開き直しで工程を空にしたとき (その工程がマージ承認だったとき) の `conversation_merge_approvals` の行の削除 (merged_at がある行は残す) (`features/conversation-stage.md`「AI が知らせる工程」) |
 | 拾った候補を保存する | `lesson_candidates` の追加、`lesson_scans` の読んだ位置の更新、`lesson_failures` の行の削除 (`features/lessons.md`「拾う AI」) |
 | 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
@@ -510,7 +510,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | DELETE | `/api/worktrees/:id` | worktree を消す | `features/worktree-terminal.md` |
 | PUT | `/api/conversations/:id/title` | 会話の題名を変える | `features/conversation.md` |
 | PUT | `/api/conversations/:id/status` | 会話のステータスを手動で変える | `features/conversation-stage.md` |
-| POST | `/api/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge する | `features/merge-approval.md` |
+| POST | `/api/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge し、origin があれば push する | `features/merge-approval.md` |
 | PUT | `/api/conversations/:id/agent` | 会話のエージェント、接続先、モデル指定をまとめて変更する | `features/agent.md` |
 | PUT | `/api/conversations/:id/workspace` | 会話の作業場所を切り替える | `features/worktree-terminal.md` |
 | POST | `/api/terminals` | ターミナルを開く | `features/worktree-terminal.md` |
