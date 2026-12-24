@@ -11,7 +11,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 
 作るもの:
 
-- PC の共通の Vim 入力欄でコマンドを実行する。シェルの補完を使い、確認したテキストを本文に入れる。挿入後の本文は 10 万文字までで、欄ごとの制限も守る (UC-002、`features/prompt-shell.md`)
+- コマンド行でシェルコマンドを補完して実行し、`:r!` で出力を入力欄に入れる。挿入後の本文は 10 万文字までで、欄ごとの制限も守る (UC-002、`features/command-line-shell.md`)
 - 会話で承認された設計を、設計の worktree とブランチを引き継ぐ新しい会話で実装する。実装の結果を確かめ、承認で手元の既定ブランチに merge する (UC-002、`features/design-implementation.md`、`features/merge-approval.md`)
 - 会話で AI に作業を頼み、発言・ツールの実行・差分を読み、質問に答える (UC-002〜UC-006)
 - PC ではワークスペースを選び、そこに所属するプロジェクトの会話をボードで見る (UC-001、UC-014)
@@ -146,7 +146,7 @@ flowchart LR
 | Codex 用のサブエージェントの生成 (確認は `--check` を付ける) | `deno run -A harness/tools/build-codex-agents.ts` (`features/harness.md`「Codex 用のサブエージェントの定義」) |
 | マイグレーションの生成 | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
-| 入力欄のコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_PROMPT_SHELL=zsh vp run e2e e2e/prompt-shell.spec.ts` |
+| コマンド行のシェルコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` |
 | 本番の起動 | `PORT=<port> vp run prod` (`vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 
 - コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない。例外は `harness/` の下で、Deno と Python とシェルで動かす。`harness/` は `vp check` と TypeScript の検査の対象から外す
@@ -524,8 +524,9 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | DELETE | `/api/projects/:id` | プロジェクトを解除する | `features/project-settings.md` |
 | GET | `/api/usage` | 利用量 | `features/project-settings.md` |
 | GET | `/api/usage/windows` | ステータス行に出す利用枠の最後の値 | `features/status-line.md` |
-| GET | `/api/shell/commands` | コマンド行の `:!` の補完のための、PATH にある実行ファイルの名前の一覧 | `features/command-line-shell.md` |
-| GET | `/api/shell/directory` | コマンド行の `:!` の補完のための、実行先のディレクトリからの名前の一覧 | `features/command-line-shell.md` |
+| GET | `/api/shell/commands` | コマンド行の `:!` と `:r!` の補完のための、PATH にある実行ファイルの名前の一覧 | `features/command-line-shell.md` |
+| GET | `/api/shell/directory` | コマンド行の `:!` と `:r!` の補完のための、実行先のディレクトリからの名前の一覧 | `features/command-line-shell.md` |
+| POST | `/api/shell/complete` | コマンド行の `:!` と `:r!` の 2 つ目以降の語の補完のための、普段のシェル (zsh) の補完の候補 | `features/command-line-shell.md` |
 | GET | `/api/ime/dictionary` | 入力欄の日本語入力の辞書 (Mac の anthy-unicode の辞書のファイル) | `features/prompt-ime.md` |
 | GET | `/api/ime/learning` | 入力欄の日本語入力の学習 | `features/prompt-ime.md` |
 | PUT | `/api/ime/learning` | 入力欄の日本語入力の学習を保存する | `features/prompt-ime.md` |
@@ -547,14 +548,13 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | POST | `/api/backup/restore` | バックアップから復元する | `features/operations.md` |
 | GET | `/api/backup/restore/:requestId` | 依頼した復元の結果を確認する | `features/operations.md` |
 
-WebSocket の接続先は次の 4 つとする。
+WebSocket の接続先は次の 3 つとする。
 
 | パス | 概要 | 機能設計書 |
 | --- | --- | --- |
 | `/ws` | サーバーから画面への配信 (会話のイベント、一覧の変化、通知)。形は「横断規約 > 配信」 | 横断規約 |
-| `/ws/prompt-shell` | 入力欄で開く一時端末の起動と入出力 | `features/prompt-shell.md` |
 | `/ws/terminals/:id` | ターミナルの入出力 | `features/worktree-terminal.md` |
-| `/ws/command-shell` | コマンド行の `:!` で実行するコマンドの出力 | `features/command-line-shell.md` |
+| `/ws/command-shell` | コマンド行の `:!` と `:r!` で実行するコマンドの出力 | `features/command-line-shell.md` |
 
 AI に渡すアプリのツールは、API とは別に `features/conversation.md`「AI に渡すツール」に書く。工程と PR を知らせるツールは `features/conversation-stage.md` が正本である。
 
@@ -618,7 +618,7 @@ P1 の例外が 2 つある。引用に質問か指示を書いている途中�
 - `/ws` にも HTTP と同じ接続範囲とホスト名の検証を適用する。ブラウザーからの変更要求と WebSocket は、Origin があるときに接続先と一致することを確かめる。画面は、見ている対象 (一覧、会話) を購読として送り、サーバーはその対象の変化だけを配信する。死活確認の `app` の `ping` は購読によらず全接続へ送る (`features/runtime.md`「配信」)
 - 配信の 1 件は `{ "topic": "<対象>", "seq": <通し番号>, "type": "<種類>", "payload": { ... } }` とする。画面は、受け取った `seq` を覚え、つなぎ直したときに続きから受け取る
 - 配信が途切れたあいだの分は、つなぎ直したときに API で読み直す。配信だけを頼りに画面の状態を作らない
-- 指示の送信や停止には HTTP API を使う。通常のターミナルと入力欄の一時端末では、キー入力と出力を専用の WebSocket でやりとりする。コマンド行の `:!` で実行するコマンドも、専用の WebSocket で出力を受け取る
+- 指示の送信や停止には HTTP API を使う。通常のターミナルでは、キー入力と出力を専用の WebSocket でやりとりする。コマンド行の `:!` と `:r!` で実行するコマンドも、専用の WebSocket で出力を受け取る
 
 ### 既存のスキルと GitHub
 
@@ -871,15 +871,15 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - ロックファイルの PID を読んでから削除する間には、別のプロセスが同じパスを取得できる。読み直すだけではこの競合を防げない。ファイルの作成・確認・削除を OS の排他の中で行う手順は `features/operations.md`「データベースのロック」に従う
 - Node.js の ECDH で得た P-256 の秘密鍵が 32 バイトより短いときは、先頭をゼロで埋める。VAPID の鍵は 32 バイトで保存する
 - Vite+ の `vp` は、自分の Node.js と pnpm の置き場所も `XDG_DATA_HOME` などから決める。テストと E2E が一時の XDG の環境変数で `vp` を起動するときは、`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を起動元の値に固定する。固定しないと、`vp` が一時ディレクトリに Node.js と pnpm を入れ直し、起動が 10 秒ほど遅れる ([Vite+ の公式ドキュメント](https://viteplus.dev/guide/global-cli))
-- macOS の `fs.watch` は、ディレクトリの変更を FSEvents の通知で受ける ([Node.js の公式ドキュメント](https://nodejs.org/api/fs.html#availability))。負荷が高いと、通知が数秒遅れるか届かない。開発用ランナーは `src/runner/dev-watch.ts` で 200 ms ごとにファイルを走査する。入力欄の一時端末では、監視役がシェルを起動すると専用の一時ディレクトリにファイルを作る。画面サーバーは起動を待つ間だけ、15 ms ごとにそのファイルの有無を確かめる
+- macOS の `fs.watch` は、ディレクトリの変更を FSEvents の通知で受ける ([Node.js の公式ドキュメント](https://nodejs.org/api/fs.html#availability))。負荷が高いと、通知が数秒遅れるか届かない。開発用ランナーは `src/runner/dev-watch.ts` で 200 ms ごとにファイルを走査する。補完の zsh は、起動の印と依頼ごとの結果をファイルに書く。画面のサーバーは、`fs.watch` を使わず、15 ms ごとにそのファイルの有無を確かめる
 - Vite+ の `vp` は、自分の環境を用意し終えた印を `$XDG_STATE_HOME/vite-plus/self-setup/` に置く。テストが一時の `XDG_STATE_HOME` で `vp` を起動すると、印が無いので、起動のたびに環境を用意し直す (`Preparing vite-plus environment`。共有の `VP_BIN_DIR` のシムを作り直し、シェルのプロファイルへの書き込みを試みる)。`VP_DATA_DIR`・`VP_BIN_DIR`・`VP_CACHE_DIR` を固定しても (上の項目)、この印の置き場所は変わらない。用意し直しが同時に走ると、シムの作成がぶつかり `File exists (os error 17)` で失敗する。`src/runner/dev.test.ts` だけを 6 本同時に流すのを 3 回繰り返すと、`vp run dev:runner` で起動する形では 18 本中 15 本が落ち、`node src/runner/dev.mjs` を直接起動する形では 0 本だった (2026-12-04)。確かめた版は、グローバルの `vp` が v1.0.0、プロジェクトの vite-plus が v1.3.0 である。`vp test` で流すテストは、確かめる振る舞いが `vp` の起動そのものでない限り、`vp` を子のプロセスとして起動しない。`vp dev` を起動する `src/server/dev-startup.test.ts` と、E2E の `e2e/start-server.sh` には、この衝突のおそれが残る
 - `node-pty` は、導入のあとに補助の実行ファイルへ実行権限を付けないと動かない。`postinstall` で付ける
 - `node-pty` の終了操作は、擬似端末で直接起動したプロセスだけを止める。監視役が生きている間に、macOS では制御端末、Linux ではセッションでジョブの所属を確認して止める
 - Linux のファイルシステムは、削除したディレクトリの inode 番号を再利用できる。端末が動く間は作業ディレクトリのファイル記述子を開いたままにし、同じパスに作り直したディレクトリと区別する
 - 端末の作業ディレクトリに入るには、検索権限が要る。macOS では `O_SEARCH` でファイル記述子を取得する。Linux では検索権限を確かめてから `O_PATH` で取得する
-- macOS の擬似端末が行単位で入力を受け取る間は、編集キーの意味が変わったり、長い行の末尾が欠けたりする。一時端末では、改行 (CR、LF) 以外の制御文字を含む入力か、累計が 1,024 バイトに達する入力から、続く Enter も含めて保留する。`stty -a` で行単位の入力の解除 (`-icanon`) を確認したら、保留分を順に渡す。保留分が 128 KiB に達したら、確認が済むまで WebSocket の受信を一時停止する。5 秒間待っても解除されない場合や確認に失敗した場合は、保留分を渡さずに端末を閉じる
-- zsh は `RCS` を無効にすると後続の起動ファイルを読まない。一時端末では最後に読んだファイルで実行前後の通知を登録し、`PROMPT_SP` を無効にする。`LOCAL_OPTIONS` が有効だと、関数内で `PROMPT_SP` を無効にしても関数を抜けると元に戻るためである
-- xterm.js はモード設定の制御列 (CSI) で先頭から 32 個までの主パラメータを読む。一時端末も同じ範囲で代替バッファへの切り替えを判定する。途中のベルやコロン以降の副パラメータはモード番号に含めない
+- zsh は `RCS` を無効にすると後続の起動ファイルを読まない。補完の zsh は、利用者の `.zshenv` を読ませたあとにサーバーが初期化のコマンドを送って補完ウィジェットを登録するので、`.zshenv` が `RCS` を無効にしても登録できる
+- macOS の擬似端末が行単位で入力を受け取る間は、編集キーの意味が変わったり、長い行の末尾が欠けたりする。補完の zsh に補完ウィジェットを起動するキーを送るときは、`stty -a` で行単位の入力の解除 (`-icanon`) を確かめてから送る
+- xterm.js はモード設定の制御列 (CSI) で先頭から 32 個までの主パラメータを読む。コマンド行の `:!` と `:r!` の出力も同じ範囲で代替バッファへの切り替えを判定する。途中のベルやコロン以降の副パラメータはモード番号に含めない
 - xterm.js が送る制御列は端末のモードによって変わる。たとえば ↑ は通常の `ESC [ A` からアプリケーションカーソルモードの `ESC O A` に変わる。複数打の途中では、`onData` で受け取った列を保留する
 - xterm.js の装飾 (`registerDecoration`) は、代替バッファ (vim・less などの全画面のプログラムが使う画面) のあいだは作れない。ターミナルの Normal モードのカーソルは、端末の上に重ねた要素で描く (`features/buffer-ui.md`「ターミナルの Normal モード」)
 - xterm.js の印 (`registerMarker`) は、ブラウザ版では代替バッファでも作れ、画面がスクロールすると上へ動いて消える。`@xterm/headless` は代替バッファでは印を作らない。ターミナルの Normal モードは、代替バッファのあいだは印を置かない

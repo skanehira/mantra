@@ -219,6 +219,45 @@ describe("コマンド行のシェルコマンドの接続の組み込み", () =
     ]);
   });
 
+  it("補完の API に実行先の ID の組とカーソルまでの文を JSON で送り、応答を読む", async () => {
+    let seen:
+      | { url: string; method?: string; body?: unknown; signal?: AbortSignal | null }
+      | undefined;
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      seen = {
+        url,
+        method: init?.method,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+        signal: init?.signal,
+      };
+      return Response.json({
+        status: "listed",
+        candidates: [{ text: "push", directory: false }],
+        truncated: false,
+      });
+    });
+    const { port } = shellPort({ fetcher: fetcher as typeof fetch });
+    const abort = new AbortController();
+    expect(
+      await port.complete(
+        { projectId: "p", conversationId: null, worktreeId: "w" },
+        "git p",
+        abort.signal,
+      ),
+    ).toEqual({
+      status: "listed",
+      candidates: [{ text: "push", directory: false }],
+      truncated: false,
+    });
+    expect(seen).toEqual({
+      url: "/api/shell/complete",
+      method: "POST",
+      body: { projectId: "p", conversationId: null, worktreeId: "w", text: "git p" },
+      signal: abort.signal,
+    });
+  });
+
   it("API の失敗は状態コードと message を付けて伝える", async () => {
     const fetcher = vi.fn(async () =>
       Response.json(

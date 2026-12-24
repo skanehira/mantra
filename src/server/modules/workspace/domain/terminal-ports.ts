@@ -1,9 +1,5 @@
 import type { Result } from "neverthrow";
-import type {
-  OpenTerminalInput,
-  TerminalOpened,
-  PromptShellOutput,
-} from "../../../../shared/api/terminal";
+import type { OpenTerminalInput, TerminalOpened } from "../../../../shared/api/terminal";
 import type { CommandShellOutput } from "../../../../shared/api/command-shell";
 import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
 
@@ -29,18 +25,6 @@ export type RunningTerminal = {
   name: string;
 };
 
-export type PromptSession = {
-  spawned: Promise<boolean>;
-  waitForInputMode(): true | Promise<boolean>;
-  cwd: string;
-  shell: string;
-  input(data: string): void;
-  resize(cols: number, rows: number): void;
-  end(): void;
-};
-export type SendPromptOutput = (
-  frame: Extract<PromptShellOutput, { type: "output" | "exit" }>,
-) => void;
 export type CommandSession = {
   shell: string;
   cwd: string;
@@ -53,11 +37,6 @@ export type SendCommandOutput = (
   frame: Extract<CommandShellOutput, { type: "output" | "exit" | "error" }>,
 ) => void;
 export interface TerminalSessionsPort {
-  openPrompt(
-    location: TerminalLocation,
-    size: OpenTerminalInput,
-    send: SendPromptOutput,
-  ): Result<PromptSession, TerminalError>;
   openCommand(
     location: TerminalLocation,
     size: { cols: number; rows: number },

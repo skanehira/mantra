@@ -17,7 +17,8 @@ import { maxShellCommandBytes } from "../../shared/api/command-shell";
 
 const phases: CommandShellPhase[] = ["closed", "starting", "running", "result", "failure"];
 const events: { name: string; event: CommandShellEvent }[] = [
-  { name: "open", event: { type: "open", command: "git status" } },
+  { name: "open", event: { type: "open", command: "git status", read: false } },
+  { name: "openRead", event: { type: "open", command: "git status", read: true } },
   { name: "reopen", event: { type: "reopen" } },
   { name: "close", event: { type: "close" } },
   { name: "navigate", event: { type: "navigate" } },
@@ -26,6 +27,8 @@ const events: { name: string; event: CommandShellEvent }[] = [
   { name: "started", event: { type: "response", kind: "started", shell: "zsh", cwd: "/tmp" } },
   { name: "output", event: { type: "response", kind: "output", data: "x" } },
   { name: "exit", event: { type: "response", kind: "exit", code: 0, signal: null } },
+  { name: "exitFailure", event: { type: "response", kind: "exit", code: 2, signal: null } },
+  { name: "exitSignal", event: { type: "response", kind: "exit", code: 0, signal: 2 } },
   { name: "overflow", event: { type: "response", kind: "overflow" } },
   { name: "unreadable", event: { type: "response", kind: "unreadable" } },
   { name: "failure", event: { type: "failure", reason: "失敗" } },
@@ -37,10 +40,15 @@ const events: { name: string; event: CommandShellEvent }[] = [
   { name: "removed", event: { type: "removed" } },
 ];
 
-function expected(phase: CommandShellPhase, name: string): [CommandShellPhase, CommandShellEffect] {
+function expected(
+  phase: CommandShellPhase,
+  read: boolean,
+  name: string,
+): [CommandShellPhase, CommandShellEffect] {
   const active = phase === "starting" || phase === "running";
   switch (name) {
     case "open":
+    case "openRead":
       return phase === "closed" ? ["starting", "open"] : [phase, "none"];
     case "reopen":
     case "changed":
@@ -63,6 +71,13 @@ function expected(phase: CommandShellPhase, name: string): [CommandShellPhase, C
     case "output":
       return phase === "running" ? [phase, "append"] : [phase, "none"];
     case "exit":
+      return phase === "running"
+        ? read
+          ? ["closed", "read"]
+          : ["result", "finish"]
+        : [phase, "none"];
+    case "exitFailure":
+    case "exitSignal":
       return phase === "running" ? ["result", "finish"] : [phase, "none"];
     case "overflow":
     case "unreadable":
@@ -80,17 +95,18 @@ function expected(phase: CommandShellPhase, name: string): [CommandShellPhase, C
   }
 }
 
-type Model = { phase: CommandShellPhase };
-type Real = { phase: CommandShellPhase; real: CommandShellState };
+type Model = { phase: CommandShellPhase; read: boolean };
+type Real = { phase: CommandShellPhase; read: boolean; real: CommandShellState };
 function command(entry: { name: string; event: CommandShellEvent }): fc.Command<Model, Real> {
   return {
     check: () => true,
     toString: () => entry.name,
     run(model, real) {
-      const [phase, effect] = expected(model.phase, entry.name);
+      const [phase, effect] = expected(model.phase, model.read, entry.name);
       const result = transition(real.real, entry.event);
       expect({ phase: result.state.phase, effect: result.effect }).toEqual({ phase, effect });
       model.phase = phase;
+      model.read = result.state.phase === "closed" ? false : result.state.read;
       real.real = result.state;
     },
   };
@@ -100,14 +116,15 @@ test.prop([fc.commands(events.map((entry) => fc.constant(command(entry))))])(
   "コマンド行のシェルコマンドの全状態で出来事を表どおりに処理する",
   (commands) => {
     for (const phase of phases)
-      for (const entry of events)
-        fc.modelRun(
-          () => ({
-            model: { phase },
-            real: { phase, real: { ...closedCommandShell(), phase } },
-          }),
-          [command(entry), ...commands],
-        );
+      for (const read of phase === "closed" ? [false] : [false, true])
+        for (const entry of events)
+          fc.modelRun(
+            () => ({
+              model: { phase, read },
+              real: { phase, read, real: { ...closedCommandShell(), phase, read } },
+            }),
+            [command(entry), ...commands],
+          );
   },
 );
 
@@ -164,7 +181,11 @@ it.each([
 });
 
 it("起動中に押した割り込みは保留し、大きさの変更も started まで保留する", () => {
-  const opened = transition(closedCommandShell(), { type: "open", command: "vp test" });
+  const opened = transition(closedCommandShell(), {
+    type: "open",
+    command: "vp test",
+    read: false,
+  });
   const held = transition(opened.state, { type: "request" });
   const resized = transition(held.state, { type: "resize", cols: 100, rows: 30 });
   expect({
@@ -234,36 +255,40 @@ test.prop([
     start: 1,
     cursor: word.length + 1,
     index: 0,
+    text: word,
   });
   expect(shellCompletionWord(`!cmd ${word}`, word.length + 5, ":")).toEqual({
     word,
     start: 5,
     cursor: word.length + 5,
     index: 1,
+    text: `cmd ${word}`,
   });
 });
 
 test.prop([fc.string({ maxLength: 30 })])(
-  "前置きが : で入力の先頭が ! のときだけシェルコマンドとして読み、! の後ろの文字をそのまま渡す",
+  "前置きが : で入力の先頭が ! か r! のときだけシェルコマンドとして読み、後ろの文字をそのまま渡す",
   (input) => {
     const line = shellCommandLine(input);
-    if (!input.startsWith("!")) {
+    if (!input.startsWith("!") && !input.startsWith("r!")) {
       expect(line).toBeNull();
       return;
     }
-    const command = input.slice(1);
+    const read = input.startsWith("r!");
+    const command = input.slice(read ? 2 : 1);
     if (command.trim() === "")
       expect(line).toEqual({ kind: "error", message: "実行するコマンドを入れてください" });
     else if (new TextEncoder().encode(command).length > maxShellCommandBytes)
       expect(line).toEqual({ kind: "error", message: "コマンドが長すぎます。64 KiB までです" });
-    else expect(line).toEqual({ kind: "command", command });
+    else expect(line).toEqual({ kind: "command", command, read });
   },
 );
 
 test.prop([fc.string({ maxLength: 20 }).filter((value) => value.trim() !== "")])(
   "シェルコマンドは ! の後ろの文字を 1 文字も変えずに渡す",
   (command) => {
-    expect(shellCommandLine(`!${command}`)).toEqual({ kind: "command", command });
+    expect(shellCommandLine(`!${command}`)).toEqual({ kind: "command", command, read: false });
+    expect(shellCommandLine(`r!${command}`)).toEqual({ kind: "command", command, read: true });
   },
 );
 
@@ -271,14 +296,13 @@ test.prop([fc.string({ maxLength: 20 }), fc.constantFrom(":", "/", "?", undefine
   "前置きが : で入力の先頭が ! のときだけシェルコマンドの補完と実行の対象にする",
   (input, prefix) => {
     expect(isShellCommandLine(input, prefix)).toBe(
-      (prefix === undefined || prefix === ":") && input.startsWith("!"),
+      (prefix === undefined || prefix === ":") && (input.startsWith("!") || input.startsWith("r!")),
     );
   },
 );
 
-test.prop([fc.string({ maxLength: 20 }).filter((value) => !value.startsWith("!"))])(
-  "入力の先頭が ! でないときは補完の対象の語を切り出さない",
-  (input) => {
-    expect(shellCompletionWord(input, input.length, ":")).toBeNull();
-  },
-);
+test.prop([
+  fc.string({ maxLength: 20 }).filter((value) => !value.startsWith("!") && !value.startsWith("r!")),
+])("入力の先頭が ! か r! でないときは補完の対象の語を切り出さない", (input) => {
+  expect(shellCompletionWord(input, input.length, ":")).toBeNull();
+});

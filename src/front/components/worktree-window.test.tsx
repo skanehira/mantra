@@ -1,9 +1,9 @@
-import { insertOutput } from "../buffer/prompt-shell.test-support";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { SWRConfig, useSWRConfig } from "swr";
 import type { WorktreeItem } from "../../shared/api/worktree";
 import { BufferController } from "../buffer/controller";
+import { runShellRead } from "../buffer/shell-read.test-support";
 import { Layout } from "../buffer/Layout";
 import { ConversationApiError } from "../lib/conversation/api";
 import type { WorktreeRemoved } from "../lib/worktree-api";
@@ -415,7 +415,7 @@ it("プロジェクトの画面で一覧の取得の途中に worktree を作っ
 });
 
 it.each(["project", "conversation"] as const)(
-  "worktree 名は %s で選んだ作業場所の結果を挿入してから作成する",
+  "worktree 名の欄は %s で選んだ作業場所の :r! の改行を入れられないため上限の確認で断り、追記せず作成しない",
   async (source) => {
     const { controller, api, select, selection } = await mount(source);
     selection.write("p", "w");
@@ -425,17 +425,18 @@ it.each(["project", "conversation"] as const)(
       controller.open();
     });
     await screen.findByRole("textbox", { name: "worktree の名前" });
-    await insertOutput(
-      controller,
-      {
+    await runShellRead(controller, "echo fix-booking", {
+      output: "fix-booking",
+      target: {
         projectId: "p",
         conversationId: source === "conversation" ? "c" : null,
         worktreeId: source === "project" ? "w" : null,
       },
-      "fix-booking",
-    );
-    expect([controller.promptText(), api.create.mock.calls]).toEqual(["fix-booking", []]);
-    await act(() => controller.submitPrompt(controller.promptText()));
-    expect(api.create.mock.calls).toEqual([["p", "fix-booking"]]);
+    });
+    expect([controller.promptText(), controller.snapshot().notice?.message]).toEqual([
+      "",
+      "1 行 60 文字までです。出力を絞って実行してください",
+    ]);
+    expect(api.create).not.toHaveBeenCalled();
   },
 );

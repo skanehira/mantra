@@ -15,7 +15,7 @@ MANTRA_AGENT_SCRIPT="$E2E_HOME/agent.json"
 MANTRA_GH="$E2E_HOME/gh.json"
 MANTRA_INBOX_CLOSED_SHOWN="2"
 CLAUDE_CONFIG_DIR="$E2E_HOME/claude-config"
-if [[ "${MANTRA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
+if [[ "${MANTRA_E2E_SHELL:-}" == zsh ]]; then
   [[ -x /bin/zsh ]] || { echo "/bin/zsh がありません" >&2; exit 1; }
   export ZDOTDIR="$E2E_HOME"
   SHELL="$E2E_HOME/zsh"
@@ -24,16 +24,17 @@ if [[ "${MANTRA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
 export HOME="$(dirname "$0")"
 exec /bin/zsh "$@"
 ZSH
+  mkdir -p "$E2E_HOME/zsh-bin"
+  cat > "$E2E_HOME/zsh-bin/shop-zshenv-cmd" <<'ZSHBIN'
+#!/bin/sh
+echo shop
+ZSHBIN
+  chmod 700 "$E2E_HOME/zsh-bin/shop-zshenv-cmd"
+  cat > "$E2E_HOME/.zshenv" <<ZSHENV
+export PATH="$E2E_HOME/zsh-bin:\$PATH"
+ZSHENV
   cat > "$E2E_HOME/.zshrc" <<'ZSHRC'
-PS1='%# '
-autoload -Uz compinit
-compinit -D
-alias show=cat
-precmd() { printf '[%d] ' "$?"; }
-precmd_functions=(show_context)
-show_context() { printf 'shop '; }
-setopt LOCAL_OPTIONS
-unsetopt RCS
+zstyle ':completion:*:*:git:*' user-commands shopcmd:'shop command'
 ZSHRC
 else
   SHELL="$E2E_HOME/terminal-shell"

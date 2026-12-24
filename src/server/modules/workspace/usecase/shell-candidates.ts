@@ -12,8 +12,9 @@ import {
 } from "../domain/shell-candidates";
 import type { TerminalDependencies, TerminalError } from "../domain/terminal-ports";
 import { resolveTerminalLocation } from "./open-terminal";
+import type { ShellCompletionDependencies } from "./shell-completion";
 
-export type ShellCandidatesDependencies = {
+export type ShellCandidatesDependencies = ShellCompletionDependencies & {
   home: string;
   commands(): Promise<Result<ShellCommands, TerminalError>>;
   directories: Pick<DirectoryPort, "read" | "withinLimit">;

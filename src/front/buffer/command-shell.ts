@@ -14,6 +14,7 @@ export type CommandShellExit = { code: number; signal: number | null };
 export type CommandShellState = {
   phase: CommandShellPhase;
   command: string;
+  read: boolean;
   shell: string | null;
   cwd: string | null;
   output: string;
@@ -26,7 +27,7 @@ export type CommandShellState = {
 };
 
 export type CommandShellEvent =
-  | { type: "open"; command: string }
+  | { type: "open"; command: string; read: boolean }
   | { type: "reopen" }
   | { type: "close" }
   | { type: "navigate" }
@@ -55,6 +56,7 @@ export type CommandShellEffect =
   | "showTarget"
   | "append"
   | "finish"
+  | "read"
   | "fail"
   | "resize";
 
@@ -62,6 +64,7 @@ export function closedCommandShell(): CommandShellState {
   return {
     phase: "closed",
     command: "",
+    read: false,
     shell: null,
     cwd: null,
     output: "",
@@ -85,7 +88,12 @@ export function transition(
     case "open":
       if (phase !== "closed") return same();
       return {
-        state: { ...closedCommandShell(), phase: "starting", command: event.command },
+        state: {
+          ...closedCommandShell(),
+          phase: "starting",
+          command: event.command,
+          read: event.read,
+        },
         effect: "open",
       };
     case "reopen":
@@ -123,7 +131,9 @@ export function transition(
           };
         return { state: { ...state, output: state.output + event.data }, effect: "append" };
       }
-      if (event.kind === "exit")
+      if (event.kind === "exit") {
+        if (state.read && event.code === 0 && event.signal === null)
+          return { state: closedCommandShell(), effect: "read" };
         return {
           state: {
             ...state,
@@ -132,6 +142,7 @@ export function transition(
           },
           effect: "finish",
         };
+      }
       return {
         state: {
           ...state,
@@ -172,7 +183,13 @@ export function transition(
   }
 }
 
-export type ShellWord = { word: string; start: number; cursor: number; index: number };
+export type ShellWord = {
+  word: string;
+  start: number;
+  cursor: number;
+  index: number;
+  text: string;
+};
 
 export function shellCompletionWord(
   input: string,
@@ -180,9 +197,10 @@ export function shellCompletionWord(
   prefix?: string,
 ): ShellWord | null {
   if (prefix !== undefined && prefix !== ":") return null;
-  if (!input.startsWith("!")) return null;
+  const header = input.startsWith("r!") ? 2 : input.startsWith("!") ? 1 : 0;
+  if (header === 0) return null;
   const at = Math.max(0, Math.min(input.length, cursor));
-  let first = 1;
+  let first = header;
   while (first < input.length && (input[first] === " " || input[first] === "\t")) first += 1;
   if (at <= first) return null;
   const text = input.slice(first, at);
@@ -209,5 +227,6 @@ export function shellCompletionWord(
     start: first + wordStart,
     cursor: at,
     index: tokens,
+    text,
   };
 }

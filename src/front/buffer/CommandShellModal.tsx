@@ -208,6 +208,7 @@ export function CommandShellModal({
       role="dialog"
       aria-modal="true"
       aria-label="コマンドの実行結果"
+      data-state={state.phase}
       tabIndex={-1}
       className="absolute inset-x-0 top-0 bottom-7 z-20 flex items-center justify-center bg-ink/60 outline-none"
       onMouseDown={(event) => {
@@ -225,7 +226,8 @@ export function CommandShellModal({
         <header ref={headerRef} className="shrink-0 border-b border-line px-3 pt-2 pb-1.5">
           <div className="flex items-baseline gap-3">
             <span className="min-w-0 truncate font-mono text-[13px] font-bold text-ink">
-              !{state.command}
+              {state.read ? "r!" : "!"}
+              {state.command}
             </span>
             <span className={`ml-auto shrink-0 text-[13px] font-bold ${toneClass}`}>
               {status.text}

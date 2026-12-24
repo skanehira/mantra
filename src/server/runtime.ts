@@ -31,8 +31,11 @@ import {
   createTerminalDependencies,
 } from "./modules/workspace/adapter/worktree-dependencies";
 import type { WorktreeGitPort } from "./modules/workspace/domain/worktree-ports";
-import { connectPromptShell } from "./modules/workspace/adapter/prompt-shell-ws";
 import { connectCommandShell } from "./modules/workspace/adapter/command-shell-ws";
+import {
+  createShellCompletionWorker,
+  type ShellCompletionWorker,
+} from "./modules/workspace/adapter/shell-completion-worker";
 import type { TerminalDependencies } from "./modules/workspace/domain/terminal-ports";
 import { connectTerminal } from "./modules/workspace/adapter/terminal-ws";
 
@@ -60,7 +63,6 @@ function rejectUpgrade(socket: Duplex, status: 401 | 404, message: string): void
 
 export function createUpgradeHandler(options: {
   terminals: Pick<PtySessions, "find">;
-  promptShell?: TerminalDependencies;
   commandShell?: TerminalDependencies;
   hostnames?: ReadonlySet<string>;
   connectHub?: (client: WebSocket) => void;
@@ -82,9 +84,8 @@ export function createUpgradeHandler(options: {
     // Vite の HMR も同じ httpServer の upgrade を受ける。対象外のパスは別のリスナーに任せる。
     const connectHub = path === WS_PATH ? options.connectHub : undefined;
     const isTerminal = path.startsWith(TERMINAL_PREFIX);
-    const promptShell = path === "/ws/prompt-shell" ? options.promptShell : undefined;
     const commandShell = path === "/ws/command-shell" ? options.commandShell : undefined;
-    if (!connectHub && !isTerminal && !promptShell && !commandShell) {
+    if (!connectHub && !isTerminal && !commandShell) {
       if (options.closeUnhandled) socket.destroy();
       return;
     }
@@ -101,12 +102,6 @@ export function createUpgradeHandler(options: {
         origin !== new URL(`${protocol}://${request.headers.host}`).origin
       ) {
         rejectUpgrade(socket, 401, "アプリを開いた画面から接続してください。");
-        return;
-      }
-      if (promptShell) {
-        wss.handleUpgrade(request, socket, head, (client) =>
-          connectPromptShell(client, promptShell),
-        );
         return;
       }
       if (commandShell) {
@@ -137,6 +132,20 @@ const terminalSessions = createPtySessions({
 });
 export function getPtySessions(): PtySessions {
   return terminalSessions;
+}
+
+let shellCompletionWorker: ShellCompletionWorker | undefined;
+export function getShellCompletionWorker(): ShellCompletionWorker {
+  return (shellCompletionWorker ??= createShellCompletionWorker({
+    env: process.env,
+    home: homedir(),
+    log: writeRuntimeLog,
+  }));
+}
+export async function closeShellCompletion(): Promise<void> {
+  const worker = shellCompletionWorker;
+  shellCompletionWorker = undefined;
+  await worker?.close();
 }
 
 function connectWsHub(client: WebSocket, target?: WsHub): void {
@@ -178,7 +187,6 @@ export function createRuntimeUpgradeHandler({
 }: UpgradeDependencies & { closeUnhandled?: boolean } = {}): UpgradeHandler {
   return createUpgradeHandler({
     terminals: terminalSessions,
-    promptShell: createTerminalDependencies(getDatabase, terminalSessions),
     commandShell: createTerminalDependencies(getDatabase, terminalSessions),
     hostnames,
     connectHub: (client) => connectWsHub(client, getHub()),

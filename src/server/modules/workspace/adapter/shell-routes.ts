@@ -1,12 +1,14 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { Result } from "neverthrow";
+import { shellCompleteRequestSchema } from "../../../../shared/api/command-shell";
 import type { TerminalError } from "../domain/terminal-ports";
 import {
   listShellCommands,
   listShellDirectory,
   type ShellCandidatesDependencies,
 } from "../usecase/shell-candidates";
+import { completeShell } from "../usecase/shell-completion";
 
 const status = { invalid_input: 400, not_found: 404, conflict: 409, internal: 500 } as const;
 
@@ -54,6 +56,37 @@ export function createShellRoutes(deps: ShellCandidatesDependencies): Hono {
     return respond(
       c,
       await listShellDirectory({ target: target.data, path: c.req.query("path") ?? "" }, deps),
+    );
+  });
+  app.post("/shell/complete", async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { code: "invalid_input", message: "補完の要求を読み取れませんでした。" } },
+        400,
+      );
+    }
+    const parsed = shellCompleteRequestSchema.safeParse(body);
+    if (!parsed.success)
+      return c.json(
+        {
+          error: {
+            code: "invalid_input",
+            message: parsed.error.issues[0]?.message ?? "補完の要求を読み取れませんでした。",
+          },
+        },
+        400,
+      );
+    const { projectId, conversationId, worktreeId, text } = parsed.data;
+    return respond(
+      c,
+      await completeShell(
+        { target: { projectId, conversationId, worktreeId }, text },
+        deps,
+        c.req.raw.signal,
+      ),
     );
   });
   return app;

@@ -2,11 +2,13 @@ import type { BufferController } from "../../buffer/controller";
 import {
   commandShellOutputSchema,
   shellCommandsSchema,
+  shellCompleteSchema,
   shellDirectorySchema,
   type CommandShellInput,
   type CommandShellOutput,
   type CommandShellTarget,
   type ShellCommands,
+  type ShellComplete,
   type ShellDirectory,
 } from "../../../shared/api/command-shell";
 import { createConversationRequest } from "../conversation/api";
@@ -23,6 +25,7 @@ export type ShellPort = {
   resolveTarget(): Promise<ShellTarget | null>;
   commands(): Promise<ShellCommands>;
   directory(target: ShellTarget, path: string): Promise<ShellDirectory>;
+  complete(target: ShellTarget, text: string, signal?: AbortSignal): Promise<ShellComplete>;
   connect(
     input: ShellRunInput,
     handlers: { frame: (frame: CommandShellOutput) => void; close: () => void },
@@ -54,6 +57,21 @@ export function createShellWorkspace({
       return worktrees.shellTarget(parseRoute(controller.splitUrl()));
     },
     commands: async () => shellCommandsSchema.parse(await request("/shell/commands")),
+    complete: async (target, text, signal) =>
+      shellCompleteSchema.parse(
+        await request(
+          "/shell/complete",
+          "POST",
+          {
+            projectId: target.projectId,
+            conversationId: target.conversationId,
+            worktreeId: target.worktreeId,
+            text,
+          },
+          undefined,
+          signal,
+        ),
+      ),
     directory: async (target, path) => {
       const params = new URLSearchParams();
       if (target.projectId !== null) params.set("projectId", target.projectId);

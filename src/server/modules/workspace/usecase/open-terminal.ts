@@ -7,22 +7,11 @@ import type {
   TerminalLocation,
   TerminalError,
   TerminalTarget,
-  SendPromptOutput,
   SendCommandOutput,
 } from "../domain/terminal-ports";
 
 export function openTerminal(input: OpenTerminalInput, deps: TerminalDependencies) {
   return withLocation(input, deps, false, (location) => deps.sessions.open(location, input));
-}
-
-export function openPromptShell(
-  input: OpenTerminalInput,
-  deps: TerminalDependencies,
-  send: SendPromptOutput,
-) {
-  return withLocation(input, deps, true, (location) =>
-    deps.sessions.openPrompt(location, input, send),
-  );
 }
 
 export function resolveTerminalLocation(

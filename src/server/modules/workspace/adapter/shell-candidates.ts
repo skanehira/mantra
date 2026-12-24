@@ -3,11 +3,13 @@ import { readdir, stat as statFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
+import { ulid } from "ulid";
 import type { ShellCommands } from "../../../../shared/api/command-shell";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import { isExecutableFile, shellCommandNames } from "../domain/shell-candidates";
 import type { TerminalError } from "../domain/terminal-ports";
 import type { ShellCandidatesDependencies } from "../usecase/shell-candidates";
+import type { ShellCompletionWorkerPort } from "../usecase/shell-completion";
 import {
   nodeDirectories,
   nodeWait,
@@ -16,6 +18,7 @@ import {
   type DirectoryReader,
   type ReadWait,
 } from "./directory-reader";
+import { createShellCompletionWorker } from "./shell-completion-worker";
 import { createTerminalLocation } from "./terminal-location";
 
 export type ShellCandidateReader = {
@@ -68,6 +71,8 @@ export function createShellCandidatesDependencies(
     reader?: ShellCandidateReader;
     wait?: ReadWait;
     directories?: DirectoryReader;
+    completion?: ShellCompletionWorkerPort;
+    id?: () => string;
   } = {},
 ): ShellCandidatesDependencies {
   const env = options.env ?? process.env;
@@ -77,6 +82,9 @@ export function createShellCandidatesDependencies(
   const wait = options.wait ?? nodeWait;
   return {
     home,
+    env,
+    completion: options.completion ?? createShellCompletionWorker({ env, home }),
+    id: options.id ?? ulid,
     commands: () => readPathCommands(env.PATH, reader),
     directories: {
       read: (path) => readDirectoryItems(directories, path),

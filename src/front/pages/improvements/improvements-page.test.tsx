@@ -8,7 +8,7 @@ import type {
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
 import { BufferController } from "../../buffer/controller";
-import { insertOutput } from "../../buffer/prompt-shell.test-support";
+import { runShellRead } from "../../buffer/shell-read.test-support";
 import { Layout } from "../../buffer/Layout";
 import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
 import { ImprovementsPage } from "./improvements-page";
@@ -351,7 +351,7 @@ it.each([
   ["返信する", "comment", "i1", 2000],
   ["AI と直す", "failureMessage", "run1", 2000],
 ] as const)(
-  "「%s」の欄ではホームで実行し、上限を守った結果を挿入して送れる",
+  "「%s」の欄は :r! の追記後の本文が上限ちょうどなら入れ、1 文字超えるときは断って送らない",
   async (name, action, id, max) => {
     const { controller, api, openThread } = await mount({
       data: {
@@ -370,15 +370,17 @@ it.each([
     if (name !== "AI と直す") await openThread();
     fireEvent.click(screen.getByRole("button", { name }));
     const target = { projectId: null, conversationId: null, worktreeId: null };
-    const result = "あ".repeat(max);
-    await insertOutput(controller, target, result + "い");
+    await runShellRead(controller, "echo over", { output: "あ".repeat(max), target });
     expect(controller.snapshot().notice?.message).toBe(
       "本文は " + max.toLocaleString("ja-JP") + " 文字までです。出力を絞って実行してください",
     );
-    await insertOutput(controller, target, result);
+    expect(controller.promptText()).toBe("");
+    const exact = "あ".repeat(max - 1);
+    await runShellRead(controller, "echo exact", { output: exact, target });
+    expect(controller.promptText()).toBe(`\n${exact}`);
     expect(api[action]).not.toHaveBeenCalled();
     await act(() => controller.submitPrompt(controller.promptText()));
-    expect(api[action]).toHaveBeenCalledExactlyOnceWith(id, result);
+    expect(api[action]).toHaveBeenCalledExactlyOnceWith(id, `\n${exact}`);
   },
 );
 

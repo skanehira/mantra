@@ -117,8 +117,7 @@ stateDiagram-v2
 | 会話する | [ファイル](features/files.md) | 会話かプロジェクトのディレクトリのファイルを探して読む。回答のパスのファイルは会話の横に並べて読む |
 | 会話する | [会話の締めくくり](features/conversation-lifecycle.md) | 残りがあれば尋ねてから閉じ、あとから探して再開する。閉じると、使い終えた worktree とアプリが作ったブランチを条件で消し、worktree を消した会話は同じ場所に作り直す |
 | 会話する | [プロジェクトの会話を探す](features/conversation-resume.md) | 題名で絞り込み、Mantra・Claude Code・Codex CLI の会話を探して開く |
-| 会話する | [入力欄のコマンド](features/prompt-shell.md) | 入力欄でコマンドを実行し、出力を確かめ本文に入れる |
-| 会話する | [コマンド行のシェルコマンド](features/command-line-shell.md) | コマンド行でシェルコマンドを補完・実行し、結果を見る |
+| 会話する | [コマンド行のシェルコマンド](features/command-line-shell.md) | コマンド行でシェルコマンドを補完・実行して結果を見る。出力を入力欄に入れるときも使う |
 | 会話する | [入力欄の日本語入力](features/prompt-ime.md) | OS の IME を切り替えず、入力欄でローマ字から日本語に変換する |
 | worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する。通常のターミナルには左のツリーから戻れる |
 | 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録し、全体とプロジェクトごとに AI の動かし方を設定する。プロバイダーとモデル別のトークン数を比べる |

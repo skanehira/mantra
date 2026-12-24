@@ -1,4 +1,3 @@
-import { browserPromptShell } from "../buffer/prompt-shell-client";
 import { ulid } from "ulid";
 import type { WorkspaceDisplay, WorkspaceStore } from "./workspaces/store";
 import { BufferController } from "../buffer/controller";
@@ -129,7 +128,6 @@ export function createBrowserController(
     else browser.history.replaceState(state, "", url);
   };
   const controller = new BufferController({
-    promptShell: browserPromptShell(browser),
     positions,
     rightViews,
     url: initialUrl,

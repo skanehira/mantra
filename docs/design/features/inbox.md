@@ -817,7 +817,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `urgent` の各項目の `lastActivityAt` は、同じカードの最後の更新時刻 (Unix 時刻、ミリ秒) である。ボードを開いていないときもツリーの取得だけで経過を出せる
 - `urgent` の `title` はカードと同じ表記で返す。左のツリーでは、`conversations` の題名と同じく吹き出しに続けて出す
 - `conversations` は、行のセクション (判断待ち・指示待ち・作業中のどれか) に入る閉じていない `chat` の会話を、始めた順に全件返す。`urgent` にあるものも含める。完了や設計完了、手動で設定したステータスでセクションの無い会話と、閉じた会話は含めない
-- `terminals` は、そのプロジェクトで動いている通常のターミナルを、開いた順に返す。終了したものと入力欄の一時端末は含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
+- `terminals` は、そのプロジェクトで動いている通常のターミナルを、開いた順に返す。終了したものは含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - `homeTerminals` は、ホームのディレクトリで動いている通常のターミナルを、開いた順に返す。`name` は `~` である (`features/worktree-terminal.md`「開く場所」)
 - 要対応とプロジェクトの両方にある対象は、それぞれの見出しを展開したときに出す。`Space n` の候補は `projects` の名前を使う (`features/conversation.md`「会話を始めるモーダル」)
 - `sign` と `unread` の決め方は「GET /api/inbox」のカードと同じにする

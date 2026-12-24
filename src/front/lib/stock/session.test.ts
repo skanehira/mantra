@@ -450,21 +450,6 @@ it("画像の読み込みを待って保存する間に別の引用を開いて�
   ]);
 });
 
-it("一時端末の操作中に別の引用を開こうとしても、元の引用と画像の送り先を変えない", async () => {
-  const { controller, stock, first } = pendingImage();
-  const shell = { focus: vi.fn(), discard: vi.fn() };
-  const unregister = controller.registerPromptShell(shell);
-  stock.compose("instruction", "会話", { ...quote, text: "second" });
-  first.resolve({ image: { id: "img-1" } });
-  await first.promise;
-  expect(shell.focus).toHaveBeenCalledOnce();
-  expect([stock.snapshot().draft?.quote, controller.snapshot().prompt?.pastedImages]).toEqual([
-    quote,
-    [{ id: "img-1", url: "/api/conversations/c/images/img-1" }],
-  ]);
-  unregister();
-});
-
 it("画像だけの書きかけを開き直して連続で決定しても、読み込みを待って新しい引用と種別で一度だけ保存する", async () => {
   const { controller, port, stock, first } = pendingImage();
   controller.closePrompt("");

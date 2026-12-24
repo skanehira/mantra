@@ -1722,12 +1722,14 @@ const cmdStatusCands = (c) => {
   const hit = STATUS_CANDS.filter((x) => x.text.toLowerCase().includes(q));
   return [...hit.filter((x) => x.text.toLowerCase().startsWith(q)), ...hit.filter((x) => !x.text.toLowerCase().startsWith(q))];
 };
-/* コマンド行の :! の候補の見本。コマンド名と、実行先 (src/) のファイルの 2 通りを表す */
+/* コマンド行の :! の候補の見本。コマンド名、git のサブコマンド、実行先 (src/) のファイルの 3 通りを表す */
 const SHELL_COMMANDS = ["git", "gitui", "grep", "rg", "vp", "node"];
+const SHELL_GIT_COMMANDS = ["pull", "push", "pack-refs", "prune", "rebase", "reset", "restore", "revert", "rm", "status", "switch", "stash"];
 const SHELL_FILES = [{ name: "booking.ts", directory: false }, { name: "order", directory: true }, { name: "stock", directory: true }];
 const cmdShellCands = (c) => {
-  if (!c.startsWith("!")) return [];
-  const rest = c.slice(1).replace(/^[ \t]+/, "");
+  const body = c.startsWith("r!") ? c.slice(2) : c.startsWith("!") ? c.slice(1) : null;
+  if (body === null) return [];
+  const rest = body.replace(/^[ \t]+/, "");
   if (!rest) return [];
   const m = /^([^\s]*)\s(.*)$/.exec(rest);
   if (!m) {
@@ -1736,6 +1738,10 @@ const cmdShellCands = (c) => {
     return SHELL_COMMANDS.filter((n) => n.toLowerCase().startsWith(q)).map((n) => ({ text: n, main: n, desc: "", cont: false }));
   }
   const word = m[2].split(/\s/).at(-1) ?? "";
+  if (m[1] === "git") {
+    const q = word.toLowerCase();
+    return SHELL_GIT_COMMANDS.filter((n) => n.toLowerCase().startsWith(q)).map((n) => ({ text: n, main: n, desc: "", cont: false }));
+  }
   if (word.startsWith("-") || word.includes("=") || /["'`$]/.test(word)) return [];
   const cut = word.lastIndexOf("/") + 1;
   const dir = word.slice(0, cut), prefix = word.slice(cut).toLowerCase();
@@ -1948,7 +1954,6 @@ const HELP = [
   hk("Tab", "候補を入れる", "入力欄 (開いた機能が候補の出し方を渡したとき)", "prompt.completion.accept"),
   hk("Ctrl+n", "次の候補", "補完", "prompt.completion.next"),
   hk("Ctrl+p", "前の候補", "補完", "prompt.completion.prev"),
-  hk("!", "コマンドを実行して結果を確認する", "入力欄 (日本語入力がオフの Insert の空行)"),
   hk("Ctrl+j", "日本語入力を切り替える", "日本語入力", "prompt.ime.toggle"),
   hk("Space", "変換する", "日本語入力", "prompt.ime.convert"),
   hk("Enter", "確定する", "日本語入力", "prompt.ime.commit"),
@@ -5640,25 +5645,26 @@ function PC() {
       {(confirm || mode === "COMMAND" || msg) && <div data-sketch-change="0:メッセージ行" className={`${mode === "COMMAND" ? "min-h-10 py-2 px-3 text-[15px] leading-6" : "h-7 px-3 text-[13px]"} shrink-0 border-t border-line bg-ground flex items-center gap-3 whitespace-nowrap`}>
         {confirm ? <span className="flex-1 min-w-0 truncate font-bold" role="alertdialog" aria-label="確認">{confirm.t}<span className="font-mono font-normal ml-3">(y / n)</span></span>
           : mode === "COMMAND" ? (() => {
-              const shellMode = cmd.startsWith("!");
+              const shellMode = cmd.startsWith("!") || cmd.startsWith("r!");
+              const shellPrefix = cmd.startsWith("r!") ? "r!" : "!";
               const cands = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
               const sel = Math.min(cmdSel, Math.max(0, cands.length - 1));
               const replaceShellWord = (c, insert, cont) => {
-                const rest = c.slice(1).replace(/^[ \t]+/, "");
+                const rest = c.slice(shellPrefix.length).replace(/^[ \t]+/, "");
                 const m = /^([^\s]*)\s(.*)$/.exec(rest);
-                if (!m) return "!" + insert + (cont ? "" : " ");
+                if (!m) return shellPrefix + insert + (cont ? "" : " ");
                 const parts = m[2].split(/\s/);
                 const before = parts.slice(0, -1).join(" ");
-                return "!" + m[1] + " " + (before ? before + " " : "") + insert + (cont ? "" : " ");
+                return shellPrefix + m[1] + " " + (before ? before + " " : "") + insert + (cont ? "" : " ");
               };
               const pick = (i) => { const c = cands[i]; if (!c) return; if (shellMode) { setCmd(replaceShellWord(cmd, c.text, c.cont)); setCmdSel(0); setCmdClosed(!c.cont); } else { setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); } };
               const runShell = () => {
-                const text = cmd.slice(1).trim();
+                const text = cmd.slice(shellPrefix.length).trim();
                 if (!text) { showMessage("実行するコマンドを入れてください", "error"); return; }
                 setShellResult({ command: text, shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean", error: "" });
                 setMode("NORMAL");
               };
-              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span className="flex min-w-0 flex-1 items-center focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent"><span aria-hidden="true">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 min-w-0 bg-transparent border-0"
+              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span className="flex min-w-0 flex-1 items-center"><span aria-hidden="true">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 min-w-0 bg-transparent border-0"
                   onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
                     if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
                     if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setCmdSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
@@ -6579,8 +6585,7 @@ function Phone() {
  * 文書のページ
  * ------------------------------------------------------------------ */
 const SCREENS = [
-  ["PC", "入力欄のコマンド", "空行で ! を打つ見本は #screen=pc-shell-draft。補完中は pc-shell-complete、範囲選択は pc-shell-select、結果は pc-shell-review、長い結果は pc-shell-long。", "US-098, UC-002"],
-  ["PC", "コマンド行のシェルコマンド", "コマンド行の見た目は pc-conv--status-complete。:! のコマンド名の候補は pc-conv--cmdline-shell-command、ファイルの候補は pc-conv--cmdline-shell-path、結果は pc-conv--cmdline-shell-result、実行中は pc-conv--cmdline-shell-result-running、失敗は pc-conv--cmdline-shell-result-error。", "US-101, UC-002"],
+  ["PC", "コマンド行のシェルコマンド", "コマンド行の見た目は pc-conv--status-complete。:! のコマンド名の候補は pc-conv--cmdline-shell-command、git のサブコマンドの候補は pc-conv--cmdline-shell-arg、:r! の候補は pc-conv--cmdline-shell-read、ファイルの候補は pc-conv--cmdline-shell-path、結果は pc-conv--cmdline-shell-result、実行中は pc-conv--cmdline-shell-result-running、失敗は pc-conv--cmdline-shell-result-error。", "US-101, UC-002"],
   ["PC", "ワークスペース", "表示先の切り替えと作成、登録済みのプロジェクトの移動、ワークスペースの削除", "US-001, 002"],
   ["PC", "一覧", "選択中のワークスペースの会話をカードにし、要対応・応答・設計・実装・マージ承認・PR・ペンディング・完了の 8 つのカラムに工程で並べたボード。左のツリーに要対応とプロジェクトごとの件数", "UC-001"],
   ["PC", "並び替え", "一覧のカラムをドラッグしている画面は pc-home--column-drag、左のツリーのプロジェクトをドラッグしている画面は pc-home--project-drag。", "UC-001"],
@@ -6627,7 +6632,6 @@ const SHELL = [
   ["読み込み中", "一覧は Skeleton、操作中は Spinner。ウィンドウごとに表示する"],
 ];
 const INTERACTIONS = [
-  ["日本語入力をオフにして入力欄の空行で !", "Tab で補完、Enter で実行", "結果を見て Enter で挿入、Esc で破棄。#screen=pc-shell-draft から見本を試せる。区切りのない出力は pc-shell-manual から Ctrl+] で選ぶ。"],
   ["Ctrl+j (入力欄の Insert)", "日本語入力をオン・オフする", "カーソルの右上に「あ」「直」が 1 秒ほど出て消える。ステータス行のモードの札は INSERT のまま。「;」で ASCII モードに入ると「A」、戻すと「あ」。#screen=pc-conv--input-ime / pc-conv--input-ime-ascii / pc-conv--input-ime-off"],
   ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示する"],
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
@@ -6761,8 +6765,6 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
   once: { "pc.keyDemo": demo }, keep: { "pc.conf2": { ...CONF0, ...values } },
 });
 const SKETCH_VIEWS = {
-  ...Object.fromEntries(["draft", "ime", "open", "complete", "ready", "manual", "unmapped", "pick", "select", "review", "long", "inserted"].map(step =>
-    ["pc-shell-" + step, pc(CONV_V, null, { width: 780, once: { "pc.shellDemo": step } })])),
   "pc-home": pc({ s: "home" }),
   "pc-home--column-drag": pc({ s: "home" }, null, { once: { "pc.columnDrag": { from: "設計", to: "実装", side: "before" } } }),
   "pc-home--project-drag": pc({ s: "home", navOpen: true }, null, { keep: { "nav.hide.仕事": false, "nav.expanded.仕事": [] }, once: { "pc.projectDrag": { from: "notes-cli", to: "booking-web", side: "before" } } }),
@@ -6913,6 +6915,8 @@ const SKETCH_VIEWS = {
   "pc-conv--status-filter": pc(CONV_V, null, { once: { "pc.cmd": "status de" } }),
   "pc-conv--cmdline-shell-command": pc(CONV_V, null, { once: { "pc.cmd": "!gi" } }),
   "pc-conv--cmdline-shell-path": pc(CONV_V, null, { once: { "pc.cmd": "!cat src/" } }),
+  "pc-conv--cmdline-shell-arg": pc(CONV_V, null, { once: { "pc.cmd": "!git p" } }),
+  "pc-conv--cmdline-shell-read": pc(CONV_V, null, { once: { "pc.cmd": "r!git p" } }),
   "pc-conv--cmdline-shell-result": pc(CONV_V, null, { once: { "pc.shellResult": { command: "git status", shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   src/order/confirm.ts\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")", error: "" } } }),
   "pc-conv--cmdline-shell-result-running": pc(CONV_V, null, { once: { "pc.shellResult": { command: "vp test", shell: "zsh", cwd: "~/src/shop-api", state: "running", code: null, output: " RUN  v3.2.4 /Users/dev/src/shop-api\n\n ✓ src/order/confirm.test.ts (4 tests) 12ms\n", error: "" } } }),
   "pc-conv--cmdline-shell-result-error": pc(CONV_V, null, { once: { "pc.shellResult": { command: "vp test", shell: "zsh", cwd: "", state: "error", code: null, output: "", error: "シェルを開けませんでした。設定を確かめてください" } } }),
@@ -7538,97 +7542,6 @@ function ThreadUiSample({ v }) {
   }[v];
   return <main data-sketch-screen={shownId} className={v.startsWith("phone") ? "bg-ground" : "bg-ground p-3"} style={{ height: v.startsWith("phone") ? 780 : 640 }}>{body}</main>;
 }
-/* PC 共通の入力欄で ! を打つ見本。実行と補完は見本データで表し、端末には接続しない。 */
-function PromptShellSample() {
-  const [step, setStep] = useState(wanted.slice("pc-shell-".length));
-  const [japanese, setJapanese] = useState(wanted === "pc-shell-ime");
-  const manual = step === "manual" || step === "unmapped";
-  const typing = manual || ["open", "complete", "ready"].includes(step);
-  const select = step === "select" || step === "pick";
-  const review = step === "review" || step === "long";
-  const active = typing || select || review;
-  const inserted = step === "inserted";
-  const command = "cat src/booking.ts";
-  const [cursor, setCursor] = useState(step === "select" ? 2 : 3);
-  const [anchor, setAnchor] = useState(step === "select" ? 1 : null);
-  const [message, setMessage] = useState("");
-  const selected = anchor !== null;
-  const shown = useRef(null);
-  const longResult = wanted === "pc-shell-long" && (step === "long" || inserted);
-  const lines = ["export const HOLD_MINUTES = 30;", "export const CANCEL_HOURS = 24;"];
-  const rows = ["$ " + command, ...lines, "$ "];
-  const inSelection = i => selected && i >= Math.min(anchor, cursor) && i <= Math.max(anchor, cursor);
-  const result = longResult ? Array.from({length: 28}, (_, i) => i + 1 + "  " + "src/booking/".repeat(8) + "index.ts") : selected ? rows.filter((_, i) => inSelection(i)) : lines;
-  const hints = select ? [["j k", "移動"], ["V", "行を選ぶ"], ["Enter", "結果を確認"], ["Esc", "本文に戻る"]]
-    : typing ? [["Tab", "補完"], ["Enter", "実行"], [step === "unmapped" ? "Ctrl+Shift+Enter" : "Ctrl+]", manual ? "出力を選ぶ" : "本文に戻る"]]
-    : review ? [["Enter", "本文に挿入"], ["Esc", "結果を破棄"]]
-    : [["Esc", "Normal へ"], ["Ctrl+Enter", "送る"], ["/", "スキル"], ["@", "ファイル"], ...(!inserted && !japanese ? [["!", "コマンド"]] : []), ["Ctrl+j", japanese ? "日本語入力を止める" : "日本語入力"], [navigator.platform.startsWith("Mac") ? "Cmd+V" : "Ctrl+v", "貼り付け"]];
-  const caret = <span className="inline-block h-4 align-middle border-l-2 border-accent" />;
-  const imeCaret = japanese ? <span className="relative inline-block h-4 align-middle border-l-2 border-accent"><span role="status" aria-label="入力モード" data-sketch-change="ime-mode:入力モード" className="pointer-events-none absolute bottom-full left-full mb-1 ml-1 rounded bg-done px-2 font-mono text-xs leading-4 font-bold text-ground shadow-float whitespace-nowrap select-none">あ</span></span> : caret;
-  const mode = select ? (selected ? "VISUAL LINE" : "NORMAL") : active ? "TERMINAL" : "INSERT";
-  const onKey = (e) => {
-    if (e.isComposing || e.repeat) return;
-    const cancel = e.key === "Escape" || (e.ctrlKey && e.key === "[");
-    const leave = e.ctrlKey && (step === "unmapped" ? e.shiftKey && e.key === "Enter" : e.key === "]");
-    const enter = e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
-    setMessage("");
-    if (!active && e.ctrlKey && e.key === "j") setJapanese(!japanese);
-    else if (!japanese && (step === "draft" || step === "ime") && e.key === "!") { setAnchor(null); setStep("open"); }
-    else if (typing && leave) setStep(manual ? "pick" : "draft");
-    else if (typing && !manual && e.key === "Tab") setStep(step === "complete" ? "ready" : "complete");
-    else if (step === "ready" && enter) setStep("review");
-    else if ((review || select) && cancel) setStep("draft");
-    else if (select && enter) {
-      if (selected) setStep("review");
-      else setMessage("出力を選んでください");
-    }
-    else if (select && e.key === "V") setAnchor(selected ? null : cursor);
-    else if (select && ["j", "k"].includes(e.key)) setCursor(Math.min(rows.length - 1, Math.max(0, cursor + (e.key === "j" ? 1 : -1))));
-    else if (review && enter) setStep("inserted");
-    else if (review && ["ArrowUp","ArrowDown","PageUp","PageDown"].includes(e.key)) {
-      const delta = e.key.startsWith("Page") ? shown.current.clientHeight : 24;
-      shown.current.scrollTop += e.key.endsWith("Up") ? -delta : delta;
-    }
-    else return;
-    e.preventDefault();
-  };
-  return <main data-sketch-screen={wanted} className="bg-surface pt-3 text-ink outline-none"
-    tabIndex={0} ref={el => el?.focus({preventScroll:true})} onKeyDown={onKey}>
-    <section className="mx-2 mb-2 rounded-lg border border-accent bg-raised shadow-lg text-[15px] leading-6">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs">
-        <strong className={active ? "text-doing" : ""}>{typing ? "! コマンド" : select ? "出力を選ぶ" : review ? "実行結果" : "指示"}</strong>
-        {typing ? <span className="inline-flex gap-3 font-mono"><span>{manual ? "sh" : "zsh"}</span><span>~/src/shop-api</span></span>
-          : (select || review) && <span className="font-mono">{step === "long" ? "cat paths.txt" : command}</span>}
-        <span className={"text-muted " + (active ? "ml-auto" : "")}>予約 API の壁打ち</span>
-        {inserted && <strong className="ml-auto text-done">結果を {result.length} 行挿入しました</strong>}
-      </header>
-      <div className="px-3 py-2">
-        <div>{longResult ? "この一覧を確認して。" : "この 2 つの期限がどこで使われているか調べて。"}{japanese && imeCaret}</div>
-        {!active && !inserted && !japanese && <div>{caret}</div>}
-        {active && <div ref={shown} className="mt-1 px-2 py-1 text-[14px] leading-6 border-l-2 border-doing bg-surface rounded-r-md max-h-40 overflow-y-auto whitespace-pre-wrap break-all" style={{fontFamily:'"JetBrains Mono", monospace'}}>
-          {typing && !manual && <div><span className="text-doing">% </span>{step === "open" ? "" : step === "complete" ? "cat src/booking.t" : command}<span className="inline-block w-2 bg-ink h-4 align-middle" /></div>}
-          {step === "complete" && <div>booking.test.ts  booking.ts</div>}
-          {(select || manual) && rows.map((line, i) => <div key={i} className={select && inSelection(i) ? "bg-sel" : ""}>
-            {select && !selected && i === cursor ? <><span className="bg-accent text-surface">{line[0]}</span>{line.slice(1)}</> : line}
-          </div>)}
-          {review && result.map(line => <div key={line}>{line}</div>)}
-        </div>}
-        {inserted && <div className="max-h-40 overflow-auto break-all">{result.map((line, i) => <div key={line}>{line}{i === result.length - 1 && caret}</div>)}</div>}
-      </div>
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pb-2 text-xs text-muted">
-        {hints.map(([key, action]) => <span key={key}><span className="font-mono text-ink">{key}</span> {action}</span>)}
-        {message && <span role="alert" className="text-wait">{message}</span>}
-        {review && <span className="ml-auto text-ink">挿入するまで下書きに保存しません</span>}
-      </footer>
-    </section>
-    <div className="flex h-7 items-center gap-4 overflow-hidden border-t border-line bg-ground px-2 text-xs whitespace-nowrap">
-      <span className={"rounded font-mono px-2 font-bold text-ground " + (select ? (selected ? "bg-accent" : "bg-muted") : active ? "bg-doing" : "bg-done")}>{mode}</span>
-      <strong>仕事</strong>
-      <span className="font-mono truncate">6m37s | ctx:15% | 7d:78% →12/6 16:00 | デフォルト / Opus 5.5, high, think | sid:a02857f8</span>
-    </div>
-  </main>;
-}
-
 function App() {
   const [p, setP] = useKept("page", "PC");
   useEffect(() => { syncScreen(); }, [p]);
@@ -7640,7 +7553,7 @@ function App() {
     </main>
   );
 }
-createRoot(document.getElementById("root")).render(SKETCH_VIEWS[wanted]?.once?.["pc.shellDemo"] ? <PromptShellSample /> : statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
+createRoot(document.getElementById("root")).render(statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
 </body>
 </html>

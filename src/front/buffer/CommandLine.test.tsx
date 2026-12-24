@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { registerStatusCommand } from "../lib/conversation/status-command";
-import type { ShellCompletionPort } from "./shell-completion";
+import type { ShellCompletionPort, ShellCompletionTimers } from "./shell-completion";
 import { BufferController } from "./controller";
 import { CommandLine } from "./CommandLine";
 
@@ -206,24 +206,33 @@ function shellPort(overrides: Partial<ShellCompletionPort> = {}) {
     conversationId: "c",
     worktreeId: null,
   }));
+  const complete = vi.fn<ShellCompletionPort["complete"]>(async () => ({
+    status: "unavailable",
+    reason: "not_zsh",
+  }));
   const connect = vi.fn(() => ({ send: vi.fn(), close: vi.fn() }));
   const port = {
     onLeave: () => () => {},
     resolveTarget,
     commands,
     directory,
+    complete,
     connect,
     ...overrides,
   };
-  return { port, commands, directory, resolveTarget, connect };
+  return { port, commands, directory, resolveTarget, complete, connect };
 }
 
-function shellCommandLine(overrides: Partial<ShellCompletionPort> = {}) {
+function shellCommandLine(
+  overrides: Partial<ShellCompletionPort> = {},
+  shellTimers?: ShellCompletionTimers,
+) {
   const notices: string[] = [];
   const fake = shellPort(overrides);
   const controller = new BufferController({
     url: "/conversations/c",
     shell: fake.port,
+    shellTimers,
     notify: (message) => notices.push(message),
   });
   controller.registerWindow("main", {
@@ -449,7 +458,7 @@ describe(":! の補完と実行", () => {
     expect(input).toHaveValue("!gi");
   });
 
-  it("Tab で候補を入れ、候補が読み込み中のあいだの Enter は何も実行しない", async () => {
+  it("Tab で候補を入れる", async () => {
     let resolveCommands!: (value: { names: string[]; truncated: boolean }) => void;
     const pending = new Promise<{ names: string[]; truncated: boolean }>((resolve) => {
       resolveCommands = resolve;
@@ -457,16 +466,24 @@ describe(":! の補完と実行", () => {
     const { controller, input } = shellCommandLine({ commands: vi.fn(() => pending) });
     fireEvent.change(input, { target: { value: "!gi" } });
     expect(await screen.findByText("候補を読み込んでいます…")).toBeTruthy();
-    fireEvent.keyDown(input, { key: "Enter" });
-    expect(input).toHaveValue("!gi");
-    expect(controller.snapshot().command).not.toBeNull();
-    expect(controller.snapshot().commandShell).toBeNull();
     resolveCommands({ names: ["git"], truncated: false });
     await waitFor(() => expect(candidates()).not.toBeNull());
     fireEvent.keyDown(input, { key: "Tab" });
     expect(input).toHaveValue("!git ");
     expect(candidates()).toBeNull();
     expect(controller.snapshot().command).not.toBeNull();
+  });
+
+  it("候補が読み込み中のあいだの Enter は、候補が並んでいないのでコマンドを実行する", async () => {
+    const pending = new Promise<{ names: string[]; truncated: boolean }>(() => {});
+    const { controller, input } = shellCommandLine({ commands: vi.fn(() => pending) });
+    fireEvent.change(input, { target: { value: "!gi" } });
+    expect(await screen.findByText("候補を読み込んでいます…")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(controller.snapshot().command).toBeNull();
+    expect(controller.snapshot().commandShell).toEqual(
+      expect.objectContaining({ phase: "starting", command: "gi" }),
+    );
   });
 
   it("引数の候補にディレクトリとファイルを並べ、ディレクトリを入れるとその中を並べ直し、ファイルを入れると閉じる", async () => {
@@ -564,6 +581,49 @@ describe(":! の補完と実行", () => {
     );
   });
 
+  it("コマンド名の取得に失敗したあとは Backspace で編集すると候補を読み直す", async () => {
+    const commands = vi
+      .fn<ShellCompletionPort["commands"]>()
+      .mockRejectedValueOnce(new Error("サーバーにつながりません"))
+      .mockResolvedValue({ names: ["git"], truncated: false });
+    const { input } = shellCommandLine({ commands });
+    fireEvent.change(input, { target: { value: "!gi" } });
+    expect(
+      await screen.findByText("候補を読み込めませんでした: サーバーにつながりません"),
+    ).toBeTruthy();
+    setCursor(input, 3);
+    fireEvent.keyDown(input, { key: "Backspace" });
+    await waitFor(() => expect(candidates()).not.toBeNull());
+    expect(
+      within(candidates()!)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["git"]);
+    expect(commands).toHaveBeenCalledTimes(2);
+  });
+
+  it("コマンド名の取得に失敗したあとは履歴で呼び戻すと候補を読み直す", async () => {
+    const commands = vi
+      .fn<ShellCompletionPort["commands"]>()
+      .mockRejectedValueOnce(new Error("サーバーにつながりません"))
+      .mockResolvedValue({ names: ["git"], truncated: false });
+    const { controller, input } = shellCommandLine({ commands });
+    controller.positions.addCommand("!g");
+    fireEvent.change(input, { target: { value: "!gi" } });
+    expect(
+      await screen.findByText("候補を読み込めませんでした: サーバーにつながりません"),
+    ).toBeTruthy();
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input).toHaveValue("!g");
+    await waitFor(() => expect(candidates()).not.toBeNull());
+    expect(
+      within(candidates()!)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["git"]);
+    expect(commands).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     {
       name: "読み込み中",
@@ -588,6 +648,7 @@ describe(":! の補完と実行", () => {
     expect(await screen.findByText(shown)).toBeTruthy();
     expect(candidates()).toBeNull();
     fireEvent.keyDown(input, { key: "ArrowUp" });
+    await flush();
     expect(input).toHaveValue("!echo hi");
   });
 
@@ -623,12 +684,12 @@ describe(":! の補完と実行", () => {
     expect(controller.snapshot().commandShell?.command).toBe("echo hi");
   });
 
-  it.each(["!cat -x", "!cat a=b", '!cat "a', "!cat $HOME"])(
+  it.each(["!cat -x", "!cat a=b", '!cat "a', "!cat $HOME", "!-v", "r!-v"])(
     "語が候補の対象にならないときはウィンドウを出さない %s",
     async (value) => {
       const { input } = shellCommandLine();
       fireEvent.change(input, { target: { value } });
-      await Promise.resolve();
+      await flush();
       expect(candidates()).toBeNull();
     },
   );
@@ -641,4 +702,156 @@ describe(":! の補完と実行", () => {
     fireEvent.keyDown(input, { key: "w", ctrlKey: true });
     expect(input).toHaveValue("!cat ");
   });
+
+  it("2 つ目以降の語は zsh の補完の候補を zsh が返した順に並べ、Tab で入れる", async () => {
+    const timers = manualTimers();
+    const complete = vi.fn<ShellCompletionPort["complete"]>(async () => ({
+      status: "listed",
+      candidates: [
+        { text: "pull", directory: false },
+        { text: "push", directory: false },
+      ],
+      truncated: false,
+    }));
+    const { input } = shellCommandLine({ complete }, timers.timers);
+    fireEvent.change(input, { target: { value: "!git p" } });
+    await flush();
+    await act(async () => {
+      timers.fire();
+      await settle();
+    });
+    expect(complete).toHaveBeenCalledWith(
+      { projectId: "p", conversationId: "c", worktreeId: null },
+      "git p",
+      expect.anything(),
+    );
+    expect(
+      within(candidates()!)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["pull", "push"]);
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input).toHaveValue("!git pull ");
+  });
+
+  it("候補が 1 件だけで打った語と完全に一致しディレクトリでないときはウィンドウを出さず、Tab は末尾に空白を置き Enter 1 回で実行する", async () => {
+    const timers = manualTimers();
+    const complete = vi.fn<ShellCompletionPort["complete"]>(async () => ({
+      status: "listed",
+      candidates: [{ text: "push", directory: false }],
+      truncated: false,
+    }));
+    const { controller, input } = shellCommandLine({ complete }, timers.timers);
+    fireEvent.change(input, { target: { value: "!git push" } });
+    await flush();
+    await act(async () => {
+      timers.fire();
+      await settle();
+    });
+    expect(candidates()).toBeNull();
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input).toHaveValue("!git push ");
+    expect(controller.snapshot().command).not.toBeNull();
+    expect(controller.snapshot().commandShell).toBeNull();
+
+    fireEvent.change(input, { target: { value: "!git push" } });
+    await flush();
+    await act(async () => {
+      timers.fire();
+      await settle();
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(controller.snapshot().command).toBeNull();
+    expect(controller.snapshot().commandShell).toEqual(
+      expect.objectContaining({ phase: "starting", command: "git push" }),
+    );
+  });
+
+  it(":r! の 2 つ目以降の語も zsh の補完の候補を並べ、Enter は候補を入れるだけで実行しない", async () => {
+    const timers = manualTimers();
+    const complete = vi.fn<ShellCompletionPort["complete"]>(async () => ({
+      status: "listed",
+      candidates: [{ text: "push", directory: false }],
+      truncated: false,
+    }));
+    const { controller, input } = shellCommandLine({ complete }, timers.timers);
+    fireEvent.change(input, { target: { value: "r!git p" } });
+    await flush();
+    await act(async () => {
+      timers.fire();
+      await settle();
+    });
+    expect(complete).toHaveBeenCalledWith(expect.anything(), "git p", expect.anything());
+    expect(
+      within(candidates()!)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["push"]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("r!git push ");
+    expect(controller.snapshot().command).not.toBeNull();
+    expect(controller.snapshot().commandShell).toBeNull();
+  });
+
+  it("zsh の補完の候補が 0 件のときはウィンドウを出さない", async () => {
+    const timers = manualTimers();
+    const complete = vi.fn<ShellCompletionPort["complete"]>(async () => ({
+      status: "listed",
+      candidates: [],
+      truncated: false,
+    }));
+    const { input } = shellCommandLine({ complete }, timers.timers);
+    fireEvent.change(input, { target: { value: "!git zzz" } });
+    await flush();
+    await act(async () => {
+      timers.fire();
+      await settle();
+    });
+    expect(complete).toHaveBeenCalled();
+    expect(candidates()).toBeNull();
+  });
+
+  it(":r! を入力欄のない画面で実行するとコマンドを実行せず追記できる入力欄ではないと知らせる", async () => {
+    const { controller, input, notices, connect } = shellCommandLine();
+    fireEvent.change(input, { target: { value: "r!echo hi" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(notices).toEqual(["追記できる入力欄ではありません"]));
+    expect(controller.snapshot().commandShell).toBeNull();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it(":r! で実行した入力もコマンド行の履歴に残る", async () => {
+    const { controller, input } = shellCommandLine();
+    fireEvent.change(input, { target: { value: "r!echo hi" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(controller.positions.commands()).toEqual(["r!echo hi"]));
+  });
 });
+
+function manualTimers() {
+  const queue: { run: () => void; cancelled: boolean }[] = [];
+  return {
+    timers: {
+      after(_ms: number, run: () => void) {
+        const entry = { run, cancelled: false };
+        queue.push(entry);
+        return () => {
+          entry.cancelled = true;
+        };
+      },
+    },
+    fire() {
+      for (const entry of queue.splice(0)) if (!entry.cancelled) entry.run();
+    },
+  };
+}
+
+async function settle() {
+  for (let index = 0; index < 8; index += 1) await Promise.resolve();
+}
+
+async function flush() {
+  await act(async () => {
+    await settle();
+  });
+}

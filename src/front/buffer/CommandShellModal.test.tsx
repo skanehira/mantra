@@ -34,6 +34,7 @@ function fakeShell(
       truncated: false,
       status: "listed",
     })),
+    complete: vi.fn(async () => ({ status: "unavailable" as const, reason: "not_zsh" as const })),
     connect,
   };
   return {
@@ -162,6 +163,46 @@ describe("コマンドの実行結果の画面", () => {
     expect(shell.close).toHaveBeenCalled();
     fireEvent.keyDown(dialog(), { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "コマンドの実行結果" })).toBeNull();
+  });
+
+  it(":r! の失敗の画面の見出しに r!<コマンド> を出す", async () => {
+    cleanup();
+    const shell = fakeShell();
+    const controller = new BufferController({
+      url: "/conversations/c",
+      shell: shell.port,
+      notify: () => {},
+    });
+    controller.registerWindow("main", {
+      view: "conversation",
+      name: "会話",
+      posKey: "c",
+      url: "/conversations/c",
+      lines: () => [],
+      position: () => ({ line: 0, column: 0, topLine: 0 }),
+      place: () => {},
+      focus: () => {},
+      scrollCursor: () => {},
+    });
+    controller.openPrompt({
+      label: "指示",
+      target: "会話",
+      verb: "送る",
+      shell: {},
+      submit: vi.fn(),
+      close: vi.fn(),
+    });
+    render(<Layout controller={controller} main={<div />} />);
+    await act(async () => {
+      controller.openCommand();
+      await controller.command("r!git status");
+    });
+    await waitFor(() => expect(shell.connect).toHaveBeenCalled());
+    shell.frame({ type: "error", code: "conflict", message: "実行先が消えました" });
+    const view = within(dialog());
+    expect(view.getByText("r!git status")).toBeTruthy();
+    expect(view.getByText("実行先が消えました")).toBeTruthy();
+    expect(headerStatus()).toBe("失敗");
   });
 
   it("実行先の場所が見つからないときは接続せず、失敗の画面に理由を出す", async () => {

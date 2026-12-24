@@ -191,7 +191,6 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
       "upgrade",
       createUpgradeHandler({
         terminals: f.sessions,
-        promptShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
         commandShell: createTerminalDependencies(() => f.database, f.sessions, f.root),
       }),
     );

@@ -1,4 +1,3 @@
-import { fakePromptShell, insertOutput } from "../../buffer/prompt-shell.test-support";
 import { findConflicts } from "../../buffer/keymap/conflicts";
 import { helpLines } from "../../buffer/help-lines";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -9,6 +8,7 @@ import type { ServerMessage } from "../../../shared/ws";
 import { Buffer } from "../../buffer/Buffer";
 import { Frame } from "../../buffer/Frame";
 import { Layout } from "../../buffer/Layout";
+import { runShellRead } from "../../buffer/shell-read.test-support";
 import { BufferController } from "../../buffer/controller";
 import type { LineInfo } from "../../buffer/line";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
@@ -3584,12 +3584,8 @@ it("ファイルから開いた質問では送り先の会話で実行し、引�
   try {
     f.focus(0, 0);
     await f.press(" ", "q");
-    await promptView("質問");
-    await insertOutput(
-      f.controller,
-      { projectId: "p", conversationId: "c", worktreeId: null },
-      "定義はどこ？",
-    );
+    const question = await promptView("質問");
+    write(question, "定義はどこ？");
     await act(() => f.controller.submitPrompt(f.controller.promptText()));
     expect(f.api.add.mock.calls.map(([id, body]) => [id, body.text, body.quote.text])).toEqual([
       ["c", "定義はどこ？", fileLines[0].text],
@@ -3598,13 +3594,36 @@ it("ファイルから開いた質問では送り先の会話で実行し、引�
     f.close();
   }
 });
+it("ストックの質問の欄は :r! の追記後の本文が 1 万文字ちょうどなら入れ、1 文字超えるときは断る", async () => {
+  const f = await fixture(fileLines, "file", [], conversationsWithCompletion(), [], (id) => ({
+    id,
+    projectId: "p",
+    cwd: "/tmp/shop",
+    title: "予約",
+  }));
+  try {
+    f.focus(0, 0);
+    await f.press(" ", "q");
+    const question = await promptView("質問");
+    const target = { projectId: "p", conversationId: "c", worktreeId: null };
+    await runShellRead(f.controller, "echo over", { output: "あ".repeat(10000), target });
+    expect(question.state.doc.toString()).toBe("");
+    expect(f.controller.snapshot().notice?.message).toBe(
+      "本文は 10,000 文字までです。出力を絞って実行してください",
+    );
+    const exact = "あ".repeat(9999);
+    await runShellRead(f.controller, "echo exact", { output: exact, target });
+    expect(question.state.doc.toString()).toBe(`\n${exact}`);
+  } finally {
+    f.close();
+  }
+});
 it("返信と確定事項は親の会話ではなくスレッドの場所で実行する", async () => {
   const { f, thread } = await openThread(proposalEvents, { closedAt: null });
   try {
-    const target = { projectId: "p", conversationId: "thread", worktreeId: null };
     await f.press("i");
     const reply = await promptView("返信");
-    await insertOutput(f.controller, target, "返信内容");
+    write(reply, "返信内容");
     expect(reply.state.doc.toString()).toBe("返信内容");
     write(reply, "");
     await f.press("Escape", "Escape");
@@ -3615,7 +3634,7 @@ it("返信と確定事項は親の会話ではなくスレッドの場所で実�
     });
     const finish = await promptView("確定事項");
     write(finish, "");
-    await insertOutput(f.controller, target, "期限は30分");
+    write(finish, "期限は30分");
     await act(() => f.controller.submitPrompt(f.controller.promptText()));
     expect(f.api.finish.mock.calls).toEqual([["thread", "期限は30分"]]);
   } finally {
@@ -3629,16 +3648,7 @@ it("編集中のストックは別件の更新で確認を保ち、同じ件の�
   try {
     const store = f.workspace.session("c");
     act(() => store.compose(item.kind, "予約", item.quote, item, "p"));
-    const shell = fakePromptShell(f.controller, {
-      projectId: "p",
-      conversationId: "c",
-      worktreeId: null,
-    });
-    await shell.start();
-    shell.opened();
-    shell.output("\x1b]133;C\x07結果\x1b]133;D\x07");
     await f.update([item, stockSeed("i1", "追加", 1)]);
-    expect(screen.getByRole("region", { name: "実行結果" }).textContent).toBe("結果");
     await f.update([{ ...item, text: "更新\n", images: ["追加画像"] }]);
     expect([
       f.controller.snapshot().mode,
@@ -3657,19 +3667,12 @@ it("編集中のストックが消えたら手元の文を残して切断し、�
   try {
     act(() => f.workspace.session("c").compose(item.kind, "予約", item.quote, item, "p"));
     write(await promptView("指示"), "手元の文\n");
-    const shell = fakePromptShell(f.controller, {
-      projectId: "p",
-      conversationId: "c",
-      worktreeId: null,
-    });
-    await shell.start();
     await f.update([]);
     expect([
       f.controller.promptText(),
       f.controller.snapshot().mode,
-      shell.disconnect.mock.calls,
       f.controller.snapshot().notice?.message,
-    ]).toEqual(["手元の文\n", "INSERT", [[]], "この指示はストックから削除されました"]);
+    ]).toEqual(["手元の文\n", "INSERT", "この指示はストックから削除されました"]);
     await f.submit(f.controller.promptText());
     act(() => f.controller.closePrompt());
     expect(f.api.edit.mock.calls).toEqual([]);

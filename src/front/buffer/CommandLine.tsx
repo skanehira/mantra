@@ -20,11 +20,13 @@ import {
   shownCompletionItems,
   stepSelection,
   type CompletionAnswer,
+  type CompletionItem,
 } from "./completion-window";
 import { shellCompletionWord } from "./command-shell";
 import {
   acceptShellCompletion,
   createShellCompletion,
+  exactShellCandidate,
   type ShellCompletion,
 } from "./shell-completion";
 import {
@@ -59,6 +61,10 @@ function sameAnswer(a: CompletionAnswer | null, b: CompletionAnswer | null): boo
   );
 }
 
+function shownFromClosed(closedFrom: string | null, value: string): boolean {
+  return closedFrom === value;
+}
+
 export function CommandLine({
   controller,
   initial,
@@ -80,7 +86,9 @@ export function CommandLine({
   const prefix = controller.snapshot().commandPrefix;
   const shellMode = isShellCommandLine(value, prefix);
   const [shellCompletion] = useState<ShellCompletion | null>(() =>
-    controller.options.shell ? createShellCompletion(controller.options.shell) : null,
+    controller.options.shell
+      ? createShellCompletion(controller.options.shell, { timers: controller.options.shellTimers })
+      : null,
   );
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingCursor = useRef<number | null>(null);
@@ -103,6 +111,7 @@ export function CommandLine({
     if (!shellCompletion) return;
     const word = shellCompletionWord(text, at, prefixRef.current);
     if (word) shellCompletion.ensure(word);
+    else shellCompletion.clear();
     const answer = word ? shellCompletion.query(word) : null;
     const key = `${text}\u0000${at}`;
     setShellAnswer((previous) =>
@@ -122,7 +131,10 @@ export function CommandLine({
     if (!shellCompletion) return;
     const unsubscribe = shellCompletion.subscribe(() => refreshRef.current());
     refreshRef.current();
-    return unsubscribe;
+    return () => {
+      unsubscribe();
+      shellCompletion.dispose();
+    };
   }, [shellCompletion]);
 
   useLayoutEffect(() => {
@@ -149,7 +161,12 @@ export function CommandLine({
         : commandAnswer
           ? { kind: "items", items: commandAnswer.items }
           : null;
-  const shown = answer && completionShown(answer) ? answer : null;
+  const shellWord = shellMode ? shellCompletionWord(value, cursor, prefix) : null;
+  const exact =
+    shellMode && !shownFromClosed(closedFrom, value) && shellWord
+      ? exactShellCandidate(answer, shellWord)
+      : null;
+  const shown = exact ? null : answer && completionShown(answer) ? answer : null;
   const shownItems = shown && shown.kind === "items" ? shownCompletionItems(shown.items).items : [];
   const selectedIndex = shownItems.length > 0 ? Math.min(selected, shownItems.length - 1) : 0;
 
@@ -177,6 +194,7 @@ export function CommandLine({
 
   const applyEdit = (next: { value: string; cursor: number }) => {
     const changed = next.value !== valueRef.current || next.cursor !== cursorRef.current;
+    if (next.value !== valueRef.current) shellCompletion?.resetCommands();
     valueRef.current = next.value;
     cursorRef.current = next.cursor;
     pendingCursor.current = changed ? next.cursor : null;
@@ -234,11 +252,7 @@ export function CommandLine({
     inputRef.current?.focus();
   };
 
-  const acceptShellCandidate = (current: CompletionAnswer | null, at: number) => {
-    if (!current || current.kind !== "items") return;
-    const items = shownCompletionItems(current.items).items;
-    const item = items[Math.min(at, items.length - 1)];
-    if (!item) return;
+  const acceptShellItem = (item: CompletionItem) => {
     const word = shellCompletionWord(valueRef.current, cursorRef.current, prefixRef.current);
     if (!word) return;
     const continues = item.continues === true;
@@ -258,6 +272,13 @@ export function CommandLine({
       setClosedFrom(next.value);
       setShellAnswer({ key: `${next.value}\u0000${next.cursor}`, answer: null });
     }
+  };
+
+  const acceptShellCandidate = (current: CompletionAnswer | null, at: number) => {
+    if (!current || current.kind !== "items") return;
+    const items = shownCompletionItems(current.items).items;
+    const item = items[Math.min(at, items.length - 1)];
+    if (item) acceptShellItem(item);
   };
 
   const pick = (at: number, current: CompletionAnswer | null) => {
@@ -320,6 +341,11 @@ export function CommandLine({
       }
       return;
     }
+    if (key === "Tab" && exact && !shown) {
+      event.preventDefault();
+      acceptShellItem(exact);
+      return;
+    }
     if (shown) {
       if (ctrl && key === "n") {
         event.preventDefault();
@@ -343,19 +369,23 @@ export function CommandLine({
       }
       if (key === "Tab") {
         event.preventDefault();
-        if (shellMode) acceptShellCandidate(shown, selectedIndex);
-        else pick(selectedIndex, shown);
+        if (shown.kind === "items") {
+          if (shellMode) acceptShellCandidate(shown, selectedIndex);
+          else pick(selectedIndex, shown);
+        }
         return;
       }
       if (key === "Enter") {
-        event.preventDefault();
-        if (shellMode) {
-          acceptShellCandidate(shown, selectedIndex);
-        } else if (shown.kind === "items") {
-          const chosen = shownItems[selectedIndex]!;
-          void controller.command(`${commandName()} ${chosen.insert}`);
+        if (shown.kind === "items") {
+          event.preventDefault();
+          if (shellMode) {
+            acceptShellCandidate(shown, selectedIndex);
+          } else {
+            const chosen = shownItems[selectedIndex]!;
+            void controller.command(`${commandName()} ${chosen.insert}`);
+          }
+          return;
         }
-        return;
       }
       if (key === "Escape" || (ctrl && key === "[")) {
         event.preventDefault();
@@ -423,6 +453,7 @@ export function CommandLine({
       setIndex(next);
       const text = next < 0 ? draft : (commands[next] ?? draft);
       const changed = text !== valueRef.current || text.length !== cursorRef.current;
+      if (text !== valueRef.current) shellCompletion?.resetCommands();
       valueRef.current = text;
       cursorRef.current = text.length;
       pendingCursor.current = changed ? text.length : null;
@@ -440,7 +471,7 @@ export function CommandLine({
       ref={frameRef}
       className="relative flex h-10 shrink-0 items-center border-t border-line bg-ground px-3 py-2 font-sans text-[15px] leading-6"
     >
-      <span className="flex min-w-0 flex-1 items-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+      <span className="flex min-w-0 flex-1 items-center">
         <span aria-hidden="true" className="shrink-0">
           {prefix ?? ":"}
         </span>

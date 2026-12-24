@@ -124,7 +124,7 @@ PORT=4580 vp run prod
 - 起動を失敗させるときは、理由をログに出して終わる。`vp run prod` は、もう一方のプロセスも止めて終わる (「起動」)
 - 偽物の台本の形は `features/runtime.md`「偽物 (`ScriptedAgent`)」と「`gh` の偽物」が持つ
 - 起動時の環境変数の読み取りと検査は、両方のプロセスで `src/shared/env.ts` を使う。ディレクトリの置き場所は、作成時に `src/shared/db/startup.ts` で確かめる。Ollama Cloud と Fireworks のキーはランナーだけが使い、画面のサーバーには利用可否だけを返す
-- テストと E2E では、このほかに `MANTRA_E2E_HOME`・`MANTRA_E2E_CREATED_HOME`・`MANTRA_E2E_PROMPT_SHELL` と、中継の `MANTRA_TIMELINE_SOCKET`・`MANTRA_TIMELINE_TOKEN` を使う
+- テストと E2E では、このほかに `MANTRA_E2E_HOME`・`MANTRA_E2E_CREATED_HOME`・`MANTRA_E2E_SHELL` と、中継の `MANTRA_TIMELINE_SOCKET`・`MANTRA_TIMELINE_TOKEN` を使う
 
 ### データの置き場所
 

@@ -37,6 +37,7 @@ function createDevApp({
   getPtySessions,
   getLifecycleDependencies,
   getImeDependencies,
+  getShellCompletionWorker,
 }: Runtime) {
   const workspace = createWorkspaceDependencies(() => getDatabase().db);
 
@@ -107,6 +108,8 @@ function createDevApp({
         }),
     ),
     ime: getImeDependencies(process.env.MANTRA_ANTHY_DIC || null),
-    shell: createShellCandidatesDependencies(getDatabase),
+    shell: createShellCandidatesDependencies(getDatabase, {
+      completion: getShellCompletionWorker(),
+    }),
   });
 }

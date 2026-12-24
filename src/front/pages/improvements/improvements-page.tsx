@@ -517,7 +517,6 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
               : "変更の単位への返信",
         verb: next.kind === "reject" ? "却下する" : "送る",
         shell: {
-          target: { projectId: null, worktreeId: null, conversationId: null },
           max: next.kind === "reject" ? maxRejectReasonLength : maxMessageLength,
         },
         initialText: initial,

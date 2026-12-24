@@ -101,7 +101,11 @@ function developmentRuntime(): Plugin {
         runnerStartup.abort();
         runnerLink.stop();
         try {
-          await Promise.all([terminals.close(), runnerLaunch?.then((stop) => stop?.())]);
+          await Promise.all([
+            terminals.close(),
+            runtime.closeShellCompletion(),
+            runnerLaunch?.then((stop) => stop?.()),
+          ]);
         } finally {
           process.off("SIGINT", interrupt);
         }

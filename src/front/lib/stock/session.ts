@@ -2,6 +2,7 @@ import { mergePromptImages } from "../conversation/draft-sync";
 import { firstKeys } from "../../buffer/hints";
 import type { KeymapEntry } from "../../buffer/keymap/registry";
 import type { PastedImage } from "../../buffer/controller";
+import type { ShellLimits } from "../../buffer/shell-read";
 import { conversationImageUrl } from "../conversation/lines";
 import { destinationName, type Agent, type ApiProvider } from "../../../shared/agent";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
@@ -47,7 +48,8 @@ const errorMessage = (error: unknown) =>
 export const label = (kind: StockKind) => (kind === "question" ? "質問" : "指示");
 
 export type StockPrompt = {
-  shell?: import("../../buffer/prompt-shell").ShellSpec;
+  shell?: ShellLimits;
+  itemId?: string;
   label: string;
   target: string;
   verb: string;
@@ -69,7 +71,6 @@ export type StockHost = {
   entries?(): KeymapEntry[];
   openPrompt(spec: StockPrompt): void;
   closePrompt?(): void;
-  hasPromptShell?(): boolean;
   focus?(side: "prompt"): void;
   patchPrompt?(patch: Partial<StockPrompt>): void;
   syncPromptSource?(previous: string, next: string): void;
@@ -250,14 +251,7 @@ export class StockSession {
     void this.load("stock");
   }
 
-  compose(
-    kind: StockKind,
-    title: string,
-    quote: Quote,
-    original?: StockItem,
-    projectId = this.agent?.current()?.projectId,
-  ) {
-    if (this.controller.hasPromptShell?.()) return this.controller.focus?.("prompt");
+  compose(kind: StockKind, title: string, quote: Quote, original?: StockItem, _projectId?: string) {
     const current = this.controller.snapshot();
     if (!original && current.prompt && current.promptId === this.state.draft?.newPromptId)
       this.controller.closePrompt?.();
@@ -302,7 +296,7 @@ export class StockSession {
           item?.state === "sent"
             ? `この${name}はすでに送っています`
             : `この${name}はストックから削除されました`;
-        this.controller.patchPrompt?.({ shell: undefined });
+        this.controller.patchPrompt?.({ itemId: undefined });
         this.controller.notify(unavailable, "error");
         this.syncEditing = undefined;
         return;
@@ -372,11 +366,8 @@ export class StockSession {
       label: name,
       target: title || "(題名なし)",
       verb: "ストックする",
-      ...(projectId
-        ? {
-            shell: { target: { projectId, conversationId: this.id, worktreeId: null }, max: 10000 },
-          }
-        : {}),
+      shell: { max: 10000 },
+      ...(original ? { itemId: original.id } : {}),
       initialText: draft.text,
       quote: quote.text.split("\n"),
       completion: this.completion?.spec(this.id),

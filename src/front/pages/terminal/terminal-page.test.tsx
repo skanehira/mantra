@@ -19,7 +19,6 @@ import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
 import type { TerminalOutputFrame } from "../../../shared/api/terminal";
 import type { ProgressResponse } from "../../../shared/progress/schema";
-import { insertOutput } from "../../buffer/prompt-shell.test-support";
 import { itemTexts } from "../../items/item-window.test-support";
 import { Layout } from "../../buffer/Layout";
 import { projectFileTreeView } from "../../buffer/right-window";
@@ -508,11 +507,8 @@ it("端末の質問で挿入した結果と画像は閉じても残り、開き�
       clipboardData: { files: [new File(["png"], "photo.png", { type: "image/png" })] },
     });
   });
-  await insertOutput(
-    ui.controller,
-    { projectId: "dest-project", conversationId: "dest", worktreeId: null },
-    "確認した結果",
-  );
+  const view = EditorView.findFromDOM(input)!;
+  act(() => view.dispatch({ changes: { from: 0, insert: "確認した結果" } }));
   fireEvent.keyDown(input, { key: "Escape" });
   fireEvent.keyDown(input, { key: "Escape" });
   await ui.press({ key: "k" }, { key: " " }, { key: "c" });

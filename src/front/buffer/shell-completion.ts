@@ -1,6 +1,8 @@
 import type {
   CommandShellTarget,
   ShellCommands,
+  ShellComplete,
+  ShellCompletionCandidate,
   ShellDirectory,
   ShellDirectoryEntry,
 } from "../../shared/api/command-shell";
@@ -16,12 +18,23 @@ export type ShellCompletionPort = {
   resolveTarget(): Promise<CommandShellTarget | null>;
   commands(): Promise<ShellCommands>;
   directory(target: CommandShellTarget, path: string): Promise<ShellDirectory>;
+  complete(target: CommandShellTarget, text: string, signal?: AbortSignal): Promise<ShellComplete>;
+};
+
+export type ShellCompletionTimers = {
+  after(ms: number, run: () => void): () => void;
+};
+
+export type ShellCompletionOptions = {
+  timers?: ShellCompletionTimers;
 };
 
 export type ShellCompletion = {
   query(word: ShellWord): CompletionAnswer;
   ensure(word: ShellWord): void;
+  clear(): void;
   resetCommands(): void;
+  dispose(): void;
   subscribe(listener: () => void): () => void;
   snapshot(): number;
 };
@@ -75,12 +88,15 @@ export function splitShellWord(word: string): { directory: string; prefix: strin
     : { directory: word.slice(0, slash + 1), prefix: word.slice(slash + 1) };
 }
 
-export type ShellCandidateSource = "commands" | "files";
+export type ShellCandidateSource = "commands" | "files" | "shell";
 
 export function shellCandidateSource(word: string, index: number): ShellCandidateSource | null {
-  if (word.startsWith("-") || word.includes("=") || /["'`$]/.test(word)) return null;
-  if (index === 0 && !word.includes("/")) return "commands";
-  return "files";
+  if (word.includes("=") || /["'`$]/.test(word)) return null;
+  if (index === 0) {
+    if (word.startsWith("-")) return null;
+    return word.includes("/") ? "files" : "commands";
+  }
+  return "shell";
 }
 
 const byName = (a: string, b: string) => {
@@ -112,6 +128,42 @@ export function shellFileItems(
   });
 }
 
+export function escapeShellCandidate(text: string): string {
+  let prefix = "";
+  let rest = text;
+  for (const candidate of ["~/", "./", "../", "/"]) {
+    if (rest.startsWith(candidate)) {
+      prefix = candidate;
+      rest = rest.slice(candidate.length);
+      break;
+    }
+  }
+  return prefix + rest.split("/").map(escapeShellName).join("/");
+}
+
+export function shellZshItems(candidates: readonly ShellCompletionCandidate[]): CompletionItem[] {
+  return candidates.map((candidate) => {
+    const base = escapeShellCandidate(candidate.text);
+    const insert = candidate.directory && !base.endsWith("/") ? `${base}/` : base;
+    return {
+      insert,
+      label: insert,
+      description: "",
+      ...(candidate.directory ? { continues: true } : {}),
+    };
+  });
+}
+
+export function exactShellCandidate(
+  answer: CompletionAnswer | null,
+  word: ShellWord,
+): CompletionItem | null {
+  if (!answer || answer.kind !== "items" || answer.items.length !== 1) return null;
+  const item = answer.items[0]!;
+  if (item.continues === true || item.insert !== word.word) return null;
+  return item;
+}
+
 export function acceptShellCompletion(
   input: string,
   word: ShellWord,
@@ -134,6 +186,11 @@ type CommandsState =
   | { kind: "ready"; data: ShellCommands }
   | { kind: "failed"; message: string };
 
+type ZshState =
+  | { key: string; kind: "waiting" }
+  | { key: string; kind: "listed"; candidates: ShellCompletionCandidate[]; truncated: boolean }
+  | { key: string; kind: "files" };
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function isMissingTarget(error: unknown): boolean {
@@ -146,7 +203,18 @@ function isMissingTarget(error: unknown): boolean {
   );
 }
 
-export function createShellCompletion(port: ShellCompletionPort): ShellCompletion {
+const defaultTimers: ShellCompletionTimers = {
+  after(ms, run) {
+    const id = setTimeout(run, ms);
+    return () => clearTimeout(id);
+  },
+};
+
+export function createShellCompletion(
+  port: ShellCompletionPort,
+  options: ShellCompletionOptions = {},
+): ShellCompletion {
+  const timers = options.timers ?? defaultTimers;
   let version = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -157,6 +225,15 @@ export function createShellCompletion(port: ShellCompletionPort): ShellCompletio
   let resolving: Promise<void> | null = null;
   let commands: CommandsState = { kind: "idle" };
   let listings: DirectoryLookupFunction<ShellDirectory> | null = null;
+  let zshDisabled = false;
+  let zsh: ZshState | null = null;
+  let cancelZsh: (() => void) | null = null;
+
+  const clearZsh = () => {
+    cancelZsh?.();
+    cancelZsh = null;
+    zsh = null;
+  };
 
   const ensureTarget = () => {
     if (target !== undefined || resolving) return;
@@ -182,24 +259,41 @@ export function createShellCompletion(port: ShellCompletionPort): ShellCompletio
     return listings;
   };
 
-  const ensure = (word: ShellWord) => {
-    const source = shellCandidateSource(word.word, word.index);
-    if (!source) return;
-    if (source === "commands") {
-      if (word.word === "" || commands.kind !== "idle") return;
-      commands = { kind: "loading" };
-      port.commands().then(
-        (data) => {
-          commands = { kind: "ready", data };
-          changed();
-        },
-        (error: unknown) => {
-          commands = { kind: "failed", message: messageOf(error) };
-          changed();
-        },
-      );
-      return;
-    }
+  const ensureCommands = (word: ShellWord) => {
+    if (word.word === "" || commands.kind !== "idle") return;
+    commands = { kind: "loading" };
+    port.commands().then(
+      (data) => {
+        commands = { kind: "ready", data };
+        changed();
+      },
+      (error: unknown) => {
+        commands = { kind: "failed", message: messageOf(error) };
+        changed();
+      },
+    );
+  };
+
+  const queryCommands = (word: ShellWord): CompletionAnswer => {
+    if (word.word === "") return { kind: "items", items: [] };
+    if (commands.kind === "failed")
+      return { kind: "message", text: `候補を読み込めませんでした: ${commands.message}` };
+    if (commands.kind !== "ready") return { kind: "message", text: "候補を読み込んでいます…" };
+    return {
+      kind: "items",
+      items: matchShellCommands(commands.data.names, word.word).map((name) => ({
+        insert: name,
+        label: name,
+        description: "",
+      })),
+      ...(commands.data.truncated
+        ? { note: "コマンドが多いため、名前の順の先頭 5,000 件から探しています" }
+        : {}),
+    };
+  };
+
+  const ensureFiles = (word: ShellWord) => {
+    if (word.word.startsWith("-")) return;
     if (target === undefined) {
       ensureTarget();
       return;
@@ -209,26 +303,8 @@ export function createShellCompletion(port: ShellCompletionPort): ShellCompletio
     getListings()(unescapeShellWord(directory));
   };
 
-  const query = (word: ShellWord): CompletionAnswer => {
-    const source = shellCandidateSource(word.word, word.index);
-    if (!source) return { kind: "items", items: [] };
-    if (source === "commands") {
-      if (word.word === "") return { kind: "items", items: [] };
-      if (commands.kind === "failed")
-        return { kind: "message", text: `候補を読み込めませんでした: ${commands.message}` };
-      if (commands.kind !== "ready") return { kind: "message", text: "候補を読み込んでいます…" };
-      return {
-        kind: "items",
-        items: matchShellCommands(commands.data.names, word.word).map((name) => ({
-          insert: name,
-          label: name,
-          description: "",
-        })),
-        ...(commands.data.truncated
-          ? { note: "コマンドが多いため、名前の順の先頭 5,000 件から探しています" }
-          : {}),
-      };
-    }
+  const queryFiles = (word: ShellWord): CompletionAnswer => {
+    if (word.word.startsWith("-")) return { kind: "items", items: [] };
     if (target === undefined) return { kind: "message", text: "候補を読み込んでいます…" };
     if (target === null) return { kind: "message", text: "実行先の場所が見つかりません" };
     const { directory, prefix } = splitShellWord(word.word);
@@ -257,11 +333,115 @@ export function createShellCompletion(port: ShellCompletionPort): ShellCompletio
     };
   };
 
+  const ensureZsh = (word: ShellWord) => {
+    if (target === undefined) {
+      ensureTarget();
+      return;
+    }
+    if (target === null) return;
+    const key = word.text;
+    if (zsh?.key === key) return;
+    clearZsh();
+    const state: ZshState = { key, kind: "waiting" };
+    zsh = state;
+    const controller = new AbortController();
+    let timerCancel: (() => void) | null = null;
+    let settled = false;
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      timerCancel?.();
+      controller.abort();
+      if (cancelZsh === cancel) cancelZsh = null;
+    };
+    cancelZsh = cancel;
+    const run = () => {
+      if (settled || zsh !== state) return;
+      port.complete(target!, key, controller.signal).then(
+        (result) => {
+          if (settled || zsh !== state) return;
+          settled = true;
+          if (cancelZsh === cancel) cancelZsh = null;
+          if (result.status === "listed") {
+            zsh = {
+              key,
+              kind: "listed",
+              candidates: result.candidates,
+              truncated: result.truncated,
+            };
+            changed();
+            return;
+          }
+          if (result.reason === "not_zsh") zshDisabled = true;
+          zsh = { key, kind: "files" };
+          ensureFiles(word);
+          changed();
+        },
+        () => {
+          if (settled || zsh !== state) return;
+          settled = true;
+          if (cancelZsh === cancel) cancelZsh = null;
+          zsh = { key, kind: "files" };
+          ensureFiles(word);
+          changed();
+        },
+      );
+    };
+    timerCancel = timers.after(150, run);
+  };
+
+  const ensure = (word: ShellWord) => {
+    const source = shellCandidateSource(word.word, word.index);
+    if (!source) {
+      clearZsh();
+      return;
+    }
+    if (source === "commands") {
+      clearZsh();
+      ensureCommands(word);
+      return;
+    }
+    if (source === "shell" && !zshDisabled) {
+      ensureZsh(word);
+      return;
+    }
+    clearZsh();
+    ensureFiles(word);
+  };
+
+  const query = (word: ShellWord): CompletionAnswer => {
+    const source = shellCandidateSource(word.word, word.index);
+    if (!source) return { kind: "items", items: [] };
+    if (source === "commands") return queryCommands(word);
+    if (source === "shell" && !zshDisabled) {
+      if (target === undefined) return { kind: "message", text: "候補を読み込んでいます…" };
+      if (target === null) return { kind: "message", text: "実行先の場所が見つかりません" };
+      if (zsh && zsh.key === word.text) {
+        if (zsh.kind === "listed") {
+          return {
+            kind: "items",
+            items: shellZshItems(zsh.candidates),
+            ...(zsh.truncated ? { note: "候補が多いため、先頭 5,000 件から探しています" } : {}),
+          };
+        }
+        if (zsh.kind === "files") return queryFiles(word);
+      }
+      return { kind: "message", text: "候補を読み込んでいます…" };
+    }
+    return queryFiles(word);
+  };
+
   return {
     query,
     ensure,
+    clear() {
+      clearZsh();
+    },
     resetCommands() {
       if (commands.kind === "failed") commands = { kind: "idle" };
+    },
+    dispose() {
+      clearZsh();
     },
     subscribe(listener) {
       listeners.add(listener);

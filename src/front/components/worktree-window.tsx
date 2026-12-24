@@ -92,11 +92,6 @@ export function WorktreeWindow({
       target: location.projectName,
       verb: "作る",
       shell: {
-        target: {
-          projectId,
-          conversationId: source === "conversation" ? (conversationId ?? null) : null,
-          worktreeId: source === "conversation" ? null : (selection.read(projectId) ?? null),
-        },
         max: 60,
         singleLine: true,
       },

@@ -1217,7 +1217,7 @@ export class ConversationSession {
           label: `Q${index + 1} への回答`,
           target: this.state.data!.conversation.title,
           verb: "決める",
-          shell: { target: this.shellTarget() },
+          shell: {},
           scope: this.id,
           initialText,
           submit: async (text) => {
@@ -1483,13 +1483,6 @@ export class ConversationSession {
   private sortedQueue(): QueueItem[] {
     return [...(this.state.data?.queue ?? [])].sort((a, b) => a.position - b.position);
   }
-  private shellTarget() {
-    return {
-      projectId: this.state.data!.conversation.projectId,
-      conversationId: this.id,
-      worktreeId: null,
-    };
-  }
   private promptChrome(stockIds?: string[]): Partial<PromptSpec> {
     const editing = this.queueEditing;
     const queue = this.sortedQueue();
@@ -1497,7 +1490,8 @@ export class ConversationSession {
       const index = queue.findIndex((item) => item.id === editing.item.id);
       const older = index > 0;
       return {
-        shell: { target: this.shellTarget(), reserved: editing.head.length + editing.tail.length },
+        shell: { reserved: editing.head.length + editing.tail.length },
+        itemId: editing.item.id,
         label: `預けた指示を直す (${index + 1} / ${queue.length} 件目)`,
         verb: "直す",
         escHint: "閉じる (直した内容は残る)",
@@ -1515,7 +1509,7 @@ export class ConversationSession {
     }
     const recall = stockIds === undefined && queue.length > 0;
     return {
-      shell: { target: this.shellTarget() },
+      shell: {},
       label: this.view === "stock-thread" ? "返信" : "指示",
       verb: "送る",
       escHint: undefined,
@@ -1928,7 +1922,7 @@ export class ConversationSession {
     this.controller.openPrompt({
       label: "差し戻し",
       verb: "差し戻す",
-      shell: { target: this.shellTarget() },
+      shell: {},
       target,
       scope: this.id,
       draftBinding: { kind: "message" },
@@ -2114,15 +2108,7 @@ export class ConversationSession {
       if (main && listed) this.controller.patchPrompt(chrome, splitId);
       return;
     }
-    if (prompt.draftBinding?.kind === "finish") {
-      if (
-        replaceText &&
-        splitId === this.controller.splitWindows.focused &&
-        this.controller.hasPromptShell()
-      )
-        this.controller.refreshFinishText();
-      return;
-    }
+    if (prompt.draftBinding?.kind === "finish") return;
     if (prompt.draftBinding?.kind !== "message") return;
     const draft = this.draft.content();
     if (replaceText) this.controller.replacePromptText(draft.text, false, splitId);
@@ -2149,7 +2135,7 @@ export class ConversationSession {
       label: "確定事項",
       target: `スレッド: ${this.state.data!.conversation.title}`,
       verb: "ストックして終える",
-      shell: { target: this.shellTarget(), max: 10000 },
+      shell: { max: 10000 },
       draftBinding: { kind: "finish", currentText: () => this.draft.content().text },
       closeWithRight: true,
       scope: this.id,

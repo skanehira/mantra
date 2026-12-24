@@ -27,6 +27,8 @@ import {
   getWsHub,
   initializeRuntime,
   getPtySessions,
+  getShellCompletionWorker,
+  closeShellCompletion,
   getImeDependencies,
 } from "./runtime";
 import { ulid } from "ulid";
@@ -160,7 +162,9 @@ const server = serve(
           }),
       ),
       ime: getImeDependencies(env.anthyDictionary),
-      shell: createShellCandidatesDependencies(getDatabase),
+      shell: createShellCandidatesDependencies(getDatabase, {
+        completion: getShellCompletionWorker(),
+      }),
     }).fetch,
     port: env.port,
     hostname: "0.0.0.0",
@@ -180,9 +184,9 @@ restrictNetworkAccess(server);
 attachUpgradeHandler(server, { hostnames });
 
 function shutdownTerminals() {
-  void getPtySessions()
-    .close()
-    .finally(() => process.exit(0));
+  void Promise.allSettled([getPtySessions().close(), closeShellCompletion()]).finally(() =>
+    process.exit(0),
+  );
 }
 process.once("SIGINT", shutdownTerminals);
 process.once("SIGTERM", shutdownTerminals);

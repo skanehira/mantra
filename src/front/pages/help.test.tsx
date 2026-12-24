@@ -502,12 +502,18 @@ it("ヘルプの「設定と左のツリー」に会話の行を分割して開�
   ]);
 });
 
-it("ヘルプのコマンドの節に :! の行を出す", () => {
+it("ヘルプのコマンドの節に :! と :r! の行を出す", () => {
   const controller = new BufferController();
   const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
   expect(rows.find((line) => line.id === ":! <コマンド>")?.cols).toEqual([
     ":! <コマンド>",
     "シェルコマンドを実行して結果を表示する",
+    "—",
+    "共通",
+  ]);
+  expect(rows.find((line) => line.id === ":r! <コマンド>")?.cols).toEqual([
+    ":r! <コマンド>",
+    "シェルコマンドの出力を入力欄に入れる",
     "—",
     "共通",
   ]);

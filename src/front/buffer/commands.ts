@@ -8,21 +8,24 @@ import {
 } from "../../shared/api/command-shell";
 
 export type ShellCommandLine =
-  | { kind: "command"; command: string }
+  | { kind: "command"; command: string; read: boolean }
   | { kind: "error"; message: string };
 
 export function isShellCommandLine(input: string, prefix?: string): boolean {
-  return (prefix === undefined || prefix === ":") && input.startsWith("!");
+  return (
+    (prefix === undefined || prefix === ":") && (input.startsWith("!") || input.startsWith("r!"))
+  );
 }
 
 export function shellCommandLine(input: string): ShellCommandLine | null {
   const body = input.startsWith(":") ? input.slice(1) : input;
-  if (!body.startsWith("!")) return null;
-  const command = body.slice(1);
+  const read = body.startsWith("r!");
+  if (!read && !body.startsWith("!")) return null;
+  const command = body.slice(read ? 2 : 1);
   if (command.trim() === "") return { kind: "error", message: emptyShellCommandMessage };
   if (new TextEncoder().encode(command).length > maxShellCommandBytes)
     return { kind: "error", message: longShellCommandMessage };
-  return { kind: "command", command };
+  return { kind: "command", command, read };
 }
 export type CommandInfo = { name: string; label: string; where?: string };
 export type CommandDef = CommandInfo & {
@@ -113,7 +116,7 @@ export type CommandEnvironment = {
   save(entry: KeymapEntry): Promise<void>;
   quit(): void;
   jump?(line: number): void;
-  shell?(command: string): void | Promise<void>;
+  shell?(command: string, read: boolean): void | Promise<void>;
 };
 export async function executeCommand(input: string, env: CommandEnvironment): Promise<void> {
   const shell = shellCommandLine(input);
@@ -126,7 +129,7 @@ export async function executeCommand(input: string, env: CommandEnvironment): Pr
       env.notify("シェルコマンドを実行できません", "error");
       return;
     }
-    await env.shell(shell.command);
+    await env.shell(shell.command, shell.read);
     return;
   }
   const [name, ...args] = input.trim().replace(/^:/, "").split(/\s+/);
