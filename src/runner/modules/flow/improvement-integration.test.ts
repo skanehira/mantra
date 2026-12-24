@@ -964,6 +964,60 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
   ).toEqual([["ai", "衝突した箇所を直した", true]]);
 });
 
+it("既定ブランチが大きく進んでも、当て直しの AI に渡す文は既定ブランチ全体の差分を含まない", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.git.commitOnRemote(f.home, "main", "無関係な大きな変更", {
+    "docs/other.md": "X".repeat(300000) + "\n",
+  });
+  const complete = f.agent.complete.bind(f.agent);
+  const prompts: { purpose: string; prompt: string }[] = [];
+  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+    prompts.push({ purpose: params.purpose, prompt: params.prompt });
+    return complete(params);
+  });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const reapply = prompts.filter(({ purpose }) =>
+    ["improvement_reapply_files", "improvement_reapply_edits"].includes(purpose),
+  );
+  expect(reapply.map(({ purpose }) => purpose)).toEqual([
+    "improvement_reapply_files",
+    "improvement_reapply_edits",
+  ]);
+  for (const { prompt } of reapply) expect(prompt).not.toContain("X".repeat(100));
+});
+
+it("当て直しのために読むファイルを選ぶ AI の呼び出しに失敗したときは、当て直しの失敗の文を残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
+  const complete = f.runner.runtime.options.agent.complete.bind(f.runner.runtime.options.agent);
+  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
+    if (params.purpose === "improvement_reapply_files")
+      return err({ kind: "execution" as const, message: "Fireworks の実行に失敗しました。" });
+    return complete(params);
+  });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect(run.failures.map((failure) => failure.reason)).toEqual([
+    "最新の内容に変更を当て直す AI の呼び出しに失敗しました。",
+  ]);
+});
+
 it("push を拒まれたときは、変更の単位を採用済みに戻し、失敗の理由を反映の回に残す", async () => {
   prepare();
   lesson();

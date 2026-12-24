@@ -836,7 +836,6 @@ export function failureReplyPrompt(context: FailureContext) {
 
 export function reapplyPrompt(
   context: ProposalContext,
-  tipDiff: string,
   files: readonly { path: string; size: number }[],
   contents: readonly { path: string; content: string }[],
 ) {
@@ -854,8 +853,6 @@ export function reapplyPrompt(
       : JSON.stringify(context.judgments ?? []),
     "採用した変更の読んでいた差分",
     context.revision?.diff ?? "",
-    "最新の既定ブランチとの差分",
-    tipDiff,
     "ファイルの一覧 (パスと大きさ)",
     files.map(({ path, size }) => `${path} ${size}`).join("\n"),
     "選んだファイルの中身",

@@ -463,7 +463,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
               editablePath(improvement.target, file.path, targetPaths),
             );
             const tracked = new Set(files.map((file) => file.path));
-            const tipDiff = (await git.diff(repositoryPath, baseCommit, tip)).unwrapOr("");
             const selectionPrompt = [
               `最新の内容に変更を当て直すために読むファイルを ${maxSelectedFiles} 件まで選び、パスの JSON 配列だけを返す。`,
               "改善案を作る基準",
@@ -476,8 +475,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
                 : JSON.stringify(improvement.judgments ?? []),
               "採用した変更の読んでいた差分",
               adoptedDiff,
-              "最新の既定ブランチとの差分",
-              tipDiff,
               "ファイルの一覧 (パスと大きさ)",
               files.map(({ path, size }) => `${path} ${size}`).join("\n"),
             ].join("\n");
@@ -490,7 +487,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
             if (selection.isErr())
               return ok({
                 kind: "failed" as const,
-                reason: selection.error.message,
+                reason: selection.error.message.includes("2 回とも反映できませんでした")
+                  ? cannotReapply
+                  : reapplyAiFailed,
                 conflict: true,
               });
             const selectedPaths = [...selection.value];
@@ -508,7 +507,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
             const outcome = await askLessons(
               ask,
               "improvement_reapply_edits",
-              reapplyPrompt(context, tipDiff, files, contents),
+              reapplyPrompt(context, files, contents),
               async (text, attempt) => {
                 const read = new Map<string, string | null>();
                 try {
