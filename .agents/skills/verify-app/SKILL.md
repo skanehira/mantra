@@ -15,9 +15,9 @@ description: mantra の動作確認を、本番とは別のデータ・ポート
 - **Claude Code の設定のディレクトリは分けない。** 認証はキーチェーンにあり、`CLAUDE_CONFIG_DIR` を指定するだけで（同じ `~/.claude` を指しても）`Not logged in · Please run /login` になる。中身をシンボリックリンクで揃えても同じだった。`HOME` を一時ディレクトリにするのも駄目で、`vp` が `HOME` から自分の置き場所を探して元の値を戻す。そのため `start.sh` は本物の `~/.claude` を使う
 - **`~/.claude` は空ではない。** 検証の会話も本物のプラグイン・スキル・`CLAUDE.md` を読む。分離できるのは mantra のデータ（DB・ランナー・ソケット・状態のディレクトリ）だけである
 - **Claude の会話の記録は、止めるときに消す。** 記録は本物の `~/.claude/projects/<作業ディレクトリを - にした名前>/*.jsonl` に残る。`start.sh stop` は、各行の `cwd` が検証の作業ディレクトリ (`<一時ディレクトリ>/project`) の記録だけを消し、空になったディレクトリも消す。本物の会話の記録には触れない。この掃除は `stop` を呼んだときだけ動くので、確かめ終わったら必ず `stop` を呼ぶ
-- **会話の作業ディレクトリは、使っているプロジェクトのスキルをリンクした空のプロジェクト。** ここで `git init` するので、AI に worktree を作らせても元のリポジトリは増えない。`start.sh` が、元のプロジェクトの `.claude/skills`・`.agents/skills` をこのプロジェクトにリンクするので、このスキルは Claude と Codex のどちらからも起動できる（スキルの実体は `.agents/skills/verify-app` にあり、`.claude/skills` からリンクしている）
+- **会話の作業ディレクトリは空のプロジェクト。** ここで `git init` するので、AI に worktree を作らせても元のリポジトリは増えない。ハーネスのスキルは、ランナーが mantra の `harness/` をプラグインとして渡す
 - **`vp build` は本番が使う `dist/` を書き換える。** 動作確認には `vp dev` を使う。ビルドした成果物を確かめたいときだけ `vp build` を流し、終わったら本番を再起動するかどうか開発者に確かめる
-- **本物のツールを呼ぶ。** 動作確認の環境の会話のエージェントは本物の Codex で、`gh` も本物である。別のエージェントで確かめたいときは `PUT /api/settings/agent` で切り替える。AI に頼むなら、何をするか（読むだけ・commit しない・push しない・PR を作らない・issue を変えない）を最初の指示に書く
+- **本物のツールを呼ぶ。** 動作確認の環境の会話は本物の Claude Code と Fireworks (モデルは `deepseek-v4p1-flash-1214-ultrafast`) で、`gh` も本物である。別の接続先で確かめたいときは `PUT /api/settings/agent` で切り替える。AI に頼むなら、何をするか（読むだけ・commit しない・push しない・PR を作らない・issue を変えない）を最初の指示に書く
 
 ## 起動する
 
@@ -28,7 +28,7 @@ bash .agents/skills/verify-app/start.sh <worktree の絶対パス> 5180
 - ポートの既定は 5180。同時に何本か並べるときは 5190、5200 とずらす（`docs/design/DESIGN.md`「開発・検証コマンド」の決まり）
 - 一時ディレクトリは `${TMPDIR:-/tmp}/mantra-verify/<worktree のディレクトリ名>` に作る。中に `home`（`XDG_DATA_HOME`・`XDG_STATE_HOME`。DB は `home/data/mantra/mantra.db`）、`runtime`、`logs`、`project`（会話の作業ディレクトリにする空のプロジェクト）ができる
 - ランナーのソケットは `/tmp/mantra-verify-<番号>/runner.sock` に置く。一時ディレクトリの既定のパスは 103 バイトを超えることがあるためである。番号は一時ディレクトリごとに決まる
-- 会話のエージェントは Codex に設定して起動する。Codex の認証は本物の `~/.codex` を使う
+- 会話は Claude Code と Fireworks に設定して起動する。起動前に、ランナーが読む環境変数 `FIREWORKS_API_KEY` を設定しておく。キーが無いと起動できない。Claude Code の設定と認証は本物の `~/.claude` を使う
 - 起動できたら、URL・DB のパス・ログのパスを出す。DB のパスはこのあとの確認で使う
 
 | 出すもの                          | 使い方                                          |
@@ -54,7 +54,7 @@ curl -s "http://localhost:5180/api/conversations/$ID/events?after=0&limit=200" |
 ```
 
 - 会話を作ったあとの操作は、画面が使うのと同じ `/api/conversations/<id>/...` を叩く
-- 作った会話のエージェントは Codex である (`agent` は `codex`)
+- 作った会話は Claude Code と Fireworks である (`agent` は `claude`、`apiProvider` は `fireworks`、`model` は `deepseek-v4p1-flash-1214-ultrafast`)
 - 起動直後はプロジェクトの登録が終わっていないことがある。`/api/projects` に `verify-app` が出ないときは少し待つ
 
 ### 画面を操作する
@@ -77,7 +77,7 @@ sqlite3 <DB のパス> "select id, title, run_state from conversations order by 
 bash .agents/skills/verify-app/start.sh stop <worktree の絶対パス>
 ```
 
-- 自分のプロセスだけを止め、一時ディレクトリ（データ・ログ・リンク）とソケットのディレクトリを消す。ポートが残っていたら止まり、パスを出して失敗する
+- 自分のプロセスだけを止め、一時ディレクトリ（データ・ログ）とソケットのディレクトリを消す。ポートが残っていたら止まり、パスを出して失敗する
 - Claude の会話の記録 (`~/.claude/projects`) のうち、検証の作業ディレクトリのものだけを消す。起動していないときに `stop` を呼んでも、記録が残っていれば消す
 - 会話が worktree を作ったときは、DB ごと消えるので作業の残骸は残らない。元のリポジトリの worktree を触った場合だけ `git worktree list` で残っていないか確かめる
 - 終わったら、本番のサーバーが動いていることを確かめる（`curl -s -o /dev/null -w '%{http_code}' http://localhost:5173/api/health` が 200）

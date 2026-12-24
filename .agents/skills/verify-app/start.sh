@@ -122,6 +122,11 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${FIREWORKS_API_KEY:-}" ]]; then
+  echo "FIREWORKS_API_KEY が未設定です。Fireworks を使うには、起動前に環境変数へ設定してください (docs/design/features/operations.md)。" >&2
+  exit 1
+fi
+
 rm -rf "$verify_home" "$socket_dir"
 mkdir -p "$verify_home/home/data" "$verify_home/home/state" "$verify_home/runtime" \
   "$verify_home/logs" "$verify_home/project" "$socket_dir"
@@ -138,13 +143,9 @@ export MANTRA_RUNNER_SOCKET="$runner_socket"
 unset CLAUDE_CONFIG_DIR
 export MANTRA_VERIFY_PROJECT="$verify_home/project"
 # 会話の作業ディレクトリに使う空のプロジェクト。エージェントの一覧の呼び出しに cwd を渡すので、
-# ホームの外の絶対パスにする (`~` は展開されない)。このスキルを Claude と Codex から起動できるよう、
-# 使っているプロジェクトの `.claude/skills` と `.agents/skills` をリンクする。
-# ここで作ったプロジェクトは、止めるときに一時ディレクトリごと消える
+# ホームの外の絶対パスにする (`~` は展開されない)。ハーネスのスキルは、ランナーが mantra の
+# `harness/` をプラグインとして渡す。ここで作ったプロジェクトは、止めるときに一時ディレクトリごと消える
 git init -q "$MANTRA_VERIFY_PROJECT"
-mkdir -p "$MANTRA_VERIFY_PROJECT/.claude" "$MANTRA_VERIFY_PROJECT/.agents"
-ln -s "$root/.claude/skills" "$MANTRA_VERIFY_PROJECT/.claude/skills"
-ln -s "$root/.agents/skills" "$MANTRA_VERIFY_PROJECT/.agents/skills"
 
 cd "$root"
 
@@ -180,19 +181,19 @@ for _ in $(seq 240); do
       echo "プロジェクトを登録できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
-    # 動作確認の会話のエージェントは Codex にする
+    # 動作確認の会話は Claude Code と Fireworks にする
     agent_set=""
     for _ in $(seq 120); do
       if curl -sf -m 10 -X PUT "http://localhost:$port/api/settings/agent" \
         -H 'content-type: application/json' \
-        -d '{"agent":"codex","apiProvider":null,"model":null}' >/dev/null 2>&1; then
+        -d '{"agent":"claude","apiProvider":"fireworks","model":"deepseek-v4p1-flash-1214-ultrafast"}' >/dev/null 2>&1; then
         agent_set=1
         break
       fi
       sleep 0.5
     done
     if [[ -z "$agent_set" ]]; then
-      echo "会話のエージェントを Codex に設定できませんでした。ログ: $verify_home/logs/app.log" >&2
+      echo "会話の接続先を Fireworks に設定できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
     echo "起動しました: http://localhost:$port"
