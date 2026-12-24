@@ -15,6 +15,7 @@ test.prop({
       name,
       colorIndex: i,
       counts: { decision: 0, instruction: 0, working: 0 },
+      conversationTotal: 1,
       conversations: [{ id: "c", title: "会話", sign: "working" as const, unread: false }],
       terminals: [],
     }));

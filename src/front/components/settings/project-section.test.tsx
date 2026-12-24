@@ -314,6 +314,7 @@ async function setup(
       name,
       colorIndex: index,
       counts: { decision: 0, instruction: 0, working: 0 },
+      conversationTotal: id === second.id ? 1 : 0,
       conversations:
         id === second.id ? [{ id: "c2", title: "web work", sign: "working", unread: false }] : [],
       terminals: [],

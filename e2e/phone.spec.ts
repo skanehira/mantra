@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { ulid } from "ulid";
-import { rmSync, writeFileSync } from "node:fs";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
+import Database from "better-sqlite3";
+import { databasePath } from "./database-path";
 import { capture } from "./evidence";
 import { checkNewTab, linkPrompt, serveLinkDestinations } from "./web-links";
 import {
@@ -727,5 +729,86 @@ test("（US-093）スマホのマージ承認の会話の画面で「マージ�
     await capture(page, "マージが済み、一覧へ戻って完了を知らせた状態");
   } finally {
     cleanupMergeApprovalConversation(home, projectId, conversationId);
+  }
+});
+
+test("（US-028）スマホの一覧で、マージ承認と完了のセクションの見出しをタップして開閉でき、完了の残りを広げて会話を開ける", async ({
+  page,
+}) => {
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
+  const projectId = "e2e-phone-sections";
+  const conversationId = ulid();
+  const title = "注文 CSV の文字化けを直す";
+  const { projectPath } = seedMergeApprovalConversation(home, {
+    projectId,
+    projectName: "phone-sections",
+    conversationId,
+    title,
+  });
+  const now = Date.now();
+  const closed = Array.from({ length: 3 }, (_, index) => ({
+    id: ulid(),
+    title: `閉じた会話 ${String(index + 1).padStart(2, "0")}`,
+    closedAt: now - index * 1000,
+  }));
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.pragma("foreign_keys = ON");
+    const insert = db.prepare(
+      "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, last_seq, last_read_seq, last_activity_at, closed_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 0, 0, ?, ?)",
+    );
+    for (const chat of closed) {
+      insert.run(chat.id, projectId, chat.title, projectPath, chat.closedAt, chat.closedAt);
+    }
+  } finally {
+    db.close();
+  }
+  const cleanup = () => {
+    const closing = new Database(databasePath(home), { fileMustExist: true });
+    try {
+      closing.pragma("foreign_keys = ON");
+      closing.prepare("DELETE FROM conversations WHERE project_id = ?").run(projectId);
+    } finally {
+      closing.close();
+    }
+    cleanupMergeApprovalConversation(home, projectId, conversationId);
+  };
+  try {
+    await page.goto("/");
+    const merge = page.getByRole("region", { name: "マージ承認" });
+    const done = page.getByRole("region", { name: "完了" });
+    await expect(merge.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeVisible();
+    await capture(page, "一覧にマージ承認と完了のセクションが並ぶ");
+
+    const mergeButton = merge.getByRole("button", { name: /^マージ承認 / });
+    await mergeButton.click();
+    await expect(mergeButton).toHaveAttribute("aria-expanded", "false");
+    await expect(merge.getByRole("link", { name: new RegExp(title) })).toBeHidden();
+    await mergeButton.click();
+    await expect(mergeButton).toHaveAttribute("aria-expanded", "true");
+    await expect(merge.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+
+    const doneButton = done.getByRole("button", { name: /^完了 / });
+    await doneButton.click();
+    await expect(doneButton).toHaveAttribute("aria-expanded", "false");
+    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeHidden();
+    await capture(page, "完了の見出しをタップして完了のセクションを畳んだ状態");
+    await doneButton.click();
+    await expect(doneButton).toHaveAttribute("aria-expanded", "true");
+    await expect(done.getByRole("link").filter({ hasText: /^閉じた会話 01/ })).toBeVisible();
+
+    const oldest = done.getByRole("link").filter({ hasText: /^閉じた会話 03/ });
+    await expect(oldest).toBeHidden();
+    await done.getByRole("button", { name: /ほか \d+ 件を表示する/ }).click();
+    await expect(oldest).toBeVisible();
+    await capture(page, "ほか n 件を表示するを押して完了の残りを広げた状態");
+
+    await oldest.click();
+    await expect(page).toHaveURL(`/conversations/${closed[2]!.id}`);
+    await expect(page.getByRole("heading", { name: "閉じた会話 03", exact: true })).toBeVisible();
+    await capture(page, "残りを広げて開いた閉じた会話の画面");
+  } finally {
+    cleanup();
   }
 });

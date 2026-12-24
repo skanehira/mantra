@@ -1,7 +1,11 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import useSWR from "swr";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import { compareInboxRows, compareUrgentCards } from "../../../shared/inbox/order";
+import {
+  compareClosedCards,
+  compareInboxRows,
+  compareUrgentCards,
+} from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
@@ -13,6 +17,8 @@ import type { InboxStore, ListingResource } from "../../lib/inbox-store";
 import { transitionTasks, type TaskEvent, type TaskState } from "../list-tasks/transition";
 import type { SearchResult } from "../../lib/lifecycle/api";
 import { openTarget } from "../open-target";
+import { sectionDisplay, type SectionKind } from "../list-sections";
+import type { SectionStore } from "../section-store";
 import {
   LinkRow,
   WorkLink,
@@ -36,14 +42,30 @@ export function inboxSections(data: InboxResponse | null) {
   const listed = (data?.columns ?? []).flatMap((column) =>
     column.cards.map((card) => ({ card, column: column.name })),
   );
-  const bySection = (name: NonNullable<InboxCard["section"]>) =>
-    listed.filter(({ card }) => card.section === name);
+  const doneTotal = data?.columns.find((column) => column.name === "done")?.total ?? 0;
+  const urgent = listed
+    .filter(({ card }) => card.section === "decision" || card.section === "instruction")
+    .sort((a, b) => compareUrgentCards(a.card, b.card));
+  const rest = listed.filter(
+    ({ card }) => card.section !== "decision" && card.section !== "instruction",
+  );
+  const done = rest
+    .filter(({ column }) => column === "done")
+    .sort((a, b) => compareClosedCards(a.card, b.card));
+  const remaining = rest.filter(({ column }) => column !== "done");
+  const working = remaining
+    .filter(({ card }) => card.section === "working")
+    .sort((a, b) => compareInboxRows(a.card, b.card));
+  const merge = remaining
+    .filter(({ card, column }) => card.section === null && column === "merge")
+    .sort((a, b) => compareInboxRows(a.card, b.card));
   return {
-    listed,
-    urgent: [...bySection("decision"), ...bySection("instruction")].sort((a, b) =>
-      compareUrgentCards(a.card, b.card),
-    ),
-    working: bySection("working").sort((a, b) => compareInboxRows(a.card, b.card)),
+    listed: [...urgent, ...working, ...merge, ...done],
+    urgent,
+    working,
+    merge,
+    done,
+    doneTotal,
   };
 }
 
@@ -117,7 +139,9 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
 
 function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConnected: boolean) {
   const busy =
-    card.reason === "working" || (column === "implement" && card.reason === "background_waiting");
+    card.reason === "working" ||
+    (column === "implement" && card.reason === "background_waiting") ||
+    (column === "done" && card.sign === "working");
   if (busy && card.activity) {
     const { stageLabel, lastAction } = card.activity;
     const workTime =
@@ -157,6 +181,18 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConne
       primary: <span className="text-ink">{status}</span>,
       secondary: null,
     };
+  if (column === "done") {
+    const secondary = [
+      card.status === "PR を残して閉じた会話" ? card.status : null,
+      card.pullRequests,
+    ]
+      .filter((value): value is string => value !== null)
+      .join(" · ");
+    return {
+      primary: <span className="text-muted">{status}</span>,
+      secondary: secondary || null,
+    };
+  }
   return {
     primary: <span className="text-muted">{status}</span>,
     secondary: card.pullRequests,
@@ -304,8 +340,10 @@ function CardRow({
         title={card.title}
         sign={sign}
         unread={card.unread && (card.section === "decision" || card.section === "instruction")}
-        updated={formatElapsed(card.lastActivityAt, { now: () => now })}
-        updatePrefix={card.section === "working" && card.reason !== "pr_waiting"}
+        updated={column === "done" ? null : formatElapsed(card.lastActivityAt, { now: () => now })}
+        updatePrefix={
+          column !== "done" && card.section === "working" && card.reason !== "pr_waiting"
+        }
         project={showProject ? card.project.name : null}
         answers={card.threadAnswers}
         secondary={status.secondary}
@@ -365,6 +403,9 @@ function Sections({
   navigation,
   showProject,
   runnerConnected,
+  sectionStore,
+  screen,
+  expandClosed,
 }: {
   board: ListingResource<InboxResponse>;
   progress: ProgressApi | undefined;
@@ -373,10 +414,24 @@ function Sections({
   navigation: Pick<PhoneNavigation, "open">;
   showProject: boolean;
   runnerConnected: boolean;
+  sectionStore: SectionStore;
+  screen: string;
+  expandClosed: () => Promise<void>;
 }) {
   const tasks = useMemo(() => createListTasks(board, progress), [board, progress]);
   const state = useSyncExternalStore(tasks.subscribe, tasks.snapshot);
   const sections = inboxSections(data);
+  const [open, setOpen] = useState<Record<SectionKind, boolean>>(() => ({
+    urgent: sectionStore.isOpen(screen, "urgent"),
+    working: sectionStore.isOpen(screen, "working"),
+    merge: sectionStore.isOpen(screen, "merge"),
+    done: sectionStore.isOpen(screen, "done"),
+  }));
+  const toggle = (kind: SectionKind) => {
+    const next = !open[kind];
+    sectionStore.setOpen(screen, kind, next);
+    setOpen((current) => ({ ...current, [kind]: next }));
+  };
   const row = (listed: Listed) => (
     <CardRow
       key={listed.card.key}
@@ -389,6 +444,23 @@ function Sections({
       dispatch={tasks.dispatch}
     />
   );
+  const urgent = sectionDisplay("urgent", {
+    count: sections.urgent.length,
+    collapsed: !open.urgent,
+  });
+  const working = sectionDisplay("working", {
+    count: sections.working.length,
+    collapsed: !open.working,
+  });
+  const merge = sectionDisplay("merge", {
+    count: sections.merge.length,
+    collapsed: !open.merge,
+  });
+  const done = sectionDisplay("done", {
+    count: sections.done.length,
+    total: sections.doneTotal,
+    collapsed: !open.done,
+  });
   const work = sections.working.filter(({ card }) => card.reason !== "pr_waiting").length;
   const prWait = sections.working.length - work;
   const sub = [work > 0 ? `作業 ${work}` : "", prWait > 0 ? `PR 待ち ${prWait}` : ""]
@@ -396,11 +468,44 @@ function Sections({
     .join("・");
   return (
     <>
-      <Section title="要対応" icon="decision" empty="要対応はありません">
+      <Section
+        title="要対応"
+        icon="decision"
+        count={urgent.count}
+        open={urgent.rows}
+        onToggle={() => toggle("urgent")}
+        empty={urgent.emptyNote ? "要対応はありません" : undefined}
+      >
         {sections.urgent.map(row)}
       </Section>
-      <Section title="進行中" icon="working" sub={sub}>
+      <Section
+        title="進行中"
+        icon="working"
+        sub={sub}
+        count={working.count}
+        open={working.rows}
+        onToggle={() => toggle("working")}
+      >
         {sections.working.map(row)}
+      </Section>
+      <Section
+        title="マージ承認"
+        icon="waiting"
+        count={merge.count}
+        open={merge.rows}
+        onToggle={() => toggle("merge")}
+      >
+        {sections.merge.map(row)}
+      </Section>
+      <Section
+        title="完了"
+        icon="done"
+        count={done.count}
+        open={done.rows}
+        onToggle={() => toggle("done")}
+        more={done.more > 0 ? { count: done.more, onPress: () => void expandClosed() } : undefined}
+      >
+        {sections.done.map(row)}
       </Section>
     </>
   );
@@ -438,12 +543,16 @@ export function InboxScreen({
   navigation,
   actions,
   header,
+  sectionStore,
+  expandClosed,
 }: {
   inbox: Pick<InboxStore, "inbox" | "runnerConnected" | "subscribeRunner">;
   navigation: PhoneNavigation;
   actions?: ReactNode;
   progress?: ProgressApi;
   header?: ReactNode;
+  sectionStore: SectionStore;
+  expandClosed: () => Promise<void>;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
   const runnerConnected = useSyncExternalStore(inbox.subscribeRunner, inbox.runnerConnected);
@@ -461,6 +570,9 @@ export function InboxScreen({
             navigation={navigation}
             showProject
             runnerConnected={runnerConnected}
+            sectionStore={sectionStore}
+            screen="inbox"
+            expandClosed={expandClosed}
           />
         ) : (
           <ListingState
@@ -501,7 +613,7 @@ export function ProjectsScreen({
                   ? { aside: `判断待ち ${project.counts.decision}` }
                   : {}),
               }}
-              second={<RowStatus text={`会話 ${project.conversations.length} 件`} />}
+              second={<RowStatus text={`会話 ${project.conversationTotal} 件`} />}
             />
           ))
         ) : (
@@ -523,12 +635,16 @@ export function ProjectScreen({
   id,
   navigation,
   actions,
+  sectionStore,
+  expandClosed,
 }: {
   inbox: Pick<InboxStore, "board" | "projects" | "runnerConnected" | "subscribeRunner">;
   id: string;
   navigation: PhoneNavigation;
   actions?: ReactNode;
   progress?: ProgressApi;
+  sectionStore: SectionStore;
+  expandClosed: () => Promise<void>;
 }) {
   const board = inbox.board(id);
   const state = useSyncExternalStore(board.subscribe, board.snapshot);
@@ -561,6 +677,9 @@ export function ProjectScreen({
             navigation={navigation}
             showProject={false}
             runnerConnected={runnerConnected}
+            sectionStore={sectionStore}
+            screen={`project:${id}`}
+            expandClosed={expandClosed}
           />
         )}
       </main>

@@ -58,7 +58,7 @@ PC では選択中のワークスペースの会話をボードに並べ、要�
 | 一覧の取得 (`GET /api/inbox`) | 契約 | 不変条件: 保存するデータを持たず、読むだけである |
 | 開いたままの読み直しの契機 (知らせと 5 秒ごと) | デシジョンテーブル | 状態機械: 読み直すかは、知らせの有無・前の読み直しを始めてからの時間・ブラウザのタブが見えているかで毎回決まり、画面は読み直しの途中かどうか以外の状態を持たない |
 | 左のツリーの絞り込みと開閉 | デシジョンテーブル | 状態機械: 表示する項目は手元の一覧、検索語、見出しの開閉だけで決まる。検索に通信は要らない |
-| ツリーの取得 (`GET /api/projects`) | 契約 | 不変条件: ボードと同じカードから読み取るだけである |
+| ツリーの取得 (`GET /api/projects`) | 契約 | 不変条件: ボードと同じカードから読み取るだけである。例外として、プロジェクトの会話の数 (`conversationTotal`) に含める閉じた会話の数だけは、ツリーの取得が閉じた会話を読まないため Repository が `conversations` から数える |
 
 ## 入出力と振る舞い
 
@@ -388,7 +388,7 @@ PR の段階の行は、会話の工程が PR か merge 済みのカードと、
 - 要対応のカードの最後の更新は、会話かスレッドに記録が増えると変わる (例: スレッドに回答が届く)。PR の確認で PR の段階が変わり、要対応に移ったときは、移った時刻ではなく、その会話とスレッドの最後の更新の時刻で並ぶ
 - 経過は、1 分未満を `<秒>秒前`、1 時間未満を `<分>分前`、1 日未満を `<時間>時間前`、それ以上を `<日>日前` と書く。画面が 30 秒ごとに計算し直す
 - 完了のカラムのカードは、経過ではなく「完了のカードの作業にかかった時間」を出す
-- 並びの決まりは、ボードの組み立てとツリーの要対応の組み立て、スマホの一覧とプロジェクトの画面の要対応と進行中の並びが同じ関数を使う (`src/shared/inbox/order.ts`)
+- 並びの決まりは、ボードの組み立てとツリーの要対応の組み立て、スマホの一覧とプロジェクトの画面の要対応と進行中の並び、一覧のマージ承認と完了の並びが同じ関数を使う (`src/shared/inbox/order.ts`)
 
 決定: 要対応のカラムだけ、判断待ちと指示待ちを混ぜて最後の更新が新しい順に並べる。応答・設計・実装・マージ承認・PR のカラムは、会話を作った時刻で並べる。
 理由: 要対応は、開発者が上から順に拾って判断する場所である。最近動いたもの、たとえばスレッドに回答が届いたものや、新しい質問が届いたものを上に置くと、いま見るべきものから順に読める。応答・設計・実装・マージ承認・PR のカラムは、AI が作業を進めてもカードが入れ替わると目で追えなくなるので、作った時刻のままにする。要対応でも、開発者がカードを開いて読むだけでは最後の更新は変わらないので、並びは変わらない。
@@ -803,6 +803,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
       "name": "shop-api",
       "colorIndex": 0,
       "counts": { "decision": 3, "instruction": 1, "working": 2 },
+      "conversationTotal": 6,
       "conversations": [ { "id": "01JE…", "title": "エラー処理の調査", "sign": "working", "unread": false } ],
       "terminals": [ { "id": "01JG…", "worktreeId": null, "name": "main" } ]
     }
@@ -821,6 +822,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - 要対応とプロジェクトの両方にある対象は、それぞれの見出しを展開したときに出す。`Space n` の候補は `projects` の名前を使う (`features/conversation.md`「会話を始めるモーダル」)
 - `sign` と `unread` の決め方は「GET /api/inbox」のカードと同じにする
 - `counts` は、そのプロジェクトのカードのうち、記号が判断待ち・指示待ち・作業中のものの枚数である。`urgent` にあるものも数える
+- `conversationTotal` は、そのプロジェクトの会話のうち、スマホのプロジェクトの画面の 4 つのセクションに出す会話の数である。要対応・進行中・マージ承認・完了の合計で、完了は畳んだ分も含める。スレッドは数えない。スマホのプロジェクトのタブの「会話 <n> 件」に使う (`features/phone.md`「一覧のセクション」)
 
 ### POST /api/push/subscriptions
 
@@ -873,7 +875,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | ボードの応答とツリーの応答のスキーマ (`pullRequests`・`designCompletedAt`・`doneAt`・`workDurationMs`・`stageLabel`・`stageChangedAt`・`workTime` を持ち、完了に使わなくなった `mergedAt` を外す。`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外す。カラムの `name` に `pending` を足し、「エッジケースの決定」12 のとおりにする。issue の行にしか使わない理由 `design_review`・`flow_waiting` と、ツリーの `issues`・`issueCount` も外す)。要対応の各項目にも `lastActivityAt` を必須とする | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や完了の会話の完了のカード、実装のカラムのカードの進捗と `tree`、返す完了のカードの作業にかかった時間 (タスクの時間の合計か、タイムラインが無いときは会話を作った時刻から完了までの時間)) → conversations, conversation_events, questions, conversation_pull_requests, timeline_entries, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 変化を受けた行の計算し直し (通知の判定に渡す) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
-| 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナルをまとめる → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts` | 足す |
+| 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナル、スマホのプロジェクトの画面に出す会話の数 (`conversationTotal`) をまとめる。ツリーの取得は閉じた会話を読まないため、閉じた会話の数は Repository が数える → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | 動いている通常のターミナルの一覧を読む Port。実物は、`src/server/app.ts` で workspace のモジュールのターミナルの一覧を読む口を渡す (`features/worktree-terminal.md`「実装の配置」) | ドメイン | `src/server/modules/inbox/domain/ports.ts` | 足す |
 | 通知を出すかの判定 (工程が PR か merge 済みの行は既読でも出すこと、`pr_waiting` から指示待ちに戻った行の契機を含む)、取り下げ (会話を閉じたとき・会話の削除・プロジェクトの解除から呼ぶ口を含む) → notifications (見ている対象は `features/runtime.md` の `ws-hub.ts` から読む) | ユースケース | `src/server/modules/inbox/usecase/notify.ts` | 足す |
 | 通知の契機の基準 (工程が PR か merge 済みの行の PR の段階の変化) | ドメイン | `src/server/modules/inbox/domain/notification-basis.ts` | 足す |

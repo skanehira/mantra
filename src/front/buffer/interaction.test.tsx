@@ -2247,6 +2247,7 @@ it("（US-068）左のツリーのターミナルの行で Enter を押してタ
         name: "shop-api",
         colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
+        conversationTotal: 0,
         conversations: [],
         terminals: [{ id: "t1", worktreeId: null, name: "main" }],
       },

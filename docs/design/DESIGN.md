@@ -184,6 +184,7 @@ flowchart LR
 | `FIREWORKS_API_KEY` | ランナーの Fireworks 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Fireworks に接続する」に従う |
 | `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `MANTRA_GH` | `gh` を偽物に差し替える指定 |
+| `MANTRA_INBOX_CLOSED_SHOWN` | 一覧の完了のカラムに出す件数の上限。E2E が小さい値に変えるために使う |
 | `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) |
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `MANTRA_LOG_LEVEL` | ログの細かさ |

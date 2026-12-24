@@ -71,6 +71,7 @@ export function inboxFixture(data = board({ urgent: [card()] }), visibility?: Ta
         name: "shop-api",
         colorIndex: 0,
         counts: { decision: 1, instruction: 0, working: 0 },
+        conversationTotal: 1,
         conversations: [{ id: "c", title: "予約 API の壁打ち", sign: "decision", unread: true }],
         terminals: [],
       },

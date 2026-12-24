@@ -38,6 +38,10 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
         counts: Object.fromEntries(
           counted.map((sign) => [sign, cards.filter(({ card }) => card.sign === sign).length]),
         ) as Record<(typeof counted)[number], number>,
+        conversationTotal:
+          cards.filter(
+            ({ card, column }) => column === "done" || card.section !== null || column === "merge",
+          ).length + p.closedChatCount,
         conversations: sectionedConversations(p, cards)
           .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
           .map((c) => ({

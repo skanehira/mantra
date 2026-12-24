@@ -49,7 +49,7 @@ function implementing(backgroundWait: BackgroundWait | null): InboxProject {
     ],
     questions: [],
   };
-  return { id: "p", name: "project-p", conversations: [conversation] };
+  return { id: "p", name: "project-p", closedChatCount: 0, conversations: [conversation] };
 }
 
 const task = (alive: boolean) => ({

@@ -564,7 +564,9 @@ it("（US-028）スマホの一覧のタブの赤い丸に、要対応の行の�
   );
   const { services } = appServices("/", { inbox: fixture.store });
   await openPhone(services);
-  const badge = screen.getByLabelText("要対応 2 件");
+  const badge = within(screen.getByRole("navigation", { name: "タブ" })).getByLabelText(
+    "要対応 2 件",
+  );
   expect({
     text: badge.textContent,
     red: badge.className.includes("bg-wait"),

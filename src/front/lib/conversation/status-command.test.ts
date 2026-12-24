@@ -401,6 +401,7 @@ describe(":status の対象を引く lookup", () => {
         name: "p",
         colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
+        conversationTotal: 1,
         conversations: [{ id: "tree", title: "t", sign: "waiting", unread: false }],
         terminals: [],
       },

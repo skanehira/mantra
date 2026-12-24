@@ -114,6 +114,7 @@ it("未読の判断待ちと指示待ちだけをタイトルに数え、更新�
         ...entries[0].project,
         colorIndex: 0,
         counts: { decision: 1, instruction: 2, working: 1 },
+        conversationTotal: entries.length,
         conversations: entries.map(({ id, title, sign, unread }) => ({ id, title, sign, unread })),
         terminals: [],
       },
