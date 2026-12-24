@@ -1029,7 +1029,12 @@ export function Buffer({
       if (event.target !== view.contentDOM) return;
       controller?.rememberActive(logicalSide, splitId);
       if (splitId === undefined || controller?.snapshot().splitId === splitId)
-        controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
+        controller?.update({
+          active: logicalSide,
+          mode: vimMode(view),
+          number: vimCount(view),
+          commandFocused: false,
+        });
     };
     const pressFold = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest(foldButton))

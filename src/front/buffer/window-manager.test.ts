@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { WindowManager } from "./window-manager";
+import { WindowManager, bottomRowOwner } from "./window-manager";
 import { layoutIds } from "./window-layout";
 import type { PromptSpec } from "./controller";
 
@@ -327,4 +327,28 @@ describe("分割ウィンドウの管理", () => {
       upOfBottomRight: topLeft.id,
     });
   });
+});
+
+describe("ウィンドウの下の行を出すウィンドウ", () => {
+  it.each([
+    { window: "main" as const, promptFromRight: false, rightOpen: true, expected: "w2" },
+    { window: "side" as const, promptFromRight: false, rightOpen: true, expected: "w2" },
+    { window: "tree" as const, promptFromRight: false, rightOpen: true, expected: "w2" },
+    { window: "right" as const, promptFromRight: false, rightOpen: true, expected: "right" },
+    { window: "prompt" as const, promptFromRight: false, rightOpen: true, expected: "w2" },
+    { window: "prompt" as const, promptFromRight: true, rightOpen: true, expected: "right" },
+    { window: "prompt" as const, promptFromRight: true, rightOpen: false, expected: "w2" },
+  ])(
+    "$window (右の入力欄: $promptFromRight、右のウィンドウ: $rightOpen) の行は $expected に出す",
+    ({ window, promptFromRight, rightOpen, expected }) => {
+      expect(
+        bottomRowOwner({
+          window,
+          splitId: "w2",
+          promptFromRight,
+          rightOpen,
+        }),
+      ).toBe(expected);
+    },
+  );
 });

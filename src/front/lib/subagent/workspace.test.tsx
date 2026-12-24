@@ -479,7 +479,7 @@ it.each([
   expect(search).not.toBeInTheDocument();
 });
 
-it("通常のコマンド入力中に一覧を閉じると入力は続き、Esc で会話にフォーカスが戻る", async () => {
+it("通常のコマンド入力中に一覧を閉じると、右のウィンドウの下の行のコマンド行を閉じて会話にフォーカスが戻る", async () => {
   const { controller } = await mount();
   await act(() => controller.run("subagent.list"));
   const list = within(screen.getByRole("region", { name: "サブエージェント: 決済" }));
@@ -491,11 +491,13 @@ it("通常のコマンド入力中に一覧を閉じると入力は続き、Esc 
   fireEvent.mouseDown(close);
   fireEvent.click(close);
 
-  expect(input).toHaveFocus();
-  expect(input).toHaveValue("help");
-  expect(controller.snapshot().mode).toBe("COMMAND");
-  fireEvent.keyDown(input, { key: "Escape" });
-  expect(lineView(screen.getByRole("region", { name: "決済" })).contentDOM).toHaveFocus();
+  expect({
+    command: controller.snapshot().command,
+    input: screen.queryByRole("textbox", { name: "コマンド" }),
+    mode: controller.snapshot().mode,
+    focused:
+      lineView(screen.getByRole("region", { name: "決済" })).contentDOM === document.activeElement,
+  }).toEqual({ command: null, input: null, mode: "NORMAL", focused: true });
 });
 
 it("0 件の案内で始めた検索を取り消すと、最初に届いた一覧の先頭の作業を開ける", async () => {

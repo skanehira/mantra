@@ -4013,7 +4013,7 @@ function MoveToSpace({ names, target, projects, members, initial, cancel, move }
       next.focus(); setPicked(next.value);
     }
   };
-  return <div className="absolute inset-0 z-40 bg-slate-950/25 grid place-items-center p-4">
+  return <div className="absolute inset-0 bottom-7 z-20 bg-slate-950/25 grid place-items-center p-4">
     <div role="dialog" aria-modal="true" aria-labelledby="move-title" onKeyDown={keys} data-sketch-change="ws:移動元と移動先"
       className="w-full min-w-0 max-w-[34rem] max-h-full overflow-auto rounded-xl bg-surface shadow-overlay text-sm">
       <div className="flex justify-between items-center px-6 pt-5">
@@ -4461,6 +4461,47 @@ function RegistrationPath({value, setValue, initialClosed, onSubmit, onCancel, o
   </div>;
 }
 
+function PcMessageRow({ confirm, mode, cmd, cmdSel, cmdClosed, msg, setCmd, setCmdSel, setCmdClosed, setMode, setShellResult, showMessage, runCmd }) {
+  const shown = Boolean(confirm || mode === "COMMAND" || msg);
+  if (!shown) return null;
+  return <div data-sketch-change="0:メッセージ行" className={`relative z-30 ${mode === "COMMAND" ? "min-h-10 py-2 px-3 text-[15px] leading-6" : "h-7 px-3 text-[13px]"} shrink-0 border-t border-line bg-ground flex items-center gap-3 whitespace-nowrap`}>
+    {confirm ? <span className="flex-1 min-w-0 truncate font-bold" role="alertdialog" aria-label="確認">{confirm.t}<span className="font-mono font-normal ml-3">(y / n)</span></span>
+      : mode === "COMMAND" ? (() => {
+          const shellMode = cmd.startsWith("!") || cmd.startsWith("r!");
+          const shellPrefix = cmd.startsWith("r!") ? "r!" : "!";
+          const cands = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
+          const sel = Math.min(cmdSel, Math.max(0, cands.length - 1));
+          const replaceShellWord = (c, insert, cont) => {
+            const rest = c.slice(shellPrefix.length).replace(/^[ \t]+/, "");
+            const m = /^([^\s]*)\s(.*)$/.exec(rest);
+            if (!m) return shellPrefix + insert + (cont ? "" : " ");
+            const parts = m[2].split(/\s/);
+            const before = parts.slice(0, -1).join(" ");
+            return shellPrefix + m[1] + " " + (before ? before + " " : "") + insert + (cont ? "" : " ");
+          };
+          const pick = (i) => { const c = cands[i]; if (!c) return; if (shellMode) { setCmd(replaceShellWord(cmd, c.text, c.cont)); setCmdSel(0); setCmdClosed(!c.cont); } else { setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); } };
+          const runShell = () => {
+            const text = cmd.slice(shellPrefix.length).trim();
+            if (!text) { showMessage("実行するコマンドを入れてください", "error"); return; }
+            setShellResult({ command: text, shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean", error: "" });
+            setMode("NORMAL");
+          };
+          return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span className="flex min-w-0 flex-1 items-center"><span aria-hidden="true">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 min-w-0 bg-transparent border-0"
+              onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
+                if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
+                if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setCmdSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
+                if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
+                if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
+                if (e.key === "Tab" && list.length) { e.preventDefault(); pick(Math.min(cmdSel, list.length - 1)); return; }
+                if (e.key === "Enter") { e.preventDefault(); if (list.length) { if (shellMode) { pick(Math.min(cmdSel, list.length - 1)); return; } setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); return; } setMode("NORMAL"); if (shellMode) runShell(); else runCmd(cmd); } }} /></span>
+            {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change={shellMode ? "cmdline:シェルコマンドの候補" : "status-pending:ステータスの候補"} hint={shellMode ? [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab / Enter", "入れる"], ["Esc", "閉じる"]] : [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
+          </span>;
+        })()
+      : msg ? <span role={msg.kind === "error" ? "alert" : "status"} className={`flex-1 min-w-0 truncate ${msg.kind === "error" ? "text-wait" : "text-ink"}`}>{msg.kind === "error" ? "! " : ""}{msg.t}</span>
+      : <span className="flex-1" />}
+  </div>;
+}
+
 function PC() {
   const [spaces, setSpaces] = useKept("pc.spaces", WS_NAMES);
   const definitions = { ...FIELDS, ワークスペース: { type: "choice", options: opts(...spaces) } };
@@ -4596,7 +4637,7 @@ function PC() {
   const [stockUi] = useState(() => once("pc.stockUi") ?? null);
   const [stockQuoteOpen] = useState(() => once("pc.stockQuoteOpen") === true);
 
-  /* メッセージは押したキーへの応答で、最新の 1 件だけをステータス行のすぐ上のメッセージ行に出す。時間では消さず、次に操作のキーを押すと消える。
+  /* メッセージは押したキーへの応答で、最新の 1 件だけを操作したウィンドウの下のメッセージ行に出す。時間では消さず、次に操作のキーを押すと消える。
      出したメッセージは :messages の一覧にも古い順に 100 件まで残す (notices.md「メッセージ行」) */
   const [msgLog, setMsgLog] = useState(() => once("pc.msgLog") ?? []);
   const showMessage = useCallback((t, kind = "info") => {
@@ -5455,6 +5496,10 @@ function PC() {
             onSubmit={submit} onClose={closeInput} onMode={onMode("prompt")} onImages={setPromptImages} onView={(w) => { views.current.prompt = w; }} onFocus={() => setFocus("prompt")} act={onAct("prompt")} />
         </div>
   );
+  const rowOwner = (focus === "right" || (focus === "prompt" && promptFromRight))
+    ? "right"
+    : panesDemo ? (panesDemo.focus === "pane2" ? "pane2" : "main") : "main";
+  const messageRow = { confirm, mode, cmd, cmdSel, cmdClosed, msg, setCmd, setCmdSel, setCmdClosed, setMode, setShellResult, showMessage, runCmd };
   return (
     <div ref={box} data-app-frame tabIndex={-1} onKeyDown={resumePicker || switchFinder || moveHere ? undefined : onTerm} onKeyDownCapture={resumePicker || switchFinder ? undefined : onGuard} className="relative h-[calc(100vh-6rem)] min-h-[34rem] flex flex-col rounded-xl border border-line outline-none bg-surface overflow-hidden">
       <div ref={windowRow} data-window-row onFocus={e=>{if(e.target.closest(".sn,.pref"))setMode(e.target.tagName==="INPUT"?"INSERT":"NORMAL")}} className="relative flex-1 min-h-0 grid" style={{ gridTemplateRows: "minmax(0,1fr)", gridTemplateColumns: [...(treeOpen ? ["15rem"] : []), "minmax(0,1fr)", ...(right ? [`${shownW}rem`] : [])].join(" ") }}>
@@ -5466,6 +5511,7 @@ function PC() {
         </section>}
         <div className="main-col flex min-h-0 min-w-0 flex-col">
         <div className={`flex min-h-0 min-w-0 flex-1 ${panesDemo?.orientation === "horizontal" ? "flex-col" : "flex-row"}`}>
+        <div className="main-pane flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="split-row flex min-h-0 min-w-0 flex-1">
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
@@ -5503,6 +5549,9 @@ function PC() {
           </Frame>
         )}
         </div>
+        {panesDemo ? (panesDemo.focus === "main" ? promptBox : null) : promptFromRight ? null : promptBox}
+        {rowOwner === "main" ? <PcMessageRow {...messageRow} /> : null}
+        </div>
         {panesDemo && (
           <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${panesDemo.orientation === "horizontal" ? "border-t" : "border-l"} border-line`}>
             <div className="split-row flex min-h-0 min-w-0 flex-1">
@@ -5511,10 +5560,10 @@ function PC() {
               </Frame>
             </div>
             {panesDemo.focus === "pane2" ? promptBox : null}
+            {rowOwner === "pane2" ? <PcMessageRow {...messageRow} /> : null}
           </div>
         )}
         </div>
-          {panesDemo ? (panesDemo.focus === "main" ? promptBox : null) : promptFromRight ? null : promptBox}
           {registrationBox}
         </div>
         {right && (
@@ -5532,6 +5581,7 @@ function PC() {
               : <ItemWindow key={right} side="right" posKey={right} lines={rightMenu} marks={rightMarks} change="15:部品のウィンドウ" startLine={right === "subagents" || right === "commands" ? 0 : right === "messages" ? rightMenu.length - 1 : rightAct ? rightMenu.findIndex((l) => l.k === "act" && l.num === rightAct) : longTitle && right === "files" ? rightMenu.findIndex((l) => l.long) : undefined} {...bufProps("right")} />}</Boundary>
           </Frame>
           {promptFromRight ? promptBox : null}
+          {rowOwner === "right" ? <PcMessageRow {...messageRow} /> : null}
         </div>
         )}
         <Notices view={noteView} notes={notes} cur={noteCur} btn={noteBtn} boxRef={notesBox} onKey={onNotesKey} onPick={pickNote} onDismiss={dismissNote} onAct={noteAct} onOpen={openNotes} spaceOfNote={spaceOfNote} />
@@ -5543,7 +5593,7 @@ function PC() {
         </div>
       )}
       {viewer && (
-        <div role="dialog" aria-label={`${viewer.diagram ? "図" : "画像"} ${viewer.k} / ${viewer.n}`} data-sketch-change={viewer.diagram ? "mermaid:図のモーダル" : "image-modal:画像のモーダル"} onMouseDown={(e) => { if (e.target === e.currentTarget) setViewer(null); }} className="absolute inset-x-0 top-0 bottom-14 z-20 flex flex-col items-center justify-center gap-2 p-8" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
+        <div role="dialog" aria-label={`${viewer.diagram ? "図" : "画像"} ${viewer.k} / ${viewer.n}`} data-sketch-change={viewer.diagram ? "mermaid:図のモーダル" : "image-modal:画像のモーダル"} onMouseDown={(e) => { if (e.target === e.currentTarget) setViewer(null); }} className="absolute inset-x-0 top-0 bottom-7 z-20 flex flex-col items-center justify-center gap-2 p-8" style={{ backgroundColor: "rgba(26, 29, 36, 0.6)" }}>
           <p className="text-[13px] font-bold text-ground flex flex-wrap items-baseline justify-center gap-4">{viewer.diagram ? "図" : "画像"} {viewer.k} / {viewer.n}<span data-sketch-change="statusline:キーの案内" className="text-[12px] font-normal">{[...(viewer.n > 1 ? [["Ctrl+h", viewer.diagram ? "前の図" : "前の画像"], ["Ctrl+l", viewer.diagram ? "次の図" : "次の画像"]] : []), ...(viewer.tall ? [["j / k / h / l", "動かす"]] : []), ["Esc", "閉じる"]].map(([k, d]) => <span key={k} className="mr-4"><span className="font-mono">{k}</span> {d}</span>)}</span></p>
           {viewer.diagram && viewer.tall
             ? <div className="min-h-0 w-full flex-1 overflow-auto rounded border border-line bg-ground p-4" style={{ maxHeight: "calc(100% - 2rem)" }}><img src={"data:image/svg+xml;utf8," + encodeURIComponent(mermaidSvg(MERMAID_TALL))} alt={`図 ${viewer.k} / ${viewer.n}`} className="mx-auto block max-w-none" /></div>
@@ -5564,7 +5614,7 @@ function PC() {
             onSave={(value) => { setAgents((old) => ({ ...old, [goKey(v)]: [...agentChanges, value] })); setAgentMenu({}); }} />
         </div>
       </div>}
-      {deletingSpace && <div className="absolute inset-0 bottom-14 z-40 bg-slate-950/15" data-sketch-change="ws:削除前の確認">
+      {deletingSpace && <div className="absolute inset-0 bottom-7 z-20 bg-slate-950/15" data-sketch-change="ws:削除前の確認">
         <div className="absolute left-3 top-[4.75rem] w-[min(20rem,90%)] bg-surface rounded-lg shadow-float text-sm p-4">
           <h2 className="flex gap-2 items-start font-bold text-wait"><span><Icon s={5} d={binIcon}/></span><span className="break-all">「{space}」を削除しますか?</span></h2>
           <p className="mt-3 leading-6">登録中のプロジェクトはありません。</p>
@@ -5648,43 +5698,6 @@ function PC() {
           </section>
         </div>
       )}
-      {/* メッセージ行。確認・コマンド行・メッセージのどれか 1 つを出し、出すものが無いときは場所を取らない (notices.md「メッセージ行」) */}
-      {(confirm || mode === "COMMAND" || msg) && <div data-sketch-change="0:メッセージ行" className={`${mode === "COMMAND" ? "min-h-10 py-2 px-3 text-[15px] leading-6" : "h-7 px-3 text-[13px]"} shrink-0 border-t border-line bg-ground flex items-center gap-3 whitespace-nowrap`}>
-        {confirm ? <span className="flex-1 min-w-0 truncate font-bold" role="alertdialog" aria-label="確認">{confirm.t}<span className="font-mono font-normal ml-3">(y / n)</span></span>
-          : mode === "COMMAND" ? (() => {
-              const shellMode = cmd.startsWith("!") || cmd.startsWith("r!");
-              const shellPrefix = cmd.startsWith("r!") ? "r!" : "!";
-              const cands = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
-              const sel = Math.min(cmdSel, Math.max(0, cands.length - 1));
-              const replaceShellWord = (c, insert, cont) => {
-                const rest = c.slice(shellPrefix.length).replace(/^[ \t]+/, "");
-                const m = /^([^\s]*)\s(.*)$/.exec(rest);
-                if (!m) return shellPrefix + insert + (cont ? "" : " ");
-                const parts = m[2].split(/\s/);
-                const before = parts.slice(0, -1).join(" ");
-                return shellPrefix + m[1] + " " + (before ? before + " " : "") + insert + (cont ? "" : " ");
-              };
-              const pick = (i) => { const c = cands[i]; if (!c) return; if (shellMode) { setCmd(replaceShellWord(cmd, c.text, c.cont)); setCmdSel(0); setCmdClosed(!c.cont); } else { setCmd(`status ${c.text}`); setCmdSel(0); setCmdClosed(true); } };
-              const runShell = () => {
-                const text = cmd.slice(shellPrefix.length).trim();
-                if (!text) { showMessage("実行するコマンドを入れてください", "error"); return; }
-                setShellResult({ command: text, shell: "zsh", cwd: "~/src/shop-api", state: "done", code: 0, output: "On branch main\nYour branch is up to date with 'origin/main'.\n\nnothing to commit, working tree clean", error: "" });
-                setMode("NORMAL");
-              };
-              return <span className="relative flex-1 min-w-0 flex items-center" data-sketch-change="cmdline:コマンド行の見た目"><span className="flex min-w-0 flex-1 items-center"><span aria-hidden="true">:</span><input autoFocus aria-label="コマンド" value={cmd} onChange={(e) => { setCmd(e.target.value); setCmdSel(0); setCmdClosed(false); }} className="cmd-input flex-1 min-w-0 bg-transparent border-0"
-                  onKeyDown={(e) => { e.stopPropagation(); if (e.nativeEvent.isComposing) return; const list = cmdClosed ? [] : (shellMode ? cmdShellCands(cmd) : cmdStatusCands(cmd));
-                    if (e.ctrlKey && (e.key === "n" || e.key === "p")) { if (!list.length) return; e.preventDefault(); setCmdSel((i) => (i + (e.key === "n" ? 1 : -1) + list.length) % list.length); return; }
-                    if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setCmdSel((i) => (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length); return; }
-                    if (e.ctrlKey && e.key === "e") { if (list.length) { e.preventDefault(); setCmdClosed(true); } return; }
-                    if (e.key === "Escape" || (e.ctrlKey && e.key === "[")) { e.preventDefault(); if (list.length) { setCmdClosed(true); return; } setMode("NORMAL"); return; }
-                    if (e.key === "Tab" && list.length) { e.preventDefault(); pick(Math.min(cmdSel, list.length - 1)); return; }
-                    if (e.key === "Enter") { e.preventDefault(); if (list.length) { if (shellMode) { pick(Math.min(cmdSel, list.length - 1)); return; } setMode("NORMAL"); const c = list[Math.min(cmdSel, list.length - 1)]; runCmd(c ? `status ${c.text}` : cmd); return; } setMode("NORMAL"); if (shellMode) runShell(); else runCmd(cmd); } }} /></span>{cands.length === 0 && <span className="ml-2 text-[12px] font-sans shrink-0"><Hint items={[["Enter", "実行"], ["Esc", "やめる"], [":h", "ヘルプ"]]} /></span>}
-                {cands.length > 0 && <CompletionWindow cands={cands} sel={sel} left={0} spot={{ bottom: "100%", left: 0 }} onPick={pick} change={shellMode ? "cmdline:シェルコマンドの候補" : "status-pending:ステータスの候補"} hint={shellMode ? [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab / Enter", "入れる"], ["Esc", "閉じる"]] : [["Ctrl+n Ctrl+p", "選ぶ"], ["Tab", "入れる"], ["Enter", "実行"], ["Esc", "閉じる"]]} />}
-              </span>;
-            })()
-          : msg ? <span role={msg.kind === "error" ? "alert" : "status"} className={`flex-1 min-w-0 truncate ${msg.kind === "error" ? "text-wait" : "text-ink"}`}>{msg.kind === "error" ? "! " : ""}{msg.t}</span>
-          : <span className="flex-1" />}
-      </div>}
       <div className="h-7 shrink-0 text-[12px] flex gap-3 border-t border-line bg-ground items-center px-2 overflow-hidden whitespace-nowrap">
         {(() => { const resumeSearch = (resumePicker && !resumePicker.workspace && !resumePicker.pending) || switchFinder; const shownMode = spaceMenu === "create" || registration?.menu === "create" || starter?.focus === "field" || resumeSearch ? "INSERT" : mode; return <span className={`rounded px-2 text-[12px] leading-4 font-mono font-bold text-ground ${/^VISUAL/.test(shownMode) ? "bg-accent" : { INSERT: "bg-done", REPLACE: "bg-done", TERMINAL: "bg-doing", COMMAND: "bg-ink", IMAGE: "bg-accent" }[shownMode] || "bg-muted"}`}>{shownMode}</span>; })()}
         {multi && <span className="font-bold text-accent shrink-0">{`マーク ${multi.cards.length} 件`}{multi.target ? ` → ${multi.target}` : ""}</span>}
@@ -6608,7 +6621,8 @@ const SCREENS = [
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
-  ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
+  ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、操作したウィンドウの下のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
+  ["PC", "分割ウィンドウ", "上下・左右に分けた分割ウィンドウと右のウィンドウ。確認・コマンド行・検索の欄・メッセージは操作したウィンドウの下の行に出る。pc-windows--new / pc-windows--focus / pc-windows--terminal / pc-windows--cmdline / pc-windows--cmdline-input / pc-windows--message / pc-windows--right-cmdline", "US-100, UC-002"],
   ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中・マージ承認・完了の一覧、見出しの開閉、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話",
     "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
@@ -6636,7 +6650,7 @@ const SHELL = [
   ["初回接続", "サーバーの状態と復元世代を確認してからメイン画面を開く"],
   ["404 / 権限なし / ネットワークエラー", "主のウィンドウの中に出し「一覧へ戻る」「再読み込み」を置く。ツリーは使えるまま残す"],
   ["通知", "裏で起きた対応の要る出来事 (判断待ち・指示待ち、AI 側の失敗、アプリの更新) を、主のウィンドウの右上に重ねて出す。届くとバナーで 6 秒出し、開くか消すまで残す。Space u で一覧を開く"],
-  ["メッセージ", "押したキーへの応答を、ステータス行のすぐ上のメッセージ行に 1 行で出し、次のキーで消す。エラーは wait の色で先頭に ! を付ける。:messages で、このタブで出したものを読み返せる。結果が画面に見える操作には出さない"],
+  ["メッセージ", "押したキーへの応答を、操作したウィンドウの下のメッセージ行に 1 行で出し、次のキーで消す。エラーは wait の色で先頭に ! を付ける。:messages で、このタブで出したものを読み返せる。結果が画面に見える操作には出さない"],
   ["ErrorBoundary", "アプリ全体とウィンドウごとの 2 段"],
   ["読み込み中", "一覧は Skeleton、操作中は Spinner。ウィンドウごとに表示する"],
 ];
@@ -6839,6 +6853,10 @@ const SKETCH_VIEWS = {
   "pc-windows--new": pc(CONV_V, null, { once: { "pc.panes": { orientation: "horizontal", second: "empty", focus: "pane2" }, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-windows--focus": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2" } }),
   "pc-windows--terminal": pc(CSV_V, "timeline", { keep: { "pc.termDemo": "shop-api" }, once: { "pc.panes": { orientation: "vertical", second: "terminal", focus: "pane2" }, "pc.focus": "pane2" } }),
+  "pc-windows--cmdline": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.cmd": "status " } }),
+  "pc-windows--cmdline-input": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.input": { uid: 1, kind: "プロンプト", text: "" }, "pc.cmd": "status zzz" } }),
+  "pc-windows--message": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.msg": { t: "内容が空です。書いてから送ってください", kind: "error" } } }),
+  "pc-windows--right-cmdline": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "main" }, "pc.focus": "right", "pc.cmd": "status " } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),

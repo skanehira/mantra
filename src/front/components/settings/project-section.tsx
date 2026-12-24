@@ -205,7 +205,7 @@ function useProjectRemoval(
           state.mode === "NORMAL" &&
           state.promptId === promptId &&
           !state.prompt &&
-          state.command === null &&
+          !state.commandFocused &&
           row !== undefined &&
           currentRow() === row &&
           selectedProjectId(projects.snapshot(), selectedId) === id
@@ -297,7 +297,7 @@ function useApplyAllProjects(controller: BufferController, options: ProjectSecti
           state.mode === "NORMAL" &&
           state.promptId === promptId &&
           !state.prompt &&
-          state.command === null
+          !state.commandFocused
         );
       };
       const isStillWaiting = () => isCurrent() && controller.interactionRevision() === interaction;

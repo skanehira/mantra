@@ -48,7 +48,7 @@ export function Frame({
             controller?.promptOpenedFrom() !== "right"))
       : ownSplit && state.active === windowId(side)
     : active;
-  const keepInput = preserveCommandFocus && state?.command != null;
+  const keepInput = preserveCommandFocus && state?.commandFocused;
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col"

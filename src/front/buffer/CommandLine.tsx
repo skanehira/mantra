@@ -127,6 +127,19 @@ export function CommandLine({
     };
   }, []);
 
+  useLayoutEffect(
+    () =>
+      controller.registerCommandFocus(() => {
+        const input = inputRef.current;
+        if (!input) return;
+        const at = input.selectionStart ?? cursorRef.current;
+        cursorRef.current = at;
+        input.focus();
+        input.setSelectionRange(at, at);
+      }),
+    [controller],
+  );
+
   useLayoutEffect(() => {
     if (!shellCompletion) return;
     const unsubscribe = shellCompletion.subscribe(() => refreshRef.current());
@@ -179,13 +192,21 @@ export function CommandLine({
       const box = frame.getBoundingClientRect();
       const placement = placeCandidateWindow({
         line: { top: box.top, bottom: box.top },
-        visible: { top: 0, bottom: window.innerHeight },
+        visible: { top: box.top, bottom: box.top },
         anchor: input.getBoundingClientRect().left,
         frame: { left: box.left, width: box.width, top: box.top, bottom: box.bottom },
         maxHeight: candidateWindowMaxHeight,
-        viewportBottom: window.innerHeight,
+        viewportBottom: box.top,
       });
       drawCandidateWindow(element, placement, { top: frame.clientTop, left: frame.clientLeft });
+      const container = frame.parentElement?.getBoundingClientRect();
+      if (container && container.height > 0) {
+        element.style.maxHeight = `${Math.max(0, box.top - container.top)}px`;
+        element.style.overflowY = "auto";
+      } else {
+        element.style.maxHeight = "";
+        element.style.overflowY = "";
+      }
     };
     measure();
     window.addEventListener("resize", measure);
@@ -469,6 +490,7 @@ export function CommandLine({
   return (
     <div
       ref={frameRef}
+      data-command-line=""
       className="relative flex h-10 shrink-0 items-center border-t border-line bg-ground px-3 py-2 font-sans text-[15px] leading-6"
     >
       <span className="flex min-w-0 flex-1 items-center">
@@ -488,6 +510,7 @@ export function CommandLine({
             changeValue(next, at);
           }}
           onSelect={(event) => {
+            if (document.activeElement !== event.currentTarget) return;
             pendingCursor.current = null;
             const next = event.currentTarget.selectionStart ?? 0;
             if (next === cursorRef.current) return;
@@ -506,9 +529,7 @@ export function CommandLine({
           place={place}
           pick={(at) => pick(at, shown)}
         />
-      ) : (
-        <span className="ml-2 shrink-0 text-xs text-muted">Enter 実行　Esc やめる　:h ヘルプ</span>
-      )}
+      ) : null}
     </div>
   );
 }

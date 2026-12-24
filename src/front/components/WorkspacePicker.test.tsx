@@ -900,31 +900,36 @@ it("同じ画面を作り直しても移動候補を保ち、取り消すと現�
   expect(screen.getByRole("button", { name: "ワークスペース" })).toHaveFocus();
 });
 
-it("ツリーを閉じ、検索からボードに戻って移動を取り消すと、ボードでキーを受け付ける", async () => {
+it("ツリーを閉じ、検索の欄を閉じてボードに戻って移動を取り消すと、ボードでキーを受け付ける", async () => {
   const { controller } = await reloadingForm(undefined, board);
   const user = userEvent.setup();
   const main = screen.getByLabelText("一覧のボード");
   act(() => controller().toggleTree());
   await user.keyboard("/order");
+  const search = screen.getByRole("textbox", { name: "検索" });
   await user.click(main);
+  expect(search).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(main).toHaveFocus();
   await user.keyboard(" w");
   await user.click(screen.getByRole("button", { name: "登録済みのプロジェクトを移す" }));
   expect(screen.getByRole("combobox", { name: "移動元" })).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(main).toHaveFocus();
   await user.keyboard("/");
-  expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("order");
+  expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("");
 });
 
-it("ボードへ戻ってコマンドを開き直したときは直前の欄を置き換え、検索への切り替えでも入力できる", async () => {
+it("コマンド行を開いたままボードを押すとコマンド行にフォーカスが戻り、閉じてから検索に切り替えても入力できる", async () => {
   await reloadingForm(undefined, board);
   const user = userEvent.setup();
   const main = screen.getByLabelText("一覧のボード");
   await user.keyboard(":old");
   await user.click(main);
-  await user.keyboard(":x");
-  expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("x");
-  await user.click(main);
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  expect(command).toHaveValue("old");
+  await user.keyboard("{Escape}");
   await user.keyboard("?order");
   expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("order");
 });
@@ -1000,6 +1005,75 @@ it("コマンドから削除に移ると対象を示し、取り消した後は�
   await user.keyboard("n:p");
   expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("help");
   expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toEqual([]);
+});
+
+it("主のウィンドウでコマンド行を開いたままツリーの「＋」から登録欄を開き、Esc で「＋」ボタンにフォーカスが戻る", async () => {
+  const { view, controller } = await setup();
+  const { store } = inboxFixture();
+  await act(async () =>
+    view.rerender(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={{ kind: "home" }}
+            motion={fullMotion}
+            schedule={() => () => {}}
+            terminals={{ open: async () => {} }}
+          />
+        }
+        main={board}
+      />,
+    ),
+  );
+  act(() => controller.openCommand());
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  const registerButton = screen.getByRole("button", { name: "プロジェクトを登録する" });
+  act(() => registerButton.focus());
+  expect(registerButton).toHaveFocus();
+  act(() => {
+    fireEvent.click(registerButton);
+  });
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  fireEvent.keyDown(target, { key: "Escape" });
+  expect(registerButton).toHaveFocus();
+});
+
+it("ツリーでワークスペースの削除確認に n と答えると、主のウィンドウではなくツリーに戻る", async () => {
+  const { controller } = await workspaceScreen("other");
+  const workspaceButton = screen.getByRole("button", { name: "ワークスペース" });
+  const treeFocus = vi.fn(() => {
+    workspaceButton.focus();
+  });
+  controller.registerWindow("tree", {
+    focus: treeFocus,
+    lines: () => [],
+    position: () => ({ line: 0, column: 0, topLine: 0 }),
+    place: () => {},
+    view: "tree",
+    name: "ツリー",
+    posKey: "tree",
+    url: "/",
+    scrollCursor: () => {},
+  });
+  act(() => controller.openCommand());
+  act(() => {
+    controller.focus("tree");
+  });
+  treeFocus.mockClear();
+  act(() => workspaceButton.focus());
+  fireEvent.click(workspaceButton);
+  fireEvent.click(screen.getByRole("button", { name: "このワークスペースを削除" }));
+  expect(screen.getByLabelText("操作の確認")).toBeVisible();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "n" });
+  expect({
+    active: controller.snapshot().active,
+    treeFocused: treeFocus.mock.calls.length,
+    confirmation: controller.snapshot().confirmation,
+  }).toEqual({ active: "tree", treeFocused: 1, confirmation: null });
 });
 
 it("検索から削除に移って y で確定し、確認の後に対象へプロジェクトが移っていたら削除されずにメッセージ行に案内を出す", async () => {

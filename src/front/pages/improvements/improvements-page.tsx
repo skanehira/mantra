@@ -896,7 +896,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           if (event.target !== rootRef.current) return;
           controller.rememberActive("main", splitId);
           if (splitId === undefined || controller.snapshot().splitId === splitId)
-            controller.update({ active: "main", mode: "NORMAL" });
+            controller.update({ active: "main", mode: "NORMAL", commandFocused: false });
         }}
       >
         <HeaderBar

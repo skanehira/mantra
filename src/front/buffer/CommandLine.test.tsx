@@ -98,7 +98,7 @@ describe(":status の引数の補完", () => {
     ).toEqual(["design_review設計", "impl_review実装"]);
     fireEvent.change(input, { target: { value: "status zzz" } });
     expect(candidates()).toBeNull();
-    expect(screen.getByText(/Esc やめる/).textContent).toBe("Enter 実行　Esc やめる　:h ヘルプ");
+    expect(screen.queryByText(/Esc やめる/)).toBeNull();
   });
 
   it("Ctrl+n / Ctrl+p で候補を選び、Tab で値を引数に入れてウィンドウを閉じる", () => {

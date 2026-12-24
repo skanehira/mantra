@@ -1748,3 +1748,51 @@ describe("左のツリーのプロジェクトの並び替え", () => {
     await waitFor(() => expect(projectOrder()).toEqual(["project:p", "project:q", "project:r"]));
   });
 });
+
+it("コマンド行を開いたままツリーの行にフォーカスを移して Space m でツリーを閉じるとコマンド行にフォーカスが戻り、次のキーを受け付ける", async () => {
+  const tree = terminalTree(noTerminals);
+  const unregister = tree.controller.registerWindow("main", {
+    focus: () => {},
+    lines: () => [],
+    position: () => ({ line: 0, column: 0, topLine: 0 }),
+    place: () => {},
+    view: "main",
+    name: "主",
+    posKey: "main",
+    url: "/",
+    scrollCursor: () => {},
+  });
+  act(() => tree.controller.openCommand());
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  const terminal = await selectTerminal();
+  expect(terminal).toHaveFocus();
+  act(() => press(terminal, "<Space>m"));
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: "ターミナル try-2" })).toBeNull();
+  expect(command).toHaveFocus();
+  fireEvent.keyDown(command, { key: "Escape" });
+  expect(tree.controller.snapshot().command).toBeNull();
+  unregister();
+  act(() => tree.stop());
+});
+
+it("コマンド行を開いてツリーの行にフォーカスを移してからコマンド行の入力欄にフォーカスすると、コマンド行のフォーカスとモードが戻る", async () => {
+  const tree = terminalTree(noTerminals);
+  act(() => tree.controller.openCommand());
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  const terminal = await selectTerminal();
+  expect(terminal).toHaveFocus();
+  expect({
+    commandFocused: tree.controller.snapshot().commandFocused,
+    mode: tree.controller.snapshot().mode,
+  }).toEqual({ commandFocused: false, mode: "NORMAL" });
+  act(() => command.focus());
+  expect({
+    focused: command === document.activeElement,
+    commandFocused: tree.controller.snapshot().commandFocused,
+    mode: tree.controller.snapshot().mode,
+  }).toEqual({ focused: true, commandFocused: true, mode: "COMMAND" });
+  act(() => tree.stop());
+});

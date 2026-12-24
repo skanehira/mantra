@@ -152,7 +152,7 @@ export function ThreadWindow({
       focused() &&
       state.active === "right" &&
       !state.prompt &&
-      state.command === null &&
+      !state.commandFocused &&
       !state.confirmation &&
       current.prompt === start.prompt &&
       current.interaction === start.interaction &&

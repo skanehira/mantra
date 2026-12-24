@@ -732,6 +732,7 @@ export function ItemWindow({
         {
           controller,
           side: logicalSide,
+          ...(splitId === undefined ? {} : { splitId }),
           view,
           rowHeight: METRICS[side].lineHeight,
           preserveRowPosition,

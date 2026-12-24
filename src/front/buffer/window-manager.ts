@@ -15,6 +15,22 @@ import {
 import type { Mode, PromptSpec } from "./controller";
 
 export type SplitActive = "main" | "side" | "right" | "tree";
+export type BottomRowWindow = SplitActive | "prompt";
+export function bottomRowOwner({
+  window,
+  splitId,
+  promptFromRight = false,
+  rightOpen = true,
+}: {
+  window: BottomRowWindow;
+  splitId: string;
+  promptFromRight?: boolean;
+  rightOpen?: boolean;
+}): string {
+  if (window === "right") return "right";
+  if (window === "prompt" && promptFromRight && rightOpen) return "right";
+  return splitId;
+}
 export type SplitPromptState = {
   spec: PromptSpec;
   promptId: number;

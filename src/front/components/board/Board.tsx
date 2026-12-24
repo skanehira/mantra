@@ -586,6 +586,7 @@ export function Board({
         element?.focus();
         controller?.update({ mode: "NORMAL" });
       },
+      contains: (target) => target instanceof Node && !!element?.contains(target),
       lines: () => model.lines(),
       position: () => model.position(),
       place: (position) => model.place(position),
@@ -784,11 +785,16 @@ export function Board({
       aria-label={label}
       tabIndex={0}
       className={`relative min-h-0 flex-1 overflow-auto px-3 pb-6 outline-none ${drag?.active ? "cursor-grabbing select-none" : ""}`}
+      onMouseDown={(event) => {
+        if (splitId !== undefined) return;
+        if (controller?.commandOwnsWindow(SIDE, splitId)) event.preventDefault();
+        controller?.focus(SIDE);
+      }}
       onFocus={(event) => {
         if (event.target !== host.current) return;
         controller?.rememberActive(SIDE, splitId);
         if (splitId === undefined || controller?.snapshot().splitId === splitId)
-          controller?.update({ active: SIDE, mode: "NORMAL" });
+          controller?.update({ active: SIDE, mode: "NORMAL", commandFocused: false });
       }}
       onKeyDown={(event) => {
         if (event.target !== host.current) return;

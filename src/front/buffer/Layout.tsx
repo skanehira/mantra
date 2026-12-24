@@ -11,7 +11,12 @@ import {
 import { flushSync } from "react-dom";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: キー設定の配信と、ページ全体のキー入力・ポインターの購読を開始し、Layout の破棄時に解除する。溜めたキーを渡す DOM のフォーカスの場所は、子の部品の effect の登録で決まるので、その後に次のキーを渡す
 import { useEffect } from "react";
-import { BufferController, BufferControllerContext, SplitWindowContext } from "./controller";
+import {
+  BufferController,
+  BufferControllerContext,
+  SplitWindowContext,
+  type BufferSnapshot,
+} from "./controller";
 import type { LayoutNode } from "./window-layout";
 import type { RightView } from "./right-window";
 import { WhichKey } from "./WhichKey";
@@ -224,6 +229,11 @@ export function Layout({
       <div
         className={`relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface ${dragging ? "cursor-col-resize select-none" : ""}`}
         onFocusCapture={(event) => {
+          const inCommandLine =
+            event.target instanceof Element && event.target.closest("[data-command-line]") !== null;
+          if (inCommandLine) {
+            if (!controller.snapshot().commandFocused) controller.syncCommandFocus();
+          } else if (controller.snapshot().commandFocused) controller.clearCommandFocus();
           if (
             focused.current !== event.target &&
             event.target.matches("input, textarea, select, button")
@@ -237,7 +247,13 @@ export function Layout({
           if (!(event.target instanceof Node && edge.current?.contains(event.target)))
             controller.recordInteraction();
         }}
-        onMouseDownCapture={blockConfirmationClick}
+        onMouseDownCapture={(event) => {
+          blockConfirmationClick(event);
+          if (event.defaultPrevented) return;
+          const owner = controller.windowOf(event.target);
+          if (owner && controller.commandOwnsWindow(owner.side, owner.splitId))
+            event.preventDefault();
+        }}
         onClickCapture={blockConfirmationClick}
         onDoubleClickCapture={blockConfirmationClick}
         onKeyDownCapture={(event) => {
@@ -279,20 +295,25 @@ export function Layout({
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${treeShown ? "border-l border-line" : ""}`}
           >
             <MainFooterContext value={footer}>
-              {renderSplit ? (
-                <SplitNodeView
-                  node={state.layout}
-                  renderSplit={renderSplit}
-                  renderPrompt={splitPrompt}
-                />
-              ) : (
-                <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  {main}
-                </div>
-              )}
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {renderSplit ? (
+                  <SplitNodeView
+                    node={state.layout}
+                    renderSplit={renderSplit}
+                    renderPrompt={splitPrompt}
+                    controller={controller}
+                    state={state}
+                  />
+                ) : (
+                  <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {main}
+                    {promptNode !== null && !promptInRight ? promptNode : null}
+                    <MessageLine controller={controller} state={state} owner={state.splitId} />
+                  </div>
+                )}
+              </div>
               <div ref={setFooter} data-main-footer="" className="shrink-0" />
             </MainFooterContext>
-            {!renderSplit && promptNode !== null && !promptInRight ? promptNode : null}
           </div>
           {rightNode === undefined || rightNode === null ? null : (
             <div
@@ -319,12 +340,13 @@ export function Layout({
               </div>
               {rightNode}
               {promptNode !== null && promptInRight ? promptNode : null}
+              <MessageLine controller={controller} state={state} owner="right" />
             </div>
           )}
           {notifications}
         </div>
         {state.prefix ? <WhichKey controller={controller} prefix={state.prefix} /> : null}
-        <MessageLine controller={controller} state={state} />
+        {state.confirmation?.workspaceDetails}
         {state.imageModal ? <ImageModal controller={controller} modal={state.imageModal} /> : null}
         {state.commandShell ? (
           <CommandShellModal controller={controller} state={state.commandShell} />
@@ -345,10 +367,14 @@ function SplitNodeView({
   node,
   renderSplit,
   renderPrompt,
+  controller,
+  state,
 }: {
   node: LayoutNode;
   renderSplit: (splitId: string) => ReactNode;
   renderPrompt: (splitId: string) => ReactNode;
+  controller: BufferController;
+  state: BufferSnapshot;
 }) {
   if (node.kind === "leaf") {
     return (
@@ -360,6 +386,7 @@ function SplitNodeView({
         <SplitWindowContext value={node.id}>
           {renderSplit(node.id)}
           {renderPrompt(node.id)}
+          <MessageLine controller={controller} state={state} owner={node.id} />
         </SplitWindowContext>
       </div>
     );
@@ -372,6 +399,8 @@ function SplitNodeView({
           node={node.children[0]}
           renderSplit={renderSplit}
           renderPrompt={renderPrompt}
+          controller={controller}
+          state={state}
         />
       </div>
       <div
@@ -381,6 +410,8 @@ function SplitNodeView({
           node={node.children[1]}
           renderSplit={renderSplit}
           renderPrompt={renderPrompt}
+          controller={controller}
+          state={state}
         />
       </div>
     </div>

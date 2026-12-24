@@ -944,6 +944,23 @@ it("操作中の分割ウィンドウが main のときでも、別の分割ウ�
   });
 });
 
+it("別の分割ウィンドウでコマンド行を開いたまま設定からキーの割り当てを既定に戻すと保存される", async () => {
+  const { controller, replace } = await setup([], ",", true);
+  act(() => controller.openCommand());
+  expect(controller.snapshot().commandFocused).toBe(true);
+  const search = screen.getByLabelText("操作名かキーで検索");
+  act(() => search.focus());
+  expect({
+    split: controller.snapshot().splitId,
+    commandFocused: controller.snapshot().commandFocused,
+    commandOpen: controller.snapshot().command !== null,
+  }).toEqual({ split: "w2", commandFocused: false, commandOpen: true });
+  act(() => controller.confirmKeymapReset(controller.context()));
+  expect(screen.getByLabelText("操作の確認").textContent).toContain("既定に戻しますか?");
+  await userEvent.keyboard("y");
+  expect(replace).toHaveBeenCalledOnce();
+});
+
 it("背景の分割ウィンドウのキーの割り当て画面は自分の分割にウィンドウを登録し、操作中の分割の focus と背景の更新で操作中の分割の active と mode を変えない", async () => {
   const focus = vi.fn();
   let unregister: () => void = () => {};

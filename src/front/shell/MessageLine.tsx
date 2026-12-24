@@ -5,23 +5,28 @@ import { ConfirmBar } from "../buffer/ConfirmBar";
 export function MessageLine({
   controller,
   state,
+  owner,
 }: {
   controller: BufferController;
-  state: Pick<BufferSnapshot, "command" | "commandId" | "confirmation" | "notice">;
+  state: Pick<
+    BufferSnapshot,
+    | "command"
+    | "commandId"
+    | "commandOwner"
+    | "confirmation"
+    | "confirmationOwner"
+    | "notice"
+    | "noticeOwner"
+  >;
+  owner: string;
 }) {
-  if (state.confirmation)
+  if (state.confirmation && state.confirmationOwner === owner)
     return (
-      <>
-        {state.confirmation.workspaceDetails}
-        <ConfirmBar
-          text={state.confirmation.text}
-          choicesInText={state.confirmation.choicesInText}
-        />
-      </>
+      <ConfirmBar text={state.confirmation.text} choicesInText={state.confirmation.choicesInText} />
     );
-  if (state.command !== null)
+  if (state.command !== null && state.commandOwner === owner)
     return <CommandLine key={state.commandId} controller={controller} initial={state.command} />;
-  if (!state.notice) return null;
+  if (!state.notice || state.noticeOwner !== owner) return null;
   const error = state.notice.kind === "error";
   return (
     <div

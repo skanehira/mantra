@@ -407,7 +407,11 @@ function OpenList({
         className="flex min-h-0 flex-col gap-2 overflow-auto rounded-[12px] border border-line bg-ground p-2 shadow-lg outline-none"
         onFocus={(event) => {
           if (event.target !== event.currentTarget || !controller) return;
-          controller.update({ active: NOTIFICATIONS_SIDE, mode: "NORMAL" });
+          controller.update({
+            active: NOTIFICATIONS_SIDE,
+            mode: "NORMAL",
+            commandFocused: false,
+          });
         }}
       >
         <div className="flex items-center gap-2 px-1">

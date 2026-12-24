@@ -178,7 +178,7 @@ test("左のツリーで会話の行にフォーカスを置いて Ctrl+v を押
     await page.goto(`/conversations/${chatId}`);
     await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
-    const tree = page.getByRole("region", { name: "mantra" });
+    const tree = page.locator("[data-tree-panel]");
     await tree.getByRole("button", { name: "shop-api を開閉" }).click();
     const row = tree.locator(`button[data-focus="project:e2e-shop-api:conversation:${secondId}"]`);
     await expect(row).toBeVisible();
@@ -376,5 +376,256 @@ test("会話の画面で :new を実行して新しい分割ウィンドウの�
       withDatabase((db) => {
         db.prepare("DELETE FROM conversations WHERE id=?").run(created);
       });
+  }
+});
+
+test("分割ウィンドウで開いた確認・コマンド行・検索の欄・メッセージは操作した分割ウィンドウの下の行に出て、その分割ウィンドウだけが縮み、左のツリーとほかの分割ウィンドウは変わらない", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const secondId = "00000000000000000000000205";
+  const secondTitle = "下の行を出す会話";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  const boxOf = async (locator: import("@playwright/test").Locator) => {
+    const box = await locator.boundingBox();
+    expect(box).not.toBeNull();
+    return box!;
+  };
+  const near = (actual: number, expected: number) => Math.abs(actual - expected) <= 2;
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    const at = Date.now();
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,'idle',1,?)",
+    ).run(secondId, cwd, secondTitle, at);
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+    ).run(
+      secondId,
+      JSON.stringify({ text: "下の行を確かめる会話の本文", parent_tool_use_id: null }),
+      at,
+    );
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    const tree = page.locator("[data-tree-panel]");
+    await tree.getByRole("button", { name: "shop-api を開閉" }).click();
+    const row = tree.locator(`button[data-focus="project:e2e-shop-api:conversation:${secondId}"]`);
+    await expect(row).toBeVisible();
+    await row.focus();
+    await page.keyboard.press("Control+v");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${secondId}$`));
+    const splits = page.locator("[data-split-window]");
+    await expect(splits).toHaveCount(2);
+    const left = splits.nth(0);
+    const right = splits.nth(1);
+    const leftFrame = left.getByRole("region", { name: secondTitle, exact: true });
+    const rightFrame = right.getByRole("region", { name: title, exact: true });
+    await expect(leftFrame).toBeVisible();
+    await expect(rightFrame).toBeVisible();
+    await expect(left.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+
+    const before = {
+      left: await boxOf(leftFrame),
+      right: await boxOf(rightFrame),
+      tree: await boxOf(tree),
+    };
+
+    await page.keyboard.press(":");
+    const command = left.getByRole("textbox", { name: "コマンド", exact: true });
+    await expect(command).toBeVisible();
+    await expect(command).toBeFocused();
+    await capture(page, "分割ウィンドウの左の下の行に開いたコマンド行");
+    const commandRow = await command.evaluate((element) => {
+      let node: HTMLElement | null = element as HTMLElement;
+      while (node.parentElement && !node.parentElement.hasAttribute("data-split-window"))
+        node = node.parentElement;
+      return node.getBoundingClientRect().toJSON() as DOMRect;
+    });
+    const withCommand = {
+      left: await boxOf(leftFrame),
+      right: await boxOf(rightFrame),
+      tree: await boxOf(tree),
+    };
+    expect({
+      rowInsideLeft:
+        near(commandRow.left, withCommand.left.x) && near(commandRow.width, withCommand.left.width),
+      leftShrunk: near(withCommand.left.height, before.left.height - commandRow.height),
+      rightSame: near(withCommand.right.height, before.right.height),
+      treeSame: near(withCommand.tree.height, before.tree.height),
+      inRight: await right.getByRole("textbox", { name: "コマンド", exact: true }).count(),
+      inTree: await tree.getByRole("textbox", { name: "コマンド", exact: true }).count(),
+    }).toEqual({
+      rowInsideLeft: true,
+      leftShrunk: true,
+      rightSame: true,
+      treeSame: true,
+      inRight: 0,
+      inTree: 0,
+    });
+    await page.keyboard.press("Escape");
+    await expect(command).toHaveCount(0);
+    expect(near((await boxOf(leftFrame)).height, before.left.height)).toBe(true);
+
+    await page.keyboard.press(":");
+    await page.keyboard.type("map j back");
+    await page.keyboard.press("Enter");
+    const confirmation = left.getByLabel("操作の確認", { exact: true });
+    await expect(confirmation).toBeVisible();
+    await capture(page, "分割ウィンドウの左の下の行に出た確認");
+    const confirmBox = await boxOf(confirmation);
+    const withConfirm = {
+      left: await boxOf(leftFrame),
+      right: await boxOf(rightFrame),
+      tree: await boxOf(tree),
+    };
+    expect({
+      width: near(confirmBox.width, withConfirm.left.width),
+      insideLeft: confirmBox.x >= withConfirm.left.x - 1 && confirmBox.y >= withConfirm.left.y - 1,
+      leftShrunk: near(withConfirm.left.height, before.left.height - confirmBox.height),
+      rightSame: near(withConfirm.right.height, before.right.height),
+      treeSame: near(withConfirm.tree.height, before.tree.height),
+    }).toEqual({
+      width: true,
+      insideLeft: true,
+      leftShrunk: true,
+      rightSame: true,
+      treeSame: true,
+    });
+    await page.keyboard.press("n");
+    await expect(confirmation).toHaveCount(0);
+
+    await page.keyboard.press("i");
+    const prompt = left.getByRole("textbox", { name: "指示", exact: true });
+    await expect(prompt).toBeFocused();
+    await page.keyboard.press("Escape");
+    const promptHeight = (await boxOf(leftFrame)).height;
+    await page.keyboard.press("Enter");
+    const message = left.getByLabel("メッセージ", { exact: true });
+    await expect(message).toBeVisible();
+    await capture(page, "分割ウィンドウの左の入力欄の下に出たメッセージ");
+    const messageBox = await boxOf(message);
+    const withMessage = {
+      left: await boxOf(leftFrame),
+      right: await boxOf(rightFrame),
+      tree: await boxOf(tree),
+    };
+    expect({
+      insideLeft: messageBox.x >= withMessage.left.x - 1 && messageBox.y >= withMessage.left.y - 1,
+      belowPrompt: messageBox.y >= (await boxOf(prompt)).y,
+      leftShrunk: near(withMessage.left.height, promptHeight - messageBox.height),
+      rightSame: near(withMessage.right.height, before.right.height),
+      treeSame: near(withMessage.tree.height, before.tree.height),
+    }).toEqual({
+      insideLeft: true,
+      belowPrompt: true,
+      leftShrunk: true,
+      rightSame: true,
+      treeSame: true,
+    });
+    await page.keyboard.press("j");
+    await expect(message).toHaveCount(0);
+    expect(near((await boxOf(leftFrame)).height, promptHeight)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(prompt).toHaveCount(0);
+    await expect(left.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+
+    await page.keyboard.press("Space");
+    await page.keyboard.press("t");
+    const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
+    await expect(timeline).toBeVisible();
+    const rightWindow = timeline.locator("xpath=..");
+    const timelineHeight = (await boxOf(timeline)).height;
+    const leftBeforeRightCommand = (await boxOf(leftFrame)).height;
+    await timeline.click();
+    await page.keyboard.press(":");
+    const rightCommand = rightWindow.getByRole("textbox", { name: "コマンド", exact: true });
+    await expect(rightCommand).toBeVisible();
+    await expect(rightCommand).toBeFocused();
+    await expect(rightWindow.getByText("Enter 実行", { exact: false })).toHaveCount(0);
+    await capture(page, "右のウィンドウの下の行に開いたコマンド行");
+    const rightRow = await rightCommand.evaluate((element) => {
+      return (element.closest("div.relative") as HTMLElement)
+        .getBoundingClientRect()
+        .toJSON() as DOMRect;
+    });
+    const rightColumnBox = await boxOf(rightWindow);
+    const withRightCommand = {
+      timeline: await boxOf(timeline),
+      left: await boxOf(leftFrame),
+      tree: await boxOf(tree),
+    };
+    expect({
+      rowInsideRight:
+        near(rightRow.left, rightColumnBox.x) && near(rightRow.width, rightColumnBox.width),
+      rightShrunk: near(withRightCommand.timeline.height, timelineHeight - rightRow.height),
+      leftSame: near(withRightCommand.left.height, leftBeforeRightCommand),
+      treeSame: near(withRightCommand.tree.height, before.tree.height),
+      inLeft: await left.getByRole("textbox", { name: "コマンド", exact: true }).count(),
+    }).toEqual({
+      rowInsideRight: true,
+      rightShrunk: true,
+      leftSame: true,
+      treeSame: true,
+      inLeft: 0,
+    });
+    await page.keyboard.press("Escape");
+    await expect(rightCommand).toHaveCount(0);
+    expect(near((await boxOf(timeline)).height, timelineHeight)).toBe(true);
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("h");
+    await expect(left.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+
+    await page.keyboard.press(":");
+    await page.keyboard.type("h");
+    await page.keyboard.press("Enter");
+    const help = left.getByRole("region", { name: "ヘルプ", exact: true });
+    await expect(help).toBeVisible();
+    await expect(left.getByRole("listbox")).toBeFocused();
+    const helpHeight = (await boxOf(help)).height;
+    await page.keyboard.press("/");
+    const search = left.getByRole("textbox", { name: "検索", exact: true });
+    await expect(search).toBeVisible();
+    await expect(search).toBeFocused();
+    await capture(page, "分割ウィンドウの左の下の行に出た検索の欄");
+    const searchRow = await search.evaluate((element) => {
+      let node: HTMLElement | null = element as HTMLElement;
+      while (node.parentElement && !node.parentElement.hasAttribute("data-split-window"))
+        node = node.parentElement;
+      return node.getBoundingClientRect().toJSON() as DOMRect;
+    });
+    const withSearch = {
+      left: await boxOf(help),
+      right: await boxOf(rightFrame),
+      tree: await boxOf(tree),
+    };
+    expect({
+      rowInsideLeft:
+        near(searchRow.left, withSearch.left.x) && near(searchRow.width, withSearch.left.width),
+      leftShrunk: near(withSearch.left.height, helpHeight - searchRow.height),
+      rightSame: near(withSearch.right.height, before.right.height),
+      treeSame: near(withSearch.tree.height, before.tree.height),
+      inRight: await right.getByRole("textbox", { name: "検索", exact: true }).count(),
+    }).toEqual({
+      rowInsideLeft: true,
+      leftShrunk: true,
+      rightSame: true,
+      treeSame: true,
+      inRight: 0,
+    });
+    await page.keyboard.press("Escape");
+    await expect(search).toHaveCount(0);
+    expect(near((await boxOf(help)).height, helpHeight)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
+    db.close();
   }
 });

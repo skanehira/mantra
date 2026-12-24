@@ -1047,6 +1047,58 @@ it("Space の候補を出しているあいだに端末の画面の大きさが�
   });
 });
 
+it("ほかの分割ウィンドウに行を出しているあいだは端末の大きさを合わせ直し、自分の分割ウィンドウに行を出しているあいだだけ合わせ直さない", async () => {
+  const ui = mount(undefined, null, false, undefined, [], true);
+  await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "$ " });
+  normal(ui);
+  act(() => {
+    ui.controller.focusSplit("w2");
+  });
+  act(() => ui.controller.openCommand());
+  act(() => {
+    ui.controller.focusSplit("w1");
+  });
+
+  ui.resizeHost(20, 3);
+  const otherWindow = { rows: ui.term().rows, resizes: resizesSent(ui) };
+
+  act(() => ui.controller.openCommand());
+  ui.resizeHost(20, 2);
+  const ownWindow = { rows: ui.term().rows, resizes: resizesSent(ui) };
+
+  act(() => ui.controller.closeCommand());
+  ui.resizeHost(20, 2);
+
+  expect({
+    otherWindow,
+    ownWindow,
+    closed: { rows: ui.term().rows, resizes: resizesSent(ui) },
+  }).toEqual({
+    otherWindow: {
+      rows: 3,
+      resizes: [
+        { type: "resize", cols: 20, rows: 4 },
+        { type: "resize", cols: 20, rows: 3 },
+      ],
+    },
+    ownWindow: {
+      rows: 3,
+      resizes: [
+        { type: "resize", cols: 20, rows: 4 },
+        { type: "resize", cols: 20, rows: 3 },
+      ],
+    },
+    closed: {
+      rows: 2,
+      resizes: [
+        { type: "resize", cols: 20, rows: 4 },
+        { type: "resize", cols: 20, rows: 3 },
+        { type: "resize", cols: 20, rows: 2 },
+      ],
+    },
+  });
+});
+
 it("Normal で出力をドラッグして選ぶと v の選択になり、クリックで選択を抜けてその文字にカーソルが置かれる", async () => {
   const ui = mount();
   await ui.frame({ type: "snapshot", cols: 20, rows: 4, data: "hello world\r\n$ " });

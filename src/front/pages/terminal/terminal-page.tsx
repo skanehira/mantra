@@ -338,12 +338,13 @@ export function TerminalPage({
       if (range) normalMode.dragged(range.start, range.end);
     });
     const covered = () => {
-      const { prefix, command, confirmation, notice } = controller.snapshot();
+      const snapshot = controller.snapshot();
+      const own = splitId ?? snapshot.splitId;
       return (
-        prefix.startsWith(controller.leader) ||
-        command !== null ||
-        confirmation !== null ||
-        notice !== null
+        snapshot.prefix.startsWith(controller.leader) ||
+        snapshot.confirmationOwner === own ||
+        snapshot.commandOwner === own ||
+        snapshot.noticeOwner === own
       );
     };
     const resize = () => {
@@ -451,7 +452,7 @@ export function TerminalPage({
       normalState.current = null;
       retry.current = () => {};
     };
-  }, [controller, id, rememberMode, terminal]);
+  }, [controller, id, rememberMode, splitId, terminal]);
 
   useEffect(() => {
     if (mode !== "input") return;
@@ -656,7 +657,7 @@ export function TerminalPage({
                 (splitId === undefined || controller.snapshot().splitId === splitId) &&
                 controller.snapshot().mode !== "TERMINAL"
               )
-                controller.update({ active: "main", mode: "TERMINAL" });
+                controller.update({ active: "main", mode: "TERMINAL", commandFocused: false });
             }}
           />
           {mode === "normal" && normal && surface.current ? (
