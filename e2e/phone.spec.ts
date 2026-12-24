@@ -658,12 +658,26 @@ test("（US-081）スマホの会話のスレッドの帯を押すとスレッ�
         data: { kinds: "questions" },
       }),
     ).toBeOK();
+    expect(
+      (
+        await request.post(`/api/conversations/${conversation.id}/stock`, {
+          data: {
+            kind: "instruction",
+            text: "期限は設定で変えられるようにして",
+            quote: { kind: "terminal", mode: "line", text: "期限" },
+          },
+        })
+      ).status(),
+    ).toBe(201);
 
     await page.goto(`/conversations/${conversation.id}`);
 
-    const band = page.getByRole("button", { name: /^スレッド 1 件、新しい回答 1 件/ });
+    const band = page.getByRole("button", { name: "スレッド 1 件。スレッドの一覧を開く" });
     await expect(band).toBeVisible();
-    await capture(page, "入力欄の上にスレッドの帯が出た会話の画面");
+    await expect(
+      page.getByRole("button", { name: "ストック 1 件。ストックの一覧を開く" }),
+    ).toBeVisible();
+    await capture(page, "入力欄の上にスレッドとストックの帯が出た会話の画面");
 
     await band.click();
     const sheet = page.getByRole("dialog", { name: "スレッド" });

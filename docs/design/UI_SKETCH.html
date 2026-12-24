@@ -51,6 +51,15 @@ input, textarea, select { color:var(--ink); }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
 .phone-thread-band { padding-left: 16px; padding-right: 16px; gap: 8px; }
 @media (max-width: 360px) { .phone-thread-band { padding-left: 10px; padding-right: 10px; gap: 4px; } }
+.phone-nav-split-left, .phone-nav-split-right { flex: 1 1 0; min-width: 0; }
+.phone-nav-split-left { padding-left: 16px; padding-right: 8px; }
+.phone-nav-split-right { padding-left: 8px; padding-right: 16px; }
+.phone-nav-stock-only { padding-left: 16px; padding-right: 16px; }
+@media (max-width: 360px) {
+  .phone-nav-split-left { padding-left: 10px; padding-right: 4px; }
+  .phone-nav-split-right { padding-left: 4px; padding-right: 10px; }
+  .phone-nav-stock-only { padding-left: 10px; padding-right: 10px; }
+}
 /* 部品のウィンドウ (ItemWindow)。行の見た目はバッファのウィンドウ (THEME) と同じにし、文字の上のカーソルは出さない */
 .iw { position:relative; flex:1; min-height:0; overflow:auto; padding:4px 0 24px; outline:none; }
 .iw-row { display:flex; align-items:flex-start; }
@@ -5988,7 +5997,7 @@ function Phone() {
   const [threads, setThreads] = useKept("phone.threads", []);
   /* スレッドを一度も読めていない状態 (読み込み中・初回の失敗) の見本 */
   const [threadUnknown] = useState(() => once("phone.threadUnknown") === true);
-  /* 入力欄にフォーカスがあるあいだは、スレッドの帯を隠す */
+  /* 入力欄にフォーカスがあるあいだは、スレッドとストックの帯を隠す */
   const [composerFocused, setComposerFocused] = useState(() => once("phone.focused") === true);
   const [moved, setMoved] = useKept("phone.moved", {});
   const [queue, setQueue] = useKept("phone.queue", []);
@@ -6286,18 +6295,38 @@ function Phone() {
           if (composerFocused || Boolean(sel && selText) || Boolean(chatCompletion.panel)) return null;
           const list = threads;
           const unknown = threadUnknown && list.length === 0;
-          if (!unknown && list.length === 0) return null;
-          const live = list.filter((t) => t.st !== "closed");
-          const waiting = live.filter((t) => ["waiting", "failed", "limited"].includes(t.st)).length;
-          const unread = live.filter((t) => t.unread).length;
-          const label = unknown ? "スレッド。スレッドの一覧を開く" : `スレッド ${list.length} 件${waiting ? `、判断待ち ${waiting} 件` : ""}${unread ? `、新しい回答 ${unread} 件` : ""}。スレッドの一覧を開く`;
-          return <button type="button" data-sketch-change="thread-band:スレッドの帯" aria-label={label} onClick={() => setSheet("threads")} className="phone-thread-band shrink-0 w-full min-h-[44px] flex items-center border-t border-line bg-surface text-left text-ink active:bg-sel">
-            <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">{unknown ? "スレッド" : <><span className="min-w-0 truncate">スレッド</span><span className="shrink-0"><b className="font-bold tabular-nums">{list.length}</b> 件</span></>}</span>
-            {!unknown && waiting > 0 && <span className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-full px-2 text-[12px] font-bold whitespace-nowrap" style={{ color: "var(--wait)", background: "color-mix(in srgb, var(--wait) 11%, transparent)" }}><span aria-hidden="true" className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--wait)" }} />判断待ち {waiting}</span>}
-            {!unknown && unread > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-bold text-accent whitespace-nowrap">● 新しい回答 {unread}</span>}
-            <span className="flex-1" />
-            <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
-          </button>;
+          const threadsShown = unknown || list.some((t) => t.st !== "closed");
+          const stockShown = stock.length > 0;
+          if (!threadsShown && !stockShown) return null;
+          const label = unknown ? "スレッド。スレッドの一覧を開く" : `スレッド ${list.length} 件。スレッドの一覧を開く`;
+          const stockLabel = `ストック ${stock.length} 件。ストックの一覧を開く`;
+          const threadCount = <>{unknown ? "スレッド" : <><span className="min-w-0 truncate">スレッド</span><span className="shrink-0"><b className="font-bold tabular-nums">{list.length}</b> 件</span></>}</>;
+          if (threadsShown && !stockShown) {
+            return <button type="button" data-sketch-change="thread-band:スレッドの帯" aria-label={label} onClick={() => setSheet("threads")} className="phone-thread-band shrink-0 w-full min-h-[44px] flex items-center border-t border-line bg-surface text-left text-ink active:bg-sel">
+              <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">{threadCount}</span>
+              <span className="flex-1" />
+              <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
+            </button>;
+          }
+          if (!threadsShown && stockShown) {
+            return <button type="button" data-sketch-change="stock-band:ストックの帯" aria-label={stockLabel} onClick={() => setSheet("stock")} className="phone-nav-stock-only w-full min-h-[44px] flex items-center justify-between gap-1 border-t border-line bg-surface text-left text-ink active:bg-sel">
+              <span className="text-[15px] whitespace-nowrap">ストック <b className="font-bold tabular-nums">{stock.length}</b> 件</span>
+              <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
+            </button>;
+          }
+          return (
+            <div className="flex shrink-0 items-stretch border-t border-line bg-surface">
+              <button type="button" data-sketch-change="thread-band:スレッドの帯" aria-label={label} onClick={() => setSheet("threads")} className="phone-nav-split-left flex min-h-[44px] items-center gap-1.5 py-1 text-left text-ink active:bg-sel">
+                <span className="flex min-w-0 flex-1 items-center gap-1 text-[15px] leading-5 whitespace-nowrap">{threadCount}</span>
+                <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
+              </button>
+              <span aria-hidden="true" className="w-px self-stretch bg-line" />
+              <button type="button" data-sketch-change="stock-band:ストックの帯" aria-label={stockLabel} onClick={() => setSheet("stock")} className="phone-nav-split-right flex min-h-[44px] items-center justify-between gap-1 py-1 text-left text-ink active:bg-sel">
+                <span className="text-[15px] leading-5 whitespace-nowrap">ストック <b className="font-bold tabular-nums">{stock.length}</b> 件</span>
+                <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">›</span>
+              </button>
+            </div>
+          );
         })()}
         <div data-sketch-change={s.x.fresh ? "newconv:最初の指示を書く入力欄" : undefined} className="shrink-0 border-t border-line bg-surface p-2">
           {attached.length > 0 && <div data-sketch-change="phone-img:添えた画像の縮小" className="flex gap-2 overflow-x-auto px-1 pb-1">{attached.map(([w, h, c], k) => (
@@ -6545,7 +6574,15 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
-  ["スマホ", "会話", "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、入力欄で / と @ の候補をタップする、入力欄の上のスレッドの帯 (押すとスレッドの一覧)、差分はツールの実行のまとまりの行に畳み、押すと開く (phone-chat--diff-open)。帯の状態は phone-chat--band-unread / phone-chat--band-closed / phone-chat--band-unknown / phone-chat--band-typing / phone-chat--threads-error / phone-chat--band-empty", "US-029, 081"],
+  ["スマホ", "会話",
+    "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
+    "入力欄で / と @ の候補をタップする、入力欄の上のスレッドとストックの帯 (押すとそれぞれの一覧、スレッドの帯は件数だけを出す)、" +
+    "差分はツールの実行のまとまりの行に畳み、押すと開く (phone-chat--diff-open)。" +
+    "両方ある状態は phone-chat--band-split、ストックだけは phone-chat--band-split-nothreads、" +
+    "スレッドを読めていないときは phone-chat--band-split-unknown、入力中に隠れるのは phone-chat--band-split-typing。" +
+    "帯の状態は phone-chat--band-unknown / phone-chat--band-typing / " +
+    "phone-chat--threads-error / phone-chat--band-empty。" +
+    "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "一覧の上の「改善案 n 件」の帯から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
@@ -6657,7 +6694,6 @@ const TH_DEMO = [
   { id: "t6", st: "closed", title: "認証は既存のセッションで足りる?", quote: "認証は既存のセッションをそのまま使います。", ans: "足ります。", at: "3時間前" },
 ];
 const PHONE_THREADS = [TH_DEMO[0], TH_DEMO[1], TH_DEMO[2], TH_DEMO[5]];
-const PHONE_THREADS_UNREAD = [{ ...TH_DEMO[0], st: "idle" }, TH_DEMO[1], TH_DEMO[2], TH_DEMO[5]];
 const PHONE_THREADS_CLOSED = [TH_DEMO[5]];
 const phone = (stack, extra) => {
   const last = stack[stack.length - 1];
@@ -6983,12 +7019,15 @@ const SKETCH_VIEWS = {
   /* ストックの質問を書くシートに、画像を添えた状態 */
   "phone-chat--stock-image": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "質問", "phone.sel": "p1", "phone.note": "この画面のエラーはどう直す?", "phone.stock-image": true } }),
   "phone-chat--threads": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "threads" } }),
-  "phone-chat--band-unread": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": PHONE_THREADS_UNREAD } }),
-  "phone-chat--band-closed": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": PHONE_THREADS_CLOSED } }),
+  "phone-chat--band-all-closed": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": PHONE_THREADS_CLOSED } }),
   "phone-chat--band-unknown": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] }, once: { "phone.threadUnknown": true } }),
   "phone-chat--threads-error": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] }, once: { "phone.threadUnknown": true, "phone.sheet": "threads" } }),
   "phone-chat--band-typing": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "409 に揃えて。" }, once: { "phone.focused": true } }),
   "phone-chat--band-empty": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.threads": [] } }),
+  "phone-chat--band-split": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }] } }),
+  "phone-chat--band-split-nothreads": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }, { id: "p1", kind: "質問", text: "在庫が足りないときの応答は?" }], "phone.threads": [] } }),
+  "phone-chat--band-split-unknown": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }], "phone.threads": [] }, once: { "phone.threadUnknown": true } }),
+  "phone-chat--band-split-typing": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": [{ id: "p2", kind: "指示", text: "期限は設定で変えられるようにして" }], "phone.draft": "409 に揃えて。" }, once: { "phone.focused": true } }),
   "phone-chat--close": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sheet": "close" } }),
   "phone-chat-working": phone([{ p: "chat", x: LIST[6] }], { keep: { "phone.queue": ["BOM 付きのときも確かめて"] } }),
   "phone-chat-working--draft": phone([{ p: "chat", x: LIST[6] }], { keep: { "phone.queue": ["BOM 付きのときも確かめて"], "phone.draft": "Shift_JIS のファイルも試して" } }),

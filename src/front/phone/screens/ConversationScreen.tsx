@@ -65,10 +65,8 @@ import {
   type SentQuoteRange,
 } from "../../lib/stock/sent-quotes";
 import {
-  newAnswerLabel,
   observeOverflow,
   openingQuestionBody,
-  StatusPill,
   ThreadHead,
   threadElapsed,
   threadStatus,
@@ -105,7 +103,7 @@ import {
   type PhoneNotices,
 } from "../parts";
 import type { PhoneNavigation } from "../routes";
-import { threadBand } from "../thread-band";
+import { stockBand, threadBand, type ThreadBandView } from "../thread-band";
 import { ConversationWorking, StatusRow, StatusSheet } from "../StatusRow";
 import { UndoBar, UndoController } from "../undo-bar/UndoBar";
 import type { UnsentStore } from "../unsent-store";
@@ -2115,6 +2113,31 @@ function Timeline({
   );
 }
 
+function ThreadCount({ view }: { view: Exclude<ThreadBandView, { kind: "hidden" }> }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">
+      {view.kind === "unknown" ? (
+        "スレッド"
+      ) : (
+        <>
+          <span className="min-w-0 truncate">スレッド</span>
+          <span className="shrink-0">
+            <b className="font-bold tabular-nums">{view.total}</b> 件
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
+function StockCount({ total }: { total: number }) {
+  return (
+    <span className="text-[15px] whitespace-nowrap">
+      ストック <b className="font-bold tabular-nums">{total}</b> 件
+    </span>
+  );
+}
+
 const closedMessage = "会話を閉じました。検索から開き直せます";
 
 function ConversationView({
@@ -2151,10 +2174,16 @@ function ConversationView({
   const stock = session!;
   const stockState = stock.snapshot();
   const selected = useSyncExternalStore(tracker.subscribe, tracker.snapshot);
-  const band = threadBand({
+  const bandHidden = parent !== null || typing || selected !== null;
+  const threadView = threadBand({
     threads: stockState.threads,
     loaded: stockState.loaded.threads,
-    hidden: parent !== null || typing || selected !== null,
+    hidden: bandHidden,
+  });
+  const stockView = stockBand({
+    count: stockCount(stock),
+    loaded: stockState.loaded.stock,
+    hidden: bandHidden,
   });
   const connected = useSyncExternalStore(
     services.connection.subscribe,
@@ -2390,38 +2419,66 @@ function ConversationView({
                 ) : null}
               </main>
               <ConversationStatus conversation={conversation} connected={connected} />
-              {band.kind !== "hidden" ? (
+              {threadView.kind !== "hidden" && stockView.kind === "hidden" ? (
                 <button
                   type="button"
-                  aria-label={band.label}
+                  aria-label={threadView.label}
                   className="phone-thread-band flex min-h-11 w-full shrink-0 items-center border-t border-line bg-surface text-left text-ink active:bg-sel"
                   onClick={() => navigation.openSheet("threads")}
                 >
-                  <span className="flex min-w-0 items-center gap-1 text-[15px] whitespace-nowrap">
-                    {band.kind === "unknown" ? (
-                      "スレッド"
-                    ) : (
-                      <>
-                        <span className="min-w-0 truncate">スレッド</span>
-                        <span className="shrink-0">
-                          <b className="font-bold tabular-nums">{band.total}</b> 件
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  {band.kind === "shown" && band.waiting > 0 ? (
-                    <StatusPill status={{ word: `判断待ち ${band.waiting}`, tone: "wait" }} />
-                  ) : null}
-                  {band.kind === "shown" && band.unread > 0 ? (
-                    <span className="shrink-0 text-[12px] font-bold whitespace-nowrap text-accent">
-                      {newAnswerLabel} {band.unread}
-                    </span>
-                  ) : null}
+                  <ThreadCount view={threadView} />
                   <span className="flex-1" />
                   <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
                     ›
                   </span>
                 </button>
+              ) : null}
+              {threadView.kind === "hidden" && stockView.kind === "shown" ? (
+                <button
+                  type="button"
+                  aria-label={stockView.label}
+                  className="phone-stock-band flex min-h-11 w-full shrink-0 items-center justify-between border-t border-line bg-surface text-left text-ink active:bg-sel"
+                  onClick={() => navigation.openSheet("stock")}
+                >
+                  <StockCount total={stockView.total} />
+                  <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+                    ›
+                  </span>
+                </button>
+              ) : null}
+              {threadView.kind !== "hidden" && stockView.kind === "shown" ? (
+                <div className="flex shrink-0 items-stretch border-t border-line bg-surface">
+                  <button
+                    type="button"
+                    aria-label={threadView.label}
+                    className="phone-band-split-left flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-1 text-left text-ink active:bg-sel"
+                    onClick={() => navigation.openSheet("threads")}
+                  >
+                    <ThreadCount view={threadView} />
+                    <span className="flex-1" />
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 text-[18px] leading-none text-muted"
+                    >
+                      ›
+                    </span>
+                  </button>
+                  <span aria-hidden="true" className="w-px self-stretch bg-line" />
+                  <button
+                    type="button"
+                    aria-label={stockView.label}
+                    className="phone-band-split-right flex min-h-11 min-w-0 flex-1 items-center justify-between gap-1 py-1 text-left text-ink active:bg-sel"
+                    onClick={() => navigation.openSheet("stock")}
+                  >
+                    <StockCount total={stockView.total} />
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 self-center text-[18px] leading-none text-muted"
+                    >
+                      ›
+                    </span>
+                  </button>
+                </div>
               ) : null}
               <SelectionBar
                 tracker={tracker}

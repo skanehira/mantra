@@ -319,10 +319,42 @@
     gap: 8px;
   }
 
+  .phone-stock-band {
+    padding-inline: 16px;
+    gap: 8px;
+  }
+
+  .phone-band-split-left,
+  .phone-band-split-right {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .phone-band-split-left {
+    padding-left: 16px;
+    padding-right: 8px;
+  }
+
+  .phone-band-split-right {
+    padding-left: 8px;
+    padding-right: 16px;
+  }
+
   @media (max-width: 360px) {
-    .phone-thread-band {
+    .phone-thread-band,
+    .phone-stock-band {
       padding-inline: 10px;
       gap: 4px;
+    }
+
+    .phone-band-split-left {
+      padding-left: 10px;
+      padding-right: 4px;
+    }
+
+    .phone-band-split-right {
+      padding-left: 4px;
+      padding-right: 10px;
     }
   }
 

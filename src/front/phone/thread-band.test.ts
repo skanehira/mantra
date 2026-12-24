@@ -1,7 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import type { RunState } from "../../shared/events";
 import type { Thread } from "../../shared/stock";
-import { threadBand } from "./thread-band";
+import { stockBand, threadBand } from "./thread-band";
 
 const thread = (id: string, changes: Partial<Thread> = {}): Thread => ({
   id,
@@ -16,49 +15,49 @@ const thread = (id: string, changes: Partial<Thread> = {}): Thread => ({
   ...changes,
 });
 
-it("スレッドの帯は、新しい回答だけのとき件数と札を決める", () => {
+it("スレッドの帯は、閉じていないスレッドがあれば進行中と終了を合わせた件数と行き先を読み上げる", () => {
   expect(
     threadBand({
-      threads: [thread("t1", { unread: true })],
+      threads: [
+        thread("t1", { runState: "waiting_answer", unread: true }),
+        thread("t2", { closedAt: 10 }),
+      ],
       loaded: true,
       hidden: false,
     }),
   ).toEqual({
     kind: "shown",
-    total: 1,
-    waiting: 0,
-    unread: 1,
-    label: "スレッド 1 件、新しい回答 1 件。スレッドの一覧を開く",
+    total: 2,
+    label: "スレッド 2 件。スレッドの一覧を開く",
+  });
+});
+
+it("帯は隠す指示があれば、スレッドを一度も読めていないときでも出さない", () => {
+  expect(threadBand({ threads: [], loaded: false, hidden: true })).toEqual({ kind: "hidden" });
+});
+
+it("閉じていないスレッドが 0 件なら、終了したスレッドだけのときは帯を出さない", () => {
+  expect(
+    threadBand({
+      threads: [thread("t1", { closedAt: 10 }), thread("t2", { closedAt: 20 })],
+      loaded: true,
+      hidden: false,
+    }),
+  ).toEqual({ kind: "hidden" });
+});
+
+it("ストックの帯は、送っていないストックが 1 件以上あれば件数と行き先を読み上げる", () => {
+  expect(stockBand({ count: 2, loaded: true, hidden: false })).toEqual({
+    kind: "shown",
+    total: 2,
+    label: "ストック 2 件。ストックの一覧を開く",
   });
 });
 
 it.each([
-  ["working", 0],
-  ["stopped", 0],
-  ["failed", 1],
-  ["usage_limited", 1],
-] as const satisfies readonly (readonly [RunState, number])[])(
-  "未終了スレッドの状態が %s のとき、判断待ちの札には %i 件と数える",
-  (runState, waiting) => {
-    const view = threadBand({
-      threads: [thread("t1", { runState })],
-      loaded: true,
-      hidden: false,
-    });
-
-    expect(view).toEqual({
-      kind: "shown",
-      total: 1,
-      waiting,
-      unread: 0,
-      label:
-        waiting > 0
-          ? `スレッド 1 件、判断待ち ${waiting} 件。スレッドの一覧を開く`
-          : "スレッド 1 件。スレッドの一覧を開く",
-    });
-  },
-);
-
-it("帯は隠す指示があれば、スレッドを一度も読めていないときでも出さない", () => {
-  expect(threadBand({ threads: [], loaded: false, hidden: true })).toEqual({ kind: "hidden" });
+  { name: "一覧を一度も読めていない", count: 2, loaded: false, hidden: false },
+  { name: "読めたうえで送っていないストックが 0 件", count: 0, loaded: true, hidden: false },
+  { name: "隠す指示がある", count: 2, loaded: true, hidden: true },
+])("ストックの帯は、$name のときは出さない", ({ count, loaded, hidden }) => {
+  expect(stockBand({ count, loaded, hidden })).toEqual({ kind: "hidden" });
 });

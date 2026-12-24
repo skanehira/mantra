@@ -3,14 +3,9 @@ import type { Thread } from "../../shared/stock";
 export type ThreadBandView =
   | { kind: "hidden" }
   | { kind: "unknown"; label: string }
-  | { kind: "shown"; total: number; waiting: number; unread: number; label: string };
+  | { kind: "shown"; total: number; label: string };
 
-const waitingStates: ReadonlySet<Thread["runState"]> = new Set([
-  "waiting_answer",
-  "waiting_permission",
-  "failed",
-  "usage_limited",
-]);
+export type StockBandView = { kind: "hidden" } | { kind: "shown"; total: number; label: string };
 
 export function threadBand({
   threads,
@@ -23,10 +18,24 @@ export function threadBand({
 }): ThreadBandView {
   if (hidden) return { kind: "hidden" };
   if (!loaded) return { kind: "unknown", label: "スレッド。スレッドの一覧を開く" };
-  if (threads.length === 0) return { kind: "hidden" };
   const live = threads.filter((thread) => thread.closedAt === null);
-  const waiting = live.filter((thread) => waitingStates.has(thread.runState)).length;
-  const unread = live.filter((thread) => thread.unread).length;
-  const label = `スレッド ${threads.length} 件${waiting > 0 ? `、判断待ち ${waiting} 件` : ""}${unread > 0 ? `、新しい回答 ${unread} 件` : ""}。スレッドの一覧を開く`;
-  return { kind: "shown", total: threads.length, waiting, unread, label };
+  if (live.length === 0) return { kind: "hidden" };
+  return {
+    kind: "shown",
+    total: threads.length,
+    label: `スレッド ${threads.length} 件。スレッドの一覧を開く`,
+  };
+}
+
+export function stockBand({
+  count,
+  loaded,
+  hidden,
+}: {
+  count: number;
+  loaded: boolean;
+  hidden: boolean;
+}): StockBandView {
+  if (hidden || !loaded || count === 0) return { kind: "hidden" };
+  return { kind: "shown", total: count, label: `ストック ${count} 件。ストックの一覧を開く` };
 }
