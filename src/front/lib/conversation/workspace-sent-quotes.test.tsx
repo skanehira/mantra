@@ -633,3 +633,36 @@ it("空行の無い古い形で送った発言でも、囲みの後ろの行は�
     body: [false, false],
   });
 });
+
+it("ファイルの引用の囲みの長い行は、囲みの幅で折り返し、横にはみ出さない", async () => {
+  const long =
+    "| 第 1 回 | ソフトウェア開発の基礎 | minigrep の仕様・実装・テスト、CI/CD 設定 | 受入条件を書き、AI の実装・設計・テストを合格基準で評価する |";
+  const items = [
+    sentItem(
+      "01",
+      {
+        kind: "file",
+        mode: "line",
+        text: long,
+        path: "docs/advanced-course-overview.md",
+        start: { line: 40, col: 0 },
+        end: { line: 40, col: long.length },
+      },
+      "表を短くして",
+    ),
+  ];
+  const { view } = await openConversation(() => items);
+  const body = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")).find(
+    (line) => line.classList.contains("cm-quote-source") && line.textContent?.includes("第 1 回"),
+  );
+  expect(body).toBeDefined();
+  const style = getComputedStyle(body!);
+
+  expect({
+    whiteSpace: style.whiteSpace,
+    overflowWrap: style.overflowWrap,
+  }).toEqual({
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+  });
+});

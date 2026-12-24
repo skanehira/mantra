@@ -435,7 +435,8 @@ function createBufferTheme(side: BufferSide): Extension {
     [`.cm-line.${QUOTE_MORE}`]: { fontSize: "12px", color: "var(--color-muted)" },
     [`.cm-line.${QUOTE_SOURCE}`]: {
       fontFamily: "var(--font-mono)",
-      whiteSpace: "pre",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "anywhere",
     },
     [`.${QUOTE_HEAD} .${QUOTE_SOURCE}`]: { fontFamily: "var(--font-mono)" },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_ACT}`]: { paddingRight: "112px" },
