@@ -42,8 +42,13 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   const card = buffer.locator(".cm-line.cm-quote-line");
   await expect(card.filter({ hasText: "古い表を読み取り専用にする。" })).toBeVisible();
   await expect(
-    card.filter({ hasText: "新しい表を作る。" }).getByRole("button", { name: "元の箇所へ" }),
+    card
+      .filter({ hasText: "古い表を読み取り専用にする。" })
+      .getByRole("button", { name: "元の箇所へ" }),
   ).toBeVisible();
+  await expect(
+    card.filter({ hasText: "新しい表を作る。" }).getByRole("button", { name: "元の箇所へ" }),
+  ).toHaveCount(0);
   await capture(page, "送った指示の引用が薄いグレーの囲みに出た会話");
 
   await press("Shift+KeyG", "?");

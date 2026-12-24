@@ -595,24 +595,26 @@ const Q_CONV_BODY = [
 const Q_FILE_BODY = [{ t: "await reserve(tx, id);", code: true }, { t: "await tx.order.update(id, { status: \"confirmed\" });", code: true }];
 const Q_LONG = ["移行の手順", "1. 古い表を読み取り専用にする", "2. 新しい表を作る", "3. 夜間の処理を止める", "4. 行を写す", "5. 件数を比べる", "6. 索引を作る", "7. 読み先を切り替える", "8. 夜間の処理を戻す", "9. 古い表を消す", "10. 監視の値を見直す", "11. 手順書を直す", "12. 関係者に知らせる"];
 /* 送った指示の引用の囲み。会話の引用 (noHead) は見出しの行を出さず、会話以外の引用は位置の行を見出しにする。
-   会話の引用では「元の箇所へ」を、畳んでいるときは「… 残り n 行」の行の右、畳んでいないときは最後の引用の行の右に置く */
+   会話の引用では「元の箇所へ」を、出している行のうち先頭から数えて最初の文字のある引用の行の右に置く (そのような行が無いときは最後に出している行の右) */
 const qcard = (src, body, o = {}) => {
   const folded = o.fold !== undefined && body.length > o.fold;
-  const lastShown = folded ? o.fold - 1 : body.length - 1;
+  const shown = folded ? body.slice(0, o.fold) : body;
+  const buttonAt = shown.findIndex((x) => x.t.trim() !== "");
+  const buttonOnMore = !!o.noHead && folded && buttonAt < 0;
   const lines = [];
   if (!o.noHead)
     lines.push(["text", src + (o.stale ? "  箇所が古くなっています" : ""), { qc: true, qhead: true, qsrcLen: src.length, mono: o.mono, stale: o.stale, qjump: o.qjump, ...(o.change ? { change: o.change } : {}) }]);
   body.forEach((x, n) => lines.push(["text", x.t, {
     qc: true, qjump: o.qjump,
     qfirst: !!o.noHead && n === 0,
-    qbtn: !!o.noHead && !folded && n === lastShown,
+    qbtn: !!o.noHead && (n === buttonAt || (buttonAt < 0 && !folded && n === body.length - 1)),
     ...(o.noHead && n === 0 && o.change ? { change: o.change } : {}),
     ...(x.code ? { qcodeLine: true } : {}),
     ...(x.b ? { bold: [0, x.t.length] } : {}),
     ...(folded && n >= o.fold ? { qhidden: true } : {}),
   }]));
   if (folded)
-    lines.push(["text", `… 残り ${body.length - o.fold} 行 (Enter か zo で開く)`, { qc: true, qmore: true, qbtn: !!o.noHead, qjump: o.qjump }]);
+    lines.push(["text", `… 残り ${body.length - o.fold} 行 (Enter か zo で開く)`, { qc: true, qmore: true, qbtn: buttonOnMore, qjump: o.qjump }]);
   return lines;
 };
 const qjLines = (lines, all) => lines.filter((l) => (all ? !l.qmore : !l.qhidden));
@@ -2651,7 +2653,7 @@ const THEME = (side) => EditorView.theme({
   ".cm-line.app-qline:not(.app-qline-head):not(.app-qline-more)": { fontSize: "13px", lineHeight: "22px", color: "var(--muted)" },
   ".cm-line.app-qline.app-qline-act": { paddingRight: "112px" },
   ".app-qcard-btn": { position: "absolute", right: "20px", top: "2px", cursor: "pointer", fontSize: "12px", lineHeight: "16px", color: "var(--accent)", fontWeight: "700", border: "1px solid var(--accent)", borderRadius: "4px", padding: "0 6px", backgroundColor: "var(--surface)" },
-  ".cm-line.app-qline-head .app-qcard-btn": { top: "7px" },
+  ".cm-line.app-qline.app-qline-a .app-qcard-btn": { top: "7px" },
   ".cm-line.app-qline-more .app-qcard-btn": { top: "3px" },
   ".app-qcard-stale": { color: "var(--wait)", whiteSpace: "pre" },
   ".cm-line.app-qhit": { backgroundColor: "var(--sel)" },

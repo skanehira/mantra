@@ -624,6 +624,9 @@ function plain(line: LineInfo): LineInfo {
   delete copy.markdown;
   return copy;
 }
+function blankQuoteLine(text: string): boolean {
+  return /^[ \t]*(?:>[ \t]*)*$/.test(text);
+}
 export function withSentQuotes(
   lines: readonly LineInfo[],
   cards: readonly SentQuoteCard[],
@@ -643,10 +646,17 @@ export function withSentQuotes(
     }
     const { item, head, first, count } = card.range;
     const { quote } = item;
-    const part = (name: QuoteCardPart["part"], last = false): QuoteCardPart => ({
+    const part = (
+      name: QuoteCardPart["part"],
+      last = false,
+      first = false,
+      button = false,
+    ): QuoteCardPart => ({
       itemId: item.id,
       part: name,
+      first,
       last,
+      button,
       stale: item.stale,
       quote,
     });
@@ -659,28 +669,45 @@ export function withSentQuotes(
               text: card.heading,
               ...(seq === undefined ? {} : { seq }),
               id: quoteHeadId(item.id),
-              quoteCard: part("head"),
+              quoteCard: part("head", false, true, quote.kind === "file"),
               open: jump,
             }
-          : { ...plain(line), quoteCard: part("head"), open: jump },
+          : {
+              ...plain(line),
+              quoteCard: part("head", false, true, quote.kind === "file"),
+              open: jump,
+            },
       );
     const shown = display.isOpen(item.id) ? count : shownQuoteLines(count);
     const start = at(first);
+    const buttonOffset =
+      quote.kind === "conversation"
+        ? Array.from({ length: shown }, (_, offset) => lines[start + offset]).findIndex(
+            (body) => !blankQuoteLine(body.text),
+          )
+        : -1;
+    const folded = shown < count;
+    const buttonOnLast = quote.kind === "conversation" && buttonOffset < 0;
     for (let offset = 0; offset < shown; offset++) {
       const body = lines[start + offset];
       result.push({
         ...(quote.kind === "conversation" ? body : plain(body)),
-        quoteCard: part("body", offset === count - 1),
+        quoteCard: part(
+          "body",
+          offset === count - 1,
+          quote.kind === "conversation" && offset === 0,
+          offset === buttonOffset || (buttonOnLast && !folded && offset === shown - 1),
+        ),
         open: jump,
       });
     }
-    if (shown < count)
+    if (folded)
       result.push({
         kind: "text",
         text: display.more(count - shown),
         ...(seq === undefined ? {} : { seq }),
         id: quoteMoreId(item.id),
-        quoteCard: part("more", true),
+        quoteCard: part("more", true, false, buttonOnLast),
         open: () => display.expand(item.id),
         ...(quote.kind === "conversation" ? { openButton: jump } : {}),
       });

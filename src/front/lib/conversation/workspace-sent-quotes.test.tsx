@@ -230,6 +230,126 @@ it("（US-020）引用を含む指示を送ると、会話の開発者の発言�
   });
 });
 
+it("（US-020）会話の引用の囲みの中で段落と箇条書きが分かれているときも、間の余白の要素が囲みの地と左の線を引く", async () => {
+  const quoted = "テスト文章\n\n* ああああ";
+  const items = [sentItem("01", conversationQuote(quoted), "指示")];
+  const { controller, view } = await openConversation(() => items);
+  await placeOn(view, "… 残り 1 行 (Enter か zo で開く)");
+  await press(view, "z");
+  await press(view, "o");
+  await waitFor(() =>
+    expect(controller.windowLines("main").some((line) => line.quoteCard?.part === "more")).toBe(
+      false,
+    ),
+  );
+  const children = Array.from(view.contentDOM.children);
+  const index = children.findIndex((child) => child.classList.contains("cm-file-margin"));
+  const margin = children[index] as HTMLElement | undefined;
+  const css = [...document.head.querySelectorAll("style")]
+    .map((style) => style.textContent ?? "")
+    .join("\n");
+  const rule = (selector: string) =>
+    css.match(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+
+  expect({
+    before: children[index - 1]?.classList.contains("cm-quote-line") ?? false,
+    after: children[index + 1]?.classList.contains("cm-quote-line") ?? false,
+    classes: margin ? [...margin.classList] : null,
+    backgroundImage: margin?.style.backgroundImage ?? null,
+    fill: rule(".cm-file-quote-block::before"),
+    line: rule(".cm-file-quote-block::after"),
+  }).toEqual({
+    before: true,
+    after: true,
+    classes: ["cm-file-margin", "cm-file-margin-you", "cm-file-quote-block"],
+    backgroundImage: "",
+    fill: expect.stringMatching(/inset:\s*0 12px[^}]*background-color:\s*var\(--color-ground\)/),
+    line: expect.stringMatching(
+      /left:\s*14px[^}]*width:\s*2px[^}]*background-color:\s*var\(--color-line\)/,
+    ),
+  });
+});
+
+it("（US-020）空行だけの引用を展開しても、ボタンを置く行は高さ 0 にせず、空行 1 行分の高さで出す", async () => {
+  const items = [sentItem("01", conversationQuote("\n\n"), "直して")];
+  const { controller, view } = await openConversation(() => items);
+  const more = "… 残り 1 行 (Enter か zo で開く)";
+  await placeOn(view, more);
+  const foldedRow = screen
+    .getByRole("button", { name: "元の箇所へ" })
+    .closest(".cm-line")?.textContent;
+  await press(view, "z");
+  await press(view, "o");
+  await waitFor(() =>
+    expect(controller.windowLines("main").some((line) => line.quoteCard?.part === "more")).toBe(
+      false,
+    ),
+  );
+  const button = screen.getByRole("button", { name: "元の箇所へ" });
+  const row = button.closest(".cm-line") as HTMLElement;
+  const css = [...document.head.querySelectorAll("style")]
+    .map((style) => style.textContent ?? "")
+    .join("\n");
+
+  expect({
+    folded: foldedRow,
+    blank: row.classList.contains("cm-file-blank"),
+    act: row.classList.contains("cm-quote-act"),
+    last: row.classList.contains("cm-quote-last"),
+    rule: /\.cm-line\.cm-quote-line\.cm-quote-act\.cm-file-blank\s*\{[^}]*height:\s*22px[^}]*overflow:\s*visible/.test(
+      css,
+    ),
+  }).toEqual({
+    folded: `${more}元の箇所へ`,
+    blank: true,
+    act: true,
+    last: true,
+    rule: true,
+  });
+});
+
+it("（US-020）引用の先頭が空行のときは、最初の文字のある引用の行に「元の箇所へ」を出す", async () => {
+  const items = [sentItem("01", conversationQuote("\nテスト文章"), "直して")];
+  const { controller, view } = await openConversation(() => items);
+  await waitFor(() =>
+    expect(controller.windowLines("main").some((line) => line.quoteCard?.part === "body")).toBe(
+      true,
+    ),
+  );
+  const button = screen.getByRole("button", { name: "元の箇所へ" });
+  const row = button.closest(".cm-line");
+  const index = Array.from(view.contentDOM.querySelectorAll(".cm-line")).indexOf(row as Element);
+
+  expect({
+    buttons: screen.getAllByRole("button", { name: "元の箇所へ" }).length,
+    before: view.state.doc.line(index).text,
+    line: view.state.doc.line(index + 1).text,
+  }).toEqual({ buttons: 1, before: "> ", line: "> テスト文章" });
+});
+
+it("（US-020）先頭 2 行が空行で畳まれている引用の「元の箇所へ」は「… 残り n 行」の行にあり、押すと全文を開かずに元の AI の発言へ移る", async () => {
+  const items = [sentItem("01", conversationQuote("\n\n\nテスト文章"), "直して")];
+  const { controller } = await openConversation(() => items);
+  const more = "… 残り 2 行 (Enter か zo で開く)";
+  await waitFor(() =>
+    expect(controller.windowLines("main").some((line) => line.text === more)).toBe(true),
+  );
+  const button = screen.getByRole("button", { name: "元の箇所へ" });
+  const row = button.closest(".cm-line")?.textContent;
+
+  await act(async () => {
+    fireEvent.mouseDown(button);
+    fireEvent.mouseUp(button);
+    fireEvent.click(button);
+  });
+
+  expect({
+    row,
+    moved: controller.currentLine("main")?.text,
+    stillFolded: controller.windowLines("main").some((line) => line.quoteCard?.part === "more"),
+  }).toEqual({ row: `${more}元の箇所へ`, moved: "P012 の改善内容", stillFolded: true });
+});
+
 it("（US-020）会話の開発者の発言で、会話から引用した文の囲みは薄いグレーの地に左の線を引き、本文を 13px の muted の文字で出し、出どころの見出しの行を出さない", async () => {
   const items = [
     sentItem("01", conversationQuote("最初の行です。\n二番目の行です。"), "直して"),
@@ -251,6 +371,7 @@ it("（US-020）会話の開発者の発言で、会話から引用した文の�
     .find(
       (rule) =>
         typeof rule.selectorText === "string" &&
+        rule.selectorText.includes("cm-quote-line") &&
         rule.selectorText.includes("::after") &&
         rule.style.getPropertyValue("width") === "2px" &&
         rule.style.getPropertyValue("background-color") === "var(--color-line)",
@@ -308,14 +429,14 @@ it("（US-020）引用の囲みの見出しの行と「… 残り n 行」の行
 
 it.each([
   {
-    name: "畳んでいるときは「… 残り n 行」の行",
+    name: "畳んでいるときも先頭の引用の行",
     quote: "手順 1\n手順 2\n手順 3",
-    line: "… 残り 1 行 (Enter か zo で開く)",
+    line: "> 手順 1",
   },
   {
-    name: "畳んでいないときは最後の引用の行",
+    name: "畳んでいないときも先頭の引用の行",
     quote: "手順 1\n手順 2",
-    line: "> 手順 2",
+    line: "> 手順 1",
   },
 ])("（US-020）会話の引用の囲みの「元の箇所へ」は、$nameの右に出る", async ({ quote, line }) => {
   const items = [sentItem("01", conversationQuote(quote), "直して")];
@@ -365,6 +486,25 @@ it("囲みの引用の行で Enter を押すと、元の AI の発言へ移っ�
     afterward: 0,
     back: "> テストの実行を任せる改善です。",
   });
+});
+
+it("（US-020）元の箇所へ移ったときの色付けは、カーソル行もほかの行と同じ幅で塗る", async () => {
+  const items = [sentItem("01", conversationQuote(answer.join("\n")), "これは対応なしでよい")];
+  const { view } = await openConversation(() => items);
+  await placeOn(view, "> テストの実行を任せる改善です。");
+  await press(view, "Enter");
+  const active = view.contentDOM.querySelector(".cm-line.cm-activeLine");
+  const css = [...document.head.querySelectorAll("style")]
+    .map((style) => style.textContent ?? "")
+    .join("\n");
+  const flash =
+    css.match(/\.cm-line\.cm-quote-flash:not\(\.cm-band-you\.cm-quote-line\)\s*\{([^}]*)\}/)?.[1] ??
+    "";
+
+  expect({
+    active: active?.classList.contains("cm-quote-flash"),
+    clip: /background-clip:\s*border-box\s*!important/.test(flash),
+  }).toEqual({ active: true, clip: true });
 });
 
 it("（US-020）2 行を超える引用の囲みは、先頭 2 行と「残り n 行」の行で畳まれ、zo か Enter で全文が開き、zc で畳み直す", async () => {
@@ -479,11 +619,11 @@ it("会話の引用の囲みの「元の箇所へ」を押すと、カーソル�
 
   expect({ moved, back: controller.currentLine("main")?.text }).toEqual({
     moved: "P012 の改善内容",
-    back: "> テストの実行を任せる改善です。",
+    back: "> P012 の改善内容",
   });
 });
 
-it("畳んだ会話の引用の「元の箇所へ」は「… 残り n 行」の行にあり、押すと全文を開かずに元の AI の発言へ移り、Ctrl+o でその行へ戻る", async () => {
+it("畳んだ会話の引用の「元の箇所へ」は先頭の引用の行にあり、押すと全文を開かずに元の AI の発言へ移り、Ctrl+o でその行へ戻る", async () => {
   const items = [sentItem("01", conversationQuote(answer.join("\n")), "これは対応なしでよい")];
   const { controller, view } = await openConversation(() => items);
   const more = "… 残り 1 行 (Enter か zo で開く)";
@@ -504,14 +644,14 @@ it("畳んだ会話の引用の「元の箇所へ」は「… 残り n 行」の
   await press(view, "o", { ctrlKey: true });
 
   expect({ row, moved, stillFolded, back: controller.currentLine("main")?.text }).toEqual({
-    row: `${more}元の箇所へ`,
+    row: "P012 の改善内容元の箇所へ",
     moved: "P012 の改善内容",
     stillFolded: [
       ["> P012 の改善内容", "body"],
       ["> テストの実行を任せる改善です。", "body"],
       [more, "more"],
     ],
-    back: more,
+    back: "> P012 の改善内容",
   });
 });
 

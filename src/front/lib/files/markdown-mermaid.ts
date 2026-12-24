@@ -26,6 +26,8 @@ export type MermaidBlock = {
   end: number;
   band?: Band | null;
   closesBand?: boolean;
+  quoteCard?: boolean;
+  quoteCardEnd?: boolean;
 };
 export type ModalDiagrams = { urls: string[]; index: number };
 export type DiagramSize = { width: number; height: number };
@@ -161,16 +163,30 @@ class MermaidDiagram extends WidgetType {
   private readonly code: string;
   private readonly band: Band | null;
   private readonly closesBand: boolean;
+  private readonly quoteCard: boolean;
+  private readonly quoteCardEnd: boolean;
 
-  constructor(code: string, band: Band | null, closesBand: boolean) {
+  constructor(
+    code: string,
+    band: Band | null,
+    closesBand: boolean,
+    quoteCard = false,
+    quoteCardEnd = false,
+  ) {
     super();
     this.code = code;
     this.band = band;
     this.closesBand = closesBand;
+    this.quoteCard = quoteCard;
+    this.quoteCardEnd = quoteCardEnd;
   }
   eq(other: MermaidDiagram): boolean {
     return (
-      other.code === this.code && other.band === this.band && other.closesBand === this.closesBand
+      other.code === this.code &&
+      other.band === this.band &&
+      other.closesBand === this.closesBand &&
+      other.quoteCard === this.quoteCard &&
+      other.quoteCardEnd === this.quoteCardEnd
     );
   }
   get estimatedHeight(): number {
@@ -182,6 +198,8 @@ class MermaidDiagram extends WidgetType {
       DIAGRAM,
       ...(this.band ? [`${DIAGRAM}-${this.band}`] : []),
       ...(this.closesBand ? [BAND_END] : []),
+      ...(this.quoteCard ? ["cm-file-quote-block"] : []),
+      ...(this.quoteCard && this.quoteCardEnd ? ["cm-file-quote-block-end"] : []),
     ].join(" ");
     box.addEventListener("click", () => {
       const line = view.state.doc.lineAt(view.posAtDOM(box));
@@ -208,14 +226,27 @@ class MermaidDiagram extends WidgetType {
 
 function mermaidWidget(doc: Text, block: MermaidBlock): Range<Decoration>[] {
   const closesBand = block.closesBand === true;
+  const closesCard = block.quoteCard === true && block.quoteCardEnd === true;
   const widget = Decoration.widget({
-    widget: new MermaidDiagram(block.code, block.band ?? null, closesBand),
+    widget: new MermaidDiagram(
+      block.code,
+      block.band ?? null,
+      closesBand,
+      block.quoteCard === true,
+      closesCard,
+    ),
     block: true,
     side: 1,
   }).range(block.end);
-  return closesBand
-    ? [Decoration.line({ class: BAND_BEFORE_END }).range(doc.lineAt(block.end).from), widget]
-    : [widget];
+  const ranges: Range<Decoration>[] = [];
+  if (closesBand)
+    ranges.push(Decoration.line({ class: BAND_BEFORE_END }).range(doc.lineAt(block.end).from));
+  if (closesCard)
+    ranges.push(
+      Decoration.line({ class: "cm-quote-before-block" }).range(doc.lineAt(block.end).from),
+    );
+  ranges.push(widget);
+  return ranges;
 }
 
 type MermaidChunk = readonly MermaidBlock[];
