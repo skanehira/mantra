@@ -366,3 +366,51 @@ test("（US-024）入力欄を開いても左のツリーとほかのウィン�
   expect(Math.abs(before.tree - after.tree)).toBeLessThanOrEqual(1);
   await capture(page, "入力欄を開いた画面");
 });
+
+test("（US-077）AI の発言のリストの中のコードの囲みは、コードの行の地の左端と字下げを、囲みの記号の行の箱の左端とリストの字下げに揃える", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("囲みの地の位置を確かめて");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  const conversation = conversationFrame(page);
+  const buffer = conversation.getByRole("textbox", { name: "バッファ" });
+  await expect(
+    buffer.locator(".cm-file-code-line").filter({ hasText: "contentBlockDelta" }),
+  ).toBeVisible();
+  const measured = await buffer.evaluate((content) => {
+    const lines = [...content.querySelectorAll<HTMLElement>(".cm-line")];
+    const px = (value: string) => Number.parseFloat(value);
+    const boxLeft = (line: HTMLElement) => px(getComputedStyle(line, "::before").left);
+    const paddingLeft = (line: HTMLElement) => px(getComputedStyle(line).paddingLeft);
+    const pad = lines.find((line) => line.classList.contains("cm-file-code-pad-top"))!;
+    const code = lines.find((line) => line.textContent?.includes("contentBlockDelta"))!;
+    const indented = lines.find((line) => line.textContent === "indented")!;
+    const heading = lines.find((line) => line.classList.contains("cm-file-heading-1"))!;
+    return {
+      pad: { boxLeft: boxLeft(pad), paddingLeft: paddingLeft(pad) },
+      code: { boxLeft: boxLeft(code), paddingLeft: paddingLeft(code) },
+      indented: { boxLeft: boxLeft(indented), paddingLeft: paddingLeft(indented) },
+      heading: {
+        paddingLeft: paddingLeft(heading),
+        underlineLeft: px(getComputedStyle(heading, "::after").left),
+        markerWidth: px(getComputedStyle(heading.querySelector(".cm-file-marker")!).width),
+      },
+    };
+  });
+  expect(measured).toEqual({
+    pad: { boxLeft: 42, paddingLeft: 42 },
+    code: { boxLeft: 42, paddingLeft: 58 },
+    indented: { boxLeft: 42, paddingLeft: 58 },
+    heading: { paddingLeft: 42, underlineLeft: 42, markerWidth: 30 },
+  });
+  await capture(page, "AI の発言のリストの中のコードの囲みの地が箱の左端と揃った状態");
+});

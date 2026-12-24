@@ -39,6 +39,8 @@ const ITEM_GAP = 0.25;
 const BULLET_LABELS = ["•", "◦", "▪"];
 const BULLETS: readonly BulletShape[] = ["disc", "circle", "square"];
 const LINE_PAD = "var(--line-pad, 0px)";
+export const MD_BODY = "var(--md-body-size, 1em)";
+export const mdBody = (value: number) => `calc(${value} * ${MD_BODY})`;
 const BAR = "linear-gradient(var(--color-line), var(--color-line))";
 const ROMAN: readonly [number, string][] = [
   [1000, "m"],
@@ -198,11 +200,13 @@ function lineStyle(
   layers: Layer[],
   { code, pad, gap }: { code: boolean; pad: boolean; gap: number },
 ): string {
-  const styles = [`padding-left:calc(${LINE_PAD} + ${layout.indent}em${code ? " + 16px" : ""})`];
-  if (layout.indent > 0) styles.push(`--line-indent:${layout.indent}em`);
-  if (layout.hang > 0) styles.push(`text-indent:-${layout.hang}em`);
-  if (gap > 0) styles.push(`padding-top:${gap}em`);
-  if (code || pad) styles.push(`--code-box-left:calc(${LINE_PAD} + ${layout.indent}em)`);
+  const styles = [
+    `padding-left:calc(${LINE_PAD} + ${layout.indent} * ${MD_BODY}${code ? " + 16px" : ""})`,
+  ];
+  if (layout.indent > 0) styles.push(`--line-indent:${mdBody(layout.indent)}`);
+  if (layout.hang > 0) styles.push(`text-indent:calc(-${layout.hang} * ${MD_BODY})`);
+  if (gap > 0) styles.push(`padding-top:calc(${gap} * ${MD_BODY})`);
+  if (code || pad) styles.push(`--code-box-left:calc(${LINE_PAD} + ${layout.indent} * ${MD_BODY})`);
   if (layers.length > 0) styles.push(layersStyle(layers, "padding-box"));
   return styles.join(";");
 }
@@ -354,12 +358,12 @@ export function blockRanges(
     }
     const layers: Layer[] = layout.bars.map((bar) => ({
       image: BAR,
-      position: `calc(${LINE_PAD} + ${bar}em) 0`,
-      size: `${QUOTE_WIDTH}em 100%`,
+      position: `calc(${LINE_PAD} + ${bar} * ${MD_BODY}) 0`,
+      size: `${mdBody(QUOTE_WIDTH)} 100%`,
     }));
     const tableLine = lineLayers.get(number);
     if (tableLine !== undefined) {
-      layers.push(...tableLayers(tableLine, `calc(${LINE_PAD} + ${layout.indent}em)`));
+      layers.push(...tableLayers(tableLine, `calc(${LINE_PAD} + ${layout.indent} * ${MD_BODY})`));
     }
     ranges.push(
       Decoration.line({
@@ -677,6 +681,7 @@ export const blockTheme = {
     textAlign: "right",
     whiteSpace: "nowrap",
     textIndent: "0",
+    fontSize: MD_BODY,
   },
   ".cm-file-marker.cm-file-marker-number": { paddingRight: "0.375em" },
   ".cm-file-marker.cm-file-marker-bullet-disc, .cm-file-marker.cm-file-marker-bullet-square": {

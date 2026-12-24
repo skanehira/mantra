@@ -373,3 +373,86 @@ test("（US-077）Markdown のファイルの長い行はウィンドウの幅�
   expect(metrics.maxRight).toBeLessThanOrEqual(metrics.boxRight);
   await capture(page, "長い段落と表とコードの行がウィンドウの幅で折り返した Markdown のファイル");
 });
+
+test("（US-077）Markdown のファイルの表示では、リストの中のコードの囲みと見出しの印が本文の大きさに揃い、ブロックの間の余白の引用の線が行の線と揃う", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  writeFileSync(
+    join(home, fileConversation, "CODE.md"),
+    [
+      "3. `fixed.py` は名前を取り出します。",
+      "   ```",
+      '   {"contentBlockDelta": {"delta": {"text": "x"}}}',
+      "   ```",
+      "",
+      "- 項目",
+      "",
+      "      indented",
+      "",
+      "- # 項目の見出し",
+      "",
+      "> 引用1",
+      ">",
+      "> 引用2",
+      "",
+      "# 見出し",
+      "",
+    ].join("\n"),
+  );
+
+  await page.goto(`/conversations/${fileConversation}/file?path=CODE.md&line=1`);
+  const file = page.getByRole("region", { name: /^CODE\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  const measured = await file.locator(".cm-content").evaluate((content) => {
+    const lines = [...content.querySelectorAll<HTMLElement>(".cm-line")];
+    const px = (value: string) => Number.parseFloat(value);
+    const boxLeft = (line: HTMLElement) => px(getComputedStyle(line, "::before").left);
+    const paddingLeft = (line: HTMLElement) => px(getComputedStyle(line).paddingLeft);
+    const pad = lines.find((line) => line.classList.contains("cm-file-code-pad-top"))!;
+    const code = lines.find((line) => line.textContent?.includes("contentBlockDelta"))!;
+    const indented = lines.find((line) => line.textContent === "indented")!;
+    const listHeading = lines.find((line) => line.textContent === "項目の見出し")!;
+    const heading = lines.find((line) => line.textContent === "見出し")!;
+    const quote = lines.find((line) => line.textContent === "引用1")!;
+    const margin = [...content.querySelectorAll<HTMLElement>(".cm-file-margin")].find(
+      (element) => element.style.backgroundImage !== "",
+    )!;
+    return {
+      pad: { boxLeft: boxLeft(pad), paddingLeft: paddingLeft(pad) },
+      code: {
+        boxLeft: boxLeft(code),
+        paddingLeft: paddingLeft(code),
+        fontSize: getComputedStyle(code).fontSize,
+      },
+      indented: { boxLeft: boxLeft(indented), paddingLeft: paddingLeft(indented) },
+      listHeading: {
+        paddingLeft: paddingLeft(listHeading),
+        underlineLeft: px(getComputedStyle(listHeading, "::after").left),
+        markerWidth: px(getComputedStyle(listHeading.querySelector(".cm-file-marker")!).width),
+      },
+      headingFontSize: getComputedStyle(heading).fontSize,
+      margin: {
+        height: px(getComputedStyle(margin).height),
+        barLeft: px(getComputedStyle(margin).backgroundPosition.split(" ")[0]),
+        barWidth: px(getComputedStyle(margin).backgroundSize.split(" ")[0]),
+      },
+      quote: {
+        barLeft: px(getComputedStyle(quote).backgroundPosition.split(" ")[0]),
+        barWidth: px(getComputedStyle(quote).backgroundSize.split(" ")[0]),
+      },
+    };
+  });
+  expect(measured).toEqual({
+    pad: { boxLeft: 34, paddingLeft: 34 },
+    code: { boxLeft: 34, paddingLeft: 50, fontSize: "11.05px" },
+    indented: { boxLeft: 34, paddingLeft: 50 },
+    listHeading: { paddingLeft: 34, underlineLeft: 34, markerWidth: 26 },
+    headingFontSize: "26px",
+    margin: { height: 13, barLeft: 8, barWidth: 3.25 },
+    quote: { barLeft: 8, barWidth: 3.25 },
+  });
+  await capture(page, "Markdown のファイルの表示のコードの囲みと余白の引用の線");
+});

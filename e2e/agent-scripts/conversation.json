@@ -958,6 +958,39 @@
           "end": "success"
         }
       ]
+    },
+    {
+      "match": "^囲みの地の位置を確かめて$",
+      "steps": [
+        {
+          "text": "3. `fixed.py` は `name` を取り出し、同じ名前の `fixed/ticket_refinement.json` を読みます。その中身を標準出力に 1 行で書き、終わります。\n   ```\n   {\"contentBlockDelta\": {\"delta\": {\"text\": \"{\\\"refinedText\\\": \\\"I cannot log in…\\\"}\"}}}\n   ```\n\n- 項目\n\n      indented\n\n- # 項目の見出し"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^見出しと段落を書いて$",
+      "steps": [
+        {
+          "text": "# 題名\n本文の段落です。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "この 2 つを引用して直して$",
+      "steps": [
+        {
+          "text": "直しました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     }
   ],
   "commands": [
