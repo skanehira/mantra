@@ -11,6 +11,7 @@ import { createImprovementComments } from "./modules/flow/usecase/improvement-co
 import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
 import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
+import { createImprovementSession } from "./modules/flow/usecase/improvement-session";
 import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
 import { createHarnessBuild } from "./modules/flow/adapter/harness-build";
@@ -84,6 +85,7 @@ import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-c
 import {
   type CompletionUsage,
   recordCompletionUsage,
+  recordSessionCompletionUsage,
   recordingAgent,
 } from "./modules/conversation/usecase/record-completion-usage";
 import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
@@ -432,8 +434,18 @@ export async function startRunnerApp(options: {
       log: lessonLog,
       shutdown: improvementStop.signal,
     };
+    const improvementSession = createImprovementSession({
+      agent,
+      settings: () => lessonRepo.agentSettings(),
+      enabled: () => lessonRepo.enabled(),
+      clock,
+      shutdown: improvementStop.signal,
+      uuid: options.uuid ?? randomUUID,
+      recordUsage: (entry) => recordSessionCompletionUsage(usageRecorder, entry),
+    });
     proposals = createImprovementProposals({
       lessons: improvementAsk,
+      session: improvementSession,
       improvements: improvementRepo,
       git: improvementGit,
       id: ulid,
@@ -451,7 +463,7 @@ export async function startRunnerApp(options: {
     const improvementComments = createImprovementComments({
       repo: improvementRepo,
       git: improvementGit,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
@@ -462,7 +474,7 @@ export async function startRunnerApp(options: {
     const improvementFailureChat = createImprovementFailureChat({
       repo: improvementRepo,
       git: improvementGit,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
@@ -478,7 +490,7 @@ export async function startRunnerApp(options: {
       repo: improvementRepo,
       git: improvementGit,
       github: improvementGithub,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),

@@ -10,6 +10,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -58,6 +59,7 @@ type Tree = {
   locked: string | null;
   uncommitted: string[];
   mergeHead: string | null;
+  sparse: string[] | null;
 };
 export type FakeGitCall = { method: string; args: unknown[] };
 type Hook = (...args: never[]) => void | Promise<void>;
@@ -69,6 +71,22 @@ type Failure = {
 
 function failed(message: string, code: WorktreeError["code"] = "worktree_failed"): WorktreeError {
   return { code, message };
+}
+
+function matchesSparse(path: string, patterns: readonly string[]) {
+  return patterns.some((pattern) => {
+    if (pattern.endsWith("/")) {
+      const directory = pattern.slice(1, -1);
+      return path === directory || path.startsWith(`${directory}/`);
+    }
+    return path === pattern.slice(1);
+  });
+}
+
+function filterSparse(files: Record<string, string>, patterns: readonly string[]) {
+  return Object.fromEntries(
+    Object.entries(files).filter(([path]) => matchesSparse(path, patterns)),
+  );
 }
 
 export class FakeGit {
@@ -126,6 +144,7 @@ export class FakeGit {
       locked: null,
       uncommitted: [],
       mergeHead: null,
+      sparse: null,
     });
     this.writeFiles(path, this.commits.get(sha)!.files);
     return sha;
@@ -706,7 +725,9 @@ export class FakeGit {
       repository.remote ? repository.remote.branches.get(branch) : repository.branches.get(branch);
     const filesOf = (workspace: string) => {
       const tree = this.liveTree(workspace);
-      return tree ? this.commits.get(this.headOf(tree))!.files : null;
+      if (!tree) return null;
+      const files = this.commits.get(this.headOf(tree))!.files;
+      return tree.sparse === null ? files : filterSparse(files, tree.sparse);
     };
     return this.instrument<ImprovementGit>(
       {
@@ -730,11 +751,22 @@ export class FakeGit {
           repository.branches.set(branch, commit);
           return ok(undefined);
         },
-        listFiles: async (workspace) => {
-          const files = filesOf(workspace);
-          return files
-            ? ok(Object.entries(files).map(([path, content]) => ({ path, size: content.length })))
-            : err({ message: `fatal: not a git repository: ${workspace}` });
+        sparseCheckout: async (workspace, paths) => {
+          const tree = this.liveTree(workspace);
+          if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
+          const patterns = paths.map((path) => {
+            try {
+              return statSync(join(workspace, path)).isFile() ? `/${path}` : `/${path}/`;
+            } catch {
+              return `/${path}/`;
+            }
+          });
+          tree.sparse = patterns;
+          const files = this.commits.get(this.headOf(tree))!.files;
+          for (const path of Object.keys(files)) {
+            if (!matchesSparse(path, patterns)) rmSync(join(workspace, path), { force: true });
+          }
+          return ok(undefined);
         },
         readFile: async (workspace, path) => filesOf(workspace)?.[path] ?? null,
         commit: async (workspace, changes, message) =>
@@ -923,6 +955,7 @@ export class FakeGit {
       locked: null,
       uncommitted: [],
       mergeHead: null,
+      sparse: null,
     };
     this.trees.set(path, tree);
     this.admins.set(physicalDirectory(registration)!, tree);

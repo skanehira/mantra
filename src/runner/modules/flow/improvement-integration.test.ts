@@ -1,14 +1,23 @@
 import { eq } from "drizzle-orm";
-import { err, ok, type Result } from "neverthrow";
+import { err, ok } from "neverthrow";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { completion } from "../../../test/completion";
 import { flowFixture } from "../../../test/fixture/flow-fixture";
+import {
+  holdSession,
+  installSessionMock,
+  type SessionMock,
+  type SessionMockInput,
+  type SessionMockReply,
+} from "../../../test/session-mock";
 import { ScriptedGh } from "../../../shared/gh/scripted-gh";
 import type { GhRunner } from "../../../shared/gh/gh-runner";
 import type { GhScript } from "../../../shared/gh-script";
 import { createImprovementGitHub } from "./adapter/improvement-github";
 import {
+  completionUsage,
   conversationEvents,
   conversations,
   improvementApplyRuns,
@@ -25,7 +34,6 @@ import {
 } from "../../../shared/db/schema";
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
 import { defaultCriteria } from "./domain/improvements";
-import type { CompleteError, Completion } from "../conversation/domain/agent-port";
 import type { HarnessBuild } from "./domain/harness-build-port";
 
 const proposal = {
@@ -84,189 +92,98 @@ const githubPort: ImprovementGitHub = {
 };
 
 const harnessBuild = { build: vi.fn<HarnessBuild["build"]>(async () => ok(undefined)) };
+function defaultReply(input: SessionMockInput): SessionMockReply {
+  const { purpose, prompt } = input;
+  if (purpose === "improvement_group") {
+    if (prompt.includes("並列の確認"))
+      return ok(
+        completion(
+          JSON.stringify(["L1", "L2", "L3"].map((id) => ({ op: "create", lessons: [id] }))),
+        ),
+      );
+    if (prompt.includes("別の並列"))
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["LQ"] }])));
+    if (prompt.includes("同じファイル並列"))
+      return ok(
+        completion(
+          JSON.stringify([
+            { op: "create", lessons: ["L"] },
+            { op: "create", lessons: ["M"] },
+          ]),
+        ),
+      );
+    if (prompt.includes('"id":"L"'))
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["L"] }])));
+    if (prompt.includes('"id":"H"'))
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["H"] }])));
+    const ids = [...new Set([...prompt.matchAll(/"id":"([^"]+)"/g)].map((match) => match[1]!))];
+    return ok(completion(JSON.stringify(ids.map((id) => ({ op: "create", lessons: [id] })))));
+  }
+  if (purpose === "improvement_edits") {
+    return ok(
+      completion(
+        JSON.stringify(prompt.includes('"target":"harness"') ? harnessProposal : proposal),
+      ),
+    );
+  }
+  if (purpose === "improvement_comment_reply") {
+    return ok(
+      completion(
+        JSON.stringify({
+          reply: "直しました",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      ),
+    );
+  }
+  if (purpose === "improvement_reapply_edits") {
+    const harness = prompt.includes('"target":"harness"');
+    return ok(
+      completion(
+        JSON.stringify({
+          comment: "当て直した",
+          loosensVerification: false,
+          justification: null,
+          edits: [
+            {
+              path: harness ? "harness/guidelines/core/rule.md" : "docs/rule.md",
+              op: "replace",
+              old: "# 規約\n- 既存\n",
+              new: "# 規約\n- 既存\n- 索引を確かめる\n",
+            },
+          ],
+        }),
+      ),
+    );
+  }
+  if (purpose === "improvement_failure_reply") {
+    return ok(
+      completion(
+        JSON.stringify({
+          reply: "原因を確認しました",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      ),
+    );
+  }
+  if (purpose === "criteria_update") return ok(completion(JSON.stringify({ change: false })));
+  return err({ kind: "execution", message: "台本にない呼び出しです。" });
+}
+
 const f = flowFixture(
   {
     rules: [],
     fallback: [{ hold: true }],
     completions: [
-      {
-        purpose: "improvement_group",
-        match: "並列の確認",
-        text: JSON.stringify(["L1", "L2", "L3"].map((id) => ({ op: "create", lessons: [id] }))),
-      },
-      {
-        purpose: "improvement_files",
-        match: "並列の確認",
-        text: JSON.stringify(["docs/rule.md"]),
-        hold: true,
-      },
-      {
-        purpose: "improvement_group",
-        match: "別の並列",
-        text: JSON.stringify([{ op: "create", lessons: ["LQ"] }]),
-        hold: true,
-      },
-      {
-        purpose: "improvement_files",
-        match: "別の並列",
-        text: JSON.stringify(["docs/rule.md"]),
-      },
-      { purpose: "improvement_edits", match: "並列の確認", text: JSON.stringify(proposal) },
-      {
-        purpose: "improvement_group",
-        match: "同じファイル並列",
-        text: JSON.stringify([
-          { op: "create", lessons: ["L"] },
-          { op: "create", lessons: ["M"] },
-        ]),
-      },
-      {
-        purpose: "improvement_files",
-        match: "同じファイル並列",
-        text: JSON.stringify(["docs/rule.md"]),
-      },
-      {
-        purpose: "improvement_edits",
-        match: "同じファイル並列",
-        text: JSON.stringify(proposal),
-        hold: true,
-      },
-      {
-        purpose: "improvement_group",
-        match: '"id":"L"',
-        text: JSON.stringify([{ op: "create", lessons: ["L"] }]),
-      },
-      {
-        purpose: "improvement_group",
-        match: '"id":"H"',
-        text: JSON.stringify([{ op: "create", lessons: ["H"] }]),
-      },
-      {
-        purpose: "improvement_files",
-        match: '"target":"harness"',
-        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
-      },
-      {
-        purpose: "improvement_edits",
-        match: '"target":"harness"',
-        text: JSON.stringify(harnessProposal),
-      },
-      {
-        purpose: "improvement_comment_files",
-        match: '"target":"harness"',
-        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
-      },
-      {
-        purpose: "improvement_comment_reply",
-        match: '"target":"harness"',
-        text: JSON.stringify({
-          reply: "直しました",
-          edits: null,
-          title: null,
-          body: null,
-          loosensVerification: false,
-          justification: null,
-        }),
-      },
-      {
-        purpose: "improvement_reapply_files",
-        match: '"target":"harness"',
-        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
-      },
-      {
-        purpose: "improvement_reapply_edits",
-        match: '"target":"harness"',
-        text: JSON.stringify({
-          comment: "当て直した",
-          loosensVerification: false,
-          justification: null,
-          edits: [
-            {
-              path: "harness/guidelines/core/rule.md",
-              op: "replace",
-              old: "# 規約\n- 既存\n",
-              new: "# 規約\n- 既存\n- 索引を確かめる\n",
-            },
-          ],
-        }),
-      },
-      {
-        purpose: "improvement_failure_files",
-        match: '"target":"harness"',
-        text: JSON.stringify(["harness/guidelines/core/rule.md"]),
-      },
-      {
-        purpose: "improvement_failure_reply",
-        match: '"target":"harness"',
-        text: JSON.stringify({
-          reply: "原因を確認しました",
-          edits: null,
-          title: null,
-          body: null,
-          loosensVerification: false,
-          justification: null,
-        }),
-      },
-      { purpose: "improvement_files", match: ".", text: JSON.stringify(["docs/rule.md"]) },
-      { purpose: "improvement_edits", match: ".", text: JSON.stringify(proposal) },
       { purpose: "harness_diff", match: ".", text: '["credentials_clear","project_clear"]' },
-      { purpose: "improvement_comment_files", match: ".", text: JSON.stringify(["docs/rule.md"]) },
-      {
-        purpose: "improvement_comment_reply",
-        match: ".",
-        text: JSON.stringify({
-          reply: "直しました",
-          edits: null,
-          title: null,
-          body: null,
-          loosensVerification: false,
-          justification: null,
-        }),
-      },
-      {
-        purpose: "improvement_reapply_files",
-        match: ".",
-        text: JSON.stringify(["docs/rule.md"]),
-      },
-      {
-        purpose: "improvement_reapply_edits",
-        match: ".",
-        text: JSON.stringify({
-          comment: "当て直した",
-          loosensVerification: false,
-          justification: null,
-          edits: [
-            {
-              path: "docs/rule.md",
-              op: "replace",
-              old: "# 規約\n- 既存\n",
-              new: "# 規約\n- 既存\n- 索引を確かめる\n",
-            },
-          ],
-        }),
-      },
-      {
-        purpose: "improvement_failure_reply",
-        match: ".",
-        text: JSON.stringify({
-          reply: "原因を確認しました",
-          edits: null,
-          title: null,
-          body: null,
-          loosensVerification: false,
-          justification: null,
-        }),
-      },
-      {
-        purpose: "improvement_failure_files",
-        match: ".",
-        text: JSON.stringify(["docs/rule.md"]),
-      },
-      {
-        purpose: "criteria_update",
-        match: ".",
-        text: JSON.stringify({ change: false }),
-      },
     ],
   },
   {
@@ -275,11 +192,14 @@ const f = flowFixture(
   },
 );
 
+let sessions: SessionMock;
+
 beforeEach(() => {
   const fresh = defaultGithub();
   github.impl = fresh.impl;
   harnessBuild.build.mockReset();
   harnessBuild.build.mockImplementation(async () => ok(undefined));
+  sessions = installSessionMock(f.agent, defaultReply);
   const store = f.db.select().from(settings).all();
   void store;
 });
@@ -353,7 +273,7 @@ function evidence(
 }
 function lesson(
   id = "L",
-  target: "project" | "harness" = "project",
+  target: "project" | "harness" | "personal" = "project",
   statement = "検索を足す設計では索引を確かめる",
   projectId = "p",
 ) {
@@ -452,16 +372,7 @@ async function respond(path: string, body?: unknown) {
   return { status: response.status, body: await response.json() };
 }
 function hold(purpose: string) {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const complete = f.agent.complete.bind(f.agent);
-  const spy = vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === purpose) await released;
-    return complete(params);
-  });
-  return { spy, release };
+  return holdSession(sessions, purpose);
 }
 function deferred() {
   let resolve!: () => void;
@@ -479,7 +390,6 @@ const improvementState = () =>
 it("（US-089）改善案の対象になった教訓があると、次の毎日の回で組分け・差分を行い、変更の単位を持つ改善案ができる", async () => {
   prepare();
   lesson();
-  const complete = vi.spyOn(f.agent, "complete");
   const at = await round();
   const [row] = rows();
   const base = f.git.remoteHeadOf(f.home, "main")!;
@@ -527,9 +437,8 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     `${proposal.title}\n\n${proposal.body}\n\nLesson: L\n`,
   ]);
   expect(f.git.branchHead(f.home, row!.branch!)).toBe(row!.headCommit);
-  expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual([
+  expect(sessions.calls.map((call) => call.purpose)).toEqual([
     "improvement_group",
-    "improvement_files",
     "improvement_edits",
   ]);
   expect(f.git.worktreePaths(f.home)).toEqual([f.home]);
@@ -594,7 +503,7 @@ it("組分けで重複と判定された教訓は、案を作らず根拠を重�
       updatedAt: 1,
     })
     .run();
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.set((params) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(
@@ -610,7 +519,7 @@ it("組分けで重複と判定された教訓は、案を作らず根拠を重�
           ]),
         ),
       );
-    return ok(completion("[]"));
+    return defaultReply(params);
   });
   await round();
   expect(rows().map((row) => row.id)).toEqual(["imp-busy"]);
@@ -660,11 +569,10 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
       },
     ],
   };
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "criteria_update")
       return ok(completion(JSON.stringify(criteriaProposal)));
-    return complete(params);
+    return previous(params);
   });
   f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L")).run();
   f.runner.lessons.manual();
@@ -733,27 +641,25 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
   const after = rows().find((row) => row.id === criteria.id)!;
   expect([after.state, after.appliedCommit]).toEqual(["applied", "merge-commit-sha"]);
   lesson("M");
-  const prompts: { purpose: string; prompt: string }[] = [];
-  const roundComplete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    prompts.push({ purpose: params.purpose, prompt: params.prompt });
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(completion(JSON.stringify([{ op: "create", lessons: ["M"] }])));
-    if (params.purpose === "improvement_files")
-      return ok(completion(JSON.stringify(["docs/rule.md"])));
     if (params.purpose === "improvement_edits") return ok(completion(JSON.stringify(proposal)));
     if (params.purpose === "criteria_update")
       return ok(completion(JSON.stringify({ change: false })));
-    return roundComplete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
-  expect(prompts.find((entry) => entry.purpose === "improvement_group")!.prompt).toContain(
-    "## 改善案を作る基準 (直した)",
-  );
-  expect(prompts.find((entry) => entry.purpose === "improvement_files")!.prompt).toContain(
-    "## 改善案を作る基準 (直した)",
-  );
+  expect(
+    sessions.calls.filter((entry) => entry.purpose === "improvement_group").at(-1)!.prompt,
+  ).toContain("## 改善案を作る基準 (直した)");
+  expect(
+    sessions.calls
+      .filter((entry) => entry.purpose === "improvement_edits")
+      .filter((entry) => entry.prompt.includes("次の形の JSON を 1 つだけ返す:"))
+      .at(-1)!.prompt,
+  ).toContain("## 改善案を作る基準 (直した)");
 });
 
 it("改善案を作る基準を見直すときは、作業場所の基準の全文に edits を当ててコミットし、50,000 文字より後ろを切り捨てない", async () => {
@@ -791,11 +697,10 @@ it("改善案を作る基準を見直すときは、作業場所の基準の全�
       },
     ],
   };
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "criteria_update")
       return ok(completion(JSON.stringify(criteriaProposal)));
-    return complete(params);
+    return previous(params);
   });
   f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L")).run();
   f.runner.lessons.manual();
@@ -838,23 +743,35 @@ it("基準を見直す edits が今の基準のファイルにちょうど 1 回
       },
     ],
   };
-  let changedHead = "";
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "criteria_update") {
-      changedHead = f.git.commit(appRepository(), "基準を変える", {
-        "docs/improvement-criteria.md": changedCriteria,
-      });
+  const changedHead = f.git.commit(appRepository(), "基準を変える", {
+    "docs/improvement-criteria.md": changedCriteria,
+  });
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "criteria_update")
       return ok(completion(JSON.stringify(criteriaProposal)));
-    }
-    return complete(params);
+    return previous(params);
   });
   f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L")).run();
+  const openedBefore = f.agent.opened.length;
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect(rows().filter((row) => row.source === "criteria")).toEqual([]);
   expect(improvementState()!.criteriaCheckedAt).toBeNull();
   expect(improvementState()!.lastError).toContain("2 回現れます");
+  const criteriaCalls = sessions.calls.filter((call) => call.purpose === "criteria_update");
+  expect(criteriaCalls).toHaveLength(2);
+  expect(criteriaCalls[1]!.prompt).toContain("前の回答の修正点");
+  expect(criteriaCalls[1]!.sessionId).toBe(criteriaCalls[0]!.sessionId);
+  expect(
+    f.agent.opened
+      .slice(openedBefore)
+      .filter(
+        (params) =>
+          params.readOnlyTools !== undefined &&
+          params.context.conversationId === "" &&
+          params.context.projectId === "",
+      ),
+  ).toHaveLength(1);
   expect(f.git.branchHead(appRepository(), "main")).toBe(changedHead);
   expect(f.git.commits.get(changedHead)!.files["docs/improvement-criteria.md"]).toBe(
     changedCriteria,
@@ -903,6 +820,14 @@ it("反映の途中で既定ブランチが進んだときは、差分が同じ�
     items: [{ itemId: item.id, headCommit: row!.headCommit }],
   });
   await f.runner.improvements.idle();
+  const reapplyPromptText = sessions.calls.find(
+    ({ purpose }) => purpose === "improvement_reapply_edits",
+  )!.prompt;
+  expect(reapplyPromptText).toContain(
+    "改善案の題と本文\n" +
+      JSON.stringify({ title: row!.title, body: row!.body }) +
+      "\n変更背景\n- **検索を足す設計では索引を確かめる**\n  当てはまる場面: 検索を足すとき\n  根拠 (A): 索引が無かった\n  根拠 (B): 索引が無かった\n関係する教訓か判断の記録\n",
+  );
   const pushed = f.git.commits.get(f.git.remoteHeadOf(f.home, "main")!)!;
   expect([rows()[0]!.state, pushed.files["docs/rule.md"], pushed.files["other.md"]]).toEqual([
     "applied",
@@ -918,8 +843,7 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
   f.git.commitOnRemote(f.home, "main", "同じ行", { "docs/rule.md": "# 規約\n- 既存\n- 別\n" });
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_reapply_edits")
       return ok(
         completion(
@@ -938,7 +862,7 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
           }),
         ),
       );
-    return complete(params);
+    return previous(params);
   });
   await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
   await post("/improvements/apply", {
@@ -973,39 +897,27 @@ it("既定ブランチが大きく進んでも、当て直しの AI に渡す文
   f.git.commitOnRemote(f.home, "main", "無関係な大きな変更", {
     "docs/other.md": "X".repeat(300000) + "\n",
   });
-  const complete = f.agent.complete.bind(f.agent);
-  const prompts: { purpose: string; prompt: string }[] = [];
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    prompts.push({ purpose: params.purpose, prompt: params.prompt });
-    return complete(params);
-  });
   await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
   await post("/improvements/apply", {
     items: [{ itemId: item.id, headCommit: row!.headCommit }],
   });
   await f.runner.improvements.idle();
-  const reapply = prompts.filter(({ purpose }) =>
-    ["improvement_reapply_files", "improvement_reapply_edits"].includes(purpose),
-  );
-  expect(reapply.map(({ purpose }) => purpose)).toEqual([
-    "improvement_reapply_files",
-    "improvement_reapply_edits",
-  ]);
+  const reapply = sessions.calls.filter(({ purpose }) => purpose === "improvement_reapply_edits");
+  expect(reapply.map(({ purpose }) => purpose)).toEqual(["improvement_reapply_edits"]);
   for (const { prompt } of reapply) expect(prompt).not.toContain("X".repeat(100));
 });
 
-it("当て直しのために読むファイルを選ぶ AI の呼び出しに失敗したときは、当て直しの失敗の文を残す", async () => {
+it("当て直しの AI の呼び出しに失敗したときは、当て直しの失敗の文を残す", async () => {
   prepare();
   lesson();
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
   f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
-  const complete = f.runner.runtime.options.agent.complete.bind(f.runner.runtime.options.agent);
-  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_reapply_files")
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_reapply_edits")
       return err({ kind: "execution" as const, message: "Fireworks の実行に失敗しました。" });
-    return complete(params);
+    return previous(params);
   });
   await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
   await post("/improvements/apply", {
@@ -1016,6 +928,66 @@ it("当て直しのために読むファイルを選ぶ AI の呼び出しに失
   expect(run.failures.map((failure) => failure.reason)).toEqual([
     "最新の内容に変更を当て直す AI の呼び出しに失敗しました。",
   ]);
+});
+
+it("当て直しの編集が当てられないときは、同じセッションで理由を添えて 1 回だけやり直させる", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
+  let attempts = 0;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_reapply_edits") {
+      attempts++;
+      if (attempts === 1)
+        return ok(
+          completion(
+            JSON.stringify({
+              comment: "当て直した",
+              loosensVerification: false,
+              justification: null,
+              edits: [{ path: "docs/rule.md", op: "replace", old: "存在しない", new: "x" }],
+            }),
+          ),
+        );
+      return ok(
+        completion(
+          JSON.stringify({
+            comment: "当て直した",
+            loosensVerification: false,
+            justification: null,
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "# 規約\n- 既存\n",
+                new: "# 規約\n- 既存\n- 索引を確かめる\n",
+              },
+            ],
+          }),
+        ),
+      );
+    }
+    return defaultReply(params);
+  });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  expect(rows()[0]!.state).toBe("applied");
+  expect(attempts).toBe(2);
+  const calls = sessions.calls.filter((call) => call.purpose === "improvement_reapply_edits");
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!.prompt).toContain("前の回答の修正点");
+  expect(calls[1]!.sessionId).toBe(calls[0]!.sessionId);
+  expect(
+    f.agent.opened.filter(
+      (params) => params.readOnlyTools !== undefined && params.cwd.includes("reapply-"),
+    ),
+  ).toHaveLength(1);
 });
 
 it("push を拒まれたときは、変更の単位を採用済みに戻し、失敗の理由を反映の回に残す", async () => {
@@ -1054,28 +1026,28 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
-  const script = (
-    f.agent as unknown as {
-      script: { completions: { purpose: string; match?: string; text: string }[] };
-    }
-  ).script;
-  const replyCompletion = script.completions.find(
-    (c) => c.purpose === "improvement_comment_reply" && c.match === ".",
-  )!;
-  replyCompletion.text = JSON.stringify({
-    reply: "直しました",
-    edits: [
-      {
-        path: "docs/rule.md",
-        op: "replace",
-        old: "# 規約\n- 既存\n- 索引を確かめる\n",
-        new: "# 規約\n- 既存\n- 索引を確かめる\n- 追加\n",
-      },
-    ],
-    title: "新しい題",
-    body: "新しい本文",
-    loosensVerification: false,
-    justification: null,
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "直しました",
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "# 規約\n- 既存\n- 索引を確かめる\n",
+                new: "# 規約\n- 既存\n- 索引を確かめる\n- 追加\n",
+              },
+            ],
+            title: "新しい題",
+            body: "新しい本文",
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
   });
   const { release } = hold("improvement_comment_reply");
   const submitted = await respond(`/improvement-items/${item.id}/comments`, { body: "追加して" });
@@ -1122,6 +1094,14 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
     "新しい本文",
   ]);
   expect(after.headCommit).not.toBe(row!.headCommit);
+  expect(afterItem.session).toMatchObject({
+    id: expect.any(String),
+    agent: "claude",
+    apiProvider: "default",
+    model: "fake",
+    criteriaTip: expect.any(String),
+    headCommit: after.headCommit,
+  });
   expect(
     f.db
       .select()
@@ -1163,29 +1143,41 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
   });
   await f.runner.improvements.idle();
   const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_failure_reply")
       return ok(
         completion(
-          JSON.stringify({
-            reply: "直して提案しなおしました",
-            edits: [
-              {
-                path: "docs/rule.md",
-                op: "replace",
-                old: "# 規約\n- 既存\n- 索引を確かめる\n",
-                new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
-              },
-            ],
-            title: null,
-            body: null,
-            loosensVerification: false,
-            justification: null,
-          }),
+          JSON.stringify(
+            params.prompt.includes("開発者の文\n直して")
+              ? {
+                  reply: "直して提案しなおしました",
+                  edits: [
+                    {
+                      path: "docs/rule.md",
+                      op: "replace",
+                      old: "# 規約\n- 既存\n- 索引を確かめる\n",
+                      new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
+                    },
+                  ],
+                  title: null,
+                  body: null,
+                  loosensVerification: false,
+                  justification: null,
+                }
+              : {
+                  reply: params.prompt.includes("開発者の文\n三度目")
+                    ? "三度目の返信"
+                    : "続きの返信",
+                  edits: null,
+                  title: null,
+                  body: null,
+                  loosensVerification: false,
+                  justification: null,
+                },
+          ),
         ),
       );
-    return complete(params);
+    return previous(params);
   });
   const submitted = await respond(`/improvements/apply/${run.id}/messages`, {
     body: "直して",
@@ -1211,6 +1203,20 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
     ["developer", "直して", false],
     ["ai", "直して提案しなおしました", true],
   ]);
+  const threadAfter = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .where(eq(improvementApplyRuns.id, run.id))
+    .get()!;
+  expect(threadAfter.replyingSince).toBeNull();
+  expect(threadAfter.session).toMatchObject({
+    id: expect.any(String),
+    agent: "claude",
+    apiProvider: "default",
+    model: "fake",
+    criteriaTip: expect.any(String),
+    headCommits: [{ improvementId: row!.id, headCommit: afterRow.headCommit }],
+  });
   await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
   f.git.failNext("improvement.push", "! [rejected] again");
   const retried = await respond("/improvements/apply", {
@@ -1228,6 +1234,53 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
       .where(eq(improvementFailureMessages.threadId, run.id))
       .all().length,
   ).toBeGreaterThanOrEqual(2);
+  const retriedThread = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .where(eq(improvementApplyRuns.id, run.id))
+    .get()!;
+  expect(retriedThread.session!.headCommits).toEqual([
+    { improvementId: row!.id, headCommit: afterRow.headCommit },
+  ]);
+  await respond(`/improvements/apply/${retryRun.id}/messages`, { body: "続き" });
+  await f.runner.improvements.idle();
+  expect(
+    f.db
+      .select()
+      .from(improvementFailureMessages)
+      .where(eq(improvementFailureMessages.threadId, run.id))
+      .all()
+      .at(-1),
+  ).toMatchObject({ author: "ai", body: "続きの返信", changedDiff: false });
+  const failureSessions = f.agent.opened.filter((params) => params.cwd.includes("failure-"));
+  expect(failureSessions.map((params) => params.resume)).toEqual([false, true]);
+  expect(failureSessions.at(-1)!.sessionId).toBe(retriedThread.session!.id);
+  const script = (f.agent as unknown as { script: { session_resume?: unknown } }).script;
+  script.session_resume = "fail";
+  const beforeFresh = f.agent.opened.length;
+  await respond(`/improvements/apply/${retryRun.id}/messages`, { body: "三度目" });
+  await f.runner.improvements.idle();
+  const freshPrompt = sessions.calls
+    .filter((call) => call.purpose === "improvement_failure_reply")
+    .at(-1)!.prompt;
+  expect(freshPrompt).toContain("スレッドの履歴");
+  expect(freshPrompt).toContain("開発者: 直して");
+  expect(freshPrompt).toContain("AI (差分を変えた): 直して提案しなおしました");
+  expect(freshPrompt).toContain("開発者の文\n三度目");
+  expect(
+    f.agent.opened
+      .slice(beforeFresh)
+      .filter((params) => params.cwd.includes("failure-"))
+      .map((params) => params.resume),
+  ).toEqual([true, false]);
+  expect(
+    f.db
+      .select()
+      .from(improvementFailureMessages)
+      .where(eq(improvementFailureMessages.threadId, run.id))
+      .all()
+      .at(-1),
+  ).toMatchObject({ author: "ai", body: "三度目の返信", changedDiff: false });
 });
 
 it("ランナーを起動し直すと、返信中の印を消し、反映中の回が既定ブランチに入っていれば反映済み、入っていなければ採用済みに戻す", async () => {
@@ -1248,14 +1301,18 @@ it("ランナーを起動し直すと、返信中の印を消し、反映中の�
     .set({ state: "applying", replyingSince: 1 })
     .where(eq(improvementItems.id, item.id))
     .run();
-  f.db.update(improvementApplyRuns).set({ state: "applying", finishedAt: null }).run();
+  f.db
+    .update(improvementApplyRuns)
+    .set({ state: "applying", finishedAt: null, replyingSince: 1 })
+    .run();
   expect(applied.appliedCommit).not.toBeNull();
   await f.restart();
   await f.runner.improvements.recover();
   const recovered = rows()[0]!;
   expect(itemsOf(row!.id)[0]!.replyingSince).toBeNull();
   expect(recovered.state).toBe("applied");
-  expect(f.db.select().from(improvementApplyRuns).all().at(-1)!.state).toBe("done");
+  const recoveredRun = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect([recoveredRun.state, recoveredRun.replyingSince]).toEqual(["done", null]);
 });
 
 it("起動時の後始末で、既定ブランチに入っていない反映中の改善案は、変更の単位を採用済みに戻して反映の回を失敗にする", async () => {
@@ -1650,10 +1707,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
   ]);
   expect(rows().find((row) => row.id === "two")!.state).toBe("open");
   expect(f.git.branchHead(f.home, "mantra/improve-two")).toBe(head);
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_reapply_files")
-      return ok(completion(JSON.stringify(["guide.md"])));
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_reapply_edits")
       return ok(
         completion(
@@ -1665,7 +1719,7 @@ it("改善案の一部の変更の単位だけを採用して反映すると、�
           }),
         ),
       );
-    return complete(params);
+    return previous(params);
   });
   await respond("/improvement-items/item-b/adopt", { adopted: true });
   await respond("/improvements/apply", { items: [{ itemId: "item-b", headCommit: head }] });
@@ -1708,14 +1762,13 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
       },
     ],
   };
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
       );
     if (params.purpose === "improvement_edits") return ok(completion(JSON.stringify(attached)));
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
@@ -1802,10 +1855,8 @@ it("ハーネスの改善案で 1 プロジェクトだけの話は直す先が�
       createdAt: 20,
     })
     .run();
-  const prompts: string[] = [];
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_group") {
-      prompts.push(params.prompt);
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
       return ok(
         completion(
           JSON.stringify([
@@ -1828,11 +1879,13 @@ it("ハーネスの改善案で 1 プロジェクトだけの話は直す先が�
           ]),
         ),
       );
-    }
-    return ok(completion("[]"));
+    return previous(params);
   });
   await round();
   expect(rows()).toEqual([]);
+  const prompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_group")
+    .map((call) => call.prompt);
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain('"project":"確認"');
   expect(prompts[0]).toContain('"project":"別の確認"');
@@ -1855,18 +1908,18 @@ it("既存のレビュー待ちの案と同じファイルを変える改善案�
   lesson("L");
   await round();
   lesson("M");
-  const purposes: string[] = [];
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    purposes.push(params.purpose);
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(completion(JSON.stringify([{ op: "create", lessons: ["M"] }])));
-    return complete(params);
+    return previous(params);
   });
+  const editsBefore = sessions.calls.filter((call) => call.purpose === "improvement_edits").length;
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
   expect(rows()).toHaveLength(1);
-  expect(purposes.filter((purpose) => purpose === "improvement_edits")).toHaveLength(2);
+  expect(
+    sessions.calls.filter((call) => call.purpose === "improvement_edits").length - editsBefore,
+  ).toBe(2);
   expect(lessonRow("M").dismissedAt).toBeNull();
   expect(improvementState()!.lastError).toContain(
     "変えるファイルが、ほかのレビュー待ちの案と同じです",
@@ -1880,8 +1933,8 @@ it("（US-089）下書き中にほかのレビュー待ちの案が同じファ�
   const started = deferred();
   const release = deferred();
   const editsPrompts: string[] = [];
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  const lSessions = new Set<string>();
+  sessions.wrap(async (params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(
@@ -1891,16 +1944,16 @@ it("（US-089）下書き中にほかのレビュー待ちの案が同じファ�
           ]),
         ),
       );
-    if (params.purpose === "improvement_files")
-      return ok(completion(JSON.stringify(["docs/rule.md"])));
     if (params.purpose === "improvement_edits") {
       if (params.prompt.includes("下書き中の重なり1")) {
+        lSessions.add(params.sessionId);
         editsPrompts.push(params.prompt);
-        if (editsPrompts.length === 1) {
-          started.resolve();
-          await release.promise;
-          return ok(completion(JSON.stringify(proposal)));
-        }
+        started.resolve();
+        await release.promise;
+        return ok(completion(JSON.stringify(proposal)));
+      }
+      if (lSessions.has(params.sessionId)) {
+        editsPrompts.push(params.prompt);
         return ok(
           completion(
             JSON.stringify({
@@ -1912,7 +1965,7 @@ it("（US-089）下書き中にほかのレビュー待ちの案が同じファ�
       }
       return ok(completion(JSON.stringify(proposal)));
     }
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await started.promise;
@@ -1948,8 +2001,7 @@ it("attach の保存直前に先の改善案が却下されていたら、教訓
   await round();
   const [existing] = rows();
   lesson("M");
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
@@ -1963,7 +2015,7 @@ it("attach の保存直前に先の改善案が却下されていたら、教訓
       f.db.update(lessons).set({ dismissedAt: 10 }).where(eq(lessons.id, "L")).run();
       return ok(completion(JSON.stringify(proposal)));
     }
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
@@ -1988,8 +2040,7 @@ it("attach の保存直前に先の改善案の変更の単位が返信中にな
   const [existing] = rows();
   const [existingItem] = itemsOf(existing!.id);
   lesson("M");
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
@@ -2002,7 +2053,7 @@ it("attach の保存直前に先の改善案の変更の単位が返信中にな
         .run();
       return ok(completion(JSON.stringify(proposal)));
     }
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
@@ -2017,9 +2068,8 @@ it("attach の保存直前に先の改善案の変更の単位が返信中にな
 it("直す先の設定が無いハーネスの教訓は、組分けの AI を呼ばずに飛ばす", async () => {
   prepare();
   lesson("H", "harness");
-  const complete = vi.spyOn(f.agent, "complete");
   await round();
-  expect(complete.mock.calls.map(([params]) => params.purpose)).toEqual([]);
+  expect(sessions.calls).toEqual([]);
   expect(rows()).toEqual([]);
   expect(lessonRow("H").dismissedAt).toBeNull();
   expect(improvementState()!.lastError).toBeNull();
@@ -2029,9 +2079,8 @@ it("登録を解除したプロジェクトの教訓は、組分けの AI を呼
   prepare();
   lesson("L");
   f.db.update(projects).set({ removedAt: 1 }).where(eq(projects.id, "p")).run();
-  const complete = vi.spyOn(f.agent, "complete");
   await round();
-  expect(complete.mock.calls.map(([params]) => params.purpose)).toEqual([]);
+  expect(sessions.calls).toEqual([]);
   expect(rows()).toEqual([]);
   expect(lessonRow("L").dismissedAt).toBeNull();
   expect(improvementState()!.lastError).toBeNull();
@@ -2050,16 +2099,15 @@ it("反映の途中で既定ブランチが進んで push を拒まれても、�
     if (fetches === 2) f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
   });
   f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
-  const complete = vi.spyOn(f.agent, "complete");
   await respond("/improvements/apply", {
     items: [{ itemId: item.id, headCommit: row!.headCommit }],
   });
   await f.runner.improvements.idle();
   expect(rows()[0]!.state).toBe("applied");
   expect(f.git.calls.filter((call) => call.method === "improvement.push")).toHaveLength(2);
-  expect(
-    complete.mock.calls.filter(([params]) => params.purpose === "improvement_reapply_edits").length,
-  ).toBe(1);
+  expect(sessions.calls.filter((call) => call.purpose === "improvement_reapply_edits").length).toBe(
+    1,
+  );
   const pushed = f.git.commits.get(f.git.remoteHeadOf(f.home, "main")!)!;
   expect([pushed.files["docs/rule.md"], pushed.files["other.md"]]).toEqual([
     "# 規約\n- 既存\n- 索引を確かめる\n",
@@ -2073,9 +2121,8 @@ it("AI が返信できなかったときはコメントに理由を残し、そ�
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
-  const complete = f.agent.complete.bind(f.agent);
   let fail = true;
-  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_comment_reply") {
       if (fail) return err({ kind: "execution" as const, message: "サーバーが落ちた" });
       return ok(
@@ -2091,7 +2138,7 @@ it("AI が返信できなかったときはコメントに理由を残し、そ�
         ),
       );
     }
-    return complete(params);
+    return previous(params);
   });
   expect(await respond(`/improvement-items/${item.id}/comments`, { body: "質問" })).toMatchObject({
     status: 202,
@@ -2162,10 +2209,9 @@ it("アプリのリポジトリの基準のファイルを読めないときは�
   prepare();
   lesson("L");
   f.git.commit(appRepository(), "基準を消す", { "docs/improvement-criteria.md": null });
-  const complete = vi.spyOn(f.agent, "complete");
   await round();
   expect(rows()).toEqual([]);
-  expect(complete.mock.calls).toEqual([]);
+  expect(sessions.calls).toEqual([]);
   expect(lessonRow("L").dismissedAt).toBeNull();
   expect(improvementState()!.lastError).toBe("改善案を作る基準のファイルを読めませんでした。");
 });
@@ -2330,7 +2376,7 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
   expect(ghCalls.filter((args) => args[1] === "merge")).toHaveLength(2);
 });
 
-it("失敗を AI と直す会話には、失敗の理由・採用した変更の差分と変更背景・伏せた git の出力・直前までの会話を渡す", async () => {
+it("失敗を AI と直す会話には、失敗の理由・採用した変更の差分と変更背景・伏せた git の出力・スレッドの履歴を渡し、次のメッセージでは保存したセッションを再開する", async () => {
   prepare();
   lesson("L");
   await round();
@@ -2343,15 +2389,12 @@ it("失敗を AI と直す会話には、失敗の理由・採用した変更の
   });
   await f.runner.improvements.idle();
   const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
-  const complete = f.agent.complete.bind(f.agent);
-  const prompts: string[] = [];
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_failure_reply") {
-      prompts.push(params.prompt);
       return ok(
         completion(
           JSON.stringify({
-            reply: prompts.length === 1 ? "最初の返信" : "次の返信",
+            reply: params.prompt.includes("最初の質問") ? "最初の返信" : "次の返信",
             edits: null,
             title: null,
             body: null,
@@ -2361,23 +2404,85 @@ it("失敗を AI と直す会話には、失敗の理由・採用した変更の
         ),
       );
     }
-    return complete(params);
+    return previous(params);
   });
   await respond(`/improvements/apply/${run.id}/messages`, { body: "最初の質問" });
   await f.runner.improvements.idle();
   await respond(`/improvements/apply/${run.id}/messages`, { body: "次の質問" });
   await f.runner.improvements.idle();
+  const prompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_failure_reply")
+    .map((call) => call.prompt);
   expect(prompts).toHaveLength(2);
-  const prompt = prompts[1]!;
+  const prompt = prompts[0]!;
   expect(prompt).toContain("push を拒まれました");
   expect(prompt).toContain(`--- docs/rule.md: ${proposal.title}`);
   expect(prompt).toContain("- **検索を足す設計では索引を確かめる**");
   expect(prompt).toContain("+- 索引を確かめる");
-  expect(prompt).toContain("開発者: 最初の質問");
-  expect(prompt).toContain("AI: 最初の返信");
+  expect(prompt).toContain("開発者の文\n最初の質問");
   const gitOutput = prompt.split("git の出力\n")[1]!.split("\nスレッドの履歴")[0]!;
   expect(gitOutput).toContain("[非公開]");
   expect(gitOutput).not.toContain("user@example.com");
+  expect(prompts[1]).toContain("開発者の文\n次の質問");
+  expect(
+    f.agent.opened
+      .filter((params) => params.cwd.includes("failure-"))
+      .map((params) => params.resume),
+  ).toEqual([false, true]);
+});
+
+it("失敗を AI と直す会話を再開するとき、先頭のコミットや基準が変わっていれば、そのことを 1 行添える", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_failure_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "返信",
+            edits: null,
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return previous(params);
+  });
+  await respond(`/improvements/apply/${run.id}/messages`, { body: "最初の質問" });
+  await f.runner.improvements.idle();
+  const newHead = f.git.commitObject(row!.headCommit!, "別の変更", {
+    "docs/rule.md": "# 規約\n- 既存\n- 別の変更\n",
+  });
+  f.git.branch(f.home, row!.branch!, newHead);
+  f.db.update(improvements).set({ headCommit: newHead }).where(eq(improvements.id, row!.id)).run();
+  const changedCriteria = `${defaultCriteria}\n## 基準の追記\n`;
+  f.git.commit(appRepository(), "基準を変える", {
+    "docs/improvement-criteria.md": changedCriteria,
+  });
+  await respond(`/improvements/apply/${run.id}/messages`, { body: "次の質問" });
+  await f.runner.improvements.idle();
+  const calls = sessions.calls.filter((call) => call.purpose === "improvement_failure_reply");
+  expect(calls).toHaveLength(2);
+  expect(
+    f.agent.opened
+      .filter((params) => params.cwd.includes("failure-"))
+      .map((params) => params.resume),
+  ).toEqual([false, true]);
+  expect(calls[1]!.prompt).toContain("前のやりとりから改善案の先頭のコミットが変わりました。");
+  expect(calls[1]!.prompt).toContain(`改善案を作る基準が変わりました。\n${changedCriteria}\n`);
+  expect(calls[1]!.prompt).toContain("開発者の文\n次の質問");
 });
 
 it("1 回の反映の失敗に複数の改善案の変更があるとき、直した項目だけを未判定に戻し、他の改善案はそのままにする", async () => {
@@ -2483,11 +2588,8 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
   const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
   expect(run.state).toBe("failed");
   const beforeChat = new Map(rows().map((row) => [row.id, row.headCommit]));
-  const complete = f.agent.complete.bind(f.agent);
-  const prompts: string[] = [];
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_failure_reply") {
-      prompts.push(params.prompt);
       return ok(
         completion(
           JSON.stringify({
@@ -2508,10 +2610,13 @@ it("1 回の反映の失敗に複数の改善案の変更があるとき、直�
         ),
       );
     }
-    return complete(params);
+    return previous(params);
   });
   await respond(`/improvements/apply/${run.id}/messages`, { body: "直して" });
   await f.runner.improvements.idle();
+  const prompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_failure_reply")
+    .map((call) => call.prompt);
   expect(prompts).toHaveLength(1);
   expect(prompts[0]).toContain("--- docs/three.md: 改善1");
   expect(prompts[0]).toContain("--- docs/two.md: 改善2");
@@ -2552,8 +2657,7 @@ it("1 件の教訓の改善案で例外が起きても、回は失敗を書い�
   lesson("M");
   let thrown = false;
   let edit = 0;
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(
@@ -2574,7 +2678,7 @@ it("1 件の教訓の改善案で例外が起きても、回は失敗を書い�
         ),
       );
     }
-    return complete(params);
+    return previous(params);
   });
   f.git.before("improvement.commit", () => {
     if (thrown) return;
@@ -2592,11 +2696,8 @@ it("組分けの既存案の一覧には、直す先が違う改善案を入れ�
   await round();
   const [projectImprovement] = rows();
   lesson("H", "harness");
-  const prompts: string[] = [];
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_group") {
-      prompts.push(params.prompt);
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
       return ok(
         completion(
           JSON.stringify([
@@ -2611,11 +2712,13 @@ it("組分けの既存案の一覧には、直す先が違う改善案を入れ�
           ]),
         ),
       );
-    }
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
+  const prompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_group")
+    .map((call) => call.prompt);
   expect(prompts.length).toBeGreaterThan(0);
   expect(prompts.every((prompt) => !prompt.includes(projectImprovement!.id))).toBe(true);
   expect(lessonRow("H").mergedInto).toBeNull();
@@ -2676,11 +2779,8 @@ it("組分けの既存案の一覧には、別のプロジェクトの改善案�
     .set({ projectId: "q" })
     .where(eq(lessonCandidates.lessonId, "Q"))
     .run();
-  const prompts: string[] = [];
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_group") {
-      prompts.push(params.prompt);
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
       return ok(
         completion(
           JSON.stringify([
@@ -2695,10 +2795,12 @@ it("組分けの既存案の一覧には、別のプロジェクトの改善案�
           ]),
         ),
       );
-    }
-    return complete(params);
+    return previous(params);
   });
   await round();
+  const prompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_group")
+    .map((call) => call.prompt);
   expect(prompts.length).toBeGreaterThan(0);
   expect(prompts.every((prompt) => !prompt.includes("imp-p"))).toBe(true);
   expect(lessonRow("Q").mergedInto).toBeNull();
@@ -2708,7 +2810,7 @@ it("今すぐまとめるを押すと、毎日の回を待たずに手動の回�
   prepare();
   lesson();
   f.runner.lessons.start();
-  const { release } = hold("improvement_files");
+  const { release } = hold("improvement_edits");
   expect(await respond("/improvements/round")).toEqual({ status: 202, body: {} });
   expect(await respond("/improvements/round")).toEqual({
     status: 409,
@@ -2782,15 +2884,12 @@ it.each(ruleExistsCases)("$name", async ({ mode, flagged, path, outcome, offersR
       .set({ flagged: true })
       .where(eq(lessonCandidates.lessonId, lessonId))
       .run();
-  const editsPrompts: string[] = [];
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group" && mode === "attach")
       return ok(
         completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
       );
-    if (params.purpose === "improvement_edits") {
-      editsPrompts.push(params.prompt);
+    if (params.purpose === "improvement_edits")
       return ok(
         completion(
           JSON.stringify({
@@ -2800,21 +2899,27 @@ it.each(ruleExistsCases)("$name", async ({ mode, flagged, path, outcome, offersR
           }),
         ),
       );
-    }
-    return complete(params);
+    return previous(params);
   });
+  const callsBefore = sessions.calls.length;
   f.runner.lessons.manual();
   await f.runner.lessons.idle();
+  const editsCalls = sessions.calls
+    .slice(callsBefore)
+    .filter((call) => call.purpose === "improvement_edits");
+  const freshPrompts = editsCalls
+    .filter((call) => call.prompt.includes("次の形の JSON を 1 つだけ返す:"))
+    .map((call) => call.prompt);
   expect(
-    editsPrompts.every((prompt) => prompt.includes('"skip":"rule_exists"') === offersRuleExists),
+    freshPrompts.every((prompt) => prompt.includes('"skip":"rule_exists"') === offersRuleExists),
   ).toBe(true);
   if (outcome === "dismiss") {
-    expect([rows(), editsPrompts.length]).toEqual([[], 1]);
+    expect([rows(), editsCalls.length]).toEqual([[], 1]);
     expect(lessonRow("L").dismissedAt).toEqual(expect.any(Number));
     expect(improvementState()!.lastError).toBeNull();
     return;
   }
-  expect(editsPrompts).toHaveLength(2);
+  expect(editsCalls).toHaveLength(2);
   expect(improvementState()!.lastError).toContain("改善案の出力を 2 回とも反映できませんでした。");
   if (mode === "attach") {
     expect(rows()).toEqual([
@@ -2846,22 +2951,26 @@ it("（US-089）改善案を作る手順で、直す先の違う組と独立し�
     .run();
   for (const n of [1, 2, 3]) lesson(`L${n}`, "project", `並列の確認${n}`);
   lesson("LQ", "project", "別の並列1", "q");
-  const originalComplete = f.agent.complete.bind(f.agent);
   let active = 0;
   let max = 0;
-  const calls: { purpose: string; prompt: string }[] = [];
   let editIndex = 0;
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
-    const tracked = ["improvement_group", "improvement_files", "improvement_edits"].includes(
-      params.purpose,
-    );
+  const releaseEdits: (() => void)[] = [];
+  let releaseOther: (() => void) | undefined;
+  const otherReleased = new Promise<void>((resolve) => {
+    releaseOther = resolve;
+  });
+  sessions.wrap(async (params, previous) => {
+    const tracked =
+      params.purpose === "improvement_group" || params.purpose === "improvement_edits";
     if (tracked) {
       active++;
       max = Math.max(max, active);
-      calls.push({ purpose: params.purpose, prompt: params.prompt });
     }
     try {
-      if (params.purpose === "improvement_edits") {
+      if (params.purpose === "improvement_group" && params.prompt.includes("別の並列1"))
+        await otherReleased;
+      if (params.purpose === "improvement_edits" && params.prompt.includes("並列の確認")) {
+        await new Promise<void>((resolve) => releaseEdits.push(resolve));
         const path = `docs/new-${editIndex++}.md`;
         return ok(
           completion(
@@ -2872,37 +2981,36 @@ it("（US-089）改善案を作る手順で、直す先の違う組と独立し�
           ),
         );
       }
-      return await originalComplete(params);
+      return await previous(params);
     } finally {
       if (tracked) active--;
     }
   });
   f.runner.lessons.start();
   await f.advanceTo(nextFourFrom(f.runner.runtime.options.clock.now()));
-  const filesCount = () => calls.filter((call) => call.purpose === "improvement_files").length;
+  const editCalls = () => sessions.calls.filter((call) => call.purpose === "improvement_edits");
   await vi.waitFor(
     () => {
       expect(
-        calls.some(
+        sessions.calls.some(
           (call) => call.purpose === "improvement_group" && call.prompt.includes("別の並列1"),
         ),
       ).toBe(true);
-      expect(filesCount()).toBe(2);
+      expect(editCalls()).toHaveLength(2);
     },
     { interval: 1 },
   );
   expect(max).toBe(3);
-  expect(calls.filter((call) => call.purpose === "improvement_edits")).toEqual([]);
-  f.agent.releaseCompletion("並列の確認");
-  await vi.waitFor(() => expect(filesCount()).toBe(3), { interval: 1 });
+  releaseEdits.shift()!();
+  await vi.waitFor(() => expect(editCalls()).toHaveLength(3), { interval: 1 });
   expect(max).toBe(3);
-  f.agent.releaseCompletion("並列の確認");
-  f.agent.releaseCompletion("並列の確認");
+  releaseEdits.shift()!();
+  releaseEdits.shift()!();
   await vi.waitFor(() => expect(rows().filter((row) => row.projectId === "p")).toHaveLength(3), {
     interval: 1,
   });
   expect(max).toBe(3);
-  f.agent.releaseCompletion("別の並列");
+  releaseOther!();
   await vi.waitFor(() => expect(rows()).toHaveLength(4), { interval: 1 });
   await f.runner.lessons.idle();
   expect(max).toBe(3);
@@ -2953,8 +3061,7 @@ it("（US-089）改善案を作る操作が 3 つを超えて待っても、続�
     .run();
   const attachStarted = deferred();
   const releaseAttach = deferred();
-  const complete = f.agent.complete.bind(f.agent);
-  vi.spyOn(f.agent, "complete").mockImplementation(async (params) => {
+  sessions.wrap(async (params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(
@@ -2965,8 +3072,6 @@ it("（US-089）改善案を作る操作が 3 つを超えて待っても、続�
           ]),
         ),
       );
-    if (params.purpose === "improvement_files")
-      return ok(completion(JSON.stringify(["docs/rule.md"])));
     if (params.purpose === "improvement_edits") {
       const create = params.prompt.match(/並列上限の確認([1-5])/);
       if (create)
@@ -2990,7 +3095,7 @@ it("（US-089）改善案を作る操作が 3 つを超えて待っても、続�
       }
       return ok(completion(JSON.stringify(proposal)));
     }
-    return complete(params);
+    return previous(params);
   });
   f.runner.lessons.manual();
   await attachStarted.promise;
@@ -3014,21 +3119,26 @@ it("（US-089）並行に作っている改善案どうしが同じファイル�
   prepare();
   lesson("L", "project", "同じファイル並列1");
   lesson("M", "project", "同じファイル並列2");
-  const complete = vi.spyOn(f.agent, "complete");
+  let releaseBoth!: () => void;
+  const both = new Promise<void>((resolve) => {
+    releaseBoth = resolve;
+  });
+  sessions.wrap(async (params, previous) => {
+    if (params.purpose === "improvement_edits") {
+      await both;
+      return ok(completion(JSON.stringify(proposal)));
+    }
+    return previous(params);
+  });
   f.runner.lessons.manual();
   await vi.waitFor(
     () =>
-      expect(
-        complete.mock.calls.filter(([params]) => params.purpose === "improvement_edits"),
-      ).toHaveLength(2),
+      expect(sessions.calls.filter((call) => call.purpose === "improvement_edits")).toHaveLength(2),
     { interval: 1 },
   );
-  f.agent.releaseCompletion("同じファイル並列");
-  f.agent.releaseCompletion("同じファイル並列");
+  releaseBoth();
   await f.runner.lessons.idle();
-  expect(
-    complete.mock.calls.filter(([params]) => params.purpose === "improvement_edits"),
-  ).toHaveLength(2);
+  expect(sessions.calls.filter((call) => call.purpose === "improvement_edits")).toHaveLength(2);
   expect(rows()).toHaveLength(1);
   const [row] = rows();
   expect(
@@ -3109,41 +3219,34 @@ it("（US-089）保存の直前にほかのレビュー待ちの案が同じフ�
 it("（US-089）改善案を作る呼び出しのどれかが利用枠切れになったら、新しい呼び出しを始めず、動いている呼び出しが終わってから回を終える", async () => {
   prepare();
   for (const id of ["L", "M", "N", "O"]) lesson(id);
-  let filesCalls = 0;
+  let groupCalls = 0;
   let editCalls = 0;
   let ready!: () => void;
   const editsReady = new Promise<void>((resolve) => {
     ready = resolve;
   });
-  const complete = f.agent.complete.bind(f.agent);
-  const edits: ((result: Result<Completion, CompleteError>) => void)[] = [];
-  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (params) => {
-    if (params.purpose === "improvement_group")
-      return ok(
-        completion(
-          JSON.stringify(["L", "M", "N", "O"].map((id) => ({ op: "create", lessons: [id] }))),
-        ),
-      );
-    if (params.purpose === "improvement_files") {
-      filesCalls++;
-      return reply([]);
+  const edits: ((result: SessionMockReply) => void)[] = [];
+  const reply = (data: unknown): SessionMockReply => ok(completion(JSON.stringify(data)));
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group") {
+      groupCalls++;
+      return reply(["L", "M", "N", "O"].map((id) => ({ op: "create", lessons: [id] })));
     }
     if (params.purpose === "improvement_edits") {
       editCalls++;
-      return new Promise<Result<Completion, CompleteError>>((resolve) => {
+      return new Promise<SessionMockReply>((resolve) => {
         edits.push(resolve);
         if (edits.length === 3) ready();
       });
     }
-    return complete(params);
+    return defaultReply(params);
   });
-  const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
   f.runner.lessons.manual();
   await editsReady;
-  expect([filesCalls, editCalls]).toEqual([3, 3]);
+  expect([groupCalls, editCalls]).toEqual([1, 3]);
   edits[0]!(err({ message: "利用枠がありません。", kind: "usage_limit" as const }));
   await new Promise<void>((resolve) => setImmediate(resolve));
-  expect([filesCalls, editCalls]).toEqual([3, 3]);
+  expect([groupCalls, editCalls]).toEqual([1, 3]);
   edits[1]!(
     reply({
       ...proposal,
@@ -3303,4 +3406,637 @@ it("（US-089）手動の回の要求の拾う会話の件数が 1 以上の整�
   expect(await respond("/improvements/round")).toEqual({ status: 202, body: {} });
   await f.runner.lessons.idle();
   expect(complete.mock.calls.filter(([p]) => p.purpose === "lesson_extract")).toHaveLength(1);
+});
+
+it("変更の単位にコメントすると、AI は読み取りと検索のツールで調べ、返信だけをコメントに残し、セッションの記録と利用量を保存する", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  sessions.restore();
+  const script = (
+    f.agent as unknown as {
+      script: { session?: unknown; rules: { match: string; steps: unknown[] }[] };
+    }
+  ).script;
+  script.session = {
+    model: "claude-opus-5-5",
+    modelDisplayName: "Opus",
+    thinking: true,
+    fast: false,
+  };
+  script.rules.push({
+    match: "確認してください",
+    steps: [
+      { tool: "Read", input: { file_path: "docs/rule.md" }, result: "# 規約\n- 既存\n" },
+      { tool: "Grep", input: { pattern: "既存", path: "." }, result: "docs/rule.md:2:- 既存" },
+      {
+        text: JSON.stringify({
+          reply: "調べた結果です",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      {
+        end: "success",
+        usage: { input: 10, output: 2, cacheCreation: 0, cacheRead: 0 },
+      },
+    ],
+  });
+  expect(
+    await respond(`/improvement-items/${item.id}/comments`, { body: "確認してください" }),
+  ).toMatchObject({
+    status: 202,
+  });
+  await f.runner.improvements.idle();
+  const prompt = f.agent.sent.at(-1)!.text;
+  const expectedDiff = (
+    await f.git
+      .runnerPorts()
+      .improvement!.diff(row!.repositoryPath!, row!.baseCommit!, row!.headCommit!, item.path)
+  )._unsafeUnwrap();
+  expect(expectedDiff).toContain("+- 索引を確かめる");
+  expect(prompt).toContain(`改善案を作る基準\n${defaultCriteria}\n改善案\n`);
+  expect(prompt).toContain(
+    "変更背景\n- **検索を足す設計では索引を確かめる**\n  当てはまる場面: 検索を足すとき\n  根拠 (A): 索引が無かった\n  根拠 (B): 索引が無かった\n直す先のリポジトリとブランチ\n",
+  );
+  expect(prompt).toContain(
+    `直す先のリポジトリとブランチ\n${JSON.stringify({ target: row!.target, repositoryPath: row!.repositoryPath, branch: row!.branch })}\n変更の単位の現在の差分\n`,
+  );
+  expect(prompt.split("変更の単位の現在の差分\n")[1]!.split("\n関係する教訓")[0]).toBe(
+    expectedDiff,
+  );
+  expect(prompt.split("スレッドの履歴\n")[1]!.split("\n開発者のコメント")[0]).toBe("");
+  expect(prompt).toContain("開発者のコメント\n確認してください\n");
+  expect(
+    f.db
+      .select()
+      .from(improvementComments)
+      .where(eq(improvementComments.itemId, item.id))
+      .all()
+      .map((comment) => [comment.author, comment.body, comment.failed]),
+  ).toEqual([
+    ["developer", "確認してください", false],
+    ["ai", "調べた結果です", false],
+  ]);
+  expect(f.db.select().from(conversationEvents).all()).toEqual([]);
+  expect(f.db.select().from(conversations).all()).toEqual([]);
+  const saved = itemsOf(row!.id)[0]!.session!;
+  const opened = f.agent.opened.at(-1)!;
+  expect(saved).toMatchObject({
+    id: opened.sessionId,
+    agent: "claude",
+    apiProvider: "default",
+    model: "claude-opus-5-5",
+    criteriaTip: expect.any(String),
+    headCommit: row!.headCommit,
+  });
+  expect(opened).toMatchObject({
+    resume: false,
+    readOnlyTools: { roots: [expect.stringContaining("comment-")] },
+  });
+  expect(
+    f.db
+      .select()
+      .from(completionUsage)
+      .all()
+      .filter((usage) => usage.purpose === "improvement_comment_reply")
+      .map((usage) => ({
+        purpose: usage.purpose,
+        conversationId: usage.conversationId,
+        model: usage.model,
+        input: usage.inputTokens,
+        output: usage.outputTokens,
+      })),
+  ).toEqual([
+    {
+      purpose: "improvement_comment_reply",
+      conversationId: null,
+      model: "claude-opus-5-5",
+      input: 10,
+      output: 2,
+    },
+  ]);
+});
+
+it("コメントのスレッドを再開するとき、先頭のコミットや基準が変わっていれば、そのことを 1 行添える", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "返信",
+            edits: null,
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  await respond(`/improvement-items/${item.id}/comments`, { body: "最初の質問" });
+  await f.runner.improvements.idle();
+  const newHead = f.git.commitObject(row!.headCommit!, "別の変更", {
+    "docs/rule.md": "# 規約\n- 既存\n- 別の変更\n",
+  });
+  f.git.branch(f.home, row!.branch!, newHead);
+  f.db.update(improvements).set({ headCommit: newHead }).where(eq(improvements.id, row!.id)).run();
+  const changedCriteria = `${defaultCriteria}\n## 基準の追記\n`;
+  f.git.commit(appRepository(), "基準を変える", {
+    "docs/improvement-criteria.md": changedCriteria,
+  });
+  await respond(`/improvement-items/${item.id}/comments`, { body: "次の質問" });
+  await f.runner.improvements.idle();
+  const calls = sessions.calls.filter((call) => call.purpose === "improvement_comment_reply");
+  expect(calls).toHaveLength(2);
+  expect(
+    f.agent.opened
+      .filter((params) => params.readOnlyTools !== undefined && params.cwd.includes("comment-"))
+      .map((params) => params.resume),
+  ).toEqual([false, true]);
+  expect(calls[1]!.prompt).toContain("前のやりとりから改善案の先頭のコミットが変わりました。");
+  expect(calls[1]!.prompt).toContain(`改善案を作る基準が変わりました。\n${changedCriteria}\n`);
+  expect(calls[1]!.prompt).toContain("開発者のコメント\n次の質問");
+});
+
+it("同じ変更の単位のコメントのスレッドは、次のコメントでセッションを再開し、ランナーを起動し直しても保存したセッションを再開する", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  let replyText = "最初の返信";
+  const responder = (params: SessionMockInput): SessionMockReply =>
+    params.purpose === "improvement_comment_reply"
+      ? ok(
+          completion(
+            JSON.stringify({
+              reply: replyText,
+              edits: null,
+              title: null,
+              body: null,
+              loosensVerification: false,
+              justification: null,
+            }),
+          ),
+        )
+      : defaultReply(params);
+  sessions.set(responder);
+  await respond(`/improvement-items/${item.id}/comments`, { body: "最初の質問" });
+  await f.runner.improvements.idle();
+  const first = itemsOf(row!.id)[0]!.session!;
+  expect(first).not.toBeNull();
+  await f.restart();
+  sessions = installSessionMock(f.agent, responder);
+  replyText = "再開した返信";
+  await respond(`/improvement-items/${item.id}/comments`, { body: "次の質問" });
+  await f.runner.improvements.idle();
+  const opened = f.agent.opened.filter((params) => params.readOnlyTools !== undefined);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatchObject({ resume: true, sessionId: first.id, model: null });
+  const calls = sessions.calls.filter((call) => call.purpose === "improvement_comment_reply");
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.prompt).toContain("開発者のコメント\n次の質問");
+  expect(calls[0]!.prompt).not.toContain("最初の質問");
+  expect(
+    f.db
+      .select()
+      .from(improvementComments)
+      .where(eq(improvementComments.itemId, item.id))
+      .all()
+      .map((comment) => [comment.author, comment.body]),
+  ).toEqual([
+    ["developer", "最初の質問"],
+    ["ai", "最初の返信"],
+    ["developer", "次の質問"],
+    ["ai", "再開した返信"],
+  ]);
+  expect(itemsOf(row!.id)[0]!.session!.id).toBe(first.id);
+});
+
+it("コメントのスレッドは、セッションを再開できないときやエージェント・接続先・モデルが変わったときは、新しいセッションを開いてスレッドの履歴を渡す", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  let replyText = "最初の返信";
+  sessions.set((params) =>
+    params.purpose === "improvement_comment_reply"
+      ? ok(
+          completion(
+            JSON.stringify({
+              reply: replyText,
+              edits: null,
+              title: null,
+              body: null,
+              loosensVerification: false,
+              justification: null,
+            }),
+          ),
+        )
+      : defaultReply(params),
+  );
+  await respond(`/improvement-items/${item.id}/comments`, { body: "最初の質問" });
+  await f.runner.improvements.idle();
+  const first = itemsOf(row!.id)[0]!.session!;
+  const script = (f.agent as unknown as { script: { session_resume?: unknown } }).script;
+  const commentSessions = () =>
+    f.agent.opened.filter(
+      (params) => params.readOnlyTools !== undefined && params.cwd.includes("comment-"),
+    );
+  const commentCalls = () =>
+    sessions.calls.filter((call) => call.purpose === "improvement_comment_reply");
+  script.session_resume = "fail";
+  replyText = "再開できないときの返信";
+  await respond(`/improvement-items/${item.id}/comments`, { body: "二度目" });
+  await f.runner.improvements.idle();
+  expect(commentSessions().map((params) => params.resume)).toEqual([false, true, false]);
+  expect(commentCalls().at(-1)!.prompt).toContain("スレッドの履歴");
+  expect(commentCalls().at(-1)!.prompt).toContain("開発者: 最初の質問");
+  expect(commentCalls().at(-1)!.prompt).toContain("AI: 最初の返信");
+  expect(commentCalls().at(-1)!.prompt).toContain("開発者のコメント\n二度目");
+  const second = itemsOf(row!.id)[0]!.session!;
+  expect(second.id).not.toBe(first.id);
+
+  script.session_resume = { model: "changed-model" };
+  replyText = "モデル変更の返信";
+  const beforeModel = commentSessions().length;
+  await respond(`/improvement-items/${item.id}/comments`, { body: "三度目" });
+  await f.runner.improvements.idle();
+  expect(
+    commentSessions()
+      .slice(beforeModel)
+      .map((params) => params.resume),
+  ).toEqual([true, false]);
+  expect(commentCalls().at(-1)!.prompt).toContain("開発者: 二度目");
+  expect(commentCalls().at(-1)!.prompt).toContain("AI: 再開できないときの返信");
+  const third = itemsOf(row!.id)[0]!.session!;
+  expect(third.id).not.toBe(second.id);
+  expect(third.model).toBe("fake");
+
+  script.session_resume = undefined;
+  setting("default_api_provider", "ollama-cloud");
+  setting("default_model", "deepseek-v4.1-flash:1214");
+  replyText = "接続先変更の返信";
+  const beforeProvider = commentSessions().length;
+  await respond(`/improvement-items/${item.id}/comments`, { body: "四度目" });
+  await f.runner.improvements.idle();
+  expect(
+    commentSessions()
+      .slice(beforeProvider)
+      .map((params) => params.resume),
+  ).toEqual([false]);
+  expect(commentCalls().at(-1)!.prompt).toContain("開発者: 三度目");
+  expect(commentCalls().at(-1)!.prompt).toContain("AI: モデル変更の返信");
+  const fourth = itemsOf(row!.id)[0]!.session!;
+  expect(fourth.apiProvider).toBe("ollama-cloud");
+  expect(fourth.model).toBe("deepseek-v4.1-flash:1214");
+
+  setting("default_agent", "codex");
+  replyText = "エージェント変更の返信";
+  const beforeAgent = commentSessions().length;
+  await respond(`/improvement-items/${item.id}/comments`, { body: "五度目" });
+  await f.runner.improvements.idle();
+  expect(
+    commentSessions()
+      .slice(beforeAgent)
+      .map((params) => params.resume),
+  ).toEqual([false]);
+  expect(commentCalls().at(-1)!.prompt).toContain("開発者: 四度目");
+  expect(commentCalls().at(-1)!.prompt).toContain("AI: 接続先変更の返信");
+  expect(itemsOf(row!.id)[0]!.session!.agent).toBe("codex");
+});
+
+it("個人の指示の改善案では、対象のパスの下だけをチェックアウトした作業場所で動き、対象の外を変える編集は同じセッションでやり直させる", async () => {
+  f.git.init(f.home, {
+    files: { "agents/rule.md": original, "single.md": "単一\n", "README.md": "外\n" },
+  });
+  f.git.addRemote(f.home);
+  setImprovementState();
+  setting("personal_repository", f.home);
+  setting("personal_paths", "agents, single.md");
+  lesson("P", "personal");
+  const observed: { purpose: string; readme: boolean; agents: boolean; single: boolean }[] = [];
+  const opened: { readable: string }[] = [];
+  let editAttempts = 0;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group" || params.purpose === "improvement_edits") {
+      observed.push({
+        purpose: params.purpose,
+        readme: existsSync(join(params.cwd, "README.md")),
+        agents: existsSync(join(params.cwd, "agents", "rule.md")),
+        single: existsSync(join(params.cwd, "single.md")),
+      });
+      if (!params.prompt.startsWith("前の回答の修正点"))
+        opened.push({
+          readable: /読めるファイルの範囲\n([^\n]+)\n/.exec(params.prompt)?.[1] ?? "",
+        });
+    }
+    if (params.purpose === "improvement_group") return defaultReply(params);
+    if (params.purpose === "improvement_edits") {
+      editAttempts++;
+      if (editAttempts === 1)
+        return ok(
+          completion(
+            JSON.stringify({
+              ...proposal,
+              edits: [{ path: "README.md", op: "create", content: "外\n" }],
+            }),
+          ),
+        );
+      return ok(
+        completion(
+          JSON.stringify({
+            ...proposal,
+            edits: [
+              {
+                path: "agents/rule.md",
+                op: "replace",
+                old: "- 既存\n",
+                new: "- 既存\n- 索引を確かめる\n",
+              },
+            ],
+          }),
+        ),
+      );
+    }
+    return defaultReply(params);
+  });
+  await round();
+  expect(observed).toEqual([
+    { purpose: "improvement_group", readme: false, agents: true, single: true },
+    { purpose: "improvement_edits", readme: false, agents: true, single: true },
+    { purpose: "improvement_edits", readme: false, agents: true, single: true },
+  ]);
+  const roots = f.agent.opened
+    .filter((params) => params.readOnlyTools !== undefined)
+    .map((params) => ({ cwd: params.cwd, roots: params.readOnlyTools!.roots }));
+  expect(roots.map(({ roots }) => roots)).toEqual(
+    roots.map(({ cwd }) => [join(cwd, "agents"), join(cwd, "single.md")]),
+  );
+  expect(opened.map(({ readable }) => readable)).toEqual([
+    "agents, single.md の下だけ",
+    "agents, single.md の下だけ",
+  ]);
+  expect(f.git.calls.some((call) => call.method === "improvement.sparseCheckout")).toBe(true);
+  const [row] = rows();
+  expect(itemsOf(row!.id).map((item) => item.path)).toEqual(["agents/rule.md"]);
+  expect(f.git.commits.get(row!.headCommit!)!.files["agents/rule.md"]).toBe(
+    "# 規約\n- 既存\n- 索引を確かめる\n",
+  );
+});
+
+it("個人の指示の対象のパスが空なら、作業場所を sparse checkout しない", async () => {
+  f.git.init(f.home, { files: { "agents/rule.md": original, "README.md": "外\n" } });
+  f.git.addRemote(f.home);
+  setImprovementState();
+  setting("personal_repository", f.home);
+  setting("personal_paths", "");
+  lesson("P", "personal");
+  const observed: boolean[] = [];
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group") {
+      observed.push(existsSync(join(params.cwd, "README.md")));
+      return defaultReply(params);
+    }
+    if (params.purpose === "improvement_edits") {
+      observed.push(existsSync(join(params.cwd, "README.md")));
+      return ok(
+        completion(
+          JSON.stringify({
+            ...proposal,
+            edits: [
+              {
+                path: "agents/rule.md",
+                op: "replace",
+                old: "- 既存\n",
+                new: "- 既存\n- 索引を確かめる\n",
+              },
+            ],
+          }),
+        ),
+      );
+    }
+    return defaultReply(params);
+  });
+  await round();
+  expect(observed).toEqual([true, true]);
+  expect(f.git.calls.some((call) => call.method === "improvement.sparseCheckout")).toBe(false);
+  expect(itemsOf(rows()[0]!.id).map((item) => item.path)).toEqual(["agents/rule.md"]);
+});
+
+it("改善案の AI のセッションの出力が合わなければ同じセッションで 1 回だけやり直し、応答ごとに利用量を 1 行書く", async () => {
+  prepare();
+  lesson("L");
+  let groupAttempts = 0;
+  const replyWithUsage = (data: unknown, input: number, output: number): SessionMockReply =>
+    ok({ ...completion(JSON.stringify(data), input, output), model: "m1" });
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group") {
+      groupAttempts++;
+      if (groupAttempts === 1) return replyWithUsage("not json", 10, 2);
+      return replyWithUsage([{ op: "create", lessons: ["L"] }], 20, 4);
+    }
+    if (params.purpose === "improvement_edits") return replyWithUsage(proposal, 30, 6);
+    return defaultReply(params);
+  });
+  await round();
+  expect(rows()).toHaveLength(1);
+  expect(groupAttempts).toBe(2);
+  expect(f.agent.opened.filter((params) => params.readOnlyTools !== undefined)).toHaveLength(2);
+  const groupCalls = sessions.calls.filter((call) => call.purpose === "improvement_group");
+  expect(groupCalls).toHaveLength(2);
+  expect(groupCalls[1]!.prompt).toContain("前の回答の修正点");
+  expect(groupCalls[1]!.sessionId).toBe(groupCalls[0]!.sessionId);
+  const usage = f.db.select().from(completionUsage).all();
+  expect(
+    usage
+      .filter((row) => row.purpose === "improvement_group")
+      .map((row) => ({
+        conversationId: row.conversationId,
+        model: row.model,
+        input: row.inputTokens,
+        output: row.outputTokens,
+      })),
+  ).toEqual([
+    { conversationId: null, model: "m1", input: 10, output: 2 },
+    { conversationId: null, model: "m1", input: 20, output: 4 },
+  ]);
+  expect(
+    usage
+      .filter((row) => row.purpose === "improvement_edits")
+      .map((row) => ({
+        conversationId: row.conversationId,
+        model: row.model,
+        input: row.inputTokens,
+        output: row.outputTokens,
+      })),
+  ).toEqual([{ conversationId: null, model: "m1", input: 30, output: 6 }]);
+});
+
+it("改善案の AI のセッションの応答が 10 分を過ぎたら止めて失敗にし、セッションの記録は残す", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => resolve(err({ kind: "execution", message: "aborted" })),
+          { once: true },
+        );
+      });
+    return defaultReply(params);
+  });
+  expect(await respond(`/improvement-items/${item.id}/comments`, { body: "質問" })).toMatchObject({
+    status: 202,
+  });
+  await vi.waitFor(() => expect(itemsOf(row!.id)[0]!.replyingSince).not.toBeNull(), {
+    interval: 1,
+  });
+  const now = f.runner.runtime.options.clock.now();
+  await f.advanceTo(now + 600000);
+  await f.runner.improvements.idle();
+  const after = itemsOf(row!.id)[0]!;
+  expect(after.replyingSince).toBeNull();
+  expect(after.session).not.toBeNull();
+  expect(
+    f.db
+      .select()
+      .from(improvementComments)
+      .where(eq(improvementComments.itemId, item.id))
+      .all()
+      .at(-1),
+  ).toMatchObject({
+    author: "ai",
+    body: "返信できませんでした: 改善案の処理が 10 分以内に終わりませんでした。",
+    failed: true,
+  });
+});
+
+it("失敗を AI と直す会話の返信中は lastApply.replying を真にし、返信が終わると偽にする", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  const { release } = hold("improvement_failure_reply");
+  await respond(`/improvements/apply/${run.id}/messages`, { body: "直して" });
+  expect(
+    f.db.select().from(improvementApplyRuns).where(eq(improvementApplyRuns.id, run.id)).get()!
+      .replyingSince,
+  ).not.toBeNull();
+  release();
+  await f.runner.improvements.idle();
+  const thread = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .where(eq(improvementApplyRuns.id, run.id))
+    .get()!;
+  expect(thread.replyingSince).toBeNull();
+  expect(thread.session).toMatchObject({
+    id: expect.any(String),
+    agent: "claude",
+    apiProvider: "default",
+    model: "fake",
+    criteriaTip: expect.any(String),
+    headCommits: [{ improvementId: row!.id, headCommit: rows()[0]!.headCommit }],
+  });
+});
+
+it("改善案の AI のセッションは全体の設定の接続先とモデルを使い、Ollama Cloud ではモデルと effort max を渡し、デフォルトでは渡さない", async () => {
+  prepare();
+  lesson("L");
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group")
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["L"] }])));
+    if (params.purpose === "improvement_edits") return ok(completion(JSON.stringify(proposal)));
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "返信",
+            edits: null,
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/comments`, { body: "質問" });
+  await f.runner.improvements.idle();
+  const defaultSessions = f.agent.opened.filter((params) => params.readOnlyTools !== undefined);
+  expect(defaultSessions.length).toBeGreaterThanOrEqual(3);
+  for (const opened of defaultSessions)
+    expect({
+      model: opened.model,
+      effort: opened.effort,
+      agent: opened.agent,
+      apiProvider: opened.apiProvider,
+    }).toEqual({ model: null, effort: undefined, agent: "claude", apiProvider: "default" });
+
+  setting("default_api_provider", "ollama-cloud");
+  setting("default_model", "deepseek-v4.1-flash:1214");
+  lesson("M");
+  const before = f.agent.opened.length;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group")
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["M"] }])));
+    if (params.purpose === "improvement_edits")
+      return ok(
+        completion(
+          JSON.stringify({
+            ...proposal,
+            edits: [{ path: "docs/other.md", op: "create", content: "索引を確かめる\n" }],
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const cloudSessions = f.agent.opened
+    .slice(before)
+    .filter((params) => params.readOnlyTools !== undefined);
+  expect(cloudSessions.length).toBeGreaterThanOrEqual(2);
+  for (const opened of cloudSessions)
+    expect({
+      model: opened.model,
+      effort: opened.effort,
+      agent: opened.agent,
+      apiProvider: opened.apiProvider,
+    }).toEqual({
+      model: "deepseek-v4.1-flash:1214",
+      effort: "max",
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+    });
 });

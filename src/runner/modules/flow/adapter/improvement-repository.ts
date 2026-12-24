@@ -223,6 +223,9 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .all()
         .map(asRun);
     },
+    allRuns() {
+      return db.select().from(improvementApplyRuns).all().map(asRun);
+    },
     latestRun() {
       const row = db
         .select()

@@ -4253,7 +4253,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
     row("モデル",<div data-sketch-change="ollama:モデルを選ぶ">{choosingModel&&<p className="mb-1 text-[13px] text-wait" role="status">既定のモデルを利用できません。別のモデルを選んでください。</p>}{isFw ? <span data-sketch-change="fireworks:モデルは 1 件だけ" className="block">{choice("モデル")}</span> : choice("モデル")}</div>,valueOf("モデル"))
   ];
   const globalParts=[
-    part("AI の実行","新しい会話と改善処理に使います。改善処理では別の接続先での会話や差分も送信します。",[
+    part("AI の実行","新しい会話と改善処理に使います。改善処理では別の接続先での会話や差分、リポジトリのファイルも送信します。",[
       ...runRows(),row("",<button className="pr-btn" data-focus="全体の設定を使う" onClick={()=>{if(window.confirm("すべてのプロジェクトで全体の設定を使いますか？"))setConf(old=>({...old,projectAI:{エージェント:"inherit","API プロバイダー":"inherit",モデル:"inherit"}}))}}>すべてのプロジェクトで全体の設定を使う</button>,"すべてのプロジェクトで全体の設定を使う")
     ]),
     part("改善","閉じた会話から教訓を拾い、改善案を作ります。",[

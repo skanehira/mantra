@@ -56,6 +56,11 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       count: null,
       percent: null,
     });
+    expect(improvementWork(idle, [improvement("open", [item("open")])], true)).toEqual({
+      text: "コメントに返信しています",
+      count: null,
+      percent: null,
+    });
   });
 
   it("回も反映も返信も動いていなければ、作業中として出さない", () => {

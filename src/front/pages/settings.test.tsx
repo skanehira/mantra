@@ -382,6 +382,46 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
   expect(settingsRows().some((row) => row.includes("ハーネス"))).toBe(false);
 });
 
+it("「AI の実行」の説明に、改善処理でリポジトリのファイルも送ることを出す", async () => {
+  const store = createSettingsStore({
+    load: async () => settingsSeed,
+    replace: async (entries) => ({ version: 1, entries }),
+    saveImprovement: async () => {},
+    saveDefaultAgent: async () => {},
+  });
+  await store.refresh();
+  const controller = new BufferController({ keymap: store.keymap });
+  await act(async () => {
+    render(
+      <Layout
+        controller={controller}
+        main={
+          <SettingsPage
+            store={store}
+            formatTime={(at) => `時刻${at}`}
+            projectSection={{
+              schedule: () => () => {},
+              fields: {},
+              notes: [],
+              management: [],
+              loading: false,
+              startAtProject: false,
+              waitingForProject: false,
+              applyAllAction: "settings.agent.apply-to-all",
+              applyAllLabel: "すべてのプロジェクトで全体の設定を使う",
+            }}
+          />
+        }
+      />,
+    );
+  });
+  expect(
+    screen.getByText(
+      "次に始める会話と改善処理が、新しい値で動きます。改善処理では、ほかの接続先の会話の内容や差分、リポジトリのファイルも、ここで選んだ接続先に送ります。",
+    ),
+  ).toBeTruthy();
+});
+
 describe("改善の設定", () => {
   async function renderImprovement(
     saved: Partial<Settings["improvement"]> = {},

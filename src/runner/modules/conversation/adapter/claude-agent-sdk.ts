@@ -36,6 +36,8 @@ import {
   type SlashCommand,
 } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, resolve, sep } from "node:path";
 import { createInterface, type Interface } from "node:readline";
 import { z } from "zod";
 import { err, ok } from "neverthrow";
@@ -130,6 +132,54 @@ const pluginPresent = (server: McpServerStatus) =>
   server.status !== "disabled" &&
   (server.name === "plugin:timeline:timeline" ||
     (server.name === "timeline" && server.source === "plugin"));
+const toolUnavailableNote =
+  "この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える";
+const readableOutsideReason = "読める範囲の外のファイルは読めません。";
+const readOnlyDeny = (): HookJSONOutput => ({
+  hookSpecificOutput: {
+    hookEventName: "PreToolUse",
+    permissionDecision: "deny",
+    permissionDecisionReason: readableOutsideReason,
+  },
+});
+const insideRoots = (target: string, roots: readonly string[]) =>
+  roots.some(
+    (root) => target === root || target.startsWith(root.endsWith(sep) ? root : `${root}${sep}`),
+  );
+async function realPath(path: string, cwd: string) {
+  try {
+    return await realpath(isAbsolute(path) ? path : resolve(cwd, path));
+  } catch {
+    return null;
+  }
+}
+function readOnlyPathHook(roots: readonly string[], cwd: string): HookCallback {
+  return async (event) => {
+    if (event.hook_event_name !== "PreToolUse") return {};
+    const name = event.tool_name;
+    if (name !== "Read" && name !== "Grep" && name !== "Glob") return {};
+    const input = event.tool_input;
+    if (typeof input !== "object" || input === null || Array.isArray(input)) return {};
+    const fields = input as Record<string, unknown>;
+    const canonical = await Promise.all(
+      roots.map(async (root) => (await realPath(root, cwd)) ?? resolve(cwd, root)),
+    );
+    if (name === "Read") {
+      if (typeof fields.file_path !== "string") return {};
+      const target = await realPath(fields.file_path, cwd);
+      return target !== null && insideRoots(target, canonical) ? {} : readOnlyDeny();
+    }
+    if (fields.path !== undefined && typeof fields.path !== "string") return readOnlyDeny();
+    const base = typeof fields.path === "string" ? fields.path : cwd;
+    const target = await realPath(base, cwd);
+    if (target === null || !insideRoots(target, canonical)) return readOnlyDeny();
+    if (typeof fields.pattern === "string") {
+      const pattern = fields.pattern;
+      if (isAbsolute(pattern) || pattern.includes("..")) return readOnlyDeny();
+    }
+    return {};
+  };
+}
 const forceBackgroundHook: HookCallback = async (event) => {
   if (event.hook_event_name !== "PreToolUse") return {};
   if (event.tool_name !== "Agent" && event.tool_name !== "Task") return {};
@@ -350,6 +400,27 @@ export class ClaudeAgentSdk implements AgentPort {
     if ((await run.mcpServerStatus()).some(pluginPresent))
       throw new Error("端末用のタイムラインプラグインが Claude Code の実行に残っています。");
   }
+  private async readOnlySettings(
+    cwd: string,
+    settingSources: Options["settingSources"],
+  ): Promise<{ enabledPlugins: Record<string, false>; disableAllHooks: true }> {
+    if (!this.sdk.resolveSettings) throw new Error("Claude Code の設定を確認できません。");
+    const { effective } = await this.sdk.resolveSettings({ cwd, settingSources });
+    return {
+      enabledPlugins: Object.fromEntries(
+        ["timeline@claude-timeline", ...Object.keys(effective.enabledPlugins ?? {})].map((name) => [
+          name,
+          false as const,
+        ]),
+      ),
+      disableAllHooks: true,
+    };
+  }
+  private async verifyNoMcpServers(run: QueryLike) {
+    if (!run.mcpServerStatus) throw new Error("Claude Code の MCP サーバーを確認できません。");
+    if ((await run.mcpServerStatus()).length > 0)
+      throw new Error("改善案の AI のセッションに MCP サーバーが残っています。");
+  }
   supportsTimelineReminders() {
     return true;
   }
@@ -383,32 +454,38 @@ export class ClaudeAgentSdk implements AgentPort {
           );
       });
     };
-    const server = createSdkMcpServer({
-      name: "mantra",
-      tools: params.appTools.map((appTool) => {
-        const handler = async (value: unknown) => {
-          const result = await appTool.handler(value, params.context);
-          return {
-            content: [{ type: "text" as const, text: result.text }],
-            isError: result.isError,
-          };
-        };
-        return {
-          ...tool(appTool.name, appTool.description, appTool.input, handler, {
-            alwaysLoad: appTool.alwaysLoad,
+    const readOnly = params.readOnlyTools !== undefined;
+    const server = readOnly
+      ? null
+      : createSdkMcpServer({
+          name: "mantra",
+          tools: params.appTools.map((appTool) => {
+            const handler = async (value: unknown) => {
+              const result = await appTool.handler(value, params.context);
+              return {
+                content: [{ type: "text" as const, text: result.text }],
+                isError: result.isError,
+              };
+            };
+            return {
+              ...tool(appTool.name, appTool.description, appTool.input, handler, {
+                alwaysLoad: appTool.alwaysLoad,
+              }),
+              inputSchema: historyToolSchema(appTool.name) ?? z.strictObject(appTool.input),
+              handler,
+            };
           }),
-          inputSchema: historyToolSchema(appTool.name) ?? z.strictObject(appTool.input),
-          handler,
-        };
-      }),
-    });
-    validateHistoryCalls(server);
-    const plugins = harnessPlugins(params.harness);
+        });
+    if (server) validateHistoryCalls(server);
+    const plugins = readOnly ? null : harnessPlugins(params.harness);
     let resumeHistory =
-      params.resume && params.appTools.some(({ name }) => name === "history_read")
+      !readOnly && params.resume && params.appTools.some(({ name }) => name === "history_read")
         ? historyInstructions
         : undefined;
-    const timeline = params.appTools.some(({ name }) => isTimelineTool(name));
+    const timeline = !readOnly && params.appTools.some(({ name }) => isTimelineTool(name));
+    const readOnlyHook = readOnly
+      ? readOnlyPathHook(params.readOnlyTools!.roots, params.cwd)
+      : null;
     const hook: HookCallback = async (event) => {
       if (
         event.agent_id !== undefined ||
@@ -426,13 +503,28 @@ export class ClaudeAgentSdk implements AgentPort {
             hookSpecificOutput: { hookEventName: event.hook_event_name, additionalContext },
           } satisfies HookJSONOutput);
     };
-    const start = (disabled: Record<string, false> = {}) =>
+    const start = (
+      disabled: Record<string, false> = {},
+      readOnlySettings?: { enabledPlugins: Record<string, false>; disableAllHooks: true },
+    ) =>
       this.sdk.query({
         prompt: input,
         options: {
           cwd: params.cwd,
-          ...(cloudEnv ? { env: cloudEnv, effort: "max" as const } : {}),
+          ...(cloudEnv
+            ? {
+                env: cloudEnv,
+                ...(readOnly
+                  ? params.effort !== undefined && params.effort !== null
+                    ? { effort: params.effort as Options["effort"] }
+                    : {}
+                  : { effort: "max" as const }),
+              }
+            : {}),
           ...(timeline ? { disallowedTools: builtInPlanTools } : {}),
+          ...(readOnly
+            ? { tools: ["Read", "Grep", "Glob"], settingSources: cloud ? [] : ["user"] }
+            : {}),
           ...(plugins ? { plugins } : {}),
           ...(params.additionalDirectories
             ? { additionalDirectories: params.additionalDirectories }
@@ -455,61 +547,76 @@ export class ClaudeAgentSdk implements AgentPort {
             append: params.appendSystemPrompt,
             ...(params.systemPromptSnapshot === false && { snapshot: false }),
           },
-          settings: {
-            cleanupPeriodDays: 36500,
-            ...(timeline ? { enabledPlugins: disabled } : {}),
-          },
-          mcpServers: { mantra: server },
-          hooks: {
-            PreToolUse: [{ hooks: [forceBackgroundHook] }],
-            UserPromptSubmit: [
-              {
-                hooks: [
-                  async (event) => {
-                    if (
-                      event.hook_event_name !== "UserPromptSubmit" ||
-                      event.agent_id !== undefined ||
-                      (event.source !== undefined &&
-                        event.source !== "sdk" &&
-                        event.source !== "user")
-                    )
-                      return {};
-                    const prompt = event.prompt.trim();
-                    const additionalContext = [additionalContexts.get(prompt), resumeHistory]
-                      .filter(Boolean)
-                      .join("\n\n");
-                    resumeHistory = undefined;
-                    additionalContexts.delete(prompt);
-                    return additionalContext
-                      ? {
-                          hookSpecificOutput: {
-                            hookEventName: "UserPromptSubmit",
-                            additionalContext,
-                          },
-                        }
-                      : {};
+          settings: readOnly
+            ? {
+                cleanupPeriodDays: 36500,
+                enabledPlugins: readOnlySettings!.enabledPlugins,
+                disableAllHooks: true,
+              }
+            : {
+                cleanupPeriodDays: 36500,
+                ...(timeline ? { enabledPlugins: disabled } : {}),
+              },
+          ...(readOnly ? { strictMcpConfig: true } : { mcpServers: { mantra: server! } }),
+          hooks: readOnly
+            ? { PreToolUse: [{ hooks: [readOnlyHook!] }] }
+            : {
+                PreToolUse: [{ hooks: [forceBackgroundHook] }],
+                UserPromptSubmit: [
+                  {
+                    hooks: [
+                      async (event) => {
+                        if (
+                          event.hook_event_name !== "UserPromptSubmit" ||
+                          event.agent_id !== undefined ||
+                          (event.source !== undefined &&
+                            event.source !== "sdk" &&
+                            event.source !== "user")
+                        )
+                          return {};
+                        const prompt = event.prompt.trim();
+                        const additionalContext = [additionalContexts.get(prompt), resumeHistory]
+                          .filter(Boolean)
+                          .join("\n\n");
+                        resumeHistory = undefined;
+                        additionalContexts.delete(prompt);
+                        return additionalContext
+                          ? {
+                              hookSpecificOutput: {
+                                hookEventName: "UserPromptSubmit",
+                                additionalContext,
+                              },
+                            }
+                          : {};
+                      },
+                    ],
+                  },
+                ],
+                ...(timeline && params.timeline
+                  ? {
+                      PostToolUse: [{ hooks: [hook] }],
+                      PostToolUseFailure: [{ hooks: [hook] }],
+                    }
+                  : {}),
+                Stop: [
+                  {
+                    hooks: [
+                      (hookInput) => {
+                        if (hookInput.agent_id === undefined)
+                          efforts.push({ kind: "effort", level: hookInput.effort?.level ?? null });
+                        return Promise.resolve({});
+                      },
+                    ],
                   },
                 ],
               },
-            ],
-            ...(timeline && params.timeline
-              ? { PostToolUse: [{ hooks: [hook] }], PostToolUseFailure: [{ hooks: [hook] }] }
-              : {}),
-            Stop: [
-              {
-                hooks: [
-                  (hookInput) => {
-                    if (hookInput.agent_id === undefined)
-                      efforts.push({ kind: "effort", level: hookInput.effort?.level ?? null });
-                    return Promise.resolve({});
-                  },
-                ],
-              },
-            ],
-          },
-          allowedTools: params.appTools
-            .filter((appTool) => appTool.autoAllow)
-            .map((appTool) => `mcp__mantra__${appTool.name}`),
+          ...(readOnly
+            ? {}
+            : {
+                allowedTools: params.appTools
+                  .filter((appTool) => appTool.autoAllow)
+                  .map((appTool) => `mcp__mantra__${appTool.name}`),
+              }),
           spawnClaudeCodeProcess: this.spawnProcess,
           canUseTool: async (name, value, options) => {
             const agent = options.agentID === undefined ? {} : { fromSubagent: true };
@@ -549,7 +656,7 @@ export class ClaudeAgentSdk implements AgentPort {
           },
         },
       });
-    let run: QueryLike | undefined = timeline || keyMissing ? undefined : start();
+    let run: QueryLike | undefined = timeline || readOnly || keyMissing ? undefined : start();
     let closed = false;
     const close = () => {
       if (closed) return;
@@ -560,15 +667,20 @@ export class ClaudeAgentSdk implements AgentPort {
     const target = async () => {
       if (keyMissing) throw new Error(keyMissingMessage);
       if (run) return run;
-      const disabled = await this.timelineSettings(params.cwd);
+      const disabled = timeline ? await this.timelineSettings(params.cwd) : {};
+      const readOnlySettings = readOnly
+        ? await this.readOnlySettings(params.cwd, cloud ? [] : ["user"])
+        : undefined;
       if (closed) throw new Error("Claude Code の実行は終了しました。");
-      run = start(disabled);
-      await this.verifyTimelineSettings(run);
+      run = start(disabled, readOnlySettings);
+      if (timeline) await this.verifyTimelineSettings(run);
+      if (readOnly) await this.verifyNoMcpServers(run);
       return run;
     };
+    const prepared = timeline || readOnly;
     const ready = keyMissing
       ? Promise.reject(new Error(keyMissingMessage))
-      : timeline
+      : prepared
         ? this.withTimeout(
             target(),
             timelineStartupTimeoutMs,
@@ -629,15 +741,22 @@ export class ClaudeAgentSdk implements AgentPort {
                   mapped.kind === "init"
                     ? {
                         ...mapped,
-                        ...(await Promise.all([
-                          cloudModel
-                            ? Promise.resolve(mapped.model || cloudModel)
-                            : displayName(run, mapped.model),
-                          thinking(),
-                        ]).then(([modelDisplayName, enabled]) => ({
-                          modelDisplayName,
-                          thinking: enabled,
-                        }))),
+                        ...(readOnly
+                          ? {
+                              modelDisplayName: cloudModel
+                                ? mapped.model || cloudModel
+                                : mapped.model,
+                              thinking: null,
+                            }
+                          : await Promise.all([
+                              cloudModel
+                                ? Promise.resolve(mapped.model || cloudModel)
+                                : displayName(run, mapped.model),
+                              thinking(),
+                            ]).then(([modelDisplayName, enabled]) => ({
+                              modelDisplayName,
+                              thinking: enabled,
+                            }))),
                       }
                     : cloudModel
                       ? sanitizeCloudOutput(mapped, sanitize)
@@ -695,7 +814,7 @@ export class ClaudeAgentSdk implements AgentPort {
             ...(message.uuid === undefined ? {} : { uuid: message.uuid }),
           } as SDKUserMessage);
         };
-        if (timeline) void ready.then(send, () => {});
+        if (timeline || readOnly) void ready.then(send, () => {});
         else send();
       },
       initialized: async () => {
@@ -1029,12 +1148,12 @@ export class ClaudeAgentSdk implements AgentPort {
         prompt: params.prompt,
         options: {
           ...(cloud ? { model: selectedModel! } : {}),
-          systemPrompt: params.system,
+          systemPrompt: `${params.system}\n\n${toolUnavailableNote}`,
           title: params.title,
           tools: [],
           settingSources: cloud ? [] : ["user"],
           persistSession: false,
-          maxTurns: 1,
+          maxTurns: 2,
           ...(cloud
             ? {
                 env: cloudEnv!,

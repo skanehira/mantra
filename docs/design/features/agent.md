@@ -70,7 +70,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 - 全体・プロジェクトの設定は PC 専用である。既存の「AI の実行」の「エージェント」「API プロバイダー」「モデル」を使う。
 - Claude Code では「デフォルト」「Ollama Cloud」「Fireworks」の順に出す。プロジェクトでは先頭に「全体の設定と同じ」を足す。Codex では OpenAI を表示するだけである。
 - クリックか Enter で候補を開き、上下キーか j / k で移動し、Enter かクリックで保存する。Esc は未確定の選択を捨てる。Ctrl+a / Ctrl+x でも選べない候補は飛ばす。
-- 全体の設定には、改善処理で別の接続先の会話の内容や差分も全体の接続先に送ることを選択前から明示する。ハーネスや端末側の設定は書き換えない。
+- 全体の設定には、改善処理で別の接続先の会話の内容や差分、リポジトリのファイルも全体の接続先に送ることを選択前から明示する。ハーネスや端末側の設定は書き換えない。
 - 保存が始まったら関連する3欄を止める。完了時の照合と失敗からの復帰は `features/project-settings.md` に従う。操作例は `pc-settings--provider-picker`、`pc-settings--cloud`、`pc-settings--cloud-project`、`pc-settings--fireworks`、`pc-settings--fireworks-no-key`、`pc-settings--fireworks-no-key-picker`。
 
 ### 全体の設定からプロジェクトの値を求める
@@ -101,7 +101,7 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 | ストックの質問 | 親の現在の組を写す | 親の個別指定も写す。以後は親を変更しても追従しない |
 | 実行を開く・再開する | 会話に保存した組 | 会話の個別指定を優先。なければプロジェクトと同じ組ならその実効モデル、違えば接続先の既定 |
 | 題名、概要・定期レポート、タスク分類 | 対象会話の組 | Ollama Cloud と Fireworks は会話の実効モデル。Codex は小さいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
-| 教訓の抽出、集約、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud と Fireworks は全体の実効モデル。Codex は抽出に中くらい、残りに大きいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
+| 教訓の抽出、集約、改善案の AI のセッション (組分け・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し)、反映前の差分検査 | 呼び出すごとに全体の組を読む | Ollama Cloud と Fireworks は全体の実効モデル。Codex は抽出に中くらい、残りに大きいモデル。Claude Code は指定せず、`~/.claude/settings.json` に従う |
 | モデル・スキルの一覧 | 選んだ組。候補の取得で推論を始めない | スキル取得時はその組のモデルを使う |
 
 全体やプロジェクトの値を変更しても実行中の会話は止めない。モデルを継承する会話は次に実行を開くときに読み直す。会話の個別指定は設定変更やプロセスの再起動で失わない。
@@ -132,6 +132,23 @@ Claude Code と Codex を選び、Claude Code では接続先とモデルも選�
 
 Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Code から Ollama Cloud に接続する」で決める。
 
+### 改善案の AI のセッション
+
+改善案の AI の呼び出しは、読み取りと検索のツールだけを渡すセッションで行う (`features/improvements.md`「改善案の AI のセッション」)。エージェントごとの開き方は次のとおりである。
+
+| 項目 | Claude Code | Codex |
+| --- | --- | --- |
+| ツール | `tools` に `Read`・`Grep`・`Glob` だけを渡す | 読み取り専用のサンドボックスで、読み取りのコマンドを実行できる |
+| 許可 | `permissionMode: "bypassPermissions"` と `allowDangerouslySkipPermissions: true`。許可の確認は出さず、`canUseTool` は通常は呼ばれない (設定の ask ルールでは呼ばれることがあり、そのときは `onPermission` が断る) | `approvalPolicy: "never"`、`sandbox: "read-only"`。確認は出さず、書き込みはサンドボックスが断る |
+| 設定 | 「デフォルト」では `settingSources: ["user"]` (モデルと effort はユーザーの設定に従う)、Ollama Cloud と Fireworks では `settingSources: []`。`resolveSettings` で見つけた有効なプラグインを `settings.enabledPlugins` ですべて偽にして止め、`settings.disableAllHooks` を真にして設定ファイルとプラグインのフックを止める (`options.hooks` で渡す下のフックは動く)。`strictMcpConfig` を真にして、ユーザーの設定の MCP サーバーを読み込まない (`features/runtime.md`「Claude Code の実行でタイムラインを渡す」) | プロジェクトの文書、スキル、プラグイン、メモリー、フック、アプリのツール、サブエージェント、画像の生成、ゴール、コンピュータの操作、ブラウザの操作を読ませない・無効にする。ウェブ検索を無効にし、`features.default_mode_request_user_input` を偽にして質問を受け取らない |
+| モデルと effort | 「デフォルト」ではモデルも `OpenParams.effort` も渡さず、`~/.claude/settings.json` に従う。Ollama Cloud と Fireworks では全体の設定で選んだモデルを渡し、`OpenParams.effort` (`max`) を `options.effort` に写す | 呼び出し元は `OpenParams.effort` を渡さない。アダプターが既定のモデルを `thread/start` と `thread/resume` に渡し、`model/list` の `supportedReasoningEfforts` の最後の値を `turn/start` の `effort` に渡す |
+| 読み取りの範囲 | `options.hooks.PreToolUse` のフックで、`Read` の `file_path` と `Grep`・`Glob` の `path` (省略時は `cwd`) をシンボリックリンクを解決した実際のパスにし、`roots` の外なら `permissionDecision: "deny"` と `permissionDecisionReason` を返す。`Grep`・`Glob` の `pattern` が絶対パスか `..` を含むときも断る (`bypassPermissions` では `canUseTool` が通常は呼ばれないため)。確かめ方は `features/runtime.md`「改善案の AI のセッションで読めるパスを確かめる」 | 作業場所の外を読むコマンドを禁じる指定が無いため断れない。作業場所を `cwd` にし、指示でも渡した作業場所 (作業ディレクトリと追加のディレクトリ) の中だけを読むよう伝える |
+| セッション ID | 新しいときにランナーが作った UUID を `sessionId` に渡す | `thread/start` の応答で届くスレッドの ID を使う |
+| 再開 | `resume: true` と保存した `sessionId` で開く | `thread/resume` に保存した `sessionId` で開く |
+| その他 | `cleanupPeriodDays: 36500` を渡す。ハーネスのプラグイン、アプリのツール、タイムラインは渡さない。起動後に `mcpServerStatus()` で MCP サーバーが無いことを確かめ、あれば指示を送る前に閉じて失敗にする | ハーネスのスキル、アプリのツール、動的なツールは渡さない。`config` で `projects.<cwd>.trust_level` を `trusted` にする |
+
+- Codex の設定は、「Codex の実行」の 1 回きりの呼び出しの設定から、シェルとコマンド実行のツール (`shell_tool`・`unified_exec`) を有効にしたままにしたものを使う。無効にする機能と設定は上の表の「設定」に従う
+
 ### Claude Code から Ollama Cloud に接続する
 
 ランナーが [Ollama Cloud の直結手順](https://docs.ollama.com/integrations/claude-code#connect-directly-to-ollamas-cloud) に従い、Claude Agent SDK の実行ごとに接続先を指定する。Ollama のローカルサーバーや中継プロキシを必要としない。
@@ -153,22 +170,23 @@ Ollama Cloud と Fireworks の effort は、実行の種類ごとに「Claude Co
 
 `OLLAMA_API_KEY` 自体は子の環境に複製しない。キーをコマンド引数、API 応答、DB、ログ、エラー、テスト証跡に書かない。個人の dsh 設定からキーを読み出さない。アプリの設定に秘密の入力欄は作らない。
 
-会話、再開、分岐後の実行、補完、単発生成のすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
+会話、再開、分岐後の実行、補完、単発生成、改善案の AI のセッションのすべてで同じ接続規則を使う。Ollama Cloud の単発生成では役割別の Claude モデル名を指定しない。利用量は実行時のプロバイダーとモデルごとに記録する。Ollama Cloud の実行では Anthropic の利用枠を表示・更新しない。
 
 Ollama Cloud での実行の effort は、実行の種類ごとに次の値を使う。
 
 | 実行 | effort |
 | --- | --- |
 | 会話 (新規・再開・分岐後の実行、取り消し後の作り直し) | `max` |
+| 改善案の AI のセッション | `max` |
 | 題名の単発生成 (`purpose` が `title`) | `medium` |
-| 題名以外の単発生成 (教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類) | `max` |
+| 題名以外の単発生成 (教訓の抽出と集約、反映前の差分検査、概要と定期レポート、タスク分類) | `max` |
 
 - Ollama Cloud では、effort を Agent SDK の `options.effort` に渡す。Claude Code の設定の `effortLevel` やモデルの既定より優先する。親の環境にある `CLAUDE_CODE_EFFORT_LEVEL` は子に渡さない
 - サブエージェントは、定義や呼び出し元が effort を指定しない限り、同じモデルなら会話の effort を継ぐ ([Claude Code のサブエージェント](https://code.claude.com/docs/en/sub-agents))。Ollama Cloud では子のモデルも選んだモデルに固定する (上の表の「実行専用の変数」)
 - ステータス行の effort には、番の終わりのフック (Stop) の入力の `effort.level` が出る (`features/status-line.md`「値の集め方」)。Ollama Cloud のモデルが max を受けないときは、[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、そのモデルの既定の値に解決される。ステータス行はフックの入力をそのまま出す
 
-決定: Ollama Cloud では、会話と題名以外の単発生成に effort `max`、題名に `medium` を渡す。
-理由: 会話と、教訓や改善案のように判断が要る単発生成には深く考えさせる。題名は短い応答を速く返す。
+決定: Ollama Cloud では、会話と改善案の AI のセッションと題名以外の単発生成に effort `max`、題名に `medium` を渡す。
+理由: 会話と、改善案や教訓のように判断が要る処理には深く考えさせる。題名は短い応答を速く返す。
 採らなかった案: すべての実行を `max` にする (題名の生成が遅くなる)。effort を渡さず Claude Code の設定に任せる (会話は端末の `effortLevel` に従う)。Ollama Cloud の 1 回きりの呼び出しは `settingSources: []` で設定を読まないので `high` で動く
 
 [Anthropic の案内](https://code.claude.com/docs/en/llm-gateway)では非 Claude モデルへの転送はサポート外である。[Ollama の互換仕様](https://docs.ollama.com/api/anthropic-compatibility)に従い、ホスト側の Web 検索や高度なツール制御は前提にしない。
@@ -177,7 +195,7 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 
 ランナーは [Fireworks の Claude Code の手動設定](https://docs.fireworks.ai/nexus/harnesses/claude-code.md#manual-setup-advanced)に従い、Claude Agent SDK の実行ごとに Fireworks の Anthropic 互換の API を指定する。Nexus CLI や中継プロキシは使わない。
 
-実行の準備、キーの扱い、effort は「Claude Code から Ollama Cloud に接続する」と同じで、会話にも単発生成にも同じ規則を使う。違うのは次の 5 点である。
+実行の準備、キーの扱い、effort は「Claude Code から Ollama Cloud に接続する」と同じで、会話にも単発生成にも改善案の AI のセッションにも同じ規則を使う。違うのは次の 5 点である。
 
 - キーはランナーの環境変数 `FIREWORKS_API_KEY` から読む。未設定か空なら、設定画面に「Fireworks を使うには、ランナーに FIREWORKS_API_KEY を設定して再起動してください。」と表示する。保存済みの Fireworks で実行しようとした会話や単発処理にも、同じ文を返して処理を始めない
 - 実行専用の変数は、次の表の 2 つの値を替え、1 つを足す。ほかの変数は Ollama Cloud と同じ値を渡す。選んだモデルは `deepseek-v4p1-flash-1214-ultrafast` に限る
@@ -426,7 +444,7 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 | effort | `thread/start` と `thread/resume` の応答の effort を `effort` の出力にする |
 | 一覧だけを取る呼び出し | 短いプロセスで `skills/list` (`cwds` に会話の `cwd`。ハーネスを渡すときは先に「ハーネスの渡し方」の設定をする) を呼び、有効なスキルを `{ name, description }` にする。30 秒で返らなければ失敗にする。指示を送らないので、利用枠を使わない |
 | 開いている実行の一覧 | 開いているプロセスで、同じく `skills/list` を呼ぶ |
-| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system`、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`model` は応答で確認した実際のモデル ID を返す。分からなければ null にする。終了理由 (`Completion.finishReason`) は、Codex の応答からは長さで切れたかを判別できないので null を返す |
+| 1 回きりの呼び出し | 短いプロセスで、`ephemeral` を真、`sandbox` を `read-only`、`approvalPolicy` を `never`、`baseInstructions` を `CompleteParams.system` に「この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える」を足したもの、`cwd` をランナーの状態のディレクトリにしたスレッドを作る。`config` で、作業ディレクトリの文書、スキル、フック、プラグイン、メモリー、ツール、ウェブの検索を読ませない。`turn/start` に `prompt` と、`CompleteParams.model` (`small` / `medium` / `large`) に応じたモデルと effort を渡す (本書「エージェントとモデルの選び方」の「小さいモデル」「中くらいのモデルと大きいモデル」)。既定のモデルが無ければ、モデルも effort も渡さない。最後の `agentMessage` の文を返す。トークンは、最後に届いた `thread/tokenUsage/updated` の `total` から返す。入力は `inputTokens` から `cachedInputTokens` を引いた値、キャッシュの読み取りは `cachedInputTokens`、キャッシュの作成は `cacheWriteInputTokens` (無ければ 0)、出力は `outputTokens` である。`model` は応答で確認した実際のモデル ID を返す。分からなければ null にする。終了理由 (`Completion.finishReason`) は、Codex の応答からは長さで切れたかを判別できないので null を返す |
 | 1 回きりの呼び出しで同じスレッド・同じ番の `error` を受けたとき | `willRetry` が真なら、それまでの回答と途中の発言の ID を破棄する。再試行後の最後の発言が完了し、番が正常に終わったときだけその本文を返す。新しい回答を読めなければ失敗とする。`willRetry` が偽なら、その後に番の正常終了の知らせが届いても失敗として扱う |
 | 1 回きりの呼び出しの中断 | `CompleteParams.signal` が中断されたら、そのプロセスを止めて失敗を返す |
 | 閉じる | バックグラウンドの端末ごとに `thread/backgroundTerminals/terminate` を呼ぶ (5 秒で打ち切る)。続けて標準入力を閉じ、プロセスに SIGTERM を送る。5 秒たっても残れば SIGKILL を送る |
@@ -609,7 +627,10 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | --- | --- | --- | --- |
 | エージェントの値の Zod のスキーマと画面の名前 | 共有 | `src/shared/agent.ts` | 作る |
 | `projects.agent` は null を許し、列の既定も null にする。`conversations.agent` は `claude` を既定にして、null を許さない (SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) → projects, conversations | 共有 | `src/shared/db/schema.ts` | 足す |
-| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` に実行時のモデル別の内訳を渡せるようにする。`prompt_started` と `resumeAt` に番の ID を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| `AgentPort` の呼び出しに `agent` を足す。`models()` を足す。`OpenParams.model` を文字列にする。`turn_end` に実行時のモデル別の内訳を渡せるようにする。`prompt_started` と `resumeAt` に番の ID を足す。`OpenParams` に `readOnlyTools` (`roots`) と `effort` を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| Claude Code の改善案の AI のセッション (`tools` に `Read`・`Grep`・`Glob`、`allowDangerouslySkipPermissions: true`、`roots` の外を断る `PreToolUse` のフック、`settingSources` と `settings.enabledPlugins`、`options.effort`) と、1 回きりの呼び出しのシステムプロンプトと `maxTurns: 2` | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| Codex の改善案の AI のセッション (`approvalPolicy: "never"`、`sandbox: "read-only"`、機能の無効化、`turn/start` の `effort`) と、1 回きりの呼び出しのシステムプロンプト | アダプター | `src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 読み取り専用のセッションの開き方と `roots` の外のパスの拒否、1 回きりの呼び出しのシステムプロンプトと `maxTurns` のテスト | テスト | `src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`src/runner/modules/conversation/adapter/codex-app-server.test.ts` | 足す |
 | 呼び出しの `agent` で実物を選ぶ `AgentPort` | アダプター | `src/runner/modules/conversation/adapter/agent-router.ts` | 作る |
 | 会話の行を作るときの `agent` の決め方と、実行を開くときのモデルの決め方 (「エージェントとモデルの選び方」) | ユースケース | `src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/fork.ts` | 足す |
 | 会話の `agent` の読み書き → conversations | アダプター | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/runner/modules/conversation/domain/conversation-store.ts` | 足す |
@@ -743,9 +764,9 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-097）Ollama Cloud とデフォルトを同時に使っても接続先と認証情報が混ざらず、Ollama Cloud の子の作業にも選んだモデルが渡る | 結合 |
 | （US-097）Claude Code の接続先やモデルだけを変更しても同じセッションで再開し、分岐したスレッドには分岐時の接続先とモデル指定が残る | 結合 |
 | （US-097）Ollama Cloud の会話の題名、概要、定期レポート、タスク分類には対象の会話のモデルを使う | 結合 |
-| （US-097）全体設定が Ollama Cloud のとき、教訓の抽出と集約、改善案の作成、反映前の差分検査に全体で選んだモデルを使う | 結合 |
+| （US-097）全体設定が Ollama Cloud のとき、教訓の抽出と集約、改善案の AI のセッション、反映前の差分検査に全体で選んだモデルを使う | 結合 |
 | （US-097）Ollama Cloud の会話では、Claude Code の設定の effort に関係なく effort を max で渡す | 単体 |
-| （US-097）Ollama Cloud の題名は effort を medium で、教訓の抽出と集約、改善案の作成、反映前の差分検査、概要と定期レポート、タスク分類は effort を max で渡す | 単体 |
+| （US-097）Ollama Cloud の題名は effort を medium で、教訓の抽出と集約、改善案の AI のセッション、反映前の差分検査、概要と定期レポート、タスク分類は effort を max で渡す | 単体 |
 | （US-097）Ollama Cloud で使ったトークンは Ollama Cloud の行に加わり、Anthropic の利用枠と確認時刻は変わらない | 結合 |
 | （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Fireworks」を選ぶと、モデルは deepseek-v4p1-flash-1214-ultrafast になり、ほかのモデルは候補に出ない | 結合 |
 | （US-097）FIREWORKS_API_KEY の無い環境では Fireworks を新たに選べず、設定画面にキーを設定する案内が出る。保存済みの Fireworks で実行できなくても他の接続先に送らない | 結合 |

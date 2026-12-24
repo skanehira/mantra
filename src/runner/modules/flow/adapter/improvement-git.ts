@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import { runCommand, type CommandResult } from "../../../../shared/command";
@@ -151,17 +151,16 @@ export function createImprovementGit(options: {
         () => undefined,
       );
     },
-    async listFiles(workspace) {
-      const listed = await run(workspace, ["ls-files", "-z"]);
-      if (listed.exitCode !== 0) return err(failure(listed));
-      const paths = listed.stdout.split("\0").filter(Boolean);
-      const files = await Promise.all(
+    async sparseCheckout(workspace, paths) {
+      const patterns = await Promise.all(
         paths.map(async (path) => {
-          const info = await lstat(join(workspace, path)).catch(() => null);
-          return info?.isFile() ? [{ path, size: info.size }] : [];
+          const info = await stat(join(workspace, path)).catch(() => null);
+          return info?.isFile() ? `/${path}` : `/${path}/`;
         }),
       );
-      return ok(files.flat());
+      return (await checked(workspace, ["sparse-checkout", "set", "--no-cone", ...patterns])).map(
+        () => undefined,
+      );
     },
     async readFile(workspace, path) {
       const file = await insideWorkspace(workspace, path);

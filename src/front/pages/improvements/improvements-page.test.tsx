@@ -364,6 +364,7 @@ it.each([
           failures: [],
           messages: [],
           createdAt: 1,
+          replying: false,
           finishedAt: 2,
         },
       },
@@ -478,6 +479,7 @@ it("前回の反映に失敗していれば理由とボタンを出し、もう�
       },
     ],
     createdAt: 1,
+    replying: false,
     finishedAt: 2,
   };
   const { controller, api } = await mount({
@@ -659,6 +661,7 @@ it("反映が終わると完了の知らせと反映した件数を出す", asyn
         failures: [],
         messages: [],
         createdAt: 1,
+        replying: false,
         finishedAt: 2,
       },
     },
@@ -694,6 +697,7 @@ it("AI が差分を直したときは、直した差分を確かめてもう一�
           },
         ],
         createdAt: 1,
+        replying: false,
         finishedAt: 2,
       },
     },

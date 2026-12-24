@@ -164,6 +164,7 @@ export const agentScriptSchema = z.object({
     ])
     .optional(),
   resume_drops_turn: z.literal("refuse").optional(),
+  session_resume: z.union([z.literal("fail"), z.object({ model: z.string() })]).optional(),
   rules: z.array(
     z.object({
       match: z.string(),

@@ -52,6 +52,8 @@ export type OpenParams = {
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string;
   systemPromptSnapshot?: boolean;
+  readOnlyTools?: { roots: readonly string[] };
+  effort?: string | null;
   additionalDirectories?: string[];
   harness?: AgentHarness;
   appTools: AppTool[];

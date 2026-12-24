@@ -14,21 +14,19 @@ import {
   checkReapply,
   commitMessage,
   editablePath,
-  lessonText,
-  maxSelectedFiles,
-  parseFileSelection,
+  editableRange,
   parsePaths,
+  readableRange,
   reapplyPrompt,
-  selectContents,
   strengthOf,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
-  type ProposalContext,
+  type ReapplyContext,
 } from "../domain/improvements";
-import { askLessons, type LessonDependencies } from "./lesson-queue";
-import { improvementLessons, itemEditPaths } from "./improvement-context";
-import { improvementWorkspace } from "./improvement-workspace";
+import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
+import { improvementWorkspace, workspacePrompt, workspaceRoots } from "./improvement-workspace";
+import type { ImprovementSessionRunner } from "./improvement-session";
 import { improvementStateOf, recomputeImprovement } from "./improvement-items";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
@@ -37,7 +35,7 @@ export type ApplyDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
   github: ImprovementGitHub;
-  ask: Omit<LessonDependencies, "round">;
+  session: ImprovementSessionRunner;
   queue: ImprovementQueue;
   id: () => string;
   now: () => number;
@@ -180,7 +178,7 @@ function isAbsoluteClone(value: string) {
 }
 
 export function createImprovementApply(deps: ApplyDependencies) {
-  const { repo, git, github, ask, queue, id } = deps;
+  const { repo, git, github, session, queue, id } = deps;
   const workspace = improvementWorkspace({
     git,
     state: deps.state,
@@ -416,7 +414,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       if (tip !== baseCommit) {
         const criteria = await fetchCriteria();
         if (criteria.isErr()) return revertWith(reapplyAiFailed, { conflict: true });
-        const context: ProposalContext = {
+        const context: ReapplyContext = {
           criteria: criteria.value,
           lessons,
           target: improvement.target,
@@ -436,7 +434,17 @@ export function createImprovementApply(deps: ApplyDependencies) {
             diff: adoptedDiff,
             note: "",
           },
+          background: itemBackground(repo, improvement, selected[0]!, lessons),
         };
+        const personalPaths = parsePaths(repo.settings().personalPaths);
+        const scope = { target: improvement.target, personalPaths };
+        const editable = editableRange(
+          improvement.target,
+          improvement.source,
+          personalPaths,
+          targetPaths,
+        );
+        const readable = readableRange(improvement.target, personalPaths);
         const reapply = await workspace.withWorkspace(
           repositoryPath,
           `reapply-${id()}`,
@@ -456,64 +464,27 @@ export function createImprovementApply(deps: ApplyDependencies) {
               never
             >
           > => {
-            const listed = await git.listFiles(ws);
-            if (listed.isErr())
-              return ok({ kind: "failed" as const, reason: listed.error.message, conflict: true });
-            const files = listed.value.filter((file) =>
-              editablePath(improvement.target, file.path, targetPaths),
-            );
-            const tracked = new Set(files.map((file) => file.path));
-            const selectionPrompt = [
-              `最新の内容に変更を当て直すために読むファイルを ${maxSelectedFiles} 件まで選び、パスの JSON 配列だけを返す。`,
-              "改善案を作る基準",
-              criteria.value,
-              "改善案の題と本文",
-              JSON.stringify({ title: improvement.title, body: improvement.body }),
-              improvement.source === "lessons" ? "関係する教訓" : "判断の記録",
-              improvement.source === "lessons"
-                ? lessonText(lessons)
-                : JSON.stringify(improvement.judgments ?? []),
-              "採用した変更の読んでいた差分",
-              adoptedDiff,
-              "ファイルの一覧 (パスと大きさ)",
-              files.map(({ path, size }) => `${path} ${size}`).join("\n"),
-            ].join("\n");
-            const selection = await askLessons(
-              ask,
-              "improvement_reapply_files",
-              selectionPrompt,
-              (text) => parseFileSelection(text, tracked),
-            );
-            if (selection.isErr())
-              return ok({
-                kind: "failed" as const,
-                reason: selection.error.message.includes("2 回とも反映できませんでした")
-                  ? cannotReapply
-                  : reapplyAiFailed,
-                conflict: true,
-              });
-            const selectedPaths = [...selection.value];
-            for (const item of selected)
-              if (tracked.has(item.path) && !selectedPaths.includes(item.path))
-                selectedPaths.unshift(item.path);
-            const contents = selectContents(
-              await Promise.all(
-                selectedPaths.map(async (path) => ({
-                  path,
-                  content: (await git.readFile(ws, path)) ?? "",
-                })),
+            const outcome = await session.run({
+              purpose: "improvement_reapply_edits",
+              cwd: ws,
+              roots: workspaceRoots(ws, scope),
+              context: {
+                improvementId: improvement.id,
+                projectId: improvement.projectId ?? "",
+              },
+              saved: null,
+              freshPrompt: reapplyPrompt(
+                context,
+                workspacePrompt(ws, scope, { editable, readable }),
               ),
-            );
-            const outcome = await askLessons(
-              ask,
-              "improvement_reapply_edits",
-              reapplyPrompt(context, files, contents),
-              async (text, attempt) => {
+              resumePrompt: "",
+              requireEnabled: false,
+              validate: async (text, attempt) => {
                 const read = new Map<string, string | null>();
                 try {
                   const value = JSON.parse(text) as { edits?: { path?: unknown }[] };
                   for (const edit of Array.isArray(value.edits) ? value.edits : [])
-                    if (typeof edit?.path === "string" && tracked.has(edit.path))
+                    if (typeof edit?.path === "string")
                       read.set(edit.path, await git.readFile(ws, edit.path));
                 } catch {
                   read.clear();
@@ -525,7 +496,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
                   read: (path) => read.get(path) ?? null,
                 });
               },
-            );
+            });
             if (outcome.isErr())
               return ok({
                 kind: "failed" as const,
@@ -549,6 +520,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
               justification: outcome.value.justification,
             });
           },
+          scope,
         );
         if (reapply.isErr()) return revertWith(reapply.error, { conflict: true });
         if (reapply.value.kind === "failed")
@@ -897,6 +869,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
           itemIds: found.map(({ entry }) => entry.itemId),
           failures: [],
           appliedCount: 0,
+          session: null,
+          replyingSince: null,
           createdAt: at,
           finishedAt: null,
         });
@@ -914,6 +888,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
       return ok({ runId, state: "applying" });
     },
     async recover() {
+      for (const run of repo.allRuns().filter((run) => run.replyingSince !== null))
+        repo.updateRun(run.id, { replyingSince: null });
       for (const item of repo.allItems().filter((item) => item.replyingSince !== null)) {
         repo.updateItem(item.id, { replyingSince: null, updatedAt: deps.now() });
         deps.changed(item.improvementId);
@@ -954,6 +930,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
               replyingSince: null,
               conflictResolved: false,
               error: null,
+              session: null,
               createdAt: at,
               updatedAt: at,
             })),

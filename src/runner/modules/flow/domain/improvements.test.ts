@@ -5,15 +5,22 @@ import {
   checkCriteriaOutcome,
   checkProposal,
   checkReapply,
+  commentReplyPrompt,
+  commentReplyResumePrompt,
   commitMessage,
+  criteriaPrompt,
   editablePath,
+  editableRange,
   editsPrompt,
+  failureReplyPrompt,
+  failureReplyResumePrompt,
   groupingPrompt,
   historyText,
   improvementKindForLesson,
+  latestDeveloperMessage,
   missingJustification,
-  parseFileSelection,
-  selectContents,
+  readableRange,
+  reapplyPrompt,
   strengthOf,
   validateGrouping,
   type GroupingExisting,
@@ -221,6 +228,7 @@ it("組分けと差分の問いは、基準・教訓・既存の案を渡す", (
         attachable: true,
       },
     ],
+    { path: "/work", editable: "harness/ の下", readable: "リポジトリ全体" },
   );
   expect(prompt).toContain("基準");
   expect(prompt).toContain("教訓 a");
@@ -275,31 +283,6 @@ it("コメントの返信と当て直しと基準の見直しは、形と対象�
   expect(checkCriteriaOutcome('{"change":false}', () => null)._unsafeUnwrap()).toMatchObject({
     change: false,
   });
-});
-
-it("ファイルの選択は 20 件までに切り、中身は合計 15 万文字までに切り、履歴は件数と長さを超える古いものを省く", () => {
-  const paths = Array.from({ length: 25 }, (_, index) => `f${index}.md`);
-  expect(parseFileSelection(JSON.stringify(paths), new Set(paths))._unsafeUnwrap()).toHaveLength(
-    20,
-  );
-  expect(parseFileSelection("[]", new Set(paths))._unsafeUnwrap()).toEqual([]);
-  expect(
-    selectContents([
-      { path: "a", content: "x".repeat(100_000) },
-      { path: "b", content: "y".repeat(50_000) },
-      { path: "c", content: "z" },
-    ]).map((item) => item.path),
-  ).toEqual(["a", "b"]);
-  const many = Array.from({ length: 105 }, (_, index) => ({
-    author: "developer",
-    body: `発言 ${index}`,
-    changedDiff: false,
-    failed: false,
-  }));
-  const text = historyText(many);
-  expect(text).toContain("古いメッセージ 5 件を省きました");
-  expect(text).toContain("発言 104");
-  expect(text).not.toContain("発言 4\n");
 });
 
 it("強さは、検査・フック・スクリプトのファイルなら check、レビューの観点なら review、ほかは text とする", () => {
@@ -357,6 +340,21 @@ it("教訓の改善の種類とコミットメッセージ", () => {
   expect(commitMessage("題", "本文", [])).toBe("題\n\n本文\n");
 });
 
+it("履歴は新しい方から 100 件だけ入れ、超えた古いメッセージは省く", () => {
+  const many = Array.from({ length: 105 }, (_, index) => ({
+    author: "developer",
+    body: `発言 ${index}`,
+    changedDiff: false,
+    failed: false,
+  }));
+  expect(historyText(many)).toBe(
+    [
+      "（古いメッセージ 5 件を省きました）",
+      ...Array.from({ length: 100 }, (_, index) => `開発者: 発言 ${index + 5}`),
+    ].join("\n"),
+  );
+});
+
 it("履歴は合計 30,000 文字ちょうどまで入り、1 文字でも超える古いメッセージは省く", () => {
   const exact = historyText([
     { author: "developer", body: "b".repeat(100), changedDiff: false, failed: false },
@@ -370,6 +368,26 @@ it("履歴は合計 30,000 文字ちょうどまで入り、1 文字でも超え
   expect(over).toBe(`（古いメッセージ 1 件を省きました）\n開発者: ${"a".repeat(30000)}`);
 });
 
+it("最新の開発者のメッセージを取り、履歴からはその 1 件だけを除く", () => {
+  const messages = [
+    { author: "developer", body: "最初の質問" },
+    { author: "developer", body: "次の質問" },
+    { author: "ai", body: "最初の返信" },
+  ];
+  expect(latestDeveloperMessage(messages)).toEqual({
+    comment: "次の質問",
+    thread: [messages[0], messages[2]],
+  });
+  expect(latestDeveloperMessage(messages.slice(0, 2))).toEqual({
+    comment: "次の質問",
+    thread: [messages[0]],
+  });
+  expect(latestDeveloperMessage([messages[2]!])).toEqual({
+    comment: "",
+    thread: [messages[2]],
+  });
+});
+
 it("差分を作る問いは、rule_exists を許すときも duplicate の skip を案内しない", () => {
   const context: ProposalContext = {
     criteria: "基準",
@@ -380,10 +398,144 @@ it("差分を作る問いは、rule_exists を許すときも duplicate の skip
     source: "lessons",
     existingFiles: [],
   };
-  expect(editsPrompt(context, [], [], true)).toContain(
-    '{"skip":"rule_exists","path":"<読んだファイルのパス>","reason":"<1 文。300 文字まで>"}',
+  const workspace = { path: "/work", editable: "リポジトリ全体", readable: "リポジトリ全体" };
+  expect(editsPrompt(context, workspace, true)).toContain(
+    '{"skip":"rule_exists","path":"<作業場所にあるファイルのパス>","reason":"<1 文。300 文字まで>"}',
   );
-  expect(editsPrompt(context, [], [], true)).not.toContain('"skip":"duplicate"');
-  expect(editsPrompt(context, [], [], false)).toContain("次の形の JSON を 1 つだけ返す");
-  expect(editsPrompt(context, [], [], false)).not.toContain('{"skip":"rule_exists"');
+  expect(editsPrompt(context, workspace, true)).not.toContain('"skip":"duplicate"');
+  expect(editsPrompt(context, workspace, false)).toContain("次の形の JSON を 1 つだけ返す");
+  expect(editsPrompt(context, workspace, false)).not.toContain('{"skip":"rule_exists"');
+  expect(editsPrompt(context, workspace, false)).toContain(
+    "渡した作業場所 (作業ディレクトリと追加のディレクトリ) の中だけを読む。",
+  );
+  expect(editsPrompt(context, workspace, false)).toContain(
+    "ファイルは読み取りと検索のツールで調べられる。",
+  );
+});
+
+it("すべての問いは作業場所と読める範囲を伝え、ファイルはツールで調べ、作業場所の中だけを読むよう伝える", () => {
+  const workspace = {
+    path: "/work",
+    additionalPaths: ["/other"],
+    editable: "agents/ の下",
+    readable: "agents/ の下だけ",
+  };
+  const proposalContext: ProposalContext = {
+    criteria: "基準",
+    lessons: [],
+    target: "personal",
+    projectName: null,
+    personalPaths: ["agents"],
+    source: "lessons",
+    existingFiles: [],
+  };
+  const replyContext = {
+    criteria: "基準",
+    target: "personal" as const,
+    repositoryPath: "/repo",
+    branch: "mantra/improve-1",
+    source: "lessons" as const,
+    title: "題",
+    body: "本文",
+    why: "背景",
+    diff: "差分",
+    lessons: [],
+    judgments: [],
+    thread: [],
+    comment: "コメント",
+    workspace,
+  };
+  const failureContext = {
+    criteria: "基準",
+    failures: [],
+    repositories: [],
+    adopted: [],
+    gitOutput: "",
+    thread: [],
+    comment: "コメント",
+    workspace,
+  };
+  const prompts = [
+    groupingPrompt("基準", [lesson("a")], [], workspace),
+    editsPrompt(proposalContext, workspace, false),
+    commentReplyPrompt(replyContext),
+    commentReplyResumePrompt(replyContext, { headChanged: true, criteriaChanged: true }),
+    failureReplyPrompt(failureContext),
+    failureReplyResumePrompt(failureContext, { headChanged: true, criteriaChanged: true }),
+    reapplyPrompt({ ...proposalContext, background: "変更背景" }, workspace),
+    criteriaPrompt("基準", [], workspace),
+  ];
+  for (const prompt of prompts) {
+    expect(prompt).toContain("作業場所\n/work\n追加のディレクトリ\n/other");
+    expect(prompt).toContain("読めるファイルの範囲\nagents/ の下だけ");
+    expect(prompt).toContain("ファイルは読み取りと検索のツールで調べられる。");
+    expect(prompt).toContain(
+      "渡した作業場所 (作業ディレクトリと追加のディレクトリ) の中だけを読む。",
+    );
+  }
+  expect(editsPrompt(proposalContext, workspace, false)).toContain(
+    "変えてよいファイルの範囲\nagents/ の下",
+  );
+});
+
+it("コメントの返信の問いは直す先のリポジトリとブランチを伝え、当て直しの問いは変更背景を伝える", () => {
+  const workspace = { path: "/work", editable: "リポジトリ全体", readable: "リポジトリ全体" };
+  const reply = commentReplyPrompt({
+    criteria: "基準",
+    target: "personal",
+    repositoryPath: "/repos/personal",
+    branch: "mantra/improve-1",
+    source: "lessons",
+    title: "題",
+    body: "本文",
+    why: "背景",
+    diff: "差分",
+    lessons: [],
+    judgments: [],
+    thread: [],
+    comment: "コメント",
+    workspace,
+  });
+  expect(reply).toContain(
+    '直す先のリポジトリとブランチ\n{"target":"personal","repositoryPath":"/repos/personal","branch":"mantra/improve-1"}\n変更の単位の現在の差分\n',
+  );
+  const reapply = reapplyPrompt(
+    {
+      criteria: "基準",
+      lessons: [],
+      target: "personal",
+      projectName: null,
+      personalPaths: ["agents"],
+      source: "lessons",
+      existingFiles: [],
+      revision: { title: "題", body: "本文", diff: "差分", note: "" },
+      background: "変更背景の文",
+    },
+    workspace,
+  );
+  expect(reapply).toContain(
+    '改善案の題と本文\n{"title":"題","body":"本文"}\n変更背景\n変更背景の文\n関係する教訓か判断の記録\n',
+  );
+});
+
+it("個人の指示の変えてよい範囲と読める範囲は対象のパスの下だけにし、ほかの直す先はリポジトリ全体を読めるようにする", () => {
+  expect(editableRange("personal", "lessons", ["agents", "single.md"])).toBe(
+    "agents, single.md の下",
+  );
+  expect(readableRange("personal", ["agents", "single.md"])).toBe("agents, single.md の下だけ");
+  expect(editableRange("personal", "lessons", [])).toBe("リポジトリ全体");
+  expect(readableRange("personal", [])).toBe("リポジトリ全体");
+  expect(editableRange("harness", "lessons", ["agents"], ["harness"])).toBe(
+    "harness/ の下 (harness/codex-agents/ を除く)",
+  );
+  expect(editableRange("project", "lessons", ["agents"], ["docs"])).toBe("docs");
+  expect(editableRange("project", "lessons", ["agents"], [])).toBe("リポジトリ全体");
+  expect(editableRange("harness", "criteria", ["agents"], ["harness"])).toBe(
+    "docs/improvement-criteria.md",
+  );
+  expect(editableRange("app", "lessons", ["agents"], ["harness"])).toBe(
+    "docs/improvement-criteria.md",
+  );
+  for (const target of ["harness", "project", "app"] as const)
+    expect(readableRange(target, ["agents"])).toBe("リポジトリ全体");
 });

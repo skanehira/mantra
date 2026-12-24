@@ -3,6 +3,7 @@ import {
   improvementErrors,
   type ImprovementComment,
   type ImprovementEdit,
+  type ImprovementFailureSessionRecord,
 } from "../../../../shared/api/improvements";
 import { redactLessonText } from "../../../../shared/api/lessons";
 import type { ImprovementGit } from "../domain/improvement-git-port";
@@ -10,21 +11,32 @@ import {
   checkFailureReply,
   commitMessage,
   failureReplyPrompt,
+  failureReplyResumePrompt,
+  latestDeveloperMessage,
+  parsePaths,
+  readableRange,
   type FileChanges,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
+  type WorkspacePrompt,
 } from "../domain/improvements";
-import { askLessons, type LessonDependencies } from "./lesson-queue";
 import { improvementLessons, itemBackground } from "./improvement-context";
-import { improvementWorkspace } from "./improvement-workspace";
+import {
+  failureWorkspaceId,
+  improvementWorkspace,
+  workspacePrompt,
+  workspaceRoots,
+  type WorkspaceScope,
+} from "./improvement-workspace";
 import { recomputeImprovement, type ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
+import type { ImprovementSessionRunner } from "./improvement-session";
 
 export type FailureChatDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
-  ask: Omit<LessonDependencies, "round">;
+  session: ImprovementSessionRunner;
   queue: ImprovementQueue;
   id: () => string;
   now: () => number;
@@ -56,30 +68,39 @@ type FailureTarget = {
   branch: string;
   editPaths: string[];
   contents: Map<string, string | null>;
+  workspacePath: string;
   adopted: {
     title: string;
     path: string;
     branch: string;
     why: string;
     diff: string;
-    contents: { path: string; content: string }[];
   }[];
 };
 
+type WorkspaceEntry = {
+  improvement: ImprovementRow;
+  repositoryPath: string;
+  headCommit: string;
+  branch: string;
+  scope: WorkspaceScope;
+  workspacePath: string;
+};
+
 export function createImprovementFailureChat(deps: FailureChatDependencies) {
-  const { repo, git, ask, queue, id } = deps;
+  const { repo, git, session, queue, id } = deps;
   const workspace = improvementWorkspace({
     git,
     state: deps.state,
     id,
     appRepository: deps.appRepository,
   });
-  const replying = new Set<string>();
 
   async function failureMessage(runId: string | null, threadId: string, reason: string) {
     const at = deps.now();
     const improvements = runId ? runImprovementIds(runId) : [];
     repo.transaction(() => {
+      repo.updateRun(threadId, { replyingSince: null });
       repo.addFailureMessage({
         id: id(),
         threadId,
@@ -90,7 +111,6 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         createdAt: at,
       });
     });
-    replying.delete(threadId);
     for (const improvementId of improvements) deps.changed(improvementId);
   }
 
@@ -108,7 +128,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
   async function reply(runId: string, threadId: string) {
     const run = repo.getRun(runId);
     if (!run) {
-      replying.delete(threadId);
+      repo.updateRun(threadId, { replyingSince: null });
       return;
     }
     const improvementIds = runImprovementIds(runId);
@@ -121,6 +141,8 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         await failureMessage(runId, threadId, criteria.error);
         return;
       }
+      const settings = repo.settings();
+      const personalPaths = parsePaths(settings.personalPaths);
       const grouped = new Map<string, ImprovementItemRow[]>();
       for (const item of items)
         grouped.set(item.improvementId, [...(grouped.get(item.improvementId) ?? []), item]);
@@ -137,21 +159,6 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           improvement.source === "criteria"
             ? ["docs/improvement-criteria.md"]
             : [...new Set(selected.map((item) => item.path))];
-        const readPaths = [...new Set([...editPaths, ...selected.map((item) => item.path)])];
-        const contents = new Map<string, string | null>();
-        const read = await workspace.withWorkspace(
-          repositoryPath,
-          `failure-${improvement.id}-${id()}`,
-          headCommit,
-          async (ws): Promise<Result<void, string>> => {
-            for (const path of readPaths) contents.set(path, await git.readFile(ws, path));
-            return ok(undefined);
-          },
-        );
-        if (read.isErr()) {
-          await failureMessage(runId, threadId, read.error);
-          return;
-        }
         const adopted = await Promise.all(
           selected.map(async (item) => {
             const diff = await git.diff(
@@ -160,14 +167,12 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               headCommit,
               item.path,
             );
-            const content = contents.get(item.path) ?? null;
             return {
               title: improvement.title,
               path: item.path,
               branch,
               why: itemBackground(repo, improvement, item, lessons),
               diff: diff.isOk() ? diff.value : "",
-              contents: content === null ? [] : [{ path: item.path, content }],
             };
           }),
         );
@@ -178,7 +183,8 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           headCommit,
           branch,
           editPaths,
-          contents,
+          contents: new Map(),
+          workspacePath: "",
           adopted,
         });
       }
@@ -186,18 +192,110 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         await failureMessage(runId, threadId, "ブランチがありません。");
         return;
       }
-      const first = targets[0]!;
-      const thread = repo.failureMessages(threadId);
+      const firstRun = repo.getRun(threadId);
+      const firstRunItem = firstRun?.itemIds
+        .map((itemId) => repo.getItem(itemId))
+        .find((item): item is ImprovementItemRow => item !== null);
+      const firstRunImprovement = firstRunItem ? repo.get(firstRunItem.improvementId) : null;
+      const cwdImprovement = firstRunImprovement ?? targets[0]!.improvement;
+      const entries: WorkspaceEntry[] = [];
+      const seen = new Set<string>();
+      const addEntry = (improvement: ImprovementRow) => {
+        if (seen.has(improvement.id)) return;
+        const repositoryPath = improvement.repositoryPath;
+        const headCommit = improvement.headCommit ?? improvement.baseCommit;
+        const branch = improvement.branch;
+        if (!repositoryPath || !headCommit || !branch) return;
+        seen.add(improvement.id);
+        entries.push({
+          improvement,
+          repositoryPath,
+          headCommit,
+          branch,
+          scope: { target: improvement.target, personalPaths },
+          workspacePath: "",
+        });
+      };
+      addEntry(cwdImprovement);
+      for (const target of targets) addEntry(target.improvement);
+      if (entries.length === 0) {
+        await failureMessage(runId, threadId, "ブランチがありません。");
+        return;
+      }
+      const entryByImprovement = new Map(entries.map((entry) => [entry.improvement.id, entry]));
+      for (const target of targets) target.workspacePath = "";
+      const threadRun = repo.getRun(threadId);
+      const saved = threadRun?.session ?? null;
+      const currentHeads = entries.map((entry) => ({
+        improvementId: entry.improvement.id,
+        headCommit: entry.headCommit,
+      }));
+      const currentHeadMap = new Map(
+        currentHeads.map((item) => [item.improvementId, item.headCommit]),
+      );
+      const headChanged =
+        saved !== null &&
+        (saved.headCommits.length !== currentHeadMap.size ||
+          saved.headCommits.some(
+            (item) => currentHeadMap.get(item.improvementId) !== item.headCommit,
+          ));
+      const criteriaChanged = saved !== null && saved.criteriaTip !== criteria.value.tip;
+      let sessionRecord: ImprovementFailureSessionRecord | null = null;
+      const saveSession = (opened: {
+        id: string;
+        model: string;
+        agent: ImprovementFailureSessionRecord["agent"];
+        apiProvider: ImprovementFailureSessionRecord["apiProvider"];
+      }) => {
+        sessionRecord = {
+          id: opened.id,
+          agent: opened.agent,
+          apiProvider: opened.apiProvider,
+          model: opened.model,
+          criteriaTip: criteria.value.tip,
+          headCommits: entries.map((entry) => ({
+            improvementId: entry.improvement.id,
+            headCommit: entry.headCommit,
+          })),
+        };
+        repo.updateRun(threadId, { session: sessionRecord });
+      };
       const failures = run.failures.map((failure) => ({
         repository: failure.repository,
         path: failure.path,
         range: formatRange(failure.range),
         reason: failure.reason,
       }));
-      const outcome = await askLessons(
-        ask,
-        "improvement_failure_reply",
-        failureReplyPrompt({
+      const gitOutput = redactLessonText(failures.map((failure) => failure.reason).join("\n"));
+      const editable =
+        [...new Set(targets.flatMap((target) => target.editPaths))].join(", ") || "リポジトリ全体";
+      const runWork = async (): Promise<Result<void, string>> => {
+        for (const target of targets) {
+          const entry = entryByImprovement.get(target.improvement.id)!;
+          target.workspacePath = entry.workspacePath;
+          for (const path of target.editPaths)
+            target.contents.set(path, await git.readFile(target.workspacePath, path));
+        }
+        const cwd = entries[0]!.workspacePath;
+        const additionalPaths = entries.slice(1).map((entry) => entry.workspacePath);
+        const roots = entries.flatMap((entry) => workspaceRoots(entry.workspacePath, entry.scope));
+        const readable =
+          entries.length === 1
+            ? readableRange(entries[0]!.scope.target, personalPaths)
+            : entries
+                .map(
+                  (entry) =>
+                    `${entry.workspacePath}: ${readableRange(entry.scope.target, personalPaths)}`,
+                )
+                .join("、");
+        const info: WorkspacePrompt = workspacePrompt(cwd, entries[0]!.scope, {
+          additionalPaths,
+          editable,
+          readable,
+        });
+        const thread = repo.failureMessages(threadId);
+        const { comment, thread: history } = latestDeveloperMessage(thread);
+        const context = {
           criteria: criteria.value.text,
           failures,
           repositories: targets.map((target) => ({
@@ -206,173 +304,223 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
             branch: target.branch,
           })),
           adopted: targets.flatMap((target) => target.adopted),
-          gitOutput: redactLessonText(failures.map((failure) => failure.reason).join("\n")),
-          thread,
-        }),
-        async (text, attempt) => {
-          let record: Record<string, unknown>;
-          try {
-            const parsed = JSON.parse(text) as unknown;
-            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-              return err("返信の形が合いません。");
-            record = parsed as Record<string, unknown>;
-          } catch {
-            return err("JSON で返してください。");
-          }
-          const rawEdits = record.edits;
-          if (rawEdits !== null && !Array.isArray(rawEdits)) {
-            const checked = checkFailureReply(text, attempt, {
-              target: first.improvement.target,
-              source: first.improvement.source,
-              paths: first.editPaths,
-              read: (path) => first.contents.get(path) ?? null,
+          gitOutput,
+          thread: history,
+          comment,
+          workspace: info,
+        };
+        const first = targets[0]!;
+        const outcome = await session.run({
+          purpose: "improvement_failure_reply",
+          cwd,
+          roots,
+          additionalDirectories: additionalPaths,
+          context: {
+            improvementId: cwdImprovement.id,
+            projectId: cwdImprovement.projectId ?? "",
+          },
+          saved: saved
+            ? {
+                id: saved.id,
+                agent: saved.agent,
+                apiProvider: saved.apiProvider,
+                model: saved.model,
+              }
+            : null,
+          freshPrompt: failureReplyPrompt(context),
+          resumePrompt: failureReplyResumePrompt(context, { headChanged, criteriaChanged }),
+          requireEnabled: false,
+          onSession: saveSession,
+          validate: async (text, attempt) => {
+            let record: Record<string, unknown>;
+            try {
+              const parsed = JSON.parse(text) as unknown;
+              if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+                return err("返信の形が合いません。");
+              record = parsed as Record<string, unknown>;
+            } catch {
+              return err("JSON で返してください。");
+            }
+            const rawEdits = record.edits;
+            if (rawEdits !== null && !Array.isArray(rawEdits)) {
+              const checked = checkFailureReply(text, attempt, {
+                target: first.improvement.target,
+                source: first.improvement.source,
+                paths: first.editPaths,
+                read: (path) => first.contents.get(path) ?? null,
+              });
+              return checked.map((value) => [{ target: first, value }]);
+            }
+            const edits = Array.isArray(rawEdits) ? rawEdits : null;
+            const assigned = new Map<FailureTarget, unknown[]>();
+            const unassigned: unknown[] = [];
+            for (const edit of edits ?? []) {
+              const path =
+                typeof (edit as { path?: unknown })?.path === "string"
+                  ? (edit as { path: string }).path
+                  : null;
+              const owners = path === null ? [] : targets.filter((t) => t.editPaths.includes(path));
+              if (owners.length === 0) unassigned.push(edit);
+              else
+                for (const owner of owners)
+                  assigned.set(owner, [...(assigned.get(owner) ?? []), edit]);
+            }
+            if (unassigned.length)
+              assigned.set(first, [...(assigned.get(first) ?? []), ...unassigned]);
+            const checkedList: { target: FailureTarget; value: CheckedFailureReply }[] = [];
+            for (const target of targets) {
+              const subset =
+                edits === null
+                  ? text
+                  : JSON.stringify({ ...record, edits: assigned.get(target) ?? [] });
+              const checked = checkFailureReply(subset, attempt, {
+                target: target.improvement.target,
+                source: target.improvement.source,
+                paths: target.editPaths,
+                read: (path) => target.contents.get(path) ?? null,
+              });
+              if (checked.isErr()) return err(checked.error);
+              checkedList.push({ target, value: checked.value });
+            }
+            return ok(checkedList);
+          },
+        });
+        if (outcome.isErr()) return err(outcome.error.message);
+        const checkedList = outcome.value;
+        const at = deps.now();
+        const changed = checkedList.filter(
+          ({ value }) => value.changes !== null && value.changes.size > 0,
+        );
+        const replyText = checkedList[0]!.value.reply;
+        if (changed.length === 0) {
+          repo.transaction(() => {
+            repo.updateRun(threadId, {
+              replyingSince: null,
+              ...(sessionRecord ? { session: sessionRecord } : {}),
             });
-            return checked.map((value) => [{ target: first, value }]);
-          }
-          const edits = Array.isArray(rawEdits) ? rawEdits : null;
-          const assigned = new Map<FailureTarget, unknown[]>();
-          const unassigned: unknown[] = [];
-          for (const edit of edits ?? []) {
-            const path =
-              typeof (edit as { path?: unknown })?.path === "string"
-                ? (edit as { path: string }).path
-                : null;
-            const owners = path === null ? [] : targets.filter((t) => t.editPaths.includes(path));
-            if (owners.length === 0) unassigned.push(edit);
-            else
-              for (const owner of owners)
-                assigned.set(owner, [...(assigned.get(owner) ?? []), edit]);
-          }
-          if (unassigned.length)
-            assigned.set(first, [...(assigned.get(first) ?? []), ...unassigned]);
-          const checkedList: { target: FailureTarget; value: CheckedFailureReply }[] = [];
-          for (const target of targets) {
-            const subset =
-              edits === null
-                ? text
-                : JSON.stringify({ ...record, edits: assigned.get(target) ?? [] });
-            const checked = checkFailureReply(subset, attempt, {
-              target: target.improvement.target,
-              source: target.improvement.source,
-              paths: target.editPaths,
-              read: (path) => target.contents.get(path) ?? null,
+            repo.addFailureMessage({
+              id: id(),
+              threadId,
+              author: "ai",
+              body: replyText,
+              changedDiff: false,
+              failed: false,
+              createdAt: at,
             });
-            if (checked.isErr()) return err(checked.error);
-            checkedList.push({ target, value: checked.value });
+          });
+          for (const improvementId of improvementIds) deps.changed(improvementId);
+          return ok(undefined);
+        }
+        const title = checkedList.find(({ value }) => value.title !== null)?.value.title ?? null;
+        const body = checkedList.find(({ value }) => value.body !== null)?.value.body ?? null;
+        const loosensVerification = checkedList.some(({ value }) => value.loosensVerification);
+        const justification =
+          checkedList.find(({ value }) => value.justification !== null)?.value.justification ??
+          null;
+        const committed: {
+          target: FailureTarget;
+          newHead: string;
+          changedPaths: Set<string>;
+          error: string;
+        }[] = [];
+        for (const { target, value } of changed) {
+          const result = await git.commit(
+            target.workspacePath,
+            new Map([...value.changes!].map(([path, change]) => [path, change.after])),
+            commitMessage(
+              title ?? target.improvement.title,
+              body ?? target.improvement.body,
+              repo.lessonIds(target.improvement.id),
+            ),
+          );
+          if (result.isErr()) {
+            await failureMessage(runId, threadId, result.error.message);
+            return ok(undefined);
           }
-          return ok(checkedList);
-        },
-      );
-      if (outcome.isErr()) {
-        await failureMessage(runId, threadId, outcome.error.message);
-        return;
-      }
-      const checkedList = outcome.value;
-      const at = deps.now();
-      const changed = checkedList.filter(
-        ({ value }) => value.changes !== null && value.changes.size > 0,
-      );
-      const replyText = checkedList[0]!.value.reply;
-      if (changed.length === 0) {
+          committed.push({
+            target,
+            newHead: result.value,
+            changedPaths: new Set(value.changes!.keys()),
+            error: value.reply,
+          });
+        }
+        for (const entry of committed) {
+          const updated = await git.updateBranch(
+            entry.target.repositoryPath,
+            entry.target.branch,
+            entry.newHead,
+          );
+          if (updated.isErr()) {
+            await failureMessage(runId, threadId, updated.error.message);
+            return ok(undefined);
+          }
+        }
+        for (const entry of committed) {
+          const workspaceEntry = entryByImprovement.get(entry.target.improvement.id);
+          if (workspaceEntry) workspaceEntry.headCommit = entry.newHead;
+        }
+        if (sessionRecord !== null)
+          sessionRecord = {
+            ...sessionRecord,
+            headCommits: entries.map((entry) => ({
+              improvementId: entry.improvement.id,
+              headCommit: entry.headCommit,
+            })),
+          };
         repo.transaction(() => {
+          for (const entry of committed) {
+            const { target } = entry;
+            repo.update(target.improvement.id, {
+              headCommit: entry.newHead,
+              title: title ?? target.improvement.title,
+              body: body ?? target.improvement.body,
+              loosensVerification,
+              justification,
+              updatedAt: at,
+            });
+            for (const item of target.selected)
+              if (entry.changedPaths.has(item.path))
+                repo.updateItem(item.id, {
+                  state: "open",
+                  conflictResolved: true,
+                  error: entry.error,
+                  updatedAt: at,
+                });
+            recomputeImprovement(repo, target.improvement.id, at);
+          }
+          repo.updateRun(threadId, {
+            replyingSince: null,
+            ...(sessionRecord ? { session: sessionRecord } : {}),
+          });
           repo.addFailureMessage({
             id: id(),
             threadId,
             author: "ai",
             body: replyText,
-            changedDiff: false,
+            changedDiff: true,
             failed: false,
             createdAt: at,
           });
         });
-        replying.delete(threadId);
         for (const improvementId of improvementIds) deps.changed(improvementId);
-        return;
-      }
-      const title = checkedList.find(({ value }) => value.title !== null)?.value.title ?? null;
-      const body = checkedList.find(({ value }) => value.body !== null)?.value.body ?? null;
-      const loosensVerification = checkedList.some(({ value }) => value.loosensVerification);
-      const justification =
-        checkedList.find(({ value }) => value.justification !== null)?.value.justification ?? null;
-      const committed: {
-        target: FailureTarget;
-        newHead: string;
-        changedPaths: Set<string>;
-        error: string;
-      }[] = [];
-      for (const { target, value } of changed) {
-        const committedResult = await workspace.withWorkspace(
-          target.repositoryPath,
-          `failure-${target.improvement.id}-${id()}`,
-          target.headCommit,
-          async (ws) => {
-            const result = await git.commit(
-              ws,
-              new Map([...value.changes!].map(([path, change]) => [path, change.after])),
-              commitMessage(
-                title ?? target.improvement.title,
-                body ?? target.improvement.body,
-                repo.lessonIds(target.improvement.id),
-              ),
-            );
-            return result.mapErr((error) => error.message);
+        return ok(undefined);
+      };
+      const nested = async (index: number): Promise<Result<void, string>> => {
+        if (index >= entries.length) return runWork();
+        const entry = entries[index]!;
+        return workspace.withWorkspace(
+          entry.repositoryPath,
+          failureWorkspaceId(entry.improvement.id),
+          entry.headCommit,
+          async (workspacePath) => {
+            entry.workspacePath = workspacePath;
+            return nested(index + 1);
           },
+          entry.scope,
         );
-        if (committedResult.isErr()) {
-          await failureMessage(runId, threadId, committedResult.error);
-          return;
-        }
-        committed.push({
-          target,
-          newHead: committedResult.value,
-          changedPaths: new Set(value.changes!.keys()),
-          error: value.reply,
-        });
-      }
-      for (const entry of committed) {
-        const updated = await git.updateBranch(
-          entry.target.repositoryPath,
-          entry.target.branch,
-          entry.newHead,
-        );
-        if (updated.isErr()) {
-          await failureMessage(runId, threadId, updated.error.message);
-          return;
-        }
-      }
-      repo.transaction(() => {
-        for (const entry of committed) {
-          const { target } = entry;
-          repo.update(target.improvement.id, {
-            headCommit: entry.newHead,
-            title: title ?? target.improvement.title,
-            body: body ?? target.improvement.body,
-            loosensVerification,
-            justification,
-            updatedAt: at,
-          });
-          for (const item of target.selected)
-            if (entry.changedPaths.has(item.path))
-              repo.updateItem(item.id, {
-                state: "open",
-                conflictResolved: true,
-                error: entry.error,
-                updatedAt: at,
-              });
-          recomputeImprovement(repo, target.improvement.id, at);
-        }
-        repo.addFailureMessage({
-          id: id(),
-          threadId,
-          author: "ai",
-          body: replyText,
-          changedDiff: true,
-          failed: false,
-          createdAt: at,
-        });
-      });
-      replying.delete(threadId);
-      for (const improvementId of improvementIds) deps.changed(improvementId);
+      };
+      const result = await nested(0);
+      if (result.isErr()) await failureMessage(runId, threadId, result.error);
     } catch {
       await failureMessage(runId, threadId, "処理に失敗しました。");
     }
@@ -386,7 +534,8 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
       const run = repo.getRun(runId);
       if (!run) return err(improvementErrors.runNotFound);
       const threadId = run.threadId ?? run.id;
-      if (replying.has(threadId)) return err(improvementErrors.replying);
+      const threadRun = repo.getRun(threadId) ?? run;
+      if (threadRun.replyingSince !== null) return err(improvementErrors.replying);
       if (run.state !== "failed") return err(improvementErrors.runNotFailed);
       const at = deps.now();
       const message = {
@@ -400,16 +549,17 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
       };
       repo.transaction(() => {
         if (run.threadId === null) repo.updateRun(run.id, { threadId });
+        repo.updateRun(threadId, { replyingSince: at });
         repo.addFailureMessage(message);
       });
-      replying.add(threadId);
       for (const improvementId of runImprovementIds(runId)) deps.changed(improvementId);
       void queue.enqueue(() => reply(runId, threadId));
       const { threadId: _thread, ...view } = message;
       return ok({ message: view });
     },
     recover() {
-      replying.clear();
+      for (const run of repo.allRuns())
+        if (run.replyingSince !== null) repo.updateRun(run.id, { replyingSince: null });
     },
   };
 }

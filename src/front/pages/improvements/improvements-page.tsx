@@ -156,7 +156,8 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     failurePendingCount !== null &&
     (lastApply?.messages.length ?? 0) > failurePendingCount &&
     lastApply?.messages.at(-1)?.author === "ai";
-  const failureReplying = failurePendingCount !== null && !failureReplyArrived;
+  const failureReplying =
+    lastApply?.replying === true || (failurePendingCount !== null && !failureReplyArrived);
 
   const setDraft = (key: string, text: string) => {
     draftsRef.current = { ...draftsRef.current, [key]: text };

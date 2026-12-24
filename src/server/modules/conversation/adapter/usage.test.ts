@@ -523,7 +523,18 @@ it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会
       appCall("unknown", "improvement_new", 1),
       appCall("lesson", "lesson_consolidate", 4),
       appCall("diff", "harness_diff", 3),
-      ...["group", "files", "edits", "comment_reply", "criteria_update"].map((k) =>
+      ...[
+        "group",
+        "edits",
+        "comment_reply",
+        "failure_reply",
+        "reapply_edits",
+        "criteria_update",
+        "files",
+        "comment_files",
+        "failure_files",
+        "reapply_files",
+      ].map((k) =>
         appCall(`improvement-${k}`, k === "criteria_update" ? k : `improvement_${k}`, 2),
       ),
     ])
@@ -551,7 +562,7 @@ it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会
   expect(all.projects).toEqual([]);
   expect(all.agents[0].appCalls.purposes).toEqual([
     { purpose: "title", tokens5h: 35, tokens7d: 35 },
-    { purpose: "improvement", tokens5h: 10, tokens7d: 10 },
+    { purpose: "improvement", tokens5h: 20, tokens7d: 20 },
     { purpose: "task_category", tokens5h: 5, tokens7d: 5 },
     { purpose: "lesson_consolidate", tokens5h: 4, tokens7d: 4 },
     { purpose: "harness_diff", tokens5h: 3, tokens7d: 3 },

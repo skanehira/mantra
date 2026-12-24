@@ -129,7 +129,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `task_categories` | ランナー | タスクの分類を書く (`features/stats.md`「分類の振り分け」) |
 | `stats_tasks`、`stats_subagent_rounds`、`stats_conversations` | ランナー | 統計の集計の行と、会話ごとの集計の入力の指紋を書く (`features/stats.md`「統計の集計」) |
 | `subagent_usage` | ランナー | Claude Code の子の利用量を回ごとに記録する (本書「サブエージェントの記録」) |
-| `completion_usage` | ランナー | 単発の AI 呼び出しで使ったプロバイダー、モデルとトークン数を書き、古い行を消す (本書「アプリの AI 呼び出しの利用量の記録」) |
+| `completion_usage` | ランナー | 単発の AI 呼び出しと改善案の AI のセッションで使ったプロバイダー、モデルとトークン数を書き、古い行を消す (本書「アプリの AI 呼び出しの利用量の記録」) |
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
@@ -154,7 +154,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
-| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
+| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -1057,10 +1057,12 @@ type OpenParams = {
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string; // 追加の指示 (features/conversation.md「AI の実行の設定」)
   systemPromptSnapshot?: boolean; // false のとき、記録したシステムプロンプトを使わず要求ごとに作り直す (features/stock-thread.md「スレッドの AI への指示」)
+  readOnlyTools?: { roots: readonly string[] }; // 改善案の AI のセッションで、読み取りと検索のツールだけを渡す (features/improvements.md「改善案の AI のセッション」)。roots は読み取りを許すパス (ディレクトリかファイル。個人の指示では対象のパス)
+  effort?: string | null; // 実行の effort。Claude Code のクラウド接続でモデルの既定より高い effort を使うとき (features/agent.md「改善案の AI のセッション」)。Codex は呼び出し元から渡さず、アダプターが既定のモデルの supportedReasoningEfforts の最後の値を使う
   harness?: { path: string }; // 渡すハーネスのディレクトリ (features/harness.md「実行に渡すもの」)。ディレクトリが無ければ渡さない
   additionalDirectories?: string[];
   appTools: AppTool[];
-  context: { conversationId: string; projectId: string };
+  context: { conversationId: string; projectId: string }; // アプリのツールに渡す文脈。readOnlyTools を付けたセッションではアプリのツールを渡さないので使わず、改善案の id とプロジェクトの id を入れる (features/improvements.md「改善案の AI のセッション」)
   onQuestion(req: QuestionRequest): Promise<Record<string, string>>; // 回答がそろうまで保留する
   onPermission(req: PermissionRequest): Promise<{ behavior: "allow" } | { behavior: "deny"; message: string }>;
 };
@@ -1124,14 +1126,14 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 
 `models` は `features/agent.md`「モデルの一覧」に従う。`models("claude", "ollama-cloud")` のときだけ Ollama Cloud の候補を求める。`models("claude", "fireworks")` は外部に問い合わせず、固定の 1 件を返す。接続先を指定しない Claude Code の問い合わせでは、クラウドの一覧を取らない。ランナーはキーの有無から求めた利用可否を `apiProviders` に入れて返す。
 
-次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud と Fireworks を使う実行では、下の共通処理に接続先の設定を加える。設定は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出しのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
+次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud と Fireworks を使う実行では、下の共通処理に接続先の設定を加える。設定は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出し、改善案の AI のセッションのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
 
 | 操作 | SDK での作り |
 | --- | --- |
 | 会話の開始 | `query({ prompt: <非同期の入力の流れ>, options })` で開く。`options.sessionId` に UUID を渡す。`conversations.session_id` は `init` を受けるまで空にし、受け取った識別子を保存する。`init` より前に失敗した実行は、新しい会話として開き直す |
 | 再開 | `options.resume` に保存した `session_id`、`cwd` に `conversations.cwd` を渡す。許可の設定・アプリのツールは毎回同じものを渡す |
-| 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。`settingSources` は渡さない (端末と同じ設定を読む) |
-| 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。いまは渡す機能が無い。Port と登録の口は、ほかの機能が使えるように残す |
+| 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。会話の実行では `settingSources` は渡さない (端末と同じ設定を読む) |
+| 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。反映に失敗したときの会話で、2 つ目以降の改善案の作業場所を渡す (`features/improvements.md`「改善案の AI のセッション」)。Codex では、`thread/start` と `thread/resume` の `runtimeWorkspaceRoots` に `cwd` と合わせて渡す |
 | 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る |
 | 指示の送信 | `{ type: "user", message: { role: "user", content }, parent_tool_use_id: null, origin: { kind: "human" } }` を入力の流れへ足す。画像は base64 の `image` ブロックにする |
 | 停止 | `Query.interrupt()` を呼ぶ。続けて、動いているバックグラウンドのタスクごとに `stopTask(taskId)` を呼ぶ |
@@ -1152,8 +1154,8 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 「デフォルト」の利用量の問い合わせ | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。関数が無いとき、例外のとき、10 秒で返らないときは失敗にする。`rate_limits_available` を `available` に、`rate_limits.five_hour` / `seven_day` の `utilization` と `resets_at` (ISO 8601 を Unix ミリ秒に直す) を写す |
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。`settings.enabledPlugins` は会話の実行と同じものを渡す。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
-| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 1` と `title` を渡す。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud と Fireworks では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
-| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「コメントと AI の返信」「改善案を作る基準と、基準を直す案」「反映の手順」「ハーネスの差分の検査」) |
+| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 2` と `title` を渡す。システムプロンプトの末尾に「この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える」と足す (モデルがツールを呼ぼうとして断られても、次のターンで答えを返せるようにする)。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud と Fireworks では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
+| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「ハーネスの差分の検査」)。改善案の AI のセッションの期限は `features/improvements.md`「改善案の AI のセッション」に従う |
 
 ランナーは会話ごとに操作を順に処理し、同じ会話の実行を 2 つ開かない。最初の指示を送るときに `AgentSession` を開き、番が終わっても次の指示に使う。会話を手放すときや、作業場所、接続先、モデルが変わるときは実行を閉じる。古い実行の出力を読み終えてから、次の指示に合わせて新しい設定で同じ `session_id` を再開する。エージェント自体を替えたときの引き継ぎは `features/agent.md`「会話の設定」に従う。
 
@@ -1163,10 +1165,37 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 - 出力の記録: worktree の片付けが共有排他を持っていて取れなければ、100 ms ごとに記録し直す。待つあいだは、その会話の出力を先へ読まない
 - 出力の読み取りの失敗: `stopped` (`error`) を記録して実行を閉じる。この記録にも失敗したときは、ログに残して実行を閉じ、ランナーは動かし続ける。1 つの会話の記録の失敗で、ほかの会話の AI まで止めないためである。その会話は `working` のまま残り、ランナーの次の起動で `stopped` (`restarted`) になる (「ランナーの再起動」)
 
+#### 改善案の AI のセッション
+
+改善案の AI の呼び出しは、`OpenParams.readOnlyTools` を付けて `open` し、セッションを開いて行う。振る舞いの正本は `features/improvements.md`「改善案の AI のセッション」、エージェントごとの開き方は `features/agent.md`「改善案の AI のセッション」である。ここでは、Port とアダプターの間の契約だけを決める。
+
+- `readOnlyTools` を付けた `open` では、アダプターは読み取りと検索のツールだけを渡す。Claude Code は、ツールの実行前に、対象のパスが `roots` の外なら断る。Codex は読み取りの範囲を強制できないため、作業場所を `cwd` にし、読み取り専用のサンドボックスと指示で `roots` の外を読まないようにする。作業場所には、個人の指示では対象のパスだけをチェックアウトする。エージェントごとの具体的な開き方は `features/agent.md`「改善案の AI のセッション」に従う
+- アプリのツール、ハーネスのプラグイン、タイムラインは渡さない。`onQuestion` と `onPermission` は断る
+- セッションの ID は、Claude Code では新しいときにランナーが作った UUID を `sessionId` に渡し、Codex では `init` で届くスレッドの ID を使う。`init` で届いた ID と実際のモデルをセッションの記録に書く
+- ランナーは `init` を待ってから発言を送る。主の AI の発言は `parentToolUseId` が空の `message_start` から、次の同じ `message_start` か `turn_end` までとする。最後の主の AI の発言の `assistant_text` のテキストブロックを順につないだものを回答として使う。`turn_end` で応答の終わりを判定し、`assistant_error` と `rate_limit` は会話と同じ判定で失敗と利用枠切れを見分ける。`tool_use` と `tool_result` は使わない
+- 会話の記録 (`conversation_events`) には書かない。利用量は、1 回の応答 (1 つの `turn_end`。ツールの実行を含む) の利用量を `completion_usage` に 1 行で書く。同じセッションでやり直したときは、応答ごとに 1 行書く (「アプリの AI 呼び出しの利用量の記録」)
+- 再開は `resume: true` と保存した `sessionId` を渡して `open` する。`init` が届く前に失敗したか、`initialized()` が失敗したら、再開できなかったものとして扱い、呼び出し元が新しいセッションで 1 回だけやり直す。再開したときも `init` で届いた実際のモデルを呼び出し元に渡し、呼び出し元が保存したモデルと比べる
+
+#### 改善案の AI のセッションで読めるパスを確かめる
+
+ランナーは、Claude Code で `readOnlyTools` を付けて開いた実行に、`options.hooks.PreToolUse` のフックを 1 つ渡す。`permissionMode: "bypassPermissions"` では `canUseTool` が通常は呼ばれない (設定の ask ルールで呼ばれたときは `onPermission` が断る) ため、フックでパスを確かめる。Codex ではこのフックを使わず、断らない (`features/agent.md`「改善案の AI のセッション」)。
+
+| ツールの名前 | `tool_input` | フックが返すもの |
+| --- | --- | --- |
+| `Read` | `file_path` が文字列 | パスを解決した実際のパスが `roots` のどれかと同じか、その下なら何も返さない。そうでなければ `hookSpecificOutput` に `hookEventName: "PreToolUse"`、`permissionDecision: "deny"`、`permissionDecisionReason` (理由の文) を入れて返す |
+| `Grep`・`Glob` | `path` が文字列か省略、`pattern` が文字列 | `path` (省略時は `cwd`) を解決した実際のパスで同じく確かめる。あわせて `pattern` を確かめ、絶対パスで始まるか `..` を含むときは断る |
+| ほか | どれでも | 何も返さない |
+
+- 相対パスは `cwd` から解決し、シンボリックリンクを解決して実際のパスを求める (`realpath`)。解決できないパスは断る
+- `roots` の下かは、パスが `roots` のどれかと同じか、その下であることで確かめる。文字列の前方一致では確かめない (例: `/work/agents2` は `/work/agents` の下ではない)。`roots` には対象のパス (ディレクトリならそのディレクトリ、ファイルならそのファイル) を渡す
+- 理由の文は「読める範囲の外のファイルは読めません。」とする
+- 単体テストで、`roots` の下のパスは通り、外のパスと外を指すシンボリックリンクは断られること、前方一致の境界 (`/work/agents2`) と `pattern` に `..` や絶対パスを含むときに断られることを確かめる
+
 #### Claude Code の実行でタイムラインを渡す
 
 - 会話の新規起動・再開と候補の一覧取得で、実行と同じ `cwd` と設定元を `resolveSettings` に渡す。有効設定の `enabledPlugins` から `timeline@` に続くマーケットプレイス名を持つキーを集める
 - 起動時の `settings.enabledPlugins` に、見つけた各キーと標準の `timeline@claude-timeline` を `false` で渡す。端末の設定とプラグインのファイルは変更しない
+- 改善案の AI のセッションでは、`readOnlyTools` を付けた実行の `settingSources` (`["user"]` か `[]`) と `cwd` を `resolveSettings` に渡す。`["user"]` のときは、有効設定の `enabledPlugins` のキーをすべて集め、標準の `timeline@claude-timeline` と合わせて `false` で渡す。ユーザーのすべてのプラグインを止め、読み取りと検索のツール以外を持たせないためである。設定ファイルとプラグインのフックは `settings.disableAllHooks` を真にして止める (`options.hooks` で渡すパスのフックは動く)。`strictMcpConfig` を真にし、`mcpServers` を渡さず、起動後に `mcpServerStatus()` で MCP サーバーが無いことを確かめる。あれば指示を送る前に閉じて起動失敗を返す
 - 設定を解決できないときは実行を開かず、既存の起動失敗の経路で理由を返す
 - SDK の入力を空のまま開き、`mcpServerStatus()` を取る。タイムラインのプラグインの MCP サーバーが残っていれば、指示を送る前に閉じて起動失敗を返す
 - 出どころが `plugin` で名前が `timeline` のサーバー、または名前が `plugin:timeline:timeline` のサーバーを確認する。無効の項目は除く。コマンドの名前は、プラグインを使わずに付けられるため、起動失敗の判定に使わない
@@ -1288,7 +1317,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 | `shell` | 会話の `cwd` でコマンドを実際に実行し、`Bash` の `tool_use` と、標準出力と標準エラーをつないだ `tool_result` を流す。終了コードが 0 でなければ `is_error` を真にする |
 | `ask` | `onQuestion` を呼び、回答が返るまで次へ進まない。断られたら、断りの文を覚えて次の段へ進む。実物のアダプタが、断りを AI に返して番を続けるのと同じである |
 | `permission` | `onPermission` を呼び、答えが返るまで次へ進まない |
-| `hold` | 停止の操作が来るまで次へ進まない。止まると `turn_end` (`error_during_execution`) を流す |
+| `hold` | 停止の操作が来るまで次へ進まない。止まると `turn_end` (`error_during_execution`) を流す。セッションでは `releaseCompletion` でも解放される (下の箇条書き) |
 | `rate_limit` | `rate_limit` を流す。続けて `end` を書くと、その番が終わる |
 | `end` | `turn_end` を流す。値は `subtype` に入る。API の失敗を表すときは `terminal_reason: "api_error"` を添える |
 | `background` | 偽物の持つ集合にタスクを足し、`background_task` (`running: true`) と、集合の全体の `background_tasks` を流す。値はタスクの ID で、`{ "background": "t1", "ambient": true, "type": "monitor" }` のように `ambient` と `type` (`task_type`) を添えられる (無ければ偽と `local_bash`)。`tool_use_id` を書くと `background_task` にその値を入れ、`description` は集合の記述に使う。コマンドの出力は `output` に書くと `taskOutput` が返す。サブエージェントの `steps` の中の `background` の段は、そのサブエージェントのタスクを親 (`parentTaskId`) にする |
@@ -1330,6 +1359,9 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 - `completions` に `usage` (`input`、`output`、`cacheCreation`、`cacheRead`) と `model` があれば、`Completion` にその値を入れる。省略時はトークン数を 0、モデルを null にする
 - `completions` に `finishReason` (`stop` か `length`) があれば、`Completion.finishReason` に入れる。省略時は `stop` にする
 - `completions` に `hold: true` を付けると、その 1 回きりの呼び出しは、テストが偽物の `releaseCompletion` を呼ぶまで返らない。`releaseCompletion(match?)` は、同じ `match` の項目を使った止まっている呼び出しを 1 つ解放する。`match` を省くと、止まっている呼び出しをすべて解放する。並列に動く呼び出しの数を確かめるためである
+- セッション (`readOnlyTools` を付けて開いた実行) の `hold` の段は、停止の操作か実行を閉じるまで次へ進まない。テストが偽物の `releaseCompletion(match?)` を呼ぶと解放され、次の段へ進む。`releaseCompletion` は、1 回きりの呼び出しの `completions` の保留と、セッションの `hold` の段の保留の両方を解放する。`match` を省くと全部を、渡すと、その `match` の正規表現に当たる規則の `hold` の段の保留を解放する。1 回きりの呼び出しの `completions` では、項目の `match` の文字列と同じものを渡す。会話の `hold` の段は停止の操作だけが解放し、止まると `turn_end` (`error_during_execution`) を流す。セッションの `hold` の段は、返信の途中の状態を作るためにテストから解放でき、解放されたときは断らずに次の段へ進む (別の動きである)
+- 台本の最上位に `session_resume` を置ける。`"fail"` なら `resume: true` で開いた実行の `initialized()` が「セッションを再開できませんでした。」で失敗を返す。`{ "model": "<モデル名>" }` なら、`resume: true` で開いたときの `init` の `model` をその値にする (デフォルト接続でモデルが変わったときの代わり)。無ければ、再開しても同じ `init` の値を返す
+- セッションで読み取りと検索のツールを呼ぶ回は、`tool` の段の名前を `Read`・`Grep`・`Glob` にして流す。偽物はファイルを実際に読まず、段の `result` の値をそのまま返す
 - `subagent` の段で、発言の ID の列と、子の履歴を読むたびに返す応答の列を指定できる。履歴の偽物は `SubagentHistory` を実装する。空の履歴、一部だけの履歴、同じ ID を含む履歴、読み出しの失敗を順に返せるようにする。Codex の子では `end` の `tokens` にスレッドの最後の累計とモデルを指定する
 - `commands` は、一覧だけを取る呼び出しと、開いた実行の `commands()` の両方が返す一覧である。無ければ空の一覧を返す。名前は実物と同じく先頭の `/` を含めない
 - 時間を待つ段は持たない。作業中の状態は `hold` で作り、実時間を待たずにテストを進める
@@ -1476,7 +1508,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/server/modules/workspace/adapter/git-cli.ts` | 消した worktree を作り直すときに、リモートに同じ名前のブランチがあるかを読む `for-each-ref --count=1 refs/remotes/*/<名前>` (`features/worktree-terminal.md`「消した worktree を作り直す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/server/modules/workspace/adapter/rg.ts` | `check-ignore --no-index` | `src/server/modules/workspace/adapter/rg.test.ts` |
 | `src/server/modules/workspace/adapter/git-cli.ts` | 入力欄の `@` の候補のディレクトリの API が、作業ディレクトリの中で .gitignore で除く名前を判定する `check-ignore -z --stdin` | `src/server/modules/workspace/adapter/directory-routes.test.ts` |
-| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、作業場所のファイルを並べる `ls-files -z`、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
+| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、個人の指示の作業場所を対象のパスの下だけにする `sparse-checkout set --no-cone` (対象のパスごとのパターン。ディレクトリは `/agents/`、ファイルは `/single.md` の形。対象のパスに含まれない最上位のファイル (例: 対象が `agents/` のときの `README.md`) はチェックアウトされないことを確かめる)、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
 | `src/runner/modules/conversation/adapter/worktree-changes.ts` | 完了の知らせの受け付けで未コミットの変更を数える `--no-optional-locks status --porcelain=v1 -z --untracked-files=all` と、git が失敗したときに検査せずに完了を記録すること (`features/conversation-stage.md`「完了の知らせの受け付け」) | `src/runner/modules/pull-request/done-stage.integration.test.ts` |
 
 - この 6 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
@@ -1490,19 +1522,19 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 ### アプリの AI 呼び出しの利用量の記録
 
-アプリの AI 呼び出し (`complete`) が成功したら、ランナーは実行時の接続先と利用量を `completion_usage` に 1 行書く。呼び出しの後で設定が変わっても、実行時の情報で集計できるようにする (`features/project-settings.md`「利用量」)。
+アプリの AI 呼び出し (`complete`) と改善案の AI のセッションの応答 (`open` で開いたセッション) が成功したら、ランナーは実行時の接続先と利用量を `completion_usage` に 1 行書く。呼び出しの後で設定が変わっても、実行時の情報で集計できるようにする (`features/project-settings.md`「利用量」)。
 
-- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`MANTRA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。呼び出し元は記録の処理を持たない
+- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`MANTRA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。改善案の AI のセッションの利用量は、セッションを開いて応答を終えたときに、セッションの呼び出しの部品が書く。呼び出し元は記録の処理を持たない
 - 行の値は次のとおりである
   - `id`: ULID
-  - `agent` と `api_provider` は `CompleteParams.agent` と `CompleteParams.apiProvider`
-  - `model` は `Completion.model`。実際のモデル ID を取得できなければ null とする
-  - `purpose`: `CompleteParams.purpose` をそのまま入れる
-  - `conversation_id`: `CompleteParams.conversationId`。無ければ null
-  - `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`: `Completion.usage` の 4 つの値
+  - `agent` と `api_provider` は `CompleteParams.agent` と `CompleteParams.apiProvider`。セッションでは `OpenParams.agent` と `OpenParams.apiProvider`
+  - `model` は `Completion.model`。セッションでは、応答の `turn_end` の `model`。実際のモデル ID を取得できなければ null とする
+  - `purpose`: `CompleteParams.purpose` をそのまま入れる。セッションでは、呼び出しの用途 (`improvement_group` など) を入れる
+  - `conversation_id`: `CompleteParams.conversationId`。無ければ null。セッションでは null
+  - `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`: `Completion.usage` の 4 つの値。セッションでは、1 回の応答 (1 つの `turn_end`。ツールの実行を含む) の利用量。同じセッションでやり直したときは、応答ごとに 1 行書く
   - 既存の `cost_usd` 列は新規の行では null のままにする。保存済みの行の金額は読み出さない
-  - `created_at`: 呼び出しが返った時刻
-- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・当て直し・基準の見直し、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
+  - `created_at`: 呼び出しが返った時刻。セッションでは、応答を終えた時刻
+- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案の AI のセッション (組分け・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し)、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
 - 失敗した呼び出し (中断、期限切れ、エラー) は書かない。使ったトークン数が返らないためである
 - 書き込みに失敗しても、呼び出しの結果はそのまま呼び出し元に返し、失敗をログに残す
 - 行を書くときに、`created_at` が 30 日より古い行を消す。利用量の画面が読むのは直近 7 日だけである
@@ -1722,6 +1754,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 子の利用量の読み書きと、会話の記録と同時に行を作る処理 → subagent_usage, conversation_events | 共有、ドメイン、インフラ | `src/shared/db/schema.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 1 回きりの呼び出しで接続先と `selectedModel` を渡し、実際のモデルとトークン数と終了理由を返す。偽物は終了理由を台本で指定でき、呼び出しを保留できる | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/runner/modules/conversation/adapter/agent-router.ts` | 足す |
 | 偽物の 1 回きりの呼び出しの終了理由 (`finishReason`) と保留 (`hold`、`releaseCompletion`) | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
+| 改善案の AI のセッションの `open` (`readOnlyTools` と `roots`、`effort`、読み取り専用のツール、`init` の ID と実際のモデル、再開の失敗の見分け)。Claude Code は `allowDangerouslySkipPermissions: true` と、`roots` の外のパスを断る `PreToolUse` のフックを渡す。Codex は追加のディレクトリがあるときだけ `runtimeWorkspaceRoots` に `cwd` と追加のディレクトリを渡す | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 偽物のセッションの保留 (`hold`、`releaseCompletion`) と `resume` 失敗の台本 | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | アプリの AI 呼び出しの接続先と利用量の記録 (組み立てで選んだ `AgentPort` を包む) | ユースケース | `src/runner/modules/conversation/usecase/record-completion-usage.ts` | 足す |
 | `completion_usage` への書き込みと、30 日より古い行の削除 → completion_usage | インフラ (ランナー) | `src/runner/modules/conversation/adapter/sqlite-completion-usage.ts` | 足す |
 | 組み立てで選んだ `AgentPort` (実物か偽物) を記録の部品で包み、会話の題名にも包んだものを渡す。子の履歴を読む処理と時計を渡す | ランナーの入口 | `src/runner/app.ts` | 足す |
@@ -1742,7 +1776,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 9. **自動で進むこと**: 番の終わりに届く前の指示を届ける。利用枠切れは戻る時刻の 1 分後か 15 分ごとに再開する。ランナーは 60 秒ごとと起動時に PR を読み直す (`features/conversation-stage.md`「PR の確認」)。画面のサーバーはランナーへ 1 秒ごとにつなぎ直す。画面は `/ws` へ 0.5〜8 秒の間隔でつなぎ直す。開発者が書いた文を自動で送ることはしない
 10. **端末と画面をまたぐこと**: 同じ会話を購読するすべてのタブとすべての端末に、同じ記録を配信する。「いま見ているもの」は、ページが見えているタブがいずれかの分割ウィンドウか右のウィンドウに出している対象だけから決める
 11. **並びと数え方**: 記録は SDK から届いた順に保存し、`seq` は会話ごとに 1 から振る。質問と許可の確認は、受け付けた時点で保存するので、同じ番の直前の発言より先に並ぶことがある。`created_at` と `last_activity_at` はランナーの時計で付ける。1 通にまとめる届く前の指示は `position` の順に並べる。バックグラウンドのタスクは、親の無いタスクだけを 1 つずつ数え、サブエージェントの中で起動したタスクは数えない。15 分の待ちは、そのタスクの最後の活動の時刻から数える。30 分の待ちは、タスクごとに、番が動いていない状態になった時刻とそのタスクの最後の活動の時刻の遅いほうから数える。60 秒の待ちは、番が動いていない状態になった時刻から数える。それより後に、生きているタスクが無くなったときと、タスクが集合から外れて終わったタスクに加わったときは、その時刻から数え直す。待っている内訳のタスクは起動の時刻の順に並べる
-12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、改善案、ハーネスの差分の検査に同じ `complete` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
+12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、ハーネスの差分の検査に同じ `complete` の契約を使う。改善案の AI のセッションは `open` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
 
 ## テスト方針
 

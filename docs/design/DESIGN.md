@@ -19,7 +19,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 - PC の一覧のカラムと左のツリーのプロジェクトの並びを、マウスでドラッグして並び替え、全タブ・全端末で共有する (UC-001、`features/ordering.md`)
 - 会話の AI が知らせた工程と、会話が作った GitHub の PR の状態、開発者がコマンドで設定したステータスから、会話の工程を決めてボードのカラムに出す。ペンディングのカラムには中断した会話を置ける (UC-011、`features/conversation-stage.md`)
 - worktree、ターミナル、プロジェクトの設定、アプリの導入と保守 (UC-013〜UC-015)
-- 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する (UC-017、`features/lessons.md`、`features/improvements.md`)
+- 閉じた会話から開発者の指摘と AI のつまずきを教訓として拾い、ハーネス・個人の指示・プロジェクトを直す改善案を作って、開発者が OK したものを反映する。改善案の AI は読み取りと検索のツールでリポジトリのファイルを調べる (UC-017、`features/lessons.md`、`features/improvements.md`)
 - 過去の会話の計画を集計し、どの手順に何で時間がかかり、どれだけトークンを使ったかを PC の統計の画面で見せる (UC-018、`features/stats.md`)
 - スマホの画面で、自分待ちの会話を見つけ、返事・停止・会話の開始をする (UC-016、`features/phone.md`)。全体とプロジェクトの設定・利用量・作業の統計・ターミナル・worktree・サブエージェントの表示は PC だけで行う (BR-080)
 
@@ -222,7 +222,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `stats_subagent_rounds` | `conversation_id`、`start_seq`、`subagent_type`、`description`、`started_at`、`ended_at`、`duration_ms`、`tokens`、`think`、`tool`、`calls`、`no_record` | ランナーが集計したサブエージェントの回 1 回ごとの行。種類ごとの統計の元になる。`no_record` は中の記録が無い回で、その回は回数だけを数える (`features/stats.md`「統計の集計」) |
 | `stats_conversations` | `conversation_id`、`last_seq`、`agent`、`timeline_entries`、`classified_at`、`usage_rows`、`usage_finalized` | 会話ごとの最後の集計の入力の指紋。指紋が変わった会話だけを集計し直す (`features/stats.md`「統計の集計」) |
 | `subagent_usage` | `conversation_id`、`start_seq`、`end_seq`、`api_provider`、`usage_by_model`、`session_id`、`cwd`、`message_ids` | Claude Code の子が 1 回の実行で使ったトークン数。終了後に SDK の履歴から確定する (`features/runtime.md`「サブエージェントの記録」) |
-| `completion_usage` | `id`、`agent`、`api_provider`、`model`、`purpose`、`conversation_id`、`input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cost_usd`、`created_at` | アプリが会話の外で 1 回きりで呼んだ AI の利用量。1 回の呼び出しで 1 行を書く。`purpose` は呼び出しの用途、`conversation_id` は 1 つの会話についての呼び出しだけが持つ。`cost_usd` は過去の記録にのみ値がある (`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」) |
+| `completion_usage` | `id`、`agent`、`api_provider`、`model`、`purpose`、`conversation_id`、`input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`cost_usd`、`created_at` | アプリが会話の外で呼んだ AI の利用量。1 回きりの呼び出しと改善案の AI のセッションの応答で 1 行を書く。`purpose` は呼び出しの用途、`conversation_id` は 1 つの会話についての呼び出しだけが持つ。`cost_usd` は過去の記録にのみ値がある (`features/runtime.md`「アプリの AI 呼び出しの利用量の記録」) |
 | `timeline_summaries` | `conversation_id`、`completed`、`task`、`started_at`、`blocked_trees` | 会話の計画の要約。一覧の実装のカラムのカードに出す、木の進み具合 (木ごとの割合を末端の数で重み付けした値)・進行中か停止のタスクの題名・既定の木を足した時刻・停止のタスクを含む木の数を持つ。木の無い会話には行を作らない (`features/work-monitor.md`「計画の持ち方」) |
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`origin`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`origin` は空か `child_merged` か `command_stopped` で、空なら配達のときの origin は `queued` になる (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」)。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
@@ -240,10 +240,10 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
 | `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は変更の単位から求める `open` / `applying` / `applied` / `rejected` (`features/improvements.md`「改善案の持ち方と状態」) |
-| `improvement_items` | `id`、`improvement_id`、`path`、`state`、`reject_reason`、`replying_since`、`conflict_resolved`、`error`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`state` は `open` / `adopted` / `rejected` / `applying` / `applied`。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印 (`features/improvements.md`「改善案の持ち方と状態」) |
+| `improvement_items` | `id`、`improvement_id`、`path`、`state`、`reject_reason`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`state` は `open` / `adopted` / `rejected` / `applying` / `applied`。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_lessons` | `improvement_id`、`lesson_id` | 改善案と教訓の対応。1 件の教訓が複数の改善案に結びつくことがある (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_comments` | `id`、`item_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
-| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した変更の単位、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド (`features/improvements.md`「反映の手順」) |
+| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した変更の単位、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空 (`features/improvements.md`「反映の手順」) |
 | `improvement_failure_messages` | `id`、`thread_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 反映に失敗したときの AI との会話。`thread_id` は最初の失敗の反映の回の識別子。やり直しても同じスレッドに積む (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
@@ -387,11 +387,11 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 
 この移行は、改善案を教訓をまとめた変更セットとコメントのやりとりに合わせる。`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
 
-1. 表 `improvement_lessons` (`improvement_id`・`lesson_id` の組を主キー、`lesson_id` の索引)、`improvement_items` (`id` を主キー、`improvement_id` の索引)、`improvement_comments` (`id` を主キー、`item_id` の索引)、`improvement_apply_runs`、`improvement_failure_messages` (`id` を主キー、`thread_id` の索引) を足す
+1. 表 `improvement_lessons` (`improvement_id`・`lesson_id` の組を主キー、`lesson_id` の索引)、`improvement_items` (`id` を主キー、`improvement_id` の索引)、`improvement_comments` (`id` を主キー、`item_id` の索引)、`improvement_apply_runs` (`session` (JSON、既定 null) と `replying_since` (整数、既定 null) の列を持つ)、`improvement_failure_messages` (`id` を主キー、`thread_id` の索引) を足す
 2. `improvements` に `source` (既定 `lessons`) と `judgments` (JSON、既定 null) の列を足す
 3. `improvements` で、`rejected_by` が `ai` の行と、`state` が `superseded` の行を消す
 4. 残った `improvements` の行のうち、`lesson_id` の値が空でない行の組を `improvement_lessons` に写す
-5. `improvements` から `lesson_id`・`kind`・`stage`・`checked`・`revision_note`・`replaced_by`・`regenerating_since`・`reject_category`・`rejected_by`・`strength`・`reject_reason`・`error` の列を消す
+5. `improvements` から `lesson_id`・`kind`・`stage`・`checked`・`revision_note`・`replaced_by`・`regenerating_since`・`reject_category`・`rejected_by`・`strength`・`reject_reason`・`error`・`replying_since` の列を消す
 6. `improvement_lessons`・`improvement_items`・`improvement_comments` に、対応する改善案か変更の単位を消すときに一緒に消す外部キーを付ける
 7. 保存済みの改善案の変更の単位は、起動時の後始末で既定ブランチとの差分のファイルから作る
 
@@ -422,9 +422,9 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
 | 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
 | 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`、`target` が `app`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新 (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
-| コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新 (`features/improvements.md`「コメントと AI の返信」) |
+| コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved`・`session` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新 (`features/improvements.md`「コメントと AI の返信」) |
 | 変更の単位を採用・却下する | `improvement_items` の `state`・`reject_reason`・`conflict_resolved` の更新と、改善案に残る変更が無くなったときの `improvements.state` と教訓の `dismissed_at` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
-| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映 (`features/improvements.md`「反映に失敗したときの AI との会話」) |
+| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新 (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `state`・`error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの直す先では push の前に、アプリでは merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
 | 変更の単位を却下する | `improvement_items` の `state`・`reject_reason` の更新と、改善案に残る変更が無くなったときの `improvements.state` と `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新 (`features/improvements.md`「改善案の持ち方と状態」) |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
@@ -802,7 +802,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Agent SDK は、`init` (`system` の `init`) を実行の始めだけでなく番ごとに流す。`init` から決める番の値 (モデルと fast mode) は番ごとに決め直し、`init` を受けずに終わった番へ前の番の値を持ち越さない (FEASIBILITY.md「PoC 結果 > agent-sdk-conversation」)
 - Claude Agent SDK 0.3.332 は、MCP の `tools/call` で `arguments` を省くと、空のオブジェクトを受け付けるツールでも入力エラーを返す。履歴ツールでは SDK が検査する前に、省略時だけ `{}` を補って引数を検査する。入力に誤りがあれば、最初の誤りの直し方だけを日本語で返す。
 - Agent SDK のアプリのツールに入力の形 (zod の shape) を渡すと、最上位に余分なキーを付けた呼び出しを断らず、そのキーを除いてハンドラに渡す。会話の記録には除く前の入力が残るので、記録を読み直す処理とツールの判定が食い違う。アプリのツールは、最上位も余分なキーを断る形 (`z.strictObject`) で登録する (Agent SDK 0.3.332。`features/recap.md`「エッジケースの決定」2)
-- Claude Code の会話の記録は、既定で 30 日後に消える。会話の実行には SDK の `settings: { cleanupPeriodDays: 36500 }` を渡し、保存期間を 36,500 日にする。ユーザーの設定ファイルは書き換えない。`0` は無効なので使わない (PoC `session-retention`)
+- Claude Code の会話の記録は、既定で 30 日後に消える。会話の実行と改善案の AI のセッションには SDK の `settings: { cleanupPeriodDays: 36500 }` を渡し、保存期間を 36,500 日にする。ユーザーの設定ファイルは書き換えない。`0` は無効なので使わない (PoC `session-retention`)
 - 作業中の会話から分岐すると、実行途中のツールの呼び出しが「中断され結果不明」として分岐した側に写る (PoC `agent-sdk-thread`)
 - 利用枠切れは、利用枠の状態を知らせるイベントの「上限に達した」で判定する。Codex では、番の失敗の種類 (`usageLimitExceeded`) から同じイベントを作って判定する (`features/agent.md`「利用枠」)。発言に付くエラーの種類だけでは判定しない (クレジット不足にも同じ種類が付く)。超過分の利用が許可されているときは利用枠切れと扱わない。クレジットの購入が要る場合は、時刻を待っても戻らないので自動では再開しない。戻る時刻は秒単位で、省略されることがある。無いときは 15 分ごとに再開を試みる (PoC `usage-limit-detect`)
 - 上限に達したときのイベントの実物は、まだ観測していない。実装の初期にログへ残し、上の判定を実物で確かめる
@@ -888,6 +888,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 画面のサーバーは `@xterm/headless` と `@xterm/addon-serialize` を Node.js の CommonJS ローダーで読む。端末の出力は非同期に反映される。端末の状態を書き出す前に、それまでの出力が反映されるのを待つ
 - Tailscale のローカル API のポートとトークンは、Tailscale の再起動で変わる。起動時に固定せず、認証か接続に失敗したら読み直す (PoC `tailscale-identity`)
 - 1 回きりの呼び出し (`features/runtime.md`「Agent SDK を包む Port」) には、題名を必ず渡す。渡さないと、題名を作る別の呼び出しが毎回走る (PoC `summary-ai-cost`)
+- Codex の読み取り専用のサンドボックス (`sandbox: "read-only"`) は書き込みを断るが、読み取りの範囲を作業場所に限る指定は無い。改善案の AI のセッションで個人の指示を直すときは、対象のパスの下だけをチェックアウトした作業場所を渡し、指示でも渡した作業場所 (作業ディレクトリと追加のディレクトリ) の中だけを読むよう伝える (`features/agent.md`「改善案の AI のセッション」)
 - Claude Agent SDK 0.3.332 は、子プロセスの標準出力で JSON として読めない行を読み飛ばす。最後の発言が欠けたまま正常終了の通知が届くことがある。1 回きりの呼び出しではランナーも標準出力を 1 行ずつ読み、JSON として読めない行があればその呼び出しを失敗とする
 - Agent SDK では、1 つの発言が同じ `message.id` を持つ複数の `assistant` メッセージに分かれて届くことがある。1 回きりの呼び出しでは、最後の発言の `text` ブロックだけを受け取った順につなぐ (Agent SDK 0.3.332 の `SDKAssistantMessage`)
 - Agent SDK の `result` は、`subtype` が `success` の場合もエラーを伝える。1 回きりの生成では、`result` を受け取り、`subtype` が `success` で `is_error` が偽と確認できたときだけ発言を使う。[Agent SDK の型定義](https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage)

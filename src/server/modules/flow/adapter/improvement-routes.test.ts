@@ -228,6 +228,7 @@ it("既定の一覧は、状態が open と applying の改善案を新しい順
         createdAt: 22,
       },
     ],
+    replying: false,
     createdAt: 20,
     finishedAt: 21,
   });
@@ -490,4 +491,37 @@ it("ランナーの 409 と 404 は、そのまま画面に返す", async () => 
     status: 409,
     body: { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
   });
+});
+
+it("失敗を AI と直す会話のスレッドが返信中なら、最新の反映の回の lastApply.replying を真にする", async () => {
+  seed();
+  database.db
+    .insert(improvementApplyRuns)
+    .values([
+      {
+        id: "r1",
+        threadId: "r1",
+        state: "failed",
+        itemIds: [],
+        failures: [],
+        appliedCount: 0,
+        replyingSince: 23,
+        createdAt: 20,
+        finishedAt: 21,
+      },
+      {
+        id: "r2",
+        threadId: "r1",
+        state: "failed",
+        itemIds: [],
+        failures: [],
+        appliedCount: 0,
+        replyingSince: null,
+        createdAt: 30,
+        finishedAt: 31,
+      },
+    ])
+    .run();
+  const response = await request("/improvements");
+  expect(response.body.lastApply).toMatchObject({ id: "r2", replying: true });
 });

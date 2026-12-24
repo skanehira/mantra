@@ -24,6 +24,7 @@ export function improvementWork(
     state: string;
     items: readonly { state: string; replying: boolean }[];
   }[],
+  lastApplyReplying = false,
 ): ImprovementWork | null {
   if (state?.running) return roundWork(state.progress);
   if (
@@ -34,7 +35,10 @@ export function improvementWork(
     )
   )
     return { text: "反映しています", count: null, percent: null };
-  if (improvements.some((improvement) => improvement.items.some((item) => item.replying)))
+  if (
+    lastApplyReplying ||
+    improvements.some((improvement) => improvement.items.some((item) => item.replying))
+  )
     return { text: "コメントに返信しています", count: null, percent: null };
   return null;
 }

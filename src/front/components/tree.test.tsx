@@ -1134,6 +1134,22 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
     });
     frames.push(tree.shown());
     await tree.receive("improvements", {
+      data: {
+        improvements: [improvement("b", "open")],
+        lastApply: {
+          id: "r1",
+          state: "failed",
+          appliedCount: 0,
+          failures: [],
+          messages: [],
+          replying: true,
+          createdAt: 1,
+          finishedAt: 2,
+        },
+      },
+    });
+    frames.push(tree.shown());
+    await tree.receive("improvements", {
       data: { improvements: [improvement("b", "open")], lastApply: null },
     });
     frames.push(tree.shown());
@@ -1151,6 +1167,11 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       {
         name: "改善案、反映しています、レビューを待つ改善案 1 件",
         text: "·改善案1反映しています",
+        bar: null,
+      },
+      {
+        name: "改善案、コメントに返信しています、レビューを待つ改善案 1 件",
+        text: "·改善案1コメントに返信しています",
         bar: null,
       },
       {

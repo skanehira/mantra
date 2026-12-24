@@ -371,7 +371,7 @@ function FailureSheet({
     pendingCount !== null &&
     messages.length > pendingCount &&
     messages[messages.length - 1]?.author === "ai";
-  const replying = sending || (pendingCount !== null && !replied);
+  const replying = lastApply.replying || sending || (pendingCount !== null && !replied);
   useEffect(() => {
     inputRef.current?.focus();
     return () => {
@@ -405,7 +405,7 @@ function FailureSheet({
       closeLabel="やめる"
       describedBy="送信中は閉じられません"
       onClose={() => {
-        if (!replying) onClose();
+        if (!sending) onClose();
       }}
     >
       <div className="px-4 pt-3">

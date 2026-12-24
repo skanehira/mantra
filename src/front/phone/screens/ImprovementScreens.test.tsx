@@ -326,6 +326,7 @@ it("前回の反映に失敗しているときは、失敗の一覧と「AI と�
       ],
       messages: [],
       createdAt: 1,
+      replying: false,
       finishedAt: 2,
     },
   });
@@ -521,6 +522,7 @@ it("失敗を AI と直すシートは、送信中に閉じられず、送れな
       ],
       messages: [],
       createdAt: 1,
+      replying: false,
       finishedAt: 2,
     },
     api: {
@@ -564,6 +566,44 @@ it("失敗を AI と直すシートは、送信中に閉じられず、送れな
     }),
   );
   expect(screen.queryByRole("dialog", { name: "失敗を AI と直す" })).toBeNull();
+});
+
+it("失敗を AI と直すシートは、サーバーが返信中なら入力欄と送るボタンを出さず、AI が返信していることを出す", async () => {
+  await mount({
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [
+        {
+          repository: "owner/harness",
+          path: "a.md",
+          range: { start: 1, end: 2 },
+          itemId: "a-i",
+          reason: "push を拒まれました",
+        },
+      ],
+      messages: [
+        {
+          id: "m1",
+          author: "developer",
+          body: "直してください",
+          changedDiff: false,
+          failed: false,
+          createdAt: 1,
+        },
+      ],
+      createdAt: 1,
+      replying: true,
+      finishedAt: 2,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "AI と直す" }));
+  const sheet = screen.getByRole("dialog", { name: "失敗を AI と直す" });
+  expect(within(sheet).getByRole("status").textContent).toBe("◌AI が返信しています…");
+  expect(within(sheet).queryByRole("textbox", { name: "失敗を AI と直す" })).toBeNull();
+  expect(within(sheet).queryByRole("button", { name: "送る" })).toBeNull();
+  expect(within(sheet).getByText("直してください")).toBeTruthy();
 });
 
 it("反映していない差分が 0 件なら、空の案内を出す", async () => {

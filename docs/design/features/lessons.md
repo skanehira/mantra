@@ -115,7 +115,7 @@
 - 回を始めたときと終えたときに、`settings` のキー `improvement_state` (形は `features/improvements.md`「改善の設定」) に、始まりと終わりの時刻、回の種類 (`lastKind`)、動いているか (`running`)、最後の失敗の理由を書く。毎日の回と手動の回は `lastFullStartedAt` も書く。書いたら、ランナーの知らせ `improvement_state` を出す (`features/runtime.md`「ランナーからの知らせ」)
 - 改善を止めている回は、`improvement_state` を書かない
 - 回は、手順 2〜4 を始めるたびと 1 件を終えるたびに、`improvement_state` の `progress` にいまの手順と件数を書く。数えるものと書く間隔は `features/improvements.md`「改善の設定」に従う
-- まとめる AI の 1 回きりの呼び出しの期限は 10 分とする。期限を過ぎた呼び出しは失敗として扱う。改善案を作る AI の期限は `features/improvements.md`「改善案を作る」に従う
+- まとめる AI の 1 回きりの呼び出しの期限は 10 分とする。期限を過ぎた呼び出しは失敗として扱う。改善案の AI のセッションの期限は `features/improvements.md`「改善案の AI のセッション」に従う
 - まとめる AI が 1 つの組で失敗したら、その組の候補をそのまま残して次の組へ進み、手順 4 も続ける。残した候補は次の回でまとめる
 - 利用枠が切れて失敗したら、その回の残りの AI の呼び出しをすべて飛ばす。次の回で続きから行う
 

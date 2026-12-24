@@ -1,7 +1,7 @@
 import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { flowFixture } from "../../../test/fixture/flow-fixture";
 import {
   conversationEvents,
@@ -17,6 +17,12 @@ import {
 } from "../../../shared/db/schema";
 import type { CompleteParams } from "../conversation/domain/agent-port";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
+import {
+  installSessionMock,
+  type SessionMock,
+  type SessionMockInput,
+  type SessionMockReply,
+} from "../../../test/session-mock";
 import { createHarnessSource } from "../settings/adapter/harness-source";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -140,6 +146,23 @@ const proposal = {
   justification: null,
   edits: [{ path: "docs/rule.md", op: "create", content: "索引を確かめる\n" }],
 };
+
+function lessonDefaultReply(input: SessionMockInput): SessionMockReply {
+  if (input.purpose === "improvement_group") {
+    const ids = [
+      ...new Set([...input.prompt.matchAll(/"id":"([^"]+)"/g)].map((match) => match[1]!)),
+    ];
+    return ok(completion(JSON.stringify(ids.map((id) => ({ op: "create", lessons: [id] })))));
+  }
+  if (input.purpose === "improvement_edits") return ok(completion(JSON.stringify(proposal)));
+  if (input.purpose === "criteria_update") return ok(completion(JSON.stringify({ change: false })));
+  return err({ kind: "execution", message: "台本にない呼び出しです。" });
+}
+
+let sessions: SessionMock;
+beforeEach(() => {
+  sessions = installSessionMock(f.agent, lessonDefaultReply);
+});
 
 async function close(id: string) {
   const base = "/conversations/" + id + "/release/";
@@ -440,15 +463,16 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
   setting("default_agent", "codex");
   f.git.init(f.home);
   const original = f.agent.complete.bind(f.agent);
-  const calls: CompleteParams[] = [];
+  const calls: [string, string][] = [];
   f.agent.complete = async (p) => {
-    calls.push(p);
+    calls.push([p.purpose, p.agent]);
     if (p.purpose === "lesson_extract") return original(p);
-    if (p.purpose === "improvement_group") return reply(groupFromPrompt(p));
-    if (p.purpose === "improvement_files") return reply([]);
-    if (p.purpose === "improvement_edits") return reply(proposal);
     return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
   };
+  sessions.wrap((params, previous) => {
+    calls.push([params.purpose, params.agent]);
+    return previous(params);
+  });
   seed("one", {}, "記録依頼");
   await close("one");
   await f.advanceTo(1100000);
@@ -459,12 +483,11 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
   await f.advanceTo(1300000);
   await f.runner.lessons.idle();
   const [first] = candidates();
-  expect(calls.map((p) => [p.purpose, p.agent])).toEqual([
+  expect(calls).toEqual([
     ["lesson_extract", "codex"],
     ["lesson_extract", "codex"],
     ["lesson_consolidate", "codex"],
     ["improvement_group", "codex"],
-    ["improvement_files", "codex"],
     ["improvement_edits", "codex"],
   ]);
   expect(f.db.select().from(lessons).all()).toEqual([
@@ -498,10 +521,11 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
 
 it("（US-089）回が手順を進めると、回の状態の進み具合がその手順の全件数と終えた件数で書き替わり、回を終えると消える", async () => {
   await f.restart({ lessonGroupSize: groupSize });
+  sessions = installSessionMock(f.agent, lessonDefaultReply);
   f.git.init(f.home);
   const scope = { ...candidate, kind: "scope", flagged: true } as const;
   let proposalIndex = 0;
-  const answers: Record<string, (p: CompleteParams) => unknown> = {
+  const answers: Record<string, (p: { prompt: string }) => unknown> = {
     lesson_extract: (p) =>
       p.prompt.includes("会話の本文\n1 user_message c")
         ? []
@@ -515,7 +539,6 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
       ];
     },
     improvement_group: (p) => groupFromPrompt(p),
-    improvement_files: () => [],
     improvement_edits: () => ({
       ...proposal,
       edits: [
@@ -534,6 +557,18 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
       else
         calls.push({ purpose: p.purpose, release: () => resolve(reply(answers[p.purpose]!(p))) });
     });
+  sessions.wrap(
+    (params, previous) =>
+      new Promise<SessionMockReply>((resolve) => {
+        if (params.purpose !== "improvement_group" && params.purpose !== "improvement_edits")
+          void Promise.resolve(previous(params)).then(resolve);
+        else
+          calls.push({
+            purpose: params.purpose,
+            release: () => resolve(reply(answers[params.purpose]!(params))),
+          });
+      }),
+  );
   const reach = async (count: number, purpose?: string) => {
     await vi.waitFor(
       () => {
@@ -582,21 +617,17 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   calls[5]!.release();
   await reach(8);
   expect([calls[6]!.purpose, calls[7]!.purpose]).toEqual([
-    "improvement_files",
-    "improvement_files",
+    "improvement_edits",
+    "improvement_edits",
   ]);
   calls[6]!.release();
-  await reach(9, "improvement_edits");
-  calls[7]!.release();
-  await reach(10, "improvement_edits");
-  calls[8]!.release();
   await vi.waitFor(
     () => expect(f.db.select().from(improvements).all().length).toBeGreaterThanOrEqual(1),
     { interval: 1 },
   );
   await f.advanceTo(1015000);
   expect(progress()).toEqual([true, { step: "propose", done: 1, total: 2 }]);
-  calls[9]!.release();
+  calls[7]!.release();
   await f.runner.lessons.idle();
   expect(progress()).toEqual([false, null]);
   await f.advanceTo(1020000);
@@ -1176,9 +1207,11 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
   seed("a", { closedAt: 1 });
   seed("b", { closedAt: 2 });
   let limited = false;
+  const purposes: string[] = [];
   const complete = vi
     .spyOn(f.runner.runtime.options.agent, "complete")
     .mockImplementation(async (p) => {
+      purposes.push(p.purpose);
       if (p.purpose === "lesson_extract") {
         if (p.prompt.includes("1 user_message b") && !limited) {
           limited = true;
@@ -1188,22 +1221,22 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
       }
       if (p.purpose === "lesson_consolidate")
         return reply([{ op: "create", ...fields, candidates: [candidates()[0]!.id] }]);
-      if (p.purpose === "improvement_group") return reply(groupFromPrompt(p));
-      if (p.purpose === "improvement_files") return reply([]);
-      if (p.purpose === "improvement_edits") return reply(proposal);
       return reply([]);
     });
+  sessions.wrap((params, previous) => {
+    purposes.push(params.purpose);
+    return previous(params);
+  });
   f.runner.lessons.start();
   await f.runner.lessons.idle();
   expect(scanned().map((row) => row.conversationId)).toEqual(["a"]);
   await f.advanceTo(1300000);
   await f.runner.lessons.idle();
-  expect(complete.mock.calls.map(([p]) => p.purpose)).toEqual([
+  expect(purposes).toEqual([
     "lesson_extract",
     "lesson_extract",
     "lesson_consolidate",
     "improvement_group",
-    "improvement_files",
     "improvement_edits",
   ]);
   expect(scanned().map((row) => row.conversationId)).toEqual(["a"]);
@@ -1974,9 +2007,6 @@ it("（US-089）急ぎの回は、読んでいない会話の抽出が終わる�
     }
     if (params.purpose === "lesson_consolidate")
       return reply([{ op: "create", ...fields, candidates: candidates().map((item) => item.id) }]);
-    if (params.purpose === "improvement_group") return reply(groupFromPrompt(params));
-    if (params.purpose === "improvement_files") return reply([]);
-    if (params.purpose === "improvement_edits") return reply(proposal);
     return original(params);
   };
   f.runner.lessons.conversationClosed("slow");

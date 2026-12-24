@@ -12,7 +12,6 @@ import {
   type EvidenceCandidate,
   type Scan,
 } from "../domain/lessons";
-import { improvementSystem } from "../domain/improvements";
 
 export type LessonDependencies = {
   repo: LessonRepository;
@@ -38,66 +37,6 @@ const calls = {
     minutes: 10,
     system: lessonSystem,
   },
-  improvement_group: {
-    title: "改善案のために教訓を組分けする",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_files: {
-    title: "改善案のために読むファイルを選ぶ",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_edits: {
-    title: "改善案の差分を作る",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_comment_files: {
-    title: "コメントへの返信のために読むファイルを選ぶ",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_comment_reply: {
-    title: "コメントに返信する",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_failure_files: {
-    title: "反映の失敗を直すために読むファイルを選ぶ",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_failure_reply: {
-    title: "反映の失敗を AI と直す",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_reapply_files: {
-    title: "当て直しのために読むファイルを選ぶ",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  improvement_reapply_edits: {
-    title: "最新の内容に変更を当て直す",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
-  criteria_update: {
-    title: "改善案を作る基準を見直す",
-    model: "large",
-    minutes: 10,
-    system: improvementSystem,
-  },
 } as const;
 
 export async function askLessons<T>(
@@ -110,15 +49,9 @@ export async function askLessons<T>(
   const { repo, clock, agent, shutdown } = deps;
   const { title, model, minutes, system } = calls[purpose];
   const lesson = purpose.startsWith("lesson_");
-  const requiresEnabled =
-    lesson ||
-    purpose === "improvement_group" ||
-    purpose === "improvement_files" ||
-    purpose === "improvement_edits" ||
-    purpose === "criteria_update";
   let correction = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (shutdown.aborted || (requiresEnabled && !repo.enabled()))
+    if (shutdown.aborted || !repo.enabled())
       return err({ message: `${lesson ? "教訓" : "改善案"}の処理を停止しました。` });
     if (deps.round?.limit) return err(deps.round.limit);
     const deadline = new AbortController();

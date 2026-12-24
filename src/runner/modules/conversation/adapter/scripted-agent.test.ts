@@ -1061,6 +1061,82 @@ describe("ステータスラインの値の台本", () => {
   });
 });
 
+it("readOnlyTools を付けたセッションは読み取りのツールの結果を返し、hold の段は releaseCompletion で解放される", async () => {
+  const agent = new ScriptedAgent({
+    rules: [
+      {
+        match: "^調べて$",
+        steps: [
+          { tool: "Read", input: { file_path: "a.md" }, result: "中身" },
+          { hold: true },
+          { text: '{"ok":true}' },
+          { end: "success" },
+        ],
+      },
+    ],
+  });
+  const session = agent.open({ ...params, readOnlyTools: { roots: ["/tmp"] } });
+  const iterator = session.output[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual(initOutput(params.sessionId));
+  session.send({ text: "調べて", images: [] });
+  expect((await iterator.next()).value).toMatchObject({
+    kind: "tool_use",
+    name: "Read",
+    input: { file_path: "a.md" },
+  });
+  expect((await iterator.next()).value).toMatchObject({
+    kind: "tool_result",
+    content: "中身",
+    isError: false,
+  });
+  let settled = false;
+  const pending = iterator.next().then((value) => {
+    settled = true;
+    return value;
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(settled).toBe(false);
+  agent.releaseCompletion("調べて");
+  expect((await pending).value).toMatchObject({ kind: "message_start" });
+  const rest = await turn(iterator);
+  expect(rest.map((output) => output.kind)).toEqual([
+    "text_delta",
+    "message_usage",
+    "assistant_text",
+    "turn_end",
+  ]);
+  expect(rest.find((output) => output.kind === "assistant_text")).toMatchObject({
+    text: '{"ok":true}',
+  });
+  session.close();
+});
+
+it("台本の session_resume が fail なら再開の initialized が失敗し、model を指定すると再開の init のモデルを変える", async () => {
+  const failedAgent = new ScriptedAgent({ rules: [], session_resume: "fail" });
+  const failed = failedAgent.open({ ...params, resume: true });
+  const result = await failed.initialized?.();
+  expect(result?.isErr()).toBe(true);
+  expect(result?._unsafeUnwrapErr().message).toBe("セッションを再開できませんでした。");
+  failed.close();
+  const modelAgent = new ScriptedAgent({
+    rules: [],
+    session: { model: "old", modelDisplayName: null, thinking: null, fast: false },
+    session_resume: { model: "new" },
+  });
+  const resumed = modelAgent.open({ ...params, resume: true });
+  expect((await resumed.output[Symbol.asyncIterator]().next()).value).toMatchObject({
+    kind: "init",
+    model: "new",
+  });
+  resumed.close();
+  const fresh = modelAgent.open({ ...params, resume: false });
+  expect((await fresh.output[Symbol.asyncIterator]().next()).value).toMatchObject({
+    kind: "init",
+    model: "old",
+  });
+  fresh.close();
+});
+
 it("必須のシェル段が失敗すると、後続の段を実行せず番を失敗させる", async () => {
   const agent = new ScriptedAgent(
     {

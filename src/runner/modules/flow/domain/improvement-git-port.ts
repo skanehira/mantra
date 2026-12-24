@@ -1,7 +1,6 @@
 import type { Result } from "neverthrow";
 
 export type ImprovementGitError = { message: string };
-export type ImprovementFile = { path: string; size: number };
 
 export interface ImprovementGit {
   clone(input: {
@@ -19,7 +18,10 @@ export interface ImprovementGit {
     branch: string,
     commit: string,
   ): Promise<Result<void, ImprovementGitError>>;
-  listFiles(workspace: string): Promise<Result<ImprovementFile[], ImprovementGitError>>;
+  sparseCheckout(
+    workspace: string,
+    paths: readonly string[],
+  ): Promise<Result<void, ImprovementGitError>>;
   readFile(workspace: string, path: string): Promise<string | null>;
   commit(
     workspace: string,

@@ -86,6 +86,15 @@ test("（US-089）変更の単位にコメントすると、AI が返信し、�
     page.locator("[data-comment]").filter({ hasText: "設計の確認も手順に足して" }).first(),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "採用する", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "返信する", exact: true }).click();
+  await page.keyboard.type("ほかにもありますか");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("ほかにはありません", { exact: true })).toBeVisible();
+  await expect(
+    page.locator("[data-comment]").filter({ hasText: "設計の確認も手順に足して" }).first(),
+  ).toBeVisible();
+  await expect(page.getByText("rule.md:3:- 索引を確かめる")).toHaveCount(0);
   await capture(page, "コメントに AI が返信して差分が更新され、同じ変更の単位に留まる");
 });
 

@@ -7,8 +7,10 @@ import type {
 import type {
   CommentAuthor,
   ImprovementFailure,
+  ImprovementFailureSessionRecord,
   ImprovementItemState,
   ImprovementJudgment,
+  ImprovementSessionRecord,
   ImprovementSkipReason,
   ImprovementSource,
   ImprovementState,
@@ -808,6 +810,7 @@ export const improvementItems = sqliteTable(
     replyingSince: integer("replying_since"),
     conflictResolved: integer("conflict_resolved", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
+    session: text("session", { mode: "json" }).$type<ImprovementSessionRecord>(),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -837,6 +840,8 @@ export const improvementApplyRuns = sqliteTable("improvement_apply_runs", {
   itemIds: text("item_ids", { mode: "json" }).$type<string[]>().notNull(),
   failures: text("failures", { mode: "json" }).$type<ImprovementFailure[]>().notNull(),
   appliedCount: integer("applied_count").notNull().default(0),
+  session: text("session", { mode: "json" }).$type<ImprovementFailureSessionRecord>(),
+  replyingSince: integer("replying_since"),
   createdAt: integer("created_at").notNull(),
   finishedAt: integer("finished_at"),
 });

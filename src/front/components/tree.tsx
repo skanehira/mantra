@@ -325,7 +325,7 @@ function ImprovementsLink({
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
   const items = data?.improvements ?? [];
   const count = reviewCount(items);
-  const work = improvementWork(round?.state ?? null, items);
+  const work = improvementWork(round?.state ?? null, items, data?.lastApply?.replying ?? false);
   const chip = count > 0 ? <span className="ml-auto text-accent">{count}</span> : null;
   const label = [
     "改善案",

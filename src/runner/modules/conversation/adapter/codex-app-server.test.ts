@@ -236,6 +236,94 @@ it("すべてのアプリのツールを渡し、会話に許された処理だ�
   session.close();
 });
 
+it("改善案の AI のセッションは読み取り専用のサンドボックスで開き、既定モデルと最も高い effort を使い、追加のディレクトリがあるときだけ作業場所の範囲を渡す", async () => {
+  const { agent, connections } = setup({
+    "model/list": () => ({
+      data: [
+        {
+          ...model,
+          supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }],
+        },
+      ],
+      nextCursor: null,
+    }),
+  });
+  const session = agent.open({
+    ...settings,
+    appendSystemPrompt: "追加",
+    readOnlyTools: { roots: ["/project"] },
+    additionalDirectories: ["/other"],
+  });
+  expect((await session.initialized?.())?.isOk()).toBe(true);
+  const { calls } = connections[0];
+  expect(calls.find(({ method }) => method === "thread/start")?.params).toMatchObject({
+    cwd: "/project",
+    model: "default-model",
+    approvalPolicy: "never",
+    sandbox: "read-only",
+    developerInstructions: "追加",
+    runtimeWorkspaceRoots: ["/project", "/other"],
+    config: {
+      projects: { "/project": { trust_level: "trusted" } },
+      project_doc_max_bytes: 0,
+      "skills.include_instructions": false,
+      include_permissions_instructions: false,
+      include_apps_instructions: false,
+      include_collaboration_mode_instructions: false,
+      include_environment_context: false,
+      "features.hooks": false,
+      "features.apps": false,
+      "features.plugins": false,
+      "features.memories": false,
+      "features.multi_agent": false,
+      "features.image_generation": false,
+      "features.goals": false,
+      "features.computer_use": false,
+      "features.browser_use": false,
+      features: { default_mode_request_user_input: false },
+      web_search: "disabled",
+      mcp_servers: {},
+    },
+  });
+  const started = calls.find(({ method }) => method === "thread/start")?.params as {
+    dynamicTools?: unknown;
+    config: Record<string, unknown>;
+  };
+  expect(started.dynamicTools).toBeUndefined();
+  expect(started.config["features.shell_tool"]).toBeUndefined();
+  expect(started.config["features.unified_exec"]).toBeUndefined();
+  expect(calls.some(({ method }) => method === "skills/extraRoots/set")).toBe(false);
+  session.send({ text: "調べて", images: [] });
+  await vi.waitFor(() => expect(calls.some(({ method }) => method === "turn/start")).toBe(true));
+  expect(calls.find(({ method }) => method === "turn/start")?.params).toMatchObject({
+    effort: "high",
+  });
+  session.close();
+});
+
+it("改善案の AI のセッションの再開は保存したスレッドを既定モデルと読み取り専用の設定で再開し、追加のディレクトリが無ければ作業場所の範囲を渡さない", async () => {
+  const { agent, connections } = setup({});
+  const session = agent.open({
+    ...settings,
+    resume: true,
+    sessionId: "source",
+    readOnlyTools: { roots: ["/project"] },
+  });
+  expect((await session.initialized?.())?.isOk()).toBe(true);
+  const resumed = connections[0].calls.find(({ method }) => method === "thread/resume");
+  expect(resumed?.params).toMatchObject({
+    threadId: "source",
+    cwd: "/project",
+    model: "default-model",
+    approvalPolicy: "never",
+    sandbox: "read-only",
+    config: { projects: { "/project": { trust_level: "trusted" } } },
+  });
+  expect(resumed?.params).not.toHaveProperty("runtimeWorkspaceRoots");
+  expect(resumed?.params).not.toHaveProperty("dynamicTools");
+  session.close();
+});
+
 it("開いたスレッドからの分岐は同じプロセスに頼み、分岐先の ID を返す", async () => {
   const { agent, connections } = setup({
     "thread/fork": () => ({ thread: { id: "fork" } }),
@@ -511,6 +599,9 @@ it.each([
         ephemeral: true,
         sandbox: "read-only",
         approvalPolicy: "never",
+        baseInstructions: expect.stringContaining(
+          "この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える",
+        ),
         config: expect.objectContaining({
           include_environment_context: false,
           "features.shell_tool": false,

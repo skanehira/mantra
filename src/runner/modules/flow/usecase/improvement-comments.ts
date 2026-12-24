@@ -1,30 +1,37 @@
 import { err, ok, type Result } from "neverthrow";
-import { improvementErrors, type ImprovementComment } from "../../../../shared/api/improvements";
+import {
+  improvementErrors,
+  type ImprovementComment,
+  type ImprovementSessionRecord,
+} from "../../../../shared/api/improvements";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import {
   checkCommentReply,
   commentReplyPrompt,
+  commentReplyResumePrompt,
   commitMessage,
-  editablePath,
-  historyText,
-  lessonText,
-  maxSelectedFiles,
-  parseFileSelection,
+  editableRange,
+  latestDeveloperMessage,
   parsePaths,
-  selectContents,
+  readableRange,
 } from "../domain/improvements";
 import type { ImprovementItemRow, ImprovementRepository } from "../domain/improvements";
-import { askLessons, type LessonDependencies } from "./lesson-queue";
 import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
-import { improvementWorkspace } from "./improvement-workspace";
+import {
+  commentWorkspaceId,
+  improvementWorkspace,
+  workspacePrompt,
+  workspaceRoots,
+} from "./improvement-workspace";
 import { recomputeImprovement } from "./improvement-items";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
+import type { ImprovementSessionRunner } from "./improvement-session";
 
 export type CommentDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
-  ask: Omit<LessonDependencies, "round">;
+  session: ImprovementSessionRunner;
   queue: ImprovementQueue;
   id: () => string;
   now: () => number;
@@ -34,7 +41,7 @@ export type CommentDependencies = {
 };
 
 export function createImprovementComments(deps: CommentDependencies) {
-  const { repo, git, ask, queue, id } = deps;
+  const { repo, git, session, queue, id } = deps;
   const workspace = improvementWorkspace({
     git,
     state: deps.state,
@@ -84,83 +91,88 @@ export function createImprovementComments(deps: CommentDependencies) {
         await failureComment(item, "ブランチがありません。");
         return;
       }
+      const personalPaths = parsePaths(repo.settings().personalPaths);
+      const scope = { target: improvement.target, personalPaths };
       const paths = itemEditPaths(improvement, repo.settings(), parsePaths);
+      const editable = editableRange(improvement.target, improvement.source, personalPaths, paths);
+      const readable = readableRange(improvement.target, personalPaths);
       const before = repo.comments(item.id);
+      const { comment, thread } = latestDeveloperMessage(before);
       const lessons = improvementLessons(repo, improvement.id);
       const why = itemBackground(repo, improvement, item, lessons);
       const diffResult = await git.diff(repositoryPath, baseCommit, headCommit, item.path);
       const diff = diffResult.isOk() ? diffResult.value : "";
+      const saved = item.session;
+      const headChanged = saved !== null && saved.headCommit !== headCommit;
+      const criteriaChanged = saved !== null && saved.criteriaTip !== criteria.value.tip;
+      let sessionRecord: ImprovementSessionRecord | null = null;
+      const saveSession = (opened: {
+        id: string;
+        model: string;
+        agent: ImprovementSessionRecord["agent"];
+        apiProvider: ImprovementSessionRecord["apiProvider"];
+      }) => {
+        sessionRecord = {
+          id: opened.id,
+          agent: opened.agent,
+          apiProvider: opened.apiProvider,
+          model: opened.model,
+          criteriaTip: criteria.value.tip,
+          headCommit,
+        };
+        repo.updateItem(item.id, { session: sessionRecord });
+      };
       const result = await workspace.withWorkspace(
         repositoryPath,
-        improvement.id,
+        commentWorkspaceId(item.id),
         headCommit,
         async (workspacePath): Promise<Result<void, string>> => {
-          const listed = await git.listFiles(workspacePath);
-          if (listed.isErr()) return err(listed.error.message);
-          const files = listed.value.filter((file) =>
-            editablePath(improvement.target, file.path, paths),
-          );
-          const tracked = new Set(files.map((file) => file.path));
-          const selection = await askLessons(
-            ask,
-            "improvement_comment_files",
-            [
-              `コメントへの返信のために読むファイルを ${maxSelectedFiles} 件まで選び、パスの JSON 配列だけを返す。`,
-              "改善案を作る基準",
-              criteria.value.text,
-              "改善案",
-              JSON.stringify({ title: improvement.title, body: improvement.body }),
-              "変更背景",
-              why,
-              "変更の単位の現在の差分",
-              diff,
-              improvement.source === "lessons" ? "関係する教訓" : "判断の記録",
-              improvement.source === "lessons"
-                ? lessonText(lessons)
-                : JSON.stringify(improvement.judgments ?? []),
-              "スレッドの履歴",
-              historyText(before),
-              "ファイルの一覧 (パスと大きさ)",
-              files.map(({ path, size }) => `${path} ${size}`).join("\n"),
-            ].join("\n"),
-            (text) => parseFileSelection(text, tracked),
-          );
-          if (selection.isErr()) return err(selection.error.message);
-          const selected = [...selection.value];
-          if (tracked.has(item.path) && !selected.includes(item.path)) selected.unshift(item.path);
-          const contents = selectContents(
-            await Promise.all(
-              selected.map(async (path) => ({
-                path,
-                content: (await git.readFile(workspacePath, path)) ?? "",
-              })),
-            ),
-          );
-          const checked = await askLessons(
-            ask,
-            "improvement_comment_reply",
-            commentReplyPrompt({
-              criteria: criteria.value.text,
-              target: improvement.target,
-              source: improvement.source,
-              title: improvement.title,
-              body: improvement.body,
-              why,
-              diff,
-              lessons,
-              judgments: (improvement.judgments ?? []).map((judgment) => ({
-                title: judgment.title,
-                reason: judgment.reason,
-              })),
-              thread: before,
-              contents,
-            }),
-            async (text, attempt) => {
+          const info = workspacePrompt(workspacePath, scope, { editable, readable });
+          const context = {
+            criteria: criteria.value.text,
+            target: improvement.target,
+            repositoryPath,
+            branch,
+            source: improvement.source,
+            title: improvement.title,
+            body: improvement.body,
+            why,
+            diff,
+            lessons,
+            judgments: (improvement.judgments ?? []).map((judgment) => ({
+              title: judgment.title,
+              reason: judgment.reason,
+            })),
+            thread,
+            comment,
+            workspace: info,
+          };
+          const checked = await session.run({
+            purpose: "improvement_comment_reply",
+            cwd: workspacePath,
+            roots: workspaceRoots(workspacePath, scope),
+            context: {
+              improvementId: improvement.id,
+              projectId: improvement.projectId ?? "",
+            },
+            saved: saved
+              ? {
+                  id: saved.id,
+                  agent: saved.agent,
+                  apiProvider: saved.apiProvider,
+                  model: saved.model,
+                }
+              : null,
+            freshPrompt: commentReplyPrompt(context),
+            resumePrompt: commentReplyResumePrompt(context, { headChanged, criteriaChanged }),
+            requireEnabled: false,
+            onSession: saveSession,
+            validate: async (text, attempt) => {
               const read = new Map<string, string | null>();
               try {
                 const value = JSON.parse(text) as { edits?: { path?: unknown }[] | null };
                 for (const edit of Array.isArray(value.edits) ? value.edits : [])
-                  if (typeof edit?.path === "string" && tracked.has(edit.path))
+                  if (typeof edit?.path === "string")
                     read.set(edit.path, await git.readFile(workspacePath, edit.path));
               } catch {
                 read.clear();
@@ -172,7 +184,7 @@ export function createImprovementComments(deps: CommentDependencies) {
                 read: (path) => read.get(path) ?? null,
               });
             },
-          );
+          });
           if (checked.isErr()) return err(checked.error.message);
           const outcome = checked.value;
           const at = deps.now();
@@ -189,6 +201,7 @@ export function createImprovementComments(deps: CommentDependencies) {
             const updated = await git.updateBranch(repositoryPath, branch, newHead);
             if (updated.isErr()) return err(updated.error.message);
             const changedPaths = await git.changedPaths(repositoryPath, baseCommit, newHead);
+            if (sessionRecord !== null) sessionRecord = { ...sessionRecord, headCommit: newHead };
             repo.transaction(() => {
               repo.update(improvement.id, {
                 headCommit: newHead,
@@ -201,7 +214,11 @@ export function createImprovementComments(deps: CommentDependencies) {
               repo.syncItemPaths(improvement.id, changedPaths, at, id);
               const current = repo.getItem(item.id);
               if (!current) return;
-              repo.updateItem(item.id, { replyingSince: null, updatedAt: at });
+              repo.updateItem(item.id, {
+                replyingSince: null,
+                updatedAt: at,
+                ...(sessionRecord ? { session: sessionRecord } : {}),
+              });
               repo.addComment({
                 id: id(),
                 itemId: item.id,
@@ -217,7 +234,11 @@ export function createImprovementComments(deps: CommentDependencies) {
             repo.transaction(() => {
               const current = repo.getItem(item.id);
               if (!current) return;
-              repo.updateItem(item.id, { replyingSince: null, updatedAt: at });
+              repo.updateItem(item.id, {
+                replyingSince: null,
+                updatedAt: at,
+                ...(sessionRecord ? { session: sessionRecord } : {}),
+              });
               repo.addComment({
                 id: id(),
                 itemId: item.id,
@@ -233,6 +254,7 @@ export function createImprovementComments(deps: CommentDependencies) {
           deps.changed(improvement.id);
           return ok(undefined);
         },
+        scope,
       );
       if (result.isErr()) {
         await failureComment(item, result.error);

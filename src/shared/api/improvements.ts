@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentSchema, apiProviderSchema } from "../agent";
 import { lessonsResponse } from "./lessons";
 
 export const improvementSources = z.enum(["lessons", "criteria"]);
@@ -136,7 +137,6 @@ export const criteriaOutcomeSchema = z.union([
 ]);
 export type CriteriaOutcome = z.infer<typeof criteriaOutcomeSchema>;
 
-export const improvementFileSelectionSchema = z.array(z.string());
 export const diffFileSchema = z.object({
   path: z.string(),
   status: z.enum(["added", "modified", "deleted", "renamed"]),
@@ -189,6 +189,26 @@ export const improvementFailureSchema = z.object({
   reason: z.string(),
 });
 export type ImprovementFailure = z.infer<typeof improvementFailureSchema>;
+
+export const improvementSessionRecordSchema = z.object({
+  id: z.string(),
+  agent: agentSchema,
+  apiProvider: apiProviderSchema.nullable(),
+  model: z.string(),
+  criteriaTip: z.string(),
+  headCommit: z.string(),
+});
+export type ImprovementSessionRecord = z.infer<typeof improvementSessionRecordSchema>;
+
+export const improvementFailureSessionRecordSchema = z.object({
+  id: z.string(),
+  agent: agentSchema,
+  apiProvider: apiProviderSchema.nullable(),
+  model: z.string(),
+  criteriaTip: z.string(),
+  headCommits: z.array(z.object({ improvementId: z.string(), headCommit: z.string() })),
+});
+export type ImprovementFailureSessionRecord = z.infer<typeof improvementFailureSessionRecordSchema>;
 
 export const improvementItemViewSchema = z.object({
   id: z.string(),
@@ -244,6 +264,7 @@ export const lastApplySchema = z.object({
   appliedCount: z.number().int(),
   failures: z.array(improvementFailureSchema),
   messages: z.array(improvementCommentSchema),
+  replying: z.boolean(),
   createdAt: z.number(),
   finishedAt: z.number().nullable(),
 });
