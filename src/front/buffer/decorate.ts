@@ -180,6 +180,7 @@ function lineDecoration(
     class: classes.join(" "),
     attributes: {
       ...(style === "" ? {} : { style }),
+      ...(line.alert === true ? { role: "alert" } : {}),
       ...(disclosure
         ? {
             role: "button",

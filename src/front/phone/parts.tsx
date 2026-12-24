@@ -93,6 +93,7 @@ export function WorkLink({
   project,
   answers,
   secondary,
+  secondaryTone,
   withProgress,
   children,
 }: {
@@ -107,6 +108,7 @@ export function WorkLink({
   project: string | null;
   answers: number;
   secondary: string | null;
+  secondaryTone?: "wait";
   withProgress: boolean;
   children: ReactNode;
 }) {
@@ -159,7 +161,9 @@ export function WorkLink({
         ) : null}
       </span>
       {secondary !== null ? (
-        <span className="phone-secondary block truncate text-[12px] leading-[18px] text-muted">
+        <span
+          className={`phone-secondary block truncate text-[12px] leading-[18px] ${secondaryTone === "wait" ? "text-wait" : "text-muted"}`}
+        >
           {secondary}
         </span>
       ) : null}

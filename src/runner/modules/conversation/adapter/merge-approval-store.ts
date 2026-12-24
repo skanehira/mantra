@@ -12,6 +12,8 @@ import type {
   MergeApprovalStore,
   MergeApprovalWorktree,
 } from "../domain/merge-approval";
+import { mergeInterruptedMessage } from "../domain/merge-approval";
+import type { MergePhase } from "../../../../shared/conversation/merge-status";
 
 type RawApproval = {
   conversationId: string;
@@ -22,6 +24,10 @@ type RawApproval = {
   createdAt: number;
   mergedAt: number | null;
   mergeCommit: string | null;
+  mergingStartedAt: number | null;
+  mergePhase: MergePhase | null;
+  mergeIssue: number | null;
+  mergeError: string | null;
 };
 
 export function createMergeApprovalStore(sqlite: Database.Database): MergeApprovalStore {
@@ -138,7 +144,9 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
       const row = sqlite
         .prepare(
           `SELECT conversation_id AS conversationId, worktree_id AS worktreeId, branch, "commit",
-                  issues, created_at AS createdAt, merged_at AS mergedAt, merge_commit AS mergeCommit
+                  issues, created_at AS createdAt, merged_at AS mergedAt, merge_commit AS mergeCommit,
+                  merging_started_at AS mergingStartedAt, merge_phase AS mergePhase,
+                  merge_issue AS mergeIssue, merge_error AS mergeError
            FROM conversation_merge_approvals WHERE conversation_id = ?`,
         )
         .get(conversationId) as RawApproval | undefined;
@@ -149,8 +157,9 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
       sqlite
         .prepare(
           `INSERT INTO conversation_merge_approvals
-             (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at, merge_commit)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)
+             (conversation_id, worktree_id, branch, "commit", issues, created_at, merged_at, merge_commit,
+              merging_started_at, merge_phase, merge_issue, merge_error)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, NULL)
            ON CONFLICT(conversation_id) DO UPDATE SET
              worktree_id = excluded.worktree_id,
              branch = excluded.branch,
@@ -158,7 +167,11 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
              issues = excluded.issues,
              created_at = excluded.created_at,
              merged_at = NULL,
-             merge_commit = NULL`,
+             merge_commit = NULL,
+             merging_started_at = NULL,
+             merge_phase = NULL,
+             merge_issue = NULL,
+             merge_error = NULL`,
         )
         .run(
           row.conversationId,
@@ -182,6 +195,69 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
           "UPDATE conversation_merge_approvals SET merge_commit = NULL WHERE conversation_id = ?",
         )
         .run(conversationId);
+    },
+    startMerging({ conversationId, at }) {
+      sqlite
+        .prepare(
+          `UPDATE conversation_merge_approvals
+           SET merging_started_at = ?, merge_phase = 'preparing', merge_issue = NULL, merge_error = NULL
+           WHERE conversation_id = ?`,
+        )
+        .run(at, conversationId);
+    },
+    setMergePhase({ conversationId, phase, issue }) {
+      const result = sqlite
+        .prepare(
+          `UPDATE conversation_merge_approvals
+           SET merge_phase = ?, merge_issue = ?
+           WHERE conversation_id = ? AND (merge_phase IS NOT ? OR merge_issue IS NOT ?)`,
+        )
+        .run(phase, issue, conversationId, phase, issue);
+      return result.changes > 0;
+    },
+    failMerge({ conversationId, message }) {
+      sqlite
+        .prepare(
+          `UPDATE conversation_merge_approvals
+           SET merging_started_at = NULL, merge_phase = NULL, merge_issue = NULL,
+               merge_error = CASE WHEN merged_at IS NULL THEN ? ELSE merge_error END
+           WHERE conversation_id = ?`,
+        )
+        .run(message, conversationId);
+    },
+    clearMergeProgress(conversationId) {
+      sqlite
+        .prepare(
+          `UPDATE conversation_merge_approvals
+           SET merging_started_at = NULL, merge_phase = NULL, merge_issue = NULL, merge_error = NULL
+           WHERE conversation_id = ?`,
+        )
+        .run(conversationId);
+    },
+    recoverInterruptedMerges() {
+      return sqlite.transaction(() => {
+        const rows = sqlite
+          .prepare(
+            "SELECT conversation_id AS conversationId FROM conversation_merge_approvals WHERE merging_started_at IS NOT NULL",
+          )
+          .all() as { conversationId: string }[];
+        if (rows.length === 0) return [];
+        sqlite
+          .prepare(
+            `UPDATE conversation_merge_approvals
+             SET merge_error = ?
+             WHERE merging_started_at IS NOT NULL AND merged_at IS NULL`,
+          )
+          .run(mergeInterruptedMessage);
+        sqlite
+          .prepare(
+            `UPDATE conversation_merge_approvals
+             SET merging_started_at = NULL, merge_phase = NULL, merge_issue = NULL
+             WHERE merging_started_at IS NOT NULL`,
+          )
+          .run();
+        return rows.map((row) => row.conversationId);
+      })();
     },
     deleteUnmerged(conversationId) {
       sqlite

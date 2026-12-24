@@ -1114,6 +1114,80 @@ describe("一覧のボードのマージ承認", () => {
       status: screen.getByRole("status").textContent,
     }).toEqual({ dialog: null, marked: "マーク", status: "NORMALマーク 1 件" });
   });
+
+  it("（US-093）マージ中のカードはマージ承認のカラムに「マージ中 <経過>」と段階の文を出し、記号の読み上げを「マージ中」にする", async () => {
+    mount(
+      inboxFixture(
+        board({
+          merge: [
+            card({
+              key: "conversation:m",
+              id: "m",
+              title: "注文 CSV を直す",
+              sign: "working",
+              section: null,
+              reason: null,
+              status: "",
+              stageLabel: "完了",
+              merge: {
+                state: "merging",
+                startedAt: 108_000,
+                phase: "pushing",
+                issue: null,
+              },
+            }),
+          ],
+        }),
+      ),
+    );
+    const cardElement = await screen
+      .findByText("注文 CSV を直す", { exact: true })
+      .then((title) => title.closest<HTMLElement>('[role="option"]')!);
+    expect({
+      status: within(cardElement).getByText("マージ中 12秒").textContent,
+      phase: within(cardElement).getByText("origin へ push しています").textContent,
+      sign: within(cardElement).getByRole("img").getAttribute("aria-label"),
+    }).toEqual({
+      status: "マージ中 12秒",
+      phase: "origin へ push しています",
+      sign: "マージ中",
+    });
+  });
+
+  it("（US-093）マージに失敗したカードは wait の色で「マージに失敗しました」を出し、補足の全文を title に持つ", async () => {
+    const error = "マージできませんでした。既定ブランチ main を origin へ push できませんでした。";
+    mount(
+      inboxFixture(
+        board({
+          merge: [
+            card({
+              key: "conversation:m",
+              id: "m",
+              title: "注文 CSV を直す",
+              sign: "waiting",
+              section: null,
+              reason: null,
+              status: "",
+              stageLabel: "マージ承認",
+              merge: { state: "failed", error },
+            }),
+          ],
+        }),
+      ),
+    );
+    const title = await screen.findByText("注文 CSV を直す", { exact: true });
+    const cardElement = title.closest<HTMLElement>('[role="option"]')!;
+    const failed = within(cardElement).getByText("マージに失敗しました");
+    expect({
+      text: failed.textContent,
+      tone: failed.className.includes("text-wait"),
+      title: failed.getAttribute("title"),
+    }).toEqual({
+      text: "マージに失敗しました",
+      tone: true,
+      title: error,
+    });
+  });
 });
 
 describe("一覧のボードの dd", () => {

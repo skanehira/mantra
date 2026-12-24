@@ -6219,4 +6219,96 @@ describe("マージ承認の会話", () => {
     expect(f.controller.snapshot().modal).toBeNull();
     disconnect();
   });
+
+  it("マージ中のあいだはマージする操作を出さず、失敗したら失敗の文と「もう一度マージする」を出す", async () => {
+    const f = fixture();
+    f.data.currentStage = "merge_approval";
+    f.data.merge = { state: "merging", startedAt: 1000, phase: "pushing", issue: null };
+    await f.session.load();
+    expect(
+      f
+        .lines()
+        .filter((line) => line.kind === "menu")
+        .map((line) => line.text),
+    ).toEqual([]);
+
+    f.data.merge = { state: "failed", error: "マージできませんでした。理由" };
+    await f.session.refresh();
+    expect(f.lines().find((line) => line.kind === "note")).toEqual({
+      kind: "note",
+      text: "マージできませんでした。理由",
+      tone: "wait",
+      alert: true,
+    });
+    expect(
+      f.lines().find((line) => line.kind === "menu" && line.text === "もう一度マージする"),
+    ).toMatchObject({ action: "conversation.merge", main: true });
+  });
+
+  it(":merge はマージ中のあいだ工程の確認より先に待つよう知らせ、マージを始めない", async () => {
+    const f = fixture();
+    f.data.currentStage = "implement";
+    f.data.merge = { state: "merging", startedAt: 1000, phase: "preparing", issue: null };
+    const merge = vi.fn(async () => ({
+      result: "merged" as const,
+      closedIssues: [],
+      failedIssues: [],
+    }));
+    f.api.merge = merge;
+    await f.session.load();
+    const disconnect = f.session.connect();
+    await f.controller.command("merge");
+    expect({
+      notice: f.controller.snapshot().notice,
+      modal: f.controller.snapshot().modal,
+      merge: merge.mock.calls,
+    }).toEqual({
+      notice: { message: "マージしています。終わるまで待ってください。", kind: "error" },
+      modal: null,
+      merge: [],
+    });
+    disconnect();
+  });
+
+  it("失敗したあと「もう一度マージする」を開くと確認のモーダルを出し、y でマージする", async () => {
+    const f = fixture();
+    f.data.conversation.title = "注文 CSV を直す";
+    f.data.currentStage = "merge_approval";
+    f.data.merge = { state: "failed", error: "マージできませんでした。理由" };
+    const merge = vi.fn(async () => ({
+      result: "merged" as const,
+      closedIssues: [],
+      failedIssues: [],
+    }));
+    f.api.merge = merge;
+    await f.session.load();
+    const disconnect = f.session.connect();
+    const unregister = f.controller.registerWindow("main", {
+      focus() {},
+      lines: () => f.lines(),
+      position: () => {
+        const index = f
+          .lines()
+          .findIndex((line) => line.kind === "menu" && line.text === "もう一度マージする");
+        return { line: Math.max(0, index), column: 0, topLine: 0 };
+      },
+      place() {},
+      view: "conversation",
+      name: "会話",
+      posKey: "c1",
+      url: "/conversations/c1",
+      scrollCursor() {},
+    });
+    f.controller.focus("main");
+    f.controller.open();
+    for (let tick = 0; tick < 10 && f.controller.snapshot().modal === null; tick += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    const modal = f.controller.snapshot().modal;
+    expect(modal).not.toBeNull();
+    modal!.receiveKey({ key: "y", preventDefault() {} } as KeyboardEvent);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(merge).toHaveBeenCalledWith("c1");
+    unregister();
+    disconnect();
+  });
 });

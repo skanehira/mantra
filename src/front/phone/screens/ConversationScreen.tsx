@@ -10,7 +10,17 @@ import { publicAnswers } from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { isSubagentRecord, recordOwners } from "../../../shared/conversation/subagents";
-import type { MotionPreference } from "../../components/working-line";
+import {
+  WorkingMark,
+  useTicks,
+  type MotionPreference,
+  type Schedule,
+} from "../../components/working-line";
+import {
+  mergeElapsed,
+  mergePhaseText,
+  type MergeStatus,
+} from "../../../shared/conversation/merge-status";
 import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
 import { mergedMessage } from "../../lib/conversation/merge-approval";
@@ -1855,6 +1865,61 @@ function ConversationWorkingRow({ conversation }: { conversation: PhoneConversat
   );
 }
 
+function MergeProgressPanel({
+  merge,
+  motion,
+  now,
+  schedule,
+}: {
+  merge: Extract<MergeStatus, { state: "merging" }>;
+  motion: MotionPreference;
+  now: () => number;
+  schedule: Schedule;
+}) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  useTicks(schedule, 1000, true);
+  const elapsed = mergeElapsed(merge.startedAt, now());
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p className="text-[15px] text-doing tabular-nums">
+        <span aria-hidden="true" className="inline-block w-[1em] text-center">
+          <WorkingMark still={reduced} schedule={schedule} />
+        </span>{" "}
+        マージしています… (<span aria-live="off">{elapsed}</span>)
+      </p>
+      <p role="status" className="mt-1 text-[12px] text-muted">
+        {mergePhaseText(merge.phase, merge.issue)}
+      </p>
+    </div>
+  );
+}
+
+function MergeFailedPanel({
+  error,
+  disabled,
+  onRetry,
+}: {
+  error: string;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="alert" className="text-[15px] text-wait">
+        {error}
+      </p>
+      <button
+        type="button"
+        disabled={disabled}
+        className="mt-2 min-h-[44px] w-full rounded-lg border border-line bg-raised text-[15px] font-bold disabled:opacity-50"
+        onClick={onRetry}
+      >
+        もう一度マージする
+      </button>
+    </div>
+  );
+}
+
 function Timeline({
   conversation,
   opening,
@@ -2263,6 +2328,12 @@ function ConversationView({
         }
         notify(result.message);
         await store.refresh().catch(() => undefined);
+      } catch (error) {
+        const message = reason(error);
+        await store.refresh().catch(() => undefined);
+        const state = store.state.data?.merge;
+        if (state?.state === "merging" || state?.state === "failed") return;
+        notify(message);
       } finally {
         setMerging(false);
       }
@@ -2409,10 +2480,28 @@ function ConversationView({
                   onOpenImages={navigation.openViewer}
                   navigation={navigation}
                 />
-                {parent === null && data.currentStage === "merge_approval" ? (
-                  <div className="px-4 pb-3">
-                    <MergeApprovalButton disabled={busy || merging} onPress={() => void merge()} />
-                  </div>
+                {parent === null && data.conversation.closedAt === null ? (
+                  data.merge?.state === "merging" ? (
+                    <MergeProgressPanel
+                      merge={data.merge}
+                      motion={services.motion}
+                      now={() => services.env.now()}
+                      schedule={(callback, ms) => services.env.schedule(callback, ms)}
+                    />
+                  ) : data.merge?.state === "failed" ? (
+                    <MergeFailedPanel
+                      error={data.merge.error}
+                      disabled={busy || merging}
+                      onRetry={() => void merge()}
+                    />
+                  ) : data.currentStage === "merge_approval" ? (
+                    <div className="px-4 pb-3">
+                      <MergeApprovalButton
+                        disabled={busy || merging}
+                        onPress={() => void merge()}
+                      />
+                    </div>
+                  ) : null
                 ) : null}
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>

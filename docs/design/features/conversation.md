@@ -1124,7 +1124,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 ### GET /api/conversations/:id
 
-会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。
+会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。`merge` はマージの進み具合と失敗で、`features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。
 
 ```json
 {
@@ -1139,6 +1139,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
     "lastSeq": 128, "lastReadSeq": 120, "lastPosition": 96, "closedAt": null
   },
   "currentStage": "reply",
+  "merge": null,
   "relatedConversations": [],
   "draft": { "text": "在庫の", "images": [], "updatedAt": 1764137000000, "updatedBy": "01J...タブ" },
   "queue": [{ "id": "01J...", "text": "BOM 付きのときも確かめて", "images": [], "position": 1, "stockItemId": null, "clientId": "01J...", "createdAt": 1764136000000 }],
@@ -1151,6 +1152,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 - エージェントと接続先、モデルの指定と実効値、変更番号と変更を断る理由は `features/agent.md`「API」に従う
 - `worktree` は `{ "id", "name", "branch" }` か null
+- `merge` はマージ中のとき `{ "state": "merging", "startedAt": <時刻>, "phase": "preparing" | "pushing" | "closing_issues", "issue": <番号か null> }`、マージに失敗したとき `{ "state": "failed", "error": "<失敗の文>" }`、どちらでもなければ null である (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
 - `pendingPermission` は `{ "requestId", "seq", "toolName", "summary" }` か null
 - `backgroundWait` は、`conversations.background_wait` (`features/runtime.md`「待っている内訳」) の項目名を camelCase にしたものである。持っているタスクが無ければ null にする
 - `statusLine` はステータス行に出す会話の値を返す。まだ値が無い項目は null にする。`model` はモデルの表示名で、画面が `conversation.agent` と `conversation.apiProvider` からプロバイダー名を添える (`features/status-line.md`「値の集め方」「画面への届け方」)

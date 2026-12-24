@@ -1,6 +1,7 @@
 import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
+import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { WorkTime } from "../../../../shared/activity/work-time";
 import type { ColumnName } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
@@ -29,6 +30,7 @@ export type InboxConversation = {
   backgroundTasks: number;
   events: ProgressEvent[];
   questions: string[];
+  merge?: MergeStatus | null;
 };
 export type InboxPullRequest = {
   url: string;

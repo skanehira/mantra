@@ -471,6 +471,42 @@ describe("ペンディングのカラムと手動で設定したステータス�
     expect(cardStatus(value, "merge", now)).toBe("マージ承認 11分");
     expect(cardItem(value, "merge", env()).copy).toBe("予約 API の壁打ち\nマージ承認 11分");
   });
+  it("（US-093）マージ中のカードは状況に「マージ中 <経過>」と段階の文を出し、失敗したカードは「マージ承認 <作業時間>」と「マージに失敗しました」を出す", () => {
+    const merging = manual({
+      sign: "working",
+      stageLabel: "完了",
+      workTime,
+      merge: { state: "merging", startedAt: now - 12_000, phase: "pushing", issue: null },
+    });
+    expect(cardStatus(merging, "merge", now)).toBe("マージ中 12秒");
+    expect(cardItem(merging, "merge", env()).copy).toBe(
+      "予約 API の壁打ち\nマージ中 12秒\norigin へ push しています",
+    );
+    const closing = manual({
+      sign: "working",
+      stageLabel: "完了",
+      workTime,
+      merge: {
+        state: "merging",
+        startedAt: now - 65_000,
+        phase: "closing_issues",
+        issue: 519,
+      },
+    });
+    expect(cardItem(closing, "merge", env()).copy).toBe(
+      "予約 API の壁打ち\nマージ中 1分5秒\nissue #519 を閉じています",
+    );
+    const failed = manual({
+      sign: "waiting",
+      stageLabel: "マージ承認",
+      workTime,
+      merge: { state: "failed", error: "マージできませんでした。理由" },
+    });
+    expect(cardStatus(failed, "merge", now)).toBe("マージ承認 11分");
+    expect(cardItem(failed, "merge", env()).copy).toBe(
+      "予約 API の壁打ち\nマージ承認 11分\nマージに失敗しました",
+    );
+  });
   it("ランナーとつながっていないあいだは、作業時間に増えている区間を足さない", () => {
     const value = manual({
       sign: "working",

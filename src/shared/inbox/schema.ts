@@ -2,6 +2,7 @@ import { z } from "zod";
 import { progressResponseSchema } from "../progress/schema";
 import { agentSchema } from "../agent";
 import { workTimeSchema } from "../activity/work-time";
+import { mergeStatusSchema } from "../conversation/merge-status";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -75,6 +76,7 @@ export const inboxCardSchema = z.strictObject({
   tree: z
     .strictObject({ task: z.string().nullable(), startedAt: z.number().nullable() })
     .nullable(),
+  merge: mergeStatusSchema.nullable(),
 });
 export const inboxResponseSchema = z.strictObject({
   columns: z.array(

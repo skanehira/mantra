@@ -1,12 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { err, ok } from "neverthrow";
 import { startRunnerApp } from "../../../app";
 import { createApp } from "../../../../server/app";
 import { incomingWith } from "../../../../server/modules/identity/test-support";
 import { createInboxRepository } from "../../../../server/modules/inbox/adapter/inbox-repository";
+import { createConversationDependencies } from "../../../../server/modules/conversation/adapter/dependencies";
+import { RunnerLink } from "../../../../server/runner-link";
 import { inboxResponseSchema } from "../../../../shared/inbox/schema";
+import type { ConversationSnapshot } from "../../../../shared/conversation/api";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -14,11 +18,54 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { ScriptedAgent } from "./scripted-agent";
+import { createMergeGit } from "./merge-git";
+import { createMergeApprovalStore } from "./merge-approval-store";
+import { createMergeApproval } from "../usecase/merge-approval";
+import type { ConversationRuntime } from "../usecase/runtime";
+import type { GhIssues, MergeGit } from "../domain/merge-approval";
+import { createGitCli } from "../../../../server/modules/workspace/adapter/git-cli";
+import { createRunnerGitPorts } from "../../../modules/flow/adapter/runner-git";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
+
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function directMerge(
+  f: Awaited<ReturnType<typeof setup>>,
+  options: {
+    git?: (real: MergeGit) => MergeGit;
+    gh?: GhIssues;
+    now?: () => number;
+    parts?: (id: string, parts: string[]) => void;
+  } = {},
+) {
+  const real = createMergeGit(createGitCli());
+  const store = createMergeApprovalStore(f.database.sqlite);
+  const runtime = {
+    partsChanged: (id: string, parts: string[]) => options.parts?.(id, parts),
+    sendApplicationMessage: async () => ok({ result: "delivered" } as never),
+    notifyChildMerged: async () => {},
+  } as unknown as ConversationRuntime;
+  return createMergeApproval({
+    runtime,
+    store,
+    git: options.git ? options.git(real) : real,
+    ghIssues: options.gh ?? {
+      close: async (numbers) => ({ closed: [...numbers], failed: [] }),
+    },
+    now: options.now ?? (() => 5000),
+    log: () => {},
+  });
+}
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-C", cwd, ...args], {
@@ -59,6 +106,13 @@ async function setup(
     extraBranchCommits?: { message: string; files: Record<string, string> }[];
     agentRules?: unknown[];
     origin?: boolean;
+    beforeRunner?: (context: {
+      database: ReturnType<typeof openMigratedDatabase>;
+      head: string;
+      worktreePath: string;
+      projectPath: string;
+    }) => void;
+    wrapMergeGit?: (git: MergeGit) => MergeGit;
   } = {},
 ) {
   const home = realpathSync(createTempHome());
@@ -125,45 +179,6 @@ async function setup(
       "INSERT INTO worktrees (id,project_id,path,branch,origin) VALUES ('wt1','p',?,'feature/x','user')",
     )
     .run(worktreePath);
-  const agent = new ScriptedAgent({
-    rules: [
-      {
-        match: "コンフリクトを解いてください",
-        steps: [{ text: "コンフリクトを解きます。" }, { end: "success" }],
-      },
-      {
-        match: "の実装がマージされて完了しました",
-        steps: [{ text: "了解しました。" }, { end: "success" }],
-      },
-      {
-        match: "^直して$",
-        steps: [{ text: "直します。" }, { end: "success" }],
-      },
-      ...((options.agentRules as never[]) ?? []),
-    ],
-    fallback: [{ hold: true }],
-  });
-  const runner = await startRunnerApp({
-    database,
-    environment: testEnvironment(home, { MANTRA_GH: ghPath }),
-    agent,
-    log: () => {},
-  });
-  cleanups.push(async () => {
-    await runner.shutdown();
-    database.close();
-    removeTempHome(home);
-  });
-  const app = createApp({
-    build: "test",
-    inbox: {
-      repository: createInboxRepository(() => database.db),
-      resetTime: () => "12:34",
-    },
-  });
-  const tool = runner.runtime.tools
-    .all("chat")
-    .find((entry) => entry.name === "report_conversation_stage")!;
   const conversation = (
     id: string,
     values: {
@@ -193,8 +208,6 @@ async function setup(
         values.worktreeId === undefined ? "wt1" : values.worktreeId,
       );
   };
-  const report = (id: string, input: Record<string, unknown>) =>
-    tool.handler(input, { conversationId: id, projectId: "p" });
   const approval = (conversationId: string, issues: number[] = options.issues ?? []) => {
     database.sqlite
       .prepare(
@@ -202,6 +215,59 @@ async function setup(
       )
       .run(conversationId, "wt1", "feature/x", head, JSON.stringify(issues));
   };
+  options.beforeRunner?.({ database, head, worktreePath, projectPath });
+  const agent = new ScriptedAgent({
+    rules: [
+      {
+        match: "コンフリクトを解いてください",
+        steps: [{ text: "コンフリクトを解きます。" }, { end: "success" }],
+      },
+      {
+        match: "の実装がマージされて完了しました",
+        steps: [{ text: "了解しました。" }, { end: "success" }],
+      },
+      {
+        match: "^直して$",
+        steps: [{ text: "直します。" }, { end: "success" }],
+      },
+      ...((options.agentRules as never[]) ?? []),
+    ],
+    fallback: [{ hold: true }],
+  });
+  const realMergeGit = createMergeGit(createGitCli());
+  const mergeGit = options.wrapMergeGit ? options.wrapMergeGit(realMergeGit) : realMergeGit;
+  const runner = await startRunnerApp({
+    database,
+    environment: testEnvironment(home, { MANTRA_GH: ghPath }),
+    agent,
+    log: () => {},
+    git: () => ({ ...createRunnerGitPorts(), merge: mergeGit }),
+  });
+  cleanups.push(async () => {
+    await runner.shutdown();
+    database.close();
+    removeTempHome(home);
+  });
+  const app = createApp({
+    build: "test",
+    inbox: {
+      repository: createInboxRepository(() => database.db),
+      resetTime: () => "12:34",
+    },
+    conversations: createConversationDependencies({
+      sqlite: database.sqlite,
+      runner: { call: async () => ok({ status: 200, body: {} }) },
+      id: () => "01J00000000000000000000001",
+      now: () => 1000,
+      changed: () => {},
+      reopened: () => {},
+    }),
+  });
+  const tool = runner.runtime.tools
+    .all("chat")
+    .find((entry) => entry.name === "report_conversation_stage")!;
+  const report = (id: string, input: Record<string, unknown>) =>
+    tool.handler(input, { conversationId: id, projectId: "p" });
   const card = async (column: string, id: string) => {
     const board = inboxResponseSchema.parse(
       await (await app.request("/api/inbox", {}, incomingWith("127.0.0.1", 5000))).json(),
@@ -209,6 +275,14 @@ async function setup(
     return (
       board.columns.find((entry) => entry.name === column)?.cards.find((c) => c.id === id) ?? null
     );
+  };
+  const snapshot = async (id: string) => {
+    const response = await app.request(
+      `/api/conversations/${id}`,
+      {},
+      incomingWith("127.0.0.1", 5000),
+    );
+    return { status: response.status, body: (await response.json()) as ConversationSnapshot };
   };
   const events = (conversationId: string) =>
     database.sqlite
@@ -237,6 +311,7 @@ async function setup(
     report,
     approval,
     card,
+    snapshot,
     events,
     messages,
   };
@@ -746,12 +821,21 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
     f.conversation("c", { stage: "merge_approval" });
     f.approval("c", [12]);
     const mainBefore = git(f.projectPath, "rev-parse", "refs/heads/main");
+    const notices: string[][] = [];
+    f.runner.changes.subscribe((notice) => {
+      if (notice.kind === "conversation_parts" && notice.conversation_id === "c")
+        notices.push(notice.parts);
+    });
     const result = await f.runner.mergeApproval.merge("c");
     expect(result._unsafeUnwrap()).toEqual({
       result: "conflict",
       message:
         "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
     });
+    expect(notices.filter((parts) => parts.includes("merge"))).toEqual([
+      ["merge"],
+      ["stage", "merge"],
+    ]);
     expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(mainBefore);
     expect(
       f.database.sqlite
@@ -933,5 +1017,547 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
         text: "「注文 CSV を直す」の実装がマージされて完了しました。",
       },
     ]);
+  });
+
+  it("（US-093）マージが終わるまで、会話の状態と一覧のカードに開始時刻・段階・閉じている issue の番号が入り、工程が完了でもカードはマージ承認のカラムに残る", async () => {
+    const f = await setup({ origin: true });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12, 13]);
+    const preparingEntered = deferred();
+    const preparingGate = deferred();
+    const pushEntered = deferred();
+    const pushGate = deferred();
+    const closeStarted = [deferred(), deferred()];
+    const closeGate = [deferred(), deferred()];
+    let mergeTreeCalls = 0;
+    let closeIndex = 0;
+    const notices: {
+      parts: string[];
+      phase: string | null;
+      issue: number | null;
+      startedAt: number | null;
+    }[] = [];
+    const progress = () =>
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_phase AS phase, merge_issue AS issue, merging_started_at AS startedAt FROM conversation_merge_approvals WHERE conversation_id = 'c'",
+        )
+        .get() as { phase: string | null; issue: number | null; startedAt: number | null };
+    const merge = directMerge(f, {
+      now: () => 5000,
+      parts: (_id, parts) => notices.push({ parts, ...progress() }),
+      git: (real) => ({
+        ...real,
+        async mergeTree(projectPath, ours, theirs) {
+          mergeTreeCalls += 1;
+          if (mergeTreeCalls === 1) {
+            preparingEntered.resolve();
+            await preparingGate.promise;
+          }
+          return real.mergeTree(projectPath, ours, theirs);
+        },
+        async pushDefaultBranch(projectPath, branch, commit) {
+          pushEntered.resolve();
+          await pushGate.promise;
+          return real.pushDefaultBranch(projectPath, branch, commit);
+        },
+      }),
+      gh: {
+        async close(numbers, _cwd, beforeClose) {
+          const closed: number[] = [];
+          for (const number of numbers) {
+            beforeClose?.(number);
+            const index = closeIndex++;
+            closeStarted[index]!.resolve();
+            await closeGate[index]!.promise;
+            closed.push(number);
+          }
+          return { closed, failed: [] };
+        },
+      },
+    });
+    const merging = merge.merge("c");
+    await preparingEntered.promise;
+    expect((await f.snapshot("c")).body.merge).toEqual({
+      state: "merging",
+      startedAt: 5000,
+      phase: "preparing",
+      issue: null,
+    });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "working",
+      merge: { state: "merging", startedAt: 5000, phase: "preparing", issue: null },
+    });
+
+    preparingGate.resolve();
+    await pushEntered.promise;
+    expect((await f.snapshot("c")).body.merge).toEqual({
+      state: "merging",
+      startedAt: 5000,
+      phase: "pushing",
+      issue: null,
+    });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "working",
+      merge: { state: "merging", startedAt: 5000, phase: "pushing", issue: null },
+    });
+
+    pushGate.resolve();
+    await closeStarted[0]!.promise;
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT stage, merged_at AS mergedAt, merging_started_at AS mergingStartedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue
+           FROM conversations JOIN conversation_merge_approvals ON conversations.id = conversation_id
+           WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      stage: "done",
+      mergedAt: 5000,
+      mergingStartedAt: 5000,
+      mergePhase: "closing_issues",
+      mergeIssue: 12,
+    });
+    expect((await f.snapshot("c")).body.merge).toEqual({
+      state: "merging",
+      startedAt: 5000,
+      phase: "closing_issues",
+      issue: 12,
+    });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "working",
+      merge: { state: "merging", startedAt: 5000, phase: "closing_issues", issue: 12 },
+    });
+    expect(await f.card("done", "c")).toBeNull();
+
+    closeGate[0]!.resolve();
+    await closeStarted[1]!.promise;
+    expect((await f.snapshot("c")).body.merge).toEqual({
+      state: "merging",
+      startedAt: 5000,
+      phase: "closing_issues",
+      issue: 13,
+    });
+    closeGate[1]!.resolve();
+    expect((await merging)._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12, 13],
+      failedIssues: [],
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merged_at AS mergedAt, merging_started_at AS mergingStartedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      mergedAt: 5000,
+      mergingStartedAt: null,
+      mergePhase: null,
+      mergeIssue: null,
+      mergeError: null,
+    });
+    expect((await f.snapshot("c")).body.merge).toBeNull();
+    expect(await f.card("done", "c")).toMatchObject({ sign: "done", merge: null });
+    expect(await f.card("merge", "c")).toBeNull();
+    expect(notices).toEqual([
+      { parts: ["merge"], phase: "preparing", issue: null, startedAt: 5000 },
+      { parts: ["merge"], phase: "pushing", issue: null, startedAt: 5000 },
+      { parts: ["stage"], phase: "pushing", issue: null, startedAt: 5000 },
+      { parts: ["merge"], phase: "closing_issues", issue: 12, startedAt: 5000 },
+      { parts: ["merge"], phase: "closing_issues", issue: 13, startedAt: 5000 },
+      { parts: ["merge"], phase: null, issue: null, startedAt: null },
+    ]);
+  });
+
+  it("（US-093）マージに失敗すると失敗の理由が承認の記録と会話の状態と一覧のカードに残り、もう一度マージすると消えて成功すると片付く", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const failure =
+      "既定ブランチ main に未コミットの変更があるのでマージできません。片付けてから、もう一度押してください。";
+    writeFileSync(join(f.projectPath, "dirty.txt"), "書きかけ\n");
+    const failureNotices: string[][] = [];
+    expect(
+      (
+        await directMerge(f, { parts: (_id, parts) => failureNotices.push(parts) }).merge("c")
+      )._unsafeUnwrapErr(),
+    ).toEqual({
+      code: "conflict",
+      message: failure,
+    });
+    expect(failureNotices).toEqual([["merge"], ["merge"]]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merging_started_at AS mergingStartedAt, merge_phase AS mergePhase,
+                  merge_issue AS mergeIssue, merge_error AS mergeError, merged_at AS mergedAt
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      mergingStartedAt: null,
+      mergePhase: null,
+      mergeIssue: null,
+      mergeError: failure,
+      mergedAt: null,
+    });
+    expect((await f.snapshot("c")).body.merge).toEqual({ state: "failed", error: failure });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "waiting",
+      merge: { state: "failed", error: failure },
+    });
+
+    rmSync(join(f.projectPath, "dirty.txt"));
+    const retryEntered = deferred();
+    const retryGate = deferred();
+    const retryNotices: string[][] = [];
+    const retry = directMerge(f, {
+      now: () => 7000,
+      parts: (_id, parts) => retryNotices.push(parts),
+      git: (real) => ({
+        ...real,
+        async mergeTree(projectPath, ours, theirs) {
+          retryEntered.resolve();
+          await retryGate.promise;
+          return real.mergeTree(projectPath, ours, theirs);
+        },
+      }),
+    });
+    const merging = retry.merge("c");
+    await retryEntered.promise;
+    expect((await f.snapshot("c")).body.merge).toEqual({
+      state: "merging",
+      startedAt: 7000,
+      phase: "preparing",
+      issue: null,
+    });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "working",
+      merge: { state: "merging", startedAt: 7000, phase: "preparing", issue: null },
+    });
+    retryGate.resolve();
+    expect((await merging)._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [],
+      failedIssues: [],
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merged_at AS mergedAt, merging_started_at AS mergingStartedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      mergedAt: 7000,
+      mergingStartedAt: null,
+      mergePhase: null,
+      mergeIssue: null,
+      mergeError: null,
+    });
+    expect((await f.snapshot("c")).body.merge).toBeNull();
+    expect(await f.card("done", "c")).toMatchObject({ sign: "done", merge: null });
+    expect(retryNotices).toEqual([["merge"], ["stage"], ["merge"]]);
+  });
+
+  it("（US-093）手順 1 の確認に失敗したときも、マージ承認の工程で承認の記録があれば失敗の文を残す", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval", runState: "working" });
+    f.approval("c", [12]);
+    const message =
+      "会話が作業中か止まっているのでマージできません。作業を終えるか再開してから、もう一度押してください。";
+    expect((await f.runner.mergeApproval.merge("c"))._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message,
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merging_started_at AS mergingStartedAt, merge_phase AS mergePhase,
+                  merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      mergingStartedAt: null,
+      mergePhase: null,
+      mergeIssue: null,
+      mergeError: message,
+    });
+  });
+
+  it("（US-093）マージの途中でランナーが止まると、起動後に失敗の文を残し、もう一度マージできる", async () => {
+    const interrupted = "マージの途中でランナーが止まりました。もう一度マージしてください。";
+    const f = await setup({
+      beforeRunner: ({ database, head, worktreePath }) => {
+        const insertConversation = database.sqlite.prepare(
+          "INSERT INTO conversations (id,project_id,kind,cwd,title,run_state,stage,stage_changed_at,worktree_id,last_seq,last_read_seq,last_activity_at) VALUES (?, 'p', 'chat', ?, '注文 CSV を直す', 'idle', ?, 100, 'wt1', 0, 0, 1000)",
+        );
+        insertConversation.run("c", worktreePath, "merge_approval");
+        insertConversation.run("d", worktreePath, "done");
+        database.sqlite
+          .prepare(
+            `INSERT INTO conversation_merge_approvals
+               (conversation_id,worktree_id,branch,"commit",issues,created_at,merging_started_at,merge_phase)
+             VALUES ('c','wt1','feature/x',?,'[]',100,3000,'pushing')`,
+          )
+          .run(head);
+        database.sqlite
+          .prepare(
+            `INSERT INTO conversation_merge_approvals
+               (conversation_id,worktree_id,branch,"commit",issues,created_at,merged_at,merging_started_at,merge_phase,merge_issue)
+             VALUES ('d','wt1','feature/x',?,'[]',100,2500,4000,'closing_issues',12)`,
+          )
+          .run(head);
+      },
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT conversation_id AS id, merged_at AS mergedAt, merging_started_at AS mergingStartedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals ORDER BY conversation_id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "c",
+        mergedAt: null,
+        mergingStartedAt: null,
+        mergePhase: null,
+        mergeIssue: null,
+        mergeError: interrupted,
+      },
+      {
+        id: "d",
+        mergedAt: 2500,
+        mergingStartedAt: null,
+        mergePhase: null,
+        mergeIssue: null,
+        mergeError: null,
+      },
+    ]);
+    expect((await f.snapshot("c")).body.merge).toEqual({ state: "failed", error: interrupted });
+    expect(await f.card("merge", "c")).toMatchObject({
+      sign: "waiting",
+      merge: { state: "failed", error: interrupted },
+    });
+    expect(await f.card("done", "d")).toMatchObject({ sign: "done", merge: null });
+    expect((await f.runner.mergeApproval.merge("c"))._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [],
+      failedIssues: [],
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_error AS mergeError, merging_started_at AS mergingStartedAt FROM conversation_merge_approvals WHERE conversation_id = 'c'",
+        )
+        .get(),
+    ).toEqual({ mergeError: null, mergingStartedAt: null });
+
+    f.conversation("e", { stage: "merge_approval" });
+    f.approval("e", []);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversation_merge_approvals SET merging_started_at = 3000, merge_phase = 'pushing' WHERE conversation_id = 'e'",
+      )
+      .run();
+    f.conversation("f", { stage: "done" });
+    f.approval("f", []);
+    f.database.sqlite
+      .prepare(
+        "UPDATE conversation_merge_approvals SET merged_at = 2500, merging_started_at = 4000, merge_phase = 'closing_issues', merge_issue = 12 WHERE conversation_id = 'f'",
+      )
+      .run();
+    const recovered = new Map<string, string[]>();
+    f.runner.changes.subscribe((notice) => {
+      if (
+        notice.kind === "conversation_parts" &&
+        (notice.conversation_id === "e" || notice.conversation_id === "f")
+      )
+        recovered.set(notice.conversation_id, notice.parts);
+    });
+    f.runner.mergeApproval.recover();
+    expect(Object.fromEntries(recovered)).toEqual({ e: ["merge"], f: ["merge"] });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT conversation_id AS id, merged_at AS mergedAt, merging_started_at AS mergingStartedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id IN ('e', 'f') ORDER BY conversation_id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "e",
+        mergedAt: null,
+        mergingStartedAt: null,
+        mergePhase: null,
+        mergeIssue: null,
+        mergeError: interrupted,
+      },
+      {
+        id: "f",
+        mergedAt: 2500,
+        mergingStartedAt: null,
+        mergePhase: null,
+        mergeIssue: null,
+        mergeError: null,
+      },
+    ]);
+  });
+
+  it("AI が同じ工程の merge_approval を知らせ直すと、進み具合と失敗を消し、工程が変わらなくても merge の知らせを出す", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    f.database.sqlite
+      .prepare(
+        `UPDATE conversation_merge_approvals
+         SET merging_started_at = 3000, merge_phase = 'pushing', merge_error = '前の失敗'
+         WHERE conversation_id = 'c'`,
+      )
+      .run();
+    const notices: { parts?: string[] }[] = [];
+    f.runner.changes.subscribe((notice) => {
+      if (notice.kind === "conversation_parts" && notice.conversation_id === "c")
+        notices.push({ parts: notice.parts });
+    });
+    expect(await f.report("c", { stage: "merge_approval" })).toEqual({
+      text: "記録しました",
+      isError: false,
+    });
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merging_started_at AS mergingStartedAt, merge_phase AS mergePhase,
+                  merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({ mergingStartedAt: null, mergePhase: null, mergeIssue: null, mergeError: null });
+    expect(notices).toEqual([{ parts: ["merge"] }]);
+    expect((await f.snapshot("c")).body.merge).toBeNull();
+  });
+
+  it("（US-093）マージ中に同じ会話のマージの要求が届いたときは 409 で断り、1 回目のマージが失敗しても自動で始まらない", async () => {
+    const entered = deferred();
+    const gate = deferred();
+    let mergeTreeCalls = 0;
+    const f = await setup({
+      wrapMergeGit: (real) => ({
+        ...real,
+        async mergeTree(projectPath, ours, theirs) {
+          mergeTreeCalls += 1;
+          if (mergeTreeCalls === 1) {
+            entered.resolve();
+            await gate.promise;
+            return err("boom");
+          }
+          return real.mergeTree(projectPath, ours, theirs);
+        },
+      }),
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const serial = vi.spyOn(f.runner.runtime, "serial");
+    const merge = vi.spyOn(f.runner.mergeApproval, "merge");
+    const link = new RunnerLink({
+      socket: join(f.home, "runner.sock"),
+      log: () => {},
+      notice: () => {},
+      connection: () => {},
+    });
+    const first = link.call("POST", "/conversations/c/merge", undefined, {
+      missingRouteMessage: "missing",
+    });
+    await entered.promise;
+    const second = await link.call("POST", "/conversations/c/merge", undefined, {
+      missingRouteMessage: "missing",
+    });
+    expect(second._unsafeUnwrap()).toEqual({
+      status: 409,
+      body: {
+        error: { code: "conflict", message: "マージしています。終わるまで待ってください。" },
+      },
+    });
+    expect({ serial: serial.mock.calls.length, merge: merge.mock.calls.length }).toEqual({
+      serial: 1,
+      merge: 1,
+    });
+    gate.resolve();
+    expect((await first)._unsafeUnwrap()).toEqual({
+      status: 500,
+      body: {
+        error: { code: "internal", message: "マージできませんでした。boom" },
+      },
+    });
+    expect({
+      mergeTree: mergeTreeCalls,
+      serial: serial.mock.calls.length,
+      merge: merge.mock.calls.length,
+    }).toEqual({ mergeTree: 1, serial: 1, merge: 1 });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merging_started_at AS mergingStartedAt, merge_error AS mergeError FROM conversation_merge_approvals WHERE conversation_id = 'c'",
+        )
+        .get(),
+    ).toEqual({ mergingStartedAt: null, mergeError: "マージできませんでした。boom" });
+  });
+
+  it("（US-093）git remote の確認に失敗したときは、既定ブランチを戻し merge_commit を空に戻して失敗を記録する", async () => {
+    const f = await setup({
+      wrapMergeGit: (real) => ({
+        ...real,
+        hasOrigin: async () => err("boom"),
+      }),
+    });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    expect((await f.runner.mergeApproval.merge("c"))._unsafeUnwrapErr()).toEqual({
+      code: "internal",
+      message: "マージできませんでした。boom",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(
+      f.database.sqlite
+        .prepare(
+          `SELECT merge_commit AS mergeCommit, merge_error AS mergeError, merging_started_at AS mergingStartedAt
+           FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
+        )
+        .get(),
+    ).toEqual({
+      mergeCommit: null,
+      mergeError: "マージできませんでした。boom",
+      mergingStartedAt: null,
+    });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it("マージのやり直しの push でも、同じ段階の merge の知らせを重ねて出さない", async () => {
+    const f = await setup({ origin: true });
+    f.advanceOrigin({ "other.txt": "origin の変更\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", []);
+    const notices: string[][] = [];
+    expect(
+      (
+        await directMerge(f, {
+          now: () => 6000,
+          parts: (_id, parts) => notices.push(parts),
+        }).merge("c")
+      )._unsafeUnwrap(),
+    ).toEqual({ result: "merged", closedIssues: [], failedIssues: [] });
+    expect(notices).toEqual([["merge"], ["merge"], ["stage"], ["merge"]]);
   });
 });

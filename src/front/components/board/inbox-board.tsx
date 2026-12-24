@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { formatStageElapsed, formatWorkDuration } from "../../../shared/activity/stage";
 import { formatWorkTime } from "../../../shared/activity/work-time";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
+import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import type { CardSign, ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { MarkdownInline } from "../../items/MarkdownBlock";
 import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
@@ -135,7 +136,17 @@ export function cardStatus(
 ): string {
   const activity = card.activity;
   let status = card.status;
-  if (column === "implement") status = implementingWell(card, now, runnerConnected).sentence;
+  if (column === "merge") {
+    if (card.merge?.state === "merging")
+      status = `マージ中 ${mergeElapsed(card.merge.startedAt, now)}`;
+    else {
+      const label = card.stageLabel ?? "マージ承認";
+      status =
+        card.workTime === null
+          ? label
+          : `${label} ${formatWorkTime(card.workTime, now, runnerConnected)}`;
+    }
+  } else if (column === "implement") status = implementingWell(card, now, runnerConnected).sentence;
   else if (column === "done") {
     if (card.sign === "working" && activity)
       status = `${stageText(activity, card.workTime, now, runnerConnected)} · ${activity.lastAction}`;
@@ -174,6 +185,11 @@ function cardFoot(card: InboxCard, column: ColumnName, now: number): string {
     ]
       .filter(Boolean)
       .join(" ");
+  if (column === "merge") {
+    if (card.merge?.state === "merging") return mergePhaseText(card.merge.phase, card.merge.issue);
+    if (card.merge?.state === "failed") return "マージに失敗しました";
+    return "";
+  }
   if (column === "implement")
     return [card.pullRequests, implementingWell(card, now).foot].filter(Boolean).join("\n");
   if (column === "pr") return card.sign === "working" ? (card.pullRequests ?? "") : "";
@@ -223,6 +239,9 @@ function CardContent({
   const foot = cardFoot(card, column, env.now);
   const well = column === "implement" ? implementingWell(card, env.now, env.runnerConnected) : null;
   const bar = column === "implement" ? card.progress : null;
+  const mergeFailed = column === "merge" && card.merge?.state === "failed";
+  const signLabel =
+    column === "merge" && card.merge?.state === "merging" ? "マージ中" : signWords[card.sign];
   const pendingElapsed =
     column === "pending" && card.sign !== "working" && card.stageChangedAt !== null
       ? formatElapsed(card.stageChangedAt, clock(env.now))
@@ -260,7 +279,7 @@ function CardContent({
         <div className={`flex min-w-0 items-baseline gap-[7px] ${tone.text}`}>
           <span
             role="img"
-            aria-label={signWords[card.sign]}
+            aria-label={signLabel}
             className={`w-[1em] flex-none text-center font-mono font-bold ${tone.sign}`}
           >
             <SignMark sign={card.sign} motion={env.motion} schedule={env.schedule} />
@@ -291,7 +310,16 @@ function CardContent({
           </div>
         )}
       </div>
-      {foot || column === "urgent" || pendingElapsed ? (
+      {column === "merge" && foot ? (
+        <div
+          className={`mt-1.5 text-[12px] leading-[18px] ${mergeFailed ? "text-wait" : "text-muted"}`}
+          style={clipStyle}
+          title={mergeFailed && card.merge?.state === "failed" ? card.merge.error : foot}
+        >
+          {foot}
+        </div>
+      ) : null}
+      {column !== "merge" && (foot || column === "urgent" || pendingElapsed) ? (
         <div className="mt-1.5 flex items-baseline gap-2.5 text-[12px] leading-[18px] text-muted">
           {column === "urgent" ? (
             <>

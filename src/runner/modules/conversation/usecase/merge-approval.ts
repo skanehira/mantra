@@ -1,5 +1,9 @@
 import { err, ok, type Result } from "neverthrow";
 import { resolve } from "node:path";
+import {
+  mergeInProgressMessage,
+  type MergePhase,
+} from "../../../../shared/conversation/merge-status";
 import type { OperationError } from "./runtime";
 import type { ConversationRuntime } from "./runtime";
 import type {
@@ -25,6 +29,7 @@ export type MergeApprovalDependencies = {
 
 export type MergeApproval = {
   merge(id: string): Promise<Result<MergeApprovalResult, OperationError>>;
+  recover(): void;
 };
 
 class RecheckFailed extends Error {
@@ -47,9 +52,12 @@ const internalError = (reason: string): OperationError => ({
   message: `マージできませんでした。${reason}`,
 });
 
+const mergingConflict: OperationError = { code: "conflict", message: mergeInProgressMessage };
+
 function checkReady(
   store: MergeApprovalStore,
   id: string,
+  options: { recheck?: boolean } = {},
 ): { conversation: MergeApprovalConversation; approval: MergeApprovalRow } | OperationError {
   const conversation = store.conversation(id);
   if (!conversation) return { code: "not_found", message: "会話が見つかりません。" };
@@ -65,9 +73,10 @@ function checkReady(
       code: "conflict",
       message: "プロジェクトの登録が解除されているのでマージできません。",
     };
+  const approval = store.approval(id);
+  if (!options.recheck && approval?.mergingStartedAt != null) return mergingConflict;
   if (conversation.stage !== "merge_approval" || conversation.stageManual)
     return { code: "conflict", message: "この会話はマージ承認の工程ではありません。" };
-  const approval = store.approval(id);
   if (!approval)
     return {
       code: "conflict",
@@ -112,16 +121,35 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
     }
   }
 
+  function recordFailure(id: string, message: string): void {
+    try {
+      const conversation = store.conversation(id);
+      const approval = store.approval(id);
+      if (conversation?.stage !== "merge_approval" || !approval || approval.mergedAt !== null)
+        return;
+      store.failMerge({ conversationId: id, message });
+      runtime.partsChanged(id, ["merge"]);
+    } catch (error) {
+      deps.log(id, "マージの失敗を記録できませんでした。", error);
+    }
+  }
+
   async function merge(id: string): Promise<Result<MergeApprovalResult, OperationError>> {
     try {
-      return await runMerge(id);
+      const result = await runMerge(id);
+      if (
+        result.isErr() &&
+        !(result.error.code === "conflict" && result.error.message === mergeInProgressMessage)
+      )
+        recordFailure(id, result.error.message);
+      return result;
     } catch (error) {
-      deps.log(id, "マージに失敗しました。", error);
-      return err(
-        internalError(
-          error instanceof Error ? error.message : "操作に失敗しました。もう一度操作してください。",
-        ),
+      const failure = internalError(
+        error instanceof Error ? error.message : "操作に失敗しました。もう一度操作してください。",
       );
+      recordFailure(id, failure.message);
+      deps.log(id, "マージに失敗しました。", error);
+      return err(failure);
     }
   }
 
@@ -129,6 +157,30 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
     const initial = checkReady(store, id);
     if (isError(initial)) return err(initial);
     const { conversation, approval } = initial;
+
+    try {
+      store.startMerging({ conversationId: id, at: deps.now() });
+      runtime.partsChanged(id, ["merge"]);
+    } catch (error) {
+      deps.log(id, "マージの進み具合を記録できませんでした。", error);
+    }
+    const setPhase = (phase: MergePhase, issue: number | null = null) => {
+      try {
+        if (store.setMergePhase({ conversationId: id, phase, issue }))
+          runtime.partsChanged(id, ["merge"]);
+      } catch (error) {
+        deps.log(id, "マージの段階を記録できませんでした。", error);
+      }
+    };
+    const clearProgress = () => {
+      try {
+        store.clearMergeProgress(id);
+        runtime.partsChanged(id, ["merge"]);
+      } catch (error) {
+        deps.log(id, "マージの進み具合を片付けられませんでした。", error);
+      }
+    };
+
     if (conversation.worktreeId !== approval.worktreeId) return err(stateChanged());
     const worktree = conversation.worktreeId ? store.worktree(conversation.worktreeId) : null;
     if (
@@ -169,7 +221,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           }
           const at = deps.now();
           store.transaction(() => store.markConflict({ conversationId: id, at }));
-          runtime.partsChanged(id, ["stage"]);
+          runtime.partsChanged(id, ["stage", "merge"]);
           const message = `既定ブランチ ${defaultBranch} へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。既定ブランチの変更を取り込んだことで自分の変更の振る舞いが変わったとき (ロジックや画面・応答に手を入れた)、またはテストを直したときだけ、レビューと検証をやり直してください。両方の変更を機械的に並べただけなら省き、省いた理由を開発者への報告に書いてください。画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。`;
           const sent = await runtime.sendApplicationMessage(id, {
             text: message,
@@ -251,9 +303,13 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           if (branchHead.value === tipBefore) {
             const reset = await git.resetHard(branchPath, mergeCommit);
             if (reset.isErr()) {
-              await git.resetHard(branchPath, baseTip);
+              const rollback = await git.resetHard(branchPath, baseTip);
               store.clearMergeCommit(id);
-              return err(internalError(reset.error));
+              return err(
+                internalError(
+                  rollback.isErr() ? `${reset.error} (${rollback.error})` : reset.error,
+                ),
+              );
             }
           } else {
             const parent = await git.parentOf(projectPath, mergeCommit);
@@ -268,9 +324,13 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
             }
             const reset = await git.resetHard(branchPath, mergeCommit);
             if (reset.isErr()) {
-              await git.resetHard(branchPath, baseTip);
+              const rollback = await git.resetHard(branchPath, baseTip);
               store.clearMergeCommit(id);
-              return err(internalError(reset.error));
+              return err(
+                internalError(
+                  rollback.isErr() ? `${reset.error} (${rollback.error})` : reset.error,
+                ),
+              );
             }
           }
         }
@@ -283,6 +343,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
           let currentBaseTip = baseTip;
           let pushError = "";
           for (let attempt = 0; attempt < 3; attempt++) {
+            setPhase("pushing");
             const push = await git.pushDefaultBranch(
               projectPath,
               defaultBranch,
@@ -342,9 +403,13 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
             currentMergeCommit = created.value;
             const reset = await git.resetHard(branchPath, currentMergeCommit);
             if (reset.isErr()) {
-              await git.resetHard(branchPath, originTip);
+              const rollback = await git.resetHard(branchPath, originTip);
               store.clearMergeCommit(id);
-              return err(internalError(reset.error));
+              return err(
+                internalError(
+                  rollback.isErr() ? `${reset.error} (${rollback.error})` : reset.error,
+                ),
+              );
             }
             store.setMergeCommit(id, currentMergeCommit);
             currentBaseTip = originTip;
@@ -356,7 +421,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         const at = deps.now();
         try {
           store.transaction(() => {
-            const recheck = checkReady(store, id);
+            const recheck = checkReady(store, id, { recheck: true });
             if (isError(recheck)) throw new RecheckFailed(recheck);
             if (
               recheck.approval.worktreeId !== approval.worktreeId ||
@@ -382,9 +447,14 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         let closedIssues: number[] = [];
         let failedIssues: number[] = [];
         if (approval.issues.length > 0) {
-          const closed = await ghIssues.close(approval.issues, projectPath);
+          const closed = await ghIssues.close(approval.issues, projectPath, (number) => {
+            setPhase("closing_issues", number);
+          });
           closedIssues = closed.closed;
           failedIssues = closed.failed;
+          clearProgress();
+        } else {
+          clearProgress();
         }
         await runtime
           .notifyChildMerged({
@@ -403,5 +473,23 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
       }
     });
   }
-  return { merge };
+  return {
+    merge,
+    recover() {
+      let ids: string[];
+      try {
+        ids = store.recoverInterruptedMerges();
+      } catch (error) {
+        deps.log("", "マージの進み具合の後始末に失敗しました。", error);
+        return;
+      }
+      for (const id of ids) {
+        try {
+          runtime.partsChanged(id, ["merge"]);
+        } catch (error) {
+          deps.log(id, "マージの進み具合の後始末を知らせられませんでした。", error);
+        }
+      }
+    },
+  };
 }

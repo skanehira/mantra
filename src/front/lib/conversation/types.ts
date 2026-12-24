@@ -19,6 +19,7 @@ import type {
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
+import type { MergeStatus } from "../../../shared/conversation/merge-status";
 
 export type Event = ConversationEvent & { seq: number; createdAt: number };
 export type DraftContent = ConversationContent;
@@ -53,6 +54,7 @@ export type Conversation = {
 export type Snapshot = {
   conversation: Conversation;
   currentStage?: string | null;
+  merge?: MergeStatus | null;
   relatedConversations?: RelatedConversation[];
   draft: Draft | null;
   queue: QueueItem[];

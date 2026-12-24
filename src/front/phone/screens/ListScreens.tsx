@@ -9,6 +9,7 @@ import {
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
 import { formatStageElapsed } from "../../../shared/activity/stage";
+import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import { formatWorkTime } from "../../../shared/activity/work-time";
 import type { Timeline } from "../../../shared/progress/schema";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
@@ -138,6 +139,26 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
 }
 
 function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConnected: boolean) {
+  const mergeRow = column === "merge" && card.section === null;
+  if (mergeRow && card.merge?.state === "merging") {
+    return {
+      primary: (
+        <>
+          <b className="text-[13px] text-doing">マージ中</b>{" "}
+          {mergeElapsed(card.merge.startedAt, now)} ·{" "}
+          {mergePhaseText(card.merge.phase, card.merge.issue)}
+        </>
+      ),
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.merge?.state === "failed") {
+    const status = cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
+    return {
+      primary: <span className="text-muted">{status}</span>,
+      secondary: "マージに失敗しました",
+    };
+  }
   const busy =
     card.reason === "working" ||
     (column === "implement" && card.reason === "background_waiting") ||
@@ -160,7 +181,10 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConne
       secondary: card.pullRequests,
     };
   }
-  const status = cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
+  const status =
+    column === "merge" && card.section !== null
+      ? card.status
+      : cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
   if (card.reason === "pr_waiting")
     return {
       primary: <span className="text-muted">○ {card.pullRequests ?? status}</span>,
@@ -347,6 +371,11 @@ function CardRow({
         project={showProject ? card.project.name : null}
         answers={card.threadAnswers}
         secondary={status.secondary}
+        secondaryTone={
+          column === "merge" && card.section === null && card.merge?.state === "failed"
+            ? "wait"
+            : undefined
+        }
         withProgress={shown !== null}
       >
         {status.primary}

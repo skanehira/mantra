@@ -81,6 +81,7 @@ export function workspaceFixture() {
     personal,
     other,
     hub,
+    sqlite,
     request: (path: string, init?: RequestInit) =>
       app.request(path, init, incomingWith("127.0.0.1", 1)),
     move(this: void, id: string, destination: string) {

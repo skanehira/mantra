@@ -76,7 +76,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 2. データベースを開き、マイグレーションを当てる (「マイグレーション」)
 3. ソケットのファイルがあれば接続を試す。つながったらほかのランナーが動いているので、起動を失敗させる。つながらなければファイルを消す
 4. 前回の起動で残った Claude Code の子プロセスを止める (「ランナーの再起動」)
-5. 保存済みの Ollama Cloud の月枠を消す。会話の状態を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
+5. 保存済みの Ollama Cloud の月枠を消す。会話の状態を直し、マージの進み具合が残った行を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
 6. ソケットで待ち受けを始める
 7. PR の確認を始める (`features/conversation-stage.md`「PR の確認」)
 
@@ -117,7 +117,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
 | `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせ、設計の完了、マージの操作で書き (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`)、完了かペンディングの会話に開発者の入力が届くと、`done` か `pending` を条件に応答へ戻し、マージ承認の会話に開発者の入力が届くと `merge_approval` を条件に実装へ戻して、手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、開き直すときに書く (表の下の、2 つのプロセスが書く列) |
-| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (コンフリクト) と開発者の入力で行を書き・消す。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
+| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト) と開発者の入力で行を書き・消す。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
@@ -181,7 +181,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときと作業場所を切り替えるときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
 - `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了で書く。画面のサーバーは、開発者が `:status` でステータスを変えたときに書く。開き直すときは、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ `stage`・`stage_changed_at`・`stage_manual` を空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
 - `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
-- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。画面のサーバーは、`:status` でマージ承認から離れたときと開き直しで工程を空にしたときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
+- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。マージの操作の進み具合と失敗の列もランナーが書く。画面のサーバーは、`:status` でマージ承認から離れたときと開き直しで工程を空にしたときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
 - `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
 会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
@@ -282,7 +282,7 @@ type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number; decode: { tokens: number; ms: number; streaming: boolean } | null }
-  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "timeline")[] }
+  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "merge" | "timeline")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
@@ -294,7 +294,7 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数と、出力の速さの材料である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる。まとめた知らせを出すときに、生成中の材料の経過ミリ秒を求める
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態)
+- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、直近と質問の一覧、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージの進み具合と失敗)
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案か変更の単位の状態・`error`・`head_commit`・題・本文・`replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
@@ -960,6 +960,7 @@ type ClientMessage =
 | `background_wait` | 待っている内訳 (本書「待っている内訳」) | ランナー |
 | `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
 | `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (開き直しで工程を空にしたときと、手動のステータスを変えたとき) |
+| `merge` | マージの進み具合と失敗 (`features/merge-approval.md`「マージの進み具合と失敗の記録」) | ランナー |
 
 - 知らせ `conversation_parts` の `pull_requests` (会話に結びついた PR の状態) を受けた画面のサーバーは、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。PR の状態で会話の工程が変わることがあるので、開いている会話の作業中の表示に工程を読み直させる (`features/conversation-stage.md`「PR の確認」)
 
@@ -1528,6 +1529,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `idle` で `background_tasks` が 0 / `stopped` / `failed` | 何もしない |
 
 - `stopped` (`restarted`) には、再起動の前の `background_tasks` を `background_tasks` に入れる。0 なら省く。書いたあと、すべての会話の `background_tasks` を 0 に、`background_wait` を null にする。子プロセスを止めると、バックグラウンドのタスクも終わっているためである
+- 会話の状態を直したあと、`conversation_merge_approvals` の `merging_started_at` が入った行を調べる。`merged_at` がある行は進み具合だけを空にし、無い行は進み具合を空にして `merge_error` に「マージの途中でランナーが止まりました。もう一度マージしてください。」を書く。どちらも `merge` の知らせを出す (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
 - 子プロセスを止めたら、すべての会話について、最後の `background_tasks` の記録にあるコマンドのうち終わりの記録が無いものに `background_command_ended` (`stopped`) を書く。`stopped` (`restarted`) を書かない会話 (反応なしのタスクだけが残る会話、`failed`、`usage_limited`) でも、動いていたコマンドは止まったになる
 - 最後の `stopped` が `background_tasks` を持つ会話では、再開の文 (開発者の再開と、利用枠が戻ったときの自動の再開) の後ろに次の文を足す。`background_tasks` を持つのは、再起動の `stopped` と、本書「バックグラウンドのタスクの数」がタスクも止まるとした `stopped` である。AI がもう届かない結果を待ち続けないためである。開発者が自分で書いた指示には足さない。足す文は、文を送るときの会話のエージェントで分ける
 

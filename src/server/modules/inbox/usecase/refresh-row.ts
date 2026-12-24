@@ -65,6 +65,7 @@ export function evaluateConversation(
   const cardPlacement = boardPlacement(placement, {
     category: decided.classification,
     closed,
+    merging: conversation.merge?.state === "merging",
   });
   const counted = conversation.pullRequests.filter(isCountedPullRequest);
   const showPullRequests =
@@ -168,6 +169,7 @@ export function evaluateConversation(
       activity,
       progress: null,
       tree: null,
+      merge: conversation.merge ?? null,
     };
   }
   return { cardPlacement, row, card };

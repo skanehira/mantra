@@ -178,6 +178,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 
 | カード | カラム | 記号 |
 | --- | --- | --- |
+| 閉じていない会話で、マージの状態が `merging` の行 | マージ承認 | 作業中 |
 | セクションが判断待ちの行 | 要対応 | 判断待ち |
 | セクションが指示待ちの行 | 要対応 | 指示待ち |
 | セクションが作業中で、理由が `pr_waiting` の行 | PR | 待ち |
@@ -190,6 +191,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 - 会話の工程と工程の分類は、`features/conversation-stage.md`「会話の工程の決め方」が正本である。AI が工程を知らせておらず PR も無い会話の工程は応答である
 - 手動で設定したステータスの行は、作業中の記号なら作業中のカラム (ステータスの分類のカラム) に置く。要対応でなく作業中でもないときは、待ちの記号 `○` で、ステータスの分類のカラムに置く
 - 閉じた会話の工程は、閉じた後も PR の確認で求め直す。閉じた会話の PR が merge されると、カードは完了のカラムのまま、段階の行が `PR #<番号> · merge 済み` になる。数える PR が open のまま閉じられた会話は、カードを完了のカラムに置いたまま、PR の段階の行と `PR を残して閉じた会話` を出す。merge されずに閉じられた PR は数えなくなり、閉じた会話の工程は AI が知らせた工程で決め直す。PR の確認は閉じた会話の PR も読み続けるので、開発者が閉じた後に PR が merge されても、カードの段階の行は `merge 済み` に変わる。数える PR が 1 件以上ある閉じた会話では、工程が完了や設計完了でも PR の段階の行を出す。PR が残っているかが分かるようにするためである
+- マージの状態 (`merge`) が `merging` のあいだは、会話の工程が完了になっていても、閉じていない会話のカードはセクションによらずマージ承認のカラムに置き、記号を作業中にする。マージの状態は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う
 - カラムは、一覧でもプロジェクトのボードでも「要対応」「応答」「設計」「実装」「マージ承認」「PR」「ペンディング」「完了」の 8 つとする。初期状態ではこの順に並べ、マウスでドラッグして並びを変えられる (`features/ordering.md`)。カードが 0 枚のカラムも出し、「<カラム名>はありません」と書く。「会話を始める」と「ほか <件数> 件を表示する」のカードは枚数に数えない。プロジェクトのボードの応答のカラムにカードが無いときは、「応答はありません」を出さずに「会話を始める」のカードだけを出す
 - カラムの見出しには、カラムの名前と枚数を出す。要対応の枚数は、1 枚以上なら判断待ちの色 (wait) の太字で、0 枚なら muted で出す。完了の枚数は、畳んだ分を含む件数とする
 
@@ -228,7 +230,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 | 応答 | `<工程> <作業時間> · <最後にしたこと>`。理由が `working` でなければ「状況の文」 | なし |
 | 設計 | 応答と同じ | なし |
 | 実装 | 下の「実装中のカードの状況の欄」 | 同じ節の表に従う |
-| マージ承認 | `マージ承認 <作業時間>` | なし |
+| マージ承認 | マージの状態が `merging` なら `マージ中 <経過>`。そうでなければ `マージ承認 <作業時間>` | `merging` なら段階の文。`failed` なら wait の色で `マージに失敗しました`。どちらでもなければなし |
 | PR | 記号が待ちのカード (理由が `pr_waiting` の行) は PR の段階の行。ほかは応答と同じ | 記号が作業中なら PR の段階の行。理由が `pr_waiting` ならなし |
 | ペンディング | 2 行目に「ペンディング」を出す。記号が作業中なら応答と同じ | 数える PR が 1 件以上あれば PR の段階の行。セクションが無いカードは経過を右に寄せる |
 | 完了 | 閉じた会話は `閉じた 作業 <作業にかかった時間>`、閉じていない設計完了の会話は `設計完了 作業 <作業にかかった時間>`、完了の会話は `完了 作業 <作業にかかった時間>`。記号が作業中なら応答と同じ | 数える PR が 1 件以上ある閉じた会話は PR の段階の行を出す。merge されていない PR が残るときは、その下に `PR を残して閉じた会話` を出す。ほかはなし |
@@ -240,6 +242,8 @@ PR の段階の行は、会話の工程が PR か merge 済みのカードと、
 - 手動で設定したステータスのカードの 3 行目は、数える PR が 1 件以上あれば PR の段階の行を出す。ほかの補足があるときは、PR の段階の行の下に出す
 - 上の表の「なし」は、手動で設定したステータスのカードを除く。手動で設定したステータスのカードは、どのカラムでも数える PR が 1 件以上あれば 3 行目に PR の段階の行を出す
 
+- マージの状態の求め方と段階の文は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。マージ中の記号の読み上げは「マージ中」にする
+- マージ中のカードの経過は `features/work-monitor.md`「作業中の会話の表示」の番の経過と同じ書き方 (`12秒`、`1分5秒`) とし、1 秒ごとに計算し直す。失敗のカードの補足の全文 (失敗の文) は、カードの説明 (`title`) と、会話を開いたときの表示で読めるようにする
 - 要対応の止まっている工程は、会話の工程の画面の名前 (応答・設計・設計レビュー・設計完了・実装・実装レビュー・マージ承認・完了・ペンディング・PR。merge 済みのときは省く) とする (`features/conversation-stage.md`「AI が知らせる工程」の表)
 - PR の段階の行の下の `PR を残して閉じた会話` は、1 行で出し、幅を超える分は `…` で切る。カードの外へはみ出させない
 - 進捗の割合は、会話のタイムラインのうち、進行中のタスクを含む木 (無ければいちばん新しく足した木) の割合とし、`37.50%` の形で書く (BR-054)。木の選び方は `features/work-monitor.md`「タイムラインの表示」で木を選んでいないときと同じである。タイムラインが無いか木が無ければ出さない
@@ -867,7 +871,8 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
   "threadAnswers": 0,
   "activity": null,
   "progress": null,
-  "tree": null
+  "tree": null,
+  "merge": null
 }
 ```
 
@@ -886,6 +891,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `closedAt` は、閉じた会話のカードだけに `conversations.closed_at` を入れる。ほかは `null` にする
 - `designCompletedAt` は、閉じていない設計完了のカードだけに設計の確定時刻を入れる
 - `doneAt` は、閉じていない完了の会話のカードだけに完了を知らせた時刻 (`stage_changed_at`) を入れる。どちらの項目も該当しないカードでは `null` とする
+- `merge` は、マージの状態 (`merging` か `failed`) があるカードに `features/merge-approval.md`「マージの進み具合と失敗の記録」の形で入れ、どちらでもなければ `null` にする。マージ中のカードは、会話の工程が完了でもマージ承認のカラムに置き、`sign` を作業中にする
 - `workDurationMs` は、完了のカラムの記号が完了のカードだけに、作業にかかった時間をミリ秒で入れる。ほかのカードと、時間を出せないカードでは `null` とする。求め方は「完了のカードの作業にかかった時間」に従う
 - 失敗: `project` のプロジェクトが無いか解除済みなら 404 `not_found`
 
@@ -959,6 +965,9 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | カードのカラムと記号の判定 (「ボードのカラム」の表)、要対応の止まっている工程 (`stage`。工程が merge 済みなら `null` にする)。会話の工程の分類で応答・設計・実装・マージ承認・PR・ペンディング・完了に分け、PR と merge 済みは PR のカラムに、設計完了と完了は完了のカラムに、マージ承認は待ちの記号でマージ承認のカラムに、ペンディングはペンディングのカラムに置く。セクションが無い手動で設定したステータスは、待ちの記号でステータスのカラムに置く。閉じた会話は工程の分類によらず完了のカラムに置く。会話の工程と分類は `src/shared/activity/stage.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
 | 一覧の行の材料に、会話の工程 (`stage`、`stage_changed_at`、`stage_manual`)、会話の PR (`conversation_pull_requests`)、閉じた会話も読み、工程の分類によらず表示の対象にする → conversations, conversation_pull_requests | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | 一覧の行の材料に、会話の作業時間 (`work_time_ms`、`growing_since`) を読み、`InboxConversation` に `workTime` を足す → conversation_work | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| 一覧の行の材料に、マージの状態 (`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error`・`merged_at`) を読み、`InboxConversation` に `merge` を足す → conversation_merge_approvals | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| マージの状態が `merging` のカードを、セクションによらずマージ承認のカラムに置き、記号を作業中にする (会話の工程が完了でも、閉じた会話を除く)。マージの状態は `src/shared/conversation/merge-status.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
+| カードにマージの状態 (`merge`) を入れ、マージ中のカードの置き場所と記号を上の行に従って決める | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 作業中の会話の行の工程に、会話の工程を渡す。完了のカードに完了を知らせた時刻 (`doneAt`) を入れ、作業にかかった時間 (`workDurationMs`) を `null` にしておく。PR か merge 済みのカード、数える PR が 1 件以上ある閉じた会話のカード、数える PR が 1 件以上ある手動で設定したステータスのカードに PR の段階の行を入れる。セクションが無い閉じていないカード (設計完了・完了・マージ承認・手動で設定したステータス) に工程の名前と時刻 (`stageLabel`、`stageChangedAt`) を入れる。閉じていないカードに会話の作業時間 (`workTime`) を入れる。要対応のカードで工程が merge 済みなら `stage` を `null` にする | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 理由が `background_waiting` の行にも、`activity` (工程の材料) を入れる (「実装中のカードの状況の欄」) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 一覧の行の材料に `conversations.background_wait` と `conversations.background_tasks` を読む → conversations | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
@@ -974,6 +983,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 会話とスレッドの止まった理由 (`conversations.stop_reason`) を状況の文の組み立てに渡す | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 並びの決まり (要対応の最後の更新の新しい順の比較と、完了の時刻の順の比較を含む)、経過の書き方 | 共有 | `src/shared/inbox/order.ts`, `src/shared/inbox/elapsed.ts` | 足す |
 | ボードの応答とツリーの応答のスキーマ (`pullRequests`・`designCompletedAt`・`doneAt`・`workDurationMs`・`stageLabel`・`stageChangedAt`・`workTime` を持ち、完了に使わなくなった `mergedAt` を外す。`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外す。カラムの `name` に `pending` を足し、「エッジケースの決定」12 のとおりにする。issue の行にしか使わない理由 `design_review`・`flow_waiting` と、ツリーの `issues`・`issueCount` も外す)。要対応の各項目にも `lastActivityAt` を必須とする | 共有 | `src/shared/inbox/schema.ts` | 足す |
+| カードのスキーマに `merge` (マージの状態) を足す。形は `src/shared/conversation/merge-status.ts` を使う | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や完了の会話の完了のカード、実装のカラムのカードの進捗と `tree`、返す完了のカードの作業にかかった時間 (タスクの時間の合計か、タイムラインが無いときは会話を作った時刻から完了までの時間)) → conversations, conversation_events, questions, conversation_pull_requests, timeline_entries, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 変化を受けた行の計算し直し (通知の判定に渡す) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナル、スマホのプロジェクトの画面に出す会話の数 (`conversationTotal`) をまとめる。ツリーの取得は閉じた会話を読まないため、閉じた会話の数は Repository が数える → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
@@ -985,6 +995,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | ボードとツリーの読み取り (Repository) | アダプター | `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | API ハンドラ (`GET /api/inbox` の `project` と `closed`) | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | カラムの見出し「応答」「設計」「実装」「マージ承認」「PR」「ペンディング」、会話のカードの開く先 (閉じた会話では `?tail=1` を付けない)、実装のカラムのカードの状況の欄 (文・進捗の行・進捗の棒) と補足 (「実装中のカードの状況の欄」の表)、完了のカラムの状況の文 (`閉じた 作業 <作業にかかった時間>`・`設計完了 作業 <作業にかかった時間>`・`完了 作業 <作業にかかった時間>`)、セクションが無いカードの状況の欄 (マージ承認と、完了とペンディングを除く手動で設定したステータスのカードは `stageLabel` と `workTime` からの `<工程> <作業時間>`、設計完了と完了の非作業中のカードは `workDurationMs` と固定の語から作る)。ペンディングのカラムの 2 行目 (「ペンディング」) と 3 行目 (経過と PR の段階の行) の組み立て、PR の段階の行を出す場所 (「カードの中身」の表)、完了のカードの補足の各行 (PR の段階の行と `PR を残して閉じた会話`) を 1 行ずつカードの幅で `…` に切り、カードの外へはみ出させない、`yy` で写す文の進捗の行、応答のカラムの「会話を始める」のカード | UI | `src/front/components/board/inbox-board.tsx` | 足す |
+| マージ中のカードの状況の欄 (「マージ中 <経過>」) と補足 (段階の文)、失敗のカードの補足 (wait の色で「マージに失敗しました」)、記号の読み上げ (「マージ中」)、1 秒ごとの経過の計算。段階の文は `src/shared/conversation/merge-status.ts` を使う | UI | `src/front/components/board/inbox-board.tsx` | 足す |
 | ボードの部品。カラムとカードの描画、カードの単位のカーソル (`h` / `j` / `k` / `l`、回数、`gg` / `G`、`0` / `^` / `$`、`Ctrl+d` / `Ctrl+u`、検索、`yy`)、カーソルのカードを見せるスクロール、読み直したときのカーソルの追従、作業中の回る印、プロジェクトの色の四角 | UI | `src/front/components/board/Board.tsx`, `src/front/components/board/board-cursor.ts` | 作る |
 | マークできるカードの判定、マークを付けたカラムと移動先のカラムの選択、移動先のカラムからステータスを引くこと | UI | `src/front/components/board/board-marks.ts` | 作る |
 | ボードのマークと移動先の状態、`m` の動作、`h` / `l` / `0` / `^` / `$` をマーク中の移動先の移動に切り替えること、`Enter` でマークしたカードを移すこと、読み直しでマークを合わせること、マークの印と移動先のカラムの枠の描画 | UI | `src/front/components/board/Board.tsx` | 足す |
@@ -1011,6 +1022,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 表示先ごとの要対応と各プロジェクトの開閉、復元するボタンの識別子を読み書きする | UI | `src/front/buffer/position-store.ts` | 足す |
 | ツリーに、ターミナルを開く口と終える API を呼ぶ口を渡す | UI | `src/front/desktop.tsx` | 足す |
 | ツリーの要対応の応答と経過表示、開閉の記憶、操作先の復元、会話を開く動線 | テスト | `src/server/modules/inbox/adapter/routes.test.ts`、`src/front/components/tree.test.tsx`、`e2e/inbox.spec.ts` | 足す |
+| マージ中のカードと失敗のカードの表示、マージ中のカードが完了の工程でもマージ承認のカラムに残ることのテスト | テスト | `src/front/components/board/inbox-board.test.ts`、`src/server/modules/inbox/usecase/build-inbox.test.ts` | 足す |
 | 要対応の並びの比較 (最後の更新の新しい順) と、ボード・ツリーの要対応の並び、スマホの要対応の並び | テスト | `src/shared/inbox/order.prop.test.ts`、`src/server/modules/inbox/usecase/build-inbox.test.ts`、`src/front/phone/screens/ListScreens.test.tsx` | 足す |
 | ボードの取得 (`project` と `closed` を付けた取得を含む)、`changed` を受けた読み直し (1 秒のまとめ)。閉じるが成功した直後の読み直し。開いているあいだの 5 秒ごとの読み直しと、タブが隠れているあいだの停止 (PC のボード・ツリー・プロジェクトの画面と、同じ取得を使うスマホの一覧とプロジェクトの画面)。タブの見え方は `src/front/lib/visibility.ts` から受け取る | UI | `src/front/lib/inbox-store.ts`、`src/front/lib/visibility.ts` | 足す |
 | 通知の有効化・購読・タブの題名 | UI | `src/front/lib/notifications.ts` | 足す |
@@ -1053,6 +1065,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
     - カラムの名前と見出しに `pending` (ペンディング) を足すと、`src/shared/inbox/schema.ts`、`src/front/components/board/inbox-board.tsx`、`src/front/lib/inbox.test-support.ts` の見本、一覧とプロジェクトの画面のテスト、E2E (`e2e/inbox.spec.ts`) を合わせる。スマホの一覧と切り替えの窓は、セクションの無いペンディングの会話を出さない (`features/phone.md`、`features/switcher.md`)
     - カードの `stageLabel` と `stageChangedAt` を足すと、カードの状況の欄と補足の組み立て (`src/front/components/board/inbox-board.tsx`)、そのテスト、カードの見本を合わせる。セクションが無いカードのうち、マージ承認と、完了とペンディングを除く手動で設定したステータスのカードは、`<工程> <作業時間>` を `stageLabel` と `workTime` から作る。設計完了と完了の非作業中のカードは、`workDurationMs` と固定の語から作る
     - 作業時間をカードに出すので、`src/shared/inbox/schema.ts` のカードに `workTime` を足し、`src/server/modules/inbox/adapter/inbox-repository.ts` が `conversation_work` を読む。一覧のカードの組み立て (`src/front/components/board/inbox-board.tsx`)、スマホの一覧 (`src/front/phone/screens/ListScreens.tsx`)、そのテストと見本を合わせる。`activity` から `stageStartedAt` を消すので、進捗の API と一覧のテストの見本を合わせる
+    - カードに `merge` を足し、マージ中のカードをマージ承認のカラムに置くので、`src/shared/inbox/schema.ts`、`src/server/modules/inbox/` のカードの組み立てとテストの見本、`src/front/lib/inbox.test-support.ts`、`src/front/components/board/inbox-board.tsx`、`src/front/phone/screens/ListScreens.tsx`、一覧とプロジェクトの画面のテストを合わせる (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
     - 閉じていない会話で、PR がすべて merge 済みのものは、保存した工程が設計完了か、最後の merge より後に工程を知らせた会話を除き、この変更のあと完了のカラムから PR のカラム (AI が作業を終えていれば要対応の指示待ち) へ移る
     - 最後の merge より後に知らせた工程があれば、その工程のカラムのままになる。データの移行はせず、開発者が会話で完了を知らせるように指示する。閉じた会話のカラムは変えない
     - 完了の時刻の並び (`src/shared/inbox/order.ts`、`src/server/modules/inbox/usecase/refresh-row.ts`、`src/shared/inbox/schema.ts`) を、`doneAt` を使う形に直す。merge の時刻を完了の時刻に使わない。テストの見本と期待値 (`src/server/modules/inbox/`、`src/front/components/board/`、`src/front/lib/inbox.test-support.ts`、`src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx`) も合わせて直す

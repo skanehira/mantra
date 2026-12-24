@@ -36,6 +36,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     activity: null,
     progress: null,
     tree: null,
+    merge: null,
     ...patch,
   };
 }

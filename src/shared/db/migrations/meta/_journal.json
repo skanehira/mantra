@@ -344,6 +344,13 @@
       "when": 1798014100000,
       "tag": "0048_remove_implementation_skill",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798104815460,
+      "tag": "0049_merge_progress",
+      "breakpoints": true
     }
   ]
 }

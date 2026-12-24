@@ -1,3 +1,5 @@
+import { err } from "neverthrow";
+import { mergeInProgressMessage } from "../shared/conversation/merge-status";
 import { createLessonRound } from "./modules/flow/usecase/lesson-round";
 import { createLessonRepository } from "./modules/flow/adapter/lesson-repository";
 import { createImprovementRepository } from "./modules/flow/adapter/improvement-repository";
@@ -567,7 +569,7 @@ export async function startRunnerApp(options: {
         signal.eventType !== "resumed" &&
         pullRequests.developerInputRecorded(signal.conversationId)
       )
-        runtime.partsChanged(signal.conversationId, ["stage"]);
+        runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
     });
     registerStageTool(runtime.tools, {
       conversation: (id) => pullRequestStore.conversation(id),
@@ -587,7 +589,7 @@ export async function startRunnerApp(options: {
           inputAfterSeq,
           ...(approval ? { approval } : {}),
         }),
-      changed: (id) => runtime.partsChanged(id, ["stage"]),
+      changed: (id, parts) => runtime.partsChanged(id, parts ?? ["stage"]),
       log: (conversationId, message, error) =>
         log({
           level: "warn",
@@ -629,6 +631,7 @@ export async function startRunnerApp(options: {
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
     recover(runtime);
+    mergeApproval.recover();
     void pullRequests
       .recoverAfterMigration(async (conversationIds) => {
         for (const id of conversationIds) await pullRequests.branchScan(id);
@@ -704,7 +707,11 @@ export async function startRunnerApp(options: {
           enabled: () => lessonRepo.enabled(),
           manual: (pickLimit) => lessons.manual(pickLimit),
         }),
-        merge: (id, cancelled) => runtime.serial(id, () => mergeApproval.merge(id), cancelled),
+        merge: (id, cancelled) => {
+          if (mergeApprovalStore.approval(id)?.mergingStartedAt != null)
+            return Promise.resolve(err({ code: "conflict", message: mergeInProgressMessage }));
+          return runtime.serial(id, () => mergeApproval.merge(id), cancelled);
+        },
         ...options.ipc,
       },
     );

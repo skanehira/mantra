@@ -35,6 +35,7 @@ function conversation(values: Partial<InboxConversation> = {}): InboxConversatio
     backgroundTasks: 0,
     events: [],
     questions: [],
+    merge: null,
     ...values,
   };
 }
@@ -83,6 +84,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     activity: null,
     progress: null,
     tree: null,
+    merge: null,
     pullRequests: null,
     doneAt: null,
     workDurationMs: null,
@@ -851,5 +853,61 @@ describe("設計完了のカード", () => {
       open: { workTimeMs: 60_000, growingSince: 20 },
       closed: null,
     });
+  });
+
+  it("（US-093）マージ中の閉じていない会話は、工程が完了でもセクションによらずマージ承認のカラムに作業中の記号で置き、閉じた会話は完了のカラムに置く", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("done-merging", {
+                runState: "idle",
+                stage: "done",
+                stageChangedAt: 100,
+                merge: {
+                  state: "merging",
+                  startedAt: 1000,
+                  phase: "closing_issues",
+                  issue: 12,
+                },
+              }),
+              chatConversation("section-merging", {
+                runState: "waiting_answer",
+                stage: "merge_approval",
+                stageChangedAt: 100,
+                questions: ["まだ?"],
+                merge: { state: "merging", startedAt: 2000, phase: "pushing", issue: null },
+              }),
+              chatConversation("closed-merging", {
+                closedAt: 50,
+                stage: "done",
+                merge: { state: "merging", startedAt: 3000, phase: "preparing", issue: null },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(
+      Object.fromEntries(
+        (columnOf(board, "merge")?.cards ?? []).map(({ id, sign, merge }) => [id, { sign, merge }]),
+      ),
+    ).toEqual({
+      "done-merging": {
+        sign: "working",
+        merge: { state: "merging", startedAt: 1000, phase: "closing_issues", issue: 12 },
+      },
+      "section-merging": {
+        sign: "working",
+        merge: { state: "merging", startedAt: 2000, phase: "pushing", issue: null },
+      },
+    });
+    expect(columnOf(board, "done")?.cards.map(({ id, sign }) => ({ id, sign }))).toEqual([
+      { id: "closed-merging", sign: "done" },
+    ]);
+    expect(columnOf(board, "urgent")?.cards).toEqual([]);
   });
 });

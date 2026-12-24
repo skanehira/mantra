@@ -9,7 +9,13 @@ import { InboxApiError } from "../../lib/inbox-store";
 import { board, card, inboxFixture } from "../../lib/inbox.test-support";
 import { createMemoryNavigation } from "../phone.test-support";
 import { createSectionStore, type SectionStore } from "../section-store";
-import { InboxScreen, ProjectScreen, ProjectsScreen, SearchScreen } from "./ListScreens";
+import {
+  InboxScreen,
+  ProjectScreen,
+  ProjectsScreen,
+  SearchScreen,
+  inboxSections,
+} from "./ListScreens";
 
 afterEach(() => cleanup());
 
@@ -908,6 +914,141 @@ it("（US-028）スマホの一覧で、マージ承認の会話はマージ承�
   ]);
   fireEvent.click(rows[0]!);
   expect(navigation.current()).toBe("/conversations/a2");
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションに、マージ中の行は「マージ中 <経過> · <段階>」を、失敗した行は「マージ承認 <作業時間>」と wait の「マージに失敗しました」を出す", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          mergeCard("a1", {
+            title: "マージ中",
+            sign: "working",
+            merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+          }),
+          mergeCard("a2", {
+            title: "失敗した",
+            merge: { state: "failed", error: "マージできませんでした。理由" },
+          }),
+        ],
+      }),
+    ),
+  );
+  const rows = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  const byTitle = new Map(
+    rows.map((row) => [row.querySelector(".phone-subject")?.textContent ?? "", row]),
+  );
+  const merging = byTitle.get("マージ中")!;
+  const failed = byTitle.get("失敗した")!;
+  expect({
+    merging: {
+      status: merging.querySelector(".phone-status")?.textContent,
+      bold: merging.querySelector(".phone-status b")?.textContent,
+      tone: merging.querySelector(".phone-status b")?.className.includes("text-doing"),
+      secondary: merging.querySelector(".phone-secondary"),
+    },
+    failed: {
+      status: failed.querySelector(".phone-status")?.textContent,
+      secondary: failed.querySelector(".phone-secondary")?.textContent,
+      tone: failed.querySelector(".phone-secondary")?.className.includes("text-wait"),
+    },
+  }).toEqual({
+    merging: {
+      status: "マージ中 12秒 · origin へ push しています",
+      bold: "マージ中",
+      tone: true,
+      secondary: null,
+    },
+    failed: {
+      status: "マージ承認 2分",
+      secondary: "マージに失敗しました",
+      tone: true,
+    },
+  });
+});
+
+it("（US-093）スマホの一覧のセクション分けは、マージ承認のカラムのカードでも判断待ちなら要対応、作業中なら進行中、行のセクションが無いものだけをマージ承認に置く", () => {
+  const sections = inboxSections(
+    board({
+      urgent: [],
+      merge: [
+        card({
+          id: "m1",
+          key: "conversation:m1",
+          section: "decision",
+          reason: "question",
+          merge: { state: "merging", startedAt: 108_000, phase: "closing_issues", issue: 12 },
+        }),
+        card({
+          id: "m2",
+          key: "conversation:m2",
+          section: "working",
+          reason: "working",
+          merge: { state: "merging", startedAt: 108_000, phase: "preparing", issue: null },
+        }),
+        card({
+          id: "m3",
+          key: "conversation:m3",
+          section: null,
+          reason: null,
+          merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+        }),
+      ],
+    }),
+  );
+  expect({
+    urgent: sections.urgent.map(({ card }) => card.id),
+    working: sections.working.map(({ card }) => card.id),
+    merge: sections.merge.map(({ card }) => card.id),
+  }).toEqual({ urgent: ["m1"], working: ["m2"], merge: ["m3"] });
+});
+
+it("（US-093）マージ承認のカラムのカードが判断待ちや作業中のセクションに入るときは、マージ中の doing の表示や失敗の補足を出さない", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          card({
+            id: "m1",
+            key: "conversation:m1",
+            title: "判断待ちのマージ",
+            sign: "decision",
+            section: "decision",
+            reason: "question",
+            status: "質問 1 件: 期限は?",
+            merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+          }),
+          card({
+            id: "m2",
+            key: "conversation:m2",
+            title: "作業中のマージ",
+            sign: "working",
+            section: "working",
+            reason: "working",
+            status: "作業中です",
+            merge: { state: "failed", error: "マージできませんでした。理由" },
+          }),
+        ],
+      }),
+    ),
+  );
+  const urgent = within(screen.getByRole("region", { name: "要対応" }));
+  const working = within(screen.getByRole("region", { name: "進行中" }));
+  expect({
+    mergeSection: screen.queryByRole("region", { name: "マージ承認" }),
+    urgentStatusTone: urgent.getByText("質問 1 件: 期限は?").className.includes("text-wait"),
+    urgentMerging: urgent.queryByText("マージ中"),
+    urgentFailed: urgent.queryByText("マージに失敗しました"),
+    workingStatus: working.getByText("作業中です").textContent,
+    workingFailed: working.queryByText("マージに失敗しました"),
+  }).toEqual({
+    mergeSection: null,
+    urgentStatusTone: true,
+    urgentMerging: null,
+    urgentFailed: null,
+    workingStatus: "作業中です",
+    workingFailed: null,
+  });
 });
 
 it("（US-028）スマホの一覧の完了のセクションに、完了・設計完了・閉じた会話が完了の時刻の新しい順に並び、右に最後の更新からの経過を出さず、状況の欄に「完了 作業 <時間>」などを出す。PR が残る閉じた会話には「PR を残して閉じた会話」と PR の段階の行も出す", async () => {

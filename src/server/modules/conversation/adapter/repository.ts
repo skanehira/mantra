@@ -35,6 +35,7 @@ import type { QueueItem } from "../domain/message-port";
 import { createMessageRetractionReads } from "./message-repository";
 import { commentsFromAnchors, timelineAnchorSchema } from "../../../../shared/progress/draft";
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
+import { mergeStatusFromRow, type MergePhase } from "../../../../shared/conversation/merge-status";
 export function createConversationRepository(sqlite: Database.Database): ConversationRepository {
   const secretDrafts = new Map<string, PendingAnswerDraft>();
   const discardSecretAnswersBefore = (id: string, agentRevision: number) => {
@@ -364,6 +365,24 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         },
         pullRequests,
       }).stage;
+    },
+    mergeStatus: (id) => {
+      const row = sqlite
+        .prepare(
+          `SELECT merging_started_at AS mergingStartedAt, merged_at AS mergedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError
+           FROM conversation_merge_approvals WHERE conversation_id = ?`,
+        )
+        .get(id) as
+        | {
+            mergingStartedAt: number | null;
+            mergedAt: number | null;
+            mergePhase: MergePhase | null;
+            mergeIssue: number | null;
+            mergeError: string | null;
+          }
+        | undefined;
+      return row ? mergeStatusFromRow(row) : null;
     },
     relatedConversations: (id) => {
       const source = sqlite

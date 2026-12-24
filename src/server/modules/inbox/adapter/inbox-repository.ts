@@ -19,6 +19,7 @@ import {
   projects,
   conversations,
   conversationEvents,
+  conversationMergeApprovals,
   conversationPullRequests,
   conversationWork,
   questions,
@@ -26,6 +27,7 @@ import {
   workspaces,
   worktrees,
 } from "../../../../shared/db/schema";
+import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status";
 import { basename } from "node:path";
 import type { InboxRepositoryPort } from "../domain/ports";
 import { groupBy } from "../domain/project-relations";
@@ -133,6 +135,14 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
         .all(),
       (pr) => pr.conversationId,
     );
+    const mergeRows = new Map(
+      db
+        .select()
+        .from(conversationMergeApprovals)
+        .where(inArray(conversationMergeApprovals.conversationId, conversationIds))
+        .all()
+        .map((row) => [row.conversationId, mergeStatusFromRow(row)]),
+    );
     const workTimeRows = new Map(
       db
         .select()
@@ -185,6 +195,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
             fetchError: pr.fetchError,
           })),
           workTime: workTimeRows.get(conversation.id) ?? null,
+          merge: mergeRows.get(conversation.id) ?? null,
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

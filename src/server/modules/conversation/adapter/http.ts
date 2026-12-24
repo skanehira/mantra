@@ -242,6 +242,7 @@ export function createConversationRoutes(
       return c.json({
         conversation,
         currentStage: deps.repository.currentStage(id),
+        merge: deps.repository.mergeStatus(id),
         relatedConversations: deps.repository.relatedConversations(id),
         ...(conversation.agentSwitchBlocked === null
           ? {

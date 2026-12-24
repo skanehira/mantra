@@ -6466,4 +6466,130 @@ describe("マージ承認の会話", () => {
     ).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("button", { name: "マージする" })).toBeNull());
   });
+
+  it("（US-093）マージ中の会話の画面には、工程が完了でも「マージしています… (<経過>)」と段階の文を出し、経過を読み上げない", async () => {
+    const data = snapshot();
+    data.currentStage = "done";
+    data.merge = { state: "merging", startedAt: 88_000, phase: "pushing", issue: null };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const text = await screen.findByText(/マージしています…/);
+    expect(text.textContent).toContain("マージしています… (12秒)");
+    expect({
+      button: screen.queryByRole("button", { name: "マージする" }),
+      elapsedLive: screen.getByText("12秒").getAttribute("aria-live"),
+      phase: screen.getByRole("status").textContent,
+    }).toEqual({
+      button: null,
+      elapsedLive: "off",
+      phase: "origin へ push しています",
+    });
+    await act(async () => {
+      fixture.clock.advance(1000);
+    });
+    expect(screen.getByText(/マージしています…/).textContent).toContain("マージしています… (13秒)");
+  });
+
+  it("（US-093）マージに失敗した会話の画面には失敗の文と高さ 44px の「もう一度マージする」ボタンを出し、押すと確認なしでマージする", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.merge = { state: "failed", error: "マージできませんでした。理由" };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
+    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+    const retry = screen.getByRole("button", { name: "もう一度マージする" });
+    expect(retry.className).toContain("min-h-[44px]");
+    fixture.api.merge.mockResolvedValueOnce({
+      result: "merged",
+      closedIssues: [],
+      failedIssues: [],
+    });
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
+    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
+  });
+
+  it("（US-093）マージの応答が期限を過ぎても、読み直した状態がマージ中なら失敗を出さずマージ中の表示を続ける", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "merging", startedAt: 88_000, phase: "preparing", issue: null };
+      throw new Error("マージの応答がありませんでした。");
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージする" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(await screen.findByText(/マージしています…/)).toBeVisible();
+    expect(screen.queryByText("マージの応答がありませんでした。")).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+  });
+
+  it("（US-093）マージの API が失敗して読み直した状態が失敗なら、失敗の枠に文を出しフラッシュには出さない", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.merge = { state: "failed", error: "前の失敗" };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "failed", error: "新しい失敗" };
+      throw new Error("マージの応答がありませんでした。");
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const retry = await screen.findByRole("button", { name: "もう一度マージする" });
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(await screen.findByText("新しい失敗")).toBeVisible();
+    expect(screen.queryByText("マージの応答がありませんでした。")).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+  });
 });

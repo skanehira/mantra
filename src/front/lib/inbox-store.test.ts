@@ -371,6 +371,64 @@ describe("一覧の読み直し", () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(store.inbox.snapshot().now).toBe(initial + 30000);
   });
+  it("マージ中のカードがある一覧は1秒ごとに経過を計算し直し、マージが終わると30秒ごとに戻る", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    let data: InboxResponse = board({
+      merge: [
+        card({
+          key: "conversation:m",
+          id: "m",
+          sign: "working",
+          section: null,
+          reason: null,
+          merge: { state: "merging", startedAt: 88_000, phase: "pushing", issue: null },
+        }),
+      ],
+    });
+    const api = {
+      inbox: vi.fn(async () => data),
+      projects: vi.fn(async () => projects),
+      saveBoardColumns: vi.fn(async (columns: Parameters<InboxApi["saveBoardColumns"]>[0]) => ({
+        columns,
+      })),
+      saveProjectOrder: vi.fn(async (projectIds: string[]) => ({ projectIds })),
+    } satisfies InboxApi;
+    const store = new InboxStore(api, {
+      now: () => Date.now(),
+      schedule: (fn, ms) => {
+        const id = setTimeout(fn, ms);
+        return () => clearTimeout(id);
+      },
+      storage: new MapStorage(),
+    });
+    const stop = store.inbox.subscribe(() => {});
+    await store.inbox.load();
+    expect(store.inbox.snapshot().now).toBe(100_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.inbox.snapshot().now).toBe(101_000);
+
+    data = board({
+      merge: [
+        card({
+          key: "conversation:m",
+          id: "m",
+          sign: "done",
+          section: null,
+          reason: null,
+          merge: null,
+        }),
+      ],
+    });
+    await store.inbox.refresh();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.inbox.snapshot().now).toBe(102_000);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(store.inbox.snapshot().now).toBe(102_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(store.inbox.snapshot().now).toBe(132_000);
+    stop();
+  });
   it("changedが続いても1秒に1回読み、対象projectだけを入れ替える", async () => {
     const { api, store } = fixture();
     const view = store.board("p");

@@ -80,7 +80,7 @@ export function registerStageTool(
       inputAfterSeq?: number,
       approval?: StageApprovalInput,
     ): StageReportResult;
-    changed(id: string): void;
+    changed(id: string, parts?: ("stage" | "merge")[]): void;
     log(conversationId: string, message: string, error: string): void;
   },
 ): void {
@@ -99,7 +99,7 @@ export function registerStageTool(
     }
     const result = deps.report(conversationId, "done", conversation?.lastSeq);
     if (result === "input_arrived") return inputArrived;
-    if (result === "recorded") deps.changed(conversationId);
+    if (result === "recorded") deps.changed(conversationId, ["stage", "merge"]);
     return recorded;
   }
 
@@ -135,7 +135,8 @@ export function registerStageTool(
       issues,
     });
     if (result === "input_arrived") return mergeInputArrived;
-    if (result === "recorded") deps.changed(conversationId);
+    if (result === "recorded") deps.changed(conversationId, ["stage", "merge"]);
+    else deps.changed(conversationId, ["merge"]);
     return recorded;
   }
 
@@ -160,7 +161,7 @@ export function registerStageTool(
           return acceptMergeApproval(context.conversationId, parsed.data.issues);
         if (stage === "done") return acceptDone(context.conversationId);
         if (deps.report(context.conversationId, stage) === "recorded")
-          deps.changed(context.conversationId);
+          deps.changed(context.conversationId, ["stage", "merge"]);
         return recorded;
       },
     },

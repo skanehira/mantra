@@ -206,6 +206,7 @@ export type RelatedConversation = {
 export type ConversationSnapshot = {
   conversation: PublicConversation;
   currentStage: import("../activity/stage").ConversationStageEventStage | null;
+  merge: import("./merge-status").MergeStatus | null;
   relatedConversations: RelatedConversation[];
   agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
   draft: ConversationDraft | null;

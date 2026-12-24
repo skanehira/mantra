@@ -718,6 +718,27 @@ const MERGE_CONV = mk([
   ["text", "画面のスクリーンショットと API の結果を並べました。マージを承認してください。"],
   ["action", "マージする", { act: "merge" }],
 ]);
+const MERGE_CONV_BASE = MERGE_CONV.slice(0, -1);
+/* マージを押したあとの表示 (merge-approval.md「画面 (PC とスマホ)」)。mergeState ごとに、ボタンの位置へ状態を出す */
+const mergeConvLines = (state) => {
+  if (state === "preparing") return [...MERGE_CONV_BASE,
+    { k: "working", t: "◌ マージしています… (3秒)", change: "merge-status:マージ中の表示" },
+    { k: "note", t: "既定ブランチに反映しています", change: "merge-status:マージ中の段階" },
+  ];
+  if (state === "pushing") return [...MERGE_CONV_BASE,
+    { k: "working", t: "◌ マージしています… (12秒)", change: "merge-status:マージ中の表示" },
+    { k: "note", t: "origin へ push しています", change: "merge-status:マージ中の段階" },
+  ];
+  if (state === "issues") return [...MERGE_CONV_BASE,
+    { k: "working", t: "◌ マージしています… (18秒)", change: "merge-status:マージ中の表示" },
+    { k: "note", t: "issue #519 を閉じています", change: "merge-status:マージ中の段階" },
+  ];
+  if (state === "failed") return [...MERGE_CONV_BASE,
+    { k: "wait", t: "マージできませんでした。既定ブランチ main を origin へ push できませんでした。", change: "merge-status:失敗の文" },
+    { k: "action", t: "もう一度マージする", act: "merge", change: "merge-status:もう一度マージする" },
+  ];
+  return MERGE_CONV;
+};
 const at = (id) => CONV.findIndex((l) => l.id === id);
 /* ほかの会話の見本。題名に合う短いやりとりだけを持つ */
 /* 見本では、shop-api の 3 つ目の会話を最初から閉じた会話にしておく */
@@ -902,9 +923,17 @@ const toneOf = (col) => col === "PR" || col === "ペンディング" || col === 
 const boardLines = (seen, hidden = [], waiting = null, only = null) => {
   const urgent = LIST.filter((x) => (x.sect === "判断待ち" || x.sect === "指示待ち") && !hidden.includes(goKey(x.go)) && (!only || x.project === only)).map((x) =>
     card({ col: "要対応", project: x.project, title: load("pc.longUrgent",false)&&x.go.s==="conv"&&x.project==="shop-api"&&x.go.conv===0?LONG_CONV:x.title, l2: x.why, state: x.sect, l3: x.pr ? "PR" : STAGE_NOW[goKey(x.go)] || "応答", prLine: x.pr, ago: x.ago, showAgo: true, tone: x.sect === "判断待ち" ? "wait" : "ask", change: "inbox-order:", unread: x.unread && !seen.has(goKey(x.go)), go: x.go }));
+  const mergeBoard = load("pc.mergeBoard", null);
   const rest = BOARD_REST.map((x) => {
     const waits = waiting && isCsv(x.go);
-    return card({ ...x, l3: waits ? WAITING_WHY[waiting] : x.l3, note: waits, alert: waits && waiting === "unresponsive", tone: x.tone || toneOf(x.col), tool: !!x.tool && !waits });
+    const y = x.col === "マージ承認" && mergeBoard
+      ? mergeBoard === "preparing" ? { ...x, l2: "マージ中 3秒", l3: "既定ブランチに反映しています", tone: "doing", change: "merge-status:マージ中のカード" }
+        : mergeBoard === "pushing" ? { ...x, l2: "マージ中 12秒", l3: "origin へ push しています", tone: "doing", change: "merge-status:マージ中のカード" }
+        : mergeBoard === "issues" ? { ...x, l2: "マージ中 18秒", l3: "issue #519 を閉じています", tone: "doing", change: "merge-status:マージ中のカード" }
+        : mergeBoard === "failed" ? { ...x, l3: "マージに失敗しました", alert: true, change: "merge-status:失敗のカード" }
+        : x
+      : x;
+    return card({ ...y, l3: waits ? WAITING_WHY[waiting] : y.l3, note: waits || y.alert === true, alert: (waits && waiting === "unresponsive") || y.alert === true, tone: y.tone || toneOf(y.col), tool: !!y.tool && !waits });
     /* 閉じた会話は、閉じた後の工程が PR・実装・完了なら完了のカラムに残す。PR を残したまま閉じた会話は、PR の段階の行と「PR を残して閉じた会話」を補足に出す */
   }).filter((c) => (!only || c.project === only) && (c.col === "完了" || !hidden.includes(goKey(c.go))));
   /* カラムの中は、会話を作った時刻の新しい順 (見本の順のまま)。要対応だけは、判断待ちと指示待ちを混ぜて最後の更新が新しい順にする (inbox.md「並びと経過」)。未読は並びに使わない。完了は閉じた順のまま */
@@ -2296,7 +2325,7 @@ function linesOf(v, ctx) {
         { k: "action", t: "会話を始める", act: "newconv:" + p.id + ":main" },
       ];
     }
-    case "conv": return v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.mergeApproval ? MERGE_CONV : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
+    case "conv": return v.empty ? [{ k: "note", t: v.emptyHint || "i で指示を書いて送ると、AI が作業を始めます。" }] : v.mergeApproval ? mergeConvLines(v.mergeState) : v.project === "shop-api" && !v.conv ? CONV : otherConv(convNameOf(v));
     case "file": return fileBody(v.file);
     case "grep": return grepOf(ctx.query || "reserve");
     case "search": return !ctx.inSpace("shop-api") ? [{ k: "note", t: "0 件" }] : [
@@ -5874,8 +5903,8 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
     const key = goKey(x.go), unread = (isDecision || isInstruction) && x.unread && !seen.has(key);
     const meter = x.pct != null && !x.warning, open = meter && opened?.key === key;
     const pct = x.pct != null ? (x.pct >= 100 ? 100 : Math.min(99, Math.round(x.pct))) : null;
-    const primary = x.warning || (isDecision ? x.why : isInstruction ? (x.pr || x.why) : prWait ? "○ " + x.why : (x.active || x.why));
-    const secondary = x.warning ? null : isDecision ? (x.pr || null) : isInstruction ? (x.pr ? x.why : null) : (!prWait && x.pr ? x.pr : null);
+    const primary = x.doing ? <><b className="text-doing">マージ中</b> <span className="text-ink">{x.why.replace(/^マージ中 /, "")}</span></> : x.warning || (isDecision ? x.why : isInstruction ? (x.pr || x.why) : prWait ? "○ " + x.why : (x.active || x.why));
+    const secondary = x.mergeFailed ? <span className="text-wait">マージに失敗しました</span> : x.warning ? null : isDecision ? (x.pr || null) : isInstruction ? (x.pr ? x.why : null) : (!prWait && x.pr ? x.pr : null);
     const tone = x.warning || isDecision || (isInstruction && x.pr) ? "text-wait" : isInstruction ? "text-ink" : x.stage ? (x.pct != null ? "text-ink" : "text-muted") : "text-muted";
     const sign = isDecision ? <span className="shrink-0 text-[15px] leading-[22px] font-bold text-wait" aria-hidden="true">?</span> : isInstruction ? <span className="shrink-0 text-[15px] leading-[22px] font-bold text-accent" aria-hidden="true">›</span> : null;
     const showUpdate = x.sect === "作業中" && !prWait;
@@ -6122,7 +6151,7 @@ function Phone() {
   /* 承認や許可を済ませた行は、判断待ちから作業中へ移る */
   const planOf = (x) => x === LIST[6] ? P_CSV : x === LIST[7] ? P_DESIGN : x;
   /* 一覧は、判断待ちと指示待ちを要対応に、作業中を進行中に、マージ承認をマージ承認に、完了を完了に置く (phone.md「一覧のセクション」)。要対応は最後の更新が新しい順、進行中とマージ承認は会話を作った時刻が新しい順、完了は完了の時刻が新しい順のまま */
-  const sourceRows = () => (listSample && s.p === "inbox" ? (listSample === "empty" ? P_EMPTY : listSample === "sections" || listSample === "collapsed" ? P_SECTIONS : P_SAMPLE) : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x));
+  const sourceRows = () => (listSample && s.p === "inbox" ? (listSample === "empty" ? P_EMPTY : listSample === "sections" || listSample === "collapsed" ? P_SECTIONS : P_SAMPLE) : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x)).map((x) => (load("phone.mergeList", null) === "failed" && x.sect === "マージ承認" ? { ...x, mergeFailed: true } : load("phone.mergeList", null) === "pushing" && x.sect === "マージ承認" ? { ...x, why: "マージ中 12秒 · origin へ push しています", doing: true } : x));
   const rowsIn = (name) => {
     const rows = sourceRows().filter((x) => x.sect === name);
     return name === "作業中" ? rows : [...rows].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago));
@@ -6184,7 +6213,29 @@ function Phone() {
               <p>API の結果です。</p>
               <pre className="whitespace-pre overflow-x-auto rounded bg-raised px-2 py-1 font-mono text-[13px] leading-6">{"$ curl -s localhost:3000/api/orders.csv\n200 OK  text/csv; charset=utf-8"}</pre>
               <p>マージを承認してください。</p>
-              <button type="button" data-sketch-change="merge-approval:会話のマージするボタン" className="mt-3 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">マージする</button>
+              {s.x.mergeState === "preparing" ? (
+                <div data-sketch-change="merge-status:マージ中の表示" className="mt-3 rounded-lg border border-line bg-surface p-3">
+                  <p className="text-[15px] font-bold text-doing"><span aria-hidden="true" className="mr-1 inline-block animate-spin">◌</span><span role="status">マージしています…</span> <span aria-live="off" className="font-normal">(3秒)</span></p>
+                  <p className="mt-1 text-[13px] text-muted"><span role="status">既定ブランチに反映しています</span></p>
+                </div>
+              ) : s.x.mergeState === "pushing" ? (
+                <div data-sketch-change="merge-status:マージ中の表示" className="mt-3 rounded-lg border border-line bg-surface p-3">
+                  <p className="text-[15px] font-bold text-doing"><span aria-hidden="true" className="mr-1 inline-block animate-spin">◌</span><span role="status">マージしています…</span> <span aria-live="off" className="font-normal">(12秒)</span></p>
+                  <p className="mt-1 text-[13px] text-muted"><span role="status">origin へ push しています</span></p>
+                </div>
+              ) : s.x.mergeState === "issues" ? (
+                <div data-sketch-change="merge-status:マージ中の表示" className="mt-3 rounded-lg border border-line bg-surface p-3">
+                  <p className="text-[15px] font-bold text-doing"><span aria-hidden="true" className="mr-1 inline-block animate-spin">◌</span><span role="status">マージしています…</span> <span aria-live="off" className="font-normal">(18秒)</span></p>
+                  <p className="mt-1 text-[13px] text-muted"><span role="status">issue #519 を閉じています</span></p>
+                </div>
+              ) : s.x.mergeState === "failed" ? (
+                <div role="alert" data-sketch-change="merge-status:失敗の表示" className="mt-3 rounded-lg border border-line bg-surface p-3">
+                  <p className="text-[13px] text-wait">マージできませんでした。既定ブランチ main を origin へ push できませんでした。</p>
+                  <button type="button" className="mt-2 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">もう一度マージする</button>
+                </div>
+              ) : (
+                <button type="button" data-sketch-change="merge-approval:会話のマージするボタン" className="mt-3 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">マージする</button>
+              )}
             </div>
           </div>
         ) : s.x.title === LIST[1].title ? (<>
@@ -6836,6 +6887,14 @@ const SKETCH_VIEWS = {
   "pc-conv--cursor": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal" } }),
   "pc-conv--status": pc({ ...CONV_V, conv: 1 }),
   "pc-conv--merge-approval": pc({ ...CSV_V, mergeApproval: true }),
+  "pc-conv--merge-preparing": pc({ ...CSV_V, mergeApproval: true, mergeState: "preparing" }),
+  "pc-conv--merge-running": pc({ ...CSV_V, mergeApproval: true, mergeState: "pushing" }),
+  "pc-conv--merge-issues": pc({ ...CSV_V, mergeApproval: true, mergeState: "issues" }),
+  "pc-conv--merge-failed": pc({ ...CSV_V, mergeApproval: true, mergeState: "failed" }),
+  "pc-home--merge-preparing": pc({ s: "home" }, null, { keep: { "pc.mergeBoard": "preparing" } }),
+  "pc-home--merge-running": pc({ s: "home" }, null, { keep: { "pc.mergeBoard": "pushing" } }),
+  "pc-home--merge-issues": pc({ s: "home" }, null, { keep: { "pc.mergeBoard": "issues" } }),
+  "pc-home--merge-failed": pc({ s: "home" }, null, { keep: { "pc.mergeBoard": "failed" } }),
   "pc-conv--provider-select": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {preferred:"選択可"} } }),
   "pc-conv--agent": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": { preferred: "Codex" } } }),
   "pc-conv--settings": pc({ ...CONV_V, conv: 1 }, null, { once: { "pc.agentMenu": {} } }),
@@ -7034,6 +7093,12 @@ const SKETCH_VIEWS = {
   "phone-search": phone([{ p: "search" }]),
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
   "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
+  "phone-chat--merge-preparing": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "preparing" } }]),
+  "phone-chat--merge-running": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pushing" } }]),
+  "phone-chat--merge-issues": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "issues" } }]),
+  "phone-chat--merge-failed": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "failed" } }]),
+  "phone-inbox--merge-running": phone([{ p: "inbox" }], { once: { "phone.list": "sections" }, keep: { "phone.mergeList": "pushing" } }),
+  "phone-inbox--merge-failed": phone([{ p: "inbox" }], { once: { "phone.list": "sections" }, keep: { "phone.mergeList": "failed" } }),
   "phone-chat--skills": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "/dev" }, once: { "phone.completion": "chat" } }),
   "phone-chat--files": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "見て。@src" }, once: { "phone.completion": "chat" } }),
   "phone-chat--path": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "@~/src/" }, once: { "phone.completion": "chat" } }),

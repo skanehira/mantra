@@ -134,6 +134,7 @@ type ConversationPart =
   | "status_line"
   | "stage"
   | "pull_requests"
+  | "merge"
   | "timeline"
   | "title";
 import { agentPrompt, switchAgent } from "./switch-agent";

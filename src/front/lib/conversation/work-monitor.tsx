@@ -10,7 +10,18 @@ import {
   selectedTree,
   timelineLines,
 } from "../../components/timeline-pane";
-import { WorkingLine, fullMotion, type MotionPreference } from "../../components/working-line";
+import {
+  WorkingLine,
+  WorkingMark,
+  fullMotion,
+  useTicks,
+  type MotionPreference,
+} from "../../components/working-line";
+import {
+  mergeElapsed,
+  mergePhaseText,
+  type MergeStatus,
+} from "../../../shared/conversation/merge-status";
 import { WaitingLine } from "../../components/waiting-line";
 import { firstKeys } from "../../buffer/hints";
 import { turnProgress } from "../../../shared/activity/last-action";
@@ -425,6 +436,32 @@ export function displayedWorkTime(events: readonly Event[]): WorkTime {
   return workTime;
 }
 
+function MergeProgress({
+  merge,
+  monitor,
+}: {
+  merge: Extract<MergeStatus, { state: "merging" }>;
+  monitor: WorkingSource;
+}) {
+  const { motion } = monitor;
+  const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  useTicks(monitor.schedule, 1000, true);
+  const elapsed = mergeElapsed(merge.startedAt, monitor.now());
+  return (
+    <span aria-label="マージ中の状況">
+      <span className="block text-doing tabular-nums">
+        <span aria-hidden="true" className="inline-block w-[1em] text-center">
+          <WorkingMark still={reducedMotion} schedule={monitor.schedule} />
+        </span>{" "}
+        マージしています… (<span aria-live="off">{elapsed}</span>)
+      </span>
+      <span role="status" className="block text-[12px] text-muted">
+        {mergePhaseText(merge.phase, merge.issue)}
+      </span>
+    </span>
+  );
+}
+
 export function WorkingActivity({
   monitor,
   session,
@@ -437,6 +474,8 @@ export function WorkingActivity({
   const signals = useSyncExternalStore(session.subscribeWorking, session.workingSnapshot);
   const { motion } = monitor;
   const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const merge = data?.conversation.closedAt === null ? data?.merge : null;
+  if (merge?.state === "merging") return <MergeProgress merge={merge} monitor={monitor} />;
   if (data?.conversation.runState !== "working") return null;
   const turn = turnProgress(session.eventRecords());
   const activity = progress?.activity;

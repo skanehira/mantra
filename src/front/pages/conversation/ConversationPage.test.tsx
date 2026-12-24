@@ -6342,3 +6342,48 @@ it("背景の空の会話は自分の分割の入力欄が開いているとき�
     closed: { hint: "指示を書いて送ると、AI が作業を始めます。", focusedPrompt: null },
   });
 });
+
+it("（US-093）PC の会話の末尾に、マージ中の回る印と「マージしています… (<経過>)」と段階の文を出し、1 秒ごとに経過を計算し直す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "done",
+      merge: { state: "merging", startedAt: 88_000, phase: "closing_issues", issue: 519 },
+    }),
+  });
+  const schedules: { fn: () => void; ms: number }[] = [];
+  let now = 100_000;
+  await mount(
+    api,
+    [],
+    (fn, ms) => {
+      schedules.push({ fn, ms });
+      return () => {};
+    },
+    () => now,
+  );
+  expect(await screen.findByText(/マージしています…/)).toHaveTextContent(
+    "マージしています… (12秒)",
+  );
+  expect(screen.getByText("issue #519 を閉じています")).toBeVisible();
+  expect(screen.getByText("12秒").getAttribute("aria-live")).toBe("off");
+  const tick = schedules.find((entry) => entry.ms === 1000)!;
+  now = 101_000;
+  await act(async () => {
+    tick.fn();
+  });
+  expect(screen.getByText(/マージしています…/)).toHaveTextContent("マージしています… (13秒)");
+});
+
+it("（US-093）PC の会話でマージに失敗したら、失敗の文を role=alert で出す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      merge: { state: "failed", error: "マージできませんでした。理由" },
+    }),
+  });
+  await mount(api);
+  expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
+  expect(screen.getByText("もう一度マージする")).toBeVisible();
+});

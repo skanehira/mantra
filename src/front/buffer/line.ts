@@ -104,6 +104,7 @@ export type LineInfo = {
   current?: true;
   progress?: number[];
   tone?: "wait" | "doing" | "done" | "muted";
+  alert?: true;
   strong?: boolean;
   seq?: number;
   seqLine?: number;

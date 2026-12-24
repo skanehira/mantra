@@ -44,6 +44,10 @@ const expectedColumns: Record<string, string[]> = {
     "created_at",
     "merged_at",
     "merge_commit",
+    "merging_started_at",
+    "merge_phase",
+    "merge_issue",
+    "merge_error",
   ],
   completion_usage: [
     "id",

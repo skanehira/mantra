@@ -1,4 +1,5 @@
 import type { BufferController } from "../../buffer/controller";
+import type { MergeStatus } from "../../../shared/conversation/merge-status";
 import type { ConversationApi } from "./types";
 import { createMergeConfirmModal } from "../../components/conversation/MergeConfirmModal";
 
@@ -39,18 +40,24 @@ export async function mergeConversation(deps: {
   title: string;
   defaultBranch: string;
   controller: BufferController;
-  refresh?: () => Promise<void>;
+  refresh?: () => Promise<MergeStatus | null | undefined>;
 }): Promise<void> {
+  let result;
   try {
-    const result = await deps.api.merge(deps.id);
+    result = await deps.api.merge(deps.id);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "マージできませんでした。もう一度操作してください。";
+    const state = await deps.refresh?.().catch(() => undefined);
+    if (state?.state === "merging") return;
+    if (state?.state === "failed") return;
+    deps.controller.notify(message, "error");
+    return;
+  }
+  try {
     if (result.result === "merged")
       deps.controller.notify(mergedMessage(deps.title, deps.defaultBranch, result.failedIssues));
     else deps.controller.notify(result.message, "error");
-  } catch (error) {
-    deps.controller.notify(
-      error instanceof Error ? error.message : "マージできませんでした。もう一度操作してください。",
-      "error",
-    );
   } finally {
     await deps.refresh?.().catch(() => undefined);
   }

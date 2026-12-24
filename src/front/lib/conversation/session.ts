@@ -47,6 +47,7 @@ import type { ShownRead } from "../recap/shown-read";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
 import { mergeConversation, openMergeConfirm } from "./merge-approval";
 import { registerMergeCommand } from "./merge-command";
+import { mergeInProgressMessage } from "../../../shared/conversation/merge-status";
 import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
   ConversationStore,
@@ -553,6 +554,7 @@ export class ConversationSession {
           controller: this.controller,
           splitId: this.mainSplitId,
           stage: () => this.state.data?.currentStage,
+          merging: () => this.state.data?.merge?.state === "merging",
           merge: () => this.requestMerge(),
         }),
       );
@@ -1411,23 +1413,36 @@ export class ConversationSession {
         menuTarget: this.menuTarget(conversationActions.resume.name),
       });
     }
-    if (
-      data.conversation.kind === "chat" &&
-      data.conversation.closedAt === null &&
-      data.currentStage === "merge_approval"
-    )
-      queued.push({
-        kind: "menu",
-        text: "マージする",
-        action: conversationActions.merge.name,
-        menuTarget: this.menuTarget(conversationActions.merge.name),
-        main: true,
-      });
+    if (data.conversation.kind === "chat" && data.conversation.closedAt === null) {
+      const merge = data.merge ?? null;
+      if (merge?.state === "failed") {
+        queued.push({ kind: "note", text: merge.error, tone: "wait", alert: true });
+        queued.push({
+          kind: "menu",
+          text: "もう一度マージする",
+          action: conversationActions.merge.name,
+          menuTarget: this.menuTarget(conversationActions.merge.name),
+          main: true,
+        });
+      } else if (merge === null && data.currentStage === "merge_approval") {
+        queued.push({
+          kind: "menu",
+          text: "マージする",
+          action: conversationActions.merge.name,
+          menuTarget: this.menuTarget(conversationActions.merge.name),
+          main: true,
+        });
+      }
+    }
     this.setTail("queue", queued);
   }
   private async requestMerge(): Promise<void> {
     const data = this.state.data;
     if (!data || this.merging) return;
+    if (data.merge?.state === "merging") {
+      this.controller.notify(mergeInProgressMessage, "error");
+      return;
+    }
     if (data.currentStage !== "merge_approval") {
       this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
       return;
@@ -1449,6 +1464,10 @@ export class ConversationSession {
       this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
       return;
     }
+    if (current.merge?.state === "merging") {
+      this.controller.notify(mergeInProgressMessage, "error");
+      return;
+    }
     openMergeConfirm({
       controller: this.controller,
       title,
@@ -1464,6 +1483,7 @@ export class ConversationSession {
           controller: this.controller,
           refresh: async () => {
             await this.refresh();
+            return this.state.data?.merge ?? null;
           },
         }).finally(() => {
           this.merging = false;

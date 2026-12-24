@@ -27,6 +27,7 @@ import type {
   StageTrigger,
 } from "../activity/stage";
 import type { PullRequestChecks, PullRequestState } from "../pull-request/pr-stage";
+import type { MergePhase } from "../conversation/merge-status";
 import {
   blob,
   check,
@@ -194,6 +195,10 @@ export const conversationMergeApprovals = sqliteTable("conversation_merge_approv
   createdAt: integer("created_at").notNull(),
   mergedAt: integer("merged_at"),
   mergeCommit: text("merge_commit"),
+  mergingStartedAt: integer("merging_started_at"),
+  mergePhase: text("merge_phase").$type<MergePhase>(),
+  mergeIssue: integer("merge_issue"),
+  mergeError: text("merge_error"),
 });
 
 export const designCompletions = sqliteTable(

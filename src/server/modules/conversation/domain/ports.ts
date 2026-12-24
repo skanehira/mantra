@@ -13,6 +13,7 @@ import type {
 } from "../../../../shared/conversation/api";
 import type { StoredEvent } from "../../../../shared/events";
 import type { ConversationStatus } from "../../../../shared/activity/stage";
+import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { QueueItem, MessageDependencies } from "./message-port";
 export type ConversationError = {
   code:
@@ -75,6 +76,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   pullRequestState(id: string): { state: string | null; mergedAt: number | null }[];
   stageEvents(id: string): { stage: string; at: number }[];
   currentStage(id: string): string | null;
+  mergeStatus(id: string): MergeStatus | null;
   relatedConversations(id: string): RelatedConversation[];
   saveConversationStage(id: string, stage: string, at: number): void;
   appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
@@ -107,7 +109,7 @@ export type ConversationDependencies = {
   id(): string;
   workspaceSwitchAttempt(): WorkspaceSwitchAttempt;
   now(): number;
-  changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage")[]): void;
+  changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage" | "merge")[]): void;
   reopened(ids: string[]): void;
 };
 export const emptyDraft = (draft: ConversationDraft | null): ConversationDraft | null =>
