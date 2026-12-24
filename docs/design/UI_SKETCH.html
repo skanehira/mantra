@@ -5040,7 +5040,7 @@ function PC() {
   const closeInput = (text) => {
     if (input?.kind === "パス") { setRegistration(null); returnAfterMove.current=registrationFrom.current; }
     if (input?.kind === "預けた指示の編集") { if (!text.trim()) { showMessage("内容が空です。取り消すときは、届く前の指示の行で dd を押してください", "error"); return; } setQueue((q) => q.map((x) => (x.id === input.id ? { ...x, text: text.trim() } : x))); }
-    else if (input?.kind === "プロンプト") { if (text.trim()) { DRAFT[key] = text; showMessage("書きかけを残しました。i で続きを書けます"); } else delete DRAFT[key]; }
+    else if (input?.kind === "プロンプト") { if (text.trim()) DRAFT[key] = text; else delete DRAFT[key]; }
     /* 質問と指示は、閉じても文と画像を捨てない。印の行から開き直すと続きを書ける */
     else if (input?.kind === "質問" || input?.kind === "指示") {
       /* 直している件でも、閉じたときは外した画像を件に残す。件から外すのは Enter を押したときだけ */

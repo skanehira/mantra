@@ -27,7 +27,13 @@ import { ConversationSession, type ConversationEnvironment } from "../../lib/con
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { createRecapApi } from "../../lib/recap/api";
-import type { ConversationApi, Draft, Event, Snapshot } from "../../lib/conversation/types";
+import type {
+  ConversationApi,
+  Draft,
+  Event,
+  MessageResult,
+  Snapshot,
+} from "../../lib/conversation/types";
 import type { FilesApi } from "../../lib/files/api";
 import { ConversationPage } from "./ConversationPage";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
@@ -1633,7 +1639,7 @@ describe("会話の画面", () => {
     await openLine(main().state.doc.line(3).text);
     expect(navigate).toHaveBeenCalledWith("/conversations/c1/file?path=src%2Fa.ts&line=1");
   });
-  it("（US-025）i で入力を開き、Normal の Esc で閉じても書きかけが残り、Normal の Enter で送れる", async () => {
+  it("（US-025）i で入力を開き、Normal の Esc で閉じても書きかけが残り、メッセージを出さず、Normal の Enter で送れる", async () => {
     const { api, controller } = await mount();
     key(main(), "i");
     act(() => prompt().dispatch({ changes: { from: 0, insert: "作業を頼む" } }));
@@ -1646,10 +1652,7 @@ describe("会話の画面", () => {
       clientId: "tab",
       editedAt: 1000,
     });
-    expect(controller.snapshot().notice).toEqual({
-      message: "書きかけを残しました。i で続きを書けます",
-      kind: "info",
-    });
+    expect(controller.snapshot().notice).toBeNull();
     key(main(), "i");
     expect(prompt().state.doc.toString()).toBe("作業を頼む");
     key(prompt(), "Escape");
@@ -1662,6 +1665,45 @@ describe("会話の画面", () => {
       clientMessageId: "message-id",
     });
     expect(controller.snapshot().prompt).toBeNull();
+  });
+  it("復帰の応答を待つ間に書きかけを残して入力欄を閉じると、預け直しが確定したあとに保存することを知らせる", async () => {
+    const send = deferred<MessageResult>();
+    const api = persistentQueueApi(
+      {
+        id: "queue-1",
+        text: "後の指示",
+        images: [],
+        position: 1,
+        stockItemId: null,
+        clientId: null,
+        createdAt: 0,
+      },
+      { text: "書きかけ", images: [], updatedAt: 10, updatedBy: "other" },
+    );
+    api.send = vi.fn<ConversationApi["send"]>(() => send.promise);
+    const { controller } = await mount(api);
+    const view = main();
+    const row = Array.from({ length: view.state.doc.lines }, (_, i) =>
+      view.state.doc.line(i + 1),
+    ).find((line) => line.text === "届く前の指示: 後の指示")!;
+    act(() => view.dispatch({ selection: { anchor: row.from } }));
+    key(view, "d");
+    key(view, "d");
+    await flush();
+    key(main(), "i");
+    act(() => controller.focus("main"));
+    key(main(), "u");
+    await flush();
+    act(() => controller.focus("prompt"));
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect(controller.snapshot().notice).toEqual({
+      message: "書きかけは預け直しが確定したあとに保存します。",
+      kind: "info",
+    });
+    await act(async () => send.resolve({ result: "delivered", queueItem: null }));
+    await flush();
   });
   it("（US-046）/ の候補は名前に絞る語を含むスキルを説明の一行目と並べ、Tab で選んだスキルを書いた文字列のまま送る", async () => {
     const { api } = await mount();

@@ -1532,7 +1532,7 @@ export class ConversationSession {
     const content = this.queueEditing?.content ?? this.draft.content();
     const close = (text: string) => {
       if (this.queueEditing) this.closeQueueEdit(text);
-      else this.closeDraftPrompt(text, stockIds);
+      else this.closeDraftPrompt(text);
     };
     this.mainPrompts.set(close, stockIds);
     return {
@@ -1564,18 +1564,11 @@ export class ConversationSession {
       },
     };
   }
-  private closeDraftPrompt(text: string, stockIds?: string[]): void {
+  private closeDraftPrompt(text: string): void {
     if (text !== this.draft.content().text) this.editDraft(text);
     void this.saveDraft();
-    const open = firstKeys(this.controller.entries(), "normal", "prompt.open");
-    if (text || this.draft.content().images.length)
-      this.controller.notify(
-        this.undo?.pending
-          ? "書きかけは預け直しが確定したあとに保存します。"
-          : stockIds === undefined
-            ? "書きかけを残しました。" + (open ? `${open} で続きを書けます` : "")
-            : "書きかけを残しました。「指摘を書いて実装に戻す」で続きを書けます",
-      );
+    if ((text || this.draft.content().images.length) && this.undo?.pending)
+      this.controller.notify("書きかけは預け直しが確定したあとに保存します。");
   }
   private async recallQueue(): Promise<void> {
     this.requireUndoResult();
