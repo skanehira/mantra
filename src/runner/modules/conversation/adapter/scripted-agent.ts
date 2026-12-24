@@ -79,18 +79,6 @@ export const noUsageWindows = (): Promise<Result<UsageWindowsAnswer, AgentError>
 export function initOutput(sessionId: string): Extract<AgentOutput, { kind: "init" }> {
   return { kind: "init", sessionId, ...fakeSession, plugins: [], pluginErrors: [] };
 }
-function loadedPlugins(
-  harness: OpenParams["harness"],
-  load: "fail" | undefined,
-): Pick<Extract<AgentOutput, { kind: "init" }>, "plugins" | "pluginErrors"> {
-  if (!harness) return { plugins: [], pluginErrors: [] };
-  if (load === "fail")
-    return {
-      plugins: [],
-      pluginErrors: [{ path: harness.path, message: "読み込みに失敗しました" }],
-    };
-  return { plugins: [harness], pluginErrors: [] };
-}
 export class ScriptedAgent implements AgentPort {
   readonly opened: OpenParams[] = [];
   private historyIndex = 0;
@@ -235,7 +223,8 @@ export class ScriptedAgent implements AgentPort {
         ...session,
         model: actualModel,
         modelDisplayName: actualDisplayName,
-        ...loadedPlugins(params.harness, this.script.plugin_load),
+        plugins: [],
+        pluginErrors: [],
       });
     pushInit();
     let turnsStarted = 0;

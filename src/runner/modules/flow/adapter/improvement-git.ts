@@ -3,7 +3,10 @@ import { lstat, mkdir, readFile, realpath, rm, unlink, writeFile } from "node:fs
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 import { runCommand, type CommandResult } from "../../../../shared/command";
-import { harnessSource, harnessTimeoutMs } from "../../../../shared/settings/harness";
+import {
+  improvementGitTimeoutMs,
+  improvementRepositorySource,
+} from "../../../../shared/settings/improvement";
 import { gitMessage } from "../../../../shared/workspace/isolated-merge-tree";
 import type { ImprovementGit, ImprovementGitError } from "../domain/improvement-git-port";
 
@@ -40,7 +43,7 @@ export function createImprovementGit(options: {
       cwd,
       env: gitEnv,
       stdin,
-      signal: AbortSignal.any([stop, AbortSignal.timeout(harnessTimeoutMs)]),
+      signal: AbortSignal.any([stop, AbortSignal.timeout(improvementGitTimeoutMs)]),
     });
   const failure = (result: CommandResult): ImprovementGitError => ({ message: gitMessage(result) });
   const checked = async (
@@ -95,7 +98,7 @@ export function createImprovementGit(options: {
         );
         return opened.map(() => path);
       }
-      const source = harnessSource(repository, options.home);
+      const source = improvementRepositorySource(repository, options.home);
       const path = join(options.state, "improvements", "repos", target);
       if (existsSync(path)) {
         const url = await run(path, ["config", "--get", "remote.origin.url"]);
@@ -180,6 +183,28 @@ export function createImprovementGit(options: {
       }
       const added = await checked(workspace, ["add", "-A", "--", ...changes.keys()]);
       return added.isErr() ? err(added.error) : commitHead(workspace, message);
+    },
+    async amend(workspace) {
+      const status = await run(workspace, ["status", "--porcelain"]);
+      if (status.exitCode !== 0) return err(failure(status));
+      if (status.stdout.trim() === "") {
+        const head = await checked(workspace, ["rev-parse", "HEAD"]);
+        return head.map((commit) => ({ commit, changed: false }));
+      }
+      const added = await checked(workspace, ["add", "-A"]);
+      if (added.isErr()) return err(added.error);
+      const amended = await checked(workspace, [
+        "commit",
+        "--amend",
+        "--no-edit",
+        "--no-verify",
+        "-q",
+      ]);
+      if (amended.isErr()) return err(amended.error);
+      return (await checked(workspace, ["rev-parse", "HEAD"])).map((commit) => ({
+        commit,
+        changed: true,
+      }));
     },
     async removeWorkspace(repositoryPath, path) {
       await run(repositoryPath, ["worktree", "remove", "--force", path]);

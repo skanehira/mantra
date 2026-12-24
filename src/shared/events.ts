@@ -258,14 +258,6 @@ export const eventSchema = z.discriminatedUnion("type", [
       terminal_reason: z.string().optional(),
       input_seq: z.number().int().positive().optional(),
       agent: turnAgentSchema.optional(),
-      harness: z
-        .object({
-          name: z.string(),
-          version: z.string().nullable(),
-          commit: z.string(),
-          loaded: z.boolean(),
-        })
-        .optional(),
     }),
   ),
   event(

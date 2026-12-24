@@ -158,6 +158,7 @@ async function fixture(
     clock,
     uuid,
     log: () => {},
+    appRepository: home,
   });
   const hub = new WsHub(database.sqlite);
   const notices: unknown[] = [];
@@ -274,6 +275,7 @@ async function fixture(
         clock,
         uuid,
         log: () => {},
+        appRepository: home,
       });
     },
   };

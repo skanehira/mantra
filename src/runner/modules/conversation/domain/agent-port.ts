@@ -39,7 +39,7 @@ export type AppTool = {
     ctx: { conversationId: string; projectId: string },
   ): Promise<{ text: string; isError: boolean }>;
 };
-export type AgentHarness = { path: string; name: string; version: string | null };
+export type AgentHarness = { path: string };
 export type OpenParams = {
   agent: Agent;
   apiProvider: ApiProvider | null;

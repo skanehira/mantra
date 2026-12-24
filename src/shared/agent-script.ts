@@ -152,7 +152,6 @@ export const agentScriptSchema = z.object({
       ]),
     )
     .default([]),
-  plugin_load: z.literal("fail").optional(),
   usage_windows: z
     .union([
       z.literal("fail"),

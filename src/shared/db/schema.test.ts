@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { applyMigrations, migrations } from "./migrate";
+import { isImprovementTarget, lessonStatus } from "../lessons/status";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   columnNames,
@@ -93,7 +94,6 @@ const expectedColumns: Record<string, string[]> = {
     "urgency",
     "note",
     "agent",
-    "harness",
     "lesson_id",
     "discard_reason",
     "created_at",
@@ -526,7 +526,7 @@ it("改善案を変更セットとコメントに合わせる移行で、AI が�
       VALUES ('l', 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 1, 1);
     `);
     const insert = sqlite.prepare(
-      "INSERT INTO improvements (id, lesson_id, kind, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, rejected_by, created_at, updated_at) VALUES (?, 'l', 'add', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, ?, ?, 1, 1)",
+      "INSERT INTO improvements (id, lesson_id, kind, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, rejected_by, created_at, updated_at) VALUES (?, 'l', 'add', 'project', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, ?, ?, 1, 1)",
     );
     insert.run("open", "open", null);
     insert.run("rejected", "rejected", "developer");
@@ -538,11 +538,11 @@ it("改善案を変更セットとコメントに合わせる移行で、AI が�
         .prepare("SELECT id, source, target, state, head_commit FROM improvements ORDER BY id")
         .all(),
     ).toEqual([
-      { id: "open", source: "lessons", target: "harness", state: "open", head_commit: "c2" },
+      { id: "open", source: "lessons", target: "project", state: "open", head_commit: "c2" },
       {
         id: "rejected",
         source: "lessons",
-        target: "harness",
+        target: "project",
         state: "rejected",
         head_commit: "c2",
       },
@@ -565,5 +565,97 @@ it("改善案を変更セットとコメントに合わせる移行で、AI が�
     ).not.toEqual(expect.arrayContaining(["lesson_id", "kind", "checked", "rejected_by"]));
   } finally {
     sqlite.close();
+  }
+});
+
+it("ハーネスの設定と取得物の片付けの移行で、旧設定とレビュー待ちのハーネスの改善案を消し、結びついた教訓を改善案の対象に戻す", () => {
+  const home = createTempHome();
+  const sqlite = new Database(join(home, "migrate.db"));
+  try {
+    sqlite.pragma("foreign_keys = ON");
+    applyMigrations(sqlite, migrations.slice(0, 44))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO settings (key, value) VALUES ('harness_repository', '"me/harness"'), ('harness_state', '{}'), ('implementation_skill', '"dev-impl"'), ('vapid_key', '{"publicKey":"p","privateKey":"q"}');
+      INSERT INTO lessons (id, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, created_at, updated_at)
+      VALUES ('l', 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 1, 1);
+      INSERT INTO improvements (id, source, target, repository_path, default_branch, branch, base_commit, head_commit, title, body, loosens_verification, state, created_at, updated_at)
+      VALUES ('open', 'lessons', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, 'open', 1, 1),
+             ('applying', 'lessons', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, 'applying', 1, 1),
+             ('applied', 'lessons', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, 'applied', 1, 1),
+             ('rejected', 'lessons', 'harness', '/r', 'main', 'b', 'c1', 'c2', 't', 'b', 0, 'rejected', 1, 1);
+      INSERT INTO improvement_lessons (improvement_id, lesson_id) VALUES ('open', 'l'), ('applied', 'l');
+      INSERT INTO improvement_items (id, improvement_id, path, state, conflict_resolved, created_at, updated_at)
+      VALUES ('item-open', 'open', 'harness/a.md', 'open', 0, 1, 1), ('item-applied', 'applied', 'harness/a.md', 'applied', 0, 1, 1);
+      INSERT INTO improvement_comments (id, item_id, author, body, changed_diff, failed, created_at)
+      VALUES ('comment-open', 'item-open', 'developer', 'b', 0, 0, 1), ('comment-applied', 'item-applied', 'developer', 'b', 0, 0, 1);
+      INSERT INTO lesson_candidates(id, conversation_id, project_id, conversation_started_at, seq_from, seq_to, occurred_at, kind, statement, applies_when, rule_status, direction, first_failed_stage, target, flagged, urgency, note, harness, lesson_id, created_at)
+      VALUES ('c1', 'a', 'p', 1, 1, 1, 10, 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 0, 'normal', 'n', '{}', 'l', 10),
+             ('c2', 'b', 'p', 1, 1, 1, 20, 'scope', 's', 'w', 'absent', 'short', 'design', 'harness', 0, 'normal', 'n', '{}', 'l', 20);
+    `);
+    const proposals = () =>
+      sqlite
+        .prepare(
+          "SELECT i.state AS state FROM improvement_lessons l JOIN improvements i ON i.id = l.improvement_id WHERE l.lesson_id = 'l'",
+        )
+        .all() as { state: string }[];
+    const evidence = () =>
+      (
+        sqlite
+          .prepare(
+            "SELECT conversation_id AS conversationId, flagged, occurred_at AS occurredAt, conversation_started_at AS conversationStartedAt FROM lesson_candidates WHERE lesson_id = 'l' ORDER BY occurred_at",
+          )
+          .all() as {
+          conversationId: string;
+          flagged: number;
+          occurredAt: number;
+          conversationStartedAt: number;
+        }[]
+      ).map((item) => ({ ...item, flagged: item.flagged === 1 }));
+    const lesson = { kind: "scope" as const, appliedAt: null, dismissedAt: null, mergedInto: null };
+    expect(lessonStatus(lesson, evidence(), proposals())).toBe("proposed");
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    const keys = sqlite
+      .prepare("SELECT key FROM settings ORDER BY key")
+      .all()
+      .map((row) => (row as { key: string }).key);
+    expect(keys).not.toContain("implementation_skill");
+    expect(keys).toContain("vapid_key");
+    expect(keys).not.toEqual(expect.arrayContaining(["harness_repository", "harness_state"]));
+    expect(
+      sqlite
+        .prepare("SELECT id FROM improvements ORDER BY id")
+        .all()
+        .map((row) => (row as { id: string }).id),
+    ).toEqual(["applied", "rejected"]);
+    expect(
+      sqlite
+        .prepare("SELECT improvement_id FROM improvement_lessons ORDER BY improvement_id")
+        .all()
+        .map((row) => (row as { improvement_id: string }).improvement_id),
+    ).toEqual(["applied"]);
+    expect(
+      sqlite
+        .prepare("SELECT id FROM improvement_items ORDER BY id")
+        .all()
+        .map((row) => (row as { id: string }).id),
+    ).toEqual(["item-applied"]);
+    expect(
+      sqlite
+        .prepare("SELECT id FROM improvement_comments ORDER BY id")
+        .all()
+        .map((row) => (row as { id: string }).id),
+    ).toEqual(["comment-applied"]);
+    expect(
+      sqlite
+        .prepare("SELECT name FROM pragma_table_info('lesson_candidates')")
+        .all()
+        .map((row) => (row as { name: string }).name),
+    ).not.toContain("harness");
+    const status = lessonStatus(lesson, evidence(), proposals());
+    expect(status).toBe("ready");
+    expect(isImprovementTarget({ status, target: "harness", removed: false })).toBe(true);
+  } finally {
+    sqlite.close();
+    removeTempHome(home);
   }
 });

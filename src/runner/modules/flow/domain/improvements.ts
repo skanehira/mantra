@@ -58,6 +58,19 @@ export function insidePaths(path: string, paths: readonly string[]): boolean {
   return paths.length === 0 || paths.some((root) => path === root || path.startsWith(root + "/"));
 }
 
+export const harnessTarget = "harness";
+export const harnessGeneratedPrefix = "harness/codex-agents/";
+
+export function editablePath(
+  target: ImprovementTarget,
+  path: string,
+  paths: readonly string[],
+): boolean {
+  if (target === "harness")
+    return path.startsWith(`${harnessTarget}/`) && !path.startsWith(harnessGeneratedPrefix);
+  return insidePaths(path, paths);
+}
+
 const safePath = (path: string) =>
   !path.startsWith("/") && !path.split("/").some((part) => part === ".." || part === "");
 
@@ -67,11 +80,16 @@ export function applyEdits(
   edits: readonly ImprovementEdit[],
   read: (path: string) => string | null,
   paths: readonly string[],
+  target?: ImprovementTarget,
 ): Result<FileChanges, string> {
   const changes: FileChanges = new Map();
   const current = (path: string) => (changes.has(path) ? changes.get(path)!.after : read(path));
   for (const edit of edits) {
     if (!safePath(edit.path)) return err(`${edit.path} はリポジトリの中のパスではありません。`);
+    if (target === "harness" && edit.path.startsWith(harnessGeneratedPrefix))
+      return err(
+        `${edit.path} は Codex 用の生成物なので変えられません。原本 (harness/agents/*.md) を直してください。`,
+      );
     if (!insidePaths(edit.path, paths))
       return err(
         `${edit.path} は対象のパスの外のファイルです。対象のパスの中だけを変えてください。`,
@@ -98,12 +116,12 @@ export function applyEdits(
   return ok(changes);
 }
 
-const reviewFile = (path: string) => /^agents\/review[^/]*\.md$/.test(path);
+const reviewFile = (path: string) => /^(?:harness\/)?agents\/review[^/]*\.md$/.test(path);
 const verificationFile = (path: string) =>
-  path === "agents/review-impl.md" ||
+  /^(?:harness\/)?agents\/review-impl\.md$/.test(path) ||
   path.startsWith("hooks/") ||
-  path.startsWith("scripts/") ||
-  /^skills\/[^/]+\/scripts\//.test(path);
+  /^(?:harness\/)?scripts\//.test(path) ||
+  /^(?:harness\/)?skills\/[^/]+\/scripts\//.test(path);
 
 function removesLines(before: string | null, after: string | null) {
   if (before === null) return false;
@@ -172,7 +190,7 @@ export function checkProposal(
   const proposal = parsed.data;
   if (proposal.loosensVerification && proposal.justification === null)
     return err("loosensVerification を真にしたときは justification に根拠を書いてください。");
-  const changes = applyEdits(proposal.edits, context.read, context.paths);
+  const changes = applyEdits(proposal.edits, context.read, context.paths, context.target);
   if (changes.isErr()) return err(changes.error);
   if (!proposal.loosensVerification && loosensByApp(context.target, changes.value)) {
     if (attempt === 0)
@@ -232,7 +250,7 @@ export function checkCommentReply(
   const reply = parsed.data;
   let changes: FileChanges | null = null;
   if (reply.edits !== null) {
-    const applied = applyEdits(reply.edits, context.read, context.paths);
+    const applied = applyEdits(reply.edits, context.read, context.paths, context.target);
     if (applied.isErr()) return err(applied.error);
     changes = applied.value;
   }
@@ -264,7 +282,7 @@ export function checkReapply(
   const parsed = reapplyOutcomeSchema.safeParse(parsedJson.value);
   if (!parsed.success) return err("当て直しの形が合いません: " + issues(parsed.error));
   const outcome = parsed.data;
-  const applied = applyEdits(outcome.edits, context.read, context.paths);
+  const applied = applyEdits(outcome.edits, context.read, context.paths, context.target);
   if (applied.isErr()) return err(applied.error);
   const loosens = checkLoosens(
     context.target,
@@ -302,7 +320,7 @@ export function checkFailureReply(
   const reply = parsed.data;
   let changes: FileChanges | null = null;
   if (reply.edits !== null) {
-    const applied = applyEdits(reply.edits, context.read, context.paths);
+    const applied = applyEdits(reply.edits, context.read, context.paths, context.target);
     if (applied.isErr()) return err(applied.error);
     changes = applied.value;
   }
@@ -955,7 +973,6 @@ export type ImprovementWithLessons = ImprovementRow & {
 
 export interface ImprovementRepository {
   settings(): {
-    harnessRepository: string | null;
     personalRepository: string | null;
     personalPaths: string;
   };

@@ -14,8 +14,6 @@ import { Hono } from "hono";
 import type { Result } from "neverthrow";
 import { z } from "zod";
 import {
-  harnessRefreshInput,
-  harnessRefreshErrors,
   answerSchema,
   switchAgentIpcSchema,
   renameTitleIpcSchema,
@@ -38,7 +36,6 @@ import {
 } from "../../stock/usecase/propose-thread-finish";
 import type { StockSendResponse } from "../../../../shared/stock";
 import { stopProject } from "../../flow/usecase/stop-project";
-import type { Harness } from "../../settings/usecase/harness";
 import type { Logger } from "../../../../shared/log";
 import type { ConversationRuntime, DeliveryError, OperationError } from "../usecase/runtime";
 
@@ -54,8 +51,6 @@ function wireResult(value: unknown): unknown {
 export type IpcExtensions = {
   cliImports?: Pick<CliSessionImports, "list" | "messages" | "open">;
   improvements?: Hono;
-  refreshHarness?: () => void;
-  refreshHarnessAndWait?: Harness["refreshAndWait"];
   aggregateStats?: () => Promise<void>;
   sendStock?: (
     id: string,
@@ -372,22 +367,6 @@ export function createIpcRoutes(
     stopProject(runtime, id, callerCancelled),
   );
   if (extensions.improvements) app.route("/", extensions.improvements);
-  const refreshHarness = extensions.refreshHarness;
-  if (refreshHarness)
-    app.post("/harness/refresh", (c) => {
-      refreshHarness();
-      return c.body(null, 204);
-    });
-  const refreshAndWait = extensions.refreshHarnessAndWait;
-  if (refreshAndWait)
-    app.post("/harness/refresh-and-wait", async (c) => {
-      const input = harnessRefreshInput.safeParse(await c.req.json().catch(() => null));
-      if (!input.success) return c.json({ error: harnessRefreshErrors.invalid_input }, 400);
-      const result = await refreshAndWait(input.data.repository);
-      if (result.isOk()) return c.json({ harness: result.value });
-      const status = { conflict: 409, runner_unavailable: 503, internal: 500 } as const;
-      return c.json({ error: harnessRefreshErrors[result.error] }, status[result.error]);
-    });
   const aggregateStats = extensions.aggregateStats;
   if (aggregateStats)
     app.post("/stats/aggregate", async (c) => {

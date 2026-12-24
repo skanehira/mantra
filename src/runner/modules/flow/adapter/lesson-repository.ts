@@ -1,6 +1,3 @@
-import { readdirSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { parseDocument } from "yaml";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -22,46 +19,9 @@ import { selectedModelFor, resolveDefaultAgent } from "../../../../shared/agent"
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
-import type { HarnessLease } from "../../settings/usecase/harness";
+import type { HarnessSource } from "../../settings/adapter/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
 import { closedForLessons, type LessonRepository } from "../domain/lessons";
-
-export function readHarnessIndex(root: string) {
-  const files = (dir: string) => {
-    const path = join(root, dir);
-    if (!existsSync(path)) return [];
-    return readdirSync(path, { recursive: true, encoding: "utf8" }).sort();
-  };
-  const names = [
-    ...files("skills")
-      .filter((p) => p.endsWith("/SKILL.md"))
-      .map((p) => join("skills", p)),
-    ...files("agents")
-      .filter((p) => p.endsWith(".md"))
-      .map((p) => join("agents", p)),
-  ].flatMap((path) => {
-    const header = readFileSync(join(root, path), "utf8").match(
-      /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/,
-    )?.[1];
-    if (!header) return [];
-    const document = parseDocument(header);
-    const name = document.get("name");
-    const value = document.get("description");
-    const description =
-      document.errors.length && typeof value !== "string"
-        ? header.match(/^description:[ \t]*(.+)$/m)?.[1]
-        : value;
-    return typeof name === "string" && name && typeof description === "string" && description.trim()
-      ? [name + " " + description.trim()]
-      : [];
-  });
-  return [
-    ...names,
-    ...files("guidelines")
-      .filter((p) => p.endsWith(".md"))
-      .map((p) => join("guidelines", p)),
-  ].join("\n");
-}
 
 type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   id: string;
@@ -85,7 +45,7 @@ const readSql = `${unreadSelect}
 export function createLessonRepository(
   database: OpenedDatabase,
   id: () => string,
-  borrow: () => HarnessLease | null,
+  harness: HarnessSource,
   turnRunning: (id: string) => boolean,
 ): LessonRepository {
   const { db, sqlite } = database;
@@ -101,7 +61,6 @@ export function createLessonRepository(
       .all()
       .map((row) => row.id);
   const keys = improvementSettingsSchema.shape;
-  let cached: { path: string; index: string } | undefined;
   return {
     enabled: () => keys.improvement_enabled.parse(setting("improvement_enabled")),
     agentSettings() {
@@ -223,15 +182,7 @@ export function createLessonRepository(
       });
     },
     index() {
-      const lease = borrow();
-      if (!lease) return null;
-      try {
-        const path = lease.current.path;
-        if (cached?.path !== path) cached = { path, index: readHarnessIndex(path) };
-        return cached.index;
-      } finally {
-        lease.release();
-      }
+      return harness.readTableOfContents();
     },
     transaction(action) {
       return sqlite.transaction(action).immediate();

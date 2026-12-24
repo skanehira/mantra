@@ -1,5 +1,28 @@
 import { z } from "zod";
-import { readHarnessRepository } from "./harness";
+
+const ownerRepository = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+const gitUrl = /^(?:https:\/\/.+|ssh:\/\/.+|git@[^:\s]+:.+)$/;
+const absolutePath = /^(?:\/|~\/)/;
+const maxLength = 500;
+
+export const improvementGitTimeoutMs = 120_000;
+
+export type ImprovementRepositoryRead = { ok: true; value: string | null } | { ok: false };
+
+export function readImprovementRepository(input: string | null): ImprovementRepositoryRead {
+  const value = input?.trim() ?? "";
+  if (value === "") return { ok: true, value: null };
+  if (Array.from(value).length > maxLength) return { ok: false };
+  return ownerRepository.test(value) || gitUrl.test(value) || absolutePath.test(value)
+    ? { ok: true, value }
+    : { ok: false };
+}
+
+export function improvementRepositorySource(repository: string, home: string): string {
+  if (ownerRepository.test(repository)) return `https://github.com/${repository}.git`;
+  if (repository.startsWith("~/")) return `${home}/${repository.slice(2)}`;
+  return repository;
+}
 
 export const improvementSettingsSchema = z.object({
   improvement_enabled: z.boolean().default(true),
@@ -47,7 +70,7 @@ const validPaths = (value: string) =>
 
 export const improvementInputSchema = z.strictObject({
   enabled: z.boolean(),
-  personalRepository: z.string().refine((value) => readHarnessRepository(value).ok),
+  personalRepository: z.string().refine((value) => readImprovementRepository(value).ok),
   personalPaths: z.string().refine(validPaths),
 });
 export type ImprovementInput = z.infer<typeof improvementInputSchema>;

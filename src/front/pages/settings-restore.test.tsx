@@ -32,8 +32,6 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     lastRestore: null,
     push: { vapidPublicKey: null },
     defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-    implementationSkill: null,
-    harness: { repository: null, status: "none", current: null, error: null },
     improvement: {
       enabled: true,
       personalRepository: "",
@@ -56,11 +54,8 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     {
       load,
       replace: async () => current.keymap,
-      saveHarness: async () => {},
-      refreshHarness: async () => current.harness,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
-      saveImplementationSkill: async () => {},
     },
     (error) => notice(error instanceof Error ? error.message : error, "error"),
   );
@@ -183,6 +178,22 @@ it("復元前の取得を配信が引き継いだら、最後に取得した稼�
   expect(f.controller.snapshot().confirmation?.text).toBe(
     "11/26 03:00 の内容に戻します。動いている AI 8 件を止めます。",
   );
+  act(() => f.dispose());
+});
+
+it("復元前の設定の読み直しだけが失敗したら、理由を知らせて確認を中止する", async () => {
+  const f = fixture();
+  await openMenu(f);
+  f.load.mockRejectedValueOnce(new Error("設定を読み直せません"));
+  await act(async () => {
+    await f.controller.run("settings.restore-select", {
+      window: "right",
+      view: "backups",
+      line: 0,
+    });
+  });
+  expect(f.notice).toHaveBeenCalledExactlyOnceWith("設定を読み直せません", "error");
+  expect(f.controller.snapshot().confirmation).toBeNull();
   act(() => f.dispose());
 });
 

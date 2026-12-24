@@ -10,10 +10,10 @@ const section = readFileSync(
   .split("\n### ")[0]!;
 const block = section.split("```text\n")[1]!.split("\n```")[0]!;
 
-it("ハーネスがあるときの追加の指示は、プラグインの名前の付いたスキルを使わせる設計書の文と一致する", () => {
-  expect(harnessInstructions({ name: "harness" })).toBe(block);
+it("ハーネスを渡すときの追加の指示は、プラグイン harness の付いたスキルを使わせる設計書の文と一致する", () => {
+  expect(harnessInstructions({ path: "/app/harness" })).toBe(block);
 });
 
-it("ハーネスが無いときは追加の指示を渡さない", () => {
+it("ハーネスのディレクトリが無いときは追加の指示を渡さない", () => {
   expect(harnessInstructions(null)).toBe("");
 });

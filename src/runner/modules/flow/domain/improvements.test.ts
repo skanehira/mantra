@@ -6,6 +6,7 @@ import {
   checkProposal,
   checkReapply,
   commitMessage,
+  editablePath,
   editsPrompt,
   groupingPrompt,
   historyText,
@@ -305,6 +306,41 @@ it("強さは、検査・フック・スクリプトのファイルなら check�
   expect(strengthOf(["hooks/a.ts"])).toBe("check");
   expect(strengthOf(["agents/review-impl.md"])).toBe("review");
   expect(strengthOf(["guidelines/core/a.md"])).toBe("text");
+  expect(strengthOf(["harness/scripts/a.ts"])).toBe("check");
+  expect(strengthOf(["harness/skills/dev-impl/scripts/a.sh"])).toBe("check");
+  expect(strengthOf(["harness/agents/review-impl.md"])).toBe("review");
+  expect(strengthOf(["harness/guidelines/core/a.md"])).toBe("text");
+});
+
+it("ハーネスの案は harness/ の下の原本だけを変えられ、codex-agents の生成物は変えられない", () => {
+  expect(editablePath("harness", "harness/skills/dev-spec/SKILL.md", ["harness"])).toBe(true);
+  expect(editablePath("harness", "harness/codex-agents/review-impl.toml", ["harness"])).toBe(false);
+  expect(editablePath("harness", "docs/rule.md", ["harness"])).toBe(false);
+  const read = (path: string) => (path === "harness/agents/a.md" ? "元\n" : null);
+  expect(
+    applyEdits(
+      [{ path: "harness/agents/a.md", op: "replace", old: "元", new: "新" }],
+      read,
+      ["harness"],
+      "harness",
+    ).isOk(),
+  ).toBe(true);
+  expect(
+    applyEdits(
+      [{ path: "harness/codex-agents/a.toml", op: "create", content: "x" }],
+      read,
+      ["harness"],
+      "harness",
+    ).isErr(),
+  ).toBe(true);
+  expect(
+    applyEdits(
+      [{ path: "docs/a.md", op: "create", content: "x" }],
+      read,
+      ["harness"],
+      "harness",
+    ).isErr(),
+  ).toBe(true);
 });
 
 it("教訓の改善の種類とコミットメッセージ", () => {

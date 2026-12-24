@@ -131,6 +131,10 @@ export class FakeGit {
     return sha;
   }
 
+  hasRepository(repositoryPath: string): boolean {
+    return this.repositories.has(repositoryPath);
+  }
+
   addRemote(repositoryPath: string, url = `${repositoryPath}.remote.git`): void {
     const repository = this.repository(repositoryPath);
     repository.remote = { url, branches: new Map() };
@@ -735,6 +739,15 @@ export class FakeGit {
         readFile: async (workspace, path) => filesOf(workspace)?.[path] ?? null,
         commit: async (workspace, changes, message) =>
           ok(this.commit(workspace, message, Object.fromEntries(changes))),
+        amend: async (workspace) => {
+          const tree = this.liveTree(workspace);
+          if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
+          const head = this.headOf(tree);
+          if (tree.uncommitted.length === 0) return ok({ commit: head, changed: false });
+          const message = this.commits.get(head)!.message;
+          const commit = this.commit(workspace, message, {}, { amend: true });
+          return ok({ commit, changed: true });
+        },
         removeWorkspace: async (_repositoryPath, path) => {
           if (this.liveTree(path)) this.removeWorktree(path);
         },

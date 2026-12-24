@@ -82,7 +82,6 @@ function seedLessons() {
     seqTo: 2,
     note: "範囲を誤った",
     agent: null,
-    harness: null,
     flagged: false,
   };
   const latest = {
@@ -90,7 +89,6 @@ function seedLessons() {
     id: "new",
     conversationId: "d",
     occurredAt: 3,
-    harness: { name: "h", version: null, commit: "v" },
     agent: { agent: "codex", model: "M", effort: "high" },
   } as const;
   const middle = { ...ev, id: "middle", occurredAt: 2 };
@@ -161,10 +159,7 @@ it("プロジェクトの確認中に読み取りが失敗したら、内部の�
   expect(await get("?project=p")).toEqual(readFailure);
 });
 
-it.each([
-  ["agent", '{"agent":"codex"}'],
-  ["harness", '{"name":"harness"}'],
-] as const)(
+it.each([["agent", '{"agent":"codex"}']] as const)(
   "保存済みの根拠の %s が欠けていたら不完全な一覧を返さず読み取り失敗として扱う",
   async (column, invalid) => {
     seedLessons();

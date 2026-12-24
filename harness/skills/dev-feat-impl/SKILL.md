@@ -1,0 +1,78 @@
+---
+name: dev-feat-impl
+description: >-
+  1 件の issue、または設計書と確定した要件を実装する会話のスキル。対象を受け取り、対象が無ければ実装せずに終わる。 implementer →
+  review-impl → high と medium の修正 → 検証 → 証跡を会話に並べて merge_approval の工程へ知らせる
+  までの実装ループを 1 本にまとめる。PR は作らず push もしない。マージは開発者が会話の「マージする」ボタンで承認し、 アプリが手元の既定ブランチに
+  squash merge する。dev-impl が作る子の会話と、dev-feat-spec の complete_design の
+  引き渡し先の両方で使う。
+allowed-tools: Read, Edit, Write, Glob, Grep, Bash, Agent, Skill
+model: opus
+argument-hint: '[issue 番号]'
+---
+# dev-feat-impl — 1 issue の実装ループ
+
+- 種別: skill (手順書)
+
+1 件の issue、または設計書と確定した要件を実装し、検証と証跡まで終えて、マージ承認の工程へ知らせる。PR は作らず、push もしない。マージはアプリが開発者の承認で行う。
+
+**`<HARNESS_ROOT>`**: このスキルの置き場所 (起動したときに渡される、この SKILL.md があるディレクトリ) の 2 つ上のディレクトリの絶対パスに置き換えて読む。subagent (dev-impl-implementer・review-impl) を起動するときは、依頼の本文の先頭に `HARNESS_ROOT=<その絶対パス>` の 1 行を入れる。
+
+## Step 0: 対象を確かめる
+
+- 引数か会話の指示から対象を取る。issue 番号があれば、`gh issue view <N> --repo <REPO_SLUG> --json number,title,body,state,labels` で本文とラベルを読む。その issue が存在しない・close されているなら、実装せずに理由を報告して終わる。
+- issue 番号が無いときは、会話の指示にある設計書 (`docs/design/features/` など)、確定した要件、受け入れ条件、追加の指示を読む。どちらも無ければ実装せずに理由を報告して終わる。
+- 作業ディレクトリは会話の worktree である。未コミットの変更があれば実装を始める前に扱いずれかを決め、作業を始める。
+- `docs/design/DESIGN.md` があれば「開発・検証コマンド」と「既知の制約」を読む。設計書があれば読む。
+
+## Step 1: 実装 (implementer subagent)
+
+`dev-impl-implementer` subagent をモデル opus を明示して起動する。渡すものは対象 (issue があればその本文、無ければ設計書のパスと確定した要件)、作業ディレクトリ、テストと DoD の実行コマンドである。実装は TDD (RED → GREEN → REFACTOR) で行わせる。implementer の報告 (`summary`、`test_result`、`dod_result`、`docs_updates`、証跡の撮り方) を受け取る。
+
+## Step 2: レビューと修正 (review-impl subagent)
+
+`review-impl` subagent をモデル opus を明示して起動し、差分を fresh context で検査させる。high が無くなるまで、指摘の修正と確認レビューを繰り返す。
+
+- 修正は implementer に渡すか、親が直す。親が直したら確認レビューを通す。
+- medium は直すか、直さない理由を最終報告に書く。
+- 収束しないときは、残った指摘と状況を報告して止まる。
+
+## Step 3: コミットと検証
+
+1. 変更を論理単位で Conventional Commit にする (`<HARNESS_ROOT>/guidelines/core/commit.md`、STRUCTURAL / BEHAVIORAL の分離)。コミットの実行は Haiku subagent に委譲してよい (メッセージの起草とステージ対象は親が決める)。
+2. プロジェクトのテスト全体・lint・フォーマット検査を、コミットの後にまとめて 1 回実行し、すべて exit code 0 を確かめる。issue があれば `## DoD`、無ければ設計書の「テスト方針」に書かれたコマンドも実行する。出力が巨大なもの (E2E など) は実行だけ Haiku subagent に委譲する。失敗したら Step 2 に戻る。
+   **差分と無関係な失敗の切り分け**: 落ちたのが差分の触れていないテストだけのときは、次を 1 回ずつ試す。全体の流し直しは繰り返さない。
+   1. 落ちたテストだけを単独で実行する
+   2. 並列度を下げて全体を 1 回実行する
+   3. 変更前のコミットで同じ条件で実行する (`git -C <作業ディレクトリ> worktree add --detach <一時パス> <実装を始めた時点のコミット>` で別の worktree を作り、終わったら消す)
+   1 か 2 で通ったときと、3 でも同じく落ちたときは差分と無関係と判断し、試したコマンドと結果・根拠を最終報告に書いて先へ進む。
+3. 既定ブランチの最新を取り込む必要があれば、`git fetch origin` の後に `git rebase origin/<既定ブランチ>` を行う。衝突を解いたら Step 2 の確認レビューと Step 3 の検証をやり直す。push はしない。
+
+## Step 4: 証跡を会話に並べる
+
+実装と検証が終わったら、画面のスクリーンショットと API の実行結果を撮る。画面の変更があるときは E2E か `verify-app` の手順で撮り、撮った画像は Read で開いて確かめる。撮り直しは別のファイル名で撮る。証跡は PR に貼らず、会話に並べる (画像と実行結果の本文)。撮り直しが必要になったら、同じ手順で撮り直す。
+
+## Step 5: マージ承認を知らせる
+
+アプリの `report_conversation_stage` ツールで `merge_approval` を知らせる。入力を `{ "stage": "merge_approval" }` とし、対象の issue があるときだけ `issues` に番号の配列を足す (`{ "stage": "merge_approval", "issues": [<N>] }`)。issue の番号は正の整数の配列で渡す。
+
+- 作業場所に未コミットの変更が残っていれば、先にコミットする。未コミットの変更があると `merge_approval` は受け付けられない。
+- 会話に open の PR があると `merge_approval` は受け付けられない。PR は作らない。
+- 知らせが成功したら、開発者に「証跡を確かめて、会話の中の『マージする』ボタンで承認してください」と伝えて終わる。マージと issue の close はアプリが行う。自分で merge や push をしない。
+
+## Step 6: マージ承認のあとの対応
+
+- 開発者が会話に指摘を書くと、工程は `implement` に戻り、承認の記録が消える。指摘に沿って Step 1〜5 をやり直す。
+- マージでコンフリクトすると、工程が `implement` に戻り、会話に `merge_conflict` の発言が届く。既定ブランチの変更を取り込み (`git rebase` か `git merge`)、衝突を解いて、検証をやり直し、画面や応答が変わるなら証跡も取り直して、もう一度 `merge_approval` を知らせる。
+- マージが済むとアプリが工程を `done` にし、対象の issue があれば issue を close する。AI が `done` を知らせる必要はない。
+
+## テスト
+
+- 結合と E2E はプロジェクトのコマンドに従う。実装した振る舞いの受け入れ基準を確かめるテストを足す。
+- テストのコマンドは `docs/design/DESIGN.md`「開発・検証コマンド」に従う。
+
+## 関連
+
+- `dev-impl`: ready の issue を並べてこのスキルの会話を作るオーケストレーター
+- `dev-feat-spec`: 対話で設計し、`complete_design` でこのスキルの会話へ渡す
+- `dev-bugfix`: バグ修正のループ

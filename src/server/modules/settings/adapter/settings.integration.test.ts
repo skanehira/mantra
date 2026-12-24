@@ -42,8 +42,6 @@ const initial = {
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
-  implementationSkill: null,
-  harness: { repository: null, status: "none", current: null, error: null },
   improvement: {
     enabled: true,
     personalRepository: "",
@@ -127,18 +125,6 @@ describe("設定と配信", () => {
         },
         body: JSON.stringify(body),
       });
-    const saveHarness = (body: unknown) =>
-      fetch(owner + "/api/settings/harness", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const refreshHarness = (repository: unknown) =>
-      fetch(peer + "/api/settings/harness/refresh", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ repository }),
-      });
     return {
       home,
       database,
@@ -149,8 +135,6 @@ describe("設定と配信", () => {
       connect,
       read,
       save,
-      saveHarness,
-      refreshHarness,
     };
   }
 
@@ -332,156 +316,6 @@ describe("設定と配信", () => {
     expect(await f.read()).toEqual(initial);
   });
 
-  it("ハーネスのリポジトリを保存すると、空白を除いて書き、ランナーに取得を頼み、設定の変更を配信して取得中を返す", async () => {
-    const requests: string[] = [];
-    const f = await fixture(undefined, (method, path) => {
-      requests.push(`${method} ${path}`);
-      if (path === "/agents/codex/models")
-        return Promise.resolve(
-          Response.json({
-            models: [{ id: "gpt-6.2", displayName: "GPT", isDefault: true, apiProvider: null }],
-            apiProviders: [],
-          }),
-        );
-      return Promise.resolve(new Response(null, { status: 204 }));
-    });
-    const ws = f.connect(f.owner);
-    await once(ws, "open");
-    const event = nextMessage(ws);
-
-    const response = await f.saveHarness({ repository: "  skanehira/harness " });
-
-    const preparing = {
-      repository: "skanehira/harness",
-      status: "preparing",
-      current: null,
-      error: null,
-    };
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ harness: preparing });
-    expect(requests).toEqual(["POST /harness/refresh"]);
-    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    const current = { name: "harness", version: "0.1.0", commit: "c".repeat(40), preparedAt: 10 };
-    f.database.db
-      .insert(settings)
-      .values({
-        key: "harness_state",
-        value: {
-          repository: "skanehira/harness",
-          status: "ready",
-          current: { ...current, path: "/state/harness/versions/c" },
-          error: null,
-        },
-      })
-      .run();
-    expect(await f.read()).toEqual({
-      ...initial,
-      harness: { repository: "skanehira/harness", status: "ready", current, error: null },
-    });
-
-    expect((await f.saveHarness({ repository: " " })).status).toBe(200);
-    expect(await f.read()).toEqual(initial);
-    expect(requests).toEqual(["POST /harness/refresh", "POST /harness/refresh"]);
-  });
-
-  it("実装スキルを保存すると、前後の空白を除いて settings に書き、設定の変更を配信する。空か null ならキーを消して未設定に戻す", async () => {
-    const f = await fixture();
-    const ws = f.connect(f.owner);
-    await once(ws, "open");
-    const put = (body: unknown) =>
-      fetch(f.owner + "/api/settings/implementation-skill", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const event = nextMessage(ws);
-    const saved = await put({ skill: "  dev-impl  " });
-    expect([saved.status, await saved.json()]).toEqual([200, { implementationSkill: "dev-impl" }]);
-    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-    expect(await f.read()).toEqual({ ...initial, implementationSkill: "dev-impl" });
-    expect(f.database.db.select().from(settings).all()).toContainEqual({
-      key: "implementation_skill",
-      value: "dev-impl",
-    });
-    for (const body of [{ skill: "" }, { skill: "   " }, { skill: null }]) {
-      const cleared = nextMessage(ws);
-      const response = await put(body);
-      expect([response.status, await response.json()]).toEqual([
-        200,
-        { implementationSkill: null },
-      ]);
-      await expect(cleared).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
-      expect(await f.read()).toEqual(initial);
-      expect(
-        f.database.db
-          .select()
-          .from(settings)
-          .all()
-          .some((row) => row.key === "implementation_skill"),
-      ).toBe(false);
-    }
-  });
-
-  it("実装スキルの保存は、空白を含む・200 文字を超える・形の合わない入力を保存せず 400 を返し、配信もしない", async () => {
-    const f = await fixture();
-    const ws = f.connect(f.owner);
-    await once(ws, "open");
-    let received = 0;
-    ws.on("message", () => {
-      received += 1;
-    });
-    const put = (body: unknown) =>
-      fetch(f.owner + "/api/settings/implementation-skill", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const message = "実装スキルには空白を含まない 1〜200 文字で指定してください。";
-    for (const body of [
-      { skill: "dev impl" },
-      { skill: "dev　impl" },
-      { skill: "a".repeat(201) },
-      { skill: "dev-impl", extra: true },
-      {},
-      { skill: 1 },
-      null,
-    ]) {
-      const response = await put(body);
-      expect([response.status, await response.json()]).toEqual([
-        400,
-        { error: { code: "invalid_input", message } },
-      ]);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(received).toBe(0);
-    expect(await f.read()).toEqual(initial);
-    expect(
-      f.database.db
-        .select()
-        .from(settings)
-        .all()
-        .some((row) => row.key === "implementation_skill"),
-    ).toBe(false);
-  });
-
-  it("保存済みの実装スキルが文字列でないか形に合わないときは、未設定として読む", async () => {
-    const f = await fixture();
-    for (const value of ["with space", "a".repeat(201), 123, true, { skill: "dev-impl" }]) {
-      f.database.db
-        .insert(settings)
-        .values({ key: "implementation_skill", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
-      expect((await f.read()).implementationSkill).toBeNull();
-    }
-    f.database.db
-      .insert(settings)
-      .values({ key: "implementation_skill", value: "dev-impl" })
-      .onConflictDoUpdate({ target: settings.key, set: { value: "dev-impl" } })
-      .run();
-    expect((await f.read()).implementationSkill).toBe("dev-impl");
-  });
-
   it("改善の設定を保存すると、空白を除いて書き、設定の変更を配信する", async () => {
     const f = await fixture();
     f.database.db
@@ -586,145 +420,6 @@ describe("設定と配信", () => {
     });
     expect([response.status, (await f.read()).improvement]).toEqual([400, initial.improvement]);
   });
-
-  it("ランナーに取得を頼めなくても、ハーネスのリポジトリを保存して 200 を返す", async () => {
-    const f = await fixture(undefined, () => Promise.reject(new Error("つながりません")));
-
-    const response = await f.saveHarness({ repository: "/Users/me/harness" });
-
-    expect(response.status).toBe(200);
-    expect((await f.read()).harness).toEqual({
-      repository: "/Users/me/harness",
-      status: "preparing",
-      current: null,
-      error: null,
-    });
-  });
-
-  it.each([[{ repository: "./harness" }], [{ repository: 1 }], [{}]])(
-    "ハーネスのリポジトリに書けない値 (%j) は 400 で、保存した値を残す",
-    async (body) => {
-      const f = await fixture();
-      expect((await f.saveHarness({ repository: "me/harness" })).status).toBe(200);
-
-      const response = await f.saveHarness(body);
-
-      expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({
-        error: {
-          code: "invalid_input",
-          message:
-            "ハーネスのリポジトリは、owner/repo、git の URL、/ か ~/ で始まる絶対パスのどれかで書いてください。",
-        },
-      });
-      expect((await f.read()).harness.repository).toBe("me/harness");
-    },
-  );
-
-  const repository = "me/harness";
-  const result = {
-    harness: {
-      repository,
-      status: "ready",
-      current: { name: "harness", version: null, commit: "a".repeat(40), preparedAt: 1 },
-      error: null,
-    },
-  };
-  const conflict = {
-    error: {
-      code: "conflict",
-      message: "ハーネスの設定が変わりました。取得元を確認してください。",
-    },
-  };
-  const unavailable =
-    "AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。";
-  const unsupported = "ランナーを更新してから、ハーネスを更新してください。";
-  const unreadable = "ハーネスの更新結果を確認できませんでした。設定を開き直してください。";
-
-  it.each([null, "  ", "./local"])("手動更新の取得元が %j なら 400 で拒否する", async (input) => {
-    const f = await fixture();
-    const response = await f.refreshHarness(input);
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      error: { code: "invalid_input", message: "更新するハーネスの設定を確認してください。" },
-    });
-  });
-
-  it("別の端末からの古い要求はランナーに送らず 409 とし、保存済みの設定を残す", async () => {
-    const requests: string[] = [];
-    const f = await fixture(undefined, async (_method, path) => {
-      requests.push(path);
-      return Response.json(result);
-    });
-    await f.saveHarness({ repository: "/other" });
-    const response = await f.refreshHarness(repository);
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual(conflict);
-    expect(requests).toEqual(["/harness/refresh"]);
-    expect((await f.read()).harness.repository).toBe("/other");
-  });
-
-  it("手動更新には 120 秒の期限を渡し、ランナーから返るまでに設定が変われば 409 にする", async () => {
-    const calls: unknown[] = [];
-    const f = await fixture(undefined, async (...args) => {
-      calls.push(args);
-      f.database.sqlite.prepare("DELETE FROM settings WHERE key = 'harness_repository'").run();
-      return Response.json(result);
-    });
-    f.database.db.insert(settings).values({ key: "harness_repository", value: repository }).run();
-    const response = await f.refreshHarness(repository);
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual(conflict);
-    expect(calls).toEqual([
-      [
-        "POST",
-        "/harness/refresh-and-wait",
-        { repository },
-        { timeoutMs: 120_000, missingRouteMessage: unsupported },
-      ],
-    ]);
-    expect(await f.read()).toEqual(initial);
-  });
-
-  it.each([
-    ["未対応", 404, null, 503, "runner_unavailable", unsupported],
-    [
-      "旧版の案内",
-      503,
-      { error: { code: "runner_unavailable", message: unsupported } },
-      503,
-      "runner_unavailable",
-      unsupported,
-    ],
-    ["切断", 503, null, 503, "runner_unavailable", unavailable],
-    ["取得元の不一致", 409, null, 409, "conflict", conflict.error.message],
-    [
-      "版なしの成功",
-      200,
-      { harness: { ...result.harness, current: null } },
-      500,
-      "internal",
-      unreadable,
-    ],
-    [
-      "別の取得元",
-      200,
-      { harness: { ...result.harness, repository: "/other" } },
-      500,
-      "internal",
-      unreadable,
-    ],
-    ["応答の読み取り失敗", 500, null, 500, "internal", unreadable],
-  ] as const)(
-    "ランナーの %s を手動更新の失敗として返す",
-    async (_name, status, body, expected, code, message) => {
-      const f = await fixture(undefined, async () => Response.json(body, { status }));
-      f.database.db.insert(settings).values({ key: "harness_repository", value: repository }).run();
-      const response = await f.refreshHarness(repository);
-      expect(response.status).toBe(expected);
-      expect(await response.json()).toEqual({ error: { code, message } });
-    },
-  );
 
   it("（US-027）旧設定を Space で補い、プレフィックスだけの変更でも版を更新し、省略した PUT では現在値を保つ", async () => {
     const f = await fixture();

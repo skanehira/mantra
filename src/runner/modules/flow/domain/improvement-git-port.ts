@@ -5,7 +5,7 @@ export type ImprovementFile = { path: string; size: number };
 
 export interface ImprovementGit {
   clone(input: {
-    target: "harness" | "personal";
+    target: "personal";
     repository: string;
   }): Promise<Result<string, ImprovementGitError>>;
   defaultBranch(repositoryPath: string): Promise<Result<string, ImprovementGitError>>;
@@ -26,6 +26,9 @@ export interface ImprovementGit {
     changes: ReadonlyMap<string, string | null>,
     message: string,
   ): Promise<Result<string, ImprovementGitError>>;
+  amend(
+    workspace: string,
+  ): Promise<Result<{ commit: string; changed: boolean }, ImprovementGitError>>;
   removeWorkspace(repositoryPath: string, path: string): Promise<void>;
   removeBranch(repositoryPath: string, branch: string): Promise<void>;
   fetchTip(

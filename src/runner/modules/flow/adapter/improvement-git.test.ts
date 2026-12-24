@@ -250,13 +250,13 @@ it("git の URL の設定は、状態のディレクトリに clone し、設定
   const second = repository("second");
   const secondHead = commitFile(second, "b.md", "二つ目\n");
   const port = improvementGit();
-  const cloned = await port.clone({ target: "harness", repository: `file://${first}` });
+  const cloned = await port.clone({ target: "personal", repository: `file://${first}` });
   const recloned = (
-    await port.clone({ target: "harness", repository: `file://${second}` })
+    await port.clone({ target: "personal", repository: `file://${second}` })
   )._unsafeUnwrap();
   expect([cloned._unsafeUnwrap(), recloned, git(recloned, "rev-parse", "HEAD")]).toEqual([
-    join(root, "state", "improvements", "repos", "harness"),
-    join(root, "state", "improvements", "repos", "harness"),
+    join(root, "state", "improvements", "repos", "personal"),
+    join(root, "state", "improvements", "repos", "personal"),
     secondHead,
   ]);
 });

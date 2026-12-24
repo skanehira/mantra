@@ -5,8 +5,8 @@ import {
 } from "./conversation-creation";
 
 describe("新しい会話を作る入力", () => {
-  it("題名は 40 文字、最初の指示は 8,000 文字までをコードポイントで数えて受け付ける", () => {
-    const title = "😀".repeat(40);
+  it("題名は 80 文字、最初の指示は 8,000 文字までをコードポイントで数えて受け付ける", () => {
+    const title = "😀".repeat(80);
     const instruction = "あ".repeat(8_000);
     expect(parseCreateConversationInput({ title, instruction })).toEqual({
       ok: true,
@@ -14,11 +14,11 @@ describe("新しい会話を作る入力", () => {
     });
   });
 
-  it("題名が 40 文字を超えると、文字数と直し方を日本語で返す", () => {
-    expect(parseCreateConversationInput({ title: "あ".repeat(41), instruction: "指示" })).toEqual({
+  it("題名が 80 文字を超えると、文字数と直し方を日本語で返す", () => {
+    expect(parseCreateConversationInput({ title: "あ".repeat(81), instruction: "指示" })).toEqual({
       ok: false,
       message:
-        "title は 40 文字以内にしてください (指定された題名は 41 文字です)。短い題名に変更してください。",
+        "title は 80 文字以内にしてください (指定された題名は 81 文字です)。短い題名に変更してください。",
     });
   });
 
@@ -44,7 +44,7 @@ describe("新しい会話を作る入力", () => {
   it("題名か最初の指示が空白だけなら受け付けない", () => {
     expect(parseCreateConversationInput({ title: " 　 ", instruction: "指示" })).toEqual({
       ok: false,
-      message: "title には空白だけでない 1〜40 文字の題名を指定してください。",
+      message: "title には空白だけでない 1〜80 文字の題名を指定してください。",
     });
     expect(parseCreateConversationInput({ title: "題名", instruction: "\n  \t" })).toEqual({
       ok: false,

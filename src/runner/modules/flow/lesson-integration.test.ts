@@ -17,7 +17,7 @@ import {
 } from "../../../shared/db/schema";
 import type { CompleteParams } from "../conversation/domain/agent-port";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
-import { readHarnessIndex } from "./adapter/lesson-repository";
+import { createHarnessSource } from "../settings/adapter/harness-source";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -40,7 +40,6 @@ const candidate = {
 } as const;
 const flagged = { ...candidate, flagged: true };
 const agent = { agent: "codex", model: "model-a", effort: "high" };
-const harness = { name: "harness", version: "1", commit: "a".repeat(40) };
 const f = flowFixture({
   rules: [],
   fallback: [{ text: "完了" }, { end: "success" }],
@@ -106,7 +105,6 @@ function append(id: string, after: number, text: string) {
           duration_ms: 0,
           permission_denials: 0,
           agent,
-          harness: { ...harness, loaded: true },
         },
         createdAt: after + 13,
       },
@@ -169,7 +167,6 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
     occurredAt: 12,
     createdAt: 1000000,
     agent,
-    harness,
     lessonId: null,
     discardReason: null,
   };
@@ -308,7 +305,6 @@ it("（US-089）会話を閉じるとき、サブエージェントの報告と�
           duration_ms: 0,
           permission_denials: 0,
           agent,
-          harness: { ...harness, loaded: true },
         },
         createdAt: 19,
       },
@@ -784,23 +780,20 @@ it("（US-089）利用枠切れで列が止まった後に会話が足されて�
 });
 
 it("ハーネスの目次はスキルとサブエージェントの説明、規約のパスだけを読む", () => {
+  const root = join(f.home, "harness");
   for (const dir of ["skills/check", "agents", "guidelines/core"])
-    mkdirSync(join(f.home, dir), { recursive: true });
+    mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(
-    join(f.home, "skills/check/SKILL.md"),
+    join(root, "skills/check/SKILL.md"),
     "---\nname: 'check'\ndescription: >-\n  設計時に\n  確認する\nargument-hint: 対象\n---\n本文",
   );
   writeFileSync(
-    join(f.home, "agents/watch.md"),
+    join(root, "agents/watch.md"),
     "---\nname: watch\ndescription: '見張る'\n---\n本文",
   );
-  writeFileSync(
-    join(f.home, "agents/legacy.md"),
-    "---\nname: legacy\ndescription: 以前の形式 (mode: fix)\n---\n本文",
-  );
-  writeFileSync(join(f.home, "guidelines/core/testing.md"), "本文");
-  expect(readHarnessIndex(f.home)).toBe(
-    "check 設計時に 確認する\nlegacy 以前の形式 (mode: fix)\nwatch 見張る\nguidelines/core/testing.md",
+  writeFileSync(join(root, "guidelines/core/testing.md"), "本文");
+  expect(createHarnessSource(root).readTableOfContents()).toBe(
+    "check 設計時に 確認する\nwatch 見張る\nguidelines/core/testing.md",
   );
 });
 
@@ -1168,9 +1161,8 @@ it("取り消した発言は会話の始まりにも根拠の端点にも数え�
       row.conversationStartedAt,
       row.occurredAt,
       row.agent,
-      row.harness,
     ]),
-  ).toEqual([[3, 4, 12, 14, agent, harness]]);
+  ).toEqual([[3, 4, 12, 14, agent]]);
   expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 5, scannedAt: 1000000 }]);
 });
 

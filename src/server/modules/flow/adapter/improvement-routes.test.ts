@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { createApp } from "../../../app";
 import { incomingWith } from "../../identity/test-support";
@@ -330,27 +331,24 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
   });
 });
 
-it.each([
-  ["harness", "owner/harness"],
-  ["personal", "~/dotfiles"],
-] as const)(
-  "%s の改善案は、設定のリポジトリの書き方をリポジトリとして返す",
-  async (target, repository) => {
-    seed();
-    database.db
-      .insert(settings)
-      .values([
-        { key: "harness_repository", value: "owner/harness" },
-        { key: "personal_repository", value: "~/dotfiles" },
-      ])
-      .run();
-    database.db
-      .insert(improvements)
-      .values({ ...row(), id: "h", target, projectId: null, createdAt: 1 })
-      .run();
-    expect((await request("/improvements/h")).body.repository).toBe(repository);
-  },
-);
+it("ハーネスの改善案は、アプリのリポジトリのディレクトリの名前をリポジトリとして返す", async () => {
+  seed();
+  database.db
+    .insert(improvements)
+    .values({ ...row(), id: "h", target: "harness", projectId: null, createdAt: 1 })
+    .run();
+  expect((await request("/improvements/h")).body.repository).toBe(basename(home));
+});
+
+it("個人の指示の改善案は、設定のリポジトリの書き方をリポジトリとして返す", async () => {
+  seed();
+  database.db.insert(settings).values({ key: "personal_repository", value: "~/dotfiles" }).run();
+  database.db
+    .insert(improvements)
+    .values({ ...row(), id: "h", target: "personal", projectId: null, createdAt: 1 })
+    .run();
+  expect((await request("/improvements/h")).body.repository).toBe("~/dotfiles");
+});
 
 it("反映済みの改善案は、反映したコミットの親との差分を変更の単位に入れる", async () => {
   seed();

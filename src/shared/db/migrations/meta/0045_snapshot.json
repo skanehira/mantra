@@ -1949,13 +1949,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "harness": {
-          "name": "harness",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "lesson_id": {
           "name": "lesson_id",
           "type": "text",

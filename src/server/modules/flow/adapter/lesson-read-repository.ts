@@ -9,7 +9,7 @@ import {
 } from "../../../../shared/db/schema";
 import { lessonStatus, type LessonProposal } from "../../../../shared/lessons/status";
 import { turnAgentSchema } from "../../../../shared/events";
-import { lessonHarnessSchema, type Lesson, type LessonQuery } from "../../../../shared/api/lessons";
+import type { Lesson, LessonQuery } from "../../../../shared/api/lessons";
 
 export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) {
   const { db, sqlite } = database;
@@ -44,7 +44,6 @@ export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) 
         flagged: c.flagged,
         note: c.note,
         agent: c.agent,
-        harness: c.harness,
         conversationStartedAt: c.conversationStartedAt,
       })
       .from(c)
@@ -57,7 +56,6 @@ export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) 
       items.push({
         ...record,
         agent: turnAgentSchema.nullable().parse(record.agent),
-        harness: lessonHarnessSchema.nullable().parse(record.harness),
       });
       evidence.set(lessonId!, items);
     }

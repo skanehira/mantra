@@ -10,7 +10,7 @@ export function registerImplementationTool(
     {
       name: "complete_design",
       description:
-        '承認した設計の完了を mantra に知らせます。主の AI が呼び、サブエージェントからは呼ばないでください。会話 ID、プロジェクト、作業ディレクトリ、エージェント、実行コマンドは引数で指定しません。設計だけの完了は mode=design_only で知らせ、実装に進むときは mode=implement と skill・skill_source・subject・base_commit を渡して、新しい会話と worktree で実装を始めます。全体の設定の実装スキルを使うときは、skill_source に {setting: "implementation_skill"} を指定します。',
+        "承認した設計の完了を mantra に知らせます。主の AI が呼び、サブエージェントからは呼ばないでください。会話 ID、プロジェクト、作業ディレクトリ、エージェント、実行コマンドは引数で指定しません。設計だけの完了は mode=design_only で知らせ、実装に進むときは mode=implement と subject・base_commit を渡して、新しい会話と worktree で実装を始めます。実装スキルは、設計に使ったスキル (dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl) で決まります。",
       input: completeDesignInputShape,
       alwaysLoad: true,
       autoAllow: true,

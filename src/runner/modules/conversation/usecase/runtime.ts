@@ -18,7 +18,7 @@ import {
   queueReceipts,
 } from "./accepted-delivery";
 import { RunOptions } from "./run-options";
-import type { AgentHarness, Command, CommandCache } from "../domain/agent-port";
+import type { Command, CommandCache } from "../domain/agent-port";
 import {
   ConversationWorkspaceChanged,
   ConversationWriteBusy,
@@ -157,18 +157,11 @@ export type RuntimeOptions = {
   tools?: AppToolRegistry;
   commands?: CommandCache;
   toolImages?: ImageWritePort;
-  harness?: HarnessLeases;
   childMerge?: {
     source(targetId: string): string | null;
     pendingQuestion(conversationId: string): boolean;
     decidedStage(conversationId: string): string;
   };
-};
-export type HarnessLeases = {
-  borrow(
-    agent: Conversation["agent"],
-  ): { harness: AgentHarness; commit: string; release(): void } | null;
-  samePath(a: string, b: string): boolean;
 };
 export type SendInput = {
   text: string;
@@ -295,9 +288,6 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   contextUsage?: ContextUsage | null;
   initialModel?: string;
   effort?: string | null;
-  harness: (AgentHarness & { commit: string }) | null;
-  harnessGeneration: number;
-  harnessLoaded: boolean;
 };
 export type CommandsResult = { commands: Command[]; loading: boolean };
 export type CommandsError = { code: "commands_failed" | "not_found"; message: string };
@@ -320,7 +310,6 @@ export class ConversationRuntime {
   executions = new Map<string, Execution>();
   private commandLoads = new Map<string, Promise<void>>();
   private commandFailures = new Map<string, string>();
-  private harnessGeneration = 0;
   private operations = new Map<string, Promise<unknown>>();
   private worktreeRestorer: ((id: string) => Promise<void>) | undefined;
   private acceptedDeliveries = new Map<string, { instructionId: string; job: Promise<void> }>();
@@ -791,7 +780,6 @@ export class ConversationRuntime {
     if (opened) return opened;
     const resumeAt = rebuild === undefined ? this.store.pendingRebuild(c.id) : rebuild;
     let execution: Execution | undefined;
-    const lease = this.options.harness?.borrow(c.agent) ?? null;
     let settings: ReturnType<RunOptions["build"]>;
     let session: AgentSession;
     const reminders = new TimelineReminders();
@@ -804,7 +792,7 @@ export class ConversationRuntime {
         this.log(id, `タイムラインの定期レポートを生成できませんでした (${reason})。`),
     });
     try {
-      settings = this.runOptions.build(c, lease?.harness ?? null);
+      settings = this.runOptions.build(c);
       session = this.options.agent.open({
         sessionId: c.sessionId ?? this.options.uuid(),
         resume: c.sessionId !== null,
@@ -847,20 +835,13 @@ export class ConversationRuntime {
         onPermission: (request) => this.askPermission(c.id, execution, request),
       });
     } catch (error) {
-      lease?.release();
+      reports.close();
       throw error;
     }
     const close = session.close.bind(session);
-    let returned = false;
     session.close = () => {
-      if (lease && returned) return;
-      returned = true;
       reports.close();
-      try {
-        close();
-      } finally {
-        lease?.release();
-      }
+      close();
     };
     execution = {
       reports,
@@ -893,9 +874,6 @@ export class ConversationRuntime {
       awaitingPromptStart: false,
       firstPromptAfterResume: c.sessionId !== null && settings.agent === "claude",
       initialized: false,
-      harness: lease ? { ...lease.harness, commit: lease.commit } : null,
-      harnessGeneration: this.harnessGeneration,
-      harnessLoaded: false,
     };
     this.executions.set(c.id, execution);
     return execution;
@@ -1089,8 +1067,7 @@ export class ConversationRuntime {
           (opened.streamEnded ||
             (settings !== null &&
               (opened.model !== settings.model ||
-                opened.permissionMode !== settings.permissionMode ||
-                opened.harnessGeneration !== this.harnessGeneration)) ||
+                opened.permissionMode !== settings.permissionMode)) ||
             opened.cwd !== (acceptance?.workspace?.path ?? c.cwd) ||
             opened.worktreeId !== (acceptance?.workspace?.id ?? worktreeId))
         )
@@ -1831,7 +1808,6 @@ export class ConversationRuntime {
       execution.initialModel = output.model;
       execution.contextUsage = null;
       recordInitStatusLine(this.statusLineDeps, id, output, sessionSaved);
-      this.checkHarness(id, execution, output);
       execution.initialized = true;
       void this.rememberLiveCommands(id, execution).catch((error: unknown) =>
         this.log(id, "スキルの一覧を取れませんでした。", error),
@@ -1965,7 +1941,6 @@ export class ConversationRuntime {
           }
         },
       );
-      if (execution.agent === "claude") execution.harnessLoaded = false;
       recordTurnStatusLine(this.statusLineDeps, id, {
         end: output,
         context,
@@ -2063,28 +2038,12 @@ export class ConversationRuntime {
     }
     this.recordAssistantOutput(id, execution, outputEvents(output));
   }
-  private checkHarness(
-    id: string,
-    execution: Execution,
-    output: Extract<AgentOutput, { kind: "init" }>,
-  ): void {
-    const harness = execution.harness;
-    const leases = this.options.harness;
-    if (!harness || !leases) return;
-    const passed = (path: string | null) => path !== null && leases.samePath(path, harness.path);
-    execution.harnessLoaded = output.plugins.some((plugin) => passed(plugin.path));
-    if (execution.initialized || execution.harnessLoaded) return;
-    const reason =
-      output.pluginErrors.find((error) => passed(error.path))?.message ?? "理由は分かりません";
-    this.options.notice(id, `ハーネスのプラグインを読み込めませんでした: ${reason}`, "error");
-  }
   private turnEndEvents(
     id: string,
     execution: Execution,
     output: Extract<AgentOutput, { kind: "turn_end" }>,
     normalCompletion: boolean,
   ): ConversationEvent[] {
-    const harness = execution.harness;
     const revision = this.store.handoffBoundary(id)?.seq ?? 0;
     const inputSeq =
       normalCompletion && revision > 0 && execution.turnActive && execution.startSeq > revision
@@ -2103,16 +2062,6 @@ export class ConversationRuntime {
                 effort: execution.effort ?? null,
               },
               ...(inputSeq === undefined ? {} : { input_seq: inputSeq }),
-              ...(harness
-                ? {
-                    harness: {
-                      name: harness.name,
-                      version: harness.version,
-                      commit: harness.commit,
-                      loaded: execution.harnessLoaded,
-                    },
-                  }
-                : {}),
             },
           }
         : event,
@@ -2319,13 +2268,8 @@ export class ConversationRuntime {
     const key = this.commandKey(conversation);
     const commands = await execution.session.commands();
     if (execution.streamEnded || this.executions.get(id) !== execution) return undefined;
-    if (execution.harnessGeneration === this.harnessGeneration)
-      this.options.commands?.remember(id, key, commands);
+    this.options.commands?.remember(id, key, commands);
     return commands;
-  }
-  harnessChanged(): void {
-    this.harnessGeneration++;
-    this.options.commands?.clear();
   }
   async commands(id: string): Promise<Result<CommandsResult, CommandsError>> {
     const conversation = this.store.get(id);
@@ -2352,8 +2296,7 @@ export class ConversationRuntime {
       });
     }
     if (!this.commandLoads.has(projectKey)) {
-      const lease = this.options.harness?.borrow(agent) ?? null;
-      const generation = this.harnessGeneration;
+      const harness = this.runOptions.harness();
       const load = Promise.resolve()
         .then(() =>
           this.options.agent.commands({
@@ -2361,19 +2304,17 @@ export class ConversationRuntime {
             agent,
             apiProvider: key.apiProvider,
             model: key.model,
-            ...(lease ? { harness: lease.harness } : {}),
+            ...(harness ? { harness } : {}),
           }),
         )
         .catch((error: unknown) =>
           err({ message: error instanceof Error ? error.message : "一覧を取れませんでした" }),
         )
         .then((result) => {
-          if (generation !== this.harnessGeneration) return;
           if (result.isOk()) this.options.commands?.remember(id, key, result.value);
           else this.commandFailures.set(projectKey, result.error.message);
         })
         .finally(() => {
-          lease?.release();
           this.commandLoads.delete(projectKey);
         });
       this.commandLoads.set(projectKey, load);

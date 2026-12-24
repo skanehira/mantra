@@ -8,16 +8,6 @@ import {
   type KeymapEntry,
 } from "../../shared/settings/keymap-schema";
 import { settingsSchema, type Settings } from "../../shared/settings/settings-schema";
-import {
-  harnessRefreshFailure,
-  harnessRefreshResponse,
-  type HarnessView,
-} from "../../shared/settings/harness";
-import {
-  stepHarnessRefresh,
-  type RefreshState,
-  type RefreshEvent,
-} from "../components/settings/harness-refresh";
 import type { KeymapPort } from "../buffer/keymap/registry";
 
 type SettingsRead = Settings & { keymapRevision?: string };
@@ -25,11 +15,8 @@ type ReadPurpose = "open" | "save" | "restore" | "keymap" | "initial-keymap";
 type SettingsApi = {
   load(): Promise<SettingsRead>;
   replace(entries: KeymapEntry[], revision?: string, leader?: string): Promise<KeymapConfig | null>;
-  saveHarness(repository: string | null): Promise<void>;
-  refreshHarness(repository: string): Promise<HarnessView>;
   saveImprovement(input: ImprovementInput): Promise<void>;
   saveDefaultAgent(input: DefaultAgentInput): Promise<void>;
-  saveImplementationSkill(skill: string | null): Promise<void>;
 };
 
 const apiMessage = z.object({ error: z.object({ message: z.string() }) });
@@ -59,17 +46,6 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
       if (revision !== undefined && response.status === 412) return null;
       return keymapSchema.parse(await body(response, "キーの割り当てを保存できませんでした。"));
     },
-    async refreshHarness(repository) {
-      const response = await fetcher("/api/settings/harness/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repository }),
-      }).catch(() => null);
-      if (!response) throw new Error(harnessRefreshFailure);
-      const parsed = harnessRefreshResponse.safeParse(await body(response, harnessRefreshFailure));
-      if (!parsed.success) throw new Error(harnessRefreshFailure);
-      return parsed.data.harness;
-    },
     async saveImprovement(input) {
       const response = await fetcher("/api/settings/improvement", {
         method: "PUT",
@@ -78,14 +54,6 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
       });
       await body(response, "改善の設定を保存できませんでした。");
     },
-    async saveHarness(repository) {
-      const response = await fetcher("/api/settings/harness", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ repository }),
-      });
-      await body(response, "ハーネスの設定を保存できませんでした。");
-    },
     async saveDefaultAgent(input) {
       const response = await fetcher("/api/settings/agent", {
         method: "PUT",
@@ -93,14 +61,6 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify(input),
       });
       await body(response, "全体の AI の設定を保存できませんでした。");
-    },
-    async saveImplementationSkill(skill) {
-      const response = await fetcher("/api/settings/implementation-skill", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skill }),
-      });
-      await body(response, "実装スキルを保存できませんでした。");
     },
   };
 }
@@ -128,40 +88,17 @@ export function createSettingsStore(
       listeners.delete(listener);
     };
   };
-  let manual: RefreshState = { kind: "idle" };
-  let nextRequest = 0;
-  let pendingHarnessSaves = 0;
-  const savingHarness = () => pendingHarnessSaves > 0;
-  const transition = (event: RefreshEvent) => {
-    const result = stepHarnessRefresh(manual, event);
-    manual = result.state;
-    return result;
-  };
-  const subscribeHarness = (listener: () => void) => {
-    const unsubscribe = subscribe(listener);
-    return () => {
-      unsubscribe();
-      transition({ type: "close" });
-    };
-  };
   const readSettings = (
     source: "caller" | "background" | "internal" = "internal",
   ): Promise<SettingsRead> => {
     if (writes > 0) refreshAfterWrite = true;
     backgroundPending ||= source === "background";
-    let manualFailure: Error | undefined;
-    const confirmation = manual.kind === "pending" && manual.reply ? manual.request : undefined;
     const request = api
       .load()
       .then((settings) => {
         if (pendingRead === request && writes === 0) {
           current = settings;
           ++readRevision;
-          transition(
-            settings.harness.repository === null
-              ? { type: "delete" }
-              : { type: "loaded", view: settings.harness },
-          );
           savedKeymap = settings.keymap;
           emit();
         }
@@ -169,21 +106,8 @@ export function createSettingsStore(
       })
       .catch((error: unknown) => {
         if (pendingRead !== request || writes > 0) throw error;
-        if (confirmation !== undefined) {
-          const result = transition({
-            type: "failure",
-            request: confirmation,
-            message: harnessRefreshFailure,
-          });
-          if (result.effect === "notify") {
-            emit();
-            manualFailure = new Error(result.message);
-            if (source !== "caller") onReadError(manualFailure);
-          }
-        }
         const needsSettingsError =
-          (backgroundPending && !manualFailure) ||
-          readWaiters.some((waiter) => waiter.source === "restore");
+          backgroundPending || readWaiters.some((waiter) => waiter.source === "restore");
         const keymapWillNotify = readWaiters.some(
           (waiter) => waiter.source === "keymap" || waiter.source === "initial-keymap",
         );
@@ -199,18 +123,10 @@ export function createSettingsStore(
         }
       });
     pendingRead = request;
-    return source === "caller"
-      ? request.catch((error: unknown) => {
-          throw manualFailure ?? error;
-        })
-      : request;
+    return request;
   };
-  const refresh = () => {
-    transition({ type: "external" });
-    return writes > 0 ? readLatest("open") : readSettings("caller");
-  };
+  const refresh = () => (writes > 0 ? readLatest("open") : readSettings("caller"));
   const refreshInBackground = () => {
-    transition({ type: "external" });
     if (writes > 0) refreshAfterWrite = true;
     else void readSettings("background").catch(() => {});
   };
@@ -226,12 +142,7 @@ export function createSettingsStore(
   const refreshAfterSave = async () => {
     await readLatest("save").catch(() => {});
   };
-  const open = () => {
-    const previous = manual;
-    transition({ type: "open" });
-    if (previous.kind !== manual.kind) emit();
-    return readLatest("open");
-  };
+  const open = () => readLatest("open");
   const keymap = {
     load: async () => savedKeymap ?? (await readLatest("initial-keymap")).keymap,
     async loadLatest() {
@@ -265,17 +176,6 @@ export function createSettingsStore(
       }
     },
   } satisfies KeymapPort;
-  const saveHarness = async (repository: string | null) => {
-    ++pendingHarnessSaves;
-    emit();
-    try {
-      await api.saveHarness(repository);
-      await refreshAfterSave();
-    } finally {
-      --pendingHarnessSaves;
-      emit();
-    }
-  };
   const saveImprovement = async (input: ImprovementInput) => {
     await api.saveImprovement(input);
     await refreshAfterSave();
@@ -283,33 +183,6 @@ export function createSettingsStore(
   const saveDefaultAgent = async (input: DefaultAgentInput) => {
     await api.saveDefaultAgent(input);
     await refreshAfterSave();
-  };
-  const saveImplementationSkill = async (skill: string | null) => {
-    await api.saveImplementationSkill(skill);
-    await refreshAfterSave();
-  };
-  const updateHarness = async (editing = false) => {
-    if (!current) return;
-    const request = ++nextRequest;
-    const view = current.harness;
-    const start = transition({ type: "send", request, view, blocked: editing || savingHarness() });
-    if (start.effect !== "send") return;
-    emit();
-    let reply: HarnessView;
-    try {
-      reply = await api.refreshHarness(view.repository!);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : harnessRefreshFailure;
-      const result = transition({ type: "failure", request, message });
-      if (result.effect === "notify") {
-        emit();
-        onReadError(new Error(result.message));
-        await readSettings().catch(() => {});
-      }
-      return;
-    }
-    if (transition({ type: "response", request, view: reply }).effect === "read")
-      await readSettings().catch(() => {});
   };
   return {
     snapshot: () => current,
@@ -321,14 +194,8 @@ export function createSettingsStore(
     refreshAfterSave,
     readForRestore: () => readLatest("restore"),
     keymap,
-    saveHarness,
     saveImprovement,
     saveDefaultAgent,
-    saveImplementationSkill,
-    updateHarness,
-    subscribeHarness,
-    refreshState: () => manual,
-    savingHarness,
   };
 }
 

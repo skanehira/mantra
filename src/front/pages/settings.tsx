@@ -21,11 +21,6 @@ import {
 } from "../components/settings/project-setting-values";
 import useSWR from "swr";
 import { useContext, useState, useSyncExternalStore } from "react";
-import {
-  harnessVersionParts,
-  harnessVersionText,
-  type HarnessView,
-} from "../../shared/settings/harness";
 import { defaultLeader } from "../../shared/settings/key-notation";
 import { displayKeys } from "../buffer/keymap/notation";
 
@@ -33,11 +28,9 @@ import { keymapFields } from "../components/settings/keymap-fields";
 
 import { BufferControllerContext } from "../buffer/controller";
 
-import type { RefreshState } from "../components/settings/harness-refresh";
 import { Frame } from "../buffer/Frame";
 import type { SaveField } from "../buffer/line";
 import { SettingsForm, type Group } from "../components/settings/SettingsForm";
-import { createSkillCompletion } from "../components/settings/skill-completion";
 import type { SettingsStore } from "../lib/settings-store";
 import { restoreAction } from "../lib/settings-restore";
 import type { ProjectChoice, ProjectSection } from "../components/settings/project-section";
@@ -50,75 +43,10 @@ import { WindowError } from "../shell/ShellBoundary";
 
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
-const harnessField = "settings.harness";
 const improvementPrefix = "settings.improvement.";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
 const modelField = "settings.model";
-const implementationSkillField = "settings.implementationSkill";
-const refreshAction = "settings.refresh";
-const refreshLabel = (state: RefreshState) =>
-  state.kind === "pending" ? "ハーネスを更新中" : "ハーネスを更新する";
-
-function harnessVersionRow(
-  view: HarnessView,
-  formatTime: (at: number) => string,
-  state: RefreshState,
-  blocked: boolean,
-  update: () => void,
-) {
-  if (!view.repository) return harnessVersionText(view, formatTime);
-  const { value, failure } = harnessVersionParts(view, formatTime);
-  const pending = state.kind === "pending";
-  const result =
-    failure ??
-    (state.kind === "done"
-      ? state.result === "updated"
-        ? "✓ 更新しました"
-        : "✓ すでに最新版です"
-      : null);
-  const label = pending ? "更新中…" : "更新する";
-  return (
-    <div className="pr-inline">
-      {value}
-      {"  "}
-      <button
-        type="button"
-        className="pr-btn"
-        data-focus={refreshAction}
-        disabled={blocked}
-        aria-disabled={pending || blocked}
-        aria-label={refreshLabel(state)}
-        onClick={(e) => {
-          if (!pending && !blocked && e.detail < 2) update();
-        }}
-      >
-        <svg
-          aria-hidden="true"
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5" />
-        </svg>
-        {label}
-      </button>
-      {result ? (
-        <>
-          <span>{"  "}</span>
-          <span role="status" className={failure ? "text-wait" : "text-done"}>
-            {result}
-          </span>
-        </>
-      ) : null}
-    </div>
-  );
-}
 
 export function settingsProject(
   projects: Pick<ListingResource<ProjectsResponse>, "snapshot">,
@@ -146,12 +74,6 @@ export function SettingsPage({
   const leader = useSyncExternalStore(controller.subscribe, () => controller.leader);
   useSyncExternalStore(actions.subscribe, actions.snapshot);
   const settings = useSyncExternalStore(store.subscribe, store.snapshot);
-  const refresh = useSyncExternalStore(store.subscribeHarness, store.refreshState);
-  const saving = useSyncExternalStore(store.subscribe, store.savingHarness);
-  const editing = useSyncExternalStore(
-    controller.subscribe,
-    () => controller.snapshot().editingSetting === harnessField,
-  );
   const [aiModelsOpen, setAiModelsOpen] = useState(false);
   const [pendingCloud, setPendingCloud] = useState(false);
   const [cloudEmpty, setCloudEmpty] = useState(false);
@@ -295,11 +217,6 @@ export function SettingsPage({
           ...saved,
           model: value === "" ? null : String(value),
         });
-      }
-      if (name === harnessField) return store.saveHarness(String(value).trim() || null);
-      if (name === implementationSkillField) {
-        const skill = String(value);
-        return store.saveImplementationSkill(skill.trim() === "" ? null : skill);
       }
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
@@ -544,61 +461,6 @@ export function SettingsPage({
   const global: Group[] = [
     ...(projectSection ? [aiGroup] : []),
     {
-      heading: "設計から実装へ",
-      description: "設計が終わったあと、別の会話で実装を始めるときに使うスキルです。",
-      rows: [
-        {
-          label: "実装スキル",
-          field: {
-            name: implementationSkillField,
-            label: "実装スキル",
-            type: "text",
-            value: settings.implementationSkill ?? "",
-            editable: true,
-            allowEmpty: true,
-            emptyLabel: "未設定",
-            completion: () =>
-              createSkillCompletion(() => {
-                if (!settingsApi)
-                  return Promise.reject(new Error("スキルの候補を読み込めませんでした"));
-                return settingsApi.skillCandidates(projectSection?.project?.id);
-              }),
-          },
-        },
-      ],
-    },
-    {
-      heading: "ハーネス",
-      description: "AI が使うスキルと作業手順を管理します。",
-      rows: [
-        {
-          label: "リポジトリ",
-          field: {
-            name: harnessField,
-            label: "リポジトリ",
-            type: "text",
-            value: settings.harness.repository ?? "",
-            editable: true,
-            allowEmpty: true,
-            emptyLabel: "未設定",
-            resumeSave: () => projectSection?.saves?.resume(harnessField),
-          },
-        },
-        {
-          label: "ハーネスの版",
-          keywords: settings.harness.repository ? refreshLabel(refresh) : "",
-          pendingAction: refresh.kind === "pending" ? refreshAction : undefined,
-          content: harnessVersionRow(
-            settings.harness,
-            formatTime,
-            refresh,
-            editing || saving,
-            () => void store.updateHarness(editing),
-          ),
-        },
-      ],
-    },
-    {
       heading: "改善",
       description: "閉じた会話から教訓を拾い、ハーネスと規約を直す改善案を作ります。",
       rows: [
@@ -609,6 +471,7 @@ export function SettingsPage({
             label: "改善",
             type: "toggle",
             value: settings.improvement.enabled,
+            resumeSave: () => projectSection?.saves?.resume(`${improvementPrefix}enabled`),
             options: [
               { value: "true", label: "動かす" },
               { value: "false", label: "止める" },
@@ -640,6 +503,8 @@ export function SettingsPage({
             editable: true,
             allowEmpty: true,
             emptyLabel: "未設定",
+            resumeSave: () =>
+              projectSection?.saves?.resume(`${improvementPrefix}personalRepository`),
           },
         },
         {
@@ -652,6 +517,7 @@ export function SettingsPage({
             editable: true,
             allowEmpty: true,
             emptyLabel: "リポジトリ全体",
+            resumeSave: () => projectSection?.saves?.resume(`${improvementPrefix}personalPaths`),
           },
         },
       ],

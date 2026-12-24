@@ -21,7 +21,7 @@
 - ハーネスは Claude Code がそのままプラグインとして読める形の原本だけで置く。ランタイムごとの生成物は持たない
 - アプリはハーネスの取得・版の管理・番ごとの記録をしない。会話を開くたびに、作業ツリーのハーネスをプラグインとして AI に渡す (BR-123)
 - ハーネスを直す改善案は原本だけを直し、main に直でコミットする
-- 実装スキルの候補、教訓を拾う AI に渡す目次、スキルの名前の付け方の判定は、原本から読む
+- 教訓を拾う AI に渡す目次と、スキルの名前の付け方の判定は、原本から読む
 - Codex には、スキルは同じ原本を渡し、サブエージェントの定義は原本から作った TOML を渡す
 - 端末の CLI にはハーネスのプラグインを入れない。CLI で入れたハーネスは使わない
 
@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | 実行に渡すもの (プラグイン、ハーネスの追加の指示) | デシジョンテーブル | 状態機械: 渡すものは、ハーネスのディレクトリがあるかと呼び出しの種類で決まり、移り変わる状態を持たない |
 | Codex 用のサブエージェントの定義 (原本から TOML を作る) | 契約 | 不変条件: 変換は原本の md と TOML の対応で決まり、守り続ける状態を持たない |
-| ハーネスの原本の読み出し (実装スキルの候補・スキルの名前の判定・教訓の目次) | 契約 | 不変条件: 読み出すたびにファイルを読むだけで、守り続ける約束を持たない |
+| ハーネスの原本の読み出し (スキルの名前の判定・教訓の目次) | 契約 | 不変条件: 読み出すたびにファイルを読むだけで、守り続ける約束を持たない |
 | 前の版のデータの片付け | シーケンス | 状態機械: 起動のたびに同じ順で、残っているものだけを消す |
 
 ## 入出力と振る舞い
@@ -115,7 +115,7 @@ mantra/
 - harness: の付いたものが無いときだけ、接頭辞の無い名前のものを使ってください。
 ```
 
-- 接頭辞のない名前でスキルが指定されたときに、渡したハーネスのスキルを使うかを決める指示である。実装スキルの指定がないときに、例に挙げたスキルを呼ぶ指示ではない (`features/design-implementation.md`「スキルを選ぶ人」)
+- 接頭辞のない名前でスキルが指示されたときに、渡したハーネスのスキルを使うかを決める指示である。例に挙げたスキルを呼ぶ指示ではない (`features/design-implementation.md`「実装スキルを決める」)
 
 決定: スキルの名前の付け方は、実行を開くたびに渡す追加の指示で伝える
 理由: スキルの名前は、プラグインの名前が付けられた `harness:<スキル名>` になる。指示や手順は接頭辞の無い名前で書かれているので、渡したハーネスのスキルを使うよう実行ごとに伝える
@@ -138,16 +138,15 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 
 ### ハーネスの原本の読み出し
 
-アプリは、次の 3 つの用途で、アプリのリポジトリの作業ツリーにある `harness/` を読む。読むたびにファイルを読み、覚えておかない。
+アプリは、次の 2 つの用途で、アプリのリポジトリの作業ツリーにある `harness/` を読む。読むたびにファイルを読み、覚えておかない。
 
 | 用途 | 読むもの | 結果 |
 | --- | --- | --- |
-| 実装スキルの候補 (`features/design-implementation.md`「実装スキルの候補」) | `harness/skills/<スキル名>/SKILL.md` があるディレクトリの名前 | 出どころ「ハーネス」の候補 |
-| 実装スキルの名前の付け方 (`features/design-implementation.md`「スキルを選ぶ人」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、新しい会話の最初のコマンドを `/harness:<スキル名>` にする |
+| 実装スキルの名前の付け方 (`features/design-implementation.md`「実装スキルを決める」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、新しい会話の最初のコマンドを `/harness:<スキル名>` にする |
 | 教訓を拾う AI に渡す目次 (`features/lessons.md`「拾う AI」) | `harness/skills/*/SKILL.md` と `harness/agents/*.md` の frontmatter の `name`・`description`、`harness/guidelines/` の下の `.md` のパス | スキル・サブエージェント・規約の一覧。規約のパスは `guidelines/` から始まる形で書く |
 
-- アプリのリポジトリの場所は、ランナーと画面のサーバーのどちらも、起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、両方のプロセスがその値を使う (`features/operations.md`「環境変数」)
-- `harness/skills/` が無いか読めないときは、3 つとも「ハーネスが無い」として扱う。実装スキルの候補にハーネスの行を出さず、名前に接頭辞を付けず、目次には「ハーネスは見つからない」と書く
+- アプリのリポジトリの場所は、ランナーが起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、ランナーがその値を使う (`features/operations.md`「環境変数」)
+- `harness/skills/` が無いか読めないときは、2 つとも「ハーネスが無い」として扱う。名前に接頭辞を付けず、目次には「ハーネスは見つからない」と書く
 - frontmatter が読めないファイルは、目次から外す。外したことはランナーのログに出す
 
 決定: 原本を、アプリのリポジトリの作業ツリーから読む
@@ -199,10 +198,9 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 | `vp check` と TypeScript の検査からハーネスのディレクトリを外す | 設定 | `./vite.config.ts`、`./tsconfig.node.json` | 足す |
 | ハーネスの原本の読み出し (名前の判定・目次) | アダプター | `src/runner/modules/settings/adapter/harness-source.ts` | 作る |
 | ハーネスの原本の読み出しのテスト | テスト | `src/runner/modules/settings/adapter/harness-source.test.ts` | 作る |
-| 画面のサーバーがアプリのリポジトリの場所を求め、実装スキルの候補を集める処理に渡す。`MANTRA_APP_REPOSITORY` を両方のプロセスで読む | インフラ・共有 | `src/server/main.ts`、`src/server/dev.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/domain/ports.ts`、`src/shared/env.ts` | 足す |
+| ランナーがアプリのリポジトリの場所を求め、ハーネスの置き場所に使う。`MANTRA_APP_REPOSITORY` をランナーが読む | インフラ・共有 | `src/runner/main.ts`、`src/shared/env.ts` | 足す |
 | 教訓の目次を、ハーネスの原本の読み出しから作る | アダプター | `src/runner/modules/flow/adapter/lesson-repository.ts` | 足す |
 | 実装スキルの名前の付け方を、ハーネスの原本から判定する | インフラ | `src/runner/app.ts` | 足す |
-| 実装スキルの候補のハーネスの行を、アプリのリポジトリの原本から読む | ユースケース | `src/server/modules/settings/usecase/list-skill-candidates.ts` | 足す |
 | 実行を開くたびに、`OpenParams.harness` にハーネスのディレクトリを入れ、会話の実行に追加の指示を渡す | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts`、`src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | `OpenParams.harness` の型 (ハーネスのディレクトリ) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | 会話の実行と一覧だけを取る呼び出しに `options.plugins` を渡す | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
@@ -239,11 +237,11 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 12. 既存への波及: 次の箇所を合わせて変える
     - 設定の画面のハーネスの 2 行と、最初に選ぶ行 (`features/operations.md`「設定の画面」「開く先」)
     - 会話の実行の設定 (`features/runtime.md`「Agent SDK を包む Port」、`features/agent.md`「ハーネスの渡し方」、`features/conversation.md`「AI の実行の設定」)
-    - 実装スキルの候補と名前の付け方 (`features/design-implementation.md`)
+    - 実装スキルの名前の付け方 (`features/design-implementation.md`)
     - 教訓の目次と根拠 (`features/lessons.md`)
     - ハーネスを直す改善案と反映 (`features/improvements.md`)
     - テスト: 消すファイルに頼るテスト (`src/runner/modules/settings/adapter/harness.test.ts`、`harness-files.test.ts`、`harness-git.test.ts`、`harness-integration.test.ts`、`src/shared/settings/harness.test.ts`、`harness.prop.test.ts`、`src/front/components/settings/harness-refresh.prop.test.ts`、`e2e/harness-settings.spec.ts`) も合わせて消す
-    - テスト: 次のテストを、ハーネスの渡し方、原本の読み出し、直す先に合わせて書き換える。`src/runner/modules/settings/domain/harness-instructions.test.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`codex-app-server.test.ts`、`scripted-agent.test.ts`、`complete-design.integration.test.ts`、`status-line-integration.test.ts`、`src/runner/modules/conversation/domain/implementation-request.test.ts`、`src/server/modules/settings/adapter/skill-candidates.integration.test.ts`、`settings.integration.test.ts`、`src/server/modules/flow/adapter/lesson-routes.test.ts`、`src/runner/modules/flow/lesson-integration.test.ts`、`src/runner/modules/flow/improvement-integration.test.ts`、`src/runner/modules/flow/domain/improvements.test.ts`、`src/runner/modules/flow/adapter/improvement-git.test.ts`、`src/server/modules/stock/adapter/entrypoint.test.ts`、`src/front/pages/settings.test.tsx`、`src/front/desktop.test.tsx`、`src/front/components/settings/project-section.test.tsx`、`KeymapSettings.test.tsx`、`src/front/pages/help-conversation.test.tsx`、`settings-restore.test.tsx`、`settings-implementation-skill.test.tsx`、`src/front/lib/settings-store.test.ts`、`src/front/lib/improvement-words.test.ts`
+    - テスト: 次のテストを、ハーネスの渡し方、原本の読み出し、直す先に合わせて書き換える。`src/runner/modules/settings/domain/harness-instructions.test.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`codex-app-server.test.ts`、`scripted-agent.test.ts`、`complete-design.integration.test.ts`、`status-line-integration.test.ts`、`src/runner/modules/conversation/domain/implementation-request.test.ts`、`settings.integration.test.ts`、`src/server/modules/flow/adapter/lesson-routes.test.ts`、`src/runner/modules/flow/lesson-integration.test.ts`、`src/runner/modules/flow/improvement-integration.test.ts`、`src/runner/modules/flow/domain/improvements.test.ts`、`src/runner/modules/flow/adapter/improvement-git.test.ts`、`src/server/modules/stock/adapter/entrypoint.test.ts`、`src/front/pages/settings.test.tsx`、`src/front/desktop.test.tsx`、`src/front/components/settings/project-section.test.tsx`、`KeymapSettings.test.tsx`、`src/front/pages/help-conversation.test.tsx`、`settings-restore.test.tsx`、`src/front/lib/settings-store.test.ts`、`src/front/lib/improvement-words.test.ts`
     - テスト: `src/shared/settings/harness.prop.test.ts` の検査は、`src/shared/settings/improvement.ts` に移す関数のテストとして `src/shared/settings/improvement.test.ts` に移す
     - 旧い版との混在は、上の「前の版のデータの片付け」で扱う
 

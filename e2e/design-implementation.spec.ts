@@ -10,8 +10,7 @@ import { conversationFrame, startInNewWorktree } from "./start-conversation";
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
 const projectId = "e2e-handoff-project";
-const designPrompt =
-  "予約の取消期限を設計して。実装スキルは api-build を使ってください。承認します。";
+const designPrompt = "/dev-feat-spec 予約の取消期限を設計して。承認します。";
 let projectPath = "";
 
 test.beforeAll(() => {
@@ -92,10 +91,10 @@ test("（US-040）設計の会話が worktree で作業しているときは、�
   await expect(implementation).toBeVisible();
   await expect(implementation.getByText(/^mantra/)).toBeVisible();
   await expect(
-    implementation.getByText(/^\/api-build 予約の取消期限を実装してください。/),
+    implementation.getByText(/^\/dev-feat-impl 予約の取消期限を実装してください。/),
   ).toBeVisible();
   await expect(implementation.getByText("設計書を確認しました。", { exact: true })).toBeVisible();
-  await expect(implementation.getByText(/^設計の会話へ　予約の取消期限を設計して/)).toBeVisible();
+  await expect(implementation.getByText(/^設計の会話へ　.*予約の取消期限を設計して/)).toBeVisible();
   await expect(
     implementation.getByText(
       new RegExp(`^作業場所　${worktreePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),

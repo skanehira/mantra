@@ -34,8 +34,8 @@ export function targetWords(
       return {
         full: "AI の開発手順",
         short: "AI の開発手順",
-        where: `ハーネス: ${improvement.repository}`,
-        note: `ハーネス: ${improvement.repository}`,
+        where: "このアプリの harness/",
+        note: "このアプリの harness/",
       };
     case "personal":
       return {

@@ -1057,12 +1057,13 @@ it("移動が競合した時点で設定を隠し、所属を再確認できな�
   expect(screen.getByRole("button", { name: "再試行" })).toBeVisible();
 });
 
-it("全体設定のハーネスの入力は最後のプロジェクトが外れても値と選択範囲が残る", async () => {
+it("全体設定の入力は最後のプロジェクトが外れても値と選択範囲が残る", async () => {
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^リポジトリ$/);
-  const field = () => screen.getByRole<HTMLInputElement>("textbox", { name: "リポジトリ" });
+  await openField(/^個人の指示のリポジトリ$/);
+  const field = () =>
+    screen.getByRole<HTMLInputElement>("textbox", { name: "個人の指示のリポジトリ" });
   fireEvent.change(field(), { target: { value: "x/y" } });
   field().setSelectionRange(0, 2);
   f.move("p", f.personal);
@@ -1179,12 +1180,12 @@ it("設定の再表示後に名前の保存が成功すると、配信がなく�
   expect(screen.queryAllByRole("textbox", { name: "名前" })).toEqual([]);
 });
 
-it("全体設定の保存が遅れて失敗しても後から選んだ作成欄を閉じず、ハーネスの入力を残す", async () => {
+it("全体設定の保存が遅れて失敗しても後から選んだ作成欄を閉じず、全体設定の入力を残す", async () => {
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^リポジトリ$/);
-  const field = screen.getByRole("textbox", { name: "リポジトリ" });
+  await openField(/^個人の指示のリポジトリ$/);
+  const field = screen.getByRole("textbox", { name: "個人の指示のリポジトリ" });
   fireEvent.change(field, { target: { value: "x/y" } });
   const save = pauseSave(f);
   press(field, "<CR>");
@@ -1266,8 +1267,8 @@ it("全体設定を保存中に作成欄へ移り、最後のプロジェクト�
   const f = await setup();
   await f.open("/settings");
   await f.connect();
-  await openField(/^リポジトリ$/);
-  const field = screen.getByRole("textbox", { name: "リポジトリ" });
+  await openField(/^個人の指示のリポジトリ$/);
+  const field = screen.getByRole("textbox", { name: "個人の指示のリポジトリ" });
   fireEvent.change(field, { target: { value: "x/y" } });
   const save = pauseSave(f);
   press(field, "<CR>");
@@ -1278,7 +1279,7 @@ it("全体設定を保存中に作成欄へ移り、最後のプロジェクト�
   await f.change("p");
   await act(async () => save.fail());
   expect(screen.getByRole("textbox", { name: "名前" })).toHaveFocus();
-  expect(screen.getByRole("textbox", { name: "リポジトリ" })).toHaveValue("x/y");
+  expect(screen.getByRole("textbox", { name: "個人の指示のリポジトリ" })).toHaveValue("x/y");
   expect(screen.getByRole("alert").textContent).toBe("! 設定を修正してください。");
 });
 
@@ -1311,7 +1312,7 @@ it.each(["ツリー", "設定"])("別の項目を経て登録を取り消すと%
 
 it.each([
   ["/settings", "予約", "名前"],
-  ["/settings?project=p", "全体", "リポジトリ"],
+  ["/settings?project=p", "全体", "個人の指示のリポジトリ"],
 ])(
   "%s の初期表示から %s に切り替えて %s を書くと、別の所属変更後も選択範囲を保つ",
   async (url, tab, name) => {

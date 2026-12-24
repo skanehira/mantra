@@ -10,7 +10,6 @@ import {
   restoreConversationDraftSchema,
   type PublicConversation,
 } from "./conversation/api";
-import { harnessRefreshFailure, readHarnessRepository } from "./settings/harness";
 import { usageWindowsSchema } from "./status-line";
 import { outputDecodeSchema } from "./ws";
 
@@ -29,30 +28,6 @@ export const statsAggregateInput = z.preprocess(
   (input) => (input === undefined ? {} : input),
   z.strictObject({}),
 );
-
-export const harnessRefreshInput = z.object({
-  repository: z
-    .string()
-    .trim()
-    .refine((value) => value !== "" && readHarnessRepository(value).ok),
-});
-
-export const harnessRefreshErrors = {
-  invalid_input: {
-    code: "invalid_input",
-    message: "更新するハーネスの設定を確認してください。",
-  },
-  conflict: {
-    code: "conflict",
-    message: "ハーネスの設定が変わりました。取得元を確認してください。",
-  },
-  internal: { code: "internal", message: harnessRefreshFailure },
-  runner_unavailable: unavailableRunnerError,
-  unsupported: {
-    code: "runner_unavailable",
-    message: "ランナーを更新してから、ハーネスを更新してください。",
-  },
-} as const;
 
 export function runnerCallerCancelled(request: Request, now: () => number) {
   const deadline = Number(request.headers.get(RUNNER_IPC_DEADLINE_HEADER) ?? NaN);
@@ -181,7 +156,6 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("usage_windows"), windows: usageWindowsSchema }),
   z.object({ kind: z.literal("project"), project_id: z.string() }),
-  z.object({ kind: z.literal("harness") }),
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
   z.object({

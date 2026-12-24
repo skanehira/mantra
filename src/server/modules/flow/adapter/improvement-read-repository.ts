@@ -98,13 +98,11 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
     const repository =
       row.target === "project"
         ? (project?.name ?? "")
-        : row.target === "harness"
-          ? setting("harness_repository")
-          : row.target === "personal"
-            ? setting("personal_repository")
-            : row.repositoryPath
-              ? basename(row.repositoryPath)
-              : "";
+        : row.target === "personal"
+          ? setting("personal_repository")
+          : row.repositoryPath
+            ? basename(row.repositoryPath)
+            : "";
     const lessonLinks = db
       .select({
         lessonId: improvementLessons.lessonId,
