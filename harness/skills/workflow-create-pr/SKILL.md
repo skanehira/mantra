@@ -196,7 +196,7 @@ git -C "$REPO_DIR" fetch origin "$BASE"
 git -C "$REPO_DIR" rev-list --count "$HEAD..origin/$BASE"
 ```
 
-出力が 0 なら続ける。1 以上なら、head が origin のベースの最新を取り込んでいない (比べる相手は手元の `$BASE` ではなく `origin/$BASE`)。PR を作らずに止め、`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」に従って rebase・検証・証跡の撮り直しを済ませてから、このスキルを再実行するよう伝える。
+出力が 0 なら続ける。1 以上なら、head が origin のベースの最新を取り込んでいない (比べる相手は手元の `$BASE` ではなく `origin/$BASE`)。PR を作らずに止め、`<HARNESS_ROOT>/guidelines/core/verification.md`「7.」に従って merge・検証・証跡の撮り直しを済ませてから、このスキルを再実行するよう伝える。
 
 ### 差分の取得 (手動モードのみ)
 
@@ -451,7 +451,7 @@ push失敗時:
 
 | エラー内容 | 手動モード | 非対話モード |
 | ---------- | ---- | ---- |
-| `non-fast-forward`（リモートが先行） | 状況を表示し、「`git pull --rebase` 後に再push / 中止」のどちらにするかをユーザーに確認 | `PR_FAILED push_rejected` |
+| `non-fast-forward`（リモートが先行） | 状況を表示し、「`git fetch origin` の後に `git merge origin/<head>` して再push / 中止」のどちらにするかをユーザーに確認 | `PR_FAILED push_rejected` |
 | 認証エラー                           | `gh auth refresh` の実行を促して終了 | `PR_FAILED push_auth` |
 | その他                                | エラー出力を表示し、再実行するか中止するかをユーザーに確認 | `PR_FAILED push_failed <エラーの 1 行目>` |
 

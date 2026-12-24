@@ -50,6 +50,7 @@ function terminalTree(
         name: "shop-api",
         colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
+        conversationTotal: 1,
         conversations: [{ id: "c", title: "壁打ち", sign: "waiting", unread: false }],
         terminals: [
           { id: "t1", worktreeId: "w", name: "try-2" },
@@ -114,6 +115,7 @@ function urgentData(): ProjectsResponse {
         name: "shop-api",
         colorIndex: 0,
         counts: { decision: 0, instruction: 1, working: 1 },
+        conversationTotal: 2,
         conversations: [
           { id: "c", title: "壁打ち", sign: "instruction", unread: true },
           { id: "w", title: "調査", sign: "working", unread: false },
@@ -218,6 +220,7 @@ describe("左のツリー", () => {
           name: "shop-api",
           colorIndex: 0,
           counts: { decision: 0, instruction: 0, working: 0 },
+          conversationTotal: 1,
           conversations: [{ id: "c", title: "", sign: "working", unread: false }],
           terminals: [],
         },
@@ -531,6 +534,7 @@ describe("左のツリー", () => {
           name: "shop-api",
           colorIndex: 0,
           counts,
+          conversationTotal: 0,
           conversations: [],
           terminals: [],
         },
@@ -539,6 +543,7 @@ describe("左のツリー", () => {
           name: "shop-web",
           colorIndex: 1,
           counts,
+          conversationTotal: 0,
           conversations: [],
           terminals: [],
         },
@@ -1360,6 +1365,7 @@ describe("左のツリーのプロジェクトの並び替え", () => {
     name,
     colorIndex,
     counts,
+    conversationTotal: 1,
     conversations: [
       { id: `${id}-c`, title: `${name} の会話`, sign: "working" as const, unread: false },
     ],

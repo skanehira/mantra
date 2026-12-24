@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   agentEnvironment,
   fireworksEnvironment,
+  inboxClosedShown,
   ollamaCloudEnvironment,
   readEnvironment,
   resolveDirectories,
@@ -30,6 +31,11 @@ describe("起動の環境変数", () => {
       "本番では MANTRA_GH を指定できません。",
     ],
     [
+      "server",
+      { NODE_ENV: "production", MANTRA_INBOX_CLOSED_SHOWN: "2" },
+      "本番では MANTRA_INBOX_CLOSED_SHOWN を指定できません。",
+    ],
+    [
       "runner",
       { MANTRA_AGENT: "fake" },
       "MANTRA_AGENT=fake には読み取り可能な MANTRA_AGENT_SCRIPT が必要です。",
@@ -56,6 +62,14 @@ describe("起動の環境変数", () => {
     expect(readEnvironment(role, env, "/home/test", () => false)._unsafeUnwrapErr()).toEqual({
       message,
     });
+  });
+
+  it.each([
+    ["0", undefined],
+    ["1.5", undefined],
+    ["2", 2],
+  ] as const)("MANTRA_INBOX_CLOSED_SHOWN が %j のとき完了の上限は %j になる", (value, expected) => {
+    expect(inboxClosedShown({ MANTRA_INBOX_CLOSED_SHOWN: value })).toBe(expected);
   });
 
   it("本番の画面サーバーはログイン名なしで起動できる", () => {

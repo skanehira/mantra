@@ -101,6 +101,21 @@ export type MergeGit = {
   ): Promise<Result<string, string>>;
   resetHard(worktreePath: string, commit: string): Promise<Result<void, string>>;
   parentOf(projectPath: string, commit: string): Promise<Result<string | null, string>>;
+  hasOrigin(projectPath: string): Promise<Result<boolean, string>>;
+  pushDefaultBranch(
+    projectPath: string,
+    defaultBranch: string,
+    commit: string,
+  ): Promise<Result<void, string>>;
+  fetchDefaultBranch(
+    projectPath: string,
+    defaultBranch: string,
+  ): Promise<Result<string | null, string>>;
+  isAncestor(
+    projectPath: string,
+    ancestor: string,
+    descendant: string,
+  ): Promise<Result<boolean, string>>;
 };
 
 export type GhIssues = {

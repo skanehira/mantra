@@ -128,6 +128,7 @@ flowchart LR
 - 開発者が始めた会話の実行には、工程と PR を知らせるツールと、その使い方の追加の指示を渡す (`features/conversation-stage.md`「AI への追加の指示」)
 - 会話の AI は、判断を求めるときにアプリのツールで質問を 1 件ずつ渡す。スレッドの AI だけは、判断を求める文を発言に書く。ランナーは、成功したツールの結果を記録するときに、渡された文をそのまま質問の一覧に足す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
 - どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、会話の種類に合う質問の渡し方を示す (`features/recap.md`「判断の求め方の指示」)
+- スレッドの実行には、結論が出てもその場でファイルを直さず、結論を発言に書くよう追加の指示で伝える。ファイルの変更は、開発者がスレッドで指示しない限り元の会話の AI が行う。スレッドの AI のツールは制限しない (BR-020)。Claude Code では、分岐元の会話の記録済みシステムプロンプトを使わないよう `systemPrompt.snapshot` を `false` にして開き、要求ごとに作り直したスレッドの追加の指示を届ける (`features/stock-thread.md`「スレッドの AI への指示」)
 - ランナーはどの会話でも、開始時と再開時に履歴ツールと共通の指示を AI に渡す。過去の決定やその理由、作業の流れが分からないときは、推測したり開発者に聞き直したりする前に履歴を調べるよう指示する。AI は `history_search` で同じ会話の発言を探し、`history_read` でその発言と前後のやり取りを読める (BR-131、`features/conversation.md`「AI に渡すツール」)
 - 題名は最初の指示から、概要と定期レポートは作業の記録から作る。対象会話の接続先を使い、モデルは `features/agent.md`「エージェントとモデルの選び方」に従う。
 
@@ -183,6 +184,7 @@ flowchart LR
 | `FIREWORKS_API_KEY` | ランナーの Fireworks 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Fireworks に接続する」に従う |
 | `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `MANTRA_GH` | `gh` を偽物に差し替える指定 |
+| `MANTRA_INBOX_CLOSED_SHOWN` | 一覧の完了のカラムに出す件数の上限。E2E が小さい値に変えるために使う |
 | `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) |
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `MANTRA_LOG_LEVEL` | ログの細かさ |
@@ -414,7 +416,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 会話のステータスを手動で変える | `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加。マージ承認から離れるときは `conversation_merge_approvals` の行の削除 (merged_at がある行は残す) (`features/conversation-stage.md`「開発者がステータスを変える」) |
 | PR の値を保存する | `conversation_pull_requests` の行の追加か更新と、求め直した工程が変わったときの `conversation_stage_events` への追加 (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | 完了かペンディングの会話への開発者の入力で応答に戻し、マージ承認の会話への開発者の入力で実装に戻す | `stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする `conversations` の `stage`・`stage_changed_at`・`stage_manual` の更新と、求め直した工程が変わったときの `conversation_stage_events` への追加、`merge_approval` のときの `conversation_merge_approvals` の行の削除 (`features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」) |
-| マージの操作で既定ブランチへ squash merge し、承認の記録と工程を書く | ランナーが承認の行と worktree の状態を確かめ、`git merge-tree` と `git commit-tree` でコミットを作り、コミットの SHA を `conversation_merge_approvals.merge_commit` に書く。既定ブランチの worktree を進めた後、トランザクションで時刻を `merged_at` に書き、`conversations` の `stage` を `done` にし、`conversation_stage_events` を足す。コンフリクトしたときは工程を `implement` に戻し、承認の行を消す (`features/merge-approval.md`) |
+| マージの操作で既定ブランチへ squash merge し、origin があれば push し、承認の記録と工程を書く | ランナーが承認の行と worktree の状態を確かめ、`git merge-tree` と `git commit-tree` でコミットを作り、コミットの SHA を `conversation_merge_approvals.merge_commit` に書く。既定ブランチの worktree を進めた後、origin があれば push し、失敗したら origin の既定ブランチを取り込んでやり直す。トランザクションで時刻を `merged_at` に書き、`conversations` の `stage` を `done` にし、`conversation_stage_events` を足す。コンフリクトしたときは工程を `implement` に戻し、承認の行を消す (`features/merge-approval.md`) |
 | 会話を開き直す | `conversations` の `closed_at` を空にすること、条件に当たるときの `stage`・`stage_changed_at`・`stage_manual` を空にすること、求め直した工程が変わったときの `conversation_stage_events` への追加、開き直しで工程を空にしたとき (その工程がマージ承認だったとき) の `conversation_merge_approvals` の行の削除 (merged_at がある行は残す) (`features/conversation-stage.md`「AI が知らせる工程」) |
 | 拾った候補を保存する | `lesson_candidates` の追加、`lesson_scans` の読んだ位置の更新、`lesson_failures` の行の削除 (`features/lessons.md`「拾う AI」) |
 | 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
@@ -508,7 +510,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | DELETE | `/api/worktrees/:id` | worktree を消す | `features/worktree-terminal.md` |
 | PUT | `/api/conversations/:id/title` | 会話の題名を変える | `features/conversation.md` |
 | PUT | `/api/conversations/:id/status` | 会話のステータスを手動で変える | `features/conversation-stage.md` |
-| POST | `/api/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge する | `features/merge-approval.md` |
+| POST | `/api/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge し、origin があれば push する | `features/merge-approval.md` |
 | PUT | `/api/conversations/:id/agent` | 会話のエージェント、接続先、モデル指定をまとめて変更する | `features/agent.md` |
 | PUT | `/api/conversations/:id/workspace` | 会話の作業場所を切り替える | `features/worktree-terminal.md` |
 | POST | `/api/terminals` | ターミナルを開く | `features/worktree-terminal.md` |
@@ -731,7 +733,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Git の短い参照名は、同名のタグがあると曖昧になる。新規 worktree の開始点には `refs/heads/` か `refs/remotes/origin/` で始まる完全な参照名を使う
 - `git clone --mirror` で作った clone は、そこから作った worktree からでも `git push origin <参照>` を `fatal: --mirror can't be combined with refspecs` で断る。ブランチを 1 本だけ push する作業には、mirror でない clone を使う (2026-12-13 に Git 2.x の手元で確かめた。`features/improvements.md`「対象のリポジトリの手元の clone」)
 - `git worktree list` の出力順は作成順ではない。worktree の一覧 API は、main を先頭にした git の出力順を保つ ([Git の実装](https://github.com/git/git/blob/master/builtin/worktree.c#L1040-L1083))
-- Claude Agent SDK 0.3.332 では、CLI 履歴から分岐した会話を `resume` すると `systemPrompt.append` で指定した文がモデルに届かない。再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
+- Claude Agent SDK 0.3.332 は、会話の最初の要求でシステムプロンプトを記録し、以後の要求と `resume` では記録した文をそのまま使う。分岐した会話も元の会話の記録を引き継ぐため、`systemPrompt.append` で渡した文は、`snapshot: false` にしない限りモデルに届かない。`systemPrompt.snapshot` を `false` にした会話は記録を使わず、次の番から毎回作り直した文を送る。CLI 履歴から分岐した会話の再開では、再開後の最初の `UserPromptSubmit` で、履歴の調べ方を追加コンテキストに入れる。作業場所が変わったときは、その案内も一緒に渡す。テキストのブロックを増やすと、同 SDK はスラッシュコマンドを解釈できない
 - Node.js の `existsSync` は、ファイルまでのディレクトリの探索権限がない場合も false を返す。読取りでは `readFileSync` を直接呼び、`ENOENT` だけを不存在とし、アクセス拒否はエラーにする
 
 - gh は未開始の CheckRun の日時をゼロ時刻として出す。ゼロ時刻は日時なしとして扱う。StatusContext の作成日時は `startedAt` に入る。そのため、PR の `checks` を決めるとき (`features/conversation-stage.md`「PR の確認」) は、`startedAt` がゼロ時刻の行も `startedAt` の無い行として扱う ([gh の出力](https://github.com/cli/cli/blob/v2.103.3/api/export_pr.go#L127-L155))

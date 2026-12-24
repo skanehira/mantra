@@ -2,6 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 import { ScriptedGit } from "../../../../test/scripted-git";
 import { createMergeGit } from "./merge-git";
 
+describe("マージのコミットのメッセージ", () => {
+  it("取り込むコミットのうち merge のコミットのメッセージは含めない", async () => {
+    const git = new ScriptedGit([
+      { match: /^log --reverse --no-merges --format=%B /, stdout: "最初の変更\n" },
+    ]);
+    const result = await createMergeGit(git).commitMessage("/repo", "a", "b");
+    expect(result._unsafeUnwrap()).toBe("最初の変更");
+    expect(git.calls[0]!.args).toEqual(["log", "--reverse", "--no-merges", "--format=%B", "a..b"]);
+  });
+});
+
 describe("既定ブランチの一時的な worktree", () => {
   it("既定ブランチの名前で作った一時的な worktree が別のブランチを checkout していたら、片付けて失敗を返す", async () => {
     const git = new ScriptedGit([

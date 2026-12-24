@@ -39,7 +39,7 @@ const marker = (line: HTMLElement) => {
 };
 const em = (line: HTMLElement, property: string) =>
   Number(
-    new RegExp(`${property}:\\s*(?:calc\\(var\\(--line-pad, 0px\\) \\+ )?(-?[\\d.]+)em`).exec(
+    new RegExp(`${property}:[^;]*?(-?[\\d.]+) \\* var\\(--md-body-size, 1em\\)`).exec(
       line.getAttribute("style") ?? "",
     )?.[1] ?? 0,
   );
@@ -223,15 +223,19 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
     ]);
     expect(quote.classList.contains("cm-file-quote")).toBe(true);
     expect(declarations(quote, "background-position")).toEqual([
-      "calc(var(--line-pad, 0px) + 0em) 0",
+      "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0",
     ]);
-    expect(declarations(quote, "background-size")).toEqual(["0.25em 100%"]);
+    expect(declarations(quote, "background-size")).toEqual([
+      "calc(0.25 * var(--md-body-size, 1em)) 100%",
+    ]);
     expect(declarations(nested, "background-position")).toEqual([
-      "calc(var(--line-pad, 0px) + 0em) 0,calc(var(--line-pad, 0px) + 1.25em) 0",
+      "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0,calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em)) 0",
     ]);
     expect(
       declarations(nested, "background-size").map((value) => value.replace(/\s*,\s*/g, ",")),
-    ).toEqual(["0.25em 100%,0.25em 100%"]);
+    ).toEqual([
+      "calc(0.25 * var(--md-body-size,1em)) 100%,calc(0.25 * var(--md-body-size,1em)) 100%",
+    ]);
     expect([em(quote, "padding-left"), em(nested, "padding-left")]).toEqual([1.25, 2.5]);
     expect(em(list, "padding-left") + em(list, "text-indent")).toBe(em(quote, "padding-left"));
   });
@@ -255,7 +259,7 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
     const [, , rule] = open(["> 引用", ">", "> ---"]);
 
     const line = "linear-gradient(var(--color-line), var(--color-line))";
-    const start = "calc(var(--line-pad, 0px) + 1.25em)";
+    const start = "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))";
 
     expect(rule.textContent).toBe("");
     expect(
@@ -264,8 +268,8 @@ describe("引用と横線と取り消し線とエスケープの出し方", () =
       ),
     ).toEqual([
       `${line},${line}`,
-      `calc(var(--line-pad, 0px) + 0em) 0,${start} center`,
-      `0.25em 100%,calc(100% - ${start}) 0.25em`,
+      `calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0,${start} center`,
+      `calc(0.25 * var(--md-body-size, 1em)) 100%,calc(100% - ${start}) 0.25em`,
       "padding-box",
     ]);
   });
@@ -309,7 +313,9 @@ describe("見出しとコードの見た目", () => {
 
   it("（US-077）見出しは段階ごとの大きさと太さになり、1 段目と 2 段目に下線が引かれる", () => {
     const lines = open(["# 一", "## 二", "### 三", "#### 四", "##### 五", "###### 六"]);
-    const sizes = ["2em", "1.5em", "1.25em", "1em", "0.875em", "0.85em"];
+    const sizes = [2, 1.5, 1.25, 1, 0.875, 0.85].map(
+      (ratio) => `calc(${ratio} * var(--md-body-size, 1em))`,
+    );
 
     expect(
       lines.map((line, index) => {
@@ -349,8 +355,12 @@ describe("見出しとコードの見た目", () => {
   it("見出しの下線は見出しの文字の位置から始め、引用とリストの中では字下げに合わせる", () => {
     const lines = open(["> # 引用の見出し", "", "- # 項目の見出し"]);
 
-    expect(lines[0].getAttribute("style")).toContain("--line-indent: 1.25em");
-    expect(lines[2].getAttribute("style")).toContain("--line-indent: 2em");
+    expect(lines[0].getAttribute("style")).toContain(
+      "--line-indent: calc(1.25 * var(--md-body-size, 1em))",
+    );
+    expect(lines[2].getAttribute("style")).toContain(
+      "--line-indent: calc(2 * var(--md-body-size, 1em))",
+    );
     expect(themeCss()).toMatch(/\.cm-line\.cm-file-heading-border\s*\{[^}]*position:\s*relative/);
   });
 
@@ -451,7 +461,7 @@ describe("見出しとコードの見た目", () => {
       code: {
         classes: ["cm-file-code-line"],
         fontFamily: "var(--font-mono)",
-        fontSize: "85%",
+        fontSize: "calc(0.85 * var(--md-body-size, 1em))",
         lineHeight: "1.45",
         paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
         paddingRight: "calc(var(--line-end, 16px) + 16px)",
@@ -509,14 +519,14 @@ describe("見出しとコードの見た目", () => {
       quote: [
         {
           classes: ["cm-file-block", "cm-file-quote", "cm-file-code-pad", "cm-file-code-pad-top"],
-          paddingLeft: "calc(var(--line-pad, 0px) + 1.25em)",
-          boxLeft: "calc(var(--line-pad, 0px) + 1.25em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
+          boxLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
           text: "",
         },
         {
           classes: ["cm-file-block", "cm-file-quote", "cm-file-code-line"],
-          paddingLeft: "calc(var(--line-pad, 0px) + 1.25em + 16px)",
-          boxLeft: "calc(var(--line-pad, 0px) + 1.25em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em) + 16px)",
+          boxLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
           text: "code",
         },
         {
@@ -526,28 +536,28 @@ describe("見出しとコードの見た目", () => {
             "cm-file-code-pad",
             "cm-file-code-pad-bottom",
           ],
-          paddingLeft: "calc(var(--line-pad, 0px) + 1.25em)",
-          boxLeft: "calc(var(--line-pad, 0px) + 1.25em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
+          boxLeft: "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
           text: "",
         },
       ],
       list: [
         {
           classes: ["cm-file-block", "cm-file-code-pad", "cm-file-code-pad-top"],
-          paddingLeft: "calc(var(--line-pad, 0px) + 2em)",
-          boxLeft: "calc(var(--line-pad, 0px) + 2em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
+          boxLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
           text: "",
         },
         {
           classes: ["cm-file-block", "cm-file-code-line"],
-          paddingLeft: "calc(var(--line-pad, 0px) + 2em + 16px)",
-          boxLeft: "calc(var(--line-pad, 0px) + 2em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em) + 16px)",
+          boxLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
           text: "code2",
         },
         {
           classes: ["cm-file-block", "cm-file-code-pad", "cm-file-code-pad-bottom"],
-          paddingLeft: "calc(var(--line-pad, 0px) + 2em)",
-          boxLeft: "calc(var(--line-pad, 0px) + 2em)",
+          paddingLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
+          boxLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
           text: "",
         },
       ],
@@ -566,8 +576,8 @@ describe("見出しとコードの見た目", () => {
     }).toEqual({
       text: "indented",
       classes: ["cm-file-block", "cm-file-code-line", "cm-file-code-first", "cm-file-code-last"],
-      paddingLeft: "calc(var(--line-pad, 0px) + 2em + 16px)",
-      boxLeft: "calc(var(--line-pad, 0px) + 2em)",
+      paddingLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em) + 16px)",
+      boxLeft: "calc(var(--line-pad, 0px) + 2 * var(--md-body-size, 1em))",
     });
   });
 
@@ -582,7 +592,7 @@ describe("見出しとコードの見た目", () => {
     expect(lines[0].classList.contains("cm-file-heading-1")).toBe(true);
     expect(lines[0].classList.contains("cm-file-heading-border")).toBe(true);
     expect(lines[0].querySelector(".cm-file-inline-code")).not.toBeNull();
-    expect(styles(lines[0]).fontSize).toBe("2em");
+    expect(styles(lines[0]).fontSize).toBe("calc(2 * var(--md-body-size, 1em))");
     expect(themeCss()).toMatch(
       /\.cm-line\.cm-file-heading-border::after\s*\{[^}]*background-color:\s*var\(--color-line\)/,
     );
@@ -601,7 +611,7 @@ describe("見出しとコードの見た目", () => {
     expect(codeLine.classList.contains("cm-file-code-revealed")).toBe(true);
     expect(codeLine.classList.contains("cm-file-code-first")).toBe(false);
     expect(styles(codeLine).fontFamily).toBe("var(--font-mono)");
-    expect(styles(codeLine).fontSize).toBe("85%");
+    expect(styles(codeLine).fontSize).toBe("calc(0.85 * var(--md-body-size, 1em))");
     expect(styles(codeLine).paddingLeft).toBe("0px");
     expect(themeCss()).toMatch(
       /\.cm-file-code-line::before[^{]*\{[^}]*background-color:\s*var\(--color-ground\)/,
@@ -687,7 +697,7 @@ describe("見出しとコードの見た目", () => {
     }).toMatchObject({
       heading: {
         classes: ["cm-file-heading", "cm-file-heading-1", "cm-file-heading-border"],
-        fontSize: "2em",
+        fontSize: "calc(2 * var(--md-body-size, 1em))",
         fontWeight: "600",
         inlineCode: {
           text: "`code`",
@@ -719,7 +729,7 @@ describe("見出しとコードの見た目", () => {
         fenceClasses: [],
         text: "const a = 1;",
         classes: ["cm-file-code-line", "cm-file-code-revealed"],
-        fontSize: "85%",
+        fontSize: "calc(0.85 * var(--md-body-size, 1em))",
         fontFamily: "var(--font-mono)",
         lineHeight: "1.45",
         box: true,
@@ -751,13 +761,12 @@ describe("ブロックの間の余白", () => {
     });
     return [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
   }
+  const gapEm = (margin: HTMLElement) =>
+    `${/calc\(([\d.]+) \* var\(--md-body-size, 1em\)\)/.exec(margin.style.height)?.[1] ?? "0"}em`;
   const gaps = () =>
     [...view!.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")].map((margin) => {
       const previous = margin.previousElementSibling;
-      return [
-        previous?.classList.contains("cm-line") ? previous.textContent : null,
-        margin.style.height,
-      ];
+      return [previous?.classList.contains("cm-line") ? previous.textContent : null, gapEm(margin)];
     });
 
   it("見出しは上に 1.5em 下に 1em、段落は下に 1em、横線は上下に 1.5em の余白を置き、最初と最後のブロックと隣り合う余白は大きい方を残す", () => {
@@ -786,8 +795,8 @@ describe("ブロックの間の余白", () => {
       size: margin.style.backgroundSize,
     }).toEqual({
       image: "linear-gradient(var(--color-line), var(--color-line))",
-      position: "calc(var(--line-pad, 0px) + 0em) 0",
-      size: "0.25em 100%",
+      position: "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0",
+      size: "calc(0.25 * var(--md-body-size, 1em)) 100%",
     });
 
     openView("> # 見出し\n>\n> 段落");
@@ -862,7 +871,7 @@ describe("見出しと HTML と文字参照と絵文字の PC のバッファで
     expect(lines[2].classList.contains("cm-file-blank")).toBe(true);
     expect(getComputedStyle(lines[2]).height).toBe("0px");
     expect(getComputedStyle(lines[0]).fontWeight).toBe("600");
-    expect(getComputedStyle(lines[0]).fontSize).toBe("2em");
+    expect(getComputedStyle(lines[0]).fontSize).toBe("calc(2 * var(--md-body-size, 1em))");
     expect(themeCss()).toMatch(/\.cm-file-heading \{[^}]*font-weight:\s*600/);
     expect(themeCss()).toMatch(/\.cm-file-heading \{[^}]*overflow-wrap:\s*break-word/);
 
@@ -1003,7 +1012,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
       const previous = margin.previousElementSibling;
       return [
         previous?.classList.contains("cm-line") ? previous.textContent : null,
-        margin.style.height,
+        `${/calc\(([\d.]+) \* var\(--md-body-size, 1em\)\)/.exec(margin.style.height)?.[1] ?? "0"}em`,
       ];
     });
 
@@ -1143,6 +1152,7 @@ describe("タスクと折りたたみと HTML の修正", () => {
     expect(buttons[0].classList.contains("cm-file-heading-border")).toBe(false);
     expect(v.contentDOM.querySelector(".cm-file-heading-border")).toBeNull();
     expect(buttons[0].closest(".cm-line")?.classList.contains("cm-file-heading")).toBe(false);
+    expect(getComputedStyle(buttons[0]).fontSize).toBe("calc(1.5 * var(--md-body-size, 1em))");
     expect(v.contentDOM.textContent).not.toContain("<h2>");
   });
 

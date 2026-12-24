@@ -201,6 +201,7 @@ export class RunOptions {
     | "model"
     | "permissionMode"
     | "appendSystemPrompt"
+    | "systemPromptSnapshot"
     | "appTools"
     | "additionalDirectories"
     | "harness"
@@ -216,6 +217,7 @@ export class RunOptions {
       appTools: this.tools.all(conversation.kind),
       ...this.projectSettings(conversation),
       appendSystemPrompt: this.instructions(conversation, harness),
+      ...(conversation.kind === "thread" && { systemPromptSnapshot: false }),
     };
   }
   instructions(conversation: Conversation, harness: AgentHarness | null = this.harness()): string {

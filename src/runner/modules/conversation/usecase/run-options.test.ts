@@ -2,15 +2,20 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AppToolRegistry } from "./app-tool-registry";
 import type { Conversation, ConversationStore } from "../domain/conversation-store";
 import { RunOptions } from "./run-options";
+import { implementationInstructions } from "../domain/implementation-request";
+import { stageInstructions } from "../domain/stage-instructions";
+import { questionGuidance } from "../../recap/domain/question-guidance";
+import { threadGuidance } from "../../stock/domain/thread-guidance";
 
-const conversation = {
-  id: "c1",
-  projectId: "p1",
-  kind: "chat",
-  agent: "claude",
-  apiProvider: "default",
-  cwd: "/repo",
-} as unknown as Conversation;
+const conversation = (kind: Conversation["kind"] = "chat") =>
+  ({
+    id: "c1",
+    projectId: "p1",
+    kind,
+    agent: "claude",
+    apiProvider: "default",
+    cwd: "/repo",
+  }) as unknown as Conversation;
 
 function options() {
   const store = {
@@ -25,6 +30,15 @@ function options() {
   return new RunOptions(store, tools);
 }
 
+function instructionOptions() {
+  const runOptions = options();
+  runOptions.registerInstructions(questionGuidance);
+  runOptions.registerInstructions(stageInstructions);
+  runOptions.registerInstructions((entry) => implementationInstructions(entry));
+  runOptions.registerInstructions(threadGuidance);
+  return runOptions;
+}
+
 describe("会話の実行にハーネスを渡す", () => {
   it("ハーネスのディレクトリがあれば OpenParams.harness に入れ、追加の指示にもハーネスを含める", () => {
     const runOptions = options();
@@ -32,7 +46,7 @@ describe("会話の実行にハーネスを渡す", () => {
     runOptions.registerInstructions((_conversation, harness) =>
       harness ? `plugin ${harness.path}` : "",
     );
-    const built = runOptions.build(conversation);
+    const built = runOptions.build(conversation());
     expect(built.harness).toEqual({ path: "/repo/harness" });
     expect(built.appendSystemPrompt).toBe("plugin /repo/harness");
   });
@@ -43,8 +57,28 @@ describe("会話の実行にハーネスを渡す", () => {
     runOptions.registerInstructions((_conversation, harness) =>
       harness ? `plugin ${harness.path}` : "",
     );
-    const built = runOptions.build(conversation);
+    const built = runOptions.build(conversation());
     expect(built.harness).toBeUndefined();
     expect(built.appendSystemPrompt).toBe("");
   });
+});
+
+it("（US-021）スレッドの実行にはシステムプロンプトを要求ごとに作り直す指定を渡し、会話には渡さない", () => {
+  const runOptions = instructionOptions();
+  expect(runOptions.build(conversation("thread")).systemPromptSnapshot).toBe(false);
+  expect(runOptions.build(conversation("chat")).systemPromptSnapshot).toBeUndefined();
+});
+
+it("（US-021）スレッドの追加の指示にはスレッド用の判断の求め方とファイルを直さない指示を入れ、会話向けの工程と実装の指示は入れない", () => {
+  const thread = instructionOptions().build(conversation("thread")).appendSystemPrompt;
+  expect(thread).toContain(questionGuidance({ kind: "thread" }));
+  expect(thread).toContain(threadGuidance({ kind: "thread" }));
+  expect(thread).not.toContain(questionGuidance({ kind: "chat" }));
+  expect(thread).not.toContain(stageInstructions({ kind: "chat" }));
+  expect(thread).not.toContain(implementationInstructions({ kind: "chat" }));
+
+  const chat = instructionOptions().build(conversation("chat")).appendSystemPrompt;
+  expect(chat).toContain(stageInstructions({ kind: "chat" }));
+  expect(chat).toContain(implementationInstructions({ kind: "chat" }));
+  expect(chat).not.toContain(threadGuidance({ kind: "thread" }));
 });

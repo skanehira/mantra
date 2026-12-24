@@ -386,6 +386,7 @@ it("（US-020）会話の開発者の発言で、会話から引用した文の�
     ).length,
     headingText: view.contentDOM.textContent?.includes("AI の発言から"),
     fill: getComputedStyle(body).getPropertyValue("--quote-fill").trim(),
+    bodySize: getComputedStyle(body).getPropertyValue("--md-body-size").trim(),
     fontSize: getComputedStyle(body).fontSize,
     color: getComputedStyle(body).color,
     leftLineOnBody: leftLineSelector !== undefined && body.matches(leftLineSelector),
@@ -396,12 +397,30 @@ it("（US-020）会話の開発者の発言で、会話から引用した文の�
     conversationHeadRows: 0,
     headingText: false,
     fill: "var(--color-ground)",
+    bodySize: "13px",
     fontSize: "13px",
     color: "var(--color-muted)",
     leftLineOnBody: true,
     leftLineOnHead: false,
     first: true,
     last: true,
+  });
+});
+
+it("（US-020）会話の引用の囲みの中のブロックの間の余白は、引用の行と同じ本文の大きさと線の位置を基準にする", async () => {
+  const items = [sentItem("01", conversationQuote("# 見出し\n段落"), "直して")];
+  const { view } = await openConversation(() => items);
+  const margin = view.contentDOM.querySelector<HTMLElement>(".cm-file-margin")!;
+
+  expect(margin.previousElementSibling?.classList.contains("cm-quote-line")).toBe(true);
+  expect({
+    bodySize: getComputedStyle(margin).getPropertyValue("--md-body-size").trim(),
+    linePad: getComputedStyle(margin).getPropertyValue("--line-pad").trim(),
+    height: margin.style.height,
+  }).toEqual({
+    bodySize: "13px",
+    linePad: "calc(24px - 13px)",
+    height: "calc(1 * var(--md-body-size, 1em))",
   });
 });
 
@@ -771,5 +790,38 @@ it("空行の無い古い形で送った発言でも、囲みの後ろの行は�
   }).toEqual({
     quoted: [true, true],
     body: [false, false],
+  });
+});
+
+it("ファイルの引用の囲みの長い行は、囲みの幅で折り返し、横にはみ出さない", async () => {
+  const long =
+    "| 第 1 回 | ソフトウェア開発の基礎 | minigrep の仕様・実装・テスト、CI/CD 設定 | 受入条件を書き、AI の実装・設計・テストを合格基準で評価する |";
+  const items = [
+    sentItem(
+      "01",
+      {
+        kind: "file",
+        mode: "line",
+        text: long,
+        path: "docs/advanced-course-overview.md",
+        start: { line: 40, col: 0 },
+        end: { line: 40, col: long.length },
+      },
+      "表を短くして",
+    ),
+  ];
+  const { view } = await openConversation(() => items);
+  const body = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")).find(
+    (line) => line.classList.contains("cm-quote-source") && line.textContent?.includes("第 1 回"),
+  );
+  expect(body).toBeDefined();
+  const style = getComputedStyle(body!);
+
+  expect({
+    whiteSpace: style.whiteSpace,
+    overflowWrap: style.overflowWrap,
+  }).toEqual({
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
   });
 });

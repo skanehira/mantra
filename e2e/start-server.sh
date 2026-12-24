@@ -13,6 +13,7 @@ MANTRA_RUNNER_SOCKET="$E2E_HOME/runner.sock"
 MANTRA_AGENT="fake"
 MANTRA_AGENT_SCRIPT="$E2E_HOME/agent.json"
 MANTRA_GH="$E2E_HOME/gh.json"
+MANTRA_INBOX_CLOSED_SHOWN="2"
 CLAUDE_CONFIG_DIR="$E2E_HOME/claude-config"
 if [[ "${MANTRA_E2E_PROMPT_SHELL:-}" == zsh ]]; then
   [[ -x /bin/zsh ]] || { echo "/bin/zsh がありません" >&2; exit 1; }
@@ -65,7 +66,7 @@ git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.
 git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false commit -qm base
 MANTRA_APP_REPOSITORY="$APP_REPO"
 export XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR MANTRA_RUNNER_SOCKET
-export MANTRA_AGENT MANTRA_AGENT_SCRIPT MANTRA_GH CLAUDE_CONFIG_DIR MANTRA_APP_REPOSITORY
+export MANTRA_AGENT MANTRA_AGENT_SCRIPT MANTRA_GH MANTRA_INBOX_CLOSED_SHOWN CLAUDE_CONFIG_DIR MANTRA_APP_REPOSITORY
 
 runner_pid=""
 cleanup() {

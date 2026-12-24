@@ -4,6 +4,7 @@ import { createUsageDependencies } from "./modules/conversation/adapter/usage-ro
 import { createStatsDependencies } from "./modules/conversation/adapter/stats-repository";
 import { readRestoreGeneration } from "../shared/db/restore-state";
 import { createSettingsDependencies } from "./modules/settings/adapter/dependencies";
+import { inboxClosedShown } from "../shared/env";
 import { createInboxRepository, formatResetTime } from "./modules/inbox/adapter/inbox-repository";
 import { createRecapDependencies } from "./modules/recap/adapter/dependencies";
 import { createApp } from "./app";
@@ -55,6 +56,7 @@ function createDevApp({
     workspace,
     inbox: {
       repository: createInboxRepository(() => getDatabase().db),
+      closedShown: inboxClosedShown(process.env),
       resetTime: formatResetTime,
       notifications: {
         list: (limit, workspaceId) => getWsHub().listNotifications(limit, workspaceId),

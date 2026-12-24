@@ -102,7 +102,7 @@ export function WorkLink({
   title: string;
   sign: { mark: string; tone: string } | null;
   unread: boolean;
-  updated: string;
+  updated: string | null;
   updatePrefix: boolean;
   project: string | null;
   answers: number;
@@ -142,10 +142,12 @@ export function WorkLink({
             {title}
           </span>
         </span>
-        <span className="phone-updated shrink-0 text-xs text-muted">
-          {updatePrefix ? <span className="phone-updated-prefix">更新 </span> : null}
-          {updated}
-        </span>
+        {updated !== null ? (
+          <span className="phone-updated shrink-0 text-xs text-muted">
+            {updatePrefix ? <span className="phone-updated-prefix">更新 </span> : null}
+            {updated}
+          </span>
+        ) : null}
       </span>
       {answers > 0 ? (
         <span className="phone-answers block text-xs text-muted">スレッドの回答 {answers} 件</span>
@@ -172,6 +174,8 @@ const icons = {
   ],
   instruction: ["text-accent", "M4 6l6 6-6 6M13 18h7"],
   working: ["text-doing", "M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
+  waiting: ["text-muted", "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16"],
+  done: ["text-done", "M5 12.5l4.5 4.5L19 7.5"],
 };
 
 export function Section({
@@ -180,14 +184,23 @@ export function Section({
   children,
   icon,
   sub,
+  count,
+  open,
+  onToggle,
+  more,
 }: {
   title: string;
   empty?: string;
-  children: ReactNode[];
+  children?: ReactNode;
   icon?: keyof typeof icons;
   sub?: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  more?: { count: number; onPress: () => void };
 }) {
-  if (children.length === 0) {
+  const contentId = useId();
+  if (count === 0) {
     if (!empty) return null;
     return (
       <section aria-label={title}>
@@ -197,38 +210,79 @@ export function Section({
       </section>
     );
   }
+  const label = `${title} ${count} 件${sub ? `、${sub}` : ""}`;
   return (
-    <section aria-label={title}>
-      <h2 className="sticky top-0 z-[1] flex h-[35px] items-center gap-2 border-b border-line bg-ground px-4 text-sm font-bold">
-        {icon ? (
-          <span className="grid h-[17px] w-[17px] flex-none place-items-center">
-            <svg
-              className={icons[icon][0]}
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path
-                d={icons[icon][1]}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </span>
-        ) : null}
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className="leading-none">{title}</span>
-          <span className="text-[13px] leading-none font-medium text-muted">{children.length}</span>
-          {sub ? (
-            <span className="text-[12px] leading-none font-medium text-muted">{sub}</span>
+    <section aria-label={title} className="bg-surface">
+      <h2 className="sticky top-0 z-[1] bg-ground shadow-[inset_0_-1px_0_var(--line)]">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={contentId}
+          aria-label={label}
+          className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-sm font-bold"
+          onClick={onToggle}
+        >
+          {icon ? (
+            <span className="grid h-[17px] w-[17px] flex-none place-items-center">
+              <svg
+                className={icons[icon][0]}
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  d={icons[icon][1]}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
           ) : null}
-        </span>
+          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="leading-none">{title}</span>
+            <span className="text-[13px] leading-none font-medium text-muted">{count}</span>
+            {sub ? (
+              <span className="text-[12px] leading-none font-medium text-muted">{sub}</span>
+            ) : null}
+          </span>
+          <svg
+            aria-hidden="true"
+            width="12"
+            height="12"
+            viewBox="0 0 12 12"
+            className="shrink-0 text-muted"
+          >
+            <path
+              d={open ? "M1.5 4L6 8.5 10.5 4" : "M4 1.5L8.5 6 4 10.5"}
+              stroke="currentColor"
+              strokeWidth="1.6"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
       </h2>
-      {children}
+      <div id={contentId} hidden={!open}>
+        {open ? (
+          <>
+            {children}
+            {more && more.count > 0 ? (
+              <button
+                type="button"
+                className="block min-h-11 w-full border-b border-line bg-surface px-4 text-left text-[13px] font-bold text-accent"
+                onClick={more.onPress}
+              >
+                ほか {more.count} 件を表示する
+              </button>
+            ) : null}
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

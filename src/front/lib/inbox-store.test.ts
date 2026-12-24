@@ -62,6 +62,7 @@ function listingData(version: number) {
           name: `project-${version}`,
           colorIndex: 0,
           counts: { decision: 0, instruction: 0, working: 0 },
+          conversationTotal: 0,
           conversations: [],
           terminals: [],
         },

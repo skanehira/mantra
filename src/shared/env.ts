@@ -28,6 +28,13 @@ function baseDirectory(env: Variables, name: string): string | undefined {
   return value && isAbsolute(value) ? value : undefined;
 }
 
+export function inboxClosedShown(env: Variables): number | undefined {
+  const raw = env.MANTRA_INBOX_CLOSED_SHOWN;
+  if (raw === undefined) return undefined;
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
 export function resolveDirectories(env: Variables, userHome: string): Directories {
   const state = join(
     baseDirectory(env, "XDG_STATE_HOME") ?? join(userHome, ".local", "state"),
@@ -55,7 +62,7 @@ export function readEnvironment(
   const forbidden =
     role === "runner"
       ? ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"]
-      : ["MANTRA_GH"];
+      : ["MANTRA_GH", "MANTRA_INBOX_CLOSED_SHOWN"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });

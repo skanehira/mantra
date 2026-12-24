@@ -63,6 +63,26 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
+  it("（US-028）プロジェクトの会話の数は、スマホのプロジェクトの画面の 4 つのセクションに出す会話の数になる", async () => {
+    f.conversation("urgent");
+    f.conversation("working", { runState: "working" });
+    f.conversation("merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
+    f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
+    f.conversation("closed", { closedAt: 30, stage: "implement" });
+    f.conversation("closed2", { closedAt: 40, stage: "implement" });
+    f.conversation("manual", {
+      stage: "pending",
+      stageChangedAt: 30,
+      stageManual: true,
+      runState: "idle",
+    });
+    f.conversation("thread", { kind: "thread", parentConversationId: "urgent", runState: "idle" });
+
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+
+    expect(tree.projects[0]!.conversationTotal).toBe(6);
+  });
+
   it("（US-002）複数プロジェクトの会話を、要対応を左端に置いた 8 つのカラムに分けて返す", async () => {
     f.conversation("c", { lastSeq: 2, lastReadSeq: 1 });
     f.event("c", 1, "assistant_text", { text: "応答\n二行目" });

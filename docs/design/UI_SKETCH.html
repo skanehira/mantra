@@ -833,6 +833,11 @@ const LIST = [
   { sect: "作業中", project: "shop-api", title: "在庫の引き当てを追加する", why: "PR 3 件 · レビュー依頼中 (#140)", ago: "12分前", prWait: true, go: { s: "conv", project: "shop-api", conv: 4 } },
   { sect: "作業中", project: "shop-api", title: "注文 CSV の文字化けを直す", why: "実装 1時間24分 · Bash(npm test -- csv)", ago: "1分前", go: { s: "conv", project: "shop-api", conv: 3 } },
   { sect: "作業中", project: "booking-web", title: "予約の変更画面を作る", why: "設計レビュー 1時間24分 · Read(docs/reserve.md)", ago: "30秒前", go: { s: "conv", project: "booking-web", conv: 3 } },
+  /* マージ承認: 証跡を確かめて開発者がマージを承認する会話。状況の欄に作業時間を出す (merge-approval.md) */
+  { sect: "マージ承認", project: "shop-api", title: "通知メールの文面を整える", why: "マージ承認 3分", ago: "3分前", go: { s: "conv", project: "shop-api", conv: 10 } },
+  /* 完了: 完了・設計完了・閉じた会話を完了の時刻の新しい順に並べる。作業にかかった時間と、残した PR の段階を出す (inbox.md「完了のカードの作業にかかった時間」) */
+  { sect: "完了", project: "shop-api", title: "決済の二重確定を直す", why: "完了 作業 45分", ago: "45分前", go: { s: "conv", project: "shop-api", conv: 11 } },
+  { sect: "完了", project: "booking-web", title: "予約 API の利用量を制限する", why: "閉じた 作業 1時間10分", pr: "PR を残して閉じた会話 · PR #127 · レビュー依頼中", ago: "1時間前", go: { s: "conv", project: "booking-web", conv: 12 } },
 ];
 /* 最後の更新が新しい順に並べるための、経過の分数 (小さいほど新しい) */
 const updatedMinutes = (ago) => {
@@ -5794,9 +5799,12 @@ const P_SAMPLE = [
   P_DESIGN,
 ];
 const P_EMPTY = [LIST[4], P_CSV, P_DESIGN];
+const P_SECTIONS = [LIST[1], LIST[6], LIST[8], LIST[10]];
 const P_GROUPS = {
   要対応:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
   進行中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
+  マージ承認:["text-muted","M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16"],
+  完了:["text-done","M5 12.5l4.5 4.5L19 7.5"],
   判断待ち:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
   指示待ち:["text-accent","M4 6l6 6-6 6M13 18h7"],
   作業中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
@@ -5829,6 +5837,8 @@ function PTasks({ row, state, retry }) {
 }
 function PWorkList({ groups, project, seen, openRow, sample, top }) {
   const [opened, setOpened] = useState(() => ["tasks","loading","error","cached","empty","nested"].includes(sample) ? { key:goKey(P_CSV.go), state:sample } : null);
+  const [collapsed, setCollapsed] = useState(() => sample === "collapsed" ? { 完了: true } : {});
+  const doneExtra = sample === "sections" || sample === "collapsed" ? 13 : 0;
   const panel = useRef(null);
   useLayoutEffect(() => {
     if (opened) panel.current?.scrollIntoView({ block:"nearest" });
@@ -5837,10 +5847,10 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
     let x = item;
     if (sample === "warning" && item === P_CSV) x = { ...item, warning:"裏の作業が反応しません: サブエージェント 1 体" };
     if (sample === "nested" && item === P_CSV) x = P_NESTED;
-    const key = goKey(x.go), unread = x.sect !== "作業中" && x.unread && !seen.has(key);
+    const isDecision = x.sect === "判断待ち", isInstruction = x.sect === "指示待ち", prWait = x.prWait === true, isDone = x.sect === "完了";
+    const key = goKey(x.go), unread = (isDecision || isInstruction) && x.unread && !seen.has(key);
     const meter = x.pct != null && !x.warning, open = meter && opened?.key === key;
     const pct = x.pct != null ? (x.pct >= 100 ? 100 : Math.min(99, Math.round(x.pct))) : null;
-    const isDecision = x.sect === "判断待ち", isInstruction = x.sect === "指示待ち", prWait = x.prWait === true;
     const primary = x.warning || (isDecision ? x.why : isInstruction ? (x.pr || x.why) : prWait ? "○ " + x.why : (x.active || x.why));
     const secondary = x.warning ? null : isDecision ? (x.pr || null) : isInstruction ? (x.pr ? x.why : null) : (!prWait && x.pr ? x.pr : null);
     const tone = x.warning || isDecision || (isInstruction && x.pr) ? "text-wait" : isInstruction ? "text-ink" : x.stage ? (x.pct != null ? "text-ink" : "text-muted") : "text-muted";
@@ -5852,7 +5862,7 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
           {unread && <span className="absolute -left-3.5 top-[7.5px] rounded-full w-[7px] h-[7px] bg-accent" role="img" aria-label="未読" />}
           {sign}
           <span className={"p-subject flex-1 min-w-0 truncate " + (unread ? "font-bold" : "")}>{x.title}</span>
-          <span className="p-time shrink-0 text-xs text-muted">{showUpdate ? "更新 " : ""}{x.ago}</span>
+          {!isDone && <span className="p-time shrink-0 text-xs text-muted">{showUpdate ? "更新 " : ""}{x.ago}</span>}
         </span>
         {x.answers > 0 && <span className="block text-xs text-muted">スレッドの回答 {x.answers} 件</span>}
         <span className="p-status">
@@ -5861,7 +5871,7 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
           {!project && <span className="p-project max-w-[28%] truncate text-xs text-muted">{x.project}</span>}
         </span>
         {secondary && <span className="block truncate text-[12px] leading-[18px] text-muted">{secondary}</span>}
-        <span className="p-meta text-xs text-muted">{!project && <span className="max-w-[60%] truncate">{x.project}</span>}<span>更新 {x.ago}</span></span>
+        <span className="p-meta text-xs text-muted">{!project && <span className="max-w-[60%] truncate">{x.project}</span>}{!isDone && <span>更新 {x.ago}</span>}</span>
       </button>
       {meter && <button type="button" aria-expanded={open} aria-label={x.title + "のタスク、計画全体 " + pct + "%" + (x.elapsed ? "、" + x.elapsed + "経過" : "") + (open ? "、閉じる" : "")}
         className="p-meter text-left text-accent" onClick={() => setOpened(open ? null : {key, state:"tasks"})}>
@@ -5879,18 +5889,24 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
     {top}
     {groups.map(([name, rows]) => {
       const [tone, icon] = P_GROUPS[name] || [];
-      if (name === "進行中" && rows.length === 0) return null;
+      if (name !== "要対応" && rows.length === 0) return null;
+      const open = !collapsed[name];
       const work = rows.filter((x) => !x.prWait).length;
       const wait = rows.filter((x) => x.prWait).length;
       const sub = name === "進行中" ? [work ? `作業 ${work}` : "", wait ? `PR 待ち ${wait}` : ""].filter(Boolean).join("・") : "";
+      const count = name === "完了" ? rows.length + doneExtra : rows.length;
+      const contentId = "p-list-" + name;
       return <section aria-label={name} key={name} className="bg-surface">
         {name === "要対応" && rows.length === 0
           ? <p className="px-4 py-3 text-[13px] text-muted border-b border-line">要対応はありません</p>
-          : <h2 className="sticky top-0 z-[1] h-[35px] px-4 flex items-center gap-2 bg-ground text-[14px] font-bold shadow-[inset_0_-1px_0_var(--line)]" {...(name !== "進行中" && rows.length ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}>
-              {icon && <span className="grid h-[17px] w-[17px] flex-none place-items-center"><svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}
-              <span className="flex items-baseline gap-2 min-w-0"><span className="leading-none">{name}</span><span className="text-[13px] leading-none text-muted font-medium">{rows.length}</span>{sub && <span className="text-[12px] leading-none text-muted font-medium">{sub}</span>}</span>
+          : <h2 className="sticky top-0 z-[1] bg-ground text-[14px] font-bold shadow-[inset_0_-1px_0_var(--line)]">
+              <button type="button" aria-expanded={open} aria-controls={contentId} aria-label={`${name} ${count} 件${sub ? "、" + sub : ""}`} onClick={() => setCollapsed((c) => ({ ...c, [name]: !c[name] }))} className="w-full min-h-11 px-4 flex items-center gap-2 text-left">
+                {icon && <span className="grid h-[17px] w-[17px] flex-none place-items-center"><svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}
+                <span className="flex flex-1 items-baseline gap-2 min-w-0"><span className="leading-none">{name}</span><span className="text-[13px] leading-none text-muted font-medium">{count}</span>{sub && <span className="text-[12px] leading-none text-muted font-medium">{sub}</span>}</span>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-muted"><path d={open ? "M1.5 4L6 8.5 10.5 4" : "M4 1.5L8.5 6 4 10.5"} stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              </button>
             </h2>}
-        {rows.map(renderRow)}
+        <div id={contentId} hidden={!open}>{open && <>{rows.map(renderRow)}{name === "完了" && doneExtra > 0 && <button type="button" className="block w-full min-h-11 border-b border-line bg-surface px-4 text-left text-[13px] font-bold text-accent">ほか {doneExtra} 件を表示する</button>}</>}</div>
       </section>;
     })}
   </div>;
@@ -6082,8 +6098,8 @@ function Phone() {
   const tabs = [["inbox", "一覧", ICONS.inbox], ["projects", "プロジェクト", ICONS.folder], ["search", "検索", ICONS.search]];
   /* 承認や許可を済ませた行は、判断待ちから作業中へ移る */
   const planOf = (x) => x === LIST[6] ? P_CSV : x === LIST[7] ? P_DESIGN : x;
-  /* 一覧は、判断待ちと指示待ちを要対応にまとめ、作業中を進行中に置く (phone.md「一覧のセクション」)。要対応は最後の更新が新しい順、進行中は会話を作った時刻が新しい順のまま */
-  const sourceRows = () => (listSample && s.p === "inbox" ? (listSample === "empty" ? P_EMPTY : P_SAMPLE) : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x));
+  /* 一覧は、判断待ちと指示待ちを要対応に、作業中を進行中に、マージ承認をマージ承認に、完了を完了に置く (phone.md「一覧のセクション」)。要対応は最後の更新が新しい順、進行中とマージ承認は会話を作った時刻が新しい順、完了は完了の時刻が新しい順のまま */
+  const sourceRows = () => (listSample && s.p === "inbox" ? (listSample === "empty" ? P_EMPTY : listSample === "sections" || listSample === "collapsed" ? P_SECTIONS : P_SAMPLE) : LIST.map(planOf)).map((x) => (moved[goKey(x.go)] ? { ...x, sect: "作業中", why: moved[goKey(x.go)], unread: false } : x));
   const rowsIn = (name) => {
     const rows = sourceRows().filter((x) => x.sect === name);
     return name === "作業中" ? rows : [...rows].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago));
@@ -6091,15 +6107,19 @@ function Phone() {
   const phoneGroups = () => [
     ["要対応", [...rowsIn("判断待ち"), ...rowsIn("指示待ち")].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))],
     ["進行中", rowsIn("作業中")],
+    ["マージ承認", rowsIn("マージ承認")],
+    ["完了", rowsIn("完了")],
   ];
   const judge = rowsIn("判断待ち").length + rowsIn("指示待ち").length;
   const plus = <IconBtn label="会話を始める" d={ICONS.plus} onClick={() => setSheet("new")} tone="text-accent" />;
   const rowsOf = (pid) => [...(PROJECTS.find((p) => p.id === pid)?.convs || []).filter((_, n) => !CLOSED0.includes(convKey(pid, n))).map((c) => LIST.find((x) => x.title === c) || { title: c, why: "指示待ち", project: pid, ago: "", sect: "指示待ち", go: { s: "conv", project: pid, conv: c } }) ]
-  const projectRows = s.p === "project" ? rowsOf(s.id).map((x) =>
+  const projectRows = s.p === "project" ? sourceRows().filter((x) => x.project === s.id).map((x) =>
     x.sect === "精査待ち" ? { ...x, sect:"作業中", stage:"精査", active:"1分未満 · Grep(refund)" } : planOf(x)) : [];
   const projectGroups = [
     ["要対応", [...projectRows.filter((x) => x.sect === "判断待ち"), ...projectRows.filter((x) => x.sect === "指示待ち")].sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))],
     ["進行中", projectRows.filter((x) => x.sect === "作業中")],
+    ["マージ承認", projectRows.filter((x) => x.sect === "マージ承認")],
+    ["完了", projectRows.filter((x) => x.sect === "完了").sort((a, b) => updatedMinutes(a.ago) - updatedMinutes(b.ago))],
   ];
   return (
     <div className="mx-auto w-full max-w-[390px] h-[800px] rounded-[2rem] border border-line bg-ground shadow-overlay overflow-hidden flex flex-col relative">
@@ -6114,7 +6134,7 @@ function Phone() {
         <div className="flex-1 overflow-auto">
           {PROJECTS.map((p) => { const n = LIST.filter((x) => x.project === p.id && x.sect === "判断待ち").length; return (
             <button key={p.id} onClick={() => go({ p: "project", id: p.id })} className="w-full min-h-[56px] px-4 py-2 flex items-center gap-3 text-left border-b border-line active:bg-raised">
-              <span className="flex-1 min-w-0"><span className="block font-mono font-semibold text-[15px] truncate">{p.id}</span><span className="block text-[12px] text-muted">会話 {p.convs.filter((_, n) => !CLOSED0.includes(convKey(p.id, n))).length} 件</span></span>
+              <span className="flex-1 min-w-0"><span className="block font-mono font-semibold text-[15px] truncate">{p.id}</span><span className="block text-[12px] text-muted">会話 {LIST.filter((x) => x.project === p.id).length} 件</span></span>
               {n > 0 && <span className="text-[12px] text-wait font-bold">判断待ち {n}</span>}
             </button>); })}
         </div>
@@ -6575,7 +6595,7 @@ const SCREENS = [
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、ステータス行のすぐ上のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
-  ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中の一覧、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
+  ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中・マージ承認・完了の一覧、見出しの開閉、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話",
     "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
     "入力欄で / と @ の候補をタップする、入力欄の上のスレッドとストックの帯 (押すとそれぞれの一覧、スレッドの帯は件数だけを出す)、" +
@@ -6978,7 +6998,7 @@ const SKETCH_VIEWS = {
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
   "phone-inbox": phone([{ p: "inbox" }]),
-  ...Object.fromEntries(["progress", "tasks", "loading", "empty", "error", "cached", "nested", "warning"].map((sample) =>
+  ...Object.fromEntries(["progress", "tasks", "loading", "empty", "error", "cached", "nested", "warning", "sections", "collapsed"].map((sample) =>
     ["phone-inbox--" + sample, phone([{ p: "inbox" }], { once: { "phone.list": sample } })])),
   "phone-project--tasks": phone([{ p: "projects" }, { p: "project", id: "shop-api" }], { once: { "phone.list": "tasks" } }),
   "phone-projects": phone([{ p: "projects" }]),

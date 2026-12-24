@@ -30,6 +30,7 @@ const projects: ProjectsResponse = {
       name: "shop-api",
       colorIndex: 0,
       counts,
+      conversationTotal: 2,
       conversations: [
         { id: "c1", title: "最初の会話", sign: "working", unread: false },
         { id: "c2", title: "別の会話", sign: "working", unread: false },
@@ -41,6 +42,7 @@ const projects: ProjectsResponse = {
       name: "docs-site",
       colorIndex: 1,
       counts,
+      conversationTotal: 0,
       conversations: [],
       terminals: [],
     },

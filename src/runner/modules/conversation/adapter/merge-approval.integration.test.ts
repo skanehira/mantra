@@ -58,6 +58,7 @@ async function setup(
     mainChange?: Record<string, string>;
     extraBranchCommits?: { message: string; files: Record<string, string> }[];
     agentRules?: unknown[];
+    origin?: boolean;
   } = {},
 ) {
   const home = realpathSync(createTempHome());
@@ -72,6 +73,25 @@ async function setup(
     "app.txt": "最初の内容\n",
     "other.txt": "そのまま\n",
   });
+  let originPath: string | null = null;
+  if (options.origin) {
+    originPath = join(home, "origin.git");
+    git(home, "init", "-q", "--bare", "-b", "main", originPath);
+    git(projectPath, "remote", "add", "origin", originPath);
+    git(projectPath, "push", "-q", "origin", "main");
+  }
+  const advanceOrigin = (files: Record<string, string>, message = "origin の変更") => {
+    if (!originPath) throw new Error("origin がありません");
+    const other = join(home, "other-clone");
+    if (!existsSync(other)) git(home, "clone", "-q", originPath, other);
+    else {
+      git(other, "fetch", "-q", "origin");
+      git(other, "reset", "--hard", "origin/main");
+    }
+    const advanced = commit(other, message, files);
+    git(other, "push", "-q", "origin", "main");
+    return advanced;
+  };
   const worktreePath = join(projectPath, ".claude", "worktrees", "chat-test");
   mkdirSync(join(projectPath, ".claude", "worktrees"), { recursive: true });
   git(projectPath, "worktree", "add", "-q", "-b", "feature/x", worktreePath, "refs/heads/main");
@@ -205,6 +225,8 @@ async function setup(
   return {
     home,
     projectPath,
+    originPath,
+    advanceOrigin,
     worktreePath,
     base,
     head,
@@ -402,6 +424,149 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
       call.args.join(" "),
     );
     expect(ghCalls).toEqual(["issue close 12"]);
+  });
+
+  it("（US-093）origin があるときは、マージした既定ブランチを origin へ push する", async () => {
+    const f = await setup({ origin: true });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const mainHead = git(f.projectPath, "rev-parse", "refs/heads/main");
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(mainHead);
+    expect(git(f.originPath!, "show", `${mainHead}:app.txt`)).toBe("変更した内容");
+  });
+
+  it("（US-093）origin の既定ブランチが進んでいるときは、取り込んでマージをやり直し、push する", async () => {
+    const f = await setup({ origin: true });
+    const originCommit = f.advanceOrigin({ "other.txt": "origin の変更\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    const mainHead = git(f.projectPath, "rev-parse", "refs/heads/main");
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(mainHead);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ mergeCommit: mainHead });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main^")).toBe(originCommit);
+    expect(git(f.projectPath, "show", `${mainHead}:app.txt`)).toBe("変更した内容");
+    expect(git(f.projectPath, "show", `${mainHead}:other.txt`)).toBe("origin の変更");
+  });
+
+  it("（US-093）origin の既定ブランチが進んでいて取り込むとコンフリクトするときは、マージを中止し、既定ブランチを origin の先端に進めて実装に戻す", async () => {
+    const f = await setup({ origin: true });
+    const originCommit = f.advanceOrigin({ "app.txt": "origin の内容\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "conflict",
+      message:
+        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(originCommit);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(originCommit);
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ stage: "implement", manual: 0 });
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+    await expect
+      .poll(() =>
+        f.messages("c").map((row) => {
+          const payload = JSON.parse(row.payload) as { origin: string; text: string };
+          return { origin: payload.origin, text: payload.text };
+        }),
+      )
+      .toEqual([
+        {
+          origin: "merge_conflict",
+          text: "既定ブランチ main へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。既定ブランチの変更を取り込んだことで自分の変更の振る舞いが変わったとき (ロジックや画面・応答に手を入れた)、またはテストを直したときだけ、レビューと検証をやり直してください。両方の変更を機械的に並べただけなら省き、省いた理由を開発者への報告に書いてください。画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。",
+        },
+      ]);
+  });
+
+  it("（US-093）origin と手元の既定ブランチが分かれていて push できないときは、マージを失敗として返し、手元の既定ブランチを戻して承認を残す", async () => {
+    const f = await setup({ origin: true });
+    const originCommit = f.advanceOrigin({ "other.txt": "origin の変更\n" });
+    const localCommit = commit(f.projectPath, "手元だけの変更", { "local.txt": "手元\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrapErr()).toEqual({
+      code: "internal",
+      message:
+        "マージできませんでした。既定ブランチ main が origin と分かれているので push できませんでした。手元で状態を確認してください。",
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(localCommit);
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(originCommit);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merged_at AS mergedAt, merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ mergedAt: null, mergeCommit: null });
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+  });
+
+  it("（US-093）origin から既定ブランチを取得できないときは、マージを失敗として返し、手元の既定ブランチを戻す", async () => {
+    const f = await setup({ origin: true });
+    git(f.projectPath, "remote", "set-url", "origin", join(f.home, "missing.git"));
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrapErr()).toMatchObject({
+      code: "internal",
+      message: expect.stringContaining("既定ブランチ main を origin へ push できませんでした"),
+    });
+    expect(git(f.projectPath, "rev-parse", "refs/heads/main")).toBe(f.base);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT merged_at AS mergedAt, merge_commit AS mergeCommit FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ mergedAt: null, mergeCommit: null });
+  });
+
+  it("（US-093）merge_commit が入っていて既定ブランチの先端が merge_commit のときも、origin へ push する", async () => {
+    const f = await setup({ origin: true });
+    const mergeCommit = commit(f.projectPath, "途中のマージ", { "app.txt": "変更した内容\n" });
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare("UPDATE conversation_merge_approvals SET merge_commit=? WHERE conversation_id='c'")
+      .run(mergeCommit);
+    const result = await f.runner.mergeApproval.merge("c");
+    expect(result._unsafeUnwrap()).toEqual({
+      result: "merged",
+      closedIssues: [12],
+      failedIssues: [],
+    });
+    expect(git(f.originPath!, "rev-parse", "refs/heads/main")).toBe(mergeCommit);
   });
 
   it("（US-093）プロジェクトのディレクトリが既定ブランチ以外を checkout していて、既定ブランチを開く worktree が無いときも、一時的な worktree で既定ブランチを進めて片付ける", async () => {
@@ -613,7 +778,7 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
       .toEqual([
         {
           origin: "merge_conflict",
-          text: "既定ブランチ main へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。検証をやり直し、画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。",
+          text: "既定ブランチ main へのマージでコンフリクトしたため、マージを中止しました。既定ブランチの変更を取り込み、コンフリクトを解いてください。既定ブランチの変更を取り込んだことで自分の変更の振る舞いが変わったとき (ロジックや画面・応答に手を入れた)、またはテストを直したときだけ、レビューと検証をやり直してください。両方の変更を機械的に並べただけなら省き、省いた理由を開発者への報告に書いてください。画面や応答が変わるなら証跡も取り直してから、もう一度マージ承認を知らせてください。",
         },
       ]);
   });

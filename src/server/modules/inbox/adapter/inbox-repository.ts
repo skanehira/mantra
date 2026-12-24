@@ -1,5 +1,18 @@
 import { backgroundWaitSchema } from "../../../../shared/activity/background-wait";
-import { and, asc, eq, getTableColumns, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -131,12 +144,28 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           { workTimeMs: row.workTimeMs, growingSince: row.growingSince },
         ]),
     );
+    const closedChatCounts = new Map(
+      db
+        .select({ projectId: conversations.projectId, total: count() })
+        .from(conversations)
+        .where(
+          and(
+            inArray(conversations.projectId, projectIds),
+            eq(conversations.kind, "chat"),
+            isNotNull(conversations.closedAt),
+          ),
+        )
+        .groupBy(conversations.projectId)
+        .all()
+        .map(({ projectId, total }) => [projectId, total]),
+    );
 
     return ok({
       columnOrder,
       projects: projectRows.map((project) => ({
         id: project.id,
         name: project.name,
+        closedChatCount: closedChatCounts.get(project.id) ?? 0,
         colorIndex: colorIndex.get(project.id) ?? 0,
         conversations: (conversationRows.get(project.id) ?? []).map((conversation) => ({
           ...conversation,

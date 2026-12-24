@@ -5,6 +5,7 @@ import { inboxFixture } from "../lib/inbox.test-support";
 import type { MermaidRender } from "../lib/files/markdown-mermaid";
 import { DiagramRenderer } from "./Markdown";
 import { createFlash } from "./parts";
+import { createSectionStore } from "./section-store";
 import { PhoneApp, type PhoneServices } from "./PhoneApp";
 import { createImprovementsStore, type ImprovementsApi } from "../lib/improvements-api";
 import {
@@ -75,6 +76,10 @@ export function appServices(
     },
     navigation: createMemoryNavigation(url),
     inbox: inboxFixture().store,
+    sections: createSectionStore({
+      getItem: () => null,
+      setItem: () => {},
+    }),
     search: vi.fn(async () => ({ results: [] })),
     files: () => ({
       list: vi.fn(async () => ({ files: [], truncated: false, changed: [] })),

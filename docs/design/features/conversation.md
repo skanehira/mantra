@@ -1008,7 +1008,7 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
   - 会話の `cwd`。追加の読み取りディレクトリは渡さない
   - プロジェクトの許可の扱い。値の読み方は `features/project-settings.md` が決める
   - アプリのツール (下の「AI に渡すツール」)
-  - 追加の指示。どの会話にも、下の「会話の履歴ツール」の履歴の調べ方を伝える。`features/recap.md`「判断の求め方の指示」の会話の種類に合う文も渡す。開発者が始めた会話 (`kind` が `chat`) には、`features/conversation-stage.md`「AI への追加の指示」の文も渡す。下の「計画の組み立ての指示」の文も渡す
+  - 追加の指示。どの会話にも、下の「会話の履歴ツール」の履歴の調べ方を伝える。`features/recap.md`「判断の求め方の指示」の会話の種類に合う文も渡す。開発者が始めた会話 (`kind` が `chat`) には、`features/conversation-stage.md`「AI への追加の指示」の文も渡す。スレッド (`kind` が `thread`) には、`features/stock-thread.md`「スレッドの AI への指示」の文も渡す。スレッドの Claude Code の実行では、この文がモデルに届くよう、システムプロンプトを要求ごとに作り直す (`features/stock-thread.md`「スレッドの AI への指示」)。下の「計画の組み立ての指示」の文も渡す
   - 通常の会話では、`features/design-implementation.md`「設計の完了」「実装スキルを決める」に従い、設計を完了する条件と、設計に使ったスキルで実装スキルを決めることと、実装側の手順を伝える。設計は `dev-spec` / `dev-feat-spec`、実装は `dev-impl` / `dev-feat-impl` を使うことも伝える
   - ハーネスのディレクトリがあるときは、プラグインとして渡す。渡し方は `features/harness.md`「実行に渡すもの」に従う
   - ハーネスのディレクトリがあるときは、`features/harness.md`「ハーネスの追加の指示」の文も渡す

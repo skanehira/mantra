@@ -105,6 +105,7 @@ export const projectsResponseSchema = z.strictObject({
         instruction: z.number(),
         working: z.number(),
       }),
+      conversationTotal: z.number(),
       conversations: z.array(z.strictObject({ id: z.string(), title: z.string(), ...treeItem })),
       terminals: z.array(
         z.strictObject({ id: z.string(), worktreeId: z.string().nullable(), name: z.string() }),

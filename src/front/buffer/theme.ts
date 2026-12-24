@@ -23,6 +23,9 @@ export function sideMetrics(side: BufferSide): SideMetrics {
   return METRICS[side];
 }
 
+export const CODE_LINE_FONT_SIZE = 13;
+export const QUOTE_BODY_FONT_SIZE = 13;
+
 export const KIND_CLASS = "cm-kind-";
 export const BAND_YOU = "cm-band-you";
 export const BAND_AI = "cm-band-ai";
@@ -88,6 +91,7 @@ function createBufferTheme(side: BufferSide): Extension {
       color: "var(--color-ink)",
       backgroundColor: "transparent",
       fontSize: `${metrics.fontSize}px`,
+      "--md-body-size": `${metrics.fontSize}px`,
     },
     "&.cm-focused": { outline: "none" },
     ".cm-scroller": {
@@ -278,7 +282,7 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.cm-line.${KIND_CLASS}code`]: {
       fontFamily: "var(--font-mono)",
-      fontSize: "13px",
+      fontSize: `${CODE_LINE_FONT_SIZE}px`,
       whiteSpace: "pre",
     },
     [`.cm-line.${KIND_CLASS}tree`]: {
@@ -383,7 +387,7 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}`]: {
       "--quote-fill": "var(--color-ground)",
-      "--line-pad": "calc(24px - 1em)",
+      "--line-pad": `calc(24px - ${QUOTE_BODY_FONT_SIZE}px)`,
       paddingLeft: "24px",
       paddingRight: "24px",
       position: "relative",
@@ -430,7 +434,8 @@ function createBufferTheme(side: BufferSide): Extension {
     },
     [`.cm-line.${QUOTE_LINE}.${QUOTE_LAST}.cm-quote-before-block::after`]: { bottom: "0" },
     [`.cm-line.${QUOTE_LINE}:not(.${QUOTE_HEAD}):not(.${QUOTE_MORE})`]: {
-      fontSize: "13px",
+      fontSize: `${QUOTE_BODY_FONT_SIZE}px`,
+      "--md-body-size": `${QUOTE_BODY_FONT_SIZE}px`,
       lineHeight: "22px",
       color: "var(--color-muted)",
     },
@@ -442,7 +447,8 @@ function createBufferTheme(side: BufferSide): Extension {
     [`.cm-line.${QUOTE_MORE}`]: { fontSize: "12px", color: "var(--color-muted)" },
     [`.cm-line.${QUOTE_SOURCE}`]: {
       fontFamily: "var(--font-mono)",
-      whiteSpace: "pre",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "anywhere",
     },
     [`.${QUOTE_HEAD} .${QUOTE_SOURCE}`]: { fontFamily: "var(--font-mono)" },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}.${QUOTE_ACT}`]: { paddingRight: "112px" },

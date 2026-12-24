@@ -75,6 +75,7 @@ import {
 } from "./screens/ImprovementScreens";
 import { createImprovementsApi, createImprovementsStore } from "../lib/improvements-api";
 import { createUnsentStore } from "./unsent-store";
+import { createSectionStore, type SectionStore } from "./section-store";
 import { tabVisibility } from "../lib/visibility";
 
 type Flag = {
@@ -84,6 +85,7 @@ type Flag = {
 export type PhoneServices = {
   navigation: PhoneNavigation;
   inbox: InboxStore;
+  sections: SectionStore;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
   files: (collection: FileScope["collection"]) => PhoneFilesApi;
   worktrees: (project: string) => Promise<WorktreeItem[]>;
@@ -214,6 +216,8 @@ function Screen({
             navigation={navigation}
             actions={<CreateButton navigation={navigation} />}
             header={<ImprovementsRow store={services.improvements.count} navigation={navigation} />}
+            sectionStore={services.sections}
+            expandClosed={() => inbox.expandClosed()}
           />
         </TabScreen>
       );
@@ -248,6 +252,8 @@ function Screen({
             id={screen.id}
             navigation={navigation}
             actions={<StartButton navigation={navigation} project={screen.id} />}
+            sectionStore={services.sections}
+            expandClosed={() => inbox.expandClosed(screen.id)}
           />
           <AppStatusRow services={services.conversations} />
         </>
@@ -579,6 +585,7 @@ export function mountPhone(): void {
     },
     navigation: createHistoryNavigation(window, ulid()),
     inbox,
+    sections: createSectionStore(window.sessionStorage),
     search: lifecycle.search,
     files: (collection) => files[collection],
     worktrees: worktrees.list,

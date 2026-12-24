@@ -45,6 +45,7 @@ export type InboxPullRequest = {
 export type InboxProject = {
   id: string;
   name: string;
+  closedChatCount: number;
   colorIndex?: number;
   conversations: InboxConversation[];
 };

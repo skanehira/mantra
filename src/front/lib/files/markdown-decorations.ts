@@ -44,6 +44,8 @@ import {
   blockTheme,
   MARK_CURSOR_CLASS,
   Marker,
+  MD_BODY,
+  mdBody,
   TaskCheckbox,
   type CodeLineInfo,
 } from "./markdown-blocks";
@@ -62,6 +64,7 @@ import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { inlineMarkdown, markdown } from "./markdown-syntax";
 import { BAND_END, type Band } from "../../buffer/band";
+import { CODE_LINE_FONT_SIZE, QUOTE_BODY_FONT_SIZE } from "../../buffer/theme";
 import {
   inCell,
   markdownSpans,
@@ -152,6 +155,7 @@ class TextAtom extends WidgetType {
 
 const BAR = "linear-gradient(var(--color-line), var(--color-line))";
 const QUOTE_STEP = 1.25;
+const QUOTE_WIDTH = 0.25;
 
 class MarginWidget extends WidgetType {
   private readonly gap: number;
@@ -181,15 +185,18 @@ class MarginWidget extends WidgetType {
     if (this.quoteCard) classes.push("cm-file-quote-block");
     div.className = classes.join(" ");
     div.setAttribute("aria-hidden", "true");
-    div.style.height = `${this.gap}em`;
+    div.style.height = mdBody(this.gap);
     if (this.quotes > 0 && !this.quoteCard) {
       const positions = Array.from(
         { length: this.quotes },
-        (_, index) => `calc(var(--line-pad, 0px) + ${index * QUOTE_STEP}em) 0`,
+        (_, index) => `calc(var(--line-pad, 0px) + ${index * QUOTE_STEP} * ${MD_BODY}) 0`,
       );
       div.style.backgroundImage = Array.from({ length: this.quotes }, () => BAR).join(",");
       div.style.backgroundPosition = positions.join(",");
-      div.style.backgroundSize = Array.from({ length: this.quotes }, () => "0.25em 100%").join(",");
+      div.style.backgroundSize = Array.from(
+        { length: this.quotes },
+        () => `${mdBody(QUOTE_WIDTH)} 100%`,
+      ).join(",");
       div.style.backgroundRepeat = "no-repeat";
       div.style.backgroundOrigin = "padding-box";
     }
@@ -895,12 +902,15 @@ export const markdownTheme: Extension = EditorView.theme({
     lineHeight: "1.25",
     overflowWrap: "break-word",
   },
-  ".cm-file-heading-1": { fontSize: "2em" },
-  ".cm-file-heading-2": { fontSize: "1.5em" },
-  ".cm-file-heading-3": { fontSize: "1.25em" },
-  ".cm-file-heading-4": { fontSize: "1em" },
-  ".cm-file-heading-5": { fontSize: "0.875em" },
-  ".cm-file-heading-6": { fontSize: "0.85em", color: "var(--color-muted)" },
+  ".cm-file-heading-1, .cm-content .cm-line.cm-file-heading-1": { fontSize: mdBody(2) },
+  ".cm-file-heading-2, .cm-content .cm-line.cm-file-heading-2": { fontSize: mdBody(1.5) },
+  ".cm-file-heading-3, .cm-content .cm-line.cm-file-heading-3": { fontSize: mdBody(1.25) },
+  ".cm-file-heading-4, .cm-content .cm-line.cm-file-heading-4": { fontSize: mdBody(1) },
+  ".cm-file-heading-5, .cm-content .cm-line.cm-file-heading-5": { fontSize: mdBody(0.875) },
+  ".cm-file-heading-6, .cm-content .cm-line.cm-file-heading-6": {
+    fontSize: mdBody(0.85),
+    color: "var(--color-muted)",
+  },
   ".cm-line.cm-file-heading-border": {
     paddingBottom: "0.3em",
     position: "relative",
@@ -955,6 +965,10 @@ export const markdownTheme: Extension = EditorView.theme({
     paddingBottom: "0",
   },
   ".cm-file-margin": { pointerEvents: "none" },
+  ".cm-line.cm-quote-line + .cm-file-margin": {
+    "--md-body-size": `${QUOTE_BODY_FONT_SIZE}px`,
+    "--line-pad": `calc(24px - ${QUOTE_BODY_FONT_SIZE}px)`,
+  },
   ".cm-file-margin-you": {
     marginLeft: "8px",
     marginRight: "16px",
@@ -1031,7 +1045,7 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   ".cm-content .cm-line.cm-file-code-line": {
     fontFamily: "var(--font-mono)",
-    fontSize: "85%",
+    fontSize: mdBody(0.85),
     lineHeight: "1.45",
     paddingLeft: "calc(var(--line-pad, 0px) + 16px)",
     paddingRight: "calc(var(--line-end, 16px) + 16px)",
@@ -1197,6 +1211,7 @@ export const markdownPreview: Extension = [
   markdownDisplay,
   EditorView.theme({
     ".cm-content .cm-line.cm-kind-code": { whiteSpace: "break-spaces" },
+    ".cm-content": { "--md-body-size": `${CODE_LINE_FONT_SIZE}px` },
   }),
 ];
 

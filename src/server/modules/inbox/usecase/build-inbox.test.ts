@@ -59,7 +59,7 @@ function pullRequest(
   };
 }
 function project(values: Partial<InboxProject>): InboxProject {
-  return { id: "p", name: "shop-api", conversations: [], ...values };
+  return { id: "p", name: "shop-api", closedChatCount: 0, conversations: [], ...values };
 }
 function card(values: Partial<InboxCard>): InboxCard {
   return {

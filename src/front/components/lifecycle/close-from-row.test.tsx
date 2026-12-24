@@ -81,6 +81,7 @@ function initialData(): Data {
           name: "shop-api",
           colorIndex: 0,
           counts: { decision: 0, instruction: 0, working: 0 },
+          conversationTotal: 2,
           conversations: [
             { id: "c1", title: "予約 API の壁打ち", sign: "decision", unread: false },
             { id: "c2", title: "", sign: "instruction", unread: false },
