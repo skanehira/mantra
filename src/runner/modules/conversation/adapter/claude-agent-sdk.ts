@@ -334,7 +334,7 @@ export class ClaudeAgentSdk implements AgentPort {
     this.clock = clock;
     this.warn = warn;
     this.ollama = options.ollama ?? new OllamaCloud({ apiKey: () => null });
-    this.fireworks = options.fireworks ?? new Fireworks({ apiKey: () => null });
+    this.fireworks = options.fireworks ?? new Fireworks({ apiKey: () => null, clock });
     this.environment = options.environment ?? (() => process.env);
   }
   private cloudEnv(
@@ -865,8 +865,7 @@ export class ClaudeAgentSdk implements AgentPort {
       commands: async () => toCommands(await (await ready).supportedCommands()),
       usageWindows: async () => {
         if (params.apiProvider === "ollama-cloud") return this.ollama.usageWindows();
-        if (params.apiProvider === "fireworks")
-          return ok({ available: false, fiveHour: null, sevenDay: null });
+        if (params.apiProvider === "fireworks") return this.fireworks.usageWindows();
         try {
           const run = await ready;
           if (!run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET)

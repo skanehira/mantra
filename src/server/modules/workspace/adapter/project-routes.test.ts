@@ -488,7 +488,7 @@ it("設定を全項目で検査し、一部が不正な間は書き込みも配�
       seq: 2,
       type: "usage_windows",
       payload: {
-        windows: { claude: null, codex: null, "ollama-cloud": null },
+        windows: { claude: null, codex: null, "ollama-cloud": null, fireworks: null },
         agents: ["claude"],
         providers: ["claude"],
       },
@@ -1061,7 +1061,7 @@ it("利用中のエージェントに Codex が加わるときと外れるとき
       payload: {
         agents: ["claude", "codex"],
         providers: ["claude", "codex"],
-        windows: { claude: null, codex: null, "ollama-cloud": null },
+        windows: { claude: null, codex: null, "ollama-cloud": null, fireworks: null },
       },
     },
     {
@@ -1069,7 +1069,7 @@ it("利用中のエージェントに Codex が加わるときと外れるとき
       payload: {
         agents: ["claude"],
         providers: ["claude"],
-        windows: { claude: null, codex: null, "ollama-cloud": null },
+        windows: { claude: null, codex: null, "ollama-cloud": null, fireworks: null },
       },
     },
   ]);
@@ -2497,7 +2497,7 @@ it("接続先だけを替えても、同じ接続先が一つにまとまった�
   for (const path of ["/api/projects/p1", "/api/projects/p2"]) {
     expect((await f.request(path, "PATCH", { apiProvider: "ollama-cloud" })).status).toBe(200);
   }
-  const windows = { claude: null, codex: null, "ollama-cloud": null };
+  const windows = { claude: null, codex: null, "ollama-cloud": null, fireworks: null };
   expect(
     f.messages
       .slice(from)
@@ -2507,4 +2507,23 @@ it("接続先だけを替えても、同じ接続先が一つにまとまった�
     { windows, agents: ["claude"], providers: ["claude", "ollama-cloud"] },
     { windows, agents: [], providers: ["ollama-cloud"] },
   ]);
+});
+
+it("登録中のプロジェクトの接続先を Fireworks に替えると、一覧の利用枠の対象に fireworks を加えて配信する", async () => {
+  const f = await fixture();
+  await f.register();
+  const second = join(f.home, "second");
+  f.fake.init(second, { files: { "README.md": "fixture" } });
+  await f.register(second);
+  const from = f.messages.length;
+  expect((await f.request("/api/projects/p2", "PATCH", { apiProvider: "fireworks" })).status).toBe(
+    200,
+  );
+  const windows = { claude: null, codex: null, "ollama-cloud": null, fireworks: null };
+  expect(
+    f.messages
+      .slice(from)
+      .filter((m) => m.type === "usage_windows")
+      .map((m) => m.payload),
+  ).toEqual([{ windows, agents: ["claude"], providers: ["claude", "fireworks"] }]);
 });

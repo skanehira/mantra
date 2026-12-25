@@ -109,7 +109,7 @@ PORT=4580 vp run prod
 | `CLAUDE_CONFIG_DIR` | Claude Code の設定のディレクトリのパス | `~/.claude` | Claude Code の実行と設定の解決 (ランナーが子プロセスに渡す) | なし |
 | `CODEX_HOME` | Codex の設定のディレクトリのパス | `~/.codex` | Codex の実行 (子プロセスが読む) | なし |
 | `OLLAMA_API_KEY` | Ollama Cloud の API キー | 無し | ランナー | なし。未設定または空なら Ollama Cloud の実行だけを断る |
-| `FIREWORKS_API_KEY` | Fireworks の API キー | 無し | ランナー | なし。未設定または空なら Fireworks の実行だけを断る |
+| `FIREWORKS_API_KEY` | Fireworks の API キー | 無し | ランナー | なし。未設定または空なら Fireworks の実行だけを断り、Nexus のプランの利用量の問い合わせもしない |
 | `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス (103 バイトまで) | `<実行時のディレクトリ>/runner.sock` | 画面のサーバー、ランナー | 103 バイトを超える (両方。`features/runtime.md`「プロセスと起動」) |
 | `MANTRA_AGENT` | `fake` で Agent SDK を偽物にする | 無し (実物を使う) | ランナー | 本番の起動である (ランナー) |
 | `MANTRA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`MANTRA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`MANTRA_AGENT=fake` なのに無いか読めない (どちらもランナー) |

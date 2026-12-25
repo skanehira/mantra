@@ -1946,10 +1946,9 @@ export class ConversationRuntime {
         effort: execution.effort,
       });
       const provider = usageProvider(execution.agent, execution.apiProvider);
-      if (provider !== null)
-        void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
-          this.options.warn?.({ conversationId: id }, message, error),
-        );
+      void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
+        this.options.warn?.({ conversationId: id }, message, error),
+      );
       this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)

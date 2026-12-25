@@ -181,7 +181,7 @@ flowchart LR
 | `CODEX_HOME` | Codex の設定の置き場所 |
 | `MANTRA_RUNNER_SOCKET` | ランナーのソケットのパス |
 | `OLLAMA_API_KEY` | ランナーの Ollama Cloud 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従う |
-| `FIREWORKS_API_KEY` | ランナーの Fireworks 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。`features/agent.md`「Claude Code から Fireworks に接続する」に従う |
+| `FIREWORKS_API_KEY` | ランナーの Fireworks 用の秘密。起動時に読み、該当する Claude Code の子だけに認証用の値を渡す。ランナー自身も Nexus のプランの利用量の問い合わせに使う。`features/agent.md`「Claude Code から Fireworks に接続する」に従う |
 | `MANTRA_AGENT`、`MANTRA_AGENT_SCRIPT` | AI の実行 (Claude Code と Codex の両方) を偽物に差し替える指定と、その台本 |
 | `MANTRA_GH` | `gh` を偽物に差し替える指定 |
 | `MANTRA_INBOX_CLOSED_SHOWN` | 一覧の完了のカラムに出す件数の上限。E2E が小さい値に変えるために使う |
@@ -814,6 +814,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 上限に達したときのイベントの実物は、まだ観測していない。実装の初期にログへ残し、上の判定を実物で確かめる
 - Claude Code のデフォルト接続では、利用枠のイベントが届くのは使用率が閾値を超えたときだけである。Agent SDK の実験的な問い合わせも使い、失敗しても会話は続ける (PoC `status-line-sources`)
 - Ollama Cloud のモデルの上限と契約の月枠は、ランナーがそれぞれモデル情報と残高から取得する。金額は保存も配信もしない。接続先ごとの計算と失敗時の扱いは `features/status-line.md`「コンテキストの計算」「利用枠の取り方」に従う
+- Fireworks の Nexus のプランの利用量は、公開の API リファレンスに無い `nexusPlanUsage` から取得する。アカウントとユーザーは `verifyApiKey` とユーザーの一覧で解決する。失敗時の扱いは `features/status-line.md`「Fireworks」に従い、値が一度も取れなければ利用枠を出さない
 - ブラウザと Node.js の `setTimeout` は、2^31-1 ms (約 24.8 日) を超える待ちを渡すと、すぐに起きる。遠い時刻を待つタイマーは、待ちを 2^31-1 ms で切り、起きたら残りの待ちで仕掛け直す ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/Window/setTimeout#maximum_delay_value)、[Node.js](https://nodejs.org/api/timers.html#settimeoutcallback-delay-args))
 - React の StrictMode は、開発時に Effect の生成と破棄を追加で繰り返す。入力欄を閉じて本文を返す処理は、終了操作・画面移動・欄の差し替えで行う。エディターの破棄は、入力欄の終了として扱わない ([React 公式ドキュメント](https://react.dev/reference/react/StrictMode#fixing-bugs-found-by-re-running-effects-in-development))
 - SWR では、キャッシュを提供する部品を外した後に、そのキャッシュの `mutate` を呼ぶと例外が起きる。ワークスペースを切り替えた後に元の設定の応答が届いたら、キャッシュを更新せずに捨てる

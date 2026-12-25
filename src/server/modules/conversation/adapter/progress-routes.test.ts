@@ -1468,7 +1468,7 @@ it("保存した計画・相談・定期レポートで購読者が読み直せ�
             payload: {
               agents: [],
               providers: [],
-              windows: { claude: null, codex: null, "ollama-cloud": null },
+              windows: { claude: null, codex: null, "ollama-cloud": null, fireworks: null },
             },
           },
         ],

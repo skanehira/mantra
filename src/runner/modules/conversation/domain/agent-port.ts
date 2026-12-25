@@ -149,7 +149,11 @@ export type UsageWindowsAnswer = ObservedUsageWindows & {
   available: boolean;
   monthly?: MonthlyWindow | null;
 };
-export type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
+export type UsageWindowsError = AgentError & {
+  retryAfterMs?: number;
+  clearMonthly?: boolean;
+  clearWindows?: boolean;
+};
 export type SubagentTokens = TokenUsage & {
   agent: "codex";
   apiProvider: null;

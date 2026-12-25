@@ -372,7 +372,7 @@ it("台本の text の段の usage を出力トークンの数として知らせ
   }
 });
 
-it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけを消す", async () => {
+it("ランナーは操作を受け付ける前に Ollama Cloud の月枠と Fireworks の利用枠だけを消す", async () => {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   const keep = { fiveHour: null, sevenDay: { percent: 78, resetsAt: 90 }, observedAt: 1 };
@@ -382,6 +382,15 @@ it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけ�
   insert.run(
     "usage.windows.ollama-cloud",
     JSON.stringify({ ...keep, sevenDay: null, monthly: { percent: 27.5, resetsAt: 99 } }),
+  );
+  insert.run(
+    "usage.windows.fireworks",
+    JSON.stringify({
+      fiveHour: { percent: 2, resetsAt: 100 },
+      sevenDay: null,
+      monthly: { percent: 43, resetsAt: 200 },
+      observedAt: 1,
+    }),
   );
   const app = await startRunnerApp({
     database,

@@ -400,6 +400,7 @@ describe("ステータス行", () => {
             monthly: { percent: 27, resetsAt: now + 60000 },
             observedAt: now,
           },
+          fireworks: null,
         },
       }),
     });
@@ -427,7 +428,7 @@ describe("ステータス行", () => {
     const response = (value: UsageWindows | null): UsageWindowsResponse => ({
       providers: ["ollama-cloud"],
       agents: [],
-      windows: { claude: windows, codex: null, "ollama-cloud": value },
+      windows: { claude: windows, codex: null, "ollama-cloud": value, fireworks: null },
     });
     let latest: UsageWindows | null = null;
     const { controller, clock, message } = await openApp([], {
@@ -483,6 +484,62 @@ describe("ステータス行", () => {
     });
   });
 
+  it("（US-083）Fireworks の会話では Nexus のプランの利用枠を出し、一覧の対象が複数になると fireworks の名前を付ける", async () => {
+    const fireworks = {
+      fiveHour: { percent: 2.9637631725, resetsAt: Date.parse("2026-12-26T03:07:00+09:00") },
+      sevenDay: null,
+      monthly: { percent: 43.505420118, resetsAt: Date.parse("2027-01-21T09:00:00+09:00") },
+      observedAt: now,
+    };
+    const response: UsageWindowsResponse = {
+      providers: ["fireworks"],
+      agents: [],
+      windows: {
+        claude: windows,
+        codex: null,
+        "ollama-cloud": { ...windows, monthly: { percent: 27, resetsAt: sevenDay.resetsAt } },
+        fireworks,
+      },
+    };
+    const { controller, message } = await openApp([], { fetchWindows: async () => response });
+    await waitFor(() => expect(status()).toBe("NORMAL5h:2% →12/26 03:07, m:43% →1/21 09:00"));
+    served = {
+      ...snapshot,
+      conversation: { ...snapshot.conversation, apiProvider: "fireworks" },
+      statusLine: {
+        ...statusLine,
+        model: "deepseek-v4p1-flash-1214-ultrafast",
+        effort: "max",
+        contextPercent: 93.9176,
+      },
+    };
+    await act(async () => controller.navigate("/conversations/c"));
+    await waitFor(() =>
+      expect(status()).toBe(
+        "NORMAL6m37s | ctx:93% | 5h:2% →12/26 03:07, m:43% →1/21 09:00 | Fireworks / deepseek-v4p1-flash-1214-ultrafast, max, think | sid:a02857f8",
+      ),
+    );
+    message({
+      topic: "app",
+      seq: 1,
+      type: "usage_windows",
+      payload: {
+        ...response,
+        providers: ["claude", "ollama-cloud", "fireworks"],
+        windows: {
+          ...response.windows,
+          fireworks: {
+            ...fireworks,
+            fiveHour: { percent: 10.2, resetsAt: fireworks.fiveHour.resetsAt },
+          },
+        },
+      },
+    });
+    expect(status()).toBe(
+      "NORMAL6m37s | ctx:93% | fireworks 5h:10% →12/26 03:07, m:43% →1/21 09:00 | Fireworks / deepseek-v4p1-flash-1214-ultrafast, max, think | sid:a02857f8",
+    );
+  });
+
   it("利用枠の配信を受けると利用枠の要素を替え、つなぎ直すと利用枠を読み直す", async () => {
     const reread: UsageWindows = {
       fiveHour: null,
@@ -500,6 +557,7 @@ describe("ステータス行", () => {
         windows: {
           claude: { ...windows, fiveHour: { percent: 36, resetsAt: null } },
           codex: { ...windows, fiveHour: { percent: 52, resetsAt: null }, sevenDay: null },
+          fireworks: null,
         },
       },
     });
@@ -577,11 +635,11 @@ it.each(["配信", "再接続後の読み込み"])(
   async (update) => {
     const old: UsageWindowsResponse = {
       agents: ["claude"],
-      windows: { claude: windows, codex: null },
+      windows: { claude: windows, codex: null, fireworks: null },
     };
     const latest: UsageWindowsResponse = {
       agents: ["codex"],
-      windows: { claude: windows, codex: windows },
+      windows: { claude: windows, codex: windows, fireworks: null },
     };
     let receive!: (message?: ServerMessage) => void;
     const reads: ((value: UsageWindowsResponse) => void)[] = [];

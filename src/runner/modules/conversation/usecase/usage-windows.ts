@@ -66,6 +66,22 @@ export class UsageWindowsQuery {
     this.deps.store.saveUsageWindows(monthly ? next : null, "ollama-cloud");
     this.deps.changed(next);
   }
+  private saveFireworks(fiveHour: UsageWindow | null, monthly: MonthlyWindow | null): void {
+    const previous = this.deps.store.usageWindows("fireworks");
+    const same = (
+      a: UsageWindow | MonthlyWindow | null | undefined,
+      b: UsageWindow | MonthlyWindow | null,
+    ) =>
+      (a?.percent ?? null) === (b?.percent ?? null) &&
+      (a?.resetsAt ?? null) === (b?.resetsAt ?? null);
+    if (same(previous?.fiveHour, fiveHour) && same(previous?.monthly, monthly)) return;
+    const next = { fiveHour, sevenDay: null, monthly, observedAt: this.deps.clock.now() };
+    this.deps.store.saveUsageWindows(
+      fiveHour === null && monthly === null ? null : next,
+      "fireworks",
+    );
+    this.deps.changed(next);
+  }
   async afterTurn(
     provider: UsageProvider,
     session: Pick<AgentSession, "usageWindows">,
@@ -78,7 +94,7 @@ export class UsageWindowsQuery {
     const result = await session.usageWindows().catch((error: unknown) =>
       err<never, UsageWindowsError>({
         message:
-          provider === "ollama-cloud"
+          provider === "ollama-cloud" || provider === "fireworks"
             ? "通信失敗"
             : error instanceof Error
               ? error.message
@@ -87,15 +103,20 @@ export class UsageWindowsQuery {
     );
     if (this.closed) return;
     if (result.isErr()) {
-      if (provider === "ollama-cloud") {
-        const { retryAfterMs, clearMonthly, message } = result.error;
+      if (provider === "ollama-cloud" || provider === "fireworks") {
+        const { retryAfterMs, clearMonthly, clearWindows, message } = result.error;
         if (retryAfterMs)
           this.nextQuery.set(
             provider,
             Math.max(now + USAGE_QUERY_INTERVAL_MS, this.deps.clock.now() + retryAfterMs),
           );
-        if (clearMonthly) this.saveMonthly(null);
-        warn("Ollama Cloud の月枠を取得できませんでした。", message);
+        if (provider === "ollama-cloud") {
+          if (clearMonthly) this.saveMonthly(null);
+          warn("Ollama Cloud の月枠を取得できませんでした。", message);
+          return;
+        }
+        if (clearWindows) this.saveFireworks(null, null);
+        warn("Fireworks の利用枠を取得できませんでした。", message);
         return;
       }
       warn("利用量を問い合わせられませんでした。", result.error.message);
@@ -104,6 +125,13 @@ export class UsageWindowsQuery {
     if (!result.value.available) return;
     if (provider === "ollama-cloud") {
       this.saveMonthly(result.value.monthly ?? null);
+      return;
+    }
+    if (provider === "fireworks") {
+      this.saveFireworks(
+        answeredWindow(result.value.fiveHour) ?? null,
+        result.value.monthly ?? null,
+      );
       return;
     }
     updateUsageWindows(

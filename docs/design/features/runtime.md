@@ -76,7 +76,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 2. データベースを開き、マイグレーションを当てる (「マイグレーション」)
 3. ソケットのファイルがあれば接続を試す。つながったらほかのランナーが動いているので、起動を失敗させる。つながらなければファイルを消す
 4. 前回の起動で残った Claude Code の子プロセスを止める (「ランナーの再起動」)
-5. 保存済みの Ollama Cloud の月枠を消す。会話の状態を直し、マージの進み具合が残った行を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
+5. 保存済みの Ollama Cloud の月枠と Fireworks の利用枠を消す。会話の状態を直し、マージの進み具合が残った行を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
 6. ソケットで待ち受けを始める
 7. PR の確認を始める (`features/conversation-stage.md`「PR の確認」)
 
@@ -147,7 +147,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
 | `stock_items` の `state` (`stocked` から `sent`)、`sent_at`、`sent_seq`、`thread_conversation_id` (送ったとき) | ランナー | 送ると届けるは、ランナーが会話ごとに 1 列で行う (`features/stock-thread.md`) |
 | `settings` のキー `usage.rate_limit` | ランナー | Claude Code の利用枠のイベントから決まる (`features/project-settings.md`) |
-| `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
+| `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud`、`usage.windows.fireworks` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
 | `settings` のキー `runner-release:<会話の id>` | ランナー | 終了保存までの実行の予約 (`features/stock-thread.md`「終了の予約に使う内部の口」) |
 | `settings` の `runner-stock-send:` で始まるキー | ランナー、画面のサーバー | ストック送信の受付結果と取消し (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」) |
 | `settings` のキー `conversation-usage-retired:<会話の id>` | 画面のサーバー | 閉鎖で取り消した利用枠タイマーの記録番号 (「再開と利用枠の戻り」) |
@@ -998,7 +998,7 @@ type ClientMessage =
 - 画面のつなぎ直しの間隔は、0.5 秒から倍にして 8 秒までとし、つながったら 0.5 秒に戻す
 - 切れてから 3 秒つながらないとき、画面はつながらないことを表示する (表示は DESIGN.md「アプリシェル」)
 
-ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` と、SQLite から読み直した `usage_windows` を送る。起動時の月枠の消去は購読開始前のため、全接続への配信で反映する。
+ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` と、SQLite から読み直した `usage_windows` を送る。起動時の月枠と Fireworks の利用枠の消去は購読開始前のため、全接続への配信で反映する。
 画面との接続を保ったままランナーとつなぎ直した場合も、サーバーは購読中の会話へ `changed` (`timeline`) を送る。定期レポートは会話の記録の再送では届かないためである。
 
 画面は購読を送る前に、つなぎ先のデータベースを `GET /api/me` で確かめる。復元で置き換わったときの扱いは `features/operations.md`「復元」に従う。
@@ -1093,7 +1093,7 @@ type UsageWindowsAnswer = {
 };
 type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null;
 type MonthlyWindow = { percent: number; resetsAt: number };
-type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
+type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean; clearWindows?: boolean };
 type Command = { name: string; description: string }; // name は先頭の / を含まない (例: "dev-spec"、"codex:review")。Codex ではスキルの名前
 type AgentOutput =
   | { kind: "init"; sessionId: string; model: string; modelDisplayName: string | null; thinking: boolean | null; fast: boolean; plugins: { name: string; path: string; version: string | null }[]; pluginErrors: { path: string | null; message: string }[] } // plugins と pluginErrors は init の plugins と plugin_errors
@@ -1120,9 +1120,9 @@ type AgentOutput =
 type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number };
 ```
 
-`usageWindows()` は、利用枠ごとに使用率 `percent` (0〜100) と更新日時 `resetsAt` (Unix ミリ秒) を返す。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。
+`usageWindows()` は、利用枠ごとに使用率 `percent` と更新日時 `resetsAt` (Unix ミリ秒) を返す。`percent` は 0 以上の有限の数で、Fireworks は 100 を超えることがある (`features/status-line.md`「Fireworks」)。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。Fireworks で `available` が真のとき、`fiveHour` と `monthly` の両方が null なら保存値を消す。片方だけなら、分かる方だけを保存する。Fireworks の値が不正または欠けた窓は `null` で返し、その窓の前の値を消す (`features/status-line.md`「Fireworks」)。Fireworks で問い合わせた結果を返すときは `available: true` とし、`available: false` はキーが無いなど問い合わせないときだけにする。
 
-Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の 2 項目を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。この 2 項目は公開 API に含めない。
+Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の `retryAfterMs` と `clearMonthly` を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。Fireworks への問い合わせでは、HTTP の状態を先に判定し、成功した応答 (2xx) にだけヘッダーと本文の検査を当てる。失敗したときは、`UsageWindowsError` の `retryAfterMs` と `clearWindows` を使う。`clearWindows` が真なら、ランナーは保存した 5 時間の窓と月枠を消す。401 と応答の本文が読めないときは `err` で `clearWindows` を真にし、warn を出す。408、429、5xx、通信の失敗、時間切れ、3xx は `err` (`clearWindows` なし) で返して前回値を残し、warn を出す。`retryAfterMs` は 408 と 429 の `Retry-After` から決める。401 と 408・429 を除く 4xx、ヘッダーが無いか空かユーザーを特定できないとき、両方の窓が無いか不正なときは、`ok` で `available: true` と両方の窓 null を返す。このとき保存値を消し、warn を出さない。Fireworks の値が不正または欠けた窓は `null` で返し、その窓の前の値を消す。片方の窓だけ不正なときは、もう片方を保存する。401 を受けたら覚えたアカウントとユーザーの組を消し、408・429 と no plan の 4xx では組を残す。失敗の種類ごとの詳細は `features/status-line.md`「Fireworks」に従う。これらの項目は公開 API に含めない。
 
 `SubagentHistory` は利用量の確定専用で、会話の実行を開かずに使える。ランナーの組み立てで、SDK の履歴を読む処理かテストの偽物を渡す。返すのは発言の ID、実際に使ったモデルと確定した値だけで、未確定の発言は `usage` を null とする。
 
@@ -1424,7 +1424,7 @@ interface GhRunner {
 | git | 下の「git の偽物」 | 「git の偽物」の「本物の git で確かめる呼び出し」の表 |
 | Codex の app-server | Codex の実物は、プロセスの起動の口を受け取る。ユニットテストは、台本どおりに知らせと要求を流す偽物の JSON-RPC の相手を渡す (`features/agent.md`「テスト方針」) | なし。本物の Codex CLI はログインが要るので、テストから呼ばない。`@openai/codex` の版を上げるときは、手元の Codex CLI で `features/agent.md` の受け入れ基準をなぞって確かめる |
 | Ollama Cloud | モデル一覧の応答と SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
-| Fireworks | SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
+| Fireworks | Nexus のプランの利用量の応答と SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
 | 偽物の AI の台本の `shell` の段 (`/bin/sh -c`) | `ScriptedAgent` がコマンドの実行の口を受け取る。既定は `/bin/sh -c` で、E2E はこれを使う。ユニットテストは、コマンドの文字列ごとに処理を登録した口を渡し、登録の無いコマンドは失敗にする。`pwd` は作業ディレクトリを返す処理に、合図のファイルを待つループはテストが解く Promise を待つ処理に、git の操作は git の偽物を変える処理に替える。台本の形は変えない | `src/runner/modules/conversation/adapter/scripted-agent.test.ts` の 1 件 (shell の段がコマンドを実際に実行し、出力と終了コードを写す) |
 | rg (ファイルの検索) | ファイルの API を通すテスト (`src/server/modules/workspace/adapter/http.test.ts`) は、検索の Port (`SearchPort` の `files` と `content`) の偽物を渡す。偽物は、テストが決めたパスの一覧と一致の行を返す | アプリが頼りにする rg の振る舞い 4 つを、`src/server/modules/workspace/adapter/http.test.ts` から `src/server/modules/workspace/adapter/rg.test.ts` へ移し、本物の rg で 1 件ずつ確かめる (決定の 3)。4 つは、.gitignore に書いたファイルを除くこと、`-e` で渡した `--pre` のような語を語として扱うこと、壊れた正規表現で rg のエラーの 1 行目を返すこと、`RIPGREP_CONFIG_PATH` の設定を読まないことである |
 | open コマンド (ファイルツリーの x で、サーバーの Mac のアプリで開く) | ファイルの API を通すテストは、開く口 (`SystemOpenPort`) の偽物を渡す。偽物は渡された絶対パスを記録し、テストが決めた結果を返す。画面のテストは fetch を偽物にする。E2E でも x を押さない (`features/files.md`「テスト方針」) | `src/server/modules/workspace/adapter/system-open.test.ts` で、実物の口が起動するコマンドを `open` から害の無い実行ファイル (`/bin/echo` や、決まった終了コードで終わる一時ディレクトリのスクリプト) に差し替え、3 つを 1 件ずつ確かめる (決定の 1)。3 つは、空白や `$` を含むパスをシェルを通さず 1 つの引数で渡すこと、終了コードが 0 でないときに標準エラーの 1 行目を文に入れること、コマンドが無いときの文である。10 秒の時間切れは、偽物の時計で起こす。本物の `open` は起動しない。開発者の Mac でアプリや Finder が開くためである |

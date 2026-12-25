@@ -148,6 +148,7 @@ export async function startRunnerApp(options: {
       });
     const store = new SqliteConversationStore(database.sqlite, database.directories.state);
     store.saveUsageWindows(null, "ollama-cloud");
+    store.saveUsageWindows(null, "fireworks");
     for (const leftover of [
       join(env.directories.state, "harness", "repo.git"),
       join(env.directories.state, "harness", "versions"),
@@ -213,7 +214,7 @@ export async function startRunnerApp(options: {
           }),
         {
           ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey, clock }),
-          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey }),
+          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey, clock }),
           environment: () => process.env,
         },
       );

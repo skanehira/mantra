@@ -5,7 +5,9 @@ import {
   openMigratedDatabase,
   removeTempHome,
 } from "../../../../shared/db/test-helpers";
-import type { UsageWindows } from "../../../../shared/status-line";
+import type { UsageProvider, UsageWindows } from "../../../../shared/status-line";
+import { ManualClock } from "../../../../test/manual-clock";
+import { Fireworks } from "./fireworks";
 import { OllamaCloud } from "./ollama-cloud";
 import { SqliteConversationStore } from "./sqlite-conversation-store";
 import type { AgentError, UsageWindowsAnswer } from "../domain/agent-port";
@@ -21,7 +23,11 @@ const sevenDay = { percent: 78, resetsAt: 1_796_540_400_000 };
 const answer = (value: Partial<UsageWindowsAnswer> = {}): Result<UsageWindowsAnswer, AgentError> =>
   ok({ available: true, fiveHour: null, sevenDay, ...value });
 
-function fixture(previous?: UsageWindows) {
+function fixture(
+  previous?: UsageWindows,
+  provider: UsageProvider = "claude",
+  providedClock?: ManualClock,
+) {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   cleanups.push(() => {
@@ -29,8 +35,12 @@ function fixture(previous?: UsageWindows) {
     removeTempHome(home);
   });
   const store = new SqliteConversationStore(database.sqlite, database.directories.state);
-  if (previous) store.saveUsageWindows(previous, "claude");
-  const clock = { time: 1_000, now: () => clock.time, setTimeout: () => () => {} };
+  if (previous) store.saveUsageWindows(previous, provider);
+  const clock: {
+    time: number;
+    now: () => number;
+    setTimeout: (run: () => void | Promise<void>, ms: number) => () => void;
+  } = providedClock ?? { time: 1_000, now: () => clock.time, setTimeout: () => () => {} };
   const changes: UsageWindows[] = [];
   const warnings: { message: string; error: unknown }[] = [];
   const query = new UsageWindowsQuery({
@@ -51,6 +61,8 @@ function fixture(previous?: UsageWindows) {
     clock,
     changes,
     warnings,
+    query,
+    warn,
     afterTurn: (result: Result<UsageWindowsAnswer, AgentError>) =>
       query.afterTurn("claude", session(result), warn),
     calls: () => calls,
@@ -396,4 +408,384 @@ it("ランナーの終了後に届いた前の契約の応答で消去後の月�
     saved: null,
     changes: [],
   });
+});
+
+describe("Fireworks の利用枠の問い合わせ", () => {
+  const fireworksKey = "fw-secret";
+  const verifyUrl = "https://api.fireworks.ai/verifyApiKey";
+  const usersUrl =
+    "https://api.fireworks.ai/v1/accounts/acct/users?filter=email%3D%22dev%40example.com%22&pageSize=2";
+  const usageUrl = "https://api.fireworks.ai/v1/accounts/acct/users/u1/nexusPlanUsage";
+  const fiveHourReset = Date.parse("2026-12-25T18:07:44Z");
+  const monthlyReset = Date.parse("2027-01-21T00:00:00Z");
+  const previous = {
+    fiveHour: { percent: 10, resetsAt: 5 },
+    sevenDay: null,
+    monthly: { percent: 20, resetsAt: 6 },
+    observedAt: 1,
+  };
+  const body = (fiveHour: number, monthly: number) => ({
+    rollingWindow: { usedPercent: fiveHour, endTime: "2026-12-25T18:07:44Z" },
+    monthly: { usedPercent: monthly, endTime: "2027-01-21T00:00:00Z" },
+  });
+  const verify =
+    (
+      headers: Record<string, string> = {
+        "x-fireworks-account-id": "acct",
+        "x-fireworks-developer-email": "dev@example.com",
+      },
+    ) =>
+    () =>
+      new Response(null, { status: 200, headers });
+  const users =
+    (value: unknown = { users: [{ name: "accounts/acct/users/u1" }] }) =>
+    () =>
+      Response.json(value);
+  const usage = (value: unknown) => () => Response.json(value);
+  function scripted(replies: (() => Response | Promise<Response>)[]) {
+    const urls: string[] = [];
+    const fetch = async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      urls.push(url);
+      const reply = replies.shift();
+      if (!reply) throw new Error(`unexpected request: ${url}`);
+      return reply();
+    };
+    return { fetch: fetch as typeof fetch, urls };
+  }
+
+  it("番の終わりに 5 時間の窓と月枠を保存し、同時に終わった番は 1 回にまとめ、60 秒に 1 回まで問い合わせる", async () => {
+    const f = fixture(undefined, "fireworks");
+    const { fetch, urls } = scripted([
+      verify(),
+      users(),
+      usage(body(2.9, 43.5)),
+      usage(body(10.5, 55.5)),
+    ]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await Promise.all([
+      f.query.afterTurn("fireworks", fireworks, f.warn),
+      f.query.afterTurn("fireworks", fireworks, f.warn),
+    ]);
+    const first = {
+      fiveHour: { percent: 2.9, resetsAt: fiveHourReset },
+      sevenDay: null,
+      monthly: { percent: 43.5, resetsAt: monthlyReset },
+      observedAt: 1_000,
+    };
+    const afterFirst = {
+      saved: f.store.usageWindows("fireworks"),
+      changes: [...f.changes],
+      urls: [...urls],
+    };
+    f.clock.time += 59_999;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const skipped = urls.length;
+    f.clock.time += 1;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const second = {
+      ...first,
+      fiveHour: { percent: 10.5, resetsAt: fiveHourReset },
+      monthly: { percent: 55.5, resetsAt: monthlyReset },
+      observedAt: 61_000,
+    };
+    expect({
+      afterFirst,
+      skipped,
+      after: { saved: f.store.usageWindows("fireworks"), changes: f.changes, urls },
+    }).toEqual({
+      afterFirst: { saved: first, changes: [first], urls: [verifyUrl, usersUrl, usageUrl] },
+      skipped: 3,
+      after: {
+        saved: second,
+        changes: [first, second],
+        urls: [verifyUrl, usersUrl, usageUrl, usageUrl],
+      },
+    });
+  });
+
+  it("Fireworks の窓の割合と更新日時が前回と同じなら書き直さず知らせない", async () => {
+    const f = fixture(undefined, "fireworks");
+    const { fetch } = scripted([verify(), users(), usage(body(2.9, 43.5)), usage(body(2.9, 43.5))]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const first = f.store.usageWindows("fireworks");
+    f.clock.time += 60_000;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    expect({ first, saved: f.store.usageWindows("fireworks"), changes: f.changes }).toEqual({
+      first,
+      saved: first,
+      changes: [first],
+    });
+  });
+
+  it.each([
+    { name: "5xx", reply: () => new Response("no", { status: 500 }), message: "サーバーエラー" },
+    {
+      name: "通信の失敗",
+      reply: () => {
+        throw new Error("secret fw-secret");
+      },
+      message: "通信失敗",
+    },
+    { name: "3xx", reply: () => new Response("no", { status: 302 }), message: "リダイレクト" },
+    { name: "408", reply: () => new Response("no", { status: 408 }), message: "要求の時間切れ" },
+    { name: "429", reply: () => new Response("no", { status: 429 }), message: "取得制限" },
+  ])("$name は前回の利用枠を残して warn を出す", async ({ reply, message }) => {
+    const f = fixture(previous, "fireworks");
+    const { fetch } = scripted([verify(), users(), reply]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    expect({
+      saved: f.store.usageWindows("fireworks"),
+      changes: f.changes,
+      warnings: f.warnings,
+    }).toEqual({
+      saved: previous,
+      changes: [],
+      warnings: [{ message: "Fireworks の利用枠を取得できませんでした。", error: message }],
+    });
+  });
+
+  it("時間切れでも前回の利用枠を残して warn を出す", async () => {
+    const clock = new ManualClock();
+    const f = fixture(previous, "fireworks", clock);
+    const calls: string[] = [];
+    const fireworks = new Fireworks({
+      apiKey: () => fireworksKey,
+      clock,
+      fetch: async (input, init) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        calls.push(url);
+        if (calls.length === 1) return verify()();
+        if (calls.length === 2) return users()();
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("secret")));
+        });
+      },
+    });
+    const pending = f.query.afterTurn("fireworks", fireworks, f.warn);
+    await new Promise((resolve) => setImmediate(resolve));
+    await clock.advance(8_000);
+    await pending;
+    expect({
+      saved: f.store.usageWindows("fireworks"),
+      changes: f.changes,
+      warnings: f.warnings,
+    }).toEqual({
+      saved: previous,
+      changes: [],
+      warnings: [{ message: "Fireworks の利用枠を取得できませんでした。", error: "時間切れ" }],
+    });
+  });
+
+  it.each([
+    {
+      name: "401",
+      replies: () => [verify(), users(), () => new Response("no", { status: 401 })],
+      warning: "認証拒否",
+    },
+    {
+      name: "応答の本文が読めない",
+      replies: () => [verify(), users(), () => new Response("not json", { status: 200 })],
+      warning: "応答の形式が不正",
+    },
+    {
+      name: "no plan の 4xx",
+      replies: () => [verify(), users(), () => new Response("no", { status: 403 })],
+      warning: null,
+    },
+    {
+      name: "ユーザーを特定できない",
+      replies: () => [verify({})],
+      warning: null,
+    },
+    {
+      name: "両方の窓が無い",
+      replies: () => [verify(), users(), usage({})],
+      warning: null,
+    },
+    {
+      name: "両方の窓が不正",
+      replies: () => [
+        verify(),
+        users(),
+        usage({
+          rollingWindow: { usedPercent: -1, endTime: "2026-12-25T18:07:44Z" },
+          monthly: { usedPercent: -1, endTime: "2027-01-21T00:00:00Z" },
+        }),
+      ],
+      warning: null,
+    },
+  ])("$name ときは利用枠を消す", async ({ replies, warning }) => {
+    const f = fixture(previous, "fireworks");
+    const { fetch } = scripted(replies());
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const cleared = { fiveHour: null, sevenDay: null, monthly: null, observedAt: 1_000 };
+    expect({
+      saved: f.store.usageWindows("fireworks"),
+      changes: f.changes,
+      warnings: f.warnings,
+    }).toEqual({
+      saved: null,
+      changes: [cleared],
+      warnings:
+        warning === null
+          ? []
+          : [{ message: "Fireworks の利用枠を取得できませんでした。", error: warning }],
+    });
+  });
+
+  it("片方の窓だけ不正なときは、その窓だけを消して片方の窓を保存する", async () => {
+    const f = fixture(previous, "fireworks");
+    const { fetch } = scripted([
+      verify(),
+      users(),
+      usage({
+        rollingWindow: { usedPercent: 30, endTime: "2026-12-25T18:07:44Z" },
+        monthly: { usedPercent: -1, endTime: "2027-01-21T00:00:00Z" },
+      }),
+      usage({
+        rollingWindow: { usedPercent: -1, endTime: "2026-12-25T18:07:44Z" },
+        monthly: { usedPercent: 70, endTime: "2027-01-21T00:00:00Z" },
+      }),
+    ]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const first = {
+      fiveHour: { percent: 30, resetsAt: fiveHourReset },
+      sevenDay: null,
+      monthly: null,
+      observedAt: 1_000,
+    };
+    f.clock.time += 60_000;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const second = {
+      fiveHour: null,
+      sevenDay: null,
+      monthly: { percent: 70, resetsAt: monthlyReset },
+      observedAt: 61_000,
+    };
+    expect({
+      saved: f.store.usageWindows("fireworks"),
+      changes: f.changes,
+      warnings: f.warnings,
+    }).toEqual({ saved: second, changes: [first, second], warnings: [] });
+  });
+
+  it("401 で覚えたアカウントとユーザーの組を消し、次の番で取り直す", async () => {
+    const f = fixture(undefined, "fireworks");
+    const { fetch, urls } = scripted([
+      verify(),
+      users(),
+      usage(body(2, 43)),
+      () => new Response("no", { status: 401 }),
+      verify(),
+      users(),
+      usage(body(5, 50)),
+    ]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    f.clock.time += 60_000;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    const denied = f.store.usageWindows("fireworks");
+    f.clock.time += 60_000;
+    await f.query.afterTurn("fireworks", fireworks, f.warn);
+    expect({ denied, restored: f.store.usageWindows("fireworks"), urls }).toEqual({
+      denied: null,
+      restored: {
+        fiveHour: { percent: 5, resetsAt: fiveHourReset },
+        sevenDay: null,
+        monthly: { percent: 50, resetsAt: monthlyReset },
+        observedAt: 121_000,
+      },
+      urls: [verifyUrl, usersUrl, usageUrl, usageUrl, verifyUrl, usersUrl, usageUrl],
+    });
+  });
+
+  it("408・429 と no plan の 4xx では覚えたアカウントとユーザーの組を残す", async () => {
+    const f = fixture(undefined, "fireworks");
+    const { fetch, urls } = scripted([
+      verify(),
+      users(),
+      usage(body(2, 43)),
+      () => new Response("no", { status: 408 }),
+      usage(body(5, 50)),
+      () => new Response("no", { status: 429 }),
+      usage(body(6, 60)),
+      () => new Response("no", { status: 403 }),
+      usage(body(7, 70)),
+    ]);
+    const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+    for (let i = 0; i < 7; i++) {
+      if (i > 0) f.clock.time += 60_000;
+      await f.query.afterTurn("fireworks", fireworks, f.warn);
+    }
+    expect({
+      urls,
+      saved: f.store.usageWindows("fireworks"),
+      warnings: f.warnings.map(({ error }) => error),
+    }).toEqual({
+      urls: [
+        verifyUrl,
+        usersUrl,
+        usageUrl,
+        usageUrl,
+        usageUrl,
+        usageUrl,
+        usageUrl,
+        usageUrl,
+        usageUrl,
+      ],
+      saved: {
+        fiveHour: { percent: 7, resetsAt: fiveHourReset },
+        sevenDay: null,
+        monthly: { percent: 70, resetsAt: monthlyReset },
+        observedAt: 361_000,
+      },
+      warnings: ["要求の時間切れ", "取得制限"],
+    });
+  });
+
+  it.each([408, 429])(
+    "Retry-After の秒数も経過するまで %s の次の問い合わせを待つ",
+    async (status) => {
+      const f = fixture(undefined, "fireworks");
+      const { fetch, urls } = scripted([
+        verify(),
+        users(),
+        usage(body(2, 43)),
+        () => new Response("no", { status, headers: { "Retry-After": "90" } }),
+        usage(body(5, 50)),
+      ]);
+      const fireworks = new Fireworks({ apiKey: () => fireworksKey, fetch });
+      await f.query.afterTurn("fireworks", fireworks, f.warn);
+      f.clock.time += 60_000;
+      await f.query.afterTurn("fireworks", fireworks, f.warn);
+      const afterFailure = urls.length;
+      f.clock.time += 89_999;
+      await f.query.afterTurn("fireworks", fireworks, f.warn);
+      const beforeRetry = urls.length;
+      f.clock.time += 1;
+      await f.query.afterTurn("fireworks", fireworks, f.warn);
+      expect({
+        afterFailure,
+        beforeRetry,
+        afterRetry: urls.length,
+        saved: f.store.usageWindows("fireworks"),
+      }).toEqual({
+        afterFailure: 4,
+        beforeRetry: 4,
+        afterRetry: 5,
+        saved: {
+          fiveHour: { percent: 5, resetsAt: fiveHourReset },
+          sevenDay: null,
+          monthly: { percent: 50, resetsAt: monthlyReset },
+          observedAt: 151_000,
+        },
+      });
+    },
+  );
 });

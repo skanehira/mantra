@@ -630,7 +630,7 @@ it("ランナーが保存した利用枠の最後の値を返す", async () => {
   };
   database.db.insert(settings).values({ key: "usage.windows", value: windows }).run();
   expect(await (await windowsRequest()).json()).toEqual({
-    windows: { claude: windows, codex: null, "ollama-cloud": null },
+    windows: { claude: windows, codex: null, "ollama-cloud": null, fireworks: null },
     providers: ["claude"],
     agents: ["claude"],
   });
@@ -646,6 +646,7 @@ it("登録中のプロジェクトの設定から利用枠の対象を決め、O
       monthly: { percent: 27.5, resetsAt: now + 86400000 },
       observedAt: now,
     },
+    fireworks: null,
   };
   database.db
     .insert(settings)
@@ -690,6 +691,30 @@ it("登録中のプロジェクトの設定から利用枠の対象を決め、O
     windows,
     agents: ["claude"],
     providers: ["claude", "ollama-cloud"],
+  });
+});
+
+it("登録中のプロジェクトに Fireworks があると windows.fireworks を返し、providers に fireworks を加え、agents には加えない", async () => {
+  const fireworks = {
+    fiveHour: { percent: 2.9637631725, resetsAt: 1_798_222_064_000 },
+    sevenDay: null,
+    monthly: { percent: 105.7, resetsAt: 1_800_489_600_000 },
+    observedAt: now,
+  };
+  database.db.insert(settings).values({ key: usageWindowsKeys.fireworks, value: fireworks }).run();
+  database.sqlite.exec(
+    "UPDATE projects SET agent='claude', api_provider='fireworks' WHERE id IN ('p','empty')",
+  );
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows: { claude: null, codex: null, "ollama-cloud": null, fireworks },
+    agents: [],
+    providers: ["fireworks"],
+  });
+  database.sqlite.exec("UPDATE projects SET api_provider='default' WHERE id='p'");
+  expect(await (await windowsRequest()).json()).toEqual({
+    windows: { claude: null, codex: null, "ollama-cloud": null, fireworks },
+    agents: ["claude"],
+    providers: ["claude", "fireworks"],
   });
 });
 

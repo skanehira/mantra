@@ -3122,9 +3122,26 @@ describe("Fireworks", () => {
     });
   });
 
-  it("（US-083）Fireworks の会話では、利用枠を問い合わせず、利用枠のイベントを流さず、上限は応答のモデルの Claude Code の値だけを使い、モデルの表示名は実行中のモデル ID にする", async () => {
+  it("（US-083）Fireworks の会話では、Nexus のプランの利用枠を問い合わせて返し、SDK の利用量の問い合わせと利用枠のイベントを使わず、上限は応答のモデルの Claude Code の値だけを使い、モデルの表示名は実行中のモデル ID にする", async () => {
     const output = new AsyncQueue<unknown>();
     let usageQueried = 0;
+    const responses = [
+      () =>
+        new Response(null, {
+          status: 200,
+          headers: {
+            "x-fireworks-account-id": "acct",
+            "x-fireworks-developer-email": "dev@example.com",
+          },
+        }),
+      () => Response.json({ users: [{ name: "accounts/acct/users/u1" }] }),
+      () =>
+        Response.json({
+          rollingWindow: { usedPercent: 2.9637631725, endTime: "2026-12-25T18:07:44Z" },
+          monthly: { usedPercent: 43.505420118, endTime: "2027-01-21T00:00:00Z" },
+        }),
+    ];
+    let fetches = 0;
     const sdk = new ClaudeAgentSdk(
       {
         query: () => ({
@@ -3151,17 +3168,27 @@ describe("Fireworks", () => {
             throw new Error("問い合わせない");
           }) as typeof fetch,
         }),
-        fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+        fireworks: new Fireworks({
+          apiKey: () => "fw-secret",
+          fetch: (async () => responses[fetches++]!()) as typeof fetch,
+        }),
         environment: () => ({}),
       },
     );
     const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
     expect((await session.usageWindows())._unsafeUnwrap()).toEqual({
-      available: false,
-      fiveHour: null,
+      available: true,
+      fiveHour: {
+        percent: 2.9637631725,
+        resetsAt: Date.parse("2026-12-25T18:07:44Z"),
+      },
       sevenDay: null,
+      monthly: {
+        percent: 43.505420118,
+        resetsAt: Date.parse("2027-01-21T00:00:00Z"),
+      },
     });
-    expect(usageQueried).toBe(0);
+    expect({ usageQueried, fetches }).toEqual({ usageQueried: 0, fetches: 3 });
     output.push({ type: "system", subtype: "init", model, session_id: "s", tools: [] });
     output.push({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } });
     output.push({

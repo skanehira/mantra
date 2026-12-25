@@ -997,7 +997,7 @@
 | 1 | 「つながりません」(サーバーにつながらないときだけ) | wait の太字 |
 | 2 | ステータスラインの文字列 (`features/status-line.md`「出す要素と書式」と同じ書式) | 等幅 12px の muted。はみ出した分は末尾を切る |
 
-- 状況の行と「状況」のシートでは、開いている会話やスレッド自身のエージェントと API プロバイダーから表示する枠を決める。月枠のある Ollama Cloud の例は UI_SKETCH.html の `phone-chat--cloud` と `phone-chat--cloud-status` に示す
+- 状況の行と「状況」のシートでは、開いている会話やスレッド自身のエージェントと API プロバイダーから表示する枠を決める。Ollama Cloud と Fireworks の例は UI_SKETCH.html の `phone-chat--cloud`、`phone-chat--cloud-status`、`phone-chat--fireworks`、`phone-chat--fireworks-status`、`phone-chat--fireworks-over-status` に示す
 - 接続先やモデルを替えた直後も `features/status-line.md`「値の集め方」に従う。月枠を表示できるときは、コンテキストの使用率がまだ分からなくても月枠を出す (`phone-chat--cloud-switch`)
 - 状況の行は押せない。入力欄やタブのすぐ上での押し間違いを防ぐため、会話の「…」から「状況」をタップしてシートを開く
 - 「状況」のシートは、経過時間、コンテキスト、利用枠、モデル、セッションを項目ごとに名前と値で並べる。「モデル」の値はプロバイダー名とモデル名を並べ、収まらなければ折り返して最後まで見せる。表示例は UI_SKETCH.html の `phone-chat-working--status` を参照

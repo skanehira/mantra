@@ -21,7 +21,7 @@
 - 並びと書式は、開発者が Claude Code で使っているステータスラインを参考にする (BR-112)
 - 値が分からない要素は出さない (BR-112)。例えば、利用枠を 1 度も受け取っていなければ利用枠の要素が無い
 - ツリーを閉じても、ステータス行で今のワークスペース名を確認できる。キーのヒント、件数、ウィンドウの名前は出さない。例外として、一覧とプロジェクトのボードでカードをマークしているあいだは、マークの件数と移動先のカラムを出す (一覧と通知の設計書「カードをまとめて移す」参照)
-- コンテキストの使用率は、その会話のモデルで使える上限から求める。利用枠は接続先ごとに分け、Ollama Cloud では契約の月枠を出す。Fireworks では利用枠を出さない
+- コンテキストの使用率は、その会話のモデルで使える上限から求める。利用枠は接続先ごとに分け、Ollama Cloud では契約の月枠を、Fireworks では Nexus のプランの 5 時間の窓と月枠を出す。Nexus のプランがないアカウントでは Fireworks の利用枠を出さない
 - Claude Code の 2 行目にある許可の扱いの行は出さない
 
 ## 部品と設計手法
@@ -30,6 +30,7 @@
 | --- | --- | --- |
 | コンテキストの使用率 | デシジョンテーブル | 状態機械: 今回の応答と上限、前回の測定値とモデル ID で決まる |
 | 利用枠の取得と配信 | シーケンス, 契約 | 状態機械: 各接続先から最後に得た値と時刻で表示が決まる |
+| Fireworks の利用枠の取得と配信 | シーケンス, 契約 | 状態機械: 取得のたびに前回値と時刻を比べて表示を決めるだけ |
 | セッションの状況の表示 | 契約 | 状態機械: 表示は現在のセッションの値と接続先を読むだけで、実行の状態は会話が持つ |
 
 ## 入出力と振る舞い
@@ -80,13 +81,13 @@ PC のステータス行には、左から次の順で並べる。
 | --- | --- | --- | --- | --- | --- |
 | 1 | 経過時間 | 現在のセッションで AI が API の応答を待った時間の累計 (ミリ秒)。Codex では、番の始まりから終わりまでの時間の累計 (`features/agent.md`「作業の見張りで使えないもの」) | 1 時間以上は `<時>h<分 2 桁>m`、1 分以上は `<分>m<秒 2 桁>s`、それ未満は `<秒>s`。秒未満は切り捨てる | `1h05m`、`6m37s`、`42s` | 番が 1 度も終わっていない |
 | 2 | コンテキスト | コンテキストの使用率 (%) | `ctx:<整数>%`。小数は切り捨てる | `ctx:15%`、`ctx:0%` | 番が 1 度も終わっていないか、コンテキストの大きさが分からない |
-| 3 | 利用枠 | 接続先の使用率と枠が戻る時刻 | デフォルトと Codex は `5h:<整数>%`、`7d:<整数>%` の順に `, ` で区切る。Ollama Cloud の月枠は `m:<整数>%`。各値に ` →<月>/<日> <時>:<分>` を添える | `m:27% →12/15 18:30` | 不明な枠は省く。5 時間と 7 日の枠で時刻が分からなければ矢印以降を省く |
+| 3 | 利用枠 | 接続先の使用率と枠が戻る時刻 | デフォルトと Codex は `5h:<整数>%`、`7d:<整数>%` の順に、Fireworks は `5h:<整数>%`、`m:<整数>%` の順に `, ` で区切る。Ollama Cloud の月枠は `m:<整数>%`。各値に ` →<月>/<日> <時>:<分>` を添える | `m:27% →12/15 18:30`、`5h:2% →12/26 03:07, m:43% →1/21 09:00` | 不明な枠は省く。デフォルトと Codex の 5 時間と 7 日の枠で時刻が分からなければ矢印以降を省く。Fireworks の窓は時刻が分からなければ窓ごと省く。Fireworks の月枠は戻る時刻を過ぎたら省く |
 | 4 | モデル | プロバイダーとモデルの表示名、effort、思考、fast mode | 名前は `<プロバイダー> / <モデル>` と書き、続く項目を `, ` で区切る。思考が有効なら `think`、fast mode なら `fast` を添える | `デフォルト / Opus 5.5, high, think` | 不明な項目と無効の `think` / `fast` は省く。モデルが不明ならプロバイダー名と `/` も省き、残りの項目が無ければ要素ごと出さない |
 | 5 | セッション | Agent SDK のセッションの識別子 (Codex ではスレッドの ID) | `sid:<先頭 8 文字>` | `sid:a02857f8` | 会話の識別子がまだ無い (最初の実行が始まる前) |
 
 - モデルの表示名は ` (` 以降を省く (例: ` (1M context)`)。Ollama Cloud なら `Ollama Cloud / deepseek-v4.1-flash:1214`、Fireworks なら `Fireworks / deepseek-v4p1-flash-1214-ultrafast`、Codex なら `OpenAI / GPT-6.2 Sol` のように出す
-- 利用枠の使用率は切り捨てる。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする
-- 一覧の対象が複数あるときと、対象外の接続先で会話を開いたときは、利用枠に名前を付ける。デフォルトは `claude`、Codex は `codex`、Ollama Cloud は `ollama` とする。例は `claude 7d:78% →12/6 16:00 | ollama m:27% →12/15 18:30`。値のある接続先だけを、1 件ずつ別の要素にする
+- 利用枠の使用率は切り捨てる。Fireworks の使用率は 100 に丸めず、切り捨てた値をそのまま出す (例: `m:105%`)。時刻はブラウザの地域の時刻で、月と日は 0 を付けず、時と分は 2 桁にする
+- 一覧の対象が複数あるときと、対象外の接続先で会話を開いたときは、利用枠に名前を付ける。デフォルトは `claude`、Codex は `codex`、Ollama Cloud は `ollama`、Fireworks は `fireworks` とする。例は `claude 7d:78% →12/6 16:00 | ollama m:27% →12/15 18:30 | fireworks 5h:2% →12/26 03:07, m:43% →1/21 09:00`。値のある接続先だけを、1 件ずつ別の要素にする
 - 使用率が 0 なら `ctx:0%` や `7d:0%` と出す
 - 書式は、入力の組み合わせの多い純粋な関数にする (AGENTS.md「テスト」の property テストの対象)
 
@@ -109,7 +110,7 @@ PC のステータス行には、左から次の順で並べる。
 | effort | 番の終わり | 番の終わりのフック (Stop) の入力の `effort.level`。Ollama Cloud と Fireworks の会話では、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従って渡した effort が入る。サブエージェントのフック (`agent_id` がある) は使わない。入力に無ければ前の値を消す |
 | 経過時間 | 番の終わり | 番の終わりの `duration_api_ms`。同じセッションの再開をまたいだ累計である |
 | コンテキストの使用率 | 番の終わり | 下の「コンテキストの計算」に従う |
-| 利用枠 | 番の終わりと、利用枠のイベントを受けたとき | 下の「利用枠の取り方」 |
+| 利用枠 | 番の終わりと、利用枠のイベントを受けたとき | 下の「利用枠の取り方」。Fireworks は番の終わりだけ |
 | セッションの識別子 | 会話の `session_id` を保存したとき | `conversations.session_id` |
 
 決定: effort は番の終わりのフックの入力から取る。
@@ -154,7 +155,7 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 
 ### 利用枠の取り方
 
-ランナーは実行時の接続先ごとに利用枠を問い合わせる。同じ契約の月枠を使うモデルは、会話やスレッドをまたいで一つの枠を共有する。表示用の枠から、会話の停止や自動再開を決めない。
+ランナーは実行時の接続先ごとに利用枠を問い合わせる。同じ契約やアカウントの枠を使う会話やスレッドは、一つの枠を共有する。表示用の枠から、会話の停止や自動再開を決めない。
 
 #### デフォルトと Codex
 
@@ -193,14 +194,24 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 
 #### Fireworks
 
-ランナーは Fireworks の利用枠を問い合わせない。Fireworks の会話では、ステータス行に利用枠の要素を出さない。
+Fireworks の会話では、番が終わるたびに Nexus のプランの利用量を問い合わせる。この問い合わせで会話の開始や完了を待たせない。アカウントとユーザーの解決から利用量の取得まで、まとめて 8 秒で打ち切る。Fireworks のどの問い合わせもリダイレクトには従わない。3xx の応答は `err` で前回値を残して warn を出す。
 
-- Anthropic の利用枠に触れない扱いは、「Ollama Cloud の月枠」の最後の項目と同じである
-- Fireworks は「値の持ち方」の利用枠の識別子を持たない。デフォルトの `claude` にも数えない
+1. **アカウントとユーザーを求める**: ランナーの `FIREWORKS_API_KEY` を Bearer 認証に使い、`GET https://api.fireworks.ai/verifyApiKey` の応答ヘッダー `x-fireworks-account-id` と `x-fireworks-developer-email` からアカウント ID とメールを取る。続けて `GET https://api.fireworks.ai/v1/accounts/<account>/users?filter=email="<email>"&pageSize=2` を呼ぶ。メールは URL エンコードする。返ったユーザーが 1 件で、`name` が `accounts/<account>/users/<user>` の形ならそれを使う。0 件か 2 件以上か、1 件でも `name` が形に合わないときは利用枠を出さない。求めた組はキーの値と一緒にランナーのメモリに覚え、キーが変わらないあいだは繰り返し求めない
+2. **利用量を問い合わせる**: `GET https://api.fireworks.ai/v1/accounts/<account>/users/<user>/nexusPlanUsage` に Bearer 認証で問い合わせる。応答の `rollingWindow` を 5 時間の窓、`monthly` を月枠とする。`usedPercent` が使用率、`endTime` が枠の戻る時刻 (UTC の ISO 8601) である。`usedPercent` は 0 以上の有限の数で、`endTime` は解釈できる日時であることを確かめる。`usedPercent` は 100 を超える値を許す (上限を超えて超過分の利用に切り替わったとき)
+3. **値の扱い**: 保存と配信、キーと応答本文の扱い、失敗のログの残し方は「Ollama Cloud の月枠」の手順 4 と同じである。メールも DB やログに残さず、画面にも送らない。問い合わせた結果を返すときは `available: true` とし、`available: false` はキーが無いなど問い合わせないときだけにする
 
-決定: Fireworks の利用枠は出さない
-理由: Fireworks の推論は、使ったトークン数に応じた従量課金である。月ごとの予算の上限はアカウントで任意に設定するもので、設定していなければ出す値が無い。使ったトークン数は利用量の画面で見られる (`features/project-settings.md`「利用量」)
-採らなかった案: Fireworks のアカウントの予算の上限 ([Account quotas](https://docs.fireworks.ai/guides/quotas_usage/account-quotas.md)) を読んで出す (問い合わせと失敗の扱いが増え、上限の無いアカウントでは何も出ない)
+- 応答の HTTP の状態を先に判定し、成功した応答 (2xx) にだけヘッダーと本文の検査を当てる。401 は認証拒否として `err` の `clearWindows` で利用枠を消して warn を出す。401 と 408・429 を除く 4xx は Nexus のプランがないものとして `ok` で両方の窓を null にして返す。このとき利用枠を消し、warn を出さない。408 と 429 は一時的な失敗として `err` (`clearWindows` なし) で前回値を残し、warn を出す。5xx、通信の失敗、時間切れ、3xx でも `err` (`clearWindows` なし) で前回値を残し、warn を出す
+- 成功した応答で、`verifyApiKey` のヘッダーにアカウント ID かメールが無いか空のとき、ユーザーを特定できないものとして扱う。ユーザーが 0 件か 2 件以上か、1 件でも `name` が形に合わないときも同じである。このとき `ok` で両方の窓を null にして返し、warn を出さず、失敗した解決も覚えない
+- 成功した応答の本文が JSON として読めないときは、`err` の `clearWindows` で利用枠を消して warn を出す。`verifyApiKey` は本文を読まない
+- 利用量の応答で値が不正または欠けた窓は、`{ percent: null }` ではなく `null` で返し、その窓の前の値を消す。片方の窓だけ不正なときは、もう片方を保存する (warn を出さない)。両方の窓が無いか不正なときは `ok` で両方の窓を null にして返す (warn を出さない)
+- Fireworks の問い合わせも、ランナー全体で 60 秒に 1 回までとする。同時に終わった番の分は一度にまとめ、失敗した問い合わせも 1 回に数える。408 と 429 の応答に `Retry-After` の秒数があれば、その時間も経過するまで待つ。次の番の終了で再試行する。キーが無ければ問い合わせない
+- 5 時間の窓は戻る時刻を過ぎたら使用率を出したまま矢印以降を消し、月枠は戻る時刻を過ぎたら表示しない。どちらも次に値を受け取るまで保存値は残る。0% は未取得と区別する
+- 401 を受けたら、覚えたアカウントとユーザーの組を消して、次の番で取り直す。408・429 と no plan の 4xx では組を残す
+- Anthropic の利用枠、確認時刻、利用枠切れの判定、`usage.rate_limit`、利用量の画面のトークン集計への扱いは、「Ollama Cloud の月枠」の最後の項目と同じである
+
+決定: Fireworks の利用枠は Nexus のプランの利用量 API (`nexusPlanUsage`) から取る。
+理由: ステータス行で見せる 5 時間の窓と月枠の使用率と戻る時刻を、`FIREWORKS_API_KEY` だけで取れる。公開の API リファレンスには載っていないが、Fireworks 公式の Nexus CLI が Claude Code のステータスライン用に同じ API を使っている。Serverless の TPM の上限は推論の応答ヘッダーに付くことがあるだけである。使用量や残量は取れず、Claude Agent SDK はヘッダーをランナーに渡さない。Nexus のプランがないアカウントでは利用枠を出さない。
+採らなかった案: Fireworks の Serverless の TPM の上限を推論の応答ヘッダー (`X-Ratelimit-Limit-Tokens-*`) から読む (使用量や残量が無く、ヘッダーが付かない応答もある。Claude Agent SDK がヘッダーを渡さない)。アカウントの予算の上限 (`monthly-spend-usd`) を読む (使用量の `usage` が更新されない)。Nexus の Web の画面の API (`/api/serverless/model-metrics` など) から読む (ログインのセッションが要り、API キーでは 401 になる)。
 
 ### 値の持ち方
 
@@ -211,6 +222,7 @@ Ollama Cloud では、ランナーが番ごとに最初の主の要求を始め�
 | `claude` | Claude Code のデフォルト | `usage.windows` | 5 時間、7 日 |
 | `codex` | Codex の OpenAI | `usage.windows.codex` | 5 時間、7 日 |
 | `ollama-cloud` | Claude Code の Ollama Cloud | `usage.windows.ollama-cloud` | 月枠だけ |
+| `fireworks` | Claude Code の Fireworks (Nexus のプラン) | `usage.windows.fireworks` | 5 時間、月枠 |
 
 ```ts
 // conversations.status_line。まだ値が無い会話は null
@@ -220,15 +232,15 @@ type ConversationStatusLine = {
   thinking: boolean | null;
   fast: boolean | null;
   apiDurationMs: number | null;
-  contextPercent: number | null; // 0〜100 の実数
+  contextPercent: number | null; // 0〜100 の有限の数
   contextModel: string | null; // 使用率を測定した主の応答のモデル ID
 };
 
 // settings の接続先ごとの値。月枠がない JSON も読める
 type UsageWindows = {
-  fiveHour: { percent: number; resetsAt: number | null } | null; // percent は 0〜100 の実数、resetsAt は Unix ミリ秒
+  fiveHour: { percent: number; resetsAt: number | null } | null; // percent は 0 以上の有限の数 (Fireworks は 100 を超えることがある)、resetsAt は Unix ミリ秒
   sevenDay: { percent: number; resetsAt: number | null } | null;
-  monthly?: { percent: number; resetsAt: number } | null; // 月枠の使用率と期間の終わり (Unix ミリ秒)
+  monthly?: { percent: number; resetsAt: number } | null; // 月枠の使用率 (0 以上の有限の数) と期間の終わり (Unix ミリ秒)。Fireworks は 100 を超えることがある
   observedAt: number; // Unix ミリ秒
 };
 ```
@@ -239,28 +251,33 @@ type UsageWindows = {
 - ランナーは使用率と測定元のモデル ID を一緒に保存し、消すときも両方を null にする。実行開始時に表示したモデルと、最後に主の応答を返したモデルが異なることがあるためである
 - ランナーの再起動後も、実行を開き直すたびに `init` のモデル ID と測定元の ID を照合する。一致を確認できない場合や表示名が替わった場合は使用率を消す
 - 測定元の ID がない保存値や範囲外の使用率は、読み取り時に使用率と測定元だけを null として扱う。番の累計から復元せず、次の番で測り直す。DB の移行は要らない
-- 割合と更新日時が同じなら書き直さない。月枠を消すときも、ほかの接続先の値は変えない
+- 割合と更新日時が同じなら書き直さない。利用枠を消すときも、ほかの接続先の値は変えない
+- Fireworks の値は、5 時間の窓と月枠の両方が無いときは保存値を消す。片方だけ分かるときは、分かる方だけを保存する
+- `monthlyWindowSchema` の上限 (100) を外し、`usageWindowSchema` と `monthlyWindowSchema` の `percent` は schema で範囲を絞らない。範囲はアダプターと画面の書式の関数で確かめる。Fireworks の 5 時間の窓と月枠は 0 以上の有限の数 (100 を超えても出す)。Ollama Cloud の月枠とコンテキストは 0〜100 とする。Fireworks と Ollama Cloud の窓、コンテキストは範囲外なら出さない (ほかの窓があればそちらは出す)。デフォルトと Codex の 5 時間と 7 日の窓は、これまでどおり保存値をそのまま出す
+- ランナーは起動して操作を受け付ける前に、保存済みの Fireworks の利用枠を消す。キーのアカウントが変わることがあるためである。次の取得で表示する
 
 ### 画面への届け方
 
 - 会話の値は、`GET /api/conversations/:id` の応答の `statusLine` で返す (`features/conversation.md`)。保存値 `ConversationStatusLine` から `contextModel` を除き、`sessionId` (`conversations.session_id`。無ければ null) を足す。まだ値が無い会話は `statusLine` の各値が null になる
 - 会話の値が変わったら、ランナーは `conversation_parts` (`status_line`) を知らせ、画面のサーバーは `conversation:<id>` の `changed` (`parts: ["status_line"]`) を配信する。画面は `GET /api/conversations/:id` を読み直す (`features/runtime.md`「配信」)
-- 画面のサーバーがランナーと接続したら、利用枠と一覧の対象を SQLite から読み直す。変更の有無にかかわらず `app` の `usage_windows` を全接続に配信する。再起動時に消した月枠も、ブラウザの接続を保ったまま画面から消える
+- 画面のサーバーがランナーと接続したら、利用枠と一覧の対象を SQLite から読み直す。変更の有無にかかわらず `app` の `usage_windows` を全接続に配信する。再起動時に消した月枠や Fireworks の利用枠も、ブラウザの接続を保ったまま画面から消える
 - 全体やプロジェクトの設定の保存、プロジェクトの登録や解除で `providers` が変わったら、画面のサーバーも `app` の `usage_windows` を配信する
 - 利用枠が変わったら、ランナーは `usage_windows` を知らせ、画面のサーバーは `app` の `usage_windows` を、`GET /api/usage/windows` の応答と同じ形を `payload` にして全部の接続へ配信する。画面は受け取った値で表示を替える
 - 画面は、開いたときと、つなぎ直したときに `GET /api/usage/windows` で利用枠を読む。配信を受け取るか次の取得を始めたら、進行中だった取得の応答は捨てる
 
 ### 画面の変化
 
-UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例である。スマホでは `phone-chat--cloud` と `phone-chat--cloud-status` を参照する。
+UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例である。Fireworks の例は `pc-conv--fireworks`、`pc-conv--fireworks-over`、`pc-home--fireworks` である。スマホでは `phone-chat--cloud`、`phone-chat--cloud-status`、`phone-chat--fireworks`、`phone-chat--fireworks-status`、`phone-chat--fireworks-over-status` を参照する。
 
 | 操作・きっかけ | 画面に起きること |
 | --- | --- |
 | 会話を開く | モードの札とワークスペース名に続けて、値の分かる項目を出す。モデルにはその会話のプロバイダー名を添える |
 | AI の番が終わる | 経過時間・コンテキストの使用率・effort が新しい値に変わる。利用枠を問い合わせた番では、利用枠も変わる |
 | Ollama Cloud に切り替える | 変更先の月枠が有効ならすぐ出す。次の応答の確定まで前のコンテキストの使用率は出さない |
-| Fireworks に切り替える | 利用枠の要素を出さない。次の応答の確定まで前のコンテキストの使用率は出さない |
+| Fireworks に切り替える | Nexus のプランの利用枠が有効ならすぐ出す。Nexus のプランがなければ利用枠の要素を出さない。次の応答の確定まで前のコンテキストの使用率は出さない |
 | 月枠の更新日時になる | 月枠を区切りごと消す。開いたままのスマホの「状況」も同時に更新する |
+| Fireworks の 5 時間の窓の戻る時刻になる | 5 時間の窓の矢印以降を消す。開いたままのスマホの「状況」も同時に更新する |
+| Fireworks のプランがなくなるか、認証に失敗する | Fireworks の利用枠を消す |
 | 一覧や設定へ移る | ステータス行に、モードの札、ワークスペース名、分かっている利用枠が出る |
 | AI が作業を始める (指示を送る、再開する、質問や許可の確認に答える) | ステータス行の値は変わらない。作業中の表示は会話の本文の末尾に出る (`features/work-monitor.md`「作業中の会話の表示」) |
 | サーバーとつながらなくなる | ワークスペース名の右に「つながりません」が出る。最後に受け取った値を残し、月枠は期限で消す |
@@ -271,30 +288,32 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 
 ### GET `/api/usage/windows`
 
-`windows` は接続先ごとの最後の値を返す。値が無い接続先は null とする。`providers` は、登録中のプロジェクトの実効接続先を「値の持ち方」の識別子で重複なく表す。表の順に並べる。Ollama Cloud はエージェントの種類に加えない。Fireworks は利用枠を持たないので、`providers` にも加えない。
+`windows` は接続先ごとの最後の値を返す。値が無い接続先は null とする。`providers` は、登録中のプロジェクトの実効接続先を「値の持ち方」の識別子で重複なく表す。表の順に並べる。Ollama Cloud と Fireworks はエージェントの種類に加えない。Fireworks は Nexus のプランの利用量を持つので、`providers` に加える。Nexus のプランがないアカウントでも、プロジェクトが Fireworks なら `providers` に含める。
 
 ```json
 {
   "windows": {
     "claude": { "fiveHour": null, "sevenDay": { "percent": 78, "resetsAt": 1796540400000 }, "observedAt": 1796200000000 },
     "codex": null,
-    "ollama-cloud": { "fiveHour": null, "sevenDay": null, "monthly": { "percent": 27.5, "resetsAt": 1797327000000 }, "observedAt": 1796200000000 }
+    "ollama-cloud": { "fiveHour": null, "sevenDay": null, "monthly": { "percent": 27.5, "resetsAt": 1797327000000 }, "observedAt": 1796200000000 },
+    "fireworks": { "fiveHour": { "percent": 2.9637631725, "resetsAt": 1798222064000 }, "sevenDay": null, "monthly": { "percent": 43.505420118, "resetsAt": 1800489600000 }, "observedAt": 1798200000000 }
   },
   "agents": ["claude", "codex"],
-  "providers": ["claude", "codex", "ollama-cloud"]
+  "providers": ["claude", "codex", "ollama-cloud", "fireworks"]
 }
 ```
 
-- `agents` は互換のため `providers` から `ollama-cloud` を除いた配列とする。古い応答や配信に `providers` がなければ `agents` を使う。月枠がなければ不明として扱う
+- `agents` は互換のため `providers` のうち `claude` と `codex` だけの配列とする (Ollama Cloud と Fireworks は含めない)。古い応答や配信に `providers` がなければ `agents` を使う。月枠がなければ不明として扱う
+- `windows.fireworks` は `windows.ollama-cloud` と同じく省略可能とし、古い応答や配信に無ければ値なし (null) として扱う
 - 一覧は `providers` にある接続先の値を出す。PC は主の会話、スマホは開いた会話かスレッドを基準とする。登録状況にかかわらず、対象の `conversation.agent` と `conversation.apiProvider` で枠を選ぶ。`statusLine` が届く前も別の枠で補わない
 
 ## 実装の配置
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| プロバイダー名をモデルに添え、接続先ごとの要素、書式、区切り、戻る時刻を過ぎた窓の表示を決める | UI (ドメイン) | `src/front/lib/status-line/format.ts` | 作る |
-| 書式の関数の property テスト | テスト | `src/front/lib/status-line/format.prop.test.ts` | 作る |
-| 操作中の分割ウィンドウにある会話の接続先と値を読み、利用枠を購読する。戻る時刻を過ぎたら描画し直す | UI | `src/front/lib/status-line/use-status-line.ts` | 作る |
+| プロバイダー名をモデルに添え、接続先ごとの要素、書式、区切り、戻る時刻を過ぎた窓の表示を決める。provider ごとの範囲 (Fireworks の 5 時間の窓と月枠は 100 を超えても出し、Ollama Cloud の月枠は 0〜100 の範囲外なら出さない) を確かめる。Fireworks の窓は `resetsAt` が null なら出さない | UI (ドメイン) | `src/front/lib/status-line/format.ts` | 足す |
+| 書式の関数の property テスト (Fireworks の `5h` と `m` を含む) | テスト | `src/front/lib/status-line/format.prop.test.ts` | 足す |
+| 操作中の分割ウィンドウにある会話の接続先と値を読み、利用枠を購読する。戻る時刻を過ぎたら描画し直す | UI | `src/front/lib/status-line/use-status-line.ts` | 足す |
 | モードの札に続けてワークスペース名を表示し、接続状態と AI の値を並べる | UI (土台) | `src/front/buffer/StatusLine.tsx` | 足す |
 | ステータス行から作業中の表示を外す。ステータス行に作業中の部品を渡さず、操作中の分割ウィンドウの会話の作業中の表示を選ぶ仕組みも消す | UI (土台)、UI | `src/front/buffer/StatusLine.tsx`、`src/front/buffer/Layout.tsx`、`src/front/App.tsx`、`src/front/desktop.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | ステータス行のヒントと状況の登録の仕組みを消す (`setHints`、`currentHints`、`registerStatusItem`、`statusItems`、行の `status`)。入力欄の画像の段の下の段の案内は、入力欄が自分で組み立てる (`features/buffer-ui.md`「入力欄」)。`hints.ts` は入力欄の下の段とコマンド行の案内に残す | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/line.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/buffer/hints.ts` | 足す |
@@ -302,21 +321,23 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | 画像のモーダルのキーの案内を、ステータス行からモーダルの名前の行へ移す (`features/buffer-ui.md`「画像のモーダル」) | UI | `src/front/buffer/ImageModal.tsx` | 足す |
 | ターミナルの入力のモードで、見出しに Normal へ戻るキーを出す (`features/worktree-terminal.md`) | UI | `src/front/pages/terminal/terminal-page.tsx` | 足す |
 | ヘルプの行に動作の名前の桁を足し、先頭の `note` の行に `:map` の使い方を書く (`features/operations.md`「ヘルプの画面」) | UI | `src/front/buffer/help-lines.ts`、`src/front/pages/help.tsx` | 足す |
-| ステータス行の保存値と API で返す値の型 → conversations (`status_line`) | 共有、インフラ | `src/shared/status-line.ts`、`src/shared/db/schema.ts` | 足す |
-| Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
+| ステータス行の保存値と API で返す値の型 → conversations (`status_line`)、settings (`usage.windows.fireworks`)。`monthlyWindowSchema` の上限 (100) を外し、`percent` の範囲は schema で絞らない。`fireworks` の識別子と `usage.windows.fireworks` を足し、`windows.fireworks` を `nullish()` にする | 共有、インフラ | `src/shared/status-line.ts`、`src/shared/db/schema.ts` | 足す |
+| Port の型 (`AgentOutput` の `init`・`context_usage`・`effort`・`rate_limit`・`turn_end`、`AgentSession.usageWindows()`、`UsageWindowsError` の `clearWindows`) | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | モデルの表示名・思考の設定を `init` で読み、Stop のフックで effort を受け、利用枠と上限の取得先を接続先で選ぶ | インフラ (Agent SDK の Port) | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
 | `init`・`assistant`・`result`・`rate_limit_event` から値を写す (`model`、`message.usage`、`duration_api_ms`、`modelUsage`、`fast_mode_state`、`rateLimitType`、`utilization`) | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
 | 偽物の台本の `session`・`end` の `values`・`rate_limit` の使用率・`usage_windows` (`features/runtime.md`「偽物 (`ScriptedAgent`)」) | インフラ (テスト用の偽物) | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
-| 主の応答ごとに確定した入力とモデルを対応させ、Ollama Cloud の番の最後に渡す | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
-| ランナーが起動して操作を受け付ける前に保存済みの月枠を消す | ランナー | `src/runner/app.ts` | 足す |
+| 主の応答ごとに確定した入力とモデルを対応させ、Ollama Cloud と Fireworks の番の最後に渡す | インフラ | `src/runner/modules/conversation/adapter/sdk-message-mapping.ts` | 足す |
+| ランナーが起動して操作を受け付ける前に保存済みの月枠と Fireworks の利用枠を消す | ランナー | `src/runner/app.ts` | 足す |
 | モデルの上限と契約の月枠の取得、検証、同時取得の共有 | インフラ | `src/runner/modules/conversation/adapter/ollama-cloud.ts` | 足す |
+| Nexus のプランの利用量の取得、検証、アカウントとユーザーの解決、同時取得の共有 | インフラ | `src/runner/modules/conversation/adapter/fireworks.ts` | 足す |
+| Nexus のプランの利用量の取得のテスト (テスト方針の `fireworks.test.ts` と `usage-windows.test.ts` の列挙) | テスト | `src/runner/modules/conversation/adapter/fireworks.test.ts` | 足す |
 | 接続先とモデルを替えたときに使用率を消す | ユースケース | `src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
-| Fireworks の会話で利用枠の識別子を求めず (`claude` に数えない)、確定した入力と Claude Code の上限から使用率を出す。モデルにプロバイダー名 `Fireworks` を添える | 共有・インフラ・UI | `src/shared/status-line.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/usage-windows.ts`、`src/server/modules/conversation/adapter/usage-windows-repository.ts`、`src/front/lib/status-line/format.ts` | 足す |
+| Fireworks の会話で利用枠の識別子を `fireworks` とし、確定した入力と Claude Code の上限から使用率を出す。モデルにプロバイダー名 `Fireworks` を添える | 共有・インフラ・UI | `src/shared/status-line.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/usage-windows.ts`、`src/server/modules/conversation/adapter/usage-windows-repository.ts`、`src/front/lib/status-line/format.ts` | 足す |
 | スマホで会話とスレッドの接続先を状況の行とシートへ渡す | UI | `src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 出力から会話の値を組み立てて保存し、番の終わりに利用量の問い合わせを頼む | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 作る |
+| 会話の値を `conversations.status_line` に書き、`conversation_parts` (`status_line`) を知らせる → conversations | ユースケース | `src/runner/modules/conversation/usecase/status-line.ts` | 足す |
 | `conversations.status_line` と `settings` の接続先別の利用枠の読み書き → conversations, settings | インフラ (Repository) | `src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 接続先別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 作る |
+| 接続先別の利用枠の問い合わせと保存、`usage_windows` の知らせ → settings。Fireworks の 5 時間の窓と月枠の保存、片方だけの更新、`clearWindows` による消去、`Retry-After` の扱い | ユースケース | `src/runner/modules/conversation/usecase/usage-windows.ts` | 足す |
 | 利用枠のイベントの使用率をエージェント別に保存する → settings | ユースケース | `src/runner/modules/conversation/usecase/record-rate-limit.ts` | 足す |
 | ランナーの知らせの型 (`conversation_parts` の `status_line`、`usage_windows`) | インフラ | `src/shared/ipc.ts` | 足す |
 | 会話の変化を配信する。利用枠の変更とランナーへの再接続で全接続に枠を配信する | API ハンドラ | `src/server/runtime.ts`、`src/server/ws-hub.ts`、`src/shared/ws.ts` | 足す |
@@ -328,18 +349,18 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 
 ## エッジケースの決定
 
-1. 空・最小データ: 新規の会話は、最初の `init` までは利用枠だけを出す。スレッドは、分岐した時点で保存したセッションの識別子も出せる。`init` でモデルが分かったらプロバイダー名と一緒に出す。表示できる要素がなければ位置 5 は空になる
-2. 上限・境界値: 経過時間は 59 秒で `59s`、60 秒で `1m00s`、3600 秒で `1h00m` になる。コンテキストと月枠は 0% と 100% の両端を含む。範囲外の値は画面でも省く。小数の切り捨ては範囲の確認後に行う
-3. エラー時に利用者へ見えるもの: 値が取れないときは要素が出ないだけで、通知もメッセージも出さない。利用量の問い合わせと、モデルの一覧・設定の読み取りの失敗は、ランナーのログに warn で 1 行出す (`features/runtime.md`「ログ」)
-4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体で接続先ごとに 60 秒に 1 回までにする。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
-5. 再表示時の整合: 画面は、会話を開いたときとつなぎ直したときに `GET /api/conversations/:id` と `GET /api/usage/windows` を読む。配信が欠けても、次に読み直したときに最新になる
-6. 表示の寿命: 同じ設定のままなら、AI が止まっても会話を閉じても最後の値を出す。実行を開き直したときは「値の持ち方」に従う。5 時間と 7 日の窓は戻る時刻に矢印以降を消す。月枠は枠ごと消す。次の更新までがタイマーの上限を超えるときは分けて待つ。再接続後の取得と配信では期限を判定し直す
+1. 空・最小データ: 新規の会話は、最初の `init` までは利用枠だけを出す。スレッドは、分岐した時点で保存したセッションの識別子も出せる。`init` でモデルが分かったらプロバイダー名と一緒に出す。Fireworks の会話では、Nexus のプランの利用量を取得するまで利用枠を出さない。Nexus のプランを持たないアカウントでは値が無く、利用枠の要素も出ない。表示できる要素がなければ位置 5 は空になる
+2. 上限・境界値: 経過時間は 59 秒で `59s`、60 秒で `1m00s`、3600 秒で `1h00m` になる。コンテキストと Ollama Cloud の月枠は 0% と 100% の両端を含み、範囲外の値は画面でも省く。Fireworks の 5 時間の窓と月枠は 0 以上の有限の数で、100 に丸めず、切り捨てた値を出す (例: `m:105%`)。負の値や解釈できない日時の窓は出さない (ほかの窓があればそちらは出す)。デフォルトと Codex の 5 時間と 7 日の窓は、これまでどおり保存値をそのまま出す。小数の切り捨ては範囲の確認後に行う
+3. エラー時に利用者へ見えるもの: 値が取れないときは要素が出ないだけで、通知もメッセージも出さない。利用量の問い合わせと、モデルの一覧・設定の読み取りの失敗は、ランナーのログに warn で 1 行出す (`features/runtime.md`「ログ」)。Fireworks の利用量の取得とアカウント・ユーザーの解決では、408、429、5xx、通信の失敗、時間切れ、3xx のときは `err` (`clearWindows` なし) で前回値を残して warn を出す。401 と応答の本文が読めないときは `err` の `clearWindows` で利用枠を消して warn を出す。401 と 408・429 を除く 4xx、ユーザーを特定できないとき、両方の窓が無いか不正なときは `ok` で両方の窓を null にして返し、warn を出さない。片方の窓だけ不正なときはその窓を `null` にして省き、warn を出さない
+4. 並行操作・二重実行: 複数の会話の番が同時に終わっても、利用量の問い合わせはランナー全体で接続先ごとに 60 秒に 1 回までにする。Fireworks のアカウントとユーザーの解決も、同時に始まった番で共有する。会話ごとの値は、その会話の実行だけが書く (1 つの会話を動かす実行は同時に 1 つ)
+5. 再表示時の整合: 画面は、会話を開いたときとつなぎ直したときに `GET /api/conversations/:id` と `GET /api/usage/windows` を読む。会話の接続先が `fireworks` なら `windows.fireworks` の値で表示が決まる。一覧では `providers` に `fireworks` が含まれるときにその値が出る。配信が欠けても、次に読み直したときに最新になる
+6. 表示の寿命: 同じ設定のままなら、AI が止まっても会話を閉じても最後の値を出す。実行を開き直したときは「値の持ち方」に従う。5 時間と 7 日の窓は戻る時刻に矢印以降を消す。月枠は枠ごと消す。Fireworks の 5 時間の窓は戻る時刻に矢印以降を消し、月枠は戻る時刻に枠ごと消す。ランナーの再起動、認証拒否、Nexus のプランがないときは消す。通信の失敗では前回値を残す。次の更新までがタイマーの上限を超えるときは分けて待つ。再接続後の取得と配信では期限を判定し直す
 7. 送る前のデータ: 該当なし (この機能は表示だけで、開発者が書くものが無い)
-8. 状態の移り変わり: 設定の変更、実行の開始、番の終了、利用枠の通知、期間の終了を反映する。ランナーの再起動後もデフォルトと Codex の保存値を使う。Ollama Cloud は契約の異なるキーに替わることがあるため、起動時に月枠だけを消し、次の取得で表示する
-9. 自動で進むこと: 利用量の問い合わせは、番の終わりにランナーが自動で行う。番が終わらなければ問い合わせない (時間だけで問い合わせない)
-10. 端末と画面をまたぐこと: 値はサーバーに持つので、どの端末でも同じ値が出る。時刻の書式だけは、ブラウザの地域の時刻で出す
-11. 並びと数え方: 経過時間は API の応答を待った時間の累計にする。Codex の会話は、番の始まりから終わりまでの時間 (待ち時間を含む) の累計にする
-12. 既存への波及: PC とスマホは同じ書式を使う。行の高さやキー操作は変えない。狭い画面では末尾を切り、スマホのシートでは折り返す。読み上げには既存の `status` とシートの項目名を使う。アプリの更新は DESIGN.md「インフラ」に従い、ランナーと画面のサーバーを一緒に更新し、ブラウザで読み直す。保存値と配信の互換性は「値の持ち方」と「API」に従う
+8. 状態の移り変わり: 設定の変更、実行の開始、番の終了、利用枠の通知、期間の終了を反映する。ランナーの再起動後もデフォルトと Codex の保存値を使う。Ollama Cloud は契約の異なるキーに替わることがあるため、起動時に月枠だけを消し、次の取得で表示する。Fireworks はキーのアカウントが替わることがあるため、起動時に利用枠を消し、次の取得で表示する。Fireworks は番の終わり、利用量の取得、プランの喪失、認証拒否、ランナーの再起動で変わる。Nexus のプランがないアカウントでは値を持たない
+9. 自動で進むこと: 利用量の問い合わせは、番の終わりにランナーが自動で行う。番が終わらなければ問い合わせない (時間だけで問い合わせない)。Fireworks の利用量から会話の停止や自動再開を決めない
+10. 端末と画面をまたぐこと: 値はサーバーに持つので、どの端末でも同じ値が出る。Fireworks の利用枠もサーバーに持つので、PC とスマホで同じ値が出る。時刻の書式だけは、ブラウザの地域の時刻で出す
+11. 並びと数え方: 経過時間は API の応答を待った時間の累計にする。Codex の会話は、番の始まりから終わりまでの時間 (待ち時間を含む) の累計にする。Fireworks の利用枠は `5h` を先、`m` を後に並べる。複数の接続先では `fireworks` の名前を付ける
+12. 既存への波及: PC とスマホは同じ書式を使う。行の高さやキー操作は変えない。狭い画面では末尾を切り、スマホのシートでは折り返す。読み上げには既存の `status` とシートの項目名を使う。アプリの更新は DESIGN.md「インフラ」に従い、ランナーと画面のサーバーを一緒に更新し、ブラウザで読み直す。保存値と配信の互換性は「値の持ち方」と「API」に従う。`usageProvider` が `fireworks` を返すように変える。`GET /api/usage/windows` の `windows` に `fireworks` を足す。`windows.fireworks` は `ollama-cloud` と同じく `nullish()` にし、古い応答で無ければ null として扱う。`providers` に `fireworks` が加わり、`agents` には加えない。`agents` は `claude` と `codex` だけにする。`usageWindowSchema` と `monthlyWindowSchema` の変更は「値の持ち方」に従う。`src/shared/status-line.ts` の「Fireworks は利用枠を持たない」のコメントを直す。`format.test.ts` の Fireworks のテストは、テスト名と期待値を変える。`status-line-integration.test.ts` の Fireworks のテストは、テスト名と期待値を変える。`claude-agent-sdk.test.ts` の Fireworks のテストは、テスト名と期待値を変える。`app.test.ts` の起動時のテストに `usage.windows.fireworks` を足す。`status-line.test.tsx`、`usage.test.ts`、`project-routes.test.ts`、`ws-hub.test.ts` の `windows` と `providers` の期待値に `fireworks` を足す。`usage-windows.test.ts` に Fireworks の取得と保存のテストを足す。`UI_SKETCH.html` に Fireworks の例を足す
 
 ## テスト方針
 
@@ -361,8 +382,16 @@ UI_SKETCH.html の `pc-conv--cloud` と `pc-home--cloud` が Ollama Cloud の例
 | （US-083）利用枠の通信に失敗しても会話は止まらず、前回の値が残る。月枠は契約の更新日時まで残る | 結合 |
 | （US-083）ヘルプの画面で、キーを割り当て直せる動作の行に `:map` で使う名前が出て、組み込みのキーとコマンドの行は「—」になる | 単体 |
 | （US-083）ターミナルの入力中は、見出しの右に、今の割り当ての Normal へ戻るキーが出る | 単体 |
-| （US-083）Fireworks の会話では、モデルが `Fireworks / deepseek-v4p1-flash-1214-ultrafast` と出て、利用枠の要素は出ず、Anthropic の利用枠と確認時刻は変わらない | 結合 |
+| （US-083）Fireworks の会話では、モデルが `Fireworks / deepseek-v4p1-flash-1214-ultrafast` と出て、利用枠が `5h:2% →12/26 03:07, m:43% →1/21 09:00` の形で出る。Anthropic の利用枠と確認時刻は変わらない | 結合 |
 | （US-083）Fireworks の会話のコンテキストの使用率は、最後の応答で確定した入力と Claude Code の上限から求める | 結合 |
+| （US-083）Fireworks の会話で Nexus のプランの使用率が 100% を超えたときは、100 に丸めず、切り捨てた値が `m:105%` のように出る | 単体 |
+| （US-083）Fireworks の会話で Nexus のプランがないアカウントでは、利用枠の要素が出ない | 結合 |
+| （US-083）Fireworks の利用枠の取得に失敗しても会話は止まらず、通信の失敗、408、429、5xx、時間切れでは前回の値が残る | 結合 |
+| （US-083）Fireworks の利用枠で 401 か応答の本文が読めないときは利用枠が消え、Nexus のプランがないときとユーザーを特定できないときも利用枠が消える | 結合 |
+| （US-083）Fireworks の利用量の応答で片方の窓だけ値が不正なときは、その窓だけが消え、もう片方の窓は出る | 結合 |
+| （US-083）Fireworks の利用量の応答で両方の窓が無いか不正なときは利用枠が消える | 結合 |
+| （US-083）Fireworks の 5 時間の窓は戻る時刻を過ぎると矢印以降が消え、月枠は戻る時刻を過ぎると消える。戻る時刻が分からない窓は出ない | 単体 |
+| （US-083）登録中のプロジェクトに Fireworks と他の接続先があるとき、一覧のステータス行には他の接続先の利用枠に続いて `fireworks 5h:2% →12/26 03:07, m:43% →1/21 09:00` の形で出る | 結合 |
 
 E2E 対象動線: なし (番の終わりの値が画面まで届かない不具合は起こりにくい。各層のテストで確かめる。下の決定を参照)
 
@@ -370,6 +399,8 @@ E2E 対象動線: なし (番の終わりの値が画面まで届かない不具
 - `sdk-message-mapping.test.ts` と `status-line-integration.test.ts` で、生成途中の 2,187,034 が、同じ応答の確定値 (入力 3,112、作成 0、読み取り 936,064) に置き換わることを確かめる。上限が 1,000,000 と 1,048,576 なら 93%、入力 65,536 で上限が 1,000,000 と 131,072 なら 50% になる
 - 子の発言の割り込み、複数応答、出力数しかない通知、タグ違い、期限切れ、切り替え後の遅い応答も確かめる。`status-line.test.ts` の上限不明時の前回値はデフォルトの同じモデルで守る。初期化時にモデル名が替わる例は前の使用率を消す
 - `claude-agent-sdk.test.ts` と `usage-windows.test.ts` では通信を差し替える。月枠、認証拒否、429、他社との同時実行を試す。Ollama Cloud から Anthropic に問い合わせないことも確かめる
+- `fireworks.test.ts` と `usage-windows.test.ts` では通信を差し替える。アカウントとユーザーの解決、5 時間の窓と月枠の写し方、401 と 403/404 などの 4xx を試す。408 と 429 の `Retry-After`、5xx、通信の失敗、8 秒の時間切れ、3xx を試す。ヘッダー欠落・空、ユーザー 0 件・2 件以上、`name` の形が違う 1 件、本文が読めない、片方だけ不正な窓、両方不正な窓、同時取得も試す。warn の有無、`available: true` で返すこと、401 で組を消して次の番で取り直すこと、408・429 と no plan の 4xx では組を残すことも確かめる。`status-line-integration.test.ts` では、Fireworks の番の終わりに利用量を問い合わせ、保存した値がステータス行に出ることを確かめる
+- `format.test.ts` と `format.prop.test.ts` で、Fireworks の `5h` と `m` の並び、100% を超える値、複数の接続先での `fireworks` の名前を確かめる。Fireworks の 105% は出し、Ollama Cloud の 105% は出さないことも確かめる。負の値や非有限の値はその窓を出さず、ほかの窓は出すことも確かめる。会話の例は `providers` が `["fireworks"]`、一覧の例は複数の接続先のときを確かめ、時計とタイムゾーン (`Asia/Tokyo`) を固定する。Fireworks の 5 時間の窓は戻る時刻を過ぎると矢印だけ消えることも確かめる。月枠は期限で消え、戻る時刻が欠けた窓は出ないことも確かめる。組み合わせの多い書式は property テストに Fireworks を足す
 - `ws-hub.test.ts` では、ブラウザとの接続を維持したままランナーだけが再起動した場合も、月枠のない値が届くことを確かめる。配信の通し番号と応答全体の期待値は `project-routes.test.ts` と合わせて見直す
 - `usage.test.ts` と `status-line.test.tsx` で、登録先を替えたときの配信、再接続、一覧と会話の違いを確かめる。`format.test.ts` の 103.4% の例は非表示とする。組み合わせの多い計算と書式は property テストで確かめる。入力が増えると同じ上限での使用率は下がらず、残高が増えると同じ月枠での使用率は上がらない
 - 表の 1 行目の単体テストでは、プロバイダーとモデルの組、要素の並び、区切り、経過時間・使用率・戻る時刻の書き方を完全一致で確かめる

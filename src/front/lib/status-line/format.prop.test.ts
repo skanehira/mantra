@@ -87,3 +87,52 @@ test.prop([fc.double({ min: -1, max: 101, noNaN: true }), fc.integer({ min: 0, m
     );
   },
 );
+
+const fireworksWindow = fc.option(
+  fc.record({
+    percent: fc.double({ min: 0, max: 200, noNaN: true }),
+    resetsAt: fc.integer({ min: 0, max: 4_102_444_800_000 }),
+  }),
+  { nil: null },
+);
+
+test.prop([
+  conversation,
+  fireworksWindow,
+  fireworksWindow,
+  fc.integer({ min: 0, max: 4_102_444_800_000 }),
+])(
+  "Fireworks の要素の数は有効な値のある要素の数と一致し、100% を超える使用率も切り捨てた値で出す",
+  (values, fiveHour, monthly, now) => {
+    const monthlyShown = monthly !== null && monthly.resetsAt > now;
+    const usageCount = fiveHour !== null || monthlyShown ? 1 : 0;
+    const valued = values
+      ? [
+          values.apiDurationMs !== null,
+          values.contextPercent !== null && values.contextPercent <= 100,
+          usageCount === 1,
+          values.model !== null ||
+            values.effort !== null ||
+            values.thinking === true ||
+            values.fast === true,
+          values.sessionId !== null,
+        ].filter(Boolean).length
+      : usageCount;
+    const line = formatStatusLine({
+      conversation: values,
+      conversationAgent: "claude",
+      conversationApiProvider: "fireworks",
+      windows: {
+        claude: null,
+        codex: null,
+        fireworks: { fiveHour, sevenDay: null, monthly, observedAt: 0 },
+      },
+      agents: [],
+      providers: ["fireworks"],
+      now,
+      timeZone: "UTC",
+    });
+    expect(line === "" ? 0 : line.split(" | ").length).toBe(valued);
+    if (monthlyShown) expect(line).toContain(`m:${Math.floor(monthly.percent)}%`);
+  },
+);

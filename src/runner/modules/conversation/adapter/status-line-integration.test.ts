@@ -104,7 +104,22 @@ function runtimeFixture(
     setAgent("claude");
     database.sqlite.exec("UPDATE projects SET api_provider='ollama-cloud' WHERE id='p'");
   };
-  return { store, runtime, signals, windows, warnings, start, turnEnds, setAgent, setCloud };
+  const setFireworks = () => {
+    setAgent("claude");
+    database.sqlite.exec("UPDATE projects SET api_provider='fireworks' WHERE id='p'");
+  };
+  return {
+    store,
+    runtime,
+    signals,
+    windows,
+    warnings,
+    start,
+    turnEnds,
+    setAgent,
+    setCloud,
+    setFireworks,
+  };
 }
 
 describe("会話の実行からステータスラインの値を集める", () => {
@@ -790,8 +805,14 @@ describe("接続先を替えた会話の番", () => {
     });
   });
 
-  it("（US-083）Fireworks の番は利用枠を問い合わせず、Anthropic の利用枠と確認時刻を変えず、確定した入力と Claude Code の上限で使用率を出す", async () => {
+  it("（US-083）Fireworks の番は Nexus のプランの利用枠を問い合わせて保存し、Anthropic の利用枠と確認時刻を変えず、確定した入力と Claude Code の上限で使用率を出す", async () => {
     const fireworksModel = "deepseek-v4p1-flash-1214-ultrafast";
+    const fireworksAnswer = {
+      available: true,
+      fiveHour: { percent: 2.9637631725, resetsAt: Date.parse("2026-12-25T18:07:44Z") },
+      sevenDay: null,
+      monthly: { percent: 43.505420118, resetsAt: Date.parse("2027-01-21T00:00:00Z") },
+    };
     let now = 5_000;
     const queried: (string | null)[] = [];
     const agent = new ScriptedAgent({
@@ -829,7 +850,9 @@ describe("接続先を替えた会話の番", () => {
         ...session,
         usageWindows: () => {
           queried.push(params.apiProvider);
-          return session.usageWindows();
+          return params.apiProvider === "fireworks"
+            ? Promise.resolve(ok(fireworksAnswer))
+            : session.usageWindows();
         },
       };
     };
@@ -866,21 +889,91 @@ describe("接続先を替えた会話の番", () => {
         .map((event) => (event.payload as { agent?: unknown }).agent)
         .at(-1),
     ).toEqual({ agent: "claude", apiProvider: "fireworks", model: fireworksModel, effort: "high" });
-    expect(queried).toEqual(["default"]);
+    const fireworks = {
+      fiveHour: fireworksAnswer.fiveHour,
+      sevenDay: null,
+      monthly: fireworksAnswer.monthly,
+      observedAt: now,
+    };
     expect({
+      queried,
       context: f.store.statusLine(id)?.contextPercent,
       model: f.store.statusLine(id)?.model,
       saved: f.store.usageWindows("claude"),
       cloud: f.store.usageWindows("ollama-cloud"),
+      fireworks: f.store.usageWindows("fireworks"),
       windows: f.windows,
       rateLimit: f.store.rateLimit(),
     }).toEqual({
+      queried: ["default", "fireworks"],
       context: 15.2,
       model: fireworksModel,
       saved: { fiveHour: null, sevenDay, observedAt: 5_000 },
       cloud: null,
-      windows: [{ fiveHour: null, sevenDay, observedAt: 5_000 }],
+      fireworks,
+      windows: [{ fiveHour: null, sevenDay, observedAt: 5_000 }, fireworks],
       rateLimit: null,
+    });
+  });
+
+  it("（US-083）Fireworks の会話で Nexus のプランがないアカウントでは、利用枠を保存せず利用枠の要素も出さない", async () => {
+    const f = fixture({
+      usage_windows: { available: true, fiveHour: null, sevenDay: null, monthly: null },
+      rules: [],
+      fallback: [{ text: "了解しました。" }, { end: "success", values }],
+    });
+    f.setFireworks();
+    const id = await f.start("こんにちは");
+    await f.turnEnds(id, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect({
+      saved: f.store.usageWindows("fireworks"),
+      windows: f.windows,
+      warnings: f.warnings,
+      model: f.store.statusLine(id)?.model,
+    }).toEqual({
+      saved: null,
+      windows: [],
+      warnings: [],
+      model: "deepseek-v4p1-flash-1214-ultrafast",
+    });
+  });
+
+  it("（US-083）Fireworks の利用枠の取得に失敗しても、会話は止まらずに次の指示を受け、利用枠は前の値のまま残る", async () => {
+    const previous = {
+      fiveHour: { percent: 2, resetsAt: 1000 },
+      sevenDay: null,
+      monthly: { percent: 43, resetsAt: 2000 },
+      observedAt: 1,
+    };
+    const f = fixture({
+      usage_windows: "fail",
+      rules: [],
+      fallback: [{ text: "了解しました。" }, { end: "success", values }],
+    });
+    f.setFireworks();
+    f.store.saveUsageWindows(previous, "fireworks");
+    const id = await f.start("こんにちは");
+    await f.turnEnds(id, 1);
+    const sent = await f.runtime.send(id, {
+      text: "続けて",
+      images: [],
+      origin: "developer",
+      clientId: "next",
+    });
+    await f.turnEnds(id, 2);
+    expect({
+      sent: sent.isOk(),
+      runState: f.store.get(id)?.runState,
+      saved: f.store.usageWindows("fireworks"),
+      windows: f.windows,
+      warnings: f.warnings,
+    }).toEqual({
+      sent: true,
+      runState: "idle",
+      saved: previous,
+      windows: [],
+      warnings: ["Fireworks の利用枠を取得できませんでした。"],
     });
   });
 

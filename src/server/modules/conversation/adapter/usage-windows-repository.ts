@@ -60,8 +60,9 @@ export function readUsageWindows(
       claude: window("claude"),
       codex: window("codex"),
       "ollama-cloud": window("ollama-cloud"),
+      fireworks: window("fireworks"),
     },
-    agents: providers.filter((provider) => provider !== "ollama-cloud"),
+    agents: providers.filter((provider) => provider === "claude" || provider === "codex"),
     providers,
   };
 }

@@ -206,7 +206,7 @@ it("ランナーの利用枠の知らせを、購読によらず全部の接続�
     seq: 1,
     type: "usage_windows",
     payload: {
-      windows: { claude: windows, codex: null, "ollama-cloud": null },
+      windows: { claude: windows, codex: null, "ollama-cloud": null, fireworks: null },
       agents: [],
       providers: [],
     },
@@ -413,7 +413,7 @@ it("ランナーとつなぎ直したときは、会話の購読者へ詳細を�
   ]);
 });
 
-it("ブラウザをつないだままランナーを再起動すると、購読していない接続にも消去後の月枠を送る", () => {
+it("ブラウザをつないだままランナーを再起動すると、購読していない接続にも消去後の月枠と Fireworks の利用枠を送る", () => {
   const hub = new WsHub(database.sqlite);
   const c = client();
   hub.add(c.socket);
@@ -423,16 +423,32 @@ it("ブラウザをつないだままランナーを再起動すると、購読�
     monthly: { percent: 27.5, resetsAt: 1000 },
     observedAt: 1,
   };
-  database.sqlite
-    .prepare("INSERT INTO settings(key,value) VALUES (?,?)")
-    .run("usage.windows.ollama-cloud", JSON.stringify(cloud));
+  const fireworks = {
+    fiveHour: { percent: 2, resetsAt: 100 },
+    sevenDay: null,
+    monthly: { percent: 43, resetsAt: 200 },
+    observedAt: 1,
+  };
+  const insert = database.sqlite.prepare("INSERT INTO settings(key,value) VALUES (?,?)");
+  insert.run("usage.windows.ollama-cloud", JSON.stringify(cloud));
+  insert.run("usage.windows.fireworks", JSON.stringify(fireworks));
   hub.connection(true);
   hub.connection(false);
-  database.sqlite.exec("DELETE FROM settings WHERE key='usage.windows.ollama-cloud'");
+  database.sqlite.exec(
+    "DELETE FROM settings WHERE key IN ('usage.windows.ollama-cloud', 'usage.windows.fireworks')",
+  );
   hub.connection(true);
   expect(c.sent.filter((m) => m.type === "usage_windows").map((m) => m.payload)).toEqual(
-    [cloud, null].map((value) => ({
-      windows: { claude: null, codex: null, "ollama-cloud": value },
+    [
+      { cloud, fireworks },
+      { cloud: null, fireworks: null },
+    ].map((value) => ({
+      windows: {
+        claude: null,
+        codex: null,
+        "ollama-cloud": value.cloud,
+        fireworks: value.fireworks,
+      },
       agents: [],
       providers: [],
     })),
@@ -454,7 +470,7 @@ it("全体設定の接続先変更で継承中の枠を配信し、同じ設定�
     hub.settingsChanged();
     expect(c.sent.filter((m) => m.type === "usage_windows").map((m) => m.payload)).toEqual([
       {
-        windows: { claude: null, codex: null, "ollama-cloud": null },
+        windows: { claude: null, codex: null, "ollama-cloud": null, fireworks: null },
         agents: [],
         providers: ["ollama-cloud"],
       },
