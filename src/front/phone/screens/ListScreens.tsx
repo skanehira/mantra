@@ -8,6 +8,7 @@ import {
 } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
+import { WorkingMark, type MotionPreference, type Schedule } from "../../components/working-line";
 import { formatStageElapsed } from "../../../shared/activity/stage";
 import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import { formatWorkTime } from "../../../shared/activity/work-time";
@@ -54,11 +55,18 @@ export function inboxSections(data: InboxResponse | null) {
     .filter(({ column }) => column === "done")
     .sort((a, b) => compareClosedCards(a.card, b.card));
   const remaining = rest.filter(({ column }) => column !== "done");
-  const working = remaining
-    .filter(({ card }) => card.section === "working")
-    .sort((a, b) => compareInboxRows(a.card, b.card));
   const merge = remaining
-    .filter(({ card, column }) => card.section === null && column === "merge")
+    .filter(
+      ({ card, column }) =>
+        column === "merge" &&
+        (card.section === null ||
+          card.merge?.state === "queued" ||
+          card.prMerge?.state === "creating"),
+    )
+    .sort((a, b) => compareInboxRows(a.card, b.card));
+  const mergeKeys = new Set(merge.map(({ card }) => card.key));
+  const working = remaining
+    .filter(({ card }) => card.section === "working" && !mergeKeys.has(card.key))
     .sort((a, b) => compareInboxRows(a.card, b.card));
   return {
     listed: [...urgent, ...working, ...merge, ...done],
@@ -138,8 +146,36 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
   return { subscribe, snapshot: () => state, dispatch };
 }
 
-function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConnected: boolean) {
-  const mergeRow = column === "merge" && card.section === null;
+function isMergeRow(card: InboxCard, column: ColumnName): boolean {
+  if (column !== "merge") return false;
+  if (card.section === null) return true;
+  return (
+    card.section === "working" &&
+    (card.merge?.state === "queued" || card.prMerge?.state === "creating")
+  );
+}
+
+function CreatingRowStatus({ motion, schedule }: { motion: MotionPreference; schedule: Schedule }) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  return (
+    <span className="text-doing">
+      <span aria-hidden="true" className="inline-block w-[1em] text-center">
+        <WorkingMark still={reduced} schedule={schedule} />
+      </span>{" "}
+      PR を作っています…
+    </span>
+  );
+}
+
+function rowStatus(
+  card: InboxCard,
+  column: ColumnName,
+  now: number,
+  runnerConnected: boolean,
+  motion: MotionPreference,
+  schedule: Schedule,
+) {
+  const mergeRow = isMergeRow(card, column);
   if (mergeRow && card.merge?.state === "merging") {
     return {
       primary: (
@@ -149,6 +185,18 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConne
           {mergePhaseText(card.merge.phase, card.merge.issue)}
         </>
       ),
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.merge?.state === "queued") {
+    return {
+      primary: <span className="text-muted">マージ待ち ({card.merge.position}番目)</span>,
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.prMerge?.state === "creating") {
+    return {
+      primary: <CreatingRowStatus motion={motion} schedule={schedule} />,
       secondary: null,
     };
   }
@@ -189,6 +237,11 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConne
     return {
       primary: <span className="text-muted">○ {card.pullRequests ?? status}</span>,
       secondary: null,
+    };
+  if (card.section === "instruction" && card.prMerge?.state === "waiting_human")
+    return {
+      primary: <span className="text-wait">{card.prMerge.reason ?? status}</span>,
+      secondary: card.pullRequests,
     };
   if (card.section === "instruction" && card.pullRequests !== null)
     return {
@@ -326,6 +379,8 @@ function CardRow({
   runnerConnected,
   state,
   dispatch,
+  motion,
+  schedule,
 }: {
   listed: Listed;
   now: number;
@@ -334,6 +389,8 @@ function CardRow({
   runnerConnected: boolean;
   state: TaskState;
   dispatch: (event: TaskEvent) => void;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const open =
     hasProgress(column, card) &&
@@ -346,7 +403,7 @@ function CardRow({
     plan && lastResult === "shown" ? { ...card, progress: plan.progress, tree: plan.tree } : card;
   const value = hasProgress(column, card) ? display.progress : null;
   const shown = value === null ? null : shownPercent(value);
-  const status = rowStatus(display, column, now, runnerConnected);
+  const status = rowStatus(display, column, now, runnerConnected, motion, schedule);
   const startedAt = display.tree?.startedAt;
   const elapsed =
     startedAt == null ? "" : `${formatStageElapsed(startedAt, { now: () => now })}経過`;
@@ -366,7 +423,10 @@ function CardRow({
         unread={card.unread && (card.section === "decision" || card.section === "instruction")}
         updated={column === "done" ? null : formatElapsed(card.lastActivityAt, { now: () => now })}
         updatePrefix={
-          column !== "done" && card.section === "working" && card.reason !== "pr_waiting"
+          column !== "done" &&
+          card.section === "working" &&
+          card.reason !== "pr_waiting" &&
+          !isMergeRow(card, column)
         }
         project={showProject ? card.project.name : null}
         answers={card.threadAnswers}
@@ -435,6 +495,8 @@ function Sections({
   sectionStore,
   screen,
   expandClosed,
+  motion,
+  schedule,
 }: {
   board: ListingResource<InboxResponse>;
   progress: ProgressApi | undefined;
@@ -446,6 +508,8 @@ function Sections({
   sectionStore: SectionStore;
   screen: string;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const tasks = useMemo(() => createListTasks(board, progress), [board, progress]);
   const state = useSyncExternalStore(tasks.subscribe, tasks.snapshot);
@@ -471,6 +535,8 @@ function Sections({
       runnerConnected={runnerConnected}
       state={state}
       dispatch={tasks.dispatch}
+      motion={motion}
+      schedule={schedule}
     />
   );
   const urgent = sectionDisplay("urgent", {
@@ -574,6 +640,8 @@ export function InboxScreen({
   header,
   sectionStore,
   expandClosed,
+  motion,
+  schedule,
 }: {
   inbox: Pick<InboxStore, "inbox" | "runnerConnected" | "subscribeRunner">;
   navigation: PhoneNavigation;
@@ -582,6 +650,8 @@ export function InboxScreen({
   header?: ReactNode;
   sectionStore: SectionStore;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
   const runnerConnected = useSyncExternalStore(inbox.subscribeRunner, inbox.runnerConnected);
@@ -602,6 +672,8 @@ export function InboxScreen({
             sectionStore={sectionStore}
             screen="inbox"
             expandClosed={expandClosed}
+            motion={motion}
+            schedule={schedule}
           />
         ) : (
           <ListingState
@@ -666,6 +738,8 @@ export function ProjectScreen({
   actions,
   sectionStore,
   expandClosed,
+  motion,
+  schedule,
 }: {
   inbox: Pick<InboxStore, "board" | "projects" | "runnerConnected" | "subscribeRunner">;
   id: string;
@@ -674,6 +748,8 @@ export function ProjectScreen({
   progress?: ProgressApi;
   sectionStore: SectionStore;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const board = inbox.board(id);
   const state = useSyncExternalStore(board.subscribe, board.snapshot);
@@ -709,6 +785,8 @@ export function ProjectScreen({
             sectionStore={sectionStore}
             screen={`project:${id}`}
             expandClosed={expandClosed}
+            motion={motion}
+            schedule={schedule}
           />
         )}
       </main>

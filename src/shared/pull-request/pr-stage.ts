@@ -4,6 +4,7 @@ export const pullRequestChecksValues = ["none", "running", "failed", "passed"] a
 export type PullRequestChecks = (typeof pullRequestChecksValues)[number];
 export type PullRequestSource = "reported" | "branch";
 
+export type PullRequestMergeable = "mergeable" | "conflicting" | "unknown";
 export type StoredPullRequest = {
   url: string;
   number: number;
@@ -11,6 +12,7 @@ export type StoredPullRequest = {
   isDraft: boolean;
   reviewDecision: string;
   reviewRequested: boolean;
+  mergeable: PullRequestMergeable | null;
   checks: PullRequestChecks | null;
   mergedAt: number | null;
   headCommit: string | null;
@@ -27,6 +29,7 @@ export type PullRequestProgress = {
 export type PullRequestStageKey =
   | "merged"
   | "draft"
+  | "conflict"
   | "checks_failed"
   | "checks_running"
   | "changes_requested"
@@ -45,7 +48,8 @@ const confirming: Decide = { stage: "confirming", label: "確認中", order: 3 }
 const excluded: Decide = { stage: "excluded", label: "", order: null };
 const merged: Decide = { stage: "merged", label: "merge 済み", order: 9 };
 const draft: Decide = { stage: "draft", label: "draft", order: 1 };
-const checksFailed: Decide = { stage: "checks_failed", label: "CI の失敗", order: 2 };
+const conflict: Decide = { stage: "conflict", label: "コンフリクト", order: 2 };
+const checksFailed: Decide = { stage: "checks_failed", label: "CI の失敗", order: 3 };
 const checksRunning: Decide = { stage: "checks_running", label: "CI の実行中", order: 4 };
 const changesRequested: Decide = {
   stage: "changes_requested",
@@ -66,6 +70,7 @@ export function decidePullRequestStage(pr: StoredPullRequest): Decide {
   if (pr.state === "closed" || pr.state === "not_found") return excluded;
   if (pr.state === "merged") return merged;
   if (pr.isDraft) return draft;
+  if (pr.mergeable === "conflicting") return conflict;
   if (pr.checks === "failed") return checksFailed;
   if (pr.checks === "running") return checksRunning;
   if (pr.reviewDecision === "CHANGES_REQUESTED") return changesRequested;

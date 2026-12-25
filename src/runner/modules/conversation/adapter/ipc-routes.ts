@@ -57,6 +57,7 @@ export type IpcExtensions = {
     cancelled: () => boolean,
   ) => Promise<Result<StockSendResponse, DeliveryError>>;
   merge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
+  prMerge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
 };
 export function createIpcRoutes(
   runtime: ConversationRuntime,
@@ -336,6 +337,26 @@ export function createIpcRoutes(
   if (merge)
     app.post("/conversations/:id/merge", async (c) => {
       const result = await merge(
+        c.req.param("id") ?? "",
+        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+      );
+      if (result.isOk()) return c.json(result.value);
+      const status =
+        result.error.code === "conflict"
+          ? 409
+          : result.error.code === "not_found"
+            ? 404
+            : result.error.code === "invalid_input"
+              ? 400
+              : result.error.code === "runner_unavailable"
+                ? 503
+                : 500;
+      return c.json({ error: result.error }, status);
+    });
+  const prMerge = extensions.prMerge;
+  if (prMerge)
+    app.post("/conversations/:id/pr-merge", async (c) => {
+      const result = await prMerge(
         c.req.param("id") ?? "",
         runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
       );

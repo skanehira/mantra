@@ -20,6 +20,8 @@ import {
   conversations,
   conversationEvents,
   conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversationPullRequests,
   conversationWork,
   questions,
@@ -28,6 +30,7 @@ import {
   worktrees,
 } from "../../../../shared/db/schema";
 import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status";
+import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
 import { basename } from "node:path";
 import type { InboxRepositoryPort } from "../domain/ports";
 import { groupBy } from "../domain/project-relations";
@@ -135,13 +138,65 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
         .all(),
       (pr) => pr.conversationId,
     );
+    const queuePositions = new Map<string, number>();
+    const projectOfConversation = new Map(
+      [...conversationRows.entries()].flatMap(([projectId, rows]) =>
+        rows.map((row) => [row.id, projectId] as const),
+      ),
+    );
+    const queueRows = db
+      .select({
+        conversationId: conversationMergeQueue.conversationId,
+        queuedAt: conversationMergeQueue.queuedAt,
+        rowId: sql<number>`conversation_merge_queue.rowid`,
+      })
+      .from(conversationMergeQueue)
+      .where(inArray(conversationMergeQueue.conversationId, conversationIds))
+      .all();
+    const projectQueues = groupBy(
+      queueRows
+        .filter((row) => row.queuedAt !== null)
+        .map((row) => ({
+          ...row,
+          projectId: projectOfConversation.get(row.conversationId) ?? "",
+        })),
+      (row) => row.projectId,
+    );
+    for (const rows of projectQueues.values()) {
+      const ordered = [...rows].sort(
+        (a, b) => (a.queuedAt ?? 0) - (b.queuedAt ?? 0) || a.rowId - b.rowId,
+      );
+      ordered.forEach((row, index) => queuePositions.set(row.conversationId, index + 1));
+    }
     const mergeRows = new Map(
       db
         .select()
         .from(conversationMergeApprovals)
         .where(inArray(conversationMergeApprovals.conversationId, conversationIds))
         .all()
-        .map((row) => [row.conversationId, mergeStatusFromRow(row)]),
+        .map((row) => [
+          row.conversationId,
+          mergeStatusFromRow(row, queuePositions.get(row.conversationId) ?? null),
+        ]),
+    );
+    const prMergeRows = new Map(
+      db
+        .select()
+        .from(conversationPrMerges)
+        .where(inArray(conversationPrMerges.conversationId, conversationIds))
+        .all()
+        .map((row) => {
+          const pr = row.url
+            ? (pullRequestRows.get(row.conversationId) ?? []).find((entry) => entry.url === row.url)
+            : undefined;
+          return [
+            row.conversationId,
+            prMergeStatusFromRow(
+              row as never,
+              pr ? { mergeable: pr.mergeable, checks: pr.checks } : null,
+            ),
+          ];
+        }),
     );
     const workTimeRows = new Map(
       db
@@ -189,6 +244,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
             isDraft: pr.isDraft,
             reviewDecision: pr.reviewDecision,
             reviewRequested: pr.reviewRequested,
+            mergeable: pr.mergeable,
             checks: pr.checks,
             mergedAt: pr.mergedAt,
             headCommit: pr.headCommit,
@@ -196,6 +252,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           })),
           workTime: workTimeRows.get(conversation.id) ?? null,
           merge: mergeRows.get(conversation.id) ?? null,
+          prMerge: prMergeRows.get(conversation.id) ?? null,
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

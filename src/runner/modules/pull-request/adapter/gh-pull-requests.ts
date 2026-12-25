@@ -4,6 +4,7 @@ import type { GhRunner } from "../../../../shared/gh/gh-runner";
 import {
   decideChecks,
   type CheckRow,
+  type PullRequestMergeable,
   type PullRequestState,
 } from "../../../../shared/pull-request/pr-stage";
 import type {
@@ -22,6 +23,7 @@ const viewFieldArgs = [
   "reviewRequests",
   "mergedAt",
   "headRefOid",
+  "mergeable",
   "statusCheckRollup",
 ];
 
@@ -52,6 +54,7 @@ const viewSchema = z.object({
   reviewRequests: z.array(rawReviewRequestSchema).nullish(),
   mergedAt: z.string().nullish(),
   headRefOid: z.string().nullish(),
+  mergeable: z.string().nullish(),
   statusCheckRollup: z.array(rawCheckSchema).nullish(),
 });
 
@@ -104,6 +107,7 @@ export function parsePullRequestNotFound(
     isDraft: false,
     reviewDecision: "",
     reviewRequested: false,
+    mergeable: null,
     checks: "none",
     mergedAt: null,
     headCommit: "",
@@ -125,6 +129,11 @@ export function parsePullRequestView(
   const data = parsed.data;
   const state = data.state.toLowerCase() as PullRequestState;
   const reviewRequests = data.reviewRequests ?? [];
+  const mergeableRaw = (data.mergeable ?? "").toLowerCase();
+  const mergeable: PullRequestMergeable | null =
+    mergeableRaw === "mergeable" || mergeableRaw === "conflicting" || mergeableRaw === "unknown"
+      ? mergeableRaw
+      : null;
   return ok({
     url,
     number: data.number,
@@ -132,6 +141,7 @@ export function parsePullRequestView(
     isDraft: data.isDraft,
     reviewDecision: data.reviewDecision ?? "",
     reviewRequested: reviewRequests.length > 0,
+    mergeable,
     checks: decideChecks((data.statusCheckRollup ?? []).map(toCheckRow)),
     mergedAt: data.mergedAt ? Date.parse(data.mergedAt) : null,
     headCommit: data.headRefOid ?? "",
@@ -147,6 +157,11 @@ export function createGhPullRequests(gh: GhRunner): GhPullRequests {
         return err({ kind: "failed", message: firstLine(result.stderr) });
       }
       return parsePullRequestView(url, result.stdout);
+    },
+    async merge(url, cwd) {
+      const result = await gh.run(["pr", "merge", url, "--squash"], { cwd });
+      if (result.exitCode !== 0) return err(firstLine(result.stderr));
+      return ok(undefined);
     },
     async listByHead(head, cwd) {
       const result = await gh.run(

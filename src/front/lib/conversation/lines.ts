@@ -476,7 +476,14 @@ export function eventLines(
       if (origin === "flow") return [line("separator", "自動フローが指示を送りました")];
       if (origin === "finish_proposal") return [line("separator", "確定事項の案を求めました")];
       if (origin === "question_rewrite") return [line("separator", "質問の書き直しを頼みました")];
-      if (origin === "implementation" || origin === "delegation" || origin === "command_stopped")
+      if (
+        origin === "implementation" ||
+        origin === "delegation" ||
+        origin === "command_stopped" ||
+        origin === "merge_conflict" ||
+        origin === "child_merged" ||
+        origin === "pr_merge"
+      )
         return [line("speaker", "mantra"), ...(text === "" ? [] : body(text))];
       return [
         line("speaker", "あなた"),

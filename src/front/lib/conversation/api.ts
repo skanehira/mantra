@@ -7,6 +7,7 @@ import {
   conversationDirectorySchema,
   conversationStatusResultSchema,
   mergeConversationResultSchema,
+  prMergeConversationResultSchema,
   deliveredMessageSequenceHeader,
   deliveredMessageRetractableHeader,
 } from "../../../shared/conversation/api";
@@ -96,6 +97,8 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       ),
     merge: async (id) =>
       mergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/merge`, "POST")),
+    prMerge: async (id) =>
+      prMergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/pr-merge`, "POST")),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {
         const result: MessageResult = await response.json();

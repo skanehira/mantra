@@ -218,6 +218,8 @@ function Screen({
             header={<ImprovementsRow store={services.improvements.count} navigation={navigation} />}
             sectionStore={services.sections}
             expandClosed={() => inbox.expandClosed()}
+            motion={services.conversations.motion}
+            schedule={(callback, ms) => services.conversations.env.schedule(callback, ms)}
           />
         </TabScreen>
       );
@@ -254,6 +256,8 @@ function Screen({
             actions={<StartButton navigation={navigation} project={screen.id} />}
             sectionStore={services.sections}
             expandClosed={() => inbox.expandClosed(screen.id)}
+            motion={services.conversations.motion}
+            schedule={(callback, ms) => services.conversations.env.schedule(callback, ms)}
           />
           <AppStatusRow services={services.conversations} />
         </>

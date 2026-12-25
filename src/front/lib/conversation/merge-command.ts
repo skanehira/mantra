@@ -1,11 +1,15 @@
 import type { BufferController } from "../../buffer/controller";
-import { mergeInProgressMessage } from "../../../shared/conversation/merge-status";
+import {
+  mergeInProgressMessage,
+  mergeQueuedMessage,
+} from "../../../shared/conversation/merge-status";
 
 export function registerMergeCommand(deps: {
   controller: BufferController;
   splitId?: string;
   stage: () => string | null | undefined;
   merging: () => boolean;
+  queued: () => boolean;
   merge: () => void | Promise<void>;
 }): () => void {
   return deps.controller.commands.register(
@@ -20,6 +24,10 @@ export function registerMergeCommand(deps: {
         }
         if (deps.merging()) {
           deps.controller.notify(mergeInProgressMessage, "error");
+          return;
+        }
+        if (deps.queued()) {
+          deps.controller.notify(mergeQueuedMessage, "error");
           return;
         }
         if (deps.stage() !== "merge_approval") {

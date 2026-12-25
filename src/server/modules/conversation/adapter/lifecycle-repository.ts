@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
   conversationCreations,
   conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversations,
   designCompletions,
   notifications,
@@ -112,6 +114,38 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
     },
     close(id, at, conversationIds) {
       const { db } = database();
+      const project = db
+        .select({ projectId: conversations.projectId })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .get();
+      const removed = db
+        .delete(conversationMergeQueue)
+        .where(inArray(conversationMergeQueue.conversationId, conversationIds))
+        .run().changes;
+      db.delete(conversationPrMerges)
+        .where(inArray(conversationPrMerges.conversationId, conversationIds))
+        .run();
+      const queueChanged =
+        removed > 0 && project
+          ? db
+              .select({ id: conversationMergeQueue.conversationId })
+              .from(conversationMergeQueue)
+              .innerJoin(conversations, eq(conversations.id, conversationMergeQueue.conversationId))
+              .where(
+                and(
+                  eq(conversations.projectId, project.projectId),
+                  isNotNull(conversationMergeQueue.queuedAt),
+                ),
+              )
+              .orderBy(
+                asc(conversationMergeQueue.queuedAt),
+                asc(sql`conversation_merge_queue.rowid`),
+              )
+              .all()
+              .map((row) => row.id)
+              .filter((other) => !conversationIds.includes(other))
+          : [];
       db.update(conversations).set({ closedAt: at }).where(eq(conversations.id, id)).run();
       const usageLimited = db
         .select({ id: conversations.id, seq: conversations.lastSeq })
@@ -146,6 +180,7 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         .values({ key: pendingWithdrawalKey(id), value })
         .onConflictDoUpdate({ target: settings.key, set: { value } })
         .run();
+      return { queueChanged };
     },
     pendingWithdrawal(id, at) {
       const row = database()

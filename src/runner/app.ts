@@ -1,5 +1,5 @@
 import { err } from "neverthrow";
-import { mergeInProgressMessage } from "../shared/conversation/merge-status";
+import { mergeInProgressMessage, mergeQueuedMessage } from "../shared/conversation/merge-status";
 import { createLessonRound } from "./modules/flow/usecase/lesson-round";
 import { createLessonRepository } from "./modules/flow/adapter/lesson-repository";
 import { createImprovementRepository } from "./modules/flow/adapter/improvement-repository";
@@ -47,6 +47,8 @@ import { createMergeApprovalStore } from "./modules/conversation/adapter/merge-a
 import { createMergeGit } from "./modules/conversation/adapter/merge-git";
 import { createGhIssues } from "./modules/pull-request/adapter/gh-issues";
 import { createMergeApproval } from "./modules/conversation/usecase/merge-approval";
+import { createPrMergeStore } from "./modules/conversation/adapter/pr-merge-store";
+import { createPrMerge } from "./modules/conversation/usecase/pr-merge";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -527,12 +529,34 @@ export async function startRunnerApp(options: {
     );
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
     const mergeApprovalStore = createMergeApprovalStore(database.sqlite);
+    const prMergeStore = createPrMergeStore(database.sqlite);
     const mergeGit = git.merge ?? createMergeGit(createGitCli());
     const ghIssues = createGhIssues(gh);
+    const ghPullRequests = createGhPullRequests(gh);
+    const prMerge = createPrMerge({
+      runtime,
+      store: prMergeStore,
+      git: mergeGit,
+      gh: ghPullRequests,
+      ghIssues,
+      now: () => clock.now(),
+      log: (conversationId, message, error) =>
+        log({
+          level: "warn",
+          component: "runner.pr_merge",
+          conversation_id: conversationId,
+          message,
+          error,
+        }),
+    });
     const pullRequests = createWatchPullRequests({
       store: pullRequestStore,
-      gh: createGhPullRequests(gh),
+      gh: ghPullRequests,
       mergeApprovals: mergeApprovalStore,
+      prMerges: {
+        bindPullRequest: (id, url, number) => prMerge.bindPullRequest(id, url, number),
+        process: (id, trigger) => prMerge.process(id, trigger),
+      },
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
       log: (message, error) =>
@@ -575,12 +599,22 @@ export async function startRunnerApp(options: {
         );
     });
     runtime.subscribe((signal) => {
+      if (signal.type !== "inputRecorded" || signal.eventType === "resumed") return;
+      const result = pullRequests.developerInputRecorded(signal.conversationId);
+      if (result.stageChanged) runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
+      if (result.queueChanged) mergeApproval.notifyQueueChanged(signal.conversationId);
+      if (result.prMergeContinued) {
+        runtime.partsChanged(signal.conversationId, ["merge"]);
+        void prMerge.process(signal.conversationId, "check");
+      }
+    });
+    runtime.subscribe((signal) => {
       if (
-        signal.type === "inputRecorded" &&
-        signal.eventType !== "resumed" &&
-        pullRequests.developerInputRecorded(signal.conversationId)
+        signal.type === "turnEnded" ||
+        signal.type === "backgroundTasksChanged" ||
+        signal.type === "stopped"
       )
-        runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
+        mergeApproval.wakeForConversation(signal.conversationId);
     });
     registerStageTool(runtime.tools, {
       conversation: (id) => pullRequestStore.conversation(id),
@@ -593,6 +627,7 @@ export async function startRunnerApp(options: {
       uncommittedChanges: git.worktreeChanges ?? createWorktreeChanges(createGitCli()),
       headCommit: (cwd) => mergeGit.worktreeHead(cwd),
       countedPullRequests: (id) => mergeApprovalStore.countedPullRequests(id),
+      resolvingSince: (id) => mergeApprovalStore.queueRow(id)?.resolvingSince ?? null,
       report: (id, stage, inputAfterSeq, approval) =>
         pullRequests.reportConversationStage({
           conversationId: id,
@@ -601,6 +636,8 @@ export async function startRunnerApp(options: {
           ...(approval ? { approval } : {}),
         }),
       changed: (id, parts) => runtime.partsChanged(id, parts ?? ["stage"]),
+      queueChanged: (id) => mergeApproval.notifyQueueChanged(id),
+      wakeQueue: (id) => mergeApproval.wakeForConversation(id),
       log: (conversationId, message, error) =>
         log({
           level: "warn",
@@ -643,6 +680,7 @@ export async function startRunnerApp(options: {
     registerHistoryTools(runtime.tools, store);
     recover(runtime);
     mergeApproval.recover();
+    prMerge.recover();
     void pullRequests
       .recoverAfterMigration(async (conversationIds) => {
         for (const id of conversationIds) await pullRequests.branchScan(id);
@@ -713,8 +751,11 @@ export async function startRunnerApp(options: {
         merge: (id, cancelled) => {
           if (mergeApprovalStore.approval(id)?.mergingStartedAt != null)
             return Promise.resolve(err({ code: "conflict", message: mergeInProgressMessage }));
-          return runtime.serial(id, () => mergeApproval.merge(id), cancelled);
+          if (mergeApprovalStore.queueRow(id)?.queuedAt != null)
+            return Promise.resolve(err({ code: "conflict", message: mergeQueuedMessage }));
+          return runtime.serial(id, () => mergeApproval.enqueue(id), cancelled);
         },
+        prMerge: (id) => prMerge.startOrResume(id),
         ...options.ipc,
       },
     );
@@ -725,6 +766,7 @@ export async function startRunnerApp(options: {
       changes,
       gh,
       mergeApproval,
+      prMerge,
       lessons,
       taskCategories,
       statsAggregate,
@@ -738,9 +780,12 @@ export async function startRunnerApp(options: {
       shutdown: async () => {
         socket.stopAccepting();
         pullRequests.stop();
+        prMerge.stop();
+        mergeApproval.stop();
         improvementStop.abort();
         await Promise.all([
           runtime.shutdown(),
+          mergeApproval.idle(),
           pullRequests.idle(),
           titles.stop(),
           lessons.stop(),

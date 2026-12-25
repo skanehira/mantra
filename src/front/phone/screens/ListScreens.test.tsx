@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ProgressResponse } from "../../../shared/progress/schema";
 import { replayTimeline } from "../../../shared/progress/timeline-replay";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import { fullMotion, type MotionPreference, type Schedule } from "../../components/working-line";
 import { appServices, openPhone } from "../app.test-support";
 import { InboxApiError } from "../../lib/inbox-store";
 import { board, card, inboxFixture } from "../../lib/inbox.test-support";
@@ -32,7 +33,11 @@ function memoryStorage() {
 type MountOptions = {
   sections?: SectionStore;
   expandClosed?: () => Promise<void>;
+  motion?: MotionPreference;
+  schedule?: Schedule;
 };
+
+const noSchedule: Schedule = () => () => {};
 
 async function mountInbox(
   fixture: ReturnType<typeof inboxFixture>,
@@ -48,6 +53,8 @@ async function mountInbox(
         progress={progress}
         sectionStore={options.sections ?? createSectionStore(memoryStorage())}
         expandClosed={options.expandClosed ?? (() => fixture.store.expandClosed())}
+        motion={options.motion ?? fullMotion}
+        schedule={options.schedule ?? noSchedule}
       />,
     );
   });
@@ -511,6 +518,8 @@ async function mountProject(fixture: ReturnType<typeof inboxFixture>, options: M
         navigation={createMemoryNavigation("/projects/p")}
         sectionStore={options.sections ?? createSectionStore(memoryStorage())}
         expandClosed={options.expandClosed ?? (() => fixture.store.expandClosed("p"))}
+        motion={options.motion ?? fullMotion}
+        schedule={options.schedule ?? noSchedule}
       />,
     );
   });
@@ -1469,4 +1478,133 @@ it("（US-028）スマホのプロジェクトのタブの「会話 <n> 件」�
     );
   });
   expect(screen.getByRole("link").textContent).toBe("shop-api会話 6 件");
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションにマージ待ちの行を出し、PR の自動マージの人間の判断待ちは要対応のセクションに理由を出し、進行中の行は PR の段階を出す", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        urgent: [
+          card({
+            id: "w1",
+            key: "conversation:w1",
+            title: "判断待ちの PR",
+            sign: "instruction",
+            section: "instruction",
+            reason: "turn_ended",
+            status: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+            notice: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+            stage: "PR",
+            pullRequests: "PR #42 · レビューの依頼が要る",
+            prMerge: {
+              state: "waiting_human",
+              number: 42,
+              reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+              cause: null,
+            },
+          }),
+        ],
+        merge: [
+          mergeCard("m1", {
+            title: "マージ待ち",
+            status: "マージ待ち (2番目)",
+            merge: { state: "queued", position: 2 },
+          }),
+        ],
+        pr: [
+          card({
+            id: "p1",
+            key: "conversation:p1",
+            title: "コンフリクトした PR",
+            sign: "waiting",
+            section: "working",
+            reason: "pr_waiting",
+            status: "PR #42 · コンフリクト",
+            pullRequests: "PR #42 · コンフリクト",
+          }),
+        ],
+      }),
+    ),
+  );
+  const urgent = within(screen.getByRole("region", { name: "要対応" })).getAllByRole("link");
+  expect(urgent[0]!.textContent).toContain(
+    "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+  );
+  expect(urgent[0]!.textContent).toContain("PR #42 · レビューの依頼が要る");
+  const merge = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  expect(merge[0]!.querySelector(".phone-status")?.textContent).toBe("マージ待ち (2番目)");
+  const working = within(screen.getByRole("region", { name: "進行中" })).getAllByRole("link");
+  expect(working[0]!.querySelector(".phone-status")?.textContent).toContain(
+    "PR #42 · コンフリクト",
+  );
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションは、行のセクションが作業中でもマージ待ちと PR 作成中の行を入れ、状況の欄にマージ待ちと PR を作っています…を出す", async () => {
+  const data = board({
+    merge: [
+      mergeCard("q1", {
+        title: "作業中のマージ待ち",
+        sign: "working",
+        section: "working",
+        reason: "working",
+        status: "マージ待ち (2番目)",
+        merge: { state: "queued", position: 2 },
+      }),
+      card({
+        id: "c1",
+        key: "conversation:c1",
+        title: "PR 作成中の行",
+        sign: "working",
+        section: "working",
+        reason: "working",
+        status: "PR を作っています…",
+        prMerge: { state: "creating", number: null, reason: null, cause: null },
+      }),
+    ],
+  });
+  const sections = inboxSections(data);
+  expect({
+    working: sections.working.map(({ card }) => card.id),
+    merge: sections.merge.map(({ card }) => card.id),
+  }).toEqual({ working: [], merge: ["q1", "c1"] });
+  await mountInbox(inboxFixture(data));
+  const rows = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  expect(
+    rows.map((row) => ({
+      status: row.querySelector(".phone-status")?.textContent,
+      updated: row.querySelector(".phone-updated")?.textContent,
+    })),
+  ).toEqual([
+    { status: "マージ待ち (2番目)", updated: "1分前" },
+    { status: "· PR を作っています…", updated: "1分前" },
+  ]);
+  expect(screen.queryByRole("region", { name: "進行中" })).toBeNull();
+});
+
+it("（US-093）スマホの一覧の PR を作成中の行は、動きを減らす設定では回る印を止める", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          card({
+            id: "c1",
+            key: "conversation:c1",
+            title: "PR 作成中の行",
+            sign: "working",
+            section: "working",
+            reason: "working",
+            status: "PR を作っています…",
+            prMerge: { state: "creating", number: null, reason: null, cause: null },
+          }),
+        ],
+      }),
+    ),
+    undefined,
+    { motion: { subscribe: () => () => {}, snapshot: () => true } },
+  );
+  expect(
+    within(screen.getByRole("region", { name: "マージ承認" }))
+      .getByRole("link")
+      .querySelector(".phone-status")?.textContent,
+  ).toBe("✻ PR を作っています…");
 });

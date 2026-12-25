@@ -300,7 +300,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | --- | --- |
 | 開発者の発言 | 「あなた」の札の行のあとに本文の行。画像があれば、本文の行の後に送った画像を並べる (「送った画像」)。アプリが前置きを付けた文 (メニューからの差し戻しなど) も、前置きを含めて出す。ストックから送った指示の引用は、薄いグレーの囲みで出す (`features/stock-thread.md`「送った指示の引用の囲み」) |
 | アプリが送った最初の指示 (`origin` が `implementation` か `delegation`) | 「mantra」の札と本文を出す。`features/design-implementation.md`「PC とスマホの表示」、`features/conversation-creation.md`「元の会話のリンク」に従う |
-| アプリが送った指示 (`origin` が `merge_conflict`・`child_merged`・`command_stopped`) | 「mantra」の札と本文を出す。開発者の発言としては出さない (`features/merge-approval.md`、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| アプリが送った指示 (`origin` が `merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) | 「mantra」の札と本文を出す。開発者の発言としては出さない (`features/merge-approval.md`、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | 設計と実装の会話、AI が作った会話へのリンク | 設計の完了を知らせた番の末尾と実装の初回指示の直後、AI が作った会話では AI が作った番の末尾に独立した行で出す。Enter かダブルクリックで同じタブに開く (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」) |
 | 保存済みの `flow` の記録 | 「自動フローが指示を送りました」の区切りの行。開発者の発言としては出さない |
 | エージェントの変更 (`agent_changed`) | 「エージェントを Codex に切り替えました」のように、変更先を示す区切りを 1 行出す |
@@ -1124,7 +1124,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 ### GET /api/conversations/:id
 
-会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。`merge` はマージの進み具合と失敗で、`features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。
+会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。`merge` はマージの状態 (マージ待ち・マージ中・失敗・マージ済み) で、`features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。
 
 ```json
 {
@@ -1140,6 +1140,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
   },
   "currentStage": "reply",
   "merge": null,
+  "prMerge": null,
   "relatedConversations": [],
   "draft": { "text": "在庫の", "images": [], "updatedAt": 1764137000000, "updatedBy": "01J...タブ" },
   "queue": [{ "id": "01J...", "text": "BOM 付きのときも確かめて", "images": [], "position": 1, "stockItemId": null, "clientId": "01J...", "createdAt": 1764136000000 }],
@@ -1152,7 +1153,8 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 - エージェントと接続先、モデルの指定と実効値、変更番号と変更を断る理由は `features/agent.md`「API」に従う
 - `worktree` は `{ "id", "name", "branch" }` か null
-- `merge` はマージ中のとき `{ "state": "merging", "startedAt": <時刻>, "phase": "preparing" | "pushing" | "closing_issues", "issue": <番号か null> }`、マージに失敗したとき `{ "state": "failed", "error": "<失敗の文>" }`、どちらでもなければ null である (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
+- `merge` は、マージ待ちのとき `{ "state": "queued", "position": <位置> }`、マージ中のとき `{ "state": "merging", "startedAt": <時刻>, "phase": "preparing" | "pushing" | "closing_issues", "issue": <番号か null> }`、マージに失敗したとき `{ "state": "failed", "error": "<失敗の文>" }`、マージが済んだとき `{ "state": "merged", "failedIssues": [<番号>] }`、どちらでもなければ null である (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
+- `prMerge` は、PR の自動マージの記録があるとき `{ "state": "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human", "number": <番号か null>, "reason": "<理由か null>", "cause": "conflict" | "checks_failed" | null }`、無ければ null である (`features/merge-approval.md`「PR の自動マージの状態 (`prMerge`)」)
 - `pendingPermission` は `{ "requestId", "seq", "toolName", "summary" }` か null
 - `backgroundWait` は、`conversations.background_wait` (`features/runtime.md`「待っている内訳」) の項目名を camelCase にしたものである。持っているタスクが無ければ null にする
 - `statusLine` はステータス行に出す会話の値を返す。まだ値が無い項目は null にする。`model` はモデルの表示名で、画面が `conversation.agent` と `conversation.apiProvider` からプロバイダー名を添える (`features/status-line.md`「値の集め方」「画面への届け方」)

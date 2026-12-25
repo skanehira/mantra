@@ -211,11 +211,8 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       return { pendingAnswers: structuredClone(data.pendingAnswers) };
     }),
     sendAnswers: vi.fn(async () => ({})),
-    merge: vi.fn<ConversationApi["merge"]>(async () => ({
-      result: "merged",
-      closedIssues: [],
-      failedIssues: [],
-    })),
+    merge: vi.fn<ConversationApi["merge"]>(async () => ({ result: "queued", position: 1 })),
+    prMerge: vi.fn<ConversationApi["prMerge"]>(async () => ({ result: "started" })),
     permission: vi.fn(async () => ({})),
     stop: vi.fn(async () => ({})),
     stopBackgroundTask: vi.fn(async () => ({ stopped: true as const })),

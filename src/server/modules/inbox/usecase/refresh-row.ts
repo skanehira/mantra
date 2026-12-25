@@ -10,6 +10,7 @@ import {
   farthestPullRequest,
   pullRequestStageLine,
 } from "../../../../shared/pull-request/pr-stage";
+import { mergeCardWaitingText } from "../../../../shared/conversation/merge-status";
 import type { CardSign, InboxCard, InboxRow } from "../../../../shared/inbox/schema";
 import type { InboxConversation, InboxDependencies } from "../domain/ports";
 import type { ProjectRelations } from "../domain/project-relations";
@@ -56,21 +57,47 @@ export function evaluateConversation(
     conversation.closedAt !== null
       ? null
       : conversationSection(conversationFacts(conversation), attention !== undefined);
-  const placement = refineSectionWithPullRequest(basePlacement, {
-    stage: decided.stage,
-    farthest: farthestStage(conversation),
-    manual: conversation.stageManual,
-  });
   const closed = conversation.closedAt !== null;
+  const prMerge = conversation.prMerge ?? null;
+  const waitingHuman = prMerge?.state === "waiting_human" && !conversation.stageManual && !closed;
+  const prMergeWorking =
+    prMerge !== null &&
+    (prMerge.state === "waiting_ci" || prMerge.state === "fixing" || prMerge.state === "merging") &&
+    !conversation.stageManual &&
+    !closed &&
+    basePlacement !== null &&
+    basePlacement.section === "instruction" &&
+    (basePlacement.reason === "turn_ended" || basePlacement.reason === "stopped_by_user");
+  const placement =
+    waitingHuman && basePlacement !== null && basePlacement.section !== "decision"
+      ? {
+          section: "instruction" as const,
+          reason:
+            basePlacement.section === "instruction"
+              ? basePlacement.reason
+              : ("turn_ended" as const),
+        }
+      : prMergeWorking
+        ? { section: "working" as const, reason: "pr_waiting" as const }
+        : refineSectionWithPullRequest(basePlacement, {
+            stage: decided.stage,
+            farthest: farthestStage(conversation),
+            manual: conversation.stageManual,
+          });
   const cardPlacement = boardPlacement(placement, {
     category: decided.classification,
     closed,
-    merging: conversation.merge?.state === "merging",
+    merge: conversation.merge ?? null,
+    prMerge,
   });
   const counted = conversation.pullRequests.filter(isCountedPullRequest);
   const showPullRequests =
     counted.length > 0 &&
-    (decided.stage === "pr" || decided.stage === "merged" || closed || conversation.stageManual);
+    (decided.stage === "pr" ||
+      decided.stage === "merged" ||
+      placement?.reason === "pr_waiting" ||
+      closed ||
+      conversation.stageManual);
   const pullRequests = showPullRequests ? pullRequestStageLine(counted) : null;
   const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
   const threadAnswers = threadAnswerCount(conversation, relations);
@@ -78,18 +105,23 @@ export function evaluateConversation(
   const text =
     placement === null
       ? { status: "", notice: "" }
-      : statusText(placement.reason, {
-          ...context,
-          threadAnswers,
-          pullRequests,
-          thread:
-            attention === undefined
-              ? undefined
-              : statusText(
-                  conversationSection(conversationFacts(attention), false)!.reason,
-                  conversationStatus(attention, deps),
-                ),
-        });
+      : waitingHuman && placement.section === "instruction" && prMerge?.reason != null
+        ? {
+            status: threadAnswersPrefix(threadAnswers, placement.reason) + prMerge.reason,
+            notice: prMerge.reason,
+          }
+        : statusText(placement.reason, {
+            ...context,
+            threadAnswers,
+            pullRequests,
+            thread:
+              attention === undefined
+                ? undefined
+                : statusText(
+                    conversationSection(conversationFacts(attention), false)!.reason,
+                    conversationStatus(attention, deps),
+                  ),
+          });
   const unread =
     placement !== null &&
     placement.section !== "working" &&
@@ -136,11 +168,15 @@ export function evaluateConversation(
   let card: InboxCard | null = null;
   if (cardPlacement !== null) {
     const status =
-      row !== null
-        ? row.status.slice(threadAnswersPrefix(row.threadAnswers, row.reason).length)
-        : closedRemaining
-          ? "PR を残して閉じた会話"
-          : "";
+      conversation.merge?.state === "queued"
+        ? mergeCardWaitingText(conversation.merge.position)
+        : prMerge?.state === "creating"
+          ? "PR を作っています…"
+          : row !== null
+            ? row.status.slice(threadAnswersPrefix(row.threadAnswers, row.reason).length)
+            : closedRemaining
+              ? "PR を残して閉じた会話"
+              : "";
     card = {
       key: `conversation:${conversation.id}`,
       id: conversation.id,
@@ -170,6 +206,7 @@ export function evaluateConversation(
       progress: null,
       tree: null,
       merge: conversation.merge ?? null,
+      prMerge,
     };
   }
   return { cardPlacement, row, card };

@@ -6398,18 +6398,19 @@ describe("設計と実装の会話", () => {
 });
 
 describe("マージ承認の会話", () => {
-  it("工程がマージ承認のときだけ「マージする」ボタンを出し、押すと確認なしでマージして一覧へ戻る", async () => {
+  it("工程がマージ承認のときだけ「マージ」と「PRマージ」を出し、マージを押すと確認なしで列に並べてマージ待ちを出す", async () => {
     const normal = conversationFixture(snapshot(), [userMessage(1, "調べて")]);
     await open(normal);
-    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "PRマージ" })).toBeNull();
+    cleanup();
 
     const data = snapshot();
     data.currentStage = "merge_approval";
     const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
-    fixture.api.merge.mockResolvedValueOnce({
-      result: "merged",
-      closedIssues: [12],
-      failedIssues: [],
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "queued", position: 2 };
+      return { result: "queued", position: 2 };
     });
     const navigation = createMemoryNavigation("/conversations/c1");
     await act(async () => {
@@ -6424,23 +6425,25 @@ describe("マージ承認の会話", () => {
         </SWRConfig>,
       );
     });
-    const button = await screen.findByRole("button", { name: "マージする" });
+    expect(await screen.findByRole("button", { name: "PRマージ" })).toBeVisible();
+    const button = screen.getByRole("button", { name: "マージ" });
     await act(async () => {
       fireEvent.click(button);
     });
     await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
-    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
-    expect(navigation.current()).toBe("/");
+    expect(await screen.findByRole("status")).toHaveTextContent("マージ待ちです (2番目)");
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+    expect(navigation.current()).toBe("/conversations/c1");
   });
 
-  it("コンフリクトしたときはサーバーの文を出し、工程が実装に戻るとボタンを消す", async () => {
+  it("PRマージを押すと確認なしで PR の作成を頼み、状態の文を出す", async () => {
     const data = snapshot();
     data.currentStage = "merge_approval";
     const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
-    fixture.api.merge.mockResolvedValueOnce({
-      result: "conflict",
-      message:
-        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    fixture.api.prMerge.mockImplementationOnce(async () => {
+      data.prMerge = { state: "creating", number: null, reason: null, cause: null };
+      return { result: "started" };
     });
     await act(async () => {
       render(
@@ -6454,17 +6457,146 @@ describe("マージ承認の会話", () => {
         </SWRConfig>,
       );
     });
-    const button = await screen.findByRole("button", { name: "マージする" });
-    data.currentStage = "implement";
+    const button = await screen.findByRole("button", { name: "PRマージ" });
     await act(async () => {
       fireEvent.click(button);
     });
-    expect(
-      await screen.findByText(
-        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
-      ),
-    ).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "マージする" })).toBeNull());
+    await waitFor(() => expect(fixture.api.prMerge).toHaveBeenCalledWith("c1"));
+    expect(await screen.findByRole("status")).toHaveTextContent("PR を作っています…");
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+  });
+
+  it("（US-093）PR の自動マージの CI 待ちとマージ中の状態の文と回る印を出す", async () => {
+    const waitingData = snapshot();
+    waitingData.currentStage = "pr";
+    waitingData.prMerge = { state: "waiting_ci", number: 12, reason: null, cause: null };
+    const waitingFixture = conversationFixture(waitingData, [userMessage(1, "調べて")]);
+    let first!: ReturnType<typeof render>;
+    await act(async () => {
+      first = render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={waitingFixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const waiting = await screen.findByRole("status");
+    expect({
+      text: waiting.textContent,
+      mark: waiting.querySelector('[aria-hidden="true"]')?.textContent ?? null,
+      doing: waiting.className.includes("text-doing"),
+    }).toEqual({ text: "PR #12 の CI を待っています", mark: null, doing: false });
+    first.unmount();
+
+    const mergingData = snapshot();
+    mergingData.currentStage = "pr";
+    mergingData.prMerge = { state: "merging", number: 12, reason: null, cause: null };
+    const mergingFixture = conversationFixture(mergingData, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={mergingFixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const merging = await screen.findByRole("status");
+    expect({
+      text: merging.textContent,
+      mark: merging.querySelector('[aria-hidden="true"]')?.textContent ?? null,
+      doing: merging.className.includes("text-doing"),
+    }).toEqual({ text: "· PR #12 をマージしています", mark: "·", doing: true });
+  });
+
+  it("PR の自動マージが人間の判断待ちのときは理由と「もう一度 PR のマージを続ける」を出し、押すと続ける", async () => {
+    const data = snapshot();
+    data.currentStage = "pr";
+    data.prMerge = {
+      state: "waiting_human",
+      number: 12,
+      reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+      cause: null,
+    };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+    );
+    const button = screen.getByRole("button", { name: "もう一度 PR のマージを続ける" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(fixture.api.prMerge).toHaveBeenCalledWith("c1"));
+  });
+
+  it("PR の自動マージが人間の判断待ちで PR が無いときは、理由と 2 つのマージのボタンを出す", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.prMerge = {
+      state: "waiting_human",
+      number: null,
+      reason: "PR を作れませんでした。もう一度「PRマージ」を押すか、会話に指示を送ってください。",
+      cause: null,
+    };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PR を作れませんでした。もう一度「PRマージ」を押すか、会話に指示を送ってください。",
+    );
+    expect(screen.getByRole("button", { name: "マージ" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "PRマージ" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "もう一度 PR のマージを続ける" })).toBeNull();
+  });
+
+  it("マージが済んだ会話の画面には、マージした文と閉じられなかった issue の文を出す", async () => {
+    const data = snapshot();
+    data.currentStage = "done";
+    data.merge = { state: "merged", failedIssues: [13] };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByText("期限を決める を main にマージしました")).toBeVisible();
+    expect(screen.getByText("issue #13 を閉じられませんでした")).toBeVisible();
   });
 
   it("（US-093）マージ中の会話の画面には、工程が完了でも「マージしています… (<経過>)」と段階の文を出し、経過を読み上げない", async () => {
@@ -6487,11 +6619,11 @@ describe("マージ承認の会話", () => {
     const text = await screen.findByText(/マージしています…/);
     expect(text.textContent).toContain("マージしています… (12秒)");
     expect({
-      button: screen.queryByRole("button", { name: "マージする" }),
+      buttons: screen.queryAllByRole("button", { name: /マージ/ }),
       elapsedLive: screen.getByText("12秒").getAttribute("aria-live"),
       phase: screen.getByRole("status").textContent,
     }).toEqual({
-      button: null,
+      buttons: [],
       elapsedLive: "off",
       phase: "origin へ push しています",
     });
@@ -6519,19 +6651,15 @@ describe("マージ承認の会話", () => {
       );
     });
     expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
-    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
     const retry = screen.getByRole("button", { name: "もう一度マージする" });
     expect(retry.className).toContain("min-h-[44px]");
-    fixture.api.merge.mockResolvedValueOnce({
-      result: "merged",
-      closedIssues: [],
-      failedIssues: [],
-    });
+    fixture.api.merge.mockResolvedValueOnce({ result: "queued", position: 1 });
     await act(async () => {
       fireEvent.click(retry);
     });
     await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
-    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
+    expect(fixture.services.flash).not.toHaveBeenCalled();
   });
 
   it("（US-093）マージの応答が期限を過ぎても、読み直した状態がマージ中なら失敗を出さずマージ中の表示を続ける", async () => {
@@ -6554,7 +6682,7 @@ describe("マージ承認の会話", () => {
         </SWRConfig>,
       );
     });
-    const button = await screen.findByRole("button", { name: "マージする" });
+    const button = await screen.findByRole("button", { name: "マージ" });
     await act(async () => {
       fireEvent.click(button);
     });

@@ -30,7 +30,7 @@ import {
   type ConversationWorktrees,
 } from "../domain/ports";
 import { createMessageHandler, createRetractHandler } from "./message-routes";
-import { createMergeHandler } from "./merge-routes";
+import { createMergeHandler, createPrMergeHandler } from "./merge-routes";
 import { startConversation } from "../usecase/start-conversation";
 import { prepareMessageAcceptance } from "../usecase/send-message";
 import { saveDraft } from "../usecase/save-draft";
@@ -210,6 +210,7 @@ export function createConversationRoutes(
     );
   });
   app.post("/conversations/:id/merge", createMergeHandler(deps));
+  app.post("/conversations/:id/pr-merge", createPrMergeHandler(deps));
   app.put("/conversations/:id/status", async (c) => {
     const input = await body(c, setConversationStatusSchema);
     if (!input.success)
@@ -235,6 +236,7 @@ export function createConversationRoutes(
         conversation,
         currentStage: deps.repository.currentStage(id),
         merge: deps.repository.mergeStatus(id),
+        prMerge: deps.repository.prMergeStatus(id),
         relatedConversations: deps.repository.relatedConversations(id),
         ...(conversation.agentSwitchBlocked === null
           ? {

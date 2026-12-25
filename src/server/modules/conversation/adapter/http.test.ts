@@ -1291,6 +1291,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       },
       currentStage: "reply",
       merge: null,
+      prMerge: null,
       relatedConversations: [],
       draft: null,
       queue: [],

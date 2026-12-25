@@ -1799,3 +1799,89 @@ it.each(ordinaryCases)(
     ]);
   },
 );
+
+it("（US-093）会話を手動のステータスに変えたり閉じたり開き直したりすると、マージ待ちの列と PR の自動マージの記録を消し、PR は残す", async () => {
+  const seedRows = (sqlite: OpenedDatabase["sqlite"], project: string) => {
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversations (id,project_id,kind,title,cwd,run_state,stage,stage_changed_at,closed_at,last_activity_at) VALUES ('c','p','chat','c',?,'idle','merge_approval',100,NULL,100)",
+      )
+      .run(project);
+    sqlite
+      .prepare(
+        `INSERT OR REPLACE INTO conversation_merge_approvals (conversation_id,worktree_id,branch,"commit",issues,created_at) VALUES ('c','wt','feature/x','abc','[]',100)`,
+      )
+      .run();
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_merge_queue (conversation_id,queued_at,resolving_since,auto_merges) VALUES ('c',100,NULL,0)",
+      )
+      .run();
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_pull_requests (conversation_id,url,source,number,state,is_draft,review_decision,review_requested,mergeable,checks,fetched_at,fetch_error,created_at) VALUES ('c','https://github.com/o/r/pull/42','reported',42,'open',0,'',0,'mergeable','passed',100,'',100)",
+      )
+      .run();
+    sqlite
+      .prepare(
+        "INSERT OR REPLACE INTO conversation_pr_merges (conversation_id,url,number,state,auto_fixes,ci_since,created_at) VALUES ('c','https://github.com/o/r/pull/42',42,'waiting_ci',0,100,100)",
+      )
+      .run();
+  };
+  const f = await fixture({ seed: (sqlite, project) => seedRows(sqlite, project) });
+  const count = (table: string) =>
+    f.sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE conversation_id='c'`).get();
+
+  expect(await f.request("PUT", "/conversations/c/status", { status: "pending" })).toEqual({
+    status: 200,
+    body: { status: "pending" },
+  });
+  expect({
+    approval: count("conversation_merge_approvals"),
+    queue: count("conversation_merge_queue"),
+    prMerge: count("conversation_pr_merges"),
+    pullRequests: count("conversation_pull_requests"),
+  }).toEqual({
+    approval: { count: 0 },
+    queue: { count: 0 },
+    prMerge: { count: 0 },
+    pullRequests: { count: 1 },
+  });
+
+  seedRows(f.sqlite, f.project);
+  expect(await f.request("POST", "/conversations/c/close", { stopIfWorking: false })).toMatchObject(
+    { status: 200 },
+  );
+  expect(
+    f.sqlite.prepare("SELECT closed_at AS closedAt FROM conversations WHERE id='c'").get(),
+  ).toEqual({
+    closedAt: closedAt,
+  });
+  expect({
+    approval: count("conversation_merge_approvals"),
+    queue: count("conversation_merge_queue"),
+    prMerge: count("conversation_pr_merges"),
+    pullRequests: count("conversation_pull_requests"),
+  }).toEqual({
+    approval: { count: 1 },
+    queue: { count: 0 },
+    prMerge: { count: 0 },
+    pullRequests: { count: 1 },
+  });
+
+  expect((await f.send("c", "開き直して")).status).toBe(202);
+  await expect
+    .poll(() =>
+      f.sqlite.prepare("SELECT closed_at AS closedAt, stage FROM conversations WHERE id='c'").get(),
+    )
+    .toEqual({ closedAt: null, stage: "implement" });
+  expect({
+    approval: count("conversation_merge_approvals"),
+    prMerge: count("conversation_pr_merges"),
+    pullRequests: count("conversation_pull_requests"),
+  }).toEqual({
+    approval: { count: 0 },
+    prMerge: { count: 0 },
+    pullRequests: { count: 1 },
+  });
+});

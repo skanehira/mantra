@@ -17,6 +17,11 @@ const input = {
   issues: z.array(z.number().int().positive()).optional(),
 };
 const recorded = { text: "記録しました", isError: false };
+const autoMergedRecorded = { text: "記録しました。自動でマージし直します。", isError: false };
+const autoMergeLimitRecorded = {
+  text: "記録しました。自動でマージし直す回数の上限に達したため、開発者の承認を待ちます。",
+  isError: false,
+};
 const stageSet: ReadonlySet<string> = new Set(reportedConversationStages);
 const inputArrived = {
   text: "完了を確かめているあいだに開発者から新しい入力が届いたので、完了を記録しませんでした。その入力に応えてください。",
@@ -28,6 +33,18 @@ const mergeInputArrived = {
 };
 const issuesOnlyForMerge = {
   text: "issues は merge_approval を知らせるときだけ指定できます。",
+  isError: true,
+};
+const autoMergeOnlyForMerge = {
+  text: "auto_merge は merge_approval を知らせるときだけ指定できます。",
+  isError: true,
+};
+const invalidAutoMerge = {
+  text: "auto_merge は true か false で指定してください。",
+  isError: true,
+};
+const autoMergeUnavailable = {
+  text: "auto_merge は、マージの衝突を解いたあとにだけ指定できます。auto_merge を付けずに merge_approval を知らせ直してください。",
   isError: true,
 };
 const invalidIssues = {
@@ -74,6 +91,7 @@ export function registerStageTool(
     uncommittedChanges: WorktreeChanges;
     headCommit(cwd: string): Promise<Result<string, string>>;
     countedPullRequests(conversationId: string): number;
+    resolvingSince(conversationId: string): number | null;
     report(
       conversationId: string,
       stage: ReportedConversationStage,
@@ -81,6 +99,8 @@ export function registerStageTool(
       approval?: StageApprovalInput,
     ): StageReportResult;
     changed(id: string, parts?: ("stage" | "merge")[]): void;
+    queueChanged(id: string): void;
+    wakeQueue(id: string): void;
     log(conversationId: string, message: string, error: string): void;
   },
 ): void {
@@ -99,11 +119,18 @@ export function registerStageTool(
     }
     const result = deps.report(conversationId, "done", conversation?.lastSeq);
     if (result === "input_arrived") return inputArrived;
-    if (result === "recorded") deps.changed(conversationId, ["stage", "merge"]);
+    if (result === "recorded") {
+      deps.changed(conversationId, ["stage", "merge"]);
+      deps.queueChanged(conversationId);
+    }
     return recorded;
   }
 
-  async function acceptMergeApproval(conversationId: string, rawIssues: unknown) {
+  async function acceptMergeApproval(
+    conversationId: string,
+    rawIssues: unknown,
+    autoMerge: boolean,
+  ) {
     const conversation = deps.conversation(conversationId);
     if (!conversation?.worktreeId) return mergeWithoutWorktree;
     const worktree = deps.worktree(conversation.worktreeId);
@@ -133,10 +160,24 @@ export function registerStageTool(
       branch: worktree.branch,
       commit: head.value,
       issues,
+      ...(autoMerge ? { autoMerge: true } : {}),
     });
     if (result === "input_arrived") return mergeInputArrived;
+    if (result === "auto_merge_unavailable") return autoMergeUnavailable;
+    if (result === "auto_merged") {
+      deps.changed(conversationId, ["stage", "merge"]);
+      deps.queueChanged(conversationId);
+      deps.wakeQueue(conversationId);
+      return autoMergedRecorded;
+    }
+    if (result === "auto_merge_limit") {
+      deps.changed(conversationId, ["stage", "merge"]);
+      deps.queueChanged(conversationId);
+      return autoMergeLimitRecorded;
+    }
     if (result === "recorded") deps.changed(conversationId, ["stage", "merge"]);
     else deps.changed(conversationId, ["merge"]);
+    deps.queueChanged(conversationId);
     return recorded;
   }
 
@@ -144,7 +185,7 @@ export function registerStageTool(
     {
       name: "report_conversation_stage",
       description:
-        "この会話の工程 (reply / design / design_review / implement / impl_review / merge_approval / done) を mantra に知らせます。mantra は工程で一覧のカラムを決めます。merge_approval を知らせるときは、実装と検証が終わった証跡 (画面のスクリーンショットと API の実行結果) を会話に並べてから知らせ、対象の issue があれば issues に番号を渡してください。マージと issue の close はアプリが行います。",
+        "この会話の工程 (reply / design / design_review / implement / impl_review / merge_approval / done) を mantra に知らせます。mantra は工程で一覧のカラムを決めます。merge_approval を知らせるときは、実装と検証が終わった証跡 (画面のスクリーンショットと API の実行結果) を会話に並べてから知らせ、対象の issue があれば issues に番号を渡してください。マージと issue の close はアプリが行います。マージの衝突を解いたあと、振る舞いやテストを変えておらず証跡も取り直さないときは、merge_approval を auto_merge: true で知らせると、開発者の承認を待たずにマージし直します。",
       input,
       alwaysLoad: true,
       autoAllow: true,
@@ -154,14 +195,24 @@ export function registerStageTool(
           return { text: invalidConversationStageMessage, isError: true };
         const stage = base.data.stage as ReportedConversationStage;
         const rawIssues = (value as { issues?: unknown }).issues;
+        const rawAutoMerge = (value as { auto_merge?: unknown }).auto_merge;
         if (rawIssues !== undefined && stage !== "merge_approval") return issuesOnlyForMerge;
+        if (rawAutoMerge !== undefined && stage !== "merge_approval") return autoMergeOnlyForMerge;
+        if (rawAutoMerge !== undefined && typeof rawAutoMerge !== "boolean")
+          return invalidAutoMerge;
         const parsed = z.object(input).safeParse(value);
         if (!parsed.success) return invalidIssues;
-        if (stage === "merge_approval")
-          return acceptMergeApproval(context.conversationId, parsed.data.issues);
+        if (stage === "merge_approval") {
+          const autoMerge = rawAutoMerge === true;
+          if (autoMerge && deps.resolvingSince(context.conversationId) === null)
+            return autoMergeUnavailable;
+          return acceptMergeApproval(context.conversationId, parsed.data.issues, autoMerge);
+        }
         if (stage === "done") return acceptDone(context.conversationId);
-        if (deps.report(context.conversationId, stage) === "recorded")
+        if (deps.report(context.conversationId, stage) === "recorded") {
           deps.changed(context.conversationId, ["stage", "merge"]);
+          deps.queueChanged(context.conversationId);
+        }
         return recorded;
       },
     },

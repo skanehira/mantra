@@ -507,6 +507,24 @@ describe("ペンディングのカラムと手動で設定したステータス�
       "予約 API の壁打ち\nマージ承認 11分\nマージに失敗しました",
     );
   });
+  it("（US-093）マージ待ちのカードは「マージ待ち (<位置>番目)」を出し、PR を作成中のカードは「PR を作っています…」を出す", () => {
+    const queued = manual({
+      sign: "waiting",
+      stageLabel: "マージ承認",
+      workTime,
+      merge: { state: "queued", position: 2 },
+    });
+    expect(cardStatus(queued, "merge", now)).toBe("マージ待ち (2番目)");
+    expect(cardItem(queued, "merge", env()).copy).toBe("予約 API の壁打ち\nマージ待ち (2番目)");
+    const creating = manual({
+      sign: "waiting",
+      stageLabel: "マージ承認",
+      workTime,
+      prMerge: { state: "creating", number: null, reason: null, cause: null },
+    });
+    expect(cardStatus(creating, "merge", now)).toBe("PR を作っています…");
+    expect(cardItem(creating, "merge", env()).copy).toBe("予約 API の壁打ち\nPR を作っています…");
+  });
   it("ランナーとつながっていないあいだは、作業時間に増えている区間を足さない", () => {
     const value = manual({
       sign: "working",

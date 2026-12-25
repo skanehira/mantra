@@ -17,19 +17,36 @@ export type StageApprovalInput = {
   branch: string;
   commit: string;
   issues: number[];
+  autoMerge?: boolean;
 };
 
 export type WatchPullRequestsDependencies = {
   store: PullRequestStore;
   gh: GhPullRequests;
   mergeApprovals?: MergeApprovalWriter;
+  prMerges?: {
+    bindPullRequest(conversationId: string, url: string, number: number): void;
+    process(conversationId: string, trigger: "check" | "turnEnded"): Promise<void>;
+  };
   now(): number;
   changed(conversationId: string): void;
   log(message: string, error?: unknown): void;
   intervalMs?: number;
 };
 
-export type StageReportResult = "recorded" | "unchanged" | "input_arrived";
+export type StageReportResult =
+  | "recorded"
+  | "unchanged"
+  | "input_arrived"
+  | "auto_merged"
+  | "auto_merge_limit"
+  | "auto_merge_unavailable";
+
+export type DeveloperInputResult = {
+  stageChanged: boolean;
+  queueChanged: boolean;
+  prMergeContinued: boolean;
+};
 
 export type WatchPullRequests = {
   reportPullRequest(input: { conversationId: string; url: string; number: number }): void;
@@ -39,7 +56,7 @@ export type WatchPullRequests = {
     inputAfterSeq?: number;
     approval?: StageApprovalInput;
   }): StageReportResult;
-  developerInputRecorded(conversationId: string): boolean;
+  developerInputRecorded(conversationId: string): DeveloperInputResult;
   turnEnded(conversationId: string): Promise<void>;
   poll(): Promise<void>;
   start(): void;
@@ -55,6 +72,12 @@ type Snapshot = {
   stage: string;
   farthest: string | null;
   prs: Map<string, StoredPullRequestRow>;
+};
+
+const noDeveloperInput: DeveloperInputResult = {
+  stageChanged: false,
+  queueChanged: false,
+  prMergeContinued: false,
 };
 
 export function createWatchPullRequests(deps: WatchPullRequestsDependencies): WatchPullRequests {
@@ -120,6 +143,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         beforePr.isDraft !== afterPr.isDraft ||
         beforePr.reviewDecision !== afterPr.reviewDecision ||
         beforePr.reviewRequested !== afterPr.reviewRequested ||
+        beforePr.mergeable !== afterPr.mergeable ||
         beforePr.checks !== afterPr.checks ||
         beforePr.mergedAt !== afterPr.mergedAt ||
         beforePr.fetchError !== afterPr.fetchError ||
@@ -157,6 +181,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
               isDraft: view.isDraft,
               reviewDecision: view.reviewDecision,
               reviewRequested: view.reviewRequested,
+              mergeable: view.mergeable,
               checks: view.checks,
               mergedAt: view.mergedAt,
               headCommit: view.headCommit,
@@ -180,7 +205,8 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       if (inFlight.get(key) === task) inFlight.delete(key);
     });
     inFlight.set(key, task);
-    return task;
+    await task;
+    await deps.prMerges?.process(conversationId, "check");
   }
 
   async function readOpenAndUnread(conversationId: string): Promise<void> {
@@ -219,6 +245,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         recordStageIfChanged(conversationId, "pull_request", at);
       });
       changedAfterWrite(conversationId, before, candidate.url, true);
+      deps.prMerges?.bindPullRequest(conversationId, candidate.url, candidate.number);
       await readOne(conversationId, candidate.url);
     }
   }
@@ -229,6 +256,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       if (!conversation) return;
       const existing = store.pullRequests(conversationId).find((pr) => pr.url === url);
       if (existing) {
+        deps.prMerges?.bindPullRequest(conversationId, url, number);
         if (existing.state === "closed") void readOne(conversationId, url, true);
         return;
       }
@@ -239,6 +267,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         recordStageIfChanged(conversationId, "pull_request", at);
       });
       changedAfterWrite(conversationId, before, url, true);
+      deps.prMerges?.bindPullRequest(conversationId, url, number);
       void readOne(conversationId, url);
     },
     reportConversationStage({ conversationId, stage, inputAfterSeq, approval }) {
@@ -258,7 +287,11 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
           pullRequests: store.pullRequests(conversationId),
         });
         const at = now();
-        if (stage === "merge_approval" && approval)
+        if (stage === "merge_approval" && approval) {
+          if (approval.autoMerge) {
+            const queue = deps.mergeApprovals?.queueRow(conversationId);
+            if (!queue || queue.resolvingSince === null) return "auto_merge_unavailable";
+          }
           deps.mergeApprovals?.saveApproval({
             conversationId,
             worktreeId: approval.worktreeId,
@@ -267,7 +300,33 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
             issues: approval.issues,
             createdAt: at,
           });
-        else if (stage !== "merge_approval") deps.mergeApprovals?.deleteUnmerged(conversationId);
+          if (approval.autoMerge) {
+            const queue = deps.mergeApprovals!.queueRow(conversationId)!;
+            if (queue.autoMerges >= 2) {
+              deps.mergeApprovals!.deleteQueue(conversationId);
+              if (shouldWrite) {
+                store.saveConversationStage(conversationId, stage, at);
+                recordStageIfChanged(conversationId, "report", at);
+              }
+              return "auto_merge_limit";
+            }
+            deps.mergeApprovals!.enqueue({
+              conversationId,
+              at,
+              autoMerges: queue.autoMerges + 1,
+            });
+            if (shouldWrite) {
+              store.saveConversationStage(conversationId, stage, at);
+              recordStageIfChanged(conversationId, "report", at);
+            }
+            return "auto_merged";
+          }
+          deps.mergeApprovals?.deleteQueue(conversationId);
+        } else if (stage !== "merge_approval") {
+          if (!deps.mergeApprovals?.hasPrMergeRow(conversationId))
+            deps.mergeApprovals?.deleteUnmerged(conversationId);
+          if (stage !== "implement") deps.mergeApprovals?.deleteQueue(conversationId);
+        }
         if (!shouldWrite) return "unchanged";
         store.saveConversationStage(conversationId, stage, at);
         recordStageIfChanged(conversationId, "report", at);
@@ -275,20 +334,46 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
       });
     },
     developerInputRecorded(conversationId) {
-      return store.transaction(() => {
+      return store.transaction((): DeveloperInputResult => {
         const at = now();
-        if (!store.revertFinishedStage(conversationId, at)) return false;
-        recordStageIfChanged(conversationId, "input", at);
-        return true;
+        const prMerge = store.prMergeRow(conversationId);
+        if (prMerge) {
+          if (store.openPullRequestCount(conversationId) > 0) {
+            store.continuePrMerge(conversationId, at);
+            return { stageChanged: false, queueChanged: false, prMergeContinued: true };
+          }
+          store.deletePrMerge(conversationId);
+        }
+        const conversation = store.conversation(conversationId);
+        if (!conversation) return noDeveloperInput;
+        let stageChanged = false;
+        if (conversation.stage === "done" || conversation.stage === "pending") {
+          store.saveConversationStage(conversationId, "reply", at);
+          stageChanged = true;
+        } else if (conversation.stage === "merge_approval") {
+          store.saveConversationStage(conversationId, "implement", at);
+          store.deleteUnmergedApproval(conversationId);
+          stageChanged = true;
+        }
+        const queueChanged = store.deleteQueue(conversationId);
+        if (stageChanged) recordStageIfChanged(conversationId, "input", at);
+        return { stageChanged, queueChanged, prMergeContinued: false };
       });
     },
     async turnEnded(conversationId) {
       await findBranchPullRequests(conversationId);
       await readOpenAndUnread(conversationId);
+      await deps.prMerges?.process(conversationId, "turnEnded");
     },
     async poll() {
       const due = store.duePullRequests();
-      for (const { conversationId, url } of due) await readOne(conversationId, url);
+      const conversations = new Set<string>();
+      for (const { conversationId, url } of due) {
+        conversations.add(conversationId);
+        await readOne(conversationId, url);
+      }
+      for (const id of store.prMergeConversationIds()) conversations.add(id);
+      for (const id of conversations) await deps.prMerges?.process(id, "check");
     },
     start() {
       stopped = false;

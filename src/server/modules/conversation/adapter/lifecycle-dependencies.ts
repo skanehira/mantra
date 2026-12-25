@@ -28,6 +28,7 @@ export function createLifecycleDependencies(options: {
   withdraw: LifecycleDependencies["withdraw"];
   changed: LifecycleDependencies["changed"];
   conversationChanged: LifecycleDependencies["conversationChanged"];
+  mergeChanged?: LifecycleDependencies["mergeChanged"];
 }): LifecycleDependencies {
   const running = new Map<string, Promise<unknown>>();
   const repository = createLifecycleRepository(options.database);
@@ -111,6 +112,7 @@ export function createLifecycleDependencies(options: {
       }),
     changed: options.changed,
     conversationChanged: options.conversationChanged,
+    ...(options.mergeChanged ? { mergeChanged: options.mergeChanged } : {}),
     now: options.now,
     async serial(id, run) {
       const previous = running.get(id);

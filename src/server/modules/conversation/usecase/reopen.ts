@@ -11,7 +11,7 @@ export function reopen(
   id: string,
   deps: Pick<ConversationDependencies, "repository" | "reopened" | "changed" | "now">,
 ): void {
-  const { reopened, stageCleared } = deps.repository.transaction(() => {
+  const { reopened, stageCleared, queueChanged } = deps.repository.transaction(() => {
     const result = deps.repository.reopen(id);
     const cleared: string[] = [];
     for (const target of result.reopened) {
@@ -25,4 +25,5 @@ export function reopen(
   });
   if (reopened.length) deps.reopened(reopened);
   for (const cleared of stageCleared) deps.changed(cleared, ["stage"]);
+  for (const other of queueChanged ?? []) deps.changed(other, ["merge"]);
 }

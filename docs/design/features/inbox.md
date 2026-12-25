@@ -115,11 +115,13 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 | なし | 設計完了・完了 | — | 無し (完了のカラムのカードにする) | 無し |
 | なし | マージ承認 | — | 無し (マージ承認のカラムの待ちカードにする) | 無し |
 | なし | PR | CI の実行中・レビュー依頼中・確認中 | 作業中 | `pr_waiting` |
-| なし | PR | 読めない・draft・CI の失敗・変更を求められた・レビューの依頼が要る・merge 待ち | 指示待ち | 表で決めた理由のまま |
+| なし | PR | 読めない・draft・コンフリクト・CI の失敗・変更を求められた・レビューの依頼が要る・merge 待ち | 指示待ち | 表で決めた理由のまま |
 | なし | merge 済み | — | 指示待ち | 表で決めた理由のまま |
 | なし | 上に当たらない (数える PR が無い、merge されずに閉じた PR だけ、または merge より後に別の工程を知らせた) | — | 指示待ち | 表で決めた理由のまま |
 
 - 判断待ちの行は決め直さない。PR の工程でも、手動で設定したステータスでも、AI が質問を渡すか止まって開発者を待つなら要対応に出す
+- PR の自動マージが `waiting_ci`・`fixing`・`merging` のあいだは、表で指示待ちになる行でも作業中 (`pr_waiting`) に置き、PR のカラムに出す (`features/merge-approval.md`「画面 (PC とスマホ)」)
+- PR の自動マージが人間の判断待ち (`prMerge.state` が `waiting_human`) の行は、判断待ちの行を除き、要対応の指示待ちとして出し、理由の文を通知の本文とカードの状況の欄に出す。閉じた会話と手動で設定したステータスの行は除く
 - 理由が `pr_waiting` の行は、要対応に出さず、指示待ちの通知も出さない。CI が終わるかレビューが返り、60 秒ごとの PR の確認 (`features/conversation-stage.md`「PR の確認」) で段階が変わると、行は指示待ちに戻って要対応に移る
 - セクションが無しになった行は、要対応に出さず、通知も出さない。設計完了か完了の行は完了のカラム、マージ承認の行はマージ承認のカラム、手動で設定したステータスの行はステータスのカラムに置く
 - merge 済みの行は要対応に指示待ちとして出し、通知も出す (開発者が自分で止めたときを除く)。完了を知らせていないことに開発者が気づき、会話で指示できるようにするためである
@@ -180,6 +182,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 | カード | カラム | 記号 |
 | --- | --- | --- |
 | 閉じていない会話で、マージの状態が `merging` の行 | マージ承認 | 作業中 |
+| 閉じていない会話で、マージの状態が `queued` の行 | マージ承認 | 待ち |
 | セクションが判断待ちの行 | 要対応 | 判断待ち |
 | セクションが指示待ちの行 | 要対応 | 指示待ち |
 | セクションが作業中で、理由が `pr_waiting` の行 | PR | 待ち |
@@ -192,7 +195,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 - 会話の工程と工程の分類は、`features/conversation-stage.md`「会話の工程の決め方」が正本である。AI が工程を知らせておらず PR も無い会話の工程は応答である
 - 手動で設定したステータスの行は、作業中の記号なら作業中のカラム (ステータスの分類のカラム) に置く。要対応でなく作業中でもないときは、待ちの記号 `○` で、ステータスの分類のカラムに置く
 - 閉じた会話の工程は、閉じた後も PR の確認で求め直す。閉じた会話の PR が merge されると、カードは完了のカラムのまま、段階の行が `PR #<番号> · merge 済み` になる。数える PR が open のまま閉じられた会話は、カードを完了のカラムに置いたまま、PR の段階の行と `PR を残して閉じた会話` を出す。merge されずに閉じられた PR は数えなくなり、閉じた会話の工程は AI が知らせた工程で決め直す。PR の確認は閉じた会話の PR も読み続けるので、開発者が閉じた後に PR が merge されても、カードの段階の行は `merge 済み` に変わる。数える PR が 1 件以上ある閉じた会話では、工程が完了や設計完了でも PR の段階の行を出す。PR が残っているかが分かるようにするためである
-- マージの状態 (`merge`) が `merging` のあいだは、会話の工程が完了になっていても、閉じていない会話のカードはセクションによらずマージ承認のカラムに置き、記号を作業中にする。マージの状態は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う
+- マージの状態 (`merge`) が `merging` のあいだは、会話の工程が完了になっていても、閉じていない会話のカードはセクションによらずマージ承認のカラムに置き、記号を作業中にする。`queued` のあいだは、閉じていない会話のカードをセクションによらずマージ承認のカラムに置き、記号を待ち (`○`) にする。マージの状態は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う
 - カラムは、一覧でもプロジェクトのボードでも「要対応」「応答」「設計」「実装」「マージ承認」「PR」「ペンディング」「完了」の 8 つとする。初期状態ではこの順に並べ、マウスでドラッグして並びを変えられる (`features/ordering.md`)。カードが 0 枚のカラムも出し、「<カラム名>はありません」と書く。「会話を始める」と「ほか <件数> 件を表示する」のカードは枚数に数えない。プロジェクトのボードの応答のカラムにカードが無いときは、「応答はありません」を出さずに「会話を始める」のカードだけを出す
 - カラムの見出しには、カラムの名前と枚数を出す。要対応の枚数は、1 枚以上なら判断待ちの色 (wait) の太字で、0 枚なら muted で出す。完了の枚数は、畳んだ分を含む件数とする
 
@@ -231,7 +234,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 | 応答 | `<工程> <作業時間> · <最後にしたこと>`。理由が `working` でなければ「状況の文」 | なし |
 | 設計 | 応答と同じ | なし |
 | 実装 | 下の「実装中のカードの状況の欄」 | 同じ節の表に従う |
-| マージ承認 | マージの状態が `merging` なら `マージ中 <経過>`。そうでなければ `マージ承認 <作業時間>` | `merging` なら段階の文。`failed` なら wait の色で `マージに失敗しました`。どちらでもなければなし |
+| マージ承認 | マージの状態が `merging` なら `マージ中 <経過>`。`queued` なら `マージ待ち (<位置>番目)`。`prMerge.state` が `creating` なら `PR を作っています…`。そうでなければ `マージ承認 <作業時間>` | `merging` なら段階の文。`failed` なら wait の色で `マージに失敗しました`。`queued` とそれ以外はなし |
 | PR | 記号が待ちのカード (理由が `pr_waiting` の行) は PR の段階の行。ほかは応答と同じ | 記号が作業中なら PR の段階の行。理由が `pr_waiting` ならなし |
 | ペンディング | 2 行目に「ペンディング」を出す。記号が作業中なら応答と同じ | 数える PR が 1 件以上あれば PR の段階の行。セクションが無いカードは経過を右に寄せる |
 | 完了 | 閉じた会話は `閉じた 作業 <作業にかかった時間>`、閉じていない設計完了の会話は `設計完了 作業 <作業にかかった時間>`、完了の会話は `完了 作業 <作業にかかった時間>`。記号が作業中なら応答と同じ | 数える PR が 1 件以上ある閉じた会話は PR の段階の行を出す。merge されていない PR が残るときは、その下に `PR を残して閉じた会話` を出す。ほかはなし |
@@ -243,7 +246,8 @@ PR の段階の行は、会話の工程が PR か merge 済みのカードと、
 - 手動で設定したステータスのカードの 3 行目は、数える PR が 1 件以上あれば PR の段階の行を出す。ほかの補足があるときは、PR の段階の行の下に出す
 - 上の表の「なし」は、手動で設定したステータスのカードを除く。手動で設定したステータスのカードは、どのカラムでも数える PR が 1 件以上あれば 3 行目に PR の段階の行を出す
 
-- マージの状態の求め方と段階の文は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。マージ中の記号の読み上げは「マージ中」にする
+- マージの状態の求め方と段階の文は `features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。マージ待ちの記号の読み上げは「マージ待ち」、マージ中の記号の読み上げは「マージ中」にする
+- `prMerge` があるカードの 2 行目と置き場所は、`prMerge.state` で次のとおりとする。`creating` は 2 行目を `PR を作っています…` とし、マージ承認のカラムに置く。`waiting_ci`・`fixing`・`merging` は PR の段階の行を出し、PR のカラムに置く (状態の文は会話の画面に出す)。`waiting_human` は、判断待ちの行を除き要対応の指示待ちとして出し、2 行目に `reason` を出す (下の `status` も `reason` とする)。判断待ちの行は決め直さず、そのカラムと 2 行目に従う
 - マージ中のカードの経過は `features/work-monitor.md`「作業中の会話の表示」の番の経過と同じ書き方 (`12秒`、`1分5秒`) とし、1 秒ごとに計算し直す。失敗のカードの補足の全文 (失敗の文) は、カードの説明 (`title`) と、会話を開いたときの表示で読めるようにする
 - 要対応の止まっている工程は、会話の工程の画面の名前 (応答・設計・設計レビュー・設計完了・実装・実装レビュー・マージ承認・完了・ペンディング・PR。merge 済みのときは省く) とする (`features/conversation-stage.md`「AI が知らせる工程」の表)
 - PR の段階の行の下の `PR を残して閉じた会話` は、1 行で出し、幅を超える分は `…` で切る。カードの外へはみ出させない
@@ -515,7 +519,7 @@ PC の一覧とプロジェクトのボードで、同じカラムの複数の�
 - 設計レビュー・実装レビューは移動先のカラムで選べない。設計・実装へ移すと `design`・`implement` になる。レビューにしたいときは `:status design_review` や `:status impl_review` を使う
 - 移動先の候補は、上の 5 カラムとする。`h` / `l` は、画面に表示しているカラムの並びで、マークしたカラム (または今の移動先のカラム) から見て左右にあるいちばん近い候補のカラムへ移る。その向きに候補のカラムが無ければ動かない。例: 初期の並びでは、マージ承認でマークしたときは、`h` で実装、`l` でペンディングへ移る
 - マークしたカードがあるときは、`0` / `^` で画面に表示している並びの最初の候補のカラム (初期の並びでは応答)、`$` で最後の候補のカラム (初期の並びでは完了) を選ぶ。回数は付けても同じ。`h` / `l` に回数を付けると、その数だけ候補のカラムを移る (端で止まる)
-- 移動すると、既存の `:status` と同じく手動のステータス (`stage_manual`) になる。手動のステータスの寿命は `features/conversation-stage.md`「開発者がステータスを変える」に従う。PR がある会話は PR の段階の行を補足に残し、マージ承認の会話は承認の記録を消す (`features/merge-approval.md`「エッジケースの決定」8)
+- 移動すると、既存の `:status` と同じく手動のステータス (`stage_manual`) になる。手動のステータスの寿命は `features/conversation-stage.md`「開発者がステータスを変える」に従う。PR がある会話は PR の段階の行を補足に残し、マージ承認の会話は承認の記録と列の行を消す (`features/merge-approval.md`「エッジケースの決定」8)
 - 要対応の判断待ちのカードを移しても、そのカードは要対応に残る。ステータスは指定した値になる。指示待ちのカードは移動する
 - 移動先のカラムがまだマークしたカラムのままのときは移動しない。マークしたカラムが要対応・マージ承認・PR のときも、`h` / `l` で 5 カラムのどれかを選べば、そのカラムへ移せる
 
@@ -566,7 +570,7 @@ PC の一覧とプロジェクトのボードで、同じカラムの複数の�
 採らなかった案: マークがあるあいだも `h` / `l` でカーソルを移し、カーソルのカラムを移動先にする (カードが 0 枚のカラムへ移せない)。`:status` を打って移す (マークしたカラムと移動先のカラムを同時に見せられない)。
 
 決定: 一覧とプロジェクトのボードのカードの `m` でマージを開く操作を廃止する。
-理由: `m` をマークに使うためである。マージは会話の画面の「マージする」ボタンと `:merge` から行えるので、ボードのカードからマージする操作は使わない。
+理由: `m` をマークに使うためである。マージは会話の画面の「マージ」ボタンと `:merge` から行えるので、ボードのカードからマージする操作は使わない。
 採らなかった案: マージのキーを別のキーに移す (使わない操作のためにキーを 1 つ使う)。`m` をマージ承認のカードとほかのカードで変える (同じキーの意味がカラムで変わり、覚えにくい)。
 
 ### 主のウィンドウの幅
@@ -905,7 +909,7 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `key` は `conversation:<識別子>` で、カーソルの追従に使う
 - `sign` はカードの記号の種類で、`decision` (判断待ち)・`instruction` (指示待ち)・`working` (作業中)・`waiting` (待ち)・`done` (完了) のどれかである。決め方は「ボードのカラム」の表に従う
 - `section` と `reason` は「一覧のセクション分け」の表の値である。閉じた会話と、セクションを外した設計完了か完了、手動で設定したステータスの会話では `section` と `reason` を `null` にする
-- `status` はカードの 2 行目に出す文である。要対応のカードは「状況の文」とする。理由が `working` のカードは空にし、画面が `activity`・`workTime`・`progress`・`tree` と時計から作る。完了のカラムの記号が完了のカードは、閉じた会話で merge されていない PR が残るときだけ `PR を残して閉じた会話` とし、ほかは空にして画面が `closedAt`・`designCompletedAt`・`doneAt` のうち値のあるものと `workDurationMs` から作る。理由が `pr_waiting` のカードは PR の段階の行とする。そのほかのカード (理由が `background_waiting`・`background_finished` のカード) は「状況の文」とする。実装のカラムの `background_waiting` のカードでは、画面はこの文を補足に出す (「実装中のカードの状況の欄」)。セクションが無い手動で設定したステータスのカードでは空にし、完了のカラムのカードは `workDurationMs` から、ほかは `stageLabel` と `workTime` から画面が作る
+- `status` はカードの 2 行目に出す文である。要対応のカードは「状況の文」とする。マージの状態が `queued` のカードは「マージ待ち (<位置>番目)」とし、理由が `working` でも空にしない。`prMerge` が `creating` のカードは `PR を作っています…` とし、`waiting_human` のカードは判断待ちの行を除き `reason` とする。理由が `working` のカードは空にし、画面が `activity`・`workTime`・`progress`・`tree` と時計から作る。完了のカラムの記号が完了のカードは、閉じた会話で merge されていない PR が残るときだけ `PR を残して閉じた会話` とし、ほかは空にして画面が `closedAt`・`designCompletedAt`・`doneAt` のうち値のあるものと `workDurationMs` から作る。理由が `pr_waiting` のカードは PR の段階の行とする。そのほかのカード (理由が `background_waiting`・`background_finished` のカード) は「状況の文」とする。実装のカラムの `background_waiting` のカードでは、画面はこの文を補足に出す (「実装中のカードの状況の欄」)。セクションが無い手動で設定したステータスのカードでは空にし、完了のカラムのカードは `workDurationMs` から、ほかは `stageLabel` と `workTime` から画面が作る
 - `notice` は通知の本文である。セクションが判断待ちか指示待ちのカードだけに入れ、ほかは空にする
 - `stage` は、要対応のカードの補足に出す止まっている工程の名前 (「カードの中身」) である。工程が merge 済みのときと、ほかのカードでは `null` にする
 - `pullRequests` は、PR の段階の行を出すカード (「カードの中身」の表) にその文を入れ、ほかは `null` にする。手動で設定したステータスのカードでは、数える PR が 1 件以上あるときに入れる
@@ -917,7 +921,8 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `closedAt` は、閉じた会話のカードだけに `conversations.closed_at` を入れる。ほかは `null` にする
 - `designCompletedAt` は、閉じていない設計完了のカードだけに設計の確定時刻を入れる
 - `doneAt` は、閉じていない完了の会話のカードだけに完了を知らせた時刻 (`stage_changed_at`) を入れる。どちらの項目も該当しないカードでは `null` とする
-- `merge` は、マージの状態 (`merging` か `failed`) があるカードに `features/merge-approval.md`「マージの進み具合と失敗の記録」の形で入れ、どちらでもなければ `null` にする。マージ中のカードは、会話の工程が完了でもマージ承認のカラムに置き、`sign` を作業中にする
+- `merge` は、マージの状態 (`queued`・`merging`・`failed`・`merged`) があるカードに `features/merge-approval.md`「マージの進み具合と失敗の記録」の形で入れ、どちらでもなければ `null` にする。マージ待ちのカードはマージ承認のカラムに置き、`sign` を待ちにする。マージ中のカードは、会話の工程が完了でもマージ承認のカラムに置き、`sign` を作業中にする。`merged` はカードの置き場所を変えない (マージが済んだ直後は会話の工程が完了なので完了のカラムに置かれ、その後の工程の変化に従う)
+- `prMerge` は、PR の自動マージの記録があるカードに `features/merge-approval.md`「PR の自動マージの状態 (`prMerge`)」の形で入れ、行が無ければ `null` にする。`prMerge.state` が `waiting_human` のカードのうち、判断待ちの行を除くものはセクションを指示待ちにし、`status` に理由の文を入れる。`creating` のカードは `status` を `PR を作っています…` とする
 - `workDurationMs` は、完了のカラムの記号が完了のカードだけに、作業にかかった時間をミリ秒で入れる。ほかのカードと、時間を出せないカードでは `null` とする。求め方は「完了のカードの作業にかかった時間」に従う
 - 失敗: `project` のプロジェクトが無いか解除済みなら 404 `not_found`
 
@@ -991,9 +996,12 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | カードのカラムと記号の判定 (「ボードのカラム」の表)、要対応の止まっている工程 (`stage`。工程が merge 済みなら `null` にする)。会話の工程の分類で応答・設計・実装・マージ承認・PR・ペンディング・完了に分け、PR と merge 済みは PR のカラムに、設計完了と完了は完了のカラムに、マージ承認は待ちの記号でマージ承認のカラムに、ペンディングはペンディングのカラムに置く。セクションが無い手動で設定したステータスは、待ちの記号でステータスのカラムに置く。閉じた会話は工程の分類によらず完了のカラムに置く。会話の工程と分類は `src/shared/activity/stage.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
 | 一覧の行の材料に、会話の工程 (`stage`、`stage_changed_at`、`stage_manual`)、会話の PR (`conversation_pull_requests`)、閉じた会話も読み、工程の分類によらず表示の対象にする → conversations, conversation_pull_requests | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | 一覧の行の材料に、会話の作業時間 (`work_time_ms`、`growing_since`) を読み、`InboxConversation` に `workTime` を足す → conversation_work | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
-| 一覧の行の材料に、マージの状態 (`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error`・`merged_at`) を読み、`InboxConversation` に `merge` を足す → conversation_merge_approvals | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
-| マージの状態が `merging` のカードを、セクションによらずマージ承認のカラムに置き、記号を作業中にする (会話の工程が完了でも、閉じた会話を除く)。マージの状態は `src/shared/conversation/merge-status.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
-| カードにマージの状態 (`merge`) を入れ、マージ中のカードの置き場所と記号を上の行に従って決める | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
+| 一覧の行の材料に、マージの状態 (`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error`・`merged_at`・`merge_failed_issues`) と、同じプロジェクトのマージ待ちの列の行 (`queued_at`) を読み、`InboxConversation` に `merge` (列の位置を含む) を足す → conversation_merge_approvals, conversation_merge_queue | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| 一覧の行の材料に、PR の自動マージの記録を読み、`InboxConversation` に `prMerge` を足す → conversation_pr_merges | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| PR の自動マージが人間の判断待ち (`prMerge.state` が `waiting_human`) の行を、判断待ちの行を除き要対応の指示待ちにし、`status` と通知の本文に理由を出す | ドメイン、ユースケース | `src/server/modules/inbox/domain/section.ts`, `src/server/modules/inbox/usecase/refresh-row.ts`, `src/server/modules/inbox/domain/status-text.ts` | 足す |
+| カードの状況の欄に、`prMerge` の状態の文と人間の判断待ちの理由を出す | UI | `src/front/components/board/inbox-board.tsx` | 足す |
+| マージの状態が `merging` のカードを、セクションによらずマージ承認のカラムに置き、記号を作業中にする (会話の工程が完了でも、閉じた会話を除く)。マージ待ちのカードもセクションによらずマージ承認のカラムに置き、記号は待ちにする。`merged` はカードの置き場所に使わない。マージの状態は `src/shared/conversation/merge-status.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
+| カードにマージの状態 (`merge`) を入れ、マージ待ちとマージ中のカードの置き場所と記号を上の行に従って決める | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 作業中の会話の行の工程に、会話の工程を渡す。完了のカードに完了を知らせた時刻 (`doneAt`) を入れ、作業にかかった時間 (`workDurationMs`) を `null` にしておく。PR か merge 済みのカード、数える PR が 1 件以上ある閉じた会話のカード、数える PR が 1 件以上ある手動で設定したステータスのカードに PR の段階の行を入れる。セクションが無い閉じていないカード (設計完了・完了・マージ承認・手動で設定したステータス) に工程の名前と時刻 (`stageLabel`、`stageChangedAt`) を入れる。閉じていないカードに会話の作業時間 (`workTime`) を入れる。要対応のカードで工程が merge 済みなら `stage` を `null` にする | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 理由が `background_waiting` の行にも、`activity` (工程の材料) を入れる (「実装中のカードの状況の欄」) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 一覧の行の材料に `conversations.background_wait` と `conversations.background_tasks` を読む → conversations | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
@@ -1035,7 +1043,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | ヘルプに `board.left` / `board.right` / `board.first` / `board.last` / `board.mark` をこの順で出す | UI (土台) | `src/front/buffer/help-lines.ts` | 足す |
 | マークと移動先の判定のテスト | テスト | `src/front/components/board/board-marks.test.ts` | 作る |
 | ボードのマーク、移動先の選択、`Enter` での移動、読み直しの追従のテスト | テスト | `src/front/pages/inbox.test.tsx`、`src/front/pages/project.test.tsx` | 足す |
-| 複数のカードをマークして移す E2E と、マージ承認の PC の E2E を会話の画面の「マージする」ボタンに変えること | E2E | `e2e/inbox.spec.ts`、`e2e/merge-approval.spec.ts` | 足す |
+| 複数のカードをマークして移す E2E と、マージ承認の PC の E2E を会話の画面の「マージ」ボタンに変えること | E2E | `e2e/inbox.spec.ts`、`e2e/merge-approval.spec.ts` | 足す |
 
 | プロジェクトの色の並びと、登録した順からの割り当て | UI | `src/front/lib/project-color.ts` | 作る |
 | 一覧の画面。ボードの部品で描く。完了のカラムの畳みの展開、会話のカードの `dd` (閉じていない会話は会話を閉じる操作の口を呼び、閉じた会話は確認のうえ削除する) | UI | `src/front/pages/inbox.tsx`、`src/front/components/board/board-actions.ts` | 足す |
@@ -1117,13 +1125,13 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
     - `e2e/inbox.spec.ts` は前提データの `last_activity_at` を 1 秒ずつずらして入れており、新しい並びでも「ボード検索の期限」の次に「ボード検索の壁打ち」が来る
     - `e2e/tree-truncation.spec.ts` は長い題名の会話を先に、短い題名の会話を後に同じ時刻か新しい時刻で入れており、新しい並びでも短い題名が上、長い題名が下のままになる
     - 左のツリーの会話の行に `Ctrl+v` / `Ctrl+x` を足す。固定のキーなので、キーの割り当ての画面の候補と衝突の判定には出さない (Vim の `<C-v>` はバッファの Normal の矩形選択のまま)。左のツリーの検索欄にフォーカスがあるときは、今までどおり欄の貼り付けなどの操作を優先する。ヘルプの「設定と左のツリー」に `Ctrl+v` / `Ctrl+x` の行を足し、`docs/design/UI_SKETCH.html` の `pc-help` を合わせる。`src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts`、`src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` を合わせる
-    - `m` の既定の割り当てを `board.merge` から `board.mark` に変える。`board.merge` の動作と、一覧とプロジェクトのボードのカードの `m` でマージを開くインターセプタを消す (`src/front/components/board/Board.tsx`、`src/front/components/board/board-actions.ts`)。`CardActions` の `mergeConversation` と `src/front/desktop.tsx` の `rowActions.mergeConversation` を消す。マージは会話の画面の「マージする」ボタンと `:merge` から行う
+    - `m` の既定の割り当てを `board.merge` から `board.mark` に変える。`board.merge` の動作と、一覧とプロジェクトのボードのカードの `m` でマージを開くインターセプタを消す (`src/front/components/board/Board.tsx`、`src/front/components/board/board-actions.ts`)。`CardActions` の `mergeConversation` と `src/front/desktop.tsx` の `rowActions.mergeConversation` を消す。マージは会話の画面の「マージ」ボタンと `:merge` から行う
     - 保存済みのキーの割り当てに `board.merge` があるときは、登録の無い動作として既存の解決 (`unknownActions: "skip"`) で読み飛ばされる。移行は要らない
-    - `features/merge-approval.md` からカードの `m` の記述を消し、PC のマージの E2E を会話の画面の「マージする」ボタンに変える。`docs/design/USECASES.md` の UC-011 の受け入れ基準のカードの `m` を、会話の画面の「マージする」ボタンの行に置き換える
+    - `features/merge-approval.md` からカードの `m` の記述を消し、PC のマージの E2E を会話の画面の「マージ」ボタンに変える。`docs/design/USECASES.md` の UC-011 の受け入れ基準のカードの `m` を、会話の画面の「マージ」ボタンの行に置き換える
     - `features/buffer-ui.md` の既定の割り当ての表に `board.mark` を足し、`board.left` / `board.right` / `board.first` / `board.last` と `open` の行にマーク中の動きを添える。`docs/design/UI_SKETCH.html` に `pc-home--multi-marks` を足し、画面の一覧を合わせる。`src/front/buffer/help-lines.ts` の動作の並びに `board.left` / `board.right` / `board.first` / `board.last` / `board.mark` をこの順で足す
-    - `src/front/pages/inbox.test.tsx` のマージ承認のカードの `m` のテスト 2 本と、`mount` の `rows` の `mergeConversation` を消し、マークと移動のテストに変える。`e2e/merge-approval.spec.ts` を会話の画面の「マージする」ボタンでマージする流れに変え、`e2e/inbox.spec.ts` に複数のカードをまとめて移す流れを足す。E2E の前提データには、指示待ちか移動先にできるカラムの 2 枚のカードを置く
+    - `src/front/pages/inbox.test.tsx` のマージ承認のカードの `m` のテスト 2 本と、`mount` の `rows` の `mergeConversation` を消し、マークと移動のテストに変える。`e2e/merge-approval.spec.ts` を会話の画面の「マージ」ボタンでマージする流れに変え、`e2e/inbox.spec.ts` に複数のカードをまとめて移す流れを足す。E2E の前提データには、指示待ちか移動先にできるカラムの 2 枚のカードを置く
     - `V`・`v`・`Ctrl+v` は何もしないままにする。`dd` と `yy` はマーク中もカーソルのカードに動く。ダブルクリックはマーク中も会話を開く
-    - マージ承認の会話を `m` でマークして別のカラムへ移すと、既存の手動のステータスの決まりで承認の記録を消す (`features/merge-approval.md`「エッジケースの決定」8)。PR がある会話を移すと、PR の段階の行を補足に残す
+    - マージ承認の会話を `m` でマークして別のカラムへ移すと、既存の手動のステータスの決まりで承認の記録と列の行を消す (`features/merge-approval.md`「エッジケースの決定」8)。PR がある会話を移すと、PR の段階の行を補足に残す
     - ステータス行にマークの状態を出すので、`features/status-line.md`「ステータス行の並び」「テスト方針」、`features/buffer-ui.md`「ステータス行」、`docs/design/DESIGN.md`「アプリシェル」、`docs/design/USECASES.md` の US-083 の受け入れ基準を合わせる
     - 手動のステータスをボードのまとめて移す操作でも設定できるので、`features/conversation-stage.md`「開発者がステータスを変える」、`docs/design/USECASES.md` の用語集・BR-144・BR-162 を合わせる
     - カラムの並び替えのあとも移動先の選択が表示順に従うことを、`features/ordering.md`「カラムの並び替え」に添える
@@ -1152,7 +1160,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | （US-078）裏の作業が終わって AI が自分から続きを進めているあいだ、その会話は一覧の作業中に出る | 単体 |
 | （US-078）開発者が始めた会話で、反応しない裏の作業だけが残って AI が番を終えると、その会話は要対応のカラムに指示待ちとして出る | 単体 |
 | （US-078）AI が作業中のとき、一覧のそのカードに、今の工程、作業時間、最後にしたことが表示される。実装のカラムのカードで進行中のタスクがあるときは、工程と作業時間の代わりにそのタスクの題名が表示される | 単体 |
-| （US-002）マージ承認のカードの状況の欄に、工程「マージ承認」と作業時間が表示される | 単体 |
+| （US-002）マージ承認を待っているカードの状況の欄に、工程「マージ承認」と作業時間が表示される | 単体 |
 | （US-078）実装のカラムの会話にタスクの木があるとき、一覧のそのカードに、進捗の割合と進捗の棒が表示される | 単体 |
 | （US-078）実装のカラムのカードのタスクの木に進行中のタスクがあるとき、AI が作業中でも裏の作業を待っていても、一覧のそのカードに、そのタスクの題名、進捗の割合、木を足してからの経過時間が表示される | 単体 |
 | （US-078）実装のカラムのカードの AI が裏の作業を待つとき、補足に待っている作業の内訳が表示される。進行中のタスクが無いか木が無ければ、状況の欄には今の工程と作業時間が表示される | 単体 |

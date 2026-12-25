@@ -94,6 +94,7 @@ const stagePr = (merged) =>
     reviewRequests: [],
     mergedAt: merged ? "2099-01-01T00:00:00Z" : null,
     headRefOid: "abcdef0123456789abcdef0123456789abcdef01",
+    mergeable: "MERGEABLE",
     statusCheckRollup: [
       {
         __typename: "CheckRun",
@@ -106,17 +107,50 @@ const stagePr = (merged) =>
     ],
   });
 const stageView = `^pr view ${stageUrl} --json `;
+const prMergeUrl = "https://github.com/example/shop-api/pull/43";
+const prMergeView = JSON.stringify({
+  url: prMergeUrl,
+  number: 43,
+  state: "OPEN",
+  isDraft: false,
+  reviewDecision: "",
+  reviewRequests: [],
+  mergedAt: null,
+  headRefOid: "abcdef0123456789abcdef0123456789abcdef02",
+  mergeable: "MERGEABLE",
+  statusCheckRollup: [
+    {
+      __typename: "CheckRun",
+      workflowName: "CI",
+      name: "test",
+      status: "COMPLETED",
+      conclusion: "SUCCESS",
+      startedAt: "2026-12-01T09:00:00Z",
+    },
+  ],
+});
 writeFileSync(
   join(root, "gh.json"),
   JSON.stringify({
     responses: [
       response(stageView, stagePr(true), stageMergedMarker),
       response(stageView, stagePr(false)),
+      { match: `^pr view ${prMergeUrl} --json `, stdout: prMergeView, stderr: "", exit_code: 0 },
+      { match: `^pr merge ${prMergeUrl} --squash$`, stdout: "", stderr: "", exit_code: 0 },
+      { match: "^pr list --head ", stdout: "[]", stderr: "", exit_code: 0 },
       { match: "^issue close ", stdout: "", stderr: "", exit_code: 0 },
     ],
     fallback: { stdout: "", stderr: "No GitHub fixture matched", exit_code: 1 },
   }),
 );
+agent.rules.push({
+  match: "「PRマージ」が選ばれました",
+  steps: [
+    { tool: "mcp__mantra__report_pull_request", input: { url: prMergeUrl } },
+    { text: "PR を作りました。" },
+    { end: "success" },
+  ],
+});
 agent.rules.push(
   {
     match: "^実装して PR を作って$",

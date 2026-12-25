@@ -100,7 +100,7 @@
 
 - 閉じた会話とは、`conversations.closed_at` が入った会話である。左のツリーには出さず、一覧のボードには工程の分類によらず完了のカラムに出す (BR-030。一覧とツリーの作りは `features/inbox.md`「ボードのカラム」、工程の分類は `features/conversation-stage.md`「会話の工程の決め方」)
 - 設計の完了は締めくくりではない。設計と実装の会話は独立して閉じられる。AI が作った会話も元の会話から独立して閉じられる。閉じた相手をリンクで開いても、指示を送るまで閉じたままにする。削除時の対応は `features/design-implementation.md`「会話の対応とリンク」と `features/conversation-creation.md`「元の会話のリンク」に従う
-- 閉じるで変わるのは `closed_at` だけである。開き直すでは、`closed_at` と、閉じる前に AI が知らせた会話の工程が変わる (「開き直す (再開)」)。どちらも `run_state` は変えない。`closed_at` は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
+- 閉じるで変わるのは `closed_at` と、マージ待ちの列の行と PR の自動マージの記録の削除である。会話の列の行があれば消し、同じプロジェクトで列に並んでいる会話の `merge` の知らせを出す。PR の自動マージの記録があれば消す (`features/merge-approval.md`)。開き直すでは、`closed_at` と、閉じる前に AI が知らせた会話の工程が変わる (「開き直す (再開)」)。どちらも `run_state` は変えない。`closed_at` は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - スレッドを終える・開き直すも同じ `closed_at` で表す。スレッドを終える操作は `features/stock-thread.md` が持つ
 - 画面は UI_SKETCH.html の `pc-conv--close` (閉じる前の確認)、`pc-home--close` (一覧のカードの `dd` から出した閉じる前の確認)、`pc-search` (会話の検索) を手本にする
 - 会話の検索の結果は、行を選んで開くか操作するだけなので、部品のウィンドウで作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。行番号は出さず、カーソルは行の単位で動く
@@ -206,7 +206,7 @@
 ### 開き直す (再開)
 
 - 閉じた会話かスレッドに開発者が何かを送ると、ランナーがそれを受け付けたあとに `closed_at` を空にする
-- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了、手動で設定したステータスを含む保存した工程を空にし、手動で設定した印も外す。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行も消す (ただし `merged_at` がある行は残す。`features/merge-approval.md`)条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
+- 開発者が始めた会話を開き直すときは、同じトランザクションで会話の工程を応答に戻す。完了や設計完了、手動で設定したステータスを含む保存した工程を空にし、手動で設定した印も外す。結びついた PR は外さない。工程を空にしたときは、同じトランザクションで工程の移り変わりの記録も足す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行と `conversation_merge_queue` の行も消す (ただし `merged_at` がある承認の行は残す。`features/merge-approval.md`)。`conversation_pr_merges` の行も消す。条件と、工程を空にしたときの配信は `features/conversation-stage.md`「AI が知らせる工程」「工程の移り変わりの記録」に従う (BR-120)
 - 開き直す経路は 2 つある。指示の送信などは下の `reopen.ts` を通る。ストックの送信は、ランナーが受け付けたあとに `src/server/modules/stock/adapter/settle-send.ts` で開き直す (`features/stock-thread.md`)。どちらも同じ条件で工程を空にし、空にしたら `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
 - 送るとは、指示の送信、ストックの指示の送信、回答をまとめて送る、届く前の指示を送る、再開の操作である
 - ランナーが受け付けなかったとき (503、409 など) は、`closed_at` を書き換えず、閉じたままにする
@@ -438,9 +438,9 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | `git rev-list` の出力の読み取り | ドメイン | `src/server/modules/conversation/domain/closing-summary.ts` | 足す |
 | `git status` の出力から変更のあるパスを読む (完了の知らせの受け付けと共有する。`features/conversation-stage.md`「完了の知らせの受け付け」) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 作る |
 | 閉じる前に確かめる残り → conversations、stock_items | ユースケース | `src/server/modules/conversation/usecase/get-closing-summary.ts` | 足す |
-| 閉じる → conversations (`closed_at`)、notifications | ユースケース | `src/server/modules/conversation/usecase/close.ts` | 足す |
-| 開き直す。閉じる前に知らせた会話の工程を空にし、手動で設定した印も外して工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
-| ストックの送信で開き直すときも、同じ条件で会話の工程と手動で設定した印を空にし、空にしたかを返す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行も消す (`merged_at` がある行は残す) → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
+| 閉じる → conversations (`closed_at`)、conversation_merge_queue (列の行の削除)、conversation_pr_merges (行の削除)、notifications。列の行を消したら同じプロジェクトで列に並んでいる会話に `merge` の知らせを出す | ユースケース | `src/server/modules/conversation/usecase/close.ts` | 足す |
+| 開き直す。閉じる前に知らせた会話の工程を空にし、手動で設定した印も外して工程の移り変わりを記録し、工程を空にしたら `conversation:<id>` の `changed` (`stage`) を出す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行と `conversation_merge_queue` の行も消す (`merged_at` がある行は残す)。`conversation_pr_merges` の行も消す → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals、conversation_merge_queue、conversation_pr_merges | ユースケース・Repository | `src/server/modules/conversation/usecase/reopen.ts`, `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| ストックの送信で開き直すときも、同じ条件で会話の工程と手動で設定した印を空にし、空にしたかを返す。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は `conversation_merge_approvals` の行と `conversation_merge_queue` の行も消す (`merged_at` がある行は残す)。`conversation_pr_merges` の行も消す → conversations (`closed_at`、`stage`、`stage_changed_at`、`stage_manual`)、conversation_stage_events、conversation_merge_approvals、conversation_merge_queue、conversation_pr_merges | アダプター | `src/server/modules/stock/adapter/settle-send.ts` | 足す |
 | ストックの送信で開き直して工程を空にしたら、`conversation:<id>` の `changed` を `parts` に `stage` を入れて出す | ユースケース | `src/server/modules/stock/usecase/send-stock.ts` | 足す |
 | 削除 → conversations (子の行は ON DELETE CASCADE で消える)、notifications、stock_items (`thread_conversation_id`)。コミットのあとに参照の無くなった `image_blobs` の行を消す | ユースケース | `src/server/modules/conversation/usecase/delete.ts` | 足す |
 | 削除で残った `conversation_images` の参照と、参照の無くなった `image_blobs` の行を消す口と、その実物の配線 | ドメイン、インフラ | `src/server/modules/conversation/domain/lifecycle.ts`、`src/server/modules/conversation/adapter/lifecycle-dependencies.ts`、`src/shared/images/store.ts` | 足す |

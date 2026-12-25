@@ -353,6 +353,10 @@ export function getLifecycleDependencies(): LifecycleDependencies {
       ids.forEach((id) =>
         getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
       ),
+    mergeChanged: (ids) =>
+      ids.forEach((id) =>
+        getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["merge"] }),
+      ),
   });
   return lifecycleDependencies;
 }

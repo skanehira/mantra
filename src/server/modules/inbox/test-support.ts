@@ -168,6 +168,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     progress: null,
     tree: null,
     merge: null,
+    prMerge: null,
     ...values,
   };
 }

@@ -139,6 +139,8 @@ export function cardStatus(
   if (column === "merge") {
     if (card.merge?.state === "merging")
       status = `マージ中 ${mergeElapsed(card.merge.startedAt, now)}`;
+    else if (card.merge?.state === "queued") status = `マージ待ち (${card.merge.position}番目)`;
+    else if (card.prMerge?.state === "creating") status = "PR を作っています…";
     else {
       const label = card.stageLabel ?? "マージ承認";
       status =
@@ -241,7 +243,11 @@ function CardContent({
   const bar = column === "implement" ? card.progress : null;
   const mergeFailed = column === "merge" && card.merge?.state === "failed";
   const signLabel =
-    column === "merge" && card.merge?.state === "merging" ? "マージ中" : signWords[card.sign];
+    column === "merge" && card.merge?.state === "merging"
+      ? "マージ中"
+      : column === "merge" && card.merge?.state === "queued"
+        ? "マージ待ち"
+        : signWords[card.sign];
   const pendingElapsed =
     column === "pending" && card.sign !== "working" && card.stageChangedAt !== null
       ? formatElapsed(card.stageChangedAt, clock(env.now))

@@ -703,7 +703,7 @@ test("（US-081）スマホの会話のスレッドの帯を押すとスレッ�
   }
 });
 
-test("（US-093）スマホのマージ承認の会話の画面で「マージする」ボタンを押すと、確認なしで会話がマージされる", async ({
+test("（US-093）スマホのマージ承認の会話の画面で「マージ」ボタンを押すと、確認なしで会話がマージされる", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME!;
@@ -719,14 +719,18 @@ test("（US-093）スマホのマージ承認の会話の画面で「マージ�
   });
   try {
     await page.goto(`/conversations/${conversationId}`);
-    const button = page.getByRole("button", { name: "マージする" });
+    const button = page.getByRole("button", { name: "マージ", exact: true });
     await expect(button).toBeVisible();
-    await capture(page, "マージ承認の会話の画面にマージするボタンが出た状態");
+    await expect(page.getByRole("button", { name: "PRマージ", exact: true })).toBeVisible();
+    await capture(page, "マージ承認の会話の画面にマージと PRマージのボタンが出た状態");
 
     await button.click();
-    await expect(page).toHaveURL("/");
-    await expect(page.getByRole("alert")).toBeVisible();
-    await capture(page, "マージが済み、一覧へ戻って完了を知らせた状態");
+    await expect(button).toHaveCount(0);
+    await capture(page, "マージを押したあと、マージのボタンが消えた状態");
+    await page.goto("/");
+    const done = page.getByRole("region", { name: "完了" });
+    await expect(done.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+    await capture(page, "マージが済み、一覧の完了のセクションにカードが出た状態");
   } finally {
     cleanupMergeApprovalConversation(home, projectId, conversationId);
   }

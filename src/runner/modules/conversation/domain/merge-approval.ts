@@ -4,9 +4,7 @@ import type {
   ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
 import type { MergePhase } from "../../../../shared/conversation/merge-status";
-
-export const mergeInterruptedMessage =
-  "マージの途中でランナーが止まりました。もう一度マージしてください。";
+export { mergeInterruptedMessage } from "../../../../shared/conversation/merge-status";
 
 export type MergeApprovalRow = {
   conversationId: string;
@@ -21,6 +19,14 @@ export type MergeApprovalRow = {
   mergePhase: MergePhase | null;
   mergeIssue: number | null;
   mergeError: string | null;
+  mergeFailedIssues: number[];
+};
+
+export type MergeQueueRow = {
+  conversationId: string;
+  queuedAt: number | null;
+  resolvingSince: number | null;
+  autoMerges: number;
 };
 
 export type MergeApprovalConversation = {
@@ -34,6 +40,7 @@ export type MergeApprovalConversation = {
   cwd: string;
   worktreeId: string | null;
   runState: string;
+  backgroundAlive: boolean;
   closedAt: number | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
@@ -80,6 +87,26 @@ export type MergeApprovalStore = {
   sourceConversationFor(targetId: string): string | null;
   hasPendingQuestion(conversationId: string): boolean;
   decidedStage(conversationId: string): string;
+  queueRow(conversationId: string): MergeQueueRow | null;
+  queuedHead(projectId: string): string | null;
+  queuedInProject(projectId: string): string[];
+  enqueue(input: {
+    conversationId: string;
+    at: number;
+    autoMerges?: number;
+    deletePrMerge?: boolean;
+  }): void;
+  deleteQueue(conversationId: string): boolean;
+  takeHead(input: { conversationId: string; at: number }): boolean;
+  finishMerged(input: { conversationId: string; failedIssues: number[] }): void;
+  projectsWithQueuedRows(): string[];
+  deleteIdleQueueRows(): void;
+  projectOf(conversationId: string): string | null;
+  hasPrMergeRow(conversationId: string): boolean;
+  prMergeRow(conversationId: string): {
+    state: "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human";
+  } | null;
+  openPullRequestCount(conversationId: string): number;
 };
 
 export type DefaultBranchWorktree = {

@@ -28,8 +28,13 @@ import type {
   ConversationStageEventStage,
   StageTrigger,
 } from "../activity/stage";
-import type { PullRequestChecks, PullRequestState } from "../pull-request/pr-stage";
+import type {
+  PullRequestChecks,
+  PullRequestMergeable,
+  PullRequestState,
+} from "../pull-request/pr-stage";
 import type { MergePhase } from "../conversation/merge-status";
+import type { PrMergeState, PrMergeWaitingKind } from "../conversation/pr-merge-status";
 import {
   blob,
   check,
@@ -159,6 +164,7 @@ export const conversationPullRequests = sqliteTable(
     isDraft: integer("is_draft", { mode: "boolean" }).notNull().default(false),
     reviewDecision: text("review_decision").notNull().default(""),
     reviewRequested: integer("review_requested", { mode: "boolean" }).notNull().default(false),
+    mergeable: text("mergeable").$type<PullRequestMergeable>(),
     checks: text("checks").$type<PullRequestChecks>(),
     mergedAt: integer("merged_at"),
     headCommit: text("head_commit"),
@@ -201,6 +207,31 @@ export const conversationMergeApprovals = sqliteTable("conversation_merge_approv
   mergePhase: text("merge_phase").$type<MergePhase>(),
   mergeIssue: integer("merge_issue"),
   mergeError: text("merge_error"),
+  mergeFailedIssues: text("merge_failed_issues", { mode: "json" }).$type<number[]>(),
+});
+
+export const conversationMergeQueue = sqliteTable("conversation_merge_queue", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  queuedAt: integer("queued_at"),
+  resolvingSince: integer("resolving_since"),
+  autoMerges: integer("auto_merges").notNull().default(0),
+});
+
+export const conversationPrMerges = sqliteTable("conversation_pr_merges", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  url: text("url"),
+  number: integer("number"),
+  state: text("state").$type<PrMergeState>().notNull(),
+  waitingKind: text("waiting_kind").$type<PrMergeWaitingKind>(),
+  reason: text("reason"),
+  autoFixes: integer("auto_fixes").notNull().default(0),
+  fixHeadCommit: text("fix_head_commit"),
+  ciSince: integer("ci_since"),
+  createdAt: integer("created_at").notNull(),
 });
 
 export const designCompletions = sqliteTable(

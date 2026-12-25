@@ -11,6 +11,7 @@ import {
   type ImprovementsApi,
 } from "../../lib/improvements-api";
 import { inboxFixture } from "../../lib/inbox.test-support";
+import { fullMotion } from "../../components/working-line";
 import { createMemoryNavigation } from "../phone.test-support";
 import { createSectionStore } from "../section-store";
 import { ImprovementScreen, ImprovementsListScreen, ImprovementsRow } from "./ImprovementScreens";
@@ -215,6 +216,8 @@ it("（US-028）一覧の改善案の帯は、セクションの上に出る", a
         header={<ImprovementsRow store={store} navigation={navigation} />}
         sectionStore={createSectionStore({ getItem: () => null, setItem: () => {} })}
         expandClosed={() => fixture.store.expandClosed()}
+        motion={fullMotion}
+        schedule={() => () => {}}
       />,
     );
   });

@@ -60,8 +60,11 @@ beforeEach(() => {
     uncommittedChanges: async () => ok([]),
     headCommit: async () => ok("0".repeat(40)),
     countedPullRequests: () => 0,
+    resolvingSince: () => null,
     report: (id, stage) => pullRequests.reportConversationStage({ conversationId: id, stage }),
     changed: () => {},
+    queueChanged: () => {},
+    wakeQueue: () => {},
     log: () => {},
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;

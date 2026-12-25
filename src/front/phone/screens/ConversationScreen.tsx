@@ -19,11 +19,17 @@ import {
 import {
   mergeElapsed,
   mergePhaseText,
+  mergeWaitingText,
   type MergeStatus,
 } from "../../../shared/conversation/merge-status";
+import {
+  prMergeSpinning,
+  prMergeStateText,
+  type PrMergeStatus,
+} from "../../../shared/conversation/pr-merge-status";
 import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
-import { mergedMessage } from "../../lib/conversation/merge-approval";
+import { failedIssuesMessage, mergedMessage } from "../../lib/conversation/merge-approval";
 import { MergeApprovalButton } from "../../components/conversation/merge-approval-button";
 import type { CompletionAnswer } from "../../buffer/completion-window";
 import { loadingSkills } from "../../lib/conversation/completion";
@@ -122,7 +128,7 @@ export type PhoneConversationServices = {
   store(this: void, id: string): ConversationStore;
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
-  api: Pick<ConversationApi, "upload" | "merge" | "projectSettings">;
+  api: Pick<ConversationApi, "upload" | "merge" | "prMerge" | "projectSettings">;
   recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
   watchTimeline?: LifecycleFeed;
@@ -1920,6 +1926,90 @@ function MergeFailedPanel({
   );
 }
 
+function MergeQueuePanel({ position }: { position: number }) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="status" className="text-[15px] text-muted">
+        {mergeWaitingText(position)}
+      </p>
+    </div>
+  );
+}
+
+function MergedPanel({ text, failed }: { text: string; failed: string | null }) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p className="text-[15px] text-muted">{text}</p>
+      {failed !== null ? <p className="mt-1 text-[15px] text-wait">{failed}</p> : null}
+    </div>
+  );
+}
+
+function PrMergeStatusPanel({
+  prMerge,
+  motion,
+  schedule,
+}: {
+  prMerge: PrMergeStatus;
+  motion: MotionPreference;
+  schedule: Schedule;
+}) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const spinning = prMergeSpinning(prMerge);
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="status" className={spinning ? "text-[15px] text-doing" : "text-[15px] text-muted"}>
+        {spinning ? (
+          <>
+            <span aria-hidden="true" className="inline-block w-[1em] text-center">
+              <WorkingMark still={reduced} schedule={schedule} />
+            </span>{" "}
+          </>
+        ) : null}
+        {prMergeStateText(prMerge)}
+      </p>
+    </div>
+  );
+}
+
+function PrMergeWaitingPanel({
+  reason,
+  hasOpenPr,
+  disabled,
+  onContinue,
+  onMerge,
+  onPrMerge,
+}: {
+  reason: string;
+  hasOpenPr: boolean;
+  disabled: boolean;
+  onContinue: () => void;
+  onMerge: () => void;
+  onPrMerge: () => void;
+}) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="alert" className="text-[15px] text-wait">
+        {reason}
+      </p>
+      {hasOpenPr ? (
+        <button
+          type="button"
+          disabled={disabled}
+          className="mt-2 min-h-[44px] w-full rounded-lg border border-line bg-raised text-[15px] font-bold disabled:opacity-50"
+          onClick={onContinue}
+        >
+          もう一度 PR のマージを続ける
+        </button>
+      ) : (
+        <div className="mt-2">
+          <MergeApprovalButton disabled={disabled} onMerge={onMerge} onPrMerge={onPrMerge} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Timeline({
   conversation,
   opening,
@@ -2259,6 +2349,11 @@ function ConversationView({
     services.windows.snapshot,
   );
   const data = store.state.data!;
+  const { data: project } = useSWR(
+    data.merge?.state === "merged" ? ["phone-project-settings", data.conversation.projectId] : null,
+    () => services.api.projectSettings(data.conversation.projectId),
+  );
+  const defaultBranch = project?.defaultBranch ?? "";
   const heading = title(data);
   const working = store.working();
   const decisionPending =
@@ -2319,20 +2414,35 @@ function ConversationView({
       if (merging) return;
       setMerging(true);
       try {
-        const project = await services.api.projectSettings(data.conversation.projectId);
-        const result = await services.api.merge(store.id);
-        if (result.result === "merged") {
-          services.flash(mergedMessage(heading, project.defaultBranch, result.failedIssues));
-          navigation.home();
-          return;
-        }
-        notify(result.message);
+        await services.api.merge(store.id);
         await store.refresh().catch(() => undefined);
       } catch (error) {
         const message = reason(error);
         await store.refresh().catch(() => undefined);
         const state = store.state.data?.merge;
-        if (state?.state === "merging" || state?.state === "failed") return;
+        if (
+          state?.state === "queued" ||
+          state?.state === "merging" ||
+          state?.state === "failed" ||
+          state?.state === "merged"
+        )
+          return;
+        notify(message);
+      } finally {
+        setMerging(false);
+      }
+    });
+  const requestPrMerge = () =>
+    act(async () => {
+      if (merging) return;
+      setMerging(true);
+      try {
+        await services.api.prMerge(store.id);
+        await store.refresh().catch(() => undefined);
+      } catch (error) {
+        const message = reason(error);
+        await store.refresh().catch(() => undefined);
+        if (store.state.data?.prMerge) return;
         notify(message);
       } finally {
         setMerging(false);
@@ -2488,17 +2598,44 @@ function ConversationView({
                       now={() => services.env.now()}
                       schedule={(callback, ms) => services.env.schedule(callback, ms)}
                     />
+                  ) : data.merge?.state === "queued" ? (
+                    <MergeQueuePanel position={data.merge.position} />
                   ) : data.merge?.state === "failed" ? (
                     <MergeFailedPanel
                       error={data.merge.error}
                       disabled={busy || merging}
                       onRetry={() => void merge()}
                     />
+                  ) : data.merge?.state === "merged" ? (
+                    <MergedPanel
+                      text={defaultBranch === "" ? "" : mergedMessage(heading, defaultBranch)}
+                      failed={
+                        data.merge.failedIssues.length
+                          ? failedIssuesMessage(data.merge.failedIssues)
+                          : null
+                      }
+                    />
+                  ) : data.prMerge?.state === "waiting_human" ? (
+                    <PrMergeWaitingPanel
+                      reason={data.prMerge.reason ?? ""}
+                      hasOpenPr={data.currentStage === "pr" && data.prMerge.number !== null}
+                      disabled={busy || merging}
+                      onContinue={() => void requestPrMerge()}
+                      onMerge={() => void merge()}
+                      onPrMerge={() => void requestPrMerge()}
+                    />
+                  ) : data.prMerge != null ? (
+                    <PrMergeStatusPanel
+                      prMerge={data.prMerge}
+                      motion={services.motion}
+                      schedule={(callback, ms) => services.env.schedule(callback, ms)}
+                    />
                   ) : data.currentStage === "merge_approval" ? (
                     <div className="px-4 pb-3">
                       <MergeApprovalButton
                         disabled={busy || merging}
-                        onPress={() => void merge()}
+                        onMerge={() => void merge()}
+                        onPrMerge={() => void requestPrMerge()}
                       />
                     </div>
                   ) : null

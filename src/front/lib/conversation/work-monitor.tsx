@@ -22,6 +22,11 @@ import {
   mergePhaseText,
   type MergeStatus,
 } from "../../../shared/conversation/merge-status";
+import {
+  prMergeSpinning,
+  prMergeStateText,
+  type PrMergeStatus,
+} from "../../../shared/conversation/pr-merge-status";
 import { WaitingLine } from "../../components/waiting-line";
 import { firstKeys } from "../../buffer/hints";
 import { turnProgress } from "../../../shared/activity/last-action";
@@ -462,6 +467,24 @@ function MergeProgress({
   );
 }
 
+function PrMergeProgress({ prMerge, monitor }: { prMerge: PrMergeStatus; monitor: WorkingSource }) {
+  const { motion } = monitor;
+  const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const spinning = prMergeSpinning(prMerge);
+  return (
+    <span role="status" className={spinning ? "text-doing" : "text-muted"}>
+      {spinning ? (
+        <>
+          <span aria-hidden="true" className="inline-block w-[1em] text-center">
+            <WorkingMark still={reducedMotion} schedule={monitor.schedule} />
+          </span>{" "}
+        </>
+      ) : null}
+      {prMergeStateText(prMerge)}
+    </span>
+  );
+}
+
 export function WorkingActivity({
   monitor,
   session,
@@ -476,6 +499,9 @@ export function WorkingActivity({
   const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
   const merge = data?.conversation.closedAt === null ? data?.merge : null;
   if (merge?.state === "merging") return <MergeProgress merge={merge} monitor={monitor} />;
+  const prMerge = data?.conversation.closedAt === null ? (data?.prMerge ?? null) : null;
+  if (prMerge && prMerge.state !== "waiting_human")
+    return <PrMergeProgress prMerge={prMerge} monitor={monitor} />;
   if (data?.conversation.runState !== "working") return null;
   const turn = turnProgress(session.eventRecords());
   const activity = progress?.activity;

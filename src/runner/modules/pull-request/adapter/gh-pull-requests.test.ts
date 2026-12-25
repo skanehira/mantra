@@ -22,7 +22,7 @@ describe("PR を読む", () => {
       responses: [
         {
           match:
-            "^pr view https://github.com/o/r/pull/12 --json url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,statusCheckRollup$",
+            "^pr view https://github.com/o/r/pull/12 --json url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,mergeable,statusCheckRollup$",
           stdout: viewJson({
             state: "MERGED",
             reviewDecision: "APPROVED",
@@ -52,6 +52,7 @@ describe("PR を読む", () => {
       isDraft: false,
       reviewDecision: "APPROVED",
       reviewRequested: true,
+      mergeable: null,
       checks: "passed",
       mergedAt: Date.parse("2026-12-01T10:00:00Z"),
       headCommit: "abcdef0123456789abcdef0123456789abcdef01",
@@ -63,7 +64,7 @@ describe("PR を読む", () => {
           "view",
           "https://github.com/o/r/pull/12",
           "--json",
-          "url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,statusCheckRollup",
+          "url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,mergeable,statusCheckRollup",
         ],
         cwd: "/repo",
       },

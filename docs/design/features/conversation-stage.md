@@ -42,7 +42,7 @@
 - 完了にするのは、AI か開発者が完了にしたときと、開発者がマージを承認したときである
 - 未コミットの変更が残っているあいだは、完了とマージ承認の知らせを受け付けない
 - 完了かペンディングの会話に開発者の入力が届くと、工程を応答に戻す。マージ承認の会話に開発者の入力が届くと、工程を実装に戻す
-- アプリは工程で AI を始めたり止めたりしない。マージの操作とコンフリクトのときだけ AI を動かす
+- アプリは工程で AI を始めたり止めたりしない。マージの操作 (列の処理)、コンフリクトのとき、PR を出して CI がパスしたらマージする操作のときだけ AI を動かす
 - 工程が変わるたびに時刻を付けて記録する
 
 ## 部品と設計手法
@@ -167,11 +167,12 @@
 - `done` のあとに同じ会話で別の作業を頼まれると、アプリが工程を応答に戻す (下の「完了かペンディングかマージ承認の会話への開発者の入力」)。AI は、その作業の工程 (`design` や `implement` など) を知らせる。AI が完了を呼び忘れたときは、開発者が会話で指示して `done` を知らせさせる
 - `report_conversation_stage` と `report_pull_request` は、どちらも開発者に許可を確かめずに実行する (`features/conversation.md`「AI に渡すツール」)
 - `report_conversation_stage` と `report_pull_request` は、開発者が始めた会話 (`chat`) にだけ渡す。ツールの登録で会話の種類を `chat` に限る (`features/conversation.md`「会話の種類ごとに渡すツール」)
-- ツールの入力は `stage` (上の表の空以外の値) と、任意の `issues` (正の整数の配列。重複不可) である。`issues` は `merge_approval` のときだけ指定できる
+- ツールの入力は `stage` (上の表の空以外の値) と、任意の `issues` (正の整数の配列。重複不可) と、任意の `auto_merge` (真偽値) である。`issues` と `auto_merge` は `merge_approval` のときだけ指定できる
 - 表に無い `stage` は、ツールの失敗「工程は reply・design・design_review・implement・impl_review・merge_approval・done のどれかを指定してください」を返し、何も書かない
-- `merge_approval` 以外で `issues` を指定したときの失敗は、`features/merge-approval.md`「マージ承認を知らせる」に従う
+- `merge_approval` 以外で `issues` や `auto_merge` を指定したときの失敗は、`features/merge-approval.md`「マージ承認を知らせる」に従う
 - `done` を受けたら、ランナーは下の「完了の知らせの受け付け」の検査をしてから、「工程の書き込み」に進む。`merge_approval` を受けたら、同じ検査をしてから (`features/merge-approval.md`「マージ承認を知らせる」)、「工程の書き込み」とマージ承認の記録を進める。ほかの値は検査せずに「工程の書き込み」に進む
-- 工程が `merge_approval` から離れたら、`conversation_merge_approvals` の行を消す。契機は AI の知らせ・開発者の入力・マージの操作のコンフリクト・手動のステータス・開き直し (工程を空にしたとき、その工程がマージ承認だったとき) である。`merged_at` がある行は残す (`features/merge-approval.md`「マージ承認を知らせる」)
+- 工程が `merge_approval` から離れたら、`conversation_merge_approvals` の行と `conversation_merge_queue` の行を消す。契機は AI の知らせ・開発者の入力・手動のステータス・開き直し (工程を空にしたとき、その工程がマージ承認だったとき) である。ただし、列の処理でコンフリクトしたときは承認の行だけを消し、列の行は `resolving_since` を残して残す。この列の行は、工程が `implement` のあいだだけ残す。衝突を解いている最中に `:status` で手動のステータスに変えたときは、列の行を消す。AI が `merge_approval` 以外の工程を知らせたときは、`implement` なら列の行を残し、それ以外なら消す (`implement` を知らせても `resolving_since` は消さない)。列の行を消したときは、列に並んでいるほかの会話にも `merge` の知らせを出す。`merged_at` がある行は残す (`features/merge-approval.md`「マージ承認を知らせる」)
+- PR の自動マージの記録 (`conversation_pr_merges`) があるあいだは、AI が `merge_approval` 以外の工程を知らせても、`conversation_merge_approvals` の行を消さない。工程は知らせた値を保存するが、open の PR があるので求められる工程は PR のままである。承認の行は完了のときに使う (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」)
 
 #### 完了の知らせの受け付け
 
@@ -203,7 +204,7 @@
 - 画面のサーバーは、この知らせを受けると `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す
 - 保存した工程は、別の工程の報告か設計の完了まで保つ。番が始まっても終わっても、AI が止まっても変えない (BR-120)。手動で設定したステータスも、AI の知らせか設計の完了、開発者の入力、開き直しまで保つ
 - 閉じても設計完了を含めて保存した工程は消さない。閉じた会話の工程の移り変わりを記録として残すためである。PR は閉じた後も読むので、閉じた後に merge された会話は、カードの段階の行が `merge 済み` に変わる
-- 開き直すとき、画面のサーバーは `closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前なら `stage`・`stage_changed_at`・`stage_manual` を空にする。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行も消す (`merged_at` がある行は残す)。開き直す経路のすべてで同じにする (`features/conversation-lifecycle.md`「開き直す (再開)」)。結びついた PR は外さない
+- 開き直すとき、画面のサーバーは `closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前なら `stage`・`stage_changed_at`・`stage_manual` を空にする。開き直しで工程を空にしたとき (その工程がマージ承認だったとき) は、`conversation_merge_approvals` の行と `conversation_merge_queue` の行も消す (`merged_at` がある行は残す)。`conversation_pr_merges` の行も消す。開き直す経路のすべてで同じにする (`features/conversation-lifecycle.md`「開き直す (再開)」)。結びついた PR は外さない
 - ランナーが送信を受け付けてから画面のサーバーが開き直すまでに AI が知らせた工程は、`closed_at` より後の時刻で書かれるので消さない
 - 工程を空にしたときは、画面のサーバーが `inbox` の `changed` と `conversation:<id>` の `changed` (`parts` に `stage`) を出す
 
@@ -213,14 +214,16 @@
 
 ### 完了かペンディングかマージ承認の会話への開発者の入力
 
-保存した工程が `done` か `pending` の会話に開発者の入力が届くと、ランナーは工程を応答 (`reply`) に戻し、手動で設定した印を外す。保存した工程が `merge_approval` の会話に開発者の入力が届くと、ランナーは工程を `implement` に戻し、手動で設定した印を外し、`conversation_merge_approvals` の行を消す (`features/merge-approval.md`)。
+保存した工程が `done` か `pending` の会話に開発者の入力が届くと、ランナーは工程を応答 (`reply`) に戻し、手動で設定した印を外す。保存した工程が `merge_approval` の会話に開発者の入力が届くと、ランナーは工程を `implement` に戻し、手動で設定した印を外し、`conversation_merge_approvals` の行と `conversation_merge_queue` の行を消す。衝突を解いている最中 (工程が `implement` で列の行に `resolving_since` がある) に開発者の入力が届いたときは、`conversation_merge_queue` の行を消し、自動でマージし直さない (`features/merge-approval.md`)。
 
-- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`・`command_stopped`) と、止まった AI の再開 (`resumed`) は数えない
+ただし、PR の自動マージの記録 (`conversation_pr_merges`) があり、開いている PR があるときは、工程を戻さず、承認の行も消さず、自動マージの記録を残して続きを進める。詳しくは `features/merge-approval.md`「PR を出して CI がパスしたらマージする」に従う。開いている PR が無いときは、これまでどおり工程を `implement` に戻し、承認の行と列の行を消す。
+
+- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) と、止まった AI の再開 (`resumed`) は数えない
 - 届く前の指示 (`queued`) は、予約した時点ではなく、会話の記録に書いた時点で数える。届ける前に取り消した指示は数えない
 - スレッドに送った入力は、閉じていない元の会話の工程を変えない。閉じた元の会話は、スレッドへの返信で開き直すので、開き直しで応答に戻る (`features/conversation-lifecycle.md`)
-- ランナーは入力を会話の記録に書いた後、`conversations.stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする。`stage_changed_at` を書いた時刻にし、`stage_manual` を外し、`merge_approval` のときは `conversation_merge_approvals` の行を消す。`stage` は開き直しと手動の変更で画面のサーバーも書く列なので、`done`・`pending`・`merge_approval` であることを条件にした更新にする (`features/runtime.md`「書くプロセスの分担」)。同じトランザクションで「工程の移り変わりの記録」を行い、知らせ `conversation_parts` (`stage`) を出す
+- ランナーは入力を会話の記録に書いた後、`conversations.stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする。`stage_changed_at` を書いた時刻にし、`stage_manual` を外し、`merge_approval` のときは `conversation_merge_approvals` の行を消す。`stage` は開き直しと手動の変更で画面のサーバーも書く列なので、`done`・`pending`・`merge_approval` であることを条件にした更新にする (`features/runtime.md`「書くプロセスの分担」)。`conversation_merge_queue` の行があれば、同じトランザクションで消す (工程が `merge_approval` のときは承認の行も消す)。同じトランザクションで「工程の移り変わりの記録」を行い、知らせ `conversation_parts` (`stage`) を出す。列の行を消したときは、同じプロジェクトで列に並んでいる会話の `merge` の知らせも出す。PR の自動マージの記録があり、開いている PR があるときは、この更新を行わず、`conversation_pr_merges` の `auto_fixes` を 0 に戻し、待ちの理由を空にし、`state` が `merging` でなければ `waiting_ci` にして `merge` の知らせを出す
 - 戻した後に AI が新しい作業を始めれば、その工程を知らせる。質問に答えただけで元のゴールが達成されたままなら、AI は番の終わりに `done` を知らせ直す (下の「AI への追加の指示」)。知らせ直さずに番を終えると、会話は要対応に指示待ちとして出る (`features/inbox.md`「一覧のセクション分け」)
-- 保存した工程が `done`・`pending`・`merge_approval` のどれでもなければ何もしない。手動で設定した `design`・`implement` なども対象にしない。設計完了 (`design_completed`) も対象にしない。設計完了は AI の知らせではなく、開発者が承認した設計の完了をアプリが受け付けて書く値だからである
+- 保存した工程が `done`・`pending`・`merge_approval` のどれでもなく、`conversation_merge_queue` の行も無ければ何もしない。手動で設定した `design`・`implement` なども対象にしない。設計完了 (`design_completed`) も対象にしない。設計完了は AI の知らせではなく、開発者が承認した設計の完了をアプリが受け付けて書く値だからである
 - open の PR がある会話では、手動で設定した印が付いていなければ会話の工程は PR のままである。保存した工程は応答になるので、その後に PR がすべて merge されると、AI が完了を知らせ直すまで merge 済みになる
 - 閉じた会話に送った入力も同じに扱う。開き直しは `closed_at` より後に書いた工程を消さないので、どちらの順で書いても工程は応答になる。設計完了の会話も、閉じてから送れば開き直しで応答に戻る。閉じていない設計完了の会話は、入力では戻らない
 - 開発者が入力を取り消しても、工程は完了かペンディングに戻さない
@@ -255,7 +258,7 @@
 | --- | --- |
 | AI が PR を知らせた | 知らせた PR |
 | 会話の番が終わった | その会話のブランチの PR (下の「ブランチの PR を探す」) と、その会話の open の PR |
-| 60 秒ごと | 状態が open の PR と、まだ一度も読めていない PR (`state` が空) のすべて。会話が閉じていても読む |
+| 60 秒ごと | 状態が open の PR と、まだ一度も読めていない PR (`state` が空) のすべて、および `conversation_pr_merges` の行がある会話。会話が閉じていても読む |
 | ランナーが起動した | 60 秒ごとと同じ |
 
 - 同じ PR の取得が動いているあいだに次の契機が来たら、重ねて動かさず、その取得の結果を使う
@@ -265,14 +268,15 @@
 PR を読む:
 
 ```bash
-gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,statusCheckRollup
+gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,mergedAt,headRefOid,mergeable,statusCheckRollup
 ```
 
 - 作業ディレクトリはプロジェクトのディレクトリとする
-- 読めたら、`state` (`OPEN` / `MERGED` / `CLOSED` を小文字で)・`is_draft`・`review_decision` (空なら空)・`review_requested` (`reviewRequests` が 1 件以上なら真。Code Owner の自動の依頼 (`asCodeOwner` が真) も含む)・`checks` (下の表)・`merged_at`・`head_commit` (`headRefOid`)・`number`・`fetched_at` を書き、`fetch_error` を空にする
+- 読めたら、`state` (`OPEN` / `MERGED` / `CLOSED` を小文字で)・`is_draft`・`review_decision` (空なら空)・`review_requested` (`reviewRequests` が 1 件以上なら真。Code Owner の自動の依頼 (`asCodeOwner` が真) も含む)・`mergeable` (`MERGEABLE` / `CONFLICTING` / `UNKNOWN` を小文字で)・`checks` (下の表)・`merged_at`・`head_commit` (`headRefOid`)・`number`・`fetched_at` を書き、`fetch_error` を空にする
 - 読めなければ、前に読めた値を残し、`fetch_error` に `gh` の標準エラーの 1 行目を書く。次の契機で読み直す
 - GitHub が PR が無いと返したら (標準エラーが `Could not resolve to a PullRequest` を含む)、`state` を `not_found` にして数えなくし、以後は読まない。誤った URL を知らせた会話が、PR の工程に残り続けないためである。`not_found` は、merge されずに閉じた `closed` とは分ける。閉じた PR を AI が知らせ直したときは読み直すが、存在しない PR は読み直さないためである
 - PR の行を足したとき、または PR の値か `fetch_error` を書いたあとに求め直した会話の工程か、いちばん遠い PR の段階 (下の「PR の段階」) が変わったときは、知らせ `conversation_parts` (`pull_requests`) を出す。画面のサーバーは `inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。開いている会話の作業中の表示の工程も読み直させるためである
+- PR の確認のたび (60 秒ごとと番の終わり) と、開始・再開・開発者の入力のあと、AI が止まった・失敗した合図のあとに、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」の処理を動かす
 
 `checks` の決め方: `statusCheckRollup` の行を、検査の名前 (`CheckRun` は `workflowName` と `name` の組、`StatusContext` は `context`) ごとに 1 行へ絞ってから見る。残すのは `startedAt` がいちばん新しい行で、`startedAt` の無い行と、`startedAt` がゼロ時刻 (`0001-01-01T00:00:00Z`) の行はまだ始まっていない行として扱い、あればそれを残す。失敗した検査をやり直したとき、前の失敗の行で CI 失敗と出さないためである。
 
@@ -309,7 +313,8 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 | `state` が `closed` か `not_found` | 数えない | — | — |
 | `state` が `merged` | merge 済み | `merge 済み` | 9 |
 | `is_draft` が真 | draft | `draft` | 1 |
-| `checks` が `failed` | CI の失敗 | `CI の失敗` | 2 |
+| `mergeable` が `conflicting` | コンフリクト | `コンフリクト` | 2 |
+| `checks` が `failed` | CI の失敗 | `CI の失敗` | 3 |
 | `checks` が `running` | CI の実行中 | `CI の実行中` | 4 |
 | `review_decision` が `CHANGES_REQUESTED` | 変更を求められた | `変更の依頼あり` | 5 |
 | `review_requested` が真 | レビュー依頼中 | `レビュー依頼中` | 7 |
@@ -389,7 +394,7 @@ gh pr view <url> --json url,number,state,isDraft,reviewDecision,reviewRequests,m
 この会話の工程を、mcp__mantra__report_conversation_stage で知らせてください。アプリは、この工程で一覧のどのカラムにこの会話を出すかを決めます。
 - 設計書を書き始めるか、設計の相談を始めたら design、設計のレビューを始めたら design_review
 - ソースコードやテストを変え始めたら implement、変更のレビューを始めたら impl_review
-- 実装と検証が終わり、証跡 (画面のスクリーンショットと API の実行結果) を会話に並べて merge の承認を待つときは merge_approval を知らせてください。対象の issue があれば issues に番号を渡してください。マージと issue の close はアプリが行います
+- 実装と検証が終わり、証跡 (画面のスクリーンショットと API の実行結果) を会話に並べて merge の承認を待つときは merge_approval を知らせてください。対象の issue があれば issues に番号を渡してください。マージと issue の close はアプリが行います。マージの衝突を解いたあと、振る舞いやテストを変えておらず証跡も取り直さないときは、merge_approval を auto_merge: true で知らせると、開発者の承認を待たずにマージし直します
 - 設計や実装をやめて、質問への回答や調査だけに戻ったら reply
 - 依頼された作業全体のゴールを達成したことを確かめたら done を知らせてください。変更をコミットして依頼どおりに反映し (PR の作成や merge など)、開発者の選択や確認を待つことが残っていないときだけです。複数の issue などを頼まれたときは、すべてが終わってから知らせてください。1 件の PR が merge されただけのとき、作業の途中、案を出して開発者の選択を待っているときは知らせないでください。質問への回答だけの会話では done を知らせないでください。設計の完了は mcp__mantra__complete_design で知らせてください。
 - 会話の worktree に未コミットの変更が残っていると、アプリは done を受け付けません。自分の作業でない変更は、コミットせずに扱いを開発者に確かめてください。開発者が変更を残したまま終えると決めたときは、done を知らせず、会話を閉じるよう開発者に伝えてください。
@@ -426,23 +431,23 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 | --- | --- | --- | --- |
 | 工程の値と分類 (`merge_approval` と分類 `merge` を足す)、記録のきっかけの値 (`manual` と `merge` を足す)、手動で設定した印を含む会話の工程の決め方、ステータスの候補の表 | ドメイン | `src/shared/activity/stage.ts` | 足す |
 | マージ承認の知らせの検査と記録 (マージの操作は features/merge-approval.md「実装の配置」) | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
-| PR の段階の決め方と、検査の行から `checks` を決めること | ドメイン | `src/shared/pull-request/pr-stage.ts` | 作る |
-| `report_conversation_stage` の値と `issues` の検査、完了とマージ承認の知らせの受け付けの検査、記録 → conversations, conversation_stage_events, conversation_merge_approvals | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
+| PR の段階の決め方と、検査の行から `checks` を決めること、`mergeable` が `conflicting` の段階 | ドメイン | `src/shared/pull-request/pr-stage.ts` | 足す |
+| `report_conversation_stage` の値と `issues` と `auto_merge` の検査、完了とマージ承認の知らせの受け付けの検査、記録 → conversations, conversation_stage_events, conversation_merge_approvals, conversation_merge_queue | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
 | 完了を書くトランザクションの中で、控えた `seq` より後の開発者の入力を確かめる → conversations, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
 | 控えた `seq` より後の開発者の入力の有無を読む → conversation_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 足す |
 | 会話の worktree で `git --no-optional-locks status --porcelain=v1 -z --untracked-files=all` を実行し、閉じる前の確認と同じ数え方で、未コミットの変更の件数と先頭のパスを返す | アダプター | `src/runner/modules/conversation/adapter/worktree-changes.ts` | 作る |
 | `git status` の出力から変更のあるパスを読む (閉じる前の確認とランナーで共有する。`src/server/modules/conversation/domain/closing-summary.ts` の読み取りを移す) | ドメイン | `src/shared/conversation/uncommitted-paths.ts` | 足す |
 | 追加の指示の文 | ドメイン | `src/runner/modules/conversation/domain/stage-instructions.ts` | 足す |
 | `report_pull_request` の URL の検査と結びつけ → conversation_pull_requests | アダプター (MCP) | `src/runner/modules/pull-request/adapter/pull-request-tool.ts` | 作る |
-| `gh pr view` と `gh pr list --head` の実行と応答の読み取り | アダプター | `src/runner/modules/pull-request/adapter/gh-pull-requests.ts` | 作る |
-| 取得の契機、重ねない制御、保存、工程の求め直し、知らせ → conversation_pull_requests, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 作る |
-| 完了かペンディングの会話への開発者の入力で工程を応答に戻し、マージ承認の会話への開発者の入力で工程を実装に戻し、手動で設定した印を外すことと、その記録 → conversations, conversation_stage_events, conversation_merge_approvals | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
+| `gh pr view` と `gh pr list --head` の実行と応答の読み取り (`mergeable` を含む)、`gh pr merge --squash` の実行 | アダプター | `src/runner/modules/pull-request/adapter/gh-pull-requests.ts` | 足す |
+| 取得の契機、重ねない制御、保存、工程の求め直し、知らせ、PR の確認のたび (60 秒ごとと番の終わり) と開始・再開・開発者の入力・AI が止まった合図のあとの PR の自動マージの処理の呼び出し → conversation_pull_requests, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
+| 完了かペンディングの会話への開発者の入力で工程を応答に戻し、マージ承認の会話への開発者の入力で工程を実装に戻し、手動で設定した印を外すことと、その記録。PR の自動マージ中で開いている PR があるときは工程を戻さず、自動マージの記録を残して続ける。列の行の削除 (衝突を解いている最中の入力も含む) → conversations, conversation_stage_events, conversation_merge_approvals, conversation_merge_queue | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts`、`src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 足す |
 | AI の工程の知らせで手動で設定した印を外し、同じ値でも書き直すこと → conversations, conversation_stage_events | ユースケース | `src/runner/modules/pull-request/usecase/watch-pull-requests.ts` | 足す |
-| 表の読み書き → conversation_pull_requests, conversation_stage_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 作る |
+| 表の読み書き (`mergeable` を含む) → conversation_pull_requests, conversation_stage_events | アダプター (Repository) | `src/runner/modules/pull-request/adapter/sqlite-pull-request-store.ts` | 足す |
 | 設計完了を書くときに手動で設定した印を外すこと → conversations, conversation_stage_events | アダプター (Repository) | `src/runner/modules/conversation/adapter/implementation-store.ts` | 足す |
 | 番の終わりと起動と 60 秒ごとの契機、開発者の入力を記録したときの契機、ツールの登録の配線 | 配線 | `src/runner/app.ts` | 足す |
-| 開き直しで工程と手動で設定した印を空にするときの記録 → conversations, conversation_stage_events | アダプター (Repository) | `src/server/modules/conversation/adapter/repository.ts` | 足す |
-| 手動のステータスの検査、更新、工程の移り変わりの記録、マージ承認から離れたときの承認の行の削除 → conversations, conversation_stage_events, conversation_merge_approvals | ユースケース | `src/server/modules/conversation/usecase/set-status.ts` | 作る |
+| 開き直しで工程と手動で設定した印を空にするときの記録と、マージ承認だったときの承認の行と列の行の削除 → conversations, conversation_stage_events, conversation_merge_approvals, conversation_merge_queue | アダプター (Repository) | `src/server/modules/conversation/adapter/repository.ts` | 足す |
+| 手動のステータスの検査、更新、工程の移り変わりの記録、マージ承認から離れたときと衝突を解いている最中のときの承認の行と列の行の削除と `merge` の知らせ → conversations, conversation_stage_events, conversation_merge_approvals, conversation_merge_queue | ユースケース | `src/server/modules/conversation/usecase/set-status.ts` | 作る |
 | 手動のステータスの更新と工程の履歴の読み書き → conversations, conversation_stage_events | アダプター (Repository) | `src/server/modules/conversation/adapter/repository.ts` | 足す |
 | `PUT /api/conversations/:id/status` の API ハンドラ | API ハンドラ | `src/server/modules/conversation/adapter/http.ts` | 足す |
 | 手動のステータスのリクエスト・応答のスキーマ | 共有 | `src/shared/conversation/api.ts` | 足す |
@@ -466,7 +471,7 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 6. **表示の寿命**: PR の段階の文は、次に読めた値で変わるまで残る。merge されずに閉じた PR と、GitHub に PR が無いと返された PR は、読めた時点で数えなくなる。`done` は、次に別の工程を知らせるか、開発者の入力が届くか、会話を閉じて開き直すまで残る。手動で設定したステータスは、AI が工程を知らせるか、完了かペンディングの会話に開発者の入力が届くか、会話を閉じて開き直すまで残る
 7. **送る前のデータ**: 届く前の指示は、会話の記録に書いた時点で開発者の入力として数え、完了かペンディングを応答に戻す。届ける前に取り消した指示は数えない
 8. **状態の移り変わり**: 会話の工程は「会話の工程の決め方」の表で毎回求め、移れない組は無い。`done` のあとに別の工程を知らせると、その工程へ移る。マージ承認の会話に開発者の入力が届くか、コンフリクトすると実装へ移る。マージが済むと完了へ移る。open の PR があるあいだは、手動で設定した印が無ければ `done` を知らせていても PR の工程のままである。開き直しは `done` と `pending` を含む保存した工程を空にし、PR は外さない。完了かペンディングの会話に開発者の入力が届くと応答へ移る。手動で設定したステータスは、AI が工程を知らせるとその工程へ移る
-9. **自動で進むこと**: アプリは 60 秒ごとと起動時に PR を読み直す。マージは開発者が承認したときだけ行い、コンフリクトのときと元の会話を `child_merged` で起こすときだけ、会話の AI を始める (`features/merge-approval.md`)。読んだ結果で AI を始めたり止めたりはしない。PR がすべて merge されても、アプリは完了にしない。完了は AI が `done` を知らせるか、開発者が `:status done` を実行するか、マージの操作でマージが済んだときに進む。完了かペンディングの会話に開発者の入力が届くと、アプリは工程を応答に戻すが、AI を始めたり止めたりはしない。`:status` も AI を始めたり止めたりはしない
+9. **自動で進むこと**: アプリは 60 秒ごとと起動時に PR を読み直す。マージは、開発者が列に並べたときと、AI が `auto_merge: true` を付けて知らせたときにだけ行う。コンフリクトのときと元の会話を `child_merged` で起こすときだけ、会話の AI を始める (`features/merge-approval.md`)。PR を出して CI がパスしたらマージする操作では、開発者がボタンを押したときと、PR の確認で CI の失敗やコンフリクトを見つけたときと、人間の判断待ちのあとに続けるときに AI を動かす。PR が merge 済みなら完了にする。列に並んだままランナーが止まったときは、起動後に列の処理を続ける。読んだ結果で AI を始めたり止めたりはしない。PR がすべて merge されても、アプリは完了にしない。完了は AI が `done` を知らせるか、開発者が `:status done` を実行するか、マージの操作でマージが済んだときに進む。完了かペンディングの会話に開発者の入力が届くと、アプリは工程を応答に戻すが、AI を始めたり止めたりはしない。`:status` も AI を始めたり止めたりはしない
 10. **端末と画面をまたぐこと**: 工程と PR の値はサーバーに 1 つだけ持ち、どの端末も同じ値を読む
 11. **並びと数え方**: 会話に PR が複数あるときは、段階の順がいちばん小さい PR を代表にし、同じ順なら番号の小さい PR を選ぶ。完了の時刻は、閉じていない会話では `done` と `design_completed` は `stage_changed_at`、閉じた会話では `closed_at` とする。ペンディングの経過も `stage_changed_at` から数える
 12. **既存への波及**:
@@ -516,7 +521,7 @@ PR の URL が間違っていたら、その PR はアプリが数えません�
 | （US-093）手動でステータスを変えると、工程と時刻ときっかけ `manual` が記録される | 結合 |
 | （US-093）AI が `merge_approval` を知らせると、会話の工程がマージ承認になり、工程の履歴のきっかけが `report` で記録される | 結合 |
 | （US-093）マージが済むと、工程が完了になり、工程の履歴のきっかけが `merge` で記録される | 結合 |
-| （US-093）マージ承認の会話に開発者が発言か質問への回答を送ると、会話の工程が実装に戻る | 結合 |
+| （US-093）マージ承認の会話に開発者が指摘を送ると、工程が実装に戻り、マージ承認の記録と列の行が消える | 結合 |
 
 - 結合は本物の SQLite と `gh` の偽物で確かめる。60 秒ごとの契機は時計を差し替えて進める
 - 手動のステータスの結合テストは、本物の SQLite で `PUT /api/conversations/:id/status` を呼び、一覧の取得と工程の履歴を確かめる。画面のサーバーの API と配信は、テストで本物の配信の口に差し替えて確かめる

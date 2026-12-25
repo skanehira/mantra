@@ -181,6 +181,7 @@ function lineDecoration(
     attributes: {
       ...(style === "" ? {} : { style }),
       ...(line.alert === true ? { role: "alert" } : {}),
+      ...(line.status === true ? { role: "status" } : {}),
       ...(disclosure
         ? {
             role: "button",

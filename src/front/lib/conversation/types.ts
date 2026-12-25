@@ -16,10 +16,12 @@ import type {
   SendConversationAnswers,
   ConversationStatusResult,
   MergeConversationResult,
+  PrMergeConversationResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
 import type { MergeStatus } from "../../../shared/conversation/merge-status";
+import type { PrMergeStatus } from "../../../shared/conversation/pr-merge-status";
 
 export type Event = ConversationEvent & { seq: number; createdAt: number };
 export type DraftContent = ConversationContent;
@@ -55,6 +57,7 @@ export type Snapshot = {
   conversation: Conversation;
   currentStage?: string | null;
   merge?: MergeStatus | null;
+  prMerge?: PrMergeStatus | null;
   relatedConversations?: RelatedConversation[];
   draft: Draft | null;
   queue: QueueItem[];
@@ -110,6 +113,7 @@ export type ConversationApi = {
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   setStatus(this: void, id: string, status: ConversationStatus): Promise<ConversationStatusResult>;
   merge(this: void, id: string): Promise<MergeConversationResult>;
+  prMerge(this: void, id: string): Promise<PrMergeConversationResult>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,

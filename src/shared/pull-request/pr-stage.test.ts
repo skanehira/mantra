@@ -14,6 +14,7 @@ const pr = (values: Partial<StoredPullRequest> = {}): StoredPullRequest => ({
   isDraft: false,
   reviewDecision: "",
   reviewRequested: false,
+  mergeable: null,
   checks: "none",
   mergedAt: null,
   headCommit: null,
@@ -54,9 +55,14 @@ describe("PR の段階の表", () => {
       expected: { stage: "draft", label: "draft", order: 1 },
     },
     {
+      name: "mergeable が conflicting ならコンフリクト",
+      value: pr({ mergeable: "conflicting", checks: "failed" }),
+      expected: { stage: "conflict", label: "コンフリクト", order: 2 },
+    },
+    {
       name: "checks が failed なら CI の失敗",
       value: pr({ checks: "failed" }),
-      expected: { stage: "checks_failed", label: "CI の失敗", order: 2 },
+      expected: { stage: "checks_failed", label: "CI の失敗", order: 3 },
     },
     {
       name: "checks が running なら CI の実行中",
@@ -98,7 +104,7 @@ describe("複数の PR から代表を選ぶ", () => {
     expect(result).toEqual({
       stage: "checks_failed",
       label: "CI の失敗",
-      order: 2,
+      order: 3,
       number: 3,
       count: 3,
     });

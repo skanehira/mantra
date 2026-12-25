@@ -97,7 +97,8 @@ const question: Event = {
 };
 function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
   return {
-    merge: async () => ({ result: "merged", closedIssues: [], failedIssues: [] }),
+    merge: async () => ({ result: "queued", position: 1 }),
+    prMerge: async () => ({ result: "started" }),
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
     toolResultContent: async () => ({ content: "" }),
@@ -6386,4 +6387,76 @@ it("（US-093）PC の会話でマージに失敗したら、失敗の文を rol
   await mount(api);
   expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
   expect(screen.getByText("もう一度マージする")).toBeVisible();
+});
+
+it("（US-093）PC の会話でマージ待ちは「マージ待ちです (<位置>番目)」を出し、マージの操作を出さない", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      merge: { state: "queued", position: 2 },
+    }),
+  });
+  await mount(api);
+  const note = await screen.findByText("マージ待ちです (2番目)");
+  expect(note).toBeVisible();
+  expect(note.closest('[role="status"]')).not.toBeNull();
+  expect(screen.queryByText("マージ", { exact: true })).toBeNull();
+  expect(screen.queryByText("PRマージ", { exact: true })).toBeNull();
+});
+
+it("（US-093）PC の会話で PR の状態の文を出し、人間の判断待ちの理由と続けるボタンを出す", async () => {
+  const creating = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      prMerge: { state: "creating", number: null, reason: null, cause: null },
+    }),
+  });
+  const first = await mount(creating);
+  const status = await screen.findByText("PR を作っています…");
+  expect(status).toBeVisible();
+  expect(status.closest('[role="status"]')).not.toBeNull();
+  first.unmount();
+
+  const waiting = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "pr",
+      prMerge: {
+        state: "waiting_human",
+        number: 12,
+        reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+        cause: null,
+      },
+    }),
+  });
+  await mount(waiting);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+  );
+  expect(screen.getByText("もう一度 PR のマージを続ける")).toBeVisible();
+});
+
+it("（US-093）PC の会話で PR のコンフリクトを解いているときは、role=status に文と回る印を出す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "pr",
+      prMerge: { state: "fixing", number: 12, reason: null, cause: "conflict" },
+    }),
+  });
+  await mount(
+    api,
+    [],
+    () => () => {},
+    () => 1000,
+  );
+  const text = await screen.findByText("PR #12 のコンフリクトを解いています");
+  const status = text.closest('[role="status"]');
+  expect(status).not.toBeNull();
+  expect({
+    mark: status!.querySelector('[aria-hidden="true"]')?.textContent,
+    doing: status!.className.includes("text-doing"),
+  }).toEqual({ mark: "·", doing: true });
 });

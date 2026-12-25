@@ -42,6 +42,7 @@ function fixture(stage: ConversationStage | null) {
     uncommittedChanges: async () => ok([]),
     headCommit: async () => ok("0".repeat(40)),
     countedPullRequests: () => 0,
+    resolvingSince: () => null,
     report: (id, next) => {
       const current = store.conversationStage(id);
       if (current === null || current.closedAt !== null || (current.stage ?? "reply") === next)
@@ -50,6 +51,8 @@ function fixture(stage: ConversationStage | null) {
       return "recorded";
     },
     changed: (id) => changed.push(id),
+    queueChanged: () => {},
+    wakeQueue: () => {},
     log: () => {},
   });
   const tool = registry.all("chat").find((t) => t.name === "report_conversation_stage")!;

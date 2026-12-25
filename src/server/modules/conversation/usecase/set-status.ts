@@ -12,6 +12,8 @@ export function setStatus(
   status: ConversationStatus,
   deps: Pick<ConversationDependencies, "repository" | "now" | "changed">,
 ): Result<{ status: ConversationStatus }, ConversationError> {
+  let queueChanged: string[] = [];
+  let mergeChanged = false;
   const result = deps.repository.transaction(
     (): Result<{ status: ConversationStatus }, ConversationError> => {
       const state = deps.repository.conversationStageState(id);
@@ -28,6 +30,13 @@ export function setStatus(
       const leftMergeApproval = state.stage === "merge_approval";
       deps.repository.saveConversationStatus(id, status, at);
       if (leftMergeApproval) deps.repository.deleteUnmergedMergeApproval(id);
+      const queueRemoved = deps.repository.deleteMergeQueue(id);
+      if (queueRemoved)
+        queueChanged = deps.repository
+          .queuedConversationIds(state.projectId)
+          .filter((other) => other !== id);
+      const prRemoved = deps.repository.deletePrMerge(id);
+      mergeChanged = leftMergeApproval || queueRemoved || prRemoved;
       const pullRequests = deps.repository.pullRequestState(id).map((pr) => ({
         number: 0,
         state: pr.state,
@@ -57,6 +66,9 @@ export function setStatus(
       return ok({ status });
     },
   );
-  if (result.isOk()) deps.changed(id, ["stage"]);
+  if (result.isOk()) {
+    deps.changed(id, mergeChanged ? ["stage", "merge"] : ["stage"]);
+    for (const other of queueChanged) deps.changed(other, ["merge"]);
+  }
   return result;
 }

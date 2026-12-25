@@ -56,7 +56,7 @@ export interface LifecycleRepository {
   search(query: string, limit: number, workspaceId?: string): SearchResult[];
   transaction<T>(run: () => T): T;
   activeReservations(reservations: Reservation[]): boolean;
-  close(id: string, at: number, conversationIds: string[]): void;
+  close(id: string, at: number, conversationIds: string[]): { queueChanged: string[] };
   pendingWithdrawal(id: string, at: number): string[] | undefined;
   completeWithdrawal(id: string, at: number): void;
   delete(ids: string[]): void;
@@ -87,6 +87,7 @@ export interface LifecycleDependencies {
   removeImages(id: string): Promise<void>;
   changed(projectId: string, conversationIds: string[], parentId?: string): void;
   conversationChanged(conversationIds: string[]): void;
+  mergeChanged?(conversationIds: string[]): void;
   logWithdrawalFailure(id: string, error: unknown): void;
   now(): number;
   serial<T>(id: string, run: () => Promise<T>): Promise<T>;

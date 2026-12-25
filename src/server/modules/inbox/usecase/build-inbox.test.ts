@@ -52,6 +52,7 @@ function pullRequest(
     isDraft: false,
     reviewDecision: "",
     reviewRequested: false,
+    mergeable: null,
     checks: "none",
     mergedAt: null,
     headCommit: "abc",
@@ -85,6 +86,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     progress: null,
     tree: null,
     merge: null,
+    prMerge: null,
     pullRequests: null,
     doneAt: null,
     workDurationMs: null,
@@ -908,6 +910,124 @@ describe("設計完了のカード", () => {
     expect(columnOf(board, "done")?.cards.map(({ id, sign }) => ({ id, sign }))).toEqual([
       { id: "closed-merging", sign: "done" },
     ]);
+    expect(columnOf(board, "urgent")?.cards).toEqual([]);
+  });
+
+  it("（US-093）マージ待ちのカードは、会話が作業中でも idle でも status に「マージ待ち (<位置>番目)」を入れる", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("waiting-idle", {
+                runState: "idle",
+                stage: "merge_approval",
+                merge: { state: "queued", position: 2 },
+              }),
+              chatConversation("waiting-working", {
+                runState: "working",
+                stage: "merge_approval",
+                merge: { state: "queued", position: 1 },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(
+      Object.fromEntries(
+        (columnOf(board, "merge")?.cards ?? []).map(({ id, status, section, reason }) => [
+          id,
+          { status, section, reason },
+        ]),
+      ),
+    ).toEqual({
+      "waiting-idle": { status: "マージ待ち (2番目)", section: null, reason: null },
+      "waiting-working": { status: "マージ待ち (1番目)", section: "working", reason: "working" },
+    });
+  });
+});
+
+describe("PR の自動マージの人間の判断待ちのカード", () => {
+  it("（US-093）判断待ちの行を除き、要対応の指示待ちに出して理由を出し、PR の段階の行を添える", async () => {
+    const reason = "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。";
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              conversation({
+                id: "waiting",
+                title: "レビュー待ち",
+                runState: "idle",
+                stage: "merge_approval",
+                pullRequests: [pullRequest({ reviewDecision: "REVIEW_REQUIRED" })],
+                prMerge: { state: "waiting_human", number: 12, reason, cause: null },
+              }),
+              conversation({
+                id: "decision",
+                title: "質問待ち",
+                runState: "waiting_answer",
+                stage: "merge_approval",
+                questions: ["どれにしますか?"],
+                pullRequests: [pullRequest({ reviewDecision: "REVIEW_REQUIRED" })],
+                prMerge: { state: "waiting_human", number: 12, reason, cause: null },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    const urgent = columnOf(board, "urgent")?.cards ?? [];
+    expect(urgent.map((entry) => [entry.id, entry.sign, entry.status])).toEqual([
+      ["waiting", "instruction", reason],
+      ["decision", "decision", "質問 1 件: どれにしますか?"],
+    ]);
+    expect(urgent[0]).toMatchObject({
+      pullRequests: "PR #12 · レビューの依頼が要る",
+      notice: reason,
+      prMerge: { state: "waiting_human", number: 12, reason, cause: null },
+    });
+    expect(columnOf(board, "merge")?.cards).toEqual([]);
+  });
+});
+
+describe("PR の自動マージ中で完了になったカード", () => {
+  it("（US-093）PR をマージして issue を閉じているあいだは、PR のカラムに置き、PR の段階の行を状況の欄に出す", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              conversation({
+                id: "merging",
+                title: "在庫 CSV を直す",
+                runState: "idle",
+                stage: "done",
+                stageChangedAt: 100,
+                pullRequests: [pullRequest({ state: "merged", mergedAt: 100 })],
+                prMerge: { state: "merging", number: 12, reason: null, cause: null },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(columnOf(board, "pr")?.cards).toEqual([
+      expect.objectContaining({
+        id: "merging",
+        sign: "waiting",
+        status: "PR #12 · merge 済み",
+        pullRequests: "PR #12 · merge 済み",
+      }),
+    ]);
+    expect(columnOf(board, "done")?.cards).toEqual([]);
     expect(columnOf(board, "urgent")?.cards).toEqual([]);
   });
 });

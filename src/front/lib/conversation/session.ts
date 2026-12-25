@@ -45,9 +45,22 @@ import type { WorkMonitor } from "./work-monitor";
 import type { RecapSession } from "../recap/session";
 import type { ShownRead } from "../recap/shown-read";
 import { openConversationSettings } from "../../components/conversation/ConversationSettings";
-import { mergeConversation, openMergeConfirm } from "./merge-approval";
+import {
+  failedIssuesMessage,
+  mergeConversation,
+  mergedMessage,
+  openMergeConfirm,
+  openPrMergeConfirm,
+  prMergeConfirmMessage,
+  prMergeContinueConfirmMessage,
+  prMergeConversation,
+} from "./merge-approval";
 import { registerMergeCommand } from "./merge-command";
-import { mergeInProgressMessage } from "../../../shared/conversation/merge-status";
+import {
+  mergeInProgressMessage,
+  mergeQueuedMessage,
+  mergeWaitingText,
+} from "../../../shared/conversation/merge-status";
 import { DraftSync, mergePromptImages, sameDraftContent } from "./draft-sync";
 import {
   ConversationStore,
@@ -233,6 +246,8 @@ export class ConversationSession {
     order: number;
   } | null = null;
   private retractableNotice = "";
+  private readonly defaultBranches = new Map<string, string>();
+  private readonly defaultBranchLoading = new Set<string>();
   private cancelRetractNotice: (() => void) | null = null;
   private retracting = false;
   private deferredDraftSave: DeferredDraftSave | null = null;
@@ -518,6 +533,13 @@ export class ConversationSession {
     );
     this.bindAction(
       {
+        ...conversationActions.prMerge,
+        menuTarget: this.menuTarget(conversationActions.prMerge.name),
+      },
+      () => this.requestPrMerge(),
+    );
+    this.bindAction(
+      {
         ...conversationActions.sendQueue,
         menuTarget: this.menuTarget(conversationActions.sendQueue.name),
       },
@@ -555,6 +577,7 @@ export class ConversationSession {
           splitId: this.mainSplitId,
           stage: () => this.state.data?.currentStage,
           merging: () => this.state.data?.merge?.state === "merging",
+          queued: () => this.state.data?.merge?.state === "queued",
           merge: () => this.requestMerge(),
         }),
       );
@@ -1415,7 +1438,16 @@ export class ConversationSession {
     }
     if (data.conversation.kind === "chat" && data.conversation.closedAt === null) {
       const merge = data.merge ?? null;
-      if (merge?.state === "failed") {
+      const prMerge = data.prMerge ?? null;
+      const title = data.conversation.title || "(題名なし)";
+      if (merge?.state === "queued") {
+        queued.push({
+          kind: "note",
+          text: mergeWaitingText(merge.position),
+          tone: "muted",
+          status: true,
+        });
+      } else if (merge?.state === "failed") {
         queued.push({ kind: "note", text: merge.error, tone: "wait", alert: true });
         queued.push({
           kind: "menu",
@@ -1424,23 +1456,98 @@ export class ConversationSession {
           menuTarget: this.menuTarget(conversationActions.merge.name),
           main: true,
         });
-      } else if (merge === null && data.currentStage === "merge_approval") {
-        queued.push({
-          kind: "menu",
-          text: "マージする",
-          action: conversationActions.merge.name,
-          menuTarget: this.menuTarget(conversationActions.merge.name),
-          main: true,
-        });
+      } else if (merge?.state === "merged") {
+        const defaultBranch = this.ensureDefaultBranch(data.conversation.projectId);
+        if (defaultBranch !== undefined)
+          queued.push({
+            kind: "note",
+            text: mergedMessage(title, defaultBranch),
+            tone: "muted",
+          });
+        if (merge.failedIssues.length)
+          queued.push({
+            kind: "note",
+            text: failedIssuesMessage(merge.failedIssues),
+            tone: "wait",
+          });
+      } else if (merge === null) {
+        if (prMerge?.state === "waiting_human") {
+          queued.push({
+            kind: "note",
+            text: prMerge.reason ?? "",
+            tone: "wait",
+            alert: true,
+          });
+          if (data.currentStage === "pr" && prMerge.number !== null) {
+            queued.push({
+              kind: "menu",
+              text: "もう一度 PR のマージを続ける",
+              action: conversationActions.prMerge.name,
+              menuTarget: this.menuTarget(conversationActions.prMerge.name),
+              main: true,
+            });
+          } else {
+            queued.push({
+              kind: "menu",
+              text: "マージ",
+              action: conversationActions.merge.name,
+              menuTarget: this.menuTarget(conversationActions.merge.name),
+              main: true,
+            });
+            queued.push({
+              kind: "menu",
+              text: "PRマージ",
+              action: conversationActions.prMerge.name,
+              menuTarget: this.menuTarget(conversationActions.prMerge.name),
+              main: true,
+            });
+          }
+        } else if (prMerge === null && data.currentStage === "merge_approval") {
+          queued.push({
+            kind: "menu",
+            text: "マージ",
+            action: conversationActions.merge.name,
+            menuTarget: this.menuTarget(conversationActions.merge.name),
+            main: true,
+          });
+          queued.push({
+            kind: "menu",
+            text: "PRマージ",
+            action: conversationActions.prMerge.name,
+            menuTarget: this.menuTarget(conversationActions.prMerge.name),
+            main: true,
+          });
+        }
       }
     }
     this.setTail("queue", queued);
+  }
+  private ensureDefaultBranch(projectId: string): string | undefined {
+    const known = this.defaultBranches.get(projectId);
+    if (known !== undefined) return known;
+    if (typeof this.api.projectSettings !== "function") return undefined;
+    if (!this.defaultBranchLoading.has(projectId)) {
+      this.defaultBranchLoading.add(projectId);
+      void this.api
+        .projectSettings(projectId)
+        .then((project) => {
+          this.defaultBranches.set(projectId, project.defaultBranch);
+          this.refreshTail();
+        })
+        .catch(() => undefined)
+        .finally(() => this.defaultBranchLoading.delete(projectId));
+    }
+    return undefined;
   }
   private async requestMerge(): Promise<void> {
     const data = this.state.data;
     if (!data || this.merging) return;
     if (data.merge?.state === "merging") {
       this.controller.notify(mergeInProgressMessage, "error");
+      return;
+    }
+    if (data.merge?.state === "queued") {
+      this.controller.notify(mergeQueuedMessage, "error");
       return;
     }
     if (data.currentStage !== "merge_approval") {
@@ -1452,6 +1559,7 @@ export class ConversationSession {
     try {
       const project = await this.api.projectSettings(data.conversation.projectId);
       defaultBranch = project.defaultBranch;
+      this.defaultBranches.set(data.conversation.projectId, defaultBranch);
     } catch (error) {
       this.controller.notify(
         error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
@@ -1468,6 +1576,10 @@ export class ConversationSession {
       this.controller.notify(mergeInProgressMessage, "error");
       return;
     }
+    if (current.merge?.state === "queued") {
+      this.controller.notify(mergeQueuedMessage, "error");
+      return;
+    }
     openMergeConfirm({
       controller: this.controller,
       title,
@@ -1478,12 +1590,82 @@ export class ConversationSession {
         void mergeConversation({
           api: this.api,
           id: this.id,
-          title,
-          defaultBranch,
           controller: this.controller,
           refresh: async () => {
             await this.refresh();
             return this.state.data?.merge ?? null;
+          },
+        }).finally(() => {
+          this.merging = false;
+        });
+      },
+    });
+  }
+  private async requestPrMerge(): Promise<void> {
+    const data = this.state.data;
+    if (!data || this.merging) return;
+    if (data.merge?.state === "merging") {
+      this.controller.notify(mergeInProgressMessage, "error");
+      return;
+    }
+    if (data.merge?.state === "queued") {
+      this.controller.notify(mergeQueuedMessage, "error");
+      return;
+    }
+    const prMerge = data.prMerge ?? null;
+    if (prMerge !== null && prMerge.state !== "waiting_human") return;
+    if (prMerge === null && data.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    const title = data.conversation.title || "(題名なし)";
+    let defaultBranch: string;
+    try {
+      const project = await this.api.projectSettings(data.conversation.projectId);
+      defaultBranch = project.defaultBranch;
+      this.defaultBranches.set(data.conversation.projectId, defaultBranch);
+    } catch (error) {
+      this.controller.notify(
+        error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
+        "error",
+      );
+      return;
+    }
+    const current = this.state.data;
+    if (!current || this.merging) return;
+    if (current.merge?.state === "merging") {
+      this.controller.notify(mergeInProgressMessage, "error");
+      return;
+    }
+    if (current.merge?.state === "queued") {
+      this.controller.notify(mergeQueuedMessage, "error");
+      return;
+    }
+    const currentPrMerge = current.prMerge ?? null;
+    if (currentPrMerge !== null && currentPrMerge.state !== "waiting_human") return;
+    if (currentPrMerge === null && current.currentStage !== "merge_approval") {
+      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
+      return;
+    }
+    const text =
+      currentPrMerge?.state === "waiting_human" &&
+      current.currentStage === "pr" &&
+      currentPrMerge.number !== null
+        ? prMergeContinueConfirmMessage(currentPrMerge.number)
+        : prMergeConfirmMessage(title, defaultBranch);
+    openPrMergeConfirm({
+      controller: this.controller,
+      text,
+      confirm: () => {
+        if (this.merging) return;
+        this.merging = true;
+        void prMergeConversation({
+          api: this.api,
+          id: this.id,
+          controller: this.controller,
+          refresh: async () => {
+            await this.refresh();
+            return this.state.data?.prMerge ?? null;
           },
         }).finally(() => {
           this.merging = false;

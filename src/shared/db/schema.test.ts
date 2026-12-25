@@ -33,6 +33,20 @@ const expectedColumns: Record<string, string[]> = {
     "fetched_at",
     "fetch_error",
     "created_at",
+    "mergeable",
+  ],
+  conversation_merge_queue: ["conversation_id", "queued_at", "resolving_since", "auto_merges"],
+  conversation_pr_merges: [
+    "conversation_id",
+    "url",
+    "number",
+    "state",
+    "waiting_kind",
+    "reason",
+    "auto_fixes",
+    "fix_head_commit",
+    "ci_since",
+    "created_at",
   ],
   conversation_stage_events: ["conversation_id", "seq", "stage", "trigger", "at"],
   conversation_merge_approvals: [
@@ -48,6 +62,7 @@ const expectedColumns: Record<string, string[]> = {
     "merge_phase",
     "merge_issue",
     "merge_error",
+    "merge_failed_issues",
   ],
   completion_usage: [
     "id",

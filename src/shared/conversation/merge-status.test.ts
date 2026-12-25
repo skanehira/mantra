@@ -7,6 +7,7 @@ const row = (patch: Partial<Parameters<typeof mergeStatusFromRow>[0]> = {}) => (
   mergePhase: null,
   mergeIssue: null,
   mergeError: null,
+  mergeFailedIssues: [],
   ...patch,
 });
 
@@ -34,12 +35,34 @@ describe("マージの状態の求め方", () => {
     });
   });
 
-  it("merged_at があれば merge_error が残っていても状態を出さない", () => {
-    expect(mergeStatusFromRow(row({ mergedAt: 2000, mergeError: "失敗しました" }))).toBeNull();
+  it("merged_at があれば merge_error が残っていても merged になり、閉じられなかった issue を持つ", () => {
+    expect(
+      mergeStatusFromRow(
+        row({ mergedAt: 2000, mergeError: "失敗しました", mergeFailedIssues: [12] }),
+      ),
+    ).toEqual({ state: "merged", failedIssues: [12] });
   });
 
-  it("merging_started_at も merged_at も merge_error も無ければ状態を出さない", () => {
+  it("merged_at があり merge_failed_issues が無ければ failedIssues は空配列になる", () => {
+    expect(mergeStatusFromRow(row({ mergedAt: 2000 }))).toEqual({
+      state: "merged",
+      failedIssues: [],
+    });
+  });
+
+  it("列に並んでいて位置があれば queued になる", () => {
+    expect(mergeStatusFromRow(row(), 2)).toEqual({ state: "queued", position: 2 });
+  });
+
+  it("merging_started_at も merged_at も merge_error も queued の位置も無ければ状態を出さない", () => {
     expect(mergeStatusFromRow(row())).toBeNull();
+  });
+
+  it("failed と queued が同時に当たるときは failed を出す", () => {
+    expect(mergeStatusFromRow(row({ mergeError: "失敗しました" }), 2)).toEqual({
+      state: "failed",
+      error: "失敗しました",
+    });
   });
 });
 

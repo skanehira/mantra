@@ -733,7 +733,10 @@ export class ConversationRuntime {
   }
   sendApplicationMessage(
     id: string,
-    input: { text: string; origin: "merge_conflict" | "child_merged" | "command_stopped" },
+    input: {
+      text: string;
+      origin: "merge_conflict" | "child_merged" | "command_stopped" | "pr_merge";
+    },
   ): Promise<Result<SendResult, DeliveryError>> {
     return sendUnlocked.call(this, id, { text: input.text, images: [], origin: input.origin });
   }

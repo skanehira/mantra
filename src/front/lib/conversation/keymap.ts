@@ -33,7 +33,8 @@ export const conversationActions = {
   allow: conversationAction("conversation.permission.allow", "許可する"),
   deny: conversationAction("conversation.permission.deny", "拒否する"),
   settings: conversationAction("conversation.settings", "会話の設定"),
-  merge: conversationAction("conversation.merge", "既定ブランチにマージする"),
+  merge: conversationAction("conversation.merge", "マージ"),
+  prMerge: conversationAction("conversation.prMerge", "PRマージ"),
   stop: conversationAction("agent.stop", "AI を止める"),
   resume: conversationAction("conversation.resume", "再開する"),
   sendQueue: conversationAction("conversation.queue.send", "届く前の指示を送る"),
@@ -109,5 +110,5 @@ export function conversationActionHelp(timeline = false, threads = false): Actio
 export const conversationCommands = {
   stop: { name: "stop", label: "AI を止める", where: "会話" },
   images: { name: "images", label: "画像を外す", where: "会話" },
-  merge: { name: "merge", label: "既定ブランチにマージする", where: "会話" },
+  merge: { name: "merge", label: "マージ", where: "会話" },
 } satisfies Record<string, CommandInfo>;

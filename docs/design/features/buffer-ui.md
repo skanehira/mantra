@@ -968,7 +968,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:stats` | 作業の統計を開く | `stats` |
 | `:project <名前>` | プロジェクトを開く | `inbox` |
 | `:status <値>` | 会話のステータスを変える。対象と値は `features/conversation-stage.md`「開発者がステータスを変える」に従う | `conversation-stage` |
-| `:merge` | 表示中の会話を既定ブランチにマージする。対象と確認は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
+| `:merge` | 表示中の会話をマージ待ちの列に並べる。対象と確認は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
 | `:resume` | プロジェクトの会話を探す | `conversation-resume` |
 | `:stop` | AI を止める | `conversation` |
 | `:images clear` | 入力欄に貼った画像をすべて外す | `conversation` |
