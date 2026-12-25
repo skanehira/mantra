@@ -222,6 +222,18 @@ it(":find <語> で語入りで開いて検索を始め、語が無いときと 
   });
 });
 
+it("（US-048）:find の会話の検索のモーダルは画面からステータス行と外側の余白を除いた領域の幅と高さの 80% の大きさにする", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({ results: [result("a")], truncated: false })),
+  });
+  await act(async () => {
+    await app.controller.command(":find 在庫");
+  });
+  await within(app.dialog()).findByText("履歴 a", { exact: true });
+  expect(app.dialog()).toHaveClass("h-[80%]", "w-[80%]");
+  expect(app.dialog()).not.toHaveClass("max-w-5xl", "h-[min(34rem,100%)]");
+});
+
 it("空・200 文字超え・0 件の表示を出し、検索しない", async () => {
   const app = mount({
     search: vi.fn(async () => ({ results: [], truncated: false })),

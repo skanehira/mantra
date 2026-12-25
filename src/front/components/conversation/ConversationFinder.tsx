@@ -62,7 +62,7 @@ export function FinderModal({
         aria-label={label}
         aria-modal="true"
         ref={dialogRef}
-        className={`flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg ${split ? "h-[min(34rem,100%)] max-w-5xl" : "max-h-full max-w-lg"}`}
+        className={`flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg ${split ? "h-[80%] w-[80%]" : "w-full max-h-full max-w-lg"}`}
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3">
           <h2 className="text-[14px] font-bold">{heading}</h2>

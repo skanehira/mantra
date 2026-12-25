@@ -3940,7 +3940,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
   return (
     <div className="absolute inset-x-0 top-0 bottom-7 z-20 flex items-center justify-center bg-black/55 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-label={heading} aria-modal="true" onKeyDown={onKey} data-sketch-change="resume:会話の検索とプレビュー"
-        className={`flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-float ${project ? "h-[min(34rem,100%)] max-w-5xl" : "max-h-full max-w-lg"}`}>
+        className={`flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-float ${project ? "h-[80%] w-[80%]" : "w-full max-h-full max-w-lg"}`}>
         <header className="flex items-center gap-3 border-b border-line px-4 py-3">
           <h2 className="text-[14px] font-bold">{heading}</h2>
           {project && <button disabled={pending} onClick={() => setState({ project: null, query: "", picked: 0 })} className="max-w-[45%] truncate rounded border border-line px-2 py-0.5 text-[12px] text-muted hover:bg-raised" aria-label={`プロジェクトを変更 ${project}`}>{project} ▾</button>}
@@ -4015,7 +4015,7 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
   };
   return (
     <div className="absolute inset-x-0 top-0 bottom-7 z-20 flex items-center justify-center bg-black/55 p-3" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-label="会話を検索" aria-modal="true" onKeyDown={onKey} className="flex h-[min(34rem,100%)] w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-float">
+      <section role="dialog" aria-label="会話を検索" aria-modal="true" onKeyDown={onKey} className="flex h-[80%] w-[80%] flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-float">
         <header className="flex items-center gap-3 border-b border-line px-4 py-3">
           <h2 className="text-[14px] font-bold">会話を検索</h2>
           <button onClick={onClose} className="ml-auto rounded px-2 py-1 text-[12px] text-muted hover:bg-raised">閉じる</button>

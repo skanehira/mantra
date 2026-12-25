@@ -310,6 +310,43 @@ it("プロジェクトが見つからない理由を残し、選び直しで先�
   expect(screen.getByRole("dialog", { name: "会話を探す" })).toBeVisible();
 });
 
+it("（US-048）:resume のモーダルは会話の候補とプレビューを出す段階で幅と高さの 80%、プロジェクトを選ぶ段階で幅 32rem までの枠にする", async () => {
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate });
+  release = registerConversationResume(
+    controller,
+    createResumeApi(async (input) => {
+      const path = requestPath(input);
+      if (path === "/api/projects")
+        return Response.json({ projects: [{ id: "p", name: "プロジェクト" }] });
+      if (path.endsWith("/conversations")) return blankCandidates();
+      if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+      throw new Error("Unexpected route " + path);
+    }),
+    () => 100,
+    () => null,
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={<Buffer side="main" lines={[{ kind: "text", text: "元の画面" }]} onReady={() => {}} />}
+    />,
+  );
+  const main = screen.getByRole("textbox", { name: "バッファ" });
+  await act(async () => {
+    main.focus();
+    await controller.command(":resume");
+  });
+  const chooser = screen.getByRole("dialog", { name: "プロジェクトを選ぶ" });
+  expect(chooser).toHaveClass("max-w-lg");
+  expect(chooser).not.toHaveClass("h-[80%]", "w-[80%]");
+  await act(async () => fireEvent.keyDown(within(chooser).getByRole("combobox"), { key: "Enter" }));
+  const finder = screen.getByRole("dialog", { name: "会話を探す" });
+  expect(finder).toHaveClass("h-[80%]", "w-[80%]");
+  expect(finder).not.toHaveClass("max-w-5xl", "h-[min(34rem,100%)]");
+  expect(await within(finder).findByText("このプロジェクトに会話はありません")).toBeVisible();
+});
+
 it("履歴の 404 で一覧を読み直しても、別の会話を自動で開ける選択にしない", async () => {
   const { dialog, navigate, search } = await openResume(async (input) => {
     const path = requestPath(input);
