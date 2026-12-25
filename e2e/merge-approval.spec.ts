@@ -8,7 +8,7 @@ import {
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("（US-093）PC のマージ承認の会話の画面で「マージ」ボタンを押し、確認のモーダルで y を押すと、会話がマージされる", async ({
+test("（US-093）PC のマージ承認の会話の画面で「マージ」ボタンを押すと、確認なしで会話がマージされる", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME!;
@@ -49,12 +49,6 @@ test("（US-093）PC のマージ承認の会話の画面で「マージ」ボ�
     await capture(page, "マージ承認の会話の画面にマージと PRマージのボタンが出た状態");
 
     await button.click();
-    const dialog = page.getByRole("dialog", { name: `「${title}」を main にマージしますか?` });
-    await expect(dialog).toBeVisible();
-    await capture(page, "マージの確認のモーダルを出した状態");
-
-    await page.keyboard.press("y");
-    await expect(dialog).toHaveCount(0);
     await expect(page.locator(".cm-kind-note:not([role='status'])")).toBeVisible();
     await expect(button).toHaveCount(0);
     await capture(page, "マージが済み、会話にマージした文が出た状態");
@@ -70,7 +64,7 @@ test("（US-093）PC のマージ承認の会話の画面で「マージ」ボ�
   }
 });
 
-test("（US-093）PC のマージ承認の会話の画面で「PRマージ」を押して確認し、PR が作られて CI がパスすると、会話が完了になる", async ({
+test("（US-093）PC のマージ承認の会話の画面で「PRマージ」を押すと、確認なしで PR が作られ、CI がパスすると、会話が完了になる", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME!;
@@ -91,14 +85,6 @@ test("（US-093）PC のマージ承認の会話の画面で「PRマージ」を
     await capture(page, "マージ承認の会話の画面に PRマージのボタンが出た状態");
 
     await button.click();
-    const dialog = page.getByRole("dialog", {
-      name: `「${title}」の PR を出して、CI がパスしたら main にマージしますか?`,
-    });
-    await expect(dialog).toBeVisible();
-    await capture(page, "PRマージの確認のモーダルを出した状態");
-
-    await page.keyboard.press("y");
-    await expect(dialog).toHaveCount(0);
     await expect(page.locator(".cm-kind-note:not([role='status'])")).toBeVisible();
     await expect(button).toHaveCount(0);
     await capture(page, "PR が作られて CI がパスし、会話が完了になった状態");

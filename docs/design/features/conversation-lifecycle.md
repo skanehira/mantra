@@ -533,7 +533,7 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | 会話検索の fuzzy finder の登録 (Space f の `search.open` と `:find` コマンド)。現在の画面の上にモーダルを開き、`:find` では語を入れる | UI | `src/front/components/conversation/ConversationSearch.tsx` | 作る |
 | 検索語と一致した候補の題名の文字とプレビューの単語をハイライトし、プレビューを最初の一致を含む行から出す | UI | `src/front/components/conversation/ConversationFinder.tsx`、`src/front/pages/conversation/ConversationPreview.tsx`、`src/front/buffer/line.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/theme.ts` | 足す |
 | `:resume` のモーダルを共通の fuzzy finder に載せ替える (プロジェクトの選択、CLI の引き継ぎ、作業場所の選択は残す) | UI | `src/front/components/conversation/ConversationResume.tsx`、`src/front/lib/conversation/resume-picker.ts` | 足す |
-| 会話の検索の結果の画面と行のヘルパーを消し、`search.open` と `:find` の登録を `ConversationSearch` に移す。`ConversationSearch` を `:resume` と同じく会話のワークスペースに登録し、PC の `/search` の画面の分岐を消す | UI | `src/front/components/lifecycle/SearchResults.tsx`、`src/front/lib/lifecycle/rows.ts`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
+| 会話の検索の結果の画面と行のヘルパーを消し、`search.open` と `:find` の登録を `ConversationSearch` に移す。`ConversationSearch` を `:resume` と同じく会話のワークスペースに登録し、PC の `/search` の画面の分岐を消す | UI | `src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 会話の検索のクライアントに中止の合図を渡せるようにする | API クライアント | `src/front/lib/lifecycle/api.ts` | 足す |
 | PC の `/search` の URL の所属の判定を消す (URL の解析はスマホの検索が使うので残す) | UI | `src/front/lib/workspaces/store.ts` | 足す |
 | 会話の履歴を読み取り用に読む (詳細と記録をページ単位で読む)。:resume と検索のプレビューで共有する | UI (API クライアント) | `src/front/lib/conversation/types.ts`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/resume-api.ts` | 足す |

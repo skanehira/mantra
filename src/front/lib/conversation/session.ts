@@ -49,10 +49,6 @@ import {
   failedIssuesMessage,
   mergeConversation,
   mergedMessage,
-  openMergeConfirm,
-  openPrMergeConfirm,
-  prMergeConfirmMessage,
-  prMergeContinueConfirmMessage,
   prMergeConversation,
 } from "./merge-approval";
 import { registerMergeCommand } from "./merge-command";
@@ -1539,7 +1535,7 @@ export class ConversationSession {
     }
     return undefined;
   }
-  private async requestMerge(): Promise<void> {
+  private requestMerge(): void {
     const data = this.state.data;
     if (!data || this.merging) return;
     if (data.merge?.state === "merging") {
@@ -1554,54 +1550,20 @@ export class ConversationSession {
       this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
       return;
     }
-    const title = data.conversation.title || "(題名なし)";
-    let defaultBranch: string;
-    try {
-      const project = await this.api.projectSettings(data.conversation.projectId);
-      defaultBranch = project.defaultBranch;
-      this.defaultBranches.set(data.conversation.projectId, defaultBranch);
-    } catch (error) {
-      this.controller.notify(
-        error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
-        "error",
-      );
-      return;
-    }
-    const current = this.state.data;
-    if (!current || current.currentStage !== "merge_approval") {
-      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
-      return;
-    }
-    if (current.merge?.state === "merging") {
-      this.controller.notify(mergeInProgressMessage, "error");
-      return;
-    }
-    if (current.merge?.state === "queued") {
-      this.controller.notify(mergeQueuedMessage, "error");
-      return;
-    }
-    openMergeConfirm({
+    this.merging = true;
+    void mergeConversation({
+      api: this.api,
+      id: this.id,
       controller: this.controller,
-      title,
-      defaultBranch,
-      confirm: () => {
-        if (this.merging) return;
-        this.merging = true;
-        void mergeConversation({
-          api: this.api,
-          id: this.id,
-          controller: this.controller,
-          refresh: async () => {
-            await this.refresh();
-            return this.state.data?.merge ?? null;
-          },
-        }).finally(() => {
-          this.merging = false;
-        });
+      refresh: async () => {
+        await this.refresh();
+        return this.state.data?.merge ?? null;
       },
+    }).finally(() => {
+      this.merging = false;
     });
   }
-  private async requestPrMerge(): Promise<void> {
+  private requestPrMerge(): void {
     const data = this.state.data;
     if (!data || this.merging) return;
     if (data.merge?.state === "merging") {
@@ -1618,59 +1580,17 @@ export class ConversationSession {
       this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
       return;
     }
-    const title = data.conversation.title || "(題名なし)";
-    let defaultBranch: string;
-    try {
-      const project = await this.api.projectSettings(data.conversation.projectId);
-      defaultBranch = project.defaultBranch;
-      this.defaultBranches.set(data.conversation.projectId, defaultBranch);
-    } catch (error) {
-      this.controller.notify(
-        error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
-        "error",
-      );
-      return;
-    }
-    const current = this.state.data;
-    if (!current || this.merging) return;
-    if (current.merge?.state === "merging") {
-      this.controller.notify(mergeInProgressMessage, "error");
-      return;
-    }
-    if (current.merge?.state === "queued") {
-      this.controller.notify(mergeQueuedMessage, "error");
-      return;
-    }
-    const currentPrMerge = current.prMerge ?? null;
-    if (currentPrMerge !== null && currentPrMerge.state !== "waiting_human") return;
-    if (currentPrMerge === null && current.currentStage !== "merge_approval") {
-      this.controller.notify("この会話はマージ承認の工程ではありません。", "error");
-      return;
-    }
-    const text =
-      currentPrMerge?.state === "waiting_human" &&
-      current.currentStage === "pr" &&
-      currentPrMerge.number !== null
-        ? prMergeContinueConfirmMessage(currentPrMerge.number)
-        : prMergeConfirmMessage(title, defaultBranch);
-    openPrMergeConfirm({
+    this.merging = true;
+    void prMergeConversation({
+      api: this.api,
+      id: this.id,
       controller: this.controller,
-      text,
-      confirm: () => {
-        if (this.merging) return;
-        this.merging = true;
-        void prMergeConversation({
-          api: this.api,
-          id: this.id,
-          controller: this.controller,
-          refresh: async () => {
-            await this.refresh();
-            return this.state.data?.prMerge ?? null;
-          },
-        }).finally(() => {
-          this.merging = false;
-        });
+      refresh: async () => {
+        await this.refresh();
+        return this.state.data?.prMerge ?? null;
       },
+    }).finally(() => {
+      this.merging = false;
     });
   }
   private working(): boolean {

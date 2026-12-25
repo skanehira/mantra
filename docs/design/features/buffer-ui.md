@@ -25,7 +25,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 - 設定と左のツリーではフォーカスの輪郭で操作先を示す。文字を書いている間は、移動やプレフィックスより文字の入力を優先する
 - AI の出力が増えても、回数の入力・ビジュアルモード・検索の入力は保たれる。カーソルも動かないが、末尾について行く画面で最後に置ける行にいるときは新しい最後に置ける行へ移る
 - 行を選んで実行する操作と会話の質問の選択肢は番号付きのボタンとして横に並べ、カーソルのあるボタンを地と輪郭で示す。ボタンで Enter を押すか、番号を押してから Enter で実行する
-- 取り返しのつかない操作は、実行の前に y / n の確認を挟む
+- 取り返しのつかない操作は、実行の前に y / n の確認を挟む。マージの承認は確認を挟まない (features/merge-approval.md「画面 (PC とスマホ)」)
 - 設定画面で共通のプレフィックスと個々のキーを変えられる。ヘルプと候補には今の割り当てが出る (BR-070)
 - 会話などの入力欄は Vim と同じモードを持つ。Ctrl+[ は Esc と同じ働きをする (BR-010、BR-062)
 
@@ -969,7 +969,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | `:stats` | 作業の統計を開く | `stats` |
 | `:project <名前>` | プロジェクトを開く | `inbox` |
 | `:status <値>` | 会話のステータスを変える。対象と値は `features/conversation-stage.md`「開発者がステータスを変える」に従う | `conversation-stage` |
-| `:merge` | 表示中の会話をマージ待ちの列に並べる。対象と確認は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
+| `:merge` | 表示中の会話をマージ待ちの列に並べる。対象は `features/merge-approval.md`「画面 (PC とスマホ)」に従う | `merge-approval` |
 | `:resume` | プロジェクトの会話を探す | `conversation-resume` |
 | `:stop` | AI を止める | `conversation` |
 | `:images clear` | 入力欄に貼った画像をすべて外す | `conversation` |
@@ -1124,7 +1124,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 ### y / n の確認
 
-取り返しのつかない操作 (DESIGN.md「横断規約 > 画面の共通の作り」) は、動作の定義に確認の文を持たせ、実行の前に確認を出す。
+取り返しのつかない操作 (DESIGN.md「横断規約 > 画面の共通の作り」) は、動作の定義に確認の文を持たせ、実行の前に確認を出す。マージの承認は確認を挟まない (`features/merge-approval.md`「画面 (PC とスマホ)」)。
 
 - 確認は、操作したウィンドウの下の行 (高さ 28px の行) に出す。どのウィンドウに出すかは `features/window-manager.md`「ウィンドウの下の行」に従う。13px の太字で確認の文を書き、続けて等幅で「(y / n)」を出す
 - 確認を出しているあいだは、すべてのキーを確認が受け取り、マウスのクリックも受け付けない。Shift・Ctrl・Alt・Command だけの押下は数えない。ほかのウィンドウへフォーカスを移せない
@@ -1216,7 +1216,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - 会話を始めるモーダルは `features/conversation.md`「会話を始めるモーダル」
 - 会話の設定は `features/agent.md`「会話の設定」。題名の欄は `features/conversation.md`「開発者が題名を変える」
 - 会話を閉じる前の確認は `features/conversation-lifecycle.md`「閉じる前の確認」
-- マージの承認の確認は `features/merge-approval.md`「画面 (PC とスマホ)」
 - 会話を探すモーダルは `features/conversation-resume.md`
 - 会話検索の fuzzy finder は `features/conversation-lifecycle.md`「会話の検索」
 - 切り替えの窓は `features/switcher.md`

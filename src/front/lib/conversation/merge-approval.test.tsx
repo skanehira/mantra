@@ -1,18 +1,9 @@
-import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
-import {
-  mergedMessage,
-  mergeConversation,
-  openMergeConfirm,
-  openPrMergeConfirm,
-  prMergeConfirmMessage,
-  prMergeContinueConfirmMessage,
-  prMergeConversation,
-} from "./merge-approval";
+import { mergedMessage, mergeConversation, prMergeConversation } from "./merge-approval";
 import type { ConversationApi } from "./types";
 
-describe("マージ承認の画面の文と確認", () => {
+describe("マージ承認の画面の文と操作", () => {
   it("マージが済んだときの文に題名と既定ブランチを出し、閉じられなかった issue があれば番号を添える", () => {
     expect(mergedMessage("注文 CSV を直す", "main")).toBe(
       "注文 CSV を直す を main にマージしました",
@@ -20,50 +11,6 @@ describe("マージ承認の画面の文と確認", () => {
     expect(mergedMessage("注文 CSV を直す", "main", [13, 14])).toBe(
       "注文 CSV を直す を main にマージしました。issue #13、#14 を閉じられませんでした",
     );
-  });
-
-  it("確認のモーダルで y を押すとマージし、ほかのキーではやめる", () => {
-    const controller = new BufferController();
-    const confirm = vi.fn();
-    expect(
-      openMergeConfirm({ controller, title: "注文 CSV を直す", defaultBranch: "main", confirm }),
-    ).toBe(true);
-    const modal = controller.snapshot().modal!;
-    render(<div>{modal.content}</div>);
-    expect(
-      screen.getByRole("dialog", { name: "「注文 CSV を直す」を main にマージしますか?" }),
-    ).toBeVisible();
-    modal.receiveKey({ key: "n", preventDefault() {} } as KeyboardEvent);
-    expect(confirm).not.toHaveBeenCalled();
-    expect(controller.snapshot().modal).toBeNull();
-
-    openMergeConfirm({ controller, title: "注文 CSV を直す", defaultBranch: "main", confirm });
-    controller.snapshot().modal!.receiveKey({ key: "y", preventDefault() {} } as KeyboardEvent);
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(controller.snapshot().modal).toBeNull();
-  });
-
-  it("PRマージの確認の文と続けるときの確認の文を出す", () => {
-    expect(prMergeConfirmMessage("注文 CSV を直す", "main")).toBe(
-      "「注文 CSV を直す」の PR を出して、CI がパスしたら main にマージしますか?",
-    );
-    expect(prMergeContinueConfirmMessage(12)).toBe("PR #12 のマージを続けますか?");
-    const controller = new BufferController();
-    const confirm = vi.fn();
-    openPrMergeConfirm({
-      controller,
-      text: prMergeConfirmMessage("注文 CSV を直す", "main"),
-      confirm,
-    });
-    const modal = controller.snapshot().modal!;
-    render(<div>{modal.content}</div>);
-    expect(
-      screen.getByRole("dialog", {
-        name: "「注文 CSV を直す」の PR を出して、CI がパスしたら main にマージしますか?",
-      }),
-    ).toBeVisible();
-    modal.receiveKey({ key: "y", preventDefault() {} } as KeyboardEvent);
-    expect(confirm).toHaveBeenCalledTimes(1);
   });
 
   it("マージの結果は列に並んだことを読み直し、サーバーの文を出さない", async () => {
