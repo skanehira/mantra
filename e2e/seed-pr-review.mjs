@@ -62,6 +62,26 @@ agent.rules.push({
     { end: "success" },
   ],
 });
+agent.rules.push({
+  match: "^長い報告を Markdown で書いて$",
+  steps: [
+    {
+      text: [
+        "調査の結果をまとめました。",
+        "",
+        `![変更後の画面](${markdownShot})`,
+        "",
+        ...Array.from(
+          { length: 40 },
+          (_, index) => `- 確認した項目 ${index + 1}: 画面の表示と操作を確かめました。`,
+        ),
+        "",
+        "以上です。",
+      ].join("\n"),
+    },
+    { end: "success" },
+  ],
+});
 const stageUrl = "https://github.com/example/shop-api/pull/42";
 const stageMergedMarker = join(root, "e2e-stage-merged");
 const stagePr = (merged) =>

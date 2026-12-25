@@ -285,7 +285,16 @@ function revealTail(view: EditorView, head = view.state.selection.main.head): vo
       (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
       view.scrollDOM.getBoundingClientRect().bottom,
     write: (overflow, view) => {
-      if (overflow > 0) view.scrollDOM.scrollTop += overflow;
+      if (overflow <= 0) return;
+      // measure の中で scrollTop を動かすと、同じ高さの変化を CodeMirror のスクロール
+      // アンカーも補正して二重にスクロールする。measure が終わってから合わせ直す
+      queueMicrotask(() => {
+        if (!view.dom.isConnected) return;
+        const rest =
+          (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
+          view.scrollDOM.getBoundingClientRect().bottom;
+        if (rest > 0) view.scrollDOM.scrollTop += rest;
+      });
     },
   });
 }
