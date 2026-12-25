@@ -12,7 +12,7 @@ import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import { fullMotion } from "../components/working-line";
 import type { ConversationSession } from "../lib/conversation/session";
 import { workingSource } from "../lib/conversation/work-monitor";
-import type { ColumnDef, LineInfo } from "./line";
+import type { ColumnDef, LineInfo, QuoteCardPart } from "./line";
 
 function text(value: string, extra: Partial<LineInfo> = {}): LineInfo {
   return { kind: "text", text: value, ...extra };
@@ -1637,6 +1637,195 @@ describe("AI の発言の Markdown の表示", () => {
     await nextFrame();
 
     expect(texts(view, ".cm-file-strong")).toEqual(["届いた"]);
+  });
+});
+
+describe("隣り合う Markdown のかたまりの境界の余白", () => {
+  const ai = (value: string, seq: number): LineInfo => text(value, { seq, markdown: true });
+  const marginRows = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")].map((margin) => {
+      const previous = margin.previousElementSibling;
+      return {
+        before: previous?.classList.contains("cm-line") ? previous.textContent : null,
+        gap: `${/calc\(([\d.]+) \* var\(--md-body-size, 1em\)\)/.exec(margin.style.height)?.[1] ?? "0"}em`,
+        classes: [...margin.classList],
+      };
+    });
+  const blocks: Record<string, (seq: number) => LineInfo[]> = {
+    heading: (seq) => [ai("# 見出し", seq)],
+    paragraph: (seq) => [ai("段落", seq)],
+    list: (seq) => [ai("- 項目", seq)],
+    table: (seq) => [ai("| a |", seq), ai("| --- |", seq), ai("| b |", seq)],
+    code: (seq) => [ai("```", seq), ai("code", seq), ai("```", seq)],
+    quote: (seq) => [ai("> 引用", seq)],
+    hr: (seq) => [ai("---", seq)],
+    fold: (seq) => [
+      ai("<details>", seq),
+      ai("<summary>折りたたみ</summary>", seq),
+      ai("中", seq),
+      ai("</details>", seq),
+    ],
+  };
+  const pair = (previous: string, next: string) =>
+    mount({
+      lines: [{ kind: "speaker", text: "AI", seq: 0 }, ...blocks[previous](1), ...blocks[next](2)],
+    }).view;
+
+  it("（US-014）AI の発言や Agent の結果の本文の直後に質問の文が行を挟まずに続くと、前の最後のブロックと質問の最初のブロックのあいだにブロックの間の余白が入る", async () => {
+    const cases: { name: string; lines: LineInfo[]; before: string; band: string }[] = [
+      {
+        name: "AI の発言 (リスト) と選択式の質問",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          ai("- 検査一", 1),
+          ai("- 検査二", 1),
+          { kind: "ask" as const, text: "Q1. どうする?", markdown: true, seq: 2 },
+          { kind: "menu" as const, text: "はい", seq: 2 },
+        ],
+        before: "検査二",
+        band: "cm-file-margin-ai",
+      },
+      {
+        name: "AI の発言 (段落) と AI が渡した質問の文",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          ai("確認したいことがあります。", 1),
+          text("在庫を戻す方法は?", { seq: 2, markdown: true }),
+        ],
+        before: "確認したいことがあります。",
+        band: "cm-file-margin-ai",
+      },
+      {
+        name: "Agent の結果の本文と選択式の質問",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          { kind: "tool" as const, text: "  ⎿  まとめ", seq: 3 },
+          text("結果の本文です。", { seq: 3, markdown: true }),
+          { kind: "ask" as const, text: "Q1. 次は?", markdown: true, seq: 4 },
+        ],
+        before: "結果の本文です。",
+        band: "cm-file-margin-ai",
+      },
+    ];
+    for (const entry of cases) {
+      const { view } = mount({ lines: entry.lines });
+      expect({ name: entry.name, margins: marginRows(view) }).toEqual({
+        name: entry.name,
+        margins: [{ before: entry.before, gap: "1em", classes: ["cm-file-margin", entry.band] }],
+      });
+    }
+
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
+      { kind: "menu", text: "はい", seq: 2 },
+    ]);
+    await nextFrame();
+    expect(marginRows(view)).toEqual([
+      { before: "直して", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
+    ]);
+  });
+
+  it.each([
+    { label: "見出し", kind: "heading", gap: "1em" },
+    { label: "リスト", kind: "list", gap: "1em" },
+    { label: "表", kind: "table", gap: "1em" },
+    { label: "コードの囲み", kind: "code", gap: "1em" },
+    { label: "引用", kind: "quote", gap: "1em" },
+    { label: "横線", kind: "hr", gap: "1.5em" },
+  ])(
+    "（US-077）前の最後のブロックが $label のとき、次の段落とのあいだに $gap の余白を置く",
+    ({ kind, gap }) => {
+      const view = pair(kind, "paragraph");
+      expect(marginRows(view).map((row) => row.gap)).toEqual([gap]);
+    },
+  );
+
+  it.each([
+    { label: "見出し", kind: "heading", gap: "1.5em" },
+    { label: "段落", kind: "paragraph", gap: "1em" },
+    { label: "リスト", kind: "list", gap: "1em" },
+    { label: "表", kind: "table", gap: "1em" },
+    { label: "コードの囲み", kind: "code", gap: "1em" },
+    { label: "引用", kind: "quote", gap: "1em" },
+    { label: "横線", kind: "hr", gap: "1.5em" },
+    { label: "折りたたみ", kind: "fold", gap: "1em" },
+  ])(
+    "（US-077）次の最初のブロックが $label のとき、前の段落とのあいだに $gap の余白を置く",
+    ({ kind, gap }) => {
+      const view = pair("paragraph", kind);
+      expect(marginRows(view).map((row) => row.gap)).toEqual([gap]);
+    },
+  );
+
+  it("（US-077）閉じた折りたたみで終わるかたまりのあとは、その見出しの後ろに余白を置く", () => {
+    const view = pair("fold", "paragraph");
+    expect(marginRows(view)).toEqual([
+      { before: "折りたたみ", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-ai"] },
+    ]);
+  });
+
+  it("（US-077）送った指示の引用の囲みと前後の発言の本文の境には余白を置かず、会話の引用を 2 件以上まとめて送ったときの本文から次の囲みの境にも置かない", () => {
+    const card = (itemId: string): QuoteCardPart => ({
+      itemId,
+      part: "body",
+      first: true,
+      last: true,
+      button: false,
+      stale: false,
+      quote: {
+        kind: "conversation",
+        mode: "line",
+        text: "引用",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 2 },
+      },
+    });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("前の文", { seq: 1, seqLine: 0, markdown: true }),
+        text("> 引用一", { seq: 1, seqLine: 1, markdown: true, quoteCard: card("s1") }),
+        text("> 引用二", { seq: 1, seqLine: 2, markdown: true, quoteCard: card("s2") }),
+        text("後の文", { seq: 1, seqLine: 3, markdown: true }),
+        { kind: "speaker", text: "AI", seq: 2 },
+        ai("発言の終わり", 2),
+        { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 3 },
+      ],
+    });
+    expect(marginRows(view)).toEqual([
+      { before: "発言の終わり", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-ai"] },
+    ]);
+  });
+
+  it("（US-077）行を挟んで続くかたまりのあいだには境界の余白を置かず、ブロックの無いかたまりは 0 として扱い、相手側の余白が 0 なら余白を置かない", () => {
+    const separated = mount({
+      lines: [{ kind: "speaker", text: "AI", seq: 1 }, ai("前", 1), text("間の行"), ai("後", 2)],
+    }).view;
+    expect(marginRows(separated)).toEqual([]);
+
+    const emptyBeforeParagraph = mount({
+      lines: [
+        { kind: "speaker", text: "AI", seq: 1 },
+        text("", { seq: 1, markdown: true }),
+        ai("次", 2),
+      ],
+    }).view;
+    expect(marginRows(emptyBeforeParagraph)).toEqual([]);
+
+    const emptyBeforeHeading = mount({
+      lines: [
+        { kind: "speaker", text: "AI", seq: 1 },
+        text("", { seq: 1, markdown: true }),
+        ai("# 次", 2),
+      ],
+    }).view;
+    expect(marginRows(emptyBeforeHeading).map((row) => row.gap)).toEqual(["1.5em"]);
   });
 });
 

@@ -397,7 +397,13 @@ function blockKind(node: SyntaxNode) {
 }
 
 type MarginInfo = { gap: number; quotes: number };
-export type BlockSpacing = { margins: Map<number, MarginInfo>; blank: Set<number> };
+export type BlockSpacing = {
+  margins: Map<number, MarginInfo>;
+  blank: Set<number>;
+  firstTop: number;
+  lastBottom: number;
+  lastLine: number | null;
+};
 export type BlockSpacingOptions = {
   folds?: readonly MarkdownFold[];
   states?: FoldStates;
@@ -657,19 +663,32 @@ export function blockSpacing(
       }
       return blocks;
     };
-    container(root);
-    return { margins, blank };
+    const blocks = container(root);
+    return {
+      margins,
+      blank,
+      firstTop: blocks[0]?.top ?? 0,
+      lastBottom: blocks.at(-1)?.bottom ?? 0,
+      lastLine: blocks.at(-1)?.last ?? null,
+    };
   }
 
-  visit(
+  const infos = visit(
     blockChildren(tree.topNode, offset),
     { container: "root", quotes: 0, tight: false },
     offset,
+    false,
   );
   const firstDocLine = doc.lineAt(from).number;
   const lastDocLine = doc.lineAt(Math.max(from, to)).number;
   markBlank(tree, offset, firstDocLine, lastDocLine);
-  return { margins, blank };
+  return {
+    margins,
+    blank,
+    firstTop: infos[0]?.top ?? 0,
+    lastBottom: infos.at(-1)?.bottom ?? 0,
+    lastLine: infos.at(-1)?.last ?? null,
+  };
 }
 
 export const blockTheme = {
