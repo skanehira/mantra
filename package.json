@@ -30,7 +30,7 @@
     "@xterm/xterm": "^6.0.0",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "mermaid": "^12.3.0",
     "neverthrow": "^8.2.0",
     "node-pty": "^1.1.0",
