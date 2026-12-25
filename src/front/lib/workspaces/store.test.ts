@@ -160,17 +160,17 @@ it.each([
   ["/settings?project=other", "/"],
   ["/conversations/ok?thread=other", "/"],
   ["/terminals/home", "/terminals/home"],
-  ["/search?q=secret", "/"],
+  ["/search?q=secret", "/search?q=secret"],
 ])("直接開いた %s は所属を確認してから %s を表示する", async (url, expected) => {
   const { store, screens } = fixture();
   await store.open(url);
   expect(screens.at(-1)?.url).toBe(expected);
 });
-it("履歴の所属が違う検索は復元せず、別タブが所属を移したら表示を取り消す", async () => {
+it("履歴の所属が違う画面は復元せず、別タブが所属を移したら表示を取り消す", async () => {
   const { store, list, screens } = fixture();
   await store.open("/projects/p");
   const show = vi.fn();
-  await store.navigate("/search?q=secret", show, { workspaceId: "B" });
+  await store.navigate("/help", show, { workspaceId: "B" });
   expect(show.mock.calls).toEqual([["/"]]);
   await store.navigate("/projects/p", show);
   list.mockResolvedValueOnce([
@@ -321,16 +321,6 @@ it("未選択時も空の配信で候補を追加し、会話の配信では所�
     payload: { project_ids: ["p"], membership_changed: false },
   });
   expect([list.mock.calls, store.snapshot().selected]).toEqual([[], a]);
-});
-it("所属を外れる前の検索を再読み込みや履歴で戻さない", async () => {
-  const { store, list, screens } = fixture();
-  await store.open("/search?q=old", { workspaceId: "A" });
-  list.mockResolvedValue([{ ...a, projectIds: [] }, b]);
-  await store.refresh();
-  expect(screens.at(-1)?.url).toBe("/");
-  const show = vi.fn();
-  await store.navigate("/search?q=old", show, { workspaceId: "A" });
-  expect(show.mock.calls).toEqual([["/"]]);
 });
 it("作成や所属の編集を始めた後に画面を移ったら、保存だけ行って移動先を保つ", async () => {
   const { store, list, screens, selection } = fixture();

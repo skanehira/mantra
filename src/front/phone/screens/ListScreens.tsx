@@ -18,10 +18,13 @@ import { taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines"
 import type { InboxStore, ListingResource } from "../../lib/inbox-store";
 import { transitionTasks, type TaskEvent, type TaskState } from "../list-tasks/transition";
 import type { SearchResult } from "../../lib/lifecycle/api";
+import type { ConversationHistory } from "../../lib/conversation/types";
+import { searchTerms, searchTitleText } from "../../lib/conversation/search-picker";
 import { openTarget } from "../open-target";
 import { sectionDisplay, type SectionKind } from "../list-sections";
 import type { SectionStore } from "../section-store";
 import {
+  HighlightedText,
   LinkRow,
   WorkLink,
   notFoundMessage,
@@ -31,6 +34,7 @@ import {
   Section,
   TopBar,
 } from "../parts";
+import { SearchPreviewSheet } from "./ConversationScreen";
 import type { PhoneNavigation } from "../routes";
 import "./ListScreens.css";
 
@@ -811,29 +815,49 @@ function SearchResults({
   projectName,
   navigation,
   now,
+  onPreview,
 }: {
   query: string;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
   projectName: (id: string) => string;
   navigation: PhoneNavigation;
   now: () => number;
+  onPreview: (result: SearchResult) => void;
 }) {
-  const { data, error } = useSWR(["phone-search", query], () => search(query));
+  const { data, error } = useSWR(["phone-search", query], ([, value]) => search(value));
   if (error) return <p className="p-4 text-[13px] text-wait">{(error as Error).message}</p>;
   if (!data) return null;
   if (data.results.length === 0)
     return <p className="p-4 text-[13px] text-muted">「{query}」を含む会話はありません</p>;
+  const terms = searchTerms(query);
   return data.results.map((result) => (
     <LinkRow
       key={`${result.type}:${result.id}`}
       url={searchUrl(result)}
       navigation={navigation}
-      first={{ title: result.title, aside: formatElapsed(result.lastActivityAt, { now }) }}
+      first={{
+        title: (
+          <>
+            {result.kind === "thread" ? "スレッド: " : ""}
+            <HighlightedText text={result.title} terms={terms} />
+          </>
+        ),
+        aside: formatElapsed(result.lastActivityAt, { now }),
+      }}
       second={
         <>
           <RowStatus text={searchKind(result)} />
           <RowProject name={projectName(result.projectId)} />
         </>
+      }
+      action={
+        <button
+          type="button"
+          className="min-h-11 shrink-0 rounded-lg border border-accent px-3 text-[13px] font-bold text-accent"
+          onClick={() => onPreview(result)}
+        >
+          プレビュー
+        </button>
       }
     />
   ));
@@ -842,12 +866,14 @@ function SearchResults({
 export function SearchScreen({
   query,
   search,
+  preview,
   inbox,
   navigation,
   now,
 }: {
   query: string;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
+  preview: (id: string, signal?: AbortSignal) => Promise<ConversationHistory>;
   inbox: Pick<InboxStore, "projects">;
   navigation: PhoneNavigation;
   now: () => number;
@@ -856,6 +882,18 @@ export function SearchScreen({
   const projectName = (id: string) =>
     projects.data?.projects.find((project) => project.id === id)?.name ?? "";
   const term = query.trim();
+  const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
+  const [previewing, setPreviewing] = useState<SearchResult | null>(null);
+  const [lastQuery, setLastQuery] = useState(query);
+  if (lastQuery !== query) {
+    setLastQuery(query);
+    setPreviewing(null);
+  }
+  const closePreview = () => {
+    setPreviewing(null);
+    if (navigation.sheet() === "search-preview") navigation.closeSheet();
+  };
+  const shown = previewing && sheet === "search-preview" ? previewing : null;
   return (
     <>
       <TopBar title="検索" />
@@ -866,13 +904,14 @@ export function SearchScreen({
           aria-label="探す語"
           defaultValue={query}
           className="h-11 w-full rounded border border-line px-3 text-base"
-          onChange={(event) =>
-            navigation.replace(
+          onChange={(event) => {
+            setPreviewing(null);
+            navigation.replaceClosingSheet(
               event.target.value
                 ? `/search?${new URLSearchParams({ q: event.target.value })}`
                 : "/search",
-            )
-          }
+            );
+          }}
         />
       </div>
       <main className="flex-1 overflow-y-auto">
@@ -883,11 +922,32 @@ export function SearchScreen({
             projectName={projectName}
             navigation={navigation}
             now={now}
+            onPreview={(result) => {
+              setPreviewing(result);
+              navigation.openSheet("search-preview");
+            }}
           />
         ) : (
-          <p className="p-4 text-[13px] text-muted">会話の題名から探します</p>
+          <p className="p-4 text-[13px] text-muted">会話の題名や本文から探します</p>
         )}
       </main>
+      {shown ? (
+        <SearchPreviewSheet
+          target={{
+            id: shown.id,
+            title: searchTitleText(shown),
+            terms: searchTerms(term),
+          }}
+          load={preview}
+          now={now}
+          onOpen={() => {
+            setPreviewing(null);
+            navigation.open(searchUrl(shown));
+          }}
+          onClose={closePreview}
+          onOpenImages={navigation.openViewer}
+        />
+      ) : null}
     </>
   );
 }

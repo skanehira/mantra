@@ -896,7 +896,7 @@ it("表示先の違う履歴を戻しても対象を開かず、ツリーの開�
   first.controller.toggleTree();
   first.controller.positions.addCommand("project work");
   first.controller.openRight({ view: "timeline", target: "a-chat" });
-  await first.controller.navigate("/search?q=work");
+  await first.controller.navigate("/help?x=work");
   expect(window.history.state.workspaceId).toBe("a");
   first.dispose();
   window.history.replaceState(null, "", "/");
@@ -906,7 +906,7 @@ it("表示先の違う履歴を戻しても対象を開かず、ツリーの開�
     other.controller.right.current,
     other.controller.snapshot().treeOpen,
   ]).toEqual([[], null, false]);
-  window.history.replaceState({ workspaceId: "b", mantraDepth: 1 }, "", "/search?q=other");
+  window.history.replaceState({ workspaceId: "b", mantraDepth: 1 }, "", "/help?x=other");
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect([open.mock.calls.at(-1), window.location.href.endsWith("/")]).toEqual([
     [{ kind: "home" }],
@@ -965,7 +965,7 @@ it("所属からプロジェクトが外れると検索・ジャンプ履歴を�
   const guard = { id: "a", reset: false, navigate: async () => {} };
   const first = createBrowserController(window, vi.fn(), guard);
   first.controller.positions.addCommand("find secret");
-  first.controller.positions.setJumps([{ url: "/search?q=secret", window: "main", line: 2 }]);
+  first.controller.positions.setJumps([{ url: "/help", window: "main", line: 2 }]);
   first.controller.toggleTree();
   first.dispose();
   const same = createBrowserController(window, vi.fn(), guard);
@@ -1008,7 +1008,7 @@ it("初回の確認中に別の所属の履歴に戻ったら、最新の URL �
   const history = watchWorkspaceHistory(window, workspace, () => true);
   try {
     const first = history.open();
-    window.history.replaceState({ workspaceId: "B", mantraDepth: 0 }, "", "/search?q=secret");
+    window.history.replaceState({ workspaceId: "B", mantraDepth: 0 }, "", "/help");
     window.dispatchEvent(new PopStateEvent("popstate"));
     release(spaces);
     await first;

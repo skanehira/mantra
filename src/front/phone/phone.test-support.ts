@@ -160,6 +160,11 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       lastSeq: events.at(-1)?.seq ?? 0,
       hasMore: false,
     })),
+    preview: vi.fn<ConversationApi["preview"]>(async (id) => ({
+      id,
+      cwd: data.conversation.cwd,
+      events,
+    })),
     toolResultContent: vi.fn<ConversationApi["toolResultContent"]>(async () => ({ content: "" })),
     projects: vi.fn(async () => []),
     start: vi.fn(async () => ({ conversation: data.conversation })),

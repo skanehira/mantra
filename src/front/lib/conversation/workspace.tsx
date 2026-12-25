@@ -15,6 +15,7 @@ import { ItemWindow } from "../../items/ItemWindow";
 import type { BufferController } from "../../buffer/controller";
 import { registerConversationStart } from "../../components/conversation/ConversationStart";
 import { registerConversationResume } from "../../components/conversation/ConversationResume";
+import { registerConversationSearch } from "../../components/conversation/ConversationSearch";
 import type { ResumeApi } from "./resume-api";
 import type { StartProject } from "./start-modal";
 import { ConversationPage } from "../../pages/conversation/ConversationPage";
@@ -237,7 +238,6 @@ export function createConversationWorkspace(
       ...lifecycleOptions,
       controller,
       conversations: api,
-      clock: env,
       showConversation,
       subscribe: subscribeChanges,
       lookup: (id) => sessions.get(id)?.snapshot().data?.conversation,
@@ -475,8 +475,6 @@ export function createConversationWorkspace(
       previous.recap?.leave();
     }
     const openAtTail = requestsConversationTail(route);
-    const lifecycleScreen = lifecycle?.screen(route);
-    if (lifecycleScreen) return lifecycleScreen;
     if (route.kind === "home")
       return {
         kind: "ready",
@@ -674,6 +672,8 @@ export function createConversationWorkspace(
       const unregisterResume =
         resumeApi &&
         registerConversationResume(controller, resumeApi, () => env.now(), currentProject);
+      const unregisterSearch =
+        lifecycleOptions && registerConversationSearch(controller, lifecycleOptions.api, api, env);
       const unregisterLifecycle = lifecycle?.start();
       const unsubscribeFileFocus = progress && controller.subscribe(releaseUnavailableFileFocus);
       const unregisterTimeline = progress
@@ -766,6 +766,7 @@ export function createConversationWorkspace(
       return () => {
         unregister();
         unregisterResume?.();
+        unregisterSearch?.();
         unregisterTimeline?.();
         unregisterLifecycle?.();
         unsubscribeFileFocus?.();

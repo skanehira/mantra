@@ -10,9 +10,8 @@ import { BufferController, BufferControllerContext } from "./controller";
 import type { KeymapEntry } from "./keymap/registry";
 import type { LineInfo } from "./line";
 import { ItemWindow } from "../items/ItemWindow";
-import { SearchResults } from "../components/lifecycle/SearchResults";
-import { createConversationApi } from "../lib/conversation/api";
-import { createLifecycleApi } from "../lib/lifecycle/api";
+import { registerConversationSearch } from "../components/conversation/ConversationSearch";
+import type { ConversationApi } from "../lib/conversation/types";
 import { cursorText } from "../items/item-window.test-support";
 import { parseRoute, routeUrl, type Route } from "../lib/routes";
 import { createNavigation } from "../shell/navigation";
@@ -675,47 +674,87 @@ it("画面の移動を始めてから 1 秒たった後に次の画面の移動�
   expect([app.route(), app.cursor("画面 c")]).toEqual([tail("c"), "c1"]);
 });
 
-it("移った先の会話の検索が読み込み中の行を出すあいだに押したキーは、読み込み中の行に届かずに溜まり、結果の行が入った後に渡る", async () => {
-  const projects = deferred();
-  const fetcher: typeof fetch = async (input) => {
-    if (input === "/api/projects") {
-      await projects.promise;
-      return Response.json({ projects: [{ id: "p1", name: "予約" }] });
-    }
-    return Response.json({
-      results: [
-        {
-          type: "conversation",
-          kind: "chat",
-          id: "c1",
-          projectId: "p1",
-          title: "相談 1",
-          runState: "idle",
-          closedAt: null,
-          lastActivityAt: 1,
-        },
-      ],
-      truncated: false,
-    });
-  };
-  const app: App = await mount(tail("a"), {
-    content: (name) =>
-      name === "b" ? (
-        <SearchResults
-          api={createLifecycleApi(fetcher)}
-          conversations={createConversationApi(fetcher)}
-          query="相談"
-          subscribe={() => () => {}}
-          clock={{ now: () => 0, schedule: () => () => {} }}
-        />
-      ) : undefined,
+it("Space f で会話の検索の fuzzy finder を開き、候補が読み込み中のあいだに押したキーは主のバッファに届かず、候補が届くと先頭を選ぶ", async () => {
+  let resolveSearch!: (value: { results: unknown[]; truncated: boolean }) => void;
+  const search = new Promise<{ results: unknown[]; truncated: boolean }>((resolve) => {
+    resolveSearch = resolve;
   });
-  act(() => void app.controller.navigate(tail("b")));
-  await app.finish(tail("b"));
-  app.press(lastLine);
-  await act(async () => projects.resolve());
-  const list = within(screen.getByRole("region", { name: "会話を検索" })).getByRole("listbox");
-  await waitFor(() => expect(cursorText(list)).toContain("相談 1"));
+  const timers: { at: number; run: () => void }[] = [];
+  let now = 0;
+  const clock = {
+    now: () => now,
+    schedule: (run: () => void, ms: number) => {
+      const timer = { at: now + ms, run };
+      timers.push(timer);
+      return () => {
+        const index = timers.indexOf(timer);
+        if (index >= 0) timers.splice(index, 1);
+      };
+    },
+  };
+  const app: App = await mount(tail("a"));
+  const conversations = {
+    projects: async () => [{ id: "p1", name: "予約" }],
+    preview: async (id: string) => ({ id, cwd: "/project", events: [] }),
+    toolResultContent: async () => ({ content: "" }),
+  } as unknown as ConversationApi;
+  let unregister!: () => void;
+  act(() => {
+    unregister = registerConversationSearch(
+      app.controller,
+      { search: () => search as never },
+      conversations,
+      clock,
+    );
+  });
+  try {
+    act(() => {
+      app.press({ key: " " });
+      app.press({ key: "f" });
+    });
+    const dialog = screen.getByRole("dialog", { name: "会話を検索" });
+    const input = within(dialog).getByRole("combobox");
+    act(() => {
+      fireEvent.change(input, { target: { value: "相談" } });
+    });
+    act(() => {
+      now += 150;
+      for (const timer of timers.filter((item) => item.at <= now)) {
+        timers.splice(timers.indexOf(timer), 1);
+        timer.run();
+      }
+    });
+    expect(within(dialog).getByText("読み込み中")).toBeVisible();
+    act(() => {
+      app.press(lastLine);
+    });
+    expect(app.cursor("画面 a")).toBe("a1");
+    await act(async () => {
+      resolveSearch({
+        results: [
+          {
+            type: "conversation",
+            kind: "chat",
+            id: "c1",
+            projectId: "p1",
+            title: "相談 1",
+            runState: "idle",
+            closedAt: null,
+            lastActivityAt: 1,
+          },
+        ],
+        truncated: false,
+      });
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("option", { name: /相談 1/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+  } finally {
+    act(() => unregister());
+  }
 });
 
 it("ツリーにフォーカスがあるあいだに画面を移ると、ツリーが一覧を読み込み中でも、キーはツリーに届き、溜まらない", async () => {

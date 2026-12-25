@@ -23,6 +23,28 @@ vi.setConfig({ testTimeout: 15_000 });
 const mainTitle = "在庫の設計";
 const searchTitle = "会話を検索";
 
+function searchClock() {
+  const timers: { at: number; run: () => void }[] = [];
+  let now = 100_000;
+  return {
+    schedule: (run: () => void, ms: number) => {
+      const timer = { at: now + ms, run };
+      timers.push(timer);
+      return () => {
+        const index = timers.indexOf(timer);
+        if (index >= 0) timers.splice(index, 1);
+      };
+    },
+    advance(ms: number) {
+      now += ms;
+      for (const timer of timers.filter((item) => item.at <= now)) {
+        timers.splice(timers.indexOf(timer), 1);
+        timer.run();
+      }
+    },
+  };
+}
+
 function conversation(id: string): Snapshot {
   const thread = id.startsWith("t");
   return {
@@ -363,19 +385,26 @@ it("（US-076）残りの無い会話は確認を出さずに閉じ、閉じて�
 it.each([["在庫の質問", "/conversations/c1?thread=t1"]])(
   "検索結果「%s」で Enter を押すと対応する対象を開く",
   async (title, path) => {
-    const app = mount();
+    const clock = searchClock();
+    const app = mount(undefined, undefined, { schedule: clock.schedule });
     try {
       await screen.findByRole("region", { name: mainTitle });
       key(editor(mainTitle), " ", "f");
-      const command = screen.getByRole("textbox", { name: "コマンド" });
-      expect(command).toHaveValue("find ");
-      fireEvent.change(command, { target: { value: "find 在庫" } });
-      fireEvent.keyDown(command, { key: "Enter" });
-      await find(searchTitle, title);
-      expect(
-        screen.getByRole("region", { name: searchTitle }).querySelectorAll(".cm-editor"),
-      ).toHaveLength(0);
-      key(choose(searchTitle, title), "Enter");
+      const dialog = screen.getByRole("dialog", { name: searchTitle });
+      const input = within(dialog).getByRole("combobox");
+      fireEvent.change(input, { target: { value: "在庫" } });
+      act(() => clock.advance(150));
+      const option = await within(dialog).findByRole("option", { name: new RegExp(title) });
+      act(() => {
+        fireEvent.keyDown(input, { key: "ArrowDown" });
+      });
+      expect(option).toHaveAttribute("aria-selected", "true");
+      await waitFor(() =>
+        expect(dialog.querySelector(".cm-search-highlight")?.textContent).toBe("在庫"),
+      );
+      act(() => {
+        fireEvent.keyDown(input, { key: "Enter" });
+      });
       await waitFor(() => expect(location.pathname + location.search).toBe(path));
       expect(app.requests).toContainEqual({
         method: "GET",
@@ -393,22 +422,47 @@ it.each([["在庫の質問", "/conversations/c1?thread=t1"]])(
 it("SQLite の検索応答で閉じた会話・終えたスレッドを表示し、Enter で開く", async () => {
   const server = createLifecycleSearchFixture();
   const query = "在庫";
-  const searchUrl = "/search?" + new URLSearchParams({ q: query });
-  const app = mount(searchUrl, ({ path }) =>
-    path.startsWith("/api/search?") ? server.request(path) : undefined,
+  const clock = searchClock();
+  const app = mount(
+    "/conversations/c1",
+    ({ path }) => (path.startsWith("/api/search?") ? server.request(path) : undefined),
+    { schedule: clock.schedule },
   );
   try {
     const targets = [
       ["在庫の閉じた相談", "/conversations/closed"],
       ["在庫の終えたスレッド", "/conversations/closed?thread=t1"],
     ] as const;
-    for (const [title] of targets) await find(searchTitle, title);
-    expect(editor(searchTitle).state.doc.toString()).toContain("2 件");
+    await screen.findByRole("region", { name: mainTitle });
+    const open = async () => {
+      const view = editor(mainTitle);
+      act(() => view.focus());
+      key(view, " ", "f");
+      const dialog = screen.getByRole("dialog", { name: searchTitle });
+      const input = within(dialog).getByRole("combobox");
+      fireEvent.change(input, { target: { value: query } });
+      act(() => clock.advance(150));
+      await within(dialog).findByRole("option", { name: new RegExp(targets[0]![0]) });
+      return { dialog, input };
+    };
+    let { dialog, input } = await open();
+    expect(within(dialog).getByText(/「在庫」を含む会話\s+2 件/)).toBeVisible();
     for (const [title, url] of targets) {
-      await find(searchTitle, title);
-      key(choose(searchTitle, title), "Enter");
+      act(() => {
+        fireEvent.click(within(dialog).getByRole("option", { name: new RegExp(title) }));
+      });
+      expect(within(dialog).getByRole("option", { name: new RegExp(title) })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      act(() => {
+        fireEvent.keyDown(input, { key: "Enter" });
+      });
       await waitFor(() => expect(location.pathname + location.search).toBe(url));
-      await act(async () => app.controller.navigate(searchUrl));
+      if (title !== targets.at(-1)![0]) {
+        await screen.findByRole("region", { name: mainTitle });
+        ({ dialog, input } = await open());
+      }
     }
   } finally {
     await act(async () => app.close());
@@ -527,11 +581,9 @@ it("残りを確かめているあいだに別の画面へ移ると、確かめ�
   try {
     await screen.findByRole("region", { name: mainTitle });
     key(editor(mainTitle), " ", "z");
-    await act(async () => app.controller.navigate("/search?q=在庫"));
-    await find(searchTitle, "在庫の設計");
-    const rows = choose(searchTitle, "在庫の設計");
-    key(rows, "j");
-    expect(app.controller.currentLine()?.text).toContain("スレッド: 在庫の質問");
+    await act(async () => app.controller.navigate("/"));
+    await screen.findByRole("region", { name: "一覧" });
+    expect(location.pathname).toBe("/");
     await act(async () => resolveSummary(Response.json(leftover)));
     expect({ dialog: dialog(), notice: app.controller.snapshot().notice }).toEqual({
       dialog: null,
@@ -980,28 +1032,45 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
   }
 });
 
-it("検索を開いたまま inbox の配信だけを受けて結果を読み直す", async () => {
-  let changed = false;
-  const app = mount("/search?q=在庫", (request) => {
-    if (request.path.startsWith("/api/search?")) {
-      return Response.json(
-        changed
-          ? { results: [{ ...results[0], title: "在庫の追加" }], truncated: true }
-          : { results: [], truncated: false },
-      );
-    }
-  });
+it("検索を開いているあいだに inbox の配信が届いても、候補とプレビューを読み直さない", async () => {
+  const clock = searchClock();
+  let searchCalls = 0;
+  const app = mount(
+    undefined,
+    (request) => {
+      if (request.path.startsWith("/api/search?")) {
+        searchCalls++;
+        return Response.json({
+          results: [{ ...results[0], title: "在庫の追加" }],
+          truncated: true,
+        });
+      }
+    },
+    { schedule: clock.schedule },
+  );
   try {
+    await screen.findByRole("region", { name: mainTitle });
     act(() => app.socket.onopen?.());
-    await find(searchTitle, "一致する会話はありません");
-    changed = true;
+    key(editor(mainTitle), " ", "f");
+    const dialog = screen.getByRole("dialog", { name: searchTitle });
+    const input = within(dialog).getByRole("combobox");
+    fireEvent.change(input, { target: { value: "在庫" } });
+    act(() => clock.advance(150));
+    await within(dialog).findByRole("option", { name: /在庫の追加/ });
+    const previewReads = () => app.requests.filter(({ path }) => path.includes("/events?")).length;
+    const reads = previewReads();
     act(() =>
       app.socket.onmessage?.({
         data: JSON.stringify({ topic: "inbox", seq: 1, type: "changed", payload: {} }),
       }),
     );
-    await find(searchTitle, "在庫の追加");
-    expect(editor(searchTitle).state.doc.toString()).toContain("(100 件まで)");
+    await act(async () => {});
+    expect({ searchCalls, previewReads: previewReads() }).toEqual({
+      searchCalls: 1,
+      previewReads: reads,
+    });
+    expect(within(dialog).getByRole("option", { name: /在庫の追加/ })).toBeVisible();
+    expect(within(dialog).getByText(/\(100 件まで\)/)).toBeVisible();
   } finally {
     app.close();
   }
@@ -1033,29 +1102,29 @@ it("残りを確かめているあいだに Esc を押すと、確かめをや�
   }
 });
 
-it.each([
-  ["/search?q=在庫", searchTitle, "在庫の質問", 0],
-  ["/conversations/c1?thread=t1", "スレッド: 在庫の質問", "在庫を確認しました", 3],
-])("%s の再読込で実行を読み込んでからカーソルを復元する", async (url, title, target, column) => {
-  const first = mount(url);
-  try {
-    await find(title, target);
-    const view = choose(title, target);
-    act(() => view.dispatch({ selection: { anchor: view.state.selection.main.head + 3 } }));
-  } finally {
-    first.close();
-  }
-  const second = mount(url);
-  try {
-    await find(title, target);
-    const view = editor(title);
-    const head = view.state.selection.main.head;
-    expect(view.state.doc.lineAt(head).text).toContain(target);
-    expect(head - view.state.doc.lineAt(head).from).toBe(column);
-  } finally {
-    second.close();
-  }
-});
+it.each([["/conversations/c1?thread=t1", "スレッド: 在庫の質問", "在庫を確認しました", 3]])(
+  "%s の再読込で実行を読み込んでからカーソルを復元する",
+  async (url, title, target, column) => {
+    const first = mount(url);
+    try {
+      await find(title, target);
+      const view = choose(title, target);
+      act(() => view.dispatch({ selection: { anchor: view.state.selection.main.head + 3 } }));
+    } finally {
+      first.close();
+    }
+    const second = mount(url);
+    try {
+      await find(title, target);
+      const view = editor(title);
+      const head = view.state.selection.main.head;
+      expect(view.state.doc.lineAt(head).text).toContain(target);
+      expect(head - view.state.doc.lineAt(head).from).toBe(column);
+    } finally {
+      second.close();
+    }
+  },
+);
 
 it("右のスレッドの表示・再接続・終了を閲覧中の会話として配信する", async () => {
   const scheduled = new Map<number, () => void>();

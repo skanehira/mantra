@@ -240,3 +240,293 @@ it("ストックの「直す」からブラウザで戻って進んでも入力�
   stop();
   expect(navigation.current()).toBe("/");
 });
+
+function delayedHistoryWindow(initial: string) {
+  const entries: { url: string; state: unknown }[] = [{ url: initial, state: null }];
+  let index = 0;
+  const listeners = new Set<() => void>();
+  const calls: string[] = [];
+  let pending: (() => void) | null = null;
+  const location = () => new URL(entries[index]!.url, "http://localhost");
+  const browser = {
+    location: {
+      get pathname() {
+        return location().pathname;
+      },
+      get search() {
+        return location().search;
+      },
+    },
+    history: {
+      get state() {
+        return entries[index]!.state;
+      },
+      pushState(next: unknown, _title: string, to: string) {
+        entries.splice(index + 1);
+        entries.push({ url: to, state: structuredClone(next) });
+        index++;
+      },
+      replaceState(next: unknown, _title: string, to: string) {
+        entries[index] = { url: to, state: structuredClone(next) };
+      },
+      back() {
+        calls.push("back");
+        pending = () => {
+          index = Math.max(0, index - 1);
+          listeners.forEach((listener) => listener());
+        };
+      },
+      go(delta: number) {
+        calls.push(`go:${delta}`);
+        pending = () => {
+          index = Math.min(entries.length - 1, Math.max(0, index + delta));
+          listeners.forEach((listener) => listener());
+        };
+      },
+    },
+    addEventListener(_type: string, listener: () => void) {
+      listeners.add(listener);
+    },
+    removeEventListener(_type: string, listener: () => void) {
+      listeners.delete(listener);
+    },
+  } as unknown as Parameters<typeof createHistoryNavigation>[0];
+  return {
+    browser,
+    calls,
+    completeBack() {
+      const run = pending;
+      pending = null;
+      run?.();
+    },
+  };
+}
+
+it("シートを閉じる待ちの間に open すると、待ちの完了後に会話を開く", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.open("/conversations/c1");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["go:-1"] });
+  stop();
+});
+
+it("シートを閉じる待ちの間に replace すると、待ちの完了後に URL を置き換える", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.replace("/");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/", sheet: null, calls: ["go:-1"] });
+  stop();
+});
+
+it("シートを閉じる待ちの間に back すると、待ちの完了後に前の画面へ戻り、待ちが残らない", () => {
+  const fake = delayedHistoryWindow("/projects/p1");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/search?q=old");
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.back();
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/search?q=new", sheet: null, calls: ["go:-1", "back"] });
+  fake.completeBack();
+  expect({ url: navigation.current(), calls: fake.calls }).toEqual({
+    url: "/projects/p1",
+    calls: ["go:-1", "back"],
+  });
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=later");
+  expect(fake.calls).toEqual(["go:-1", "back", "go:-1"]);
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({
+    url: "/search?q=later",
+    sheet: null,
+    calls: ["go:-1", "back", "go:-1"],
+  });
+  stop();
+});
+
+it("シートを閉じる待ちの間に home すると、待ちの完了後に一覧へ移る", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.home();
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/", sheet: null, calls: ["go:-1"] });
+  stop();
+});
+
+it("シートを閉じる待ちの間に openSheet すると、待ちの完了後にそのシートを開く", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.openSheet("status");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/search?q=new", sheet: "status", calls: ["go:-1"] });
+  stop();
+});
+
+it("シートを閉じる待ちの間に closeSheet しても、待ちの完了後はシートが無いので何もしない", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.closeSheet();
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/search?q=new", sheet: null, calls: ["go:-1"] });
+  stop();
+});
+
+function assertPendingCleared(
+  navigation: ReturnType<typeof createHistoryNavigation>,
+  fake: ReturnType<typeof delayedHistoryWindow>,
+) {
+  const before = fake.calls.length;
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=after");
+  expect(fake.calls.slice(before)).toEqual(["go:-1"]);
+  fake.completeBack();
+  expect({ url: navigation.current(), sheet: navigation.sheet() }).toEqual({
+    url: "/search?q=after",
+    sheet: null,
+  });
+}
+
+it("シートを閉じる待ちの間に open すると、待ちの完了後に会話を開き、待ちが残らない", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.closeSheet();
+  navigation.open("/conversations/c1");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["back"] });
+  assertPendingCleared(navigation, fake);
+  stop();
+});
+
+it("ビューアを閉じる待ちの間に open すると、待ちの完了後に会話を開き、待ちが残らない", () => {
+  const fake = delayedHistoryWindow("/conversations/c1");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openViewer(shots, 0);
+  navigation.closeViewer();
+  navigation.open("/conversations/c2");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    viewer: navigation.viewer(),
+    calls: fake.calls,
+  }).toEqual({
+    url: "/conversations/c2",
+    sheet: null,
+    viewer: null,
+    calls: ["back"],
+  });
+  assertPendingCleared(navigation, fake);
+  stop();
+});
+
+it("back の待ちの間に open すると、待ちの完了後に会話を開き、待ちが残らない", () => {
+  const fake = delayedHistoryWindow("/projects/p1");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/search?q=old");
+  navigation.back();
+  navigation.open("/conversations/c1");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["back"] });
+  assertPendingCleared(navigation, fake);
+  stop();
+});
+
+it("home の待ちの間に open すると、待ちの完了後に会話を開き、待ちが残らない", () => {
+  const fake = delayedHistoryWindow("/projects/p1");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/search?q=old");
+  navigation.home();
+  navigation.open("/conversations/c1");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["go:-1"] });
+  assertPendingCleared(navigation, fake);
+  stop();
+});
+
+it("シートを閉じる待ちの間に back と open を順に呼ぶと、back の完了後に open が実行される", () => {
+  const fake = delayedHistoryWindow("/projects/p1");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/search?q=old");
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.back();
+  navigation.open("/conversations/c1");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/search?q=new", sheet: null, calls: ["go:-1", "back"] });
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/conversations/c1", sheet: null, calls: ["go:-1", "back"] });
+  assertPendingCleared(navigation, fake);
+  stop();
+});

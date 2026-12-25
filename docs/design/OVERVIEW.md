@@ -122,7 +122,7 @@ stateDiagram-v2
 | 会話する | [会話の振り返り](features/recap.md) | 会話を未読の先頭から開き、AI の質問を判断待ちに出す |
 | 会話する | [ストックとスレッド](features/stock-thread.md) | 箇所を選んだ質問と指示を書きためて送る |
 | 会話する | [ファイル](features/files.md) | ファイルを探して読む。回答のパスのファイルは横に並べる |
-| 会話する | [会話の締めくくり](features/conversation-lifecycle.md) | 残りを確かめて閉じ、あとで探して再開する。worktree とブランチは条件で消す |
+| 会話する | [会話の締めくくり](features/conversation-lifecycle.md) | 残りを確かめて閉じ、あとで検索して再開する。worktree とブランチは条件で消す |
 | 会話する | [プロジェクトの会話を探す](features/conversation-resume.md) | 題名で絞り込み、Mantra・Claude Code・Codex CLI の会話を探して開く |
 | 会話する | [コマンド行のシェルコマンド](features/command-line-shell.md) | コマンド行でシェルコマンドを実行し、出力を入力欄に入れる |
 | 会話する | [入力欄の日本語入力](features/prompt-ime.md) | IME を切り替えず、入力欄でローマ字から日本語に変換する |

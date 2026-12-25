@@ -1,4 +1,3 @@
-import type { ScreenContent } from "../../App";
 import type {
   BufferController,
   FeatureModal,
@@ -8,12 +7,11 @@ import type {
 } from "../../buffer/controller";
 import type { RightView } from "../../buffer/right-window";
 import { createCloseConfirmModal } from "../../components/lifecycle/CloseConfirmModal";
-import { SearchResults, searchTitle } from "../../components/lifecycle/SearchResults";
 import { ThreadPreview, threadView } from "../../components/lifecycle/ThreadPreview";
-import type { LifecycleClock, LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
+import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { ConversationApiError } from "../conversation/api";
 import type { Conversation, ConversationApi } from "../conversation/types";
-import { parseRoute, routeUrl, type Route } from "../routes";
+import { parseRoute } from "../routes";
 import type { LifecycleApi } from "./api";
 import {
   checkingMessage,
@@ -297,7 +295,6 @@ export function createLifecycleWorkspace({
   controller,
   conversations,
   subscribe,
-  clock,
   showConversation,
   lookup,
   reloadListings,
@@ -305,7 +302,6 @@ export function createLifecycleWorkspace({
   controller: BufferController;
   conversations: ConversationApi;
   subscribe: LifecycleFeed;
-  clock: LifecycleClock;
   showConversation: (id: string) => () => void;
   lookup: (id: string) => Conversation | undefined;
   reloadListings?: () => Promise<void>;
@@ -318,15 +314,6 @@ export function createLifecycleWorkspace({
       return;
     }
     controller.notify("締めくくる操作は会話の表示で使えます", "error");
-  };
-  const find = (args: string[]) => {
-    const q = args.join(" ").trim();
-    if (!q) return controller.notify("検索する語を入れてください", "error");
-    if (Array.from(q).length > 200)
-      return controller.notify("検索する語は 200 文字までです", "error");
-    return controller.navigate(
-      routeUrl({ kind: "search", query: new URLSearchParams({ q }).toString() }),
-    );
   };
   return {
     closeFromRow(id: string, title: string, projectId: string) {
@@ -346,45 +333,14 @@ export function createLifecycleWorkspace({
           views: ["conversation"],
           run: openClose,
         }),
-        controller.actions.register({
-          name: "search.open",
-          label: searchTitle,
-          group: "そのほか",
-          where: "どこでも",
-          run: () => controller.openCommand("find "),
-        }),
         controller.commands.register({
           name: "close",
           label: "会話を締めくくる",
           where: "会話",
           run: openClose,
         }),
-        controller.commands.register({ name: "find", label: searchTitle, run: find }),
       ];
       return () => unregister.forEach((remove) => remove());
-    },
-    screen(route: Route): ScreenContent | undefined {
-      if (route.kind !== "search") return;
-      const query = new URLSearchParams(route.query).get("q")?.trim() ?? "";
-      if (Array.from(query).length > 200)
-        return {
-          kind: "error",
-          error: { code: "invalid_input", message: "検索する語は 200 文字までです" },
-        };
-      return {
-        kind: "ready",
-        fullWindow: true,
-        title: searchTitle,
-        content: (
-          <SearchResults
-            query={query}
-            api={api}
-            conversations={conversations}
-            subscribe={subscribe}
-            clock={clock}
-          />
-        ),
-      };
     },
     right(view: RightView) {
       if (view.view === threadView) {

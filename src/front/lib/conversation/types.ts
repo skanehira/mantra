@@ -76,6 +76,7 @@ export type Project = {
   conversations: { id: string; title: string }[];
 };
 export type EventsPage = { events: Event[]; lastSeq: number; hasMore: boolean };
+export type ConversationHistory = { id?: string; cwd: string; events: Event[] };
 export type MessageResult =
   | {
       result: "delivered";
@@ -88,6 +89,7 @@ export type MessageResult =
 export type ConversationApi = {
   get(this: void, id: string): Promise<Snapshot>;
   events(this: void, id: string, after: number): Promise<EventsPage>;
+  preview(this: void, id: string, signal?: AbortSignal): Promise<ConversationHistory>;
   toolResultContent(
     this: void,
     id: string,

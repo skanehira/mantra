@@ -126,6 +126,8 @@ export type LineInfo = {
   skip?: true;
   openEvidence?: (states: FoldStates) => void;
   field?: FieldDef;
+  highlights?: readonly { from: number; to: number }[];
+  noHighlight?: true;
 };
 
 export type ColumnDef = {

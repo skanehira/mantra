@@ -101,6 +101,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
     prMerge: async () => ({ result: "started" }),
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
+    preview: async (id) => ({ id, cwd: snapshot.conversation.cwd, events: [] }),
     toolResultContent: async () => ({ content: "" }),
     projects: async () => [],
     start: async () => ({ conversation: snapshot.conversation }),

@@ -95,7 +95,19 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
       if (path === "/api/projects")
         return route.fulfill({
           json: {
-            projects: [{ id: "p1", name: project, conversations: [] }],
+            urgent: [],
+            projects: [
+              {
+                id: "p1",
+                name: project,
+                colorIndex: 0,
+                counts: { decision: 0, instruction: 0, working: 0 },
+                conversationTotal: 2,
+                conversations: [],
+                terminals: [],
+              },
+            ],
+            homeTerminals: [],
           },
         });
       if (path === "/api/projects/p1/conversations")
@@ -191,12 +203,16 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await expect(prompt).toHaveCount(0);
   await page.keyboard.press("Space");
   await page.keyboard.press("f");
-  const command = page.getByRole("textbox", { name: "コマンド", exact: true });
-  await command.fill("find 在庫");
-  await command.press("Enter");
-  const results = page.getByRole("region", { name: "会話を検索", exact: true });
-  await expect(results.getByText(threadTitle, { exact: false })).toBeVisible();
-  await capture(page, "スレッドが並ぶ検索結果");
+  const finder = page.getByRole("dialog", { name: "会話を検索", exact: true });
+  await expect(finder).toBeVisible();
+  await finder.getByRole("combobox", { name: "会話の題名や本文を検索" }).fill("在庫");
+  const option = finder.getByRole("option", { name: new RegExp(threadTitle) });
+  await expect(option).toBeVisible();
+  await expect(option).toHaveAttribute("aria-selected", "true");
+  await expect(
+    finder.locator(".cm-line", { hasText: "在庫不足のときは確保せず、品切れを返します。" }),
+  ).toBeVisible();
+  await capture(page, "会話の検索の fuzzy finder にスレッドが並び、右にプレビューを表示した状態");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/conversations/c1?thread=t1");
   const threadRegion = page.getByRole("region", { name: "スレッド: " + threadTitle });

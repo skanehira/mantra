@@ -239,6 +239,7 @@ function Screen({
           <SearchScreen
             query={screen.query}
             search={services.search}
+            preview={services.conversations.api.preview}
             inbox={inbox}
             navigation={navigation}
             now={() => services.conversations.env.now()}

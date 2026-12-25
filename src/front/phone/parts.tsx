@@ -1,8 +1,35 @@
-import { useId, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useId,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { highlightParts } from "../lib/conversation/search-picker";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
 
 const clip = "min-w-0 truncate whitespace-nowrap";
+const highlightStyle: CSSProperties = {
+  backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
+};
+
+export function HighlightedText({ text, terms }: { text: string; terms: readonly string[] }) {
+  return (
+    <>
+      {highlightParts(text, terms).map((part, index) =>
+        part.match ? (
+          <mark key={index} className="text-inherit" style={highlightStyle}>
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
 
 export function TopBar({
   title,
@@ -39,35 +66,40 @@ export function LinkRow({
   first,
   second,
   unread = false,
+  action,
 }: {
   url: string;
   sheet?: PhoneSheet | null;
   navigation: Pick<PhoneNavigation, "open">;
-  first: { title: string; aside?: string };
+  first: { title: ReactNode; aside?: string };
   second: ReactNode;
   unread?: boolean;
+  action?: ReactNode;
 }) {
   const open = (event: MouseEvent) => {
     event.preventDefault();
     navigation.open(url, sheet ?? undefined);
   };
   return (
-    <a
-      href={url}
-      onClick={open}
-      className="block min-h-11 border-b border-line bg-surface px-4 py-2 text-ink no-underline active:bg-sel"
-    >
-      <span className="flex items-baseline gap-2">
-        {unread ? <span className="shrink-0 text-[10px] text-accent">●</span> : null}
-        <span className={`${clip} flex-1 text-[15px] ${unread ? "font-bold" : ""}`}>
-          {first.title}
+    <div className="flex items-start gap-2 border-b border-line bg-surface pr-2">
+      <a
+        href={url}
+        onClick={open}
+        className="block min-h-11 flex-1 px-4 py-2 text-ink no-underline active:bg-sel"
+      >
+        <span className="flex items-baseline gap-2">
+          {unread ? <span className="shrink-0 text-[10px] text-accent">●</span> : null}
+          <span className={`${clip} flex-1 text-[15px] ${unread ? "font-bold" : ""}`}>
+            {first.title}
+          </span>
+          {first.aside ? (
+            <span className="shrink-0 text-xs text-muted tabular-nums">{first.aside}</span>
+          ) : null}
         </span>
-        {first.aside ? (
-          <span className="shrink-0 text-xs text-muted tabular-nums">{first.aside}</span>
-        ) : null}
-      </span>
-      <span className="mt-0.5 flex items-baseline gap-2 text-[13px]">{second}</span>
-    </a>
+        <span className="mt-0.5 flex items-baseline gap-2 text-[13px]">{second}</span>
+      </a>
+      {action ? <div className="shrink-0 self-center">{action}</div> : null}
+    </div>
   );
 }
 
@@ -295,6 +327,8 @@ export function Sheet({
   title,
   onClose,
   closeLabel = "閉じる",
+  showClose = true,
+  action,
   fitInput,
   details,
   describedBy,
@@ -303,6 +337,8 @@ export function Sheet({
   title: string;
   onClose: () => void;
   closeLabel?: string;
+  showClose?: boolean;
+  action?: ReactNode;
   fitInput?: boolean;
   details?: ReactNode;
   describedBy?: string;
@@ -329,13 +365,16 @@ export function Sheet({
         <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
           <div className="flex shrink-0 items-center border-b border-line px-4">
             <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
-            <button
-              type="button"
-              className="button-content h-11 min-w-11 text-accent"
-              onClick={onClose}
-            >
-              {closeLabel}
-            </button>
+            {action}
+            {showClose ? (
+              <button
+                type="button"
+                className="button-content h-11 min-w-11 text-accent"
+                onClick={onClose}
+              >
+                {closeLabel}
+              </button>
+            ) : null}
           </div>
           {details}
         </div>

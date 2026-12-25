@@ -46,6 +46,7 @@ import { openWebLink } from "../lib/browser";
 import { markdownLinks, linkAt, webMarkdown } from "../lib/files/markdown-links";
 import { documentSelection } from "./stock";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
+import { highlightParts } from "../lib/conversation/search-picker";
 import { strongestSymbol } from "../lib/stock/marks";
 import { ImageStrip } from "./images";
 import { quoteLineAttribute } from "./quote";
@@ -436,7 +437,11 @@ function LinkText({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 
-function SegmentView({ segment }: { segment: Segment }) {
+const markStyle = {
+  backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
+};
+
+function SegmentView({ segment, highlight }: { segment: Segment; highlight?: readonly string[] }) {
   if (segment.kind === "cell-break")
     return <br data-col={segment.from} data-col-end={segment.to} />;
   if (segment.kind === "atom")
@@ -449,7 +454,7 @@ function SegmentView({ segment }: { segment: Segment }) {
     return (
       <LinkText key={segment.url} url={segment.url}>
         {segment.parts.map((part) => (
-          <SegmentView key={part.from} segment={part} />
+          <SegmentView key={part.from} segment={part} highlight={highlight} />
         ))}
       </LinkText>
     );
@@ -457,7 +462,17 @@ function SegmentView({ segment }: { segment: Segment }) {
   const className = formats.map((format) => formatClass[format]).join(" ");
   return (
     <span data-col={from} className={className}>
-      {text}
+      {highlight?.length
+        ? highlightParts(text, highlight).map((part, index) =>
+            part.match ? (
+              <mark key={index} className="text-inherit" style={markStyle}>
+                {part.text}
+              </mark>
+            ) : (
+              <Fragment key={index}>{part.text}</Fragment>
+            ),
+          )
+        : text}
     </span>
   );
 }
@@ -504,10 +519,12 @@ export function MarkdownLineView({
   line,
   quoteLine,
   mark,
+  highlight,
 }: {
   line: MarkdownLine;
   quoteLine?: number;
   mark?: string;
+  highlight?: readonly string[];
 }) {
   return (
     <div
@@ -516,7 +533,7 @@ export function MarkdownLineView({
     >
       {mark ? <span className="absolute -left-4 select-none text-accent">{mark}</span> : null}
       {line.segments.map((segment) => (
-        <SegmentView key={segment.from} segment={segment} />
+        <SegmentView key={segment.from} segment={segment} highlight={highlight} />
       ))}
     </div>
   );
@@ -578,11 +595,13 @@ function TableRowView({
   align,
   quoteLine,
   mark,
+  highlight,
 }: {
   row: TableRow;
   align: Align[];
   quoteLine?: number;
   mark?: string;
+  highlight?: readonly string[];
 }) {
   const Cell = row.head ? "th" : "td";
   return (
@@ -598,7 +617,7 @@ function TableRowView({
           ) : null}
           <div className="w-max max-w-[16em] whitespace-pre-wrap break-words">
             {segments.map((segment) => (
-              <SegmentView key={segment.from} segment={segment} />
+              <SegmentView key={segment.from} segment={segment} highlight={highlight} />
             ))}
           </div>
         </Cell>
@@ -611,10 +630,12 @@ function MarkdownTableView({
   table,
   quoteLine,
   markOf,
+  highlight,
 }: {
   table: MarkdownTable;
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
+  highlight?: readonly string[];
 }) {
   const row = (item: TableRow) => (
     <TableRowView
@@ -627,6 +648,7 @@ function MarkdownTableView({
           ? strongestSymbol([markOf?.(item.line), markOf?.(table.delimiter)])
           : markOf?.(item.line)
       }
+      highlight={highlight}
     />
   );
   return (
@@ -824,6 +846,7 @@ type MarkdownProps = {
   onOpenImages: OpenImages;
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
+  highlight?: readonly string[];
   className?: string;
 };
 
@@ -850,6 +873,7 @@ export function MarkdownContent({
   onOpenImages,
   quoteLine,
   markOf,
+  highlight,
   className = "text-[15px] leading-relaxed",
 }: MarkdownProps & {
   document: ReturnType<typeof useMarkdownDocument>;
@@ -939,7 +963,12 @@ export function MarkdownContent({
         if (block.kind === "table")
           return (
             <Fragment key={block.table.first}>
-              <MarkdownTableView table={block.table} quoteLine={quoteLine} markOf={markOf} />
+              <MarkdownTableView
+                table={block.table}
+                quoteLine={quoteLine}
+                markOf={markOf}
+                highlight={highlight}
+              />
               {strip(
                 images.filter(
                   (image) => image.line >= block.table.first && image.line <= block.table.last,
@@ -977,7 +1006,12 @@ export function MarkdownContent({
         }
         return (
           <Fragment key={index}>
-            <MarkdownLineView line={line} quoteLine={quoteLine?.(index)} mark={markOf?.(index)} />
+            <MarkdownLineView
+              line={line}
+              quoteLine={quoteLine?.(index)}
+              mark={markOf?.(index)}
+              highlight={highlight}
+            />
             {strip(images.filter((image) => image.line === index))}
           </Fragment>
         );

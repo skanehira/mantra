@@ -66,6 +66,7 @@ function fixture(
         hasMore: false,
       };
     },
+    preview: async (id) => ({ id, cwd: data.conversation.cwd, events }),
     toolResultContent: async () => ({ content: "" }),
     projects: async () => [],
     start: async () => ({ conversation: data.conversation }),

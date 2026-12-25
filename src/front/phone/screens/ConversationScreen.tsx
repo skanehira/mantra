@@ -2,7 +2,7 @@ import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
-import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
@@ -52,7 +52,8 @@ import {
   stoppedText,
   type ConversationLine,
 } from "../../lib/conversation/lines";
-import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
+import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
+import { hasMatch as textHasMatch } from "../../lib/conversation/search-picker";
 import { relatedTargets } from "../../lib/conversation/related";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
@@ -111,6 +112,7 @@ import {
   type SelectionTracker,
 } from "../stock";
 import {
+  HighlightedText,
   notFoundMessage,
   ScreenMessage,
   Sheet,
@@ -128,7 +130,7 @@ export type PhoneConversationServices = {
   store(this: void, id: string): ConversationStore;
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
-  api: Pick<ConversationApi, "upload" | "merge" | "prMerge" | "projectSettings">;
+  api: Pick<ConversationApi, "upload" | "merge" | "prMerge" | "projectSettings" | "preview">;
   recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
   watchTimeline?: LifecycleFeed;
@@ -352,8 +354,14 @@ class PhoneConversation {
     this.showWhenLoaded();
     if (this.services.connection.snapshot()) this.saveUnsaved();
     this.tracking.open(this.store.receivedThrough());
+    const current = this.store.state.data!;
     const position = openPosition(
-      shownEvents(this.store.events, this.store.id, this.store.state.data!),
+      shownEvents(
+        this.store.events,
+        this.store.id,
+        current.conversation.cwd,
+        current.pendingPermission?.seq ?? null,
+      ),
       opening.lastReadSeq,
       tail || conversation.runState === "working",
     );
@@ -861,11 +869,13 @@ function QuestionBlock({
   state,
   answers,
   conversation,
+  terms,
 }: {
   question: QuestionEvent;
   state: "pending" | "answered" | "retired";
   answers: Answers;
-  conversation: PhoneConversation;
+  conversation?: PhoneConversation | null;
+  terms?: readonly string[];
 }) {
   const pending = state === "pending";
   const count = answeredCount(answers);
@@ -881,7 +891,7 @@ function QuestionBlock({
         >
           {/* 浮かせると、折り返した質問文が枠線の上に重ならず、枠の内側に入る */}
           <legend className="float-left w-full text-[15px] font-bold">
-            Q{index + 1}. {item.question}
+            Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
           </legend>
           <div className="clear-both flex flex-col gap-2 pt-2">
             {item.options.map((option) => {
@@ -894,11 +904,11 @@ function QuestionBlock({
                   disabled={!pending}
                   className={`min-h-11 rounded border px-3 text-left text-[15px] ${selected ? "border-accent bg-sel font-bold" : "border-line bg-surface"} disabled:text-muted`}
                   onClick={() =>
-                    conversation.choose(question, index, option.label, item.multi_select)
+                    conversation?.choose(question, index, option.label, item.multi_select)
                   }
                 >
                   {selected ? "✓ " : ""}
-                  {option.label}
+                  <HighlightedText text={option.label} terms={terms ?? []} />
                   {/推奨|recommended/i.test(option.description ?? "") &&
                   !/推奨|recommended/i.test(option.label) ? (
                     <span className="ml-2 text-xs text-accent">推奨</span>
@@ -914,10 +924,12 @@ function QuestionBlock({
                 rows={1}
                 defaultValue={answers[index]?.text ?? ""}
                 className="rounded border border-line p-2 text-base"
-                onChange={(event) => conversation.writeAnswer(question, index, event.target.value)}
+                onChange={(event) => conversation?.writeAnswer(question, index, event.target.value)}
               />
             ) : answers[index]?.text ? (
-              <p className="text-[13px]">→ あなたの回答: {answers[index].text}</p>
+              <p className="text-[13px]">
+                → あなたの回答: <HighlightedText text={answers[index].text!} terms={terms ?? []} />
+              </p>
             ) : null}
           </div>
         </fieldset>
@@ -926,9 +938,11 @@ function QuestionBlock({
         <>
           <button
             type="button"
-            disabled={conversation.sending}
+            disabled={conversation?.sending}
             className="button-content min-h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
-            onClick={() => void conversation.sendAnswers(question)}
+            onClick={() => {
+              if (conversation) void conversation.sendAnswers(question);
+            }}
           >
             回答をまとめて送る ({count} / {total} 件)
           </button>
@@ -1220,9 +1234,13 @@ function askedQuestions(events: readonly Event[]) {
   return { asked, answered };
 }
 
-function shownEvents(events: readonly Event[], id: string, data: Snapshot): Event[] {
+function shownEvents(
+  events: readonly Event[],
+  id: string,
+  cwd: string,
+  pendingPermissionSeq: number | null,
+): Event[] {
   const owners = recordOwners(events);
-  const { cwd } = data.conversation;
   const { answered } = askedQuestions(events);
   const retired = retiredPermissionRequests(events);
   return events.filter(
@@ -1232,7 +1250,7 @@ function shownEvents(events: readonly Event[], id: string, data: Snapshot): Even
       (event.type === "question" ||
         event.type === "diff" ||
         (event.type === "permission_request" &&
-          (event.seq === data.pendingPermission?.seq || retired.has(event.seq))) ||
+          (event.seq === pendingPermissionSeq || retired.has(event.seq))) ||
         eventLines(event, id, cwd).length > 0),
   );
 }
@@ -1240,13 +1258,16 @@ function shownEvents(events: readonly Event[], id: string, data: Snapshot): Even
 function eventItems(
   events: readonly Event[],
   id: string,
-  data: Snapshot,
+  cwd: string,
+  pendingPermissionSeq: number | null,
   unreadSeq: number | null,
   keepSeqs: ReadonlySet<number>,
 ): Item[] {
   const owners = recordOwners(events);
   const { asked, answered } = askedQuestions(events);
-  const visible = new Set(shownEvents(events, id, data).map((event) => event.seq));
+  const visible = new Set(
+    shownEvents(events, id, cwd, pendingPermissionSeq).map((event) => event.seq),
+  );
   const items: Item[] = [];
   for (const event of events) {
     if (!visible.has(event.seq) && !keepSeqs.has(event.seq)) continue;
@@ -1549,15 +1570,22 @@ function MarkdownBubble({
   text,
   conversation,
   onOpenImages,
+  highlight,
 }: {
   text: string;
   conversation: string;
   onOpenImages: OpenImages;
+  highlight?: readonly string[];
 }) {
   const wide = useMemo(() => hasWideBlock(text), [text]);
   return (
     <div className={`${wide ? "w-[85%]" : "max-w-[85%]"} min-w-0 rounded-lg bg-sel px-3 py-2`}>
-      <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+      <Markdown
+        text={text}
+        imageConversation={conversation}
+        onOpenImages={onOpenImages}
+        highlight={highlight}
+      />
     </div>
   );
 }
@@ -2035,9 +2063,14 @@ function Timeline({
     new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
   const unreadSeq = opening.tail ? null : opening.unreadSeq;
   const related = relatedTargets(data.relatedConversations ?? [], store.events);
-  const items = eventItems(store.events, store.id, data, unreadSeq, new Set(related.keys())).filter(
-    (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
-  );
+  const items = eventItems(
+    store.events,
+    store.id,
+    data.conversation.cwd,
+    data.pendingPermission?.seq ?? null,
+    unreadSeq,
+    new Set(related.keys()),
+  ).filter((item) => item.kind !== "event" || item.event.seq !== hiddenSeq);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const group = arrival
       ? items.find(
@@ -3101,3 +3134,291 @@ export function ConversationScreen({
 
 export const threadTitle = (data: NonNullable<ConversationStore["state"]["data"]>) =>
   `スレッド: ${data.conversation.title.split("\n")[0]}`;
+
+function previewEventHasMatch(
+  event: Event,
+  asked: readonly string[] | undefined,
+  id: string,
+  cwd: string,
+  terms: readonly string[],
+): boolean {
+  if (asked) return asked.some((text) => textHasMatch(text, terms));
+  if (event.type === "question")
+    return event.payload.questions.some(
+      (item) =>
+        textHasMatch(item.question, terms) ||
+        item.options.some((option) => textHasMatch(option.label, terms)),
+    );
+  return eventLines(event, id, cwd).some(
+    (line) => (line.kind === "text" || line.kind === "ask") && textHasMatch(line.text, terms),
+  );
+}
+
+function PreviewEvent({
+  event,
+  asked,
+  id,
+  cwd,
+  now,
+  terms,
+  answeredMap,
+  retiredPermissions,
+  onOpenImages,
+}: {
+  event: Event;
+  asked: readonly string[] | undefined;
+  id: string;
+  cwd: string;
+  now: () => number;
+  terms: readonly string[];
+  answeredMap: ReadonlyMap<string, Answers>;
+  retiredPermissions: ReadonlySet<number>;
+  onOpenImages: OpenImages;
+}) {
+  if (asked)
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="AI" at={event.createdAt} now={now} />
+        <Markdown
+          text={asked.join("\n\n")}
+          imageConversation={id}
+          onOpenImages={onOpenImages}
+          highlight={terms}
+        />
+      </div>
+    );
+  if (event.type === "assistant_text")
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="AI" at={event.createdAt} now={now} />
+        <Markdown
+          text={event.payload.text}
+          imageConversation={id}
+          onOpenImages={onOpenImages}
+          highlight={terms}
+        />
+      </div>
+    );
+  if (event.type === "question") {
+    const answers = answeredMap.get(event.payload.request_id);
+    return (
+      <QuestionBlock
+        question={event}
+        state={answers ? "answered" : "retired"}
+        answers={answers ?? {}}
+        conversation={null}
+        terms={terms}
+      />
+    );
+  }
+  if (event.type === "permission_request" && retiredPermissions.has(event.seq))
+    return <Separator text={retiredPermissionText(event)} />;
+  const lines = eventLines(event, id, cwd);
+  if (lines.length === 0) return null;
+  if (lines[0]!.kind === "separator")
+    return <Separator text={lines.map((line) => line.text).join(" ")} />;
+  if (lines[0]!.kind === "speaker" && lines[0]!.text === "mantra") {
+    const body = lines.slice(1).map((line) => line.text);
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="mantra" at={event.createdAt} now={now} />
+        <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">
+          <HighlightedText text={body.join("\n")} terms={terms} />
+        </p>
+      </div>
+    );
+  }
+  if (lines[0]!.kind === "speaker") {
+    const body = lines.slice(1);
+    const images = body.flatMap((line) => (line.image ? [line.image] : []));
+    const text = body.filter((line) => !line.image);
+    const source = text.map((line) => line.text).join("\n");
+    return (
+      <div className="flex flex-col items-end px-4 py-2">
+        <Speaker who="あなた" at={event.createdAt} now={now} />
+        {text[0]?.markdown ? (
+          <MarkdownBubble
+            text={source}
+            conversation={id}
+            onOpenImages={onOpenImages}
+            highlight={terms}
+          />
+        ) : text.length ? (
+          <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
+            <HighlightedText text={source} terms={terms} />
+          </p>
+        ) : null}
+        {images.length ? (
+          <ImageStrip
+            images={images}
+            numbered
+            right
+            onOpen={(index) => onOpenImages(images, index)}
+          />
+        ) : null}
+      </div>
+    );
+  }
+  return <Separator text={lines.map((line) => line.text).join(" ")} />;
+}
+
+function SearchPreviewBody({
+  preview,
+  terms,
+  now,
+  onOpenImages,
+}: {
+  preview: ConversationHistory;
+  terms: readonly string[];
+  now: () => number;
+  onOpenImages: OpenImages;
+}) {
+  const id = preview.id ?? "";
+  const cwd = preview.cwd;
+  const retracted = new Set(
+    preview.events.flatMap((event) => (event.type === "retracted" ? [event.payload.seq] : [])),
+  );
+  const events = preview.events.filter((event) => !retracted.has(event.seq));
+  const answered = new Map<string, Answers>();
+  for (const event of events)
+    if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
+  const retired = retiredPermissionRequests(events);
+  const items = eventItems(events, id, cwd, null, null, new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const quoting: Quoting = {
+    marks: new Map(),
+    expanded,
+    toggle: (key) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+  };
+  const prepared = items.map((item) => {
+    const lines = itemLines(item, id, cwd, expanded);
+    const indexes = lines.map(() => undefined);
+    return { item, lines, indexes };
+  });
+  const firstMatch = prepared.findIndex(
+    ({ item }) =>
+      item.kind === "event" && previewEventHasMatch(item.event, item.asked, id, cwd, terms),
+  );
+  const scrolled = useRef(false);
+  return (
+    <div className="max-h-[60vh] overflow-y-auto px-3 py-3 text-[15px] leading-6">
+      {prepared.map((entry, index) => {
+        const { item } = entry;
+        return (
+          <div
+            key={itemKey(item)}
+            ref={
+              index === firstMatch
+                ? (element) => {
+                    if (!element || scrolled.current) return;
+                    const mark = element.querySelector("mark");
+                    if (mark) {
+                      scrolled.current = true;
+                      mark.scrollIntoView?.({ block: "start" });
+                    }
+                  }
+                : undefined
+            }
+          >
+            {item.kind === "tools" ? (
+              <ToolGroup
+                prepared={entry}
+                quoting={quoting}
+                id={id}
+                cwd={cwd}
+                arrival={null}
+                onOpenImages={onOpenImages}
+              />
+            ) : (
+              <PreviewEvent
+                event={item.event}
+                asked={item.asked}
+                id={id}
+                cwd={cwd}
+                now={now}
+                terms={terms}
+                answeredMap={answered}
+                retiredPermissions={retired}
+                onOpenImages={onOpenImages}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export type SearchPreviewTarget = {
+  id: string;
+  title: string;
+  terms: readonly string[];
+};
+
+export function SearchPreviewSheet({
+  target,
+  load,
+  now,
+  onOpen,
+  onClose,
+  onOpenImages,
+}: {
+  target: SearchPreviewTarget;
+  load: (id: string, signal?: AbortSignal) => Promise<ConversationHistory>;
+  now: () => number;
+  onOpen: () => void;
+  onClose: () => void;
+  onOpenImages: OpenImages;
+}) {
+  const { data, error, mutate } = useSWR(["phone-search-preview", target.id], ([, id]) => load(id));
+  return (
+    <Sheet
+      title={target.title}
+      onClose={onClose}
+      showClose={false}
+      action={
+        <button
+          type="button"
+          className="button-content h-11 min-w-11 px-2 text-[15px] font-bold text-accent"
+          onClick={onOpen}
+        >
+          開く
+        </button>
+      }
+    >
+      {error ? (
+        <div className="flex flex-col items-start gap-2 px-4 py-3 text-[13px]">
+          <p role="status" className="text-muted">
+            会話の履歴を取得できませんでした
+          </p>
+          <button
+            type="button"
+            className="min-h-11 rounded border border-line px-3 text-accent"
+            onClick={() => void mutate()}
+          >
+            再試行
+          </button>
+        </div>
+      ) : !data ? (
+        <p role="status" className="p-4 text-[13px] text-muted">
+          読み込み中
+        </p>
+      ) : data.events.length === 0 ? (
+        <p className="p-4 text-[13px] text-muted">表示できる発言はありません</p>
+      ) : (
+        <SearchPreviewBody
+          key={target.id}
+          preview={data}
+          terms={target.terms}
+          now={now}
+          onOpenImages={onOpenImages}
+        />
+      )}
+    </Sheet>
+  );
+}

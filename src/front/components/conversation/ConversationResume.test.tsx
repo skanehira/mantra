@@ -611,3 +611,36 @@ it("プレビューの結果を開くと本文の API から本文を取得し�
   expect(await pane.findByText(/一行目/)).toBeVisible();
   expect(reads).toEqual(["/api/conversations/a/events/2/content"]);
 });
+
+it(":resume のプレビューを Ctrl+d / Ctrl+u で半画面ずつスクロールし、候補の選択を保つ", async () => {
+  const events: Event[] = Array.from({ length: 40 }, (_, index) => ({
+    seq: index + 1,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text: `行 ${index + 1}`, parent_tool_use_id: null },
+  }));
+  const { dialog, search } = await openResume(async (input) => {
+    const path = requestPath(input);
+    if (path.endsWith("/conversations"))
+      return Response.json({
+        conversations: [candidate("a", "長い履歴", 100)],
+        issueThreads: [],
+      });
+    if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+    if (path === "/api/conversations/a")
+      return Response.json({ conversation: { cwd: "/project", lastSeq: events.length } });
+    if (path.includes("/a/events")) return Response.json({ events, hasMore: false });
+    throw new Error("Unexpected route " + path);
+  });
+  const pane = within(dialog.getByRole("region", { name: "プレビュー" }));
+  const buffer = await pane.findByRole("textbox", { name: "バッファ" });
+  const scroller = buffer.closest(".cm-editor")!.querySelector<HTMLElement>(".cm-scroller")!;
+  const scrollBy = vi.fn();
+  scroller.scrollBy = scrollBy;
+  Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+  await act(async () => fireEvent.keyDown(search, { key: "d", ctrlKey: true }));
+  expect(scrollBy).toHaveBeenLastCalledWith({ top: 200 });
+  await act(async () => fireEvent.keyDown(search, { key: "u", ctrlKey: true }));
+  expect(scrollBy).toHaveBeenLastCalledWith({ top: -200 });
+  expect(dialog.getByRole("option", { name: /長い履歴/ })).toHaveAttribute("aria-selected", "true");
+});

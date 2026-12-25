@@ -94,6 +94,41 @@ it.each([
   ).toEqual({ ...body, ...receipt });
 });
 
+it("履歴を読むときは詳細の末尾までの記録をページごとに読み、中止の合図を渡す", async () => {
+  const paths: string[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
+  const event = (seq: number) => ({
+    seq,
+    createdAt: seq,
+    type: "assistant_text" as const,
+    payload: { text: `発言${seq}`, parent_tool_use_id: null },
+  });
+  const api = createConversationApi(async (path, init) => {
+    if (typeof path !== "string") throw new Error("履歴のURLが文字列ではありません。");
+    paths.push(path);
+    signals.push(init?.signal ?? undefined);
+    if (path === "/api/conversations/c1")
+      return Response.json({ conversation: { cwd: "/project", lastSeq: 3 } });
+    if (path === "/api/conversations/c1/events?after=0&limit=2000")
+      return Response.json({ events: [event(1), event(2)], hasMore: true });
+    if (path === "/api/conversations/c1/events?after=2&limit=2000")
+      return Response.json({ events: [event(3), event(4)], hasMore: false });
+    throw new Error("Unexpected route " + path);
+  });
+  const abort = new AbortController();
+  expect(await api.preview("c1", abort.signal)).toEqual({
+    id: "c1",
+    cwd: "/project",
+    events: [event(1), event(2), event(3)],
+  });
+  expect(paths).toEqual([
+    "/api/conversations/c1",
+    "/api/conversations/c1/events?after=0&limit=2000",
+    "/api/conversations/c1/events?after=2&limit=2000",
+  ]);
+  expect(signals.every((signal) => signal === abort.signal)).toBe(true);
+});
+
 it("取り消し可否と受付番号をHTTPの応答と取り消し要求で使う", async () => {
   const paths: string[] = [];
   const api = createConversationApi(async (path) => {

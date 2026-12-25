@@ -3,8 +3,7 @@ import { cliOpenConflictSchema, type CliWorkspace } from "../../../shared/conver
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FixedAgent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
-import { eventKey } from "../../buffer/keymap/notation";
-import { bufferDisclosure } from "../../buffer/line";
+import { handleFinderKey, moveFinderFocus } from "../../components/conversation/ConversationFinder";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
 import { stepCliImport, type CliImportEvent, type CliImportState } from "./import-cli-transition";
@@ -456,70 +455,27 @@ export class ResumePicker {
           .filter(Boolean)
           .join(" · ")
       : "";
-  private moveFocus(backwards: boolean) {
-    const elements = [
-      ...(this.dialog?.querySelectorAll<HTMLElement>(
-        `input,button:not(:disabled),${bufferDisclosure}`,
-      ) ?? []),
-    ];
-    const at = elements.indexOf(this.dialog?.ownerDocument.activeElement as HTMLElement);
-    const next =
+  private moveSelection(down: boolean) {
+    const { candidates, selected } = this.state;
+    const at = selected ? candidates.indexOf(selected) : -1;
+    const index =
       at < 0
-        ? backwards
-          ? elements.length - 1
-          : 0
-        : (at + (backwards ? -1 : 1) + elements.length) % elements.length;
-    elements[next]?.focus();
+        ? down
+          ? 0
+          : candidates.length - 1
+        : (at + (down ? 1 : -1) + candidates.length) % candidates.length;
+    if (candidates[index]) this.selectCandidate(candidates[index]);
   }
   private receiveKey = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    const key = eventKey(event);
-    if (key === "<Esc>" || (event.ctrlKey && event.key === "[")) {
-      event.preventDefault();
-      this.close();
-      return;
-    }
-    if (key === "<Tab>" || key === "<S-Tab>") {
-      event.preventDefault();
-      this.moveFocus(event.shiftKey);
-      return;
-    }
-    if (key === "<CR>" && event.repeat) {
-      event.preventDefault();
-      return;
-    }
-    if (
-      (key === "<CR>" || event.key === " ") &&
-      event.target instanceof HTMLElement &&
-      event.target.matches(bufferDisclosure)
-    ) {
-      event.preventDefault();
-      event.target.click();
-      return;
-    }
-    if (this.state.importState === "workspace") return;
-    if (event.key === "PageUp" || event.key === "PageDown") {
-      event.preventDefault();
-      const scroller = this.previewPane?.querySelector(".cm-scroller");
-      scroller?.scrollBy({ top: scroller.clientHeight * (event.key === "PageUp" ? -1 : 1) });
-      return;
-    }
-    if (this.state.importState === "pending") return;
-    const down = key === "<Down>" || key === "<C-n>";
-    if (down || key === "<Up>" || key === "<C-p>") {
-      event.preventDefault();
-      const { candidates, selected } = this.state;
-      const at = selected ? candidates.indexOf(selected) : -1;
-      const index =
-        at < 0
-          ? down
-            ? 0
-            : candidates.length - 1
-          : (at + (down ? 1 : -1) + candidates.length) % candidates.length;
-      if (candidates[index]) this.selectCandidate(candidates[index]);
-    } else if (key === "<CR>" && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      this.confirm();
-    }
+    handleFinderKey(event, {
+      close: this.close,
+      moveFocus: (backwards) => moveFinderFocus(this.dialog, backwards),
+      move: (delta) => this.moveSelection(delta === 1),
+      confirm: this.confirm,
+      previewPane: () => this.previewPane,
+      workspaceMode: this.state.importState === "workspace",
+      blocked: this.state.importState === "pending",
+      enterOnButton: (event) => event.target instanceof HTMLButtonElement,
+    });
   };
 }

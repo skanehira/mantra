@@ -687,6 +687,180 @@ it("空白で語を分け、閉じた会話とスレッドを含める", async (
   expect(await search("a".repeat(201))).toMatchObject({ status: 400 });
 });
 
+it("本文・質問・回答の語で探し、ツールの結果とサブエージェントと取り消した発言は探さない", async () => {
+  const f = await fixture();
+  f.addConversation("title-hit", { title: "在庫の相談", lastActivityAt: startedAt + 20 });
+  f.addConversation("body-user", { title: "題名に無い", lastActivityAt: startedAt + 19 });
+  f.event("body-user", 1, "user_message", {
+    text: "在庫を確認したい",
+    images: [],
+    origin: "developer",
+  });
+  f.event("body-user", 2, "user_message", {
+    text: "在庫を数え直す",
+    images: [],
+    origin: "developer",
+  });
+  f.addConversation("body-ai", { title: "別の題名", lastActivityAt: startedAt + 18 });
+  f.event("body-ai", 1, "assistant_text", {
+    text: "在庫が足りません",
+    parent_tool_use_id: null,
+  });
+  f.addConversation("body-question", { title: "質問の会話", lastActivityAt: startedAt + 17 });
+  f.event("body-question", 1, "question", {
+    request_id: "q",
+    questions: [
+      {
+        question: "在庫の上限は?",
+        header: "",
+        options: [{ label: "A", description: "" }],
+        multi_select: false,
+      },
+    ],
+  });
+  f.addConversation("body-option", { title: "選択肢の会話", lastActivityAt: startedAt + 16 });
+  f.event("body-option", 1, "question", {
+    request_id: "q",
+    questions: [
+      {
+        question: "どうしますか?",
+        header: "",
+        options: [{ label: "在庫を残す", description: "" }],
+        multi_select: false,
+      },
+    ],
+  });
+  f.addConversation("body-answer-choice", {
+    title: "回答の選択肢の会話",
+    lastActivityAt: startedAt + 15,
+  });
+  f.event("body-answer-choice", 1, "answer", {
+    request_id: "q",
+    answers: { "0": { choices: ["在庫を残す"], text: null } },
+    as_message: false,
+  });
+  f.addConversation("body-answer-text", {
+    title: "回答の文の会話",
+    lastActivityAt: startedAt + 14,
+  });
+  f.event("body-answer-text", 1, "answer", {
+    request_id: "q",
+    answers: { "0": { choices: [], text: "在庫を増やす" } },
+    as_message: false,
+  });
+  f.addConversation("tool-only", { title: "ツールの会話", lastActivityAt: startedAt + 13 });
+  f.event("tool-only", 1, "tool_use", {
+    tool_use_id: "t",
+    name: "Bash",
+    input: { command: "在庫を調べる" },
+    parent_tool_use_id: null,
+  });
+  f.event("tool-only", 2, "tool_result", {
+    tool_use_id: "t",
+    is_error: false,
+    content: "在庫あり",
+    truncated: false,
+    bytes: 10,
+  });
+  f.event("tool-only", 3, "diff", {
+    tool_use_id: "t",
+    path: "/project/stock.txt",
+    change: "edit",
+    hunks: [{ old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, lines: ["+在庫"] }],
+    truncated: false,
+  });
+  f.addConversation("subagent-only", { title: "サブの会話", lastActivityAt: startedAt + 12 });
+  f.event("subagent-only", 1, "assistant_text", {
+    text: "在庫を確認しました",
+    parent_tool_use_id: "tool",
+  });
+  f.addConversation("retracted", { title: "取り消した会話", lastActivityAt: startedAt + 11 });
+  f.event("retracted", 1, "user_message", {
+    text: "在庫を消して",
+    images: [],
+    origin: "developer",
+  });
+  f.event("retracted", 2, "retracted", { seq: 1, client_id: "x" });
+  for (const origin of ["answer_text", "resume", "flow", "finish_proposal", "question_rewrite"]) {
+    f.addConversation(`origin-${origin}`, {
+      title: `自動 ${origin}`,
+      lastActivityAt: startedAt + 1,
+    });
+    f.event(`origin-${origin}`, 1, "user_message", {
+      text: "在庫の確認",
+      images: [],
+      origin,
+    });
+  }
+  f.addConversation("multi", { title: "予約の相談", lastActivityAt: startedAt + 30 });
+  f.event("multi", 1, "assistant_text", {
+    text: "在庫を確認しました",
+    parent_tool_use_id: null,
+  });
+  const search = (q: string) => f.request("GET", "/search?" + new URLSearchParams({ q }));
+  const ids = async (q: string) =>
+    lifecycleSearchResponseSchema.parse((await search(q)).body).results.map(({ id }) => id);
+  expect(await ids("在庫")).toEqual([
+    "multi",
+    "title-hit",
+    "body-user",
+    "body-ai",
+    "body-question",
+    "body-option",
+    "body-answer-choice",
+    "body-answer-text",
+  ]);
+  expect(await ids("予約 在庫")).toEqual(["multi"]);
+});
+
+it("スレッドの本文の語でも探し、閉じたスレッドも含める", async () => {
+  const f = await fixture();
+  f.addConversation("parent", { title: "親の会話", lastActivityAt: startedAt + 1 });
+  f.addConversation("thread-body", {
+    title: "題名に無いスレッド",
+    parentId: "parent",
+    closedAt,
+    lastActivityAt: startedAt + 2,
+  });
+  f.event("thread-body", 1, "assistant_text", {
+    text: "在庫を確認しました",
+    parent_tool_use_id: null,
+  });
+  f.addConversation("thread-title", {
+    title: "在庫のスレッド",
+    parentId: "parent",
+    lastActivityAt: startedAt + 3,
+  });
+  const response = await f.request("GET", "/search?" + new URLSearchParams({ q: "在庫" }));
+  expect(lifecycleSearchResponseSchema.parse(response.body)).toEqual({
+    truncated: false,
+    results: [
+      {
+        type: "conversation",
+        id: "thread-title",
+        projectId: "p",
+        kind: "thread",
+        parentId: "parent",
+        title: "在庫のスレッド",
+        closedAt: null,
+        runState: "idle",
+        lastActivityAt: startedAt + 3,
+      },
+      {
+        type: "conversation",
+        id: "thread-body",
+        projectId: "p",
+        kind: "thread",
+        parentId: "parent",
+        title: "題名に無いスレッド",
+        closedAt,
+        runState: "idle",
+        lastActivityAt: startedAt + 2,
+      },
+    ],
+  });
+});
+
 it("会話を新しい順に100件を返し、101件目だけを打ち切る", async () => {
   const f = await fixture();
   for (let index = 0; index < 100; index += 1) {

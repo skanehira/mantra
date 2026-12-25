@@ -44,6 +44,7 @@ import {
   QUOTE_MORE,
   QUOTE_SOURCE,
   QUOTE_STALE,
+  SEARCH_HIGHLIGHT,
   STRONG,
   TOOL_ELBOW,
   speakerTagClass,
@@ -383,6 +384,19 @@ export function buildDecorations(
     }
 
     ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
+
+    if (line.highlights && line.noHighlight !== true)
+      for (const span of line.highlights) {
+        const from = Math.max(0, Math.min(docLine.length, span.from));
+        const to = Math.max(from, Math.min(docLine.length, span.to));
+        if (to > from)
+          ranges.push(
+            Decoration.mark({ class: SEARCH_HIGHLIGHT }).range(
+              docLine.from + from,
+              docLine.from + to,
+            ),
+          );
+      }
 
     if (line.kind === "output" && line.ansi)
       for (const span of line.ansi)

@@ -295,7 +295,45 @@ function search(
 ): SearchResult[] {
   const words = query.trim().split(/\s+/);
   const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-  const conversationTerms = words.map(() => "c.title LIKE ? ESCAPE char(92)");
+  const term = `(
+    c.title LIKE ? ESCAPE char(92)
+    OR EXISTS (
+      SELECT 1 FROM conversation_events e
+      WHERE e.conversation_id=c.id
+        AND e.type IN ('user_message','assistant_text','question','answer')
+        AND (
+          (e.type='user_message'
+            AND COALESCE(json_extract(e.payload,'$.origin'),'') NOT IN ('answer_text','resume','flow','finish_proposal','question_rewrite')
+            AND json_extract(e.payload,'$.text') LIKE ? ESCAPE char(92))
+          OR (e.type='assistant_text'
+            AND json_extract(e.payload,'$.parent_tool_use_id') IS NULL
+            AND json_extract(e.payload,'$.text') LIKE ? ESCAPE char(92))
+          OR (e.type='question' AND EXISTS (
+            SELECT 1 FROM json_each(json_extract(e.payload,'$.questions')) q
+            WHERE json_extract(q.value,'$.question') LIKE ? ESCAPE char(92)
+              OR EXISTS (
+                SELECT 1 FROM json_each(json_extract(q.value,'$.options')) o
+                WHERE json_extract(o.value,'$.label') LIKE ? ESCAPE char(92)
+              )
+          ))
+          OR (e.type='answer' AND EXISTS (
+            SELECT 1 FROM json_each(json_extract(e.payload,'$.answers')) a
+            WHERE json_extract(a.value,'$.text') LIKE ? ESCAPE char(92)
+              OR EXISTS (
+                SELECT 1 FROM json_each(json_extract(a.value,'$.choices')) ch
+                WHERE ch.value LIKE ? ESCAPE char(92)
+              )
+          ))
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_events r
+          WHERE r.conversation_id=c.id AND r.type='retracted'
+            AND json_extract(r.payload,'$.seq')=e.seq
+        )
+    )
+  )`;
+  const conversationTerms = words.map(() => term);
+  const values = words.flatMap((_, index) => Array<string>(7).fill(patterns[index]!));
   const rows = sqlite
     .prepare(`
     SELECT 'conversation' AS type, c.id AS id, c.project_id AS projectId, COALESCE(c.title,'') AS title,
@@ -309,7 +347,7 @@ function search(
     ORDER BY lastActivityAt DESC, id DESC
     LIMIT ?
   `)
-    .all(workspaceId ?? null, workspaceId ?? null, ...patterns, limit) as SqlSearchRow[];
+    .all(workspaceId ?? null, workspaceId ?? null, ...values, limit) as SqlSearchRow[];
   return rows.map((row) => {
     const conversation = {
       id: row.id,

@@ -4,11 +4,13 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ProgressResponse } from "../../../shared/progress/schema";
 import { replayTimeline } from "../../../shared/progress/timeline-replay";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import type { Event } from "../../lib/conversation/types";
 import { fullMotion, type MotionPreference, type Schedule } from "../../components/working-line";
 import { appServices, openPhone } from "../app.test-support";
 import { InboxApiError } from "../../lib/inbox-store";
 import { board, card, inboxFixture } from "../../lib/inbox.test-support";
 import { createMemoryNavigation } from "../phone.test-support";
+import { createHistoryNavigation } from "../routes";
 import { createSectionStore, type SectionStore } from "../section-store";
 import {
   InboxScreen,
@@ -538,6 +540,14 @@ it("見つからないプロジェクトの画面は、「開いた対象が見�
   );
 });
 
+const searchPreview =
+  (id: string, events: Event[] = []) =>
+  async () => ({
+    id,
+    cwd: "/project",
+    events,
+  });
+
 it("検索の結果のスレッドの行を押すと、元の会話の URL にスレッドを付けて開く", async () => {
   const navigation = createMemoryNavigation("/search?q=t");
   await act(async () => {
@@ -553,13 +563,14 @@ it("検索の結果のスレッドの行を押すと、元の会話の URL に�
                 kind: "thread",
                 parentId: "c1",
                 id: "t1",
-                title: "スレッド: 期限",
+                title: "期限",
                 runState: "idle",
                 closedAt: null,
                 lastActivityAt: 60000,
               },
             ],
           })}
+          preview={searchPreview("t1")}
           inbox={inboxFixture().store}
           navigation={navigation}
           now={() => 120000}
@@ -571,6 +582,201 @@ it("検索の結果のスレッドの行を押すと、元の会話の URL に�
   fireEvent.click(await screen.findByRole("link", { name: /スレッド: 期限/ }));
 
   expect(navigation.current()).toBe("/conversations/c1?thread=t1");
+});
+
+it("検索の語が空なら「会話の題名や本文から探します」を出す", async () => {
+  const navigation = createMemoryNavigation("/search");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query=""
+          search={async () => ({ results: [] })}
+          preview={searchPreview("c1")}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  expect(screen.getByText("会話の題名や本文から探します")).toBeVisible();
+});
+
+const searchResults = [
+  {
+    type: "conversation" as const,
+    projectId: "p",
+    kind: "chat" as const,
+    id: "c1",
+    title: "在庫の相談",
+    runState: "idle" as const,
+    closedAt: null,
+    lastActivityAt: 60000,
+  },
+];
+
+const previewEvents: Event[] = [
+  {
+    seq: 1,
+    createdAt: 1000,
+    type: "user_message",
+    payload: { text: "在庫を確認したい", images: [], origin: "developer" },
+  },
+  {
+    seq: 2,
+    createdAt: 2000,
+    type: "assistant_text",
+    payload: { text: "在庫を確認しました", parent_tool_use_id: null },
+  },
+  {
+    seq: 3,
+    createdAt: 3000,
+    type: "question",
+    payload: {
+      request_id: "q1",
+      questions: [
+        {
+          question: "在庫の上限は?",
+          header: "",
+          multi_select: false,
+          options: [{ label: "在庫を残す", description: "" }],
+        },
+      ],
+    },
+  },
+  {
+    seq: 4,
+    createdAt: 4000,
+    type: "answer",
+    payload: {
+      request_id: "q1",
+      answers: { "0": { choices: ["在庫を残す"], text: "在庫を増やす" } },
+      as_message: false,
+    },
+  },
+  {
+    seq: 5,
+    createdAt: 5000,
+    type: "user_message",
+    payload: { text: "在庫を消して", images: [], origin: "developer" },
+  },
+  {
+    seq: 6,
+    createdAt: 6000,
+    type: "retracted",
+    payload: { seq: 5, client_id: "x" },
+  },
+];
+
+it("検索の結果の行の「プレビュー」を押すと、画面下のシートで履歴を読み、一致した単語をハイライトして最初の一致へ移り、「開く」で会話を開く", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  const scrollIntoView = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
+  try {
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <SearchScreen
+            query="在庫"
+            search={async () => ({ results: searchResults })}
+            preview={searchPreview("c1", previewEvents)}
+            inbox={inboxFixture().store}
+            navigation={navigation}
+            now={() => 120000}
+          />
+        </SWRConfig>,
+      );
+    });
+    const row = await screen.findByRole("link", { name: /在庫の相談/ });
+    expect([...row.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["在庫"]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "プレビュー" }));
+    });
+    expect(navigation.current()).toBe("/search?q=%E5%9C%A8%E5%BA%AB");
+    const sheet = await screen.findByRole("dialog", { name: "在庫の相談" });
+    await within(sheet).findByText("回答済み");
+    expect(sheet.textContent).toContain("在庫を確認したい");
+    expect(sheet.textContent).toContain("在庫を確認しました");
+    expect(sheet.textContent).toContain("在庫の上限は?");
+    expect(sheet.textContent).toContain("在庫を残す");
+    expect(sheet.textContent).toContain("在庫を増やす");
+    expect(sheet.textContent).not.toContain("在庫を消して");
+    expect([...sheet.querySelectorAll("mark")].length).toBeGreaterThan(0);
+    expect([...sheet.querySelectorAll("mark")].every((mark) => mark.textContent === "在庫")).toBe(
+      true,
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    expect((scrollIntoView.mock.contexts[0] as HTMLElement | undefined)?.textContent).toBe("在庫");
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "開く" }));
+    });
+    expect(navigation.current()).toBe("/conversations/c1");
+    expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it("検索の結果の行をタップすると、シートを開かずに会話を開く", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({ results: searchResults })}
+          preview={searchPreview("c1", previewEvents)}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  fireEvent.click(await screen.findByRole("link", { name: /在庫の相談/ }));
+  expect(navigation.current()).toBe("/conversations/c1");
+  expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+});
+
+it("検索のプレビューのシートで記録が 0 件なら「表示できる発言はありません」を出し、読めなければ再試行できる", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  let calls = 0;
+  const preview = vi.fn(async () => {
+    calls++;
+    if (calls === 1) throw new Error("offline");
+    return { id: "c1", cwd: "/project", events: [] };
+  });
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({ results: searchResults })}
+          preview={preview}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
+  });
+  const sheet = await screen.findByRole("dialog", { name: "在庫の相談" });
+  expect(await within(sheet).findByText("会話の履歴を取得できませんでした")).toBeVisible();
+  await act(async () => {
+    fireEvent.click(within(sheet).getByRole("button", { name: "再試行" }));
+  });
+  expect(await within(sheet).findByText("表示できる発言はありません")).toBeVisible();
+  expect(preview).toHaveBeenCalledTimes(2);
 });
 
 it("（US-028）スマホの一覧で、要対応の行の題名の前に判断待ちは ?、指示待ちは › の記号が付く", async () => {
@@ -1478,6 +1684,125 @@ it("（US-028）スマホのプロジェクトのタブの「会話 <n> 件」�
     );
   });
   expect(screen.getByRole("link").textContent).toBe("shop-api会話 6 件");
+});
+
+function delayedHistoryWindow(initial: string) {
+  const entries: { url: string; state: unknown }[] = [{ url: initial, state: null }];
+  let index = 0;
+  const listeners = new Set<() => void>();
+  const goDeltas: number[] = [];
+  let pendingBack: (() => void) | null = null;
+  const location = () => new URL(entries[index]!.url, "http://localhost");
+  const browser = {
+    location: {
+      get pathname() {
+        return location().pathname;
+      },
+      get search() {
+        return location().search;
+      },
+    },
+    history: {
+      get state() {
+        return entries[index]!.state;
+      },
+      pushState(next: unknown, _title: string, to: string) {
+        entries.splice(index + 1);
+        entries.push({ url: to, state: structuredClone(next) });
+        index++;
+      },
+      replaceState(next: unknown, _title: string, to: string) {
+        entries[index] = { url: to, state: structuredClone(next) };
+      },
+      back() {
+        pendingBack = () => {
+          index = Math.max(0, index - 1);
+          listeners.forEach((listener) => listener());
+        };
+      },
+      go(delta: number) {
+        goDeltas.push(delta);
+        pendingBack = () => {
+          index = Math.min(entries.length - 1, Math.max(0, index + delta));
+          listeners.forEach((listener) => listener());
+        };
+      },
+    },
+    addEventListener(_type: string, listener: () => void) {
+      listeners.add(listener);
+    },
+    removeEventListener(_type: string, listener: () => void) {
+      listeners.delete(listener);
+    },
+  } as unknown as Parameters<typeof createHistoryNavigation>[0];
+  return {
+    browser,
+    goDeltas,
+    completeBack() {
+      const run = pendingBack;
+      pendingBack = null;
+      run?.();
+    },
+  };
+}
+
+it("検索のプレビューのシートを開いたまま語を変えると、戻る操作の完了後に新しい語の URL に置き換えてシートを閉じる", async () => {
+  const history = delayedHistoryWindow("/search?q=%E5%9C%A8%E5%BA%AB");
+  const navigation = createHistoryNavigation(history.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  try {
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <SearchScreen
+            query="在庫"
+            search={async () => ({ results: searchResults })}
+            preview={searchPreview("c1", previewEvents)}
+            inbox={inboxFixture().store}
+            navigation={navigation}
+            now={() => 120000}
+          />
+        </SWRConfig>,
+      );
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
+    });
+    await screen.findByRole("dialog", { name: "在庫の相談" });
+    expect(navigation.sheet()).toBe("search-preview");
+    const input = screen.getByLabelText("探す語");
+    act(() => {
+      fireEvent.change(input, { target: { value: "予約" } });
+    });
+    act(() => {
+      fireEvent.change(input, { target: { value: "決済" } });
+    });
+    act(() => {
+      fireEvent.change(input, { target: { value: "注文" } });
+    });
+    expect({
+      url: navigation.current(),
+      sheet: navigation.sheet(),
+      goDeltas: history.goDeltas,
+    }).toEqual({
+      url: "/search?q=%E5%9C%A8%E5%BA%AB",
+      sheet: "search-preview",
+      goDeltas: [-1],
+    });
+    act(() => history.completeBack());
+    expect({
+      url: navigation.current(),
+      sheet: navigation.sheet(),
+      goDeltas: history.goDeltas,
+    }).toEqual({
+      url: "/search?q=%E6%B3%A8%E6%96%87",
+      sheet: null,
+      goDeltas: [-1],
+    });
+    expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+  } finally {
+    stop();
+  }
 });
 
 it("（US-093）スマホの一覧のマージ承認のセクションにマージ待ちの行を出し、PR の自動マージの人間の判断待ちは要対応のセクションに理由を出し、進行中の行は PR の段階を出す", async () => {

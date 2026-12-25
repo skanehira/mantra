@@ -74,17 +74,9 @@ const membershipSchema = z.object({
   projectIds: z.array(z.string()),
   revision: z.number().int().nonnegative(),
 });
-async function allowed(
-  api: WorkspaceApi,
-  space: Workspace,
-  url: string,
-  revision: number,
-  history?: HistoryEntry,
-) {
+async function allowed(api: WorkspaceApi, space: Workspace, url: string, history?: HistoryEntry) {
   if (history?.workspaceId && history.workspaceId !== space.id) return false;
   const { kind, id, query, thread } = parseRoute(url);
-  if (kind === "search")
-    return !history || (history.workspaceId === space.id && (history.revision ?? 0) === revision);
   if (kind === "settings") {
     const project = new URLSearchParams(query).get("project");
     return project === null || space.projectIds.includes(project);
@@ -303,7 +295,7 @@ export function createWorkspaceStore({
       const next =
         moved && saved ? "/settings?project=" + encodeURIComponent(saved.project) : target.url;
       const requestedHistory = target.history ?? target.navigation?.state;
-      const permitted = !!space && (await allowed(api, space, next, revision, requestedHistory));
+      const permitted = !!space && (await allowed(api, space, next, requestedHistory));
       if (request !== state.request || state.phase !== "checking") return;
       const changed =
         !!confirmed && (confirmed.id !== space?.id || confirmed.history?.revision !== revision);

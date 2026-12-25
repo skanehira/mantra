@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { eventSchema } from "../../../shared/events";
 import {
   cliSessionHistorySchema,
   cliSessionListSchema,
@@ -10,20 +9,11 @@ import {
 import type { FixedAgent } from "../../../shared/agent";
 import { createLifecycleApi } from "../lifecycle/api";
 import { createWorktreeApi } from "../worktree-api";
-import { createConversationRequest } from "./api";
-import type { Event } from "./types";
+import { createConversationApi, createConversationRequest } from "./api";
+import type { ConversationHistory, Event } from "./types";
 
-export type ResumePreview = { id?: string; cwd: string; events: Event[] };
+export type ResumePreview = ConversationHistory;
 const projectList = z.object({ projects: z.array(z.object({ id: z.string(), name: z.string() })) });
-const detail = z.object({
-  conversation: z.object({ cwd: z.string(), lastSeq: z.number().int().nonnegative() }),
-});
-const page = z.object({
-  events: z.array(
-    eventSchema.and(z.object({ seq: z.number().int().positive(), createdAt: z.number() })),
-  ),
-  hasMore: z.boolean(),
-});
 
 const conversations = (id: string) => `/conversations/${encodeURIComponent(id)}`;
 const sessions = (projectId: string, source: FixedAgent) =>
@@ -43,6 +33,7 @@ function cliEvents(messages: CliMessage[]): Event[] {
 
 export function createResumeApi(fetcher: typeof fetch) {
   const request = createConversationRequest(fetcher);
+  const conversationApi = createConversationApi(fetcher);
   const read = <T>(path: string, schema: z.ZodType<T>, signal: AbortSignal) =>
     request(
       path,
@@ -62,22 +53,8 @@ export function createResumeApi(fetcher: typeof fetch) {
         signal,
       ),
     workspaces: createWorktreeApi(fetcher).list,
-    async previewMantra(id: string, signal: AbortSignal): Promise<ResumePreview> {
-      const url = conversations(id);
-      const { conversation } = await read(url, detail, signal);
-      const events: Event[] = [];
-      let after = 0;
-      while (after < conversation.lastSeq) {
-        signal.throwIfAborted();
-        const pageData = await read(`${url}/events?after=${after}&limit=2000`, page, signal);
-        signal.throwIfAborted();
-        events.push(...pageData.events.filter(({ seq }) => seq <= conversation.lastSeq));
-        const next = pageData.events.at(-1)?.seq;
-        if (!pageData.hasMore || !next || next <= after) break;
-        after = next;
-      }
-      return { id, cwd: conversation.cwd, events };
-    },
+    previewMantra: (id: string, signal: AbortSignal): Promise<ResumePreview> =>
+      conversationApi.preview(id, signal),
     async previewCli(
       project: string,
       agent: FixedAgent,

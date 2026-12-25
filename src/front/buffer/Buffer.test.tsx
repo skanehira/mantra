@@ -6,7 +6,13 @@ import { EditorView } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
-import { BAR_CURSOR, CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
+import {
+  BAR_CURSOR,
+  CONCEALED_CURSOR,
+  CURSOR_LETTER,
+  MARK_CURSOR,
+  SEARCH_HIGHLIGHT,
+} from "./theme";
 import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import { fullMotion } from "../components/working-line";
@@ -3467,5 +3473,17 @@ describe("末尾の作業中の表示", () => {
     } finally {
       resize.restore();
     }
+  });
+});
+
+describe("一致した単語の印", () => {
+  it("印は一致した文字の範囲にだけ付き、行の地には付けない", () => {
+    const { view } = mount({
+      lines: [text("在庫が足りない", { highlights: [{ from: 0, to: 2 }] }), text("在庫の確認")],
+    });
+    const marks = decorations(view.state).filter((item) => item.class.includes(SEARCH_HIGHLIGHT));
+    expect(marks).toEqual([{ from: 0, to: 2, class: SEARCH_HIGHLIGHT }]);
+    expect(lineClasses(view.state, 0)).not.toContain(SEARCH_HIGHLIGHT);
+    expect(lineClasses(view.state, 1)).not.toContain(SEARCH_HIGHLIGHT);
   });
 });

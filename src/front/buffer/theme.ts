@@ -74,6 +74,7 @@ export const QUOTE_ACT = "cm-quote-act";
 export const QUOTE_BUTTON = "cm-quote-button";
 export const QUOTE_STALE = "cm-quote-stale";
 export const QUOTE_FLASH = "cm-quote-flash";
+export const SEARCH_HIGHLIGHT = "cm-search-highlight";
 
 const BAND_PAD = "12px";
 
@@ -378,6 +379,9 @@ function createBufferTheme(side: BufferSide): Extension {
       },
     [`.cm-line.${KIND_CLASS}output .cm-searchMatch`]: {
       backgroundColor: "color-mix(in srgb, var(--color-accent) 15%, transparent)",
+    },
+    [`.${SEARCH_HIGHLIGHT}`]: {
+      backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
     },
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },

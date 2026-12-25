@@ -102,6 +102,8 @@
 
 通常のコマンド行から `:resume` を引数なしで実行する。「会話を始めるモーダル」と同じ規則で、表示中の画面からプロジェクトを決める (features/conversation.md「会話を始めるモーダル」)。一覧のようにプロジェクトが決まらない画面では「プロジェクトを選ぶ」を出す。候補は登録済みのプロジェクトに属する会話に絞る。CLI の履歴の見つけ方は「候補を読み取る」に従う。
 
+このモーダルは、会話検索の fuzzy finder でも使う (`features/conversation-lifecycle.md`「会話の検索」)。モーダルの表示とキー操作は `ConversationFinder.tsx` に置き、:resume と共有する。
+
 決定: 読み取り用のプレビューと会話を開く操作をモーダルに置く。会話画面では続きを送って再開できる。「再開する」が出る条件と、その動きは features/conversation.md「入出力と振る舞い」に従う。
 
 理由: 候補をいくつか見比べて閉じても、元の作業に戻れる。閉じた会話の再開には、これまでと同じ送信操作を使える。
@@ -171,6 +173,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-home--resume-project`、`#screen=pc
 | CLI の候補で Enter、または「Mantra で開く」 | 選んだ CLI の会話を引き継ぐ。読み取り中は、その操作の完了を待つ |
 
 - Claude Code の `getSessionMessages` と Codex の `thread/turns/list` で、主の会話の利用者と AI のテキストを取る。Codex では `itemsView: "full"` と時系列の昇順を指定し、次のページを順に読む。内部メッセージ、ツールへの入力、許可の応答、サブエージェントの発言はプレビューに表示しない。表示するテキストは通常の会話と同じ描画規則を使う。
+- 会話検索の fuzzy finder (`features/conversation-lifecycle.md`「会話の検索」) も、同じモーダルと Mantra の会話の履歴の読み方 (「読み込みと失敗」) と読み取り専用の描画を共有する。
 - プレビューでは、CLI の会話を再開・分岐せず、Mantra の会話も作らない。現在のプロジェクトとの照合は、候補を返すときに加え、履歴を読むときにも行う。Codex の個別の読み取りと分岐には、現在のアカウントから見える識別子かを先に一覧 API で確かめる。
 - UI スケッチは `UI_SKETCH.html#screen=pc-conv--resume-cli` 、`#screen=pc-conv--resume-workspace`、`#screen=pc-conv--resume-pending` を参照する。
 
@@ -242,7 +245,8 @@ URL の `:source` には `claude` または `codex` を渡す。`:sessionId` は
 | --- | --- | --- | --- |
 | モーダルの状態遷移と読み取り要求の照合 | UI | `src/front/lib/conversation/resume-transition.ts` | 作る |
 | 検索語の照合と並び順 | UI | `src/front/lib/conversation/resume-search.ts` | 作る |
-| モーダルの登録、一覧・プレビューの描画、キー操作 | UI | `src/front/components/conversation/ConversationResume.tsx` | 作る |
+| モーダルの登録、プロジェクトの選択、CLI の引き継ぎ、作業場所の選択 | UI | `src/front/components/conversation/ConversationResume.tsx` | 作る |
+| モーダルの表示とキー操作 (一覧・プレビューの描画) | UI | `src/front/components/conversation/ConversationFinder.tsx` | 足す |
 | 会話の履歴を読み取り専用で表示する区画 | UI | `src/front/pages/conversation/ConversationPreview.tsx` | 作る |
 | 履歴を整形する純粋な処理と、ウィンドウ登録から切り離した描画部分を共有する | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/conversation/lines.ts`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/buffer/Buffer.tsx` | 足す |
 | モーダルへのコマンド登録、現在のプロジェクトの判定 | UI | `src/front/lib/conversation/workspace.tsx` | 足す |

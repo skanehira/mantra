@@ -950,7 +950,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | スレッドの 1 件・状況の札・表示の見出しの部品。PC の一覧と表示、スマホのシートと会話で共有する | UI | `src/front/components/stock/thread-parts.tsx` | 作る |
 | スレッドの表示。見出しと操作のボタンを部品で上端と下端に置き、会話の行をバッファのウィンドウで描く。見出しと最後のメニューの行をバッファに入れない | UI | `src/front/components/stock/ThreadWindow.tsx` | 足す |
 | ウィンドウの外に置いたボタンを、メニューの行と同じ番号の数え方で押せる口。バッファのメニューの行の番号を振り始める値を外から渡し、バッファに無い番号を外のボタンへ回す | UI | `src/front/buffer/controller.ts`、`src/front/buffer/Buffer.tsx`、`src/front/buffer/menu.ts` | 足す |
-| 会話の検索の結果のスレッドの行の状況の語を「スレッドの一覧」の表に合わせる | UI | `src/front/lib/lifecycle/rows.ts` | 足す |
+| 会話の検索の候補のスレッドの行の状況の語を「スレッドの一覧」の表に合わせる | UI | `src/front/lib/conversation/search-picker.ts` | 足す |
 | スレッドの一覧の行の dd で、y / n の確認のうえスレッドを削除し、スレッドの一覧とストックの一覧を読み直す | UI | `src/front/lib/stock/workspace.tsx`、`src/front/lib/conversation/keymap.ts` | 足す |
 | 確定事項の案が届いた知らせと、案の記録が変わったときのメッセージの文を、メニューの行ではなく「確定事項をまとめて終える」のボタンを指す文にする。知らせの文は `features/notices.md` の表に従い、案の記録が変わったときは「案の記録が変わりました。「確定事項をまとめて終える」からもう一度開いてください」とする | UI | `src/front/components/stock/ThreadWindow.tsx` | 足す |
 | 質問と指示の入力欄 (選んで開くものと、直すもの) に、送り先の会話の補完の元が作った補完を渡す。入力欄を開いたことと閉じたことは、補完の購読を通して補完の元に伝わる (`features/conversation.md`「実装の配置」の `completion.ts` の行) | UI | `src/front/lib/stock/session.ts` | 足す |
