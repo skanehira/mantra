@@ -356,7 +356,7 @@ export const improvementErrors = {
   },
   disabled: {
     code: "conflict",
-    message: "改善を止めています。設定の画面で動かしてから始めてください",
+    message: "改善を止めているときは、拾う会話の件数を入れてください",
   },
   itemUnavailable: { code: "conflict", message: "この変更の単位は操作できません。" },
   runNotFailed: { code: "conflict", message: "失敗した反映ではありません。" },

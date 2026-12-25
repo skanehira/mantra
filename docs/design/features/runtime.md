@@ -227,7 +227,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す (`features/improvements.md`「改善案の持ち方と状態」) | `adopted` (真偽) | `state` (`adopted` / `open`) |
 | POST | `/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字) | `state` (`rejected`) |
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントを保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字) | `comment` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
-| POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。省略時は上限なし) | なし (202) |
+| POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。改善を止めているときは `pickLimit` を指定したときだけ始め、無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round`」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。改善を止めているときは必須。省略時は上限なし) | なし (202) |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |

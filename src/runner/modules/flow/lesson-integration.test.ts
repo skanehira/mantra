@@ -459,6 +459,26 @@ it("（US-089）改善を止めた間の会話は再開後の 04:00 に拾い、
   ]);
 });
 
+it("（US-089）改善を止めているあいだは会話を閉じても列に足さず、拾う会話の件数を指定した手動の回だけが止めていたあいだの会話を拾う", async () => {
+  const complete = vi.spyOn(f.agent, "complete");
+  setting("improvement_enabled", false);
+  seed("closed-while-stopped", {}, "止めているあいだの会話");
+  await close("closed-while-stopped");
+  expect({ calls: complete.mock.calls.length, scans: scanned() }).toEqual({ calls: 0, scans: [] });
+  seed("c2", { closedAt: 2000 }, "c2");
+  seed("c3", { closedAt: 3000 }, "c3");
+  expect(f.runner.lessons.manual()).toBe(false);
+  expect(complete.mock.calls).toEqual([]);
+  expect(f.runner.lessons.manual(1)).toBe(true);
+  await f.runner.lessons.idle();
+  expect(
+    complete.mock.calls
+      .filter(([params]) => params.purpose === "lesson_extract")
+      .map(([params]) => /1 user_message (.+)/.exec(params.prompt)?.[1]),
+  ).toEqual(["止めているあいだの会話"]);
+  expect(scanned().map((row) => row.conversationId)).toEqual(["closed-while-stopped"]);
+});
+
 it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {
   setting("default_agent", "codex");
   f.git.init(f.home);

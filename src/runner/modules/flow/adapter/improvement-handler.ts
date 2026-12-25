@@ -48,7 +48,8 @@ export function createImprovementHandler(deps: {
       }
       const input = manualRoundRequestSchema.safeParse(body);
       if (!input.success) return c.json(invalid(manualRoundInvalidMessage), 400);
-      if (!deps.enabled()) return c.json({ error: improvementErrors.disabled }, 409);
+      if (!deps.enabled() && input.data.pickLimit === undefined)
+        return c.json({ error: improvementErrors.disabled }, 409);
       if (!deps.manual(input.data.pickLimit))
         return c.json({ error: improvementErrors.roundRunning }, 409);
       return c.json({}, 202);

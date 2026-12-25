@@ -1,4 +1,4 @@
-import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
+import type { Improvement, ImprovementItemView, LastApply } from "../../../shared/api/improvements";
 import {
   canOperateItem,
   commentAuthor,
@@ -8,7 +8,25 @@ import {
   targetWords,
 } from "../../lib/improvement-words";
 
-export type StopType = "item" | "line" | "binary" | "more" | "thread";
+export type RegionId = "header" | "lastApply" | "diff";
+export const regionOrder: readonly RegionId[] = ["header", "lastApply", "diff"];
+
+export type StopType =
+  | "item"
+  | "line"
+  | "binary"
+  | "more"
+  | "thread"
+  | "adopt"
+  | "reject"
+  | "reply"
+  | "pickLimit"
+  | "round"
+  | "apply"
+  | "closeApply"
+  | "retryApply"
+  | "toggleChat"
+  | "replyFailure";
 
 export type ImprovementStop = {
   index: number;
@@ -47,6 +65,9 @@ export type ImprovementCard = {
     binary: number | null;
     more: number | null;
     thread: number;
+    adopt: number | null;
+    reject: number | null;
+    reply: number | null;
   };
 };
 
@@ -118,8 +139,10 @@ function threadSearchText(item: ImprovementItemView) {
 export function buildImprovementBuffer(input: {
   improvements: readonly Improvement[];
   expanded: ReadonlySet<string>;
+  openThreads?: ReadonlySet<string>;
+  composer?: { kind: "reply" | "reject" | "failure"; itemId?: string } | null;
 }): ImprovementView {
-  const { improvements, expanded } = input;
+  const { improvements, expanded, openThreads, composer } = input;
   const cards: ImprovementCard[] = [];
   const stops: ImprovementStop[] = [];
   const addStop = (stop: Omit<ImprovementStop, "index">) => {
@@ -206,6 +229,28 @@ export function buildImprovementBuffer(input: {
         itemId: item.id,
         searchText: threadSearchText(item),
       });
+      let adoptStop: number | null = null;
+      let rejectStop: number | null = null;
+      let replyStop: number | null = null;
+      const open = openThreads?.has(item.id) ?? false;
+      if (
+        open &&
+        canOperateItem(item) &&
+        !(composer?.kind === "reject" && composer.itemId === item.id)
+      ) {
+        const action = (type: "adopt" | "reject" | "reply", prefix: string) =>
+          addStop({
+            id: `${prefix}:${item.id}`,
+            type,
+            improvementId: improvement.id,
+            itemId: item.id,
+            searchText: "",
+          });
+        adoptStop = action("adopt", "adopt");
+        rejectStop = action("reject", "reject");
+        if (!(composer?.kind === "reply" && composer.itemId === item.id))
+          replyStop = action("reply", "reply");
+      }
       cards.push({
         improvement,
         item,
@@ -218,11 +263,74 @@ export function buildImprovementBuffer(input: {
         hiddenCount,
         binary: item.diff.binary,
         range,
-        stopIndex: { item: itemStop, binary: binaryStop, more: moreStop, thread: threadStop },
+        stopIndex: {
+          item: itemStop,
+          binary: binaryStop,
+          more: moreStop,
+          thread: threadStop,
+          adopt: adoptStop,
+          reject: rejectStop,
+          reply: replyStop,
+        },
       });
     }
   }
   return { cards, stops };
+}
+
+export function buildHeaderStops(input: {
+  running: boolean;
+  roundSending: boolean;
+  adoptedCount: number;
+  sendingApply: boolean;
+}): ImprovementStop[] {
+  const stops: ImprovementStop[] = [];
+  const add = (type: StopType, id: string) => {
+    stops.push({
+      index: stops.length,
+      id,
+      type,
+      improvementId: "",
+      itemId: "",
+      searchText: "",
+    });
+  };
+  if (!input.running) {
+    add("pickLimit", "header:pickLimit");
+    if (!input.roundSending) add("round", "header:round");
+  }
+  if (input.adoptedCount >= 1 && !input.sendingApply) add("apply", "header:apply");
+  return stops;
+}
+
+export function buildLastApplyStops(input: {
+  lastApply: LastApply | null;
+  hidden: boolean;
+  adoptedCount: number;
+  retrySending: boolean;
+  chatOpen: boolean;
+  failureReplying: boolean;
+}): ImprovementStop[] {
+  const { lastApply } = input;
+  if (!lastApply || input.hidden || lastApply.state === "applying") return [];
+  const stops: ImprovementStop[] = [];
+  const add = (type: StopType, id: string) => {
+    stops.push({
+      index: stops.length,
+      id,
+      type,
+      improvementId: "",
+      itemId: "",
+      searchText: "",
+    });
+  };
+  add("closeApply", "lastApply:close");
+  if (lastApply.state === "failed") {
+    if (input.adoptedCount >= 1 && !input.retrySending) add("retryApply", "lastApply:retry");
+    add("toggleChat", "lastApply:toggleChat");
+    if (input.chatOpen && !input.failureReplying) add("replyFailure", "lastApply:reply");
+  }
+  return stops;
 }
 
 export function searchMatches(meta: readonly { searchText: string }[], query: string): number[] {

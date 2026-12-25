@@ -94,11 +94,17 @@ function RoundRow({
   const [pickLimit, setPickLimit] = useState("");
   const [limitError, setLimitError] = useState<string | null>(null);
   const state = round?.state;
+  const stopped = round !== null && !round.enabled;
   const start = async () => {
     const raw = pickLimit.trim();
     let limit: number | undefined;
-    if (raw === "") limit = undefined;
-    else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
+    if (raw === "") {
+      if (stopped) {
+        setLimitError("改善を止めているときは、拾う会話の件数を入れてください");
+        return;
+      }
+      limit = undefined;
+    } else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
     else {
       setLimitError("拾う会話の件数は 1 以上の整数で入力してください");
       return;
@@ -123,9 +129,7 @@ function RoundRow({
       {state?.lastError ? (
         <p className="mt-1 text-wait">最後の回の失敗: {state.lastError}</p>
       ) : null}
-      {round && !round.enabled ? (
-        <p className="mt-2">改善を止めています。設定の画面で動かすと、まとめられます</p>
-      ) : state?.running ? (
+      {state?.running ? (
         <p role="status" className="mt-2 text-doing">
           <span aria-hidden="true" className="mr-1 inline-block animate-spin">
             ◌
@@ -134,12 +138,17 @@ function RoundRow({
         </p>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
+          {stopped ? (
+            <p className="text-[12px] text-muted">
+              改善を止めています。件数を入れると、その件数だけまとめます
+            </p>
+          ) : null}
           <label className="flex flex-col gap-1 text-[12px] text-muted">
             拾う会話の件数
             <input
               data-1p-ignore=""
               type="text"
-              placeholder="空なら全部"
+              placeholder={stopped ? "件数 (必須)" : "空なら全部"}
               value={pickLimit}
               disabled={sending}
               onChange={(event) => {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { Improvement, ImprovementItemView } from "../../../shared/api/improvements";
+import type { Improvement, ImprovementItemView, LastApply } from "../../../shared/api/improvements";
 import {
+  buildHeaderStops,
   buildImprovementBuffer,
+  buildLastApplyStops,
   findMatch,
   improvementsSummary,
   searchMatches,
@@ -251,6 +253,119 @@ describe("改善案の画面の変更の単位とカーソルの止まる行", (
     expect(loosened.stops.find((stop) => stop.type === "thread")?.searchText).toContain(
       "AI が示した根拠: 判断を変えていない",
     );
+  });
+});
+
+describe("改善案の画面の3つの領域と操作の要素", () => {
+  it("見出しの領域は、回が動いていないときは件数の入力欄と今すぐまとめるを、採用した変更があるときは反映のボタンを置き、回が動いているときは入力欄と回のボタンを置かない", () => {
+    const ids = (input: Parameters<typeof buildHeaderStops>[0]) =>
+      buildHeaderStops(input).map((stop) => stop.id);
+    expect(
+      ids({ running: false, roundSending: false, adoptedCount: 0, sendingApply: false }),
+    ).toEqual(["header:pickLimit", "header:round"]);
+    expect(
+      ids({ running: false, roundSending: true, adoptedCount: 1, sendingApply: false }),
+    ).toEqual(["header:pickLimit", "header:apply"]);
+    expect(
+      ids({ running: true, roundSending: false, adoptedCount: 1, sendingApply: false }),
+    ).toEqual(["header:apply"]);
+    expect(
+      ids({ running: false, roundSending: false, adoptedCount: 1, sendingApply: true }),
+    ).toEqual(["header:pickLimit", "header:round"]);
+  });
+
+  it("前回の反映の領域は、完了と失敗のときだけボタンを置き、反映中と閉じたときは置かない", () => {
+    const done: LastApply = {
+      id: "r1",
+      state: "done",
+      appliedCount: 1,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+    };
+    const failed: LastApply = { ...done, state: "failed", appliedCount: 0 };
+    const applying: LastApply = { ...done, state: "applying", finishedAt: null };
+    const ids = (
+      lastApply: LastApply | null,
+      extra: Partial<Parameters<typeof buildLastApplyStops>[0]> = {},
+    ) =>
+      buildLastApplyStops({
+        lastApply,
+        hidden: false,
+        adoptedCount: 0,
+        retrySending: false,
+        chatOpen: false,
+        failureReplying: false,
+        ...extra,
+      }).map((stop) => stop.id);
+    expect(ids(null)).toEqual([]);
+    expect(ids(done)).toEqual(["lastApply:close"]);
+    expect(ids(done, { hidden: true })).toEqual([]);
+    expect(ids(applying)).toEqual([]);
+    expect(ids(failed)).toEqual(["lastApply:close", "lastApply:toggleChat"]);
+    expect(ids(failed, { adoptedCount: 2 })).toEqual([
+      "lastApply:close",
+      "lastApply:retry",
+      "lastApply:toggleChat",
+    ]);
+    expect(
+      ids(failed, {
+        adoptedCount: 2,
+        retrySending: true,
+        chatOpen: true,
+        failureReplying: false,
+      }),
+    ).toEqual(["lastApply:close", "lastApply:toggleChat", "lastApply:reply"]);
+    expect(ids(failed, { chatOpen: true, failureReplying: true })).toEqual([
+      "lastApply:close",
+      "lastApply:toggleChat",
+    ]);
+  });
+
+  it("変更背景とコメントを開いている操作できる変更の単位にだけ、採用・却下・返信の要素を並べ、その文字は検索の対象にしない", () => {
+    const closed = build();
+    expect(closed.stops.map((stop) => stop.type)).not.toContain("adopt");
+    const opened = build({ openThreads: new Set(["i1"]) });
+    expect(opened.stops.map((stop) => stop.id)).toEqual([
+      "item:i1",
+      "diff:i1:0",
+      "diff:i1:1",
+      "thread:i1",
+      "adopt:i1",
+      "reject:i1",
+      "reply:i1",
+    ]);
+    expect(opened.stops.slice(-3).every((stop) => stop.searchText === "")).toBe(true);
+    expect(searchMatches(opened.stops, "採用する")).toEqual([]);
+    const replying = build({
+      openThreads: new Set(["i1"]),
+      improvements: [improvement({ items: [item({ replying: true })] })],
+    });
+    expect(replying.stops.map((stop) => stop.id)).not.toContain("adopt:i1");
+    const replyOpen = build({
+      openThreads: new Set(["i1"]),
+      composer: { kind: "reply", itemId: "i1" },
+    });
+    expect(replyOpen.stops.map((stop) => stop.id)).toEqual([
+      "item:i1",
+      "diff:i1:0",
+      "diff:i1:1",
+      "thread:i1",
+      "adopt:i1",
+      "reject:i1",
+    ]);
+    const rejectOpen = build({
+      openThreads: new Set(["i1"]),
+      composer: { kind: "reject", itemId: "i1" },
+    });
+    expect(rejectOpen.stops.map((stop) => stop.id)).toEqual([
+      "item:i1",
+      "diff:i1:0",
+      "diff:i1:1",
+      "thread:i1",
+    ]);
   });
 });
 

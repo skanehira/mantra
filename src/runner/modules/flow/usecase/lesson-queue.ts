@@ -20,7 +20,7 @@ export type LessonDependencies = {
   log: (message: string, conversationId?: string) => void;
   shutdown: AbortSignal;
   instructions?: (conversationId: string) => string | null;
-  round?: { limit?: CompleteError };
+  round?: { limit?: CompleteError; allowStopped?: boolean };
 };
 
 const agentFailureReasons = {
@@ -49,9 +49,10 @@ export async function askLessons<T>(
   const { repo, clock, agent, shutdown } = deps;
   const { title, model, minutes, system } = calls[purpose];
   const lesson = purpose.startsWith("lesson_");
+  const enabled = () => deps.round?.allowStopped || repo.enabled();
   let correction = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (shutdown.aborted || !repo.enabled())
+    if (shutdown.aborted || !enabled())
       return err({ message: `${lesson ? "教訓" : "改善案"}の処理を停止しました。` });
     if (deps.round?.limit) return err(deps.round.limit);
     const deadline = new AbortController();
@@ -146,6 +147,7 @@ export function createLessonQueue(
   progress: QueueProgress,
 ) {
   const { repo, clock, log, shutdown } = deps;
+  const enabled = () => deps.round?.allowStopped || repo.enabled();
   const pending = new Set<string>();
   const active = new Set<string>();
   const waitingForTurn = new Set<string>();
@@ -235,7 +237,7 @@ export function createLessonQueue(
     }
     if (!scan) return { kind: "none" };
     if (!scan.events.some((event) => event.type === "turn_end")) {
-      if (shutdown.aborted || !repo.enabled()) return { kind: "stopped" };
+      if (shutdown.aborted || !enabled()) return { kind: "stopped" };
       const saved = repo.transaction(() => repo.save(scan, [], clock.now()));
       return saved ? { kind: "ok" } : { kind: "none" };
     }
@@ -260,14 +262,14 @@ export function createLessonQueue(
     let lastFailure: ExtractionDiagnostics | null = null;
     try {
       while (attempts < 2) {
-        if (shutdown.aborted || !repo.enabled()) return { kind: "stopped" };
+        if (shutdown.aborted || !enabled()) return { kind: "stopped" };
         if (deps.round?.limit) return { kind: "quota", error: deps.round.limit };
         if (quotaExhausted()) return { kind: "stopped" };
         if (attempts > 0 && extractedRemaining(startedAt) <= 0) break;
         attempts++;
         const outcome = await callExtraction(prompt, signal, () => timedOut, id);
         if (outcome.kind === "stopped") return { kind: "stopped" };
-        if (shutdown.aborted || !repo.enabled()) return { kind: "stopped" };
+        if (shutdown.aborted || !enabled()) return { kind: "stopped" };
         if (outcome.kind === "timeout") {
           const failure: ExtractionDiagnostics = {
             kind: "timeout",
@@ -314,7 +316,7 @@ export function createLessonQueue(
         const completion = outcome.completion;
         const parsed = parseExtraction(completion.text, from, to, completion.finishReason);
         if (parsed.kind === "ok") {
-          if (shutdown.aborted || !repo.enabled()) return { kind: "stopped" };
+          if (shutdown.aborted || !enabled()) return { kind: "stopped" };
           const items: EvidenceCandidate[] = evidenceFor(scan, parsed.candidates);
           const dropped = parsed.dropped + parsed.candidates.length - items.length;
           if (dropped)
@@ -368,7 +370,7 @@ export function createLessonQueue(
 
   async function runExtract(id: string) {
     try {
-      if (shutdown.aborted || !repo.enabled()) return { kind: "stopped" } as const;
+      if (shutdown.aborted || !enabled()) return { kind: "stopped" } as const;
       return await extractConversation(id, () => !!stopQuota || !!deps.round?.limit);
     } catch {
       log("会話を読み取れないか、教訓を保存できませんでした。", id);
@@ -376,7 +378,7 @@ export function createLessonQueue(
     }
   }
 
-  const stopped = () => shutdown.aborted || !repo.enabled() || !!stopQuota || !!deps.round?.limit;
+  const stopped = () => shutdown.aborted || !enabled() || !!stopQuota || !!deps.round?.limit;
 
   function settle() {
     if (active.size > 0 || pending.size > 0) return;
@@ -416,6 +418,7 @@ export function createLessonQueue(
 
   function add(ids: string[], source: "close" | "round" = "close", limit?: number) {
     if (stopped()) return;
+    if (source === "close" && !repo.enabled()) return;
     if (active.size === 0 && pending.size === 0) settledQuota = null;
     let added = 0;
     for (const id of ids) {
@@ -433,7 +436,7 @@ export function createLessonQueue(
     add,
     size: () => pending.size + active.size,
     turnFinished: (id: string) => {
-      if (waitingForTurn.delete(id)) add([id]);
+      if (waitingForTurn.delete(id)) add([id], "round");
     },
     async idle(): Promise<CompleteError | null> {
       while (active.size > 0 || pending.size > 0) {

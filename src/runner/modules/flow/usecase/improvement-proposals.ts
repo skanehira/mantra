@@ -301,7 +301,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             projectId: options.target === "project" ? (options.projectId ?? "") : "",
           },
           round: options.round,
-          requireEnabled: true,
+          requireEnabled: !options.round.allowStopped,
           saved: null,
           freshPrompt: editsPrompt(
             { ...context, existingFiles },
@@ -576,7 +576,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           roots: [workspace],
           context: { improvementId: "", projectId: "" },
           round,
-          requireEnabled: true,
+          requireEnabled: !round.allowStopped,
           saved: null,
           freshPrompt: criteriaPrompt(
             truncateCriteria(current),
@@ -664,7 +664,9 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     step.start(targets.length + (newJudgments.length > 0 ? 1 : 0));
     let failure: string | null = null;
     const stopped = () =>
-      !!round.limit || deps.lessons.shutdown.aborted || !deps.lessons.repo.enabled();
+      !!round.limit ||
+      deps.lessons.shutdown.aborted ||
+      (!round.allowStopped && !deps.lessons.repo.enabled());
     const limit = createLimiter(3);
     const attachQueues = new Map<string, Promise<unknown>>();
     const groups = new Map<string, RecordedLesson[]>();
@@ -857,7 +859,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                       projectId: target === "project" ? (projectId ?? "") : "",
                     },
                     round,
-                    requireEnabled: true,
+                    requireEnabled: !round.allowStopped,
                     saved: null,
                     freshPrompt: groupingPrompt(
                       criteria.text,

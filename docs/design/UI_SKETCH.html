@@ -1092,7 +1092,8 @@ const impCautions = (x, st) => [
    一覧とタブを置かず、コメント 1 つを改善案 1 件として、反映していない差分をすべて縦に並べる。
    コメント (行範囲の変更背景) は普段は閉じておき、Enter で開く。i で返信の入力欄を開く。
    コメントごとに 採用 / 却下 を決め、採用したものを上でまとめて反映する。反映の失敗は画面の上にまとめて出す。
-   キー: j / k 移動、gg / G 先頭・末尾、Enter 開く、i 返信、a 採用、x 却下、/ 検索、Esc 戻る。 */
+   見出し・前回の反映・ファイルごとの差分を別のウィンドウとして扱い、Ctrl+w j / k で領域を切り替える。j / k は領域の中だけを移り、h / l で差分を横にスクロールする。
+   キー: j / k 移動、gg / G 先頭・末尾、Enter 開く、m まとめる、w 反映、r もう一度、f AI と直す、c 閉じる、i 返信、a 採用、x 却下、/ 検索、Esc 戻る。 */
 const impNow = () => "たった今";
 function impAiReply(text) {
   if (/(直して|変えて|修正|更新|足して|消して|追加)/.test(text))
@@ -1116,7 +1117,7 @@ function impHunkWhy(sel, fi, hi) {
   if (sel.judgments && sel.judgments.length > 0) return sel.judgments[hi % sel.judgments.length].reason;
   return sel.body;
 }
-function ImprovementsPage({ v, open, states, setStates, none, round, setRound, ask, demo = {} }) {
+function ImprovementsPage({ v, open, states, setStates, none, round, setRound, ask, demo = {}, stopped = false }) {
   const [threads, setThreads] = useState(() => {
     const init = {};
     IMPROVEMENTS.forEach((x) => (x.files || []).forEach((f, fi) => {
@@ -1402,7 +1403,8 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
   const roundControls = round === "running"
     ? <span className="text-[12px] text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています</span>
     : <>
-        <label className="flex items-center gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder="空なら全部" className="w-20 rounded border border-line bg-ground px-1.5 py-1 text-[12px] text-ink" /></label>
+        {stopped && <span className="text-[12px] text-muted">改善を止めています。件数を入れると、その件数だけまとめます</span>}
+        <label className="flex items-center gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder={stopped ? "件数 (必須)" : "空なら全部"} className="w-20 rounded border border-line bg-ground px-1.5 py-1 text-[12px] text-ink" /></label>
         <button className="km-btn" onClick={() => setRound("running")}>今すぐまとめる</button>
       </>;
   return <div className="imp flex-1 min-h-0 flex flex-col" tabIndex={0} ref={rootRef} onKeyDown={onKey}>
@@ -1414,6 +1416,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
         <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {IMP_ROUND.last}</span>
         {roundControls}
         <button disabled={adoptedKeys.length === 0} onClick={() => setApplyConfirm(true)} className={`km-btn ${adoptedKeys.length > 0 ? "km-apply" : "opacity-40"}`}>未反映分をまとめて反映する</button>
+        <span className="text-[12px] text-muted">j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映</span>
       </div>
       {applyConfirm && <div role="alertdialog" aria-label="反映の確認" className="mt-2 rounded-md border border-line bg-ground p-3">
         <p className="text-[13px] font-bold">採用した {adoptedKeys.length} 件の変更をまとめて反映しますか? 取り消せません。</p>
@@ -1430,6 +1433,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
           <button className="km-btn" onClick={() => { setApplyResult(null); setFailureChatOpen(false); setFailureChat([]); setFailureDraft(""); setFailureResolved(false); }}>閉じる</button>
           <button className="km-btn" disabled={adoptedKeys.length === 0} onClick={() => { setApplyResult(null); setApplyConfirm(true); }}>もう一度反映する</button>
           <button className="km-btn" onClick={() => { const next = !failureChatOpen; setFailureChatOpen(next); setFailureInputOpen(next); setOpenReply(null); setComposerMode("insert"); if (!next) requestAnimationFrame(() => rootRef.current?.focus()); }}>{failureChatOpen ? "AI との会話を閉じる" : "AI と直す"}</button>
+          <span className="text-[12px] text-muted">r もう一度　f {failureChatOpen ? "会話を閉じる" : "AI と直す"}　c 閉じる</span>
           <span className="text-[12px] text-muted">もう一度で直らないときは、AI と話して直します</span>
         </div>}
         {applyResult.kind === "error" && failureChatOpen && <div data-sketch-change="improvements:失敗を AI と直す" className="mt-3 rounded-md border border-line bg-ground p-3">
@@ -1442,12 +1446,13 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
           {failureReplying && <p className="mt-2 text-[13px] text-doing inline-flex items-center gap-2"><Spin />AI が返信しています…</p>}
           {!failureResolved && <div className="mt-2 flex flex-wrap items-center gap-2">
             <button className="km-btn" onClick={() => { setOpenReply(null); setFailureInputOpen(true); setComposerMode("insert"); }}>返信する (下の入力欄)</button>
+            <span className="text-[12px] text-muted">i 返信</span>
             <span className="text-[12px] text-muted">入力欄で会話と同じように書きます (Normal の Enter で送る、Ctrl+Enter ですぐ送る)</span>
           </div>}
           {failureResolved && <><p className="mt-2 text-[13px] text-done">AI が差分を直して提案しなおしました。差分を確かめて、もう一度採用してから反映してください</p>
           <p className="mt-1 text-[12px] text-muted">Esc で入力を閉じて差分へ戻る</p></>}
         </div>}
-        {applyResult.kind === "done" && <div className="mt-1"><button className="km-btn" onClick={() => setApplyResult(null)}>閉じる</button></div>}
+        {applyResult.kind === "done" && <div className="mt-1 flex items-center gap-2"><span className="text-[12px] text-muted">c 閉じる</span><button className="km-btn" onClick={() => setApplyResult(null)}>閉じる</button></div>}
       </div>}
       {conflictItems.length > 0 && <div data-sketch-change="improvements:コンフリクトを直した知らせ" className="rounded-md border border-wait bg-surface p-3 text-[13px]">
         <p className="font-bold text-wait">コンフリクトを自動で直して提案しなおしました</p>
@@ -4669,6 +4674,7 @@ function PC() {
   /* 反映の確認の見本では、カーソルを「反映する」のボタンに置く */
   const [impCursor] = useState(() => once("pc.impDemo"));
   const [impRound, setImpRound] = useKept("pc.impRound", null);
+  const impStopped = load("pc.impStopped", false);
   const impCount = impNone ? 0 : IMPROVEMENTS.filter((x) => impStateOf(x, impStates) === "open").length;
   const incTimer = useRef(null);
   const box = useRef(null), notesBox = useRef(null), views = useRef({}), prev = useRef(null), uid = useRef(0), removed = useRef(null), lead = useRef("");
@@ -5483,7 +5489,7 @@ function PC() {
     : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
     : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
     : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
-    : v.s === "improvements" ? [["j / k", "改善案を選ぶ"], ["Tab", "次のボタン"], ["Enter", "押す"], ["-", "戻る"]]
+    : v.s === "improvements" ? []
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
     : chat ? [...(right ? [["Ctrl+w l", "右へ"]] : []), ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ...tabHint.slice(0, 1), ["-", "戻る"], ["Space", "ほかのキー"]]
@@ -5563,7 +5569,7 @@ function PC() {
         <div className="split-row flex min-h-0 min-w-0 flex-1" style={panesDemo?.ratio ? { flexGrow: panesDemo.ratio } : undefined}>
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? <span data-sketch-change="improvements:キーの案内" className="text-[12px] font-medium text-muted pr-2">{impCursor?.focus === "detail" ? "Tab　次のボタン　　Enter　押す　　j / k　スクロール　　h　一覧へ" : "j / k　改善案を選ぶ　　Enter　開く　　l　詳細へ"}</span> : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : dest && (chat || v.s === "issue") ? <span className="text-[12px] text-muted font-normal shrink-0 flex items-center gap-3">
           {wtNow === "main" ? "worktree なし" : "worktree: " + wtNow}
           <button data-sketch-change="conversation-agent:設定を開く" onClick={() => setAgentMenu({})} className="rounded px-2 py-1 hover:bg-raised text-ink">会話の設定</button>
         </span> : null}>
@@ -5581,7 +5587,7 @@ function PC() {
               </div>
               : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi}
                   {...bufProps("main")} />
-              : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} />
+              : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} stopped={impStopped} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
@@ -6101,6 +6107,7 @@ function Phone() {
   /* 差分までスクロールした見本 */
   const [impScroll] = useState(() => once("phone.impScroll"));
   const [impRound, setImpRound] = useKept("phone.impRound", null);
+  const impStopped = load("phone.impStopped", false);
   const [offline] = useState(() => !!once("phone.offline"));
   const [title, setTitle] = useState("");
   const [q, setQ] = useState("");
@@ -6470,7 +6477,8 @@ function Phone() {
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
             <p className="text-[12px] text-muted leading-5">{impRound === "running" ? <span className="text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています。終わると一覧を読み直します</span> : `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${IMP_ROUND.last}`}</p>
             {impRound !== "running" && <>
-              <label className="flex flex-col gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder="空なら全部" className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px] text-ink" /></label>
+              {impStopped && <p className="text-[12px] text-muted">改善を止めています。件数を入れると、その件数だけまとめます</p>}
+              <label className="flex flex-col gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder={impStopped ? "件数 (必須)" : "空なら全部"} className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px] text-ink" /></label>
               <button onClick={() => setImpRound("running")} className="self-start h-11 px-4 rounded-lg border border-line text-[14px] font-bold disabled:text-muted disabled:bg-raised">今すぐまとめる</button>
             </>}
           </div>
@@ -6687,7 +6695,7 @@ const SCREENS = [
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
   ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
-  ["PC", "改善案", "教訓をまとめた改善案の一覧と、選んだ改善案の教訓・根拠の会話・差分・コメント。コメントすると AI が返信して差分を直す。反映する (操作の欄に「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。左のツリーの「改善案」に件数", "US-089, UC-017"],
+  ["PC", "改善案", "見出し・前回の反映・ファイルごとの差分の 3 つの領域を Ctrl+w j / k で切り替え、j / k で要素を選ぶ。教訓・根拠の会話・差分・コメントを読み、コメントすると AI が返信して差分を直す。反映する (「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
@@ -6712,7 +6720,7 @@ const FLOWS = [
   { t: "壁打ちから実装まで", d: "会話で壁打ちし、/dev-spec で設計を固め、/dev-impl で実装して PR を作る。アプリは PR を GitHub で確かめ、すべて merge されても AI が完了を知らせるまでは PR のカラムに merge 済みで残す。", us: "US-018, 008, 010, 063", s: ["会話", "/dev-spec", "設計", "実装", "PR", "会話で確認", "merge", "完了"] },
   { t: "質問と指示", d: "回答や成果物を選び、質問か指示をストックする。見直してから送る。質問はスレッドになり、確定事項は指示としてストックへ戻る。", us: "US-019〜023", s: ["回答を読む", "選択", "質問・指示", "ストック", "送信", "スレッド", "確定事項をストックへ", "指示を送信"] },
   { t: "スマホで返事", d: "通知から一覧を開き、質問に返事をするか、会話の AI を止める。", us: "US-028, 029, 034", s: ["通知", "一覧", "会話", "返事・停止"] },
-  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、教訓・根拠の会話・差分を読み、コメントで AI とやりとりして直す。反映すると、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "改善案を選ぶ", "教訓・根拠・差分を読む", "コメントで直す", "反映する", "y", "最新の内容に当て直す", "既定ブランチへ commit・push"] },
+  { t: "改善案をレビューして反映する", d: "毎日 04:00 の回で、AI が教訓をまとめて改善案を作る。ツリーの「改善案」から開き、見出し・前回の反映・ファイルごとの差分を Ctrl+w j / k で切り替え、教訓・根拠の会話・差分を読み、コメントで AI とやりとりして直す。反映すると、最新の既定ブランチに当て直し、差分が変われば見せて確かめてもらい、そのままなら commit・push する。", us: "US-089, UC-017", s: ["ツリーの改善案", "Ctrl+w j / k で領域", "j / k で要素を選ぶ", "教訓・根拠・差分を読む", "コメントで直す", "反映する", "y", "最新の内容に当て直す", "既定ブランチへ commit・push"] },
   { t: "調べる", d: "ファイルの中身を検索して開き、必要ならターミナルでコマンドを実行する。開いたファイルにも質問と指示ができる。", us: "US-066〜068, 023", s: ["Space /", "検索結果", "ファイル", "選択", "質問・指示"] },
 ];
 const SHELL = [
@@ -7109,6 +7117,7 @@ const SKETCH_VIEWS = {
   ] } } }),
   "pc-improvements--empty": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true } }),
   "pc-improvements--round": pc({ s: "improvements" }, null, { keep: { "pc.impRound": "running" } }),
+  "pc-improvements--stopped": pc({ s: "improvements" }, null, { keep: { "pc.impStopped": true } }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
@@ -7184,6 +7193,7 @@ const SKETCH_VIEWS = {
   "phone-unavailable": phone([{ p: "unavailable" }]),
   "phone-improvements": phone([{ p: "improvements" }]),
   "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
+  "phone-improvements--stopped": phone([{ p: "improvements" }], { keep: { "phone.impStopped": true } }),
   "phone-improvement": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }]),
   "phone-improvement--diff": phone([{ p: "improvements" }, { p: "improvement", id: "i2" }], { once: { "phone.impScroll": "evidence" } }),
   "phone-improvement--caution": phone([{ p: "improvements" }, { p: "improvement", id: "i4" }], { once: { "phone.impScroll": "caution" } }),

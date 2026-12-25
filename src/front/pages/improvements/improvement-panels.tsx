@@ -1,4 +1,9 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import {
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Improvement, ImprovementItemView, LastApply } from "../../../shared/api/improvements";
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import { confirmMessage } from "./apply-confirm";
@@ -75,6 +80,11 @@ export function HeaderBar({
   roundSending,
   pickLimit,
   onPickLimitChange,
+  onPickLimitFocus,
+  onPickLimitBlur,
+  onPickLimitKeyDown,
+  pickLimitRef,
+  pickLimitFocused,
   onRound,
   adoptedCount,
   applyDisabled,
@@ -86,6 +96,9 @@ export function HeaderBar({
   noRef,
   onConfirmBlur,
   notice,
+  selectedId,
+  active,
+  onSelect,
 }: {
   summary: { improvements: number; files: number };
   round: ImprovementView | null;
@@ -93,6 +106,11 @@ export function HeaderBar({
   roundSending: boolean;
   pickLimit: string;
   onPickLimitChange: (value: string) => void;
+  onPickLimitFocus: () => void;
+  onPickLimitBlur: () => void;
+  onPickLimitKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
+  pickLimitRef: RefObject<HTMLInputElement | null>;
+  pickLimitFocused: boolean;
   onRound: () => void;
   adoptedCount: number;
   applyDisabled: boolean;
@@ -104,8 +122,15 @@ export function HeaderBar({
   noRef: RefObject<HTMLButtonElement | null>;
   onConfirmBlur: (focusOutside: boolean) => void;
   notice: string | null;
+  selectedId: string | null;
+  active: boolean;
+  onSelect: (id: string) => void;
 }) {
   const state = round?.state;
+  const stopped = round !== null && !round.enabled;
+  const here = (id: string) =>
+    selectedId === id && active ? "outline outline-2 outline-accent -outline-offset-2" : "";
+  const current = (id: string) => (selectedId === id ? "true" : undefined);
   return (
     <header className="shrink-0 border-b border-line bg-surface px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -125,42 +150,64 @@ export function HeaderBar({
             <Spinner />
             まとめています
           </span>
-        ) : round && !round.enabled ? (
-          <span className="text-[12px] text-muted">
-            改善を止めています。設定の画面で動かすと、まとめられます
-          </span>
         ) : (
           <>
+            {stopped ? (
+              <span className="text-[12px] text-muted">
+                改善を止めています。件数を入れると、その件数だけまとめます
+              </span>
+            ) : null}
             <label className="flex items-center gap-1 text-[12px] text-muted">
               拾う会話の件数
               <input
                 data-1p-ignore=""
+                ref={pickLimitRef}
                 type="text"
-                placeholder="空なら全部"
+                placeholder={stopped ? "件数 (必須)" : "空なら全部"}
                 value={pickLimit}
+                aria-current={current("header:pickLimit")}
                 onChange={(event) => onPickLimitChange(event.target.value)}
-                className="w-24 rounded border border-line bg-surface px-2 py-1 text-[12px]"
+                onFocus={onPickLimitFocus}
+                onBlur={onPickLimitBlur}
+                onKeyDown={onPickLimitKeyDown}
+                className={`w-24 rounded border border-line bg-surface px-2 py-1 text-[12px] ${here("header:pickLimit")}`}
               />
             </label>
-            <button
-              type="button"
-              disabled={roundSending}
-              className="rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent disabled:opacity-60"
-              onClick={onRound}
-            >
-              今すぐまとめる
-            </button>
+            {roundSending ? null : (
+              <button
+                type="button"
+                aria-current={current("header:round")}
+                className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent disabled:opacity-60 ${here("header:round")}`}
+                onClick={() => {
+                  onSelect("header:round");
+                  onRound();
+                }}
+              >
+                今すぐまとめる
+              </button>
+            )}
           </>
         )}
-        <button
-          type="button"
-          ref={applyRef}
-          disabled={applyDisabled}
-          className="rounded bg-accent px-3 py-1 text-[13px] text-surface disabled:opacity-40"
-          onClick={onApply}
-        >
-          未反映分をまとめて反映する
-        </button>
+        {confirmStatus === "sending" ? null : (
+          <button
+            type="button"
+            ref={applyRef}
+            disabled={applyDisabled}
+            aria-current={current("header:apply")}
+            className={`rounded bg-accent px-3 py-1 text-[13px] text-surface disabled:opacity-40 ${here("header:apply")}`}
+            onClick={() => {
+              onSelect("header:apply");
+              onApply();
+            }}
+          >
+            未反映分をまとめて反映する
+          </button>
+        )}
+        <span className="text-[12px] text-muted">
+          {pickLimitFocused
+            ? "Enter でまとめる　Esc で戻る"
+            : "j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映"}
+        </span>
       </div>
       {state?.lastError ? (
         <p className="mt-1 text-[12px] text-wait">最後の回の失敗: {state.lastError}</p>
@@ -196,6 +243,9 @@ export function LastApplyPanel({
   onReply,
   children,
   diffFixed,
+  selectedId,
+  active,
+  onSelect,
 }: {
   lastApply: LastApply;
   adoptedCount: number;
@@ -209,7 +259,13 @@ export function LastApplyPanel({
   onReply: () => void;
   children?: ReactNode;
   diffFixed: boolean;
+  selectedId: string | null;
+  active: boolean;
+  onSelect: (id: string) => void;
 }) {
+  const here = (id: string) =>
+    selectedId === id && active ? "outline outline-2 outline-accent -outline-offset-2" : "";
+  const current = (id: string) => (selectedId === id ? "true" : undefined);
   if (hidden) return null;
   if (lastApply.state === "applying") {
     return (
@@ -229,13 +285,17 @@ export function LastApplyPanel({
       <div data-apply-done="" className="shrink-0 border-b border-line bg-ground px-4 py-2">
         <div className="flex items-center justify-between rounded-md border border-line bg-surface p-3 text-[13px]">
           <p className="text-done">{lastApply.appliedCount} 件の変更を反映しました</p>
-          <button
-            type="button"
-            className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
-            onClick={onClose}
-          >
-            閉じる
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-muted">c 閉じる</span>
+            <button
+              type="button"
+              aria-current={current("lastApply:close")}
+              className={`rounded border border-line bg-surface px-2 py-1 text-[12px] ${here("lastApply:close")}`}
+              onClick={onClose}
+            >
+              閉じる
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -255,7 +315,8 @@ export function LastApplyPanel({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
+            aria-current={current("lastApply:close")}
+            className={`rounded border border-line bg-surface px-2 py-1 text-[12px] ${here("lastApply:close")}`}
             onClick={onClose}
           >
             閉じる
@@ -263,18 +324,29 @@ export function LastApplyPanel({
           <button
             type="button"
             disabled={adoptedCount === 0 || retrySending}
-            className="rounded border border-line bg-surface px-2 py-1 text-[12px] disabled:opacity-40"
-            onClick={onRetry}
+            aria-current={current("lastApply:retry")}
+            className={`rounded border border-line bg-surface px-2 py-1 text-[12px] disabled:opacity-40 ${here("lastApply:retry")}`}
+            onClick={() => {
+              onSelect("lastApply:retry");
+              onRetry();
+            }}
           >
             もう一度反映する
           </button>
           <button
             type="button"
-            className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
-            onClick={onToggleChat}
+            aria-current={current("lastApply:toggleChat")}
+            className={`rounded border border-line bg-surface px-2 py-1 text-[12px] ${here("lastApply:toggleChat")}`}
+            onClick={() => {
+              onSelect("lastApply:toggleChat");
+              onToggleChat();
+            }}
           >
             {chatOpen ? "AI との会話を閉じる" : "AI と直す"}
           </button>
+          <span className="text-[12px] text-muted">
+            {`r もう一度　f ${chatOpen ? "会話を閉じる" : "AI と直す"}　c 閉じる`}
+          </span>
           <span className="text-[12px] text-muted">
             {chatOpen ? undefined : "もう一度で直らないときは、AI と話して直します"}
           </span>
@@ -321,11 +393,16 @@ export function LastApplyPanel({
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  className="rounded border border-line bg-surface px-2 py-1 text-[12px]"
-                  onClick={onReply}
+                  aria-current={current("lastApply:reply")}
+                  className={`rounded border border-line bg-surface px-2 py-1 text-[12px] ${here("lastApply:reply")}`}
+                  onClick={() => {
+                    onSelect("lastApply:reply");
+                    onReply();
+                  }}
                 >
                   返信する
                 </button>
+                <span className="text-[12px] text-muted">i 返信</span>
                 <span className="text-[12px] text-muted">
                   入力欄で会話と同じように書きます (Normal の Enter で送る、Ctrl+Enter ですぐ送る)
                 </span>

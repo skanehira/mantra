@@ -2830,10 +2830,93 @@ it("今すぐまとめるを押すと、毎日の回を待たずに手動の回�
     body: {
       error: {
         code: "conflict",
-        message: "改善を止めています。設定の画面で動かしてから始めてください",
+        message: "改善を止めているときは、拾う会話の件数を入れてください",
       },
     },
   });
+});
+
+it("（US-089）改善を止めているあいだは自動で教訓を拾わず、改善案の画面で拾う会話の件数を入れて今すぐまとめると、その件数だけの手動の回が始まって改善案ができる", async () => {
+  prepare();
+  const prompts: string[] = [];
+  const extracted = {
+    kind: "missing_viewpoint",
+    statement: "手動の回で拾った教訓",
+    appliesWhen: "検索を足すとき",
+    ruleStatus: "absent",
+    direction: "short",
+    firstFailedStage: "design",
+    target: "project",
+    flagged: false,
+    urgency: "normal",
+    seqFrom: 1,
+    seqTo: 3,
+    note: "索引が無かった",
+  };
+  const complete = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      prompts.push(params.prompt);
+      return ok(completion(JSON.stringify([extracted])));
+    }
+    if (params.purpose === "lesson_consolidate") {
+      const rows = JSON.parse(params.prompt.split("\n候補\n")[1]!.split("\n")[0]!) as {
+        id: string;
+      }[];
+      return ok(
+        completion(
+          JSON.stringify([
+            {
+              op: "create",
+              candidates: rows.map((row) => row.id),
+              statement: extracted.statement,
+              appliesWhen: extracted.appliesWhen,
+              kind: extracted.kind,
+              ruleStatus: extracted.ruleStatus,
+              direction: extracted.direction,
+              firstFailedStage: extracted.firstFailedStage,
+              target: extracted.target,
+            },
+          ]),
+        ),
+      );
+    }
+    return complete(params);
+  };
+  for (const [id, at] of [
+    ["c1", 100],
+    ["c2", 200],
+  ] as const)
+    seedConversation(id, at, id);
+  lesson("L");
+  setting("improvement_enabled", false);
+  f.runner.lessons.start();
+  await f.advanceTo(nextFourFrom(f.runner.runtime.options.clock.now()));
+  await f.runner.lessons.idle();
+  expect({ prompts, rows: rows().length }).toEqual({ prompts: [], rows: 0 });
+  expect(await respond("/improvements/round")).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "改善を止めているときは、拾う会話の件数を入れてください",
+      },
+    },
+  });
+  expect(await respond("/improvements/round", { pickLimit: 1 })).toEqual({
+    status: 202,
+    body: {},
+  });
+  await f.runner.lessons.idle();
+  expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual(["c1"]);
+  expect(
+    f.db
+      .select()
+      .from(lessons)
+      .all()
+      .map((row) => row.statement),
+  ).toContain(extracted.statement);
+  expect([rows().length, improvementState()!.lastKind]).toEqual([1, "manual"]);
 });
 
 const ruleExistsCases = [

@@ -106,6 +106,7 @@ async function mount(
     improvements?: Improvement[];
     lastApply?: ImprovementsResponse["lastApply"];
     api?: Partial<ImprovementsApi>;
+    round?: typeof round;
   } = {},
 ) {
   const state: ImprovementsResponse = {
@@ -141,7 +142,7 @@ async function mount(
       },
     })),
     round: vi.fn(async () => ({})),
-    settings: vi.fn(async () => round),
+    settings: vi.fn(async () => options.round ?? round),
     ...options.api,
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({ api, subscribe: () => () => {} });
@@ -406,6 +407,31 @@ it("スマホの改善案の画面の今すぐまとめるでも、件数が空�
     fireEvent.change(input, { target: { value: "2" } });
   });
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("（US-089）スマホの改善案で改善を止めているときは、件数の欄と今すぐまとめるを出し、空なら回を始めず入力欄の下に理由を出し、件数を入れるとその件数で回を始める", async () => {
+  const stopped = { ...round, enabled: false };
+  const view = await mount({ round: stopped });
+  expect(
+    screen.getByText("改善を止めています。件数を入れると、その件数だけまとめます"),
+  ).toBeTruthy();
+  const input = screen.getByRole("textbox", { name: "拾う会話の件数" }) as HTMLInputElement;
+  expect(input.placeholder).toBe("件数 (必須)");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  });
+  expect(view.api.round).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toBe(
+    "改善を止めているときは、拾う会話の件数を入れてください",
+  );
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " 3 " } });
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "今すぐまとめる" }));
+  });
+  expect(view.api.round).toHaveBeenLastCalledWith(3);
 });
 
 it("改善案の ID を指定して開くと、その改善案の先頭の変更の単位だけを開き、その要素へスクロールする", async () => {

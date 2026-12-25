@@ -109,12 +109,12 @@ export function createLessonRound(options: Dependencies) {
       (text) => validateConsolidation(text, group, existing),
     );
     if (result.isErr()) return result.error;
-    if (!stop.signal.aborted && repo.enabled())
+    if (!stop.signal.aborted && (deps.round?.allowStopped || repo.enabled()))
       for (const id of repo.transaction(() => repo.apply(group, result.value, clock.now())))
         touched.add(id);
     return null;
   }
-  async function run(kind: RoundKind, pickLimit?: number) {
+  async function run(kind: RoundKind, pickLimit: number | undefined, allowStopped: boolean) {
     const urgent = kind === "urgent";
     const now = clock.now();
     const before = repo.state();
@@ -128,8 +128,9 @@ export function createLessonRound(options: Dependencies) {
       progress: null,
     };
     write(state);
-    deps.round = {};
-    const canContinue = () => !deps.round?.limit && !stop.signal.aborted && repo.enabled();
+    deps.round = { allowStopped };
+    const canContinue = () =>
+      !deps.round?.limit && !stop.signal.aborted && (deps.round?.allowStopped || repo.enabled());
     try {
       if (!urgent) {
         const unread = repo.unread();
@@ -201,7 +202,9 @@ export function createLessonRound(options: Dependencies) {
     }
   }
   function begin(kind: RoundKind, pickLimit?: number) {
-    if (stop.signal.aborted || !repo.enabled()) return false;
+    if (stop.signal.aborted) return false;
+    const stopped = !repo.enabled();
+    if (stopped && !(kind === "manual" && pickLimit !== undefined)) return false;
     if (running) {
       if (kind !== "manual" && due !== "daily") due = kind;
       return false;
@@ -213,7 +216,7 @@ export function createLessonRound(options: Dependencies) {
       retry.clear();
     }
     running = Promise.resolve()
-      .then(() => run(kind, pickLimit))
+      .then(() => run(kind, pickLimit, stopped))
       .catch(() => {
         running = undefined;
         log("教訓をまとめる回の状態を保存できませんでした。");
