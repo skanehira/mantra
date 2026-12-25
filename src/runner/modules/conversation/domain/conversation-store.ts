@@ -2,7 +2,6 @@ import type { ConversationDraft, QueueDeliveryContext } from "../../../../shared
 import type { TimelineAnchor } from "../../../../shared/progress/draft";
 import type { WorktreeActivityReservation } from "../../../../shared/workspace/worktree-activity";
 import type { Result } from "neverthrow";
-import type { WorkspaceSwitchAttempt } from "../../../../shared/ipc";
 import type {
   Answers,
   ConversationEvent,
@@ -121,19 +120,6 @@ export interface ConversationStore extends WorktreeRestoreStore {
   withWorktreeReservation<T>(operation: (reservation: WorktreeActivityReservation) => T): T;
   withWorkspace<T>(id: string, operation: (worktreeId: string | null) => T): T;
   reserveProjectRun(projectId: string): ProjectRunReservation;
-  withWorkspaceSwitch<T>(
-    id: string,
-    targetWorktreeId: string | null,
-    operation: (fromWorktreeIds: string[]) => T,
-  ): T;
-  switchWorkspace(
-    expected: Conversation,
-    target: ConversationWorkspace,
-    fromWorktreeIds: string[],
-    canUpdate: () => boolean,
-  ): boolean;
-  workspaceSwitchSettled(attempt: WorkspaceSwitchAttempt, now: number): boolean;
-  recordWorkspaceSwitch(attempt: WorkspaceSwitchAttempt, id: string, now: number): void;
   get(id: string): Conversation | null;
   agentRevision(id: string): number;
   handoffBoundary(
@@ -274,7 +260,7 @@ export interface ConversationStore extends WorktreeRestoreStore {
 
 export class ConversationWorkspaceChanged extends Error {
   constructor() {
-    super("作業場所が変わりました。worktree の一覧を読み直してから、もう一度操作してください");
+    super("作業場所が変わりました。会話を読み直してから、もう一度操作してください");
   }
 }
 

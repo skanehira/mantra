@@ -29,8 +29,10 @@ import {
   removeTempHome,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
-import { worktreeCreatedSchema, worktreeListSchema } from "../../../../shared/api/worktree";
+import { worktreeListSchema } from "../../../../shared/api/worktree";
 import { createApp } from "../../../app";
+import { createWorktree } from "../usecase/create-worktree";
+import { removeWorktree, type ClosingCheck } from "../usecase/remove-worktree";
 import { incomingWith } from "../../identity/test-support";
 import { createWorktreeDependencies } from "./worktree-dependencies";
 import type { WorktreeGitPort } from "../domain/worktree-ports";
@@ -70,10 +72,7 @@ describe("worktree API", () => {
       )
       .run(id, `会話 ${id}`, path, state, closedAt);
   }
-  function request(
-    path: string,
-    method = "GET",
-    body?: unknown,
+  function depsFor(
     git: WorktreeGitPort = fake.worktreePort(),
     configure?: (deps: WorktreeDependencies) => WorktreeDependencies,
   ) {
@@ -83,9 +82,18 @@ describe("worktree API", () => {
       inboxChanged: () => {},
       git,
     });
+    return configure ? configure(deps) : deps;
+  }
+  function request(
+    path: string,
+    method = "GET",
+    body?: unknown,
+    git: WorktreeGitPort = fake.worktreePort(),
+    configure?: (deps: WorktreeDependencies) => WorktreeDependencies,
+  ) {
     const app = createApp({
       build: "test",
-      worktrees: configure ? configure(deps) : deps,
+      worktrees: depsFor(git, configure),
     });
     return app.request(
       path,
@@ -97,6 +105,14 @@ describe("worktree API", () => {
       },
       incomingWith("127.0.0.1", 50000),
     );
+  }
+  function removeViaClosing(
+    id: string,
+    closing: ClosingCheck = { conversationId: "c", background: false, requireClosed: false },
+    git: WorktreeGitPort = fake.worktreePort(),
+    configure?: (deps: WorktreeDependencies) => WorktreeDependencies,
+  ) {
+    return removeWorktree(id, depsFor(git, configure), closing);
   }
   function row(name: string, overrides: object = {}) {
     return {
@@ -135,9 +151,9 @@ describe("worktree API", () => {
   }
 
   async function create(name: string) {
-    const response = await request("/api/projects/p/worktrees", "POST", { name });
-    expect(response.status).toBe(201);
-    return worktreeCreatedSchema.parse(await response.json());
+    const result = await createWorktree("p", name, depsFor());
+    if (result.isErr()) throw new Error(result.error.message);
+    return result.value;
   }
 
   beforeEach(() => {
@@ -166,13 +182,8 @@ describe("worktree API", () => {
     conversation("c", created.path);
     conversation("closed", created.path, "idle", 1);
     conversation("elsewhere", cwd);
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: true,
-      keptBranch: null,
-      movedConversationIds: ["c", "closed"],
-    });
+    const removed = await removeViaClosing(created.id);
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(existsSync(created.path)).toBe(false);
     expect(fake.branches(cwd)).toEqual(["main"]);
     expect(
@@ -187,10 +198,10 @@ describe("worktree API", () => {
       { id: "closed", cwd, worktree_id: null, removed_worktree_id: created.id },
       { id: "elsewhere", cwd, worktree_id: "w", removed_worktree_id: null },
     ]);
-    const repeated = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(repeated.status).toBe(404);
-    expect(await repeated.json()).toEqual({
-      error: { code: "not_found", message: "worktree がありません" },
+    const repeated = await removeViaClosing(created.id);
+    expect(repeated._unsafeUnwrapErr()).toEqual({
+      code: "not_found",
+      message: "worktree がありません",
     });
   });
 
@@ -284,16 +295,21 @@ describe("worktree API", () => {
       inboxChanged: (projectIds) => changed.push(projectIds),
     });
 
-    const refused = await request("/api/worktrees/w", "DELETE", undefined, undefined, withInbox);
+    const refused = await removeViaClosing("w", undefined, undefined, withInbox);
     const refusedChanges = [...changed];
     rmSync(join(path, "draft.ts"));
     fake.markUncommitted(path, []);
-    const removed = await request("/api/worktrees/w", "DELETE", undefined, undefined, withInbox);
+    const removed = await removeViaClosing("w", undefined, undefined, withInbox);
 
-    expect({ refused: refused.status, refusedChanges, removed: removed.status, changed }).toEqual({
-      refused: 409,
+    expect({
+      refused: refused._unsafeUnwrapErr().code,
+      refusedChanges,
+      removed: removed.isOk(),
+      changed,
+    }).toEqual({
+      refused: "conflict",
       refusedChanges: [],
-      removed: 200,
+      removed: true,
       changed: [["p"]],
     });
   });
@@ -304,13 +320,8 @@ describe("worktree API", () => {
     expect(database.sqlite.prepare("SELECT branch_created FROM worktrees").get()).toEqual({
       branch_created: 0,
     });
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: false,
-      keptBranch: null,
-      movedConversationIds: [],
-    });
+    const removed = await removeViaClosing(created.id);
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(fake.branches(cwd)).toEqual(["existing", "main"]);
   });
 
@@ -320,15 +331,15 @@ describe("worktree API", () => {
     record("w", path, "external");
     conversation("c", path);
 
-    const response = await request("/api/worktrees/w", "DELETE");
+    const removed = await removeViaClosing("w");
 
     expect({
-      status: response.status,
+      removed: removed.isOk(),
       row: database.sqlite
         .prepare("SELECT cwd, worktree_id, removed_worktree_id FROM conversations WHERE id='c'")
         .get(),
     }).toEqual({
-      status: 200,
+      removed: true,
       row: { cwd, worktree_id: null, removed_worktree_id: null },
     });
   });
@@ -369,13 +380,8 @@ describe("worktree API", () => {
         conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
       }),
     ]);
-    const response = await request("/api/worktrees/w", "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: true,
-      keptBranch: null,
-      movedConversationIds: ["c"],
-    });
+    const removed = await removeViaClosing("w");
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(fake.branches(cwd)).toEqual(["main"]);
   });
 
@@ -413,13 +419,8 @@ describe("worktree API", () => {
         conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
       }),
     ]);
-    const response = await request("/api/worktrees/w", "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: true,
-      keptBranch: null,
-      movedConversationIds: ["c"],
-    });
+    const removed = await removeViaClosing("w");
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(fake.branches(cwd)).toEqual(["main"]);
   });
 
@@ -444,14 +445,11 @@ describe("worktree API", () => {
         unpushedCount: 1,
       }),
     );
-    const response = await request("/api/worktrees/w", "DELETE");
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      error: {
-        code: "conflict",
-        message: "未 push のコミットがあるため消していません",
-        details: { reason: "unpushed", count: 1, sample: [] },
-      },
+    const removed = await removeViaClosing("w");
+    expect(removed._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: "未 push のコミットがあるため消していません",
+      details: { reason: "unpushed", count: 1, sample: [] },
     });
     expect(fake.branches(cwd)).toEqual(["main", "unmerged-approval"]);
   });
@@ -465,26 +463,18 @@ describe("worktree API", () => {
       row("missing", { id: "w", missing: true }),
     );
     expect(fake.worktreePaths(cwd)).toContain(path);
-    const response = await request("/api/worktrees/w", "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: false,
-      keptBranch: null,
-      movedConversationIds: [],
-    });
+    const removed = await removeViaClosing("w");
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(fake.worktreePaths(cwd)).not.toContain(path);
     expect(fake.methods()).toContain("prune");
   });
 
   it.each(["main"])("不正な名前 %s は理由を返す", async (name) => {
-    const response = await request("/api/projects/p/worktrees", "POST", { name });
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      error: {
-        code: "invalid_input",
-        message:
-          "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、mantra、sukuna は使えません",
-      },
+    const result = await createWorktree("p", name, depsFor());
+    expect(result._unsafeUnwrapErr()).toEqual({
+      code: "invalid_input",
+      message:
+        "名前は 1〜60 字の英数字・.・_・- で、先頭を英数字にしてください。.lock で終わる名前、main、mantra、sukuna は使えません",
     });
   });
 
@@ -499,23 +489,23 @@ describe("worktree API", () => {
           branch: "duplicate",
           start: "refs/heads/main",
         });
-      const response = await request("/api/projects/p/worktrees", "POST", { name: "duplicate" });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        error: {
-          code: "conflict",
-          message: "同じ名前の worktree、フォルダ、または使用中のブランチがあります",
-        },
+      const result = await createWorktree("p", "duplicate", depsFor());
+      expect(result._unsafeUnwrapErr()).toEqual({
+        code: "conflict",
+        message: "同じ名前の worktree、フォルダ、または使用中のブランチがあります",
       });
     },
   );
 
   it("同時に同じ名前を作っても 1 件だけ成功する", async () => {
-    const responses = await Promise.all([
-      request("/api/projects/p/worktrees", "POST", { name: "race" }),
-      request("/api/projects/p/worktrees", "POST", { name: "race" }),
+    const results = await Promise.all([
+      createWorktree("p", "race", depsFor()),
+      createWorktree("p", "race", depsFor()),
     ]);
-    expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([201, 409]);
+    expect(results.map((result) => result.isOk()).sort((a, b) => Number(a) - Number(b))).toEqual([
+      false,
+      true,
+    ]);
     expect(
       database.sqlite
         .prepare("SELECT COUNT(*) AS count FROM worktrees WHERE removed_at IS NULL")
@@ -525,29 +515,20 @@ describe("worktree API", () => {
 
   it("git の失敗は git のエラーの行を worktree_failed で返す", async () => {
     fake.failNext("list", "fatal: test failure");
-    const response = await request("/api/projects/p/worktrees", "POST", { name: "error" });
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({
-      error: { code: "worktree_failed", message: "fatal: test failure" },
+    const result = await createWorktree("p", "error", depsFor());
+    expect(result._unsafeUnwrapErr()).toEqual({
+      code: "worktree_failed",
+      message: "fatal: test failure",
     });
   });
 
-  it("存在しないか解除したプロジェクトと削除済み worktree は 404", async () => {
+  it("存在しないか解除したプロジェクトは 404", async () => {
     database.sqlite.prepare("UPDATE projects SET removed_at = 1").run();
-    for (const [path, method, body] of [
-      ["/api/projects/p/worktrees", "GET", undefined],
-      ["/api/projects/p/worktrees", "POST", { name: "try" }],
-      ["/api/projects/unknown/worktrees", "GET", undefined],
-      ["/api/projects/unknown/worktrees", "POST", { name: "try" }],
-      ["/api/worktrees/unknown", "DELETE", undefined],
-    ] as const) {
-      const response = await request(path, method, body);
+    for (const path of ["/api/projects/p/worktrees", "/api/projects/unknown/worktrees"]) {
+      const response = await request(path);
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({
-        error: {
-          code: "not_found",
-          message: method === "DELETE" ? "worktree がありません" : "プロジェクトがありません",
-        },
+        error: { code: "not_found", message: "プロジェクトがありません" },
       });
     }
   });
@@ -564,10 +545,10 @@ describe("worktree API", () => {
 
   it("git add が失敗すると予約した記録を削除済みにし、同じ名前でやり直せる", async () => {
     fake.failNext("add", "fatal: add failed");
-    const response = await request("/api/projects/p/worktrees", "POST", { name: "retry" });
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({
-      error: { code: "worktree_failed", message: "fatal: add failed" },
+    const failed = await createWorktree("p", "retry", depsFor());
+    expect(failed._unsafeUnwrapErr()).toEqual({
+      code: "worktree_failed",
+      message: "fatal: add failed",
     });
     expect(database.sqlite.prepare("SELECT removed_at FROM worktrees").all()).toEqual([
       { removed_at: 12345 },
@@ -583,14 +564,15 @@ describe("worktree API", () => {
         .prepare("UPDATE conversations SET run_state = 'working' WHERE id = 'busy'")
         .run();
     });
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      error: {
-        code: "conflict",
-        message: "会話 busy の AI が動いています。止めてから消してください",
-        details: { reason: "running", count: 0, sample: [] },
-      },
+    const removed = await removeViaClosing(created.id, {
+      conversationId: "busy",
+      background: false,
+      requireClosed: false,
+    });
+    expect(removed._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: "会話 busy の AI が動いています。止めてから消してください",
+      details: { reason: "running", count: 0, sample: [] },
     });
     expect(existsSync(created.path)).toBe(true);
   });
@@ -733,11 +715,12 @@ describe("worktree API", () => {
           finishTurn!();
           await runner.until(() => runner.runtime.store.get("new-c-1")?.runState !== "working");
         }
-        const removed = await request("/api/worktrees/w", "DELETE");
-        expect({ status: removed.status, body: await removed.json() }).toEqual({
-          status: 200,
-          body: { removedBranch: false, keptBranch: null, movedConversationIds: ["new-c-1"] },
+        const removed = await removeViaClosing("w", {
+          conversationId: "new-c-1",
+          background: false,
+          requireClosed: false,
         });
+        expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
         expect(existsSync(path)).toBe(false);
         const queue = runner.runtime.store.queue("new-c-1");
         const reads: string[] = [];
@@ -942,8 +925,12 @@ describe("worktree API", () => {
         const image = Buffer.from([137, 80, 78, 71]);
         placeImage(runner.runnerDb.sqlite, "new-c-1", "one", image);
         if (first === "first-hold") {
-          const busy = await request("/api/worktrees/w", "DELETE");
-          expect(busy.status).toBe(409);
+          const busy = await removeViaClosing("w", {
+            conversationId: "new-c-1",
+            background: false,
+            requireClosed: false,
+          });
+          expect(busy._unsafeUnwrapErr().code).toBe("conflict");
           if (mode === "queue")
             expect(await send("queued", ["one"])).toEqual({
               status: 200,
@@ -957,11 +944,12 @@ describe("worktree API", () => {
         if (mode === "released")
           expect((await runner.post("/conversations/new-c-1/release", {})).status).toBe(200);
         if (mode !== "keep") {
-          const removed = await request("/api/worktrees/w", "DELETE");
-          expect({ status: removed.status, body: await removed.json() }).toEqual({
-            status: 200,
-            body: { removedBranch: false, keptBranch: null, movedConversationIds: ["new-c-1"] },
+          const removed = await removeViaClosing("w", {
+            conversationId: "new-c-1",
+            background: false,
+            requireClosed: false,
           });
+          expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
           expect(existsSync(path)).toBe(false);
         }
         if (mode === "timer") {
@@ -1083,7 +1071,15 @@ describe("worktree API", () => {
         body: { result: "queued", queued_id: "new-c-2" },
       });
       expect((await runner.post("/conversations/new-c-1/stop", {})).status).toBe(200);
-      expect((await request("/api/worktrees/w", "DELETE")).status).toBe(200);
+      expect(
+        (
+          await removeViaClosing("w", {
+            conversationId: "new-c-1",
+            background: false,
+            requireClosed: false,
+          })
+        ).isOk(),
+      ).toBe(true);
       if (change.startsWith("same-path")) {
         const replacement = await create("close-target");
         if (replacement.id === null) throw new Error("作成した worktree の id がありません");
@@ -1121,10 +1117,9 @@ describe("worktree API", () => {
         record("next", next, "closing-next");
         relocate(next, "next");
         if (change === "remove-while-closing") {
-          const removed = await request(
-            "/api/worktrees/next",
-            "DELETE",
-            undefined,
+          const removed = await removeViaClosing(
+            "next",
+            { conversationId: "new-c-1", background: false, requireClosed: false },
             undefined,
             (deps) => ({
               ...deps,
@@ -1148,10 +1143,7 @@ describe("worktree API", () => {
               },
             }),
           );
-          expect({ status: removed.status, body: await removed.json() }).toEqual({
-            status: 200,
-            body: { removedBranch: false, keptBranch: null, movedConversationIds: ["new-c-1"] },
-          });
+          expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
           expect((await runner.post("/conversations/new-c-1/queue/deliver", {})).status).toBe(200);
         } else {
           target = next;
@@ -1235,33 +1227,24 @@ describe("worktree API", () => {
         });
       };
       try {
-        const removed = await request(
-          "/api/worktrees/w",
-          "DELETE",
-          undefined,
-          undefined,
-          (deps) => ({
-            ...deps,
-            removals: {
-              ...deps.removals,
-              async save(project, id, plan) {
-                const result = await deps.removals.save(project, id, plan);
-                if (stage === "save") await attempt();
-                return result;
-              },
-              async clear(project, id) {
-                const result = await deps.removals.clear(project, id);
-                if (stage === "clear") await attempt();
-                return result;
-              },
+        const removed = await removeViaClosing("w", undefined, undefined, (deps) => ({
+          ...deps,
+          removals: {
+            ...deps.removals,
+            async save(project, id, plan) {
+              const result = await deps.removals.save(project, id, plan);
+              if (stage === "save") await attempt();
+              return result;
             },
-          }),
-        );
+            async clear(project, id) {
+              const result = await deps.removals.clear(project, id);
+              if (stage === "clear") await attempt();
+              return result;
+            },
+          },
+        }));
         if (stage === "after") await attempt();
-        expect({ status: removed.status, body: await removed.json() }).toEqual({
-          status: 200,
-          body: { removedBranch: false, keptBranch: null, movedConversationIds: [] },
-        });
+        expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
         expect(outcome).toEqual({
           status: 409,
           body: {
@@ -1269,7 +1252,7 @@ describe("worktree API", () => {
               code: "conflict",
               message:
                 stage === "after"
-                  ? "作業場所が変わりました。worktree の一覧を読み直してから、もう一度操作してください"
+                  ? "作業場所が変わりました。会話を読み直してから、もう一度操作してください"
                   : "worktree を削除しています。完了してから、もう一度操作してください",
             },
           },
@@ -1355,28 +1338,19 @@ describe("worktree API", () => {
         }
       };
       try {
-        const removed = await request(
-          "/api/worktrees/w",
-          "DELETE",
-          undefined,
-          undefined,
-          (deps) => ({
-            ...deps,
-            removals: {
-              ...deps.removals,
-              async clear(project, id) {
-                const result = await deps.removals.clear(project, id);
-                if (stage === "clear") await attempt();
-                return result;
-              },
+        const removed = await removeViaClosing("w", undefined, undefined, (deps) => ({
+          ...deps,
+          removals: {
+            ...deps.removals,
+            async clear(project, id) {
+              const result = await deps.removals.clear(project, id);
+              if (stage === "clear") await attempt();
+              return result;
             },
-          }),
-        );
+          },
+        }));
         if (stage === "after") await attempt();
-        expect({ status: removed.status, body: await removed.json() }).toEqual({
-          status: 200,
-          body: { removedBranch: false, keptBranch: null, movedConversationIds: ["c"] },
-        });
+        expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
         if (operation === "stale-id") {
           expect(outcome).toEqual({
             status: 409,
@@ -1386,7 +1360,7 @@ describe("worktree API", () => {
                 message:
                   stage === "clear"
                     ? "worktree を削除しています。完了してから、もう一度操作してください"
-                    : "作業場所が変わりました。worktree の一覧を読み直してから、もう一度操作してください",
+                    : "作業場所が変わりました。会話を読み直してから、もう一度操作してください",
               },
             },
           });
@@ -1461,8 +1435,7 @@ describe("worktree API", () => {
           body: {
             error: {
               code: "conflict",
-              message:
-                "作業場所が変わりました。worktree の一覧を読み直してから、もう一度操作してください",
+              message: "作業場所が変わりました。会話を読み直してから、もう一度操作してください",
             },
           },
         });
@@ -1496,13 +1469,8 @@ describe("worktree API", () => {
         .prepare("UPDATE conversations SET cwd = ?, worktree_id = 'other' WHERE id = 'c'")
         .run(root);
     });
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: true,
-      keptBranch: null,
-      movedConversationIds: [],
-    });
+    const removed = await removeViaClosing(created.id);
+    expect(removed._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(
       database.sqlite.prepare("SELECT cwd, worktree_id FROM conversations WHERE id = 'c'").get(),
     ).toEqual({ cwd: root, worktree_id: "other" });
@@ -1528,14 +1496,11 @@ describe("worktree API", () => {
           if (!privateHead) privateHead = fake.commit(created.path, "raced");
         },
       );
-      const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-      expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({
-        error: {
-          code: "conflict",
-          message: "未 push のコミットがあるため消していません",
-          details: { reason: "unpushed", count: 1, sample: [] },
-        },
+      const removed = await removeViaClosing(created.id);
+      expect(removed._unsafeUnwrapErr()).toEqual({
+        code: "conflict",
+        message: "未 push のコミットがあるため消していません",
+        details: { reason: "unpushed", count: 1, sample: [] },
       });
       expect(fake.branchHead(cwd, "head-race")).toBe(privateHead);
       expect(database.sqlite.prepare("SELECT cwd FROM conversations WHERE id = 'c'").get()).toEqual(
@@ -1544,49 +1509,37 @@ describe("worktree API", () => {
     },
   );
 
-  it.each(["GET", "POST"])("%s の応答も status の後の現在の HEAD を使う", async (method) => {
-    const name = method === "GET" ? "get-head" : "post-head";
+  it("一覧の応答も status の後の現在の HEAD を使う", async () => {
+    const name = "get-head";
     const path = join(cwd, ".claude/worktrees", name);
-    if (method === "GET") {
-      await create(name);
-      const oldHead = fake.head(path);
-      conversation("c", path);
-      database.sqlite
-        .prepare(
-          `INSERT INTO conversation_pull_requests
-            (conversation_id, url, source, number, state, head_commit, created_at)
-           VALUES ('c', 'https://github.com/test/repo/pull/1', 'reported', 1, 'merged', ?, 0)`,
-        )
-        .run(oldHead);
-    }
+    await create(name);
+    const oldHead = fake.head(path);
+    conversation("c", path);
+    database.sqlite
+      .prepare(
+        `INSERT INTO conversation_pull_requests
+          (conversation_id, url, source, number, state, head_commit, created_at)
+         VALUES ('c', 'https://github.com/test/repo/pull/1', 'reported', 1, 'merged', ?, 0)`,
+      )
+      .run(oldHead);
     let committed = false;
     fake.before("status", (_project: unknown, worktree: { path: string }) => {
       if (committed || worktree.path !== path) return;
       fake.commit(path, "new head");
       committed = true;
     });
-    const response = await request(
-      "/api/projects/p/worktrees",
-      method,
-      method === "POST" ? { name } : undefined,
+    const response = await request("/api/projects/p/worktrees");
+    expect(response.status).toBe(200);
+    expect(
+      worktreeListSchema
+        .parse(await response.json())
+        .worktrees.find((entry) => entry.path === path),
+    ).toEqual(
+      row(name, {
+        unpushedCount: 1,
+        conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
+      }),
     );
-    expect(response.status).toBe(method === "POST" ? 201 : 200);
-    if (method === "GET")
-      expect(
-        worktreeListSchema
-          .parse(await response.json())
-          .worktrees.find((entry) => entry.path === path),
-      ).toEqual(
-        row(name, {
-          unpushedCount: 1,
-          conversations: [{ id: "c", title: "会話 c", runState: "idle" }],
-        }),
-      );
-    else
-      expect(worktreeCreatedSchema.parse(await response.json())).toEqual({
-        ...row(name, { unpushedCount: 1 }),
-        notice: null,
-      });
   });
 
   it.each(["branch", "other", "detached"])(
@@ -1603,11 +1556,10 @@ describe("worktree API", () => {
           commitError = error instanceof Error ? error.message : error;
         }
       });
-      const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-      expect({ commitError, status: response.status, body: await response.json() }).toEqual({
+      const removed = await removeViaClosing(created.id);
+      expect({ commitError, removed: removed.isOk() }).toEqual({
         commitError: `fatal: cannot lock ref '${checkout === "detached" ? "HEAD" : checkout === "other" ? "other" : "guarded"}': File exists.`,
-        status: 200,
-        body: { removedBranch: true, keptBranch: null, movedConversationIds: [] },
+        removed: true,
       });
       expect(fake.branches(cwd)).toEqual(checkout === "other" ? ["main", "other"] : ["main"]);
     },
@@ -1628,22 +1580,18 @@ describe("worktree API", () => {
         fake.checkout(path, { branch: "other" });
       }
       if (checkout === "detached") fake.checkout(path, { detach: "refs/heads/main" });
-      const response = await request("/api/worktrees/w", "DELETE");
+      const removed = await removeViaClosing("w");
       const protectedCommit = checkout === "same";
-      expect(response.status).toBe(protectedCommit ? 409 : 200);
-      expect(await response.json()).toEqual(
+      expect(protectedCommit ? removed._unsafeUnwrapErr() : removed._unsafeUnwrap()).toEqual(
         protectedCommit
           ? {
-              error: {
-                code: "conflict",
-                message: "未 push のコミットがあるため消していません",
-                details: { reason: "unpushed", count: 1, sample: [] },
-              },
+              code: "conflict",
+              message: "未 push のコミットがあるため消していません",
+              details: { reason: "unpushed", count: 1, sample: [] },
             }
           : {
-              removedBranch: false,
+              kind: "removed",
               keptBranch: { name: "owned", message: "未 push のコミットがあるため残しました" },
-              movedConversationIds: [],
             },
       );
       expect(existsSync(path)).toBe(protectedCommit);
@@ -1665,15 +1613,13 @@ describe("worktree API", () => {
         fake.checkout(path, { branch: "other" });
         fake.addWorktree(cwd, join(root, "other-tree"), { branch: "owned" });
       }
-      const response = await request("/api/worktrees/w", "DELETE");
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        removedBranch: false,
+      const removed = await removeViaClosing("w");
+      expect(removed._unsafeUnwrap()).toEqual({
+        kind: "removed",
         keptBranch:
           scenario === "renamed"
             ? null
             : { name: "owned", message: "ほかの worktree で開いているため残しました" },
-        movedConversationIds: ["c"],
       });
       expect(existsSync(path)).toBe(false);
       const remainingBranch = scenario === "renamed" ? "renamed" : "owned";
@@ -1698,10 +1644,10 @@ describe("worktree API", () => {
       database.sqlite.exec(
         `CREATE TRIGGER reject_remove BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT, 'temporary'); END`,
       );
-      const first = await request("/api/worktrees/w", "DELETE");
-      expect(first.status).toBe(500);
-      expect(await first.json()).toEqual({
-        error: { code: "internal", message: "worktree の記録を読み書きできませんでした" },
+      const first = await removeViaClosing("w");
+      expect(first._unsafeUnwrapErr()).toEqual({
+        code: "internal",
+        message: "worktree の記録を読み書きできませんでした",
       });
       expect(existsSync(path)).toBe(false);
       expect(
@@ -1711,13 +1657,8 @@ describe("worktree API", () => {
         database.sqlite.prepare("SELECT cwd, worktree_id FROM conversations WHERE id = 'c'").get(),
       ).toEqual({ cwd: path, worktree_id: "w" });
       database.sqlite.exec("DROP TRIGGER reject_remove");
-      const retried = await request("/api/worktrees/w", "DELETE");
-      expect(retried.status).toBe(200);
-      expect(await retried.json()).toEqual({
-        removedBranch: true,
-        keptBranch: null,
-        movedConversationIds: ["c"],
-      });
+      const retried = await removeViaClosing("w");
+      expect(retried._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
       expect(
         database.sqlite.prepare("SELECT removed_at FROM worktrees WHERE id = 'w'").get(),
       ).toEqual({ removed_at: 12345 });
@@ -1733,16 +1674,14 @@ describe("worktree API", () => {
     fake.checkout(created.path, { detach: "refs/heads/main" });
     fake.holdRef(cwd, "branch-locked");
     conversation("c", created.path);
-    const response = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      removedBranch: false,
+    const removed = await removeViaClosing(created.id);
+    expect(removed._unsafeUnwrap()).toEqual({
+      kind: "removed",
       keptBranch: {
         name: "branch-locked",
         message:
           "ブランチを消せませんでした: error: cannot lock ref 'refs/heads/branch-locked': File exists.",
       },
-      movedConversationIds: ["c"],
     });
     expect(existsSync(created.path)).toBe(false);
     expect(fake.branchHead(cwd, "branch-locked")).toBe(originalHead);
@@ -1755,41 +1694,30 @@ describe("worktree API", () => {
     const created = await create("journal-retry");
     conversation("c", created.path);
     let saves = 0;
-    const first = await request(
-      `/api/worktrees/${created.id}`,
-      "DELETE",
-      undefined,
-      undefined,
-      (deps) => ({
-        ...deps,
-        removals: {
-          ...deps.removals,
-          async save(project, id, plan) {
-            saves += 1;
-            return saves === 2
-              ? err({
-                  code: "internal" as const,
-                  message: "worktree の削除の記録を読み書きできませんでした",
-                })
-              : deps.removals.save(project, id, plan);
-          },
+    const first = await removeViaClosing(created.id, undefined, undefined, (deps) => ({
+      ...deps,
+      removals: {
+        ...deps.removals,
+        async save(project, id, plan) {
+          saves += 1;
+          return saves === 2
+            ? err({
+                code: "internal" as const,
+                message: "worktree の削除の記録を読み書きできませんでした",
+              })
+            : deps.removals.save(project, id, plan);
         },
-      }),
-    );
-    expect(first.status).toBe(500);
-    expect(await first.json()).toEqual({
-      error: { code: "internal", message: "worktree の削除の記録を読み書きできませんでした" },
+      },
+    }));
+    expect(first._unsafeUnwrapErr()).toEqual({
+      code: "internal",
+      message: "worktree の削除の記録を読み書きできませんでした",
     });
     expect(
       database.sqlite.prepare("SELECT cwd, worktree_id FROM conversations WHERE id = 'c'").get(),
     ).toEqual({ cwd, worktree_id: null });
-    const retried = await request(`/api/worktrees/${created.id}`, "DELETE");
-    expect(retried.status).toBe(200);
-    expect(await retried.json()).toEqual({
-      removedBranch: true,
-      keptBranch: null,
-      movedConversationIds: [],
-    });
+    const retried = await removeViaClosing(created.id);
+    expect(retried._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
     expect(existsSync(created.path)).toBe(false);
   });
 
@@ -1810,7 +1738,7 @@ describe("worktree API", () => {
         );
       if (failure === "git")
         fake.failNext(originalPresent ? "remove" : "prune", "fatal: temporary git failure");
-      const first = await request("/api/worktrees/w", "DELETE", undefined, undefined, (deps) =>
+      const first = await removeViaClosing("w", undefined, undefined, (deps) =>
         failure === "journal"
           ? {
               ...deps,
@@ -1821,16 +1749,13 @@ describe("worktree API", () => {
             }
           : deps,
       );
-      expect(first.status).toBe(500);
+      expect(first.isErr()).toBe(true);
       const lease = createWorktreeActivity(database.directories.state).acquire(["w"]);
       expect(lease.isOk()).toBe(true);
       if (lease.isOk()) lease.value.release();
       if (failure === "database") database.sqlite.exec("DROP TRIGGER reject_remove");
-      const retried = await request("/api/worktrees/w", "DELETE");
-      expect({ status: retried.status, body: await retried.json() }).toEqual({
-        status: 200,
-        body: { removedBranch: true, keptBranch: null, movedConversationIds: ["c"] },
-      });
+      const retried = await removeViaClosing("w");
+      expect(retried._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
       expect(fake.branches(cwd)).toEqual(["main"]);
       expect(existsSync(path)).toBe(false);
     },
@@ -1853,7 +1778,7 @@ describe("worktree API", () => {
         "CREATE TRIGGER reject_remove BEFORE UPDATE OF removed_at ON worktrees BEGIN SELECT RAISE(ABORT, 'temporary'); END",
       );
       let saves = 0;
-      const first = await request("/api/worktrees/w", "DELETE", undefined, undefined, (deps) => ({
+      const first = await removeViaClosing("w", undefined, undefined, (deps) => ({
         ...deps,
         removals: {
           ...deps.removals,
@@ -1865,7 +1790,7 @@ describe("worktree API", () => {
           },
         },
       }));
-      expect(first.status).toBe(500);
+      expect(first.isErr()).toBe(true);
       database.sqlite.exec("DROP TRIGGER reject_remove");
       if (replacement === "folder") mkdirSync(path, { recursive: true });
       if (replacement === "worktree" || replacement === "missing-worktree")
@@ -1876,22 +1801,15 @@ describe("worktree API", () => {
         fake.push(cwd, "replacement");
         if (replacement === "missing-worktree") rmSync(path, { recursive: true, force: true });
       }
-      const response = await request("/api/worktrees/w", "DELETE");
-      expect({ status: response.status, body: await response.json() }).toEqual(
+      const response = await removeViaClosing("w");
+      expect(
+        replacement === "none" ? response._unsafeUnwrap() : response._unsafeUnwrapErr(),
+      ).toEqual(
         replacement === "none"
-          ? {
-              status: 200,
-              body: { removedBranch: true, keptBranch: null, movedConversationIds: ["c"] },
-            }
+          ? { kind: "removed", keptBranch: null }
           : {
-              status: 409,
-              body: {
-                error: {
-                  code: "conflict",
-                  message:
-                    "worktree またはブランチの状態が変わりました。一覧を取り直してから、もう一度消してください",
-                },
-              },
+              code: "conflict",
+              message: "worktree またはブランチの状態が変わりました。もう一度操作してください",
             },
       );
       expect(existsSync(path)).toBe(replacement === "folder" || replacement === "worktree");
@@ -1994,13 +1912,8 @@ describe("worktree API", () => {
           branch: currentBranch,
         }),
       );
-      const response = await request(`/api/worktrees/${id}`, "DELETE");
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        removedBranch: checkout !== "external",
-        keptBranch: null,
-        movedConversationIds: [],
-      });
+      const response = await removeViaClosing(id);
+      expect(response._unsafeUnwrap()).toEqual({ kind: "removed", keptBranch: null });
       expect(existsSync(path)).toBe(false);
       expect(fake.branchHead(cwd, branch!)).toBe(
         checkout === "external" ? fake.branchHead(cwd, "main") : null,

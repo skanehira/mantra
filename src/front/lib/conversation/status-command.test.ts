@@ -222,7 +222,6 @@ describe(":status の対象の会話", () => {
   });
 
   it.each([
-    ["プロジェクトの worktree", "worktree", "p"],
     ["プロジェクトのファイルツリー", "project-file-tree", "p"],
     ["バックアップの一覧", "backups", "settings"],
     ["メッセージの一覧", "messages", ""],

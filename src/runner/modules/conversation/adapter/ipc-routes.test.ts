@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { err, type Result } from "neverthrow";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -490,14 +491,14 @@ it("IPC境界の例外だけをerrorログに残し、本文は公開せず終�
     log,
   });
   const routes = createIpcRoutes(app.runtime, log, undefined, {
-    workspace: async () => {
-      throw new TypeError("workspace unavailable");
+    merge: async () => {
+      throw new TypeError("merge unavailable");
     },
   });
   try {
-    const response = await routes.request("/conversations/a/workspace", {
+    const response = await routes.request("/conversations/a/merge", {
       method: "POST",
-      body: JSON.stringify({ cwd: "secret message" }),
+      body: JSON.stringify({ secret: "secret message" }),
     });
     expect({
       status: response.status,
@@ -519,7 +520,7 @@ it("IPC境界の例外だけをerrorログに残し、本文は公開せず終�
           level: "error",
           component: "runner.ipc",
           message: "操作に失敗しました。",
-          error: { name: "TypeError", message: "workspace unavailable" },
+          error: { name: "TypeError", message: "merge unavailable" },
         },
       ],
     });
@@ -676,38 +677,4 @@ it("届く前の指示は作業中には届けず、停止後に明示して届�
     removeTempHome(home);
   }
 });
-it("作業場所の振り分けは後続機能のPortへ渡し409を保つ", async () => {
-  const home = createTempHome();
-  const database = openMigratedDatabase(home);
-  const app = await startRunnerApp({
-    database,
-    environment: testEnvironment(home),
-    agent: new ScriptedAgent({ rules: [] }),
-    log: () => {},
-  });
-  const calls: unknown[] = [];
-  const routes = createIpcRoutes(app.runtime, () => {}, undefined, {
-    workspace: async (id, input) => {
-      calls.push({ id, input });
-      return err({ code: "conflict", message: "作業場所を切り替えられません。" });
-    },
-  });
-  try {
-    const response = await routes.request("/conversations/a/workspace", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cwd: "/work", worktree_id: "w" }),
-    });
-    expect({ status: response.status, body: await response.json(), calls }).toEqual({
-      status: 409,
-      body: { error: { code: "conflict", message: "作業場所を切り替えられません。" } },
-      calls: [{ id: "a", input: { cwd: "/work", worktree_id: "w" } }],
-    });
-  } finally {
-    await app.shutdown();
-    database.close();
-    removeTempHome(home);
-  }
-});
-import { err, type Result } from "neverthrow";
 import { testEnvironment } from "../../../../test/directories";

@@ -157,7 +157,7 @@ describe("コマンド行のシェルコマンドの接続", () => {
     expect((await run({ conversationId: "c", worktreeId: null })).first).toEqual({
       type: "error",
       code: "conflict",
-      message: "worktree がありません。作業場所を選び直してください",
+      message: "worktree がありません。指示を送ると worktree を作り直します",
     });
   });
 
@@ -282,8 +282,12 @@ describe("コマンド行のシェルコマンドの接続", () => {
   it("worktree の削除で実行先が消えましたと知らせて止め、サーバーの終了でも止める", async () => {
     const client = await run();
     const spawned = pty.latest();
-    const deleted = await f.request("/api/worktrees/w", "DELETE");
-    expect(deleted.status).toBe(200);
+    expect(await f.removeWorktree()).toEqual({
+      name: "try-2",
+      result: "removed",
+      message: null,
+      keptBranch: null,
+    });
     expect(await client.wait(({ type }) => type === "error")).toEqual({
       type: "error",
       code: "conflict",

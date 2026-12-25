@@ -101,8 +101,7 @@
 | 「書きかけを残しました。」「書きかけを残しました。<開くキー> で続きを書けます」「書きかけを残しました。「指摘を書いて実装に戻す」で続きを書けます」 | 入力欄が閉じ、開き直すと書きかけが入っている |
 | 確定事項を指示としてストックに入れ、スレッドを終えました | 右のウィンドウがストックの一覧に移り、指示の行が出る |
 | キーの割り当てを既定に戻しました | 設定の画面の件数が変わる |
-| <プロジェクト> で会話を始めました (プロジェクトのディレクトリ)、worktree <名前> を作り、その中で会話を始めました | 新しい会話の画面へ移り、見出しに作業場所が出る |
-| 「worktree <名前> を作りました」「worktree <名前> に切り替えました」「worktree <名前> を消しました」(worktree の一覧) | 一覧の行が変わる |
+| <プロジェクト> で会話を始めました (プロジェクトのディレクトリ)、worktree <名前> を作り、その中で会話を始めました | 新しい会話の画面へ移る |
 | <欄の名前>を書き換えました | 欄に新しい値が出る |
 | プロジェクトを登録しました、プロジェクトの登録を解除しました | メニューの行か一覧が変わる |
 | 会話とそのスレッドを削除しました、スレッドを削除しました | 行が一覧から消える |
@@ -296,7 +295,6 @@
 
 - worktree を作って会話を始める API (`POST /api/conversations`) は、既定ブランチを取得できずに手元から作ったとき、応答の `notice` に注意の文を載せる。文は「GitHub から取得できなかったので、手元の既定ブランチから作りました」である
 - この注意は、画面のサーバーからランナーの `notice` として配らない
-- worktree の一覧の「作る」は、今と同じく応答の `notice` を画面がメッセージに出す
 - プロジェクトの登録は、応答の `notes` (文字列の配列。`features/project-settings.md`) を「 / 」でつないでメッセージに出す。空ならメッセージは出さない
 
 ## API
@@ -364,7 +362,7 @@ type Response = { dismissed: string[] }; // 今回消した通知の識別子
 | `:messages` のコマンドと右のウィンドウ「メッセージ」 | UI | `src/front/shell/MessagesWindow.tsx` | 作る |
 | 選択した範囲のメッセージと、すべてのワークスペースの通知を表示する。ほかのワークスペースの通知を選んだら、開いた後に消す通知の識別子を持って表示先を切り替え、切り替えた後の画面の通知の置き場に渡す。識別子は、切り替え後の画面が開き先を開くか、開けないと決まった時点で捨てる。開き終える前に利用者が別の表示先か画面を選んだときも捨てる | UI | `src/front/desktop.tsx`、`src/front/App.tsx`、`src/front/buffer/Layout.tsx` | 足す |
 | `notify` を、メッセージを出す関数に置き換える。キーの受け口でメッセージを消す。`Space u` の割り当て | UI | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/keymap/defaults.ts` | 足す |
-| 各機能の知らせを「通知とメッセージの分け方」で振り分け、出さない知らせを消す | UI | `src/front/lib/work-actions.ts`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/files/workspace.tsx`、`src/front/lib/subagent/workspace.tsx`、`src/front/lib/recap/session.ts`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/lib/build-check.ts`、`src/front/buffer/clipboard.ts`、`src/front/buffer/terminal.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/items/item-model.ts`、`src/front/items/ItemWindow.tsx`、`src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/components/tree.tsx`、`src/front/components/worktree-window.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/conversation/ConversationStart.tsx` | 足す |
+| 各機能の知らせを「通知とメッセージの分け方」で振り分け、出さない知らせを消す | UI | `src/front/lib/work-actions.ts`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/files/workspace.tsx`、`src/front/lib/subagent/workspace.tsx`、`src/front/lib/recap/session.ts`、`src/front/lib/lifecycle/workspace.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/settings-restore.tsx`、`src/front/lib/build-check.ts`、`src/front/buffer/clipboard.ts`、`src/front/buffer/terminal.ts`、`src/front/buffer/PromptEditor.tsx`、`src/front/items/item-model.ts`、`src/front/items/ItemWindow.tsx`、`src/front/pages/inbox.tsx`、`src/front/pages/project.tsx`、`src/front/pages/terminal/terminal-page.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/components/tree.tsx`、`src/front/components/settings/project-section.tsx`、`src/front/components/stock/StockWindow.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/conversation/ConversationStart.tsx` | 足す |
 | 通知の一覧と消す API → notifications | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 通知の一覧の読み出し (対象のプロジェクトのいまの所属のワークスペースの識別子と名前を付ける)、識別子での消去、AI 側の知らせを待ちの取り下げと 1 回だけの照合から外す、同じ対象の前の判断待ち・指示待ちの通知の消去 → notifications | インフラ (Repository) | `src/server/modules/inbox/adapter/notification-repository.ts` | 足す |
 | 判断待ち・指示待ちの通知の配信を `notification` に替える。消したときに `notification_dismissed` を配る。消す経路は、見た・待ちが解けた・新しい通知で置き換わった・取り下げの 4 つである。配る `NotificationItem` に `workspace` を付ける。AI 側の知らせの記録 → notifications | ユースケース | `src/server/modules/inbox/usecase/notify.ts` | 足す |

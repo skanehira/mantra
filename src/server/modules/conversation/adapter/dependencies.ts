@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { WORKSPACE_SWITCH_RECEIPT_TTL_MS } from "../../../../shared/ipc";
 import { err, ok } from "neverthrow";
 import type Database from "better-sqlite3";
 import type { RunnerLink } from "../../../runner-link";
@@ -19,10 +17,6 @@ export function createConversationDependencies(options: {
     repository: createConversationRepository(options.sqlite),
     runner: options.runner,
     id: options.id,
-    workspaceSwitchAttempt: () => ({
-      id: randomUUID(),
-      expires_at: options.now() + WORKSPACE_SWITCH_RECEIPT_TTL_MS,
-    }),
     now: options.now,
     changed: options.changed,
     reopened: options.reopened,

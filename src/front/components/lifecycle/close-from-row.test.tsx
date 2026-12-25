@@ -15,7 +15,6 @@ import { createLifecycleApi } from "../../lib/lifecycle/api";
 import { createCloseRunner } from "../../lib/lifecycle/workspace";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
-import { worktreeSelection } from "../../lib/worktree-location";
 import { InboxPage } from "../../pages/inbox";
 import { registerBoardActions } from "../board/Board";
 import { fullMotion } from "../working-line";
@@ -240,10 +239,6 @@ function mount(
     store: inbox,
     controller: browser.controller,
     rows: rowActions,
-    removeWorktree: async () => {
-      throw Error("not used");
-    },
-    worktreeSelection: worktreeSelection(window.sessionStorage),
     motion: fullMotion,
     schedule: timer,
   };

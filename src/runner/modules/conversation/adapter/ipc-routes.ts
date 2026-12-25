@@ -28,7 +28,6 @@ import {
   sendMessageSchema,
   startConversationSchema,
   statsAggregateInput,
-  workspaceSchema,
 } from "../../../../shared/ipc";
 import {
   proposeThreadFinish,
@@ -57,11 +56,6 @@ export type IpcExtensions = {
     input: StockSendIpcInput,
     cancelled: () => boolean,
   ) => Promise<Result<StockSendResponse, DeliveryError>>;
-  workspace?: (
-    id: string,
-    input: z.infer<typeof workspaceSchema>,
-    cancelled: () => boolean,
-  ) => Promise<Result<{ cwd: string }, OperationError>>;
   merge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
 };
 export function createIpcRoutes(
@@ -338,11 +332,6 @@ export function createIpcRoutes(
       502,
     );
   });
-  const workspace = extensions.workspace;
-  if (workspace)
-    route("/conversations/:id/workspace", workspaceSchema, (id, p, _params, callerCancelled) =>
-      workspace(id, p, callerCancelled),
-    );
   const merge = extensions.merge;
   if (merge)
     app.post("/conversations/:id/merge", async (c) => {

@@ -11,10 +11,6 @@ import {
   hasQuestionBefore,
   wasQuestionSuperseded,
 } from "../../../../shared/conversation/sqlite-question";
-import {
-  readWorkspaceSwitchReceipt,
-  writeWorkspaceSwitchReceipt,
-} from "../../../../shared/conversation/sqlite-workspace-switch-receipts";
 import { eventSchema } from "../../../../shared/events";
 import { answersSchema } from "../../../../shared/events";
 import {
@@ -116,9 +112,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     readSnapshot: (operation) => sqlite.transaction(operation).deferred(),
     conversation: (id) => readPublicConversation(sqlite, id),
     agentSwitchPreview: (id, lastSeq) => readAgentSwitchPreview(sqlite, id, lastSeq),
-    workspaceSwitchReceipt: (attempt, now) => readWorkspaceSwitchReceipt(sqlite, attempt, now),
-    cancelWorkspaceSwitch: (id, attempt, now) =>
-      writeWorkspaceSwitchReceipt(sqlite, attempt, { conversationId: id, conversation: null }, now),
     draft: (id) => readDraft(sqlite, id),
     writeDraft: (id, draft) => writeDraft(sqlite, id, draft),
     queue,

@@ -2,7 +2,6 @@ import type { MessageRetractionReads } from "./message-port";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { PublicStatusLine } from "../../../../shared/status-line";
 import type { Result } from "neverthrow";
-import type { WorkspaceSwitchAttempt, WorkspaceSwitchReceipt } from "../../../../shared/ipc";
 import type {
   ConversationContent,
   QueueDeliveryContext,
@@ -42,11 +41,6 @@ export interface ConversationRepository extends MessageRetractionReads {
   readSnapshot<T>(operation: () => T): T;
   conversation(id: string): PublicConversation | null;
   agentSwitchPreview(id: string, lastSeq: number): { handoff: boolean; discardsAnswers: boolean };
-  workspaceSwitchReceipt(
-    attempt: WorkspaceSwitchAttempt,
-    now: number,
-  ): WorkspaceSwitchReceipt | null;
-  cancelWorkspaceSwitch(id: string, attempt: WorkspaceSwitchAttempt, now: number): void;
   draft(id: string): ConversationDraft | null;
   writeDraft(id: string, draft: ConversationDraft): void;
   queue(id: string): QueueItem[];
@@ -107,7 +101,6 @@ export type ConversationDependencies = {
   runner: MessageDependencies["runner"];
   images: ImageStorage;
   id(): string;
-  workspaceSwitchAttempt(): WorkspaceSwitchAttempt;
   now(): number;
   changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage" | "merge")[]): void;
   reopened(ids: string[]): void;

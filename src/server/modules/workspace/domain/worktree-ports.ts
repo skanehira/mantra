@@ -149,6 +149,5 @@ export const WORKTREE_CONFLICT: WorktreeError = {
 
 export const WORKTREE_CHANGED: WorktreeError = {
   code: "conflict",
-  message:
-    "worktree またはブランチの状態が変わりました。一覧を取り直してから、もう一度消してください",
+  message: "worktree またはブランチの状態が変わりました。もう一度操作してください",
 };

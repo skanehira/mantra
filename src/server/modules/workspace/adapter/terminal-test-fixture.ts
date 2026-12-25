@@ -20,6 +20,7 @@ import { createInboxRepository, formatResetTime } from "../../inbox/adapter/inbo
 import { createUpgradeHandler } from "../../../runtime";
 import { createPtySessions, type StopTerminalJobs } from "./pty-session";
 import { createWorktreeDependencies, createTerminalDependencies } from "./worktree-dependencies";
+import { removeClosedWorktree } from "../usecase/remove-closed-worktree";
 
 export function nextMatching<T>(
   history: T[],
@@ -48,6 +49,7 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     git: new FakeGit(),
     database: undefined as unknown as ReturnType<typeof openMigratedDatabase>,
     sessions: undefined as unknown as ReturnType<typeof createPtySessions>,
+    worktreeDeps: undefined as unknown as ReturnType<typeof createWorktreeDependencies>,
     baseUrl: "",
     terminalPid: 0,
     spawnPty: pty.spawn,
@@ -73,6 +75,12 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
     },
     open(overrides: Partial<OpenTerminalInput> = {}) {
       return f.request("/api/terminals", "POST", { ...f.input, ...overrides });
+    },
+    removeWorktree() {
+      return removeClosedWorktree(
+        { kind: "deleted", conversationId: "none", worktreeId: "w", background: false },
+        f.worktreeDeps,
+      );
     },
     async openId() {
       const response = await f.open();
@@ -174,15 +182,17 @@ export function terminalFixture(pty: { spawn: typeof spawn; stopJobs?: StopTermi
         return spawned;
       },
     });
+    const worktrees = createWorktreeDependencies(() => f.database, {
+      git: f.git.worktreePort(),
+      terminals: f.sessions,
+      home: f.root,
+      inboxChanged: () => {},
+    });
+    f.worktreeDeps = worktrees;
     const app = createApp({
       build: "terminal-test",
       inbox: { repository: createInboxRepository(() => f.database.db), resetTime: formatResetTime },
-      worktrees: createWorktreeDependencies(() => f.database, {
-        git: f.git.worktreePort(),
-        terminals: f.sessions,
-        home: f.root,
-        inboxChanged: () => {},
-      }),
+      worktrees,
     });
     server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
     await once(server, "listening");

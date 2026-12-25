@@ -16,7 +16,6 @@ import {
   saveConversationDraftSchema,
   sendConversationAnswersSchema,
   startPublicConversationSchema,
-  switchPublicWorkspaceSchema,
   switchConversationAgentSchema,
   changeConversationTitleSchema,
   setConversationStatusSchema,
@@ -33,7 +32,6 @@ import {
 import { createMessageHandler, createRetractHandler } from "./message-routes";
 import { createMergeHandler } from "./merge-routes";
 import { startConversation } from "../usecase/start-conversation";
-import { switchWorkspace } from "../usecase/switch-workspace";
 import { prepareMessageAcceptance } from "../usecase/send-message";
 import { saveDraft } from "../usecase/save-draft";
 import { saveAnswers, sendAnswers } from "../usecase/answers";
@@ -220,12 +218,6 @@ export function createConversationRoutes(
         400,
       );
     return respond(c, setStatus(c.req.param("id"), input.data.status, deps));
-  });
-  app.put("/conversations/:id/workspace", async (c) => {
-    const input = await body(c, switchPublicWorkspaceSchema);
-    return input.success
-      ? wire(c, await switchWorkspace(c.req.param("id"), input.data.worktreeId, deps, worktrees))
-      : c.json({ error: invalid }, 400);
   });
   app.get("/conversations/:id", (c) =>
     deps.repository.readSnapshot(() => {

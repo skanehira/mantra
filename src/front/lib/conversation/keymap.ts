@@ -73,8 +73,8 @@ const sharedItems = [
   { names: ["item.delete", "item.edit"], where: "ボード", views: ["inbox", "project"] },
   {
     names: ["item.delete"],
-    where: "ツリー・通知・worktree",
-    views: ["tree", "notifications", "worktree"],
+    where: "ツリー・通知",
+    views: ["tree", "notifications"],
   },
   {
     names: ["item.delete", "item.edit", "item.undo"],

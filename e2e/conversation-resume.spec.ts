@@ -184,15 +184,6 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   const importedBuffer = imported.getByRole("textbox", { name: "バッファ" });
   await expect(importedBuffer).toBeFocused();
   await expect(importedBuffer.getByText("再試行のテストを見てください。")).toBeVisible();
-  await page.keyboard.press("Space");
-  await page.keyboard.press("k");
-  const worktrees = page.getByRole("region", { name: "worktree", exact: true });
-  await expect(worktrees.getByRole("option").filter({ hasText: /chat-\d{8}-\d{4}/ })).toContainText(
-    "●",
-  );
-  await capture(page, "引き継いだ Codex の履歴と新しい worktree を表示");
-  await page.keyboard.press("q");
-  await expect(importedBuffer).toBeFocused();
   await page.keyboard.press("i");
   await page.keyboard.insertText("新しい作業場所で続きを確認します。");
   await page.keyboard.press("Control+Enter");

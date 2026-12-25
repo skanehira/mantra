@@ -70,17 +70,6 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
     await expect(page).toHaveURL(`/conversations/${conversation.id}`);
     await expect(starter.dialog).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
-    await page.keyboard.press("Space");
-    await page.keyboard.press("k");
-    await expect(
-      page
-        .getByRole("region", { name: "worktree", exact: true })
-        .getByRole("option")
-        .filter({ hasText: conversation.worktree.name }),
-    ).toBeVisible();
-    await capture(page, "作った worktree が worktree の一覧に並んだ状態");
   } finally {
     try {
       db.transaction(() => {

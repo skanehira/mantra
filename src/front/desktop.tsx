@@ -857,10 +857,7 @@ function startDesktop(
       />
     ),
     renderRight: (view) =>
-      renderMessagesRight(view, messages) ??
-      restore.right(view) ??
-      worktrees.renderRight(view) ??
-      conversations.renderRight(view),
+      renderMessagesRight(view, messages) ?? restore.right(view) ?? conversations.renderRight(view),
   };
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;

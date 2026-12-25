@@ -66,7 +66,6 @@ import type { Logger } from "../shared/log";
 import { agentScriptSchema } from "../shared/agent-script";
 import { createGhRunner } from "../shared/gh/gh-runner";
 import { ConversationRuntime } from "./modules/conversation/usecase/runtime";
-import { switchWorkspace } from "./modules/conversation/usecase/switch-workspace";
 import { restoreWorktree } from "./modules/conversation/usecase/restore-worktree";
 import { createWorktreeActivity } from "../shared/workspace/sqlite-worktree-activity";
 import {
@@ -700,14 +699,6 @@ export async function startRunnerApp(options: {
       log,
       { pid: process.pid, started_at: clock.now(), version: "0.0.0" },
       {
-        workspace: (id, input, cancelled) =>
-          switchWorkspace(
-            runtime,
-            id,
-            { cwd: input.cwd, worktreeId: input.worktree_id ?? null },
-            cancelled,
-            input.attempt,
-          ),
         cliImports,
         sendStock: createStockSender(database.db, runtime),
         aggregateStats: () => statsAggregate.aggregateNow(),

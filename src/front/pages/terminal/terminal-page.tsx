@@ -130,7 +130,7 @@ export function registerTerminalOpen(
         if (controller.screenOpening() !== opening) return;
         const input = {
           projectId: found?.projectId ?? null,
-          worktreeId: found?.source === "project" ? found.worktreeId : null,
+          worktreeId: null,
           conversationId: found?.conversationId ?? null,
           cols: 120,
           rows: 40,

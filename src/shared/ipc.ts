@@ -5,11 +5,7 @@ import { z } from "zod";
 import { answersSchema, originSchema, runStateSchema } from "./events";
 import { timelineInputCommentSchema } from "./progress/schema";
 import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
-import {
-  mergeConversationResultSchema,
-  restoreConversationDraftSchema,
-  type PublicConversation,
-} from "./conversation/api";
+import { mergeConversationResultSchema, restoreConversationDraftSchema } from "./conversation/api";
 import { usageWindowsSchema } from "./status-line";
 import { outputDecodeSchema } from "./ws";
 
@@ -99,21 +95,6 @@ export const checkedAnswerSchema = answerSchema.required({ question_seq: true })
 export const permissionSchema = z.object({
   behavior: z.enum(["allow", "deny"]),
   message: z.string().optional(),
-});
-export const WORKSPACE_SWITCH_RECEIPT_TTL_MS = 60_000;
-export const workspaceSwitchAttemptSchema = z.object({
-  id: z.uuid(),
-  expires_at: z.number().int().positive(),
-});
-export type WorkspaceSwitchAttempt = z.infer<typeof workspaceSwitchAttemptSchema>;
-export type WorkspaceSwitchReceipt = {
-  conversationId: string;
-  conversation: PublicConversation | null;
-};
-export const workspaceSchema = z.object({
-  cwd: z.string().min(1),
-  worktree_id: z.string().min(1).nullable().optional(),
-  attempt: workspaceSwitchAttemptSchema.optional(),
 });
 export const projectStopResponseSchema = z.object({
   stopped_conversation_ids: z.array(z.string()),

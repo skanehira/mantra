@@ -109,7 +109,6 @@ export const startPublicConversationSchema = z.object({
 export type ConversationWorkspaceChoice = z.infer<
   typeof startPublicConversationSchema
 >["workspace"];
-export const switchPublicWorkspaceSchema = z.object({ worktreeId: z.string().min(1).nullable() });
 export const editableConversationContentSchema = conversationContentSchema.extend({
   timeline_anchors: z.array(timelineAnchorSchema).optional(),
 });

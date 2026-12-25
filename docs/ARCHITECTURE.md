@@ -117,7 +117,7 @@ URL と画面の対応は `lib/routes.ts` が解析する。今の画面は `she
 | `components/settings/SettingsBuffer.tsx` | 部品のウィンドウだけ |
 | `components/files/FileBuffer.tsx` | バッファだけ (ファイル、スレッド) |
 
-包みを使わない部品のウィンドウの画面 (ファイルツリー、ストック、worktree など) は、`items/ItemWindow.tsx` を直接使う。
+包みを使わない部品のウィンドウの画面 (ファイルツリー、ストックなど) は、`items/ItemWindow.tsx` を直接使う。
 
 | ファイル | 役割 |
 | --- | --- |

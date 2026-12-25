@@ -1370,7 +1370,7 @@ it("同じ SDK の出力をもう一度受けても記録と番号を増やさ�
 it("IPCの未登録会話は404、保存先の失敗は500に分ける", async () => {
   const f = fixture(holdScript);
   const app = createIpcRoutes(f.runtime, () => {}, undefined, {
-    workspace: async () => err({ code: "internal", message: "保存できませんでした。" }),
+    merge: async () => err({ code: "internal", message: "保存できませんでした。" }),
   });
   const missing = await app.request("/conversations/missing/messages", {
     method: "POST",
@@ -1387,10 +1387,8 @@ it("IPCの未登録会話は404、保存先の失敗は500に分ける", async (
     status: 404,
     body: { error: { code: "not_found", message: "会話が見つかりません。" } },
   });
-  const failed = await app.request("/conversations/missing/workspace", {
+  const failed = await app.request("/conversations/missing/merge", {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cwd: "/tmp" }),
   });
   expect({ status: failed.status, body: await failed.json() }).toEqual({
     status: 500,

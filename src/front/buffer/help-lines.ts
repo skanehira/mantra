@@ -165,7 +165,6 @@ const actionOrder = new Map(
     "files.system-open",
     "files.grep",
     "search.open",
-    "worktree.list",
     "terminal.open",
     "terminal.normal",
   ].map((name, index) => [name, index]),

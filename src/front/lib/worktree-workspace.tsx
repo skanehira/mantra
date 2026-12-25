@@ -1,15 +1,9 @@
-import useSWR from "swr";
 import { z } from "zod";
 import type { ScreenContent } from "../App";
 import type { BufferController } from "../buffer/controller";
-import { Frame } from "../buffer/Frame";
-import { ItemWindow } from "../items/ItemWindow";
-import type { RightView } from "../buffer/right-window";
-import { WorktreeWindow, worktreeView } from "../components/worktree-window";
-import { Skeleton } from "../shell/loading";
 import type { Conversation, ConversationApi } from "./conversation/types";
 import { ConversationApiError } from "./conversation/api";
-import { parseRoute, type Route } from "./routes";
+import type { Route } from "./routes";
 import type { CommandShellTarget } from "../../shared/api/command-shell";
 import type { StockSession } from "./stock/session";
 import type { StartProject } from "./conversation/start-modal";
@@ -19,7 +13,7 @@ import {
   type OpenTerminalInput,
 } from "../../shared/api/terminal";
 import type { WorktreeApi } from "./worktree-api";
-import { createWorktreeLocation, worktreeSelection } from "./worktree-location";
+import { createWorktreeLocation } from "./worktree-location";
 import {
   createTerminalComposer,
   registerTerminalOpen,
@@ -70,11 +64,9 @@ export function createWorktreeWorkspace({
   stockSession(this: void, conversationId: string): StockSession;
 }) {
   const storage = browser.sessionStorage;
-  const selection = worktreeSelection(storage);
   const locate = createWorktreeLocation({
     conversation: conversations.get,
     projects: conversations.projects,
-    selection,
   });
   const key = (id: string, home: boolean) =>
     space && home ? homeKey(id) : "mantra:terminal:" + (space ? space.id + ":" : "") + id;
@@ -114,37 +106,6 @@ export function createWorktreeWorkspace({
     restart: createTerminalRestart(api, findDestination),
   };
 
-  function Worktrees({ source, opening }: { source: string; opening: number }) {
-    const { data, error } = useSWR(["worktree-location", source, opening] as const, ([, url]) =>
-      locate(parseRoute(url)),
-    );
-    if (data)
-      return (
-        <WorktreeWindow
-          api={api}
-          controller={controller}
-          location={data}
-          selection={selection}
-          opening={opening}
-        />
-      );
-    if (error || data === null)
-      return (
-        <Frame title="worktree" side="right">
-          <ItemWindow
-            side="right"
-            lines={[{ kind: "note", text: error?.message ?? "プロジェクトを開いてから使えます" }]}
-            onReady={() => {}}
-          />
-        </Frame>
-      );
-    return (
-      <Frame title="worktree" side="right">
-        <Skeleton side="right" />
-      </Frame>
-    );
-  }
-
   const compose = createTerminalComposer(controller, findDestination, stockSession);
   const openTerminal = async (input: OpenTerminalInput) => {
     const opened = await api.openTerminal(input);
@@ -168,7 +129,6 @@ export function createWorktreeWorkspace({
   };
 
   return {
-    selection,
     locate,
     async shellTarget(route: Route): Promise<CommandShellTarget | null> {
       if (route.kind === "terminal" && route.id) {
@@ -194,7 +154,7 @@ export function createWorktreeWorkspace({
             : {
                 projectId: location.projectId,
                 conversationId: null,
-                worktreeId: location.worktreeId,
+                worktreeId: null,
               };
         } catch {
           return null;
@@ -228,36 +188,7 @@ export function createWorktreeWorkspace({
       await showTerminal({ opened, input, projectName: target.projectName });
     },
     start() {
-      const terminalOpen = registerTerminalOpen(
-        controller,
-        locate,
-        openTerminal,
-        showTerminal,
-        read,
-      );
-      const worktreeList = controller.actions.register({
-        name: "worktree.list",
-        label: "worktree の一覧",
-        group: "そのほか",
-        where: "会話・プロジェクト",
-        async run() {
-          const opening = controller.screenOpening();
-          const intent = controller.interactionRevision();
-          const route = parseRoute(controller.options.url ?? "/");
-          const found = await locate(route);
-          if (controller.screenOpening() !== opening || controller.interactionRevision() !== intent)
-            return;
-          if (!found) {
-            controller.notify("プロジェクトを開いてから使えます", "error");
-            return;
-          }
-          controller.openRight({ view: worktreeView, target: route.id ?? found.projectId });
-        },
-      });
-      return () => {
-        terminalOpen();
-        worktreeList();
-      };
+      return registerTerminalOpen(controller, locate, openTerminal, showTerminal, read);
     },
     loadScreen(route: Route): Promise<ScreenContent> | undefined {
       if (route.kind !== "terminal" || !route.id) return;
@@ -291,12 +222,6 @@ export function createWorktreeWorkspace({
       const record = route.kind === "terminal" && route.id ? read(route.id) : undefined;
       if (!record || record.input.projectId === null || record.projectName === null) return null;
       return { id: record.input.projectId, name: record.projectName };
-    },
-    renderRight(view: RightView) {
-      if (view.view !== worktreeView) return null;
-      const source = controller.options.url ?? "/";
-      const opening = controller.right.openingRevision();
-      return <Worktrees key={`${source}:${opening}`} source={source} opening={opening} />;
     },
   };
 }

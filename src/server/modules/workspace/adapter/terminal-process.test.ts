@@ -53,11 +53,8 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
     const client = f.connect(id);
     await client.connected;
     await client.wait(({ type }) => type === "snapshot");
-    const deleted = await f.request("/api/worktrees/w", "DELETE");
-    expect({ status: deleted.status, body: await deleted.json() }).toEqual({
-      status: 200,
-      body: { removedBranch: false, keptBranch: null, movedConversationIds: [] },
-    });
+    const deleted = await f.removeWorktree();
+    expect(deleted).toEqual({ name: "try-2", result: "removed", message: null, keptBranch: null });
     const exit = await client.wait(({ type }) => type === "exit");
     expect(exit).toEqual({ type: "exit", code: expect.any(Number), signal: 9 });
     const after = f.connect(id);
@@ -72,11 +69,8 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
     await client.connected;
     await client.wait(({ type }) => type === "snapshot");
     f.git.removeWorktree(f.worktree);
-    const deleted = await f.request("/api/worktrees/w", "DELETE");
-    expect({ status: deleted.status, body: await deleted.json() }).toEqual({
-      status: 200,
-      body: { removedBranch: false, keptBranch: null, movedConversationIds: [] },
-    });
+    const deleted = await f.removeWorktree();
+    expect(deleted).toEqual({ name: "try-2", result: "removed", message: null, keptBranch: null });
     expect(await client.wait(({ type }) => type === "exit")).toEqual({
       type: "exit",
       code: expect.any(Number),
@@ -84,12 +78,9 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
     });
   });
 
-  it.each([
-    { exits: true, status: 200 },
-    { exits: false, status: 500 },
-  ])(
+  it.each([{ exits: true }, { exits: false }])(
     "停止シグナルが EPERM のときに端末が終了するかで削除結果を決める ($exits)",
-    async ({ exits, status }) => {
+    async ({ exits }) => {
       const client = f.connect(await f.openId());
       await client.connected;
       client.send({ type: "input", data: "printf '\\n%s%s\\n' ready- to-close\r" });
@@ -105,14 +96,15 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
         throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
       });
       try {
-        const deleted = await f.request("/api/worktrees/w", "DELETE");
+        const outcome = await f.removeWorktree().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const }),
+        );
         expect(signal).toHaveBeenCalledWith(-f.terminalPid, "SIGSTOP");
-        expect(deleted.status).toBe(status);
         if (exits) {
-          expect(await deleted.json()).toEqual({
-            removedBranch: false,
-            keptBranch: null,
-            movedConversationIds: [],
+          expect(outcome).toEqual({
+            ok: true,
+            value: { name: "try-2", result: "removed", message: null, keptBranch: null },
           });
           expect(await client.wait(({ type }) => type === "exit")).toEqual({
             type: "exit",
@@ -121,9 +113,7 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
           });
           expect((await f.open()).status).toBe(404);
         } else {
-          expect(await deleted.json()).toEqual({
-            error: { code: "internal", message: "worktree の操作に失敗しました" },
-          });
+          expect(outcome).toEqual({ ok: false });
           expect(kill(f.terminalPid, 0)).toBe(true);
         }
       } finally {
@@ -158,10 +148,12 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
     const identity = activeFixtureJob(pid);
     expect(identity).toEqual(expect.any(String));
     try {
-      const removed = await f.request("/api/worktrees/w", "DELETE");
-      expect({ status: removed.status, body: await removed.json() }).toEqual({
-        status: 200,
-        body: { removedBranch: false, keptBranch: null, movedConversationIds: [] },
+      const removed = await f.removeWorktree();
+      expect(removed).toEqual({
+        name: "try-2",
+        result: "removed",
+        message: null,
+        keptBranch: null,
       });
       expect(await client.wait(({ type }) => type === "exit")).toEqual({
         type: "exit",
@@ -209,10 +201,12 @@ describe("ターミナルのシェルとジョブ (本物の擬似端末)", () =
           signal: null,
         });
         if (action === "削除") {
-          const removed = await f.request("/api/worktrees/w", "DELETE");
-          expect({ status: removed.status, body: await removed.json() }).toEqual({
-            status: 200,
-            body: { removedBranch: false, keptBranch: null, movedConversationIds: [] },
+          const removed = await f.removeWorktree();
+          expect(removed).toEqual({
+            name: "try-2",
+            result: "removed",
+            message: null,
+            keptBranch: null,
           });
         } else if (action === "開き直し") {
           const reopened = f.connect(await f.openId());

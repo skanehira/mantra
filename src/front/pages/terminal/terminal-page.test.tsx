@@ -6,7 +6,7 @@ import { ConversationApiError, createConversationApi } from "../../lib/conversat
 import { ConversationCompletion, type CompletionApi } from "../../lib/conversation/completion";
 import { StockSession } from "../../lib/stock/session";
 import { createStockApi } from "../../lib/stock/api";
-import { createWorktreeLocation, worktreeSelection } from "../../lib/worktree-location";
+import { createWorktreeLocation } from "../../lib/worktree-location";
 import { createWorktreeApi } from "../../lib/worktree-api";
 import { createLifecycleApi } from "../../lib/lifecycle/api";
 import type { FilesApi } from "../../lib/files/api";
@@ -646,28 +646,13 @@ it("出力の質問時に送り先の取得が一時的に失敗しても、再�
 it.each([
   {
     route: "/conversations/c",
-    stage: [],
-    selected: null,
-    expectedWorktree: null,
     expectedConversation: "c",
   },
   {
     route: "/projects/p",
-    stage: [],
-    selected: "chosen",
-    expectedWorktree: "chosen",
     expectedConversation: null,
   },
-  {
-    route: "/projects/p",
-    stage: [],
-    selected: null,
-    expectedWorktree: null,
-    expectedConversation: null,
-  },
-] as const)("Space g の $route で開く場所を決める ($stage / $selected)", async (fixture) => {
-  const storage = worktreeSelection(window.sessionStorage);
-  storage.write("p", fixture.selected);
+] as const)("Space g の $route で開く場所を決める", async (fixture) => {
   const controller = new BufferController({ url: fixture.route });
   const requests: unknown[] = [];
   const fetcher = vi.fn<typeof fetch>(async (path, init) => {
@@ -694,7 +679,6 @@ it.each([
   const locate = createWorktreeLocation({
     conversation: conversations.get,
     projects: conversations.projects,
-    selection: storage,
   });
   const show = vi.fn();
   const unregister = registerTerminalOpen(controller, locate, api.openTerminal, show);
@@ -703,7 +687,7 @@ it.each([
     expect(requests).toEqual([
       {
         projectId: "p",
-        worktreeId: fixture.expectedWorktree,
+        worktreeId: null,
         conversationId: fixture.expectedConversation,
         cols: 120,
         rows: 40,
@@ -1210,35 +1194,6 @@ it("ホームのディレクトリで終わったターミナルを開き直す�
     listed: [],
     opened: [[homeInput]],
   });
-});
-
-it("プロジェクトが決まらない一覧で worktree の一覧を開こうとすると、エラーのメッセージを出す", async () => {
-  const controller = new BufferController({ url: "/" });
-  const fetcher = vi.fn<typeof fetch>(async (path) => {
-    if (typeof path !== "string") throw new Error("URL は文字列で指定します");
-    if (path === "/api/projects") return Response.json({ projects: [] });
-    throw new Error(`予定外の取得先: ${path}`);
-  });
-  const workspace = createWorktreeWorkspace({
-    browser: window,
-    controller,
-    api: createWorktreeApi(fetcher),
-    conversations: createConversationApi(fetcher),
-    stockSession: vi.fn(),
-  });
-  const unregister = workspace.start();
-  try {
-    await controller.run("worktree.list");
-    expect({
-      notice: controller.snapshot().notice,
-      right: controller.right.current,
-    }).toEqual({
-      notice: { message: "プロジェクトを開いてから使えます", kind: "error" },
-      right: null,
-    });
-  } finally {
-    unregister();
-  }
 });
 
 function treeWorkspace(

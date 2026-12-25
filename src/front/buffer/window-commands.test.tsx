@@ -32,9 +32,7 @@ function setup(overrides: Partial<WindowCommandPorts> = {}) {
     locate: vi.fn(async () => ({
       projectId: "p1",
       projectName: "demo",
-      source: "conversation" as const,
       conversationId: "c1",
-      worktreeId: "w1",
     })),
     openTerminal,
     terminalRecord: (id) => records.get(id),
@@ -193,21 +191,19 @@ describe(":new / :vnew のコマンド", () => {
     });
   });
 
-  it("プロジェクトの画面から :new terminal を実行すると、選んだ worktree を渡してターミナルを開く", async () => {
+  it("プロジェクトの画面から :new terminal を実行すると、プロジェクトのディレクトリでターミナルを開く", async () => {
     const { controller, openTerminal } = setup({
       locate: vi.fn(async () => ({
         projectId: "p1",
         projectName: "demo",
-        source: "project" as const,
         conversationId: null,
-        worktreeId: "w1",
       })),
     });
     controller.changeScreen("/projects/p1");
     await controller.command(":new terminal");
     await Promise.resolve();
     expect(openTerminal.mock.calls[0]).toEqual([
-      { projectId: "p1", worktreeId: "w1", conversationId: null, cols: 120, rows: 40 },
+      { projectId: "p1", worktreeId: null, conversationId: null, cols: 120, rows: 40 },
     ]);
   });
 
@@ -241,9 +237,7 @@ describe(":new / :vnew のコマンド", () => {
     located.resolve({
       projectId: "p1",
       projectName: "demo",
-      source: "conversation",
       conversationId: "c1",
-      worktreeId: "w1",
     });
     await Promise.resolve();
     await Promise.resolve();
@@ -267,9 +261,7 @@ describe(":new / :vnew のコマンド", () => {
     located.resolve({
       projectId: "p1",
       projectName: "demo",
-      source: "conversation",
       conversationId: "c1",
-      worktreeId: "w1",
     });
     await running;
     await Promise.resolve();
@@ -296,9 +288,7 @@ describe(":new / :vnew のコマンド", () => {
     located.resolve({
       projectId: "p1",
       projectName: "demo",
-      source: "conversation",
       conversationId: "c1",
-      worktreeId: "w1",
     });
     await running;
     await Promise.resolve();
@@ -324,9 +314,7 @@ describe(":new / :vnew のコマンド", () => {
     located.resolve({
       projectId: "p1",
       projectName: "demo",
-      source: "conversation",
       conversationId: "c1",
-      worktreeId: "w1",
     });
     await Promise.resolve();
     await Promise.resolve();

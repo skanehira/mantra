@@ -132,7 +132,6 @@
 | 会話を始めるモーダルで「始める」か、プロジェクトの画面で「会話を始める」 | プロジェクトのディレクトリで、空の会話が開く。入力欄が開いて Insert モードになる |
 | 指示をまだ送っていない会話の画面を開く (一覧・ツリー・切り替えの窓から、読み込み直し、履歴で戻る) | 入力欄が開いて Insert モードになり、書きかけがあれば続きから書ける。本文の案内は「指示を書いて送ると、AI が作業を始めます。」になる (「会話を開いたときの入力欄」) |
 | 指示を送ったあとの会話の画面を開く | 入力欄は閉じたまま (Normal)。i で開く |
-| worktree の一覧 (Space k) の行で Enter | 開いている会話の作業場所を、その worktree に切り替える (`features/worktree-terminal.md`「作業場所の切り替え」) |
 | 会話で i | 入力欄が開き、書きかけがあれば続きから書ける。Insert モードで始まる |
 | 指示をまだ送っていない会話で入力欄を閉じる (Normal の Esc か Ctrl+[) | 入力欄が閉じ、本文の案内が「i で指示を書いて送ると、AI が作業を始めます。」になる。入力欄を開くと「指示を書いて送ると、AI が作業を始めます。」になる |
 | 入力欄 (Normal) で Enter | 送る。AI が `idle` / `stopped` / `failed` / `usage_limited` ならすぐ届け、開発者の発言として会話に出す。作業中なら預ける |
@@ -276,7 +275,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 
 - 応答を待つあいだは、ボタンの並びに Spinner を出し、モーダルのすべてのキーとクリックを受け付けない。worktree の作成に数秒かかっても、同じ会話を 2 つ作らないためである
 - 成功したら、モーダルを閉じる。`Space n` で開いたときは操作中の分割ウィンドウに、`:new` / `:vnew` で開いたときは新しい分割ウィンドウに、始めた会話を開く。メッセージは出さない。始めた会話の画面に移ることで結果が見えるためである。`:new` / `:vnew` のときは元の分割ウィンドウを残し、フォーカスを新しい分割ウィンドウに移す。右のウィンドウは、分割ウィンドウで会話へ移ったときの決まりに従う (`features/buffer-ui.md`「ウィンドウの構成と移動」)
-- worktree の名前は付けずに送る。サーバーが付けた名前は、会話の画面の見出しの作業場所に出る (`features/worktree-terminal.md`)
+- worktree の名前は付けずに送る。サーバーが付けた名前は、応答の `conversation.worktree.name` と、切り替えの窓の候補に出る (`features/switcher.md`)
 - 応答を待つあいだに画面の URL が変わってモーダルが閉じたら、成功しても分割も移動もせず、メッセージ「<プロジェクト> で会話を始めました」を出す。worktree を作ったときは「worktree <名前> を作り、その中で会話を始めました」とする。応答に注意の文 (`features/notices.md`「メッセージを返すサーバーの文」) があれば、その後に注意の文もメッセージに出す。メッセージ行には注意の文が残り、`:messages` に両方が並ぶ。失敗したときも、エラーのメッセージだけを出す。開発者が移った先の画面を、後から届いた応答で替えないためである
 - 失敗したら、モーダルを開いたまま、`message` をエラーのメッセージに出す。カーソルは押したボタンに戻す。プロジェクトを選び直すか、もう一度押せる
 
@@ -1460,7 +1459,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 右のウィンドウ「会話を始める・切り替える」を消す。`ConversationSwitch` と `switchLines` とそのテスト、プロジェクトごとの `conversation.start.<id>`・`conversation.worktree.<id>` の動作、右の表示の名前 `conversation-switch` と、それを例外にする直近の判定を消す | UI | `src/front/lib/conversation/lines.ts`、`src/front/lib/conversation/lines.test.ts`、`src/front/lib/right-views.ts`、`src/front/lib/recap/session.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 機能が描くモーダルを開いている状態と、キーを先に受ける口 (`features/buffer-ui.md`「機能が描くモーダル」)。欄にフォーカスがあるあいだステータス行を INSERT にすることと、モーダルを閉じるキーでメッセージを消さないこと | UI (土台) | `src/front/buffer/controller.ts`、`src/front/buffer/Layout.tsx`、`src/front/buffer/StatusLine.tsx` | 足す |
 | Space n を `conversation.new` に割り当て、ヘルプの行を「会話を始める」にする | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
-| 会話を始める手順を、右のウィンドウからモーダルに替える (E2E の会話を始める手順、右のウィンドウの見本に `conversation-switch` を使う画面のテスト)。モーダルで「始める」を選ぶ手順は E2E の共通の手順にまとめる。右のウィンドウの見本はテストごとに替える。会話の画面の再表示とジャンプの履歴の E2E (`e2e/history-ready.spec.ts`) は、ファイルツリー (Space e) にする。右のウィンドウの幅の E2E (`e2e/right-window-resize.spec.ts`) は、プロジェクトの画面の worktree の一覧 (Space k) にする。単体のテストは、テストのための部品にする | テスト | `e2e/start-conversation.ts`、`src/front/buffer/right-links.test-support.tsx`、`e2e/conversation.spec.ts`、`e2e/conversation-ui.spec.ts`、`e2e/image-modal.spec.ts`、`e2e/prompt-images.spec.ts`、`e2e/subagent.spec.ts`、`e2e/history-ready.spec.ts`、`e2e/inbox-notifications.spec.ts`、`e2e/settings-ui.spec.ts`、`e2e/right-window-resize.spec.ts`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/history-ready.test.tsx` | 足す |
+| 会話を始める手順を、右のウィンドウからモーダルに替える (E2E の会話を始める手順、右のウィンドウの見本に `conversation-switch` を使う画面のテスト)。モーダルで「始める」を選ぶ手順は E2E の共通の手順にまとめる。右のウィンドウの見本はテストごとに替える。会話の画面の再表示とジャンプの履歴の E2E (`e2e/history-ready.spec.ts`) は、ファイルツリー (Space e) にする。右のウィンドウの幅の E2E (`e2e/right-window-resize.spec.ts`) は、プロジェクトの画面のファイルツリー (Space e) にする。単体のテストは、テストのための部品にする | テスト | `e2e/start-conversation.ts`、`src/front/buffer/right-links.test-support.tsx`、`e2e/conversation.spec.ts`、`e2e/conversation-ui.spec.ts`、`e2e/image-modal.spec.ts`、`e2e/prompt-images.spec.ts`、`e2e/subagent.spec.ts`、`e2e/history-ready.spec.ts`、`e2e/inbox-notifications.spec.ts`、`e2e/settings-ui.spec.ts`、`e2e/right-window-resize.spec.ts`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/history-ready.test.tsx` | 足す |
 | 入力欄の ↑ と ↓ で届く前の指示を選んで直す、直した指示をすぐに届ける、指示を直すあいだ書きかけを脇に置く (「届く前の指示を入力欄で直す」。↑ と ↓ と Ctrl+Enter のキーの受け口は `features/buffer-ui.md` の入力欄が持つ) | UI | `src/front/lib/conversation/session.ts` | 足す |
 | 書きかけの同期と未送信の扱い | UI | `src/front/lib/conversation/draft-sync.ts` | 足す |
 | 送った発言の取り消し (中断、SDK の会話の作り直し、`retracted` の記録、書きかけへの戻し) → conversation_events、conversations、drafts。取り消せるかの判定は記録を受け取る純粋な関数に置く | ユースケースとドメイン | `src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/domain/retract.ts` | 作る |
@@ -1588,7 +1587,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 - 結合のテストは、本物の SQLite と、台本どおりにイベントを流す Agent SDK の偽物 (`features/runtime.md`) で、API からランナーまでを通す
 - 会話を始めるモーダルの候補の絞り方と並びは、プロジェクトの名前の並びと欄の文字を受け取る関数を property テストで確かめる。正の性質は次の 3 つである。候補はどれも、欄の文字を大文字と小文字を区別せずに名前に含む。欄の文字を含む名前は、どれも候補に入る。名前が欄の文字と一致する候補、欄の文字で始まる候補、それ以外の候補がこの順に並び、同じ組の中は渡した並びの順を保つ
 - 設定の `keymap` に残った `conversation.switch` の行を飛ばすことは、`features/buffer-ui.md` の無い動作を指す行のテストが確かめるので、この機能ではテストを足さない
-- （US-065）のモーダルの E2E は `e2e/conversation.spec.ts` に足す。一覧から開き、テストの中で git のリポジトリにして登録したプロジェクトの名前の一部を打って、候補を Enter で入れる。E2E の `shop-api` は git のリポジトリでなく、worktree を作れないためである。続けて、カーソルが「worktree を作って始める」にあることを確かめてから Enter を押す。会話の画面へ移り、見出しの作業場所に worktree の名前が出て、その worktree が worktree の一覧 (Space k) に並ぶまでを通す。候補が並んだ状態と、ボタンを選んだ状態を撮影する。ほかの E2E で会話を始める手順は、モーダルで「始める」を選ぶ形に替える
+- （US-065）のモーダルの E2E は `e2e/conversation.spec.ts` に足す。一覧から開き、テストの中で git のリポジトリにして登録したプロジェクトの名前の一部を打って、候補を Enter で入れる。E2E の `shop-api` は git のリポジトリでなく、worktree を作れないためである。続けて、カーソルが「worktree を作って始める」にあることを確かめてから Enter を押す。会話の画面へ移り、入力欄にフォーカスが置かれるまでを通す。候補が並んだ状態と、ボタンを選んだ状態を撮影する。ほかの E2E で会話を始める手順は、モーダルで「始める」を選ぶ形に替える
 - 題名の要約の結合のテストでは、`complete` の返り・失敗・返らないことを、`src/runner/app.ts` の差し替えのオプションに渡す偽物で作る。時間切れは、ランナーの時計を偽物に差し替えて 30 秒を進めて確かめる
 - 要約の題名の整え方は property テストで確かめる。正の性質は次の 2 つである。空でなく、前後に空白が無く、1 行で、囲む引用符も末尾の句点も無い 40 文字以下の返りは、そのまま題名になる。整えた題名は 40 文字以下で、改行を含まない
 - 題名の欄の遷移は、モデルベースのテストで「状態機械: 題名の欄」の表と突き合わせる
