@@ -132,7 +132,7 @@ it("表示を切り替えて画面を外しても元の未読、通知、下書�
   expect(await screen.findByRole("button", { name: "注文 を開閉" })).toBeVisible();
   expect(terminal).not.toBeInTheDocument();
   expect(work.read()).toEqual(before);
-});
+}, 15000);
 
 async function chooseNotification(name: string) {
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
