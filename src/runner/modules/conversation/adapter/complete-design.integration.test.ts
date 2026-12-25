@@ -12,6 +12,7 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
+import { legacyRequestHash, parseCompleteDesignInput } from "../domain/implementation-request";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
 import type { AgentScript } from "../../../../shared/agent-script";
@@ -117,6 +118,7 @@ async function setup(
   const input = (values: Record<string, unknown> = {}) => ({
     mode: "implement",
     approval_seq: 1,
+    skill: "dev-feat-impl",
     subject: "予約の取消期限",
     base_commit: baseCommit,
     documents: ["docs/design/booking.md"],
@@ -239,6 +241,7 @@ async function completeFromSdkTurn(
 const implementInput = (baseCommit: string) => ({
   mode: "implement",
   approval_seq: 1,
+  skill: "dev-feat-impl",
   subject: "予約の取消期限",
   base_commit: baseCommit,
   documents: ["docs/design/booking.md"],
@@ -420,6 +423,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
       "dev-spec",
     );
     const chosen = await second.complete(design2, {
+      skill: "dev-impl",
       documents: undefined,
       requirements: "会話で決めた要件",
     });
@@ -454,7 +458,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
       )
       .run(designTree);
     const designId = await f.designConversation(undefined, designTree, "wt-design", "dev-spec");
-    const result = await f.complete(designId);
+    const result = await f.complete(designId, { skill: "dev-impl" });
     expect(result.isError).toBe(false);
     const answer = JSON.parse(result.text) as { conversation_id: string; result: string };
     expect(answer.result).toBe("started");
@@ -483,12 +487,31 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(instruction).not.toContain("作成済みのこの worktree を使い");
   });
 
-  it("設計に使ったスキルが dev-spec か dev-feat-spec でなければ実装を始めない", async () => {
+  it("設計スキルの起動記録が無い会話では、skill に渡した実装スキルで実装を始める", async () => {
     const f = await setup();
     const designId = await f.designConversation("設計を承認します。", undefined, null, null);
-    const result = await f.complete(designId);
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("設計に使ったスキルを確認できませんでした");
+    const result = await f.complete(designId, { skill: "dev-impl" });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const target = f.runner.runtime.store.get(targetId)!;
+    expect({ cwd: target.cwd, worktreeId: target.worktreeId }).toEqual({
+      cwd: f.projectPath,
+      worktreeId: null,
+    });
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
+    expect(instruction).toContain("実装スキル　dev-impl");
+  });
+
+  it("skill が無いとき、または dev-feat-impl でも dev-impl でもないときは実装を始めない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    for (const skill of [undefined, "api-build", ""]) {
+      const result = await f.complete(designId, { skill });
+      expect(result.isError, String(skill)).toBe(true);
+      expect(result.text).toContain("skill");
+    }
     expect(
       f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
     ).toEqual({ count: 0 });
@@ -498,6 +521,121 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversations").get()).toEqual({
       count: 1,
     });
+  });
+
+  it("設計スキルの起動記録と skill が合わなければ実装を始めない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation(
+      "設計を承認します。",
+      undefined,
+      null,
+      "dev-feat-spec",
+    );
+    const result = await f.complete(designId, { skill: "dev-impl" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain(
+      "設計に使ったスキル dev-feat-spec で決まる実装スキルは dev-feat-impl です",
+    );
+    expect(
+      f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM design_completions").get(),
+    ).toEqual({ count: 0 });
+    expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM worktrees").get()).toEqual({
+      count: 0,
+    });
+    expect(f.database.sqlite.prepare("SELECT COUNT(*) AS count FROM conversations").get()).toEqual({
+      count: 1,
+    });
+  });
+
+  it("主の AI が Skill ツールで設計スキルを起動した記録を設計に使ったスキルとして読み、skill と合うことを確かめる", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    f.appendEvent(designId, {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "skill-1",
+        name: "Skill",
+        input: { skill: "harness:dev-feat-spec", args: "要望" },
+        parent_tool_use_id: null,
+      },
+    });
+    const mismatch = await f.complete(designId, { skill: "dev-impl" });
+    expect(mismatch.isError).toBe(true);
+    expect(mismatch.text).toContain("設計に使ったスキル dev-feat-spec");
+    const matched = await f.complete(designId, { skill: "dev-feat-impl" });
+    expect(matched.isError).toBe(false);
+    const targetId = JSON.parse(matched.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-feat-impl 予約の取消期限を実装してください。");
+  });
+
+  it("サブエージェントが起動した Skill ツールは設計に使ったスキルとして数えない", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    f.appendEvent(designId, {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "skill-sub",
+        name: "Skill",
+        input: { skill: "dev-feat-spec" },
+        parent_tool_use_id: "parent-1",
+      },
+    });
+    const result = await f.complete(designId, { skill: "dev-impl" });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
+  });
+
+  it("利用者の発言と Skill ツールの起動をイベントの順に並べ、最後の設計スキルを使う", async () => {
+    const f = await setup();
+    const designId = await f.designConversation(
+      "/dev-feat-spec 設計します。",
+      undefined,
+      null,
+      null,
+    );
+    f.appendEvent(designId, {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "skill-1",
+        name: "Skill",
+        input: { skill: "dev-spec" },
+        parent_tool_use_id: null,
+      },
+    });
+    const result = await f.complete(designId, { skill: "dev-impl" });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
+
+    const second = await setup();
+    const design2 = await second.designConversation(
+      "/dev-spec 設計します。",
+      undefined,
+      null,
+      null,
+    );
+    second.appendEvent(design2, {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "skill-2",
+        name: "Skill",
+        input: { skill: "dev-feat-spec" },
+        parent_tool_use_id: null,
+      },
+    });
+    const chosen = await second.complete(design2, { skill: "dev-feat-impl" });
+    expect(chosen.isError).toBe(false);
+    const target2 = JSON.parse(chosen.text).conversation_id as string;
+    const event2 = second.runner.runtime.store.events(target2)[0]!;
+    const instruction2 = event2.type === "user_message" ? event2.payload.text : "";
+    expect(instruction2.split("\n")[0]).toBe("/dev-feat-impl 予約の取消期限を実装してください。");
   });
 
   it("取り消した設計スキルの起動は設計に使ったスキルとして数えない", async () => {
@@ -516,9 +654,12 @@ describe("設計の完了と実装への引き継ぎ", () => {
       type: "retracted",
       payload: { seq: 1, client_id: "c1" },
     });
-    const result = await f.complete(designId, { approval_seq: approval });
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("設計に使ったスキルを確認できませんでした");
+    const result = await f.complete(designId, { approval_seq: approval, skill: "dev-impl" });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
   });
 
   it("設計スキルを複数回起動したときは最後の起動を使う", async () => {
@@ -533,7 +674,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
       type: "user_message",
       payload: { text: "/dev-spec 設計を承認します。", images: [], origin: "developer" },
     });
-    const result = await f.complete(designId, { approval_seq: approval });
+    const result = await f.complete(designId, { approval_seq: approval, skill: "dev-impl" });
     expect(result.isError).toBe(false);
     const targetId = JSON.parse(result.text).conversation_id as string;
     const event = f.runner.runtime.store.events(targetId)[0]!;
@@ -565,9 +706,12 @@ describe("設計の完了と実装への引き継ぎ", () => {
       null,
       null,
     );
-    const result = await f.complete(designId);
-    expect(result.isError).toBe(true);
-    expect(result.text).toContain("設計に使ったスキルを確認できませんでした");
+    const result = await f.complete(designId, { skill: "dev-impl" });
+    expect(result.isError).toBe(false);
+    const targetId = JSON.parse(result.text).conversation_id as string;
+    const event = f.runner.runtime.store.events(targetId)[0]!;
+    const instruction = event.type === "user_message" ? event.payload.text : "";
+    expect(instruction.split("\n")[0]).toBe("/dev-impl 予約の取消期限を実装してください。");
   });
 
   it("ハーネスの原本にスキルがあれば、最初の指示の先頭をハーネスのプラグイン名を付けたスラッシュコマンドにする", async () => {
@@ -645,12 +789,15 @@ describe("設計の完了と実装への引き継ぎ", () => {
     expect(instruction).toContain("実装スキル　dev-feat-impl");
   });
 
-  it("追加の指示に、実装スキルが設計に使ったスキルで決まることを書く", async () => {
+  it("追加の指示に、実装スキルが設計スキルの起動記録で決まり、記録が無い会話では skill を渡すことを書く", async () => {
     const f = await setup();
     await f.designConversation("設計を承認します。");
     const prompt = f.agent.opened[0].appendSystemPrompt;
     expect(prompt).toContain("dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl");
-    expect(prompt).toContain("skill と skill_source は指定しません");
+    expect(prompt).toContain("設計スキルを起動した記録がある会話では記録に合うもの");
+    expect(prompt).toContain("skill は dev-feat-impl か dev-impl だけを受け付けます");
+    expect(prompt).toContain("skill_source は指定しません");
+    expect(prompt).not.toContain("skill と " + "skill_source は指定しません");
     expect(prompt).not.toContain("全体の設定の実装スキル");
   });
 
@@ -664,6 +811,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
       .run(designId);
     const result = await f.complete(designId, {
       mode: "design_only",
+      skill: undefined,
       subject: undefined,
       base_commit: undefined,
       documents: undefined,
@@ -683,6 +831,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
     const designId = await f.designConversation("設計だけを頼みます。");
     const result = await f.complete(designId, {
       mode: "design_only",
+      skill: undefined,
       subject: undefined,
       base_commit: undefined,
       documents: undefined,
@@ -719,6 +868,7 @@ describe("設計の完了と実装への引き継ぎ", () => {
     });
     const again = await f.complete(designId, {
       mode: "design_only",
+      skill: undefined,
       subject: undefined,
       base_commit: undefined,
       documents: undefined,
@@ -1059,6 +1209,7 @@ describe("設計の完了を受け付けない場合", () => {
     expect(
       await f.complete(designOnlyId, {
         mode: "design_only",
+        skill: undefined,
         subject: undefined,
         base_commit: undefined,
         documents: undefined,
@@ -1246,6 +1397,89 @@ describe("設計の完了を受け付けない場合", () => {
     ).toEqual({ count: 1 });
   });
 
+  it("予約済みの依頼の再送でも同じ規則で実装スキルを決め、skill が異なる依頼は別の内容として断る", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    f.setAddHook(() => {
+      throw new Error("作成途中断定");
+    });
+    const interrupted = await f.complete(designId, { skill: "dev-feat-impl" });
+    expect(interrupted.isError).toBe(true);
+    expect(counts(f, designId).completions).toEqual({ count: 1 });
+    f.setAddHook(undefined);
+    const differentSkill = await f.complete(designId, { skill: "dev-impl" });
+    expect(differentSkill.isError).toBe(true);
+    expect(differentSkill.text).toContain("別の内容");
+    expect(counts(f, designId).completions).toEqual({ count: 1 });
+    const resumed = await f.complete(designId, { skill: "dev-feat-impl" });
+    expect(resumed.isError).toBe(false);
+    expect(JSON.parse(resumed.text)).toMatchObject({ result: "started" });
+  });
+
+  it("旧い形式の照合値で保存された確定済みの行は、同じ依頼の再送として既存の実装先を返す", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    const created = JSON.parse((await f.complete(designId)).text) as { conversation_id: string };
+    const parsed = parseCompleteDesignInput({
+      mode: "implement",
+      approval_seq: 1,
+      skill: "dev-feat-impl",
+      subject: "予約の取消期限",
+      base_commit: f.baseCommit,
+      documents: ["docs/design/booking.md"],
+      requirements: "24 時間前まで",
+      instructions: "期限を過ぎた場合もテストする",
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    f.database.sqlite
+      .prepare(
+        "UPDATE design_completions SET request_hash = ? WHERE source_id = ? AND approval_seq = 1",
+      )
+      .run(legacyRequestHash(parsed.request), designId);
+    const resent = await f.complete(designId);
+    expect(resent.isError).toBe(false);
+    expect(JSON.parse(resent.text)).toMatchObject({
+      result: "existing",
+      conversation_id: created.conversation_id,
+    });
+  });
+
+  it("旧い形式の照合値で保存された予約は、同じ依頼の再送で予約を再開する", async () => {
+    const f = await setup();
+    const designId = await f.designConversation("設計を承認します。", undefined, null, null);
+    f.setAddHook(() => {
+      throw new Error("作成途中断定");
+    });
+    const interrupted = await f.complete(designId);
+    expect(interrupted.isError).toBe(true);
+    const parsed = parseCompleteDesignInput({
+      mode: "implement",
+      approval_seq: 1,
+      skill: "dev-feat-impl",
+      subject: "予約の取消期限",
+      base_commit: f.baseCommit,
+      documents: ["docs/design/booking.md"],
+      requirements: "24 時間前まで",
+      instructions: "期限を過ぎた場合もテストする",
+    });
+    if (!parsed.ok) throw new Error(parsed.message);
+    f.database.sqlite
+      .prepare(
+        "UPDATE design_completions SET request_hash = ? WHERE source_id = ? AND approval_seq = 1",
+      )
+      .run(legacyRequestHash(parsed.request), designId);
+    f.setAddHook(undefined);
+    const resumed = await f.complete(designId);
+    expect(resumed.isError).toBe(false);
+    expect(JSON.parse(resumed.text)).toMatchObject({ result: "started" });
+    expect(counts(f, designId)).toEqual({
+      completions: { count: 1 },
+      worktrees: { count: 1 },
+      conversations: { count: 2 },
+      stage: { stage: "design_completed" },
+    });
+  });
+
   it("実装先の会話を削除した後は、同じ承認で再送しても作り直さず削除済みと返す", async () => {
     const f = await setup();
     const designId = await f.designConversation();
@@ -1373,6 +1607,7 @@ describe("設計の完了を受け付けない場合", () => {
       .run(designId);
     const designOnly = await f.complete(designId, {
       mode: "design_only",
+      skill: undefined,
       subject: undefined,
       base_commit: undefined,
       documents: undefined,

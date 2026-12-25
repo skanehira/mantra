@@ -181,6 +181,7 @@ agent.rules.push(
         input: {
           mode: "implement",
           approval_seq: 1,
+          skill: "dev-feat-impl",
           subject: "予約の取消期限",
           base_commit: handoffBase,
           documents: ["docs/design/booking.md"],

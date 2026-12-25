@@ -2,12 +2,17 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildImplementationRequest,
   designSkillFromMessage,
+  designSkillFromSkillTool,
   implementationInstructions,
   implementationRequestTooLong,
   implementationRunsAtRoot,
   implementationSkillFor,
   implementationTitle,
+  legacyRequestHash,
   parseCompleteDesignInput,
+  requestHash,
+  requestMatches,
+  resolveImplementationSkill,
   skillCommandName,
 } from "./implementation-request";
 
@@ -15,6 +20,7 @@ const commit = "a".repeat(40);
 const base = {
   mode: "implement" as const,
   approval_seq: 2,
+  skill: "dev-feat-impl" as const,
   subject: "予約の取消期限",
   base_commit: commit,
   documents: ["docs/design/booking.md"],
@@ -50,6 +56,7 @@ describe("設計の完了の入力", () => {
       request: {
         mode: "implement",
         approvalSeq: 2,
+        skill: "dev-feat-impl",
         subject: "予約の取消期限",
         baseCommit: commit,
         documents: ["docs/design/booking.md"],
@@ -60,8 +67,30 @@ describe("設計の完了の入力", () => {
     });
   });
 
-  it("skill や skill_source は指定できない", () => {
-    expect(parseCompleteDesignInput({ ...base, skill: "api-build" }).ok).toBe(false);
+  it("skill は dev-feat-impl か dev-impl だけを受け付け、実装では必須にする", () => {
+    expect(parseCompleteDesignInput({ ...base, skill: "dev-impl" }).ok).toBe(true);
+    expect(parseCompleteDesignInput({ ...base, skill: "dev-feat-impl" }).ok).toBe(true);
+    expect(parseCompleteDesignInput({ ...base, skill: "api-build" })).toEqual({
+      ok: false,
+      message: "skill には dev-feat-impl か dev-impl を指定してください。",
+    });
+    expect(parseCompleteDesignInput({ ...base, skill: " " })).toEqual({
+      ok: false,
+      message: "skill には dev-feat-impl か dev-impl を指定してください。",
+    });
+    const missing = parseCompleteDesignInput({ ...base, skill: undefined });
+    expect(missing).toEqual({
+      ok: false,
+      message: "実装を始めるには skill に dev-feat-impl か dev-impl を指定してください。",
+    });
+    const designOnly = parseCompleteDesignInput({
+      mode: "design_only",
+      approval_seq: 4,
+      skill: "dev-feat-impl",
+    });
+    expect(designOnly.ok).toBe(false);
+    if (!designOnly.ok)
+      expect(designOnly.message).toContain("design_only は mode と approval_seq だけ");
     expect(parseCompleteDesignInput({ ...base, skill_source: { seq: 1 } }).ok).toBe(false);
   });
 
@@ -139,6 +168,7 @@ describe("設計の完了の入力", () => {
       parseCompleteDesignInput({
         mode: "implement",
         approval_seq: 2,
+        skill: "dev-feat-impl",
         subject: "在庫の引き当て",
         base_commit: commit,
         issues: [7],
@@ -148,6 +178,7 @@ describe("設計の完了の入力", () => {
       parseCompleteDesignInput({
         mode: "implement",
         approval_seq: 2,
+        skill: "dev-feat-impl",
         subject: "在庫の引き当て",
         base_commit: commit,
         requirements: "引き当ては予約と同時に行う",
@@ -174,15 +205,73 @@ describe("設計スキルと実装スキルの対応", () => {
     expect(designSkillFromMessage(text)).toBe(expected);
   });
 
+  it.each([
+    ["dev-feat-spec", "dev-feat-spec"],
+    ["dev-spec", "dev-spec"],
+    ["harness:dev-feat-spec", "dev-feat-spec"],
+    ["harness:dev-spec", "dev-spec"],
+    ["harness:dev-impl", null],
+    ["other:dev-spec", null],
+    ["dev-feat-spec extra", null],
+    ["", null],
+    [null, null],
+    [1, null],
+  ])("Skill ツールの %s を設計スキル %s と読む", (skill, expected) => {
+    expect(designSkillFromSkillTool(skill)).toBe(expected);
+  });
+
   it("dev-feat-spec は dev-feat-impl、dev-spec は dev-impl で実装する", () => {
     expect(implementationSkillFor("dev-feat-spec")).toBe("dev-feat-impl");
     expect(implementationSkillFor("dev-spec")).toBe("dev-impl");
+  });
+
+  it("設計スキルの起動記録が無ければ skill をそのまま使い、あれば記録に合うことを確かめる", () => {
+    expect(resolveImplementationSkill(null, "dev-impl")).toEqual({
+      ok: true,
+      skill: "dev-impl",
+    });
+    expect(resolveImplementationSkill("dev-feat-spec", "dev-feat-impl")).toEqual({
+      ok: true,
+      skill: "dev-feat-impl",
+    });
+    expect(resolveImplementationSkill("dev-feat-spec", "dev-impl")).toEqual({
+      ok: false,
+      message:
+        "設計に使ったスキル dev-feat-spec で決まる実装スキルは dev-feat-impl です。skill には dev-feat-impl を指定してください。",
+    });
   });
 
   it("dev-impl はプロジェクトのルートで動かし、dev-feat-impl は worktree で動かす", () => {
     expect(implementationRunsAtRoot("dev-impl")).toBe(true);
     expect(implementationRunsAtRoot("dev-feat-impl")).toBe(false);
     expect(implementationRunsAtRoot("api-build")).toBe(false);
+  });
+});
+
+describe("依頼の照合値", () => {
+  const parse = (patch: Record<string, unknown> = {}) => {
+    const result = parseCompleteDesignInput({ ...base, ...patch });
+    if (!result.ok) throw new Error(result.message);
+    return result.request;
+  };
+
+  it("skill を照合値に含め、skill が違えば別の依頼とみなす", () => {
+    const feat = parse();
+    const impl = parse({ skill: "dev-impl" });
+    expect(requestHash(feat)).not.toBe(requestHash(impl));
+    expect(requestMatches(requestHash(feat), feat, requestHash(feat))).toBe(true);
+    expect(requestMatches(requestHash(feat), impl, requestHash(impl))).toBe(false);
+  });
+
+  it("旧い形式の照合値は skill を除いた内容で同じ依頼とみなす", () => {
+    const request = parse();
+    const legacy = legacyRequestHash(request);
+    expect(legacy).not.toBe(requestHash(request));
+    expect(requestMatches(legacy, request, requestHash(request))).toBe(true);
+    const impl = parse({ skill: "dev-impl" });
+    expect(requestMatches(legacy, impl, requestHash(impl))).toBe(true);
+    const other = parse({ subject: "別の設計" });
+    expect(requestMatches(legacy, other, requestHash(other))).toBe(false);
   });
 });
 
@@ -245,14 +334,18 @@ describe("初回の指示", () => {
       "確定版の承認を待って",
       "設計だけの依頼",
       "dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl",
-      "skill と skill_source は指定しません",
+      "設計スキルを起動した記録がある会話では記録に合うもの",
+      "skill: mode=implement のとき必須の実装スキルです。dev-feat-impl か dev-impl だけを指定します",
+      "skill は dev-feat-impl か dev-impl だけを受け付けます",
+      "skill_source は指定しません",
       "history_read",
       "8,000 文字",
       "result が design_only",
       "result が started か existing",
     ])
       expect(text).toContain(phrase);
-    expect(text).not.toContain("skill_source に {setting");
+    expect(text).not.toContain("skill と " + "skill_source は指定しません");
+    expect(text).not.toContain("設計の会話で dev-spec か dev-feat-spec を起動していないと");
     expect(implementationInstructions({ kind: "thread" })).toBe("");
   });
 

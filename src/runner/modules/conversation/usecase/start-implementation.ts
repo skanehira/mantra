@@ -5,14 +5,14 @@ import {
   buildImplementationRequest,
   implementationRequestTooLong,
   implementationRunsAtRoot,
-  implementationSkillFor,
   implementationTitle,
   parseCompleteDesignInput,
   requestHash,
+  requestMatches,
+  resolveImplementationSkill,
   type CompleteDesignRequest,
   type DesignSkill,
   type ImplementRequest,
-  type ResolvedImplementRequest,
 } from "../domain/implementation-request";
 import type { Conversation } from "../domain/conversation-store";
 import type { ConversationRuntime } from "./runtime";
@@ -146,8 +146,6 @@ const existingDifferent =
   "この承認には別の内容で実装の依頼が記録されています。内容を変えずに再送するか、承認し直してください。";
 const deletedTarget =
   "実装先の会話は削除されています。同じ承認で作り直すことはできません。必要なら設計を確認して新しい承認を受けてください。";
-const missingDesignSkill =
-  "設計に使ったスキルを確認できませんでした。設計の会話で dev-spec か dev-feat-spec を起動してから、もう一度お知らせください。";
 
 function fail(message: string): CompleteDesignOutcome {
   return { ok: false, message };
@@ -232,7 +230,7 @@ async function completeSerialized(
   const startSeq = source.lastSeq;
   const existing = store.get(source.id, request.approvalSeq);
   if (existing) {
-    if (existing.requestHash !== hash) return fail(existingDifferent);
+    if (!requestMatches(existing.requestHash, request, hash)) return fail(existingDifferent);
     return handleExisting(deps, source, project, existing, request, hash, startSeq);
   }
 
@@ -241,21 +239,23 @@ async function completeSerialized(
   if (store.queuedCount(source.id) > 0) return fail(undeliveredMessage);
   if (request.mode === "design_only") return completeDesignOnly(deps, source, request, hash);
   const resolved = resolveImplement(store, source.id, request);
-  if (!resolved) return fail(missingDesignSkill);
-  const invalid = await validateImplement(deps, source, project, resolved);
+  if (!resolved.ok) return fail(resolved.message);
+  const invalid = await validateImplement(deps, source, project, resolved.request);
   if (invalid) return fail(invalid);
-  if (implementationRunsAtRoot(resolved.skill))
-    return startRootImplementation(deps, source, project, resolved, hash, startSeq);
-  return startImplementation(deps, source, project, resolved, hash, startSeq);
+  if (implementationRunsAtRoot(resolved.request.skill))
+    return startRootImplementation(deps, source, project, resolved.request, hash, startSeq);
+  return startImplementation(deps, source, project, resolved.request, hash, startSeq);
 }
 
 function resolveImplement(
   store: ImplementationStore,
   sourceId: string,
   request: ImplementRequest,
-): ResolvedImplementRequest | null {
+): { ok: true; request: ImplementRequest } | { ok: false; message: string } {
   const designSkill = store.designSkill(sourceId);
-  return designSkill ? { ...request, skill: implementationSkillFor(designSkill) } : null;
+  const resolved = resolveImplementationSkill(designSkill, request.skill);
+  if (!resolved.ok) return resolved;
+  return { ok: true, request: { ...request, skill: resolved.skill } };
 }
 
 async function handleExisting(
@@ -273,6 +273,9 @@ async function handleExisting(
     return completeDesignOnly(deps, source, request, hash);
   }
   if (request.mode !== "implement") return fail(existingDifferent);
+  if (!requestMatches(existing.requestHash, request, hash)) return fail(existingDifferent);
+  const resolved = resolveImplement(deps.store, source.id, request);
+  if (!resolved.ok) return fail(resolved.message);
   if (existing.completedAt !== null) {
     const target = existing.targetId ? deps.runtime.store.get(existing.targetId) : null;
     if (!target || target.projectId !== source.projectId) return fail(deletedTarget);
@@ -282,20 +285,18 @@ async function handleExisting(
   const approval = deps.store.approval(source.id, request.approvalSeq);
   if (!approval || approval.text.trim() === "") return fail(missingApproval);
   if (deps.store.queuedCount(source.id) > 0) return fail(undeliveredMessage);
-  const resolved = resolveImplement(deps.store, source.id, request);
-  if (!resolved) return fail(missingDesignSkill);
-  const invalid = await validateImplement(deps, source, project, resolved);
+  const invalid = await validateImplement(deps, source, project, resolved.request);
   if (invalid) return fail(invalid);
-  if (implementationRunsAtRoot(resolved.skill))
-    return startRootImplementation(deps, source, project, resolved, hash, startSeq);
-  return resumeImplementation(deps, source, project, existing, resolved, hash, startSeq);
+  if (implementationRunsAtRoot(resolved.request.skill))
+    return startRootImplementation(deps, source, project, resolved.request, hash, startSeq);
+  return resumeImplementation(deps, source, project, existing, resolved.request, hash, startSeq);
 }
 
 async function validateImplement(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
 ): Promise<string | null> {
   const { git, store } = deps;
   const base = await git.resolveCommit(project.path, request.baseCommit);
@@ -376,7 +377,8 @@ function completeDesignOnly(
         );
       const existing = store.get(current.id, approvalSeq);
       if (existing) {
-        if (existing.requestHash !== hash) throw new FinalizeRefused(existingDifferent);
+        if (!requestMatches(existing.requestHash, request, hash))
+          throw new FinalizeRefused(existingDifferent);
         if (existing.mode !== "design_only") throw new FinalizeRefused(existingDifferent);
         return false;
       }
@@ -444,7 +446,7 @@ async function startImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
@@ -493,7 +495,7 @@ async function resumeImplementation(
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
   existing: DesignCompletionRow,
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
@@ -529,7 +531,7 @@ async function startRootImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
   hash: string,
   startSeq: number,
 ): Promise<CompleteDesignOutcome> {
@@ -643,7 +645,7 @@ async function startInheritedImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
   hash: string,
   startSeq: number,
   worktree: { id: string; path: string; branch: string; removedAt: number | null },
@@ -769,7 +771,7 @@ async function launchImplementation(
   deps: ImplementationDependencies,
   source: Conversation,
   project: { id: string; path: string; defaultBranch: string; removed: boolean },
-  request: ResolvedImplementRequest,
+  request: ImplementRequest,
   hash: string,
   prepared: PreparedWorktree,
   startSeq: number,
@@ -840,7 +842,7 @@ async function launchImplementation(
             if (
               !reservation ||
               reservation.completedAt !== null ||
-              reservation.requestHash !== hash ||
+              !requestMatches(reservation.requestHash, request, hash) ||
               reservation.worktreeId !== prepared.worktreeId
             )
               throw new FinalizeRefused("実装の予約が変わりました。もう一度お知らせください。");
