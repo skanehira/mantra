@@ -492,13 +492,13 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/conversations/:id/files` | ファイルツリー | `features/files.md` |
 | GET | `/api/conversations/:id/files/content` | ファイルの中身。回答のパスから開く、作業ディレクトリの外のファイルも読む | `features/files.md` |
 | POST | `/api/conversations/:id/files/open` | ファイルツリーの行のファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
-| GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像のファイル (Markdown の相対パスの画像) | `features/files.md` |
-| GET | `/api/local-images` | ローカルの画像のファイル (Markdown の絶対パスの画像。置き場所を問わず、画像のファイルだけを返す) | `features/files.md` |
+| GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像と動画のファイル (Markdown の相対パスの画像) | `features/files.md` |
+| GET | `/api/local-images` | ローカルの画像と動画のファイル (Markdown の絶対パスの画像。置き場所を問わず、画像と動画のファイルだけを返す) | `features/files.md` |
 | GET | `/api/conversations/:id/search` | ファイルの中身と名前の検索 | `features/files.md` |
 | GET | `/api/conversations/:id/changes` | AI が変えた箇所 | `features/files.md` |
 | GET | `/api/projects/:id/files` | プロジェクトのディレクトリのファイルツリー | `features/files.md` |
 | GET | `/api/projects/:id/files/content` | プロジェクトのディレクトリのファイルの中身 | `features/files.md` |
-| GET | `/api/projects/:id/files/image` | プロジェクトのディレクトリの中の画像のファイル (Markdown の相対パスの画像) | `features/files.md` |
+| GET | `/api/projects/:id/files/image` | プロジェクトのディレクトリの中の画像と動画のファイル (Markdown の相対パスの画像) | `features/files.md` |
 | GET | `/api/projects/:id/search` | プロジェクトのディレクトリのファイルの中身と名前の検索 | `features/files.md` |
 | POST | `/api/projects/:id/files/open` | プロジェクトのディレクトリのファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
 | GET | `/api/conversations/:id/closing-summary` | 閉じる前に確かめる残り | `features/conversation-lifecycle.md` |

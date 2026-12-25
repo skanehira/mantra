@@ -222,6 +222,70 @@ it("画像 1 枚で開くとヒントは Esc 閉じるだけで、読み込め�
   });
 });
 
+it("動画の URL はモーダルで操作付きの video を自動で繰り返し再生し、読み込めないときも説明文を出す", async () => {
+  const videoUrl = "/api/local-images?path=%2Ftmp%2Fmodal-spin.webm";
+  const { press, shown } = await mount([videoUrl, "/images/b.png"], 0, [], "image", [
+    "回る印",
+    "次の画面",
+  ]);
+  const dialog = screen.getByRole("dialog");
+  const video = dialog.querySelector("video")!;
+  const opened = {
+    name: shown().name,
+    video: {
+      src: video.getAttribute("src"),
+      controls: video.controls,
+      autoplay: video.autoplay,
+      loop: video.loop,
+      muted: video.muted,
+      playsInline: video.playsInline,
+      preload: video.getAttribute("preload"),
+      hidden: video.classList.contains("invisible"),
+    },
+    img: dialog.querySelector("img"),
+    loading: within(dialog).queryByText("読み込み中")?.textContent ?? null,
+    description: within(dialog).getByText("回る印", { exact: true }).textContent,
+  };
+  fireEvent.loadedMetadata(video);
+  const loaded = {
+    hidden: video.classList.contains("invisible"),
+    loading: within(dialog).queryByText("読み込み中")?.textContent ?? null,
+  };
+  fireEvent.error(video);
+  const missing = {
+    text: within(dialog).getByText("画像が見つかりません", { exact: true }).textContent,
+    description: within(dialog).getByText("回る印", { exact: true }).textContent,
+  };
+  press("l", { ctrlKey: true });
+  const next = {
+    video: dialog.querySelector("video"),
+    src: dialog.querySelector("img")?.getAttribute("src"),
+    description: within(dialog).getByText("次の画面", { exact: true }).textContent,
+  };
+
+  expect({ opened, loaded, missing, next }).toEqual({
+    opened: {
+      name: "画像 1 / 2",
+      video: {
+        src: videoUrl,
+        controls: true,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        preload: "metadata",
+        hidden: true,
+      },
+      img: null,
+      loading: "読み込み中",
+      description: "回る印",
+    },
+    loaded: { hidden: false, loading: null },
+    missing: { text: "画像が見つかりません", description: "回る印" },
+    next: { video: null, src: "/images/b.png", description: "次の画面" },
+  });
+});
+
 it("画面の URL が変わると閉じる", async () => {
   const { controller, shown } = await mount(urls, 1);
   const before = shown().name;

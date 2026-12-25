@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { fireEvent } from "@testing-library/react";
 import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { imageResized } from "../../buffer/image-item";
+import { imageResized, isExternalVideoUrl, isLocalVideoUrl } from "../../buffer/image-item";
 import { markdownPreview, webLinkSource } from "./markdown-decorations";
 import {
   findImages,
   imageDescription,
   imagesAtCursor,
   imagesAtElement,
+  loadedSize,
   type ImageBase,
 } from "./markdown-images";
 
@@ -143,6 +144,40 @@ describe("Markdown の画像の場所の解き方", () => {
   });
 });
 
+describe("動画の URL の判定", () => {
+  it.each([
+    "/api/local-images?path=%2Ftmp%2Fspin.webm",
+    "/api/local-images?path=%2Ftmp%2FSPIN.MP4",
+    "/api/conversations/c1/files/image?path=docs%2Fspin.webm",
+    "/api/projects/p1/files/image?path=docs%2Fclip.mp4",
+  ])("%s は再生できる動画と判定する", (url) => {
+    expect(isLocalVideoUrl(url)).toBe(true);
+    expect(isExternalVideoUrl(url)).toBe(false);
+  });
+
+  it.each(["https://example.com/spin.webm", "http://example.com/path/clip.MP4?x=1"])(
+    "%s は外部の動画と判定する",
+    (url) => {
+      expect(isLocalVideoUrl(url)).toBe(false);
+      expect(isExternalVideoUrl(url)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/api/local-images?path=%2Ftmp%2Fa.png",
+    "/api/conversations/c1/files/image?path=docs%2Fspin.webm.png",
+    "/api/conversations/c1/images/abc",
+    "/api/local-images",
+    "https://example.com/a.png",
+    "https://example.com/spin.webm/",
+    "/images/spin.webm",
+    "data:video/webm;base64,AAAA",
+  ])("%s はどちらの動画とも判定しない", (url) => {
+    expect(isLocalVideoUrl(url)).toBe(false);
+    expect(isExternalVideoUrl(url)).toBe(false);
+  });
+});
+
 describe("画像の説明文", () => {
   it("代わりの文の前後の空白を除き、連続する空白を 1 つの半角空白にまとめる", () => {
     expect(imageDescription("  変更後 \t の\n画面  ")).toBe("変更後 の 画面");
@@ -206,6 +241,138 @@ describe("プレビューの Markdown の画像", () => {
     expect(resized.mock.calls).toEqual([[view]]);
     expect(widthsWhenResized).toEqual([cellWidth()]);
     expect(widthsWhenResized[0]).not.toBe(before);
+  });
+
+  it("動画の URL は行の下の枠で video を自動で繰り返し再生し、画像は img で出す", () => {
+    const view = open("![動画](/tmp/row-spin.webm) ![画像](/tmp/row-a.png)");
+    const row = view.contentDOM.querySelector(".cm-md-images")!;
+    const video = row.querySelector("video")!;
+    const image = row.querySelector("img")!;
+
+    expect({
+      video: {
+        src: video.getAttribute("src"),
+        autoplay: video.autoplay,
+        loop: video.loop,
+        muted: video.muted,
+        playsInline: video.playsInline,
+        controls: video.controls,
+        loading: video.closest(".cm-image-frame")?.classList.contains("cm-image-loading"),
+      },
+      image: { src: image.getAttribute("src"), alt: image.alt },
+    }).toEqual({
+      video: {
+        src: local("/tmp/row-spin.webm"),
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        controls: false,
+        loading: true,
+      },
+      image: { src: local("/tmp/row-a.png"), alt: "画像" },
+    });
+  });
+
+  it("動画を読み込めたら大きさを記録して測り直し、読み込めなければ枠に「画像が見つかりません」を出す", () => {
+    const resized = vi.fn();
+    const view = open("![動画](/tmp/loaded-spin.webm) ![壊れた動画](/tmp/gone-spin.webm)", [
+      imageResized.of(resized),
+    ]);
+    const videos = [...view.contentDOM.querySelectorAll<HTMLVideoElement>(".cm-md-images video")];
+    Object.defineProperty(videos[0], "videoWidth", { value: 640 });
+    Object.defineProperty(videos[0], "videoHeight", { value: 360 });
+    fireEvent.loadedMetadata(videos[0]);
+    const loaded = {
+      size: loadedSize(local("/tmp/loaded-spin.webm")),
+      loading: videos[0].closest(".cm-image-frame")?.classList.contains("cm-image-loading"),
+      resized: resized.mock.calls.length,
+    };
+    const failedFrame = videos[1].closest(".cm-image-frame");
+    fireEvent.error(videos[1]);
+
+    expect({
+      loaded,
+      failed: failedFrame?.textContent,
+    }).toEqual({
+      loaded: { size: { width: 640, height: 360 }, loading: false, resized: 1 },
+      failed: "画像が見つかりません",
+    });
+  });
+
+  it("表のセルの動画は video で出し、loadedmetadata で videoWidth と videoHeight から列を測り直す", () => {
+    const cellWidth = () =>
+      /--cell-width: *([\d.]+)em/.exec(
+        view.contentDOM.querySelector(".cm-file-table-cell")?.getAttribute("style") ?? "",
+      )?.[1];
+    const widthsWhenResized: (string | undefined)[] = [];
+    const resized = vi.fn(() => widthsWhenResized.push(cellWidth()));
+    const view = open("前置き\n\n| 表 |\n| --- |\n| ![セル動画](/tmp/cell-spin.webm) |", [
+      imageResized.of(resized),
+    ]);
+    const before = cellWidth();
+    const video = view.contentDOM.querySelector<HTMLVideoElement>(".cm-md-cell-image video")!;
+    const attributes = {
+      autoplay: video.autoplay,
+      loop: video.loop,
+      muted: video.muted,
+      playsInline: video.playsInline,
+      controls: video.controls,
+    };
+    Object.defineProperty(video, "videoWidth", { value: 1024 });
+    Object.defineProperty(video, "videoHeight", { value: 512 });
+    fireEvent.loadedMetadata(video);
+
+    expect({
+      attributes,
+      img: view.contentDOM.querySelector(".cm-md-cell-image img"),
+      calls: resized.mock.calls.length,
+      changed: widthsWhenResized[0] !== before,
+    }).toEqual({
+      attributes: { autoplay: true, loop: true, muted: true, playsInline: true, controls: false },
+      img: null,
+      calls: 1,
+      changed: true,
+    });
+  });
+
+  it("表のセルの動画を読み込めなければ、セルに「[画像: セル]」の文字を残す", () => {
+    const view = open("| 表 |\n| --- |\n| ![セル](/tmp/gone-cell-spin.webm) |");
+    const cell = view.contentDOM.querySelector(".cm-md-cell-image")!;
+    const video = cell.querySelector("video")!;
+    fireEvent.error(video);
+
+    expect({ text: cell.textContent, video: cell.querySelector("video") }).toEqual({
+      text: "[画像: セル]",
+      video: null,
+    });
+  });
+
+  it("外部の動画の URL は読み込まず、行の枠と表のセルに再生できないことを出し、モーダルに並べない", () => {
+    const view = open(
+      "![外の動画](https://example.com/spin.webm) ![画像](/tmp/row-b.png)\n\n" +
+        "| 表 |\n| --- |\n| ![外のセル動画](https://example.com/cell.mp4) |",
+    );
+    const row = view.contentDOM.querySelector(".cm-md-images")!;
+    const cell = view.contentDOM.querySelector(".cm-md-cell-image")!;
+
+    expect({
+      frames: [...row.querySelectorAll(".cm-image-frame")].map((frame) => frame.textContent),
+      videos: [...view.contentDOM.querySelectorAll("video")].map((video) =>
+        video.getAttribute("src"),
+      ),
+      images: sources(view),
+      cell: cell.textContent,
+      cellVideo: cell.querySelector("video"),
+      modal: imagesAtCursor(view),
+    }).toEqual({
+      frames: ["外部の動画は再生できません", ""],
+      videos: [],
+      images: [local("/tmp/row-b.png")],
+      cell: "[画像: 外のセル動画]",
+      cellVideo: null,
+      modal: { urls: [local("/tmp/row-b.png")], index: 0, descriptions: ["画像"] },
+    });
   });
 
   it("読み込めなかった画像は、開いたままの画面で描き直しても読み込み直さず、開き直すと読み込む", () => {

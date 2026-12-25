@@ -5,6 +5,7 @@ import {
   useSyncExternalStore,
   type TouchEvent as ReactTouchEvent,
 } from "react";
+import { EXTERNAL_VIDEO_MESSAGE, isExternalVideoUrl, isLocalVideoUrl } from "../buffer/image-item";
 import { loadedSize, recordSize } from "../lib/files/markdown-images";
 import {
   diagramScaleLimit,
@@ -45,7 +46,8 @@ function StripFrame({
   onFailed: (url: string) => void;
 }) {
   const [size, setSize] = useState(() => loadedSize(image.url) ?? null);
-  const [failed, setFailed] = useState(false);
+  const external = isExternalVideoUrl(image.url);
+  const [failed, setFailed] = useState(external);
   const width = failed
     ? undefined
     : size && size.height > 0
@@ -61,8 +63,25 @@ function StripFrame({
     >
       {failed ? (
         <span className="grid h-full place-items-center px-3 text-[13px] text-muted">
-          画像が見つかりません
+          {external ? EXTERNAL_VIDEO_MESSAGE : "画像が見つかりません"}
         </span>
+      ) : isLocalVideoUrl(image.url) ? (
+        <video
+          src={image.url}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="h-full w-full object-contain"
+          onLoadedMetadata={(event) => {
+            recordSize(image.url, event.currentTarget);
+            setSize(loadedSize(image.url) ?? null);
+          }}
+          onError={() => {
+            setFailed(true);
+            onFailed(image.url);
+          }}
+        />
       ) : (
         <img
           src={image.url}
@@ -176,7 +195,10 @@ export function ImageViewer({
   const facing = useSyncExternalStore(orientation.subscribe, orientation.snapshot);
   const [seenFacing, setSeenFacing] = useState(facing);
   const area = useRef<HTMLDivElement>(null);
-  const picture = useRef<HTMLImageElement>(null);
+  const picture = useRef<HTMLImageElement | HTMLVideoElement>(null);
+  const attachPicture = useCallback((node: HTMLImageElement | HTMLVideoElement | null) => {
+    picture.current = node;
+  }, []);
   const touching = useRef<Touching | null>(null);
   const lastTap = useRef<TouchPoint | null>(null);
   const attachArea = useCallback((node: HTMLDivElement | null) => {
@@ -204,11 +226,12 @@ export function ImageViewer({
       width: picture.current?.offsetWidth ?? 0,
       height: picture.current?.offsetHeight ?? 0,
     };
+    const natural = picture.current instanceof HTMLImageElement ? picture.current : null;
     const limit = diagram
       ? diagramScaleLimit(
           {
-            width: picture.current?.naturalWidth ?? 0,
-            height: picture.current?.naturalHeight ?? 0,
+            width: natural?.naturalWidth ?? 0,
+            height: natural?.naturalHeight ?? 0,
           },
           fitted,
         )
@@ -289,18 +312,16 @@ export function ImageViewer({
       >
         {failed.has(image.url) ? (
           <p className="text-[15px]">{diagram ? "図を出せませんでした" : "画像が見つかりません"}</p>
-        ) : (
+        ) : diagram ? (
           <img
             key={view.index}
-            ref={picture}
+            ref={attachPicture}
             src={image.url}
             alt={name}
             draggable={false}
             {...referrer(image.url)}
             className={
-              diagram && size
-                ? "h-auto max-w-none rounded bg-ground"
-                : "max-h-full max-w-full object-contain"
+              size ? "h-auto max-w-none rounded bg-ground" : "max-h-full max-w-full object-contain"
             }
             style={{
               ...fit,
@@ -308,9 +329,37 @@ export function ImageViewer({
             }}
             onLoad={(event) => {
               const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
-              if (diagram && width > 0 && height > 0)
-                setNatural({ url: image.url, size: { width, height } });
+              if (width > 0 && height > 0) setNatural({ url: image.url, size: { width, height } });
             }}
+            onError={() => setFailed((current) => new Set(current).add(image.url))}
+          />
+        ) : isLocalVideoUrl(image.url) ? (
+          <video
+            key={view.index}
+            ref={attachPicture}
+            src={image.url}
+            aria-label={name}
+            controls
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            draggable={false}
+            className="max-h-full max-w-full object-contain"
+            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+            onError={() => setFailed((current) => new Set(current).add(image.url))}
+          />
+        ) : (
+          <img
+            key={view.index}
+            ref={attachPicture}
+            src={image.url}
+            alt={name}
+            draggable={false}
+            {...referrer(image.url)}
+            className="max-h-full max-w-full object-contain"
+            style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
             onError={() => setFailed((current) => new Set(current).add(image.url))}
           />
         )}

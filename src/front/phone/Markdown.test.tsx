@@ -150,6 +150,100 @@ it("代わりの文の前後の空白を除き、連続する空白を 1 つの�
   });
 });
 
+it("Markdown の動画の画像は並びで video を自動で繰り返し再生し、画像は img で出し、読み込めない動画は「画像が見つかりません」を出す", () => {
+  const open = vi.fn();
+  const videoUrl = `/api/local-images?path=${encodeURIComponent("/tmp/spin.webm")}`;
+  const { container } = render(
+    <Markdown
+      text={"![動画](/tmp/spin.webm) ![画像](https://a.test/a.png)"}
+      imageConversation={null}
+      onOpenImages={open}
+    />,
+  );
+  const strip = container.querySelector('[aria-label="画像の並び"]')!;
+  const video = strip.querySelector("video")!;
+  const shown = {
+    video: {
+      src: video.getAttribute("src"),
+      autoplay: video.autoplay,
+      loop: video.loop,
+      muted: video.muted,
+      playsInline: video.playsInline,
+      controls: video.controls,
+      loading: video.getAttribute("loading"),
+    },
+    image: {
+      src: strip.querySelector("img")?.getAttribute("src"),
+      loading: strip.querySelector("img")?.getAttribute("loading"),
+    },
+    width: video.closest("button")!.style.width,
+  };
+  Object.defineProperty(video, "videoWidth", { value: 320 });
+  Object.defineProperty(video, "videoHeight", { value: 160 });
+  fireEvent.loadedMetadata(video);
+  const width = video.closest("button")!.style.width;
+  fireEvent.click(screen.getByRole("button", { name: "動画" }));
+  const opened = open.mock.calls;
+  fireEvent.error(video);
+
+  expect({
+    shown,
+    width,
+    opened,
+    missing: screen.getByRole("button", { name: "動画" }).textContent,
+  }).toEqual({
+    shown: {
+      video: {
+        src: videoUrl,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        controls: false,
+        loading: null,
+      },
+      image: { src: "https://a.test/a.png", loading: "lazy" },
+      width: "6rem",
+    },
+    width: "20rem",
+    opened: [
+      [
+        [
+          { url: videoUrl, alt: "動画", description: "動画" },
+          { url: "https://a.test/a.png", alt: "画像", description: "画像" },
+        ],
+        0,
+      ],
+    ],
+    missing: "画像が見つかりません",
+  });
+});
+
+it("外部の動画の URL は並びで再生せず「外部の動画は再生できません」を出し、押してもビューアを開かない", () => {
+  const open = vi.fn();
+  const { container } = render(
+    <Markdown
+      text={"![外の動画](https://a.test/spin.webm) ![画像](https://a.test/a.png)"}
+      imageConversation={null}
+      onOpenImages={open}
+    />,
+  );
+  const strip = container.querySelector('[aria-label="画像の並び"]')!;
+  fireEvent.click(screen.getByRole("button", { name: "外の動画" }));
+
+  expect({
+    frame: screen.getByRole("button", { name: "外の動画" }).textContent,
+    videos: [...strip.querySelectorAll("video")].map((video) => video.getAttribute("src")),
+    images: [...strip.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+    opened: open.mock.calls,
+  }).toEqual({
+    frame: "外部の動画は再生できません",
+    videos: [],
+    images: ["https://a.test/a.png"],
+    opened: [],
+  });
+});
+
 it("表のセルに画像の記法があれば、セルに画像の文字を残し、画像は表のすぐ下の 1 つの並びに、上の行から行の中では左のセルから順に並べる", () => {
   const { container } = render(
     <Markdown

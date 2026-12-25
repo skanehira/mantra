@@ -39,6 +39,7 @@ import { shownColumnWidth } from "./column-width";
 import { FieldRow } from "./FieldRow";
 import { ItemModel, type ItemSource } from "./item-model";
 import { DiagramRenderer, MarkdownBlock, type MarkdownImages } from "./MarkdownBlock";
+import { isExternalVideoUrl } from "../buffer/image-item";
 import { findImages, imageDescription, type ImageBase } from "../lib/files/markdown-images";
 import { diagramsInSource } from "../lib/files/markdown-mermaid";
 import { highlighted, partMarker } from "./highlighted";
@@ -858,7 +859,9 @@ export function ItemWindow({
         const source = cursorMarkdown(model);
         if (source === null) return null;
         const images = findImages(source, baseRef.current).flatMap((image) =>
-          image.url !== null && !failedImages.current.has(image.url)
+          image.url !== null &&
+          !failedImages.current.has(image.url) &&
+          !isExternalVideoUrl(image.url)
             ? [{ url: image.url, alt: image.alt }]
             : [],
         );

@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { BufferController, ImageModal as ImageModalState } from "./controller";
 import { resolveHints, type Hint } from "./hints";
+import { isLocalVideoUrl } from "./image-item";
 import { displayKeys } from "./keymap/notation";
 
 type Size = { width: number; height: number };
@@ -230,17 +231,35 @@ function ImageBody({
 function ModalImage({ url, alt }: { url: string; alt: string }) {
   const [state, setState] = useState<"loading" | "loaded" | "missing">("loading");
   if (state === "missing") return <p className="text-[13px] text-ground">画像が見つかりません</p>;
+  const className = `min-h-0 max-h-full max-w-full shrink rounded border border-line object-contain ${state === "loading" ? "invisible absolute" : ""}`;
+  const referrerPolicy = /^https?:\/\//i.test(url) ? ("no-referrer" as const) : undefined;
   return (
     <>
       {state === "loading" ? <p className="text-[13px] text-ground">読み込み中</p> : null}
-      <img
-        src={url}
-        alt={alt}
-        referrerPolicy={/^https?:\/\//i.test(url) ? "no-referrer" : undefined}
-        onLoad={() => setState("loaded")}
-        onError={() => setState("missing")}
-        className={`min-h-0 max-h-full max-w-full shrink rounded border border-line object-contain ${state === "loading" ? "invisible absolute" : ""}`}
-      />
+      {isLocalVideoUrl(url) ? (
+        <video
+          src={url}
+          aria-label={alt}
+          controls
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="metadata"
+          onLoadedMetadata={() => setState("loaded")}
+          onError={() => setState("missing")}
+          className={className}
+        />
+      ) : (
+        <img
+          src={url}
+          alt={alt}
+          referrerPolicy={referrerPolicy}
+          onLoad={() => setState("loaded")}
+          onError={() => setState("missing")}
+          className={className}
+        />
+      )}
     </>
   );
 }

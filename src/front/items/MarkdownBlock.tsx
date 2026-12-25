@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import useSWR from "swr";
@@ -26,6 +27,12 @@ import {
   recordSize,
   type ImageBase,
 } from "../lib/files/markdown-images";
+import {
+  EXTERNAL_VIDEO_MESSAGE,
+  isExternalVideoUrl,
+  isLocalVideoUrl,
+  type FramedMedia,
+} from "../buffer/image-item";
 import {
   bulletLabel,
   bulletShape,
@@ -236,7 +243,7 @@ export const DiagramRenderer = createContext<MermaidRender>(renderWithMermaid);
 function openFrom(context: ImagesContext, from: number): void {
   const list = findImages(context.source, context.base).filter(
     (image): image is typeof image & { url: string } =>
-      image.url !== null && !context.failed(image.url),
+      image.url !== null && !context.failed(image.url) && !isExternalVideoUrl(image.url),
   );
   const index = list.findIndex((image) => image.from === from);
   if (index >= 0)
@@ -262,33 +269,46 @@ function BlockImage({
   const context = useContext(ImagesOfBlock);
   const offset = useContext(BlockOffset);
   const { onSettled, failed, markFailed } = context;
+  const external = isExternalVideoUrl(url);
   const [state, setState] = useState<"loading" | "loaded" | "missing">(() =>
-    failed(url) ? "missing" : "loading",
+    failed(url) || external ? "missing" : "loading",
   );
   useLayoutEffect(() => {
     if (state !== "loading") onSettled();
   }, [state, onSettled]);
-  const settle = (image: HTMLImageElement | null) => {
-    if (image) recordSize(url, image);
+  const settle = (media: FramedMedia | null) => {
+    if (media) recordSize(url, media);
     else markFailed(url);
-    setState(image ? "loaded" : "missing");
+    setState(media ? "loaded" : "missing");
   };
-  const image = (
+  const mediaClass = framed
+    ? `block max-h-[16rem] max-w-[calc(100cqw-18px)] object-contain ${state === "loading" ? "absolute" : ""}`
+    : `${state === "loaded" ? "inline-block" : "hidden"} max-h-[16rem] max-w-full rounded-md border border-line align-top object-contain`;
+  const onDoubleClick = (event: ReactMouseEvent) => {
+    event.stopPropagation();
+    openFrom(context, offset + from);
+  };
+  const image = isLocalVideoUrl(url) ? (
+    <video
+      src={url}
+      autoPlay
+      loop
+      muted
+      playsInline
+      onLoadedMetadata={(event) => settle(event.currentTarget)}
+      onError={() => settle(null)}
+      onDoubleClick={onDoubleClick}
+      className={mediaClass}
+    />
+  ) : (
     <img
       src={url}
       alt={alt}
       referrerPolicy={WEB.test(url) ? "no-referrer" : undefined}
       onLoad={(event) => settle(event.currentTarget)}
       onError={() => settle(null)}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        openFrom(context, offset + from);
-      }}
-      className={
-        framed
-          ? `block max-h-[16rem] max-w-[calc(100cqw-18px)] object-contain ${state === "loading" ? "absolute" : ""}`
-          : `${state === "loaded" ? "inline-block" : "hidden"} max-h-[16rem] max-w-full rounded-md border border-line align-top object-contain`
-      }
+      onDoubleClick={onDoubleClick}
+      className={mediaClass}
     />
   );
   if (!framed)
@@ -304,7 +324,7 @@ function BlockImage({
     >
       {state === "missing" ? (
         <span className="box-border inline-flex h-16 min-w-24 items-center px-3 text-[13px] leading-normal text-muted">
-          画像が見つかりません
+          {external ? EXTERNAL_VIDEO_MESSAGE : "画像が見つかりません"}
         </span>
       ) : (
         image

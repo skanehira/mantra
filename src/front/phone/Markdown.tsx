@@ -48,6 +48,7 @@ import { documentSelection } from "./stock";
 import { aligns, rowCells, type Align } from "../lib/files/markdown-table";
 import { highlightParts } from "../lib/conversation/search-picker";
 import { strongestSymbol } from "../lib/stock/marks";
+import { isExternalVideoUrl } from "../buffer/image-item";
 import { ImageStrip } from "./images";
 import { quoteLineAttribute } from "./quote";
 import type { ViewerImage, ViewerKind } from "./routes";
@@ -936,7 +937,7 @@ export function MarkdownContent({
   );
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const open = (image: LineImage) => {
-    const shown = images.filter(({ url }) => !failed.has(url));
+    const shown = images.filter(({ url }) => !failed.has(url) && !isExternalVideoUrl(url));
     const index = shown.indexOf(image);
     if (index >= 0)
       onOpenImages(

@@ -234,6 +234,131 @@ describe("部品のウィンドウの Markdown のかたまり", () => {
     );
   });
 
+  it("（US-077）動画の URL は段落の下と表のセルで video を自動で繰り返し再生し、画像は img で出す", () => {
+    const settled = vi.fn();
+    const opened = vi.fn();
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "変更前 ![動画](/tmp/block-spin.webm) 変更後 ![画像](https://example.com/after.png)\n\n" +
+          "| 画面 |\n| --- |\n| ![表動画](/tmp/cell-spin.mp4) |"
+        }
+        images={{ base: null, onSettled: settled, onOpen: opened, ...failureRecord() }}
+      />,
+    );
+    const paragraph = [...container.querySelectorAll("p")].find((p) =>
+      p.textContent?.startsWith("変更前"),
+    )!;
+    const row = paragraph.nextElementSibling!;
+    const video = row.querySelector("video")!;
+    const image = row.querySelector("img")!;
+    const cellVideo = container.querySelector<HTMLVideoElement>("td video")!;
+    const shown = {
+      rowVideo: {
+        src: video.getAttribute("src"),
+        autoplay: video.autoplay,
+        loop: video.loop,
+        muted: video.muted,
+        playsInline: video.playsInline,
+        controls: video.controls,
+      },
+      rowImage: { src: image.getAttribute("src"), alt: image.alt },
+      cellVideo: {
+        src: cellVideo.getAttribute("src"),
+        controls: cellVideo.controls,
+      },
+    };
+    act(() => {
+      fireEvent.loadedMetadata(cellVideo);
+    });
+    const cellLoaded = container.querySelector("td")?.textContent;
+    act(() => {
+      fireEvent.doubleClick(cellVideo);
+    });
+    const openCall = opened.mock.calls.at(-1);
+    act(() => {
+      fireEvent.error(video);
+    });
+
+    expect({
+      shown,
+      cellLoaded,
+      openCall,
+      rowMissing: row.textContent,
+      settled: settled.mock.calls.length,
+    }).toEqual({
+      shown: {
+        rowVideo: {
+          src: `/api/local-images?path=${encodeURIComponent("/tmp/block-spin.webm")}`,
+          autoplay: true,
+          loop: true,
+          muted: true,
+          playsInline: true,
+          controls: false,
+        },
+        rowImage: { src: "https://example.com/after.png", alt: "画像" },
+        cellVideo: {
+          src: `/api/local-images?path=${encodeURIComponent("/tmp/cell-spin.mp4")}`,
+          controls: false,
+        },
+      },
+      cellLoaded: "",
+      openCall: [
+        [
+          `/api/local-images?path=${encodeURIComponent("/tmp/block-spin.webm")}`,
+          "https://example.com/after.png",
+          `/api/local-images?path=${encodeURIComponent("/tmp/cell-spin.mp4")}`,
+        ],
+        2,
+        undefined,
+        ["動画", "画像", "表動画"],
+      ],
+      rowMissing: "画像が見つかりません",
+      settled: 2,
+    });
+  });
+
+  it("（US-077）外部の動画の URL は読み込まず、段落の下の枠に「外部の動画は再生できません」を出し、表のセルには代わりの文を残し、画像を開くときは並べない", () => {
+    const opened = vi.fn();
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "前 ![外の動画](https://example.com/spin.webm) ![画像](/tmp/after.png) 後\n\n" +
+          "| 画面 |\n| --- |\n| ![外のセル動画](https://example.com/cell.mp4) |"
+        }
+        images={{ base: null, onSettled: () => {}, onOpen: opened, ...failureRecord() }}
+      />,
+    );
+    const paragraph = [...container.querySelectorAll("p")].find((p) =>
+      p.textContent?.startsWith("前"),
+    )!;
+    const row = paragraph.nextElementSibling!;
+    act(() => {
+      fireEvent.doubleClick(row.querySelector('img[alt="画像"]')!);
+    });
+
+    expect({
+      row: row.textContent,
+      media: [...container.querySelectorAll("video, img[src]")].map((element) =>
+        element.getAttribute("src"),
+      ),
+      cell: container.querySelector("td")?.textContent,
+      opened: opened.mock.calls,
+    }).toEqual({
+      row: "外部の動画は再生できません",
+      media: [`/api/local-images?path=${encodeURIComponent("/tmp/after.png")}`],
+      cell: "[画像: 外のセル動画]",
+      opened: [
+        [
+          [`/api/local-images?path=${encodeURIComponent("/tmp/after.png")}`],
+          0,
+          undefined,
+          ["画像"],
+        ],
+      ],
+    });
+  });
+
   it("読み込めなかった画像は、同じウィンドウで描き直しても読み込み直さず、別のウィンドウでは読み込む", () => {
     const source =
       "図 ![前](/tmp/gone-block.png)\n\n| 表 |\n| --- |\n| ![セル](/tmp/gone-block-cell.png) |";

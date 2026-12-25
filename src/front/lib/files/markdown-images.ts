@@ -9,11 +9,15 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import {
+  externalVideoFrame,
   IMAGE_FRAME,
   imageFrame,
   imageFrameTheme,
   imageResized,
+  isExternalVideoUrl,
+  isLocalVideoUrl,
   missingFrame,
+  type FramedMedia,
 } from "../../buffer/image-item";
 import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
 import { inCell, linkParts } from "./markdown-ranges";
@@ -136,8 +140,12 @@ type Size = { width: number; height: number };
 const sizes = new Map<string, Size>();
 const failedInView = new WeakMap<EditorView, Set<string>>();
 
-export function recordSize(url: string, image: HTMLImageElement): void {
-  sizes.set(url, { width: image.naturalWidth, height: image.naturalHeight });
+export function recordSize(url: string, media: FramedMedia): void {
+  const video = "videoWidth" in media;
+  sizes.set(url, {
+    width: video ? media.videoWidth : media.naturalWidth,
+    height: video ? media.videoHeight : media.naturalHeight,
+  });
 }
 
 function failedImages(view: EditorView): Set<string> {
@@ -167,12 +175,23 @@ export function cellImageWidth(url: string, fonts: FontSizes): number | null {
   return (size.width * height) / size.height / fonts.line;
 }
 
-function cellImageElement(document: Document, url: string, alt: string): HTMLImageElement {
-  const image = document.createElement("img");
-  image.alt = alt;
-  if (WEB.test(url)) image.setAttribute("referrerpolicy", "no-referrer");
-  image.src = url;
-  return image;
+function cellImageElement(document: Document, url: string, alt: string): FramedMedia {
+  const video = isLocalVideoUrl(url);
+  const media: FramedMedia = video
+    ? document.createElement("video")
+    : document.createElement("img");
+  if (video) {
+    const player = media as HTMLVideoElement;
+    player.autoplay = true;
+    player.loop = true;
+    player.muted = true;
+    player.playsInline = true;
+  } else {
+    (media as HTMLImageElement).alt = alt;
+  }
+  if (WEB.test(url)) media.setAttribute("referrerpolicy", "no-referrer");
+  media.src = url;
+  return media;
 }
 
 function selectLineOf(view: EditorView, element: Element): void {
@@ -204,7 +223,8 @@ export class CellImage extends WidgetType {
     label.className = "cm-file-link";
     label.textContent = imageLabel(this.alt);
     const failed = failedImages(view);
-    if (failed.has(this.url)) {
+    if (failed.has(this.url) || isExternalVideoUrl(this.url)) {
+      failed.add(this.url);
       box.append(label);
       return box;
     }
@@ -215,7 +235,7 @@ export class CellImage extends WidgetType {
     }
     image.style.display = "none";
     image.addEventListener(
-      "load",
+      isLocalVideoUrl(this.url) ? "loadedmetadata" : "load",
       () => {
         recordSize(this.url, image);
         label.remove();
@@ -295,7 +315,9 @@ class ImageRow extends WidgetType {
     const failed = failedImages(view);
     for (const image of this.images) {
       const frame = failed.has(image.url)
-        ? missingFrame(view.dom.ownerDocument)
+        ? isExternalVideoUrl(image.url)
+          ? externalVideoFrame(view.dom.ownerDocument)
+          : missingFrame(view.dom.ownerDocument)
         : imageFrame(view.dom.ownerDocument, image, (loaded) => {
             if (loaded) recordSize(image.url, loaded);
             else failed.add(image.url);
@@ -411,7 +433,7 @@ export type ModalImages = {
 
 function modalList(view: EditorView, chunk: ImageChunk): ShownImage[] {
   const failed = failedImages(view);
-  return chunk.images.filter(({ url }) => !failed.has(url));
+  return chunk.images.filter(({ url }) => !failed.has(url) && !isExternalVideoUrl(url));
 }
 
 function chunksAt(state: EditorState, pos: number): ImageChunk | undefined {
@@ -474,7 +496,7 @@ export function imagesAtElement(view: EditorView, target: Element): ModalImages 
 
 export const markdownImageTheme = {
   ...imageFrameTheme,
-  [`.${CELL_IMAGE} > img`]: {
+  [`.${CELL_IMAGE} > img, .${CELL_IMAGE} > video`]: {
     display: "inline-block",
     verticalAlign: "top",
     maxWidth: "100%",

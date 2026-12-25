@@ -2,9 +2,15 @@ import type { WorkspaceError } from "./ports";
 
 export const MAX_IMAGE_BYTES = 20_971_520;
 
-export type ImageType = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type ImageType =
+  | "image/png"
+  | "image/jpeg"
+  | "image/gif"
+  | "image/webp"
+  | "video/webm"
+  | "video/mp4";
 
-const EXTENSION = /\.(?:png|jpe?g|gif|webp)$/i;
+const EXTENSION = /\.(?:png|jpe?g|gif|webp|webm|mp4)$/i;
 
 function startsWith(bytes: Uint8Array, at: number, expected: readonly number[] | string): boolean {
   const codes =
@@ -17,6 +23,8 @@ export function imageType(bytes: Uint8Array): ImageType | null {
   if (startsWith(bytes, 0, [0xff, 0xd8, 0xff])) return "image/jpeg";
   if (startsWith(bytes, 0, "GIF87a") || startsWith(bytes, 0, "GIF89a")) return "image/gif";
   if (startsWith(bytes, 0, "RIFF") && startsWith(bytes, 8, "WEBP")) return "image/webp";
+  if (startsWith(bytes, 0, [0x1a, 0x45, 0xdf, 0xa3])) return "video/webm";
+  if (startsWith(bytes, 4, "ftyp")) return "video/mp4";
   return null;
 }
 
