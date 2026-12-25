@@ -39,6 +39,7 @@ const noTerminals = { open: vi.fn(), end: vi.fn() };
 function terminalTree(
   terminals: { open?: () => Promise<void>; end?: () => Promise<void> },
   homeTerminals: ProjectsResponse["homeTerminals"] = [],
+  options: { route?: Route; routes?: readonly Route[] } = {},
 ) {
   const { store, api } = inboxFixture();
   api.projects.mockResolvedValue({
@@ -72,7 +73,8 @@ function terminalTree(
       tree={
         <Tree
           store={store}
-          route={{ kind: "terminal", id: "t2" }}
+          route={options.route ?? { kind: "terminal", id: "t2" }}
+          routes={options.routes}
           terminals={actions}
           motion={fullMotion}
           schedule={() => () => {}}
@@ -152,6 +154,7 @@ function urgentTree(
     positions?: PositionStore;
     load?: () => Promise<ProjectsResponse>;
     leader?: string;
+    routes?: readonly Route[];
   } = {},
 ) {
   const { store, api } = inboxFixture();
@@ -188,6 +191,7 @@ function urgentTree(
         <Tree
           store={store}
           route={route}
+          routes={working.routes}
           terminals={noTerminals}
           motion={{ subscribe: () => () => {}, snapshot: () => working.reduced ?? false }}
           schedule={working.schedule ?? (() => () => {})}
@@ -1029,7 +1033,10 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       ...state,
     },
   });
-  async function improvementsTree(reduced: boolean) {
+  async function improvementsTree(
+    reduced: boolean,
+    options: { route?: Route; routes?: readonly Route[] } = {},
+  ) {
     const timers = manualTimers();
     const receivers = new Map<string, (message?: ServerMessage) => void>();
     const loaded: { data: ImprovementsResponse; view: ImprovementView } = {
@@ -1057,7 +1064,8 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
           tree={
             <Tree
               store={store}
-              route={{ kind: "home" }}
+              route={options.route ?? { kind: "home" }}
+              routes={options.routes}
               terminals={noTerminals}
               improvements={improvements}
               motion={{ subscribe: () => () => {}, snapshot: () => reduced }}
@@ -1189,6 +1197,88 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       "✻改善案2改善案を作っています3 / 8 件 · 37.50%",
       0,
     ]);
+  });
+
+  it("分割が 2 つ以上のとき、操作中の分割ウィンドウの「改善案」は題名とアイコンだけを accent にし、作業中の文と進み具合は今までの色のままにする", async () => {
+    const focused = { kind: "improvements" } as Route;
+    const other = { kind: "stats" } as Route;
+    await improvementsTree(false, { route: focused, routes: [focused, other] });
+    const link = screen.getByRole("button", { name: /^改善案/ });
+    const icon = link.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+    const title = link.children[0] as HTMLElement;
+    const work = [...link.querySelectorAll<HTMLElement>("span")].find(
+      (element) => element.textContent === "改善案を作っています",
+    )!;
+    const count = [...link.querySelectorAll<HTMLElement>("span")].find(
+      (element) => element.textContent === "3 / 8 件 · 37.50%",
+    )!;
+    expect({
+      label: link.getAttribute("aria-label"),
+      current: link.getAttribute("aria-current"),
+      open: link.hasAttribute("data-open"),
+      iconAccent: icon.classList.contains("text-accent"),
+      iconDoing: icon.classList.contains("text-doing"),
+      titleAccent: title.classList.contains("text-accent"),
+      workDoing: work.classList.contains("text-doing"),
+      countMuted: count.classList.contains("text-muted"),
+      bar: link
+        .querySelector<HTMLElement>("[role=progressbar]")
+        ?.firstElementChild?.classList.contains("bg-doing"),
+    }).toEqual({
+      label: "改善案、改善案を作っています、3 / 8 件 · 37.50%、レビューを待つ改善案 2 件",
+      current: "page",
+      open: true,
+      iconAccent: true,
+      iconDoing: false,
+      titleAccent: true,
+      workDoing: true,
+      countMuted: true,
+      bar: true,
+    });
+    expect(
+      screen.getByRole("button", { name: /^統計/ }).querySelector(".sr-only")?.textContent,
+    ).toBe("別の分割ウィンドウで開いています");
+  });
+
+  it("分割が 2 つ以上のとき、ほかの分割ウィンドウの「改善案」は地と太字のままにし、読み上げの名前に「別の分割ウィンドウで開いています」を含める", async () => {
+    const focused = { kind: "stats" } as Route;
+    const other = { kind: "improvements" } as Route;
+    await improvementsTree(false, { route: focused, routes: [focused, other] });
+    const link = screen.getByRole("button", { name: /^改善案/ });
+    const icon = link.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+    expect({
+      label: link.getAttribute("aria-label"),
+      current: link.getAttribute("aria-current"),
+      open: link.hasAttribute("data-open"),
+      iconAccent: icon.classList.contains("text-accent"),
+      iconDoing: icon.classList.contains("text-doing"),
+      srOnly: link.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({
+      label:
+        "改善案、改善案を作っています、3 / 8 件 · 37.50%、レビューを待つ改善案 2 件、別の分割ウィンドウで開いています",
+      current: null,
+      open: true,
+      iconAccent: false,
+      iconDoing: true,
+      srOnly: null,
+    });
+  });
+
+  it("改善案の一覧と 1 件の表示が 2 つの分割ウィンドウにあるときは、操作中の分割ウィンドウの印を優先する", async () => {
+    const focused = { kind: "improvements", id: "i1" } as Route;
+    const other = { kind: "improvements" } as Route;
+    await improvementsTree(false, { route: focused, routes: [focused, other] });
+    const link = screen.getByRole("button", { name: /^改善案/ });
+    const icon = link.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+    expect({
+      label: link.getAttribute("aria-label"),
+      current: link.getAttribute("aria-current"),
+      accent: icon.classList.contains("text-accent"),
+    }).toEqual({
+      label: "改善案、改善案を作っています、3 / 8 件 · 37.50%、レビューを待つ改善案 2 件",
+      current: "page",
+      accent: true,
+    });
   });
 });
 
@@ -1431,7 +1521,7 @@ it("（US-092）統計の画面が別の分割ウィンドウに開いている�
       />,
     );
   });
-  const link = screen.getByRole("button", { name: "統計" });
+  const link = screen.getByRole("button", { name: /^統計/ });
   navigate.mockClear();
   replaceViewUrl.mockClear();
   act(() => controller.focus("tree"));
@@ -1444,6 +1534,354 @@ it("（US-092）統計の画面が別の分割ウィンドウに開いている�
     focused: controller.snapshot().splitId,
     active: controller.snapshot().active,
   }).toEqual({ opened: [], replaced: ["/stats"], reopened: 0, focused: "w2", active: "main" });
+});
+
+describe("左のツリーの印 (操作中の分割ウィンドウとほかの分割ウィンドウ)", () => {
+  const row = (focus: string) =>
+    screen
+      .getByRole("region", { name: "mantra" })
+      .querySelector<HTMLButtonElement>(`button[data-focus="${focus}"]`)!;
+  const clip = (button: HTMLButtonElement, text: string) =>
+    [...button.querySelectorAll<HTMLElement>("[data-clip]")].find((element) =>
+      element.textContent?.includes(text),
+    )!;
+  const otherSplitNote = "別の分割ウィンドウで開いています";
+
+  async function bottomTree(route: Route, routes: readonly Route[]) {
+    const { store } = inboxFixture();
+    const controller = new BufferController({});
+    const improvements = createImprovementsStore({
+      api: {
+        list: vi.fn(async () => ({ improvements: [], lastApply: null })),
+        settings: vi.fn(async () => emptyRound),
+      } as never,
+      subscribe: () => () => {},
+    });
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          tree={
+            <Tree
+              store={store}
+              route={route}
+              routes={routes}
+              terminals={noTerminals}
+              improvements={improvements}
+              motion={fullMotion}
+              schedule={() => () => {}}
+            />
+          }
+          main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+        />,
+      );
+    });
+    return { controller };
+  }
+
+  it("分割が 2 つ以上のとき、操作中の分割ウィンドウの会話の題名とアイコンを accent にし、ほかの分割ウィンドウの会話は地と太字のままにする", async () => {
+    const c = { kind: "conversation", id: "c" } as Route;
+    const w = { kind: "conversation", id: "w" } as Route;
+    const tree = urgentTree(c, { routes: [c, w] });
+    await expandProject();
+    const urgentC = row("urgent:conversation:c");
+    const projectC = row("project:p:conversation:c");
+    const rowW = row("project:p:conversation:w");
+    const mark = (button: HTMLButtonElement, title: string) => {
+      const titleSpan = clip(button, title);
+      return {
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        titleAccent: titleSpan.classList.contains("text-accent"),
+        iconAccent:
+          titleSpan.querySelector('svg[aria-label="会話"]') !== null &&
+          titleSpan.classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      };
+    };
+    expect({
+      urgentC: mark(urgentC, "壁打ち"),
+      projectC: mark(projectC, "壁打ち"),
+      rowW: mark(rowW, "調査"),
+    }).toEqual({
+      urgentC: { current: "page", open: true, titleAccent: true, iconAccent: true, other: null },
+      projectC: { current: "page", open: true, titleAccent: true, iconAccent: true, other: null },
+      rowW: {
+        current: null,
+        open: true,
+        titleAccent: false,
+        iconAccent: false,
+        other: otherSplitNote,
+      },
+    });
+    expect(clip(urgentC, "shop-api").classList.contains("text-accent")).toBe(false);
+    const unopened = row("project:p");
+    expect({
+      current: unopened.getAttribute("aria-current"),
+      open: unopened.hasAttribute("data-open"),
+      accent: clip(unopened, "shop-api").classList.contains("text-accent"),
+      other: unopened.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({ current: null, open: false, accent: false, other: null });
+    expect(
+      screen
+        .getByRole("region", { name: "mantra" })
+        .firstElementChild!.className.includes(
+          "[&_button[data-open]]:bg-sel [&_button[data-open]]:font-bold",
+        ),
+    ).toBe(true);
+    act(() => tree.stop());
+  });
+
+  it("同じ会話の別の画面が 2 つの分割ウィンドウにあるときは、操作中の分割ウィンドウの印を優先する", async () => {
+    const file = { kind: "conversation", id: "c", view: "file" } as Route;
+    const plain = { kind: "conversation", id: "c" } as Route;
+    const tree = urgentTree(file, { routes: [file, plain] });
+    await expandProject();
+    const rows = [row("urgent:conversation:c"), row("project:p:conversation:c")];
+    expect(
+      rows.map((button) => ({
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        accent: clip(button, "壁打ち").classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      })),
+    ).toEqual([
+      { current: "page", open: true, accent: true, other: null },
+      { current: "page", open: true, accent: true, other: null },
+    ]);
+    act(() => tree.stop());
+  });
+
+  it("操作中の分割ウィンドウの画面が左のツリーに並んでいない項目のときは、ほかの分割ウィンドウの会話に accent の印を付けない", async () => {
+    const closed = { kind: "conversation", id: "closed" } as Route;
+    const c = { kind: "conversation", id: "c" } as Route;
+    const tree = urgentTree(closed, { routes: [closed, c] });
+    await expandProject();
+    const rows = [row("urgent:conversation:c"), row("project:p:conversation:c")];
+    expect(
+      rows.map((button) => ({
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        accent: clip(button, "壁打ち").classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      })),
+    ).toEqual([
+      { current: null, open: true, accent: false, other: otherSplitNote },
+      { current: null, open: true, accent: false, other: otherSplitNote },
+    ]);
+    act(() => tree.stop());
+  });
+
+  it("プロジェクトの画面が操作中の分割ウィンドウにあるときは、プロジェクト名だけを accent にし、色の四角と件数は変えない", async () => {
+    const p = { kind: "project", id: "p" } as Route;
+    const c = { kind: "conversation", id: "c" } as Route;
+    const tree = urgentTree(p, { routes: [p, c] });
+    await expandProject();
+    const project = row("project:p");
+    const square = project.querySelector<HTMLElement>('[aria-hidden="true"]')!;
+    const working = [...project.querySelectorAll<HTMLElement>('[role="img"]')].find(
+      (element) => element.getAttribute("aria-label") === "作業中 1 件",
+    )!;
+    expect({
+      current: project.getAttribute("aria-current"),
+      open: project.hasAttribute("data-open"),
+      nameAccent: clip(project, "shop-api").classList.contains("text-accent"),
+      squareAccent: square.classList.contains("text-accent"),
+      countAccent: working.classList.contains("text-accent"),
+      other: row("project:p:conversation:c").querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({
+      current: "page",
+      open: true,
+      nameAccent: true,
+      squareAccent: false,
+      countAccent: false,
+      other: otherSplitNote,
+    });
+    act(() => tree.stop());
+  });
+
+  it("ターミナルの画面が分割ウィンドウにあるときは、操作中の分割ウィンドウの $ と名前を accent にし、ほかの分割ウィンドウの名前に「別の分割ウィンドウで開いています」を含める", async () => {
+    const t1 = { kind: "terminal", id: "t1" } as Route;
+    const h = { kind: "terminal", id: "h" } as Route;
+    const tree = terminalTree({}, [{ id: "h", name: "~" }], { route: t1, routes: [t1, h] });
+    await expandProject();
+    const focused = screen.getByRole("button", { name: "ターミナル try-2" });
+    const other = screen.getByRole("button", {
+      name: "ターミナル ~、別の分割ウィンドウで開いています",
+    });
+    const mark = (button: HTMLElement) => {
+      const [dollar, name] = [...button.children] as HTMLElement[];
+      return {
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        dollarAccent: dollar!.classList.contains("text-accent"),
+        dollarMuted: dollar!.classList.contains("text-muted"),
+        nameAccent: name!.classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      };
+    };
+    expect({ focused: mark(focused), other: mark(other) }).toEqual({
+      focused: {
+        current: "page",
+        open: true,
+        dollarAccent: true,
+        dollarMuted: false,
+        nameAccent: true,
+        other: null,
+      },
+      other: {
+        current: null,
+        open: true,
+        dollarAccent: false,
+        dollarMuted: true,
+        nameAccent: false,
+        other: null,
+      },
+    });
+    const unopened = screen.getByRole("button", { name: "ターミナル main" });
+    expect({
+      current: unopened.getAttribute("aria-current"),
+      open: unopened.hasAttribute("data-open"),
+      other: unopened.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({ current: null, open: false, other: null });
+    act(() => tree.stop());
+  });
+
+  it.each([
+    { focused: { kind: "home" }, other: { kind: "stats" }, name: "一覧", otherName: "統計" },
+    { focused: { kind: "stats" }, other: { kind: "settings" }, name: "統計", otherName: "設定" },
+    { focused: { kind: "settings" }, other: { kind: "help" }, name: "設定", otherName: "ヘルプ" },
+    { focused: { kind: "help" }, other: { kind: "home" }, name: "ヘルプ", otherName: "一覧" },
+    {
+      focused: { kind: "improvements" },
+      other: { kind: "stats" },
+      name: "改善案",
+      otherName: "統計",
+    },
+  ] as const)(
+    "分割が 2 つ以上のとき、$name が操作中の分割ウィンドウにあれば題名とアイコンを accent にし、ほかの $otherName は地と太字のままにする",
+    async ({ focused, other, name, otherName }) => {
+      const focusedRoute = focused as Route;
+      const otherRoute = other as Route;
+      await bottomTree(focusedRoute, [focusedRoute, otherRoute]);
+      const focusedButton = screen.getByRole("button", { name });
+      const otherButton = screen.getByRole("button", { name: new RegExp("^" + otherName) });
+      const mark = (button: HTMLElement) => ({
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        accent: button.classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      });
+      expect({ focused: mark(focusedButton), other: mark(otherButton) }).toEqual({
+        focused: { current: "page", open: true, accent: true, other: null },
+        other: { current: null, open: true, accent: false, other: otherSplitNote },
+      });
+    },
+  );
+
+  it("分割が 1 つのときは、開いている項目を今までどおり地と太字と aria-current で示し、accent の色とほかの分割ウィンドウの文を付けない", async () => {
+    const tree = urgentTree({ kind: "conversation", id: "c" });
+    await expandProject();
+    const rows = [row("urgent:conversation:c"), row("project:p:conversation:c")];
+    expect(
+      rows.map((button) => ({
+        current: button.getAttribute("aria-current"),
+        open: button.hasAttribute("data-open"),
+        accent: clip(button, "壁打ち").classList.contains("text-accent"),
+        other: button.querySelector(".sr-only")?.textContent ?? null,
+      })),
+    ).toEqual([
+      { current: "page", open: true, accent: false, other: null },
+      { current: "page", open: true, accent: false, other: null },
+    ]);
+    const unopened = row("project:p:conversation:w");
+    expect({
+      current: unopened.getAttribute("aria-current"),
+      open: unopened.hasAttribute("data-open"),
+      other: unopened.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({ current: null, open: false, other: null });
+    act(() => tree.stop());
+  });
+
+  it("分割が 1 つのときは、統計の項目も accent にせず現在のページとして読ませる", async () => {
+    const stats = { kind: "stats" } as Route;
+    await bottomTree(stats, [stats]);
+    const button = screen.getByRole("button", { name: "統計" });
+    expect({
+      current: button.getAttribute("aria-current"),
+      open: button.hasAttribute("data-open"),
+      accent: button.classList.contains("text-accent"),
+      other: button.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({ current: "page", open: true, accent: false, other: null });
+    const unopened = screen.getByRole("button", { name: "ヘルプ" });
+    expect({
+      current: unopened.getAttribute("aria-current"),
+      open: unopened.hasAttribute("data-open"),
+      accent: unopened.classList.contains("text-accent"),
+      other: unopened.querySelector(".sr-only")?.textContent ?? null,
+    }).toEqual({ current: null, open: false, accent: false, other: null });
+  });
+
+  it("フォーカスが左のツリー・右のウィンドウ・主のウィンドウにあるときも、操作中の分割ウィンドウの印は残る", async () => {
+    const { store, api } = inboxFixture();
+    api.projects.mockResolvedValue(urgentData());
+    const controller = new BufferController({});
+    const c = { kind: "conversation", id: "c" } as Route;
+    const w = { kind: "conversation", id: "w" } as Route;
+    const stop = registerTreeActions(
+      controller,
+      store,
+      { closeConversation: vi.fn() },
+      noTerminals,
+    );
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          tree={
+            <Tree
+              store={store}
+              route={c}
+              routes={[c, w]}
+              terminals={noTerminals}
+              motion={fullMotion}
+              schedule={() => () => {}}
+            />
+          }
+          main={<ItemWindow side="main" lines={[]} onReady={() => undefined} />}
+          right={<ItemWindow side="right" lines={[]} onReady={() => undefined} />}
+        />,
+      );
+    });
+    await expandProject();
+    const mark = () => ({
+      active: controller.snapshot().active,
+      focused: {
+        current: row("project:p:conversation:c").getAttribute("aria-current"),
+        accent: clip(row("project:p:conversation:c"), "壁打ち").classList.contains("text-accent"),
+      },
+      other: {
+        current: row("project:p:conversation:w").getAttribute("aria-current"),
+        accent: clip(row("project:p:conversation:w"), "調査").classList.contains("text-accent"),
+      },
+    });
+    const expected = {
+      focused: { current: "page", accent: true },
+      other: { current: null, accent: false },
+    };
+    act(() => controller.focus("tree"));
+    const inTree = mark();
+    act(() => controller.focus("main"));
+    const inMain = mark();
+    act(() => controller.focus("right"));
+    const inRight = mark();
+    expect({ inTree, inMain, inRight }).toEqual({
+      inTree: { active: "tree", ...expected },
+      inMain: { active: "main", ...expected },
+      inRight: { active: "right", ...expected },
+    });
+    act(() => stop());
+  });
 });
 
 describe("左のツリーのプロジェクトの並び替え", () => {

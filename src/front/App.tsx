@@ -180,7 +180,7 @@ export function App({
         tree={
           <ShellBoundary>
             {renderTree ? (
-              renderTree(route, openRoutes)
+              renderTree(focusedRoute, openRoutes)
             ) : (
               <Frame title="mantra" side="tree">
                 <ItemWindow side="tree" lines={empty} onReady={() => undefined} />

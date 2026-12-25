@@ -42,6 +42,7 @@ const counted = [
   ["instruction", "指示待ち"],
   ["working", "作業中"],
 ] as const;
+const otherSplitLabel = "別の分割ウィンドウで開いています";
 
 type TreeMotion = { motion: MotionPreference; schedule: Schedule };
 type ProjectDragView = {
@@ -283,6 +284,10 @@ function Dot({ colorIndex }: { colorIndex: number }) {
   );
 }
 
+function OtherSplitNote() {
+  return <span className="sr-only">{otherSplitLabel}</span>;
+}
+
 function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" | "統計" }) {
   const path = {
     統計: "M3 21h18M6 17V11M11 17V5M16 17v-8M21 17v-4",
@@ -316,10 +321,14 @@ function ImprovementsLink({
   store,
   link,
   motion,
+  accent,
+  other,
 }: {
   store: ImprovementsStore;
   link: Record<string, unknown>;
   motion: TreeMotion;
+  accent: boolean;
+  other: boolean;
 }) {
   const { data, round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
@@ -332,6 +341,7 @@ function ImprovementsLink({
     work?.text,
     work?.count,
     count > 0 ? `レビューを待つ改善案 ${count} 件` : null,
+    other ? otherSplitLabel : null,
   ]
     .filter(Boolean)
     .join("、");
@@ -340,7 +350,7 @@ function ImprovementsLink({
       <button
         type="button"
         aria-label={label}
-        className="flex w-full items-center gap-1.5 px-1 py-1"
+        className={"flex w-full items-center gap-1.5 px-1 py-1" + (accent ? " text-accent" : "")}
         {...link}
       >
         <Icon name="改善案" />
@@ -355,10 +365,13 @@ function ImprovementsLink({
       className="flex w-full flex-col !items-stretch !gap-0 px-1 !py-1.5"
       {...link}
     >
-      <span className="flex items-center gap-1.5">
+      <span className={"flex items-center gap-1.5" + (accent ? " text-accent" : "")}>
         <span
           aria-hidden="true"
-          className="inline-block w-[15px] shrink-0 text-center font-mono font-bold text-doing"
+          className={
+            "inline-block w-[15px] shrink-0 text-center font-mono font-bold " +
+            (accent ? "text-accent" : "text-doing")
+          }
         >
           <WorkingMark still={still} schedule={motion.schedule} />
         </span>
@@ -641,21 +654,42 @@ export function Tree({
     }
   }, [expanded, state.data, controller]);
   const openRoutes = routes ?? [route];
-  const current = new Set(
-    openRoutes.map((item) =>
-      item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id }),
-    ),
-  );
-  const link = (id: string, url: string) => ({
-    "data-focus": id,
-    "aria-current": current.has(url) ? ("page" as const) : undefined,
-    onClick: () => {
-      controller.pushJump("tree", 0);
-      void controller.navigate(url);
-    },
-  });
+  const multiple = openRoutes.length > 1;
+  const itemKey = (item: Route) =>
+    item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id });
+  const focusedKey = itemKey(route);
+  const openKeys = new Set(openRoutes.map(itemKey));
+  const marks = (url: string) => {
+    const open = openKeys.has(url);
+    const focused = focusedKey === url;
+    return {
+      open,
+      focused,
+      accent: multiple && focused,
+      other: multiple && open && !focused,
+    };
+  };
+  const link = (id: string, url: string) => {
+    const item = marks(url);
+    return {
+      "data-focus": id,
+      "data-open": item.open ? "" : undefined,
+      "aria-current": item.focused ? ("page" as const) : undefined,
+      onClick: () => {
+        controller.pushJump("tree", 0);
+        void controller.navigate(url);
+      },
+    };
+  };
   const improvementsLink = link("improvements", "/improvements");
+  const improvementsMark = marks("/improvements");
   const statsLink = link("stats", "/stats");
+  const statsMark = marks("/stats");
+  const settingsLink = link("settings", "/settings");
+  const settingsMark = marks("/settings");
+  const helpLink = link("help", "/help");
+  const helpMark = marks("/help");
+  const homeMark = marks("/");
   const close = () => {
     setQuery(null);
     request("search");
@@ -705,76 +739,88 @@ export function Tree({
     title: string,
     item: { id: string; sign: CardSign; unread: boolean },
     urgent?: ProjectsResponse["urgent"][number],
-  ) => (
-    <button
-      type="button"
-      key={id}
-      {...link(id, "/conversations/" + encodeURIComponent(item.id))}
-      data-conversation-id={item.id}
-      data-removable=""
-      data-result=""
-      className={
-        "w-full text-left " +
-        (urgent ? "!items-start !py-2 " : "") +
-        (item.unread ? "font-bold" : "")
-      }
-    >
-      <span className="flex shrink-0 flex-col items-center gap-1">
-        <Sign sign={item.sign} motion={{ motion, schedule }} />
-        {urgent && item.unread ? dot : null}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span data-clip="" className="block truncate">
-          <Icon name="会話" /> {highlighted(title, term)}
+  ) => {
+    const url = "/conversations/" + encodeURIComponent(item.id);
+    const mark = marks(url);
+    return (
+      <button
+        type="button"
+        key={id}
+        {...link(id, url)}
+        data-conversation-id={item.id}
+        data-removable=""
+        data-result=""
+        className={
+          "w-full text-left " +
+          (urgent ? "!items-start !py-2 " : "") +
+          (item.unread ? "font-bold" : "")
+        }
+      >
+        <span className="flex shrink-0 flex-col items-center gap-1">
+          <Sign sign={item.sign} motion={{ motion, schedule }} />
+          {urgent && item.unread ? dot : null}
         </span>
-        {urgent ? (
-          <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
-            <Dot colorIndex={projectColors.get(urgent.project.id) ?? 0} />
-            <span data-clip="" className="min-w-0 flex-1 truncate">
-              {highlighted(urgent.project.name, term)}
-            </span>
-            <span>{formatElapsed(urgent.lastActivityAt, { now: () => state.now })}</span>
+        <span className="min-w-0 flex-1">
+          <span data-clip="" className={"block truncate" + (mark.accent ? " text-accent" : "")}>
+            <Icon name="会話" /> {highlighted(title, term)}
           </span>
-        ) : null}
-      </span>
-      {!urgent && item.unread ? dot : null}
-    </button>
-  );
-  const terminal = (item: ProjectsResponse["homeTerminals"][number], target: TerminalTarget) => (
-    <button
-      key={item.id}
-      type="button"
-      aria-label={"ターミナル " + item.name}
-      data-focus={
-        (target.projectId ? "project:" + target.projectId : "home") + ":terminal:" + item.id
-      }
-      data-removable=""
-      data-result=""
-      aria-current={
-        openRoutes.some((route) => route.kind === "terminal" && route.id === item.id)
-          ? "page"
-          : undefined
-      }
-      onClick={() =>
-        void controller.runMenu("tree", async () => {
-          try {
-            await reloadWhenMissing(store, () =>
-              terminals.open(target, () => controller.pushJump("tree", 0)),
-            );
-          } catch (error) {
-            controller.notify(error instanceof Error ? error.message : "開けませんでした", "error");
-          }
-        })
-      }
-    >
-      <span role="img" aria-label="ターミナル" className="font-mono text-muted">
-        $
-      </span>
-      <span className="truncate" data-clip="">
-        {highlighted(item.name, term)}
-      </span>
-    </button>
-  );
+          {urgent ? (
+            <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
+              <Dot colorIndex={projectColors.get(urgent.project.id) ?? 0} />
+              <span data-clip="" className="min-w-0 flex-1 truncate">
+                {highlighted(urgent.project.name, term)}
+              </span>
+              <span>{formatElapsed(urgent.lastActivityAt, { now: () => state.now })}</span>
+            </span>
+          ) : null}
+        </span>
+        {!urgent && item.unread ? dot : null}
+        {mark.other ? <OtherSplitNote /> : null}
+      </button>
+    );
+  };
+  const terminal = (item: ProjectsResponse["homeTerminals"][number], target: TerminalTarget) => {
+    const mark = marks(routeUrl({ kind: "terminal", id: item.id }));
+    return (
+      <button
+        key={item.id}
+        type="button"
+        aria-label={"ターミナル " + item.name + (mark.other ? "、" + otherSplitLabel : "")}
+        data-focus={
+          (target.projectId ? "project:" + target.projectId : "home") + ":terminal:" + item.id
+        }
+        data-removable=""
+        data-result=""
+        data-open={mark.open ? "" : undefined}
+        aria-current={mark.focused ? "page" : undefined}
+        onClick={() =>
+          void controller.runMenu("tree", async () => {
+            try {
+              await reloadWhenMissing(store, () =>
+                terminals.open(target, () => controller.pushJump("tree", 0)),
+              );
+            } catch (error) {
+              controller.notify(
+                error instanceof Error ? error.message : "開けませんでした",
+                "error",
+              );
+            }
+          })
+        }
+      >
+        <span
+          role="img"
+          aria-label="ターミナル"
+          className={"font-mono " + (mark.accent ? "text-accent" : "text-muted")}
+        >
+          $
+        </span>
+        <span className={"truncate" + (mark.accent ? " text-accent" : "")} data-clip="">
+          {highlighted(item.name, term)}
+        </span>
+      </button>
+    );
+  };
   const hovered =
     hover === null
       ? null
@@ -796,7 +842,7 @@ export function Tree({
     >
       <div
         ref={host}
-        className={`flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[aria-current]]:bg-sel [&_button[aria-current]]:font-bold ${drag?.active ? "cursor-grabbing select-none [&_button]:cursor-grabbing" : ""}`}
+        className={`flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[data-open]]:bg-sel [&_button[data-open]]:font-bold ${drag?.active ? "cursor-grabbing select-none [&_button]:cursor-grabbing" : ""}`}
         onFocus={(event) => {
           onFocus(event);
           setFocused(event.target.closest("[data-tree-list] button"));
@@ -807,8 +853,13 @@ export function Tree({
         onKeyDown={(e) => focusKey(controller, e, "tree", local)}
       >
         <div className="flex shrink-0 gap-2 px-3 py-1 font-bold">
-          <button type="button" className="flex-1" {...link("home", "/")}>
+          <button
+            type="button"
+            className={"flex-1" + (homeMark.accent ? " text-accent" : "")}
+            {...link("home", "/")}
+          >
             一覧
+            {homeMark.other ? <OtherSplitNote /> : null}
           </button>
           <button
             type="button"
@@ -903,7 +954,9 @@ export function Tree({
             ) : null}
             {projects.map((project) => {
               const id = "project:" + project.id;
-              const navigation = link(id, "/projects/" + encodeURIComponent(project.id));
+              const url = "/projects/" + encodeURIComponent(project.id);
+              const navigation = link(id, url);
+              const mark = marks(url);
               return (
                 <div
                   key={id}
@@ -942,7 +995,12 @@ export function Tree({
                     >
                       <span className="flex w-full min-w-0 items-center gap-1.5">
                         <Dot colorIndex={project.colorIndex} />
-                        <span className="min-w-0 flex-1 truncate" data-clip="">
+                        <span
+                          className={
+                            "min-w-0 flex-1 truncate" + (mark.accent ? " text-accent" : "")
+                          }
+                          data-clip=""
+                        >
                           {highlighted(project.name, term)}
                         </span>
                         {counted.map(([sign, word]) =>
@@ -960,6 +1018,7 @@ export function Tree({
                           ) : null,
                         )}
                       </span>
+                      {mark.other ? <OtherSplitNote /> : null}
                     </button>
                   </div>
                   {project.expanded ? (
@@ -999,6 +1058,8 @@ export function Tree({
             <ImprovementsLink
               store={improvements}
               motion={{ motion, schedule }}
+              accent={improvementsMark.accent}
+              other={improvementsMark.other}
               link={{
                 ...improvementsLink,
                 onClick: () => {
@@ -1015,6 +1076,7 @@ export function Tree({
           <button
             type="button"
             {...statsLink}
+            className={statsMark.accent ? "text-accent" : undefined}
             onClick={() => {
               if (openStats && route.kind === "stats") openStats();
               else statsLink.onClick();
@@ -1023,14 +1085,25 @@ export function Tree({
           >
             <Icon name="統計" />
             統計
+            {statsMark.other ? <OtherSplitNote /> : null}
           </button>
-          <button type="button" {...link("settings", "/settings")}>
+          <button
+            type="button"
+            {...settingsLink}
+            className={settingsMark.accent ? "text-accent" : undefined}
+          >
             <Icon name="設定" />
             設定
+            {settingsMark.other ? <OtherSplitNote /> : null}
           </button>
-          <button type="button" {...link("help", "/help")}>
+          <button
+            type="button"
+            {...helpLink}
+            className={helpMark.accent ? "text-accent" : undefined}
+          >
             <Icon name="ヘルプ" />
             ヘルプ
+            {helpMark.other ? <OtherSplitNote /> : null}
           </button>
         </div>
         {drag?.active ? (

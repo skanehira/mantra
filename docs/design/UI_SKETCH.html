@@ -394,15 +394,20 @@ input, textarea, select { color:var(--ink); }
 .sn {flex:1; min-height:0; display:flex; flex-direction:column; padding:0 0 6px; color:var(--ink); font:500 13px/1.5 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;}
 .sn button {display:flex; align-items:center; justify-content:flex-start; min-width:0; gap:8px; text-align:left; border-radius:6px; color:inherit; padding:0 8px; cursor:pointer; font-weight:inherit;}
 .sn button:hover {background:#e8ebf1;}
-.sn button[aria-current=page] {background:#e1e5fc; color:#343dba; font-weight:700;}
+.sn button[aria-current=page], .sn button.sn-open, .sn button[data-open] {background:#e1e5fc; color:var(--ink); font-weight:700;}
 .sn button:focus-visible {outline:2px solid var(--accent); outline-offset:-2px; background-color:white; color:var(--ink);}
-.sn button[aria-current=page]:focus-visible {background:#e5e9ff; color:#3038ac;}
+.sn button[aria-current=page]:focus-visible, .sn button.sn-open:focus-visible, .sn button[data-open]:focus-visible {background:#e5e9ff; color:var(--ink);}
 .sn svg {flex-shrink:0;}
 .sn .sn-util {color:var(--muted); width:30px; min-height:29px; flex:none; justify-content:center; padding:0;}
 .sn-toolbar {display:flex; align-items:center; margin:9px 10px 5px; gap:4px;}
 .sn-toolbar .sn-home,.sn-foot button {height:32px; flex:1; font-size:13px; font-weight:700;}
 .sn-home svg,.sn-foot svg {color:var(--muted);}
-.sn [aria-current=page] svg {color:inherit;}
+.sn [aria-current=page] svg, .sn .sn-open svg, .sn button[data-open] svg {color:var(--ink);}
+.sn button.sn-focus-text, .sn.sn-split button[aria-current=page] {color:var(--accent);}
+.sn button.sn-focus-text svg, .sn.sn-split button[aria-current=page] svg {color:var(--accent);}
+.sn button.sn-focus-text:focus-visible, .sn.sn-split button[aria-current=page]:focus-visible {color:var(--accent);}
+.sn button.sn-focus-text:focus-visible svg, .sn.sn-split button[aria-current=page]:focus-visible svg {color:var(--accent);}
+.sn.sn-split button[aria-current=page] .sn-term {color:var(--accent);}
 .sn-scroll {min-height:0; flex:1; overflow-y:auto; overflow-x:hidden; padding:0 9px 12px; scroll-padding-block:6px;}
 .sn .sn-head,.sn .sn-grouplabel {width:100%; min-height:32px; display:flex; gap:7px; align-items:center; color:#525b6e; font-size:12px; font-weight:700;}
 .sn .sn-head {margin:3px 0; padding-inline:8px;}
@@ -436,7 +441,7 @@ input, textarea, select { color:var(--ink); }
 .sn-counts b {display:flex; gap:1px; align-items:center;}
 .sn-children {margin:0 0 6px 12px; padding-left:4px; border-left:1px solid #d6dae3;}
 .sn .sn-entry {width:100%; height:29px; padding:0 6px; gap:6px;}
-.sn-sign {font:bold 12px/1 "JetBrains Mono",monospace; width:14px; text-align:center; flex:none;}
+.sn-sign, .sn-term {font:bold 12px/1 "JetBrains Mono",monospace; width:14px; text-align:center; flex:none;}
 .sn-foot {display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px 2px; border-top:1px solid #dbe0ea;}
 .sn-foot .sn-imp {flex-basis:100%; justify-content:flex-start; padding-inline:8px;}
 .sn-foot .sn-imp .sn-chip {margin-left:auto; color:var(--accent); background:#e3ebfb;}
@@ -4324,7 +4329,7 @@ function TreeTip({tip}){
     {tip.lines.map((t,i)=><span key={i} className={i===0?"sn-tip-title":"sn-tip-sub"}>{t}</span>)}
   </div>;
 }
-function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,act,open,paused,views,setFocus,atStart,drag}) {
+function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf,projectsHere,isNow,isFocused,inSplit,act,open,paused,views,setFocus,atStart,drag}) {
   const [folded,fold]=useKept("nav.hide."+space,!!atStart);
   const [expanded,expand]=useKept("nav.expanded."+space,atStart?["shop-api"]:[]);
   const [query,search]=useState(initialQuery??null), [tip,setTip]=useState(null);
@@ -4391,17 +4396,20 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
       if(parent&&!right){use();focusKey(parent);return}
     }
   };
-  const attrs=(id,n)=>({"data-key":id,"data-line":n>=0?n:undefined,"aria-current":n>=0&&isNow(lines[n])?"page":undefined});
+  const attrs=(id,n)=>({"data-key":id,"data-line":n>=0?n:undefined,"data-open":n>=0&&isNow(lines[n])?"":undefined,"aria-current":n>=0&&isFocused(lines[n])?"page":undefined});
   const title=l=>l.t.trim().replace(/^ターミナル: /,"");
   const square=p=><i aria-hidden="true" className="sn-color" style={{"--project":PROJECT_COLOR[p]||"var(--muted)"}}/>;
   function entry(l,n,urgent){
     const key=goKey(l.go), pid=l.go.project;
     const c=urgent?urgentCards.find(c=>goKey(c.go)===key):stateOf[key];
     const tone=c?.tone||"idle", sign=l.term?"$":tone==="doing"?<Spin/>:TREE_SIGN[tone];
-    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":TREE_WORD[tone],c?.unread?"未読":""].filter(Boolean).join("、");
+    const openRow=isNow(l), focusedRow=isFocused(l);
+    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":TREE_WORD[tone],c?.unread?"未読":"",inSplit&&openRow&&!focusedRow?"別の分割ウィンドウで開いています":""].filter(Boolean).join("、");
     const id=(urgent?"urgent-":"proj-")+key;
-    return <button key={id} {...attrs(id,n)} data-parent={urgent?"urgent":"project-"+pid} className={(urgent?"sn-alert":"sn-entry")+(c?.unread?" sn-unread":"")} aria-label={spoken} {...(urgent ? { "data-sketch-change": "inbox-order:" } : {})} onClick={()=>{nth.current=n;act("enter")}}>
-      <span className={(urgent?"sn-id":"sn-sign")+" tr-"+tone}>{sign}</span>
+    const extra=[]; if (openRow) extra.push("sn-open"); if (focusedRow && inSplit) extra.push("sn-focus-text");
+    const change = focusedRow && inSplit ? "window-tree-focus:操作中の分割ウィンドウの会話" : urgent ? "inbox-order:" : undefined;
+    return <button key={id} data-key={id} data-line={n>=0?n:undefined} aria-current={focusedRow?"page":undefined} data-parent={urgent?"urgent":"project-"+pid} className={[(urgent?"sn-alert":"sn-entry"),...(c?.unread?["sn-unread"]:[]),...extra].join(" ")} aria-label={spoken} {...(change ? { "data-sketch-change": change } : {})} onClick={()=>{nth.current=n;act("enter")}}>
+      <span className={(urgent?"sn-id":l.term?"sn-term":"sn-sign")+" tr-"+tone}>{sign}</span>
       <span className="sn-label">{l.go.s==="conv"&&<NavGlyph name="chat" size={14}/>}<span className="sn-clip" {...(title(l) === LONG_CONV ? { "data-sketch-change": "tree-truncation:1 行に省略" } : {})}>{title(l)}</span></span>
       {urgent&&<span className="sn-meta">{square(pid)}<span className="sn-clip">{pid}</span><span className="sn-time">{c?.ago}</span></span>}
     </button>;
@@ -4410,7 +4418,7 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
   const rows=lines.map((l,n)=>({l,n}));
   const urgent=rows.filter(({l})=>l.urgent&&has(l.t+" "+l.urgent));
   const foot=(id,t)=><button {...attrs(id,index(id))} onClick={()=>open(id==="settings"?{s:id,project:undefined,scope:"global"}:{s:id})}><NavGlyph name={id}/>{t}</button>;
-  return <nav className="sn" data-sketch-change="settings:左のツリー" aria-label="作業の一覧" ref={host} onKeyDown={onKey}
+  return <nav className={"sn"+(inSplit?" sn-split":"")} data-sketch-change="settings:左のツリー" aria-label="作業の一覧" ref={host} onKeyDown={onKey}
     onFocus={e=>{cmd.current=""; last.current=e.target; nth.current=Number(e.target.dataset.line||0);setFocus("tree");tipFor(e.target)}}
     onBlur={()=>setTip(null)} onMouseOver={e=>tipFor(e.target.closest("button"))} onMouseLeave={()=>setTip(null)}>
     <div className="sn-toolbar">
@@ -4818,8 +4826,15 @@ function PC() {
   const stockAt = (n) => stockHere.find((s) => s.key === key && n >= s.line && n <= s.line2);
   /* ツリーにもボードと同じ状態を出す。「一覧」の下に要対応のセクションを置き、判断待ちと指示待ちの会話をそこにも並べる。
      要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて残し、行のセクションに入らない完了や設計完了の会話は出さない (見本では完了のカラムの会話を外す)。会話は始めた順のまま動かさない。
-     会話の行は印の桁に状態の記号を置き、プロジェクトの見出しには判断待ち・指示待ち・作業中の件数を出す。主のウィンドウで開いている行は、印の桁ではなく行の地と太字で示す */
-  const isNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
+     会話の行は印の桁に状態の記号を置き、プロジェクトの見出しには判断待ち・指示待ち・作業中の件数を出す。開いている行は、印の桁ではなく行の地と太字で示す。分割が 2 つ以上のときは、操作中の分割ウィンドウで開いている行の題名とアイコンを accent の色にする */
+  const isMainNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" || l.go.s === "stats" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
+  const pane2Other = panesDemo?.other ?? "注文 CSV の文字化けを直す";
+  const pane2Index = (PROJECTS.find((p) => p.id === project)?.convs ?? []).indexOf(pane2Other);
+  const pane2Go = panesDemo?.second === "other" ? { s: "conv", project, conv: pane2Index >= 0 ? pane2Index : 3 } : null;
+  const isOpen = (l) => isMainNow(l) || (!!pane2Go && !!l.go && goKey(l.go) === goKey(pane2Go));
+  const focusedPane = panesDemo ? (focus === "main" || focus === "pane2" ? focus : activePaneState) : "main";
+  const isFocused = (l) => panesDemo ? (focusedPane === "pane2" ? !!pane2Go && !!l.go && goKey(l.go) === goKey(pane2Go) : isMainNow(l)) : isMainNow(l);
+  const isNow = isOpen;
   const stateOf = {}; PROJECTS.forEach((p) => boardLines(seen, hidden, waiting, p.id, []).forEach((c) => { if (c.k === "card") stateOf[goKey(c.go)] = c; }));
   const urgentCards = boardLines(seen, hidden, waiting).filter((c) => c.col === "要対応" && inSpace(c.project));
   if (v.handoff || v.handoffBoard) {
@@ -5437,8 +5452,8 @@ function PC() {
   const tabMark = () => null;
   const mainTitle = v.s === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : v.s === "file" && dest ? `${chatV.project} / ${dest} / ${v.file}` : titleOf(v);
   const activePane = panesDemo ? (focus === "main" || focus === "pane2" ? focus : activePaneState) : focus;
-  const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / 注文 CSV の文字化けを直す` : `${project} / 新しい会話`;
-  const pane2Lines = panesDemo?.second === "terminal" ? term.map((t) => ({ k: "code", t })) : panesDemo?.second === "other" ? menuize(otherConv("注文 CSV の文字化けを直す"), false) : menuize([{ k: "note", t: "指示を書いて送ると、AI が作業を始めます。" }], false);
+  const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / ${pane2Other}` : `${project} / 新しい会話`;
+  const pane2Lines = panesDemo?.second === "terminal" ? term.map((t) => ({ k: "code", t })) : panesDemo?.second === "other" ? menuize(otherConv(pane2Other), false) : menuize([{ k: "note", t: "指示を書いて送ると、AI が作業を始めます。" }], false);
   const WIN = { tree: "ツリー", main: v.s === "conv" ? convName(v) : mainTitle, right: RIGHT[right] || "", prompt: KIND[input?.kind] || "" };
   const here = focus === "prompt" ? null : linesFor[focus]?.[at2[focus] ?? 0];
   const hereStock = focus === "main" ? stockAt(at2.main ?? 0) : null;
@@ -5539,7 +5554,7 @@ function PC() {
         {!treeOpen && spaceMenu && <div className="absolute top-0 left-0 p-3 w-60 bg-ground z-30">{workspacePicker}</div>}
         {treeOpen && <section className="flex flex-col min-h-0 min-w-0 bg-ground" aria-label="mantra">
           <div className="shrink-0 p-3 border-b border-line z-20">{workspacePicker}</div>
-          <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,open,paused,views,setFocus,space,longTitle,drag:projectDrag}}
+          <SideNav key={space} lines={treeLines} {...{urgentCards,stateOf,countOf,projectsHere,isNow,isFocused,inSplit:!!panesDemo,open,paused,views,setFocus,space,longTitle,drag:projectDrag}}
             act={onAct("tree")} atStart={v.navOpen||longTitle} initialQuery={v.navQuery}/>
         </section>}
         <div className="main-col flex min-h-0 min-w-0 flex-col">
@@ -6677,7 +6692,7 @@ const SCREENS = [
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、操作したウィンドウの下のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
-  ["PC", "分割ウィンドウ", "上下・左右に分けた分割ウィンドウと右のウィンドウ。確認・コマンド行・検索の欄・メッセージは操作したウィンドウの下の行に出る。pc-windows--new / pc-windows--focus / pc-windows--terminal / pc-windows--cmdline / pc-windows--cmdline-input / pc-windows--message / pc-windows--right-cmdline", "US-100, UC-002"],
+  ["PC", "分割ウィンドウ", "上下・左右に分けた分割ウィンドウと右のウィンドウ。確認・コマンド行・検索の欄・メッセージは操作したウィンドウの下の行に出る。pc-windows--new / pc-windows--focus / pc-windows--focus-tree / pc-windows--terminal / pc-windows--cmdline / pc-windows--cmdline-input / pc-windows--message / pc-windows--right-cmdline", "US-100, UC-002"],
   ["スマホ", "一覧 / プロジェクト / 検索", "要対応・進行中・マージ承認・完了の一覧、見出しの開閉、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
   ["スマホ", "会話",
     "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
@@ -6917,6 +6932,7 @@ const SKETCH_VIEWS = {
   "pc-conv--split-input": pc(CONV_V, null, { once: { "pc.sideFile": true, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-windows--new": pc(CONV_V, null, { once: { "pc.panes": { orientation: "horizontal", second: "empty", focus: "pane2" }, "pc.input": { uid: 1, kind: "プロンプト", text: "" } } }),
   "pc-windows--focus": pc(CONV_V, "timeline", { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2" } }),
+  "pc-windows--focus-tree": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2", other: "エラー処理の調査" }, "pc.focus": "pane2" } }),
   "pc-windows--terminal": pc(CSV_V, "timeline", { keep: { "pc.termDemo": "shop-api" }, once: { "pc.panes": { orientation: "vertical", second: "terminal", focus: "pane2" }, "pc.focus": "pane2" } }),
   "pc-windows--cmdline": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.cmd": "status " } }),
   "pc-windows--cmdline-input": pc(CONV_V, null, { once: { "pc.panes": { orientation: "vertical", second: "other", focus: "pane2" }, "pc.focus": "pane2", "pc.input": { uid: 1, kind: "プロンプト", text: "" }, "pc.cmd": "status zzz" } }),
