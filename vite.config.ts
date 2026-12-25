@@ -134,7 +134,7 @@ function createBuildId(): string {
 const buildId = createBuildId();
 
 const testCpuShare = 0.5;
-const expectedConcurrentTestRuns = 5;
+const expectedConcurrentTestRuns = 3;
 
 export default defineConfig({
   cacheDir: "node_modules/.vite-dev",

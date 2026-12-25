@@ -99,6 +99,7 @@ tools: Read, Grep, Glob, Bash, Write
 | `docs/design/DESIGN.md`「アーキテクチャと技術選定」が Rust を選んでいる / リポジトリに `Cargo.toml` がある | `<HARNESS_ROOT>/guidelines/backend/rust/` の全ファイル |
 
 - 外界 (IO) の直接呼び出し (DI されていない fetch / Date.now() / Math.random() 等)
+- 操作が起動・確保したものを、失敗・中断・タイムアウトのときに残す (直接の対象だけを止めて、その先で起動・確保されたものを片付けない)。基準は `<HARNESS_ROOT>/guidelines/core/design.md`「起動・確保したものは、どの終わり方でも全部片付ける」
 - 頼まれていない機能・抽象化・不可能シナリオの error handling (最小実装違反)
 - 依頼にトレースできない隣接コードの改変
 - 技術別の guidelines とプロジェクトの規約 (`CLAUDE.md` / `AGENTS.md`) が名指しで禁じる書き方 (例: React の guidelines が禁じる `useEffect`)

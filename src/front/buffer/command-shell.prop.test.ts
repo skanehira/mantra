@@ -269,13 +269,14 @@ test.prop([
 test.prop([fc.string({ maxLength: 30 })])(
   "前置きが : で入力の先頭が ! か r! のときだけシェルコマンドとして読み、後ろの文字をそのまま渡す",
   (input) => {
+    const body = input.startsWith(":") ? input.slice(1) : input;
     const line = shellCommandLine(input);
-    if (!input.startsWith("!") && !input.startsWith("r!")) {
+    if (!body.startsWith("!") && !body.startsWith("r!")) {
       expect(line).toBeNull();
       return;
     }
-    const read = input.startsWith("r!");
-    const command = input.slice(read ? 2 : 1);
+    const read = body.startsWith("r!");
+    const command = body.slice(read ? 2 : 1);
     if (command.trim() === "")
       expect(line).toEqual({ kind: "error", message: "実行するコマンドを入れてください" });
     else if (new TextEncoder().encode(command).length > maxShellCommandBytes)
