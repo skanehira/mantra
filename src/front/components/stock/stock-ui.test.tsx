@@ -10,6 +10,7 @@ import { Frame } from "../../buffer/Frame";
 import { Layout } from "../../buffer/Layout";
 import { runShellRead } from "../../buffer/shell-read.test-support";
 import { BufferController } from "../../buffer/controller";
+import { rightGuide } from "../../buffer/right-window";
 import type { LineInfo } from "../../buffer/line";
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import { ConversationCompletion } from "../../lib/conversation/completion";
@@ -127,7 +128,19 @@ async function fixture(
   const frame = render(
     <Layout
       controller={controller}
-      renderRight={(view) => workspace.right(view)}
+      renderRight={(view) => {
+        const guide = rightGuide(view, {
+          conversation: controller.activeConversation(),
+          fileRange: controller.activeFileRange(),
+        });
+        if (guide)
+          return (
+            <Frame title={guide.title} side="right">
+              <p className="px-4 py-2 text-[13px] text-muted">{guide.message}</p>
+            </Frame>
+          );
+        return workspace.right(view);
+      }}
       main={
         <Frame side="main" title="本文">
           <Buffer
@@ -2742,6 +2755,24 @@ it("確定事項の案を頼んで主のウィンドウへ移ると、案が届�
   }
 });
 
+it("右のウィンドウのストックの一覧は、操作中の会話が変わるとその会話のストックの一覧に切り替わる", async () => {
+  const f = await fixture(conversationLines, "conversation", [], undefined, undefined, (id) =>
+    id === "other" ? { id, title: "別の会話" } : undefined,
+  );
+  try {
+    await f.press(" ", "l");
+    await screen.findByRole("region", { name: "ストック: 予約の会話" });
+    await act(async () => {
+      f.controller.changeScreen("/conversations/other");
+      f.controller.update({});
+    });
+    expect(await screen.findByRole("region", { name: "ストック: 別の会話" })).toBeVisible();
+    expect(f.controller.right.current).toEqual({ view: "stock-list", target: "other" });
+  } finally {
+    f.close();
+  }
+});
+
 const bashEvents: Event[] = [
   {
     seq: 1,
@@ -2842,22 +2873,35 @@ it("右に開いたストックのスレッドで結果を開き、ストック�
   }
 });
 
-it("右に開いたストックのスレッドで結果を開き、主のウィンドウが別の会話へ移って右のウィンドウが閉じたあと、戻ってスレッドを開き直すと、結果は畳まれている", async () => {
+it("右に開いたストックのスレッドで結果を開き、主のウィンドウが別の会話へ移ってスレッドの表示が一覧に替わったあと、戻ってスレッドを開き直すと、結果は畳まれている", async () => {
   const { f, thread } = await openThread(bashEvents);
   try {
     await openBashResult(f, thread);
     await act(async () => {
       f.controller.changeScreen("/conversations/other");
-      f.controller.right.navigate("conversation", "other");
       f.controller.update({});
     });
-    expect(f.controller.right.current).toBeNull();
+    expect(f.controller.right.current).toEqual({ view: "stock-thread-list", target: "other" });
     await act(async () => {
       f.controller.changeScreen("/conversations/c");
       f.workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" });
     });
     f.focus(0, 0);
     await f.press("Enter");
+    expect(await reopenedBash(f, firstThread.name)).toEqual(collapsedBash);
+  } finally {
+    f.close();
+  }
+});
+
+it("右に開いたストックのスレッドで結果を開き、会話を開いていない画面へ移って案内が出たあと、同じ会話へ戻ると結果は畳まれている", async () => {
+  const { f, thread } = await openThread(bashEvents);
+  try {
+    await openBashResult(f, thread);
+    await showScreen(f, "/");
+    expect(await screen.findByText("会話を開くと、スレッドを使えます。")).toBeVisible();
+    expect(screen.queryByRole("region", firstThread)).toBeNull();
+    await showScreen(f, "/conversations/c");
     expect(await reopenedBash(f, firstThread.name)).toEqual(collapsedBash);
   } finally {
     f.close();
@@ -2879,12 +2923,12 @@ it("右にストックのスレッドを出したまま、主のウィンドウ�
   }
 });
 
-it("右の表示をストックのスレッドのまま、ストックから出て入り直すと、開いた結果は開いたまま残る", async () => {
+it("右の表示をストックのスレッドのまま、ストックから出て入り直しても、開いた結果は開いたまま残る", async () => {
   const { f, thread } = await openThread(bashEvents);
   try {
     await openBashResult(f, thread);
     await act(async () => f.workspace.leave());
-    expect(screen.queryByRole("region", firstThread)).toBeNull();
+    expect(await shownBash(firstThread.name)).toEqual(openedBash);
     await act(async () => f.workspace.enter({ id: "c", title: "予約の会話", cwd: "/tmp/shop" }));
     await nextFrame();
     expect(await shownBash(firstThread.name)).toEqual(openedBash);

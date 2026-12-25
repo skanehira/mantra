@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { projectFileTreeView, RightWindow } from "./right-window";
+import { projectFileTreeView, RightWindow, rightGuide } from "./right-window";
 import { BufferController } from "./controller";
 import { PositionStore } from "./position-store";
 import { JumpHistory } from "./jump-history";
@@ -7,6 +7,10 @@ import { openRoute, routeUrl } from "../lib/routes";
 import { browserClipboard, copyText } from "./clipboard";
 
 describe("右のウィンドウ", () => {
+  const context = (
+    conversation: string | null,
+    fileRange: { kind: "conversation" | "project"; id: string } | null = null,
+  ) => ({ conversation, fileRange });
   it("別の表示を積み、前の表示へ戻り、最後は閉じる", () => {
     const right = new RightWindow();
     right.open({ view: "toc", target: "c1" });
@@ -15,91 +19,172 @@ describe("右のウィンドウ", () => {
     expect(right.back()).toEqual({ view: "toc", target: "c1" });
     expect(right.back()).toBeNull();
   });
-  it("会話・ファイルへの移動は保ち、ほかの画面では閉じる", () => {
+  it("操作中の会話が変わると、会話に結び付いた表示をその会話のものに切り替える", () => {
     const right = new RightWindow();
-    right.open({ view: "toc", target: "c1" });
-    right.navigate("file", "c2");
-    expect(right.current).toEqual({ view: "toc", target: "c2" });
-    right.navigate("home", "");
-    expect(right.current).toBeNull();
     right.open({ view: "timeline", target: "c1" });
-    right.navigate("conversation", "c2");
+    expect(right.follow(context("c2"))).toBe(true);
     expect(right.current).toEqual({ view: "timeline", target: "c2" });
   });
-  it("サブエージェントの一覧と表示は、同じ会話のファイルへ移っても保ち、別の会話へ移ると閉じて積んだ順からも外す", () => {
-    const list = { view: "subagents", target: "c1", parent: "c1" };
-    const shown = { view: "subagent", target: "c1/a", parent: "c1" };
+  it("操作中の会話が同じときや、バックアップとメッセージの一覧では表示を変えない", () => {
     const right = new RightWindow();
-    right.open({ view: "toc", target: "c1" });
-    right.open(list);
-    right.open(shown);
-    right.navigate("file", "c1");
+    right.open({ view: "timeline", target: "c1" });
+    expect(right.follow(context("c1"))).toBe(false);
+    expect(right.current).toEqual({ view: "timeline", target: "c1" });
+    const backups = new RightWindow();
+    backups.open({ view: "backups", target: "settings" });
+    expect(backups.follow(context("c2"))).toBe(false);
+    expect(backups.current).toEqual({ view: "backups", target: "settings" });
+    const messages = new RightWindow();
+    messages.open({ view: "messages", target: "" });
+    expect(messages.follow(context("c2"))).toBe(false);
+    expect(messages.current).toEqual({ view: "messages", target: "" });
+  });
+  it.each([
+    ["タイムライン", { view: "timeline", target: "c1" }, { view: "timeline", target: "c2" }],
+    ["タスクの詳細", { view: "timeline-task", target: "c1" }, { view: "timeline", target: "c2" }],
+    ["ストックの一覧", { view: "stock-list", target: "c1" }, { view: "stock-list", target: "c2" }],
+    [
+      "ストックの 1 件の表示",
+      { view: "stock-item", target: "i1", parent: "c1" },
+      { view: "stock-list", target: "c2" },
+    ],
+    [
+      "スレッドの一覧",
+      { view: "stock-thread-list", target: "c1" },
+      { view: "stock-thread-list", target: "c2" },
+    ],
+    [
+      "スレッドの表示",
+      { view: "thread", target: "t1", parent: "c1" },
+      { view: "stock-thread-list", target: "c2" },
+    ],
+    [
+      "ストックのスレッドの表示",
+      { view: "stock-thread", target: "t1", parent: "c1" },
+      { view: "stock-thread-list", target: "c2" },
+    ],
+    [
+      "サブエージェントの一覧",
+      { view: "subagents", target: "c1", parent: "c1" },
+      { view: "subagents", target: "c2", parent: "c2" },
+    ],
+    [
+      "サブエージェントの表示",
+      { view: "subagent", target: "c1/a", parent: "c1" },
+      { view: "subagents", target: "c2", parent: "c2" },
+    ],
+    [
+      "コマンドの一覧",
+      { view: "commands", target: "c1", parent: "c1" },
+      { view: "commands", target: "c2", parent: "c2" },
+    ],
+    [
+      "コマンドの表示",
+      { view: "command", target: "c1/t", parent: "c1" },
+      { view: "commands", target: "c2", parent: "c2" },
+    ],
+  ])("会話の %s は、別の会話へ移ると移った先の会話の一覧に切り替える", (_, before, after) => {
+    const right = new RightWindow();
+    right.open(before);
+    expect(right.follow(context("c2"))).toBe(true);
+    expect(right.current).toEqual(after);
+  });
+  it("会話を開いていない画面を経由して同じ会話へ戻ると、元の表示のままにする", () => {
+    const item = { view: "stock-item", target: "i1", parent: "c1" };
+    const right = new RightWindow();
+    right.open(item);
+    expect(right.follow(context(null))).toBe(false);
+    expect(right.current).toEqual(item);
+    expect(right.follow(context("c1"))).toBe(false);
+    expect(right.current).toEqual(item);
+  });
+  it("別の会話へ移ると積んだ表示の順も切り替え、現在の表示を優先して 1 つにまとめる", () => {
+    const right = new RightWindow();
+    right.open({ view: "timeline", target: "c1" });
+    right.open({ view: "stock-thread-list", target: "c1" });
+    right.open({ view: "thread", target: "t1", parent: "c1" });
+    right.follow(context("c2"));
     expect(right.state()).toEqual({
-      current: shown,
-      stack: [{ view: "toc", target: "c1" }, list],
+      current: { view: "stock-thread-list", target: "c2" },
+      stack: [{ view: "timeline", target: "c2" }],
     });
-    right.navigate("conversation", "c2");
-    expect(right.state()).toEqual({ current: null, stack: [] });
   });
-  it("コマンドの一覧と表示も、同じ会話のファイルへ移っても保ち、別の会話へ移ると閉じて積んだ順からも外す", () => {
-    const list = { view: "commands", target: "c1", parent: "c1" };
-    const shown = { view: "command", target: "c1/task", parent: "c1" };
+  it("積んだ表示の順で切り替えた結果が同じ表示になったら、新しい方だけを残す", () => {
     const right = new RightWindow();
-    right.open({ view: "toc", target: "c1" });
-    right.open(list);
-    right.open(shown);
-    right.navigate("file", "c1");
+    right.open({ view: "timeline", target: "c1" });
+    right.open({ view: "thread", target: "t1", parent: "c1" });
+    right.open({ view: "stock-thread-list", target: "c1" });
+    right.open({ view: "timeline", target: "c1" });
+    right.follow(context("c2"));
     expect(right.state()).toEqual({
-      current: shown,
-      stack: [{ view: "toc", target: "c1" }, list],
+      current: { view: "timeline", target: "c2" },
+      stack: [{ view: "stock-thread-list", target: "c2" }],
     });
-    right.navigate("conversation", "c2");
-    expect(right.state()).toEqual({ current: null, stack: [] });
   });
-  it("ストックの 1 件の表示は、同じ会話のファイルへ移っても保ち、別の会話へ移ると閉じて積んだ順からも外す", () => {
-    const list = { view: "stock-list", target: "c1" };
-    const shown = { view: "stock-item", target: "i1", parent: "c1" };
-    const right = new RightWindow();
-    right.open(list);
-    right.open(shown);
-    right.navigate("file", "c1");
-    expect(right.state()).toEqual({ current: shown, stack: [list] });
-    const restored = new RightWindow(right.state(), new Set(["stock-list", "stock-item"]));
-    expect(restored.current).toEqual(shown);
-    right.navigate("conversation", "c2");
-    expect(right.state()).toEqual({ current: null, stack: [] });
-  });
-  it("（US-066）ファイルツリーを開いたままプロジェクトの画面へ移ると、ツリーが閉じる", () => {
+  it("ファイルツリーは画面のファイルの範囲に合わせて種類と対象を切り替え、範囲が同じなら変えない", () => {
     const right = new RightWindow();
     right.open({ view: "file-tree", target: "c1" });
-    right.open({ view: "toc", target: "c1" });
-    right.navigate("project", "p1");
-    expect(right.state()).toEqual({ current: null, stack: [] });
-    right.open({ view: projectFileTreeView, target: "p1" });
-    right.navigate("project", "p2");
-    expect(right.state()).toEqual({ current: null, stack: [] });
+    expect(right.follow(context("c1", { kind: "conversation", id: "c1" }))).toBe(false);
+    expect(right.follow(context(null, { kind: "project", id: "p1" }))).toBe(true);
+    expect(right.current).toEqual({ view: projectFileTreeView, target: "p1" });
+    expect(right.follow(context(null, { kind: "project", id: "p2" }))).toBe(true);
+    expect(right.current).toEqual({ view: projectFileTreeView, target: "p2" });
+    expect(right.follow(context("c2", { kind: "conversation", id: "c2" }))).toBe(true);
+    expect(right.current).toEqual({ view: "file-tree", target: "c2" });
+    expect(right.follow(context("c2", null))).toBe(false);
+    expect(right.current).toEqual({ view: "file-tree", target: "c2" });
   });
-  it("プロジェクトのファイルの画面から初めてボードへ移ると、プロジェクトのツリーが閉じる", () => {
+  it("操作中の会話が無い画面へ移っても、会話に結び付いた表示は閉じずに残す", () => {
     const right = new RightWindow();
-    right.open({ view: projectFileTreeView, target: "p1" });
-    right.navigate("project-file", "p1");
-    right.navigate("project", "p1");
-    expect(right.state()).toEqual({ current: null, stack: [] });
+    right.open({ view: "timeline", target: "c1" });
+    right.follow(context(null));
+    expect(right.current).toEqual({ view: "timeline", target: "c1" });
   });
-  it("プロジェクトのファイルの画面へ移るとツリーだけをそのプロジェクトのツリーにして保ち、会話へ移ると会話のツリーにする", () => {
+  it("会話を開いていない画面で開いたタイムラインは、会話を開くとその会話のタイムラインに切り替える", () => {
     const right = new RightWindow();
-    right.open({ view: "toc", target: "c1" });
-    right.open({ view: "file-tree", target: "c1" });
-    right.navigate("project-file", "p1");
-    expect(right.state()).toEqual({
-      current: { view: projectFileTreeView, target: "p1" },
-      stack: [],
-    });
-    right.navigate("conversation", "c2");
-    expect(right.state()).toEqual({ current: { view: "file-tree", target: "c2" }, stack: [] });
-    right.open({ view: "toc", target: "c2" });
-    right.navigate("project-file", "p1");
-    expect(right.state()).toEqual({ current: null, stack: [] });
+    right.open({ view: "timeline", target: "" });
+    right.follow(context("c1"));
+    expect(right.current).toEqual({ view: "timeline", target: "c1" });
+  });
+  it.each([
+    [{ view: "timeline", target: "c1" }, "タイムライン"],
+    [{ view: "timeline-task", target: "c1" }, "タイムライン"],
+    [{ view: "stock-list", target: "c1" }, "ストック"],
+    [{ view: "stock-item", target: "i1", parent: "c1" }, "ストック"],
+    [{ view: "stock-thread-list", target: "c1" }, "スレッド"],
+    [{ view: "thread", target: "t1", parent: "c1" }, "スレッド"],
+    [{ view: "stock-thread", target: "t1", parent: "c1" }, "スレッド"],
+    [{ view: "subagents", target: "c1", parent: "c1" }, "サブエージェント"],
+    [{ view: "subagent", target: "c1/a", parent: "c1" }, "サブエージェント"],
+    [{ view: "commands", target: "c1", parent: "c1" }, "コマンド"],
+    [{ view: "command", target: "c1/t", parent: "c1" }, "コマンド"],
+  ])(
+    "操作中の会話が無いときは、%s の表示に「会話を開くと、%sを使えます。」と案内を出す",
+    (view, name) => {
+      expect(rightGuide(view, context(null))).toEqual({
+        title: name,
+        message: `会話を開くと、${name}を使えます。`,
+      });
+    },
+  );
+  it("操作中の会話があるときとバックアップとメッセージの一覧では案内を出さない", () => {
+    expect(rightGuide({ view: "timeline", target: "c1" }, context("c1"))).toBeNull();
+    expect(rightGuide({ view: "backups", target: "settings" }, context(null))).toBeNull();
+    expect(rightGuide({ view: "messages", target: "" }, context(null))).toBeNull();
+  });
+  it("ファイルツリーは範囲が無い画面で案内を出し、範囲があるときは出さない", () => {
+    const guide = {
+      title: "ファイル",
+      message: "会話かプロジェクトを開くと、ファイルツリーを使えます。",
+    };
+    expect(rightGuide({ view: "file-tree", target: "c1" }, context(null))).toEqual(guide);
+    expect(rightGuide({ view: projectFileTreeView, target: "p1" }, context("c1"))).toEqual(guide);
+    expect(
+      rightGuide(
+        { view: "file-tree", target: "c1" },
+        context("c1", { kind: "conversation", id: "c1" }),
+      ),
+    ).toBeNull();
   });
 });
 
@@ -107,13 +192,11 @@ describe("タブごとの位置", () => {
   it("覚えた右の表示と積んだ表示のうち、アプリに無い表示は戻さずに捨て、右のウィンドウを閉じたまま開く", () => {
     const kept = { view: "example-kept", target: "c1" };
     const store = new PositionStore();
-    store.setScreen("/", {
-      right: {
-        current: { view: "example-gone", target: "c1" },
-        stack: [kept, { view: "example-gone", target: "c2" }],
-      },
-      active: "right",
+    store.setRight({
+      current: { view: "example-gone", target: "c1" },
+      stack: [kept, { view: "example-gone", target: "c2" }],
     });
+    store.setScreen("/", { active: "right" });
     const controller = new BufferController({
       positions: store,
       rightViews: new Set([kept.view]),
@@ -139,10 +222,8 @@ describe("タブごとの位置", () => {
       },
     });
     store.setPosition("/conversations/c1:main", { line: 3, column: 2, topLine: 1, id: "event:1" });
-    store.setScreen("/conversations/c1", {
-      right: { current: { view: "toc", target: "c1" }, stack: [] },
-      active: "right",
-    });
+    store.setRight({ current: { view: "toc", target: "c1" }, stack: [] });
+    store.setScreen("/conversations/c1", { active: "right" });
     expect(values.size).toBe(0);
     vi.advanceTimersByTime(300);
     expect(values.size).toBe(1);
@@ -153,10 +234,8 @@ describe("タブごとの位置", () => {
       topLine: 1,
       id: "event:1",
     });
-    expect(restored.screen("/conversations/c1")).toEqual({
-      right: { current: { view: "toc", target: "c1" }, stack: [] },
-      active: "right",
-    });
+    expect(restored.right()).toEqual({ current: { view: "toc", target: "c1" }, stack: [] });
+    expect(restored.screen("/conversations/c1")).toEqual({ active: "right" });
     store.setPosition("/conversations/c1:main", { line: 4, column: 0, topLine: 2 });
     store.flush();
     expect(new PositionStore(storage).position("/conversations/c1:main")).toEqual({
@@ -185,7 +264,7 @@ describe("タブごとの位置", () => {
         ...width,
       };
       const store = new PositionStore({
-        getItem: (key) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
+        getItem: (key: string) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
         setItem: () => {},
       });
       expect({
@@ -195,7 +274,7 @@ describe("タブごとの位置", () => {
         width: store.rightWidth(),
       }).toEqual({
         position: { line: 3, column: 2, topLine: 1 },
-        screen: { right: { current: { view: "toc", target: "c1" }, stack: [] }, active: "right" },
+        screen: { active: "right" },
         commands: ["help"],
         width: 23,
       });
@@ -215,7 +294,7 @@ describe("タブごとの位置", () => {
       ...tree,
     };
     const store = new PositionStore({
-      getItem: (key) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
+      getItem: (key: string) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
       setItem: () => {},
     });
     expect({
@@ -239,12 +318,9 @@ describe("タブごとの位置", () => {
     for (let i = 0; i < 51; i += 1) store.addCommand(String(i));
     expect(store.commands()).toEqual(Array.from({ length: 50 }, (_, i) => String(50 - i)));
   });
-  it("画面ごとに右の表示と操作中のウィンドウを覚え、新しい方から 50 件に保つ", () => {
+  it("画面ごとに操作中のウィンドウを覚え、新しい方から 50 件に保つ", () => {
     const store = new PositionStore();
-    const memory = (active: string) => ({
-      right: { current: { view: "timeline", target: "c1" }, stack: [] },
-      active,
-    });
+    const memory = (active: string) => ({ active });
     for (let i = 0; i < 50; i += 1) store.setScreen(`/s${i}`, memory("main"));
     store.setScreen("/s50", memory("right"));
     expect([store.screen("/s0"), store.screen("/s50")]).toEqual([null, memory("right")]);
@@ -252,6 +328,70 @@ describe("タブごとの位置", () => {
     store.setScreen("/s51", memory("main"));
     expect(store.screen("/s1")).toEqual(memory("side"));
     expect(store.screen("/s2")).toBeNull();
+  });
+  it("画面ごとに右のウィンドウを持つ旧い保存は、開いている画面の記憶の右のウィンドウをタブの右のウィンドウとして読む", () => {
+    const timeline = { current: { view: "timeline", target: "c1" }, stack: [] };
+    const fileTree = { current: { view: "file-tree", target: "c2" }, stack: [] };
+    const saved = {
+      positions: [],
+      screens: [
+        ["/conversations/c1", { right: timeline, active: "right" }],
+        ["/conversations/c2", { right: fileTree, active: "main" }],
+      ],
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+    };
+    const storage = {
+      getItem: (key: string) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
+      setItem: () => {},
+    };
+    const store = new PositionStore(storage);
+    const controller = new BufferController({
+      positions: store,
+      url: "/conversations/c1",
+      rightViews: new Set(["timeline", "file-tree"]),
+    });
+    expect({
+      right: controller.right.state(),
+      active: controller.snapshot().active,
+      screens: [store.screen("/conversations/c1"), store.screen("/conversations/c2")],
+    }).toEqual({
+      right: timeline,
+      active: "right",
+      screens: [{ active: "right" }, { active: "main" }],
+    });
+  });
+  it("タブの右のウィンドウの表示と積んだ順は、保存から戻し、表示先を切り替えると消す", () => {
+    const right = {
+      current: { view: "timeline", target: "c1" },
+      stack: [{ view: "file-tree", target: "c1" }],
+    };
+    const saved = {
+      positions: [],
+      screens: [["/conversations/c1", { active: "right" }]],
+      right,
+      commands: [],
+      jumps: [],
+      rightWidth: 23,
+      treeOpen: true,
+    };
+    const storage = {
+      getItem: (key: string) => (key === "mantra:positions:v1" ? JSON.stringify(saved) : null),
+      setItem: () => {},
+    };
+    const restored = new PositionStore(storage);
+    const reset = new PositionStore(storage, undefined, { id: "a", reset: true });
+    expect({
+      right: restored.right(),
+      screen: restored.screen("/conversations/c1"),
+      reset: { right: reset.right(), screen: reset.screen("/conversations/c1") },
+    }).toEqual({
+      right,
+      screen: { active: "right" },
+      reset: { right: null, screen: null },
+    });
   });
   it("画面の記憶が無い保存を読むと、保存済みの右のウィンドウと操作中のウィンドウを、開いている画面の記憶として読む", () => {
     const right = { current: { view: "timeline", target: "c1" }, stack: [] };
@@ -278,7 +418,7 @@ describe("タブごとの位置", () => {
       right: controller.right.state(),
       active: controller.snapshot().active,
       memory: store.screen("/conversations/c1"),
-    }).toEqual({ right, active: "right", memory: { right, active: "right" } });
+    }).toEqual({ right, active: "right", memory: { active: "right" } });
   });
   it("表示先を切り替えると画面の記憶を消す", () => {
     const saved = {
@@ -302,7 +442,10 @@ describe("タブごとの位置", () => {
       undefined,
       { id: "a", reset: true },
     );
-    expect(store.screen("/conversations/c1")).toBeNull();
+    expect({ screen: store.screen("/conversations/c1"), right: store.right() }).toEqual({
+      screen: null,
+      right: null,
+    });
   });
 });
 
@@ -432,13 +575,13 @@ describe("コピー", () => {
   });
 });
 
-it("同じ会話のファイルと再読込で右のスレッドを保ち、別の親に移すと古い履歴を除く", () => {
+it("同じ会話のファイルで右のスレッドを保ち、別の会話へ移るとスレッドの一覧に切り替える", () => {
   const thread = { view: "stock-thread", target: "t1", parent: "c1" };
   const list = { view: "stock-thread-list", target: "c1" };
   const right = new RightWindow();
   right.open(list);
   right.open(thread);
-  right.navigate("file", "c1");
+  right.follow({ conversation: "c1", fileRange: { kind: "conversation", id: "c1" } });
   expect(right.state()).toEqual({ current: thread, stack: [list] });
   const values = new Map<string, string>();
   const store = new PositionStore({
@@ -447,19 +590,92 @@ it("同じ会話のファイルと再読込で右のスレッドを保ち、別�
       values.set(key, value);
     },
   });
-  store.setScreen("/conversations/c1", { right: right.state(), active: "right" });
+  store.setRight(right.state());
   store.flush();
   const restored = new RightWindow(
-    new PositionStore({ getItem: (key) => values.get(key) ?? null, setItem: () => {} }).screen(
-      "/conversations/c1",
-    )!.right,
+    new PositionStore({ getItem: (key) => values.get(key) ?? null, setItem: () => {} }).right()!,
   );
-  restored.navigate("conversation", "c1");
+  restored.follow({ conversation: "c1", fileRange: { kind: "conversation", id: "c1" } });
   expect(restored.current).toEqual(thread);
-  restored.open({ view: "stock-list", target: "c1" });
-  restored.navigate("conversation", "c2");
+  restored.follow({ conversation: "c2", fileRange: { kind: "conversation", id: "c2" } });
   expect(restored.state()).toEqual({
-    current: { view: "stock-list", target: "c2" },
-    stack: [{ view: "stock-thread-list", target: "c2" }],
+    current: { view: "stock-thread-list", target: "c2" },
+    stack: [],
+  });
+});
+
+describe("操作中の会話とファイルの範囲", () => {
+  it("ターミナルの送り先の会話が替わると、右のファイルツリーも新しい送り先の会話に切り替える", () => {
+    const controller = new BufferController({
+      url: "/conversations/c1",
+      terminalDestination: (id) => (id === "t1" ? "c2" : null),
+    });
+    controller.openRight({ view: "file-tree", target: "c1" }, { focus: false });
+    controller.changeScreen("/terminals/t1");
+    expect(controller.right.current).toEqual({ view: "file-tree", target: "c2" });
+  });
+
+  it("ターミナルの送り先の会話が無いときは、操作中の会話もファイルの範囲も無い", () => {
+    const controller = new BufferController({
+      url: "/terminals/t1",
+      terminalDestination: () => null,
+    });
+    expect({
+      conversation: controller.activeConversation(),
+      fileRange: controller.activeFileRange(),
+    }).toEqual({ conversation: null, fileRange: null });
+  });
+
+  it("スレッドのファイルの画面では、ファイルの範囲を元の会話にする", () => {
+    const controller = new BufferController({
+      url: "/conversations/t1/file?path=src%2Forder.ts",
+      conversationRoot: (id) => (id === "t1" ? "c1" : id),
+    });
+    expect(controller.activeFileRange()).toEqual({ kind: "conversation", id: "c1" });
+  });
+
+  it("ターミナルの送り先がスレッドのときは、ファイルの範囲を元の会話にする", () => {
+    const controller = new BufferController({
+      url: "/terminals/t1",
+      terminalDestination: () => "t1",
+      conversationRoot: (id) => (id === "t1" ? "c1" : id),
+    });
+    expect(controller.activeFileRange()).toEqual({ kind: "conversation", id: "c1" });
+  });
+
+  it("右の表示も案内も変わらないときは、syncRight で通知しない", () => {
+    let destination: string | null = null;
+    const controller = new BufferController({
+      url: "/terminals/t1",
+      terminalDestination: () => destination,
+    });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    const listener = vi.fn();
+    const stop = controller.subscribe(listener);
+    controller.syncRight();
+    expect(listener).not.toHaveBeenCalled();
+    destination = "c1";
+    controller.syncRight();
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it("右のウィンドウを閉じているときは、送り先の会話が変わっても syncRight で通知しない", () => {
+    let destination: string | null = "c1";
+    const controller = new BufferController({
+      url: "/terminals/t1",
+      terminalDestination: () => destination,
+    });
+    const listener = vi.fn();
+    const stop = controller.subscribe(listener);
+    destination = null;
+    controller.syncRight();
+    expect(listener).not.toHaveBeenCalled();
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    listener.mockClear();
+    destination = "c1";
+    controller.syncRight();
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

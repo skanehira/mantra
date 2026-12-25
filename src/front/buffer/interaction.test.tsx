@@ -847,19 +847,20 @@ describe("画面の記憶の操作中のウィンドウ", () => {
     });
     expect(active()).toBe("right");
     act(() => controller.closeRight());
-    expect(controller.positions.screen("/conversations/c1")).toEqual({
+    expect({
+      screen: controller.positions.screen("/conversations/c1"),
+      right: controller.positions.right(),
+    }).toEqual({
+      screen: { active: "main" },
       right: { current: null, stack: [] },
-      active: "main",
     });
   });
   it("画面の記憶から戻した右のウィンドウで Ctrl+h を押すと 1 つ前の表示に戻り、積んだ順が無ければ閉じる", () => {
     const earlier = { view: "timeline", target: "c1" };
     const shown = { view: "file-tree", target: "c1" };
     const positions = new PositionStore();
-    positions.setScreen("/", {
-      right: { current: shown, stack: [earlier] },
-      active: "right",
-    });
+    positions.setRight({ current: shown, stack: [earlier] });
+    positions.setScreen("/", { active: "right" });
     const controller = new BufferController({
       positions,
       url: "/",
@@ -873,10 +874,12 @@ describe("画面の記憶の操作中のウィンドウ", () => {
       right: controller.right.current,
       active: controller.snapshot().active,
       memory: positions.screen("/"),
+      stored: positions.right(),
     }).toEqual({
       right: earlier,
       active: "right",
-      memory: { right: { current: earlier, stack: [] }, active: "right" },
+      memory: { active: "right" },
+      stored: { current: earlier, stack: [] },
     });
     key(views[2], "h", true);
     expect({
@@ -884,11 +887,13 @@ describe("画面の記憶の操作中のウィンドウ", () => {
       closed: controller.rightClosed,
       active: controller.snapshot().active,
       memory: positions.screen("/"),
+      stored: positions.right(),
     }).toEqual({
       right: null,
       closed: true,
       active: "main",
-      memory: { right: { current: null, stack: [] }, active: "main" },
+      memory: { active: "main" },
+      stored: { current: null, stack: [] },
     });
   });
 
@@ -3550,10 +3555,7 @@ describe("分割ウィンドウ", () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     await controller.openInNewSplit("vertical", "/conversations/c2", "none");
     controller.focusSplit("w1");
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: null, stack: [] },
-      active: "tree",
-    });
+    controller.positions.setScreen("/conversations/c2", { active: "tree" });
     const { headingBold } = mountSplits(controller);
     await act(async () => {
       await controller.run("win.down");
@@ -3609,12 +3611,11 @@ describe("分割ウィンドウ", () => {
     expect(controller.snapshot().active).toBe("main");
   });
 
-  it("フォーカスを別の分割ウィンドウへ移すと右のウィンドウはその分割ウィンドウの表示に切り替わり、戻すと元の表示に戻る", async () => {
+  it("フォーカスを別の分割ウィンドウへ移すと右のウィンドウは閉じず、移った先の会話のタイムラインに切り替わり、戻すと元の会話のタイムラインに戻る", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     controller.openRight({ view: "timeline", target: "c1" });
     controller.focus("main");
     await controller.openInNewSplit("vertical", "/conversations/c2", "none");
-    controller.openRight({ view: "file-tree", target: "c2" });
     controller.focus("main");
     const { headingBold } = mountSplits(controller, {
       renderRight: (view) => (
@@ -3623,22 +3624,22 @@ describe("分割ウィンドウ", () => {
         </Frame>
       ),
     });
-    expect(screen.getByRole("region", { name: "file-tree" })).toBeInTheDocument();
-    act(() => controller.focus("main"));
-    act(() => {
-      controller.focusSplit("w1");
-    });
     expect({
       current: controller.right.current,
       region: screen.getByRole("region", { name: "timeline" }) !== null,
     }).toEqual({
-      current: { view: "timeline", target: "c1" },
+      current: { view: "timeline", target: "c2" },
       region: true,
     });
     act(() => {
+      controller.focusSplit("w1");
+    });
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    expect(screen.getByRole("region", { name: "timeline" })).toBeInTheDocument();
+    act(() => {
       controller.focusSplit("w2");
     });
-    expect(controller.right.current).toEqual({ view: "file-tree", target: "c2" });
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c2" });
     expect(headingBold("画面 w2")).toBe(true);
   });
 
@@ -4224,7 +4225,7 @@ describe("分割ウィンドウ", () => {
     }).toEqual({ prompt: null, stored: null, closed: 1, memory: "right" });
   });
 
-  it("右のウィンドウの入力欄を開いたまま主のウィンドウへ移ると、:q と win.close は操作中の分割ウィンドウを閉じる", async () => {
+  it("右のウィンドウの入力欄を開いたまま主のウィンドウへ移ると、:q と win.close は操作中の分割ウィンドウを閉じ、右のウィンドウは閉じずに残った分割の会話に合わせる", async () => {
     const setup = async () => {
       const controller = new BufferController({ url: "/a", navigate: vi.fn() });
       await controller.openInNewSplit("vertical", "/b", "none");
@@ -4250,8 +4251,8 @@ describe("分割ウィンドウ", () => {
       quit: { ids: byQuit.splitWindows.ids(), right: byQuit.right.current },
       close: { ids: byClose.splitWindows.ids(), right: byClose.right.current },
     }).toEqual({
-      quit: { ids: ["w2"], right: null },
-      close: { ids: ["w2"], right: null },
+      quit: { ids: ["w2"], right: { view: "timeline", target: "a" } },
+      close: { ids: ["w2"], right: { view: "timeline", target: "a" } },
     });
   });
 
@@ -4578,7 +4579,7 @@ describe("分割ウィンドウ", () => {
     });
   });
 
-  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して左の分割にフォーカスを移し、右のウィンドウを引き継ぐ", async () => {
+  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して左の分割にフォーカスを移し、右のウィンドウは閉じずにその会話の内容へ切り替える", async () => {
     const navigate = vi.fn();
     const controller = new BufferController({ url: "/conversations/c1", navigate });
     controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
@@ -4599,20 +4600,29 @@ describe("分割ウィンドウ", () => {
       urls: ["/conversations/c1", "/conversations/c2"],
       active: "main",
       right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      memory: { right: { current: { view: "timeline", target: "c2" }, stack: [] }, active: "main" },
+      memory: { active: "main" },
       navigate: [["/conversations/c2", undefined]],
     });
   });
 
-  it("既存の会話を新しい分割ウィンドウで開くとき、その会話の画面の記憶があれば右のウィンドウと操作中のウィンドウを記憶に従う", async () => {
+  it("既存の会話を新しい分割ウィンドウで開くと、右のウィンドウの会話の特定の項目の表示は移った先の会話の一覧に切り替わる", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    controller.openRight({ view: "subagent", target: "c1/a", parent: "c1" }, { focus: false });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    await controller.openExistingInNewSplit("vertical", "/conversations/c2");
+    expect(controller.right.state()).toEqual({
+      current: { view: "timeline", target: "c2" },
+      stack: [{ view: "subagents", target: "c2", parent: "c2" }],
+    });
+  });
+
+  it("既存の会話を新しい分割ウィンドウで開くとき、その会話の画面の記憶があれば操作中のウィンドウを記憶に従い、右のウィンドウは閉じずにその会話の内容へ切り替える", async () => {
     const controller = new BufferController({
       url: "/conversations/c1",
       navigate: vi.fn(),
     });
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      active: "right",
-    });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    controller.positions.setScreen("/conversations/c2", { active: "right" });
     await controller.openExistingInNewSplit("vertical", "/conversations/c2");
     expect({
       focused: controller.snapshot().splitId,
@@ -4623,19 +4633,14 @@ describe("分割ウィンドウ", () => {
       focused: "w2",
       active: "right",
       right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      memory: {
-        right: { current: { view: "timeline", target: "c2" }, stack: [] },
-        active: "right",
-      },
+      memory: { active: "right" },
     });
   });
 
   it("既存の会話を新しい分割ウィンドウで開くとき、画面の記憶の操作中のウィンドウが左のツリーなら主のウィンドウとして扱い、記憶も主のウィンドウに書き換える", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      active: "tree",
-    });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    controller.positions.setScreen("/conversations/c2", { active: "tree" });
     await controller.openExistingInNewSplit("vertical", "/conversations/c2");
     expect({
       focused: controller.snapshot().splitId,
@@ -4644,10 +4649,7 @@ describe("分割ウィンドウ", () => {
     }).toEqual({
       focused: "w2",
       active: "main",
-      memory: {
-        right: { current: { view: "timeline", target: "c2" }, stack: [] },
-        active: "main",
-      },
+      memory: { active: "main" },
     });
   });
 
@@ -4681,10 +4683,7 @@ describe("分割ウィンドウ", () => {
   it("左のツリーにフォーカスがある状態で既存の会話を新しい分割ウィンドウで開いても、元の画面の記憶の操作中のウィンドウを tree で上書きしない", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
-    controller.positions.setScreen("/conversations/c1", {
-      right: controller.right.state(),
-      active: "right",
-    });
+    controller.positions.setScreen("/conversations/c1", { active: "right" });
     controller.update({ active: "tree" });
     await controller.openExistingInNewSplit("horizontal", "/conversations/c2");
     expect({
@@ -4746,7 +4745,7 @@ describe("分割ウィンドウ", () => {
       focused: "w2",
       prompt: null,
       stored: null,
-      memory: { right: { current: null, stack: [] }, active: "main" },
+      memory: { active: "main" },
     });
   });
 });
@@ -5791,7 +5790,12 @@ describe("ウィンドウの下の行", () => {
       command: second.controller.snapshot().command,
       notice: second.controller.snapshot().notice,
       right: second.controller.right.current,
-    }).toEqual({ ids: ["w2"], command: null, notice: null, right: null });
+    }).toEqual({
+      ids: ["w2"],
+      command: null,
+      notice: null,
+      right: { view: "timeline", target: "a" },
+    });
   });
 
   it("同じ分割ウィンドウに入力欄と下の行が出るときは入力欄の下に下の行が並ぶ", async () => {

@@ -53,27 +53,25 @@ function fakeWindow(side: string, url: string, focus = vi.fn()): WindowHandle {
 }
 
 describe("画面の記憶", () => {
-  it("別の画面へ移って戻ると、右のウィンドウの表示と積んだ順、操作中のウィンドウを画面ごとに戻す", () => {
+  it("別の画面へ移っても右のウィンドウの表示と積んだ順は残り、戻ると操作中のウィンドウを画面ごとに戻す", () => {
     const app = boot("/conversations/c1");
     app.controller.openRight({ view: "timeline", target: "c1" });
     app.controller.openRight({ view: "file-tree", target: "c1" });
+    const state = {
+      current: { view: "file-tree", target: "c1" },
+      stack: [{ view: "timeline", target: "c1" }],
+    };
     void app.controller.navigate("/");
     expect({
-      right: app.controller.right.current,
+      right: app.controller.right.state(),
       active: app.controller.snapshot().active,
-    }).toEqual({ right: null, active: "main" });
+    }).toEqual({ right: state, active: "right" });
     window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect({
       right: app.controller.right.state(),
       active: app.controller.snapshot().active,
-    }).toEqual({
-      right: {
-        current: { view: "file-tree", target: "c1" },
-        stack: [{ view: "timeline", target: "c1" }],
-      },
-      active: "right",
-    });
+    }).toEqual({ right: state, active: "right" });
     app.close();
   });
   it("右のウィンドウを q で閉じてから別の画面へ移り、元の画面へ戻っても閉じたままである", () => {
@@ -100,7 +98,7 @@ describe("画面の記憶", () => {
     }).toEqual({
       right: { current: thread, stack: [] },
       active: "right",
-      memory: { right: { current: thread, stack: [] }, active: "right" },
+      memory: { active: "right" },
     });
     app.controller.openRight({ view: "stock-list", target: "c1" });
     window.dispatchEvent(new Event("pagehide"));
@@ -129,6 +127,45 @@ describe("画面の記憶", () => {
     window.history.replaceState(null, "", "/");
     window.sessionStorage.clear();
   });
+  it("右のウィンドウを閉じたままスレッドを指定した URL を再読み込みまたは履歴で開くと、そのスレッドを右のウィンドウに出す", () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/conversations/c1?thread=t1");
+    const first = createBrowserController(window, vi.fn());
+    first.controller.closeRight();
+    window.dispatchEvent(new Event("pagehide"));
+    first.dispose();
+    const second = createBrowserController(window, vi.fn());
+    const opened = {
+      right: second.controller.right.current,
+      active: second.controller.snapshot().active,
+    };
+    second.controller.closeRight();
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1?thread=t1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect({
+      opened,
+      popped: {
+        right: second.controller.right.current,
+        active: second.controller.snapshot().active,
+      },
+    }).toEqual({
+      opened: { right: { view: "thread", target: "t1", parent: "c1" }, active: "right" },
+      popped: { right: { view: "thread", target: "t1", parent: "c1" }, active: "right" },
+    });
+    second.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  });
+  it("右のウィンドウを閉じたままスレッドを指定した URL の画面へ履歴で戻ると、URL のスレッドを開く", async () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "stock-list", target: "c1" });
+    app.controller.closeRight();
+    void app.controller.navigate("/");
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1?thread=t1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(app.controller.right.current).toEqual({ view: "thread", target: "t1", parent: "c1" });
+    app.close();
+  });
   it("Ctrl+o でスレッドを指定した URL の画面へ戻るときは画面の記憶を優先する", async () => {
     const app = boot("/conversations/c1");
     app.controller.openRight({ view: "timeline", target: "c1" });
@@ -145,7 +182,7 @@ describe("画面の記憶", () => {
     }).toEqual({ right: { view: "timeline", target: "c1" }, active: "right" });
     app.close();
   });
-  it("初めて開く別の会話へ移ると前の会話のスレッドを閉じ、元の会話へ戻ると記憶からスレッドを開く", () => {
+  it("別の会話へ移るとスレッドの表示はスレッドの一覧に切り替わり、元の会話へ戻るとその会話のスレッドの一覧になる", () => {
     const app = boot("/conversations/c1");
     app.controller.openRight({ view: "thread", target: "t1", parent: "c1" });
     void app.controller.navigate("/conversations/c2");
@@ -154,16 +191,16 @@ describe("画面の記憶", () => {
       active: app.controller.snapshot().active,
       memory: app.controller.positions.screen("/conversations/c2"),
     }).toEqual({
-      right: { current: null, stack: [] },
-      active: "main",
-      memory: { right: { current: null, stack: [] }, active: "main" },
+      right: { current: { view: "stock-thread-list", target: "c2" }, stack: [] },
+      active: "right",
+      memory: { active: "right" },
     });
     void app.controller.navigate("/conversations/c1");
     expect({
       right: app.controller.right.current,
       active: app.controller.snapshot().active,
     }).toEqual({
-      right: { view: "thread", target: "t1", parent: "c1" },
+      right: { view: "stock-thread-list", target: "c1" },
       active: "right",
     });
     app.close();
@@ -228,7 +265,7 @@ describe("画面の記憶", () => {
       active: app.controller.snapshot().active,
     }).toEqual({
       right: { current: backup, stack: [] },
-      memory: { right: { current: backup, stack: [] }, active: "right" },
+      memory: { active: "right" },
       active: "right",
     });
     app.close();
@@ -259,7 +296,8 @@ describe("画面の記憶", () => {
     (_, url, key) => {
       const right = { view: "timeline", target: "c1" };
       const app = boot("/conversations/c1", {
-        screens: [[key, { right: { current: right, stack: [] }, active: "right" }]],
+        right: { current: right, stack: [] },
+        screens: [[key, { active: "right" }]],
       });
       void app.controller.navigate(url);
       expect({
@@ -286,19 +324,19 @@ describe("画面の記憶", () => {
     }).toEqual({ right: timeline, active: "right" });
     app.close();
   });
-  it("?thread= が付いた URL と会話の画面は同じ記憶を戻し、会話の画面とそのファイルの画面は別の記憶になる", () => {
+  it("?thread= が付いた URL と会話の画面は同じ操作中のウィンドウの記憶を戻し、右のウィンドウは画面を移っても保つ", () => {
     const timeline = { view: "timeline", target: "c1" };
-    const fileTree = { view: "file-tree", target: "c1" };
     const app = boot(
       "/conversations/c1?thread=t1",
       {
         screens: [
-          ["/conversations/c1", { right: { current: timeline, stack: [] }, active: "right" }],
-          ["/conversations/c1/file", { right: { current: fileTree, stack: [] }, active: "main" }],
+          ["/conversations/c1", { active: "right" }],
+          ["/conversations/c1/file", { active: "main" }],
         ],
       },
       { mantraDepth: 0 },
     );
+    app.controller.openRight({ view: "timeline", target: "c1" });
     expect({
       right: app.controller.right.current,
       active: app.controller.snapshot().active,
@@ -307,7 +345,7 @@ describe("画面の記憶", () => {
     expect({
       right: app.controller.right.current,
       active: app.controller.snapshot().active,
-    }).toEqual({ right: fileTree, active: "main" });
+    }).toEqual({ right: timeline, active: "main" });
     window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
     window.dispatchEvent(new PopStateEvent("popstate"));
     expect({
@@ -365,6 +403,163 @@ describe("画面の記憶", () => {
       memory: app.controller.positions.screen("/conversations/c1")?.active,
     }).toEqual({ active: "main", focus: true, memory: "main" });
     unregister();
+    app.close();
+  });
+});
+
+describe("右のウィンドウの表示の切り替え", () => {
+  it.each([
+    [
+      "スレッドの表示",
+      { view: "thread", target: "t1", parent: "c1" },
+      { view: "stock-thread-list", target: "c2" },
+    ],
+    [
+      "ストックの 1 件の表示",
+      { view: "stock-item", target: "i1", parent: "c1" },
+      { view: "stock-list", target: "c2" },
+    ],
+    [
+      "サブエージェントの表示",
+      { view: "subagent", target: "c1/a", parent: "c1" },
+      { view: "subagents", target: "c2", parent: "c2" },
+    ],
+    [
+      "コマンドの表示",
+      { view: "command", target: "c1/t", parent: "c1" },
+      { view: "commands", target: "c2", parent: "c2" },
+    ],
+    ["タスクの詳細", { view: "timeline-task", target: "c1" }, { view: "timeline", target: "c2" }],
+    ["ストックの一覧", { view: "stock-list", target: "c1" }, { view: "stock-list", target: "c2" }],
+    [
+      "スレッドの一覧",
+      { view: "stock-thread-list", target: "c1" },
+      { view: "stock-thread-list", target: "c2" },
+    ],
+    [
+      "サブエージェントの一覧",
+      { view: "subagents", target: "c1", parent: "c1" },
+      { view: "subagents", target: "c2", parent: "c2" },
+    ],
+    [
+      "コマンドの一覧",
+      { view: "commands", target: "c1", parent: "c1" },
+      { view: "commands", target: "c2", parent: "c2" },
+    ],
+    ["タイムライン", { view: "timeline", target: "c1" }, { view: "timeline", target: "c2" }],
+    ["ファイルツリー", { view: "file-tree", target: "c1" }, { view: "file-tree", target: "c2" }],
+    [
+      "プロジェクトのファイルツリー",
+      { view: projectFileTreeView, target: "p1" },
+      { view: "file-tree", target: "c2" },
+    ],
+  ])(
+    "別の会話へ移ると、右のウィンドウの %s は閉じずに移った先の会話のものに切り替わる",
+    (_, before, after) => {
+      const app = boot("/conversations/c1");
+      app.controller.openRight(before, { focus: false });
+      void app.controller.navigate("/conversations/c2");
+      expect(app.controller.right.current).toEqual(after);
+      app.close();
+    },
+  );
+  it("操作中の会話が変わっても、バックアップとメッセージの一覧の表示を変えない", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "backups", target: "settings" }, { focus: false });
+    void app.controller.navigate("/conversations/c2");
+    expect(app.controller.right.current).toEqual({ view: "backups", target: "settings" });
+    app.controller.openRight({ view: "messages", target: "" }, { focus: false });
+    void app.controller.navigate("/conversations/c1");
+    expect(app.controller.right.current).toEqual({ view: "messages", target: "" });
+    app.close();
+  });
+  it("別の会話へ移ると積んだ表示の順も切り替え、同じ表示が重なったら現在の表示を優先して 1 つにまとめる", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "stock-list", target: "c1" }, { focus: false });
+    app.controller.openRight({ view: "stock-item", target: "i1", parent: "c1" }, { focus: false });
+    app.controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    void app.controller.navigate("/conversations/c2");
+    expect(app.controller.right.state()).toEqual({
+      current: { view: "timeline", target: "c2" },
+      stack: [{ view: "stock-list", target: "c2" }],
+    });
+    app.close();
+  });
+  it("会話を開いていない画面へ移っても右のウィンドウを閉じず、戻ると同じ表示に戻る", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "timeline", target: "c1" });
+    void app.controller.navigate("/");
+    expect({
+      right: app.controller.right.current,
+      closed: app.controller.rightClosed,
+    }).toEqual({ right: { view: "timeline", target: "c1" }, closed: false });
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    app.close();
+  });
+  it("ファイルツリーはプロジェクトの画面へ移るとそのプロジェクトのツリーに切り替わり、別のプロジェクトへ移ると切り替わる", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "file-tree", target: "c1" }, { focus: false });
+    void app.controller.navigate("/projects/p1");
+    expect(app.controller.right.current).toEqual({ view: projectFileTreeView, target: "p1" });
+    void app.controller.navigate("/projects/p2");
+    expect(app.controller.right.current).toEqual({ view: projectFileTreeView, target: "p2" });
+    app.close();
+  });
+  it("別の画面へ移っても積んだ表示の順は残り、戻ったあと Ctrl+h で 1 つ前の表示に戻れる", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "timeline", target: "c1" });
+    app.controller.openRight({ view: "file-tree", target: "c1" });
+    void app.controller.navigate("/conversations/c2");
+    expect(app.controller.right.state()).toEqual({
+      current: { view: "file-tree", target: "c2" },
+      stack: [{ view: "timeline", target: "c2" }],
+    });
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(app.controller.right.state()).toEqual({
+      current: { view: "file-tree", target: "c1" },
+      stack: [{ view: "timeline", target: "c1" }],
+    });
+    app.controller.previousRight();
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    app.close();
+  });
+  it("再読み込みすると右のウィンドウの表示と積んだ順を戻し、操作中の会話に合わせる", () => {
+    window.sessionStorage.clear();
+    window.history.replaceState(null, "", "/conversations/c1");
+    const first = createBrowserController(window, vi.fn());
+    first.controller.openRight({ view: "timeline", target: "c1" });
+    first.controller.openRight({ view: "file-tree", target: "c1" });
+    void first.controller.navigate("/conversations/c2");
+    window.dispatchEvent(new Event("pagehide"));
+    first.dispose();
+    const second = createBrowserController(window, vi.fn());
+    expect({
+      right: second.controller.right.state(),
+      active: second.controller.snapshot().active,
+    }).toEqual({
+      right: {
+        current: { view: "file-tree", target: "c2" },
+        stack: [{ view: "timeline", target: "c2" }],
+      },
+      active: "right",
+    });
+    second.dispose();
+    window.history.replaceState(null, "", "/");
+    window.sessionStorage.clear();
+  });
+  it("履歴の戻る・進むで右のウィンドウを閉じず、操作中の会話に合わせて内容を切り替える", () => {
+    const app = boot("/conversations/c1");
+    app.controller.openRight({ view: "timeline", target: "c1" });
+    void app.controller.navigate("/conversations/c2");
+    window.history.replaceState({ mantraDepth: 0 }, "", "/conversations/c1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    window.history.replaceState({ mantraDepth: 1 }, "", "/conversations/c2");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    expect(app.controller.right.current).toEqual({ view: "timeline", target: "c2" });
     app.close();
   });
 });
@@ -621,13 +816,11 @@ describe("ブラウザのタブ", () => {
     window.sessionStorage.clear();
     const timeline = { view: "timeline", target: "c1" };
     const first = createBrowserController(window, vi.fn());
-    first.controller.positions.setScreen("/", {
-      right: {
-        current: { view: "example-gone", target: "c1" },
-        stack: [timeline],
-      },
-      active: "right",
+    first.controller.positions.setRight({
+      current: { view: "example-gone", target: "c1" },
+      stack: [timeline],
     });
+    first.controller.positions.setScreen("/", { active: "right" });
     window.dispatchEvent(new Event("pagehide"));
     first.dispose();
     const second = createBrowserController(window, vi.fn());
@@ -654,7 +847,7 @@ describe("プロジェクトの範囲のファイルの画面", () => {
     }).toEqual({ right: { view: projectFileTreeView, target: "p1" }, active: "right" });
     app.close();
   });
-  it("ツリーを開いたままファイルの画面へ移るとツリーを保ち、検索の結果の画面へ移ると閉じる", () => {
+  it("ツリーを開いたままファイルの画面や検索の結果の画面へ移ってもツリーを保つ", () => {
     window.history.replaceState(null, "", "/projects/p1");
     window.sessionStorage.clear();
     const { controller, dispose } = createBrowserController(window, vi.fn());
@@ -662,9 +855,9 @@ describe("プロジェクトの範囲のファイルの画面", () => {
     void controller.navigate("/projects/p1/file?path=README.md&line=1");
     const kept = controller.right.current;
     void controller.navigate("/projects/p1/grep?q=a");
-    expect({ kept, closed: controller.right.current }).toEqual({
+    expect({ kept, searched: controller.right.current }).toEqual({
       kept: { view: projectFileTreeView, target: "p1" },
-      closed: null,
+      searched: { view: projectFileTreeView, target: "p1" },
     });
     dispose();
     window.history.replaceState(null, "", "/");

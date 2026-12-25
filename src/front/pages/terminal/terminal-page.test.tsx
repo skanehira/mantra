@@ -1520,6 +1520,46 @@ it("タイムラインを右のウィンドウに開いた会話で :new termina
   }
 });
 
+it("タイムラインを右に開いたまま、送り先の違うターミナルの分割ウィンドウへフォーカスを移すと、その送り先の会話のタイムラインに切り替わり、戻すと元の会話のタイムラインに戻る", async () => {
+  const { controller, workspace, stop } = conversationWorkspace((id) =>
+    id === "t1" ? "c2" : null,
+  );
+  const rendered = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => <div>{id}</div>}
+      renderRight={(view) => workspace.renderRight(view)}
+    />,
+  );
+  try {
+    await act(async () => {
+      await workspace.loadScreen({ kind: "conversation", id: "c1" }, "w1");
+    });
+    await act(async () => {
+      controller.openRight({ view: "timeline", target: "c1" });
+      controller.focus("main");
+      await controller.openInNewSplit("vertical", "/terminals/t1", "terminal");
+    });
+    const [conversation, terminal] = controller.splitWindows.ids();
+    await waitFor(() => expect(screen.getByText("c2 のタイムライン")).toBeVisible());
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c2" });
+    act(() => {
+      controller.focusSplit(conversation);
+    });
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    act(() => {
+      controller.focusSplit(terminal);
+    });
+    await waitFor(() => expect(screen.getByText("c2 のタイムライン")).toBeVisible());
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c2" });
+  } finally {
+    rendered.unmount();
+    stop();
+  }
+});
+
 it("会話 c1 のタイムラインを右に出したまま :new terminal で w2 を開くと、w2 にフォーカスして timeline.next / timeline.continue / timeline.task が効き、w1 を閉じた後も w2 で効く", async () => {
   const tree = (id: string, title: string) => ({
     id,
@@ -1703,19 +1743,23 @@ it("会話 A から開いたターミナルの分割ウィンドウを会話 B �
     stockSession: vi.fn(),
   });
   try {
-    await workspace.openTerminal({
+    const input = {
       projectId: "p1",
       worktreeId: null,
       conversationId: "c2",
       cols: 120,
       rows: 40,
-    });
+    };
+    const opened = await workspace.openTerminal(input);
+    workspace.rememberTerminal({ opened, input, projectName: "demo" });
     expect({
       current: controller.right.current,
-      memory: controller.positions.screen("/terminals/t1")?.right.current,
+      stored: controller.positions.right()?.current,
+      memory: controller.positions.screen("/terminals/t1"),
     }).toEqual({
       current: { view: "timeline", target: "c2" },
-      memory: { view: "timeline", target: "c2" },
+      stored: { view: "timeline", target: "c2" },
+      memory: { active: "main" },
     });
   } finally {
     window.sessionStorage.removeItem("mantra:terminal:t1");
@@ -1747,6 +1791,70 @@ it("会話を開いていないプロジェクトの画面から :new terminal �
   } finally {
     rendered.unmount();
     stop();
+  }
+});
+
+it("ターミナルの送り先の会話が無くなると、右のウィンドウのタイムラインが案内に替わる", async () => {
+  const key = "mantra:terminal:t1";
+  window.sessionStorage.setItem(
+    key,
+    JSON.stringify({
+      opened: {
+        id: "t1",
+        cwd: "/repo",
+        label: "worktree: demo",
+        conversationId: "c1",
+        reused: false,
+      },
+      input: { projectId: "p1", worktreeId: null, conversationId: "c1", cols: 120, rows: 40 },
+      projectName: "demo",
+    }),
+  );
+  const { controller, workspace, stop } = terminalRightWorkspace({ url: "/terminals/t1" });
+  const worktrees = createWorktreeWorkspace({
+    browser: window,
+    controller,
+    api: { openTerminal: vi.fn() } as unknown as WorktreeApi,
+    conversations: {
+      get: vi.fn(),
+      projects: vi.fn(async () => []),
+    } as unknown as Pick<ConversationApi, "get" | "projects">,
+    stockSession: vi.fn(),
+  });
+  controller.openRight({ view: "timeline", target: "c1" });
+  const rendered = render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) => <div>{id}</div>}
+        renderRight={(next) => workspace.renderRight(next)}
+      />
+    </SWRConfig>,
+  );
+  try {
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    await act(async () => {
+      worktrees.rememberTerminal({
+        opened: {
+          id: "t1",
+          cwd: "/repo",
+          label: "worktree: demo",
+          conversationId: null,
+          reused: true,
+        },
+        input: { projectId: "p1", worktreeId: null, conversationId: null, cols: 120, rows: 40 },
+        projectName: "demo",
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByText("会話を開くと、タイムラインを使えます。")).toBeVisible(),
+    );
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c1" });
+  } finally {
+    rendered.unmount();
+    stop();
+    window.sessionStorage.removeItem(key);
   }
 });
 
@@ -1792,7 +1900,7 @@ it("保存したターミナルの記録から送り先の会話を読み、記�
   }
 });
 
-it("ターミナルを開き直して送り先が無くなったときは、右のウィンドウの表示を送り先なしに替える", async () => {
+it("ターミナルを開き直して送り先が無くなったときは、右のウィンドウを閉じずに案内を出す", async () => {
   const controller = new BufferController({ url: "/terminals/t1" });
   controller.openRight({ view: "timeline", target: "c1" });
   controller.focus("main");
@@ -1831,19 +1939,23 @@ it("ターミナルを開き直して送り先が無くなったときは、右�
     stockSession: vi.fn(),
   });
   try {
-    await workspace.openTerminal({
+    const input = {
       projectId: "p1",
       worktreeId: null,
       conversationId: null,
       cols: 120,
       rows: 40,
-    });
+    };
+    const opened = await workspace.openTerminal(input);
+    workspace.rememberTerminal({ opened, input, projectName: "demo" });
     expect({
       current: controller.right.current,
-      memory: controller.positions.screen("/terminals/t1")?.right.current,
+      destination: workspace.terminalDestination("t1"),
+      stored: controller.positions.right()?.current,
     }).toEqual({
-      current: { view: "timeline", target: "" },
-      memory: { view: "timeline", target: "" },
+      current: { view: "timeline", target: "c1" },
+      destination: null,
+      stored: { view: "timeline", target: "c1" },
     });
   } finally {
     window.sessionStorage.removeItem("mantra:terminal:t1");
@@ -2230,10 +2342,8 @@ it("再読み込みで背景の分割ウィンドウにファイルの画面を�
       { id: "w2", url: fileUrl, active: "main" },
     ],
   });
-  positions.setScreen("/conversations/c1/file", {
-    right: { current: { view: "timeline", target: "c1" }, stack: [] },
-    active: "main",
-  });
+  positions.setRight({ current: { view: "timeline", target: "c1" }, stack: [] });
+  positions.setScreen("/conversations/c1/file", { active: "main" });
   const { controller, workspace, stop } = terminalRightWorkspace({
     positions,
     url: "/conversations/c2",

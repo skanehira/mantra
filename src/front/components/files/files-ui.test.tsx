@@ -3237,17 +3237,97 @@ test("会話のファイルの画面で Space t を押すと、その会話の�
   }
 });
 
-test("会話の検索結果の画面で Space t を押すと、右のウィンドウに会話を開くよう案内し、右のウィンドウを消さない", async () => {
+test.each([
+  {
+    name: "検索結果",
+    open: async (app: ReturnType<typeof mount>) => {
+      await act(() => app.controller.command(":rg  const  b "));
+      await buffer("ファイルの中身を検索", "src/order.ts:2:  const b = 2;");
+    },
+  },
+  {
+    name: "名前検索の結果",
+    open: async (app: ReturnType<typeof mount>) => {
+      await act(() => app.controller.command(":files order"));
+      await buffer("ファイルの名前を検索", "src/order.ts");
+    },
+  },
+  {
+    name: "差分",
+    open: async (app: ReturnType<typeof mount>) => {
+      await act(() => app.controller.command(":changes"));
+      await buffer("AI が変えた箇所", "-before");
+    },
+  },
+])(
+  "会話の$nameの画面では右のタイムラインがその会話のまま出て、Space t を押すとその会話のタイムラインを開く",
+  async ({ open }) => {
+    const app = mount({}, "/conversations/c1", { progress: timelineProgress });
+    try {
+      await buffer("予約", "詳しくは");
+      act(() => app.controller.openRight({ view: "timeline", target: "c1" }, { focus: false }));
+      await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+      await open(app);
+      await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+      expect(app.controller.right.current).toEqual({ view: "timeline", target: "c1" });
+      act(() => app.controller.closeRight());
+      await act(() => app.controller.run("timeline.open"));
+      await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+      expect(app.controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    } finally {
+      app.close();
+    }
+  },
+);
+
+test("タイムラインを開いたまま会話を開いていない画面へ移ると案内を出し、会話の画面へ戻ると同じタイムラインが再び出る", async () => {
   const app = mount({}, "/conversations/c1", { progress: timelineProgress });
   try {
     await buffer("予約", "詳しくは");
-    await act(() => app.controller.command(":rg  const  b "));
-    await buffer("ファイルの中身を検索", "src/order.ts:2:  const b = 2;");
-    await act(() => app.controller.run("timeline.open"));
+    act(() => app.controller.openRight({ view: "timeline", target: "c1" }, { focus: false }));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+    await act(() => app.controller.navigate("/"));
     await waitFor(() =>
       expect(screen.getByText("会話を開くと、タイムラインを使えます。")).toBeVisible(),
     );
-    expect(app.controller.right.current).toEqual({ view: "timeline", target: "" });
+    expect({
+      region: screen.getByRole("region", { name: "タイムライン" }) !== null,
+      right: app.controller.right.current,
+    }).toEqual({
+      region: true,
+      right: { view: "timeline", target: "c1" },
+    });
+    await act(() => app.controller.navigate("/conversations/c1"));
+    await waitFor(() => expect(screen.getByText("c1 のタイムライン")).toBeVisible());
+  } finally {
+    app.close();
+  }
+});
+
+test("ファイルツリーを開いたまま会話もプロジェクトも開いていない画面へ移ると案内を出し、会話の画面へ戻ると同じツリーが再び出る", async () => {
+  const app = mount({}, "/conversations/c1");
+  try {
+    await buffer("予約", "詳しくは");
+    act(() => app.controller.openRight({ view: "file-tree", target: "c1" }, { focus: false }));
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "ファイル" })).toBeInTheDocument(),
+    );
+    await waitFor(() => expect(screen.getByText("README.md")).toBeVisible());
+    await act(() => app.controller.navigate("/"));
+    await waitFor(() =>
+      expect(
+        screen.getByText("会話かプロジェクトを開くと、ファイルツリーを使えます。"),
+      ).toBeVisible(),
+    );
+    expect({
+      region: screen.getByRole("region", { name: "ファイル" }) !== null,
+      right: app.controller.right.current,
+    }).toEqual({
+      region: true,
+      right: { view: "file-tree", target: "c1" },
+    });
+    await act(() => app.controller.navigate("/conversations/c1"));
+    await waitFor(() => expect(screen.getByText("README.md")).toBeVisible());
   } finally {
     app.close();
   }

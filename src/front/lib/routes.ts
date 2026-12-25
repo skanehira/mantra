@@ -18,7 +18,7 @@ export function requestsConversationTail(route: Route): boolean {
   );
 }
 
-const mainViews = new Set(["file", "grep", "files", "changes"]);
+export const mainViews = new Set(["file", "grep", "files", "changes"]);
 export function opensMainView(route: Route): boolean {
   return (
     ((route.kind === "conversation" || route.kind === "project") &&

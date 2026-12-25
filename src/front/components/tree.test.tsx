@@ -632,7 +632,7 @@ it("タブ内で同じワークスペースを読み直すと要対応とプロ�
       { id, revision, reset: false },
     );
   const positions = reload("a");
-  positions.setScreen("/", { right: { current: null, stack: [] }, active: "tree" });
+  positions.setScreen("/", { active: "tree" });
   const first = urgentTree(undefined, { positions });
   const urgent = await screen.findByRole("button", { name: "要対応 1 件" });
   fireEvent.click(urgent);

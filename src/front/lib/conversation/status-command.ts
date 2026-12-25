@@ -1,5 +1,6 @@
 import type { BufferController } from "../../buffer/controller";
 import type { CompletionItem } from "../../buffer/completion-window";
+import { rightGuide } from "../../buffer/right-window";
 import {
   classifyStage,
   conversationStageLabels,
@@ -121,6 +122,13 @@ export function resolveStatusTarget(
     const view = controller.right.current;
     if (!view) return { kind: "none" };
     if (threadViews.has(view.view)) return { kind: "thread" };
+    if (
+      rightGuide(view, {
+        conversation: controller.activeConversation(),
+        fileRange: controller.activeFileRange(),
+      }) !== null
+    )
+      return { kind: "none" };
     if (conversationRightViews.has(view.view)) {
       const id =
         view.view === "stock-item"

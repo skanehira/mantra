@@ -212,6 +212,43 @@ describe(":status の対象の会話", () => {
     },
   );
 
+  it.each([
+    ["タイムライン", "timeline", "c"],
+    ["ファイルツリー", "file-tree", "c"],
+  ] as const)(
+    "右のウィンドウで%sの案内を出しているときは、会話が特定できないというエラーを出す",
+    async (_case, view, target) => {
+      const f = setup("/");
+      f.right(view, target);
+      await f.run(["pending"]);
+      expect(f.setStatus).not.toHaveBeenCalled();
+      expect(f.notices).toEqual([{ message: noConversationMessage, kind: "error" }]);
+    },
+  );
+
+  it("右のウィンドウでストックの 1 件の表示の案内を出しているときは、会話が特定できないというエラーを出す", async () => {
+    const f = setup("/");
+    f.controller.openRight({ view: "stock-item", target: "item1", parent: "c" }, { focus: false });
+    f.controller.update({ active: "right" });
+    await f.run(["pending"]);
+    expect(f.setStatus).not.toHaveBeenCalled();
+    expect(f.notices).toEqual([{ message: noConversationMessage, kind: "error" }]);
+  });
+
+  it.each(["thread", "stock-thread"] as const)(
+    "右のウィンドウでスレッドの表示 (%s) の案内を出していても、スレッドは変えられないというエラーを出す",
+    async (view) => {
+      const f = setup("/");
+      f.controller.openRight({ view, target: "t", parent: "c" }, { focus: false });
+      f.controller.update({ active: "right" });
+      await f.run(["pending"]);
+      expect(f.setStatus).not.toHaveBeenCalled();
+      expect(f.notices).toEqual([
+        { message: "スレッドのステータスは変えられません", kind: "error" },
+      ]);
+    },
+  );
+
   it("右のウィンドウでストックの 1 件の表示を出しているときは、parent の会話のステータスを変える", async () => {
     const f = setup();
     f.controller.openRight({ view: "stock-item", target: "item1", parent: "c" }, { focus: false });

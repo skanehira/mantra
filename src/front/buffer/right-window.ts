@@ -5,6 +5,9 @@ export type RightView = {
   task?: { id: string; conversationId: string };
 };
 export type RightState = { current: RightView | null; stack: RightView[] };
+export type RightFileRange = { kind: "conversation" | "project"; id: string };
+export type RightContext = { conversation: string | null; fileRange: RightFileRange | null };
+export type RightGuide = { title: string; message: string };
 export const projectFileTreeView = "project-file-tree";
 export const isThreadRight = (view: RightView) =>
   view.view === "thread" || view.view === "stock-thread";
@@ -15,14 +18,65 @@ export const isCommandRight = (view: RightView) =>
   view.view === "commands" || view.view === "command";
 const isFileTree = (view: RightView) =>
   view.view === "file-tree" || view.view === projectFileTreeView;
-const followsConversation = (view: RightView) =>
-  isThreadRight(view) || isStockItemRight(view) || isSubagentRight(view) || isCommandRight(view);
 export const isTimelineView = (view: string): view is "timeline" | "timeline-task" =>
   view === "timeline" || view === "timeline-task";
 const transient = (view: RightView) => isThreadRight(view) && !view.parent;
-const transferable = (view: RightView) => !transient(view) && view.view !== "backups";
-const sameView = (a: RightView, b: RightView) =>
-  a.view === b.view && a.target === b.target && a.parent === b.parent;
+const sameView = (a: RightView, b: RightView) => a.view === b.view && a.target === b.target;
+const identity = (view: RightView) => `${view.view}\u0000${view.target}`;
+const conversationOf = (view: RightView): string | undefined => {
+  switch (view.view) {
+    case "timeline":
+    case "timeline-task":
+    case "stock-list":
+    case "stock-thread-list":
+    case "subagents":
+    case "commands":
+      return view.target;
+    case "stock-item":
+    case "thread":
+    case "stock-thread":
+      return view.parent;
+    case "subagent":
+    case "command": {
+      const slash = view.target.indexOf("/");
+      return slash > 0 ? view.target.slice(0, slash) : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+const conversationBound = (view: RightView) => conversationOf(view) !== undefined;
+const displayName = (view: RightView): string | null => {
+  if (isTimelineView(view.view)) return "タイムライン";
+  if (view.view === "stock-list" || view.view === "stock-item") return "ストック";
+  if (view.view === "stock-thread-list" || isThreadRight(view)) return "スレッド";
+  if (isSubagentRight(view)) return "サブエージェント";
+  if (isCommandRight(view)) return "コマンド";
+  return null;
+};
+const listFor = (view: RightView, conversation: string): RightView => {
+  if (isTimelineView(view.view)) return { view: "timeline", target: conversation };
+  if (view.view === "stock-list" || view.view === "stock-item")
+    return { view: "stock-list", target: conversation };
+  if (view.view === "stock-thread-list" || isThreadRight(view))
+    return { view: "stock-thread-list", target: conversation };
+  if (isSubagentRight(view))
+    return { view: "subagents", target: conversation, parent: conversation };
+  if (isCommandRight(view)) return { view: "commands", target: conversation, parent: conversation };
+  return view;
+};
+export function rightGuide(view: RightView, context: RightContext): RightGuide | null {
+  if (isFileTree(view)) {
+    if (context.fileRange) return null;
+    return {
+      title: "ファイル",
+      message: "会話かプロジェクトを開くと、ファイルツリーを使えます。",
+    };
+  }
+  if (!conversationBound(view) || context.conversation !== null) return null;
+  const name = displayName(view);
+  return name === null ? null : { title: name, message: `会話を開くと、${name}を使えます。` };
+}
 export class RightWindow {
   current: RightView | null;
   private revision = 0;
@@ -71,32 +125,37 @@ export class RightWindow {
     this.current = null;
     this.stack = [];
   }
-  navigate(kind: string, target: string): void {
+  follow(context: RightContext): boolean {
+    const transform = (view: RightView): RightView => {
+      if (isFileTree(view)) {
+        if (!context.fileRange) return view;
+        const kind = context.fileRange.kind === "project" ? projectFileTreeView : "file-tree";
+        if (view.view === kind && view.target === context.fileRange.id) return view;
+        return { view: kind, target: context.fileRange.id };
+      }
+      if (!conversationBound(view) || context.conversation === null) return view;
+      if (conversationOf(view) === context.conversation) return view;
+      return listFor(view, context.conversation);
+    };
+    const previous = JSON.stringify({ current: this.current, stack: this.stack });
+    const current = this.current && transform(this.current);
+    const mapped = this.stack.map(transform);
+    const seen = new Set<string>();
+    if (current) seen.add(identity(current));
+    const stack: RightView[] = [];
+    for (let index = mapped.length - 1; index >= 0; index -= 1) {
+      const view = mapped[index];
+      const key = identity(view);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      stack.unshift(view);
+    }
+    const next = { current, stack };
+    if (JSON.stringify(next) === previous) return false;
     this.revision++;
-    if (kind === "project-file") {
-      this.current =
-        this.current && isFileTree(this.current) ? { view: projectFileTreeView, target } : null;
-      this.stack = [];
-      return;
-    }
-    const related = (view: RightView) =>
-      transferable(view) &&
-      (!followsConversation(view) ||
-        ((kind === "conversation" || kind === "file") && view.parent === target));
-    this.stack = this.stack.filter(related);
-    if (!this.current) return;
-    if (!related(this.current) || !["conversation", "file"].includes(kind)) {
-      this.close();
-      return;
-    }
-    const retarget = (view: RightView) =>
-      isFileTree(view)
-        ? { view: "file-tree", target }
-        : followsConversation(view)
-          ? view
-          : { ...view, target };
-    this.current = retarget(this.current);
-    this.stack = this.stack.map(retarget);
+    this.current = current;
+    this.stack = stack;
+    return true;
   }
   state(): RightState {
     return {

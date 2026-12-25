@@ -741,3 +741,80 @@ test("分割ウィンドウで開いた確認・コマンド行・検索の欄�
     db.close();
   }
 });
+
+test("左右に分割した 2 つの分割ウィンドウで会話を開き、左でタイムラインを開いて右へフォーカスを移すと、タイムラインは閉じず右の会話のものに切り替わり、左へ戻すと左の会話のものに戻る", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME!;
+  const secondId = "00000000000000000000000205";
+  const secondTitle = "右の会話";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    const at = Date.now();
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,'idle',1,?)",
+    ).run(secondId, cwd, secondTitle, at);
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+    ).run(secondId, JSON.stringify({ text: "右の会話の本文", parent_tool_use_id: null }), at);
+    db.prepare(
+      "INSERT INTO timeline_reports(conversation_id,through_seq,created_at,text,recap) VALUES (?,0,?,?,NULL)",
+    ).run(secondId, at, "- 右の会話の報告");
+    db.prepare(
+      "INSERT INTO timeline_reports(conversation_id,through_seq,created_at,text,recap) VALUES (?,0,?,?,NULL)",
+    ).run(chatId, at, "- 左の会話の報告");
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("p");
+    const dialog = page.getByRole("dialog", { name: "切り替える" });
+    await expect(dialog.getByRole("combobox")).toBeFocused();
+    await page.keyboard.type("右の会話");
+    await expect(dialog.getByRole("option", { selected: true })).toContainText(secondTitle);
+    await page.keyboard.press("Control+v");
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/conversations/${secondId}$`));
+    await expect(page.locator("[data-split-window]")).toHaveCount(2);
+    await expect(page.getByRole("region", { name: secondTitle, exact: true })).toBeVisible();
+    await capture(page, "左右に分割した 2 つの会話の画面");
+
+    await page.keyboard.press("Space");
+    await page.keyboard.press("t");
+    const timeline = page.getByRole("region", { name: "タイムライン", exact: true });
+    await expect(timeline.getByRole("option", { name: "右の会話の報告" })).toBeVisible();
+    await capture(page, "左の会話のタイムラインを開いた状態");
+
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("h");
+    await expect(
+      page
+        .getByRole("region", { name: secondTitle, exact: true })
+        .getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("l");
+    await expect(timeline.getByRole("option", { name: "左の会話の報告" })).toBeVisible();
+    await expect(timeline.getByRole("option", { name: "右の会話の報告" })).toHaveCount(0);
+    await capture(
+      page,
+      "右の分割ウィンドウへフォーカスを移すとタイムラインが右の会話のものに切り替わった状態",
+    );
+
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("h");
+    await expect(timeline.getByRole("option", { name: "右の会話の報告" })).toBeVisible();
+    await expect(timeline.getByRole("option", { name: "左の会話の報告" })).toHaveCount(0);
+    await capture(page, "左の分割ウィンドウへ戻すとタイムラインが左の会話のものに戻った状態");
+  } finally {
+    db.prepare("DELETE FROM timeline_reports WHERE conversation_id IN (?, ?)").run(
+      secondId,
+      chatId,
+    );
+    db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
+    db.close();
+  }
+});

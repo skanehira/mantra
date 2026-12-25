@@ -246,8 +246,8 @@
 
 - 表示は、記録が届くたびと、まとまり・結果・差分を開閉するたびに行を作り直し、全体の置き換え (`replaceAll`) で渡す。置き換えは文字の変わった行だけを替えるので、読んでいた位置の表示は動かない (`features/buffer-ui.md`「追記と行の書き換え」)。開いているまとまりと結果の開閉は保つ
 - 表示では、カーソルが末尾の行にあれば新しい末尾の行へ動かし、末尾以外にあれば動かさない (BR-093。`features/conversation.md`「表示の追従と読み込み」と同じ)
-- 右のウィンドウの表示と積んだ順は、ほかの表示と同じく画面ごとに `sessionStorage` に覚え、会話の画面へ戻ると開き直す (`features/buffer-ui.md`「画面ごとの右のウィンドウと操作中のウィンドウ」)
-- 一覧と表示は、開いている会話のものである。初めて開く別の会話へ移ると閉じ、積んだ順からも外す (`features/buffer-ui.md`「ウィンドウの構成と移動」)
+- 右のウィンドウの表示と積んだ順は、ほかの表示と同じくタブと表示先ごとに覚え、再読み込みで戻す (`features/window-manager.md`「右のウィンドウの表示と閉じる操作」)
+- 一覧と表示は、操作中の分割ウィンドウの会話のものである。別の会話へ移ると、一覧は移った先の会話の一覧に切り替わり、表示は移った先の会話の一覧に切り替わる (`features/window-manager.md`「右のウィンドウの表示と閉じる操作」)
 
 ## API
 
@@ -267,7 +267,7 @@
 | サブエージェントの表示 (バッファのウィンドウ) | UI | `src/front/components/subagent/SubagentWindow.tsx` | 作る |
 | 一覧の初期位置 (`listStartLine`) と、検索用の文と行の描画を結び付ける `subagentListLines`。詳細では会話の `lines.ts` で行を組み立て、依頼の文に `markdown` の印を付ける。表示ごとにまとまりと結果の開閉と移る先を記録する | UI | `src/front/lib/subagent/lines.ts`、`src/front/lib/subagent/view-state.ts` | 作る |
 | 一覧と表示を右のウィンドウに出し、記録が届くたびに更新する | UI | `src/front/lib/subagent/workspace.tsx` | 作る |
-| 右のウィンドウの表示の種類 (`subagents`・`subagent`) と、別の会話へ移ったときに外す決まり | UI (土台) | `src/front/buffer/right-window.ts` | 足す |
+| 右のウィンドウの表示の種類 (`subagents`・`subagent`) と、別の会話へ移ったときに一覧へ切り替える決まり | UI (土台) | `src/front/buffer/right-window.ts` | 足す |
 | 割り当て `subagent.list` (Space a)、Space の候補、ヘルプの節 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 会話の画面とスレッドの表示に一覧と表示を組み込む | UI | `src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/workspace.tsx` | 足す |
 | 記録から回ごとの作業時間とサブエージェントの合計を求める `workDurationMs`。動いている回は今の時刻までの時間を足し、回の時間が決まらないときは null を返す | 共有 | `src/shared/conversation/subagents.ts` | 足す |

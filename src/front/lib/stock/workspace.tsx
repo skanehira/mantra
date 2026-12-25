@@ -202,6 +202,13 @@ export function createStockWorkspace({
     }
     return value;
   };
+  const scopeFor = (id: string) => lookup?.(id) ?? scopes.get(id);
+  const stockFor = (id: string) => {
+    const scope = scopeFor(id);
+    if (!scope) return undefined;
+    scopes.set(id, scope);
+    return { stock: session(id), scope };
+  };
   const route = () => parseRoute(controller.options.url ?? "/");
   const focusedScope = () => {
     const value = route();
@@ -511,8 +518,9 @@ export function createStockWorkspace({
   function itemAt(ctx: ActionContext, stock: StockSession) {
     if (ctx.view === stockItemView) {
       const right = controller.right.current;
-      if (!right || right.view !== stockItemView) return undefined;
-      return stock
+      if (!right || right.view !== stockItemView || !right.parent) return undefined;
+      const target = sessions.get(right.parent) ?? session(right.parent);
+      return target
         .snapshot()
         .items.find((item) => item.id === right.target && item.state === "stocked");
     }
@@ -577,8 +585,10 @@ export function createStockWorkspace({
 
   function prepareThread() {
     const view = controller.right.current;
-    const stock = current()?.stock;
-    if (!stock || !view || !isThreadRight(view) || view.parent !== stock.id) return;
+    if (!view || !isThreadRight(view) || !view.parent) return;
+    const value = stockFor(view.parent);
+    if (!value) return;
+    const { stock } = value;
     const entries = threadSessions.get(stock) ?? new Map<string, ConversationSession>();
     threadSessions.set(stock, entries);
     if (!entries.has(view.target)) {
@@ -605,9 +615,10 @@ export function createStockWorkspace({
 
   const quoteItem = () => {
     const view = controller.right.current;
-    if (!view || view.view !== stockItemView) return undefined;
-    const item = current()
-      ?.stock.snapshot()
+    if (!view || view.view !== stockItemView || !view.parent) return undefined;
+    const target = sessions.get(view.parent) ?? session(view.parent);
+    const item = target
+      .snapshot()
       .items.find((entry) => entry.id === view.target && entry.state === "stocked");
     return item && item.quote.text.split(/\r?\n/).length > 2 ? item : undefined;
   };
@@ -802,10 +813,6 @@ export function createStockWorkspace({
     const scope = lookup?.(conversationId) ?? scopes.get(conversationId);
     if (scope) return jump(scope, quote);
   };
-  const jumpCurrent = (quote: Quote) => {
-    const value = current();
-    if (value) return jump(value.scope, quote);
-  };
   const finishThread = () => {
     const value = current();
     if (value) openList(value.stock);
@@ -832,55 +839,69 @@ export function createStockWorkspace({
       sessions.get(id)?.adoptDestination(destination);
     },
     right(view: RightView) {
-      const value = current();
-      if (!value) return null;
-      const { stock, scope } = value;
-      if (view.view === stockView && view.target === stock.id)
+      if (view.view === stockView) {
+        const value = stockFor(view.target);
+        if (!value) return null;
         return (
-          <StockWindow key={stock.id} stock={stock} title={scope.title} openItem={opener(stock)} />
+          <StockWindow
+            key={value.stock.id}
+            stock={value.stock}
+            title={value.scope.title}
+            openItem={opener(value.stock)}
+          />
         );
-      if (view.view === stockItemView && view.parent === stock.id)
+      }
+      if (view.view === stockItemView) {
+        if (!view.parent) return null;
+        const value = stockFor(view.parent);
+        if (!value) return null;
         return (
           <StockItemWindow
-            key={`${stock.id}:${view.target}`}
-            stock={stock}
+            key={`${value.stock.id}:${view.target}`}
+            stock={value.stock}
             id={view.target}
-            parent={stock.id}
-            title={scope.title}
+            parent={value.stock.id}
+            title={value.scope.title}
             controller={controller}
-            jump={jumpCurrent}
+            jump={(quote) => jump(value.scope, quote)}
             missing={missingStockItem}
             quoteOpen={quoteOpen}
           />
         );
-      if (view.view === threadListView && view.target === stock.id) {
-        const cursor = listCursor?.stock === stock ? listCursor : undefined;
+      }
+      if (view.view === threadListView) {
+        const value = stockFor(view.target);
+        if (!value) return null;
+        const cursor = listCursor?.stock === value.stock ? listCursor : undefined;
         return (
           <ThreadList
             key={cursor ? `cursor:${cursor.key}` : "list"}
-            stock={stock}
-            title={scope.title}
+            stock={value.stock}
+            title={value.scope.title}
             open={pickThread}
             now={() => env.now()}
             cursor={cursor}
           />
         );
       }
-      if (isThreadRight(view) && view.parent === stock.id) {
-        const thread = threadSessions.get(stock)?.get(view.target);
+      if (isThreadRight(view)) {
+        if (!view.parent) return null;
+        const value = stockFor(view.parent);
+        if (!value) return null;
+        const thread = threadSessions.get(value.stock)?.get(view.target);
         if (!thread) return null;
         return (
           <ThreadWindow
-            key={`${stock.id}:${view.target}`}
+            key={`${value.stock.id}:${view.target}`}
             session={thread}
             id={view.target}
-            stock={stock}
-            parentTitle={scope.title}
+            stock={value.stock}
+            parentTitle={value.scope.title}
             controller={controller}
             conversations={conversations}
             subscribe={subscribe}
             connectThread={connectThread}
-            jump={jumpCurrent}
+            jump={(quote) => jump(value.scope, quote)}
             finished={finishThread}
             missing={missingThread}
             now={() => env.now()}

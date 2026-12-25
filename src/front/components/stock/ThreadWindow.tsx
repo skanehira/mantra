@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import useSWR from "swr";
 import { destinationName } from "../../../shared/agent";
 import type { Quote } from "../../../shared/stock";
-import { isThreadRight } from "../../buffer/right-window";
+import { isThreadRight, rightGuide } from "../../buffer/right-window";
 import type { BufferController, OuterButton } from "../../buffer/controller";
 import { firstKeys } from "../../buffer/hints";
 import { ConversationSettingsButton } from "../conversation/ConversationSettings";
@@ -111,7 +111,14 @@ export function ThreadWindow({
     data === id && target?.kind === "thread" && target.parentConversationId === stock.id && !denied;
   const focused = () => {
     const view = controller.right.current;
-    return view && isThreadRight(view) && view.target === id && view.parent === stock.id;
+    if (!view || !isThreadRight(view) || view.target !== id || view.parent !== stock.id)
+      return false;
+    return (
+      rightGuide(view, {
+        conversation: controller.activeConversation(),
+        fileRange: controller.activeFileRange(),
+      }) === null
+    );
   };
   useEffect(() => {
     if (error instanceof ConversationApiError && error.status === 404) missing(id, stock.id);

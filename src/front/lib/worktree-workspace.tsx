@@ -84,11 +84,14 @@ export function createWorktreeWorkspace({
     }
   }
   const read = (id: string) => readStored(id) ?? homeTerminalRecord(storage, id);
+  controller.options.terminalDestination = (id) => read(id)?.opened.conversationId ?? null;
+  controller.syncRight();
   function remember(record: TerminalRecord) {
     const { id } = record.opened;
     const home = record.input.projectId === null;
     if (space && home) storage.removeItem(key(id, false));
     storage.setItem(key(id, home), JSON.stringify(record));
+    controller.syncRight();
   }
 
   const findDestination = (id: string) =>
@@ -114,13 +117,6 @@ export function createWorktreeWorkspace({
       const destination = await findDestination(opened.conversationId).catch(() => undefined);
       if (destination === null) result = { ...opened, conversationId: null };
     }
-    const previous = read(result.id);
-    if (previous && previous.opened.conversationId !== result.conversationId)
-      controller.retargetRight(
-        `/terminals/${encodeURIComponent(result.id)}`,
-        "conversation",
-        result.conversationId ?? "",
-      );
     return result;
   };
   const showTerminal = (record: TerminalRecord) => {

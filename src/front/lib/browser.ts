@@ -26,37 +26,33 @@ export function applyScreenOpen(
   preferMemory = false,
 ): void {
   const route = parseRoute(url);
-  const destination =
-    route.kind === "conversation" && route.view
-      ? route.view
-      : route.kind === "project" && route.view
-        ? `project-${route.view}`
-        : route.kind;
   const key = screenMemoryKey(url);
   const memory = controller.positions.screen(key);
   const previousActive = controller.snapshot().active;
   const opensMain = !preferMemory && opensMainView(route);
-  if (memory) {
-    controller.right.restore(memory.right);
-    const active = opensMain ? "main" : resolveActive(memory.active, route, controller);
-    controller.applyScreen(url, active);
-  } else {
-    controller.right.navigate(destination, route.id ?? "");
-    const inherited = resolveActive(previousActive, route, controller);
-    controller.applyScreen(url, opensMain ? "main" : inherited);
-  }
-  if (route.kind === "conversation" && route.id && route.thread && (!preferMemory || !memory)) {
+  let active = memory
+    ? opensMain
+      ? "main"
+      : resolveActive(memory.active, route, controller)
+    : opensMain
+      ? "main"
+      : resolveActive(previousActive, route, controller);
+  if (route.kind === "conversation" && route.id && route.thread) {
     const current = controller.right.current;
-    if (
-      !(
-        current &&
-        isThreadRight(current) &&
-        current.target === route.thread &&
-        current.parent === route.id
-      )
-    )
-      controller.openRight({ view: "thread", target: route.thread, parent: route.id });
+    const sameThread =
+      current !== null &&
+      isThreadRight(current) &&
+      current.target === route.thread &&
+      current.parent === route.id;
+    if (!sameThread && (!preferMemory || current === null)) {
+      controller.openRight(
+        { view: "thread", target: route.thread, parent: route.id },
+        { focus: false },
+      );
+      active = "right";
+    }
   }
+  controller.applyScreen(url, active);
 }
 
 export function watchWorkspaceHistory(

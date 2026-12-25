@@ -4,6 +4,7 @@ import { SWRConfig } from "swr";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { App, type ScreenLoader } from "../../App";
 import { BufferController } from "../../buffer/controller";
+import { projectFileTreeView } from "../../buffer/right-window";
 import { createConversationApi } from "../../lib/conversation/api";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
 import { createFilesApi, type FilesApi } from "../../lib/files/api";
@@ -189,6 +190,42 @@ test("（US-066）プロジェクトの画面から開いたファイルでは�
     notice: app.controller.snapshot().notice,
     prompt: app.controller.snapshot().prompt,
   }).toEqual({ e: true, q: false, c: false, notice: null, prompt: null });
+});
+
+test("プロジェクトのファイルツリーを開いたまま別のプロジェクトへ移るとそのツリーに切り替わり、プロジェクトも会話も開いていない画面では案内を出し、戻るとツリーが再び出る", async () => {
+  const app = mount("/projects/p1");
+  await buffer("プロジェクト", "ボード");
+  act(() =>
+    app.controller.openRight({ view: projectFileTreeView, target: "p1" }, { focus: false }),
+  );
+  await buffer("ファイル", "README.md");
+  await act(async () => {
+    await app.controller.navigate("/projects/p2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(app.controller.right.current).toEqual({ view: projectFileTreeView, target: "p2" });
+  await buffer("ファイル", "README.md");
+  await act(async () => {
+    await app.controller.navigate("/");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByText("会話かプロジェクトを開くと、ファイルツリーを使えます。"),
+    ).toBeVisible(),
+  );
+  expect({
+    region: screen.getByRole("region", { name: "ファイル" }) !== null,
+    right: app.controller.right.current,
+  }).toEqual({
+    region: true,
+    right: { view: projectFileTreeView, target: "p2" },
+  });
+  await act(async () => {
+    await app.controller.navigate("/projects/p2");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await buffer("ファイル", "README.md");
 });
 
 test("（US-066）会話もプロジェクトも開いていない画面でファイルツリーを開こうとすると、「会話かプロジェクトを開いてから使えます」が出る", async () => {

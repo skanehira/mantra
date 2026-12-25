@@ -4,14 +4,11 @@ import type { ReactNode } from "react";
 import type { ReadyScreen, ScreenLoader } from "../../App";
 import type { ServerMessage } from "../../../shared/ws";
 import {
-  isStockItemRight,
-  isThreadRight,
   isTimelineView,
   projectFileTreeView,
+  rightGuide,
   type RightView,
 } from "../../buffer/right-window";
-import { stockView } from "../../components/stock/StockWindow";
-import { threadListView } from "../../components/stock/ThreadList";
 import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { createLifecycleWorkspace, type LifecycleOptions } from "../lifecycle/workspace";
 import { ItemWindow } from "../../items/ItemWindow";
@@ -30,13 +27,7 @@ import { createFileRealtime } from "../files/realtime";
 import { createFilesWorkspace, filesRouteViews } from "../files/workspace";
 import type { RealtimeSocket } from "../realtime";
 import { createRealtimeRouting } from "../realtime-routing";
-import {
-  parseRoute,
-  requestsConversationTail,
-  screenKey,
-  screenMemoryKey,
-  type Route,
-} from "../routes";
+import { parseRoute, requestsConversationTail, screenKey, type Route } from "../routes";
 import { Frame } from "../../buffer/Frame";
 import { ConversationApiError } from "./api";
 import { ConversationSession, type ConversationEnvironment } from "./session";
@@ -50,10 +41,6 @@ import { MonitorPane, WaitingActivity, WorkMonitor, type WorkMonitorOptions } fr
 import { timelineActions } from "../work-actions";
 import { createSubagentWorkspace } from "../subagent/workspace";
 import { createCommandWorkspace } from "../commands/workspace";
-import { subagentListView } from "../../components/subagent/SubagentList";
-import { subagentView } from "../../components/subagent/SubagentWindow";
-import { commandListView } from "../../components/command/CommandList";
-import { commandView } from "../../components/command/CommandWindow";
 
 export function createConversationWorkspace(
   api: ConversationApi,
@@ -93,6 +80,7 @@ export function createConversationWorkspace(
   } = {},
 ) {
   const completion = new ConversationCompletion(api, env);
+  if (terminalDestination) controller.options.terminalDestination = terminalDestination;
   const sessions = new Map<string, ConversationSession>();
   const loadedSessions = new WeakSet<ConversationSession>();
   const active = new Map<ConversationSession, () => void>();
@@ -262,6 +250,16 @@ export function createConversationWorkspace(
     if ((file?.agentRevision ?? 0) > (session?.agentRevision ?? 0)) return file;
     return session ?? file;
   };
+  const rootIdOf = (id: string) => {
+    const conversation = storedConversation(id);
+    if (!conversation) return id;
+    if (!conversation.parentConversationId) return conversation.id;
+    return (
+      storedConversation(conversation.parentConversationId)?.id ?? conversation.parentConversationId
+    );
+  };
+  controller.options.conversationRoot = rootIdOf;
+  controller.syncRight();
   const getSnapshot = async (id: string) => {
     const snapshot = await api.get(id);
     if ((snapshot.conversation.agentRevision ?? 0) >= (fileScopes.get(id)?.agentRevision ?? 0))
@@ -412,14 +410,8 @@ export function createConversationWorkspace(
     sessions.set(id, session);
     return session;
   };
-  const hasSavedTimeline = (id: string, splitId?: string) => {
-    const state =
-      splitId === undefined
-        ? controller.right.state()
-        : (controller.positions.screen(screenMemoryKey(controller.splitUrl(splitId)))?.right ?? {
-            current: null,
-            stack: [],
-          });
+  const hasSavedTimeline = (id: string) => {
+    const state = controller.right.state();
     return [state.current, ...state.stack].some(
       (view) => view?.target === id && isTimelineView(view.view),
     );
@@ -525,14 +517,14 @@ export function createConversationWorkspace(
       )
         return;
       resolvedFiles.set(splitId, { opening: openingRevision, id, available });
-      if (available && initial && hasSavedTimeline(id, splitId)) sessionFor(id, initial);
+      if (available && initial && hasSavedTimeline(id)) sessionFor(id, initial);
       releaseUnavailableFileFocus();
       controller.update({});
     };
     try {
       if (route.view && files) {
         const opening = files.takePrepared(route);
-        const restoreTimeline = hasTimelineFile && hasSavedTimeline(id, splitId);
+        const restoreTimeline = hasTimelineFile && hasSavedTimeline(id);
         const fileResolved = (initial?: Snapshot) =>
           hasTimelineFile ? (available: boolean) => resolveFile(available, initial) : undefined;
         if (opening && (!restoreTimeline || sessions.has(id))) {
@@ -550,13 +542,14 @@ export function createConversationWorkspace(
           : conversation;
         if (onScreen()) stock?.enter(root);
         else stock?.remember(root);
+        controller.syncRight();
         controller.update({});
         return files.render(route, root, opening, fileResolved(initial));
       }
       const session = await loadConversation(route.id);
       const parent = session.snapshot().data?.conversation.parentConversationId;
       if (files && parent && !storedConversation(parent)) await getConversation(parent);
-      if (files) controller.update({});
+      controller.update({});
       if (onScreen()) {
         const conversation = session.snapshot().data!.conversation;
         if (conversation.kind !== "thread") stock?.enter(conversation);
@@ -566,6 +559,7 @@ export function createConversationWorkspace(
         if (conversation.kind !== "thread") stock?.remember(conversation);
       }
       loadedSessions.add(session);
+      controller.syncRight();
       return conversationScreen(session, route);
     } catch (error) {
       resolveFile(false);
@@ -604,12 +598,7 @@ export function createConversationWorkspace(
       return shownSession(parseRoute(controller.options.url ?? "/"))?.snapshot().data ?? null;
     },
   };
-  const timelineGuide = (
-    <Frame title="タイムライン" side="right">
-      <p className="px-4 py-2 text-[13px] text-muted">会話を開くと、タイムラインを使えます。</p>
-    </Frame>
-  );
-  const renderRightView = (view: RightView, destination?: string) => {
+  const renderRightView = (view: RightView) => {
     const stockPanel = stock?.right(view);
     if (stockPanel) return stockPanel;
     const subagentPanel = subagents.right(view);
@@ -617,21 +606,20 @@ export function createConversationWorkspace(
     const commandPanel = commands.right(view);
     if (commandPanel) return commandPanel;
     if (view.view === "file-tree" || view.view === projectFileTreeView)
-      return files?.tree(view, destination) ?? null;
+      return files?.tree(view) ?? null;
     if (isTimelineView(view.view)) {
-      const route = parseRoute(controller.options.url ?? "/");
-      if (route.kind !== "conversation" || !route.id) return timelineGuide;
+      if (!view.target) return null;
       const splitId = controller.snapshot().splitId;
-      if (route.view && route.view !== "file") return timelineGuide;
-      const resolved = resolvedFiles.get(splitId);
-      if (
-        route.id !== view.target ||
-        (route.view &&
-          (route.view !== "file" ||
-            resolved?.opening !== controller.splitOpening(splitId) ||
-            !resolved.available))
-      )
-        return null;
+      const route = parseRoute(controller.splitUrl(splitId));
+      if (route.kind === "conversation" && route.view === "file" && route.id === view.target) {
+        const resolved = resolvedFiles.get(splitId);
+        if (
+          !resolved ||
+          resolved.opening !== controller.splitOpening(splitId) ||
+          !resolved.available
+        )
+          return null;
+      }
       const monitor = sessions.get(view.target)?.monitor;
       return monitor ? (
         <MonitorPane
@@ -643,32 +631,7 @@ export function createConversationWorkspace(
         />
       ) : null;
     }
-    return lifecycle?.right(view, destination) ?? null;
-  };
-  const conversationRootId = (id: string) => {
-    const conversation = storedConversation(id);
-    const root = conversation?.parentConversationId
-      ? storedConversation(conversation.parentConversationId)
-      : conversation;
-    return root?.id ?? id;
-  };
-  const terminalRightView = (view: RightView, destination: string): RightView => {
-    if (isTimelineView(view.view)) return { ...view, target: destination };
-    if (view.view === subagentListView || view.view === commandListView)
-      return {
-        ...view,
-        target: destination,
-        ...(view.parent === undefined ? {} : { parent: destination }),
-      };
-    if (view.view === subagentView || view.view === commandView) {
-      const slash = view.target.indexOf("/");
-      return slash > 0 ? { ...view, target: `${destination}${view.target.slice(slash)}` } : view;
-    }
-    if (view.view === "file-tree") return { ...view, target: conversationRootId(destination) };
-    if (view.view === stockView || view.view === threadListView)
-      return { ...view, target: destination };
-    if (isThreadRight(view) || isStockItemRight(view)) return { ...view, parent: destination };
-    return view;
+    return lifecycle?.right(view) ?? null;
   };
   const currentProject = () => {
     const route = parseRoute(controller.options.url ?? "/");
@@ -686,25 +649,16 @@ export function createConversationWorkspace(
     stopConversation: api.stop,
     connection,
     renderRight: (view: RightView) => {
-      const route = parseRoute(controller.options.url ?? "/");
-      if (route.kind === "terminal" && route.id) {
-        const destination = terminalDestination?.(route.id) ?? null;
-        if (isTimelineView(view.view)) {
-          if (!destination) return timelineGuide;
-          const monitor = sessions.get(destination)?.monitor;
-          return monitor ? (
-            <MonitorPane
-              key={destination}
-              monitor={monitor}
-              view={view.view}
-              splitId={controller.snapshot().splitId}
-              subscribe={subscribeTimeline}
-            />
-          ) : null;
-        }
-        if (!destination) return renderRightView(view);
-        return renderRightView(terminalRightView(view, destination), destination);
-      }
+      const guide = rightGuide(view, {
+        conversation: controller.activeConversation(),
+        fileRange: controller.activeFileRange(),
+      });
+      if (guide)
+        return (
+          <Frame title={guide.title} side="right">
+            <p className="px-4 py-2 text-[13px] text-muted">{guide.message}</p>
+          </Frame>
+        );
       return renderRightView(view);
     },
     projectForConversation,
@@ -727,16 +681,7 @@ export function createConversationWorkspace(
             ...timelineActions.open,
             group: "そのほか",
             run: () => {
-              const route = parseRoute(controller.options.url ?? "/");
-              let target: string | null = null;
-              if (
-                route.kind === "conversation" &&
-                route.id &&
-                (!route.view || route.view === "file")
-              )
-                target = route.id;
-              else if (route.kind === "terminal" && route.id)
-                target = terminalDestination?.(route.id) ?? null;
+              const target = controller.activeConversation();
               if (target) {
                 const monitor = sessions.get(target)?.monitor ?? sessionFor(target).monitor;
                 if (monitor) {

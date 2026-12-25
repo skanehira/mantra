@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { RIGHT_WIDTH } from "./right-width";
+import type { RightState } from "./right-window";
 const anchor = {
   id: z.string().optional(),
   seq: z.number().int().nonnegative().optional(),
@@ -21,7 +22,8 @@ const rightStateSchema = z.object({
   current: rightView.nullable(),
   stack: z.array(rightView),
 });
-const screenSchema = z.object({ right: rightStateSchema, active: z.string() });
+const screenSchema = z.object({ active: z.string() });
+const rawScreenSchema = z.object({ right: rightStateSchema.optional(), active: z.string() });
 export type ScreenMemory = z.infer<typeof screenSchema>;
 const jumpSchema = z.object({
   url: z.string(),
@@ -36,9 +38,9 @@ const sideFileSchema = z.object({ path: z.string() });
 export type RememberedSideFile = z.infer<typeof sideFileSchema>;
 const expansionSchema = z.object({ urgent: z.boolean(), projects: z.array(z.string()) });
 export type TreeExpansion = z.infer<typeof expansionSchema>;
-const schema = z.object({
+const rawSchema = z.object({
   positions: z.array(z.tuple([z.string(), positionSchema])),
-  screens: z.array(z.tuple([z.string(), screenSchema])).catch([]),
+  screens: z.array(z.tuple([z.string(), rawScreenSchema])).catch([]),
   right: rightStateSchema.optional(),
   active: z.string().optional(),
   commands: z.array(z.string()),
@@ -49,6 +51,9 @@ const schema = z.object({
   sideRatio: z.number().catch(0.5),
   window: z.unknown().optional(),
 });
+type SavedData = Omit<z.infer<typeof rawSchema>, "screens" | "active"> & {
+  screens: [string, ScreenMemory][];
+};
 export type SavedPosition = z.infer<typeof positionSchema>;
 export type Jump = z.infer<typeof jumpSchema>;
 export type StoragePort = {
@@ -57,7 +62,7 @@ export type StoragePort = {
 };
 export type TimerPort = { schedule(fn: () => void, ms: number): () => void };
 export class PositionStore {
-  private data: z.infer<typeof schema> = {
+  private data: SavedData = {
     positions: [],
     screens: [],
     commands: [],
@@ -68,6 +73,7 @@ export class PositionStore {
     sideRatio: 0.5,
   };
   private legacyScreen: ScreenMemory | null = null;
+  private legacyRights = new Map<string, RightState>();
   private cancelTimer: (() => void) | null = null;
   private storage?: StoragePort;
   private timers?: TimerPort;
@@ -95,17 +101,33 @@ export class PositionStore {
       const raw = storage?.getItem(this.key);
       if (raw) {
         const saved: unknown = JSON.parse(raw);
-        const result = schema.safeParse(saved);
+        const result = rawSchema.safeParse(saved);
         if (result.success) {
-          this.data = { ...result.data, right: undefined, active: undefined };
-          if (
-            saved !== null &&
-            typeof saved === "object" &&
-            !("screens" in saved) &&
-            result.data.right &&
-            result.data.active !== undefined
-          )
-            this.legacyScreen = { right: result.data.right, active: result.data.active };
+          const parsed = result.data;
+          const hasScreens = saved !== null && typeof saved === "object" && "screens" in saved;
+          this.data = {
+            positions: parsed.positions,
+            screens: hasScreens
+              ? parsed.screens.map(([key, value]): [string, ScreenMemory] => [
+                  key,
+                  { active: value.active },
+                ])
+              : [],
+            ...(parsed.right === undefined ? {} : { right: parsed.right }),
+            commands: parsed.commands,
+            jumps: parsed.jumps,
+            rightWidth: parsed.rightWidth,
+            treeOpen: parsed.treeOpen,
+            sideFiles: parsed.sideFiles,
+            sideRatio: parsed.sideRatio,
+            ...(parsed.window === undefined ? {} : { window: parsed.window }),
+          };
+          if (hasScreens) {
+            for (const [key, value] of parsed.screens)
+              if (value.right) this.legacyRights.set(key, value.right);
+          } else if (parsed.active !== undefined) {
+            this.legacyScreen = { active: parsed.active };
+          }
         }
       }
       if (workspace) {
@@ -113,7 +135,9 @@ export class PositionStore {
         if (workspace.reset) {
           this.data.screens = [];
           this.data.window = undefined;
+          this.data.right = undefined;
           this.legacyScreen = null;
+          this.legacyRights.clear();
         }
       }
     } catch {
@@ -130,10 +154,23 @@ export class PositionStore {
     }
   }
   adoptLegacyScreen(key: string): void {
-    if (!this.legacyScreen) return;
-    const legacy = this.legacyScreen;
-    this.legacyScreen = null;
-    if (!this.screen(key)) this.setScreen(key, legacy);
+    if (this.legacyScreen) {
+      const legacy = this.legacyScreen;
+      this.legacyScreen = null;
+      if (!this.screen(key)) this.setScreen(key, legacy);
+    }
+    if (this.data.right === undefined) {
+      const legacyRight = this.legacyRights.get(key);
+      if (legacyRight) this.data.right = legacyRight;
+    }
+    this.legacyRights.clear();
+  }
+  right(): RightState | null {
+    return this.data.right ?? null;
+  }
+  setRight(state: RightState): void {
+    this.data.right = state;
+    this.changed();
   }
   screen(key: string): ScreenMemory | null {
     return this.data.screens.find(([name]) => name === key)?.[1] ?? null;

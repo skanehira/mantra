@@ -97,10 +97,20 @@ export function createFilesWorkspace({
     return route.kind === "conversation" && route.id ? scope(route.id) : undefined;
   };
   const currentTarget = (): FileRange | undefined => {
-    const range = fileRange(controller.options.url ?? "/");
+    const url = controller.options.url ?? "/";
+    const range = fileRange(url);
     if (range?.kind === "project") return projectApi ? range : undefined;
-    const root = currentScope();
-    return root ? { kind: "conversation", id: root.id } : undefined;
+    if (range?.kind === "conversation") {
+      const root = scope(range.id);
+      return root ? { kind: "conversation", id: root.id } : undefined;
+    }
+    const route = parseRoute(url);
+    if (route.kind === "terminal" && route.id) {
+      const destination = controller.options.terminalDestination?.(route.id) ?? null;
+      const root = destination ? scope(destination) : undefined;
+      return root ? { kind: "conversation", id: root.id } : undefined;
+    }
+    return undefined;
   };
   const currentPath = () => {
     const route = currentRoute();
@@ -297,7 +307,8 @@ export function createFilesWorkspace({
   const treeView = (range: Range) => (range === "project" ? projectFileTreeView : "file-tree");
   const currentTree = () => {
     const target = currentTarget();
-    return target && controller.right.current?.view === treeView(target.kind)
+    const view = controller.right.current;
+    return target && view?.view === treeView(target.kind) && view.target === target.id
       ? trees.get(treeKey(target.kind, target.id))
       : undefined;
   };
@@ -456,7 +467,7 @@ export function createFilesWorkspace({
         return undefined;
       return screen(projectContext, route, projectScope(route.id));
     },
-    tree(view: RightView, conversation?: string) {
+    tree(view: RightView) {
       if (view.view === projectFileTreeView) {
         if (!projectContext || !view.target) return null;
         const target = currentTarget();
@@ -472,27 +483,17 @@ export function createFilesWorkspace({
         );
       }
       if (view.view !== "file-tree") return null;
-      if (conversation) {
-        const root = scope(conversation);
-        if (!root || view.target !== root.id) return null;
-        return (
-          <FileTree
-            key={treeKey("conversation", root.id)}
-            files={context}
-            scope={root}
-            currentPath={undefined}
-          />
-        );
-      }
+      const root = scope(view.target);
+      if (!root) return null;
       const target = currentTarget();
-      if (!target || target.kind !== "conversation" || view.target !== target.id) return null;
-      const base = currentScope()!;
       return (
         <FileTree
-          key={treeKey("conversation", base.id)}
+          key={treeKey("conversation", root.id)}
           files={context}
-          scope={base}
-          currentPath={currentPath()}
+          scope={root}
+          currentPath={
+            target?.kind === "conversation" && target.id === root.id ? currentPath() : undefined
+          }
         />
       );
     },
