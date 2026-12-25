@@ -99,6 +99,8 @@ const rank = (candidate: Candidate) =>
         ? 3
         : 2;
 
+const isUnread = (candidate: Candidate) => candidate.kind === "conversation" && candidate.unread;
+
 export function orderCandidates(
   candidates: readonly Candidate[],
   recent: readonly RecentEntry[],
@@ -108,6 +110,7 @@ export function orderCandidates(
   const ordered = candidates
     .map((candidate, index) => ({ candidate, index, at: opened.get(candidate.key) }))
     .sort((a, b) => {
+      if (isUnread(a.candidate) !== isUnread(b.candidate)) return isUnread(a.candidate) ? -1 : 1;
       if (a.at !== undefined || b.at !== undefined)
         return a.at === undefined ? 1 : b.at === undefined ? -1 : b.at - a.at;
       const byKind = rank(a.candidate) - rank(b.candidate);

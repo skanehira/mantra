@@ -49,17 +49,29 @@ const response: SwitcherResponse = {
 };
 const keys = (candidates: readonly Candidate[]) => candidates.map(({ key }) => key);
 
-it("（US-090）切り替えの窓を開くと「会話」の候補が並び、検索語が空のときは、このブラウザで最近開いた順に、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は末尾に並ぶ", () => {
+it("（US-090）切り替えの窓を開くと「会話」の候補が並び、検索語が空のときは未読の会話が先頭に並ぶ。未読の会話と既読の会話はそれぞれ、このブラウザで最近開いた順に、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は未読でも末尾に並ぶ", () => {
+  const unread = (id: string, lastActivityAt: number) => ({
+    ...conversation(id, lastActivityAt),
+    unread: true,
+  });
   const candidates = buildCandidates({
     ...response,
     conversations: [
       conversation("c-old", 10),
       conversation("c-new", 30),
       conversation("c-mid", 20),
-      conversation("c-cur", 40),
+      unread("c-cur", 40),
+      unread("c-u-old", 5),
+      unread("c-u-new", 25),
+      unread("c-u-opened", 15),
+      unread("c-u-opened-older", 15),
     ],
   });
-  const recent = [{ kind: "conversation" as const, id: "c-old", at: 9 }];
+  const recent = [
+    { kind: "conversation" as const, id: "c-old", at: 9 },
+    { kind: "conversation" as const, id: "c-u-opened", at: 12 },
+    { kind: "conversation" as const, id: "c-u-opened-older", at: 11 },
+  ];
   expect(
     keys(
       visibleCandidates(
@@ -69,6 +81,10 @@ it("（US-090）切り替えの窓を開くと「会話」の候補が並び、�
       ).map(({ candidate }) => candidate),
     ),
   ).toEqual([
+    "conversation:c-u-opened",
+    "conversation:c-u-opened-older",
+    "conversation:c-u-new",
+    "conversation:c-u-old",
     "conversation:c-old",
     "conversation:c-new",
     "conversation:c-mid",

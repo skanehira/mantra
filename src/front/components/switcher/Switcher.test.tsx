@@ -153,6 +153,34 @@ it("（US-090）候補の行に種類、状態の記号、題名、未読の印�
   ]);
 });
 
+it("未読の会話は、最後の更新が新しくても既読の会話より先に描画される", async () => {
+  const unreadOlder = {
+    ...response.conversations[0]!,
+    unread: true,
+    lastActivityAt: minutes(30),
+  };
+  const readNewer = {
+    ...response.conversations[1]!,
+    unread: false,
+    lastActivityAt: minutes(1),
+  };
+  const { dialog } = await openSwitcher(
+    async () => ({ ...response, conversations: [readNewer, unreadOlder] }),
+    () => ({
+      workspaceId: "w",
+      workspaceName: "仕事",
+      focusedSplitId: "w1",
+      current: [],
+    }),
+  );
+  await within(dialog).findAllByRole("option");
+  expect(
+    within(dialog)
+      .getAllByRole("option")
+      .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent),
+  ).toEqual(["予約 API の壁打ち", "README の見直し"]);
+});
+
 it("「すべてのワークスペース」の表示中は候補の所属に ↗ を付けない", async () => {
   const { dialog, search } = await openSwitcher(
     async () => response,
