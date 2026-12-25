@@ -447,7 +447,7 @@ export function mountPhone(): void {
   });
   const request = restore.request;
   const update = createFlag();
-  const buildCheck = createBuildCheck({ build: __MANTRA_BUILD_ID__, show: update.raise });
+  const buildCheck = createBuildCheck({ show: update.raise });
   buildCheck.watchChunks(window);
   const inbox = new InboxStore(createInboxApi(request), {
     now,
@@ -614,6 +614,7 @@ export function mountPhone(): void {
   const loadServerState = async (): Promise<true> => {
     const response = await restore.readServerState("/api/me");
     if (!response.ok) throw new Error(unavailable);
+    if (!restore.reloading()) await buildCheck.observe(response);
     meResponseSchema.parse(await response.json());
     return true;
   };

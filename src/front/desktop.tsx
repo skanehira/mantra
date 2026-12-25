@@ -144,7 +144,6 @@ export function mountDesktop(): () => void {
     storage: window.sessionStorage,
   });
   const buildCheck = createBuildCheck({
-    build: __MANTRA_BUILD_ID__,
     show: () =>
       notifyTab("update", {
         title: "mantra",
@@ -183,7 +182,11 @@ export function mountDesktop(): () => void {
     message: (message) => void workspaces.receive(message),
   });
   waitingFeed.subscribe("inbox");
-  const loadServerState = createServerStateLoader(restoreConnection.readServerState);
+  const loadServerState = createServerStateLoader(async (url) => {
+    const response = await restoreConnection.readServerState(url);
+    if (!restoreConnection.reloading()) await buildCheck.observe(response);
+    return response;
+  });
   const workspaces = createWorkspaceStore({
     api: createWorkspaceApi(
       restoreConnection.request,

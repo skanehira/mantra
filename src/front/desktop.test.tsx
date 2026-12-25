@@ -134,6 +134,25 @@ it("表示を切り替えて画面を外しても元の未読、通知、下書�
   expect(work.read()).toEqual(before);
 }, 15000);
 
+it("（US-052）画面を開いたときの /api/me の応答を基準にし、つながり直したときにサーバーの版が変わっていればアプリの更新を知らせる", async () => {
+  const f = await setup();
+  let build = "first";
+  f.request.mockImplementation(async (url, init) => {
+    if (url === "/api/me") return Response.json({ login: "", device: "", build });
+    return f.requestApi(url, init);
+  });
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  build = "second";
+  await f.connect();
+  const notice = await screen.findByRole("option", { name: "知らせ: mantra" });
+  expect(
+    within(notice).getByText("アプリが更新されました。選ぶと読み直して新しい版にします", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
 async function chooseNotification(name: string) {
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>u"));
   const card = await screen.findByRole("option", { name });
