@@ -5817,10 +5817,11 @@ it("再接続で失った追記を補って確定しても開いた節を保ち�
   expect(screen.getByText("補った文と続き")).toBeVisible();
 });
 
-it("スマホで「…」から会話の設定を開いて題名を変えると、会話の上の題名が替わる", async () => {
+it("スマホで「…」から「状況」を開き、「会話の設定」を開いて題名を変えると、会話の上の題名が替わる", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
   await open(fixture);
   fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(screen.getByRole("button", { name: "状況" }));
   fireEvent.click(await screen.findByRole("button", { name: "会話の設定" }));
 
   const field = screen.getByRole("textbox", { name: "題名" }) as HTMLInputElement;
@@ -5835,6 +5836,50 @@ it("スマホで「…」から会話の設定を開いて題名を変えると�
     requests: [["c1", "決済 API のリトライ上限"]],
     heading: "決済 API のリトライ上限",
     field: { value: "決済 API のリトライ上限", readOnly: false },
+  });
+});
+
+it("（US-081）スマホの「状況」のシートの「会話の設定」をタップすると会話の設定のシートが開き、閉じると会話に戻る", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(screen.getByRole("button", { name: "状況" }));
+  const status = screen.getByRole("dialog", { name: "状況" });
+
+  fireEvent.click(within(status).getByRole("button", { name: "会話の設定" }));
+  const opened = screen.getByRole("dialog", { name: "会話の設定" });
+  fireEvent.click(within(opened).getByRole("button", { name: "閉じる" }));
+
+  expect({
+    opened: opened.getAttribute("aria-label"),
+    dialogs: screen.queryAllByRole("dialog").length,
+    composer: screen.getByRole("textbox", { name: "返事" }).tagName,
+  }).toEqual({ opened: "会話の設定", dialogs: 0, composer: "TEXTAREA" });
+});
+
+it("（US-081）スマホの「この会話」と「このスレッド」のシートには「会話の設定」は出ない", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const conversationSheet = screen.getByRole("dialog", { name: "この会話" });
+  const conversationMore = {
+    settings: within(conversationSheet).queryByRole("button", { name: "会話の設定" }),
+    status: within(conversationSheet).getByRole("button", { name: "状況" }).textContent,
+  };
+  cleanup();
+
+  const thread = threadWithParent([questionItem("期限は延ばせますか?")], "延ばせますか?");
+  await openThreadScreen(thread);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const threadSheet = screen.getByRole("dialog", { name: "このスレッド" });
+  const threadMore = {
+    settings: within(threadSheet).queryByRole("button", { name: "会話の設定" }),
+    status: within(threadSheet).getByRole("button", { name: "状況" }).textContent,
+  };
+
+  expect({ conversationMore, threadMore }).toEqual({
+    conversationMore: { settings: null, status: "状況" },
+    threadMore: { settings: null, status: "状況" },
   });
 });
 

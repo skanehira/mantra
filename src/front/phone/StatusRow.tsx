@@ -4,7 +4,7 @@ import { WorkingLine, type MotionPreference, type Schedule } from "../components
 import type { ConversationStore } from "../lib/conversation/conversation-store";
 import { displayedWorkTime } from "../lib/conversation/work-monitor";
 import type { StatusLineElement } from "../lib/status-line/format";
-import { Sheet } from "./parts";
+import { Sheet, SheetButton } from "./parts";
 
 export function StatusRow({ connected, text }: { connected: boolean; text: string }) {
   if (connected && !text) return null;
@@ -67,9 +67,11 @@ export function ConversationWorking({
 export function StatusSheet({
   elements,
   onClose,
+  onOpenSettings,
 }: {
   elements: StatusLineElement[];
   onClose: () => void;
+  onOpenSettings: () => void;
 }) {
   return (
     <Sheet title="状況" onClose={onClose}>
@@ -85,6 +87,7 @@ export function StatusSheet({
           ))}
         </dl>
       )}
+      <SheetButton label="会話の設定" onPress={onOpenSettings} />
     </Sheet>
   );
 }

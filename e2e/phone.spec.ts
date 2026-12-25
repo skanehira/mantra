@@ -415,7 +415,14 @@ test("（US-088）スマホからエージェントを切り替えると、同�
   try {
     const pc = await desktop.newPage();
     await pc.goto(url);
-    await pc.getByRole("button", { name: "会話の設定" }).click();
+    const pcPrompt = pc.getByRole("textbox", { name: "指示", exact: true });
+    await expect(pcPrompt).toBeFocused();
+    await pc.keyboard.press("Escape");
+    await pc.keyboard.press("Escape");
+    await expect(pc.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+    await capture(pc, "PC の会話の見出しに会話の設定のボタンも送り先の名前も出ない");
+    await pc.keyboard.press("Space");
+    await pc.keyboard.press(",");
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
     const pcAgent = pcDialog.getByRole("button", { name: "エージェント" });
     await expect(pcAgent).toBeEnabled();
@@ -423,7 +430,9 @@ test("（US-088）スマホからエージェントを切り替えると、同�
 
     await page.goto(url);
     await page.getByRole("button", { name: "この会話", exact: true }).click();
-    await capture(page, "phone の「この会話」メニュー");
+    await capture(page, "phone の「この会話」メニュー (会話の設定が出ない)");
+    await page.getByRole("button", { name: "状況", exact: true }).click();
+    await capture(page, "phone の「状況」のシートの末尾に会話の設定が出る");
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
     await settings.getByRole("button", { name: "エージェント" }).click();
@@ -564,7 +573,10 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
   try {
     const pc = await desktop.newPage();
     await pc.goto(url);
-    await pc.getByRole("button", { name: "会話の設定" }).click();
+    await expect(pc.getByText("会話の切り替えを試す", { exact: true }).first()).toBeVisible();
+    await pc.getByRole("textbox", { name: "バッファ" }).focus();
+    await pc.keyboard.press("Space");
+    await pc.keyboard.press(",");
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
     const pcModel = pcDialog.getByRole("button", { name: "モデル" });
     await expect(pcDialog.getByRole("button", { name: "API プロバイダー" })).toHaveText(
@@ -578,6 +590,7 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
     ).toBeVisible();
     await capture(page, "スマホで会話を開いた初期表示");
     await page.getByRole("button", { name: "この会話", exact: true }).click();
+    await page.getByRole("button", { name: "状況", exact: true }).click();
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
     const model = settings.getByRole("button", { name: "モデル" });

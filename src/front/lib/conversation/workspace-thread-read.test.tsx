@@ -213,9 +213,9 @@ async function openConversation(conversationApi = api, options: { split?: boolea
   };
 }
 
-it("主の会話の送信が 409 になると、会話の設定の説明は読み直した接続先になり、スレッドは元の接続先を保つ", async () => {
+it("主の会話の送信が 409 になると、会話の状態は読み直した接続先になり、スレッドは元の接続先を保つ", async () => {
   let switched = false;
-  const { controller, openThread } = await openConversation({
+  const { controller, workspace, openThread } = await openConversation({
     ...api,
     get: async (id) => {
       const data = await api.get(id);
@@ -234,8 +234,7 @@ it("主の会話の送信が 409 になると、会話の設定の説明は読�
     },
   });
   await openThread();
-  const main = within(screen.getByRole("region", { name: "決済" }));
-  const thread = within(screen.getByRole("region", { name: "スレッド: 前提のスレッド" }));
+  const threadSession = await workspace.loadConversation("t1");
 
   await act(async () => {
     await expect(controller.options.prompt!()!.submit!("調べて")).rejects.toThrow(
@@ -243,12 +242,23 @@ it("主の会話の送信が 409 になると、会話の設定の説明は読�
     );
   });
 
-  expect(main.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
-    "Claude Code (Ollama Cloud)",
-  );
-  expect(thread.getByRole("button", { name: "会話の設定" })).toHaveAccessibleDescription(
-    "Claude Code (デフォルト)",
-  );
+  expect({
+    main: workspace.statusLine.snapshot()?.conversation,
+    thread: threadSession.snapshot().data?.conversation,
+  }).toEqual({
+    main: {
+      ...snapshots.c!.conversation,
+      agent: "claude",
+      apiProvider: "ollama-cloud",
+      agentRevision: 2,
+    },
+    thread: {
+      ...snapshots.t1!.conversation,
+      agent: "claude",
+      apiProvider: "default",
+      agentRevision: 0,
+    },
+  });
 });
 
 it("右のウィンドウにスレッドを開くと、スレッドの最後の記録まで既読を送る", async () => {

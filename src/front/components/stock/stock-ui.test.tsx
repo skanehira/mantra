@@ -1870,6 +1870,27 @@ it.each([
   },
 );
 
+it("（US-024）PC のスレッドの見出しには「会話の設定」のボタンも送り先の名前も出ず、Normal の Space , を押すと会話の設定のダイアログが開く", async () => {
+  const { f, thread } = await openThread(answerEvents);
+  try {
+    const heading = within(thread).getByRole("heading", { name: "スレッド: 期限についての質問" });
+    const shown = {
+      header: heading.parentElement?.textContent,
+      settingsButton: within(thread).queryByRole("button", { name: "会話の設定" }),
+    };
+    act(() => lineView(thread).focus());
+    await f.press(" ", ",");
+    const dialog = await screen.findByRole("dialog", { name: "会話の設定" });
+
+    expect({ shown, dialog: dialog.getAttribute("aria-label") }).toEqual({
+      shown: { header: "スレッド: 期限についての質問", settingsButton: null },
+      dialog: "会話の設定",
+    });
+  } finally {
+    f.close();
+  }
+});
+
 function overflowSwitch(initial: boolean) {
   let overflowing = initial;
   const reports = new Set<(overflowing: boolean) => void>();

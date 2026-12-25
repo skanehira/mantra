@@ -708,10 +708,10 @@ it("スマホでスレッドを開くと月枠を読み直し、状況の行と�
       before: {
         line: "ctx:93% | ollama m:27% →12/15 18:30 | Ollama Cloud / deepseek-v4.1-flash:1214",
         sheet:
-          "状況閉じるコンテキストctx:93%利用枠ollama m:27% →12/15 18:30モデルOllama Cloud / deepseek-v4.1-flash:1214",
+          "状況閉じるコンテキストctx:93%利用枠ollama m:27% →12/15 18:30モデルOllama Cloud / deepseek-v4.1-flash:1214会話の設定",
       },
       line: "ctx:93% | Ollama Cloud / deepseek-v4.1-flash:1214",
-      sheet: "状況閉じるコンテキストctx:93%モデルOllama Cloud / deepseek-v4.1-flash:1214",
+      sheet: "状況閉じるコンテキストctx:93%モデルOllama Cloud / deepseek-v4.1-flash:1214会話の設定",
     });
   } finally {
     stop();

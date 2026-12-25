@@ -4905,8 +4905,11 @@ describe("（US-015）送った発言の取り消し", () => {
 });
 
 it("切り替え先を選ぶと自動で渡す上限と同じ会話の古い発言も検索できることを知らせる", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = within(screen.getByRole("dialog", { name: "会話の設定" }));
   const agent = dialog.getByRole("button", { name: "エージェント" });
   fireEvent.click(agent);
@@ -4922,11 +4925,14 @@ it("切り替え先を選ぶと自動で渡す上限と同じ会話の古い発�
 
 it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
   "会話の設定は $key で閉じ、開く前のウィンドウに戻る",
-  async (key) => {
-    await mount();
+  async ({ key: escapeKey, ...extra }) => {
+    const { controller } = await mount();
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     const view = main();
     act(() => view.focus());
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+    await act(async () => controller.run("conversation.settings"));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
     const select = within(dialog).getByRole("button", { name: "モデル" });
@@ -4934,15 +4940,18 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
     expect(close).toHaveFocus();
     fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
     expect(select).toHaveFocus();
-    await act(async () => fireEvent.keyDown(select, key));
+    await act(async () => fireEvent.keyDown(select, { key: escapeKey, ...extra }));
     expect(dialog).not.toBeInTheDocument();
     expect(view.contentDOM).toHaveFocus();
   },
 );
 
 it("会話の設定で「閉じる」から Tab を押すと、題名の欄に移る", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const close = within(dialog).getByRole("button", { name: "閉じる" });
   close.focus();
@@ -4953,14 +4962,43 @@ it("会話の設定で「閉じる」から Tab を押すと、題名の欄に�
 });
 
 it("会話の設定は、題名の欄でかな漢字を変換している途中の Esc では閉じない", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const field = within(dialog).getByRole("textbox", { name: "題名" });
 
   await act(async () => fireEvent.keyDown(field, { key: "Escape", isComposing: true }));
 
   expect(screen.getByRole("dialog", { name: "会話の設定" })).toBe(dialog);
+});
+
+it("（US-024）PC の会話の見出しには「会話の設定」のボタンも送り先の名前も出ず、見出しの下に送り先の行は出ず、Normal の Space , を押すと会話の設定のダイアログが開く", async () => {
+  await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  const region = screen.getByRole("region", { name: "予約 API" });
+  const heading = within(region).getByRole("heading", { name: "予約 API" });
+  const shown = {
+    header: heading.parentElement?.textContent,
+    settingsButton: within(region).queryByRole("button", { name: "会話の設定" }),
+    destinationLine: within(region).queryByText(/^送り先: /),
+  };
+  act(() => main().focus());
+  key(main(), " ");
+  key(main(), ",");
+  await flush();
+
+  expect({
+    shown,
+    dialog: screen.getByRole("dialog", { name: "会話の設定" }).getAttribute("aria-label"),
+  }).toEqual({
+    shown: { header: "予約 API", settingsButton: null, destinationLine: null },
+    dialog: "会話の設定",
+  });
 });
 
 it("閉じた未読の会話をプレビューして Esc で戻っても、表示中の購読と既読更新は通常の会話を開くまで起きない", async () => {

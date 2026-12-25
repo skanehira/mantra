@@ -228,12 +228,12 @@ Ollama Cloud での実行の effort は、実行の種類ごとに次の値を�
 
 ### 会話の設定
 
-題名は AI の設定と別に保存する。会話の「モデル」は Claude Code を選んだときにだけ表示する。スレッドと変更できない状態では現在値を表示する。
+題名は AI の設定と別に保存する。会話の「モデル」は Claude Code を選んだときにだけ表示する。スレッドと変更できない状態では現在値を表示する。PC の会話とスレッドの見出しには、設定を開くボタンも送り先の名前も出さない。見出しの下に送り先の行も置かない。送り先はステータス行のプロバイダーとモデルで分かる。スマホの会話とスレッドの「…」のシートには「会話の設定」を置かず、「状況」のシートに置く。
 
 | 操作 | 画面に起きること |
 | --- | --- |
-| PC で会話の見出しの「会話の設定」を押す。Normal では Space , でも開ける | 「会話の設定」のダイアログを開く。閉じたら開く前の位置へ戻る |
-| スマホで「…」から「会話の設定」を押す | 「会話の設定」のシートを開く。戻ると会話に戻る |
+| PC の会話かスレッドで Normal の Space , を押す | 「会話の設定」のダイアログを開く。閉じたら開く前の位置へ戻る |
+| スマホで「…」から「状況」を開き、「会話の設定」を押す | 「会話の設定」のシートを開く。閉じると会話に戻る |
 | 開く | 題名、エージェント、API プロバイダー、Claude Code のモデルを表示する。PC はキーかマウス、スマホはタップで選ぶ |
 | 選択欄を押すか、PC で選択欄にフォーカスがあるときに Enter を押す | 候補の一覧を開く。今の値の候補に「✓」を付け、選べない候補も選べない見た目で並べる |
 | 候補を選ぶ | その値に替わり、候補の一覧を閉じる。フォーカスを選択欄に戻す |
@@ -610,7 +610,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 
 - 画面は、操作した時点で表示していた `agentRevision` を送る。ランナーは、会話の直列処理で受付を確定する前に照合する。番号が省略された要求は 0 として扱う。
 - 先に受け付けた送信を通信の失敗で送り直した場合は、照合する前に既存の受付結果を返す。未受付の要求で番号が異なる場合は、`409 conflict` と「AI の設定が変更されました。送り先を確認して、もう一度送ってください。」を返す。
-- この 409 では、番を始めず、書きかけ・添付・ストックを保つ。画面は会話を読み直し、送り先を表示する。自動では送り直さない。
+- この 409 では、番を始めず、書きかけ・添付・ストックを保つ。画面は会話を読み直す。送り先は、PC ではステータス行のプロバイダーとモデル、スマホでは上のバーの送り先の名前、ストックの一覧では送る見出しで分かる。自動では送り直さない。
 
 ### `GET /api/agents/:agent/models`
 
@@ -645,7 +645,7 @@ app-server の知らせを、`features/runtime.md`「Agent SDK を包む Port」
 | エージェント変更後の利用量と状況の表示 | ユースケース・API ハンドラ | `src/runner/modules/conversation/usecase/status-line.ts`、`src/server/modules/conversation/adapter/usage-routes.ts` | 足す |
 | 最初の入力の組み立てと、区切りを越える再開点・取り消し・分岐の制限 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/retract.ts`、`src/runner/modules/conversation/usecase/fork.ts`、`src/runner/modules/stock/usecase/start-stock-thread.ts` | 足す |
 | PC とスマホが共用する設定フォーム。引き継ぎの案内には本文を切り詰める処理と同じ上限を使う | UI | `src/front/components/conversation/ConversationSettings.tsx` | 足す |
-| 見出しと「…」からフォームを開く操作、キーの案内、更新の取得と区切りの表示 | UI | `src/front/pages/conversation/ConversationPage.tsx`、`src/front/lib/conversation/keymap.ts`、`src/front/buffer/keymap/defaults.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/lines.ts`、`src/front/phone/screens/ConversationScreen.tsx` | 足す |
+| PC のキーとスマホの「状況」のシートからフォームを開く操作、見出しの送り先の名前を外すこと、キーの案内、更新の取得と区切りの表示 | UI | `src/front/pages/conversation/ConversationPage.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/lib/conversation/keymap.ts`、`src/front/buffer/keymap/defaults.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/conversation/api.ts`、`src/front/lib/conversation/conversation-store.ts`、`src/front/lib/conversation/lines.ts`、`src/front/phone/screens/ConversationScreen.tsx` | 足す |
 | 単発の呼び出しに対象の組とモデルを渡す | ユースケース | `src/runner/modules/conversation/usecase/summarize-title.ts` | 足す |
 | スキルの一覧の覚え方を、プロジェクト、エージェント、接続先、モデルの組で分ける | アダプター | `src/runner/modules/conversation/adapter/command-cache.ts` | 足す |
 | app-server のプロセスの起動、JSON-RPC の読み書き、要求への応答 | アダプター | `src/runner/modules/conversation/adapter/codex-rpc.ts` | 作る |
@@ -705,7 +705,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 9. 自動処理: 前の利用枠の再開予約と待機済みの再開を取り消す。切り替え自体は生成を始めない。
 10. 端末間: 保存した組と個別指定を共有し、他端末での変更を受けたら設定を再取得する。選択中の候補は同期しない。
 11. 順序: 接続先とモデルの順は「API プロバイダー」「モデルの一覧」に従う。Codex の経過時間は番の `durationMs` の累計である。
-12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。Ollama Cloud の effort の既定を変えるため、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts` の Ollama Cloud の実行の検査に effort の期待値を足す。`docs/design/UI_SKETCH.html` の Ollama Cloud のステータス行の見本と `features/status-line.md` の effort の記述も合わせる。effort は保存しないので移行は要らない。 Fireworks を足すときは、`ollama-cloud` と比べる分岐を `rg` で洗い出す。利用可否の確認中と失敗の文を変えるので、`settings.test.tsx`、`project-section.test.tsx`、`ConversationSettings.test.tsx` の期待値も直す。そのうえで、Fireworks も同じ扱いにする箇所と、利用枠のように Ollama Cloud だけの箇所を分ける。接続先の値は text の列に入るので、DB の移行は要らない。会話の設定の選択欄をボタンと候補の一覧に替えるので、`src/front/components/conversation/ConversationSettings.test.tsx` と `src/front/pages/conversation/ConversationPage.test.tsx` の `combobox`・`option`・`selectOption` に頼る期待値を候補の一覧の操作に直す。`e2e/conversation-agent.spec.ts`、`e2e/agent-settings.spec.ts`、`e2e/phone.spec.ts` の `selectOption` も同じく直す。`e2e/conversation-title.spec.ts` の Tab で題名の欄へ移る流れは、画面に並ぶ順が変わらないのでそのまま通ることを確かめる。`docs/design/UI_SKETCH.html` の会話の設定の画面を直し、`pc-conv--settings-focus`・`pc-conv--settings-choice`・`phone-chat--settings-choice` を足す。
+12. 既存への波及: 設定と会話の補完、ストック、許可、利用量、改善、再起動、偽物を更新する。`e2e/agent-settings.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/phone.spec.ts` で旧期待値を点検する。`src/shared/agent-script.ts` と `scripted-agent.ts` に接続先とモデル、候補の失敗を指定できるようにする。Ollama Cloud の effort の既定を変えるため、`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts` の Ollama Cloud の実行の検査に effort の期待値を足す。`docs/design/UI_SKETCH.html` の Ollama Cloud のステータス行の見本と `features/status-line.md` の effort の記述も合わせる。effort は保存しないので移行は要らない。 Fireworks を足すときは、`ollama-cloud` と比べる分岐を `rg` で洗い出す。利用可否の確認中と失敗の文を変えるので、`settings.test.tsx`、`project-section.test.tsx`、`ConversationSettings.test.tsx` の期待値も直す。そのうえで、Fireworks も同じ扱いにする箇所と、利用枠のように Ollama Cloud だけの箇所を分ける。接続先の値は text の列に入るので、DB の移行は要らない。会話の設定の選択欄をボタンと候補の一覧に替えるので、`src/front/components/conversation/ConversationSettings.test.tsx` と `src/front/pages/conversation/ConversationPage.test.tsx` の `combobox`・`option`・`selectOption` に頼る期待値を候補の一覧の操作に直す。`e2e/conversation-agent.spec.ts`、`e2e/agent-settings.spec.ts`、`e2e/phone.spec.ts` の `selectOption` も同じく直す。`e2e/conversation-title.spec.ts` の Tab で題名の欄へ移る流れは、画面に並ぶ順が変わらないのでそのまま通ることを確かめる。`docs/design/UI_SKETCH.html` の会話の設定の画面を直し、`pc-conv--settings-focus`・`pc-conv--settings-choice`・`phone-chat--settings-choice` を足す。会話の見出しの「会話の設定」のボタンと送り先の名前を消すので、`src/front/components/conversation/ConversationSettings.tsx` の `ConversationSettingsButton` を消す。`src/front/pages/conversation/ConversationPage.tsx` の見出しの下の「送り先: ...」の行も消し、`ConversationPage.tsx` と `src/front/components/stock/ThreadWindow.tsx` の見出しは題名だけにする。`src/front/pages/conversation/ConversationPage.test.tsx` のボタンを押すテストは、`conversation.settings` の動作か `Space ,` で開く形に直し、見出しの下に送り先の行が出ないことも確かめる。`src/front/lib/conversation/workspace-stock.test.tsx` と `src/front/lib/conversation/workspace-thread-read.test.tsx` の 409 のあと送り先を確かめるテストは、ボタンの説明の代わりに、ストックの一覧の送る見出しや会話の状態 (読み直した接続先) を確かめる形に直す。`e2e/phone.spec.ts` で PC のボタンを押す箇所は、Escape を 2 回押して入力欄を閉じてから (指示を送った後の会話ではそのまま) `Space ,` を押す形に直す。`docs/design/UI_SKETCH.html` の PC の見出しの「会話の設定」のボタンを消す。
 
 ## テスト方針
 
@@ -724,7 +724,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-088）Codex の会話の題名は、Claude Code を呼ばずに Codex の小さいモデルで作られる | 単体 |
 | （US-088）Codex の会話が利用枠切れで止まると、会話は利用枠切れになり、戻る時刻のあとに自動で再開する | 単体 |
 | （US-088）会話の設定で Claude Code から Codex に切り替えると、同じ会話で過去の発言と作業場所を確認でき、次に送った指示から Codex で動く | E2E |
-| （US-088）スマホの「この会話」から「会話の設定」を開いてエージェントを変更でき、PC にも変更が届く | E2E |
+| （US-088）スマホの「状況」から「会話の設定」を開いてエージェントを変更でき、PC にも変更が届く | E2E |
 | （US-088）利用枠切れの会話を切り替えると、前の利用枠が戻っても自動再開せず、次の指示を新しいエージェントへ届ける | 結合 |
 | （US-088）AI が作業中、回答待ち、または届く前の指示があるときは、会話の設定からエージェントを変更できない | 結合 |
 | （US-088）切り替え先に直近の発言を引き継ぎ、取り消した発言、画像、ツールの入出力は渡さない | 結合 |
@@ -745,7 +745,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Ollama Cloud」を選ぶと、モデルは deepseek-v4.1-flash:1214 になり、別のツール対応モデルも選べる | E2E |
 | （US-097）プロジェクトで Ollama Cloud のモデルを個別に選ぶと、新しい会話でそのモデルを使い、全体設定と他のプロジェクトは変わらない | E2E |
 | （US-097）PC の「会話の設定」で Claude Code の接続先とモデルを選び「切り替える」を押すと、同じ会話の次の指示からその組を使う | E2E |
-| （US-097）スマホの「この会話」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る | E2E |
+| （US-097）スマホの「状況」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る | E2E |
 | （US-097）会話の設定で、題名の欄の下に区切り線と「AI の設定」の見出しを置き、エージェント、API プロバイダー、モデルの選択欄は幅によらずラベルの下に幅いっぱいに並ぶ | なし (見た目の配置の指定で、データや操作の分岐を変えない。崩れても画面を開けば分かり、ほかのテストと重ならない。実装時に幅の広い画面と狭い画面の両方で、区切りと見出し・項目名と選択欄の並びを目で確かめる) |
 | （US-097）会話の設定で、題名の「変える」は枠だけのボタン、AI の設定の「切り替える」は幅いっぱいの塗りのボタンになる。中身は幅の広い画面でも 32rem の列で中央に置かれる | なし (見た目の配置と装飾の指定で、データや操作の分岐を変えない。崩れても画面を開けば分かり、ほかのテストと重ならない。実装時に幅の広い画面と狭い画面の両方で、ボタンの見た目と中央の列を目で確かめる) |
 | （US-097）会話の設定の枠・欄・ボタンの角丸と余白はデザイン方針に揃い、長いモデル名はモデルの選択欄の下に折り返して示される | なし (見た目の装飾の指定で、データや操作の分岐を変えない。角丸と余白は崩れても画面を開けば分かり、実装時に幅の広い画面と狭い画面の両方で目で確かめる。長いモデル名は既存の単体テストが確かめる) |
@@ -755,6 +755,7 @@ dsh 専用の経路を廃止する。ランナーの `dsh-acp.ts`、`dsh-mapping
 | （US-024）PC の会話の設定で j / k (と ↓ / ↑) で次の操作先へ移れる。選択欄で Enter を押すと候補の一覧が開き、j / k (と ↓ / ↑) で候補へ移り、Enter で決められる。Esc で一覧を閉じ、一覧が閉じているときに Esc を押すとダイアログを閉じる | 単体 |
 | （US-024）PC の会話の設定の候補の一覧が開いているとき、Tab と Shift+Tab は選ばずに一覧を閉じて次の / 前の移動先へ移り、一覧と選択欄の外を押すと選ばずに閉じる | 単体 |
 | （US-024）PC の会話の設定の題名の欄にフォーカスがあるとき、j / k は欄の文字として入り、日本語変換の確定の Enter は変換に使われ、操作先の移動や題名の保存にならない | 単体 |
+| （US-024）PC の会話とスレッドの見出しには「会話の設定」のボタンも送り先の名前も出ず、見出しの下に送り先の行は出ず、Normal の `Space ,` を押すと会話の設定のダイアログが開く | 単体 |
 | （US-097）デフォルトに戻すと Claude Code のモデルを選べる。Codex では接続先は OpenAI と表示され、会話にモデル欄は出ない | 結合 |
 | （US-097）プロジェクトが全体の設定を継ぐとき、異なるエージェントや接続先のモデルを組み合わせない | 単体 |
 | （US-097）会話でモデルの個別指定を解除すると、接続先がプロジェクトと同じならそのモデルを使い、違えば接続先の既定を使う | 結合 |
@@ -782,7 +783,7 @@ E2E 対象動線: （US-088）設定の画面でプロジェクトのエージ�
 
 E2E 対象動線: （US-088）会話の設定で Claude Code から Codex に切り替えると、同じ会話で過去の発言と作業場所を確認でき、次に送った指示から Codex で動く
 
-E2E 対象動線: （US-088）スマホの「この会話」から「会話の設定」を開いてエージェントを変更でき、PC にも変更が届く
+E2E 対象動線: （US-088）スマホの「状況」から「会話の設定」を開いてエージェントを変更でき、PC にも変更が届く
 
 E2E 対象動線: （US-097）設定の「全体」で Claude Code の「API プロバイダー」に「Ollama Cloud」を選ぶと、モデルは deepseek-v4.1-flash:1214 になり、別のツール対応モデルも選べる
 
@@ -790,7 +791,7 @@ E2E 対象動線: （US-097）プロジェクトで Ollama Cloud のモデルを
 
 E2E 対象動線: （US-097）PC の「会話の設定」で Claude Code の接続先とモデルを選び「切り替える」を押すと、同じ会話の次の指示からその組を使う
 
-E2E 対象動線: （US-097）スマホの「この会話」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る
+E2E 対象動線: （US-097）スマホの「状況」から Claude Code のモデルだけを変更すると、PC にも反映され、次の指示に前の文脈が残る
 
 - 結合と E2E は、本物の SQLite と AI の偽物 (`ScriptedAgent`) で確かめる。偽物は `OpenParams` の `agent` と `apiProvider` を覚え、同じ ID で開き直すときのモデルも覚え、`models()` に台本のモデルの一覧を返す
 - 履歴の結合テストでは、引き継ぎの上限を超える本文と、同じ検索語を含む対象外の発言や別の会話を用意する。切り替え先で引用の先頭の発言番号からさかのぼり、対象の発言だけを検索・取得できることを確かめる。

@@ -2819,10 +2819,6 @@ function ConversationView({
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet === "more" ? (
         <Sheet title={parent ? "このスレッド" : "この会話"} onClose={navigation.closeSheet}>
-          <SheetButton
-            label="会話の設定"
-            onPress={() => navigation.openSheet("conversation-settings")}
-          />
           {more.map((item) => (
             <SheetButton key={item.label} label={item.label} onPress={item.press} />
           ))}
@@ -2843,6 +2839,7 @@ function ConversationView({
             now,
           })}
           onClose={navigation.closeSheet}
+          onOpenSettings={() => navigation.openSheet("conversation-settings")}
         />
       ) : null}
       {sheet === "stock" ? (
