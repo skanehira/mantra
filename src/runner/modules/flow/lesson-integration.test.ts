@@ -830,9 +830,14 @@ it("（US-089）利用枠切れで列が止まった後に会話が足されて�
   });
 });
 
-it("ハーネスの目次はスキルとサブエージェントの説明、規約のパスだけを読む", () => {
+it("ハーネスの目次はスキルとサブエージェントの説明、規約とプレイブックのパスだけを読む", () => {
   const root = join(f.home, "harness");
-  for (const dir of ["skills/check", "agents", "guidelines/core"])
+  for (const dir of [
+    "skills/check",
+    "skills/check/references/playbooks",
+    "agents",
+    "guidelines/core",
+  ])
     mkdirSync(join(root, dir), { recursive: true });
   writeFileSync(
     join(root, "skills/check/SKILL.md"),
@@ -843,8 +848,9 @@ it("ハーネスの目次はスキルとサブエージェントの説明、規�
     "---\nname: watch\ndescription: '見張る'\n---\n本文",
   );
   writeFileSync(join(root, "guidelines/core/testing.md"), "本文");
+  writeFileSync(join(root, "skills/check/references/playbooks/performance.md"), "本文");
   expect(createHarnessSource(root).readTableOfContents()).toBe(
-    "check 設計時に 確認する\nwatch 見張る\nguidelines/core/testing.md",
+    "check 設計時に 確認する\nwatch 見張る\nguidelines/core/testing.md\nskills/check/references/playbooks/performance.md",
   );
 });
 

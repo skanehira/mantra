@@ -106,11 +106,13 @@ export function createHarnessSource(
     readTableOfContents() {
       if (!hasSkills()) return null;
       const skillsList: Entry[] = [];
+      const skillNames: string[] = [];
       for (const name of listFiles(skills)) {
         const directory = join(skills, name);
         if (!isDirectory(directory)) continue;
         const file = join(directory, "SKILL.md");
         if (!isFile(file)) continue;
+        skillNames.push(name);
         try {
           const parsed = frontmatter(readFileSync(file, "utf8"));
           if (!parsed) {
@@ -126,9 +128,12 @@ export function createHarnessSource(
       }
       const agents = readEntries(join(root, "agents"), (name) => name.endsWith(".md"), "agents");
       const guidelines = markdownFiles(root, "guidelines");
+      const playbooks = skillNames
+        .flatMap((name) => markdownFiles(root, `skills/${name}/references/playbooks`))
+        .sort();
       return [...skillsList, ...agents]
         .map(({ name, description }) => `${name} ${description}`)
-        .concat(guidelines)
+        .concat(guidelines, playbooks)
         .join("\n");
     },
   };

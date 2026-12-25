@@ -59,6 +59,31 @@ describe("ハーネスの原本の読み出し", () => {
     );
   });
 
+  it("目次は guidelines の後に skills の playbooks のパスをパスの順に並べる", () => {
+    const root = harnessRoot({
+      "skills/dev-spec/SKILL.md": "---\nname: dev-spec\ndescription: 設計\n---\n",
+      "skills/dev-spec/references/playbooks/performance.md": "x",
+      "skills/dev-spec/references/playbooks/security.md": "x",
+      "skills/dev-spec/references/playbooks/note.txt": "x",
+      "skills/other/SKILL.md": "---\nname: other\ndescription: 別\n---\n",
+      "skills/other/references/playbooks/accessibility.md": "x",
+      "skills/empty/SKILL.md": "---\nname: empty\ndescription: 空\n---\n",
+      "guidelines/core/a.md": "x",
+    });
+    const source = createHarnessSource(root);
+    expect(source.readTableOfContents()).toBe(
+      [
+        "dev-spec 設計",
+        "empty 空",
+        "other 別",
+        "guidelines/core/a.md",
+        "skills/dev-spec/references/playbooks/performance.md",
+        "skills/dev-spec/references/playbooks/security.md",
+        "skills/other/references/playbooks/accessibility.md",
+      ].join("\n"),
+    );
+  });
+
   it("frontmatter が読めないファイルは目次から外し、理由を知らせる", () => {
     const warnings: string[] = [];
     const root = harnessRoot({

@@ -62,8 +62,8 @@ dev-feat-impl が起動する implementer (`dev-impl-implementer`) は、この�
 | 3  | UI スケッチ                       | `references/ui-sketch.md`           | docs/design/UI_SKETCH.html。動作確認で流れが変わったときは USECASES.md の書き換え | スキップ       | スキップ   |
 | 4  | 実現可能性検証                    | `references/feasibility-check.md`   | docs/design/FEASIBILITY.md (PoC 計画)     | 条件付き実行   | 実行       |
 | 5  | PoC 検証                          | `references/poc-verification.md`    | FEASIBILITY.md 更新 (設計書のマーカーから足した PoC 計画と PoC 結果)。スコープ縮小を選んだときは USER_STORIES.md・USECASES.md (features/ があればそれも) の書き換え | 条件付き実行   | 実行       |
-| 6  | 横断設計                          | `references/design-doc.md`          | docs/design/DESIGN.md                     | 実行           | 実行       |
-| 7  | 機能設計と仕様の概要              | `references/feature-doc.md` (部品と設計手法は `references/design-methods.md`)。全機能設計書のあとに `references/overview-doc.md` | docs/design/features/<機能名>.md + docs/design/OVERVIEW.md | 実行           | 実行       |
+| 6  | 横断設計                          | `references/design-doc.md` (特性は `references/characteristics.md` とプロジェクトのプレイブック) | docs/design/DESIGN.md                     | 実行           | 実行       |
+| 7  | 機能設計と仕様の概要              | `references/feature-doc.md` (部品と設計手法は `references/design-methods.md`、特性は `references/characteristics.md`)。全機能設計書のあとに `references/overview-doc.md` | docs/design/features/<機能名>.md + docs/design/OVERVIEW.md | 実行           | 実行       |
 | 8  | 設計チェック                      | (本ファイル下記)                    | 指摘の反映 (docs 修正)             | 実行           | 実行       |
 | 9  | issue ドラフト + ドラフトチェック | `references/issue-template.md`      | ドラフト (scratchpad) + 指摘の反映 | 実行           | 実行       |
 | 10 | GitHub issue 生成                 | `references/issue-template.md`      | 親 issue <m> 件 + 子 issue <n> 件  | 実行           | 実行       |
@@ -165,6 +165,15 @@ docs/design/ 配下の既存成果物 (USER_STORIES.md / UI_SKETCH.html / USECAS
 4. ユーザーが修正内容を入力した場合は反映して再承認を取る (承認されるまで繰り返す)
 5. フェーズ 6・7 では、プロダクト判断が要る点をその場でユーザーに確認しながら書く (独立したインタビューフェーズは無い。聞き方の基準は各手順書の「記入基準」)
 
+## フェーズ 6・7: 特性とプレイブック
+
+手順と特性のカタログは `references/characteristics.md` を Read し、そこに従う。
+
+- フェーズ 6 (横断設計): プロジェクトのプレイブック (`docs/design/playbooks/<特性>.md`) を読み、複数の機能にまたがる特性を `docs/design/DESIGN.md`「特性と検証」に書く。当てはまらないと確認した特性も書く
+- フェーズ 7 (機能設計): 特性の抽出とプレイブックの選択を行い、機能設計書の「特性と検証」を書く。プロジェクトのプレイブックとハーネスのプレイブックを読む。記入基準は `references/feature-doc.md` にある
+- プロジェクトのプレイブックが無ければ、ハーネスのプレイブックだけで進める
+- プレイブックの候補が見つかったときは、会話の最後に残す (`references/characteristics.md`「プレイブックの候補と増やし方」)
+
 ## フェーズ 8: 設計チェック (fresh context)
 
 docs が完成した時点で、書き手と別コンテキストの subagent に全文を突合させる。書き手自身は「定義したつもり」バイアスで漏れ・矛盾を検出できないため。**issue 生成の前に行う** — 設計の穴は issue 化してから見つかるほど手戻りが大きい。
@@ -185,7 +194,7 @@ rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>
 
 検査を起動する前に、画面・操作・入力欄・計算した値の表示を足すか変える機能設計書について、`references/feature-doc.md` の記入基準「画面と入力を変える設計は、検査に出す前に自分で点検する」の観点を一巡し、当たる観点の決定を書き終えておく。あわせて、`<HARNESS_ROOT>/guidelines/core/references/doc-formats/design-doc.md`「整合性の仕掛け」の 4 に従う。同じ事柄を述べる箇所を事柄ごとに設計書全体から探して照合し、食い違いを直しておく (検査に見つけさせると周回が 1 回増える)。
 
-`general-purpose` subagent を**モデル: opus を明示**して 1 本起動し、完了を待ってから結果の分岐へ進む。機能設計書が 8 本を超える場合は分担して並列に起動する (同じ段の複数起動は並列でよい)。観点 3・4 は機能設計書ごとに判定できるので、機能設計書を分けて複数本に持たせる。観点 1・2・5・6・7・8 はセット全体を見ないと判定できないので、全文を読む 1 本に残す。指示文に含める内容:
+`general-purpose` subagent を**モデル: opus を明示**して 1 本起動し、完了を待ってから結果の分岐へ進む。機能設計書が 8 本を超える場合は分担して並列に起動する (同じ段の複数起動は並列でよい)。観点 3・4 は機能設計書ごとに判定できるので、機能設計書を分けて複数本に持たせる。観点 1・2・5・6・7・8・9 はセット全体を見ないと判定できないので、全文を読む 1 本に残す。指示文に含める内容:
 
 > docs/design/USECASES.md (あれば)・docs/design/DESIGN.md・docs/design/OVERVIEW.md・docs/design/features/*.md を**全文 Read** し、照合用に docs/design/FEASIBILITY.md と docs/design/UI_SKETCH.html (それぞれあれば) も Read して、次を検査して指摘だけを返せ (修正はしない):
 >
@@ -197,6 +206,7 @@ rg -n 'POC_NEEDED:.*blocker=true' docs/design/DESIGN.md docs/design/features/ 2>
 > 6. **転記の漏れ**: FEASIBILITY.md「PoC 結果」の各結果と、未検証で残った `blocker=false` の計画が、DESIGN.md または機能設計書に写っているか (規則は `<HARNESS_ROOT>/skills/dev-spec/references/design-doc.md`「入力と転記」)。webapp で UI_SKETCH.html があるとき、そのアプリシェルの決定が DESIGN.md「横断規約」のアプリシェルの項に写り、その項に「テスト方針」の表と `E2E 対象動線:` 行があるか
 > 7. **概要の誤り**: OVERVIEW.md の全文と、各機能設計書の「何を作るか」の記述 (表の各行・図の各矢印・箇条書きの各項目) を 1 つずつ裏づける。裏づけの元は、USECASES.md (あれば) のビジネスルール、DESIGN.md「目的とスコープ」、契約の節である。OVERVIEW.md が無い、または「何を作るか」が旧い形のもの (契約の文を含む) は対象にしない。詳細の省略は指摘しない。指摘するのは次の 6 つである (食い違いは high、ほかは medium): 正本と食い違う / 正本に無い / 省略で読み手が誤解する (例外を落とした言い切り、欠けた矢印) / 用語が用語集と違う / 欠かせない利用者・流れ・状態・機能が抜けている / 概要に要らない記述 (文言・エラー・データの持ち方・例外の例外) がある。例外を落とした言い切りの修正案は、まず言い切りを弱めることにし、例外を足すのは 1 項目に 1 つまでにする。要らない記述の修正案は削除か入れ替えにする
 > 8. **決まっていない挙動**: 画面や応答に出るものが、いつ・何をきっかけに変わるかが、どこにも書かれていない要素。`<HARNESS_ROOT>/skills/dev-spec/references/behavior-policy.md`「挙動の観点」の 6 つの観点で、USECASES.md のビジネスルール、各機能設計書の「エッジケースの決定」、UI_SKETCH.html を突き合わせる。スケッチに出ている挙動 (秒数、自動の動き、表示が消える条件) がビジネスルールにもエッジケースの決定にも無い箇所と、互いに食い違う箇所も挙げる。DESIGN.md「横断規約」の挙動の方針から導ける細部は、修正案に導いた決定を書く
+> 9. **特性と検証**: 機能設計書と DESIGN.md に「特性と検証」の節があるとき、特性の抽出と理由、参照したプレイブックの節名、検証の条件・手順・合格の基準があるか。当てはまらないと確認した特性に理由があるか。横断する特性が DESIGN.md「特性と検証」に書かれ、機能設計書から参照されているか。節が無い既存の設計書は指摘しない
 >
 > 出力: `[severity] 該当箇所 / 問題の一文 / 修正案の一文` (severity: high = 実装が詰まる / medium = 曖昧さが残る / low = 可読性)
 
