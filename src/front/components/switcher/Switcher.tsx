@@ -70,6 +70,7 @@ const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string
   decision: { mark: "?", tone: "text-wait", word: "判断待ち" },
   instruction: { mark: "›", tone: "text-accent", word: "指示待ち" },
   working: { mark: "✻", tone: "text-doing", word: "作業中" },
+  waiting: { mark: "○", tone: "text-muted", word: "待ち" },
 };
 const counted = ["decision", "instruction", "working"] as const;
 

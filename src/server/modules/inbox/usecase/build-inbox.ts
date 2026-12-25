@@ -47,13 +47,6 @@ function listedConversations(
   );
 }
 
-export function sectionedConversations(
-  project: InboxProject,
-  cards: readonly PlacedCard[],
-): InboxConversation[] {
-  return listedConversations(project, cards, ({ card }) => card.section !== null);
-}
-
 export function treeConversations(
   project: InboxProject,
   cards: readonly PlacedCard[],

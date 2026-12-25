@@ -269,12 +269,36 @@ it("（US-090）切り替えの窓の会話の行の作業中の記号は、左�
   }).toEqual({
     frames: ["·", "✢", "✳"],
     intervals: [120],
-    labels: [["会話", "作業中"], ["会話"]],
+    labels: [
+      ["会話", "作業中"],
+      ["会話", "待ち"],
+    ],
     workspace: ["個人開発›1notes-cli", "すべてのワークスペース?2›1✻1", "仕事表示中?2✻1"],
     workspaceTimers: 0,
     workspaceAfterTick: ["個人開発›1notes-cli", "すべてのワークスペース?2›1✻1", "仕事表示中?2✻1"],
     project: ["shop-api?2✻1会話 1 件", "notes-cli›1↗"],
     projectTimers: 0,
+  });
+});
+
+it("（US-090）切り替えの窓の待ちの会話の行には ○ と「待ち」が出て、状態の記号の読み上げの名前は「待ち」になる", async () => {
+  const { dialog } = await openSwitcher(async () => workingResponse);
+  await within(dialog).findAllByRole("option");
+  const waitingRow = within(dialog)
+    .getAllByRole("option")
+    .find((row) => row.textContent?.includes("待機中の会話"));
+  expect(
+    waitingRow && {
+      images: within(waitingRow)
+        .getAllByRole("img")
+        .map((image) => image.getAttribute("aria-label")),
+      sign: within(waitingRow).getByRole("img", { name: "待ち" }).textContent,
+      text: waitingRow.textContent,
+    },
+  ).toEqual({
+    images: ["会話", "待ち"],
+    sign: "○",
+    text: "○待機中の会話待ち · 2分前shop-api",
   });
 });
 

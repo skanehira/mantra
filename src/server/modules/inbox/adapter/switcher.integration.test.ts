@@ -10,7 +10,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
-  it("一覧のセクションに入らない完了や設計完了やマージ承認の会話は候補に出ない", async () => {
+  it("（US-090）一覧のセクションに入らない完了や設計完了の会話は候補に出ず、マージ承認の工程で承認を待つ会話は候補に出る", async () => {
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
     f.conversation("design-done", {
       stage: "design_completed",
@@ -21,8 +21,19 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
     f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
     f.conversation("working", { stage: "implement", stageChangedAt: 30, runState: "working" });
     const body = await read();
-    expect(ids(body.conversations).sort()).toEqual(["done-working", "working"]);
-    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(2);
+    expect(ids(body.conversations).sort()).toEqual(["done-working", "merge", "working"]);
+    expect(body.conversations.find(({ id }) => id === "merge")).toEqual({
+      id: "merge",
+      projectId: "p",
+      title: "merge",
+      sign: "waiting",
+      unread: false,
+      status: "",
+      lastActivityAt: 100,
+      worktreeName: null,
+      agent: "claude",
+    });
+    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(3);
   });
 
   it("（US-090）閉じた会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {

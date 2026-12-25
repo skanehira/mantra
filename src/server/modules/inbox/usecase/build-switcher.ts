@@ -1,6 +1,6 @@
 import type { InboxCard, SwitcherResponse } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, SwitcherSources } from "../domain/ports";
-import { projectCards, sectionedConversations } from "./build-inbox";
+import { projectCards, treeConversations } from "./build-inbox";
 
 type Counts = SwitcherResponse["projects"][number]["counts"];
 const counted = ["decision", "instruction", "working"] as const;
@@ -29,7 +29,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
     const placed = projectCards(project, deps);
     const cards = placed.map(({ card }) => card);
     const byKey = new Map(cards.map((card) => [card.key, card]));
-    const conversations = sectionedConversations(project, placed).map((c) => {
+    const conversations = treeConversations(project, placed).map((c) => {
       const detail = sources.conversations.get(c.id);
       return {
         id: c.id,
