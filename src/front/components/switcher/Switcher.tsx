@@ -26,6 +26,7 @@ import {
   type SwitcherEvent,
   type SwitcherPhase,
 } from "../../lib/switcher/transition";
+import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
 
 export type SwitcherCache = { response: SwitcherResponse | null; readAt: number };
 export type SwitcherShown = {
@@ -43,6 +44,8 @@ export type SwitcherDeps = {
   open: (plan: OpenPlan, candidate: Candidate) => void;
   subscribeUpdates: (receive: () => void) => () => void;
   watchResize: (receive: () => void) => () => void;
+  motion: MotionPreference;
+  schedule: Schedule;
 };
 type View = {
   phase: SwitcherPhase;
@@ -72,6 +75,8 @@ const counted = ["decision", "instruction", "working"] as const;
 
 export class SwitcherWindow {
   readonly modal: FeatureModal;
+  readonly motion: MotionPreference;
+  readonly schedule: Schedule;
   private readonly controller: BufferController;
   private readonly deps: SwitcherDeps;
   private machine = initialSwitcher;
@@ -86,6 +91,8 @@ export class SwitcherWindow {
   constructor(controller: BufferController, deps: SwitcherDeps) {
     this.controller = controller;
     this.deps = deps;
+    this.motion = deps.motion;
+    this.schedule = deps.schedule;
     const shown = deps.shown();
     this.state = {
       phase: "closed",
@@ -461,6 +468,29 @@ function detailOf(candidate: Candidate): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+function Sign({
+  sign,
+  motion,
+  schedule,
+}: {
+  sign: CardSign;
+  motion: MotionPreference;
+  schedule: Schedule;
+}) {
+  const still = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const entry = signs[sign];
+  if (!entry) return null;
+  return (
+    <span
+      role="img"
+      aria-label={entry.word}
+      className={`w-3 shrink-0 text-center font-mono font-bold ${entry.tone}`}
+    >
+      {sign === "working" ? <WorkingMark still={still} schedule={schedule} /> : entry.mark}
+    </span>
+  );
+}
+
 function Row({
   candidate,
   marks,
@@ -476,7 +506,6 @@ function Row({
   switcher: SwitcherWindow;
   id: string;
 }) {
-  const sign = candidate.kind === "conversation" ? signs[candidate.sign] : undefined;
   const unread = candidate.kind === "conversation" && candidate.unread;
   return (
     <div
@@ -492,12 +521,11 @@ function Row({
     >
       <div className="flex items-center gap-2">
         <KindIcon candidate={candidate} />
-        <span
-          aria-label={sign?.word}
-          className={`w-3 shrink-0 text-center font-mono font-bold ${sign?.tone ?? ""}`}
-        >
-          {sign?.mark}
-        </span>
+        {candidate.kind === "conversation" && signs[candidate.sign] ? (
+          <Sign sign={candidate.sign} motion={switcher.motion} schedule={switcher.schedule} />
+        ) : (
+          <span className="w-3 shrink-0 text-center font-mono font-bold" />
+        )}
         <span className={`min-w-0 flex-1 truncate ${unread ? "font-bold" : "font-medium"}`}>
           <Title title={candidate.title} marks={marks} />
           {unread ? (

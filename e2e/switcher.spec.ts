@@ -22,7 +22,7 @@ test("（US-090）`Space p` で切り替えの窓を開き、表示中でない�
       "INSERT INTO projects (id,name,path,default_branch,workspace_id) VALUES ('switcher-notes','reading-notes',?,'main',?)",
     ).run(join(home, "reading-notes"), space);
     db.prepare(
-      "INSERT INTO conversations(id,project_id,kind,cwd,title,last_activity_at) VALUES (?,'switcher-notes','chat',?,'目次の並べ替え',?)",
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_activity_at) VALUES (?,'switcher-notes','chat',?,'目次の並べ替え','working',?)",
     ).run(conversation, join(home, "reading-notes"), Date.now());
 
     await page.goto("/");

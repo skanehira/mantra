@@ -775,6 +775,8 @@ function startDesktop(
       window.addEventListener("resize", receive);
       return () => window.removeEventListener("resize", receive);
     },
+    motion,
+    schedule: timer.schedule,
   });
   const recordRoute = (route: Route) => {
     const key = shownCandidate(route);

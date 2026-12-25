@@ -5,6 +5,7 @@ import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { createRecentLog } from "../../lib/switcher/recent";
+import { fullMotion, type MotionPreference, type Schedule } from "../working-line";
 import { registerSwitcher, type SwitcherDeps } from "./Switcher";
 
 const stops: (() => void)[] = [];
@@ -78,6 +79,69 @@ function memoryStorage() {
   };
 }
 
+function manualTimers() {
+  const pending = new Map<symbol, () => void>();
+  const intervals: number[] = [];
+  return {
+    schedule: (fn: () => void, ms: number) => {
+      const key = Symbol();
+      pending.set(key, fn);
+      intervals.push(ms);
+      return () => pending.delete(key);
+    },
+    tick: () =>
+      act(() => {
+        const due = [...pending.values()];
+        pending.clear();
+        due.forEach((fn) => fn());
+      }),
+    count: () => pending.size,
+    intervals,
+  };
+}
+
+function manualMotion(initial: boolean) {
+  let reduced = initial;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    snapshot: () => reduced,
+    set: (value: boolean) => {
+      reduced = value;
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+
+const workingResponse: SwitcherResponse = {
+  ...response,
+  conversations: [
+    {
+      ...response.conversations[0]!,
+      id: "working",
+      title: "実装中の会話",
+      sign: "working",
+      unread: false,
+      status: "",
+      lastActivityAt: minutes(1),
+    },
+    {
+      ...response.conversations[0]!,
+      id: "waiting",
+      title: "待機中の会話",
+      sign: "waiting",
+      unread: false,
+      status: "",
+      lastActivityAt: minutes(2),
+    },
+  ],
+};
+
 async function openSwitcher(
   load: SwitcherDeps["api"]["load"],
   shown: SwitcherDeps["shown"] = () => ({
@@ -86,6 +150,7 @@ async function openSwitcher(
     focusedSplitId: "w1",
     current: [{ key: "conversation:c", splitId: "w1" }],
   }),
+  options: { motion?: MotionPreference; schedule?: Schedule } = {},
 ) {
   const controller = new BufferController({ navigate: vi.fn() });
   const open = vi.fn();
@@ -99,6 +164,8 @@ async function openSwitcher(
     open,
     subscribeUpdates: () => unsubscribe,
     watchResize: () => unsubscribe,
+    motion: options.motion ?? fullMotion,
+    schedule: options.schedule ?? (() => () => {}),
   });
   stops.push(stop);
   render(
@@ -119,38 +186,139 @@ it("（US-090）候補の行に種類、状態の記号、題名、未読の印�
     within(dialog)
       .getAllByRole("option")
       .map((row) => [
-        within(row).getByRole("img").getAttribute("aria-label"),
+        within(row)
+          .getAllByRole("img")
+          .map((image) => image.getAttribute("aria-label")),
         row.textContent,
         within(row).queryByLabelText("未読") !== null,
         row.querySelector("p")?.textContent ?? null,
       ]);
   expect(rows()).toEqual([
     [
-      "会話",
+      ["会話", "指示待ち"],
       "›README の見直し指示待ち · 8分前notes-cli↗構成の案を 3 つ出しました · worktree: docs-rewrite · Codex",
       true,
       "構成の案を 3 つ出しました · worktree: docs-rewrite · Codex",
     ],
-    ["会話", "?予約 API の壁打ち表示中判断待ち · 5分前shop-api", true, null],
+    [["会話", "判断待ち"], "?予約 API の壁打ち表示中判断待ち · 5分前shop-api", true, null],
   ]);
   await act(async () => fireEvent.keyDown(search, { key: "ArrowDown" }));
   expect(rows()[1]).toEqual([
-    "会話",
+    ["会話", "判断待ち"],
     "?予約 API の壁打ち表示中判断待ち · 5分前shop-api質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
     true,
     "質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
   ]);
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   expect(rows()).toEqual([
-    ["ワークスペース", "個人開発›1notes-cli", false, "notes-cli"],
-    ["ワークスペース", "すべてのワークスペース?2›1✻1", false, null],
-    ["ワークスペース", "仕事表示中?2✻1", false, null],
+    [["ワークスペース"], "個人開発›1notes-cli", false, "notes-cli"],
+    [["ワークスペース"], "すべてのワークスペース?2›1✻1", false, null],
+    [["ワークスペース"], "仕事表示中?2✻1", false, null],
   ]);
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   expect(rows()).toEqual([
-    ["プロジェクト", "shop-api?2✻1会話 1 件", false, "会話 1 件"],
-    ["プロジェクト", "notes-cli›1↗", false, null],
+    [["プロジェクト"], "shop-api?2✻1会話 1 件", false, "会話 1 件"],
+    [["プロジェクト"], "notes-cli›1↗", false, null],
   ]);
+});
+
+it("（US-090）切り替えの窓の会話の行の作業中の記号は、左のツリーの会話の行と同じ字の順と速さで回り、動きを減らす設定のときは ✻ で止まる。ワークスペースとプロジェクトの行の件数の記号は回らない", async () => {
+  const timers = manualTimers();
+  const motion = manualMotion(false);
+  const { dialog, search } = await openSwitcher(async () => workingResponse, undefined, {
+    motion,
+    schedule: timers.schedule,
+  });
+  await within(dialog).findAllByRole("option");
+  const workingSign = () => within(dialog).getByRole("img", { name: "作業中" }).textContent;
+  const frames = [workingSign()];
+  timers.tick();
+  frames.push(workingSign());
+  timers.tick();
+  frames.push(workingSign());
+  const labels = within(dialog)
+    .getAllByRole("option")
+    .map((row) =>
+      within(row)
+        .getAllByRole("img")
+        .map((image) => image.getAttribute("aria-label")),
+    );
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  const workspace = within(dialog)
+    .getAllByRole("option")
+    .map((row) => row.textContent);
+  const workspaceTimers = timers.count();
+  timers.tick();
+  const workspaceAfterTick = within(dialog)
+    .getAllByRole("option")
+    .map((row) => row.textContent);
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  const project = within(dialog)
+    .getAllByRole("option")
+    .map((row) => row.textContent);
+  const projectTimers = timers.count();
+  expect({
+    frames,
+    intervals: [...new Set(timers.intervals)],
+    labels,
+    workspace,
+    workspaceTimers,
+    workspaceAfterTick,
+    project,
+    projectTimers,
+  }).toEqual({
+    frames: ["·", "✢", "✳"],
+    intervals: [120],
+    labels: [["会話", "作業中"], ["会話"]],
+    workspace: ["個人開発›1notes-cli", "すべてのワークスペース?2›1✻1", "仕事表示中?2✻1"],
+    workspaceTimers: 0,
+    workspaceAfterTick: ["個人開発›1notes-cli", "すべてのワークスペース?2›1✻1", "仕事表示中?2✻1"],
+    project: ["shop-api?2✻1会話 1 件", "notes-cli›1↗"],
+    projectTimers: 0,
+  });
+});
+
+it("動きを減らす設定のときは作業中の記号を ✻ で止めて予定を残さず、窓を開いたまま設定が変わると追随する", async () => {
+  const timers = manualTimers();
+  const motion = manualMotion(true);
+  const { dialog } = await openSwitcher(async () => workingResponse, undefined, {
+    motion,
+    schedule: timers.schedule,
+  });
+  await within(dialog).findAllByRole("option");
+  const workingSign = () => within(dialog).getByRole("img", { name: "作業中" }).textContent;
+  const reduced = { sign: workingSign(), timers: timers.count() };
+  act(() => motion.set(false));
+  const running = { sign: workingSign(), timers: timers.count() };
+  timers.tick();
+  const next = workingSign();
+  act(() => motion.set(true));
+  const stopped = { sign: workingSign(), timers: timers.count() };
+  expect({ reduced, running, next, stopped, intervals: timers.intervals }).toEqual({
+    reduced: { sign: "✻", timers: 0 },
+    running: { sign: "·", timers: 1 },
+    next: "✢",
+    stopped: { sign: "✻", timers: 0 },
+    intervals: [120, 120],
+  });
+});
+
+it("切り替えの窓を閉じると、会話の行の作業中の記号の予定を残さない", async () => {
+  const timers = manualTimers();
+  const motion = manualMotion(false);
+  const { search } = await openSwitcher(async () => workingResponse, undefined, {
+    motion,
+    schedule: timers.schedule,
+  });
+  const dialog = screen.getByRole("dialog", { name: "切り替える" });
+  await within(dialog).findAllByRole("option");
+  const opened = timers.count();
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "切り替える" }),
+    opened,
+    afterClose: timers.count(),
+  }).toEqual({ dialog: null, opened: 1, afterClose: 0 });
 });
 
 it("未読の会話は、最後の更新が新しくても既読の会話より先に描画される", async () => {

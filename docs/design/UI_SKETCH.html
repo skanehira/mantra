@@ -3163,11 +3163,12 @@ const SIGN = { wait: "?", ask: "›", idle: "○", done: "✓", draft: "~", gone
 /* ツリーの記号はボードと同じ。行の作業中の記号はボードと同じくスピナーを回し、見出しの件数の記号は止めた字にする */
 const TREE_SIGN = { ...SIGN, doing: "✻" };
 const TREE_WORD = { wait: "判断待ち", ask: "指示待ち", doing: "作業中", idle: "順番や開始を待つ", done: "完了", draft: "下書き", gone: "取り下げ" };
-/* AI が作業中のカードの記号。会話の作業中の表示と同じ字を回す。動きを減らす設定では止める */
+/* AI が作業中のカードの記号。会話の作業中の表示と同じ字・順・速さで回し、動きを減らす設定では ✻ で止める */
 function Spin() {
+  const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const [n, setN] = useState(0);
-  useEffect(() => { if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 160); return () => clearInterval(t); }, []);
-  return <>{SPIN[n] === "·" ? "✢" : SPIN[n]}</>;
+  useEffect(() => { if (still) return; const t = setInterval(() => setN((x) => (x + 1) % SPIN.length), 120); return () => clearInterval(t); }, [still]);
+  return <span aria-hidden="true">{still ? "✻" : SPIN[n]}</span>;
 }
 const BOARD_LOCAL = ["h", "l", "j", "k", "gg", "G", "0", "^", "$", "<C-d>", "<C-u>", "yy", "<Esc>", "dd", "cc", "i", "a", "<CR>"];
 const BOARD_SEQS = [...BOARD_LOCAL, ...KEYS.map(([k]) => k).filter((k) => !BOARD_LOCAL.includes(k))];
@@ -3749,11 +3750,12 @@ function moveResumeFocus(event) {
 /* 切り替えの窓: 会話・ワークスペース・プロジェクトを名前と題名の離れた文字で絞って開く。開いたときは会話を選ぶ */
 const SW_KINDS = ["会話", "ワークスペース", "プロジェクト"];
 const SW_PCOLOR = { "shop-api": "#0f766e", "booking-web": "#7c3aed", "notes-cli": "#a16207", "rust-book-notes": "#be185d" };
-/* sign: wait=判断待ち ? / ask=指示待ち › / work=作業中 ✻ */
+/* sign: wait=判断待ち ? / ask=指示待ち › / work=作業中 ✻ (会話の行だけ回す) */
 const SW_ROWS = [
   { kind: "プロジェクト", title: "shop-api", space: "仕事", counts: "?3 ›1 ✻2", detail: ["会話 3 件"] },
   /* 未読の会話は先頭に置く (features/switcher.md「候補の並びと絞り込み」) */
   { kind: "会話", title: "README の見直し", space: "個人開発", project: "notes-cli", sign: "ask", unread: true, state: "指示待ち", ago: "8分前", detail: ["構成の案を 3 つ出しました", "worktree: docs-rewrite", "Codex"] },
+  { kind: "会話", title: "在庫の引き当てを追加する", space: "仕事", project: "shop-api", sign: "work", unread: true, state: "作業中", ago: "10分前", detail: ["実装 1時間24分", "worktree: try-cache", "Claude Code"] },
   { kind: "ワークスペース", title: "個人開発", counts: "›1", detail: ["notes-cli"] },
   { kind: "プロジェクト", title: "booking-web", space: "仕事", counts: "?1 ✻4", detail: ["会話 2 件"] },
   { kind: "会話", title: "エラー処理の調査", space: "仕事", project: "shop-api", sign: "ask", state: "指示待ち", ago: "2時間前", detail: ["原因は再試行の上限でした", "プロジェクトのディレクトリ", "Claude Code"] },
@@ -3852,7 +3854,7 @@ function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current 
               <div key={r.kind + r.title} role="option" aria-selected={sel} onMouseDown={(event) => event.preventDefault()} onClick={onClose} className={`rounded-md px-2.5 py-1 text-[13px] ${sel ? "bg-sel" : ""}`}>
                 <div className="flex items-center gap-2">
                   <SwKind row={r} />
-                  <span className={`w-3 shrink-0 text-center font-mono font-bold ${tone}`}>{mark}</span>
+                  <span className={`w-3 shrink-0 text-center font-mono font-bold ${tone}`}>{r.kind === "会話" && r.sign === "work" ? <Spin /> : mark}</span>
                   <span className={`min-w-0 flex-1 truncate ${r.unread ? "font-bold" : "font-medium"}`}>
                     <SwTitle title={r.title} marks={r.marks} />
                     {r.unread && <span aria-label="未読" className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
