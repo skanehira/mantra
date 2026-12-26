@@ -398,13 +398,15 @@ it("2 つのプロセスを 3 つの別々のディレクトリで起動して�
       runtime: listing(app.directories.runtime),
     }))
     .toEqual({
-      data: [
+      data: expect.arrayContaining([
         "backups",
-        expect.stringMatching(/^backups\/mantra-\d{4}-\d{2}-\d{2}\.db\.zst$/),
+        "backups/chunks",
+        expect.stringMatching(/^backups\/chunks\/[0-9a-f]{64}\.zst$/),
+        expect.stringMatching(/^backups\/mantra-\d{4}-\d{2}-\d{2}\.db\.idx$/),
         "mantra.db",
         "mantra.db-shm",
         "mantra.db-wal",
-      ],
+      ]),
       state: [
         "db.lock.guard",
         "project-run-leases",

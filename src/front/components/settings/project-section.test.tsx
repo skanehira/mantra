@@ -61,7 +61,7 @@ const served = (project: ProjectSettings): ProjectSettings => {
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -289,6 +289,7 @@ async function setup(
       load,
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async (input) => {
         const response = await fetcher("/api/settings/agent", {
           method: "PUT",

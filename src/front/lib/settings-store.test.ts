@@ -8,7 +8,7 @@ import { createSettingsApi, createSettingsStore } from "./settings-store";
 const defaults: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -53,6 +53,7 @@ describe("端末間の設定", () => {
           .mockRejectedValueOnce(error),
         replace: async () => defaults.keymap,
         saveImprovement: async () => {},
+        saveBackup: async () => {},
         saveDefaultAgent: async () => {},
       },
       notify,
@@ -78,6 +79,7 @@ describe("端末間の設定", () => {
       load: read,
       replace: async () => local,
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     await store.refresh();
@@ -108,6 +110,7 @@ describe("端末間の設定", () => {
       load,
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     await store.refresh();
@@ -139,6 +142,7 @@ describe("端末間の設定", () => {
       load,
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     await store.refresh();
@@ -175,6 +179,7 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     load,
     replace: () => later.promise,
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   await store.refresh();
@@ -195,6 +200,7 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     load,
     replace: async () => defaults.keymap,
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
@@ -224,6 +230,7 @@ describe("設定の読み直し", () => {
       load: vi.fn(async (): Promise<Settings> => other).mockImplementationOnce(() => stale.promise),
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     const opening = store.open();
@@ -244,6 +251,7 @@ describe("設定の読み直し", () => {
         .mockRejectedValueOnce(error),
       replace: () => writing.promise,
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     const opening = store.open();

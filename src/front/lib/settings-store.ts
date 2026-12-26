@@ -1,4 +1,5 @@
 import type { ImprovementInput } from "../../shared/settings/improvement";
+import type { BackupSettingsInput } from "../../shared/settings/backup-retention";
 import type { DefaultAgentInput } from "../../shared/settings/default-agent";
 import { z } from "zod";
 import { defaultLeader } from "../../shared/settings/key-notation";
@@ -16,6 +17,7 @@ type SettingsApi = {
   load(): Promise<SettingsRead>;
   replace(entries: KeymapEntry[], revision?: string, leader?: string): Promise<KeymapConfig | null>;
   saveImprovement(input: ImprovementInput): Promise<void>;
+  saveBackup(input: BackupSettingsInput): Promise<void>;
   saveDefaultAgent(input: DefaultAgentInput): Promise<void>;
 };
 
@@ -53,6 +55,14 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify(input),
       });
       await body(response, "改善の設定を保存できませんでした。");
+    },
+    async saveBackup(input) {
+      const response = await fetcher("/api/settings/backup", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      await body(response, "バックアップの設定を保存できませんでした。");
     },
     async saveDefaultAgent(input) {
       const response = await fetcher("/api/settings/agent", {
@@ -180,6 +190,10 @@ export function createSettingsStore(
     await api.saveImprovement(input);
     await refreshAfterSave();
   };
+  const saveBackup = async (input: BackupSettingsInput) => {
+    await api.saveBackup(input);
+    await refreshAfterSave();
+  };
   const saveDefaultAgent = async (input: DefaultAgentInput) => {
     await api.saveDefaultAgent(input);
     await refreshAfterSave();
@@ -195,6 +209,7 @@ export function createSettingsStore(
     readForRestore: () => readLatest("restore"),
     keymap,
     saveImprovement,
+    saveBackup,
     saveDefaultAgent,
   };
 }

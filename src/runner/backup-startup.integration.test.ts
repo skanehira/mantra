@@ -118,9 +118,11 @@ it.each([
       child.kill("SIGTERM");
       expect(await exited).toEqual([0, null]);
 
-      expect(readdirSync(join(directories.data, "backups")).sort()).toEqual(
-        saved ? [today] : expected ? [yesterday, today] : [yesterday],
-      );
+      expect(
+        readdirSync(join(directories.data, "backups"))
+          .filter((name) => name !== "chunks")
+          .sort(),
+      ).toEqual(saved ? [today] : expected ? [yesterday, "mantra-2026-11-21.db.idx"] : [yesterday]);
       const verified = openMigratedDatabase(directories.data);
       try {
         const result = verified.sqlite

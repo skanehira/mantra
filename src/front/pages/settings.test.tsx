@@ -23,7 +23,7 @@ function settingsRows() {
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -67,6 +67,7 @@ describe("設定画面", () => {
         load,
         replace,
         saveImprovement: async () => {},
+        saveBackup: async () => {},
         saveDefaultAgent: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
@@ -109,6 +110,7 @@ describe("設定画面", () => {
         },
         backup: {
           schedule: "03:00",
+          retentionDays: 3,
           items: [],
           lastError: null,
           lastAt: Date.UTC(2026, 10, 26, 3),
@@ -116,6 +118,7 @@ describe("設定画面", () => {
       }),
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
@@ -126,8 +129,9 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(3, 5)).toEqual([
+      expect(settingsRows().slice(3, 6)).toEqual([
         "自動バックアップ  毎日 03:00",
+        "保存する日数  −3＋日",
         "前回の保存  まだありません",
       ]),
     );
@@ -140,6 +144,7 @@ describe("設定画面", () => {
     async (failure) => {
       const backup = {
         schedule: "03:00",
+        retentionDays: 3,
         lastAt: Date.UTC(2026, 10, 26, 3, 0),
         lastError: failure ? "空き容量がありません" : null,
         items: [
@@ -184,6 +189,7 @@ describe("設定画面", () => {
         load,
         replace,
         saveImprovement: async () => {},
+        saveBackup: async () => {},
         saveDefaultAgent: async () => {},
       });
       const navigate = vi.fn();
@@ -196,8 +202,9 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(3, 5)).toEqual([
+        expect(settingsRows().slice(3, 6)).toEqual([
           "自動バックアップ  毎日 03:00",
+          "保存する日数  −3＋日",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
             : "前回の保存  11/26 03:00、1 日分",
@@ -248,6 +255,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   const stop = registerSettingsCommands(controller);
@@ -282,6 +290,7 @@ it("プレフィックスが / なら設定の検索案内を外し、Tab で検
     load: async () => ({ ...settingsSeed, keymap: { version: 1, leader: "/", entries: [] } }),
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   await store.refresh();
@@ -324,6 +333,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   try {
@@ -365,6 +375,7 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   await store.refresh();
@@ -387,6 +398,7 @@ it("「AI の実行」の説明に、改善処理でリポジトリのファイ�
     load: async () => settingsSeed,
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
+    saveBackup: async () => {},
     saveDefaultAgent: async () => {},
   });
   await store.refresh();
@@ -433,6 +445,7 @@ describe("改善の設定", () => {
       load: async () => ({ ...settingsSeed, improvement }),
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement,
+      saveBackup: async () => {},
       saveDefaultAgent: async () => {},
     });
     await store.refresh();

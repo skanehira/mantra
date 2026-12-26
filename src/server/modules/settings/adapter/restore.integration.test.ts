@@ -14,6 +14,11 @@ import { runRestore } from "../usecase/run-restore";
 import type { RestoreSupervisor } from "../domain/ports";
 import { separateDirectoriesIn } from "../../../../test/directories";
 import { compressBackupFile } from "../../../../shared/settings/backup-codec";
+import {
+  backupChunkDirectory,
+  backupIndexText,
+  writeBackupChunks,
+} from "../../../../shared/settings/backup-chunks";
 
 const at = new Date(2026, 10, 28, 10, 15).getTime();
 const outsideProd = {
@@ -502,6 +507,43 @@ it("旧い .db の写しからも復元でき、復元直前の写しは圧縮�
       "before-restore-20261128-101500.db.zst",
       "mantra-2026-11-25.db",
     ]);
+    const opened = openMigratedDatabase(home);
+    try {
+      expect(values(opened.sqlite).sample).toBe("before");
+    } finally {
+      opened.close();
+    }
+  } finally {
+    if (database.sqlite.open) database.close();
+    removeTempHome(root);
+  }
+});
+
+it("チャンクに分けた日ごとの写しからも復元できる", async () => {
+  const root = createTempHome();
+  const directories = separateDirectoriesIn(root);
+  const home = directories.data;
+  const database = openMigratedDatabase(home);
+  const files = createRestoreFiles(directories);
+  try {
+    const backups = join(home, "backups");
+    mkdirSync(backups, { recursive: true });
+    setValue(database.sqlite, "before");
+    const raw = join(backups, "raw.tmp");
+    await database.sqlite.backup(raw);
+    const chunks = join(backups, backupChunkDirectory);
+    const written = await writeBackupChunks(raw, chunks);
+    rmSync(raw, { force: true });
+    writeFileSync(
+      join(backups, "mantra-2026-11-25.db.idx"),
+      backupIndexText(written.chunks, written.sizeBytes),
+    );
+    setValue(database.sqlite, "current");
+    database.close();
+    files.createRequest({ backupId: "2026-11-25", requestedAt: at });
+    const result = await runRestore({ files, now: () => at });
+    expect(result.status).toBe("done");
+    expect(files.backupExists("2026-11-25")).toBe(true);
     const opened = openMigratedDatabase(home);
     try {
       expect(values(opened.sqlite).sample).toBe("before");

@@ -1,6 +1,6 @@
 import { getRequestListener } from "@hono/node-server";
 import { once } from "node:events";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ const active = ["working", "waiting_answer", "waiting_permission"] as const;
 const initial = {
   keymap: { version: 1, leader: "<Space>", entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -206,6 +206,7 @@ describe("設定と配信", () => {
       lastRestore,
       backup: {
         schedule: "03:00",
+        retentionDays: 3,
         lastAt: 200,
         lastError: "空き容量がありません",
         items: [
@@ -220,6 +221,34 @@ describe("設定と配信", () => {
       },
       push: { vapidPublicKey: "public-only" },
     });
+  });
+
+  it("バックアップを残す日数を保存し、古い写しをすぐに片付ける", async () => {
+    const f = await fixture();
+    mkdirSync(join(f.home, "backups"));
+    for (const day of [21, 22, 23, 24, 25])
+      writeFileSync(join(f.home, "backups", `mantra-2026-11-${day}.db.zst`), "backup");
+    writeFileSync(join(f.home, "backups", "before-restore-20261125-101500.db.zst"), "snapshot");
+    const response = await fetch(f.owner + "/api/settings/backup", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ retentionDays: 2 }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ retentionDays: 2 });
+    expect((await f.read()).backup.retentionDays).toBe(2);
+    expect(readdirSync(join(f.home, "backups")).sort()).toEqual([
+      "before-restore-20261125-101500.db.zst",
+      "mantra-2026-11-24.db.zst",
+      "mantra-2026-11-25.db.zst",
+    ]);
+    const invalid = await fetch(f.owner + "/api/settings/backup", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ retentionDays: 0 }),
+    });
+    expect(invalid.status).toBe(400);
+    expect((await f.read()).backup.retentionDays).toBe(2);
   });
 
   it("カラムの並びを保存すると settings に書き、登録中の全プロジェクトの変更を配信し、形の正しくない並びは保存しない", async () => {

@@ -8,6 +8,10 @@ import {
   type Settings,
 } from "../../../../shared/settings/settings-schema";
 import { readImprovement } from "./improvement-settings";
+import {
+  backupRetentionDaysKey,
+  readBackupRetentionDays,
+} from "../../../../shared/settings/backup-retention";
 import type { SettingsDependencies } from "../domain/ports";
 
 export function readKeymap(value: unknown): Settings["keymap"] {
@@ -32,6 +36,7 @@ export async function getSettings(
         lastError: null,
       }),
       schedule: "03:00",
+      retentionDays: readBackupRetentionDays(values.get(backupRetentionDaysKey)),
       items,
     },
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,

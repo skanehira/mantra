@@ -611,7 +611,7 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
             ＋
           </button>
         </div>
-        <span>件まで</span>
+        <span>{field.unit ?? "件まで"}</span>
       </div>
     );
   if (type !== "choice") return element;

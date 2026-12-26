@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
-import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { agentModelsPath } from "../../../../shared/ipc";
@@ -9,7 +8,8 @@ import type { Directories } from "../../../../shared/env";
 import type { ApiProvider } from "../../../../shared/agent";
 import { conversations, projects, settings } from "../../../../shared/db/schema";
 import { restoreReceiptSchema } from "../../../../shared/settings/restore-schema";
-import type { BackupItem } from "../../../../shared/settings/settings-schema";
+import { backupRetentionDaysKey } from "../../../../shared/settings/backup-retention";
+import { listBackupEntries, trimBackups } from "../../../../shared/settings/backup-store";
 import type { RunnerLink } from "../../../runner-link";
 import type { RestoreSupervisor, SettingsDependencies } from "../domain/ports";
 import { readKeymap } from "../usecase/get-settings";
@@ -17,7 +17,6 @@ import { keymapRevision } from "./keymap-revision";
 
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { resolveDefaultAgent } from "../../../../shared/agent";
-import { backupFileId, isCompressedBackup } from "../../../../shared/settings/backup-paths";
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
 import { boardColumnsSettingKey } from "../../../../shared/settings/board-columns";
@@ -33,6 +32,7 @@ const settingKeys = [
   "default_agent",
   "default_api_provider",
   "default_model",
+  backupRetentionDaysKey,
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
 
@@ -88,7 +88,10 @@ export function createSettingsDependencies(
           ),
         )
         .get()?.total ?? 0,
-    listBackups: () => listBackups(join(directories.data, "backups")),
+    listBackups: async () =>
+      listBackupEntries(join(directories.data, "backups"))
+        .map(({ kind, id, createdAt, sizeBytes }) => ({ kind, id, createdAt, sizeBytes }))
+        .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)),
     readVapidPublicKey: async () => {
       const row = database()
         .select({ value: settings.value })
@@ -210,44 +213,14 @@ export function createSettingsDependencies(
             .onConflictDoUpdate({ target: settings.key, set: { value } })
             .run();
       }),
+    putBackup: (input) => {
+      database()
+        .insert(settings)
+        .values({ key: backupRetentionDaysKey, value: input.retentionDays })
+        .onConflictDoUpdate({ target: settings.key, set: { value: input.retentionDays } })
+        .run();
+      trimBackups(join(directories.data, "backups"), input.retentionDays);
+    },
     inboxChanged: (projectIds) => flow?.inboxChanged(projectIds),
   };
-}
-
-async function listBackups(directory: string): Promise<BackupItem[]> {
-  const files = (await optionalFile(() => readdir(directory, { withFileTypes: true }))) ?? [];
-  const byId = new Map<string, string>();
-  for (const file of files) {
-    if (!file.isFile()) continue;
-    const backup = backupFileId(file.name);
-    if (!backup) continue;
-    const key = `${backup.kind}:${backup.id}`;
-    const current = byId.get(key);
-    if (!current || isCompressedBackup(file.name)) byId.set(key, file.name);
-  }
-  const items = await Promise.all(
-    [...byId.values()].map(async (name) => {
-      const backup = backupFileId(name);
-      if (!backup) return null;
-      const file = await optionalFile(() => lstat(join(directory, name)));
-      if (!file?.isFile()) return null;
-      return {
-        ...backup,
-        createdAt: Math.trunc(file.mtimeMs),
-        sizeBytes: file.size,
-      } satisfies BackupItem;
-    }),
-  );
-  return items
-    .filter((item) => item !== null)
-    .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
-}
-
-async function optionalFile<T>(read: () => Promise<T>): Promise<T | null> {
-  try {
-    return await read();
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
-  }
 }

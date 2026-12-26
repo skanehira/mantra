@@ -11,7 +11,13 @@ import { startBackup } from "../usecase/backup";
 
 const day = 24 * 60 * 60 * 1_000;
 
-it("24時間を超えた写しを起動時に補い、毎日03:00の新しい七つを残す", async () => {
+function backupNames(home: string): string[] {
+  return readdirSync(join(home, "backups"))
+    .filter((name) => name.endsWith(".idx") || name.endsWith(".zst") || name.endsWith(".db"))
+    .sort();
+}
+
+it("24時間を超えた写しを起動時に補い、毎日03:00の新しい三つを残す", async () => {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   const files = createBackupFiles(home, database.sqlite);
@@ -30,24 +36,21 @@ it("24時間を超えた写しを起動時に補い、毎日03:00の新しい七
   };
   await files.write("2026-11-18");
   utimesSync(
-    join(home, "backups", "mantra-2026-11-18.db.zst"),
+    join(home, "backups", "mantra-2026-11-18.db.idx"),
     new Date(now - 2 * day),
     new Date(now - 2 * day),
   );
   const runner = startBackup(files, clock);
   try {
     await runner.ready;
-    expect(readdirSync(join(home, "backups")).sort()).toEqual([
-      "mantra-2026-11-18.db.zst",
-      "mantra-2026-11-20.db.zst",
-    ]);
+    expect(backupNames(home)).toEqual(["mantra-2026-11-18.db.idx", "mantra-2026-11-20.db.idx"]);
     expect(next).toBe(new Date(2026, 10, 21, 3).getTime());
     for (let count = 0; count < 8; count++) {
       now = next;
       await callback?.();
     }
-    expect(readdirSync(join(home, "backups")).sort()).toEqual(
-      Array.from({ length: 7 }, (_, index) => `mantra-2026-11-${22 + index}.db.zst`),
+    expect(backupNames(home)).toEqual(
+      Array.from({ length: 3 }, (_, index) => `mantra-2026-11-${26 + index}.db.idx`),
     );
     expect(
       database.sqlite.prepare("SELECT value FROM settings WHERE key='backup_status'").get(),
@@ -69,15 +72,12 @@ it.each([100])("03:00ちょうどに起動した日も採取する (既存のmti
   try {
     await files.write("2026-11-20");
     const yesterday = new Date(at - day + offset);
-    utimesSync(join(home, "backups", "mantra-2026-11-20.db.zst"), yesterday, yesterday);
+    utimesSync(join(home, "backups", "mantra-2026-11-20.db.idx"), yesterday, yesterday);
     const schedule = vi.fn(() => () => {});
     const task = startBackup(files, { now: () => at, setTimeout: schedule });
     await task.ready;
     await task.stop();
-    expect(readdirSync(join(home, "backups")).sort()).toEqual([
-      "mantra-2026-11-20.db.zst",
-      "mantra-2026-11-21.db.zst",
-    ]);
+    expect(backupNames(home)).toEqual(["mantra-2026-11-20.db.idx", "mantra-2026-11-21.db.idx"]);
     expect(schedule).toHaveBeenCalledExactlyOnceWith(expect.any(Function), day);
   } finally {
     database.close();
@@ -100,7 +100,7 @@ it.each([
     try {
       await files.write("2026-11-20");
       const yesterday = new Date(at - day + 100);
-      utimesSync(join(home, "backups", "mantra-2026-11-20.db.zst"), yesterday, yesterday);
+      utimesSync(join(home, "backups", "mantra-2026-11-20.db.idx"), yesterday, yesterday);
       const schedule = vi.fn(() => () => {});
       const task = startBackup(
         {
@@ -114,10 +114,10 @@ it.each([
       );
       await task.ready;
       await task.stop();
-      expect(readdirSync(join(home, "backups")).sort()).toEqual(
+      expect(backupNames(home)).toEqual(
         completed
-          ? ["mantra-2026-11-20.db.zst", "mantra-2026-11-21.db.zst"]
-          : ["mantra-2026-11-20.db.zst"],
+          ? ["mantra-2026-11-20.db.idx", "mantra-2026-11-21.db.idx"]
+          : ["mantra-2026-11-20.db.idx"],
       );
       expect(schedule).toHaveBeenCalledExactlyOnceWith(
         expect.any(Function),
@@ -144,7 +144,7 @@ it("最初のタイマーを登録する間に03:00を迎えても、その日�
   try {
     await files.write("2026-11-20");
     const yesterday = new Date(at - day + 100);
-    utimesSync(join(home, "backups", "mantra-2026-11-20.db.zst"), yesterday, yesterday);
+    utimesSync(join(home, "backups", "mantra-2026-11-20.db.idx"), yesterday, yesterday);
     const runner = startBackup(
       files,
       {
@@ -161,14 +161,30 @@ it("最初のタイマーを登録する間に03:00を迎えても、その日�
       await runner.ready;
       expect(schedule).toHaveBeenNthCalledWith(1, expect.any(Function), 0);
       await callback?.();
-      expect(readdirSync(join(home, "backups")).sort()).toEqual([
-        "mantra-2026-11-20.db.zst",
-        "mantra-2026-11-21.db.zst",
-      ]);
+      expect(backupNames(home)).toEqual(["mantra-2026-11-20.db.idx", "mantra-2026-11-21.db.idx"]);
       expect(schedule).toHaveBeenNthCalledWith(2, expect.any(Function), day);
     } finally {
       await runner.stop();
     }
+  } finally {
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("設定した日数だけ新しい日ごとの写しを残す", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const files = createBackupFiles(home, database.sqlite);
+  database.sqlite
+    .prepare("INSERT INTO settings (key, value) VALUES ('backup_retention_days', '2')")
+    .run();
+  try {
+    for (const day of ["2026-11-20", "2026-11-21", "2026-11-22"]) {
+      await files.write(day);
+      files.keepLatest();
+    }
+    expect(backupNames(home)).toEqual(["mantra-2026-11-21.db.idx", "mantra-2026-11-22.db.idx"]);
   } finally {
     database.close();
     removeTempHome(home);

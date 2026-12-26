@@ -1,11 +1,11 @@
-import { backupDay, backupFileName } from "../../../../shared/settings/backup-paths";
+import { backupDay } from "../../../../shared/settings/backup-paths";
 import type { Clock } from "../../conversation/domain/clock";
 
 type BackupFiles = {
   prepare(): void;
   newest(): { id: string; name: string; writtenAt: number } | undefined;
   write(day: string): Promise<void>;
-  keepLatest(count: number): void;
+  keepLatest(): void;
   record(at: number, error: string | null): void;
 };
 
@@ -38,7 +38,7 @@ export function startBackup(
     let message: string | null = null;
     try {
       await files.write(backupDay(new Date(at)));
-      files.keepLatest(7);
+      files.keepLatest();
     } catch (error) {
       message = error instanceof Error ? error.message : "バックアップを保存できませんでした。";
       failure(error);
@@ -66,12 +66,10 @@ export function startBackup(
       const at = clock.now();
       if (at < firstDueAt) firstTimer = firstDueAt;
       const today = backupDay(new Date(at));
-      const todayName = backupFileName(today);
       if (
         !latest ||
         at - latest.writtenAt > dayMs ||
-        (firstDueAt <= at &&
-          (todayName === undefined || latest.name !== todayName || latest.writtenAt < firstDueAt))
+        (firstDueAt <= at && (latest.id !== today || latest.writtenAt < firstDueAt))
       )
         await take(at);
     })

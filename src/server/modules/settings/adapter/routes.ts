@@ -17,6 +17,12 @@ import {
   boardColumnsSaveFailureMessage,
 } from "../../../../shared/settings/board-columns";
 import { saveBoardColumns } from "../usecase/save-board-columns";
+import {
+  backupRetentionInvalidMessage,
+  backupRetentionSaveFailureMessage,
+  backupSettingsInputSchema,
+} from "../../../../shared/settings/backup-retention";
+import { saveBackup } from "../usecase/save-backup";
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
   app.get("/settings", async (c) => {
@@ -111,6 +117,22 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "改善の設定を保存できませんでした。" } },
+        500,
+      );
+    }
+  });
+  app.put("/settings/backup", async (c) => {
+    const parsed = backupSettingsInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json(
+        { error: { code: "invalid_input", message: backupRetentionInvalidMessage } },
+        400,
+      );
+    try {
+      return c.json(saveBackup(parsed.data, deps));
+    } catch {
+      return c.json(
+        { error: { code: "internal", message: backupRetentionSaveFailureMessage } },
         500,
       );
     }

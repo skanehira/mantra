@@ -1,4 +1,5 @@
 import type { ImprovementInput } from "../../../../shared/settings/improvement";
+import type { BackupSettingsInput } from "../../../../shared/settings/backup-retention";
 import type {
   Agent,
   ApiProvider,
@@ -35,6 +36,7 @@ export type SettingsDependencies = {
   storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
+  putBackup(input: BackupSettingsInput): void;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(
     backupId: string,

@@ -28,11 +28,14 @@ import {
 import {
   backupFileId,
   backupFileName,
+  backupIndexFileName,
   beforeRestoreName,
+  isChunkedBackup,
   isCompressedBackup,
   legacyBackupFileName,
 } from "../../../../shared/settings/backup-paths";
 import { compressBackupFile, decompressBackupFile } from "../../../../shared/settings/backup-codec";
+import { restoreBackupChunks } from "../../../../shared/settings/backup-chunks";
 
 function missing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -54,7 +57,7 @@ export function createRestoreFiles(
   const marker = join(state, "restore.json");
   const dbPath = join(data, "mantra.db");
   const sourcePath = (id: string) => {
-    for (const name of [backupFileName(id), legacyBackupFileName(id)]) {
+    for (const name of [backupIndexFileName(id), backupFileName(id), legacyBackupFileName(id)]) {
       if (name === undefined) continue;
       const path = join(dir, name);
       if (regularFile(path)) return path;
@@ -158,7 +161,8 @@ export function createRestoreFiles(
             )
               rmSync(join(dir, entry.name));
           }
-          if (isCompressedBackup(path)) await decompressBackupFile(path, temp);
+          if (isChunkedBackup(path)) await restoreBackupChunks(path, temp);
+          else if (isCompressedBackup(path)) await decompressBackupFile(path, temp);
           else copyFileSync(path, temp);
           chmodSync(temp, 0o600);
           const restored = new Database(temp, { fileMustExist: true });
