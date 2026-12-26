@@ -1,9 +1,13 @@
+import type { ConversationStageValue } from "../../../../shared/activity/stage";
 import type { InboxRow } from "../../../../shared/inbox/schema";
 import { closeWithdrawalKeyPrefix } from "../../../../shared/ipc";
 
 type Section = InboxRow["section"];
+export type NotificationReason = InboxRow["reason"] | "merge_approval";
 export type NotificationTarget = { kind: "conversation"; id: string };
 export { closeWithdrawalKeyPrefix };
+export const mergeApprovalNotificationBody =
+  "マージ承認を待っています。証跡を確かめて「マージ」か「PRマージ」を押してください";
 export type NotificationWithdrawal = {
   kind: "notifications" | "conversations";
   ids: string[];
@@ -31,11 +35,33 @@ export function startsNotification(
   );
 }
 
+export type MergeApprovalNotificationState = {
+  closed: boolean;
+  stageManual: boolean;
+  stage: ConversationStageValue;
+  hasMerge: boolean;
+  hasPrMerge: boolean;
+  hasSection: boolean;
+  stoppedByUser: boolean;
+};
+
+export function startsMergeApprovalNotification(state: MergeApprovalNotificationState): boolean {
+  return (
+    !state.closed &&
+    !state.stageManual &&
+    state.stage === "merge_approval" &&
+    !state.hasMerge &&
+    !state.hasPrMerge &&
+    !state.hasSection &&
+    !state.stoppedByUser
+  );
+}
+
 export type NotificationRecord = {
   id: string;
   targetKind: NotificationTarget["kind"];
   targetId: string;
-  reason: InboxRow["reason"];
+  reason: NotificationReason;
   title: string;
   body: string;
   createdAt: number;

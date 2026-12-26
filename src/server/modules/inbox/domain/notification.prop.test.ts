@@ -1,7 +1,8 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect, it } from "vite-plus/test";
+import { conversationStageEventStages } from "../../../../shared/activity/stage";
 import { reasonSchema } from "../../../../shared/inbox/schema";
-import { startsNotification } from "./notification";
+import { startsMergeApprovalNotification, startsNotification } from "./notification";
 
 test.prop([
   fc.constantFrom(undefined, "working" as const),
@@ -128,3 +129,35 @@ it.each([
 ])("$name", ({ previous, row, options, expected }) => {
   expect(startsNotification(previous, row, false, options)).toBe(expected);
 });
+
+it("マージ承認待ちの通知は、出さない条件を 1 つでも満たせば出さず、どれも満たさなければ出す", () => {
+  const state = (mask: number) => ({
+    closed: (mask & 1) !== 0,
+    stageManual: (mask & 2) !== 0,
+    stage: (mask & 4) !== 0 ? ("implement" as const) : ("merge_approval" as const),
+    hasMerge: (mask & 8) !== 0,
+    hasPrMerge: (mask & 16) !== 0,
+    hasSection: (mask & 32) !== 0,
+    stoppedByUser: (mask & 64) !== 0,
+  });
+  expect(
+    Array.from({ length: 128 }, (_, mask) => startsMergeApprovalNotification(state(mask))),
+  ).toEqual(Array.from({ length: 128 }, (_, mask) => mask === 0));
+});
+
+test.prop([fc.constantFrom(...conversationStageEventStages)])(
+  "求めた工程がマージ承認でなければ、マージ承認待ちの通知を出さない",
+  (stage) => {
+    expect(
+      startsMergeApprovalNotification({
+        closed: false,
+        stageManual: false,
+        stage,
+        hasMerge: false,
+        hasPrMerge: false,
+        hasSection: false,
+        stoppedByUser: false,
+      }),
+    ).toBe(stage === "merge_approval");
+  },
+);

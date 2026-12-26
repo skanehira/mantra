@@ -2,7 +2,13 @@ import { eq } from "drizzle-orm";
 import { once } from "node:events";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { conversations, notifications, questions } from "../../../../shared/db/schema";
+import {
+  conversationMergeApprovals,
+  conversationMergeQueue,
+  conversations,
+  notifications,
+  questions,
+} from "../../../../shared/db/schema";
 import { inboxResponseSchema } from "../../../../shared/inbox/schema";
 import { serverMessageSchema, type ServerMessage } from "../../../../shared/ws";
 import { WsHub } from "../../../ws-hub";
@@ -196,6 +202,63 @@ describe("通知の再起動対照", () => {
       });
     },
   );
+
+  it("マージ承認を待つ状態の通知は同じ状態のまま再起動しても出し直さず、工程がマージ承認から離れて戻ると新しく出す", async () => {
+    f.conversation("c", {
+      stage: "merge_approval",
+      stageChangedAt: 100,
+      runState: "idle",
+      lastActivityAt: 100,
+    });
+    f.db
+      .insert(conversationMergeApprovals)
+      .values({
+        conversationId: "c",
+        worktreeId: "wt",
+        branch: "feature/x",
+        commit: "abc",
+        issues: [],
+        createdAt: 100,
+      })
+      .run();
+    f.db
+      .insert(conversationMergeQueue)
+      .values({ conversationId: "c", queuedAt: null, autoMerges: 0 })
+      .run();
+    const first = await connect(1100);
+    expect(first.tags()).toEqual(["conversation:c"]);
+    await first.close();
+    const second = await connect(1600);
+    expect(second.tags()).toEqual([]);
+    f.db
+      .update(conversations)
+      .set({ stage: "implement", stageChangedAt: 2000, runState: "working" })
+      .where(eq(conversations.id, "c"))
+      .run();
+    second.hub.inbox([], ["p"]);
+    await second.flush();
+    f.db
+      .update(conversations)
+      .set({ stage: "merge_approval", stageChangedAt: 3000, runState: "idle" })
+      .where(eq(conversations.id, "c"))
+      .run();
+    second.hub.inbox([], ["p"]);
+    await second.flush();
+    expect({
+      newTags: second.tags(),
+      stored: f.db
+        .select()
+        .from(notifications)
+        .all()
+        .map(({ reason, createdAt, dismissedAt }) => ({ reason, createdAt, dismissedAt })),
+    }).toEqual({
+      newTags: ["conversation:c"],
+      stored: [
+        { reason: "merge_approval", createdAt: 1100, dismissedAt: 1600 },
+        { reason: "merge_approval", createdAt: 1600, dismissedAt: null },
+      ],
+    });
+  });
 });
 
 function tagOf(url: string | null): string {

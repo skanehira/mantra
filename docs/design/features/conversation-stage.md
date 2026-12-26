@@ -171,6 +171,7 @@
 - 表に無い `stage` は、ツールの失敗「工程は reply・design・design_review・implement・impl_review・merge_approval・done のどれかを指定してください」を返し、何も書かない
 - `merge_approval` 以外で `issues` や `auto_merge` を指定したときの失敗は、`features/merge-approval.md`「マージ承認を知らせる」に従う
 - `done` を受けたら、ランナーは下の「完了の知らせの受け付け」の検査をしてから、「工程の書き込み」に進む。`merge_approval` を受けたら、同じ検査をしてから (`features/merge-approval.md`「マージ承認を知らせる」)、「工程の書き込み」とマージ承認の記録を進める。ほかの値は検査せずに「工程の書き込み」に進む
+- 工程が `merge_approval` になり、会話がマージ承認を待つ状態になると、一覧の通知の領域にマージ承認待ちの通知が出る (`features/inbox.md`「通知を出す条件」)
 - 工程が `merge_approval` から離れたら、`conversation_merge_approvals` の行と `conversation_merge_queue` の行を消す。契機は AI の知らせ・開発者の入力・手動のステータス・開き直し (工程を空にしたとき、その工程がマージ承認だったとき) である。ただし、列の処理でコンフリクトしたときは承認の行だけを消し、列の行は `resolving_since` を残して残す。この列の行は、工程が `implement` のあいだだけ残す。衝突を解いている最中に `:status` で手動のステータスに変えたときは、列の行を消す。AI が `merge_approval` 以外の工程を知らせたときは、`implement` なら列の行を残し、それ以外なら消す (`implement` を知らせても `resolving_since` は消さない)。列の行を消したときは、列に並んでいるほかの会話にも `merge` の知らせを出す。`merged_at` がある行は残す (`features/merge-approval.md`「マージ承認を知らせる」)
 - PR の自動マージの記録 (`conversation_pr_merges`) があるあいだは、AI が `merge_approval` 以外の工程を知らせても、`conversation_merge_approvals` の行を消さない。工程は知らせた値を保存するが、open の PR があるので求められる工程は PR のままである。承認の行は完了のときに使う (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」)
 

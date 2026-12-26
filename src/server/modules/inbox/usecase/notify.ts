@@ -1,9 +1,15 @@
 import type { InboxRow } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, InboxProject } from "../domain/ports";
 import { projectRelations } from "../domain/project-relations";
-import { notificationBasis } from "../domain/notification-basis";
+import {
+  mergeApprovalBasis,
+  mergeApprovalMarkerKey,
+  notificationBasis,
+} from "../domain/notification-basis";
 import {
   isWaiting,
+  mergeApprovalNotificationBody,
+  startsMergeApprovalNotification,
   startsNotification,
   type NotificationRecord,
   type NotificationRepository,
@@ -41,11 +47,10 @@ export function createNotifications(deps: {
     const conversations = new Map(project.conversations.map((c) => [c.id, c]));
     for (const conversation of project.conversations) {
       const row = refreshRow(relations, conversation, deps.inbox);
-      if (!row) continue;
       const thread = conversation.kind === "thread";
       const parentId = thread ? conversation.parentConversationId : null;
       if (thread && (parentId === null || conversations.get(parentId)?.closedAt !== null)) continue;
-      const kindOf = decideConversationStage({
+      const stage = decideConversationStage({
         conversation: {
           kind: conversation.kind,
           stage: conversation.stage,
@@ -60,9 +65,23 @@ export function createNotifications(deps: {
         conversation,
         thread,
         parentId,
-        isPrStage: kindOf === "pr" || kindOf === "merged",
+        stage,
+        isPrStage: stage === "pr" || stage === "merged",
       };
     }
+  }
+
+  function keepsNotification(
+    targetKey: string,
+    mergeKey: string,
+    current: "waiting" | "merge_approval",
+    saved: Record<string, string>,
+    undismissedTargets: ReadonlySet<string>,
+  ): boolean {
+    if (!undismissedTargets.has(targetKey)) return true;
+    if (saved[targetKey] !== undefined) return current === "waiting";
+    if (saved[mergeKey] !== undefined) return current === "merge_approval";
+    return current === "waiting";
   }
 
   function refresh(projectId?: string): void {
@@ -81,6 +100,8 @@ export function createNotifications(deps: {
     const updatedReasons = new Map<string, Map<string, InboxRow["reason"]>>();
     const waiting = new Set<string>();
     const markers = new Map<string, Record<string, string>>();
+    const undismissed = deps.repository.undismissed(projectId);
+    const undismissedTargets = new Set(undismissed.map(({ id }) => "conversation:" + id));
 
     for (const project of projects) {
       const previous = placements.get(project.id);
@@ -91,48 +112,106 @@ export function createNotifications(deps: {
       const nextMarkers: Record<string, string> = {};
       updated.set(project.id, next);
       updatedReasons.set(project.id, nextReasons);
-      for (const { row, conversation, thread, parentId, isPrStage } of rows(project)) {
-        nextReasons.set(row.key, row.reason);
-        if (!isWaiting(row.section)) continue;
-        const basis = notificationBasis(row, conversation);
-        next.set(row.key, row.section);
-        const viewed =
-          seen.has(row.key) || (parentId !== null && seen.has("conversation:" + parentId));
-        if (!viewed) waiting.add(row.key);
-        if (!basis) continue;
-        nextMarkers[row.key] = basis.marker;
+      for (const { row, conversation, thread, parentId, isPrStage, stage } of rows(project)) {
+        if (row !== null) {
+          nextReasons.set(row.key, row.reason);
+          if (isWaiting(row.section)) {
+            const basis = notificationBasis(row, conversation);
+            next.set(row.key, row.section);
+            const viewed =
+              seen.has(row.key) || (parentId !== null && seen.has("conversation:" + parentId));
+            if (basis) nextMarkers[row.key] = basis.marker;
 
-        const last = previous?.get(row.key);
-        const lastMarker = saved[row.key];
+            const last = previous?.get(row.key);
+            const lastMarker = saved[row.key];
+            if (
+              basis &&
+              startsNotification(last, row, last === undefined && lastMarker === basis.marker, {
+                isPrStage,
+                prWaitingToInstruction: previousReasons?.get(row.key) === "pr_waiting",
+              })
+            ) {
+              const subject = conversation.title || "(題名なし)";
+              const title = (thread ? "スレッド: " : "") + subject + " (" + project.name + ")";
+              const encoded = encodeURIComponent(row.id);
+              const url =
+                parentId === null
+                  ? "/conversations/" + encoded
+                  : "/conversations/" + encodeURIComponent(parentId) + "?thread=" + encoded;
+              candidates.push({
+                record: {
+                  id: deps.id(),
+                  targetKind: "conversation",
+                  targetId: row.id,
+                  reason: row.reason,
+                  title,
+                  body: row.notice,
+                  createdAt: now,
+                  dismissedAt: viewed ? now : null,
+                },
+                since: last === undefined && lastMarker === undefined ? basis.at : null,
+                tag: row.key,
+                url,
+              });
+            }
+            if (
+              !viewed &&
+              keepsNotification(
+                row.key,
+                mergeApprovalMarkerKey(conversation.id),
+                "waiting",
+                saved,
+                undismissedTargets,
+              )
+            )
+              waiting.add(row.key);
+          }
+        }
+        if (thread) continue;
+        const targetKey = "conversation:" + conversation.id;
+        const mergeBasis = mergeApprovalBasis(conversation);
+        const savedMergeMarker = saved[mergeBasis.key];
+        const markerUnchanged =
+          savedMergeMarker !== undefined && savedMergeMarker === mergeBasis.marker;
+        if (stage === "merge_approval" && markerUnchanged)
+          nextMarkers[mergeBasis.key] = savedMergeMarker;
         if (
-          !startsNotification(last, row, last === undefined && lastMarker === basis.marker, {
-            isPrStage,
-            prWaitingToInstruction: previousReasons?.get(row.key) === "pr_waiting",
+          !startsMergeApprovalNotification({
+            closed: conversation.closedAt !== null,
+            stageManual: conversation.stageManual,
+            stage,
+            hasMerge: conversation.merge != null,
+            hasPrMerge: conversation.prMerge != null,
+            hasSection: row !== null,
+            stoppedByUser:
+              conversation.runState === "stopped" && conversation.stopReason === "user",
           })
         )
           continue;
-        const subject = conversation.title || "(題名なし)";
-        const title = (thread ? "スレッド: " : "") + subject + " (" + project.name + ")";
-        const encoded = encodeURIComponent(row.id);
-        const url =
-          parentId === null
-            ? "/conversations/" + encoded
-            : "/conversations/" + encodeURIComponent(parentId) + "?thread=" + encoded;
-        candidates.push({
-          record: {
-            id: deps.id(),
-            targetKind: "conversation",
-            targetId: row.id,
-            reason: row.reason,
-            title,
-            body: row.notice,
-            createdAt: now,
-            dismissedAt: viewed ? now : null,
-          },
-          since: last === undefined && lastMarker === undefined ? basis.at : null,
-          tag: row.key,
-          url,
-        });
+        const viewed = seen.has(targetKey);
+        if (!markerUnchanged) {
+          nextMarkers[mergeBasis.key] = mergeBasis.marker;
+          candidates.push({
+            record: {
+              id: deps.id(),
+              targetKind: "conversation",
+              targetId: conversation.id,
+              reason: "merge_approval",
+              title: (conversation.title || "(題名なし)") + " (" + project.name + ")",
+              body: mergeApprovalNotificationBody,
+              createdAt: now,
+              dismissedAt: viewed ? now : null,
+            },
+            since: null,
+            tag: targetKey,
+            url: "/conversations/" + encodeURIComponent(conversation.id),
+          });
+        }
+        if (
+          !viewed &&
+          keepsNotification(targetKey, mergeBasis.key, "merge_approval", saved, undismissedTargets)
+        )
+          waiting.add(targetKey);
       }
       if (
         Object.keys(saved).length !== Object.keys(nextMarkers).length ||
@@ -140,9 +219,7 @@ export function createNotifications(deps: {
       )
         markers.set(project.id, nextMarkers);
     }
-    const dismissals = deps.repository
-      .undismissed(projectId)
-      .filter(({ id }) => !waiting.has("conversation:" + id));
+    const dismissals = undismissed.filter(({ id }) => !waiting.has("conversation:" + id));
 
     const notices: ShowNotification[] = [];
     const dismissed: string[] = [];
@@ -248,9 +325,15 @@ export function createNotifications(deps: {
       if (snapshot.isErr() || !snapshot.value.projects[0])
         throw new Error("再登録したプロジェクトの通知状態を取得できませんでした。");
       const markers: Record<string, string> = {};
-      for (const { row, conversation } of rows(snapshot.value.projects[0])) {
-        const basis = isWaiting(row.section) ? notificationBasis(row, conversation) : null;
-        if (basis) markers[row.key] = basis.marker;
+      for (const { row, conversation, thread, stage } of rows(snapshot.value.projects[0])) {
+        if (row !== null && isWaiting(row.section)) {
+          const basis = notificationBasis(row, conversation);
+          if (basis) markers[row.key] = basis.marker;
+        }
+        if (!thread && stage === "merge_approval") {
+          const basis = mergeApprovalBasis(conversation);
+          markers[basis.key] = basis.marker;
+        }
       }
       deps.repository.saveMarkers(id, markers);
     },

@@ -1,16 +1,20 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversationPullRequests,
   conversationStageEvents,
   conversations,
   notifications,
   questions,
+  settings,
 } from "../../../../shared/db/schema";
-import { inboxResponseSchema } from "../../../../shared/inbox/schema";
+import { inboxResponseSchema, projectsResponseSchema } from "../../../../shared/inbox/schema";
 import { serverMessageSchema, type ServerMessage } from "../../../../shared/ws";
 import { WsHub } from "../../../ws-hub";
-import { inboxFixture } from "../test-support";
+import { boardOf, inboxFixture } from "../test-support";
 import { createInboxRepository } from "./inbox-repository";
 
 describe("一覧の通知と配信", () => {
@@ -849,5 +853,455 @@ describe("消した会話の通知の取り下げ", () => {
       type: "changed",
       payload: { conversation_ids: ["c"], project_ids: ["p"] },
     });
+  });
+});
+
+describe("マージ承認待ちの通知", () => {
+  const f = inboxFixture();
+  const body = "マージ承認を待っています。証跡を確かめて「マージ」か「PRマージ」を押してください";
+  function fixture(now = 1000) {
+    let at = now;
+    let id = 0;
+    const hub = new WsHub(f.sqlite, {
+      inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+      now: () => at,
+      id: () => String(++id),
+    });
+    const messages: ServerMessage[] = [];
+    const client = {
+      bufferedAmount: 0,
+      send: (raw: string) => messages.push(serverMessageSchema.parse(JSON.parse(raw))),
+      close: () => {},
+    };
+    hub.add(client);
+    hub.receive(client, { op: "shown", topics: [] });
+    return {
+      hub,
+      client,
+      at: (value: number) => {
+        at = value;
+      },
+      refresh: (projectId = "p") => hub.inbox([], [projectId]),
+      notices: () => messages.filter((m) => m.type === "notification").map((m) => m.payload),
+      stored: () => f.db.select().from(notifications).all(),
+      markers: () => {
+        const row = f.db
+          .select()
+          .from(settings)
+          .where(eq(settings.key, "inbox_notification_markers:p"))
+          .get();
+        return row ? (row.value as Record<string, string>) : {};
+      },
+    };
+  }
+  function mergeApproval(id = "c", values: Partial<typeof conversations.$inferInsert> = {}) {
+    f.conversation(id, {
+      stage: "merge_approval",
+      stageChangedAt: 100,
+      runState: "idle",
+      lastActivityAt: 100,
+      ...values,
+    });
+    f.db
+      .insert(conversationMergeApprovals)
+      .values({
+        conversationId: id,
+        worktreeId: "wt",
+        branch: "feature/x",
+        commit: "abc",
+        issues: [],
+        createdAt: 100,
+      })
+      .run();
+    f.db
+      .insert(conversationMergeQueue)
+      .values({ conversationId: id, queuedAt: null, autoMerges: 0 })
+      .run();
+  }
+  const marker = JSON.stringify(["merge_approval", "c", 100]);
+
+  it("マージ承認を待つ状態になると、題名と本文の通知を 1 回だけ届け、照合用の記録を残す", () => {
+    const x = fixture();
+    mergeApproval("c");
+    x.refresh();
+    x.refresh();
+    const payload = {
+      id: "1",
+      kind: "decision",
+      level: "info",
+      title: "c (project-p)",
+      body,
+      url: "/conversations/c",
+      created_at: "1970-01-01T00:00:01.000Z",
+      workspace: { id: "w", name: "仕事" },
+    };
+    expect([x.notices(), x.stored(), x.markers()]).toEqual([
+      [payload],
+      [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: null,
+        },
+      ],
+      { "merge_approval:c": marker },
+    ]);
+  });
+
+  it("工程を変えた時刻より後に記録された判断待ちの通知があっても、マージ承認待ちの通知を記録する", () => {
+    const x = fixture();
+    mergeApproval("c");
+    f.event("c", 1, "assistant_text", { text: "確認します" }, 900);
+    f.db
+      .insert(questions)
+      .values({ id: "q-c", conversationId: "c", seq: 1, kind: "text", text: "どちらにしますか" })
+      .run();
+    f.db
+      .update(conversations)
+      .set({ runState: "waiting_answer", lastActivityAt: 900, lastSeq: 1 })
+      .where(eq(conversations.id, "c"))
+      .run();
+    x.refresh();
+    expect(x.stored().map(({ reason }) => reason)).toEqual(["question"]);
+
+    x.at(2000);
+    f.db.update(questions).set({ answered: true }).where(eq(questions.id, "q-c")).run();
+    f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+    x.refresh();
+    expect(
+      x.stored().map(({ reason, createdAt, dismissedAt }) => ({ reason, createdAt, dismissedAt })),
+    ).toEqual([
+      { reason: "question", createdAt: 1000, dismissedAt: 2000 },
+      { reason: "merge_approval", createdAt: 2000, dismissedAt: null },
+    ]);
+  });
+
+  it("マージ承認を待つ状態の会話を見ている端末があれば、通知を送らず、見ている時刻で取り下げ済みにして記録する", () => {
+    const x = fixture();
+    mergeApproval("c");
+    x.hub.receive(x.client, { op: "shown", topics: ["conversation:c"] });
+    x.refresh();
+    expect([x.notices(), x.stored(), x.markers()]).toEqual([
+      [],
+      [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: 1000,
+        },
+      ],
+      { "merge_approval:c": marker },
+    ]);
+  });
+
+  it.each([
+    {
+      label: "マージする",
+      change: () =>
+        f.db
+          .update(conversationMergeQueue)
+          .set({ queuedAt: 2000 })
+          .where(eq(conversationMergeQueue.conversationId, "c"))
+          .run(),
+      markerKeys: ["merge_approval:c"],
+    },
+    {
+      label: "PRマージを押す",
+      change: () =>
+        f.db
+          .insert(conversationPrMerges)
+          .values({ conversationId: "c", state: "creating", createdAt: 2000 })
+          .run(),
+      markerKeys: ["merge_approval:c"],
+    },
+    {
+      label: "会話に指示を送って工程が変わる",
+      change: () =>
+        f.db
+          .update(conversations)
+          .set({ stage: "implement", stageChangedAt: 2000 })
+          .where(eq(conversations.id, "c"))
+          .run(),
+      markerKeys: ["conversation:c"],
+    },
+  ])("$label と、マージ承認待ちの通知を取り下げる", ({ change, markerKeys }) => {
+    const x = fixture();
+    mergeApproval("c");
+    x.refresh();
+    x.at(2000);
+    change();
+    x.refresh();
+    expect([x.stored(), Object.keys(x.markers())]).toEqual([
+      [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: 2000,
+        },
+      ],
+      markerKeys,
+    ]);
+  });
+
+  it("マージ承認待ちの通知を出しても、カードはマージ承認のカラムのままで、要対応のカードとタブの題名の件数は変わらない", async () => {
+    const x = fixture();
+    mergeApproval("c");
+    x.refresh();
+    expect(x.stored()).toHaveLength(1);
+    const board = inboxResponseSchema.parse(await (await f.request("/api/inbox")).json());
+    const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
+    expect({
+      merge: boardOf(board).merge?.map(({ id, sign }) => ({ id, sign })),
+      urgent: boardOf(board).urgent,
+      treeUrgent: tree.urgent,
+      counts: tree.projects[0]?.counts,
+    }).toEqual({
+      merge: [{ id: "c", sign: "waiting" }],
+      urgent: [],
+      treeUrgent: [],
+      counts: { decision: 0, instruction: 0, working: 0 },
+    });
+  });
+
+  it.each([
+    {
+      label: "自動でマージし直すためにマージ待ちの列に並んだ会話",
+      change: () =>
+        f.db
+          .update(conversationMergeQueue)
+          .set({ queuedAt: 2000 })
+          .where(eq(conversationMergeQueue.conversationId, "c"))
+          .run(),
+    },
+    {
+      label: "AI がまだ作業中の会話",
+      change: () =>
+        f.db
+          .update(conversations)
+          .set({ runState: "working" })
+          .where(eq(conversations.id, "c"))
+          .run(),
+    },
+    {
+      label: "開発者が AI を止めた会話",
+      change: () =>
+        f.db
+          .update(conversations)
+          .set({ runState: "stopped", stopReason: "user" })
+          .where(eq(conversations.id, "c"))
+          .run(),
+    },
+    {
+      label: "マージに失敗した会話",
+      change: () =>
+        f.db
+          .update(conversationMergeApprovals)
+          .set({ mergeError: "マージできませんでした。" })
+          .where(eq(conversationMergeApprovals.conversationId, "c"))
+          .run(),
+    },
+  ])("$label にはマージ承認待ちの通知を出さない", ({ change }) => {
+    const x = fixture();
+    mergeApproval("c");
+    change();
+    x.refresh();
+    expect([x.notices(), x.stored(), x.markers()]).toEqual([[], [], {}]);
+  });
+
+  it("自動でマージし直す回数の上限に達して列に並ばずに承認を待つ会話には、マージ承認待ちの通知を出す", () => {
+    const x = fixture();
+    mergeApproval("c");
+    f.db
+      .update(conversationMergeQueue)
+      .set({ autoMerges: 2, queuedAt: null })
+      .where(eq(conversationMergeQueue.conversationId, "c"))
+      .run();
+    x.refresh();
+    expect(
+      x
+        .stored()
+        .map(({ reason, title, body: storedBody }) => ({ reason, title, body: storedBody })),
+    ).toEqual([{ reason: "merge_approval", title: "c (project-p)", body }]);
+  });
+
+  it("工程がマージ承認のまま工程を変えた時刻が変わると、照合用の記録を消して新しい通知を出す", () => {
+    const x = fixture();
+    mergeApproval("c");
+    x.refresh();
+    x.at(3000);
+    f.db.update(conversations).set({ stageChangedAt: 3000 }).where(eq(conversations.id, "c")).run();
+    x.refresh();
+    expect([
+      x.stored().map(({ id, createdAt, dismissedAt }) => ({ id, createdAt, dismissedAt })),
+      x.markers(),
+    ]).toEqual([
+      [
+        { id: "1", createdAt: 1000, dismissedAt: 3000 },
+        { id: "2", createdAt: 3000, dismissedAt: null },
+      ],
+      { "merge_approval:c": JSON.stringify(["merge_approval", "c", 3000]) },
+    ]);
+  });
+
+  it.each([
+    {
+      label: "質問待ち",
+      leave: () => {
+        f.event("c", 1, "assistant_text", { text: "質問します" }, 2000);
+        f.db
+          .insert(questions)
+          .values({
+            id: "q-c",
+            conversationId: "c",
+            seq: 1,
+            kind: "text",
+            text: "どちらにしますか",
+          })
+          .run();
+        f.db
+          .update(conversations)
+          .set({ runState: "waiting_answer", lastActivityAt: 2000, lastSeq: 1 })
+          .where(eq(conversations.id, "c"))
+          .run();
+      },
+      back: () => {
+        f.db.update(questions).set({ answered: true }).where(eq(questions.id, "q-c")).run();
+        f.db.update(conversations).set({ runState: "idle" }).where(eq(conversations.id, "c")).run();
+      },
+      stored: [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: 2000,
+        },
+        {
+          id: "2",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "question",
+          title: "c (project-p)",
+          body: "どちらにしますか",
+          createdAt: 2000,
+          dismissedAt: 3000,
+        },
+      ],
+    },
+    {
+      label: "マージ待ちの列に並ぶ",
+      leave: () =>
+        f.db
+          .update(conversationMergeQueue)
+          .set({ queuedAt: 2000 })
+          .where(eq(conversationMergeQueue.conversationId, "c"))
+          .run(),
+      back: () =>
+        f.db
+          .update(conversationMergeQueue)
+          .set({ queuedAt: null })
+          .where(eq(conversationMergeQueue.conversationId, "c"))
+          .run(),
+      stored: [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: 2000,
+        },
+      ],
+    },
+    {
+      label: "マージに失敗する",
+      leave: () =>
+        f.db
+          .update(conversationMergeApprovals)
+          .set({ mergeError: "マージできませんでした。" })
+          .where(eq(conversationMergeApprovals.conversationId, "c"))
+          .run(),
+      back: () =>
+        f.db
+          .update(conversationMergeApprovals)
+          .set({ mergeError: null })
+          .where(eq(conversationMergeApprovals.conversationId, "c"))
+          .run(),
+      stored: [
+        {
+          id: "1",
+          targetKind: "conversation",
+          targetId: "c",
+          reason: "merge_approval",
+          title: "c (project-p)",
+          body,
+          createdAt: 1000,
+          dismissedAt: 2000,
+        },
+      ],
+    },
+  ])(
+    "工程がマージ承認のまま$label を経て戻っても、同じ承認の契機では通知を出し直さない",
+    ({ leave, back, stored: expected }) => {
+      const x = fixture();
+      mergeApproval("c");
+      x.refresh();
+      x.at(2000);
+      leave();
+      x.refresh();
+      x.at(3000);
+      back();
+      x.refresh();
+      expect([x.stored(), x.markers()]).toEqual([expected, { "merge_approval:c": marker }]);
+    },
+  );
+
+  it("プロジェクトを再登録すると、工程がマージ承認の会話の照合用の記録を残し、同じ承認の契機では通知を出さない", () => {
+    const x = fixture();
+    mergeApproval("c");
+    x.hub.projectRestored("p");
+    x.refresh();
+    expect([x.notices(), x.stored(), x.markers()]).toEqual([
+      [],
+      [],
+      { "merge_approval:c": marker },
+    ]);
+    x.at(3000);
+    f.db
+      .update(conversations)
+      .set({ stage: "implement", stageChangedAt: 2500, runState: "working" })
+      .where(eq(conversations.id, "c"))
+      .run();
+    x.refresh();
+    x.at(4000);
+    f.db
+      .update(conversations)
+      .set({ stage: "merge_approval", stageChangedAt: 3500, runState: "idle" })
+      .where(eq(conversations.id, "c"))
+      .run();
+    x.refresh();
+    expect(x.stored().map(({ reason, createdAt }) => ({ reason, createdAt }))).toEqual([
+      { reason: "merge_approval", createdAt: 4000 },
+    ]);
   });
 });

@@ -75,6 +75,21 @@ function rowReason(reason: InboxRow["reason"]): InboxRow["reason"] {
   return reason === "usage_limit" ? "usage_limited" : reason;
 }
 
+export function mergeApprovalMarkerKey(conversationId: string): string {
+  return `merge_approval:${conversationId}`;
+}
+
+export function mergeApprovalBasis(conversation: InboxConversation) {
+  return {
+    key: mergeApprovalMarkerKey(conversation.id),
+    marker: JSON.stringify([
+      "merge_approval",
+      conversation.id,
+      conversation.stageChangedAt ?? conversation.lastActivityAt ?? 0,
+    ]),
+  };
+}
+
 export function notificationBasis(row: InboxRow, conversation: InboxConversation) {
   if (row.reason === "thread") {
     const own = conversationSection(conversationFacts(conversation), false);
