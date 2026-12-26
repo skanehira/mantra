@@ -862,6 +862,7 @@ export async function startRunnerApp(options: {
           failureChat: improvementFailureChat,
           enabled: () => lessonRepo.enabled(),
           manual: (pickLimit) => lessons.manual(pickLimit),
+          retry: () => lessons.retryRound(),
           updateGateConflict: () => runtime.updateGateConflict(),
           enterPendingWork: () => runtime.enterPendingWork(),
         }),

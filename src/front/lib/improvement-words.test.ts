@@ -134,6 +134,7 @@ describe("改善案の進捗のできごとの言葉", () => {
     ["daily", "毎日の回"],
     ["urgent", "急ぎの回"],
     ["manual", "手動の回"],
+    ["retry", "やり直しの回"],
   ] as const)("回の種類 %s は %s と書く", (kind, text) => {
     expect(roundKindText(kind)).toBe(text);
   });

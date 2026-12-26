@@ -203,6 +203,7 @@ const expectedColumns: Record<string, string[]> = {
     "count",
     "total",
   ],
+  improvement_retry_items: ["kind", "ref_id"],
   improvement_events: ["id", "improvement_id", "at", "kind", "path", "detail", "count", "failures"],
   workspaces: ["id", "name", "created_at"],
   projects: [

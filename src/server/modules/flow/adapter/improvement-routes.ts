@@ -7,6 +7,8 @@ import {
   improvementsQuerySchema,
   manualRoundInvalidMessage,
   manualRoundRequestSchema,
+  retryRoundInvalidMessage,
+  retryRoundRequestSchema,
   validatedItemText,
   type ImprovementsProgress,
 } from "../../../../shared/api/improvements";
@@ -74,6 +76,20 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         "/improvements/round",
         input.data.pickLimit === undefined ? undefined : { pickLimit: input.data.pickLimit },
       );
+    })
+    .post("/improvements/round/retry", async (c) => {
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json(invalid(retryRoundInvalidMessage), 400);
+        }
+      }
+      if (!retryRoundRequestSchema.safeParse(body).success)
+        return c.json(invalid(retryRoundInvalidMessage), 400);
+      return forward("/improvements/round/retry");
     })
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));

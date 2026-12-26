@@ -24,6 +24,7 @@ import {
 } from "../../lib/improvement-words";
 import { roundWorkFromSteps } from "../../lib/improvement-work";
 import {
+  ImprovementApiError,
   reviewCount,
   type ImprovementsApi,
   type ImprovementsStore,
@@ -60,7 +61,8 @@ export function ImprovementsRow({
   const count = reviewCount(data?.improvements ?? []);
   const state = round?.state;
   const failure = state && !state.running && state.lastError ? state.lastError : null;
-  if (failure === null && count === 0) return null;
+  const retry = state?.retry != null;
+  if (failure === null && count === 0 && !retry) return null;
   return (
     <>
       {failure !== null ? (
@@ -87,6 +89,18 @@ export function ImprovementsRow({
         >
           <span className="flex-1 font-bold">改善案 {count} 件</span>
           <span className="shrink-0 text-[13px] text-muted">レビューを待っています</span>
+          <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+            ›
+          </span>
+        </button>
+      ) : retry ? (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
+          onClick={() => navigation.open("/improvements")}
+        >
+          <span className="flex-1 font-bold">改善案</span>
+          <span className="shrink-0 text-[13px] text-muted">作れなかった改善案をやり直せます</span>
           <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
             ›
           </span>
@@ -129,6 +143,7 @@ function RoundRow({
   const state = round?.state;
   const stopped = round !== null && !round.enabled;
   const failure = state && !state.running && state.lastError ? state.lastError : null;
+  const retry = state?.retry != null;
   const start = async () => {
     const raw = pickLimit.trim();
     let limit: number | undefined;
@@ -154,24 +169,26 @@ function RoundRow({
       setSending(false);
     }
   };
+  const retryRound = async () => {
+    if (sending) return;
+    setLimitError(null);
+    setSending(true);
+    try {
+      await services.api.retry();
+      await store.reloadRound();
+    } catch (error) {
+      services.flash(error instanceof Error ? error.message : "回を始められませんでした。");
+      if (error instanceof ImprovementApiError && error.status === 409) await store.reloadRound();
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <div className="border-b border-line px-4 py-3 text-[12px] text-muted">
       <p>
         最後にまとめた時刻:{" "}
         {state?.lastStartedAt ? services.formatTime(state.lastStartedAt) : "まだありません"}
       </p>
-      {failure !== null ? (
-        <button
-          type="button"
-          className="mt-1 flex min-h-11 w-full items-center gap-2 text-left text-[13px] text-wait"
-          onClick={() => navigation.open("/improvements/progress")}
-        >
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">最後の回の失敗: {failure}</span>
-          <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
-            ›
-          </span>
-        </button>
-      ) : null}
       {state?.running ? (
         <p role="status" className="mt-2 text-doing">
           <span aria-hidden="true" className="mr-1 inline-block animate-spin">
@@ -181,6 +198,37 @@ function RoundRow({
         </p>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
+          {failure !== null || retry ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-wait bg-ground px-3 py-2">
+              {failure !== null ? (
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center gap-2 text-left text-[13px] text-wait"
+                  onClick={() => navigation.open("/improvements/progress")}
+                >
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    最後の回の失敗: {failure}
+                  </span>
+                  <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+                    ›
+                  </span>
+                </button>
+              ) : (
+                <p className="text-[13px] text-ink">作れなかった改善案があります</p>
+              )}
+              {retry ? (
+                <button
+                  type="button"
+                  aria-label="作れなかった改善案をやり直す"
+                  disabled={sending}
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-4 text-[15px] text-accent disabled:opacity-60"
+                  onClick={() => void retryRound()}
+                >
+                  やり直す
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {stopped ? (
             <p className="text-[12px] text-muted">
               改善を止めています。件数を入れると、その件数だけまとめます
@@ -882,7 +930,19 @@ export function ImprovementsProgressScreen({ services, navigation }: Props) {
   const work = round?.running ? roundWorkFromSteps(round.steps) : null;
   return (
     <>
-      <TopBar title="改善案の進捗" onBack={navigation.back} />
+      <TopBar
+        title="改善案の進捗"
+        onBack={navigation.back}
+        actions={
+          <button
+            type="button"
+            className="h-11 rounded-lg border border-line bg-surface px-3 text-[13px] text-accent"
+            onClick={() => navigation.open("/improvements")}
+          >
+            改善案の画面へ
+          </button>
+        }
+      />
       <main className="flex flex-1 flex-col overflow-y-auto px-4 py-3 text-[14px] leading-6">
         {data ? (
           <>

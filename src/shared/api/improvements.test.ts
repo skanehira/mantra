@@ -1,5 +1,9 @@
 import { expect, it } from "vite-plus/test";
-import { applyImprovementsSchema, improvementsProgressSchema } from "./improvements";
+import {
+  applyImprovementsSchema,
+  improvementsProgressSchema,
+  retryRoundRequestSchema,
+} from "./improvements";
 
 it("反映の要求は、変更の単位と改善案の commit の配列を受け付け、空の配列と形の違う項目を断る", () => {
   expect(
@@ -15,6 +19,12 @@ it("反映の要求は、変更の単位と改善案の commit の配列を受�
   expect(
     applyImprovementsSchema.safeParse({ items: [{ itemId: "i", headCommit: "" }] }).success,
   ).toBe(false);
+});
+
+it("やり直しの回の要求は空か {} だけを受け付け、知らない項目を断る", () => {
+  expect(retryRoundRequestSchema.safeParse({}).success).toBe(true);
+  expect(retryRoundRequestSchema.safeParse({ extra: true }).success).toBe(false);
+  expect(retryRoundRequestSchema.safeParse([]).success).toBe(false);
 });
 
 it("進捗の応答は、回の手順と回のできごとと改善案の動きの形を受け付ける", () => {
@@ -90,6 +100,12 @@ it("進捗の応答は、回の手順と回のできごとと改善案の動き�
     proposalEventsMore: false,
   };
   expect(improvementsProgressSchema.safeParse(progress).success).toBe(true);
+  expect(
+    improvementsProgressSchema.safeParse({
+      ...progress,
+      round: { ...progress.round, kind: "retry" },
+    }).success,
+  ).toBe(true);
   expect(
     improvementsProgressSchema.safeParse({
       ...progress,

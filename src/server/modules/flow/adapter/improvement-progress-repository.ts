@@ -135,8 +135,12 @@ function readRound(
         : (started?.total ?? 0);
     const done = finished ? (finished.count ?? 0) : current ? current.done : 0;
     let stepState: RoundStepState;
-    if (!started) stepState = kind === "urgent" && step === "pick" ? "skipped" : "pending";
-    else if (finished) stepState = !state.running && done < total ? "interrupted" : "done";
+    if (!started) {
+      const skipped =
+        (kind === "urgent" && step === "pick") ||
+        (kind === "retry" && (step === "pick" || step === "summarize"));
+      stepState = skipped ? "skipped" : "pending";
+    } else if (finished) stepState = !state.running && done < total ? "interrupted" : "done";
     else if (state.running) stepState = "doing";
     else stepState = done < total ? "interrupted" : "done";
     return { step, state: stepState, done, total };

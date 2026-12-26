@@ -10,8 +10,9 @@ import {
   consolidationTooLarge,
   lessonGroups,
   validateConsolidation,
-  type RecordedLesson,
   type PendingCandidate,
+  type RecordedLesson,
+  type RetryItem,
   type RoundEventWrite,
 } from "../domain/lessons";
 import {
@@ -58,15 +59,149 @@ export function createLessonRound(options: Dependencies) {
   let due: RoundKind | undefined;
   const retry = new Set<string>();
   const deferred = new Set<string>();
-  function write(state: ImprovementState, mode: { clearEvents?: boolean } = {}) {
+
+  function settingsSkipped(lesson: RecordedLesson) {
+    if (lesson.target === "personal") return !repo.personalConfigured();
+    if (lesson.target === "harness") return !repo.harnessAvailable();
+    return false;
+  }
+
+  function retryCounts(items: readonly RetryItem[]): ImprovementState["retry"] {
+    const candidates = items.filter((item) => item.kind === "candidate").length;
+    const lessons = items.filter((item) => item.kind === "lesson").length;
+    return candidates === 0 && lessons === 0 ? null : { candidates, lessons };
+  }
+
+  function validRetryItems(
+    items: readonly RetryItem[],
+    pendingIds: ReadonlySet<string>,
+    targetIds: ReadonlySet<string>,
+  ) {
+    return items.filter((item) =>
+      item.kind === "candidate" ? pendingIds.has(item.refId) : targetIds.has(item.refId),
+    );
+  }
+
+  function retryItemsForRound(input: {
+    kind: RoundKind;
+    pickLimit: number | undefined;
+    picked: ReadonlySet<string> | undefined;
+    priorRetry: readonly RetryItem[];
+    step3Targets: ReadonlySet<string> | undefined;
+    retryCandidates: ReadonlySet<string>;
+    touched: ReadonlySet<string>;
+    proposedTargets: readonly string[];
+    proposeRan: boolean;
+    skippedForSettings: ReadonlySet<string>;
+  }): RetryItem[] {
+    const active = repo.activeProjectIds();
+    const pendingNow = new Map(
+      repo
+        .pending()
+        .filter((item) => active.has(item.projectId))
+        .map((item) => [item.id, item]),
+    );
+    const targetLessons = repo
+      .lessons()
+      .filter((lesson) => isImprovementTarget(lesson) && !settingsSkipped(lesson));
+    const targetIds = new Set(targetLessons.map((lesson) => lesson.id));
+    const candidates = new Set<string>();
+    const lessons = new Set<string>();
+    for (const item of validRetryItems(input.priorRetry, new Set(pendingNow.keys()), targetIds)) {
+      if (item.kind === "candidate") candidates.add(item.refId);
+      else lessons.add(item.refId);
+    }
+    let step3 = input.step3Targets;
+    if (!step3) {
+      const all = repo.pending();
+      if (input.kind === "urgent")
+        step3 = new Set(
+          all
+            .filter(
+              (item) => !deferred.has(item.id) && (item.urgency === "high" || retry.has(item.id)),
+            )
+            .map((item) => item.id),
+        );
+      else if (input.kind === "retry")
+        step3 = new Set(
+          all.filter((item) => input.retryCandidates.has(item.id)).map((item) => item.id),
+        );
+      else if (input.kind === "manual" && input.pickLimit !== undefined)
+        step3 = new Set(
+          all
+            .filter((item) => input.picked?.has(item.conversationId) === true)
+            .map((item) => item.id),
+        );
+      else step3 = new Set(all.map((item) => item.id));
+    }
+    for (const id of step3) if (pendingNow.has(id)) candidates.add(id);
+    if (!input.proposeRan) {
+      if (input.kind === "daily" || (input.kind === "manual" && input.pickLimit === undefined)) {
+        for (const id of targetIds) lessons.add(id);
+      } else {
+        for (const id of input.touched) if (targetIds.has(id)) lessons.add(id);
+      }
+    } else {
+      for (const id of input.proposedTargets) {
+        if (targetIds.has(id) && !input.skippedForSettings.has(id)) lessons.add(id);
+      }
+    }
+    return [
+      ...[...candidates].sort().map((refId): RetryItem => ({ kind: "candidate", refId })),
+      ...[...lessons].sort().map((refId): RetryItem => ({ kind: "lesson", refId })),
+    ];
+  }
+
+  function startupRetryItems(state: ImprovementState): RetryItem[] {
+    const active = repo.activeProjectIds();
+    const pending = repo.pending().filter((item) => active.has(item.projectId));
+    const targetLessons = repo
+      .lessons()
+      .filter((lesson) => isImprovementTarget(lesson) && !settingsSkipped(lesson));
+    const pendingIds = new Set(pending.map((item) => item.id));
+    const targetIds = new Set(targetLessons.map((lesson) => lesson.id));
+    const candidates = new Set<string>();
+    const lessons = new Set<string>();
+    for (const item of validRetryItems(repo.retryItems(), pendingIds, targetIds)) {
+      if (item.kind === "candidate") candidates.add(item.refId);
+      else lessons.add(item.refId);
+    }
+    const since = state.lastStartedAt ?? 0;
+    const updatedAt = repo.lessonUpdatedAt();
+    const updatedSince = (lesson: RecordedLesson) =>
+      (updatedAt.get(lesson.id) ?? lesson.createdAt) >= since;
+    const kind = state.lastKind;
+    if (kind === "daily" || kind === null || (kind === "manual" && !repo.roundPickLimit())) {
+      for (const id of pendingIds) candidates.add(id);
+      for (const id of targetIds) lessons.add(id);
+    } else if (kind === "manual") {
+      for (const item of pending) if (item.createdAt >= since) candidates.add(item.id);
+      for (const lesson of targetLessons) if (updatedSince(lesson)) lessons.add(lesson.id);
+    } else if (kind === "urgent") {
+      for (const item of pending) if (item.urgency === "high") candidates.add(item.id);
+      for (const lesson of targetLessons) if (updatedSince(lesson)) lessons.add(lesson.id);
+    } else {
+      for (const lesson of targetLessons) if (updatedSince(lesson)) lessons.add(lesson.id);
+    }
+    return [
+      ...[...candidates].sort().map((refId): RetryItem => ({ kind: "candidate", refId })),
+      ...[...lessons].sort().map((refId): RetryItem => ({ kind: "lesson", refId })),
+    ];
+  }
+
+  function write(
+    state: ImprovementState,
+    mode: { clearEvents?: boolean; retryItems?: readonly RetryItem[] } = {},
+  ) {
     cancelProgress?.();
     cancelProgress = undefined;
     progressWrittenAt = clock.now();
     const events = pendingEvents.splice(0);
-    if (mode.clearEvents || events.length > 0)
+    if (mode.clearEvents || events.length > 0 || mode.retryItems !== undefined)
       repo.writeState(state, {
         clear: mode.clearEvents === true,
         events: mode.clearEvents ? [] : events,
+        ...(mode.retryItems !== undefined ? { retryItems: mode.retryItems } : {}),
       });
     else repo.writeState(state);
     options.changed();
@@ -185,6 +320,7 @@ export function createLessonRound(options: Dependencies) {
   }
   async function run(kind: RoundKind, pickLimit: number | undefined, allowStopped: boolean) {
     const urgent = kind === "urgent";
+    const retrying = kind === "retry";
     const now = clock.now();
     roundStartedAt = now;
     pendingEvents.length = 0;
@@ -194,17 +330,47 @@ export function createLessonRound(options: Dependencies) {
       lastStartedAt: now,
       lastKind: kind,
       running: true,
-      lastFullStartedAt: urgent ? before.lastFullStartedAt : now,
+      lastFullStartedAt: urgent || retrying ? before.lastFullStartedAt : now,
       lastError: null,
       progress: null,
     };
+    if (kind === "manual") repo.setRoundPickLimit(pickLimit !== undefined);
     write(state, { clearEvents: true });
     deps.round = { allowStopped, events: recordEvent };
+    const skippedForSettings = new Set<string>();
+    deps.round.skippedForSettings = (id) => skippedForSettings.add(id);
     const canContinue = () =>
       !deps.round?.limit && !stop.signal.aborted && (deps.round?.allowStopped || repo.enabled());
+    const priorRetry = repo.retryItems();
+    const retryCandidateIds = new Set(
+      priorRetry.filter((item) => item.kind === "candidate").map((item) => item.refId),
+    );
+    const retryLessonIds = new Set(
+      priorRetry.filter((item) => item.kind === "lesson").map((item) => item.refId),
+    );
+    let step3Targets: Set<string> | undefined;
+    if (urgent)
+      step3Targets = new Set(
+        repo
+          .pending()
+          .filter(
+            (item) => !deferred.has(item.id) && (item.urgency === "high" || retry.has(item.id)),
+          )
+          .map((item) => item.id),
+      );
+    else if (retrying)
+      step3Targets = new Set(
+        repo
+          .pending()
+          .filter((item) => retryCandidateIds.has(item.id))
+          .map((item) => item.id),
+      );
     let picked: Set<string> | undefined;
+    const touched = new Set<string>();
+    let proposedTargets: string[] = [];
+    let proposeRan = false;
     try {
-      if (!urgent) {
+      if (!urgent && !retrying) {
         const unread = repo.unread();
         const retryIds = kind === "daily" ? repo.retryWaiting() : [];
         const added = queue.add(unread, "round", kind === "manual" ? pickLimit : undefined);
@@ -215,12 +381,18 @@ export function createLessonRound(options: Dependencies) {
         if (quota) deps.round.limit ??= quota;
         if (!canContinue()) return;
       }
-      const pending = repo
-        .pending()
-        .filter((item) => !deferred.has(item.id) && (!picked || picked.has(item.conversationId)));
-      const touched = new Set<string>();
+      const pendingAll = repo.pending();
+      let pending: PendingCandidate[];
+      if (retrying) {
+        pending = pendingAll.filter((item) => step3Targets!.has(item.id));
+      } else if (urgent) {
+        pending = pendingAll.filter((item) => !deferred.has(item.id) && step3Targets!.has(item.id));
+      } else {
+        pending = pendingAll.filter((item) => !picked || picked.has(item.conversationId));
+        step3Targets = new Set(pending.map((item) => item.id));
+      }
       const groups = lessonGroups(pending, urgent, retry, options.groupSize);
-      startStep("summarize", groups.length);
+      if (!retrying || groups.length > 0) startStep("summarize", groups.length);
       for (const group of groups) {
         if (!canContinue()) return;
         const failure = await merge(group, touched).catch(() => ({
@@ -240,12 +412,19 @@ export function createLessonRound(options: Dependencies) {
         }
       }
       if (!canContinue()) return;
-      const onlyTouched = urgent || picked !== undefined;
-      const targets = repo
-        .lessons()
-        .filter(
-          (lesson) => (!onlyTouched || touched.has(lesson.id)) && isImprovementTarget(lesson),
+      const targetLessons = repo.lessons().filter(isImprovementTarget);
+      let targets: RecordedLesson[];
+      if (retrying) {
+        targets = targetLessons.filter(
+          (lesson) => retryLessonIds.has(lesson.id) || touched.has(lesson.id),
         );
+      } else if (urgent || picked !== undefined) {
+        targets = targetLessons.filter((lesson) => touched.has(lesson.id));
+      } else {
+        targets = targetLessons;
+      }
+      proposedTargets = targets.map((lesson) => lesson.id);
+      proposeRan = true;
       state.lastError =
         (await options.propose(targets, deps.round, stepProgress("propose"))) ?? state.lastError;
     } catch {
@@ -257,17 +436,39 @@ export function createLessonRound(options: Dependencies) {
       delete deps.round;
       progress = null;
       const lastError = finalError?.split(/\r?\n/)[0] ?? null;
-      write(
-        {
-          ...state,
-          criteriaCheckedAt: repo.state().criteriaCheckedAt,
-          lastFinishedAt: clock.now(),
-          running: false,
-          lastError,
-          progress: null,
-        },
-        { clearEvents: !lastError },
-      );
+      let retryItems: RetryItem[];
+      try {
+        retryItems = retryItemsForRound({
+          kind,
+          pickLimit,
+          picked,
+          priorRetry,
+          step3Targets,
+          retryCandidates: retryCandidateIds,
+          touched,
+          proposedTargets,
+          proposeRan,
+          skippedForSettings,
+        });
+      } catch {
+        retryItems = priorRetry;
+      }
+      try {
+        write(
+          {
+            ...state,
+            criteriaCheckedAt: repo.state().criteriaCheckedAt,
+            lastFinishedAt: clock.now(),
+            running: false,
+            lastError,
+            progress: null,
+            retry: retryCounts(retryItems),
+          },
+          { clearEvents: !lastError, retryItems },
+        );
+      } finally {
+        if (kind === "manual") repo.setRoundPickLimit(false);
+      }
       roundStartedAt = null;
       running = undefined;
       if (due) {
@@ -296,28 +497,53 @@ export function createLessonRound(options: Dependencies) {
   function begin(kind: RoundKind, pickLimit?: number) {
     if (stop.signal.aborted) return false;
     const stopped = !repo.enabled();
-    if (stopped && !(kind === "manual" && pickLimit !== undefined)) return false;
+    if (stopped && !(kind === "manual" && pickLimit !== undefined) && kind !== "retry")
+      return false;
     if (options.gate?.isActive()) {
-      if (kind !== "manual") scheduleGateRetry(kind);
+      if (kind !== "manual" && kind !== "retry") scheduleGateRetry(kind);
       return false;
     }
     if (running) {
-      if (kind !== "manual" && due !== "daily") due = kind;
+      if (kind !== "manual" && kind !== "retry" && due !== "daily") due = kind;
       return false;
     }
-    if (kind !== "urgent") {
+    if (kind !== "urgent" && kind !== "retry") {
       cancelUrgent?.();
       cancelUrgent = undefined;
       deferred.clear();
       retry.clear();
     }
     running = Promise.resolve()
-      .then(() => run(kind, pickLimit, stopped))
+      .then(() => run(kind, pickLimit, stopped || kind === "retry"))
       .catch(() => {
         running = undefined;
         log("教訓をまとめる回の状態を保存できませんでした。");
       });
     return true;
+  }
+  function hasRetryWork() {
+    const active = repo.activeProjectIds();
+    const pendingIds = new Set(
+      repo
+        .pending()
+        .filter((item) => active.has(item.projectId))
+        .map((item) => item.id),
+    );
+    const targetIds = new Set(
+      repo
+        .lessons()
+        .filter((lesson) => isImprovementTarget(lesson) && !settingsSkipped(lesson))
+        .map((lesson) => lesson.id),
+    );
+    return validRetryItems(repo.retryItems(), pendingIds, targetIds).length > 0;
+  }
+  function retryRound(): "started" | "running" | "empty" {
+    if (stop.signal.aborted || running) return "running";
+    if (!hasRetryWork()) {
+      write({ ...repo.state(), retry: null }, { retryItems: [] });
+      return "empty";
+    }
+    return begin("retry") ? "started" : "running";
   }
   async function idle() {
     do {
@@ -328,7 +554,14 @@ export function createLessonRound(options: Dependencies) {
   return {
     start() {
       const state = repo.state();
-      if (state.running) write({ ...state, running: false, progress: null }, { clearEvents: true });
+      if (state.running) {
+        const retryItems = startupRetryItems(state);
+        write(
+          { ...state, running: false, progress: null, retry: retryCounts(retryItems) },
+          { clearEvents: true, retryItems },
+        );
+      }
+      repo.setRoundPickLimit(false);
       scheduleDaily();
       if (state.lastFullStartedAt === null || clock.now() - state.lastFullStartedAt >= 86400000)
         begin("daily");
@@ -339,6 +572,7 @@ export function createLessonRound(options: Dependencies) {
     },
     turnFinished: queue.turnFinished,
     manual: (pickLimit?: number) => begin("manual", pickLimit),
+    retryRound,
     busy: () => running !== undefined,
     idle,
     async stop() {

@@ -32,6 +32,7 @@ const emptyRound: ImprovementView = {
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 };
 
@@ -1097,6 +1098,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
       lastKind: "daily",
       lastFullStartedAt: 1,
       criteriaCheckedAt: null,
+      retry: null,
       running: false,
       lastError: null,
       progress: null,

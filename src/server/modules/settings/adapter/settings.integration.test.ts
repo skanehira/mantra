@@ -57,6 +57,7 @@ const initial = {
       lastError: null,
       progress: null,
       criteriaCheckedAt: null,
+      retry: null,
     },
   },
   autoUpdate: { intervalMinutes: 30 },

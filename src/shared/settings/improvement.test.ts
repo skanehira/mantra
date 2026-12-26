@@ -65,5 +65,28 @@ it("進み具合を足す前に保存した回の状態は、進み具合を nul
     ...saved,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   });
+});
+
+it("やり直しの対象を足す前に保存した回の状態は、やり直しの対象を null として読み、やり直しの回の種類を読む", () => {
+  const saved = {
+    lastStartedAt: 10,
+    lastFinishedAt: 20,
+    lastKind: "retry",
+    lastFullStartedAt: 5,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  };
+  expect(improvementView(new Map([["improvement_state", saved]])).state).toEqual({
+    ...saved,
+    retry: null,
+  });
+  expect(
+    improvementView(
+      new Map([["improvement_state", { ...saved, retry: { candidates: 2, lessons: 3 } }]]),
+    ).state.retry,
+  ).toEqual({ candidates: 2, lessons: 3 });
 });

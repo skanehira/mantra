@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
+  improvementRetryItems,
   improvementRoundEvents,
   lessonCandidates,
   lessonFailures,
@@ -117,6 +118,11 @@ export function createLessonRepository(
               total: event.total ?? null,
             })
             .run();
+        if (round.retryItems) {
+          db.delete(improvementRetryItems).run();
+          for (const item of round.retryItems)
+            db.insert(improvementRetryItems).values({ kind: item.kind, refId: item.refId }).run();
+        }
       };
       if (round) sqlite.transaction(write).immediate();
       else write();
@@ -306,6 +312,7 @@ export function createLessonRepository(
           flagged: c.flagged,
           urgency: c.urgency,
           note: c.note,
+          createdAt: c.createdAt,
         })
         .from(c)
         .innerJoin(projects, eq(c.projectId, projects.id))
@@ -321,11 +328,45 @@ export function createLessonRepository(
         .limit(1)
         .get(),
     lessons: () => readLessons(database),
+    lessonUpdatedAt: () =>
+      new Map(
+        db
+          .select({ id: lessons.id, updatedAt: lessons.updatedAt })
+          .from(lessons)
+          .all()
+          .map((row) => [row.id, row.updatedAt]),
+      ),
+    retryItems: () =>
+      db
+        .select({ kind: improvementRetryItems.kind, refId: improvementRetryItems.refId })
+        .from(improvementRetryItems)
+        .all(),
+    activeProjectIds: () =>
+      new Set(
+        db
+          .select({ id: projects.id })
+          .from(projects)
+          .where(isNull(projects.removedAt))
+          .all()
+          .map((row) => row.id),
+      ),
+    personalConfigured: () => keys.personal_repository.parse(setting("personal_repository")) !== "",
+    harnessAvailable: () => harness.hasSkills(),
+    roundPickLimit: () => setting("improvement_round_pick_limit") === true,
+    setRoundPickLimit(value) {
+      if (value)
+        db.insert(settings)
+          .values({ key: "improvement_round_pick_limit", value: true })
+          .onConflictDoUpdate({ target: settings.key, set: { value: true } })
+          .run();
+      else db.delete(settings).where(eq(settings.key, "improvement_round_pick_limit")).run();
+    },
     apply(group, actions, now) {
       const touched = new Set<string>();
       const attach = (candidate: string, lessonId: string) => {
         touched.add(lessonId);
         db.update(c).set({ lessonId }).where(eq(c.id, candidate)).run();
+        db.update(lessons).set({ updatedAt: now }).where(eq(lessons.id, lessonId)).run();
       };
       for (const action of actions) {
         switch (action.op) {

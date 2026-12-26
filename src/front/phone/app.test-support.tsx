@@ -50,6 +50,7 @@ export function appServices(
       },
     })),
     round: vi.fn(async () => ({})),
+    retry: vi.fn(async () => ({})),
     progress: vi.fn(async () => ({
       round: null,
       proposalEvents: [],
@@ -68,6 +69,7 @@ export function appServices(
         lastError: null,
         progress: null,
         criteriaCheckedAt: null,
+        retry: null,
       },
     })),
   } satisfies ImprovementsApi;

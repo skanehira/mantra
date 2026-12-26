@@ -417,6 +417,16 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
     body: { state: "applying" },
   });
   expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round", { pickLimit: 3 });
+  expect(await request("/improvements/round/retry", { method: "POST" })).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round/retry", undefined);
+  expect(await request("/improvements/round/retry", json({}))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round/retry", undefined);
   expect(await request("/improvement-items/i%2F1/adopt", json({ adopted: true }))).toEqual({
     status: 202,
     body: { state: "applying" },
@@ -481,6 +491,12 @@ it.each([
     { pickLimit: 2, extra: true },
     "拾う会話の件数は 1 以上の整数で指定してください",
   ],
+  [
+    "/improvements/round/retry",
+    { extra: true },
+    "やり直しの回の要求は本文を空にするか `{}` にしてください",
+  ],
+  ["/improvements/round/retry", [], "やり直しの回の要求は本文を空にするか `{}` にしてください"],
 ] as const)("%s の入力 %j は 400 で断り、ランナーへ渡さない", async (path, body, message) => {
   expect(await request(path, json(body))).toEqual({
     status: 400,

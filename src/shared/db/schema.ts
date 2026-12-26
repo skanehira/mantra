@@ -912,6 +912,15 @@ export const improvementRoundEvents = sqliteTable(
   (table) => [index("improvement_round_events_round").on(table.roundStartedAt, table.at, table.id)],
 );
 
+export const improvementRetryItems = sqliteTable(
+  "improvement_retry_items",
+  {
+    kind: text("kind").$type<"candidate" | "lesson">().notNull(),
+    refId: text("ref_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.refId] })],
+);
+
 export const improvementEvents = sqliteTable(
   "improvement_events",
   {

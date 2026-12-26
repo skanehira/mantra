@@ -100,6 +100,7 @@ export function createImprovementsApi(fetcher: typeof fetch) {
         "/api/improvements/round",
         pickLimit === undefined ? undefined : { pickLimit },
       )) as unknown,
+    retry: async () => (await post("/api/improvements/round/retry")) as unknown,
     settings: async () => settingsSchema.parse(await request("/api/settings")).improvement,
   };
 }

@@ -390,6 +390,7 @@ export type PendingCandidate = LessonCandidate & {
   projectId: string;
   projectName: string;
   conversationId: string;
+  createdAt: number;
 };
 export type LessonFailureRecord = Omit<LessonFailure, "conversationId">;
 export type LessonFailureWrite = Omit<
@@ -415,9 +416,11 @@ export type RoundEventWrite = {
   count?: number | null;
   total?: number | null;
 };
+export type RetryItem = { kind: "candidate" | "lesson"; refId: string };
 export type RoundStateWrite = {
   clear: boolean;
   events: readonly RoundEventWrite[];
+  retryItems?: readonly RetryItem[];
 };
 export type EvidenceCandidate = LessonCandidate & {
   occurredAt: number;
@@ -442,7 +445,14 @@ export interface LessonRepository {
   pending(): PendingCandidate[];
   hasHigh(): boolean;
   lessons(): RecordedLesson[];
+  lessonUpdatedAt(): Map<string, number>;
   apply(group: PendingCandidate[], actions: LessonAction[], now: number): string[];
+  retryItems(): RetryItem[];
+  activeProjectIds(): Set<string>;
+  personalConfigured(): boolean;
+  harnessAvailable(): boolean;
+  roundPickLimit(): boolean;
+  setRoundPickLimit(value: boolean): void;
 }
 
 export function closedForLessons(row: {

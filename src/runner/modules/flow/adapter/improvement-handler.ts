@@ -7,6 +7,8 @@ import {
   improvementErrors,
   manualRoundInvalidMessage,
   manualRoundRequestSchema,
+  retryRoundInvalidMessage,
+  retryRoundRequestSchema,
   validatedItemText,
 } from "../../../../shared/api/improvements";
 import type { ImprovementOperationError } from "../usecase/improvement-items";
@@ -34,6 +36,7 @@ export function createImprovementHandler(deps: {
   failureChat: Pick<ReturnType<typeof createImprovementFailureChat>, "submit">;
   enabled: () => boolean;
   manual: (pickLimit?: number) => boolean;
+  retry: () => "started" | "running" | "empty";
   updateGateConflict?: () => { code: string; message: string } | null;
   enterPendingWork?: () => () => void;
 }) {
@@ -70,6 +73,32 @@ export function createImprovementHandler(deps: {
         if (!deps.manual(input.data.pickLimit))
           return c.json({ error: improvementErrors.roundRunning }, 409);
         return c.json({}, 202);
+      });
+    })
+    .post("/improvements/round/retry", async (c) => {
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json(invalid(retryRoundInvalidMessage), 400);
+        }
+      }
+      if (!retryRoundRequestSchema.safeParse(body).success)
+        return c.json(invalid(retryRoundInvalidMessage), 400);
+      const refused = gated(c);
+      if (refused) return refused;
+      return withWork(() => {
+        const outcome = deps.retry();
+        if (outcome === "started") return c.json({}, 202);
+        return c.json(
+          {
+            error:
+              outcome === "empty" ? improvementErrors.retryNothing : improvementErrors.roundRunning,
+          },
+          409,
+        );
       });
     })
     .post("/improvements/apply", async (c) => {

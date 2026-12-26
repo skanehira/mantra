@@ -297,6 +297,38 @@ it("急ぎの回で拾う手順が無ければ、拾う手順は行わないと�
   ]);
 });
 
+it("やり直しの回でまとめ残しの候補が無ければ、拾う手順とまとめる手順を行わないとする", () => {
+  state({
+    running: true,
+    lastKind: "retry",
+    lastStartedAt: 1000,
+    progress: { step: "propose", done: 0, total: 1 },
+  });
+  roundEvent({ id: "p1", at: 1001, step: "propose", kind: "step_started", total: 1 });
+  const round = readImprovementProgress(opened).round!;
+  expect(round.steps).toEqual([
+    { step: "pick", state: "skipped", done: 0, total: 0 },
+    { step: "summarize", state: "skipped", done: 0, total: 0 },
+    { step: "propose", state: "doing", done: 0, total: 1 },
+  ]);
+});
+
+it("やり直しの回でまとめ残しの候補をまとめているときは、拾う手順だけを行わないとする", () => {
+  state({
+    running: true,
+    lastKind: "retry",
+    lastStartedAt: 1000,
+    progress: { step: "summarize", done: 0, total: 2 },
+  });
+  roundEvent({ id: "s1", at: 1001, step: "summarize", kind: "step_started", total: 2 });
+  const round = readImprovementProgress(opened).round!;
+  expect(round.steps).toEqual([
+    { step: "pick", state: "skipped", done: 0, total: 0 },
+    { step: "summarize", state: "doing", done: 0, total: 2 },
+    { step: "propose", state: "pending", done: 0, total: 0 },
+  ]);
+});
+
 it("失敗して終わった回は、終えた件数が全件数より少ない手順を中断として返す", () => {
   state({
     running: false,

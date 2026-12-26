@@ -26,6 +26,7 @@ import {
   improvementFailureMessages,
   improvementItems,
   improvementLessons,
+  improvementRetryItems,
   improvementRoundEvents,
   improvements,
   lessonCandidates,
@@ -34,6 +35,7 @@ import {
   projects,
   settings,
 } from "../../../shared/db/schema";
+import { readImprovementProgress } from "../../../server/modules/flow/adapter/improvement-progress-repository";
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
 import { defaultCriteria } from "./domain/improvements";
 import type { HarnessBuild } from "./domain/harness-build-port";
@@ -419,8 +421,73 @@ function deferred() {
 const appRepository = () => join(f.home, "app");
 const improvementState = () =>
   f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()?.value as
-    | { lastError: string | null; criteriaCheckedAt: number | null; lastKind: string | null }
+    | {
+        lastError: string | null;
+        criteriaCheckedAt: number | null;
+        lastKind: string | null;
+        lastFullStartedAt: number | null;
+        running: boolean;
+        retry: { candidates: number; lessons: number } | null;
+      }
     | undefined;
+const retryItems = () =>
+  f.db
+    .select()
+    .from(improvementRetryItems)
+    .orderBy(asc(improvementRetryItems.kind), asc(improvementRetryItems.refId))
+    .all();
+function pendingCandidate(
+  id: string,
+  createdAt = 5,
+  extra: Partial<typeof lessonCandidates.$inferInsert> = {},
+) {
+  f.db
+    .insert(lessonCandidates)
+    .values({
+      id,
+      conversationId: "old",
+      projectId: "p",
+      conversationStartedAt: 1,
+      conversationTitle: "old",
+      seqFrom: 1,
+      seqTo: 2,
+      occurredAt: createdAt,
+      kind: "missing_viewpoint",
+      statement: `候補 ${id}`,
+      appliesWhen: "検索を足すとき",
+      ruleStatus: "absent",
+      direction: "short",
+      firstFailedStage: "design",
+      target: "project",
+      flagged: false,
+      urgency: "normal",
+      note: "索引が無かった",
+      lessonId: null,
+      createdAt,
+      ...extra,
+    })
+    .run();
+}
+function seedRetry(candidates: string[] = [], lessons: string[] = []) {
+  for (const refId of candidates)
+    f.db.insert(improvementRetryItems).values({ kind: "candidate", refId }).run();
+  for (const refId of lessons)
+    f.db.insert(improvementRetryItems).values({ kind: "lesson", refId }).run();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: f.runner.runtime.options.clock.now(),
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: {
+      candidates: candidates.length,
+      lessons: lessons.length,
+    },
+  });
+}
 
 it("（US-089）改善案の対象になった教訓があると、次の毎日の回で組分け・差分を行い、変更の単位を持つ改善案ができる", async () => {
   prepare();
@@ -2211,17 +2278,19 @@ it("attach の保存直前に先の改善案の変更の単位が返信中にな
   const [existing] = rows();
   const [existingItem] = itemsOf(existing!.id);
   lesson("M");
+  let blockSave = true;
   sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_group")
       return ok(
         completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
       );
     if (params.purpose === "improvement_edits") {
-      f.db
-        .update(improvementItems)
-        .set({ replyingSince: 100 })
-        .where(eq(improvementItems.id, existingItem!.id))
-        .run();
+      if (blockSave)
+        f.db
+          .update(improvementItems)
+          .set({ replyingSince: 100 })
+          .where(eq(improvementItems.id, existingItem!.id))
+          .run();
       return ok(completion(JSON.stringify(proposal)));
     }
     return previous(params);
@@ -3804,6 +3873,473 @@ it("（US-089）手動の回の要求の拾う会話の件数が 1 以上の整�
   expect(await respond("/improvements/round")).toEqual({ status: 202, body: {} });
   await f.runner.lessons.idle();
   expect(complete.mock.calls.filter(([p]) => p.purpose === "lesson_extract")).toHaveLength(1);
+});
+
+it("（US-089）改善案を作る回で改善案を作れなかったときは、残ったまとめ残しの候補と改善案の対象の教訓がやり直しの対象として残り、やり直しの回は拾う会話を拾わずにその候補と教訓だけから改善案を作る", async () => {
+  prepare();
+  lesson("L");
+  pendingCandidate("C1");
+  f.db.insert(improvementRetryItems).values({ kind: "candidate", refId: "OLD" }).run();
+  let failConsolidate = true;
+  let failEdits = true;
+  const original = f.runner.runtime.options.agent.complete.bind(f.runner.runtime.options.agent);
+  const extractPrompts: string[] = [];
+  const consolidatePrompts: string[] = [];
+  f.runner.runtime.options.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") extractPrompts.push(params.prompt);
+    if (params.purpose === "lesson_consolidate") {
+      consolidatePrompts.push(params.prompt);
+      if (failConsolidate) return err({ kind: "execution", message: "壊れた" });
+      return ok(
+        completion(JSON.stringify([{ op: "discard", candidate: "C1", reason: "一度きり" }])),
+      );
+    }
+    return original(params);
+  };
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_edits" && failEdits)
+      return err({ kind: "execution", message: "壊れた" });
+    return previous(params);
+  });
+  await round();
+  expect(retryItems()).toEqual([
+    { kind: "candidate", refId: "C1" },
+    { kind: "lesson", refId: "L" },
+  ]);
+  expect(improvementState()!.retry).toEqual({ candidates: 1, lessons: 1 });
+  expect(rows()).toEqual([]);
+  const fullStartedAt = improvementState()!.lastFullStartedAt;
+  seedConversation("c1", 100, "未読の会話");
+  failConsolidate = false;
+  failEdits = false;
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(extractPrompts).toEqual([]);
+  expect(f.db.select().from(lessonScans).all()).toEqual([]);
+  expect(consolidatePrompts.at(-1)).toContain('"id":"C1"');
+  expect(rows()).toHaveLength(1);
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, rows()[0]!.id))
+      .all(),
+  ).toEqual([{ lessonId: "L" }]);
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+  expect(improvementState()!.lastKind).toBe("retry");
+  expect(improvementState()!.lastFullStartedAt).toBe(fullStartedAt);
+  expect(improvementState()!.lastError).toBeNull();
+});
+
+it("（US-089）改善を止めているときも、失敗した回の改善案作成をやり直せる", async () => {
+  prepare();
+  seedConversation("c1", 100, "c1");
+  setting("improvement_enabled", false);
+  const extracted = {
+    kind: "missing_viewpoint",
+    statement: "止めているあいだの教訓",
+    appliesWhen: "検索を足すとき",
+    ruleStatus: "absent",
+    direction: "short",
+    firstFailedStage: "design",
+    target: "project",
+    flagged: true,
+    urgency: "normal",
+    seqFrom: 1,
+    seqTo: 3,
+    note: "索引が無かった",
+  };
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") return ok(completion(JSON.stringify([extracted])));
+    if (params.purpose === "lesson_consolidate") {
+      const group = JSON.parse(params.prompt.split("\n候補\n")[1]!.split("\n")[0]!) as {
+        id: string;
+      }[];
+      return ok(
+        completion(
+          JSON.stringify([
+            {
+              op: "create",
+              candidates: group.map((row) => row.id),
+              statement: extracted.statement,
+              appliesWhen: extracted.appliesWhen,
+              kind: extracted.kind,
+              ruleStatus: extracted.ruleStatus,
+              direction: extracted.direction,
+              firstFailedStage: extracted.firstFailedStage,
+              target: extracted.target,
+            },
+          ]),
+        ),
+      );
+    }
+    return original(params);
+  };
+  let failEdits = true;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_edits" && failEdits)
+      return err({ kind: "execution", message: "壊れた" });
+    return previous(params);
+  });
+  expect(await respond("/improvements/round", { pickLimit: 1 })).toEqual({
+    status: 202,
+    body: {},
+  });
+  await f.runner.lessons.idle();
+  const newLesson = f.db
+    .select()
+    .from(lessons)
+    .all()
+    .find((row) => row.statement === extracted.statement)!;
+  expect(retryItems()).toEqual([{ kind: "lesson", refId: newLesson.id }]);
+  expect(improvementState()!.retry).toEqual({ candidates: 0, lessons: 1 });
+  expect(rows()).toEqual([]);
+  failEdits = false;
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(1);
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, rows()[0]!.id))
+      .all(),
+  ).toEqual([{ lessonId: newLesson.id }]);
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+  expect(improvementState()!.lastKind).toBe("retry");
+  expect(
+    f.db.select().from(settings).where(eq(settings.key, "improvement_enabled")).get()!.value,
+  ).toBe(false);
+});
+
+it("（US-089）やり直しの回が失敗したときは、失敗の理由が最後の回の失敗として残り、残った候補と教訓がやり直しの対象に残る", async () => {
+  prepare();
+  lesson("L");
+  pendingCandidate("C1");
+  seedRetry(["C1"], ["L"]);
+  let failConsolidate = true;
+  const original = f.runner.runtime.options.agent.complete.bind(f.runner.runtime.options.agent);
+  f.runner.runtime.options.agent.complete = async (params) => {
+    if (params.purpose === "lesson_consolidate") {
+      if (failConsolidate) return err({ kind: "execution", message: "壊れた" });
+      return ok(
+        completion(JSON.stringify([{ op: "discard", candidate: "C1", reason: "一度きり" }])),
+      );
+    }
+    return original(params);
+  };
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(improvementState()!.lastKind).toBe("retry");
+  expect(improvementState()!.lastError).toBe("エージェントでの実行に失敗しました。");
+  expect(retryItems()).toEqual([{ kind: "candidate", refId: "C1" }]);
+  expect(improvementState()!.retry).toEqual({ candidates: 1, lessons: 0 });
+  expect(rows()).toHaveLength(1);
+  failConsolidate = false;
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+  expect(improvementState()!.lastError).toBeNull();
+});
+
+it("（US-089）急ぎの回で 2 回失敗した候補も、やり直しの回でまとめる", async () => {
+  prepare();
+  pendingCandidate("CH", 5, { urgency: "high", flagged: true });
+  let fail = true;
+  const prompts: string[] = [];
+  const original = f.runner.runtime.options.agent.complete.bind(f.runner.runtime.options.agent);
+  f.runner.runtime.options.agent.complete = async (params) => {
+    if (params.purpose === "lesson_consolidate") {
+      prompts.push(params.prompt);
+      if (fail) return err({ kind: "execution", message: "壊れた" });
+      return ok(
+        completion(JSON.stringify([{ op: "discard", candidate: "CH", reason: "一度きり" }])),
+      );
+    }
+    return original(params);
+  };
+  f.runner.lessons.start();
+  await f.advanceTo(1300000);
+  await f.runner.lessons.idle();
+  expect(retryItems()).toEqual([{ kind: "candidate", refId: "CH" }]);
+  await f.advanceTo(1600000);
+  await f.runner.lessons.idle();
+  expect(retryItems()).toEqual([{ kind: "candidate", refId: "CH" }]);
+  fail = false;
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(prompts).toHaveLength(3);
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+});
+
+it("（US-089）成功した回でも、保存直前の確認で次の回に回した教訓はやり直しの対象に残る", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [existing] = rows();
+  const [existingItem] = itemsOf(existing!.id);
+  lesson("M");
+  let blockSave = true;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return ok(
+        completion(JSON.stringify([{ op: "attach", lessons: ["M"], improvement: existing!.id }])),
+      );
+    if (params.purpose === "improvement_edits") {
+      if (blockSave)
+        f.db
+          .update(improvementItems)
+          .set({ replyingSince: 100 })
+          .where(eq(improvementItems.id, existingItem!.id))
+          .run();
+      return ok(completion(JSON.stringify(proposal)));
+    }
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(improvementState()!.lastError).toBeNull();
+  expect(retryItems()).toEqual([{ kind: "lesson", refId: "M" }]);
+  expect(improvementState()!.retry).toEqual({ candidates: 0, lessons: 1 });
+  blockSave = false;
+  f.db
+    .update(improvementItems)
+    .set({ replyingSince: null })
+    .where(eq(improvementItems.id, existingItem!.id))
+    .run();
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(
+    f.db
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, existing!.id))
+      .all()
+      .sort((a, b) => a.lessonId.localeCompare(b.lessonId)),
+  ).toEqual([{ lessonId: "L" }, { lessonId: "M" }]);
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+});
+
+it.each(["daily", "urgent", "manual"] as const)(
+  "（US-089）%s の回で改善案を作れなかったときも、やり直しの回で拾う会話を拾わずに残った候補と教訓を処理できる",
+  async (kind) => {
+    prepare();
+    let failEdits = true;
+    sessions.wrap((params, previous) => {
+      if (params.purpose === "improvement_edits" && failEdits)
+        return err({ kind: "execution", message: "壊れた" });
+      return previous(params);
+    });
+    let targetLessonId: string;
+    if (kind === "urgent") {
+      pendingCandidate("CH", 5, {
+        statement: "急ぎの教訓",
+        flagged: true,
+        urgency: "high",
+        conversationId: "urgent-conversation",
+      });
+      const original = f.agent.complete.bind(f.agent);
+      f.agent.complete = async (params) => {
+        if (params.purpose === "lesson_consolidate") {
+          const group = JSON.parse(
+            params.prompt.split("\n候補\n")[1]!.split("\n既存の教訓\n")[0]!,
+          ) as {
+            id: string;
+          }[];
+          return ok(
+            completion(
+              JSON.stringify([
+                {
+                  op: "create",
+                  candidates: group.map((row) => row.id),
+                  statement: "急ぎの教訓",
+                  appliesWhen: "急ぐとき",
+                  kind: "missing_viewpoint",
+                  ruleStatus: "absent",
+                  direction: "short",
+                  firstFailedStage: "design",
+                  target: "project",
+                },
+              ]),
+            ),
+          );
+        }
+        return original(params);
+      };
+      f.runner.lessons.start();
+      await f.advanceTo(1300000);
+      await f.runner.lessons.idle();
+      targetLessonId = f.db
+        .select()
+        .from(lessons)
+        .all()
+        .find((row) => row.statement === "急ぎの教訓")!.id;
+    } else {
+      lesson("L");
+      if (kind === "daily") await round();
+      else {
+        f.runner.lessons.manual();
+        await f.runner.lessons.idle();
+      }
+      targetLessonId = "L";
+    }
+    expect(retryItems()).toEqual([{ kind: "lesson", refId: targetLessonId }]);
+    expect(improvementState()!.retry).toEqual({ candidates: 0, lessons: 1 });
+    expect(rows()).toEqual([]);
+    seedConversation("c1", 100, "未読の会話");
+    failEdits = false;
+    expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+    await f.runner.lessons.idle();
+    expect(f.db.select().from(lessonScans).all()).toEqual([]);
+    expect(rows()).toHaveLength(1);
+    expect(
+      f.db
+        .select({ lessonId: improvementLessons.lessonId })
+        .from(improvementLessons)
+        .where(eq(improvementLessons.improvementId, rows()[0]!.id))
+        .all(),
+    ).toEqual([{ lessonId: targetLessonId }]);
+    expect(retryItems()).toEqual([]);
+    expect(improvementState()!.retry).toBeNull();
+  },
+);
+
+it("（US-089）ランナーの起動時に動いていた回を止めたときは、その回が残した候補と教訓がやり直しの対象に残り、改善案の画面からやり直せる", async () => {
+  prepare();
+  lesson("L");
+  pendingCandidate("C1");
+  setting("improvement_state", {
+    lastStartedAt: 1000000,
+    lastFinishedAt: null,
+    lastKind: "daily",
+    lastFullStartedAt: 1000000,
+    running: true,
+    lastError: null,
+    progress: { step: "summarize", done: 1, total: 3 },
+    criteriaCheckedAt: null,
+    retry: null,
+  });
+  f.db
+    .insert(improvementRoundEvents)
+    .values({
+      id: "e1",
+      roundStartedAt: 1000000,
+      at: 1000001,
+      step: "pick",
+      kind: "picked",
+      refId: "a",
+      subject: "a",
+      count: 1,
+    })
+    .run();
+  f.runner.lessons.start();
+  expect(improvementState()).toEqual({
+    lastStartedAt: 1000000,
+    lastFinishedAt: null,
+    lastKind: "daily",
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: { candidates: 1, lessons: 1 },
+  });
+  expect(retryItems()).toEqual([
+    { kind: "candidate", refId: "C1" },
+    { kind: "lesson", refId: "L" },
+  ]);
+  expect(roundEvents()).toEqual([]);
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return ok(completion(JSON.stringify([{ op: "create", lessons: ["L"] }])));
+    return previous(params);
+  });
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_consolidate")
+      return ok(
+        completion(JSON.stringify([{ op: "discard", candidate: "C1", reason: "一度きり" }])),
+      );
+    return original(params);
+  };
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(1);
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+});
+
+it("（US-089）やり直しの対象が無いときにやり直しを要求すると、409 conflict を返して回を始めない", async () => {
+  prepare();
+  expect(await respond("/improvements/round/retry")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "作れなかった改善案はありません" } },
+  });
+  expect(improvementState()!.running).toBe(false);
+  f.db.insert(improvementRetryItems).values({ kind: "lesson", refId: "missing" }).run();
+  setting("improvement_state", {
+    lastStartedAt: 1000000,
+    lastFinishedAt: 1000000,
+    lastKind: "manual",
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: { candidates: 0, lessons: 1 },
+  });
+  f.notices.length = 0;
+  expect(await respond("/improvements/round/retry")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "作れなかった改善案はありません" } },
+  });
+  expect(retryItems()).toEqual([]);
+  expect(improvementState()!.retry).toBeNull();
+  expect(f.notices.some((notice) => notice.kind === "improvement_state")).toBe(true);
+});
+
+it("（US-089）やり直しの回の要求に知らない項目があるときは、400 invalid_input を返して回を始めない", async () => {
+  const complete = vi.spyOn(f.agent, "complete");
+  for (const body of [{ extra: true }, [], "x"]) {
+    expect(await respond("/improvements/round/retry", body)).toEqual({
+      status: 400,
+      body: {
+        error: {
+          code: "invalid_input",
+          message: "やり直しの回の要求は本文を空にするか `{}` にしてください",
+        },
+      },
+    });
+  }
+  expect(complete).not.toHaveBeenCalled();
+  expect(improvementState()).toBeUndefined();
+});
+
+it("（US-089）やり直しの回の進捗は、拾う会話の手順と、まとめ残しの候補が無いときのまとめる手順を飛ばしたと出す", async () => {
+  prepare();
+  lesson("L");
+  seedRetry([], ["L"]);
+  const { release } = hold("improvement_edits");
+  expect(await respond("/improvements/round/retry")).toEqual({ status: 202, body: {} });
+  await vi.waitFor(
+    () => expect(sessions.calls.some((call) => call.purpose === "improvement_edits")).toBe(true),
+    { interval: 1 },
+  );
+  const progress = readImprovementProgress(f.opened);
+  expect(progress.round?.kind).toBe("retry");
+  expect(progress.round?.steps).toEqual([
+    { step: "pick", state: "skipped", done: 0, total: 0 },
+    { step: "summarize", state: "skipped", done: 0, total: 0 },
+    { step: "propose", state: "doing", done: 0, total: 1 },
+  ]);
+  release();
+  await f.runner.lessons.idle();
 });
 
 it("変更の単位にコメントすると、AI は読み取りと検索のツールで調べ、返信だけをコメントに残し、セッションの記録と利用量を保存する", async () => {

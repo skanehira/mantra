@@ -937,6 +937,7 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
     failureChat: { submit: () => ok({ message: {} } as never) },
     enabled: () => true,
     manual: () => true,
+    retry: () => "started",
     updateGateConflict: () => conflict,
     enterPendingWork: () => () => {},
   });
@@ -948,6 +949,7 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
     });
   for (const [path, body] of [
     ["/improvements/round", {}],
+    ["/improvements/round/retry", {}],
     ["/improvements/apply", { items: [{ itemId: "i1", headCommit: "abc" }] }],
     ["/improvements/apply/r1/messages", { body: "直して" }],
     ["/improvement-items/i1/comments", { body: "どう？" }],

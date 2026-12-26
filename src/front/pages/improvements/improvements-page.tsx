@@ -228,10 +228,17 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       buildHeaderStops({
         running: round?.state.running === true,
         roundSending,
+        retryAvailable: round?.state.retry != null,
         adoptedCount: adoptedItems.length,
         sendingApply: confirmState.status === "sending",
       }),
-    [round?.state.running, roundSending, adoptedItems.length, confirmState.status],
+    [
+      round?.state.running,
+      round?.state.retry,
+      roundSending,
+      adoptedItems.length,
+      confirmState.status,
+    ],
   );
   const lastApplyStops = useMemo(
     () =>
@@ -1047,6 +1054,19 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       setRoundSending(false);
     }
   };
+  const onRetry = async () => {
+    if (roundSending) return;
+    setRoundSending(true);
+    try {
+      await api.retry();
+      await store.reloadRound();
+    } catch (error) {
+      controller.notify(errorMessage(error), "error");
+      if (error instanceof ImprovementApiError && error.status === 409) await store.reloadRound();
+    } finally {
+      setRoundSending(false);
+    }
+  };
   const openFailureChat = () => {
     setFailureChatOpen(true);
     if (!failureReplying) openComposer({ kind: "failure" }, "lastApply:toggleChat");
@@ -1259,6 +1279,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         } else if (element.type === "apply") {
           handled();
           pressApply();
+        } else if (element.type === "roundRetry") {
+          handled();
+          void onRetry();
         }
         return;
       }
@@ -1409,6 +1432,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           pickLimitRef={pickLimitRef}
           pickLimitFocused={pickLimitFocused}
           onRound={() => void onRound()}
+          onRetry={() => void onRetry()}
           onProgress={openProgress}
           adoptedCount={adoptedItems.length}
           applyDisabled={adoptedItems.length === 0 || confirmState.status === "sending"}

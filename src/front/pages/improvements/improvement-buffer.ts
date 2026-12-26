@@ -24,6 +24,7 @@ export type StopType =
   | "pickLimit"
   | "round"
   | "apply"
+  | "roundRetry"
   | "closeApply"
   | "retryApply"
   | "toggleChat"
@@ -282,6 +283,7 @@ export function buildImprovementBuffer(input: {
 export function buildHeaderStops(input: {
   running: boolean;
   roundSending: boolean;
+  retryAvailable: boolean;
   adoptedCount: number;
   sendingApply: boolean;
 }): ImprovementStop[] {
@@ -302,6 +304,8 @@ export function buildHeaderStops(input: {
     if (!input.roundSending) add("round", "header:round");
   }
   if (input.adoptedCount >= 1 && !input.sendingApply) add("apply", "header:apply");
+  if (!input.running && !input.roundSending && input.retryAvailable)
+    add("roundRetry", "header:retry");
   return stops;
 }
 

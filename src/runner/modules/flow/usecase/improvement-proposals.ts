@@ -913,6 +913,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           }
           repositoryValue = repositoryResult.value;
           if (!repositoryValue) {
+            for (const lesson of group) round.skippedForSettings?.(lesson.id);
             for (const _ of group) step.done();
             continue;
           }

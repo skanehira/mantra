@@ -108,6 +108,7 @@ const round: ImprovementView = {
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 };
 
@@ -152,6 +153,7 @@ async function mount(
       },
     })),
     round: vi.fn(async () => ({})),
+    retry: vi.fn(async () => ({})),
     settings: vi.fn(async () => options.round ?? round),
     ...options.api,
   } as unknown as ImprovementsApi;
@@ -465,6 +467,44 @@ it("（US-089）スマホの改善案で改善を止めているときは、件�
   expect(view.api.round).toHaveBeenLastCalledWith(3);
 });
 
+const roundRetry: ImprovementView = {
+  ...round,
+  state: { ...round.state, retry: { candidates: 1, lessons: 1 } },
+};
+
+it("スマホの改善案の画面の回の行にも「作れなかった改善案をやり直す」が出て、押すとやり直しの回を始める要求を送る", async () => {
+  const view = await mount({ round: roundRetry });
+  expect(screen.getByText("作れなかった改善案があります")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "作れなかった改善案をやり直す" });
+  expect(button.textContent).toBe("やり直す");
+  await act(async () => button.click());
+  expect(view.api.retry).toHaveBeenCalledTimes(1);
+  cleanup();
+  await mount({ round: roundFailed });
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+  cleanup();
+  await mount({ round: { ...roundRetry, state: { ...roundRetry.state, running: true } } });
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "拾う会話の件数" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "今すぐまとめる" })).toBeNull();
+});
+
+it("スマホの改善案の画面でやり直すの要求が 409 なら、メッセージを出して設定を読み直す", async () => {
+  const view = await mount({
+    round: roundRetry,
+    api: {
+      retry: vi.fn(async () => {
+        throw new ImprovementApiError(409, "conflict", "作れなかった改善案はありません");
+      }),
+    },
+  });
+  await act(async () => {
+    screen.getByRole("button", { name: "作れなかった改善案をやり直す" }).click();
+  });
+  expect(view.flash).toHaveBeenCalledWith("作れなかった改善案はありません");
+  expect(view.api.settings).toHaveBeenCalledTimes(2);
+});
+
 it("改善案の ID を指定して開くと、その改善案の先頭の変更の単位だけを開き、その要素へスクロールする", async () => {
   const scrollIntoView = vi.fn();
   const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
@@ -705,6 +745,21 @@ async function mountProgressRow(options: {
   return { open };
 }
 
+it("（US-089）スマホの一覧で、改善案が 0 件でもやり直しの対象があるあいだは「改善案」の帯が出て、押すと改善案の画面が開く", async () => {
+  const { open } = await mountProgressRow({ improvements: [], settings: roundRetry });
+  const band = screen.getByRole("button", {
+    name: "改善案作れなかった改善案をやり直せます",
+  });
+  expect(band.textContent).toBe("改善案作れなかった改善案をやり直せます›");
+  fireEvent.click(band);
+  expect(open).toHaveBeenCalledWith("/improvements");
+  cleanup();
+  await mountProgressRow({ improvements: [], settings: round });
+  expect(
+    screen.queryByRole("button", { name: "改善案作れなかった改善案をやり直せます" }),
+  ).toBeNull();
+});
+
 it("（US-089）スマホの一覧で、最後の回に失敗しているあいだ改善案の回に失敗しましたの帯が出て、押すと失敗した回の進捗の画面が開く", async () => {
   const { open } = await mountProgressRow({ settings: roundFailed });
   const band = screen.getByRole("button", {
@@ -906,6 +961,13 @@ async function mountProgressScreen(
   });
   return { progress: progressMock, navigation };
 }
+
+it("スマホの改善案の進捗の画面の「改善案の画面へ」を押すと改善案の画面が開く", async () => {
+  const { navigation } = await mountProgressScreen(async () => progressFixture());
+  await screen.findByText("毎日の回 · T100 に開始");
+  fireEvent.click(screen.getByRole("button", { name: "改善案の画面へ" }));
+  expect(navigation.current()).toBe("/improvements");
+});
 
 it("スマホの改善案の進捗の画面は、回の進捗と改善案の動きを PC と同じ文と色で並べ、配信の更新を受けて読み直す", async () => {
   const receivers = new Map<string, (message?: ServerMessage) => void>();

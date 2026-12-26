@@ -326,7 +326,11 @@ export const manualRoundRequestSchema = z.strictObject({
 export type ManualRoundRequest = z.infer<typeof manualRoundRequestSchema>;
 export const manualRoundInvalidMessage = "拾う会話の件数は 1 以上の整数で指定してください";
 
-export const roundKinds = z.enum(["daily", "urgent", "manual"]);
+export const retryRoundRequestSchema = z.strictObject({});
+export type RetryRoundRequest = z.infer<typeof retryRoundRequestSchema>;
+export const retryRoundInvalidMessage = "やり直しの回の要求は本文を空にするか `{}` にしてください";
+
+export const roundKinds = z.enum(["daily", "urgent", "manual", "retry"]);
 export type RoundKindName = z.infer<typeof roundKinds>;
 export const roundSteps = z.enum(["pick", "summarize", "propose"]);
 export type RoundStepName = z.infer<typeof roundSteps>;
@@ -525,6 +529,10 @@ export const improvementErrors = {
   disabled: {
     code: "conflict",
     message: "改善を止めているときは、拾う会話の件数を入れてください",
+  },
+  retryNothing: {
+    code: "conflict",
+    message: "作れなかった改善案はありません",
   },
   itemUnavailable: { code: "conflict", message: "この変更の単位は操作できません。" },
   runNotFailed: { code: "conflict", message: "失敗した反映ではありません。" },

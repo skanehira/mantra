@@ -22,6 +22,7 @@ const view = (running: boolean): ImprovementView => ({
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

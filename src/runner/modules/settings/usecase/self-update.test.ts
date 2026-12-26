@@ -1476,6 +1476,7 @@ it("教訓の回はゲート中は始めず、ゲートが外れたあとに 1 �
         lastError: null,
         progress: null,
         criteriaCheckedAt: null,
+        retry: null,
       }),
       writeState: (state: unknown) => states.push(state),
       enabled: () => true,
@@ -1487,6 +1488,13 @@ it("教訓の回はゲート中は始めず、ゲートが外れたあとに 1 �
       conversationIds: () => [],
       transaction: <T>(fn: () => T) => fn(),
       apply: () => [],
+      retryItems: () => [],
+      activeProjectIds: () => new Set<string>(),
+      personalConfigured: () => true,
+      harnessAvailable: () => true,
+      roundPickLimit: () => false,
+      setRoundPickLimit: () => {},
+      lessonUpdatedAt: () => new Map<string, number>(),
     } as never;
     const lessons = createLessonRound({
       repo,

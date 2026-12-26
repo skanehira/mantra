@@ -42,6 +42,7 @@ async function setup(
           lastKind: null,
           lastFullStartedAt: null,
           criteriaCheckedAt: null,
+          retry: null,
           running: false,
           lastError: null,
           progress: null,

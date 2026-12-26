@@ -22,6 +22,7 @@ test.prop([progress])(
       lastError: null,
       progress: value,
       criteriaCheckedAt: null,
+      retry: null,
     };
     const work = improvementWork(state, []);
     const match = /^(\d+) \/ (\d+) 件 · (\d+\.\d\d)%$/.exec(work?.count ?? "");

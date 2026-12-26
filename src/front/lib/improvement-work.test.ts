@@ -12,6 +12,7 @@ const idle: ImprovementState = {
   lastError: null,
   progress: null,
   criteriaCheckedAt: null,
+  retry: null,
 };
 const running = (progress: ImprovementState["progress"]): ImprovementState => ({
   ...idle,

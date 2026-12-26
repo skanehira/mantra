@@ -37,6 +37,7 @@ export type LessonDependencies = {
     limit?: CompleteError;
     allowStopped?: boolean;
     events?: (event: RoundEventDraft) => void;
+    skippedForSettings?: (lessonId: string) => void;
   };
   gate?: UpdateGate;
 };

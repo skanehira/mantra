@@ -8,6 +8,7 @@ import {
   completionUsage,
   conversations,
   improvementLessons,
+  improvementRetryItems,
   improvementRoundEvents,
   improvements,
   lessonCandidates,
@@ -734,6 +735,103 @@ it("（US-089）手動の回に拾う会話の件数を指定すると、件数�
   ).toEqual(["c2", "old", "q1", "q2", "q3", "q4"]);
 });
 
+it("（US-089）やり直しの回は未読の会話と再試行待ちの会話を拾わず、まとめ残しの候補だけをまとめ、終えるとやり直しの対象を空にする", async () => {
+  for (const [id, createdAt] of [
+    ["C1", 10],
+    ["C2", 20],
+  ] as const)
+    f.db
+      .insert(lessonCandidates)
+      .values({
+        id,
+        conversationId: "old",
+        projectId: "p",
+        conversationStartedAt: 1,
+        conversationTitle: "old",
+        seqFrom: 1,
+        seqTo: 2,
+        occurredAt: createdAt,
+        ...fields,
+        statement: `候補 ${id}`,
+        flagged: false,
+        urgency: "normal",
+        note: "索引がなかった",
+        lessonId: null,
+        discardReason: null,
+        createdAt,
+      })
+      .run();
+  f.db.insert(improvementRetryItems).values({ kind: "candidate", refId: "C1" }).run();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: { candidates: 1, lessons: 0 },
+  });
+  seed("c1", { closedAt: 100 }, "未読の会話");
+  seed("r1", { closedAt: 200 }, "再試行待ち");
+  f.db
+    .insert(lessonFailures)
+    .values({
+      conversationId: "r1",
+      failures: 1,
+      gaveUpAt: null,
+      lastKind: "execution",
+      lastDetail: "x",
+      lastStopReason: null,
+      lastOutputTokens: null,
+      lastTextLength: null,
+      lastAttempts: 1,
+      lastDurationMs: 1,
+      lastSeq: 3,
+      lastFailedAt: 50,
+    })
+    .run();
+  const extractPrompts: string[] = [];
+  const consolidatePrompts: string[] = [];
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") extractPrompts.push(params.prompt);
+    if (params.purpose === "lesson_consolidate") {
+      consolidatePrompts.push(params.prompt);
+      return reply([{ op: "discard", candidate: "C1", reason: "一度きり" }]);
+    }
+    return reply([]);
+  };
+  expect(f.runner.lessons.retryRound()).toBe("started");
+  await f.runner.lessons.idle();
+  expect(extractPrompts).toEqual([]);
+  expect(scanned()).toEqual([]);
+  expect(consolidatePrompts).toHaveLength(1);
+  expect(consolidatePrompts[0]).toContain('"id":"C1"');
+  expect(consolidatePrompts[0]).not.toContain('"id":"C2"');
+  expect(
+    candidates()
+      .map((row) => [row.id, row.discardReason])
+      .sort((a, b) => a[0]!.localeCompare(b[0]!)),
+  ).toEqual([
+    ["C1", "一度きり"],
+    ["C2", null],
+  ]);
+  expect(f.db.select().from(improvementRetryItems).all()).toEqual([]);
+  expect(state()).toEqual({
+    lastStartedAt: 1000000,
+    lastFinishedAt: 1000000,
+    lastKind: "retry",
+    lastFullStartedAt: 1000000,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: null,
+  });
+  expect(f.db.select().from(lessonFailures).all()).toHaveLength(1);
+});
+
 it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {
   setting("default_agent", "codex");
   f.git.init(f.home);
@@ -791,6 +889,7 @@ it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中�
     lastKind: "urgent",
     lastError: null,
     progress: null,
+    retry: null,
   });
 });
 
@@ -1039,8 +1138,214 @@ it("ランナーの起動時に回が動いたまま残っていれば、動い�
     })
     .run();
   f.runner.lessons.start();
-  expect(state()).toEqual({ ...saved, running: false, progress: null });
+  expect(state()).toEqual({ ...saved, running: false, progress: null, retry: null });
   expect(roundEvents()).toEqual([]);
+});
+
+function insertReadyLesson(
+  id: string,
+  updatedAt: number,
+  extra: Partial<typeof lessons.$inferInsert> = {},
+) {
+  f.db
+    .insert(lessons)
+    .values({
+      id,
+      projectId: "p",
+      ...fields,
+      statement: `教訓 ${id}`,
+      createdAt: 1,
+      updatedAt,
+      ...extra,
+    })
+    .run();
+  for (const [conversation, occurredAt] of [
+    ["A", 10],
+    ["B", 20],
+  ] as const)
+    f.db
+      .insert(lessonCandidates)
+      .values({
+        id: `${id}-${conversation}`,
+        conversationId: `${id}-${conversation}`,
+        projectId: "p",
+        conversationStartedAt: 1,
+        conversationTitle: conversation,
+        seqFrom: 1,
+        seqTo: 2,
+        occurredAt,
+        ...fields,
+        statement: `教訓 ${id}`,
+        flagged: false,
+        urgency: "normal",
+        note: "根拠",
+        lessonId: id,
+        discardReason: null,
+        createdAt: occurredAt,
+      })
+      .run();
+}
+function insertPendingCandidate(
+  id: string,
+  createdAt: number,
+  extra: Partial<typeof lessonCandidates.$inferInsert> = {},
+) {
+  f.db
+    .insert(lessonCandidates)
+    .values({
+      id,
+      conversationId: "old",
+      projectId: "p",
+      conversationStartedAt: 1,
+      conversationTitle: "old",
+      seqFrom: 1,
+      seqTo: 2,
+      occurredAt: createdAt,
+      ...fields,
+      statement: `候補 ${id}`,
+      flagged: false,
+      urgency: "normal",
+      note: "根拠",
+      lessonId: null,
+      discardReason: null,
+      createdAt,
+      ...extra,
+    })
+    .run();
+}
+const retryRows = () =>
+  f.db
+    .select()
+    .from(improvementRetryItems)
+    .orderBy(improvementRetryItems.kind, improvementRetryItems.refId)
+    .all();
+
+it("（US-089）既存の教訓に候補を寄せたときは教訓の更新時刻を進め、起動時に止まった件数指定の手動の回は lastStartedAt 以降の候補と更新された教訓をやり直しの対象にする", async () => {
+  insertReadyLesson("L-attach", 1, { dismissedAt: 30 });
+  insertPendingCandidate("C-attach", 5);
+  const original = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_consolidate")
+      return reply([{ op: "attach", candidate: "C-attach", lesson: "L-attach" }]);
+    return original(params);
+  };
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(
+    f.db
+      .select({ updatedAt: lessons.updatedAt })
+      .from(lessons)
+      .where(eq(lessons.id, "L-attach"))
+      .get(),
+  ).toEqual({ updatedAt: 1000000 });
+  f.db.update(lessons).set({ dismissedAt: null }).where(eq(lessons.id, "L-attach")).run();
+  f.db.delete(improvementRetryItems).run();
+  insertPendingCandidate("C-old", 1);
+  insertPendingCandidate("C-new", 2000000);
+  insertReadyLesson("L-old", 1);
+  insertReadyLesson("L-new", 1000000);
+  setting("improvement_round_pick_limit", true);
+  setting("improvement_state", {
+    lastStartedAt: 1000000,
+    lastFinishedAt: null,
+    lastKind: "manual",
+    lastFullStartedAt: 1000000,
+    running: true,
+    lastError: null,
+    progress: { step: "propose", done: 0, total: 1 },
+    criteriaCheckedAt: null,
+    retry: null,
+  });
+  f.runner.lessons.start();
+  expect(retryRows()).toEqual([
+    { kind: "candidate", refId: "C-new" },
+    { kind: "lesson", refId: "L-attach" },
+    { kind: "lesson", refId: "L-new" },
+  ]);
+  expect(state()).toMatchObject({
+    running: false,
+    lastKind: "manual",
+    progress: null,
+    retry: { candidates: 1, lessons: 2 },
+  });
+  expect(
+    f.db.select().from(settings).where(eq(settings.key, "improvement_round_pick_limit")).get(),
+  ).toBeUndefined();
+});
+
+it("（US-089）起動時に止まった急ぎの回は、high の未処理の候補と lastStartedAt 以降に更新された教訓と前のやり直しの対象をやり直しの対象にする", () => {
+  insertReadyLesson("L-old", 1);
+  insertReadyLesson("L-new", 1000000);
+  insertPendingCandidate("C-high", 1, { urgency: "high" });
+  insertPendingCandidate("C-normal", 2000000);
+  insertPendingCandidate("PRIOR", 1);
+  f.db
+    .insert(improvementRetryItems)
+    .values([
+      { kind: "candidate", refId: "PRIOR" },
+      { kind: "lesson", refId: "L-old" },
+    ])
+    .run();
+  setting("improvement_state", {
+    lastStartedAt: 1000000,
+    lastFinishedAt: null,
+    lastKind: "urgent",
+    lastFullStartedAt: 1000000,
+    running: true,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: { candidates: 1, lessons: 1 },
+  });
+  f.runner.lessons.start();
+  expect(retryRows()).toEqual([
+    { kind: "candidate", refId: "C-high" },
+    { kind: "candidate", refId: "PRIOR" },
+    { kind: "lesson", refId: "L-new" },
+    { kind: "lesson", refId: "L-old" },
+  ]);
+  expect(state()).toMatchObject({
+    running: false,
+    lastKind: "urgent",
+    retry: { candidates: 2, lessons: 2 },
+  });
+});
+
+it("（US-089）起動時に止まったやり直しの回は、前のやり直しの対象と lastStartedAt 以降に更新された教訓をやり直しの対象にする", () => {
+  insertReadyLesson("L-prior", 1);
+  insertReadyLesson("L-new", 1000000);
+  insertReadyLesson("L-old", 1);
+  insertPendingCandidate("C-prior", 1);
+  insertPendingCandidate("C-new", 2000000);
+  f.db
+    .insert(improvementRetryItems)
+    .values([
+      { kind: "candidate", refId: "C-prior" },
+      { kind: "lesson", refId: "L-prior" },
+    ])
+    .run();
+  setting("improvement_state", {
+    lastStartedAt: 1000000,
+    lastFinishedAt: null,
+    lastKind: "retry",
+    lastFullStartedAt: 1000000,
+    running: true,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+    retry: { candidates: 1, lessons: 1 },
+  });
+  f.runner.lessons.start();
+  expect(retryRows()).toEqual([
+    { kind: "candidate", refId: "C-prior" },
+    { kind: "lesson", refId: "L-new" },
+    { kind: "lesson", refId: "L-prior" },
+  ]);
+  expect(state()).toMatchObject({
+    running: false,
+    lastKind: "retry",
+    retry: { candidates: 1, lessons: 2 },
+  });
 });
 
 it("ランナーの起動時に回が動いていなければ、失敗して終わった回のできごとを残す", () => {
@@ -1190,6 +1495,7 @@ it("まとめて書く回の進み具合を保存できなくても、回を止�
     lastKind: "daily",
     lastError: null,
     progress: null,
+    retry: null,
   });
 });
 
@@ -1318,6 +1624,7 @@ it("（US-089）利用枠切れで列が止まった後に会話が足されて�
       lastError: "利用枠切れ",
       progress: null,
       running: false,
+      retry: { candidates: 1, lessons: 0 },
     },
   });
 });
@@ -1493,6 +1800,7 @@ it.each([
       lastKind: "manual",
       lastError: reason,
       progress: null,
+      retry: { candidates: 1, lessons: 0 },
     });
   },
 );
@@ -1589,6 +1897,7 @@ it("抽出は会話 1 本で 15 分、集約は 10 分で中断し、失敗し�
     lastKind: "manual",
     lastError: "教訓の処理が 10 分以内に終わりませんでした。",
     progress: null,
+    retry: { candidates: 1, lessons: 0 },
   });
 });
 
@@ -1767,6 +2076,7 @@ it("毎日の回で急ぎの候補を拾った後に抽出の枠が切れたら�
     lastError: null,
     progress: null,
     running: false,
+    retry: null,
   });
   complete.mockClear();
   f.runner.lessons.manual();
@@ -1850,6 +2160,7 @@ it.each(["成功", "形式不備"])(
         lastError: "利用枠切れ",
         progress: null,
         running: false,
+        retry: { candidates: result === "成功" ? 1 : 3, lessons: 0 },
       },
     });
   },
@@ -1975,6 +2286,7 @@ it("破棄理由の形式が違えば本文を転記せず再試行し、同じ�
       lastKind: "manual",
       lastError: "教訓の出力を 2 回とも反映できませんでした。" + correction,
       progress: null,
+      retry: { candidates: 2, lessons: 0 },
     },
     lessons: [],
     assignments: [
@@ -2164,6 +2476,7 @@ it("（US-089）会話から教訓を拾う呼び出しが会話 1 本の期限 
     lastKind: "manual",
     lastError: null,
     progress: null,
+    retry: null,
   });
   f.runner.lessons.start();
   const four = nextFour(1900000);
@@ -2466,6 +2779,7 @@ it("（US-089）再試行待ちの会話は、会話を閉じた直後と急ぎ�
     lastError: null,
     progress: null,
     running: false,
+    retry: null,
   });
   f.runner.lessons.start();
   const four = nextFour(1300000);

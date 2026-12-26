@@ -158,7 +158,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `conversation_events_storage_compacted` | ランナー | 起動時の記録の圧縮が済んだ印 (`features/storage.md`「起動時の記録の圧縮」) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
-| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages`、`improvement_round_events`、`improvement_events` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。回のできごとと改善案のできごとも書く (`features/improvements.md`「改善案の進捗の記録」)。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
+| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages`、`improvement_round_events`、`improvement_retry_items`、`improvement_events` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。回のできごとと改善案のできごととやり直しの対象も書く (`features/improvements.md`「改善案の進捗の記録」、`features/lessons.md`「回」)。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -236,6 +236,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字) | `state` (`rejected`) |
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントを保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字) | `comment` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
 | POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。改善を止めているときは `pickLimit` を指定したときだけ始め、無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round`」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。改善を止めているときは必須。省略時は上限なし) | なし (202) |
+| POST | `/improvements/round/retry` | やり直しの回を始める。拾う会話は拾わず、`improvement_retry_items` に残した候補と教訓だけを処理する。改善を止めていても始める。回が動いていれば 409、やり直す対象が無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round/retry`」) | なし | なし (202) |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |

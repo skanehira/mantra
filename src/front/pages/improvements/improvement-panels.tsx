@@ -86,6 +86,7 @@ export function HeaderBar({
   pickLimitRef,
   pickLimitFocused,
   onRound,
+  onRetry,
   onProgress,
   adoptedCount,
   applyDisabled,
@@ -113,6 +114,7 @@ export function HeaderBar({
   pickLimitRef: RefObject<HTMLInputElement | null>;
   pickLimitFocused: boolean;
   onRound: () => void;
+  onRetry: () => void;
   onProgress: () => void;
   adoptedCount: number;
   applyDisabled: boolean;
@@ -135,7 +137,7 @@ export function HeaderBar({
   const current = (id: string) => (selectedId === id ? "true" : undefined);
   return (
     <header className="shrink-0 border-b border-line bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h2 className="text-[15px] font-bold">反映していない差分</h2>
         <span className="text-[12px] text-muted">
           改善案 {summary.improvements} 件・{summary.files} ファイル
@@ -143,21 +145,23 @@ export function HeaderBar({
         {adoptedCount > 0 ? (
           <span className="text-[12px] font-bold text-done">採用済み {adoptedCount} 件</span>
         ) : null}
-        <button
-          type="button"
-          aria-current={current("header:progress")}
-          className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent ${here("header:progress")}`}
-          onClick={() => {
-            onSelect("header:progress");
-            onProgress();
-          }}
-        >
-          進捗の詳細
-        </button>
-        <span className="ml-auto text-[12px] text-muted">
+        <span className="ml-auto flex items-center gap-2 text-[12px] text-muted">
           最後にまとめた時刻:{" "}
           {state?.lastStartedAt ? formatTime(state.lastStartedAt) : "まだありません"}
+          <button
+            type="button"
+            aria-current={current("header:progress")}
+            className={`px-1 text-[12px] font-bold text-accent ${here("header:progress")}`}
+            onClick={() => {
+              onSelect("header:progress");
+              onProgress();
+            }}
+          >
+            進捗の詳細 ›
+          </button>
         </span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         {state?.running ? (
           <span role="status" className="text-[12px] font-bold text-doing">
             <Spinner />
@@ -190,7 +194,7 @@ export function HeaderBar({
               <button
                 type="button"
                 aria-current={current("header:round")}
-                className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent disabled:opacity-60 ${here("header:round")}`}
+                className={`px-1 text-[12px] font-bold text-accent disabled:opacity-60 ${here("header:round")}`}
                 onClick={() => {
                   onSelect("header:round");
                   onRound();
@@ -207,7 +211,7 @@ export function HeaderBar({
             ref={applyRef}
             disabled={applyDisabled}
             aria-current={current("header:apply")}
-            className={`rounded bg-accent px-3 py-1 text-[13px] text-surface disabled:opacity-40 ${here("header:apply")}`}
+            className={`ml-auto rounded bg-accent px-3 py-1 text-[13px] text-surface disabled:opacity-40 ${here("header:apply")}`}
             onClick={() => {
               onSelect("header:apply");
               onApply();
@@ -216,17 +220,38 @@ export function HeaderBar({
             未反映分をまとめて反映する
           </button>
         )}
-        <span className="text-[12px] text-muted">
-          {pickLimitFocused
-            ? "Enter でまとめる　Esc で戻る"
-            : "j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映"}
-        </span>
       </div>
-      {state?.lastError ? (
-        <p className="mt-1 text-[12px] text-wait [overflow-wrap:anywhere]">
-          最後の回の失敗: {state.lastError}
-        </p>
+      {!state?.running && (state?.lastError || state?.retry) ? (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-wait bg-ground px-3 py-2">
+          {state?.lastError ? (
+            <p className="min-w-0 flex-1 text-[12px] text-wait [overflow-wrap:anywhere]">
+              最後の回の失敗: {state.lastError}
+              <span className="ml-2 text-muted">次の回が始まると消えます</span>
+            </p>
+          ) : (
+            <p className="min-w-0 flex-1 text-[12px] text-ink">作れなかった改善案があります</p>
+          )}
+          {state?.retry && !roundSending ? (
+            <button
+              type="button"
+              aria-label="作れなかった改善案をやり直す"
+              aria-current={current("header:retry")}
+              className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent ${here("header:retry")}`}
+              onClick={() => {
+                onSelect("header:retry");
+                onRetry();
+              }}
+            >
+              やり直す
+            </button>
+          ) : null}
+        </div>
       ) : null}
+      <p className="mt-1 text-[12px] text-muted">
+        {pickLimitFocused
+          ? "Enter でまとめる　Esc で戻る"
+          : "j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映"}
+      </p>
       {confirmStatus === "confirming" ? (
         <ApplyConfirmDialog
           count={adoptedCount}

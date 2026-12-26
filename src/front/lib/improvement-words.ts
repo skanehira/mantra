@@ -172,6 +172,8 @@ export function roundKindText(kind: RoundKindName): string {
       return "急ぎの回";
     case "manual":
       return "手動の回";
+    case "retry":
+      return "やり直しの回";
   }
 }
 

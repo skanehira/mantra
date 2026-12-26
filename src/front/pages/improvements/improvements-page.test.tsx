@@ -11,7 +11,11 @@ import { BufferController } from "../../buffer/controller";
 import { layoutRects } from "../../buffer/window-layout";
 import { runShellRead } from "../../buffer/shell-read.test-support";
 import { Layout } from "../../buffer/Layout";
-import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
+import {
+  createImprovementsStore,
+  ImprovementApiError,
+  type ImprovementsApi,
+} from "../../lib/improvements-api";
 import { ImprovementsPage } from "./improvements-page";
 
 const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => ({
@@ -94,6 +98,7 @@ const round = (running = false): ImprovementView => ({
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 });
 
@@ -144,6 +149,7 @@ async function mount(
     })),
     detail: vi.fn(),
     round: vi.fn(async () => ({})),
+    retry: vi.fn(async () => ({})),
     ...options.api,
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({
@@ -1086,6 +1092,69 @@ it("改善を止めているときの見出しは、件数の欄と今すぐま�
   );
 });
 
+const retryRound = (state: Partial<ImprovementView["state"]> = {}): ImprovementView => ({
+  ...round(),
+  state: { ...round().state, retry: { candidates: 1, lessons: 2 }, ...state },
+});
+
+it("改善案の画面の見出しの「作れなかった改善案をやり直す」は、やり直しの対象があるあいだ出て、押すとやり直しの回を始める要求を送り、回が動いているあいだは出ない", async () => {
+  const { api } = await mount({ round: retryRound() });
+  const button = screen.getByRole("button", { name: "作れなかった改善案をやり直す" });
+  expect(button.textContent).toBe("やり直す");
+  expect(screen.getByText("作れなかった改善案があります")).toBeTruthy();
+  await act(async () => button.click());
+  expect(api.retry).toHaveBeenCalledTimes(1);
+  cleanup();
+  await mount({
+    round: retryRound({ lastError: "改善案を作れませんでした。" }),
+  });
+  expect(screen.getByText(/最後の回の失敗: 改善案を作れませんでした。/)).toBeTruthy();
+  expect(screen.getByText("次の回が始まると消えます")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "作れなかった改善案をやり直す" })).toBeTruthy();
+  cleanup();
+  await mount({ round: retryRound({ running: true }) });
+  expect(screen.getByText(/まとめています/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+  cleanup();
+  await mount({ round: round() });
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+});
+
+it("改善案の画面の見出しの「作れなかった改善案をやり直す」は、j / k で選んで Enter で押せる", async () => {
+  const { api, host, press } = await mount({ round: retryRound() });
+  await act(async () => host().focus());
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("j");
+  await press("j");
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:retry");
+  expect(document.querySelector('[aria-current="true"]')?.textContent).toBe("やり直す");
+  await press("Enter");
+  expect(api.retry).toHaveBeenCalledTimes(1);
+});
+
+it("やり直すの要求が 409 なら、エラーのメッセージを出して設定を読み直す", async () => {
+  const { api, controller } = await mount({
+    round: retryRound(),
+    api: {
+      retry: vi.fn(async () => {
+        throw new ImprovementApiError(409, "conflict", "作れなかった改善案はありません");
+      }),
+    },
+  });
+  const settingsCalls = vi.mocked(api.settings).mock.calls.length;
+  await act(async () => {
+    screen.getByRole("button", { name: "作れなかった改善案をやり直す" }).click();
+  });
+  expect(controller.snapshot().notice).toEqual({
+    message: "作れなかった改善案はありません",
+    kind: "error",
+  });
+  expect(vi.mocked(api.settings).mock.calls.length).toBe(settingsCalls + 1);
+});
+
 it("改善案の画面を開くと、変更の単位が 0 件なら見出しの件数の入力欄を選び、それも無ければ見出しの進捗の詳細を選ぶ", async () => {
   const first = await mount({ data: { improvements: [], lastApply: null } });
   await waitFor(() =>
@@ -1104,7 +1173,7 @@ it("改善案の画面を開くと、変更の単位が 0 件なら見出しの�
 it("改善案の画面の見出しの進捗の詳細を押すと進捗の画面を開き、キーでも開ける", async () => {
   const clicked = await mount();
   await act(async () => {
-    screen.getByRole("button", { name: "進捗の詳細" }).click();
+    screen.getByRole("button", { name: "進捗の詳細 ›" }).click();
   });
   expect(clicked.navigate).toHaveBeenLastCalledWith("/improvements/progress");
   cleanup();
