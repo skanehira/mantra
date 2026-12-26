@@ -23,7 +23,7 @@ function settingsRows() {
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -69,6 +69,7 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveBackup: async () => ({ retentionDays: 3 }),
         saveAutoUpdate: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
@@ -112,6 +113,7 @@ describe("設定画面", () => {
         autoUpdate: { intervalMinutes: 30 },
         backup: {
           schedule: "03:00",
+          retentionDays: 3,
           items: [],
           lastError: null,
           lastAt: Date.UTC(2026, 10, 26, 3),
@@ -120,6 +122,7 @@ describe("設定画面", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
       saveAutoUpdate: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
@@ -130,8 +133,9 @@ describe("設定画面", () => {
       />,
     );
     await waitFor(() =>
-      expect(settingsRows().slice(3, 5)).toEqual([
+      expect(settingsRows().slice(3, 6)).toEqual([
         "自動バックアップ  毎日 03:00",
+        "保存する日数  3 日✎",
         "前回の保存  まだありません",
       ]),
     );
@@ -144,6 +148,7 @@ describe("設定画面", () => {
     async (failure) => {
       const backup = {
         schedule: "03:00",
+        retentionDays: 3,
         lastAt: Date.UTC(2026, 10, 26, 3, 0),
         lastError: failure ? "空き容量がありません" : null,
         items: [
@@ -190,6 +195,7 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveBackup: async () => ({ retentionDays: 3 }),
         saveAutoUpdate: async () => {},
       });
       const navigate = vi.fn();
@@ -202,8 +208,9 @@ describe("設定画面", () => {
         />,
       );
       await waitFor(() =>
-        expect(settingsRows().slice(3, 5)).toEqual([
+        expect(settingsRows().slice(3, 6)).toEqual([
           "自動バックアップ  毎日 03:00",
+          "保存する日数  3 日✎",
           failure
             ? "前回の保存  失敗 11/26 03:00 空き容量がありません"
             : "前回の保存  11/26 03:00、1 日分",
@@ -255,6 +262,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   const stop = registerSettingsCommands(controller);
@@ -290,6 +298,7 @@ it("プレフィックスが / なら設定の検索案内を外し、Tab で検
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   await store.refresh();
@@ -333,6 +342,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   try {
@@ -375,6 +385,7 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   await store.refresh();
@@ -398,6 +409,7 @@ it("「AI の実行」の説明に、改善処理でリポジトリのファイ�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   await store.refresh();
@@ -445,6 +457,7 @@ describe("自動の更新の設定", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
       saveAutoUpdate,
     });
     await store.refresh();
@@ -502,6 +515,7 @@ describe("改善の設定", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement,
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
       saveAutoUpdate: async () => {},
     });
     await store.refresh();
@@ -570,4 +584,72 @@ describe("改善の設定", () => {
       }),
     );
   });
+});
+
+describe("バックアップの保存する日数", () => {
+  async function renderBackup(retentionDays = 3) {
+    let current: Settings = {
+      ...settingsSeed,
+      backup: { ...settingsSeed.backup, retentionDays },
+    };
+    const saveBackup = vi.fn(async (input: { retentionDays: number }) => {
+      current = { ...current, backup: { ...current.backup, retentionDays: input.retentionDays } };
+      return { retentionDays: input.retentionDays };
+    });
+    const store = createSettingsStore({
+      load: async () => current,
+      replace: async (entries) => ({ version: 1, entries }),
+      saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
+      saveBackup,
+      saveAutoUpdate: async () => {},
+    });
+    await store.refresh();
+    const controller = new BufferController({ keymap: store.keymap });
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          main={<SettingsPage store={store} formatTime={(at) => String(at)} />}
+        />,
+      );
+    });
+    return { saveBackup, controller };
+  }
+
+  async function editDays(text: string) {
+    act(() => screen.getByRole("button", { name: "保存する日数" }).focus());
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+    });
+    const input = screen.getByRole("textbox", { name: "保存する日数" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    return input;
+  }
+
+  it("1〜365 の整数を入れて保存すると、保存した日数を送り、読み直した値を出す", async () => {
+    const { saveBackup } = await renderBackup();
+    await editDays("7");
+    await waitFor(() => expect(saveBackup).toHaveBeenCalledExactlyOnceWith({ retentionDays: 7 }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "保存する日数" }).textContent).toContain("7"),
+    );
+  });
+
+  it.each(["0", "366", "1.5", "abc"])(
+    "1〜365 の整数でない値 %s を入れて保存しようとすると、エラーを出して保存しない",
+    async (text) => {
+      const { saveBackup, controller } = await renderBackup();
+      const input = await editDays(text);
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(controller.snapshot().notice).toEqual({
+        message: "保存する日数に書ける値: 1〜365 の整数",
+        kind: "error",
+      });
+      expect(saveBackup).not.toHaveBeenCalled();
+    },
+  );
 });

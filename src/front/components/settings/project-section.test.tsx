@@ -61,7 +61,7 @@ const served = (project: ProjectSettings): ProjectSettings => {
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -304,6 +304,7 @@ async function setup(
           );
         defaultAgent = data as Settings["defaultAgent"];
       },
+      saveBackup: async (input) => ({ retentionDays: input.retentionDays }),
       saveAutoUpdate: async () => {},
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),

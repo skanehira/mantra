@@ -8,6 +8,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import { createApp } from "../../../app";
 import { RunnerLink } from "../../../runner-link";
@@ -177,12 +178,12 @@ it("名前を付けて新しい worktree で会話を始めると、空の会話
   await f.send(c.id, "first");
   await f.waitFor(c.id, "idle");
   expect(f.sdk.opened).toMatchObject([{ cwd: path, resume: false }]);
-  expect(f.runner.runtime.store.events(c.id)).toContainEqual(
-    expect.objectContaining({
-      type: "tool_result",
-      payload: expect.objectContaining({ content: expect.stringContaining(path) }),
-    }),
-  );
+  const toolResult = f.runner.runtime.store
+    .events(c.id)
+    .find((event) => event.type === "tool_result");
+  expect(toolResult?.type).toBe("tool_result");
+  if (toolResult?.type === "tool_result")
+    expect(toolResultContent(f.runnerDb.sqlite, c.id, toolResult.seq)).toContain(path);
 });
 
 it("既定ブランチを取得できなかったときは、会話を始めた応答の notice が注意の文になる", async () => {

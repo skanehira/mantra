@@ -25,6 +25,7 @@ import {
   type SessionMockReply,
 } from "../../../test/session-mock";
 import { createHarnessSource } from "../settings/adapter/harness-source";
+import { compressEventContent } from "../../../shared/conversation/event-storage";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -342,6 +343,83 @@ it("（US-089）会話を閉じるとき、サブエージェントの報告と�
       "7 subagent_report レビュー役: 指摘が 2 件ある",
       "8 assistant_text 確認",
     ].join("\n"),
+  ]);
+});
+
+it("（US-089）本文を content_z に圧縮した失敗したツールの実行結果も教訓を拾う AI に渡る", async () => {
+  const complete = vi.spyOn(f.agent, "complete");
+  const content = "テストが落ちた";
+  f.db
+    .insert(conversations)
+    .values({
+      id: "h",
+      kind: "chat",
+      projectId: "p",
+      cwd: f.home,
+      title: "h",
+      lastSeq: 4,
+    })
+    .run();
+  f.db
+    .insert(conversationEvents)
+    .values([
+      {
+        conversationId: "h",
+        seq: 1,
+        type: "user_message",
+        payload: { text: "レビューして", images: [], origin: "developer" },
+        createdAt: 11,
+      },
+      {
+        conversationId: "h",
+        seq: 2,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "t1",
+          name: "Bash",
+          input: {},
+          parent_tool_use_id: null,
+        },
+        createdAt: 12,
+      },
+      {
+        conversationId: "h",
+        seq: 3,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "t1",
+          is_error: true,
+          lines: 1,
+          truncated: false,
+          bytes: Buffer.byteLength(content),
+        },
+        contentZ: compressEventContent(content),
+        createdAt: 13,
+      },
+      {
+        conversationId: "h",
+        seq: 4,
+        type: "turn_end",
+        payload: {
+          subtype: "success",
+          usage: {
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          cost_usd: 0,
+          duration_ms: 0,
+          permission_denials: 0,
+          agent,
+        },
+        createdAt: 14,
+      },
+    ])
+    .run();
+  await close("h");
+  expect(complete.mock.calls.map(([p]) => p.prompt.split("会話の本文\n").at(-1))).toEqual([
+    ["1 user_message レビューして", "3 tool_error Bash: テストが落ちた"].join("\n"),
   ]);
 });
 

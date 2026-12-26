@@ -45,6 +45,7 @@ import { WindowError } from "../shell/ShellBoundary";
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
 const improvementPrefix = "settings.improvement.";
+const backupRetentionField = "settings.backup.retentionDays";
 const autoUpdateField = "settings.autoUpdate.intervalMinutes";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
@@ -220,6 +221,7 @@ export function SettingsPage({
           model: value === "" ? null : String(value),
         });
       }
+      if (name === backupRetentionField) return store.saveBackup(Number(value));
       if (name.startsWith(improvementPrefix) && settings) {
         const saved = settings.improvement;
         const key = name.slice(improvementPrefix.length);
@@ -530,6 +532,20 @@ export function SettingsPage({
       description: "会話を過去の状態に戻せます。",
       rows: [
         { label: "自動バックアップ", content: "毎日 " + backup.schedule },
+        {
+          label: "保存する日数",
+          field: {
+            name: backupRetentionField,
+            label: "保存する日数",
+            type: "number",
+            value: backup.retentionDays,
+            min: 1,
+            max: 365,
+            unit: "日",
+            editable: true,
+            resumeSave: () => projectSection?.saves?.resume(backupRetentionField),
+          },
+        },
         { label: "前回の保存", content: detail },
         actionRow(restoreAction, "バックアップから復元する"),
       ],

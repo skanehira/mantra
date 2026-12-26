@@ -5,6 +5,7 @@ import type Database from "better-sqlite3";
 import { directoriesIn } from "../../test/directories";
 import { applyMigrations, migrations } from "./migrate";
 import { openDatabase, type OpenedDatabase } from "./open";
+import { decompressEventContent } from "../conversation/event-storage";
 
 export type { OpenedDatabase };
 
@@ -48,6 +49,26 @@ export function openMigratedDatabase(homeDir: string): OpenedDatabase {
     throw new Error(`マイグレーションを当てられませんでした: ${result.error.message}`);
   }
   return opened;
+}
+
+export function toolResultContent(
+  sqlite: Database.Database,
+  conversationId: string,
+  seq: number,
+): string | null {
+  const row = sqlite
+    .prepare(
+      "SELECT payload, content_z AS contentZ FROM conversation_events WHERE conversation_id = ? AND seq = ? AND type = 'tool_result'",
+    )
+    .get(conversationId, seq) as { payload: string; contentZ: Buffer | null } | undefined;
+  if (!row) return null;
+  if (row.contentZ && row.contentZ.length > 0) return decompressEventContent(row.contentZ);
+  try {
+    const payload = JSON.parse(row.payload) as { content?: unknown };
+    return typeof payload.content === "string" ? payload.content : null;
+  } catch {
+    return null;
+  }
 }
 
 export function tableNames(sqlite: Database.Database): string[] {

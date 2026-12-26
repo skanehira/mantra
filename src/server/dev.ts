@@ -38,6 +38,7 @@ function createDevApp({
   getLifecycleDependencies,
   getImeDependencies,
   getShellCompletionWorker,
+  writeRuntimeLog,
 }: Runtime) {
   const workspace = createWorkspaceDependencies(() => getDatabase().db);
 
@@ -53,6 +54,7 @@ function createDevApp({
         runner: getRunnerLink,
         inboxChanged: (projectIds) => getWsHub().inbox([], projectIds ?? [], false),
       },
+      (entry) => writeRuntimeLog(entry),
     ),
     workspace,
     inbox: {

@@ -71,6 +71,7 @@ import {
   type ConversationEvent,
   type StoredEvent,
 } from "../../../../shared/events";
+import { prepareEventForStorage } from "../../../../shared/conversation/event-storage";
 import { nextRunState } from "../domain/run-state";
 import { timelineAnchorSchema } from "../../../../shared/progress/draft";
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
@@ -1328,11 +1329,20 @@ export class SqliteConversationStore implements ConversationStore {
     const seq = c.lastSeq + 1;
     const restored =
       event.type === "retracted" ? this.retractedBefore(id, event.payload.seq) : null;
+    const prepared = prepareEventForStorage(event);
     this.sqlite
       .prepare(
-        "INSERT INTO conversation_events (conversation_id, seq, type, payload, sdk_uuid, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO conversation_events (conversation_id, seq, type, payload, sdk_uuid, created_at, content_z) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, seq, event.type, JSON.stringify(event.payload), event.sdkUuid ?? null, now);
+      .run(
+        id,
+        seq,
+        event.type,
+        JSON.stringify(prepared.payload),
+        event.sdkUuid ?? null,
+        now,
+        prepared.contentZ,
+      );
     const stopReason = restored
       ? restored.stop_reason
       : event.type === "stopped"
@@ -1377,7 +1387,13 @@ export class SqliteConversationStore implements ConversationStore {
             "INSERT INTO questions (id, conversation_id, seq, kind, text, answered) VALUES (?, ?, ?, 'choice', ?, 0)",
           )
           .run(`${id}:${seq}:${index}`, id, seq, q.question);
-    const stored = { ...event, conversationId: id, seq, createdAt: now };
+    const stored = {
+      ...event,
+      payload: prepared.payload,
+      conversationId: id,
+      seq,
+      createdAt: now,
+    } as StoredEvent;
     this.recordTimeline(id, stored);
     this.updateConversationWork(id, stored);
     return stored;

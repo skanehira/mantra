@@ -35,6 +35,9 @@ export type SettingsDependencies = {
   storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
+  putBackupRetention(days: number): void;
+  cleanupBackups(days: number): Promise<void>;
+  logBackupCleanupFailure(error: unknown): void;
   putAutoUpdateInterval(minutes: number): void;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(

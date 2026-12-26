@@ -27,7 +27,7 @@ async function setup(
     load: async () => ({
       keymap,
       keymapRevision: JSON.stringify(keymap),
-      backup: { schedule: "03:00", items: [], lastAt: null, lastError: null },
+      backup: { schedule: "03:00", retentionDays: 3, items: [], lastAt: null, lastError: null },
       runningAiCount: 0,
       lastRestore: null,
       push: { vapidPublicKey: null },
@@ -52,6 +52,7 @@ async function setup(
     replace,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
     saveAutoUpdate: async () => {},
   });
   const url = "/settings?section=keymap";

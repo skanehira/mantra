@@ -27,6 +27,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import { worktreeListSchema } from "../../../../shared/api/worktree";
@@ -689,13 +690,19 @@ describe("worktree API", () => {
         await runner.until(() =>
           runner.runtime.store.events("new-c-1").some((event) => event.type === "tool_result"),
         );
+        const initialTool = runner.runtime.store
+          .events("new-c-1")
+          .find((event) => event.type === "tool_result");
         expect(
-          runner.runtime.store.events("new-c-1").find((event) => event.type === "tool_result")
-            ?.payload,
+          initialTool?.type === "tool_result" && {
+            ...initialTool.payload,
+            content: toolResultContent(runner.runnerDb.sqlite, "new-c-1", initialTool.seq),
+          },
         ).toEqual({
           tool_use_id: expect.any(String),
           content: `${path}\n`,
           is_error: false,
+          lines: 1,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
         });
@@ -915,10 +922,16 @@ describe("worktree API", () => {
         const initialTool = runner.runtime.store
           .events("new-c-1")
           .find((event) => event.type === "tool_result");
-        expect(initialTool?.payload).toEqual({
+        expect(
+          initialTool?.type === "tool_result" && {
+            ...initialTool.payload,
+            content: toolResultContent(runner.runnerDb.sqlite, "new-c-1", initialTool.seq),
+          },
+        ).toEqual({
           tool_use_id: expect.any(String),
           content: `${path}\n`,
           is_error: false,
+          lines: 1,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
         });
@@ -965,11 +978,17 @@ describe("worktree API", () => {
         const results = runner.runtime.store
           .events("new-c-1")
           .filter((event) => event.type === "tool_result");
-        expect(results.map((event) => event.payload)).toEqual([
+        expect(
+          results.map((event) => ({
+            ...event.payload,
+            content: toolResultContent(runner.runnerDb.sqlite, "new-c-1", event.seq),
+          })),
+        ).toEqual([
           {
             tool_use_id: expect.any(String),
             content: `${path}\n`,
             is_error: false,
+            lines: 1,
             bytes: Buffer.byteLength(`${path}\n`),
             truncated: false,
           },
@@ -977,6 +996,7 @@ describe("worktree API", () => {
             tool_use_id: expect.any(String),
             content: `${target}\n`,
             is_error: false,
+            lines: 1,
             bytes: Buffer.byteLength(`${target}\n`),
             truncated: false,
           },
@@ -1172,11 +1192,17 @@ describe("worktree API", () => {
       const results = runner.runtime.store
         .events("new-c-1")
         .filter((event) => event.type === "tool_result");
-      expect(results.map((event) => event.payload)).toEqual([
+      expect(
+        results.map((event) => ({
+          ...event.payload,
+          content: toolResultContent(runner.runnerDb.sqlite, "new-c-1", event.seq),
+        })),
+      ).toEqual([
         {
           tool_use_id: expect.any(String),
           content: `${path}\n`,
           is_error: false,
+          lines: 1,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
         },
@@ -1184,6 +1210,7 @@ describe("worktree API", () => {
           tool_use_id: expect.any(String),
           content: `${target}\n`,
           is_error: false,
+          lines: 1,
           bytes: Buffer.byteLength(`${target}\n`),
           truncated: false,
         },

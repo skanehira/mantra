@@ -18,6 +18,7 @@ import {
 import { selectedModelFor, resolveDefaultAgent } from "../../../../shared/agent";
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
+import { decompressEventContent } from "../../../../shared/conversation/event-storage";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { HarnessSource } from "../../settings/adapter/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
@@ -165,6 +166,7 @@ export function createLessonRepository(
               sql`CASE WHEN ${e.type} IN ('user_message','assistant_text','question','answer','stopped','turn_end','subagent_started','subagent_ended','tool_use','tool_result') THEN ${e.payload} ELSE 'null' END`.mapWith(
                 e.payload,
               ),
+            contentZ: e.contentZ,
           })
           .from(e)
           .where(and(retained, sql`${e.seq} > ${row.throughSeq}`))
@@ -177,7 +179,20 @@ export function createLessonRepository(
           projectId,
           context: { kind, projectName },
           conversationStartedAt: first.at,
-          events,
+          events: events.map(({ contentZ, ...event }) =>
+            event.type === "tool_result" &&
+            contentZ &&
+            contentZ.length > 0 &&
+            (event.payload as { is_error?: unknown } | null)?.is_error === true
+              ? {
+                  ...event,
+                  payload: {
+                    ...(event.payload as Record<string, unknown>),
+                    content: decompressEventContent(contentZ),
+                  },
+                }
+              : event,
+          ),
         };
       });
     },

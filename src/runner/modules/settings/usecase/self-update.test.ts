@@ -772,7 +772,8 @@ it("バックアップの実行中は準備せず、終わると準備する", a
             releaseWrite = resolve;
           });
         },
-        keepLatest() {},
+        prune: async () => {},
+        retentionDays: () => 3,
         record() {},
       },
       f.clock.clock,

@@ -358,11 +358,12 @@ export type StoredEvent = ConversationEvent & {
   createdAt: number;
 };
 
+export function toolResultLines(content: string): string[] {
+  return content.replaceAll("\r\n", "\n").split("\n");
+}
+
 export function toolResultLineCount(content: string): number {
-  return content
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .filter((line) => line.trim() !== "").length;
+  return toolResultLines(content).filter((line) => line.trim() !== "").length;
 }
 
 export function publicToolResultPayload(payload: Record<string, unknown>): Record<string, unknown> {

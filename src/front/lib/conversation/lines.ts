@@ -1,5 +1,5 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
-import { changesAgentSettings, type Answers } from "../../../shared/events";
+import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
@@ -261,9 +261,8 @@ function resultLines(
     omitted_images: omitted = 0,
   } = event.payload;
   if (use && questionLines(use, event.payload)) return [];
-  const normalized = content === undefined ? null : content.replaceAll("\r\n", "\n");
-  const saved =
-    normalized === null ? [] : normalized.split("\n").map((text, seqLine) => ({ text, seqLine }));
+  const normalized = content === undefined ? null : toolResultLines(content);
+  const saved = normalized === null ? [] : normalized.map((text, seqLine) => ({ text, seqLine }));
   const filled = saved.filter(({ text }) => text.trim() !== "");
   const bodyLines = normalized === null ? (storedLines ?? 0) : filled.length;
   const report = use !== undefined && isLaunchTool(use.payload.name);

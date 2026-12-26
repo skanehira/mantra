@@ -396,6 +396,7 @@ export const conversationEvents = sqliteTable(
     payload: text("payload", { mode: "json" }).notNull(),
     sdkUuid: text("sdk_uuid"),
     createdAt: integer("created_at").notNull(),
+    contentZ: blob("content_z").$type<Buffer>(),
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.seq] }),

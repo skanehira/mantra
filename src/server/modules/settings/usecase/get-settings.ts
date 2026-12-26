@@ -7,6 +7,10 @@ import {
   restoreStatusSchema,
   type Settings,
 } from "../../../../shared/settings/settings-schema";
+import {
+  backupRetentionDaysKey,
+  parseBackupRetentionDays,
+} from "../../../../shared/settings/backup-retention";
 import { readImprovement } from "./improvement-settings";
 import {
   autoUpdateIntervalSettingKey,
@@ -36,6 +40,7 @@ export async function getSettings(
         lastError: null,
       }),
       schedule: "03:00",
+      retentionDays: parseBackupRetentionDays(values.get(backupRetentionDaysKey)),
       items,
     },
     lastRestore: restoreStatusSchema.safeParse(values.get("last_restore")).data ?? null,

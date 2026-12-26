@@ -17,6 +17,9 @@ import {
   copyTimelineEntries,
   backfillConversationWork,
 } from "./modules/conversation/adapter/sqlite-conversation-store";
+import { compactConversationEvents } from "./modules/conversation/adapter/compact-conversation-events";
+import { cleanupConsumedConversations } from "./modules/conversation/adapter/cleanup-conversations";
+import { startCleanupSchedule } from "./modules/conversation/usecase/cleanup-schedule";
 
 const startedAt = systemClock.now();
 const environment = readEnvironment("runner", process.env, homedir(), (path) => {
@@ -66,10 +69,22 @@ try {
   openedDatabase.close();
   process.exit(1);
 }
+try {
+  compactConversationEvents(openedDatabase.sqlite);
+} catch (error) {
+  log({
+    level: "error",
+    component: "runner",
+    message: "会話の記録を縮められませんでした。",
+    error,
+  });
+  openedDatabase.close();
+  process.exit(1);
+}
 const repository =
   environment.value.appRepository ?? fileURLToPath(new URL("../..", import.meta.url));
 const backup = startBackup(
-  createBackupFiles(environment.value.directories.data, openedDatabase.sqlite),
+  createBackupFiles(environment.value.directories, openedDatabase.sqlite),
   systemClock,
   {
     startedAt,
@@ -78,6 +93,13 @@ const backup = startBackup(
         level: "warn",
         component: "runner.backup",
         message: "バックアップを保存できませんでした。",
+        error,
+      }),
+    cleanupFailure: (error) =>
+      log({
+        level: "warn",
+        component: "runner.backup",
+        message: "古いバックアップを片付けられませんでした。",
         error,
       }),
   },
@@ -121,6 +143,25 @@ runnerApp.taskCategories.start();
 runnerApp.statsAggregate.start();
 void runnerApp.improvements.recover();
 runnerApp.selfUpdate?.start();
+const cleanup = startCleanupSchedule(
+  () => {
+    cleanupConsumedConversations({
+      sqlite: openedDatabase.sqlite,
+      notice: (notice) => runnerApp.changes.publish(notice),
+      log: (message, error) => log({ level: "warn", component: "runner.cleanup", message, error }),
+    });
+  },
+  systemClock,
+  {
+    failure: (error) =>
+      log({
+        level: "warn",
+        component: "runner.cleanup",
+        message: "会話を削除できませんでした。",
+        error,
+      }),
+  },
+);
 const keepAlive = setInterval(() => {}, 60_000);
 let stopping = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
@@ -129,7 +170,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
   clearInterval(keepAlive);
   const deadline = setTimeout(() => process.exit(1), 19_000);
   try {
-    await Promise.all([runnerApp.shutdown(), backup.stop()]);
+    await Promise.all([runnerApp.shutdown(), backup.stop(), cleanup.stop()]);
     openedDatabase.close();
     log({ level: "info", component: "runner", message: `received ${signal}` });
     clearTimeout(deadline);

@@ -797,3 +797,57 @@ describe("PR の工程の会話の通知", () => {
     expect(f.db.select().from(notifications).all()).toHaveLength(1);
   });
 });
+
+describe("消した会話の通知の取り下げ", () => {
+  const f = inboxFixture();
+
+  it("知らせの通知IDをそのまま取り下げ、取り下げを配信してから一覧の変更を送る", async () => {
+    const sent: unknown[] = [];
+    const hub = new WsHub(f.sqlite, {
+      inbox: { repository: createInboxRepository(() => f.db), resetTime: () => "12:34" },
+      now: () => 1000,
+      id: () => "unused",
+      notificationPush: async (message) => {
+        sent.push(message);
+      },
+    });
+    const messages: ServerMessage[] = [];
+    const client = {
+      bufferedAmount: 0,
+      send: (raw: string) => messages.push(serverMessageSchema.parse(JSON.parse(raw))),
+      close: () => {},
+    };
+    hub.add(client);
+    hub.receive(client, { op: "subscribe", topic: "inbox", ack: true });
+    messages.length = 0;
+
+    hub.notice({
+      kind: "conversations_deleted",
+      conversations: [{ conversation_id: "c", project_id: "p" }],
+      notifications: [{ conversation_id: "c", ids: ["n1", "n2"] }],
+    });
+
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent).toEqual([{ type: "dismiss", tag: "conversation:c", ids: ["n1", "n2"] }]);
+    await expect
+      .poll(() => messages.filter((message) => message.type === "changed").length)
+      .toBe(1);
+    const dismissedIndex = messages.findIndex(
+      (message) => message.type === "notification_dismissed",
+    );
+    const changedIndex = messages.findIndex((message) => message.type === "changed");
+    expect(dismissedIndex).toBeGreaterThanOrEqual(0);
+    expect(dismissedIndex).toBeLessThan(changedIndex);
+    expect(messages[dismissedIndex]).toEqual({
+      topic: "app",
+      seq: expect.any(Number),
+      type: "notification_dismissed",
+      payload: { ids: ["n1", "n2"] },
+    });
+    expect(messages[changedIndex]).toMatchObject({
+      topic: "inbox",
+      type: "changed",
+      payload: { conversation_ids: ["c"], project_ids: ["p"] },
+    });
+  });
+});

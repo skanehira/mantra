@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { toolResultLineCount } from "../../../shared/events";
 import { eventLines, type ResultSource } from "./lines";
 import type { Event } from "./types";
 
@@ -337,6 +338,19 @@ describe("会話の行", () => {
       { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0 },
       { kind: "tool", text: "     二", seq: 4, seqLine: 1 },
       { kind: "tool", text: "     三", seq: 4, seqLine: 2 },
+    ]);
+  });
+  it("単独の CR は改行にせず、保存した行数と開いた本文の行数が一致する", () => {
+    const content = "a\rb\r\nc";
+    const stored = toolResultLineCount(content);
+    expect(stored).toBe(2);
+    expect(
+      eventLines(result(4, { content: undefined, lines: stored }), "c1", "/project", false),
+    ).toEqual([{ kind: "tool", text: "  ▸ 結果を表示 (2 行)", seq: 4, id: "result:4" }]);
+    expect(eventLines(result(4, { content, lines: stored }), "c1", "/project", true)).toEqual([
+      { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4" },
+      { kind: "tool", text: "  ⎿  a\rb", seq: 4, seqLine: 0 },
+      { kind: "tool", text: "     c", seq: 4, seqLine: 1 },
     ]);
   });
   it("切り詰められた結果を開くと、本文の後に保存されていない旨を出す", () => {

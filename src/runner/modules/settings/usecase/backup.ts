@@ -1,11 +1,12 @@
-import { backupDay, backupFileName } from "../../../../shared/settings/backup-paths";
+import { backupDay } from "../../../../shared/settings/backup-paths";
 import type { Clock } from "../../conversation/domain/clock";
 
 type BackupFiles = {
   prepare(): void;
   newest(): { id: string; name: string; writtenAt: number } | undefined;
   write(day: string): Promise<void>;
-  keepLatest(count: number): void;
+  prune(retentionDays: number): Promise<void>;
+  retentionDays(): number;
   record(at: number, error: string | null): void;
 };
 
@@ -25,9 +26,11 @@ export function startBackup(
   {
     startedAt = clock.now(),
     failure = () => {},
+    cleanupFailure = failure,
   }: {
     startedAt?: number;
     failure?: (error: unknown) => void;
+    cleanupFailure?: (error: unknown) => void;
   } = {},
 ) {
   let cancel = () => {};
@@ -40,7 +43,6 @@ export function startBackup(
     active = true;
     try {
       await files.write(backupDay(new Date(at)));
-      files.keepLatest(7);
     } catch (error) {
       message = error instanceof Error ? error.message : "バックアップを保存できませんでした。";
       failure(error);
@@ -70,14 +72,17 @@ export function startBackup(
       const at = clock.now();
       if (at < firstDueAt) firstTimer = firstDueAt;
       const today = backupDay(new Date(at));
-      const todayName = backupFileName(today);
-      if (
+      const takeNow =
         !latest ||
         at - latest.writtenAt > dayMs ||
-        (firstDueAt <= at &&
-          (todayName === undefined || latest.name !== todayName || latest.writtenAt < firstDueAt))
-      )
-        await take(at);
+        (firstDueAt <= at && (latest.id !== today || latest.writtenAt < firstDueAt));
+      if (takeNow) await take(at);
+      else
+        try {
+          await files.prune(files.retentionDays());
+        } catch (error) {
+          cleanupFailure(error);
+        }
     })
     .catch(failure)
     .finally(() => schedule(firstTimer));

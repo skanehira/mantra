@@ -370,9 +370,6 @@ input, textarea, select { color:var(--ink); }
 .pref .pr-step[aria-checked=true] { border-color:#c8cef9; color:#353eac; background:#f1f3ff; }
 .pr-step b { display:grid; place-items:center; width:15px; height:15px; background:white; border:1px solid #b0b7c7; border-radius:4px; }
 .pr-step[aria-checked=true] b { border:0; background:var(--accent); color:white; }
-.pr-num { display:inline-flex; align-items:stretch; border-radius:6px; border:1px solid #cdd2de; }
-.pr-num button { width:33px; display:grid; place-items:center; color:var(--muted); }
-.pr-num input, .pr-num .pr-field { width:58px; min-height:32px; font:500 14px "JetBrains Mono",monospace; text-align:center; border:0; padding:0; border-inline:1px solid var(--line); border-radius:0; color:var(--ink); }
 .pref .pr-switch { padding:0; border:0; }
 .pr-switch i { width:32px; border-radius:12px; padding:3px; display:flex; background:var(--muted); }
 .pr-switch i:before { content:""; width:14px; height:14px; border-radius:50%; background:white; }
@@ -403,8 +400,6 @@ input, textarea, select { color:var(--ink); }
   .pr-row>span:first-child { display:block; margin-bottom:5px; }
   .pr-hint { display:none; }
 }
-.pr-num .pr-field { justify-content:center; }
-.pr-num button:hover { color:var(--accent); }
 
 
 .pr-row:has(.pr-btn.pr-danger) { margin-top:4px; }
@@ -2146,7 +2141,7 @@ const FIELDS = {
   親: { type: "text", allowEmpty: true }, 依存: { type: "text", allowEmpty: true },
   優先度: { type: "choice", options: opts("高", "中", "低", "なし") },
 };
-const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、7 日分)", 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
+const CONF0 = { エージェント: "claude", "API プロバイダー": "", モデル: "opus", 許可の扱い: "bypassPermissions", 名前: "shop-api", パス: "/Users/me/src/shop-api", 既定ブランチ: "main", バックアップ: "毎日 03:00  (最終: 今日 03:00、3 日分)", 保存する日数: 3, 間隔: 30, 改善: "動かす", 個人の指示のリポジトリ: "skanehira/dotfiles", 個人の指示の対象のパス: "agents/" };
 const FORM0 = { 題名: "在庫の引き当てを追加する", 本文: "## 背景\n予約の作成時に在庫を引き当てる。\n\n- 期限は `30 分`", 親: "#40", 依存: "", 優先度: "高" };
 const shownOf = (name, value) => {
   const f = FIELDS[name];
@@ -4569,6 +4564,19 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
     }}/>;
     return editing===k ? field : <button className="pr-field" data-focus={k} aria-label={k} onClick={()=>{edit(k);setMode("INSERT")}}>{conf[k]||(FIELDS[k]?.allowEmpty?shownOf(k,conf[k]):"未設定")}{k!=="実装の同時実行"&&<PrefIcon name="pencil" size={14}/>}</button>;
   };
+  const numberField = (k, min, max, unit) => {
+    const value=v.edit?.field===k?v.edit.text:conf[k];
+    const field=<input data-focus={k} autoFocus className="pr-field" aria-label={k} defaultValue={value} onFocus={e=>{e.target.select();e.target.scrollIntoView({block:"nearest"})}} onBlur={()=>{edit(null);setMode("NORMAL")}} onKeyDown={e=>{
+      if(e.nativeEvent.isComposing) return;
+      if(e.key==="Enter"){
+        const val=e.target.value.normalize("NFKC").trim();
+        if(/^\d+$/.test(val)&&+val>=min&&+val<=max)update(k,+val);
+      }
+      if(["Enter","Escape"].includes(e.key)){ e.preventDefault(); edit(null); setMode("NORMAL"); move(k); }
+    }}/>;
+    return editing===k ? field : <button className="pr-field" data-focus={k} aria-label={k} onClick={()=>{edit(k);setMode("INSERT")}}><span>{conf[k]} {unit}</span><PrefIcon name="pencil" size={14}/></button>;
+  };
+  const retentionDays = () => numberField("保存する日数", 1, 365, "日");
   const row=(title,control,extra="")=>({title,control,extra});
   const part=(title,detail,rows)=>({title,detail,rows});
   const action=(title,id,danger=false)=><button className={"pr-btn"+(danger?" pr-danger":"")} data-focus={title} onClick={()=>act(id)}>{title}</button>;
@@ -4588,8 +4596,11 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
       row("個人の指示の対象のパス",text("個人の指示の対象のパス"),conf.個人の指示の対象のパス)
     ]),
     part("バックアップ","会話を過去の状態に戻せます。",[
-      row("自動バックアップ",<span>毎日 03:00</span>),row("前回の保存",<span>今日 03:00　<span className="pr-secondary">7 日分</span></span>),
+      row("自動バックアップ",<span>毎日 03:00</span>),row("保存する日数",retentionDays()),row("前回の保存",<span>今日 03:00　<span className="pr-secondary">3 日分</span></span>),
       row("",action("バックアップから復元する","restore"),"復元")
+    ]),
+    part("自動の更新","AI とアプリの作業がすべて止まっているときに、最新の main を取り込んで起動し直します。",[
+      row("間隔",numberField("間隔", 1, 1440, "分"),conf.間隔)
     ]),
     part("キーの割り当て","実際にキーを押して操作を登録します。",[
       row("プレフィックス",<div className="pr-inline"><kbd>{prefixLabel(conf)}</kbd><span className="pr-secondary">変更した項目　{kmCount(conf)} 件</span></div>),
@@ -7232,7 +7243,7 @@ const POLICY = [
   ["状態の色", "強調と選択は accent (青紫)、完了は done (緑)、作業中は doing (黄)、判断待ちと失敗は wait (赤)。差分は add と del。それ以外は ink と muted だけ"],
   ["寸法の段", "詰めた配置にする。文字は 12 / 13 / 14 / 15px、余白は 4 / 8 / 12 / 16px だけを使う。会話の本文は 15px・行の高さ 24px で、幅は主のウィンドウいっぱいまで使う (右のウィンドウを開くと、その分だけ狭くなる)。一覧と表の形の画面は 14px・26px、右のウィンドウは 13px・22px、ツリーは 13px・26px"],
   ["影", "2 段だけ。入力欄・通知の領域・左のツリーの全文のカードは float、スマホの外枠は overlay"],
-  ["操作の一覧", "操作と選択肢は、番号付きのボタンとして横に並べる。主の操作は強調色で塗り、カーソルのあるボタンには選択の地と輪郭を付けて、並びの下に実行すると起きることを出す。h / l でボタンを選び、Enter か番号を押してから Enter で実行する"],
+  ["操作の一覧", "操作は番号付きのボタンとして横に並べ、主の操作は強調色で塗り、カーソルのあるボタンには選択の地と輪郭を付けて、並びの下に実行すると起きることを出す。h / l でボタンを選び、Enter か番号を押してから Enter で実行する。会話の選択式の質問の選択肢は plain のメニューの行として 1 行 1 つ縦に並べ、枠と角を付けず、カーソルの行を選択の地と左の「›」で示し、並びの下の説明の行は出さない"],
   ["形", "外枠は角丸 12px、入力欄と左のツリーの全文のカードは 8px、行とボタンは 6px。影は浮いている部品 (入力欄・通知の領域・左のツリーの全文のカード) にだけ付ける"],
   ["バッファと部品", "会話・スレッド・ファイルと会話の入力欄は Vim のバッファ。左のツリーと設定はボタンや欄に直接移動する。"],
   ["一覧の行", "題名・状況・プロジェクト・経過の 4 桁を 1 行 (26px) に収め、ウィンドウの見出しに列の見出しを置く。未読は左端の点と題名の太字で示す"],

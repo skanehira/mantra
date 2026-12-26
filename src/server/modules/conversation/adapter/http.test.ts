@@ -5728,6 +5728,46 @@ it("ツールの結果の記録は本文を返さず、結果の本文の API �
   });
 });
 
+it("旧い形で保存されたツールの結果は、一覧で本文から行数を数え、本文の API で payload の本文を返す", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const content = "旧い一行目\n\n旧い三行目\n";
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'tool_result', ?, 100)",
+    )
+    .run(
+      id,
+      JSON.stringify({
+        tool_use_id: "t1",
+        is_error: false,
+        content,
+        truncated: false,
+        bytes: Buffer.byteLength(content),
+      }),
+    );
+  f.database.sqlite.prepare("UPDATE conversations SET last_seq = 1 WHERE id = ?").run(id);
+  const page = await f.request<ConversationEventsPage>(`/conversations/${id}/events`);
+  expect(page.body.events).toEqual([
+    {
+      seq: 1,
+      type: "tool_result",
+      payload: {
+        tool_use_id: "t1",
+        is_error: false,
+        lines: 2,
+        truncated: false,
+        bytes: Buffer.byteLength(content),
+      },
+      createdAt: 100,
+    },
+  ]);
+  expect(await f.request(`/conversations/${id}/events/1/content`)).toEqual({
+    status: 200,
+    body: { content },
+  });
+});
+
 it("マージ承認の会話のステータスを手動で変えると、未マージの承認の記録を消し、マージ済みの記録は残す", async () => {
   const f = await fixture();
   const id = await f.start();

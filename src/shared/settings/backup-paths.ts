@@ -1,4 +1,4 @@
-const dailyFile = /^mantra-(\d{4}-\d{2}-\d{2})\.db(?:\.zst)?$/;
+const dailyFile = /^mantra-(\d{4}-\d{2}-\d{2})\.db(?:\.idx|\.zst)?$/;
 const beforeRestoreFile = /^(before-restore-\d{8}-\d{6})\.db(?:\.zst)?$/;
 
 export function backupFileId(name: string) {
@@ -9,17 +9,14 @@ export function backupFileId(name: string) {
 }
 
 export function backupFileName(id: string): string | undefined {
-  const name = id.startsWith("before-restore-") ? `${id}.db.zst` : `mantra-${id}.db.zst`;
+  const name = id.startsWith("before-restore-") ? `${id}.db.zst` : `mantra-${id}.db.idx`;
   return backupFileId(name) ? name : undefined;
 }
 
-export function legacyBackupFileName(id: string): string | undefined {
-  const name = id.startsWith("before-restore-") ? `${id}.db` : `mantra-${id}.db`;
-  return backupFileId(name) ? name : undefined;
-}
-
-export function isCompressedBackup(name: string): boolean {
-  return name.endsWith(".zst");
+export function backupFileNames(id: string): string[] {
+  if (backupFileName(id) === undefined) return [];
+  if (id.startsWith("before-restore-")) return [`${id}.db.zst`, `${id}.db`];
+  return [`mantra-${id}.db.idx`, `mantra-${id}.db.zst`, `mantra-${id}.db`];
 }
 
 const two = (n: number) => String(n).padStart(2, "0");

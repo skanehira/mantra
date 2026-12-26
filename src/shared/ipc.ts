@@ -146,6 +146,11 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
   z.object({
+    kind: z.literal("conversations_deleted"),
+    conversations: z.array(z.object({ conversation_id: z.string(), project_id: z.string() })),
+    notifications: z.array(z.object({ conversation_id: z.string(), ids: z.array(z.string()) })),
+  }),
+  z.object({
     kind: z.literal("notice"),
     level: z.enum(["info", "error"]),
     message: z.string(),
@@ -170,5 +175,6 @@ export const reserveReleaseSchema = z.preprocess(
 export const releaseReservationSchema = z.object({ token: z.string().min(1) });
 export const completeReleaseSchema = z.object({ token: z.string().min(1) });
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
+export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;
 export const retiredUsageTimerKey = (id: string) => `conversation-usage-retired:${id}`;

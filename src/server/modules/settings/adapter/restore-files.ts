@@ -25,14 +25,9 @@ import {
   restoreWorkerLockPath,
   removeRestoreStaging,
 } from "../../../../shared/db/restore-state";
-import {
-  backupFileId,
-  backupFileName,
-  beforeRestoreName,
-  isCompressedBackup,
-  legacyBackupFileName,
-} from "../../../../shared/settings/backup-paths";
+import { backupFileId, beforeRestoreName } from "../../../../shared/settings/backup-paths";
 import { compressBackupFile, decompressBackupFile } from "../../../../shared/settings/backup-codec";
+import { createBackupStore } from "../../../../shared/settings/backup-store";
 
 function missing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
@@ -53,14 +48,7 @@ export function createRestoreFiles(
   const dir = join(data, "backups");
   const marker = join(state, "restore.json");
   const dbPath = join(data, "mantra.db");
-  const sourcePath = (id: string) => {
-    for (const name of [backupFileName(id), legacyBackupFileName(id)]) {
-      if (name === undefined) continue;
-      const path = join(dir, name);
-      if (regularFile(path)) return path;
-    }
-    return undefined;
-  };
+  const store = createBackupStore({ data, state });
   const locked = async (run: () => Promise<void> | void) => {
     const lock = await acquireLock({ lockPath: join(state, "db.lock") });
     if (lock.isErr()) throw new Error(lock.error.message);
@@ -89,9 +77,9 @@ export function createRestoreFiles(
     recordResult: (result: RestoreStatus) => writeRestoreReceipt(state, result),
     readRequest: () => readRestoreRequest(state),
     hasRequest: () => existsSync(marker),
+    listBackups: () => store.list(),
     backupExists(id: string) {
-      const path = sourcePath(id);
-      return path !== undefined && regularFile(path);
+      return store.source(id) !== undefined;
     },
     createRequest(request: RestoreRequest) {
       const temporary = join(state, `restore-${randomUUID()}.tmp`);
@@ -128,8 +116,8 @@ export function createRestoreFiles(
     },
     replace(request: RestoreRequest, status: RestoreStatus) {
       return locked(async () => {
-        const path = sourcePath(request.backupId);
-        if (!path || !regularFile(path)) throw new Error("バックアップが見つかりません。");
+        const source = store.source(request.backupId);
+        if (!source || !regularFile(source.path)) throw new Error("バックアップが見つかりません。");
         const temp = join(data, "restore-db.tmp");
         const snapshotName = beforeRestoreName(new Date(status.at));
         const snapshot = join(dir, snapshotName);
@@ -158,8 +146,9 @@ export function createRestoreFiles(
             )
               rmSync(join(dir, entry.name));
           }
-          if (isCompressedBackup(path)) await decompressBackupFile(path, temp);
-          else copyFileSync(path, temp);
+          if (source.format === "index") await store.expandIndex(source.path, temp);
+          else if (source.format === "zstd") await decompressBackupFile(source.path, temp);
+          else copyFileSync(source.path, temp);
           chmodSync(temp, 0o600);
           const restored = new Database(temp, { fileMustExist: true });
           try {

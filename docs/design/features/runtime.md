@@ -153,6 +153,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `conversation-usage-retired:<会話の id>` | 画面のサーバー | 閉鎖で取り消した利用枠タイマーの記録番号 (「再開と利用枠の戻り」) |
 | `settings` のキー `conversation-close-withdraw:<会話の id>` | 画面のサーバー | 閉鎖時刻と未取り下げの通知 ID (`features/conversation-lifecycle.md`「閉じる」) |
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
+| `settings` のキー `backup_retention_days` | 画面のサーバー | 開発者の操作で決まる (`features/operations.md`「PUT `/api/settings/backup`」) |
+| `settings` のキー `conversation_events_storage_compacted` | ランナー | 起動時の記録の圧縮が済んだ印 (`features/storage.md`「起動時の記録の圧縮」) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
 | `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
@@ -287,6 +289,7 @@ type RunnerNotice =
   | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "recap" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "merge" | "timeline")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
+  | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
   | { kind: "improvement_state" } // features/lessons.md「回」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string };
@@ -303,6 +306,7 @@ type RunnerNotice =
 - AI がツールで渡した質問を質問の一覧に足したときも、`conversation_parts` (`recap`) を出す (`features/recap.md`「質問の受け取り」)
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
+- `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
 - 知らせには番号を振らない。画面のサーバーは、つなぎ直したときに、購読中の対象を SQLite から読み直す (「配信」)。知らせが欠けても記録は欠けない
 
 ### 会話の記録の種類
@@ -313,8 +317,8 @@ type RunnerNotice =
 | --- | --- | --- |
 | `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
-| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
-| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`question_answer?` (成功した `ask_developer` の回答の結果のときだけ真)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
+| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input` (表示に要る項目だけ。`Bash` は 1 行目と説明、`run_in_background` が真のときは `command` の全文と `run_in_background`、`Edit` と `Write` は `file_path` だけ)、`parent_tool_use_id` |
+| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`lines` (本文から数えた行の数。本文は `content_z` に圧縮して保存する)、`question_answer?` (成功した `ask_developer` の回答の結果のときだけ真)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
@@ -336,7 +340,8 @@ type RunnerNotice =
 
 設定の変更 1 回につき、ランナーは `features/agent.md`「会話の設定」に従って記録を 1 件だけ書く。モデルの個別指定が無いときは null を書く。保存済みの記録では、接続先やモデルの項目がなくてもそのまま読む。
 
-- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない
+- `tool_result` の本文は、保存するときに zstd (水準 3) で圧縮して `content_z` に置き、`payload` には入れない。`lines` は改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数で、保存するときに数えて `payload` に入れる。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には、保存するときに `payload` に `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) は `payload` の形をそのまま返す。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `content_z` を展開して `{ content: string }` で返す。ほかの記録はそのまま返す
+- `tool_use` の `input` は、保存するときに表示と機能が読む項目だけに縮める。`Bash` は `command` の 1 行目と `description` を残し、`run_in_background` が真のときだけ `command` の全文を残す。1 行目は改行 (`\r\n` と `\n`) で区切った最初の行とし、先頭が空行なら空文字を残す。`Edit` と `Write` は `file_path` だけを残す。ほかのツールは入力をそのまま残す
 
 引き継ぎの区切りは `agent_changed` だけである。区切りの後、指示を届けた番が正常に終わると、ランナーはその指示の `seq` を `turn_end.input_seq` に入れる。最新の区切りより後にこの記録があれば、引き継ぎは済んでいる。
 
@@ -361,7 +366,8 @@ type UserMessage = {
 type ToolResult = {
   tool_use_id: string;
   is_error: boolean;
-  content: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。画面へ返すときは省き、空の行や空白だけの行を除いた行の数を lines に入れる
+  content?: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。保存するときは zstd で圧縮して content_z に置き、payload には入れない。旧い記録だけが持つ
+  lines?: number; // 保存した本文から数えた、空の行や空白だけの行を除いた行の数。旧い記録には無い
   truncated: boolean;
   bytes: number;
   images?: { id: string; media_type: string }[]; // 保存したツールの結果の画像。結果の中の順
@@ -486,7 +492,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 - SDK のメッセージの流れには、開発者の指示は出てこない。ランナーは指示を送る直前に `user_message` を自分で書く
 - `sdk_uuid` は SDK の `uuid` に、ブロックの種類と 0 始まりの番号を付けて作る (例: `<uuid>:text:0`)。1 件の SDK メッセージに複数のブロックが入るためである。同じ識別子の 2 件目は書かない。差分は、ツールの結果の識別子に `:diff` を付ける
 - `parent_tool_use_id` がある発言・ツール・結果・差分は、サブエージェントのものである。同じ種類で保存し、`parent_tool_use_id` で親のツールの実行に結びつける。結果と差分では、`parent_tool_use_id` が無いとき (会話の AI のツール) は項目ごと省く
-- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる
+- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる。保存する本文は zstd (水準 3) で圧縮して `content_z` に置き、`lines` は切ったあとの本文から数える
 - `tool_result` の `content` が配列で、`type` が `image` のブロックを含むときは、画像を記録の文字に入れない。文字のブロック (`type` が `text`) の `text` だけを改行でつないで `content` にする。画像のブロックを含まない配列は、配列を JSON の文字にしたまま `content` にする
 - 画像のブロックのうち、`source.type` が `base64` で、`media_type` が `image/png` / `image/jpeg` / `image/gif` / `image/webp` のものを `AgentOutput` の `images` に入れる。ほかの画像のブロック (`source.type` が `url` など) は `omittedImages` に数える
 - ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる
@@ -975,7 +981,7 @@ type ClientMessage =
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
 - 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
-- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める
+- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
 
   | 知らせ | `inbox` の `changed` |
   | --- | --- |
@@ -984,6 +990,7 @@ type ClientMessage =
   | `conversation` で、上のどれにも当たらない | 出す |
   | `conversation_parts` で、`parts` が `timeline` だけ | 出さない |
   | `conversation_parts` で、上に当たらない | 出す |
+  | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
@@ -1665,6 +1672,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 当てるのに失敗したら、ロールバックしてロックを外し、プロセスの起動を失敗させる。理由はログに出す
 - 動いているプロセスはロックを持たないので、画面のサーバーの入れ替えは、動いているランナーを待たない (BR-069)
 - バックアップからの復元は、2 つのプロセスを止めてから行う。手順は `features/operations.md` が持つ
+- ランナーは起動のときに、旧い形で保存した会話の記録を 1 回だけ縮める。`tool_result` の本文を `content_z` に移して `lines` を入れ、`tool_use` の入力を表示に要る項目だけにする。済んだ印は `settings` の `conversation_events_storage_compacted` に持ち、印があれば何もしない。途中で止まっても、もう一度起動すれば残りを縮める
 
 ### ログ
 

@@ -1,6 +1,6 @@
 import { getRequestListener } from "@hono/node-server";
 import { once } from "node:events";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -28,6 +28,8 @@ import { restrictNetworkAccess } from "../../../network-access";
 import { WsHub } from "../../../ws-hub";
 import { createSettingsDependencies } from "./dependencies";
 import { directoriesIn } from "../../../../test/directories";
+import { createBackupStore } from "../../../../shared/settings/backup-store";
+import { parseBackupIndex } from "../../../../shared/settings/backup-chunks";
 
 const keymap = {
   leader: "<Space>",
@@ -38,7 +40,7 @@ const active = ["working", "waiting_answer", "waiting_permission"] as const;
 const initial = {
   keymap: { version: 1, leader: "<Space>", entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -207,6 +209,7 @@ describe("設定と配信", () => {
       lastRestore,
       backup: {
         schedule: "03:00",
+        retentionDays: 3,
         lastAt: 200,
         lastError: "空き容量がありません",
         items: [
@@ -684,6 +687,125 @@ describe("設定と配信", () => {
       expect(await response.json()).toEqual({ ...invalid, error: { ...invalid.error, message } });
     }
     expect((await f.read()).defaultAgent).toEqual(initial.defaultAgent);
+  });
+
+  it("保存する日数を保存すると古い写しと参照されないチャンクをすぐに片付け、変更を配信する", async () => {
+    const f = await fixture();
+    const store = createBackupStore(directoriesIn(f.home));
+    const rawDir = join(f.home, "raw");
+    mkdirSync(rawDir);
+    const days = ["2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23"];
+    const shared = Buffer.alloc(256 * 1024, 7);
+    for (const day of days) {
+      const raw = join(rawDir, day);
+      writeFileSync(raw, Buffer.concat([shared, Buffer.from(`unique-${day}`)]));
+      await store.writeSnapshot(raw, day);
+    }
+    expect(
+      readdirSync(join(f.home, "backups", "chunks")).filter((name) => name.endsWith(".zst")),
+    ).toHaveLength(5);
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const event = nextMessage(ws);
+    const response = await fetch(f.owner + "/api/settings/backup", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ retentionDays: 2 }),
+    });
+    expect([response.status, await response.json()]).toEqual([200, { retentionDays: 2 }]);
+    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
+    expect(await f.read()).toMatchObject({ backup: { retentionDays: 2 } });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT value FROM settings WHERE key = 'backup_retention_days'")
+        .get(),
+    ).toEqual({ value: "2" });
+    expect(
+      readdirSync(join(f.home, "backups"))
+        .filter((name) => name.endsWith(".idx"))
+        .sort(),
+    ).toEqual(["mantra-2026-11-22.db.idx", "mantra-2026-11-23.db.idx"]);
+    const referenced = new Set(
+      ["2026-11-22", "2026-11-23"].flatMap(
+        (day) =>
+          parseBackupIndex(readFileSync(join(f.home, "backups", `mantra-${day}.db.idx`), "utf8"))
+            .chunks,
+      ),
+    );
+    expect(
+      readdirSync(join(f.home, "backups", "chunks"))
+        .filter((name) => name.endsWith(".zst"))
+        .sort(),
+    ).toEqual([...referenced].sort().map((hash) => `${hash}.zst`));
+  });
+
+  it("保存する日数が 1〜365 の整数でなければ 400 を返して保存せず、保存に失敗したら 500 を返す", async () => {
+    const f = await fixture();
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/backup", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    for (const body of [
+      { retentionDays: 0 },
+      { retentionDays: 366 },
+      { retentionDays: 1.5 },
+      { retentionDays: "3" },
+      { retentionDays: 3, extra: true },
+      null,
+    ]) {
+      const response = await put(body);
+      expect([response.status, await response.json()]).toEqual([
+        400,
+        {
+          error: {
+            code: "invalid_input",
+            message: "保存する日数は 1〜365 の整数で指定してください。",
+          },
+        },
+      ]);
+    }
+    expect(
+      f.database.sqlite.prepare("SELECT 1 FROM settings WHERE key = 'backup_retention_days'").get(),
+    ).toBeUndefined();
+    expect((await f.read()).backup.retentionDays).toBe(3);
+    f.database.sqlite.exec("DROP TABLE settings");
+    const failed = await put({ retentionDays: 7 });
+    expect([failed.status, await failed.json()]).toEqual([
+      500,
+      { error: { code: "internal", message: "保存する日数を保存できませんでした。" } },
+    ]);
+  });
+
+  it("旧い形式のバックアップも一覧に出し、同じIDでは索引・圧縮・旧いファイルの順に大きさを返す", async () => {
+    const f = await fixture();
+    mkdirSync(join(f.home, "backups"), { recursive: true });
+    const write = (name: string, size: number, at: number) => {
+      const path = join(f.home, "backups", name);
+      writeFileSync(path, "x".repeat(size));
+      utimesSync(path, at / 1000, at / 1000);
+    };
+    write("mantra-2026-11-18.db", 5, 1000);
+    write("mantra-2026-11-19.db", 7, 2000);
+    write("mantra-2026-11-19.db.zst", 3, 2000);
+    write("mantra-2026-11-20.db.zst", 4, 3000);
+    const raw = join(f.home, "raw.db");
+    writeFileSync(raw, Buffer.concat([Buffer.alloc(256 * 1024, 1), Buffer.from("tail")]));
+    const store = createBackupStore(directoriesIn(f.home));
+    const index = await store.writeSnapshot(raw, "2026-11-21");
+    const indexTime = 4000;
+    utimesSync(
+      join(f.home, "backups", "mantra-2026-11-21.db.idx"),
+      indexTime / 1000,
+      indexTime / 1000,
+    );
+    expect((await f.read()).backup.items).toEqual([
+      { id: "2026-11-21", kind: "daily", createdAt: indexTime, sizeBytes: index.sizeBytes },
+      { id: "2026-11-20", kind: "daily", createdAt: 3000, sizeBytes: 4 },
+      { id: "2026-11-19", kind: "daily", createdAt: 2000, sizeBytes: 3 },
+      { id: "2026-11-18", kind: "daily", createdAt: 1000, sizeBytes: 5 },
+    ]);
   });
 
   it("自動の更新の間隔を保存すると settings に書き、設定の変更を配信し、GET で読み直せる", async () => {

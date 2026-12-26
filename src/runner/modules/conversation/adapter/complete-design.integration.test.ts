@@ -9,6 +9,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
@@ -233,9 +234,9 @@ async function completeFromSdkTurn(
   );
   expect(toolResult?.type).toBe("tool_result");
   if (toolResult?.type !== "tool_result") throw new Error("complete_design の結果がありません");
-  const { is_error: isError, content } = toolResult.payload;
-  expect(isError, content).toBe(false);
-  return { designId, content: content ?? "" };
+  const content = toolResultContent(f.database.sqlite, designId, toolResult.seq) ?? "";
+  expect(toolResult.payload.is_error, content).toBe(false);
+  return { designId, content };
 }
 
 const implementInput = (baseCommit: string) => ({

@@ -230,6 +230,19 @@ export function createNotifications(deps: {
         announceDismissed(deps.repository.dismissIds(ids, deps.now()));
       }
     },
+    async dismissDeleted(groups: { conversation_id: string; ids: string[] }[]) {
+      const all: string[] = [];
+      for (const group of groups) {
+        if (group.ids.length === 0) continue;
+        await deps.notificationPush?.({
+          type: "dismiss",
+          tag: "conversation:" + group.conversation_id,
+          ids: group.ids,
+        });
+        all.push(...group.ids);
+      }
+      announceDismissed(all);
+    },
     restoreProject(id: string) {
       const snapshot = deps.inbox.repository.load(id);
       if (snapshot.isErr() || !snapshot.value.projects[0])

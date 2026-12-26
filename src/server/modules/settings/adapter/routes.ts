@@ -17,6 +17,8 @@ import {
   boardColumnsSaveFailureMessage,
 } from "../../../../shared/settings/board-columns";
 import { saveBoardColumns } from "../usecase/save-board-columns";
+import { backupRetentionInputSchema } from "../../../../shared/settings/backup-retention";
+import { saveBackup } from "../usecase/save-backup";
 import {
   autoUpdateInputSchema,
   autoUpdateInvalidMessage,
@@ -60,6 +62,27 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "キーの割り当てを保存できませんでした。" } },
+        500,
+      );
+    }
+  });
+  app.put("/settings/backup", async (c) => {
+    const parsed = backupRetentionInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json(
+        {
+          error: {
+            code: "invalid_input",
+            message: "保存する日数は 1〜365 の整数で指定してください。",
+          },
+        },
+        400,
+      );
+    try {
+      return c.json(await saveBackup(parsed.data, deps));
+    } catch {
+      return c.json(
+        { error: { code: "internal", message: "保存する日数を保存できませんでした。" } },
         500,
       );
     }

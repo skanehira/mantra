@@ -108,6 +108,7 @@ const server = serve(
           runner: getRunnerLink,
           inboxChanged: (projectIds) => getWsHub().inbox([], projectIds ?? [], false),
         },
+        (entry) => log(entry),
       ),
       workspace,
       inbox: {

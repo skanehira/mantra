@@ -5,6 +5,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { questions } from "../../../../shared/db/schema";
@@ -143,14 +144,11 @@ it("（US-073）AI が質問ツールで選択肢のある質問を渡すと、�
   const result = f.runner.runtime.store
     .events(id)
     .find((item) => item.type === "tool_result" && item.payload.tool_use_id === "ask");
-  expect(result).toMatchObject({
-    type: "tool_result",
-    payload: {
-      is_error: false,
-      content:
-        "開発者の回答:\nQ: この変更をコミットしてよいですか? (認証の修正の続きです)\nA: コミットする\n\nQ: push してよいですか?\nA: (開発者は答えなかった)",
-    },
-  });
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect(result.payload).toMatchObject({ is_error: false, question_answer: true });
+  expect(toolResultContent(f.database.sqlite, id, result.seq)).toBe(
+    "開発者の回答:\nQ: この変更をコミットしてよいですか? (認証の修正の続きです)\nA: コミットする\n\nQ: push してよいですか?\nA: (開発者は答えなかった)",
+  );
 });
 
 it("（US-016）AI が選択肢の無い質問を渡すと、入力欄だけで答えられ、まとめて送ると回答が 1 通で AI に届く", async () => {
@@ -179,13 +177,11 @@ it("（US-016）AI が選択肢の無い質問を渡すと、入力欄だけで�
   const result = f.runner.runtime.store
     .events(id)
     .find((item) => item.type === "tool_result" && item.payload.tool_use_id === "ask");
-  expect(result).toMatchObject({
-    type: "tool_result",
-    payload: {
-      is_error: false,
-      content: "開発者の回答:\nQ: 理由を教えてください。\nA: 在庫から引くためです",
-    },
-  });
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect(result.payload).toMatchObject({ is_error: false, question_answer: true });
+  expect(toolResultContent(f.database.sqlite, id, result.seq)).toBe(
+    "開発者の回答:\nQ: 理由を教えてください。\nA: 在庫から引くためです",
+  );
 });
 
 it("（US-073）質問を渡すツールが断った呼び出しの質問は、質問の一覧に加わらない", async () => {
@@ -205,10 +201,12 @@ it("（US-073）質問を渡すツールが断った呼び出しの質問は、�
   const result = f.runner.runtime.store
     .events(id)
     .find((item) => item.type === "tool_result" && item.payload.tool_use_id === "ask");
-  expect(result).toMatchObject({
-    type: "tool_result",
-    payload: { is_error: true, content: "questions には 1〜20 件の質問を入れてください。" },
-  });
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect(result.payload).toMatchObject({ is_error: true });
+  expect(result.payload.question_answer).toBeUndefined();
+  expect(toolResultContent(f.database.sqlite, id, result.seq)).toBe(
+    "questions には 1〜20 件の質問を入れてください。",
+  );
 });
 
 it("回答を待っている質問があるあいだの ask_developer の呼び出しは断り、質問は 1 件だけ記録される", async () => {
@@ -291,13 +289,11 @@ it("（US-073）スレッドの AI が質問ツールで渡した質問は、ス
   const result = f.runner.runtime.store
     .events(thread)
     .find((item) => item.type === "tool_result" && item.payload.tool_use_id === "ask");
-  expect(result).toMatchObject({
-    type: "tool_result",
-    payload: {
-      is_error: false,
-      content: "開発者の回答:\nQ: このまま進めてよいですか?\nA: 進める",
-    },
-  });
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect(result.payload).toMatchObject({ is_error: false, question_answer: true });
+  expect(toolResultContent(f.database.sqlite, thread, result.seq)).toBe(
+    "開発者の回答:\nQ: このまま進めてよいですか?\nA: 進める",
+  );
 });
 
 it("割り込みで回答待ちの質問を解くと、ask_developer はエラーの結果を返す", async () => {
@@ -313,8 +309,8 @@ it("割り込みで回答待ちの質問を解くと、ask_developer はエラ�
   const result = f.runner.runtime.store
     .events(id)
     .find((item) => item.type === "tool_result" && item.payload.tool_use_id === "ask");
-  expect(result).toMatchObject({
-    type: "tool_result",
-    payload: { is_error: true, content: "開発者が割り込んだ" },
-  });
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect(result.payload).toMatchObject({ is_error: true });
+  expect(result.payload.question_answer).toBeUndefined();
+  expect(toolResultContent(f.database.sqlite, id, result.seq)).toBe("開発者が割り込んだ");
 });

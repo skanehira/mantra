@@ -28,6 +28,7 @@ export const settingsSchema = z.object({
   runningAiCount: z.number().int().nonnegative(),
   backup: backupStatusSchema.extend({
     schedule: z.literal("03:00"),
+    retentionDays: z.number().int().min(1).max(365),
     items: z.array(backupItemSchema),
   }),
   lastRestore: restoreStatusSchema.nullable(),

@@ -53,7 +53,6 @@ test("スレッドの AI が質問ツールで渡した質問に選択肢で答�
   await expect(thread.getByText("選択肢にない (自由に書く)", { exact: true })).toBeVisible();
   await capture(page, "スレッドの質問と選択肢");
 
-  // 番号は 1 が「元の箇所へ」、2 からが質問の選択肢と「回答をまとめて送る」
   await press("2", "Enter");
   await expect(thread.getByText(/回答をまとめて送る \(1 \/ 1 件\)/)).toBeVisible();
   await press("5", "Enter");
