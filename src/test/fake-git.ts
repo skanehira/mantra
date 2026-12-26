@@ -22,7 +22,7 @@ import {
   type WorktreeGitPort,
 } from "../server/modules/workspace/domain/worktree-ports";
 import type { ImprovementGit } from "../runner/modules/flow/domain/improvement-git-port";
-import type { RunnerGitPorts } from "../runner/modules/flow/adapter/runner-git";
+import type { RunnerGitPorts } from "../runner/git-ports";
 import type { ProjectGit } from "../server/modules/workspace/domain/project-settings";
 import type { LifecycleDependencies } from "../server/modules/conversation/domain/lifecycle";
 import { limitClosingItems } from "../server/modules/conversation/domain/closing-summary";

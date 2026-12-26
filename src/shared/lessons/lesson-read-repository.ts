@@ -1,15 +1,15 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
-import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
+import { withReadSnapshot, type OpenedDatabase } from "../db/open";
 import {
   improvementLessons,
   improvements,
   lessonCandidates,
   lessons,
   projects,
-} from "../../../../shared/db/schema";
-import { lessonStatus, type LessonProposal } from "../../../../shared/lessons/status";
-import { turnAgentSchema } from "../../../../shared/events";
-import type { Lesson, LessonQuery } from "../../../../shared/api/lessons";
+} from "../db/schema";
+import { lessonStatus, type LessonProposal } from "./status";
+import { turnAgentSchema } from "../events";
+import type { Lesson, LessonQuery } from "../api/lessons";
 
 export function readLessons(database: OpenedDatabase, filter: LessonQuery = {}) {
   const { db, sqlite } = database;

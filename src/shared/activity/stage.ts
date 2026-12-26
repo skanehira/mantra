@@ -1,4 +1,11 @@
 export type ActivityEvent = { type: string; payload: unknown; createdAt: number };
+export type StageApprovalInput = {
+  worktreeId: string;
+  branch: string;
+  commit: string;
+  issues: number[];
+};
+export type StageReportResult = "recorded" | "unchanged" | "input_arrived";
 export const reportedConversationStages = [
   "reply",
   "design",

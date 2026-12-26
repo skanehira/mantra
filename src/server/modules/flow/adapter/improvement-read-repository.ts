@@ -24,8 +24,8 @@ import {
   type LineRange,
 } from "../../../../shared/api/improvements";
 import { changeBackground, itemCautions } from "../../../../shared/improvements/background";
-import { improvementKindForLesson } from "../../../../runner/modules/flow/domain/improvements";
-import { readLessons } from "./lesson-read-repository";
+import { improvementKindForLesson } from "../../../../shared/lessons/kind";
+import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 
 type Row = typeof improvements.$inferSelect;
 type Diff = (cwd: string, base: string, head: string) => Promise<DiffFile[] | null>;

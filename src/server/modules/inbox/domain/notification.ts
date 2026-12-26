@@ -2,7 +2,7 @@ import type { InboxRow } from "../../../../shared/inbox/schema";
 
 type Section = InboxRow["section"];
 export type NotificationTarget = { kind: "conversation"; id: string };
-export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
+export { closeWithdrawalKeyPrefix } from "../../../../shared/inbox/notification";
 export type NotificationWithdrawal = {
   kind: "notifications" | "conversations";
   ids: string[];

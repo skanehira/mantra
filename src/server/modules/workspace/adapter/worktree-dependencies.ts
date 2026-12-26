@@ -9,7 +9,7 @@ import type {
   WorktreeGitPort,
 } from "../domain/worktree-ports";
 import type { TerminalSessionsPort } from "../domain/terminal-ports";
-import { createGitCli, createWorktreeGit } from "./git-cli";
+import { createGitCli, createWorktreeGit } from "../../../../shared/workspace/git-cli";
 import { createWorktreeRemovalStorage } from "./worktree-removal-storage";
 import { createWorktreeRepository } from "./worktree-repository";
 import { createTerminalLocation } from "./terminal-location";

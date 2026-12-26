@@ -20,7 +20,7 @@ import {
   type ImprovementTarget,
   type ReapplyOutcome,
 } from "../../../../shared/api/improvements";
-import type { Lesson, LessonStrength } from "../../../../shared/api/lessons";
+import type { LessonStrength } from "../../../../shared/api/lessons";
 import type { RecordedLesson } from "./lessons";
 
 export type LessonImprovementKind = ImprovementKind;
@@ -32,14 +32,6 @@ export const maxCriteriaCharacters = 50_000;
 export const maxGroupLessons = 100;
 export const criteriaPath = "docs/improvement-criteria.md";
 export const day = 86_400_000;
-
-export function improvementKindForLesson(
-  lesson: Pick<Lesson, "kind" | "ruleStatus" | "appliedAt">,
-): LessonImprovementKind {
-  if (lesson.kind === "praised") return "praise";
-  if (lesson.appliedAt !== null) return "strengthen";
-  return lesson.ruleStatus === "not_followed" ? "enforce" : "add";
-}
 
 export function hasFlaggedEvidence(
   lessons: readonly { evidence: readonly { flagged: boolean }[] }[],

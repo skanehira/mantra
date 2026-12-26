@@ -1,5 +1,5 @@
-import { sliceStockBlockLine } from "../../../../shared/stock-columns";
-import type { Quote } from "../../../../shared/stock";
+import { sliceStockBlockLine } from "./stock-columns";
+import type { Quote } from "./stock";
 
 export function isStale(quote: Quote, content: string | undefined): boolean {
   if (quote.kind !== "file") return false;

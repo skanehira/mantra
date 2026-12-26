@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ScriptedGit, type ScriptedGitResponse } from "../../../../test/scripted-git";
-import { createClosingGitCli } from "../../workspace/adapter/git-cli";
+import { createClosingGitCli } from "./closing-git-cli";
 
 const hash = "a".repeat(40);
 

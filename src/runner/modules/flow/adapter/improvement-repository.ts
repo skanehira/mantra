@@ -14,7 +14,7 @@ import {
 } from "../../../../shared/db/schema";
 import { improvementSettingsSchema } from "../../../../shared/settings/improvement";
 import type { LessonStrength } from "../../../../shared/api/lessons";
-import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
+import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 import type { ImprovementJudgment } from "../../../../shared/api/improvements";
 import type {
   ImprovementApplyRunRow,

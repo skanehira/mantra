@@ -4,7 +4,7 @@ import { stockSendResponseSchema } from "../../../../shared/stock";
 import { releaseReservationSchema, threadProposalIpcResponseSchema } from "../../../../shared/ipc";
 import { err, ok } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { readFile } from "../../workspace/usecase/read-file";
+import { readFile } from "../../../../shared/workspace/read-file";
 import type { WorkspaceDependencies } from "../../workspace/domain/ports";
 import type { RunnerLink } from "../../../runner-link";
 import { runnerUnavailable } from "../../../runner-link";

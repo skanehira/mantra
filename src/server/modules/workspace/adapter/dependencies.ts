@@ -8,8 +8,12 @@ import {
   withinReadLimit,
   type ReadWait,
 } from "./directory-reader";
-import { createFileSystem } from "./fs";
-import { createGitCli, createIgnoreCheck, type GitRunner } from "./git-cli";
+import { createFileSystem } from "../../../../shared/workspace/fs";
+import {
+  createGitCli,
+  createIgnoreCheck,
+  type GitRunner,
+} from "../../../../shared/workspace/git-cli";
 import { createWorkspaceRepository } from "./repository";
 import { createRg } from "./rg";
 import { createSystemOpen } from "./system-open";

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "neverthrow";
-import type { GitRunner } from "../../../../server/modules/workspace/adapter/git-cli";
-import { createWorktreeGit } from "../../../../server/modules/workspace/adapter/git-cli";
+import type { GitRunner } from "../../../../shared/workspace/git-cli";
+import { createWorktreeGit } from "../../../../shared/workspace/git-cli";
 import { createWorktreeChanges } from "./worktree-changes";
 import type { ImplementationGit } from "../usecase/start-implementation";
 

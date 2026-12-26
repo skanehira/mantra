@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { terminalOpenedSchema } from "../../../../shared/api/terminal";
 import { projectsResponseSchema } from "../../../../shared/inbox/schema";
 import { fakePtySpawner } from "./fake-pty";
-import { terminalFixture } from "./terminal-test-fixture";
+import { terminalFixture } from "../../../../test/terminal-test-fixture";
 
 describe("左のツリーのターミナルの行", () => {
   const pty = fakePtySpawner();

@@ -1,8 +1,18 @@
 import { lstat, readFile, readlink, realpath, stat } from "node:fs/promises";
-import { ResultAsync } from "neverthrow";
-import type { FileSystemPort, WorkspaceError } from "../domain/ports";
+import { ResultAsync, type Result } from "neverthrow";
+import type { WorkspaceFileError, WorkspaceReadFs } from "./path-guard";
 
-function fileError(error: unknown): WorkspaceError {
+export type WorkspaceFileInfo = {
+  size: number;
+  directory: boolean;
+  file: boolean;
+  modified: number;
+};
+export type WorkspaceFs = Omit<WorkspaceReadFs, "stat"> & {
+  stat(path: string): Promise<Result<WorkspaceFileInfo, WorkspaceFileError>>;
+};
+
+function fileError(error: unknown): WorkspaceFileError {
   if (
     error instanceof Error &&
     "code" in error &&
@@ -12,7 +22,7 @@ function fileError(error: unknown): WorkspaceError {
   return { code: "internal", message: "ファイルを読み取れませんでした" };
 }
 
-export function createFileSystem(home: string): FileSystemPort {
+export function createFileSystem(home: string): WorkspaceFs {
   return {
     home,
     realpath: async (path) => ResultAsync.fromPromise(realpath(path), fileError),

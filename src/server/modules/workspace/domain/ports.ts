@@ -2,6 +2,7 @@ import type { Result } from "neverthrow";
 import type { z } from "zod";
 import type { diffSchema } from "../../../../shared/events";
 import type { ContentMatch } from "../../../../shared/files";
+import type { IgnorePort } from "../../../../shared/workspace/git-types";
 
 export type WorkspaceError = {
   code: "invalid_input" | "not_found" | "conflict" | "internal";
@@ -47,9 +48,7 @@ export interface DirectoryPort {
   read(path: string): Promise<DirectoryRead>;
   withinLimit<T>(work: (signal: AbortSignal) => Promise<T>, timedOut: T): Promise<T>;
 }
-export interface IgnorePort {
-  ignored(cwd: string, paths: string[], signal: AbortSignal): Promise<Set<string>>;
-}
+export type { IgnorePort } from "../../../../shared/workspace/git-types";
 export type WorkspaceDependencies = {
   fs: FileSystemPort;
   search: SearchPort;

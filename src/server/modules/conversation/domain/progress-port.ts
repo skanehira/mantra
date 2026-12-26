@@ -1,17 +1,13 @@
 import type { Result } from "neverthrow";
-import type {
-  ActivityEvent,
-  ConversationStage,
-  StagePullRequest,
-} from "../../../../shared/activity/stage";
+import type { ConversationStage, StagePullRequest } from "../../../../shared/activity/stage";
+import type { ProgressEvent } from "../../../../shared/progress/events";
 import type {
   readTimeline,
   readTimelinePlans,
   readTimelineSummaries,
 } from "../../../../shared/progress/sqlite-timeline";
 
-export type ProgressEvent = ActivityEvent & { seq: number };
-export type TaskDurationRequest = { conversationId: string; completedAt: number };
+export type { ProgressEvent, TaskDurationRequest } from "../../../../shared/progress/events";
 export type ProgressConversation = {
   id: string;
   kind: string;

@@ -18,8 +18,8 @@ import {
 import { selectedModelFor, resolveDefaultAgent } from "../../../../shared/agent";
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
-import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
-import type { HarnessSource } from "../../settings/adapter/harness-source";
+import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
+import type { HarnessSource } from "../../../../shared/lessons/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
 import { closedForLessons, type LessonRepository } from "../domain/lessons";
 

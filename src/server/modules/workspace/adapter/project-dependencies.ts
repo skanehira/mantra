@@ -11,7 +11,7 @@ import { agentModelsSchema, type ApiProvider } from "../../../../shared/agent";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
 import type { DirectoryEntry, DirectoryListing } from "../domain/path-candidates";
 import type { ProjectDependencies } from "../domain/project-settings";
-import { createGitCli, createProjectGit } from "./git-cli";
+import { createGitCli, createProjectGit } from "../../../../shared/workspace/git-cli";
 import type { ProjectGit } from "../domain/project-settings";
 import { createWorkspaceRepository } from "./workspace-repository";
 import { createProjectRepository } from "./project-repository";

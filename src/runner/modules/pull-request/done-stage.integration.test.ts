@@ -13,12 +13,12 @@ import {
 } from "../../../shared/db/test-helpers";
 import type { ConversationEvent } from "../../../shared/events";
 import type { LogEntry } from "../../../shared/log";
-import { createGitCli } from "../../../server/modules/workspace/adapter/git-cli";
+import { createGitCli } from "../../../shared/workspace/git-cli";
 import { testEnvironment } from "../../../test/directories";
 import { startRunnerApp } from "../../app";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import { createWorktreeChanges } from "../conversation/adapter/worktree-changes";
-import { createRunnerGitPorts } from "../flow/adapter/runner-git";
+import { createRunnerGitPorts } from "../../git-ports";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {

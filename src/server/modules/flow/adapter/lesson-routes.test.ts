@@ -8,7 +8,7 @@ import {
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import { lessonCandidates, lessons, projects } from "../../../../shared/db/schema";
-import { createLessonReader } from "./lesson-read-repository";
+import { createLessonReader } from "../../../../shared/lessons/lesson-read-repository";
 
 let home: string;
 let database: OpenedDatabase;

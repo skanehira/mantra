@@ -7,7 +7,7 @@ import { terminalOpenedSchema } from "../../../../shared/api/terminal";
 import { worktreeListSchema } from "../../../../shared/api/worktree";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
 import { fakePtySpawner } from "./fake-pty";
-import { runningLimit, terminalFixture } from "./terminal-test-fixture";
+import { runningLimit, terminalFixture } from "../../../../test/terminal-test-fixture";
 
 describe("ターミナル API と WebSocket", () => {
   const pty = fakePtySpawner();

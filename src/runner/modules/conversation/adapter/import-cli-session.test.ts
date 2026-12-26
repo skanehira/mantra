@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import { createWorktreeGit } from "../../../../server/modules/workspace/adapter/git-cli";
+import { createWorktreeGit } from "../../../../shared/workspace/git-cli";
 import {
   createTempHome,
   openMigratedDatabase,

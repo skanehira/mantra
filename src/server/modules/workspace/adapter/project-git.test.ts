@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ScriptedGit } from "../../../../test/scripted-git";
-import { createProjectGit } from "./git-cli";
+import { createProjectGit } from "../../../../shared/workspace/git-cli";
 
 describe("プロジェクトの git のアダプタ", () => {
   it("リポジトリの外では、Git のリポジトリでないことを結果として返す", async () => {

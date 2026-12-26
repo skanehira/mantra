@@ -1,4 +1,4 @@
-import { createLessonReader } from "./modules/flow/adapter/lesson-read-repository";
+import { createLessonReader } from "../shared/lessons/lesson-read-repository";
 import { createImprovementDependencies } from "./modules/flow/adapter/improvement-routes";
 import { createUsageDependencies } from "./modules/conversation/adapter/usage-routes";
 import { createStatsDependencies } from "./modules/conversation/adapter/stats-repository";

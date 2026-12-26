@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { improvementKindForLesson } from "../../../../shared/lessons/kind";
 import {
   applyEdits,
   checkCommentReply,
@@ -10,7 +11,6 @@ import {
   editsPrompt,
   groupingPrompt,
   historyText,
-  improvementKindForLesson,
   missingJustification,
   parseFileSelection,
   selectContents,

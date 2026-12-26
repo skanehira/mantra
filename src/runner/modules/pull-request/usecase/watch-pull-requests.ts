@@ -12,12 +12,7 @@ import type {
   StoredPullRequestRow,
 } from "../domain/ports";
 
-export type StageApprovalInput = {
-  worktreeId: string;
-  branch: string;
-  commit: string;
-  issues: number[];
-};
+import type { StageApprovalInput, StageReportResult } from "../../../../shared/activity/stage";
 
 export type WatchPullRequestsDependencies = {
   store: PullRequestStore;
@@ -28,8 +23,6 @@ export type WatchPullRequestsDependencies = {
   log(message: string, error?: unknown): void;
   intervalMs?: number;
 };
-
-export type StageReportResult = "recorded" | "unchanged" | "input_arrived";
 
 export type WatchPullRequests = {
   reportPullRequest(input: { conversationId: string; url: string; number: number }): void;

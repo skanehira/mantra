@@ -15,7 +15,7 @@ import {
 } from "../../../../shared/db/schema";
 import { releaseReservationKey, retiredUsageTimerKey } from "../../../../shared/ipc";
 import type { SearchResult } from "../../../../shared/lifecycle";
-import { closeWithdrawalKeyPrefix } from "../../inbox/domain/notification";
+import { closeWithdrawalKeyPrefix } from "../../../../shared/inbox/notification";
 import type { ConversationRecord, LifecycleRepository } from "../domain/lifecycle";
 
 const pendingWithdrawalKey = (id: string) => closeWithdrawalKeyPrefix + id;

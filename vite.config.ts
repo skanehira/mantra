@@ -356,6 +356,185 @@ export default defineConfig({
           ],
         },
       },
+      {
+        files: ["src/server/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/runner/**"],
+                  message:
+                    "プロセス境界違反: 画面のサーバーはランナーを import できない。共有する型と規則は src/shared に置く。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/runner/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/server/**"],
+                  message:
+                    "プロセス境界違反: ランナーは画面のサーバーを import できない。共有する型と規則は src/shared に置く。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/shared/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/front/**", "**/server/**", "**/runner/**"],
+                  message:
+                    "プロセス境界違反: src/shared は画面・画面のサーバー・ランナーに依存できない。共有する側が具体的なプロセスの実装を持たない。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/server/modules/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/adapter/**"],
+                  message:
+                    "コンテキスト境界違反: 他のコンテキストの adapter を import できない。共有する契約は src/shared に置く。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/runner/modules/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["**/adapter/**"],
+                  message:
+                    "コンテキスト境界違反: 他のコンテキストの adapter を import できない。共有する契約は src/shared に置く。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/runner/modules/conversation/**"],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: [
+                    "../../stock/**",
+                    "../../flow/**",
+                    "../../pull-request/**",
+                    "../../recap/**",
+                    "../../settings/**",
+                    "../../workspace/**",
+                  ],
+                  message:
+                    "依存の向き違反: conversation は他のコンテキストに依存できない。組み立ては src/runner/app.ts で注入する。",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: [
+          "src/server/modules/workspace/**",
+          "src/server/modules/inbox/**",
+          "src/server/modules/stock/**",
+        ],
+        excludeFiles: [
+          "**/*.test.ts",
+          "**/*.test.tsx",
+          "**/*test-support*.ts",
+          "**/*test-fixture*.ts",
+          "**/test/**",
+        ],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["../../conversation/**"],
+                  message:
+                    "依存の向き違反: このコンテキストは conversation に依存できない。共有する規則は src/shared に置く。",
+                },
+              ],
+            },
+          ],
+        },
+      },
     ],
   },
 
