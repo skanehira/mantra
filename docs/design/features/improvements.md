@@ -32,7 +32,7 @@
 - 開発者がコメントを書くと、AI はリポジトリのファイルを読み取り・検索して返信し、必要なら差分を直す。スレッドごとにセッションを保つ (BR-149、BR-167、BR-168)
 - 変更の単位ごとに採用か却下かを選ぶ。却下には理由の文が要り、その理由は判断の記録としてアプリの改善案を作る基準を直す案に使う (BR-143、BR-151)
 - レビューの観点・検査・止まる基準を消すか弱める変更には、印と根拠を付ける (BR-136)
-- 改善を止めると自動の回は止まるが、件数を入れて手動で回せる (BR-137)
+- 改善を止めても手動で回せるが、件数を入れた手動の回は、その件数の会話の候補と教訓だけを扱う (BR-137)
 
 ## 部品と設計手法
 
@@ -151,6 +151,19 @@
 | * | 画面が隠れる | そのまま。別のアプリへ移っても、書いた文と送った要求は続ける |
 | * | 削除される | 起きない: 改善案を消す操作は無い |
 
+## 特性と検証
+
+| 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
+| --- | --- | --- | --- | --- | --- |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 改善案の画面をキーだけで操作でき、読み上げで状態が分かる | 既存の「画面 (PC)」「画面 (スマホ)」のキー操作と読み上げ名の決まり | ボタンと入力欄に名前を付ける。状態の変化を読み上げで知らせる。押せる大きさを確保する。色だけで伝えない | 条件: 改善案の画面のテスト。手順: `CI=1 vp test --run src/front/pages/improvements/improvements-page.test.tsx src/front/phone/screens/ImprovementScreens.test.tsx` を流す。合格の基準: キー操作・読み上げ名・状態のテストがすべて通る |
+| 外部依存・障害 | 未整備 (一般の手順で書く) | AI と GitHub の呼び出しが失敗しても、失敗の理由を残して次の回や次の操作でやり直せる | 改善案の AI のセッションの期限 10 分、利用枠切れで残りの呼び出しを止める、反映の失敗を「前回の反映」に残す、PR と CI の確認は 30 秒おきに最大 15 分 | 失敗を画面に出す。失敗した反映と返信は自動でやり直さない (push を拒まれたときだけ当て直す)。基準の見直しは失敗したら `criteriaCheckedAt` を進めない | 条件: 改善案を作る・反映の結合テストで AI と GitHub の偽物が失敗を返す台本を用意する。手順: `CI=1 vp test --run src/runner/modules/flow/improvement-integration.test.ts` を流す。合格の基準: 失敗と再試行の既存のテストがすべて通る |
+
+当てはまらないと確認した特性:
+- 性能: 改善案の AI のセッションは 1 回の応答の期限と、同時に動かす数の上限で抑えている。目標値で測る応答時間や待ち時間の要件は無い
+- セキュリティ: 認証・権限・個人情報を扱わない。改善案の AI に渡すリポジトリの範囲は「対象のリポジトリの手元の clone」に従う
+- データ量・境界: 改善案と教訓の件数の上限は「エッジケースの決定」2 に従い、保存するデータを増やさない
+- 同時実行・二重実行: 回は 1 つずつ動かし、改善案を作る操作は「改善案を作る」の並行と予約の決まりに従う
+
 ## 入出力と振る舞い
 
 ### この機能の前提
@@ -182,7 +195,7 @@
 
 - 前後の空白は除く。空にすると、設定を外す。3 つの形のどれにも合わないか、500 字を超えると、保存しない
 - `owner/repo` の `owner` は英数字と `-`、`repo` は英数字と `.`・`_`・`-` だけを受ける
-- 改善を止めているあいだは、自動の回 (毎日・急ぎ) と会話を閉じたときの拾いを止める。改善案の画面から拾う会話の件数を入れて始める手動の回は、止めていても始められる
+- 改善を止めているあいだは、自動の回 (毎日・急ぎ) と会話を閉じたときの拾いを止める。改善案の画面から拾う会話の件数を入れて始める手動の回は、止めていても始められる。手動の回で拾う会話の件数を指定したときは、まとめる候補と改善案を作る対象も、件数に数えた会話の候補と、その回で候補を寄せたか作った教訓だけにする (`features/lessons.md`「回」)
 
 ```ts
 type ImprovementState = {
@@ -316,7 +329,7 @@ type ImprovementState = {
 
 ### 改善案を作る
 
-回の手順 4 で、直す先のリポジトリごとに、改善案の対象になった教訓をまとめて扱う。改善案は 1 つ以上の教訓と、直す先の 1 つのリポジトリの差分を持つ。1 件の教訓を別のリポジトリの改善案に混ぜない。
+回の手順 4 で、直す先のリポジトリごとに、改善案の対象になった教訓をまとめて扱う。手動の回で拾う会話の件数を指定したときは、その回で候補を寄せたか作った教訓だけを対象にする (`features/lessons.md`「回」)。足せる既存の改善案への追加は今までどおり行う (「差分と説明を作る」)。改善案は 1 つ以上の教訓と、直す先の 1 つのリポジトリの差分を持つ。1 件の教訓を別のリポジトリの改善案に混ぜない。
 
 手順 3 の 100 件ずつのまとまりを「組」と呼ぶ。下の「まとめる AI の出力」の操作 1 件 (`create` の教訓の組・`attach` の先の改善案・`skip` の教訓) を「操作」と呼ぶ。
 
@@ -1102,7 +1115,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 ### POST `/api/improvements/round`
 
-本文は省略するか、`{}` か、`{ "pickLimit": <1 以上の整数> }` とする。`{}` は `pickLimit` なしとして受け付ける。毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る。`features/lessons.md`「回」) を始める。`pickLimit` を付けたときは、手順 2 で拾う未読の会話をその件数までにする。`pickLimit` は保存せず、その回だけに使い、毎日の回と急ぎの回には掛けない。画面のサーバーは、`pickLimit` があるときはランナーの口 `POST /improvements/round` へ `{ "pickLimit": <件数> }` を渡す。無いときは本文を渡さない。ランナーが回を始めたら 202 を返す。回は応答の後に続け、進み具合は `improvement_state` (`running`・`lastKind`) と配信の `app` の `settings_changed` で知らせる。改善を止めているときは、`pickLimit` があるときだけ手動の回を始める。回の手順 (拾う・まとめる・改善案を作る・基準の見直し) は止めていても行い、回の状態と進み具合も書く。
+本文は省略するか、`{}` か、`{ "pickLimit": <1 以上の整数> }` とする。`{}` は `pickLimit` なしとして受け付ける。毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る。`features/lessons.md`「回」) を始める。`pickLimit` を付けたときは、手順 2 で拾う未読の会話をその件数までにし、手順 3 と手順 4 は件数に数えた会話の候補と、その回で候補を寄せたか作った教訓だけを対象にする (`features/lessons.md`「回」)。`pickLimit` は保存せず、その回だけに使い、毎日の回と急ぎの回には掛けない。画面のサーバーは、`pickLimit` があるときはランナーの口 `POST /improvements/round` へ `{ "pickLimit": <件数> }` を渡す。無いときは本文を渡さない。ランナーが回を始めたら 202 を返す。回は応答の後に続け、進み具合は `improvement_state` (`running`・`lastKind`) と配信の `app` の `settings_changed` で知らせる。改善を止めているときは、`pickLimit` があるときだけ手動の回を始める。回の手順 (拾う・まとめる・改善案を作る・基準の見直し) は止めていても行い、回の状態と進み具合も書く。
 
 - 400 `invalid_input`: `pickLimit` が 1 以上の整数でない、または知らない項目がある (`message` は「拾う会話の件数は 1 以上の整数で指定してください」)
 - 409 `conflict`: ほかの回が動いている (`message` は「回が動いています。終わってから、もう一度始めてください」)。改善を止めていて `pickLimit` が無い (`message` は「改善を止めているときは、拾う会話の件数を入れてください」)
@@ -1212,12 +1225,12 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | `ImprovementGit` の本物を、本物の git で確かめるテスト | テスト | `src/runner/modules/flow/adapter/improvement-git.test.ts` | 足す |
 | Port の偽物に `ImprovementGit` の新しい口を足し、`listFiles` を消す | テスト | `src/test/fake-git.ts` | 足す |
 | ランナーの口 (変更の単位の採用・却下・コメント・まとめて反映・失敗の会話・手動の回)。手動の回で拾う会話の件数 (`pickLimit`) を受け取る。改善を止めているときは `pickLimit` があるときだけ通し、無ければ 409 を返す | API ハンドラ | `src/runner/modules/flow/adapter/improvement-handler.ts` | 足す |
-| 回の手順 4 を呼ぶ。手順の件数に基準の見直しを足す。止めているあいだも `pickLimit` を指定した手動の回を始め、その回の手順を行う | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
+| 回の手順 4 を呼ぶ。手順の件数に基準の見直しを足す。止めているあいだも `pickLimit` を指定した手動の回を始め、その回の手順を行う。`pickLimit` を指定した手動の回では、件数に数えて列に足した会話を覚えておき、手順 3 の候補を件数に数えた会話の候補に、手順 4 の教訓をその回で候補を寄せたか作った教訓に絞る | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
 | コメントの口、失敗の会話の口、返信の列、改善案の AI のセッションを組み立てる | インフラ | `src/runner/app.ts` | 足す |
 | `OpenParams` に読み取り専用のセッションの指定 (`readOnlyTools`) と `effort` を足す | ドメイン | `src/runner/modules/conversation/domain/agent-port.ts` | 足す |
 | 読み取りと検索のツールだけを渡すセッションの開き方 (Claude Code は `tools`・`settingSources`・実行前のパス確認、Codex は `approvalPolicy`・`sandbox`・設定) と、1 回きりの呼び出しのシステムプロンプトと `maxTurns` | アダプター | `src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
 | 改善案のセッションの利用量を `completion_usage` に書く | ユースケース・インフラ | `src/runner/modules/flow/usecase/improvement-session.ts`、`src/runner/modules/conversation/usecase/record-completion-usage.ts` | 足す |
-| 1 回きりの呼び出しの purpose からファイル選択の 4 つ (`improvement_files`・`improvement_comment_files`・`improvement_failure_files`・`improvement_reapply_files`) を消し、`askLessons` から改善案の呼び出しを消す。止めているあいだは会話を閉じたときの列への追加を止め、手動の回の分だけ列に足して拾う | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
+| 1 回きりの呼び出しの purpose からファイル選択の 4 つ (`improvement_files`・`improvement_comment_files`・`improvement_failure_files`・`improvement_reapply_files`) を消し、`askLessons` から改善案の呼び出しを消す。止めているあいだは会話を閉じたときの列への追加を止め、手動の回の分だけ列に足して拾う。手順 2 の `add` は、実際に列に足した会話の ID を返す | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
 | ランナーの口の登録と、起動時の後始末 | インフラ | `src/runner/main.ts` | 足す |
 | 改善案・変更の単位・コメント・反映の回・失敗の会話・判断の記録の読み出しと、差分の組み立て → improvements, improvement_lessons, improvement_items, improvement_comments, improvement_apply_runs, improvement_failure_messages, lessons, lesson_candidates, projects | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
 | `/api/improvements`・`/api/improvements/:id`・`/api/improvement-items/:id/*`・`/api/improvements/apply`・`/api/improvements/round` のハンドラ。手動の回の `pickLimit` の検査と中継 | API ハンドラ | `src/server/modules/flow/adapter/improvement-routes.ts` | 足す |
@@ -1269,6 +1282,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 - 受け入れ基準は `docs/design/USECASES.md` の UC-017 と UC-002 を変え、`docs/design/OVERVIEW.md` と `docs/design/UI_SKETCH.html` の `pc-improvements`・`pc-improvements--stopped`・`phone-improvements`・`phone-improvements--stopped` を合わせる。
 - コードとテストでは、`improvement-integration.test.ts` の既存の 409 の文言の期待値を変え、改善案の画面の領域・キーの割り当て・横スクロール・止めているときの入力欄と手動の回の結合テストを足す。
 - 止めているあいだの手動の回を通すため、回の実行ごとに印を持たせ、`lesson-round.ts` の `begin`・`canContinue`・`merge`、`lesson-queue.ts` の `askLessons`・`extractConversation`・`runExtract`・`stopped`・`add` (会話を閉じたときは止めたまま)、`improvement-proposals.ts` の `stopped()` と `requireEnabled` のゲートを、その印がある回だけ通す
+- 手動の回で拾う会話の件数を指定したときの手順 3・4 の対象の範囲を変える。`features/lessons.md`「回」と `docs/design/USECASES.md` の UC-017 の BR-137・代替フロー F・H・受け入れ基準を合わせる。`src/runner/modules/flow/improvement-integration.test.ts` の既存の結合テスト (`その件数だけの手動の回が始まって改善案ができる`) を直す。このテストは、拾った会話の候補から作った教訓が対象になるときに改善案ができることを確かめる形にする。以前からある対象教訓がその回に処理されないことも合わせて確かめる。`src/runner/modules/flow/lesson-integration.test.ts` の手動の回のテストにも、以前からたまっている候補と改善案の対象の教訓が処理されないことを確かめるものを足す
 
 ## テスト方針
 
@@ -1285,7 +1299,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）まとめる AI が種類の違う候補を 1 つの教訓に寄せると、その組は反映され、教訓の種類は変わらない | 結合 |
 | （US-089）mantra が会話に足した指示と、mantra が会話に送った発言が、教訓を拾う AI に渡る | 結合 |
 | （US-089）改善を止めているあいだは自動では教訓を拾わず、再開した後の回か、止めているあいだに始めた手動の回で、止めていたあいだに閉じた会話を拾う | 結合 |
-| （US-089）改善案の対象になった教訓があると、次の回で、同じ直す先の関係する教訓をまとめた 1 つの改善案ができ、教訓の根拠と差分と説明を持つ | 結合 |
+| （US-089）改善案の対象になった教訓があると、次の回 (件数を指定した手動の回は、その回で候補を寄せたか作った教訓だけ) で、同じ直す先の関係する教訓をまとめた 1 つの改善案ができ、教訓の根拠と差分と説明を持つ | 結合 |
 | （US-089）改善案を作る AI が、同じ直す先のレビュー待ちの改善案と同じことを防ぐ教訓だと判断すると、新しい改善案を作らずにその改善案に教訓を足し、差分を作り直す | 結合 |
 | （US-089）改善案を作る AI が、1 つのプロジェクトだけの話と判断すると、改善案を作らずに除外し、根拠が同じプロジェクトなら教訓の直す先がそのプロジェクトになる | 結合 |
 | （US-089）改善案を作る AI が、直す先に同じ規則がもうあると判断すると、改善案を作らずに除外し、教訓は却下と同じ扱いになる | 結合 |

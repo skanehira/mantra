@@ -417,19 +417,20 @@ export function createLessonQueue(
   }
 
   function add(ids: string[], source: "close" | "round" = "close", limit?: number) {
-    if (stopped()) return;
-    if (source === "close" && !repo.enabled()) return;
+    const added: string[] = [];
+    if (stopped()) return added;
+    if (source === "close" && !repo.enabled()) return added;
     if (active.size === 0 && pending.size === 0) settledQuota = null;
-    let added = 0;
     for (const id of ids) {
       if (pending.has(id) || active.has(id)) continue;
       if (source === "close" && !repo.queueableOnClose(id)) continue;
-      if (limit !== undefined && added >= limit) break;
+      if (limit !== undefined && added.length >= limit) break;
       pending.add(id);
-      added++;
+      added.push(id);
       progress.added();
     }
     startNext();
+    return added;
   }
 
   return {

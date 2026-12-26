@@ -131,18 +131,22 @@ export function createLessonRound(options: Dependencies) {
     deps.round = { allowStopped };
     const canContinue = () =>
       !deps.round?.limit && !stop.signal.aborted && (deps.round?.allowStopped || repo.enabled());
+    let picked: Set<string> | undefined;
     try {
       if (!urgent) {
         const unread = repo.unread();
         const retryIds = kind === "daily" ? repo.retryWaiting() : [];
-        queue.add(unread, "round", kind === "manual" ? pickLimit : undefined);
+        const added = queue.add(unread, "round", kind === "manual" ? pickLimit : undefined);
+        if (kind === "manual" && pickLimit !== undefined) picked = new Set(added);
         if (kind === "daily") queue.add(retryIds, "round");
         startStep("pick", queue.size());
         const quota = await queue.idle();
         if (quota) deps.round.limit ??= quota;
         if (!canContinue()) return;
       }
-      const pending = repo.pending().filter((item) => !deferred.has(item.id));
+      const pending = repo
+        .pending()
+        .filter((item) => !deferred.has(item.id) && (!picked || picked.has(item.conversationId)));
       const touched = new Set<string>();
       const groups = lessonGroups(pending, urgent, retry, options.groupSize);
       startStep("summarize", groups.length);
@@ -165,9 +169,12 @@ export function createLessonRound(options: Dependencies) {
         }
       }
       if (!canContinue()) return;
+      const onlyTouched = urgent || picked !== undefined;
       const targets = repo
         .lessons()
-        .filter((lesson) => (!urgent || touched.has(lesson.id)) && isImprovementTarget(lesson));
+        .filter(
+          (lesson) => (!onlyTouched || touched.has(lesson.id)) && isImprovementTarget(lesson),
+        );
       state.lastError =
         (await options.propose(targets, deps.round, stepProgress("propose"))) ?? state.lastError;
     } catch {

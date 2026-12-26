@@ -7,6 +7,7 @@ import {
   conversationEvents,
   completionUsage,
   conversations,
+  improvementLessons,
   improvements,
   lessonCandidates,
   lessonFailures,
@@ -477,6 +478,158 @@ it("（US-089）改善を止めているあいだは会話を閉じても列に�
       .map(([params]) => /1 user_message (.+)/.exec(params.prompt)?.[1]),
   ).toEqual(["止めているあいだの会話"]);
   expect(scanned().map((row) => row.conversationId)).toEqual(["closed-while-stopped"]);
+});
+
+it("（US-089）手動の回に拾う会話の件数を指定すると、件数に数えた会話の候補だけをまとめ、以前からたまっている候補と改善案の対象の教訓は処理しない", async () => {
+  f.git.init(f.home);
+  f.db
+    .insert(lessons)
+    .values({ id: "L", projectId: "p", ...fields, createdAt: 1, updatedAt: 1 })
+    .run();
+  f.db
+    .insert(lessonCandidates)
+    .values([
+      {
+        id: "L-A",
+        conversationId: "A",
+        projectId: "p",
+        conversationStartedAt: 1,
+        conversationTitle: "A",
+        seqFrom: 1,
+        seqTo: 2,
+        occurredAt: 10,
+        ...fields,
+        flagged: false,
+        urgency: "normal",
+        note: "索引がなかった",
+        lessonId: "L",
+        discardReason: null,
+        createdAt: 10,
+      },
+      {
+        id: "L-B",
+        conversationId: "B",
+        projectId: "p",
+        conversationStartedAt: 1,
+        conversationTitle: "B",
+        seqFrom: 1,
+        seqTo: 2,
+        occurredAt: 20,
+        ...fields,
+        flagged: false,
+        urgency: "normal",
+        note: "索引がなかった",
+        lessonId: "L",
+        discardReason: null,
+        createdAt: 20,
+      },
+      {
+        id: "old-candidate",
+        conversationId: "old",
+        projectId: "p",
+        conversationStartedAt: 1,
+        conversationTitle: "old",
+        seqFrom: 1,
+        seqTo: 2,
+        occurredAt: 5,
+        ...fields,
+        statement: "以前からたまっている候補",
+        flagged: false,
+        urgency: "normal",
+        note: "以前",
+        lessonId: null,
+        discardReason: null,
+        createdAt: 5,
+      },
+    ])
+    .run();
+  for (const [id, at, text] of [
+    ["q1", 50, "hold-one"],
+    ["q2", 60, "hold-two"],
+    ["q3", 70, "hold-three"],
+    ["q4", 80, "hold-four"],
+    ["c1", 100, "c1"],
+    ["c2", 200, "c2"],
+  ] as const)
+    seed(id, { closedAt: at }, text);
+  const extractPrompts: string[] = [];
+  const consolidationPrompts: string[] = [];
+  const complete = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      extractPrompts.push(params.prompt);
+      await complete(params);
+      const id = /1 user_message (.+)/.exec(params.prompt)?.[1] ?? "";
+      return reply([{ ...candidate, statement: `候補-${id}`, flagged: true }]);
+    }
+    if (params.purpose === "lesson_consolidate") {
+      consolidationPrompts.push(params.prompt);
+      const group = JSON.parse(params.prompt.split("\n候補\n")[1]!.split("\n既存の教訓\n")[0]!) as {
+        id: string;
+        statement: string;
+      }[];
+      return reply([
+        {
+          op: "create",
+          ...fields,
+          statement: group[0]!.statement,
+          candidates: group.map((row) => row.id),
+        },
+      ]);
+    }
+    return complete(params);
+  };
+  for (const id of ["q1", "q2", "q3", "q4"]) f.runner.lessons.conversationClosed(id);
+  await vi.waitFor(() => expect(extractPrompts).toHaveLength(3), { interval: 1 });
+  expect(f.runner.lessons.manual(1)).toBe(true);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  f.runner.lessons.conversationClosed("c2");
+  for (const match of ["hold-one", "hold-two", "hold-three"]) f.agent.releaseCompletion(match);
+  await vi.waitFor(
+    () => expect(extractPrompts.some((prompt) => prompt.includes("hold-four"))).toBe(true),
+    { interval: 1 },
+  );
+  f.agent.releaseCompletion("hold-four");
+  await f.runner.lessons.idle();
+  expect(extractPrompts.map((prompt) => /1 user_message (.+)/.exec(prompt)?.[1])).toEqual([
+    "hold-one",
+    "hold-two",
+    "hold-three",
+    "hold-four",
+    "c1",
+    "c2",
+  ]);
+  expect(
+    consolidationPrompts.map((prompt) =>
+      (
+        JSON.parse(prompt.split("\n候補\n")[1]!.split("\n既存の教訓\n")[0]!) as {
+          statement: string;
+        }[]
+      ).map((row) => row.statement),
+    ),
+  ).toEqual([["候補-c1"]]);
+  const newLesson = f.db
+    .select()
+    .from(lessons)
+    .all()
+    .find((row) => row.statement === "候補-c1")!;
+  const groupPrompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_group")
+    .map((call) => call.prompt);
+  expect(groupPrompts).toHaveLength(1);
+  expect(groupPrompts[0]).toContain(`"id":"${newLesson.id}"`);
+  expect(groupPrompts[0]).not.toContain('"id":"L"');
+  const created = f.db.select().from(improvements).all();
+  expect(created).toHaveLength(1);
+  expect(f.db.select().from(improvementLessons).all()).toEqual([
+    { improvementId: created[0]!.id, lessonId: newLesson.id },
+  ]);
+  expect(
+    candidates()
+      .filter((row) => row.lessonId === null)
+      .map((row) => row.conversationId)
+      .sort(),
+  ).toEqual(["c2", "old", "q1", "q2", "q3", "q4"]);
 });
 
 it("（US-089）記録依頼の 5 分後に急ぎの候補をまとめ、途中で増えた high で時計を延ばさない", async () => {

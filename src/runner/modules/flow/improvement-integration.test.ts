@@ -2847,7 +2847,7 @@ it("（US-089）改善を止めているあいだは自動で教訓を拾わず�
     direction: "short",
     firstFailedStage: "design",
     target: "project",
-    flagged: false,
+    flagged: true,
     urgency: "normal",
     seqFrom: 1,
     seqTo: 3,
@@ -2909,14 +2909,32 @@ it("（US-089）改善を止めているあいだは自動で教訓を拾わず�
   });
   await f.runner.lessons.idle();
   expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual(["c1"]);
+  const created = rows();
+  expect([created.length, improvementState()!.lastKind]).toEqual([1, "manual"]);
+  const newLesson = f.db
+    .select()
+    .from(lessons)
+    .all()
+    .find((row) => row.statement === extracted.statement)!;
+  expect(created[0]!.title).toBe(proposal.title);
+  expect(created[0]!.body).toBe(proposal.body);
+  expect(itemsOf(created[0]!.id).map((item) => item.path)).toEqual(["docs/rule.md"]);
   expect(
     f.db
-      .select()
-      .from(lessons)
-      .all()
-      .map((row) => row.statement),
-  ).toContain(extracted.statement);
-  expect([rows().length, improvementState()!.lastKind]).toEqual([1, "manual"]);
+      .select({ lessonId: improvementLessons.lessonId })
+      .from(improvementLessons)
+      .where(eq(improvementLessons.improvementId, created[0]!.id))
+      .all(),
+  ).toEqual([{ lessonId: newLesson.id }]);
+  expect(
+    f.db.select().from(improvementLessons).where(eq(improvementLessons.lessonId, "L")).all(),
+  ).toEqual([]);
+  const groupPrompts = sessions.calls
+    .filter((call) => call.purpose === "improvement_group")
+    .map((call) => call.prompt);
+  expect(groupPrompts).toHaveLength(1);
+  expect(groupPrompts[0]).toContain(`"id":"${newLesson.id}"`);
+  expect(groupPrompts[0]).not.toContain('"id":"L"');
 });
 
 const ruleExistsCases = [
@@ -3458,6 +3476,83 @@ it("（US-089）手動の回に指定した拾う会話の件数は保存され�
     "c2",
     "c3",
   ]);
+});
+
+it("（US-089）手動の回に拾う会話の件数を指定して件数に数えた会話の候補が 0 件のときは、まとめる AI と改善案を作る AI を呼ばず、基準の見直しだけを行う", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [created] = rows();
+  const item = itemsOf(created!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/reject`, { reason: "規則が重なる" });
+  const rejectedAt = itemsOf(created!.id)[0]!.updatedAt;
+  lesson("M");
+  f.db
+    .insert(lessonCandidates)
+    .values({
+      id: "old-candidate",
+      conversationId: "old",
+      projectId: "p",
+      conversationStartedAt: 1,
+      conversationTitle: "old",
+      seqFrom: 1,
+      seqTo: 2,
+      occurredAt: 5,
+      kind: "missing_viewpoint",
+      statement: "以前からたまっている候補",
+      appliesWhen: "検索を足すとき",
+      ruleStatus: "absent",
+      direction: "short",
+      firstFailedStage: "design",
+      target: "project",
+      flagged: false,
+      urgency: "normal",
+      note: "以前",
+      lessonId: null,
+      discardReason: null,
+      createdAt: 5,
+    })
+    .run();
+  setImprovementState();
+  seedConversation("c1", 100);
+  const completePurposes: string[] = [];
+  const complete = f.agent.complete.bind(f.agent);
+  f.agent.complete = async (params) => {
+    completePurposes.push(params.purpose);
+    if (params.purpose === "lesson_extract") return ok(completion("[]"));
+    if (params.purpose === "lesson_consolidate") {
+      const group = JSON.parse(params.prompt.split("\n候補\n")[1]!.split("\n既存の教訓\n")[0]!) as {
+        id: string;
+      }[];
+      return ok(
+        completion(
+          JSON.stringify(
+            group.map((row) => ({ op: "discard", candidate: row.id, reason: "一度きり" })),
+          ),
+        ),
+      );
+    }
+    return complete(params);
+  };
+  const callsBefore = sessions.calls.length;
+  expect(await respond("/improvements/round", { pickLimit: 1 })).toEqual({
+    status: 202,
+    body: {},
+  });
+  await f.runner.lessons.idle();
+  expect(completePurposes).toEqual(["lesson_extract"]);
+  expect(sessions.calls.slice(callsBefore).map((call) => call.purpose)).toEqual([
+    "criteria_update",
+  ]);
+  expect(rows().map((row) => row.id)).toEqual([created!.id]);
+  expect(
+    f.db.select().from(improvementLessons).where(eq(improvementLessons.lessonId, "M")).all(),
+  ).toEqual([]);
+  expect(
+    f.db.select().from(lessonCandidates).where(eq(lessonCandidates.id, "old-candidate")).get()!
+      .lessonId,
+  ).toBeNull();
+  expect(improvementState()!.criteriaCheckedAt).toBe(rejectedAt);
 });
 
 it("（US-089）手動の回の要求の拾う会話の件数が 1 以上の整数でないか、知らない項目があるときは、400 invalid_input を返して回を始めない", async () => {
