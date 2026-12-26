@@ -55,7 +55,7 @@ async function fixture() {
   return { agent, runner, root, idle };
 }
 
-it("（US-021）スレッドの AI には、スレッド用の判断の求め方とファイルを直さない指示が届き、元の会話の工程と実装の指示は届かない", async () => {
+it("（US-021）スレッドの AI には、判断の求め方とファイルを直さない指示が届き、元の会話の工程と実装の指示は届かない", async () => {
   const t = await fixture();
   const chat = (
     await t.runner.runtime.start({
@@ -78,7 +78,6 @@ it("（US-021）スレッドの AI には、スレッド用の判断の求め方
   const opened = t.agent.opened.find((params) => params.context.conversationId === thread)!;
   expect(opened.appendSystemPrompt).toContain(questionGuidance({ kind: "thread" }));
   expect(opened.appendSystemPrompt).toContain(threadGuidance({ kind: "thread" }));
-  expect(opened.appendSystemPrompt).not.toContain(questionGuidance({ kind: "chat" }));
   expect(opened.appendSystemPrompt).not.toContain(stageInstructions({ kind: "chat" }));
   expect(opened.appendSystemPrompt).not.toContain(implementationInstructions({ kind: "chat" }));
   expect(opened.systemPromptSnapshot).toBe(false);

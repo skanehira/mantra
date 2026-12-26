@@ -1970,6 +1970,17 @@ it("（US-093）開発者が質問に答えると、次に概要を書き直す�
     await runner.runtime.answer(id, question.payload.request_id, {
       "0": { choices: ["UTF-8"], text: null },
     });
+    await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("waiting_answer");
+    const asked = runner.runtime.store
+      .events(id)
+      .find(
+        (event) =>
+          event.type === "question" && event.payload.request_id !== question.payload.request_id,
+      );
+    if (asked?.type !== "question") throw new Error("質問がありません");
+    await runner.runtime.answer(id, asked.payload.request_id, {
+      "0": { choices: [], text: "止めなくていい" },
+    });
     await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe("idle");
     (
       await runner.runtime.send(id, { text: "止めなくていい", images: [], origin: "developer" })
@@ -1981,7 +1992,7 @@ it("（US-093）開発者が質問に答えると、次に概要を書き直す�
       .toBe(
         [
           "Q: 文字コードはどれにしますか\nA: UTF-8",
-          "AI の質問: 手元のサーバーを止めますか?",
+          "Q: 手元のサーバーを止めますか?\nA: 止めなくていい",
           "ツール: mcp__mantra__ask_developer (成功)",
           "開発者: 止めなくていい",
           "AI: 了解しました",

@@ -49,6 +49,12 @@ export const MENU_MAIN = "cm-menu-main";
 export const MENU_DANGER = "cm-menu-danger";
 export const MENU_DONE = "cm-menu-done";
 export const MENU_DESCRIPTION = "cm-menu-description";
+export const MENU_PLAIN = "cm-menu-plain";
+export const MENU_PLAIN_CURSOR = "cm-menu-plain-cursor";
+export const MENU_PLAIN_LAST = "cm-menu-plain-last";
+export const MENU_PLAIN_NUMBER = "cm-menu-plain-number";
+export const MENU_PLAIN_NAME = "cm-menu-plain-name";
+export const MENU_PLAIN_DESCRIPTION = "cm-menu-plain-description";
 export const COLUMN = "cm-column";
 export const COLUMN_HANG = "cm-hang";
 export const TOOL_ELBOW = "cm-tool-elbow";
@@ -558,6 +564,45 @@ function createBufferTheme(side: BufferSide): Extension {
         borderRadius: "inherit",
         color: "var(--color-surface)",
       },
+    [`.cm-line.${MENU_PLAIN}`]: {
+      paddingTop: "0",
+      paddingBottom: "0",
+      lineHeight: "22px",
+      borderRadius: "0",
+      backgroundColor: "transparent",
+      position: "relative",
+    },
+    [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_LAST}`]: { paddingBottom: "12px" },
+    [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_NUMBER}`]: {
+      fontFamily: "var(--font-mono)",
+      fontSize: "12px",
+      color: "var(--color-muted)",
+    },
+    [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_NAME}`]: {
+      fontSize: "13px",
+      textAlign: "left",
+      minWidth: "0",
+      overflowWrap: "anywhere",
+    },
+    [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_NAME}.${MENU_MAIN}`]: {
+      color: "var(--color-accent)",
+      fontWeight: "700",
+    },
+    [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_DESCRIPTION}`]: {
+      fontSize: "12px",
+      color: "var(--color-muted)",
+    },
+    [`${activeLine}.${MENU_PLAIN}.${MENU_PLAIN_CURSOR}`]: {
+      backgroundColor: "var(--color-sel)",
+    },
+    [`${activeLine}.${MENU_PLAIN}.${MENU_PLAIN_CURSOR}::before`]: {
+      content: '"›"',
+      position: "absolute",
+      left: "-8px",
+      top: "0",
+      color: "var(--color-accent)",
+      fontWeight: "700",
+    },
     ".cm-vim-panel": {
       backgroundColor: "var(--color-surface)",
       borderTop: "1px solid var(--color-line)",

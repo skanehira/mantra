@@ -124,6 +124,43 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
   expect(errors).toEqual([]);
 });
 
+test("（US-016）PC で「選択肢にない (自由に書く)」から入力欄を開いて答え、質問と回答が会話に残る", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const conversation = conversationFrame(page);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("選択肢にない答えを試す");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+
+  await expect(conversation.getByText(/自由記述の期限はどうしますか\?/)).toBeVisible();
+  await capture(page, "PC で質問と選択肢が出る");
+
+  await page.keyboard.press("3");
+  await page.keyboard.press("Enter");
+  const answer = page.getByRole("textbox", { name: "Q1 への回答" });
+  await expect(answer).toBeFocused();
+  await page.keyboard.type("45 分にしたい");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  await expect(conversation.getByText(/45 分にしたい/).first()).toBeVisible();
+  await capture(page, "選択肢にない自由記述の入力欄に書いた状態");
+
+  await page.keyboard.press("4");
+  await page.keyboard.press("Enter");
+  await expect(conversation.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(conversation.getByText(/45 分にしたい/).first()).toBeVisible();
+  await expect(conversation.getByText(/自由記述の期限はどうしますか\?/)).toBeVisible();
+  await capture(page, "回答を送ると質問と回答が残り AI が続きを書く");
+});
+
 test("（US-046）指示をまだ送っていない会話でも、入力欄の先頭で / を打つとスキルが候補のウィンドウに並び、Ctrl+n で選んで Enter を押すと /<スキルの名前> が入力欄に入る", async ({
   page,
 }) => {

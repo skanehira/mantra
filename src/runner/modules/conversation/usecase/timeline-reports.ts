@@ -9,7 +9,7 @@ import {
 import { formatTimelinePlan } from "../../../../shared/progress/timeline-format";
 import { readRecapReply } from "../../../../shared/progress/timeline-recap";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
-import { toolQuestionTexts } from "../../../../shared/recap/tool-questions";
+import { questionCallDisplay } from "../../../../shared/recap/tool-questions";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
@@ -64,6 +64,7 @@ function excerpts(events: readonly StoredEvent[], after: number, through: number
   const childCalls = new Map<string, { seq: number; name: string }>();
   const successes = new Map<string, number>();
   const questions = new Map<string, Extract<StoredEvent, { type: "question" }>["payload"]>();
+  const results = new Map<string, Extract<StoredEvent, { type: "tool_result" }>["payload"]>();
   const answered = new Set<string>();
   for (const event of events) {
     if (event.seq > through) break;
@@ -75,9 +76,12 @@ function excerpts(events: readonly StoredEvent[], after: number, through: number
       else if (isTimelineWrite(name) && !childCalls.has(id))
         childCalls.set(id, { seq: event.seq, name });
     }
-    if (event.type === "tool_result" && !event.payload.is_error) {
-      const id = event.payload.tool_use_id;
-      if (!successes.has(id)) successes.set(id, event.seq);
+    if (event.type === "tool_result") {
+      results.set(event.payload.tool_use_id, event.payload);
+      if (!event.payload.is_error) {
+        const id = event.payload.tool_use_id;
+        if (!successes.has(id)) successes.set(id, event.seq);
+      }
     }
     if (event.type === "retracted") retracted.add(event.payload.seq);
   }
@@ -100,10 +104,16 @@ function excerpts(events: readonly StoredEvent[], after: number, through: number
     if (event.type === "assistant_text" && event.payload.parent_tool_use_id === null)
       line = `AI: ${event.payload.text}`;
     if (event.type === "tool_use" && isWork(event)) {
-      const asked = toolQuestionTexts(event.payload);
-      line = asked
-        ? asked.map((text) => `AI の質問: ${text}`).join("\n")
-        : `ツール: ${event.payload.name}`;
+      const display = questionCallDisplay(
+        event.payload,
+        results.get(event.payload.tool_use_id) ?? null,
+      );
+      line =
+        display?.format === "new"
+          ? undefined
+          : display?.format === "old"
+            ? display.texts.map((text) => `AI の質問: ${text}`).join("\n")
+            : `ツール: ${event.payload.name}`;
     }
     if (event.type === "question" && !answered.has(event.payload.request_id))
       line = event.payload.questions.map(({ question }) => `AI の質問: ${question}`).join("\n");

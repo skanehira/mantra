@@ -1098,8 +1098,10 @@ class CodexSession implements AgentSession {
         const registered = this.params.appTools.find((entry) => entry.name === name);
         if (!registered || isSessionMcpTool(name) || !tool.startsWith(codexToolPrefix))
           return toolResult(`このツールはこの会話では使えません: ${name}`, false);
-        const validated = z.strictObject(registered.input).safeParse(input);
-        if (!validated.success) return toolResult(validated.error.message, false);
+        if (name !== "ask_developer") {
+          const validated = z.strictObject(registered.input).safeParse(input);
+          if (!validated.success) return toolResult(validated.error.message, false);
+        }
         try {
           const result = await registered.handler(input, this.params.context);
           return toolResult(result.text, !result.isError);

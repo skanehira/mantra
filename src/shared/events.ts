@@ -51,7 +51,13 @@ export const questionsSchema = z.array(
   z.object({
     question: z.string(),
     header: z.string(),
-    options: z.array(z.object({ label: z.string(), description: z.string() })),
+    options: z.array(
+      z.object({
+        label: z.string(),
+        description: z.string(),
+        recommended: z.boolean().optional(),
+      }),
+    ),
     multi_select: z.boolean(),
   }),
 );
@@ -166,6 +172,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       is_error: z.boolean(),
       content: z.string().optional(),
       lines: z.number().int().nonnegative().optional(),
+      question_answer: z.literal(true).optional(),
       truncated: z.boolean(),
       bytes: z.number(),
       images: z.array(z.object({ id: z.string(), media_type: z.string() })).optional(),
@@ -366,7 +373,9 @@ export function publicToolResultPayload(payload: Record<string, unknown>): Recor
       : typeof rest.lines === "number"
         ? rest.lines
         : 0;
-  return { ...rest, lines };
+  const questionAnswer =
+    typeof content === "string" && content.startsWith("開発者の回答:") ? true : undefined;
+  return { ...rest, lines, ...(questionAnswer ? { question_answer: true } : {}) };
 }
 
 export function publicEvent<T extends ConversationEvent>(event: T): T {

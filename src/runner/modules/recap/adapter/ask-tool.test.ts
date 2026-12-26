@@ -1,58 +1,195 @@
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { AppToolRegistry } from "../../conversation/usecase/app-tool-registry";
-import { registerAskTool } from "./ask-tool";
+import { registerAskTool, type AskToolDependencies } from "./ask-tool";
 
 const context = { conversationId: "c", projectId: "p" };
-function askTool() {
+function askTool(deps: Partial<AskToolDependencies> = {}) {
+  const ask = vi.fn<AskToolDependencies["ask"]>(
+    deps.ask ??
+      (async (_id, questions) =>
+        Object.fromEntries(questions.map((_, index) => [String(index), "はい"]))),
+  );
   const registry = new AppToolRegistry();
-  registerAskTool(registry);
-  return { tool: registry.all("chat").find(({ name }) => name === "ask_developer")! };
+  registerAskTool(registry, { ask });
+  return { tool: registry.all("chat").find(({ name }) => name === "ask_developer")!, ask };
 }
+
+const validQuestion = {
+  text: "コミットしてよいですか?",
+  options: [
+    { label: "はい", description: "コミットする", recommended: true },
+    { label: "いいえ", description: "コミットしない" },
+  ],
+};
 
 it("ask_developer は許可の確認なしで呼べる", () => {
   expect(askTool().tool.autoAllow).toBe(true);
 });
 
-it("ask_developer の説明は、回答や報告を書き終えてから番の最後に呼ぶよう求める", () => {
+it("ask_developer は会話とスレッドの両方に渡す", () => {
+  const registry = new AppToolRegistry();
+  registerAskTool(registry, { ask: vi.fn(async () => ({})) });
+  expect(registry.all("chat").map(({ name }) => name)).toContain("ask_developer");
+  expect(registry.all("thread").map(({ name }) => name)).toContain("ask_developer");
+});
+
+it("ask_developer の説明は、選択肢と推奨を構造で渡し、回答が届くまで待つよう求める", () => {
   expect(askTool().tool.description).toBe(
-    "開発者に判断を求める質問を 1 件ずつ渡します。渡した質問は、一覧の判断待ちに出て、開発者に通知されます。手で済む頼みごとと知らせは渡さず、発言に書いてください。質問への回答や報告を発言に書き終えてから、番の最後に呼んでください。サブエージェントからは呼ばず、この会話で呼んでください",
+    "開発者に判断を求める質問を 1 件ずつ渡します。選べる案があるときは options に案の名前と、選んだときに起きることを入れ、推奨の案に recommended を付けます。渡した質問は、画面の質問の区画と一覧の「判断待ち」に出て、開発者に通知されます。手で済む頼みごとと知らせは渡さず、発言に書いてください。回答が届くまで待ち、回答を読んでから続きを進めてください。サブエージェントからは呼ばず、この会話で呼んでください",
   );
 });
 
-it("ask_developer に質問を渡すと、答えは会話への発言で届くと返し、1 文だけ書いて番を終えるよう求める", async () => {
-  const { tool } = askTool();
-
-  expect(await tool.handler({ questions: [{ text: "コミットしてよいですか?" }] }, context)).toEqual(
-    {
-      text: "開発者に渡しました。答えは、この会話への発言で届きます。質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください",
-      isError: false,
-    },
-  );
-});
-
-it("ask_developer は入力のスキーマに合わない呼び出しを断る", async () => {
-  const { tool } = askTool();
-
-  expect(await tool.handler({ questions: [] }, context)).toEqual({
-    text: "questions には 1〜20 件の質問を入れ、text は 1〜2,000 字にしてください。",
-    isError: true,
+it("ask_developer は質問と選択肢を question の記録の形で渡し、回答を Q: / A: の文にして返す", async () => {
+  const { tool, ask } = askTool({
+    ask: vi.fn(async () => ({ "0": "はい: コミットする" })),
   });
+
+  expect(await tool.handler({ questions: [validQuestion] }, context)).toEqual({
+    text: "開発者の回答:\nQ: コミットしてよいですか?\nA: はい: コミットする",
+    isError: false,
+  });
+  expect(ask).toHaveBeenCalledWith("c", [
+    {
+      question: "コミットしてよいですか?",
+      header: "",
+      options: [
+        { label: "はい", description: "コミットする", recommended: true },
+        { label: "いいえ", description: "コミットしない" },
+      ],
+      multi_select: false,
+    },
+  ]);
 });
 
-it("ask_developer は questions と text の外に余計なキーがあっても受け取り、理由を捨てずに返す", async () => {
-  const { tool } = askTool();
+it("ask_developer は答えていない質問に (開発者は答えなかった) を入れ、options を省いた質問は選択肢なしで渡す", async () => {
+  const { tool, ask } = askTool({
+    ask: vi.fn(async () => ({ "0": "自由記述の答え" })),
+  });
 
   expect(
     await tool.handler(
-      { questions: [{ q: "Q4", text: "コミットしてよいですか?" }], extra: true },
+      {
+        questions: [
+          { text: "期限は?", options: [{ label: "30 分" }], multi_select: true },
+          { text: "理由は?" },
+        ],
+      },
       context,
     ),
   ).toEqual({
-    text: "開発者に渡しました。答えは、この会話への発言で届きます。質問の中身や回答を繰り返さず、「判断を待ちます」の 1 文だけを書いて番を終えてください",
+    text: "開発者の回答:\nQ: 期限は?\nA: 自由記述の答え\n\nQ: 理由は?\nA: (開発者は答えなかった)",
     isError: false,
   });
-  expect(await tool.handler({ questions: [{ q: "Q4", text: "" }] }, context)).toEqual({
-    text: "questions には 1〜20 件の質問を入れ、text は 1〜2,000 字にしてください。",
+  expect(ask).toHaveBeenCalledWith("c", [
+    {
+      question: "期限は?",
+      header: "",
+      options: [{ label: "30 分", description: "" }],
+      multi_select: true,
+    },
+    { question: "理由は?", header: "", options: [], multi_select: false },
+  ]);
+});
+
+it("ask_developer は回答待ちの質問があるときや割り込みで解かれたときに、エラーの結果を返す", async () => {
+  const waiting = askTool({
+    ask: vi.fn(async () => {
+      throw new Error("回答を待っている質問があります。答えてから渡し直してください");
+    }),
+  });
+  expect(await waiting.tool.handler({ questions: [validQuestion] }, context)).toEqual({
+    text: "回答を待っている質問があります。答えてから渡し直してください",
     isError: true,
   });
+
+  const interrupted = askTool({
+    ask: vi.fn(async () => {
+      throw new Error("開発者が割り込んだ");
+    }),
+  });
+  expect(await interrupted.tool.handler({ questions: [validQuestion] }, context)).toEqual({
+    text: "開発者が割り込んだ",
+    isError: true,
+  });
+});
+
+it.each([
+  ["20 問", Array.from({ length: 20 }, () => ({ text: "問い" }))],
+  ["選択肢 1 件", [{ text: "問い", options: [{ label: "A" }] }]],
+  [
+    "選択肢 20 件",
+    [{ text: "問い", options: Array.from({ length: 20 }, (_, i) => ({ label: `案${i}` })) }],
+  ],
+  ["label 100 字", [{ text: "問い", options: [{ label: "あ".repeat(100) }] }]],
+  [
+    "description 500 字",
+    [{ text: "問い", options: [{ label: "A", description: "あ".repeat(500) }] }],
+  ],
+  ["text 2,000 字", [{ text: "あ".repeat(2000) }]],
+  [
+    "options ありで multi_select を真",
+    [{ text: "問い", options: [{ label: "A" }], multi_select: true }],
+  ],
+])("ask_developer は上限内の入力 (%s) を受け付ける", async (_, questions) => {
+  const { tool } = askTool();
+
+  expect(await tool.handler({ questions }, context)).toMatchObject({ isError: false });
+});
+
+it.each([
+  ["0 問", []],
+  ["21 問", Array.from({ length: 21 }, () => ({ text: "問い" }))],
+  ["選択肢 0 件", [{ text: "問い", options: [] }]],
+  [
+    "選択肢 21 件",
+    [{ text: "問い", options: Array.from({ length: 21 }, (_, i) => ({ label: `案${i}` })) }],
+  ],
+  ["label 101 字", [{ text: "問い", options: [{ label: "あ".repeat(101) }] }]],
+  [
+    "description 501 字",
+    [{ text: "問い", options: [{ label: "A", description: "あ".repeat(501) }] }],
+  ],
+  ["text 0 字", [{ text: "" }]],
+  ["text 2,001 字", [{ text: "あ".repeat(2001) }]],
+  [
+    "recommended が 2 件",
+    [
+      {
+        text: "問い",
+        options: [
+          { label: "A", recommended: true },
+          { label: "B", recommended: true },
+        ],
+      },
+    ],
+  ],
+  ["options 無しで multi_select を真", [{ text: "問い", multi_select: true }]],
+  ["label に改行", [{ text: "問い", options: [{ label: "A\nB" }] }]],
+  [
+    "description に改行",
+    [{ text: "問い", options: [{ label: "A", description: "一行目\n二行目" }] }],
+  ],
+])(
+  "ask_developer は上限外の入力と不正な組み合わせ (%s) を断り、質問を記録しない",
+  async (_, questions) => {
+    const { tool, ask } = askTool();
+
+    const result = await tool.handler({ questions }, context);
+
+    expect({ isError: result.isError, called: ask.mock.calls }).toEqual({
+      isError: true,
+      called: [],
+    });
+    expect(result.text.length).toBeGreaterThan(0);
+  },
+);
+
+it("ask_developer は questions の外に余分なキーがある呼び出しを断り、質問を記録しない", async () => {
+  const { tool, ask } = askTool();
+
+  expect(await tool.handler({ questions: [{ text: "問い" }], extra: true }, context)).toEqual({
+    text: "questions のほかに余分な項目があります。questions だけを渡してください。",
+    isError: true,
+  });
+  expect(ask).not.toHaveBeenCalled();
 });

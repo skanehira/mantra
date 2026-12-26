@@ -211,7 +211,13 @@ const questions = z.array(
   z.object({
     question: z.string(),
     header: z.string(),
-    options: z.array(z.object({ label: z.string(), description: z.string() })),
+    options: z.array(
+      z.object({
+        label: z.string(),
+        description: z.string(),
+        recommended: z.boolean().optional(),
+      }),
+    ),
     multiSelect: z.boolean().default(false),
   }),
 );
@@ -628,7 +634,11 @@ export class ClaudeAgentSdk implements AgentPort {
                   questions: raw.map((q) => ({
                     question: q.question,
                     header: q.header,
-                    options: q.options,
+                    options: q.options.map((option) => ({
+                      label: option.label,
+                      description: option.description,
+                      ...(option.recommended === true ? { recommended: true } : {}),
+                    })),
                     multi_select: q.multiSelect,
                   })),
                   ...agent,

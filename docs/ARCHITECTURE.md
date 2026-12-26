@@ -67,7 +67,7 @@ flowchart LR
 | コンテキスト | 画面 (`src/front`) | 画面のサーバー (`src/server/modules`) | ランナー (`src/runner/modules`) |
 | --- | --- | --- | --- |
 | `conversation` | `lib/conversation/`、`pages/conversation/` | 指示・下書き・回答などの API と記録の読み取り。AI を動かす操作はランナーへ送る | 会話ごとの Agent SDK の実行、記録の保存、届く前の指示、アプリのツールの登録、利用枠の戻りを待つタイマー |
-| `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、会話の種類ごとの判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
+| `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
 | `stock` | `lib/stock/`、`components/stock/` | ストックの追加・編集と、送信の受付 | ストックの送信と、スレッドの分岐 |
 | `pull-request` | なし | なし | 会話に結びついた PR の確認 (`gh pr view` / `gh pr list --head`)、工程の移り変わりと PR の段階の記録 (`features/conversation-stage.md`「PR の確認」) |
 | `flow` | なし | 改善案の画面 | 教訓・改善案 (`features/lessons.md`、`features/improvements.md`) |

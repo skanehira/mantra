@@ -266,7 +266,8 @@ it("既読の後の最初の記録が選択式の質問の会話を開くと、�
     divider: screen.getByText("ここから未読").parentElement?.textContent,
   }).toEqual({
     scrolled: ["ここから未読"],
-    divider: "ここから未読Q1. 期限はどうしますか?30 分1 時間回答をまとめて送る (0 / 1 件)",
+    divider:
+      "ここから未読Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く回答をまとめて送る (0 / 1 件)",
   });
 });
 
@@ -942,11 +943,16 @@ it("（US-057）PC で書きかけた入力は、スマホで同じ会話を開�
   expect(screen.getByRole("textbox", { name: "返事" })).toHaveValue("PC で書いた続き");
 });
 
-it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、説明だけに書いてあれば印を付ける", async () => {
-  const asked = question(2, ["各行に出す (Recommended)", "並びの最後に 1 つだけ"]) as {
+it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、説明だけに書いてあれば印を付け、非推奨は推奨とみなさない", async () => {
+  const asked = question(2, [
+    "各行に出す (Recommended)",
+    "並びの最後に 1 つだけ",
+    "古いやり方",
+  ]) as {
     payload: { questions: { options: { label: string; description: string }[] }[] };
   };
   asked.payload.questions[0]!.options[1]!.description = "推奨";
+  asked.payload.questions[0]!.options[2]!.description = "非推奨";
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "決めて"),
     asked as never,
@@ -957,7 +963,111 @@ it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、�
     within(screen.getByRole("group", { name: "Q1" }))
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["各行に出す (Recommended)", "並びの最後に 1 つだけ推奨"]);
+  ).toEqual([
+    "A. 各行に出す (Recommended)",
+    "B. 並びの最後に 1 つだけ 推奨推奨",
+    "C. 古いやり方非推奨",
+    "選択肢にない (自由に書く)選ぶと入力欄が開く",
+  ]);
+});
+
+it("（US-029）スマホの質問の選択肢の行に記号・名前・説明と推奨の印が出て、選択肢にない場合は入力欄に書ける", async () => {
+  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+    userMessage(1, "期限を決めて"),
+    {
+      type: "question",
+      payload: {
+        request_id: "q2",
+        questions: [
+          {
+            question: "期限はどうしますか?",
+            header: "期限",
+            multi_select: false,
+            options: [
+              { label: "30 分", description: "短く切る", recommended: true },
+              { label: "1 時間", description: "長めに待つ" },
+            ],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+  ]);
+  await open(fixture);
+
+  const group = screen.getByRole("group", { name: "Q1" });
+  const band = group.closest(".border-l-2");
+  expect({
+    band: band?.className,
+    sendInBand: band?.contains(screen.getByRole("button", { name: /回答をまとめて送る/ })) ?? null,
+  }).toEqual({ band: "border-l-2 border-line pl-3", sendInBand: false });
+  const buttons = within(group).getAllByRole("button");
+  expect(
+    buttons.map((button) => ({
+      text: button.textContent,
+      pressed: button.getAttribute("aria-pressed"),
+      height: button.className.includes("min-h-[44px]"),
+    })),
+  ).toEqual([
+    { text: "A. 30 分 推奨短く切る", pressed: "false", height: true },
+    { text: "B. 1 時間長めに待つ", pressed: "false", height: true },
+    { text: "選択肢にない (自由に書く)選ぶと入力欄が開く", pressed: null, height: true },
+  ]);
+  expect(screen.queryByRole("textbox", { name: "Q1 に自由に答える" })).toBeNull();
+  await act(async () => fireEvent.click(buttons[2]!));
+  expect(screen.getByRole("textbox", { name: "Q1 に自由に答える" })).toBeVisible();
+});
+
+it("（US-029）スマホの質問の行は、区切りの無い長い名前と説明を折り返す", async () => {
+  const long = `https://example.com/${"a".repeat(200)}`;
+  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+    userMessage(1, "期限を決めて"),
+    {
+      type: "question",
+      payload: {
+        request_id: "q-long",
+        questions: [
+          {
+            question: long,
+            header: "期限",
+            multi_select: false,
+            options: [{ label: long.slice(0, 100), description: long }],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+  ]);
+  await open(fixture);
+
+  const group = screen.getByRole("group", { name: "Q1" });
+  const [choice] = within(group).getAllByRole("button");
+  const [row, name, description] = [...choice!.querySelectorAll("span")];
+  expect({
+    question: group.querySelector("p")!.className.includes("break-words"),
+    row: row!.className.includes("min-w-0") && row!.className.includes("break-words"),
+    name: name!.className.includes("break-words"),
+    description: description!.className.includes("break-words"),
+  }).toEqual({ question: true, row: true, name: true, description: true });
+
+  await act(async () =>
+    fixture.stores.get("c1")!.receiveEvent({
+      type: "answer",
+      payload: {
+        request_id: "q-long",
+        answers: { "0": { choices: [], text: long } },
+        as_message: false,
+      },
+      seq: 3,
+      createdAt: 3000,
+    } as never),
+  );
+  const answer = [...screen.getByRole("group", { name: "Q1" }).querySelectorAll("p")].find((p) =>
+    p.textContent?.includes("あなたの回答"),
+  )!;
+  expect(answer.className).toContain("break-words");
 });
 
 it("（US-057）PC で AI の質問に答えると、スマホでもその質問は回答済みになり、選んだ選択肢に印が付く", async () => {
@@ -993,8 +1103,8 @@ it("（US-057）PC で AI の質問に答えると、スマホでもその質問
   }).toEqual({
     answered: "回答済み",
     options: [
-      { label: "30 分", pressed: "false", disabled: true },
-      { label: "✓ 1 時間", pressed: "true", disabled: true },
+      { label: "A. 30 分", pressed: "false", disabled: true },
+      { label: "✓ B. 1 時間", pressed: "true", disabled: true },
     ],
   });
 });
@@ -1435,6 +1545,16 @@ it("（US-083）AI が質問を待つあいだは、会話の本文の末尾に�
   });
 });
 
+async function openFreeInput(group = "Q1") {
+  await act(async () => {
+    fireEvent.click(
+      within(screen.getByRole("group", { name: group })).getByRole("button", {
+        name: /選択肢にない \(自由に書く\)/,
+      }),
+    );
+  });
+}
+
 it("文章で答える欄の保存がつながらずに失敗すると、端末に残して開き直しても欄に戻り、つながったらサーバーに保存して端末に残した回答を消す", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
@@ -1442,7 +1562,8 @@ it("文章で答える欄の保存がつながらずに失敗すると、端末�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1452,7 +1573,7 @@ it("文章で答える欄の保存がつながらずに失敗すると、端末�
 
   await open(fixture);
   const restored = (
-    screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement
+    screen.getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement
   ).value;
   await act(async () => fixture.setConnected(true));
 
@@ -1493,10 +1614,10 @@ it("スマホで回答の保存が失敗しても、端末には同じ質問の�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 への回答" }), {
     target: { value: "架空の秘密" },
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q2 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q2 への回答" }), {
     target: { value: "通常の回答" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1519,9 +1640,9 @@ it("端末に残っていた秘密の回答を消し、通常の回答だけを�
   fixture.setConnected(false);
   await open(fixture);
 
-  expect(
-    (screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement).value,
-  ).toBe("");
+  expect((screen.getByRole("textbox", { name: "Q1 への回答" }) as HTMLTextAreaElement).value).toBe(
+    "",
+  );
   expect(fixture.services.unsent.get("c1")?.answers?.answers).toEqual(ordinary);
   await act(async () => fixture.setConnected(true));
   expect(fixture.api.saveAnswers.mock.calls).toEqual([["c1", 2, ordinary]]);
@@ -1540,7 +1661,7 @@ it("秘密の回答の保存中に質問が変わってから失敗しても、�
       }),
   );
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 への回答" }), {
     target: { value: "架空の秘密" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1557,18 +1678,22 @@ it("回答の保存に失敗した後に次の質問が届くと、次の質問�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
   await act(async () => fixture.clock.advance(500));
   await act(async () => fixture.stores.get("c1")!.receiveEvent(question(3, ["30 分", "1 時間"])));
   const next = screen.getAllByRole("group", { name: "Q1" }).at(-1)!;
+  await act(async () => {
+    fireEvent.click(within(next).getByRole("button", { name: /選択肢にない \(自由に書く\)/ }));
+  });
   const text = (
-    within(next).getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement
+    within(next).getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement
   ).value;
 
   await act(async () => {
-    fireEvent.click(within(next).getByRole("button", { name: "1 時間" }));
+    fireEvent.click(within(next).getByRole("button", { name: "B. 1 時間" }));
   });
 
   expect({ text, saved: fixture.api.saveAnswers.mock.calls }).toEqual({
@@ -1588,7 +1713,7 @@ it("回答の保存に失敗した質問がほかの端末で答えられると�
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
   await act(async () =>
     fixture.stores.get("c1")!.receiveEvent({
@@ -1629,9 +1754,10 @@ it("回答の保存の応答を待つあいだに書いた文は、その保存�
   );
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1643,8 +1769,8 @@ it("回答の保存の応答を待つあいだに書いた文は、その保存�
   await open(fixture);
 
   expect({
-    pressed: screen.getByRole("button", { name: "✓ 30 分" }).getAttribute("aria-pressed"),
-    text: (screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement).value,
+    pressed: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
+    text: (screen.getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement).value,
   }).toEqual({ pressed: "true", text: "移動の時間も入れて" });
 });
 
@@ -1655,9 +1781,10 @@ it("文章で答える欄に書いてすぐ「回答をまとめて送る」を�
   ]);
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
 
@@ -1699,10 +1826,10 @@ it("選択肢を押すと、回答の保存の応答を待たずに選んだ印�
   const release = holdSaveAnswers(fixture);
 
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
   const shown = {
-    pressed: screen.getByRole("button", { name: "✓ 30 分" }).getAttribute("aria-pressed"),
+    pressed: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
     send: screen.getByRole("button", { name: /回答をまとめて送る/ }).textContent,
   };
   await act(async () => release());
@@ -1738,12 +1865,13 @@ it("文の保存の応答を待つあいだに別の問いの選択肢を押す�
   ]);
   await open(fixture);
   const release = holdSaveAnswers(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => fixture.clock.advance(500));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "今日" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 今日" }));
   });
   await act(async () => release());
 
@@ -1774,9 +1902,10 @@ it("選択肢の保存の応答を待つあいだに文を書いてすぐ「回�
   await open(fixture);
   const release = holdSaveAnswers(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => {
@@ -1807,7 +1936,8 @@ it("「回答をまとめて送る」の前の文の保存が失敗すると、�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
 
@@ -1940,7 +2070,7 @@ it("複数選べる問いで 2 つ選び、ほかの問いに答えずに送る�
   ]);
   await open(fixture);
 
-  for (const label of ["API", "画面"])
+  for (const label of ["A. API", "B. 画面"])
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: label }));
     });

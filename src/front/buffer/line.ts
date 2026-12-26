@@ -98,6 +98,7 @@ export type LineInfo = {
   danger?: boolean;
   done?: boolean;
   group?: string;
+  plain?: true;
   mark?: string;
   markNode?: ReactNode;
   node?: (mark: PartMarker) => ReactNode;

@@ -314,11 +314,11 @@ type RunnerNotice =
 | `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
-| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
+| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`question_answer?` (成功した `ask_developer` の回答の結果のときだけ真)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
-| `question` | AI が選択式の質問を出したとき | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列) |
+| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)。`questions` の選択肢は `{ label, description, recommended? }` を持つ (`ask_developer` の `recommended` を写す) |
 | `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
 | `permission_request` | AI がツールの実行の許可を求めたとき | `request_id`、`tool_name`、`input`、`title?`、`reason?`、`blocked_path?` |
 | `permission_decision` | 開発者が許可か拒否をしたとき | `request_id`、`behavior`、`message?` |
@@ -336,7 +336,7 @@ type RunnerNotice =
 
 設定の変更 1 回につき、ランナーは `features/agent.md`「会話の設定」に従って記録を 1 件だけ書く。モデルの個別指定が無いときは null を書く。保存済みの記録では、接続先やモデルの項目がなくてもそのまま読む。
 
-- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す
+- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない
 
 引き継ぎの区切りは `agent_changed` だけである。区切りの後、指示を届けた番が正常に終わると、ランナーはその指示の `seq` を `turn_end.input_seq` に入れる。最新の区切りより後にこの記録があれば、引き継ぎは済んでいる。
 
@@ -396,7 +396,7 @@ type TurnEnd = {
 };
 type Question = {
   request_id: string;
-  questions: { question: string; header: string; options: { label: string; description: string }[]; multi_select: boolean }[];
+  questions: { question: string; header: string; options: { label: string; description: string; recommended?: boolean }[]; multi_select: boolean }[];
 };
 type Stopped = {
   reason: "user" | "restarted" | "api_error" | "error" | "credits_required" | "usage_limit"; // conversations.stop_reason と同じ値
@@ -693,6 +693,8 @@ SDK が始めた番で受け付けるのは、最後に指示を届けてから�
 - 受け付けたあとの `run_state` は、本書「会話の状態の移り変わり」の表で移る。例: 質問で `waiting_answer`、回答で `working`、番の `success` の終わりで `idle` になる
 - 回答と許可・拒否は、保留しているコールバックに返す。AI は同じ番の続きで答えを受け取る
 - 質問・許可の確認とその答えは、番の始まりの番号を変えない
+- アプリのツール `ask_developer` の呼び出しは、番が動いているあいだに届くので、ランナーが指示を送った番か SDK が始めた番として受け付ける。サブエージェントから呼ばれたときも同じに受け付ける。入力がスキーマに合わない呼び出しと、回答を待っている質問があるあいだの呼び出しは断る (`features/recap.md`「質問の受け取り」)
+- `ask_developer` の質問の `request_id` は、ランナーが呼び出しごとに発行する。回答はネイティブの質問ツールの質問と同じく保留している待ちに返し、待ちを解くと、ツールの戻りとして答えの文を返す
 
 SDK が始めた番で受け付けたあとの操作と出来事は、ランナーが指示を送った番と同じに扱う。違うのは、割り込みに失敗したときだけである (下の決定)。
 
@@ -1280,6 +1282,10 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 
 計画ツールは、会話の種類を問わず登録する。各エージェントの実装はツールを渡し、実行と結果を同じ呼び出し ID で記録する。順序が逆でも、タイムラインは保存した両方から計画を求める。
 
+アプリのツールの処理は、質問の回答を待つために長く返らないことがある (`ask_developer`)。`ask_developer` の処理は、会話の実行の `question()` と同じ手順で `question` の記録と `questions` の行を書き、回答が届くか、割り込みか停止で保留が解けると戻る。戻りの文は、答えを 1 問ずつ `Q: <質問の文>` と `A: <答えの文字列>` にした文とする。
+
+Codex の `item/tool/call` は、登録したツールの入力の検査を `z.strictObject` で先に行わず、`ask_developer` の処理に渡して、`ask_developer` の検査と直し方の文を使う。
+
 #### 偽物 (`ScriptedAgent`)
 
 テストと E2E は、台本どおりに `AgentOutput` を流す偽物を使う。
@@ -1719,6 +1725,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 番の始まりの番号 (本書「番の始まりの番号」)。SDK が始めた番の番号を持ち、指示を届けたら指示の番号に替える | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問と許可の確認を受け付ける番 (本書「質問と許可の確認を受け付ける番」)。`question()` と `askPermission()` の受け付けの条件に SDK が始めた番を足す。番が動いていないときの会話の AI の要求を、番が動き出すまで待たせ、出力の流れの終わりと実行の替わりで断る。SDK が始めた番で割り込みに失敗したら、割り込みを受けた印を戻す (`deliver` の割り込みの失敗の処理) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問と許可の確認の要求の `fromSubagent` と、`canUseTool` の `agentID` からの写し | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| `question()` をアプリのツールの処理からも呼べるようにする (質問の記録と回答待ちの保留は `src/runner/modules/conversation/usecase/ask-developer.ts` が持つ) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 偽物の `ask` の段が断られたときに、断りの文を覚えて次の段へ進む | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 偽物の AI が、番の途中で受けた指示の段を同じ番に差し込む (本書「偽物 (`ScriptedAgent`)」) | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 利用枠の戻りを待つタイマー | ユースケース | `src/runner/modules/conversation/usecase/usage-limit-timer.ts` | 足す |

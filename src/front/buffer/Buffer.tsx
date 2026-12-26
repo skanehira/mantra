@@ -111,6 +111,7 @@ import {
   MARK_CURSOR,
   MENU_BUTTON,
   MENU_ON_CURSOR,
+  MENU_PLAIN,
   QUOTE_BUTTON,
   STEADY_CURSOR,
   VISUAL_CHAR,
@@ -1152,7 +1153,7 @@ export function Buffer({
           ? target.parentElement
           : target;
       return element instanceof Element
-        ? element.closest(`.${MENU_BUTTON}, .${QUOTE_BUTTON}`)
+        ? element.closest(`.${MENU_BUTTON}, .${MENU_PLAIN}, .${QUOTE_BUTTON}`)
         : null;
     };
     const preventButtonSelection = (event: Event) => {

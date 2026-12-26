@@ -2,7 +2,7 @@ import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import { changesAgentSettings, type Answers } from "../../../shared/events";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
-import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
+import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
 import type { LineInfo, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
@@ -18,13 +18,6 @@ export type ToolUseEvent = Extract<Event, { type: "tool_use" }>;
 export type ToolResultEvent = Extract<Event, { type: "tool_result" }>;
 export type ResultSource = { use?: ToolUseEvent; follows: boolean };
 
-export function askedTexts(
-  use: ToolUseEvent,
-  result: { is_error: boolean } | null,
-): string[] | null {
-  if (result === null || result.is_error) return null;
-  return toolQuestionTexts(use.payload);
-}
 export function askedLines(seq: number, texts: readonly string[]): LineInfo[] {
   let seqLine = 0;
   return texts.flatMap((text, index): LineInfo[] => [
@@ -40,10 +33,16 @@ export function askedLines(seq: number, texts: readonly string[]): LineInfo[] {
 }
 export function questionLines(
   use: ToolUseEvent,
-  result: { is_error: boolean } | null,
+  result: {
+    tool_use_id: string;
+    is_error: boolean;
+    content?: string;
+    question_answer?: true;
+  } | null,
 ): LineInfo[] | null {
-  const texts = askedTexts(use, result);
-  return texts && askedLines(use.seq, texts);
+  const display = questionCallDisplay(use.payload, result);
+  if (display?.format === "new") return [];
+  return display?.format === "old" ? askedLines(use.seq, display.texts) : null;
 }
 function askedQuestions(event: Event, lines: readonly unknown[]): boolean {
   return event.type === "tool_use" && (lines[0] as LineInfo | undefined)?.kind === "text";
@@ -118,7 +117,11 @@ function toolLabel(name: string, input: unknown, cwd: string): string {
 const BAND_TOOL_EVENTS: ReadonlySet<Event["type"]> = new Set(["tool_use", "tool_result", "diff"]);
 export function withAiSpeaker(event: Event, before: Band | null, lines: LineInfo[]): LineInfo[] {
   const at = lines.findIndex((line) => line.kind !== "separator");
-  if (at < 0 || (!BAND_TOOL_EVENTS.has(event.type) && lines[at].seqs === undefined)) return lines;
+  if (
+    at < 0 ||
+    (!BAND_TOOL_EVENTS.has(event.type) && event.type !== "question" && lines[at].seqs === undefined)
+  )
+    return lines;
   if (bandAfter(lines.slice(0, at), before) === "ai") return lines;
   return [...lines.slice(0, at), { kind: "speaker", text: "AI" }, ...lines.slice(at)];
 }
@@ -366,19 +369,41 @@ export function questionDisplayLines(
   const pending = display === "pending";
   const lines = question.payload.questions.flatMap((item, index): LineInfo[] => {
     const answer = answers[index];
+    const hasOptions = item.options.length > 0;
     const choices = item.options.map((option, choice): LineInfo => {
-      if (display === "retired") return { kind: "text", text: option.label, seq: question.seq };
+      const name = optionDisplayName(option, choice);
       const selected = answer?.choices.includes(option.label) ?? false;
       return {
         kind: "menu",
-        text: option.label,
-        cols: [option.label],
-        action: pending ? `conversation.choice.${index}.${choice}` : "conversation.answered",
-        done: selected,
-        group: `question:${index}`,
+        text: name,
+        cols: [name, option.description],
+        plain: true,
+        action: pending
+          ? `conversation.choice.${index}.${choice}`
+          : display === "answered"
+            ? "conversation.answered"
+            : undefined,
+        done: display === "retired" ? false : selected,
+        group: `question:${index}:${choice}`,
         seq: question.seq,
       };
     });
+    const freeRow: LineInfo[] = pending
+      ? [
+          {
+            kind: "menu",
+            text: hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
+            cols: [
+              hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
+              hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く",
+            ],
+            plain: true,
+            action: `conversation.answer.${index}`,
+            group: `question:${index}:free`,
+            seq: question.seq,
+          },
+        ]
+      : [];
     return [
       ...splitLines({
         kind: "ask",
@@ -387,16 +412,9 @@ export function questionDisplayLines(
         markdown: true,
       }),
       ...choices,
-      ...(pending
-        ? [
-            {
-              kind: "menu" as const,
-              text: `Q${index + 1} に文章で答える`,
-              action: `conversation.answer.${index}`,
-              group: `question:${index}`,
-              seq: question.seq,
-            },
-          ]
+      ...freeRow,
+      ...(display === "retired" && !hasOptions
+        ? [{ kind: "text" as const, text: "", seq: question.seq }]
         : []),
       ...(answer?.text
         ? splitLines({
@@ -419,6 +437,7 @@ export function questionDisplayLines(
       kind: "menu",
       text: `回答をまとめて送る (${count} / ${total} 件)  ${description}`,
       cols: [`回答をまとめて送る (${count} / ${total} 件)`, description],
+      plain: true,
       action: "conversation.answers.send",
       group: "send",
       seq: question.seq,

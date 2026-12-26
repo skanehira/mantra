@@ -43,7 +43,6 @@ import type {
 import { DraftSync } from "../../lib/conversation/draft-sync";
 import {
   askedLines,
-  askedTexts,
   conversationImageUrl,
   conversationImageUrlFromPath,
   eventLines,
@@ -53,6 +52,7 @@ import {
   type ConversationLine,
 } from "../../lib/conversation/lines";
 import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
+import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
 import { hasMatch as textHasMatch } from "../../lib/conversation/search-picker";
 import { relatedTargets } from "../../lib/conversation/related";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
@@ -827,7 +827,7 @@ class PhoneConversation {
       const answers = this.answers(question);
       const count = answeredCount(answers);
       if (count === 0) {
-        this.notify("回答がまだありません。選択肢を選ぶか、文章で答えてください");
+        this.notify("回答がまだありません。選択肢を選ぶか、回答を書いてください");
         return;
       }
       await this.services.actions.sendAnswers(
@@ -878,68 +878,104 @@ function QuestionBlock({
   terms?: readonly string[];
 }) {
   const pending = state === "pending";
+  const [openFree, setOpenFree] = useState<Record<number, boolean>>({});
   const count = answeredCount(answers);
   const total = question.payload.questions.length;
   return (
-    <div id={`event-${question.seq}`} className="flex flex-col gap-2 px-4 py-2">
-      {state === "answered" ? <p className="text-xs font-bold text-done">回答済み</p> : null}
-      {question.payload.questions.map((item, index) => (
-        <fieldset
-          key={index}
-          aria-label={`Q${index + 1}`}
-          className="rounded-lg border border-line bg-surface p-3"
-        >
-          {/* 浮かせると、折り返した質問文が枠線の上に重ならず、枠の内側に入る */}
-          <legend className="float-left w-full text-[15px] font-bold">
-            Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
-          </legend>
-          <div className="clear-both flex flex-col gap-2 pt-2">
-            {item.options.map((option) => {
-              const selected = answers[index]?.choices.includes(option.label) ?? false;
-              return (
-                <button
-                  key={option.label}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={!pending}
-                  className={`min-h-11 rounded border px-3 text-left text-[15px] ${selected ? "border-accent bg-sel font-bold" : "border-line bg-surface"} disabled:text-muted`}
-                  onClick={() =>
-                    conversation?.choose(question, index, option.label, item.multi_select)
-                  }
-                >
-                  {selected ? "✓ " : ""}
-                  <HighlightedText text={option.label} terms={terms ?? []} />
-                  {/推奨|recommended/i.test(option.description ?? "") &&
-                  !/推奨|recommended/i.test(option.label) ? (
-                    <span className="ml-2 text-xs text-accent">推奨</span>
-                  ) : null}
-                </button>
-              );
-            })}
-            {pending ? (
-              <textarea
-                data-1p-ignore=""
-                aria-label={`Q${index + 1} に文章で答える`}
-                placeholder="文章で答える"
-                rows={1}
-                defaultValue={answers[index]?.text ?? ""}
-                className="rounded border border-line p-2 text-base"
-                onChange={(event) => conversation?.writeAnswer(question, index, event.target.value)}
-              />
-            ) : answers[index]?.text ? (
-              <p className="text-[13px]">
-                → あなたの回答: <HighlightedText text={answers[index].text!} terms={terms ?? []} />
+    <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
+      <div className="border-l-2 border-line pl-3">
+        {state === "answered" ? <p className="py-2 text-xs font-bold text-done">回答済み</p> : null}
+        {question.payload.questions.map((item, index) => {
+          const hasOptions = item.options.length > 0;
+          const answer = answers[index];
+          const text = answer?.text ?? "";
+          const showInput =
+            pending && (hasOptions ? openFree[index] === true || text !== "" : true);
+          return (
+            <div key={index} role="group" aria-label={`Q${index + 1}`} className="min-w-0 py-2">
+              <p className="break-words font-bold">
+                Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
               </p>
-            ) : null}
-          </div>
-        </fieldset>
-      ))}
+              <div className="mt-1 divide-y divide-line">
+                {item.options.map((option, choice) => {
+                  const selected = answer?.choices.includes(option.label) ?? false;
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!pending}
+                      className={`flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px] disabled:text-muted ${selected ? "bg-sel" : ""}`}
+                      onClick={() =>
+                        conversation?.choose(question, index, option.label, item.multi_select)
+                      }
+                    >
+                      <span className="min-w-0 flex-1 break-words">
+                        <span
+                          className={`block break-words font-medium ${selected ? "text-accent" : ""}`}
+                        >
+                          {selected ? "✓ " : ""}
+                          <HighlightedText
+                            text={optionDisplayName(option, choice)}
+                            terms={terms ?? []}
+                          />
+                        </span>
+                        {option.description ? (
+                          <span className="block break-words text-[12px] text-muted">
+                            <HighlightedText text={option.description} terms={terms ?? []} />
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+                {pending ? (
+                  <button
+                    type="button"
+                    className="flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px]"
+                    onClick={() => setOpenFree((current) => ({ ...current, [index]: true }))}
+                  >
+                    <span className="flex-1">
+                      <span className="block font-medium">
+                        {hasOptions ? "選択肢にない (自由に書く)" : "回答を書く"}
+                      </span>
+                      <span className="block text-[12px] text-muted">
+                        {hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く"}
+                      </span>
+                    </span>
+                  </button>
+                ) : null}
+                {showInput ? (
+                  <textarea
+                    data-1p-ignore=""
+                    aria-label={
+                      hasOptions ? `Q${index + 1} に自由に答える` : `Q${index + 1} への回答`
+                    }
+                    placeholder={hasOptions ? "選択肢にない場合はここに書く" : "回答を書く"}
+                    rows={2}
+                    defaultValue={text}
+                    className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6"
+                    onChange={(event) =>
+                      conversation?.writeAnswer(question, index, event.target.value)
+                    }
+                  />
+                ) : null}
+              </div>
+              {!pending && text ? (
+                <p className="mt-1 break-words text-[14px]">
+                  → あなたの回答: <HighlightedText text={text} terms={terms ?? []} />
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
       {pending ? (
         <>
           <button
             type="button"
             disabled={conversation?.sending}
-            className="button-content min-h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
+            className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] font-bold text-accent disabled:text-muted"
             onClick={() => {
               if (conversation) void conversation.sendAnswers(question);
             }}
@@ -947,7 +983,7 @@ function QuestionBlock({
             回答をまとめて送る ({count} / {total} 件)
           </button>
           {count > 0 && count < total ? (
-            <p className="text-[13px] text-muted">
+            <p className="py-1 text-[12px] text-wait">
               答えていない質問が {total - count} 件あります。このまま送ることもできます。
             </p>
           ) : null}
@@ -1232,17 +1268,24 @@ function DiffBlock({
 function askedQuestions(events: readonly Event[]) {
   const uses = new Map<string, Extract<Event, { type: "tool_use" }>>();
   const asked = new Map<number, string[]>();
-  const answered = new Set<number>();
-  for (const event of events) {
+  const hidden = new Set<number>();
+  for (const event of events)
     if (event.type === "tool_use") uses.set(event.payload.tool_use_id, event);
+  for (const event of events) {
     if (event.type !== "tool_result") continue;
     const use = uses.get(event.payload.tool_use_id);
-    const texts = use ? askedTexts(use, event.payload) : null;
-    if (!use || !texts) continue;
-    asked.set(use.seq, texts);
-    answered.add(event.seq);
+    if (!use) continue;
+    const display = questionCallDisplay(use.payload, event.payload);
+    if (!display) continue;
+    if (display.format === "new") {
+      hidden.add(use.seq);
+      hidden.add(event.seq);
+    } else {
+      asked.set(use.seq, display.texts);
+      hidden.add(event.seq);
+    }
   }
-  return { asked, answered };
+  return { asked, hidden };
 }
 
 function shownEvents(
@@ -1252,12 +1295,12 @@ function shownEvents(
   pendingPermissionSeq: number | null,
 ): Event[] {
   const owners = recordOwners(events);
-  const { answered } = askedQuestions(events);
+  const { hidden } = askedQuestions(events);
   const retired = retiredPermissionRequests(events);
   return events.filter(
     (event) =>
       !isSubagentRecord(event, owners.get(event.seq) ?? null) &&
-      !answered.has(event.seq) &&
+      !hidden.has(event.seq) &&
       (event.type === "question" ||
         event.type === "diff" ||
         (event.type === "permission_request" &&
@@ -1275,14 +1318,14 @@ function eventItems(
   keepSeqs: ReadonlySet<number>,
 ): Item[] {
   const owners = recordOwners(events);
-  const { asked, answered } = askedQuestions(events);
+  const { asked, hidden } = askedQuestions(events);
   const visible = new Set(
     shownEvents(events, id, cwd, pendingPermissionSeq).map((event) => event.seq),
   );
   const items: Item[] = [];
   for (const event of events) {
     if (!visible.has(event.seq) && !keepSeqs.has(event.seq)) continue;
-    if (isSubagentRecord(event, owners.get(event.seq) ?? null) || answered.has(event.seq)) continue;
+    if (isSubagentRecord(event, owners.get(event.seq) ?? null) || hidden.has(event.seq)) continue;
     const last = items.at(-1);
     const texts = asked.get(event.seq);
     if (texts) items.push({ kind: "event", event, asked: texts });

@@ -6,7 +6,7 @@ import { forwardInboxSubscription } from "./fixture-socket";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("メニューの行は横に並んだボタンとして出て、カーソルのあるボタンだけに sel の地と accent の輪郭が付く", async ({
+test("質問の選択肢は枠のない行として出て、カーソルの行に sel の地と「›」が付き、ストックの送るボタンは横に並ぶ", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -148,30 +148,34 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
         return value;
       };
       const computed = getComputedStyle(element);
+      const before = getComputedStyle(element, "::before");
       return {
         selBackground: computed.backgroundColor === color("sel"),
         accentOutline:
           computed.outlineStyle === "solid" &&
           computed.outlineWidth === "2px" &&
           computed.outlineColor === color("accent"),
+        arrow: before.content,
       };
     });
 
   await page.goto("/conversations/c1");
   const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
-  await expect(conversation.locator(".cm-menu-button")).toHaveCount(4);
+  await expect(conversation.locator(".cm-menu-button")).toHaveCount(0);
   await conversation.locator(".cm-content").focus();
   await page.keyboard.press("/");
-  await page.keyboard.type("Q1");
+  await page.keyboard.type("定期処理");
   await page.keyboard.press("Enter");
-  await page.keyboard.press("0");
-  await page.keyboard.press("j");
-  const choice = conversation.locator(".cm-menu-cursor");
-  await expect(choice).toHaveText("1  定期処理");
-  expect(await style(choice)).toEqual({ selBackground: true, accentOutline: true });
-  await capture(page, "選択式の質問の選択肢のボタンの並び");
-  await page.keyboard.press("j");
-  await expect(choice).toHaveText(/^4\s+回答をまとめて送る/);
+  const choice = conversation.locator(".cm-line.cm-activeLine");
+  await expect(choice).toHaveText(/^1\.\s+A\. 定期処理\s+1分ごと$/);
+  await expect(choice).toHaveClass(/cm-menu-plain-cursor/);
+  const plainStyle = await style(choice);
+  expect({
+    selBackground: plainStyle.selBackground,
+    accentOutline: plainStyle.accentOutline,
+    arrow: plainStyle.arrow.includes("›"),
+  }).toEqual({ selBackground: true, accentOutline: false, arrow: true });
+  await capture(page, "質問の選択肢の行の並び");
 
   await page.keyboard.press("Space");
   await page.keyboard.press("l");
@@ -191,8 +195,8 @@ test("メニューの行は横に並んだボタンとして出て、カーソ�
   await page.keyboard.press("l");
   await expect(onButton).toHaveText(/^2\s+質問だけ送る/);
   expect([await style(buttons.nth(1)), await style(buttons.nth(0))]).toEqual([
-    { selBackground: true, accentOutline: true },
-    { selBackground: false, accentOutline: false },
+    { selBackground: true, accentOutline: true, arrow: "none" },
+    { selBackground: false, accentOutline: false, arrow: "none" },
   ]);
   await capture(page, "ストックの送るボタンの並び");
   expect(errors).toEqual([]);

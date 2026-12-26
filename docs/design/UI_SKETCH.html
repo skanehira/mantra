@@ -136,7 +136,24 @@ input, textarea, select { color:var(--ink); }
 .iw:focus-within .app-btn.iw-btn-cur, .cm-focused .app-btn.iw-btn-cur { outline:2px solid var(--accent); outline-offset:2px; border-color:var(--accent); }
 .iw:focus-within .app-btn.iw-btn-cur:not(.app-btn-main), .cm-focused .app-btn.iw-btn-cur:not(.app-btn-main) { background:var(--sel); }
 .iw .app-btn.iw-vis { background:var(--sel); }
-.app-btndesc { display:none; padding:0 16px 4px 8px; font-size:12px; line-height:20px; color:var(--muted); } .iw:focus-within .app-btndesc, .cm-focused .app-btndesc { display:block; }
+.app-btndesc { display:none; padding:0 16px 4px 8px; font-size:12px; line-height:20px; color:var(--muted); }
+.app-btn-desc { font-size:12px; color:var(--muted); }
+.iw-row.app-qbtn-first .app-btnrow { padding-top: 0; }
+.iw-row.app-qbtn-last .app-btnrow { padding-bottom: 12px; }
+.cm-line.app-qrow-cm { padding: 0 16px 0 24px; line-height: 22px; border-radius: 4px; position: relative; }
+.cm-line.app-qrow-cm.app-qbtn-first { padding-top: 0; }
+.cm-line.app-qrow-cm.app-qbtn-last { padding-bottom: 12px; }
+.cm-line.app-qrow-cm.app-ai { padding-left: 12px; margin-left: 8px; box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent); }
+.cm-line.app-qrow-cm.cm-activeLine { background-color: var(--sel) !important; }
+.cm-line.app-qrow-cm.cm-activeLine::before { content: "›"; position: absolute; left: 8px; top: 0; color: var(--accent); font-weight: 700; }
+.cm-line.app-qrow-cm.app-ai.cm-activeLine::before { left: -8px; }
+.app-qrow-num { font-family: "Cica","JetBrains Mono",ui-monospace,monospace; font-size: 12px; color: var(--muted); }
+.app-qrow-name { font-size: 13px; font-weight: 500; }
+.app-qrow-name.app-qrow-done::before { content: "✓ "; color: var(--accent); }
+.app-qrow-main .app-qrow-name { color: var(--accent); font-weight: 700; }
+.cm-line.app-btnrow-cm.app-qbtn { line-height: 24px; padding-top: 4px; padding-bottom: 0; }
+.cm-line.app-btnrow-cm.app-qbtn-first { padding-top: 0; }
+.cm-line.app-btnrow-cm.app-qbtn-last { padding-bottom: 12px; } .iw:focus-within .app-btndesc, .cm-focused .app-btndesc { display:block; }
 .app-btndesc b { color:inherit; font-weight:inherit; }
 /* 値の欄の開いた選択肢は、ボタンにせず縦に並べる。カーソルの選択肢は地を sel にする */
 .iw-line.app-opt { margin-left:8px; margin-right:16px; } .iw:focus-within .iw-cur.app-opt { background-color:var(--sel); }
@@ -707,11 +724,27 @@ const CONV = mk([
   ]) }],
   ["text", "決めてほしいことが 2 つあります。"],
   ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
-  ["choice", "[ ] A (推奨): 1 分ごとの定期処理で戻す", { choice: "A" }],
-  ["choice", "[ ] B: 次の引き当てのときに戻す", { choice: "B" }],
+  ["choice", "[ ] A. 1 分ごとの定期処理で戻す (推奨)", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
+  ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
-  ["action", "Q2 に文章で答える", { act: "answer" }],
+  ["action", "回答を書く", { act: "answer", d: "入力欄が開く", qplain: true, group: "q2:0" }],
 ]);
+/* 質問の画面だけを見せる短い会話。確認点の画像を撮るときに使う */
+const QUESTION_DEMO = mk([
+  ["ai", "AI"],
+  ["text", "引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。"],
+  ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
+  ["choice", "[ ] A. 1 分ごとの定期処理で戻す (推奨)", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
+  ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
+  ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
+  ["action", "回答を書く", { act: "answer", d: "入力欄が開く", qplain: true, group: "q2:0" }],
+]);
+const withAnswers = (base, answers, ansSent) => [...base.flatMap((l) => (l.id === "q2" ? [l, ...(answers.q2 ? [{ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${answers.q2}` }] : [])]
+  : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: l.group === "q2:0" && answers.q2 ? "Q2 の回答を書き直す" : l.t }])
+  : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
+  ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])];
 /* 会話検索のプレビュー。読み取り用の描画と同じく、未読の区切りと質問の操作行を出さず、ツールのまとまりを会話の中の位置に出す */
 const SEARCH_PREVIEW = mk([
   ["you", "あなた"],
@@ -2585,8 +2618,8 @@ function menuize(lines, open) {
     const label = l.k === "choice" ? l.t.replace(/^\[[ x]\] /, "") : l.t, done = (l.k === "choice" || !!l.opt) && !!l.picked;
     const nonum = !!open && !l.opt;
     if (!nonum) n += 1;
-    return { ...l, k: "act", num: nonum ? undefined : n, nonum, ...(nonum && !l.change && !is(lines[i - 1]) ? { change: "15:番号を出さない" } : {}), first: !is(lines[i - 1]), last: !is(lines[i + 1]), main: MAIN_ACT.has(l.act), danger: DANGER.has(name), done,
-      cols: [nonum ? " " : String(n), label, l.d || (l.k === "choice" ? "" : ACT_DESC[name] || (l.go ? "開く" : ""))] };
+    return { ...l, k: "act", num: nonum ? undefined : n, nonum, ...(nonum && !l.change && !is(lines[i - 1]) ? { change: "15:番号を出さない" } : {}), first: !is(lines[i - 1]), last: !is(lines[i + 1]), main: MAIN_ACT.has(l.act), danger: DANGER.has(name), done, desc: !!l.desc, qbtn: l.k === "choice" || l.act === "answer",
+      cols: [nonum ? " " : (l.qplain ? String(n) + "." : String(n)), label, l.d || (l.k === "choice" ? "" : ACT_DESC[name] || (l.go ? "開く" : ""))], plain: !!l.qplain };
   });
 }
 /* メニューの行のボタン。番号と名前を置き、説明はカーソルのあるボタンの分だけ並びの下に出す。続く行のうち group が同じものを 1 つの並びにする (値の欄の選択肢 opt は並びにしない) */
@@ -2696,11 +2729,29 @@ function decorate(lines, doc, demo) {
     /* メニューの行は、続く行のあいだの改行を隠して 1 つの表示行にし、番号と名前をボタンで包む。説明の桁は隠す */
     if (l.k === "act") {
       const c = colsOf(l), nameEnd = line.from + c[0].length + 2 + c[1].length, end = sameRow(l, lines[n + 1]) ? doc.line(n + 2).from : line.to;
-      if (!sameRow(lines[n - 1], l)) b.add(line.from, line.from, Decoration.line({ class: "app-btnrow-cm", attributes: { "data-sketch-change": "btn:ボタンの並び" } }));
+      if (l.plain) {
+        const nextAfter = lines[n + 1];
+        const qCls = " app-qrow" + (l.qbtn ? " app-qbtn" + (lines[n - 1]?.k === "ask" ? " app-qbtn-first" : "") + ((!nextAfter || nextAfter.k === "ask" || (nextAfter.k === "act" && nextAfter.main) || nextAfter.k !== "act") ? " app-qbtn-last" : "") : "") + (l.main ? " app-qrow-main" : "");
+        const qBand = l.group && l.group !== "send" ? " app-ai" : "";
+        b.add(line.from, line.from, Decoration.line({ class: "app-qrow-cm" + qCls + qBand }));
+        b.add(line.from, line.from + c[0].length, Decoration.mark({ class: "app-qrow-num" }));
+        b.add(nameEnd - c[1].length, nameEnd, Decoration.mark({ class: "app-qrow-name" + (l.done ? " app-qrow-done" : "") }));
+        if (end > nameEnd + 2) b.add(nameEnd + 2, end, Decoration.mark({ class: "app-btn-desc" }));
+        return;
+      }
+      if (!sameRow(lines[n - 1], l)) {
+        let j = n; while (sameRow(lines[j], lines[j + 1])) j += 1;
+        const nextAfter = lines[j + 1];
+        const qCls = l.qbtn ? " app-qbtn" + (lines[n - 1]?.k === "ask" ? " app-qbtn-first" : "") + ((!nextAfter || nextAfter.k === "ask" || (nextAfter.k === "act" && nextAfter.main) || nextAfter.k !== "act") ? " app-qbtn-last" : "") : "";
+        b.add(line.from, line.from, Decoration.line({ class: "app-btnrow-cm" + qCls, attributes: { "data-sketch-change": "btn:ボタンの並び" } }));
+      }
       b.add(line.from, nameEnd, Decoration.mark({ class: btnClass(l) }));
       b.add(line.from, line.from + c[0].length, Decoration.mark({ class: "app-cap" + (l.nonum ? " invisible" : "") }));
       b.add(nameEnd - c[1].length, nameEnd, Decoration.mark({ class: "app-btn-name" }));
-      if (end > nameEnd) b.add(nameEnd, end, Decoration.replace({}));
+      if (end > nameEnd) {
+        if (l.desc) b.add(nameEnd + 2, end, Decoration.mark({ class: "app-btn-desc" }));
+        else b.add(nameEnd, end, Decoration.replace({}));
+      }
       return;
     }
     const qcCls = l.qc ? " app-qline" + ((l.qfirst || l.qhead) ? " app-qline-a" : "") + (l.qhead ? " app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qbtn ? " app-qline-act" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
@@ -3136,14 +3187,19 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
           if (isBtn(l)) {
             let j = i; while (j + 1 < lines.length && sameRow(lines[j], lines[j + 1])) j += 1;
             const run = lines.slice(i, j + 1), at = cur >= i && cur <= j && vis === null ? cur - i : -1;
+            const nextAfter = lines[j + 1];
+            const qCls = run[0].qbtn ? (lines[i - 1]?.k === "ask" ? " app-qbtn-first" : "") + ((!nextAfter || nextAfter.k === "ask" || (nextAfter.k === "act" && nextAfter.main) || nextAfter.k !== "act") ? " app-qbtn-last" : "") : "";
             return (
-              <div key={i} className="iw-row" data-sketch-change="btn:ボタンの並び">
+              <div key={i} className={"iw-row" + qCls} data-sketch-change="btn:ボタンの並び">
                 <span className="iw-sign" style={{ width: SIGN_W[side] }} />
                 <div className="min-w-0 flex-1">
                   <div className="app-btnrow">{run.map((b, m) => (
-                    <span key={m} ref={(el) => { rows.current[i + m] = el; }} className={btnClass(b) + (m === at ? " iw-btn-cur" : "") + (i + m >= lo && i + m <= hi ? " iw-vis" : "")}
-                      onMouseDown={() => setCur(i + m)} onClick={() => latest.current.act?.("enter")}>{btnBody(b)}</span>))}</div>
-                  {at >= 0 && run[at].cols[2] && <div className="app-btndesc">{btnDesc(run[at])}</div>}
+                    <React.Fragment key={m}>
+                    <span ref={(el) => { rows.current[i + m] = el; }} className={btnClass(b) + (m === at ? " iw-btn-cur" : "") + (i + m >= lo && i + m <= hi ? " iw-vis" : "")}
+                      onMouseDown={() => setCur(i + m)} onClick={() => latest.current.act?.("enter")}>{btnBody(b)}</span>
+                    {b.desc && b.cols[2] && <span className="app-btn-desc">{b.cols[2]}</span>}
+                    </React.Fragment>))}</div>
+                  {at >= 0 && !run[at].desc && run[at].cols[2] && <div className="app-btndesc">{btnDesc(run[at])}</div>}
                 </div>
               </div>
             );
@@ -5068,10 +5124,8 @@ function PC() {
     : mdImagesDemo ? MD_IMAGES
     : mermaidDemo ? (showMermaid === "tall" ? MD_MERMAID_TALL : MD_MERMAID)
     : userMdDemo ? qjLines(QUOTE_DEMO[showUserMd] || USER_MD, qjAll)
-    : rich ? [...CONV.flatMap((l) => (l.id === "q2" ? [l, ...(answers.q2 ? [{ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${answers.q2}` }] : [])]
-        : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: answers.q2 ? "Q2 の回答を書き直す" : l.t }])
-        : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
-      ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る  (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])]
+    : v.questionDemo ? withAnswers(QUESTION_DEMO, answers, ansSent)
+    : rich ? withAnswers(CONV, answers, ansSent)
     : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, improvementError }, impStates, impNone, impRound });
   if (v.handoff) mainLines = handoffPC(v.handoff);
   if (v.created === "source") mainLines = createdPC();
@@ -5292,7 +5346,7 @@ function PC() {
     if (CONFIRM[a] && !sure) return setConfirm({ a, t: CONFIRM[a] });
     if (a === "sendanswers") {
       const n = (answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0);
-      if (!n) return showMessage("回答がまだありません。選択肢を選ぶか、文章で答えてください");
+      if (!n) return showMessage("回答がまだありません。選択肢を選ぶか、回答を書いてください");
       if (n < 2 && !sure) return setConfirm({ a, t: `答えていない質問が ${2 - n} 件あります。このまま送りますか?` });
       setSent((x) => [...x, { key, text: [answers.q1 && `Q1: ${answers.q1}`, answers.q2 && `Q2: ${answers.q2}`].filter(Boolean).join("\n"), images: 0 }]);
       setAnsSent(true); return;
@@ -5868,7 +5922,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionDemo ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
@@ -6362,6 +6416,37 @@ function PhoneSearchSheet() {
     </>
   );
 }
+function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2, setA2, onSend }) {
+  const count = ((pick || a1.trim()) ? 1 : 0) + (a2.trim() ? 1 : 0);
+  const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
+  return (
+    <div className="divide-y divide-line">
+      <div className="divide-y divide-line border-l-2 border-line pl-3">
+        <div className="py-2">
+          <p className="font-bold">{CONV[at("q1")].t}</p>
+          <div className="mt-1 divide-y divide-line">
+            {[["A", "1 分ごとの定期処理で戻す", "1 分ごとに期限切れの引き当てを戻す", "推奨"], ["B", "次の引き当てのときに戻す", "次の引き当てのときに戻す", ""]].map(([k, t, d, tag]) => (
+              <button key={k} disabled={!!ans} onClick={() => setPick(pick === k ? null : k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : "active:bg-raised"}`}>
+                <span className={`w-4 font-bold ${pick === k ? "text-accent" : ""}`}>{pick === k ? "✓" : ""}</span><span className="flex-1"><span className="block font-medium">{k}. {t}{tag && <span className="ml-2 text-[12px] font-bold text-accent">{tag}</span>}</span><span className="block text-[12px] text-muted">{d}</span></span>
+              </button>))}
+            {!ans && <button onClick={() => setFree1(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && (free1 || a1) && <div className="py-2"><textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" /></div>}
+          </div>
+          {ans && a1.trim() && <p className="mt-1 text-[14px]">→ あなたの回答: {a1}</p>}
+        </div>
+        <div className="py-2">
+          <p className="font-bold">{CONV[at("q2")].t}</p>
+          {ans ? <p className="mt-1 text-[14px]">→ あなたの回答: {a2 || "(答えていない)"}</p> : <textarea aria-label="Q2 への回答" rows={2} value={a2} onChange={(e) => setA2(e.target.value)} placeholder="回答を書く" className="mt-2 w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />}
+        </div>
+      </div>
+      {ans ? <p className="py-2 text-[13px] font-bold text-done">回答をまとめて送りました</p> : (
+        <div className="py-2">
+          <button disabled={!count} onClick={onSend} className="w-full min-h-[44px] text-left text-[15px] font-bold text-accent disabled:text-muted">回答をまとめて送る ({count} / 2 件)</button>
+          {count > 0 && count < 2 && <p className="mt-1 text-[12px] text-wait">答えていない質問が 1 件あります。このまま送ることもできます。</p>}
+        </div>)}
+    </div>
+  );
+}
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
@@ -6370,8 +6455,10 @@ function Phone() {
   const [msg, setMsg] = useState(() => { const t = once("phone.sent"); return t ? { t: "送りました", undo: () => {}, sent: t } : null; });
   const [seen, setSeen] = useState(new Set());
   const [fresh, setFresh] = useKept("phone.fresh", null);
-  const [pick, setPick] = useState(null);
-  const [ans, setAns] = useState(null);
+  const [pick, setPick] = useState(() => once("phone.pick") ?? null);
+  const [ans, setAns] = useState(() => !!once("phone.ans"));
+  const [free1, setFree1] = useState(() => !!once("phone.free1"));
+  const [a1, setA1] = useKept("phone.a1", "");
   const [a2, setA2] = useKept("phone.a2", "");
   const [draft, setDraft] = useKept("phone.draft", "");
   const [reply, setReply] = useState(null);
@@ -6633,6 +6720,16 @@ function Phone() {
               )}
             </div>
           </div>
+        ) : s.x.questionDemo ? (
+          <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
+            <div className="border-l-2 border-line pl-3 space-y-2">
+              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
+              <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。</p>
+            </div>
+            <div className="mt-3">
+              <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} />
+            </div>
+          </div>
         ) : s.x.title === LIST[1].title ? (<>
         <div data-sketch-change="recap:概要の帯" className="shrink-0 border-b border-line bg-surface">
           <button onClick={() => go({ p: "read", kind: "timeline", x: s.x })} className="w-full min-h-[44px] px-4 pt-2 pb-2 flex items-start gap-2 text-left">
@@ -6710,21 +6807,9 @@ function Phone() {
                 </div>
               </>}
             </div>
-            <div id="pq1" className="rounded-lg bg-surface border border-line p-3">
-              <p className="font-bold">{CONV[at("q1")].t}</p>
-              {[["A", "1 分ごとの定期処理で戻す", "推奨"], ["B", "次の引き当てのときに戻す", ""]].map(([k, t, tag]) => (
-                <button key={k} disabled={!!ans} onClick={() => setPick(pick === k ? null : k)} aria-pressed={pick === k} className={`mt-2 w-full min-h-[44px] rounded-lg border px-3 text-left text-[14px] flex items-center gap-2 ${pick === k ? "border-accent bg-sel" : "border-line active:bg-raised"}`}>
-                  <span className="font-bold">{k}</span><span className="flex-1">{t}</span>{pick === k ? <span className="text-[12px] text-accent font-bold">{ans ? "送った回答" : "選んだ"}</span> : tag && <span className="text-[12px] text-muted font-bold">{tag}</span>}
-                </button>))}
-            </div>
-            <div id="pq2" className="rounded-lg bg-surface border border-line p-3"><p className="font-bold">{CONV[at("q2")].t}</p>
-              {ans ? <p className="mt-2 text-[14px]">{a2 || "(答えていない)"}</p> : <textarea aria-label="Q2 への回答" rows={2} value={a2} onChange={(e) => setA2(e.target.value)} placeholder="文章で答える" className="mt-2 w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />}
-            </div>
-            {ans ? <p className="text-[13px] text-done font-bold">回答をまとめて送りました</p> : (
-              <div>
-                <button disabled={!pick && !a2.trim()} onClick={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} className="w-full h-12 rounded-lg bg-accent text-ground font-bold disabled:bg-raised disabled:text-muted">回答をまとめて送る ({(pick ? 1 : 0) + (a2.trim() ? 1 : 0)} / 2 件)</button>
-                {(pick || a2.trim()) && !(pick && a2.trim()) && <p className="mt-1 text-[12px] text-wait">答えていない質問が 1 件あります。このまま送ることもできます。</p>}
-              </div>)}
+          </div>
+          <div className="mt-3">
+            <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} />
           </div>
         </div>
         </>) : s.x.created === "source" ? (
@@ -7402,7 +7487,11 @@ const SKETCH_VIEWS = {
   "pc-conv-working--timeline-read-error": pc(CSV_V, "timeline", { once: { "pc.timelineReadError": "cached" } }),
   "pc-conv-working--timeline-read-error-empty": pc(CSV_V, "timeline", { once: { "pc.timelineReadError": "empty" } }),
   "pc-conv-working--task": pc(CSV_V, "task"),
-  "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "A", q2: "変えられるようにして。既定は 30 分" } } }),
+  "pc-conv--answers-pending": pc(CONV_V, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question-answered": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
+  "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" } } }),
+  "pc-conv--answers-answered": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG } }),
   "pc-conv--stock--item": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG_QUOTE }, once: { "pc.stockUi": "item", "pc.stockCur": 1 } }),
   "pc-conv--stock--item--quote-open": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG_QUOTE }, once: { "pc.stockUi": "item", "pc.stockCur": 1, "pc.stockQuoteOpen": true } }),
@@ -7524,6 +7613,9 @@ const SKETCH_VIEWS = {
   "phone-search": phone([{ p: "search" }]),
   "phone-search--preview": phone([{ p: "search" }], { once: { "phone.q": "在庫", "phone.searchPreview": "sheet" } }),
   "phone-chat": phone([{ p: "chat", x: LIST[1] }]),
+  "phone-chat--question": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }]),
+  "phone-chat--question-free": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { once: { "phone.free1": true } }),
+  "phone-chat--question-answered": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { keep: { "phone.a2": "変えられるようにして。既定は 30 分" }, once: { "phone.ans": true, "phone.pick": "A" } }),
   "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
   "phone-chat--pr-creating": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-creating" } }]),
   "phone-chat--pr-waiting-ci": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-waiting-ci" } }]),

@@ -788,7 +788,9 @@ export async function startRunnerApp(options: {
       list: (id) => store.createdConversations(id),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
-    registerAskTool(runtime.tools);
+    registerAskTool(runtime.tools, {
+      ask: (conversationId, questions) => runtime.askDeveloper(conversationId, questions),
+    });
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
     recover(runtime);

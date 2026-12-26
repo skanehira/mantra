@@ -219,7 +219,6 @@ export interface ConversationStore extends WorktreeRestoreStore {
     id: string,
     taskId: string,
   ): { toolUseId: string | null; agentToolUseId: string | null }[];
-  addToolQuestions(id: string, result: StoredEvent): boolean;
   firstInstruction(id: string, seq: number): string | null;
   initialImplementationRequest(id: string): { seq: number; text: string } | null;
   relatedConversationIds(id: string): string[];

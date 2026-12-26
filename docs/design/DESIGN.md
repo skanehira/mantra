@@ -122,12 +122,12 @@ flowchart LR
 - ユーザーのスキル、プラグイン、指示ファイル、フックは、端末の Claude Code と Codex と同じ設定から読む
 - Claude Code の会話では、端末用のタイムラインプラグインを止める (`features/runtime.md`「Claude Code の実行でタイムラインを渡す」)
 - ハーネス (開発の流れのスキル・サブエージェント・規約の一式) は、mantra のリポジトリの `harness/` に原本だけで置く。アプリは会話の実行を開くたびに、その `harness/` をプラグインとして渡す。Codex には、同じスキルと、`harness/codex-agents/` の TOML を渡す。端末の CLI には入れない。どの版で動いたかは記録しない (`features/harness.md`)
-- 選択式の質問と許可の確認は、ランナーが受け取って保存し、開発者の回答が届くまで待たせる
+- 質問と許可の確認は、ランナーが受け取って保存し、開発者の回答が届くまで待たせる。AI の質問は、アプリのツール (`ask_developer`) と、Claude Code と Codex の質問ツールのどちらから来ても、同じ記録・回答の仕組みと画面にする
 - スレッドは、元の会話の分岐として作る。分岐は会話の履歴だけを分け、ファイルは元の会話と共有する
 - 開発者が会話で頼んだ設計の続きは、承認と設計手順の完了後、実装スキルで別の会話から始める。実装スキルは設計スキルの起動記録で決め、記録が無い会話では完了の知らせに渡された実装スキルを使う。設計時の履歴とセッションは引き継がず、設計の会話が worktree で作業していればその worktree とブランチを引き継ぐ (「横断規約 > 既存のスキルと GitHub」)
 - 開発者が始めた会話の実行には、工程と PR を知らせるツールと、その使い方の追加の指示を渡す (`features/conversation-stage.md`「AI への追加の指示」)
-- 会話の AI は、判断を求めるときにアプリのツールで質問を 1 件ずつ渡す。スレッドの AI だけは、判断を求める文を発言に書く。ランナーは、成功したツールの結果を記録するときに、渡された文をそのまま質問の一覧に足す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
-- どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、会話の種類に合う質問の渡し方を示す (`features/recap.md`「判断の求め方の指示」)
+- 会話とスレッドの AI は、判断を求めるときにアプリのツール (`ask_developer`) で、質問と選択肢を 1 件ずつ渡し、回答が届くまで待つ。ランナーは渡された質問を `question` の記録にして、質問の一覧に足し、回答が届いたら 1 通にまとめた文をツールの戻りとして返す。発言の文章から質問を拾う処理は持たない (`features/recap.md`「質問の受け取り」)
+- どの会話の実行にも、判断の求め方の指示をシステムプロンプトの追記で渡す。指示は、質問の渡し方を示し、選択肢を構造で渡す書き方を伝える (`features/recap.md`「判断の求め方の指示」)
 - スレッドの実行には、結論が出てもその場でファイルを直さず、結論を発言に書くよう追加の指示で伝える。ファイルの変更は、開発者がスレッドで指示しない限り元の会話の AI が行う。スレッドの AI のツールは制限しない (BR-020)。Claude Code では、分岐元の会話の記録済みシステムプロンプトを使わないよう `systemPrompt.snapshot` を `false` にして開き、要求ごとに作り直したスレッドの追加の指示を届ける (`features/stock-thread.md`「スレッドの AI への指示」)
 - ランナーはどの会話でも、開始時と再開時に履歴ツールと共通の指示を AI に渡す。過去の決定やその理由、作業の流れが分からないときは、推測したり開発者に聞き直したりする前に履歴を調べるよう指示する。AI は `history_search` で同じ会話の発言を探し、`history_read` でその発言と前後のやり取りを読める (BR-131、`features/conversation.md`「AI に渡すツール」)
 - 題名は最初の指示から、概要と定期レポートは作業の記録から作る。対象会話の接続先を使い、モデルは `features/agent.md`「エージェントとモデルの選び方」に従う。
@@ -235,7 +235,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `image_blobs` | `hash`、`media_type`、`bytes`、`data` | 画像の実体。`hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる。`bytes` は `data` のバイト数 |
 | `conversation_images` | `conversation_id`、`image_id`、`blob_hash`、`created_at` | 会話ごとの画像の識別子と実体の対応。`(conversation_id, image_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`blob_hash` は `image_blobs.hash` を参照し、索引を付ける |
 | `ime_learning` | `name`、`content` | 入力欄の日本語入力の学習。`name` は学習の名前、`content` はその中身 (BLOB) で、中身が空の学習も行を持つ |
-| `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章) |
+| `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章)。`ask_developer` の質問と、Claude Code と Codex の質問ツールの質問は `choice` にする。`text` は保存済みの記録 (前の版の `ask_developer` の文章の質問) だけが持つ |
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
@@ -254,7 +254,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
-- 会話のイベントの `tool_result` は、データベースの `payload` に本文を `content` として保存する。HTTP の `GET /api/conversations/:id/events` と `/ws` の配信では `content` を除き、改行コードをそろえたあと空白だけではない行の数を `lines` に入れて返す。本文は `GET /api/conversations/:id/events/:seq/content` で読む
+- 会話のイベントの `tool_result` は、データベースの `payload` に本文を `content` として保存する。HTTP の `GET /api/conversations/:id/events` と `/ws` の配信では `content` を除き、改行コードをそろえたあと空白だけではない行の数を `lines` に入れて返す。本文は `GET /api/conversations/:id/events/:seq/content` で読む。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
 - 会話の画像 (貼り付けた画像とツールの結果の画像) は、`image_blobs` の実体と `conversation_images` の対応で持つ。実体の `hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる
@@ -465,7 +465,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/conversations/:id` | 会話の状態 | `features/conversation.md` |
 | GET | `/api/conversations/:id/commands` | スキルとコマンドの候補の一覧 | `features/conversation.md` |
 | GET | `/api/conversations/:id/directory` | 入力欄の `@` の候補のための、ディレクトリの直下の名前の一覧 (作業ディレクトリの外も読む) | `features/conversation.md` |
-| GET | `/api/conversations/:id/events` | 会話のイベント (範囲の指定)。`tool_result` は本文を除き、行数 `lines` を返す | `features/conversation.md` |
+| GET | `/api/conversations/:id/events` | 会話のイベント (範囲の指定)。`tool_result` は本文を除き、行数 `lines` を返す。`ask_developer` の成功した回答の結果には `question_answer: true` を付ける | `features/conversation.md` |
 | GET | `/api/conversations/:id/events/:seq/content` | `tool_result` の結果の本文 | `features/conversation.md` |
 | POST | `/api/conversations/:id/messages` | 指示を送る (預ける、割り込む) | `features/conversation.md` |
 | POST | `/api/conversations/:id/messages/:clientMessageId/retract` | 送った直後の発言を取り消し、書きかけに戻す | `features/conversation.md` |

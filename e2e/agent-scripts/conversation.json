@@ -442,6 +442,65 @@
       ]
     },
     {
+      "match": "選択肢にない答えを試す$",
+      "steps": [
+        {
+          "text": "確認したいことがあります。"
+        },
+        {
+          "tool": "mcp__mantra__ask_developer",
+          "tool_use_id": "ask-free",
+          "input": {
+            "questions": [
+              {
+                "text": "自由記述の期限はどうしますか?",
+                "options": [
+                  {
+                    "label": "30 分",
+                    "description": "短く切る",
+                    "recommended": true
+                  },
+                  {
+                    "label": "1 時間",
+                    "description": "長めに待つ"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "text": "回答を受け取りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^スマホで長い選択肢を見せる$",
+      "steps": [
+        {
+          "ask": [
+            {
+              "question": "長い名前と説明の期限はどうしますか? https://example.com/qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+              "header": "期限",
+              "multi_select": false,
+              "options": [
+                {
+                  "label": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "description": "https://example.com/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
       "match": "^スマホで期限を決める$",
       "steps": [
         {
@@ -595,6 +654,42 @@
       "steps": [
         {
           "text": "30 分が予約の有効期限です。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "スレッドで期限を決める",
+      "steps": [
+        {
+          "text": "期限を決めます。"
+        },
+        {
+          "tool": "mcp__mantra__ask_developer",
+          "tool_use_id": "thread-ask",
+          "input": {
+            "questions": [
+              {
+                "text": "期限はどれにしますか?",
+                "options": [
+                  {
+                    "label": "30 分",
+                    "description": "短く切る",
+                    "recommended": true
+                  },
+                  {
+                    "label": "1 時間",
+                    "description": "長めに待つ"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "text": "期限を 30 分にしました。"
         },
         {
           "end": "success"

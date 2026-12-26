@@ -919,7 +919,7 @@ it("欠番回復後もツールの行先、質問の回答と展開済みの差�
     "  ▸ 結果を表示 (1 行)",
     ...Array.from({ length: 26 }, (_, index) => `${index + 1} +line${index + 1}`),
     "Q1. 続ける?",
-    "はい",
+    "A. はい",
     "あなた",
     "Q1: はい",
     "AI",
@@ -1000,7 +1000,7 @@ it("別の指示を受け付けても回答を残し、ツール実行が届い�
       "あなた",
       "別の指示",
       "Q1. どちらですか",
-      "Q1 に文章で答える",
+      "回答を書く",
       "→ あなたの回答 (まだ送っていない): こちらです",
       "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
     ]);
@@ -1010,6 +1010,7 @@ it("別の指示を受け付けても回答を残し、ツール実行が届い�
       "AI",
       "発言1",
       "Q1. どちらですか",
+      "",
       "あなた",
       "別の指示",
       "AI",
@@ -1500,11 +1501,11 @@ it("履歴では未送信のまま片づけた選択肢を表示だけにし、�
         .map(({ kind, text, action }) => ({ kind, text, action })),
     ).toEqual([
       { kind: "ask", text: "Q1. 最初の質問", action: undefined },
-      { kind: "text", text: "方式A", action: undefined },
-      { kind: "text", text: "方式B", action: undefined },
+      { kind: "menu", text: "A. 方式A", action: undefined },
+      { kind: "menu", text: "B. 方式B", action: undefined },
       { kind: "ask", text: "Q1. 新しい質問", action: undefined },
-      { kind: "menu", text: "方式A", action: "conversation.answered" },
-      { kind: "menu", text: "方式B", action: "conversation.answered" },
+      { kind: "menu", text: "A. 方式A", action: "conversation.answered" },
+      { kind: "menu", text: "B. 方式B", action: "conversation.answered" },
       { kind: "text", text: "→ あなたの回答: 続けてください", action: undefined },
     ]);
   } finally {
@@ -1512,7 +1513,7 @@ it("履歴では未送信のまま片づけた選択肢を表示だけにし、�
   }
 });
 
-it("選択式の質問のメニューの行は、問いごとのボタンの並びと、回答をまとめて送るボタンの並びに分かれる", async () => {
+it("選択式の質問の選択肢の行は、1 行ずつ別の並びに分かれる", async () => {
   const { f, disconnect } = await answeringFixture([firstQuestion, anotherQuestion]);
   try {
     const lines = f.lines();
@@ -1523,8 +1524,12 @@ it("選択式の質問のメニューの行は、問いごとのボタンの並�
     }
 
     expect(runs).toEqual([
-      ["方式A", "方式B", "Q1 に文章で答える"],
-      ["方式A", "方式B", "Q2 に文章で答える"],
+      ["A. 方式A"],
+      ["B. 方式B"],
+      ["選択肢にない (自由に書く)"],
+      ["A. 方式A"],
+      ["B. 方式B"],
+      ["選択肢にない (自由に書く)"],
       ["回答をまとめて送る (0 / 2 件)  答えていない質問が 2 件ある"],
     ]);
   } finally {
@@ -1555,17 +1560,22 @@ it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選�
       { kind: "text", text: "いっぽう", action: undefined, seqLine: 3 },
       {
         kind: "menu",
-        text: "方式A",
+        text: "A. 方式A",
         action: "conversation.choice.0.0",
         seqLine: 4,
       },
       {
         kind: "menu",
-        text: "方式B",
+        text: "B. 方式B",
         action: "conversation.choice.0.1",
         seqLine: 5,
       },
-      { kind: "menu", text: "Q1 に文章で答える", action: "conversation.answer.0", seqLine: 6 },
+      {
+        kind: "menu",
+        text: "選択肢にない (自由に書く)",
+        action: "conversation.answer.0",
+        seqLine: 6,
+      },
       {
         kind: "text",
         text: "→ あなたの回答 (まだ送っていない): 一行目",
@@ -1599,14 +1609,32 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
     seqLine,
     markdown: true,
   });
-  const choice = (index: number, choice: number, text: string, seqLine: number) => ({
+  const choice = (
+    index: number,
+    option: number,
+    name: string,
+    description: string,
+    seqLine: number,
+  ) => ({
     kind: "menu",
-    text,
-    cols: [text],
-    action: `conversation.choice.${index}.${choice}`,
-    menuTarget: `["c1",2,"q","conversation.choice.${index}.${choice}"]`,
+    text: name,
+    cols: [name, description],
+    plain: true,
+    action: `conversation.choice.${index}.${option}`,
+    menuTarget: `["c1",2,"q","conversation.choice.${index}.${option}"]`,
     done: false,
-    group: `question:${index}`,
+    group: `question:${index}:${option}`,
+    seq: 2,
+    seqLine,
+  });
+  const free = (index: number, seqLine: number) => ({
+    kind: "menu",
+    text: "選択肢にない (自由に書く)",
+    cols: ["選択肢にない (自由に書く)", "選ぶと入力欄が開く"],
+    plain: true,
+    action: `conversation.answer.${index}`,
+    menuTarget: `["c1",2,"q","conversation.answer.${index}"]`,
+    group: `question:${index}:free`,
     seq: 2,
     seqLine,
   });
@@ -1616,17 +1644,9 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
       question("ask", "Q1. どれにしますか?", 0),
       question("text", "```ts", 1),
       question("text", "const a = 1;", 2),
-      choice(0, 0, "方式A", 3),
-      choice(0, 1, "方式B", 4),
-      {
-        kind: "menu",
-        text: "Q1 に文章で答える",
-        action: "conversation.answer.0",
-        menuTarget: '["c1",2,"q","conversation.answer.0"]',
-        group: "question:0",
-        seq: 2,
-        seqLine: 5,
-      },
+      choice(0, 0, "A. 方式A", "方式Aを使う", 3),
+      choice(0, 1, "B. 方式B", "方式Bを使う", 4),
+      free(0, 5),
       {
         kind: "text",
         text: "→ あなたの回答 (まだ送っていない): **回答**",
@@ -1635,21 +1655,14 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
         seqLine: 6,
       },
       question("ask", "Q2. **次の問い**", 7),
-      choice(1, 0, "方式A", 8),
-      choice(1, 1, "方式B", 9),
-      {
-        kind: "menu",
-        text: "Q2 に文章で答える",
-        action: "conversation.answer.1",
-        menuTarget: '["c1",2,"q","conversation.answer.1"]',
-        group: "question:1",
-        seq: 2,
-        seqLine: 10,
-      },
+      choice(1, 0, "A. 方式A", "方式Aを使う", 8),
+      choice(1, 1, "B. 方式B", "方式Bを使う", 9),
+      free(1, 10),
       {
         kind: "menu",
         text: "回答をまとめて送る (1 / 2 件)  答えていない質問が 1 件ある",
         cols: ["回答をまとめて送る (1 / 2 件)", "答えていない質問が 1 件ある"],
+        plain: true,
         action: "conversation.answers.send",
         menuTarget: '["c1",2,"q","conversation.answers.send"]',
         group: "send",
@@ -2090,6 +2103,54 @@ it("（US-014）AI が質問を渡すツールを呼ぶと、ツールの実行�
   expect(f.session.bodyLines().map((line) => line.text)).toEqual(f.shown());
 });
 
+it("（US-014）新形式の ask_developer の呼び出しは成功すると本文に出さず、question の記録から質問と選択肢を出す", async () => {
+  const f = await resultFixture([instruction(1, "直して")]);
+  const input = {
+    questions: [
+      {
+        text: "戻す方法は?",
+        options: [
+          { label: "定期処理", description: "1 分ごとに戻す", recommended: true },
+          { label: "次の処理", description: "次に引き当てるときに戻す" },
+        ],
+      },
+    ],
+  };
+  const questionPayload = {
+    request_id: "q",
+    questions: [
+      {
+        question: "戻す方法は?",
+        header: "",
+        multi_select: false,
+        options: [
+          { label: "定期処理", description: "1 分ごとに戻す", recommended: true },
+          { label: "次の処理", description: "次に引き当てるときに戻す" },
+        ],
+      },
+    ],
+  };
+  f.session.receiveEvent(toolUse(2, "ask", "mcp__mantra__ask_developer", input));
+  expect(f.shown().slice(2)).toEqual(["AI", "▸ ツールの実行を表示 (1 件)"]);
+
+  f.session.receiveEvent({
+    seq: 3,
+    createdAt: 3,
+    type: "question",
+    payload: questionPayload,
+  });
+  f.session.receiveEvent(toolResult(4, "ask", "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理"));
+
+  expect(f.shown().slice(2)).toEqual([
+    "Q1. 戻す方法は?",
+    "A. 定期処理 推奨",
+    "B. 次の処理",
+    "選択肢にない (自由に書く)",
+    "回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+  ]);
+  expect(f.session.bodyLines().map((line) => line.text)).toEqual(f.shown());
+});
+
 it("（US-014）作業中にツールが届くと、末尾のまとまりの件数が増え、開閉の状態は変わらない", async () => {
   const f = await resultFixture([
     instruction(1, "調べて"),
@@ -2340,7 +2401,7 @@ it.each([
       "あなた",
       "調べて",
       "AI",
-      ...tools,
+      ...tools.flatMap((line) => (line === "Q1. どちらですか" ? [line, ""] : [line])),
       "あなた",
       "別の指示",
       "AI",

@@ -509,6 +509,59 @@ describe("発言の帯と札", () => {
     },
   );
 
+  it("選択式の質問の文と選択肢の行は直前の発言者によらず AI の帯に置き、回答をまとめて送る行は帯の外に置く", async () => {
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
+      {
+        kind: "menu",
+        text: "1.  A. はい  すぐ進める",
+        plain: true,
+        group: "question:0:0",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "2.  選択肢にない (自由に書く)  選ぶと入力欄が開く",
+        plain: true,
+        group: "question:0:free",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "3.  回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+        plain: true,
+        group: "send",
+        seq: 2,
+      },
+    ]);
+    await nextFrame();
+    expect({
+      ask: lineClasses(view.state, 2),
+      choice: lineClasses(view.state, 3),
+      free: lineClasses(view.state, 4),
+      send: lineClasses(view.state, 5),
+    }).toEqual({
+      ask: expect.arrayContaining(["cm-band-ai"]),
+      choice: expect.arrayContaining(["cm-band-ai"]),
+      free: expect.arrayContaining(["cm-band-ai"]),
+      send: expect.not.arrayContaining(["cm-band-ai"]),
+    });
+
+    for (const lineNumber of [4, 5]) {
+      view.dispatch({ selection: { anchor: view.state.doc.line(lineNumber).from } });
+      expect(lineClasses(view.state, lineNumber - 1)).toEqual(
+        expect.arrayContaining(["cm-band-ai"]),
+      );
+      expect(lineClasses(view.state, lineNumber - 1)).not.toContain("cm-band-you");
+    }
+  });
+
   it("カーソルの行は淡い accent の地を本文の桁に塗り、あなたの発言の帯の地 (raised) と分ける", () => {
     mount({
       lines: [
@@ -1738,6 +1791,28 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
     await nextFrame();
     expect(marginRows(view)).toEqual([
       { before: "直して", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
+    ]);
+  });
+
+  it("（US-077）あなたの発言の直後の質問文の中のブロックの間の余白は AI の帯で続ける", async () => {
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どちらにする?", markdown: true, seq: 2 },
+      ai("- 定期処理で戻す", 2),
+    ]);
+    await nextFrame();
+    expect(marginRows(view)).toEqual([
+      { before: "直して", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
+      {
+        before: "Q1. どちらにする?",
+        gap: "1em",
+        classes: ["cm-file-margin", "cm-file-margin-ai"],
+      },
     ]);
   });
 

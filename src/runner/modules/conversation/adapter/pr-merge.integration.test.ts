@@ -649,7 +649,7 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
           .prepare("SELECT run_state AS runState FROM conversations WHERE id='c'")
           .get(),
       )
-      .toEqual({ runState: "idle" });
+      .toEqual({ runState: "waiting_answer" });
     await f.runner.prMerge.process("c", "check");
     expect(f.mergeCalls()).toEqual([]);
     expect(f.row("c")?.state).toBe("fixing");

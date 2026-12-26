@@ -84,19 +84,17 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   const options = page.getByRole("group", { name: "Q1" });
   await expect(options).toBeVisible();
   await capture(page, "会話を開くと AI の質問が出る");
-  // 質問文は枠線の上に重ねず、枠の内側に置く。重なると、折り返した質問文を枠線が横切る。
-  const frame = await options.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const text = element.querySelector("legend")!.getBoundingClientRect();
-    return {
-      textTop: text.top,
-      borderBottom: box.top + parseFloat(getComputedStyle(element).borderTopWidth),
-    };
+  const pressed = await options.getByRole("button", { name: /A\. 30 分/ }).evaluate((element) => ({
+    pressed: element.getAttribute("aria-pressed"),
+    height: element.getBoundingClientRect().height,
+  }));
+  expect({ pressed: pressed.pressed, heightAtLeast44: pressed.height >= 44 }).toEqual({
+    pressed: "false",
+    heightAtLeast44: true,
   });
-  expect(frame.textTop).toBeGreaterThanOrEqual(frame.borderBottom);
 
-  await options.getByRole("button", { name: "30 分" }).click();
-  await expect(options.getByRole("button", { name: "✓ 30 分" })).toBeVisible();
+  await options.getByRole("button", { name: /A\. 30 分/ }).click();
+  await expect(options.getByRole("button", { name: /✓ A\. 30 分/ })).toBeVisible();
   await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
   await expect(page.getByText("期限を 30 分にして進めます。")).toBeVisible();
   await capture(page, "回答を送ると AI が続きを書く");
@@ -105,6 +103,92 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await page.getByRole("button", { name: "送る", exact: true }).click();
   await expect(page.getByText("続きを進めました。")).toBeVisible();
   await capture(page, "指示を送ると AI が続きを書く");
+});
+
+test("（US-016）スマホで「選択肢にない (自由に書く)」から入力欄を開いて答え、質問と回答が会話に残る", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  await expect(
+    await request.post(`/api/conversations/${conversation.id}/messages`, {
+      data: {
+        text: "スマホで選択肢にない答えを試す",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    }),
+  ).toBeOK();
+
+  await page.goto("/");
+  const decisions = page.getByRole("region", { name: "要対応" });
+  const row = decisions.getByRole("link").filter({ hasText: "自由記述の期限はどうしますか?" });
+  await expect(row).toBeVisible();
+  await row.click();
+  const options = page.getByRole("group", { name: "Q1" });
+  await expect(options).toBeVisible();
+  await capture(page, "スマホで質問と選択肢が出る");
+
+  await options.getByRole("button", { name: /選択肢にない \(自由に書く\)/ }).click();
+  const input = page.getByRole("textbox", { name: "Q1 に自由に答える" });
+  await expect(input).toBeVisible();
+  await input.fill("45 分にしたい");
+  await capture(page, "選択肢にない自由記述の入力欄を開いて書いた状態");
+  await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
+
+  await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(page.getByText(/45 分にしたい/).first()).toBeVisible();
+  await expect(page.getByText(/自由記述の期限はどうしますか\?/)).toBeVisible();
+  await capture(page, "回答を送ると質問と回答が残り AI が続きを書く");
+});
+
+test("（US-029）スマホの質問の行は、区切りの無い長い名前と説明でも画面の幅を超えず、横にスクロールしない", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  try {
+    await expect(
+      await request.post(`/api/conversations/${conversation.id}/messages`, {
+        data: {
+          text: "スマホで長い選択肢を見せる",
+          images: [],
+          mode: "send",
+          clientMessageId: randomUUID(),
+        },
+      }),
+    ).toBeOK();
+
+    await page.goto(`/conversations/${conversation.id}`);
+    const options = page.getByRole("group", { name: "Q1" });
+    await expect(options).toBeVisible();
+    const overflow = await options.evaluate((group) => {
+      const scroller = group.closest(".phone-chat-scroll")!;
+      const overflows = (element: Element) => element.scrollWidth > element.clientWidth;
+      const question = group.querySelector("p")!;
+      return {
+        question: overflows(question),
+        rows: [...group.querySelectorAll("button")].map(overflows),
+        scroller: overflows(scroller),
+      };
+    });
+    expect(overflow).toEqual({
+      question: false,
+      rows: [false, false],
+      scroller: false,
+    });
+  } finally {
+    await request.post(`/api/conversations/${conversation.id}/stop`);
+  }
 });
 
 test("（US-029）スマホで日本語を確定して次の文字を入力しても、返事の欄が同じ位置に見える", async ({

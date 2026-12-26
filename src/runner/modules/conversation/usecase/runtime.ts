@@ -35,6 +35,7 @@ import { fork } from "./fork";
 import { retract } from "./retract";
 import { responseStarted } from "../domain/retract";
 import { answer } from "./answers";
+import { askDeveloper as askDeveloperUseCase, question as questionUseCase } from "./ask-developer";
 import { permission } from "./permissions";
 import { release } from "./release";
 import { ReleaseReservations } from "./release-reservations";
@@ -278,7 +279,7 @@ type SubagentStart = {
   apiProvider: ApiProvider | null;
   messageIds: Set<string>;
 };
-type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
+export type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
   cwd: string;
@@ -296,6 +297,7 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
     resolve: (answer: Record<string, string>) => void;
     reject: (reason: Error) => void;
   };
+  asking?: true;
   permission?: { request: PermissionRequest; resolve: (answer: PermissionDecision) => void };
   inputOrigin: Origin;
   responseStarted: boolean;
@@ -504,7 +506,6 @@ export class ConversationRuntime {
         this.applyBackgroundTasks(id, { kind: "stopped" });
         background.session = stopping.session;
       }
-      for (const record of records) this.store.addToolQuestions(id, record);
       beforeCommit?.(records);
       return records;
     });
@@ -2283,7 +2284,7 @@ export class ConversationRuntime {
     this.log(id, "ツールの結果の画像を保存できませんでした。", written.error.message);
     return null;
   }
-  private recordAssistantOutput(
+  recordAssistantOutput(
     id: string,
     execution: Execution,
     events: ConversationEvent[],
@@ -2411,7 +2412,7 @@ export class ConversationRuntime {
   private wakeTurnWaiters(execution: Execution): void {
     for (const waiter of execution.turnWaiters.splice(0)) waiter();
   }
-  private decideRequest<T>(
+  decideRequest<T>(
     id: string,
     execution: Execution | undefined,
     fromSubagent: boolean,
@@ -2431,34 +2432,15 @@ export class ConversationRuntime {
       });
     });
   }
-  private question(
+  question(
     id: string,
     execution: Execution | undefined,
     request: QuestionRequest,
   ): Promise<Record<string, string>> {
-    return this.decideRequest(
-      id,
-      execution,
-      request.fromSubagent === true,
-      (accepted) => {
-        const revision = this.store.agentRevision(id);
-        const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
-        this.recordAssistantOutput(id, accepted, [
-          {
-            type: "question",
-            payload: {
-              request_id: requestId,
-              questions: request.questions,
-              ...(request.secret ? { secret: request.secret } : {}),
-            },
-          },
-        ]);
-        return new Promise((resolve, reject) => {
-          accepted.question = { request: { ...request, requestId }, resolve, reject };
-        });
-      },
-      () => Promise.reject(new Error("この番は終了しました。")),
-    );
+    return questionUseCase.call(this, id, execution, request);
+  }
+  askDeveloper(id: string, questions: QuestionRequest["questions"]) {
+    return askDeveloperUseCase.call(this, id, questions);
   }
   private askPermission(
     id: string,

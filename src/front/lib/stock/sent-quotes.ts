@@ -1,4 +1,4 @@
-import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
+import { legacyQuestionTexts } from "../../../shared/recap/tool-questions";
 import type { Quote, StockItem } from "../../../shared/stock";
 import { stockLocation } from "../../../shared/stock-message";
 import type { Event } from "../conversation/types";
@@ -56,7 +56,7 @@ export function conversationQuoteHeading(record: Event | undefined): string {
     case "answer":
       return "あなたの発言から";
     case "tool_use":
-      return toolQuestionTexts(record.payload) ? "AI の発言から" : "ツールの結果から";
+      return legacyQuestionTexts(record.payload) ? "AI の発言から" : "ツールの結果から";
     case "tool_result":
       return "ツールの結果から";
     case "diff":

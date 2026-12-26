@@ -3017,15 +3017,15 @@ describe("会話の画面", () => {
   });
   it("（US-016）選択は保存だけを行い、もう一度 Enter で外れ、未回答を残して送ると y の確認を出す", async () => {
     const { api, controller } = await mount(fakeApi(), [question]);
-    await openLine("A");
+    await openLine("A. A");
     expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
       "0": { choices: ["A"], text: null },
     });
-    expect(main().dom.querySelector(".cm-menu-done")?.textContent).toBe("A");
+    expect(main().dom.querySelector(".cm-menu-done")?.textContent).toBe("A. A");
     expect(api.sendAnswers).toHaveBeenCalledTimes(0);
-    await openLine("A");
+    await openLine("A. A");
     expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, { "0": { choices: [], text: null } });
-    await openLine("B");
+    await openLine("B. B");
     await openLine("回答をまとめて送る (1 / 2 件)");
     expect(screen.getByLabelText("操作の確認").textContent).toBe(
       "答えていない質問が 1 件あります。このまま送りますか? (y / n)",
@@ -3048,14 +3048,14 @@ describe("会話の画面", () => {
     }).toEqual({
       sent: [],
       notice: {
-        message: "回答がまだありません。選択肢を選ぶか、文章で答えてください",
+        message: "回答がまだありません。選択肢を選ぶか、回答を書いてください",
         kind: "error",
       },
     });
   });
   it("文章で答えると、質問の下にまだ送っていない回答が出て、メッセージは出さない", async () => {
     const { api, controller } = await mount(fakeApi(), [question]);
-    await openLine("Q1 に文章で答える");
+    await openLine("選択肢にない (自由に書く)");
     await act(async () => {
       await controller.submitPrompt("在庫から引く");
     });
@@ -3066,6 +3066,245 @@ describe("会話の画面", () => {
     }).toEqual({
       saved: ["c1", 1, { "0": { choices: [], text: "在庫から引く" } }],
       notice: null,
+    });
+  });
+  it("（US-016）質問ツールで選択肢のある質問を渡すと、選択肢の行に番号・記号・名前・説明・推奨が出て、キーボードだけで選んで送れる", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            options: [
+              { label: "定期処理", description: "1 分ごとに戻す", recommended: true },
+              { label: "B. 次の処理", description: "次に引き当てるときに戻す" },
+            ],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    view.focus();
+    const lineTexts = () =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].map(
+        (line) => line.textContent,
+      );
+    expect(
+      lineTexts().filter((text) =>
+        /定期処理|次の処理|選択肢にない|回答をまとめて送る/.test(text ?? ""),
+      ),
+    ).toEqual([
+      "1.  A. 定期処理 推奨  1 分ごとに戻す",
+      "2.  B. 次の処理  次に引き当てるときに戻す",
+      "3.  選択肢にない (自由に書く)  選ぶと入力欄が開く",
+      "4.  回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+    ]);
+    const rowWith = (text: string) =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+        line.textContent?.includes(text),
+      )!;
+    expect({
+      ask: rowWith("Q1. 戻す方法は?").classList.contains("cm-band-ai"),
+      choice: rowWith("A. 定期処理 推奨").classList.contains("cm-band-ai"),
+      free: rowWith("選択肢にない (自由に書く)").classList.contains("cm-band-ai"),
+      send: rowWith("回答をまとめて送る").classList.contains("cm-band-ai"),
+    }).toEqual({ ask: true, choice: true, free: true, send: false });
+
+    act(() => controller.place("main", 1, 0));
+    const cursor = () => view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-activeLine");
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+    expect({
+      cursor: cursor()?.textContent,
+      cursorRow: cursor()?.classList.contains("cm-menu-plain-cursor"),
+      selBackground: getComputedStyle(cursor()!).backgroundColor,
+      arrow: /\.cm-menu-plain\.cm-menu-plain-cursor::before[^{]*\{[^}]*content:\s*"›"/.test(css),
+    }).toEqual({
+      cursor: "1.  A. 定期処理 推奨  1 分ごとに戻す",
+      cursorRow: true,
+      selBackground: "var(--color-sel)",
+      arrow: true,
+    });
+
+    key(view, "1");
+    key(view, "Enter");
+    await flush();
+    expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
+      "0": { choices: ["定期処理"], text: null },
+    });
+    expect(view.contentDOM.querySelector(".cm-menu-done")?.textContent).toBe("A. 定期処理 推奨");
+    key(view, "4");
+    key(view, "Enter");
+    await flush();
+    expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
+      questionSeq: 1,
+      confirmUnanswered: false,
+    });
+  });
+  it("（US-014）開発者の発言の直後に呼ばれた新形式の ask_developer の質問は、回答して呼び出しの行が消えたあとも AI の帯と札で出る", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "直して", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: 1,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "ask",
+          name: "mcp__mantra__ask_developer",
+          input: { questions: [{ text: "戻す方法は?" }] },
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 3,
+        createdAt: 2,
+        type: "question",
+        payload: {
+          request_id: "q",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              options: [{ label: "定期処理", description: "" }],
+            },
+          ],
+        },
+      },
+      {
+        seq: 4,
+        createdAt: 3,
+        type: "answer",
+        payload: {
+          request_id: "q",
+          answers: { "0": { choices: ["定期処理"], text: null } },
+          as_message: false,
+        },
+      },
+      {
+        seq: 5,
+        createdAt: 4,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "ask",
+          is_error: false,
+          content: "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理",
+          truncated: false,
+          bytes: 0,
+        },
+      },
+    ]);
+
+    const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
+    const speaker = rows.find((row) => row.textContent === "AI");
+    expect({
+      bandAi: ask.classList.contains("cm-band-ai"),
+      bandYou: ask.classList.contains("cm-band-you"),
+      speaker: speaker
+        ? {
+            before: rows.indexOf(speaker) < rows.indexOf(ask),
+            tag: speaker.querySelector(".cm-speaker-ai") !== null,
+          }
+        : null,
+    }).toEqual({
+      bandAi: true,
+      bandYou: false,
+      speaker: { before: true, tag: true },
+    });
+  });
+  it("（US-014）AI の発言の直後に呼ばれた新形式の ask_developer の質問は、AI の札を重ねずに AI の帯で出す", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "直して", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: 1,
+        type: "assistant_text",
+        payload: { text: "確認します", parent_tool_use_id: null },
+      },
+      {
+        seq: 3,
+        createdAt: 2,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "ask",
+          name: "mcp__mantra__ask_developer",
+          input: { questions: [{ text: "戻す方法は?" }] },
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 4,
+        createdAt: 3,
+        type: "question",
+        payload: {
+          request_id: "q",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              options: [{ label: "定期処理", description: "" }],
+            },
+          ],
+        },
+      },
+      {
+        seq: 5,
+        createdAt: 4,
+        type: "answer",
+        payload: {
+          request_id: "q",
+          answers: { "0": { choices: ["定期処理"], text: null } },
+          as_message: false,
+        },
+      },
+      {
+        seq: 6,
+        createdAt: 5,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "ask",
+          is_error: false,
+          content: "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理",
+          truncated: false,
+          bytes: 0,
+        },
+      },
+    ]);
+
+    const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
+    const speakers = rows.filter((row) => row.textContent === "AI");
+    expect({
+      bandAi: ask.classList.contains("cm-band-ai"),
+      bandYou: ask.classList.contains("cm-band-you"),
+      speakers: speakers.length,
+      speakerBefore: rows.indexOf(speakers[0]!) < rows.indexOf(ask),
+      tag: speakers[0]!.querySelector(".cm-speaker-ai") !== null,
+    }).toEqual({
+      bandAi: true,
+      bandYou: false,
+      speakers: 1,
+      speakerBefore: true,
+      tag: true,
     });
   });
   it.each([null, "stock-1"])(
@@ -5694,7 +5933,7 @@ it("質問が替わったら前の番号では文章回答を開けず、番号�
   await flush();
   await press("Enter");
   expect(controller.snapshot().prompt).toBeNull();
-  await press("3", "Enter");
+  await press("6", "Enter");
   expect(controller.snapshot().prompt?.label).toBe("Q1 への回答");
 });
 
@@ -5802,7 +6041,12 @@ it("選択肢の保存中にキー変更を承認しても、先の保存が終�
   expect(replace).toHaveBeenCalledOnce();
   await press("F2");
   await press("2", "Enter");
-  await act(async () => fireEvent.click(editor.contentDOM.querySelectorAll(".cm-menu-button")[1]));
+  await act(async () => {
+    const row = editor.contentDOM.querySelectorAll(".cm-menu-plain")[1]!;
+    fireEvent.mouseDown(row);
+    fireEvent.mouseUp(row);
+    fireEvent.click(row);
+  });
   await act(async () => first.resolve());
   await press("F2");
   expect(saveAnswers.mock.calls).toEqual([

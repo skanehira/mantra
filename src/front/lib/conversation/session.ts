@@ -1323,7 +1323,7 @@ export class ConversationSession {
       (answer) => answer.choices.length || answer.text?.trim(),
     ).length;
     if (!count) {
-      this.controller.notify("回答がまだありません。選択肢を選ぶか、文章で答えてください", "error");
+      this.controller.notify("回答がまだありません。選択肢を選ぶか、回答を書いてください", "error");
       return;
     }
     const missing = question.payload.questions.length - count;
