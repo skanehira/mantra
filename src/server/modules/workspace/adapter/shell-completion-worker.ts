@@ -240,13 +240,9 @@ export function createShellCompletionWorker(
       startup?.cleanup();
       return "startup_failed";
     }
-    const startedAt = performance.now();
-    let debugOutput = "";
     const proc = makeRunning(pty, startup);
     startingProc = proc;
-    pty.onData((data) => {
-      debugOutput = (debugOutput + data).slice(-2000);
-    });
+    pty.onData(() => {});
     pty.onExit(() => onExit(proc));
     pty.write(`. ${quoted(startup.initPath)}\n`);
     const wait = waitFor(() => (existsSync(startup.startedPath) ? true : null), {
@@ -260,7 +256,6 @@ export function createShellCompletionWorker(
     startCancel = null;
     if (startingProc === proc) startingProc = null;
     if (outcome.kind === "value" && !closed) {
-      console.error(`[completion] startup ready ${Math.round(performance.now() - startedAt)}ms`);
       running = proc;
       return "ready";
     }
@@ -269,9 +264,6 @@ export function createShellCompletionWorker(
       return "closed";
     }
     if (outcome.kind === "timeout") {
-      console.error(
-        `[completion] startup timeout ${Math.round(performance.now() - startedAt)}ms output=${JSON.stringify(debugOutput)}`,
-      );
       await discardProcess(proc, true);
       return "timeout";
     }
@@ -313,7 +305,6 @@ export function createShellCompletionWorker(
       deadline.promise.then(() => "timeout" as const),
     ]);
     if (mode !== "ok") {
-      console.error(`[completion] waitInput mode=${mode}`);
       deadline.cancel();
       if (mode === "exited") return;
       failAll("timeout");
@@ -339,10 +330,7 @@ export function createShellCompletionWorker(
       else job.resolve({ status: "listed", candidates: outcome.value.candidates });
       return;
     }
-    if (outcome.kind === "timeout") {
-      console.error("[completion] request timeout");
-      failAll("timeout");
-    }
+    if (outcome.kind === "timeout") failAll("timeout");
   }
 
   async function pump(): Promise<void> {

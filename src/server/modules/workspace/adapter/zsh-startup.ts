@@ -130,6 +130,7 @@ export function prepareZshCompletion(env: NodeJS.ProcessEnv): ZshCompletionStart
 if [[ -r "\${ZDOTDIR-$HOME}/.zshenv" ]]; then
   builtin source "\${ZDOTDIR-$HOME}/.zshenv"
 fi
+skip_global_compinit=1
 export ZDOTDIR=${quoted(dir)}
 `,
       { mode: 0o600 },
