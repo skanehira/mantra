@@ -17,6 +17,11 @@ test("（US-101）コマンド行で :! のコマンドを補完して実行し�
   page.on("console", (message) => {
     if (["warning", "error"].includes(message.type())) errors.push(message.text());
   });
+  page.on("response", async (response) => {
+    if (response.url().endsWith("/shell/complete"))
+      console.log("SHELL_COMPLETE", response.status(), await response.text().catch(() => ""));
+  });
+  console.log("E2E_HOME", home);
   writeFileSync(file, `${text}\n`);
   try {
     await page.goto("/");
