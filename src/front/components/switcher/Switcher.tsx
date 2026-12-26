@@ -29,7 +29,6 @@ import {
 import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
 import { NfIcon } from "../NfIcon";
 
-export type SwitcherCache = { response: SwitcherResponse | null; readAt: number };
 export type SwitcherShown = {
   workspaceId: string;
   workspaceName: string;
@@ -38,7 +37,6 @@ export type SwitcherShown = {
 };
 export type SwitcherDeps = {
   api: SwitcherApi;
-  cache: SwitcherCache;
   recent: RecentLog;
   now: () => number;
   shown: () => SwitcherShown;
@@ -152,7 +150,7 @@ export class SwitcherWindow {
       this.deps.subscribeUpdates(() => this.step({ kind: "update" })),
       this.deps.watchResize(() => this.step({ kind: "resize" })),
     ];
-    this.step({ kind: "open", cached: this.deps.cache.response !== null });
+    this.step({ kind: "open" });
   }
   private reset() {
     const shown = this.deps.shown();
@@ -161,7 +159,6 @@ export class SwitcherWindow {
       ...shown.current.map(({ key }) => key),
     ]);
     const owners = new Map(shown.current.map(({ key, splitId }) => [key, splitId]));
-    const cached = this.deps.cache.response;
     this.set({
       query: "",
       kind: "conversation",
@@ -169,13 +166,11 @@ export class SwitcherWindow {
       current,
       owners,
       updateFailed: false,
-      readAt: this.deps.cache.readAt,
-      ordered: cached !== null,
-      order: cached
-        ? orderCandidates(buildCandidates(cached), this.deps.recent.read(), current)
-        : [],
+      readAt: 0,
+      ordered: false,
+      order: [],
+      selected: null,
     });
-    this.set({ selected: this.firstKey() });
   }
   private async load() {
     const id = ++this.nextRequest;
@@ -193,8 +188,6 @@ export class SwitcherWindow {
   }
   private accept(response: SwitcherResponse) {
     const readAt = this.deps.now();
-    this.deps.cache.response = response;
-    this.deps.cache.readAt = readAt;
     const { order, ordered, current, selected } = this.state;
     const candidates = buildCandidates(response);
     const recent = this.deps.recent.read();
@@ -211,6 +204,10 @@ export class SwitcherWindow {
       updateFailed: false,
       readAt,
     });
+    if (!ordered) {
+      this.set({ selected: this.firstKey() });
+      return;
+    }
     const kept = this.visible().some(({ candidate }) => candidate.key === selected);
     this.set({ selected: kept ? selected : this.firstKey() });
   }
@@ -607,24 +604,23 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
           }}
           className="max-h-[26rem] min-h-0 overflow-y-auto px-2 py-2"
         >
-          {state.phase === "failed"
-            ? null
-            : rows.map(({ candidate, marks }, index) => (
-                <Row
-                  key={candidate.key}
-                  id={`${listId}-${index}`}
-                  candidate={candidate}
-                  marks={marks}
-                  selected={candidate.key === state.selected}
-                  state={state}
-                  switcher={switcher}
-                />
-              ))}
-          {state.phase === "loading" && !state.order.length ? (
+          {state.phase === "loading" ? (
             <p role="status" className="p-2 text-[13px] text-muted">
               候補を読み込んでいます
             </p>
-          ) : null}
+          ) : state.phase === "failed" ? null : (
+            rows.map(({ candidate, marks }, index) => (
+              <Row
+                key={candidate.key}
+                id={`${listId}-${index}`}
+                candidate={candidate}
+                marks={marks}
+                selected={candidate.key === state.selected}
+                state={state}
+                switcher={switcher}
+              />
+            ))
+          )}
           {state.phase === "failed" ? (
             <p className="flex items-center gap-3 p-2 text-[13px]">
               <span role="alert" className="text-wait">

@@ -90,7 +90,7 @@ import { createStatusLineSource } from "./lib/status-line/use-status-line";
 import { createImeEngine } from "./ime/engine";
 import { loadAnthyWasm } from "./ime/anthy-wasm";
 import { allWorkspacesId } from "../shared/api/workspaces";
-import { registerSwitcher, type SwitcherCache } from "./components/switcher/Switcher";
+import { registerSwitcher } from "./components/switcher/Switcher";
 import { createSwitcherApi } from "./lib/switcher/api";
 import type { Candidate, OpenPlan } from "./lib/switcher/candidates";
 import { createRecentLog, type RecentLog } from "./lib/switcher/recent";
@@ -160,7 +160,6 @@ export function mountDesktop(): () => void {
     active?.reportSettingsError(error),
   );
   const recent = createRecentLog(window.localStorage, () => Date.now());
-  const switcher: SwitcherCache = { response: null, readAt: 0 };
   const tab = {
     locals,
     timer,
@@ -170,7 +169,6 @@ export function mountDesktop(): () => void {
     closing,
     settings,
     recent,
-    switcher,
   };
   const waitingFeed = new Realtime({
     connect: connectSocket,
@@ -320,7 +318,6 @@ function startDesktop(
     closing,
     settings,
     recent,
-    switcher,
   }: {
     locals: Map<string, CenterItem>;
     timer: { schedule: (fn: () => void, ms: number) => () => void };
@@ -330,7 +327,6 @@ function startDesktop(
     closing: ReturnType<typeof createCloseRunner>;
     settings: ReturnType<typeof createSettingsStore>;
     recent: RecentLog;
-    switcher: SwitcherCache;
   },
   previousMessages?: MessageHistory,
   inputs?: WorkspaceInputs,
@@ -760,7 +756,6 @@ function startDesktop(
   }
   const stopSwitcher = registerSwitcher(controller, {
     api: createSwitcherApi(request),
-    cache: switcher,
     recent,
     now: () => Date.now(),
     shown: () => ({

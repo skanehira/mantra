@@ -148,6 +148,14 @@ const workingResponse: SwitcherResponse = {
   ],
 };
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 async function openSwitcher(
   load: SwitcherDeps["api"]["load"],
   shown: SwitcherDeps["shown"] = () => ({
@@ -161,14 +169,17 @@ async function openSwitcher(
   const controller = new BufferController({ navigate: vi.fn() });
   const open = vi.fn();
   const unsubscribe = vi.fn();
+  let receiveUpdate: (() => void) | null = null;
   const stop = registerSwitcher(controller, {
     api: { load },
-    cache: { response: null, readAt: 0 },
     recent: createRecentLog(memoryStorage(), () => 0),
     now: () => now,
     shown,
     open,
-    subscribeUpdates: () => unsubscribe,
+    subscribeUpdates: (receive) => {
+      receiveUpdate = receive;
+      return unsubscribe;
+    },
     watchResize: () => unsubscribe,
     motion: options.motion ?? fullMotion,
     schedule: options.schedule ?? (() => () => {}),
@@ -180,9 +191,23 @@ async function openSwitcher(
       main={<Buffer side="main" lines={[{ kind: "text", text: "元の画面" }]} onReady={() => {}} />}
     />,
   );
-  await act(async () => controller.run("switcher.open"));
-  const dialog = screen.getByRole("dialog", { name: "切り替える" });
-  return { dialog, search: within(dialog).getByRole("combobox"), open, stop, unsubscribe };
+  const openDialog = async () => {
+    await act(async () => controller.run("switcher.open"));
+    const dialog = screen.getByRole("dialog", { name: "切り替える" });
+    return { dialog, search: within(dialog).getByRole("combobox") };
+  };
+  const { dialog, search } = await openDialog();
+  return {
+    dialog,
+    search,
+    open,
+    stop,
+    unsubscribe,
+    reopen: openDialog,
+    update: async () => {
+      await act(async () => receiveUpdate?.());
+    },
+  };
 }
 
 it("（US-090）候補の行に種類、状態の記号、題名、未読の印、状態と経過、所属が出る。会話の所属にはプロジェクト名だけを出し、ワークスペース名は出さない。表示中でないワークスペースの候補には ↗ が付き、選んでいる行の下にだけ補足が出る", async () => {
@@ -390,6 +415,152 @@ it("未読の会話は、最後の更新が新しくても既読の会話より�
       .getAllByRole("option")
       .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent),
   ).toEqual(["予約 API の壁打ち", "README の見直し"]);
+});
+
+it("候補の応答が届くまで「候補を読み込んでいます」を出して候補を出さず、届いた候補ではいま開いている会話を除いて未読の会話が先頭に並び、その先頭が選ばれる", async () => {
+  const pending = deferred<SwitcherResponse>();
+  const { dialog } = await openSwitcher(() => pending.promise);
+  const loading = {
+    status: within(dialog).getByRole("status").textContent,
+    options: within(dialog).queryAllByRole("option").length,
+  };
+  await act(async () => pending.resolve(response));
+  const rows = within(dialog).getAllByRole("option");
+  const titles = (list: HTMLElement[]) =>
+    list.map((row) => row.querySelector(".flex-1")?.firstChild?.textContent);
+  expect({
+    loading,
+    titles: titles(rows),
+    selected: titles(rows.filter((row) => row.getAttribute("aria-selected") === "true")),
+    status: within(dialog).queryByRole("status"),
+  }).toEqual({
+    loading: { status: "候補を読み込んでいます", options: 0 },
+    titles: ["README の見直し", "予約 API の壁打ち"],
+    selected: ["README の見直し"],
+    status: null,
+  });
+});
+
+it("閉じて開き直すと、2 回目の応答が届くまで前の候補を出さず「候補を読み込んでいます」を出し、届いた候補で未読の会話が先頭に並んで選ばれる", async () => {
+  const read = response.conversations.map((conversation) => ({
+    ...conversation,
+    unread: false,
+  }));
+  const unreadReadme: SwitcherResponse = {
+    ...response,
+    conversations: [
+      { ...response.conversations[0]!, unread: false },
+      { ...response.conversations[1]!, unread: true },
+    ],
+  };
+  const pending = deferred<SwitcherResponse>();
+  const load = vi
+    .fn<SwitcherDeps["api"]["load"]>()
+    .mockResolvedValueOnce({ ...response, conversations: read })
+    .mockReturnValueOnce(pending.promise);
+  const shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [],
+  });
+  const { dialog, search, reopen } = await openSwitcher(load, shown);
+  const titles = (root: HTMLElement) =>
+    within(root)
+      .getAllByRole("option")
+      .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent);
+  await within(dialog).findAllByRole("option");
+  const first = titles(dialog);
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  const reopened = await reopen();
+  const loading = {
+    status: within(reopened.dialog).getByRole("status").textContent,
+    options: within(reopened.dialog).queryAllByRole("option").length,
+  };
+  await act(async () => pending.resolve(unreadReadme));
+  const rows = within(reopened.dialog).getAllByRole("option");
+  expect({
+    first,
+    loading,
+    titles: titles(reopened.dialog),
+    selected: rows
+      .filter((row) => row.getAttribute("aria-selected") === "true")
+      .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent),
+  }).toEqual({
+    first: ["予約 API の壁打ち", "README の見直し"],
+    loading: { status: "候補を読み込んでいます", options: 0 },
+    titles: ["README の見直し", "予約 API の壁打ち"],
+    selected: ["README の見直し"],
+  });
+});
+
+it("窓を開いているあいだに届いた更新では候補を並べ直さず、選んでいる候補が残れば保つ", async () => {
+  const initial: SwitcherResponse = {
+    ...response,
+    conversations: [
+      { ...response.conversations[0]!, unread: false },
+      { ...response.conversations[1]!, unread: true },
+    ],
+  };
+  const updated: SwitcherResponse = {
+    ...response,
+    conversations: [
+      { ...response.conversations[0]!, unread: false, status: "更新後の状況" },
+      { ...response.conversations[1]!, unread: false },
+      {
+        ...response.conversations[0]!,
+        id: "new",
+        title: "新しい未読の会話",
+        unread: true,
+        status: "",
+      },
+    ],
+  };
+  const pending = deferred<SwitcherResponse>();
+  const load = vi
+    .fn<SwitcherDeps["api"]["load"]>()
+    .mockResolvedValueOnce(initial)
+    .mockReturnValueOnce(pending.promise);
+  const shown: SwitcherDeps["shown"] = () => ({
+    workspaceId: "w",
+    workspaceName: "仕事",
+    focusedSplitId: "w1",
+    current: [],
+  });
+  const { dialog, search, update } = await openSwitcher(load, shown);
+  await within(dialog).findAllByRole("option");
+  await act(async () => fireEvent.keyDown(search, { key: "ArrowDown" }));
+  const selectedTitle = (root: HTMLElement) => {
+    const row = within(root)
+      .getAllByRole("option")
+      .find((option) => option.getAttribute("aria-selected") === "true");
+    return row
+      ? {
+          title: row.querySelector(".flex-1")?.firstChild?.textContent,
+          detail: row.querySelector("p")?.textContent,
+        }
+      : null;
+  };
+  const before = selectedTitle(dialog);
+  await update();
+  await act(async () => pending.resolve(updated));
+  expect({
+    before,
+    titles: within(dialog)
+      .getAllByRole("option")
+      .map((row) => row.querySelector(".flex-1")?.firstChild?.textContent),
+    selected: selectedTitle(dialog),
+  }).toEqual({
+    before: {
+      title: "予約 API の壁打ち",
+      detail: "質問 2 件: 期限切れの戻し方 · プロジェクトのディレクトリ · Claude Code",
+    },
+    titles: ["README の見直し", "予約 API の壁打ち", "新しい未読の会話"],
+    selected: {
+      title: "予約 API の壁打ち",
+      detail: "更新後の状況 · プロジェクトのディレクトリ · Claude Code",
+    },
+  });
 });
 
 it("「すべてのワークスペース」の表示中は候補の所属に ↗ を付けない", async () => {

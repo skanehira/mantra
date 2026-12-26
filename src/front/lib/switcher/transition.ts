@@ -1,7 +1,7 @@
 export type SwitcherPhase = "closed" | "loading" | "shown" | "failed";
 export type SwitcherState = { phase: SwitcherPhase; request: number | null };
 export type SwitcherEvent =
-  | { kind: "open"; cached: boolean }
+  | { kind: "open" }
   | { kind: "request" | "response" | "failure"; id: number }
   | {
       kind:
@@ -34,7 +34,7 @@ export function stepSwitcher(
   if (state.phase === "closed") {
     if (event.kind !== "open") return unchanged;
     return {
-      state: { phase: event.cached ? "shown" : "loading", request: null },
+      state: { phase: "loading", request: null },
       effects: ["reset", "load"],
     };
   }

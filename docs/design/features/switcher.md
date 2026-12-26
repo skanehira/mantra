@@ -48,7 +48,7 @@ PC で、どのワークスペースのワークスペース・プロジェク�
 
 | 状態 | 出来事 | 結果 |
 | --- | --- | --- |
-| 閉じている | 開く | 検索欄を空にし、種類を「会話」にして、検索欄にフォーカスする。このタブで前に読んだ候補があれば 候補を出す へ移り、それを並べたまま読み直す。無ければ 読み込み中 へ移って候補を読み、候補の場所に「候補を読み込んでいます」を出す |
+| 閉じている | 開く | 検索欄を空にし、種類を「会話」にして、検索欄にフォーカスする。読み込み中 へ移って候補を読み、候補の場所に「候補を読み込んでいます」を出す |
 | 読み込み中, 候補を出す, 読み込みに失敗 | 開く | 起きない: 窓を開いているあいだ、キーは検索欄に入り、Space p も文字として入る |
 | 閉じている | 開き直す | 起きない: 窓は閉じている |
 | 読み込み中, 候補を出す, 読み込みに失敗 | 開き直す | 起きない: 窓を開いているあいだは、開く操作が窓に届かない |
@@ -63,7 +63,8 @@ PC で、どのワークスペースのワークスペース・プロジェク�
 | 候補を出す | 要求を送る | そのまま。読み直すあいだも今の候補・検索語・選択を出し続ける |
 | 読み込みに失敗 | 要求を送る | 読み込み中 へ移る。「再試行」を押すか Enter を押したときで、検索語と種類を保つ |
 | 閉じている | 応答が届く | そのまま。閉じる前に送った要求の応答を捨てる |
-| 読み込み中, 候補を出す | 応答が届く | 候補を出す へ移る。並びは「候補の並びと絞り込み」の基準の順に従い、今の検索語と種類で絞り直す。選んでいた候補が残ればその候補を、無ければ先頭を選ぶ |
+| 読み込み中 | 応答が届く | 候補を出す へ移る。並びは「候補の並びと絞り込み」の基準の順に従い、今の検索語と種類で絞り直す。先頭を選ぶ |
+| 候補を出す | 応答が届く | そのまま。並びは保ち、各候補の状態・件数・経過を新しくする。増えた候補は表示中の候補の手前に足し、消えた候補は外す。今の検索語と種類で絞り直し、選んでいる候補が残ればその候補を、無ければ先頭を選ぶ |
 | 読み込みに失敗 | 応答が届く | 起きない: 失敗の後は、再試行するまで要求を送っていない |
 | 閉じている | 失敗が届く | そのまま。閉じる前に送った要求の失敗を捨てる |
 | 読み込み中 | 失敗が届く | 読み込みに失敗 へ移る。候補の場所に「候補を取得できませんでした」と「再試行」を出す。検索欄には打てる |
@@ -89,11 +90,11 @@ PC で、どのワークスペースのワークスペース・プロジェク�
 | アクセシビリティ | 未整備 (一般の手順で書く) | 待ちの会話を見つけたとき、記号の形や色だけに頼らず、状態を文字と読み上げで分かる | 待ちの語を文字で出し、状態の記号に `role="img"` と `aria-label` (「待ち」) を付ける | 色だけで伝えない。記号の字そのものは読み上げない。判断待ち・指示待ち・作業中と同じ読み上げの名前の付け方にする | 条件: 「会話」の候補に記号が待ちの会話を置く。手順: `CI=1 vp test --run src/front/components/switcher/Switcher.test.tsx`。合格の基準: その行に `○` と「待ち」の文字が出て、状態の記号が `role="img"` と `aria-label`「待ち」を持つ |
 
 当てはまらないと確認した特性:
-- 性能: 候補の件数に上限がなく、既存の候補も同じ手順で全件を扱っている。承認を待つ会話も同じ扱いで、新しい集計やクエリを足さない
+- 性能: 候補の件数に上限がなく、既存の候補も同じ手順で全件を扱っている。窓を開くたびに同じ読み取りを 1 回行うが、新しい集計やクエリを足さない。承認を待つ会話も同じ扱いである
 - セキュリティ: 認証・権限・個人情報・外部からの入力を扱わない。全ワークスペースの候補を出す既存の範囲のままである
 - データ量・境界: 保存するデータと候補の件数の上限の決まりを変えない。承認を待つ会話も、ほかの候補と同じく打ち切らずに並べる
 - 同時実行・二重実行: 候補を読むだけで、状態を変えない
-- 外部依存・障害: 外部の API を呼ばない。読み込みに失敗したときの扱いは既存のままである
+- 外部依存・障害: 外部の API を呼ばない。読み込みに失敗したときは「候補を取得できませんでした」と「再試行」を出す。窓を開いているあいだの更新に失敗したときは、今の候補を出したまま「候補を更新できませんでした」を出す (状態機械の表)
 
 ## 入出力と振る舞い
 
@@ -101,7 +102,7 @@ PC で、どのワークスペースのワークスペース・プロジェク�
 
 PC のプロジェクト情報はタブで選んだワークスペースの範囲で出す (DESIGN.md「アプリシェル」)。切り替えの窓はこの決まりの例外で、通知と同じく全ワークスペースの候補を出す。スマホには窓を作らない。
 
-UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。「会話」を選び、検索語が空)、`#screen=pc-conv--switch-query` (絞り込み)、`#screen=pc-conv--switch-kind` (種類を「プロジェクト」にした窓)、`#screen=pc-conv--switch-error` (読み込みの失敗) を参照する。
+UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終わって候補が並んだとき。「会話」を選び、検索語が空)、`#screen=pc-conv--switch-query` (絞り込み)、`#screen=pc-conv--switch-kind` (種類を「プロジェクト」にした窓)、`#screen=pc-conv--switch-error` (読み込みの失敗) を参照する。
 
 ### 窓の形
 
@@ -111,7 +112,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | --- | --- |
 | 見出し | 左に「切り替える」、その右に種類の「会話」「ワークスペース」「プロジェクト」を並べ、選んでいる種類を濃い地にする。開いたときは左端の「会話」が濃い地になる。右端に「表示中: <表示先の名前>」を出す |
 | 検索欄 | 「名前・題名で絞り込む」を薄く出す。開いたときから文字を打てる |
-| 候補 | 1 行ずつ並べ、約 12 行を超えると縦にスクロールする。初めて読むあいだは「候補を読み込んでいます」を出す |
+| 候補 | 1 行ずつ並べ、約 12 行を超えると縦にスクロールする。候補を読んでいるあいだは「候補を読み込んでいます」を出す |
 
 ### 候補の行
 
@@ -170,7 +171,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 
 ### 候補の並びと絞り込み
 
-窓を開くと「会話」を選んでいるので、会話の候補だけを並べる。種類を変えると、その種類の候補だけを並べる。並びは種類を問わず 1 つの基準の順で決め、検索語が空のときはこの順に並べる。このタブで前に読んだ候補があればそれで決め、最初の応答が届いても並べ直さない。前に読んだ候補が無ければ、最初の応答で決める。
+窓を開くと「会話」を選んでいるので、会話の候補だけを並べる。種類を変えると、その種類の候補だけを並べる。並びは種類を問わず 1 つの基準の順で決め、検索語が空のときはこの順に並べる。窓を開くたびに候補を読み込み、応答が届いたら基準の順に並べる。読み込み中は前に読んだ候補を出さない。
 
 1. 未読の会話を、未読でない候補 (既読の会話・プロジェクト・ワークスペース) より前に置く
 2. 未読の会話の中と、未読でない候補の中は、それぞれ次の順にする
@@ -179,7 +180,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
    - 記録の無いプロジェクトを保存した並び順 (`features/ordering.md`) に並べ、続けてワークスペースを作った順に並べ、最後に「すべてのワークスペース」を置く
 3. 表示中の候補 (いずれかの分割ウィンドウで開いているもの、表示先のワークスペース) は、未読の会話であっても上の順から外して末尾に置く
 
-窓を開いているあいだは、配信で読み直しても基準の順を変えない。各候補の状態・件数・経過だけを新しくし、増えた候補は表示中の候補の手前に足し、消えた候補は外す。
+窓を開いているあいだは、配信で読み直しても基準の順を変えない。各候補の状態・件数・経過を新しくし、増えた候補は表示中の候補の手前に足し、消えた候補は外す。
 
 検索語があるときは、選んでいる種類の候補を、会話の検索と同じ規則で絞り込んで並べる (features/conversation-resume.md「候補を絞り込む」)。比べる文字は、行に出す題名の列の文字で、所属のプロジェクト名とは比べない。同順位なら基準の順を保つ。
 
@@ -188,6 +189,10 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 決定: 未読の会話は、未読でない候補より前に置く。
 理由: 窓を開いたときに、まだ読んでいない会話が先頭に並ぶので、すぐに選んで開ける。一覧の未読の印と同じ情報を、探す順にも使う。
 採らなかった案: 未読の会話も、最近開いた記録と最後の更新の順だけで並べる (最近開いた既読の会話の後ろに未読の会話が埋もれる)。
+
+決定: 窓を開くたびに候補を読み込み、読み込み中は「候補を読み込んでいます」を出す。前に読んだ候補は出さない。
+理由: 前に読んだ候補の未読と最後の更新は、そのあとで変わっていることがある。古い並びを一瞬出してから並べ直すと、開いた直後に未読でない並びが見え、そのあとで候補の位置が動く。
+採らなかった案: 前に読んだ候補を開いた直後に出し、応答が届いたら基準の順に並べ直す (開いた瞬間に古い並びが見え、応答で候補の位置が動く)。
 
 決定: 表示中の候補は、検索語が空のとき末尾に置く。
 理由: 開いた直後の Enter で、未読の会話があればそれを開き、無ければひとつ前に開いた会話へ戻れる。表示中の候補を先頭に置くと、Enter を押しても窓が閉じるだけになる。
@@ -285,6 +290,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | `GET /api/switcher` の経路 | API ハンドラ | `src/server/modules/inbox/adapter/routes.ts` | 足す |
 | 候補の取得 | API クライアント | `src/front/lib/switcher/api.ts` | 作る |
 | 切り替えの窓の遷移 | ドメイン | `src/front/lib/switcher/transition.ts` | 作る |
+| 開くたびに読み込み中へ移る遷移 (前に読んだ候補の有無を受け取らない) | ドメイン | `src/front/lib/switcher/transition.ts` | 足す |
 | 候補の並びと絞り込み、「候補を開く」の表から開き方を選ぶこと。一致の判定と順位は searchResumeCandidates を使う | ドメイン | `src/front/lib/switcher/candidates.ts` | 作る |
 | 順位を決めた一致の文字の位置を返す関数 (下線に使う) | ドメイン | `src/front/lib/conversation/resume-search.ts` | 足す |
 | 最近開いた記録の読み書き | UI | `src/front/lib/switcher/recent.ts` | 作る |
@@ -292,12 +298,15 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | 候補の行の種類のアイコンを `NfIcon` の `comment` / `layers` にする | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行の作業中の記号を回す (動きの設定と時計の予定を受け取り、件数の記号は回さない) | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行の状態の記号と語に待ち (`○`・「待ち」) を足す | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
+| 窓を開くたびの読み込み、応答が届いたときの並びと選択、その後の更新での並びと選択の維持 | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
+| 前に読んだ候補のキャッシュ (`SwitcherCache`) の削除 | UI | `src/front/components/switcher/Switcher.tsx`、`src/front/desktop.tsx`、`src/front/components/switcher/Switcher.test.tsx` | 足す |
 | 窓の登録、表示先を変えずに開く前の所属の確かめとメッセージ、画面を出したときと表示先を選んだときの記録 | UI | `src/front/desktop.tsx` | 足す |
 | 切り替えの窓に動きの設定と時計の予定を渡す | UI | `src/front/desktop.tsx` | 足す |
 | 候補を開く (表示先の切り替えとメッセージ) | UI | `src/front/lib/workspaces/store.ts` | 足す |
 | 切り替えの窓の会話の候補を `Ctrl+v` / `Ctrl+x` で分割して開く (開き方の選択、別のワークスペースの切り替え) | UI | `src/front/components/switcher/Switcher.tsx`、`src/front/lib/switcher/candidates.ts`、`src/front/desktop.tsx`、`src/front/lib/workspaces/store.ts` | 足す |
 | 切り替えの窓から既存の会話を分割で開く単体テストと E2E | テスト | `src/front/components/switcher/Switcher.test.tsx`、`src/front/lib/switcher/candidates.test.ts`、`src/front/desktop.test.tsx`、`src/front/lib/workspaces/store.test.ts`、`e2e/window-split.spec.ts` | 足す |
 | 会話の行の作業中の記号の動きと、動きを減らす設定で止めることの単体テスト | テスト | `src/front/components/switcher/Switcher.test.tsx` | 足す |
+| 窓を開くたびの読み込み、応答が届いたときの並びと選択、その後の更新での並びと選択の維持の単体テスト | テスト | `src/front/components/switcher/Switcher.test.tsx`、`src/front/lib/switcher/transition.prop.test.ts` | 足す |
 | マージ承認待ちの会話を候補に出し、待ちの記号と語を出す単体テストと結合テスト | テスト | `src/front/components/switcher/Switcher.test.tsx`、`src/server/modules/inbox/adapter/switcher.integration.test.ts` | 足す |
 | `Space p` の既定の割り当てとヘルプの行 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 別のワークスペースの会話を窓から開く E2E | テスト | `e2e/switcher.spec.ts` | 作る |
@@ -315,7 +324,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 9. **自動で進むこと**: 切り替えの窓: 状態機械の表で決めた。読み込みに失敗した後は、時間の経過では読み直さない。配信を受けたときだけ読み直す
 10. **端末と画面をまたぐこと**: 最近開いた記録は同じブラウザのタブで共有し、別の PC やブラウザとは共有しない。窓の状態はタブごとに持つ。候補はサーバーの記録から読むので、どの端末でも同じ候補が出る
 11. **並びと数え方**: 「候補の並びと絞り込み」に従う。ワークスペースの件数は所属プロジェクトの件数の合計である。経過は一覧のカードと同じく最後の更新から数える (BR-084)。件数は左のツリーと同じに数え、記号が待ちのマージ承認待ちの会話は数えない。プロジェクトの行の「会話 <n> 件」は、マージ承認待ちの会話も数える
-12. **既存への波及**: 切り替えの窓の種類から「すべて」をなくし、開いたときの種類を「会話」にする。種類の一覧と候補の絞り込み (`src/front/lib/switcher/candidates.ts`) を合わせる。タブと初期の種類と Tab の巡回 (`src/front/components/switcher/Switcher.tsx`) も合わせる。窓の下端のヘルプの行をなくし、行にワークスペース名を出さないようにする (`src/front/components/switcher/Switcher.tsx`)。`docs/design/UI_SKETCH.html` の `pc-conv--switch` 系の画面、Space p のハンドラ、操作一覧も合わせる。既存のテストは、種類ごとの並びと初期の「会話」に合わせる。対象は「すべて」の混ざった並び、4 つの種類の巡回、初期が「すべて」であることで種類をまたいで名前で探せることを前提にしているテストである。`src/front/components/switcher/Switcher.test.tsx`、`src/front/lib/switcher/candidates.test.ts`、`src/front/desktop.test.tsx` を合わせる。会話以外の候補を選んで `Ctrl+v` / `Ctrl+x` を押しても何も起きないことを確かめるテストがある。これは種類を「ワークスペース」か「プロジェクト」に切り替えてから候補を選ぶようにする。初期の「会話」で探すと候補が 0 件になり、何も起きない理由が変わるためである。行の所属にワークスペース名が出ることと、下端の案内が出ることを確かめるテストは、新しい表示に合わせる。E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`) は会話を題名で探して開くので、初期が「会話」でもそのまま通る。会話の行の作業中の記号を回すには、動きの設定と時計の予定を切り替えの窓に渡す。`src/front/components/switcher/Switcher.tsx` は `src/front/components/working-line.tsx` の `WorkingMark` を使い、`src/front/desktop.tsx` から動きの設定 (`motion`) と時計の予定 (`timer.schedule`) を渡す。行は左のツリーの `Sign` と同じく `motion` を購読して `still` を求め、`WorkingMark` に渡す (窓を開いたまま動きの設定が変わっても追随する)。`SwitcherDeps` に `motion` と `schedule` を足すので、`src/front/components/switcher/Switcher.test.tsx` の `openSwitcher` が組み立てる deps にも偽の動きの設定と時計の予定を渡す。会話の行は、状態の記号に `role="img"` と `aria-label` (「判断待ち」「指示待ち」「作業中」「待ち」) を付ける。ワークスペースとプロジェクトの行には付けない。行の中から `img` の役割で要素を取るテスト (`src/front/components/switcher/Switcher.test.tsx`) は、会話の行では種類のアイコンと状態の記号の 2 つを返し、ワークスペースとプロジェクトの行では 1 つのままになる。種類のアイコンの名前は「会話」、記号の名前は「判断待ち」「指示待ち」「作業中」「待ち」なので、名前で見分けるように合わせる。`src/front/desktop.test.tsx` は `matchMedia` の偽物をそのまま使い、切り替えの窓の記号の役割や文字で要素を探していないので、そのまま通る。E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`、`e2e/ordering.spec.ts`) も記号の役割や文字で要素を探していないので、そのまま通る。`docs/design/UI_SKETCH.html` の切り替えの窓 (`SwitchFinder`) にも作業中の会話の行を足し、会話の行の作業中の記号だけを `Spin` で回す (ワークスペースとプロジェクトの行の件数は止めた `✻` のまま)。スケッチの `Spin` は、回る印の 10 コマを 120 ミリ秒ごとに進め、動きを減らす設定のときは `✻` で止める形にする。候補に並べる会話の選び方を左のツリーと同じにする。`src/server/modules/inbox/usecase/build-switcher.ts` は `src/server/modules/inbox/usecase/build-inbox.ts` の `treeConversations` を使い、行のセクションに入る会話とマージ承認の工程で承認を待つ会話を候補にする。`src/server/modules/inbox/adapter/switcher.integration.test.ts` の「一覧のセクションに入らない完了や設計完了やマージ承認の会話は候補に出ない」テストは、完了と設計完了の会話が候補に出ず、マージ承認を待つ会話は出ることを確かめる形にする。`src/server/modules/inbox/usecase/build-inbox.test.ts` と `src/server/modules/inbox/adapter/routes.test.ts` は、左のツリーの選び方を確かめるテストなので変えない。`src/front/components/switcher/Switcher.tsx` の記号の表に待ちを足すと、PR の待ちの会話の行にも `○` と「待ち」が出るようになる。左のツリーと一覧のカードでは同じ会話に `○` が出ているので、表示をそろえる。`src/front/components/switcher/Switcher.test.tsx` の作業中の記号のテストは、待ちの候補の行の `img` の役割の名前が「会話」と「待ち」になるように期待値を合わせる。`src/front/lib/switcher/candidates.test.ts` と `src/front/lib/switcher/candidates.prop.test.ts` は候補の値の並びだけを見るテストなので、待ちの候補があってもそのまま通る。`src/front/desktop.test.tsx` と E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`) は、待ちの記号や待ちの会話の行の文字で要素を探していないので、そのまま通る。`docs/design/UI_SKETCH.html` の切り替えの窓 (`SwitchFinder`) の見本 (`SW_ROWS`) にマージ承認待ちの会話の行を足し、記号の表 (`SW_SIGN`) に `○` を足す。`docs/design/DESIGN.md`「API 一覧」の `/api/switcher` の概要にも、マージ承認待ちの会話を含むことを書く
+12. **既存への波及**: 切り替えの窓の種類から「すべて」をなくし、開いたときの種類を「会話」にする。種類の一覧と候補の絞り込み (`src/front/lib/switcher/candidates.ts`) を合わせる。タブと初期の種類と Tab の巡回 (`src/front/components/switcher/Switcher.tsx`) も合わせる。窓の下端のヘルプの行をなくし、行にワークスペース名を出さないようにする (`src/front/components/switcher/Switcher.tsx`)。`docs/design/UI_SKETCH.html` の `pc-conv--switch` 系の画面、Space p のハンドラ、操作一覧も合わせる。既存のテストは、種類ごとの並びと初期の「会話」に合わせる。対象は「すべて」の混ざった並び、4 つの種類の巡回、初期が「すべて」であることで種類をまたいで名前で探せることを前提にしているテストである。`src/front/components/switcher/Switcher.test.tsx`、`src/front/lib/switcher/candidates.test.ts`、`src/front/desktop.test.tsx` を合わせる。会話以外の候補を選んで `Ctrl+v` / `Ctrl+x` を押しても何も起きないことを確かめるテストがある。これは種類を「ワークスペース」か「プロジェクト」に切り替えてから候補を選ぶようにする。初期の「会話」で探すと候補が 0 件になり、何も起きない理由が変わるためである。行の所属にワークスペース名が出ることと、下端の案内が出ることを確かめるテストは、新しい表示に合わせる。E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`) は会話を題名で探して開くので、初期が「会話」でもそのまま通る。会話の行の作業中の記号を回すには、動きの設定と時計の予定を切り替えの窓に渡す。`src/front/components/switcher/Switcher.tsx` は `src/front/components/working-line.tsx` の `WorkingMark` を使い、`src/front/desktop.tsx` から動きの設定 (`motion`) と時計の予定 (`timer.schedule`) を渡す。行は左のツリーの `Sign` と同じく `motion` を購読して `still` を求め、`WorkingMark` に渡す (窓を開いたまま動きの設定が変わっても追随する)。`SwitcherDeps` に `motion` と `schedule` を足す。`src/front/components/switcher/Switcher.test.tsx` の `openSwitcher` が組み立てる deps にも、偽の動きの設定と時計の予定を渡す。会話の行は、状態の記号に `role="img"` と `aria-label` (「判断待ち」「指示待ち」「作業中」「待ち」) を付ける。ワークスペースとプロジェクトの行には付けない。行の中から `img` の役割で要素を取るテスト (`src/front/components/switcher/Switcher.test.tsx`) は、会話の行では種類のアイコンと状態の記号の 2 つを返し、ワークスペースとプロジェクトの行では 1 つのままになる。種類のアイコンの名前は「会話」、記号の名前は「判断待ち」「指示待ち」「作業中」「待ち」なので、名前で見分けるように合わせる。`src/front/desktop.test.tsx` は `matchMedia` の偽物をそのまま使い、切り替えの窓の記号の役割や文字で要素を探していないので、そのまま通る。E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`、`e2e/ordering.spec.ts`) も記号の役割や文字で要素を探していないので、そのまま通る。`docs/design/UI_SKETCH.html` の切り替えの窓 (`SwitchFinder`) にも作業中の会話の行を足し、会話の行の作業中の記号だけを `Spin` で回す (ワークスペースとプロジェクトの行の件数は止めた `✻` のまま)。スケッチの `Spin` は、回る印の 10 コマを 120 ミリ秒ごとに進め、動きを減らす設定のときは `✻` で止める形にする。候補に並べる会話の選び方を左のツリーと同じにする。`src/server/modules/inbox/usecase/build-switcher.ts` は `src/server/modules/inbox/usecase/build-inbox.ts` の `treeConversations` を使い、行のセクションに入る会話とマージ承認の工程で承認を待つ会話を候補にする。`src/server/modules/inbox/adapter/switcher.integration.test.ts` の「一覧のセクションに入らない完了や設計完了やマージ承認の会話は候補に出ない」テストは、完了と設計完了の会話が候補に出ず、マージ承認を待つ会話は出ることを確かめる形にする。`src/server/modules/inbox/usecase/build-inbox.test.ts` と `src/server/modules/inbox/adapter/routes.test.ts` は、左のツリーの選び方を確かめるテストなので変えない。`src/front/components/switcher/Switcher.tsx` の記号の表に待ちを足すと、PR の待ちの会話の行にも `○` と「待ち」が出るようになる。左のツリーと一覧のカードでは同じ会話に `○` が出ているので、表示をそろえる。`src/front/components/switcher/Switcher.test.tsx` の作業中の記号のテストは、待ちの候補の行の `img` の役割の名前が「会話」と「待ち」になるように期待値を合わせる。`src/front/lib/switcher/candidates.test.ts` と `src/front/lib/switcher/candidates.prop.test.ts` は候補の値の並びだけを見るテストなので、待ちの候補があってもそのまま通る。`src/front/desktop.test.tsx` と E2E (`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`) は、待ちの記号や待ちの会話の行の文字で要素を探していないので、そのまま通る。`docs/design/UI_SKETCH.html` の切り替えの窓 (`SwitchFinder`) の見本 (`SW_ROWS`) にマージ承認待ちの会話の行を足し、記号の表 (`SW_SIGN`) に `○` を足す。`docs/design/DESIGN.md`「API 一覧」の `/api/switcher` の概要にも、マージ承認待ちの会話を含むことを書く。窓を開くたびに候補を読み込むように、`src/front/components/switcher/Switcher.tsx`、`src/front/desktop.tsx`、`src/front/components/switcher/Switcher.test.tsx` から前に読んだ候補のキャッシュ (`SwitcherCache`) をなくす。`src/front/components/switcher/Switcher.tsx` の `SwitcherDeps` から `cache` を外し、`src/front/desktop.tsx` の `tab` と `startDesktop` の引数から `switcher` を外し、`src/front/components/switcher/Switcher.test.tsx` の `openSwitcher` から `cache` を外す。`src/front/lib/switcher/transition.ts` の「開く」は前に読んだ候補の有無を受け取らず、読み込み中 へ移る。`src/front/components/switcher/Switcher.tsx` は、読み込み中に届いた応答では `orderCandidates()` で基準の順に並べて先頭を選び、候補を出しているあいだに届いた更新では `mergeOrder()` で並びと選んでいる候補を保つ。`src/front/components/switcher/Switcher.test.tsx` の `openSwitcher` は、同じ画面で開き直せ、2 回目の応答を保留でき、窓を開いているあいだの配信の更新を起こせるようにする。候補の応答を後から返したときの読み込み中の表示を確かめるテストを足す。届いたあとに未読の会話が先頭に並んで選ばれることも確かめる。開いて応答を受けたあとに閉じて開き直したときの 2 回目の応答が届くまで前の候補が出ず、「候補を読み込んでいます」が出ることも確かめる。その後の更新で並びと選択が保たれることも確かめる。`src/front/lib/switcher/transition.prop.test.ts` は「開く」の出来事を前に読んだ候補の有無の 2 つから 1 つにし、表の列も合わせる。`src/front/lib/switcher/candidates.test.ts` の「開いているあいだの読み直しでは基準の順を保ち、増えた候補を表示中の候補の手前に足し、消えた候補を外す」のテストは、そのまま通る。
 
 ## テスト方針
 
@@ -323,6 +332,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | --- | --- |
 | （US-090）`Space p` で切り替えの窓を開き、表示中でないワークスペースの会話の題名の離れた文字を打って Enter を押すと、表示先がそのワークスペースに切り替わってその会話が開く | E2E |
 | （US-090）切り替えの窓を開くと「会話」の候補が並び、検索語が空のときは未読の会話が先頭に並ぶ。未読の会話と既読の会話はそれぞれ、このブラウザで最近開いた順に、開いた記録の無い会話が最後の更新の新しい順に続く。いま開いている会話は未読でも末尾に並ぶ | 単体 |
+| （US-090）切り替えの窓を開くたびに候補を読み込み、前に読んだ候補は出さない。開いた後に届いた候補で並べ直し、検索語が空のときは、いま開いている会話を除いて未読の会話が先頭に並び、その先頭が選ばれる。そのあと窓を開いているあいだに届いた更新では、届いた候補で並べ直さず、選んでいる候補が残れば保つ | 単体 |
 | （US-090）切り替えの窓を開くと「会話」が選ばれており、`Tab` か `Ctrl+i` を押すと種類が「会話」「ワークスペース」「プロジェクト」の順に進み、`Shift+Tab` か `Shift+Ctrl+i` で戻る。種類を変えても検索語は残る | 単体 |
 | （US-090）候補の行に種類、状態の記号、題名、未読の印、状態と経過、所属が出る。会話の所属にはプロジェクト名だけを出し、ワークスペース名は出さない。表示中でないワークスペースの候補には ↗ が付き、選んでいる行の下にだけ補足が出る | 単体 |
 | （US-090）切り替えの窓の会話の行の作業中の記号は、左のツリーの会話の行と同じ字の順と速さで回り、動きを減らす設定のときは ✻ で止まる。ワークスペースとプロジェクトの行の件数の記号は回らない | 単体 |
@@ -349,5 +359,6 @@ E2E 対象動線: （US-090）`Space p` で切り替えの窓を開き、会話�
 
 - 結合は本物の SQLite で、閉じた会話と、解除したプロジェクトの会話と、完了や設計完了で行のセクションの無い会話と、手動で設定したステータスで行のセクションの無い会話と、マージ承認の工程で承認を待つ会話を前提データに置く
 - 最近開いた記録の単体テストは、`localStorage` を差し替え、時計を固定する
+- 候補の並びの単体テストは、候補の応答を後から返して読み込み中の表示を確かめ、開いて応答を受けたあとに閉じて開き直したときの 2 回目の応答が届くまで前の候補が出ないことも確かめ、窓を開いているあいだの配信の更新を外から起こせるようにする
 - 会話の行の作業中の記号の単体テストは、時計の予定を差し替え、動きの設定を偽物にして、予定に渡された間隔が 120 ミリ秒であること、動きを減らす設定・件数の行・窓を閉じた後では予定が残らないことを確かめる
 - E2E は、ワークスペースを 2 つ作り、表示中でない方のプロジェクトに、マージ承認の工程で承認を待つ会話を含む 2 件の会話を置く。窓で題名の離れた文字を打って開き、左上の表示先の名前と操作中の分割ウィンドウの会話の題名を確かめる。開く前の窓を撮影する。`Ctrl+v` の E2E は、操作中の分割ウィンドウに会話 A を開き、別の会話 B を置く。Space p で B の題名の一部を打って選び、`Ctrl+v` を押す。左右に画面が分かれ、左の分割ウィンドウに B が開き、右に A が残ることを確かめる。窓を開いた状態と、`Ctrl+v` を押した後の画面を撮影する
