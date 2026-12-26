@@ -215,6 +215,15 @@ describe("zsh の補完のプロセス", () => {
     expect(await result).toEqual({ status: "listed", candidates: [] });
   });
 
+  it("入力待ちの確認が失敗しても問い合わせを止めず、timeout を返す", async () => {
+    const f = fixture({ waitMode: () => Promise.reject(new Error("stty failed")) });
+    worker = f.worker;
+    const result = worker.complete({ id: "r1", cwd: "/project", text: "git p" });
+    await flush();
+    expect(await result).toEqual({ status: "unavailable", reason: "timeout" });
+    expect(f.spawner.stopped).toEqual([f.spawner.latest().pid]);
+  });
+
   it("補完が 2 秒を超えると処理中と待ち行列の問い合わせに timeout を返して止め、次の問い合わせで起動し直す", async () => {
     const f = fixture();
     worker = f.worker;
