@@ -5,11 +5,23 @@ import {
   agentSchema,
   type Agent,
 } from "../agent";
-import type { WaitTaskView } from "../activity/background-wait";
-import type { PublicStatusLine } from "../status-line";
+import { backgroundWaitKinds, type WaitTaskView } from "../activity/background-wait";
+import { publicStatusLineSchema, type PublicStatusLine } from "../status-line";
 import { z } from "zod";
-import { conversationStatuses, type ConversationStatus } from "../activity/stage";
-import { answersSchema, type Answers, type RunState, type StopReason } from "../events";
+import {
+  conversationStageEventStages,
+  conversationStatuses,
+  type ConversationStatus,
+} from "../activity/stage";
+import {
+  answersSchema,
+  eventSchema,
+  runStateSchema,
+  stopReasonSchema,
+  type Answers,
+  type RunState,
+  type StopReason,
+} from "../events";
 import { timelineInputCommentSchema } from "../progress/schema";
 import { queueDraftContent, timelineAnchorSchema, validTimelineAnchors } from "../progress/draft";
 
@@ -303,3 +315,104 @@ export type ConversationQueueItem = ConversationContent & {
   createdAt: number;
   timeline_comments?: import("../progress/schema").TimelineInputComment[];
 };
+
+export const publicConversationSchema = z
+  .object({
+    id: z.string(),
+    projectId: z.string(),
+    projectName: z.string(),
+    kind: z.string(),
+    parentConversationId: z.string().nullable(),
+    title: z.string(),
+    agent: agentSchema,
+    apiProvider: apiProviderSchema.nullable(),
+    modelOverride: z.string().nullable().optional(),
+    resolvedModel: z.string().nullable().optional(),
+    inheritedModel: z.string().nullable().optional(),
+    inheritsProjectModel: z.boolean().optional(),
+    agentRevision: z.number().optional(),
+    agentSwitchBlocked: z.string().nullable().optional(),
+    cwd: z.string(),
+    worktree: z.object({ id: z.string(), name: z.string(), branch: z.string() }).nullable(),
+    runState: runStateSchema,
+    stopReason: stopReasonSchema.nullable(),
+    resetsAt: z.number().nullable(),
+    lastSeq: z.number(),
+    lastReadSeq: z.number(),
+    lastPosition: z.number().nullable(),
+    closedAt: z.number().nullable(),
+  })
+  .passthrough();
+
+const relatedConversationSchema = z
+  .object({
+    direction: z.enum(["design", "implementation", "created"]),
+    id: z.string(),
+    title: z.string(),
+    anchorSeq: z.number(),
+  })
+  .passthrough();
+
+const conversationQueueItemSchema = z
+  .object({
+    id: z.string(),
+    position: z.number(),
+    text: z.string(),
+    images: z.array(z.string()),
+    timeline_anchors: z.array(timelineAnchorSchema).optional(),
+    stockItemId: z.string().nullable(),
+    deliveryContext: queueDeliveryContextSchema.optional(),
+    clientId: z.string().nullable(),
+    createdAt: z.number(),
+    timeline_comments: z.array(timelineInputCommentSchema).optional(),
+  })
+  .passthrough();
+
+export const conversationSnapshotSchema = z
+  .object({
+    conversation: publicConversationSchema,
+    currentStage: z.enum(conversationStageEventStages).nullable().optional(),
+    relatedConversations: z.array(relatedConversationSchema).optional(),
+    agentSwitchPreview: z.object({ handoff: z.boolean(), discardsAnswers: z.boolean() }).optional(),
+    draft: draftReceiptSchema.nullable(),
+    queue: z.array(conversationQueueItemSchema),
+    pendingAnswers: z.object({ questionSeq: z.number(), answers: answersSchema }).nullable(),
+    pendingPermission: z
+      .object({
+        requestId: z.string(),
+        seq: z.number(),
+        toolName: z.string(),
+        summary: z.string(),
+      })
+      .nullable(),
+    backgroundWait: z
+      .object({
+        tasks: z.array(
+          z.object({
+            kind: z.enum(backgroundWaitKinds),
+            alive: z.boolean(),
+            startedAt: z.number(),
+            lastActivityAt: z.number().nullable(),
+          }),
+        ),
+      })
+      .nullable(),
+    statusLine: publicStatusLineSchema.optional(),
+  })
+  .passthrough();
+
+export const conversationEventsPageSchema = z
+  .object({
+    events: z.array(
+      z.intersection(eventSchema, z.object({ seq: z.number(), createdAt: z.number() })),
+    ),
+    lastSeq: z.number(),
+    hasMore: z.boolean(),
+  })
+  .passthrough();
+
+export const sendMessageResponseSchema = z.discriminatedUnion("result", [
+  z.object({ result: z.literal("delivered"), queueItem: z.null() }),
+  z.object({ result: z.literal("queued"), queueItem: conversationQueueItemSchema.nullable() }),
+]);
+export type SendMessageResponse = z.infer<typeof sendMessageResponseSchema>;

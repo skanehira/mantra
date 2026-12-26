@@ -144,6 +144,7 @@ export function createConversationWorkspace(
       }
     },
     reload,
+    invalidMessage: (detail, error) => console.warn(detail, error),
     message: (message) => {
       if (message.topic === "app" && message.type === "runner")
         runnerOffline = !message.payload.connected;

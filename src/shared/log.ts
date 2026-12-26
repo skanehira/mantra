@@ -1,4 +1,7 @@
 export type LogLevel = "debug" | "info" | "warn" | "error";
+export function parseLogLevel(value: string | undefined): LogLevel {
+  return value === "debug" || value === "warn" || value === "error" ? value : "info";
+}
 export type LogEntry = {
   level: LogLevel;
   component: string;

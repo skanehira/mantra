@@ -1,5 +1,6 @@
 import { delimiter, isAbsolute, join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
+import { parseLogLevel } from "./log";
 
 export type Directories = {
   data: string;
@@ -84,7 +85,6 @@ export function readEnvironment(
       message: "MANTRA_AGENT=fake には読み取り可能な MANTRA_AGENT_SCRIPT が必要です。",
     });
   }
-  const logLevel = env.MANTRA_LOG_LEVEL;
   return ok({
     directories,
     socket,
@@ -96,8 +96,7 @@ export function readEnvironment(
     ollamaApiKey: role === "runner" && env.OLLAMA_API_KEY ? env.OLLAMA_API_KEY : null,
     fireworksApiKey: role === "runner" && env.FIREWORKS_API_KEY ? env.FIREWORKS_API_KEY : null,
     appRepository: env.MANTRA_APP_REPOSITORY ?? null,
-    logLevel:
-      logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
+    logLevel: parseLogLevel(env.MANTRA_LOG_LEVEL),
   });
 }
 

@@ -182,6 +182,7 @@ export function mountDesktop(): () => void {
     gap: () => void workspaces.receive(),
     reload: () => void workspaces.receive(),
     message: (message) => void workspaces.receive(message),
+    invalidMessage: (detail, error) => console.warn(detail, error),
   });
   waitingFeed.subscribe("inbox");
   const loadServerState = createServerStateLoader(restoreConnection.readServerState);

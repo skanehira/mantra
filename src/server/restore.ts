@@ -1,13 +1,13 @@
 import { homedir } from "node:os";
 import { resolveDirectories } from "../shared/env";
-import { createLogger } from "../shared/log";
+import { createLogger, parseLogLevel } from "../shared/log";
 import { createRestoreFiles } from "./modules/settings/adapter/restore-files";
 import { runRestore } from "./modules/settings/usecase/run-restore";
 
 const log = createLogger({
   now: () => Date.now(),
   write: (line) => console.log(line),
-  level: "info",
+  level: parseLogLevel(process.env.MANTRA_LOG_LEVEL),
 });
 const warnings = {
   receipt: "補助の復元結果ファイルを保存できませんでした。",

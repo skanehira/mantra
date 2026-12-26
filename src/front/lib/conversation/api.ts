@@ -5,11 +5,15 @@ import {
   backgroundCommandStopSchema,
   conversationCommandsSchema,
   conversationDirectorySchema,
+  conversationEventsPageSchema,
+  conversationSnapshotSchema,
   conversationStatusResultSchema,
   mergeConversationResultSchema,
+  sendMessageResponseSchema,
   deliveredMessageSequenceHeader,
   deliveredMessageRetractableHeader,
 } from "../../../shared/conversation/api";
+import { errorResponseSchema } from "../../../shared/api";
 import { filesResponseSchema } from "../../../shared/files";
 import { projectSettingsSchema } from "../../../shared/api/project";
 
@@ -42,21 +46,17 @@ export function createConversationRequest(fetcher: typeof fetch) {
           : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
     if (!response.ok) {
-      const value = (await response.json().catch(() => ({
-        error: {
-          code: response.status === 404 ? "not_found" : "network_error",
-          message:
-            response.status === 404
-              ? "開いた対象が見つかりません。一覧から選び直してください。"
-              : "取得できませんでした。再読み込みしてください。",
-        },
-      }))) as { error: { code: string; message: string; details?: unknown } };
-      throw new ConversationApiError(
-        response.status,
-        value.error.code,
-        value.error.message,
-        value.error.details,
-      );
+      const parsed = errorResponseSchema.safeParse(await response.json().catch(() => undefined));
+      const error = parsed.success
+        ? parsed.data.error
+        : {
+            code: response.status === 404 ? "not_found" : "network_error",
+            message:
+              response.status === 404
+                ? "開いた対象が見つかりません。一覧から選び直してください。"
+                : "取得できませんでした。再読み込みしてください。",
+          };
+      throw new ConversationApiError(response.status, error.code, error.message, error.details);
     }
     if (read) return read(response);
     return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
@@ -67,8 +67,14 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
   const request = createConversationRequest(fetcher);
   const path = (id: string) => `/conversations/${encodeURIComponent(id)}`;
   return {
-    get: (id) => request(path(id)),
-    events: (id, after) => request(`${path(id)}/events?after=${after}&limit=2000`),
+    get: (id) =>
+      request(path(id), "GET", undefined, async (response) =>
+        conversationSnapshotSchema.parse(await response.json()),
+      ),
+    events: (id, after) =>
+      request(`${path(id)}/events?after=${after}&limit=2000`, "GET", undefined, async (response) =>
+        conversationEventsPageSchema.parse(await response.json()),
+      ),
     toolResultContent: (id, seq, signal) =>
       request(`${path(id)}/events/${seq}/content`, "GET", undefined, undefined, signal),
     projects: async () =>
@@ -98,7 +104,7 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       mergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/merge`, "POST")),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {
-        const result: MessageResult = await response.json();
+        const result: MessageResult = sendMessageResponseSchema.parse(await response.json());
         if (result.result !== "delivered") return result;
         const seq = Number(response.headers.get(deliveredMessageSequenceHeader));
         const retractable = response.headers.get(deliveredMessageRetractableHeader);

@@ -21,6 +21,7 @@ type Options = {
   reload: (topic: string) => void;
   gap: (topic: string) => void;
   message: (message: ServerMessage) => void;
+  invalidMessage?: (detail: string, error: unknown) => void;
 };
 export class Realtime {
   private topics = new Map<string, { after: number; count: number }>();
@@ -171,11 +172,18 @@ export class Realtime {
       let value: unknown;
       try {
         value = JSON.parse(event.data);
-      } catch {
+      } catch (error) {
+        this.options.invalidMessage?.(
+          "配信のメッセージを JSON として読み取れませんでした。",
+          error,
+        );
         return;
       }
       const parsed = serverMessageSchema.safeParse(value);
-      if (!parsed.success) return;
+      if (!parsed.success) {
+        this.options.invalidMessage?.("配信のメッセージが契約に合いません。", parsed.error);
+        return;
+      }
       const message = parsed.data;
       if (message.type === "ping") return;
       if (!this.opened) {
