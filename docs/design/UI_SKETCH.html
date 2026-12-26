@@ -179,11 +179,11 @@ input, textarea, select { color:var(--ink); }
 .iw-full { position:fixed; z-index:30; white-space:pre; overflow:hidden; text-overflow:ellipsis; border:1px solid var(--line); border-radius:6px; box-sizing:border-box; }
 .iw-tree .iw-full { padding:0 8px 0 4px; } .iw-right .iw-full { padding:0 12px 0 4px; }
 .iw .iw-vis, .iw:focus-within .iw-vis { background-color:var(--sel); }
-/* 一覧のボード (カンバン)。主のウィンドウの 64rem の上限を外して幅いっぱいに並べ、1 カラムが 11rem を切るときは横にスクロールする。
+/* 一覧のボード (カンバン)。主のウィンドウの 64rem の上限を外して幅いっぱいに並べ、1 カラムが 14rem を切るときは横にスクロールする。
    題名と 3 行目は切らずに全文を出して折り返す。状況の文 (2 行目) は 1 行に収め、超える分は「…」で切る */
 .bd { position:relative; flex:1; min-height:0; overflow:auto; outline:none; padding:0 12px 24px; }
 .bd-cols { display:flex; gap:10px; align-items:flex-start; padding-top:8px; }
-.bd-col { position:relative; flex:1 1 0; min-width:11rem; overflow:hidden; background:var(--ground); border-radius:8px; padding:0 6px 6px; }
+.bd-col { position:relative; flex:1 1 0; min-width:14rem; overflow:hidden; background:var(--ground); border-radius:8px; padding:0 6px 6px; }
 /* カラムをドラッグしているあいだの表示 (features/ordering.md)。元のカラムを薄くし、挿入位置に accent の縦線を出す */
 .bd.bd--dragging { padding-top:34px; }
 .bd--dragging .bd-cols { padding-top:0; }
@@ -3432,7 +3432,7 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
   };
   return (
     <div ref={host} tabIndex={0} role="grid" aria-label="ボード" data-sketch-change="kanban:一覧をカンバンにする" className={"bd" + (drag ? " bd--dragging" : "")} onKeyDown={onKeyDown} onFocus={() => latest.current.onFocus?.()}>
-      <div className="bd-cols">
+      <div className="bd-cols" data-sketch-change="board-width:カラムの幅">
         {columns.map((c) => { const xs = lines.flatMap((l, i) => (l.col === c ? [i] : [])), n = xs.filter((i) => lines[i].k === "card").length; const dragSource = drag?.from === c, dragTarget = drag?.to === c; return (
           <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "") + (multi?.target === c ? " bd-target" : "")} aria-label={c}>
             {dragTarget ? <div className="bd-drag-ghost" aria-hidden="true"><span>{drag.from}</span><span className="bd-n">{lines.filter((l) => l.col === drag.from && l.k === "card").length}</span></div> : null}

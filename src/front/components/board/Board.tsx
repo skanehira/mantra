@@ -147,6 +147,15 @@ const SIDE = "main";
 const noSubscribe = () => () => {};
 const noSnapshot = () => null;
 
+function scrollColumnHorizontally(element: HTMLElement, column: HTMLElement, first: boolean): void {
+  const pad = 12;
+  const left = column.offsetLeft - pad;
+  const right = column.offsetLeft + column.offsetWidth + pad;
+  if (first || left < element.scrollLeft) element.scrollLeft = Math.max(0, left);
+  else if (right > element.scrollLeft + element.clientWidth)
+    element.scrollLeft = right - element.clientWidth;
+}
+
 type BoardEnvironment = {
   controller: BufferController | null;
   changed: () => void;
@@ -602,25 +611,43 @@ export function Board({
   }, []);
 
   const cursor = model.cursor;
+  const marks = model.marks;
+  const scrollState = useRef<{
+    cursor: BoardCursor | null;
+    target: string | null;
+    marked: number;
+  }>({ cursor: null, target: null, marked: 0 });
   useLayoutEffect(() => {
     const element = host.current;
-    if (!element || cursor === null) return;
+    if (!element) return;
+    const previous = scrollState.current;
+    const marked = marks.keys.length;
+    const target = marked > 0 ? marks.target : null;
+    scrollState.current = { cursor, target, marked };
+    if (target !== null && previous.marked > 0 && target !== previous.target) {
+      const column = element.querySelector<HTMLElement>(`[data-column="${target}"]`);
+      const index = model.columns.findIndex((value) => value.name === target);
+      if (column) scrollColumnHorizontally(element, column, index === 0);
+      return;
+    }
+    if (cursor === null) return;
     const card = element.querySelector<HTMLElement>(`[data-card="${model.flatIndex(cursor)}"]`);
     const column = card?.closest<HTMLElement>("[data-column]");
     if (!card || !column) return;
-    const pad = 12;
-    const left = column.offsetLeft - pad;
-    const right = column.offsetLeft + column.offsetWidth + pad;
-    if (cursor.column === 0 || left < element.scrollLeft) element.scrollLeft = Math.max(0, left);
-    else if (right > element.scrollLeft + element.clientWidth)
-      element.scrollLeft = right - element.clientWidth;
+    const cleared = previous.marked > 0 && marked === 0;
+    const moved =
+      previous.cursor === null ||
+      previous.cursor.column !== cursor.column ||
+      previous.cursor.index !== cursor.index;
+    if (!cleared && !moved && target !== null) return;
+    scrollColumnHorizontally(element, column, cursor.column === 0);
     const head = column.querySelector<HTMLElement>("[data-column-head]")?.offsetHeight ?? 0;
     const top = cursor.index === 0 ? 0 : card.offsetTop - head - 6;
     const bottom = card.offsetTop + card.offsetHeight + 8;
     if (top < element.scrollTop) element.scrollTop = Math.max(0, top);
     else if (bottom > element.scrollTop + element.clientHeight)
       element.scrollTop = bottom - element.clientHeight;
-  }, [cursor, model]);
+  }, [cursor, marks, model]);
 
   const startColumnDrag = (event: ReactPointerEvent<HTMLDivElement>, name: string) => {
     if (
@@ -824,7 +851,7 @@ export function Board({
                   ? { outline: "2px solid var(--color-accent)", outlineOffset: "-2px" }
                   : undefined
               }
-              className={`min-w-[11rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5 ${drag?.active && drag.name === column.name ? "opacity-40" : ""}`}
+              className={`min-w-[14rem] flex-[1_1_0] rounded-lg bg-ground px-1.5 pb-1.5 ${drag?.active && drag.name === column.name ? "opacity-40" : ""}`}
             >
               <div
                 data-column-head=""
