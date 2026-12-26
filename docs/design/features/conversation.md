@@ -409,7 +409,8 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
   | 失敗して出力なし | 「⎿ 失敗 (出力なし)」 | 「⎿ 失敗 (出力なし・Bash(mkdir -p tmp/out))」 |
   | 空白だけの本文が切り詰められた | 「⎿ (出力なし)  出力の一部は保存されていません」 | 「⎿ (出力なし・Bash(mkdir -p tmp/out))  出力の一部は保存されていません」 |
 
-- `tool_result` の記録は本文 (`content`) をデータベースに保存する。`GET /api/conversations/:id/events` の応答と `/ws` のイベントには本文を含めず、`lines` を入れる
+- `tool_result` の記録は本文を zstd (水準 3) で圧縮して `conversation_events.content_z` に保存し、`payload` には本文を入れず、保存するときに数えた行数 (`lines`) を入れる。`GET /api/conversations/:id/events` の応答と `/ws` のイベントは `payload` の形をそのまま返し、本文は `GET /api/conversations/:id/events/:seq/content` で `content_z` を展開して返す
+- `tool_use` の記録の入力は、画面と機能が読む項目だけを保存する。`Bash` は `command` の 1 行目と `description` を残し、`run_in_background` が真のときだけ `command` の全文を残す。`Edit` と `Write` は `file_path` だけを残す。ほかのツールは入力をそのまま残す。実行の行に出すツール名と対象は、この保存した入力から作る
 - 結果を開くとき、本文をまだ読み込んでいなければ `GET /api/conversations/:id/events/:seq/content` で 1 度だけ読み込む。取得できてから結果を開いて本文を出す。取得した本文は会話のセッションに覚え、次に開くときはそのまま開く。閉じるときは読み込まない。通常の開く操作で本文を取得できなかったときは、エラーのメッセージを出し、結果は畳んだままにする
 - 本文がすでに画面にある結果は、すぐに開く
 - ツールの実行のまとまりを開く操作は、まとまりだけを開く。中の結果の本文は読み込まない

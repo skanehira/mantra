@@ -213,7 +213,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `conversation_stage_events` | `conversation_id`、`seq`、`stage`、`trigger`、`at` | 会話の工程の移り変わり。`stage` は `reply` / `design` / `design_review` / `implement` / `impl_review` / `merge_approval` / `done` / `pending` / `design_completed` / `pr` / `merged`、`trigger` は `report` / `manual` / `pull_request` / `reopen` / `input` / `merge` (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `cli_session_imports` | `id`、`project_id`、`agent`、`source_session_id`、`fork_session_id`、`conversation_id`、`state`、`fork_workspace` | CLI 履歴の引き継ぎの試行と結果。分岐を要求する前に、使う作業場所と元の履歴の所属を `fork_workspace` に保存する。再試行の扱いは `features/conversation-resume.md` に従う |
 | `cli_session_workspaces` | `project_id`、`agent`、`source_session_id`、`worktree_id`、`branch`、`existing_registration`、`creation` | CLI 履歴から作る worktree の予約。Git を操作する前に `creation` へディレクトリの実体、開始コミット、予約固有のロック理由を保存する。引き継ぎが確定すると予約を削除する |
-| `conversation_events` | `conversation_id`、`seq`、`type`、`payload`、`sdk_uuid`、`created_at` | 会話のイベントの記録。画面はこの記録を表示する |
+| `conversation_events` | `conversation_id`、`seq`、`type`、`payload`、`sdk_uuid`、`created_at`、`content_z` | 会話のイベントの記録。画面はこの記録を表示する。`content_z` は `tool_result` の本文を zstd (水準 3) で圧縮した BLOB である (`features/runtime.md`「会話の記録の種類」) |
 | `conversation_work` | `conversation_id`、`work_time_ms`、`growing_since` | 会話の作業時間の確定分と、いま増えている区間の始まりの時刻。ランナーが会話の記録を保存するたびに更新し、画面のサーバーが読む (`features/work-monitor.md`「作業の状況の求め方」) |
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text`、`recap` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文と、同じ呼び出しで作った会話の概要を持つ。`recap` は JSON の文字列で、概要の無い行は null (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `timeline_reports` | `conversation_id`、`through_seq`、`created_at`、`text` | 定期レポート。末尾の記録番号、保存時刻 (Unix 時刻のミリ秒)、Markdown の本文を持つ |
@@ -237,7 +237,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
-| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON)、統計を最後に集計した時刻 (`stats_aggregated_at`)、一覧のカラムの並び (`board_column_order`。8 つのカラム名の JSON の配列、`features/ordering.md`) など || `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
+| `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON)、統計を最後に集計した時刻 (`stats_aggregated_at`)、一覧のカラムの並び (`board_column_order`。8 つのカラム名の JSON の配列、`features/ordering.md`)、バックアップを残す日数 (`backup_retention_days`。既定 3、`features/operations.md`「バックアップ」)、会話の記録を縮めた印 (`conversation_events_storage_compacted`) など || `lesson_scans` | `conversation_id`、`through_seq`、`scanned_at` | 教訓を拾うために読んだ会話の位置。会話ごとに 1 行 (`features/lessons.md`「拾う会話の選び方」) |
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
@@ -252,7 +252,8 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
-- 会話のイベントの `tool_result` は、データベースの `payload` に本文を `content` として保存する。HTTP の `GET /api/conversations/:id/events` と `/ws` の配信では `content` を除き、改行コードをそろえたあと空白だけではない行の数を `lines` に入れて返す。本文は `GET /api/conversations/:id/events/:seq/content` で読む
+- 会話のイベントの `tool_result` は、本文を zstd (水準 3) で圧縮して `conversation_events.content_z` に保存し、`payload` には本文を入れず、改行コードをそろえたあと空白だけではない行の数 (`lines`) を保存する。HTTP の `GET /api/conversations/:id/events` と `/ws` の配信でも `payload` の形をそのまま返し、本文は `GET /api/conversations/:id/events/:seq/content` で `content_z` を展開して返す
+- `tool_use` の `input` は、画面と機能が読む項目だけを保存する。`Bash` は `command` の 1 行目と `description` を保存し、`run_in_background` が真のときだけ `command` の全文を保存する。`Edit` と `Write` は `file_path` だけを保存する。ほかのツールは入力をそのまま保存する
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
 - 会話の画像 (貼り付けた画像とツールの結果の画像) は、`image_blobs` の実体と `conversation_images` の対応で持つ。実体の `hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる
@@ -595,7 +596,7 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 | API と IPC のヘッダー | `X-Mantra-*`、`If-Mantra-*`、`x-mantra-*` |
 | ブラウザに保存するキーと履歴の状態の欄 | `mantra:*`、`mantra.*`、`mantraDepth`、`mantraEntry` |
 | データ・状態・実行時のディレクトリ | `$XDG_DATA_HOME/mantra`、`$XDG_STATE_HOME/mantra`、`$XDG_RUNTIME_DIR/mantra` |
-| データベースとバックアップのファイル | `mantra.db`、`backups/mantra-<YYYY-MM-DD>.db.zst` (`.db` も一覧と復元で受け付ける) |
+| データベースとバックアップのファイル | `mantra.db`、`backups/mantra-<YYYY-MM-DD>.db.idx` と `backups/chunks/<SHA-256>.zst` (旧い `.db.zst` と `.db` も一覧と復元で受け付ける。復元の直前の写しは `.db.zst`) |
 | 新しく作る改善案のブランチ、worktree の名前として使えない名前 | `mantra/improve-<改善案の id>`、`mantra` と `sukuna` (アプリが改善案に作るブランチと、既存のブランチに重なるため) |
 | 入力欄の日本語入力の WASM の中のホーム | `/home/mantra` |
 | 教訓を拾うときに、アプリが送った発言を表す印 | `mantra_message` |
@@ -722,7 +723,8 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる (`features/operations.md`「更新」)
-- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して zstd で圧縮し、`.db.zst` に保存する。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
+- バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して 256 KiB のチャンクに分ける。同じ内容のチャンクは 1 回だけ zstd (水準 9) で圧縮して `backups/chunks/` に保存する。1 日分はチャンクの並びを書いた `backups/mantra-<YYYY-MM-DD>.db.idx` にし、既定で 3 日分を残す。日数は設定で変えられる。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
+- 古い会話の削除: ランナーは毎日 03:30 に、改善案の流れで消費済みになった閉じた会話を削除し、空き領域を片付ける。閉じただけの会話は時間では消さない。条件と手順は `features/operations.md`「データの削除」に書く
 - CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 

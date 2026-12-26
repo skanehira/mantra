@@ -313,8 +313,8 @@ type RunnerNotice =
 | --- | --- | --- |
 | `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
-| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
-| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
+| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input` (表示に要る項目だけ。`Bash` は 1 行目と説明、`Edit` と `Write` は `file_path` だけ)、`parent_tool_use_id` |
+| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`lines` (本文から数えた行の数。本文は `content_z` に圧縮して保存する)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
@@ -336,7 +336,8 @@ type RunnerNotice =
 
 設定の変更 1 回につき、ランナーは `features/agent.md`「会話の設定」に従って記録を 1 件だけ書く。モデルの個別指定が無いときは null を書く。保存済みの記録では、接続先やモデルの項目がなくてもそのまま読む。
 
-- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す
+- `tool_result` の本文は、保存するときに zstd (水準 3) で圧縮して `content_z` に置き、`payload` には入れない。`lines` は改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数で、保存するときに数えて `payload` に入れる。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) は `payload` の形をそのまま返す。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `content_z` を展開して `{ content: string }` で返す。ほかの記録はそのまま返す
+- `tool_use` の `input` は、保存するときに表示と機能が読む項目だけに縮める。`Bash` は `command` の 1 行目と `description` を残し、`run_in_background` が真のときだけ `command` の全文を残す。`Edit` と `Write` は `file_path` だけを残す。ほかのツールは入力をそのまま残す
 
 引き継ぎの区切りは `agent_changed` だけである。区切りの後、指示を届けた番が正常に終わると、ランナーはその指示の `seq` を `turn_end.input_seq` に入れる。最新の区切りより後にこの記録があれば、引き継ぎは済んでいる。
 
@@ -361,7 +362,8 @@ type UserMessage = {
 type ToolResult = {
   tool_use_id: string;
   is_error: boolean;
-  content: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。画面へ返すときは省き、空の行や空白だけの行を除いた行の数を lines に入れる
+  content?: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。保存するときは zstd で圧縮して content_z に置き、payload には入れない。旧い記録だけが持つ
+  lines: number; // 保存した本文から数えた、空の行や空白だけの行を除いた行の数
   truncated: boolean;
   bytes: number;
   images?: { id: string; media_type: string }[]; // 保存したツールの結果の画像。結果の中の順
@@ -486,7 +488,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 - SDK のメッセージの流れには、開発者の指示は出てこない。ランナーは指示を送る直前に `user_message` を自分で書く
 - `sdk_uuid` は SDK の `uuid` に、ブロックの種類と 0 始まりの番号を付けて作る (例: `<uuid>:text:0`)。1 件の SDK メッセージに複数のブロックが入るためである。同じ識別子の 2 件目は書かない。差分は、ツールの結果の識別子に `:diff` を付ける
 - `parent_tool_use_id` がある発言・ツール・結果・差分は、サブエージェントのものである。同じ種類で保存し、`parent_tool_use_id` で親のツールの実行に結びつける。結果と差分では、`parent_tool_use_id` が無いとき (会話の AI のツール) は項目ごと省く
-- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる
+- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる。保存する本文は zstd (水準 3) で圧縮して `content_z` に置き、`lines` は切ったあとの本文から数える
 - `tool_result` の `content` が配列で、`type` が `image` のブロックを含むときは、画像を記録の文字に入れない。文字のブロック (`type` が `text`) の `text` だけを改行でつないで `content` にする。画像のブロックを含まない配列は、配列を JSON の文字にしたまま `content` にする
 - 画像のブロックのうち、`source.type` が `base64` で、`media_type` が `image/png` / `image/jpeg` / `image/gif` / `image/webp` のものを `AgentOutput` の `images` に入れる。ほかの画像のブロック (`source.type` が `url` など) は `omittedImages` に数える
 - ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる
@@ -1659,6 +1661,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 当てるのに失敗したら、ロールバックしてロックを外し、プロセスの起動を失敗させる。理由はログに出す
 - 動いているプロセスはロックを持たないので、画面のサーバーの入れ替えは、動いているランナーを待たない (BR-069)
 - バックアップからの復元は、2 つのプロセスを止めてから行う。手順は `features/operations.md` が持つ
+- ランナーは起動のときに、旧い形で保存した会話の記録を 1 回だけ縮める。`tool_result` の本文を `content_z` に移して `lines` を入れ、`tool_use` の入力を表示に要る項目だけにする。済んだ印は `settings` の `conversation_events_storage_compacted` に持ち、印があれば何もしない。途中で止まっても、もう一度起動すれば残りを縮める
 
 ### ログ
 
