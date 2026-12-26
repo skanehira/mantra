@@ -381,11 +381,11 @@ type PendingJump = {
 type Switching = { started: number; windows: ReadonlyMap<string, WindowRegistration> };
 type KeyWait = { delivered: number };
 
-const composing = "入力欄の日本語入力 (読みの入力中、変換中)";
-const converting = "入力欄の日本語入力 (変換中)";
+const composing = "入力欄と検索欄の日本語入力 (読みの入力中、変換中)";
+const converting = "入力欄と検索欄の日本語入力 (変換中)";
 const imeActions: [string, string, string][] = [
-  ["prompt.ime.toggle", "日本語入力のオンとオフを切り替える", "入力欄 (Insert)"],
-  ["prompt.ime.ascii", "ASCII モードに入る・出る", "入力欄の日本語入力 (日本語入力がオン)"],
+  ["prompt.ime.toggle", "日本語入力のオンとオフを切り替える", "入力欄 (Insert)・検索欄"],
+  ["prompt.ime.ascii", "ASCII モードに入る・出る", "入力欄と検索欄の日本語入力 (日本語入力がオン)"],
   ["prompt.ime.convert", "変換を始める。変換中は次の候補を選ぶ", composing],
   ["prompt.ime.commit", "確定する", composing],
   ["prompt.ime.cancel", "変換中は読みに戻す。読みの入力中は未確定の文字を捨てる", composing],
@@ -397,12 +397,12 @@ const imeActions: [string, string, string][] = [
   ).map(([name, label]): [string, string, string] => [
     name,
     label,
-    "入力欄の日本語入力 (変換中、自動の候補が出ている読みの入力中)",
+    "入力欄と検索欄の日本語入力 (変換中、自動の候補が出ている読みの入力中)",
   ]),
   [
     "prompt.ime.completion.cancel",
-    "未確定の文字を捨て、Insert モードに残る",
-    "入力欄の日本語入力 (自動の候補を選んでいる読みの入力中)",
+    "未確定の文字を捨て、欄に残る",
+    "入力欄と検索欄の日本語入力 (自動の候補を選んでいる読みの入力中)",
   ],
   ["prompt.ime.segment.next", "注目する文節を右へ移す", converting],
   ["prompt.ime.segment.prev", "注目する文節を左へ移す", converting],

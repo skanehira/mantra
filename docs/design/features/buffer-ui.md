@@ -942,8 +942,8 @@ type KeymapEntry = {
 | Ctrl+n、↓ / Ctrl+p、↑ | `prompt.completion.next` / `prompt.completion.prev` | 次 / 前の候補を選ぶ | 入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき) | `buffer-ui` |
 | Enter、Tab | `prompt.completion.accept` | 選んでいる候補を入れる | 入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき) | `buffer-ui` (入れる)、`conversation` (スキルとファイルの候補)、`stock-thread` (ストックの入力欄に候補を渡す)、`project-settings` (登録のパスの候補) |
 | Ctrl+e | `prompt.completion.close` | 補完のウィンドウを閉じる | 入力欄と本文の全体の語の欄の補完 (案内だけのときも含む) | `buffer-ui` |
-| Ctrl+j | `prompt.ime.toggle` | 日本語入力のオンとオフを切り替える (`context` は `prompt-ime`) | 入力欄 (Insert) | `prompt-ime` |
-| `;`、Space、Enter、Esc、Ctrl+g、↓ / ↑、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、← / →、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime` |
+| Ctrl+j | `prompt.ime.toggle` | 日本語入力のオンとオフを切り替える (`context` は `prompt-ime`) | 入力欄 (Insert)・検索欄 | `prompt-ime`、`search-ime` |
+| `;`、Space、Enter、Esc、Ctrl+g、↓ / ↑、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、← / →、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄と検索欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime`、`search-ime` |
 | `Ctrl+]` | `terminal.normal` | Normal モードへ戻る。`:tmap` で割り当てを変えられる (BR-061) | ターミナルの入力中 | `worktree-terminal` |
 
 - 表の「処理を持つ機能」の名前は、`features/<名前>.md` の機能設計書を指す
@@ -1518,7 +1518,7 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 ステータス行は、画面のいちばん下に高さ 28px で置く。並べるものと値の書式は `features/status-line.md`「ステータス行の並び」「出す要素と書式」が正本で、本節は見た目の土台を持つ。
 
 - モードの札には、NORMAL、INSERT、REPLACE、VISUAL、VISUAL LINE、VISUAL BLOCK、COMMAND、TERMINAL、IMAGE (入力欄の画像の段)、RESIZE のどれかを出す
-- 入力欄の日本語入力の状態 (オフ・オン・ASCII モード) は、モードの札に付けず、カーソルの右上に 1 秒ほど出る札で知らせる (`features/prompt-ime.md`「入力モードの札」)
+- 入力欄の日本語入力の状態 (オフ・オン・ASCII モード) は、モードの札に付けず、カーソルの右上に 1 秒ほど出る札で知らせる (`features/prompt-ime.md`「入力モードの札」)。fuzzy finder と切り替えの窓の検索欄でも同じ札を出す (`features/search-ime.md`「候補のウィンドウと入力モードの札」)
 - 部品のウィンドウでは、モードの札に NORMAL、VISUAL LINE (行単位の選択)、INSERT (値の欄の文字の欄を書いているとき)、COMMAND (コマンド行と検索の欄) だけを出す
 - 設定と左のツリーでは、通常は NORMAL、文字や数の編集と絞り込みの文字の入力中は INSERT、コマンド行では COMMAND とする。登録のパス欄も INSERT とする。ここでの INSERT はブラウザで文字を入力できる印である
 - ターミナルの画面では、モードの札に TERMINAL (入力中)、NORMAL、VISUAL (文字単位の選択)、VISUAL LINE (行単位の選択)、COMMAND (コマンド行と検索の欄) だけを出す

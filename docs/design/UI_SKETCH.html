@@ -3828,8 +3828,42 @@ function SwStatus({ row }) {
     </span>
   );
 }
+/* 検索欄の日本語入力の見本 (search-ime.md)。未確定の文字は検索欄の値に入れず、入力欄の文字の上に重ねて出す。
+   入力モードの札はカーソルの右上に置き、候補のウィンドウは検索欄のすぐ下に重ねる */
+const IME_CANDS = ["日本語", "二本後"];
+function searchImeCaretLeft(before) {
+  return 11 + [...before].reduce((width, char) => width + (char.charCodeAt(0) < 128 ? 7 : 13), 0);
+}
+function SearchImePreedit({ before = "", preedit = "にほんご", after = "" }) {
+  const left = searchImeCaretLeft(before);
+  return <>
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <span className="absolute top-[7px] left-[11px] whitespace-nowrap text-[13px] leading-5">
+        {before}
+        <span className="underline decoration-2 underline-offset-2">{preedit}</span>
+        {after}
+      </span>
+    </span>
+    <span role="status" aria-label="入力モード" className="pointer-events-none absolute z-10 rounded bg-done px-2 font-mono text-xs leading-4 font-bold text-ground shadow-float select-none" style={{ left: left + 4, top: -13 }}>あ</span>
+  </>;
+}
+function SearchImeWindow() {
+  return (
+    <div aria-label="日本語入力の候補のウィンドウ" className="absolute top-[59px] right-3 left-3 z-40 rounded-lg border border-line bg-raised shadow-float">
+      <div role="listbox" aria-label="日本語入力の候補" className="overflow-y-auto">
+        {IME_CANDS.map((candidate, index) => (
+          <div key={candidate} role="option" aria-selected={false} className="flex h-6 items-center gap-3 px-3">
+            <span className="w-5 shrink-0 text-right font-mono text-[13px] text-muted">{index + 1}</span>
+            <span className="min-w-0 truncate text-[13px] text-ink">{candidate}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between gap-4 px-3 py-1 text-xs text-muted"><span>2 件</span><span className="shrink-0">↓ ↑ 選ぶ　Enter 確定</span></div>
+    </div>
+  );
+}
 function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current = "仕事" }) {
-  const { query = "", picked = 0, kind = "会話", error = false } = state;
+  const { query = "", picked = 0, kind = "会話", error = false, ime = false } = state;
   const rows = SW_ROWS.filter((r) => r.kind === kind)
     .map((r) => ({ ...r, marks: swMarks(r.title, query) })).filter((r) => r.marks)
     .map((r) => ({ ...r, score: query ? resumeMatches(r.title, query) : { rank: 0, span: 0, start: 0 } }))
@@ -3862,9 +3896,13 @@ function SwitchFinder({ state, setState = () => {}, onClose = () => {}, current 
           </div>
           <span className="ml-auto text-[12px] text-muted">表示中: {current}</span>
         </header>
-        <div className="border-b border-line p-3">
-          <input autoFocus value={query} onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })} role="combobox" aria-label="名前・題名で絞り込む" aria-expanded="true" placeholder="名前・題名で絞り込む"
-            className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px]" />
+        <div className="relative border-b border-line px-3 pb-3 pt-6">
+          <div className="relative">
+            <input autoFocus value={query} onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })} role="combobox" aria-label="名前・題名で絞り込む" aria-expanded="true" placeholder={ime ? "" : "名前・題名で絞り込む"}
+              className={`w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] leading-5 ${ime ? "text-transparent caret-accent" : ""}`} />
+            {ime && <SearchImePreedit before={query} />}
+          </div>
+          {ime && <SearchImeWindow />}
         </div>
         <div role="listbox" className="max-h-[24rem] overflow-y-auto px-2 py-2">
           {shownRows.map((r, i) => {
@@ -3968,7 +4006,7 @@ function RemoveFinder({ state, setState = () => {}, onClose = () => {}, onConfir
   );
 }
 function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen }) {
-  const { project, query, picked, workspace, pending } = state;
+  const { project, query, picked, workspace, pending, ime = false } = state;
   const preview = useRef(null);
   const local = projects.find((item) => item.id === project)?.convs || [];
   const candidates = project ? [
@@ -4041,12 +4079,16 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
         </header>
         <div className={`min-h-0 flex-1 ${project ? "grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : "flex flex-col"}`}>
           <div className={`flex min-h-0 min-w-0 flex-col ${project ? "border-r border-line" : ""}`}>
-            <div className="shrink-0 border-b border-line p-3">
-              <input key={project ?? "projects"} autoFocus role="combobox" aria-label={project ? "会話の題名を検索" : "プロジェクト名を検索"}
-                aria-expanded="true" aria-controls="resume-candidates" aria-activedescendant={selected ? `resume-candidate-${picked}` : undefined}
-                value={query} readOnly={pending} placeholder={project ? "会話の題名を検索" : "プロジェクト名を検索"}
-                onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })}
-                className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px]" />
+            <div className="relative shrink-0 border-b border-line px-3 pb-3 pt-6">
+              <div className="relative">
+                <input key={project ?? "projects"} autoFocus role="combobox" aria-label={project ? "会話の題名を検索" : "プロジェクト名を検索"}
+                  aria-expanded="true" aria-controls="resume-candidates" aria-activedescendant={selected ? `resume-candidate-${picked}` : undefined}
+                  value={query} readOnly={pending} placeholder={ime ? "" : project ? "会話の題名を検索" : "プロジェクト名を検索"}
+                  onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })}
+                  className={`w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] leading-5 ${ime ? "text-transparent caret-accent" : ""}`} />
+                {ime && <SearchImePreedit before={query} />}
+              </div>
+              {ime && <SearchImeWindow />}
             </div>
             <div id="resume-candidates" role="listbox" aria-label={project ? "会話の候補" : "プロジェクトの候補"} className="min-h-0 overflow-y-auto px-2 py-2">
               {rows.map((row, index) => {
@@ -4077,14 +4119,14 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
           </div>}
         </div>
         <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
-          {!pending && <><span>↑↓ 候補を選ぶ</span><span>Enter {project ? "開く" : "決める"}</span></>}{project && <span>PgUp / PgDn 履歴をスクロール</span>}<span>Esc 閉じる</span>
+          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <>{!pending && <><span>↑↓ 候補を選ぶ</span><span>Enter {project ? "開く" : "決める"}</span><span>Ctrl+j 日本語入力</span></>}{project && <span>PgUp / PgDn 履歴をスクロール</span>}<span>Esc 閉じる</span></>}
         </footer>
       </section>
     </div>
   );
 }
 function SearchPicker({ state, setState, onClose, onOpen }) {
-  const { query, picked } = state;
+  const { query, picked, ime = false } = state;
   const rows = [
     { title: "予約 API の壁打ち", meta: "判断待ち · shop-api · 5分前", go: { s: "conv", project: "shop-api", conv: 0 } },
     { title: "スレッド: 在庫が足りないときの応答は?", meta: "指示待ち · shop-api · 2分前", go: { s: "conv", project: "shop-api", conv: 0, thread: "t1" } },
@@ -4115,11 +4157,15 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
         </header>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
-            <div className="shrink-0 border-b border-line p-3">
-              <input autoFocus role="combobox" aria-label="会話の題名や本文を検索" aria-expanded="true" aria-controls="search-candidates"
-                value={query} placeholder="会話の題名や本文を検索"
-                onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })}
-                className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px]" />
+            <div className="relative shrink-0 border-b border-line px-3 pb-3 pt-6">
+              <div className="relative">
+                <input autoFocus role="combobox" aria-label="会話の題名や本文を検索" aria-expanded="true" aria-controls="search-candidates"
+                  value={query} placeholder={ime ? "" : "会話の題名や本文を検索"}
+                  onChange={(event) => setState({ ...state, query: event.target.value, picked: 0 })}
+                  className={`w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] leading-5 ${ime ? "text-transparent caret-accent" : ""}`} />
+                {ime && <SearchImePreedit before={query} />}
+              </div>
+              {ime && <SearchImeWindow />}
             </div>
             <div id="search-candidates" role="listbox" aria-label="会話の候補" className="min-h-0 overflow-y-auto px-2 py-2">
               <p className="px-2 pb-2 text-[13px] font-bold">「{query}」を含む会話   {rows.length} 件</p>
@@ -4145,7 +4191,7 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
           </div>
         </div>
         <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
-          <span>↑↓ 候補を選ぶ</span><span>Enter 開く</span><span>Ctrl+d / Ctrl+u 履歴をスクロール</span><span>Esc 閉じる</span>
+          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <><span>↑↓ 候補を選ぶ</span><span>Enter 開く</span><span>Ctrl+d / Ctrl+u 履歴をスクロール</span><span>Ctrl+j 日本語入力</span><span>Esc 閉じる</span></>}
         </footer>
       </section>
     </div>
@@ -7019,7 +7065,7 @@ const SCREENS = [
   ["PC", "ストック / スレッド", "質問と指示の一覧、質問ごとのやりとり (右のウィンドウ)", "UC-004"],
   ["PC", "タイムライン", "先頭の概要、タスクの木、詳細、履歴、報告 (右のウィンドウ)", "US-069〜072, 093"],
   ["PC", "ファイル / 検索結果 / ターミナル", "ファイルツリー、rg の結果、コマンドの実行", "US-066〜068"],
-  ["PC", "検索 / ヘルプ / 設定", "会話の検索、:h、プロジェクトの設定", "US-026, 027"],
+  ["PC", "検索 / ヘルプ / 設定", "会話の検索 (検索欄の日本語入力は pc-search--ime)、:h、プロジェクトの設定", "US-026, 027"],
   ["PC", "改善案", "見出し・前回の反映・ファイルごとの差分の 3 つの領域を Ctrl+w j / k で切り替え、j / k で要素を選ぶ。教訓・根拠の会話・差分・コメントを読み、コメントすると AI が返信して差分を直す。反映する (「はい (y)」「いいえ (n)」の確認。最新の内容に当て直す)・却下する (下の入力欄で理由の文を書く)。改善を止めているときは件数を入れてまとめられる。左のツリーの「改善案」に件数", "US-089, UC-017"],
   ["PC", "利用量", "設定の「利用量を見る」か :usage で開く。プロバイダーとモデルの組ごとに、直近 5 時間と 7 日のトークン数を比べる。#screen=pc-usage / pc-usage--empty"],
   ["PC", "作業の統計", "左のツリーの下部の「統計」か :stats で開く。ワークスペースは複数選べる。分類 (またはサブエージェントの種類) ごとの時間の図とトークンの合計、左の表、選んだ行の内訳・時間の長いタスク・時間の長い呼び出し。題名の行に最終集計の日時と「今すぐ集計」。#screen=pc-stats / pc-stats--subagents / pc-stats--workspaces / pc-stats--workspaces-open / pc-stats--empty / pc-stats--loading / pc-stats--error / pc-stats--aggregating / pc-stats--never", "US-092, UC-018"],
@@ -7060,6 +7106,7 @@ const SHELL = [
 ];
 const INTERACTIONS = [
   ["Ctrl+j (入力欄の Insert)", "日本語入力をオン・オフする", "カーソルの右上に「あ」「直」が 1 秒ほど出て消える。ステータス行のモードの札は INSERT のまま。「;」で ASCII モードに入ると「A」、戻すと「あ」。#screen=pc-conv--input-ime / pc-conv--input-ime-ascii / pc-conv--input-ime-off"],
+  ["Ctrl+j (検索欄)", "日本語入力をオン・オフする", "カーソルの右上に「あ」「直」が 1 秒ほど出て消える。未確定の文字は検索欄の値に入らず、確定すると検索欄に入って検索や絞り込みが始まる。未確定の文字があるときは Enter を確定に使い、候補のウィンドウが出ているときは ↓ / ↑ と Enter を候補の操作に使う。未確定の文字が無く候補のウィンドウも出ていないときは、窓のふつうのキーになる。#screen=pc-search--ime / pc-conv--resume-ime / pc-conv--switch-ime"],
   ["一覧で Enter", "行の会話か issue を開く", "未読があれば未読の先頭を表示する"],
   ["i", "入力欄を開く", "Vim と同じモードで編集する。Normal で Enter を押すと送る。AI が作業中なら預かり、終わってから届ける"],
   ["Esc / Ctrl+[", "入力欄: Insert から Normal へ。Normal で押すと閉じる", "書きかけは会話ごとに残り、i で続きを書ける"],
@@ -7219,12 +7266,14 @@ const SKETCH_VIEWS = {
   "pc-conv--switch-query": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "readme", picked: 0, kind: "会話" } } }),
   "pc-conv--switch-kind": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "プロジェクト" } } }),
   "pc-conv--switch-error": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "会話", error: true } } }),
+  "pc-conv--switch-ime": pc(CONV_V, null, { once: { "pc.switchFinder": { query: "", picked: 0, kind: "会話", ime: true } } }),
   "pc-home--resume-project": pc({ s: "home" }, null, { once: { "pc.resumePicker": { project: null, query: "", picked: 0 } } }),
   "pc-conv--resume-list": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 4 } } }),
   "pc-conv--resume": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "予壁", picked: 0 } } }),
   "pc-conv--resume-cli": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 2 } } }),
   "pc-conv--resume-workspace": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 1, workspace: { ...RESUME_CLI[1], go: { s: "conv", project: "shop-api", conv: RESUME_CLI[1].id } } } } }),
   "pc-conv--resume-pending": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 2, pending: true } } }),
+  "pc-conv--resume-ime": pc(CONV_V, null, { once: { "pc.resumePicker": { project: "shop-api", query: "", picked: 0, ime: true } } }),
   "pc-home--whichkey": pc({ s: "home" }, null, { once: { "pc.leader": " " } }),
   "pc-home--new-conv": pc({ s: "home" }, null, { once: { "pc.starter": { text: "", focus: "field", btn: 0, sel: 0, note: null } } }),
   "pc-conv--new-conv": pc(CONV_V, null, { once: { "pc.starter": { text: "shop-api", focus: "btn", btn: 0, sel: 0, note: null } } }),
@@ -7406,6 +7455,7 @@ const SKETCH_VIEWS = {
   "pc-file--tree-system-open": pc({ s: "file", project: "shop-api", file: "src/order/confirm.ts", tab: 0 }, "files", { once: { "pc.focus": "right", "pc.msg": { t: "サーバーの Mac で開きました: docs" } } }),
   "pc-grep": pc({ s: "grep", tab: 0 }, null, { keep: { "pc.query": "reserve" } }),
   "pc-search": pc(CONV_V, null, { once: { "pc.searchFinder": { query: "在庫", picked: 0 } } }),
+  "pc-search--ime": pc(CONV_V, null, { once: { "pc.searchFinder": { query: "在庫", picked: 0, ime: true } } }),
   "pc-terminal": pc({ s: "terminal", tab: 0 }),
   "pc-terminal--normal": pc({ s: "terminal", tab: 0 }, null, { keep: { "pc.termDemo": true } }),
   "pc-terminal--visual": pc({ s: "terminal", tab: 0 }, null, { keep: { "pc.termDemo": "visual" } }),

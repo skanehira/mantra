@@ -38,14 +38,8 @@ import type { KeymapEntry } from "./keymap/registry";
 import { CandidateWindow } from "../ime/CandidateWindow";
 import { ModeLabel } from "../ime/ModeLabel";
 import { placeModeLabel } from "../ime/mode-label";
-import {
-  createPromptIme,
-  promptImeExtension,
-  imeKeyAction,
-  type ImePhase,
-  type ImeStatus,
-  type PromptIme,
-} from "../ime/prompt-ime";
+import { createPromptIme, promptImeExtension, type PromptIme } from "../ime/prompt-ime";
+import { imeKeyAction, imeWindowHints, type ImePhase, type ImeStatus } from "../ime/input-ime";
 import type { CandidateWindowModel } from "../ime/session";
 function PastedThumbnail({
   image,
@@ -85,28 +79,6 @@ function PastedThumbnail({
       </span>
     </div>
   );
-}
-function imeWindowHints(entries: KeymapEntry[], model: CandidateWindowModel): string {
-  const keys = (...actions: string[]) =>
-    actions
-      .map((action) => firstKeys(entries, "prompt-ime", `prompt.ime.${action}`))
-      .filter((key) => key !== null)
-      .join(" ");
-  const hints: [string, string][] =
-    model.kind === "conversion"
-      ? [
-          [keys("convert", "next"), "次"],
-          [keys("prev"), "前"],
-          [keys("commit"), "確定"],
-        ]
-      : [
-          [keys("next", "prev"), "選ぶ"],
-          [keys("commit"), "確定"],
-        ];
-  return hints
-    .filter(([key]) => key)
-    .map(([key, label]) => `${key} ${label}`)
-    .join("　");
 }
 type Placed = {
   placement: CandidateWindowPlacement;

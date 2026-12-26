@@ -4,6 +4,7 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FixedAgent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { handleFinderKey, moveFinderFocus } from "../../components/conversation/ConversationFinder";
+import type { ImeBinding, ImeInputHandle, ImeStatus } from "../../ime/input-ime";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
 import { stepCliImport, type CliImportEvent, type CliImportState } from "./import-cli-transition";
@@ -44,6 +45,7 @@ type View = {
   retryAttempt?: { id: string; message: string };
   importState: CliImportState;
   worktrees: Worktree[];
+  ime: { status: ImeStatus; preedit: boolean };
 };
 const noTitle = "(題名なし)";
 const candidateKey = ({ id, source }: ResumeCandidate) => `${source ?? "project"}:${id}`;
@@ -64,7 +66,8 @@ export class ResumePicker {
   private stop: (() => void) | undefined;
   private nextRequest = 0;
   private state: View;
-  search: HTMLInputElement | null = null;
+  readonly ime: ImeBinding | undefined;
+  search: ImeInputHandle | null = null;
   workspaceDefault: HTMLButtonElement | null = null;
   dialog: HTMLElement | null = null;
   previewPane: HTMLDivElement | null = null;
@@ -75,10 +78,12 @@ export class ResumePicker {
     now: () => number,
     project: StartProject | null,
     view: (picker: ResumePicker) => ReactNode,
+    ime?: ImeBinding,
   ) {
     this.controller = controller;
     this.api = api;
     this.now = now;
+    this.ime = ime;
     this.state = {
       project,
       query: "",
@@ -92,6 +97,7 @@ export class ResumePicker {
       problem: null,
       importState: "idle",
       worktrees: [],
+      ime: { status: "off", preedit: false },
     };
     this.modal = { content: view(this), receiveKey: this.receiveKey };
   }
@@ -112,6 +118,10 @@ export class ResumePicker {
     this.state = { ...this.state, ...patch };
     this.watches.forEach((listener) => listener());
   }
+  setImeState = (next: { status: ImeStatus; preedit: boolean }) => {
+    if (this.state.ime.status === next.status && this.state.ime.preedit === next.preedit) return;
+    this.set({ ime: next });
+  };
   private step(event: ResumeEvent) {
     const { state, effects } = stepResume(this.machine, event);
     this.machine = state;
@@ -209,6 +219,7 @@ export class ResumePicker {
       problem,
       retryAttempt: undefined,
       worktrees: [],
+      ime: { ...this.state.ime, preedit: false },
     });
     this.step({ kind: "chooseProject", project: project !== null });
   }
@@ -307,6 +318,7 @@ export class ResumePicker {
   };
   pick = (candidate: ResumeCandidate) => {
     if (this.state.importState !== "idle") return;
+    this.search?.cancel();
     if (candidate.source === undefined) {
       this.setProject({ id: candidate.id, name: candidate.title });
       return;
@@ -371,6 +383,7 @@ export class ResumePicker {
   confirm = () => {
     const candidate = this.state.selected;
     if (!candidate || !this.canOpen) return;
+    this.search?.cancel();
     switch (candidate.source) {
       case undefined:
         this.pick(candidate);
@@ -476,6 +489,7 @@ export class ResumePicker {
       workspaceMode: this.state.importState === "workspace",
       blocked: this.state.importState === "pending",
       enterOnButton: (event) => event.target instanceof HTMLButtonElement,
+      receiveIme: (event) => this.search?.receiveKey(event) ?? false,
     });
   };
 }

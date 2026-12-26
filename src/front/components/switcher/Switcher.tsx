@@ -5,6 +5,8 @@ import type { SwitcherResponse, TreeConversationSign } from "../../../shared/inb
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import type { SplitDirection } from "../../buffer/window-layout";
+import { ImeInput } from "../../ime/ImeInput";
+import type { ImeBinding, ImeInputHandle } from "../../ime/input-ime";
 import { projectColor } from "../../lib/project-color";
 import type { SwitcherApi } from "../../lib/switcher/api";
 import {
@@ -86,7 +88,8 @@ export class SwitcherWindow {
   private request: AbortController | null = null;
   private nextRequest = 0;
   private stops: (() => void)[] = [];
-  search: HTMLInputElement | null = null;
+  readonly ime: ImeBinding | undefined;
+  search: ImeInputHandle | null = null;
   list: HTMLElement | null = null;
 
   constructor(controller: BufferController, deps: SwitcherDeps) {
@@ -94,6 +97,15 @@ export class SwitcherWindow {
     this.deps = deps;
     this.motion = deps.motion;
     this.schedule = deps.schedule;
+    const engine = controller.options.ime;
+    this.ime = engine
+      ? {
+          engine,
+          action: (keys) => controller.imeAction(keys),
+          entries: () => controller.entries(),
+          notify: (message, kind) => controller.notify(message, kind),
+        }
+      : undefined;
     const shown = deps.shown();
     this.state = {
       phase: "closed",
@@ -244,6 +256,7 @@ export class SwitcherWindow {
     void this.load();
   };
   pick = (key: string) => {
+    this.search?.cancel();
     this.set({ selected: key });
     this.confirm();
   };
@@ -253,6 +266,7 @@ export class SwitcherWindow {
       return;
     }
     if (this.state.phase === "loading") return;
+    this.search?.cancel();
     const candidate = this.visible().find(
       ({ candidate }) => candidate.key === this.state.selected,
     )?.candidate;
@@ -296,6 +310,10 @@ export class SwitcherWindow {
   }
   private receiveKey = (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
+    if (this.search?.receiveKey(event)) {
+      event.preventDefault();
+      return;
+    }
     const { key, ctrlKey, shiftKey } = event;
     const handled = () => event.preventDefault();
     if (key === "Escape" || (ctrlKey && key === "[")) {
@@ -582,26 +600,17 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             表示中: {state.shown.workspaceName}
           </span>
         </header>
-        <div className="shrink-0 border-b border-line p-3">
-          <input
-            data-1p-ignore=""
-            autoFocus
-            role="combobox"
-            aria-label="名前や題名で絞り込む"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={selectedIndex < 0 ? undefined : `${listId}-${selectedIndex}`}
-            autoComplete="off"
-            spellCheck={false}
-            ref={(element) => {
-              switcher.search = element;
-            }}
-            value={state.query}
-            placeholder="名前や題名で絞り込む"
-            onChange={(event) => switcher.input(event.target.value)}
-            className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] outline-none"
-          />
-        </div>
+        <ImeInput
+          ime={switcher.ime}
+          field="名前や題名で絞り込む"
+          value={state.query}
+          onChange={switcher.input}
+          listId={listId}
+          selectedId={selectedIndex < 0 ? undefined : `${listId}-${selectedIndex}`}
+          ref={(element) => {
+            switcher.search = element;
+          }}
+        />
         <div
           id={listId}
           role="listbox"

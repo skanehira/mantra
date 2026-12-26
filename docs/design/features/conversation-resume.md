@@ -103,7 +103,7 @@
 
 通常のコマンド行から `:resume` を引数なしで実行する。「会話を始めるモーダル」と同じ規則で、表示中の画面からプロジェクトを決める (features/conversation.md「会話を始めるモーダル」)。一覧のようにプロジェクトが決まらない画面では「プロジェクトを選ぶ」を出す。候補は登録済みのプロジェクトに属する会話に絞る。CLI の履歴の見つけ方は「候補を読み取る」に従う。
 
-このモーダルは、会話検索の fuzzy finder でも使う (`features/conversation-lifecycle.md`「会話の検索」)。モーダルの表示とキー操作は `ConversationFinder.tsx` に置き、:resume と共有する。
+このモーダルは、会話検索の fuzzy finder でも使う (`features/conversation-lifecycle.md`「会話の検索」)。モーダルの表示とキー操作は `ConversationFinder.tsx` に置き、:resume と共有する。検索欄では会話の入力欄と同じ日本語入力を使える (`features/search-ime.md`)。
 
 モーダルは、画面からステータス行と外側の余白を除いた領域の幅と高さの 80% の大きさで、その中央に出す。画面の大きさが変わると、割合のまま大きさが変わる。プロジェクトを選ぶ段階と作業場所を選ぶ段階だけは、幅を 32rem までに抑えた小さな枠にする。
 
@@ -131,7 +131,7 @@
 | プロジェクト名のボタンを押す | プロジェクトを選び直せる |
 | Esc、Ctrl+[、「閉じる」、モーダルの外側をクリック | モーダルが閉じて、元の操作位置に戻る |
 
-Tab と Shift+Tab はモーダル内の検索欄とボタンを巡る。かな漢字変換中の Enter、上下キー、Esc、Ctrl+[ は変換候補の操作に使う。Enter を押し続けたときは最初の 1 回だけを受け付ける。候補が無ければ Enter を押しても画面は移らない。
+Tab と Shift+Tab はモーダル内の検索欄とボタンを巡る。かな漢字変換中の Enter、上下キー、Esc、Ctrl+[ は変換候補の操作に使う。検索欄の日本語入力のキーと、未確定の文字があるときの扱いは `features/search-ime.md` に従う。Enter を押し続けたときは最初の 1 回だけを受け付ける。候補が無ければ Enter を押しても画面は移らない。
 
 UI スケッチは `UI_SKETCH.html#screen=pc-home--resume-project`、`#screen=pc-conv--resume-list`、`#screen=pc-conv--resume` を参照する。
 

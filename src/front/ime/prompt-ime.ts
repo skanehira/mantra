@@ -1,30 +1,8 @@
 import { StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { ImeEngine } from "./engine";
-import { ImeSession, type CandidateWindowModel, type PreeditPart } from "./session";
-
-export type ImeStatus = "off" | "on" | "ascii";
-export type ImePhase = "idle" | "reading" | "conversion" | "completion" | "selected";
-export function imeKeyAction(status: ImeStatus, phase: ImePhase, action: string | undefined) {
-  if (action === "prompt.ime.toggle") return action;
-  if (status === "off" || !action) return;
-  if (action === "prompt.ime.ascii") return action;
-  if (phase === "idle") return;
-  switch (action) {
-    case "prompt.ime.next":
-    case "prompt.ime.prev":
-      return phase !== "reading" ? action : undefined;
-    case "prompt.ime.completion.cancel":
-      return phase === "selected" ? action : undefined;
-    case "prompt.ime.segment.next":
-    case "prompt.ime.segment.prev":
-    case "prompt.ime.expand":
-    case "prompt.ime.shrink":
-      return phase === "conversion" ? action : undefined;
-    default:
-      return action;
-  }
-}
+import { createInputIme, type ImePhase, type ImeStatus, type InputIme } from "./input-ime";
+import type { CandidateWindowModel, PreeditPart } from "./session";
 
 type Preedit = { at: number; parts: PreeditPart[] } | null;
 
@@ -89,30 +67,19 @@ export const promptImeExtension: Extension = [
 export type PromptImeHost = {
   view: EditorView;
   engine: ImeEngine;
-  action(keys: string): string | undefined;
-  insertMode(): boolean;
-  notify(message: string, kind: "error" | "info"): void;
-  changed(status: ImeStatus, window: CandidateWindowModel | null, phase: ImePhase): void;
+  action: (keys: string) => string | undefined;
+  insertMode: () => boolean;
+  notify: (message: string, kind: "error" | "info") => void;
+  changed: (status: ImeStatus, window: CandidateWindowModel | null, phase: ImePhase) => void;
 };
 
 export type PromptIme = {
-  receive(event: KeyboardEvent, token: string | null): boolean;
-  flush(): void;
-  select(index: number): void;
-  empty(): boolean;
-  dispose(): void;
+  receive: (event: KeyboardEvent, token: string | null) => boolean;
+  flush: () => void;
+  select: (index: number) => void;
+  empty: () => boolean;
+  dispose: () => void;
 };
-
-function printable(event: KeyboardEvent): boolean {
-  return (
-    event.key.length === 1 &&
-    event.key >= "!" &&
-    event.key <= "~" &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    !event.metaKey
-  );
-}
 
 function inLeadingSlashWord(doc: string, head: number): boolean {
   if (!doc.startsWith("/") || head <= 0) return false;
@@ -122,159 +89,58 @@ function inLeadingSlashWord(doc: string, head: number): boolean {
 
 export function createPromptIme(host: PromptImeHost): PromptIme {
   const { view, engine } = host;
-  const session = new ImeSession(() => engine.port());
-  const status = (): ImeStatus => (engine.enabled() ? (session.ascii() ? "ascii" : "on") : "off");
-  const phase = (): ImePhase => {
-    if (session.empty()) return "idle";
-    if (session.converting()) return "conversion";
-    if (session.completionSelected()) return "selected";
-    return session.completionShown() ? "completion" : "reading";
-  };
-  const render = () => {
-    const parts = session.preedit().filter(({ text }) => text !== "");
-    const at = view.state.selection.main.head;
-    view.dispatch({ effects: setPreedit.of(parts.length ? { at, parts } : null) });
-    host.changed(status(), session.window(), phase());
-  };
   const insert = (text: string) => {
     if (!text) return;
     view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true });
   };
-  const flush = () => {
-    if (session.empty()) return;
-    insert(session.commitAll());
-    render();
-  };
-  const actions: Record<string, () => boolean> = {
-    "prompt.ime.convert": () => {
-      if (session.convert() === "loading")
-        host.notify("日本語入力の辞書を読み込んでいます", "info");
-      return true;
+  const input: InputIme = createInputIme({
+    engine,
+    action: host.action,
+    notify: host.notify,
+    canReceive: host.insertMode,
+    insert,
+    render: (state) => {
+      const parts = state.preedit;
+      const at = view.state.selection.main.head;
+      view.dispatch({ effects: setPreedit.of(parts.length ? { at, parts } : null) });
+      host.changed(state.status, state.window, state.phase);
     },
-    "prompt.ime.commit": () => {
-      insert(session.commit() ?? "");
-      return true;
+    handlePrintable: (char, state) => {
+      const { ranges, main } = view.state.selection;
+      const single = ranges.length === 1 && main.empty;
+      if (char === "/" && state.status === "on" && state.empty && single && main.head === 0) {
+        insert("/");
+        return true;
+      }
+      if (
+        state.status === "on" &&
+        state.empty &&
+        single &&
+        inLeadingSlashWord(view.state.doc.toString(), main.head)
+      ) {
+        insert(char);
+        return true;
+      }
+      return false;
     },
-    "prompt.ime.cancel": () => {
-      session.cancel();
-      return true;
-    },
-    "prompt.ime.next": () => {
-      session.nextCandidate();
-      return true;
-    },
-    "prompt.ime.prev": () => {
-      session.prevCandidate();
-      return true;
-    },
-    "prompt.ime.completion.cancel": () => {
-      session.cancelCompletion();
-      return true;
-    },
-    "prompt.ime.segment.next": () => (session.nextSegment(), true),
-    "prompt.ime.segment.prev": () => (session.prevSegment(), true),
-    "prompt.ime.expand": () => (session.expand(), true),
-    "prompt.ime.shrink": () => (session.shrink(), true),
-    "prompt.ime.katakana": () => {
-      insert(session.katakana());
-      return true;
-    },
-    "prompt.ime.alphabet": () => {
-      insert(session.alphabet());
-      return true;
-    },
-    "prompt.ime.backspace": () => {
-      session.backspace();
-      return true;
-    },
-    "prompt.ime.clear": () => {
-      session.clear();
-      return true;
-    },
-  };
-  const toggle = () => {
-    if (engine.enabled()) flush();
-    engine.toggle();
-  };
-  const unsubscribe = engine.subscribe(() => {
-    if (engine.enabled()) {
-      session.refresh();
-    } else {
-      flush();
-      session.cancel();
-    }
-    render();
   });
-  const onMouseDown = () => flush();
-  const onBlur = () => flush();
+  const onMouseDown = () => input.flush();
+  const onBlur = () => input.flush();
   view.contentDOM.addEventListener("mousedown", onMouseDown, true);
   view.contentDOM.addEventListener("compositionstart", onBlur, true);
   view.dom.addEventListener("paste", onBlur, true);
   view.dom.addEventListener("focusout", onBlur);
-  render();
   return {
-    receive(event, token) {
-      if (!host.insertMode() || token === null) return false;
-      const action = imeKeyAction(status(), phase(), host.action(token));
-      if (action === "prompt.ime.toggle") {
-        toggle();
-        return true;
-      }
-      if (!engine.enabled()) return false;
-      if (action === "prompt.ime.ascii") {
-        insert(session.toggleAscii());
-        render();
-        return true;
-      }
-      if (action && actions[action]?.()) {
-        render();
-        return true;
-      }
-      if (printable(event)) {
-        const { ranges, main } = view.state.selection;
-        const single = ranges.length === 1 && main.empty;
-        if (
-          event.key === "/" &&
-          status() === "on" &&
-          session.empty() &&
-          single &&
-          main.head === 0
-        ) {
-          insert("/");
-          render();
-          return true;
-        }
-        if (
-          status() === "on" &&
-          session.empty() &&
-          single &&
-          inLeadingSlashWord(view.state.doc.toString(), main.head)
-        ) {
-          insert(event.key);
-          render();
-          return true;
-        }
-        if (!(/^[0-9]$/.test(event.key) && session.selectByNumber(event.key)))
-          insert(session.type(event.key));
-        render();
-        return true;
-      }
-      flush();
-      return false;
-    },
-    flush,
-    select(index) {
-      session.select(index);
-      render();
-    },
-    empty: () => session.empty(),
+    receive: (event, token) => input.receive(event, token),
+    flush: input.flush,
+    select: input.select,
+    empty: input.empty,
     dispose() {
-      unsubscribe();
       view.contentDOM.removeEventListener("mousedown", onMouseDown, true);
       view.contentDOM.removeEventListener("compositionstart", onBlur, true);
       view.dom.removeEventListener("paste", onBlur, true);
       view.dom.removeEventListener("focusout", onBlur);
-      session.dispose();
+      input.dispose();
     },
   };
 }

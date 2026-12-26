@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
+import { createTestIme } from "../../ime/anthy.test-support";
 import type { Event } from "../../lib/conversation/types";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { ConversationPreview } from "../../pages/conversation/ConversationPreview";
@@ -680,4 +681,187 @@ it(":resume のプレビューを Ctrl+d / Ctrl+u で半画面ずつスクロー
   await act(async () => fireEvent.keyDown(search, { key: "u", ctrlKey: true }));
   expect(scrollBy).toHaveBeenLastCalledWith({ top: -200 });
   expect(dialog.getByRole("option", { name: /長い履歴/ })).toHaveAttribute("aria-selected", "true");
+});
+
+async function openResumeIme({
+  fetcher,
+  initial,
+  words = {},
+  enabled = false,
+}: {
+  fetcher: typeof fetch;
+  initial: () => { id: string; name: string } | null;
+  words?: Record<string, string[]>;
+  enabled?: boolean;
+}) {
+  const ime = createTestIme({ words });
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate, ime: ime.engine });
+  const project = initial();
+  release = registerConversationResume(
+    controller,
+    createResumeApi(fetcher),
+    () => 100,
+    () => project,
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={<Buffer side="main" lines={[{ kind: "text", text: "元の画面" }]} onReady={() => {}} />}
+    />,
+  );
+  const main = screen.getByRole("textbox", { name: "バッファ" });
+  if (enabled) {
+    await act(async () => {
+      ime.engine.toggle();
+      await ime.settle();
+    });
+  }
+  await act(async () => {
+    main.focus();
+    await controller.command(":resume");
+  });
+  const dialog = within(
+    screen.getByRole("dialog", {
+      name: project ? "会話を探す" : "プロジェクトを選ぶ",
+    }),
+  );
+  const press = async (key: string, init: Partial<KeyboardEventInit> = {}) => {
+    await act(async () => {
+      fireEvent.keyDown(dialog.getByRole("combobox"), { key, ...init });
+      await ime.settle();
+    });
+  };
+  const typeKeys = async (text: string) => {
+    for (const char of text) await press(char);
+  };
+  return { ime, navigate, main, dialog, press, typeKeys };
+}
+
+it("（US-085）:resume のプロジェクト名の検索欄で日本語入力を使って語を確定すると候補が絞られ、Enter でそのプロジェクトに決まる", async () => {
+  const seen: string[] = [];
+  const app = await openResumeIme({
+    words: { にほんご: ["日本語", "二本後"] },
+    initial: () => null,
+    fetcher: async (input) => {
+      const path = requestPath(input);
+      seen.push(path);
+      if (path === "/api/projects")
+        return Response.json({
+          projects: [
+            { id: "jp", name: "日本語プロジェクト" },
+            { id: "other", name: "別のプロジェクト" },
+          ],
+        });
+      if (path.endsWith("/conversations")) return blankCandidates();
+      if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+      throw new Error("Unexpected route " + path);
+    },
+  });
+  expect(await app.dialog.findByRole("option", { name: "日本語プロジェクト" })).toBeVisible();
+  expect(app.dialog.getByRole("option", { name: "別のプロジェクト" })).toBeVisible();
+  expect(app.dialog.getByText("Ctrl+j 日本語入力")).toBeVisible();
+  await app.press("j", { ctrlKey: true });
+  expect(app.dialog.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
+  expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
+  await app.typeKeys("nihongo");
+  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(
+    within(app.dialog.getByRole("listbox", { name: "プロジェクトの候補" })).getAllByRole("option"),
+  ).toHaveLength(2);
+  expect(app.dialog.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+  expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
+  expect(app.dialog.queryByText("↑↓ 候補を選ぶ")).toBeNull();
+  await app.press(" ");
+  await app.press("Enter");
+  expect(app.dialog.getByRole("combobox")).toHaveValue("日本語");
+  await waitFor(() =>
+    expect(app.dialog.queryByRole("option", { name: "別のプロジェクト" })).toBeNull(),
+  );
+  expect(app.dialog.getByRole("option", { name: "日本語プロジェクト" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(app.dialog.getByText("↑↓ 候補を選ぶ")).toBeVisible();
+  expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
+  await app.press("Enter");
+  await waitFor(() => expect(seen).toContain("/api/projects/jp/conversations"));
+  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
+});
+
+it("（US-085）:resume の会話の題名の検索欄は会話の入力欄とオンの状態を共有し、確定した語で候補を絞って Enter で開く", async () => {
+  const app = await openResumeIme({
+    enabled: true,
+    words: { にほんご: ["日本語", "二本後"] },
+    initial: () => ({ id: "p", name: "プロジェクト" }),
+    fetcher: async (input) => {
+      const path = requestPath(input);
+      if (path === "/api/projects/p/conversations")
+        return Response.json({
+          conversations: [candidate("c1", "日本語の会話", 100), candidate("c2", "別の会話", 50)],
+          issueThreads: [],
+        });
+      if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+      if (path === "/api/conversations/c1" || path === "/api/conversations/c2")
+        return Response.json({ conversation: { cwd: "/project", lastSeq: 0 } });
+      throw new Error("Unexpected route " + path);
+    },
+  });
+  expect(await app.dialog.findByRole("option", { name: /日本語の会話/ })).toBeVisible();
+  expect(app.dialog.getByRole("option", { name: /別の会話/ })).toBeVisible();
+  expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
+  await app.typeKeys("nihongo");
+  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(
+    within(app.dialog.getByRole("listbox", { name: "会話の候補" })).getAllByRole("option"),
+  ).toHaveLength(2);
+  expect(app.dialog.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+  await app.press(" ");
+  await app.press("Enter");
+  expect(app.dialog.getByRole("combobox")).toHaveValue("日本語");
+  await waitFor(() => expect(app.dialog.queryByRole("option", { name: /別の会話/ })).toBeNull());
+  expect(app.dialog.getByRole("option", { name: /日本語の会話/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await app.press("Enter");
+  expect(app.navigate).toHaveBeenCalledWith("/conversations/c1");
+});
+
+it("（US-085）:resume の引き継ぎ中は検索欄が読み取り専用になり、Ctrl+j を押しても日本語入力はオンにならない", async () => {
+  let complete!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const app = await openResumeIme({
+    initial: () => ({ id: "p", name: "プロジェクト" }),
+    fetcher: async (input) => {
+      const path = requestPath(input);
+      if (path.endsWith("/conversations")) return blankCandidates();
+      if (path.endsWith("/claude")) return blankHistory();
+      if (path.endsWith("/codex")) return cliCandidates();
+      if (path.endsWith("/other")) return Response.json({ messages: [] });
+      if (path.endsWith("/other/open")) return pending;
+      throw new Error("Unexpected route " + path);
+    },
+  });
+  const open = await app.dialog.findByRole("button", { name: "Mantra で開く" });
+  expect(open).toBeEnabled();
+  await act(async () => {
+    fireEvent.click(open);
+  });
+  expect(app.dialog.getByText("引き継ぎ中")).toBeVisible();
+  expect(app.dialog.getByRole("combobox")).toHaveFocus();
+  expect(app.dialog.queryByText("Ctrl+j 日本語入力")).toBeNull();
+  await app.press("j", { ctrlKey: true });
+  expect(app.ime.engine.enabled()).toBe(false);
+  expect(app.dialog.queryByRole("status", { name: "入力モード" })).toBeNull();
+  await app.press("k");
+  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(app.dialog.queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
+  await act(async () => {
+    complete(Response.json({ conversationId: "opened" }));
+  });
+  await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/conversations/opened"));
 });

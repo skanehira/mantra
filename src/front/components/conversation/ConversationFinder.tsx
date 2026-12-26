@@ -84,55 +84,6 @@ export function FinderModal({
   );
 }
 
-export function FinderSearchInput({
-  field,
-  value,
-  onChange,
-  onCompositionStart,
-  onCompositionEnd,
-  readOnly = false,
-  inputRef,
-  listId,
-  selectedId,
-  inputKey,
-}: {
-  field: string;
-  value: string;
-  onChange: (value: string) => void;
-  onCompositionStart?: () => void;
-  onCompositionEnd?: (value: string) => void;
-  readOnly?: boolean;
-  inputRef?: (element: HTMLInputElement | null) => void;
-  listId: string;
-  selectedId?: string;
-  inputKey?: string | number;
-}) {
-  return (
-    <div className="shrink-0 border-b border-line p-3">
-      <input
-        data-1p-ignore=""
-        key={inputKey}
-        autoFocus
-        role="combobox"
-        aria-label={field}
-        ref={inputRef}
-        aria-expanded="true"
-        aria-controls={listId}
-        aria-activedescendant={selectedId}
-        autoComplete="off"
-        spellCheck={false}
-        value={value}
-        readOnly={readOnly}
-        placeholder={field}
-        onChange={(event) => onChange(event.target.value)}
-        onCompositionStart={onCompositionStart}
-        onCompositionEnd={(event) => onCompositionEnd?.(event.currentTarget.value)}
-        className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] outline-none"
-      />
-    </div>
-  );
-}
-
 export function FinderCandidateList<C extends FinderCandidate>({
   listId,
   label,
@@ -288,10 +239,15 @@ export type FinderKeyHandlers = {
   blocked?: boolean;
   workspaceMode?: boolean;
   enterOnButton?: (event: KeyboardEvent) => boolean;
+  receiveIme?: (event: KeyboardEvent) => boolean;
 };
 
 export function handleFinderKey(event: KeyboardEvent, handlers: FinderKeyHandlers) {
   if (event.isComposing || event.keyCode === 229) return;
+  if (handlers.receiveIme?.(event)) {
+    event.preventDefault();
+    return;
+  }
   const key = eventKey(event);
   if (key === "<Esc>" || (event.ctrlKey && event.key === "[")) {
     event.preventDefault();

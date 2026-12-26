@@ -1,5 +1,7 @@
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import type { BufferController } from "../../buffer/controller";
+import { ImeInput } from "../../ime/ImeInput";
+import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ConversationApi } from "../../lib/conversation/types";
 import type { LifecycleApi, SearchResult } from "../../lib/lifecycle/api";
 import {
@@ -17,7 +19,6 @@ import {
   FinderModal,
   FinderPreviewPane,
   FinderReadError,
-  FinderSearchInput,
   handleFinderKey,
   HighlightedText,
   moveFinderFocus,
@@ -38,6 +39,16 @@ export function registerConversationSearch(
     toolResultContent: (id, seq, signal) => conversations.toolResultContent(id, seq, signal),
   };
   let current: SearchPicker | null = null;
+  const imeBinding = (): ImeBinding | undefined => {
+    const engine = controller.options.ime;
+    if (!engine) return undefined;
+    return {
+      engine,
+      action: (keys) => controller.imeAction(keys),
+      entries: () => controller.entries(),
+      notify: (message, kind) => controller.notify(message, kind),
+    };
+  };
   const open = (query: string) => {
     if (current) {
       current.reopen();
@@ -49,6 +60,7 @@ export function registerConversationSearch(
       env,
       (picker) => <ConversationSearch picker={picker} />,
       {
+        ime: imeBinding(),
         keyHandler: (picker, event) =>
           handleFinderKey(event, {
             close: picker.close,
@@ -57,6 +69,7 @@ export function registerConversationSearch(
             confirm: picker.confirm,
             previewPane: () => picker.previewPane,
             enterOnButton: (event) => event.target instanceof HTMLButtonElement,
+            receiveIme: (event) => picker.search?.receiveKey(event) ?? false,
           }),
         onClosed: () => {
           if (current === picker) current = null;
@@ -126,6 +139,12 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
     : -1;
   const selectedKey = state.selected ? `${state.selected.kind}:${state.selected.id}` : undefined;
   const heading = state.load.search === "ready" ? searchHeading(state) : undefined;
+  const toggleKey = picker.ime ? imeToggleKey(picker.ime.entries()) : null;
+  const imeHint = toggleKey
+    ? `${toggleKey} ${
+        state.ime.preedit || state.ime.status !== "off" ? "日本語入力を止める" : "日本語入力"
+      }`
+    : null;
   const loadContent = (seq: number) => {
     const id = state.preview?.id;
     if (!id) return Promise.reject(new Error(searchMessages.previewFailed));
@@ -146,27 +165,36 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
         picker.dialog = element;
       }}
       footer={
-        <>
-          <span>↑↓ 候補を選ぶ</span>
-          <span>Enter 開く</span>
-          <span>Ctrl+d / Ctrl+u 履歴をスクロール</span>
-          <span>PgUp / PgDn 履歴をスクロール</span>
-          <span>Esc 閉じる</span>
-        </>
+        state.ime.preedit ? (
+          imeHint ? (
+            <span>{imeHint}</span>
+          ) : null
+        ) : (
+          <>
+            <span>↑↓ 候補を選ぶ</span>
+            <span>Enter 開く</span>
+            <span>Ctrl+d / Ctrl+u 履歴をスクロール</span>
+            <span>PgUp / PgDn 履歴をスクロール</span>
+            {imeHint ? <span>{imeHint}</span> : null}
+            <span>Esc 閉じる</span>
+          </>
+        )
       }
     >
       <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
-        <FinderSearchInput
+        <ImeInput
+          ime={picker.ime}
           field="会話の題名や本文を検索"
           value={state.query}
           onChange={picker.input}
           onCompositionStart={picker.composeStart}
           onCompositionEnd={picker.composeEnd}
-          inputRef={(element) => {
-            picker.search = element;
-          }}
           listId={listId}
           selectedId={selectedIndex >= 0 ? `${listId}-${selectedIndex}` : undefined}
+          ref={(element) => {
+            picker.search = element;
+          }}
+          onImeChange={picker.setImeState}
         />
         <FinderCandidateList
           listId={listId}

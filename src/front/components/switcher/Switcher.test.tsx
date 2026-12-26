@@ -4,6 +4,8 @@ import type { SwitcherResponse } from "../../../shared/inbox/schema";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
+import { createTestIme } from "../../ime/anthy.test-support";
+import type { ImeEngine } from "../../ime/engine";
 import { createRecentLog } from "../../lib/switcher/recent";
 import { fullMotion, type MotionPreference, type Schedule } from "../working-line";
 import { registerSwitcher, type SwitcherDeps } from "./Switcher";
@@ -188,9 +190,17 @@ async function openSwitcher(
     focusedSplitId: "w1",
     current: [{ key: "conversation:c", splitId: "w1" }],
   }),
-  options: { motion?: MotionPreference; schedule?: Schedule } = {},
+  options: {
+    motion?: MotionPreference;
+    schedule?: Schedule;
+    ime?: ImeEngine;
+    settle?: () => Promise<void>;
+  } = {},
 ) {
-  const controller = new BufferController({ navigate: vi.fn() });
+  const controller = new BufferController({
+    navigate: vi.fn(),
+    ...(options.ime ? { ime: options.ime } : {}),
+  });
   const open = vi.fn();
   const unsubscribe = vi.fn();
   let receiveUpdate: (() => void) | null = null;
@@ -221,12 +231,23 @@ async function openSwitcher(
     return { dialog, search: within(dialog).getByRole("combobox") };
   };
   const { dialog, search } = await openDialog();
+  const press = async (key: string, init: Partial<KeyboardEventInit> = {}) => {
+    await act(async () => {
+      fireEvent.keyDown(search, { key, ...init });
+      await options.settle?.();
+    });
+  };
+  const typeKeys = async (text: string) => {
+    for (const char of text) await press(char);
+  };
   return {
     dialog,
     search,
     open,
     stop,
     unsubscribe,
+    press,
+    typeKeys,
     reopen: openDialog,
     update: async () => {
       await act(async () => receiveUpdate?.());
@@ -858,4 +879,139 @@ it("（US-090）分割ウィンドウが 2 つあるとき、いずれかの分�
     project: { shown: ["shop-api"], tail: true },
     plans: [{ kind: "focus", splitId: "w2" }],
   });
+});
+
+const jpResponse: SwitcherResponse = {
+  ...response,
+  conversations: [
+    {
+      ...response.conversations[0]!,
+      id: "jp",
+      projectId: "p",
+      title: "日本語の会話",
+      sign: "instruction",
+      unread: false,
+      status: "指示待ち",
+      lastActivityAt: minutes(1),
+    },
+    {
+      ...response.conversations[1]!,
+      id: "other",
+      projectId: "p",
+      title: "別の会話",
+      sign: "instruction",
+      unread: false,
+      status: "指示待ち",
+      lastActivityAt: minutes(2),
+    },
+  ],
+};
+
+const switcherBadge = () =>
+  screen
+    .getAllByRole("status")
+    .find((element) => element.classList.contains("bg-ground"))
+    ?.querySelector("span")?.textContent ?? null;
+
+it("（US-085）切り替えの窓の検索欄で Ctrl+j を押し、ローマ字を打って変換し Enter で確定すると候補が絞られ、選んで Enter で開く", async () => {
+  const ime = createTestIme({ words: { にほんご: ["日本語", "二本後"] } });
+  const app = await openSwitcher(async () => jpResponse, undefined, {
+    ime: ime.engine,
+    settle: ime.settle,
+  });
+  await within(app.dialog).findByRole("option", { name: /日本語の会話/ });
+  act(() => {
+    app.search.focus();
+  });
+  const badge = switcherBadge();
+  expect(within(app.dialog).getByRole("option", { name: /別の会話/ })).toBeVisible();
+  await app.press("j", { ctrlKey: true });
+  expect(switcherBadge()).toBe(badge);
+  expect(screen.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
+  await app.typeKeys("nihongo");
+  expect(app.search).toHaveValue("");
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("にほんご");
+  expect(within(app.dialog).getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+  expect(
+    within(within(app.dialog).getByRole("listbox", { name: "候補" })).getAllByRole("option"),
+  ).toHaveLength(2);
+  await app.press(" ");
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("日本語");
+  expect(within(app.dialog).queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
+  await app.press("Enter");
+  expect(app.search).toHaveValue("日本語");
+  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
+  expect(within(app.dialog).getByRole("option", { name: /日本語の会話/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(within(app.dialog).queryByRole("option", { name: /別の会話/ })).toBeNull();
+  await app.press("Enter");
+  expect(app.open).toHaveBeenCalledTimes(1);
+  const [plan, candidate] = app.open.mock.calls[0]!;
+  expect(candidate.key).toBe("conversation:jp");
+  expect(plan).toEqual({ kind: "navigate", url: "/conversations/jp" });
+  expect(screen.queryByRole("dialog", { name: "切り替える" })).toBeNull();
+});
+
+it("（US-085）切り替えの窓の検索欄で変換中に Ctrl+i を押すと注目する文節が縮み、変換中でないときは種類が切り替わる。未確定の文字があるときに Ctrl+v を押すと、未確定の文字を確定してから選んでいる会話が分割で開く", async () => {
+  const ime = createTestIme({
+    words: { きょう: ["今日", "京", "強"], は: ["は", "葉"], きょうは: ["今日は"] },
+    splits: { きょうは: [3, 1] },
+  });
+  const app = await openSwitcher(async () => response, undefined, {
+    ime: ime.engine,
+    settle: ime.settle,
+  });
+  await within(app.dialog).findAllByRole("option");
+  act(() => {
+    app.search.focus();
+  });
+  await app.press("j", { ctrlKey: true });
+  await app.typeKeys("kyouha");
+  await app.press(" ");
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("今日は");
+  expect(within(app.dialog).getByRole("tab", { name: "会話" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await app.press("i", { ctrlKey: true });
+  expect(ime.anthy.calls).toContain("resize:0:-1");
+  expect(within(app.dialog).getByRole("tab", { name: "会話" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("きょうは");
+  await app.press("Escape");
+  expect(screen.getByRole("dialog", { name: "切り替える" })).toBeVisible();
+  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
+  await app.typeKeys("ka");
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("か");
+  await app.press("i", { ctrlKey: true });
+  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
+  expect(app.search).toHaveValue("か");
+  expect(within(app.dialog).getByRole("tab", { name: "ワークスペース" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await app.press("Tab");
+  await app.press("Tab");
+  expect(within(app.dialog).getByRole("tab", { name: "会話" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  act(() => {
+    fireEvent.change(app.search, { target: { value: "" } });
+  });
+  await app.press(";");
+  await app.typeKeys("README");
+  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("README");
+  await app.press("v", { ctrlKey: true });
+  expect(app.search).toHaveValue("README");
+  expect(app.open).toHaveBeenCalledTimes(1);
+  const [plan, candidate] = app.open.mock.calls[0]!;
+  expect(candidate.key).toBe("conversation:readme");
+  expect(plan).toMatchObject({ direction: "horizontal", url: "/conversations/readme" });
+  expect(plan.kind).toMatch(/split/);
+  expect(screen.queryByRole("dialog", { name: "切り替える" })).toBeNull();
 });

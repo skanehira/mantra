@@ -1,7 +1,10 @@
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import Database from "better-sqlite3";
+import { databasePath } from "./database-path";
 import { capture } from "./evidence";
 import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
@@ -320,4 +323,308 @@ test("（US-085）入力欄の Insert で Ctrl+j を押すと、カーソルの�
   await expect(label).toHaveText("直");
   await expect(page.getByText("INSERT", { exact: true })).toBeVisible();
   await capture(page, "Ctrl+j をもう一度押し、入力モードの「直」の札が出た状態");
+});
+
+const imeProjectId = "e2e-ime-project";
+const imeConversationId = "00000000000000000000000181";
+const imeOtherConversationId = "00000000000000000000000182";
+const imeProjectName = "日本語プロジェクト";
+const imeConversationTitle = "日本語の会話";
+const imeOtherConversationTitle = "別の会話";
+
+function withImeDatabase(use: (db: Database.Database, home: string) => void) {
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.pragma("foreign_keys = ON");
+    db.transaction(() => use(db, home)).immediate();
+  } finally {
+    db.close();
+  }
+}
+
+function labelMetrics(label: Locator) {
+  return label.evaluate((element) => {
+    const frame = element.parentElement!;
+    const input = frame.querySelector("input")!;
+    const inputRect = input.getBoundingClientRect();
+    const style = getComputedStyle(input);
+    const cursorLeft =
+      inputRect.left +
+      Number.parseFloat(style.borderLeftWidth) +
+      Number.parseFloat(style.paddingLeft);
+    const cursorTop =
+      inputRect.top + Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop);
+    const cursorRight = cursorLeft + 1;
+    const labelRect = element.getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    const inner = {
+      left: frameRect.left + frame.clientLeft,
+      top: frameRect.top + frame.clientTop,
+      right: frameRect.left + frame.clientLeft + frame.clientWidth,
+      bottom: frameRect.top + frame.clientTop + frame.clientHeight,
+    };
+    return {
+      rightGap: Math.abs(labelRect.left - (cursorRight + 4)) <= 1,
+      topGap: Math.abs(labelRect.bottom - (cursorTop - 4)) <= 1,
+      inside:
+        labelRect.left >= inner.left &&
+        labelRect.top >= inner.top &&
+        labelRect.right <= inner.right &&
+        labelRect.bottom <= inner.bottom,
+    };
+  });
+}
+
+function candidateWindowMetrics(window: Locator) {
+  return window.evaluate((element) => {
+    const input = element.parentElement!.querySelector("input")!;
+    const inputRect = input.getBoundingClientRect();
+    const windowRect = element.getBoundingClientRect();
+    const modal = element.closest('[role="dialog"]')!.getBoundingClientRect();
+    return {
+      left: Math.abs(windowRect.left - inputRect.left) <= 1,
+      width: Math.abs(windowRect.width - inputRect.width) <= 1,
+      gap: Math.abs(windowRect.top - (inputRect.bottom + 1)) <= 1,
+      insideModal:
+        windowRect.left >= modal.left &&
+        windowRect.right <= modal.right &&
+        windowRect.top >= modal.top &&
+        windowRect.bottom <= modal.bottom,
+    };
+  });
+}
+
+test.describe("検索欄の日本語入力", () => {
+  test.beforeAll(() =>
+    withImeDatabase((db, home) => {
+      const cwd = join(home, "ime-project");
+      mkdirSync(cwd, { recursive: true });
+      if (!existsSync(join(cwd, ".git"))) {
+        execFileSync("git", ["init", "-q", "-b", "main"], { cwd });
+        execFileSync(
+          "git",
+          [
+            "-c",
+            "user.name=E2E",
+            "-c",
+            "user.email=e2e@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "-qm",
+            "initial",
+            "--allow-empty",
+          ],
+          { cwd },
+        );
+      }
+      db.prepare(
+        "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES (?, ?, ?, 'main', '01J0000000000000000000000W')",
+      ).run(imeProjectId, imeProjectName, cwd);
+      const at = Date.now();
+      const chat = db.prepare(
+        "INSERT INTO conversations (id, project_id, kind, title, cwd, run_state, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 1, ?)",
+      );
+      const record = db.prepare(
+        "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'assistant_text', ?, ?)",
+      );
+      chat.run(imeConversationId, imeProjectId, imeConversationTitle, cwd, at);
+      record.run(
+        imeConversationId,
+        JSON.stringify({ text: "日本語の本文です。", parent_tool_use_id: null }),
+        at,
+      );
+      chat.run(imeOtherConversationId, imeProjectId, imeOtherConversationTitle, cwd, at - 60_000);
+      record.run(
+        imeOtherConversationId,
+        JSON.stringify({ text: "英語だけの本文です。", parent_tool_use_id: null }),
+        at - 60_000,
+      );
+    }),
+  );
+
+  test.afterAll(() =>
+    withImeDatabase((db) => {
+      db.prepare("DELETE FROM conversation_events WHERE conversation_id IN (?, ?)").run(
+        imeConversationId,
+        imeOtherConversationId,
+      );
+      db.prepare("DELETE FROM conversations WHERE project_id = ?").run(imeProjectId);
+      db.prepare("DELETE FROM cli_session_imports WHERE project_id = ?").run(imeProjectId);
+      db.prepare("DELETE FROM cli_session_workspaces WHERE project_id = ?").run(imeProjectId);
+      db.prepare("DELETE FROM projects WHERE id = ?").run(imeProjectId);
+    }),
+  );
+
+  test("（US-085）:resume のプロジェクト名と会話の題名の検索欄で Ctrl+j を押して日本語入力で語を打ち、変換して Enter で確定すると候補が絞られ、選んで Enter でプロジェクトと会話を決める", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expect(
+      page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+    ).toBeFocused();
+    await page.keyboard.press(":");
+    await page.keyboard.insertText("resume");
+    await page.keyboard.press("Enter");
+    const chooser = page.getByRole("dialog", { name: "プロジェクトを選ぶ" });
+    const projectSearch = chooser.getByRole("combobox", { name: "プロジェクト名を検索" });
+    await expect(projectSearch).toBeFocused();
+    const label = page.getByRole("status", { name: "入力モード" });
+    await page.keyboard.press("Control+j");
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText("あ");
+    expect(await labelMetrics(label)).toEqual({ rightGap: true, topGap: true, inside: true });
+    await page.keyboard.type("nihongo");
+    await expect(projectSearch).toHaveValue("");
+    await expect(chooser.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    const windowLabel = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
+    await expect
+      .poll(() => candidateWindowMetrics(windowLabel))
+      .toEqual({ left: true, width: true, gap: true, insideModal: true });
+    await capture(
+      page,
+      ":resume のプロジェクト名の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
+    );
+    await page.keyboard.press("Space");
+    await expect(chooser.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await page.keyboard.press("Enter");
+    await expect(projectSearch).toHaveValue("日本語");
+    await expect(
+      chooser.getByRole("option", { name: imeProjectName, exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      chooser.getByRole("listbox", { name: "プロジェクトの候補" }).getByRole("option"),
+    ).toHaveCount(1);
+    await capture(page, ":resume で日本語と確定し、プロジェクトの候補が絞られた状態");
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "会話を探す" });
+    const titleSearch = dialog.getByRole("combobox", { name: "会話の題名を検索" });
+    await expect(titleSearch).toBeFocused();
+    await page.keyboard.type("nihongo");
+    await expect(titleSearch).toHaveValue("");
+    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    await expect(titleSearch).toHaveValue("日本語");
+    await expect(
+      dialog.getByRole("option", { name: new RegExp(imeConversationTitle) }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      dialog.getByRole("option", { name: new RegExp(imeOtherConversationTitle) }),
+    ).toHaveCount(0);
+    await capture(page, ":resume の会話の題名の検索欄で日本語と確定し、会話の候補が絞られた状態");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${imeConversationId}$`));
+    await expect(
+      page.getByRole("region", { name: imeConversationTitle }).getByText("日本語の本文です。", {
+        exact: true,
+      }),
+    ).toBeVisible();
+  });
+
+  test("（US-085）:find の検索欄で Ctrl+j を押して日本語入力で語を打ち、変換して Enter で確定すると候補が絞られ、選んで Enter で会話を開く", async ({
+    page,
+  }) => {
+    withImeDatabase((db) => {
+      db.prepare(
+        "UPDATE conversations SET last_activity_at = ?, last_read_seq = 0 WHERE id = ?",
+      ).run(Date.now(), imeConversationId);
+    });
+    await page.goto(`/conversations/${imeOtherConversationId}`);
+    await expect(
+      page
+        .getByRole("region", { name: imeOtherConversationTitle })
+        .getByRole("textbox", { name: "バッファ" }),
+    ).toBeFocused();
+    await page.keyboard.press(":");
+    await page.keyboard.insertText("find あ");
+    await page.keyboard.press("Enter");
+    const finder = page.getByRole("dialog", { name: "会話を検索" });
+    const search = finder.getByRole("combobox", { name: "会話の題名や本文を検索" });
+    await expect(search).toHaveValue("あ");
+    await search.fill("");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Control+j");
+    await expect(page.getByRole("status", { name: "入力モード" })).toHaveText("あ");
+    await page.keyboard.type("nihongo");
+    await expect(finder.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await capture(
+      page,
+      ":find の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
+    );
+    await page.keyboard.press("Space");
+    await expect(finder.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveValue("日本語");
+    const finderOption = finder.getByRole("option", { name: new RegExp(imeConversationTitle) });
+    await expect(finderOption).toBeVisible();
+    await expect(finderOption).toHaveAttribute("aria-selected", "true");
+    await expect(
+      finder.getByRole("option", { name: new RegExp(imeOtherConversationTitle) }),
+    ).toHaveCount(0);
+    await capture(page, ":find で日本語と確定し、会話の候補が絞られた状態");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${imeConversationId}$`));
+  });
+
+  test("（US-085）Space p の切り替えの窓の検索欄で Ctrl+j を押し、ローマ字を打って変換し Enter で確定すると候補が絞られ、選んで Enter で会話が開く", async ({
+    page,
+  }) => {
+    withImeDatabase((db) => {
+      db.prepare(
+        "UPDATE conversations SET last_activity_at = ?, last_read_seq = 0 WHERE id = ?",
+      ).run(Date.now(), imeConversationId);
+    });
+    await page.goto("/");
+    await expect(
+      page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+    ).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("p");
+    const dialog = page.getByRole("dialog", { name: "切り替える" });
+    const search = dialog.getByRole("combobox", { name: "名前や題名で絞り込む" });
+    await expect(search).toBeFocused();
+    await expect(
+      dialog.getByRole("option").filter({ hasText: imeConversationTitle }),
+    ).toBeVisible();
+    const label = page.getByRole("status", { name: "入力モード" });
+    await page.keyboard.press("Control+j");
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText("あ");
+    expect(await labelMetrics(label)).toEqual({ rightGap: true, topGap: true, inside: true });
+    await capture(page, "切り替えの窓の検索欄で Ctrl+j を押し、入力モードの「あ」の札が出た状態");
+    await page.keyboard.type("nihongo");
+    await expect(search).toHaveValue("");
+    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    const windowLabel = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
+    await expect
+      .poll(() => candidateWindowMetrics(windowLabel))
+      .toEqual({ left: true, width: true, gap: true, insideModal: true });
+    await capture(
+      page,
+      "切り替えの窓の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
+    );
+    await page.keyboard.press("Space");
+    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await page.keyboard.press("Enter");
+    await expect(search).toHaveValue("日本語");
+    const target = dialog.getByRole("option", { name: new RegExp(imeConversationTitle) });
+    await expect(target).toBeVisible();
+    await expect(
+      dialog.getByRole("option", { name: new RegExp(imeOtherConversationTitle) }),
+    ).toHaveCount(0);
+    for (let step = 0; step < 5 && (await target.getAttribute("aria-selected")) !== "true"; step++)
+      await page.keyboard.press("ArrowDown");
+    await expect(target).toHaveAttribute("aria-selected", "true");
+    await capture(page, "切り替えの窓の検索欄で日本語と確定し、会話の候補が絞られた状態");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${imeConversationId}$`));
+  });
 });

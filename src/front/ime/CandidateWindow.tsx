@@ -28,6 +28,7 @@ export function CandidateWindow({
     <div
       ref={place}
       aria-label="日本語入力の候補のウィンドウ"
+      onMouseDown={(event) => event.preventDefault()}
       className="invisible absolute z-40 rounded-lg border border-line bg-raised shadow-lg"
     >
       <div

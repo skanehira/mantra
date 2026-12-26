@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FeatureModal } from "../../buffer/controller";
+import type { ImeBinding, ImeInputHandle, ImeStatus } from "../../ime/input-ime";
 import type { SearchResult } from "../lifecycle/api";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
@@ -38,6 +39,7 @@ export type SearchView = {
   previewKey: number;
   previewProblem: string | null;
   projects: { id: string; name: string }[];
+  ime: { status: ImeStatus; preedit: boolean };
 };
 export type SearchPickerApi = {
   search(
@@ -93,7 +95,8 @@ export class SearchPicker {
   private nextRequest = 0;
   private composing = false;
   private state: SearchView;
-  search: HTMLInputElement | null = null;
+  readonly ime: ImeBinding | undefined;
+  search: ImeInputHandle | null = null;
   previewPane: HTMLDivElement | null = null;
   dialog: HTMLElement | null = null;
 
@@ -105,6 +108,7 @@ export class SearchPicker {
     options: {
       keyHandler?: (picker: SearchPicker, event: KeyboardEvent) => void;
       onClosed?: () => void;
+      ime?: ImeBinding;
     } = {},
   ) {
     this.controller = controller;
@@ -112,6 +116,7 @@ export class SearchPicker {
     this.clock = clock;
     this.keyHandler = options.keyHandler;
     this.onClosed = options.onClosed;
+    this.ime = options.ime;
     this.state = {
       query: "",
       results: [],
@@ -123,6 +128,7 @@ export class SearchPicker {
       previewKey: 0,
       previewProblem: null,
       projects: [],
+      ime: { status: "off", preedit: false },
     };
     this.modal = {
       content: view(this),
@@ -141,6 +147,10 @@ export class SearchPicker {
     this.state = { ...this.state, ...patch };
     this.watches.forEach((listener) => listener());
   }
+  setImeState = (next: { status: ImeStatus; preedit: boolean }) => {
+    if (this.state.ime.status === next.status && this.state.ime.preedit === next.preedit) return;
+    this.set({ ime: next });
+  };
   private step(event: SearchEvent) {
     const { state, effects } = stepSearch(this.machine, event);
     this.machine = state;
@@ -325,6 +335,7 @@ export class SearchPicker {
     this.loadPreview(candidate);
   }
   pick = (candidate: SearchResult) => {
+    this.search?.cancel();
     this.selectCandidate(candidate);
   };
   move = (delta: 1 | -1) => {

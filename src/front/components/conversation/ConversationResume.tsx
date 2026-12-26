@@ -1,6 +1,8 @@
 import { useId, useSyncExternalStore } from "react";
 import { cliWorkspaceRequiredMessage } from "../../../shared/conversation/cli-session";
 import type { BufferController } from "../../buffer/controller";
+import { ImeInput } from "../../ime/ImeInput";
+import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ResumeApi } from "../../lib/conversation/resume-api";
 import {
   ResumePicker,
@@ -16,7 +18,6 @@ import {
   FinderModal,
   FinderPreviewPane,
   FinderReadError,
-  FinderSearchInput,
   type FinderCandidate,
 } from "./ConversationFinder";
 
@@ -35,6 +36,16 @@ export function registerConversationResume(
   now: () => number,
   initial: () => StartProject | null,
 ): () => void {
+  const imeBinding = (): ImeBinding | undefined => {
+    const engine = controller.options.ime;
+    if (!engine) return undefined;
+    return {
+      engine,
+      action: (keys) => controller.imeAction(keys),
+      entries: () => controller.entries(),
+      notify: (message, kind) => controller.notify(message, kind),
+    };
+  };
   return controller.commands.register({
     name: "resume",
     label: "プロジェクトの会話を探す",
@@ -43,9 +54,14 @@ export function registerConversationResume(
         controller.notify("使い方: :resume", "error");
         return;
       }
-      new ResumePicker(controller, api, now, initial(), (picker) => (
-        <ConversationResume picker={picker} />
-      )).open();
+      new ResumePicker(
+        controller,
+        api,
+        now,
+        initial(),
+        (picker) => <ConversationResume picker={picker} />,
+        imeBinding(),
+      ).open();
     },
   });
 }
@@ -247,6 +263,13 @@ function ConversationResume({ picker }: { picker: ResumePicker }) {
   const heading = project ? "会話を探す" : "プロジェクトを選ぶ";
   const field = project ? "会話の題名を検索" : "プロジェクト名を検索";
   const pending = importState === "pending";
+  const toggleKey = picker.ime ? imeToggleKey(picker.ime.entries()) : null;
+  const imeHint =
+    toggleKey && !pending
+      ? `${toggleKey} ${
+          state.ime.preedit || state.ime.status !== "off" ? "日本語入力を止める" : "日本語入力"
+        }`
+      : null;
   if (importState === "workspace")
     return (
       <div
@@ -281,31 +304,40 @@ function ConversationResume({ picker }: { picker: ResumePicker }) {
       }}
       split={!!project}
       footer={
-        <>
-          {!pending ? (
-            <>
-              <span>↑↓ 候補を選ぶ</span>
-              <span>Enter {project ? "開く" : "決める"}</span>
-            </>
-          ) : null}
-          {project ? <span>Ctrl+d / Ctrl+u 履歴をスクロール</span> : null}
-          {project ? <span>PgUp / PgDn 履歴をスクロール</span> : null}
-          <span>Esc 閉じる</span>
-        </>
+        state.ime.preedit ? (
+          imeHint ? (
+            <span>{imeHint}</span>
+          ) : null
+        ) : (
+          <>
+            {!pending ? (
+              <>
+                <span>↑↓ 候補を選ぶ</span>
+                <span>Enter {project ? "開く" : "決める"}</span>
+              </>
+            ) : null}
+            {imeHint ? <span>{imeHint}</span> : null}
+            {project ? <span>Ctrl+d / Ctrl+u 履歴をスクロール</span> : null}
+            {project ? <span>PgUp / PgDn 履歴をスクロール</span> : null}
+            <span>Esc 閉じる</span>
+          </>
+        )
       }
     >
       <div className={`flex min-h-0 min-w-0 flex-col ${project ? "border-r border-line" : ""}`}>
-        <FinderSearchInput
+        <ImeInput
+          key={project?.id ?? "projects"}
+          ime={picker.ime}
           field={field}
           value={query}
           onChange={picker.input}
           readOnly={pending}
-          inputRef={(element) => {
-            picker.search = element;
-          }}
           listId={listId}
           selectedId={selected ? `${listId}-${candidates.indexOf(selected)}` : undefined}
-          inputKey={project?.id ?? "projects"}
+          ref={(element) => {
+            picker.search = element;
+          }}
+          onImeChange={picker.setImeState}
         />
         {!project && problem ? (
           <p role="status" className="p-2 text-[13px] text-muted">
