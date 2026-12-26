@@ -1,6 +1,6 @@
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import type { BufferController } from "../../buffer/controller";
-import { ImeInput } from "../../ime/ImeInput";
+import { ImeEditor } from "../../ime/ImeEditor";
 import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ConversationApi } from "../../lib/conversation/types";
 import type { LifecycleApi, SearchResult } from "../../lib/lifecycle/api";
@@ -70,6 +70,7 @@ export function registerConversationSearch(
             previewPane: () => picker.previewPane,
             enterOnButton: (event) => event.target instanceof HTMLButtonElement,
             receiveIme: (event) => picker.search?.receiveKey(event) ?? false,
+            editKey: (event) => picker.search?.editKey(event) ?? false,
           }),
         onClosed: () => {
           if (current === picker) current = null;
@@ -182,7 +183,8 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
       }
     >
       <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
-        <ImeInput
+        <ImeEditor
+          variant="search"
           ime={picker.ime}
           field="会話の題名や本文を検索"
           value={state.query}

@@ -215,8 +215,9 @@ export function FinderPreviewPane({
 
 export function moveFinderFocus(dialog: HTMLElement | null, backwards: boolean) {
   const elements = [
-    ...(dialog?.querySelectorAll<HTMLElement>(`input,button:not(:disabled),${bufferDisclosure}`) ??
-      []),
+    ...(dialog?.querySelectorAll<HTMLElement>(
+      `input,button:not(:disabled),[role="combobox"],${bufferDisclosure}`,
+    ) ?? []),
   ].sort((left, right) =>
     left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
   );
@@ -240,6 +241,7 @@ export type FinderKeyHandlers = {
   workspaceMode?: boolean;
   enterOnButton?: (event: KeyboardEvent) => boolean;
   receiveIme?: (event: KeyboardEvent) => boolean;
+  editKey?: (event: KeyboardEvent) => boolean;
 };
 
 export function handleFinderKey(event: KeyboardEvent, handlers: FinderKeyHandlers) {
@@ -299,5 +301,7 @@ export function handleFinderKey(event: KeyboardEvent, handlers: FinderKeyHandler
   if (key === "<CR>" && !handlers.enterOnButton?.(event)) {
     event.preventDefault();
     handlers.confirm();
+    return;
   }
+  if (handlers.editKey?.(event)) event.preventDefault();
 }

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Snapshot } from "../src/front/lib/conversation/types";
 import type { ClosingSummary } from "../src/shared/lifecycle";
 import { capture } from "./evidence";
+import { replaceSearchText } from "./ime";
 import { forwardInboxSubscription } from "./fixture-socket";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
@@ -205,7 +206,11 @@ test("残りのある会話で閉じる前の確認を n でやめて指示を�
   await page.keyboard.press("f");
   const finder = page.getByRole("dialog", { name: "会話を検索", exact: true });
   await expect(finder).toBeVisible();
-  await finder.getByRole("combobox", { name: "会話の題名や本文を検索" }).fill("在庫");
+  await replaceSearchText(
+    page,
+    finder.getByRole("combobox", { name: "会話の題名や本文を検索" }),
+    "在庫",
+  );
   const option = finder.getByRole("option", { name: new RegExp(threadTitle) });
   await expect(option).toBeVisible();
   await expect(option).toHaveAttribute("aria-selected", "true");

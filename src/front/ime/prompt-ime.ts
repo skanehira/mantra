@@ -1,8 +1,20 @@
-import { StateEffect, StateField, type Extension } from "@codemirror/state";
+import {
+  StateEffect,
+  StateField,
+  type Extension,
+  type Transaction,
+  type TransactionSpec,
+} from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { ImeEngine } from "./engine";
-import { createInputIme, type ImePhase, type ImeStatus, type InputIme } from "./input-ime";
-import type { CandidateWindowModel, PreeditPart } from "./session";
+import {
+  createInputIme,
+  type ImePhase,
+  type ImeRenderState,
+  type ImeStatus,
+  type InputIme,
+} from "./input-ime";
+import type { PreeditPart } from "./session";
 
 type Preedit = { at: number; parts: PreeditPart[] } | null;
 
@@ -26,6 +38,7 @@ class PreeditWidget extends WidgetType {
   toDOM(): HTMLElement {
     const preedit = document.createElement("span");
     preedit.className = "cm-ime-preedit";
+    preedit.setAttribute("aria-hidden", "true");
     for (const part of this.parts) {
       const segment = document.createElement("span");
       segment.textContent = part.text;
@@ -62,32 +75,47 @@ const preeditField = StateField.define<{ preedit: Preedit; decorations: Decorati
 export const promptImeExtension: Extension = [
   preeditField,
   EditorView.theme({ ".cm-ime-preedit": { textDecoration: "underline" } }),
+  EditorView.editorAttributes.of((view) => ({
+    class: view.state.field(preeditField).preedit ? "cm-ime-has-preedit" : "",
+  })),
 ];
 
-export type PromptImeHost = {
+export function withoutLineBreaks(
+  transaction: Transaction,
+): TransactionSpec | readonly TransactionSpec[] {
+  if (!transaction.docChanged) return transaction;
+  const breaks = [...transaction.newDoc.toString().matchAll(/[\r\n]/g)];
+  if (!breaks.length) return transaction;
+  return [
+    transaction,
+    { changes: breaks.map(({ index }) => ({ from: index, to: index + 1 })), sequential: true },
+  ];
+}
+
+export type ImeHostOptions = {
   view: EditorView;
   engine: ImeEngine;
   action: (keys: string) => string | undefined;
-  insertMode: () => boolean;
   notify: (message: string, kind: "error" | "info") => void;
-  changed: (status: ImeStatus, window: CandidateWindowModel | null, phase: ImePhase) => void;
+  canReceive: () => boolean;
+  focusOut: "commit" | "discard";
+  handlePrintable?: (char: string, state: { status: ImeStatus; empty: boolean }) => boolean;
+  preeditChanged?: () => void;
+  changed: (state: ImeRenderState) => void;
 };
 
-export type PromptIme = {
+export type ImeHost = {
   receive: (event: KeyboardEvent, token: string | null) => boolean;
   flush: () => void;
+  discard: () => void;
   select: (index: number) => void;
   empty: () => boolean;
+  status: () => ImeStatus;
+  phase: () => ImePhase;
   dispose: () => void;
 };
 
-function inLeadingSlashWord(doc: string, head: number): boolean {
-  if (!doc.startsWith("/") || head <= 0) return false;
-  const end = doc.slice(1).search(/\s/);
-  return head <= (end < 0 ? doc.length : end + 1);
-}
-
-export function createPromptIme(host: PromptImeHost): PromptIme {
+export function createImeHost(host: ImeHostOptions): ImeHost {
   const { view, engine } = host;
   const insert = (text: string) => {
     if (!text) return;
@@ -97,49 +125,43 @@ export function createPromptIme(host: PromptImeHost): PromptIme {
     engine,
     action: host.action,
     notify: host.notify,
-    canReceive: host.insertMode,
+    canReceive: host.canReceive,
     insert,
     render: (state) => {
       const parts = state.preedit;
       const at = view.state.selection.main.head;
       view.dispatch({ effects: setPreedit.of(parts.length ? { at, parts } : null) });
-      host.changed(state.status, state.window, state.phase);
+      host.preeditChanged?.();
+      host.changed(state);
     },
-    handlePrintable: (char, state) => {
-      const { ranges, main } = view.state.selection;
-      const single = ranges.length === 1 && main.empty;
-      if (char === "/" && state.status === "on" && state.empty && single && main.head === 0) {
-        insert("/");
-        return true;
-      }
-      if (
-        state.status === "on" &&
-        state.empty &&
-        single &&
-        inLeadingSlashWord(view.state.doc.toString(), main.head)
-      ) {
-        insert(char);
-        return true;
-      }
-      return false;
-    },
+    ...(host.handlePrintable ? { handlePrintable: host.handlePrintable } : {}),
   });
-  const onMouseDown = () => input.flush();
-  const onBlur = () => input.flush();
+  const commit = () => input.flush();
+  const discard = () => input.discard();
+  const onMouseDown = () => commit();
+  const onCompositionStart = () => commit();
+  const onPaste = () => commit();
+  const onFocusOut = () => {
+    if (host.focusOut === "commit") commit();
+    else discard();
+  };
   view.contentDOM.addEventListener("mousedown", onMouseDown, true);
-  view.contentDOM.addEventListener("compositionstart", onBlur, true);
-  view.dom.addEventListener("paste", onBlur, true);
-  view.dom.addEventListener("focusout", onBlur);
+  view.contentDOM.addEventListener("compositionstart", onCompositionStart, true);
+  view.dom.addEventListener("paste", onPaste, true);
+  view.dom.addEventListener("focusout", onFocusOut);
   return {
     receive: (event, token) => input.receive(event, token),
     flush: input.flush,
+    discard: input.discard,
     select: input.select,
     empty: input.empty,
+    status: input.status,
+    phase: input.phase,
     dispose() {
       view.contentDOM.removeEventListener("mousedown", onMouseDown, true);
-      view.contentDOM.removeEventListener("compositionstart", onBlur, true);
-      view.dom.removeEventListener("paste", onBlur, true);
-      view.dom.removeEventListener("focusout", onBlur);
+      view.contentDOM.removeEventListener("compositionstart", onCompositionStart, true);
+      view.dom.removeEventListener("paste", onPaste, true);
+      view.dom.removeEventListener("focusout", onFocusOut);
       input.dispose();
     },
   };

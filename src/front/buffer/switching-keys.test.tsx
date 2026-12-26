@@ -13,6 +13,7 @@ import { ItemWindow } from "../items/ItemWindow";
 import { registerConversationSearch } from "../components/conversation/ConversationSearch";
 import type { ConversationApi } from "../lib/conversation/types";
 import { cursorText } from "../items/item-window.test-support";
+import { setEditorValue } from "../ime/ImeEditor.test-support";
 import { parseRoute, routeUrl, type Route } from "../lib/routes";
 import { createNavigation } from "../shell/navigation";
 
@@ -715,7 +716,7 @@ it("Space f で会話の検索の fuzzy finder を開き、候補が読み込み
     const dialog = screen.getByRole("dialog", { name: "会話を検索" });
     const input = within(dialog).getByRole("combobox");
     act(() => {
-      fireEvent.change(input, { target: { value: "相談" } });
+      setEditorValue(input, "相談");
     });
     act(() => {
       now += 150;

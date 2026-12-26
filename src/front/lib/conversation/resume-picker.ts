@@ -4,7 +4,7 @@ import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FixedAgent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import { handleFinderKey, moveFinderFocus } from "../../components/conversation/ConversationFinder";
-import type { ImeBinding, ImeInputHandle, ImeStatus } from "../../ime/input-ime";
+import type { ImeBinding, ImeEditorHandle, ImeStatus } from "../../ime/input-ime";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
 import { stepCliImport, type CliImportEvent, type CliImportState } from "./import-cli-transition";
@@ -67,7 +67,7 @@ export class ResumePicker {
   private nextRequest = 0;
   private state: View;
   readonly ime: ImeBinding | undefined;
-  search: ImeInputHandle | null = null;
+  search: ImeEditorHandle | null = null;
   workspaceDefault: HTMLButtonElement | null = null;
   dialog: HTMLElement | null = null;
   previewPane: HTMLDivElement | null = null;
@@ -490,6 +490,7 @@ export class ResumePicker {
       blocked: this.state.importState === "pending",
       enterOnButton: (event) => event.target instanceof HTMLButtonElement,
       receiveIme: (event) => this.search?.receiveKey(event) ?? false,
+      editKey: (event) => this.search?.editKey(event) ?? false,
     });
   };
 }

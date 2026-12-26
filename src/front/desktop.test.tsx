@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { mutate } from "swr";
 import { itemTexts, press } from "./items/item-window.test-support";
+import { setEditorValue } from "./ime/ImeEditor.test-support";
 import { mountDesktop, shownCandidates } from "./desktop";
 import { BufferController } from "./buffer/controller";
 import type { RealtimeSocket } from "./lib/realtime";
@@ -444,7 +445,7 @@ async function chooseInSwitcher(text: string, kinds = 0) {
   const search = within(dialog).getByRole("combobox");
   for (let count = 0; count < kinds; count++)
     await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: text } });
+  act(() => setEditorValue(search, text));
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
 }
 
@@ -548,7 +549,7 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
     expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
@@ -594,7 +595,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "x", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect({
@@ -637,7 +638,7 @@ it("（US-090）「すべてのワークスペース」の表示中に切り替�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect({
@@ -690,7 +691,7 @@ it("（US-090）切り替えの窓で Ctrl+v を押した会話が別の分割�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   await waitFor(() =>
@@ -736,7 +737,7 @@ it("（US-090）切り替えの窓を開いた後に同じワークスペース�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   f.move("p", f.other);
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
@@ -760,7 +761,7 @@ it("（US-090）切り替えの窓を開いた後に別のワークスペース�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   f.move("q", f.other);
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
@@ -784,7 +785,7 @@ it("（US-090）切り替えの窓を開いた後に会話の所属するワー�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   f.move("q", f.other);
   expect((await f.requestApi("/api/workspaces/" + f.personal, { method: "DELETE" })).status).toBe(
     204,
@@ -805,7 +806,7 @@ it("（US-090）窓を開いた後に対象が別のワークスペースへ移�
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
-  fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "注文の会話" } });
+  act(() => setEditorValue(within(dialog).getByRole("combobox"), "注文の会話"));
   f.move("q", f.other);
   await act(async () => fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }));
   await waitFor(() =>
@@ -847,7 +848,7 @@ it("画面と表示先を開くと記録し、窓を開くと記録の新しい�
   const workProject = inWork.titles();
   await inWork.next();
   await inWork.next();
-  fireEvent.change(inWork.search, { target: { value: "個人" } });
+  act(() => setEditorValue(inWork.search, "個人"));
   await act(async () => fireEvent.keyDown(inWork.search, { key: "Enter" }));
   await screen.findByText("プロジェクトはまだありません");
   const inPersonal = await read();
@@ -890,7 +891,7 @@ it.each([["プロジェクト", "予約"]])(
     const search = within(dialog).getByRole("combobox");
     for (let count = 0; count < 2; count++)
       await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-    fireEvent.change(search, { target: { value: query } });
+    act(() => setEditorValue(search, query));
     f.move("p", f.other);
     await act(async () =>
       fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }),
@@ -940,7 +941,7 @@ it("選んだワークスペースが窓を開いた後に削除されていた�
   await switcherLoaded(dialog);
   const search = within(dialog).getByRole("combobox");
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: "別の所属" } });
+  act(() => setEditorValue(search, "別の所属"));
   expect((await f.requestApi("/api/workspaces/" + f.other, { method: "DELETE" })).status).toBe(204);
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
   expect(
@@ -1311,7 +1312,7 @@ it("画面の記憶の操作中のウィンドウがツリーのままの指示�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus());
   await waitFor(() => {

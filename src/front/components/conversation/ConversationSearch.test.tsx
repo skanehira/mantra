@@ -5,6 +5,7 @@ import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { createTestIme } from "../../ime/anthy.test-support";
+import { editorValue, setEditorValue } from "../../ime/ImeEditor.test-support";
 import type { ImeEngine } from "../../ime/engine";
 import { ConversationApiError } from "../../lib/conversation/api";
 import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
@@ -126,7 +127,7 @@ function mount(options: Options = {}) {
   const input = () => within(dialog()).getByRole("combobox");
   const type = (value: string) =>
     act(() => {
-      fireEvent.change(input(), { target: { value } });
+      setEditorValue(input(), value);
     });
   const advance = (ms = 150) =>
     act(() => {
@@ -174,7 +175,7 @@ it("Space f で会話の検索の fuzzy finder が開き、語を入れると見
   app.open();
   expect(app.dialog()).toBeVisible();
   expect(app.input()).toHaveFocus();
-  expect(app.input()).toHaveValue("");
+  expect(editorValue(app.input())).toBe("");
   expect(within(app.dialog()).getByText("検索する語を入れてください")).toBeVisible();
   app.type("在庫");
   expect(within(app.dialog()).getByText("読み込み中")).toBeVisible();
@@ -219,7 +220,7 @@ it(":find <語> で語入りで開いて検索を始め、語が無いときと 
   await act(async () => {
     await app.controller.command(":find 在庫");
   });
-  expect(app.input()).toHaveValue("在庫");
+  expect(editorValue(app.input())).toBe("在庫");
   expect(app.search).toHaveBeenCalledWith("在庫", expect.any(AbortSignal));
   await waitFor(() => expect(within(app.dialog()).getByRole("option")).toBeVisible());
   act(() => {
@@ -594,19 +595,19 @@ it("（US-085）会話の検索の検索欄で日本語入力を使って語を�
   expect(screen.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
   expect(within(app.dialog()).getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   await app.typeKeys("nihongo");
-  expect(app.input()).toHaveValue("");
+  expect(editorValue(app.input())).toBe("");
   expect(app.search).not.toHaveBeenCalled();
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("にほんご");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("にほんご");
   expect(within(app.dialog()).getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
   expect(within(app.dialog()).getByText("検索する語を入れてください")).toBeVisible();
   expect(within(app.dialog()).getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   expect(within(app.dialog()).queryByText("↑↓ 候補を選ぶ")).toBeNull();
   await app.press(" ");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("日本語");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("日本語");
   expect(within(app.dialog()).queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
   await app.press("Enter");
-  expect(app.input()).toHaveValue("日本語");
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
+  expect(editorValue(app.input())).toBe("日本語");
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
   expect(within(app.dialog()).getByText("↑↓ 候補を選ぶ")).toBeVisible();
   expect(within(app.dialog()).getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   app.advance(150);
@@ -661,8 +662,8 @@ it("（US-085）検索欄の候補のウィンドウが出ているときは ↓
   expect(options()[0]).toHaveAttribute("aria-selected", "false");
   await app.press("ArrowDown");
   await app.press("Enter");
-  expect(app.input()).toHaveValue("日本語");
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
+  expect(editorValue(app.input())).toBe("日本語");
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
   app.advance(150);
   await waitFor(() =>
     expect(within(app.dialog()).getByRole("option", { name: /会話 A/ })).toHaveAttribute(
@@ -685,16 +686,16 @@ it("（US-085）検索欄で未確定の文字があるときに Esc か Ctrl+[ 
   app.open();
   await app.press("j", { ctrlKey: true });
   await app.typeKeys("kanji");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("かんじ");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("かんじ");
   await app.press("Escape");
   expect(screen.getByRole("dialog", { name: "会話を検索" })).toBeVisible();
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
-  expect(app.input()).toHaveValue("");
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
+  expect(editorValue(app.input())).toBe("");
   await app.typeKeys("kanji");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("かんじ");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("かんじ");
   await app.press("[", { ctrlKey: true });
   expect(screen.getByRole("dialog", { name: "会話を検索" })).toBeVisible();
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
   await app.press("Escape");
   expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull();
   app.open();
@@ -723,25 +724,25 @@ it("（US-085）検索欄で未確定の文字があるときに Tab を押す�
   );
   await app.press("j", { ctrlKey: true });
   await app.typeKeys("kanji");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("在庫かんじ");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("かんじ");
   await app.press("Tab");
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
-  expect(app.input()).toHaveValue("在庫");
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
+  expect(editorValue(app.input())).toBe("在庫");
   expect(within(app.dialog()).getByRole("button", { name: "開く" })).toHaveFocus();
   act(() => {
     app.input().focus();
   });
   await app.typeKeys("kanji");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("在庫かんじ");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("かんじ");
   act(() => {
     fireEvent.click(within(app.dialog()).getByRole("option", { name: /別の相談/ }));
   });
-  expect(app.dialog().querySelector("[data-ime-preedit]")).toBeNull();
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
   expect(within(app.dialog()).getByRole("option", { name: /別の相談/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
-  expect(app.input()).toHaveValue("在庫");
+  expect(editorValue(app.input())).toBe("在庫");
   await within(app.dialog()).findByText("履歴 b", { exact: true });
 });
 
@@ -756,10 +757,10 @@ it("（US-085）会話の入力欄でオンにしたまま fuzzy finder を開�
   app.open();
   expect(within(app.dialog()).getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   await app.typeKeys("nihongo");
-  expect(app.dialog().querySelector("[data-ime-preedit]")?.textContent).toBe("にほんご");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("にほんご");
   await app.press(" ");
   await app.press("Enter");
-  expect(app.input()).toHaveValue("日本語");
+  expect(editorValue(app.input())).toBe("日本語");
   expect(ime.anthy.commits).toEqual([["日本語"]]);
   await ime.runTimers();
   expect(
@@ -797,4 +798,49 @@ it("（US-085）検索欄の日本語入力は prompt-ime の割り当てのキ�
   expect(ime.engine.enabled()).toBe(true);
   expect(screen.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
   expect(within(app.dialog()).getByText("Ctrl+k 日本語入力を止める")).toBeVisible();
+});
+
+it("（US-085）検索欄で nihongo と打って Space で変換した直後に ↓ を押すと、候補のウィンドウが出て 2 番目の候補が選ばれ、窓の候補は移らない", async () => {
+  const ime = createTestIme({ words: { にほんご: ["日本語", "二本後"] } });
+  const app = mount({
+    ime: ime.engine,
+    settle: ime.settle,
+    search: vi.fn(async () => ({
+      results: [result("a", { title: "会話 A" }), result("b", { title: "会話 B" })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("会話");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /会話 A/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  await app.press("j", { ctrlKey: true });
+  await app.typeKeys("nihongo");
+  await app.press(" ");
+  expect(within(app.dialog()).queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("日本語");
+  await app.press("ArrowDown");
+  const list = within(app.dialog()).getByRole("listbox", { name: "日本語入力の候補" });
+  expect(within(list).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("二本後");
+  expect(within(app.dialog()).getByRole("option", { name: /会話 A/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+it("日本語入力の部品が無いときは検索欄はふつうの入力欄として動き、日本語入力の案内も出さない", async () => {
+  const app = mount();
+  app.open();
+  expect(within(app.dialog()).queryByText(/Ctrl\+j/)).toBeNull();
+  app.type("在庫");
+  expect(editorValue(app.input())).toBe("在庫");
+  await app.press("j", { ctrlKey: true });
+  expect(screen.queryByRole("status", { name: "入力モード" })).toBeNull();
+  expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
 });

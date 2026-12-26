@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FeatureModal } from "../../buffer/controller";
-import type { ImeBinding, ImeInputHandle, ImeStatus } from "../../ime/input-ime";
+import type { ImeBinding, ImeEditorHandle, ImeStatus } from "../../ime/input-ime";
 import type { SearchResult } from "../lifecycle/api";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
@@ -96,7 +96,7 @@ export class SearchPicker {
   private composing = false;
   private state: SearchView;
   readonly ime: ImeBinding | undefined;
-  search: ImeInputHandle | null = null;
+  search: ImeEditorHandle | null = null;
   previewPane: HTMLDivElement | null = null;
   dialog: HTMLElement | null = null;
 

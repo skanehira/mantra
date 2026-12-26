@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { replaceSearchText, searchText } from "./ime";
 
 const projectId = "e2e-resume-project";
 const ids = {
@@ -164,7 +165,18 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(preview.getByRole("textbox", { name: "バッファ" })).toBeVisible();
   await capture(page, "プロジェクトの Mantra と CLI の会話候補");
 
-  await search.fill("予壁");
+  await page.keyboard.type("ab");
+  await expect.poll(() => searchText(search)).toBe("ab");
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => searchText(search)).toBe("a");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("x");
+  await expect.poll(() => searchText(search)).toBe("xa");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => searchText(search)).toBe("");
+
+  await replaceSearchText(page, search, "予壁");
   await expect(dialog.getByRole("option", { name: /Claude Code/ })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -172,7 +184,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(preview.getByText("予約 API の概要を見てください。", { exact: true })).toBeVisible();
   await capture(page, "Claude Code の会話を絞り込み履歴を表示");
 
-  await search.fill("決再試");
+  await replaceSearchText(page, search, "決再試");
   await expect(dialog.getByRole("option", { name: /Codex CLI/ })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -194,7 +206,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await capture(page, "新しい worktree の会話で続きの指示に AI が応答");
 
   await resume(page, true);
-  await search.fill("在履");
+  await replaceSearchText(page, search, "在履");
   await expect(dialog.getByRole("option", { name: /在庫 API の履歴/ })).toHaveCount(1);
   await expect(
     preview.getByText("在庫データの読み方をまとめました。", { exact: true }),
@@ -222,7 +234,7 @@ test("（US-048）プロジェクトの CLI と Mantra の履歴を見て会話�
   await expect(projects.getByRole("option", { name: "resume-project", exact: true })).toBeVisible();
   await capture(page, "一覧から会話検索を開いた時のプロジェクト候補");
   await projects.getByRole("option", { name: "resume-project", exact: true }).click();
-  await search.fill("支記");
+  await replaceSearchText(page, search, "支記");
   await expect(preview.getByText("支払いの調査を終えました。", { exact: true })).toBeVisible();
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/conversations/${ids.closed}$`));

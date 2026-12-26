@@ -6,6 +6,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { cursorAfterPreedit, cursorInField, replaceSearchText, searchText } from "./ime";
 import { conversationFrame, startInProjectDirectory } from "./start-conversation";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
@@ -346,16 +347,9 @@ function withImeDatabase(use: (db: Database.Database, home: string) => void) {
 function labelMetrics(label: Locator) {
   return label.evaluate((element) => {
     const frame = element.parentElement!;
-    const input = frame.querySelector("input")!;
-    const inputRect = input.getBoundingClientRect();
-    const style = getComputedStyle(input);
-    const cursorLeft =
-      inputRect.left +
-      Number.parseFloat(style.borderLeftWidth) +
-      Number.parseFloat(style.paddingLeft);
-    const cursorTop =
-      inputRect.top + Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop);
-    const cursorRight = cursorLeft + 1;
+    const cursor = frame.querySelector(".cm-cursor-primary");
+    if (!cursor) return null;
+    const cursorRect = cursor.getBoundingClientRect();
     const labelRect = element.getBoundingClientRect();
     const frameRect = frame.getBoundingClientRect();
     const inner = {
@@ -365,8 +359,8 @@ function labelMetrics(label: Locator) {
       bottom: frameRect.top + frame.clientTop + frame.clientHeight,
     };
     return {
-      rightGap: Math.abs(labelRect.left - (cursorRight + 4)) <= 1,
-      topGap: Math.abs(labelRect.bottom - (cursorTop - 4)) <= 1,
+      rightGap: Math.abs(labelRect.left - (cursorRect.right + 4)) <= 1,
+      topGap: Math.abs(labelRect.bottom - (cursorRect.top - 4)) <= 1,
       inside:
         labelRect.left >= inner.left &&
         labelRect.top >= inner.top &&
@@ -378,14 +372,14 @@ function labelMetrics(label: Locator) {
 
 function candidateWindowMetrics(window: Locator) {
   return window.evaluate((element) => {
-    const input = element.parentElement!.querySelector("input")!;
-    const inputRect = input.getBoundingClientRect();
+    const editor = element.parentElement!.querySelector(".cm-editor")!;
+    const editorRect = editor.getBoundingClientRect();
     const windowRect = element.getBoundingClientRect();
     const modal = element.closest('[role="dialog"]')!.getBoundingClientRect();
     return {
-      left: Math.abs(windowRect.left - inputRect.left) <= 1,
-      width: Math.abs(windowRect.width - inputRect.width) <= 1,
-      gap: Math.abs(windowRect.top - (inputRect.bottom + 1)) <= 1,
+      left: Math.abs(windowRect.left - editorRect.left) <= 1,
+      width: Math.abs(windowRect.width - editorRect.width) <= 1,
+      gap: Math.abs(windowRect.top - (editorRect.bottom + 1)) <= 1,
       insideModal:
         windowRect.left >= modal.left &&
         windowRect.right <= modal.right &&
@@ -478,9 +472,10 @@ test.describe("検索欄の日本語入力", () => {
     await expect(label).toHaveText("あ");
     expect(await labelMetrics(label)).toEqual({ rightGap: true, topGap: true, inside: true });
     await page.keyboard.type("nihongo");
-    await expect(projectSearch).toHaveValue("");
-    await expect(chooser.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    expect(await searchText(projectSearch)).toBe("");
+    await expect(chooser.locator(".cm-ime-preedit")).toHaveText("にほんご");
     await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await expect.poll(() => cursorAfterPreedit(projectSearch)).toEqual({ after: true, gap: true });
     const windowLabel = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
     await expect
       .poll(() => candidateWindowMetrics(windowLabel))
@@ -490,9 +485,9 @@ test.describe("検索欄の日本語入力", () => {
       ":resume のプロジェクト名の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
     );
     await page.keyboard.press("Space");
-    await expect(chooser.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await expect(chooser.locator(".cm-ime-preedit")).toHaveText("日本語");
     await page.keyboard.press("Enter");
-    await expect(projectSearch).toHaveValue("日本語");
+    expect(await searchText(projectSearch)).toBe("日本語");
     await expect(
       chooser.getByRole("option", { name: imeProjectName, exact: true }),
     ).toHaveAttribute("aria-selected", "true");
@@ -505,11 +500,11 @@ test.describe("検索欄の日本語入力", () => {
     const titleSearch = dialog.getByRole("combobox", { name: "会話の題名を検索" });
     await expect(titleSearch).toBeFocused();
     await page.keyboard.type("nihongo");
-    await expect(titleSearch).toHaveValue("");
-    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    expect(await searchText(titleSearch)).toBe("");
+    await expect(dialog.locator(".cm-ime-preedit")).toHaveText("にほんご");
     await page.keyboard.press("Space");
     await page.keyboard.press("Enter");
-    await expect(titleSearch).toHaveValue("日本語");
+    expect(await searchText(titleSearch)).toBe("日本語");
     await expect(
       dialog.getByRole("option", { name: new RegExp(imeConversationTitle) }),
     ).toHaveAttribute("aria-selected", "true");
@@ -545,23 +540,35 @@ test.describe("検索欄の日本語入力", () => {
     await page.keyboard.press("Enter");
     const finder = page.getByRole("dialog", { name: "会話を検索" });
     const search = finder.getByRole("combobox", { name: "会話の題名や本文を検索" });
-    await expect(search).toHaveValue("あ");
-    await search.fill("");
-    await expect(search).toHaveValue("");
+    expect(await searchText(search)).toBe("あ");
+    await replaceSearchText(page, search, "");
+    expect(await searchText(search)).toBe("");
     await expect(search).toBeFocused();
     await page.keyboard.press("Control+j");
     await expect(page.getByRole("status", { name: "入力モード" })).toHaveText("あ");
+    await page.keyboard.press(";");
+    await page.keyboard.type("a".repeat(80));
+    await expect(finder.locator(".cm-ime-preedit")).toHaveText("a".repeat(80));
+    await expect.poll(() => cursorInField(search)).toEqual({ inside: true, scrolled: true });
+    await page.keyboard.press("Control+j");
+    await expect(page.getByRole("status", { name: "入力モード" })).toHaveText("直");
+    expect(await searchText(search)).toBe("a".repeat(80));
+    await expect.poll(() => cursorInField(search)).toEqual({ inside: true, scrolled: true });
+    await replaceSearchText(page, search, "");
+    await page.keyboard.press("Control+j");
+    await expect(page.getByRole("status", { name: "入力モード" })).toHaveText("あ");
     await page.keyboard.type("nihongo");
-    await expect(finder.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    await expect(finder.locator(".cm-ime-preedit")).toHaveText("にほんご");
     await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await expect.poll(() => cursorAfterPreedit(search)).toEqual({ after: true, gap: true });
     await capture(
       page,
       ":find の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
     );
     await page.keyboard.press("Space");
-    await expect(finder.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await expect(finder.locator(".cm-ime-preedit")).toHaveText("日本語");
     await page.keyboard.press("Enter");
-    await expect(search).toHaveValue("日本語");
+    expect(await searchText(search)).toBe("日本語");
     const finderOption = finder.getByRole("option", { name: new RegExp(imeConversationTitle) });
     await expect(finderOption).toBeVisible();
     await expect(finderOption).toHaveAttribute("aria-selected", "true");
@@ -600,9 +607,10 @@ test.describe("検索欄の日本語入力", () => {
     expect(await labelMetrics(label)).toEqual({ rightGap: true, topGap: true, inside: true });
     await capture(page, "切り替えの窓の検索欄で Ctrl+j を押し、入力モードの「あ」の札が出た状態");
     await page.keyboard.type("nihongo");
-    await expect(search).toHaveValue("");
-    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("にほんご");
+    expect(await searchText(search)).toBe("");
+    await expect(dialog.locator(".cm-ime-preedit")).toHaveText("にほんご");
     await expect(page.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await expect.poll(() => cursorAfterPreedit(search)).toEqual({ after: true, gap: true });
     const windowLabel = page.getByLabel("日本語入力の候補のウィンドウ", { exact: true });
     await expect
       .poll(() => candidateWindowMetrics(windowLabel))
@@ -612,9 +620,9 @@ test.describe("検索欄の日本語入力", () => {
       "切り替えの窓の検索欄で nihongo と打ち、未確定の文字と候補のウィンドウが出た状態",
     );
     await page.keyboard.press("Space");
-    await expect(dialog.locator("[data-ime-preedit]")).toHaveText("日本語");
+    await expect(dialog.locator(".cm-ime-preedit")).toHaveText("日本語");
     await page.keyboard.press("Enter");
-    await expect(search).toHaveValue("日本語");
+    expect(await searchText(search)).toBe("日本語");
     const target = dialog.getByRole("option", { name: new RegExp(imeConversationTitle) });
     await expect(target).toBeVisible();
     await expect(

@@ -34,9 +34,10 @@ export type ImeBinding = {
   notify: (message: string, kind: "error" | "info") => void;
 };
 
-export type ImeInputHandle = {
+export type ImeEditorHandle = {
   focus: () => void;
   receiveKey: (event: KeyboardEvent) => boolean;
+  editKey: (event: KeyboardEvent) => boolean;
   flush: () => void;
   cancel: () => void;
   empty: () => boolean;

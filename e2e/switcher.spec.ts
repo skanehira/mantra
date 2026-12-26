@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import { join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
+import { searchText } from "./ime";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
@@ -47,7 +48,18 @@ test("（US-090）`Space p` で切り替えの窓を開き、表示中でない�
       page,
       "切り替えの窓を開いた状態 (マージ承認待ちの会話が PR のアイコンとマージ承認待ちで並ぶ)",
     );
+    const search = dialog.getByRole("combobox");
+    await page.keyboard.type("目");
+    await expect.poll(() => searchText(search)).toBe("目");
+    await page.keyboard.press("Backspace");
+    await expect.poll(() => searchText(search)).toBe("");
+    await page.keyboard.type("並目");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("目");
+    await expect.poll(() => searchText(search)).toBe("並目目");
+    await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("目並");
+    await expect.poll(() => searchText(search)).toBe("目並");
     await expect(dialog.getByRole("option", { selected: true })).toContainText("目次の並べ替え");
     await capture(page, "切り替えの窓で題名の離れた文字を打った状態");
 

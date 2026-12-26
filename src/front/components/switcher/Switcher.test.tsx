@@ -5,6 +5,7 @@ import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { createTestIme } from "../../ime/anthy.test-support";
+import { editorValue, setEditorValue } from "../../ime/ImeEditor.test-support";
 import type { ImeEngine } from "../../ime/engine";
 import { createRecentLog } from "../../lib/switcher/recent";
 import { fullMotion, type MotionPreference, type Schedule } from "../working-line";
@@ -666,7 +667,7 @@ it("（US-090）切り替えの窓を開くと「会話」が選ばれており�
     .getAllByRole("tab")
     .map((tab) => tab.textContent);
   const initial = within(dialog).getByRole("tab", { selected: true }).textContent;
-  fireEvent.change(search, { target: { value: "a" } });
+  act(() => setEditorValue(search, "a"));
   const seen: [string | null, string][] = [];
   for (const key of [
     { key: "Tab" },
@@ -680,7 +681,7 @@ it("（US-090）切り替えの窓を開くと「会話」が選ばれており�
     await act(async () => fireEvent.keyDown(search, key));
     seen.push([
       within(dialog).getByRole("tab", { selected: true }).textContent,
-      (search as HTMLInputElement).value,
+      editorValue(search),
     ]);
   }
   expect({ tabs, initial, seen }).toEqual({
@@ -701,7 +702,7 @@ it("（US-090）切り替えの窓を開くと「会話」が選ばれており�
 it("かな漢字の変換中に押した Enter と Esc は変換に渡し、窓を閉じず候補も開かない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
-  fireEvent.change(search, { target: { value: "予約" } });
+  act(() => setEditorValue(search, "予約"));
   await act(async () => fireEvent.keyDown(search, { key: "Enter", isComposing: true }));
   await act(async () => fireEvent.keyDown(search, { key: "Escape", isComposing: true }));
   expect([screen.getByRole("dialog", { name: "切り替える" }), open.mock.calls]).toEqual([
@@ -754,7 +755,7 @@ it("会話の候補を Ctrl+v / Ctrl+x で開くと、表示先と同じワー�
   ] as const) {
     const { dialog, search, open } = await openSwitcher(async () => response, shown);
     await within(dialog).findAllByRole("option");
-    fireEvent.change(search, { target: { value: query } });
+    act(() => setEditorValue(search, query));
     await act(async () => fireEvent.keyDown(search, key));
     expect({
       dialog: screen.queryByRole("dialog", { name: "切り替える" }),
@@ -767,7 +768,7 @@ it("会話の候補を Ctrl+v / Ctrl+x で開くと、表示先と同じワー�
 it("会話の候補を選んで Ctrl+s を押しても分割の計画を返さず、窓を閉じない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
-  fireEvent.change(search, { target: { value: "予約 API" } });
+  act(() => setEditorValue(search, "予約 API"));
   await act(async () => fireEvent.keyDown(search, { key: "s", ctrlKey: true }));
   expect({
     dialog: screen.getByRole("dialog", { name: "切り替える" }),
@@ -780,7 +781,7 @@ it("会話以外の候補で Ctrl+v / Ctrl+x を押しても窓を閉じず、�
   await within(dialog).findAllByRole("option");
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: "shop-api" } });
+  act(() => setEditorValue(search, "shop-api"));
   for (const key of [
     { key: "v", ctrlKey: true },
     { key: "x", ctrlKey: true },
@@ -788,7 +789,7 @@ it("会話以外の候補で Ctrl+v / Ctrl+x を押しても窓を閉じず、�
     await act(async () => fireEvent.keyDown(search, key));
   expect({
     dialog: screen.getByRole("dialog", { name: "切り替える" }),
-    query: (search as HTMLInputElement).value,
+    query: editorValue(search),
     open: open.mock.calls,
   }).toEqual({ dialog, query: "shop-api", open: [] });
 });
@@ -815,7 +816,7 @@ it("会話の候補を Ctrl+v で押し続けたときは最初の 1 回だけ�
   });
   const { dialog, search, open } = await openSwitcher(async () => response, shown);
   await within(dialog).findAllByRole("option");
-  fireEvent.change(search, { target: { value: "予約 API" } });
+  act(() => setEditorValue(search, "予約 API"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true, repeat: true }));
   expect([screen.getByRole("dialog", { name: "切り替える" }), open.mock.calls]).toEqual([
     dialog,
@@ -831,7 +832,7 @@ it("会話の候補を Ctrl+v で押し続けたときは最初の 1 回だけ�
 it("操作中の分割ウィンドウにある会話を Ctrl+v で選ぶと、窓を閉じるだけで開く操作はしない", async () => {
   const { dialog, search, open } = await openSwitcher(async () => response);
   await within(dialog).findAllByRole("option");
-  fireEvent.change(search, { target: { value: "予約 API" } });
+  act(() => setEditorValue(search, "予約 API"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   expect({
     dialog: screen.queryByRole("dialog", { name: "切り替える" }),
@@ -866,7 +867,7 @@ it("（US-090）分割ウィンドウが 2 つあるとき、いずれかの分�
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   const project = shownRows();
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: "予約 API" } });
+  act(() => setEditorValue(search, "予約 API"));
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
   expect({
     conversation,
@@ -929,18 +930,26 @@ it("（US-085）切り替えの窓の検索欄で Ctrl+j を押し、ローマ�
   expect(switcherBadge()).toBe(badge);
   expect(screen.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
   await app.typeKeys("nihongo");
-  expect(app.search).toHaveValue("");
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("にほんご");
+  expect(editorValue(app.search)).toBe("");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("にほんご");
   expect(within(app.dialog).getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
   expect(
     within(within(app.dialog).getByRole("listbox", { name: "候補" })).getAllByRole("option"),
   ).toHaveLength(2);
+  await app.press("ArrowDown");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("日本語");
+  expect(within(app.dialog).getByRole("option", { name: /日本語の会話/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await app.press("ArrowUp");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("にほんご");
   await app.press(" ");
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("日本語");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("日本語");
   expect(within(app.dialog).queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
   await app.press("Enter");
-  expect(app.search).toHaveValue("日本語");
-  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
+  expect(editorValue(app.search)).toBe("日本語");
+  expect(app.dialog.querySelector(".cm-ime-preedit")).toBeNull();
   expect(within(app.dialog).getByRole("option", { name: /日本語の会話/ })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -970,7 +979,7 @@ it("（US-085）切り替えの窓の検索欄で変換中に Ctrl+i を押す�
   await app.press("j", { ctrlKey: true });
   await app.typeKeys("kyouha");
   await app.press(" ");
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("今日は");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("今日は");
   expect(within(app.dialog).getByRole("tab", { name: "会話" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -981,15 +990,15 @@ it("（US-085）切り替えの窓の検索欄で変換中に Ctrl+i を押す�
     "aria-selected",
     "true",
   );
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("きょうは");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("きょうは");
   await app.press("Escape");
   expect(screen.getByRole("dialog", { name: "切り替える" })).toBeVisible();
-  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
+  expect(app.dialog.querySelector(".cm-ime-preedit")).toBeNull();
   await app.typeKeys("ka");
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("か");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("か");
   await app.press("i", { ctrlKey: true });
-  expect(app.dialog.querySelector("[data-ime-preedit]")).toBeNull();
-  expect(app.search).toHaveValue("か");
+  expect(app.dialog.querySelector(".cm-ime-preedit")).toBeNull();
+  expect(editorValue(app.search)).toBe("か");
   expect(within(app.dialog).getByRole("tab", { name: "ワークスペース" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -1001,13 +1010,14 @@ it("（US-085）切り替えの窓の検索欄で変換中に Ctrl+i を押す�
     "true",
   );
   act(() => {
-    fireEvent.change(app.search, { target: { value: "" } });
+    setEditorValue(app.search, "");
   });
   await app.press(";");
+  expect(screen.getByRole("status", { name: "入力モード" })).toHaveTextContent("A");
   await app.typeKeys("README");
-  expect(app.dialog.querySelector("[data-ime-preedit]")?.textContent).toBe("README");
+  expect(app.dialog.querySelector(".cm-ime-preedit")?.textContent).toBe("README");
   await app.press("v", { ctrlKey: true });
-  expect(app.search).toHaveValue("README");
+  expect(editorValue(app.search)).toBe("README");
   expect(app.open).toHaveBeenCalledTimes(1);
   const [plan, candidate] = app.open.mock.calls[0]!;
   expect(candidate.key).toBe("conversation:readme");

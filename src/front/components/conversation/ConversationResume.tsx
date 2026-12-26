@@ -1,7 +1,7 @@
 import { useId, useSyncExternalStore } from "react";
 import { cliWorkspaceRequiredMessage } from "../../../shared/conversation/cli-session";
 import type { BufferController } from "../../buffer/controller";
-import { ImeInput } from "../../ime/ImeInput";
+import { ImeEditor } from "../../ime/ImeEditor";
 import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ResumeApi } from "../../lib/conversation/resume-api";
 import {
@@ -325,7 +325,8 @@ function ConversationResume({ picker }: { picker: ResumePicker }) {
       }
     >
       <div className={`flex min-h-0 min-w-0 flex-col ${project ? "border-r border-line" : ""}`}>
-        <ImeInput
+        <ImeEditor
+          variant="search"
           key={project?.id ?? "projects"}
           ime={picker.ime}
           field={field}

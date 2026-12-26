@@ -13,18 +13,18 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 
 1. :resume、:find、Space f、Space p のどれかで検索の窓を開く
 2. 検索欄で Ctrl+j を押すと日本語入力がオンになり、カーソルの右上に「あ」の札が出て、1 秒たつと消える
-3. ローマ字を打つと、確定する前の文字が検索欄のカーソルの位置に下線つきで出て、読みに合う語が候補のウィンドウに並ぶ。↓ / ↑ や番号の 1〜9、Ctrl+n で選び、Enter で確定できる
+3. ローマ字を打つと、確定する前の文字が検索欄のカーソルの位置に下線つきで出て、カーソルはその末尾に付いていく。読みに合う語が候補のウィンドウに並ぶ。↓ / ↑ や番号の 1〜9、Ctrl+n で選び、Enter で確定できる
 4. Space を押すと文節に区切って変換され、もう一度押すと候補のウィンドウが出て次の語に替わる。Enter で確定すると、確定した語が検索欄に入り、その語で検索の候補が絞り込まれる (会話の検索は確定した語で探す)
 5. 検索の候補を選んで Enter で開く。会話を開いたあと、会話の入力欄で Ctrl+j を押すと日本語入力はオフに戻り、カーソルの右上に「直」の札が出て 1 秒たつと消える
 
 **主な決まり**:
 
 - 日本語入力が働くのは、fuzzy finder の検索欄 (プロジェクト名・会話の題名・会話の検索) と切り替えの窓の検索欄だけである。ほかの検索欄や値の欄、コマンド行、ターミナルでは働かない
-- オンとオフ、変換、候補、学習、私的辞書は会話の入力欄と同じものを使い、オンとオフはタブごとに共有する
+- 検索欄は会話の入力欄と同じ入力部品を使い、オンとオフ、変換、候補、学習、私的辞書も会話の入力欄と同じものを使う。オンとオフはタブごとに共有する
 - 未確定の文字は確定するまで検索欄の値に入れない。検索の語と候補は、確定した語に変わったときだけ変わる
-- 日本語入力のキーは窓のキーより先に受ける。未確定の文字があるときは Enter を確定に使い、候補のウィンドウが出ているときは ↓ / ↑、Ctrl+n / Ctrl+p、Enter を候補の操作に使う。未確定の文字が無く、候補のウィンドウも出ていないときは、窓のふだんのキー (候補を移る、開くなど) を使う
+- 日本語入力のキーは窓のキーより先に受ける。未確定の文字があるときは Enter を確定に使い、変換中や自動の候補が出ているときは ↓ / ↑、Ctrl+n / Ctrl+p を候補の操作に使い、それ以外のキーは未確定の文字があれば確定してから窓のふだんのキーとして使う
 - 未確定の文字があるときに Esc か Ctrl+[ を押すと、未確定の文字を捨てて窓に残る。未確定の文字が無いときは窓を閉じる
-- 未確定の文字は検索欄のカーソルの位置に重ねて出し、確定すると検索欄の文字になる。候補のウィンドウと入力モードの札は、会話の入力欄と同じ部品と決まりで出す
+- 未確定の文字は検索欄のカーソルの位置に出て、カーソルは未確定の文字の末尾に付いていく。確定すると検索欄の文字になる
 - 検索欄が読み取り専用のあいだ (:resume の引き継ぎ中) は、日本語入力は働かない
 
 ## 部品と設計手法
@@ -33,14 +33,14 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 | --- | --- | --- |
 | 検索欄のキーの振り分け | デシジョンテーブル | 状態機械: 押した時点の検索欄の状態・日本語入力の状態・未確定の文字・押したキーだけで結果が決まり、移り変わる状態を持たない |
 | 検索欄の日本語入力の状態 | なし | 状態機械: `features/prompt-ime.md` の状態をそのまま使い、検索欄で新たな状態を持たない |
-| 未確定の文字の重ね表示の位置 | なし | デシジョンテーブル: 検索欄の文字の書式とカーソルの位置から計算するだけで、条件の組み合わせを表にするほど分かれない |
+| 検索欄の入力部品 (会話の入力欄と共通) | なし | 状態機械: 編集部品の組み立てと日本語入力の表示・キーの受け渡しだけで、移り変わる状態を持たない |
 | 入力モードの札の置き場所 | なし | デシジョンテーブル: `features/prompt-ime.md`「入力モードの札」の表をそのまま使い、枠だけを窓の枠に替える |
 
 ## 特性と検証
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 読み上げを使う開発者も、検索欄の名前と役割、入力モード、変換の候補を頼りに日本語で探せる | 検索欄の combobox の属性を保つ, 未確定の文字の重ね表示を読み上げから隠す, 入力モードの札と候補のウィンドウは会話の入力欄と同じ役割と名前を使う | 未確定の文字は検索欄の値に入らないので、読み上げの値は確定した語だけになる。日本語入力の候補の一覧は検索欄の候補の一覧と別の要素にし、名前で区別する。検索欄の `aria-activedescendant` は検索欄の候補の一覧を指したままなので、日本語入力の候補の選択は読み上げに通知されない | 条件: fuzzy finder と切り替えの窓で日本語入力をオンにし、`nihongo` と打って候補のウィンドウを出した状態。手順: `CI=1 vp test --run src/front/ime/ImeInput.test.tsx src/front/components/conversation/ConversationSearch.test.tsx src/front/components/conversation/ConversationResume.test.tsx src/front/components/switcher/Switcher.test.tsx`。合格の基準: 検索欄が `role="combobox"` と `aria-label` を保ち、未確定の文字の重ね表示が `aria-hidden="true"` で、入力モードの札が `role="status"` と `aria-label="入力モード"` を持ち、候補のウィンドウが `role="listbox"` と `aria-label="日本語入力の候補"` を持つ |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 読み上げを使う開発者も、検索欄の名前と役割、入力モード、変換の候補を頼りに日本語で探せる | 検索欄の編集部品に combobox の役割と属性を付ける, 未確定の文字の装飾を読み上げから隠す, 入力モードの札と候補のウィンドウは会話の入力欄と同じ役割と名前を使う | 未確定の文字は検索欄の値に入らないので、読み上げの値は確定した語だけになる。日本語入力の候補の一覧は検索欄の候補の一覧と別の要素にし、名前で区別する。検索欄の `aria-activedescendant` は検索欄の候補の一覧を指したままなので、日本語入力の候補の選択は読み上げに通知されない | 条件: fuzzy finder と切り替えの窓で日本語入力をオンにし、`nihongo` と打って候補のウィンドウを出した状態。手順: `CI=1 vp test --run src/front/ime/ImeEditor.test.tsx src/front/components/conversation/ConversationSearch.test.tsx src/front/components/conversation/ConversationResume.test.tsx src/front/components/switcher/Switcher.test.tsx`。合格の基準: 検索欄の編集部品が `role="combobox"` と `aria-label` を保ち、未確定の文字の装飾が `aria-hidden="true"` で、入力モードの札が `role="status"` と `aria-label="入力モード"` を持ち、候補のウィンドウが `role="listbox"` と `aria-label="日本語入力の候補"` を持つ |
 
 当てはまらないと確認した特性:
 - 性能: 変換は会話の入力欄と同じ部品で、1 回 2ms ほどである。検索は確定した語が検索欄に入ってから既存の 150ms 待ちで始まり、`:resume` と切り替えの窓の絞り込みは確定した語で即時に計算する。新しいデータ量や待ち時間の目標は置かない
@@ -55,12 +55,13 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 
 - 日本語入力の動作 (オンとオフ、ローマ字からかな、変換、自動の候補、未確定の文字、候補のウィンドウ、ASCII モード、私的辞書、学習、キーの割り当て) は `features/prompt-ime.md` が正本である。本書は、その日本語入力を fuzzy finder と切り替えの窓の検索欄で使うときの決まりを書く
 - fuzzy finder の検索欄の動きは `features/conversation-resume.md`「候補を絞り込む」と `features/conversation-lifecycle.md`「会話の検索」が正本である。切り替えの窓の検索欄の動きは `features/switcher.md`「キー」が正本である。本書は、そのキーより先に日本語入力のキーを受けることと、表示と検索の語の扱いを書く
-- 対象の欄は、fuzzy finder の検索欄 (`:resume` のプロジェクト名の検索と会話の題名の検索、`:find` と Space f の会話の検索) と、切り替えの窓 (Space p) の検索欄である。fuzzy finder の検索欄は `FinderSearchInput`、切り替えの窓の検索欄は `Switcher.tsx` の入力欄を使う
+- 対象の欄は、fuzzy finder の検索欄 (`:resume` のプロジェクト名の検索と会話の題名の検索、`:find` と Space f の会話の検索) と、切り替えの窓 (Space p) の検索欄である。検索欄には、会話の入力欄と同じ編集部品 (`ImeEditor`) を使う
 - ほかの入力欄 (値の欄、コマンド行、バッファの検索の欄 (`/` `?`)、会話を始めるモーダルのプロジェクト欄、左のツリーの検索欄、会話の設定の題名欄、改善案の検索欄、キーの割り当ての検索欄、ワークスペースを作成するときの名前欄、設定の欄、スマホの入力欄) では働かない
 - 検索欄は Vim のモードを持たない。日本語入力は、検索欄が編集でき、フォーカスが検索欄にあるあいだだけ働く。検索欄が読み取り専用のあいだ (`:resume` の引き継ぎ中) は働かない
 - 日本語入力の部品 (`ImeEngine`) が渡されていないとき (部品だけの画面やテスト) は、検索欄はふつうの入力欄として動き、日本語入力の案内も出さない
-- 検索欄は 1 行の `<input>` のままにする。未確定の文字は検索欄の値に入れず、検索欄の文字の上に重ねて出す
-- 日本語入力付きの入力欄の部品 (`ImeInput`) は、検索欄の `<input>` の属性 (`role`、`aria-label`、`aria-controls`、`aria-activedescendant`、`aria-expanded`、`placeholder`、`readOnly`、`autoFocus`、`autoComplete`、`spellCheck`、`data-1p-ignore`) と、値の変化 (`onChange`)、OS の IME の変換の開始と終了 (`onCompositionStart` / `onCompositionEnd`)、フォーカスのための `ref` をそのまま受け取り、ふだんの入力と同じに扱う
+- 検索欄は 1 行の編集部品 (`ImeEditor`) にし、改行は入れない。未確定の文字は検索欄の値 (編集部品の本文) に入れず、カーソルの位置に装飾として出す
+- 会話の入力欄と検索欄は、編集部品、未確定の文字の装飾、候補のウィンドウ、入力モードの札、日本語入力のキーの受け渡しを同じ部品 (`ImeEditor`) で行う。会話の入力欄だけが使う Vim・補完・画像・本文の先頭の `/` の規則は、検索欄では使わない
+- 検索欄の編集部品は、`role="combobox"`、`aria-label`、`aria-controls`、`aria-activedescendant`、`aria-expanded`、プレースホルダー、読み取り専用、自動フォーカス、スペルチェックの無効、`data-1p-ignore` を編集部品の要素に付ける。会話の入力欄の編集部品は `textbox` の役割のままにする。値の変化 (`onChange`)、OS の IME の変換の開始と終了 (`onCompositionStart` / `onCompositionEnd`)、フォーカスのための `ref` を会話の入力欄と同じに扱う
 
 ### 日本語入力の動き
 
@@ -77,12 +78,12 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 - 日本語入力のキーは `prompt-ime` の行のキーを使う (会話の入力欄と同じ)。切り替えの窓のキーは固定だが (`features/switcher.md`「キー」)、日本語入力のキーだけは `prompt-ime` の割り当てに従う
 
 決定: 検索欄の日本語入力は、会話の入力欄と同じ部品とキーの割り当てを使う
-理由: 変換、候補、学習、私的辞書、キーの割り当てが会話の入力欄と揃い、覚え直しが要らない。学習を 2 つに分ける必要も無い
-採らなかった案: 検索欄用に別の変換や候補を持つ (同じ読みでも欄によって結果と学習が変わる)
+理由: 入力部品と日本語入力の表示を 1 つの実装にすると、未確定の文字とカーソルの動き、候補のウィンドウと入力モードの札が会話の入力欄と食い違わない。変換、候補、学習、私的辞書、キーの割り当てが揃い、覚え直しが要らない。学習を 2 つに分ける必要も無い
+採らなかった案: 検索欄用に別の変換や候補を持つ (同じ読みでも欄によって結果と学習が変わる)。普通の入力欄の上に未確定の文字を重ねて出す (未確定の文字とカーソルの表示を会話の入力欄と別に作り、見た目と動きが食い違う)
 
-決定: 検索欄は 1 行の `<input>` のままにし、未確定の文字は値に入れずに重ねて出す
-理由: 検索欄の値が変わるのは確定したときだけになり、検索の語と候補に未確定の文字が混ざらない。検索欄の読み上げの名前と役割と、モーダルのキーの受け渡しを変えずに済む
-採らなかった案: 未確定の文字を検索欄の値に入れる (確定する前に検索の語と候補が変わり、下線や注目する文節の地を付けられない)。検索欄を CodeMirror の編集器に替える (モーダルのキーが編集器に届く前に止まるため、キーの受け渡しを作り直すことになり、読み上げと入力の仕組みも変わる)
+決定: 検索欄は 1 行の編集部品にし、未確定の文字は値に入れずに装飾として出す
+理由: 検索欄の値が変わるのは確定したときだけになり、検索の語と候補に未確定の文字が混ざらない。会話の入力欄と同じ部品を使うので、未確定の文字の装飾とカーソルの並びがそのまま使える
+採らなかった案: 未確定の文字を検索欄の値に入れる (確定する前に検索の語と候補が変わり、下線や注目する文節の地を付けられない)。普通の `<input>` の上に未確定の文字を重ねて出す (未確定の文字とカーソルの表示を会話の入力欄と別に作り、カーソルが未確定の文字の先頭に留まる)
 
 決定: 未確定の文字があるときの Esc と Ctrl+[ は、未確定の文字を捨てて窓に残る (開発者の選択)
 理由: 変換をやめたいだけのつもりで、検索語を書いていた窓ごと閉じてしまわない。未確定の文字が無いときは今までどおり閉じる
@@ -101,7 +102,7 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 採らなかった案: 前提に挙げたほかの入力欄にも広げる (作る量と確かめることが増え、コマンド行は Vim のコマンド名・補完・履歴のキーと重なる)
 
 決定: 検索欄の幅を超える未確定の文字は、折り返さずに右端で切れる
-理由: 検索欄は 1 行の入力欄で、欄の外にはみ出すと隣の区画に重なり、候補の一覧やプレビューを隠す。変換と確定は続けられる
+理由: 検索欄は 1 行の入力欄で、欄の外にはみ出すと隣の区画に重なり、候補の一覧やプレビューを隠す。折り返さずに横へスクロールし、カーソルが見えるようにする。変換と確定は続けられる
 採らなかった案: 欄の外にはみ出して全部を出す (隣の区画に重なる)。検索欄を複数行にする (検索欄の見た目と窓の大きさが変わる)
 
 ### キーの振り分け
@@ -123,33 +124,36 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 | はい | オフ | どれでも | 上のどれにも当たらないキー | 窓のふだんのキーとして扱う |
 | はい | オン | 空 | 上のどれにも当たらないキー | 窓のふだんのキーとして扱う |
 
+- 窓のキーの受け口は、検索欄の編集部品の日本語入力の受け口 (`receiveKey`) を先に呼ぶ。日本語入力が受け取らなかったキーは、窓のふだんのキーとして扱う
+- 窓のふだんのキーでも日本語入力のキーでもない編集のキー (印字できる文字、Backspace、← / →、Home / End、Meta キーとの組み合わせ) は、編集部品のふだんの編集の動きになる (文字の入力、削除、カーソルの移動、取り消しとやり直し、すべて選ぶ、コピーと貼り付け)
 - 表の前に、IME の変換中のキー (`isComposing`) は受けない。日本語入力にも窓にも渡さない。OS の IME の変換が始まったときは、先に未確定の文字を確定する (`features/prompt-ime.md` と同じ)
 - 窓のふだんのキーは、fuzzy finder では `features/conversation-resume.md`「候補を絞り込む」と `features/conversation-lifecycle.md`「会話の検索」、切り替えの窓では `features/switcher.md`「キー」の表に従う
 - 候補のウィンドウが出ているときの数字キーは、`features/prompt-ime.md`「候補のウィンドウ」の表に従う。候補のウィンドウが出ていないときの数字キーは、印字できる文字として未確定の文字に入る
 - 未確定の文字があるときの Esc と Ctrl+[ は、`prompt-ime` の行の割り当てより先に、未確定の文字を捨てる扱いにする (窓を閉じないため)
-- 窓のキーと重なる例を挙げる。fuzzy finder の ↓ / ↑ と Ctrl+n / Ctrl+p は、候補のウィンドウが出ているときは日本語入力の候補を選び、出ていないときは (未確定の文字があれば確定してから) 一覧の候補を移る
+- 窓のキーと重なる例を挙げる。fuzzy finder の ↓ / ↑ と Ctrl+n / Ctrl+p は、変換中か自動の候補が出ている読みの入力中は日本語入力の候補を選び (候補のウィンドウが出ていなければ開く)、そうでないときは (未確定の文字があれば確定してから) 一覧の候補を移る
 - Ctrl+u は、未確定の文字があるときは未確定の文字をすべて捨て (`prompt.ime.clear`)、無いときは履歴をスクロールする
-- 切り替えの窓の Ctrl+i は、変換中は注目する文節を縮め (`prompt.ime.shrink`)、そうでないときは (未確定の文字があれば確定してから) 種類を進める。Ctrl+n / Ctrl+p も同じである
+- 切り替えの窓の Ctrl+i は、変換中は注目する文節を縮め (`prompt.ime.shrink`)、そうでないときは (未確定の文字があれば確定してから) 種類を進める。Ctrl+n / Ctrl+p は、変換中か自動の候補が出ている読みの入力中は日本語入力の候補を移り、そうでないときは (未確定の文字があれば確定してから) 窓のふだんのキーとして候補を移る
 - 変換中の ← / → は注目する文節を移し (`prompt.ime.segment.prev` / `prompt.ime.segment.next`)、読みの入力中の ← / → は未確定の文字を確定してからカーソルを動かす (`features/prompt-ime.md`「変換と候補」)
-- Tab と Shift+Tab は、未確定の文字を捨ててから、窓のふだんのキーとして扱う (fuzzy finder ではフォーカスを移り、切り替えの窓では種類を進める)
+- Tab と Shift+Tab は、`prompt-ime` の行のキーに当たらないときは、未確定の文字を捨ててから、窓のふだんのキーとして扱う (fuzzy finder ではフォーカスを移り、切り替えの窓では種類を進める)
 - 未確定の文字があるときの Enter は確定に使うので、窓は開かない。確定した語が入ったあとの Enter は窓のふだんのキーとして扱う (選んでいる候補を開く)
 - 確定の Enter と窓を開く Enter は、押し続けても最初の 1 回だけを受け付ける
 
-### 未確定の文字の重ね表示
+### 未確定の文字の表示
 
-- 未確定の文字は、検索欄の値に入れず、検索欄の文字の上に重ねて出す。検索欄の文字と同じ書式の隠した写しで、カーソルの位置を測る
-- カーソルより前の文字と未確定の文字の部品を順に並べ、後ろにある文字は未確定の文字の分だけ右へずらして出す
-- 未確定の文字の全体に下線を引き、変換中は注目する文節の地を sel、字を accent にする (`features/prompt-ime.md`「未確定の文字の表示」と同じ)
-- 未確定の文字を出しているあいだは、検索欄の値の文字と薄い案内を透明にして隠す (カーソルは見えたままにする)。確定・取り消し・すべて消すと、隠した文字と薄い案内を戻す
-- 検索欄の幅に収まらないときは、折り返さずに検索欄の右端で切れる。検索欄が横にスクロールしているときは、見えている文字の位置に重ねる
-- 未確定の文字があるあいだ、カーソルは動かさない。カーソルを動かす操作 (検索欄の中のクリック、変換中でないときの ← / → など) は、先に確定してから行う
+- 未確定の文字は、検索欄の値に入れず、カーソルの位置に編集部品の装飾 (widget) として出す (`features/prompt-ime.md`「未確定の文字の表示」と同じ)
+- 未確定の文字の全体に下線を引き、変換中は注目する文節の地を sel、字を accent にする
+- 未確定の文字の装飾はカーソルの位置にカーソルより先に差し込み、カーソルは未確定の文字の末尾に描かれる。打つたびにカーソルは未確定の文字の末尾へ付いていく
+- カーソルより後ろの文字は、未確定の文字の分だけ右へずれる
+- 未確定の文字を出しているあいだは、薄い案内 (プレースホルダー) を隠す。確定・取り消し・すべて消すと戻す
+- 未確定の文字があるあいだ、検索欄の値 (編集部品の本文) は変わらない。カーソルを動かす操作 (検索欄の中のクリック、変換中でないときの ← / → など) は、先に確定してから行う
 - 文字を選んでいるときは、選んだ範囲の末尾に未確定の文字を出す。確定すると、選んだ文字を置き換える
-- 重ね表示は読み上げから隠す (`aria-hidden="true"`)。検索欄の値は確定した語のままなので、読み上げでは確定した語だけが読まれる
+- 検索欄の幅に収まらないときは、折り返さずに右端で切れ、カーソルが見えるように横へスクロールする
+- 未確定の文字の装飾は読み上げから隠す (`aria-hidden="true"`)。検索欄の値は確定した語のままなので、読み上げでは確定した語だけが読まれる
 
 ### 候補のウィンドウと入力モードの札
 
 - 候補のウィンドウは `features/prompt-ime.md`「候補のウィンドウ」と同じ部品を使う。見た目、番号、行のクリック、下の段の案内も同じである
-- 候補のウィンドウは、検索欄の `<input>` の幅と左端に合わせる。検索欄の枠と同じ幅で、検索欄の枠のすぐ下 (枠の下端から 1px 下) に出す。画面の下端からはみ出すときは、検索欄の枠のすぐ上に出す
+- 候補のウィンドウは、検索欄の編集部品の幅と左端に合わせる。検索欄の枠と同じ幅で、検索欄の枠のすぐ下 (枠の下端から 1px 下) に出す。画面の下端からはみ出すときは、検索欄の枠のすぐ上に出す
 - 候補のウィンドウの重ね順は検索欄の候補の一覧とプレビューより手前で、モーダルの外にはみ出さない。候補のウィンドウが出ているあいだ、入力モードの札はその下に隠れる (`features/prompt-ime.md` と同じ)
 - 入力モードの札は `features/prompt-ime.md`「入力モードの札」と同じ部品 (文字、地の色、1 秒の寿命、読み上げ) を使う
 - 札の置き場所の枠は、検索欄を含む区画 (検索欄のまわりの枠線の内側) とする。検索欄のカーソルの右上に置き、収まらないときは `features/prompt-ime.md`「入力モードの札」の表と同じに左か下へ替える
@@ -161,7 +165,7 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 - 未確定の文字があるあいだは、fuzzy finder の下の段の案内のうち「↑↓ 候補を選ぶ」「Enter 開く」「Enter 決める」「Ctrl+d / Ctrl+u 履歴をスクロール」「PgUp / PgDn 履歴をスクロール」「Esc 閉じる」を出さず、「Ctrl+j 日本語入力を止める」だけを出す (候補のウィンドウが出ているときは、ウィンドウの下の段の案内も出す)
 - 切り替えの窓には下の段の案内が無いので、日本語入力の案内は足さない
 
-決定: 候補のウィンドウの幅と左端は、検索欄の `<input>` に合わせる (開発者の選択)
+決定: 候補のウィンドウの幅と左端は、検索欄の編集部品に合わせる (開発者の選択)
 理由: 検索欄は 1 行の入力欄なので、候補のウィンドウが検索欄と同じ幅なら、候補の一覧に重なってもどの欄の候補か分かりやすい。切り替えの窓のような広い区画でも、ウィンドウが検索欄より横に広がらない
 採らなかった案: `features/prompt-ime.md`「候補のウィンドウ」と同じく区画の幅と 640px の小さい方にし、注目する文節の先頭に合わせる (区画が 640px より広いと、ウィンドウが検索欄より広がる)
 
@@ -187,15 +191,16 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 | 操作 | 画面に起きること |
 | --- | --- |
 | 検索欄で Ctrl+j を押す | カーソルの右上に「あ」の札が出て 1 秒たつと消える。fuzzy finder の下の段の案内に「Ctrl+j 日本語入力を止める」が足される |
-| 日本語入力をオンにして `nihongo` と打つ | 検索欄のカーソルの位置に下線つきで「にほんご」が出る。検索欄の値は変わらず、検索の語と候補も変わらない。検索欄のすぐ下に「日本語」などの候補のウィンドウが並ぶ。fuzzy finder の下の段の案内は「Ctrl+j 日本語入力を止める」だけになる |
+| 日本語入力をオンにして `nihongo` と打つ | 検索欄のカーソルの位置に下線つきで「にほんご」が出て、カーソルはその末尾に付く。検索欄の値は変わらず、検索の語と候補も変わらない。検索欄のすぐ下に「日本語」などの候補のウィンドウが並ぶ。fuzzy finder の下の段の案内は「Ctrl+j 日本語入力を止める」だけになる |
 | ↓ か Ctrl+n を押す | 候補のウィンドウの 1 番目が選ばれ、未確定の文字の表示がその候補に替わる。検索欄の値は変わらない |
 | 2 を押す | 候補のウィンドウの 2 番目が選ばれる。確定はしない |
 | Space を押す | 候補のウィンドウが閉じ、「日本語」が下線つきで出て、注目する文節の地が sel になる |
 | もう一度 Space を押す | 候補のウィンドウが出て 2 番目の候補が選ばれ、未確定の文字もその候補に替わる |
-| Enter を押す | 選んだ候補が検索欄の値に入り、未確定の文字と候補のウィンドウが消える。確定した語で候補が絞り込まれる (会話の検索は 150ms 待って検索する) |
+| Enter を押す | 選んだ候補が検索欄の値に入り、カーソルはその末尾に移る。未確定の文字と候補のウィンドウが消える。確定した語で候補が絞り込まれる (会話の検索は 150ms 待って検索する) |
 | 確定した語が入ったあとに Enter を押す | 窓のふだんの動きをする (選んでいる候補を開く) |
 | 未確定の文字があるときに Esc か Ctrl+[ を押す | 未確定の文字が消えて、窓に残る。検索欄の値と候補は変わらない |
 | 未確定の文字が無いときに Esc か Ctrl+[ を押す | 窓が閉じる |
+| 日本語入力がオフの検索欄で文字を打つ・Backspace で消す・← / → でカーソルを動かす | 検索欄の値とカーソルがふつうに変わる。値が変わると検索または絞り込みが始まる |
 | 検索欄で `;` を押して `README` と打つ | 「A」の札が出て、未確定の文字に `README` がそのまま入る。もう一度 `;` を押すと「あ」の札が出る |
 | もう一度 Ctrl+j を押す | 「直」の札が出て 1 秒たつと消える。fuzzy finder の下の段の案内が「Ctrl+j 日本語入力」に替わる |
 | 会話の入力欄でオンにしたまま fuzzy finder を開く | 検索欄で日本語入力がオンのままである。札は出ない。`nihongo` と打つと、すぐに「にほんご」が未確定の文字として出る |
@@ -205,42 +210,43 @@ fuzzy finder (プロジェクトや会話を探す窓) と、Space p で開く�
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 入力欄と検索欄で共有する日本語入力の操作 (キーの振り分け、確定、取り消し、候補の選択、エンジンの購読、前の確定) | UI (ドメイン) | `src/front/ime/input-ime.ts` | 作る |
-| CodeMirror の入力欄のホストと、未確定の文字の装飾。共通の操作を使う形に切り出す | UI (ドメイン) | `src/front/ime/prompt-ime.ts` | 足す |
-| 普通の `<input>` のホスト (値と選択の読み書き、確定の書き込み、前の確定のイベント) | UI (ドメイン) | `src/front/ime/field-ime.ts` | 作る |
-| 日本語入力付きの普通の入力欄の部品 (input の属性と `onChange`・composition の受け渡し、未確定の文字の重ね表示と位置の測定、候補のウィンドウ、入力モードの札、入力モードの変化の通知、フォーカスが外れたときと窓の候補の行を押したときに未確定の文字を捨てること) | UI | `src/front/ime/ImeInput.tsx` | 作る |
-| 日本語入力付きの普通の入力欄の単体テスト (キーの振り分け、未確定の文字、候補のウィンドウ、札、読み上げの属性、読み取り専用、共有の状態と学習) | テスト | `src/front/ime/ImeInput.test.tsx` | 作る |
-| 検索欄を `ImeInput` に替え、検索の picker に日本語入力の部品とキーの割り当てを渡す | UI | `src/front/components/conversation/ConversationFinder.tsx`、`src/front/components/conversation/ConversationSearch.tsx`、`src/front/components/conversation/ConversationResume.tsx`、`src/front/lib/conversation/search-picker.ts`、`src/front/lib/conversation/resume-picker.ts` | 足す |
+| 入力欄と検索欄で共有する日本語入力の操作 (キーの振り分け、確定、取り消し、候補の選択、エンジンの購読、前の確定) | UI (ドメイン) | `src/front/ime/input-ime.ts` | 足す |
+| CodeMirror の入力欄のホストと、未確定の文字の装飾。会話の入力欄と検索欄で共有する | UI (ドメイン) | `src/front/ime/prompt-ime.ts` | 足す |
+| 日本語入力付きの編集部品の検索欄の使われ方 (1 行、改行を入れない、combobox の役割と属性、プレースホルダー、読み取り専用、自動フォーカス、候補のウィンドウを検索欄の枠に合わせる置き場所、検索欄のキーの受け渡し、読み上げの属性、フォーカスが外れたときと窓の候補の行を押したときに未確定の文字を捨てること) | UI | `src/front/ime/ImeEditor.tsx` | 足す |
+| 日本語入力付きの編集部品の検索欄の単体テスト (キーの振り分け、未確定の文字とカーソル、候補のウィンドウ、札、読み上げの属性、読み取り専用、共有の状態と学習) | テスト | `src/front/ime/ImeEditor.test.tsx` | 足す |
+| 検索欄を `ImeEditor` に替え、検索の picker に日本語入力の部品とキーの割り当てを渡す | UI | `src/front/components/conversation/ConversationSearch.tsx`、`src/front/components/conversation/ConversationResume.tsx`、`src/front/lib/conversation/search-picker.ts`、`src/front/lib/conversation/resume-picker.ts` | 足す |
 | モーダルのキーの受け口で、日本語入力のキーを窓のキーより先に受ける | UI | `src/front/components/conversation/ConversationFinder.tsx`、`src/front/lib/conversation/search-picker.ts`、`src/front/lib/conversation/resume-picker.ts` | 足す |
+| Tab で巡る窓のフォーカスの対象に、検索欄の編集部品を足す | UI | `src/front/components/conversation/ConversationFinder.tsx` | 足す |
 | fuzzy finder の下の段の案内に日本語入力の案内を足し、未確定の文字があるあいだは他の案内を出さない | UI | `src/front/components/conversation/ConversationSearch.tsx`、`src/front/components/conversation/ConversationResume.tsx` | 足す |
-| 切り替えの窓の検索欄を `ImeInput` に替え、日本語入力のキーを窓のキーより先に受ける | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
-| ヘルプの使える場所に検索欄を足し、Esc の動作の説明を「未確定の文字を捨て、欄に残る」に直す | UI (土台) | `src/front/buffer/controller.ts` | 足す |
+| 切り替えの窓の検索欄を `ImeEditor` に替え、日本語入力のキーを窓のキーより先に受ける | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 検索の窓の日本語入力の単体テスト (候補のウィンドウと窓のキーの優先、Esc、確定前の検索、共有の状態、読み取り専用、案内) | テスト | `src/front/components/conversation/ConversationSearch.test.tsx`、`src/front/components/conversation/ConversationResume.test.tsx` | 足す |
 | 切り替えの窓の日本語入力の単体テスト (候補のウィンドウと種類の切り替えの優先、Esc、確定前の絞り込み) | テスト | `src/front/components/switcher/Switcher.test.tsx` | 足す |
-| ヘルプの期待値を合わせる | テスト | `src/front/buffer/keymap/keymap.test.ts` | 足す |
-| 検索欄の日本語入力の E2E (fuzzy finder と切り替えの窓で、変換して確定し、候補を絞って開く流れと、札と候補のウィンドウの位置) | テスト | `e2e/prompt-ime.spec.ts` | 足す |
+| 検索欄の日本語入力の E2E (fuzzy finder と切り替えの窓で、変換して確定し、候補を絞って開く流れと、札と候補のウィンドウの位置、未確定の文字の末尾のカーソル) | テスト | `e2e/prompt-ime.spec.ts` | 足す |
+| 検索欄を編集部品に替えた画面テストと E2E (検索欄の値とフォーカスの確かめ方) | テスト | `src/front/components/conversation/ConversationSearch.test.tsx`、`src/front/components/conversation/ConversationResume.test.tsx`、`src/front/components/switcher/Switcher.test.tsx`、`src/front/desktop.test.tsx`、`src/front/buffer/switching-keys.test.tsx`、`src/front/components/lifecycle/lifecycle.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`e2e/lifecycle-ui.spec.ts`、`e2e/conversation-resume.spec.ts`、`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts` | 足す |
 
 ## エッジケースの決定
 
 1. **空・最小データ**: 検索欄が空でも、日本語入力をオンにしてローマ字を打てる。未確定の文字があるあいだ検索欄の値は空のままなので、検索の語も空のままである (「検索する語を入れてください」など、窓の空の表示のまま)。候補が 0 件のときは候補のウィンドウを出さない (`features/prompt-ime.md` と同じ)
-2. **上限・境界値**: 未確定の文字の長さに上限は置かない。検索欄の幅を超える未確定の文字は右端で切れる。確定した語が 200 文字を超えたときは、会話の検索は既存のとおり「検索する語は 200 文字までです」を出して検索しない。`:resume` と切り替えの窓の絞り込みは長さの上限を置かない (既存のまま)
+2. **上限・境界値**: 未確定の文字の長さに上限は置かない。検索欄の幅を超える未確定の文字は、折り返さずに右端で切れ、カーソルが見えるように横へスクロールする。確定した語が 200 文字を超えたときは、会話の検索は既存のとおり「検索する語は 200 文字までです」を出して検索しない。`:resume` と切り替えの窓の絞り込みは長さの上限を置かない (既存のまま)
 3. **エラー時に利用者へ見えるもの**: 辞書が無い・読めないときは、会話の入力欄と同じエラーのメッセージを出し、日本語入力をオフに戻して「直」の札を出す。未確定の文字があれば読みのまま確定する (`features/prompt-ime.md`「変換の部品」)。学習を読めないときは学習なしで続け、保存できないときはエラーのメッセージを出す (`features/prompt-ime.md`「学習の保存」)。どれでも、確定した検索語と検索の結果は消さない
 4. **並行操作・二重実行**: Enter を押し続けたときの扱いは「キーの振り分け」に従う。検索欄の状態はサーバーへ送らない。変換の部品の読み込みは、読み込み中にオンにしても 1 度だけ行う (`features/prompt-ime.md`「読み込み」)
 5. **再表示時の整合**: 窓を開き直しても、日本語入力のオンとオフはタブのエンジンの状態のままである。変換の部品は読み込んだものをタブで使い回し、読み込み直さない (`features/prompt-ime.md`「読み込み」)。学習は部品を読み込んだときに 1 度だけ読む
-6. **表示の寿命**: 入力モードの札は 1 秒たつと消え、出ているあいだにモードが変われば新しい文字に替えて 1 秒を測り直す。窓を閉じたとき、フォーカスが検索欄の外へ移ったとき、読み取り専用になったときは消す。未確定の文字の重ね表示は、確定・未確定の文字を捨てる操作・窓を閉じると消える。候補のウィンドウは、確定・未確定の文字を捨てる操作・窓を閉じると閉じる。変換中の取り消し (Ctrl+g) では読みの入力中に戻り、自動の候補を出し直す。自動の候補のウィンドウは、読みが空になるか候補が 0 件になるか Space で変換を始めると閉じる (`features/prompt-ime.md` と同じ)
+6. **表示の寿命**: 入力モードの札は 1 秒たつと消え、出ているあいだにモードが変われば新しい文字に替えて 1 秒を測り直す。窓を閉じたとき、フォーカスが検索欄の外へ移ったとき、読み取り専用になったときは消す。未確定の文字の装飾は、確定・未確定の文字を捨てる操作・窓を閉じると消える。候補のウィンドウは、確定・未確定の文字を捨てる操作・窓を閉じると閉じる。変換中の取り消し (Ctrl+g) では読みの入力中に戻り、自動の候補を出し直す。自動の候補のウィンドウは、読みが空になるか候補が 0 件になるか Space で変換を始めると閉じる (`features/prompt-ime.md` と同じ)
 7. **送る前のデータ**: 未確定の文字は検索欄の値にも検索の語にも入れない。窓を閉じると、検索語・未確定の文字・変換中の候補は捨てる (窓の既存の決まりと同じ)。検索欄の値が変わるときは、確定した語を 1 回の書き込みとして入れる
 8. **状態の移り変わり**: 日本語入力の状態は `features/prompt-ime.md` の状態 (オフ、読みの入力中、変換中、ASCII モード) をそのまま使い、検索欄で新たな状態を持たない。窓の状態 (会話を探すモーダル、会話の検索、切り替えの窓) も変えない
 9. **自動で進むこと**: 学習の保存だけを自動で行う (変換・確定・登録の 2 秒後と、タブを閉じるとき。`features/prompt-ime.md`「学習の保存」)。検索は、確定した語が検索欄の値に入ったときに窓の決まりどおりに始まる (会話の検索は 150ms 待つ)
 10. **端末と画面をまたぐこと**: オンとオフ、変換の部品、学習と私的辞書はタブで共有し、学習はサーバーのデータベースに保存する (どの端末でも同じに効く。`features/prompt-ime.md`「学習の保存」)。ASCII モード、未確定の文字、変換中の候補は検索欄ごとに持ち、窓を閉じると捨てる。スマホにはこの日本語入力を使わない (OS の IME で書く)
 11. **並びと数え方**: 候補のウィンドウの並び、番号、件数は `features/prompt-ime.md`「候補のウィンドウ」のままである。検索欄の候補の並び (会話の候補、切り替えの窓の候補) は変えない
-12. **既存への波及**: `features/prompt-ime.md` の「日本語入力が働くのは入力欄の Insert モードだけ」と「検索の欄では働かない」の記述を、検索欄でも働くように直す。自動の候補の Esc の説明も「欄に残る」に揃える。`src/front/ime/prompt-ime.ts` の共通部分を `src/front/ime/input-ime.ts` に切り出し、`src/front/components/PromptEditor.tsx` の動きと `src/front/ime/prompt-ime.test.tsx` の期待値は変えない。`features/buffer-ui.md`「キーの割り当て」の `prompt-ime` の行の「使える場所」と、`src/front/buffer/controller.ts` の `imeActions` の `where`、`src/front/buffer/keymap/keymap.test.ts` の期待値を合わせる。`src/front/components/settings/keymap-fields.ts` の `contextNames` の「日本語入力」は変えない。検索欄を含む区画の上側の余白を 24px にする (日本語入力がオフでも同じ)。既存の画面では検索欄が 12px 下がるが、画面テストと E2E は検索欄の位置に頼っていないので変わらない。`src/front/components/conversation/ConversationFinder.tsx` の `FinderSearchInput` を `ImeInput` に替え、`picker.search` を `HTMLInputElement` から `ImeInput` のハンドル (`focus`、`receiveKey`、`flush`、`cancel`、`empty`) に替える。`ConversationSearch.tsx`、`ConversationResume.tsx`、`search-picker.ts`、`resume-picker.ts` を合わせる。既存の画面テスト (`ConversationSearch.test.tsx`、`ConversationResume.test.tsx`) は、検索欄を `role="combobox"` で探し、`fireEvent.change` と `toHaveValue` で値を変える形をそのまま使える (検索欄は `<input>` のままで、日本語入力がオフなら今までどおり)。テストのコントローラに日本語入力の部品を渡さないときは、日本語入力のキーと案内が出ないので、既存の期待値は変わらない。日本語入力の部品を渡すテストを足す。`src/front/components/switcher/Switcher.tsx` の `search` を `HTMLInputElement` から `ImeInput` のハンドルに替え、`receiveKey` で日本語入力のキーを先に受ける。`Switcher.test.tsx` の `openSwitcher` は日本語入力の部品を渡さないと今までどおり動く。日本語入力の部品を渡すテストを足す。`features/switcher.md`「キー」の「かな漢字変換中の Enter・上下キー・Esc・Ctrl+[ は変換の操作に使う」と「窓の中のキーは固定」を、`search-ime.md` を参照する形に直す。`features/conversation-resume.md` と `features/conversation-lifecycle.md` の検索欄のキーの記述に、`search-ime.md` を参照する 1 文を足す。`docs/design/UI_SKETCH.html` の `pc-search`、`pc-conv--resume`、`pc-conv--switch` 系の検索欄に日本語入力の状態 (未確定の文字、候補のウィンドウ、入力モードの札、フッターの案内) を足し、新しい画面 ID を足す。E2E (`e2e/lifecycle-ui.spec.ts`、`e2e/conversation-resume.spec.ts`、`e2e/switcher.spec.ts`) は検索欄を `role="combobox"` で探し、`fill` かキー入力で語を入れている。日本語入力がオフのあいだはそのまま通る。日本語入力を使う E2E を `e2e/prompt-ime.spec.ts` に足す (本物の anthy-unicode の辞書とビルドした WASM を使う)。`features/conversation-lifecycle.md` の「会話の検索」の「かな漢字変換の確定までは検索しない」は、アプリの日本語入力でも同じに成り立つ (確定するまで検索欄の値が変わらないため)。検索欄の値の読み上げと `aria-activedescendant` は今までどおり検索欄が持つ。日本語入力の候補の一覧の `role="listbox"` と、検索欄の候補の一覧の `role="listbox"` は別の要素で、名前 (「日本語入力の候補」と「会話の候補」など) で区別する。既存のテストで `role="listbox"` を 1 つだけと仮定しているものがあれば、日本語入力の部品を渡すテストでは名前で探す。既存のテストは日本語入力の部品を渡さないので変わらない。検索欄の外を押したときとフォーカスが外れたときの未確定の文字の捨て方は、既存のクリックの動き (候補の行を押して選ぶ、ボタンを押す) を変えない (未確定の文字が無ければ何もしない)。日本語入力の候補の行のクリックは今までどおり候補を選ぶだけで確定しない
+12. **既存への波及**: 検索欄の入力部品を普通の 1 行入力欄 (`ImeInput`) から会話の入力欄と同じ編集部品 (`ImeEditor`) に替える。`src/front/ime/ImeInput.tsx`、`src/front/ime/field-ime.ts`、`src/front/ime/ImeInput.test.tsx` は使わなくなるので消す。`src/front/ime/input-ime.ts` の `ImeInputHandle` を `ImeEditorHandle` に替え、`src/front/lib/conversation/search-picker.ts`、`src/front/lib/conversation/resume-picker.ts`、`src/front/components/switcher/Switcher.tsx` を合わせる。`features/prompt-ime.md`「この機能の前提」の検索欄の行に、入力部品も同じものを使うことを足す。`features/prompt-ime.md`「未確定の文字の表示」に、装飾がカーソルより先に差し込まれてカーソルが未確定の文字の末尾に描かれることと、装飾を読み上げから隠す (`aria-hidden="true"`) ことを足す。`features/prompt-ime.md` の「実装の配置」に、共有する編集部品 (`src/front/ime/ImeEditor.tsx`) とその単体テストと `src/front/ime/input-ime.ts` の行を足し、`src/front/buffer/PromptEditor.tsx` の行を編集部品を使う形に直す。`src/front/buffer/PromptEditor.tsx` の編集部品と日本語入力の部分を `ImeEditor` に移し、プロンプト固有の部分 (Vim、補完、画像、プロンプトのキー、本文の先頭の `/`) だけを持つ。`src/front/ime/prompt-ime.test.tsx` の期待値は変えない (未確定の文字の装飾が `aria-hidden="true"` になることを除く)。検索欄の画面テストと E2E は、検索欄を `role="combobox"` で探し、`fireEvent.change`、`toHaveValue`、`fill` で値を読んだり変えたりしている。編集部品 (contenteditable) は `value` を持たないので、検索欄の値を読む・変えるところを編集部品に合わせる。対象は `src/front/components/conversation/ConversationSearch.test.tsx`、`src/front/components/conversation/ConversationResume.test.tsx`、`src/front/components/switcher/Switcher.test.tsx`、`src/front/desktop.test.tsx`、`src/front/buffer/switching-keys.test.tsx`、`src/front/components/lifecycle/lifecycle.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`e2e/lifecycle-ui.spec.ts`、`e2e/conversation-resume.spec.ts`、`e2e/switcher.spec.ts`、`e2e/window-split.spec.ts`、`e2e/prompt-ime.spec.ts`。未確定の文字を `[data-ime-preedit]` で探しているテストがある (`src/front/components/conversation/ConversationSearch.test.tsx`、`src/front/components/switcher/Switcher.test.tsx`、`e2e/prompt-ime.spec.ts`)。編集部品の装飾は `.cm-ime-preedit` で `data-ime-preedit` を持たないので、`.cm-ime-preedit` に替える (または装飾に `data-ime-preedit` を付ける)。`src/front/ime/prompt-ime.test.tsx` の書き方 (画面を描いて `.cm-editor` から `EditorView` を取り、文書と選択を見る) に倣う。日本語入力の部品を渡さないテストでも、検索欄の編集部品はふつうの入力欄として動くので、キー入力・フォーカス・窓のキーの期待値はそのまま使える。`src/front/components/conversation/ConversationSearch.tsx`、`ConversationResume.tsx`、`src/front/components/switcher/Switcher.tsx` の `ImeInput` を `ImeEditor` に替える。`ConversationSearch.tsx` の `onCompositionStart` / `onCompositionEnd`、`ConversationSearch.tsx` と `ConversationResume.tsx` の `onImeChange`、`ConversationResume.tsx` の `readOnly`、`Switcher.tsx` の `onChange` は、`ImeEditor` の同じ名前の受け口に渡す。検索欄の `<input>` を探すテスト (`role="combobox"` の要素の `tagName` や `value` を見るもの) がほかにあるか `rg` で確かめ、あれば合わせる。モーダルのキーの受け口 (`src/front/buffer/Layout.tsx` の `onKeyDownCapture`) は、窓が開いているあいだキーの伝わりを止める。編集部品は、日本語入力のキーと窓のキー以外の編集のキーを、ブラウザの編集の既定の動きと編集部品の変更の監視で受ける。実装で `e2e/switcher.spec.ts` と `e2e/conversation-resume.spec.ts` の入力と編集 (文字の入力、Backspace、← / →、取り消し) が今までどおり動くことを確かめる。動かないキーがあれば、窓のキーの受け口から編集部品へ渡す。`src/front/components/conversation/ConversationFinder.tsx` の `moveFinderFocus` は、Tab で移る対象を `input,button:not(:disabled),[data-buffer-disclosure]` で集めている。検索欄が編集部品になると対象から外れるので、編集部品 (`[role="combobox"]` など) を足す。`src/front/buffer/Layout.tsx` の `focusInField` と `changeKeymapInput` の判定は `HTMLInputElement` と `input, textarea, select, button` を見ている。窓が開いているあいだは `modal !== null` でキーが窓に届く。キーの割り当ての画面の検索欄は編集部品ではないので、`focusInField` と `changeKeymapInput` の判定は変えない (実装で、窓の外の入力欄の動きが変わらないことを確かめる)。`docs/design/UI_SKETCH.html` の検索欄は見た目が変わらないので変えない。`features/switcher.md`、`features/conversation-resume.md`、`features/conversation-lifecycle.md`、`features/buffer-ui.md` は、検索欄の日本語入力の記述が `features/search-ime.md` を参照しているので変えない。検索欄の値の読み上げと `aria-activedescendant` は、編集部品の要素が持つ。日本語入力の候補の一覧の `role="listbox"` と、検索欄の候補の一覧の `role="listbox"` は別の要素で、名前 (「日本語入力の候補」と「会話の候補」など) で区別する。検索欄の外を押したときとフォーカスが外れたときの未確定の文字の捨て方は、既存のクリックの動き (候補の行を押して選ぶ、ボタンを押す) を変えない (未確定の文字が無ければ何もしない)。日本語入力の候補の行のクリックは今までどおり候補を選ぶだけで確定しない
 
 ## テスト方針
 
 | 受け入れ基準 (docs/design/USECASES.md) | レベル |
 | --- | --- |
 | （US-085）fuzzy finder と切り替えの窓の検索欄で Ctrl+j を押すと、検索欄のカーソルの右上に「あ」の札が出て 1 秒たつと消え、ステータス行のモードの札は変わらない。もう一度押すと「直」の札が出る | 単体 |
-| （US-085）日本語入力がオンの検索欄で `nihongo` と打つと、確定するまで検索欄の値と検索の語は変わらず、未確定の文字「にほんご」と読みに合う候補のウィンドウが出る。Enter で確定すると検索欄の値が「日本語」になり、確定した語で検索または絞り込みが始まる | 単体 |
+| （US-085）日本語入力がオンの検索欄で `nihongo` と打つと、確定するまで検索欄の値と検索の語は変わらず、未確定の文字「にほんご」と読みに合う候補のウィンドウが出る。Space で変換して Enter で確定すると検索欄の値が「日本語」になり、確定した語で検索または絞り込みが始まる | 単体 |
+| （US-085）日本語入力がオンの検索欄でローマ字を打つと、未確定の文字が検索欄のカーソルの位置に出て、カーソルは未確定の文字の末尾に付いていく。確定すると確定した語が検索欄に入り、カーソルはその末尾に移る | 単体 |
+| （US-085）検索欄で `nihongo` と打って Space で変換した直後 (候補のウィンドウが閉じている) に ↓ を押すと、候補のウィンドウが出て 2 番目の候補が選ばれ、窓の候補は移らない | 単体 |
 | （US-085）検索欄の候補のウィンドウが出ているときに ↓ / ↑ と Ctrl+n / Ctrl+p を押すと日本語入力の候補が移り、Enter で確定する。未確定の文字が無く候補のウィンドウも出ていないときは、↓ / ↑ と Ctrl+n / Ctrl+p は窓の候補を移り、Enter はその候補を開く | 単体 |
 | （US-085）検索欄で未確定の文字があるときに Esc か Ctrl+[ を押すと、未確定の文字が消えて窓に残る。未確定の文字が無いときに押すと窓が閉じる | 単体 |
 | （US-085）検索欄の日本語入力は会話の入力欄とオン・オフを共有し、会話の入力欄でオンにしたまま fuzzy finder か切り替えの窓を開くと検索欄でもオンのままである。検索欄で確定した語は会話の入力欄と同じ学習に保存される | 単体 |
@@ -257,5 +263,6 @@ E2E 対象動線: （US-085）`:resume` と `:find` の検索欄で、Ctrl+j を
 E2E 対象動線: （US-085）`Space p` の切り替えの窓の検索欄で Ctrl+j を押し、ローマ字を打って変換し Enter で確定すると、候補が確定した語で絞られる。選んで Enter を押すとその会話が開く
 
 - 単体テストの日本語入力は、偽の Anthy (`fakeAnthy`) と偽の `fetch` を使い、エンジンと時計を偽物に差し替える。検索の窓の単体テストは、`BufferController` に偽の `ImeEngine` を渡す
+- 検索欄の編集部品の単体テストは、`src/front/ime/prompt-ime.test.tsx` と同じく画面を描いて `.cm-editor` から `EditorView` を取り、文書と選択と未確定の文字の装飾を見る
 - 札の位置と候補のウィンドウの位置は、本物の anthy-unicode の辞書とビルドした WASM を使う E2E で、検索欄の文字の行と候補のウィンドウの矩形をブラウザの中で比べて確かめる。札の 1 秒の寿命と切り替えの測り直しは、偽の時計を使う単体テストで確かめる
 - E2E は、日本語の名前のプロジェクトと、題名に「日本語」を含む会話を用意する。`:resume` のプロジェクト名の検索欄と会話の題名の検索欄、`:find` の検索欄で、Ctrl+j を押し、`nihongo` と打って Space で変換し Enter で確定して、候補が絞られることを確かめる。プロジェクト名の候補を選んで Enter を押すとプロジェクトが決まり、会話の題名か `:find` の候補を選んで Enter を押すとその会話が開く。Space p の窓でも同じに打って確定し、候補が絞られて Enter でその会話が開く流れを確かめ、札と候補のウィンドウが出た画面を撮影する

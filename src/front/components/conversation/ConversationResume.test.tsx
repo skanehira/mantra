@@ -4,6 +4,7 @@ import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { createTestIme } from "../../ime/anthy.test-support";
+import { editorValue, setEditorValue } from "../../ime/ImeEditor.test-support";
 import type { Event } from "../../lib/conversation/types";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { ConversationPreview } from "../../pages/conversation/ConversationPreview";
@@ -179,7 +180,7 @@ it("Claude Code の取得失敗を表示していても、Codex CLI の候補を
   });
 
   expect(await dialog.findByText("Claude Code の会話を取得できませんでした")).toBeVisible();
-  await act(async () => fireEvent.change(search, { target: { value: "決再試" } }));
+  await act(async () => setEditorValue(search, "決再試"));
   expect(await dialog.findByText("決済履歴の本文", { exact: true })).toBeVisible();
   expect(dialog.getByText("Claude Code の会話を取得できませんでした")).toBeVisible();
   expect(dialog.getByRole("option", { name: /決済の再試行/ })).toHaveAttribute(
@@ -212,7 +213,7 @@ it("作業場所の読み取りをやり直す間も、作業場所のモーダ�
     if (path.endsWith("/worktrees")) return workspaces();
     throw new Error("Unexpected route " + path);
   });
-  await act(async () => fireEvent.change(search, { target: { value: "ほか" } }));
+  await act(async () => setEditorValue(search, "ほか"));
   const open = await dialog.findByRole("button", { name: "Mantra で開く" });
   expect(open).toBeEnabled();
   await act(async () => fireEvent.click(open));
@@ -227,7 +228,7 @@ it("作業場所の読み取りをやり直す間も、作業場所のモーダ�
   await act(async () => fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
   const restored = within(screen.getByRole("dialog", { name: "会話を探す" })).getByRole("combobox");
   expect(restored).toHaveFocus();
-  expect(restored).toHaveValue("ほか");
+  expect(editorValue(restored)).toBe("ほか");
   expect(screen.getByRole("button", { name: "Mantra で開く" })).toBeEnabled();
 });
 
@@ -569,7 +570,7 @@ it("プレビューを展開してから一覧の会話を選ぶと検索欄へ�
   expect(search).toHaveFocus();
   expect(expanded).toBeVisible();
 
-  await act(async () => fireEvent.change(search, { target: { value: "ツール" } }));
+  await act(async () => setEditorValue(search, "ツール"));
   expect(dialog.getAllByRole("option")).toHaveLength(1);
   const navigationKeys = [
     { key: "ArrowDown" },
@@ -585,7 +586,7 @@ it("プレビューを展開してから一覧の会話を選ぶと検索欄へ�
   }
   expect(reads).toEqual(["/api/conversations/a", "/api/conversations/a/events?after=0&limit=2000"]);
 
-  await act(async () => fireEvent.change(search, { target: { value: "" } }));
+  await act(async () => setEditorValue(search, ""));
   expanded.focus();
   await act(async () => fireEvent.click(dialog.getByRole("option", { name: /別の履歴/ })));
   expect(search).toHaveFocus();
@@ -765,7 +766,7 @@ it("（US-085）:resume のプロジェクト名の検索欄で日本語入力�
   expect(app.dialog.getByRole("status", { name: "入力モード" })).toHaveTextContent("あ");
   expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   await app.typeKeys("nihongo");
-  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("");
   expect(
     within(app.dialog.getByRole("listbox", { name: "プロジェクトの候補" })).getAllByRole("option"),
   ).toHaveLength(2);
@@ -774,7 +775,7 @@ it("（US-085）:resume のプロジェクト名の検索欄で日本語入力�
   expect(app.dialog.queryByText("↑↓ 候補を選ぶ")).toBeNull();
   await app.press(" ");
   await app.press("Enter");
-  expect(app.dialog.getByRole("combobox")).toHaveValue("日本語");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("日本語");
   await waitFor(() =>
     expect(app.dialog.queryByRole("option", { name: "別のプロジェクト" })).toBeNull(),
   );
@@ -786,7 +787,7 @@ it("（US-085）:resume のプロジェクト名の検索欄で日本語入力�
   expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   await app.press("Enter");
   await waitFor(() => expect(seen).toContain("/api/projects/jp/conversations"));
-  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("");
   expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
 });
 
@@ -812,14 +813,14 @@ it("（US-085）:resume の会話の題名の検索欄は会話の入力欄と�
   expect(app.dialog.getByRole("option", { name: /別の会話/ })).toBeVisible();
   expect(app.dialog.getByText("Ctrl+j 日本語入力を止める")).toBeVisible();
   await app.typeKeys("nihongo");
-  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("");
   expect(
     within(app.dialog.getByRole("listbox", { name: "会話の候補" })).getAllByRole("option"),
   ).toHaveLength(2);
   expect(app.dialog.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
   await app.press(" ");
   await app.press("Enter");
-  expect(app.dialog.getByRole("combobox")).toHaveValue("日本語");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("日本語");
   await waitFor(() => expect(app.dialog.queryByRole("option", { name: /別の会話/ })).toBeNull());
   expect(app.dialog.getByRole("option", { name: /日本語の会話/ })).toHaveAttribute(
     "aria-selected",
@@ -858,7 +859,7 @@ it("（US-085）:resume の引き継ぎ中は検索欄が読み取り専用に�
   expect(app.ime.engine.enabled()).toBe(false);
   expect(app.dialog.queryByRole("status", { name: "入力モード" })).toBeNull();
   await app.press("k");
-  expect(app.dialog.getByRole("combobox")).toHaveValue("");
+  expect(editorValue(app.dialog.getByRole("combobox"))).toBe("");
   expect(app.dialog.queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
   await act(async () => {
     complete(Response.json({ conversationId: "opened" }));

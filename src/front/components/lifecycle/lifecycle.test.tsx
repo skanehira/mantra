@@ -17,6 +17,7 @@ import { createStockApi } from "../../lib/stock/api";
 import { parseRoute } from "../../lib/routes";
 import { createNavigation } from "../../shell/navigation";
 import { lineView } from "../../items/item-window.test-support";
+import { setEditorValue } from "../../ime/ImeEditor.test-support";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -392,7 +393,7 @@ it.each([["在庫の質問", "/conversations/c1?thread=t1"]])(
       key(editor(mainTitle), " ", "f");
       const dialog = screen.getByRole("dialog", { name: searchTitle });
       const input = within(dialog).getByRole("combobox");
-      fireEvent.change(input, { target: { value: "在庫" } });
+      act(() => setEditorValue(input, "在庫"));
       act(() => clock.advance(150));
       const option = await within(dialog).findByRole("option", { name: new RegExp(title) });
       act(() => {
@@ -440,7 +441,7 @@ it("SQLite の検索応答で閉じた会話・終えたスレッドを表示し
       key(view, " ", "f");
       const dialog = screen.getByRole("dialog", { name: searchTitle });
       const input = within(dialog).getByRole("combobox");
-      fireEvent.change(input, { target: { value: query } });
+      act(() => setEditorValue(input, query));
       act(() => clock.advance(150));
       await within(dialog).findByRole("option", { name: new RegExp(targets[0]![0]) });
       return { dialog, input };
@@ -1054,7 +1055,7 @@ it("検索を開いているあいだに inbox の配信が届いても、候補
     key(editor(mainTitle), " ", "f");
     const dialog = screen.getByRole("dialog", { name: searchTitle });
     const input = within(dialog).getByRole("combobox");
-    fireEvent.change(input, { target: { value: "在庫" } });
+    act(() => setEditorValue(input, "在庫"));
     act(() => clock.advance(150));
     await within(dialog).findByRole("option", { name: /在庫の追加/ });
     const previewReads = () => app.requests.filter(({ path }) => path.includes("/events?")).length;

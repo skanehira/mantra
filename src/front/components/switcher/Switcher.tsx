@@ -5,8 +5,8 @@ import type { SwitcherResponse, TreeConversationSign } from "../../../shared/inb
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import type { SplitDirection } from "../../buffer/window-layout";
-import { ImeInput } from "../../ime/ImeInput";
-import type { ImeBinding, ImeInputHandle } from "../../ime/input-ime";
+import { ImeEditor } from "../../ime/ImeEditor";
+import type { ImeBinding, ImeEditorHandle } from "../../ime/input-ime";
 import { projectColor } from "../../lib/project-color";
 import type { SwitcherApi } from "../../lib/switcher/api";
 import {
@@ -89,7 +89,7 @@ export class SwitcherWindow {
   private nextRequest = 0;
   private stops: (() => void)[] = [];
   readonly ime: ImeBinding | undefined;
-  search: ImeInputHandle | null = null;
+  search: ImeEditorHandle | null = null;
   list: HTMLElement | null = null;
 
   constructor(controller: BufferController, deps: SwitcherDeps) {
@@ -340,6 +340,8 @@ export class SwitcherWindow {
     } else if (key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
       handled();
       if (!event.repeat) this.confirm();
+    } else if (this.search?.editKey(event)) {
+      handled();
     }
   };
   elapsed(at: number) {
@@ -600,7 +602,8 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             表示中: {state.shown.workspaceName}
           </span>
         </header>
-        <ImeInput
+        <ImeEditor
+          variant="search"
           ime={switcher.ime}
           field="名前や題名で絞り込む"
           value={state.query}

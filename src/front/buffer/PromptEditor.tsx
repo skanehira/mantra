@@ -1,11 +1,8 @@
 import { completionKeyHints } from "./CompletionWindow";
-import { useRef, useState } from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部ライブラリのライフサイクル連携: 編集可能な CodeMirror を生成し、入力欄を閉じたら破棄する
-import { useEffect } from "react";
-import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
-import { EditorView, drawSelection } from "@codemirror/view";
-import { defaultKeymap, history, isolateHistory } from "@codemirror/commands";
-import { keymap } from "@codemirror/view";
+import { useMemo, useRef, useState } from "react";
+import { EditorSelection, EditorState, Transaction, type Extension } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 import { alignPasteCursors, alignPromptSelections } from "./prompt-selection";
 import {
@@ -35,12 +32,9 @@ import {
   type CompletionWord,
 } from "./completion-window";
 import type { KeymapEntry } from "./keymap/registry";
-import { CandidateWindow } from "../ime/CandidateWindow";
-import { ModeLabel } from "../ime/ModeLabel";
-import { placeModeLabel } from "../ime/mode-label";
-import { createPromptIme, promptImeExtension, type PromptIme } from "../ime/prompt-ime";
-import { imeKeyAction, imeWindowHints, type ImePhase, type ImeStatus } from "../ime/input-ime";
-import type { CandidateWindowModel } from "../ime/session";
+import { ImeEditor, type ImeEditorHost, type ImeEditorImeState } from "../ime/ImeEditor";
+import { withoutLineBreaks } from "../ime/prompt-ime";
+import { imeKeyAction, type ImeBinding, type ImePhase, type ImeStatus } from "../ime/input-ime";
 function PastedThumbnail({
   image,
   number,
@@ -102,15 +96,21 @@ function windowPlacer() {
     },
   };
 }
-function withoutLineBreaks(transaction: Transaction): TransactionSpec | readonly TransactionSpec[] {
-  if (!transaction.docChanged) return transaction;
-  const breaks = [...transaction.newDoc.toString().matchAll(/[\r\n]/g)];
-  if (!breaks.length) return transaction;
-  return [
-    transaction,
-    { changes: breaks.map(({ index }) => ({ from: index, to: index + 1 })), sequential: true },
-  ];
+function inLeadingSlashWord(doc: string, head: number): boolean {
+  if (!doc.startsWith("/") || head <= 0) return false;
+  const end = doc.slice(1).search(/\s/);
+  return head <= (end < 0 ? doc.length : end + 1);
 }
+function insertText(view: EditorView, text: string) {
+  if (!text) return;
+  view.dispatch({ ...view.state.replaceSelection(text), scrollIntoView: true });
+}
+type PromptSetup = {
+  allowChange(transaction: Transaction): boolean;
+  onUpdate(update: import("@codemirror/view").ViewUpdate): void;
+  imeChanged(): void;
+  receive(event: KeyboardEvent, host: ImeEditorHost): boolean;
+};
 function cursorLine(state: EditorState) {
   if (state.doc.lines === 1) return "only";
   const line = state.doc.lineAt(state.selection.main.head).number;
@@ -197,18 +197,14 @@ export function PromptEditor({
 }) {
   const activeRef = useRef(active);
   activeRef.current = active;
-  const host = useRef<HTMLDivElement | null>(null);
   const frame = useRef<HTMLDivElement | null>(null);
   const imageRow = useRef<HTMLDivElement | null>(null);
   const placer = useRef<(element: HTMLDivElement | null) => void>(() => {});
   const picker = useRef<(index: number) => void>(() => {});
-  const imePlacer = useRef<(element: HTMLDivElement | null) => void>(() => {});
-  const imePicker = useRef<(index: number) => void>(() => {});
-  const imeLabelElement = useRef<HTMLDivElement | null>(null);
+  const setupRef = useRef<PromptSetup | null>(null);
   const [imeStatus, setImeStatus] = useState<ImeStatus>("off");
   const [imePhase, setImePhase] = useState<ImePhase>("idle");
-  const [imeWindow, setImeWindow] = useState<CandidateWindowModel | null>(null);
-  const [imeLabel, setImeLabel] = useState<ImeStatus | null>(null);
+  const [imeWindow, setImeWindow] = useState(false);
   const [mode, setMode] = useState("INSERT");
   const [line, setLine] = useState<ReturnType<typeof cursorLine>>(() =>
     controller.promptText(splitId).includes("\n") ? "last" : "only",
@@ -218,10 +214,78 @@ export function PromptEditor({
     selected: number;
   } | null>(null);
   const initial = useRef(spec);
-  useEffect(() => {
-    if (!host.current) return;
+  const initialText = useRef<string | null>(null);
+  if (initialText.current === null) initialText.current = controller.promptText(splitId);
+
+  const promptExtensions = useMemo<Extension[]>(() => {
+    const initialSpec = initial.current;
+    return [
+      vim(),
+      EditorState.allowMultipleSelections.of(true),
+      EditorView.domEventHandlers({ paste: alignPasteCursors }),
+      initialSpec.singleLine ? EditorState.transactionFilter.of(withoutLineBreaks) : [],
+      EditorView.lineWrapping,
+      EditorState.changeFilter.of(
+        (transaction) => setupRef.current?.allowChange(transaction) ?? true,
+      ),
+      EditorView.contentAttributes.of(() => ({
+        "aria-label": controller.snapshot().prompt?.label ?? initialSpec.label,
+      })),
+      EditorView.theme({
+        // CodeMirror のパネルやツールチップの z-index を編集器の中に閉じ込め、補完と日本語入力の候補のウィンドウより手前に出ないようにする
+        "&": { maxHeight: "10rem", fontSize: "15px", isolation: "isolate" },
+        ".cm-scroller": { overflow: "auto", fontFamily: "inherit", lineHeight: "24px" },
+        ".cm-content": { padding: "8px 12px" },
+        "&.cm-focused": { outline: "none" },
+      }),
+      EditorView.updateListener.of((update) => setupRef.current?.onUpdate(update)),
+    ];
+  }, [controller]);
+
+  const imeBinding = useMemo<ImeBinding | undefined>(() => {
+    const engine = controller.options.ime;
+    if (!engine) return undefined;
+    return {
+      engine,
+      action: (keys) => controller.imeAction(keys),
+      entries: () => controller.entries(),
+      notify: (message, kind) => controller.notify(message, kind),
+    };
+  }, [controller, controller.options.ime]);
+
+  const handleImeChange = (next: ImeEditorImeState) => {
+    if (controller.snapshot().ime !== next.status) controller.update({ ime: next.status });
+    setImeStatus(next.status);
+    setImePhase(next.phase);
+    setImeWindow(next.window !== null);
+    setupRef.current?.imeChanged();
+  };
+
+  const handlePrintable = (
+    char: string,
+    state: { status: ImeStatus; empty: boolean },
+    view: EditorView,
+  ) => {
+    const { ranges, main } = view.state.selection;
+    const single = ranges.length === 1 && main.empty;
+    if (char === "/" && state.status === "on" && state.empty && single && main.head === 0) {
+      insertText(view, "/");
+      return true;
+    }
+    if (
+      state.status === "on" &&
+      state.empty &&
+      single &&
+      inLeadingSlashWord(view.state.doc.toString(), main.head)
+    ) {
+      insertText(view, char);
+      return true;
+    }
+    return false;
+  };
+
+  const onView = (view: EditorView, host: ImeEditorHost) => {
     const spec = initial.current;
-    const text = controller.promptText(splitId);
     let appended = false;
     let submitting = false;
     let externalChange = false;
@@ -232,11 +296,10 @@ export function PromptEditor({
     let closedFrom: number | null = null;
     let wholeClosed = false;
     let keepingClosed = false;
-    let ime: PromptIme | null = null;
     const completionWindowPlace = windowPlacer();
     placer.current = completionWindowPlace.attach;
     const placeNear = (line: { top: number; bottom: number }, anchor: number): Placed | null => {
-      const element = frame.current;
+      const element = frame.current ?? view.dom.parentElement?.parentElement ?? null;
       if (!element) return null;
       const box = element.getBoundingClientRect();
       const visible = view.scrollDOM.getBoundingClientRect();
@@ -289,11 +352,7 @@ export function PromptEditor({
       if (!ready || destroyed || !sources.length) return;
       const { main } = view.state.selection;
       const word =
-        cm.state.vim?.insertMode &&
-        view.hasFocus &&
-        !view.composing &&
-        main.empty &&
-        (ime?.empty() ?? true)
+        cm.state.vim?.insertMode && view.hasFocus && !view.composing && main.empty && host.empty()
           ? findCompletionWord(view.state.doc.toString(), main.head, sources)
           : null;
       if (word?.from !== closedFrom) closedFrom = null;
@@ -362,176 +421,15 @@ export function PromptEditor({
       }
       return false;
     };
-    const view = new EditorView({
-      parent: host.current,
-      state: EditorState.create({
-        doc: text,
-        selection: { anchor: text.length },
-        extensions: [
-          vim(),
-          history(),
-          EditorState.allowMultipleSelections.of(true),
-          EditorView.domEventHandlers({ paste: alignPasteCursors }),
-          drawSelection(),
-          promptImeExtension,
-          keymap.of(defaultKeymap),
-          EditorState.lineSeparator.of("\n"),
-          spec.singleLine ? EditorState.transactionFilter.of(withoutLineBreaks) : [],
-          EditorView.lineWrapping,
-          EditorState.changeFilter.of(
-            (transaction) =>
-              externalChange ||
-              !transaction.docChanged ||
-              spec.allowChange?.(transaction.newDoc.toString(), transaction.changes) !== false,
-          ),
-          EditorView.contentAttributes.of(() => ({
-            "aria-label": controller.snapshot().prompt?.label ?? spec.label,
-          })),
-          EditorView.theme({
-            // CodeMirror のパネルやツールチップの z-index を編集器の中に閉じ込め、補完と日本語入力の候補のウィンドウより手前に出ないようにする
-            "&": { maxHeight: "10rem", fontSize: "15px", isolation: "isolate" },
-            ".cm-scroller": { overflow: "auto", fontFamily: "inherit", lineHeight: "24px" },
-            ".cm-content": { padding: "8px 12px" },
-            "&.cm-focused": { outline: "none" },
-          }),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged || update.selectionSet || update.focusChanged) {
-              setLine(cursorLine(update.state));
-              measureImeLabel();
-            }
-            if (update.docChanged) {
-              recordInsert(update);
-              appended = false;
-              if (!keepingClosed) wholeClosed = false;
-              const text = update.state.doc.toString();
-              controller.setPromptDraft(text, splitId);
-              if (!externalChange) spec.change?.(text, update.changes);
-            }
-            if (update.docChanged || update.selectionSet || update.focusChanged)
-              refreshCompletion();
-          }),
-        ],
-      }),
-    });
     const cm = getCM(view)!;
     const recordInsert = alignPromptSelections(cm, sources);
-    const imeWindowPlace = windowPlacer();
-    imePlacer.current = imeWindowPlace.attach;
-    const measureIme = () =>
-      view.requestMeasure({
-        key: imePlacer,
-        read: () => {
-          const preedit = view.dom.querySelector(".cm-ime-preedit");
-          if (!preedit) return null;
-          const anchor = view.dom.querySelector(".cm-ime-focus") ?? preedit;
-          const { top, bottom } = preedit.getBoundingClientRect();
-          return placeNear({ top, bottom }, anchor.getBoundingClientRect().left);
-        },
-        write: imeWindowPlace.write,
-      });
-    const engine = controller.options.ime;
-    let imeLabelTimer: ReturnType<typeof setTimeout> | null = null;
-    let imeLabelShown = false;
-    let previousImeStatus: ImeStatus | null = null;
-    const labelMeasure = {};
-    const hideImeLabel = () => {
-      if (imeLabelTimer !== null) {
-        clearTimeout(imeLabelTimer);
-        imeLabelTimer = null;
-      }
-      imeLabelShown = false;
-      setImeLabel(null);
-    };
-    const measureImeLabel = () => {
-      if (destroyed || !imeLabelShown) return;
-      view.requestMeasure({
-        key: labelMeasure,
-        read: () => {
-          const element = imeLabelElement.current;
-          const frameElement = frame.current;
-          if (destroyed || !imeLabelShown || !element || !frameElement) return null;
-          const cursor = view.coordsAtPos(view.state.selection.main.head);
-          if (!cursor) return null;
-          const bounds = frameElement.getBoundingClientRect();
-          const inner = {
-            left: bounds.left + frameElement.clientLeft,
-            top: bounds.top + frameElement.clientTop,
-            right: bounds.left + frameElement.clientLeft + frameElement.clientWidth,
-            bottom: bounds.top + frameElement.clientTop + frameElement.clientHeight,
-          };
-          const size = element.getBoundingClientRect();
-          const placed = placeModeLabel(cursor, inner, { width: size.width, height: size.height });
-          return { left: placed.left - inner.left, top: placed.top - inner.top };
-        },
-        write: (position) => {
-          const element = imeLabelElement.current;
-          if (destroyed || !imeLabelShown || !position || !element) return;
-          element.style.left = `${position.left}px`;
-          element.style.top = `${position.top}px`;
-          element.style.visibility = "visible";
-        },
-      });
-    };
-    const showImeLabel = (status: ImeStatus) => {
-      if (imeLabelTimer !== null) clearTimeout(imeLabelTimer);
-      imeLabelShown = true;
-      setImeLabel(status);
-      imeLabelTimer = setTimeout(() => {
-        imeLabelTimer = null;
-        imeLabelShown = false;
-        if (!destroyed) setImeLabel(null);
-      }, 1000);
-      measureImeLabel();
-    };
-    ime = engine
-      ? createPromptIme({
-          view,
-          engine,
-          action: (keys) => controller.imeAction(keys),
-          insertMode: () => vimMode(view) === "INSERT",
-          notify: controller.notify,
-          changed: (status, window, phase) => {
-            if (destroyed) return;
-            const modeChanged = previousImeStatus !== null && status !== previousImeStatus;
-            previousImeStatus = status;
-            if (modeChanged) {
-              if (vimMode(view) === "INSERT") showImeLabel(status);
-              else hideImeLabel();
-            } else if (imeLabelShown) measureImeLabel();
-            if (controller.snapshot().ime !== status) controller.update({ ime: status });
-            setImeStatus(status);
-            setImePhase(phase);
-            setImeWindow(window);
-            if (window) measureIme();
-            refreshCompletion();
-          },
-        })
-      : null;
-    imePicker.current = (index) => ime?.select(index);
-    const removeFlush = controller.registerPromptFlush(() => ime?.flush(), splitId);
-    const removeLabel = controller.registerPromptLabel(
-      () => queueMicrotask(() => view.dispatch({})),
-      splitId,
-    );
-    const removeUpdate = controller.registerPromptUpdate((text, cursorToEnd) => {
-      if (view.state.doc.toString() === text && !cursorToEnd) return;
-      externalChange = true;
-      const end = cm.state.vim?.insertMode ? text.length : Math.max(0, text.length - 1);
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: text },
-        annotations: Transaction.addToHistory.of(false),
-        ...(cursorToEnd ? { selection: { anchor: end }, scrollIntoView: true } : {}),
-      });
-      externalChange = false;
-    }, splitId);
     const syncMode = () => {
       const next = vimMode(view);
       setMode(next);
-      if (next !== "INSERT") hideImeLabel();
+      if (next !== "INSERT") host.hideLabel();
       if (splitId === controller.splitWindows.focused) controller.update({ mode: next });
       refreshCompletion();
     };
-    cm.on("vim-mode-change", syncMode);
     const splitPrompt = () => {
       if (splitId === controller.splitWindows.focused) {
         const { prompt, promptId } = controller.snapshot();
@@ -540,14 +438,10 @@ export function PromptEditor({
       const stored = controller.splitWindows.state(splitId)?.prompt;
       return { prompt: stored?.spec ?? null, promptId: stored?.promptId ?? -1 };
     };
-    const receive = (event: KeyboardEvent) => {
-      if (appended && event.key === "Enter" && event.repeat) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        return;
-      }
+    const receive = (event: KeyboardEvent, editorHost: ImeEditorHost) => {
+      if (appended && event.key === "Enter" && event.repeat) return true;
       if (!event.repeat) appended = false;
-      if (event.isComposing || controller.snapshot().confirmation) return;
+      if (event.isComposing || controller.snapshot().confirmation) return false;
       const token = eventKey(event);
       const state = cm.state.vim;
       const action =
@@ -561,7 +455,7 @@ export function PromptEditor({
           : undefined;
       const move = promptMove(action, controller.snapshot().prompt);
       let consumed = false;
-      if (ime?.receive(event, token)) {
+      if (editorHost.receiveIme(event, token)) {
         consumed = true;
       } else if (token && completionKey(token)) {
         consumed = true;
@@ -597,7 +491,7 @@ export function PromptEditor({
               .matchKeys("prompt", "prompt", controller.snapshot().prefix + token, true)
               .matches.some(({ to }) => to && "action" in to && to.action.startsWith("win."))))
       ) {
-        return;
+        return false;
       } else if (token === "<Tab>") {
         consumed = true;
       } else if (
@@ -610,10 +504,7 @@ export function PromptEditor({
         consumed = true;
         controller.openCommand();
       }
-      if (consumed) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-      }
+      return consumed;
     };
     const paste = (event: ClipboardEvent) => {
       const data = event.clipboardData;
@@ -633,13 +524,12 @@ export function PromptEditor({
     };
     const replace = () => {
       measure();
-      measureIme();
-      measureImeLabel();
     };
     view.scrollDOM.addEventListener("scroll", replace);
     window.addEventListener("resize", replace);
     const frameResizes = new ResizeObserver(replace);
-    if (frame.current) frameResizes.observe(frame.current);
+    const frameElement = frame.current ?? view.dom.parentElement?.parentElement ?? null;
+    if (frameElement) frameResizes.observe(frameElement);
     const removeShellRead = controller.registerShellRead(
       {
         snapshot(): ShellReadTarget | null {
@@ -709,7 +599,6 @@ export function PromptEditor({
       },
       splitId,
     );
-    view.dom.addEventListener("keydown", receive, true);
     view.dom.addEventListener("paste", paste, true);
     const unsubscribeCompletion = spec.completion?.subscribe(refreshCompletion);
     const removeKeys = applyVim(view, controller, "prompt", "prompt");
@@ -731,9 +620,47 @@ export function PromptEditor({
       () => imageRow.current?.focus(),
       splitId,
     );
+    const removeFlush = controller.registerPromptFlush(() => host.flush(), splitId);
+    const removeLabel = controller.registerPromptLabel(
+      () => queueMicrotask(() => view.dispatch({})),
+      splitId,
+    );
+    const removeUpdate = controller.registerPromptUpdate((text, cursorToEnd) => {
+      if (view.state.doc.toString() === text && !cursorToEnd) return;
+      externalChange = true;
+      const end = cm.state.vim?.insertMode ? text.length : Math.max(0, text.length - 1);
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        annotations: Transaction.addToHistory.of(false),
+        ...(cursorToEnd ? { selection: { anchor: end }, scrollIntoView: true } : {}),
+      });
+      externalChange = false;
+    }, splitId);
+    cm.on("vim-mode-change", syncMode);
+    setupRef.current = {
+      allowChange: (transaction) =>
+        externalChange ||
+        !transaction.docChanged ||
+        spec.allowChange?.(transaction.newDoc.toString(), transaction.changes) !== false,
+      onUpdate: (update) => {
+        if (update.docChanged || update.selectionSet || update.focusChanged)
+          setLine(cursorLine(update.state));
+        if (update.docChanged) {
+          recordInsert(update);
+          appended = false;
+          if (!keepingClosed) wholeClosed = false;
+          const text = update.state.doc.toString();
+          if (!externalChange) spec.change?.(text, update.changes);
+        }
+        if (update.docChanged || update.selectionSet || update.focusChanged) refreshCompletion();
+      },
+      imeChanged: () => refreshCompletion(),
+      receive,
+    };
     ready = true;
     Vim.handleKey(cm, "a", "user");
     view.dispatch({ selection: { anchor: view.state.doc.length } });
+    refreshCompletion();
     const { active: currentActive, workspaceMode, workspaceMenu } = controller.snapshot();
     if (
       splitId === controller.splitWindows.focused &&
@@ -744,11 +671,10 @@ export function PromptEditor({
       controller.focus("prompt");
     return () => {
       destroyed = true;
-      if (imeLabelTimer !== null) clearTimeout(imeLabelTimer);
+      setupRef.current = null;
       unsubscribeCompletion?.();
       removeShellRead();
       removeFlush();
-      ime?.dispose();
       removeLabel();
       removeUpdate();
       removeFocus();
@@ -758,12 +684,11 @@ export function PromptEditor({
       view.scrollDOM.removeEventListener("scroll", replace);
       window.removeEventListener("resize", replace);
       frameResizes.disconnect();
-      view.dom.removeEventListener("keydown", receive, true);
       view.dom.removeEventListener("paste", paste, true);
       view.dom.removeEventListener("focusin", focus);
-      view.destroy();
     };
-  }, [controller]);
+  };
+
   const insert = mode === "INSERT" || mode === "REPLACE";
   const imeUses = (key: string) =>
     mode === "INSERT" &&
@@ -817,15 +742,7 @@ export function PromptEditor({
       className={`relative mx-2 mb-2 shrink-0 rounded-lg border ${active ? "border-accent" : "border-line"} bg-raised shadow-lg`}
       aria-label={spec.label}
     >
-      {imeLabel ? <ModeLabel status={imeLabel} elementRef={imeLabelElement} /> : null}
-      {imeWindow ? (
-        <CandidateWindow
-          model={imeWindow}
-          keys={imeWindowHints(controller.entries(), imeWindow)}
-          place={(element) => imePlacer.current(element)}
-          pick={(index) => imePicker.current(index)}
-        />
-      ) : completion ? (
+      {!imeWindow && completion ? (
         <CompletionWindow
           answer={completion.answer}
           selected={completion.selected}
@@ -855,7 +772,19 @@ export function PromptEditor({
           {spec.quote.length > 5 ? <div>…ほか {spec.quote.length - 5} 行</div> : null}
         </div>
       ) : null}
-      <div ref={host} />
+      <ImeEditor
+        variant="prompt"
+        ime={imeBinding}
+        value={initialText.current}
+        onChange={(text) => controller.setPromptDraft(text, splitId)}
+        onImeChange={handleImeChange}
+        extensions={promptExtensions}
+        canReceiveIme={(view) => vimMode(view) === "INSERT"}
+        handlePrintable={handlePrintable}
+        labelAllowed={(view) => vimMode(view) === "INSERT"}
+        keyDown={(event, host) => setupRef.current?.receive(event, host) ?? false}
+        onView={onView}
+      />
       {spec.pastedImages?.length ? (
         <div
           ref={imageRow}
