@@ -10,6 +10,7 @@ export type RealtimeRoutingOptions = {
   reload?: (topic: string) => void;
   unavailable?: (unavailable: boolean) => void;
   receivedThrough?: (topic: string) => number | undefined;
+  invalidMessage?: (detail: string, error: unknown) => void;
 };
 export type RealtimeRouting = ReturnType<typeof createRealtimeRouting>;
 
@@ -33,6 +34,7 @@ export function createRealtimeRouting(options: RealtimeRoutingOptions) {
     },
     reload,
     gap: reload,
+    invalidMessage: options.invalidMessage,
     message: (message) => {
       options.message?.(message);
       if (message.type !== "resync")

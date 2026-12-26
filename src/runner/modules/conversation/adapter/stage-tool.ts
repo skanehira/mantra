@@ -4,11 +4,9 @@ import {
   reportedConversationStages,
   invalidConversationStageMessage,
   type ReportedConversationStage,
+  type StageApprovalInput,
+  type StageReportResult,
 } from "../../../../shared/activity/stage";
-import type {
-  StageApprovalInput,
-  StageReportResult,
-} from "../../pull-request/usecase/watch-pull-requests";
 import type { AppToolRegistry } from "../usecase/app-tool-registry";
 import type { WorktreeChanges } from "./worktree-changes";
 

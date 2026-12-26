@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
-import type { GitRunner } from "../../../../server/modules/workspace/adapter/git-cli";
+import type { GitRunner } from "../../../../shared/workspace/git-cli";
 import { gitMessage, isolatedMergeTree } from "../../../../shared/workspace/isolated-merge-tree";
 import { createWorktreeChanges } from "./worktree-changes";
 import type { MergeGit } from "../domain/merge-approval";

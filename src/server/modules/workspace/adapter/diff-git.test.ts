@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ScriptedGit } from "../../../../test/scripted-git";
-import { createDiffGit } from "./git-cli";
+import { createDiffGit } from "../../../../shared/workspace/git-cli";
 import diffs from "./diff-git-diffs.json";
 
 const readDiff = async (stdout: string) => {

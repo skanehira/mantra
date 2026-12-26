@@ -13,7 +13,7 @@ import {
   updateGateMessage,
   updateGateRetryMs,
   type UpdateGate,
-} from "../../settings/domain/update-gate";
+} from "../../../../shared/settings/update-gate";
 import type {
   GhIssues,
   MergeApprovalConversation,

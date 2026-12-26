@@ -1529,7 +1529,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 補完の候補に「入れた後も語を続けるか」を足し、続ける候補では空白を置かずに候補を求め直す (`features/buffer-ui.md`「補完のウィンドウ」) | UI (土台) | `src/front/buffer/completion-window.ts`、`src/front/buffer/PromptEditor.tsx` | 足す |
 | ディレクトリの API の `path` の検査と解き方 (`~/`・`./`・`../`)、名前の並びと 5,000 件の打ち切り (入出力を持たない関数) | ドメイン | `src/server/modules/workspace/domain/directory-entries.ts` | 作る |
 | ディレクトリの直下の名前を読む → conversations (`cwd`)。探すディレクトリが作業ディレクトリの中かを実体のパスで決め、中なら .gitignore で除く | ユースケース | `src/server/modules/workspace/usecase/list-directory.ts` | 作る |
-| 名前の一覧のうち git が除くものを判定する口 (`git check-ignore --stdin` を作業ディレクトリで実行する) と、その実物 | ドメインの Port とインフラ | `src/server/modules/workspace/domain/ports.ts`、`src/server/modules/workspace/adapter/git-cli.ts`、`src/server/modules/workspace/adapter/dependencies.ts` | 足す |
+| 名前の一覧のうち git が除くものを判定する口 (`git check-ignore --stdin` を作業ディレクトリで実行する) と、その実物 | ドメインの Port とインフラ | `src/server/modules/workspace/domain/ports.ts`、`src/shared/workspace/git-cli.ts`、`src/server/modules/workspace/adapter/dependencies.ts` | 足す |
 | ディレクトリの直下を読む口 (各項目がディレクトリかを、リンクの先まで確かめる。3 秒の時間切れ。ホームディレクトリ) と、その組み込み | ドメインの Port とインフラ | `src/server/modules/workspace/domain/ports.ts`、`src/server/modules/workspace/adapter/dependencies.ts` | 足す |
 | ディレクトリの直下を読む実物。プロジェクトの登録のパスの候補が使う `listDirectory`・`expandHome`・3 秒の時間切れ (`src/server/modules/workspace/adapter/project-dependencies.ts`) をここへ移し、ファイルも返す形にして両方から使う。登録のパスの候補は、受け取った項目からディレクトリだけを残す | インフラ | `src/server/modules/workspace/adapter/directory-reader.ts`、`src/server/modules/workspace/adapter/project-dependencies.ts` | 作る |
 | ディレクトリの API のルート | API ハンドラ | `src/server/modules/workspace/adapter/http.ts` | 足す |

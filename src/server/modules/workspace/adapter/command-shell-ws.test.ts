@@ -11,7 +11,11 @@ import {
 } from "../../../../shared/api/command-shell";
 import { fakePtySpawner } from "./fake-pty";
 import { createPtySessions } from "./pty-session";
-import { nextMatching, runningLimit, terminalFixture } from "./terminal-test-fixture";
+import {
+  nextMatching,
+  runningLimit,
+  terminalFixture,
+} from "../../../../test/terminal-test-fixture";
 
 async function until(check: () => boolean, timeoutMs = 2000) {
   const deadline = performance.now() + timeoutMs;

@@ -94,7 +94,7 @@ import {
   updateGateConflict,
   updateGateRetryMs,
   type UpdateGate,
-} from "../../settings/domain/update-gate";
+} from "../../../../shared/settings/update-gate";
 import {
   recordRateLimit,
   recordRateLimitWindow,

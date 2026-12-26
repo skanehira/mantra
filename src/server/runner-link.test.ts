@@ -31,6 +31,7 @@ async function fixture() {
   let accepted = () => {};
   let connected = () => {};
   let disconnected = () => {};
+  const logs: unknown[] = [];
   const server = createServer((req, res) => {
     if (req.url === "/changes") {
       stream = res;
@@ -48,13 +49,16 @@ async function fixture() {
     socket: join(home, "runner.sock"),
     clock,
     notice: () => {},
-    log: () => {},
+    log: (entry) => {
+      logs.push(entry);
+    },
     connection: (value) => (value ? connected() : disconnected()),
   });
   return {
     link,
     clock,
     operations,
+    logs,
     operation: (fn: typeof operation) => {
       operation = fn;
     },
@@ -84,6 +88,21 @@ async function fixture() {
     },
   };
 }
+it("改行の無い知らせが上限を超えたら接続を切り直す", async () => {
+  const s = await fixture();
+  const connected = s.connected();
+  s.link.start();
+  await connected;
+  const disconnected = s.disconnected();
+  try {
+    s.stream().write("x".repeat(1_048_577));
+    await disconnected;
+    expect(JSON.stringify(s.logs)).toContain("長すぎる");
+  } finally {
+    await s.close();
+  }
+});
+
 it("未対応の操作が平文の404を返したとき、API にランナー更新の案内を渡す", async () => {
   const s = await fixture();
   const connected = s.connected();

@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import type { Quote } from "../../../../shared/stock";
-import { isStale } from "./staleness";
+import type { Quote } from "./stock";
+import { isStale } from "./stock-staleness";
 const quote = {
   kind: "file",
   path: "a",

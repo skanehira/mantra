@@ -13,7 +13,7 @@ import { questionCallDisplay } from "../../../../shared/recap/tool-questions";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
-import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
+import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 
 const interval = 3 * 60_000;
 const timeout = 30_000;

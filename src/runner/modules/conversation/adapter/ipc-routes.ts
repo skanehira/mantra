@@ -29,15 +29,10 @@ import {
   startConversationSchema,
   statsAggregateInput,
 } from "../../../../shared/ipc";
-import {
-  proposeThreadFinish,
-  threadFinishRefusal,
-} from "../../stock/usecase/propose-thread-finish";
 import type { StockSendResponse } from "../../../../shared/stock";
-import { stopProject } from "../../flow/usecase/stop-project";
 import type { Logger } from "../../../../shared/log";
 import type { ConversationRuntime, DeliveryError, OperationError } from "../usecase/runtime";
-import { allowedDuringUpdate } from "../../settings/domain/update-gate";
+import { allowedDuringUpdate } from "../../../../shared/settings/update-gate";
 
 function wireResult(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
@@ -57,6 +52,12 @@ export type IpcExtensions = {
     input: StockSendIpcInput,
     cancelled: () => boolean,
   ) => Promise<Result<StockSendResponse, DeliveryError>>;
+  proposeThreadFinish?: (
+    id: string,
+    cancelled: () => boolean,
+  ) => Promise<Result<unknown, OperationError>>;
+  threadFinishRefusal?: (id: string) => OperationError | null;
+  stopProject?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
   merge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
   prMerge?: (id: string, cancelled: () => boolean) => Promise<Result<unknown, OperationError>>;
 };
@@ -209,9 +210,11 @@ export function createIpcRoutes(
     route("/conversations/:id/stock/send", sendStockIpcSchema, (id, input, _p, cancelled) =>
       sendStock(id, input, cancelled),
     );
-  route("/conversations/:id/finish/propose", empty, (id, _p, _params, cancelled) =>
-    proposeThreadFinish(runtime, id, cancelled),
-  );
+  const proposeFinish = extensions.proposeThreadFinish;
+  if (proposeFinish)
+    route("/conversations/:id/finish/propose", empty, (id, _p, _params, cancelled) =>
+      proposeFinish(id, cancelled),
+    );
   route("/conversations/:id/agent", switchAgentIpcSchema, (id, p, _params, cancelled) =>
     runtime.switchAgent(
       id,
@@ -310,7 +313,9 @@ export function createIpcRoutes(
       runtime.releases.reserve(id, {
         callerCancelled,
         onlyIdle: input.only_idle,
-        beforeRelease: input.idle_only ? () => threadFinishRefusal(runtime, id) : undefined,
+        beforeRelease: input.idle_only
+          ? () => extensions.threadFinishRefusal?.(id) ?? null
+          : undefined,
       }),
   );
   route("/conversations/:id/release/complete", completeReleaseSchema, (id, p) =>
@@ -407,9 +412,11 @@ export function createIpcRoutes(
         leave();
       }
     });
-  route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
-    stopProject(runtime, id, callerCancelled),
-  );
+  const stopProjectRoute = extensions.stopProject;
+  if (stopProjectRoute)
+    route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
+      stopProjectRoute(id, callerCancelled),
+    );
   if (extensions.improvements) app.route("/", extensions.improvements);
   const aggregateStats = extensions.aggregateStats;
   if (aggregateStats)

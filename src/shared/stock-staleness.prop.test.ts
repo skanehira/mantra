@@ -1,6 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { isStale } from "./staleness";
+import { isStale } from "./stock-staleness";
 const line = fc
   .array(fc.constantFrom("あ", "😀", "x", " "), { minLength: 1, maxLength: 30 })
   .map((chars) => chars.join(""));

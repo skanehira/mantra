@@ -17,7 +17,6 @@ import {
   type ConversationError,
 } from "../domain/ports";
 import { editDeliveryContext } from "./edit-delivery-context";
-import { returnQueuedStock } from "../../stock/usecase/return-queued";
 const needsConsultation: ConversationError = {
   code: "conflict",
   message: unlocatedConsultationNotice,
@@ -70,7 +69,7 @@ export function cancelQueue(id: string, itemId: string, deps: ConversationDepend
     if (!removed) return null;
     removeOrphanedGuidance(id, deps);
     const stocks = queuedStockIds(removed);
-    for (const stockId of stocks) returnQueuedStock(stockId, deps.repository);
+    for (const stockId of stocks) deps.repository.returnStock(stockId);
     const addition = queuedDraftContent(removed);
     if (addition) {
       const draft = deps.repository.draft(id);

@@ -23,7 +23,12 @@ import { timelineInstructions } from "./modules/conversation/domain/timeline-ins
 import { historyInstructions } from "./modules/conversation/domain/history-instructions";
 import { endsPartialReply } from "../shared/events";
 import { createStockSender } from "./modules/stock/adapter/dependencies";
-import { createRunnerGitPorts, type RunnerGitPorts } from "./modules/flow/adapter/runner-git";
+import {
+  proposeThreadFinish,
+  threadFinishRefusal,
+} from "./modules/stock/usecase/propose-thread-finish";
+import { stopProject } from "./modules/flow/usecase/stop-project";
+import { createRunnerGitPorts, type RunnerGitPorts } from "./git-ports";
 import { CommandCache } from "./modules/conversation/adapter/command-cache";
 import { stageInstructions } from "./modules/conversation/domain/stage-instructions";
 import { threadGuidance } from "./modules/stock/domain/thread-guidance";
@@ -53,7 +58,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { createGitCli, createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
+import { createGitCli, createWorktreeGit } from "../shared/workspace/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
@@ -112,7 +117,7 @@ import { createTaskCategoryClassifier } from "./modules/conversation/usecase/cla
 import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
 import { createStatsAggregator } from "./modules/conversation/usecase/aggregate-stats";
 import { createStatsAggregateRepository } from "./modules/conversation/adapter/sqlite-stats";
-import { createUpdateGate, type UpdateGate } from "./modules/settings/domain/update-gate";
+import { createUpdateGate, type UpdateGate } from "../shared/settings/update-gate";
 import { createSelfUpdate, type SelfUpdate } from "./modules/settings/usecase/self-update";
 import { createAutoUpdateSettings } from "./modules/settings/adapter/auto-update-settings";
 import { createAiActivity, withAiActivity } from "./modules/conversation/domain/ai-activity";
@@ -854,6 +859,9 @@ export async function startRunnerApp(options: {
       {
         cliImports,
         sendStock: createStockSender(database.db, runtime),
+        proposeThreadFinish: (id, cancelled) => proposeThreadFinish(runtime, id, cancelled),
+        threadFinishRefusal: (id) => threadFinishRefusal(runtime, id),
+        stopProject: (id, cancelled) => stopProject(runtime, id, cancelled),
         aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,

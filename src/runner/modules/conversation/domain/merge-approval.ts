@@ -170,11 +170,6 @@ export type GhIssues = {
   ): Promise<{ closed: number[]; failed: number[] }>;
 };
 
-export type StageApprovalInput = {
-  worktreeId: string;
-  branch: string;
-  commit: string;
-  issues: number[];
-};
+export type { StageApprovalInput } from "../../../../shared/activity/stage";
 
 export type MergeApprovalEventStage = ConversationStageEventStage;

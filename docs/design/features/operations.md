@@ -816,7 +816,7 @@ BR-072 は、次の作りで満たす。
 | 自動の更新の間隔の読み出し → settings | アダプター | `src/runner/modules/settings/adapter/auto-update-settings.ts` | 作る |
 | バックアップの実行中の判定 | ユースケース | `src/runner/modules/settings/usecase/backup.ts` | 足す |
 | 更新するかの判断 (条件の組み合わせと失敗した対象のコミット・時刻) | ドメイン | `src/runner/modules/settings/domain/self-update-plan.ts` | 作る |
-| 更新中のゲートと、ゲート中に始められなかった処理の起こし直し | ドメイン | `src/runner/modules/settings/domain/update-gate.ts` | 作る |
+| 更新中のゲートと、ゲート中に始められなかった処理の起こし直し | ドメイン | `src/shared/settings/update-gate.ts` | 作る |
 | 最新の既定ブランチの取得・ブランチと作業ツリーの確認・コミットの比較・祖先の確認・対象で増えるファイルと追跡していないファイルの衝突の確認 (git) | アダプター | `src/runner/modules/settings/adapter/self-update-git.ts` | 作る |
 | 一時の作業場所 (`.mantra-update/worktree`) での `vp install` と `vp build` (PATH からアプリの `node_modules/.bin` を外す)、`dist` と `node_modules` を次の場所へ移すこと、終了の合図でコマンドを止めること、後始末 | アダプター | `src/runner/modules/settings/adapter/self-update-worktree.ts` | 作る |
 | 親への更新の依頼 (元のコミットと対象) と断りの受け取り (IPC) | アダプター | `src/runner/modules/settings/adapter/self-update-supervisor.ts` | 作る |

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { err, ok } from "neverthrow";
-import { createWorktreeGit } from "../server/modules/workspace/adapter/git-cli";
+import { createWorktreeGit } from "../shared/workspace/git-cli";
 import { worktreeGitDirectory } from "../shared/workspace/git-registration";
 import type {
   ImplementationGit,

@@ -195,6 +195,19 @@ describe("zsh の補完のプロセス", () => {
     expect(f.spawner.spawned).toHaveLength(1);
   });
 
+  it("Ubuntu のシステム zshrc が compinit を呼ばないよう、起動の .zshenv で skip_global_compinit を立てる", async () => {
+    const f = fixture();
+    worker = f.worker;
+    const result = worker.complete({ id: "r1", cwd: "/project", text: "git p" });
+    await flush();
+    const pty = f.spawner.latest();
+    expect(readFileSync(join(pty.dir, ".zshenv"), "utf8")).toContain("skip_global_compinit=1");
+    pty.respond({ status: "listed", candidates: [] });
+    f.clock.advance(15);
+    await flush();
+    expect(await result).toEqual({ status: "listed", candidates: [] });
+  });
+
   it("起動してから icanon が解除されるのを待ってから補完のキーを送る", async () => {
     let release!: (value: boolean) => void;
     const mode = new Promise<boolean>((resolve) => {
@@ -213,6 +226,15 @@ describe("zsh の補完のプロセス", () => {
     f.clock.advance(15);
     await flush();
     expect(await result).toEqual({ status: "listed", candidates: [] });
+  });
+
+  it("入力待ちの確認が失敗しても問い合わせを止めず、timeout を返す", async () => {
+    const f = fixture({ waitMode: () => Promise.reject(new Error("stty failed")) });
+    worker = f.worker;
+    const result = worker.complete({ id: "r1", cwd: "/project", text: "git p" });
+    await flush();
+    expect(await result).toEqual({ status: "unavailable", reason: "timeout" });
+    expect(f.spawner.stopped).toEqual([f.spawner.latest().pid]);
   });
 
   it("補完が 2 秒を超えると処理中と待ち行列の問い合わせに timeout を返して止め、次の問い合わせで起動し直す", async () => {

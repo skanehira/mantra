@@ -14,7 +14,7 @@ import {
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
 import { legacyRequestHash, parseCompleteDesignInput } from "../domain/implementation-request";
-import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
+import type { RunnerGitPorts } from "../../../git-ports";
 import type { ConversationEvent } from "../../../../shared/events";
 import type { AgentScript } from "../../../../shared/agent-script";
 

@@ -13,7 +13,7 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
-import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
+import type { RunnerGitPorts } from "../../../git-ports";
 import type { ConversationEvent } from "../../../../shared/events";
 import type { AgentScript } from "../../../../shared/agent-script";
 import { conversationCreationRequestHash } from "../domain/conversation-creation";

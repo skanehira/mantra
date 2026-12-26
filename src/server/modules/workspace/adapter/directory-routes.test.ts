@@ -21,7 +21,7 @@ import { createApp } from "../../../app";
 import { incomingWith } from "../../identity/test-support";
 import type { WorkspaceDependencies } from "../domain/ports";
 import { createWorkspaceDependencies } from "./dependencies";
-import { createIgnoreCheck } from "./git-cli";
+import { createIgnoreCheck } from "../../../../shared/workspace/git-cli";
 
 let databaseHome: string;
 let database: OpenedDatabase;

@@ -6,12 +6,14 @@ import type {
 import type { Agent, ApiProvider, DefaultAgentValues } from "../../../../shared/agent";
 import type { Result } from "neverthrow";
 import type { ProjectPatch, ProjectSettings } from "../../../../shared/api/project";
+import type { ProjectError, ProjectGit } from "../../../../shared/workspace/git-types";
 import type { DirectoryListing } from "./path-candidates";
 
-export type ProjectError = {
-  code: "invalid_input" | "conflict" | "not_found" | "internal" | "runner_unavailable";
-  message: string;
-};
+export type {
+  ProjectError,
+  ProjectGit,
+  ProjectLocation,
+} from "../../../../shared/workspace/git-types";
 export const projectNotFound: ProjectError = {
   code: "not_found",
   message: "プロジェクトが見つかりません。",
@@ -49,12 +51,6 @@ export type ProjectOrderRow = {
   sortOrder: number | null;
 };
 export type ProjectIdentity = Pick<ProjectRecord, "id" | "name" | "path" | "defaultBranch">;
-export type ProjectLocation = { git: true; path: string; repositoryPath: string } | { git: false };
-export type ProjectGit = {
-  locate(cwd: string): Promise<Result<ProjectLocation, ProjectError>>;
-  defaultBranch(cwd: string): Promise<Result<string, ProjectError>>;
-  hasBranch(cwd: string, branch: string): Promise<boolean>;
-};
 export type ProjectRepository = {
   find(id: string): ProjectRecord | undefined;
   findPath(path: string): ProjectRecord | undefined;

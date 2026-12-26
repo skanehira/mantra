@@ -9,7 +9,7 @@ import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
 import { provisionalTitle, summaryTitle } from "../domain/title";
-import type { UpdateGate } from "../../settings/domain/update-gate";
+import type { UpdateGate } from "../../../../shared/settings/update-gate";
 
 type Dependencies = {
   store: Pick<

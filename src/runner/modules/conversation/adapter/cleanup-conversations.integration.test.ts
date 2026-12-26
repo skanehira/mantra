@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { describe, expect, it } from "vite-plus/test";
-import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
+import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 import {
   createTempHome,
   openMigratedDatabase,

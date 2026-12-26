@@ -295,9 +295,12 @@ export function createShellCompletionWorker(
     writeRequest(proc, job);
     const deadline = makeDeadline(clock, requestTimeoutMs);
     const mode = await Promise.race([
-      Promise.resolve(waitInput(proc.pty, () => !proc.exited)).then((ok) =>
-        ok ? ("ok" as const) : ("failed" as const),
-      ),
+      Promise.resolve()
+        .then(() => waitInput(proc.pty, () => !proc.exited))
+        .then(
+          (ok) => (ok ? ("ok" as const) : ("failed" as const)),
+          () => "failed" as const,
+        ),
       proc.exitPromise.then(() => "exited" as const),
       deadline.promise.then(() => "timeout" as const),
     ]);
@@ -346,7 +349,11 @@ export function createShellCompletionWorker(
         if (!job) break;
         if (job.settled) continue;
         current = job;
-        await runJob(running!, job);
+        try {
+          await runJob(running!, job);
+        } catch {
+          failAll("timeout");
+        }
         current = null;
       }
     } finally {

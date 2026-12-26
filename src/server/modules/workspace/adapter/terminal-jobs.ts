@@ -157,8 +157,12 @@ export async function waitForInputMode(pty: Pick<IPty, "pid">, active: () => boo
   const args = [process.platform === "darwin" ? "-f" : "-F", tty, "-a"];
   const deadline = performance.now() + 5000;
   while (active() && performance.now() < deadline) {
-    const { stdout } = await ps("/bin/stty", args, { encoding: "utf8", timeout: 1000 });
-    if (/(?:^|\s)-icanon(?:\s|;|$)/.test(stdout)) return true;
+    try {
+      const { stdout } = await ps("/bin/stty", args, { encoding: "utf8", timeout: 1000 });
+      if (/(?:^|\s)-icanon(?:\s|;|$)/.test(stdout)) return true;
+    } catch {
+      // 端末の準備ができる前の一時的な失敗は、次の確認で拾う
+    }
     await sleep(30);
   }
   return false;

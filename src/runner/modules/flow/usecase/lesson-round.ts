@@ -21,7 +21,7 @@ import {
   type LessonDependencies,
   type RoundEventDraft,
 } from "./lesson-queue";
-import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
+import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 
 export type StepProgress = { start(total: number): void; done(): void };
 type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {

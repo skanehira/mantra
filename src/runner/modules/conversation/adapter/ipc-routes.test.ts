@@ -683,7 +683,7 @@ import {
   allowedDuringUpdate,
   createUpdateGate,
   updateGateMessage,
-} from "../../settings/domain/update-gate";
+} from "../../../../shared/settings/update-gate";
 import { createImprovementHandler } from "../../flow/adapter/improvement-handler";
 import { ok } from "neverthrow";
 

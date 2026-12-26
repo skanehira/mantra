@@ -14,7 +14,7 @@ import {
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
-import { createDiffGit, createGitCli } from "../../workspace/adapter/git-cli";
+import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 

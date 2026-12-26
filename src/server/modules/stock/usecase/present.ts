@@ -1,5 +1,5 @@
 import type { StockItem } from "../../../../shared/stock";
-import { isStale } from "../domain/staleness";
+import { isStale } from "../../../../shared/stock-staleness";
 import type { StockDependencies, StockRecord } from "../domain/ports";
 export async function present(record: StockRecord, deps: StockDependencies): Promise<StockItem> {
   let content: string | undefined;

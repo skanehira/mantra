@@ -6,7 +6,7 @@ import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-sta
 import type { WorkTime } from "../../../../shared/activity/work-time";
 import type { ColumnName } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
-import type { ProgressEvent, TaskDurationRequest } from "../../conversation/domain/progress-port";
+import type { ProgressEvent, TaskDurationRequest } from "../../../../shared/progress/events";
 import type { Agent } from "../../../../shared/agent";
 export type InboxConversation = {
   id: string;

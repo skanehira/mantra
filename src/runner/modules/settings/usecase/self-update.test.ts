@@ -7,7 +7,7 @@ import { err, ok, type Result } from "neverthrow";
 import type { SelfUpdateGit } from "../domain/self-update-ports";
 import type { SelfUpdateResponse, SelfUpdateSupervisor } from "../domain/self-update-ports";
 import type { SelfUpdateWorktree } from "../domain/self-update-ports";
-import { createUpdateGate } from "../domain/update-gate";
+import { createUpdateGate } from "../../../../shared/settings/update-gate";
 import { selfUpdateFailureWaitMs } from "../domain/self-update-plan";
 import { createRunnerIdleCheck, type RunnerIdleDeps } from "../../../app";
 import { createSelfUpdate } from "./self-update";

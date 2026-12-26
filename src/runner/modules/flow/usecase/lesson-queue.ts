@@ -4,7 +4,7 @@ import type { Clock } from "../../conversation/domain/clock";
 import type { CompletionFinishReason, LessonFailureKind } from "../../../../shared/api/lessons";
 import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
 import type { RoundStep } from "../../../../shared/settings/improvement";
-import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
+import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 import {
   evidenceFor,
   extractionPrompt,

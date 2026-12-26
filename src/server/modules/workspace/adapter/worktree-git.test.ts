@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { ScriptedGit } from "../../../../test/scripted-git";
 import { WORKTREE_CHANGED, WORKTREE_CONFLICT } from "../domain/worktree-ports";
-import { createWorktreeGit } from "./git-cli";
+import { createWorktreeGit } from "../../../../shared/workspace/git-cli";
 
 const project = { id: "p", path: "/repo", defaultBranch: "main" };
 

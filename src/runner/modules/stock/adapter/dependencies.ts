@@ -1,8 +1,11 @@
+import { homedir } from "node:os";
+import { eq } from "drizzle-orm";
 import { stockSendReceipt } from "../../../../shared/stock-send-receipts";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { createWorkspaceDependencies } from "../../../../server/modules/workspace/adapter/dependencies";
-import { readFile } from "../../../../server/modules/workspace/usecase/read-file";
-import { isStale } from "../../../../server/modules/stock/domain/staleness";
+import { conversations, projects } from "../../../../shared/db/schema";
+import { createFileSystem } from "../../../../shared/workspace/fs";
+import { readFile } from "../../../../shared/workspace/read-file";
+import { isStale } from "../../../../shared/stock-staleness";
 import type { OutgoingStock } from "../domain/ports";
 import {
   conflict,
@@ -16,13 +19,28 @@ import { createSendStock } from "../usecase/send-stock";
 import { createOutgoingStockRepository } from "./outgoing-stock-repository";
 
 export function createStockQuoteCheck(db: OpenedDatabase["db"]) {
-  const workspace = createWorkspaceDependencies(() => db);
+  const fs = createFileSystem(homedir());
+  const dependencies = {
+    fs,
+    repository: {
+      conversation: (id: string) =>
+        ok(
+          db
+            .select({ cwd: conversations.cwd })
+            .from(conversations)
+            .where(eq(conversations.id, id))
+            .get(),
+        ),
+      project: (id: string) =>
+        ok(db.select({ path: projects.path }).from(projects).where(eq(projects.id, id)).get()),
+    },
+  };
   return async ({ quote, conversationId }: OutgoingStock) => {
     if (quote.kind !== "file") return false;
     const result = await readFile(
       { kind: "conversation", id: conversationId },
       quote.path,
-      workspace,
+      dependencies,
     );
     return isStale(
       quote,

@@ -89,6 +89,8 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭を表示し、�
             kind: "chat",
             parentConversationId: null,
             title: "予約APIの壁打ち",
+            agent: "claude",
+            apiProvider: null,
             cwd: "/fixture/shop-api",
             worktree: null,
             runState: "idle",
@@ -103,6 +105,7 @@ test("API fixtureを使うUIブラウザ確認: 未読の先頭を表示し、�
           queue: [],
           pendingAnswers: null,
           pendingPermission: null,
+          backgroundWait: null,
         },
       });
     },

@@ -1,13 +1,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDocument } from "yaml";
+import type { HarnessSource } from "../../../../shared/lessons/harness-source";
 
-export type HarnessSource = {
-  readonly root: string;
-  hasSkill(name: string): boolean;
-  hasSkills(): boolean;
-  readTableOfContents(): string | null;
-};
+export type { HarnessSource } from "../../../../shared/lessons/harness-source";
 
 type Entry = { name: string; description: string };
 

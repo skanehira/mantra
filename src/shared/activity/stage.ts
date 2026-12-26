@@ -1,4 +1,18 @@
 export type ActivityEvent = { type: string; payload: unknown; createdAt: number };
+export type StageApprovalInput = {
+  worktreeId: string;
+  branch: string;
+  commit: string;
+  issues: number[];
+  autoMerge?: boolean;
+};
+export type StageReportResult =
+  | "recorded"
+  | "unchanged"
+  | "input_arrived"
+  | "auto_merged"
+  | "auto_merge_limit"
+  | "auto_merge_unavailable";
 export const reportedConversationStages = [
   "reply",
   "design",

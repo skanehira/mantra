@@ -15,7 +15,7 @@ import {
   updateGateMessage,
   updateGateRetryMs,
   type UpdateGate,
-} from "../../settings/domain/update-gate";
+} from "../../../../shared/settings/update-gate";
 import type { GhIssues, PrMergeGh, PrMergeStore } from "../domain/pr-merge";
 import type { MergeGit } from "../domain/merge-approval";
 

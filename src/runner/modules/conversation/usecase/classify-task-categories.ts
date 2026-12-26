@@ -5,7 +5,7 @@ import type { TaskCategory } from "../../../../shared/stats/categories";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationKind } from "../domain/conversation-store";
-import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
+import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 import {
   readCategoryPairs,
   taskCategoryPrompt,

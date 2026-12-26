@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { lessonQuerySchema } from "../../../../shared/api/lessons";
-import type { createLessonReader } from "./lesson-read-repository";
+import type { createLessonReader } from "../../../../shared/lessons/lesson-read-repository";
 
 export function createLessonRoutes(read: ReturnType<typeof createLessonReader>) {
   return new Hono()

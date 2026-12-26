@@ -1600,7 +1600,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | ランナーの口の登録と、起動時の後始末 | インフラ | `src/runner/main.ts` | 足す |
 | 改善案・変更の単位・コメント・反映の回・失敗の会話・判断の記録の読み出しと、差分の組み立て → improvements, improvement_lessons, improvement_items, improvement_comments, improvement_apply_runs, improvement_failure_messages, lessons, lesson_candidates, projects | インフラ (Repository) | `src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
 | `/api/improvements`・`/api/improvements/:id`・`/api/improvement-items/:id/*`・`/api/improvements/apply`・`/api/improvements/round`・`/api/improvements/round/retry` のハンドラ。手動の回の `pickLimit` の検査と中継、やり直しの回の要求の検査と中継 | API ハンドラ | `src/server/modules/flow/adapter/improvement-routes.ts` | 足す |
-| 教訓の読み出しで、改善案の教訓の対応を `improvement_lessons` から読む | インフラ (Repository) | `src/server/modules/flow/adapter/lesson-read-repository.ts` | 足す |
+| 教訓の読み出しで、改善案の教訓の対応を `improvement_lessons` から読む | インフラ (Repository) | `src/shared/lessons/lesson-read-repository.ts` | 足す |
 | 改善案の画面 (PC) の反映の確認の遷移 (状態機械の表) | ドメイン | `src/front/pages/improvements/apply-confirm.ts` | 足す |
 | 改善案の画面の言葉と、気を付ける点の項目の選び方、回の種類の文 (`retry` は「やり直しの回」)。PC とスマホの画面が使う | UI | `src/front/lib/improvement-words.ts` | 足す |
 | 差分と変更背景・コメントのカード、カーソルの止まる行の組み立て (見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行・操作のボタン)、3 つの領域 (見出し・前回の反映・差分) と操作の要素、検索の対象の文字。見出しの領域に「やり直す」の要素を足す (読み上げの名前は「作れなかった改善案をやり直す」) | UI | `src/front/pages/improvements/improvement-buffer.ts` | 作る |

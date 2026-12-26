@@ -1,72 +1,48 @@
 import type { Agent, ApiProvider, AgentModels } from "../../../shared/agent";
 import type { ConversationStatus } from "../../../shared/activity/stage";
-import type { PublicStatusLine } from "../../../shared/status-line";
-import type { Answers, ConversationEvent, RunState, StopReason } from "../../../shared/events";
+import type { Answers, ConversationEvent } from "../../../shared/events";
 import type {
   ConversationContent,
   ConversationAgentChange,
   ConversationDirectory,
   ConversationDraft,
   ConversationDraftRequest,
+  ConversationEventsPage,
   ConversationMessage,
-  BackgroundCommandOutput,
-  BackgroundWaitView,
   ConversationQueueItem,
-  RelatedConversation,
+  ConversationSnapshot,
+  BackgroundCommandOutput,
+  PublicConversation,
   SendConversationAnswers,
+  SendMessageResponse,
   ConversationStatusResult,
   MergeConversationResult,
   PrMergeConversationResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
-import type { MergeStatus } from "../../../shared/conversation/merge-status";
-import type { PrMergeStatus } from "../../../shared/conversation/pr-merge-status";
 
 export type Event = ConversationEvent & { seq: number; createdAt: number };
 export type DraftContent = ConversationContent;
 export type Draft = ConversationDraft;
 export type DraftRequest = ConversationDraftRequest;
 export type QueueItem = ConversationQueueItem;
-export type Conversation = {
-  id: string;
-  projectId: string;
-  projectName: string;
-  kind: string;
-  parentConversationId: string | null;
-  title: string;
-  agent: Agent;
-  apiProvider: ApiProvider | null;
-  modelOverride?: string | null;
-  resolvedModel?: string | null;
-  inheritedModel?: string | null;
-  inheritsProjectModel?: boolean;
-  agentRevision?: number;
-  agentSwitchBlocked?: string | null;
-  cwd: string;
-  worktree: { id: string; name: string; branch: string } | null;
-  runState: RunState;
-  stopReason: StopReason | null;
-  resetsAt: number | null;
-  lastSeq: number;
-  lastReadSeq: number;
-  lastPosition: number | null;
-  closedAt: number | null;
-};
-export type Snapshot = {
+export type Conversation = Omit<
+  PublicConversation,
+  "modelOverride" | "agentRevision" | "agentSwitchBlocked"
+> &
+  Partial<Pick<PublicConversation, "modelOverride" | "agentRevision" | "agentSwitchBlocked">>;
+export type Snapshot = Omit<
+  ConversationSnapshot,
+  "conversation" | "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
+> & {
   conversation: Conversation;
-  currentStage?: string | null;
-  merge?: MergeStatus | null;
-  prMerge?: PrMergeStatus | null;
-  relatedConversations?: RelatedConversation[];
-  draft: Draft | null;
-  queue: QueueItem[];
-  pendingAnswers: { questionSeq: number; answers: Answers } | null;
-  pendingPermission: { requestId: string; seq: number; toolName: string; summary: string } | null;
-  backgroundWait: BackgroundWaitView | null;
-  statusLine?: PublicStatusLine;
-  agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
-};
+} & Partial<
+    Pick<
+      ConversationSnapshot,
+      "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
+    >
+  >;
 export type Commands = { commands: { name: string; description: string }[]; loading: boolean };
 export type FileList = { files: string[]; truncated: boolean };
 export type DirectoryListing = ConversationDirectory;
@@ -75,17 +51,13 @@ export type Project = {
   name: string;
   conversations: { id: string; title: string }[];
 };
-export type EventsPage = { events: Event[]; lastSeq: number; hasMore: boolean };
+export type EventsPage = ConversationEventsPage;
 export type ConversationHistory = { id?: string; cwd: string; events: Event[] };
-export type MessageResult =
-  | {
-      result: "delivered";
-      queueItem: null;
-      deliveredSeq?: number;
-      retractable?: boolean;
-      responseDate?: number;
-    }
-  | { result: "queued"; queueItem: QueueItem | null };
+export type MessageResult = SendMessageResponse & {
+  deliveredSeq?: number;
+  retractable?: boolean;
+  responseDate?: number;
+};
 export type ConversationApi = {
   get(this: void, id: string): Promise<Snapshot>;
   events(this: void, id: string, after: number): Promise<EventsPage>;

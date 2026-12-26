@@ -1,5 +1,5 @@
 import type { Clock } from "../../conversation/domain/clock";
-import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
+import { updateGateRetryMs, type UpdateGate } from "../../../../shared/settings/update-gate";
 
 export function createImprovementQueue(
   log: (message: string, error?: unknown) => void,

@@ -18,6 +18,7 @@ type CallOptions = {
 export type RunnerUnavailable = { code: "runner_unavailable"; message: string };
 export const runnerUnavailable: RunnerUnavailable = unavailableRunnerError;
 export type IpcResponse = { status: number; body: unknown };
+const MAX_NOTICE_BYTES = 1_048_576;
 type Options = {
   socket: string;
   log: Logger;
@@ -166,13 +167,31 @@ export class RunnerLink {
         res.setEncoding("utf8");
         res.on("data", (part: string) => {
           pending += part;
+          if (pending.length > MAX_NOTICE_BYTES) {
+            this.options.log({
+              level: "error",
+              component: "server.runner-link",
+              message: "ランナーからの知らせが長すぎるため、接続を切り直します。",
+            });
+            pending = "";
+            res.destroy();
+            return;
+          }
           let end: number;
           while ((end = pending.indexOf("\n")) >= 0) {
             const line = pending.slice(0, end);
             pending = pending.slice(end + 1);
             try {
               const parsed = runnerNoticeSchema.safeParse(JSON.parse(line));
-              if (!parsed.success) continue;
+              if (!parsed.success) {
+                this.options.log({
+                  level: "warn",
+                  component: "server.runner-link",
+                  message: "ランナーからの知らせが契約に合いません。",
+                  error: parsed.error,
+                });
+                continue;
+              }
               this.options.notice(parsed.data);
             } catch {
               this.options.log({

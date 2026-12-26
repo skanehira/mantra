@@ -5,7 +5,7 @@ import type {
   SelfUpdateWorktree,
   UpdateResultStore,
 } from "../domain/self-update-ports";
-import type { UpdateGate } from "../domain/update-gate";
+import type { UpdateGate } from "../../../../shared/settings/update-gate";
 import { decideSelfUpdatePlan, selectSelfUpdateTarget } from "../domain/self-update-plan";
 
 export type SelfUpdateDeps = {

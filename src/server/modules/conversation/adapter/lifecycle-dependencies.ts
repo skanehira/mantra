@@ -6,7 +6,8 @@ import { releaseReservationSchema } from "../../../../shared/ipc";
 import type { ClosedWorktree } from "../../../../shared/lifecycle";
 import type { Logger } from "../../../../shared/log";
 import { runnerUnavailable, type RunnerLink } from "../../../runner-link";
-import { createClosingGitCli, createGitCli } from "../../workspace/adapter/git-cli";
+import { createGitCli } from "../../../../shared/workspace/git-cli";
+import { createClosingGitCli } from "./closing-git-cli";
 import type { WorktreeDependencies } from "../../workspace/domain/worktree-ports";
 import { removeClosedWorktree } from "../../workspace/usecase/remove-closed-worktree";
 import {

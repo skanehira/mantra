@@ -1,4 +1,4 @@
-import type { DiffFile } from "../../../../shared/api/improvements";
+import type { DiffFile } from "../api/improvements";
 
 function parseHunks(lines: string[]): DiffFile["hunks"] {
   const hunks: DiffFile["hunks"] = [];

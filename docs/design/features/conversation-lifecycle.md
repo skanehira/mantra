@@ -523,7 +523,7 @@ DESIGN.md「API 一覧」のうち、本機能の 5 本を持つ。エラーの�
 | `:resume` の会話の候補 → conversations | ユースケース | `src/server/modules/conversation/usecase/list-conversations.ts` | 足す |
 | 会話の検索 (題名と本文の語の照合、取り消した発言とサブエージェントの発言の除外) → conversations, conversation_events | ユースケース | `src/server/modules/conversation/usecase/search.ts` | 足す |
 | 会話の検索の問い合わせ (題名と本文の語の照合、取り消した発言とサブエージェントの発言の除外) → conversations, conversation_events | インフラ (Repository) | `src/server/modules/conversation/adapter/lifecycle-repository.ts` | 足す |
-| git を実行する口 (GitPort) の実物と偽物。閉じる前の確かめは `status`、`rev-list`、`remote` を呼ぶ。`features/runtime.md`「実装の配置」の土台に足す | インフラ | `src/server/modules/workspace/adapter/git-cli.ts`、`src/test/fake-git.ts` | 足す |
+| git を実行する口 (GitPort) の実物と偽物。閉じる前の確かめは `status`、`rev-list`、`remote` を呼ぶ。`features/runtime.md`「実装の配置」の土台に足す | インフラ | `src/shared/workspace/git-cli.ts`、`src/test/fake-git.ts` | 足す |
 | API ハンドラ | API ハンドラ | `src/server/modules/conversation/adapter/lifecycle-http.ts` | 足す |
 | 閉じる前の確認の遷移 (「状態機械: 閉じる前の確認」)。状態と出来事から次の状態と、送る要求・出すメッセージ・開くモーダルを返す純粋な関数 | ドメイン | `src/front/lib/lifecycle/close-flow.ts` | 作る |
 | 閉じる前の確認の残りの行 (名前と値の文) を、確かめの応答から決める。PC のモーダルとスマホの締めくくりのシートが同じ関数を使う | UI | `src/front/lib/lifecycle/remaining-rows.ts` | 作る |

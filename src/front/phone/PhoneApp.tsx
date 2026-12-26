@@ -476,6 +476,7 @@ export function mountPhone(): void {
       ) as unknown as RealtimeSocket,
     verifyConnection: (signal) => restore.verify(signal, buildCheck.observe),
     schedule,
+    invalidMessage: (detail, error) => console.warn(detail, error),
     message: (message) => {
       inbox.receive(message);
       if (message.topic === "app" && message.type === "runner")

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { worktreeListSchema } from "../../../../shared/api/worktree";
 import { terminalOpenedSchema } from "../../../../shared/api/terminal";
 import { activeFixtureJob } from "./terminal-test-helpers";
-import { terminalFixture } from "./terminal-test-fixture";
+import { terminalFixture } from "../../../../test/terminal-test-fixture";
 
 describe("ターミナルのシェルとジョブ (本物の擬似端末)", () => {
   const f = terminalFixture({ spawn });

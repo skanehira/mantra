@@ -12,15 +12,24 @@ import {
   terminalOutputFrameSchema,
   type OpenTerminalInput,
   type TerminalOutputFrame,
-} from "../../../../shared/api/terminal";
-import { openMigratedDatabase } from "../../../../shared/db/test-helpers";
-import { FakeGit } from "../../../../test/fake-git";
-import { createApp } from "../../../app";
-import { createInboxRepository, formatResetTime } from "../../inbox/adapter/inbox-repository";
-import { createUpgradeHandler } from "../../../runtime";
-import { createPtySessions, type StopTerminalJobs } from "./pty-session";
-import { createWorktreeDependencies, createTerminalDependencies } from "./worktree-dependencies";
-import { removeClosedWorktree } from "../usecase/remove-closed-worktree";
+} from "../shared/api/terminal";
+import { openMigratedDatabase } from "../shared/db/test-helpers";
+import { createApp } from "../server/app";
+import {
+  createInboxRepository,
+  formatResetTime,
+} from "../server/modules/inbox/adapter/inbox-repository";
+import {
+  createPtySessions,
+  type StopTerminalJobs,
+} from "../server/modules/workspace/adapter/pty-session";
+import {
+  createWorktreeDependencies,
+  createTerminalDependencies,
+} from "../server/modules/workspace/adapter/worktree-dependencies";
+import { removeClosedWorktree } from "../server/modules/workspace/usecase/remove-closed-worktree";
+import { createUpgradeHandler } from "../server/runtime";
+import { FakeGit } from "./fake-git";
 
 export function nextMatching<T>(
   history: T[],

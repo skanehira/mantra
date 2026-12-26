@@ -4,12 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createClosingGitCli } from "../../conversation/adapter/closing-git-cli";
 import {
-  createClosingGitCli,
   createGitCli as serverGit,
   createProjectGit,
   createWorktreeGit,
-} from "./git-cli";
+} from "../../../../shared/workspace/git-cli";
 describe("画面のサーバーの git のアダプタ (本物の git)", () => {
   let root: string;
   const run = (cwd: string, args: string[], date?: string) =>

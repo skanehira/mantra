@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "neverthrow";
-import type { GitRunner } from "../../../../server/modules/workspace/adapter/git-cli";
+import type { GitRunner } from "../../../../shared/workspace/git-cli";
 import { parseUncommittedPaths } from "../../../../shared/conversation/uncommitted-paths";
 
 export type WorktreeChanges = (cwd: string) => Promise<Result<string[], string>>;

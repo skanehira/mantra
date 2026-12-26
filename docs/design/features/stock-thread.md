@@ -898,7 +898,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | 引用・ストックの 1 件・API の入出力・ランナーの口のスキーマ | 共有 | `src/shared/stock.ts`、`src/shared/ipc.ts` | 足す |
 | `stock_items` の `images` の列と、列を足すマイグレーション (既定は空の配列。SQL は `src/shared/db/migrations/` に Drizzle Kit が作る) | 共有 | `src/shared/db/schema.ts` | 足す |
 | ストックの状態の移り変わり、本文と引用の長さの検査 | ドメイン | `src/server/modules/stock/domain/stock-item.ts` | 足す |
-| 古い引用の判定 (引用といまの行から決める) | ドメイン | `src/server/modules/stock/domain/staleness.ts` | 足す |
+| 古い引用の判定 (引用といまの行から決める) | ドメイン | `src/shared/stock-staleness.ts` | 足す |
 | 一覧・追加・直す・取り消す・戻す → stock_items | ユースケース | `src/server/modules/stock/usecase/list.ts`、`src/server/modules/stock/usecase/add.ts`、`src/server/modules/stock/usecase/edit.ts`、`src/server/modules/stock/usecase/cancel.ts`、`src/server/modules/stock/usecase/restore.ts` | 足す |
 | スレッドの一覧 → conversations、stock_items | ユースケース | `src/server/modules/stock/usecase/list-threads.ts` | 足す |
 | スレッドの一覧の最新の回答と未読 → conversations (`last_read_seq`)、conversation_events (最新の回答は `assistant_text`、未読は `features/recap.md` の未読の回答に数えるイベント) | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
@@ -928,7 +928,7 @@ DESIGN.md「API 一覧」のうち、本機能の 7 本を持つ。エラーの�
 | ストックの件の画像を一覧・追加・直すで読む (`stock_items.images`) | インフラ (Repository) | `src/server/modules/stock/adapter/stock-repository.ts` | 足す |
 | 追加・直すで `images` を受け取り、件の画像を保存する | ユースケース | `src/server/modules/stock/usecase/add.ts`、`src/server/modules/stock/usecase/edit.ts`、`src/server/modules/stock/usecase/change.ts` | 足す |
 | 預けてから届けるときに、画像を読んで外した画像を数え、AI 側の知らせを出す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
-| 届く前の指示を届けたときの `sent_seq`、取り消したときの戻し → stock_items。取り消しの戻しは edit-queue.ts から return-queued.ts を呼ぶ | ユースケース | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/usecase/edit-queue.ts`、`src/server/modules/stock/usecase/return-queued.ts` | 足す |
+| 届く前の指示を届けたときの `sent_seq`、取り消したときの戻し → stock_items。取り消しの戻しは edit-queue.ts が `ConversationRepository.returnStock` を呼ぶ | ユースケース | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts`、`src/server/modules/conversation/usecase/edit-queue.ts`、`src/server/modules/conversation/adapter/repository.ts` | 足す |
 | 選んだ範囲から引用を作る (会話・ファイル・ターミナルの行) | UI | `src/front/lib/stock/quote.ts` | 足す |
 | 作業ディレクトリの外のファイルの表示から、`path` を絶対パスにした引用を作る。古い引用の判定は、絶対パスを受ける会話の範囲のファイルの中身の読み取り (`features/files.md`) で読む | UI、ユースケース | `src/front/lib/stock/workspace.tsx`、`src/server/modules/workspace/usecase/read-file.ts` | 足す |
 | 印の計算 (優先の順、古い引用を除く) | UI | `src/front/lib/stock/marks.ts` | 足す |
