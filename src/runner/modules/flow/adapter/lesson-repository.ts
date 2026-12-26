@@ -21,6 +21,7 @@ import { redactLessonText } from "../../../../shared/api/lessons";
 import { readLessons } from "../../../../server/modules/flow/adapter/lesson-read-repository";
 import type { HarnessSource } from "../../settings/adapter/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
+import { decompressToolResultContent } from "../../../../shared/conversation/event-storage";
 import { closedForLessons, type LessonRepository } from "../domain/lessons";
 
 type ConversationRow = Parameters<typeof closedForLessons>[0] & {
@@ -156,7 +157,7 @@ export function createLessonRepository(
           .limit(1)
           .get();
         if (!first) return null;
-        const events = db
+        const rows = db
           .select({
             type: e.type,
             seq: e.seq,
@@ -165,12 +166,26 @@ export function createLessonRepository(
               sql`CASE WHEN ${e.type} IN ('user_message','assistant_text','question','answer','stopped','turn_end','subagent_started','subagent_ended','tool_use','tool_result') THEN ${e.payload} ELSE 'null' END`.mapWith(
                 e.payload,
               ),
+            content: e.contentZ,
           })
           .from(e)
           .where(and(retained, sql`${e.seq} > ${row.throughSeq}`))
           .orderBy(e.seq)
           .all();
-        if (!events.length) return null;
+        if (!rows.length) return null;
+        const events = rows.map(({ content, ...event }) => {
+          if (event.type !== "tool_result" || !content) return event;
+          const payload =
+            typeof event.payload === "string"
+              ? (JSON.parse(event.payload) as Record<string, unknown>)
+              : (event.payload as Record<string, unknown>);
+          if (payload === null || typeof payload !== "object" || payload.is_error !== true)
+            return event;
+          return {
+            ...event,
+            payload: { ...payload, content: decompressToolResultContent(content) },
+          };
+        });
         const { kind, projectName, projectId } = row;
         return {
           id,

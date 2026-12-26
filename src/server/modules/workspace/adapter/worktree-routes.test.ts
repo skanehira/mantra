@@ -3,6 +3,7 @@ import type { AgentPort } from "../../../../runner/modules/conversation/domain/a
 import type { Clock } from "../../../../runner/modules/conversation/domain/clock";
 import { createWorkspaceAgent, WorkspaceClock } from "./worktree-conversation-test-support";
 import { openDatabase } from "../../../../shared/db/open";
+import { readToolResultContent } from "../../../../shared/conversation/event-storage";
 import { createWorktreeActivity } from "../../../../shared/workspace/sqlite-worktree-activity";
 import { createIpcRoutes } from "../../../../runner/modules/conversation/adapter/ipc-routes";
 import { ConversationRuntime } from "../../../../runner/modules/conversation/usecase/runtime";
@@ -38,6 +39,23 @@ import { createWorktreeDependencies } from "./worktree-dependencies";
 import type { WorktreeGitPort } from "../domain/worktree-ports";
 import { FakeGit } from "../../../../test/fake-git";
 import { directoriesIn } from "../../../../test/directories";
+
+function resultsWithContent(
+  sqlite: ReturnType<typeof openDatabase>["sqlite"],
+  events: readonly { type: string; seq: number }[],
+) {
+  return events
+    .filter((event) => event.type === "tool_result")
+    .map((event) => {
+      const row = sqlite
+        .prepare(
+          "SELECT payload, content_z FROM conversation_events WHERE conversation_id='new-c-1' AND seq=?",
+        )
+        .get(event.seq) as { payload: string; content_z: Buffer | null };
+      const payload = JSON.parse(row.payload) as Record<string, unknown>;
+      return { ...payload, content: readToolResultContent(payload, row.content_z) };
+    });
+}
 
 describe("worktree API", () => {
   let root: string;
@@ -690,11 +708,11 @@ describe("worktree API", () => {
           runner.runtime.store.events("new-c-1").some((event) => event.type === "tool_result"),
         );
         expect(
-          runner.runtime.store.events("new-c-1").find((event) => event.type === "tool_result")
-            ?.payload,
+          resultsWithContent(runner.runnerDb.sqlite, runner.runtime.store.events("new-c-1"))[0],
         ).toEqual({
           tool_use_id: expect.any(String),
           content: `${path}\n`,
+          lines: 1,
           is_error: false,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
@@ -912,12 +930,12 @@ describe("worktree API", () => {
         await runner.until(() =>
           runner.runtime.store.events("new-c-1").some((event) => event.type === "tool_result"),
         );
-        const initialTool = runner.runtime.store
-          .events("new-c-1")
-          .find((event) => event.type === "tool_result");
-        expect(initialTool?.payload).toEqual({
+        expect(
+          resultsWithContent(runner.runnerDb.sqlite, runner.runtime.store.events("new-c-1"))[0],
+        ).toEqual({
           tool_use_id: expect.any(String),
           content: `${path}\n`,
+          lines: 1,
           is_error: false,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
@@ -962,13 +980,13 @@ describe("worktree API", () => {
         } else expect((await send("again", ["one"])).status).toBe(200);
         await runner.until(() => runner.runtime.store.get("new-c-1")?.runState !== "working");
         const target = mode === "keep" ? path : cwd;
-        const results = runner.runtime.store
-          .events("new-c-1")
-          .filter((event) => event.type === "tool_result");
-        expect(results.map((event) => event.payload)).toEqual([
+        expect(
+          resultsWithContent(runner.runnerDb.sqlite, runner.runtime.store.events("new-c-1")),
+        ).toEqual([
           {
             tool_use_id: expect.any(String),
             content: `${path}\n`,
+            lines: 1,
             is_error: false,
             bytes: Buffer.byteLength(`${path}\n`),
             truncated: false,
@@ -976,6 +994,7 @@ describe("worktree API", () => {
           {
             tool_use_id: expect.any(String),
             content: `${target}\n`,
+            lines: 1,
             is_error: false,
             bytes: Buffer.byteLength(`${target}\n`),
             truncated: false,
@@ -1169,13 +1188,13 @@ describe("worktree API", () => {
         { text: "first-hold", images: [], uuid: "new-session" },
         { text: "queued", images: [{ data: image, mediaType: "image/png" }], uuid: "new-session" },
       ]);
-      const results = runner.runtime.store
-        .events("new-c-1")
-        .filter((event) => event.type === "tool_result");
-      expect(results.map((event) => event.payload)).toEqual([
+      expect(
+        resultsWithContent(runner.runnerDb.sqlite, runner.runtime.store.events("new-c-1")),
+      ).toEqual([
         {
           tool_use_id: expect.any(String),
           content: `${path}\n`,
+          lines: 1,
           is_error: false,
           bytes: Buffer.byteLength(`${path}\n`),
           truncated: false,
@@ -1183,6 +1202,7 @@ describe("worktree API", () => {
         {
           tool_use_id: expect.any(String),
           content: `${target}\n`,
+          lines: 1,
           is_error: false,
           bytes: Buffer.byteLength(`${target}\n`),
           truncated: false,

@@ -595,7 +595,7 @@ it("同じ SDK のメッセージのツールの結果がもう一度届いて�
       {
         tool_use_id: "tool",
         is_error: false,
-        content: "Took a screenshot.",
+        lines: 1,
         truncated: false,
         bytes: 18,
         images: [{ id: rows[0]?.id, media_type: "image/png" }],
@@ -622,7 +622,7 @@ it("画像を書き込めなかったときはログに残し、保存できな�
     result: {
       tool_use_id: "tool",
       is_error: false,
-      content: "Took a screenshot.",
+      lines: 1,
       truncated: false,
       bytes: 18,
       omitted_images: 1,

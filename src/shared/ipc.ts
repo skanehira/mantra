@@ -172,3 +172,4 @@ export const completeReleaseSchema = z.object({ token: z.string().min(1) });
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;
 export const retiredUsageTimerKey = (id: string) => `conversation-usage-retired:${id}`;
+export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";

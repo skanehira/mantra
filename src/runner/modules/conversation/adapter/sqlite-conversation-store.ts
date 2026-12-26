@@ -32,6 +32,7 @@ import {
   type WorkTimeState,
 } from "../../../../shared/activity/work-time";
 import { queuedStockIds, queueDeliveryContextSchema } from "../../../../shared/conversation/api";
+import { encodeEventForStorage } from "../../../../shared/conversation/event-storage";
 import type { ConversationDraft } from "../../../../shared/conversation/api";
 import { readDraft, writeDraft } from "../../../../shared/conversation/sqlite-draft";
 import { resolveProjectAgent } from "../../../../shared/agent";
@@ -1340,18 +1341,28 @@ export class SqliteConversationStore implements ConversationStore {
     return this.withWorkspace(id, () => this.appendUnreserved(id, input, now));
   }
   appendUnreserved(id: string, input: ConversationEvent, now: number): StoredEvent | null {
-    const event = eventSchema.parse(input);
+    const parsed = eventSchema.parse(input);
     const c = this.get(id);
     if (!c) throw new Error("会話がありません。");
-    if (event.sdkUuid && this.recorded(id, event.sdkUuid)) return null;
+    if (parsed.sdkUuid && this.recorded(id, parsed.sdkUuid)) return null;
+    const encoded = encodeEventForStorage(parsed);
+    const event = { ...parsed, payload: encoded.payload } as ConversationEvent;
     const seq = c.lastSeq + 1;
     const restored =
       event.type === "retracted" ? this.retractedBefore(id, event.payload.seq) : null;
     this.sqlite
       .prepare(
-        "INSERT INTO conversation_events (conversation_id, seq, type, payload, sdk_uuid, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO conversation_events (conversation_id, seq, type, payload, content_z, sdk_uuid, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, seq, event.type, JSON.stringify(event.payload), event.sdkUuid ?? null, now);
+      .run(
+        id,
+        seq,
+        event.type,
+        JSON.stringify(event.payload),
+        encoded.contentZ,
+        event.sdkUuid ?? null,
+        now,
+      );
     const stopReason = restored
       ? restored.stop_reason
       : event.type === "stopped"

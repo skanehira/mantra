@@ -4435,7 +4435,7 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     ]);
   });
 
-  it("バックグラウンドのコマンドを始めた直後に起動のツールの ID が届くと、記録を書き直して実際のコマンドの全文をたどれる", async () => {
+  it("バックグラウンドのコマンドを始めた直後に起動のツールの ID が届くと、記録を書き直してコマンドの 1 行目をたどれる", async () => {
     const f = fixture(holdScript);
     const agent = new ControlledAgent({ rules: [] });
     f.runtime.options.agent = agent;
@@ -4486,7 +4486,7 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     ).toEqual([["c1", "bash-1"]]);
     expect(
       collectCommands(f.store.events(id)).map(({ description, command }) => [description, command]),
-    ).toEqual([["テストの監視", "vp run test -- --watch\n二行目のコマンド"]]);
+    ).toEqual([["テストの監視", "vp run test -- --watch"]]);
   });
 
   it("background_command_ended を書いても会話の last_activity_at は変えず、last_seq だけ進める", async () => {

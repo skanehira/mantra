@@ -6,6 +6,7 @@ import {
   type OpenedDatabase,
 } from "../../../../shared/db/test-helpers";
 import { SqliteConversationStore, backfillConversationWork } from "./sqlite-conversation-store";
+import { decompressToolResultContent } from "../../../../shared/conversation/event-storage";
 
 let home: string;
 let database: OpenedDatabase;
@@ -274,4 +275,69 @@ it("起動時の写しは、作業時間の行が無い会話に記録から求�
   expect(workRow("old")).toEqual({ workTimeMs: 4_000, growingSince: 9_000 });
   expect(workRow("c")).toEqual({ workTimeMs: 999, growingSince: null });
   expect(backfillConversationWork(database.sqlite)).toBe(false);
+});
+
+it("ツールの結果は本文を圧縮した列に置き、実行の入力は表示に要る項目だけを保存する", () => {
+  const store = new SqliteConversationStore(database.sqlite, database.directories.state);
+  const content = "一行目\n\n三行目\n";
+  store.append(
+    "c",
+    {
+      type: "tool_result",
+      payload: {
+        tool_use_id: "t1",
+        is_error: false,
+        content,
+        truncated: false,
+        bytes: Buffer.byteLength(content),
+      },
+    },
+    1,
+  );
+  store.append(
+    "c",
+    {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "t2",
+        name: "Bash",
+        input: { command: "echo one\necho two", description: "表示", timeout: 10 },
+        parent_tool_use_id: null,
+      },
+    },
+    2,
+  );
+  store.append(
+    "c",
+    {
+      type: "tool_use",
+      payload: {
+        tool_use_id: "t3",
+        name: "Edit",
+        input: { file_path: "/p/a.ts", old_string: "a", new_string: "b" },
+        parent_tool_use_id: null,
+      },
+    },
+    3,
+  );
+  const rows = database.sqlite
+    .prepare("SELECT seq, payload, content_z FROM conversation_events ORDER BY seq")
+    .all() as { seq: number; payload: string; content_z: Buffer | null }[];
+  expect(JSON.parse(rows[0]!.payload)).toEqual({
+    tool_use_id: "t1",
+    is_error: false,
+    lines: 2,
+    truncated: false,
+    bytes: Buffer.byteLength(content),
+  });
+  expect(decompressToolResultContent(rows[0]!.content_z!)).toBe(content);
+  expect(JSON.parse(rows[1]!.payload).input).toEqual({ command: "echo one", description: "表示" });
+  expect(JSON.parse(rows[2]!.payload).input).toEqual({ file_path: "/p/a.ts" });
+  expect(store.events("c").find((event) => event.type === "tool_result")?.payload).toEqual({
+    tool_use_id: "t1",
+    is_error: false,
+    lines: 2,
+    truncated: false,
+    bytes: Buffer.byteLength(content),
+  });
 });

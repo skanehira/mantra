@@ -4,6 +4,7 @@ import { afterEach, expect, it } from "vite-plus/test";
 import { startRunnerApp } from "../../../../runner/app";
 import type { PublicConversation } from "../../../../shared/conversation/api";
 import { openDatabase } from "../../../../shared/db/open";
+import { decompressToolResultContent } from "../../../../shared/conversation/event-storage";
 import {
   createTempHome,
   openMigratedDatabase,
@@ -177,12 +178,12 @@ it("名前を付けて新しい worktree で会話を始めると、空の会話
   await f.send(c.id, "first");
   await f.waitFor(c.id, "idle");
   expect(f.sdk.opened).toMatchObject([{ cwd: path, resume: false }]);
-  expect(f.runner.runtime.store.events(c.id)).toContainEqual(
-    expect.objectContaining({
-      type: "tool_result",
-      payload: expect.objectContaining({ content: expect.stringContaining(path) }),
-    }),
-  );
+  const result = f.runner.runtime.store.events(c.id).find((event) => event.type === "tool_result");
+  expect(result).toBeDefined();
+  const row = f.serverDb.sqlite
+    .prepare("SELECT content_z FROM conversation_events WHERE conversation_id=? AND seq=?")
+    .get(c.id, result!.seq) as { content_z: Buffer | null };
+  expect(decompressToolResultContent(row.content_z!)).toContain(path);
 });
 
 it("既定ブランチを取得できなかったときは、会話を始めた応答の notice が注意の文になる", async () => {

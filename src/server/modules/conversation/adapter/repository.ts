@@ -12,6 +12,7 @@ import {
   wasQuestionSuperseded,
 } from "../../../../shared/conversation/sqlite-question";
 import { eventSchema } from "../../../../shared/events";
+import { readToolResultContent } from "../../../../shared/conversation/event-storage";
 import { answersSchema } from "../../../../shared/events";
 import {
   queueDeliveryContextSchema,
@@ -69,13 +70,13 @@ export function createConversationRepository(sqlite: Database.Database): Convers
   const toolResultContent: ConversationRepository["toolResultContent"] = (id, seq) => {
     const row = sqlite
       .prepare(
-        "SELECT payload FROM conversation_events WHERE conversation_id=? AND seq=? AND type='tool_result'",
+        "SELECT payload, content_z FROM conversation_events WHERE conversation_id=? AND seq=? AND type='tool_result'",
       )
-      .get(id, seq) as { payload: string } | undefined;
+      .get(id, seq) as { payload: string; content_z: Uint8Array | null } | undefined;
     if (!row) return null;
     try {
-      const payload = JSON.parse(row.payload) as { content?: unknown };
-      return typeof payload.content === "string" ? payload.content : "";
+      const payload = JSON.parse(row.payload) as unknown;
+      return readToolResultContent(payload, row.content_z) ?? "";
     } catch {
       return null;
     }

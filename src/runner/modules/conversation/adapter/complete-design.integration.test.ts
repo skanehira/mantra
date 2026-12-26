@@ -15,6 +15,7 @@ import { fakeImplementationGit, type AddHook } from "../../../../test/fake-imple
 import { legacyRequestHash, parseCompleteDesignInput } from "../domain/implementation-request";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
+import { readToolResultContent } from "../../../../shared/conversation/event-storage";
 import type { AgentScript } from "../../../../shared/agent-script";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -233,9 +234,12 @@ async function completeFromSdkTurn(
   );
   expect(toolResult?.type).toBe("tool_result");
   if (toolResult?.type !== "tool_result") throw new Error("complete_design の結果がありません");
-  const { is_error: isError, content } = toolResult.payload;
-  expect(isError, content).toBe(false);
-  return { designId, content: content ?? "" };
+  const row = f.database.sqlite
+    .prepare("SELECT payload, content_z FROM conversation_events WHERE conversation_id=? AND seq=?")
+    .get(designId, toolResult.seq) as { payload: string; content_z: Uint8Array | null };
+  const content = readToolResultContent(JSON.parse(row.payload), row.content_z) ?? "";
+  expect(toolResult.payload.is_error, content).toBe(false);
+  return { designId, content };
 }
 
 const implementInput = (baseCommit: string) => ({

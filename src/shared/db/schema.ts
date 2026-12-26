@@ -394,6 +394,7 @@ export const conversationEvents = sqliteTable(
     seq: integer("seq").notNull(),
     type: text("type").notNull(),
     payload: text("payload", { mode: "json" }).notNull(),
+    contentZ: blob("content_z").$type<Buffer>(),
     sdkUuid: text("sdk_uuid"),
     createdAt: integer("created_at").notNull(),
   },

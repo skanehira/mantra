@@ -14,6 +14,7 @@ import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
 import type { RunnerGitPorts } from "../../flow/adapter/runner-git";
 import type { ConversationEvent } from "../../../../shared/events";
+import { readToolResultContent } from "../../../../shared/conversation/event-storage";
 import type { AgentScript } from "../../../../shared/agent-script";
 import { conversationCreationRequestHash } from "../domain/conversation-creation";
 
@@ -411,7 +412,13 @@ describe("AI が新しい会話を作る", () => {
     expect(toolResult?.type).toBe("tool_result");
     if (toolResult?.type === "tool_result") {
       expect(toolResult.payload.is_error).toBe(false);
-      expect(JSON.parse(toolResult.payload.content ?? "")).toMatchObject({
+      const row = f.database.sqlite
+        .prepare(
+          "SELECT payload, content_z FROM conversation_events WHERE conversation_id=? AND seq=?",
+        )
+        .get(sourceId, toolResult.seq) as { payload: string; content_z: Uint8Array | null };
+      const content = readToolResultContent(JSON.parse(row.payload), row.content_z) ?? "";
+      expect(JSON.parse(content)).toMatchObject({
         result: "started",
         conversation_id: target!.id,
         title: "#12 予約の重複を直す",
