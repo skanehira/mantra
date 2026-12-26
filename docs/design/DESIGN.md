@@ -728,7 +728,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる。AI とアプリの作業がすべて止まっているときは、ランナーが起動から 30 分後 (設定した間隔、既定 30 分) と、そのあと 30 分ごとに最新の main との差を確かめ、一時の作業場所で作った新しい版を自動でも入れ替える (`features/operations.md`「更新」「自動の更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して 256 KiB のチャンクに分ける。同じ内容のチャンクは 1 回だけ zstd (水準 9) で圧縮して `backups/chunks/` に保存する。1 日分はチャンクの並びを書いた `backups/mantra-<YYYY-MM-DD>.db.idx` にし、既定で 3 日分を残す。日数は設定で変えられる。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
 - 古い会話の削除: ランナーは毎日 03:30 に、改善案の流れで消費済みになった閉じた会話を削除し、空き領域を片付ける。閉じただけの会話は時間では消さない。条件と手順は `features/operations.md`「データの削除」に書く
-- CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる
+- CI では `vp check`、`CI=1 vp test --run --maxWorkers=100% --shard=<index>/2` (2 本のジョブ)、`vp build`、`vp run test:built-server` を実行する。`vp check`・`vp build`・`vp run test:built-server` は shard 1 のジョブだけで流す。結合テストはビルド成果物を起動し、同じポートで画面、API、WebSocket に接続できることを確かめる。E2E は別のジョブで `vp run e2e --shard=<index>/2` (2 本のジョブ) として流し、その前に `vp exec playwright install --with-deps chromium` で Chromium と OS のライブラリを入れ、`scripts/build-anthy-dic.sh` で anthy-unicode の辞書をビルドして `MANTRA_ANTHY_DIC` で渡す。shard 1 のジョブでは `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` も流す。E2E は 1 本のジョブでは時間がかかるため 2 本に分ける
 - シークレット: アプリは API キーを持たない。AI の実行は、この Mac の Claude Code のログインを使う (「未解決の論点」)
 
 ## 既知の制約

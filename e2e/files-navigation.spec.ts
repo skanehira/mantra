@@ -91,7 +91,7 @@ test("会話からキーだけでツリーと検索を開き、一致したフ�
   const boolean = highlightedLine.getByText("true", { exact: true });
   const syntaxColor = await boolean.evaluate((element) => getComputedStyle(element).color);
   await page.keyboard.press("3");
-  for (let step = 0; step < 4; step += 1) await page.keyboard.press("Control+d");
+  await page.keyboard.press("Shift+KeyG");
   await page.keyboard.press("Shift+Digit4");
   const normalCursor = file.locator(".cm-vimCursorLayer .cm-cursor-primary");
   await expect(normalCursor).toHaveText("e");

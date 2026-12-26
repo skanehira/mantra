@@ -48,3 +48,55 @@ jobs:
       - name: Test built server
         if: matrix.shard == 1
         run: vp run test:built-server
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: voidzero-dev/setup-vp@v1.15.0
+        with:
+          node-version: "24"
+          cache: true
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Install ripgrep
+        run: |
+          if ! command -v rg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ripgrep
+          fi
+
+      - name: Install Playwright Chromium
+        run: vp exec playwright install --with-deps chromium
+
+      - name: Build anthy-unicode dictionary
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool gettext build-essential
+          bash scripts/build-anthy-dic.sh "$RUNNER_TEMP/anthy.dic"
+
+      - name: Install zsh
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh
+
+      - name: E2E
+        env:
+          MANTRA_ANTHY_DIC: ${{ runner.temp }}/anthy.dic
+        run: vp run e2e --shard=${{ matrix.shard }}/2
+
+      - name: E2E (zsh)
+        if: matrix.shard == 1
+        env:
+          MANTRA_E2E_SHELL: zsh
+          MANTRA_ANTHY_DIC: ${{ runner.temp }}/anthy.dic
+        run: vp run e2e e2e/command-shell.spec.ts
