@@ -1,7 +1,7 @@
 import { useId, useSyncExternalStore } from "react";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import type { CardSign, SwitcherResponse } from "../../../shared/inbox/schema";
+import type { SwitcherResponse, TreeConversationSign } from "../../../shared/inbox/schema";
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import type { SplitDirection } from "../../buffer/window-layout";
@@ -65,11 +65,12 @@ const kindNames: Record<KindFilter, string> = {
   workspace: "ワークスペース",
   project: "プロジェクト",
 };
-const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string }>> = {
+const signs: Partial<Record<TreeConversationSign, { mark: string; tone: string; word: string }>> = {
   decision: { mark: "?", tone: "text-wait", word: "判断待ち" },
   instruction: { mark: "›", tone: "text-accent", word: "指示待ち" },
   working: { mark: "✻", tone: "text-doing", word: "作業中" },
   waiting: { mark: "○", tone: "text-muted", word: "待ち" },
+  merge_approval: { mark: "", tone: "text-muted", word: "マージ承認待ち" },
 };
 const counted = ["decision", "instruction", "working"] as const;
 
@@ -456,7 +457,7 @@ function Sign({
   motion,
   schedule,
 }: {
-  sign: CardSign;
+  sign: TreeConversationSign;
   motion: MotionPreference;
   schedule: Schedule;
 }) {
@@ -469,7 +470,13 @@ function Sign({
       aria-label={entry.word}
       className={`w-3 shrink-0 text-center font-mono font-bold ${entry.tone}`}
     >
-      {sign === "working" ? <WorkingMark still={still} schedule={schedule} /> : entry.mark}
+      {sign === "working" ? (
+        <WorkingMark still={still} schedule={schedule} />
+      ) : sign === "merge_approval" ? (
+        <NfIcon name="git_pull_request" size={12} />
+      ) : (
+        entry.mark
+      )}
     </span>
   );
 }

@@ -53,7 +53,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行と切り替えの窓のマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | 画面のアイコンを Nerd Font で描く | Symbols Nerd Font Mono を jsDelivr から読む (`font-display: swap`) | オフラインなどで読めないときはアイコンだけが豆腐になる。画面の操作とほかの文字は変わらない | `PORT=<ポート> vp run e2e e2e/icon-font-fallback.spec.ts` を実行する。このテストは Playwright の Chromium で `cdn.jsdelivr.net` へのリクエストを遮断して画面を読み込み、アイコンの書体が読み込めない状態でもアイコンの要素が出て画面を操作できることを確かめる。`E2E_EVIDENCE_DIR=<出力先>` を付けると画面を撮るので、アイコンだけが豆腐になり、ほかの文字と画面の操作が変わらないことを確かめる |
 
 当てはまらないと確認した特性:
@@ -1651,7 +1651,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 名前 | Nerd Font | コードポイント | 使う場所 |
 | --- | --- | --- | --- |
 | `comment` | `nf-cod-comment` | U+EA6B | 左のツリーの会話の行、切り替えの窓の会話の行 |
-| `git_pull_request` | `nf-cod-git_pull_request` | U+EA64 | 左のツリーのマージ承認待ちの行、スマホの一覧のマージ承認の見出し |
+| `git_pull_request` | `nf-cod-git_pull_request` | U+EA64 | 左のツリーと切り替えの窓のマージ承認待ちの行、スマホの一覧のマージ承認の見出し |
 | `search` | `nf-cod-search` | U+EA6D | 左のツリーの検索、キーの割り当ての検索 |
 | `lightbulb_sparkle` | `nf-cod-lightbulb_sparkle` | U+EC1F | 左のツリーの改善案 |
 | `graph` | `nf-cod-graph` | U+EB03 | 左のツリーの統計 |
@@ -1671,7 +1671,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | `warning` | `nf-cod-warning` | U+EA6C | コマンドの反応なし、スマホの要対応の見出し |
 | `tools` | `nf-cod-tools` | U+EB6D | サブエージェントのツールの回数 |
 
-- 読み上げ: アイコンは `aria-hidden="true"` にし、アイコンのグリフそのものを読み上げない。アイコンだけで意味を伝える要素 (左のツリーのマージ承認待ちの記号、切り替えの窓の種類、スマホの見出しなど) には、これまでと同じ読み上げの名前 (`aria-label`) を付ける
+- 読み上げ: アイコンは `aria-hidden="true"` にし、アイコンのグリフそのものを読み上げない。アイコンだけで意味を伝える要素 (左のツリーと切り替えの窓のマージ承認待ちの記号、切り替えの窓の種類、スマホの見出しなど) には、これまでと同じ読み上げの名前 (`aria-label`) を付ける
 - 文字の記号 (`▾`・`▸`・`⌄`・`✎`・`✓`・`＋`・`×` など) と、CSS で描いているアイコン (スマホの追加・閉じる・メニュー・開閉のボタンの印、通知の閉じる印) は、この統一の対象にしない
 - `docs/design/UI_SKETCH.html` は画面の見本で、アプリでは文字の記号や CSS で描くアイコンも Nerd Font のグリフにしている
 - 見本でグリフにしているのは、スマホの追加・閉じる・メニュー・開閉・戻る・送る、一覧のボードのアイコン、設定の全体の地球、ワークスペースを作成の追加である

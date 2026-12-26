@@ -124,6 +124,30 @@ function manualMotion(initial: boolean) {
   };
 }
 
+const mergeResponse: SwitcherResponse = {
+  ...response,
+  conversations: [
+    {
+      ...response.conversations[0]!,
+      id: "merge",
+      title: "マージ承認待ちの会話",
+      sign: "merge_approval",
+      unread: false,
+      status: "",
+      lastActivityAt: minutes(2),
+    },
+    {
+      ...response.conversations[0]!,
+      id: "waiting",
+      title: "PR の待ちの会話",
+      sign: "waiting",
+      unread: false,
+      status: "PR #12 · CI の実行中",
+      lastActivityAt: minutes(3),
+    },
+  ],
+};
+
 const workingResponse: SwitcherResponse = {
   ...response,
   conversations: [
@@ -312,7 +336,7 @@ it("（US-090）切り替えの窓の会話の行の作業中の記号は、左�
   });
 });
 
-it("（US-090）切り替えの窓の待ちの会話の行には ○ と「待ち」が出て、状態の記号の読み上げの名前は「待ち」になる", async () => {
+it("（US-090）切り替えの窓の PR の待ちの会話の行には ○ と「待ち」が出て、状態の記号の読み上げの名前は「待ち」になる", async () => {
   const { dialog } = await openSwitcher(async () => workingResponse);
   await within(dialog).findAllByRole("option");
   const waitingRow = within(dialog)
@@ -330,6 +354,29 @@ it("（US-090）切り替えの窓の待ちの会話の行には ○ と「待�
     images: ["会話", "待ち"],
     sign: "○",
     text: "○待機中の会話待ち · 2分前shop-api",
+  });
+});
+
+it("（US-090）切り替えの窓のマージ承認待ちの会話の行の状態の記号は、待ちの ○ ではなく PR のアイコンになり、状態の語と読み上げの名前は「マージ承認待ち」になる", async () => {
+  const { dialog } = await openSwitcher(async () => mergeResponse);
+  await within(dialog).findAllByRole("option");
+  const mergeRow = within(dialog)
+    .getAllByRole("option")
+    .find((row) => row.textContent?.includes("マージ承認待ちの会話"));
+  const sign = mergeRow && within(mergeRow).getByRole("img", { name: "マージ承認待ち" });
+  expect(
+    mergeRow &&
+      sign && {
+        images: within(mergeRow)
+          .getAllByRole("img")
+          .map((image) => image.getAttribute("aria-label")),
+        glyph: sign.querySelector(".nf")?.textContent,
+        text: textWithoutIcons(mergeRow),
+      },
+  ).toEqual({
+    images: ["会話", "マージ承認待ち"],
+    glyph: "",
+    text: "マージ承認待ちの会話マージ承認待ち · 2分前shop-apiプロジェクトのディレクトリ · Claude Code",
   });
 });
 

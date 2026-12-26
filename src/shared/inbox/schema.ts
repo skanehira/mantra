@@ -132,7 +132,7 @@ const switcherTarget = {
   id: z.string(),
   projectId: z.string(),
   title: z.string(),
-  sign: signSchema,
+  sign: treeSignSchema,
   unread: z.boolean(),
   status: z.string(),
   lastActivityAt: z.number(),

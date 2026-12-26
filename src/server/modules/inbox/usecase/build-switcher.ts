@@ -1,6 +1,11 @@
 import type { InboxCard, SwitcherResponse } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, SwitcherSources } from "../domain/ports";
-import { projectCards, treeConversations } from "./build-inbox";
+import {
+  projectCards,
+  treeConversationSign,
+  treeConversations,
+  type PlacedCard,
+} from "./build-inbox";
 
 type Counts = SwitcherResponse["projects"][number]["counts"];
 const counted = ["decision", "instruction", "working"] as const;
@@ -11,12 +16,12 @@ function countSigns(cards: readonly InboxCard[]): Counts {
   ) as Counts;
 }
 
-function cardFields(card: InboxCard | undefined) {
+function cardFields(placed: PlacedCard | undefined) {
   return {
-    sign: card?.sign ?? "waiting",
-    unread: card?.unread ?? false,
-    status: card?.status ?? "",
-    lastActivityAt: card?.lastActivityAt ?? 0,
+    sign: placed ? treeConversationSign(placed.column, placed.card.sign) : "waiting",
+    unread: placed?.card.unread ?? false,
+    status: placed?.card.status ?? "",
+    lastActivityAt: placed?.card.lastActivityAt ?? 0,
   } as const;
 }
 
@@ -28,7 +33,7 @@ export function buildSwitcher(sources: SwitcherSources, deps: InboxDependencies)
   const boards = snapshot.projects.map((project) => {
     const placed = projectCards(project, deps);
     const cards = placed.map(({ card }) => card);
-    const byKey = new Map(cards.map((card) => [card.key, card]));
+    const byKey = new Map(placed.map((entry) => [entry.card.key, entry]));
     const conversations = treeConversations(project, placed).map((c) => {
       const detail = sources.conversations.get(c.id);
       return {

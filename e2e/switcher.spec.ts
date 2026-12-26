@@ -43,7 +43,10 @@ test("（US-090）`Space p` で切り替えの窓を開き、表示中でない�
     await expect(
       dialog.getByRole("option").filter({ hasText: "予約の空き枠を実装する" }),
     ).toBeVisible();
-    await capture(page, "切り替えの窓を開いた状態 (マージ承認待ちの会話が ○ と待ちで並ぶ)");
+    await capture(
+      page,
+      "切り替えの窓を開いた状態 (マージ承認待ちの会話が PR のアイコンとマージ承認待ちで並ぶ)",
+    );
     await page.keyboard.type("目並");
     await expect(dialog.getByRole("option", { selected: true })).toContainText("目次の並べ替え");
     await capture(page, "切り替えの窓で題名の離れた文字を打った状態");
