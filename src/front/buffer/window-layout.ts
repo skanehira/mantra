@@ -73,7 +73,7 @@ export function resizeLeaf(
   kind: ResizeKind,
 ): { node: LayoutNode; changed: boolean } {
   const path = leafPath(node, id);
-  if (!path) return { node, changed: false };
+  if (path === null) return { node, changed: false };
   const axis: SplitDirection = kind === "narrow" || kind === "widen" ? "horizontal" : "vertical";
   const widen = kind === "widen" || kind === "taller";
   for (let depth = path.length - 1; depth >= 0; depth -= 1) {
@@ -81,32 +81,30 @@ export function resizeLeaf(
     if (step.node.kind !== "split" || step.node.direction !== axis) continue;
     const delta = (step.index === 0) === widen ? RATIO_STEP : -RATIO_STEP;
     const next = step.node.ratio + delta;
-    if (next < RATIO_MIN - 1e-9 || next > RATIO_MAX + 1e-9) return { node, changed: false };
+    // 0.05 の足し引きの浮動小数点の誤差 (1e-16 程度) だけを許し、0.1 未満・0.9 超は変えない。
+    if (next < RATIO_MIN - 1e-14 || next > RATIO_MAX + 1e-14) return { node, changed: false };
     const ratio = Math.min(RATIO_MAX, Math.max(RATIO_MIN, Math.round(next * 1e9) / 1e9));
-    return { node: replaceRatioAt(node, path, depth, ratio), changed: true };
+    return { node: replaceRatioAt(node as LayoutSplit, path, depth, ratio), changed: true };
   }
   return { node, changed: false };
 }
 
 function replaceRatioAt(
-  node: LayoutNode,
+  node: LayoutSplit,
   steps: PathStep[],
   depth: number,
   ratio: number,
-): LayoutNode {
-  if (node.kind !== "split") return node;
+): LayoutSplit {
   if (depth === 0) return { ...node, ratio };
   const [head, ...rest] = steps;
-  if (head.node !== node) return node;
-  return head.index === 0
-    ? {
-        ...node,
-        children: [replaceRatioAt(node.children[0], rest, depth - 1, ratio), node.children[1]],
-      }
-    : {
-        ...node,
-        children: [node.children[0], replaceRatioAt(node.children[1], rest, depth - 1, ratio)],
-      };
+  const children: [LayoutNode, LayoutNode] = [node.children[0], node.children[1]];
+  children[head.index] = replaceRatioAt(
+    node.children[head.index] as LayoutSplit,
+    rest,
+    depth - 1,
+    ratio,
+  );
+  return { ...node, children };
 }
 
 type PathStep = { node: LayoutNode; index: 0 | 1 };
@@ -121,12 +119,10 @@ function leafPath(node: LayoutNode, id: string): PathStep[] | null {
 }
 
 export function moveLeaf(node: LayoutNode, id: string, edge: MoveEdge): LayoutNode {
-  const ids = layoutIds(node);
-  if (ids.length <= 1 || !ids.includes(id)) return node;
   const detached = detachLeaf(node, id);
-  if (!detached || detached.rest === null) return node;
-  const leaf = detached.leaf;
-  const rest = detached.rest;
+  if (detached === null) return node;
+  const { leaf, rest } = detached;
+  if (rest === null) return node;
   const direction: SplitDirection = edge === "left" || edge === "right" ? "horizontal" : "vertical";
   const first = edge === "left" || edge === "up";
   if (rest.kind === "split" && rest.direction === direction) {
@@ -209,8 +205,6 @@ export function layoutRects(node: LayoutNode): Map<string, Rect> {
   return rects;
 }
 
-const EPSILON = 1e-9;
-
 export function neighborOf(
   node: LayoutNode,
   id: string,
@@ -220,34 +214,35 @@ export function neighborOf(
   const current = rects.get(id);
   if (!current) return null;
   const order = layoutIds(node);
-  const candidates: { id: string; distance: number; overlap: number; index: number }[] = [];
+  const candidates: { id: string; distance: number; overlap: number }[] = [];
   for (const candidate of order) {
     if (candidate === id) continue;
     const rect = rects.get(candidate)!;
     let distance: number;
     let overlap: number;
     if (direction === "left") {
-      if (rect.right > current.left + EPSILON) continue;
+      if (rect.right > current.left) continue;
       distance = current.left - rect.right;
       overlap = Math.min(current.bottom, rect.bottom) - Math.max(current.top, rect.top);
     } else if (direction === "right") {
-      if (rect.left < current.right - EPSILON) continue;
+      if (rect.left < current.right) continue;
       distance = rect.left - current.right;
       overlap = Math.min(current.bottom, rect.bottom) - Math.max(current.top, rect.top);
     } else if (direction === "up") {
-      if (rect.bottom > current.top + EPSILON) continue;
+      if (rect.bottom > current.top) continue;
       distance = current.top - rect.bottom;
       overlap = Math.min(current.right, rect.right) - Math.max(current.left, rect.left);
     } else {
-      if (rect.top < current.bottom - EPSILON) continue;
+      if (rect.top < current.bottom) continue;
       distance = rect.top - current.bottom;
       overlap = Math.min(current.right, rect.right) - Math.max(current.left, rect.left);
     }
-    if (overlap <= EPSILON) continue;
-    candidates.push({ id: candidate, distance, overlap, index: order.indexOf(candidate) });
+    if (overlap <= 0) continue;
+    candidates.push({ id: candidate, distance, overlap });
   }
   if (!candidates.length) return null;
-  candidates.sort((a, b) => a.distance - b.distance || b.overlap - a.overlap || a.index - b.index);
+  // 候補は並び順に押し込んでいるので、安定な sort は同点のときに並び順で先のものを先に残す。
+  candidates.sort((a, b) => a.distance - b.distance || b.overlap - a.overlap);
   return candidates[0].id;
 }
 

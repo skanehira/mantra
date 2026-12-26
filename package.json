@@ -8,7 +8,8 @@
     "prod": "MANTRA_BUILD_OUT_DIR=.mantra-prod/dist vp build && node scripts/prod.mjs",
     "dev:runner": "node src/runner/dev.mjs",
     "test:built-server": "node --test scripts/test-built-server.ts",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "test:oracles": "vp test --run --config vitest.oracle.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.332",
@@ -49,6 +50,7 @@
     "@hono/vite-dev-server": "^0.26.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.2",
+    "@tanstack/oracles": "^0.0.11",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

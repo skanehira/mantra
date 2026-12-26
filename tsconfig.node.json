@@ -21,6 +21,7 @@
   },
   "include": [
     "vite.config.ts",
+    "vitest.oracle.config.ts",
     "playwright.config.ts",
     "e2e/**/*.ts",
     "src/server",
