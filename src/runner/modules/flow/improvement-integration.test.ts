@@ -4266,6 +4266,257 @@ it("改善案の AI のセッションの応答が 10 分を過ぎたら止め�
   });
 });
 
+it("改善案を作る AI のセッションの応答が 5 時間を過ぎたら止めて失敗にし、回の失敗の理由を残す", async () => {
+  prepare();
+  lesson("L");
+  sessions.set((params) => {
+    if (params.purpose === "improvement_edits")
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => resolve(err({ kind: "execution", message: "aborted" })),
+          { once: true },
+        );
+      });
+    return defaultReply(params);
+  });
+  const startedAt = f.runner.runtime.options.clock.now();
+  f.runner.lessons.manual();
+  await vi.waitFor(
+    () => expect(sessions.calls.some((call) => call.purpose === "improvement_edits")).toBe(true),
+    { interval: 1 },
+  );
+  await f.advanceTo(startedAt + 5 * 60 * 60 * 1000);
+  await f.runner.lessons.idle();
+  expect(rows()).toEqual([]);
+  expect(improvementState()!.lastError).toBe("改善案の処理が 5 時間以内に終わりませんでした。");
+});
+
+it("改善案の AI のセッションの出力のやり直しは、最初の呼び出しからの残り時間で打ち切られる", async () => {
+  prepare();
+  lesson("L");
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let attempts = 0;
+  let abortedAt: number | undefined;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group") {
+      attempts++;
+      if (attempts === 1) {
+        firstStarted.resolve();
+        return releaseFirst.promise.then(() => ok(completion("not json")));
+      }
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => {
+            abortedAt = f.runner.runtime.options.clock.now();
+            resolve(err({ kind: "execution", message: "aborted" }));
+          },
+          { once: true },
+        );
+      });
+    }
+    return defaultReply(params);
+  });
+  const startedAt = f.runner.runtime.options.clock.now();
+  const expiresAt = startedAt + 5 * 60 * 60 * 1000;
+  f.runner.lessons.manual();
+  await firstStarted.promise;
+  await f.advanceTo(expiresAt - 60_000);
+  releaseFirst.resolve();
+  await vi.waitFor(() => expect(attempts).toBe(2), { interval: 1 });
+  await f.advanceTo(expiresAt - 1);
+  expect(abortedAt).toBeUndefined();
+  await f.advanceTo(expiresAt);
+  await f.runner.lessons.idle();
+  expect(abortedAt).toBe(expiresAt);
+  expect(attempts).toBe(2);
+  expect(rows()).toEqual([]);
+  expect(improvementState()!.lastError).toBe("改善案の処理が 5 時間以内に終わりませんでした。");
+});
+
+it("5 時間の期限ちょうどに 1 回目の形が崩れた出力が返ったときは 2 回目を呼ばず、期限切れの失敗にする", async () => {
+  prepare();
+  lesson("L");
+  const firstStarted = deferred();
+  const releaseFirst = deferred();
+  let attempts = 0;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_group") {
+      attempts++;
+      if (attempts === 1) {
+        firstStarted.resolve();
+        return releaseFirst.promise.then(() => ok(completion("not json")));
+      }
+      return defaultReply(params);
+    }
+    return defaultReply(params);
+  });
+  const startedAt = f.runner.runtime.options.clock.now();
+  f.runner.lessons.manual();
+  await firstStarted.promise;
+  f.setTime(startedAt + 5 * 60 * 60 * 1000);
+  releaseFirst.resolve();
+  await f.runner.lessons.idle();
+  expect(attempts).toBe(1);
+  expect(rows()).toEqual([]);
+  expect(improvementState()!.lastError).toBe("改善案の処理が 5 時間以内に終わりませんでした。");
+});
+
+it("基準を見直す AI のセッションの応答が 5 時間を過ぎたら止めて失敗にし、回の失敗の理由を残して criteriaCheckedAt を進めない", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [created] = rows();
+  const item = itemsOf(created!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/reject`, { reason: "規則が重なる" });
+  const now = f.runner.runtime.options.clock.now();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: now,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  });
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "criteria_update")
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => resolve(err({ kind: "execution", message: "aborted" })),
+          { once: true },
+        );
+      });
+    return previous(params);
+  });
+  const startedAt = f.runner.runtime.options.clock.now();
+  f.runner.lessons.manual();
+  await vi.waitFor(
+    () => expect(sessions.calls.some((call) => call.purpose === "criteria_update")).toBe(true),
+    { interval: 1 },
+  );
+  await f.advanceTo(startedAt + 5 * 60 * 60 * 1000);
+  await f.runner.lessons.idle();
+  expect(improvementState()!.criteriaCheckedAt).toBeNull();
+  expect(improvementState()!.lastError).toBe("改善案の処理が 5 時間以内に終わりませんでした。");
+});
+
+it("反映を当て直す AI のセッションの応答が 5 時間を過ぎたら止めて失敗にし、当て直しの失敗の文を残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
+  let abortedAt: number | undefined;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_reapply_edits")
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => {
+            abortedAt = f.runner.runtime.options.clock.now();
+            resolve(err({ kind: "execution", message: "aborted" }));
+          },
+          { once: true },
+        );
+      });
+    return previous(params);
+  });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  const startedAt = f.runner.runtime.options.clock.now();
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await vi.waitFor(
+    () =>
+      expect(sessions.calls.some((call) => call.purpose === "improvement_reapply_edits")).toBe(
+        true,
+      ),
+    { interval: 1 },
+  );
+  const expiresAt = startedAt + 5 * 60 * 60 * 1000;
+  await f.advanceTo(expiresAt - 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(abortedAt).toBeUndefined();
+  await f.advanceTo(expiresAt);
+  await f.runner.improvements.idle();
+  expect(abortedAt).toBe(expiresAt);
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect(run.failures.map((failure) => failure.reason)).toEqual([
+    "最新の内容に変更を当て直す AI の呼び出しに失敗しました。",
+  ]);
+});
+
+it("失敗を AI と直す会話の AI のセッションの応答が 10 分を過ぎたら止めて失敗にし、セッションの記録は残す", async () => {
+  prepare();
+  lesson("L");
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await post("/improvements/apply", {
+    items: [{ itemId: item.id, headCommit: row!.headCommit }],
+  });
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_failure_reply")
+      return new Promise<SessionMockReply>((resolve) => {
+        params.signal.addEventListener(
+          "abort",
+          () => resolve(err({ kind: "execution", message: "aborted" })),
+          { once: true },
+        );
+      });
+    return previous(params);
+  });
+  expect(await respond(`/improvements/apply/${run.id}/messages`, { body: "直して" })).toMatchObject(
+    {
+      status: 202,
+    },
+  );
+  await vi.waitFor(
+    () =>
+      expect(sessions.calls.some((call) => call.purpose === "improvement_failure_reply")).toBe(
+        true,
+      ),
+    { interval: 1 },
+  );
+  const now = f.runner.runtime.options.clock.now();
+  await f.advanceTo(now + 600000);
+  await f.runner.improvements.idle();
+  const thread = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .where(eq(improvementApplyRuns.id, run.id))
+    .get()!;
+  expect(thread.replyingSince).toBeNull();
+  expect(thread.session).toMatchObject({
+    id: expect.any(String),
+    agent: "claude",
+    apiProvider: "default",
+    model: "fake",
+  });
+  expect(
+    f.db
+      .select()
+      .from(improvementFailureMessages)
+      .where(eq(improvementFailureMessages.threadId, run.id))
+      .all()
+      .at(-1),
+  ).toMatchObject({
+    author: "ai",
+    body: "返信できませんでした: 改善案の処理が 10 分以内に終わりませんでした。",
+    failed: true,
+  });
+});
+
 it("失敗を AI と直す会話の返信中は lastApply.replying を真にし、返信が終わると偽にする", async () => {
   prepare();
   lesson("L");

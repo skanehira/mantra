@@ -71,7 +71,7 @@ export type ImprovementSessionDependencies = {
 };
 
 type Settings = ReturnType<ImprovementSessionDependencies["settings"]>;
-type Deadline = { signal: AbortSignal; cancel: () => void };
+type Deadline = { signal: AbortSignal; cancel: () => void; expiresAt: number; message: string };
 type Handle = {
   session: AgentSession;
   iterator: AsyncIterator<AgentOutput>;
@@ -83,7 +83,19 @@ type OpenOutcome =
   | { kind: "error"; error: CompleteError };
 type TurnOutcome = { kind: "ok"; text: string } | { kind: "error"; error: CompleteError };
 
-const sessionMinutes = 10;
+const fiveHourLimit = {
+  minutes: 5 * 60,
+  message: "改善案の処理が 5 時間以内に終わりませんでした。",
+};
+const tenMinuteLimit = { minutes: 10, message: "改善案の処理が 10 分以内に終わりませんでした。" };
+const sessionLimits: Record<ImprovementPurpose, { minutes: number; message: string }> = {
+  improvement_group: fiveHourLimit,
+  improvement_edits: fiveHourLimit,
+  criteria_update: fiveHourLimit,
+  improvement_reapply_edits: fiveHourLimit,
+  improvement_comment_reply: tenMinuteLimit,
+  improvement_failure_reply: tenMinuteLimit,
+};
 const stoppedMessage = "改善案の処理を停止しました。";
 const agentFailureReasons = {
   usage_limit: "利用枠切れ",
@@ -95,14 +107,19 @@ const agentFailureReasons = {
 export function createImprovementSession(deps: ImprovementSessionDependencies) {
   const abortError = (deadline: Deadline): CompleteError => {
     if (deps.shutdown.aborted) return { message: "ランナーが終了しました。" };
-    if (deadline.signal.aborted)
-      return { message: "改善案の処理が 10 分以内に終わりませんでした。" };
+    if (deadline.signal.aborted) return { message: deadline.message };
     return { message: "ランナーが終了しました。" };
   };
-  const makeDeadline = (): Deadline => {
+  const makeDeadline = (purpose: ImprovementPurpose): Deadline => {
+    const limit = sessionLimits[purpose];
     const controller = new AbortController();
-    const cancel = deps.clock.setTimeout(() => controller.abort(), sessionMinutes * 60_000);
-    return { signal: AbortSignal.any([deps.shutdown, controller.signal]), cancel };
+    const cancel = deps.clock.setTimeout(() => controller.abort(), limit.minutes * 60_000);
+    return {
+      signal: AbortSignal.any([deps.shutdown, controller.signal]),
+      cancel,
+      expiresAt: deps.clock.now() + limit.minutes * 60_000,
+      message: limit.message,
+    };
   };
   const stopped = (deadline: Deadline) =>
     new Promise<never>((_resolve, reject) => {
@@ -309,70 +326,69 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
       (requestedModel === null || saved.model === requestedModel);
     let correction = "";
     let handle: Handle | null = null;
+    const deadline = makeDeadline(params.purpose);
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         const blocked = checkGate();
         if (blocked) return blocked;
-        const deadline = makeDeadline();
-        try {
-          if (handle === null) {
-            let opened = await openSession(
-              useResume,
+        if (attempt > 0 && deps.clock.now() >= deadline.expiresAt)
+          return err({ message: deadline.message });
+        if (handle === null) {
+          let opened = await openSession(
+            useResume,
+            saved,
+            settings,
+            requestedModel,
+            params as ImprovementSessionRun<unknown>,
+            deadline,
+          );
+          if (opened.kind === "retry_fresh") {
+            if (!useResume)
+              return err({ message: agentFailureReasons.connection, kind: "connection" });
+            useResume = false;
+            const blockedFresh = checkGate();
+            if (blockedFresh) return blockedFresh;
+            opened = await openSession(
+              false,
               saved,
               settings,
               requestedModel,
               params as ImprovementSessionRun<unknown>,
               deadline,
             );
-            if (opened.kind === "retry_fresh") {
-              if (!useResume)
-                return err({ message: agentFailureReasons.connection, kind: "connection" });
-              useResume = false;
-              const blockedFresh = checkGate();
-              if (blockedFresh) return blockedFresh;
-              opened = await openSession(
-                false,
-                saved,
-                settings,
-                requestedModel,
-                params as ImprovementSessionRun<unknown>,
-                deadline,
-              );
-            }
-            if (opened.kind === "retry_fresh")
-              return err({ message: agentFailureReasons.connection, kind: "connection" });
-            if (opened.kind !== "ready") return err(opened.error);
-            handle = opened.handle;
           }
-          const prompt =
-            attempt === 0
-              ? useResume
-                ? params.resumePrompt
-                : params.freshPrompt
-              : `前の回答の修正点\n${correction}`;
-          const outcome = await sendTurn(
-            handle,
-            prompt,
-            settings,
-            params as ImprovementSessionRun<unknown>,
-            deadline,
-          );
-          if (outcome.kind === "error") {
-            if (outcome.error.kind === "usage_limit" && params.round)
-              params.round.limit ??= outcome.error;
-            return err(outcome.error);
-          }
-          const checked = await params.validate(outcome.text, attempt);
-          if (checked.isOk()) return ok(checked.value);
-          correction = checked.error;
-        } finally {
-          deadline.cancel();
+          if (opened.kind === "retry_fresh")
+            return err({ message: agentFailureReasons.connection, kind: "connection" });
+          if (opened.kind !== "ready") return err(opened.error);
+          handle = opened.handle;
         }
+        const prompt =
+          attempt === 0
+            ? useResume
+              ? params.resumePrompt
+              : params.freshPrompt
+            : `前の回答の修正点\n${correction}`;
+        const outcome = await sendTurn(
+          handle,
+          prompt,
+          settings,
+          params as ImprovementSessionRun<unknown>,
+          deadline,
+        );
+        if (outcome.kind === "error") {
+          if (outcome.error.kind === "usage_limit" && params.round)
+            params.round.limit ??= outcome.error;
+          return err(outcome.error);
+        }
+        const checked = await params.validate(outcome.text, attempt);
+        if (checked.isOk()) return ok(checked.value);
+        correction = checked.error;
       }
       return err({
         message: `改善案の出力を 2 回とも反映できませんでした。${correction.split("\n").at(-1) ?? ""}`,
       });
     } finally {
+      deadline.cancel();
       handle?.close();
     }
   }
