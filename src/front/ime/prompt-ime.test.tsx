@@ -993,6 +993,36 @@ describe("日本語入力のキー", () => {
       shown: { doc: "", preedit: "今日は", focus: "今日", badge: "INSERT", ime: "on" },
     },
     {
+      name: "→ は注目する文節を右へ移す",
+      reading: "kyouha",
+      keys: [space, ["ArrowRight"]],
+      shown: { doc: "", preedit: "今日は", focus: "は", badge: "INSERT", ime: "on" },
+    },
+    {
+      name: "← は注目する文節を左へ移す",
+      reading: "kyouha",
+      keys: [space, ["ArrowRight"], ["ArrowLeft"]],
+      shown: { doc: "", preedit: "今日は", focus: "今日", badge: "INSERT", ime: "on" },
+    },
+    {
+      name: "右端の文節で → を押してもそれ以上動かず、確定しない",
+      reading: "kyouha",
+      keys: [space, ["ArrowRight"], ["ArrowRight"]],
+      shown: { doc: "", preedit: "今日は", focus: "は", badge: "INSERT", ime: "on" },
+    },
+    {
+      name: "左端の文節で ← を押してもそれ以上動かず、確定しない",
+      reading: "kyouha",
+      keys: [space, ["ArrowLeft"]],
+      shown: { doc: "", preedit: "今日は", focus: "今日", badge: "INSERT", ime: "on" },
+    },
+    {
+      name: "1 文節の変換中に → / ← を押しても文節は動かず、確定しない",
+      reading: "kyouha",
+      keys: [space, ctrl("o"), ["ArrowRight"], ["ArrowLeft"]],
+      shown: { doc: "", preedit: "今日は", focus: "今日は", badge: "INSERT", ime: "on" },
+    },
+    {
       name: "Ctrl+o は注目する文節を伸ばす",
       reading: "kyouha",
       keys: [space, ctrl("o")],
@@ -1057,6 +1087,74 @@ describe("日本語入力のキー", () => {
       badge: badge(),
       ime: controller.snapshot().ime,
     }).toEqual(shown);
+  });
+
+  it("変換中に → / ← で文節を移すと、候補のウィンドウは閉じていれば開かず、開いていればその文節の候補に替わる", async () => {
+    const { press, typeKeys, preedit, focus } = await mount();
+    await press("j", { ctrlKey: true });
+    await typeKeys("kyouha");
+    await press(" ");
+    await press("ArrowRight");
+    expect(screen.queryByRole("listbox", { name: "日本語入力の候補" })).toBeNull();
+    expect({ preedit: preedit(), focus: focus() }).toEqual({ preedit: "今日は", focus: "は" });
+    await press(" ");
+    expect(screen.getByText("2 / 2").parentElement?.textContent).toBe(
+      "2 / 2Space ↓ 次　↑ 前　Enter 確定",
+    );
+    await press("ArrowLeft");
+    expect(screen.getByText("1 / 3").parentElement?.textContent).toBe(
+      "1 / 3Space ↓ 次　↑ 前　Enter 確定",
+    );
+    expect({ preedit: preedit(), focus: focus() }).toEqual({ preedit: "今日葉", focus: "今日" });
+  });
+
+  it("読みの入力中に ← / → を押すと、未確定の文字を確定してからカーソルを動かす", async () => {
+    const left = await mount({ extra: { initialText: "ab" } });
+    act(() => left.view.dispatch({ selection: { anchor: 2 } }));
+    await left.press("j", { ctrlKey: true });
+    await left.typeKeys("ka");
+    await left.press("ArrowLeft");
+    expect({
+      doc: left.view.state.doc.toString(),
+      head: left.view.state.selection.main.head,
+      preedit: left.preedit(),
+    }).toEqual({ doc: "abか", head: 2, preedit: "" });
+
+    const right = await mount({ extra: { initialText: "xy" } });
+    act(() => right.view.dispatch({ selection: { anchor: 1 } }));
+    await right.press("j", { ctrlKey: true });
+    await right.typeKeys("ka");
+    await right.press("ArrowRight");
+    expect({
+      doc: right.view.state.doc.toString(),
+      head: right.view.state.selection.main.head,
+      preedit: right.preedit(),
+    }).toEqual({ doc: "xかy", head: 3, preedit: "" });
+  });
+
+  it("自動の候補が出ている読みの入力中に ← / → を押すと、選んだ候補を含めて確定してからカーソルを動かす", async () => {
+    const { view, press, typeKeys, preedit } = await mount({ extra: { initialText: "xy" } });
+    act(() => view.dispatch({ selection: { anchor: 1 } }));
+    await press("j", { ctrlKey: true });
+    await typeKeys("kanji");
+    expect(screen.getByRole("listbox", { name: "日本語入力の候補" })).toBeVisible();
+    await press("ArrowRight");
+    expect({
+      doc: view.state.doc.toString(),
+      head: view.state.selection.main.head,
+      preedit: preedit(),
+      window: screen.queryByRole("listbox", { name: "日本語入力の候補" }) !== null,
+    }).toEqual({ doc: "xかんじy", head: 5, preedit: "", window: false });
+
+    await typeKeys("kanji");
+    await press("2");
+    await press("ArrowLeft");
+    expect({
+      doc: view.state.doc.toString(),
+      head: view.state.selection.main.head,
+      preedit: preedit(),
+      window: screen.queryByRole("listbox", { name: "日本語入力の候補" }) !== null,
+    }).toEqual({ doc: "xかんじy感じ", head: 6, preedit: "", window: false });
   });
 });
 

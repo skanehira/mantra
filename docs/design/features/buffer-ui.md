@@ -941,7 +941,7 @@ type KeymapEntry = {
 | Enter、Tab | `prompt.completion.accept` | 選んでいる候補を入れる | 入力欄と本文の全体の語の欄の補完 (候補が 1 件以上並んでいるとき) | `buffer-ui` (入れる)、`conversation` (スキルとファイルの候補)、`stock-thread` (ストックの入力欄に候補を渡す)、`project-settings` (登録のパスの候補) |
 | Ctrl+e | `prompt.completion.close` | 補完のウィンドウを閉じる | 入力欄と本文の全体の語の欄の補完 (案内だけのときも含む) | `buffer-ui` |
 | Ctrl+j | `prompt.ime.toggle` | 日本語入力のオンとオフを切り替える (`context` は `prompt-ime`) | 入力欄 (Insert) | `prompt-ime` |
-| `;`、Space、Enter、Esc、Ctrl+g、↓ / ↑、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime` |
+| `;`、Space、Enter、Esc、Ctrl+g、↓ / ↑、Ctrl+n / Ctrl+p、Ctrl+f / Ctrl+b、← / →、Ctrl+o / Ctrl+i、F7、F10、Backspace、Ctrl+h、Ctrl+w、Ctrl+u | `prompt.ime.` で始まる動作 | ASCII モードを切り替える、変換する、確定する、候補と文節を選ぶなど。キーごとの動作と働く状態は `features/prompt-ime.md`「日本語入力のキー」の表にある | 入力欄の日本語入力 (日本語入力がオンのとき) | `prompt-ime` |
 | `Ctrl+]` | `terminal.normal` | Normal モードへ戻る。`:tmap` で割り当てを変えられる (BR-061) | ターミナルの入力中 | `worktree-terminal` |
 
 - 表の「処理を持つ機能」の名前は、`features/<名前>.md` の機能設計書を指す
