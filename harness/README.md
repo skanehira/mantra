@@ -67,7 +67,7 @@ skills/                     # スキル (1 スキル 1 ディレクトリ)
 agents/                     # subagent の原本 (md)
 codex-agents/               # Codex 用の subagent の TOML。agents/*.md から作る生成物
 guidelines/                 # 規約 (core・backend・frontend)
-scripts/                    # スキルと subagent が実行する deno のスクリプト
+scripts/                    # スキルと subagent が実行するスクリプト (deno・Node.js・シェル)
 tools/build-codex-agents.ts # codex-agents を作る道具
 docs/DESIGN.md              # 構成と配り方の設計
 ```
@@ -160,7 +160,7 @@ dev-spec の各フェーズ手順書は [dev-spec/references/](./skills/dev-spec
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [workflow-review](./skills/workflow-review/)             | git 差分を review-impl (テスト品質・設計準拠・コード品質・E2E) でレビュー。修正はメインループ直営 TDD                                                                                                                                                                                           |
 | [workflow-commit](./skills/workflow-commit/)             | Conventional Commit 形式でコミット (push はユーザが手動)                                                                                                                                                                                                                                        |
-| [workflow-create-pr](./skills/workflow-create-pr/)       | ローカルのコミット履歴と差分から PR を作成 (`.github/` のテンプレート自動検出)。`--draft` で Draft PR、`--evidence` で画面のスクリーンショットと API の実行結果を本文に載せて添付する |
+| [workflow-create-pr](./skills/workflow-create-pr/)       | ローカルのコミット履歴と差分から PR を作成 (`.github/` のテンプレート自動検出)。`--draft` で Draft PR、`--evidence` で画面の証跡 (スクリーンショットか動画) と API の実行結果を本文に載せて添付する |
 | [workflow-debate](./skills/workflow-debate/)             | 複数サブエージェントで議論を反復し、相違が収束するまで議題を検証                                                                                                                                                                                                                                |
 | [workflow-design-notes](./skills/workflow-design-notes/) | 議論しながら設計を固める進行様式。決定台帳 → 節目に DESIGN.md + docs/design/features/ へゼロから落とし込み                                                                                                                                                                                      |
 | [workflow-doc-write](./skills/workflow-doc-write/) | 文書ファイルを書く・直す手順。結論と理由の形で下書きし、改訂は節を書き直し、yomiyasu で推敲し、`doc_check.py` で、決まるまでの流れや確かめた範囲の書き込み・長い文・重複を検査する |

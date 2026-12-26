@@ -15,17 +15,8 @@ html_dir=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)
 html="$html_dir/$(basename -- "$1")"
 [ -f "$html" ] || { echo "not found: $html" >&2; exit 2; }
 
-playwright_version=1.65.1
-playwright_home="${XDG_CACHE_HOME:-$HOME/.cache}/dev-feat-spec/playwright"
-if [ ! -f "$playwright_home/node_modules/playwright/package.json" ]; then
-  echo "installing Playwright $playwright_version into $playwright_home (one-time)" >&2
-  mkdir -p "$playwright_home"
-  (cd "$playwright_home" && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --no-audit --no-fund "playwright@$playwright_version" >/dev/null) || {
-    echo "failed to install Playwright" >&2
-    exit 1
-  }
-fi
+. "$script_dir/../../../scripts/playwright-env.sh"
 
 out=$2
 shift 2
-NODE_PATH="$playwright_home/node_modules" node "$script_dir/sketch-shots.cjs" "$html" "$out" "$@"
+node "$script_dir/sketch-shots.cjs" "$html" "$out" "$@"
