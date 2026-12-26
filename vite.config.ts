@@ -3,7 +3,8 @@ import tailwindcss from "@tailwindcss/vite";
 import devServer from "@hono/vite-dev-server";
 import { execSync } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 import { normalizePath, type Plugin, type ViteDevServer } from "vite";
 import { launchDevRunner } from "./scripts/dev-runner";
@@ -143,6 +144,21 @@ function createBuildCommit(): string {
 const buildId = createBuildId();
 const buildCommit = createBuildCommit();
 
+const repositoryRoot = dirname(fileURLToPath(import.meta.url));
+
+function buildOutDir(name: string): string {
+  const configured = process.env.MANTRA_BUILD_OUT_DIR;
+  if (!configured) return `dist/${name}`;
+  const base = isAbsolute(configured) ? configured : resolve(repositoryRoot, configured);
+  return join(base, name);
+}
+
+const buildOutDirs = {
+  client: buildOutDir("client"),
+  server: buildOutDir("server"),
+  runner: buildOutDir("runner"),
+};
+
 const testCpuShare = 0.5;
 const expectedConcurrentTestRuns = 3;
 
@@ -180,23 +196,23 @@ export default defineConfig({
 
   environments: {
     client: {
-      build: { outDir: "dist/client" },
+      build: { outDir: buildOutDirs.client },
     },
     server: {
       consumer: "server",
       resolve: { external: ["node-pty"] },
       input: "src/server/main.ts",
-      build: { outDir: "dist/server" },
+      build: { outDir: buildOutDirs.server },
     },
     restore: {
       consumer: "server",
       input: "src/server/restore.ts",
-      build: { outDir: "dist/server", emptyOutDir: false },
+      build: { outDir: buildOutDirs.server, emptyOutDir: false },
     },
     update: {
       consumer: "server",
       input: "src/server/update.ts",
-      build: { outDir: "dist/server", emptyOutDir: false },
+      build: { outDir: buildOutDirs.server, emptyOutDir: false },
     },
     runner: {
       consumer: "server",
@@ -205,7 +221,7 @@ export default defineConfig({
         "timeline-mcp-relay": "src/runner/timeline-mcp-relay.mjs",
       },
       build: {
-        outDir: "dist/runner",
+        outDir: buildOutDirs.runner,
         rolldownOptions: {
           output: {
             entryFileNames: ({ name }) =>

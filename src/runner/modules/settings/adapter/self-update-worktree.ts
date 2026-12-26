@@ -93,7 +93,8 @@ export function createSelfUpdateWorktree(options: {
   const gitRun = options.gitRun ?? runGitCommand;
   const environment = (): NodeJS.ProcessEnv => {
     const path = withoutAppBin(process.env.PATH, options.appBin);
-    return { ...process.env, ...(path === undefined ? {} : { PATH: path }) };
+    const { MANTRA_BUILD_OUT_DIR: _buildOutDir, ...rest } = process.env;
+    return { ...rest, ...(path === undefined ? {} : { PATH: path }) };
   };
   const paths = (repository: string) => {
     const base = join(repository, ".mantra-update");

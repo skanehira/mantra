@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/prepare-node-pty.mjs",
-    "prod": "vp build && node scripts/prod.mjs",
+    "prod": "MANTRA_BUILD_OUT_DIR=.mantra-prod/dist vp build && node scripts/prod.mjs",
     "dev:runner": "node src/runner/dev.mjs",
     "test:built-server": "node --test scripts/test-built-server.ts",
     "e2e": "playwright test"

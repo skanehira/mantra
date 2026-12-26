@@ -146,7 +146,7 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 | 実装スキルの名前の付け方 (`features/design-implementation.md`「実装スキルを決める」) | 接頭辞の無いスキル名について、`harness/skills/<スキル名>/SKILL.md` があるか | あれば、新しい会話の最初のコマンドを `/harness:<スキル名>` にする |
 | 教訓を拾う AI に渡す目次 (`features/lessons.md`「拾う AI」) | `harness/skills/*/SKILL.md` と `harness/agents/*.md` の frontmatter の `name`・`description`、`harness/guidelines/` の下の `.md` のパス、`harness/skills/<スキル名>/references/playbooks/` の下の `.md` のパス | スキル・サブエージェント・規約・プレイブックの一覧。規約とプレイブックのパスは `guidelines/`・`skills/` から始まるハーネスのルートからの相対の形で書く |
 
-- アプリのリポジトリの場所は、ランナーが起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、ランナーがその値を使う (`features/operations.md`「環境変数」)
+- アプリのリポジトリの場所は、`vp run prod` では `scripts/prod.mjs` から渡されたルート、それ以外では既定の `dist/` の配置ではランナーが起動に使うファイルの 2 つ上のディレクトリとする。環境変数 `MANTRA_APP_REPOSITORY` があれば、ランナーがその値を使う (`features/operations.md`「環境変数」)
 - プレイブックのパスは、スキルの `references/playbooks/` の下の `.md` を、ハーネスのルートからの相対のパスで書く。目次ではスキル・サブエージェント・規約の後に置き、パスの順に並べる
 - `harness/skills/` が無いか読めないときは、2 つとも「ハーネスが無い」として扱う。名前に接頭辞を付けず、目次には「ハーネスは見つからない」と書く
 - frontmatter が読めないファイルは、目次から外す。外したことはランナーのログに出す

@@ -147,7 +147,7 @@ flowchart LR
 | マイグレーションの生成 (最新のスナップショットが無いあいだは、SQL と `meta/_journal.json` に手で足し、スナップショットは作らない) | `vp exec drizzle-kit generate --dialect sqlite --schema ./src/shared/db/schema.ts --out ./src/shared/db/migrations --breakpoints` |
 | E2E | `vp run e2e` |
 | コマンド行のシェルコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` |
-| 本番の起動 | `PORT=<port> vp run prod` (`vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
+| 本番の起動 | `PORT=<port> vp run prod` (`MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付けた `vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 | 自動の更新の TLA+ モデルの検査 | `docs/design/verification/auto-update/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
 
 - コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない。例外は `harness/` の下で、Deno と Python とシェルで動かすことと、自動の更新の TLA+ モデルの検査で `java` と `tla2tools.jar` を直接動かすことである。`harness/` は `vp check` と TypeScript の検査の対象から外す
@@ -190,6 +190,7 @@ flowchart LR
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書のファイルのパス。無ければ決まった場所を探す |
 | `MANTRA_LOG_LEVEL` | ログの細かさ |
 | `MANTRA_RESTORE_DELAY_MS`、`MANTRA_RESTORE_KILL_MS` | `vp run prod` の復元と自動の更新で、2 つのプロセスに終わるよう伝えるまでの待ち (復元のみ) と、強制で止めるまでの上限。テストが短くするために使う |
+| `MANTRA_BUILD_OUT_DIR` | `vp build` の出力先の親ディレクトリ。`vp run prod` が `.mantra-prod/dist` を渡す |
 | `MANTRA_UPDATE_FROM`、`MANTRA_UPDATE_TARGET` | 自動の更新の切り替えの処理が読む、元のコミットと対象のコミットの ID。`vp run prod` が渡す |
 | `NODE_ENV` | `production` のときを本番の起動とする。本番の起動では、偽物の指定があると起動を失敗させる |
 
@@ -725,6 +726,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
 - ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
+- 本番の成果物: `vp run prod` は `MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` でビルドし、画面のサーバーとランナーと復元と更新の処理を `.mantra-prod/dist` から動かす。main のチェックアウトの `dist/` は `vp build` の出力先で、動いている版の配信には使わない (`features/operations.md`「起動」)
 - 更新: `vp run prod` を止め、リポジトリを更新して `vp install` を行い、`vp run prod` で起動し直す。画面のサーバーとランナーの両方が入れ替わる。AI とアプリの作業がすべて止まっているときは、ランナーが起動から 30 分後 (設定した間隔、既定 30 分) と、そのあと 30 分ごとに最新の main との差を確かめ、一時の作業場所で作った新しい版を自動でも入れ替える (`features/operations.md`「更新」「自動の更新」)
 - バックアップ: SQLite のデータベースを、SQLite のバックアップの機能で写して 256 KiB のチャンクに分ける。同じ内容のチャンクは 1 回だけ zstd (水準 9) で圧縮して `backups/chunks/` に保存する。1 日分はチャンクの並びを書いた `backups/mantra-<YYYY-MM-DD>.db.idx` にし、既定で 3 日分を残す。日数は設定で変えられる。画像、日本語入力の学習、VAPID の鍵もデータベースにあるのでバックアップに含まれる。復元は、`vp run prod` が 2 つのプロセスを止めてから行う。手順は `features/operations.md` に書く
 - 古い会話の削除: ランナーは毎日 03:30 に、改善案の流れで消費済みになった閉じた会話を削除し、空き領域を片付ける。閉じただけの会話は時間では消さない。条件と手順は `features/operations.md`「データの削除」に書く
@@ -873,6 +875,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - CodeMirror Vim は、途中まで合う追加キーより、最後まで合う組み込みキーを先に使う。設定したプレフィックス (既定は Space) と `Ctrl+w` は先頭で受け止め、キー列が完成してから Vim に渡す。`f` / `t` などが次の文字を待つ間は、その文字を Vim に直接渡す
 - `src/front/main.tsx` で PC とスマホの組み立てを動的 import (`import()`) に分けると、`vp dev` で開いた直後のキー入力が届かないことがある。PC の E2E では、一覧が出てすぐの `Space n` で会話を始めるモーダルが開かずに落ちる。組み立ては静的に import し、端末の判定の後に一方の関数だけを呼ぶ (`features/phone.md`「実装の配置」)
 - 同じ worktree で `vp build` と `vp dev` を並行すると、最適化した依存の URL が古くなり、画面の読み込みが 504 になることがある。順に実行し、発生時は `vp dev --force` で再起動する
+- 同じ置き場所で `vp run prod` を二重に起動すると、2 つ目の起動の `vp build` が `.mantra-prod/dist` を作り直し、1 つ目が配信しているファイルを入れ替える。二重に起動しない (`features/operations.md`「起動」)
 - `vp dev` では、Hono の WebSocket の部品が使えない。WebSocket は `ws` の受け口を 1 つ作り、開発と本番の両方から同じものを呼ぶ (PoC `vite-plus-node-stack`)
 - `vp dev` のデータベースの接続・配信・WebSocket の受け口は、プロセスに 1 つのモジュールで持つ。HTTP ハンドラだけの HMR では、既存の接続と端末を保つ。`src/server/runtime.ts` やその依存を変更したときは、開発サーバーを再起動する。モジュールの再評価で接続の状態が失われるためである
 - Vite+ は SSR のモジュールローダーを閉じたあとに `closeServer` を呼ぶ。起動時に WebSocket の受け口と共有した端末の管理先を閉じ、ジョブの終了を待つ。`SIGINT` でも開発サーバーの終了処理を呼ぶ

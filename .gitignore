@@ -1,5 +1,6 @@
 .claude/worktrees/
 .mantra-update/
+.mantra-prod/
 node_modules/
 dist/
 test-results/

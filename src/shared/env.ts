@@ -1,4 +1,4 @@
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, sep } from "node:path";
 import { err, ok, type Result } from "neverthrow";
 
 export type Directories = {
@@ -62,8 +62,14 @@ export function readEnvironment(
   const production = env.NODE_ENV === "production";
   const forbidden =
     role === "runner"
-      ? ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"]
-      : ["MANTRA_GH", "MANTRA_INBOX_CLOSED_SHOWN"];
+      ? [
+          "MANTRA_AGENT",
+          "MANTRA_AGENT_SCRIPT",
+          "MANTRA_GH",
+          "MANTRA_APP_REPOSITORY",
+          "MANTRA_BUILD_OUT_DIR",
+        ]
+      : ["MANTRA_GH", "MANTRA_INBOX_CLOSED_SHOWN", "MANTRA_BUILD_OUT_DIR"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
@@ -103,6 +109,39 @@ export function readEnvironment(
   });
 }
 
+export function resolveRepositoryRoot(
+  entryPath: string,
+  argument: string | undefined,
+): Result<string, { message: string }> {
+  if (argument !== undefined && isAbsolute(argument)) return ok(argument);
+  if (entryPath.split(sep).includes(".mantra-prod"))
+    return err({
+      message:
+        "リポジトリのルートを求められません。起動の引数でリポジトリのルートを指定してください。",
+    });
+  return ok(dirname(dirname(dirname(entryPath))));
+}
+
+export type RunnerRoots = {
+  appRoot: string;
+  appBin: string;
+  repository: string;
+};
+
+export function resolveRunnerRoots(
+  entryPath: string,
+  argv: readonly string[],
+  appRepository: string | null,
+): Result<RunnerRoots, { message: string }> {
+  const argument =
+    argv[2] === "runner" && argv[3] !== undefined && isAbsolute(argv[3]) ? argv[3] : undefined;
+  return resolveRepositoryRoot(entryPath, argument).map((appRoot) => ({
+    appRoot,
+    appBin: join(appRoot, "node_modules", ".bin"),
+    repository: appRepository ?? appRoot,
+  }));
+}
+
 export function agentEnvironment(
   env: Variables,
   appBin: string | undefined,
@@ -112,6 +151,7 @@ export function agentEnvironment(
     PORT: _port,
     OLLAMA_API_KEY: _ollamaKey,
     FIREWORKS_API_KEY: _fireworksKey,
+    MANTRA_BUILD_OUT_DIR: _buildOutDir,
     ...rest
   } = env;
   if (appBin === undefined || rest.PATH === undefined) return rest;

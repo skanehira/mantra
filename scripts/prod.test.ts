@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -20,10 +21,16 @@ type ProdOptions = {
   runnerIgnoresStop?: boolean;
   stopDelayMs?: number;
   env?: Record<string, string>;
+  cwd?: string;
 };
 
 const restoreThatFinishes = `
-  const { readFileSync } = process.getBuiltinModule("node:fs");
+  const { readFileSync, writeFileSync } = process.getBuiltinModule("node:fs");
+  const path = process.getBuiltinModule("node:path");
+  writeFileSync(
+    path.join(process.env.MANTRA_TEST_ARGS_DIR, "restore.json"),
+    JSON.stringify({ script: process.argv[1], args: process.argv.slice(2) }),
+  );
   const alive = ["runner", "server"].filter((role) => {
     try {
       process.kill(Number(readFileSync(role + ".pid", "utf8")), 0);
@@ -37,17 +44,22 @@ const restoreThatFinishes = `
 const updateThatSwaps = `
   const fs = process.getBuiltinModule("node:fs");
   const path = process.getBuiltinModule("node:path");
-  const root = process.cwd();
+  const root = process.argv[2];
   const base = path.join(root, ".mantra-update");
   const old = path.join(base, "old");
+  const dist = path.join(root, ".mantra-prod", "dist");
+  fs.writeFileSync(
+    path.join(process.env.MANTRA_TEST_ARGS_DIR, "update.json"),
+    JSON.stringify(process.argv.slice(2)),
+  );
   fs.mkdirSync(old, { recursive: true });
-  if (fs.existsSync(path.join(root, "dist")))
-    fs.renameSync(path.join(root, "dist"), path.join(old, "dist"));
-  fs.renameSync(path.join(base, "new", "dist"), path.join(root, "dist"));
+  if (fs.existsSync(dist)) fs.renameSync(dist, path.join(old, "dist"));
+  fs.mkdirSync(path.dirname(dist), { recursive: true });
+  fs.renameSync(path.join(base, "new", "dist"), dist);
   if (fs.existsSync(path.join(base, "new", "node_modules"))) {
-    if (fs.existsSync(path.join(root, "node_modules")))
-      fs.renameSync(path.join(root, "node_modules"), path.join(old, "node_modules"));
-    fs.renameSync(path.join(base, "new", "node_modules"), path.join(root, "node_modules"));
+    const modules = path.join(root, "node_modules");
+    if (fs.existsSync(modules)) fs.renameSync(modules, path.join(old, "node_modules"));
+    fs.renameSync(path.join(base, "new", "node_modules"), modules);
   }
   console.log("update", process.env.MANTRA_UPDATE_FROM, process.env.MANTRA_UPDATE_TARGET);
 `;
@@ -57,11 +69,14 @@ const shortRestoreKillMs = "1500";
 
 function startProd(port?: string, options: ProdOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), "mantra-prod-"));
+  const argsDir = join(root, "args");
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
+  mkdirSync(argsDir);
   copyFileSync(new URL("./prod.mjs", import.meta.url), join(root, "scripts/prod.mjs"));
+  const dist = join(root, ".mantra-prod", "dist");
   for (const role of ["server", "runner"]) {
-    const dir = join(root, "dist", role);
+    const dir = join(dist, role);
     mkdirSync(dir, { recursive: true });
     const ignoresStop = role === "runner" && options.runnerIgnoresStop === true;
     const stopWait =
@@ -72,9 +87,16 @@ function startProd(port?: string, options: ProdOptions = {}) {
       join(dir, "main.js"),
       `
         const role = "${role}";
+        const build = "old";
         const fs = process.getBuiltinModule("node:fs");
+        const path = process.getBuiltinModule("node:path");
+        const root = process.argv[3] ?? process.cwd();
+        fs.writeFileSync(
+          path.join(process.env.MANTRA_TEST_ARGS_DIR, role + ".json"),
+          JSON.stringify(process.argv.slice(2)),
+        );
         process.on("error", () => {});
-        if (fs.existsSync("fail-start")) {
+        if (fs.existsSync(path.join(root, "fail-start"))) {
           console.log(role, "exited before ready");
           process.exit(1);
         }
@@ -86,7 +108,7 @@ function startProd(port?: string, options: ProdOptions = {}) {
         });
         process.once("SIGTERM", () => {
           ${stopWait}
-          if (requestedAt !== undefined) fs.writeFileSync(role + ".waited", String(Date.now() - requestedAt));
+          if (requestedAt !== undefined) fs.writeFileSync(path.join(root, role + ".waited"), String(Date.now() - requestedAt));
           console.log(role, ${ignoresStop ? '"ignored"' : '"stopped"'});
           ${ignoresStop ? "" : "process.exit(0);"}
         });
@@ -107,9 +129,9 @@ function startProd(port?: string, options: ProdOptions = {}) {
           );
         if (role === "server" && process.env.MANTRA_TEST_RESTORE_AFTER_MS)
           setTimeout(() => process.send({ type: "restore" }), Number(process.env.MANTRA_TEST_RESTORE_AFTER_MS));
-        if (role === "server" && fs.existsSync("after-update"))
+        if (role === "server" && fs.existsSync(path.join(root, "after-update")))
           setTimeout(() => process.send({ type: "restore" }), 50);
-        fs.writeFileSync(role + ".pid", String(process.pid));
+        fs.writeFileSync(path.join(root, role + ".pid"), String(process.pid));
         console.log(role, process.env.NODE_ENV, process.env.PORT, process.pid);
         const readyDelay = Number(process.env.MANTRA_TEST_READY_DELAY_MS ?? 0);
         const sendReady = () => {
@@ -120,15 +142,16 @@ function startProd(port?: string, options: ProdOptions = {}) {
       `,
     );
   }
-  writeFileSync(join(root, "dist", "server", "restore.js"), options.restore ?? restoreThatFinishes);
-  writeFileSync(join(root, "dist", "server", "update.js"), options.update ?? updateThatSwaps);
-  const child = spawn(process.execPath, ["scripts/prod.mjs"], {
-    cwd: root,
+  writeFileSync(join(dist, "server", "restore.js"), options.restore ?? restoreThatFinishes);
+  writeFileSync(join(dist, "server", "update.js"), options.update ?? updateThatSwaps);
+  const child = spawn(process.execPath, [join(root, "scripts", "prod.mjs")], {
+    cwd: options.cwd ?? root,
     env: {
       NODE_ENV: "development",
       PORT: port,
       MANTRA_RESTORE_DELAY_MS: "50",
       XDG_STATE_HOME: join(root, "state"),
+      MANTRA_TEST_ARGS_DIR: argsDir,
       ...options.env,
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -145,19 +168,27 @@ function startProd(port?: string, options: ProdOptions = {}) {
     if (line.done) throw new Error("起動・停止の通知を受け取る前に prod が終了しました");
     return line.value;
   }
-  return { root, child, closed, nextLine };
+  return { root, realRoot: realpathSync(root), argsDir, child, closed, nextLine };
 }
 
 it.each(["SIGTERM", "SIGINT", "SIGKILL"] as const)(
   "prod は本番設定で両方を起動し、グループに %s が届くと両方の終了処理が完了する",
   async (signal) => {
-    const { child, closed, nextLine } = startProd();
+    const { realRoot, argsDir, child, closed, nextLine } = startProd();
     expect([await nextLine(), await nextLine()]).toEqual(
       expect.arrayContaining([
         expect.stringMatching(/^runner production 5173 \d+$/),
         expect.stringMatching(/^server production 5173 \d+$/),
       ]),
     );
+    expect(JSON.parse(readFileSync(join(argsDir, "server.json"), "utf8"))).toEqual([
+      "server",
+      realRoot,
+    ]);
+    expect(JSON.parse(readFileSync(join(argsDir, "runner.json"), "utf8"))).toEqual([
+      "runner",
+      realRoot,
+    ]);
     process.kill(-child.pid!, signal);
     expect(new Set([await nextLine(), await nextLine()])).toEqual(
       new Set(["runner stopped", "server stopped"]),
@@ -194,7 +225,7 @@ const started = [
 ];
 
 it("画面のサーバーから復元を依頼されると、待ってから 2 つを止め、復元の処理を動かし、終わると 2 つを起動し直す", async () => {
-  const { root, child, closed, nextLine } = startProd(undefined, {
+  const { root, realRoot, argsDir, child, closed, nextLine } = startProd(undefined, {
     env: { MANTRA_RESTORE_DELAY_MS: "200" },
   });
   let current = [await nextLine(), await nextLine()];
@@ -207,6 +238,10 @@ it("画面のサーバーから復元を依頼されると、待ってから 2 �
     );
     expect(Number(readFileSync(join(root, "server.waited"), "utf8"))).toBeGreaterThanOrEqual(190);
     expect(await nextLine()).toBe("restore production after both stopped");
+    expect(JSON.parse(readFileSync(join(argsDir, "restore.json"), "utf8"))).toEqual({
+      script: join(realRoot, ".mantra-prod", "dist", "server", "restore.js"),
+      args: [],
+    });
     current = [await nextLine(), await nextLine()];
     expect(current).toEqual(expect.arrayContaining(started));
   }
@@ -347,20 +382,26 @@ function writeNewBuild(
 ) {
   const script = (role: "server" | "runner") => `
     const role = "${role}";
+    const build = "new";
     const fs = process.getBuiltinModule("node:fs");
     const path = process.getBuiltinModule("node:path");
+    const root = process.argv[3] ?? process.cwd();
+    fs.writeFileSync(
+      path.join(process.env.MANTRA_TEST_ARGS_DIR, role + ".json"),
+      JSON.stringify(process.argv.slice(2)),
+    );
     process.on("error", () => {});
-    if (fs.existsSync("fail-start")) {
+    if (fs.existsSync(path.join(root, "fail-start"))) {
       console.log(role, "exited before ready");
       process.exit(1);
     }
-    if (role === "server" && ${JSON.stringify(options.serverFails === true)} && fs.existsSync("fail-server")) {
+    if (role === "server" && ${JSON.stringify(options.serverFails === true)} && fs.existsSync(path.join(root, "fail-server"))) {
       console.log(role, "exited before ready");
       process.exit(1);
     }
     if (role === "runner" && ${JSON.stringify(options.runnerCleansUp === true)}) {
-      fs.rmSync(path.join(process.cwd(), ".mantra-update", "worktree"), { recursive: true, force: true });
-      fs.rmSync(path.join(process.cwd(), ".mantra-update", "new"), { recursive: true, force: true });
+      fs.rmSync(path.join(root, ".mantra-update", "worktree"), { recursive: true, force: true });
+      fs.rmSync(path.join(root, ".mantra-update", "new"), { recursive: true, force: true });
     }
     setTimeout(() => process.exit(99), 10000);
     process.on("message", (message) => {
@@ -372,7 +413,7 @@ function writeNewBuild(
       process.exit(0);
     });
     process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
-    if (role === "server" && fs.existsSync("after-update"))
+    if (role === "server" && fs.existsSync(path.join(root, "after-update")))
       setTimeout(() => process.send({ type: "restore" }), 50);
     console.log(role, "new", process.env.NODE_ENV, process.env.PORT, process.pid);
     const readyDelay = Number(process.env.MANTRA_TEST_READY_DELAY_MS ?? 0);
@@ -392,12 +433,14 @@ function writeNewBuild(
   writeFileSync(join(root, "node_modules", "pkg", "index.js"), "old");
 }
 
-it("ランナーから更新を依頼されると、2 つを止めて切り替えの処理を動かし、入れ替えて起動し直し、両方が ready を返したら古いものを消す", async () => {
-  const { root, child, closed, nextLine } = startProd(undefined, {
+it("ランナーから更新を依頼されると、2 つを止めて切り替えの処理を動かし、.mantra-prod/dist を入れ替えて起動し直し、両方が ready を返したら古いものを消す", async () => {
+  const { root, realRoot, argsDir, child, closed, nextLine } = startProd(undefined, {
     env: { MANTRA_TEST_READY_DELAY_MS: "400", MANTRA_TEST_LOG_MESSAGES: "1" },
   });
   const current = [await nextLine(), await nextLine()];
   writeNewBuild(root);
+  mkdirSync(join(root, "dist", "server"), { recursive: true });
+  writeFileSync(join(root, "dist", "server", "main.js"), "main");
   mkdirSync(join(root, "state", "mantra"), { recursive: true });
   writeFileSync(join(root, "state", "mantra", "update-result.json"), "{}");
   process.kill(pidOf(current, "runner"), "SIGHUP");
@@ -414,12 +457,16 @@ it("ランナーから更新を依頼されると、2 つを止めて切り替�
   expect(await nextMatching(nextLine, /^update /)).toBe(
     `update ${"1".repeat(40)} ${"2".repeat(40)}`,
   );
+  expect(JSON.parse(readFileSync(join(argsDir, "update.json"), "utf8"))).toEqual([realRoot]);
   expect(await nextMatching(nextLine, /^runner new /)).toMatch(/^runner new production 5173 \d+$/);
   expect(await nextMatching(nextLine, /^server new /)).toMatch(/^server new production 5173 \d+$/);
-  expect(existsSync(join(root, ".mantra-update", "old", "dist", "server", "main.js"))).toBe(true);
-  expect(readFileSync(join(root, "dist", "server", "main.js"), "utf8")).toContain(
-    'const role = "server"',
+  expect(
+    readFileSync(join(root, ".mantra-update", "old", "dist", "server", "main.js"), "utf8"),
+  ).toContain('const build = "old"');
+  expect(readFileSync(join(root, ".mantra-prod", "dist", "server", "main.js"), "utf8")).toContain(
+    'const build = "new"',
   );
+  expect(readFileSync(join(root, "dist", "server", "main.js"), "utf8")).toBe("main");
   expect(readFileSync(join(root, "node_modules", "pkg", "index.js"), "utf8")).toBe("new");
   expect(await nextMatching(nextLine, "更新を終えました。")).toBe("更新を終えました。");
   expect(existsSync(join(root, ".mantra-update", "old"))).toBe(false);
@@ -474,13 +521,14 @@ it("起動の知らせの前に子が終わったら古いものを残して失�
   const update = `
     const fs = process.getBuiltinModule("node:fs");
     const path = process.getBuiltinModule("node:path");
-    const old = path.join(process.cwd(), ".mantra-update", "old");
+    const root = process.argv[2];
+    const old = path.join(root, ".mantra-update", "old");
     fs.mkdirSync(path.join(old, "dist"), { recursive: true });
     fs.writeFileSync(path.join(old, "dist", "marker.txt"), "old");
-    fs.writeFileSync(path.join(process.cwd(), "fail-start"), "1");
+    fs.writeFileSync(path.join(root, "fail-start"), "1");
     console.log("update prepared");
   `;
-  const { root, closed, nextLine } = startProd(undefined, { update });
+  const { root, realRoot, closed, nextLine } = startProd(undefined, { update });
   const current = [await nextLine(), await nextLine()];
   process.kill(pidOf(current, "runner"), "SIGHUP");
 
@@ -489,7 +537,7 @@ it("起動の知らせの前に子が終わったら古いものを残して失�
     nextLine,
     /古い版は .*\.mantra-update\/old\/dist と .*\.mantra-update\/old\/node_modules に残っています。/,
   );
-  expect(oldLine).toContain(join(root, ".mantra-update", "old", "dist"));
+  expect(oldLine).toContain(join(realRoot, ".mantra-update", "old", "dist"));
   expect(await closed).toEqual([1, null]);
   expect(existsSync(join(root, ".mantra-update", "old", "dist", "marker.txt"))).toBe(true);
 });
@@ -498,18 +546,19 @@ it("新しい版のランナーが起動の後始末を済ませたあとに画�
   const update = `
     const fs = process.getBuiltinModule("node:fs");
     const path = process.getBuiltinModule("node:path");
-    const root = process.cwd();
+    const root = process.argv[2];
     const base = path.join(root, ".mantra-update");
     const old = path.join(base, "old");
+    const dist = path.join(root, ".mantra-prod", "dist");
     fs.mkdirSync(old, { recursive: true });
-    if (fs.existsSync(path.join(root, "dist")))
-      fs.renameSync(path.join(root, "dist"), path.join(old, "dist"));
-    fs.renameSync(path.join(base, "new", "dist"), path.join(root, "dist"));
+    if (fs.existsSync(dist)) fs.renameSync(dist, path.join(old, "dist"));
+    fs.mkdirSync(path.dirname(dist), { recursive: true });
+    fs.renameSync(path.join(base, "new", "dist"), dist);
     fs.mkdirSync(path.join(base, "worktree"), { recursive: true });
     fs.writeFileSync(path.join(base, "worktree", "marker.txt"), "leftover");
     console.log("update swapped");
   `;
-  const { root, closed, nextLine } = startProd(undefined, { update });
+  const { root, realRoot, closed, nextLine } = startProd(undefined, { update });
   const current = [await nextLine(), await nextLine()];
   writeNewBuild(root, { runnerCleansUp: true, serverFails: true });
   writeFileSync(join(root, "fail-server"), "1");
@@ -521,7 +570,7 @@ it("新しい版のランナーが起動の後始末を済ませたあとに画�
     nextLine,
     /古い版は .*\.mantra-update\/old\/dist と .*\.mantra-update\/old\/node_modules に残っています。/,
   );
-  expect(failure).toContain(join(root, ".mantra-update", "old", "dist"));
+  expect(failure).toContain(join(realRoot, ".mantra-update", "old", "dist"));
   expect(await closed).toEqual([1, null]);
   expect(existsSync(join(root, ".mantra-update", "old", "dist", "server", "main.js"))).toBe(true);
   expect(existsSync(join(root, ".mantra-update", "worktree"))).toBe(false);
@@ -532,13 +581,14 @@ it("更新の途中に来た復元の依頼には restore-denied を返し、res
   const update = `
     const fs = process.getBuiltinModule("node:fs");
     const path = process.getBuiltinModule("node:path");
-    const root = process.cwd();
+    const root = process.argv[2];
     const base = path.join(root, ".mantra-update");
     const old = path.join(base, "old");
+    const dist = path.join(root, ".mantra-prod", "dist");
     fs.mkdirSync(old, { recursive: true });
-    if (fs.existsSync(path.join(root, "dist")))
-      fs.renameSync(path.join(root, "dist"), path.join(old, "dist"));
-    fs.renameSync(path.join(base, "new", "dist"), path.join(root, "dist"));
+    if (fs.existsSync(dist)) fs.renameSync(dist, path.join(old, "dist"));
+    fs.mkdirSync(path.dirname(dist), { recursive: true });
+    fs.renameSync(path.join(base, "new", "dist"), dist);
     fs.writeFileSync(path.join(root, "after-update"), "1");
     console.log("update swapped");
   `;
@@ -638,4 +688,93 @@ it("切り替えているあいだに停止の合図を受けると、切り替�
   expect(await nextMatching(nextLine, "update done")).toBe("update done");
   expect(await closed).toEqual([0, null]);
   await expect(nextLine()).rejects.toThrow("prod が終了しました");
+});
+
+it("cwd をリポジトリのルート以外にして起動しても、子と更新の切り替えの処理には求めたリポジトリのルートが渡り、起動の知らせのあとに .mantra-update/old を消す", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "mantra-prod-cwd-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const { root, realRoot, argsDir, child, closed, nextLine } = startProd(undefined, {
+    cwd,
+    env: { MANTRA_TEST_READY_DELAY_MS: "400" },
+  });
+  const current = [await nextLine(), await nextLine()];
+  expect(JSON.parse(readFileSync(join(argsDir, "server.json"), "utf8"))).toEqual([
+    "server",
+    realRoot,
+  ]);
+  expect(JSON.parse(readFileSync(join(argsDir, "runner.json"), "utf8"))).toEqual([
+    "runner",
+    realRoot,
+  ]);
+  writeNewBuild(root);
+  process.kill(pidOf(current, "runner"), "SIGHUP");
+
+  expect(await nextMatching(nextLine, "更新のために画面のサーバーとランナーを止めます。")).toBe(
+    "更新のために画面のサーバーとランナーを止めます。",
+  );
+  expect(
+    new Set([
+      await nextMatching(nextLine, / (?:stopped|ignored)$/),
+      await nextMatching(nextLine, / (?:stopped|ignored)$/),
+    ]),
+  ).toEqual(new Set(["runner stopped", "server stopped"]));
+  expect(await nextMatching(nextLine, /^update /)).toBe(
+    `update ${"1".repeat(40)} ${"2".repeat(40)}`,
+  );
+  expect(JSON.parse(readFileSync(join(argsDir, "update.json"), "utf8"))).toEqual([realRoot]);
+  expect(await nextMatching(nextLine, /^runner new /)).toMatch(/^runner new production 5173 \d+$/);
+  expect(await nextMatching(nextLine, /^server new /)).toMatch(/^server new production 5173 \d+$/);
+  expect(readFileSync(join(root, ".mantra-prod", "dist", "server", "main.js"), "utf8")).toContain(
+    'const build = "new"',
+  );
+  expect(await nextMatching(nextLine, "更新を終えました。")).toBe("更新を終えました。");
+  expect(existsSync(join(root, ".mantra-update", "old"))).toBe(false);
+  expect(existsSync(join(cwd, ".mantra-update", "old"))).toBe(false);
+
+  process.kill(-child.pid!, "SIGTERM");
+  expect(
+    new Set([
+      await nextMatching(nextLine, / new stopped$/),
+      await nextMatching(nextLine, / new stopped$/),
+    ]),
+  ).toEqual(new Set(["runner new stopped", "server new stopped"]));
+  expect(await closed).toEqual([0, null]);
+});
+
+it("cwd をリポジトリのルート以外にして起動し、新しい版の起動に失敗したときは求めたリポジトリのルートの古い版の場所を表示する", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "mantra-prod-cwd-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const update = `
+    const fs = process.getBuiltinModule("node:fs");
+    const path = process.getBuiltinModule("node:path");
+    const root = process.argv[2];
+    const old = path.join(root, ".mantra-update", "old");
+    fs.mkdirSync(path.join(old, "dist"), { recursive: true });
+    fs.writeFileSync(path.join(old, "dist", "marker.txt"), "old");
+    fs.writeFileSync(path.join(root, "fail-start"), "1");
+    console.log("update prepared");
+  `;
+  const { root, realRoot, closed, nextLine } = startProd(undefined, { cwd, update });
+  const current = [await nextLine(), await nextLine()];
+  process.kill(pidOf(current, "runner"), "SIGHUP");
+
+  expect(await nextMatching(nextLine, "update prepared")).toBe("update prepared");
+  const oldLine = await nextMatching(
+    nextLine,
+    /古い版は .*\.mantra-update\/old\/dist と .*\.mantra-update\/old\/node_modules に残っています。/,
+  );
+  expect(oldLine).toContain(join(realRoot, ".mantra-update", "old", "dist"));
+  expect(await closed).toEqual([1, null]);
+  expect(existsSync(join(root, ".mantra-update", "old", "dist", "marker.txt"))).toBe(true);
+});
+
+it("package.json の prod は MANTRA_BUILD_OUT_DIR=.mantra-prod/dist を付けて vp build を呼ぶ", () => {
+  const packageJson = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as {
+    scripts: { prod: string };
+  };
+  expect(packageJson.scripts.prod).toBe(
+    "MANTRA_BUILD_OUT_DIR=.mantra-prod/dist vp build && node scripts/prod.mjs",
+  );
 });

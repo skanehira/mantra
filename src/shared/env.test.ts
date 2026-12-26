@@ -6,6 +6,7 @@ import {
   ollamaCloudEnvironment,
   readEnvironment,
   resolveDirectories,
+  resolveRunnerRoots,
 } from "./env";
 
 describe("起動の環境変数", () => {
@@ -34,6 +35,16 @@ describe("起動の環境変数", () => {
       "server",
       { NODE_ENV: "production", MANTRA_INBOX_CLOSED_SHOWN: "2" },
       "本番では MANTRA_INBOX_CLOSED_SHOWN を指定できません。",
+    ],
+    [
+      "runner",
+      { NODE_ENV: "production", MANTRA_BUILD_OUT_DIR: ".mantra-prod/dist" },
+      "本番では MANTRA_BUILD_OUT_DIR を指定できません。",
+    ],
+    [
+      "server",
+      { NODE_ENV: "production", MANTRA_BUILD_OUT_DIR: ".mantra-prod/dist" },
+      "本番では MANTRA_BUILD_OUT_DIR を指定できません。",
     ],
     [
       "runner",
@@ -270,14 +281,92 @@ describe("Ollama Cloud の環境変数", () => {
     });
   });
 
-  it("AI に渡す共通の環境から OLLAMA_API_KEY と FIREWORKS_API_KEY を外す", () => {
+  it("AI に渡す共通の環境から OLLAMA_API_KEY・FIREWORKS_API_KEY・MANTRA_BUILD_OUT_DIR を外す", () => {
     expect(
       agentEnvironment(
-        { PATH: "/usr/bin", OLLAMA_API_KEY: "secret", FIREWORKS_API_KEY: "fw-secret" },
+        {
+          PATH: "/usr/bin",
+          OLLAMA_API_KEY: "secret",
+          FIREWORKS_API_KEY: "fw-secret",
+          MANTRA_BUILD_OUT_DIR: ".mantra-prod/dist",
+        },
         undefined,
       ),
     ).toEqual({
       PATH: "/usr/bin",
+    });
+  });
+});
+
+describe("ランナーのリポジトリのルート", () => {
+  it("prod.mjs の子として渡された process.argv[3] からアプリのルートと node_modules/.bin を求める", () => {
+    expect(
+      resolveRunnerRoots(
+        "/repo/.mantra-prod/dist/runner/main.js",
+        ["node", "/repo/scripts/prod.mjs", "runner", "/app"],
+        null,
+      )._unsafeUnwrap(),
+    ).toEqual({
+      appRoot: "/app",
+      appBin: "/app/node_modules/.bin",
+      repository: "/app",
+    });
+  });
+
+  it("既定の dist の配置で引数が無ければ起動に使うファイルの 2 つ上のディレクトリを使う", () => {
+    expect(
+      resolveRunnerRoots(
+        "/repo/dist/runner/main.js",
+        ["node", "/repo/dist/runner/main.js"],
+        null,
+      )._unsafeUnwrap(),
+    ).toEqual({
+      appRoot: "/repo",
+      appBin: "/repo/node_modules/.bin",
+      repository: "/repo",
+    });
+  });
+
+  it("process.argv[2] が runner でないときは process.argv[3] が絶対パスでも使わない", () => {
+    expect(
+      resolveRunnerRoots(
+        "/repo/dist/runner/main.js",
+        ["node", "/repo/dist/runner/main.js", "server", "/app"],
+        null,
+      )._unsafeUnwrap(),
+    ).toEqual({
+      appRoot: "/repo",
+      appBin: "/repo/node_modules/.bin",
+      repository: "/repo",
+    });
+  });
+
+  it.each([
+    ["引数が無い", ["node", "/repo/scripts/prod.mjs", "runner"]],
+    ["絶対パスでない", ["node", "/repo/scripts/prod.mjs", "runner", "relative/app"]],
+  ] as const)(
+    ".mantra-prod の配置で%sときはリポジトリのルートを求められない理由を返す",
+    (_, argv) => {
+      expect(
+        resolveRunnerRoots("/repo/.mantra-prod/dist/runner/main.js", argv, null)._unsafeUnwrapErr(),
+      ).toEqual({
+        message:
+          "リポジトリのルートを求められません。起動の引数でリポジトリのルートを指定してください。",
+      });
+    },
+  );
+
+  it("MANTRA_APP_REPOSITORY があるときはアプリのリポジトリだけを上書きし、node_modules/.bin はアプリのルートから求める", () => {
+    expect(
+      resolveRunnerRoots(
+        "/repo/.mantra-prod/dist/runner/main.js",
+        ["node", "/repo/scripts/prod.mjs", "runner", "/app"],
+        "/other-repository",
+      )._unsafeUnwrap(),
+    ).toEqual({
+      appRoot: "/app",
+      appBin: "/app/node_modules/.bin",
+      repository: "/other-repository",
     });
   });
 });

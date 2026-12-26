@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,11 +44,11 @@ type BuiltServer = { port: number; home: string; child: ChildProcess };
 
 async function startBuiltServer(
   t: TestContext,
-  options: { ipc?: boolean } = {},
+  options: { ipc?: boolean; entry?: string } = {},
 ): Promise<BuiltServer> {
   const port = await unusedPort();
   const home = await mkdtemp(join(tmpdir(), "mantra-built-"));
-  const child = spawn(process.execPath, [fileURLToPath(entry)], {
+  const child = spawn(process.execPath, [options.entry ?? fileURLToPath(entry)], {
     cwd: home,
     env: builtEnvironment(home, port),
     stdio: options.ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
@@ -230,6 +230,15 @@ await test(
   { timeout: 20_000 },
   async (t) => {
     const { port, home, child } = await startBuiltServer(t, { ipc: true });
+    let resolveRestore: ((message: unknown) => void) | undefined;
+    const requested = new Promise<unknown>((resolve) => {
+      resolveRestore = resolve;
+    });
+    child.on("message", (message: unknown) => {
+      if ((message as { type?: string } | null)?.type !== "restore") return;
+      child.send({ type: "restore-accepted" });
+      resolveRestore?.(message);
+    });
     const data = join(home, "data", "mantra");
     const state = join(home, "state", "mantra");
     const database = new Database(join(data, "mantra.db"), { readonly: true });
@@ -238,7 +247,6 @@ await test(
     } finally {
       database.close();
     }
-    const requested = once(child, "message");
 
     const response = await fetch(`http://${host}:${port}/api/backup/restore`, {
       method: "POST",
@@ -254,7 +262,7 @@ await test(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     assert.deepEqual(accepted, { restarting: true, requestId: accepted.requestId });
-    assert.deepEqual((await requested)[0], { type: "restore" });
+    assert.deepEqual(await requested, { type: "restore" });
 
     const stopped = once(child, "close");
     child.kill("SIGTERM");
@@ -286,5 +294,98 @@ await test(
     });
     assert.equal(typeof receipt.at, "number");
     await assert.rejects(access(join(state, "restore.json")), { code: "ENOENT" });
+  },
+);
+
+const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const distClient = join(repositoryRoot, "dist", "client");
+
+async function listFiles(root: string, prefix = ""): Promise<string[]> {
+  const entries = await readdir(join(root, prefix), { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) files.push(...(await listFiles(root, relative)));
+    else files.push(relative);
+  }
+  return files.sort();
+}
+
+await test(
+  "実行用の成果物は main の dist から分かれ、main の dist を変えても配信するファイルと遅延チャンクは変わらない",
+  { timeout: 30_000 },
+  async (t) => {
+    const distDirectory = join(repositoryRoot, "dist");
+    try {
+      await access(join(distDirectory, "server", "main.js"));
+      await access(join(distDirectory, "client", "index.html"));
+    } catch (error) {
+      throw new Error("ビルド成果物を開けませんでした。vp build の結果を確認してください。", {
+        cause: error,
+      });
+    }
+    const testDirectory = join(repositoryRoot, ".mantra-prod", `test-${process.pid}`);
+    await mkdir(join(repositoryRoot, ".mantra-prod"), { recursive: true });
+    await cp(distDirectory, testDirectory, { recursive: true });
+    t.after(async () => {
+      await rm(testDirectory, { recursive: true, force: true });
+    });
+    const clientDirectory = join(testDirectory, "client");
+    const { port } = await startBuiltServer(t, {
+      entry: join(testDirectory, "server", "main.js"),
+    });
+    const base = `http://${host}:${port}`;
+    const request = { redirect: "manual", signal: t.signal } as const;
+    const assetFiles = await listFiles(join(clientDirectory, "assets"));
+    const lazyChunk = assetFiles.find((file) =>
+      /^mermaid\.core-.*\.js$/.test(file.split("/").at(-1) ?? ""),
+    );
+    assert.ok(lazyChunk, "遅延チャンク mermaid.core-*.js がありません。");
+
+    async function fetchServed() {
+      const indexResponse = await fetch(`${base}/conversations/abc`, request);
+      assert.equal(indexResponse.status, 200);
+      const html = await indexResponse.text();
+      const assets = new Map<string, Buffer>();
+      for (const file of assetFiles) {
+        const response = await fetch(`${base}/assets/${file}`, request);
+        assert.equal(response.status, 200, `/assets/${file} が 200 で返りません。`);
+        assets.set(file, Buffer.from(await response.arrayBuffer()));
+      }
+      return { html, assets };
+    }
+
+    const before = await fetchServed();
+    assert.equal(before.html, await readFile(join(clientDirectory, "index.html"), "utf8"));
+    for (const file of assetFiles) {
+      const artifact = await readFile(join(clientDirectory, "assets", file));
+      assert.ok(
+        before.assets.get(file)!.equals(artifact),
+        `/assets/${file} の内容が .mantra-prod の成果物と一致しません。`,
+      );
+    }
+    const lazyBefore = await fetch(`${base}/assets/${lazyChunk}`, request);
+    assert.equal(lazyBefore.status, 200);
+    await lazyBefore.body?.cancel();
+
+    const mainIndex = join(distClient, "index.html");
+    const original = await readFile(mainIndex);
+    try {
+      await writeFile(mainIndex, "<!doctype html><title>main の dist を書き換えた</title>");
+      const after = await fetchServed();
+      assert.equal(after.html, before.html);
+      assert.deepEqual([...after.assets.keys()], [...before.assets.keys()]);
+      for (const file of assetFiles) {
+        assert.ok(
+          after.assets.get(file)!.equals(before.assets.get(file)!),
+          `/assets/${file} の内容が main の dist を書き換えた後に変わりました。`,
+        );
+      }
+      const lazyAfter = await fetch(`${base}/assets/${lazyChunk}`, request);
+      assert.equal(lazyAfter.status, 200);
+      await lazyAfter.body?.cancel();
+    } finally {
+      await writeFile(mainIndex, original);
+    }
   },
 );

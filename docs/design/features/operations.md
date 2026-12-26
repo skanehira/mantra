@@ -24,7 +24,7 @@
 - 画面のサーバーと AI を動かすプロセスは別に動かす。開発中に画面のサーバーだけを起動し直しても、AI は止まらない (BR-069)
 - Mac の再起動や更新で起動し直すと、作業中か、バックグラウンドのタスクの終わりを待っていた AI はすべて止まる。止まった会話は、開発者が指示を送るまで動かさない
 - バックアップから戻すときは、画面のサーバーと AI を動かすプロセスを止めてから戻す
-- 更新は、AI とアプリの作業がすべて止まっているときに、アプリが 30 分ごと (設定で変えられる) に最新の main との差を確かめて自動で行う。取り込みやインストール、ビルドに失敗しても、今の版のまま動き続ける
+- 更新は、AI とアプリの作業がすべて止まっているときに、アプリが 30 分ごと (設定で変えられる) に最新の main との差を確かめて自動で行う。取り込みやインストール、ビルドに失敗しても、動いている版のまま動き続け、別の作業で main をビルドし直しても配る画面のファイルは変わらない
 - キーの割り当てとプレフィックスはサーバーに保存し、どの端末でもすぐに同じになる (BR-070, BR-071)。割り当てようとしたキーがすでに使われていれば、重なったキーを示し、どちらを使うかを選ばせる
 - エージェントが 10 個以上動き、会話が長くても、キーを押してから 0.1 秒以内に画面が応じる (BR-072)
 
@@ -42,12 +42,13 @@
 | 更新の確認から切り替えまでの流れ | シーケンス | 状態機械: ランナー・親・AI とアプリの作業・復元・停止の合図の間の順序を決める。移り変わる状態は TLA+ のモデルで確かめる |
 | 更新中のゲート | 不変条件 | デシジョンテーブル: ゲート中は AI とアプリの作業を始めないという 1 つの約束で決まる |
 | AI とアプリの作業がすべて止まっているかの判定 | なし | デシジョンテーブル: 条件の組み合わせで結果が変わるのではなく、挙げた作業のどれかが動いていれば止まっていないと扱う |
+| `vp run prod` が使うビルドの成果物の置き場所 | なし | 契約: 外部に入出力を約束するものではない。置き場所と、そこから動く処理を「起動」に書く。条件の組み合わせで結果が変わらない |
 
 ## 特性と検証
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | AI が作業しているあいだに更新でアプリを止めず、復元や二重の更新と重ならない | 受理済みの作業も含めた止まっている確認とゲートの確保を同じ同期の処理で行う、入口と作業を始める直前のゲート、別の作業場所でのビルドと親による入れ替え、TLA+ のモデル検査 | 確認と確保のあいだに作業が始まらないこと。準備から切り替えまでのあいだに新しい作業を始めないこと。受理済みの依頼が切り替えで残らないこと。復元や停止の合図と重なったときに版を壊さないこと | `docs/design/verification/auto-update/SelfUpdate.tla` を TLC で検査する。`full.cfg` (版 3 つ、作業 13 種) で 10 の不変条件と `NoDeadlock` が通り、わざと壊した `nogate.cfg`・`noidle.cfg`・`nostaged.cfg`・`nopending.cfg` で対応する不変条件が落ちる。合格の基準は、`full.cfg` で違反が 0 件、壊した 4 つでそれぞれ `NoWorkDuringSwitch` と `NoPendingDuringSwitch`・`NoWorkDuringSwitch`・`SwapOnlyBuilt`・`NoPendingDuringSwitch` と `NoWorkDuringSwitch` が違反になること |
+| 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | AI が作業しているあいだに更新でアプリを止めず、復元や二重の更新と重ならない。`vp run prod` の実行中に main のチェックアウトで `vp build` (マージの push の pre-push フックのビルドを含む) が走っても、動いている版が配る画面のファイルと遅れて読み込むチャンクが変わらない | 受理済みの作業も含めた止まっている確認とゲートの確保を同じ同期の処理で行う、入口と作業を始める直前のゲート、別の作業場所でのビルドと親による入れ替え、実行用の成果物を main の `dist/` とは別の `.mantra-prod/dist` にビルドしてそこから動かすこと、TLA+ のモデル検査 | 確認と確保のあいだに作業が始まらないこと。準備から切り替えまでのあいだに新しい作業を始めないこと。受理済みの依頼が切り替えで残らないこと。復元や停止の合図と重なったときに版を壊さないこと。`MANTRA_BUILD_OUT_DIR` を付けずに流す `vp build` は main の `dist/` だけを書き、`.mantra-prod/dist` を触らないこと。起動・復元・自動の更新のどの処理も `.mantra-prod/dist` から動くこと | `docs/design/verification/auto-update/SelfUpdate.tla` を TLC で検査する。`full.cfg` (版 3 つ、作業 13 種) で 10 の不変条件と `NoDeadlock` が通り、わざと壊した `nogate.cfg`・`noidle.cfg`・`nostaged.cfg`・`nopending.cfg` で対応する不変条件が落ちる。合格の基準は、`full.cfg` で違反が 0 件、壊した 4 つでそれぞれ `NoWorkDuringSwitch` と `NoPendingDuringSwitch`・`NoWorkDuringSwitch`・`SwapOnlyBuilt`・`NoPendingDuringSwitch` と `NoWorkDuringSwitch` が違反になること。実行用の成果物の分離は、リポジトリの `dist/` を `.mantra-prod/test-<番号>` に写した成果物から画面のサーバーを起動し、リポジトリの `dist/client` の `index.html` を一時的に別の内容に書き換えても (確かめ終わったら元に戻す)、配信される `index.html` と `/assets/*` の一覧と内容と、遅延チャンク (`mermaid.core-*.js`) の 200 が変わらないこと。ビルドの出力先の切り替えは、`MANTRA_BUILD_OUT_DIR` があるときと無いときの `vite.config.ts` の各環境の出力先を単体テストで確かめる。合格の基準は、`dist/client` を変える前後で配信されるファイルの一覧と内容が一致し、`MANTRA_BUILD_OUT_DIR` を付けたビルドの出力先がその下 (`client`・`server`・`runner`) になり、付けないビルドの出力先が `dist/` のままであること |
 | 外部依存・障害 | 未整備 | git の取得や取り込み、インストール、ビルドが失敗しても、動いている版を止めない | 取得に失敗したら手元の既定ブランチだけを見る、別の作業場所でのビルドと成功したときだけの入れ替え、失敗の記録 (`update-result.json`) と失敗した対象のコミットのやり直しを 30 分空ける | 失敗したときの一時の作業場所とゲートの後始末。同じ失敗を繰り返さないこと。失敗の理由を端末のログに残すこと | 偽の git と偽の `vp` で、取得失敗 (手元の既定ブランチが動いている版と同じなら更新の依頼が 0 件、進んでいれば手元の既定ブランチで準備する)・fast-forward できない・祖先でない・インストール失敗・ビルド失敗・切り替えの失敗を起こす。合格の基準は、準備の失敗で更新の依頼が 0 件で動いている版が続き一時の作業場所が消えること、切り替えの失敗で古い版に戻して起動し直し失敗の記録を残すこと、失敗した対象のコミットのまま 30 分たつか既定ブランチが進むまで準備を始めず、その後の確認で 1 件になること |
 
 当てはまらないと確認した特性:
@@ -92,25 +93,37 @@ vp install
 PORT=4580 vp run prod
 ```
 
-`vp run prod` は、`vp build` のあとに `scripts/prod.mjs` を動かす。`scripts/prod.mjs` は次のとおりに動く。
+`vp run prod` は、`MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付けた `vp build` のあとに `scripts/prod.mjs` を動かす。ビルドの成果物は `.mantra-prod/dist` に出し、`scripts/prod.mjs` が起動するすべての処理は `.mantra-prod/dist` から動く。main のチェックアウトの `dist/` は `vp build` の出力先で、動いている版の配信には使わない。`scripts/prod.mjs` は次のとおりに動く。
 
-1. `NODE_ENV=production` と `PORT` を付けて、ランナーと画面のサーバーを子プロセスとして起動する。`PORT` を指定しなければ 5173 を渡す。子プロセスとは IPC でつながる
+1. 自分の置き場所 (`scripts/prod.mjs` の 1 つ上) からリポジトリのルートを求め、`NODE_ENV=production` と `PORT` を付けて、ランナーと画面のサーバーを子プロセスとして起動する。`PORT` を指定しなければ 5173 を渡す。子プロセスには役割 (`runner` か `server`) とリポジトリのルートを引数で渡し (`process.argv[2]` と `process.argv[3]`)、子は `.mantra-prod/dist/<役割>/main.js` を読み込む。子プロセスとは IPC でつながる
 2. 子プロセスは、親との IPC が切れたら自分で終わる
 3. 停止の合図 (SIGINT か SIGTERM) を受けると、両方の子に終わるよう伝え、両方が終わるのを待ってから終わる。待つ時間に上限は設けない
 4. どちらかの子が終わると、もう一方も止めて、失敗として終わる。落ちた子を起動し直さない
 5. 画面のサーバーから復元の依頼を受けると、下の「復元」の手順で両方を止め、データベースを置き換えてから起動し直す
+
+- 画面のサーバーは、起動に使うファイルの隣の `client` から画面のファイルを配る。`vp run prod` では `.mantra-prod/dist/client`、既定の `dist/` の配置から直接起動したときは `dist/client`、`.mantra-prod/test-<番号>/server/main.js` のように別の場所から直接起動したときはその隣の `client` を配る
+- ランナーは、`scripts/prod.mjs` から渡されたルート (`process.argv[2]` が `runner` で `process.argv[3]` が絶対パスのとき) を、無ければ既定の `dist/` の配置では起動に使うファイルの 2 つ上のディレクトリをアプリのルートとする。`.mantra-prod/dist` の配置で引数が無いか絶対パスでないときは、リポジトリのルートを求められないので起動を失敗させる。ランナーが使うアプリのリポジトリ (ハーネス・基準のファイル・改善案の対象) は、`MANTRA_APP_REPOSITORY` があればそのディレクトリ、無ければアプリのルートとする。アプリの `node_modules/.bin` は `MANTRA_APP_REPOSITORY` の値ではなく、渡されたルートか起動に使うファイルの 2 つ上のディレクトリから求める
+- `scripts/prod.mjs` は、求めたリポジトリのルートを、`.mantra-update/old/` の削除と失敗したときの場所の表示にも使う
+- 同じ置き場所で `vp run prod` を二重に起動しない。2 つ目の起動の `vp build` が `.mantra-prod/dist` を作り直し、1 つ目が配信しているファイルを入れ替えるためである
+- 復元の処理と更新の切り替えの処理も、`scripts/prod.mjs` が `.mantra-prod/dist/server/` から起動する。更新の切り替えの処理にはリポジトリのルートを `process.argv[2]` で渡す。`process.argv[2]` が無いか絶対パスでないときは、既定の `dist/` の配置 (旧い親や直接起動) では起動に使うファイルの 2 つ上のディレクトリを使い、`.mantra-prod/dist` の配置では起動を失敗させる。`vp run prod` は必ずリポジトリのルートを渡す
+- `MANTRA_BUILD_OUT_DIR` は `vp run prod` の `vp build` にだけ付け、`scripts/prod.mjs` とその子には渡さない。本番の起動では、画面のサーバーとランナーがこの変数の指定を断る。環境に残っていると、ランナーが動かす AI や git の push の pre-push の `vp build` が `.mantra-prod/dist` を書き換えるためである。ランナーは起動のときに自分の環境からこの変数を消し、AI に渡す環境を組み立てるときにも外す (`vp dev` で環境に残っていても、AI や git のコマンドの `vp build` が `.mantra-prod/dist` に書かないためである)
+- `.mantra-prod/` は `.gitignore` に入れ、追跡しているファイルの変更として扱わない。`vp run prod` を止めても消さず、次の起動の `vp build` が各出力先を空にして作り直す。`.mantra-prod/dist` が無いまま `scripts/prod.mjs` だけを動かしたときは、子の起動が失敗して手順 4 で終わる
+
+決定: `vp run prod` のビルドの成果物は、main の `dist/` ではなく `.mantra-prod/dist` に出し、そこから動かす
+理由: main のチェックアウトでは、マージのたびにアプリが既定ブランチを push し、lefthook の pre-push が `vp build` を流す。main の `dist/` から配ると、開いていた画面が古いハッシュの遅延チャンクを読みに行って失敗し、Mermaid の図が描けなくなる。実行用の成果物を `vp build` の出力先から分ければ、main で `vp build` が走っても配信中のファイルは変わらない
+採らなかった案: 自動の push で pre-push の `vp build` を飛ばす (手元の main での `vp build` では同じことが起きる。ビルドの確認を手元の push から外すことになる)。`vp run prod` の起動時に `dist/` を写す (写すあいだに main の `vp build` が走ると、途中のファイルを写すことがある)
 
 - アプリは OS に登録しないので、Mac の再起動のあとは自動で起動しない。開発者が `vp run prod` を実行し直す (下の「Mac の再起動のあと」)
 - 両方のプロセスは、起動のときに「データの置き場所」のディレクトリを作る。Web Push の VAPID の鍵は `settings` の `vapid_key` に持ち、画面のサーバーが起動のときに無ければ作る
 - 両方のプロセスのログは、ファイルに書かない。`vp run prod` を動かしている端末の標準出力と標準エラーに出る
 - 起動に失敗したときは、その理由が同じ端末に出る
 
-ランナーは、AI を起動するたびに子プロセスの環境変数を用意する。`NODE_ENV`、`PORT`、PATH にあるアプリの `node_modules/.bin` を外す。PATH のほかのディレクトリは、順を変えずに渡す。
+ランナーは、AI を起動するたびに子プロセスの環境変数を用意する。`NODE_ENV`、`PORT`、`MANTRA_BUILD_OUT_DIR`、PATH にあるアプリの `node_modules/.bin` を外す。PATH のほかのディレクトリは、順を変えずに渡す。
 
 `OLLAMA_API_KEY` と `FIREWORKS_API_KEY` は子プロセスの共通の環境変数から外す。Ollama Cloud か Fireworks で Claude Code を動かすときだけ、専用の環境変数をその実行に渡す。渡す値は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。ランナー自身の環境変数や端末の設定を書き換えない。並行する別の会話や、次に起動する AI に接続先や認証情報を引き継がせないためである。
 
-決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・アプリの `node_modules/.bin` を外す
-理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`MANTRA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする
+決定: AI を起動するときに、ランナーが `NODE_ENV`・`PORT`・`MANTRA_BUILD_OUT_DIR`・アプリの `node_modules/.bin` を外す
+理由: `NODE_ENV` と `PORT` は、手順 1 でアプリのために付けた値である。`node_modules/.bin` は、`vp run` がスクリプトを実行するときに PATH の先頭に足す。これらが AI のシェルに残ると、AI が流すテストが落ちる。`NODE_ENV=production` があると React の本番用の版が読まれ、部品のテストが落ちる。E2E のランナーは本番の起動と判定され、`MANTRA_AGENT=fake` を断る。アプリの `node_modules/.bin` が先頭にあると、worktree で打った `vp` が本番のチェックアウトの版で動き、property テストが落ちる。`PORT=5173` が残ると、ポートを指定しない E2E が本番と同じポートで起動しようとする。`MANTRA_BUILD_OUT_DIR` が残ると、AI が流す `vp build` が `.mantra-prod/dist` に書く
 採らなかった案: `scripts/prod.mjs` で外す (ランナーと画面のサーバーは、本番の起動かの判定に `NODE_ENV` を読む)。AI への指示で、テストのコマンドに `env -u NODE_ENV` を付けさせる (指示を守らなかった実行や、スクリプトから呼んだテストで漏れる)
 
 ### 環境変数
@@ -132,13 +145,14 @@ PORT=4580 vp run prod
 | `MANTRA_AGENT_SCRIPT` | 偽物の AI の台本のファイルのパス。`MANTRA_AGENT=fake` のときに要る | 無し | ランナー | 本番の起動である。`MANTRA_AGENT=fake` なのに無いか読めない (どちらもランナー) |
 | `MANTRA_GH` | `gh` の偽物の台本のファイルのパス。あると `gh` を偽物にする | 無し (実物を使う) | 画面のサーバー、ランナー | 本番の起動である (両方) |
 | `MANTRA_INBOX_CLOSED_SHOWN` | 一覧の完了のカラムに出す件数の上限 (正の整数)。E2E が小さい値に変えるために使う | 無し (`10` 件) | 画面のサーバー (開発の起動) | 本番の起動である (画面のサーバー) |
-| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) | 無し (起動に使うファイルの 2 つ上のディレクトリ) | ランナー | 本番の起動である (ランナー) |
+| `MANTRA_APP_REPOSITORY` | アプリのリポジトリの代わりに、基準のファイルとハーネスを読むリポジトリのパス (テストと E2E 用) | 無し (アプリのルート) | ランナー (ハーネスと基準のファイルを読む先にだけ使い、`node_modules/.bin` の求め先には使わない) | 本番の起動である (ランナー) |
 | `MANTRA_ANTHY_DIC` | 入力欄の日本語入力の辞書 (anthy-unicode の `anthy.dic`) のファイルのパス | 無し (決まった場所を探す。`features/prompt-ime.md`「辞書の配信」) | 画面のサーバー | なし (日本語入力を使うときに、ファイルが無ければ辞書が無いと、読めなければ読めないと知らせる) |
 | `MANTRA_LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` | 画面のサーバー、ランナー | なし |
 | `MANTRA_RESTORE_DELAY_MS` | 「復元」の手順 3 で、2 つのプロセスに終わるよう伝えるまで待つミリ秒。テストが短くするために使う | `2000` | `vp run prod` (`scripts/prod.mjs`) | なし |
 | `MANTRA_RESTORE_KILL_MS` | 「復元」の手順 3 と「自動の更新」の手順 6 で、終わるよう伝えてから SIGKILL で止めるまでのミリ秒。テストが短くするために使う | `20000` | `vp run prod` (`scripts/prod.mjs`) | なし |
-| `MANTRA_UPDATE_FROM` | 自動の更新で戻す元のコミットの ID (40 桁か 64 桁の 16 進数) | 無し | 更新の切り替えの処理 (`dist/server/update.js`) | 無いか形が違う |
-| `MANTRA_UPDATE_TARGET` | 自動の更新で取り込む対象のコミットの ID (40 桁か 64 桁の 16 進数) | 無し | 更新の切り替えの処理 (`dist/server/update.js`) | 無いか形が違う |
+| `MANTRA_BUILD_OUT_DIR` | ビルドの出力先の親ディレクトリ (相対パスはリポジトリのルートから解く) | 無し (`dist`) | `vp build` (`vite.config.ts`)。本番では画面のサーバーとランナーが指定を断る | 本番の起動である (画面のサーバーとランナー) |
+| `MANTRA_UPDATE_FROM` | 自動の更新で戻す元のコミットの ID (40 桁か 64 桁の 16 進数) | 無し | 更新の切り替えの処理 (`vp run prod` は `.mantra-prod/dist/server/update.js` を動かす) | 無いか形が違う |
+| `MANTRA_UPDATE_TARGET` | 自動の更新で取り込む対象のコミットの ID (40 桁か 64 桁の 16 進数) | 無し | 更新の切り替えの処理 (`vp run prod` は `.mantra-prod/dist/server/update.js` を動かす) | 無いか形が違う |
 | `NODE_ENV` | `production` のとき本番の起動とする | 無し | 画面のサーバー、ランナー | なし |
 
 - 起動を失敗させるときは、理由をログに出して終わる。`vp run prod` は、もう一方のプロセスも止めて終わる (「起動」)
@@ -216,7 +230,8 @@ PORT=4580 vp run prod
 
 - 止めると、ランナーは `features/runtime.md`「プロセスと起動」の終わり方で、動いている AI を止める
 - 起動し直したあとの会話は、Mac の再起動のあとと同じに扱う (下の「Mac の再起動のあと」と DESIGN.md「ランナーの再起動」)
-- 画面のサーバーとランナーの成果物は、遅れて読み込むチャンクを持たない 1 つのファイルにする。`vp run prod` を止める前に別の端末で `vp build` を流しても、動いているプロセスが消えたチャンクを読みに行かないためである
+- 動いている版が使う成果物は `.mantra-prod/dist` にあり、main のチェックアウトの `dist/` は使わない。`vp run prod` を止める前に別の端末で `vp build` を流しても、main の `dist/` だけが入れ替わり、動いている版の画面のファイルと遅延チャンクは変わらない (「起動」)。画面のサーバーとランナーの成果物は、遅れて読み込むチャンクを持たない 1 つのファイルにする
+- `.mantra-prod/dist` から配る版に切り替わったあとは、`vp run prod` を一度止めて起動し直す (「エッジケースの決定」12)
 - マイグレーションは、両方のプロセスを起動し直す更新で入れる。古いランナーが書かない表を新しい画面のサーバーが読む移行 (例: DESIGN.md「データスキーマ」の `timeline_entries` と `timeline_summaries`) も、この更新で入れれば古いランナーは残らない
 - 止めてから起動し直すまで、開いている画面は「サーバーにつながらないとき」の表示になり、つながると読み直す (`features/inbox.md`)。止めるまでに届いた AI の出力は、ランナーがデータベースに保存しているので欠けない
 - `/api/me` の応答は、動いている画面のサーバーのビルドの識別子を含む。画面は、ページを開いてから最初に成功した `/api/me` の応答の識別子をメモリに覚え、そのあとの応答の識別子がそれと違えば、アプリの更新の通知をこのタブだけに出す (`features/notices.md`「通知の中身」)。判定は下の表に従う
@@ -232,8 +247,8 @@ PORT=4580 vp run prod
 | ある | 未済 | 最初と違う | 通知する。通知済みにする |
 
 決定: アプリの更新の通知は、最初に成功した `/api/me` の応答のビルドの識別子と、そのあとの応答の識別子を比べる
-理由: 画面のファイルはディスクから配るので、動いているプロセスを起動し直さずに `vp build` すると入れ替わる。読み込んだファイルの識別子と比べると、画面のファイルだけが新しいときに、プロセスが同じでも通知が出て、読み直すたびにまた出る
-採らなかった案: 読み込んだファイルの識別子と比べる (画面のファイルだけが新しいときに誤って通知を出す。読み直しても同じファイルになるので、通知を選んでも新しい版にならない)
+理由: 画面のファイルと画面のサーバーは同じ `.mantra-prod/dist` から動き、更新や復元では 2 つのプロセスが一緒に入れ替わる。画面を開いたままのタブは、つなぎ直しても読み直さないので、最初の応答の識別子と比べて、違えば更新の通知を出す
+採らなかった案: 読み込んだファイルの識別子と比べる (今は画面のファイルと画面のサーバーを同じ成果物から動かすので一致するが、通知の判定が画面のファイルの配り方に頼る。プロセスの応答と比べれば、通知はプロセスの入れ替わりだけで決まる)
 
 ### 自動の更新
 
@@ -283,9 +298,9 @@ sequenceDiagram
                         Note over P: 更新の途中に来た復元の依頼は restore-denied を返す
                         S-->>P: 終了
                         R-->>P: 終了
-                        P->>U: MANTRA_UPDATE_FROM と MANTRA_UPDATE_TARGET を渡して起動
+                        P->>U: リポジトリのルートと MANTRA_UPDATE_FROM と MANTRA_UPDATE_TARGET を渡して起動
                         U->>G: 追跡しているファイルと祖先を確かめ直し、git merge --ff-only 対象
-                        U->>U: dist と node_modules を new から入れ替え、元を old に残す
+                        U->>U: .mantra-prod/dist と node_modules を new から入れ替え、元を old に残す
                         alt 切り替えに失敗
                             U->>G: 変えたものだけ戻し、古いものを残す
                             U->>U: update-result.json に失敗を書く
@@ -351,15 +366,15 @@ sequenceDiagram
 1. ランナーは、読むだけの確認 (既定ブランチ・作業ツリー・取得・祖先の確認・上の表の判断) をして、対象と動いている版に差があり、fast-forward できる (`HEAD` が対象の祖先である) なら次へ進む
 2. ランナーは、AI とアプリの作業がすべて止まっていることを確かめ、同じ同期の処理で更新中のゲート (更新の準備から切り替えまでのあいだ、新しい AI の作業を始めないようにするランナーの印) を取る。止まっていればゲートを取り、準備を始める。止まっていなければ何もせず、次の確認を待つ
 3. ゲートは、切り替えが済むか、準備に失敗するか、親に断られるまで掛ける。ゲートは入口と、実際に作業を始める直前に確かめる。入口の確認は、本文を読み終えてから行う。掛かっているあいだ、ランナーの口への POST のうち、AI の作業を始めるものと会話の作成・変更を伴うものは 409 `conflict` と文「アプリを更新しています。少し待ってから、もう一度操作してください。」を返す。読み取りと、止める・取り消す・解放する操作、題名の変更、エージェントの切り替え、改善案の変更の単位の採用と却下、統計の集計、CLI 履歴の引き継ぎは通す。入口で通った要求も、待ち (worktree の復元、会話ごとの直列の処理、ファイルの読み取り) のあとにゲートが掛かっていれば、通すと定めた操作を除いて開発者の要求は 409 を返す。中で始まる処理 (マージの列、PR の自動マージ、利用枠の戻りの再開、ターン終了後の預かり指示の配達、アプリからの発言) は始めない。会話の作成 (`start`・`fork`) は、会話を作るトランザクションの中でゲートを確かめ、ゲート中なら何も作らず 409 を返す
-4. ランナーは、リポジトリの `.mantra-update/worktree` に一時の作業場所 (git worktree) を作り、対象のコミットをチェックアウトする。依存の定義 (`package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`patches/`) が変わっていなければ `node_modules` をリポジトリからリンクし、変わっていれば一時の作業場所で `vp install` を実行する。そのあと一時の作業場所で `vp build` を実行し、`dist` と (依存が変わっていれば) `node_modules` を `.mantra-update/new/dist` と `.mantra-update/new/node_modules` に移す。`vp` を動かすときは、アプリの `node_modules/.bin` を PATH から外す。リポジトリの作業ツリーと `node_modules` と `dist` は触らない。どの段階も待ちの上限を設け、ランナーの終了では準備のコマンドを止めて終わるのを待つ。失敗したら一時の作業場所と `.mantra-update/` を消し、`update-result.json` に失敗を書き、ゲートを外し、理由をログに出して、同じ対象のコミットでは 30 分たつか既定ブランチが進むまでやり直さない
+4. ランナーは、リポジトリの `.mantra-update/worktree` に一時の作業場所 (git worktree) を作り、対象のコミットをチェックアウトする。依存の定義 (`package.json`・`pnpm-lock.yaml`・`pnpm-workspace.yaml`・`patches/`) が変わっていなければ `node_modules` をリポジトリからリンクし、変わっていれば一時の作業場所で `vp install` を実行する。そのあと一時の作業場所で `vp build` を実行し、`dist` と (依存が変わっていれば) `node_modules` を `.mantra-update/new/dist` と `.mantra-update/new/node_modules` に移す。一時の作業場所で `vp build` を動かすときは `MANTRA_BUILD_OUT_DIR` を付けず、作業場所の `dist` に出す。`vp` を動かすときは、アプリの `node_modules/.bin` を PATH から外す。リポジトリの作業ツリーと `node_modules` と `dist` と `.mantra-prod/dist` は触らない。どの段階も待ちの上限を設け、ランナーの終了では準備のコマンドを止めて終わるのを待つ。失敗したら一時の作業場所と `.mantra-update/` を消し、`update-result.json` に失敗を書き、ゲートを外し、理由をログに出して、同じ対象のコミットでは 30 分たつか既定ブランチが進むまでやり直さない
 5. ランナーは、切り替える前に、既定ブランチのままで、追跡しているファイルに変更が無く、対象で新しく増えるファイルと同じ名前の追跡していないファイルも無いことを確かめ直す。満たさなければ `.mantra-update/` を消し、ゲートを外し、理由をログに出して、子を止めずに次の確認を待つ。満たせば、親に `{ "type": "update", "from": "<動いている版>", "target": "<対象>" }` を送る。親が `running` でなければ、親は `{ "type": "update-denied" }` を返し、ランナーは `.mantra-update/` を消し、ゲートを外して次の確認を待つ
 6. 親は、画面のサーバーとランナーに終わるよう伝え (復元の待ちは無し、待ちの上限は `MANTRA_RESTORE_KILL_MS`)、2 つが終わるのを待つ。止めているあいだに停止の合図 (SIGINT か SIGTERM) を受けたら、入れ替えずに終わる。止めているあいだか切り替えているあいだに画面のサーバーから復元の依頼を受けたら、親は `{ "type": "restore-denied" }` を返す。画面のサーバーは `restore.json` を消し、409 `conflict` と文「更新中です。終わってから、もう一度操作してください。」を返す
-7. 親は、2 つが止まってから更新の切り替えの処理 (`dist/server/update.js`) を起動する。処理は、環境変数から元のコミットと対象のコミットを読み、リポジトリで追跡しているファイルに変更が無いことと `HEAD` が対象の祖先であることを確かめ直してから、`git merge --ff-only <対象>` を実行する。`.mantra-update/new/dist` を `dist` に、`.mantra-update/new/node_modules` があれば `node_modules` に移す。元の `dist` は `.mantra-update/old/dist` に残し、`.mantra-update/new/node_modules` があるときは元の `node_modules` も `.mantra-update/old/node_modules` に残す。確かめ直しに失敗したら、何も変えずに `.mantra-update/new/` を消し、`update-result.json` に失敗を書き、理由を端末に出して失敗で終わる。確かめ直しを通ったあとで merge か移す処理に失敗したら、手順 7 で変えたものだけを戻し (開始時にクリーンであることを確かめているので、`git reset --hard <元のコミット>` で追跡しているファイルを戻せる。追跡していないファイルは消さない)、`.mantra-update/old/` を消し、`update-result.json` に失敗を書き、理由を端末に出して失敗で終わる
+7. 親は、2 つが止まってから更新の切り替えの処理 (`.mantra-prod/dist/server/update.js`) を、リポジトリのルートを引数にして起動する。処理は、環境変数から元のコミットと対象のコミットを読み、リポジトリで追跡しているファイルに変更が無いことと `HEAD` が対象の祖先であることを確かめ直してから、`git merge --ff-only <対象>` を実行する。`.mantra-update/new/dist` を `.mantra-prod/dist` に (`.mantra-prod` のディレクトリが無ければ作る)、`.mantra-update/new/node_modules` があれば `node_modules` に移す。元の `.mantra-prod/dist` は `.mantra-update/old/dist` に残し、`.mantra-update/new/node_modules` があるときは元の `node_modules` も `.mantra-update/old/node_modules` に残す。main の `dist/` は触らない。確かめ直しに失敗したら、何も変えずに `.mantra-update/new/` を消し、`update-result.json` に失敗を書き、理由を端末に出して失敗で終わる。確かめ直しを通ったあとで merge か移す処理に失敗したら、手順 7 で変えたものだけを戻し (開始時にクリーンであることを確かめているので、`git reset --hard <元のコミット>` で追跡しているファイルを戻せる。追跡していないファイルは消さない)、`.mantra-update/old/` を消し、`update-result.json` に失敗を書き、理由を端末に出して失敗で終わる
 8. 親は 2 つを起動し直す。2 つが起動の知らせ (IPC の `ready`) を返したら、`.mantra-update/old/` を消し、`update-result.json` を消す。どちらかが起動の知らせより前に終わったら、親は失敗として終わり、古いものは残して端末にその場所を出す。新しいランナーは起動時の後始末を行い、新しい画面のサーバーは新しいビルドの識別子を返す。開いている画面はつなぎ直し、更新の通知が出る
 
 - ゲート中に届いた指示や操作は送られず、書きかけは残る。届く前の指示と送る前の回答は消えない
 - ゲート中に時刻が来た処理 (教訓の回、分類の回、定期レポートの生成、利用枠の戻りの再開、マージの列と PR の自動マージの続き、改善案のキュー) は、始めずにゲートが外れるまで 1 分ごとにやり直す。ゲートのままプロセスが入れ替わったときは、起動後の処理 (タイマーの張り直し、マージの列の再開、24 時間たっていれば教訓の回、分類の回) が続きを行い、定期レポートは次に会話が動き出したときに作る
-- 復元の依頼と更新の依頼が重なったときは、親の段階で先に受け付けたほうだけを行う。更新の途中の復元の依頼は断り、`restore.json` を残さない。復元が始まればランナーは止められ、`dist` は変わらず、ゲートは外れる。残った `.mantra-update/` は次の準備の前に消す
+- 復元の依頼と更新の依頼が重なったときは、親の段階で先に受け付けたほうだけを行う。更新の途中の復元の依頼は断り、`restore.json` を残さない。復元が始まればランナーは止められ、`dist` も `.mantra-prod/dist` も変わらず、ゲートは外れる。残った `.mantra-update/` は次の準備の前に消す
 - 更新のあいだのログは、ランナーが `runner.self_update` で、親が端末の行に出す。画面には新しい表示を作らない
 - 確認と準備、更新の依頼は 1 つの操作にまとめる。将来のスケジュール機能は、定期の確認の代わりにこの操作を呼べる (スケジュール機能自体は本書の対象外)
 - `.mantra-update/` は `.gitignore` に入れ、追跡しているファイルの変更として扱わない。起動の後始末と次の準備の前に、残った一時の作業場所 (`.mantra-update/worktree`) を `git worktree remove --force` と `git worktree prune` で消す。`.mantra-update/old/` は、起動の知らせを受けるまで残す
@@ -422,7 +437,7 @@ sequenceDiagram
 1. 画面のサーバーは受付番号を作り、`restore.json` に `backupId`、`requestedAt`、`requestId` を書く
 2. 画面のサーバーは、親の `scripts/prod.mjs` に IPC で復元を依頼し、202 を返す。依頼を送れなければ `restore.json` を消し、親との IPC が無いときと同じ 409 を返す。親が更新の途中で断った (`restore-denied`) ときは `restore.json` を消し、409 `conflict` と文「更新中です。終わってから、もう一度操作してください。」を返す
 3. `scripts/prod.mjs` は、202 を届けるために 2 秒待つ。ランナーと画面のサーバーに終わるよう伝え、両方が終わるのを待つ。20 秒たっても終わらない子は、SIGKILL で止める。このあいだの子の終了は、失敗として扱わない
-4. `scripts/prod.mjs` は、復元の処理 (`dist/server/restore.js`) を、2 つの子と同じく別のプロセスグループの子プロセスとして起動し、終わるのを待つ。端末の Ctrl+C を復元の処理が直接受けないためである。終わるまでの時間に上限は設けない (`db.lock` を待つ 60 秒の上限は「データベースのロック」に従う)
+4. `scripts/prod.mjs` は、復元の処理 (`.mantra-prod/dist/server/restore.js`) を、2 つの子と同じく別のプロセスグループの子プロセスとして起動し、終わるのを待つ。端末の Ctrl+C を復元の処理が直接受けないためである。終わるまでの時間に上限は設けない (`db.lock` を待つ 60 秒の上限は「データベースのロック」に従う)
 5. 復元の処理は、`restore-worker.lock` と `db.lock` を取り、依頼を読む。置き換えの始めに、復元の直前の写しの一時ファイルを消す。元のデータベースを SQLite のバックアップで一時ファイルに写し、zstd で圧縮して `backups/before-restore-<YYYYMMDD-HHMMSS>.db.zst` にする。復元の直前の写しはチャンクに分けない。この写しは、対象のバックアップを展開して検査する前に作る
 6. 対象のバックアップを `restore-db.tmp` に展開する。`.db.idx` は索引どおりにチャンクを展開して連結し、チャンクごとに SHA-256 を確かめる。`.db.zst` は展開し、`.db` のファイルはそのまま写す。`PRAGMA integrity_check` で検査する。検査を通ったら、`last_restore` と、置き換えを識別する `restore_generation` を一時ファイルに記録する。`last_restore` には、この依頼の受付番号と `status: done`、`message: null` を書く。手順 7 と 8 のあいだで止まっても、次の起動の後始末が同じ受付番号の結果を成功として採る
 7. 元のデータベースに WAL を反映する。接続を閉じ、`-wal` と `-shm` を消してから、一時ファイルを正規の名前に変える。データベースのロックを外す
@@ -438,7 +453,7 @@ sequenceDiagram
 | 画面のサーバーからの復元の依頼 | 復元を始める (手順 3) | 受け付けない | 起こらない | 受け付けない |
 | 復元の処理が終わる | 起こらない | 起こらない | 手順 9 で 2 つを起動する | 2 つを起動し直さずに、ほかの子がすべて終わったら終わる |
 
-- 画面のサーバーは、親との IPC が無ければ (`vp dev` で動かしているときや、`dist/server/main.js` を直接起動したとき)、復元を受け付けない (下の「POST /api/backup/restore」)
+- 画面のサーバーは、親との IPC が無ければ (`vp dev` で動かしているときや、`dist/server/main.js`・`.mantra-prod/dist/server/main.js` を直接起動したとき)、復元を受け付けない (下の「POST /api/backup/restore」)
 - `scripts/prod.mjs` は、手順 3 を始めるときに「復元のために画面のサーバーとランナーを止めます。」と端末に出す。復元の処理のあいだに停止の合図を受けたときは、「復元の処理が終わるのを待ってから終わります。」と出す。Ctrl+C のあとすぐに終わらない理由を、開発者が端末で分かるようにするためである
 - 復元の受理・実行・後始末は `restore-worker.lock` で直列にする。起動時に作業のロックが取れなければ、依頼を保つ
 - 依頼に復元の処理の PID (`workerPid`) は書かない。画面のサーバーが依頼を書いてから復元の処理が終わるまで、`vp run prod` が新しく起動するプロセスは無い。2 つは復元の処理が終わってから起動するためである。同じ置き場所で `vp dev` を同時に動かさない。依頼を受けてから復元の処理がロックを取るまでに `vp dev` を起動すると、依頼は「復元の途中で止まりました」で消える。起動時の後始末は、作業のロックが取れれば、残った依頼を途中で止まったものとして扱う
@@ -671,7 +686,7 @@ BR-072 は、次の作りで満たす。
 ```
 
 - 既存のクライアントとの互換性のため、`login` と `device` は空文字で返す
-- `build` はビルドの識別子で、`vp build` のときに埋め込む。動いている画面のサーバーのプロセスに埋め込まれた値を返す。画面のファイルに埋め込まれた値は、画面のサーバーを起動し直さずに `vp build` すると入れ替わるので、更新の通知の判定には使わない
+- `build` はビルドの識別子で、`vp build` のときに埋め込む。動いている画面のサーバーのプロセスに埋め込まれた値を返す。更新の通知の判定には、画面のファイルに埋め込まれた値ではなくこの応答の値を比べる (「更新」の決定)
 - 復元したデータベースでは、応答ヘッダーの `X-Mantra-Restore-Generation` に置き換えごとの識別子を返す。受付番号がある場合は `X-Mantra-Restore-Request` にも入れる。画面は最初に開くときと、WebSocket の購読を送る前に、キャッシュを使わずにこの応答を読む
 
 ### GET /api/settings
@@ -774,8 +789,9 @@ BR-072 は、次の作りで満たす。
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 本番の起動と停止、復元のときに 2 つのプロセスを止めて復元の処理を動かし、起動し直す流れ、更新の依頼で止めて切り替えの処理を動かし、起動し直す流れ、起動の知らせ (`ready`) を待って古いものを消す流れ | スクリプト | `scripts/prod.mjs`、`scripts/prod.test.ts` | 足す |
-| 復元の処理の入口 (`dist/server/restore.js`)。環境変数から置き場所を求め、復元を 1 回行って終わる | インフラ | `src/server/restore.ts` | 作る |
+| 本番の起動と停止、復元のときに 2 つのプロセスを止めて復元の処理を動かし、起動し直す流れ、更新の依頼で止めて切り替えの処理を動かし、起動し直す流れ、起動の知らせ (`ready`) を待って古いものを消す流れ、子と復元の処理を `.mantra-prod/dist` から起動し、更新の切り替えの処理にはリポジトリのルートを引数にして `.mantra-prod/dist/server/update.js` を起動する。求めたルートを `.mantra-update/old/` の削除と表示にも使う | スクリプト | `scripts/prod.mjs`、`scripts/prod.test.ts` | 足す |
+| 実行用の成果物を `.mantra-prod/dist` に出す本番のビルドのコマンド | スクリプト | `./package.json` | 足す |
+| 復元の処理の入口 (ビルドの出力先が既定なら `dist/server/restore.js`、`MANTRA_BUILD_OUT_DIR` があるときは `.mantra-prod/dist/server/restore.js`。`vp run prod` は `.mantra-prod/dist/server/restore.js` を起動する)。環境変数から置き場所を求め、復元を 1 回行って終わる | インフラ | `src/server/restore.ts` | 作る |
 | データ・状態・実行時のディレクトリの求め方 (XDG の環境変数) | 共有 | `src/shared/env.ts`、`src/shared/db/startup.ts` | 足す |
 | 求めたディレクトリを受け取って使う処理。開いたデータベースは 3 つのディレクトリを持ち、排他のファイルを使う処理へ状態のディレクトリを渡す | 共有、インフラ | `src/shared/db/open.ts`、`src/shared/workspace/sqlite-worktree-activity.ts`、`src/shared/project/sqlite-project-run-activity.ts`、`src/shared/db/restore-state.ts`、`src/server/modules/settings/adapter/restore-files.ts`、`src/server/runtime.ts`、`src/server/dev.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | E2E の起動で 3 つのディレクトリを一時ディレクトリの下に渡す。E2E の前提データは、データのディレクトリのデータベースに書く | E2E | `e2e/start-server.sh`、`e2e/database-path.ts` | 足す |
@@ -784,14 +800,15 @@ BR-072 は、次の作りで満たす。
 | 親のプロセスへ復元を依頼する実物 (IPC の有無の判定と送信) | アダプター | `src/server/modules/settings/adapter/restore-supervisor.ts` | 作る |
 | 起動のときに `settings` の `vapid_key` が無ければ作る | アダプター | `src/server/modules/settings/adapter/vapid-key.ts` | 作る |
 | 画面のサーバーの入口で、復元の依頼の実物を渡し、起動のときに VAPID の鍵を用意する。ログのファイルの整理を外す | インフラ | `src/server/main.ts` | 足す |
-| ランナーの入口で、ログのファイルの整理を外す | インフラ | `src/runner/main.ts` | 足す |
-| AI ごとに渡す環境変数を組み立てる (「起動」)。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud と Fireworks のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
-| ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替え、更新の切り替えの処理を `dist/server/update.js` に出す | ビルド | `vite.config.ts` | 足す |
+| ランナーの入口で、ログのファイルの整理を外す。アプリのリポジトリのルートと `node_modules/.bin` を、`scripts/prod.mjs` の子として起動されたとき (`process.argv[2]` が `runner` で `process.argv[3]` が絶対パスのとき) は `process.argv[3]` から、それ以外は既定の `dist/` の配置では起動に使うファイルの 2 つ上のディレクトリから求め、`.mantra-prod/dist` の配置で引数が無いか絶対パスでないときは起動を失敗させる。アプリのリポジトリは `MANTRA_APP_REPOSITORY` があればそのディレクトリを上書きに使う。起動のときに環境から `MANTRA_BUILD_OUT_DIR` を消す | インフラ | `src/runner/main.ts` | 足す |
+| 本番の起動で `MANTRA_BUILD_OUT_DIR` の指定を断る | 共有 | `src/shared/env.ts` | 足す |
+| AI ごとに渡す環境変数を組み立てる (「起動」)。AI に渡す環境から `MANTRA_BUILD_OUT_DIR` を外す。ランナーの入口でアプリの `node_modules/.bin` のパスを求める。Ollama Cloud と Fireworks のキーを共通の環境から外し、接続先に応じて Claude Code の実行に認証情報を渡す | 共有、インフラ | `src/shared/env.ts`、`src/runner/main.ts`、`src/runner/app.ts`、`src/runner/modules/conversation/adapter/child-processes.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| ビルドの入口を `src/server/install.ts` から `src/server/restore.ts` に替え、更新の切り替えの処理を `dist/server/update.js` (`MANTRA_BUILD_OUT_DIR` があるときはその下の `server/update.js`) に出す。環境変数 `MANTRA_BUILD_OUT_DIR` があるときは、すべての環境の出力先をその下にする (クライアントは `client`、サーバーと復元と更新は `server`、ランナーは `runner`) | ビルド | `vite.config.ts` | 足す |
 | ビルドのときに完全なコミットの ID を埋め込む | ビルド、共有 | `vite.config.ts`、`src/shared/globals.d.ts` | 足す |
 | 埋め込んだコミットの ID の読み出し | インフラ | `src/runner/build-commit.ts` | 作る |
-| 更新の切り替えの処理の入口 (`dist/server/update.js`)。対象と元のコミットを環境変数 `MANTRA_UPDATE_FROM`・`MANTRA_UPDATE_TARGET` から読み、リポジトリと状態のディレクトリを求めて、`git merge` と `dist`・`node_modules` の入れ替えを 1 回行って終わる | インフラ | `src/server/update.ts` | 作る |
+| 更新の切り替えの処理の入口 (ビルドの出力先が既定なら `dist/server/update.js`、`MANTRA_BUILD_OUT_DIR` があるときは `.mantra-prod/dist/server/update.js`。`vp run prod` は `.mantra-prod/dist/server/update.js` を起動する)。対象と元のコミットを環境変数 `MANTRA_UPDATE_FROM`・`MANTRA_UPDATE_TARGET` から、リポジトリのルートを `process.argv[2]` から読み (無いか絶対パスでないときは既定の `dist/` の配置では起動に使うファイルの 2 つ上のディレクトリを使い、`.mantra-prod/dist` の配置では起動を失敗させる)、状態のディレクトリを求めて、`git merge` と `.mantra-prod/dist`・`node_modules` の入れ替えを 1 回行って終わる | インフラ | `src/server/update.ts` | 作る |
 | 更新の切り替えの処理 (取り込み、入れ替え、失敗したときの戻し、次のものの片付け、失敗の記録 `update-result.json` の書き出し) → なし | ユースケース | `src/server/modules/settings/usecase/run-update.ts` | 作る |
-| 更新の切り替えの処理の git とディレクトリの操作 | アダプター | `src/server/modules/settings/adapter/update-files.ts` | 作る |
+| 更新の切り替えの処理の git とディレクトリの操作 (入れ替える `dist` は `.mantra-prod/dist` で、main の `dist/` は触らない。`.mantra-prod` のディレクトリが無ければ作る) | アダプター | `src/server/modules/settings/adapter/update-files.ts` | 作る |
 | 自動の更新の間隔の形と既定値、失敗の記録の形と読み書き | 共有 | `src/shared/settings/auto-update.ts`、`src/shared/settings/update-result.ts`、`src/shared/settings/update-result-file.ts` | 作る |
 | 自動の更新のアダプターとユースケースの間の口 | ドメイン | `src/runner/modules/settings/domain/self-update-ports.ts` | 作る |
 | 自動の更新のテストの補助 | テスト | `src/test/self-update-fixture.ts` | 作る |
@@ -815,7 +832,11 @@ BR-072 は、次の作りで満たす。
 | 自前の `define` に `__MANTRA_BUILD_COMMIT__` を足す | テスト | `src/server/restart-update.test.ts`、`src/server/runtime.test.ts`、`src/server/terminal-hmr.test.ts` | 足す |
 | 更新の途中の復元の依頼を断る (親の `restore-denied` を受け、`restore.json` を消して 409 と文を返す) | アダプター、ユースケース | `src/server/modules/settings/adapter/restore-supervisor.ts`、`src/server/modules/settings/usecase/request-restore.ts` | 足す |
 | 失敗の記録 `update-result.json` の読み書き | アダプター | `src/runner/modules/settings/adapter/self-update-result.ts` | 作る |
-| `.mantra-update/` を追跡しない | 設定 | `./.gitignore` | 足す |
+| `.mantra-update/` と `.mantra-prod/` を追跡しない | 設定 | `./.gitignore` | 足す |
+| 実行用の成果物が main の `dist/` から分かれていることを確かめる結合テスト | テスト | `scripts/test-built-server.ts` | 足す |
+| `MANTRA_BUILD_OUT_DIR` の有無で各環境の `build.outDir` が変わることを確かめる単体テスト | テスト | `scripts/vite-config.test.ts` | 作る |
+| `src/server/update.ts` のリポジトリのルートの求め方の単体テスト | テスト | `src/server/update.test.ts` | 作る |
+| 動作確認の手順のうち、`vp build` と本番が配るファイルの関係の記述を直す | 文書 | `.agents/skills/verify-app/SKILL.md` | 足す |
 | 接続範囲と `/api/me` | TCP の入り口と API ハンドラ | `src/server/network-access.ts`、`src/server/modules/settings/adapter/server-state.ts` | 足す |
 | `db.lock` の取り方、ロックの中での SQL のマイグレーション、途中で止まった復元の後始末 → 全テーブル, settings | インフラ | `src/shared/db/startup.ts` | 足す |
 | バックアップのタイマーと世代の管理、日ごとのファイルの書き出し → settings | ユースケース、アダプター、共有 | `src/runner/modules/settings/usecase/backup.ts`、`src/runner/modules/settings/adapter/backup-files.ts`、`src/shared/settings/backup-codec.ts`、`src/shared/settings/backup-paths.ts` | 足す |
@@ -847,7 +868,7 @@ BR-072 は、次の作りで満たす。
 | アプリの更新の通知 (最初に成功した `/api/me` の識別子との比較、チャンクの取得の失敗) | UI | `src/front/lib/build-check.ts` | 足す |
 | ページを開いたときの `/api/me` の応答を更新の通知の判定に渡し、画面のファイルの識別子を渡さない | UI | `src/front/desktop.tsx`、`src/front/phone/PhoneApp.tsx` | 足す |
 
-`src/server/restore.ts` は、`vp build` の入力に足して `dist/server/restore.js` に出す。
+`src/server/restore.ts` は、`vp build` の入力に足して `dist/server/restore.js` に出す (`MANTRA_BUILD_OUT_DIR` があるときはその下の `server/restore.js`)。
 
 次のファイルは launchd の導入・更新・復元のためだけにあるので消す。`scripts/dev-runner.ts` は名前に `launchDevRunner` を含むだけで launchd に関わらないので、変えない。
 
@@ -864,8 +885,8 @@ BR-072 は、次の作りで満たす。
 
 1. 空・最小データ: バックアップが 1 つも無いときは、「前回の保存」に「まだありません」と出し、復元一覧に「復元できるバックアップはありません。」と出す。個別の変更がなくてもプレフィックスと既定のキーを表示する。最新の main と動いている版に差が無いとき、origin が無く手元の既定ブランチも動いている版と同じとき、対象が動いている版の子孫でないときは、自動の更新は何もしない
 2. 上限・境界値: 日ごとのバックアップは設定した日数 (既定 3 日、1〜365) までで、それを超えたら古いものを消す。補いのバックアップは、最新が 24 時間ちょうどより古いときにとる。自動の更新は起動から 30 分後 (設定した間隔、既定 30 分) に最初の確認をし、前の確認が終わってから同じ間隔ごとに確かめる。間隔は 1〜1440 分で設定できる。取得・取り込み・インストール・ビルドの待ちには上限を設け、越えたら失敗として扱う。失敗した対象のコミットのまま 30 分たつか既定ブランチが進むまでやり直さない
-3. エラー時に利用者へ見えるもの: 接続範囲外から来た TCP 接続は閉じる。復元の失敗は、つながり直したあとに理由をこのタブだけの通知に出す。キーの割り当ての保存の失敗は、応答の `message` をエラーのメッセージに出し、画面の割り当ては変えない。起動の失敗 (置き場所のディレクトリの持ち主が違うときなど) は、`vp run prod` を動かしている端末に理由を出す。`vp run prod` の外で動かしている画面のサーバーへの復元は、「復元は vp run prod で起動したときだけできます。」を通知に出し、データを変えない。画面を開いてからまだ識別子を覚えていないあいだに `/api/me` の確認が失敗したときは、識別子を覚えない。次に成功した `/api/me` の応答を最初の識別子にする。識別子を覚えたあとの確認が失敗しても、覚えた識別子は変えない。自動の更新の失敗と見送りは `vp run prod` の端末のログに理由を出し、画面には新しい表示を作らない。更新中のゲートで断った操作は、画面のエラーのメッセージに「アプリを更新しています。少し待ってから、もう一度操作してください。」と出す。新しい版の起動の知らせの前に子が終わったときは、親が失敗として終わり、古い版の `dist` と `node_modules` の場所を端末に出す。更新の途中の復元の依頼は断り、画面のエラーのメッセージに「更新中です。終わってから、もう一度操作してください。」と出す
-4. 並行操作・二重実行: 復元の依頼が 2 回届いたら、2 回目は 409 `conflict` を返す。2 つのプロセスのマイグレーションは `db.lock` の排他のロックで 1 つずつ当てる。動いているあいだはロックを持たないので、画面のサーバーの入れ替えはランナーを待たない。キーの割り当てを同時に変えたときは「保存と読み直し」に従う。バックアップの途中にランナーが止まったら、一時ファイルを残さずに次の起動で消す。画面を開いてから最初の `/api/me` の応答が複数同時に返ったときは、先に成功した応答の識別子を最初の識別子にする。自動の更新の確認は 1 回ずつで、前の確認が終わってから次を予約する。準備を始める前に、止まっていることの確認と更新中のゲートの確保を同じ同期の処理で行う。止まっているかの判定には受理済みでまだ始まっていない作業も含める。ゲートは入口と作業を始める直前で確かめ、ゲート中は新しい作業を始めない。ゲート中に時刻が来た処理は 1 分ごとにやり直す。親は復元や更新の途中に来た依頼を受け付けず、更新を断るときはランナーに断りを返す。準備中に復元が始まったら、ランナーは止められてゲートは外れ、`dist` は変わらない。準備は一時の作業場所 (`.mantra-update/worktree`) で行い、リポジトリの作業ツリーと `node_modules` と `dist` は触らない。切り替える前に、開発者が作業ツリーを編集していないことを確かめ直し、編集があれば子を止めずにやめる。切り替えの処理が失敗したら、手順 7 で変えたものだけを戻して古い版で起動し直し、`update-result.json` に失敗を書く。ランナーの終了では準備のコマンドを止める
+3. エラー時に利用者へ見えるもの: 接続範囲外から来た TCP 接続は閉じる。復元の失敗は、つながり直したあとに理由をこのタブだけの通知に出す。キーの割り当ての保存の失敗は、応答の `message` をエラーのメッセージに出し、画面の割り当ては変えない。起動の失敗 (置き場所のディレクトリの持ち主が違うときなど) は、`vp run prod` を動かしている端末に理由を出す。`vp run prod` の外で動かしている画面のサーバーへの復元は、「復元は vp run prod で起動したときだけできます。」を通知に出し、データを変えない。画面を開いてからまだ識別子を覚えていないあいだに `/api/me` の確認が失敗したときは、識別子を覚えない。次に成功した `/api/me` の応答を最初の識別子にする。識別子を覚えたあとの確認が失敗しても、覚えた識別子は変えない。自動の更新の失敗と見送りは `vp run prod` の端末のログに理由を出し、画面には新しい表示を作らない。更新中のゲートで断った操作は、画面のエラーのメッセージに「アプリを更新しています。少し待ってから、もう一度操作してください。」と出す。新しい版の起動の知らせの前に子が終わったときは、親が失敗として終わり、古い版 (`.mantra-update/old/dist` と `.mantra-update/old/node_modules`) の場所を端末に出す。`.mantra-prod/dist` が無いまま `scripts/prod.mjs` を動かしたときは、子の起動が失敗して手順 4 で終わり、理由を端末に出す。更新の途中の復元の依頼は断り、画面のエラーのメッセージに「更新中です。終わってから、もう一度操作してください。」と出す
+4. 並行操作・二重実行: 復元の依頼が 2 回届いたら、2 回目は 409 `conflict` を返す。2 つのプロセスのマイグレーションは `db.lock` の排他のロックで 1 つずつ当てる。動いているあいだはロックを持たないので、画面のサーバーの入れ替えはランナーを待たない。キーの割り当てを同時に変えたときは「保存と読み直し」に従う。バックアップの途中にランナーが止まったら、一時ファイルを残さずに次の起動で消す。画面を開いてから最初の `/api/me` の応答が複数同時に返ったときは、先に成功した応答の識別子を最初の識別子にする。自動の更新の確認は 1 回ずつで、前の確認が終わってから次を予約する。準備を始める前に、止まっていることの確認と更新中のゲートの確保を同じ同期の処理で行う。止まっているかの判定には受理済みでまだ始まっていない作業も含める。ゲートは入口と作業を始める直前で確かめ、ゲート中は新しい作業を始めない。ゲート中に時刻が来た処理は 1 分ごとにやり直す。親は復元や更新の途中に来た依頼を受け付けず、更新を断るときはランナーに断りを返す。準備中に復元が始まったら、ランナーは止められてゲートは外れ、`dist` も `.mantra-prod/dist` も変わらない。準備は一時の作業場所 (`.mantra-update/worktree`) で行い、リポジトリの作業ツリーと `node_modules` と `dist` と `.mantra-prod/dist` は触らない。同じ置き場所で `vp run prod` を二重に起動しない (「起動」)。切り替える前に、開発者が作業ツリーを編集していないことを確かめ直し、編集があれば子を止めずにやめる。切り替えの処理が失敗したら、手順 7 で変えたものだけを戻して古い版で起動し直し、`update-result.json` に失敗を書く。ランナーの終了では準備のコマンドを止める。`vp run prod` の実行中に main のチェックアウトで `vp build` が走っても、main の `dist/` だけが入れ替わる。マージの push の pre-push フックのビルドもこれに入る。`.mantra-prod/dist` と配信中のファイルは変わらない。起動のビルドと main の `vp build` は別のディレクトリに書くので、同時に走っても互いのファイルを壊さない
 5. 再表示時の整合: 画面は、つながり直すたびに `GET /api/me` と `GET /api/settings` を読み直す。ビルドの識別子が、最初に成功した `/api/me` の応答の識別子と違えば、ページを読み直すまでに一度だけアプリの更新の通知を出す。画面を読み直すと、そのときの最初の応答を覚え直す。キーの割り当ては、配信の `settings_changed` を受けたときにも読み直す。更新で起動し直したあとは、画面はつなぎ直して読み直し、ビルドの識別子が変わったので更新の通知を出す
 6. 表示の寿命: アプリの更新と復元の結果の通知、キーの割り当ての保存の成功を知らせるメッセージの寿命は、`features/notices.md` に従う。更新の通知の判定に使う識別子はページのメモリに持ち、読み直すと消える。自動の更新は画面に新しい表示を作らない
 7. 送る前のデータ: 設定画面で記録したキーは保存するまで編集中の行だけに残す。`:map` の入力はコマンド行にだけあり、Enter で送るか Esc で捨てる。重なりの確認のあいだは保存しない。復元は y を押すまで送らない。ゲート中に断った指示は送られず、書きかけは残る。届く前の指示と送る前の回答は再起動で消えない
@@ -873,7 +894,7 @@ BR-072 は、次の作りで満たす。
 9. 自動で進むこと: 次は開発者の操作なしに行う。毎日 03:00 と起動時の補いのバックアップ、設定した日数を超えた古いバックアップの削除、毎日 03:30 の消費済みの会話の削除を行う。復元のときの 2 つのプロセスの止めと起動し直し、起動時のマイグレーション、途中で止まった復元の後始末も行う。失敗したバックアップは、次の 03:00 まで取り直さない。落ちたプロセスは起動し直さず、`vp run prod` ごと終わる。自動の更新は、起動から 30 分後 (設定した間隔、既定 30 分) に最初の確認をし、そのあとは前の確認が終わってから同じ間隔ごとに確かめる。差があり、AI とアプリの作業がすべて止まっていれば、取り込み・ビルド・入れ替え・起動し直しを自動で行う。失敗したら失敗した対象のコミットのまま 30 分空けてやり直し、既定ブランチが進めばすぐにやり直す。切り替えを止めているあいだに停止の合図を受けたら、入れ替えずに終わる。起動の知らせの前に子が終わったら、親は失敗として終わり、古い版を残す
 10. 端末と画面をまたぐこと: キーの割り当てはサーバーに持ち、すべての端末で同じにする (BR-071)。ヘルプのカーソルの位置と、設定の画面で開いている右のウィンドウは、タブごとに持つ。更新の通知の判定に使う識別子はタブごとに持ち、端末やタブの間で共有しない。接続範囲は TCP の接続元で判定する。自動の更新は Mac Studio 上のアプリだけで行い、状態を端末の間で共有しない
 11. 並びと数え方: バックアップの一覧は新しい順に並べる。保存する世代は日ごとのものだけを設定した日数まで数え、復元の直前の写しは数えない。キーの一覧は「キーの割り当ての設定」の順とする。ヘルプの行は見出しの中で動作の一覧の順に並べる。自動の更新の確認は、設定した間隔 (既定 30 分) を前の確認が終わってから計って予約する。件数と並びは変えない
-12. 既存への波及: 更新の通知の判定を、画面のファイルに埋め込まれた識別子から、最初に成功した `/api/me` の応答の識別子に変える。呼び出し元の `src/front/desktop.tsx` と `src/front/phone/PhoneApp.tsx` は画面のファイルの識別子を渡さず、ページを開いたときの `/api/me` の応答も判定に渡す。単体テストの `src/front/lib/build-check.test.tsx` は、最初に確認した識別子を基準にする形に直す。スマホの画面の「新しい版があります。再読み込みしてください」のバナーも同じ判定を使うので、つながり直しの判定では画面のサーバーを起動し直したときにだけ出る。チャンクの取得に失敗したときは従来どおり出る。旧い判定のまま開いている画面は、読み直すと新しい判定になる。開いたままの画面はつながり直しで検知し、つながり直しの判定では画面のファイルだけが新しいときに通知しない。自動の更新で `vite.config.ts` に `__MANTRA_BUILD_COMMIT__` を足し、更新の切り替えの処理 `src/server/update.ts` を `dist/server/update.js` に出す。`scripts/prod.mjs` に更新の依頼・断り・止めて切り替えの処理を動かして起動し直す流れ、起動の知らせ (`ready`) を待って古いものを消す流れ、更新の途中の復元の依頼への `restore-denied` を足し、既存の復元の流れは変えない。`scripts/prod.test.ts` の偽の子に更新の依頼を送る操作と起動の知らせを足す。自前の `define` を使う `src/server/restart-update.test.ts`・`src/server/runtime.test.ts`・`src/server/terminal-hmr.test.ts` に `__MANTRA_BUILD_COMMIT__` を足す。`.gitignore` に `.mantra-update/` を足す。ランナーの各モジュールに `busy()` とゲートの確認を足し、既存の復元・マージ・改善の動きは変えない。手動の更新の手順は、最初の導入と壊れたときのために残す
+12. 既存への波及: 更新の通知の判定を、画面のファイルに埋め込まれた識別子から、最初に成功した `/api/me` の応答の識別子に変える。呼び出し元の `src/front/desktop.tsx` と `src/front/phone/PhoneApp.tsx` は画面のファイルの識別子を渡さず、ページを開いたときの `/api/me` の応答も判定に渡す。単体テストの `src/front/lib/build-check.test.tsx` は、最初に確認した識別子を基準にする形に直す。スマホの画面の「新しい版があります。再読み込みしてください」のバナーも同じ判定を使うので、つながり直しの判定では画面のサーバーを起動し直したときにだけ出る。チャンクの取得に失敗したときは従来どおり出る。旧い判定のまま開いている画面は、読み直すと新しい判定になる。開いたままの画面はつながり直しで検知し、つながり直しの判定では画面のファイルだけが新しいときに通知しない。自動の更新で `vite.config.ts` に `__MANTRA_BUILD_COMMIT__` を足し、更新の切り替えの処理 `src/server/update.ts` を `dist/server/update.js` に出す。`scripts/prod.mjs` に更新の依頼・断り・止めて切り替えの処理を動かして起動し直す流れ、起動の知らせ (`ready`) を待って古いものを消す流れ、更新の途中の復元の依頼への `restore-denied` を足し、既存の復元の流れは変えない。`scripts/prod.test.ts` の偽の子に更新の依頼を送る操作と起動の知らせを足す。自前の `define` を使う `src/server/restart-update.test.ts`・`src/server/runtime.test.ts`・`src/server/terminal-hmr.test.ts` に `__MANTRA_BUILD_COMMIT__` を足す。`.gitignore` に `.mantra-update/` を足す。ランナーの各モジュールに `busy()` とゲートの確認を足し、既存の復元・マージ・改善の動きは変えない。手動の更新の手順は、最初の導入と壊れたときのために残す。`vp run prod` のビルドの出力先を `.mantra-prod/dist` に変え、`scripts/prod.mjs` とその子、復元と更新の処理をそこから動かす。`vite.config.ts` に `MANTRA_BUILD_OUT_DIR` を足し、`package.json` の `prod` に `MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付ける。`.gitignore` に `.mantra-prod/` を足す。`src/server/update.ts` と `src/runner/main.ts` は、リポジトリのルートを引数から受け取る (「起動」)。この版が main にマージされると、そのときの pre-push の `vp build` で main の `dist/` がこの版のビルドになる。旧い `scripts/prod.mjs` が親のままでも、この版の子と更新の処理は `dist/` から動く。そのあと `vp run prod` を一度止めて起動し直す。止めないままだと、次の自動の更新で、この版の子が準備した版の切り替え先 (`.mantra-prod/dist`) と、旧い親が起動し直す子の置き場所 (`dist/`) が食い違い、同じ更新を繰り返す。`scripts/prod.test.ts` と `src/server/modules/settings/usecase/run-update.test.ts` の偽物の成果物と期待を `.mantra-prod/dist` に置くように直す。`scripts/test-built-server.ts` は今どおり `dist/` を直接起動し、実行用の成果物が `dist/` から分かれていることを確かめるテストを足す。改善案とハーネスの設計書 (`docs/design/features/improvements.md`、`docs/design/features/harness.md`) のアプリのリポジトリのルートの説明を、`scripts/prod.mjs` から渡されたルートに合わせて直す。動作確認の手順 (`.agents/skills/verify-app/SKILL.md`) の「`vp build` は本番が使う `dist/` を書き換える」という記述を、本番は `.mantra-prod/dist` から配るので影響しないことに直す
 
 ## テスト方針
 
@@ -887,6 +908,8 @@ BR-072 は、次の作りで満たす。
 | （US-052）AI が動いている間にアプリを更新すると、起動し直したあとも止めるまでの出力が会話に残り、AI は指示を送るまで動かない | 結合 |
 | （US-052）画面のサーバーを新しい版で起動し直すと、開いている画面がつながり直したときにアプリの更新の通知が出て、選ぶと読み直す | 単体 |
 | （US-052）画面のサーバーを起動し直さずに画面のファイルだけをビルドし直しても、画面を読み直したときにアプリの更新の通知は出ない | 単体 |
+| （US-052）`vp run prod` で動いている間に main のチェックアウトで `vp build` が走っても (マージの push の pre-push フックのビルドを含む)、動いている版が配る画面のファイルと遅れて読み込むチャンクは変わらず、遅れて読み込むチャンクを取得できる | 結合 |
+| （US-052）`vp run prod` は起動時に作った成果物を別の置き場所から配り、自動の更新はそこだけを入れ替えて main のビルドの出力先は触らない | 結合 |
 | （US-052）起動から 30 分後 (設定した間隔) に最初の確認をし、そのあと 30 分ごとに最新の main との差を確かめ、差があり AI がすべて止まっていれば、最新の main を取り込んで作り直し、画面のサーバーとランナーを起動し直す | 結合 |
 | （US-052）自動の更新の間隔は設定画面の「全体」で 1〜1440 分の範囲で変えられ、既定は 30 分で、起動直後には確認しない | 結合 |
 | （US-052）会話の AI、サブエージェントや裏のタスク、バックアップ、会話の外で動く AI、改善案の回と反映、マージ、PR の自動マージ、タスクの分類、受け付けてまだ始まっていない操作のどれかが動いているあいだは、最新の main との差があっても起動し直さず、すべて止まってから起動し直す | 結合 |
@@ -935,7 +958,7 @@ BR-072 は、次の作りで満たす。
 - 画面のサーバーの再起動の結合テスト (US-045 の行) は、Agent SDK を Port の偽物にし、ランナーと画面のサーバーを別のプロセスとして起動し、画面のサーバーだけを止めて起動し直す。更新の結合テスト (US-052 の行) は、両方を止めて起動し直す
 - バックアップの結合テストは、設定した日数分を超えて日付を進め、設定した日数分のファイルが残ることと、復元のあとにその時点の行に戻ることを確かめる。親のプロセスへの復元の依頼は Port の偽物にする
 - 「`vp run prod` の外で動かしている画面のサーバーで復元を選ぶと」は、親との IPC が無い画面のサーバーに `POST /api/backup/restore` を送り、409 と文が返ることと、`restore.json` が残らないことを確かめる
-- `vp run prod` の復元の流れの結合テストは、`scripts/prod.test.ts` と同じく偽物の `dist/server/main.js`・`dist/runner/main.js`・`dist/server/restore.js` を置いて `scripts/prod.mjs` を起動する。画面のサーバーの偽物から復元を依頼し、2 つが止まってから復元の処理が動き、その後に 2 つが起動し直すことを、出力の順で確かめる。終わらない子を SIGKILL で止めることと、復元のあいだの停止の合図で起動し直さずに終わることも確かめる
+- `vp run prod` の復元の流れの結合テストは、`scripts/prod.test.ts` と同じく偽物の `.mantra-prod/dist/server/main.js`・`.mantra-prod/dist/runner/main.js`・`.mantra-prod/dist/server/restore.js` を置いて `scripts/prod.mjs` を起動する。画面のサーバーの偽物から復元を依頼し、2 つが止まってから復元の処理が動き、その後に 2 つが起動し直すことを、出力の順で確かめる。終わらない子を SIGKILL で止めることと、復元のあいだの停止の合図で起動し直さずに終わることも確かめる
 - 自動の更新の結合テストは、偽の時計・偽の git・偽の `vp`・偽の親への依頼・偽の作業場所を使い、本物の SQLite で確かめる。偽の git は、取得・取り込み・祖先の確認・追跡していないファイルの衝突の結果を差し込む
 - 停止の確認のテストは、表の行の各条件ごとに 1 つが動いている状態を作り、準備が始まらないことを確かめる。条件は、会話の `working`・`background_tasks` (サブエージェント・Monitor・裏のコマンドを含む)、ランナーの実行 (ターンの途中・SDK が始めた番・セッションの作業・裏のタスク)、受理済みの操作 (`fork`・`permission`・`finish/propose` を含む)、`complete` の各呼び出し、改善案の各状態、マージの列・解決・処理中、PR の 3 状態、分類の回、バックアップの実行中である
 - 停止の確認のテストは、回答待ち (`waiting_answer`) と許可待ち (`waiting_permission`) の会話では止まっていないと扱わず、更新することを確かめる。再起動した会話が `stopped` (`restarted`) になり、回答が指示として送られることも確かめる
@@ -943,8 +966,15 @@ BR-072 は、次の作りで満たす。
 - ゲートのテストは、入口で通ったあとに待ち (worktree の復元・直列の処理・ファイルの読み取り) を挟んだ要求がゲート中は始まらないことを確かめる。会話の作成 (`start`・`fork`) は、ゲート中なら何も残さず 409 になることを確かめる。通すと定めた操作 (停止・取り消し・解放・題名・エージェントの切り替え・採用と却下・統計・CLI 履歴の引き継ぎ) はゲート中も通ることを確かめる。ゲート中に時刻が来た処理 (教訓・分類・定期レポート・利用枠の再開・マージの列と PR の自動マージの続き・改善案のキュー) は始まらず、ゲートが外れたあとに 1 分でやり直すことを確かめる
 - 失敗のテストは、取得失敗・fast-forward できない・祖先でない・インストール失敗・ビルド失敗・切り替えの失敗・開発者の編集による切り替えの中止を起こす。取得失敗では、手元の既定ブランチが動いている版と同じなら更新の依頼が 0 件で、進んでいれば手元の既定ブランチで準備する。準備の失敗では、更新の依頼が 0 件で動いている版が続き、一時の作業場所が消え、`update-result.json` が残る。切り替えの失敗では、手順 7 で変えたものだけが戻って古い版で起動し直し、`update-result.json` が残る。失敗した対象のコミットのまま 30 分たつか既定ブランチが進むまで準備を始めず、その後の確認で 1 件になることを確かめる。開発者の編集があるときは、子を止めずにやめることを確かめる
 - 準備のテストは、ランナーの終了で `vp install` と `vp build` のコマンドが止まり、終わるのを待つことを確かめる
-- `vp run prod` の更新の流れの結合テストは、偽の `dist/server/main.js`・`dist/runner/main.js`・偽の `dist/server/update.js` を置く。偽の `.mantra-update/new/` には `dist` と `node_modules` を置き、`scripts/prod.mjs` を起動する。ランナーの偽物から更新を依頼し、2 つが止まってから切り替えの処理が動き、`dist` と `node_modules` が入れ替わり、起動し直すことを出力とファイルで確かめる。2 つが起動の知らせ (`ready`) を返すまで古いものを残し、返したら消すことを確かめる
+- `vp run prod` の更新の流れの結合テストは、偽の `.mantra-prod/dist/server/main.js`・`.mantra-prod/dist/runner/main.js`・偽の `.mantra-prod/dist/server/update.js` を置く。偽の `.mantra-update/new/` には `dist` と `node_modules` を置き、`scripts/prod.mjs` を起動する。ランナーの偽物から更新を依頼し、2 つが止まってから切り替えの処理が動き、`.mantra-prod/dist` と `node_modules` が入れ替わり、起動し直すことを出力とファイルで確かめる。2 つが起動の知らせ (`ready`) を返すまで古いものを残し、返したら消すことを確かめる
 - 更新の流れのテストは、親が `running` でないときは断りを返して入れ替えないこと、停止の合図で入れ替えずに終わることも確かめる。切り替えの処理が失敗したときに元に戻して古い版で起動し直すこと、起動の知らせの前に子が終わったら古いものを残して失敗で終わることも確かめる。更新の途中に来た復元の依頼には `restore-denied` を返して `restore.json` を残さないこと、復元の途中に来た更新の依頼を断ることも確かめる
+- 実行用の成果物の分離の結合テストは、`scripts/test-built-server.ts` で確かめる。リポジトリの `dist/` を `.mantra-prod/test-<番号>` に写し、その成果物から画面のサーバーを起動する。そのあとリポジトリの `dist/client` の `index.html` を一時的に別の内容に書き換え、確かめ終わったら元に戻す。それでも配信される `index.html` と `/assets/*` の一覧と内容は変わらず、遅延チャンク (`mermaid.core-*.js`) が 200 で返ることを確かめる。配信されるファイルの一覧は `.mantra-prod/test-<番号>/client` から取る。合格の基準は、`dist/client` を変える前後で配信されるファイルの一覧と内容が一致し、チャンクが取得できることである。確かめ終わったら `.mantra-prod/test-<番号>` を消す
+- ビルドの出力先の切り替えの単体テストは、`scripts/vite-config.test.ts` で `MANTRA_BUILD_OUT_DIR` を付けたときと付けないときの `vite.config.ts` の各環境の `build.outDir` を確かめる。合格の基準は、付けたときはクライアントがその下の `client`、サーバーと復元と更新が `server`、ランナーが `runner` になり、付けないときは `dist/` の下 (`client`・`server`・`runner`) になることである
+- 実画面の動作確認は、次の順で行う。main で `MANTRA_BUILD_OUT_DIR` を付けない `vp build` を流して `dist/` に遅延チャンクを用意する (`.mantra-prod/dist` が無ければ `MANTRA_BUILD_OUT_DIR=.mantra-prod/dist vp build` で作る)。本番とは別のデータ・ポート・ソケットの環境を用意し (`XDG_DATA_HOME`・`XDG_STATE_HOME`・`XDG_RUNTIME_DIR` と `MANTRA_RUNNER_SOCKET` を一時ディレクトリに向け、`PORT` は本番と重ならない番号にする)、`NODE_ENV=production PORT=<ポート> node .mantra-prod/dist/server/main.js` で画面のサーバーを起動する。ブラウザで Mermaid の図をまだ描いていない画面 (図を含む Markdown を開く前) を開く。そのあと main の `dist/client/assets/mermaid.core-*.js` を消して (再ビルドで古いチャンクが消えるのと同じ状態にする)、その画面で初めて Mermaid の図を含む Markdown を開く。合格の基準は、図が描けることである。確かめ終わったら画面のサーバーを止め、消したチャンクは `vp build` で戻す。E2E は `vp dev` で流すので、描画はブラウザを使う動作確認で確かめる
+- `vp run prod` の実行用の成果物の結合テストは、`scripts/prod.test.ts` で確かめる。偽の成果物を `.mantra-prod/dist` に置き、子と復元の処理がそこから動くことと、起動し直す子が `.mantra-prod/dist/<役割>/main.js` を読むことを確かめる。子には役割とリポジトリのルート、更新の切り替えの処理にはリポジトリのルートが引数で渡ることも確かめる。cwd をリポジトリのルート以外にして `scripts/prod.mjs` を起動し、渡る引数と `.mantra-update/old/` の削除と表示が求めたルートを指すことも確かめる。`package.json` の `prod` が `MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付けて `vp build` を呼ぶことも確かめる
+- 更新の切り替えの処理が `.mantra-prod/dist` を入れ替え、main の `dist/` を触らないことは、`src/server/modules/settings/usecase/run-update.test.ts` で確かめる
+- `MANTRA_BUILD_OUT_DIR` の単体テストは、本番の起動で指定すると画面のサーバーとランナーが起動を失敗させること、ランナーが起動のときに自分の環境からこの変数を消すこと、AI に渡す環境からこの変数を外すことを確かめる。ランナーが `scripts/prod.mjs` の子として起動されたときは `process.argv[3]` からアプリのルートと `node_modules/.bin` を求め、無ければ既定の `dist/` の配置では起動に使うファイルの 2 つ上のディレクトリを使うことも確かめる
+- `src/server/update.ts` のリポジトリのルートの求め方は、単体テスト (`src/server/update.test.ts`) で、`process.argv[2]` が絶対パスのときはその値を使い、無いか絶対パスでないときは既定の `dist/` の配置では起動に使うファイルの 2 つ上のディレクトリを使い、`.mantra-prod/dist` の配置では失敗することを確かめる
 - TLA+ のモデルの検査は、`docs/design/verification/auto-update/README.md` の手順で `full.cfg` と 4 つの壊した cfg を流す。`full.cfg` で違反が 0 件、壊した 4 つでそれぞれ `NoWorkDuringSwitch` と `NoPendingDuringSwitch`・`NoWorkDuringSwitch`・`SwapOnlyBuilt`・`NoPendingDuringSwitch` と `NoWorkDuringSwitch` が違反になることを確かめる
 - キーの割り当ての変更の行は、`PUT /api/settings/keymap` で保存し、`settings_changed` の配信を受けた別のタブが割り当てとヘルプの行を作り直すことを結合で確かめる。新しいキーで動作が呼ばれることは、`features/buffer-ui.md` の割り当ての単体テストが確かめる
 - アプリの更新の通知の単体テストは、`GET /api/me` の応答のビルドの識別子を差し替えて確かめる。画面を読み直したときの判定は、判定を作り直して新しい最初の応答から確かめる

@@ -242,9 +242,9 @@ type ImprovementState = {
 | プロジェクト | (登録したプロジェクト) | プロジェクトの `path` |
 | 個人の指示 | `/` か `~/` で始まる絶対パス | そのパスの clone |
 | 個人の指示 | `owner/repo` か git の URL | 状態のディレクトリの `improvements/repos/personal/`。無ければ `git clone` で作る。設定の値が変わったら作り直す |
-| アプリ・ハーネス | (設定なし。アプリのソースがあるリポジトリ) | アプリのリポジトリのルート (ランナーの起動に使うファイルの 2 つ上のディレクトリ)。ハーネスはその下の `harness/` にある (`features/harness.md`「置き場所」) |
+| アプリ・ハーネス | (設定なし。アプリのソースがあるリポジトリ) | アプリのリポジトリのルート (`vp run prod` では `scripts/prod.mjs` から渡されたルート。それ以外では既定の `dist/` の配置ではランナーの起動に使うファイルの 2 つ上のディレクトリ)。ハーネスはその下の `harness/` にある (`features/harness.md`「置き場所」) |
 
-- アプリのリポジトリは、ランナーの起動に使うファイル (開発は `src/runner/dev.mjs`、ビルド後は `dist/runner/main.js`) から 2 つ上のディレクトリとする。origin はこの clone の origin を使う
+- アプリのリポジトリは、`vp run prod` では `scripts/prod.mjs` から渡されたルートを使う。それ以外では、ランナーの起動に使うファイル (開発は `src/runner/dev.mjs`、既定の配置のビルド後は `dist/runner/main.js`) から 2 つ上のディレクトリとする。origin はこの clone の origin を使う
 
 - 改善案のブランチの作業場所は、手元の clone から状態のディレクトリの `improvements/worktrees/<改善案の id>/` に `git worktree add --detach` で作る。保存済みの改善案は記録したブランチを使い、新しく作るブランチは `mantra/improve-<改善案の id>` とする。作業場所で作ったコミットに付け替える (既にあれば付け替える)。改善案の AI のセッションの作業場所は、スレッド・呼び出しごとに決めたパスに作る (「改善案の AI のセッション」)
 - 作業場所の起点は、改善案を作る・教訓を足して作り直す・基準を直す案を作るときは最新の既定ブランチの先端 (`baseCommit`)、コメントへの返信はブランチの先頭 (`headCommit`)、反映の当て直しは最新の既定ブランチの先端 (`tip`) とする
@@ -524,7 +524,7 @@ type ImprovementState = {
 
 改善案を作る AI に渡す基準は、アプリのリポジトリの `docs/improvement-criteria.md` に置く。ファイルの中身は、改善の種類ごとの指示、改善案を作る基準 (細則より既存の規則を直すこと、組分けの規則、除外の決め方) を書いた Markdown の文書である。アプリは既定ブランチの先端からファイルを読み、その全文 (先頭 50,000 文字まで) を、改善案を作る手順、コメントへの返信、失敗の会話、当て直し、基準の見直しの基準として使う。
 
-- アプリのリポジトリは、アプリのソースがあるリポジトリのルートとし、ランナーの起動に使うファイルの 2 つ上のディレクトリから求める (「対象のリポジトリの手元の clone」)
+- アプリのリポジトリは、アプリのソースがあるリポジトリのルートとし、`vp run prod` では `scripts/prod.mjs` から渡されたルートから、それ以外では既定の `dist/` の配置ではランナーの起動に使うファイルの 2 つ上のディレクトリから求める (「対象のリポジトリの手元の clone」)
 - 基準のファイルを読む前に、アプリのリポジトリで既定ブランチの先端を取得する。ファイルを読めないときは、回の失敗の理由に書き、その回の改善案を作る手順と基準の見直しを行わない
 - 基準のファイルを直す案は、改善案と同じ形 (`source` が `criteria`) で作り、コメント・反映・却下の操作も同じにする。直す先は `app` (アプリのリポジトリ) で、教訓の対応を持たない
 - 基準のファイルを直す案の `edits` が変えてよいファイルは、`docs/improvement-criteria.md` だけにする
@@ -1220,7 +1220,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | ハーネスの Codex 用のサブエージェントの生成物を作り直す (作業場所で `deno run -A harness/tools/build-codex-agents.ts` を実行する)。テストでは偽物に差し替える | ドメイン・インフラ | `src/runner/modules/flow/domain/harness-build-port.ts`、`src/runner/modules/flow/adapter/harness-build.ts` | 作る |
 | 改善案の PR の作成・CI の確認・merge (gh の口) | ドメイン | `src/runner/modules/flow/domain/improvement-github-port.ts` | 作る |
 | 改善案の PR の作成・CI の確認・merge (`GhRunner` を使う) | インフラ | `src/runner/modules/flow/adapter/improvement-github.ts` | 作る |
-| アプリのリポジトリのルート (ランナーの起動に使うファイルの 2 つ上のディレクトリ) を求めて改善案の流れに渡す | インフラ | `src/runner/main.ts`、`src/runner/app.ts` | 足す |
+| アプリのリポジトリのルート (`scripts/prod.mjs` から渡されたルート、無ければ既定の `dist/` の配置ではランナーの起動に使うファイルの 2 つ上のディレクトリ) を求めて改善案の流れに渡す | インフラ | `src/runner/main.ts`、`src/runner/app.ts` | 足す |
 | 当て直し用の作業場所とブランチの付け替え (`ImprovementGit` の本物)。個人の指示の作業場所を対象のパスの下だけにする (sparse checkout) | インフラ | `src/runner/modules/flow/adapter/improvement-git.ts` | 足す |
 | `ImprovementGit` の本物を、本物の git で確かめるテスト | テスト | `src/runner/modules/flow/adapter/improvement-git.test.ts` | 足す |
 | Port の偽物に `ImprovementGit` の新しい口を足し、`listFiles` を消す | テスト | `src/test/fake-git.ts` | 足す |

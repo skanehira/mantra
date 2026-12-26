@@ -298,7 +298,7 @@ sequenceDiagram
 
 | 形 | 起動のしかた | ランナー |
 | --- | --- | --- |
-| 本番 | `vp run prod` (`scripts/prod.mjs`) が、画面のサーバーとランナーを子プロセスとして起動する | 画面のサーバーとは別の子プロセス |
+| 本番 | `vp run prod` (`scripts/prod.mjs`) が、`.mantra-prod/dist` から画面のサーバーとランナーを子プロセスとして起動する (`features/operations.md`「起動」) | 画面のサーバーとは別の子プロセス |
 | 開発 | `vp dev --port <port> --strictPort` | 開発サーバーが `scripts/dev-runner.ts` で起動する。`src/runner/dev.mjs` が `src/runner`・`src/shared` の変更を見て、ランナーを起動し直す |
 | ランナーだけ | `vp run dev:runner` | `src/runner/dev.mjs` |
 | E2E | Playwright が `e2e/start-server.sh` を呼ぶ。データのディレクトリを一時ディレクトリに置き、試験用のデータを入れてから `vp dev` を起動する | `e2e/start-server.sh` が `src/runner/dev.mjs` で先に起動する。AI と `gh` は偽物にして、台本どおりに動かす |

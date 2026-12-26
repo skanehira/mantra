@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Directories } from "../../../../shared/env";
 import type { UpdateResult } from "../../../../shared/settings/update-result";
 import { createUpdateResultFile } from "../../../../shared/settings/update-result-file";
@@ -61,15 +61,19 @@ export function createUpdateFiles(
   const base = join(repository, ".mantra-update");
   const newDist = join(base, "new", "dist");
   const newModules = join(base, "new", "node_modules");
-  const dist = join(repository, "dist");
+  const dist = join(repository, ".mantra-prod", "dist");
   const modules = join(repository, "node_modules");
   const oldDir = join(base, "old");
   const oldDist = join(oldDir, "dist");
   const oldModules = join(oldDir, "node_modules");
   const results = createUpdateResultFile(directories.state);
+  let installAttempted = false;
+  let distExisted = false;
+  let prodDirectoryExisted = false;
   const restore = (oldPath: string, currentPath: string) => {
     if (!existsSync(oldPath)) return;
     rmSync(currentPath, { recursive: true, force: true });
+    mkdirSync(dirname(currentPath), { recursive: true });
     renameSync(oldPath, currentPath);
   };
   return {
@@ -89,7 +93,11 @@ export function createUpdateFiles(
     installDist() {
       try {
         mkdirSync(oldDir, { recursive: true });
-        if (existsSync(dist)) move(dist, oldDist);
+        installAttempted = true;
+        distExisted = existsSync(dist);
+        prodDirectoryExisted = existsSync(dirname(dist));
+        if (distExisted) move(dist, oldDist);
+        mkdirSync(dirname(dist), { recursive: true });
         move(newDist, dist);
         return true;
       } catch {
@@ -108,7 +116,12 @@ export function createUpdateFiles(
       }
     },
     restoreOld() {
-      restore(oldDist, dist);
+      if (installAttempted && !distExisted) {
+        rmSync(dist, { recursive: true, force: true });
+        if (!prodDirectoryExisted) rmSync(dirname(dist), { recursive: true, force: true });
+      } else {
+        restore(oldDist, dist);
+      }
       restore(oldModules, modules);
     },
     removeNew() {

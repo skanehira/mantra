@@ -5,7 +5,7 @@ import { createBackupFiles } from "./modules/settings/adapter/backup-files";
 import { startBackup } from "./modules/settings/usecase/backup";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
 import { startDatabase } from "../shared/db/startup";
-import { readEnvironment } from "../shared/env";
+import { readEnvironment, resolveRunnerRoots } from "../shared/env";
 import { createLogger } from "../shared/log";
 import { startRunnerApp } from "./app";
 import { buildCommit } from "./build-commit";
@@ -39,6 +39,17 @@ if (environment.isErr()) {
   log({ level: "error", component: "runner", message: environment.error.message });
   process.exit(1);
 }
+delete process.env.MANTRA_BUILD_OUT_DIR;
+const roots = resolveRunnerRoots(
+  fileURLToPath(import.meta.url),
+  process.argv,
+  environment.value.appRepository,
+);
+if (roots.isErr()) {
+  log({ level: "error", component: "runner", message: roots.error.message });
+  process.exit(1);
+}
+export const runnerRoots = roots.value;
 const database = await startDatabase({
   directories: environment.value.directories,
   restoreReceiptWarning: (error) =>
@@ -81,8 +92,7 @@ try {
   openedDatabase.close();
   process.exit(1);
 }
-const repository =
-  environment.value.appRepository ?? fileURLToPath(new URL("../..", import.meta.url));
+const { appBin, repository } = runnerRoots;
 const backup = startBackup(
   createBackupFiles(environment.value.directories, openedDatabase.sqlite),
   systemClock,
@@ -110,9 +120,7 @@ const selfUpdate =
         repository,
         runningCommit: buildCommit,
         git: createSelfUpdateGit(),
-        worktree: createSelfUpdateWorktree({
-          appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
-        }),
+        worktree: createSelfUpdateWorktree({ appBin }),
         supervisor: createSelfUpdateSupervisor(process),
         result: createUpdateResultStore(environment.value.directories.state, (error) =>
           log({
@@ -127,7 +135,7 @@ const selfUpdate =
 export const runnerApp = await startRunnerApp({
   database: database.value,
   timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
-  appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
+  appBin,
   appRepository: repository,
   environment: environment.value,
   log,

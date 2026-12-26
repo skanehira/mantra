@@ -1,14 +1,17 @@
 import { fork, spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { rmSync } from "node:fs";
 
+const scriptPath = fileURLToPath(import.meta.url);
+const repositoryRoot = dirname(dirname(scriptPath));
 const role = process.argv[2];
 if (role === "server" || role === "runner") {
   if (!process.connected) process.exit(1);
   process.once("disconnect", () => process.kill(process.pid, "SIGTERM"));
-  await import(`../dist/${role}/main.js`);
+  const root = process.argv[3] ?? repositoryRoot;
+  await import(pathToFileURL(join(root, ".mantra-prod", "dist", role, "main.js")).href);
 } else {
   const env = { ...process.env, NODE_ENV: "production", PORT: process.env.PORT ?? "5173" };
   const restoreDelayMs = Number(process.env.MANTRA_RESTORE_DELAY_MS ?? 2_000);
@@ -34,7 +37,10 @@ if (role === "server" || role === "runner") {
     readyChildren.clear();
     children = ["runner", "server"].map((name) => {
       // ghost や端末からグループ全体に届く停止シグナルを子に二重に送らない。
-      const child = fork(new URL(import.meta.url), [name], { detached: true, env });
+      const child = fork(new URL(import.meta.url), [name, repositoryRoot], {
+        detached: true,
+        env,
+      });
       child.once("exit", (code) => exited(code));
       child.once("error", (error) => {
         console.error(error);
@@ -106,7 +112,7 @@ if (role === "server" || role === "runner") {
     if (phase !== "update-starting") return;
     readyChildren.add(child);
     if (!children.every((current) => readyChildren.has(current))) return;
-    rmSync(join(process.cwd(), ".mantra-update", "old"), { recursive: true, force: true });
+    rmSync(join(repositoryRoot, ".mantra-update", "old"), { recursive: true, force: true });
     if (update?.succeeded) rmSync(join(stateDirectory(), "update-result.json"), { force: true });
     update = undefined;
     phase = "running";
@@ -120,7 +126,7 @@ if (role === "server" || role === "runner") {
     else if (phase === "update-stopping" && children.every(ended)) runUpdateWorker();
     else if (phase === "update-starting") {
       console.log(
-        `新しい版を起動できませんでした。古い版は ${join(process.cwd(), ".mantra-update", "old", "dist")} と ${join(process.cwd(), ".mantra-update", "old", "node_modules")} に残っています。`,
+        `新しい版を起動できませんでした。古い版は ${join(repositoryRoot, ".mantra-update", "old", "dist")} と ${join(repositoryRoot, ".mantra-update", "old", "node_modules")} に残っています。`,
       );
       stop(1);
     }
@@ -141,7 +147,7 @@ if (role === "server" || role === "runner") {
     };
     const worker = spawn(
       process.execPath,
-      [fileURLToPath(new URL("../dist/server/restore.js", import.meta.url))],
+      [join(repositoryRoot, ".mantra-prod", "dist", "server", "restore.js")],
       { detached: true, env, stdio: "inherit" },
     );
     worker.once("exit", finish);
@@ -168,7 +174,7 @@ if (role === "server" || role === "runner") {
     };
     const worker = spawn(
       process.execPath,
-      [fileURLToPath(new URL("../dist/server/update.js", import.meta.url))],
+      [join(repositoryRoot, ".mantra-prod", "dist", "server", "update.js"), repositoryRoot],
       {
         detached: true,
         env: {

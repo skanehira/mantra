@@ -1675,11 +1675,13 @@ it("利用枠の戻りの再開はゲート中は始めず、ゲートが外れ�
   }
 });
 
-it("依存の定義が変わっていなければ node_modules をリンクしてビルドし、アプリの node_modules/.bin を PATH から外す", async () => {
+it("依存の定義が変わっていなければ node_modules をリンクしてビルドし、アプリの node_modules/.bin を PATH から外し、MANTRA_BUILD_OUT_DIR を渡さない", async () => {
   const root = mkdtempSync(join(tmpdir(), "mantra-worktree-"));
   const originalPath = process.env.PATH;
+  const originalBuildOutDir = process.env.MANTRA_BUILD_OUT_DIR;
   try {
     process.env.PATH = "/app/node_modules/.bin:/usr/bin";
+    process.env.MANTRA_BUILD_OUT_DIR = ".mantra-prod/dist";
     mkdirSync(join(root, "node_modules", "pkg"), { recursive: true });
     const calls: { command: string; args: string[]; env: NodeJS.ProcessEnv }[] = [];
     const worktree = createSelfUpdateWorktree({
@@ -1709,6 +1711,7 @@ it("依存の定義が変わっていなければ node_modules をリンクし�
     expect(result).toEqual({ ok: true });
     expect(calls.map(({ command, args }) => [command, ...args])).toEqual([["vp", "build"]]);
     expect(calls[0]!.env.PATH).toBe("/usr/bin");
+    expect(calls[0]!.env.MANTRA_BUILD_OUT_DIR).toBeUndefined();
     expect(existsSync(join(root, ".mantra-update", "new", "dist", "server", "update.js"))).toBe(
       true,
     );
@@ -1717,6 +1720,8 @@ it("依存の定義が変わっていなければ node_modules をリンクし�
     await worktree.cleanup(root);
   } finally {
     process.env.PATH = originalPath;
+    if (originalBuildOutDir === undefined) delete process.env.MANTRA_BUILD_OUT_DIR;
+    else process.env.MANTRA_BUILD_OUT_DIR = originalBuildOutDir;
     rmSync(root, { recursive: true, force: true });
   }
 });
