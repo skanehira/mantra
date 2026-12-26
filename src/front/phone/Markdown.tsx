@@ -54,7 +54,7 @@ import { quoteLineAttribute } from "./quote";
 import type { ViewerImage, ViewerKind } from "./routes";
 
 type Interval = { from: number; to: number };
-type Atom = Interval & ({ kind: "atom"; label: string } | { kind: "cell-break" });
+type Atom = Interval & ({ kind: "atom"; label: string; indent?: true } | { kind: "cell-break" });
 type TextSegment = {
   kind: "text";
   from: number;
@@ -72,7 +72,12 @@ type Segment =
       parts: TextSegment[];
     };
 type LineStyle = { heading: number; code: boolean; rule: boolean; quote: boolean };
-export type MarkdownLine = { text: string; segments: Segment[]; style: LineStyle };
+export type MarkdownLine = {
+  text: string;
+  segments: Segment[];
+  prefix: string;
+  style: LineStyle;
+};
 type TableRow = { line: number; head: boolean; cells: Segment[][] };
 type MarkdownTable = {
   first: number;
@@ -153,6 +158,7 @@ function structuralAtoms(tree: ReturnType<typeof webMarkdown.parse>, text: strin
           from: ref.from,
           to: spacesAfter(ref.to, Infinity),
           label: ordered ? mark : "•",
+          indent: true,
         });
       } else if (ref.name === "TaskMarker") {
         atoms.push({
@@ -160,9 +166,16 @@ function structuralAtoms(tree: ReturnType<typeof webMarkdown.parse>, text: strin
           from: ref.from,
           to: spacesAfter(ref.to, Infinity),
           label: /x/i.test(mark) ? "☑" : "☐",
+          indent: true,
         });
       } else if (ref.name === "QuoteMark") {
-        atoms.push({ kind: "atom", from: ref.from, to: spacesAfter(ref.to, 1), label: "" });
+        atoms.push({
+          kind: "atom",
+          from: ref.from,
+          to: spacesAfter(ref.to, 1),
+          label: "",
+          indent: true,
+        });
       }
     },
   });
@@ -356,9 +369,25 @@ function markdownLines(
       else segments.push(part);
     }
     const found = styles.get(index + 1) ?? {};
+    let contentStart = 0;
+    for (;;) {
+      while (contentStart < lineText.length && /\s/.test(lineText[contentStart])) contentStart += 1;
+      const atom = lineAtoms.find(
+        (item) => item.kind === "atom" && item.indent === true && item.from === contentStart,
+      );
+      if (!atom) break;
+      contentStart = atom.to;
+    }
+    let prefix = "";
+    for (const segment of segments) {
+      if (segment.from >= contentStart) break;
+      if (segment.kind === "text") prefix += segment.text.slice(0, contentStart - segment.from);
+      else if (segment.kind === "atom") prefix += segment.label ? `${segment.label} ` : "";
+    }
     return {
       text: lineText,
       segments,
+      prefix,
       style: {
         heading: found.heading ?? 0,
         code: found.code ?? false,
@@ -370,6 +399,15 @@ function markdownLines(
 }
 
 const quoteClass = "border-l-2 border-line pl-2 text-muted";
+
+const segmentsText = (segments: Segment[]) => {
+  let text = "";
+  for (const segment of segments) {
+    if (segment.kind === "text") text += segment.text;
+    else if (segment.kind === "atom") text += segment.label ? `${segment.label} ` : "";
+  }
+  return text;
+};
 
 function lineClass({ heading, code, rule, quote }: LineStyle): string {
   if (code) return "whitespace-pre overflow-x-auto bg-raised px-2 font-mono text-[13px]";
@@ -949,15 +987,28 @@ export function MarkdownContent({
         index,
       );
   };
-  const strip = (row: LineImage[]) =>
-    row.length ? (
+  const strip = (row: LineImage[], prefix = "", quote = false) => {
+    if (!row.length) return null;
+    const strip = (
       <ImageStrip
         images={row}
         numbered={false}
         onOpen={(at) => open(row[at])}
         onFailed={(url) => setFailed((current) => new Set(current).add(url))}
       />
-    ) : null;
+    );
+    if (!prefix && !quote) return strip;
+    return (
+      <div className={`flex ${quote ? quoteClass : ""}`}>
+        {prefix ? (
+          <span aria-hidden="true" className="invisible whitespace-pre select-none">
+            {prefix}
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1">{strip}</div>
+      </div>
+    );
+  };
   return (
     <div className={className}>
       {blocks.map((block) => {
@@ -974,6 +1025,8 @@ export function MarkdownContent({
                 images.filter(
                   (image) => image.line >= block.table.first && image.line <= block.table.last,
                 ),
+                segmentsText(block.table.prefix),
+                block.table.quote,
               )}
             </Fragment>
           );
@@ -1013,7 +1066,11 @@ export function MarkdownContent({
               mark={markOf?.(index)}
               highlight={highlight}
             />
-            {strip(images.filter((image) => image.line === index))}
+            {strip(
+              images.filter((image) => image.line === index),
+              line.prefix,
+              line.style.quote,
+            )}
           </Fragment>
         );
       })}

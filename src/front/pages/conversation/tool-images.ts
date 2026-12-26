@@ -20,24 +20,28 @@ const IMAGE_ITEM = "cm-image-item";
 const IMAGE_NUMBER = "cm-image-number";
 const IMAGE_CURSOR = "cm-image-cursor";
 const IMAGE_SELECTED = "cm-image-selected";
+const RESULT_IMAGE_INDENT = 2;
 
 type RowImageInfo = NonNullable<ConversationLine["image"]>;
 
 class RowImage extends WidgetType {
   private readonly image: RowImageInfo;
   private readonly number: number;
+  private readonly indent: number;
 
-  constructor(image: RowImageInfo, number: number) {
+  constructor(image: RowImageInfo, number: number, indent: number) {
     super();
     this.image = image;
     this.number = number;
+    this.indent = indent;
   }
 
   eq(other: RowImage): boolean {
     return (
       this.image.url === other.image.url &&
       this.image.alt === other.image.alt &&
-      this.number === other.number
+      this.number === other.number &&
+      this.indent === other.indent
     );
   }
 
@@ -48,6 +52,15 @@ class RowImage extends WidgetType {
       view.plugin(imageRows)?.resized(item);
     });
     item.classList.add(IMAGE_ITEM);
+    if (this.indent > 0) {
+      item.style.fontFamily = "var(--font-mono)";
+      item.style.fontSize = "12px";
+      item.style.setProperty(
+        "--image-indent",
+        `calc(${this.indent}ch + var(--line-pad) - var(--image-pad))`,
+      );
+      item.style.setProperty("margin-left", "var(--image-indent)");
+    }
     const number = document.createElement("span");
     number.className = IMAGE_NUMBER;
     number.textContent = String(this.number);
@@ -64,12 +77,14 @@ class RowImage extends WidgetType {
 function rows(state: EditorState) {
   const lines: ConversationLine[] = state.field(bufferField).lines;
   return Decoration.set(
-    lines.flatMap(({ image }, index): Range<Decoration>[] => {
+    lines.flatMap(({ image, text }, index): Range<Decoration>[] => {
       const run = imageRun(lines, index);
       if (!image || !run) return [];
       const line = state.doc.line(index + 1);
+      const result = text.endsWith(image.alt) && text.length > image.alt.length;
+      const indent = index === run.start && result ? RESULT_IMAGE_INDENT : 0;
       return [
-        Decoration.replace({ widget: new RowImage(image, index - run.start + 1) }).range(
+        Decoration.replace({ widget: new RowImage(image, index - run.start + 1, indent) }).range(
           line.from,
           line.to,
         ),
@@ -230,8 +245,9 @@ class ImageRows {
         const row = item?.closest(".cm-line");
         if (!item || !(row instanceof HTMLElement) || !(always || resized)) return null;
         const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+        const lead = parseFloat(getComputedStyle(item).marginLeft) || 0;
         const box = row.getBoundingClientRect();
-        const left = box.left + row.clientLeft + pad;
+        const left = box.left + row.clientLeft + pad + lead;
         const right = box.left + row.clientLeft + row.clientWidth - pad;
         const rect = item.getBoundingClientRect();
         const shift =

@@ -204,6 +204,41 @@ describe("プレビューの Markdown の画像", () => {
   const sources = (view: EditorView) =>
     Array.from(view.contentDOM.querySelectorAll("img[src]"), (image) => image.getAttribute("src"));
 
+  it("入れ子のリストと引用の中の画像の並びは、項目の文の頭にそろえる", () => {
+    const view = open(
+      [
+        "![外の画像](/tmp/outside.png)",
+        "",
+        "- 親",
+        "  - [リンク](https://example.com/) と ![入れ子の画像](/tmp/nested.png)",
+        "    - ![深い画像](/tmp/deep.png)",
+        "",
+        "> ![引用の画像](/tmp/quote.png)",
+      ].join("\n"),
+    );
+    const rows = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-md-images")];
+    expect(rows.map((row) => row.style.paddingLeft)).toEqual([
+      "",
+      "calc(var(--line-pad, 0px) + 4 * var(--md-body-size, 1em))",
+      "calc(var(--line-pad, 0px) + 6 * var(--md-body-size, 1em))",
+      "calc(var(--line-pad, 0px) + 1.25 * var(--md-body-size, 1em))",
+    ]);
+  });
+
+  it("タスクのリストの項目の画像の並びは、チェックボックスの右にそろえる", () => {
+    const view = open(
+      [
+        "- [ ] 未 ![タスクの画像](/tmp/task.png)",
+        "  - [x] 済 ![入れ子のタスクの画像](/tmp/nested-task.png)",
+      ].join("\n"),
+    );
+    const rows = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-md-images")];
+    expect(rows.map((row) => row.style.paddingLeft)).toEqual([
+      "calc(var(--line-pad, 0px) + 0.8 * var(--md-body-size, 1em) + 13px)",
+      "calc(var(--line-pad, 0px) + 2.8 * var(--md-body-size, 1em) + 13px)",
+    ]);
+  });
+
   it("表で代替テキストの URL と画像の場所を区別し、同じ画像をクリックとカーソルから拡大できる", () => {
     const alt = "http://[::1]:5180/caption";
     const url = "https://images.example.com/chart.png";

@@ -3866,7 +3866,7 @@ it("本文が空で画像だけを送った発言は、吹き出しを出さず�
   }).toEqual({ next: [{ src: "/api/conversations/c1/images/A", number: "1" }], after: null });
 });
 
-it("（US-081）ツールの結果の画像は、畳んだツールの行を開かなくても、その行のすぐ下に、まとめた結果の画像を続けて 1 から番号を付けて並べ、保存できなかった画像の件数を出す", async () => {
+it("（US-081）ツールの実行のまとまりは、畳んでいるときは結果の画像の並びと保存できなかった画像の件数の案内を出さず、行の右端に画像の枚数を出し、開くと実行と結果の行の後に画像の並びと案内を出す", async () => {
   const fixture = conversationFixture(snapshot(), [
     userMessage(1, "撮って"),
     toolUse(2, "npx playwright screenshot"),
@@ -3878,50 +3878,288 @@ it("（US-081）ツールの結果の画像は、畳んだツールの行を開�
   await open(fixture);
 
   const row = screen.getByRole("button", { name: /^● Bash/ });
-  expect({
+  const labelSpan = row.children[0]!;
+  const countSpan = row.children[1] ?? null;
+  const collapsed = {
     expanded: row.getAttribute("aria-expanded"),
+    label: labelSpan.textContent,
+    count: countSpan?.textContent ?? null,
+    rowLayout: ["flex", "justify-between"].map((name) => row.classList.contains(name)),
+    labelLayout: ["min-w-0", "truncate"].map((name) => labelSpan.classList.contains(name)),
+    countLayout: countSpan?.classList.contains("shrink-0") ?? null,
     strip: stripOf(row.nextElementSibling),
-    omitted: row.nextElementSibling?.nextElementSibling?.textContent,
-  }).toEqual({
-    expanded: "false",
-    strip: [
-      { src: "/api/conversations/c1/images/a", number: "1" },
-      { src: "/api/conversations/c1/images/b", number: "2" },
-      { src: "/api/conversations/c1/images/c", number: "3" },
-    ],
-    omitted: "画像 2 件は保存できなかったため表示できません",
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const strip = tail.querySelector('[aria-label="画像の並び"]');
+  const notice = tail.querySelector("p");
+  const resultLine = screen.getByText("▸ 結果を表示 (画像 2 件)");
+  const opened = {
+    expanded: row.getAttribute("aria-expanded"),
+    count: row.children[1]?.textContent ?? null,
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(strip),
+    notice: notice?.textContent ?? null,
+    stripBeforeNotice:
+      strip && notice
+        ? (strip.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        : false,
+    indentation: {
+      resultLine: resultLine.textContent,
+      resultFont: resultLine.closest(".font-mono.text-xs") !== null,
+      images: ["pl-[2ch]", "font-mono", "text-xs"].map((name) => tail.classList.contains(name)),
+      stripFont: strip?.parentElement
+        ? ["font-sans", "text-[16px]", "leading-normal"].map((name) =>
+            strip.parentElement!.classList.contains(name),
+          )
+        : null,
+      noticeSans: notice?.classList.contains("font-sans") ?? false,
+    },
+  };
+
+  fireEvent.click(row);
+
+  const reclosed = {
+    expanded: row.getAttribute("aria-expanded"),
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  expect({ collapsed, opened, reclosed }).toEqual({
+    collapsed: {
+      expanded: "false",
+      label: "● Bash(npx playwright screenshot) ほか 1 件",
+      count: "画像 3 件",
+      rowLayout: [true, true],
+      labelLayout: [true, true],
+      countLayout: true,
+      strip: null,
+      notice: null,
+    },
+    opened: {
+      expanded: "true",
+      count: "画像 3 件",
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 2 件)",
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+      ],
+      strip: [
+        { src: "/api/conversations/c1/images/a", number: "1" },
+        { src: "/api/conversations/c1/images/b", number: "2" },
+        { src: "/api/conversations/c1/images/c", number: "3" },
+      ],
+      notice: "画像 2 件は保存できなかったため表示できません",
+      stripBeforeNotice: true,
+      indentation: {
+        resultLine: "  ▸ 結果を表示 (画像 2 件)",
+        resultFont: true,
+        images: [true, true, true],
+        stripFont: [true, true, true],
+        noticeSans: true,
+      },
+    },
+    reclosed: {
+      expanded: "false",
+      count: "画像 3 件",
+      strip: null,
+      notice: null,
+    },
   });
 });
 
-it("（US-081）差分をはさんだツールの結果の画像は、同じまとまりの畳んだ行の下に 1 つの並びにまとまり、1 から続けて番号が付く", async () => {
+it("（US-081）差分をはさんだツールの結果の画像は、まとまりを開くと実行・結果・差分の行の後に 1 つの並びにまとまり、1 から続けて番号が付き、畳んでも開いても枚数と番号とビューアの並びは変わらない", async () => {
   const fixture = conversationFixture(snapshot(), [
     toolUse(1, "npx playwright screenshot"),
     toolResult(2, ["a"]),
-    {
-      type: "diff",
-      payload: { path: "a.ts", hunks: [], content: "x" },
-      seq: 3,
-      createdAt: 3000,
-    } as never,
+    diffEvent(3, "a.ts", ["-old", "+new"]),
     toolUse(4, "npx playwright screenshot"),
     toolResult(5, ["b"]),
   ]);
+  const navigation = await openTracked(fixture);
 
-  await open(fixture);
+  const row = screen.getByRole("button", { name: /^● Bash/ });
+  const closed = {
+    label: row.children[0]?.textContent,
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+  };
 
-  expect(
-    screen
-      .getAllByRole("button", { name: /^● Bash/ })
-      .map((row) => ({ label: row.textContent, strip: stripOf(row.nextElementSibling) })),
-  ).toEqual([
-    {
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(tail.querySelector('[aria-label="画像の並び"]')),
+    notice: tail.querySelector("p"),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 2 / 2" }));
+  const viewed = navigation.viewer();
+  fireEvent.click(row);
+  const reclosed = {
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+  };
+  fireEvent.click(row);
+  const reopened = {
+    strip: stripOf(screen.getByRole("group", { name: "画像の並び" })),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 1 / 2" }));
+  const viewedFirst = navigation.viewer();
+
+  expect({ closed, opened, viewed, reclosed, reopened, viewedFirst }).toEqual({
+    closed: {
       label: "● Bash(npx playwright screenshot) ほか 1 件",
+      count: "画像 2 件",
+      strip: null,
+    },
+    opened: {
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+        "a.ts1 -old1 +new",
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+      ],
+      strip: [
+        { src: "/api/conversations/c1/images/a", number: "1" },
+        { src: "/api/conversations/c1/images/b", number: "2" },
+      ],
+      notice: null,
+    },
+    viewed: {
+      images: [
+        { url: "/api/conversations/c1/images/a", alt: "画像 1 / 2" },
+        { url: "/api/conversations/c1/images/b", alt: "画像 2 / 2" },
+      ],
+      index: 1,
+    },
+    reclosed: { count: "画像 2 件", strip: null },
+    reopened: {
       strip: [
         { src: "/api/conversations/c1/images/a", number: "1" },
         { src: "/api/conversations/c1/images/b", number: "2" },
       ],
     },
+    viewedFirst: {
+      images: [
+        { url: "/api/conversations/c1/images/a", alt: "画像 1 / 2" },
+        { url: "/api/conversations/c1/images/b", alt: "画像 2 / 2" },
+      ],
+      index: 0,
+    },
+  });
+});
+
+it("（US-081）ツールの実行のまとまりを開くと、実行・結果・差分・許可の答えの後に画像の並びと保存できなかった画像の案内が出る", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    toolResult(3, ["a"], 1),
+    diffEvent(4, "src/order/reserve.ts", ["-old", "+new"]),
+    {
+      type: "permission_decision",
+      payload: { request_id: "r1", behavior: "allow" },
+      seq: 5,
+      createdAt: 5000,
+    } as Event,
   ]);
+  const navigation = await openTracked(fixture);
+
+  const row = screen.getByRole("button", { name: /^● Edit/ });
+  const collapsed = {
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 1 件は保存できなかったため表示できません"),
+  };
+  fireEvent.click(row);
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(tail.querySelector('[aria-label="画像の並び"]')),
+    notice: tail.querySelector("p")?.textContent ?? null,
+    noticeAfterStrip: (() => {
+      const strip = tail.querySelector('[aria-label="画像の並び"]');
+      const notice = tail.querySelector("p");
+      return strip && notice
+        ? (strip.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        : false;
+    })(),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 1 / 1" }));
+  const viewed = navigation.viewer();
+
+  expect({ collapsed, opened, viewed }).toEqual({
+    collapsed: { count: "画像 1 件", strip: null, notice: null },
+    opened: {
+      blocks: [
+        "● Edit(src/order/reserve.ts)",
+        "  ▸ 結果を表示 (画像 1 件)",
+        "src/order/reserve.ts1 -old1 +new",
+        "許可しました",
+      ],
+      strip: [{ src: "/api/conversations/c1/images/a", number: "1" }],
+      notice: "画像 1 件は保存できなかったため表示できません",
+      noticeAfterStrip: true,
+    },
+    viewed: {
+      images: [{ url: "/api/conversations/c1/images/a", alt: "画像 1 / 1" }],
+      index: 0,
+    },
+  });
+});
+
+it("保存できた画像が無く保存できなかった画像だけがあるまとまりは、行に画像の枚数を出さず、開くと実行と結果の行の後に案内だけを出す", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "撮って"),
+    toolUse(2, "npx playwright screenshot"),
+    toolResult(3, [], 2),
+  ]);
+
+  await open(fixture);
+
+  const row = screen.getByRole("button", { name: /^● Bash/ });
+  const collapsed = {
+    spans: [...row.children].map((child) => child.textContent),
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: tail.querySelector('[aria-label="画像の並び"]'),
+    notice: tail.querySelector("p")?.textContent ?? null,
+    indent: ["pl-[2ch]", "font-mono", "text-xs"].map((name) => tail.classList.contains(name)),
+  };
+
+  expect({ collapsed, opened }).toEqual({
+    collapsed: {
+      spans: ["● Bash(npx playwright screenshot)"],
+      strip: null,
+      notice: null,
+    },
+    opened: {
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ⎿  (出力なし)  画像 2 件は保存できなかったため表示できません",
+      ],
+      strip: null,
+      notice: "画像 2 件は保存できなかったため表示できません",
+      indent: [true, true, true],
+    },
+  });
 });
 
 it("スマホの会話で、まとまりを開くと、ツールの実行の行・結果の要約・差分・許可の答えが記録の順に並ぶ", async () => {

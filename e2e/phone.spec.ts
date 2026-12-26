@@ -829,3 +829,56 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
     cleanup();
   }
 });
+
+test("（US-081）スマホの会話で、入れ子のリストの画像の並びは項目の文の頭にそろう", async ({
+  page,
+  request,
+}) => {
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  const image = join(home, "markdown-image", "shot.png");
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.pragma("busy_timeout = 5000");
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES(?,1,'assistant_text',?,?)",
+    ).run(
+      conversation.id,
+      JSON.stringify({
+        text: `- 親の項目\n  - [リンク](https://example.com/) と ![画像](${image})\n    - [深いリンク](https://example.com/2) と ![深い画像](${image})`,
+        parent_tool_use_id: null,
+      }),
+      Date.now(),
+    );
+    db.prepare("UPDATE conversations SET last_seq = 1, last_read_seq = 1 WHERE id = ?").run(
+      conversation.id,
+    );
+  } finally {
+    db.close();
+  }
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    await expect(page.getByRole("link", { name: "リンク", exact: true })).toBeVisible();
+    const measured = await page.evaluate(() => {
+      const linkLeft = (text: string) =>
+        [...document.querySelectorAll<HTMLElement>('[role="link"]')]
+          .find((node) => node.textContent === text)!
+          .getBoundingClientRect().left;
+      const strips = [...document.querySelectorAll<HTMLElement>('[aria-label="画像の並び"]')];
+      return {
+        links: [linkLeft("リンク"), linkLeft("深いリンク")],
+        strips: strips.map((strip) => strip.getBoundingClientRect().left),
+      };
+    });
+    expect(measured.strips).toHaveLength(2);
+    for (const [index, left] of measured.links.entries())
+      expect(Math.abs(measured.strips[index]! - left)).toBeLessThanOrEqual(1);
+    await capture(page, "入れ子のリストの画像の並びがリンクと同じ字下げで並ぶ");
+  } finally {
+    await request.delete(`/api/conversations/${conversation.id}`);
+  }
+});

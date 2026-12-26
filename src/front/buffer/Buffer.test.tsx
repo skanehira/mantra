@@ -1526,6 +1526,7 @@ describe("AI の発言の Markdown の表示", () => {
         endFill: rule(".cm-file-quote-block.cm-file-quote-block-end::before"),
         endLine: rule(".cm-file-quote-block.cm-file-quote-block-end::after"),
         cancel: rule(".cm-line.cm-quote-line.cm-quote-last.cm-quote-before-block::before"),
+        quoteVars: rule(".cm-md-images.cm-file-quote-block"),
       }).toEqual({
         images: ["cm-md-images", "cm-md-images-you", "cm-file-quote-block"],
         diagram: ["cm-mermaid", "cm-mermaid-you", "cm-file-quote-block", "cm-file-quote-block-end"],
@@ -1539,6 +1540,9 @@ describe("AI の発言の Markdown の表示", () => {
         endLine: expect.stringMatching(/bottom:\s*4px/),
         cancel: expect.stringMatching(
           /bottom:\s*0[^}]*border-bottom-left-radius:\s*0[^}]*border-bottom-right-radius:\s*0/,
+        ),
+        quoteVars: expect.stringMatching(
+          /--line-pad:\s*calc\(24px - 13px\)[^}]*--md-body-size:\s*13px/,
         ),
       });
     });

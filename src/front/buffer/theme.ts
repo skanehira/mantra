@@ -76,7 +76,7 @@ export const QUOTE_STALE = "cm-quote-stale";
 export const QUOTE_FLASH = "cm-quote-flash";
 export const SEARCH_HIGHLIGHT = "cm-search-highlight";
 
-const BAND_PAD = "12px";
+export const BAND_PAD = "12px";
 
 function createBufferTheme(side: BufferSide): Extension {
   const metrics = sideMetrics(side);
@@ -490,7 +490,8 @@ function createBufferTheme(side: BufferSide): Extension {
       whiteSpace: "nowrap",
       overflowX: "auto",
       overflowY: "hidden",
-      padding: "4px 0 8px 16px",
+      "--image-pad": "16px",
+      padding: "4px 0 8px var(--image-pad)",
       lineHeight: "0",
     },
     [`.cm-line.${KIND_CLASS}image::-webkit-scrollbar`]: { height: "8px" },

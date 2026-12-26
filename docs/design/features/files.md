@@ -622,6 +622,7 @@ Markdown の画像の記法 (`![<代わりの文>](<場所>)`) は、行に「[�
 - ローカルのパスは、`%20` などの書き方を 1 回だけ戻してから読む。戻せない書き方はそのまま読む。URL は書いたまま読む
 - 場所の後ろの題 (`"..."`) は使わない
 - 1 行の画像は、その行の下に、行に書いた順に横に 1 列に並べる。並びが幅に収まらなければ、並びを横にスクロールして見る
+- リストや引用の中の画像の並びは、その行の文の頭にそろえる。入れ子のリストでは、項目の深さに合わせた字下げになる
 - 並びの見た目は、会話のツールの結果の画像の並びと同じにする (`features/conversation.md`「画像の並び」の「見た目は次のとおりにする」)。画像は高さ 16rem と並びの幅に収まるように縮める。読み込むまでは空の枠を置き、読み込めない画像は枠の中に「画像が見つかりません」を出す。ただし、画像の左上の番号は重ねない
 - スマホの画面の並びの見た目と、画像を大きく見る画面は、`features/phone.md`「会話の画像」に従う。スマホの表のセルの画像は、セルの中ではなく表のすぐ下に並べる (`features/phone.md`「Markdown の表」)
 - 並びの画像は選べない。並びは行ではないので、カーソルは並びに入らず、`h` / `l` で画像を選ぶ動作も無い
@@ -1089,7 +1090,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | 動画のファイルの API の応答 (`video/webm` と `video/mp4` の `Content-Type` と、WebM の EBML ヘッダと MP4 の `ftyp` の判定) | サーバー | `src/server/modules/workspace/domain/image-file.ts`、`src/server/modules/workspace/usecase/read-image.ts`、`src/server/modules/workspace/adapter/http.ts` | 足す |
 | 動画の種類判定と応答、画面の動画の再生の単体テストと、WebM の再生の E2E | テスト | `src/server/modules/workspace/domain/image-file.test.ts`、`src/server/modules/workspace/adapter/image-routes.test.ts`、`src/front/lib/files/markdown-images.test.ts`、`src/front/items/MarkdownBlock.test.tsx`、`src/front/buffer/ImageModal.test.tsx`、`src/front/phone/Markdown.test.tsx`、`src/front/phone/PhoneApp.test.tsx`、`e2e/markdown-image.spec.ts`、`e2e/seed-pr-review.mjs` | 足す |
 | ツールの結果の画像の並びを、切り出した 1 枚の枠で作り直す (番号と選ぶ動作はツールの結果の並びに残す) | UI | `src/front/pages/conversation/tool-images.ts` | 足す |
-| Markdown の画像の検出と場所の解き方 (読み込む URL を決める。相対パスの基準として、ファイルの表示は会話とファイルのパスを、会話に属する表示は会話を渡す。会話に属さない表示は何も渡さない)、行の下の画像の並びのブロックの装飾 | UI | `src/front/lib/files/markdown-images.ts` | 足す |
+| Markdown の画像の検出と場所の解き方 (読み込む URL を決める。相対パスの基準として、ファイルの表示は会話とファイルのパスを、会話に属する表示は会話を渡す。会話に属さない表示は何も渡さない)、行の下の画像の並びのブロックの装飾 (リストや引用の中では、画像の並びの左の余白を行の文の頭にそろえる) | UI | `src/front/lib/files/markdown-images.ts` | 足す |
 | 記号を出す行を、カーソルの行から選択がかかる行に替える。行の番号 1 つの代わりに、選択の始まりの行から終わりの行までの行の集まりを受け取る (「記号を出す行」)。Normal モードとマウスのボタンを押しているあいだは集まりを空にする。ボタンを押しているかと、ドラッグの両端を見えている文字に置く処理は、マウスを扱うバッファの部品が持つ。スマホの Markdown は空の集まりを渡す | UI | `src/front/buffer/Buffer.tsx`、`src/front/buffer/markdown.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-ranges.ts`、`src/front/lib/files/markdown-table.ts`、`src/front/lib/files/markdown-blocks.ts`、`src/front/phone/Markdown.tsx` | 足す |
 | 行の見えている文字の桁を求める純粋な関数。整えた表示で隠す範囲と印に置き換える範囲から、カーソルを止める桁の並びを返す。行き先の桁が隠した範囲の中なら、直前の見えている桁 (無ければ直後) を返す。行ごとの隠す範囲と印の範囲は、装飾と同じ構文木から求める | UI | `src/front/lib/files/markdown-stops.ts`、`src/front/lib/files/markdown-decorations.ts` | 作る |
 | Normal モードの横の移動 (`h`・`l`・`w`・`b`・`e`・`W`・`B`・`E`・`ge`・`gE`) と `f`・`t`・`F`・`T`・`;`・`,` で、隠した記号を飛ばす。横の移動は、折りたたみの見出しのタグを飛ばす移動 (`foldMotion`) と同じ口で行う。`f`・`t`・`F`・`T`・`;`・`,` は、CodeMirror Vim の文字を探す移動を差し替えて行う。上下の移動は、続けるあいだ最初の画面の上の横の位置を覚えて使い、横の移動で取り直す。移った行でその位置にある見えている文字を画面の位置から求めて置く。`$` の後は各行の最後の見えている文字へ置く。`^`・`gg`・`G`・`<数>G`・`{`・`}`・`H`・`M`・`L`・`Ctrl+d`・`Ctrl+u` と `:<数>` は、移動を実行してカーソルを置ける行へ移した後に、移った行の最初の見えている文字 (空白を除く) へ置き直す。置き直しは 1 つの関数で行う。隠した記号の無い Markdown の行でも、空白でない最初の文字へ置く。`0`・`$`、検索・クリック・ジャンプ・位置の復元と、選択を抜けたときは、カーソルを置く行と桁を決める処理の中で見えている文字へ寄せる。置けない行から次の置ける行へ置き直したときも、同じ処理の中で寄せる。隠した記号の中の一致から `n`・`N` を続けるときは、一致の桁から探す | UI | `src/front/buffer/markdown.ts`、`src/front/buffer/state.ts`、`src/front/buffer/Buffer.tsx`、`src/front/buffer/controller.ts` | 足す |
@@ -1102,7 +1103,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | Markdown の画像か動画を画像のモーダルに出す (画像の記法がある行の Enter と画像か動画のダブルクリック。かたまりの画像を並べ、読み込めなかった画像を除く。行が既に Enter の動きを持てばそれを先にする) | UI | `src/front/lib/files/markdown-images.ts`、`src/front/buffer/markdown.ts`、`src/front/components/files/FileView.tsx`、`src/front/items/ItemWindow.tsx` | 足す |
 | Markdown の画像の説明文を、画像のモーダルと画像のビューアに渡す (代わりの文の前後の空白を除き、連続する空白を 1 つの半角空白にまとめる。空なら渡さない。表のセルの画像も含める) | UI | `src/front/lib/files/markdown-images.ts`、`src/front/buffer/Buffer.tsx`、`src/front/items/MarkdownBlock.tsx`、`src/front/items/ItemWindow.tsx`、`src/front/phone/Markdown.tsx` | 足す |
 | 画像のモーダルで、`http://` か `https://` で始まる URL の画像はリファラーを送らずに読む | UI | `src/front/buffer/ImageModal.tsx` | 足す |
-| 部品のウィンドウの Markdown のかたまりで、画像を含む段落の下に同じ見た目の並びを出し、表のセルの中に画像を出す。画像を読み込んで高さが変わったら、行の下の画像と同じく行の高さを測り直させる | UI | `src/front/items/MarkdownBlock.tsx`、`src/front/items/ItemWindow.tsx` | 足す |
+| 部品のウィンドウの Markdown のかたまりで、画像を含む段落の下に同じ見た目の並びを出し、表のセルの中に画像を出す。リストや引用の中では左の余白を付けず、項目の文の頭にそろえる。画像を読み込んで高さが変わったら、行の下の画像と同じく行の高さを測り直させる | UI | `src/front/items/MarkdownBlock.tsx`、`src/front/items/ItemWindow.tsx` | 足す |
 | 部品のウィンドウの Markdown の見た目 (見出し・リスト・表・インラインコード・コードの囲み・引用・横線を、PC のバッファと同じ新しい規則に合わせる) | UI | `src/front/items/MarkdownBlock.tsx` | 足す |
 | あなたの発言の帯の中のコードの囲みの箱の地 (囲みの記号の行も ground にする。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | ファイルの表示 (バッファのウィンドウ) | UI | `src/front/components/files/FileView.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
@@ -1202,6 +1203,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | （US-077）定期レポートのように部品のウィンドウで描く Markdown でも、画像を含む段落の下に画像が表示される | 単体 |
 | （US-077）PC のバッファと部品のウィンドウの Markdown の画像は、高さ 16rem と並びの幅に収まるように縮み、枠が付く | 単体 |
 | （US-077）PC のバッファと部品のウィンドウの Markdown の画像の記法がローカルの WebM か MP4 のファイルを指すと、その行の下と表のセルで動画が自動で繰り返し再生され、画像の記法は画像のまま表示される | 単体 |
+| （US-077）PC の会話で、入れ子のリストの画像の並びは、項目の文の頭にそろう | E2E |
 | （US-077）外部の動画の URL は読み込まれず、PC のバッファと部品のウィンドウの枠とスマホの並びの枠の中に「外部の動画は再生できません」が表示される。表のセルの中では代わりの文が表示され、モーダルとビューアには並ばない | 単体 |
 | （US-077）WebM と MP4 のファイルは、拡張子と先頭のバイト列が合えば画像の API から動画の種類で返り、合わないファイルは返らない | 結合 |
 | （US-077）PC の画像のモーダルでは、ローカルの WebM か MP4 のファイルを操作付きの動画として自動で繰り返し再生し、読み込めないときも説明文を出す | 単体 |
@@ -1308,6 +1310,8 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 - 隠した記号を飛ばす移動の単体のテストでは、検索の一致がリンクの URL にあるとき、カーソルが URL の一致した文字に置かれてリンクが原文で出ることと、`n` で次の一致へ進むことも確かめる。`w` が見えている文字で単語を区切ることと、`yw` でコピーした文字に隠した記号が含まれることも確かめる。`y$` が行末の隠した記号まで、`y0` が行頭の隠した記号から写すことも確かめる
 - リンクの E2E では、同じ行に二つのリンクがある発言を用意する。外部への通信はブラウザで代替し、クリックとキーで開いた各タブの URL と元の会話を確かめる
 
+- 入れ子のリストの画像の並びの位置は、jsdom ではレイアウトを測れないため、実ブラウザの E2E で確かめる
+
 E2E 対象動線: （US-077）Markdown のファイルを v で選ぶと、選択がかかる行だけが記号を含むソースの文字で表示され、Esc で選択を抜けると整えた表示に戻る
 
 
@@ -1320,3 +1324,4 @@ E2E 対象動線: （US-066）プロジェクトの画面でファイルツリ�
 E2E 対象動線: （US-049）会話で回答に書かれたパスにカーソルを置いて gf を押すと、会話の分割ウィンドウが左右に分かれて会話の右にそのファイルが読み取り専用で開き、会話も見えたまま残る
 
 E2E 対象動線: （US-077）PC の会話で、AI の発言の WebM の画像の記法がその行の下で自動で再生され、モーダルでも操作付きで再生される
+E2E 対象動線: （US-077）PC の会話で、入れ子のリストの画像の並びは、項目の文の頭にそろう

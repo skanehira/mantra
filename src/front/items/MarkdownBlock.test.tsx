@@ -878,3 +878,35 @@ describe("部品のウィンドウの Markdown の折りたたみの余白と su
     expect(emoji.container.querySelector("button h2")?.textContent).toBe("🎉");
   });
 });
+
+describe("部品のウィンドウの Markdown の画像の並び", () => {
+  it("入れ子のリストと引用の中では段落の文の頭にそろえ、地の文では左に余白を取る", () => {
+    const { container } = render(
+      <MarkdownBlock
+        source={
+          "前\n\n![外の画像](https://a.test/out.png)\n\n- 親\n  - [リンク](https://example.com/) と ![入れ子の画像](https://a.test/in.png)\n\n> ![引用の画像](https://a.test/quote.png)"
+        }
+      />,
+    );
+    const rows = [...container.querySelectorAll<HTMLElement>("div")].filter((element) =>
+      element.className.includes("overflow-x-auto overflow-y-hidden pt-1 pb-2"),
+    );
+    expect(
+      rows.map((row) => (row.className.split(" ").includes("pl-0") ? "pl-0" : "pl-4")),
+    ).toEqual(["pl-4", "pl-0", "pl-0"]);
+  });
+
+  it("タスクのリストの項目の画像の並びは、チェックボックスの右にそろえる", () => {
+    const { container } = render(
+      <MarkdownBlock source={"- [ ] 未 ![タスクの画像](https://a.test/task.png)"} />,
+    );
+    const row = [...container.querySelectorAll<HTMLElement>("div")].find((element) =>
+      element.className.includes("overflow-x-auto overflow-y-hidden pt-1 pb-2"),
+    )!;
+    expect({
+      className: row.className.split(" ").filter((name) => name === "pl-0" || name === "pl-4"),
+      position: row.style.position,
+      left: row.style.left,
+    }).toEqual({ className: ["pl-0"], position: "relative", left: "calc(13px - 1.2em)" });
+  });
+});

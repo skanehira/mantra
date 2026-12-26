@@ -350,8 +350,15 @@ function ParagraphImages({ node, source }: { node: SyntaxNode; source: string })
     },
   });
   if (images.length === 0) return null;
+  const task = node.name === "Task";
+  let inBlock = task;
+  for (let parent = node.parent; parent && !inBlock; parent = parent.parent)
+    if (parent.name === "ListItem" || parent.name === "Blockquote") inBlock = true;
   return (
-    <div className="overflow-x-auto overflow-y-hidden pt-1 pb-2 pl-4 leading-none whitespace-nowrap [container-type:inline-size]">
+    <div
+      className={`overflow-x-auto overflow-y-hidden pt-1 pb-2 ${inBlock ? "pl-0" : "pl-4"} leading-none whitespace-nowrap [container-type:inline-size]`}
+      style={task ? { position: "relative", left: "calc(13px - 1.2em)" } : undefined}
+    >
       {images.map((image) => (
         <BlockImage key={`${image.from}:${image.url}`} {...image} framed />
       ))}
@@ -1030,21 +1037,24 @@ function element(
       );
     case "Task":
       return (
-        <div key={key} className="whitespace-pre-wrap" style={marginStyle(options)}>
-          {options.task ? (
-            <input
-              type="checkbox"
-              disabled
-              checked={options.task === "done"}
-              style={{
-                accentColor: "var(--color-accent)",
-                margin: "0 0.2em 0.25em -1.4em",
-                verticalAlign: "middle",
-              }}
-            />
-          ) : null}
-          {trimmedChildren(node, source, query, legacy)}
-        </div>
+        <Fragment key={key}>
+          <div className="whitespace-pre-wrap" style={marginStyle(options)}>
+            {options.task ? (
+              <input
+                type="checkbox"
+                disabled
+                checked={options.task === "done"}
+                style={{
+                  accentColor: "var(--color-accent)",
+                  margin: "0 0.2em 0.25em -1.4em",
+                  verticalAlign: "middle",
+                }}
+              />
+            ) : null}
+            {trimmedChildren(node, source, query, legacy)}
+          </div>
+          {legacy ? null : <ParagraphImages node={node} source={source} />}
+        </Fragment>
       );
     case "Image": {
       if (legacy) {

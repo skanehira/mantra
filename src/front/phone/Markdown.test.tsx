@@ -58,6 +58,59 @@ it("Markdown の画像を押すと、同じかたまりの別の行の画像も�
   ]);
 });
 
+it("入れ子のリストの画像の並びは項目の文の頭にそろえ、地の文の画像の並びには字下げを付けない", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        "![外の画像](https://a.test/out.png)\n\n- 親\n  - [リンク](https://example.com/) と ![入れ子の画像](https://a.test/nested.png)\n    - ![深い画像](https://a.test/deep.png)"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const strips = [...container.querySelectorAll('[aria-label="画像の並び"]')];
+  expect(
+    strips.map((strip) => {
+      const parent = strip.parentElement!;
+      const indented = parent.classList.contains("flex-1");
+      const prefix = indented
+        ? (parent.parentElement!.querySelector(':scope > [aria-hidden="true"]')?.textContent ??
+          null)
+        : null;
+      return { prefix, indented };
+    }),
+  ).toEqual([
+    { prefix: null, indented: false },
+    { prefix: "  • ", indented: true },
+    { prefix: "    • ", indented: true },
+  ]);
+});
+
+it("引用や入れ子のリストの引用の行の画像の並びは、印と空白の分だけ右に置き、引用の線を付ける", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        ">  - ![引用の画像](https://a.test/q.png)\n\n> | 図 |\n> | --- |\n> | ![セル](https://a.test/c.png) |"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const strips = [...container.querySelectorAll('[aria-label="画像の並び"]')];
+  expect(
+    strips.map((strip) => {
+      const wrapper = strip.parentElement!.parentElement!;
+      return {
+        prefix: wrapper.querySelector(':scope > [aria-hidden="true"]')?.textContent ?? "",
+        quote: wrapper.classList.contains("border-l-2"),
+      };
+    }),
+  ).toEqual([
+    { prefix: " • ", quote: true },
+    { prefix: "", quote: true },
+  ]);
+});
+
 it("本文と表で URL の直後にある画像を表示し、表の画像から両方を拡大できる", () => {
   const open = vi.fn();
   const first = "https://images.example.com/a.png";

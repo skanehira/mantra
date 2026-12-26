@@ -120,7 +120,7 @@ export const imageFrameTheme = {
   [`.${IMAGE_FRAME}:last-of-type`]: { marginRight: "16px" },
   [`.${IMAGE_FRAME} > img, .${IMAGE_FRAME} > video`]: {
     display: "block",
-    maxWidth: "calc(100cqw - 18px)",
+    maxWidth: "calc(100cqw - 18px - var(--image-indent, 0px))",
     maxHeight: "16rem",
     objectFit: "contain",
   },
@@ -137,4 +137,5 @@ export const imageFrameTheme = {
     lineHeight: "normal",
     color: "var(--color-muted)",
   },
+  [`.${IMAGE_MISSING} > span`]: { fontFamily: "var(--font-sans)", fontSize: "13px" },
 };

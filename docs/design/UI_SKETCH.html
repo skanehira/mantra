@@ -2597,11 +2597,16 @@ const colClass = (l, m) => {
 };
 /* 画像の並びの 1 枚。左上に並びの中の番号を重ね、選んでいる画像に accent の 2px の枠を付ける */
 class ShotWidget extends WidgetType {
-  constructor(k, sel) { super(); this.k = k; this.sel = sel; }
-  eq(o) { return o.k === this.k && o.sel === this.sel; }
+  constructor(k, sel, indent) { super(); this.k = k; this.sel = sel; this.indent = indent; }
+  eq(o) { return o.k === this.k && o.sel === this.sel && o.indent === this.indent; }
   toDOM() {
     const box = document.createElement("span");
     box.className = "app-shot-item" + (this.sel ? " app-shot-sel" : "");
+    if (this.indent > 0) {
+      box.style.fontFamily = MONO;
+      box.style.fontSize = "12px";
+      box.style.setProperty("--shot-indent", `calc(${this.indent}ch + 12px - 16px)`);
+    }
     if (this.sel) box.setAttribute("data-sketch-change", "153:選んだ画像");
     const img = document.createElement("img");
     img.src = SHOTS[(this.k - 1) % SHOTS.length].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'"); img.alt = `画像 ${this.k}`;
@@ -2677,9 +2682,10 @@ function decorate(lines, doc, demo) {
     if (l.k === "shot") {
       const next = lines[n + 1]?.k === "shot", end = next ? doc.line(n + 2).from : line.to, k = Number((l.t.match(/画像 (\d+) \//) || [])[1] || 1);
       let last = n; while (lines[last + 1]?.k === "shot") last += 1;
+      const indent = lines[n - 1]?.k === "shot" || l.t.startsWith("画像") ? 0 : 2;
       const rowOwn = mine ? ` app-${mine}` + (!body(lines[n - 1]) ? " app-turn-a" : "") + (!body(lines[last + 1]) ? " app-turn-z" : "") : "";
       if (lines[n - 1]?.k !== "shot") b.add(line.from, line.from, Decoration.line({ class: "app-shotrow-cm" + rowOwn, attributes: { "data-sketch-change": l.change || "153:画像の並び" } }));
-      b.add(line.from, end, Decoration.replace({ widget: new ShotWidget(k, !!l.sel) }));
+      b.add(line.from, end, Decoration.replace({ widget: new ShotWidget(k, !!l.sel, indent) }));
       return;
     }
     /* メニューの行は、続く行のあいだの改行を隠して 1 つの表示行にし、番号と名前をボタンで包む。説明の桁は隠す */
@@ -2781,11 +2787,11 @@ const THEME = (side) => EditorView.theme({
   ".cm-line.app-qline.app-qflash": { "--qfill": "var(--sel)" },
   ":not(.app-buffer-character-visual) > &.cm-focused .cm-line.app-qline.cm-activeLine": { "--qfill": "var(--sel)" },
   ".cm-line.app-you.app-turn-a": { borderTopRightRadius: "8px" }, ".cm-line.app-you.app-turn-z": { borderBottomRightRadius: "8px" },
-  /* 画像の並び。画像は高さ 16rem と並びの行の内側の幅 (行をコンテナにした 100cqw から枠と右の間を引いた幅) まで縮めて上端を揃え、間を 8px 空ける。入りきらない分は横にスクロールし、そのあいだスクロールバーを常に出す */
+  /* 画像の並び。画像は高さ 16rem と並びの行の内側の幅 (行をコンテナにした 100cqw から枠と右の間を引いた幅) まで縮めて上端を揃え、間を 8px 空ける。ツールの結果の並びは最初の画像を結果の行の 2 文字分の字下げにそろえ、幅の上限からも字下げを引く。入りきらない分は横にスクロールし、そのあいだスクロールバーを常に出す */
   ".cm-line.app-shotrow-cm": { whiteSpace: "nowrap", overflowX: "auto", lineHeight: "0", padding: "4px 16px 8px 16px", containerType: "inline-size" },
   ".cm-line.app-shotrow-cm::-webkit-scrollbar": { height: "8px" }, ".cm-line.app-shotrow-cm::-webkit-scrollbar-thumb": { backgroundColor: "var(--line)", borderRadius: "4px" },
-  ".app-shot-item": { position: "relative", display: "inline-block", verticalAlign: "top", marginRight: "8px", border: "1px solid var(--line)", borderRadius: "6px", overflow: "hidden" },
-  ".app-shot-item img": { display: "block", maxHeight: "16rem", maxWidth: "calc(100cqw - 10px)" },
+  ".app-shot-item": { position: "relative", display: "inline-block", verticalAlign: "top", marginRight: "8px", marginLeft: "var(--shot-indent, 0px)", border: "1px solid var(--line)", borderRadius: "6px", overflow: "hidden" },
+  ".app-shot-item img": { display: "block", maxHeight: "16rem", maxWidth: "calc(100cqw - 10px - var(--shot-indent, 0px))" },
   ".app-shot-item.app-shot-sel": { boxShadow: "0 0 0 2px var(--accent)" },
   ".app-shot-num": { position: "absolute", left: "0", top: "0", backgroundColor: "var(--raised)", fontFamily: MONO, fontSize: "11px", lineHeight: "16px", padding: "0 4px", borderBottomRightRadius: "4px" },
   ".app-mermaid": { display: "flex", padding: "8px 0", overflowX: "auto", marginLeft: "8px", paddingLeft: "16px", boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" },
@@ -6247,6 +6253,8 @@ function Phone() {
   }, [s.p]);
   const [tableView] = useState(() => once("phone.table"));
   const [diffOpen, setDiffOpen] = useState(() => once("phone.diffOpen") === true);
+  const [toolOpen, setToolOpen] = useState(() => once("phone.toolOpen") === true);
+  const [toolView, setToolView] = useState(() => once("phone.toolView") === true);
   const [userMd] = useState(() => once("phone.userMd") ?? false);
   const [attached, setAttached] = useState(() => (once("phone.attach") ? [[1280, 800, "#0891b2"], [1170, 2532, "#db2777"]] : []));
   /* ストックの質問と指示のシートに添えた画像。ストックすると件に付き、シートを閉じても残る */
@@ -6526,9 +6534,12 @@ function Phone() {
           <div className="border-l-2 border-line pl-3 space-y-2">
             <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前 · 文字を長押しで選ぶと質問・指示を書けます</div>
             {P_AI.map(([id, t]) => <p key={id} data-quote={id} className={`select-text ${stock.some((x) => x.id === id) ? "border-l-2 border-accent pl-2" : ""}`}>{sel === id && selText && t.includes(selText) ? <>{t.slice(0, t.indexOf(selText))}<mark data-sketch-change="phone:文字を選んだ範囲" className="bg-sel text-ink">{selText}</mark>{t.slice(t.indexOf(selText) + selText.length)}</> : t}</p>)}
-            <div className="-ml-3">
-              <button className="min-h-11 w-full truncate text-left pl-3 font-mono text-[13px] text-muted">● Bash(npx playwright screenshot) ほか 1 件</button>
-              <div className="pl-3"><PImgs list={P_SHOTS.tool} mark="phone-img:ツールの結果の画像" onOpen={(k) => setViewer({ list: P_SHOTS.tool, k })} /></div>
+            <div className="-ml-3" ref={(el) => { if (el && (toolView || toolOpen)) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }}>
+              <button type="button" aria-expanded={toolOpen ? "true" : "false"} onClick={() => setToolOpen((v) => !v)} className="min-h-11 w-full flex items-center justify-between gap-2 text-left pl-3 font-mono text-[13px] text-muted"><span className="min-w-0 truncate">● Bash(npx playwright screenshot) ほか 1 件</span><span className="shrink-0">画像 2 件</span></button>
+              {toolOpen && <>
+                <div className="pl-3 font-mono text-xs whitespace-pre text-muted">{`● Bash(npx playwright screenshot)\n  ▸ 結果を表示 (1 行・画像 1 件)\n● Bash(npx playwright screenshot)\n  ▸ 結果を表示 (1 行・画像 1 件)`}</div>
+                <div className="pl-6"><PImgs list={P_SHOTS.tool} mark="phone-img:ツールの結果の画像" onOpen={(k) => setViewer({ list: P_SHOTS.tool, k })} /></div>
+              </>}
             </div>
             <p className="select-text">予約の画面は次のとおりです。<br /><span className="text-muted select-none">[画像: 予約の画面]</span></p>
             <PImgs list={P_SHOTS.md} num={false} mark="phone-img:Markdown の画像" onOpen={(k) => setViewer({ list: P_SHOTS.md, k, descs: ["予約の画面"] })} />
@@ -6927,6 +6938,7 @@ const SCREENS = [
     "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
     "入力欄で / と @ の候補をタップする、入力欄の上のスレッドとストックの帯 (押すとそれぞれの一覧、スレッドの帯は件数だけを出す)、" +
     "差分はツールの実行のまとまりの行に畳み、押すと開く (phone-chat--diff-open)。" +
+    "ツールの結果の画像はまとまりを開いたときに実行・結果の行の後に並び、押すと開く (phone-chat--tool-open)。畳んでいるときはまとまりの行に画像の枚数を添える。" +
     "両方ある状態は phone-chat--band-split、ストックだけは phone-chat--band-split-nothreads、" +
     "スレッドを読めていないときは phone-chat--band-split-unknown、入力中に隠れるのは phone-chat--band-split-typing。" +
     "帯の状態は phone-chat--band-unknown / phone-chat--band-typing / " +
@@ -7410,6 +7422,8 @@ const SKETCH_VIEWS = {
   "phone-chat--table-scrolled": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "scrolled" } }),
   "phone-chat--table-images": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.table": "images" } }),
   "phone-chat--diff-open": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.diffOpen": true } }),
+  "phone-chat--tool-closed": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.toolView": true } }),
+  "phone-chat--tool-open": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.toolOpen": true } }),
   "phone-chat--select": phone([{ p: "chat", x: LIST[1] }], { once: { "phone.sel": "p1", "phone.selText": "在庫が足りないときは、予約を作らずにエラーを返します。" } }),
   "phone-chat--offline": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.draft": "期限は設定で変えられるようにして" }, once: { "phone.offline": true } }),
   "phone-chat--stock": phone([{ p: "chat", x: LIST[1] }], { keep: { "phone.stock": PHONE_STOCK_LONG }, once: { "phone.sheet": "stock" } }),

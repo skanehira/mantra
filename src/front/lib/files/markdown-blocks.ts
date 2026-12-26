@@ -385,6 +385,28 @@ export function blockRanges(
   return { ranges, decorated };
 }
 
+export function blockIndentAt(
+  doc: Text,
+  tree: ReturnType<typeof markdown.parse>,
+  offset: number,
+  position: number,
+): { indent: number; task: boolean } {
+  let quotes = 0;
+  let lists = 0;
+  let innermost: SyntaxNode | null = null;
+  for (let node: SyntaxNode | null = tree.resolveInner(position, 1); node; node = node.parent) {
+    if (node.name === "Blockquote") quotes += 1;
+    else if (node.name === "ListItem") {
+      lists += 1;
+      innermost ??= node;
+    }
+  }
+  const line = doc.lineAt(offset + position).number;
+  const marker = innermost?.getChild("Task")?.getChild("TaskMarker");
+  const task = marker != null && doc.lineAt(offset + marker.from).number === line;
+  return { indent: quotes * QUOTE_STEP + lists * LIST_STEP, task };
+}
+
 function blockKind(node: SyntaxNode) {
   if (node.name.startsWith("ATXHeading") || node.name.startsWith("SetextHeading")) return "heading";
   if (node.name === "HorizontalRule") return "hr";

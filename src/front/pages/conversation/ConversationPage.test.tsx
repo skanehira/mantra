@@ -2515,6 +2515,78 @@ describe("会話の画面", () => {
       sameRow: true,
     });
   });
+  it("（US-014）ツールの結果の画像の並びは結果の行の 2 文字分の字下げにそろえ、送った画像の並びには字下げを付けない", async () => {
+    await mount(
+      fakeApi({
+        events: async () => ({
+          events: [
+            {
+              seq: 1,
+              createdAt: 0,
+              type: "user_message",
+              payload: {
+                text: "ここを直して",
+                images: [
+                  { path: "images/c1/01J0000000000000000000000A.png", media_type: "image/png" },
+                ],
+                origin: "developer",
+              },
+            },
+            {
+              seq: 2,
+              createdAt: 0,
+              type: "tool_use",
+              payload: {
+                tool_use_id: "t",
+                name: "take_screenshot",
+                input: {},
+                parent_tool_use_id: null,
+              },
+            },
+            {
+              seq: 3,
+              createdAt: 0,
+              type: "tool_result",
+              payload: {
+                tool_use_id: "t",
+                is_error: false,
+                content: "",
+                truncated: false,
+                bytes: 0,
+                images: ["A", "B"].map((id) => ({
+                  id: `01J0000000000000000000000${id}`,
+                  media_type: "image/png",
+                })),
+              },
+            },
+          ],
+          lastSeq: 3,
+          hasMore: false,
+        }),
+      }),
+    );
+    await openToolGroups();
+    await openLine("  ▸ 結果を表示 (画像 2 件)");
+    const indent = (name: string) => {
+      const item = screen.getByRole("img", { name }).closest<HTMLElement>(".cm-image-item")!;
+      return {
+        indent: item.style.getPropertyValue("--image-indent"),
+        margin: item.style.getPropertyValue("margin-left"),
+      };
+    };
+    expect({
+      sent: indent("画像 1 / 1"),
+      first: indent("画像 1 / 2"),
+      second: indent("画像 2 / 2"),
+    }).toEqual({
+      sent: { indent: "", margin: "" },
+      first: {
+        indent: "calc(2ch + var(--line-pad) - var(--image-pad))",
+        margin: "var(--image-indent)",
+      },
+      second: { indent: "", margin: "" },
+    });
+  });
   describe("（US-014）画像の並び", () => {
     const screenshot = (seq: number, id: string): Event[] => [
       {

@@ -1126,19 +1126,12 @@ function ToolGroup({
       <button
         type="button"
         aria-expanded={open}
-        className="min-h-11 w-full truncate text-left font-mono text-[13px] text-muted select-none"
+        className="min-h-11 w-full flex items-center justify-between gap-2 text-left font-mono text-[13px] text-muted select-none"
         onClick={() => quoting.toggle(itemKey(item))}
       >
-        {label}
+        <span className="min-w-0 truncate">{label}</span>
+        {images.length ? <span className="shrink-0">画像 {images.length} 件</span> : null}
       </button>
-      {images.length ? (
-        <ImageStrip images={images} numbered onOpen={(index) => onOpenImages(images, index)} />
-      ) : null}
-      {omitted ? (
-        <p className="text-[13px] text-muted select-none">
-          画像 {omitted} 件は保存できなかったため表示できません
-        </p>
-      ) : null}
       {open ? (
         <div>
           {segments.map(({ event, from, to }) => {
@@ -1164,6 +1157,24 @@ function ToolGroup({
               </div>
             );
           })}
+          {images.length || omitted ? (
+            <div className="pl-[2ch] font-mono text-xs">
+              {images.length ? (
+                <div className="font-sans text-[16px] leading-normal">
+                  <ImageStrip
+                    images={images}
+                    numbered
+                    onOpen={(index) => onOpenImages(images, index)}
+                  />
+                </div>
+              ) : null}
+              {omitted ? (
+                <p className="font-sans text-[13px] leading-normal text-muted select-none">
+                  画像 {omitted} 件は保存できなかったため表示できません
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

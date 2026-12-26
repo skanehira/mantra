@@ -194,6 +194,7 @@ async function openViewerApp(ids: string[], orientation?: PhoneServices["orienta
     fixture,
   );
   await openPhone(services);
+  fireEvent.click(await screen.findByRole("button", { name: /^● Bash\(shot\)/ }));
   return navigation;
 }
 

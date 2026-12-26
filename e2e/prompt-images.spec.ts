@@ -69,8 +69,12 @@ test("（US-047）PC の入力欄にブラウザから画像を貼ると、縮�
         element.clientWidth -
         32 -
         element.querySelector(".cm-image-item")!.getBoundingClientRect().width,
+      inset:
+        element.querySelector(".cm-image-item")!.getBoundingClientRect().left -
+        (element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft)),
     }));
   await expect.poll(async () => (await fit()).overflow).toBe(0);
   await expect.poll(async () => Math.abs((await fit()).spare)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await fit()).inset).toBe(0);
   await capture(page, "幅 520px で、送った横長の画像 1 枚が並びに収まった状態");
 });
