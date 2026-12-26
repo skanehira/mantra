@@ -1,10 +1,14 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { SWRConfig } from "swr";
 import type {
   Improvement,
   ImprovementItemView,
+  ImprovementsProgress,
   ImprovementsResponse,
 } from "../../../shared/api/improvements";
+import type { ServerMessage } from "../../../shared/ws";
+import type { ImprovementView } from "../../../shared/settings/improvement";
 import {
   createImprovementsStore,
   ImprovementApiError,
@@ -14,7 +18,12 @@ import { inboxFixture } from "../../lib/inbox.test-support";
 import { fullMotion } from "../../components/working-line";
 import { createMemoryNavigation } from "../phone.test-support";
 import { createSectionStore } from "../section-store";
-import { ImprovementScreen, ImprovementsListScreen, ImprovementsRow } from "./ImprovementScreens";
+import {
+  ImprovementScreen,
+  ImprovementsListScreen,
+  ImprovementsProgressScreen,
+  ImprovementsRow,
+} from "./ImprovementScreens";
 import { InboxScreen } from "./ListScreens";
 
 afterEach(cleanup);
@@ -86,7 +95,7 @@ const improvement = (id: string, extra: Partial<Improvement> = {}): Improvement 
   ...extra,
 });
 
-const round = {
+const round: ImprovementView = {
   enabled: true,
   personalRepository: "",
   personalPaths: "",
@@ -107,7 +116,7 @@ async function mount(
     improvements?: Improvement[];
     lastApply?: ImprovementsResponse["lastApply"];
     api?: Partial<ImprovementsApi>;
-    round?: typeof round;
+    round?: ImprovementView;
   } = {},
 ) {
   const state: ImprovementsResponse = {
@@ -643,4 +652,396 @@ it("反映していない差分が 0 件なら、空の案内を出す", async (
       "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
     ),
   ).toBeTruthy();
+});
+
+const roundFailed: ImprovementView = {
+  ...round,
+  state: {
+    ...round.state,
+    running: false,
+    lastError: "改善案を作る基準のファイルを読めませんでした。",
+  },
+};
+
+async function mountProgressRow(options: {
+  improvements?: Improvement[];
+  settings?: ImprovementView;
+}) {
+  const state: ImprovementsResponse = {
+    improvements: options.improvements ?? [],
+    lastApply: null,
+  };
+  const api = {
+    list: vi.fn(async () => structuredClone(state)),
+    settings: vi.fn(async () => options.settings ?? round),
+  } as unknown as ImprovementsApi;
+  const store = createImprovementsStore({ api, subscribe: () => () => {} });
+  const open = vi.fn();
+  await act(async () => {
+    render(<ImprovementsRow store={store} navigation={{ open }} />);
+  });
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  return { open };
+}
+
+it("（US-089）スマホの一覧で、最後の回に失敗しているあいだ改善案の回に失敗しましたの帯が出て、押すと失敗した回の進捗の画面が開く", async () => {
+  const { open } = await mountProgressRow({ settings: roundFailed });
+  const band = screen.getByRole("button", {
+    name: "改善案の回に失敗しました 改善案を作る基準のファイルを読めませんでした。",
+  });
+  expect({
+    raised: band.className.includes("bg-raised"),
+    tall: band.className.includes("min-h-11"),
+  }).toEqual({ raised: true, tall: true });
+  expect(band.textContent).toContain("改善案の回に失敗しました");
+  expect(band.textContent).toContain("改善案を作る基準のファイルを読めませんでした。");
+  fireEvent.click(band);
+  expect(open).toHaveBeenCalledWith("/improvements/progress");
+});
+
+it("（US-028）一覧の失敗の帯は改善案の帯の上に出て、回が動いているあいだや失敗が無いときは出ない", async () => {
+  const fixture = inboxFixture();
+  const state: ImprovementsResponse = { improvements: [improvement("a")], lastApply: null };
+  const api = {
+    list: vi.fn(async () => state),
+    settings: vi.fn(async () => roundFailed),
+  } as unknown as ImprovementsApi;
+  const store = createImprovementsStore({ api, subscribe: () => () => {} });
+  const navigation = createMemoryNavigation("/");
+  await act(async () => {
+    render(
+      <InboxScreen
+        inbox={fixture.store}
+        navigation={navigation}
+        header={<ImprovementsRow store={store} navigation={navigation} />}
+        sectionStore={createSectionStore({ getItem: () => null, setItem: () => {} })}
+        expandClosed={() => fixture.store.expandClosed()}
+        motion={fullMotion}
+        schedule={() => () => {}}
+      />,
+    );
+  });
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  });
+  const failed = screen.getByRole("button", {
+    name: "改善案の回に失敗しました 改善案を作る基準のファイルを読めませんでした。",
+  });
+  const count = screen.getByRole("button", { name: "改善案 1 件レビューを待っています" });
+  expect((failed.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(
+    true,
+  );
+  cleanup();
+  const running = await mountProgressRow({
+    improvements: [improvement("a")],
+    settings: { ...roundFailed, state: { ...roundFailed.state, running: true } },
+  });
+  expect(running.open).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "改善案 1 件レビューを待っています" })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", {
+      name: "改善案の回に失敗しました 改善案を作る基準のファイルを読めませんでした。",
+    }),
+  ).toBeNull();
+  cleanup();
+  await mountProgressRow({ improvements: [improvement("a")], settings: round });
+  expect(screen.getByRole("button", { name: "改善案 1 件レビューを待っています" })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", {
+      name: "改善案の回に失敗しました 改善案を作る基準のファイルを読めませんでした。",
+    }),
+  ).toBeNull();
+});
+
+it("（US-089）スマホの改善案の画面の最後の回の失敗を押すと、失敗した回の進捗の画面が開く", async () => {
+  const view = await mount({ round: roundFailed });
+  const row = screen.getByRole("button", {
+    name: "最後の回の失敗: 改善案を作る基準のファイルを読めませんでした。",
+  });
+  expect(row.className.includes("min-h-11")).toBe(true);
+  fireEvent.click(row);
+  expect(view.navigation.current()).toBe("/improvements/progress");
+  cleanup();
+  const running = await mount({
+    round: { ...roundFailed, state: { ...roundFailed.state, running: true } },
+  });
+  expect(running.navigation.current()).toBe("/improvements");
+  expect(screen.getByRole("status").textContent).toBe("◌まとめています");
+  expect(
+    screen.queryByRole("button", {
+      name: "最後の回の失敗: 改善案を作る基準のファイルを読めませんでした。",
+    }),
+  ).toBeNull();
+});
+
+function progressFixture(over: Partial<ImprovementsProgress> = {}): ImprovementsProgress {
+  return {
+    round: {
+      kind: "daily",
+      startedAt: 100,
+      finishedAt: null,
+      running: true,
+      error: null,
+      steps: [
+        { step: "pick", state: "done", done: 12, total: 12 },
+        { step: "summarize", state: "done", done: 2, total: 2 },
+        { step: "propose", state: "doing", done: 3, total: 8 },
+      ],
+      events: [
+        {
+          id: "r1",
+          at: 200,
+          kind: "proposal_created",
+          improvementId: "i1",
+          title: "案 A",
+          lessons: 2,
+        },
+        {
+          id: "r2",
+          at: 199,
+          kind: "pick_failed",
+          conversationId: "c1",
+          title: "注文",
+          reason: "エージェントに接続できませんでした。",
+        },
+      ],
+    },
+    proposalEvents: [
+      {
+        id: "p1",
+        at: 204,
+        improvement: {
+          id: "imp1",
+          title: "案 A",
+          source: "lessons",
+          target: "harness",
+          project: null,
+          repository: "owner/harness",
+          state: "open",
+        },
+        event: { kind: "created", lessons: 2 },
+      },
+      {
+        id: "p2",
+        at: 203,
+        improvement: {
+          id: "imp2",
+          title: "案 B",
+          source: "lessons",
+          target: "harness",
+          project: null,
+          repository: "owner/harness",
+          state: "applied",
+        },
+        event: { kind: "apply_succeeded", count: 2 },
+      },
+    ],
+    proposalEventsMore: true,
+    ...over,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function mountProgressScreen(
+  progress: () => Promise<ImprovementsProgress>,
+  options: {
+    subscribe?: (topic: string, receive: (message?: ServerMessage) => void) => () => void;
+  } = {},
+) {
+  const progressMock = vi.fn(progress);
+  const api = { progress: progressMock } as unknown as ImprovementsApi;
+  const count = createImprovementsStore({
+    api: {
+      list: vi.fn(async () => ({ improvements: [], lastApply: null })),
+      settings: vi.fn(async () => round),
+    } as unknown as ImprovementsApi,
+    subscribe: () => () => {},
+  });
+  const navigation = createMemoryNavigation("/improvements/progress");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <ImprovementsProgressScreen
+          navigation={navigation}
+          services={{
+            api,
+            subscribe: options.subscribe ?? (() => () => {}),
+            count,
+            formatTime: (at) => `T${at}`,
+            flash: vi.fn(),
+          }}
+        />
+      </SWRConfig>,
+    );
+  });
+  return { progress: progressMock, navigation };
+}
+
+it("スマホの改善案の進捗の画面は、回の進捗と改善案の動きを PC と同じ文と色で並べ、配信の更新を受けて読み直す", async () => {
+  const receivers = new Map<string, (message?: ServerMessage) => void>();
+  let current = progressFixture();
+  const { progress } = await mountProgressScreen(async () => structuredClone(current), {
+    subscribe: (topic, receive) => {
+      receivers.set(topic, receive);
+      return () => receivers.delete(topic);
+    },
+  });
+  await screen.findByText("毎日の回 · T100 に開始");
+  expect(screen.getByRole("heading", { name: "改善案の進捗" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "戻る" })).toBeTruthy();
+  expect(screen.getByText("毎日の回 · T100 に開始")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toBe("◌改善案を作っています 3 / 8 件 · 37.50%");
+  const stepRow = (name: string) => screen.getByText(name).parentElement?.textContent;
+  expect(stepRow("会話から教訓を拾う")).toBe("会話から教訓を拾う完了12 / 12 件");
+  expect(stepRow("教訓をまとめる")).toBe("教訓をまとめる完了2 / 2 件");
+  expect(stepRow("改善案を作る")).toBe("改善案を作る進行中3 / 8 件");
+  expect(screen.getByText("教訓 2 件から改善案「案 A」を作りました")).toBeTruthy();
+  const failed = screen.getByText(
+    "会話「注文」の教訓を拾えませんでした: エージェントに接続できませんでした。",
+  );
+  expect(failed.className.includes("text-wait")).toBe(true);
+  expect(
+    screen.getByText(
+      "改善案ができたとき、採用・却下を選んだとき、反映したときの記録です。新しいものが上です",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText("改善案「案 A」ができました").closest("div")?.textContent).toBe(
+    "T204改善案「案 A」ができましたAI の開発手順",
+  );
+  expect(
+    screen.getByText("改善案「案 B」の変更 2 件を反映しました").className.includes("text-done"),
+  ).toBe(true);
+  expect(screen.getByText("古い動きは省いています")).toBeTruthy();
+  current = progressFixture({
+    round: {
+      ...progressFixture().round!,
+      steps: [
+        { step: "pick", state: "done", done: 12, total: 12 },
+        { step: "summarize", state: "done", done: 2, total: 2 },
+        { step: "propose", state: "doing", done: 5, total: 8 },
+      ],
+      events: [
+        {
+          id: "r3",
+          at: 210,
+          kind: "picked",
+          conversationId: "c2",
+          title: "在庫",
+          candidates: 2,
+        },
+        ...progressFixture().round!.events,
+      ],
+    },
+  });
+  await act(async () => {
+    receivers.get("improvements")!({
+      topic: "improvements",
+      seq: 1,
+      type: "changed",
+      payload: {},
+    });
+  });
+  await screen.findByText("会話「在庫」から教訓を 2 件拾いました");
+  expect(screen.getByRole("status").textContent).toBe("◌改善案を作っています 5 / 8 件 · 62.50%");
+  const callsBeforeRunner = progress.mock.calls.length;
+  await act(async () => {
+    receivers.get("app")!({
+      topic: "app",
+      seq: 2,
+      type: "runner",
+      payload: { connected: true },
+    });
+  });
+  expect(progress.mock.calls.length).toBe(callsBeforeRunner);
+  current = progressFixture({
+    round: {
+      ...progressFixture().round!,
+      steps: [
+        { step: "pick", state: "done", done: 12, total: 12 },
+        { step: "summarize", state: "done", done: 2, total: 2 },
+        { step: "propose", state: "doing", done: 8, total: 8 },
+      ],
+    },
+  });
+  await act(async () => {
+    receivers.get("app")!({
+      topic: "app",
+      seq: 3,
+      type: "settings_changed",
+      payload: {},
+    });
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("◌改善案を作っています 8 / 8 件 · 100.00%"),
+  );
+  expect(progress.mock.calls.length).toBeGreaterThanOrEqual(3);
+});
+
+it("スマホの改善案の進捗の画面は、失敗して終わった回の失敗の理由と手順の中断を出し、動いているときの状態は出さない", async () => {
+  await mountProgressScreen(async () =>
+    progressFixture({
+      round: {
+        ...progressFixture().round!,
+        running: false,
+        finishedAt: 150,
+        error: "改善案を作る基準のファイルを読めませんでした。",
+        steps: [
+          { step: "pick", state: "done", done: 12, total: 12 },
+          { step: "summarize", state: "interrupted", done: 1, total: 2 },
+          { step: "propose", state: "pending", done: 0, total: 0 },
+        ],
+        events: [],
+      },
+    }),
+  );
+  await screen.findByText("毎日の回 · T100 に開始");
+  expect(screen.getByText("失敗しました")).toBeTruthy();
+  expect(
+    screen.getByText("最後の回の失敗: 改善案を作る基準のファイルを読めませんでした。"),
+  ).toBeTruthy();
+  expect(screen.getByText("次の回が始まると消えます")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  const stepRow = (name: string) => screen.getByText(name).parentElement?.textContent;
+  expect(stepRow("会話から教訓を拾う")).toBe("会話から教訓を拾う完了12 / 12 件");
+  expect(stepRow("教訓をまとめる")).toBe("教訓をまとめる中断1 / 2 件");
+  expect(stepRow("改善案を作る")).toBe("改善案を作る未着手");
+  expect(screen.getByText("まだできごとはありません")).toBeTruthy();
+});
+
+it("スマホの改善案の進捗の画面は、読み込めなかったら文と再読み込みのボタンを出し、押すと読み直す", async () => {
+  const first = deferred<ImprovementsProgress>();
+  const second = deferred<ImprovementsProgress>();
+  const serve = vi
+    .fn<() => Promise<ImprovementsProgress>>()
+    .mockImplementationOnce(() => first.promise)
+    .mockImplementationOnce(() => second.promise);
+  const { progress } = await mountProgressScreen(serve);
+  expect(screen.getByText("読み込んでいます…")).toBeTruthy();
+  await act(async () => {
+    first.reject(new Error("つながりません"));
+  });
+  const retry = await screen.findByRole("button", { name: "再読み込み" });
+  expect(retry.className.includes("h-11")).toBe(true);
+  expect(screen.getByText("進捗を読み込めませんでした")).toBeTruthy();
+  await act(async () => {
+    fireEvent.click(retry);
+  });
+  expect(progress).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("読み込んでいます…")).toBeTruthy();
+  await act(async () => {
+    second.resolve(progressFixture());
+  });
+  await screen.findByText("毎日の回 · T100 に開始");
+  expect(screen.queryByText("進捗を読み込めませんでした")).toBeNull();
 });

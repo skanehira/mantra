@@ -191,6 +191,7 @@ export function createImprovementComments(deps: CommentDependencies) {
           if (outcome.edits !== null && outcome.changes && outcome.changes.size > 0) {
             const title = outcome.title ?? improvement.title;
             const body = outcome.body ?? improvement.body;
+            const fixedPaths = [...outcome.changes.keys()];
             const committed = await git.commit(
               workspacePath,
               new Map([...outcome.changes].map(([path, change]) => [path, change.after])),
@@ -228,6 +229,13 @@ export function createImprovementComments(deps: CommentDependencies) {
                 failed: false,
                 createdAt: at,
               });
+              for (const path of fixedPaths)
+                repo.addEvent({
+                  improvementId: improvement.id,
+                  at,
+                  kind: "diff_fixed",
+                  path,
+                });
               recomputeImprovement(repo, improvement.id, at);
             });
           } else {

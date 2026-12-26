@@ -3,6 +3,7 @@ import { err, ok, type Result } from "neverthrow";
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type {
   ImprovementGroupAction,
+  ImprovementSkip,
   ImprovementTarget,
 } from "../../../../shared/api/improvements";
 import {
@@ -60,7 +61,7 @@ type Round = NonNullable<LessonDependencies["round"]>;
 type Repository = { path: string; defaultBranch: string };
 type DraftOutcome =
   | { kind: "proposal"; improvement: ImprovementRow; lessonIds: string[] }
-  | { kind: "skip" }
+  | { kind: "skip"; skip: ImprovementSkip }
   | { kind: "defer" };
 
 function createLimiter(max: number) {
@@ -389,7 +390,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           },
         });
         if (checked.isErr()) return err(checked.error.message);
-        if ("skip" in checked.value) return ok({ kind: "skip" });
+        if ("skip" in checked.value) return ok({ kind: "skip", skip: checked.value.skip });
         const { proposal, changes } = checked.value;
         const draftPaths = [...changes.keys()];
         const preOverlap = draftPaths.filter((path) => reservedPaths(repoDir.path).has(path));
@@ -466,6 +467,12 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                 targetLessons.map((lesson) => lesson.id),
               );
               repo.syncItemPaths(attach.id, changedPaths, at, deps.id);
+              repo.addEvent({
+                improvementId: attach.id,
+                at,
+                kind: "lessons_added",
+                count: targetLessons.length,
+              });
             });
           } else {
             saved = {
@@ -496,6 +503,12 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                 targetLessons.map((lesson) => lesson.id),
               );
               repo.syncItemPaths(id, changedPaths, at, deps.id);
+              repo.addEvent({
+                improvementId: id,
+                at,
+                kind: "created",
+                count: targetLessons.length,
+              });
             });
           }
           return ok({
@@ -607,6 +620,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     if (!result.value.change) {
       const state = lessons.repo.state();
       lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
+      round.events?.({ step: "propose", kind: "criteria_unchanged" });
       deps.stateChanged();
       return null;
     }
@@ -644,9 +658,16 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     repo.transaction(() => {
       repo.insert(row);
       repo.syncItemPaths(id, changedPaths, at, deps.id);
+      repo.addEvent({ improvementId: id, at, kind: "created", count: null });
     });
     const state = lessons.repo.state();
     lessons.repo.writeState({ ...state, criteriaCheckedAt: newest });
+    round.events?.({
+      step: "propose",
+      kind: "criteria_changed",
+      refId: id,
+      subject: outcome.title,
+    });
     deps.changed(id);
     deps.stateChanged();
     return null;
@@ -658,7 +679,10 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     step: StepProgress,
   ): Promise<string | null> {
     const criteriaResult = await loadCriteria();
-    if (criteriaResult.isErr()) return criteriaResult.error;
+    if (criteriaResult.isErr()) {
+      round.events?.({ step: "propose", kind: "proposal_failed", detail: criteriaResult.error });
+      return criteriaResult.error;
+    }
     const criteria = criteriaResult.value;
     const newJudgments = repo.newRejections(lessons.repo.state().criteriaCheckedAt);
     step.start(targets.length + (newJudgments.length > 0 ? 1 : 0));
@@ -706,6 +730,13 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             const at = now();
             repo.transaction(() => repo.excludeLesson(lesson.id, effect, at));
             deps.lessons.log(`教訓 ${lesson.id} を除外しました: ${skipReason(skip)}`);
+            round.events?.({
+              step: "propose",
+              kind: "lesson_skipped",
+              refId: lesson.id,
+              subject: lesson.statement,
+              detail: skipReason(skip),
+            });
             return;
           }
           const lessonById = new Map(group.map((lesson) => [lesson.id, lesson]));
@@ -737,14 +768,38 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               personalPaths,
               round,
             }).catch(() => err("改善案を作れませんでした。"));
-            if (drafted.isErr()) failure ??= drafted.error;
-            else if (drafted.value.kind === "proposal") deps.changed(targetImprovement.id);
-            else if (drafted.value.kind === "skip") {
+            if (drafted.isErr()) {
+              failure ??= drafted.error;
+              round.events?.({
+                step: "propose",
+                kind: "proposal_failed",
+                subject: newLessons[0]?.statement ?? "",
+                count: newLessons.length,
+                detail: drafted.error,
+              });
+            } else if (drafted.value.kind === "proposal") {
+              deps.changed(targetImprovement.id);
+              round.events?.({
+                step: "propose",
+                kind: "proposal_attached",
+                refId: drafted.value.improvement.id,
+                subject: drafted.value.improvement.title,
+                count: drafted.value.lessonIds.length,
+              });
+            } else if (drafted.value.kind === "skip") {
               const at = now();
               repo.transaction(() => {
                 for (const lesson of newLessons)
                   repo.excludeLesson(lesson.id, { kind: "dismiss" }, at);
               });
+              for (const lesson of newLessons)
+                round.events?.({
+                  step: "propose",
+                  kind: "lesson_skipped",
+                  refId: lesson.id,
+                  subject: lesson.statement,
+                  detail: skipReason(drafted.value.skip),
+                });
             }
             return;
           }
@@ -764,14 +819,38 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             personalPaths,
             round,
           }).catch(() => err("改善案を作れませんでした。"));
-          if (drafted.isErr()) failure ??= drafted.error;
-          else if (drafted.value.kind === "proposal") deps.changed(id);
-          else if (drafted.value.kind === "skip") {
+          if (drafted.isErr()) {
+            failure ??= drafted.error;
+            round.events?.({
+              step: "propose",
+              kind: "proposal_failed",
+              subject: newLessons[0]?.statement ?? "",
+              count: newLessons.length,
+              detail: drafted.error,
+            });
+          } else if (drafted.value.kind === "proposal") {
+            deps.changed(id);
+            round.events?.({
+              step: "propose",
+              kind: "proposal_created",
+              refId: drafted.value.improvement.id,
+              subject: drafted.value.improvement.title,
+              count: drafted.value.lessonIds.length,
+            });
+          } else if (drafted.value.kind === "skip") {
             const at = now();
             repo.transaction(() => {
               for (const lesson of newLessons)
                 repo.excludeLesson(lesson.id, { kind: "dismiss" }, at);
             });
+            for (const lesson of newLessons)
+              round.events?.({
+                step: "propose",
+                kind: "lesson_skipped",
+                refId: lesson.id,
+                subject: lesson.statement,
+                detail: skipReason(drafted.value.skip),
+              });
           }
         } finally {
           for (let i = 0; i < count; i++) step.done();
@@ -780,6 +859,17 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       const run = () =>
         limit(() => work()).catch(() => {
           failure ??= "改善案を作れませんでした。";
+          if (action.op !== "skip") {
+            const subject =
+              group.find((lesson) => lesson.id === action.lessons[0])?.statement ?? "";
+            round.events?.({
+              step: "propose",
+              kind: "proposal_failed",
+              subject,
+              count: action.lessons.length,
+              detail: "改善案を作れませんでした。",
+            });
+          }
         });
       if (action.op === "attach") {
         const previous = attachQueues.get(action.improvement) ?? Promise.resolve();
@@ -809,7 +899,15 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         try {
           const repositoryResult = await repository(target, projectId);
           if (repositoryResult.isErr()) {
-            failure ??= `作業場所を作れませんでした: ${repositoryResult.error}`;
+            const detail = `作業場所を作れませんでした: ${repositoryResult.error}`;
+            failure ??= detail;
+            round.events?.({
+              step: "propose",
+              kind: "proposal_failed",
+              subject: group[0]?.statement ?? "",
+              count: group.length,
+              detail,
+            });
             for (const _ of group) step.done();
             continue;
           }
@@ -840,6 +938,13 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           );
           if (fetched.isErr()) {
             failure ??= fetched.error.message;
+            round.events?.({
+              step: "propose",
+              kind: "proposal_failed",
+              subject: group[0]?.statement ?? "",
+              count: group.length,
+              detail: fetched.error.message,
+            });
             for (const _ of group) step.done();
             continue;
           }
@@ -876,6 +981,13 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           );
           if (result.isErr()) {
             failure ??= result.error;
+            round.events?.({
+              step: "propose",
+              kind: "proposal_failed",
+              subject: group[0]?.statement ?? "",
+              count: group.length,
+              detail: result.error,
+            });
             for (const _ of group) step.done();
             continue;
           }
@@ -901,6 +1013,13 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           await Promise.all(pending);
         } catch {
           failure ??= "改善案を作れませんでした。";
+          round.events?.({
+            step: "propose",
+            kind: "proposal_failed",
+            subject: group[0]?.statement ?? "",
+            count: group.length,
+            detail: "改善案を作れませんでした。",
+          });
           for (const _ of group) step.done();
         }
       }
@@ -912,9 +1031,14 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     if (!stopped() && newJudgments.length > 0) {
       try {
         const criteriaFailure = await reviewCriteria(criteria, round);
-        failure ??= criteriaFailure;
+        if (criteriaFailure !== null) {
+          round.events?.({ step: "propose", kind: "criteria_failed", detail: criteriaFailure });
+          failure ??= criteriaFailure;
+        }
       } catch {
-        failure ??= "改善案を作る基準を見直せませんでした。";
+        const detail = "改善案を作る基準を見直せませんでした。";
+        round.events?.({ step: "propose", kind: "criteria_failed", detail });
+        failure ??= detail;
       }
       step.done();
     } else if (newJudgments.length > 0) {

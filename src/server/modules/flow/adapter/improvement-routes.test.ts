@@ -21,6 +21,7 @@ import {
   settings,
 } from "../../../../shared/db/schema";
 import type { DiffFile } from "../../../../shared/api/improvements";
+import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 
 let home: string;
@@ -52,6 +53,7 @@ function app() {
           return diffResult;
         },
       ),
+      progress: () => readImprovementProgress(database),
       runner: () => ({ forward }),
     },
   });
@@ -329,6 +331,13 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
   expect(await request("/improvements/none")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
+  });
+});
+
+it("進捗の取得は /improvements/:id より先に当たり、回も動きも無ければ空で返す", async () => {
+  expect(await request("/improvements/progress")).toEqual({
+    status: 200,
+    body: { round: null, proposalEvents: [], proposalEventsMore: false },
   });
 });
 

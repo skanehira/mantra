@@ -326,6 +326,174 @@ export const manualRoundRequestSchema = z.strictObject({
 export type ManualRoundRequest = z.infer<typeof manualRoundRequestSchema>;
 export const manualRoundInvalidMessage = "拾う会話の件数は 1 以上の整数で指定してください";
 
+export const roundKinds = z.enum(["daily", "urgent", "manual"]);
+export type RoundKindName = z.infer<typeof roundKinds>;
+export const roundSteps = z.enum(["pick", "summarize", "propose"]);
+export type RoundStepName = z.infer<typeof roundSteps>;
+export const roundStepStates = z.enum(["done", "doing", "interrupted", "pending", "skipped"]);
+export type RoundStepState = z.infer<typeof roundStepStates>;
+
+export const improvementRoundEventKinds = z.enum([
+  "step_started",
+  "step_finished",
+  "picked",
+  "pick_failed",
+  "summarized",
+  "summarize_failed",
+  "proposal_created",
+  "proposal_attached",
+  "lesson_skipped",
+  "proposal_failed",
+  "criteria_changed",
+  "criteria_unchanged",
+  "criteria_failed",
+]);
+export type ImprovementRoundEventKind = z.infer<typeof improvementRoundEventKinds>;
+
+export const improvementEventKinds = z.enum([
+  "created",
+  "lessons_added",
+  "item_adopted",
+  "item_unadopted",
+  "item_rejected",
+  "apply_started",
+  "apply_succeeded",
+  "apply_failed",
+  "conflict_resolved",
+  "diff_fixed",
+]);
+export type ImprovementEventKind = z.infer<typeof improvementEventKinds>;
+
+const roundEventFields = { id: z.string(), at: z.number() };
+export const roundEventSchema = z.discriminatedUnion("kind", [
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("picked"),
+    conversationId: z.string(),
+    title: z.string().nullable(),
+    candidates: z.number().int(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("pick_failed"),
+    conversationId: z.string(),
+    title: z.string().nullable(),
+    reason: z.string(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("summarized"),
+    candidates: z.number().int(),
+    lessons: z.number().int(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("summarize_failed"),
+    candidates: z.number().int(),
+    reason: z.string(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("proposal_created"),
+    improvementId: z.string(),
+    title: z.string(),
+    lessons: z.number().int(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("proposal_attached"),
+    improvementId: z.string(),
+    title: z.string(),
+    lessons: z.number().int(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("lesson_skipped"),
+    lessonId: z.string(),
+    statement: z.string(),
+    reason: z.string(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("proposal_failed"),
+    lesson: z.string().nullable(),
+    lessons: z.number().int().nullable(),
+    reason: z.string(),
+  }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("criteria_changed"),
+    improvementId: z.string(),
+    title: z.string(),
+  }),
+  z.object({ ...roundEventFields, kind: z.literal("criteria_unchanged") }),
+  z.object({
+    ...roundEventFields,
+    kind: z.literal("criteria_failed"),
+    reason: z.string(),
+  }),
+]);
+export type RoundEvent = z.infer<typeof roundEventSchema>;
+
+export const roundProgressStepSchema = z.object({
+  step: roundSteps,
+  state: roundStepStates,
+  done: z.number().int(),
+  total: z.number().int(),
+});
+export type RoundProgressStep = z.infer<typeof roundProgressStepSchema>;
+
+export const improvementRoundProgressSchema = z.object({
+  kind: roundKinds,
+  startedAt: z.number(),
+  finishedAt: z.number().nullable(),
+  running: z.boolean(),
+  error: z.string().nullable(),
+  steps: z.array(roundProgressStepSchema),
+  events: z.array(roundEventSchema),
+});
+export type ImprovementRoundProgress = z.infer<typeof improvementRoundProgressSchema>;
+
+export const improvementSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  source: improvementSources,
+  target: improvementTargets,
+  project: z.object({ id: z.string(), name: z.string() }).nullable(),
+  repository: z.string(),
+  state: improvementStates,
+});
+export type ImprovementSummary = z.infer<typeof improvementSummarySchema>;
+
+export const improvementEventSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("created"), lessons: z.number().int().nullable() }),
+  z.object({ kind: z.literal("lessons_added"), lessons: z.number().int() }),
+  z.object({ kind: z.literal("item_adopted"), path: z.string() }),
+  z.object({ kind: z.literal("item_unadopted"), path: z.string() }),
+  z.object({ kind: z.literal("item_rejected"), path: z.string(), reason: z.string() }),
+  z.object({ kind: z.literal("apply_started"), count: z.number().int() }),
+  z.object({ kind: z.literal("apply_succeeded"), count: z.number().int() }),
+  z.object({ kind: z.literal("apply_failed"), failures: z.array(improvementFailureSchema) }),
+  z.object({ kind: z.literal("conflict_resolved"), path: z.string() }),
+  z.object({ kind: z.literal("diff_fixed"), path: z.string() }),
+]);
+export type ImprovementEvent = z.infer<typeof improvementEventSchema>;
+
+export const proposalEventSchema = z.object({
+  id: z.string(),
+  at: z.number(),
+  improvement: improvementSummarySchema,
+  event: improvementEventSchema,
+});
+export type ProposalEvent = z.infer<typeof proposalEventSchema>;
+
+export const improvementsProgressSchema = z.object({
+  round: improvementRoundProgressSchema.nullable(),
+  proposalEvents: z.array(proposalEventSchema),
+  proposalEventsMore: z.boolean(),
+});
+export type ImprovementsProgress = z.infer<typeof improvementsProgressSchema>;
+
 export const improvementErrors = {
   notFound: { code: "not_found", message: "改善案が見つかりません。" },
   itemNotFound: { code: "not_found", message: "変更の単位が見つかりません。" },

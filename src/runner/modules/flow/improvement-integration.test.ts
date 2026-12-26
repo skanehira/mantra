@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -22,9 +22,11 @@ import {
   conversations,
   improvementApplyRuns,
   improvementComments,
+  improvementEvents,
   improvementFailureMessages,
   improvementItems,
   improvementLessons,
+  improvementRoundEvents,
   improvements,
   lessonCandidates,
   lessonScans,
@@ -304,6 +306,39 @@ const itemsOf = (improvementId: string) =>
     .where(eq(improvementItems.improvementId, improvementId))
     .all();
 const lessonRow = (id = "L") => f.db.select().from(lessons).where(eq(lessons.id, id)).get()!;
+const improvementEventsList = () =>
+  f.db
+    .select()
+    .from(improvementEvents)
+    .orderBy(asc(improvementEvents.at), asc(improvementEvents.id))
+    .all();
+const eventSummary = (improvementId: string) =>
+  improvementEventsList()
+    .filter((event) => event.improvementId === improvementId)
+    .map(({ kind, path, detail, count, failures }) => ({ kind, path, detail, count, failures }))
+    .sort((a, b) => a.kind.localeCompare(b.kind));
+const roundEvents = () =>
+  f.db
+    .select()
+    .from(improvementRoundEvents)
+    .orderBy(asc(improvementRoundEvents.at), asc(improvementRoundEvents.id))
+    .all();
+const sortRound = <T extends { step: string; kind: string; refId: string | null }>(list: T[]) =>
+  [...list].sort((a, b) =>
+    `${a.step}:${a.kind}:${a.refId ?? ""}`.localeCompare(`${b.step}:${b.kind}:${b.refId ?? ""}`),
+  );
+const roundEventSummary = () =>
+  sortRound(
+    roundEvents().map(({ step, kind, refId, subject, detail, count, total }) => ({
+      step,
+      kind,
+      refId,
+      subject,
+      detail,
+      count,
+      total,
+    })),
+  );
 async function nextDaily() {
   const now = f.runner.runtime.options.clock.now();
   const four = new Date(now);
@@ -442,6 +477,11 @@ it("（US-089）改善案の対象になった教訓があると、次の毎日�
     "improvement_edits",
   ]);
   expect(f.git.worktreePaths(f.home)).toEqual([f.home]);
+  expect(roundEvents()).toEqual([]);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+  ]);
+  expect(improvementEventsList().map((event) => event.at)).toEqual([at]);
 });
 
 it("組分けで重複と判定された教訓は、案を作らず根拠を重複の相手の教訓へ移してまとめる", async () => {
@@ -592,6 +632,9 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
     judgments: ["規則が重なる"],
   });
   expect(itemsOf(criteria.id).map((entry) => entry.path)).toEqual(["docs/improvement-criteria.md"]);
+  expect(eventSummary(criteria.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: null, failures: null },
+  ]);
   expect(
     (
       f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()!.value as {
@@ -776,6 +819,11 @@ it("基準を見直す edits が今の基準のファイルにちょうど 1 回
   expect(f.git.commits.get(changedHead)!.files["docs/improvement-criteria.md"]).toBe(
     changedCriteria,
   );
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "criteria_failed")
+      .map((event) => event.detail),
+  ).toEqual([improvementState()!.lastError]);
 });
 
 it("採用した変更の単位をまとめて反映すると、既定ブランチへ push され、改善案と教訓が反映済みになり、ハーネスは取得し直す", async () => {
@@ -806,6 +854,12 @@ it("採用した変更の単位をまとめて反映すると、既定ブラン�
   expect(f.git.branchHead(f.home, row!.branch!)).toBeNull();
   const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
   expect([run.state, run.appliedCount, run.failures]).toEqual(["done", 1, []]);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "apply_started", path: null, detail: null, count: 1, failures: null },
+    { kind: "apply_succeeded", path: null, detail: null, count: 1, failures: null },
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "item_adopted", path: "docs/rule.md", detail: null, count: null, failures: null },
+  ]);
 });
 
 it("反映の途中で既定ブランチが進んだときは、差分が同じなら当て直して push し、失敗の理由を残さない", async () => {
@@ -876,6 +930,12 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
     "open",
     true,
     "衝突した箇所を直した",
+  ]);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "apply_started", path: null, detail: null, count: 1, failures: null },
+    { kind: "conflict_resolved", path: "docs/rule.md", detail: null, count: null, failures: null },
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "item_adopted", path: "docs/rule.md", detail: null, count: null, failures: null },
   ]);
   expect(f.git.remoteHeadOf(f.home, "main")).not.toBe(after.headCommit);
   expect(
@@ -1018,6 +1078,12 @@ it("push を拒まれたときは、変更の単位を採用済みに戻し、�
     ],
   ]);
   expect(run.threadId).toBe(run.id);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "apply_failed", path: null, detail: null, count: null, failures: run.failures },
+    { kind: "apply_started", path: null, detail: null, count: 1, failures: null },
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "item_adopted", path: "docs/rule.md", detail: null, count: null, failures: null },
+  ]);
 });
 
 it("変更の単位にコメントすると AI が返信し、差分を直すと題と本文と差分が更新され、返信中は操作できない", async () => {
@@ -1113,6 +1179,10 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
     ["developer", "追加して", false, false],
     ["ai", "直しました", true, false],
   ]);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "diff_fixed", path: "docs/rule.md", detail: null, count: null, failures: null },
+  ]);
 });
 
 it("変更の単位を理由を書いて却下すると画面から消え、最後の変更の単位なら改善案は却下されて教訓が対象から外れる", async () => {
@@ -1128,6 +1198,16 @@ it("変更の単位を理由を書いて却下すると画面から消え、最�
   expect(rows()[0]!.state).toBe("rejected");
   expect(itemsOf(row!.id)[0]!.rejectReason).toBe("要らない");
   expect(lessonRow().dismissedAt).not.toBeNull();
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    {
+      kind: "item_rejected",
+      path: "docs/rule.md",
+      detail: "要らない",
+      count: null,
+      failures: null,
+    },
+  ]);
 });
 
 it("反映に失敗したときの AI との会話は、差分を直すと変更の単位を未判定に戻し、やり直しても同じスレッドに積む", async () => {
@@ -1203,6 +1283,11 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
     ["developer", "直して", false],
     ["ai", "直して提案しなおしました", true],
   ]);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.kind === "diff_fixed")
+      .map(({ improvementId, path }) => ({ improvementId, path })),
+  ).toEqual([{ improvementId: row!.id, path: "docs/rule.md" }]);
   const threadAfter = f.db
     .select()
     .from(improvementApplyRuns)
@@ -1313,6 +1398,11 @@ it("ランナーを起動し直すと、返信中の印を消し、反映中の�
   expect(recovered.state).toBe("applied");
   const recoveredRun = f.db.select().from(improvementApplyRuns).all().at(-1)!;
   expect([recoveredRun.state, recoveredRun.replyingSince]).toEqual(["done", null]);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.kind === "apply_succeeded")
+      .map((event) => event.count),
+  ).toEqual([1, 1]);
 });
 
 it("起動時の後始末で、既定ブランチに入っていない反映中の改善案は、変更の単位を採用済みに戻して反映の回を失敗にする", async () => {
@@ -1362,6 +1452,11 @@ it("起動時の後始末で、既定ブランチに入っていない反映中�
     "failed",
     ["反映の途中でランナーが止まりました。もう一度反映してください"],
   ]);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.improvementId === row!.id && event.kind === "apply_failed")
+      .map((event) => event.failures?.map((failure) => failure.reason)),
+  ).toEqual([["反映の途中でランナーが止まりました。もう一度反映してください"]]);
   expect(
     f.runner.improvements
       .apply({
@@ -1797,6 +1892,10 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
       .sort(),
   ).toEqual(["L", "M"]);
   expect(f.git.commits.get(row.headCommit!)!.message).toContain("Lesson: M\n");
+  expect(eventSummary(existing!.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "lessons_added", path: null, detail: null, count: 1, failures: null },
+  ]);
 });
 
 it("ハーネスの改善案で 1 プロジェクトだけの話は直す先がそのプロジェクトになり、複数のプロジェクトの話は却下と同じ扱いになる", async () => {
@@ -1924,6 +2023,17 @@ it("既存のレビュー待ちの案と同じファイルを変える改善案�
   expect(improvementState()!.lastError).toContain(
     "変えるファイルが、ほかのレビュー待ちの案と同じです",
   );
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "proposal_failed")
+      .map(({ subject, count, detail }) => ({ subject, count, detail })),
+  ).toEqual([
+    {
+      subject: lessonRow("M").statement,
+      count: 1,
+      detail: improvementState()!.lastError,
+    },
+  ]);
 });
 
 it("（US-089）下書き中にほかのレビュー待ちの案が同じファイルを変えて保存されたときは、そのファイルを変える案をやり直させる", async () => {
@@ -2214,6 +2324,55 @@ it("アプリのリポジトリの基準のファイルを読めないときは�
   expect(sessions.calls).toEqual([]);
   expect(lessonRow("L").dismissedAt).toBeNull();
   expect(improvementState()!.lastError).toBe("改善案を作る基準のファイルを読めませんでした。");
+  expect(roundEventSummary()).toEqual(
+    sortRound([
+      {
+        step: "pick",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 0,
+      },
+      {
+        step: "pick",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 0,
+        total: 0,
+      },
+      {
+        step: "summarize",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 0,
+      },
+      {
+        step: "summarize",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 0,
+        total: 0,
+      },
+      {
+        step: "propose",
+        kind: "proposal_failed",
+        refId: null,
+        subject: null,
+        detail: "改善案を作る基準のファイルを読めませんでした。",
+        count: null,
+        total: null,
+      },
+    ]),
+  );
 });
 
 it("基準を直す案の反映で CI が失敗したときは失敗の理由を残し、もう一度反映すると同じ PR を使って merge できる", async () => {
@@ -4217,4 +4376,374 @@ it("改善案の AI のセッションは全体の設定の接続先とモデル
       agent: "claude",
       apiProvider: "ollama-cloud",
     });
+});
+
+it("変更の単位の採用と取り消しは、状態が変わるときだけ改善案のできごとに残る", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: true });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: false });
+  await respond(`/improvement-items/${item.id}/adopt`, { adopted: false });
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "item_adopted", path: "docs/rule.md", detail: null, count: null, failures: null },
+    {
+      kind: "item_unadopted",
+      path: "docs/rule.md",
+      detail: null,
+      count: null,
+      failures: null,
+    },
+  ]);
+});
+
+it("回のできごととして、作った改善案・足した改善案・除外した教訓・失敗した基準の見直しを記録する", async () => {
+  prepare();
+  prepareHarness();
+  lesson("E");
+  await round();
+  const existing = rows()[0]!;
+  lesson("L", "project", "L の教訓");
+  lesson("A", "project", "A の教訓");
+  lesson("S", "harness", "S の教訓");
+  f.db
+    .insert(improvements)
+    .values({
+      id: "old-rej",
+      source: "lessons",
+      target: "project",
+      projectId: "p",
+      repositoryPath: f.home,
+      defaultBranch: "main",
+      branch: "mantra/improve-old-rej",
+      baseCommit: "b",
+      headCommit: "h",
+      title: "古い案",
+      body: "",
+      loosensVerification: false,
+      justification: null,
+      judgments: null,
+      state: "open",
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "old-rej-item",
+      improvementId: "old-rej",
+      path: "docs/old.md",
+      state: "rejected",
+      rejectReason: "要らない",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 5,
+    })
+    .run();
+  const attachedProposal = {
+    title: "A を足す案",
+    body: "A を足す本文",
+    loosensVerification: false,
+    justification: null,
+    edits: [
+      {
+        path: "docs/rule.md",
+        op: "replace",
+        old: "# 規約\n- 既存\n",
+        new: "# 規約\n- 既存\n- A を足す\n",
+      },
+    ],
+  };
+  const newProposal = {
+    title: "L の案",
+    body: "L の本文",
+    loosensVerification: false,
+    justification: null,
+    edits: [{ path: "docs/new.md", op: "create", content: "L\n" }],
+  };
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group") {
+      if (params.prompt.includes('"id":"S"'))
+        return ok(
+          completion(
+            JSON.stringify([
+              {
+                op: "skip",
+                lesson: "S",
+                skip: "project_specific",
+                duplicateOf: null,
+                path: null,
+                reason: "1 つのプロジェクトだけの話",
+              },
+            ]),
+          ),
+        );
+      return ok(
+        completion(
+          JSON.stringify([
+            { op: "create", lessons: ["L"] },
+            { op: "attach", lessons: ["A"], improvement: existing.id },
+          ]),
+        ),
+      );
+    }
+    if (params.purpose === "improvement_edits")
+      return ok(
+        completion(
+          JSON.stringify(params.prompt.includes("L の教訓") ? newProposal : attachedProposal),
+        ),
+      );
+    if (params.purpose === "criteria_update") return err({ kind: "execution", message: "壊れた" });
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const created = rows().find((row) => row.title === "L の案")!;
+  const afterExisting = rows().find((row) => row.id === existing.id)!;
+  expect([created.title, afterExisting.title]).toEqual(["L の案", "A を足す案"]);
+  expect(improvementState()!.lastError).toBe("エージェントでの実行に失敗しました。");
+  expect(eventSummary(created.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+  ]);
+  expect(eventSummary(existing.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+    { kind: "lessons_added", path: null, detail: null, count: 1, failures: null },
+  ]);
+  const stateRow = f.db.select().from(settings).where(eq(settings.key, "improvement_state")).get()!
+    .value as { lastStartedAt: number };
+  expect(roundEvents().every((event) => event.roundStartedAt === stateRow.lastStartedAt)).toBe(
+    true,
+  );
+  expect(
+    roundEventSummary().filter(
+      (event) =>
+        event.step === "propose" &&
+        [
+          "step_started",
+          "step_finished",
+          "proposal_created",
+          "proposal_attached",
+          "lesson_skipped",
+          "criteria_failed",
+        ].includes(event.kind),
+    ),
+  ).toEqual(
+    sortRound([
+      {
+        step: "propose",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 4,
+      },
+      {
+        step: "propose",
+        kind: "proposal_created",
+        refId: created.id,
+        subject: "L の案",
+        detail: null,
+        count: 1,
+        total: null,
+      },
+      {
+        step: "propose",
+        kind: "proposal_attached",
+        refId: existing.id,
+        subject: "A を足す案",
+        detail: null,
+        count: 1,
+        total: null,
+      },
+      {
+        step: "propose",
+        kind: "lesson_skipped",
+        refId: "S",
+        subject: "S の教訓",
+        detail: "1 つのプロジェクトだけの話",
+        count: null,
+        total: null,
+      },
+      {
+        step: "propose",
+        kind: "criteria_failed",
+        refId: null,
+        subject: null,
+        detail: "エージェントでの実行に失敗しました。",
+        count: null,
+        total: null,
+      },
+      {
+        step: "propose",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 4,
+        total: 4,
+      },
+    ]),
+  );
+});
+
+it("基準を見直して変えないときと変えるときの回のできごとを残す", async () => {
+  prepare();
+  lesson("L");
+  f.db
+    .insert(improvements)
+    .values({
+      id: "old-rej",
+      source: "lessons",
+      target: "project",
+      projectId: "p",
+      repositoryPath: f.home,
+      defaultBranch: "main",
+      branch: "mantra/improve-old-rej",
+      baseCommit: "b",
+      headCommit: "h",
+      title: "古い案",
+      body: "",
+      loosensVerification: false,
+      justification: null,
+      judgments: null,
+      state: "open",
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "old-rej-item",
+      improvementId: "old-rej",
+      path: "docs/old.md",
+      state: "rejected",
+      rejectReason: "要らない",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 5,
+    })
+    .run();
+  let change = false;
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return err({ kind: "execution", message: "壊れた" });
+    if (params.purpose === "criteria_update")
+      return ok(
+        completion(
+          JSON.stringify(
+            change
+              ? {
+                  change: true,
+                  title: "基準を直す",
+                  body: "却下の理由を反映する。",
+                  edits: [
+                    {
+                      path: "docs/improvement-criteria.md",
+                      op: "replace",
+                      old: "## 改善案を作る基準",
+                      new: "## 改善案を作る基準 (直した)",
+                    },
+                  ],
+                }
+              : { change: false },
+          ),
+        ),
+      );
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "proposal_failed")
+      .map(({ subject, count, detail }) => ({ subject, count, detail })),
+  ).toEqual([
+    {
+      subject: lessonRow("L").statement,
+      count: 1,
+      detail: "エージェントでの実行に失敗しました。",
+    },
+  ]);
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "criteria_unchanged")
+      .map((event) => event.kind),
+  ).toEqual(["criteria_unchanged"]);
+  expect(rows().filter((row) => row.source === "criteria")).toEqual([]);
+  const now = f.runner.runtime.options.clock.now();
+  setting("improvement_state", {
+    lastStartedAt: null,
+    lastFinishedAt: null,
+    lastKind: null,
+    lastFullStartedAt: now,
+    running: false,
+    lastError: null,
+    progress: null,
+    criteriaCheckedAt: null,
+  });
+  change = true;
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const criteria = rows().find((row) => row.source === "criteria")!;
+  expect(eventSummary(criteria.id)).toEqual([
+    { kind: "created", path: null, detail: null, count: null, failures: null },
+  ]);
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "criteria_changed")
+      .map(({ refId, subject }) => ({ refId, subject })),
+  ).toEqual([{ refId: criteria.id, subject: "基準を直す" }]);
+  expect(roundEvents().filter((event) => event.kind === "criteria_unchanged")).toEqual([]);
+});
+
+it("新しい回が始まると、前の失敗した回のできごとを消す", async () => {
+  prepare();
+  lesson("L");
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return err({ kind: "execution", message: "壊れた" });
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  const first = roundEvents();
+  expect(first.length).toBeGreaterThan(0);
+  const firstStartedAt = first[0]!.roundStartedAt;
+  const secondStartedAt = f.runner.runtime.options.clock.now() + 1000;
+  f.setTime(secondStartedAt);
+  const release = deferred();
+  sessions.set(async (params) => {
+    if (params.purpose === "improvement_group") {
+      await release.promise;
+      return err({ kind: "execution", message: "壊れた" });
+    }
+    return defaultReply(params);
+  });
+  f.runner.lessons.manual();
+  await vi.waitFor(
+    () => {
+      const events = roundEvents();
+      expect(events.length).toBeGreaterThan(0);
+      expect(events.every((event) => event.roundStartedAt === secondStartedAt)).toBe(true);
+    },
+    { interval: 1 },
+  );
+  expect(roundEvents().some((event) => event.roundStartedAt === firstStartedAt)).toBe(false);
+  release.resolve();
+  await f.runner.lessons.idle();
 });

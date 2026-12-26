@@ -15,6 +15,9 @@ it.each([
     url: "/conversations/c1?thread=t1",
     screen: { kind: "conversation", id: "c1", thread: "t1", tail: false, seq: null },
   },
+  { url: "/improvements", screen: { kind: "improvements" } },
+  { url: "/improvements/i1", screen: { kind: "improvement", id: "i1" } },
+  { url: "/improvements/progress", screen: { kind: "improvements-progress" } },
   { url: "/projects/p1/import", screen: { kind: "unavailable" } },
 ])("URL $url をスマホの画面に振り分ける", ({ url, screen }) => {
   expect(phoneScreen(url)).toEqual(screen);
@@ -70,6 +73,12 @@ it.each([
     start: "/conversations/c1",
     steps: [],
     expected: { url: "/", backs: [] },
+  },
+  {
+    label: "直接開いた改善案の進捗の画面では、改善案の画面に置き換える",
+    start: "/improvements/progress",
+    steps: [],
+    expected: { url: "/improvements", backs: [] },
   },
   {
     label: "開いた後に URL を置き換えた画面では、ブラウザの履歴を 1 つ戻る",

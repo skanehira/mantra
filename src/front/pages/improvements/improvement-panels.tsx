@@ -86,6 +86,7 @@ export function HeaderBar({
   pickLimitRef,
   pickLimitFocused,
   onRound,
+  onProgress,
   adoptedCount,
   applyDisabled,
   onApply,
@@ -112,6 +113,7 @@ export function HeaderBar({
   pickLimitRef: RefObject<HTMLInputElement | null>;
   pickLimitFocused: boolean;
   onRound: () => void;
+  onProgress: () => void;
   adoptedCount: number;
   applyDisabled: boolean;
   onApply: () => void;
@@ -141,6 +143,17 @@ export function HeaderBar({
         {adoptedCount > 0 ? (
           <span className="text-[12px] font-bold text-done">採用済み {adoptedCount} 件</span>
         ) : null}
+        <button
+          type="button"
+          aria-current={current("header:progress")}
+          className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent ${here("header:progress")}`}
+          onClick={() => {
+            onSelect("header:progress");
+            onProgress();
+          }}
+        >
+          進捗の詳細
+        </button>
         <span className="ml-auto text-[12px] text-muted">
           最後にまとめた時刻:{" "}
           {state?.lastStartedAt ? formatTime(state.lastStartedAt) : "まだありません"}
@@ -210,7 +223,9 @@ export function HeaderBar({
         </span>
       </div>
       {state?.lastError ? (
-        <p className="mt-1 text-[12px] text-wait">最後の回の失敗: {state.lastError}</p>
+        <p className="mt-1 text-[12px] text-wait [overflow-wrap:anywhere]">
+          最後の回の失敗: {state.lastError}
+        </p>
       ) : null}
       {confirmStatus === "confirming" ? (
         <ApplyConfirmDialog
@@ -308,7 +323,7 @@ export function LastApplyPanel({
           {lastApply.failures.map((failure, index) => (
             <li key={index} className="flex gap-2 leading-5">
               <span className="text-wait">・</span>
-              <span>{failureText(failure)}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{failureText(failure)}</span>
             </li>
           ))}
         </ul>

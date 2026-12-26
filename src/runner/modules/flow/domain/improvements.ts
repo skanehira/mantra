@@ -12,6 +12,8 @@ import {
   type CommentReply,
   type CriteriaOutcome,
   type ImprovementEdit,
+  type ImprovementEventKind,
+  type ImprovementFailure,
   type ImprovementFailureSessionRecord,
   type ImprovementGroupAction,
   type ImprovementKind,
@@ -1005,6 +1007,16 @@ export type ImprovementFailureMessageRow = {
   createdAt: number;
 };
 
+export type ImprovementEventWrite = {
+  improvementId: string;
+  at: number;
+  kind: ImprovementEventKind;
+  path?: string | null;
+  detail?: string | null;
+  count?: number | null;
+  failures?: ImprovementFailure[] | null;
+};
+
 export type ImprovementWithLessons = ImprovementRow & {
   lessons: { id: string; statement: string }[];
   files: string[];
@@ -1054,6 +1066,7 @@ export interface ImprovementRepository {
   failureMessages(threadId: string): ImprovementFailureMessageRow[];
   addFailureMessage(row: ImprovementFailureMessageRow): void;
   newRejections(since: number | null): ImprovementJudgment[];
+  addEvent(event: ImprovementEventWrite): void;
   transaction<T>(action: () => T): T;
   excludeLesson(lessonId: string, effect: LessonEffect, now: number): void;
   dismissLessons(lessonIds: readonly string[], now: number): void;

@@ -70,6 +70,7 @@ import { StatusRow } from "./StatusRow";
 import {
   ImprovementScreen,
   ImprovementsListScreen,
+  ImprovementsProgressScreen,
   ImprovementsRow,
   type PhoneImprovementServices,
 } from "./screens/ImprovementScreens";
@@ -298,6 +299,10 @@ function Screen({
       );
     case "improvements":
       return <ImprovementsListScreen services={services.improvements} navigation={navigation} />;
+    case "improvements-progress":
+      return (
+        <ImprovementsProgressScreen services={services.improvements} navigation={navigation} />
+      );
     case "improvement":
       return (
         <ImprovementScreen

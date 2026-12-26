@@ -428,6 +428,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       if (snapshot.data === null) return;
       initialSelectionDone.current = true;
       const pickLimitStop = headerStops.find((el) => el.type === "pickLimit");
+      const progressStop = headerStops.find((el) => el.type === "progress");
       if (stops.length > 0) {
         setRegion("diff");
         setCursorAt(0);
@@ -435,6 +436,10 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       } else if (pickLimitStop) {
         setRegion("header");
         setPanelCursor("header", { id: pickLimitStop.id, index: pickLimitStop.index });
+        hadSelection.current = true;
+      } else if (progressStop) {
+        setRegion("header");
+        setPanelCursor("header", { id: progressStop.id, index: progressStop.index });
         hadSelection.current = true;
       } else if (lastApplyStops.length > 0) {
         const first = lastApplyStops[0]!;
@@ -1013,6 +1018,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     if (adoptedItems.length < 1) return;
     dispatchConfirm({ type: "request", adoptedCount: adoptedItems.length });
   };
+  const openProgress = () => {
+    void controller.navigate("/improvements/progress");
+  };
   const onRound = async () => {
     if (roundSending) return;
     const raw = pickLimit.trim();
@@ -1239,7 +1247,10 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       const { region: rid, element } = currentSelection();
       if (!element) return;
       if (rid === "header") {
-        if (element.type === "pickLimit") {
+        if (element.type === "progress") {
+          handled();
+          openProgress();
+        } else if (element.type === "pickLimit") {
           handled();
           focusPickLimit();
         } else if (element.type === "round") {
@@ -1398,6 +1409,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
           pickLimitRef={pickLimitRef}
           pickLimitFocused={pickLimitFocused}
           onRound={() => void onRound()}
+          onProgress={openProgress}
           adoptedCount={adoptedItems.length}
           applyDisabled={adoptedItems.length === 0 || confirmState.status === "sending"}
           onApply={pressApply}

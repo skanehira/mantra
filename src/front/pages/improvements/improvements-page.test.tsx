@@ -154,9 +154,10 @@ async function mount(
     },
   });
   const replaceViewUrl = vi.fn();
+  const navigate = vi.fn();
   const controller = new BufferController({
     url: options.background ? "/" : options.id ? `/improvements/${options.id}` : "/improvements",
-    navigate: vi.fn(),
+    navigate,
     replaceViewUrl,
   });
   let backgroundSplit: string | undefined;
@@ -219,6 +220,7 @@ async function mount(
     press,
     openThread,
     replaceViewUrl,
+    navigate,
     registerWindow,
     backgroundSplit,
   };
@@ -845,6 +847,8 @@ it("改善案の画面は、Ctrl+w j / k で見出し・前回の反映・差分
   expect(stop()).toBe("lastApply:close");
   await press("w", { ctrlKey: true });
   await press("k");
+  expect(stop()).toBe("header:progress");
+  await press("j");
   expect(stop()).toBe("header:pickLimit");
   await press("j");
   expect(stop()).toBe("header:round");
@@ -883,12 +887,14 @@ it("改善案の画面の見出しは、j / k と Enter で入力欄とボタン
   await act(async () => host().focus());
   await press("w", { ctrlKey: true });
   await press("k");
-  expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
   await press("w", { ctrlKey: true });
   await press("j");
   expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
   await press("w", { ctrlKey: true });
   await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("j");
   expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
   await press("j");
   expect(host().getAttribute("data-cursor-stop")).toBe("header:round");
@@ -1035,7 +1041,7 @@ it("差分の行で h / l と ← / → を押すと、その変更の単位の�
   expect(scrollOf("i2").scrollLeft).toBe(192);
   await press("w", { ctrlKey: true });
   await press("k");
-  expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
   await press("l");
   expect(scrollOf("i2").scrollLeft).toBe(192);
 });
@@ -1080,7 +1086,7 @@ it("改善を止めているときの見出しは、件数の欄と今すぐま�
   );
 });
 
-it("改善案の画面を開くと、変更の単位が 0 件なら見出しの件数の入力欄を選び、それも無ければ前回の反映の先頭の要素を選ぶ", async () => {
+it("改善案の画面を開くと、変更の単位が 0 件なら見出しの件数の入力欄を選び、それも無ければ見出しの進捗の詳細を選ぶ", async () => {
   const first = await mount({ data: { improvements: [], lastApply: null } });
   await waitFor(() =>
     expect(first.host().getAttribute("data-cursor-stop")).toBe("header:pickLimit"),
@@ -1091,8 +1097,24 @@ it("改善案の画面を開くと、変更の単位が 0 件なら見出しの�
     round: { ...round(true), enabled: false },
   });
   await waitFor(() =>
-    expect(running.host().getAttribute("data-cursor-stop")).toBe("lastApply:close"),
+    expect(running.host().getAttribute("data-cursor-stop")).toBe("header:progress"),
   );
+});
+
+it("改善案の画面の見出しの進捗の詳細を押すと進捗の画面を開き、キーでも開ける", async () => {
+  const clicked = await mount();
+  await act(async () => {
+    screen.getByRole("button", { name: "進捗の詳細" }).click();
+  });
+  expect(clicked.navigate).toHaveBeenLastCalledWith("/improvements/progress");
+  cleanup();
+  const keyed = await mount();
+  await act(async () => keyed.host().focus());
+  await keyed.press("w", { ctrlKey: true });
+  await keyed.press("k");
+  expect(keyed.host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await keyed.press("Enter");
+  expect(keyed.navigate).toHaveBeenLastCalledWith("/improvements/progress");
 });
 
 it("見出しの領域から / で検索すると差分の一致へ移り、Esc で検索を始めた領域の要素へ戻り、ボタンと入力欄の文字は探さない", async () => {
@@ -1100,13 +1122,13 @@ it("見出しの領域から / で検索すると差分の一致へ移り、Esc 
   await act(async () => host().focus());
   await press("w", { ctrlKey: true });
   await press("k");
-  expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
   await press("/");
   const input = screen.getByRole("textbox", { name: "差分とコメントを検索" });
   await act(async () => fireEvent.change(input, { target: { value: "索引" } }));
   expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
   await act(async () => fireEvent.keyDown(input, { key: "Escape" }));
-  expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
   await press("/");
   const again = screen.getByRole("textbox", { name: "差分とコメントを検索" });
   await act(async () =>
@@ -1129,5 +1151,5 @@ it("分割ウィンドウの上下に別の分割ウィンドウがあっても�
   expect({
     split: controller.snapshot().splitId,
     stop: host().getAttribute("data-cursor-stop"),
-  }).toEqual({ split: focused, stop: "header:pickLimit" });
+  }).toEqual({ split: focused, stop: "header:progress" });
 });

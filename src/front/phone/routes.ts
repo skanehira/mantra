@@ -10,6 +10,7 @@ export type PhoneScreen =
   | { kind: "files"; scope: FileScope; query: string }
   | { kind: "file"; scope: FileScope; path: string; line: number | null }
   | { kind: "improvements" }
+  | { kind: "improvements-progress" }
   | { kind: "improvement"; id: string }
   | { kind: "unavailable" };
 export type PhoneTab = "inbox" | "projects" | "search";
@@ -32,7 +33,11 @@ export function phoneScreen(url: string): PhoneScreen {
     return route.tab === "projects" ? { kind: "projects" } : { kind: "inbox" };
   if (route.kind === "search") return { kind: "search", query: params.get("q") ?? "" };
   if (route.kind === "improvements")
-    return route.id ? { kind: "improvement", id: route.id } : { kind: "improvements" };
+    return route.view === "progress"
+      ? { kind: "improvements-progress" }
+      : route.id
+        ? { kind: "improvement", id: route.id }
+        : { kind: "improvements" };
   if (route.kind === "project" && route.id && !route.view) return { kind: "project", id: route.id };
   if (route.kind === "conversation" && route.id && !route.view)
     return {
@@ -59,7 +64,8 @@ export function phoneScreen(url: string): PhoneScreen {
 
 export function parentUrl(url: string): string {
   const screen = phoneScreen(url);
-  if (screen.kind === "improvement") return "/improvements";
+  if (screen.kind === "improvement" || screen.kind === "improvements-progress")
+    return "/improvements";
   return screen.kind === "conversation" && screen.thread
     ? `/conversations/${encodeURIComponent(screen.id)}`
     : "/";

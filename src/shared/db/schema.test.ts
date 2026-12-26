@@ -191,6 +191,19 @@ const expectedColumns: Record<string, string[]> = {
     "failed",
     "created_at",
   ],
+  improvement_round_events: [
+    "id",
+    "round_started_at",
+    "at",
+    "step",
+    "kind",
+    "ref_id",
+    "subject",
+    "detail",
+    "count",
+    "total",
+  ],
+  improvement_events: ["id", "improvement_id", "at", "kind", "path", "detail", "count", "failures"],
   workspaces: ["id", "name", "created_at"],
   projects: [
     "id",
@@ -436,6 +449,13 @@ const expectedIndexes: {
   { table: "notifications", columns: ["created_at", "id"], unique: false, partial: true },
   { table: "stats_tasks", columns: ["ended_at"], unique: false, partial: false },
   { table: "stats_subagent_rounds", columns: ["ended_at"], unique: false, partial: false },
+  {
+    table: "improvement_round_events",
+    columns: ["round_started_at", "at", "id"],
+    unique: false,
+    partial: false,
+  },
+  { table: "improvement_events", columns: ["at", "id"], unique: false, partial: false },
 ];
 
 describe("データベースのスキーマ", () => {
@@ -485,6 +505,18 @@ describe("データベースのスキーマ", () => {
     expect(sqlite.prepare("SELECT id,lesson_id FROM lesson_candidates").all()).toEqual([
       { id: "c", lesson_id: "l" },
     ]);
+  });
+
+  it("改善案を削除すると、改善案のできごとも消える", () => {
+    const { sqlite } = opened;
+    sqlite.exec(`
+      INSERT INTO improvements(id, source, target, title, body, loosens_verification, state, created_at, updated_at)
+      VALUES ('i', 'lessons', 'harness', '題', '本文', 0, 'open', 1, 1);
+      INSERT INTO improvement_events(id, improvement_id, at, kind, count)
+      VALUES ('e1', 'i', 1, 'created', 1), ('e2', 'i', 2, 'apply_succeeded', 1);
+      DELETE FROM improvements WHERE id = 'i';
+    `);
+    expect(sqlite.prepare("SELECT id FROM improvement_events").all()).toEqual([]);
   });
 
   it("DESIGN.md に挙げたインデックスがすべてある", () => {

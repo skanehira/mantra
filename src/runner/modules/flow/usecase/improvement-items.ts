@@ -68,6 +68,13 @@ export function createImprovementItems(deps: {
           conflictResolved: false,
           updatedAt: at,
         });
+        if (state !== item.state)
+          repo.addEvent({
+            improvementId: item.improvementId,
+            at,
+            kind: adopted ? "item_adopted" : "item_unadopted",
+            path: item.path,
+          });
         recomputeImprovement(repo, item.improvementId, at);
       });
       deps.changed(item.improvementId);
@@ -87,6 +94,13 @@ export function createImprovementItems(deps: {
           rejectReason: reason,
           conflictResolved: false,
           updatedAt: at,
+        });
+        repo.addEvent({
+          improvementId: item.improvementId,
+          at,
+          kind: "item_rejected",
+          path: item.path,
+          detail: reason,
         });
         recomputeImprovement(repo, item.improvementId, at);
       });

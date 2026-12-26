@@ -1,6 +1,6 @@
 import { completion } from "../../../test/completion";
 import { eq } from "drizzle-orm";
-import { err, ok } from "neverthrow";
+import { err, ok, type Result } from "neverthrow";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { flowFixture } from "../../../test/fixture/flow-fixture";
 import {
@@ -8,6 +8,7 @@ import {
   completionUsage,
   conversations,
   improvementLessons,
+  improvementRoundEvents,
   improvements,
   lessonCandidates,
   lessonFailures,
@@ -16,7 +17,7 @@ import {
   settings,
   projects,
 } from "../../../shared/db/schema";
-import type { CompleteParams } from "../conversation/domain/agent-port";
+import type { CompleteError, CompleteParams, Completion } from "../conversation/domain/agent-port";
 import { ScriptedAgent } from "../conversation/adapter/scripted-agent";
 import {
   installSessionMock,
@@ -132,6 +133,28 @@ const scanned = () => f.db.select().from(lessonScans).orderBy(lessonScans.conver
 const candidates = () => f.db.select().from(lessonCandidates).all();
 const failures = () =>
   f.db.select().from(lessonFailures).orderBy(lessonFailures.conversationId).all();
+const roundEvents = () =>
+  f.db
+    .select()
+    .from(improvementRoundEvents)
+    .orderBy(improvementRoundEvents.at, improvementRoundEvents.id)
+    .all();
+const sortRound = <T extends { step: string; kind: string; refId: string | null }>(list: T[]) =>
+  [...list].sort((a, b) =>
+    `${a.step}:${a.kind}:${a.refId ?? ""}`.localeCompare(`${b.step}:${b.kind}:${b.refId ?? ""}`),
+  );
+const roundEventSummary = () =>
+  sortRound(
+    roundEvents().map(({ step, kind, refId, subject, detail, count, total }) => ({
+      step,
+      kind,
+      refId,
+      subject,
+      detail,
+      count,
+      total,
+    })),
+  );
 const reply = (data: unknown) => ok(completion(JSON.stringify(data)));
 function nextFour(at: number) {
   const four = new Date(at);
@@ -204,6 +227,7 @@ it("（US-089）閉じるたびに続きだけを読み、範囲内か直後の�
     "4 user_message 追加分\n5 assistant_text 確認",
   ]);
   expect(scanned()).toEqual([{ conversationId: "a", throughSeq: 6, scannedAt: 1000000 }]);
+  expect(roundEvents()).toEqual([]);
 });
 
 it("（US-089）会話を閉じるとき、サブエージェントの報告と失敗したツールの実行結果も教訓を拾う AI に渡る", async () => {
@@ -838,6 +862,17 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   f.runner.lessons.start();
   await reach(2, "lesson_extract");
   expect(progress()).toEqual([true, { step: "pick", done: 0, total: 2 }]);
+  expect(roundEventSummary()).toEqual([
+    {
+      step: "pick",
+      kind: "step_started",
+      refId: null,
+      subject: null,
+      detail: null,
+      count: null,
+      total: 2,
+    },
+  ]);
   seed("c", { closedAt: 3 });
   f.runner.lessons.conversationClosed("c");
   await reach(3, "lesson_extract");
@@ -848,11 +883,82 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   });
   await f.advanceTo(1005000);
   expect(progress()).toEqual([true, { step: "pick", done: 1, total: 3 }]);
+  expect(roundEventSummary()).toEqual(
+    sortRound([
+      {
+        step: "pick",
+        kind: "picked",
+        refId: "a",
+        subject: "a",
+        detail: null,
+        count: 1,
+        total: null,
+      },
+      {
+        step: "pick",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 2,
+      },
+    ]),
+  );
   calls[1]!.release();
   calls[2]!.release();
   await vi.waitFor(() => expect(scanned()).toHaveLength(3), { interval: 1 });
   await reach(4, "lesson_consolidate");
   expect(progress()).toEqual([true, { step: "summarize", done: 0, total: 2 }]);
+  expect(roundEventSummary()).toEqual(
+    sortRound([
+      {
+        step: "pick",
+        kind: "picked",
+        refId: "a",
+        subject: "a",
+        detail: null,
+        count: 1,
+        total: null,
+      },
+      {
+        step: "pick",
+        kind: "picked",
+        refId: "b",
+        subject: "b",
+        detail: null,
+        count: 2,
+        total: null,
+      },
+      {
+        step: "pick",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 2,
+      },
+      {
+        step: "pick",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 3,
+        total: 3,
+      },
+      {
+        step: "summarize",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 2,
+      },
+    ]),
+  );
   seed("d", { closedAt: 4 });
   f.runner.lessons.conversationClosed("d");
   await vi.waitFor(() => expect(scanned().map((row) => row.conversationId)).toContain("d"), {
@@ -862,9 +968,24 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
   await reach(5, "lesson_consolidate");
   await f.advanceTo(1010000);
   expect(progress()).toEqual([true, { step: "summarize", done: 1, total: 2 }]);
+  expect(
+    roundEventSummary()
+      .filter((row) => row.kind === "summarized")
+      .map(({ step, kind, count, total }) => ({ step, kind, count, total })),
+  ).toEqual([{ step: "summarize", kind: "summarized", count: 1, total: 2 }]);
   calls[4]!.release();
   await reach(6, "improvement_group");
   expect(progress()).toEqual([true, { step: "propose", done: 0, total: 2 }]);
+  expect(
+    roundEventSummary()
+      .filter((row) => row.step === "summarize")
+      .map(({ kind, count, total }) => ({ kind, count, total })),
+  ).toEqual([
+    { kind: "step_finished", count: 2, total: 2 },
+    { kind: "step_started", count: null, total: 2 },
+    { kind: "summarized", count: 1, total: 2 },
+    { kind: "summarized", count: 1, total: 1 },
+  ]);
   calls[5]!.release();
   await reach(8);
   expect([calls[6]!.purpose, calls[7]!.purpose]).toEqual([
@@ -876,11 +997,18 @@ it("（US-089）回が手順を進めると、回の状態の進み具合がそ�
     () => expect(f.db.select().from(improvements).all().length).toBeGreaterThanOrEqual(1),
     { interval: 1 },
   );
+  const createdImprovement = f.db.select().from(improvements).all()[0]!;
   await f.advanceTo(1015000);
   expect(progress()).toEqual([true, { step: "propose", done: 1, total: 2 }]);
+  expect(
+    roundEventSummary()
+      .filter((row) => row.kind === "proposal_created")
+      .map(({ refId, subject, count }) => ({ refId, subject, count })),
+  ).toEqual([{ refId: createdImprovement.id, subject: proposal.title, count: 1 }]);
   calls[7]!.release();
   await f.runner.lessons.idle();
   expect(progress()).toEqual([false, null]);
+  expect(roundEvents()).toEqual([]);
   await f.advanceTo(1020000);
   expect(progress()).toEqual([false, null]);
 });
@@ -897,8 +1025,141 @@ it("ランナーの起動時に回が動いたまま残っていれば、動い�
     progress: { step: "summarize", done: 1, total: 3 },
   };
   setting("improvement_state", saved);
+  f.db
+    .insert(improvementRoundEvents)
+    .values({
+      id: "e1",
+      roundStartedAt: 1,
+      at: 2,
+      step: "pick",
+      kind: "picked",
+      refId: "a",
+      subject: "a",
+      count: 1,
+    })
+    .run();
   f.runner.lessons.start();
   expect(state()).toEqual({ ...saved, running: false, progress: null });
+  expect(roundEvents()).toEqual([]);
+});
+
+it("ランナーの起動時に回が動いていなければ、失敗して終わった回のできごとを残す", () => {
+  setting("improvement_state", {
+    lastStartedAt: 1,
+    criteriaCheckedAt: null,
+    lastFinishedAt: 2,
+    lastKind: "daily",
+    lastFullStartedAt: 1,
+    running: false,
+    lastError: "改善案を作れませんでした。",
+    progress: null,
+  });
+  const row = {
+    id: "e1",
+    roundStartedAt: 1,
+    at: 2,
+    step: "propose" as const,
+    kind: "proposal_failed" as const,
+    refId: null,
+    subject: "最初の教訓",
+    detail: "改善案を作れませんでした。",
+    count: 1,
+    total: null,
+  };
+  f.db.insert(improvementRoundEvents).values(row).run();
+  f.runner.lessons.start();
+  expect(roundEvents()).toEqual([row]);
+});
+
+it("回が失敗して終わると、回のできごとを残す", async () => {
+  seed("a", { closedAt: 1 });
+  vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async (p) =>
+    p.purpose === "lesson_extract"
+      ? reply([candidate])
+      : err({ kind: "execution", message: "壊れた" }),
+  );
+  f.runner.lessons.start();
+  await f.runner.lessons.idle();
+  expect((state() as { lastError: string | null }).lastError).toBe(
+    "エージェントでの実行に失敗しました。",
+  );
+  expect(roundEvents().every((row) => row.roundStartedAt === 1000000)).toBe(true);
+  expect(roundEventSummary()).toEqual(
+    sortRound([
+      {
+        step: "pick",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 1,
+      },
+      {
+        step: "pick",
+        kind: "picked",
+        refId: "a",
+        subject: "a",
+        detail: null,
+        count: 1,
+        total: null,
+      },
+      {
+        step: "pick",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 1,
+        total: 1,
+      },
+      {
+        step: "summarize",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 1,
+      },
+      {
+        step: "summarize",
+        kind: "summarize_failed",
+        refId: null,
+        subject: null,
+        detail: "エージェントでの実行に失敗しました。",
+        count: null,
+        total: 1,
+      },
+      {
+        step: "summarize",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 1,
+        total: 1,
+      },
+      {
+        step: "propose",
+        kind: "step_started",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: null,
+        total: 0,
+      },
+      {
+        step: "propose",
+        kind: "step_finished",
+        refId: null,
+        subject: null,
+        detail: null,
+        count: 0,
+        total: 0,
+      },
+    ]),
+  );
 });
 
 it("まとめて書く回の進み具合を保存できなくても、回を止めずに最後まで進める", async () => {
@@ -2348,3 +2609,47 @@ it("（US-089）会話から教訓を拾う呼び出しが要求を拒否され�
   await f.runner.lessons.idle();
   expect(calls).toBe(1);
 });
+
+const pickFailureCases: [string, () => Result<Completion, CompleteError>, string][] = [
+  [
+    "接続の失敗",
+    () => err({ kind: "connection", message: "届かない" }),
+    "エージェントに接続できませんでした。",
+  ],
+  [
+    "要求の拒否",
+    () => err({ kind: "request_rejected", message: "断られた" }),
+    "エージェントが要求を拒否しました。",
+  ],
+  [
+    "実行の失敗",
+    () => err({ kind: "execution", message: "壊れた" }),
+    "エージェントでの実行に失敗しました。",
+  ],
+  ["出力の形が合わない", () => ok(completion("形が違う")), "教訓の形を読み取れませんでした。"],
+];
+
+it.each(pickFailureCases)(
+  "会話から教訓を拾えなかったときは、%s の決まった文を回のできごとに残す",
+  async (_label, respond, detail) => {
+    f.git.commit(f.appRepository, "基準を消す", { "docs/improvement-criteria.md": null });
+    seed("a", { closedAt: 1 });
+    vi.spyOn(f.runner.runtime.options.agent, "complete").mockImplementation(async () => respond());
+    f.runner.lessons.start();
+    await f.runner.lessons.idle();
+    expect(
+      roundEvents()
+        .filter((event) => event.kind === "pick_failed")
+        .map(({ step, refId, subject, detail: reason, count, total }) => ({
+          step,
+          refId,
+          subject,
+          reason,
+          count,
+          total,
+        })),
+    ).toEqual([
+      { step: "pick", refId: "a", subject: "a", reason: detail, count: null, total: null },
+    ]);
+  },
+);

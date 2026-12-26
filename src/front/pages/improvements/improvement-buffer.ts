@@ -20,6 +20,7 @@ export type StopType =
   | "adopt"
   | "reject"
   | "reply"
+  | "progress"
   | "pickLimit"
   | "round"
   | "apply"
@@ -295,6 +296,7 @@ export function buildHeaderStops(input: {
       searchText: "",
     });
   };
+  add("progress", "header:progress");
   if (!input.running) {
     add("pickLimit", "header:pickLimit");
     if (!input.roundSending) add("round", "header:round");

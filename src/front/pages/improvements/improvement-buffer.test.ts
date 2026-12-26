@@ -257,21 +257,24 @@ describe("改善案の画面の変更の単位とカーソルの止まる行", (
 });
 
 describe("改善案の画面の3つの領域と操作の要素", () => {
-  it("見出しの領域は、回が動いていないときは件数の入力欄と今すぐまとめるを、採用した変更があるときは反映のボタンを置き、回が動いているときは入力欄と回のボタンを置かない", () => {
+  it("見出しの領域は、進捗の詳細を常に先頭に置き、回が動いていないときは件数の入力欄と今すぐまとめるを、採用した変更があるときは反映のボタンを置き、回が動いているときは入力欄と回のボタンを置かない", () => {
     const ids = (input: Parameters<typeof buildHeaderStops>[0]) =>
       buildHeaderStops(input).map((stop) => stop.id);
     expect(
       ids({ running: false, roundSending: false, adoptedCount: 0, sendingApply: false }),
-    ).toEqual(["header:pickLimit", "header:round"]);
+    ).toEqual(["header:progress", "header:pickLimit", "header:round"]);
     expect(
       ids({ running: false, roundSending: true, adoptedCount: 1, sendingApply: false }),
-    ).toEqual(["header:pickLimit", "header:apply"]);
+    ).toEqual(["header:progress", "header:pickLimit", "header:apply"]);
     expect(
       ids({ running: true, roundSending: false, adoptedCount: 1, sendingApply: false }),
-    ).toEqual(["header:apply"]);
+    ).toEqual(["header:progress", "header:apply"]);
+    expect(
+      ids({ running: true, roundSending: false, adoptedCount: 0, sendingApply: false }),
+    ).toEqual(["header:progress"]);
     expect(
       ids({ running: false, roundSending: false, adoptedCount: 1, sendingApply: true }),
-    ).toEqual(["header:pickLimit", "header:round"]);
+    ).toEqual(["header:progress", "header:pickLimit", "header:round"]);
   });
 
   it("前回の反映の領域は、完了と失敗のときだけボタンを置き、反映中と閉じたときは置かない", () => {

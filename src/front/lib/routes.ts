@@ -24,6 +24,7 @@ export function opensMainView(route: Route): boolean {
     ((route.kind === "conversation" || route.kind === "project") &&
       mainViews.has(route.view ?? "")) ||
     route.kind === "stats" ||
+    (route.kind === "improvements" && route.view === "progress") ||
     (route.kind === "conversation" && !route.view && !!route.query)
   );
 }
@@ -54,8 +55,10 @@ export function parseRoute(url: string): Route {
         : {}),
     };
   }
-  if (parts[0] === "improvements" && parts.length <= 2)
+  if (parts[0] === "improvements" && parts.length <= 2) {
+    if (parts[1] === "progress") return { kind: "improvements", view: "progress" };
     return parts[1] ? { kind: "improvements", id: parts[1] } : { kind: "improvements" };
+  }
   if (parts.length === 1 && parts[0] === "search")
     return { kind: "search", query: params.toString() };
   if (parts[0] === "settings")
@@ -74,8 +77,10 @@ export function routeUrl(route: Route): string {
     conversation: "conversations",
     terminal: "terminals",
   };
-  if (route.kind === "improvements")
+  if (route.kind === "improvements") {
+    if (route.view === "progress") return "/improvements/progress";
     return route.id ? `/improvements/${encodeURIComponent(route.id)}` : "/improvements";
+  }
   const path = kinds[route.kind]
     ? `/${kinds[route.kind]}/${encodeURIComponent(route.id ?? "")}${route.view ? `/${route.view}` : ""}`
     : `/${route.kind}`;

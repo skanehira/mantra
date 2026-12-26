@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
   improvementSchema,
+  improvementsProgressSchema,
   improvementsResponseSchema,
   type ImprovementComment,
   type Improvement,
+  type ImprovementsProgress,
   type ImprovementsResponse,
 } from "../../shared/api/improvements";
 import type { ImprovementView } from "../../shared/settings/improvement";
@@ -76,6 +78,8 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       improvementsResponseSchema.parse(await request("/api/improvements")),
     detail: async (id: string): Promise<Improvement> =>
       improvementSchema.parse(await request(`/api/improvements/${encodeURIComponent(id)}`)),
+    progress: async (): Promise<ImprovementsProgress> =>
+      improvementsProgressSchema.parse(await request("/api/improvements/progress")),
     adopt: async (itemId: string, adopted: boolean) =>
       (await post(`${itemUrl(itemId)}/adopt`, { adopted })) as { state: "adopted" | "open" },
     reject: async (itemId: string, reason: string) =>

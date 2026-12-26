@@ -1,13 +1,43 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { ProposalEvent, RoundEvent } from "../../shared/api/improvements";
 import {
   canOperateItem,
   failureText,
   fileChange,
   kindWords,
   itemStateWords,
+  proposalEventWords,
   rangeText,
+  roundEventWords,
+  roundKindText,
+  roundStepCountText,
+  roundStepName,
+  roundStepStateWords,
   targetWords,
 } from "./improvement-words";
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+const roundEvent = (event: DistributiveOmit<RoundEvent, "id" | "at">): RoundEvent =>
+  ({ id: "e1", at: 100, ...event }) as RoundEvent;
+
+const proposalEvent = (
+  event: ProposalEvent["event"],
+  improvement: Partial<ProposalEvent["improvement"]> = {},
+): ProposalEvent => ({
+  id: "p1",
+  at: 100,
+  improvement: {
+    id: "imp1",
+    title: "索引の確認を足す",
+    source: "lessons",
+    target: "harness",
+    project: null,
+    repository: "owner/harness",
+    state: "open",
+    ...improvement,
+  },
+  event,
+});
 
 describe("直す先と変え方の言葉", () => {
   it("直す先ごとに、画面に出す名前とリポジトリを返す", () => {
@@ -96,5 +126,284 @@ describe("直す先と変え方の言葉", () => {
         reason: "push を拒まれました",
       }),
     ).toBe("push を拒まれました — owner/harness の a.md — 行 1〜2");
+  });
+});
+
+describe("改善案の進捗のできごとの言葉", () => {
+  it.each([
+    ["daily", "毎日の回"],
+    ["urgent", "急ぎの回"],
+    ["manual", "手動の回"],
+  ] as const)("回の種類 %s は %s と書く", (kind, text) => {
+    expect(roundKindText(kind)).toBe(text);
+  });
+
+  it.each([
+    ["pick", "会話から教訓を拾う"],
+    ["summarize", "教訓をまとめる"],
+    ["propose", "改善案を作る"],
+  ] as const)("手順 %s は %s と書く", (step, text) => {
+    expect(roundStepName(step)).toBe(text);
+  });
+
+  it.each([
+    ["done", "完了", "muted"],
+    ["doing", "進行中", "doing-strong"],
+    ["interrupted", "中断", "wait"],
+    ["pending", "未着手", "muted"],
+    ["skipped", "行わない", "muted"],
+  ] as const)("手順の状態 %s は %s と書く", (state, text, tone) => {
+    expect(roundStepStateWords(state)).toEqual({ text, tone });
+  });
+
+  it("手順の件数は完了・進行中・中断のときだけ書く", () => {
+    expect(roundStepCountText({ state: "done", done: 12, total: 12 })).toBe("12 / 12 件");
+    expect(roundStepCountText({ state: "doing", done: 3, total: 8 })).toBe("3 / 8 件");
+    expect(roundStepCountText({ state: "interrupted", done: 1, total: 4 })).toBe("1 / 4 件");
+    expect(roundStepCountText({ state: "pending", done: 0, total: 0 })).toBe("");
+    expect(roundStepCountText({ state: "skipped", done: 0, total: 0 })).toBe("");
+  });
+
+  it.each<[string, RoundEvent, { text: string; wait: boolean }]>([
+    [
+      "picked は拾った候補の件数を書く",
+      roundEvent({ kind: "picked", conversationId: "c1", title: "注文 CSV", candidates: 2 }),
+      { text: "会話「注文 CSV」から教訓を 2 件拾いました", wait: false },
+    ],
+    [
+      "picked で候補が 0 件なら見つからなかったと書く",
+      roundEvent({ kind: "picked", conversationId: "c1", title: null, candidates: 0 }),
+      { text: "会話「(題名なし)」から教訓は見つかりませんでした", wait: false },
+    ],
+    [
+      "pick_failed は失敗の理由を wait の色で書く",
+      roundEvent({
+        kind: "pick_failed",
+        conversationId: "c1",
+        title: "",
+        reason: "エージェントに接続できませんでした。",
+      }),
+      {
+        text: "会話「(題名なし)」の教訓を拾えませんでした: エージェントに接続できませんでした。",
+        wait: true,
+      },
+    ],
+    [
+      "summarized は候補と教訓の件数を書く",
+      roundEvent({ kind: "summarized", candidates: 100, lessons: 12 }),
+      { text: "教訓の候補 100 件を 12 件の教訓にまとめました", wait: false },
+    ],
+    [
+      "summarize_failed は失敗の理由を wait の色で書く",
+      roundEvent({ kind: "summarize_failed", candidates: 4, reason: "まとめられませんでした" }),
+      { text: "教訓の候補 4 件をまとめられませんでした: まとめられませんでした", wait: true },
+    ],
+    [
+      "proposal_created は教訓の件数と改善案の題を書く",
+      roundEvent({ kind: "proposal_created", improvementId: "i1", title: "案", lessons: 2 }),
+      { text: "教訓 2 件から改善案「案」を作りました", wait: false },
+    ],
+    [
+      "proposal_attached は既存の改善案に足した教訓の件数を書く",
+      roundEvent({ kind: "proposal_attached", improvementId: "i1", title: "案", lessons: 1 }),
+      { text: "既存の改善案「案」に教訓 1 件を足しました", wait: false },
+    ],
+    [
+      "lesson_skipped は除外の理由を書く",
+      roundEvent({
+        kind: "lesson_skipped",
+        lessonId: "l1",
+        statement: "造語を作らない",
+        reason: "既存の規約と同じ内容です",
+      }),
+      { text: "教訓「造語を作らない」を除外しました: 既存の規約と同じ内容です", wait: false },
+    ],
+    [
+      "proposal_failed は教訓があればほかの件数も書く",
+      roundEvent({
+        kind: "proposal_failed",
+        lesson: "造語を作らない",
+        lessons: 3,
+        reason: "作れませんでした",
+      }),
+      {
+        text: "教訓「造語を作らない」ほか 2 件から改善案を作れませんでした: 作れませんでした",
+        wait: true,
+      },
+    ],
+    [
+      "proposal_failed で教訓が 1 件ならほかを付けない",
+      roundEvent({
+        kind: "proposal_failed",
+        lesson: "造語を作らない",
+        lessons: 1,
+        reason: "作れませんでした",
+      }),
+      { text: "教訓「造語を作らない」から改善案を作れませんでした: 作れませんでした", wait: true },
+    ],
+    [
+      "proposal_failed で教訓が無ければ理由だけを書く",
+      roundEvent({
+        kind: "proposal_failed",
+        lesson: null,
+        lessons: null,
+        reason: "作れませんでした",
+      }),
+      { text: "改善案を作れませんでした: 作れませんでした", wait: true },
+    ],
+    [
+      "criteria_changed は基準を見直して作った改善案の題を書く",
+      roundEvent({ kind: "criteria_changed", improvementId: "i1", title: "基準の案" }),
+      { text: "改善案を作る基準を見直して、改善案「基準の案」を作りました", wait: false },
+    ],
+    [
+      "criteria_unchanged は変える点が無かったと書く",
+      roundEvent({ kind: "criteria_unchanged" }),
+      { text: "改善案を作る基準を見直しました。変える点はありませんでした", wait: false },
+    ],
+    [
+      "criteria_failed は失敗の理由を wait の色で書く",
+      roundEvent({ kind: "criteria_failed", reason: "読めませんでした" }),
+      { text: "改善案を作る基準を見直せませんでした: 読めませんでした", wait: true },
+    ],
+  ])("回のできごと: %s", (_label, event, expected) => {
+    expect(roundEventWords(event)).toEqual(expected);
+  });
+
+  it.each<[string, ProposalEvent, ReturnType<typeof proposalEventWords>]>([
+    [
+      "created は改善案ができたことと直す先を書く",
+      proposalEvent({ kind: "created", lessons: 2 }),
+      {
+        text: "改善案「索引の確認を足す」ができました",
+        tone: null,
+        where: "AI の開発手順",
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "created で基準からなら直す先を改善案を作る基準と書く",
+      proposalEvent({ kind: "created", lessons: null }, { source: "criteria", target: "app" }),
+      {
+        text: "改善案「索引の確認を足す」ができました",
+        tone: null,
+        where: "改善案を作る基準",
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "lessons_added は足した教訓の件数を書く",
+      proposalEvent({ kind: "lessons_added", lessons: 1 }),
+      {
+        text: "改善案「索引の確認を足す」に教訓を 1 件足しました",
+        tone: null,
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "item_adopted は採用したパスを書く",
+      proposalEvent({ kind: "item_adopted", path: "a.md" }),
+      {
+        text: "改善案「索引の確認を足す」の「a.md」を採用しました",
+        tone: null,
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "item_unadopted は採用を取り消したパスを書く",
+      proposalEvent({ kind: "item_unadopted", path: "a.md" }),
+      {
+        text: "改善案「索引の確認を足す」の「a.md」の採用を取り消しました",
+        tone: null,
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "item_rejected は却下したパスと理由を書く",
+      proposalEvent({ kind: "item_rejected", path: "a.md", reason: "要らない" }),
+      {
+        text: "改善案「索引の確認を足す」の「a.md」を却下しました",
+        tone: null,
+        where: null,
+        detail: "理由: 要らない",
+        failures: [],
+      },
+    ],
+    [
+      "apply_started は反映している変更の件数を書く",
+      proposalEvent({ kind: "apply_started", count: 2 }),
+      {
+        text: "改善案「索引の確認を足す」の変更 2 件を反映しています",
+        tone: null,
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "apply_succeeded は done の色で反映した件数を書く",
+      proposalEvent({ kind: "apply_succeeded", count: 2 }),
+      {
+        text: "改善案「索引の確認を足す」の変更 2 件を反映しました",
+        tone: "done",
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "apply_failed は wait の色で失敗の一覧を書く",
+      proposalEvent({
+        kind: "apply_failed",
+        failures: [
+          {
+            repository: "owner/harness",
+            path: "a.md",
+            range: { start: 1, end: 2 },
+            itemId: "i1",
+            reason: "push を拒まれました",
+          },
+        ],
+      }),
+      {
+        text: "改善案「索引の確認を足す」の反映に失敗しました",
+        tone: "wait",
+        where: null,
+        detail: null,
+        failures: ["push を拒まれました — owner/harness の a.md — 行 1〜2"],
+      },
+    ],
+    [
+      "conflict_resolved は wait の色で直したパスを書く",
+      proposalEvent({ kind: "conflict_resolved", path: "a.md" }),
+      {
+        text: "改善案「索引の確認を足す」の「a.md」のコンフリクトを自動で直して提案しなおしました",
+        tone: "wait",
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+    [
+      "diff_fixed は AI が直したパスを書く",
+      proposalEvent({ kind: "diff_fixed", path: "a.md" }),
+      {
+        text: "改善案「索引の確認を足す」の「a.md」の差分を AI が直して提案しなおしました",
+        tone: null,
+        where: null,
+        detail: null,
+        failures: [],
+      },
+    ],
+  ])("改善案のできごと: %s", (_label, event, expected) => {
+    expect(proposalEventWords(event)).toEqual(expected);
   });
 });

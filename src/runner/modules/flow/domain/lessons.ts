@@ -12,7 +12,8 @@ import {
   type LessonAction,
 } from "../../../../shared/api/lessons";
 import { turnAgentSchema, type TurnAgent } from "../../../../shared/events";
-import type { ImprovementState } from "../../../../shared/settings/improvement";
+import type { ImprovementState, RoundStep } from "../../../../shared/settings/improvement";
+import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
 import type { ApiProvider, Agent } from "../../../../shared/agent";
 import type { Origin } from "../../../../shared/events";
 
@@ -398,9 +399,25 @@ export type LessonFailureWrite = Omit<
 export type Scan = {
   id: string;
   projectId: string;
+  title: string | null;
   context: Context;
   conversationStartedAt: number;
   events: (LessonEvent & { createdAt: number })[];
+};
+export type RoundEventWrite = {
+  roundStartedAt: number;
+  at: number;
+  step: RoundStep;
+  kind: ImprovementRoundEventKind;
+  refId?: string | null;
+  subject?: string | null;
+  detail?: string | null;
+  count?: number | null;
+  total?: number | null;
+};
+export type RoundStateWrite = {
+  clear: boolean;
+  events: readonly RoundEventWrite[];
 };
 export type EvidenceCandidate = LessonCandidate & {
   occurredAt: number;
@@ -412,7 +429,7 @@ export interface LessonRepository {
   enabled(): boolean;
   agentSettings(): { agent: Agent; apiProvider: ApiProvider | null; selectedModel: string | null };
   state(): ImprovementState;
-  writeState(state: ImprovementState): void;
+  writeState(state: ImprovementState, round?: RoundStateWrite): void;
   conversationIds(parentId: string): string[];
   queueableOnClose(id: string): boolean;
   unread(): string[];

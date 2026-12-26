@@ -486,6 +486,13 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
                   error: entry.error,
                   updatedAt: at,
                 });
+            for (const path of entry.changedPaths)
+              repo.addEvent({
+                improvementId: target.improvement.id,
+                at,
+                kind: "diff_fixed",
+                path,
+              });
             recomputeImprovement(repo, target.improvement.id, at);
           }
           repo.updateRun(threadId, {

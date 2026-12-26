@@ -1,3 +1,4 @@
+import type { RoundProgressStep } from "../../shared/api/improvements";
 import type { ImprovementState, RoundStep } from "../../shared/settings/improvement";
 
 export type ImprovementWork = { text: string; count: string | null; percent: number | null };
@@ -8,14 +9,24 @@ const stepTexts: Record<RoundStep, string> = {
   propose: "改善案を作っています",
 };
 
+function stepWork(step: RoundStep, done: number, total: number): ImprovementWork {
+  const text = stepTexts[step];
+  if (total < 1) return { text, count: null, percent: null };
+  const clamped = Math.min(done, total);
+  const hundredths = Math.floor((clamped * 10000) / total);
+  const percent = hundredths / 100;
+  return { text, count: `${clamped} / ${total} 件 · ${percent.toFixed(2)}%`, percent };
+}
+
 function roundWork(progress: ImprovementState["progress"]): ImprovementWork {
   if (!progress) return { text: "まとめています", count: null, percent: null };
-  const text = stepTexts[progress.step];
-  if (progress.total < 1) return { text, count: null, percent: null };
-  const done = Math.min(progress.done, progress.total);
-  const hundredths = Math.floor((done * 10000) / progress.total);
-  const percent = hundredths / 100;
-  return { text, count: `${done} / ${progress.total} 件 · ${percent.toFixed(2)}%`, percent };
+  return stepWork(progress.step, progress.done, progress.total);
+}
+
+export function roundWorkFromSteps(steps: readonly RoundProgressStep[]): ImprovementWork {
+  const doing = steps.find((step) => step.state === "doing");
+  if (!doing) return { text: "まとめています", count: null, percent: null };
+  return stepWork(doing.step, doing.done, doing.total);
 }
 
 export function improvementWork(

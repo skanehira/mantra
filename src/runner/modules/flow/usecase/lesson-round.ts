@@ -1,4 +1,5 @@
 import { isImprovementTarget } from "../../../../shared/lessons/status";
+import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
 import type {
   ImprovementState,
   RoundKind,
@@ -11,8 +12,14 @@ import {
   validateConsolidation,
   type RecordedLesson,
   type PendingCandidate,
+  type RoundEventWrite,
 } from "../domain/lessons";
-import { askLessons, createLessonQueue, type LessonDependencies } from "./lesson-queue";
+import {
+  askLessons,
+  createLessonQueue,
+  type LessonDependencies,
+  type RoundEventDraft,
+} from "./lesson-queue";
 import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 
 export type StepProgress = { start(total: number): void; done(): void };
@@ -38,6 +45,8 @@ export function createLessonRound(options: Dependencies) {
   let progress: ImprovementState["progress"] = null;
   let progressWrittenAt = 0;
   let cancelProgress: (() => void) | undefined;
+  const pendingEvents: RoundEventWrite[] = [];
+  let roundStartedAt: number | null = null;
   const queue = createLessonQueue(deps, scheduleUrgent, {
     added: () => count("pick", "total"),
     finished: () => count("pick", "done"),
@@ -49,14 +58,20 @@ export function createLessonRound(options: Dependencies) {
   let due: RoundKind | undefined;
   const retry = new Set<string>();
   const deferred = new Set<string>();
-  function write(state: ImprovementState) {
+  function write(state: ImprovementState, mode: { clearEvents?: boolean } = {}) {
     cancelProgress?.();
     cancelProgress = undefined;
-    repo.writeState(state);
+    progressWrittenAt = clock.now();
+    const events = pendingEvents.splice(0);
+    if (mode.clearEvents || events.length > 0)
+      repo.writeState(state, {
+        clear: mode.clearEvents === true,
+        events: mode.clearEvents ? [] : events,
+      });
+    else repo.writeState(state);
     options.changed();
   }
   function writeProgress() {
-    progressWrittenAt = clock.now();
     write({ ...repo.state(), progress });
   }
   function flushProgress() {
@@ -66,16 +81,44 @@ export function createLessonRound(options: Dependencies) {
       log("教訓をまとめる回の進み具合を保存できませんでした。");
     }
   }
+  function scheduleFlush() {
+    if (cancelProgress) return;
+    const delay = progressWrittenAt + progressInterval - clock.now();
+    cancelProgress = clock.setTimeout(flushProgress, Math.max(0, delay));
+  }
+  function pushEvent(
+    step: RoundStep,
+    kind: ImprovementRoundEventKind,
+    fields: Omit<RoundEventDraft, "step" | "kind"> = {},
+  ) {
+    if (roundStartedAt === null) return;
+    pendingEvents.push({
+      roundStartedAt,
+      at: clock.now(),
+      step,
+      kind,
+      refId: fields.refId ?? null,
+      subject: fields.subject ?? null,
+      detail: fields.detail ?? null,
+      count: fields.count ?? null,
+      total: fields.total ?? null,
+    });
+  }
+  function recordEvent(event: RoundEventDraft) {
+    pushEvent(event.step, event.kind, event);
+    scheduleFlush();
+  }
   function startStep(step: RoundStep, total: number) {
+    if (progress)
+      pushEvent(progress.step, "step_finished", { count: progress.done, total: progress.total });
     progress = { step, done: 0, total };
+    pushEvent(step, "step_started", { total });
     writeProgress();
   }
   function count(step: RoundStep, field: "done" | "total") {
     if (progress?.step !== step) return;
     progress = { ...progress, [field]: progress[field] + 1 };
-    if (cancelProgress) return;
-    const delay = progressWrittenAt + progressInterval - clock.now();
-    cancelProgress = clock.setTimeout(flushProgress, Math.max(0, delay));
+    scheduleFlush();
   }
   const stepProgress = (step: RoundStep): StepProgress => ({
     start: (total) => startStep(step, total),
@@ -104,22 +147,47 @@ export function createLessonRound(options: Dependencies) {
     touched: Set<string>,
   ): Promise<{ message: string } | null> {
     const existing = repo.lessons().filter((lesson) => lesson.status !== "merged");
-    if (consolidationTooLarge(existing)) return { message: tooManyLessons };
+    if (consolidationTooLarge(existing)) {
+      recordEvent({
+        step: "summarize",
+        kind: "summarize_failed",
+        detail: tooManyLessons,
+        total: group.length,
+      });
+      return { message: tooManyLessons };
+    }
     const result = await askLessons(
       deps,
       "lesson_consolidate",
       consolidationPrompt(group, existing),
       (text) => validateConsolidation(text, group, existing),
     );
-    if (result.isErr()) return result.error;
-    if (!stop.signal.aborted && (deps.round?.allowStopped || repo.enabled()))
-      for (const id of repo.transaction(() => repo.apply(group, result.value, clock.now())))
-        touched.add(id);
+    if (result.isErr()) {
+      recordEvent({
+        step: "summarize",
+        kind: "summarize_failed",
+        detail: result.error.message,
+        total: group.length,
+      });
+      return result.error;
+    }
+    if (!stop.signal.aborted && (deps.round?.allowStopped || repo.enabled())) {
+      const ids = repo.transaction(() => repo.apply(group, result.value, clock.now()));
+      for (const id of ids) touched.add(id);
+      recordEvent({
+        step: "summarize",
+        kind: "summarized",
+        count: new Set(ids).size,
+        total: group.length,
+      });
+    }
     return null;
   }
   async function run(kind: RoundKind, pickLimit: number | undefined, allowStopped: boolean) {
     const urgent = kind === "urgent";
     const now = clock.now();
+    roundStartedAt = now;
+    pendingEvents.length = 0;
     const before = repo.state();
     const state: ImprovementState = {
       ...before,
@@ -130,8 +198,8 @@ export function createLessonRound(options: Dependencies) {
       lastError: null,
       progress: null,
     };
-    write(state);
-    deps.round = { allowStopped };
+    write(state, { clearEvents: true });
+    deps.round = { allowStopped, events: recordEvent };
     const canContinue = () =>
       !deps.round?.limit && !stop.signal.aborted && (deps.round?.allowStopped || repo.enabled());
     let picked: Set<string> | undefined;
@@ -183,17 +251,24 @@ export function createLessonRound(options: Dependencies) {
     } catch {
       state.lastError = "教訓をまとめられませんでした。次の回でやり直します。";
     } finally {
-      state.lastError = deps.round.limit?.message ?? state.lastError;
+      const finalError = deps.round.limit?.message ?? state.lastError;
+      if (progress)
+        pushEvent(progress.step, "step_finished", { count: progress.done, total: progress.total });
       delete deps.round;
       progress = null;
-      write({
-        ...state,
-        criteriaCheckedAt: repo.state().criteriaCheckedAt,
-        lastFinishedAt: clock.now(),
-        running: false,
-        lastError: state.lastError?.split(/\r?\n/)[0] ?? null,
-        progress: null,
-      });
+      const lastError = finalError?.split(/\r?\n/)[0] ?? null;
+      write(
+        {
+          ...state,
+          criteriaCheckedAt: repo.state().criteriaCheckedAt,
+          lastFinishedAt: clock.now(),
+          running: false,
+          lastError,
+          progress: null,
+        },
+        { clearEvents: !lastError },
+      );
+      roundStartedAt = null;
       running = undefined;
       if (due) {
         const next = due;
@@ -253,7 +328,7 @@ export function createLessonRound(options: Dependencies) {
   return {
     start() {
       const state = repo.state();
-      if (state.running) write({ ...state, running: false, progress: null });
+      if (state.running) write({ ...state, running: false, progress: null }, { clearEvents: true });
       scheduleDaily();
       if (state.lastFullStartedAt === null || clock.now() - state.lastFullStartedAt >= 86400000)
         begin("daily");

@@ -2,6 +2,8 @@ import { err, ok, type Result } from "neverthrow";
 import type { AgentPort, CompleteError, Completion } from "../../conversation/domain/agent-port";
 import type { Clock } from "../../conversation/domain/clock";
 import type { CompletionFinishReason, LessonFailureKind } from "../../../../shared/api/lessons";
+import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
+import type { RoundStep } from "../../../../shared/settings/improvement";
 import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 import {
   evidenceFor,
@@ -14,6 +16,16 @@ import {
   type Scan,
 } from "../domain/lessons";
 
+export type RoundEventDraft = {
+  step: RoundStep;
+  kind: ImprovementRoundEventKind;
+  refId?: string | null;
+  subject?: string | null;
+  detail?: string | null;
+  count?: number | null;
+  total?: number | null;
+};
+
 export type LessonDependencies = {
   repo: LessonRepository;
   clock: Clock;
@@ -21,7 +33,11 @@ export type LessonDependencies = {
   log: (message: string, conversationId?: string) => void;
   shutdown: AbortSignal;
   instructions?: (conversationId: string) => string | null;
-  round?: { limit?: CompleteError; allowStopped?: boolean };
+  round?: {
+    limit?: CompleteError;
+    allowStopped?: boolean;
+    events?: (event: RoundEventDraft) => void;
+  };
   gate?: UpdateGate;
 };
 
@@ -117,8 +133,16 @@ export type QueueProgress = { added(): void; finished(): void };
 
 const extractionTimeoutMs = 15 * 60 * 1000;
 const extractionTimeoutDetail = "会話 1 本の抽出が 15 分以内に終わりませんでした。";
+const extractionShapeDetail = "教訓の形を読み取れませんでした。";
+const extractionReadDetail = "会話を読み取れませんでした。";
 const detailLimit = 300;
 const limitDetail = (text: string) => Array.from(text).slice(0, detailLimit).join("");
+const extractionFailureReason = (kind: LessonFailureKind | undefined) =>
+  kind === "connection"
+    ? agentFailureReasons.connection
+    : kind === "request_rejected"
+      ? agentFailureReasons.request_rejected
+      : agentFailureReasons.execution;
 
 type ExtractionDiagnostics = {
   kind: LessonFailureKind;
@@ -137,11 +161,11 @@ type CallOutcome =
   | { kind: "stopped" };
 
 type ExtractOutcome =
-  | { kind: "ok" }
+  | { kind: "ok"; candidates: number; title: string | null }
   | { kind: "none" }
   | { kind: "stopped" }
   | { kind: "quota"; error: CompleteError }
-  | { kind: "failed" };
+  | { kind: "failed"; reason: string; title: string | null };
 
 export function createLessonQueue(
   deps: LessonDependencies,
@@ -152,6 +176,7 @@ export function createLessonQueue(
   const enabled = () => deps.round?.allowStopped || repo.enabled();
   const pending = new Set<string>();
   const active = new Set<string>();
+  const roundPicked = new Set<string>();
   const waitingForTurn = new Set<string>();
   const drainedWaiters: (() => void)[] = [];
   let stopQuota: CompleteError | null = null;
@@ -242,7 +267,7 @@ export function createLessonQueue(
     if (!scan.events.some((event) => event.type === "turn_end")) {
       if (shutdown.aborted || !enabled()) return { kind: "stopped" };
       const saved = repo.transaction(() => repo.save(scan, [], clock.now()));
-      return saved ? { kind: "ok" } : { kind: "none" };
+      return saved ? { kind: "ok", candidates: 0, title: scan.title } : { kind: "none" };
     }
     const startedAt = clock.now();
     const from = scan.events[0]!.seq;
@@ -285,7 +310,7 @@ export function createLessonQueue(
           };
           logFailure(id, failure);
           recordFailure(scan, failure, to);
-          return { kind: "failed" };
+          return { kind: "failed", reason: extractionTimeoutDetail, title: scan.title };
         }
         if (outcome.kind === "error") {
           if (outcome.error.kind === "usage_limit")
@@ -314,7 +339,7 @@ export function createLessonQueue(
           };
           logFailure(id, failure);
           recordFailure(scan, failure, to);
-          return { kind: "failed" };
+          return { kind: "failed", reason: extractionFailureReason(kind), title: scan.title };
         }
         const completion = outcome.completion;
         const parsed = parseExtraction(completion.text, from, to, completion.finishReason);
@@ -329,7 +354,9 @@ export function createLessonQueue(
             );
           const saved = repo.transaction(() => repo.save(scan, items, clock.now()));
           if (saved && items.some((item) => item.urgency === "high")) high();
-          return { kind: "ok" };
+          return saved
+            ? { kind: "ok", candidates: items.length, title: scan.title }
+            : { kind: "none" };
         }
         const failure: ExtractionDiagnostics = {
           kind: parsed.failureKind,
@@ -344,22 +371,22 @@ export function createLessonQueue(
         lastFailure = failure;
         if (parsed.failureKind === "truncated") {
           recordFailure(scan, failure, to);
-          return { kind: "failed" };
+          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
         }
         if (attempts >= 2) {
           recordFailure(scan, failure, to);
-          return { kind: "failed" };
+          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
         }
         if (extractedRemaining(startedAt) <= 0) {
           recordFailure(scan, failure, to);
-          return { kind: "failed" };
+          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
         }
         if (quotaExhausted()) return { kind: "stopped" };
         prompt = extractionRepairPrompt(completion.text, parsed.detail);
       }
       if (lastFailure) {
         recordFailure(scan, lastFailure, to);
-        return { kind: "failed" };
+        return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
       }
       return { kind: "none" };
     } finally {
@@ -377,7 +404,7 @@ export function createLessonQueue(
       return await extractConversation(id, () => !!stopQuota || !!deps.round?.limit);
     } catch {
       log("会話を読み取れないか、教訓を保存できませんでした。", id);
-      return { kind: "none" } as const;
+      return { kind: "failed", reason: extractionReadDetail, title: null } as const;
     }
   }
 
@@ -413,6 +440,24 @@ export function createLessonQueue(
       if (active.has(id)) continue;
       active.add(id);
       void runExtract(id).then((outcome) => {
+        if (roundPicked.delete(id)) {
+          if (outcome.kind === "ok")
+            deps.round?.events?.({
+              step: "pick",
+              kind: "picked",
+              refId: id,
+              subject: outcome.title ?? "",
+              count: outcome.candidates,
+            });
+          else if (outcome.kind === "failed")
+            deps.round?.events?.({
+              step: "pick",
+              kind: "pick_failed",
+              refId: id,
+              subject: outcome.title ?? "",
+              detail: outcome.reason,
+            });
+        }
         if (outcome.kind === "quota") {
           stopQuota ??= outcome.error;
           if (deps.round) deps.round.limit ??= outcome.error;
@@ -427,7 +472,7 @@ export function createLessonQueue(
     }
   }
 
-  function add(ids: string[], source: "close" | "round" = "close", limit?: number) {
+  function add(ids: string[], source: "close" | "round" | "waiting" = "close", limit?: number) {
     const added: string[] = [];
     if (stopped()) return added;
     if (source === "close" && !repo.enabled()) return added;
@@ -437,6 +482,7 @@ export function createLessonQueue(
       if (source === "close" && !repo.queueableOnClose(id)) continue;
       if (limit !== undefined && added.length >= limit) break;
       pending.add(id);
+      if (source === "round") roundPicked.add(id);
       added.push(id);
       progress.added();
     }
@@ -448,7 +494,7 @@ export function createLessonQueue(
     add,
     size: () => pending.size + active.size,
     turnFinished: (id: string) => {
-      if (waitingForTurn.delete(id)) add([id], "round");
+      if (waitingForTurn.delete(id)) add([id], "waiting");
     },
     stop() {
       gateTimer?.();

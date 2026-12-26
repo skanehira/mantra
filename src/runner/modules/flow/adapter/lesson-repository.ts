@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { monotonicFactory } from "ulid";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
+  improvementRoundEvents,
   lessonCandidates,
   lessonFailures,
   lessonScans,
@@ -28,10 +30,11 @@ type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   id: string;
   projectId: string;
   projectName: string;
+  title: string | null;
   runState: typeof conversations.$inferSelect.runState;
   throughSeq: number;
 };
-const unreadSelect = `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+const unreadSelect = `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
   parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq
   FROM conversations c
   JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
@@ -50,6 +53,7 @@ export function createLessonRepository(
   turnRunning: (id: string) => boolean,
 ): LessonRepository {
   const { db, sqlite } = database;
+  const eventId = monotonicFactory();
   const setting = (key: string) =>
     db.select().from(settings).where(eq(settings.key, key)).get()?.value;
   const c = lessonCandidates;
@@ -90,11 +94,32 @@ export function createLessonRepository(
     state: () =>
       improvementStateSchema.safeParse(setting("improvement_state")).data ??
       initialImprovementState,
-    writeState(value) {
-      db.insert(settings)
-        .values({ key: "improvement_state", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
+    writeState(value, round) {
+      const write = () => {
+        db.insert(settings)
+          .values({ key: "improvement_state", value })
+          .onConflictDoUpdate({ target: settings.key, set: { value } })
+          .run();
+        if (!round) return;
+        if (round.clear) db.delete(improvementRoundEvents).run();
+        for (const event of round.events)
+          db.insert(improvementRoundEvents)
+            .values({
+              id: eventId(),
+              roundStartedAt: event.roundStartedAt,
+              at: event.at,
+              step: event.step,
+              kind: event.kind,
+              refId: event.refId ?? null,
+              subject: event.subject ?? null,
+              detail: event.detail ?? null,
+              count: event.count ?? null,
+              total: event.total ?? null,
+            })
+            .run();
+      };
+      if (round) sqlite.transaction(write).immediate();
+      else write();
     },
     conversationIds: (parent) => [parent, ...threads(parent)],
     queueableOnClose(id) {
@@ -121,7 +146,7 @@ export function createLessonRepository(
     retryWaiting() {
       const rows = sqlite
         .prepare<[], ConversationRow & { lastFailedAt: number }>(
-          `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+          `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
              parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq,
              f.last_failed_at AS lastFailedAt
            FROM conversations c
@@ -177,6 +202,7 @@ export function createLessonRepository(
         return {
           id,
           projectId,
+          title: row.title ? redactLessonText(row.title) : null,
           context: { kind, projectName },
           conversationStartedAt: first.at,
           events: events.map(({ contentZ, ...event }) =>

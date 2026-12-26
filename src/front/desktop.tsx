@@ -52,6 +52,7 @@ import {
   loadImprovementsScreen,
   type ImprovementsPlace,
 } from "./pages/improvements/improvements-page";
+import { loadImprovementsProgressScreen } from "./pages/improvements/improvements-progress-page";
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
 import { createStatsScreens } from "./lib/stats-workspace";
 import { createStatsApi } from "./lib/stats-api";
@@ -655,8 +656,27 @@ function startDesktop(
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
   });
+  const improvementProgressPlaceKey = "mantra.improvements.progress.place";
+  const improvementProgressPlace = (): string | null => {
+    try {
+      return window.sessionStorage.getItem(improvementProgressPlaceKey);
+    } catch {
+      return null;
+    }
+  };
   const loadScreen: ScreenLoader = async (route, splitId) => {
-    if (route.kind === "improvements")
+    if (route.kind === "improvements") {
+      if (route.view === "progress")
+        return loadImprovementsProgressScreen({
+          controller,
+          api: improvementsApi,
+          subscribe: conversations.subscribeChanges,
+          formatTime,
+          place: {
+            read: improvementProgressPlace,
+            remember: (id) => window.sessionStorage.setItem(improvementProgressPlaceKey, id),
+          },
+        });
       return loadImprovementsScreen({
         controller,
         api: improvementsApi,
@@ -669,6 +689,7 @@ function startDesktop(
             window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
         },
       });
+    }
     if (route.kind === "stats") return stats.load(route.query);
     if (route.kind === "home")
       return {

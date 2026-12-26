@@ -1,8 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { monotonicFactory } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   improvementApplyRuns,
   improvementComments,
+  improvementEvents,
   improvementFailureMessages,
   improvementItems,
   improvementLessons,
@@ -19,6 +21,7 @@ import type { ImprovementJudgment } from "../../../../shared/api/improvements";
 import type {
   ImprovementApplyRunRow,
   ImprovementCommentRow,
+  ImprovementEventWrite,
   ImprovementFailureMessageRow,
   ImprovementItemRow,
   ImprovementRepository,
@@ -29,6 +32,7 @@ import type {
 
 export function createImprovementRepository(database: OpenedDatabase): ImprovementRepository {
   const { db, sqlite } = database;
+  const eventId = monotonicFactory();
   const setting = (key: string) =>
     db.select().from(settings).where(eq(settings.key, key)).get()?.value;
   const keys = improvementSettingsSchema.shape;
@@ -294,6 +298,20 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
         .map(asFailure),
     addFailureMessage(row) {
       db.insert(improvementFailureMessages).values(row).run();
+    },
+    addEvent(event: ImprovementEventWrite) {
+      db.insert(improvementEvents)
+        .values({
+          id: eventId(),
+          improvementId: event.improvementId,
+          at: event.at,
+          kind: event.kind,
+          path: event.path ?? null,
+          detail: event.detail ?? null,
+          count: event.count ?? null,
+          failures: event.failures ?? null,
+        })
+        .run();
     },
     transaction(action) {
       return sqlite.transaction(action).immediate();

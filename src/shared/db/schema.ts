@@ -6,16 +6,19 @@ import type {
 } from "../api/lessons";
 import type {
   CommentAuthor,
+  ImprovementEventKind,
   ImprovementFailure,
   ImprovementFailureSessionRecord,
   ImprovementItemState,
   ImprovementJudgment,
+  ImprovementRoundEventKind,
   ImprovementSessionRecord,
   ImprovementSkipReason,
   ImprovementSource,
   ImprovementState,
   ImprovementTarget,
 } from "../api/improvements";
+import type { RoundStep } from "../settings/improvement";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
 import type { Agent, ApiProvider, LegacyAgent } from "../agent";
@@ -890,6 +893,40 @@ export const improvementFailureMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [index("improvement_failure_messages_thread").on(table.threadId)],
+);
+
+export const improvementRoundEvents = sqliteTable(
+  "improvement_round_events",
+  {
+    id: text("id").primaryKey(),
+    roundStartedAt: integer("round_started_at").notNull(),
+    at: integer("at").notNull(),
+    step: text("step").$type<RoundStep>().notNull(),
+    kind: text("kind").$type<ImprovementRoundEventKind>().notNull(),
+    refId: text("ref_id"),
+    subject: text("subject"),
+    detail: text("detail"),
+    count: integer("count"),
+    total: integer("total"),
+  },
+  (table) => [index("improvement_round_events_round").on(table.roundStartedAt, table.at, table.id)],
+);
+
+export const improvementEvents = sqliteTable(
+  "improvement_events",
+  {
+    id: text("id").primaryKey(),
+    improvementId: text("improvement_id")
+      .notNull()
+      .references(() => improvements.id, { onDelete: "cascade" }),
+    at: integer("at").notNull(),
+    kind: text("kind").$type<ImprovementEventKind>().notNull(),
+    path: text("path"),
+    detail: text("detail"),
+    count: integer("count"),
+    failures: text("failures", { mode: "json" }).$type<ImprovementFailure[]>(),
+  },
+  (table) => [index("improvement_events_at_id").on(table.at, table.id)],
 );
 
 export const imageBlobs = sqliteTable("image_blobs", {

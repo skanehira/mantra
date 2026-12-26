@@ -1154,6 +1154,54 @@ const IMPROVEMENTS = [
 ];
 /* 毎日の回の状態 (features/improvements.md「改善の設定」の ImprovementState) */
 const IMP_ROUND = { last: "今日 04:00" };
+/* 改善案の進捗の画面 (features/improvements.md「改善案の進捗の画面 (PC)」) の見本。
+   回の進捗は動いている回と失敗して終わった回、改善案の動きは改善案のできごとを新しい順に並べる */
+const IMP_PROGRESS_RUNNING = {
+  kind: "毎日の回", started: "今日 04:00", running: true, error: null,
+  stepText: "改善案を作っています", done: 3, total: 8, pct: 37.5,
+  steps: [
+    { name: "会話から教訓を拾う", state: "完了", count: "12 / 12 件" },
+    { name: "教訓をまとめる", state: "完了", count: "2 / 2 件" },
+    { name: "改善案を作る", state: "進行中", count: "3 / 8 件" },
+  ],
+  events: [
+    { time: "今日 04:18", text: `教訓 2 件から改善案「${IMPROVEMENTS[0].title}」を作りました` },
+    { time: "今日 04:17", text: `既存の改善案「${IMPROVEMENTS[1].title}」に教訓 1 件を足しました` },
+    { time: "今日 04:16", text: "教訓「返答と文書で、言い回しから造語を作らない」を除外しました: 既存の規約と同じ内容です" },
+    { time: "今日 04:15", text: "教訓の候補 100 件を 12 件の教訓にまとめました" },
+    { time: "今日 04:09", text: "会話「注文 CSV の文字化けを直す」から教訓を 2 件拾いました" },
+    { time: "今日 04:08", text: "会話「在庫の引き当てを追加する」の教訓を拾えませんでした: 会話 1 本の抽出が 15 分以内に終わりませんでした。", wait: true },
+    { time: "今日 04:07", text: "会話「予約 API の壁打ち」から教訓は見つかりませんでした" },
+  ],
+};
+const IMP_PROGRESS_FAILED = {
+  kind: "手動の回", started: "今日 11:30", running: false, error: "改善案を作る基準のファイルを読めませんでした。",
+  steps: [
+    { name: "会話から教訓を拾う", state: "完了", count: "3 / 3 件" },
+    { name: "教訓をまとめる", state: "完了", count: "1 / 1 件" },
+    { name: "改善案を作る", state: "未着手", count: "" },
+  ],
+  events: [
+    { time: "今日 11:31", text: "改善案を作れませんでした: 改善案を作る基準のファイルを読めませんでした。", wait: true },
+    { time: "今日 11:31", text: "教訓の候補 4 件を 2 件の教訓にまとめました" },
+    { time: "今日 11:30", text: "会話「在庫の引き当てを追加する」から教訓を 2 件拾いました" },
+    { time: "今日 11:30", text: "会話「予約 API の壁打ち」から教訓は見つかりませんでした" },
+    { time: "今日 11:30", text: "会話「注文 CSV の文字化けを直す」の教訓を拾えませんでした: エージェントに接続できませんでした。", wait: true },
+  ],
+};
+const IMP_PROPOSAL_EVENTS = [
+  { time: "今日 12:05", text: `改善案「${IMPROVEMENTS[0].title}」の変更 2 件を反映しました`, tone: "done" },
+  { time: "今日 12:04", text: `改善案「${IMPROVEMENTS[0].title}」の「harness/agents/review-impl.md」を採用しました` },
+  { time: "今日 12:03", text: `改善案「${IMPROVEMENTS[1].title}」の「agents/hooks/coined-words.ts」を却下しました`, detail: "理由: 既存の指摘と同じ内容で、文を足す必要が無い" },
+  { time: "今日 11:58", text: `改善案「${IMPROVEMENTS[2].title}」の反映に失敗しました`, tone: "wait", details: ["push を拒まれました: non-fast-forward — skanehira/dotfiles の docs/design/DESIGN.md 行 5"] },
+  { time: "今日 11:57", text: `改善案「${IMPROVEMENTS[2].title}」の変更 1 件を反映しています` },
+  { time: "今日 11:50", text: `改善案「${IMPROVEMENTS[2].title}」の「docs/design/DESIGN.md」のコンフリクトを自動で直して提案しなおしました`, tone: "wait" },
+  { time: "今日 11:40", text: `改善案「${IMPROVEMENTS[2].title}」の「docs/design/DESIGN.md」の差分を AI が直して提案しなおしました` },
+  { time: "今日 04:18", text: `改善案「${IMPROVEMENTS[0].title}」ができました`, where: "AI の開発手順" },
+  { time: "今日 04:17", text: `改善案「${IMPROVEMENTS[1].title}」に教訓を 1 件足しました` },
+  { time: "今日 04:09", text: `改善案「${IMPROVEMENTS[1].title}」ができました`, where: "あなたの共通の指示" },
+  { time: "今日 04:00", text: `改善案「${IMPROVEMENTS[4].title}」ができました`, where: "改善案を作る基準" },
+];
 const impStateOf = (x, states = {}) => states[x.id] || x.state;
 /* カードとスマホの一覧に出す、直す先の短い名前 */
 const impWhere = (x) => x.source === "criteria" ? "改善案を作る基準" : (x.target === "プロジェクト" ? `${x.project} の設計書・規約` : impTarget(x).name);
@@ -1204,6 +1252,88 @@ function impHunkWhy(sel, fi, hi) {
   if (sel.judgments && sel.judgments.length > 0) return sel.judgments[hi % sel.judgments.length].reason;
   return sel.body;
 }
+/* 改善案の進捗の画面 (PC) (features/improvements.md「改善案の進捗の画面 (PC)」)。
+   題名の行・回の進捗・改善案の動きを上から並べる。選べる要素は「改善案の画面へ」と、回のできごとと改善案の動きの行。
+   j / k で選び、Enter で開き、r で読み直す。見本は demo が running / failed / empty の 3 つ */
+function ImprovementsProgressPage({ demo, open }) {
+  const round = demo === "failed" ? IMP_PROGRESS_FAILED : demo === "empty" ? null : IMP_PROGRESS_RUNNING;
+  const events = demo === "empty" ? [] : IMP_PROPOSAL_EVENTS;
+  const [cursor, setCursor] = useState(0);
+  const lastG = useRef(0);
+  const total = 1 + (round ? round.events.length : 0) + events.length;
+  const onKey = (e) => {
+    const stop = () => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === "j" || e.key === "ArrowDown") { setCursor((c) => Math.min(total - 1, c + 1)); stop(); return; }
+    if (e.key === "k" || e.key === "ArrowUp") { setCursor((c) => Math.max(0, c - 1)); stop(); return; }
+    if (e.key === "G") { setCursor(total - 1); stop(); return; }
+    if (e.key === "g") { const t = Date.now(); if (t - lastG.current < 600) { setCursor(0); lastG.current = 0; } else lastG.current = t; stop(); return; }
+    if (e.key === "Enter") {
+      stop();
+      if (cursor === 0) open({ s: "improvements" });
+      else {
+        const index = cursor - 1 - (round ? round.events.length : 0);
+        if (index >= 0 && events[index]) open({ s: "improvements", id: "i1" });
+      }
+    }
+  };
+  const selected = (i) => (cursor === i ? "outline outline-2 outline-accent -outline-offset-2" : "");
+  return <div tabIndex={0} role="group" aria-label="バッファ" onKeyDown={onKey} className="flex-1 min-h-0 flex flex-col outline-none">
+    <div className="flex-1 min-h-0 overflow-auto px-4 py-4">
+      <div className="mx-auto flex max-w-[72rem] flex-col gap-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-[15px] font-bold">改善案の進捗</h2>
+          <span className="ml-auto text-[12px] text-muted">j / k 選ぶ　Enter 開く　r 読み直す</span>
+          <button type="button" aria-current={cursor === 0 ? "true" : undefined} onClick={() => { setCursor(0); open({ s: "improvements" }); }} className={`rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent ${selected(0)}`}>改善案の画面へ</button>
+        </div>
+        <section>
+          <h3 className="text-[13px] font-bold">回の進捗</h3>
+          {round === null ? <p className="mt-2 text-[13px] text-muted">まとめている回はありません</p> : <>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+              <span>{round.kind} · {round.started} に開始</span>
+              {round.running
+                ? <span role="status" className="font-bold text-doing inline-flex items-center gap-1"><Spin />{round.stepText} {round.done} / {round.total} 件 · {round.pct.toFixed(2)}%</span>
+                : <span className="font-bold text-wait">失敗しました</span>}
+            </div>
+            {round.running && <span className="bd-bar mt-1 block max-w-[24rem]" style={{ "--tone": "var(--doing)" }}><span style={{ width: round.pct + "%" }} /></span>}
+            {round.error && <><p className="mt-1 text-[13px] text-wait">最後の回の失敗: {round.error}</p><p className="mt-0.5 text-[12px] text-muted">次の回が始まると消えます</p></>}
+            <div className="mt-3 flex flex-col gap-1">
+              {round.steps.map((st) => <div key={st.name} className="flex items-baseline gap-3 text-[13px]">
+                <span className="font-medium">{st.name}</span>
+                <span className={st.state === "進行中" ? "font-bold text-doing" : "text-muted"}>{st.state}</span>
+                <span className="ml-auto font-mono text-[12px] text-muted tabular-nums">{st.count}</span>
+              </div>)}
+            </div>
+            <div className="mt-3">
+              <h4 className="text-[12px] font-bold text-muted">できごと</h4>
+              {round.events.length === 0 ? <p className="mt-1 text-[13px] text-muted">まだできごとはありません</p> : <div className="mt-1 flex flex-col">
+                {round.events.map((ev, n) => { const i = 1 + n; return <div key={n} aria-current={cursor === i ? "true" : undefined} onClick={() => setCursor(i)} className={`flex gap-3 rounded px-2 py-1 text-[13px] leading-6 ${selected(i)}`}>
+                  <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">{ev.time}</span>
+                  <span className={ev.wait ? "text-wait" : ""}>{ev.text}</span>
+                </div>; })}
+              </div>}
+            </div>
+          </>}
+        </section>
+        <section>
+          <h3 className="text-[13px] font-bold">改善案の動き</h3>
+          <p className="mt-0.5 text-[12px] text-muted">改善案ができたとき、採用・却下を選んだとき、反映したときの記録です。新しいものが上です</p>
+          {events.length === 0 ? <p className="mt-2 text-[13px] text-muted">まだ改善案の動きはありません</p> : <div className="mt-2 flex flex-col">
+            {events.map((ev, n) => { const i = 1 + (round ? round.events.length : 0) + n; return <div key={n} aria-current={cursor === i ? "true" : undefined} onClick={() => setCursor(i)} className={`flex gap-3 rounded px-2 py-1 text-[13px] leading-6 ${selected(i)}`}>
+              <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">{ev.time}</span>
+              <span className="min-w-0">
+                <span className={ev.tone === "done" ? "text-done" : ev.tone === "wait" ? "text-wait" : ""}>{ev.text}</span>
+                {ev.where && <span className="ml-2 text-[12px] text-muted">{ev.where}</span>}
+                {ev.detail && <span className="block text-[12px] text-muted">{ev.detail}</span>}
+                {ev.details && ev.details.map((d) => <span key={d} className="block text-[12px] text-wait">{d}</span>)}
+              </span>
+            </div>; })}
+          </div>}
+        </section>
+      </div>
+    </div>
+  </div>;
+}
+
 function ImprovementsPage({ v, open, states, setStates, none, round, setRound, ask, demo = {}, stopped = false }) {
   const [threads, setThreads] = useState(() => {
     const init = {};
@@ -1500,6 +1630,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
         <h2 className="text-[15px] font-bold">反映していない差分</h2>
         <span className="text-[12px] text-muted">改善案 {items.length} 件・{fileCount} ファイル</span>
         {adoptedKeys.length > 0 && <span className="text-[12px] text-done font-bold">採用済み {adoptedKeys.length} 件</span>}
+        <button type="button" onClick={() => open({ s: "improvements-progress" })} className="km-btn">進捗の詳細</button>
         <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {IMP_ROUND.last}</span>
         {roundControls}
         <button disabled={adoptedKeys.length === 0} onClick={() => setApplyConfirm(true)} className={`km-btn ${adoptedKeys.length > 0 ? "km-apply" : "opacity-40"}`}>未反映分をまとめて反映する</button>
@@ -2460,6 +2591,7 @@ function linesOf(v, ctx) {
     case "usage": return usageRows(v.empty);
     case "settings": return [];
     case "improvements": return [];
+    case "improvements-progress": return [];
     case "404": return [{ k: "text", t: "この会話は無いか、削除されました。" },
       { k: "action", t: "一覧へ戻る", go: { s: "home" } }, { k: "action", t: "再読み込み", act: "reload" }];
     case "offline": return [{ k: "text", t: "AI は動き続けています。つながると自動で表示が戻ります。" },
@@ -2473,7 +2605,7 @@ function convNameOf(v) { return (v.created === "source" ? CREATED.source : typeo
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
-  conv: `${v.project} / ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案",
+  conv: `${v.project} / ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案", "improvements-progress": "改善案",
   terminal: "ターミナル", 404: "見つかりません", offline: "サーバーにつながりません", loading: "読み込み中",
 }[v.s] || v.s);
 
@@ -3739,7 +3871,7 @@ const DRAFT = {};
 const STOCK_DRAFT = {};
 const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
 const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", コメント: "コメント" };
-const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements"]);
+const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements", "improvements-progress"]);
 /* 通知の見本 (notices.md「通知の領域」「通知の中身」)。新しい順に並べる。
    kind: decision 判断待ち / instruction 指示待ち / alert AI 側の知らせ。level は AI 側の知らせのエラーで error */
 const NOTES0 = [
@@ -5044,7 +5176,7 @@ function PC() {
       if (!("tab" in g) && g.s) n.tab = 0;
       return replace ? [...h.slice(0, -1), n] : [...h, n];
     });
-    if (["home", "help", "settings", "usage", "terminal", "project", "search", "grep", "improvements"].includes(g.s)) { setRight(null); setRstack([]); }
+    if (["home", "help", "settings", "usage", "terminal", "project", "search", "grep", "improvements", "improvements-progress"].includes(g.s)) { setRight(null); setRstack([]); }
     setFocus("main"); setMode(g.s === "terminal" ? "TERMINAL" : "NORMAL"); setInput(null);
   }, []);
   const back = () => { if(v.keys)prefLast.current="keymap"; if (hist.length < 2) return showMessage("これより前の画面はありません"); setOpenResults({}); setHist((h) => h.slice(0, -1)); setMode("NORMAL"); setInput(null); };
@@ -5833,7 +5965,7 @@ function PC() {
     : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
     : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
     : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
-    : v.s === "improvements" ? []
+    : v.s === "improvements" || v.s === "improvements-progress" ? []
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
     : chat ? [...(right ? [["Ctrl+w l", "右へ"]] : []), ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ...tabHint.slice(0, 1), ["-", "戻る"], ["Space", "ほかのキー"]]
@@ -5913,7 +6045,7 @@ function PC() {
         <div className="split-row flex min-h-0 min-w-0 flex-1" style={panesDemo?.ratio ? { flexGrow: panesDemo.ratio } : undefined}>
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : null}>
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" || v.s === "improvements-progress" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
             {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
                 command={()=>onAct("main")("cmd")} returning={prefLast.current==="keymap"} blocked={!!(registration||input)} focusMain={()=>{if(prefLast.current==="keymap")prefLast.current=null;setFocus("main")}}/> : keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
@@ -5929,6 +6061,7 @@ function PC() {
               : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi}
                   {...bufProps("main")} />
               : v.s === "improvements" ? <ImprovementsPage key={key} v={v} open={open} states={impStates} setStates={setImpStates} none={impNone} round={impRound} setRound={setImpRound} ask={ask} demo={impCursor || {}} stopped={impStopped} />
+              : v.s === "improvements-progress" ? <ImprovementsProgressPage key={key} demo={load("pc.impProgress", "running")} open={open} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
@@ -6532,6 +6665,8 @@ function Phone() {
   const [impScroll] = useState(() => once("phone.impScroll"));
   const [impRound, setImpRound] = useKept("phone.impRound", null);
   const impStopped = load("phone.impStopped", false);
+  const impRoundFailed = load("phone.impRoundFailed", false);
+  const impProgress = load("phone.impProgress", "running");
   const [offline] = useState(() => !!once("phone.offline"));
   const [title, setTitle] = useState("");
   const [q, setQ] = useState(() => once("phone.q") ?? "");
@@ -6633,8 +6768,12 @@ function Phone() {
       {viewer && <PViewer list={viewer.list} k={viewer.k} diagram={viewer.diagram} descs={viewer.descs} setK={(k) => setViewer((v) => ({ ...v, k }))} onClose={() => setViewer(null)} />}
       {s.p === "inbox" && (<>
         <Top title="一覧" right={plus} />
-        <PWorkList top={impOpen.length > 0 && <button data-sketch-change="improvements:改善案の帯" onClick={() => go({ p: "improvements" })} className="w-full min-h-[44px] pl-4 pr-3 flex items-center gap-2 text-left border-b border-line bg-raised active:bg-sel">
-            <span className="flex-1 min-w-0 text-[14px] font-bold">改善案 {impOpen.length} 件</span><span className="text-[12px] text-muted">レビューを待っています</span><span className="text-muted text-[18px] leading-none">›</span></button>} groups={phoneGroups()} seen={seen} openRow={openRow} sample={listSample} />
+        <PWorkList top={<>
+            {impRoundFailed && <button onClick={() => go({ p: "improvements-progress" })} className="w-full min-h-[44px] pl-4 pr-3 py-2 flex items-start gap-2 text-left border-b border-line bg-raised active:bg-sel">
+              <span className="flex-1 min-w-0"><span className="block text-[14px] font-bold text-wait">改善案の回に失敗しました</span><span className="block text-[12px] text-muted truncate">改善案を作る基準のファイルを読めませんでした。</span></span><span className="text-muted text-[18px] leading-none">›</span></button>}
+            {impOpen.length > 0 && <button data-sketch-change="improvements:改善案の帯" onClick={() => go({ p: "improvements" })} className="w-full min-h-[44px] pl-4 pr-3 flex items-center gap-2 text-left border-b border-line bg-raised active:bg-sel">
+              <span className="flex-1 min-w-0 text-[14px] font-bold">改善案 {impOpen.length} 件</span><span className="text-[12px] text-muted">レビューを待っています</span><span className="text-muted text-[18px] leading-none">›</span></button>}
+          </>} groups={phoneGroups()} seen={seen} openRow={openRow} sample={listSample} />
       </>)}
       {s.p === "projects" && (<>
         <Top title="プロジェクト" right={plus} />
@@ -6940,6 +7079,7 @@ function Phone() {
           {/* 回の行。最後にまとめた時刻と、拾う会話の件数の入力欄と「今すぐまとめる」。回が動いているあいだは入力欄とボタンを「まとめています」に替える */}
           <div data-sketch-change="improvements:今すぐまとめる" className="px-4 py-3 flex flex-col gap-2 border-b border-line bg-surface">
             <p className="text-[12px] text-muted leading-5">{impRound === "running" ? <span className="text-doing font-bold inline-flex items-center gap-1"><Spin />まとめています。終わると一覧を読み直します</span> : `閉じた会話から教訓を拾い、急ぎのものは 5 分後、ほかは毎日 04:00 にまとめます。最後にまとめた時刻: ${IMP_ROUND.last}`}</p>
+            {impRoundFailed && impRound !== "running" && <button onClick={() => go({ p: "improvements-progress" })} className="min-h-[44px] w-full flex items-center gap-2 text-left text-[13px] text-wait"><span className="flex-1 min-w-0">最後の回の失敗: 改善案を作る基準のファイルを読めませんでした。</span><span className="text-muted text-[18px] leading-none">›</span></button>}
             {impRound !== "running" && <>
               {impStopped && <p className="text-[12px] text-muted">改善を止めています。件数を入れると、その件数だけまとめます</p>}
               <label className="flex flex-col gap-1 text-[12px] text-muted">拾う会話の件数<input type="text" inputMode="numeric" placeholder={impStopped ? "件数 (必須)" : "空なら全部"} className="h-11 w-full rounded-lg border border-line bg-ground px-3 text-[16px] text-ink" /></label>
@@ -6957,6 +7097,53 @@ function Phone() {
             </button>); }) : <div data-sketch-change="improvements:0 件" className="px-4 py-6"><p className="text-[15px] font-bold">レビューを待つ改善案はありません</p><p className="text-[13px] text-muted mt-1 leading-5">同じ教訓が別々の会話で 2 回見つかると、改善案になります。</p></div>}
         </div>
       </>)}
+      {s.p === "improvements-progress" && (() => {
+        const round = impProgress === "failed" ? IMP_PROGRESS_FAILED : impProgress === "empty" ? null : IMP_PROGRESS_RUNNING;
+        const events = impProgress === "empty" ? [] : IMP_PROPOSAL_EVENTS;
+        return (<>
+          <Bar title="改善案の進捗" sub="回の進捗と改善案の動き" />
+          <div className="flex-1 overflow-auto px-4 py-3 text-[14px] leading-6">
+            <h3 className="text-[13px] font-bold">回の進捗</h3>
+            {round === null ? <p className="mt-2 text-[13px] text-muted">まとめている回はありません</p> : <>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                <span>{round.kind} · {round.started} に開始</span>
+                {round.running
+                  ? <span role="status" className="font-bold text-doing inline-flex items-center gap-1"><Spin />{round.stepText} {round.done} / {round.total} 件 · {round.pct.toFixed(2)}%</span>
+                  : <span className="font-bold text-wait">失敗しました</span>}
+              </div>
+              {round.running && <span className="bd-bar mt-1 block" style={{ "--tone": "var(--doing)" }}><span style={{ width: round.pct + "%" }} /></span>}
+              {round.error && <><p className="mt-1 text-[13px] text-wait">最後の回の失敗: {round.error}</p><p className="mt-0.5 text-[12px] text-muted">次の回が始まると消えます</p></>}
+              <div className="mt-3 flex flex-col gap-1">
+                {round.steps.map((st) => <div key={st.name} className="flex min-h-[44px] items-center gap-3 border-b border-line text-[13px]">
+                  <span className="font-medium">{st.name}</span>
+                  <span className={st.state === "進行中" ? "font-bold text-doing" : "text-muted"}>{st.state}</span>
+                  <span className="ml-auto font-mono text-[12px] text-muted tabular-nums">{st.count}</span>
+                </div>)}
+              </div>
+              <h4 className="mt-3 text-[12px] font-bold text-muted">できごと</h4>
+              {round.events.length === 0 ? <p className="mt-1 text-[13px] text-muted">まだできごとはありません</p> : <div className="mt-1 flex flex-col">
+                {round.events.map((ev, n) => <div key={n} className="flex gap-2 border-b border-line py-1 text-[13px] leading-5">
+                  <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">{ev.time}</span>
+                  <span className={ev.wait ? "text-wait" : ""}>{ev.text}</span>
+                </div>)}
+              </div>}
+            </>}
+            <h3 className="mt-4 text-[13px] font-bold">改善案の動き</h3>
+            <p className="mt-0.5 text-[12px] text-muted leading-5">改善案ができたとき、採用・却下を選んだとき、反映したときの記録です。新しいものが上です</p>
+            {events.length === 0 ? <p className="mt-2 text-[13px] text-muted">まだ改善案の動きはありません</p> : <div className="mt-2 flex flex-col">
+              {events.map((ev, n) => <div key={n} className="flex gap-2 border-b border-line py-1 text-[13px] leading-5">
+                <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">{ev.time}</span>
+                <span className="min-w-0">
+                  <span className={ev.tone === "done" ? "text-done" : ev.tone === "wait" ? "text-wait" : ""}>{ev.text}</span>
+                  {ev.where && <span className="ml-2 text-[12px] text-muted">{ev.where}</span>}
+                  {ev.detail && <span className="block text-[12px] text-muted">{ev.detail}</span>}
+                  {ev.details && ev.details.map((d) => <span key={d} className="block text-[12px] text-wait">{d}</span>)}
+                </span>
+              </div>)}
+            </div>}
+          </div>
+        </>);
+      })()}
       {s.p === "improvement" && (() => { const x = IMPROVEMENTS.find((y) => y.id === s.id) || IMPROVEMENTS[0], st = impStateOf(x, impStates), open = (n) => impShown[x.id + n] ?? n === 0, t = impTarget(x), cautions = impCautions(x, st), operable = impCanOperate(x, st);
         const lessons = x.lessons || [], evidence = x.evidence || [], comments = x.comments || [], judgments = x.judgments || [];
         const Sec = ({ children, note, id }) => <><h3 data-imp={id} className="text-[13px] font-bold mt-4 pt-3 border-t border-line">{children}</h3>{note && <p className="text-[12px] text-muted leading-5">{note}</p>}</>;
@@ -7612,6 +7799,9 @@ const SKETCH_VIEWS = {
   "pc-improvements--empty": pc({ s: "improvements" }, null, { keep: { "pc.impNone": true } }),
   "pc-improvements--round": pc({ s: "improvements" }, null, { keep: { "pc.impRound": "running" } }),
   "pc-improvements--stopped": pc({ s: "improvements" }, null, { keep: { "pc.impStopped": true } }),
+  "pc-improvements-progress": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "running" } }),
+  "pc-improvements-progress--failed": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "failed" } }),
+  "pc-improvements-progress--empty": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "empty" } }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
@@ -7706,6 +7896,11 @@ const SKETCH_VIEWS = {
   "phone-improvements": phone([{ p: "improvements" }]),
   "phone-improvements--round": phone([{ p: "improvements" }], { keep: { "phone.impRound": "running" } }),
   "phone-improvements--stopped": phone([{ p: "improvements" }], { keep: { "phone.impStopped": true } }),
+  "phone-improvements--round-failed": phone([{ p: "improvements" }], { keep: { "phone.impRoundFailed": true } }),
+  "phone-inbox--round-failed": phone([{ p: "inbox" }], { keep: { "phone.impRoundFailed": true } }),
+  "phone-inbox--round-failed-empty": phone([{ p: "inbox" }], { keep: { "phone.impRoundFailed": true, "phone.impStates": { i1: "applied", i2: "applied", i4: "applied", i5: "applied", i3: "applied" } } }),
+  "phone-improvements-progress": phone([{ p: "improvements" }, { p: "improvements-progress" }], { keep: { "phone.impProgress": "running" } }),
+  "phone-improvements-progress--failed": phone([{ p: "improvements" }, { p: "improvements-progress" }], { keep: { "phone.impProgress": "failed" } }),
   "phone-improvement": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }]),
   "phone-improvement--diff": phone([{ p: "improvements" }, { p: "improvement", id: "i2" }], { once: { "phone.impScroll": "evidence" } }),
   "phone-improvement--caution": phone([{ p: "improvements" }, { p: "improvement", id: "i4" }], { once: { "phone.impScroll": "caution" } }),

@@ -50,6 +50,11 @@ export function appServices(
       },
     })),
     round: vi.fn(async () => ({})),
+    progress: vi.fn(async () => ({
+      round: null,
+      proposalEvents: [],
+      proposalEventsMore: false,
+    })),
     settings: vi.fn(async () => ({
       enabled: true,
       personalRepository: "",

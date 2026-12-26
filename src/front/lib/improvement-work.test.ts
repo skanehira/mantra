@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { RoundProgressStep } from "../../shared/api/improvements";
 import type { ImprovementState } from "../../shared/settings/improvement";
-import { improvementWork } from "./improvement-work";
+import { improvementWork, roundWorkFromSteps } from "./improvement-work";
 
 const idle: ImprovementState = {
   lastStartedAt: 1,
@@ -65,5 +66,48 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
 
   it("回も反映も返信も動いていなければ、作業中として出さない", () => {
     expect(improvementWork(idle, [improvement("open", [item("open")])])).toBeNull();
+  });
+});
+
+describe("回の手順から求める作業中の表示", () => {
+  const step = (
+    name: RoundProgressStep["step"],
+    state: RoundProgressStep["state"],
+    done = 0,
+    total = 0,
+  ): RoundProgressStep => ({ step: name, state, done, total });
+
+  it.each([
+    {
+      when: "進行中の手順があれば、その手順の文と件数と割合を出す",
+      steps: [
+        step("pick", "done", 12, 12),
+        step("summarize", "done", 2, 2),
+        step("propose", "doing", 3, 8),
+      ],
+      work: { text: "改善案を作っています", count: "3 / 8 件 · 37.50%", percent: 37.5 },
+    },
+    {
+      when: "進行中の手順の全件数が 0 件なら、件数と割合を出さない",
+      steps: [step("pick", "doing", 0, 0)],
+      work: { text: "会話から教訓を拾っています", count: null, percent: null },
+    },
+    {
+      when: "進行中の手順が無ければ、まとめていますと出す",
+      steps: [step("pick", "pending"), step("summarize", "pending"), step("propose", "pending")],
+      work: { text: "まとめています", count: null, percent: null },
+    },
+    {
+      when: "終えた件数が全件数を超えたら、全件数に合わせる",
+      steps: [step("summarize", "doing", 10, 8)],
+      work: { text: "教訓をまとめています", count: "8 / 8 件 · 100.00%", percent: 100 },
+    },
+    {
+      when: "割合は小数 2 桁に切り捨てる",
+      steps: [step("propose", "doing", 19999, 20000)],
+      work: { text: "改善案を作っています", count: "19999 / 20000 件 · 99.99%", percent: 99.99 },
+    },
+  ])("$when", ({ steps, work }) => {
+    expect(roundWorkFromSteps(steps)).toEqual(work);
   });
 });

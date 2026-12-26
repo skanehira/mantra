@@ -8,14 +8,17 @@ import {
   manualRoundInvalidMessage,
   manualRoundRequestSchema,
   validatedItemText,
+  type ImprovementsProgress,
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
 import { createDiffGit, createGitCli } from "../../workspace/adapter/git-cli";
+import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 
 export type ImprovementServerDependencies = {
   read: ReturnType<typeof createImprovementReader>;
+  progress: () => ImprovementsProgress;
   runner: () => Pick<RunnerLink, "forward">;
 };
 
@@ -26,6 +29,7 @@ export function createImprovementDependencies(
   const git = createDiffGit(createGitCli());
   return {
     read: createImprovementReader(database, (cwd, base, head) => git.diff(cwd, base, head)),
+    progress: () => readImprovementProgress(database()),
     runner,
   };
 }
@@ -110,6 +114,7 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         body: value.value,
       });
     })
+    .get("/improvements/progress", (c) => c.json(deps.progress()))
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);

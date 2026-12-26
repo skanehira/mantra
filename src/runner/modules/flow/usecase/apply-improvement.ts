@@ -294,6 +294,12 @@ export function createImprovementApply(deps: ApplyDependencies) {
         if (improvement.source === "lessons")
           repo.applyLessons(repo.lessonIds(improvement.id), applied.strength, at);
       } else repo.update(improvement.id, { state, updatedAt: at });
+      repo.addEvent({
+        improvementId: improvement.id,
+        at,
+        kind: "apply_succeeded",
+        count: items.length,
+      });
     });
     deps.changed(improvement.id);
     return fullyApplied;
@@ -562,6 +568,13 @@ export function createImprovementApply(deps: ApplyDependencies) {
                 createdAt: at,
               });
             }
+            for (const item of selected)
+              repo.addEvent({
+                improvementId: improvement.id,
+                at,
+                kind: "conflict_resolved",
+                path: item.path,
+              });
             recomputeImprovement(repo, improvement.id, at);
           });
           deps.changed(improvement.id);
@@ -767,13 +780,15 @@ export function createImprovementApply(deps: ApplyDependencies) {
     const run = repo.getRun(runId);
     if (!run) return;
     const failures: ImprovementFailure[] = [];
+    const failedByImprovement = new Map<string, ImprovementFailure[]>();
+    const succeeded = new Set<string>();
     let appliedCount = 0;
     const touched = new Set<string>();
+    const groups = new Map<string, ImprovementItemRow[]>();
     try {
       const items = run.itemIds
         .map((itemId) => repo.getItem(itemId))
         .filter((item): item is ImprovementItemRow => item !== null);
-      const groups = new Map<string, ImprovementItemRow[]>();
       for (const item of items) {
         groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
         touched.add(item.improvementId);
@@ -784,30 +799,48 @@ export function createImprovementApply(deps: ApplyDependencies) {
         const outcome = await applyImprovement(improvement, selected, runId);
         if (outcome.kind === "applied") {
           appliedCount += outcome.count;
+          succeeded.add(improvementId);
         } else if (outcome.kind === "failed") {
           failures.push(...outcome.failures);
+          failedByImprovement.set(improvementId, [
+            ...(failedByImprovement.get(improvementId) ?? []),
+            ...outcome.failures,
+          ]);
         }
       }
     } catch (error) {
       deps.log("改善案の反映に失敗しました。", error);
-      failures.push({
+      const failure: ImprovementFailure = {
         repository: "",
         path: null,
         range: null,
         itemId: null,
         reason: unexpectedFailure,
-      });
+      };
+      failures.push(failure);
+      for (const improvementId of groups.keys()) {
+        if (succeeded.has(improvementId)) continue;
+        failedByImprovement.set(improvementId, [
+          ...(failedByImprovement.get(improvementId) ?? []),
+          failure,
+        ]);
+      }
       await settleUnexpected(runId);
     }
     const at = deps.now();
     const state = failures.length > 0 ? "failed" : "done";
     const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
-    repo.updateRun(runId, {
-      state,
-      failures,
-      appliedCount,
-      finishedAt: at,
-      threadId,
+    repo.transaction(() => {
+      repo.updateRun(runId, {
+        state,
+        failures,
+        appliedCount,
+        finishedAt: at,
+        threadId,
+      });
+      if (state === "failed")
+        for (const [improvementId, list] of failedByImprovement)
+          repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
     });
     for (const improvementId of touched) deps.changed(improvementId);
     activeRun = null;
@@ -861,6 +894,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
       const at = deps.now();
       const runId = id();
       const improvementIds = new Set(found.map(({ item }) => item!.improvementId));
+      const startedCounts = new Map<string, number>();
+      for (const { item } of found)
+        startedCounts.set(item!.improvementId, (startedCounts.get(item!.improvementId) ?? 0) + 1);
       repo.transaction(() => {
         repo.insertRun({
           id: runId,
@@ -879,6 +915,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
         for (const improvementId of improvementIds) {
           repo.update(improvementId, { state: "applying", updatedAt: at });
         }
+        for (const [improvementId, count] of startedCounts)
+          repo.addEvent({ improvementId, at, kind: "apply_started", count });
       });
       activeRun = runId;
       runForcePush.set(runId, input.retryRunId !== undefined);
@@ -940,6 +978,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       }
       for (const run of repo.applyingRuns()) {
         const failures: ImprovementFailure[] = [];
+        const failedByImprovement = new Map<string, ImprovementFailure[]>();
         let appliedCount = 0;
         const items = run.itemIds
           .map((itemId) => repo.getItem(itemId))
@@ -1009,17 +1048,27 @@ export function createImprovementApply(deps: ApplyDependencies) {
             if (fully) await fastForwardClone(improvement, selected);
           } else {
             failItems(selected, "adopted", false);
-            failures.push(await failureEntry(improvement, selected, interruptedReason));
+            const failure = await failureEntry(improvement, selected, interruptedReason);
+            failures.push(failure);
+            failedByImprovement.set(improvementId, [
+              ...(failedByImprovement.get(improvementId) ?? []),
+              failure,
+            ]);
           }
         }
         const at = deps.now();
         const state = failures.length > 0 ? "failed" : "done";
-        repo.updateRun(run.id, {
-          state,
-          failures,
-          appliedCount,
-          finishedAt: at,
-          threadId: state === "failed" && !run.threadId ? run.id : run.threadId,
+        repo.transaction(() => {
+          repo.updateRun(run.id, {
+            state,
+            failures,
+            appliedCount,
+            finishedAt: at,
+            threadId: state === "failed" && !run.threadId ? run.id : run.threadId,
+          });
+          if (state === "failed")
+            for (const [improvementId, list] of failedByImprovement)
+              repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
         });
         for (const item of items) deps.changed(item.improvementId);
       }

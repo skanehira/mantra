@@ -6,6 +6,12 @@ import type {
   ImprovementItemState,
   ImprovementItemView,
   LineRange,
+  ProposalEvent,
+  RoundEvent,
+  RoundKindName,
+  RoundProgressStep,
+  RoundStepName,
+  RoundStepState,
 } from "../../shared/api/improvements";
 import type { Lesson } from "../../shared/api/lessons";
 export { legacyAgentNames as agentName } from "../../shared/agent";
@@ -156,4 +162,182 @@ export function improvementFileCount(items: readonly Pick<ImprovementItemView, "
 
 export function emptyMessage() {
   return "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。";
+}
+
+export function roundKindText(kind: RoundKindName): string {
+  switch (kind) {
+    case "daily":
+      return "毎日の回";
+    case "urgent":
+      return "急ぎの回";
+    case "manual":
+      return "手動の回";
+  }
+}
+
+export function roundStepName(step: RoundStepName): string {
+  switch (step) {
+    case "pick":
+      return "会話から教訓を拾う";
+    case "summarize":
+      return "教訓をまとめる";
+    case "propose":
+      return "改善案を作る";
+  }
+}
+
+export function roundStepStateWords(state: RoundStepState): {
+  text: string;
+  tone: "muted" | "doing-strong" | "wait";
+} {
+  switch (state) {
+    case "done":
+      return { text: "完了", tone: "muted" };
+    case "doing":
+      return { text: "進行中", tone: "doing-strong" };
+    case "interrupted":
+      return { text: "中断", tone: "wait" };
+    case "pending":
+      return { text: "未着手", tone: "muted" };
+    case "skipped":
+      return { text: "行わない", tone: "muted" };
+  }
+}
+
+export function roundStepCountText(
+  step: Pick<RoundProgressStep, "state" | "done" | "total">,
+): string {
+  return step.state === "done" || step.state === "doing" || step.state === "interrupted"
+    ? `${step.done} / ${step.total} 件`
+    : "";
+}
+
+function conversationTitle(title: string | null): string {
+  return title ? title : "(題名なし)";
+}
+
+export function roundEventWords(event: RoundEvent): { text: string; wait: boolean } {
+  switch (event.kind) {
+    case "picked":
+      return event.candidates === 0
+        ? {
+            text: `会話「${conversationTitle(event.title)}」から教訓は見つかりませんでした`,
+            wait: false,
+          }
+        : {
+            text: `会話「${conversationTitle(event.title)}」から教訓を ${event.candidates} 件拾いました`,
+            wait: false,
+          };
+    case "pick_failed":
+      return {
+        text: `会話「${conversationTitle(event.title)}」の教訓を拾えませんでした: ${event.reason}`,
+        wait: true,
+      };
+    case "summarized":
+      return {
+        text: `教訓の候補 ${event.candidates} 件を ${event.lessons} 件の教訓にまとめました`,
+        wait: false,
+      };
+    case "summarize_failed":
+      return {
+        text: `教訓の候補 ${event.candidates} 件をまとめられませんでした: ${event.reason}`,
+        wait: true,
+      };
+    case "proposal_created":
+      return {
+        text: `教訓 ${event.lessons} 件から改善案「${event.title}」を作りました`,
+        wait: false,
+      };
+    case "proposal_attached":
+      return {
+        text: `既存の改善案「${event.title}」に教訓 ${event.lessons} 件を足しました`,
+        wait: false,
+      };
+    case "lesson_skipped":
+      return { text: `教訓「${event.statement}」を除外しました: ${event.reason}`, wait: false };
+    case "proposal_failed": {
+      if (event.lesson === null)
+        return { text: `改善案を作れませんでした: ${event.reason}`, wait: true };
+      const others = (event.lessons ?? 1) - 1;
+      return {
+        text:
+          others > 0
+            ? `教訓「${event.lesson}」ほか ${others} 件から改善案を作れませんでした: ${event.reason}`
+            : `教訓「${event.lesson}」から改善案を作れませんでした: ${event.reason}`,
+        wait: true,
+      };
+    }
+    case "criteria_changed":
+      return {
+        text: `改善案を作る基準を見直して、改善案「${event.title}」を作りました`,
+        wait: false,
+      };
+    case "criteria_unchanged":
+      return { text: "改善案を作る基準を見直しました。変える点はありませんでした", wait: false };
+    case "criteria_failed":
+      return { text: `改善案を作る基準を見直せませんでした: ${event.reason}`, wait: true };
+  }
+}
+
+export type ProposalEventWords = {
+  text: string;
+  tone: "done" | "wait" | null;
+  where: string | null;
+  detail: string | null;
+  failures: string[];
+};
+
+export function proposalEventWords(event: ProposalEvent): ProposalEventWords {
+  const name = `改善案「${event.improvement.title}」`;
+  const e = event.event;
+  const plain = (text: string): ProposalEventWords => ({
+    text,
+    tone: null,
+    where: null,
+    detail: null,
+    failures: [],
+  });
+  switch (e.kind) {
+    case "created":
+      return {
+        text: `${name}ができました`,
+        tone: null,
+        where: targetWords(event.improvement).full,
+        detail: null,
+        failures: [],
+      };
+    case "lessons_added":
+      return plain(`${name}に教訓を ${e.lessons} 件足しました`);
+    case "item_adopted":
+      return plain(`${name}の「${e.path}」を採用しました`);
+    case "item_unadopted":
+      return plain(`${name}の「${e.path}」の採用を取り消しました`);
+    case "item_rejected":
+      return {
+        text: `${name}の「${e.path}」を却下しました`,
+        tone: null,
+        where: null,
+        detail: `理由: ${e.reason}`,
+        failures: [],
+      };
+    case "apply_started":
+      return plain(`${name}の変更 ${e.count} 件を反映しています`);
+    case "apply_succeeded":
+      return { ...plain(`${name}の変更 ${e.count} 件を反映しました`), tone: "done" };
+    case "apply_failed":
+      return {
+        text: `${name}の反映に失敗しました`,
+        tone: "wait",
+        where: null,
+        detail: null,
+        failures: e.failures.map(failureText),
+      };
+    case "conflict_resolved":
+      return {
+        ...plain(`${name}の「${e.path}」のコンフリクトを自動で直して提案しなおしました`),
+        tone: "wait",
+      };
+    case "diff_fixed":
+      return plain(`${name}の「${e.path}」の差分を AI が直して提案しなおしました`);
+  }
 }

@@ -542,6 +542,17 @@ describe("通知の URL", () => {
     expect(open.mock.calls).toEqual([[route]]);
     expect(routeUrl(route)).toBe(url);
   });
+
+  it.each([
+    ["/improvements", { kind: "improvements" }],
+    ["/improvements/i1", { kind: "improvements", id: "i1" }],
+    ["/improvements/progress", { kind: "improvements", view: "progress" }],
+  ])("%s を改善案の URL として解析し、組み立て直す", (url, route) => {
+    const open = vi.fn();
+    openRoute(url, open);
+    expect(open.mock.calls).toEqual([[route]]);
+    expect(routeUrl(route)).toBe(url);
+  });
 });
 
 describe("コピー", () => {
