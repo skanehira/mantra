@@ -236,6 +236,47 @@ it("すべてのアプリのツールを渡し、会話に許された処理だ�
   session.close();
 });
 
+it("アプリのツールが返す内容ブロックを、文字と画像の内容項目に写して返す", async () => {
+  const image = Buffer.from("image-bytes");
+  const ask: AppTool = {
+    name: "ask_developer",
+    description: "質問を渡す",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({
+      text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)",
+      isError: false,
+      content: [
+        { type: "text", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+        { type: "image", mediaType: "image/png", data: image },
+      ],
+    }),
+  };
+  const { agent, connections } = setup();
+  const session = agent.open({ ...settings, appTools: [ask] });
+  await session.initialized?.();
+  const { events } = connections[0];
+  expect(
+    await events.request(1, "item/tool/call", {
+      threadId: "thread",
+      turnId: "turn",
+      callId: "call",
+      tool: "mantra__ask_developer",
+      arguments: { questions: [{ text: "画面は?" }] },
+    }),
+  ).toEqual({
+    contentItems: [
+      { type: "inputText", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+      {
+        type: "inputImage",
+        imageUrl: `data:image/png;base64,${image.toString("base64")}`,
+      },
+    ],
+    success: true,
+  });
+  session.close();
+});
+
 it("改善案の AI のセッションは読み取り専用のサンドボックスで開き、既定モデルと最も高い effort を使い、追加のディレクトリがあるときだけ作業場所の範囲を渡す", async () => {
   const { agent, connections } = setup({
     "model/list": () => ({

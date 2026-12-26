@@ -145,6 +145,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
       pendingAnswers: { questionSeq, answers },
     })),
     sendAnswers: vi.fn(async () => ({})),
+    cancelQuestion: vi.fn(async () => ({})),
     permission: async () => ({}),
     stop: async () => ({}),
     stopBackgroundTask: async () => ({ stopped: true as const }),
@@ -3114,7 +3115,21 @@ describe("会話の画面", () => {
       choice: rowWith("A. 定期処理 推奨").classList.contains("cm-band-ai"),
       free: rowWith("選択肢にない (自由に書く)").classList.contains("cm-band-ai"),
       send: rowWith("回答をまとめて送る").classList.contains("cm-band-ai"),
-    }).toEqual({ ask: true, choice: true, free: true, send: false });
+      description: {
+        display: getComputedStyle(
+          rowWith("A. 定期処理 推奨").querySelector<HTMLElement>(".cm-menu-plain-description")!,
+        ).display,
+        maxWidth: getComputedStyle(
+          rowWith("A. 定期処理 推奨").querySelector<HTMLElement>(".cm-menu-plain-description")!,
+        ).maxWidth,
+      },
+    }).toEqual({
+      ask: true,
+      choice: true,
+      free: true,
+      send: false,
+      description: { display: "block", maxWidth: "46rem" },
+    });
 
     act(() => controller.place("main", 1, 0));
     const cursor = () => view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-activeLine");
@@ -3147,6 +3162,99 @@ describe("会話の画面", () => {
       questionSeq: 1,
       confirmUnanswered: false,
     });
+  });
+  it("（US-016）ask_developer の質問の自由回答では画像を貼ると縮小が並び、決めると質問の区画に画像が出て送れる", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "画像を見せて",
+            header: "",
+            multi_select: false,
+            options: [{ label: "A", description: "案A" }],
+          },
+        ],
+      },
+    };
+    let uploads = 0;
+    const { api, controller } = await mount(
+      fakeApi({
+        upload: async () => ({ image: { id: `img-${++uploads}` } }),
+      }),
+      [asked],
+    );
+    await openLine("選択肢にない (自由に書く)");
+    const answer = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Q1 への回答" }))!;
+    act(() => {
+      answer.focus();
+      fireEvent.paste(answer.contentDOM, {
+        clipboardData: {
+          files: [new File(["image"], "a.png", { type: "image/png" })],
+        },
+      });
+    });
+    await screen.findByRole("option", { name: "画像 1" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("option", { name: "画像 1" }).querySelector("img")?.getAttribute("src"),
+      ).toBe("/api/conversations/c1/images/img-1"),
+    );
+    expect(screen.getByText(/画像 1 件 \(送るときに一緒に届く\)/)).toBeVisible();
+
+    await act(async () => {
+      await controller.submitPrompt("");
+    });
+    await flush();
+    expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
+      "0": { choices: [], text: "", images: ["img-1"] },
+    });
+    expect(screen.getByRole("img", { name: "画像 1 / 1" })).toBeVisible();
+    expect(main().state.doc.toString()).toContain(
+      "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
+    );
+    await openLine("回答をまとめて送る (1 / 1 件)");
+    expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
+      questionSeq: 1,
+      confirmUnanswered: false,
+    });
+  });
+  it("ネイティブの質問の自由回答では画像の貼り付けの案内を出さず、画像を貼っても添えない", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        questions: [{ question: "Q", header: "", multi_select: false, options: [] }],
+      },
+    };
+    const { controller } = await mount(fakeApi(), [asked]);
+    await openLine("回答を書く");
+    const answer = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Q1 への回答" }))!;
+    expect({
+      paste: typeof controller.snapshot().prompt?.paste,
+      pastedImages: controller.snapshot().prompt?.pastedImages,
+      hint: screen.queryByText(/貼り付け/),
+    }).toEqual({ paste: "undefined", pastedImages: undefined, hint: null });
+    act(() => {
+      answer.focus();
+      fireEvent.paste(answer.contentDOM, {
+        clipboardData: {
+          files: [new File(["image"], "a.png", { type: "image/png" })],
+          getData: () => "",
+        },
+      });
+    });
+    await flush();
+    expect({
+      images: screen.queryByRole("listbox", { name: "貼った画像" }),
+      promptImages: controller.snapshot().prompt?.images,
+    }).toEqual({ images: null, promptImages: undefined });
   });
   it("（US-014）開発者の発言の直後に呼ばれた新形式の ask_developer の質問は、回答して呼び出しの行が消えたあとも AI の帯と札で出る", async () => {
     await mount(fakeApi(), [
@@ -6814,4 +6922,56 @@ it("（US-093）PC の会話で PR のコンフリクトを解いているとき
     mark: status!.querySelector('[aria-hidden="true"]')?.textContent,
     doing: status!.className.includes("text-doing"),
   }).toEqual({ mark: "·", doing: true });
+});
+
+it("（US-016）質問をキャンセルすると、質問の区画は打ち切られた表示で履歴に移り、通常会話に戻れる", async () => {
+  const cancelQuestion = vi.fn(async () => ({}));
+  const { api, session } = await mount(fakeApi({ cancelQuestion }), [question]);
+  const view = main();
+  const cancelRow = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+    line.textContent?.includes("質問をキャンセル"),
+  )!;
+  const name = cancelRow.querySelector<HTMLElement>(".cm-menu-plain-name")!;
+  expect({
+    text: cancelRow.textContent,
+    plain: cancelRow.classList.contains("cm-menu-plain"),
+    danger: name.classList.contains("cm-menu-danger"),
+    color: getComputedStyle(name).color,
+  }).toEqual({
+    text: "7.  質問をキャンセル  質問をやめて AI を止める",
+    plain: true,
+    danger: true,
+    color: "var(--color-wait)",
+  });
+  await openLine("質問をキャンセル");
+  expect(api.cancelQuestion).toHaveBeenCalledWith("c1");
+  await act(async () => {
+    session.receiveEvent({
+      seq: 2,
+      createdAt: 2,
+      type: "stopped",
+      payload: { reason: "user", question_cancelled: true },
+    });
+  });
+  await flush();
+  const doc = main().state.doc.toString();
+  const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+  expect({
+    cancel: doc.includes("質問をやめて AI を止める"),
+    send: doc.includes("回答をまとめて送る"),
+    done: rows.filter((row) => row.querySelector(".cm-menu-done") !== null).length,
+    options: rows
+      .filter((row) => /定期処理|次の処理|変えられる/.test(row.textContent ?? ""))
+      .map((row) => row.textContent),
+    separator: doc.includes("質問をキャンセルしました"),
+  }).toEqual({
+    cancel: false,
+    send: false,
+    done: 0,
+    options: ["1.  A. A  定期処理", "2.  B. B  次の処理", "3.  A. はい  変えられる"],
+    separator: true,
+  });
+  key(main(), "i");
+  await flush();
+  expect(screen.getByRole("textbox", { name: "指示" })).toBeVisible();
 });

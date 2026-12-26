@@ -6,8 +6,10 @@ const context = { conversationId: "c", projectId: "p" };
 function askTool(deps: Partial<AskToolDependencies> = {}) {
   const ask = vi.fn<AskToolDependencies["ask"]>(
     deps.ask ??
-      (async (_id, questions) =>
-        Object.fromEntries(questions.map((_, index) => [String(index), "はい"]))),
+      (async (_id, questions) => ({
+        answers: Object.fromEntries(questions.map((_, index) => [String(index), "はい"])),
+        images: {},
+      })),
   );
   const registry = new AppToolRegistry();
   registerAskTool(registry, { ask });
@@ -28,7 +30,7 @@ it("ask_developer は許可の確認なしで呼べる", () => {
 
 it("ask_developer は会話とスレッドの両方に渡す", () => {
   const registry = new AppToolRegistry();
-  registerAskTool(registry, { ask: vi.fn(async () => ({})) });
+  registerAskTool(registry, { ask: vi.fn(async () => ({ answers: {}, images: {} })) });
   expect(registry.all("chat").map(({ name }) => name)).toContain("ask_developer");
   expect(registry.all("thread").map(({ name }) => name)).toContain("ask_developer");
 });
@@ -41,7 +43,10 @@ it("ask_developer の説明は、選択肢と推奨を構造で渡し、回答�
 
 it("ask_developer は質問と選択肢を question の記録の形で渡し、回答を Q: / A: の文にして返す", async () => {
   const { tool, ask } = askTool({
-    ask: vi.fn(async () => ({ "0": "はい: コミットする" })),
+    ask: vi.fn(async () => ({
+      answers: { "0": "はい: コミットする" },
+      images: {},
+    })),
   });
 
   expect(await tool.handler({ questions: [validQuestion] }, context)).toEqual({
@@ -61,9 +66,39 @@ it("ask_developer は質問と選択肢を question の記録の形で渡し、�
   ]);
 });
 
+it("ask_developer は回答に画像があれば、質問ごとの答えの文の直後に画像の内容ブロックを並べる", async () => {
+  const first = Buffer.from("first-image");
+  const second = Buffer.from("second-image");
+  const { tool } = askTool({
+    ask: vi.fn(async () => ({
+      answers: { "0": "はい: コミットする", "1": "(画像 1 枚)" },
+      images: {
+        "0": [{ mediaType: "image/png", data: first }],
+        "1": [{ mediaType: "image/jpeg", data: second }],
+      },
+    })),
+  });
+
+  expect(
+    await tool.handler(
+      { questions: [{ text: "コミットしてよいですか?" }, { text: "画面はどうですか?" }] },
+      context,
+    ),
+  ).toEqual({
+    text: "開発者の回答:\nQ: コミットしてよいですか?\nA: はい: コミットする\n\nQ: 画面はどうですか?\nA: (画像 1 枚)",
+    isError: false,
+    content: [
+      { type: "text", text: "開発者の回答:\nQ: コミットしてよいですか?\nA: はい: コミットする" },
+      { type: "image", mediaType: "image/png", data: first },
+      { type: "text", text: "\nQ: 画面はどうですか?\nA: (画像 1 枚)" },
+      { type: "image", mediaType: "image/jpeg", data: second },
+    ],
+  });
+});
+
 it("ask_developer は答えていない質問に (開発者は答えなかった) を入れ、options を省いた質問は選択肢なしで渡す", async () => {
   const { tool, ask } = askTool({
-    ask: vi.fn(async () => ({ "0": "自由記述の答え" })),
+    ask: vi.fn(async () => ({ answers: { "0": "自由記述の答え" }, images: {} })),
   });
 
   expect(

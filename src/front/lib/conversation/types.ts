@@ -135,6 +135,7 @@ export type ConversationApi = {
     answers: Answers,
   ): Promise<{ pendingAnswers: Snapshot["pendingAnswers"] }>;
   sendAnswers(this: void, id: string, body: SendConversationAnswers): Promise<unknown>;
+  cancelQuestion(this: void, id: string): Promise<unknown>;
   permission(
     this: void,
     id: string,

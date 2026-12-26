@@ -143,6 +143,9 @@ input, textarea, select { color:var(--ink); }
 .cm-line.app-qrow-cm { padding: 0 16px 0 24px; line-height: 22px; border-radius: 4px; position: relative; }
 .cm-line.app-qrow-cm.app-qbtn-first { padding-top: 0; }
 .cm-line.app-qrow-cm.app-qbtn-last { padding-bottom: 12px; }
+.cm-line.app-qrow-cm.app-opt-row { padding-bottom: 4px; }
+.cm-line.app-qrow-cm.app-opt-row.app-qbtn-last { padding-bottom: 12px; }
+.app-opt-desc { display:block; margin-left:1.4rem; max-width:46rem; padding-top:2px; line-height:20px; font-size:12px; color:var(--muted); white-space:normal; overflow-wrap:anywhere; }
 .cm-line.app-qrow-cm.app-ai { padding-left: 12px; margin-left: 8px; box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent); }
 .cm-line.app-qrow-cm.cm-activeLine { background-color: var(--sel) !important; }
 .cm-line.app-qrow-cm.cm-activeLine::before { content: "›"; position: absolute; left: 8px; top: 0; color: var(--accent); font-weight: 700; }
@@ -150,6 +153,7 @@ input, textarea, select { color:var(--ink); }
 .app-qrow-num { font-family: "Cica","JetBrains Mono",ui-monospace,monospace; font-size: 12px; color: var(--muted); }
 .app-qrow-name { font-size: 13px; font-weight: 500; }
 .app-qrow-name.app-qrow-done::before { content: "✓ "; color: var(--accent); }
+.app-qrow-name.app-qrow-danger { color: var(--wait); }
 .app-qrow-main .app-qrow-name { color: var(--accent); font-weight: 700; }
 .cm-line.app-btnrow-cm.app-qbtn { line-height: 24px; padding-top: 4px; padding-bottom: 0; }
 .cm-line.app-btnrow-cm.app-qbtn-first { padding-top: 0; }
@@ -719,7 +723,7 @@ const CONV = mk([
   ]) }],
   ["text", "決めてほしいことが 2 つあります。"],
   ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
-  ["choice", "[ ] A. 1 分ごとの定期処理で戻す (推奨)", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] A. 1 分ごとの定期処理で戻す 推奨", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
   ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
   ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
@@ -730,7 +734,7 @@ const QUESTION_DEMO = mk([
   ["ai", "AI"],
   ["text", "引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。"],
   ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
-  ["choice", "[ ] A. 1 分ごとの定期処理で戻す (推奨)", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] A. 1 分ごとの定期処理で戻す 推奨", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
   ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
   ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
@@ -739,7 +743,7 @@ const QUESTION_DEMO = mk([
 const withAnswers = (base, answers, ansSent) => [...base.flatMap((l) => (l.id === "q2" ? [l, ...(answers.q2 ? [{ k: "text", t: `→ あなたの回答${ansSent ? "" : " (まだ送っていない)"}: ${answers.q2}` }] : [])]
   : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: l.group === "q2:0" && answers.q2 ? "Q2 の回答を書き直す" : l.t }])
   : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
-  ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }])];
+  ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }, { k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
 /* 会話検索のプレビュー。読み取り用の描画と同じく、未読の区切りと質問の操作行を出さず、ツールのまとまりを会話の中の位置に出す */
 const SEARCH_PREVIEW = mk([
   ["you", "あなた"],
@@ -2743,7 +2747,7 @@ const ACT_DESC = { approve: "設計を承認する", reject: "指摘を書く入
   newworktree: "名前を付けて作る", continue: "残りのタスクを進める", answer: "入力欄が開く", reload: "もう一度読み込む",
   applyImp: "確認のうえ、既定ブランチへ commit・push する", rejectImp: "理由を書く入力欄が開く。理由を書くと却下できる", regenImp: "直す点を書く入力欄が開く",
   stockedit: "入力欄が開く", stockdel: "削除して u で戻せる" };
-const DANGER = new Set(["halt", "unregister", "stockdel"]);
+const DANGER = new Set(["halt", "unregister", "stockdel", "cancelquestion"]);
 /* 値の欄の選択肢を開いているあいだ (open) は、選択肢にだけ 1 から番号を振り、ほかのメニューの行の番号は出さない */
 function menuize(lines, open) {
   let n = 0;
@@ -2868,10 +2872,11 @@ function decorate(lines, doc, demo) {
         const nextAfter = lines[n + 1];
         const qCls = " app-qrow" + (l.qbtn ? " app-qbtn" + (lines[n - 1]?.k === "ask" ? " app-qbtn-first" : "") + ((!nextAfter || nextAfter.k === "ask" || (nextAfter.k === "act" && nextAfter.main) || nextAfter.k !== "act") ? " app-qbtn-last" : "") : "") + (l.main ? " app-qrow-main" : "");
         const qBand = l.group && l.group !== "send" ? " app-ai" : "";
-        b.add(line.from, line.from, Decoration.line({ class: "app-qrow-cm" + qCls + qBand }));
+        const qOpt = l.qbtn ? " app-opt-row" : "";
+        b.add(line.from, line.from, Decoration.line({ class: "app-qrow-cm" + qCls + qBand + qOpt }));
         b.add(line.from, line.from + c[0].length, Decoration.mark({ class: "app-qrow-num" }));
-        b.add(nameEnd - c[1].length, nameEnd, Decoration.mark({ class: "app-qrow-name" + (l.done ? " app-qrow-done" : "") }));
-        if (end > nameEnd + 2) b.add(nameEnd + 2, end, Decoration.mark({ class: "app-btn-desc" }));
+        b.add(nameEnd - c[1].length, nameEnd, Decoration.mark({ class: "app-qrow-name" + (l.done ? " app-qrow-done" : "") + (l.danger ? " app-qrow-danger" : "") }));
+        if (end > nameEnd + 2) b.add(nameEnd + 2, end, Decoration.mark({ class: l.qbtn ? "app-opt-desc" : "app-btn-desc" }));
         return;
       }
       if (!sameRow(lines[n - 1], l)) {
@@ -5519,6 +5524,7 @@ function PC() {
     else if (name === "finish") ask("確定事項", { text: "期限は決済と同じ 30 分とし、設定値から読む", thread: Number(arg) });
     else if (name === "close" && arg) { setThreads((t) => t.map((x) => (String(x.id) === arg ? { ...x, done: true } : x))); showMessage("スレッドを閉じました。元の箇所の印から開けます"); }
     else if (name === "halt") { /* 何もしない (プロトタイプ) */ }
+    else if (a === "cancelquestion") { /* 何もしない (プロトタイプ) */ }
     else if (name === "reopen") { setThreads((t) => t.map((x) => (String(x.id) === arg ? { ...x, done: false } : x))); }
     else if (a === "usage") open({ s: "usage" });
     else if (a === "keymap") open({ s: "settings", keys: true });
@@ -6570,7 +6576,7 @@ function PhoneSearchSheet() {
     </>
   );
 }
-function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2, setA2, onSend }) {
+function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2, setA2, onSend, onCancel }) {
   const count = ((pick || a1.trim()) ? 1 : 0) + (a2.trim() ? 1 : 0);
   const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
   return (
@@ -6597,6 +6603,7 @@ function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2
         <div className="py-2">
           <button disabled={!count} onClick={onSend} className="w-full min-h-[44px] text-left text-[15px] font-bold text-accent disabled:text-muted">回答をまとめて送る ({count} / 2 件)</button>
           {count > 0 && count < 2 && <p className="mt-1 text-[12px] text-wait">答えていない質問が 1 件あります。このまま送ることもできます。</p>}
+          <button type="button" onClick={onCancel} className="w-full min-h-[44px] text-left text-[15px] text-wait">質問をキャンセル</button>
         </div>)}
     </div>
   );
@@ -6888,7 +6895,7 @@ function Phone() {
               <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。</p>
             </div>
             <div className="mt-3">
-              <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} />
+              <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
             </div>
           </div>
         ) : s.x.title === LIST[1].title ? (<>
@@ -6970,7 +6977,7 @@ function Phone() {
             </div>
           </div>
           <div className="mt-3">
-            <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} />
+            <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
           </div>
         </div>
         </>) : s.x.created === "source" ? (

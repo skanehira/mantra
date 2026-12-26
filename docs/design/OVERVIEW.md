@@ -54,11 +54,11 @@ flowchart TD
 - **表示する範囲を選ぶ**: ワークスペースとプロジェクトを移す。選択先か全体で一覧を見られ、通知は全ワークスペースに届く ([ワークスペース](features/workspaces.md))
 - **名前で探して移る**: PC は Space p で会話・プロジェクト・ワークスペースを名前の一部で開ける。窓を開くと会話が並び、Tab で種類を切り替える ([切り替えの窓](features/switcher.md))
 - **一覧で状況をつかむ**: PC では会話を要対応と工程のカラムに並べ、同じカラムのカードはまとめて移せる。スマホは要対応・進行中・マージ承認・完了に分ける ([一覧と通知](features/inbox.md)、[スマホの画面](features/phone.md))
-- **会話で AI に頼む**: 指示を送り、発言・ツールの実行・差分を読み、質問に答える ([会話](features/conversation.md))。回答のパスのファイルは右に開ける ([ファイル](features/files.md))。戻ったときは未読の先頭から読み、目的と状況は概要で読む ([会話の振り返り](features/recap.md))
-- **質問と指示を送る**: 回答やファイルの箇所を選び、画像を添えた質問か指示をストックして送る。質問は 1 件ごとに元の会話から分かれたスレッドになる ([ストックとスレッド](features/stock-thread.md)、[ファイル](features/files.md))
-- **工程と PR を追う**: AI は工程が変わるたびに知らせ、PR を作ると URL を知らせる。ゴールを確かめたら完了を知らせる。アプリは PR の状態でカードのカラムを決める ([会話の工程と PR](features/conversation-stage.md))。計画とレポートはタイムラインで読む ([作業の見守り](features/work-monitor.md))
-- **マージを承認する**: マージ承認の会話でローカルか PR でマージを選ぶ。ローカルは列に並べて順に反映し、PR は CI の失敗やコンフリクトを AI が直してマージする ([マージ承認](features/merge-approval.md))
-- **締めくくる**: 残りを確かめて閉じる。worktree は条件で消え、閉じた会話は完了のカラムから探して再開できる ([会話の締めくくり](features/conversation-lifecycle.md))
+- **会話で AI に頼む**: 指示を送り、発言・ツールの実行・差分を読み、質問に答える ([会話](features/conversation.md))。回答のパスのファイルは右に開ける ([ファイル](features/files.md))。戻ると未読の先頭から読み、概要で目的と状況を読む ([会話の振り返り](features/recap.md))
+- **質問と指示を送る**: 回答やファイルの箇所を選び、質問か指示をストックして送る。質問は 1 件ごとに元の会話のスレッドになる ([ストックとスレッド](features/stock-thread.md)、[ファイル](features/files.md))
+- **工程と PR を追う**: AI は工程の変化を知らせ、PR を作ると URL を知らせる。アプリは PR の状態でカラムを決める ([会話の工程と PR](features/conversation-stage.md))。計画とレポートはタイムラインで読む ([作業の見守り](features/work-monitor.md))
+- **マージを承認する**: マージ承認の会話でローカルか PR を選ぶ。ローカルは列に並べて順に反映し、PR は CI の失敗やコンフリクトを AI が直してマージする ([マージ承認](features/merge-approval.md))
+- **締めくくる**: 残りを確かめて閉じる。worktree は条件で消え、閉じた会話は完了のカラムから再開できる ([会話の締めくくり](features/conversation-lifecycle.md))
 - **遅い作業を見つける**: 左のツリーの「統計」で、時間とトークンの使い方を見る。長い呼び出しも見られる ([作業の統計](features/stats.md))
 - **指摘を繰り返させない**: 閉じた会話と終えたスレッドから教訓を拾い、重なるか記録を頼まれた教訓をまとめた改善案にする ([教訓の台帳](features/lessons.md))。
   差分を単位で読み、コメントで AI とやりとりする。AI はファイルを読める。単位ごとに採用か却下を選び、採用分をまとめて反映する。コンフリクトは自動で直し、失敗は AI と直す。止めても回せる。回の手順とできごと、改善案の動きは進捗の詳細で見る。
@@ -117,6 +117,7 @@ stateDiagram-v2
 | 状況をつかむ | [実行中のコマンドの表示](features/background-commands.md) | 裏で動くコマンドの状態と出力を見て止める |
 | 状況をつかむ | [ステータス行](features/status-line.md) | 画面の下に経過時間・コンテキスト・利用枠・モデルを出す |
 | 会話する | [会話](features/conversation.md) | AI に指示を送り、出力を読み、質問に答える |
+| 会話する | [質問への回答](features/question-answer.md) | 選択肢を読みやすくし、画像を添える |
 | 会話する | [設計から実装へ](features/design-implementation.md) | 設計の会話を完了にし、同じ worktree とブランチで別の会話から実装する |
 | 会話する | [マージ承認](features/merge-approval.md) | ローカルか PR で CI がパスしたら merge するかを選び、失敗を直してマージする |
 | 会話する | [AI が新しい会話を作る](features/conversation-creation.md) | issue ごとに会話と worktree を作る |

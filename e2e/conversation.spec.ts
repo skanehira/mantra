@@ -124,6 +124,120 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
   expect(errors).toEqual([]);
 });
 
+test("（US-016）PC で質問ツールの質問の自由回答に画像を貼って答え、まとめて送ると、質問と回答と画像が会話に残り、AI が続きを進める", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.grantPermissions(["clipboard-write"], { origin: baseURL });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  let markTurnEnd = () => {};
+  const turnEnd = new Promise<void>((resolve) => {
+    markTurnEnd = resolve;
+  });
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      const notice = JSON.parse(message.toString()) as {
+        type?: string;
+        payload?: { type?: string };
+      };
+      if (notice.type === "event" && notice.payload?.type === "turn_end") markTurnEnd();
+      socket.send(message);
+    });
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const conversation = conversationFrame(page);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("PC で画像を添えて答える");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+
+  await expect(conversation.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
+  await capture(page, "PC で質問と選択肢が出る");
+  await page.keyboard.press("3");
+  await page.keyboard.press("Enter");
+  const answer = page.getByRole("textbox", { name: "Q1 への回答" });
+  await expect(answer).toBeFocused();
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#2f6fdf";
+    context.fillRect(0, 0, 1280, 720);
+    context.fillStyle = "#f4b400";
+    context.fillRect(320, 180, 640, 360);
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("no png"))), "image/png"),
+    );
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await page.keyboard.press("ControlOrMeta+v");
+  const thumbnail = page
+    .getByRole("listbox", { name: "貼った画像" })
+    .getByRole("option", { name: "画像 1" })
+    .getByRole("img", { name: "画像 1" });
+  await expect(thumbnail).toBeVisible();
+  await expect
+    .poll(() => thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await capture(page, "PC の回答の入力欄に画像を貼った状態");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+  const pending = conversation.locator(".cm-kind-image").getByRole("img", { name: "画像 1 / 1" });
+  await expect(pending).toBeVisible();
+  await expect
+    .poll(() => pending.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await capture(page, "PC で画像だけの回答を決めた状態");
+
+  await page.keyboard.press("4");
+  await page.keyboard.press("Enter");
+  await expect(conversation.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(conversation.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
+  const sent = conversation.locator(".cm-kind-image").getByRole("img", { name: "画像 1 / 1" });
+  await expect(sent).toBeVisible();
+  await expect
+    .poll(() => sent.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await expect(conversation.locator(".cm-kind-image")).toHaveCount(1);
+  await turnEnd;
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  await sent.evaluate((img) => img.scrollIntoView({ block: "center" }));
+  await expect
+    .poll(async () => {
+      await sent.evaluate((img) => img.scrollIntoView({ block: "center" }));
+      await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+      );
+      return sent.evaluate((img) => {
+        const rect = img.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= window.innerHeight;
+      });
+    })
+    .toBe(true);
+  await capture(page, "回答を送ると質問と回答の画像が残り AI が続きを書く");
+  expect(errors).toEqual([]);
+});
+
 test("（US-016）PC で「選択肢にない (自由に書く)」から入力欄を開いて答え、質問と回答が会話に残る", async ({
   page,
 }) => {

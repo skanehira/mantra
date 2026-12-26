@@ -264,6 +264,9 @@ export function createIpcRoutes(
   route("/conversations/:id/stop", empty, (id, _p, _params, cancelled) =>
     runtime.stop(id, undefined, undefined, cancelled),
   );
+  route("/conversations/:id/questions/cancel", empty, (id, _p, _params, cancelled) =>
+    runtime.cancelQuestion(id, cancelled),
+  );
   route("/conversations/:id/background-tasks/:taskId/stop", empty, (id, _p, params, cancelled) =>
     runtime.stopBackgroundCommand(id, params.taskId ?? "", cancelled),
   );

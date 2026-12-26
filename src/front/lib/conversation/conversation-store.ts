@@ -38,6 +38,7 @@ export type ArchivedQuestion = {
   question: QuestionEvent;
   answers?: Answers;
   chronological: boolean;
+  cancelled?: true;
 };
 export type ConversationStoreHooks = {
   adopt?(data: Snapshot, preserveDraft: boolean, readVersion: number): void;
@@ -503,17 +504,25 @@ export class ConversationStore {
       event.payload.request_id === this.question?.payload.request_id
     )
       archived.push(this.archiveQuestion(this.question, event.payload.answers));
+    else if (event.type === "stopped" && event.payload.question_cancelled === true && this.question)
+      archived.push(this.archiveQuestion(this.question, undefined, false, true));
     return archived;
   }
   private archiveQuestion(
     question: QuestionEvent,
     answers?: Answers,
     chronological = false,
+    cancelled = false,
   ): ArchivedQuestion {
     this.question = null;
     const data = this.state.data;
     if (data?.pendingAnswers?.questionSeq === question.seq) data.pendingAnswers = null;
-    return { question, chronological, ...(answers ? { answers } : {}) };
+    return {
+      question,
+      chronological,
+      ...(answers ? { answers } : {}),
+      ...(cancelled ? { cancelled: true as const } : {}),
+    };
   }
   pendingPermission() {
     const permission = this.state.data?.pendingPermission;

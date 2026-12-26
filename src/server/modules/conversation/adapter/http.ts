@@ -347,6 +347,14 @@ export function createConversationRoutes(
       ? wire(c, await sendAnswers(c.req.param("id"), input.data, deps))
       : c.json({ error: invalid }, 400);
   });
+  app.post("/conversations/:id/questions/cancel", async (c) => {
+    const result = await deps.runner.call(
+      "POST",
+      `/conversations/${encodeURIComponent(c.req.param("id"))}/questions/cancel`,
+    );
+    if (result.isErr() || result.value.status >= 400) return wire(c, result);
+    return c.json({ runState: "stopped" }, 202);
+  });
   app.post("/conversations/:id/background-tasks/:taskId/stop", async (c) => {
     const id = c.req.param("id");
     const taskId = c.req.param("taskId");

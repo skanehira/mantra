@@ -817,7 +817,8 @@ export function PromptEditor({
           : hints.filter(Boolean).join("　")}
         {spec.images ? (
           <span className="ml-4 text-accent">
-            画像 {spec.images} 件 ({spec.stock ? "送るときに一緒に届く" : "送信時に一緒に送る"})
+            画像 {spec.images} 件 (
+            {spec.stock || spec.imageTogether ? "送るときに一緒に届く" : "送信時に一緒に送る"})
           </span>
         ) : null}
         {spec.pastedImages?.length && selectedImage === null && mode === "NORMAL" ? (

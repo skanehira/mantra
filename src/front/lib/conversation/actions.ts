@@ -79,6 +79,7 @@ export function createConversationActions(api: ConversationApi) {
     ): Promise<unknown> {
       return api.permission(id, requestId, decision);
     },
+    cancelQuestion: (id: string): Promise<unknown> => api.cancelQuestion(id),
     stop: (id: string): Promise<unknown> => api.stop(id),
     resume: (id: string): Promise<unknown> => api.resume(id),
     deleteQueue: (id: string, itemId: string): Promise<void> => api.deleteQueue(id, itemId),

@@ -138,11 +138,11 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
 | `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` のときだけ入れ、配達のときの `user_message` の origin に使う (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
-| `pending_answers` の保存 | 画面のサーバー | 開発者の操作 |
+| `pending_answers` の保存 (回答の文と画像の識別子) | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
 | `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー | 開発者の操作。立てるだけで戻さないので、ランナーの書き込みとぶつからない (`features/recap.md`「質問を判断済みにする」) |
 | `drafts` の通常の保存 | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
-| `image_blobs` と `conversation_images` の行 (貼り付けた画像とストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
+| `image_blobs` と `conversation_images` の行 (貼り付けた画像、回答の画像、ストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
 | `image_blobs` と `conversation_images` の行 (ツールの結果の画像) | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」)。画面のサーバーと同じ保存処理を使う |
 | 取り消した指示を復帰させたときの `drafts` の更新 | ランナー | 指示の受付と同じ取引で書く (`features/conversation.md`「書きかけの入力と未送信」) |
 | `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
@@ -189,12 +189,12 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `conversation_pr_merges` の行。ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で書き・消す。画面のサーバーは、会話を閉じたときと、`:status` で手動のステータスに変えたときと、開き直しで工程を空にしたときに消す (`features/merge-approval.md`)
 - `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
-会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
+会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像と回答の画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読み、回答を返すときに回答の画像を読む。画面のサーバーは、画面に表示するためにどの画像も読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
 
 - `image_blobs` の行は、保存する中身の `hash` (SHA-256 の 16 進数)、`media_type`、`bytes`、`data` を持つ。中身が同じ画像は 1 つの行を共有する。同じ `hash` の行は作らない (`INSERT OR IGNORE`)
 - `conversation_images` の行は、`conversation_id`、`image_id`、`blob_hash`、`created_at` を持ち、`(conversation_id, image_id)` が主キーである。同じ組の行は上書きしない (通常の保存では挿入が失敗する)。`conversation_id` は会話の行の削除で外部キーの ON DELETE CASCADE により消える。`blob_hash` に索引を張る
 - 受け付ける形式は `image/png`・`image/jpeg`・`image/gif`・`image/webp` の 4 つである。PNG は画素を変えない可逆 WebP (`sharp` の `webp({ lossless: true, effort: 4 })`) に変換して保存し、`media_type` を `image/webp` にする。変換に失敗した PNG と、PNG 以外の形式は、受け取ったまま保存する。`media_type` は `image_blobs` の行ごとに持つ
-- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録の `images` は `{ path, media_type }` のまま残す
+- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`pending_answers.answers` の `images`、`answer` の記録の `images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録の `images` は `{ path, media_type }` のまま残す
 - `user_message` の `path` は `images/<画像を保存した会話の id>/<ID>.<拡張子>` の形で、ファイルの場所ではなく画像を指す識別子として使う。その名前のファイルはディスクに置かない。拡張子は保存した `media_type` から決める (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`)。`media_type` には保存した値を入れる
 - `tool_result` の記録の `images` は `{ id, media_type }` で、`media_type` には保存した値 (PNG を WebP に変換したときは `image/webp`) を入れる。ほかの記録と入力は画像の識別子を持つ
 - `conversation_id` と `<ID>` から画像を読むと、保存した `media_type` と `data` を返す。無ければ画像が見つからないとして扱う (`features/conversation.md`)。スレッドの会話から引くときは、自分の会話で見つからなければ親の会話でも探す。ストックの質問の画像は、件を持つ元の会話に属するためである (`features/stock-thread.md`「画像の持ち方」)
@@ -211,13 +211,14 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/conversations/:id/messages` | 指示を送る | `text`、`images`、`interrupt`、`client_id`、`origin`、`restore_draft?`、`stock_ids?`、`expected_agent_revision?` | `result` (`delivered` / `queued`)、`queued_id?`、`seq?` |
 | POST | `/conversations/:id/queue/deliver` | 残った届く前の指示をいま届ける (BR-088) | なし | `seq` |
 | POST | `/conversations/:id/stop` | AI を止める | なし | `run_state` |
+| POST | `/conversations/:id/questions/cancel` | 待っている質問をキャンセルし、AI を止める | なし | `run_state` |
 | POST | `/conversations/:id/merge` | マージ承認の会話をプロジェクトのマージ待ちの列に並べる (`features/merge-approval.md`「API」) | なし | `result` (`queued`)、`position` |
 | POST | `/conversations/:id/pr-merge` | PR を出して CI がパスしたらマージする操作を始めるか、人間の判断待ちのあいだ止まっている操作を続ける (`features/merge-approval.md`「API」) | なし | `result` (`started` / `resumed`) |
 | POST | `/conversations/:id/resume` | 止まった作業を再開する | なし | `seq` |
 | POST | `/conversations/:id/messages/:clientId/retract` | 送った発言を取り消す (`features/conversation.md`「送った発言の取り消し」) | なし | `draft` |
 | POST | `/conversations/:id/messages/:clientId/retract-record` | 番号を指定して送った発言を取り消す | `seq` | `draft` |
 | POST | `/conversations/:id/fork` | 分岐して新しい会話を作る (スレッド) | `title`、`kind` | `conversation_id` |
-| POST | `/conversations/:id/answers` | 未回答の確認を伴わない回答を送る | `request_id`、`question_seq?`、`draft_revision?`、`answers` (質問の位置ごとの回答) | `result` (`answered` / `delivered` / `queued`)、`seq?` |
+| POST | `/conversations/:id/answers` | 未回答の確認を伴わない回答を送る | `request_id`、`question_seq?`、`draft_revision?`、`answers` (質問の位置ごとの回答。回答は `choices`、`text`、`images?` を持つ) | `result` (`answered` / `delivered` / `queued`)、`seq?` |
 | POST | `/conversations/:id/answers/checked` | 未回答の確認を受けた回答を照合して送る | `request_id`、`question_seq`、`draft_revision?`、`answers` | `/conversations/:id/answers` と同じ |
 | POST | `/conversations/:id/permissions/:requestId` | 許可の確認に答える | `behavior` (`allow` / `deny`)、`message?` | `seq` |
 | GET | `/conversations/:id/commands` | スキルとスラッシュコマンドの候補。一覧が無いときは待たずに返し、裏で取る (「Agent SDK を包む Port」の「候補の一覧」) | なし | `commands` (`name` は先頭の `/` を含まない名前、`description`)、`loading` |
@@ -324,12 +325,12 @@ type RunnerNotice =
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
-| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)。`questions` の選択肢は `{ label, description, recommended? }` を持つ (`ask_developer` の `recommended` を写す) |
-| `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
+| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)、`source?` (`ask_developer` から出た質問のときだけ `ask_developer`)。`questions` の選択肢は `{ label, description, recommended? }` を持つ (`ask_developer` の `recommended` を写す) |
+| `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。`answers` の各回答は `choices`、`text`、`images?` (画像の識別子の配列、1 問 20 枚まで) を持つ。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
 | `permission_request` | AI がツールの実行の許可を求めたとき | `request_id`、`tool_name`、`input`、`title?`、`reason?`、`blocked_path?` |
 | `permission_decision` | 開発者が許可か拒否をしたとき | `request_id`、`behavior`、`message?` |
 | `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`usage_by_model?`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`agent` (その番の AI の情報) |
-| `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
+| `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?`、`question_cancelled?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit`。保存済みの記録には `flow` もある) |
 | `background_tasks` | 持っているバックグラウンドのタスク、その生きているか、起動したツールの ID が変わったとき (本書「タスクの集合の記録」) | `tasks` |
 | `background_command_ended` | バックグラウンドのコマンドが終わったとき、または 1 件止めたとき (本書「バックグラウンドのコマンドの終わり」) | `task_id`、`status` (`completed` / `failed` / `stopped`) |
@@ -405,6 +406,7 @@ type TurnEnd = {
 type Question = {
   request_id: string;
   questions: { question: string; header: string; options: { label: string; description: string; recommended?: boolean }[]; multi_select: boolean }[];
+  source?: "ask_developer"; // `ask_developer` から出た質問のときだけ付ける。ネイティブの質問ツールには付かない
 };
 type Stopped = {
   reason: "user" | "restarted" | "api_error" | "error" | "credits_required" | "usage_limit"; // conversations.stop_reason と同じ値
@@ -413,6 +415,7 @@ type Stopped = {
   previous_run_state?: RunState; // restarted のときだけ。再起動の前の run_state
   background_tasks?: number; // 止める前の conversations.background_tasks。タスクも止まる stopped だけに入れ、0 なら省く (「バックグラウンドのタスクの数」)
   tasks_stopped?: true; // タスクも止まる stopped に入れる。数が 0 でも入れる。画面がサブエージェントを止まった扱いにするために使う (features/subagent.md「回と状況」)
+  question_cancelled?: true; // 質問のキャンセルで止めた stopped に入れる。画面は、質問の区画を打ち切られた表示にし、区切りの文を「質問をキャンセルしました」にする
 };
 type SubagentStarted = {
   task_id: string; // SDK の task_id。続きの依頼で再開しても変わらない
@@ -497,7 +500,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 - `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる。保存する本文は zstd (水準 3) で圧縮して `content_z` に置き、`lines` は切ったあとの本文から数える
 - `tool_result` の `content` が配列で、`type` が `image` のブロックを含むときは、画像を記録の文字に入れない。文字のブロック (`type` が `text`) の `text` だけを改行でつないで `content` にする。画像のブロックを含まない配列は、配列を JSON の文字にしたまま `content` にする
 - 画像のブロックのうち、`source.type` が `base64` で、`media_type` が `image/png` / `image/jpeg` / `image/gif` / `image/webp` のものを `AgentOutput` の `images` に入れる。ほかの画像のブロック (`source.type` が `url` など) は `omittedImages` に数える
-- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる
+- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる。`ask_developer` の結果の画像は保存しない (回答の記録が同じ画像の識別子を持つ)
 - デコードした大きさが 5 MB を超える画像、21 枚目以降の画像、保存に失敗した画像は保存せず、`omitted_images` に足す。保存の失敗はログに残し、番は止めない
 - 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を保存しない。記録されない画像を残さないためである
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
@@ -522,6 +525,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 | 条件 | `stopped.reason` | `run_state` |
 | --- | --- | --- |
 | 開発者の停止の操作のあとの `result` | `user` | `stopped` |
+| 質問のキャンセルの操作のあとの `result` | `user` (`question_cancelled: true`) | `stopped` |
 | 割り込みで番が終わり、続く指示を受理した | 書かない | 続けて書く `user_message` で `working` |
 | 割り込みで番が終わり、続く指示を受理できず、会話に作業中の状態が残る | `error` | `failed` |
 | 最後の `rate_limit` が `status: "rejected"` で、`overageStatus` が `allowed` / `allowed_warning` でなく、`errorCode` が `credits_required` | `credits_required` | `failed` |
@@ -709,6 +713,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 | 回答待ち・許可待ちのあいだの操作と出来事 | 起きること |
 | --- | --- |
 | 開発者が止める | 保留を「開発者が割り込んだ」で解き、AI とバックグラウンドのタスクを止め、`stopped` (`user`) を書く |
+| 開発者が質問をキャンセルする | 保留を「開発者が質問をキャンセルしました」で解き、送る前の回答を消して質問を回答済みにする。AI とバックグラウンドのタスクを止め、`stopped` (`user`、`question_cancelled: true`) を書く |
 | 開発者が普通に指示を送る | 届く前の指示として預け、その番が `success` で終わったときに届ける (本書「届く前の指示と番の終わり」) |
 | 開発者が割り込みで送る | 保留を解いて AI を止め、預けた指示と新しい指示を 1 通で届ける |
 | 開発者が割り込みで送り、AI を止められない | 指示は届かない。止まった記録は書かず、割り込みを受けた印を割り込む前の値に戻す。番はそのまま続き、終わると「番の終わりの理由」の表のとおりに移る。預けた指示は、番が `success` で終わったときに届く |
@@ -1278,13 +1283,14 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 ランナーの各モジュールは、AI に渡すツールを `AppToolRegistry` に登録する。ツールの中身と会話の種類ごとの渡し方は `features/conversation.md`「AI に渡すツール」が持つ。
 
 ```ts
+type AppToolContent = { type: "text"; text: string } | { type: "image"; mediaType: string; data: Buffer };
 type AppTool = {
   name: string; // Claude Code では mcp__mantra__<name>。Codex の名前は features/agent.md「アプリのツール」に従う
   description: string;
   input: ZodRawShape;
   alwaysLoad: boolean;
   autoAllow?: boolean; // 真なら、実物は mcp__mantra__<name> を options.allowedTools に入れ、許可の確認を出さずに使わせる
-  handler(input: unknown, ctx: { conversationId: string; projectId: string }): Promise<{ text: string; isError: boolean }>;
+  handler(input: unknown, ctx: { conversationId: string; projectId: string }): Promise<{ text: string; isError: boolean; content?: AppToolContent[] }>;
 };
 ```
 
@@ -1293,7 +1299,9 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 
 計画ツールは、会話の種類を問わず登録する。各エージェントの実装はツールを渡し、実行と結果を同じ呼び出し ID で記録する。順序が逆でも、タイムラインは保存した両方から計画を求める。
 
-アプリのツールの処理は、質問の回答を待つために長く返らないことがある (`ask_developer`)。`ask_developer` の処理は、会話の実行の `question()` と同じ手順で `question` の記録と `questions` の行を書き、回答が届くか、割り込みか停止で保留が解けると戻る。戻りの文は、答えを 1 問ずつ `Q: <質問の文>` と `A: <答えの文字列>` にした文とする。
+アプリのツールの処理は、質問の回答を待つために長く返らないことがある (`ask_developer`)。`ask_developer` の処理は、会話の実行の `question()` と同じ手順で `question` の記録と `questions` の行を書き、回答が届くか、割り込みか停止で保留が解けると戻る。戻りの文は、答えを 1 問ずつ `Q: <質問の文>` と `A: <答えの文字列>` にした文とする。回答に画像が添えられていれば、その質問の答えの文の直後に画像の内容ブロックを置く (`features/question-answer.md`「AI への渡し方」)。
+
+アプリのツールの戻りには、`content` に文字と画像の内容ブロックを順に並べられる。`content` があるときは、アダプターは `text` の代わりにその内容ブロックをツールの結果に並べる。`ask_developer` 以外のツールは `content` を返さず、文字だけの戻りのままとする。`ask_developer` の結果に含まれる画像は `tool_result` の記録に保存せず、`omitted_images` にも数えない。同じ画像の識別子を回答の記録が持つためである。
 
 Codex の `item/tool/call` は、登録したツールの入力の検査を `z.strictObject` で先に行わず、`ask_developer` の処理に渡して、`ask_developer` の検査と直し方の文を使う。
 
@@ -1605,7 +1613,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
   採らなかった案: どの会話にも起動し直す案内だけを送る (AI がサブエージェントを起動し直し、途中までの作業を捨てる)。止まったサブエージェントの名前と ID を文に並べる (AI は起動したときのツールの結果で名前と ID を知っている)
 
 - 止まった会話の扱いは `features/conversation.md`「停止・割り込み・再開」に従う
-- 再起動と停止で、保留していた質問の待ちは消える。待ちの消えた質問に回答が届いたら、ランナーは回答を指示の文にして送る。受付時に `answer` (`as_message: true`) を記録する。その場で届けるときは `user_message` (`origin: "answer_text"`) も書く。預かったときは、ほかの指示と同じく配達時に `user_message` を書く
+- 再起動と停止で、保留していた質問の待ちは消える。待ちの消えた質問に回答が届いたら、ランナーは回答を指示の文にして送る。回答に画像があれば、その発言にも画像を付ける (`features/question-answer.md`「回答に画像を添える」)。受付時に `answer` (`as_message: true`) を記録する。その場で届けるときは `user_message` (`origin: "answer_text"`) も書く。預かったときは、ほかの指示と同じく配達時に `user_message` を書く
 - 指示の文は、質問ごとに「Q: <質問の文>」と「A: <回答>」を並べ、質問の間に空行を入れる。秘密の回答の伏せ字は `features/agent.md`「質問と許可の確認」に従う
 - 待ちの消えた許可の確認に答えると、409 を返す。`message` は「AI を動かすプロセスが再起動したため、この確認は無効になりました。指示を送って続けてください。」とする
 - 再開は、保存した `session_id` と `cwd` で `open` し、「再開」の文を送る (「再開と利用枠の戻り」)

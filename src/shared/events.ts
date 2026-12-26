@@ -63,7 +63,11 @@ export const questionsSchema = z.array(
 );
 export const answersSchema = z.record(
   z.string(),
-  z.object({ choices: z.array(z.string()), text: z.string().nullable() }),
+  z.object({
+    choices: z.array(z.string()),
+    text: z.string().nullable(),
+    images: z.array(z.string().min(1)).max(20).optional(),
+  }),
 );
 export type Answers = z.infer<typeof answersSchema>;
 export const hunkSchema = z.object({
@@ -226,6 +230,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       request_id: z.string(),
       questions: questionsSchema,
       secret: z.array(z.number().int().nonnegative()).optional(),
+      source: z.literal("ask_developer").optional(),
     }),
   ),
   event(
@@ -279,6 +284,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       previous_run_state: runStateSchema.optional(),
       background_tasks: z.number().int().positive().optional(),
       tasks_stopped: z.literal(true).optional(),
+      question_cancelled: z.literal(true).optional(),
     }),
   ),
   event(

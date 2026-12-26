@@ -17,6 +17,15 @@ export type QuestionRequest = {
   secret?: number[];
   answerKey?: "index";
   fromSubagent?: boolean;
+  source?: "ask_developer";
+};
+export type AppToolContent =
+  | { type: "text"; text: string }
+  | { type: "image"; mediaType: string; data: Buffer };
+export type AppToolResult = {
+  text: string;
+  isError: boolean;
+  content?: AppToolContent[];
 };
 export type PermissionRequest = {
   requestId: string;
@@ -37,7 +46,7 @@ export type AppTool = {
   handler(
     input: unknown,
     ctx: { conversationId: string; projectId: string },
-  ): Promise<{ text: string; isError: boolean }>;
+  ): Promise<AppToolResult>;
 };
 export type AgentHarness = { path: string };
 export type OpenParams = {

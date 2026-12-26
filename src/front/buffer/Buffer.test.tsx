@@ -562,6 +562,75 @@ describe("発言の帯と札", () => {
     }
   });
 
+  it("質問の選択肢の説明は名前の下の段に block で出し、最大 46rem で折り返し、選択肢の行の間と最後の下に空きを置く", async () => {
+    const { handle, view } = mount({
+      lines: [{ kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 }],
+    });
+    handle.setTail("question", [
+      {
+        kind: "menu",
+        text: "A. はい",
+        cols: ["A. はい", "1 分ごとに戻す"],
+        plain: true,
+        group: "question:0:0",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "B. いいえ",
+        cols: ["B. いいえ", ""],
+        plain: true,
+        group: "question:0:1",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "選択肢にない (自由に書く)",
+        cols: ["選択肢にない (自由に書く)", "選ぶと入力欄が開く"],
+        plain: true,
+        group: "question:0:free",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "回答をまとめて送る (0 / 1 件)",
+        cols: ["回答をまとめて送る (0 / 1 件)", "答えていない質問が 1 件ある"],
+        plain: true,
+        group: "send",
+        seq: 2,
+        main: true,
+      },
+    ]);
+    await nextFrame();
+    const rows = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const rowWith = (value: string) => rows.find((row) => row.textContent?.includes(value))!;
+    const choice = rowWith("A. はい");
+    const description = choice.querySelector<HTMLElement>(".cm-menu-plain-description")!;
+    const noDescription = rowWith("B. いいえ");
+    const free = rowWith("選択肢にない");
+    const send = rowWith("回答をまとめて送る");
+    const sendDescription = send.querySelector<HTMLElement>(".cm-menu-plain-description")!;
+    expect({
+      display: getComputedStyle(description).display,
+      maxWidth: getComputedStyle(description).maxWidth,
+      wrap: getComputedStyle(description).whiteSpace,
+      choicePad: getComputedStyle(choice).paddingBottom,
+      freePad: getComputedStyle(free).paddingBottom,
+      noDescription: noDescription.querySelector(".cm-menu-plain-description"),
+      sendDisplay: getComputedStyle(sendDescription).display,
+      lines: view.state.doc.lines,
+    }).toEqual({
+      display: "block",
+      maxWidth: "46rem",
+      wrap: "normal",
+      choicePad: "4px",
+      freePad: "12px",
+      noDescription: null,
+      sendDisplay: "inline",
+      lines: 5,
+    });
+  });
+
   it("カーソルの行は淡い accent の地を本文の桁に塗り、あなたの発言の帯の地 (raised) と分ける", () => {
     mount({
       lines: [

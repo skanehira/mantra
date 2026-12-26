@@ -165,6 +165,7 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
     saveAnswers: (id, questionSeq, answers) =>
       request(`${path(id)}/answers`, "PUT", { questionSeq, answers }),
     sendAnswers: (id, body) => request(`${path(id)}/answers/send`, "POST", body),
+    cancelQuestion: (id) => request(`${path(id)}/questions/cancel`, "POST"),
     permission: (id, requestId, decision) =>
       request(`${path(id)}/permissions/${encodeURIComponent(requestId)}`, "POST", { decision }),
     stop: (id) => request(`${path(id)}/stop`, "POST"),

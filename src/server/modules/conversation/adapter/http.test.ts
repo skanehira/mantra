@@ -27,6 +27,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import type { AgentScript } from "../../../../shared/agent-script";
 import type {
@@ -1819,6 +1820,180 @@ it("回答を全問まとめて一度だけAIに返し、確認が必要な未�
       .prepare("SELECT answered FROM questions WHERE conversation_id=? ORDER BY id")
       .all(id),
   }).toEqual({ pending: null, questions: [{ answered: 1 }, { answered: 1 }] });
+});
+it("質問をキャンセルすると、ツールにキャンセルのエラーを返し、送る前の回答を消して質問を回答済みにし、質問のキャンセルの停止を記録する", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [
+      {
+        tool: "mcp__mantra__ask_developer",
+        tool_use_id: "ask-cancel",
+        input: {
+          questions: [
+            {
+              text: "期限はどうしますか?",
+              options: [{ label: "30 分", description: "短く切る" }],
+            },
+          ],
+        },
+      },
+      { hold: true },
+    ],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const question = f
+    .runner()
+    .runtime.store.events(id)
+    .find((e) => e.type === "question")!;
+  const image = (await f.upload(id)).body.image.id;
+  const answers = { "0": { choices: ["30 分"], text: "文", images: [image] } };
+  expect(
+    await f.request(`/conversations/${id}/answers`, "PUT", { questionSeq: question.seq, answers }),
+  ).toEqual({ status: 200, body: { pendingAnswers: { questionSeq: question.seq, answers } } });
+  expect(await f.request(`/conversations/${id}/questions/cancel`, "POST")).toEqual({
+    status: 202,
+    body: { runState: "stopped" },
+  });
+  await settled(f, id, "stopped");
+  const events = f.runner().runtime.store.events(id);
+  const toolResult = events.find(
+    (event) => event.type === "tool_result" && event.payload.tool_use_id === "ask-cancel",
+  )!;
+  const stopped = events.find((event) => event.type === "stopped")!;
+  expect({
+    toolResult: toolResult.payload,
+    content: toolResultContent(f.database.sqlite, id, toolResult.seq),
+    stopped: stopped.payload,
+    pending: (await f.snapshot(id)).body.pendingAnswers,
+    question: f.database.sqlite
+      .prepare("SELECT answered FROM questions WHERE conversation_id=? AND seq=?")
+      .get(id, question.seq),
+    answer: events.filter((event) => event.type === "answer").length,
+  }).toEqual({
+    toolResult: {
+      tool_use_id: "ask-cancel",
+      is_error: true,
+      lines: 1,
+      truncated: false,
+      bytes: Buffer.byteLength("開発者が質問をキャンセルしました"),
+    },
+    content: "開発者が質問をキャンセルしました",
+    stopped: { reason: "user", question_cancelled: true, tasks_stopped: true },
+    pending: null,
+    question: { answered: 1 },
+    answer: 0,
+  });
+  const count = f.runner().runtime.store.events(id).length;
+  expect(await f.request(`/conversations/${id}/questions/cancel`, "POST")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "キャンセルする質問がありません" } },
+  });
+  expect({
+    added: f.runner().runtime.store.events(id).length - count,
+    runState: (await f.snapshot(id)).body.conversation.runState,
+  }).toEqual({ added: 0, runState: "stopped" });
+});
+
+it("ネイティブの質問ツールの質問をキャンセルすると、保留をキャンセルの理由で解いて停止する", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [{ ask: [question("期限は?")] }, { hold: true }],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const asked = f
+    .runner()
+    .runtime.store.events(id)
+    .find((e) => e.type === "question")!;
+  const answers = { "0": { choices: ["A"], text: null } };
+  await f.request(`/conversations/${id}/answers`, "PUT", { questionSeq: asked.seq, answers });
+  expect(await f.request(`/conversations/${id}/questions/cancel`, "POST")).toEqual({
+    status: 202,
+    body: { runState: "stopped" },
+  });
+  await settled(f, id, "stopped");
+  const events = f.runner().runtime.store.events(id);
+  expect({
+    refused: f.agent.refusedQuestions.map(({ message }) => message),
+    stopped: events.find((event) => event.type === "stopped")?.payload,
+    pending: (await f.snapshot(id)).body.pendingAnswers,
+    question: f.database.sqlite
+      .prepare("SELECT answered FROM questions WHERE conversation_id=? AND seq=?")
+      .get(id, asked.seq),
+  }).toEqual({
+    refused: ["開発者が質問をキャンセルしました"],
+    stopped: { reason: "user", question_cancelled: true, tasks_stopped: true },
+    pending: null,
+    question: { answered: 1 },
+  });
+});
+
+it("待っている質問が無いときに質問をキャンセルすると、409 を返し、何も変えない", async () => {
+  const f = await fixture();
+  const id = await f.start();
+  const before = {
+    events: f.runner().runtime.store.events(id).length,
+    snapshot: (await f.snapshot(id)).body,
+  };
+  expect(await f.request(`/conversations/${id}/questions/cancel`, "POST")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "キャンセルする質問がありません" } },
+  });
+  expect({
+    events: f.runner().runtime.store.events(id).length,
+    snapshot: (await f.snapshot(id)).body,
+  }).toEqual(before);
+});
+
+it("質問の出どころが ask_developer でない質問に画像を添えた回答は保存も送信も 400 invalid_input で断り、記録しない", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [{ ask: [question("Q1")] }, { hold: true }],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const asked = f
+    .runner()
+    .runtime.store.events(id)
+    .find((e) => e.type === "question")!;
+  const image = (await f.upload(id)).body.image.id;
+  const answers = { "0": { choices: [], text: null, images: [image] } };
+  const invalidImage = { code: "invalid_input", message: "この質問には画像を添えられません" };
+  expect(
+    await f.request(`/conversations/${id}/answers`, "PUT", { questionSeq: asked.seq, answers }),
+  ).toEqual({ status: 400, body: { error: invalidImage } });
+  expect((await f.snapshot(id)).body.pendingAnswers).toBeNull();
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO pending_answers (conversation_id,question_seq,answers,updated_at,revision) VALUES (?,?,?,?,0)",
+    )
+    .run(id, asked.seq, JSON.stringify(answers), 1000);
+  expect(
+    await f.request(`/conversations/${id}/answers/send`, "POST", {
+      questionSeq: asked.seq,
+      confirmUnanswered: false,
+    }),
+  ).toEqual({ status: 400, body: { error: invalidImage } });
+  expect({
+    answer: f
+      .runner()
+      .runtime.store.events(id)
+      .filter((event) => event.type === "answer").length,
+    pending: f.database.sqlite
+      .prepare("SELECT answers FROM pending_answers WHERE conversation_id=? AND question_seq=?")
+      .get(id, asked.seq),
+    question: f.database.sqlite
+      .prepare("SELECT answered FROM questions WHERE conversation_id=? AND seq=?")
+      .get(id, asked.seq),
+  }).toEqual({
+    answer: 0,
+    pending: { answers: JSON.stringify(answers) },
+    question: { answered: 0 },
+  });
 });
 const changedAnswersResponse = {
   status: 409,

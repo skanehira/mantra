@@ -469,7 +469,17 @@ export class ClaudeAgentSdk implements AgentPort {
             const handler = async (value: unknown) => {
               const result = await appTool.handler(value, params.context);
               return {
-                content: [{ type: "text" as const, text: result.text }],
+                content: result.content
+                  ? result.content.map((block) =>
+                      block.type === "text"
+                        ? { type: "text" as const, text: block.text }
+                        : {
+                            type: "image" as const,
+                            data: block.data.toString("base64"),
+                            mimeType: block.mediaType,
+                          },
+                    )
+                  : [{ type: "text" as const, text: result.text }],
                 isError: result.isError,
               };
             };

@@ -180,6 +180,9 @@ const toolTypes = new Set(["tool_use", "tool_result", "diff", "permission_decisi
 const messageMs = 3000;
 const retractPending = "送った発言を取り消しています。入力欄は、取り消しの結果が出てから使えます";
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
+const allowedAnswerImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const maxAnswerImageBytes = 5 * 1024 * 1024;
+const maxAnswerImages = 20;
 const firstInstructionHint =
   "指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。";
 
@@ -205,6 +208,7 @@ class PhoneConversation {
   private localAnswers: { seq: number; answers: Answers } | null = null;
   private answerSaving: Promise<boolean> | null = null;
   private cancelAnswerSave: (() => void) | null = null;
+  private answerUploads = new Map<string, { count: number; promises: Set<Promise<void>> }>();
   private cancelSave: (() => void) | null = null;
   private cancelMessage: (() => void) | null = null;
   private visible = true;
@@ -767,6 +771,93 @@ class PhoneConversation {
       void this.saveAnswers();
     }, 500);
   }
+  answerUploading(question: QuestionEvent, index: number): number {
+    return this.answerUploads.get(`${question.seq}:${index}`)?.count ?? 0;
+  }
+  async uploadAnswerImages(question: QuestionEvent, index: number, files: File[]): Promise<void> {
+    if (question.payload.source !== "ask_developer" || files.length === 0) return;
+    const key = `${question.seq}:${index}`;
+    const entry = this.answerUploads.get(key) ?? { count: 0, promises: new Set() };
+    this.answerUploads.set(key, entry);
+    const task = this.uploadAnswerFiles(question, index, files, entry);
+    entry.promises.add(task);
+    this.changed();
+    try {
+      await task;
+    } finally {
+      entry.promises.delete(task);
+      if (entry.count === 0 && entry.promises.size === 0) this.answerUploads.delete(key);
+      this.changed();
+    }
+  }
+  private async uploadAnswerFiles(
+    question: QuestionEvent,
+    index: number,
+    files: File[],
+    entry: { count: number; promises: Set<Promise<void>> },
+  ): Promise<void> {
+    const valid: File[] = [];
+    for (const file of files) {
+      if (!allowedAnswerImageTypes.includes(file.type) || file.size > maxAnswerImageBytes) {
+        this.notify("画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです");
+        continue;
+      }
+      if (
+        (this.answers(question)[index]?.images?.length ?? 0) + entry.count + valid.length >=
+        maxAnswerImages
+      ) {
+        this.notify("画像は 1 問に 20 枚までです");
+        break;
+      }
+      valid.push(file);
+    }
+    if (!valid.length) return;
+    entry.count += valid.length;
+    this.changed();
+    for (const file of valid) {
+      try {
+        const { image } = await this.services.api.upload(this.store.id, file);
+        entry.count -= 1;
+        this.changeAnswers(question, (answers) => {
+          const answer = answers[index] ?? { choices: [], text: null };
+          return {
+            ...answers,
+            [index]: {
+              choices: answer.choices,
+              text: answer.text,
+              images: [...(answer.images ?? []), image.id],
+            },
+          };
+        });
+        void this.saveAnswers();
+      } catch (error) {
+        entry.count -= 1;
+        this.notify(reason(error));
+      }
+      this.changed();
+    }
+  }
+  removeAnswerImage(question: QuestionEvent, index: number, imageId: string): void {
+    const current = this.answers(question)[index];
+    if (!current?.images?.includes(imageId)) return;
+    this.changeAnswers(question, (answers) => {
+      const answer = answers[index];
+      if (!answer?.images?.includes(imageId)) return answers;
+      const images = answer.images.filter((id) => id !== imageId);
+      const { images: _, ...rest } = answer;
+      return { ...answers, [index]: images.length ? { ...rest, images } : rest };
+    });
+    void this.saveAnswers();
+  }
+  private async waitAnswerUploads(question: QuestionEvent): Promise<void> {
+    for (;;) {
+      const pending = [...this.answerUploads.entries()]
+        .filter(([key]) => key.startsWith(`${question.seq}:`))
+        .flatMap(([, entry]) => [...entry.promises]);
+      if (!pending.length) return;
+      await Promise.allSettled(pending);
+    }
+  }
   private flushAnswers(): void {
     if (!this.cancelAnswerSave) return;
     this.cancelAnswerSave();
@@ -817,12 +908,16 @@ class PhoneConversation {
       }
     }
   }
+  async cancelQuestion(): Promise<void> {
+    await this.run(() => this.services.actions.cancelQuestion(this.store.id));
+  }
   async sendAnswers(question: QuestionEvent): Promise<void> {
     this.cancelAnswerSave?.();
     this.cancelAnswerSave = null;
     this.sending = true;
     this.changed();
     try {
+      await this.waitAnswerUploads(question);
       if (!(await this.saveAnswers())) return;
       const answers = this.answers(question);
       const count = answeredCount(answers);
@@ -846,12 +941,17 @@ class PhoneConversation {
 }
 
 function withText(answers: Answers, index: number, text: string): Answers {
-  return { ...answers, [index]: { choices: answers[index]?.choices ?? [], text } };
+  const answer = answers[index];
+  return {
+    ...answers,
+    [index]: { ...answer, choices: answer?.choices ?? [], text },
+  };
 }
 
 function answeredCount(answers: Answers): number {
-  return Object.values(answers).filter((answer) => answer.choices.length || answer.text?.trim())
-    .length;
+  return Object.values(answers).filter(
+    (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
+  ).length;
 }
 
 function toggle(answers: Answers, index: number, label: string, multi: boolean): Answers {
@@ -870,17 +970,21 @@ function QuestionBlock({
   answers,
   conversation,
   terms,
+  onOpenImages,
 }: {
   question: QuestionEvent;
   state: "pending" | "answered" | "retired";
   answers: Answers;
   conversation?: PhoneConversation | null;
   terms?: readonly string[];
+  onOpenImages: OpenImages;
 }) {
   const pending = state === "pending";
   const [openFree, setOpenFree] = useState<Record<number, boolean>>({});
+  const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
   const count = answeredCount(answers);
   const total = question.payload.questions.length;
+  const imageAllowed = question.payload.source === "ask_developer";
   return (
     <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
       <div className="border-l-2 border-line pl-3">
@@ -889,8 +993,16 @@ function QuestionBlock({
           const hasOptions = item.options.length > 0;
           const answer = answers[index];
           const text = answer?.text ?? "";
+          const images = pending && imageAllowed ? (answer?.images ?? []) : [];
+          const viewerImages = conversation
+            ? images.map((id, imageIndex) => ({
+                url: conversationImageUrl(conversation.store.id, id),
+                alt: `画像 ${imageIndex + 1} / ${images.length}`,
+              }))
+            : [];
           const showInput =
-            pending && (hasOptions ? openFree[index] === true || text !== "" : true);
+            pending &&
+            (hasOptions ? openFree[index] === true || text !== "" || images.length > 0 : true);
           return (
             <div key={index} role="group" aria-label={`Q${index + 1}`} className="min-w-0 py-2">
               <p className="break-words font-bold">
@@ -946,19 +1058,76 @@ function QuestionBlock({
                   </button>
                 ) : null}
                 {showInput ? (
-                  <textarea
-                    data-1p-ignore=""
-                    aria-label={
-                      hasOptions ? `Q${index + 1} に自由に答える` : `Q${index + 1} への回答`
-                    }
-                    placeholder={hasOptions ? "選択肢にない場合はここに書く" : "回答を書く"}
-                    rows={2}
-                    defaultValue={text}
-                    className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6"
-                    onChange={(event) =>
-                      conversation?.writeAnswer(question, index, event.target.value)
-                    }
-                  />
+                  <>
+                    <textarea
+                      data-1p-ignore=""
+                      aria-label={
+                        hasOptions ? `Q${index + 1} に自由に答える` : `Q${index + 1} への回答`
+                      }
+                      placeholder={hasOptions ? "選択肢にない場合はここに書く" : "回答を書く"}
+                      rows={2}
+                      defaultValue={text}
+                      className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6"
+                      onChange={(event) =>
+                        conversation?.writeAnswer(question, index, event.target.value)
+                      }
+                    />
+                    {imageAllowed ? (
+                      <div className="mt-2 flex items-start gap-2">
+                        <button
+                          type="button"
+                          aria-label="画像を足す"
+                          disabled={
+                            !pending ||
+                            (conversation?.sending ?? false) ||
+                            (conversation?.retracting ?? false)
+                          }
+                          className="button-content h-11 min-w-11 shrink-0 text-accent disabled:opacity-50"
+                          onClick={() => inputRefs.current[index]?.click()}
+                        >
+                          <span aria-hidden="true" className="button-icon button-icon-add" />
+                        </button>
+                        <input
+                          ref={(element) => {
+                            inputRefs.current[index] = element;
+                          }}
+                          type="file"
+                          accept="image/png,image/jpeg,image/gif,image/webp"
+                          multiple
+                          aria-label={`Q${index + 1} の回答の画像`}
+                          className="sr-only"
+                          disabled={
+                            !pending ||
+                            (conversation?.sending ?? false) ||
+                            (conversation?.retracting ?? false)
+                          }
+                          onChange={(event) => {
+                            const files = [...(event.target.files ?? [])];
+                            event.target.value = "";
+                            if (conversation && files.length)
+                              void conversation.uploadAnswerImages(question, index, files);
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <AttachedImages
+                            images={viewerImages}
+                            uploading={conversation?.answerUploading(question, index) ?? 0}
+                            disabled={
+                              !pending ||
+                              (conversation?.sending ?? false) ||
+                              (conversation?.retracting ?? false)
+                            }
+                            onOpen={(imageIndex) => onOpenImages(viewerImages, imageIndex)}
+                            onRemove={(imageIndex) => {
+                              const imageId = images[imageIndex];
+                              if (conversation && imageId)
+                                conversation.removeAnswerImage(question, index, imageId);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
                 ) : null}
               </div>
               {!pending && text ? (
@@ -987,6 +1156,15 @@ function QuestionBlock({
               答えていない質問が {total - count} 件あります。このまま送ることもできます。
             </p>
           ) : null}
+          <button
+            type="button"
+            className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] text-wait"
+            onClick={() => {
+              if (conversation) void conversation.cancelQuestion();
+            }}
+          >
+            質問をキャンセル
+          </button>
         </>
       ) : null}
     </div>
@@ -1406,6 +1584,7 @@ function EventView({
         state={pending ? "pending" : answers ? "answered" : "retired"}
         answers={pending ? conversation.answers(event) : (answers ?? {})}
         conversation={conversation}
+        onOpenImages={onOpenImages}
       />
     );
   }
@@ -3259,6 +3438,7 @@ function PreviewEvent({
         answers={answers ?? {}}
         conversation={null}
         terms={terms}
+        onOpenImages={onOpenImages}
       />
     );
   }

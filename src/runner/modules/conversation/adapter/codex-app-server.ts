@@ -15,6 +15,7 @@ import type {
   AgentPort,
   AgentSession,
   AppTool,
+  AppToolContent,
   CompleteError,
   CompleteParams,
   OpenParams,
@@ -218,8 +219,17 @@ const commandsFrom = (listed: Awaited<ReturnType<typeof readSkills>>) =>
   listed.data.flatMap(({ skills }) =>
     skills.filter(({ enabled }) => enabled).map(({ name, description }) => ({ name, description })),
   );
-const toolResult = (text: string, success: boolean) => ({
-  contentItems: [{ type: "inputText", text }],
+const toolResult = (text: string, success: boolean, content?: AppToolContent[]) => ({
+  contentItems: content
+    ? content.map((block) =>
+        block.type === "text"
+          ? { type: "inputText", text: block.text }
+          : {
+              type: "inputImage",
+              imageUrl: `data:${block.mediaType};base64,${block.data.toString("base64")}`,
+            },
+      )
+    : [{ type: "inputText", text }],
   success,
 });
 const textInput = (text: string) => ({ type: "text", text, text_elements: [] });
@@ -1104,7 +1114,7 @@ class CodexSession implements AgentSession {
         }
         try {
           const result = await registered.handler(input, this.params.context);
-          return toolResult(result.text, !result.isError);
+          return toolResult(result.text, !result.isError, result.content);
         } catch (error) {
           return toolResult(codexErrorMessage(error), false);
         }

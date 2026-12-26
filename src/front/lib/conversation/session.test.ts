@@ -13,6 +13,7 @@ import { Realtime, type RealtimeSocket } from "../realtime";
 import { unlocatedConsultationNotice } from "../../../shared/progress/draft";
 import { ConversationApiError } from "./api";
 import { ConversationSession } from "./session";
+import type { ConversationLine } from "./lines";
 import type { ConversationApi, DraftContent, DraftRequest, Event, Snapshot } from "./types";
 
 const event = (seq: number): Event => ({
@@ -114,6 +115,7 @@ function fixture(
     },
     saveAnswers: async () => ({ pendingAnswers: null }),
     sendAnswers: async () => {},
+    cancelQuestion: async () => {},
     permission: async () => {},
     stop: async () => {},
     stopBackgroundTask: async () => ({ stopped: true as const }),
@@ -932,6 +934,7 @@ async function answeringFixture(
     { question: "どちらですか", header: "確認", options: [], multi_select: false },
   ],
   view: "conversation" | "stock-thread" = "conversation",
+  source?: "ask_developer",
 ) {
   const f = fixture(view);
   f.data.conversation.lastSeq = 2;
@@ -943,6 +946,7 @@ async function answeringFixture(
     payload: {
       request_id: "q",
       questions,
+      ...(source ? { source } : {}),
     },
   });
   await f.session.load();
@@ -1003,6 +1007,7 @@ it("別の指示を受け付けても回答を残し、ツール実行が届い�
       "回答を書く",
       "→ あなたの回答 (まだ送っていない): こちらです",
       "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
+      "質問をキャンセル",
     ]);
     f.session.receiveEvent(tool);
     await openGroups(f);
@@ -1070,6 +1075,378 @@ it("質問が差し替わったときは前の入力欄から保存せず、新�
   } finally {
     disconnect();
   }
+});
+
+describe("自由回答の入力欄の画像", () => {
+  const imageQuestion = {
+    question: "どちらですか",
+    header: "確認",
+    options: [],
+    multi_select: false,
+  };
+  const png = (name = "a.png") => new File(["image"], name, { type: "image/png" });
+  const savePending = (f: ReturnType<typeof fixture>) => {
+    const saves: NonNullable<Snapshot["pendingAnswers"]>[] = [];
+    f.api.saveAnswers = async (_id, questionSeq, answers) => {
+      const pendingAnswers = { questionSeq, answers };
+      saves.push(pendingAnswers);
+      f.data.pendingAnswers = pendingAnswers;
+      return { pendingAnswers };
+    };
+    return saves;
+  };
+
+  it("ask_developer の質問では画像を貼って決め、画像だけの回答を保存して質問の区画に並べる", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    const saves = savePending(f);
+    let uploads = 0;
+    f.api.upload = async () => ({ image: { id: `img-${++uploads}` } });
+    try {
+      await openAnswer();
+      const prompt = controller.snapshot().prompt!;
+      expect({
+        allowEmpty: prompt.allowEmpty,
+        images: prompt.images,
+        pastedImages: prompt.pastedImages,
+        imageTogether: prompt.imageTogether,
+        paste: typeof prompt.paste,
+        removeImage: typeof prompt.removeImage,
+        clearImages: typeof prompt.clearImages,
+      }).toEqual({
+        allowEmpty: true,
+        images: 0,
+        pastedImages: [],
+        imageTogether: true,
+        paste: "function",
+        removeImage: "function",
+        clearImages: "function",
+      });
+
+      prompt.paste!([png()]);
+      await vi.waitFor(() =>
+        expect(controller.snapshot().prompt?.pastedImages).toEqual([
+          { id: "img-1", url: "/api/conversations/c1/images/img-1" },
+        ]),
+      );
+      expect(controller.snapshot().prompt?.images).toBe(1);
+
+      expect(await controller.submitPrompt("")).toBe(true);
+      expect(saves).toEqual([
+        { questionSeq: 2, answers: { "0": { choices: [], text: "", images: ["img-1"] } } },
+      ]);
+      const lines = f.lines() as ConversationLine[];
+      expect(
+        lines
+          .filter((line) => line.kind === "image" || line.text.includes("あなたの回答"))
+          .map(({ kind, text, image }) => ({ kind, text, image })),
+      ).toEqual([
+        { kind: "text", text: "→ あなたの回答 (まだ送っていない)", image: undefined },
+        {
+          kind: "image",
+          text: "画像 1 / 1",
+          image: {
+            url: "/api/conversations/c1/images/img-1",
+            alt: "画像 1 / 1",
+          },
+        },
+      ]);
+      expect(f.shown()).toContain("回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く");
+      const image = lines.find((line) => line.kind === "image")!;
+      void image.open?.();
+      expect(controller.snapshot().imageModal).toMatchObject({
+        urls: ["/api/conversations/c1/images/img-1"],
+        index: 0,
+      });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("文も画像も空で決めると保存せず、ask_developer の質問では画像を貼るか尋ねる", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    const saves = savePending(f);
+    try {
+      await openAnswer();
+      await controller.submitPrompt("   ");
+      expect({
+        saves,
+        notice: controller.snapshot().notice,
+        open: controller.snapshot().prompt?.label,
+      }).toEqual({
+        saves: [],
+        notice: { kind: "error", message: "回答を書くか、画像を貼ってください" },
+        open: "Q1 への回答",
+      });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("ネイティブの質問の自由回答では画像を渡さず、貼り付けや画像の段の操作を持たない", async () => {
+    const { controller, disconnect, openAnswer } = await answeringFixture([imageQuestion]);
+    try {
+      await openAnswer();
+      const prompt = controller.snapshot().prompt!;
+      expect({
+        allowEmpty: prompt.allowEmpty,
+        images: prompt.images,
+        pastedImages: prompt.pastedImages,
+        imageTogether: prompt.imageTogether,
+        paste: typeof prompt.paste,
+        removeImage: typeof prompt.removeImage,
+        clearImages: typeof prompt.clearImages,
+      }).toEqual({
+        allowEmpty: undefined,
+        images: undefined,
+        pastedImages: undefined,
+        imageTogether: undefined,
+        paste: "undefined",
+        removeImage: "undefined",
+        clearImages: "undefined",
+      });
+      await controller.command("images clear");
+      expect(controller.snapshot().notice).toEqual({
+        kind: "error",
+        message: "画像を貼れる入力欄を開いてから使ってください",
+      });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("画像の形式・大きさ・1 問の枚数の上限を超えた画像は添えず、文を出す", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    let uploads = 0;
+    f.api.upload = async () => ({ image: { id: `img-${++uploads}` } });
+    try {
+      await openAnswer();
+      const prompt = () => controller.snapshot().prompt!;
+      prompt().paste!([new File(["x"], "a.txt", { type: "text/plain" })]);
+      expect({
+        images: prompt().images,
+        notice: controller.snapshot().notice,
+      }).toEqual({
+        images: 0,
+        notice: { kind: "error", message: "画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです" },
+      });
+      prompt().paste!([
+        new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" }),
+      ]);
+      expect(prompt().images).toBe(0);
+
+      prompt().paste!(Array.from({ length: 20 }, (_, index) => png(`a${index}.png`)));
+      await vi.waitFor(() => expect(prompt().images).toBe(20));
+      await vi.waitFor(() =>
+        expect(prompt().pastedImages?.every((image) => !image.loading)).toBe(true),
+      );
+      prompt().paste!([png("21.png")]);
+      expect({
+        images: prompt().images,
+        notice: controller.snapshot().notice,
+      }).toEqual({
+        images: 20,
+        notice: { kind: "error", message: "画像は 1 問に 20 枚までです" },
+      });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("画像の段で外しただけでは保存せず、Esc で閉じると貼った画像と文を捨てて前の回答を残す", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    f.data.pendingAnswers = {
+      questionSeq: 2,
+      answers: { "0": { choices: [], text: "前の文", images: ["img-old"] } },
+    };
+    await f.session.refresh();
+    const saves = savePending(f);
+    let uploads = 0;
+    f.api.upload = async () => ({ image: { id: `img-new-${++uploads}` } });
+    try {
+      await openAnswer();
+      expect({
+        text: controller.promptText(),
+        images: controller.snapshot().prompt?.pastedImages,
+      }).toEqual({
+        text: "前の文",
+        images: [{ id: "img-old", url: "/api/conversations/c1/images/img-old" }],
+      });
+      controller.snapshot().prompt!.removeImage!("img-old");
+      expect(controller.snapshot().prompt?.images).toBe(0);
+      controller.snapshot().prompt!.paste!([png("new.png")]);
+      await vi.waitFor(() =>
+        expect(controller.snapshot().prompt?.pastedImages).toEqual([
+          { id: "img-new-1", url: "/api/conversations/c1/images/img-new-1" },
+        ]),
+      );
+      controller.setPromptDraft("新しい文");
+      controller.closePrompt();
+      expect({ saves, open: controller.snapshot().prompt }).toEqual({ saves, open: null });
+
+      await openAnswer();
+      expect({
+        text: controller.promptText(),
+        images: controller.snapshot().prompt?.pastedImages,
+      }).toEqual({
+        text: "前の文",
+        images: [{ id: "img-old", url: "/api/conversations/c1/images/img-old" }],
+      });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it(":images clear で自由回答の入力欄の画像をすべて外し、決めるまで保存しない", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    f.data.pendingAnswers = {
+      questionSeq: 2,
+      answers: {
+        "0": { choices: [], text: null, images: ["img-a", "img-b"] },
+      },
+    };
+    await f.session.refresh();
+    const saves = savePending(f);
+    try {
+      await openAnswer();
+      await controller.command("images clear");
+      expect({
+        saves,
+        images: controller.snapshot().prompt?.images,
+        pastedImages: controller.snapshot().prompt?.pastedImages,
+      }).toEqual({ saves: [], images: 0, pastedImages: [] });
+      expect(await controller.submitPrompt("文")).toBe(true);
+      expect(saves).toEqual([{ questionSeq: 2, answers: { "0": { choices: [], text: "文" } } }]);
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("入力欄を開いている間にほかの端末が回答の画像を変えると、この端末で変えていなければ反映し、変えた画像は残す", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    f.data.pendingAnswers = {
+      questionSeq: 2,
+      answers: {
+        "0": { choices: [], text: "文", images: ["img-a", "img-b"] },
+      },
+    };
+    await f.session.refresh();
+    try {
+      await openAnswer();
+      f.data.pendingAnswers = {
+        questionSeq: 2,
+        answers: { "0": { choices: [], text: "文", images: ["img-b", "img-c"] } },
+      };
+      await f.session.refresh();
+      expect(controller.snapshot().prompt?.pastedImages).toEqual([
+        { id: "img-b", url: "/api/conversations/c1/images/img-b" },
+        { id: "img-c", url: "/api/conversations/c1/images/img-c" },
+      ]);
+
+      controller.snapshot().prompt!.removeImage!("img-c");
+      f.data.pendingAnswers = {
+        questionSeq: 2,
+        answers: { "0": { choices: [], text: "文", images: ["img-c", "img-d"] } },
+      };
+      await f.session.refresh();
+      expect(controller.snapshot().prompt?.pastedImages).toEqual([
+        { id: "img-d", url: "/api/conversations/c1/images/img-d" },
+      ]);
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("画像を上げているあいだに決めると、上げ終わるのを待ってから保存する", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    const saves = savePending(f);
+    const uploaded = deferred();
+    f.api.upload = async () => {
+      await uploaded.promise;
+      return { image: { id: "img-1" } };
+    };
+    try {
+      await openAnswer();
+      controller.snapshot().prompt!.paste!([png()]);
+      expect(controller.snapshot().prompt?.pastedImages).toEqual([
+        { id: "upload:1", url: "", loading: true },
+      ]);
+      controller.setPromptDraft("文");
+      const submitting = controller.submitPrompt("文");
+      await Promise.resolve();
+      expect(saves).toEqual([]);
+      uploaded.resolve();
+      expect(await submitting).toBe(true);
+      expect(saves).toEqual([
+        { questionSeq: 2, answers: { "0": { choices: [], text: "文", images: ["img-1"] } } },
+      ]);
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("画像を上げているあいだに決めてから回答をまとめて送ると、上げ終わった画像を 1 回だけ保存して送る", async () => {
+    const { f, controller, disconnect, openAnswer, context } = await answeringFixture(
+      [imageQuestion],
+      "conversation",
+      "ask_developer",
+    );
+    const saves = savePending(f);
+    const sends: unknown[][] = [];
+    f.api.sendAnswers = async (...args) => {
+      sends.push(args);
+    };
+    const uploaded = deferred();
+    f.api.upload = async () => {
+      await uploaded.promise;
+      return { image: { id: "img-1" } };
+    };
+    try {
+      await openAnswer();
+      controller.setPromptDraft("文");
+      controller.snapshot().prompt!.paste!([png()]);
+      const submitting = controller.submitPrompt("文");
+      await Promise.resolve();
+      expect({ saves, sends }).toEqual({ saves: [], sends: [] });
+      uploaded.resolve();
+      await submitting;
+      expect(saves).toEqual([
+        { questionSeq: 2, answers: { "0": { choices: [], text: "文", images: ["img-1"] } } },
+      ]);
+      await controller.run("conversation.answers.send", context);
+      expect(sends).toEqual([["c1", { confirmUnanswered: false, questionSeq: 2 }]]);
+      expect(saves).toHaveLength(1);
+    } finally {
+      disconnect();
+    }
+  });
 });
 
 const firstQuestion = {
@@ -1531,6 +1908,7 @@ it("選択式の質問の選択肢の行は、1 行ずつ別の並びに分か�
       ["B. 方式B"],
       ["選択肢にない (自由に書く)"],
       ["回答をまとめて送る (0 / 2 件)  答えていない質問が 2 件ある"],
+      ["質問をキャンセル"],
     ]);
   } finally {
     disconnect();
@@ -1588,6 +1966,12 @@ it("改行を含む質問文と回答は 1 行ずつに分けて表示し、選�
         text: "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
         action: "conversation.answers.send",
         seqLine: 9,
+      },
+      {
+        kind: "menu",
+        text: "質問をキャンセル",
+        action: "conversation.question.cancel",
+        seqLine: 10,
       },
     ]);
   } finally {
@@ -1669,6 +2053,18 @@ it("（US-016）質問の文の行にだけ Markdown の印を付け、選択肢
         seq: 2,
         main: true,
         seqLine: 11,
+      },
+      {
+        kind: "menu",
+        text: "質問をキャンセル",
+        cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+        plain: true,
+        action: "conversation.question.cancel",
+        menuTarget: '["c1",2,"q","conversation.question.cancel"]',
+        group: "question-cancel",
+        seq: 2,
+        danger: true,
+        seqLine: 12,
       },
     ]);
   } finally {
@@ -2147,6 +2543,7 @@ it("（US-014）新形式の ask_developer の呼び出しは成功すると本�
     "B. 次の処理",
     "選択肢にない (自由に書く)",
     "回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+    "質問をキャンセル",
   ]);
   expect(f.session.bodyLines().map((line) => line.text)).toEqual(f.shown());
 });
@@ -6541,5 +6938,95 @@ describe("マージ承認の会話", () => {
     });
     unregister();
     disconnect();
+  });
+});
+
+describe("質問のキャンセル", () => {
+  it("質問をキャンセルすると、キャンセルの要求を送り、打ち切られた質問を履歴に移して区切りの文を出す", async () => {
+    const { f, controller, disconnect, context } = await answeringFixture();
+    const cancelled: string[] = [];
+    f.api.cancelQuestion = async (id) => {
+      cancelled.push(id);
+    };
+    try {
+      expect(f.lines().find((line) => line.action === "conversation.question.cancel")).toEqual({
+        kind: "menu",
+        text: "質問をキャンセル",
+        cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+        plain: true,
+        action: "conversation.question.cancel",
+        menuTarget: '["c1",2,"q","conversation.question.cancel"]',
+        group: "question-cancel",
+        seq: 2,
+        danger: true,
+        seqLine: 3,
+      });
+      await controller.run("conversation.question.cancel", context);
+      expect(cancelled).toEqual(["c1"]);
+      f.data.pendingAnswers = {
+        questionSeq: 2,
+        answers: { "0": { choices: [], text: "前の文" } },
+      };
+      f.session.receiveEvent({
+        seq: 3,
+        createdAt: 3,
+        type: "stopped",
+        payload: { reason: "user", question_cancelled: true },
+      });
+      expect(f.lines().map(({ kind, text, action }) => ({ kind, text, action }))).toEqual([
+        { kind: "speaker", text: "AI", action: undefined },
+        { kind: "text", text: "発言1", action: undefined },
+        { kind: "ask", text: "Q1. どちらですか", action: undefined },
+        { kind: "text", text: "", action: undefined },
+        { kind: "separator", text: "質問をキャンセルしました", action: undefined },
+      ]);
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("回答の入力欄を開いているときに質問がキャンセルされると、書いた文を捨てて入力欄を閉じ、エラーは出さない", async () => {
+    const { f, controller, disconnect, openAnswer } = await answeringFixture();
+    f.data.pendingAnswers = {
+      questionSeq: 2,
+      answers: { "0": { choices: [], text: "前の文" } },
+    };
+    try {
+      await openAnswer();
+      controller.setPromptDraft("捨てる文");
+      f.session.receiveEvent({
+        seq: 3,
+        createdAt: 3,
+        type: "stopped",
+        payload: { reason: "user", question_cancelled: true },
+      });
+      expect({
+        prompt: controller.snapshot().prompt,
+        notice: controller.snapshot().notice,
+        cancel: f.lines().some((line) => line.action === "conversation.question.cancel"),
+        pendingAnswer: f.shown().some((text) => text.startsWith("→ あなたの回答")),
+      }).toEqual({ prompt: null, notice: null, cancel: false, pendingAnswer: false });
+    } finally {
+      disconnect();
+    }
+  });
+
+  it("質問をキャンセルできなかったときは、サーバーのメッセージをエラーとして出し、質問の区画を残す", async () => {
+    const { f, controller, disconnect, context } = await answeringFixture();
+    f.api.cancelQuestion = async () => {
+      throw new ConversationApiError(409, "conflict", "キャンセルする質問がありません");
+    };
+    try {
+      await controller.run("conversation.question.cancel", context);
+      expect({
+        notice: controller.snapshot().notice,
+        cancel: f.lines().some((line) => line.action === "conversation.question.cancel"),
+      }).toEqual({
+        notice: { kind: "error", message: "キャンセルする質問がありません" },
+        cancel: true,
+      });
+    } finally {
+      disconnect();
+    }
   });
 });

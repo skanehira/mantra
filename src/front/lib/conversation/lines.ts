@@ -1,10 +1,11 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
+import { formatAnswerValue } from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
-import type { LineInfo, QuoteCardPart } from "../../buffer/line";
+import type { LineInfo, OpenImages, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
 import { shownQuoteLines, type SentQuoteRange } from "../stock/sent-quotes";
 import type { Event } from "./types";
@@ -84,7 +85,9 @@ export function stoppedText(
   detail?: string,
   resetsAt?: number | null,
   closed = false,
+  questionCancelled = false,
 ): string {
+  if (questionCancelled) return "質問をキャンセルしました";
   switch (reason) {
     case "user":
       return "止めました";
@@ -364,7 +367,9 @@ export function questionDisplayLines(
   question: Extract<Event, { type: "question" }>,
   answers: Answers,
   display: QuestionDisplay,
-): LineInfo[] {
+  conversationId?: string,
+  openImages?: OpenImages,
+): ConversationLine[] {
   const pending = display === "pending";
   const lines = question.payload.questions.flatMap((item, index): LineInfo[] => {
     const answer = answers[index];
@@ -403,6 +408,37 @@ export function questionDisplayLines(
           },
         ]
       : [];
+    const answerLines: ConversationLine[] = [];
+    const text = answer?.text ?? "";
+    const images = pending ? (answer?.images ?? []) : [];
+    if (text || images.length) {
+      answerLines.push(
+        ...splitLines({
+          kind: "text",
+          text:
+            pending && !text
+              ? "→ あなたの回答 (まだ送っていない)"
+              : `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${text}`,
+          noQuote: true,
+          seq: question.seq,
+        }),
+      );
+      if (images.length && conversationId) {
+        const urls = images.map((imageId) => conversationImageUrl(conversationId, imageId));
+        answerLines.push(
+          ...images.map((_, imageIndex): ConversationLine => {
+            const alt = `画像 ${imageIndex + 1} / ${images.length}`;
+            return {
+              kind: "image",
+              text: alt,
+              seq: question.seq,
+              image: { url: urls[imageIndex]!, alt },
+              ...(openImages ? { open: () => openImages(urls, imageIndex) } : {}),
+            };
+          }),
+        );
+      }
+    }
     return [
       ...splitLines({
         kind: "ask",
@@ -415,19 +451,12 @@ export function questionDisplayLines(
       ...(display === "retired" && !hasOptions
         ? [{ kind: "text" as const, text: "", seq: question.seq }]
         : []),
-      ...(answer?.text
-        ? splitLines({
-            kind: "text",
-            text: `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${answer.text}`,
-            noQuote: true,
-            seq: question.seq,
-          })
-        : []),
+      ...answerLines,
     ];
   });
   if (pending) {
     const count = Object.values(answers).filter(
-      (answer) => answer.choices.length || answer.text?.trim(),
+      (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
     ).length;
     const total = question.payload.questions.length;
     const description =
@@ -441,6 +470,16 @@ export function questionDisplayLines(
       group: "send",
       seq: question.seq,
       main: true,
+    });
+    lines.push({
+      kind: "menu",
+      text: "質問をキャンセル",
+      cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+      plain: true,
+      action: "conversation.question.cancel",
+      group: "question-cancel",
+      seq: question.seq,
+      danger: true,
     });
   }
   return lines.map((line, seqLine) => ({ ...line, seqLine }));
@@ -562,11 +601,22 @@ export function eventLines(
         : lines;
     }
     case "answer": {
-      const answers = Object.entries(event.payload.answers).map(
-        ([index, answer]) =>
-          `Q${Number(index) + 1}: ${[answer.choices.join("、"), answer.text].filter(Boolean).join(": ")}`,
+      const entries = Object.entries(event.payload.answers);
+      const answers = entries.map(
+        ([index, answer]) => `Q${Number(index) + 1}: ${formatAnswerValue(answer)}`,
       );
-      return [line("speaker", "あなた"), ...(answers.length === 0 ? [] : body(answers.join("\n")))];
+      const images = entries.flatMap(([, answer]) => answer.images ?? []);
+      return [
+        line("speaker", "あなた"),
+        ...(answers.length === 0 ? [] : body(answers.join("\n"))),
+        ...images.map((imageId, index): ConversationLine => {
+          const alt = `画像 ${index + 1} / ${images.length}`;
+          return {
+            ...line("image", alt),
+            image: { url: conversationImageUrl(id, imageId), alt },
+          };
+        }),
+      ];
     }
     case "permission_decision":
       return [line("note", event.payload.behavior === "allow" ? "許可しました" : "拒否しました")];
@@ -574,7 +624,13 @@ export function eventLines(
       return [
         line(
           "separator",
-          stoppedText(event.payload.reason, event.payload.detail, event.payload.resets_at),
+          stoppedText(
+            event.payload.reason,
+            event.payload.detail,
+            event.payload.resets_at,
+            false,
+            event.payload.question_cancelled === true,
+          ),
         ),
       ];
     case "agent_changed": {

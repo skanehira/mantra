@@ -201,3 +201,145 @@ test("質問の選択肢は枠のない行として出て、カーソルの行�
   await capture(page, "ストックの送るボタンの並び");
   expect(errors).toEqual([]);
 });
+
+test("500 字の説明の選択肢は名前の下の段で折り返し、横スクロールが出ない", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  const now = Date.now();
+  const description = "あ".repeat(500);
+  const snapshot: Snapshot = {
+    conversation: {
+      id: "c1",
+      projectId: "p1",
+      projectName: "shop-api",
+      kind: "chat",
+      apiProvider: null,
+      agent: "claude",
+      parentConversationId: null,
+      title: "在庫の戻し方",
+      cwd: "/fixture/shop-api",
+      worktree: null,
+      runState: "waiting_answer",
+      stopReason: null,
+      resetsAt: null,
+      lastSeq: 2,
+      lastReadSeq: 2,
+      lastPosition: null,
+      closedAt: null,
+    },
+    draft: null,
+    queue: [],
+    pendingAnswers: null,
+    pendingPermission: null,
+    backgroundWait: null,
+  };
+  const events: Event[] = [
+    {
+      seq: 1,
+      createdAt: now - 60_000,
+      type: "assistant_text",
+      payload: { text: "確認したいことがあります。", parent_tool_use_id: null },
+    },
+    {
+      seq: 2,
+      createdAt: now - 30_000,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        questions: [
+          {
+            question: "在庫を戻す方法は?",
+            header: "方法",
+            multi_select: false,
+            options: [{ label: "長い説明", description, recommended: true }],
+          },
+        ],
+      },
+    },
+  ];
+  await page.routeWebSocket("**/ws", forwardInboxSubscription);
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/conversations/c1/stock") return route.fulfill({ json: { items: [] } });
+      if (path === "/api/conversations/c1/threads") return route.fulfill({ json: { threads: [] } });
+      if (path === "/api/workspaces")
+        return route.fulfill({
+          json: {
+            workspaces: [{ id: "01J0000000000000000000000W", name: "仕事", projectIds: ["p1"] }],
+          },
+        });
+      if (path === "/api/workspaces/01J0000000000000000000000W/contains")
+        return route.fulfill({ json: { included: true } });
+      if (
+        path === "/api/me" ||
+        path === "/api/health" ||
+        path === "/api/settings" ||
+        path === "/api/improvements" ||
+        path === "/api/inbox"
+      )
+        return route.continue();
+      if (path === "/api/projects")
+        return route.fulfill({
+          json: { projects: [{ id: "p1", name: "shop-api", conversations: [] }] },
+        });
+      if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });
+      if (path === "/api/conversations/c1/events")
+        return route.fulfill({ json: { events, lastSeq: 2, hasMore: false } });
+      if (path === "/api/conversations/c1/draft")
+        return route.fulfill({ json: { draft: null, applied: true } });
+      if (path === "/api/conversations/c1/commands")
+        return route.fulfill({ json: { commands: [], loading: false } });
+      if (path === "/api/conversations/c1") return route.fulfill({ json: snapshot });
+      if (path === "/api/usage/windows") return route.fulfill({ json: { windows: null } });
+      if (path === "/api/notifications") return route.fulfill({ json: { notifications: [] } });
+      return route.fulfill({
+        status: 404,
+        json: { error: { code: "not_found", message: "fixture対象外です" } },
+      });
+    },
+  );
+
+  await page.goto("/conversations/c1");
+  const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
+  await expect(conversation.getByText("A. 長い説明").first()).toBeVisible();
+  const layout = await conversation.evaluate((root) => {
+    const row = [...root.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+      line.textContent?.includes("長い説明"),
+    )!;
+    const name = [...row.querySelectorAll<HTMLElement>("span")].find((span) =>
+      span.textContent?.includes("A. 長い説明"),
+    )!;
+    const description = row.querySelector<HTMLElement>(".cm-menu-plain-description")!;
+    const style = getComputedStyle(description);
+    const nameRect = name.getBoundingClientRect();
+    const descriptionRect = description.getBoundingClientRect();
+    const scroller = root.querySelector<HTMLElement>(".cm-scroller")!;
+    return {
+      below: descriptionRect.top >= nameRect.bottom - 1,
+      wrapped: descriptionRect.height > 20,
+      descriptionWidth: descriptionRect.width,
+      indent: Math.abs(descriptionRect.left + parseFloat(style.paddingLeft) - nameRect.left),
+      horizontalOverflow: scroller.scrollWidth - scroller.clientWidth,
+    };
+  });
+  expect({
+    below: layout.below,
+    wrapped: layout.wrapped,
+    withinMaxWidth: layout.descriptionWidth <= 46 * 16 + 1,
+    aligned: layout.indent <= 4,
+    horizontalOverflow: layout.horizontalOverflow,
+  }).toEqual({
+    below: true,
+    wrapped: true,
+    withinMaxWidth: true,
+    aligned: true,
+    horizontalOverflow: 0,
+  });
+  await capture(page, "500 字の説明の選択肢が名前の下の段で折り返した状態");
+  expect(errors).toEqual([]);
+});

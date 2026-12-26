@@ -133,6 +133,7 @@ export type PromptSpec = {
   images?: number;
   pastedImages?: PastedImage[];
   stock?: boolean;
+  imageTogether?: boolean;
   removeImage?(id: string): void;
   clearImages?(): void | Promise<void>;
   submit(text: string): void | boolean | Promise<void | boolean>;

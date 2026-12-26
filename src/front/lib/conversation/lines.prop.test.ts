@@ -1,5 +1,6 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
+import { formatAnswerValue } from "../../../shared/conversation/answers";
 import { eventLines, toolGroups } from "./lines";
 import type { Event } from "./types";
 
@@ -315,11 +316,6 @@ test.prop([
   expect(body.every((line) => line.kind === "text" && !line.text.includes("\n"))).toBe(true);
   expect(body.map((line) => line.seqLine)).toEqual(body.map((_, index) => index));
   expect(body.map((line) => line.text).join("\n")).toBe(
-    answers
-      .map(
-        (answer, index) =>
-          `Q${index + 1}: ${[answer.choices.join("、"), answer.text].filter(Boolean).join(": ")}`,
-      )
-      .join("\n"),
+    answers.map((answer, index) => `Q${index + 1}: ${formatAnswerValue(answer)}`).join("\n"),
   );
 });

@@ -52,9 +52,11 @@ export const MENU_DESCRIPTION = "cm-menu-description";
 export const MENU_PLAIN = "cm-menu-plain";
 export const MENU_PLAIN_CURSOR = "cm-menu-plain-cursor";
 export const MENU_PLAIN_LAST = "cm-menu-plain-last";
+export const MENU_PLAIN_QUESTION = "cm-menu-plain-question";
 export const MENU_PLAIN_NUMBER = "cm-menu-plain-number";
 export const MENU_PLAIN_NAME = "cm-menu-plain-name";
 export const MENU_PLAIN_DESCRIPTION = "cm-menu-plain-description";
+export const MENU_PLAIN_DESCRIPTION_BLOCK = "cm-menu-plain-description-block";
 export const COLUMN = "cm-column";
 export const COLUMN_HANG = "cm-hang";
 export const TOOL_ELBOW = "cm-tool-elbow";
@@ -573,6 +575,13 @@ function createBufferTheme(side: BufferSide): Extension {
       position: "relative",
     },
     [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_LAST}`]: { paddingBottom: "12px" },
+    [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_QUESTION}`]: {
+      whiteSpace: "normal",
+      overflow: "visible",
+      textOverflow: "clip",
+      paddingBottom: "4px",
+    },
+    [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_QUESTION}.${MENU_PLAIN_LAST}`]: { paddingBottom: "12px" },
     [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_NUMBER}`]: {
       fontFamily: "var(--font-mono)",
       fontSize: "12px",
@@ -591,6 +600,13 @@ function createBufferTheme(side: BufferSide): Extension {
     [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_DESCRIPTION}`]: {
       fontSize: "12px",
       color: "var(--color-muted)",
+    },
+    [`.cm-line.${MENU_PLAIN} .${MENU_PLAIN_DESCRIPTION_BLOCK}`]: {
+      display: "block",
+      maxWidth: "46rem",
+      whiteSpace: "normal",
+      overflowWrap: "anywhere",
+      boxSizing: "border-box",
     },
     [`${activeLine}.${MENU_PLAIN}.${MENU_PLAIN_CURSOR}`]: {
       backgroundColor: "var(--color-sel)",

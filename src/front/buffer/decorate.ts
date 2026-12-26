@@ -37,9 +37,11 @@ import {
   MENU_PLAIN,
   MENU_PLAIN_CURSOR,
   MENU_PLAIN_DESCRIPTION,
+  MENU_PLAIN_DESCRIPTION_BLOCK,
   MENU_PLAIN_LAST,
   MENU_PLAIN_NAME,
   MENU_PLAIN_NUMBER,
+  MENU_PLAIN_QUESTION,
   MENU_SELECTED,
   QUOTE_ACT,
   QUOTE_BUTTON,
@@ -326,10 +328,12 @@ function menuDecorations(
   const cursor = menu.cursor >= run.start && menu.cursor < run.end ? menu.cursor : null;
   const at = (offset: number) => docLine.from + offset;
   if (line.plain === true) {
+    const questionRow = questionGroupIndex(line.group) !== null;
     const extra = [MENU_PLAIN];
     if (cursor === index) extra.push(MENU_PLAIN_CURSOR);
     if (plainLastRow(lines, index)) extra.push(MENU_PLAIN_LAST);
-    const questionBand = questionGroupIndex(line.group) !== null ? band : null;
+    if (questionRow) extra.push(MENU_PLAIN_QUESTION);
+    const questionBand = questionRow ? band : null;
     ranges.push(
       lineDecoration(lines, index, questionBand, undefined, index + 1, extra).range(docLine.from),
     );
@@ -347,13 +351,23 @@ function menuDecorations(
         Decoration.mark({ class: nameClasses.join(" ") }).range(at(name.from), at(name.to)),
       );
     const description = spans[2];
-    if (description !== undefined && description.to > description.from)
-      ranges.push(
-        Decoration.mark({ class: MENU_PLAIN_DESCRIPTION }).range(
-          at(description.from),
-          at(description.to),
-        ),
-      );
+    if (description !== undefined && description.to > description.from) {
+      if (questionRow) {
+        const numberWidth = number.to - number.from;
+        ranges.push(
+          Decoration.mark({
+            class: `${MENU_PLAIN_DESCRIPTION} ${MENU_PLAIN_DESCRIPTION_BLOCK}`,
+            attributes: { style: `padding-left:calc(${numberWidth}ch + 1ch)` },
+          }).range(at(description.from), at(description.to)),
+        );
+      } else
+        ranges.push(
+          Decoration.mark({ class: MENU_PLAIN_DESCRIPTION }).range(
+            at(description.from),
+            at(description.to),
+          ),
+        );
+    }
     return ranges;
   }
   if (index === run.start)

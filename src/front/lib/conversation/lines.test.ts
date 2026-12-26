@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { toolResultLineCount } from "../../../shared/events";
-import { eventLines, type ResultSource } from "./lines";
+import { eventLines, questionDisplayLines, type ResultSource } from "./lines";
 import type { Event } from "./types";
 
 const event = (seq: number, value: Omit<Event, "seq" | "createdAt">): Event =>
@@ -568,5 +568,232 @@ describe("アプリが送った最初の指示", () => {
         seqLine: 0,
       },
     ]);
+  });
+});
+
+describe("回答の画像", () => {
+  it("送った回答の画像は、質問の順と添えた順に「あなた」のまとまりへ並べる", () => {
+    expect(
+      eventLines(
+        event(5, {
+          type: "answer",
+          payload: {
+            request_id: "q",
+            as_message: false,
+            answers: {
+              "0": { choices: ["A"], text: "補足", images: ["img-a", "img-b"] },
+              "1": { choices: [], text: null, images: ["img-c"] },
+            },
+          },
+        }),
+        "c1",
+        "/project",
+      ),
+    ).toEqual([
+      { kind: "speaker", text: "あなた", seq: 5 },
+      { kind: "text", text: "Q1: A: 補足", seq: 5, seqLine: 0 },
+      { kind: "text", text: "Q2: (画像 1 枚)", seq: 5, seqLine: 1 },
+      {
+        kind: "image",
+        text: "画像 1 / 3",
+        seq: 5,
+        image: { url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 3" },
+      },
+      {
+        kind: "image",
+        text: "画像 2 / 3",
+        seq: 5,
+        image: { url: "/api/conversations/c1/images/img-b", alt: "画像 2 / 3" },
+      },
+      {
+        kind: "image",
+        text: "画像 3 / 3",
+        seq: 5,
+        image: { url: "/api/conversations/c1/images/img-c", alt: "画像 3 / 3" },
+      },
+    ]);
+  });
+
+  it("画像だけの回答は送った回答の行を Q1: (画像 <n> 枚) にする", () => {
+    expect(
+      eventLines(
+        event(5, {
+          type: "answer",
+          payload: {
+            request_id: "q",
+            as_message: false,
+            answers: { "0": { choices: [], text: null, images: ["img-a"] } },
+          },
+        }),
+        "c1",
+        "/project",
+      ),
+    ).toEqual([
+      { kind: "speaker", text: "あなた", seq: 5 },
+      { kind: "text", text: "Q1: (画像 1 枚)", seq: 5, seqLine: 0 },
+      {
+        kind: "image",
+        text: "画像 1 / 1",
+        seq: 5,
+        image: { url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 1" },
+      },
+    ]);
+  });
+
+  const questionEvent = (options: { label: string }[] = []) =>
+    event(2, {
+      type: "question",
+      payload: {
+        request_id: "q",
+        questions: [
+          {
+            question: "質問",
+            header: "",
+            multi_select: false,
+            options: options.map(({ label }) => ({ label, description: "" })),
+          },
+        ],
+      },
+    }) as Extract<Event, { type: "question" }>;
+
+  it("送る前の回答の画像は質問の区画の回答の下に並び、Enter でその質問の画像をモーダルに出す", () => {
+    const opened: { urls: readonly string[]; index: number }[] = [];
+    const lines = questionDisplayLines(
+      questionEvent(),
+      { "0": { choices: [], text: "文", images: ["img-a", "img-b"] } },
+      "pending",
+      "c1",
+      (urls, index) => opened.push({ urls, index }),
+    );
+    expect(
+      lines
+        .filter((line) => line.kind === "text" || line.kind === "image")
+        .map(({ kind, text, image }) => ({ kind, text, image })),
+    ).toEqual([
+      { kind: "text", text: "→ あなたの回答 (まだ送っていない): 文", image: undefined },
+      {
+        kind: "image",
+        text: "画像 1 / 2",
+        image: { url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 2" },
+      },
+      {
+        kind: "image",
+        text: "画像 2 / 2",
+        image: { url: "/api/conversations/c1/images/img-b", alt: "画像 2 / 2" },
+      },
+    ]);
+    void lines.find((line) => line.text === "画像 2 / 2")?.open?.();
+    expect(opened).toEqual([
+      {
+        urls: ["/api/conversations/c1/images/img-a", "/api/conversations/c1/images/img-b"],
+        index: 1,
+      },
+    ]);
+  });
+
+  it("文が空で画像だけの回答は、まだ送っていない回答の文を短く出して画像を並べる", () => {
+    const lines = questionDisplayLines(
+      questionEvent(),
+      { "0": { choices: [], text: null, images: ["img-a"] } },
+      "pending",
+      "c1",
+    );
+    expect(
+      lines
+        .filter((line) => line.kind === "text" || line.kind === "image")
+        .map(({ kind, text }) => ({ kind, text })),
+    ).toEqual([
+      { kind: "text", text: "→ あなたの回答 (まだ送っていない)" },
+      { kind: "image", text: "画像 1 / 1" },
+    ]);
+  });
+
+  it("回答済みの質問の区画には画像を残さず、文の回答だけを出す", () => {
+    const lines = questionDisplayLines(
+      questionEvent(),
+      { "0": { choices: [], text: null, images: ["img-a"] } },
+      "answered",
+      "c1",
+    );
+    expect(lines.some((line) => line.kind === "image")).toBe(false);
+    expect(lines.some((line) => line.kind === "text")).toBe(false);
+    const withText = questionDisplayLines(
+      questionEvent(),
+      { "0": { choices: [], text: "文", images: ["img-a"] } },
+      "answered",
+      "c1",
+    );
+    expect(
+      withText
+        .filter((line) => line.kind === "text" || line.kind === "image")
+        .map(({ kind, text }) => ({ kind, text })),
+    ).toEqual([{ kind: "text", text: "→ あなたの回答: 文" }]);
+  });
+});
+
+describe("質問のキャンセル", () => {
+  it("未回答の質問の区画には回答をまとめて送るの下に質問をキャンセルを出し、回答済みと打ち切りには出さない", () => {
+    const asked = event(2, {
+      type: "question",
+      payload: {
+        request_id: "q",
+        questions: [{ question: "質問", header: "", multi_select: false, options: [] }],
+      },
+    }) as Extract<Event, { type: "question" }>;
+    const menus = (display: "pending" | "answered" | "retired") =>
+      questionDisplayLines(asked, {}, display)
+        .filter((line) => line.kind === "menu")
+        .map(({ action, text }) => ({ action, text }));
+    expect({
+      pending: menus("pending"),
+      answered: menus("answered"),
+      retired: menus("retired"),
+    }).toEqual({
+      pending: [
+        { action: "conversation.answer.0", text: "回答を書く" },
+        {
+          action: "conversation.answers.send",
+          text: "回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+        },
+        { action: "conversation.question.cancel", text: "質問をキャンセル" },
+      ],
+      answered: [],
+      retired: [],
+    });
+    expect(
+      questionDisplayLines(asked, {}, "pending").filter(
+        (line) => line.action === "conversation.question.cancel",
+      ),
+    ).toEqual([
+      {
+        kind: "menu",
+        text: "質問をキャンセル",
+        cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+        plain: true,
+        action: "conversation.question.cancel",
+        group: "question-cancel",
+        seq: 2,
+        danger: true,
+        seqLine: 3,
+      },
+    ]);
+  });
+
+  it("質問のキャンセルで止まったときは区切りを「質問をキャンセルしました」にし、通常の停止は「止めました」のままにする", () => {
+    expect({
+      cancelled: eventLines(
+        event(3, { type: "stopped", payload: { reason: "user", question_cancelled: true } }),
+        "c1",
+        "/project",
+      ),
+      stopped: eventLines(
+        event(3, { type: "stopped", payload: { reason: "user" } }),
+        "c1",
+        "/project",
+      ),
+    }).toEqual({
+      cancelled: [{ kind: "separator", text: "質問をキャンセルしました", seq: 3 }],
+      stopped: [{ kind: "separator", text: "止めました", seq: 3 }],
+    });
   });
 });

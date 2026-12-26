@@ -34,8 +34,12 @@ import { resume } from "./resume";
 import { fork } from "./fork";
 import { retract } from "./retract";
 import { responseStarted } from "../domain/retract";
-import { answer } from "./answers";
-import { askDeveloper as askDeveloperUseCase, question as questionUseCase } from "./ask-developer";
+import { answer, cancelQuestion } from "./answers";
+import {
+  askDeveloper as askDeveloperUseCase,
+  question as questionUseCase,
+  type AskDeveloperImage,
+} from "./ask-developer";
 import { permission } from "./permissions";
 import { release } from "./release";
 import { ReleaseReservations } from "./release-reservations";
@@ -294,7 +298,7 @@ export type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | 
   startSeq: number;
   question?: {
     request: QuestionRequest;
-    resolve: (answer: Record<string, string>) => void;
+    resolve: (answer: Record<string, string>, images?: Record<string, AskDeveloperImage[]>) => void;
     reject: (reason: Error) => void;
   };
   asking?: true;
@@ -2075,8 +2079,18 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "tool_result") {
-      const events = await toolResultEvents(output, (image) =>
-        this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image),
+      const askDeveloperResult = this.store
+        .events(id)
+        .some(
+          (event) =>
+            event.type === "tool_use" &&
+            event.payload.tool_use_id === output.toolUseId &&
+            event.payload.name === "mcp__mantra__ask_developer",
+        );
+      const events = await toolResultEvents(
+        output,
+        (image) => (this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image)),
+        { skipImages: askDeveloperResult },
       );
       const matched = this.subagentStartsForTool(execution, output.toolUseId);
       const completed: { start: SubagentStart; endSeq: number }[] = [];
@@ -2478,9 +2492,11 @@ export class ConversationRuntime {
     const execution = this.executions.get(id);
     if (!execution) return;
     execution.intent = intent;
-    execution.question?.reject(new Error("開発者が割り込んだ"));
+    const message =
+      intent === "question_cancel" ? "開発者が質問をキャンセルしました" : "開発者が割り込んだ";
+    execution.question?.reject(new Error(message));
     delete execution.question;
-    execution.permission?.resolve({ behavior: "deny", message: "開発者が割り込んだ" });
+    execution.permission?.resolve({ behavior: "deny", message });
     delete execution.permission;
     await execution.session.interrupt();
     await execution.ended;
@@ -2501,6 +2517,7 @@ export class ConversationRuntime {
   fork = fork.bind(this);
   retract = retract.bind(this);
   answer = answer.bind(this);
+  cancelQuestion = cancelQuestion.bind(this);
   permission = permission.bind(this);
   release = release.bind(this);
   private reopenWait(c: Conversation, reopening: Reopening | null): number {

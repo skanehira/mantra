@@ -12,6 +12,24 @@ it("会話APIがJSONでない404を返しても、画面へ見つからないこ
   );
 });
 
+it("質問のキャンセルは本文なしで POST /api/conversations/:id/questions/cancel に送る", async () => {
+  const requests: { path: string; method: string | undefined; body: unknown }[] = [];
+  const api = createConversationApi(async (path, init) => {
+    if (typeof path !== "string")
+      throw new Error("質問のキャンセルの URL が文字列ではありません。");
+    requests.push({ path, method: init?.method, body: init?.body });
+    return Response.json({ runState: "stopped" }, { status: 202 });
+  });
+  expect(await api.cancelQuestion("c1")).toEqual({ runState: "stopped" });
+  expect(requests).toEqual([
+    {
+      path: "/api/conversations/c1/questions/cancel",
+      method: "POST",
+      body: undefined,
+    },
+  ]);
+});
+
 it("回答の送信では確認した質問の番号と回答内容を送る", async () => {
   const requests: { path: string; method: string | undefined; body: unknown }[] = [];
   const api = createConversationApi(async (path, init) => {

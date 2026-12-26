@@ -198,6 +198,20 @@ const undoPending =
 const undoConflict = "戻した指示を書きかけの中で確認できません。書きかけはそのまま残しました。";
 const retractPending = "送った発言を取り消しています。入力欄は、取り消しの結果が出てから使えます";
 const retractNoticeMs = 5_000;
+const allowedAnswerImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const maxAnswerImageBytes = 5 * 1024 * 1024;
+const maxAnswerImages = 20;
+type AnswerPromptState = {
+  questionSeq: number;
+  index: number;
+  text: string;
+  promptId: number;
+  splitId: string;
+  images: string[];
+  baseImages: string[];
+  uploads: Map<string, Promise<void>>;
+  uploadSequence: number;
+};
 export class ConversationSession {
   recap?: RecapSession;
   shownRead?: ShownRead;
@@ -271,9 +285,7 @@ export class ConversationSession {
   };
   private readonly questionRemovers: (() => void)[] = [];
   private merging = false;
-  private answerPrompt:
-    | { questionSeq: number; index: number; text: string; promptId: number }
-    | undefined;
+  private answerPrompt: AnswerPromptState | undefined;
   private answerConfirmation: { questionSeq: number; dismiss: () => void } | undefined;
   private readonly view: "conversation" | "stock-thread";
   private readonly completion: ConversationCompletion;
@@ -417,9 +429,22 @@ export class ConversationSession {
       }
       const answer = this.answerPrompt;
       if (answer && answer.promptId === promptId && answer.questionSeq === this.question?.seq) {
-        const text = this.answersForCurrentQuestion()[answer.index]?.text ?? "";
+        const remote = this.answersForCurrentQuestion()[answer.index];
+        const text = remote?.text ?? "";
         this.controller.syncPromptSource(answer.text, text, false, splitId);
         answer.text = text;
+        if (this.question?.payload.source === "ask_developer") {
+          const remoteImages = remote?.images ?? [];
+          const merged = mergePromptImages(answer.baseImages, answer.images, remoteImages);
+          if (
+            merged.length !== answer.images.length ||
+            merged.some((image, index) => image !== answer.images[index])
+          ) {
+            answer.images = merged;
+            this.syncAnswerPrompt(answer);
+          }
+          answer.baseImages = [...remoteImages];
+        }
       }
     }
     this.syncDraftPrompt({ replaceText: result.replaced });
@@ -677,6 +702,10 @@ export class ConversationSession {
   }
   private async stopAgent(): Promise<void> {
     await this.actions.stop(this.id);
+    await this.refresh();
+  }
+  private async cancelQuestion(): Promise<void> {
+    await this.actions.cancelQuestion(this.id);
     await this.refresh();
   }
   private installDiffAction(seq: number): void {
@@ -1169,16 +1198,24 @@ export class ConversationSession {
   private withImageOpeners(lines: ConversationLine[]): LineInfo[] {
     return withImageModal(lines, (urls, index) => this.controller.openImageModal(urls, index));
   }
-  private archiveQuestion({ question, answers, chronological }: ArchivedQuestion): void {
+  private archiveQuestion({ question, answers, chronological, cancelled }: ArchivedQuestion): void {
     this.dismissRetiredAnswers(
       question.seq,
-      answers
-        ? "この質問には、回答を送ってあります"
-        : "回答する質問が変わりました。読み直してください。",
+      cancelled
+        ? undefined
+        : answers
+          ? "この質問には、回答を送ってあります"
+          : "回答する質問が変わりました。読み直してください。",
     );
     this.installQuestionActions();
     this.setTail("question", []);
-    const lines = questionDisplayLines(question, answers ?? {}, answers ? "answered" : "retired");
+    const lines = questionDisplayLines(
+      question,
+      answers ?? {},
+      answers ? "answered" : "retired",
+      this.id,
+      (urls, index) => this.controller.openImageModal(urls, index),
+    );
     const index = chronological
       ? this.blocks.findIndex((block) => block.event.seq > question.seq)
       : -1;
@@ -1216,6 +1253,7 @@ export class ConversationSession {
       );
     register(conversationActions.sendAnswers, (context) => this.sendAnswers(context));
     register(conversationActions.confirmAnswers, (context) => this.sendAnswers(context));
+    register(conversationActions.cancelQuestion, () => this.cancelQuestion());
     question.payload.questions.forEach((item, index) => {
       item.options.forEach((option, choice) =>
         register(
@@ -1233,34 +1271,129 @@ export class ConversationSession {
         ),
       );
       register(numberedConversationAction(`conversation.answer.${index}`)!, (context) => {
-        const initialText = this.answersForCurrentQuestion()[index]?.text ?? "";
-        this.controller.openPrompt({
-          label: `Q${index + 1} への回答`,
-          target: this.state.data!.conversation.title,
-          verb: "決める",
-          shell: {},
-          scope: this.id,
-          initialText,
-          submit: async (text) => {
-            if (this.controller.busy(context.window)) return false;
-            await this.controller.runMenu(context.window, async () => {
-              const current = this.answersForCurrentQuestion();
-              await this.saveAnswers(question.seq, {
-                ...current,
-                [index]: { choices: current[index]?.choices ?? [], text },
-              });
-            });
-          },
-          close: () => {
-            this.answerPrompt = undefined;
-          },
-        });
-        this.answerPrompt = {
+        const current = this.answersForCurrentQuestion()[index];
+        const initialText = current?.text ?? "";
+        const imageAllowed = question.payload.source === "ask_developer";
+        const images = imageAllowed ? [...(current?.images ?? [])] : [];
+        const splitId = this.controller.splitWindows.focused;
+        const answerState: AnswerPromptState = {
+          questionSeq: question.seq,
           index,
           text: initialText,
-          questionSeq: question.seq,
-          promptId: this.controller.snapshot().promptId,
+          promptId: 0,
+          splitId,
+          images,
+          baseImages: [...images],
+          uploads: new Map(),
+          uploadSequence: 0,
         };
+        const sync = () => this.syncAnswerPrompt(answerState);
+        const paste = (files: File[]) => {
+          if (!imageAllowed) return;
+          for (const file of files) {
+            if (!allowedAnswerImageTypes.includes(file.type) || file.size > maxAnswerImageBytes) {
+              this.controller.notify("画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです", "error");
+              return;
+            }
+            if (answerState.images.length >= maxAnswerImages) {
+              this.controller.notify("画像は 1 問に 20 枚までです", "error");
+              return;
+            }
+            const uploadId = `upload:${++answerState.uploadSequence}`;
+            let resolveUpload!: () => void;
+            const uploadPromise = new Promise<void>((resolve) => {
+              resolveUpload = resolve;
+            });
+            answerState.uploads.set(uploadId, uploadPromise);
+            answerState.images.push(uploadId);
+            sync();
+            void this.api
+              .upload(this.id, file)
+              .then(({ image }) => {
+                if (!answerState.uploads.delete(uploadId)) return;
+                const position = answerState.images.indexOf(uploadId);
+                if (position >= 0) answerState.images[position] = image.id;
+                if (this.answerPrompt === answerState) sync();
+              })
+              .catch((error: unknown) => {
+                if (!answerState.uploads.delete(uploadId)) return;
+                answerState.images = answerState.images.filter((id) => id !== uploadId);
+                if (this.answerPrompt === answerState) {
+                  sync();
+                  this.controller.notify(this.reason(error), "error");
+                }
+              })
+              .finally(resolveUpload);
+          }
+        };
+        const removeImage = (id: string) => {
+          if (!answerState.images.includes(id)) return;
+          answerState.uploads.delete(id);
+          answerState.images = answerState.images.filter((image) => image !== id);
+          sync();
+        };
+        const clearImages = () => {
+          answerState.uploads.clear();
+          answerState.images = [];
+          sync();
+        };
+        this.controller.openPrompt(
+          {
+            label: `Q${index + 1} への回答`,
+            target: this.state.data!.conversation.title,
+            verb: "決める",
+            shell: {},
+            scope: this.id,
+            initialText,
+            ...(imageAllowed
+              ? {
+                  allowEmpty: true,
+                  imageTogether: true,
+                  images: images.length,
+                  pastedImages: this.answerPastedImages(answerState),
+                  removeImage,
+                  clearImages,
+                  paste,
+                }
+              : {}),
+            submit: async (text) => {
+              if (this.controller.busy(context.window)) return false;
+              let refused: string | null = null;
+              await this.controller.runMenu(context.window, async () => {
+                while (answerState.uploads.size)
+                  await Promise.allSettled(answerState.uploads.values());
+                const nextImages = [...answerState.images];
+                if (!text.trim() && nextImages.length === 0) {
+                  refused = imageAllowed
+                    ? "回答を書くか、画像を貼ってください"
+                    : "内容が空です。書いてから送ってください";
+                  return;
+                }
+                const latest = this.answersForCurrentQuestion();
+                await this.saveAnswers(question.seq, {
+                  ...latest,
+                  [index]: {
+                    choices: latest[index]?.choices ?? [],
+                    text,
+                    ...(nextImages.length ? { images: nextImages } : {}),
+                  },
+                });
+              });
+              if (refused) {
+                this.controller.notify(refused, "error");
+                return false;
+              }
+            },
+            close: () => {
+              answerState.uploads.clear();
+              if (this.answerPrompt === answerState) this.answerPrompt = undefined;
+            },
+          },
+          undefined,
+          splitId,
+        );
+        answerState.promptId = this.controller.snapshot().promptId;
+        this.answerPrompt = answerState;
       });
     });
   }
@@ -1318,9 +1451,38 @@ export class ConversationSession {
     const question = this.question;
     if (question?.seq !== questionSeq)
       throw new Error("回答する質問が変わりました。読み直してください。");
+    const answerPrompt = this.answerPrompt;
+    const promptState = this.controller.snapshot();
+    if (
+      confirmedAnswers === undefined &&
+      answerPrompt &&
+      answerPrompt.questionSeq === questionSeq &&
+      answerPrompt.promptId === promptState.promptId &&
+      promptState.prompt?.scope === this.id &&
+      answerPrompt.uploads.size > 0
+    ) {
+      while (answerPrompt.uploads.size) await Promise.allSettled(answerPrompt.uploads.values());
+      if (this.question?.seq !== questionSeq)
+        throw new Error("回答する質問が変わりました。読み直してください。");
+      const text = this.controller.promptText(answerPrompt.splitId);
+      const images = [...answerPrompt.images];
+      if (text.trim() || images.length) {
+        const current = this.answersForCurrentQuestion();
+        await this.saveAnswers(questionSeq, {
+          ...current,
+          [answerPrompt.index]: {
+            choices: current[answerPrompt.index]?.choices ?? [],
+            text,
+            ...(images.length ? { images } : {}),
+          },
+        });
+        answerPrompt.text = text;
+        answerPrompt.baseImages = [...images];
+      }
+    }
     const answers = confirmedAnswers ?? this.answersForCurrentQuestion();
     const count = Object.values(answers).filter(
-      (answer) => answer.choices.length || answer.text?.trim(),
+      (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
     ).length;
     if (!count) {
       this.controller.notify("回答がまだありません。選択肢を選ぶか、回答を書いてください", "error");
@@ -1368,7 +1530,13 @@ export class ConversationSession {
     );
     const question = this.question;
     const questionLines = question
-      ? questionDisplayLines(question, this.answersForCurrentQuestion(), "pending").map((line) =>
+      ? questionDisplayLines(
+          question,
+          this.answersForCurrentQuestion(),
+          "pending",
+          this.id,
+          (urls, index) => this.controller.openImageModal(urls, index),
+        ).map((line) =>
           line.action
             ? {
                 ...line,
@@ -2511,6 +2679,20 @@ export class ConversationSession {
   }
   private pastedImages(images: string[]): PastedImage[] {
     return images.map((id) => ({ id, url: conversationImageUrl(this.id, id) }));
+  }
+  private answerPastedImages(answer: AnswerPromptState): PastedImage[] {
+    return answer.images.map((id) =>
+      answer.uploads.has(id)
+        ? { id, url: "", loading: true as const }
+        : { id, url: conversationImageUrl(this.id, id) },
+    );
+  }
+  private syncAnswerPrompt(answer: AnswerPromptState): void {
+    if (this.answerPrompt !== answer) return;
+    this.controller.patchPrompt(
+      { images: answer.images.length, pastedImages: this.answerPastedImages(answer) },
+      answer.splitId,
+    );
   }
   private removeImage(id: string): void {
     const editing = this.queueEditing;

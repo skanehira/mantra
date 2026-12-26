@@ -478,6 +478,78 @@
       ]
     },
     {
+      "match": "^PC で画像を添えて答える$",
+      "steps": [
+        {
+          "text": "確認したいことがあります。"
+        },
+        {
+          "tool": "mcp__mantra__ask_developer",
+          "tool_use_id": "ask-image-pc",
+          "input": {
+            "questions": [
+              {
+                "text": "画面の期限はどうしますか?",
+                "options": [
+                  {
+                    "label": "30 分",
+                    "description": "短く切る",
+                    "recommended": true
+                  },
+                  {
+                    "label": "1 時間",
+                    "description": "長めに待つ"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "text": "回答を受け取りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^スマホで画像を添えて答える$",
+      "steps": [
+        {
+          "text": "確認したいことがあります。"
+        },
+        {
+          "tool": "mcp__mantra__ask_developer",
+          "tool_use_id": "ask-image-phone",
+          "input": {
+            "questions": [
+              {
+                "text": "画面の期限はどうしますか?",
+                "options": [
+                  {
+                    "label": "30 分",
+                    "description": "短く切る",
+                    "recommended": true
+                  },
+                  {
+                    "label": "1 時間",
+                    "description": "長めに待つ"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "text": "回答を受け取りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
       "match": "^スマホで長い選択肢を見せる$",
       "steps": [
         {
@@ -489,7 +561,7 @@
               "options": [
                 {
                   "label": "https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                  "description": "https://example.com/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  "description": "ああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああああ"
                 }
               ]
             }

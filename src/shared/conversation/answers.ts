@@ -5,6 +5,12 @@ export const answersChanged = {
   message: "回答が変わりました。内容を確認してからもう一度送ってください。",
 } as const;
 
+function sameImages(left: string[] | undefined, right: string[] | undefined): boolean {
+  const a = left ?? [];
+  const b = right ?? [];
+  return a.length === b.length && a.every((image, position) => image === b[position]);
+}
+
 export function sameAnswers(left: Answers, right: Answers): boolean {
   const entries = Object.entries(left);
   return (
@@ -15,22 +21,27 @@ export function sameAnswers(left: Answers, right: Answers): boolean {
         other !== undefined &&
         answer.text === other.text &&
         answer.choices.length === other.choices.length &&
-        answer.choices.every((choice, position) => choice === other.choices[position])
+        answer.choices.every((choice, position) => choice === other.choices[position]) &&
+        sameImages(answer.images, other.images)
       );
     })
   );
+}
+
+export function formatAnswerValue(answer: Answers[string] | undefined): string {
+  const choices = answer?.choices.join("、") ?? "";
+  const text = answer?.text ?? "";
+  if (choices && text) return `${choices}: ${text}`;
+  if (choices || text) return choices || text;
+  const images = answer?.images?.length ?? 0;
+  return images ? `(画像 ${images} 枚)` : "(開発者は答えなかった)";
 }
 
 export function formatAnswer(
   question: Extract<ConversationEvent, { type: "question" }>["payload"],
   answers: Answers,
 ) {
-  return question.questions.map((_, index) => {
-    const answer = answers[String(index)];
-    const choices = answer?.choices.join("、") ?? "";
-    const text = answer?.text ?? "";
-    return choices && text ? `${choices}: ${text}` : choices || text || "(開発者は答えなかった)";
-  });
+  return question.questions.map((_, index) => formatAnswerValue(answers[String(index)]));
 }
 
 export function formatAnswerMessage(

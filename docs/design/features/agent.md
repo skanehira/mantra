@@ -340,7 +340,7 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 
 - 開発者の指示と会話本文に出る AI の発言のうち、本文があるものを対象にする。指示は `origin` が `developer`、`queued`、`interrupt`、`stock`、`answer_text` の配達済みの発言とする。ストックから送った指示と、ストックと入力欄をまとめて送った発言も含める。
 - AI の質問に直接答えた場合は、質問と回答を開発者の 1 発言として扱う。発言番号には回答の記録 (`as_message` が偽の `answer`) の番号を使う。同じ会話で回答より前に出た質問のうち、`request_id` が一致する最後の質問と組み合わせる。対応する質問がなければ、その回答は使わない。
-- 質問と回答は `features/runtime.md`「ランナーの再起動」の「Q: … / A: …」の形で並べる。選んだ項目と自由記入の両方があれば「A、B: 補足」のようにまとめる。秘密の回答は「質問と許可の確認」に従って伏せる。
+- 質問と回答は `features/runtime.md`「ランナーの再起動」の「Q: … / A: …」の形で並べる。選んだ項目と自由記入の両方があれば「A、B: 補足」のようにまとめる。秘密の回答は「質問と許可の確認」に従って伏せる。回答に添えた画像は渡さず、文の回答だけを渡す。画像だけの回答は「(画像 n 枚)」の文を渡す。
 - 停止後などに回答を指示として送る場合 (`as_message` が真) は、配達済みの発言の本文だけを使う。別の指示とまとめたときも、編集や再送をしたときも、実際に届けた文を 1 回だけ含める。預けたままの回答や、届ける前に取り消した回答は含めない。
 - 取り消した発言とその番の出力や回答、画像、ツールの入出力、許可への返答、サブエージェントの発言は対象から外す。
 
@@ -474,7 +474,7 @@ Claude Code の接続先やモデルだけを替える場合は、実行を閉�
 **アプリのツール**:
 
 - 計画、履歴、設計の完了、新しい会話の作成のツールは「Codex で計画のツールを渡す」に従う。ほかのアプリのツール (`AppTool`) は、Mantra でスレッドを作るときに `dynamicTools` (`type` は `function`) で渡す。名前は `mantra__<name>`、入力の形は Zod のスキーマを JSON Schema に直したものにする
-- app-server の要求 `item/tool/call` を受けたら、名前の `mantra__` を外して `AppTool` を引き、`handler` を `OpenParams.context` で呼ぶ。結果は `{ contentItems: [{ type: "inputText", text }], success: !isError }` で返す
+- app-server の要求 `item/tool/call` を受けたら、名前の `mantra__` を外して `AppTool` を引き、`handler` を `OpenParams.context` で呼ぶ。結果は `contentItems` に `content` の内容ブロックを写して返す。文字のブロックは `{ type: "inputText", text }`、画像のブロックは `{ type: "inputImage", imageUrl: "data:<mediaType>;base64,<data>" }` にし、`content` が無ければ `text` を `inputText` 1 つにする。`success` は `!isError` とする
 - その会話の種類に渡すツール (`features/conversation.md`「AI に渡すツール」) に無い名前には、`handler` を呼ばずに `success` を偽にして「このツールはこの会話では使えません: <name>」を返す。分岐したスレッドは元の会話のツールを引き継ぎ、スレッドに渡さない報告のツールも AI から見えるためである
 - アプリのツールには許可の確認を出さない。動的なツールは、Codex の承認の方針に関係なく呼ばれる
 - 会話の記録では、アプリのツールの呼び出しを `mcp__mantra__<name>` の名前で写す (「Codex の出力の写し方」)。会話の画面のツールの行の決まり (`features/conversation.md`) をそのまま使うためである

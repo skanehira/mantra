@@ -866,6 +866,80 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
   session.close();
 });
 
+it("アプリのツールが返す内容ブロックを、文字と画像の内容ブロックのまま MCP の結果に並べる", async () => {
+  let options: Options | undefined;
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk({
+    query: (args) => {
+      options = args.options;
+      return {
+        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+        interrupt: () => Promise.resolve(),
+        stopTask: () => Promise.resolve(),
+        supportedCommands: () => Promise.resolve([]),
+        close: () => messages.close(),
+      };
+    },
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const image = Buffer.from("image-bytes");
+  const session = sdk.open({
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "default",
+    appendSystemPrompt: "",
+    appTools: [
+      {
+        name: "ask_developer",
+        description: "質問を渡す",
+        input: {},
+        alwaysLoad: true,
+        handler: () =>
+          Promise.resolve({
+            text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)",
+            isError: false,
+            content: [
+              { type: "text", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+              { type: "image", mediaType: "image/png", data: image },
+            ],
+          }),
+      },
+    ],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  });
+  const server = options?.mcpServers?.mantra;
+  if (server?.type !== "sdk") throw new Error("アプリのツールのサーバーがありません。");
+  const sent: { id?: unknown; result?: { content?: unknown } }[] = [];
+  const transport: Transport = {
+    start: () => Promise.resolve(),
+    send: (message) => {
+      sent.push(message as (typeof sent)[number]);
+      return Promise.resolve();
+    },
+    close: () => Promise.resolve(),
+  };
+  await server.instance.connect(transport);
+  transport.onmessage?.({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "ask_developer", arguments: {} },
+  });
+  await expect.poll(() => sent.find((message) => message.id === 1)).toBeDefined();
+  expect(sent.find((message) => message.id === 1)?.result?.content).toEqual([
+    { type: "text", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+    { type: "image", data: image.toString("base64"), mimeType: "image/png" },
+  ]);
+  await server.instance.close();
+  session.close();
+});
+
 it("canUseTool に agentID があると、質問と許可の確認の要求の fromSubagent が真になる", async () => {
   let options: Options | undefined;
   const messages = new AsyncQueue<unknown>();

@@ -43,6 +43,7 @@ export const conversationActions = {
   undoItem: conversationAction("item.undo", "預けた指示を戻す・送った発言を取り消す", "質問と指示"),
   sendAnswers: conversationAction("conversation.answers.send", "回答をまとめて送る"),
   confirmAnswers: conversationAction("conversation.answers.confirm", "回答を送る"),
+  cancelQuestion: conversationAction("conversation.question.cancel", "質問をキャンセル"),
   answered: conversationAction("conversation.answered", "送った回答"),
   expandDiff: conversationAction("diff.expand", "差分を開く"),
   collapseDiff: conversationAction("diff.collapse", "差分を畳む"),

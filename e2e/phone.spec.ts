@@ -105,6 +105,84 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await capture(page, "指示を送ると AI が続きを書く");
 });
 
+test("（US-016）スマホで質問ツールの質問の自由回答に「+」から画像を選んで答え、まとめて送ると、質問と回答と画像が会話に残り、AI が続きを進める", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  await expect(
+    await request.post(`/api/conversations/${conversation.id}/messages`, {
+      data: {
+        text: "スマホで画像を添えて答える",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    }),
+  ).toBeOK();
+
+  await page.goto("/");
+  const decisions = page.getByRole("region", { name: "要対応" });
+  const row = decisions.getByRole("link").filter({ hasText: "画面の期限はどうしますか?" });
+  await expect(row).toBeVisible();
+  await row.click();
+  const options = page.getByRole("group", { name: "Q1" });
+  await expect(options).toBeVisible();
+  await capture(page, "スマホで質問と選択肢が出る");
+
+  await options.getByRole("button", { name: /選択肢にない \(自由に書く\)/ }).click();
+  const input = page.getByRole("textbox", { name: "Q1 に自由に答える" });
+  await expect(input).toBeVisible();
+  const screenshot = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#2f6fdf";
+    context.fillRect(0, 0, 1280, 720);
+    context.fillStyle = "#f4b400";
+    context.fillRect(320, 180, 640, 360);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "画像を足す" }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: "screen.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(screenshot, "base64"),
+  });
+  const thumb = page.getByRole("button", { name: "添えた画像 1" });
+  await expect(thumb).toBeVisible();
+  const thumbImage = thumb.locator("img");
+  await expect
+    .poll(() => thumbImage.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await capture(page, "スマホの回答の入力欄に画像を添えた状態");
+  const send = page.getByRole("button", { name: /^回答をまとめて送る \(1 \/ 1 件\)/ });
+  await expect(send).toBeVisible();
+  await send.click();
+
+  await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(page.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
+  const sent = page.getByRole("button", { name: "画像 1 / 1" });
+  await expect(sent).toBeVisible();
+  const sentImage = sent.locator("img");
+  await expect
+    .poll(() => sentImage.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await expect(options.getByRole("button", { name: "添えた画像 1" })).toHaveCount(0);
+  await capture(page, "回答を送ると質問と回答の画像が残り AI が続きを書く");
+});
+
 test("（US-016）スマホで「選択肢にない (自由に書く)」から入力欄を開いて答え、質問と回答が会話に残る", async ({
   page,
   request,
@@ -175,16 +253,26 @@ test("（US-029）スマホの質問の行は、区切りの無い長い名前�
       const scroller = group.closest(".phone-chat-scroll")!;
       const overflows = (element: Element) => element.scrollWidth > element.clientWidth;
       const question = group.querySelector("p")!;
+      const [choice] = [...group.querySelectorAll("button")];
+      const [, name, description] = [...choice!.querySelectorAll("span")];
+      const nameRect = name!.getBoundingClientRect();
+      const descriptionRect = description!.getBoundingClientRect();
       return {
         question: overflows(question),
         rows: [...group.querySelectorAll("button")].map(overflows),
         scroller: overflows(scroller),
+        below: descriptionRect.top >= nameRect.bottom - 1,
+        wrapped: descriptionRect.height > 20,
+        descriptionOverflow: overflows(description!),
       };
     });
     expect(overflow).toEqual({
       question: false,
       rows: [false, false],
       scroller: false,
+      below: true,
+      wrapped: true,
+      descriptionOverflow: false,
     });
   } finally {
     await request.post(`/api/conversations/${conversation.id}/stop`);

@@ -231,7 +231,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `timeline_summaries` | `conversation_id`、`completed`、`task`、`started_at`、`blocked_trees` | 会話の計画の要約。一覧の実装のカラムのカードに出す、木の進み具合 (木ごとの割合を末端の数で重み付けした値)・進行中か停止のタスクの題名・既定の木を足した時刻・停止のタスクを含む木の数を持つ。木の無い会話には行を作らない (`features/work-monitor.md`「計画の持ち方」) |
 | `drafts` | `conversation_id`、`text`、`images`、`updated_at`、`updated_by`、`timeline_anchors` | 書きかけの入力。会話ごとに 1 つ |
 | `queued_instructions` | `id`、`conversation_id`、`text`、`images`、`position`、`stock_item_id`、`client_id`、`origin`、`created_at`、`timeline_comments`、`timeline_anchors`、`delivery_context` | 届く前の指示。`origin` は空か `child_merged` か `command_stopped` で、空なら配達のときの origin は `queued` になる (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」)。`client_id` は二重の送信を見分ける値。ストックから送った指示は、元のストックを指す。相談の配列の扱いは `features/work-monitor.md`「相談コメントの保存と抽出」に従う |
-| `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
+| `pending_answers` | `conversation_id`、`question_seq`、`answers`、`updated_at`、`revision` | 送る前の回答。同じ質問の回答が変わったときに版を進める。`answers` の各回答は選択肢・文・画像の識別子 (`images?`) を持つ (`features/question-answer.md`)。SQLite に保つ回答は `features/agent.md`「質問と許可の確認」に従う |
 | `stock_items` | `id`、`conversation_id`、`kind`、`text`、`images`、`quote`、`state`、`sent_at`、`sent_seq`、`thread_conversation_id` | 質問と指示のストック。`kind` は `question` / `instruction`、`state` は `stocked` / `sent` / `cancelled`。`images` は件に添えた画像の識別子 (1 件 20 枚まで、BR-147) (`features/stock-thread.md`「画像の持ち方」) |
 | `image_blobs` | `hash`、`media_type`、`bytes`、`data` | 画像の実体。`hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる。`bytes` は `data` のバイト数 |
 | `conversation_images` | `conversation_id`、`image_id`、`blob_hash`、`created_at` | 会話ごとの画像の識別子と実体の対応。`(conversation_id, image_id)` を主キーにし、会話への外部キーに `ON DELETE CASCADE` を付ける。`blob_hash` は `image_blobs.hash` を参照し、索引を付ける |
@@ -261,10 +261,10 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 会話のイベントの `tool_result` の本文は `content_z` に圧縮して保存し、`payload` には行数 (`lines`) を保存する。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には `payload` に `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない。`tool_use` の `input` は表示と機能が読む項目だけを保存する。形と読み書きは `features/runtime.md`「会話の記録の種類」が正本である。HTTP の `GET /api/conversations/:id/events` と `/ws` は `payload` の形をそのまま返し、本文は `GET /api/conversations/:id/events/:seq/content` が `content_z` を展開して返す
 - `conversations.stop_reason` は `user` / `restarted` / `api_error` / `error` / `credits_required` / `usage_limit` とする。`run_state` との対応は `features/conversation.md` が正本である
 - `conversations.last_position` は、前回読んでいた行のイベントの `seq` とする
-- 会話の画像 (貼り付けた画像とツールの結果の画像) は、`image_blobs` の実体と `conversation_images` の対応で持つ。実体の `hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる
-- 画像は、画面のサーバーが受け取った貼り付けた画像と、ランナーが保存するツールの結果の画像を、同じ口 (`src/shared/images/store.ts`) で保存する。PNG は可逆 WebP に変換してから保存し、変換できない PNG は元のまま保存する。`media_type` は保存したバイト列の形式で、読み出しは保存した `media_type` と `data` を返す
+- 会話の画像 (貼り付けた画像、回答の画像、ツールの結果の画像) は、`image_blobs` の実体と `conversation_images` の対応で持つ。実体の `hash` は保存するバイト列の SHA-256 の 16 進数で、同じバイト列の画像は 1 行にまとめる
+- 画像は、画面のサーバーが受け取った貼り付けた画像と回答の画像、ランナーが保存するツールの結果の画像を、同じ口 (`src/shared/images/store.ts`) で保存する。PNG は可逆 WebP に変換してから保存し、変換できない PNG は元のまま保存する。`media_type` は保存したバイト列の形式で、読み出しは保存した `media_type` と `data` を返す
 - `conversation_images` は `(conversation_id, image_id)` を主キーにするので、同じ会話の同じ画像の識別子には上書きできない。会話を消すと会話の対応を消し、参照が残らない実体を `image_blobs` から消す。スレッドの会話から引くときは、自分の会話に無ければ元の会話の画像を探す
-- `drafts.images`、`queued_instructions.images` と `delivery_context` の `original.images`、`stock_items.images`、`user_message` と `tool_result` の記録の `images` は、画像の識別子で会話ごとの画像を指す。ストックの件の画像は、件を持つ会話の画像として持つ (`features/stock-thread.md`「画像の持ち方」)
+- `drafts.images`、`queued_instructions.images` と `delivery_context` の `original.images`、`stock_items.images`、`pending_answers.answers` の `images`、`answer` の記録の `images`、`user_message` と `tool_result` の記録の `images` は、画像の識別子で会話ごとの画像を指す。ストックの件の画像は、件を持つ会話の画像として持つ (`features/stock-thread.md`「画像の持ち方」)
 - 日本語入力の学習は `ime_learning` にファイルごとの行で持つ。学習の 3 ファイルのうち、あるファイルだけが行を持つ
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧の行のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
@@ -482,12 +482,13 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/conversations/:id/background-tasks/:taskId/output` | 裏で動くコマンドの出力の末尾 | `features/background-commands.md` |
 | POST | `/api/conversations/:id/resume` | 止まった作業を再開する | `features/conversation.md` |
 | PUT | `/api/conversations/:id/draft` | 書きかけの入力を保存する | `features/conversation.md` |
-| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する (会話の入力欄とストックの件) | `features/conversation.md` |
-| GET | `/api/conversations/:id/images/:imageId` | 会話の画像 (貼り付けた画像とツールの結果の画像) を返す | `features/conversation.md` |
+| POST | `/api/conversations/:id/images` | 貼り付けた画像を保存する (会話の入力欄とストックの件と回答の入力欄) | `features/conversation.md`、`features/question-answer.md` |
+| GET | `/api/conversations/:id/images/:imageId` | 会話の画像 (貼り付けた画像、回答の画像、ツールの結果の画像) を返す | `features/conversation.md` |
 | PATCH | `/api/conversations/:id/queue/:itemId` | 届く前の指示を直す | `features/conversation.md` |
 | DELETE | `/api/conversations/:id/queue/:itemId` | 届く前の指示を取り消す | `features/conversation.md` |
-| PUT | `/api/conversations/:id/answers` | 送る前の回答を保存する | `features/conversation.md` |
-| POST | `/api/conversations/:id/answers/send` | 回答をまとめて送る | `features/conversation.md` |
+| PUT | `/api/conversations/:id/answers` | 送る前の回答を保存する | `features/conversation.md`、`features/question-answer.md` |
+| POST | `/api/conversations/:id/answers/send` | 回答をまとめて送る | `features/conversation.md`、`features/question-answer.md` |
+| POST | `/api/conversations/:id/questions/cancel` | 待っている質問をキャンセルし、AI を止める | `features/conversation.md` |
 | POST | `/api/conversations/:id/permissions/:requestId` | 許可の確認に答える | `features/conversation.md` |
 | POST | `/api/conversations/:id/read` | 既読の位置と読んでいた位置を保存する | `features/recap.md` |
 | GET | `/api/conversations/:id/recap` | 直近 (判断待ちの質問の一覧、件数) | `features/recap.md` |

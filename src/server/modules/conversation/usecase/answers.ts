@@ -1,6 +1,7 @@
 import { err, ok } from "neverthrow";
 import { answersChanged, sameAnswers } from "../../../../shared/conversation/answers";
 import type { PendingAnswers, SendConversationAnswers } from "../../../../shared/conversation/api";
+import type { Answers } from "../../../../shared/events";
 import type { ConversationDependencies, ConversationError } from "../domain/ports";
 import { missingConversation } from "../domain/ports";
 import { reopen } from "./reopen";
@@ -8,11 +9,23 @@ const conflict: ConversationError = {
   code: "conflict",
   message: "回答する質問が変わりました。読み直してください。",
 };
+const imageNotAllowed: ConversationError = {
+  code: "invalid_input",
+  message: "この質問には画像を添えられません",
+};
+const hasImages = (answers: Answers) =>
+  Object.values(answers).some((answer) => (answer.images?.length ?? 0) > 0);
+const answered = (answer: Answers[string] | undefined) =>
+  (answer?.choices.length ?? 0) > 0 ||
+  (answer?.text ?? "") !== "" ||
+  (answer?.images?.length ?? 0) > 0;
 export function saveAnswers(id: string, pending: PendingAnswers, deps: ConversationDependencies) {
   if (!deps.repository.conversation(id)) return err(missingConversation);
   const result = deps.repository.transaction(() => {
     const question = deps.repository.unansweredQuestion(id);
     if (!question || question.seq !== pending.questionSeq) return err(conflict);
+    if (question.payload.source !== "ask_developer" && hasImages(pending.answers))
+      return err(imageNotAllowed);
     if (
       Object.keys(pending.answers).some(
         (key) => !/^(0|[1-9][0-9]*)$/.test(key) || Number(key) >= question.payload.questions.length,
@@ -45,19 +58,21 @@ export async function sendAnswers(
   )
     return err(conflict);
   if (
+    question.payload.source !== "ask_developer" &&
+    (hasImages(pending.answers) || (confirmedAnswers !== undefined && hasImages(confirmedAnswers)))
+  )
+    return err(imageNotAllowed);
+  if (
     confirmUnanswered &&
     (questionSeq === undefined ||
       !confirmedAnswers ||
       !sameAnswers(pending.answers, confirmedAnswers))
   )
     return err(answersChanged);
-  if (!Object.values(pending.answers).some((a) => a.choices.length || a.text)) return err(conflict);
+  if (!Object.values(pending.answers).some(answered)) return err(conflict);
   if (
     !confirmUnanswered &&
-    question.payload.questions.some((_, index) => {
-      const a = pending.answers[String(index)];
-      return !a || (!a.choices.length && !a.text);
-    })
+    question.payload.questions.some((_, index) => !answered(pending.answers[String(index)]))
   )
     return err<never, ConversationError>({
       code: "unanswered_questions",
