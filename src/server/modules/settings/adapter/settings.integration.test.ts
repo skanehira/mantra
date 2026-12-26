@@ -57,6 +57,7 @@ const initial = {
       criteriaCheckedAt: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 
 describe("設定と配信", () => {
@@ -683,6 +684,63 @@ describe("設定と配信", () => {
       expect(await response.json()).toEqual({ ...invalid, error: { ...invalid.error, message } });
     }
     expect((await f.read()).defaultAgent).toEqual(initial.defaultAgent);
+  });
+
+  it("自動の更新の間隔を保存すると settings に書き、設定の変更を配信し、GET で読み直せる", async () => {
+    const f = await fixture();
+    expect((await f.read()).autoUpdate).toEqual({ intervalMinutes: 30 });
+    const ws = f.connect(f.owner);
+    await once(ws, "open");
+    const event = nextMessage(ws);
+    const put = (body: unknown) =>
+      fetch(f.owner + "/api/settings/auto-update", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    const saved = await put({ intervalMinutes: 45 });
+    expect([saved.status, await saved.json()]).toEqual([
+      200,
+      { autoUpdate: { intervalMinutes: 45 } },
+    ]);
+    await expect(event).resolves.toMatchObject({ topic: "app", type: "settings_changed" });
+    expect(
+      f.database.db
+        .select()
+        .from(settings)
+        .where(eq(settings.key, "auto_update_interval_minutes"))
+        .get(),
+    ).toEqual({ key: "auto_update_interval_minutes", value: 45 });
+    expect((await f.read()).autoUpdate).toEqual({ intervalMinutes: 45 });
+
+    for (const body of [
+      {},
+      { intervalMinutes: 0 },
+      { intervalMinutes: 1441 },
+      { intervalMinutes: 1.5 },
+      { intervalMinutes: "30" },
+      { intervalMinutes: null },
+      null,
+    ]) {
+      const rejected = await put(body);
+      expect([rejected.status, await rejected.json()]).toEqual([
+        400,
+        {
+          error: {
+            code: "invalid_input",
+            message: "確認の間隔は 1〜1440 の整数で指定してください。",
+          },
+        },
+      ]);
+    }
+    expect((await f.read()).autoUpdate).toEqual({ intervalMinutes: 45 });
+
+    f.database.db
+      .insert(settings)
+      .values({ key: "auto_update_interval_minutes", value: "broken" })
+      .onConflictDoUpdate({ target: settings.key, set: { value: "broken" } })
+      .run();
+    expect((await f.read()).autoUpdate).toEqual({ intervalMinutes: 30 });
   });
 
   it("Tailscale の接続へ記録を再送し、LAN からの HTTP と WebSocket は切断する", async () => {

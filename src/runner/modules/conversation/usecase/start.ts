@@ -21,6 +21,7 @@ const expired = {
   message: "AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。",
 };
 class StartCancelled extends Error {}
+class StartGated extends Error {}
 
 export function withConversationAdmission<T>(
   runtime: ConversationRuntime,
@@ -81,75 +82,90 @@ export async function start(
   },
   firstInput?: { message: SendInput; acceptance(id: string): InputAcceptance },
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
-  const id = this.options.id();
-  const parent =
-    input.kind === "thread" && input.parentConversationId
-      ? this.store.get(input.parentConversationId)
-      : null;
-  const source = parent ?? this.store.projectOptions(input.projectId);
-  const conversation: Conversation = {
-    id,
-    projectId: input.projectId,
-    kind: input.kind,
-    parentConversationId: input.parentConversationId ?? null,
-    title: input.title,
-    agent: source.agent,
-    apiProvider: source.apiProvider,
-    modelOverride: parent ? (parent.modelOverride ?? null) : null,
-    sessionId: input.sessionId ?? null,
-    ...(input.codexImportTools && { codexImportTools: true }),
-    cwd: input.cwd,
-    worktreeId: input.worktreeId ?? null,
-    removedWorktreeId: input.removedWorktreeId ?? null,
-    runState: "idle",
-    stopReason: null,
-    resetsAt: null,
-    lastSeq: 0,
-    lastActivityAt: null,
-    backgroundTasks: 0,
-    closedAt: null,
-    ...(input.inheritedTimeline?.length && { inheritedTimeline: input.inheritedTimeline }),
-  };
-  let projectRun: ProjectRunReservation | undefined;
+  const leave = this.enterPendingWork();
   try {
-    projectRun = this.store.reserveProjectRun(input.projectId);
-    if (firstInput) {
-      const delivered = await this.deliver(id, firstInput.message, firstInput.acceptance(id), {
-        newConversation: conversation,
-        includeQueued: false,
-        projectRun,
+    const gated = this.updateGateConflict();
+    if (gated) return err(gated);
+    const id = this.options.id();
+    const parent =
+      input.kind === "thread" && input.parentConversationId
+        ? this.store.get(input.parentConversationId)
+        : null;
+    const source = parent ?? this.store.projectOptions(input.projectId);
+    const conversation: Conversation = {
+      id,
+      projectId: input.projectId,
+      kind: input.kind,
+      parentConversationId: input.parentConversationId ?? null,
+      title: input.title,
+      agent: source.agent,
+      apiProvider: source.apiProvider,
+      modelOverride: parent ? (parent.modelOverride ?? null) : null,
+      sessionId: input.sessionId ?? null,
+      ...(input.codexImportTools && { codexImportTools: true }),
+      cwd: input.cwd,
+      worktreeId: input.worktreeId ?? null,
+      removedWorktreeId: input.removedWorktreeId ?? null,
+      runState: "idle",
+      stopReason: null,
+      resetsAt: null,
+      lastSeq: 0,
+      lastActivityAt: null,
+      backgroundTasks: 0,
+      closedAt: null,
+      ...(input.inheritedTimeline?.length && { inheritedTimeline: input.inheritedTimeline }),
+    };
+    let projectRun: ProjectRunReservation | undefined;
+    try {
+      projectRun = this.store.reserveProjectRun(input.projectId);
+      if (firstInput) {
+        const base = firstInput.acceptance(id);
+        const acceptance = {
+          ...base,
+          check: () => this.updateGateConflict() ?? base.check?.() ?? null,
+          checkBeforeCommit: () => this.updateGateConflict() ?? base.checkBeforeCommit?.() ?? null,
+        };
+        const delivered = await this.deliver(id, firstInput.message, acceptance, {
+          newConversation: conversation,
+          includeQueued: false,
+          projectRun,
+        });
+        return delivered.map(() => ({ conversationId: id }));
+      }
+      const created = this.store.transaction(() => {
+        if (input.callerCancelled?.()) throw new StartCancelled();
+        if (this.updateGated()) throw new StartGated();
+        const parent = input.parentConversationId;
+        if (input.kind === "thread" && parent && !this.store.get(parent)) return false;
+        createConversation(this.store, conversation);
+        if (input.callerCancelled?.()) throw new StartCancelled();
+        return true;
       });
-      return delivered.map(() => ({ conversationId: id }));
+      if (!created) return err(missingParent);
+      if (input.message) {
+        const sent = await this.send(
+          id,
+          { text: input.message, images: [], origin: "developer" },
+          undefined,
+          projectRun,
+        );
+        if (sent.isErr()) return err(sent.error);
+      }
+      return ok({ conversationId: id });
+    } catch (error) {
+      if (error instanceof StartCancelled) return err(expired);
+      if (error instanceof StartGated) return err(this.updateGateConflict() ?? conflict());
+      if (
+        error instanceof WorktreeActivityBusy ||
+        error instanceof ConversationWorkspaceChanged ||
+        error instanceof ProjectRunBlocked
+      )
+        return err({ code: "conflict", message: error.message });
+      throw error;
+    } finally {
+      projectRun?.release();
     }
-    const created = this.store.transaction(() => {
-      if (input.callerCancelled?.()) throw new StartCancelled();
-      const parent = input.parentConversationId;
-      if (input.kind === "thread" && parent && !this.store.get(parent)) return false;
-      createConversation(this.store, conversation);
-      if (input.callerCancelled?.()) throw new StartCancelled();
-      return true;
-    });
-    if (!created) return err(missingParent);
-    if (input.message) {
-      const sent = await this.send(
-        id,
-        { text: input.message, images: [], origin: "developer" },
-        undefined,
-        projectRun,
-      );
-      if (sent.isErr()) return err(sent.error);
-    }
-    return ok({ conversationId: id });
-  } catch (error) {
-    if (error instanceof StartCancelled) return err(expired);
-    if (
-      error instanceof WorktreeActivityBusy ||
-      error instanceof ConversationWorkspaceChanged ||
-      error instanceof ProjectRunBlocked
-    )
-      return err({ code: "conflict", message: error.message });
-    throw error;
   } finally {
-    projectRun?.release();
+    leave();
   }
 }

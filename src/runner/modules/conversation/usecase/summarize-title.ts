@@ -9,6 +9,7 @@ import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
 import { provisionalTitle, summaryTitle } from "../domain/title";
+import type { UpdateGate } from "../../settings/domain/update-gate";
 
 type Dependencies = {
   store: Pick<
@@ -17,6 +18,7 @@ type Dependencies = {
   >;
   agent: Pick<AgentPort, "complete">;
   clock: Clock;
+  gate?: UpdateGate;
   changed: (id: string) => void;
   failure: (id: string, error: unknown) => void;
 };
@@ -72,6 +74,7 @@ export class TitleSummaries {
     apiProvider: ApiProvider | null,
     selectedModel: string | null,
   ): Promise<void> {
+    if (this.deps.gate?.isActive()) return;
     const deadline = new AbortController();
     const signal = AbortSignal.any([this.shutdown.signal, deadline.signal]);
     const timeout = this.deps.clock.setTimeout(

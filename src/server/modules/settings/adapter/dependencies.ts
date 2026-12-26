@@ -21,6 +21,7 @@ import { backupFileId, isCompressedBackup } from "../../../../shared/settings/ba
 import { requestRestore } from "../usecase/request-restore";
 import { createRestoreFiles } from "./restore-files";
 import { boardColumnsSettingKey } from "../../../../shared/settings/board-columns";
+import { autoUpdateIntervalSettingKey } from "../../../../shared/settings/auto-update";
 
 const settingKeys = [
   "keymap",
@@ -33,6 +34,7 @@ const settingKeys = [
   "default_agent",
   "default_api_provider",
   "default_model",
+  autoUpdateIntervalSettingKey,
 ];
 const publicKeySchema = z.object({ publicKey: z.string().min(1) });
 
@@ -52,7 +54,7 @@ export function createSettingsDependencies(
     requestRestore: (backupId) =>
       requestRestore(backupId, {
         ...files,
-        supervisor: restore?.supervisor ?? { request: async () => false },
+        supervisor: restore?.supervisor ?? { request: async () => "unavailable" as const },
         now: restore?.now ?? Date.now,
         id: randomUUID,
       }),
@@ -210,6 +212,13 @@ export function createSettingsDependencies(
             .onConflictDoUpdate({ target: settings.key, set: { value } })
             .run();
       }),
+    putAutoUpdateInterval: (minutes) => {
+      database()
+        .insert(settings)
+        .values({ key: autoUpdateIntervalSettingKey, value: minutes })
+        .onConflictDoUpdate({ target: settings.key, set: { value: minutes } })
+        .run();
+    },
     inboxChanged: (projectIds) => flow?.inboxChanged(projectIds),
   };
 }

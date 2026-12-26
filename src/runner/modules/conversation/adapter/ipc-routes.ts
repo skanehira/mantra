@@ -37,6 +37,7 @@ import type { StockSendResponse } from "../../../../shared/stock";
 import { stopProject } from "../../flow/usecase/stop-project";
 import type { Logger } from "../../../../shared/log";
 import type { ConversationRuntime, DeliveryError, OperationError } from "../usecase/runtime";
+import { allowedDuringUpdate } from "../../settings/domain/update-gate";
 
 function wireResult(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
@@ -114,26 +115,35 @@ export function createIpcRoutes(
           { error: { code: "invalid_input", message: "入力を確認してください。" } },
           400,
         );
-      const result = await operation(
-        c.req.param("id") ?? "",
-        parsed.data,
-        c.req.param(),
-        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
-      );
-      return result.isErr()
-        ? c.json(
-            { error: result.error },
-            result.error.code === "conflict" || result.error.code === answersChanged.code
-              ? 409
-              : result.error.code === "not_found"
-                ? 404
-                : result.error.code === "invalid_input"
-                  ? 400
-                  : result.error.code === "runner_unavailable"
-                    ? 503
-                    : 500,
-          )
-        : c.json(wireResult(result.value));
+      if (!allowedDuringUpdate(c.req.method, c.req.path)) {
+        const gated = runtime.updateGateConflict();
+        if (gated) return c.json({ error: gated }, 409);
+      }
+      const leave = runtime.enterPendingWork();
+      try {
+        const result = await operation(
+          c.req.param("id") ?? "",
+          parsed.data,
+          c.req.param(),
+          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+        );
+        return result.isErr()
+          ? c.json(
+              { error: result.error },
+              result.error.code === "conflict" || result.error.code === answersChanged.code
+                ? 409
+                : result.error.code === "not_found"
+                  ? 404
+                  : result.error.code === "invalid_input"
+                    ? 400
+                    : result.error.code === "runner_unavailable"
+                      ? 503
+                      : 500,
+            )
+          : c.json(wireResult(result.value));
+      } finally {
+        leave();
+      }
     });
   };
   const cli = extensions.cliImports;
@@ -165,7 +175,12 @@ export function createIpcRoutes(
       const input = openCliSessionSchema.safeParse(await c.req.json().catch(() => undefined));
       if (!params.success || !input.success) return invalidInput(c);
       const { id, source, sessionId } = params.data;
-      return result(c, await cli.open(id, source, sessionId, input.data));
+      const leave = runtime.enterPendingWork();
+      try {
+        return result(c, await cli.open(id, source, sessionId, input.data));
+      } finally {
+        leave();
+      }
     });
   }
   const empty = z.preprocess((input) => (input === undefined ? {} : input), z.object({}));
@@ -336,42 +351,58 @@ export function createIpcRoutes(
   const merge = extensions.merge;
   if (merge)
     app.post("/conversations/:id/merge", async (c) => {
-      const result = await merge(
-        c.req.param("id") ?? "",
-        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
-      );
-      if (result.isOk()) return c.json(result.value);
-      const status =
-        result.error.code === "conflict"
-          ? 409
-          : result.error.code === "not_found"
-            ? 404
-            : result.error.code === "invalid_input"
-              ? 400
-              : result.error.code === "runner_unavailable"
-                ? 503
-                : 500;
-      return c.json({ error: result.error }, status);
+      await c.req.text().catch(() => "");
+      const gated = runtime.updateGateConflict();
+      if (gated) return c.json({ error: gated }, 409);
+      const leave = runtime.enterPendingWork();
+      try {
+        const result = await merge(
+          c.req.param("id") ?? "",
+          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+        );
+        if (result.isOk()) return c.json(result.value);
+        const status =
+          result.error.code === "conflict"
+            ? 409
+            : result.error.code === "not_found"
+              ? 404
+              : result.error.code === "invalid_input"
+                ? 400
+                : result.error.code === "runner_unavailable"
+                  ? 503
+                  : 500;
+        return c.json({ error: result.error }, status);
+      } finally {
+        leave();
+      }
     });
   const prMerge = extensions.prMerge;
   if (prMerge)
     app.post("/conversations/:id/pr-merge", async (c) => {
-      const result = await prMerge(
-        c.req.param("id") ?? "",
-        runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
-      );
-      if (result.isOk()) return c.json(result.value);
-      const status =
-        result.error.code === "conflict"
-          ? 409
-          : result.error.code === "not_found"
-            ? 404
-            : result.error.code === "invalid_input"
-              ? 400
-              : result.error.code === "runner_unavailable"
-                ? 503
-                : 500;
-      return c.json({ error: result.error }, status);
+      await c.req.text().catch(() => "");
+      const gated = runtime.updateGateConflict();
+      if (gated) return c.json({ error: gated }, 409);
+      const leave = runtime.enterPendingWork();
+      try {
+        const result = await prMerge(
+          c.req.param("id") ?? "",
+          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+        );
+        if (result.isOk()) return c.json(result.value);
+        const status =
+          result.error.code === "conflict"
+            ? 409
+            : result.error.code === "not_found"
+              ? 404
+              : result.error.code === "invalid_input"
+                ? 400
+                : result.error.code === "runner_unavailable"
+                  ? 503
+                  : 500;
+        return c.json({ error: result.error }, status);
+      } finally {
+        leave();
+      }
     });
   route("/flow/projects/:id/stop", empty, (id, _body, _params, callerCancelled) =>
     stopProject(runtime, id, callerCancelled),

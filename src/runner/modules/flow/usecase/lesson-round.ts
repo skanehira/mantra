@@ -13,6 +13,7 @@ import {
   type PendingCandidate,
 } from "../domain/lessons";
 import { askLessons, createLessonQueue, type LessonDependencies } from "./lesson-queue";
+import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 
 export type StepProgress = { start(total: number): void; done(): void };
 type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
@@ -23,6 +24,7 @@ type Dependencies = Omit<LessonDependencies, "shutdown" | "round"> & {
     step: StepProgress,
   ): Promise<string | null>;
   groupSize?: number;
+  gate?: UpdateGate;
 };
 
 const tooManyLessons = "教訓が多すぎて、まとめる AI に渡せません";
@@ -43,6 +45,7 @@ export function createLessonRound(options: Dependencies) {
   let running: Promise<void> | undefined;
   let cancelUrgent: (() => void) | undefined;
   let cancelDaily: (() => void) | undefined;
+  let cancelGateRetry: (() => void) | undefined;
   let due: RoundKind | undefined;
   const retry = new Set<string>();
   const deferred = new Set<string>();
@@ -208,10 +211,21 @@ export function createLessonRound(options: Dependencies) {
       }
     }
   }
+  function scheduleGateRetry(kind: RoundKind) {
+    if (cancelGateRetry || stop.signal.aborted) return;
+    cancelGateRetry = clock.setTimeout(() => {
+      cancelGateRetry = undefined;
+      begin(kind);
+    }, updateGateRetryMs);
+  }
   function begin(kind: RoundKind, pickLimit?: number) {
     if (stop.signal.aborted) return false;
     const stopped = !repo.enabled();
     if (stopped && !(kind === "manual" && pickLimit !== undefined)) return false;
+    if (options.gate?.isActive()) {
+      if (kind !== "manual") scheduleGateRetry(kind);
+      return false;
+    }
     if (running) {
       if (kind !== "manual" && due !== "daily") due = kind;
       return false;
@@ -250,11 +264,14 @@ export function createLessonRound(options: Dependencies) {
     },
     turnFinished: queue.turnFinished,
     manual: (pickLimit?: number) => begin("manual", pickLimit),
+    busy: () => running !== undefined,
     idle,
     async stop() {
       stop.abort();
       cancelUrgent?.();
       cancelDaily?.();
+      cancelGateRetry?.();
+      queue.stop();
       await idle();
     },
   };

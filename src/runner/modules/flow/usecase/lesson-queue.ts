@@ -2,6 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import type { AgentPort, CompleteError, Completion } from "../../conversation/domain/agent-port";
 import type { Clock } from "../../conversation/domain/clock";
 import type { CompletionFinishReason, LessonFailureKind } from "../../../../shared/api/lessons";
+import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 import {
   evidenceFor,
   extractionPrompt,
@@ -21,6 +22,7 @@ export type LessonDependencies = {
   shutdown: AbortSignal;
   instructions?: (conversationId: string) => string | null;
   round?: { limit?: CompleteError; allowStopped?: boolean };
+  gate?: UpdateGate;
 };
 
 const agentFailureReasons = {
@@ -146,7 +148,7 @@ export function createLessonQueue(
   high: () => void,
   progress: QueueProgress,
 ) {
-  const { repo, clock, log, shutdown } = deps;
+  const { repo, clock, log, shutdown, gate } = deps;
   const enabled = () => deps.round?.allowStopped || repo.enabled();
   const pending = new Set<string>();
   const active = new Set<string>();
@@ -154,6 +156,7 @@ export function createLessonQueue(
   const drainedWaiters: (() => void)[] = [];
   let stopQuota: CompleteError | null = null;
   let settledQuota: CompleteError | null = null;
+  let gateTimer: (() => void) | undefined;
 
   function logFailure(id: string, failure: ExtractionDiagnostics) {
     log(
@@ -396,6 +399,14 @@ export function createLessonQueue(
       settle();
       return;
     }
+    if (gate?.isActive()) {
+      if (!gateTimer)
+        gateTimer = clock.setTimeout(() => {
+          gateTimer = undefined;
+          startNext();
+        }, updateGateRetryMs);
+      return;
+    }
     while (active.size < 3 && pending.size > 0) {
       const id = pending.values().next().value!;
       pending.delete(id);
@@ -438,6 +449,13 @@ export function createLessonQueue(
     size: () => pending.size + active.size,
     turnFinished: (id: string) => {
       if (waitingForTurn.delete(id)) add([id], "round");
+    },
+    stop() {
+      gateTimer?.();
+      gateTimer = undefined;
+      pending.clear();
+      waitingForTurn.clear();
+      settle();
     },
     async idle(): Promise<CompleteError | null> {
       while (active.size > 0 || pending.size > 0) {

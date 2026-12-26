@@ -32,16 +32,20 @@ export function startBackup(
 ) {
   let cancel = () => {};
   let stopped = false;
+  let active = false;
   let pending: Promise<void>;
   const firstDueAt = nextBackupAt(startedAt, true);
   const take = async (at = clock.now()) => {
     let message: string | null = null;
+    active = true;
     try {
       await files.write(backupDay(new Date(at)));
       files.keepLatest(7);
     } catch (error) {
       message = error instanceof Error ? error.message : "バックアップを保存できませんでした。";
       failure(error);
+    } finally {
+      active = false;
     }
     files.record(at, message);
   };
@@ -79,6 +83,7 @@ export function startBackup(
     .finally(() => schedule(firstTimer));
   return {
     ready: pending,
+    busy: () => active,
     async stop() {
       stopped = true;
       cancel();

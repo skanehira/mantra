@@ -173,7 +173,7 @@ it("設定ルートと共有スキーマを HMR で読み直しても同じ SQLi
     const loader = await createServer({
       configFile:false, root:process.cwd(), envDir:false,
       cacheDir:join(home, "vite-cache"),
-      define:{__MANTRA_BUILD_ID__:JSON.stringify("settings-hmr-test")},
+      define:{__MANTRA_BUILD_ID__:JSON.stringify("settings-hmr-test"),__MANTRA_BUILD_COMMIT__:JSON.stringify("")},
       server:{middlewareMode:true, ws:false, watch:null}, optimizeDeps:{entries:[]},
     });
     let runtime;

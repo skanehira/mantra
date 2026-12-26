@@ -86,6 +86,11 @@ import {
 import { AppToolRegistry } from "./app-tool-registry";
 import { UsageLimitTimer } from "./usage-limit-timer";
 import {
+  updateGateConflict,
+  updateGateRetryMs,
+  type UpdateGate,
+} from "../../settings/domain/update-gate";
+import {
   recordRateLimit,
   recordRateLimitWindow,
   recordUsageWindowsEvent,
@@ -159,6 +164,7 @@ export type RuntimeOptions = {
   tools?: AppToolRegistry;
   commands?: CommandCache;
   toolImages?: ImageWritePort;
+  updateGate?: UpdateGate;
   childMerge?: {
     source(targetId: string): string | null;
     pendingQuestion(conversationId: string): boolean;
@@ -335,6 +341,7 @@ export class ConversationRuntime {
   private commandLoads = new Map<string, Promise<void>>();
   private commandFailures = new Map<string, string>();
   private operations = new Map<string, Promise<unknown>>();
+  private pendingWork = 0;
   private worktreeRestorer: ((id: string) => Promise<void>) | undefined;
   private acceptedDeliveries = new Map<string, { instructionId: string; job: Promise<void> }>();
   private listeners = new Set<(signal: RuntimeSignal) => void | Promise<void>>();
@@ -390,16 +397,59 @@ export class ConversationRuntime {
   private log(id: string, message: string, error?: unknown): void {
     this.options.log({ conversationId: id }, message, error);
   }
+  updateGated(): boolean {
+    return this.options.updateGate?.isActive() ?? false;
+  }
+  updateGateConflict(): OperationError | null {
+    return updateGateConflict(this.options.updateGate);
+  }
+  enterPendingWork(): () => void {
+    this.pendingWork += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.pendingWork -= 1;
+    };
+  }
+  busy(): boolean {
+    if (this.pendingWork > 0 || this.operations.size > 0 || this.acceptedDeliveries.size > 0)
+      return true;
+    for (const [id, execution] of this.executions) {
+      const waitingForDeveloper =
+        execution.question !== undefined || execution.permission !== undefined;
+      if (
+        !execution.streamEnded &&
+        !waitingForDeveloper &&
+        (execution.turnActive ||
+          execution.sdkTurnSeq !== undefined ||
+          execution.session.hasActiveWork?.())
+      )
+        return true;
+      const background = this.background.get(id)?.state;
+      if (
+        background &&
+        (hasHeldTasks(background) || (!waitingForDeveloper && background.turnActive))
+      )
+        return true;
+    }
+    return false;
+  }
   serial<T, E extends DeliveryError>(
     id: string,
     operation: () => Promise<Result<T, E>>,
     callerCancelled?: () => boolean,
+    options: { allowedDuringUpdate?: boolean } = {},
   ): Promise<Result<T, E | OperationError>> {
     const previous = this.operations.get(id) ?? Promise.resolve();
     const next = previous
       .then(async () => {
         if (this.acceptedDeliveries.has(id)) await this.waitForAcceptedDelivery(id);
         if (callerCancelled?.()) return err<T, OperationError>(unavailableRunnerError);
+        if (!options.allowedDuringUpdate) {
+          const gated = this.updateGateConflict();
+          if (gated) return err<T, OperationError>(gated);
+        }
         return operation();
       })
       .catch((error: unknown) => {
@@ -817,6 +867,7 @@ export class ConversationRuntime {
       changed: (id) => this.partsChanged(id, ["timeline"]),
       failed: (id, reason) =>
         this.log(id, `タイムラインの定期レポートを生成できませんでした (${reason})。`),
+      gate: this.options.updateGate,
     });
     try {
       settings = this.runOptions.build(c);
@@ -911,26 +962,31 @@ export class ConversationRuntime {
     acceptance?: InputAcceptance,
     options: DeliveryOptions = {},
   ): Promise<Result<SendResult, OperationError>> {
-    const c = options.newConversation ?? this.store.get(id);
-    if (!c) throw new Error("会話がありません。");
-    if (options.projectRun) {
-      if (options.projectRun.projectId !== c.projectId)
-        throw new Error("プロジェクトが一致しません。");
-      return this.deliverWithProjectRun(id, input, acceptance, options);
-    }
-    const reservation = this.store.reserveProjectRun(c.projectId);
-    let releaseAfterDelivery = false;
+    const leave = this.enterPendingWork();
     try {
-      const result = await this.deliverWithProjectRun(id, input, acceptance, options);
-      if (options.afterAcceptance && result.isOk()) {
-        releaseAfterDelivery = true;
-        void this.waitForAcceptedDelivery(id)
-          .finally(() => reservation.release())
-          .catch((error: unknown) => this.log(id, "作業の予約を解除できませんでした。", error));
+      const c = options.newConversation ?? this.store.get(id);
+      if (!c) throw new Error("会話がありません。");
+      if (options.projectRun) {
+        if (options.projectRun.projectId !== c.projectId)
+          throw new Error("プロジェクトが一致しません。");
+        return await this.deliverWithProjectRun(id, input, acceptance, options);
       }
-      return result;
+      const reservation = this.store.reserveProjectRun(c.projectId);
+      let releaseAfterDelivery = false;
+      try {
+        const result = await this.deliverWithProjectRun(id, input, acceptance, options);
+        if (options.afterAcceptance && result.isOk()) {
+          releaseAfterDelivery = true;
+          void this.waitForAcceptedDelivery(id)
+            .finally(() => reservation.release())
+            .catch((error: unknown) => this.log(id, "作業の予約を解除できませんでした。", error));
+        }
+        return result;
+      } finally {
+        if (!releaseAfterDelivery) reservation.release();
+      }
     } finally {
-      if (!releaseAfterDelivery) reservation.release();
+      leave();
     }
   }
   readDeliveryInput(
@@ -1005,6 +1061,8 @@ export class ConversationRuntime {
     const { newConversation } = options;
     const prepare = () => this.readDeliveryInput(id, input, options);
     const check = () => {
+      const gated = this.updateGateConflict();
+      if (gated) return gated;
       const refused = acceptance?.check?.();
       if (refused) return refused;
       const conversation = options.checkStage && this.store.get(id);
@@ -1678,17 +1736,22 @@ export class ConversationRuntime {
     const refusedInterrupt = execution.refusedInterrupt;
     if (refusedInterrupt && refusedInterrupt.startSeq === execution.startSeq) {
       delete execution.refusedInterrupt;
-      void this.serial(id, async () => {
-        await this.recordInterruptedStop(
-          id,
-          execution,
-          refusedInterrupt.startSeq,
-          refusedInterrupt.message,
-          { stoppedTasks: null },
-        );
-        if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
-        return ok(undefined);
-      });
+      void this.serial(
+        id,
+        async () => {
+          await this.recordInterruptedStop(
+            id,
+            execution,
+            refusedInterrupt.startSeq,
+            refusedInterrupt.message,
+            { stoppedTasks: null },
+          );
+          if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
+          return ok(undefined);
+        },
+        undefined,
+        { allowedDuringUpdate: true },
+      );
       return;
     }
     const instructionId = execution.acceptedInputId;
@@ -2474,6 +2537,7 @@ export class ConversationRuntime {
       id,
       c.resetsAt,
       async (current) => {
+        if (this.updateGated()) return updateGateRetryMs;
         let projectBusy = false;
         await this.resume(id, "usage_limit", {
           usageTimerCurrent: () => current() && sameStop(),

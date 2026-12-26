@@ -8,6 +8,12 @@ import {
 import { prMergeActiveMessage } from "../../../../shared/conversation/pr-merge-status";
 import type { OperationError } from "./runtime";
 import type { ConversationRuntime } from "./runtime";
+import type { Clock } from "../domain/clock";
+import {
+  updateGateMessage,
+  updateGateRetryMs,
+  type UpdateGate,
+} from "../../settings/domain/update-gate";
 import type {
   GhIssues,
   MergeApprovalConversation,
@@ -24,6 +30,8 @@ export type MergeApprovalDependencies = {
   git: MergeGit;
   ghIssues: GhIssues;
   now(): number;
+  clock?: Clock;
+  gate?: UpdateGate;
   log(conversationId: string, message: string, error?: unknown): void;
 };
 
@@ -33,6 +41,7 @@ export type MergeApproval = {
   wake(projectId: string): void;
   wakeForConversation(conversationId: string): void;
   notifyQueueChanged(conversationId: string): void;
+  busy(): boolean;
   idle(): Promise<void>;
   stop(): void;
 };
@@ -199,6 +208,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
   const projectLocks = new Map<string, Promise<void>>();
   const processing = new Map<string, Promise<void>>();
   const pendingWake = new Set<string>();
+  const gateRetries = new Map<string, () => void>();
   let stopped = false;
 
   async function withProjectLock<T>(projectId: string, task: () => Promise<T>): Promise<T> {
@@ -274,6 +284,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
   }
 
   async function enqueue(id: string): Promise<Result<MergeQueueResult, OperationError>> {
+    if (deps.gate?.isActive()) return err({ code: "conflict", message: updateGateMessage });
     try {
       const ready = checkReady(store, id, { checkQueueState: true });
       if (!ready.ok) {
@@ -652,14 +663,31 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
     return "continue";
   }
 
+  function scheduleGateRetry(projectId: string): void {
+    if (stopped || gateRetries.has(projectId) || !deps.clock) return;
+    const cancel = deps.clock.setTimeout(() => {
+      gateRetries.delete(projectId);
+      if (!stopped) ensureProcessing(projectId);
+    }, updateGateRetryMs);
+    gateRetries.set(projectId, cancel);
+  }
+
   function ensureProcessing(projectId: string): void {
     if (stopped) return;
     if (processing.has(projectId)) {
       pendingWake.add(projectId);
       return;
     }
+    if (deps.gate?.isActive()) {
+      scheduleGateRetry(projectId);
+      return;
+    }
     const task = (async () => {
       for (;;) {
+        if (deps.gate?.isActive()) {
+          scheduleGateRetry(projectId);
+          break;
+        }
         const outcome = await withProjectLock(projectId, () => processOne(projectId));
         if (outcome !== "continue") break;
       }
@@ -703,11 +731,14 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
       if (projectId !== null) ensureProcessing(projectId);
     },
     notifyQueueChanged,
+    busy: () => processing.size > 0 || pendingWake.size > 0 || projectLocks.size > 0,
     async idle() {
       while (processing.size > 0) await Promise.all(processing.values());
     },
     stop() {
       stopped = true;
+      for (const cancel of gateRetries.values()) cancel();
+      gateRetries.clear();
     },
   };
 }

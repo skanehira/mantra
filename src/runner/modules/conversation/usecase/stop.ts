@@ -21,5 +21,5 @@ export function stop(
     }
     return ok<{ runState: RunState }>({ runState: this.store.get(id)?.runState ?? "stopped" });
   };
-  return this.serial(id, interruptCurrent, callerCancelled);
+  return this.serial(id, interruptCurrent, callerCancelled, { allowedDuringUpdate: true });
 }

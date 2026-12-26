@@ -25,6 +25,11 @@ export const outsideProd = {
   message: "復元は vp run prod で起動したときだけできます。",
 };
 
+export const restoreDuringUpdate = {
+  code: "conflict" as const,
+  message: "更新中です。終わってから、もう一度操作してください。",
+};
+
 export async function requestRestore(backupId: string, deps: RestoreRequestDependencies) {
   const lock = await deps.lockWorker(0);
   if (!lock) return err(inProgress);
@@ -37,7 +42,12 @@ export async function requestRestore(backupId: string, deps: RestoreRequestDepen
       });
     const request = { backupId, requestedAt: deps.now(), requestId: deps.id() };
     if (!deps.createRequest(request)) return err(inProgress);
-    if (!(await deps.supervisor.request())) {
+    const response = await deps.supervisor.request();
+    if (response === "denied") {
+      deps.clearRequest(request);
+      return err(restoreDuringUpdate);
+    }
+    if (response !== "accepted") {
       deps.clearRequest(request);
       return err(outsideProd);
     }

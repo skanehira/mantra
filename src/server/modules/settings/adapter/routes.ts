@@ -17,6 +17,11 @@ import {
   boardColumnsSaveFailureMessage,
 } from "../../../../shared/settings/board-columns";
 import { saveBoardColumns } from "../usecase/save-board-columns";
+import {
+  autoUpdateInputSchema,
+  autoUpdateInvalidMessage,
+} from "../../../../shared/settings/auto-update";
+import { saveAutoUpdate } from "../usecase/save-auto-update";
 export function createSettingsRoutes(deps: SettingsDependencies) {
   const app = new Hono();
   app.get("/settings", async (c) => {
@@ -111,6 +116,19 @@ export function createSettingsRoutes(deps: SettingsDependencies) {
     } catch {
       return c.json(
         { error: { code: "internal", message: "改善の設定を保存できませんでした。" } },
+        500,
+      );
+    }
+  });
+  app.put("/settings/auto-update", async (c) => {
+    const parsed = autoUpdateInputSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success)
+      return c.json({ error: { code: "invalid_input", message: autoUpdateInvalidMessage } }, 400);
+    try {
+      return c.json(saveAutoUpdate(parsed.data, deps));
+    } catch {
+      return c.json(
+        { error: { code: "internal", message: "自動の更新の設定を保存できませんでした。" } },
         500,
       );
     }

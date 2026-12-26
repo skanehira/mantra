@@ -579,41 +579,12 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
       }}
       onClick={open}
     >
-      <span>{type === "number" ? String(visible) : displayValue(field, visible)}</span>
-      {type === "number" ? null : (
-        <span aria-hidden="true" className="text-muted">
-          {type === "choice" ? "⌄" : "✎"}
-        </span>
-      )}
+      <span>{displayValue(field, visible)}</span>
+      <span aria-hidden="true" className="text-muted">
+        {type === "choice" ? "⌄" : "✎"}
+      </span>
     </button>
   );
-  if (type === "number")
-    return (
-      <div className="pr-inline">
-        <div className="pr-num">
-          <button
-            type="button"
-            aria-label={decrease}
-            data-focus={name + ":minus"}
-            aria-disabled={!canEdit() || visible === field.min}
-            onClick={() => step(-1)}
-          >
-            −
-          </button>
-          {element}
-          <button
-            type="button"
-            aria-label={increase}
-            data-focus={name + ":plus"}
-            aria-disabled={!canEdit() || visible === field.max}
-            onClick={() => step(1)}
-          >
-            ＋
-          </button>
-        </div>
-        <span>件まで</span>
-      </div>
-    );
   if (type !== "choice") return element;
   return (
     <div

@@ -131,7 +131,17 @@ function createBuildId(): string {
   return `${date}-${revision}`;
 }
 
+function createBuildCommit(): string {
+  try {
+    const commit = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) ? commit : "";
+  } catch {
+    return "";
+  }
+}
+
 const buildId = createBuildId();
+const buildCommit = createBuildCommit();
 
 const testCpuShare = 0.5;
 const expectedConcurrentTestRuns = 3;
@@ -141,6 +151,7 @@ export default defineConfig({
 
   define: {
     __MANTRA_BUILD_ID__: JSON.stringify(buildId),
+    __MANTRA_BUILD_COMMIT__: JSON.stringify(buildCommit),
   },
 
   plugins: [
@@ -180,6 +191,11 @@ export default defineConfig({
     restore: {
       consumer: "server",
       input: "src/server/restore.ts",
+      build: { outDir: "dist/server", emptyOutDir: false },
+    },
+    update: {
+      consumer: "server",
+      input: "src/server/update.ts",
       build: { outDir: "dist/server", emptyOutDir: false },
     },
     runner: {

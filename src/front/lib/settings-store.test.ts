@@ -27,6 +27,7 @@ const defaults: Settings = {
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 const entry = (keys: string): KeymapEntry => ({ keys, context: "normal", to: { action: "open" } });
 const config = (keys: string): KeymapConfig => ({ version: 1, entries: [entry(keys)] });
@@ -54,6 +55,7 @@ describe("端末間の設定", () => {
         replace: async () => defaults.keymap,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveAutoUpdate: async () => {},
       },
       notify,
     );
@@ -79,6 +81,7 @@ describe("端末間の設定", () => {
       replace: async () => local,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
     const olderRequest = store.refresh();
@@ -109,6 +112,7 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
 
@@ -140,6 +144,7 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
     const fresh = store.keymap.loadLatest!();
@@ -176,6 +181,7 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     replace: () => later.promise,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   await store.refresh();
   const writing = store.keymap.replace([], "initial", ",");
@@ -196,6 +202,7 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     replace: async () => defaults.keymap,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
   const opened = loadSettingsScreen(
@@ -225,6 +232,7 @@ describe("設定の読み直し", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     const opening = store.open();
     await store.refresh();
@@ -245,6 +253,7 @@ describe("設定の読み直し", () => {
       replace: () => writing.promise,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     const opening = store.open();
     const save = store.keymap.replace([]);

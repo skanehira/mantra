@@ -8,6 +8,10 @@ import {
   type Settings,
 } from "../../../../shared/settings/settings-schema";
 import { readImprovement } from "./improvement-settings";
+import {
+  autoUpdateIntervalSettingKey,
+  readAutoUpdateInterval,
+} from "../../../../shared/settings/auto-update";
 import type { SettingsDependencies } from "../domain/ports";
 
 export function readKeymap(value: unknown): Settings["keymap"] {
@@ -38,5 +42,8 @@ export async function getSettings(
     push: { vapidPublicKey },
     defaultAgent: deps.defaultAgent(),
     improvement: readImprovement(deps),
+    autoUpdate: {
+      intervalMinutes: readAutoUpdateInterval(values.get(autoUpdateIntervalSettingKey)),
+    },
   });
 }

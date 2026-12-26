@@ -87,7 +87,7 @@
 | セキュリティ | 認証、権限、個人情報、外部からの入力、公開する API | 未整備 |
 | アクセシビリティ | 画面、キーボード操作、読み上げ、色だけで伝える | 未整備 |
 | データ量・境界 | 大量のデータ、保存するデータの増加、件数や長さの上限 | 未整備 |
-| 同時実行・二重実行 | 同じものを同時に更新する、二重の送信、ロック | 未整備 |
+| 同時実行・二重実行 | 同じものを同時に更新する、二重の送信、ロック | `playbooks/concurrency.md` |
 | 外部依存・障害 | 外部の API、ネットワークの断、再試行、タイムアウト | 未整備 |
 
 - プレイブックが未整備の特性が当てはまったときは、特性と検証の節にその特性を書き、一般の手順 (やりたいこと → 手段 → 考慮すべきこと → 検証) で埋める。あわせて、プレイブックの候補を残す
@@ -137,6 +137,10 @@
 
 - 検証の手順は、特定のプロジェクトのコマンドを書かず、プロジェクトの設計書から引く。例として一般的なコマンドの形を示してよい
 - 計測の落とし穴は、`harness/guidelines/core/verification.md`「原則: すべての検出に対照を取る」の考え方を計測に当てたものとする
+
+### ハーネスのプレイブック (同時実行・二重実行)
+
+同時実行・二重実行のプレイブックは `harness/skills/dev-spec/references/playbooks/concurrency.md` に置く。8 つの節の形は性能と同じで、検証の手順に TLA+ のモデル検査 (不変条件、わざと壊した版での違反、実行コマンド) を書く。
 
 ### プロジェクトのプレイブック
 
@@ -258,6 +262,7 @@ dev-feat-impl は、implementer の報告を受けて次の表で次のことを
 | --- | --- | --- | --- |
 | 特性の抽出とプレイブックの選択の手順 (特性のカタログ、2 層の参照、質問、候補の残し方) | ハーネス | `harness/skills/dev-spec/references/characteristics.md` | 作る |
 | 性能のプレイブック (手段と考慮すべきことの表、検証の手順、落とし穴) | ハーネス | `harness/skills/dev-spec/references/playbooks/performance.md` | 作る |
+| 同時実行・二重実行のプレイブック (手段と考慮すべきことの表、TLA+ のモデル検査の手順、落とし穴) | ハーネス | `harness/skills/dev-spec/references/playbooks/concurrency.md` | 作る |
 | 機能設計書の「特性と検証」の節と記入基準 | ハーネス | `harness/skills/dev-spec/references/feature-doc.md` | 足す |
 | 横断設計書の「特性と検証」の節と記入基準 | ハーネス | `harness/skills/dev-spec/references/design-doc.md` | 足す |
 | issue の DoD に計測の実行を含める記入基準 | ハーネス | `harness/skills/dev-spec/references/issue-template.md` | 足す |

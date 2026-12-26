@@ -19,7 +19,7 @@ const at = new Date(2026, 10, 28, 10, 15).getTime();
 const outsideProd = {
   error: { code: "conflict", message: "復元は vp run prod で起動したときだけできます。" },
 };
-const supervised = (): RestoreSupervisor => ({ request: async () => true });
+const supervised = (): RestoreSupervisor => ({ request: async () => "accepted" });
 const backupPath = (home: string) => join(home, "backups", "mantra-2026-11-25.db.zst");
 
 async function writeBackup(
@@ -181,7 +181,7 @@ it("復元の公開APIが対象なし・親へ送れない依頼・二重依頼�
   const directories = separateDirectoriesIn(root);
   const home = directories.data;
   const database = openMigratedDatabase(home);
-  const request = vi.fn(async () => false);
+  const request = vi.fn(async (): Promise<"accepted" | "unavailable"> => "unavailable");
   try {
     mkdirSync(join(home, "backups"));
     const deps = createSettingsDependencies(
@@ -202,7 +202,7 @@ it("復元の公開APIが対象なし・親へ送れない依頼・二重依頼�
     const unsent = await post("2026-11-25");
     expect([unsent.status, await unsent.json()]).toEqual([409, outsideProd]);
     expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
-    request.mockImplementation(async () => true);
+    request.mockImplementation(async () => "accepted" as const);
     const [response, duplicate] = await Promise.all([post("2026-11-25"), post("2026-11-25")]);
     expect([response.status, duplicate.status]).toEqual([202, 409]);
     const accepted = (await response.json()) as { requestId: string };
@@ -231,7 +231,7 @@ it("復元の処理が置き換えの前に止まっているあいだに起動�
   };
   const reached = wait();
   const resume = wait();
-  const request = vi.fn(async () => true);
+  const request = vi.fn(async (): Promise<"accepted" | "unavailable"> => "accepted");
   let database = openMigratedDatabase(home);
   try {
     mkdirSync(join(home, "backups"));
@@ -510,6 +510,48 @@ it("旧い .db の写しからも復元でき、復元直前の写しは圧縮�
     }
   } finally {
     if (database.sqlite.open) database.close();
+    removeTempHome(root);
+  }
+});
+
+it("更新の途中で親が復元を断ったら restore.json を消し、409 と更新中の文を返す", async () => {
+  const root = createTempHome();
+  const directories = separateDirectoriesIn(root);
+  const home = directories.data;
+  const database = openMigratedDatabase(home);
+  try {
+    mkdirSync(join(home, "backups"));
+    await writeBackup(home, database.sqlite);
+    const app = createSettingsRoutes(
+      createSettingsDependencies(
+        () => database.db,
+        directories,
+        () => {},
+        {
+          supervisor: { request: async () => "denied" },
+          now: () => at,
+        },
+      ),
+    );
+
+    const response = await app.request("/backup/restore", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ backupId: "2026-11-25" }),
+    });
+
+    expect([response.status, await response.json()]).toEqual([
+      409,
+      {
+        error: {
+          code: "conflict",
+          message: "更新中です。終わってから、もう一度操作してください。",
+        },
+      },
+    ]);
+    expect(existsSync(join(directories.state, "restore.json"))).toBe(false);
+  } finally {
+    database.close();
     removeTempHome(root);
   }
 });

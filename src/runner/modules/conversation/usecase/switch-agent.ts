@@ -211,6 +211,7 @@ export function switchAgent(
       });
     },
     cancelled,
+    { allowedDuringUpdate: true },
   );
 }
 

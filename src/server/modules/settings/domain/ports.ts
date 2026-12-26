@@ -12,7 +12,7 @@ import type { RestoreLookup } from "../../../../shared/settings/restore-schema";
 import type { ColumnName } from "../../../../shared/inbox/schema";
 
 export type RestoreSupervisor = {
-  request(): Promise<boolean>;
+  request(): Promise<"accepted" | "denied" | "unavailable">;
 };
 
 export type SettingsDependencies = {
@@ -35,6 +35,7 @@ export type SettingsDependencies = {
   storedProjectAgents(): (string | null)[];
   projectRegistered(id: string): boolean;
   putImprovement(input: ImprovementInput): void;
+  putAutoUpdateInterval(minutes: number): void;
   inboxChanged(projectIds?: string[]): void;
   requestRestore?(
     backupId: string,

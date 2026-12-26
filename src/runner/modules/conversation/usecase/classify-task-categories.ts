@@ -5,6 +5,7 @@ import type { TaskCategory } from "../../../../shared/stats/categories";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationKind } from "../domain/conversation-store";
+import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 import {
   readCategoryPairs,
   taskCategoryPrompt,
@@ -98,9 +99,10 @@ export function createTaskCategoryClassifier(deps: {
   repo: TaskCategoryRepository;
   agent: Pick<AgentPort, "complete">;
   clock: Clock;
+  gate?: UpdateGate;
   log: (message: string, error?: unknown) => void;
 }) {
-  const { repo, agent, clock, log } = deps;
+  const { repo, agent, clock, log, gate } = deps;
   const shutdown = new AbortController();
   let running: Promise<void> | undefined;
   let cancel: (() => void) | undefined;
@@ -188,18 +190,27 @@ export function createTaskCategoryClassifier(deps: {
       running = undefined;
     });
   }
-  function schedule() {
+  function arm(delay: number) {
     cancel = clock.setTimeout(() => {
+      if (shutdown.signal.aborted) return;
+      if (gate?.isActive()) {
+        arm(updateGateRetryMs);
+        return;
+      }
       trigger();
-      schedule();
-    }, classifyIntervalMs);
+      arm(classifyIntervalMs);
+    }, delay);
   }
 
   return {
     start() {
-      trigger();
-      schedule();
+      if (gate?.isActive()) arm(updateGateRetryMs);
+      else {
+        trigger();
+        arm(classifyIntervalMs);
+      }
     },
+    busy: () => running !== undefined,
     idle: () => running ?? Promise.resolve(),
     async stop() {
       cancel?.();

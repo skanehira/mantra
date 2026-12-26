@@ -47,10 +47,12 @@ async function setup(
           progress: null,
         },
       },
+      autoUpdate: { intervalMinutes: 30 },
     }),
     replace,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   const url = "/settings?section=keymap";
   const navigate = vi.fn();

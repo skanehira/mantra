@@ -107,6 +107,7 @@ describe("起動の環境変数", () => {
       fireworksApiKey: null,
       appRepository: null,
       logLevel: "info",
+      production: false,
     });
     expect(
       readEnvironment(
@@ -131,6 +132,7 @@ describe("起動の環境変数", () => {
       fireworksApiKey: null,
       appRepository: null,
       logLevel: "info",
+      production: true,
     });
   });
 

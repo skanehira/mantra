@@ -10,6 +10,12 @@ import {
 } from "../../../../shared/conversation/pr-merge-status";
 import type { OperationError } from "./runtime";
 import type { ConversationRuntime } from "./runtime";
+import type { Clock } from "../domain/clock";
+import {
+  updateGateMessage,
+  updateGateRetryMs,
+  type UpdateGate,
+} from "../../settings/domain/update-gate";
 import type { GhIssues, PrMergeGh, PrMergeStore } from "../domain/pr-merge";
 import type { MergeGit } from "../domain/merge-approval";
 
@@ -22,6 +28,8 @@ export type PrMergeDependencies = {
   gh: PrMergeGh;
   ghIssues: GhIssues;
   now(): number;
+  clock?: Clock;
+  gate?: UpdateGate;
   log(conversationId: string, message: string, error?: unknown): void;
 };
 
@@ -70,7 +78,17 @@ const internalError = (reason: string): OperationError => ({
 export function createPrMerge(deps: PrMergeDependencies): PrMerge {
   const { runtime, store, git, gh, ghIssues } = deps;
   const locks = new Map<string, Promise<void>>();
+  const gateRetries = new Map<string, () => void>();
   let stopped = false;
+
+  function scheduleGateRetry(conversationId: string): void {
+    if (stopped || gateRetries.has(conversationId) || !deps.clock) return;
+    const cancel = deps.clock.setTimeout(() => {
+      gateRetries.delete(conversationId);
+      if (!stopped) void process(conversationId, "check");
+    }, updateGateRetryMs);
+    gateRetries.set(conversationId, cancel);
+  }
 
   async function withLock<T>(id: string, task: () => Promise<T>): Promise<T> {
     const previous = locks.get(id) ?? Promise.resolve();
@@ -306,6 +324,7 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
   async function startOrResumeLocked(
     id: string,
   ): Promise<Result<PrMergeStartResult, OperationError>> {
+    if (deps.gate?.isActive()) return err({ code: "conflict", message: updateGateMessage });
     const conversation = store.conversation(id);
     if (!conversation) return err({ code: "not_found", message: "会話が見つかりません。" });
     if (conversation.kind !== "chat")
@@ -405,6 +424,10 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
 
   async function process(conversationId: string, trigger: "check" | "turnEnded"): Promise<void> {
     if (stopped) return;
+    if (deps.gate?.isActive()) {
+      scheduleGateRetry(conversationId);
+      return;
+    }
     await withLock(conversationId, () => processLocked(conversationId, trigger)).catch(
       (error: unknown) => deps.log(conversationId, "PR の自動マージの処理に失敗しました。", error),
     );
@@ -448,6 +471,8 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
     },
     stop() {
       stopped = true;
+      for (const cancel of gateRetries.values()) cancel();
+      gateRetries.clear();
     },
   };
 }

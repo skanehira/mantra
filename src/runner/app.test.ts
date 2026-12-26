@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,55 @@ import type { LogEntry } from "../shared/log";
 import type { RunnerNotice } from "../shared/ipc";
 import { noUsageWindows, ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { testEnvironment, xdgDirectoriesIn, xdgVariablesIn } from "../test/directories";
+
+async function runnerMainSelfUpdate(options: { nodeEnv: string; ipc: boolean }) {
+  const home = createTempHome();
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const script = join(home, "load-runner.mjs");
+  writeFileSync(
+    script,
+    `
+    import { createRequire } from 'node:module';
+    import { pathToFileURL } from 'node:url';
+    const require = createRequire(process.cwd() + '/package.json');
+    const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
+    const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', optimizeDeps: { entries: [] } });
+    const { runnerApp } = await server.ssrLoadModule('/src/runner/main.ts');
+    console.log("SELF_UPDATE " + JSON.stringify({ selfUpdate: runnerApp.selfUpdate !== undefined }));
+    await runnerApp.shutdown();
+    process.exit(0);
+    `,
+  );
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: options.nodeEnv,
+    ...xdgVariablesIn(home),
+    MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
+  };
+  for (const key of ["MANTRA_AGENT", "MANTRA_AGENT_SCRIPT", "MANTRA_GH", "MANTRA_APP_REPOSITORY"])
+    delete env[key];
+  const child = options.ipc
+    ? fork(script, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe", "ipc"] })
+    : spawn(process.execPath, [script], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  try {
+    const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
+    if (code !== 0) throw new Error(`runner/main.ts を読み込めませんでした (${code}): ${stderr}`);
+    const line = stdout.split("\n").find((entry) => entry.startsWith("SELF_UPDATE "));
+    if (!line) throw new Error(`自動の更新の有無を受け取れませんでした: ${stdout}\n${stderr}`);
+    return JSON.parse(line.slice("SELF_UPDATE ".length)) as { selfUpdate: boolean };
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    removeTempHome(home);
+  }
+}
 
 it("並行する2会話の全ログに対象の会話とissueを載せる", async () => {
   const home = createTempHome();
@@ -442,3 +491,21 @@ it("起動の後始末で、前の版のハーネスの取得物と改善案の 
     removeTempHome(home);
   }
 });
+
+it.each([
+  { nodeEnv: "development", ipc: false },
+  { nodeEnv: "development", ipc: true },
+  { nodeEnv: "production", ipc: false },
+])(
+  "NODE_ENV=$nodeEnv・IPC=$ipc のランナーには自動の更新を用意しない",
+  async ({ nodeEnv, ipc }) => {
+    expect(await runnerMainSelfUpdate({ nodeEnv, ipc })).toEqual({ selfUpdate: false });
+  },
+  20_000,
+);
+
+it("NODE_ENV=production で親と IPC がつながったランナーには自動の更新を用意する", async () => {
+  expect(await runnerMainSelfUpdate({ nodeEnv: "production", ipc: true })).toEqual({
+    selfUpdate: true,
+  });
+}, 20_000);

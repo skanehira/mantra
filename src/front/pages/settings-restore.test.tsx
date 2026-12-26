@@ -47,6 +47,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
         progress: null,
       },
     },
+    autoUpdate: { intervalMinutes: 30 },
   };
   const notice = vi.fn();
   const load = vi.fn(async () => current);
@@ -56,6 +57,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       replace: async () => current.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     },
     (error) => notice(error instanceof Error ? error.message : error, "error"),
   );

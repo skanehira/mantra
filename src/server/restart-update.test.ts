@@ -49,7 +49,7 @@ function start(home: string, role: "runner" | "server", build = "loaded") {
     const loader = await createServer({
       configFile:false, root:process.cwd(), envDir:false,
       cacheDir:${JSON.stringify(join(home, "vite-cache-"))}+process.pid,
-      define:{__MANTRA_BUILD_ID__:${JSON.stringify(JSON.stringify(build))}},
+      define:{__MANTRA_BUILD_ID__:${JSON.stringify(JSON.stringify(build))},__MANTRA_BUILD_COMMIT__:JSON.stringify("")},
       server:{middlewareMode:true, ws:false, watch:null}, optimizeDeps:{entries:[]}
     });`;
   const entry =

@@ -80,6 +80,7 @@ const settingsSeed: Settings = {
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 
 const listed = (entries: [string, boolean][], repository = false): PathCandidates => ({
@@ -303,6 +304,7 @@ async function setup(
           );
         defaultAgent = data as Settings["defaultAgent"];
       },
+      saveAutoUpdate: async () => {},
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),
   );

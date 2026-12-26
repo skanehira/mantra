@@ -38,6 +38,7 @@ const emptySettings: Settings = {
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 const conversation: Snapshot = {
   conversation: {

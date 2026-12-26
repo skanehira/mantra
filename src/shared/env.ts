@@ -21,6 +21,7 @@ export type Environment = {
   fireworksApiKey: string | null;
   appRepository: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
+  production: boolean;
 };
 
 function baseDirectory(env: Variables, name: string): string | undefined {
@@ -98,6 +99,7 @@ export function readEnvironment(
     appRepository: env.MANTRA_APP_REPOSITORY ?? null,
     logLevel:
       logLevel === "debug" || logLevel === "warn" || logLevel === "error" ? logLevel : "info",
+    production,
   });
 }
 

@@ -8,6 +8,11 @@ import { startDatabase } from "../shared/db/startup";
 import { readEnvironment } from "../shared/env";
 import { createLogger } from "../shared/log";
 import { startRunnerApp } from "./app";
+import { buildCommit } from "./build-commit";
+import { createSelfUpdateGit } from "./modules/settings/adapter/self-update-git";
+import { createSelfUpdateWorktree } from "./modules/settings/adapter/self-update-worktree";
+import { createSelfUpdateSupervisor } from "./modules/settings/adapter/self-update-supervisor";
+import { createUpdateResultStore } from "./modules/settings/adapter/self-update-result";
 import {
   copyTimelineEntries,
   backfillConversationWork,
@@ -61,23 +66,8 @@ try {
   openedDatabase.close();
   process.exit(1);
 }
-export const runnerApp = await startRunnerApp({
-  database: database.value,
-  timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
-  appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
-  appRepository:
-    environment.value.appRepository ?? fileURLToPath(new URL("../..", import.meta.url)),
-  environment: environment.value,
-  log,
-}).catch((error: unknown) => {
-  log({ level: "error", component: "runner", message: "ランナーを起動できませんでした。", error });
-  openedDatabase.close();
-  process.exit(1);
-});
-runnerApp.lessons.start();
-runnerApp.taskCategories.start();
-runnerApp.statsAggregate.start();
-void runnerApp.improvements.recover();
+const repository =
+  environment.value.appRepository ?? fileURLToPath(new URL("../..", import.meta.url));
 const backup = startBackup(
   createBackupFiles(environment.value.directories.data, openedDatabase.sqlite),
   systemClock,
@@ -92,6 +82,45 @@ const backup = startBackup(
       }),
   },
 );
+const selfUpdate =
+  environment.value.production && process.connected
+    ? {
+        repository,
+        runningCommit: buildCommit,
+        git: createSelfUpdateGit(),
+        worktree: createSelfUpdateWorktree({
+          appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
+        }),
+        supervisor: createSelfUpdateSupervisor(process),
+        result: createUpdateResultStore(environment.value.directories.state, (error) =>
+          log({
+            level: "warn",
+            component: "runner.self_update",
+            message: "失敗の記録を読み書きできませんでした。",
+            error,
+          }),
+        ),
+      }
+    : undefined;
+export const runnerApp = await startRunnerApp({
+  database: database.value,
+  timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
+  appBin: fileURLToPath(new URL("../../node_modules/.bin", import.meta.url)),
+  appRepository: repository,
+  environment: environment.value,
+  log,
+  backup,
+  ...(selfUpdate ? { selfUpdate } : {}),
+}).catch((error: unknown) => {
+  log({ level: "error", component: "runner", message: "ランナーを起動できませんでした。", error });
+  openedDatabase.close();
+  process.exit(1);
+});
+runnerApp.lessons.start();
+runnerApp.taskCategories.start();
+runnerApp.statsAggregate.start();
+void runnerApp.improvements.recover();
+runnerApp.selfUpdate?.start();
 const keepAlive = setInterval(() => {}, 60_000);
 let stopping = false;
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
@@ -117,3 +146,5 @@ log({
   component: "runner",
   message: "started",
 });
+if (environment.value.production && process.connected && typeof process.send === "function")
+  process.send({ type: "ready" }, () => {});

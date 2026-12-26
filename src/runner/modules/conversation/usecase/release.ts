@@ -7,7 +7,9 @@ export function release(
   id: string,
   callerCancelled?: () => boolean,
 ): Promise<Result<{ runState: RunState }, OperationError>> {
-  return this.serial(id, () => releaseUnlocked.call(this, id), callerCancelled);
+  return this.serial(id, () => releaseUnlocked.call(this, id), callerCancelled, {
+    allowedDuringUpdate: true,
+  });
 }
 export async function releaseUnlocked(
   this: ConversationRuntime,

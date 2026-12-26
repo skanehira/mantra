@@ -135,6 +135,7 @@ export function stopBackgroundCommand(
       return ok({ stopped: true as const });
     },
     callerCancelled,
+    { allowedDuringUpdate: true },
   );
 }
 

@@ -3,6 +3,7 @@ import { keymapSchema } from "./keymap-schema";
 import { restoreStatusSchema } from "./restore-schema";
 import { improvementViewSchema } from "./improvement";
 import { defaultAgentSchema } from "./default-agent";
+import { autoUpdateViewSchema } from "./auto-update";
 export {
   defaultAgentSchema,
   defaultAgentInputSchema,
@@ -33,6 +34,7 @@ export const settingsSchema = z.object({
   push: z.object({ vapidPublicKey: z.string().nullable() }),
   defaultAgent: defaultAgentSchema,
   improvement: improvementViewSchema,
+  autoUpdate: autoUpdateViewSchema,
 });
 
 export type BackupItem = z.infer<typeof backupItemSchema>;

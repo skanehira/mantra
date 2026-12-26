@@ -42,6 +42,7 @@ const settingsSeed: Settings = {
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 
 afterEach(() => cleanup());
@@ -68,6 +69,7 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveAutoUpdate: async () => {},
       },
       (error) => notify(error instanceof Error ? error.message : error, "error"),
     );
@@ -107,6 +109,7 @@ describe("設定画面", () => {
             progress: null,
           },
         },
+        autoUpdate: { intervalMinutes: 30 },
         backup: {
           schedule: "03:00",
           items: [],
@@ -117,6 +120,7 @@ describe("設定画面", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     const controller = new BufferController({ keymap: store.keymap });
     const { container } = render(
@@ -175,6 +179,7 @@ describe("設定画面", () => {
             progress: null,
           },
         },
+        autoUpdate: { intervalMinutes: 30 },
       }));
       const replace = vi.fn(async (entries: KeymapEntry[]) => {
         keymap = { version: 1, entries };
@@ -185,6 +190,7 @@ describe("設定画面", () => {
         replace,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveAutoUpdate: async () => {},
       });
       const navigate = vi.fn();
       const controller = new BufferController({ keymap: store.keymap, navigate });
@@ -249,6 +255,7 @@ it("キーの割り当てから設定に戻ると検索を終えて全体の呼�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   const stop = registerSettingsCommands(controller);
   await act(async () => {
@@ -283,6 +290,7 @@ it("プレフィックスが / なら設定の検索案内を外し、Tab で検
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   await store.refresh();
   const controller = new BufferController({ keymap: store.keymap });
@@ -325,6 +333,7 @@ it("同じ設定URLを開き直して別の項目へ移っても、前の履歴�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   try {
     await act(async () => {
@@ -366,6 +375,7 @@ it("全体の設定に、ハーネスのリポジトリと版の行を出さな�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   await store.refresh();
   const controller = new BufferController({ keymap: store.keymap });
@@ -388,6 +398,7 @@ it("「AI の実行」の説明に、改善処理でリポジトリのファイ�
     replace: async (entries) => ({ version: 1, entries }),
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveAutoUpdate: async () => {},
   });
   await store.refresh();
   const controller = new BufferController({ keymap: store.keymap });
@@ -422,6 +433,63 @@ it("「AI の実行」の説明に、改善処理でリポジトリのファイ�
   ).toBeTruthy();
 });
 
+describe("自動の更新の設定", () => {
+  async function renderAutoUpdate(intervalMinutes = 30) {
+    const saveAutoUpdate = vi.fn(async () => {});
+    const notify = vi.fn();
+    const store = createSettingsStore({
+      load: async () => ({
+        ...settingsSeed,
+        autoUpdate: { intervalMinutes },
+      }),
+      replace: async (entries) => ({ version: 1, entries }),
+      saveImprovement: async () => {},
+      saveDefaultAgent: async () => {},
+      saveAutoUpdate,
+    });
+    await store.refresh();
+    const controller = new BufferController({ keymap: store.keymap, notify });
+    await act(async () => {
+      render(
+        <Layout
+          controller={controller}
+          main={<SettingsPage store={store} formatTime={(at) => `時刻${at}`} />}
+        />,
+      );
+    });
+    return { saveAutoUpdate, notify };
+  }
+
+  it("間隔を押して数値を入力すると、保存の API に送る", async () => {
+    const { saveAutoUpdate } = await renderAutoUpdate();
+    expect(screen.getByRole("button", { name: "間隔" }).textContent).toContain("30 分");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "間隔" }));
+    });
+    const input = screen.getByRole("textbox", { name: "間隔" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "45" } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    await waitFor(() => expect(saveAutoUpdate).toHaveBeenCalledWith({ intervalMinutes: 45 }));
+  });
+
+  it.each(["0", "1441", "abc"])("範囲外や数字でない値 %s は保存せず、理由を出す", async (value) => {
+    const { saveAutoUpdate, notify } = await renderAutoUpdate();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "間隔" }));
+    });
+    const input = screen.getByRole("textbox", { name: "間隔" });
+    await act(async () => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(notify).toHaveBeenCalledWith("間隔に書ける値: 1〜1440 の整数", "error");
+    expect(saveAutoUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "間隔" })).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
 describe("改善の設定", () => {
   async function renderImprovement(
     saved: Partial<Settings["improvement"]> = {},
@@ -434,6 +502,7 @@ describe("改善の設定", () => {
       replace: async (entries) => ({ version: 1, entries }),
       saveImprovement,
       saveDefaultAgent: async () => {},
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
     const controller = new BufferController({ keymap: store.keymap });

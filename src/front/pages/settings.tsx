@@ -22,6 +22,7 @@ import {
 import useSWR from "swr";
 import { useContext, useState, useSyncExternalStore } from "react";
 import { defaultLeader } from "../../shared/settings/key-notation";
+import { autoUpdateIntervalMax, autoUpdateIntervalMin } from "../../shared/settings/auto-update";
 import { displayKeys } from "../buffer/keymap/notation";
 
 import { keymapFields } from "../components/settings/keymap-fields";
@@ -44,6 +45,7 @@ import { WindowError } from "../shell/ShellBoundary";
 export const openKeymapAction = "settings.keymap-open";
 export const resetKeymapAction = "settings.keymap-reset";
 const improvementPrefix = "settings.improvement.";
+const autoUpdateField = "settings.autoUpdate.intervalMinutes";
 const agentField = "settings.agent";
 const apiProviderField = "settings.apiProvider";
 const modelField = "settings.model";
@@ -228,6 +230,7 @@ export function SettingsPage({
           personalPaths: key === "personalPaths" ? String(value).trim() : saved.personalPaths,
         });
       }
+      if (name === autoUpdateField) return store.saveAutoUpdate({ intervalMinutes: Number(value) });
       if (!projectSection?.saveField) throw new Error("この欄は書き換えられません");
       return projectSection.saveField(name, value, editScope);
     };
@@ -529,6 +532,26 @@ export function SettingsPage({
         { label: "自動バックアップ", content: "毎日 " + backup.schedule },
         { label: "前回の保存", content: detail },
         actionRow(restoreAction, "バックアップから復元する"),
+      ],
+    },
+    {
+      heading: "自動の更新",
+      description:
+        "AI とアプリの作業がすべて止まっているときに、最新の main を取り込んで起動し直します。",
+      rows: [
+        {
+          label: "間隔",
+          field: {
+            name: autoUpdateField,
+            label: "間隔",
+            type: "number",
+            value: settings.autoUpdate.intervalMinutes,
+            min: autoUpdateIntervalMin,
+            max: autoUpdateIntervalMax,
+            unit: "分",
+            editable: true,
+          },
+        },
       ],
     },
     {

@@ -678,3 +678,287 @@ it("届く前の指示は作業中には届けず、停止後に明示して届�
   }
 });
 import { testEnvironment } from "../../../../test/directories";
+
+import {
+  allowedDuringUpdate,
+  createUpdateGate,
+  updateGateMessage,
+} from "../../settings/domain/update-gate";
+import { createImprovementHandler } from "../../flow/adapter/improvement-handler";
+import { ok } from "neverthrow";
+
+it.each([
+  ["GET", "/conversations"],
+  ["POST", "/conversations/c1/stop"],
+  ["POST", "/conversations/c1/background-tasks/t1/stop"],
+  ["POST", "/conversations/c1/messages/m1/retract"],
+  ["POST", "/conversations/c1/messages/m1/retract-record"],
+  ["POST", "/conversations/c1/release"],
+  ["POST", "/conversations/c1/release/reserve"],
+  ["POST", "/conversations/c1/release/complete"],
+  ["POST", "/conversations/c1/title"],
+  ["POST", "/conversations/c1/agent"],
+  ["POST", "/stats/aggregate"],
+  ["POST", "/improvement-items/i1/adopt"],
+  ["POST", "/improvement-items/i1/reject"],
+  ["POST", "/projects/p/cli-sessions/claude/s1/open"],
+  ["POST", "/flow/projects/p/stop"],
+] as const)("ゲート中も %s %s は通す", (method, path) => {
+  expect(allowedDuringUpdate(method, path)).toBe(true);
+});
+
+it.each([
+  ["POST", "/conversations"],
+  ["POST", "/conversations/c1/messages"],
+  ["POST", "/conversations/c1/resume"],
+  ["POST", "/conversations/c1/answers"],
+  ["POST", "/conversations/c1/permissions/p1"],
+  ["POST", "/conversations/c1/fork"],
+  ["POST", "/conversations/c1/queue/deliver"],
+  ["POST", "/conversations/c1/stock/send"],
+  ["POST", "/conversations/c1/finish/propose"],
+  ["POST", "/conversations/c1/merge"],
+  ["POST", "/conversations/c1/pr-merge"],
+  ["POST", "/improvements/round"],
+  ["POST", "/improvements/apply"],
+  ["POST", "/improvement-items/i1/comments"],
+] as const)("ゲート中は %s %s を断る", (method, path) => {
+  expect(allowedDuringUpdate(method, path)).toBe(false);
+});
+
+it("ゲート中は AI の作業を始める操作と会話の作成を 409 で断り、止める・題名変更・エージェント切り替えは通す", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const gate = createUpdateGate();
+  const app = await startRunnerApp({
+    database,
+    environment: testEnvironment(home),
+    agent: new ScriptedAgent({ rules: [], fallback: [{ hold: true }] }),
+    updateGate: gate,
+    log: () => {},
+  });
+  const routes = createIpcRoutes(app.runtime, () => {});
+  try {
+    const id = (
+      await app.runtime.start({
+        projectId: "p",
+        kind: "chat",
+        cwd: home,
+        title: "会話",
+        message: "最初の指示",
+      })
+    )._unsafeUnwrap().conversationId;
+    const count = () => app.runtime.store.list().length;
+    const before = count();
+    expect(gate.tryAcquire(() => true)).toBe(true);
+
+    const sent = await routes.request(`/conversations/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        text: "送れない指示",
+        images: [],
+        interrupt: false,
+        client_id: crypto.randomUUID(),
+        origin: "developer",
+      }),
+    });
+    expect([sent.status, await sent.json()]).toEqual([
+      409,
+      { error: { code: "conflict", message: updateGateMessage } },
+    ]);
+
+    const created = await routes.request("/conversations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ project_id: "p", kind: "chat", cwd: home, title: "新規" }),
+    });
+    expect([created.status, await created.json()]).toEqual([
+      409,
+      { error: { code: "conflict", message: updateGateMessage } },
+    ]);
+    expect(count()).toBe(before);
+
+    const forked = await routes.request(`/conversations/${id}/fork`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "分岐", kind: "thread" }),
+    });
+    expect([forked.status, await forked.json()]).toEqual([
+      409,
+      { error: { code: "conflict", message: updateGateMessage } },
+    ]);
+    expect(count()).toBe(before);
+
+    const directStart = await app.runtime.start({
+      projectId: "p",
+      kind: "chat",
+      title: "直接",
+      cwd: home,
+    });
+    expect(directStart._unsafeUnwrapErr()).toEqual({
+      code: "conflict",
+      message: updateGateMessage,
+    });
+    const directFork = await app.runtime.fork(id, { title: "分岐", kind: "thread" });
+    expect(directFork._unsafeUnwrapErr()).toEqual({ code: "conflict", message: updateGateMessage });
+    expect(count()).toBe(before);
+
+    const title = await routes.request(`/conversations/${id}/title`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "新しい題名" }),
+    });
+    expect([title.status, await title.json()]).toEqual([200, { title: "新しい題名" }]);
+    expect(app.runtime.store.get(id)?.title).toBe("新しい題名");
+
+    const agent = await routes.request(`/conversations/${id}/agent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        agent: "claude",
+        api_provider: "default",
+        model_override: null,
+        expected_revision: app.runtime.store.agentRevision(id),
+      }),
+    });
+    expect(agent.status).toBe(200);
+
+    const stopped = await routes.request(`/conversations/${id}/stop`, { method: "POST" });
+    expect([stopped.status, await stopped.json()]).toEqual([200, { run_state: "stopped" }]);
+    gate.release();
+  } finally {
+    await app.shutdown();
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("入口で通ったあとに待ちを挟んだ要求も、ゲートが掛かれば始めない", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const gate = createUpdateGate();
+  const app = await startRunnerApp({
+    database,
+    environment: testEnvironment(home),
+    agent: new ScriptedAgent({ rules: [], fallback: [{ hold: true }] }),
+    updateGate: gate,
+    log: () => {},
+  });
+  try {
+    const id = (
+      await app.runtime.start({ projectId: "p", kind: "chat", title: "会話", cwd: home })
+    )._unsafeUnwrap().conversationId;
+    let releaseFirst = () => {};
+    const first = app.runtime.serial(
+      id,
+      () =>
+        new Promise<Result<undefined, never>>((resolve) => {
+          releaseFirst = () => resolve(ok(undefined));
+        }),
+    );
+    const queuedSend = app.runtime.send(id, {
+      text: "あとから始まる",
+      images: [],
+      origin: "developer",
+    });
+    expect(gate.tryAcquire(() => true)).toBe(true);
+    releaseFirst();
+    await first;
+    const result = await queuedSend;
+    expect(result.isErr()).toBe(true);
+    expect(result._unsafeUnwrapErr()).toEqual({ code: "conflict", message: updateGateMessage });
+    gate.release();
+  } finally {
+    await app.shutdown();
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("worktree を復元する待ちのあとにゲートが掛かっていれば、指示を届けず 409 を返す", async () => {
+  const home = createTempHome();
+  const database = openMigratedDatabase(home);
+  const gate = createUpdateGate();
+  const app = await startRunnerApp({
+    database,
+    environment: testEnvironment(home),
+    agent: new ScriptedAgent({ rules: [], fallback: [{ hold: true }] }),
+    updateGate: gate,
+    log: () => {},
+  });
+  try {
+    const id = (
+      await app.runtime.start({ projectId: "p", kind: "chat", title: "会話", cwd: home })
+    )._unsafeUnwrap().conversationId;
+    database.sqlite
+      .prepare("UPDATE conversations SET removed_worktree_id = 'w1' WHERE id = ?")
+      .run(id);
+    let restoreStarted = () => {};
+    const started = new Promise<void>((resolve) => {
+      restoreStarted = resolve;
+    });
+    let releaseRestore = () => {};
+    app.runtime.registerWorktreeRestorer(
+      () =>
+        new Promise((resolve) => {
+          restoreStarted();
+          releaseRestore = () => resolve();
+        }),
+    );
+    const sending = app.runtime.send(id, {
+      text: "復元のあと",
+      images: [],
+      origin: "developer",
+    });
+    await started;
+    expect(gate.tryAcquire(() => true)).toBe(true);
+    releaseRestore();
+    const result = await sending;
+    expect(result.isErr()).toBe(true);
+    expect(result._unsafeUnwrapErr()).toEqual({ code: "conflict", message: updateGateMessage });
+    gate.release();
+  } finally {
+    await app.shutdown();
+    database.close();
+    removeTempHome(home);
+  }
+});
+
+it("改善案の採用と却下はゲート中も通り、回・反映・コメントの操作は 409 で断る", async () => {
+  const conflict = { code: "conflict", message: updateGateMessage };
+  const handler = createImprovementHandler({
+    operations: { apply: () => ok({ runId: "r", state: "applying" }) as never },
+    items: {
+      adopt: () => ok({ item: {} } as never),
+      reject: () => ok({ item: {} } as never),
+    },
+    comments: { submit: () => ok({ comment: {} } as never) },
+    failureChat: { submit: () => ok({ message: {} } as never) },
+    enabled: () => true,
+    manual: () => true,
+    updateGateConflict: () => conflict,
+    enterPendingWork: () => () => {},
+  });
+  const request = (path: string, body: unknown) =>
+    handler.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  for (const [path, body] of [
+    ["/improvements/round", {}],
+    ["/improvements/apply", { items: [{ itemId: "i1", headCommit: "abc" }] }],
+    ["/improvements/apply/r1/messages", { body: "直して" }],
+    ["/improvement-items/i1/comments", { body: "どう？" }],
+  ] as const) {
+    const response = await request(path, body);
+    expect([path, response.status, await response.json()]).toEqual([
+      path,
+      409,
+      { error: conflict },
+    ]);
+  }
+  expect((await request("/improvement-items/i1/adopt", { adopted: true })).status).toBe(200);
+  expect((await request("/improvement-items/i1/reject", { reason: "いらない" })).status).toBe(200);
+});

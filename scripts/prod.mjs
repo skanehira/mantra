@@ -1,5 +1,8 @@
 import { fork, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { rmSync } from "node:fs";
 
 const role = process.argv[2];
 if (role === "server" || role === "runner") {
@@ -14,10 +17,21 @@ if (role === "server" || role === "runner") {
   let children = [];
   let delayTimer;
   let killTimer;
+  let update;
+  const readyChildren = new Set();
 
   const ended = (child) => child.exitCode !== null || child.signalCode !== null;
+  const stateDirectory = () => {
+    const base = process.env.XDG_STATE_HOME;
+    const parent = base && isAbsolute(base) ? base : join(homedir(), ".local", "state");
+    return join(parent, "mantra");
+  };
+  const reply = (child, message) => {
+    if (child.connected) child.send(message);
+  };
 
   function start() {
+    readyChildren.clear();
     children = ["runner", "server"].map((name) => {
       // ghost や端末からグループ全体に届く停止シグナルを子に二重に送らない。
       const child = fork(new URL(import.meta.url), [name], { detached: true, env });
@@ -26,10 +40,11 @@ if (role === "server" || role === "runner") {
         console.error(error);
         stop(1);
       });
-      if (name === "server")
-        child.on("message", (message) => {
-          if (message?.type === "restore") beginRestore();
-        });
+      child.on("message", (message) => {
+        if (message?.type === "restore") beginRestore(child);
+        else if (message?.type === "update") beginUpdate(child, message);
+        else if (message?.type === "ready") childReady(child);
+      });
       return child;
     });
   }
@@ -53,20 +68,62 @@ if (role === "server" || role === "runner") {
     const previous = phase;
     phase = "stopped";
     if (previous === "restoring") console.log("復元の処理が終わるのを待ってから終わります。");
-    if (previous === "stopping") clearTimeout(delayTimer);
-    terminate(previous === "stopping");
+    if (previous === "update-switching") console.log("切り替えが済むのを待ってから終わります。");
+    if (previous === "restore-stopping") {
+      clearTimeout(delayTimer);
+      terminate(true);
+    } else if (previous === "running") {
+      terminate(false);
+    } else if (previous === "update-stopping" || previous === "update-starting") {
+      terminate(true);
+    }
   }
 
-  function beginRestore() {
-    if (phase !== "running") return;
-    phase = "stopping";
+  function beginRestore(child) {
+    if (phase !== "running") {
+      reply(child, { type: "restore-denied" });
+      return;
+    }
+    reply(child, { type: "restore-accepted" });
+    phase = "restore-stopping";
     console.log("復元のために画面のサーバーとランナーを止めます。");
     delayTimer = setTimeout(() => terminate(true), restoreDelayMs);
   }
 
+  function beginUpdate(child, message) {
+    if (phase !== "running") {
+      reply(child, { type: "update-denied" });
+      return;
+    }
+    update = { from: message.from, target: message.target, succeeded: false };
+    phase = "update-stopping";
+    reply(child, { type: "update-accepted" });
+    console.log("更新のために画面のサーバーとランナーを止めます。");
+    terminate(true);
+  }
+
+  function childReady(child) {
+    if (phase !== "update-starting") return;
+    readyChildren.add(child);
+    if (!children.every((current) => readyChildren.has(current))) return;
+    rmSync(join(process.cwd(), ".mantra-update", "old"), { recursive: true, force: true });
+    if (update?.succeeded) rmSync(join(stateDirectory(), "update-result.json"), { force: true });
+    update = undefined;
+    phase = "running";
+    readyChildren.clear();
+    console.log("更新を終えました。");
+  }
+
   function exited(code) {
     if (phase === "running") stop(code ?? 1);
-    else if (phase === "stopping" && children.every(ended)) runRestore();
+    else if (phase === "restore-stopping" && children.every(ended)) runRestore();
+    else if (phase === "update-stopping" && children.every(ended)) runUpdateWorker();
+    else if (phase === "update-starting") {
+      console.log(
+        `新しい版を起動できませんでした。古い版は ${join(process.cwd(), ".mantra-update", "old", "dist")} と ${join(process.cwd(), ".mantra-update", "old", "node_modules")} に残っています。`,
+      );
+      stop(1);
+    }
   }
 
   function runRestore() {
@@ -91,6 +148,41 @@ if (role === "server" || role === "runner") {
     worker.once("error", (error) => {
       console.error(error);
       finish();
+    });
+  }
+
+  function runUpdateWorker() {
+    clearTimeout(delayTimer);
+    clearTimeout(killTimer);
+    killTimer = undefined;
+    phase = "update-switching";
+    let finished = false;
+    const finish = (code) => {
+      if (finished) return;
+      finished = true;
+      if (phase !== "update-switching") return;
+      if (update) update.succeeded = code === 0;
+      phase = "update-starting";
+      readyChildren.clear();
+      start();
+    };
+    const worker = spawn(
+      process.execPath,
+      [fileURLToPath(new URL("../dist/server/update.js", import.meta.url))],
+      {
+        detached: true,
+        env: {
+          ...env,
+          MANTRA_UPDATE_FROM: update?.from ?? "",
+          MANTRA_UPDATE_TARGET: update?.target ?? "",
+        },
+        stdio: "inherit",
+      },
+    );
+    worker.once("exit", (code) => finish(code));
+    worker.once("error", (error) => {
+      console.error(error);
+      finish(1);
     });
   }
 

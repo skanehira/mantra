@@ -13,6 +13,7 @@ import { toolQuestionTexts } from "../../../../shared/recap/tool-questions";
 import type { AgentPort } from "../domain/agent-port";
 import type { Clock } from "../domain/clock";
 import type { ConversationStore } from "../domain/conversation-store";
+import { updateGateRetryMs, type UpdateGate } from "../../settings/domain/update-gate";
 
 const interval = 3 * 60_000;
 const timeout = 30_000;
@@ -140,6 +141,7 @@ type Dependencies = {
   clock: Clock;
   changed: (id: string) => void;
   failed: (id: string, reason: string) => void;
+  gate?: UpdateGate;
 };
 
 export class TimelineReports {
@@ -213,6 +215,11 @@ export class TimelineReports {
     this.cancelTimer = this.deps.clock.setTimeout(
       () => {
         this.cancelTimer = undefined;
+        if (this.deps.gate?.isActive()) {
+          this.due = this.deps.clock.now() + updateGateRetryMs;
+          this.schedule();
+          return;
+        }
         void this.generate();
       },
       Math.max(0, this.due - this.deps.clock.now()),

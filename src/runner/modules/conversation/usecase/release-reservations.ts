@@ -128,6 +128,7 @@ export class ReleaseReservations {
           return ok(undefined);
         },
         callerCancelled,
+        { allowedDuringUpdate: true },
       )
       .then((done) => {
         if (done.isErr()) ready(err(done.error));
