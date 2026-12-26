@@ -26,6 +26,7 @@ export function bandOf(lines: readonly LineInfo[], index: number): Band | null {
   for (let current = index; current >= 0; current -= 1) {
     const band = speakerBand(lines[current]);
     if (band !== null) return band;
+    if (lines[current].kind === "ask") return "ai";
     if (BOUNDARY.has(lines[current].kind)) return null;
   }
   return null;
@@ -35,6 +36,7 @@ export function bandAfter(lines: readonly LineInfo[], before: Band | null): Band
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const band = speakerBand(lines[index]);
     if (band !== null) return band;
+    if (lines[index].kind === "ask") return "ai";
     if (BOUNDARY.has(lines[index].kind)) return null;
   }
   return before;

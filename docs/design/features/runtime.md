@@ -44,6 +44,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | アプリの AI 呼び出しの利用量の記録 | 契約 | シーケンス: 呼び出しが返ってから 1 行を書くだけで、送り合う順が無い |
 | AI の実行に渡す設定と会話の記録 | 契約 | 状態機械: 接続先とモデルの選び方は `features/agent.md`「エージェントとモデルの選び方」で決まる。ここでは呼び出しと保存の形式を定める |
 | サブエージェントの起動を裏にするかの判定 | デシジョンテーブル | 状態機械: ツールの入力ごとに決まるだけで、状態を持たない。契約: 入出力のやりとりは `Agent` ツールの既存の形を使い、ここで決めるのは書き換える入力の条件だけである |
+| 改善案の AI のセッションの最初の発言と `init` の順 | シーケンス | 状態機械: 決めるのはランナーとセッションが送り合う順と失敗時の扱いで、状態は開いた・最初の発言を送った・ターンが終わったの 3 つに収まる |
 
 ## 入出力と振る舞い
 
@@ -59,7 +60,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 ### プロセスと起動
 
-画面のサーバーとランナーは、同じリポジトリの別の入口から起動する。どちらもデータのディレクトリ (`features/operations.md`「データの置き場所」) の同じ SQLite のファイルを開く。
+画面のサーバーとランナーは、同じリポジトリの別の入口から起動する。本番では `scripts/prod.mjs` が `.mantra-prod/dist` から起動する (`features/operations.md`「起動」)。どちらもデータのディレクトリ (`features/operations.md`「データの置き場所」) の同じ SQLite のファイルを開く。
 
 | 項目 | 画面のサーバー | ランナー |
 | --- | --- | --- |
@@ -76,7 +77,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 2. データベースを開き、マイグレーションを当てる (「マイグレーション」)
 3. ソケットのファイルがあれば接続を試す。つながったらほかのランナーが動いているので、起動を失敗させる。つながらなければファイルを消す
 4. 前回の起動で残った Claude Code の子プロセスを止める (「ランナーの再起動」)
-5. 保存済みの Ollama Cloud の月枠を消す。会話の状態を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
+5. 保存済みの Ollama Cloud の月枠と Fireworks の利用枠を消す。会話の状態を直し、マージの進み具合が残った行を直し、利用枠切れの会話のタイマーを張り直す (「ランナーの再起動」)
 6. ソケットで待ち受けを始める
 7. PR の確認を始める (`features/conversation-stage.md`「PR の確認」)
 
@@ -113,48 +114,51 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | テーブル・列 | 書くプロセス | 理由 |
 | --- | --- | --- |
 | `conversations` の行の作成、`session_id`、`cwd`、`worktree_id`、`run_state`、`stop_reason`、`resets_at`、`last_seq`、`last_activity_at`、`title`、`title_edited_at`、`background_tasks`、`background_wait` | ランナー | 会話を始められないときに行を残さない。状態は AI の出力から決まる。`cwd` と `worktree_id` は、worktree の削除のときだけ画面のサーバーも書く (表の下の、2 つのプロセスが書く列) |
-| `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときと作業場所を切り替えたときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
+| `conversations` の `removed_worktree_id` | 画面のサーバー、ランナー | 画面のサーバーが worktree を消したときに入れ、ランナーが作り直したときに空にする (`features/worktree-terminal.md`「消した worktree を作り直す」) |
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
 | `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせ、設計の完了、マージの操作で書き (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`)、完了かペンディングの会話に開発者の入力が届くと、`done` か `pending` を条件に応答へ戻し、マージ承認の会話に開発者の入力が届くと `merge_approval` を条件に実装へ戻して、手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、開き直すときに書く (表の下の、2 つのプロセスが書く列) |
-| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (コンフリクト) と開発者の入力で行を書き・消す。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
+| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト・`merge_failed_issues`) と開発者の入力で行を書き・消す。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
+| `conversation_merge_queue` | ランナー、画面のサーバー | ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で行を書き・消す。画面のサーバーは、会話を閉じたときと、手動のステータスを変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) と、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
 | `conversation_events` | ランナー | 記録の `seq` を 1 か所で振る |
 | `conversation_work` | ランナー | 会話の記録を保存するトランザクションで作業時間を書き、起動時に既存の会話の行を作る (`features/work-monitor.md`「作業の状況の求め方」) |
-| `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
+| `conversation_pull_requests` | ランナー | AI の PR の知らせと、`gh` で読んだ PR の状態 (`mergeable` を含む) を書く (`features/conversation-stage.md`「AI が知らせる PR」「PR の確認」) |
+| `conversation_pr_merges` | ランナー、画面のサーバー | ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で行を書き・消す。画面のサーバーは、会話を閉じたときと、手動のステータスを変えたときと、開き直しで工程を空にしたときに消す (`features/merge-approval.md`) |
 | `conversation_stage_events` | ランナー | 会話の工程が変わったときに足す。開き直しで工程を空にしたときの行だけは画面のサーバーが足す (`features/conversation-stage.md`「工程の移り変わりの記録」) |
 | `timeline_entries`、`timeline_summaries` | ランナー | 記録の保存、分岐先の会話の作成、起動時の写しで書く (`features/work-monitor.md`「計画の持ち方」) |
 | `timeline_reports` | ランナー | 報告の保存で書く (`features/work-monitor.md`「概要と定期レポートの生成」) |
 | `task_categories` | ランナー | タスクの分類を書く (`features/stats.md`「分類の振り分け」) |
 | `stats_tasks`、`stats_subagent_rounds`、`stats_conversations` | ランナー | 統計の集計の行と、会話ごとの集計の入力の指紋を書く (`features/stats.md`「統計の集計」) |
 | `subagent_usage` | ランナー | Claude Code の子の利用量を回ごとに記録する (本書「サブエージェントの記録」) |
-| `completion_usage` | ランナー | 単発の AI 呼び出しで使ったプロバイダー、モデルとトークン数を書き、古い行を消す (本書「アプリの AI 呼び出しの利用量の記録」) |
+| `completion_usage` | ランナー | 単発の AI 呼び出しと改善案の AI のセッションで使ったプロバイダー、モデルとトークン数を書き、古い行を消す (本書「アプリの AI 呼び出しの利用量の記録」) |
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
 | `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` のときだけ入れ、配達のときの `user_message` の origin に使う (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
-| `pending_answers` の保存 | 画面のサーバー | 開発者の操作 |
+| `pending_answers` の保存 (回答の文と画像の識別子) | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
 | `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー | 開発者の操作。立てるだけで戻さないので、ランナーの書き込みとぶつからない (`features/recap.md`「質問を判断済みにする」) |
 | `drafts` の通常の保存 | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
-| `image_blobs` と `conversation_images` の行 (貼り付けた画像とストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
+| `image_blobs` と `conversation_images` の行 (貼り付けた画像、回答の画像、ストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
 | `image_blobs` と `conversation_images` の行 (ツールの結果の画像) | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」)。画面のサーバーと同じ保存処理を使う |
 | 取り消した指示を復帰させたときの `drafts` の更新 | ランナー | 指示の受付と同じ取引で書く (`features/conversation.md`「書きかけの入力と未送信」) |
 | `stock_items` の行の追加、`text`、`images`、`state` (`stocked` と `cancelled` の行き来、届く前の指示の取り消しで `sent` から `stocked`) | 画面のサーバー | 開発者の操作 (`features/stock-thread.md`) |
 | `stock_items` の `state` (`stocked` から `sent`)、`sent_at`、`sent_seq`、`thread_conversation_id` (送ったとき) | ランナー | 送ると届けるは、ランナーが会話ごとに 1 列で行う (`features/stock-thread.md`) |
 | `settings` のキー `usage.rate_limit` | ランナー | Claude Code の利用枠のイベントから決まる (`features/project-settings.md`) |
-| `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
+| `settings` のキー `usage.windows`、`usage.windows.codex`、`usage.windows.ollama-cloud`、`usage.windows.fireworks` | ランナー | 利用量の問い合わせと利用枠のイベントから決まる (`features/status-line.md`「利用枠の取り方」) |
 | `settings` のキー `runner-release:<会話の id>` | ランナー | 終了保存までの実行の予約 (`features/stock-thread.md`「終了の予約に使う内部の口」) |
-| `settings` のキー `runner-workspace-switch:<要求の UUID>` | ランナー、画面のサーバー | ランナーが切り替え結果を、画面のサーバーが取消しを書く (`features/worktree-terminal.md` の作業場所の切り替え API) |
 | `settings` の `runner-stock-send:` で始まるキー | ランナー、画面のサーバー | ストック送信の受付結果と取消し (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」) |
 | `settings` のキー `conversation-usage-retired:<会話の id>` | 画面のサーバー | 閉鎖で取り消した利用枠タイマーの記録番号 (「再開と利用枠の戻り」) |
 | `settings` のキー `conversation-close-withdraw:<会話の id>` | 画面のサーバー | 閉鎖時刻と未取り下げの通知 ID (`features/conversation-lifecycle.md`「閉じる」) |
 | `settings` のキー `backup_status` | ランナー | バックアップはランナーがとる (`features/operations.md`) |
+| `settings` のキー `backup_retention_days` | 画面のサーバー | 開発者の操作で決まる (`features/operations.md`「PUT `/api/settings/backup`」) |
+| `settings` のキー `conversation_events_storage_compacted` | ランナー | 起動時の記録の圧縮が済んだ印 (`features/storage.md`「起動時の記録の圧縮」) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
-| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
+| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages`、`improvement_round_events`、`improvement_retry_items`、`improvement_events` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、変更の単位の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。回のできごとと改善案のできごととやり直しの対象も書く (`features/improvements.md`「改善案の進捗の記録」、`features/lessons.md`「回」)。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -175,21 +179,22 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `stock_items` の `state` と `thread_conversation_id` (`features/stock-thread.md`)
 - `settings` の `runner-stock-send:` で始まるキー。ランナーが受付結果を、画面のサーバーが残りの受付の取消しを書く
 - `drafts` の `text`、`images`、`updated_at`、`updated_by`、`timeline_anchors`。ランナーは、取り消した指示の復帰では、画面から送られた版と保存済みの版が一致する下書きだけを更新する
-- `conversations` の `cwd` と `worktree_id`。worktree の削除では、画面のサーバーが `cwd` が消した worktree のパスのときだけ書く。開発者が作業場所を切り替えたときはランナーが書く。切り替えでは、読んだときの `cwd` を条件に付ける。消した worktree を作り直したときもランナーが書き、`worktree_id` が空で `cwd` がプロジェクトのディレクトリのときだけ書く (`features/worktree-terminal.md`)
-- `settings` の `runner-workspace-switch:` で始まるキー。ランナーは確定結果を、画面のサーバーは未確定の要求の取消しを書く。どちらも SQLite の書き込みロック内で同じ要求の行が無いことを確かめてから追加する。この名前で始まる期限切れの行だけを掃除する
+- `conversations` の `cwd` と `worktree_id`。worktree の削除では、画面のサーバーが `cwd` が消した worktree のパスのときだけ書く。消した worktree を作り直したときはランナーが書き、`worktree_id` が空で `cwd` がプロジェクトのディレクトリのときだけ書く (`features/worktree-terminal.md`)
 - `worktrees` の `removed_at`。どちらのプロセスも、`removed_at` が空のときだけ書く (`features/worktree-terminal.md`「書くプロセス」)
-- `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときと作業場所を切り替えるときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
+- `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
 - `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了で書く。画面のサーバーは、開発者が `:status` でステータスを変えたときに書く。開き直すときは、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ `stage`・`stage_changed_at`・`stage_manual` を空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
 - `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
-- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。画面のサーバーは、`:status` でマージ承認から離れたときと開き直しで工程を空にしたときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
+- `conversation_merge_approvals` の行。ランナーは AI の知らせで足し・上書きし、開発者の入力とマージの操作 (コンフリクト) で消す。マージの操作の進み具合と失敗の列と `merge_failed_issues` もランナーが書く。画面のサーバーは、`:status` でマージ承認から離れたときと開き直しで工程を空にしたときに消す。`merged_at` がある行はどちらも消さない (`features/merge-approval.md`)
+- `conversation_merge_queue` の行。ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で書き・消す。画面のサーバーは、会話を閉じたときと、`:status` で手動のステータスに変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) と、開き直しで工程を空にしたときに消す (`features/merge-approval.md`)
+- `conversation_pr_merges` の行。ランナーが PR を出して CI がパスしたらマージする操作の開始と再開、PR の確認ごとの状態の更新、完了、開発者の入力による更新と削除で書き・消す。画面のサーバーは、会話を閉じたときと、`:status` で手動のステータスに変えたときと、開き直しで工程を空にしたときに消す (`features/merge-approval.md`)
 - `image_blobs` と `conversation_images` の行。どちらのプロセスも行を足す。同じ `hash` の `image_blobs` の行は作り直さず、同じ `(conversation_id, image_id)` の `conversation_images` の行は上書きしない (通常の保存では挿入が失敗し、移行では読み飛ばす)。`image_blobs` の行を消すのは画面のサーバーだけである (この節の画像の置き場所)
 
-会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読む。画面のサーバーは、画面に表示するために両方を読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
+会話の画像は SQLite に保存する。データのディレクトリに画像のファイルは置かない (`features/operations.md`「データの置き場所」)。保存先は `image_blobs` と `conversation_images` の 2 つの表である。貼り付けた画像と回答の画像は画面のサーバーが、ツールの結果の画像はランナーが、共有の保存処理 (`src/shared/images/store.ts`) を使って保存する。ランナーは、指示を送るときに貼り付けた画像を読み、回答を返すときに回答の画像を読む。画面のサーバーは、画面に表示するためにどの画像も読む (`features/conversation.md`「GET /api/conversations/:id/images/:imageId」)。
 
 - `image_blobs` の行は、保存する中身の `hash` (SHA-256 の 16 進数)、`media_type`、`bytes`、`data` を持つ。中身が同じ画像は 1 つの行を共有する。同じ `hash` の行は作らない (`INSERT OR IGNORE`)
 - `conversation_images` の行は、`conversation_id`、`image_id`、`blob_hash`、`created_at` を持ち、`(conversation_id, image_id)` が主キーである。同じ組の行は上書きしない (通常の保存では挿入が失敗する)。`conversation_id` は会話の行の削除で外部キーの ON DELETE CASCADE により消える。`blob_hash` に索引を張る
 - 受け付ける形式は `image/png`・`image/jpeg`・`image/gif`・`image/webp` の 4 つである。PNG は画素を変えない可逆 WebP (`sharp` の `webp({ lossless: true, effort: 4 })`) に変換して保存し、`media_type` を `image/webp` にする。変換に失敗した PNG と、PNG 以外の形式は、受け取ったまま保存する。`media_type` は `image_blobs` の行ごとに持つ
-- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録の `images` は `{ path, media_type }` のまま残す
+- `<ID>` は画像の識別子 (ULID) で、`drafts.images`、`queued_instructions.images`、`stock_items.images`、`pending_answers.answers` の `images`、`answer` の記録の `images`、`tool_result` の記録の `images` に入る値である。`user_message` の記録の `images` は `{ path, media_type }` のまま残す
 - `user_message` の `path` は `images/<画像を保存した会話の id>/<ID>.<拡張子>` の形で、ファイルの場所ではなく画像を指す識別子として使う。その名前のファイルはディスクに置かない。拡張子は保存した `media_type` から決める (`image/png` なら `png`、`image/jpeg` なら `jpg`、`image/gif` なら `gif`、`image/webp` なら `webp`)。`media_type` には保存した値を入れる
 - `tool_result` の記録の `images` は `{ id, media_type }` で、`media_type` には保存した値 (PNG を WebP に変換したときは `image/webp`) を入れる。ほかの記録と入力は画像の識別子を持つ
 - `conversation_id` と `<ID>` から画像を読むと、保存した `media_type` と `data` を返す。無ければ画像が見つからないとして扱う (`features/conversation.md`)。スレッドの会話から引くときは、自分の会話で見つからなければ親の会話でも探す。ストックの質問の画像は、件を持つ元の会話に属するためである (`features/stock-thread.md`「画像の持ち方」)
@@ -206,18 +211,19 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/conversations/:id/messages` | 指示を送る | `text`、`images`、`interrupt`、`client_id`、`origin`、`restore_draft?`、`stock_ids?`、`expected_agent_revision?` | `result` (`delivered` / `queued`)、`queued_id?`、`seq?` |
 | POST | `/conversations/:id/queue/deliver` | 残った届く前の指示をいま届ける (BR-088) | なし | `seq` |
 | POST | `/conversations/:id/stop` | AI を止める | なし | `run_state` |
-| POST | `/conversations/:id/merge` | マージ承認の会話のブランチを手元の既定ブランチに squash merge し、origin があれば push する (`features/merge-approval.md`「API」) | なし | `result` (`merged` / `conflict`)、`closedIssues?`、`failedIssues?`、`message?` |
+| POST | `/conversations/:id/questions/cancel` | 待っている質問をキャンセルし、AI を止める | なし | `run_state` |
+| POST | `/conversations/:id/merge` | マージ承認の会話をプロジェクトのマージ待ちの列に並べる (`features/merge-approval.md`「API」) | なし | `result` (`queued`)、`position` |
+| POST | `/conversations/:id/pr-merge` | PR を出して CI がパスしたらマージする操作を始めるか、人間の判断待ちのあいだ止まっている操作を続ける (`features/merge-approval.md`「API」) | なし | `result` (`started` / `resumed`) |
 | POST | `/conversations/:id/resume` | 止まった作業を再開する | なし | `seq` |
 | POST | `/conversations/:id/messages/:clientId/retract` | 送った発言を取り消す (`features/conversation.md`「送った発言の取り消し」) | なし | `draft` |
 | POST | `/conversations/:id/messages/:clientId/retract-record` | 番号を指定して送った発言を取り消す | `seq` | `draft` |
 | POST | `/conversations/:id/fork` | 分岐して新しい会話を作る (スレッド) | `title`、`kind` | `conversation_id` |
-| POST | `/conversations/:id/answers` | 未回答の確認を伴わない回答を送る | `request_id`、`question_seq?`、`draft_revision?`、`answers` (質問の位置ごとの回答) | `result` (`answered` / `delivered` / `queued`)、`seq?` |
+| POST | `/conversations/:id/answers` | 未回答の確認を伴わない回答を送る | `request_id`、`question_seq?`、`draft_revision?`、`answers` (質問の位置ごとの回答。回答は `choices`、`text`、`images?` を持つ) | `result` (`answered` / `delivered` / `queued`)、`seq?` |
 | POST | `/conversations/:id/answers/checked` | 未回答の確認を受けた回答を照合して送る | `request_id`、`question_seq`、`draft_revision?`、`answers` | `/conversations/:id/answers` と同じ |
 | POST | `/conversations/:id/permissions/:requestId` | 許可の確認に答える | `behavior` (`allow` / `deny`)、`message?` | `seq` |
 | GET | `/conversations/:id/commands` | スキルとスラッシュコマンドの候補。一覧が無いときは待たずに返し、裏で取る (「Agent SDK を包む Port」の「候補の一覧」) | なし | `commands` (`name` は先頭の `/` を含まない名前、`description`)、`loading` |
 | POST | `/conversations/:id/title` | 会話の題名を変える (`features/conversation.md`「開発者が題名を変える」) | `title` (画面のサーバーで検査済み) | `title` |
 | POST | `/conversations/:id/agent` | 開発者が始めた会話の AI の設定を保存する (`features/agent.md`「会話の設定」) | `agent`、`api_provider`、`model_override`、`expected_revision` | `agent`、`api_provider`、`model_override`、`agent_revision` |
-| POST | `/conversations/:id/workspace` | 開発者が始めた会話の作業ディレクトリを切り替える。開いている実行を閉じる (`features/worktree-terminal.md`「作業場所の切り替え」) | `cwd`、`worktree_id?`、`attempt?` (要求 ID と有効期限) | `cwd` |
 | POST | `/conversations/:id/release` | 実行を手放し、利用枠の戻りを待つタイマーを外す | なし | `run_state` |
 | POST | `/conversations/:id/release/reserve` | 実行を手放し、会話を閉じる・削除する・スレッドを終える操作の保存まで予約する (`features/stock-thread.md`「終了の予約に使う内部の口」) | `only_idle?`、`idle_only?` (スレッドを確定事項つきで終了する場合) | `token` |
 | POST | `/conversations/:id/release/complete` | 終了の予約を解除する (同上) | `token` | なし |
@@ -230,7 +236,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す (`features/improvements.md`「改善案の持ち方と状態」) | `adopted` (真偽) | `state` (`adopted` / `open`) |
 | POST | `/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字) | `state` (`rejected`) |
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントを保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字) | `comment` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
-| POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。省略時は上限なし) | なし (202) |
+| POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。改善を止めているときは `pickLimit` を指定したときだけ始め、無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round`」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。改善を止めているときは必須。省略時は上限なし) | なし (202) |
+| POST | `/improvements/round/retry` | やり直しの回を始める。拾う会話は拾わず、`improvement_retry_items` に残した候補と教訓だけを処理する。改善を止めていても始める。回が動いていれば 409、やり直す対象が無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round/retry`」) | なし | なし (202) |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |
@@ -238,13 +245,13 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - 親会話からスレッドを始める操作と分岐は、親会話の直列処理で行う。待っている間に親が閉じたら 409 を、削除されたら 404 を返す
 - `only_idle` を指定して終了を予約する場合、ランナーは同じ会話で先に届いた操作を処理してから状態を読む。作業中、回答待ち、許可待ちなら、AI を止めずに 409 を返す
 - 状態が合わない操作は 409 (`conflict`) を返す。例: 作業中でない会話の停止、再開できない状態の会話の再開、待っていない許可の確認への答え
-- ランナーが操作の途中で予期しない失敗をしたときは、500 (`internal`) を返す。`message` は、どの操作でも「操作に失敗しました。もう一度操作してください。」とし、ログには `runner.ipc` の `error` の行で原因を残す。マージの口だけは「マージできませんでした。<理由>」とする (`features/merge-approval.md`)。会話の直列処理の中で失敗したときだけは、マージの口を除き、`message` を「会話の操作に失敗しました。もう一度操作してください。」とする。直列処理の中で動く操作の例は、指示を送る、再開である。会話を始める操作でも、直列処理に入る前の保存で失敗したときは「操作に失敗しました。もう一度操作してください。」になる
+- ランナーが操作の途中で予期しない失敗をしたときは、500 (`internal`) を返す。`message` は、どの操作でも「操作に失敗しました。もう一度操作してください。」とし、ログには `runner.ipc` の `error` の行で原因を残す。マージの口だけは「マージできませんでした。<理由>」、PR の自動マージの口だけは「PR を出してマージを始められませんでした。<理由>」とする (`features/merge-approval.md`)。会話の直列処理の中で失敗したときだけは、マージの口を除き、`message` を「会話の操作に失敗しました。もう一度操作してください。」とする。直列処理の中で動く操作の例は、指示を送る、再開である。会話を始める操作でも、直列処理に入る前の保存で失敗したときは「操作に失敗しました。もう一度操作してください。」になる
   - 理由: 予期しない失敗を受け止める処理は 1 つで、会話の操作のほかに、改善案の操作 (`/improvements`)、プロジェクトの停止も受け持つ。会話と名指す文にすると、たとえば改善案のコメントの返信が失敗したときに、画面に会話の操作の失敗と出る
   - 採らなかった案: 改善案などの操作ごとに専用の受け止めを置き、操作の名前を入れた文を返す。操作を足すたびに受け止めも足す必要があり、足し忘れた操作では会話の失敗の文に戻る
 - 再開できるのは、`stopped` (`restarted`)・`failed`・`usage_limited` の会話だけである (`features/conversation.md`)
-- ランナーにつながらない、応答期限 (原則 10 秒) を過ぎた、または知らせの流れが切れた場合、画面のサーバーは API に 503 (`runner_unavailable`) を返す。`message` は「AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。」とする。マージの口の期限切れだけは「マージの応答がありませんでした。少し待ってから、一覧で結果を確かめてください。」とする (`features/merge-approval.md`)。作業場所の切り替えは共有 SQLite で確定を確認し、`features/worktree-terminal.md` の PUT の規則に従って応答する
+- ランナーにつながらない、応答期限 (原則 10 秒) を過ぎた、または知らせの流れが切れた場合、画面のサーバーは API に 503 (`runner_unavailable`) を返す。`message` は「AI を動かすプロセスにつながりません。少し待ってから、もう一度操作してください。」とする。マージの口の期限切れだけは「マージの応答がありませんでした。少し待ってから、一覧で結果を確かめてください。」、PR の自動マージの口の期限切れだけは「PR の操作の応答がありませんでした。少し待ってから、一覧で結果を確かめてください。」とする (`features/merge-approval.md`)
 - `/stats/aggregate` の応答期限は 120 秒とする。期限を過ぎたら画面のサーバーは 503 を返し、ランナーは受け付けた集計を最後まで行う (`features/stats.md`「統計の集計」)
-- マージの口 (`POST /conversations/:id/merge`) の応答期限は 60 秒とする (`features/merge-approval.md`「API」)
+- マージの口 (`POST /conversations/:id/merge`) と PR の自動マージの口 (`POST /conversations/:id/pr-merge`) の応答期限は 60 秒とする (`features/merge-approval.md`「API」)
 - 手動の再開、作業場所と会話の AI の設定変更、ストック送信の受付を確定する前に、IPC の切断と期限を確認する。画面のサーバーは、10 秒後の時刻を Unix ミリ秒で `x-mantra-ipc-deadline` に渡す
 - ストック送信の応答が途切れたときは、保存済みの受付結果を取り出す (`features/stock-thread.md`「POST /api/conversations/:id/stock/send」)
 - 質問と許可の確認の `request_id` は、ランナーが `question` / `permission_request` の記録の `payload` に入れる
@@ -282,9 +289,10 @@ type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number; decode: { tokens: number; ms: number; streaming: boolean } | null }
-  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "timeline")[] }
+  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "merge" | "timeline")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
+  | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
   | { kind: "improvement_state" } // features/lessons.md「回」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string };
@@ -294,12 +302,13 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数と、出力の速さの材料である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる。まとめた知らせを出すときに、生成中の材料の経過ミリ秒を求める
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態)
+- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージ待ちの位置とマージの進み具合と失敗とマージ済み、PR の自動マージの状態)
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案か変更の単位の状態・`error`・`head_commit`・題・本文・`replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
+- `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
 - 知らせには番号を振らない。画面のサーバーは、つなぎ直したときに、購読中の対象を SQLite から読み直す (「配信」)。知らせが欠けても記録は欠けない
 
 ### 会話の記録の種類
@@ -310,17 +319,17 @@ type RunnerNotice =
 | --- | --- | --- |
 | `user_message` | ランナーが AI に指示を送る直前 | `text`、`images`、`origin`、`client_ids?`、`queued_ids?`、`client_receipts?`、`question_ids?`、`handoff_text?` (保存済みの記録だけが持つ)、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
 | `assistant_text` | AI の発言が 1 つ終わったとき | `text`、`parent_tool_use_id`、`imported?` (CLI 履歴から引き継いだ発言だけが持つ) |
-| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input`、`parent_tool_use_id` |
-| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`content` (画面へ返すときは省き `lines` に替える)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
+| `tool_use` | AI がツールを呼んだとき | `tool_use_id`、`name`、`input` (表示に要る項目だけ。`Bash` は 1 行目と説明、`run_in_background` が真のときは `command` の全文と `run_in_background`、`Edit` と `Write` は `file_path` だけ)、`parent_tool_use_id` |
+| `tool_result` | ツールの結果が届いたとき | `tool_use_id`、`is_error`、`lines` (本文から数えた行の数。本文は `content_z` に圧縮して保存する)、`question_answer?` (成功した `ask_developer` の回答の結果のときだけ真)、`truncated`、`bytes`、`images?`、`omitted_images?`、`parent_tool_use_id?` |
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
-| `question` | AI が選択式の質問を出したとき | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列) |
-| `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
+| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)、`source?` (`ask_developer` から出た質問のときだけ `ask_developer`)。`questions` の選択肢は `{ label, description, recommended? }` を持つ (`ask_developer` の `recommended` を写す) |
+| `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。`answers` の各回答は `choices`、`text`、`images?` (画像の識別子の配列、1 問 20 枚まで) を持つ。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
 | `permission_request` | AI がツールの実行の許可を求めたとき | `request_id`、`tool_name`、`input`、`title?`、`reason?`、`blocked_path?` |
 | `permission_decision` | 開発者が許可か拒否をしたとき | `request_id`、`behavior`、`message?` |
 | `turn_end` | AI の番が終わったとき | `subtype`、`usage`、`usage_by_model?`、`duration_ms`、`permission_denials`、`terminal_reason?`、`input_seq?`、`agent` (その番の AI の情報) |
-| `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?` |
+| `stopped` | 作業が止まったとき | `reason`、`detail?`、`resets_at?`、`flow_trigger?` (保存済みの記録だけが持つ)、`previous_run_state?`、`background_tasks?`、`tasks_stopped?`、`question_cancelled?` |
 | `resumed` | 止まった作業を再開したとき | `by` (`developer` / `usage_limit`。保存済みの記録には `flow` もある) |
 | `background_tasks` | 持っているバックグラウンドのタスク、その生きているか、起動したツールの ID が変わったとき (本書「タスクの集合の記録」) | `tasks` |
 | `background_command_ended` | バックグラウンドのコマンドが終わったとき、または 1 件止めたとき (本書「バックグラウンドのコマンドの終わり」) | `task_id`、`status` (`completed` / `failed` / `stopped`) |
@@ -333,7 +342,8 @@ type RunnerNotice =
 
 設定の変更 1 回につき、ランナーは `features/agent.md`「会話の設定」に従って記録を 1 件だけ書く。モデルの個別指定が無いときは null を書く。保存済みの記録では、接続先やモデルの項目がなくてもそのまま読む。
 
-- 画面へ返す `tool_result` は、保存した `content` を省き、`lines` (改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数) を入れた形にする。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) がこの形である。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `{ content: string }` で返す。ほかの記録はそのまま返す
+- `tool_result` の本文は、保存するときに zstd (水準 3) で圧縮して `content_z` に置き、`payload` には入れない。`lines` は改行コードを `\n` にそろえたあとの空の行や空白だけの行を除いた行の数で、保存するときに数えて `payload` に入れる。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には、保存するときに `payload` に `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない。`GET /api/conversations/:id/events` と `/ws` の `event` (再送を含む) は `payload` の形をそのまま返す。畳んだ結果の要約に出す行の数と同じ数え方である。結果の文字は `GET /api/conversations/:id/events/:seq/content` が `content_z` を展開して `{ content: string }` で返す。ほかの記録はそのまま返す
+- `tool_use` の `input` は、保存するときに表示と機能が読む項目だけに縮める。`Bash` は `command` の 1 行目と `description` を残し、`run_in_background` が真のときだけ `command` の全文を残す。1 行目は改行 (`\r\n` と `\n`) で区切った最初の行とし、先頭が空行なら空文字を残す。`Edit` と `Write` は `file_path` だけを残す。ほかのツールは入力をそのまま残す
 
 引き継ぎの区切りは `agent_changed` だけである。区切りの後、指示を届けた番が正常に終わると、ランナーはその指示の `seq` を `turn_end.input_seq` に入れる。最新の区切りより後にこの記録があれば、引き継ぎは済んでいる。
 
@@ -347,7 +357,7 @@ type RunnerNotice =
 type UserMessage = {
   text: string;
   images: { path: string; media_type: string }[]; // path はデータのディレクトリからの相対
-  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged" | "command_stopped";
+  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged" | "command_stopped" | "pr_merge";
   client_receipts?: ({ client_id: string; received_at: number } & ({ result: "queued"; queued_id: string } | { result: "delivered" }))[];
   client_ids?: string[]; // 1 通にまとめた指示の client_id (届く前の指示の分を含む)
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
@@ -358,7 +368,8 @@ type UserMessage = {
 type ToolResult = {
   tool_use_id: string;
   is_error: boolean;
-  content: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。画面へ返すときは省き、空の行や空白だけの行を除いた行の数を lines に入れる
+  content?: string; // 結果の文字。画像を含む結果では、文字のブロックだけを改行でつなぐ。保存するときは zstd で圧縮して content_z に置き、payload には入れない。旧い記録だけが持つ
+  lines?: number; // 保存した本文から数えた、空の行や空白だけの行を除いた行の数。旧い記録には無い
   truncated: boolean;
   bytes: number;
   images?: { id: string; media_type: string }[]; // 保存したツールの結果の画像。結果の中の順
@@ -393,7 +404,8 @@ type TurnEnd = {
 };
 type Question = {
   request_id: string;
-  questions: { question: string; header: string; options: { label: string; description: string }[]; multi_select: boolean }[];
+  questions: { question: string; header: string; options: { label: string; description: string; recommended?: boolean }[]; multi_select: boolean }[];
+  source?: "ask_developer"; // `ask_developer` から出た質問のときだけ付ける。ネイティブの質問ツールには付かない
 };
 type Stopped = {
   reason: "user" | "restarted" | "api_error" | "error" | "credits_required" | "usage_limit"; // conversations.stop_reason と同じ値
@@ -402,6 +414,7 @@ type Stopped = {
   previous_run_state?: RunState; // restarted のときだけ。再起動の前の run_state
   background_tasks?: number; // 止める前の conversations.background_tasks。タスクも止まる stopped だけに入れ、0 なら省く (「バックグラウンドのタスクの数」)
   tasks_stopped?: true; // タスクも止まる stopped に入れる。数が 0 でも入れる。画面がサブエージェントを止まった扱いにするために使う (features/subagent.md「回と状況」)
+  question_cancelled?: true; // 質問のキャンセルで止めた stopped に入れる。画面は、質問の区画を打ち切られた表示にし、区切りの文を「質問をキャンセルしました」にする
 };
 type SubagentStarted = {
   task_id: string; // SDK の task_id。続きの依頼で再開しても変わらない
@@ -444,6 +457,7 @@ type SubagentEnded = {
 | `merge_conflict` | マージがコンフリクトしたとき、ランナーが会話に送った。既定ブランチの変更を取り込んで解くよう頼む。開発者の発言には数えない (`features/merge-approval.md`「コンフリクトしたとき」) |
 | `child_merged` | 作った会話の実装がマージされて完了したとき、ランナーが元の会話に送った。開発者の発言には数えない (`features/merge-approval.md`「元の会話への知らせ」) |
 | `command_stopped` | コマンドを止めたとき、ランナーが会話に送った。開発者の発言には数えない。工程を変えず、題名の要約のきっかけにしない (`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| `pr_merge` | PR を出して CI がパスしたらマージする操作で、ランナーが会話に送った。PR の作成と、CI の失敗やコンフリクトの修正を頼む。開発者の発言には数えない (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」) |
 
 ### Agent SDK のメッセージからの写し方
 
@@ -482,10 +496,10 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 - SDK のメッセージの流れには、開発者の指示は出てこない。ランナーは指示を送る直前に `user_message` を自分で書く
 - `sdk_uuid` は SDK の `uuid` に、ブロックの種類と 0 始まりの番号を付けて作る (例: `<uuid>:text:0`)。1 件の SDK メッセージに複数のブロックが入るためである。同じ識別子の 2 件目は書かない。差分は、ツールの結果の識別子に `:diff` を付ける
 - `parent_tool_use_id` がある発言・ツール・結果・差分は、サブエージェントのものである。同じ種類で保存し、`parent_tool_use_id` で親のツールの実行に結びつける。結果と差分では、`parent_tool_use_id` が無いとき (会話の AI のツール) は項目ごと省く
-- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる
+- `tool_result` の `content` は、文字に直して 64 KiB までを保存する。超えた分は切り、`truncated: true` と元の `bytes` を入れる。保存する本文は zstd (水準 3) で圧縮して `content_z` に置き、`lines` は切ったあとの本文から数える
 - `tool_result` の `content` が配列で、`type` が `image` のブロックを含むときは、画像を記録の文字に入れない。文字のブロック (`type` が `text`) の `text` だけを改行でつないで `content` にする。画像のブロックを含まない配列は、配列を JSON の文字にしたまま `content` にする
 - 画像のブロックのうち、`source.type` が `base64` で、`media_type` が `image/png` / `image/jpeg` / `image/gif` / `image/webp` のものを `AgentOutput` の `images` に入れる。ほかの画像のブロック (`source.type` が `url` など) は `omittedImages` に数える
-- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる
+- ランナーは、`tool_result` を記録する前に、`images` を 1 件ずつ画像として保存する (「書くプロセスの分担」)。保存できた画像の ID と保存した `media_type` を記録の `images` に入れる。`ask_developer` の結果の画像は保存しない (回答の記録が同じ画像の識別子を持つ)
 - デコードした大きさが 5 MB を超える画像、21 枚目以降の画像、保存に失敗した画像は保存せず、`omitted_images` に足す。保存の失敗はログに残し、番は止めない
 - 同じ `sdk_uuid` の `tool_result` をすでに記録していれば、画像を保存しない。記録されない画像を残さないためである
 - `diff` の `hunks` は合わせて 5,000 行までを保存する。`create` の `content` も 5,000 行までとする。超えた分は切り、`truncated: true` を入れる
@@ -510,6 +524,7 @@ API エラーの合成メッセージ (`is_api_error_message` が真の `assista
 | 条件 | `stopped.reason` | `run_state` |
 | --- | --- | --- |
 | 開発者の停止の操作のあとの `result` | `user` | `stopped` |
+| 質問のキャンセルの操作のあとの `result` | `user` (`question_cancelled: true`) | `stopped` |
 | 割り込みで番が終わり、続く指示を受理した | 書かない | 続けて書く `user_message` で `working` |
 | 割り込みで番が終わり、続く指示を受理できず、会話に作業中の状態が残る | `error` | `failed` |
 | 最後の `rate_limit` が `status: "rejected"` で、`overageStatus` が `allowed` / `allowed_warning` でなく、`errorCode` が `credits_required` | `credits_required` | `failed` |
@@ -635,9 +650,10 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 
 | 合図 | 出すとき | 主な受け手 |
 | --- | --- | --- |
-| `turnEnded` (`conversation_id`、番の最初と最後の `seq`、`subtype`) | `turn_end` を保存したあと | `features/lessons.md`「拾う列」、`features/conversation-stage.md`「PR の確認」 (番の終わりの契機) |
+| `turnEnded` (`conversation_id`、番の最初と最後の `seq`、`subtype`) | `turn_end` を保存したあと | `features/lessons.md`「拾う列」、`features/conversation-stage.md`「PR の確認」 (番の終わりの契機)、`features/merge-approval.md`「列を処理する」 (作業中で待っていた会話の列の処理)、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (PR の作成と修正のあとの確認) |
+| `backgroundTasksEnded` (`conversation_id`) | バックグラウンドのタスクが外れて `conversations.background_tasks` が 0 になったあと | `features/merge-approval.md`「列を処理する」 (作業中で待っていた会話の列の処理)、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (止まった・失敗の確認) |
 | `runStateChanged` (`conversation_id`、前と後の `run_state`) | `run_state` が変わったあと | スレッドの元の会話への `conversation_parts` (`stock`、`threads`) の知らせ (`features/stock-thread.md`) |
-| `stopped` (`conversation_id`、`reason`、`previous_run_state?`) | `stopped` を保存したあと | `features/lessons.md`「拾う列」、ランナーのログ |
+| `stopped` (`conversation_id`、`reason`、`previous_run_state?`) | `stopped` を保存したあと | `features/lessons.md`「拾う列」、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (AI が止まった合図の確認)、ランナーのログ |
 | `inputRecorded` (`conversation_id`、記録の `seq` と `type`) | `origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message` か、`answer` か、`resumed` を保存したあと | `features/conversation.md`「会話の題名」 (最初の指示の要約) |
 | `conversationClosed` (`conversation_id`) | 終了の予約を解除したとき (`/conversations/:id/release/complete`。会話を閉じたときとスレッドを終えたとき) に、会話の `closed_at` があれば | `features/lessons.md`「拾う列」 |
 
@@ -688,12 +704,15 @@ SDK が始めた番で受け付けるのは、最後に指示を届けてから�
 - 受け付けたあとの `run_state` は、本書「会話の状態の移り変わり」の表で移る。例: 質問で `waiting_answer`、回答で `working`、番の `success` の終わりで `idle` になる
 - 回答と許可・拒否は、保留しているコールバックに返す。AI は同じ番の続きで答えを受け取る
 - 質問・許可の確認とその答えは、番の始まりの番号を変えない
+- アプリのツール `ask_developer` の呼び出しは、番が動いているあいだに届くので、ランナーが指示を送った番か SDK が始めた番として受け付ける。サブエージェントから呼ばれたときも同じに受け付ける。入力がスキーマに合わない呼び出しと、回答を待っている質問があるあいだの呼び出しは断る (`features/recap.md`「質問の受け取り」)
+- `ask_developer` の質問の `request_id` は、ランナーが呼び出しごとに発行する。回答はネイティブの質問ツールの質問と同じく保留している待ちに返し、待ちを解くと、ツールの戻りとして答えの文を返す
 
 SDK が始めた番で受け付けたあとの操作と出来事は、ランナーが指示を送った番と同じに扱う。違うのは、割り込みに失敗したときだけである (下の決定)。
 
 | 回答待ち・許可待ちのあいだの操作と出来事 | 起きること |
 | --- | --- |
 | 開発者が止める | 保留を「開発者が割り込んだ」で解き、AI とバックグラウンドのタスクを止め、`stopped` (`user`) を書く |
+| 開発者が質問をキャンセルする | 保留を「開発者が質問をキャンセルしました」で解き、送る前の回答を消して質問を回答済みにする。AI とバックグラウンドのタスクを止め、`stopped` (`user`、`question_cancelled: true`) を書く |
 | 開発者が普通に指示を送る | 届く前の指示として預け、その番が `success` で終わったときに届ける (本書「届く前の指示と番の終わり」) |
 | 開発者が割り込みで送る | 保留を解いて AI を止め、預けた指示と新しい指示を 1 通で届ける |
 | 開発者が割り込みで送り、AI を止められない | 指示は届かない。止まった記録は書かず、割り込みを受けた印を割り込む前の値に戻す。番はそのまま続き、終わると「番の終わりの理由」の表のとおりに移る。預けた指示は、番が `success` で終わったときに届く |
@@ -808,7 +827,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 | 終わったタスクだけが残り、番が動いていない状態が 60 秒続いた | 終わったタスクを外す。反応なしのタスクがあっても、この待ちは同じに数える |
 | 開発者がコマンドを 1 件止める操作 | そのコマンドを手放し、終わったタスクとして数える。ほかのタスクの数は変えない (`features/background-commands.md`) |
 | 会話全体を止める開発者の停止の操作と割り込み (会話の種類を問わない) | Port の停止がタスクも止める。すべて手放して 0 にする |
-| 実行を閉じた (手放す、作業場所・接続先・モデルの切り替えで開き直す、出力の読み取りの失敗、会話を閉じる・削除する) | すべて手放して 0 にする |
+| 実行を閉じた (手放す、接続先・モデルの切り替えで開き直す、出力の読み取りの失敗、会話を閉じる・削除する) | すべて手放して 0 にする |
 | ランナーの終了の合図で実行を閉じた | 変えない。次の起動で、本書「ランナーの再起動」が読む |
 | ランナーの再起動 | 0 にする (本書「ランナーの再起動」) |
 
@@ -914,7 +933,7 @@ type BackgroundCommandEnded = {
 - 実行の土台は、受けた集合に現れたタスクの ID と種類を、実行を閉じるまで覚える。集合から外れたあとに `task_notification` が届いても、種類を引けるようにするためである
 - SDK の `task_notification` を受けたとき、そのタスクがこの覚えに `local_bash` としてあれば、`subagent_ended` は書かずにこの記録を書く
 - 開発者がコマンドを 1 件止める操作が成功したときも、その場で status が `stopped` のこの記録を書く。あとから同じタスクの `task_notification` が届いても、二重には書かない
-- 実行を閉じてバックグラウンドのタスクを手放すときは、動いていた `local_bash` のタスクごとに status が `stopped` のこの記録を書く。手放す契機は、手放す操作、作業場所・接続先・モデルの切り替え、出力の読み取りの失敗、取り消しの作り直し、実行の失敗である
+- 実行を閉じてバックグラウンドのタスクを手放すときは、動いていた `local_bash` のタスクごとに status が `stopped` のこの記録を書く。手放す契機は、手放す操作、接続先・モデルの切り替え、出力の読み取りの失敗、取り消しの作り直し、実行の失敗である
 - ランナーの終了の合図で実行を閉じるときは書かない。次の起動で `stopped` (`restarted`) が書かれ、止まる点になるためである
 - 同じタスクの終わりは 1 回だけ書く。`sdk_uuid` を `command_ended:<task_id>` にして、保存済みの記録と照合する
 - この記録では `conversations.last_activity_at` を変えず、`last_seq` は進める
@@ -958,6 +977,7 @@ type ClientMessage =
 | `background_wait` | 待っている内訳 (本書「待っている内訳」) | ランナー |
 | `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
 | `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (開き直しで工程を空にしたときと、手動のステータスを変えたとき) |
+| `merge` | マージ待ちの位置とマージの進み具合と失敗とマージ済み (閉じられなかった issue) と PR の自動マージの状態 (`features/merge-approval.md`「マージの進み具合と失敗の記録」「PR の自動マージの状態 (`prMerge`)」) | ランナー、画面のサーバー (会話を閉じたときと、手動のステータスを変えたときと、開き直しで工程を空にしたとき) |
 
 - 知らせ `conversation_parts` の `pull_requests` (会話に結びついた PR の状態) を受けた画面のサーバーは、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。PR の状態で会話の工程が変わることがあるので、開いている会話の作業中の表示に工程を読み直させる (`features/conversation-stage.md`「PR の確認」)
 
@@ -965,8 +985,9 @@ type ClientMessage =
 
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
 - 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
+- 改善案の進捗の画面は `improvements` と `app` を購読し、`changed` か `settings_changed` を受けたら、`GET /api/improvements/progress` で読み直す (`features/improvements.md`「改善案の進捗の画面 (PC)」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
-- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める
+- 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
 
   | 知らせ | `inbox` の `changed` |
   | --- | --- |
@@ -975,6 +996,7 @@ type ClientMessage =
   | `conversation` で、上のどれにも当たらない | 出す |
   | `conversation_parts` で、`parts` が `timeline` だけ | 出さない |
   | `conversation_parts` で、上に当たらない | 出す |
+  | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
 - 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
@@ -991,7 +1013,7 @@ type ClientMessage =
 - 画面のつなぎ直しの間隔は、0.5 秒から倍にして 8 秒までとし、つながったら 0.5 秒に戻す
 - 切れてから 3 秒つながらないとき、画面はつながらないことを表示する (表示は DESIGN.md「アプリシェル」)
 
-ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` と、SQLite から読み直した `usage_windows` を送る。起動時の月枠の消去は購読開始前のため、全接続への配信で反映する。
+ランナーとのつながりが切れていたあいだの分は、つなぎ直したときに、画面のサーバーが購読中の `conversation:<id>` を SQLite から読み、最後に配信した `seq` の続きを配信する。`inbox` と `improvements` には `changed` を、`app` には `runner` と、SQLite から読み直した `usage_windows` を送る。起動時の月枠と Fireworks の利用枠の消去は購読開始前のため、全接続への配信で反映する。
 画面との接続を保ったままランナーとつなぎ直した場合も、サーバーは購読中の会話へ `changed` (`timeline`) を送る。定期レポートは会話の記録の再送では届かないためである。
 
 画面は購読を送る前に、つなぎ先のデータベースを `GET /api/me` で確かめる。復元で置き換わったときの扱いは `features/operations.md`「復元」に従う。
@@ -1054,10 +1076,12 @@ type OpenParams = {
   permissionMode: "bypassPermissions" | "default" | "acceptEdits" | "plan";
   appendSystemPrompt: string; // 追加の指示 (features/conversation.md「AI の実行の設定」)
   systemPromptSnapshot?: boolean; // false のとき、記録したシステムプロンプトを使わず要求ごとに作り直す (features/stock-thread.md「スレッドの AI への指示」)
+  readOnlyTools?: { roots: readonly string[] }; // 改善案の AI のセッションで、読み取りと検索のツールだけを渡す (features/improvements.md「改善案の AI のセッション」)。roots は読み取りを許すパス (ディレクトリかファイル。個人の指示では対象のパス)
+  effort?: string | null; // 実行の effort。Claude Code のクラウド接続でモデルの既定より高い effort を使うとき (features/agent.md「改善案の AI のセッション」)。Codex は呼び出し元から渡さず、アダプターが既定のモデルの supportedReasoningEfforts の最後の値を使う
   harness?: { path: string }; // 渡すハーネスのディレクトリ (features/harness.md「実行に渡すもの」)。ディレクトリが無ければ渡さない
   additionalDirectories?: string[];
   appTools: AppTool[];
-  context: { conversationId: string; projectId: string };
+  context: { conversationId: string; projectId: string }; // アプリのツールに渡す文脈。readOnlyTools を付けたセッションではアプリのツールを渡さないので使わず、改善案の id とプロジェクトの id を入れる (features/improvements.md「改善案の AI のセッション」)
   onQuestion(req: QuestionRequest): Promise<Record<string, string>>; // 回答がそろうまで保留する
   onPermission(req: PermissionRequest): Promise<{ behavior: "allow" } | { behavior: "deny"; message: string }>;
 };
@@ -1084,7 +1108,7 @@ type UsageWindowsAnswer = {
 };
 type UsageWindowAnswer = { percent: number | null; resetsAt: number | null } | null;
 type MonthlyWindow = { percent: number; resetsAt: number };
-type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean };
+type UsageWindowsError = AgentError & { retryAfterMs?: number; clearMonthly?: boolean; clearWindows?: boolean };
 type Command = { name: string; description: string }; // name は先頭の / を含まない (例: "dev-spec"、"codex:review")。Codex ではスキルの名前
 type AgentOutput =
   | { kind: "init"; sessionId: string; model: string; modelDisplayName: string | null; thinking: boolean | null; fast: boolean; plugins: { name: string; path: string; version: string | null }[]; pluginErrors: { path: string | null; message: string }[] } // plugins と pluginErrors は init の plugins と plugin_errors
@@ -1111,9 +1135,9 @@ type AgentOutput =
 type TokenUsage = { inputTokens: number; outputTokens: number; cacheCreationInputTokens: number; cacheReadInputTokens: number };
 ```
 
-`usageWindows()` は、利用枠ごとに使用率 `percent` (0〜100) と更新日時 `resetsAt` (Unix ミリ秒) を返す。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。
+`usageWindows()` は、利用枠ごとに使用率 `percent` と更新日時 `resetsAt` (Unix ミリ秒) を返す。`percent` は 0 以上の有限の数で、Fireworks は 100 を超えることがある (`features/status-line.md`「Fireworks」)。`available` が偽なら保存値を変えない。5 時間枠と 7 日枠では、枠が null なら保存値を消す。枠があっても使用率が null なら保存値を残す。月枠を返すときは使用率と更新日時の両方が必要である。Ollama Cloud で `available` が真のとき、`monthly` が null か省略されていれば、ランナーは月枠を消す。Fireworks で `available` が真のとき、`fiveHour` と `monthly` の両方が null なら保存値を消す。片方だけなら、分かる方だけを保存する。Fireworks の値が不正または欠けた窓は `null` で返し、その窓の前の値を消す (`features/status-line.md`「Fireworks」)。Fireworks で問い合わせた結果を返すときは `available: true` とし、`available: false` はキーが無いなど問い合わせないときだけにする。
 
-Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の 2 項目を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。この 2 項目は公開 API に含めない。
+Ollama Cloud への問い合わせに失敗したとき、ランナーは `UsageWindowsError` の `retryAfterMs` と `clearMonthly` を使う。`retryAfterMs` は失敗の応答を受けてから待つ時間 (ミリ秒) である。通常の問い合わせ間隔とこの待ち時間がともに経過した後、次の番の終了時に再試行する。`clearMonthly` が真なら、ランナーは保存した月枠を消す。Fireworks への問い合わせでは、HTTP の状態を先に判定し、成功した応答 (2xx) にだけヘッダーと本文の検査を当てる。失敗したときは、`UsageWindowsError` の `retryAfterMs` と `clearWindows` を使う。`clearWindows` が真なら、ランナーは保存した 5 時間の窓と月枠を消す。401 と応答の本文が読めないときは `err` で `clearWindows` を真にし、warn を出す。408、429、5xx、通信の失敗、時間切れ、3xx は `err` (`clearWindows` なし) で返して前回値を残し、warn を出す。`retryAfterMs` は 408 と 429 の `Retry-After` から決める。401 と 408・429 を除く 4xx、ヘッダーが無いか空かユーザーを特定できないとき、両方の窓が無いか不正なときは、`ok` で `available: true` と両方の窓 null を返す。このとき保存値を消し、warn を出さない。Fireworks の値が不正または欠けた窓は `null` で返し、その窓の前の値を消す。片方の窓だけ不正なときは、もう片方を保存する。401 を受けたら覚えたアカウントとユーザーの組を消し、408・429 と no plan の 4xx では組を残す。失敗の種類ごとの詳細は `features/status-line.md`「Fireworks」に従う。これらの項目は公開 API に含めない。
 
 `SubagentHistory` は利用量の確定専用で、会話の実行を開かずに使える。ランナーの組み立てで、SDK の履歴を読む処理かテストの偽物を渡す。返すのは発言の ID、実際に使ったモデルと確定した値だけで、未確定の発言は `usage` を null とする。
 
@@ -1121,14 +1145,14 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 
 `models` は `features/agent.md`「モデルの一覧」に従う。`models("claude", "ollama-cloud")` のときだけ Ollama Cloud の候補を求める。`models("claude", "fireworks")` は外部に問い合わせず、固定の 1 件を返す。接続先を指定しない Claude Code の問い合わせでは、クラウドの一覧を取らない。ランナーはキーの有無から求めた利用可否を `apiProviders` に入れて返す。
 
-次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud と Fireworks を使う実行では、下の共通処理に接続先の設定を加える。設定は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出しのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
+次の表は Claude Code の実物 (`ClaudeAgentSdk`) での処理を示す。Ollama Cloud と Fireworks を使う実行では、下の共通処理に接続先の設定を加える。設定は `features/agent.md`「Claude Code から Ollama Cloud に接続する」「Claude Code から Fireworks に接続する」に従う。新規、再開、取り消し後の作り直し、候補の一覧取得、1 回きりの呼び出し、改善案の AI のセッションのいずれでも、その実行の子プロセスだけに設定を渡す。Codex の処理は `features/agent.md`「Codex の実行」に従う。
 
 | 操作 | SDK での作り |
 | --- | --- |
 | 会話の開始 | `query({ prompt: <非同期の入力の流れ>, options })` で開く。`options.sessionId` に UUID を渡す。`conversations.session_id` は `init` を受けるまで空にし、受け取った識別子を保存する。`init` より前に失敗した実行は、新しい会話として開き直す |
 | 再開 | `options.resume` に保存した `session_id`、`cwd` に `conversations.cwd` を渡す。許可の設定・アプリのツールは毎回同じものを渡す |
-| 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。`settingSources` は渡さない (端末と同じ設定を読む) |
-| 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。いまは渡す機能が無い。Port と登録の口は、ほかの機能が使えるように残す |
+| 共通の `options` | `cwd`、`model` (`null` なら渡さない)、`permissionMode` (既定は `bypassPermissions` と `allowDangerouslySkipPermissions: true`)、`includePartialMessages: true`、`forwardSubagentText: true` (サブエージェントの発言を流させる。`features/subagent.md`)、`canUseTool`、`mcpServers`、`allowedTools` (`AppTool.autoAllow` が真のアプリのツール。`features/conversation.md`「AI に渡すツール」)、`settings` (`cleanupPeriodDays: 36500` と「Claude Code の実行でタイムラインを渡す」の `enabledPlugins`)。`OpenParams.harness` があれば `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。Ollama Cloud の会話では `effort: "max"` も渡す (`features/agent.md`「Claude Code から Ollama Cloud に接続する」)。会話の実行では `settingSources` は渡さない (端末と同じ設定を読む) |
+| 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。反映に失敗したときの会話で、2 つ目以降の改善案の作業場所を渡す (`features/improvements.md`「改善案の AI のセッション」)。Codex では、`thread/start` と `thread/resume` の `runtimeWorkspaceRoots` に `cwd` と合わせて渡す |
 | 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る |
 | 指示の送信 | `{ type: "user", message: { role: "user", content }, parent_tool_use_id: null, origin: { kind: "human" } }` を入力の流れへ足す。画像は base64 の `image` ブロックにする |
 | 停止 | `Query.interrupt()` を呼ぶ。続けて、動いているバックグラウンドのタスクごとに `stopTask(taskId)` を呼ぶ |
@@ -1137,7 +1161,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | バックグラウンドのタスクだけを止める | 動いているバックグラウンドのタスク (最後に受けた `background_tasks_changed` の集合のうち、`ambient` が偽のもの) ごとに `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。番が終わったあとの会話で使うためである |
 | バックグラウンドのタスクを 1 件止める | そのタスクの ID で `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。SDK は止めたタスクの `task_notification` (`status` が `stopped`) を流すが、その場ではモデルに渡さず (停止の通知はキューに残り、次の番が始まるまで届かない)、次の番も始めない。ランナーは止めたあとに、会話の AI へ知らせる発言を送る (`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 | バックグラウンドのコマンドの出力を読む | `getTaskOutput(taskId)` を呼び、`{ output, total_bytes, truncated }` を返す。この関数は Agent SDK 0.3.332 の実行時のオブジェクトにあり、公開の型定義に無い。実行時にメソッドの有無と戻り値の形を確かめ、無いか形が違えば失敗を返す |
-| 分岐 | `forkSession(元の session_id, { dir: 元の cwd })`。失敗したら `dir` を外して呼び直し、すべてのプロジェクトのフォルダから記録を探す。Claude Code は記録を、会話を始めた作業ディレクトリのフォルダに置く。作業場所を切り替えても、記録はそのフォルダに残るためである。呼び直しも失敗したら、その文で失敗を返す。元の会話の履歴が成立していなければ 409 にする。返った ID は成立済みとしてスレッドの会話の行に保存し、最初の指示から `resume` で送る |
+| 分岐 | `forkSession(元の session_id, { dir: 元の cwd })`。失敗したら `dir` を外して呼び直し、すべてのプロジェクトのフォルダから記録を探す。Claude Code は記録を、会話を始めた作業ディレクトリのフォルダに置く。会話の作業ディレクトリが、そのフォルダと異なる場合があるためである。呼び直しも失敗したら、その文で失敗を返す。元の会話の履歴が成立していなければ 409 にする。返った ID は成立済みとしてスレッドの会話の行に保存し、最初の指示から `resume` で送る |
 | 質問への回答 | `canUseTool` の `AskUserQuestion` を `onQuestion` が返すまで保留し、`{ behavior: "allow", updatedInput: { questions, answers } }` を返す。`onQuestion` が断ったら、その文で `{ behavior: "deny" }` を返す |
 | 許可の確認 | `AskUserQuestion` 以外の `canUseTool` は、許可の扱いに関係なく `onPermission` に回し、開発者に確かめる。`allowedTools` に入れたツールは、SDK が `canUseTool` を呼ばずに許可する |
 | サブエージェントの要求 | `canUseTool` の `options.agentID` があれば、`onQuestion` と `onPermission` に渡す要求の `fromSubagent` を真にする。ランナーは、番が動いていないときのサブエージェントの要求を断る (本書「質問と許可の確認を受け付ける番」) |
@@ -1149,8 +1173,8 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 「デフォルト」の利用量の問い合わせ | `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` を呼ぶ。関数が無いとき、例外のとき、10 秒で返らないときは失敗にする。`rate_limits_available` を `available` に、`rate_limits.five_hour` / `seven_day` の `utilization` と `resets_at` (ISO 8601 を Unix ミリ秒に直す) を写す |
 | 候補の一覧 | 「候補の一覧の取り方」の表に従う |
 | 一覧だけを取る呼び出し | `query` を、値を出さない入力の流れと、`cwd`、`permissionMode: "bypassPermissions"`、`allowDangerouslySkipPermissions: true` で開く。`params.harness` があれば、会話の実行と同じ `plugins` も渡す (`features/harness.md`「実行に渡すもの」)。`settings.enabledPlugins` は会話の実行と同じものを渡す。`supportedCommands()` を待ち、結果が返っても失敗しても `close()` する。指示を送らないので、AI の利用枠を使わず、会話の記録も作らない。30 秒で返らなければ `close()` して失敗にする。子プロセスは会話の実行と同じく `spawnClaudeCodeProcess` で起動し、PID を記録する (「ランナーの再起動」の後始末に入れるため)。PoC `agent-sdk-commands` |
-| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 1` と `title` を渡す。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud と Fireworks では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
-| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「改善案を作る」「コメントと AI の返信」「改善案を作る基準と、基準を直す案」「反映の手順」「ハーネスの差分の検査」) |
+| 1 回きりの呼び出し | `query` に `tools: []`、`persistSession: false`、`maxTurns: 2` と `title` を渡す。システムプロンプトの末尾に「この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える」と足す (モデルがツールを呼ぼうとして断られても、次のターンで答えを返せるようにする)。「デフォルト」では `settingSources: ["user"]` にし (ユーザーの設定だけを読み、プロジェクトの設定と CLAUDE.md は読まない)、`model` と `effort` を渡さず、`~/.claude/settings.json` の `model` と `effortLevel` に従う。Ollama Cloud と Fireworks では `settingSources: []` にし、`selectedModel` と、`features/agent.md`「Claude Code から Ollama Cloud に接続する」に従った effort (題名は `medium`、それ以外は `max`) を使う。最後の発言の本文、`message.model` (不明なら null)、`result.usage` の 4 区分を返す。終了理由は、最後の主の発言の `message.stop_reason` を `stop` (`stop`、`end_turn`、`stop_sequence`) か `length` (`max_tokens`) に直して返す。取れないかほかの値なら null にする |
+| 1 回きりの呼び出しの中断 | `CompleteParams.signal` があれば SDK の `options.abortController` と結び付ける。期限は呼び出し元の設計に従う (`features/conversation.md`「会話の題名」、`features/work-monitor.md`「概要と定期レポートの生成」、`features/lessons.md`「拾う列」「回」、`features/improvements.md`「ハーネスの差分の検査」)。改善案の AI のセッションの期限は `features/improvements.md`「改善案の AI のセッション」に従う |
 
 ランナーは会話ごとに操作を順に処理し、同じ会話の実行を 2 つ開かない。最初の指示を送るときに `AgentSession` を開き、番が終わっても次の指示に使う。会話を手放すときや、作業場所、接続先、モデルが変わるときは実行を閉じる。古い実行の出力を読み終えてから、次の指示に合わせて新しい設定で同じ `session_id` を再開する。エージェント自体を替えたときの引き継ぎは `features/agent.md`「会話の設定」に従う。
 
@@ -1160,10 +1184,37 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 - 出力の記録: worktree の片付けが共有排他を持っていて取れなければ、100 ms ごとに記録し直す。待つあいだは、その会話の出力を先へ読まない
 - 出力の読み取りの失敗: `stopped` (`error`) を記録して実行を閉じる。この記録にも失敗したときは、ログに残して実行を閉じ、ランナーは動かし続ける。1 つの会話の記録の失敗で、ほかの会話の AI まで止めないためである。その会話は `working` のまま残り、ランナーの次の起動で `stopped` (`restarted`) になる (「ランナーの再起動」)
 
+#### 改善案の AI のセッション
+
+改善案の AI の呼び出しは、`OpenParams.readOnlyTools` を付けて `open` し、セッションを開いて行う。振る舞いの正本は `features/improvements.md`「改善案の AI のセッション」、エージェントごとの開き方は `features/agent.md`「改善案の AI のセッション」である。ここでは、Port とアダプターの間の契約だけを決める。
+
+- `readOnlyTools` を付けた `open` では、アダプターは読み取りと検索のツールだけを渡す。Claude Code は、ツールの実行前に、対象のパスが `roots` の外なら断る。Codex は読み取りの範囲を強制できないため、作業場所を `cwd` にし、読み取り専用のサンドボックスと指示で `roots` の外を読まないようにする。作業場所には、個人の指示では対象のパスだけをチェックアウトする。エージェントごとの具体的な開き方は `features/agent.md`「改善案の AI のセッション」に従う
+- アプリのツール、ハーネスのプラグイン、タイムラインは渡さない。`onQuestion` と `onPermission` は断る
+- セッションの ID は、Claude Code では新しいときにランナーが作った UUID を `sessionId` に渡し、Codex では `init` で届くスレッドの ID を使う。`init` で届いた ID と実際のモデルをセッションの記録に書く
+- ランナーは、セッションを開いたら `init` を待たずに最初の発言を送る。Claude Code は最初の発言を受け取るまで `system/init` を出さず、Codex は `open` のときに `init` を出すため、`init` は最初の発言を送った後にターンの出力として届く。再開の判定とセッションの記録は、呼び出しで最初の `init` だけで行う。2 回目以降の `init` は使わない。出力の形が合わずにやり直す 2 回目の番にも `init` が届くが、利用量のモデルは `turn_end` の `model` を使う。2 回目の `init` でモデルが変わっても、保存済みのモデルは更新しない。最初の `init` を受け取る前にターンが終わったときは、その応答は使わない。新規のセッションなら接続の失敗にし、再開したセッションなら再開できなかったものとして扱う。主の AI の発言は `parentToolUseId` が空の `message_start` から、次の同じ `message_start` か `turn_end` までとする。最後の主の AI の発言の `assistant_text` のテキストブロックを順につないだものを回答として使う。`turn_end` で応答の終わりを判定し、`assistant_error` と `rate_limit` は会話と同じ判定で失敗と利用枠切れを見分ける。`tool_use` と `tool_result` は使わない
+- 会話の記録 (`conversation_events`) には書かない。利用量は、1 回の応答 (1 つの `turn_end`。ツールの実行を含む) の利用量を `completion_usage` に 1 行で書く。同じセッションでやり直したときは、応答ごとに 1 行書く (「アプリの AI 呼び出しの利用量の記録」)
+- 再開は `resume: true` と保存した `sessionId` を渡して `open` する。最初の `init` が届く前にセッションが終わったか失敗したときは、再開できなかったものとして扱う。最初の `init` を受けて `initialized()` が失敗したときと、`init` で届いた実際のモデルが呼び出し元の保存したモデルと違うときも同じである。再開できなかったときは、呼び出し元が新しいセッションで 1 回だけやり直す。再開できなかったセッションには、最初の発言を送った後に閉じ、その応答は使わず、セッションの記録も利用量も書かない。再開できたときは、`init` で届いた実際のモデルを呼び出し元に渡す
+
+#### 改善案の AI のセッションで読めるパスを確かめる
+
+ランナーは、Claude Code で `readOnlyTools` を付けて開いた実行に、`options.hooks.PreToolUse` のフックを 1 つ渡す。`permissionMode: "bypassPermissions"` では `canUseTool` が通常は呼ばれない (設定の ask ルールで呼ばれたときは `onPermission` が断る) ため、フックでパスを確かめる。Codex ではこのフックを使わず、断らない (`features/agent.md`「改善案の AI のセッション」)。
+
+| ツールの名前 | `tool_input` | フックが返すもの |
+| --- | --- | --- |
+| `Read` | `file_path` が文字列 | パスを解決した実際のパスが `roots` のどれかと同じか、その下なら何も返さない。そうでなければ `hookSpecificOutput` に `hookEventName: "PreToolUse"`、`permissionDecision: "deny"`、`permissionDecisionReason` (理由の文) を入れて返す |
+| `Grep`・`Glob` | `path` が文字列か省略、`pattern` が文字列 | `path` (省略時は `cwd`) を解決した実際のパスで同じく確かめる。あわせて `pattern` を確かめ、絶対パスで始まるか `..` を含むときは断る |
+| ほか | どれでも | 何も返さない |
+
+- 相対パスは `cwd` から解決し、シンボリックリンクを解決して実際のパスを求める (`realpath`)。解決できないパスは断る
+- `roots` の下かは、パスが `roots` のどれかと同じか、その下であることで確かめる。文字列の前方一致では確かめない (例: `/work/agents2` は `/work/agents` の下ではない)。`roots` には対象のパス (ディレクトリならそのディレクトリ、ファイルならそのファイル) を渡す
+- 理由の文は「読める範囲の外のファイルは読めません。」とする
+- 単体テストで、`roots` の下のパスは通り、外のパスと外を指すシンボリックリンクは断られること、前方一致の境界 (`/work/agents2`) と `pattern` に `..` や絶対パスを含むときに断られることを確かめる
+
 #### Claude Code の実行でタイムラインを渡す
 
 - 会話の新規起動・再開と候補の一覧取得で、実行と同じ `cwd` と設定元を `resolveSettings` に渡す。有効設定の `enabledPlugins` から `timeline@` に続くマーケットプレイス名を持つキーを集める
 - 起動時の `settings.enabledPlugins` に、見つけた各キーと標準の `timeline@claude-timeline` を `false` で渡す。端末の設定とプラグインのファイルは変更しない
+- 改善案の AI のセッションでは、`readOnlyTools` を付けた実行の `settingSources` (`["user"]` か `[]`) と `cwd` を `resolveSettings` に渡す。`["user"]` のときは、有効設定の `enabledPlugins` のキーをすべて集め、標準の `timeline@claude-timeline` と合わせて `false` で渡す。ユーザーのすべてのプラグインを止め、読み取りと検索のツール以外を持たせないためである。設定ファイルとプラグインのフックは `settings.disableAllHooks` を真にして止める (`options.hooks` で渡すパスのフックは動く)。`strictMcpConfig` を真にし、`mcpServers` を渡さず、起動後に `mcpServerStatus()` で MCP サーバーが無いことを確かめる。あれば指示を送る前に閉じて起動失敗を返す
 - 設定を解決できないときは実行を開かず、既存の起動失敗の経路で理由を返す
 - SDK の入力を空のまま開き、`mcpServerStatus()` を取る。タイムラインのプラグインの MCP サーバーが残っていれば、指示を送る前に閉じて起動失敗を返す
 - 出どころが `plugin` で名前が `timeline` のサーバー、または名前が `plugin:timeline:timeline` のサーバーを確認する。無効の項目は除く。コマンドの名前は、プラグインを使わずに付けられるため、起動失敗の判定に使わない
@@ -1176,6 +1227,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 起動前に設定元を合成し、実行に設定を渡す | [Claude Agent SDK TypeScript リファレンス](https://code.claude.com/docs/en/agent-sdk/typescript) の `resolveSettings` と `Options` |
 | 端末用のプラグインを無効にした会話で、コマンドと MCP サーバーが初回入力前に消える | #98「タイムラインを Claude Code のプラグインに頼らず、アプリの機能として作れるかを調べる」の調査。Agent SDK 0.3.332 で確認 |
 | ツール終了時の補足を次のモデル要求に届ける | [Claude Code Hooks リファレンス](https://code.claude.com/docs/en/hooks) の Add context for Claude |
+| Claude Code の CLI は、最初のユーザーメッセージを受け取るまで `system/init` を出さない。再開したセッションでも同じである | Agent SDK 0.3.332 (Claude Code 2.1.332) の CLI を読み取り専用の引数で入力なしのまま動かして確認。最初のメッセージを送った後に `system/init` が出る |
 
 #### サブエージェントを常に裏で動かす
 
@@ -1229,13 +1281,14 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 ランナーの各モジュールは、AI に渡すツールを `AppToolRegistry` に登録する。ツールの中身と会話の種類ごとの渡し方は `features/conversation.md`「AI に渡すツール」が持つ。
 
 ```ts
+type AppToolContent = { type: "text"; text: string } | { type: "image"; mediaType: string; data: Buffer };
 type AppTool = {
   name: string; // Claude Code では mcp__mantra__<name>。Codex の名前は features/agent.md「アプリのツール」に従う
   description: string;
   input: ZodRawShape;
   alwaysLoad: boolean;
   autoAllow?: boolean; // 真なら、実物は mcp__mantra__<name> を options.allowedTools に入れ、許可の確認を出さずに使わせる
-  handler(input: unknown, ctx: { conversationId: string; projectId: string }): Promise<{ text: string; isError: boolean }>;
+  handler(input: unknown, ctx: { conversationId: string; projectId: string }): Promise<{ text: string; isError: boolean; content?: AppToolContent[] }>;
 };
 ```
 
@@ -1243,6 +1296,12 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 ツールの処理は、渡された会話を使う。入力の最上位に余分なキーを付けた呼び出しは `z.strictObject` で断る (DESIGN.md「既知の制約」)。
 
 計画ツールは、会話の種類を問わず登録する。各エージェントの実装はツールを渡し、実行と結果を同じ呼び出し ID で記録する。順序が逆でも、タイムラインは保存した両方から計画を求める。
+
+アプリのツールの処理は、質問の回答を待つために長く返らないことがある (`ask_developer`)。`ask_developer` の処理は、会話の実行の `question()` と同じ手順で `question` の記録と `questions` の行を書き、回答が届くか、割り込みか停止で保留が解けると戻る。戻りの文は、答えを 1 問ずつ `Q: <質問の文>` と `A: <答えの文字列>` にした文とする。回答に画像が添えられていれば、その質問の答えの文の直後に画像の内容ブロックを置く (`features/question-answer.md`「AI への渡し方」)。
+
+アプリのツールの戻りには、`content` に文字と画像の内容ブロックを順に並べられる。`content` があるときは、アダプターは `text` の代わりにその内容ブロックをツールの結果に並べる。`ask_developer` 以外のツールは `content` を返さず、文字だけの戻りのままとする。`ask_developer` の結果に含まれる画像は `tool_result` の記録に保存せず、`omitted_images` にも数えない。同じ画像の識別子を回答の記録が持つためである。
+
+Codex の `item/tool/call` は、登録したツールの入力の検査を `z.strictObject` で先に行わず、`ask_developer` の処理に渡して、`ask_developer` の検査と直し方の文を使う。
 
 #### 偽物 (`ScriptedAgent`)
 
@@ -1285,7 +1344,7 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 | `shell` | 会話の `cwd` でコマンドを実際に実行し、`Bash` の `tool_use` と、標準出力と標準エラーをつないだ `tool_result` を流す。終了コードが 0 でなければ `is_error` を真にする |
 | `ask` | `onQuestion` を呼び、回答が返るまで次へ進まない。断られたら、断りの文を覚えて次の段へ進む。実物のアダプタが、断りを AI に返して番を続けるのと同じである |
 | `permission` | `onPermission` を呼び、答えが返るまで次へ進まない |
-| `hold` | 停止の操作が来るまで次へ進まない。止まると `turn_end` (`error_during_execution`) を流す |
+| `hold` | 停止の操作が来るまで次へ進まない。止まると `turn_end` (`error_during_execution`) を流す。セッションでは `releaseCompletion` でも解放される (下の箇条書き) |
 | `rate_limit` | `rate_limit` を流す。続けて `end` を書くと、その番が終わる |
 | `end` | `turn_end` を流す。値は `subtype` に入る。API の失敗を表すときは `terminal_reason: "api_error"` を添える |
 | `background` | 偽物の持つ集合にタスクを足し、`background_task` (`running: true`) と、集合の全体の `background_tasks` を流す。値はタスクの ID で、`{ "background": "t1", "ambient": true, "type": "monitor" }` のように `ambient` と `type` (`task_type`) を添えられる (無ければ偽と `local_bash`)。`tool_use_id` を書くと `background_task` にその値を入れ、`description` は集合の記述に使う。コマンドの出力は `output` に書くと `taskOutput` が返す。サブエージェントの `steps` の中の `background` の段は、そのサブエージェントのタスクを親 (`parentTaskId`) にする |
@@ -1327,6 +1386,9 @@ Claude Code の実物は、会話ごとに `createSdkMcpServer({ name: "mantra",
 - `completions` に `usage` (`input`、`output`、`cacheCreation`、`cacheRead`) と `model` があれば、`Completion` にその値を入れる。省略時はトークン数を 0、モデルを null にする
 - `completions` に `finishReason` (`stop` か `length`) があれば、`Completion.finishReason` に入れる。省略時は `stop` にする
 - `completions` に `hold: true` を付けると、その 1 回きりの呼び出しは、テストが偽物の `releaseCompletion` を呼ぶまで返らない。`releaseCompletion(match?)` は、同じ `match` の項目を使った止まっている呼び出しを 1 つ解放する。`match` を省くと、止まっている呼び出しをすべて解放する。並列に動く呼び出しの数を確かめるためである
+- セッション (`readOnlyTools` を付けて開いた実行) の `hold` の段は、停止の操作か実行を閉じるまで次へ進まない。テストが偽物の `releaseCompletion(match?)` を呼ぶと解放され、次の段へ進む。`releaseCompletion` は、1 回きりの呼び出しの `completions` の保留と、セッションの `hold` の段の保留の両方を解放する。`match` を省くと全部を、渡すと、その `match` の正規表現に当たる規則の `hold` の段の保留を解放する。1 回きりの呼び出しの `completions` では、項目の `match` の文字列と同じものを渡す。会話の `hold` の段は停止の操作だけが解放し、止まると `turn_end` (`error_during_execution`) を流す。セッションの `hold` の段は、返信の途中の状態を作るためにテストから解放でき、解放されたときは断らずに次の段へ進む (別の動きである)
+- 台本の最上位に `session_resume` を置ける。`"fail"` なら `resume: true` で開いた実行の `initialized()` が「セッションを再開できませんでした。」で失敗を返す。`{ "model": "<モデル名>" }` なら、`resume: true` で開いたときの `init` の `model` をその値にする (デフォルト接続でモデルが変わったときの代わり)。無ければ、再開しても同じ `init` の値を返す
+- セッションで読み取りと検索のツールを呼ぶ回は、`tool` の段の名前を `Read`・`Grep`・`Glob` にして流す。偽物はファイルを実際に読まず、段の `result` の値をそのまま返す
 - `subagent` の段で、発言の ID の列と、子の履歴を読むたびに返す応答の列を指定できる。履歴の偽物は `SubagentHistory` を実装する。空の履歴、一部だけの履歴、同じ ID を含む履歴、読み出しの失敗を順に返せるようにする。Codex の子では `end` の `tokens` にスレッドの最後の累計とモデルを指定する
 - `commands` は、一覧だけを取る呼び出しと、開いた実行の `commands()` の両方が返す一覧である。無ければ空の一覧を返す。名前は実物と同じく先頭の `/` を含めない
 - 時間を待つ段は持たない。作業中の状態は `hold` で作り、実時間を待たずにテストを進める
@@ -1385,7 +1447,7 @@ interface GhRunner {
 | git | 下の「git の偽物」 | 「git の偽物」の「本物の git で確かめる呼び出し」の表 |
 | Codex の app-server | Codex の実物は、プロセスの起動の口を受け取る。ユニットテストは、台本どおりに知らせと要求を流す偽物の JSON-RPC の相手を渡す (`features/agent.md`「テスト方針」) | なし。本物の Codex CLI はログインが要るので、テストから呼ばない。`@openai/codex` の版を上げるときは、手元の Codex CLI で `features/agent.md` の受け入れ基準をなぞって確かめる |
 | Ollama Cloud | モデル一覧の応答と SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
-| Fireworks | SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
+| Fireworks | Nexus のプランの利用量の応答と SDK の子プロセスの起動をテストで差し替える。API キーにはテスト用の値を使う | なし。実際のサービスをテストから呼ばない |
 | 偽物の AI の台本の `shell` の段 (`/bin/sh -c`) | `ScriptedAgent` がコマンドの実行の口を受け取る。既定は `/bin/sh -c` で、E2E はこれを使う。ユニットテストは、コマンドの文字列ごとに処理を登録した口を渡し、登録の無いコマンドは失敗にする。`pwd` は作業ディレクトリを返す処理に、合図のファイルを待つループはテストが解く Promise を待つ処理に、git の操作は git の偽物を変える処理に替える。台本の形は変えない | `src/runner/modules/conversation/adapter/scripted-agent.test.ts` の 1 件 (shell の段がコマンドを実際に実行し、出力と終了コードを写す) |
 | rg (ファイルの検索) | ファイルの API を通すテスト (`src/server/modules/workspace/adapter/http.test.ts`) は、検索の Port (`SearchPort` の `files` と `content`) の偽物を渡す。偽物は、テストが決めたパスの一覧と一致の行を返す | アプリが頼りにする rg の振る舞い 4 つを、`src/server/modules/workspace/adapter/http.test.ts` から `src/server/modules/workspace/adapter/rg.test.ts` へ移し、本物の rg で 1 件ずつ確かめる (決定の 3)。4 つは、.gitignore に書いたファイルを除くこと、`-e` で渡した `--pre` のような語を語として扱うこと、壊れた正規表現で rg のエラーの 1 行目を返すこと、`RIPGREP_CONFIG_PATH` の設定を読まないことである |
 | open コマンド (ファイルツリーの x で、サーバーの Mac のアプリで開く) | ファイルの API を通すテストは、開く口 (`SystemOpenPort`) の偽物を渡す。偽物は渡された絶対パスを記録し、テストが決めた結果を返す。画面のテストは fetch を偽物にする。E2E でも x を押さない (`features/files.md`「テスト方針」) | `src/server/modules/workspace/adapter/system-open.test.ts` で、実物の口が起動するコマンドを `open` から害の無い実行ファイル (`/bin/echo` や、決まった終了コードで終わる一時ディレクトリのスクリプト) に差し替え、3 つを 1 件ずつ確かめる (決定の 1)。3 つは、空白や `$` を含むパスをシェルを通さず 1 つの引数で渡すこと、終了コードが 0 でないときに標準エラーの 1 行目を文に入れること、コマンドが無いときの文である。10 秒の時間切れは、偽物の時計で起こす。本物の `open` は起動しない。開発者の Mac でアプリや Finder が開くためである |
@@ -1406,6 +1468,7 @@ interface GhRunner {
 | `scripts/prod.test.ts` | `vp run prod` の `scripts/prod.mjs` と、偽物の画面のサーバー・ランナー・復元の処理。確かめる振る舞いが、子プロセスの起動・停止・起動し直しだからである |
 | `src/runner/dev.test.ts`、`src/server/dev-startup.test.ts` | 開発用のコマンド。`dev.test.ts` は、`vp run dev:runner` が動かす `node src/runner/dev.mjs` を `vp` を通さずに直接起動する (DESIGN.md「既知の制約」の `vp` の同時起動)。`dev-startup.test.ts` は `vp dev` を起動する。確かめる振る舞いが `vp dev` の起動そのものだからである |
 | `src/server/modules/conversation/adapter/http.test.ts` の待ち行列の競合のテスト | 指示を届ける途中に割り込む、別の接続の編集。テストのプロセスは `curl` の同期の呼び出しで止まるので、編集を受けるサーバーは別のプロセスに置く。サーバーはテストのファイルで 1 つだけ起動し、データベースのパスと HOME のディレクトリを要求ごとに渡す。テストのケースごとにサーバーを起動し直さない。要求を送る `curl` も、この表の起動に含める |
+| `src/shared/command.test.ts` | コマンドと、そのコマンドが起動した子プロセスと孫プロセス。確かめる振る舞いが、中断したときにプロセスの木が止まることだからである |
 
 - ユニットテストが外界の実物を使っていないかは、子プロセスの起動を記録する仕組みを付けてテスト全体を流して確かめる。たとえば、`node:child_process` の起動の関数を包み、テストのファイルの名前と起動したコマンドを書き出す。この表と各節の「実物で残すテスト」に無い起動が出たら、偽物に替えるか、表に足す
 - 上の表のテストが別のプロセスとして起動した画面のサーバーやランナーは、その中でさらにコマンドを起動する (ビルドの ID の `git rev-parse`、`tailscale`、`ps`、偽物の AI の `shell` の段)。これらは、そのプロセスを起動したテストのファイルの起動として数える
@@ -1473,7 +1536,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/shared/workspace/git-cli.ts` | 消した worktree を作り直すときに、リモートに同じ名前のブランチがあるかを読む `for-each-ref --count=1 refs/remotes/*/<名前>` (`features/worktree-terminal.md`「消した worktree を作り直す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/server/modules/workspace/adapter/rg.ts` | `check-ignore --no-index` | `src/server/modules/workspace/adapter/rg.test.ts` |
 | `src/shared/workspace/git-cli.ts` | 入力欄の `@` の候補のディレクトリの API が、作業ディレクトリの中で .gitignore で除く名前を判定する `check-ignore -z --stdin` | `src/server/modules/workspace/adapter/directory-routes.test.ts` |
-| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、作業場所のファイルを並べる `ls-files -z`、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
+| `src/runner/modules/flow/adapter/improvement-git.ts` | 手元の clone を決める `clone` (git の URL の設定が変わったら作り直す。`/` と `~/` で始まるパスはそのリポジトリを使う)、既定ブランチを求める `symbolic-ref` と `ls-remote --symref` (origin/HEAD があるとき・origin はあるが origin/HEAD が無いとき・origin が無いとき)、既定ブランチの先端を取る `fetch`、作業場所を任意のコミットで作る `worktree add --detach`、個人の指示の作業場所を対象のパスの下だけにする `sparse-checkout set --no-cone` (対象のパスごとのパターン。ディレクトリは `/agents/`、ファイルは `/single.md` の形。対象のパスに含まれない最上位のファイル (例: 対象が `agents/` のときの `README.md`) はチェックアウトされないことを確かめる)、改善案のコミットの `add -A -- <パス>` と `commit --no-verify -F -`、ブランチを付け替える `update-ref` と消す操作、作業場所を消す `worktree remove --force`、origin の無い clone での既定ブランチの反映 (未コミットの変更があれば失敗)、手元の clone の既定ブランチの fast-forward、反映中の改善案の後始末の `merge-base --is-ancestor`、差分のファイルと行 (`features/improvements.md`「対象のリポジトリの手元の clone」「反映の手順」「改善案の持ち方と状態」) | `src/runner/modules/flow/adapter/improvement-git.test.ts` |
 | `src/runner/modules/conversation/adapter/worktree-changes.ts` | 完了の知らせの受け付けで未コミットの変更を数える `--no-optional-locks status --porcelain=v1 -z --untracked-files=all` と、git が失敗したときに検査せずに完了を記録すること (`features/conversation-stage.md`「完了の知らせの受け付け」) | `src/runner/modules/pull-request/done-stage.integration.test.ts` |
 
 - この 6 つのテストのファイルは、本物のリポジトリを一時ディレクトリに作る。リポジトリを用意する `init`・`add`・`commit` などの起動も、このファイルの中だけにある
@@ -1487,19 +1550,19 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 
 ### アプリの AI 呼び出しの利用量の記録
 
-アプリの AI 呼び出し (`complete`) が成功したら、ランナーは実行時の接続先と利用量を `completion_usage` に 1 行書く。呼び出しの後で設定が変わっても、実行時の情報で集計できるようにする (`features/project-settings.md`「利用量」)。
+アプリの AI 呼び出し (`complete`) と改善案の AI のセッションの応答 (`open` で開いたセッション) が成功したら、ランナーは実行時の接続先と利用量を `completion_usage` に 1 行書く。呼び出しの後で設定が変わっても、実行時の情報で集計できるようにする (`features/project-settings.md`「利用量」)。
 
-- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`MANTRA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。呼び出し元は記録の処理を持たない
+- 書くのは、組み立てで選んだ `AgentPort` (実物の振り分けか、`MANTRA_AGENT=fake` のときの偽物) を包む記録の部品である。会話の題名に渡す `AgentPort` も、包んだものにする。改善案の AI のセッションの利用量は、セッションを開いて応答を終えたときに、セッションの呼び出しの部品が書く。呼び出し元は記録の処理を持たない
 - 行の値は次のとおりである
   - `id`: ULID
-  - `agent` と `api_provider` は `CompleteParams.agent` と `CompleteParams.apiProvider`
-  - `model` は `Completion.model`。実際のモデル ID を取得できなければ null とする
-  - `purpose`: `CompleteParams.purpose` をそのまま入れる
-  - `conversation_id`: `CompleteParams.conversationId`。無ければ null
-  - `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`: `Completion.usage` の 4 つの値
+  - `agent` と `api_provider` は `CompleteParams.agent` と `CompleteParams.apiProvider`。セッションでは `OpenParams.agent` と `OpenParams.apiProvider`
+  - `model` は `Completion.model`。セッションでは、応答の `turn_end` の `model`。実際のモデル ID を取得できなければ null とする
+  - `purpose`: `CompleteParams.purpose` をそのまま入れる。セッションでは、呼び出しの用途 (`improvement_group` など) を入れる
+  - `conversation_id`: `CompleteParams.conversationId`。無ければ null。セッションでは null
+  - `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`: `Completion.usage` の 4 つの値。セッションでは、1 回の応答 (1 つの `turn_end`。ツールの実行を含む) の利用量。同じセッションでやり直したときは、応答ごとに 1 行書く
   - 既存の `cost_usd` 列は新規の行では null のままにする。保存済みの行の金額は読み出さない
-  - `created_at`: 呼び出しが返った時刻
-- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案の組分け・ファイル選択・差分の作成・コメントへの返信・当て直し・基準の見直し、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
+  - `created_at`: 呼び出しが返った時刻。セッションでは、応答を終えた時刻
+- `conversationId` は利用量を 1 つの会話に結び付けるときに渡す。題名、定期レポート、教訓を拾う呼び出しが該当する。タスクの分類は、同じエージェント・接続先・実行時のモデルで複数の会話をまとめられるため、会話 ID は渡さない。教訓をまとめる呼び出し、改善案の AI のセッション (組分け・差分の作成・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し)、ハーネスの差分の検査も会話 ID は渡さない。AI の選び方は `features/agent.md`「エージェントとモデルの選び方」に従う
 - 失敗した呼び出し (中断、期限切れ、エラー) は書かない。使ったトークン数が返らないためである
 - 書き込みに失敗しても、呼び出しの結果はそのまま呼び出し元に返し、失敗をログに残す
 - 行を書くときに、`created_at` が 30 日より古い行を消す。利用量の画面が読むのは直近 7 日だけである
@@ -1526,6 +1589,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `idle` で `background_tasks` が 0 / `stopped` / `failed` | 何もしない |
 
 - `stopped` (`restarted`) には、再起動の前の `background_tasks` を `background_tasks` に入れる。0 なら省く。書いたあと、すべての会話の `background_tasks` を 0 に、`background_wait` を null にする。子プロセスを止めると、バックグラウンドのタスクも終わっているためである
+- 会話の状態を直したあと、`conversation_merge_approvals` の `merging_started_at` が入った行を調べる。`merged_at` がある行は進み具合だけを空にし、`merge_failed_issues` に `issues` のすべての番号を入れる。無い行は進み具合を空にして `merge_error` に「マージの途中でランナーが止まりました。もう一度マージしてください。」を書く。どちらも `merge` の知らせを出す。どちらの行の `conversation_merge_queue` の行も消す。`queued_at` が入っている列の行は残し、起動後に列の処理を始める (`features/merge-approval.md`「マージの進み具合と失敗の記録」)
+- PR の自動マージの記録 (`conversation_pr_merges`) も調べ、`state` が `merging` の行は `waiting_human` (`merge_rejected`) にし、`fixing` と `creating` の行は直接 `waiting_human` (`ai_stopped`) にする。`waiting_ci` の行はそのまま続ける。PR の行が merged で自動マージの記録が残っている行は、承認の行の `merged_at` があり工程が `done` なら完了の後始末 (`merge_failed_issues` が空なら `issues` のすべての番号を入れ、記録を消す) を行い、まだなら記録を残して次の確認で完了の手順をやり直す (`features/merge-approval.md`「PR を出して CI がパスしたらマージする」)
 - 子プロセスを止めたら、すべての会話について、最後の `background_tasks` の記録にあるコマンドのうち終わりの記録が無いものに `background_command_ended` (`stopped`) を書く。`stopped` (`restarted`) を書かない会話 (反応なしのタスクだけが残る会話、`failed`、`usage_limited`) でも、動いていたコマンドは止まったになる
 - 最後の `stopped` が `background_tasks` を持つ会話では、再開の文 (開発者の再開と、利用枠が戻ったときの自動の再開) の後ろに次の文を足す。`background_tasks` を持つのは、再起動の `stopped` と、本書「バックグラウンドのタスクの数」がタスクも止まるとした `stopped` である。AI がもう届かない結果を待ち続けないためである。開発者が自分で書いた指示には足さない。足す文は、文を送るときの会話のエージェントで分ける
 
@@ -1546,7 +1611,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
   採らなかった案: どの会話にも起動し直す案内だけを送る (AI がサブエージェントを起動し直し、途中までの作業を捨てる)。止まったサブエージェントの名前と ID を文に並べる (AI は起動したときのツールの結果で名前と ID を知っている)
 
 - 止まった会話の扱いは `features/conversation.md`「停止・割り込み・再開」に従う
-- 再起動と停止で、保留していた質問の待ちは消える。待ちの消えた質問に回答が届いたら、ランナーは回答を指示の文にして送る。受付時に `answer` (`as_message: true`) を記録する。その場で届けるときは `user_message` (`origin: "answer_text"`) も書く。預かったときは、ほかの指示と同じく配達時に `user_message` を書く
+- 再起動と停止で、保留していた質問の待ちは消える。待ちの消えた質問に回答が届いたら、ランナーは回答を指示の文にして送る。回答に画像があれば、その発言にも画像を付ける (`features/question-answer.md`「回答に画像を添える」)。受付時に `answer` (`as_message: true`) を記録する。その場で届けるときは `user_message` (`origin: "answer_text"`) も書く。預かったときは、ほかの指示と同じく配達時に `user_message` を書く
 - 指示の文は、質問ごとに「Q: <質問の文>」と「A: <回答>」を並べ、質問の間に空行を入れる。秘密の回答の伏せ字は `features/agent.md`「質問と許可の確認」に従う
 - 待ちの消えた許可の確認に答えると、409 を返す。`message` は「AI を動かすプロセスが再起動したため、この確認は無効になりました。指示を送って続けてください。」とする
 - 再開は、保存した `session_id` と `cwd` で `open` し、「再開」の文を送る (「再開と利用枠の戻り」)
@@ -1617,6 +1682,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 - 当てるのに失敗したら、ロールバックしてロックを外し、プロセスの起動を失敗させる。理由はログに出す
 - 動いているプロセスはロックを持たないので、画面のサーバーの入れ替えは、動いているランナーを待たない (BR-069)
 - バックアップからの復元は、2 つのプロセスを止めてから行う。手順は `features/operations.md` が持つ
+- ランナーは起動のときに、旧い形で保存した会話の記録を 1 回だけ縮める。`tool_result` の本文を `content_z` に移して `lines` を入れ、`tool_use` の入力を表示に要る項目だけにする。済んだ印は `settings` の `conversation_events_storage_compacted` に持ち、印があれば何もしない。途中で止まっても、もう一度起動すれば残りを縮める
 
 ### ログ
 
@@ -1677,6 +1743,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 番の始まりの番号 (本書「番の始まりの番号」)。SDK が始めた番の番号を持ち、指示を届けたら指示の番号に替える | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問と許可の確認を受け付ける番 (本書「質問と許可の確認を受け付ける番」)。`question()` と `askPermission()` の受け付けの条件に SDK が始めた番を足す。番が動いていないときの会話の AI の要求を、番が動き出すまで待たせ、出力の流れの終わりと実行の替わりで断る。SDK が始めた番で割り込みに失敗したら、割り込みを受けた印を戻す (`deliver` の割り込みの失敗の処理) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 質問と許可の確認の要求の `fromSubagent` と、`canUseTool` の `agentID` からの写し | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |
+| `question()` をアプリのツールの処理からも呼べるようにする (質問の記録と回答待ちの保留は `src/runner/modules/conversation/usecase/ask-developer.ts` が持つ) | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 偽物の `ask` の段が断られたときに、断りの文を覚えて次の段へ進む | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 偽物の AI が、番の途中で受けた指示の段を同じ番に差し込む (本書「偽物 (`ScriptedAgent`)」) | インフラ | `src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | 利用枠の戻りを待つタイマー | ユースケース | `src/runner/modules/conversation/usecase/usage-limit-timer.ts` | 足す |
@@ -1718,12 +1785,12 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | 子の利用量の読み書きと、会話の記録と同時に行を作る処理 → subagent_usage, conversation_events | 共有、ドメイン、インフラ | `src/shared/db/schema.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 1 回きりの呼び出しで接続先と `selectedModel` を渡し、実際のモデルとトークン数と終了理由を返す。偽物は終了理由を台本で指定でき、呼び出しを保留できる | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/runner/modules/conversation/adapter/agent-router.ts` | 足す |
 | 偽物の 1 回きりの呼び出しの終了理由 (`finishReason`) と保留 (`hold`、`releaseCompletion`) | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
+| 改善案の AI のセッションの `open` (`readOnlyTools` と `roots`、`effort`、読み取り専用のツール、`init` の ID と実際のモデル、再開の失敗の見分け)。Claude Code は `allowDangerouslySkipPermissions: true` と、`roots` の外のパスを断る `PreToolUse` のフックを渡す。Codex は追加のディレクトリがあるときだけ `runtimeWorkspaceRoots` に `cwd` と追加のディレクトリを渡す | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts`、`src/runner/modules/conversation/adapter/codex-app-server.ts` | 足す |
+| 偽物のセッションの保留 (`hold`、`releaseCompletion`) と `resume` 失敗の台本 | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | アプリの AI 呼び出しの接続先と利用量の記録 (組み立てで選んだ `AgentPort` を包む) | ユースケース | `src/runner/modules/conversation/usecase/record-completion-usage.ts` | 足す |
 | `completion_usage` への書き込みと、30 日より古い行の削除 → completion_usage | インフラ (ランナー) | `src/runner/modules/conversation/adapter/sqlite-completion-usage.ts` | 足す |
 | 組み立てで選んだ `AgentPort` (実物か偽物) を記録の部品で包み、会話の題名にも包んだものを渡す。子の履歴を読む処理と時計を渡す | ランナーの入口 | `src/runner/app.ts` | 足す |
 | 偽物の台本の `completions` の `usage` と `model`、子の履歴の応答、Codex の `tokens` | 共有のスキーマとインフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
-
-作業場所の切り替えは `features/worktree-terminal.md` の処理を使う。ランナーの組み立てで `startRunnerApp` の `ipc.workspace` に渡し、`ipc-routes.ts` が入力と結果を振り分ける。
 
 ## エッジケースの決定
 
@@ -1738,7 +1805,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 9. **自動で進むこと**: 番の終わりに届く前の指示を届ける。利用枠切れは戻る時刻の 1 分後か 15 分ごとに再開する。ランナーは 60 秒ごとと起動時に PR を読み直す (`features/conversation-stage.md`「PR の確認」)。画面のサーバーはランナーへ 1 秒ごとにつなぎ直す。画面は `/ws` へ 0.5〜8 秒の間隔でつなぎ直す。開発者が書いた文を自動で送ることはしない
 10. **端末と画面をまたぐこと**: 同じ会話を購読するすべてのタブとすべての端末に、同じ記録を配信する。「いま見ているもの」は、ページが見えているタブがいずれかの分割ウィンドウか右のウィンドウに出している対象だけから決める
 11. **並びと数え方**: 記録は SDK から届いた順に保存し、`seq` は会話ごとに 1 から振る。質問と許可の確認は、受け付けた時点で保存するので、同じ番の直前の発言より先に並ぶことがある。`created_at` と `last_activity_at` はランナーの時計で付ける。1 通にまとめる届く前の指示は `position` の順に並べる。バックグラウンドのタスクは、親の無いタスクだけを 1 つずつ数え、サブエージェントの中で起動したタスクは数えない。15 分の待ちは、そのタスクの最後の活動の時刻から数える。30 分の待ちは、タスクごとに、番が動いていない状態になった時刻とそのタスクの最後の活動の時刻の遅いほうから数える。60 秒の待ちは、番が動いていない状態になった時刻から数える。それより後に、生きているタスクが無くなったときと、タスクが集合から外れて終わったタスクに加わったときは、その時刻から数え直す。待っている内訳のタスクは起動の時刻の順に並べる
-12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、改善案、ハーネスの差分の検査に同じ `complete` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
+12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、ハーネスの差分の検査に同じ `complete` の契約を使う。改善案の AI のセッションは `open` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
+- 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では本書「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。`features/improvements.md`「特性と検証」「テスト方針」「実装の配置」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と本書「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)。
 
 ## テスト方針
 

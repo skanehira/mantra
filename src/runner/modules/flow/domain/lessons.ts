@@ -12,7 +12,8 @@ import {
   type LessonAction,
 } from "../../../../shared/api/lessons";
 import { turnAgentSchema, type TurnAgent } from "../../../../shared/events";
-import type { ImprovementState } from "../../../../shared/settings/improvement";
+import type { ImprovementState, RoundStep } from "../../../../shared/settings/improvement";
+import type { ImprovementRoundEventKind } from "../../../../shared/api/improvements";
 import type { ApiProvider, Agent } from "../../../../shared/agent";
 import type { Origin } from "../../../../shared/events";
 
@@ -65,6 +66,7 @@ const recordKinds: Record<Origin, "user_message" | "mantra_message"> = {
   merge_conflict: "mantra_message",
   child_merged: "mantra_message",
   command_stopped: "mantra_message",
+  pr_merge: "mantra_message",
 };
 function conversationBody(events: readonly LessonEvent[]) {
   const descriptions = new Map<string, string>();
@@ -388,6 +390,7 @@ export type PendingCandidate = LessonCandidate & {
   projectId: string;
   projectName: string;
   conversationId: string;
+  createdAt: number;
 };
 export type LessonFailureRecord = Omit<LessonFailure, "conversationId">;
 export type LessonFailureWrite = Omit<
@@ -397,9 +400,27 @@ export type LessonFailureWrite = Omit<
 export type Scan = {
   id: string;
   projectId: string;
+  title: string | null;
   context: Context;
   conversationStartedAt: number;
   events: (LessonEvent & { createdAt: number })[];
+};
+export type RoundEventWrite = {
+  roundStartedAt: number;
+  at: number;
+  step: RoundStep;
+  kind: ImprovementRoundEventKind;
+  refId?: string | null;
+  subject?: string | null;
+  detail?: string | null;
+  count?: number | null;
+  total?: number | null;
+};
+export type RetryItem = { kind: "candidate" | "lesson"; refId: string };
+export type RoundStateWrite = {
+  clear: boolean;
+  events: readonly RoundEventWrite[];
+  retryItems?: readonly RetryItem[];
 };
 export type EvidenceCandidate = LessonCandidate & {
   occurredAt: number;
@@ -411,7 +432,7 @@ export interface LessonRepository {
   enabled(): boolean;
   agentSettings(): { agent: Agent; apiProvider: ApiProvider | null; selectedModel: string | null };
   state(): ImprovementState;
-  writeState(state: ImprovementState): void;
+  writeState(state: ImprovementState, round?: RoundStateWrite): void;
   conversationIds(parentId: string): string[];
   queueableOnClose(id: string): boolean;
   unread(): string[];
@@ -424,7 +445,14 @@ export interface LessonRepository {
   pending(): PendingCandidate[];
   hasHigh(): boolean;
   lessons(): RecordedLesson[];
+  lessonUpdatedAt(): Map<string, number>;
   apply(group: PendingCandidate[], actions: LessonAction[], now: number): string[];
+  retryItems(): RetryItem[];
+  activeProjectIds(): Set<string>;
+  personalConfigured(): boolean;
+  harnessAvailable(): boolean;
+  roundPickLimit(): boolean;
+  setRoundPickLimit(value: boolean): void;
 }
 
 export function closedForLessons(row: {

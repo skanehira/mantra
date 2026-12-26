@@ -2,7 +2,11 @@ import { afterEach, expect, it } from "vite-plus/test";
 import { join } from "node:path";
 import { AsyncQueue } from "../../../../shared/async-queue";
 import { hashImageBytes } from "../../../../shared/images/store";
-import { createTempHome, removeTempHome } from "../../../../shared/db/test-helpers";
+import {
+  createTempHome,
+  removeTempHome,
+  toolResultContent,
+} from "../../../../shared/db/test-helpers";
 import { applyMigrations, migrations } from "../../../../shared/db/migrate";
 import { openDatabase } from "../../../../shared/db/open";
 import { err, ok } from "neverthrow";
@@ -588,13 +592,17 @@ it("同じ SDK のメッセージのツールの結果がもう一度届いて�
     results: f.runner.runtime.store
       .events(f.id)
       .filter((event) => event.type === "tool_result")
-      .map((event) => event.payload),
+      .map((event) => ({
+        ...event.payload,
+        content: toolResultContent(f.database.sqlite, f.id, event.seq),
+      })),
   }).toEqual({
     rows: [{ id: rows[0]?.id, mediaType: "image/png" }],
     results: [
       {
         tool_use_id: "tool",
         is_error: false,
+        lines: 1,
         content: "Took a screenshot.",
         truncated: false,
         bytes: 18,
@@ -614,14 +622,18 @@ it("画像を書き込めなかったときはログに残し、保存できな�
   output.push(screenshot("shot"));
   output.push(turnEnd("success"));
   await expect.poll(() => f.runner.runtime.store.get(f.id)?.runState).toBe("idle");
+  const result = f.runner.runtime.store.events(f.id).find((event) => event.type === "tool_result");
   expect({
-    result: f.runner.runtime.store.events(f.id).find((event) => event.type === "tool_result")
-      ?.payload,
+    result: result && {
+      ...result.payload,
+      content: toolResultContent(f.database.sqlite, f.id, result.seq),
+    },
     errors: f.logs.filter((entry) => entry.level === "error"),
   }).toEqual({
     result: {
       tool_use_id: "tool",
       is_error: false,
+      lines: 1,
       content: "Took a screenshot.",
       truncated: false,
       bytes: 18,

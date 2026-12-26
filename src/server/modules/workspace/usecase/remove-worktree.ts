@@ -17,11 +17,6 @@ import {
   type KeptBranch,
 } from "../../../../shared/workspace/worktree-branch";
 
-export type RemovedWorktree = {
-  removedBranch: boolean;
-  keptBranch: KeptBranch | null;
-  movedConversationIds: string[];
-};
 export type ClosingCheck = {
   conversationId: string;
   background: boolean;
@@ -33,20 +28,11 @@ export type ClosingOutcome =
   | { kind: "shared" }
   | { kind: "background" };
 
-export function removeWorktree(
-  id: string,
-  deps: WorktreeDependencies,
-): Promise<Result<RemovedWorktree, WorktreeError>>;
-export function removeWorktree(
-  id: string,
-  deps: WorktreeDependencies,
-  closing: ClosingCheck,
-): Promise<Result<ClosingOutcome, WorktreeError>>;
 export async function removeWorktree(
   id: string,
   deps: WorktreeDependencies,
-  closing?: ClosingCheck,
-): Promise<Result<RemovedWorktree | ClosingOutcome, WorktreeError>> {
+  closing: ClosingCheck,
+): Promise<Result<ClosingOutcome, WorktreeError>> {
   const found = deps.repository.find(id, true);
   if (found.isErr()) return err(found.error);
   const record = found.value;
@@ -58,28 +44,23 @@ export async function removeWorktree(
   if (access.isErr()) return err(access.error);
   try {
     const removed = await removeReserved();
-    if (removed.isOk() && ("removedBranch" in removed.value || removed.value.kind === "removed"))
-      deps.inboxChanged([record.projectId]);
+    if (removed.isOk() && removed.value.kind === "removed") deps.inboxChanged([record.projectId]);
     return removed;
   } finally {
     access.value.release();
   }
-  async function removeReserved(): Promise<
-    Result<RemovedWorktree | ClosingOutcome, WorktreeError>
-  > {
+  async function removeReserved(): Promise<Result<ClosingOutcome, WorktreeError>> {
     const stored = await deps.removals.load(project, id);
     if (stored.isErr()) return err(stored.error);
     let plan = stored.value;
     if (record.removedAt != null && !plan)
       return err({ code: "not_found" as const, message: "worktree がありません" });
-    if (closing) {
-      const current = deps.repository.snapshot(project.id);
-      if (current.isErr()) return err(current.error);
-      if (current.value.worktrees.find(({ id }) => id === record.id)?.keepAfterConversation)
-        return ok({ kind: "protected" });
-      const stop = closingStop(current.value, record, closing);
-      if (stop) return ok(stop);
-    }
+    const closingSnapshot = deps.repository.snapshot(project.id);
+    if (closingSnapshot.isErr()) return err(closingSnapshot.error);
+    if (closingSnapshot.value.worktrees.find(({ id }) => id === record.id)?.keepAfterConversation)
+      return ok({ kind: "protected" });
+    const stop = closingStop(closingSnapshot.value, record, closing);
+    if (stop) return ok(stop);
     const listed = await deps.git.list(project.path);
     if (listed.isErr()) return err(listed.error);
     const entry = listed.value.find((entry) => entry.path === record.path);
@@ -185,15 +166,7 @@ export async function removeWorktree(
     const cleared = await deps.removals.clear(project, id);
     if (cleared.isErr()) return err(cleared.error);
     const branch = await removeWorktreeBranch(deps.git, project, record, { mergedPrHeads });
-    return ok(
-      closing
-        ? { kind: "removed" as const, keptBranch: branch.kept }
-        : {
-            removedBranch: branch.removed,
-            keptBranch: branch.kept,
-            movedConversationIds: moved.value,
-          },
-    );
+    return ok({ kind: "removed" as const, keptBranch: branch.kept });
   }
 }
 

@@ -63,7 +63,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         .prepare(
           `SELECT conversation_id AS conversationId, url, source, number, state,
                   is_draft AS isDraft, review_decision AS reviewDecision,
-                  review_requested AS reviewRequested, checks, merged_at AS mergedAt,
+                  review_requested AS reviewRequested, mergeable, checks, merged_at AS mergedAt,
                   head_commit AS headCommit, fetched_at AS fetchedAt,
                   fetch_error AS fetchError
            FROM conversation_pull_requests WHERE conversation_id = ? ORDER BY number, url`,
@@ -89,8 +89,8 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
       const result = sqlite
         .prepare(
           `INSERT INTO conversation_pull_requests
-            (conversation_id, url, source, number, state, is_draft, review_decision, review_requested, checks, merged_at, head_commit, fetched_at, fetch_error, created_at)
-           VALUES (?, ?, ?, ?, NULL, 0, '', 0, NULL, NULL, NULL, NULL, '', ?)
+            (conversation_id, url, source, number, state, is_draft, review_decision, review_requested, mergeable, checks, merged_at, head_commit, fetched_at, fetch_error, created_at)
+           VALUES (?, ?, ?, ?, NULL, 0, '', 0, NULL, NULL, NULL, NULL, NULL, '', ?)
            ON CONFLICT(conversation_id, url) DO NOTHING`,
         )
         .run(row.conversationId, row.url, row.source, row.number, row.createdAt);
@@ -100,7 +100,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
       sqlite
         .prepare(
           `UPDATE conversation_pull_requests SET state = ?, is_draft = ?, review_decision = ?,
-             review_requested = ?, checks = ?, merged_at = ?, head_commit = ?,
+             review_requested = ?, mergeable = ?, checks = ?, merged_at = ?, head_commit = ?,
              fetched_at = ?, fetch_error = ?, number = COALESCE(?, number)
            WHERE conversation_id = ? AND url = ?`,
         )
@@ -109,6 +109,7 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           values.isDraft ? 1 : 0,
           values.reviewDecision,
           values.reviewRequested ? 1 : 0,
+          values.mergeable,
           values.checks,
           values.mergedAt,
           values.headCommit,
@@ -147,30 +148,77 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
           .get(conversationId, seq, ...developerMessageOrigins) !== undefined
       );
     },
-    revertFinishedStage(conversationId, at) {
-      return sqlite
-        .transaction(() => {
-          const previous = sqlite
-            .prepare("SELECT stage FROM conversations WHERE id = ?")
-            .get(conversationId) as { stage: string | null } | undefined;
-          const changed =
-            sqlite
-              .prepare(
-                `UPDATE conversations
-                    SET stage = CASE WHEN stage IN ('done', 'pending') THEN 'reply' ELSE 'implement' END,
-                        stage_changed_at = ?, stage_manual = 0
-                  WHERE id = ? AND stage IN ('done', 'pending', 'merge_approval')`,
-              )
-              .run(at, conversationId).changes > 0;
-          if (changed && previous?.stage === "merge_approval")
-            sqlite
-              .prepare(
-                "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
-              )
-              .run(conversationId);
-          return changed;
-        })
-        .immediate();
+    prMergeRow(conversationId) {
+      const row = sqlite
+        .prepare(
+          `SELECT conversation_id AS conversationId, url, number, state,
+                  waiting_kind AS waitingKind, reason, auto_fixes AS autoFixes,
+                  fix_head_commit AS fixHeadCommit, ci_since AS ciSince, created_at AS createdAt
+           FROM conversation_pr_merges WHERE conversation_id = ?`,
+        )
+        .get(conversationId) as
+        | {
+            conversationId: string;
+            url: string | null;
+            number: number | null;
+            state: "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human";
+            waitingKind: string | null;
+            reason: string | null;
+            autoFixes: number;
+            fixHeadCommit: string | null;
+            ciSince: number | null;
+            createdAt: number;
+          }
+        | undefined;
+      if (!row) return null;
+      return row as never;
+    },
+    openPullRequestCount(conversationId) {
+      const row = sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_pull_requests WHERE conversation_id = ? AND state = 'open'",
+        )
+        .get(conversationId) as { count: number };
+      return row.count;
+    },
+    continuePrMerge(conversationId, at) {
+      sqlite
+        .prepare(
+          `UPDATE conversation_pr_merges
+           SET auto_fixes = 0, waiting_kind = NULL, reason = NULL,
+               ci_since = CASE WHEN state = 'merging' THEN ci_since ELSE ? END,
+               state = CASE WHEN state = 'merging' THEN 'merging' ELSE 'waiting_ci' END
+           WHERE conversation_id = ?`,
+        )
+        .run(at, conversationId);
+    },
+    deletePrMerge(conversationId) {
+      sqlite
+        .prepare("DELETE FROM conversation_pr_merges WHERE conversation_id = ?")
+        .run(conversationId);
+    },
+    deleteUnmergedApproval(conversationId) {
+      sqlite
+        .prepare(
+          "DELETE FROM conversation_merge_approvals WHERE conversation_id = ? AND merged_at IS NULL",
+        )
+        .run(conversationId);
+    },
+    deleteQueue(conversationId) {
+      return (
+        sqlite
+          .prepare("DELETE FROM conversation_merge_queue WHERE conversation_id = ?")
+          .run(conversationId).changes > 0
+      );
+    },
+    prMergeConversationIds() {
+      return (
+        sqlite
+          .prepare(
+            "SELECT conversation_id AS id FROM conversation_pr_merges ORDER BY conversation_id",
+          )
+          .all() as { id: string }[]
+      ).map((row) => row.id);
     },
     appendStageEvent({ conversationId, stage, trigger, at }) {
       const row = sqlite

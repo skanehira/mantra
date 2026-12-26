@@ -21,7 +21,10 @@ const home = process.argv[1];
 const loader = await createServer({
   root: process.cwd(),
   cacheDir: join(home, "vite-cache"),
-  define: { __MANTRA_BUILD_ID__: JSON.stringify("terminal-hmr-test") },
+  define: {
+    __MANTRA_BUILD_ID__: JSON.stringify("terminal-hmr-test"),
+    __MANTRA_BUILD_COMMIT__: JSON.stringify(""),
+  },
   server: { host: "127.0.0.1", port: 0, strictPort: true, ws: false, watch: null },
   appType: "custom",
   optimizeDeps: { entries: [], noDiscovery: true },

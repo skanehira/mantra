@@ -525,7 +525,7 @@ it.each([
   { command: "new" as const, direction: "vertical" as const },
   { command: "vnew" as const, direction: "horizontal" as const },
 ])(
-  ":$command で新しい分割ウィンドウに会話を開くと、右のウィンドウのタイムラインは新しい会話に切り替わり、会話に結び付いた表示は閉じる",
+  ":$command で新しい分割ウィンドウに会話を開くと、右のウィンドウのタイムラインと会話に結び付いた表示は新しい会話のものに切り替わる",
   async ({ command }) => {
     const { controller } = mountSplitCommand({
       before: (target) => {
@@ -540,11 +540,16 @@ it.each([
     expect({
       right: controller.right.current,
       stack: controller.right.state().stack,
-      memory: controller.positions.screen("/conversations/c2")?.right,
+      memory: controller.positions.screen("/conversations/c2"),
+      stored: controller.positions.right(),
     }).toEqual({
       right: { view: "timeline", target: "c2" },
-      stack: [],
-      memory: { current: { view: "timeline", target: "c2" }, stack: [] },
+      stack: [{ view: "subagents", target: "c2", parent: "c2" }],
+      memory: { active: "main" },
+      stored: {
+        current: { view: "timeline", target: "c2" },
+        stack: [{ view: "subagents", target: "c2", parent: "c2" }],
+      },
     });
   },
 );

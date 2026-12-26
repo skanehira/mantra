@@ -194,6 +194,7 @@ async function openViewerApp(ids: string[], orientation?: PhoneServices["orienta
     fixture,
   );
   await openPhone(services);
+  fireEvent.click(await screen.findByRole("button", { name: /^● Bash\(shot\)/ }));
   return navigation;
 }
 
@@ -333,6 +334,84 @@ it("（US-081）Markdown の画像をビューアで読み込めないときも�
     missing: within(viewer).getByText("画像が見つかりません").textContent,
     description: within(viewer).getByText("壊れた画面", { exact: true }).textContent,
   }).toEqual({ missing: "画像が見つかりません", description: "壊れた画面" });
+});
+
+it("（US-081）Markdown の動画の画像をビューアに出すと操作付きの video を自動で繰り返し再生し、次の画像は img で出し、読み込めないときも説明文を出す", async () => {
+  const videoUrl = `/api/conversations/c1/files/image?path=${encodeURIComponent("docs/spin.webm")}`;
+  const fixture = conversationFixture(snapshot(), [
+    assistantText(
+      1,
+      "動画です\n![回る印](docs/spin.webm)\n![外の動画](https://a.test/outside.webm)\n![次の画面](https://a.test/2.png)",
+    ),
+  ]);
+  const navigation = createMemoryNavigation("/conversations/c1");
+  const { services } = appServices("/conversations/c1", { navigation }, fixture);
+  await openPhone(services);
+  expect(screen.getByRole("button", { name: "外の動画" }).textContent).toBe(
+    "外部の動画は再生できません",
+  );
+
+  fireEvent.click(await screen.findByRole("button", { name: "回る印" }));
+  const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+  const openedVideo = () => {
+    const video = viewer.querySelector("video");
+    return video
+      ? {
+          src: video.getAttribute("src"),
+          controls: video.controls,
+          autoplay: video.autoplay,
+          loop: video.loop,
+          muted: video.muted,
+          playsInline: video.playsInline,
+          preload: video.getAttribute("preload"),
+        }
+      : null;
+  };
+  const opened = {
+    title: within(viewer).getByRole("heading").textContent,
+    video: openedVideo(),
+    img: viewer.querySelector("img"),
+  };
+  fireEvent.click(within(viewer).getByRole("button", { name: "次の画像" }));
+  const next = {
+    title: within(viewer).getByRole("heading").textContent,
+    video: openedVideo(),
+    img: viewer.querySelector("img")?.getAttribute("src"),
+    description: within(viewer).getByText("次の画面", { exact: true }).textContent,
+  };
+  fireEvent.click(within(viewer).getByRole("button", { name: "前の画像" }));
+  const video = viewer.querySelector("video")!;
+  fireEvent.error(video);
+
+  expect({
+    opened,
+    next,
+    missing: {
+      text: within(viewer).getByText("画像が見つかりません").textContent,
+      description: within(viewer).getByText("回る印", { exact: true }).textContent,
+    },
+  }).toEqual({
+    opened: {
+      title: "画像 1 / 2",
+      video: {
+        src: videoUrl,
+        controls: true,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        preload: "metadata",
+      },
+      img: null,
+    },
+    next: {
+      title: "画像 2 / 2",
+      video: null,
+      img: "https://a.test/2.png",
+      description: "次の画面",
+    },
+    missing: { text: "画像が見つかりません", description: "回る印" },
+  });
 });
 
 it("画像のビューアで 2 本の指で広げてから画面の向きを変えると、拡大を 1 倍に戻す", async () => {
@@ -630,10 +709,10 @@ it("スマホでスレッドを開くと月枠を読み直し、状況の行と�
       before: {
         line: "ctx:93% | ollama m:27% →12/15 18:30 | Ollama Cloud / deepseek-v4.1-flash:1214",
         sheet:
-          "状況閉じるコンテキストctx:93%利用枠ollama m:27% →12/15 18:30モデルOllama Cloud / deepseek-v4.1-flash:1214",
+          "状況閉じるコンテキストctx:93%利用枠ollama m:27% →12/15 18:30モデルOllama Cloud / deepseek-v4.1-flash:1214会話の設定",
       },
       line: "ctx:93% | Ollama Cloud / deepseek-v4.1-flash:1214",
-      sheet: "状況閉じるコンテキストctx:93%モデルOllama Cloud / deepseek-v4.1-flash:1214",
+      sheet: "状況閉じるコンテキストctx:93%モデルOllama Cloud / deepseek-v4.1-flash:1214会話の設定",
     });
   } finally {
     stop();

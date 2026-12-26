@@ -62,6 +62,63 @@ agent.rules.push({
     { end: "success" },
   ],
 });
+const markdownVideo = join(root, "markdown-image", "switcher-spin.webm");
+writeFileSync(
+  markdownVideo,
+  Buffer.from(
+    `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`,
+    "base64",
+  ),
+);
+agent.rules.push({
+  match: "^撮った動画を Markdown で報告して$",
+  steps: [
+    {
+      text: `切り替えの窓の動画を撮りました。\n\n![切り替えの窓の回る印](${markdownVideo})\n\n確かめてください。`,
+    },
+    { end: "success" },
+  ],
+});
+agent.rules.push({
+  match: "^長い報告を Markdown で書いて$",
+  steps: [
+    {
+      text: [
+        "調査の結果をまとめました。",
+        "",
+        `![変更後の画面](${markdownShot})`,
+        "",
+        ...Array.from(
+          { length: 40 },
+          (_, index) => `- 確認した項目 ${index + 1}: 画面の表示と操作を確かめました。`,
+        ),
+        "",
+        "以上です。",
+      ].join("\n"),
+    },
+    { end: "success" },
+  ],
+});
 const stageUrl = "https://github.com/example/shop-api/pull/42";
 const stageMergedMarker = join(root, "e2e-stage-merged");
 const stagePr = (merged) =>
@@ -74,6 +131,7 @@ const stagePr = (merged) =>
     reviewRequests: [],
     mergedAt: merged ? "2099-01-01T00:00:00Z" : null,
     headRefOid: "abcdef0123456789abcdef0123456789abcdef01",
+    mergeable: "MERGEABLE",
     statusCheckRollup: [
       {
         __typename: "CheckRun",
@@ -86,17 +144,50 @@ const stagePr = (merged) =>
     ],
   });
 const stageView = `^pr view ${stageUrl} --json `;
+const prMergeUrl = "https://github.com/example/shop-api/pull/43";
+const prMergeView = JSON.stringify({
+  url: prMergeUrl,
+  number: 43,
+  state: "OPEN",
+  isDraft: false,
+  reviewDecision: "",
+  reviewRequests: [],
+  mergedAt: null,
+  headRefOid: "abcdef0123456789abcdef0123456789abcdef02",
+  mergeable: "MERGEABLE",
+  statusCheckRollup: [
+    {
+      __typename: "CheckRun",
+      workflowName: "CI",
+      name: "test",
+      status: "COMPLETED",
+      conclusion: "SUCCESS",
+      startedAt: "2026-12-01T09:00:00Z",
+    },
+  ],
+});
 writeFileSync(
   join(root, "gh.json"),
   JSON.stringify({
     responses: [
       response(stageView, stagePr(true), stageMergedMarker),
       response(stageView, stagePr(false)),
+      { match: `^pr view ${prMergeUrl} --json `, stdout: prMergeView, stderr: "", exit_code: 0 },
+      { match: `^pr merge ${prMergeUrl} --squash$`, stdout: "", stderr: "", exit_code: 0 },
+      { match: "^pr list --head ", stdout: "[]", stderr: "", exit_code: 0 },
       { match: "^issue close ", stdout: "", stderr: "", exit_code: 0 },
     ],
     fallback: { stdout: "", stderr: "No GitHub fixture matched", exit_code: 1 },
   }),
 );
+agent.rules.push({
+  match: "「PRマージ」が選ばれました",
+  steps: [
+    { tool: "mcp__mantra__report_pull_request", input: { url: prMergeUrl } },
+    { text: "PR を作りました。" },
+    { end: "success" },
+  ],
+});
 agent.rules.push(
   {
     match: "^実装して PR を作って$",
@@ -161,6 +252,7 @@ agent.rules.push(
         input: {
           mode: "implement",
           approval_seq: 1,
+          skill: "dev-feat-impl",
           subject: "予約の取消期限",
           base_commit: handoffBase,
           documents: ["docs/design/booking.md"],
@@ -233,73 +325,110 @@ agent.rules.push(
 );
 
 agent.completions = agent.completions ?? [];
-agent.completions.push(
+agent.rules.push(
   {
-    purpose: "improvement_comment_files",
-    match: "^コメントへの返信のために読むファイルを",
-    text: JSON.stringify(["rule.md"]),
+    match: "設計の確認も手順に足して",
+    steps: [
+      {
+        tool: "Read",
+        input: { file_path: "rule.md" },
+        result: "# 規約\n- 既存\n- 索引を確かめる\n",
+      },
+      {
+        text: JSON.stringify({
+          reply: "設計でも確かめる手順を足しました",
+          edits: [
+            {
+              path: "rule.md",
+              op: "replace",
+              old: "# 規約\n- 既存\n- 索引を確かめる\n",
+              new: "# 規約\n- 既存\n- 索引を確かめる\n- 設計でも確認する\n",
+            },
+          ],
+          title: "設計の確認も足した規約",
+          body: "設計でも索引を確かめるようにしました。",
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      { end: "success" },
+    ],
   },
   {
-    purpose: "improvement_comment_reply",
-    match:
-      "^(?=[\\s\\S]*設計の確認も手順に足して)(?=[\\s\\S]*改善案を作る基準)(?=[\\s\\S]*当てはまる場面)(?=[\\s\\S]*索引を確かめる)(?=[\\s\\S]*既存)(?=[\\s\\S]*開発者)[\\s\\S]*$",
-    text: JSON.stringify({
-      reply: "設計でも確かめる手順を足しました",
-      edits: [
-        {
-          path: "rule.md",
-          op: "replace",
-          old: "# 規約\n- 既存\n- 索引を確かめる\n",
-          new: "# 規約\n- 既存\n- 索引を確かめる\n- 設計でも確認する\n",
-        },
-      ],
-      title: "設計の確認も足した規約",
-      body: "設計でも索引を確かめるようにしました。",
-      loosensVerification: false,
-      justification: null,
-    }),
+    match: "ほかにもありますか",
+    steps: [
+      {
+        tool: "Grep",
+        input: { pattern: "索引", path: "." },
+        result: "rule.md:3:- 索引を確かめる",
+      },
+      {
+        text: JSON.stringify({
+          reply: "ほかにはありません",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      { end: "success" },
+    ],
   },
   {
-    purpose: "improvement_failure_reply",
-    match:
-      "^(?=[\\s\\S]*push を拒まれました)(?=[\\s\\S]*採用した変更)(?=[\\s\\S]*変更背景)(?=[\\s\\S]*git の出力)(?=[\\s\\S]*スレッドの履歴)(?=[\\s\\S]*ファイルの内容)[\\s\\S]*$",
-    text: JSON.stringify({
-      reply: "差分を直して提案しなおしました",
-      edits: [
-        {
-          path: "rule.md",
-          op: "replace",
-          old: "# 規約\n- 既存\n- 索引を確かめる\n",
-          new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
-        },
-      ],
-      title: null,
-      body: null,
-      loosensVerification: false,
-      justification: null,
-    }),
-  },
-  {
-    purpose: "improvement_reapply_files",
-    match: "^最新の内容に変更を当て直すために読むファイルを",
-    text: JSON.stringify(["rule.md"]),
-  },
-  {
-    purpose: "improvement_reapply_edits",
     match: "^(?=[\\s\\S]*最新の既定ブランチの内容に変更を当て直す)(?=[\\s\\S]*- 既存)[\\s\\S]*$",
-    text: JSON.stringify({
-      comment: "最新の内容に当て直しました",
-      loosensVerification: false,
-      justification: null,
-      edits: [
-        {
-          path: "rule.md",
-          op: "replace",
-          old: "# 規約\n- 既存\n",
-          new: "# 規約\n- 既存\n- 索引を確かめる\n",
-        },
-      ],
-    }),
+    steps: [
+      {
+        tool: "Read",
+        input: { file_path: "rule.md" },
+        result: "# 規約\n- 既存\n",
+      },
+      {
+        text: JSON.stringify({
+          comment: "最新の内容に当て直しました",
+          loosensVerification: false,
+          justification: null,
+          edits: [
+            {
+              path: "rule.md",
+              op: "replace",
+              old: "# 規約\n- 既存\n",
+              new: "# 規約\n- 既存\n- 索引を確かめる\n",
+            },
+          ],
+        }),
+      },
+      { end: "success" },
+    ],
+  },
+  {
+    match:
+      "^(?=[\\s\\S]*反映に失敗した理由を調べ)(?=[\\s\\S]*push を拒まれました)(?=[\\s\\S]*採用した変更)(?=[\\s\\S]*変更背景)(?=[\\s\\S]*git の出力)(?=[\\s\\S]*スレッドの履歴)[\\s\\S]*$",
+    steps: [
+      {
+        tool: "Grep",
+        input: { pattern: "索引", path: "." },
+        result: "rule.md:3:- 索引を確かめる",
+      },
+      {
+        text: JSON.stringify({
+          reply: "差分を直して提案しなおしました",
+          edits: [
+            {
+              path: "rule.md",
+              op: "replace",
+              old: "# 規約\n- 既存\n- 索引を確かめる\n",
+              new: "# 規約\n- 既存\n- 索引を確かめる\n- 失敗を直した\n",
+            },
+          ],
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      { end: "success" },
+    ],
   },
 );
 

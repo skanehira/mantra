@@ -4,8 +4,15 @@ export type StageApprovalInput = {
   branch: string;
   commit: string;
   issues: number[];
+  autoMerge?: boolean;
 };
-export type StageReportResult = "recorded" | "unchanged" | "input_arrived";
+export type StageReportResult =
+  | "recorded"
+  | "unchanged"
+  | "input_arrived"
+  | "auto_merged"
+  | "auto_merge_limit"
+  | "auto_merge_unavailable";
 export const reportedConversationStages = [
   "reply",
   "design",

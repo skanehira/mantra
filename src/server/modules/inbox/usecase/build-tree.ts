@@ -1,7 +1,12 @@
 import { compareUrgentCards } from "../../../../shared/inbox/order";
-import type { CardSign, InboxCard, ProjectsResponse } from "../../../../shared/inbox/schema";
+import type { ProjectsResponse } from "../../../../shared/inbox/schema";
 import type { InboxDependencies, InboxSnapshot } from "../domain/ports";
-import { projectCards, sectionedConversations } from "./build-inbox";
+import {
+  projectCards,
+  treeConversationSign,
+  treeConversations,
+  type PlacedCard,
+} from "./build-inbox";
 
 const counted = ["decision", "instruction", "working"] as const;
 
@@ -10,9 +15,12 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
     project,
     cards: projectCards(project, deps),
   }));
-  const signOf = (cards: ReadonlyMap<string, InboxCard>, key: string) => {
-    const card = cards.get(key);
-    return { sign: card?.sign ?? ("waiting" as CardSign), unread: card?.unread ?? false };
+  const signOf = (cards: ReadonlyMap<string, PlacedCard>, key: string) => {
+    const entry = cards.get(key);
+    return {
+      sign: entry ? treeConversationSign(entry.column, entry.card.sign) : ("waiting" as const),
+      unread: entry?.card.unread ?? false,
+    };
   };
   const terminals = deps.terminals?.() ?? [];
   return {
@@ -30,7 +38,7 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
         unread: card.unread,
       })),
     projects: boards.map(({ project: p, cards }) => {
-      const cardsByKey = new Map(cards.map(({ card }) => [card.key, card]));
+      const cardsByKey = new Map(cards.map((entry) => [entry.card.key, entry]));
       return {
         id: p.id,
         name: p.name,
@@ -42,7 +50,7 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
           cards.filter(
             ({ card, column }) => column === "done" || card.section !== null || column === "merge",
           ).length + p.closedChatCount,
-        conversations: sectionedConversations(p, cards)
+        conversations: treeConversations(p, cards)
           .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
           .map((c) => ({
             id: c.id,

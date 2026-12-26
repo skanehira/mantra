@@ -151,11 +151,11 @@
 | --- | --- |
 | 31rem 以上 | 見出しの下に「状態」「作業内容」「ツール」「開始時刻」「作業時間」の列名を出す。作業内容だけを伸縮させ、回数と時刻と時間は右に揃える |
 | 21rem 以上 31rem 未満 | 題名は見出しの 2 段目に出し、列名は省く。各行の上段は作業名、下段は左から状況、「ツール 3 回」、「開始 14:05」、「作業 9分」のように並べる |
-| 21rem 未満 | 2 段のまま「ツール」をレンチのアイコンに替え、開始時刻を省き、作業時間だけを出す。読み上げでは項目名を残す |
+| 21rem 未満 | 2 段のまま「ツール」を `tools` のアイコンに替え、開始時刻を省き、作業時間だけを出す。読み上げでは項目名を残す |
 
 - 作業名は 14px、回数・時刻・時間は 12px、状態は 5 列で 13px、2 段で 12px とする。行と見出しの高さは 5 列で 34px と 36px、2 段で 58px と 60px を目安にする
 - 見出しに「戻る」と「閉じる」を両方出す場合、21rem 未満では 2 つを縦に並べ、総数と重ならないようにする
-- 「状態」には「回と状況」の語と色を使う。完了はチェック、動作中は一部が開いた円、失敗は ×、止まったは四角、不明は ? を添える
+- 「状態」には「回と状況」の語と色を使う。完了は `check`、動作中は `loading`、失敗は `close`、止まったは `debug_stop`、不明は `question` のアイコンを添える
 - 一覧を操作中の Normal モードでは、カーソルの行全体に共通の薄い accent の地 (cursor-line) を敷く。2 段表示では上下をまとめて示す
 - 行の左に線を付けず、背景の角は丸めない。カーソルを動かしても文字の太さや位置、状態の色は変えない。どの作業を選んでも動作中の作業を見分けられるようにする
 - 子は親の直下に置き、作業名だけを 1 段につき 1rem 字下げして「└」を添える。深い階層では作業名の欄の半分までに収める
@@ -246,8 +246,8 @@
 
 - 表示は、記録が届くたびと、まとまり・結果・差分を開閉するたびに行を作り直し、全体の置き換え (`replaceAll`) で渡す。置き換えは文字の変わった行だけを替えるので、読んでいた位置の表示は動かない (`features/buffer-ui.md`「追記と行の書き換え」)。開いているまとまりと結果の開閉は保つ
 - 表示では、カーソルが末尾の行にあれば新しい末尾の行へ動かし、末尾以外にあれば動かさない (BR-093。`features/conversation.md`「表示の追従と読み込み」と同じ)
-- 右のウィンドウの表示と積んだ順は、ほかの表示と同じく画面ごとに `sessionStorage` に覚え、会話の画面へ戻ると開き直す (`features/buffer-ui.md`「画面ごとの右のウィンドウと操作中のウィンドウ」)
-- 一覧と表示は、開いている会話のものである。初めて開く別の会話へ移ると閉じ、積んだ順からも外す (`features/buffer-ui.md`「ウィンドウの構成と移動」)
+- 右のウィンドウの表示と積んだ順は、ほかの表示と同じくタブと表示先ごとに覚え、再読み込みで戻す (`features/window-manager.md`「右のウィンドウの表示と閉じる操作」)
+- 一覧と表示は、操作中の分割ウィンドウの会話のものである。別の会話へ移ると、一覧は移った先の会話の一覧に切り替わり、表示は移った先の会話の一覧に切り替わる (`features/window-manager.md`「右のウィンドウの表示と閉じる操作」)
 
 ## API
 
@@ -263,11 +263,12 @@
 | 未読を、会話の本文に並べる記録だけで決める。一覧が読む種類ごとの最新の 1 件から、サブエージェントの記録を除く (DESIGN.md「データスキーマ」) | インフラ (Repository) とドメインと UI | `src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/inbox/domain/conversation.ts`、`src/front/lib/recap/session.ts` | 足す |
 | 外した記録を指す位置の読み替え (「会話の本文での扱い」の表)。起動の行の Enter で右にサブエージェントの表示を開く | UI | `src/front/lib/conversation/session.ts`、`src/front/lib/stock/workspace.tsx`、`src/front/lib/recap/session.ts` | 足す |
 | 一覧の見出し、幅に応じた列と行の描画。`ItemWindow` に 1 体につき 1 項目を渡す | UI | `src/front/components/subagent/SubagentList.tsx` | 作る |
+| 状態とツールのアイコン (`loading` / `check` / `close` / `debug_stop` / `question` / `tools`) を `NfIcon` で描く | UI | `src/front/components/subagent/SubagentList.tsx` | 足す |
 | 一覧の見出しと列名を指定できるようにする。指定のない画面の見出しは変えない | UI (土台) | `src/front/buffer/Frame.tsx` | 足す |
 | サブエージェントの表示 (バッファのウィンドウ) | UI | `src/front/components/subagent/SubagentWindow.tsx` | 作る |
 | 一覧の初期位置 (`listStartLine`) と、検索用の文と行の描画を結び付ける `subagentListLines`。詳細では会話の `lines.ts` で行を組み立て、依頼の文に `markdown` の印を付ける。表示ごとにまとまりと結果の開閉と移る先を記録する | UI | `src/front/lib/subagent/lines.ts`、`src/front/lib/subagent/view-state.ts` | 作る |
 | 一覧と表示を右のウィンドウに出し、記録が届くたびに更新する | UI | `src/front/lib/subagent/workspace.tsx` | 作る |
-| 右のウィンドウの表示の種類 (`subagents`・`subagent`) と、別の会話へ移ったときに外す決まり | UI (土台) | `src/front/buffer/right-window.ts` | 足す |
+| 右のウィンドウの表示の種類 (`subagents`・`subagent`) と、別の会話へ移ったときに一覧へ切り替える決まり | UI (土台) | `src/front/buffer/right-window.ts` | 足す |
 | 割り当て `subagent.list` (Space a)、Space の候補、ヘルプの節 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/help-lines.ts` | 足す |
 | 会話の画面とスレッドの表示に一覧と表示を組み込む | UI | `src/front/lib/conversation/workspace.tsx`、`src/front/lib/stock/workspace.tsx` | 足す |
 | 記録から回ごとの作業時間とサブエージェントの合計を求める `workDurationMs`。動いている回は今の時刻までの時間を足し、回の時間が決まらないときは null を返す | 共有 | `src/shared/conversation/subagents.ts` | 足す |

@@ -8,7 +8,10 @@ import {
 } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
+import { NfIcon } from "../../components/NfIcon";
+import { WorkingMark, type MotionPreference, type Schedule } from "../../components/working-line";
 import { formatStageElapsed } from "../../../shared/activity/stage";
+import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import { formatWorkTime } from "../../../shared/activity/work-time";
 import type { Timeline } from "../../../shared/progress/schema";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
@@ -16,10 +19,13 @@ import { taskRows, taskStates, timelineFailure } from "../../lib/timeline-lines"
 import type { InboxStore, ListingResource } from "../../lib/inbox-store";
 import { transitionTasks, type TaskEvent, type TaskState } from "../list-tasks/transition";
 import type { SearchResult } from "../../lib/lifecycle/api";
+import type { ConversationHistory } from "../../lib/conversation/types";
+import { searchTerms, searchTitleText } from "../../lib/conversation/search-picker";
 import { openTarget } from "../open-target";
 import { sectionDisplay, type SectionKind } from "../list-sections";
 import type { SectionStore } from "../section-store";
 import {
+  HighlightedText,
   LinkRow,
   WorkLink,
   notFoundMessage,
@@ -29,6 +35,7 @@ import {
   Section,
   TopBar,
 } from "../parts";
+import { SearchPreviewSheet } from "./ConversationScreen";
 import type { PhoneNavigation } from "../routes";
 import "./ListScreens.css";
 
@@ -53,11 +60,18 @@ export function inboxSections(data: InboxResponse | null) {
     .filter(({ column }) => column === "done")
     .sort((a, b) => compareClosedCards(a.card, b.card));
   const remaining = rest.filter(({ column }) => column !== "done");
-  const working = remaining
-    .filter(({ card }) => card.section === "working")
-    .sort((a, b) => compareInboxRows(a.card, b.card));
   const merge = remaining
-    .filter(({ card, column }) => card.section === null && column === "merge")
+    .filter(
+      ({ card, column }) =>
+        column === "merge" &&
+        (card.section === null ||
+          card.merge?.state === "queued" ||
+          card.prMerge?.state === "creating"),
+    )
+    .sort((a, b) => compareInboxRows(a.card, b.card));
+  const mergeKeys = new Set(merge.map(({ card }) => card.key));
+  const working = remaining
+    .filter(({ card }) => card.section === "working" && !mergeKeys.has(card.key))
     .sort((a, b) => compareInboxRows(a.card, b.card));
   return {
     listed: [...urgent, ...working, ...merge, ...done],
@@ -137,7 +151,67 @@ function createListTasks(board: ListingResource<InboxResponse>, progress: Progre
   return { subscribe, snapshot: () => state, dispatch };
 }
 
-function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConnected: boolean) {
+function isMergeRow(card: InboxCard, column: ColumnName): boolean {
+  if (column !== "merge") return false;
+  if (card.section === null) return true;
+  return (
+    card.section === "working" &&
+    (card.merge?.state === "queued" || card.prMerge?.state === "creating")
+  );
+}
+
+function CreatingRowStatus({ motion, schedule }: { motion: MotionPreference; schedule: Schedule }) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  return (
+    <span className="text-doing">
+      <span aria-hidden="true" className="inline-block w-[1em] text-center">
+        <WorkingMark still={reduced} schedule={schedule} />
+      </span>{" "}
+      PR を作っています…
+    </span>
+  );
+}
+
+function rowStatus(
+  card: InboxCard,
+  column: ColumnName,
+  now: number,
+  runnerConnected: boolean,
+  motion: MotionPreference,
+  schedule: Schedule,
+) {
+  const mergeRow = isMergeRow(card, column);
+  if (mergeRow && card.merge?.state === "merging") {
+    return {
+      primary: (
+        <>
+          <b className="text-[13px] text-doing">マージ中</b>{" "}
+          {mergeElapsed(card.merge.startedAt, now)} ·{" "}
+          {mergePhaseText(card.merge.phase, card.merge.issue)}
+        </>
+      ),
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.merge?.state === "queued") {
+    return {
+      primary: <span className="text-muted">マージ待ち ({card.merge.position}番目)</span>,
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.prMerge?.state === "creating") {
+    return {
+      primary: <CreatingRowStatus motion={motion} schedule={schedule} />,
+      secondary: null,
+    };
+  }
+  if (mergeRow && card.merge?.state === "failed") {
+    const status = cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
+    return {
+      primary: <span className="text-muted">{status}</span>,
+      secondary: "マージに失敗しました",
+    };
+  }
   const busy =
     card.reason === "working" ||
     (column === "implement" && card.reason === "background_waiting") ||
@@ -160,11 +234,19 @@ function rowStatus(card: InboxCard, column: ColumnName, now: number, runnerConne
       secondary: card.pullRequests,
     };
   }
-  const status = cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
+  const status =
+    column === "merge" && card.section !== null
+      ? card.status
+      : cardStatus({ ...card, threadAnswers: 0 }, column, now, runnerConnected);
   if (card.reason === "pr_waiting")
     return {
       primary: <span className="text-muted">○ {card.pullRequests ?? status}</span>,
       secondary: null,
+    };
+  if (card.section === "instruction" && card.prMerge?.state === "waiting_human")
+    return {
+      primary: <span className="text-wait">{card.prMerge.reason ?? status}</span>,
+      secondary: card.pullRequests,
     };
   if (card.section === "instruction" && card.pullRequests !== null)
     return {
@@ -302,6 +384,8 @@ function CardRow({
   runnerConnected,
   state,
   dispatch,
+  motion,
+  schedule,
 }: {
   listed: Listed;
   now: number;
@@ -310,6 +394,8 @@ function CardRow({
   runnerConnected: boolean;
   state: TaskState;
   dispatch: (event: TaskEvent) => void;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const open =
     hasProgress(column, card) &&
@@ -322,7 +408,7 @@ function CardRow({
     plan && lastResult === "shown" ? { ...card, progress: plan.progress, tree: plan.tree } : card;
   const value = hasProgress(column, card) ? display.progress : null;
   const shown = value === null ? null : shownPercent(value);
-  const status = rowStatus(display, column, now, runnerConnected);
+  const status = rowStatus(display, column, now, runnerConnected, motion, schedule);
   const startedAt = display.tree?.startedAt;
   const elapsed =
     startedAt == null ? "" : `${formatStageElapsed(startedAt, { now: () => now })}経過`;
@@ -342,11 +428,19 @@ function CardRow({
         unread={card.unread && (card.section === "decision" || card.section === "instruction")}
         updated={column === "done" ? null : formatElapsed(card.lastActivityAt, { now: () => now })}
         updatePrefix={
-          column !== "done" && card.section === "working" && card.reason !== "pr_waiting"
+          column !== "done" &&
+          card.section === "working" &&
+          card.reason !== "pr_waiting" &&
+          !isMergeRow(card, column)
         }
         project={showProject ? card.project.name : null}
         answers={card.threadAnswers}
         secondary={status.secondary}
+        secondaryTone={
+          column === "merge" && card.section === null && card.merge?.state === "failed"
+            ? "wait"
+            : undefined
+        }
         withProgress={shown !== null}
       >
         {status.primary}
@@ -377,16 +471,7 @@ function CardRow({
           <span className="text-right text-xs text-muted">{elapsed}</span>
           <span className="flex items-center justify-end gap-1 text-[13px] font-bold">
             {open ? "閉じる" : "タスク"}
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-              <path
-                d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"}
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <NfIcon name={open ? "chevron_up" : "chevron_down"} size={12} />
           </span>
         </button>
       ) : null}
@@ -406,6 +491,8 @@ function Sections({
   sectionStore,
   screen,
   expandClosed,
+  motion,
+  schedule,
 }: {
   board: ListingResource<InboxResponse>;
   progress: ProgressApi | undefined;
@@ -417,6 +504,8 @@ function Sections({
   sectionStore: SectionStore;
   screen: string;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const tasks = useMemo(() => createListTasks(board, progress), [board, progress]);
   const state = useSyncExternalStore(tasks.subscribe, tasks.snapshot);
@@ -442,6 +531,8 @@ function Sections({
       runnerConnected={runnerConnected}
       state={state}
       dispatch={tasks.dispatch}
+      motion={motion}
+      schedule={schedule}
     />
   );
   const urgent = sectionDisplay("urgent", {
@@ -545,6 +636,8 @@ export function InboxScreen({
   header,
   sectionStore,
   expandClosed,
+  motion,
+  schedule,
 }: {
   inbox: Pick<InboxStore, "inbox" | "runnerConnected" | "subscribeRunner">;
   navigation: PhoneNavigation;
@@ -553,6 +646,8 @@ export function InboxScreen({
   header?: ReactNode;
   sectionStore: SectionStore;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const state = useSyncExternalStore(inbox.inbox.subscribe, inbox.inbox.snapshot);
   const runnerConnected = useSyncExternalStore(inbox.subscribeRunner, inbox.runnerConnected);
@@ -573,6 +668,8 @@ export function InboxScreen({
             sectionStore={sectionStore}
             screen="inbox"
             expandClosed={expandClosed}
+            motion={motion}
+            schedule={schedule}
           />
         ) : (
           <ListingState
@@ -637,6 +734,8 @@ export function ProjectScreen({
   actions,
   sectionStore,
   expandClosed,
+  motion,
+  schedule,
 }: {
   inbox: Pick<InboxStore, "board" | "projects" | "runnerConnected" | "subscribeRunner">;
   id: string;
@@ -645,6 +744,8 @@ export function ProjectScreen({
   progress?: ProgressApi;
   sectionStore: SectionStore;
   expandClosed: () => Promise<void>;
+  motion: MotionPreference;
+  schedule: Schedule;
 }) {
   const board = inbox.board(id);
   const state = useSyncExternalStore(board.subscribe, board.snapshot);
@@ -680,6 +781,8 @@ export function ProjectScreen({
             sectionStore={sectionStore}
             screen={`project:${id}`}
             expandClosed={expandClosed}
+            motion={motion}
+            schedule={schedule}
           />
         )}
       </main>
@@ -704,29 +807,49 @@ function SearchResults({
   projectName,
   navigation,
   now,
+  onPreview,
 }: {
   query: string;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
   projectName: (id: string) => string;
   navigation: PhoneNavigation;
   now: () => number;
+  onPreview: (result: SearchResult) => void;
 }) {
-  const { data, error } = useSWR(["phone-search", query], () => search(query));
+  const { data, error } = useSWR(["phone-search", query], ([, value]) => search(value));
   if (error) return <p className="p-4 text-[13px] text-wait">{(error as Error).message}</p>;
   if (!data) return null;
   if (data.results.length === 0)
     return <p className="p-4 text-[13px] text-muted">「{query}」を含む会話はありません</p>;
+  const terms = searchTerms(query);
   return data.results.map((result) => (
     <LinkRow
       key={`${result.type}:${result.id}`}
       url={searchUrl(result)}
       navigation={navigation}
-      first={{ title: result.title, aside: formatElapsed(result.lastActivityAt, { now }) }}
+      first={{
+        title: (
+          <>
+            {result.kind === "thread" ? "スレッド: " : ""}
+            <HighlightedText text={result.title} terms={terms} />
+          </>
+        ),
+        aside: formatElapsed(result.lastActivityAt, { now }),
+      }}
       second={
         <>
           <RowStatus text={searchKind(result)} />
           <RowProject name={projectName(result.projectId)} />
         </>
+      }
+      action={
+        <button
+          type="button"
+          className="min-h-11 shrink-0 rounded-lg border border-accent px-3 text-[13px] font-bold text-accent"
+          onClick={() => onPreview(result)}
+        >
+          プレビュー
+        </button>
       }
     />
   ));
@@ -735,12 +858,14 @@ function SearchResults({
 export function SearchScreen({
   query,
   search,
+  preview,
   inbox,
   navigation,
   now,
 }: {
   query: string;
   search: (query: string) => Promise<{ results: SearchResult[] }>;
+  preview: (id: string, signal?: AbortSignal) => Promise<ConversationHistory>;
   inbox: Pick<InboxStore, "projects">;
   navigation: PhoneNavigation;
   now: () => number;
@@ -749,6 +874,18 @@ export function SearchScreen({
   const projectName = (id: string) =>
     projects.data?.projects.find((project) => project.id === id)?.name ?? "";
   const term = query.trim();
+  const sheet = useSyncExternalStore(navigation.subscribe, navigation.sheet);
+  const [previewing, setPreviewing] = useState<SearchResult | null>(null);
+  const [lastQuery, setLastQuery] = useState(query);
+  if (lastQuery !== query) {
+    setLastQuery(query);
+    setPreviewing(null);
+  }
+  const closePreview = () => {
+    setPreviewing(null);
+    if (navigation.sheet() === "search-preview") navigation.closeSheet();
+  };
+  const shown = previewing && sheet === "search-preview" ? previewing : null;
   return (
     <>
       <TopBar title="検索" />
@@ -759,13 +896,14 @@ export function SearchScreen({
           aria-label="探す語"
           defaultValue={query}
           className="h-11 w-full rounded border border-line px-3 text-base"
-          onChange={(event) =>
-            navigation.replace(
+          onChange={(event) => {
+            setPreviewing(null);
+            navigation.replaceClosingSheet(
               event.target.value
                 ? `/search?${new URLSearchParams({ q: event.target.value })}`
                 : "/search",
-            )
-          }
+            );
+          }}
         />
       </div>
       <main className="flex-1 overflow-y-auto">
@@ -776,11 +914,32 @@ export function SearchScreen({
             projectName={projectName}
             navigation={navigation}
             now={now}
+            onPreview={(result) => {
+              setPreviewing(result);
+              navigation.openSheet("search-preview");
+            }}
           />
         ) : (
-          <p className="p-4 text-[13px] text-muted">会話の題名から探します</p>
+          <p className="p-4 text-[13px] text-muted">会話の題名や本文から探します</p>
         )}
       </main>
+      {shown ? (
+        <SearchPreviewSheet
+          target={{
+            id: shown.id,
+            title: searchTitleText(shown),
+            terms: searchTerms(term),
+          }}
+          load={preview}
+          now={now}
+          onOpen={() => {
+            setPreviewing(null);
+            navigation.open(searchUrl(shown));
+          }}
+          onClose={closePreview}
+          onOpenImages={navigation.openViewer}
+        />
+      ) : null}
     </>
   );
 }

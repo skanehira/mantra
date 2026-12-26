@@ -84,19 +84,17 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   const options = page.getByRole("group", { name: "Q1" });
   await expect(options).toBeVisible();
   await capture(page, "会話を開くと AI の質問が出る");
-  // 質問文は枠線の上に重ねず、枠の内側に置く。重なると、折り返した質問文を枠線が横切る。
-  const frame = await options.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const text = element.querySelector("legend")!.getBoundingClientRect();
-    return {
-      textTop: text.top,
-      borderBottom: box.top + parseFloat(getComputedStyle(element).borderTopWidth),
-    };
+  const pressed = await options.getByRole("button", { name: /A\. 30 分/ }).evaluate((element) => ({
+    pressed: element.getAttribute("aria-pressed"),
+    height: element.getBoundingClientRect().height,
+  }));
+  expect({ pressed: pressed.pressed, heightAtLeast44: pressed.height >= 44 }).toEqual({
+    pressed: "false",
+    heightAtLeast44: true,
   });
-  expect(frame.textTop).toBeGreaterThanOrEqual(frame.borderBottom);
 
-  await options.getByRole("button", { name: "30 分" }).click();
-  await expect(options.getByRole("button", { name: "✓ 30 分" })).toBeVisible();
+  await options.getByRole("button", { name: /A\. 30 分/ }).click();
+  await expect(options.getByRole("button", { name: /✓ A\. 30 分/ })).toBeVisible();
   await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
   await expect(page.getByText("期限を 30 分にして進めます。")).toBeVisible();
   await capture(page, "回答を送ると AI が続きを書く");
@@ -105,6 +103,180 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await page.getByRole("button", { name: "送る", exact: true }).click();
   await expect(page.getByText("続きを進めました。")).toBeVisible();
   await capture(page, "指示を送ると AI が続きを書く");
+});
+
+test("（US-016）スマホで質問ツールの質問の自由回答に「+」から画像を選んで答え、まとめて送ると、質問と回答と画像が会話に残り、AI が続きを進める", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  await expect(
+    await request.post(`/api/conversations/${conversation.id}/messages`, {
+      data: {
+        text: "スマホで画像を添えて答える",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    }),
+  ).toBeOK();
+
+  await page.goto("/");
+  const decisions = page.getByRole("region", { name: "要対応" });
+  const row = decisions.getByRole("link").filter({ hasText: "画面の期限はどうしますか?" });
+  await expect(row).toBeVisible();
+  await row.click();
+  const options = page.getByRole("group", { name: "Q1" });
+  await expect(options).toBeVisible();
+  await capture(page, "スマホで質問と選択肢が出る");
+
+  await options.getByRole("button", { name: /選択肢にない \(自由に書く\)/ }).click();
+  const input = page.getByRole("textbox", { name: "Q1 に自由に答える" });
+  await expect(input).toBeVisible();
+  const screenshot = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#2f6fdf";
+    context.fillRect(0, 0, 1280, 720);
+    context.fillStyle = "#f4b400";
+    context.fillRect(320, 180, 640, 360);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "画像を足す" }).click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles({
+    name: "screen.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(screenshot, "base64"),
+  });
+  const thumb = page.getByRole("button", { name: "添えた画像 1" });
+  await expect(thumb).toBeVisible();
+  const thumbImage = thumb.locator("img");
+  await expect
+    .poll(() => thumbImage.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await capture(page, "スマホの回答の入力欄に画像を添えた状態");
+  const send = page.getByRole("button", { name: /^回答をまとめて送る \(1 \/ 1 件\)/ });
+  await expect(send).toBeVisible();
+  await send.click();
+
+  await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(page.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
+  const sent = page.getByRole("button", { name: "画像 1 / 1" });
+  await expect(sent).toBeVisible();
+  const sentImage = sent.locator("img");
+  await expect
+    .poll(() => sentImage.evaluate((image: HTMLImageElement) => image.naturalWidth), {
+      timeout: 10_000,
+    })
+    .toBeGreaterThan(0);
+  await expect(options.getByRole("button", { name: "添えた画像 1" })).toHaveCount(0);
+  await capture(page, "回答を送ると質問と回答の画像が残り AI が続きを書く");
+});
+
+test("（US-016）スマホで「選択肢にない (自由に書く)」から入力欄を開いて答え、質問と回答が会話に残る", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  await expect(
+    await request.post(`/api/conversations/${conversation.id}/messages`, {
+      data: {
+        text: "スマホで選択肢にない答えを試す",
+        images: [],
+        mode: "send",
+        clientMessageId: randomUUID(),
+      },
+    }),
+  ).toBeOK();
+
+  await page.goto("/");
+  const decisions = page.getByRole("region", { name: "要対応" });
+  const row = decisions.getByRole("link").filter({ hasText: "自由記述の期限はどうしますか?" });
+  await expect(row).toBeVisible();
+  await row.click();
+  const options = page.getByRole("group", { name: "Q1" });
+  await expect(options).toBeVisible();
+  await capture(page, "スマホで質問と選択肢が出る");
+
+  await options.getByRole("button", { name: /選択肢にない \(自由に書く\)/ }).click();
+  const input = page.getByRole("textbox", { name: "Q1 に自由に答える" });
+  await expect(input).toBeVisible();
+  await input.fill("45 分にしたい");
+  await capture(page, "選択肢にない自由記述の入力欄を開いて書いた状態");
+  await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
+
+  await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
+  await expect(page.getByText(/45 分にしたい/).first()).toBeVisible();
+  await expect(page.getByText(/自由記述の期限はどうしますか\?/)).toBeVisible();
+  await capture(page, "回答を送ると質問と回答が残り AI が続きを書く");
+});
+
+test("（US-029）スマホの質問の行は、区切りの無い長い名前と説明でも画面の幅を超えず、横にスクロールしない", async ({
+  page,
+  request,
+}) => {
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  try {
+    await expect(
+      await request.post(`/api/conversations/${conversation.id}/messages`, {
+        data: {
+          text: "スマホで長い選択肢を見せる",
+          images: [],
+          mode: "send",
+          clientMessageId: randomUUID(),
+        },
+      }),
+    ).toBeOK();
+
+    await page.goto(`/conversations/${conversation.id}`);
+    const options = page.getByRole("group", { name: "Q1" });
+    await expect(options).toBeVisible();
+    const overflow = await options.evaluate((group) => {
+      const scroller = group.closest(".phone-chat-scroll")!;
+      const overflows = (element: Element) => element.scrollWidth > element.clientWidth;
+      const question = group.querySelector("p")!;
+      const [choice] = [...group.querySelectorAll("button")];
+      const [, name, description] = [...choice!.querySelectorAll("span")];
+      const nameRect = name!.getBoundingClientRect();
+      const descriptionRect = description!.getBoundingClientRect();
+      return {
+        question: overflows(question),
+        rows: [...group.querySelectorAll("button")].map(overflows),
+        scroller: overflows(scroller),
+        below: descriptionRect.top >= nameRect.bottom - 1,
+        wrapped: descriptionRect.height > 20,
+        descriptionOverflow: overflows(description!),
+      };
+    });
+    expect(overflow).toEqual({
+      question: false,
+      rows: [false, false],
+      scroller: false,
+      below: true,
+      wrapped: true,
+      descriptionOverflow: false,
+    });
+  } finally {
+    await request.post(`/api/conversations/${conversation.id}/stop`);
+  }
 });
 
 test("（US-029）スマホで日本語を確定して次の文字を入力しても、返事の欄が同じ位置に見える", async ({
@@ -415,7 +587,14 @@ test("（US-088）スマホからエージェントを切り替えると、同�
   try {
     const pc = await desktop.newPage();
     await pc.goto(url);
-    await pc.getByRole("button", { name: "会話の設定" }).click();
+    const pcPrompt = pc.getByRole("textbox", { name: "指示", exact: true });
+    await expect(pcPrompt).toBeFocused();
+    await pc.keyboard.press("Escape");
+    await pc.keyboard.press("Escape");
+    await expect(pc.getByRole("textbox", { name: "バッファ" })).toBeFocused();
+    await capture(pc, "PC の会話の見出しに会話の設定のボタンも送り先の名前も出ない");
+    await pc.keyboard.press("Space");
+    await pc.keyboard.press(",");
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
     const pcAgent = pcDialog.getByRole("button", { name: "エージェント" });
     await expect(pcAgent).toBeEnabled();
@@ -423,7 +602,9 @@ test("（US-088）スマホからエージェントを切り替えると、同�
 
     await page.goto(url);
     await page.getByRole("button", { name: "この会話", exact: true }).click();
-    await capture(page, "phone の「この会話」メニュー");
+    await capture(page, "phone の「この会話」メニュー (会話の設定が出ない)");
+    await page.getByRole("button", { name: "状況", exact: true }).click();
+    await capture(page, "phone の「状況」のシートの末尾に会話の設定が出る");
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
     await settings.getByRole("button", { name: "エージェント" }).click();
@@ -522,6 +703,7 @@ improvementTest(
     const before = improvement.originHead();
     await page.getByRole("button", { name: "未反映分をまとめて反映する" }).click();
     expect(await page.getByRole("alertdialog").count()).toBe(0);
+    await expect(page.locator("[data-apply-done]")).toBeVisible();
     await expect.poll(improvement.originHead).not.toBe(before);
     expect(improvement.originFile("rule.md")).toBe(longDiffRuleChanged.trim());
     await expect(page.locator("[data-empty-improvements]")).toBeVisible();
@@ -564,7 +746,10 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
   try {
     const pc = await desktop.newPage();
     await pc.goto(url);
-    await pc.getByRole("button", { name: "会話の設定" }).click();
+    await expect(pc.getByText("会話の切り替えを試す", { exact: true }).first()).toBeVisible();
+    await pc.getByRole("textbox", { name: "バッファ" }).focus();
+    await pc.keyboard.press("Space");
+    await pc.keyboard.press(",");
     const pcDialog = pc.getByRole("dialog", { name: "会話の設定" });
     const pcModel = pcDialog.getByRole("button", { name: "モデル" });
     await expect(pcDialog.getByRole("button", { name: "API プロバイダー" })).toHaveText(
@@ -578,6 +763,7 @@ test("（US-097）スマホの会話の設定で Claude Code のモデルだけ�
     ).toBeVisible();
     await capture(page, "スマホで会話を開いた初期表示");
     await page.getByRole("button", { name: "この会話", exact: true }).click();
+    await page.getByRole("button", { name: "状況", exact: true }).click();
     await page.getByRole("button", { name: "会話の設定", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "会話の設定" });
     const model = settings.getByRole("button", { name: "モデル" });
@@ -703,7 +889,7 @@ test("（US-081）スマホの会話のスレッドの帯を押すとスレッ�
   }
 });
 
-test("（US-093）スマホのマージ承認の会話の画面で「マージする」ボタンを押すと、確認なしで会話がマージされる", async ({
+test("（US-093）スマホのマージ承認の会話の画面で「マージ」ボタンを押すと、確認なしで会話がマージされる", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME!;
@@ -719,14 +905,18 @@ test("（US-093）スマホのマージ承認の会話の画面で「マージ�
   });
   try {
     await page.goto(`/conversations/${conversationId}`);
-    const button = page.getByRole("button", { name: "マージする" });
+    const button = page.getByRole("button", { name: "マージ", exact: true });
     await expect(button).toBeVisible();
-    await capture(page, "マージ承認の会話の画面にマージするボタンが出た状態");
+    await expect(page.getByRole("button", { name: "PRマージ", exact: true })).toBeVisible();
+    await capture(page, "マージ承認の会話の画面にマージと PRマージのボタンが出た状態");
 
     await button.click();
-    await expect(page).toHaveURL("/");
-    await expect(page.getByRole("alert")).toBeVisible();
-    await capture(page, "マージが済み、一覧へ戻って完了を知らせた状態");
+    await expect(button).toHaveCount(0);
+    await capture(page, "マージを押したあと、マージのボタンが消えた状態");
+    await page.goto("/");
+    const done = page.getByRole("region", { name: "完了" });
+    await expect(done.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+    await capture(page, "マージが済み、一覧の完了のセクションにカードが出た状態");
   } finally {
     cleanupMergeApprovalConversation(home, projectId, conversationId);
   }
@@ -810,5 +1000,58 @@ test("（US-028）スマホの一覧で、マージ承認と完了のセクシ�
     await capture(page, "残りを広げて開いた閉じた会話の画面");
   } finally {
     cleanup();
+  }
+});
+
+test("（US-081）スマホの会話で、入れ子のリストの画像の並びは項目の文の頭にそろう", async ({
+  page,
+  request,
+}) => {
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  const image = join(home, "markdown-image", "shot.png");
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.pragma("busy_timeout = 5000");
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES(?,1,'assistant_text',?,?)",
+    ).run(
+      conversation.id,
+      JSON.stringify({
+        text: `- 親の項目\n  - [リンク](https://example.com/) と ![画像](${image})\n    - [深いリンク](https://example.com/2) と ![深い画像](${image})`,
+        parent_tool_use_id: null,
+      }),
+      Date.now(),
+    );
+    db.prepare("UPDATE conversations SET last_seq = 1, last_read_seq = 1 WHERE id = ?").run(
+      conversation.id,
+    );
+  } finally {
+    db.close();
+  }
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    await expect(page.getByRole("link", { name: "リンク", exact: true })).toBeVisible();
+    const measured = await page.evaluate(() => {
+      const linkLeft = (text: string) =>
+        [...document.querySelectorAll<HTMLElement>('[role="link"]')]
+          .find((node) => node.textContent === text)!
+          .getBoundingClientRect().left;
+      const strips = [...document.querySelectorAll<HTMLElement>('[aria-label="画像の並び"]')];
+      return {
+        links: [linkLeft("リンク"), linkLeft("深いリンク")],
+        strips: strips.map((strip) => strip.getBoundingClientRect().left),
+      };
+    });
+    expect(measured.strips).toHaveLength(2);
+    for (const [index, left] of measured.links.entries())
+      expect(Math.abs(measured.strips[index]! - left)).toBeLessThanOrEqual(1);
+    await capture(page, "入れ子のリストの画像の並びがリンクと同じ字下げで並ぶ");
+  } finally {
+    await request.delete(`/api/conversations/${conversation.id}`);
   }
 });

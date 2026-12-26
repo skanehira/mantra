@@ -15,6 +15,7 @@ import type {
   AgentPort,
   AgentSession,
   AppTool,
+  AppToolContent,
   CompleteError,
   CompleteParams,
   OpenParams,
@@ -72,6 +73,33 @@ const permissionSettings = {
   default: { approvalPolicy: "untrusted", sandbox: "read-only" },
   plan: { approvalPolicy: "untrusted", sandbox: "read-only" },
 } as const;
+const toolUnavailableNote =
+  "この呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える";
+const readOnlyConfig = (cwd: string) => ({
+  ...trust(cwd),
+  project_doc_max_bytes: 0,
+  "skills.include_instructions": false,
+  include_permissions_instructions: false,
+  include_apps_instructions: false,
+  include_collaboration_mode_instructions: false,
+  include_environment_context: false,
+  ...Object.fromEntries(
+    [
+      "hooks",
+      "apps",
+      "plugins",
+      "memories",
+      "multi_agent",
+      "image_generation",
+      "goals",
+      "computer_use",
+      "browser_use",
+    ].map((feature) => [`features.${feature}`, false]),
+  ),
+  features: { default_mode_request_user_input: false },
+  web_search: "disabled",
+  mcp_servers: {},
+});
 const titleConfig = {
   project_doc_max_bytes: 0,
   "skills.include_instructions": false,
@@ -191,8 +219,17 @@ const commandsFrom = (listed: Awaited<ReturnType<typeof readSkills>>) =>
   listed.data.flatMap(({ skills }) =>
     skills.filter(({ enabled }) => enabled).map(({ name, description }) => ({ name, description })),
   );
-const toolResult = (text: string, success: boolean) => ({
-  contentItems: [{ type: "inputText", text }],
+const toolResult = (text: string, success: boolean, content?: AppToolContent[]) => ({
+  contentItems: content
+    ? content.map((block) =>
+        block.type === "text"
+          ? { type: "inputText", text: block.text }
+          : {
+              type: "inputImage",
+              imageUrl: `data:${block.mediaType};base64,${block.data.toString("base64")}`,
+            },
+      )
+    : [{ type: "inputText", text }],
   success,
 });
 const textInput = (text: string) => ({ type: "text", text, text_elements: [] });
@@ -557,7 +594,7 @@ export class CodexAppServer implements AgentPort {
               ephemeral: true,
               sandbox: "read-only",
               approvalPolicy: "never",
-              baseInstructions: params.system,
+              baseInstructions: `${params.system}\n\n${toolUnavailableNote}`,
               developerInstructions:
                 "処理する資料は最後のユーザーメッセージの本文だけです。端末の指示文や作業環境の説明は資料に含めません。",
               config: titleConfig,
@@ -640,6 +677,7 @@ class CodexSession implements AgentSession {
   private timelineConfig?: ReturnType<TimelineMcp["open"]>;
   private importConfig?: ReturnType<TimelineMcp["open"]>;
   private failure?: Error;
+  private readOnlyEffort: string | null = null;
   readonly output = this.outputs();
 
   private params: OpenParams;
@@ -691,7 +729,9 @@ class CodexSession implements AgentSession {
 
   private async openThread(): Promise<void> {
     const { params } = this;
-    const { cwd, harness } = params;
+    const readOnly = params.readOnlyTools !== undefined;
+    const { cwd } = params;
+    const harness = readOnly ? undefined : params.harness;
     const flags = harness ? this.flagsForHarness(harness) : [];
     if (this.closed) return;
     const rpc = this.options.spawn(cwd, flags, {
@@ -705,10 +745,10 @@ class CodexSession implements AgentSession {
     if (this.closed) return;
     if (harness) await addSkills(rpc, harness.path);
     if (this.closed) return;
-    const timeline = this.options.timelineMcp?.open(params);
+    const timeline = readOnly ? undefined : this.options.timelineMcp?.open(params);
     this.timelineConfig = timeline;
     const imported =
-      params.resume && params.codexImportTools
+      !readOnly && params.resume && params.codexImportTools
         ? this.options.timelineMcp?.open(params, importMcpName)
         : undefined;
     this.importConfig = imported;
@@ -716,16 +756,37 @@ class CodexSession implements AgentSession {
       ...(timeline && { [timelineMcpName]: timeline }),
       ...(imported && { [importMcpName]: imported }),
     };
+    let models: Awaited<ReturnType<typeof readModels>> | null = null;
+    if (readOnly)
+      models = await codexDeadline(this.clock, modelTimeout, readModels(rpc)).catch(
+        (error: unknown) => {
+          this.warn("Codex のモデルの一覧を読めませんでした。", error);
+          return null;
+        },
+      );
+    const readOnlyDefault = readOnly ? models?.find((entry) => entry.isDefault) : undefined;
+    this.readOnlyEffort =
+      readOnlyDefault?.supportedReasoningEfforts?.at(-1)?.reasoningEffort ?? null;
     const settings = {
       cwd,
-      ...(params.model === null ? {} : { model: params.model }),
-      ...permissionSettings[params.permissionMode],
+      ...(readOnly
+        ? {
+            ...(readOnlyDefault ? { model: readOnlyDefault.id } : {}),
+            approvalPolicy: "never",
+            sandbox: "read-only",
+          }
+        : {
+            ...(params.model === null ? {} : { model: params.model }),
+            ...permissionSettings[params.permissionMode],
+          }),
       developerInstructions: modelText(params.appendSystemPrompt, !!imported),
-      config: {
-        ...trust(cwd),
-        features: { default_mode_request_user_input: true },
-        ...((timeline || imported) && { mcp_servers: mcp }),
-      },
+      config: readOnly
+        ? readOnlyConfig(cwd)
+        : {
+            ...trust(cwd),
+            features: { default_mode_request_user_input: true },
+            ...((timeline || imported) && { mcp_servers: mcp }),
+          },
       ...(params.additionalDirectories?.length
         ? { runtimeWorkspaceRoots: [cwd, ...params.additionalDirectories] }
         : {}),
@@ -740,19 +801,23 @@ class CodexSession implements AgentSession {
           "thread/start",
           {
             ...settings,
-            dynamicTools: this.options
-              .tools()
-              .filter(({ name }) => !isSessionMcpTool(name))
-              .map((tool) => ({
-                type: "function",
-                name: `${codexToolPrefix}${tool.name}`,
-                description: tool.description,
-                inputSchema: z.toJSONSchema(z.strictObject(tool.input), {
-                  target: "draft-7",
-                  io: "input",
-                  unrepresentable: "any",
+            ...(readOnly
+              ? {}
+              : {
+                  dynamicTools: this.options
+                    .tools()
+                    .filter(({ name }) => !isSessionMcpTool(name))
+                    .map((tool) => ({
+                      type: "function",
+                      name: `${codexToolPrefix}${tool.name}`,
+                      description: tool.description,
+                      inputSchema: z.toJSONSchema(z.strictObject(tool.input), {
+                        target: "draft-7",
+                        io: "input",
+                        unrepresentable: "any",
+                      }),
+                    })),
                 }),
-              })),
           },
           codexProtocol.open,
         );
@@ -777,13 +842,14 @@ class CodexSession implements AgentSession {
       }
     }
     await requireAccount(rpc);
-    const models = await codexDeadline(this.clock, modelTimeout, readModels(rpc)).catch(
-      (error: unknown) => {
-        this.warn("Codex のモデルの一覧を読めませんでした。", error);
-        return null;
-      },
-    );
-    if (params.model && models && !models.some((model) => model.id === params.model))
+    if (!readOnly)
+      models = await codexDeadline(this.clock, modelTimeout, readModels(rpc)).catch(
+        (error: unknown) => {
+          this.warn("Codex のモデルの一覧を読めませんでした。", error);
+          return null;
+        },
+      );
+    if (!readOnly && params.model && models && !models.some((model) => model.id === params.model))
       throw new Error(`Codex のモデルが見つかりません: ${params.model}`);
     if (this.closed) return;
     this.mapper = new CodexOutput(
@@ -1042,11 +1108,13 @@ class CodexSession implements AgentSession {
         const registered = this.params.appTools.find((entry) => entry.name === name);
         if (!registered || isSessionMcpTool(name) || !tool.startsWith(codexToolPrefix))
           return toolResult(`このツールはこの会話では使えません: ${name}`, false);
-        const validated = z.strictObject(registered.input).safeParse(input);
-        if (!validated.success) return toolResult(validated.error.message, false);
+        if (name !== "ask_developer") {
+          const validated = z.strictObject(registered.input).safeParse(input);
+          if (!validated.success) return toolResult(validated.error.message, false);
+        }
         try {
           const result = await registered.handler(input, this.params.context);
-          return toolResult(result.text, !result.isError);
+          return toolResult(result.text, !result.isError, result.content);
         } catch (error) {
           return toolResult(codexErrorMessage(error), false);
         }
@@ -1122,12 +1190,14 @@ class CodexSession implements AgentSession {
           }
         }
         this.pendingStart = pending;
-        const reply = rpc
-          .request("turn/start", { threadId, input }, codexProtocol.turnId)
-          .then(({ turn }) => {
-            if (this.closed || this.pendingStart !== pending) return;
-            this.confirmStart(pending, turn.id);
-          });
+        const turn =
+          this.params.readOnlyTools !== undefined && this.readOnlyEffort !== null
+            ? { threadId, input, effort: this.readOnlyEffort }
+            : { threadId, input };
+        const reply = rpc.request("turn/start", turn, codexProtocol.turnId).then(({ turn }) => {
+          if (this.closed || this.pendingStart !== pending) return;
+          this.confirmStart(pending, turn.id);
+        });
         try {
           await Promise.race([pending.started, reply]);
         } finally {

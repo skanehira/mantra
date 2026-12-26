@@ -266,7 +266,8 @@ it("既読の後の最初の記録が選択式の質問の会話を開くと、�
     divider: screen.getByText("ここから未読").parentElement?.textContent,
   }).toEqual({
     scrolled: ["ここから未読"],
-    divider: "ここから未読Q1. 期限はどうしますか?30 分1 時間回答をまとめて送る (0 / 1 件)",
+    divider:
+      "ここから未読Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く回答をまとめて送る (0 / 1 件)質問をキャンセル",
   });
 });
 
@@ -942,11 +943,16 @@ it("（US-057）PC で書きかけた入力は、スマホで同じ会話を開�
   expect(screen.getByRole("textbox", { name: "返事" })).toHaveValue("PC で書いた続き");
 });
 
-it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、説明だけに書いてあれば印を付ける", async () => {
-  const asked = question(2, ["各行に出す (Recommended)", "並びの最後に 1 つだけ"]) as {
+it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、説明だけに書いてあれば印を付け、非推奨は推奨とみなさない", async () => {
+  const asked = question(2, [
+    "各行に出す (Recommended)",
+    "並びの最後に 1 つだけ",
+    "古いやり方",
+  ]) as {
     payload: { questions: { options: { label: string; description: string }[] }[] };
   };
   asked.payload.questions[0]!.options[1]!.description = "推奨";
+  asked.payload.questions[0]!.options[2]!.description = "非推奨";
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "決めて"),
     asked as never,
@@ -957,7 +963,111 @@ it("選択肢の名前に推奨と書いてあれば推奨の印を重ねず、�
     within(screen.getByRole("group", { name: "Q1" }))
       .getAllByRole("button")
       .map((button) => button.textContent),
-  ).toEqual(["各行に出す (Recommended)", "並びの最後に 1 つだけ推奨"]);
+  ).toEqual([
+    "A. 各行に出す (Recommended)",
+    "B. 並びの最後に 1 つだけ 推奨推奨",
+    "C. 古いやり方非推奨",
+    "選択肢にない (自由に書く)選ぶと入力欄が開く",
+  ]);
+});
+
+it("（US-029）スマホの質問の選択肢の行に記号・名前・説明と推奨の印が出て、選択肢にない場合は入力欄に書ける", async () => {
+  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+    userMessage(1, "期限を決めて"),
+    {
+      type: "question",
+      payload: {
+        request_id: "q2",
+        questions: [
+          {
+            question: "期限はどうしますか?",
+            header: "期限",
+            multi_select: false,
+            options: [
+              { label: "30 分", description: "短く切る", recommended: true },
+              { label: "1 時間", description: "長めに待つ" },
+            ],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+  ]);
+  await open(fixture);
+
+  const group = screen.getByRole("group", { name: "Q1" });
+  const band = group.closest(".border-l-2");
+  expect({
+    band: band?.className,
+    sendInBand: band?.contains(screen.getByRole("button", { name: /回答をまとめて送る/ })) ?? null,
+  }).toEqual({ band: "border-l-2 border-line pl-3", sendInBand: false });
+  const buttons = within(group).getAllByRole("button");
+  expect(
+    buttons.map((button) => ({
+      text: button.textContent,
+      pressed: button.getAttribute("aria-pressed"),
+      height: button.className.includes("min-h-[44px]"),
+    })),
+  ).toEqual([
+    { text: "A. 30 分 推奨短く切る", pressed: "false", height: true },
+    { text: "B. 1 時間長めに待つ", pressed: "false", height: true },
+    { text: "選択肢にない (自由に書く)選ぶと入力欄が開く", pressed: null, height: true },
+  ]);
+  expect(screen.queryByRole("textbox", { name: "Q1 に自由に答える" })).toBeNull();
+  await act(async () => fireEvent.click(buttons[2]!));
+  expect(screen.getByRole("textbox", { name: "Q1 に自由に答える" })).toBeVisible();
+});
+
+it("（US-029）スマホの質問の行は、区切りの無い長い名前と説明を折り返す", async () => {
+  const long = `https://example.com/${"a".repeat(200)}`;
+  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+    userMessage(1, "期限を決めて"),
+    {
+      type: "question",
+      payload: {
+        request_id: "q-long",
+        questions: [
+          {
+            question: long,
+            header: "期限",
+            multi_select: false,
+            options: [{ label: long.slice(0, 100), description: long }],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    } as never,
+  ]);
+  await open(fixture);
+
+  const group = screen.getByRole("group", { name: "Q1" });
+  const [choice] = within(group).getAllByRole("button");
+  const [row, name, description] = [...choice!.querySelectorAll("span")];
+  expect({
+    question: group.querySelector("p")!.className.includes("break-words"),
+    row: row!.className.includes("min-w-0") && row!.className.includes("break-words"),
+    name: name!.className.includes("break-words"),
+    description: description!.className.includes("break-words"),
+  }).toEqual({ question: true, row: true, name: true, description: true });
+
+  await act(async () =>
+    fixture.stores.get("c1")!.receiveEvent({
+      type: "answer",
+      payload: {
+        request_id: "q-long",
+        answers: { "0": { choices: [], text: long } },
+        as_message: false,
+      },
+      seq: 3,
+      createdAt: 3000,
+    } as never),
+  );
+  const answer = [...screen.getByRole("group", { name: "Q1" }).querySelectorAll("p")].find((p) =>
+    p.textContent?.includes("あなたの回答"),
+  )!;
+  expect(answer.className).toContain("break-words");
 });
 
 it("（US-057）PC で AI の質問に答えると、スマホでもその質問は回答済みになり、選んだ選択肢に印が付く", async () => {
@@ -993,9 +1103,268 @@ it("（US-057）PC で AI の質問に答えると、スマホでもその質問
   }).toEqual({
     answered: "回答済み",
     options: [
-      { label: "30 分", pressed: "false", disabled: true },
-      { label: "✓ 1 時間", pressed: "true", disabled: true },
+      { label: "A. 30 分", pressed: "false", disabled: true },
+      { label: "✓ B. 1 時間", pressed: "true", disabled: true },
     ],
+  });
+});
+
+describe("スマホの自由回答の画像", () => {
+  const answerQuestion = (source?: "ask_developer"): Event =>
+    ({
+      type: "question",
+      payload: {
+        request_id: "q-answer",
+        ...(source ? { source } : {}),
+        questions: [
+          {
+            question: "期限はどうしますか?",
+            header: "期限",
+            multi_select: false,
+            options: [{ label: "30 分", description: "短く切る" }],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    }) as Event;
+  const png = (name = "a.png") => new File(["image"], name, { type: "image/png" });
+  const thumbnails = () =>
+    within(screen.getByRole("list", { name: "添えた画像" }))
+      .getAllByRole("listitem")
+      .map((item) => ({
+        text: item.textContent,
+        src: item.querySelector("img")?.getAttribute("src") ?? null,
+      }));
+  const openFree = async (source: "ask_developer" | undefined) => {
+    const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+      userMessage(1, "期限を決めて"),
+      answerQuestion(source),
+    ]);
+    const navigation = await openTracked(fixture);
+    await act(async () =>
+      fireEvent.click(
+        within(screen.getByRole("group", { name: "Q1" })).getByRole("button", {
+          name: /選択肢にない \(自由に書く\)/,
+        }),
+      ),
+    );
+    return { fixture, navigation };
+  };
+  const imageInput = () => screen.getByLabelText("Q1 の回答の画像") as HTMLInputElement;
+
+  it("（US-016）ask_developer の質問では「+」から画像を添え、画像だけの回答を送ると送った回答の画像があなたのまとまりに並ぶ", async () => {
+    const { fixture, navigation } = await openFree("ask_developer");
+    fixture.api.upload.mockImplementation(async () => ({ image: { id: "img-a" } }));
+    const add = screen.getByRole("button", { name: "画像を足す" }) as HTMLButtonElement;
+    expect(add.className).toContain("min-w-11");
+    const click = vi.spyOn(imageInput(), "click").mockImplementation(() => {});
+    fireEvent.click(add);
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png()] } });
+    });
+    await vi.waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "添えた画像 1" })
+          .querySelector("img")
+          ?.getAttribute("src"),
+      ).toBe("/api/conversations/c1/images/img-a"),
+    );
+    expect(fixture.api.saveAnswers).toHaveBeenLastCalledWith("c1", 2, {
+      "0": { choices: [], text: null, images: ["img-a"] },
+    });
+    expect(screen.getByRole("button", { name: "回答をまとめて送る (1 / 1 件)" })).toBeVisible();
+    expect(screen.queryByText(/答えていない質問が/)).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "回答をまとめて送る (1 / 1 件)" }));
+    });
+    expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+      confirmUnanswered: false,
+      questionSeq: 2,
+    });
+
+    await act(async () =>
+      fixture.stores.get("c1")!.receiveEvent({
+        type: "answer",
+        payload: {
+          request_id: "q-answer",
+          answers: { "0": { choices: [], text: null, images: ["img-a"] } },
+          as_message: false,
+        },
+        seq: 3,
+        createdAt: 3000,
+      } as never),
+    );
+    const sent = screen.getByRole("button", { name: "画像 1 / 1" });
+    expect(sent).toBeVisible();
+    fireEvent.click(sent);
+    expect(navigation.viewer()).toEqual({
+      images: [{ url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 1" }],
+      index: 0,
+    });
+    expect(
+      within(screen.getByRole("group", { name: "Q1" })).queryByRole("button", {
+        name: "添えた画像 1",
+      }),
+    ).toBeNull();
+  });
+
+  it("ネイティブの質問の自由回答では「+」のボタンを出さず、画像を添えられない", async () => {
+    await openFree(undefined);
+    expect({
+      add: screen.queryByRole("button", { name: "画像を足す" }),
+      input: screen.queryByLabelText("Q1 の回答の画像"),
+    }).toEqual({ add: null, input: null });
+  });
+
+  it("画像の形式・大きさ・1 問の枚数の上限を超えた画像は添えず、文を出す", async () => {
+    const { fixture } = await openFree("ask_developer");
+    let uploads = 0;
+    fixture.api.upload.mockImplementation(async () => ({ image: { id: `img-${++uploads}` } }));
+    await act(async () => {
+      fireEvent.change(imageInput(), {
+        target: { files: [new File(["x"], "a.txt", { type: "text/plain" })] },
+      });
+    });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです",
+    );
+    expect(screen.queryByRole("list", { name: "添えた画像" })).toBeNull();
+
+    await act(async () => {
+      fireEvent.change(imageInput(), {
+        target: {
+          files: [
+            new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.png", { type: "image/png" }),
+          ],
+        },
+      });
+    });
+    expect(screen.getByRole("alert").textContent).toBe(
+      "画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです",
+    );
+
+    await act(async () => {
+      fireEvent.change(imageInput(), {
+        target: { files: Array.from({ length: 20 }, (_, index) => png(`a${index}.png`)) },
+      });
+    });
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^添えた画像 \d+$/ })).toHaveLength(20),
+    );
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png("21.png")] } });
+    });
+    expect(screen.getByRole("alert").textContent).toBe("画像は 1 問に 20 枚までです");
+    expect(screen.getAllByRole("button", { name: /^添えた画像 \d+$/ })).toHaveLength(20);
+  });
+
+  it("画像を上げているあいだは「読み込み中」を出し、上げられなかった画像の枠は消して理由を出す", async () => {
+    const { fixture } = await openFree("ask_developer");
+    const pending = new Map<string, { done: () => void; fail: () => void }>();
+    fixture.api.upload.mockImplementation(
+      (_id, file) =>
+        new Promise((resolve, reject) => {
+          pending.set(file.name, {
+            done: () => resolve({ image: { id: file.name.replace(".png", "") } }),
+            fail: () => reject(new Error("画像が大きすぎます")),
+          });
+        }),
+    );
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png("a.png"), png("b.png")] } });
+    });
+    const uploading = screen.getAllByText("読み込み中").length;
+    await act(async () => pending.get("a.png")!.done());
+    const half = thumbnails().map(({ text, src }) => ({ text, src }));
+    await act(async () => pending.get("b.png")!.fail());
+    expect({
+      uploading,
+      half,
+      done: thumbnails(),
+      message: screen.getByRole("alert").textContent,
+    }).toEqual({
+      uploading: 2,
+      half: [
+        { text: "1", src: "/api/conversations/c1/images/a" },
+        { text: "読み込み中", src: null },
+      ],
+      done: [{ text: "1", src: "/api/conversations/c1/images/a" }],
+      message: "画像が大きすぎます",
+    });
+  });
+
+  it("画像を上げているあいだに回答をまとめて送ると、上げ終わるのを待ってから保存して送る", async () => {
+    const { fixture } = await openFree("ask_developer");
+    let uploaded = () => {};
+    fixture.api.upload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          uploaded = () => resolve({ image: { id: "img-a" } });
+        }),
+    );
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png()] } });
+    });
+    const sending = fireEvent.click(
+      screen.getByRole("button", { name: "回答をまとめて送る (0 / 1 件)" }),
+    );
+    expect({
+      sending,
+      saves: fixture.api.saveAnswers.mock.calls,
+      sends: fixture.api.sendAnswers.mock.calls,
+    }).toEqual({
+      sending: true,
+      saves: [],
+      sends: [],
+    });
+    await act(async () => uploaded());
+    await vi.waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        confirmUnanswered: false,
+        questionSeq: 2,
+      }),
+    );
+    expect(fixture.api.saveAnswers).toHaveBeenLastCalledWith("c1", 2, {
+      "0": { choices: [], text: null, images: ["img-a"] },
+    });
+  });
+
+  it("添えた画像の「×」で外すと、すぐに送る前の回答に保存して番号を振り直す", async () => {
+    const data = snapshot({ runState: "waiting_answer" });
+    data.pendingAnswers = {
+      questionSeq: 2,
+      answers: { "0": { choices: [], text: null, images: ["img-a", "img-b"] } },
+    };
+    const fixture = conversationFixture(data, [
+      userMessage(1, "期限を決めて"),
+      answerQuestion("ask_developer"),
+    ]);
+    const navigation = await openTracked(fixture);
+    expect(thumbnails()).toEqual([
+      { text: "1", src: "/api/conversations/c1/images/img-a" },
+      { text: "2", src: "/api/conversations/c1/images/img-b" },
+    ]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "画像 1 を外す" }));
+    });
+    expect({
+      thumbnails: thumbnails(),
+      saved: fixture.api.saveAnswers.mock.lastCall,
+    }).toEqual({
+      thumbnails: [{ text: "1", src: "/api/conversations/c1/images/img-b" }],
+      saved: ["c1", 2, { "0": { choices: [], text: null, images: ["img-b"] } }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添えた画像 1" }));
+    expect(navigation.viewer()).toEqual({
+      images: [{ url: "/api/conversations/c1/images/img-b", alt: "画像 1 / 1" }],
+      index: 0,
+    });
   });
 });
 
@@ -1435,6 +1804,16 @@ it("（US-083）AI が質問を待つあいだは、会話の本文の末尾に�
   });
 });
 
+async function openFreeInput(group = "Q1") {
+  await act(async () => {
+    fireEvent.click(
+      within(screen.getByRole("group", { name: group })).getByRole("button", {
+        name: /選択肢にない \(自由に書く\)/,
+      }),
+    );
+  });
+}
+
 it("文章で答える欄の保存がつながらずに失敗すると、端末に残して開き直しても欄に戻り、つながったらサーバーに保存して端末に残した回答を消す", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
@@ -1442,7 +1821,8 @@ it("文章で答える欄の保存がつながらずに失敗すると、端末�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1452,7 +1832,7 @@ it("文章で答える欄の保存がつながらずに失敗すると、端末�
 
   await open(fixture);
   const restored = (
-    screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement
+    screen.getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement
   ).value;
   await act(async () => fixture.setConnected(true));
 
@@ -1493,10 +1873,10 @@ it("スマホで回答の保存が失敗しても、端末には同じ質問の�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 への回答" }), {
     target: { value: "架空の秘密" },
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q2 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q2 への回答" }), {
     target: { value: "通常の回答" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1519,9 +1899,9 @@ it("端末に残っていた秘密の回答を消し、通常の回答だけを�
   fixture.setConnected(false);
   await open(fixture);
 
-  expect(
-    (screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement).value,
-  ).toBe("");
+  expect((screen.getByRole("textbox", { name: "Q1 への回答" }) as HTMLTextAreaElement).value).toBe(
+    "",
+  );
   expect(fixture.services.unsent.get("c1")?.answers?.answers).toEqual(ordinary);
   await act(async () => fixture.setConnected(true));
   expect(fixture.api.saveAnswers.mock.calls).toEqual([["c1", 2, ordinary]]);
@@ -1540,7 +1920,7 @@ it("秘密の回答の保存中に質問が変わってから失敗しても、�
       }),
   );
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 への回答" }), {
     target: { value: "架空の秘密" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1557,18 +1937,22 @@ it("回答の保存に失敗した後に次の質問が届くと、次の質問�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
   await act(async () => fixture.clock.advance(500));
   await act(async () => fixture.stores.get("c1")!.receiveEvent(question(3, ["30 分", "1 時間"])));
   const next = screen.getAllByRole("group", { name: "Q1" }).at(-1)!;
+  await act(async () => {
+    fireEvent.click(within(next).getByRole("button", { name: /選択肢にない \(自由に書く\)/ }));
+  });
   const text = (
-    within(next).getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement
+    within(next).getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement
   ).value;
 
   await act(async () => {
-    fireEvent.click(within(next).getByRole("button", { name: "1 時間" }));
+    fireEvent.click(within(next).getByRole("button", { name: "B. 1 時間" }));
   });
 
   expect({ text, saved: fixture.api.saveAnswers.mock.calls }).toEqual({
@@ -1588,7 +1972,7 @@ it("回答の保存に失敗した質問がほかの端末で答えられると�
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
   await act(async () =>
     fixture.stores.get("c1")!.receiveEvent({
@@ -1629,9 +2013,10 @@ it("回答の保存の応答を待つあいだに書いた文は、その保存�
   );
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => fixture.clock.advance(500));
@@ -1643,8 +2028,8 @@ it("回答の保存の応答を待つあいだに書いた文は、その保存�
   await open(fixture);
 
   expect({
-    pressed: screen.getByRole("button", { name: "✓ 30 分" }).getAttribute("aria-pressed"),
-    text: (screen.getByRole("textbox", { name: "Q1 に文章で答える" }) as HTMLTextAreaElement).value,
+    pressed: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
+    text: (screen.getByRole("textbox", { name: "Q1 に自由に答える" }) as HTMLTextAreaElement).value,
   }).toEqual({ pressed: "true", text: "移動の時間も入れて" });
 });
 
@@ -1655,9 +2040,10 @@ it("文章で答える欄に書いてすぐ「回答をまとめて送る」を�
   ]);
   await open(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
 
@@ -1699,10 +2085,10 @@ it("選択肢を押すと、回答の保存の応答を待たずに選んだ印�
   const release = holdSaveAnswers(fixture);
 
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
   const shown = {
-    pressed: screen.getByRole("button", { name: "✓ 30 分" }).getAttribute("aria-pressed"),
+    pressed: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
     send: screen.getByRole("button", { name: /回答をまとめて送る/ }).textContent,
   };
   await act(async () => release());
@@ -1738,12 +2124,13 @@ it("文の保存の応答を待つあいだに別の問いの選択肢を押す�
   ]);
   await open(fixture);
   const release = holdSaveAnswers(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => fixture.clock.advance(500));
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "今日" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 今日" }));
   });
   await act(async () => release());
 
@@ -1774,9 +2161,10 @@ it("選択肢の保存の応答を待つあいだに文を書いてすぐ「回�
   await open(fixture);
   const release = holdSaveAnswers(fixture);
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "30 分" }));
+    fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
   });
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "移動の時間も入れて" },
   });
   await act(async () => {
@@ -1807,7 +2195,8 @@ it("「回答をまとめて送る」の前の文の保存が失敗すると、�
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
-  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に文章で答える" }), {
+  await openFreeInput();
+  fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
     target: { value: "45 分にしたい" },
   });
 
@@ -1940,7 +2329,7 @@ it("複数選べる問いで 2 つ選び、ほかの問いに答えずに送る�
   ]);
   await open(fixture);
 
-  for (const label of ["API", "画面"])
+  for (const label of ["A. API", "B. 画面"])
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: label }));
     });
@@ -3866,7 +4255,7 @@ it("本文が空で画像だけを送った発言は、吹き出しを出さず�
   }).toEqual({ next: [{ src: "/api/conversations/c1/images/A", number: "1" }], after: null });
 });
 
-it("（US-081）ツールの結果の画像は、畳んだツールの行を開かなくても、その行のすぐ下に、まとめた結果の画像を続けて 1 から番号を付けて並べ、保存できなかった画像の件数を出す", async () => {
+it("（US-081）ツールの実行のまとまりは、畳んでいるときは結果の画像の並びと保存できなかった画像の件数の案内を出さず、行の右端に画像の枚数を出し、開くと実行と結果の行の後に画像の並びと案内を出す", async () => {
   const fixture = conversationFixture(snapshot(), [
     userMessage(1, "撮って"),
     toolUse(2, "npx playwright screenshot"),
@@ -3878,50 +4267,288 @@ it("（US-081）ツールの結果の画像は、畳んだツールの行を開�
   await open(fixture);
 
   const row = screen.getByRole("button", { name: /^● Bash/ });
-  expect({
+  const labelSpan = row.children[0]!;
+  const countSpan = row.children[1] ?? null;
+  const collapsed = {
     expanded: row.getAttribute("aria-expanded"),
+    label: labelSpan.textContent,
+    count: countSpan?.textContent ?? null,
+    rowLayout: ["flex", "justify-between"].map((name) => row.classList.contains(name)),
+    labelLayout: ["min-w-0", "truncate"].map((name) => labelSpan.classList.contains(name)),
+    countLayout: countSpan?.classList.contains("shrink-0") ?? null,
     strip: stripOf(row.nextElementSibling),
-    omitted: row.nextElementSibling?.nextElementSibling?.textContent,
-  }).toEqual({
-    expanded: "false",
-    strip: [
-      { src: "/api/conversations/c1/images/a", number: "1" },
-      { src: "/api/conversations/c1/images/b", number: "2" },
-      { src: "/api/conversations/c1/images/c", number: "3" },
-    ],
-    omitted: "画像 2 件は保存できなかったため表示できません",
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const strip = tail.querySelector('[aria-label="画像の並び"]');
+  const notice = tail.querySelector("p");
+  const resultLine = screen.getByText("▸ 結果を表示 (画像 2 件)");
+  const opened = {
+    expanded: row.getAttribute("aria-expanded"),
+    count: row.children[1]?.textContent ?? null,
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(strip),
+    notice: notice?.textContent ?? null,
+    stripBeforeNotice:
+      strip && notice
+        ? (strip.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        : false,
+    indentation: {
+      resultLine: resultLine.textContent,
+      resultFont: resultLine.closest(".font-mono.text-xs") !== null,
+      images: ["pl-[2ch]", "font-mono", "text-xs"].map((name) => tail.classList.contains(name)),
+      stripFont: strip?.parentElement
+        ? ["font-sans", "text-[16px]", "leading-normal"].map((name) =>
+            strip.parentElement!.classList.contains(name),
+          )
+        : null,
+      noticeSans: notice?.classList.contains("font-sans") ?? false,
+    },
+  };
+
+  fireEvent.click(row);
+
+  const reclosed = {
+    expanded: row.getAttribute("aria-expanded"),
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  expect({ collapsed, opened, reclosed }).toEqual({
+    collapsed: {
+      expanded: "false",
+      label: "● Bash(npx playwright screenshot) ほか 1 件",
+      count: "画像 3 件",
+      rowLayout: [true, true],
+      labelLayout: [true, true],
+      countLayout: true,
+      strip: null,
+      notice: null,
+    },
+    opened: {
+      expanded: "true",
+      count: "画像 3 件",
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 2 件)",
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+      ],
+      strip: [
+        { src: "/api/conversations/c1/images/a", number: "1" },
+        { src: "/api/conversations/c1/images/b", number: "2" },
+        { src: "/api/conversations/c1/images/c", number: "3" },
+      ],
+      notice: "画像 2 件は保存できなかったため表示できません",
+      stripBeforeNotice: true,
+      indentation: {
+        resultLine: "  ▸ 結果を表示 (画像 2 件)",
+        resultFont: true,
+        images: [true, true, true],
+        stripFont: [true, true, true],
+        noticeSans: true,
+      },
+    },
+    reclosed: {
+      expanded: "false",
+      count: "画像 3 件",
+      strip: null,
+      notice: null,
+    },
   });
 });
 
-it("（US-081）差分をはさんだツールの結果の画像は、同じまとまりの畳んだ行の下に 1 つの並びにまとまり、1 から続けて番号が付く", async () => {
+it("（US-081）差分をはさんだツールの結果の画像は、まとまりを開くと実行・結果・差分の行の後に 1 つの並びにまとまり、1 から続けて番号が付き、畳んでも開いても枚数と番号とビューアの並びは変わらない", async () => {
   const fixture = conversationFixture(snapshot(), [
     toolUse(1, "npx playwright screenshot"),
     toolResult(2, ["a"]),
-    {
-      type: "diff",
-      payload: { path: "a.ts", hunks: [], content: "x" },
-      seq: 3,
-      createdAt: 3000,
-    } as never,
+    diffEvent(3, "a.ts", ["-old", "+new"]),
     toolUse(4, "npx playwright screenshot"),
     toolResult(5, ["b"]),
   ]);
+  const navigation = await openTracked(fixture);
 
-  await open(fixture);
+  const row = screen.getByRole("button", { name: /^● Bash/ });
+  const closed = {
+    label: row.children[0]?.textContent,
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+  };
 
-  expect(
-    screen
-      .getAllByRole("button", { name: /^● Bash/ })
-      .map((row) => ({ label: row.textContent, strip: stripOf(row.nextElementSibling) })),
-  ).toEqual([
-    {
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(tail.querySelector('[aria-label="画像の並び"]')),
+    notice: tail.querySelector("p"),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 2 / 2" }));
+  const viewed = navigation.viewer();
+  fireEvent.click(row);
+  const reclosed = {
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+  };
+  fireEvent.click(row);
+  const reopened = {
+    strip: stripOf(screen.getByRole("group", { name: "画像の並び" })),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 1 / 2" }));
+  const viewedFirst = navigation.viewer();
+
+  expect({ closed, opened, viewed, reclosed, reopened, viewedFirst }).toEqual({
+    closed: {
       label: "● Bash(npx playwright screenshot) ほか 1 件",
+      count: "画像 2 件",
+      strip: null,
+    },
+    opened: {
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+        "a.ts1 -old1 +new",
+        "● Bash(npx playwright screenshot)",
+        "  ▸ 結果を表示 (画像 1 件)",
+      ],
+      strip: [
+        { src: "/api/conversations/c1/images/a", number: "1" },
+        { src: "/api/conversations/c1/images/b", number: "2" },
+      ],
+      notice: null,
+    },
+    viewed: {
+      images: [
+        { url: "/api/conversations/c1/images/a", alt: "画像 1 / 2" },
+        { url: "/api/conversations/c1/images/b", alt: "画像 2 / 2" },
+      ],
+      index: 1,
+    },
+    reclosed: { count: "画像 2 件", strip: null },
+    reopened: {
       strip: [
         { src: "/api/conversations/c1/images/a", number: "1" },
         { src: "/api/conversations/c1/images/b", number: "2" },
       ],
     },
+    viewedFirst: {
+      images: [
+        { url: "/api/conversations/c1/images/a", alt: "画像 1 / 2" },
+        { url: "/api/conversations/c1/images/b", alt: "画像 2 / 2" },
+      ],
+      index: 0,
+    },
+  });
+});
+
+it("（US-081）ツールの実行のまとまりを開くと、実行・結果・差分・許可の答えの後に画像の並びと保存できなかった画像の案内が出る", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    toolResult(3, ["a"], 1),
+    diffEvent(4, "src/order/reserve.ts", ["-old", "+new"]),
+    {
+      type: "permission_decision",
+      payload: { request_id: "r1", behavior: "allow" },
+      seq: 5,
+      createdAt: 5000,
+    } as Event,
   ]);
+  const navigation = await openTracked(fixture);
+
+  const row = screen.getByRole("button", { name: /^● Edit/ });
+  const collapsed = {
+    count: row.children[1]?.textContent ?? null,
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 1 件は保存できなかったため表示できません"),
+  };
+  fireEvent.click(row);
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: stripOf(tail.querySelector('[aria-label="画像の並び"]')),
+    notice: tail.querySelector("p")?.textContent ?? null,
+    noticeAfterStrip: (() => {
+      const strip = tail.querySelector('[aria-label="画像の並び"]');
+      const notice = tail.querySelector("p");
+      return strip && notice
+        ? (strip.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+        : false;
+    })(),
+  };
+  fireEvent.click(screen.getByRole("button", { name: "画像 1 / 1" }));
+  const viewed = navigation.viewer();
+
+  expect({ collapsed, opened, viewed }).toEqual({
+    collapsed: { count: "画像 1 件", strip: null, notice: null },
+    opened: {
+      blocks: [
+        "● Edit(src/order/reserve.ts)",
+        "  ▸ 結果を表示 (画像 1 件)",
+        "src/order/reserve.ts1 -old1 +new",
+        "許可しました",
+      ],
+      strip: [{ src: "/api/conversations/c1/images/a", number: "1" }],
+      notice: "画像 1 件は保存できなかったため表示できません",
+      noticeAfterStrip: true,
+    },
+    viewed: {
+      images: [{ url: "/api/conversations/c1/images/a", alt: "画像 1 / 1" }],
+      index: 0,
+    },
+  });
+});
+
+it("保存できた画像が無く保存できなかった画像だけがあるまとまりは、行に画像の枚数を出さず、開くと実行と結果の行の後に案内だけを出す", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "撮って"),
+    toolUse(2, "npx playwright screenshot"),
+    toolResult(3, [], 2),
+  ]);
+
+  await open(fixture);
+
+  const row = screen.getByRole("button", { name: /^● Bash/ });
+  const collapsed = {
+    spans: [...row.children].map((child) => child.textContent),
+    strip: stripOf(row.nextElementSibling),
+    notice: screen.queryByText("画像 2 件は保存できなかったため表示できません"),
+  };
+
+  fireEvent.click(row);
+
+  const body = row.parentElement!.children[1]!;
+  const tail = body.lastElementChild!;
+  const opened = {
+    blocks: [...body.children].slice(0, -1).map((child) => child.textContent),
+    strip: tail.querySelector('[aria-label="画像の並び"]'),
+    notice: tail.querySelector("p")?.textContent ?? null,
+    indent: ["pl-[2ch]", "font-mono", "text-xs"].map((name) => tail.classList.contains(name)),
+  };
+
+  expect({ collapsed, opened }).toEqual({
+    collapsed: {
+      spans: ["● Bash(npx playwright screenshot)"],
+      strip: null,
+      notice: null,
+    },
+    opened: {
+      blocks: [
+        "● Bash(npx playwright screenshot)",
+        "  ⎿  (出力なし)  画像 2 件は保存できなかったため表示できません",
+      ],
+      strip: null,
+      notice: "画像 2 件は保存できなかったため表示できません",
+      indent: [true, true, true],
+    },
+  });
 });
 
 it("スマホの会話で、まとまりを開くと、ツールの実行の行・結果の要約・差分・許可の答えが記録の順に並ぶ", async () => {
@@ -5817,10 +6444,11 @@ it("再接続で失った追記を補って確定しても開いた節を保ち�
   expect(screen.getByText("補った文と続き")).toBeVisible();
 });
 
-it("スマホで「…」から会話の設定を開いて題名を変えると、会話の上の題名が替わる", async () => {
+it("スマホで「…」から「状況」を開き、「会話の設定」を開いて題名を変えると、会話の上の題名が替わる", async () => {
   const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
   await open(fixture);
   fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(screen.getByRole("button", { name: "状況" }));
   fireEvent.click(await screen.findByRole("button", { name: "会話の設定" }));
 
   const field = screen.getByRole("textbox", { name: "題名" }) as HTMLInputElement;
@@ -5835,6 +6463,50 @@ it("スマホで「…」から会話の設定を開いて題名を変えると�
     requests: [["c1", "決済 API のリトライ上限"]],
     heading: "決済 API のリトライ上限",
     field: { value: "決済 API のリトライ上限", readOnly: false },
+  });
+});
+
+it("（US-081）スマホの「状況」のシートの「会話の設定」をタップすると会話の設定のシートが開き、閉じると会話に戻る", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  fireEvent.click(screen.getByRole("button", { name: "状況" }));
+  const status = screen.getByRole("dialog", { name: "状況" });
+
+  fireEvent.click(within(status).getByRole("button", { name: "会話の設定" }));
+  const opened = screen.getByRole("dialog", { name: "会話の設定" });
+  fireEvent.click(within(opened).getByRole("button", { name: "閉じる" }));
+
+  expect({
+    opened: opened.getAttribute("aria-label"),
+    dialogs: screen.queryAllByRole("dialog").length,
+    composer: screen.getByRole("textbox", { name: "返事" }).tagName,
+  }).toEqual({ opened: "会話の設定", dialogs: 0, composer: "TEXTAREA" });
+});
+
+it("（US-081）スマホの「この会話」と「このスレッド」のシートには「会話の設定」は出ない", async () => {
+  const fixture = conversationFixture(snapshot(), [userMessage(1, "始めて")]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const conversationSheet = screen.getByRole("dialog", { name: "この会話" });
+  const conversationMore = {
+    settings: within(conversationSheet).queryByRole("button", { name: "会話の設定" }),
+    status: within(conversationSheet).getByRole("button", { name: "状況" }).textContent,
+  };
+  cleanup();
+
+  const thread = threadWithParent([questionItem("期限は延ばせますか?")], "延ばせますか?");
+  await openThreadScreen(thread);
+  fireEvent.click(screen.getByRole("button", { name: "この会話" }));
+  const threadSheet = screen.getByRole("dialog", { name: "このスレッド" });
+  const threadMore = {
+    settings: within(threadSheet).queryByRole("button", { name: "会話の設定" }),
+    status: within(threadSheet).getByRole("button", { name: "状況" }).textContent,
+  };
+
+  expect({ conversationMore, threadMore }).toEqual({
+    conversationMore: { settings: null, status: "状況" },
+    threadMore: { settings: null, status: "状況" },
   });
 });
 
@@ -6398,18 +7070,19 @@ describe("設計と実装の会話", () => {
 });
 
 describe("マージ承認の会話", () => {
-  it("工程がマージ承認のときだけ「マージする」ボタンを出し、押すと確認なしでマージして一覧へ戻る", async () => {
+  it("工程がマージ承認のときだけ「マージ」と「PRマージ」を出し、マージを押すと確認なしで列に並べてマージ待ちを出す", async () => {
     const normal = conversationFixture(snapshot(), [userMessage(1, "調べて")]);
     await open(normal);
-    expect(screen.queryByRole("button", { name: "マージする" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "PRマージ" })).toBeNull();
+    cleanup();
 
     const data = snapshot();
     data.currentStage = "merge_approval";
     const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
-    fixture.api.merge.mockResolvedValueOnce({
-      result: "merged",
-      closedIssues: [12],
-      failedIssues: [],
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "queued", position: 2 };
+      return { result: "queued", position: 2 };
     });
     const navigation = createMemoryNavigation("/conversations/c1");
     await act(async () => {
@@ -6424,23 +7097,25 @@ describe("マージ承認の会話", () => {
         </SWRConfig>,
       );
     });
-    const button = await screen.findByRole("button", { name: "マージする" });
+    expect(await screen.findByRole("button", { name: "PRマージ" })).toBeVisible();
+    const button = screen.getByRole("button", { name: "マージ" });
     await act(async () => {
       fireEvent.click(button);
     });
     await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
-    expect(fixture.services.flash).toHaveBeenCalledWith("期限を決める を main にマージしました");
-    expect(navigation.current()).toBe("/");
+    expect(await screen.findByRole("status")).toHaveTextContent("マージ待ちです (2番目)");
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+    expect(navigation.current()).toBe("/conversations/c1");
   });
 
-  it("コンフリクトしたときはサーバーの文を出し、工程が実装に戻るとボタンを消す", async () => {
+  it("PRマージを押すと確認なしで PR の作成を頼み、状態の文を出す", async () => {
     const data = snapshot();
     data.currentStage = "merge_approval";
     const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
-    fixture.api.merge.mockResolvedValueOnce({
-      result: "conflict",
-      message:
-        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
+    fixture.api.prMerge.mockImplementationOnce(async () => {
+      data.prMerge = { state: "creating", number: null, reason: null, cause: null };
+      return { result: "started" };
     });
     await act(async () => {
       render(
@@ -6454,16 +7129,313 @@ describe("マージ承認の会話", () => {
         </SWRConfig>,
       );
     });
-    const button = await screen.findByRole("button", { name: "マージする" });
-    data.currentStage = "implement";
+    const button = await screen.findByRole("button", { name: "PRマージ" });
     await act(async () => {
       fireEvent.click(button);
     });
-    expect(
-      await screen.findByText(
-        "既定ブランチ main とコンフリクトしたので、マージを中止しました。会話で解いてから、もう一度マージ承認を求めます。",
-      ),
-    ).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "マージする" })).toBeNull());
+    await waitFor(() => expect(fixture.api.prMerge).toHaveBeenCalledWith("c1"));
+    expect(await screen.findByRole("status")).toHaveTextContent("PR を作っています…");
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+  });
+
+  it("（US-093）PR の自動マージの CI 待ちとマージ中の状態の文と回る印を出す", async () => {
+    const waitingData = snapshot();
+    waitingData.currentStage = "pr";
+    waitingData.prMerge = { state: "waiting_ci", number: 12, reason: null, cause: null };
+    const waitingFixture = conversationFixture(waitingData, [userMessage(1, "調べて")]);
+    let first!: ReturnType<typeof render>;
+    await act(async () => {
+      first = render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={waitingFixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const waiting = await screen.findByRole("status");
+    expect({
+      text: waiting.textContent,
+      mark: waiting.querySelector('[aria-hidden="true"]')?.textContent ?? null,
+      doing: waiting.className.includes("text-doing"),
+    }).toEqual({ text: "PR #12 の CI を待っています", mark: null, doing: false });
+    first.unmount();
+
+    const mergingData = snapshot();
+    mergingData.currentStage = "pr";
+    mergingData.prMerge = { state: "merging", number: 12, reason: null, cause: null };
+    const mergingFixture = conversationFixture(mergingData, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={mergingFixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const merging = await screen.findByRole("status");
+    expect({
+      text: merging.textContent,
+      mark: merging.querySelector('[aria-hidden="true"]')?.textContent ?? null,
+      doing: merging.className.includes("text-doing"),
+    }).toEqual({ text: "· PR #12 をマージしています", mark: "·", doing: true });
+  });
+
+  it("PR の自動マージが人間の判断待ちのときは理由と「もう一度 PR のマージを続ける」を出し、押すと続ける", async () => {
+    const data = snapshot();
+    data.currentStage = "pr";
+    data.prMerge = {
+      state: "waiting_human",
+      number: 12,
+      reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+      cause: null,
+    };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+    );
+    const button = screen.getByRole("button", { name: "もう一度 PR のマージを続ける" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(fixture.api.prMerge).toHaveBeenCalledWith("c1"));
+  });
+
+  it("PR の自動マージが人間の判断待ちで PR が無いときは、理由と 2 つのマージのボタンを出す", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.prMerge = {
+      state: "waiting_human",
+      number: null,
+      reason: "PR を作れませんでした。もう一度「PRマージ」を押すか、会話に指示を送ってください。",
+      cause: null,
+    };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "PR を作れませんでした。もう一度「PRマージ」を押すか、会話に指示を送ってください。",
+    );
+    expect(screen.getByRole("button", { name: "マージ" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "PRマージ" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "もう一度 PR のマージを続ける" })).toBeNull();
+  });
+
+  it("マージが済んだ会話の画面には、マージした文と閉じられなかった issue の文を出す", async () => {
+    const data = snapshot();
+    data.currentStage = "done";
+    data.merge = { state: "merged", failedIssues: [13] };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByText("期限を決める を main にマージしました")).toBeVisible();
+    expect(screen.getByText("issue #13 を閉じられませんでした")).toBeVisible();
+  });
+
+  it("（US-093）マージ中の会話の画面には、工程が完了でも「マージしています… (<経過>)」と段階の文を出し、経過を読み上げない", async () => {
+    const data = snapshot();
+    data.currentStage = "done";
+    data.merge = { state: "merging", startedAt: 88_000, phase: "pushing", issue: null };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const text = await screen.findByText(/マージしています…/);
+    expect(text.textContent).toContain("マージしています… (12秒)");
+    expect({
+      buttons: screen.queryAllByRole("button", { name: /マージ/ }),
+      elapsedLive: screen.getByText("12秒").getAttribute("aria-live"),
+      phase: screen.getByRole("status").textContent,
+    }).toEqual({
+      buttons: [],
+      elapsedLive: "off",
+      phase: "origin へ push しています",
+    });
+    await act(async () => {
+      fixture.clock.advance(1000);
+    });
+    expect(screen.getByText(/マージしています…/).textContent).toContain("マージしています… (13秒)");
+  });
+
+  it("（US-093）マージに失敗した会話の画面には失敗の文と高さ 44px の「もう一度マージする」ボタンを出し、押すと確認なしでマージする", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.merge = { state: "failed", error: "マージできませんでした。理由" };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
+    expect(screen.queryByRole("button", { name: "マージ" })).toBeNull();
+    const retry = screen.getByRole("button", { name: "もう一度マージする" });
+    expect(retry.className).toContain("min-h-[44px]");
+    fixture.api.merge.mockResolvedValueOnce({ result: "queued", position: 1 });
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    await waitFor(() => expect(fixture.api.merge).toHaveBeenCalledWith("c1"));
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+  });
+
+  it("（US-093）マージの応答が期限を過ぎても、読み直した状態がマージ中なら失敗を出さずマージ中の表示を続ける", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "merging", startedAt: 88_000, phase: "preparing", issue: null };
+      throw new Error("マージの応答がありませんでした。");
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const button = await screen.findByRole("button", { name: "マージ" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(await screen.findByText(/マージしています…/)).toBeVisible();
+    expect(screen.queryByText("マージの応答がありませんでした。")).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+  });
+
+  it("（US-093）マージの API が失敗して読み直した状態が失敗なら、失敗の枠に文を出しフラッシュには出さない", async () => {
+    const data = snapshot();
+    data.currentStage = "merge_approval";
+    data.merge = { state: "failed", error: "前の失敗" };
+    const fixture = conversationFixture(data, [userMessage(1, "調べて")]);
+    fixture.api.merge.mockImplementationOnce(async () => {
+      data.merge = { state: "failed", error: "新しい失敗" };
+      throw new Error("マージの応答がありませんでした。");
+    });
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <ConversationScreen
+            id="c1"
+            tail={false}
+            services={fixture.services}
+            navigation={createMemoryNavigation("/conversations/c1")}
+          />
+        </SWRConfig>,
+      );
+    });
+    const retry = await screen.findByRole("button", { name: "もう一度マージする" });
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(await screen.findByText("新しい失敗")).toBeVisible();
+    expect(screen.queryByText("マージの応答がありませんでした。")).toBeNull();
+    expect(fixture.services.flash).not.toHaveBeenCalled();
+  });
+});
+
+it("（US-016）スマホで「質問をキャンセル」の行を押すと、待っている質問がキャンセルされ、AI が止まり、通常会話に戻れる", async () => {
+  const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+    userMessage(1, "期限を決めて"),
+    question(2, ["30 分", "1 時間"]),
+  ]);
+  await open(fixture);
+  const cancel = screen.getByRole("button", { name: "質問をキャンセル" });
+  expect({
+    height: cancel.className.includes("min-h-[44px]"),
+    wait: cancel.className.includes("text-wait"),
+  }).toEqual({ height: true, wait: true });
+  await act(async () => fireEvent.click(cancel));
+  expect(fixture.api.cancelQuestion).toHaveBeenCalledWith("c1");
+  await act(async () =>
+    fixture.stores.get("c1")!.receiveEvent({
+      type: "stopped",
+      payload: { reason: "user", question_cancelled: true },
+      seq: 3,
+      createdAt: 3000,
+    } as never),
+  );
+  const group = screen.getByRole("group", { name: "Q1" });
+  expect({
+    cancel: screen.queryByRole("button", { name: "質問をキャンセル" }),
+    send: screen.queryByRole("button", { name: /回答をまとめて送る/ }),
+    separator: screen.getByText("質問をキャンセルしました").textContent,
+    options: within(group)
+      .getAllByRole("button")
+      .map((button) => ({
+        text: button.textContent,
+        pressed: button.getAttribute("aria-pressed"),
+        disabled: (button as HTMLButtonElement).disabled,
+      })),
+    replyDisabled: replyBox().disabled,
+  }).toEqual({
+    cancel: null,
+    send: null,
+    separator: "質問をキャンセルしました",
+    options: [
+      { text: "A. 30 分", pressed: "false", disabled: true },
+      { text: "B. 1 時間", pressed: "false", disabled: true },
+    ],
+    replyDisabled: false,
   });
 });

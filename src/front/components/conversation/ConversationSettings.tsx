@@ -1,11 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-} from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import useSWR from "swr";
 import {
   agentNames,
@@ -81,33 +74,6 @@ const targetOrderTab = [
   "switch",
 ] as const;
 type SettingsTarget = (typeof targetOrderTab)[number];
-
-export function ConversationSettingsButton({
-  store,
-  controller,
-  destination,
-}: {
-  store: ConversationStore;
-  controller: BufferController;
-  destination: string;
-}) {
-  const destinationId = useId();
-  return (
-    <button
-      type="button"
-      aria-label={heading}
-      aria-describedby={destinationId}
-      className="rounded border border-line px-2 py-1 hover:bg-ground"
-      onMouseDown={(event) => event.stopPropagation()}
-      onClick={() => openConversationSettings(store, controller)}
-    >
-      <span className="@max-[28rem]:sr-only">
-        <span id={destinationId}>{destination}</span> ·{" "}
-      </span>
-      {heading}
-    </button>
-  );
-}
 
 const focusDialog = (element: HTMLElement | null) => element?.focus();
 

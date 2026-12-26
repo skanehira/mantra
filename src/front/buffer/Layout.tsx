@@ -11,8 +11,15 @@ import {
 import { flushSync } from "react-dom";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: キー設定の配信と、ページ全体のキー入力・ポインターの購読を開始し、Layout の破棄時に解除する。溜めたキーを渡す DOM のフォーカスの場所は、子の部品の effect の登録で決まるので、その後に次のキーを渡す
 import { useEffect } from "react";
-import { BufferController, BufferControllerContext, SplitWindowContext } from "./controller";
-import type { LayoutNode } from "./window-layout";
+import {
+  BufferController,
+  BufferControllerContext,
+  SIDE_FILE,
+  SplitWindowContext,
+  type BufferSnapshot,
+  type LayoutChangeKind,
+} from "./controller";
+import { layoutIds, layoutRects, type LayoutNode } from "./window-layout";
 import type { RightView } from "./right-window";
 import { WhichKey } from "./WhichKey";
 import { StatusLine } from "./StatusLine";
@@ -25,7 +32,25 @@ const TREE_WIDTH = 15;
 const rootFontSize = (): number =>
   parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 const RESIZED_WINDOWS = ["main", "right"];
+const LAYOUT_WINDOWS = ["main", SIDE_FILE, "right", "tree"];
 const focusNowhere = (target: EventTarget | null): boolean => target === document.body;
+type SavedScroll = { element: Element; top: number; left: number };
+const saveSplitScroll = (root: HTMLElement | null): SavedScroll[] => {
+  if (!root) return [];
+  const saved: SavedScroll[] = [];
+  for (const element of root.querySelectorAll("[data-split-window], [data-split-window] *")) {
+    if (element.scrollTop === 0 && element.scrollLeft === 0) continue;
+    saved.push({ element, top: element.scrollTop, left: element.scrollLeft });
+  }
+  return saved;
+};
+const restoreSplitScroll = (saved: readonly SavedScroll[]): void => {
+  for (const { element, top, left } of saved) {
+    if (!element.isConnected) continue;
+    element.scrollTop = top;
+    element.scrollLeft = left;
+  }
+};
 export const MainFooterContext = createContext<HTMLElement | null>(null);
 export type LayoutProps = {
   tree?: ReactNode;
@@ -92,13 +117,15 @@ export function Layout({
       window.removeEventListener("pointerdown", pointerdown, true);
     };
   }, [controller]);
-  const treeShown = tree !== undefined && state.treeOpen;
+  const hasTree = tree !== undefined;
+  const treeShown = hasTree && state.treeOpen;
   const treeWidth = treeShown ? TREE_WIDTH : 0;
-  const [remembered, setRemembered] = useState(() => controller.positions.rightWidth());
+  const remembered = state.rightWidth;
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [rowWidth, setRowWidth] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const row = useRef<HTMLDivElement | null>(null);
+  const rowWidthRef = useRef<number | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   const pane = useRef<HTMLDivElement | null>(null);
   const sideShown = controller.sideWindowShown();
@@ -112,31 +139,57 @@ export function Layout({
     },
     [controller],
   );
-  const remember = (width: number) => {
-    setRemembered(width);
-    controller.positions.setRightWidth(width);
-  };
+  const moveKeepingScroll = useCallback(
+    (sides: readonly string[], move: () => void) => {
+      const saved = saveSplitScroll(row.current);
+      const restore = controller.holdScroll(sides);
+      flushSync(move);
+      restore();
+      restoreSplitScroll(saved);
+    },
+    [controller],
+  );
+  const remember = (width: number) => controller.setRightWidth(width);
   const observeRow = useCallback(
     (element: HTMLDivElement | null) => {
       row.current = element;
       if (!element) return;
       let last: number | null = null;
+      const report = (width: number) => {
+        rowWidthRef.current = width;
+        controller.setRowMetrics(width, hasTree && controller.snapshot().treeOpen ? TREE_WIDTH : 0);
+      };
       const observer = new ResizeObserver(() => {
         const width = element.getBoundingClientRect().width / rootFontSize();
+        report(width);
         if (last === null || width === last || !pane.current) setRowWidth(width);
         else resizeKeepingScroll(["right"], () => setRowWidth(width));
         last = width;
       });
       observer.observe(element);
       const unregister = controller.registerTreeResize((change) =>
-        resizeKeepingScroll(RESIZED_WINDOWS, change),
+        resizeKeepingScroll(RESIZED_WINDOWS, () => {
+          change();
+          if (rowWidthRef.current === null) controller.setRowMetrics(null, 0);
+          else report(rowWidthRef.current);
+        }),
       );
       return () => {
         observer.disconnect();
         unregister();
+        rowWidthRef.current = null;
+        controller.setRowMetrics(null, 0);
       };
     },
-    [controller, resizeKeepingScroll],
+    [controller, resizeKeepingScroll, hasTree],
+  );
+  useEffect(
+    () =>
+      controller.registerLayoutResize((change, kind: LayoutChangeKind) => {
+        if (kind === "move") moveKeepingScroll(LAYOUT_WINDOWS, change);
+        else resizeKeepingScroll(LAYOUT_WINDOWS, change);
+      }),
+    [controller, moveKeepingScroll, resizeKeepingScroll],
   );
   const endDragOnClose = useCallback((element: HTMLDivElement | null) => {
     pane.current = element;
@@ -224,6 +277,11 @@ export function Layout({
       <div
         className={`relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface ${dragging ? "cursor-col-resize select-none" : ""}`}
         onFocusCapture={(event) => {
+          const inCommandLine =
+            event.target instanceof Element && event.target.closest("[data-command-line]") !== null;
+          if (inCommandLine) {
+            if (!controller.snapshot().commandFocused) controller.syncCommandFocus();
+          } else if (controller.snapshot().commandFocused) controller.clearCommandFocus();
           if (
             focused.current !== event.target &&
             event.target.matches("input, textarea, select, button")
@@ -232,12 +290,19 @@ export function Layout({
           focused.current = event.target;
         }}
         onPointerDownCapture={(event) => {
+          controller.leaveResize();
           blockedPress.current = !!controller.snapshot().confirmation;
           if (blockedPress.current) return blockConfirmationClick(event);
           if (!(event.target instanceof Node && edge.current?.contains(event.target)))
             controller.recordInteraction();
         }}
-        onMouseDownCapture={blockConfirmationClick}
+        onMouseDownCapture={(event) => {
+          blockConfirmationClick(event);
+          if (event.defaultPrevented) return;
+          const owner = controller.windowOf(event.target);
+          if (owner && controller.commandOwnsWindow(owner.side, owner.splitId))
+            event.preventDefault();
+        }}
         onClickCapture={blockConfirmationClick}
         onDoubleClickCapture={blockConfirmationClick}
         onKeyDownCapture={(event) => {
@@ -279,20 +344,25 @@ export function Layout({
             className={`flex min-h-0 min-w-0 flex-1 flex-col ${treeShown ? "border-l border-line" : ""}`}
           >
             <MainFooterContext value={footer}>
-              {renderSplit ? (
-                <SplitNodeView
-                  node={state.layout}
-                  renderSplit={renderSplit}
-                  renderPrompt={splitPrompt}
-                />
-              ) : (
-                <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
-                  {main}
-                </div>
-              )}
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                {renderSplit ? (
+                  <SplitLayout
+                    node={state.layout}
+                    renderSplit={renderSplit}
+                    renderPrompt={splitPrompt}
+                    controller={controller}
+                    state={state}
+                  />
+                ) : (
+                  <div data-main-window="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+                    {main}
+                    {promptNode !== null && !promptInRight ? promptNode : null}
+                    <MessageLine controller={controller} state={state} owner={state.splitId} />
+                  </div>
+                )}
+              </div>
               <div ref={setFooter} data-main-footer="" className="shrink-0" />
             </MainFooterContext>
-            {!renderSplit && promptNode !== null && !promptInRight ? promptNode : null}
           </div>
           {rightNode === undefined || rightNode === null ? null : (
             <div
@@ -319,12 +389,13 @@ export function Layout({
               </div>
               {rightNode}
               {promptNode !== null && promptInRight ? promptNode : null}
+              <MessageLine controller={controller} state={state} owner="right" />
             </div>
           )}
           {notifications}
         </div>
         {state.prefix ? <WhichKey controller={controller} prefix={state.prefix} /> : null}
-        <MessageLine controller={controller} state={state} />
+        {state.confirmation?.workspaceDetails}
         {state.imageModal ? <ImageModal controller={controller} modal={state.imageModal} /> : null}
         {state.commandShell ? (
           <CommandShellModal controller={controller} state={state.commandShell} />
@@ -341,48 +412,46 @@ export function Layout({
   );
 }
 
-function SplitNodeView({
+function SplitLayout({
   node,
   renderSplit,
   renderPrompt,
+  controller,
+  state,
 }: {
   node: LayoutNode;
   renderSplit: (splitId: string) => ReactNode;
   renderPrompt: (splitId: string) => ReactNode;
+  controller: BufferController;
+  state: BufferSnapshot;
 }) {
-  if (node.kind === "leaf") {
-    return (
-      <div
-        data-split-window={node.id}
-        data-main-window=""
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        <SplitWindowContext value={node.id}>
-          {renderSplit(node.id)}
-          {renderPrompt(node.id)}
-        </SplitWindowContext>
-      </div>
-    );
-  }
-  const vertical = node.direction === "vertical";
+  const rects = layoutRects(node);
   return (
-    <div className={`flex min-h-0 min-w-0 flex-1 ${vertical ? "flex-col" : "flex-row"}`}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <SplitNodeView
-          node={node.children[0]}
-          renderSplit={renderSplit}
-          renderPrompt={renderPrompt}
-        />
-      </div>
-      <div
-        className={`flex min-h-0 min-w-0 flex-1 flex-col ${vertical ? "border-t border-line" : "border-l border-line"}`}
-      >
-        <SplitNodeView
-          node={node.children[1]}
-          renderSplit={renderSplit}
-          renderPrompt={renderPrompt}
-        />
-      </div>
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      {layoutIds(node).map((id) => {
+        const rect = rects.get(id)!;
+        const border = `${rect.left > 1e-9 ? " border-l border-line" : ""}${rect.top > 1e-9 ? " border-t border-line" : ""}`;
+        return (
+          <div
+            key={id}
+            data-split-window={id}
+            data-main-window=""
+            className={`absolute box-border flex min-h-0 min-w-0 flex-col${border}`}
+            style={{
+              left: `${rect.left * 100}%`,
+              top: `${rect.top * 100}%`,
+              width: `${(rect.right - rect.left) * 100}%`,
+              height: `${(rect.bottom - rect.top) * 100}%`,
+            }}
+          >
+            <SplitWindowContext value={id}>
+              {renderSplit(id)}
+              {renderPrompt(id)}
+              <MessageLine controller={controller} state={state} owner={id} />
+            </SplitWindowContext>
+          </div>
+        );
+      })}
     </div>
   );
 }

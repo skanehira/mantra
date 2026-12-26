@@ -8,7 +8,7 @@ import { createSettingsApi, createSettingsStore } from "./settings-store";
 const defaults: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -22,11 +22,13 @@ const defaults: Settings = {
       lastKind: null,
       lastFullStartedAt: null,
       criteriaCheckedAt: null,
+      retry: null,
       running: false,
       lastError: null,
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 const entry = (keys: string): KeymapEntry => ({ keys, context: "normal", to: { action: "open" } });
 const config = (keys: string): KeymapConfig => ({ version: 1, entries: [entry(keys)] });
@@ -54,6 +56,8 @@ describe("端末間の設定", () => {
         replace: async () => defaults.keymap,
         saveImprovement: async () => {},
         saveDefaultAgent: async () => {},
+        saveBackup: async () => ({ retentionDays: 3 }),
+        saveAutoUpdate: async () => {},
       },
       notify,
     );
@@ -79,6 +83,8 @@ describe("端末間の設定", () => {
       replace: async () => local,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
     const olderRequest = store.refresh();
@@ -109,6 +115,8 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
 
@@ -140,6 +148,8 @@ describe("端末間の設定", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     });
     await store.refresh();
     const fresh = store.keymap.loadLatest!();
@@ -176,6 +186,8 @@ it("同じタブで保存中に通知が届いたら送信後に1回だけ読み
     replace: () => later.promise,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
+    saveAutoUpdate: async () => {},
   });
   await store.refresh();
   const writing = store.keymap.replace([], "initial", ",");
@@ -196,6 +208,8 @@ it("キーの設定を直接開いたとき初回の読み込みを配信が追�
     replace: async () => defaults.keymap,
     saveImprovement: async () => {},
     saveDefaultAgent: async () => {},
+    saveBackup: async () => ({ retentionDays: 3 }),
+    saveAutoUpdate: async () => {},
   });
   const controller = new BufferController({ keymap: store.keymap });
   const opened = loadSettingsScreen(
@@ -225,6 +239,8 @@ describe("設定の読み直し", () => {
       replace: async () => defaults.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     });
     const opening = store.open();
     await store.refresh();
@@ -245,6 +261,8 @@ describe("設定の読み直し", () => {
       replace: () => writing.promise,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     });
     const opening = store.open();
     const save = store.keymap.replace([]);
@@ -253,4 +271,29 @@ describe("設定の読み直し", () => {
     await save;
     await expect(opening).rejects.toThrow(error.message);
   });
+});
+
+it("保存する日数を保存すると PUT で送り、サーバーから読み直した日数を返す", async () => {
+  const calls: { path: string; body?: string }[] = [];
+  let current = defaults;
+  const api = createSettingsApi(async (path, options) => {
+    const url = typeof path === "string" ? path : path instanceof URL ? path.href : path.url;
+    const body = typeof options?.body === "string" ? options.body : undefined;
+    calls.push({ path: url, ...(body === undefined ? {} : { body }) });
+    if (url === "/api/settings/backup" && options?.method === "PUT") {
+      const { retentionDays } = JSON.parse(body ?? "") as { retentionDays: number };
+      current = { ...defaults, backup: { ...defaults.backup, retentionDays } };
+      return Response.json({ retentionDays });
+    }
+    return Response.json(current);
+  });
+  const store = createSettingsStore(api);
+  await store.refresh();
+  await store.saveBackup(7);
+  expect(calls).toEqual([
+    { path: "/api/settings" },
+    { path: "/api/settings/backup", body: '{"retentionDays":7}' },
+    { path: "/api/settings" },
+  ]);
+  expect(store.snapshot()?.backup.retentionDays).toBe(7);
 });

@@ -2,7 +2,6 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startRunnerApp } from "../../../../runner/app";
-import { switchWorkspace } from "../../../../runner/modules/conversation/usecase/switch-workspace";
 import type { PublicConversation } from "../../../../shared/conversation/api";
 import { unavailableRunnerError } from "../../../../shared/ipc";
 import { openDatabase } from "../../../../shared/db/open";
@@ -686,33 +685,6 @@ describe("結合 (作り直し)", () => {
       stale: { removed_at: expect.any(Number) },
       worktrees: [{ path: chat.path, branch: "stale-record", origin: "user", branch_created: 1 }],
       cwd: chat.path,
-    });
-  });
-
-  it("作業場所を切り替えると、元の会話とスレッドの印が消え、次に送っても作り直さない", async () => {
-    const f = await fixture();
-    const chat = await f.start({ kind: "new_worktree", name: "switched-away" });
-    await f.close(chat.id);
-    addThread(f, chat.id, chat.worktreeId);
-
-    const switched = await switchWorkspace(
-      f.runner.runtime,
-      chat.id,
-      { cwd: f.project, worktreeId: null },
-      () => false,
-    );
-    await f.send(chat.id, "続きをお願いします");
-
-    expect({
-      switched: switched.isOk(),
-      chat: f.restoreRow(chat.id),
-      thread: f.restoreRow("thread"),
-      worktrees: f.liveWorktrees(),
-    }).toEqual({
-      switched: true,
-      chat: { cwd: f.project, worktree_id: null, removed_worktree_id: null },
-      thread: { cwd: f.project, worktree_id: null, removed_worktree_id: null },
-      worktrees: [],
     });
   });
 

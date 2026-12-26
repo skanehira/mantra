@@ -8,9 +8,14 @@ import type {
 import type { ImprovementView } from "../../../shared/settings/improvement";
 import type { ServerMessage } from "../../../shared/ws";
 import { BufferController } from "../../buffer/controller";
+import { layoutRects } from "../../buffer/window-layout";
 import { runShellRead } from "../../buffer/shell-read.test-support";
 import { Layout } from "../../buffer/Layout";
-import { createImprovementsStore, type ImprovementsApi } from "../../lib/improvements-api";
+import {
+  createImprovementsStore,
+  ImprovementApiError,
+  type ImprovementsApi,
+} from "../../lib/improvements-api";
 import { ImprovementsPage } from "./improvements-page";
 
 const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => ({
@@ -93,6 +98,7 @@ const round = (running = false): ImprovementView => ({
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 });
 
@@ -143,6 +149,7 @@ async function mount(
     })),
     detail: vi.fn(),
     round: vi.fn(async () => ({})),
+    retry: vi.fn(async () => ({})),
     ...options.api,
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({
@@ -153,9 +160,10 @@ async function mount(
     },
   });
   const replaceViewUrl = vi.fn();
+  const navigate = vi.fn();
   const controller = new BufferController({
     url: options.background ? "/" : options.id ? `/improvements/${options.id}` : "/improvements",
-    navigate: vi.fn(),
+    navigate,
     replaceViewUrl,
   });
   let backgroundSplit: string | undefined;
@@ -218,6 +226,7 @@ async function mount(
     press,
     openThread,
     replaceViewUrl,
+    navigate,
     registerWindow,
     backgroundSplit,
   };
@@ -363,6 +372,7 @@ it.each([
           failures: [],
           messages: [],
           createdAt: 1,
+          replying: false,
           finishedAt: 2,
         },
       },
@@ -477,6 +487,7 @@ it("前回の反映に失敗していれば理由とボタンを出し、もう�
       },
     ],
     createdAt: 1,
+    replying: false,
     finishedAt: 2,
   };
   const { controller, api } = await mount({
@@ -658,6 +669,7 @@ it("反映が終わると完了の知らせと反映した件数を出す", asyn
         failures: [],
         messages: [],
         createdAt: 1,
+        replying: false,
         finishedAt: 2,
       },
     },
@@ -693,6 +705,7 @@ it("AI が差分を直したときは、直した差分を確かめてもう一�
           },
         ],
         createdAt: 1,
+        replying: false,
         finishedAt: 2,
       },
     },
@@ -752,4 +765,460 @@ it("背景の分割ウィンドウの改善案にはカーソルの輪郭を出�
     split: "w2",
     active: "main",
   });
+});
+
+it("リサイズモードのあいだは、Ctrl+r のあと j / k で高さを変え、/ や x では画面の操作をせず、Enter と Esc で終わる", async () => {
+  const { controller, host, press } = await mount();
+  await act(async () => {
+    await controller.openInNewSplit("vertical", "/other", "none");
+  });
+  await act(async () => {
+    host().focus();
+  });
+  const id = controller.snapshot().splitId;
+  const height = () => {
+    const rect = layoutRects(controller.snapshot().layout).get(id)!;
+    return rect.bottom - rect.top;
+  };
+  await press("r", { ctrlKey: true });
+  const entered = controller.snapshot().resize;
+  await press("j");
+  const taller = height();
+  await press("k");
+  const shorter = height();
+  await press("/");
+  const search = screen.queryByRole("textbox", { name: "差分とコメントを検索" });
+  await press("x");
+  const prompt = controller.snapshot().prompt;
+  const stillResizing = controller.snapshot().resize;
+  await press("Enter");
+  const afterEnter = controller.snapshot().resize;
+  await press("r", { ctrlKey: true });
+  await press("Escape");
+  expect({
+    entered,
+    taller,
+    shorter,
+    search,
+    prompt,
+    stillResizing,
+    afterEnter,
+    afterEsc: controller.snapshot().resize,
+  }).toEqual({
+    entered: "split",
+    taller: 0.55,
+    shorter: 0.5,
+    search: null,
+    prompt: null,
+    stillResizing: "split",
+    afterEnter: null,
+    afterEsc: null,
+  });
+});
+
+const failedApply = (): NonNullable<ImprovementsResponse["lastApply"]> => ({
+  id: "run1",
+  state: "failed",
+  appliedCount: 0,
+  failures: [
+    {
+      repository: "owner/harness",
+      path: "docs/rule.md",
+      range: { start: 1, end: 2 },
+      itemId: "i1",
+      reason: "push を拒まれました",
+    },
+  ],
+  messages: [],
+  createdAt: 1,
+  replying: false,
+  finishedAt: 2,
+});
+
+it("改善案の画面は、Ctrl+w j / k で見出し・前回の反映・差分の領域を切り替え、j / k と gg / G は選んでいる領域の中だけを移り、領域ごとに前にいた要素を覚える", async () => {
+  const { host, press } = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: failedApply(),
+    },
+  });
+  await act(async () => host().focus());
+  const stop = () => host().getAttribute("data-cursor-stop");
+  expect(stop()).toBe("item:i1");
+  await press("j");
+  await press("j");
+  expect(stop()).toBe("diff:i1:1");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(stop()).toBe("lastApply:close");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(stop()).toBe("header:progress");
+  await press("j");
+  expect(stop()).toBe("header:pickLimit");
+  await press("j");
+  expect(stop()).toBe("header:round");
+  await press("j");
+  expect(stop()).toBe("header:apply");
+  await press("j");
+  expect(stop()).toBe("header:apply");
+  await press("w", { ctrlKey: true });
+  await press("j");
+  expect(stop()).toBe("lastApply:close");
+  await press("G");
+  expect(stop()).toBe("lastApply:toggleChat");
+  await press("g");
+  await press("g");
+  expect(stop()).toBe("lastApply:close");
+  await press("w", { ctrlKey: true });
+  await press("j");
+  expect(stop()).toBe("diff:i1:1");
+  await press("G");
+  expect(stop()).toBe("thread:i1");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(stop()).toBe("lastApply:close");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(stop()).toBe("header:apply");
+});
+
+it("改善案の画面の見出しは、j / k と Enter で入力欄とボタンを選んで操作でき、m / w のキーでも操作でき、操作している領域の要素にだけ輪郭を出す", async () => {
+  const { api, host, press } = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: null,
+    },
+  });
+  await act(async () => host().focus());
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("w", { ctrlKey: true });
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:pickLimit");
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:round");
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:apply");
+  expect(document.querySelectorAll('[class*="outline-accent"]')).toHaveLength(1);
+  expect(document.querySelector('[aria-current="true"]')?.textContent).toBe(
+    "未反映分をまとめて反映する",
+  );
+  await press("Enter");
+  expect(screen.getByRole("alertdialog", { name: "反映の確認" })).toBeTruthy();
+  await press("n");
+  expect(screen.queryByRole("alertdialog", { name: "反映の確認" })).toBeNull();
+  await press("k");
+  await press("k");
+  await press("Enter");
+  const input = screen.getByRole("textbox", { name: "拾う会話の件数" });
+  expect(document.activeElement).toBe(input);
+  expect(screen.getByText(/Enter でまとめる/)).toBeTruthy();
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Escape" });
+  });
+  expect(document.activeElement).toBe(host());
+  expect(screen.getByText(/j \/ k 選ぶ/)).toBeTruthy();
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:round");
+  await press("Enter");
+  expect(api.round).toHaveBeenLastCalledWith(undefined);
+  vi.mocked(api.round).mockClear();
+  await press("k");
+  await press("m");
+  expect(document.activeElement).toBe(input);
+  await act(async () => {
+    fireEvent.change(input, { target: { value: "2" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
+  expect(api.round).toHaveBeenLastCalledWith(2);
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Escape" });
+  });
+  await press("w");
+  expect(screen.getByRole("alertdialog", { name: "反映の確認" })).toBeTruthy();
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:apply");
+  await press("w");
+  expect(screen.getByRole("alertdialog", { name: "反映の確認" })).toBeTruthy();
+});
+
+it("改善案の画面の前回の反映は、j / k と Enter でボタンを選んで操作でき、r / f / c のキーでも操作でき、閉じると差分へ戻る", async () => {
+  const { api, controller, host, press } = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: failedApply(),
+    },
+  });
+  await act(async () => host().focus());
+  const stop = () => host().getAttribute("data-cursor-stop");
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(stop()).toBe("lastApply:close");
+  expect(document.querySelectorAll('[class*="outline-accent"]')).toHaveLength(1);
+  expect(document.querySelector('[aria-current="true"]')?.textContent).toBe("閉じる");
+  await press("j");
+  expect(stop()).toBe("lastApply:retry");
+  await press("j");
+  expect(stop()).toBe("lastApply:toggleChat");
+  await press("Enter");
+  expect(controller.snapshot().prompt?.label).toBe("失敗を AI と直す");
+  expect(stop()).toBe("lastApply:toggleChat");
+  await act(async () => controller.closePrompt());
+  expect(screen.getByRole("button", { name: "返信する" })).toBeTruthy();
+  await press("j");
+  expect(stop()).toBe("lastApply:reply");
+  await press("Enter");
+  expect(controller.snapshot().prompt?.label).toBe("失敗を AI と直す");
+  await act(async () => controller.closePrompt());
+  await press("f");
+  expect(screen.queryByRole("button", { name: "返信する" })).toBeNull();
+  expect(stop()).toBe("lastApply:toggleChat");
+  await press("k");
+  expect(stop()).toBe("lastApply:retry");
+  await press("r");
+  await waitFor(() =>
+    expect(api.apply).toHaveBeenCalledWith([{ itemId: "i1", headCommit: "h1" }], "run1"),
+  );
+  await press("c");
+  expect(screen.queryByText("前回の反映に失敗しました")).toBeNull();
+  expect(stop()).toBe("item:i1");
+  expect(document.querySelectorAll('[class*="outline-accent"]')).toHaveLength(1);
+  expect(document.querySelector('[aria-current="true"]')?.textContent).toContain(
+    "索引の確認を足す",
+  );
+});
+
+it("前回の反映の閉じるは Enter でも押せ、閉じると差分の領域へ戻る", async () => {
+  const { host, press } = await mount({
+    data: {
+      improvements: [improvement({ items: [item({ state: "adopted" })] })],
+      lastApply: failedApply(),
+    },
+  });
+  await act(async () => host().focus());
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("lastApply:close");
+  await press("Enter");
+  expect(screen.queryByText("前回の反映に失敗しました")).toBeNull();
+  expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
+});
+
+it("差分の行で h / l と ← / → を押すと、その変更の単位の差分が横に 96px ずつスクロールし、回数を付けるとその数だけ動き、端で止まり、差分ごとに位置を持つ", async () => {
+  const { host, press } = await mount({
+    data: {
+      improvements: [improvement({ items: [item(), item({ id: "i2", path: "other.md" })] })],
+      lastApply: null,
+    },
+  });
+  await act(async () => host().focus());
+  const scrollOf = (id: string) =>
+    document.querySelector<HTMLElement>(`[data-diff-scroll="${id}"]`)!;
+  for (const id of ["i1", "i2"]) {
+    const element = scrollOf(id);
+    Object.defineProperty(element, "scrollWidth", { value: 500, configurable: true });
+    Object.defineProperty(element, "clientWidth", { value: 100, configurable: true });
+  }
+  await press("l");
+  expect(scrollOf("i1").scrollLeft).toBe(96);
+  await press("3");
+  await press("l");
+  expect(scrollOf("i1").scrollLeft).toBe(384);
+  await press("l");
+  expect(scrollOf("i1").scrollLeft).toBe(400);
+  await press("h");
+  expect(scrollOf("i1").scrollLeft).toBe(304);
+  await press("ArrowLeft");
+  expect(scrollOf("i1").scrollLeft).toBe(208);
+  await press("j");
+  expect(scrollOf("i1").scrollLeft).toBe(208);
+  await press("G");
+  expect(host().getAttribute("data-cursor-stop")).toBe("thread:i2");
+  await press("l");
+  expect(scrollOf("i2").scrollLeft).toBe(96);
+  expect(scrollOf("i1").scrollLeft).toBe(208);
+  await press("ArrowRight");
+  expect(scrollOf("i2").scrollLeft).toBe(192);
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("l");
+  expect(scrollOf("i2").scrollLeft).toBe(192);
+});
+
+it("改善を止めているときの見出しは、件数の欄と今すぐまとめるを出し、空なら回を始めずにメッセージ行に理由を出し、件数を入れるとその件数で回を始める", async () => {
+  const { api, controller, host } = await mount({
+    round: { ...round(), enabled: false },
+  });
+  expect(
+    screen.getByText("改善を止めています。件数を入れると、その件数だけまとめます"),
+  ).toBeTruthy();
+  const input = screen.getByRole("textbox", { name: "拾う会話の件数" }) as HTMLInputElement;
+  expect(input.placeholder).toBe("件数 (必須)");
+  await act(async () => {
+    controller.update({ notice: null });
+    screen.getByRole("button", { name: "今すぐまとめる" }).click();
+  });
+  expect(api.round).not.toHaveBeenCalled();
+  expect(controller.snapshot().notice).toEqual({
+    message: "改善を止めているときは、拾う会話の件数を入れてください",
+    kind: "error",
+  });
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " 3 " } });
+    screen.getByRole("button", { name: "今すぐまとめる" }).click();
+  });
+  expect(api.round).toHaveBeenLastCalledWith(3);
+  vi.mocked(api.round).mockClear();
+  await act(async () => {
+    fireEvent.change(input, { target: { value: " " } });
+  });
+  await act(async () => host().focus());
+  await act(async () => {
+    fireEvent.keyDown(host(), { key: "m" });
+  });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
+  expect(api.round).not.toHaveBeenCalled();
+  expect(controller.snapshot().notice?.message).toBe(
+    "改善を止めているときは、拾う会話の件数を入れてください",
+  );
+});
+
+const retryRound = (state: Partial<ImprovementView["state"]> = {}): ImprovementView => ({
+  ...round(),
+  state: { ...round().state, retry: { candidates: 1, lessons: 2 }, ...state },
+});
+
+it("改善案の画面の見出しの「作れなかった改善案をやり直す」は、やり直しの対象があるあいだ出て、押すとやり直しの回を始める要求を送り、回が動いているあいだは出ない", async () => {
+  const { api } = await mount({ round: retryRound() });
+  const button = screen.getByRole("button", { name: "作れなかった改善案をやり直す" });
+  expect(button.textContent).toBe("やり直す");
+  expect(screen.getByText("作れなかった改善案があります")).toBeTruthy();
+  await act(async () => button.click());
+  expect(api.retry).toHaveBeenCalledTimes(1);
+  cleanup();
+  await mount({
+    round: retryRound({ lastError: "改善案を作れませんでした。" }),
+  });
+  expect(screen.getByText(/最後の回の失敗: 改善案を作れませんでした。/)).toBeTruthy();
+  expect(screen.getByText("次の回が始まると消えます")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "作れなかった改善案をやり直す" })).toBeTruthy();
+  cleanup();
+  await mount({ round: retryRound({ running: true }) });
+  expect(screen.getByText(/まとめています/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+  cleanup();
+  await mount({ round: round() });
+  expect(screen.queryByRole("button", { name: "作れなかった改善案をやり直す" })).toBeNull();
+});
+
+it("改善案の画面の見出しの「作れなかった改善案をやり直す」は、j / k で選んで Enter で押せる", async () => {
+  const { api, host, press } = await mount({ round: retryRound() });
+  await act(async () => host().focus());
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("j");
+  await press("j");
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:retry");
+  expect(document.querySelector('[aria-current="true"]')?.textContent).toBe("やり直す");
+  await press("Enter");
+  expect(api.retry).toHaveBeenCalledTimes(1);
+});
+
+it("やり直すの要求が 409 なら、エラーのメッセージを出して設定を読み直す", async () => {
+  const { api, controller } = await mount({
+    round: retryRound(),
+    api: {
+      retry: vi.fn(async () => {
+        throw new ImprovementApiError(409, "conflict", "作れなかった改善案はありません");
+      }),
+    },
+  });
+  const settingsCalls = vi.mocked(api.settings).mock.calls.length;
+  await act(async () => {
+    screen.getByRole("button", { name: "作れなかった改善案をやり直す" }).click();
+  });
+  expect(controller.snapshot().notice).toEqual({
+    message: "作れなかった改善案はありません",
+    kind: "error",
+  });
+  expect(vi.mocked(api.settings).mock.calls.length).toBe(settingsCalls + 1);
+});
+
+it("改善案の画面を開くと、変更の単位が 0 件なら見出しの件数の入力欄を選び、それも無ければ見出しの進捗の詳細を選ぶ", async () => {
+  const first = await mount({ data: { improvements: [], lastApply: null } });
+  await waitFor(() =>
+    expect(first.host().getAttribute("data-cursor-stop")).toBe("header:pickLimit"),
+  );
+  cleanup();
+  const running = await mount({
+    data: { improvements: [], lastApply: failedApply() },
+    round: { ...round(true), enabled: false },
+  });
+  await waitFor(() =>
+    expect(running.host().getAttribute("data-cursor-stop")).toBe("header:progress"),
+  );
+});
+
+it("改善案の画面の見出しの進捗の詳細を押すと進捗の画面を開き、キーでも開ける", async () => {
+  const clicked = await mount();
+  await act(async () => {
+    screen.getByRole("button", { name: "進捗の詳細 ›" }).click();
+  });
+  expect(clicked.navigate).toHaveBeenLastCalledWith("/improvements/progress");
+  cleanup();
+  const keyed = await mount();
+  await act(async () => keyed.host().focus());
+  await keyed.press("w", { ctrlKey: true });
+  await keyed.press("k");
+  expect(keyed.host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await keyed.press("Enter");
+  expect(keyed.navigate).toHaveBeenLastCalledWith("/improvements/progress");
+});
+
+it("見出しの領域から / で検索すると差分の一致へ移り、Esc で検索を始めた領域の要素へ戻り、ボタンと入力欄の文字は探さない", async () => {
+  const { controller, host, press } = await mount();
+  await act(async () => host().focus());
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("/");
+  const input = screen.getByRole("textbox", { name: "差分とコメントを検索" });
+  await act(async () => fireEvent.change(input, { target: { value: "索引" } }));
+  expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
+  await act(async () => fireEvent.keyDown(input, { key: "Escape" }));
+  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
+  await press("/");
+  const again = screen.getByRole("textbox", { name: "差分とコメントを検索" });
+  await act(async () =>
+    fireEvent.change(again, { target: { value: "未反映分をまとめて反映する" } }),
+  );
+  expect(controller.snapshot().notice?.message).toBe("見つかりません: 未反映分をまとめて反映する");
+});
+
+it("分割ウィンドウの上下に別の分割ウィンドウがあっても、改善案の主のウィンドウの Ctrl+w j / k は領域の切り替えに使い、分割へは移らない", async () => {
+  const { controller, host, press } = await mount();
+  await act(async () => {
+    await controller.openInNewSplit("vertical", "/other", "none");
+  });
+  const focused = controller.snapshot().splitId;
+  await act(async () => {
+    host().focus();
+  });
+  await press("w", { ctrlKey: true });
+  await press("k");
+  expect({
+    split: controller.snapshot().splitId,
+    stop: host().getAttribute("data-cursor-stop"),
+  }).toEqual({ split: focused, stop: "header:progress" });
 });

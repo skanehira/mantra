@@ -39,18 +39,31 @@ function resetTime(at: number, timeZone: string | undefined): string {
   return `${part("month")}/${part("day")} ${part("hour")}:${part("minute")}`;
 }
 
+const validTime = (at: number) => Number.isFinite(at) && Math.abs(at) <= 8_640_000_000_000_000;
+
 function usageWindow(
   label: string,
   window: UsageWindow | null,
   now: number,
   timeZone: string | undefined,
+  kind: "default" | "ollama-cloud" | "fireworks",
 ): string {
   if (window === null) return "";
-  if (
-    label === "m" &&
-    (!validPercent(window.percent) || window.resetsAt === null || window.resetsAt <= now)
-  )
-    return "";
+  if (kind === "ollama-cloud")
+    return label === "m" &&
+      validPercent(window.percent) &&
+      window.resetsAt !== null &&
+      validTime(window.resetsAt) &&
+      window.resetsAt > now
+      ? `${label}:${Math.floor(window.percent)}% →${resetTime(window.resetsAt, timeZone)}`
+      : "";
+  if (kind === "fireworks") {
+    if (!Number.isFinite(window.percent) || window.percent < 0) return "";
+    if (window.resetsAt === null || !validTime(window.resetsAt)) return "";
+    if (label === "m" && window.resetsAt <= now) return "";
+    const reset = window.resetsAt > now ? ` →${resetTime(window.resetsAt, timeZone)}` : "";
+    return `${label}:${Math.floor(window.percent)}%${reset}`;
+  }
   const reset =
     window.resetsAt !== null && window.resetsAt > now
       ? ` →${resetTime(window.resetsAt, timeZone)}`
@@ -86,26 +99,28 @@ export function statusLineElements({
   now,
   timeZone,
 }: StatusLineInput): StatusLineElement[] {
-  const conversationProvider = conversationAgent
-    ? usageProvider(conversationAgent, conversationApiProvider)
-    : null;
   const shown = conversationAgent
-    ? conversationProvider === null
-      ? []
-      : [conversationProvider]
+    ? [usageProvider(conversationAgent, conversationApiProvider)]
     : providers;
   const usage = shown.flatMap((provider): StatusLineElement[] => {
     const reading = windows[provider];
     if (!reading) return [];
     const formatted =
       provider === "ollama-cloud"
-        ? usageWindow("m", reading.monthly ?? null, now, timeZone)
-        : [
-            usageWindow("5h", reading.fiveHour, now, timeZone),
-            usageWindow("7d", reading.sevenDay, now, timeZone),
-          ]
-            .filter(Boolean)
-            .join(", ");
+        ? usageWindow("m", reading.monthly ?? null, now, timeZone, "ollama-cloud")
+        : provider === "fireworks"
+          ? [
+              usageWindow("5h", reading.fiveHour, now, timeZone, "fireworks"),
+              usageWindow("m", reading.monthly ?? null, now, timeZone, "fireworks"),
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : [
+              usageWindow("5h", reading.fiveHour, now, timeZone, "default"),
+              usageWindow("7d", reading.sevenDay, now, timeZone, "default"),
+            ]
+              .filter(Boolean)
+              .join(", ");
     if (!formatted) return [];
     const showName = providers.length > 1 || !providers.includes(provider);
     const name = provider === "ollama-cloud" ? "ollama" : provider;

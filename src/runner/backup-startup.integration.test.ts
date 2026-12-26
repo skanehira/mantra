@@ -119,7 +119,11 @@ it.each([
       expect(await exited).toEqual([0, null]);
 
       expect(readdirSync(join(directories.data, "backups")).sort()).toEqual(
-        saved ? [today] : expected ? [yesterday, today] : [yesterday],
+        saved
+          ? ["chunks", today]
+          : expected
+            ? ["chunks", yesterday, "mantra-2026-11-21.db.idx"]
+            : ["chunks", yesterday],
       );
       const verified = openMigratedDatabase(directories.data);
       try {

@@ -33,7 +33,8 @@ export const conversationActions = {
   allow: conversationAction("conversation.permission.allow", "許可する"),
   deny: conversationAction("conversation.permission.deny", "拒否する"),
   settings: conversationAction("conversation.settings", "会話の設定"),
-  merge: conversationAction("conversation.merge", "既定ブランチにマージする"),
+  merge: conversationAction("conversation.merge", "マージ"),
+  prMerge: conversationAction("conversation.prMerge", "PRマージ"),
   stop: conversationAction("agent.stop", "AI を止める"),
   resume: conversationAction("conversation.resume", "再開する"),
   sendQueue: conversationAction("conversation.queue.send", "届く前の指示を送る"),
@@ -42,6 +43,7 @@ export const conversationActions = {
   undoItem: conversationAction("item.undo", "預けた指示を戻す・送った発言を取り消す", "質問と指示"),
   sendAnswers: conversationAction("conversation.answers.send", "回答をまとめて送る"),
   confirmAnswers: conversationAction("conversation.answers.confirm", "回答を送る"),
+  cancelQuestion: conversationAction("conversation.question.cancel", "質問をキャンセル"),
   answered: conversationAction("conversation.answered", "送った回答"),
   expandDiff: conversationAction("diff.expand", "差分を開く"),
   collapseDiff: conversationAction("diff.collapse", "差分を畳む"),
@@ -73,8 +75,8 @@ const sharedItems = [
   { names: ["item.delete", "item.edit"], where: "ボード", views: ["inbox", "project"] },
   {
     names: ["item.delete"],
-    where: "ツリー・通知・worktree",
-    views: ["tree", "notifications", "worktree"],
+    where: "ツリー・通知",
+    views: ["tree", "notifications"],
   },
   {
     names: ["item.delete", "item.edit", "item.undo"],
@@ -109,5 +111,5 @@ export function conversationActionHelp(timeline = false, threads = false): Actio
 export const conversationCommands = {
   stop: { name: "stop", label: "AI を止める", where: "会話" },
   images: { name: "images", label: "画像を外す", where: "会話" },
-  merge: { name: "merge", label: "既定ブランチにマージする", where: "会話" },
+  merge: { name: "merge", label: "マージ", where: "会話" },
 } satisfies Record<string, CommandInfo>;

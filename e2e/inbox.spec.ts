@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
+import { ulid } from "ulid";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
 import { conversationFrame } from "./start-conversation";
@@ -13,6 +14,9 @@ const conversations = [
   ["00000000000000000000000109", "ボード検索の期限"],
   [targetId, "ボード検索の壁打ち"],
 ] as const;
+const moveTargets = ["一括移動の対象 1", "一括移動の対象 2"] as const;
+const mergeApprovalId = "00000000000000000000000107";
+const mergeApprovalTitle = "在庫の引き当てを追加する";
 test.beforeAll(() => {
   const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
@@ -32,6 +36,30 @@ test.beforeAll(() => {
     db.prepare(
       "INSERT INTO questions (id, conversation_id, seq, kind, text) VALUES (?, ?, 1, 'text', ?)",
     ).run(`q-${id}`, id, "どの方針で進めますか?");
+  }
+  const mergeAt = Date.now() - 3000;
+  db.prepare(
+    "INSERT INTO conversations (id, project_id, kind, cwd, title, run_state, stage, stage_changed_at, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 'merge_approval', ?, 1, ?)",
+  ).run(mergeApprovalId, projectId, home, mergeApprovalTitle, mergeAt, mergeAt);
+  db.prepare(
+    "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'assistant_text', ?, ?)",
+  ).run(
+    mergeApprovalId,
+    JSON.stringify({ text: "マージを承認してください。", parent_tool_use_id: null }),
+    mergeAt,
+  );
+  for (const [index, title] of moveTargets.entries()) {
+    const id = ulid();
+    const at = Date.now() - (index + 1) * 1000;
+    db.prepare(
+      "INSERT INTO conversations (id, project_id, kind, cwd, title, run_state, stage, stage_changed_at, stage_manual, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 'done', ?, 1, 2, ?)",
+    ).run(id, projectId, home, title, at, at);
+    db.prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'assistant_text', ?, ?)",
+    ).run(id, JSON.stringify({ text: "作業が終わりました。", parent_tool_use_id: null }), at);
+    db.prepare(
+      "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 2, 'turn_end', '{}', ?)",
+    ).run(id, at);
   }
   db.close();
 });
@@ -236,4 +264,135 @@ test("（US-002）一覧のボードで会話のカードを選び、:status pen
     cleanup.prepare("DELETE FROM conversations WHERE id = ?").run(id);
     cleanup.close();
   }
+});
+
+test("（US-024）一覧のボードで同じカラムの 2 枚のカードを m でマークし、移動先のカラムを選び直してから Enter でまとめて移す", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  await page.goto("/");
+  const inbox = page.getByRole("region", { name: "一覧", exact: true });
+  const board = inbox.getByRole("listbox");
+  await expect(board).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(page.getByRole("textbox", { name: "検索" })).toBeFocused();
+  await page.keyboard.insertText("一括移動");
+  await page.keyboard.press("Enter");
+  await expect(board).toBeFocused();
+  const selected = inbox.getByRole("option", { selected: true });
+  const selectedColumn = selected.locator("xpath=ancestor::*[@data-column][1]");
+  const targetColumn = (name: string) => inbox.locator(`[data-column="${name}"]`);
+  const rectInBoard = (selector: string) =>
+    board.evaluate((element, selector) => {
+      const host = element as HTMLElement;
+      const target = host.querySelector<HTMLElement>(selector);
+      if (!target) return null;
+      const box = host.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      return { left: rect.left - box.left, right: rect.right - box.left, width: host.clientWidth };
+    }, selector);
+  const expectInBoard = (selector: string) =>
+    expect
+      .poll(async () => {
+        const rect = await rectInBoard(selector);
+        return rect !== null && rect.left >= 0 && rect.right <= rect.width;
+      })
+      .toBe(true);
+  const expectOutOfBoard = (selector: string) =>
+    expect
+      .poll(async () => {
+        const rect = await rectInBoard(selector);
+        return rect !== null && (rect.right <= 0 || rect.left >= rect.width);
+      })
+      .toBe(true);
+  const cursorCard = '[role="option"][aria-selected="true"]';
+  await expect(selectedColumn).toHaveAttribute("data-column", "done");
+  await expect(selected.getByText("一括移動の対象 1", { exact: true })).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(selected.getByText("マーク", { exact: true })).toBeVisible();
+  await page.keyboard.press("n");
+  await expect(selected.getByText("一括移動の対象 2", { exact: true })).toBeVisible();
+  await expect(selectedColumn).toHaveAttribute("data-column", "done");
+  await page.keyboard.press("m");
+  await expect(selected.getByText("マーク", { exact: true })).toBeVisible();
+  await expect(
+    inbox.locator('[data-column="done"] [role="option"]').filter({ hasText: "マーク" }),
+  ).toHaveCount(2);
+  await capture(page, "完了のカラムの 2 枚のカードをマークした状態");
+
+  await expectOutOfBoard('[data-column="reply"]');
+  await page.keyboard.press("h");
+  await expect(targetColumn("pending").getByText("移動先", { exact: true })).toBeVisible();
+  await page.keyboard.press("l");
+  await expect(inbox.getByText("移動先", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("h");
+  await expect(targetColumn("pending").getByText("移動先", { exact: true })).toBeVisible();
+  await page.keyboard.press("0");
+  await expect(targetColumn("reply").getByText("移動先", { exact: true })).toBeVisible();
+  await expectInBoard('[data-column="reply"]');
+  await capture(page, "画面に収まらない応答のカラムを移動先に選んだ状態");
+  await page.keyboard.press("$");
+  await expect(inbox.getByText("移動先", { exact: true })).toHaveCount(0);
+  await page.keyboard.press("^");
+  await expect(targetColumn("reply").getByText("移動先", { exact: true })).toBeVisible();
+  await page.keyboard.press("2");
+  await page.keyboard.press("l");
+  await expect(targetColumn("implement").getByText("移動先", { exact: true })).toBeVisible();
+  await page.keyboard.press("h");
+  await expect(targetColumn("design").getByText("移動先", { exact: true })).toBeVisible();
+  await capture(page, "移動先に設計のカラムを選んだ状態");
+
+  await expect(selected.getByText("一括移動の対象 2", { exact: true })).toBeVisible();
+  await expectOutOfBoard(cursorCard);
+  await page.keyboard.press("Escape");
+  await expect(inbox.getByText("マーク", { exact: true })).toHaveCount(0);
+  await expect(selected.getByText("一括移動の対象 2", { exact: true })).toBeVisible();
+  await expectInBoard(cursorCard);
+  await capture(page, "Esc でマークを消し、カーソルのカードが見える位置へ戻った状態");
+
+  await page.keyboard.press("m");
+  await expect(selected.getByText("マーク", { exact: true })).toBeVisible();
+  await page.keyboard.press("k");
+  await expect(selected.getByText("一括移動の対象 1", { exact: true })).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(
+    inbox.locator('[data-column="done"] [role="option"]').filter({ hasText: "マーク" }),
+  ).toHaveCount(2);
+  await page.keyboard.press("/");
+  await expect(page.getByRole("textbox", { name: "検索" })).toBeFocused();
+  await page.keyboard.insertText("ボード検索の期限");
+  await page.keyboard.press("Enter");
+  await expect(board).toBeFocused();
+  await expect(selected.getByText("ボード検索の期限", { exact: true })).toBeVisible();
+  await expect(selectedColumn).toHaveAttribute("data-column", "urgent");
+  await expect(
+    inbox.locator('[data-column="done"] [role="option"]').filter({ hasText: "マーク" }),
+  ).toHaveCount(2);
+
+  await page.keyboard.press("h");
+  await expect(targetColumn("pending").getByText("移動先", { exact: true })).toBeVisible();
+  await expectInBoard('[data-column="pending"]');
+  await expectOutOfBoard(cursorCard);
+  await page.keyboard.press("Enter");
+  await expect(
+    targetColumn("pending").getByText("一括移動の対象 1", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    targetColumn("pending").getByText("一括移動の対象 2", { exact: true }),
+  ).toBeVisible();
+  await expect(targetColumn("done").getByText("一括移動の対象 1", { exact: true })).toHaveCount(0);
+  await expect(targetColumn("done").getByText("一括移動の対象 2", { exact: true })).toHaveCount(0);
+  await expect(inbox.getByText("移動先", { exact: true })).toHaveCount(0);
+  await expect(inbox.getByText("マーク", { exact: true })).toHaveCount(0);
+  await expect(selected.getByText("ボード検索の期限", { exact: true })).toBeVisible();
+  await expectInBoard(cursorCard);
+  await capture(
+    page,
+    "2 枚のカードがペンディングのカラムへ移り、カーソルのカードが見える位置へ戻った状態",
+  );
+  expect(errors).toEqual([]);
 });

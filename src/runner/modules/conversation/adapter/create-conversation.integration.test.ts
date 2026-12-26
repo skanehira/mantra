@@ -9,6 +9,7 @@ import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
+  toolResultContent,
 } from "../../../../shared/db/test-helpers";
 import { testEnvironment } from "../../../../test/directories";
 import { fakeImplementationGit, type AddHook } from "../../../../test/fake-implementation-git";
@@ -411,7 +412,9 @@ describe("AI が新しい会話を作る", () => {
     expect(toolResult?.type).toBe("tool_result");
     if (toolResult?.type === "tool_result") {
       expect(toolResult.payload.is_error).toBe(false);
-      expect(JSON.parse(toolResult.payload.content ?? "")).toMatchObject({
+      expect(
+        JSON.parse(toolResultContent(f.database.sqlite, sourceId, toolResult.seq) ?? ""),
+      ).toMatchObject({
         result: "started",
         conversation_id: target!.id,
         title: "#12 予約の重複を直す",

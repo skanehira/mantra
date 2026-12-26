@@ -3,6 +3,7 @@ import { keymapSchema } from "./keymap-schema";
 import { restoreStatusSchema } from "./restore-schema";
 import { improvementViewSchema } from "./improvement";
 import { defaultAgentSchema } from "./default-agent";
+import { autoUpdateViewSchema } from "./auto-update";
 export {
   defaultAgentSchema,
   defaultAgentInputSchema,
@@ -27,12 +28,14 @@ export const settingsSchema = z.object({
   runningAiCount: z.number().int().nonnegative(),
   backup: backupStatusSchema.extend({
     schedule: z.literal("03:00"),
+    retentionDays: z.number().int().min(1).max(365),
     items: z.array(backupItemSchema),
   }),
   lastRestore: restoreStatusSchema.nullable(),
   push: z.object({ vapidPublicKey: z.string().nullable() }),
   defaultAgent: defaultAgentSchema,
   improvement: improvementViewSchema,
+  autoUpdate: autoUpdateViewSchema,
 });
 
 export type BackupItem = z.infer<typeof backupItemSchema>;

@@ -2,7 +2,6 @@ import type { MessageRetractionReads } from "./message-port";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { PublicStatusLine } from "../../../../shared/status-line";
 import type { Result } from "neverthrow";
-import type { WorkspaceSwitchAttempt, WorkspaceSwitchReceipt } from "../../../../shared/ipc";
 import type {
   ConversationContent,
   QueueDeliveryContext,
@@ -13,6 +12,8 @@ import type {
 } from "../../../../shared/conversation/api";
 import type { StoredEvent } from "../../../../shared/events";
 import type { ConversationStatus } from "../../../../shared/activity/stage";
+import type { MergeStatus } from "../../../../shared/conversation/merge-status";
+import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
 import type { QueueItem, MessageDependencies } from "./message-port";
 export type ConversationError = {
   code:
@@ -41,11 +42,6 @@ export interface ConversationRepository extends MessageRetractionReads {
   readSnapshot<T>(operation: () => T): T;
   conversation(id: string): PublicConversation | null;
   agentSwitchPreview(id: string, lastSeq: number): { handoff: boolean; discardsAnswers: boolean };
-  workspaceSwitchReceipt(
-    attempt: WorkspaceSwitchAttempt,
-    now: number,
-  ): WorkspaceSwitchReceipt | null;
-  cancelWorkspaceSwitch(id: string, attempt: WorkspaceSwitchAttempt, now: number): void;
   draft(id: string): ConversationDraft | null;
   writeDraft(id: string, draft: ConversationDraft): void;
   queue(id: string): QueueItem[];
@@ -71,14 +67,17 @@ export interface ConversationRepository extends MessageRetractionReads {
   discardSecretAnswers(id: string, questionSeq: number): void;
   discardSecretAnswersBefore(id: string, agentRevision: number): void;
   reconcileSecretAnswers(id?: string): void;
-  reopen(id: string): { reopened: string[]; stageCleared: string[] };
+  reopen(id: string): { reopened: string[]; stageCleared: string[]; queueChanged?: string[] };
   pullRequestState(id: string): { state: string | null; mergedAt: number | null }[];
   stageEvents(id: string): { stage: string; at: number }[];
   currentStage(id: string): string | null;
+  mergeStatus(id: string): MergeStatus | null;
+  prMergeStatus(id: string): PrMergeStatus | null;
   relatedConversations(id: string): RelatedConversation[];
   saveConversationStage(id: string, stage: string, at: number): void;
   appendStageEvent(id: string, stage: string, trigger: string, at: number): void;
   conversationStageState(id: string): {
+    projectId: string;
     kind: string;
     stage: string | null;
     stageChangedAt: number | null;
@@ -87,6 +86,9 @@ export interface ConversationRepository extends MessageRetractionReads {
   } | null;
   saveConversationStatus(id: string, status: ConversationStatus, at: number): void;
   deleteUnmergedMergeApproval(id: string): void;
+  deleteMergeQueue(id: string): boolean;
+  queuedConversationIds(projectId: string): string[];
+  deletePrMerge(id: string): boolean;
 }
 export type ImageStorage = {
   save(
@@ -105,9 +107,8 @@ export type ConversationDependencies = {
   runner: MessageDependencies["runner"];
   images: ImageStorage;
   id(): string;
-  workspaceSwitchAttempt(): WorkspaceSwitchAttempt;
   now(): number;
-  changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage")[]): void;
+  changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage" | "merge")[]): void;
   reopened(ids: string[]): void;
 };
 export const emptyDraft = (draft: ConversationDraft | null): ConversationDraft | null =>

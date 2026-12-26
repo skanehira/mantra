@@ -28,5 +28,6 @@ export function renameTitle(
       return ok({ title: checked.title });
     },
     cancelled,
+    { allowedDuringUpdate: true },
   );
 }

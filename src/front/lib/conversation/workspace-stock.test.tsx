@@ -312,6 +312,7 @@ async function openStockDestination(label: string) {
       .find((line) => line.kind === "menu" && line.text.includes(label))!;
   return {
     controller,
+    workspace,
     menu,
     send,
     realtime,
@@ -378,8 +379,8 @@ it.each([
   ]);
 });
 
-it("ストック送信で 409 を受けたら配信を待たずに会話とストックの見出しと案内に新しい接続先を表示する", async () => {
-  const { data, menu, readCurrent, send } = await openStockDestination("全部送る");
+it("ストック送信で 409 を受けたら配信を待たずにストックの見出しと会話の状態に新しい接続先を出す", async () => {
+  const { data, workspace, menu, readCurrent, send } = await openStockDestination("全部送る");
   data.conversation = {
     ...data.conversation,
     agent: "claude",
@@ -392,9 +393,7 @@ it("ストック送信で 409 を受けたら配信を待たずに会話とス�
       new Error(staleAgentMessage + " 現在の送り先は Claude Code (Ollama Cloud) です。"),
     );
   });
-  expect(screen.getByRole("button", { name: "会話の設定" }).textContent).toBe(
-    "Claude Code (Ollama Cloud) · 会話の設定",
-  );
   expect(screen.getByText("送る (送り先: 決済 / Claude Code (Ollama Cloud))")).toBeVisible();
+  expect(workspace.statusLine.snapshot()?.conversation).toEqual(data.conversation);
   expect(send).toHaveBeenCalledTimes(1);
 });

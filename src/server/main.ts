@@ -108,6 +108,7 @@ const server = serve(
           runner: getRunnerLink,
           inboxChanged: (projectIds) => getWsHub().inbox([], projectIds ?? [], false),
         },
+        (entry) => log(entry),
       ),
       workspace,
       inbox: {
@@ -169,12 +170,15 @@ const server = serve(
     port: env.port,
     hostname: "0.0.0.0",
   },
-  (info) =>
+  (info) => {
     log({
       level: "info",
       component: "server",
       message: `listening on http://${info.address}:${info.port}`,
-    }),
+    });
+    if (env.production && process.connected && typeof process.send === "function")
+      process.send({ type: "ready" }, () => {});
+  },
 );
 server.on("error", (error) => {
   log({ level: "error", component: "server", message: "サーバーを起動できませんでした。", error });

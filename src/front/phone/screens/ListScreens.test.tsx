@@ -4,14 +4,30 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ProgressResponse } from "../../../shared/progress/schema";
 import { replayTimeline } from "../../../shared/progress/timeline-replay";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
+import type { Event } from "../../lib/conversation/types";
+import { fullMotion, type MotionPreference, type Schedule } from "../../components/working-line";
 import { appServices, openPhone } from "../app.test-support";
 import { InboxApiError } from "../../lib/inbox-store";
 import { board, card, inboxFixture } from "../../lib/inbox.test-support";
 import { createMemoryNavigation } from "../phone.test-support";
+import { createHistoryNavigation } from "../routes";
 import { createSectionStore, type SectionStore } from "../section-store";
-import { InboxScreen, ProjectScreen, ProjectsScreen, SearchScreen } from "./ListScreens";
+import {
+  InboxScreen,
+  ProjectScreen,
+  ProjectsScreen,
+  SearchScreen,
+  inboxSections,
+} from "./ListScreens";
 
 afterEach(() => cleanup());
+
+function textWithoutIcons(element: Element | null | undefined) {
+  if (!element) return null;
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
 
 function memoryStorage() {
   const values = new Map<string, string>();
@@ -26,7 +42,11 @@ function memoryStorage() {
 type MountOptions = {
   sections?: SectionStore;
   expandClosed?: () => Promise<void>;
+  motion?: MotionPreference;
+  schedule?: Schedule;
 };
+
+const noSchedule: Schedule = () => () => {};
 
 async function mountInbox(
   fixture: ReturnType<typeof inboxFixture>,
@@ -42,6 +62,8 @@ async function mountInbox(
         progress={progress}
         sectionStore={options.sections ?? createSectionStore(memoryStorage())}
         expandClosed={options.expandClosed ?? (() => fixture.store.expandClosed())}
+        motion={options.motion ?? fullMotion}
+        schedule={options.schedule ?? noSchedule}
       />,
     );
   });
@@ -78,7 +100,7 @@ it("（US-028）スマホで一覧を開くと、要対応・進行中・マー�
   expect(
     screen.getAllByRole("region").map((section) => ({
       name: section.getAttribute("aria-label"),
-      heading: within(section).queryByRole("heading")?.textContent ?? null,
+      heading: textWithoutIcons(within(section).queryByRole("heading")),
       rows: within(section)
         .queryAllByRole("link")
         .map((row) => row.textContent),
@@ -232,7 +254,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面で、要対応�
   const sections = () =>
     screen.getAllByRole("region").map((section) => ({
       name: section.getAttribute("aria-label"),
-      heading: within(section).getByRole("heading").textContent,
+      heading: textWithoutIcons(within(section).getByRole("heading")),
       rows: within(section)
         .queryAllByRole("link")
         .map((row) => row.textContent),
@@ -286,7 +308,7 @@ it("（US-028）スマホの一覧では実装中の計画の割合と経過を�
 
   const working = within(screen.getByRole("region", { name: "進行中" }));
   expect({
-    heading: working.getByRole("heading").textContent,
+    heading: textWithoutIcons(working.getByRole("heading")),
     rows: working.getAllByRole("link").map((row) => row.textContent),
     progress: working.getAllByRole("button", { name: /のタスク/ }).map((button) => {
       const bar = within(button).getByRole("progressbar");
@@ -307,13 +329,13 @@ it("（US-028）スマホの一覧では実装中の計画の割合と経過を�
     progress: [
       {
         label: "#i4のタスク、計画全体 25%、2分経過",
-        text: "25%2分経過タスク",
+        text: "25%2分経過タスク\uEAB4",
         value: "25",
         width: "25%",
       },
       {
         label: "#i1のタスク、計画全体 54%、2分経過",
-        text: "54%2分経過タスク",
+        text: "54%2分経過タスク\uEAB4",
         value: "54",
         width: "54%",
       },
@@ -428,10 +450,10 @@ it("（US-028）一覧では開いた計画の割合・経過と最初の進行�
   ]);
   expect(working.getByRole("link").textContent).toBe("注文更新 1分前実装 判定を直すshop-api");
   expect(working.getByRole("button", { name: /注文のタスク/, expanded: true }).textContent).toBe(
-    "31%1分経過閉じる",
+    "31%1分経過閉じる\uEAB7",
   );
   fireEvent.click(working.getByRole("button", { name: /注文のタスク/ }));
-  expect(working.getByRole("button", { name: /注文のタスク/ }).textContent).toBe("0%タスク");
+  expect(working.getByRole("button", { name: /注文のタスク/ }).textContent).toBe("0%タスク\uEAB4");
 });
 
 it("開いた一覧は30秒の時計の更新ではタスクを読まず、同じ進捗率の新しい一覧が届くと入れ替わったタスクを出す", async () => {
@@ -505,6 +527,8 @@ async function mountProject(fixture: ReturnType<typeof inboxFixture>, options: M
         navigation={createMemoryNavigation("/projects/p")}
         sectionStore={options.sections ?? createSectionStore(memoryStorage())}
         expandClosed={options.expandClosed ?? (() => fixture.store.expandClosed("p"))}
+        motion={options.motion ?? fullMotion}
+        schedule={options.schedule ?? noSchedule}
       />,
     );
   });
@@ -523,6 +547,14 @@ it("見つからないプロジェクトの画面は、「開いた対象が見�
   );
 });
 
+const searchPreview =
+  (id: string, events: Event[] = []) =>
+  async () => ({
+    id,
+    cwd: "/project",
+    events,
+  });
+
 it("検索の結果のスレッドの行を押すと、元の会話の URL にスレッドを付けて開く", async () => {
   const navigation = createMemoryNavigation("/search?q=t");
   await act(async () => {
@@ -538,13 +570,14 @@ it("検索の結果のスレッドの行を押すと、元の会話の URL に�
                 kind: "thread",
                 parentId: "c1",
                 id: "t1",
-                title: "スレッド: 期限",
+                title: "期限",
                 runState: "idle",
                 closedAt: null,
                 lastActivityAt: 60000,
               },
             ],
           })}
+          preview={searchPreview("t1")}
           inbox={inboxFixture().store}
           navigation={navigation}
           now={() => 120000}
@@ -556,6 +589,201 @@ it("検索の結果のスレッドの行を押すと、元の会話の URL に�
   fireEvent.click(await screen.findByRole("link", { name: /スレッド: 期限/ }));
 
   expect(navigation.current()).toBe("/conversations/c1?thread=t1");
+});
+
+it("検索の語が空なら「会話の題名や本文から探します」を出す", async () => {
+  const navigation = createMemoryNavigation("/search");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query=""
+          search={async () => ({ results: [] })}
+          preview={searchPreview("c1")}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  expect(screen.getByText("会話の題名や本文から探します")).toBeVisible();
+});
+
+const searchResults = [
+  {
+    type: "conversation" as const,
+    projectId: "p",
+    kind: "chat" as const,
+    id: "c1",
+    title: "在庫の相談",
+    runState: "idle" as const,
+    closedAt: null,
+    lastActivityAt: 60000,
+  },
+];
+
+const previewEvents: Event[] = [
+  {
+    seq: 1,
+    createdAt: 1000,
+    type: "user_message",
+    payload: { text: "在庫を確認したい", images: [], origin: "developer" },
+  },
+  {
+    seq: 2,
+    createdAt: 2000,
+    type: "assistant_text",
+    payload: { text: "在庫を確認しました", parent_tool_use_id: null },
+  },
+  {
+    seq: 3,
+    createdAt: 3000,
+    type: "question",
+    payload: {
+      request_id: "q1",
+      questions: [
+        {
+          question: "在庫の上限は?",
+          header: "",
+          multi_select: false,
+          options: [{ label: "在庫を残す", description: "" }],
+        },
+      ],
+    },
+  },
+  {
+    seq: 4,
+    createdAt: 4000,
+    type: "answer",
+    payload: {
+      request_id: "q1",
+      answers: { "0": { choices: ["在庫を残す"], text: "在庫を増やす" } },
+      as_message: false,
+    },
+  },
+  {
+    seq: 5,
+    createdAt: 5000,
+    type: "user_message",
+    payload: { text: "在庫を消して", images: [], origin: "developer" },
+  },
+  {
+    seq: 6,
+    createdAt: 6000,
+    type: "retracted",
+    payload: { seq: 5, client_id: "x" },
+  },
+];
+
+it("検索の結果の行の「プレビュー」を押すと、画面下のシートで履歴を読み、一致した単語をハイライトして最初の一致へ移り、「開く」で会話を開く", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  const scrollIntoView = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    writable: true,
+    value: scrollIntoView,
+  });
+  try {
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <SearchScreen
+            query="在庫"
+            search={async () => ({ results: searchResults })}
+            preview={searchPreview("c1", previewEvents)}
+            inbox={inboxFixture().store}
+            navigation={navigation}
+            now={() => 120000}
+          />
+        </SWRConfig>,
+      );
+    });
+    const row = await screen.findByRole("link", { name: /在庫の相談/ });
+    expect([...row.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["在庫"]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "プレビュー" }));
+    });
+    expect(navigation.current()).toBe("/search?q=%E5%9C%A8%E5%BA%AB");
+    const sheet = await screen.findByRole("dialog", { name: "在庫の相談" });
+    await within(sheet).findByText("回答済み");
+    expect(sheet.textContent).toContain("在庫を確認したい");
+    expect(sheet.textContent).toContain("在庫を確認しました");
+    expect(sheet.textContent).toContain("在庫の上限は?");
+    expect(sheet.textContent).toContain("在庫を残す");
+    expect(sheet.textContent).toContain("在庫を増やす");
+    expect(sheet.textContent).not.toContain("在庫を消して");
+    expect([...sheet.querySelectorAll("mark")].length).toBeGreaterThan(0);
+    expect([...sheet.querySelectorAll("mark")].every((mark) => mark.textContent === "在庫")).toBe(
+      true,
+    );
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+    expect((scrollIntoView.mock.contexts[0] as HTMLElement | undefined)?.textContent).toBe("在庫");
+    await act(async () => {
+      fireEvent.click(within(sheet).getByRole("button", { name: "開く" }));
+    });
+    expect(navigation.current()).toBe("/conversations/c1");
+    expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", original);
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it("検索の結果の行をタップすると、シートを開かずに会話を開く", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({ results: searchResults })}
+          preview={searchPreview("c1", previewEvents)}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  fireEvent.click(await screen.findByRole("link", { name: /在庫の相談/ }));
+  expect(navigation.current()).toBe("/conversations/c1");
+  expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+});
+
+it("検索のプレビューのシートで記録が 0 件なら「表示できる発言はありません」を出し、読めなければ再試行できる", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  let calls = 0;
+  const preview = vi.fn(async () => {
+    calls++;
+    if (calls === 1) throw new Error("offline");
+    return { id: "c1", cwd: "/project", events: [] };
+  });
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({ results: searchResults })}
+          preview={preview}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
+  });
+  const sheet = await screen.findByRole("dialog", { name: "在庫の相談" });
+  expect(await within(sheet).findByText("会話の履歴を取得できませんでした")).toBeVisible();
+  await act(async () => {
+    fireEvent.click(within(sheet).getByRole("button", { name: "再試行" }));
+  });
+  expect(await within(sheet).findByText("表示できる発言はありません")).toBeVisible();
+  expect(preview).toHaveBeenCalledTimes(2);
 });
 
 it("（US-028）スマホの一覧で、要対応の行の題名の前に判断待ちは ?、指示待ちは › の記号が付く", async () => {
@@ -701,7 +929,7 @@ it("（US-028）スマホの一覧の進行中の見出しに、作業中の行�
   const prRow = rowOf("PR を待つ");
   const status = prRow.querySelector(".phone-status")!;
   const withPr = {
-    heading: working.getByRole("heading").textContent,
+    heading: textWithoutIcons(working.getByRole("heading")),
     prRow: {
       status: status.textContent,
       muted: status.innerHTML.includes("text-muted"),
@@ -711,9 +939,9 @@ it("（US-028）スマホの一覧の進行中の見出しに、作業中の行�
   };
   cleanup();
   await mountInbox(inboxFixture(board({ pr: [prWait] })));
-  const prOnly = within(screen.getByRole("region", { name: "進行中" })).getByRole(
-    "heading",
-  ).textContent;
+  const prOnly = textWithoutIcons(
+    within(screen.getByRole("region", { name: "進行中" })).getByRole("heading"),
+  );
 
   expect({ withPr, prOnly }).toEqual({
     withPr: {
@@ -736,8 +964,9 @@ it("（US-028）スマホの一覧で、要対応が空のときは見出しを�
     heading: within(urgent).queryByRole("heading"),
     note: within(urgent).getByRole("note").textContent,
     rows: within(urgent).queryAllByRole("link").length,
-    working: within(screen.getByRole("region", { name: "進行中" })).getByRole("heading")
-      .textContent,
+    working: textWithoutIcons(
+      within(screen.getByRole("region", { name: "進行中" })).getByRole("heading"),
+    ),
   };
   cleanup();
   await mountInbox(
@@ -857,13 +1086,13 @@ it("（US-028）スマホの一覧の進捗の段とタスクの内訳の割合�
     meters: [
       {
         label: "終わったのタスク、計画全体 100%",
-        text: "100%タスク",
+        text: "100%タスク\uEAB4",
         value: "100",
         width: "100%",
       },
       {
         label: "もう少しのタスク、計画全体 99%",
-        text: "99%タスク",
+        text: "99%タスク\uEAB4",
         value: "99",
         width: "99%",
       },
@@ -908,6 +1137,141 @@ it("（US-028）スマホの一覧で、マージ承認の会話はマージ承�
   ]);
   fireEvent.click(rows[0]!);
   expect(navigation.current()).toBe("/conversations/a2");
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションに、マージ中の行は「マージ中 <経過> · <段階>」を、失敗した行は「マージ承認 <作業時間>」と wait の「マージに失敗しました」を出す", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          mergeCard("a1", {
+            title: "マージ中",
+            sign: "working",
+            merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+          }),
+          mergeCard("a2", {
+            title: "失敗した",
+            merge: { state: "failed", error: "マージできませんでした。理由" },
+          }),
+        ],
+      }),
+    ),
+  );
+  const rows = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  const byTitle = new Map(
+    rows.map((row) => [row.querySelector(".phone-subject")?.textContent ?? "", row]),
+  );
+  const merging = byTitle.get("マージ中")!;
+  const failed = byTitle.get("失敗した")!;
+  expect({
+    merging: {
+      status: merging.querySelector(".phone-status")?.textContent,
+      bold: merging.querySelector(".phone-status b")?.textContent,
+      tone: merging.querySelector(".phone-status b")?.className.includes("text-doing"),
+      secondary: merging.querySelector(".phone-secondary"),
+    },
+    failed: {
+      status: failed.querySelector(".phone-status")?.textContent,
+      secondary: failed.querySelector(".phone-secondary")?.textContent,
+      tone: failed.querySelector(".phone-secondary")?.className.includes("text-wait"),
+    },
+  }).toEqual({
+    merging: {
+      status: "マージ中 12秒 · origin へ push しています",
+      bold: "マージ中",
+      tone: true,
+      secondary: null,
+    },
+    failed: {
+      status: "マージ承認 2分",
+      secondary: "マージに失敗しました",
+      tone: true,
+    },
+  });
+});
+
+it("（US-093）スマホの一覧のセクション分けは、マージ承認のカラムのカードでも判断待ちなら要対応、作業中なら進行中、行のセクションが無いものだけをマージ承認に置く", () => {
+  const sections = inboxSections(
+    board({
+      urgent: [],
+      merge: [
+        card({
+          id: "m1",
+          key: "conversation:m1",
+          section: "decision",
+          reason: "question",
+          merge: { state: "merging", startedAt: 108_000, phase: "closing_issues", issue: 12 },
+        }),
+        card({
+          id: "m2",
+          key: "conversation:m2",
+          section: "working",
+          reason: "working",
+          merge: { state: "merging", startedAt: 108_000, phase: "preparing", issue: null },
+        }),
+        card({
+          id: "m3",
+          key: "conversation:m3",
+          section: null,
+          reason: null,
+          merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+        }),
+      ],
+    }),
+  );
+  expect({
+    urgent: sections.urgent.map(({ card }) => card.id),
+    working: sections.working.map(({ card }) => card.id),
+    merge: sections.merge.map(({ card }) => card.id),
+  }).toEqual({ urgent: ["m1"], working: ["m2"], merge: ["m3"] });
+});
+
+it("（US-093）マージ承認のカラムのカードが判断待ちや作業中のセクションに入るときは、マージ中の doing の表示や失敗の補足を出さない", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          card({
+            id: "m1",
+            key: "conversation:m1",
+            title: "判断待ちのマージ",
+            sign: "decision",
+            section: "decision",
+            reason: "question",
+            status: "質問 1 件: 期限は?",
+            merge: { state: "merging", startedAt: 108_000, phase: "pushing", issue: null },
+          }),
+          card({
+            id: "m2",
+            key: "conversation:m2",
+            title: "作業中のマージ",
+            sign: "working",
+            section: "working",
+            reason: "working",
+            status: "作業中です",
+            merge: { state: "failed", error: "マージできませんでした。理由" },
+          }),
+        ],
+      }),
+    ),
+  );
+  const urgent = within(screen.getByRole("region", { name: "要対応" }));
+  const working = within(screen.getByRole("region", { name: "進行中" }));
+  expect({
+    mergeSection: screen.queryByRole("region", { name: "マージ承認" }),
+    urgentStatusTone: urgent.getByText("質問 1 件: 期限は?").className.includes("text-wait"),
+    urgentMerging: urgent.queryByText("マージ中"),
+    urgentFailed: urgent.queryByText("マージに失敗しました"),
+    workingStatus: working.getByText("作業中です").textContent,
+    workingFailed: working.queryByText("マージに失敗しました"),
+  }).toEqual({
+    mergeSection: null,
+    urgentStatusTone: true,
+    urgentMerging: null,
+    urgentFailed: null,
+    workingStatus: "作業中です",
+    workingFailed: null,
+  });
 });
 
 it("（US-028）スマホの一覧の完了のセクションに、完了・設計完了・閉じた会話が完了の時刻の新しい順に並び、右に最後の更新からの経過を出さず、状況の欄に「完了 作業 <時間>」などを出す。PR が残る閉じた会話には「PR を残して閉じた会話」と PR の段階の行も出す", async () => {
@@ -996,7 +1360,7 @@ it("（US-028）スマホの一覧の完了のセクションは、新しい順�
   const titles = () =>
     done.getAllByRole("link").map((row) => row.querySelector(".phone-subject")?.textContent);
   const before = {
-    heading: done.getByRole("heading").textContent,
+    heading: textWithoutIcons(done.getByRole("heading")),
     rows: titles(),
     more: done.getByRole("button", { name: "ほか 3 件を表示する" }).textContent,
   };
@@ -1005,7 +1369,7 @@ it("（US-028）スマホの一覧の完了のセクションは、新しい順�
     fireEvent.click(done.getByRole("button", { name: "ほか 3 件を表示する" }));
   });
   const after = {
-    heading: done.getByRole("heading").textContent,
+    heading: textWithoutIcons(done.getByRole("heading")),
     rows: titles(),
     more: done.queryByRole("button", { name: /ほか .* 件を表示する/ }),
   };
@@ -1179,7 +1543,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: button.className.includes("min-h-11"),
       label: button.getAttribute("aria-label"),
       expanded: button.getAttribute("aria-expanded"),
-      arrow: button.querySelector("svg[width='12'] path")?.getAttribute("d"),
+      icons: [...button.querySelectorAll(".nf")].map((icon) => icon.textContent),
       hidden: content.hidden,
     };
   };
@@ -1197,7 +1561,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "要対応 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEA6C", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1205,7 +1569,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "進行中 2 件、作業 1・PR 待ち 1",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEB19", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1213,7 +1577,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "マージ承認 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEA64", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1221,7 +1585,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "完了 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEAB2", "\uEAB4"],
         hidden: false,
       },
     ],
@@ -1230,7 +1594,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: true,
       label: "完了 1 件",
       expanded: "false",
-      arrow: "M4 1.5L8.5 6 4 10.5",
+      icons: ["\uEAB2", "\uEAB6"],
       hidden: true,
     },
     project: {
@@ -1238,7 +1602,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: true,
       label: "完了 1 件",
       expanded: "true",
-      arrow: "M1.5 4L6 8.5 10.5 4",
+      icons: ["\uEAB2", "\uEAB4"],
       hidden: false,
     },
   });
@@ -1267,7 +1631,7 @@ it("（US-028）スマホのプロジェクトの画面にも、要対応・進�
   const doneButton = () => done().getByRole("button", { name: /^完了 12 件/ });
   const before = {
     regions: screen.getAllByRole("region").map((section) => section.getAttribute("aria-label")),
-    heading: done().getByRole("heading").textContent,
+    heading: textWithoutIcons(done().getByRole("heading")),
     rows: done().getAllByRole("link").length,
     more: done().getByRole("button", { name: "ほか 2 件を表示する" }).textContent,
   };
@@ -1328,4 +1692,252 @@ it("（US-028）スマホのプロジェクトのタブの「会話 <n> 件」�
     );
   });
   expect(screen.getByRole("link").textContent).toBe("shop-api会話 6 件");
+});
+
+function delayedHistoryWindow(initial: string) {
+  const entries: { url: string; state: unknown }[] = [{ url: initial, state: null }];
+  let index = 0;
+  const listeners = new Set<() => void>();
+  const goDeltas: number[] = [];
+  let pendingBack: (() => void) | null = null;
+  const location = () => new URL(entries[index]!.url, "http://localhost");
+  const browser = {
+    location: {
+      get pathname() {
+        return location().pathname;
+      },
+      get search() {
+        return location().search;
+      },
+    },
+    history: {
+      get state() {
+        return entries[index]!.state;
+      },
+      pushState(next: unknown, _title: string, to: string) {
+        entries.splice(index + 1);
+        entries.push({ url: to, state: structuredClone(next) });
+        index++;
+      },
+      replaceState(next: unknown, _title: string, to: string) {
+        entries[index] = { url: to, state: structuredClone(next) };
+      },
+      back() {
+        pendingBack = () => {
+          index = Math.max(0, index - 1);
+          listeners.forEach((listener) => listener());
+        };
+      },
+      go(delta: number) {
+        goDeltas.push(delta);
+        pendingBack = () => {
+          index = Math.min(entries.length - 1, Math.max(0, index + delta));
+          listeners.forEach((listener) => listener());
+        };
+      },
+    },
+    addEventListener(_type: string, listener: () => void) {
+      listeners.add(listener);
+    },
+    removeEventListener(_type: string, listener: () => void) {
+      listeners.delete(listener);
+    },
+  } as unknown as Parameters<typeof createHistoryNavigation>[0];
+  return {
+    browser,
+    goDeltas,
+    completeBack() {
+      const run = pendingBack;
+      pendingBack = null;
+      run?.();
+    },
+  };
+}
+
+it("検索のプレビューのシートを開いたまま語を変えると、戻る操作の完了後に新しい語の URL に置き換えてシートを閉じる", async () => {
+  const history = delayedHistoryWindow("/search?q=%E5%9C%A8%E5%BA%AB");
+  const navigation = createHistoryNavigation(history.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  try {
+    await act(async () => {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <SearchScreen
+            query="在庫"
+            search={async () => ({ results: searchResults })}
+            preview={searchPreview("c1", previewEvents)}
+            inbox={inboxFixture().store}
+            navigation={navigation}
+            now={() => 120000}
+          />
+        </SWRConfig>,
+      );
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
+    });
+    await screen.findByRole("dialog", { name: "在庫の相談" });
+    expect(navigation.sheet()).toBe("search-preview");
+    const input = screen.getByLabelText("探す語");
+    act(() => {
+      fireEvent.change(input, { target: { value: "予約" } });
+    });
+    act(() => {
+      fireEvent.change(input, { target: { value: "決済" } });
+    });
+    act(() => {
+      fireEvent.change(input, { target: { value: "注文" } });
+    });
+    expect({
+      url: navigation.current(),
+      sheet: navigation.sheet(),
+      goDeltas: history.goDeltas,
+    }).toEqual({
+      url: "/search?q=%E5%9C%A8%E5%BA%AB",
+      sheet: "search-preview",
+      goDeltas: [-1],
+    });
+    act(() => history.completeBack());
+    expect({
+      url: navigation.current(),
+      sheet: navigation.sheet(),
+      goDeltas: history.goDeltas,
+    }).toEqual({
+      url: "/search?q=%E6%B3%A8%E6%96%87",
+      sheet: null,
+      goDeltas: [-1],
+    });
+    expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
+  } finally {
+    stop();
+  }
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションにマージ待ちの行を出し、PR の自動マージの人間の判断待ちは要対応のセクションに理由を出し、進行中の行は PR の段階を出す", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        urgent: [
+          card({
+            id: "w1",
+            key: "conversation:w1",
+            title: "判断待ちの PR",
+            sign: "instruction",
+            section: "instruction",
+            reason: "turn_ended",
+            status: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+            notice: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+            stage: "PR",
+            pullRequests: "PR #42 · レビューの依頼が要る",
+            prMerge: {
+              state: "waiting_human",
+              number: 42,
+              reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+              cause: null,
+            },
+          }),
+        ],
+        merge: [
+          mergeCard("m1", {
+            title: "マージ待ち",
+            status: "マージ待ち (2番目)",
+            merge: { state: "queued", position: 2 },
+          }),
+        ],
+        pr: [
+          card({
+            id: "p1",
+            key: "conversation:p1",
+            title: "コンフリクトした PR",
+            sign: "waiting",
+            section: "working",
+            reason: "pr_waiting",
+            status: "PR #42 · コンフリクト",
+            pullRequests: "PR #42 · コンフリクト",
+          }),
+        ],
+      }),
+    ),
+  );
+  const urgent = within(screen.getByRole("region", { name: "要対応" })).getAllByRole("link");
+  expect(urgent[0]!.textContent).toContain(
+    "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+  );
+  expect(urgent[0]!.textContent).toContain("PR #42 · レビューの依頼が要る");
+  const merge = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  expect(merge[0]!.querySelector(".phone-status")?.textContent).toBe("マージ待ち (2番目)");
+  const working = within(screen.getByRole("region", { name: "進行中" })).getAllByRole("link");
+  expect(working[0]!.querySelector(".phone-status")?.textContent).toContain(
+    "PR #42 · コンフリクト",
+  );
+});
+
+it("（US-093）スマホの一覧のマージ承認のセクションは、行のセクションが作業中でもマージ待ちと PR 作成中の行を入れ、状況の欄にマージ待ちと PR を作っています…を出す", async () => {
+  const data = board({
+    merge: [
+      mergeCard("q1", {
+        title: "作業中のマージ待ち",
+        sign: "working",
+        section: "working",
+        reason: "working",
+        status: "マージ待ち (2番目)",
+        merge: { state: "queued", position: 2 },
+      }),
+      card({
+        id: "c1",
+        key: "conversation:c1",
+        title: "PR 作成中の行",
+        sign: "working",
+        section: "working",
+        reason: "working",
+        status: "PR を作っています…",
+        prMerge: { state: "creating", number: null, reason: null, cause: null },
+      }),
+    ],
+  });
+  const sections = inboxSections(data);
+  expect({
+    working: sections.working.map(({ card }) => card.id),
+    merge: sections.merge.map(({ card }) => card.id),
+  }).toEqual({ working: [], merge: ["q1", "c1"] });
+  await mountInbox(inboxFixture(data));
+  const rows = within(screen.getByRole("region", { name: "マージ承認" })).getAllByRole("link");
+  expect(
+    rows.map((row) => ({
+      status: row.querySelector(".phone-status")?.textContent,
+      updated: row.querySelector(".phone-updated")?.textContent,
+    })),
+  ).toEqual([
+    { status: "マージ待ち (2番目)", updated: "1分前" },
+    { status: "· PR を作っています…", updated: "1分前" },
+  ]);
+  expect(screen.queryByRole("region", { name: "進行中" })).toBeNull();
+});
+
+it("（US-093）スマホの一覧の PR を作成中の行は、動きを減らす設定では回る印を止める", async () => {
+  await mountInbox(
+    inboxFixture(
+      board({
+        merge: [
+          card({
+            id: "c1",
+            key: "conversation:c1",
+            title: "PR 作成中の行",
+            sign: "working",
+            section: "working",
+            reason: "working",
+            status: "PR を作っています…",
+            prMerge: { state: "creating", number: null, reason: null, cause: null },
+          }),
+        ],
+      }),
+    ),
+    undefined,
+    { motion: { subscribe: () => () => {}, snapshot: () => true } },
+  );
+  expect(
+    within(screen.getByRole("region", { name: "マージ承認" }))
+      .getByRole("link")
+      .querySelector(".phone-status")?.textContent,
+  ).toBe("✻ PR を作っています…");
 });

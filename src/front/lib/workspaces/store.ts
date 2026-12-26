@@ -41,7 +41,7 @@ export const switcherWorkspaceDeleted =
 export const switcherTargetMissing =
   "選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。";
 type InboxCheck = { signal: AbortSignal; subscribe: () => Promise<boolean> };
-type SavedProject = { project: string; note?: string };
+type SavedProject = { project: string; note?: string; stay?: true };
 type Destination = {
   id: string | null;
   url: string;
@@ -74,17 +74,9 @@ const membershipSchema = z.object({
   projectIds: z.array(z.string()),
   revision: z.number().int().nonnegative(),
 });
-async function allowed(
-  api: WorkspaceApi,
-  space: Workspace,
-  url: string,
-  revision: number,
-  history?: HistoryEntry,
-) {
+async function allowed(api: WorkspaceApi, space: Workspace, url: string, history?: HistoryEntry) {
   if (history?.workspaceId && history.workspaceId !== space.id) return false;
   const { kind, id, query, thread } = parseRoute(url);
-  if (kind === "search")
-    return !history || (history.workspaceId === space.id && (history.revision ?? 0) === revision);
   if (kind === "settings") {
     const project = new URLSearchParams(query).get("project");
     return project === null || space.projectIds.includes(project);
@@ -303,7 +295,7 @@ export function createWorkspaceStore({
       const next =
         moved && saved ? "/settings?project=" + encodeURIComponent(saved.project) : target.url;
       const requestedHistory = target.history ?? target.navigation?.state;
-      const permitted = !!space && (await allowed(api, space, next, revision, requestedHistory));
+      const permitted = !!space && (await allowed(api, space, next, requestedHistory));
       if (request !== state.request || state.phase !== "checking") return;
       const changed =
         !!confirmed && (confirmed.id !== space?.id || confirmed.history?.revision !== revision);
@@ -401,7 +393,7 @@ export function createWorkspaceStore({
       if (id === candidates && !snapshot.selected && !state.failed) await refresh();
     }
   }
-  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } };
+  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } } | "stay";
   async function save<T>(
     kind: "project" | "delete",
     token: number,
@@ -417,10 +409,9 @@ export function createWorkspaceStore({
         if (state.phase !== "unselected") await refresh();
         return true;
       }
-      await verify(
-        { type: "request" },
-        { id: destination.id, url: "/", reset: true, ...after(result) },
-      );
+      const change = after(result);
+      if (change === "stay") return true;
+      await verify({ type: "request" }, { id: destination.id, url: "/", reset: true, ...change });
       return true;
     } catch (error) {
       if (state.phase !== "unselected" || token === operation) await refresh();
@@ -439,9 +430,10 @@ export function createWorkspaceStore({
       "project",
       token,
       write,
-      (result) => ({
-        saved: { ...(typeof result === "string" ? { project: result } : result), workspaceId: id },
-      }),
+      (result) => {
+        const saved = typeof result === "string" ? { project: result } : result;
+        return saved.stay ? "stay" : { saved: { ...saved, workspaceId: id } };
+      },
       active,
     );
   }

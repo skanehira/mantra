@@ -2,7 +2,7 @@ import { foldOpen, retainFolds, setFold, type FoldStates } from "../../lib/files
 import { endsPartialReply } from "../../../shared/events";
 import { messageRetractionWindowMs } from "../../../shared/conversation/api";
 import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
-import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
@@ -10,10 +10,26 @@ import { publicAnswers } from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { isSubagentRecord, recordOwners } from "../../../shared/conversation/subagents";
-import type { MotionPreference } from "../../components/working-line";
+import {
+  WorkingMark,
+  useTicks,
+  type MotionPreference,
+  type Schedule,
+} from "../../components/working-line";
+import {
+  mergeElapsed,
+  mergePhaseText,
+  mergeWaitingText,
+  type MergeStatus,
+} from "../../../shared/conversation/merge-status";
+import {
+  prMergeSpinning,
+  prMergeStateText,
+  type PrMergeStatus,
+} from "../../../shared/conversation/pr-merge-status";
 import type { ConversationActions } from "../../lib/conversation/actions";
 import { ConversationApiError } from "../../lib/conversation/api";
-import { mergedMessage } from "../../lib/conversation/merge-approval";
+import { failedIssuesMessage, mergedMessage } from "../../lib/conversation/merge-approval";
 import { MergeApprovalButton } from "../../components/conversation/merge-approval-button";
 import type { CompletionAnswer } from "../../buffer/completion-window";
 import { loadingSkills } from "../../lib/conversation/completion";
@@ -27,7 +43,6 @@ import type {
 import { DraftSync } from "../../lib/conversation/draft-sync";
 import {
   askedLines,
-  askedTexts,
   conversationImageUrl,
   conversationImageUrlFromPath,
   eventLines,
@@ -36,7 +51,9 @@ import {
   stoppedText,
   type ConversationLine,
 } from "../../lib/conversation/lines";
-import type { ConversationApi, Event, Snapshot } from "../../lib/conversation/types";
+import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
+import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
+import { hasMatch as textHasMatch } from "../../lib/conversation/search-picker";
 import { relatedTargets } from "../../lib/conversation/related";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
 import { useLifecycleData, type LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
@@ -95,6 +112,7 @@ import {
   type SelectionTracker,
 } from "../stock";
 import {
+  HighlightedText,
   notFoundMessage,
   ScreenMessage,
   Sheet,
@@ -112,7 +130,7 @@ export type PhoneConversationServices = {
   store(this: void, id: string): ConversationStore;
   show(this: void, store: ConversationStore): () => void;
   actions: ConversationActions;
-  api: Pick<ConversationApi, "upload" | "merge" | "projectSettings">;
+  api: Pick<ConversationApi, "upload" | "merge" | "prMerge" | "projectSettings" | "preview">;
   recap: Pick<RecapApi, "read">;
   progress?: ProgressApi;
   watchTimeline?: LifecycleFeed;
@@ -162,6 +180,9 @@ const toolTypes = new Set(["tool_use", "tool_result", "diff", "permission_decisi
 const messageMs = 3000;
 const retractPending = "送った発言を取り消しています。入力欄は、取り消しの結果が出てから使えます";
 const reason = (error: unknown) => (error instanceof Error ? error.message : "操作に失敗しました");
+const allowedAnswerImageTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const maxAnswerImageBytes = 5 * 1024 * 1024;
+const maxAnswerImages = 20;
 const firstInstructionHint =
   "指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。";
 
@@ -187,6 +208,7 @@ class PhoneConversation {
   private localAnswers: { seq: number; answers: Answers } | null = null;
   private answerSaving: Promise<boolean> | null = null;
   private cancelAnswerSave: (() => void) | null = null;
+  private answerUploads = new Map<string, { count: number; promises: Set<Promise<void>> }>();
   private cancelSave: (() => void) | null = null;
   private cancelMessage: (() => void) | null = null;
   private visible = true;
@@ -336,8 +358,14 @@ class PhoneConversation {
     this.showWhenLoaded();
     if (this.services.connection.snapshot()) this.saveUnsaved();
     this.tracking.open(this.store.receivedThrough());
+    const current = this.store.state.data!;
     const position = openPosition(
-      shownEvents(this.store.events, this.store.id, this.store.state.data!),
+      shownEvents(
+        this.store.events,
+        this.store.id,
+        current.conversation.cwd,
+        current.pendingPermission?.seq ?? null,
+      ),
       opening.lastReadSeq,
       tail || conversation.runState === "working",
     );
@@ -743,6 +771,93 @@ class PhoneConversation {
       void this.saveAnswers();
     }, 500);
   }
+  answerUploading(question: QuestionEvent, index: number): number {
+    return this.answerUploads.get(`${question.seq}:${index}`)?.count ?? 0;
+  }
+  async uploadAnswerImages(question: QuestionEvent, index: number, files: File[]): Promise<void> {
+    if (question.payload.source !== "ask_developer" || files.length === 0) return;
+    const key = `${question.seq}:${index}`;
+    const entry = this.answerUploads.get(key) ?? { count: 0, promises: new Set() };
+    this.answerUploads.set(key, entry);
+    const task = this.uploadAnswerFiles(question, index, files, entry);
+    entry.promises.add(task);
+    this.changed();
+    try {
+      await task;
+    } finally {
+      entry.promises.delete(task);
+      if (entry.count === 0 && entry.promises.size === 0) this.answerUploads.delete(key);
+      this.changed();
+    }
+  }
+  private async uploadAnswerFiles(
+    question: QuestionEvent,
+    index: number,
+    files: File[],
+    entry: { count: number; promises: Set<Promise<void>> },
+  ): Promise<void> {
+    const valid: File[] = [];
+    for (const file of files) {
+      if (!allowedAnswerImageTypes.includes(file.type) || file.size > maxAnswerImageBytes) {
+        this.notify("画像は PNG・JPEG・GIF・WebP、1 枚 5 MB までです");
+        continue;
+      }
+      if (
+        (this.answers(question)[index]?.images?.length ?? 0) + entry.count + valid.length >=
+        maxAnswerImages
+      ) {
+        this.notify("画像は 1 問に 20 枚までです");
+        break;
+      }
+      valid.push(file);
+    }
+    if (!valid.length) return;
+    entry.count += valid.length;
+    this.changed();
+    for (const file of valid) {
+      try {
+        const { image } = await this.services.api.upload(this.store.id, file);
+        entry.count -= 1;
+        this.changeAnswers(question, (answers) => {
+          const answer = answers[index] ?? { choices: [], text: null };
+          return {
+            ...answers,
+            [index]: {
+              choices: answer.choices,
+              text: answer.text,
+              images: [...(answer.images ?? []), image.id],
+            },
+          };
+        });
+        void this.saveAnswers();
+      } catch (error) {
+        entry.count -= 1;
+        this.notify(reason(error));
+      }
+      this.changed();
+    }
+  }
+  removeAnswerImage(question: QuestionEvent, index: number, imageId: string): void {
+    const current = this.answers(question)[index];
+    if (!current?.images?.includes(imageId)) return;
+    this.changeAnswers(question, (answers) => {
+      const answer = answers[index];
+      if (!answer?.images?.includes(imageId)) return answers;
+      const images = answer.images.filter((id) => id !== imageId);
+      const { images: _, ...rest } = answer;
+      return { ...answers, [index]: images.length ? { ...rest, images } : rest };
+    });
+    void this.saveAnswers();
+  }
+  private async waitAnswerUploads(question: QuestionEvent): Promise<void> {
+    for (;;) {
+      const pending = [...this.answerUploads.entries()]
+        .filter(([key]) => key.startsWith(`${question.seq}:`))
+        .flatMap(([, entry]) => [...entry.promises]);
+      if (!pending.length) return;
+      await Promise.allSettled(pending);
+    }
+  }
   private flushAnswers(): void {
     if (!this.cancelAnswerSave) return;
     this.cancelAnswerSave();
@@ -793,17 +908,21 @@ class PhoneConversation {
       }
     }
   }
+  async cancelQuestion(): Promise<void> {
+    await this.run(() => this.services.actions.cancelQuestion(this.store.id));
+  }
   async sendAnswers(question: QuestionEvent): Promise<void> {
     this.cancelAnswerSave?.();
     this.cancelAnswerSave = null;
     this.sending = true;
     this.changed();
     try {
+      await this.waitAnswerUploads(question);
       if (!(await this.saveAnswers())) return;
       const answers = this.answers(question);
       const count = answeredCount(answers);
       if (count === 0) {
-        this.notify("回答がまだありません。選択肢を選ぶか、文章で答えてください");
+        this.notify("回答がまだありません。選択肢を選ぶか、回答を書いてください");
         return;
       }
       await this.services.actions.sendAnswers(
@@ -822,12 +941,17 @@ class PhoneConversation {
 }
 
 function withText(answers: Answers, index: number, text: string): Answers {
-  return { ...answers, [index]: { choices: answers[index]?.choices ?? [], text } };
+  const answer = answers[index];
+  return {
+    ...answers,
+    [index]: { ...answer, choices: answer?.choices ?? [], text },
+  };
 }
 
 function answeredCount(answers: Answers): number {
-  return Object.values(answers).filter((answer) => answer.choices.length || answer.text?.trim())
-    .length;
+  return Object.values(answers).filter(
+    (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
+  ).length;
 }
 
 function toggle(answers: Answers, index: number, label: string, multi: boolean): Answers {
@@ -845,82 +969,202 @@ function QuestionBlock({
   state,
   answers,
   conversation,
+  terms,
+  onOpenImages,
 }: {
   question: QuestionEvent;
   state: "pending" | "answered" | "retired";
   answers: Answers;
-  conversation: PhoneConversation;
+  conversation?: PhoneConversation | null;
+  terms?: readonly string[];
+  onOpenImages: OpenImages;
 }) {
   const pending = state === "pending";
+  const [openFree, setOpenFree] = useState<Record<number, boolean>>({});
+  const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
   const count = answeredCount(answers);
   const total = question.payload.questions.length;
+  const imageAllowed = question.payload.source === "ask_developer";
   return (
-    <div id={`event-${question.seq}`} className="flex flex-col gap-2 px-4 py-2">
-      {state === "answered" ? <p className="text-xs font-bold text-done">回答済み</p> : null}
-      {question.payload.questions.map((item, index) => (
-        <fieldset
-          key={index}
-          aria-label={`Q${index + 1}`}
-          className="rounded-lg border border-line bg-surface p-3"
-        >
-          {/* 浮かせると、折り返した質問文が枠線の上に重ならず、枠の内側に入る */}
-          <legend className="float-left w-full text-[15px] font-bold">
-            Q{index + 1}. {item.question}
-          </legend>
-          <div className="clear-both flex flex-col gap-2 pt-2">
-            {item.options.map((option) => {
-              const selected = answers[index]?.choices.includes(option.label) ?? false;
-              return (
-                <button
-                  key={option.label}
-                  type="button"
-                  aria-pressed={selected}
-                  disabled={!pending}
-                  className={`min-h-11 rounded border px-3 text-left text-[15px] ${selected ? "border-accent bg-sel font-bold" : "border-line bg-surface"} disabled:text-muted`}
-                  onClick={() =>
-                    conversation.choose(question, index, option.label, item.multi_select)
-                  }
-                >
-                  {selected ? "✓ " : ""}
-                  {option.label}
-                  {/推奨|recommended/i.test(option.description ?? "") &&
-                  !/推奨|recommended/i.test(option.label) ? (
-                    <span className="ml-2 text-xs text-accent">推奨</span>
-                  ) : null}
-                </button>
-              );
-            })}
-            {pending ? (
-              <textarea
-                data-1p-ignore=""
-                aria-label={`Q${index + 1} に文章で答える`}
-                placeholder="文章で答える"
-                rows={1}
-                defaultValue={answers[index]?.text ?? ""}
-                className="rounded border border-line p-2 text-base"
-                onChange={(event) => conversation.writeAnswer(question, index, event.target.value)}
-              />
-            ) : answers[index]?.text ? (
-              <p className="text-[13px]">→ あなたの回答: {answers[index].text}</p>
-            ) : null}
-          </div>
-        </fieldset>
-      ))}
+    <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
+      <div className="border-l-2 border-line pl-3">
+        {state === "answered" ? <p className="py-2 text-xs font-bold text-done">回答済み</p> : null}
+        {question.payload.questions.map((item, index) => {
+          const hasOptions = item.options.length > 0;
+          const answer = answers[index];
+          const text = answer?.text ?? "";
+          const images = pending && imageAllowed ? (answer?.images ?? []) : [];
+          const viewerImages = conversation
+            ? images.map((id, imageIndex) => ({
+                url: conversationImageUrl(conversation.store.id, id),
+                alt: `画像 ${imageIndex + 1} / ${images.length}`,
+              }))
+            : [];
+          const showInput =
+            pending &&
+            (hasOptions ? openFree[index] === true || text !== "" || images.length > 0 : true);
+          return (
+            <div key={index} role="group" aria-label={`Q${index + 1}`} className="min-w-0 py-2">
+              <p className="break-words font-bold">
+                Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
+              </p>
+              <div className="mt-1 divide-y divide-line">
+                {item.options.map((option, choice) => {
+                  const selected = answer?.choices.includes(option.label) ?? false;
+                  return (
+                    <button
+                      key={option.label}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!pending}
+                      className={`flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px] disabled:text-muted ${selected ? "bg-sel" : ""}`}
+                      onClick={() =>
+                        conversation?.choose(question, index, option.label, item.multi_select)
+                      }
+                    >
+                      <span className="min-w-0 flex-1 break-words">
+                        <span
+                          className={`block break-words font-medium ${selected ? "text-accent" : ""}`}
+                        >
+                          {selected ? "✓ " : ""}
+                          <HighlightedText
+                            text={optionDisplayName(option, choice)}
+                            terms={terms ?? []}
+                          />
+                        </span>
+                        {option.description ? (
+                          <span className="block break-words text-[12px] text-muted">
+                            <HighlightedText text={option.description} terms={terms ?? []} />
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  );
+                })}
+                {pending ? (
+                  <button
+                    type="button"
+                    className="flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px]"
+                    onClick={() => setOpenFree((current) => ({ ...current, [index]: true }))}
+                  >
+                    <span className="flex-1">
+                      <span className="block font-medium">
+                        {hasOptions ? "選択肢にない (自由に書く)" : "回答を書く"}
+                      </span>
+                      <span className="block text-[12px] text-muted">
+                        {hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く"}
+                      </span>
+                    </span>
+                  </button>
+                ) : null}
+                {showInput ? (
+                  <>
+                    <textarea
+                      data-1p-ignore=""
+                      aria-label={
+                        hasOptions ? `Q${index + 1} に自由に答える` : `Q${index + 1} への回答`
+                      }
+                      placeholder={hasOptions ? "選択肢にない場合はここに書く" : "回答を書く"}
+                      rows={2}
+                      defaultValue={text}
+                      className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6"
+                      onChange={(event) =>
+                        conversation?.writeAnswer(question, index, event.target.value)
+                      }
+                    />
+                    {imageAllowed ? (
+                      <div className="mt-2 flex items-start gap-2">
+                        <button
+                          type="button"
+                          aria-label="画像を足す"
+                          disabled={
+                            !pending ||
+                            (conversation?.sending ?? false) ||
+                            (conversation?.retracting ?? false)
+                          }
+                          className="button-content h-11 min-w-11 shrink-0 text-accent disabled:opacity-50"
+                          onClick={() => inputRefs.current[index]?.click()}
+                        >
+                          <span aria-hidden="true" className="button-icon button-icon-add" />
+                        </button>
+                        <input
+                          ref={(element) => {
+                            inputRefs.current[index] = element;
+                          }}
+                          type="file"
+                          accept="image/png,image/jpeg,image/gif,image/webp"
+                          multiple
+                          aria-label={`Q${index + 1} の回答の画像`}
+                          className="sr-only"
+                          disabled={
+                            !pending ||
+                            (conversation?.sending ?? false) ||
+                            (conversation?.retracting ?? false)
+                          }
+                          onChange={(event) => {
+                            const files = [...(event.target.files ?? [])];
+                            event.target.value = "";
+                            if (conversation && files.length)
+                              void conversation.uploadAnswerImages(question, index, files);
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <AttachedImages
+                            images={viewerImages}
+                            uploading={conversation?.answerUploading(question, index) ?? 0}
+                            disabled={
+                              !pending ||
+                              (conversation?.sending ?? false) ||
+                              (conversation?.retracting ?? false)
+                            }
+                            onOpen={(imageIndex) => onOpenImages(viewerImages, imageIndex)}
+                            onRemove={(imageIndex) => {
+                              const imageId = images[imageIndex];
+                              if (conversation && imageId)
+                                conversation.removeAnswerImage(question, index, imageId);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+              {!pending && text ? (
+                <p className="mt-1 break-words text-[14px]">
+                  → あなたの回答: <HighlightedText text={text} terms={terms ?? []} />
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
       {pending ? (
         <>
           <button
             type="button"
-            disabled={conversation.sending}
-            className="button-content min-h-11 rounded bg-accent px-3 text-[15px] font-bold text-surface disabled:opacity-50"
-            onClick={() => void conversation.sendAnswers(question)}
+            disabled={conversation?.sending}
+            className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] font-bold text-accent disabled:text-muted"
+            onClick={() => {
+              if (conversation) void conversation.sendAnswers(question);
+            }}
           >
             回答をまとめて送る ({count} / {total} 件)
           </button>
           {count > 0 && count < total ? (
-            <p className="text-[13px] text-muted">
+            <p className="py-1 text-[12px] text-wait">
               答えていない質問が {total - count} 件あります。このまま送ることもできます。
             </p>
           ) : null}
+          <button
+            type="button"
+            className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] text-wait"
+            onClick={() => {
+              if (conversation) void conversation.cancelQuestion();
+            }}
+          >
+            質問をキャンセル
+          </button>
         </>
       ) : null}
     </div>
@@ -1096,19 +1340,12 @@ function ToolGroup({
       <button
         type="button"
         aria-expanded={open}
-        className="min-h-11 w-full truncate text-left font-mono text-[13px] text-muted select-none"
+        className="min-h-11 w-full flex items-center justify-between gap-2 text-left font-mono text-[13px] text-muted select-none"
         onClick={() => quoting.toggle(itemKey(item))}
       >
-        {label}
+        <span className="min-w-0 truncate">{label}</span>
+        {images.length ? <span className="shrink-0">画像 {images.length} 件</span> : null}
       </button>
-      {images.length ? (
-        <ImageStrip images={images} numbered onOpen={(index) => onOpenImages(images, index)} />
-      ) : null}
-      {omitted ? (
-        <p className="text-[13px] text-muted select-none">
-          画像 {omitted} 件は保存できなかったため表示できません
-        </p>
-      ) : null}
       {open ? (
         <div>
           {segments.map(({ event, from, to }) => {
@@ -1134,6 +1371,24 @@ function ToolGroup({
               </div>
             );
           })}
+          {images.length || omitted ? (
+            <div className="pl-[2ch] font-mono text-xs">
+              {images.length ? (
+                <div className="font-sans text-[16px] leading-normal">
+                  <ImageStrip
+                    images={images}
+                    numbered
+                    onOpen={(index) => onOpenImages(images, index)}
+                  />
+                </div>
+              ) : null}
+              {omitted ? (
+                <p className="font-sans text-[13px] leading-normal text-muted select-none">
+                  画像 {omitted} 件は保存できなかったため表示できません
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1191,32 +1446,43 @@ function DiffBlock({
 function askedQuestions(events: readonly Event[]) {
   const uses = new Map<string, Extract<Event, { type: "tool_use" }>>();
   const asked = new Map<number, string[]>();
-  const answered = new Set<number>();
-  for (const event of events) {
+  const hidden = new Set<number>();
+  for (const event of events)
     if (event.type === "tool_use") uses.set(event.payload.tool_use_id, event);
+  for (const event of events) {
     if (event.type !== "tool_result") continue;
     const use = uses.get(event.payload.tool_use_id);
-    const texts = use ? askedTexts(use, event.payload) : null;
-    if (!use || !texts) continue;
-    asked.set(use.seq, texts);
-    answered.add(event.seq);
+    if (!use) continue;
+    const display = questionCallDisplay(use.payload, event.payload);
+    if (!display) continue;
+    if (display.format === "new") {
+      hidden.add(use.seq);
+      hidden.add(event.seq);
+    } else {
+      asked.set(use.seq, display.texts);
+      hidden.add(event.seq);
+    }
   }
-  return { asked, answered };
+  return { asked, hidden };
 }
 
-function shownEvents(events: readonly Event[], id: string, data: Snapshot): Event[] {
+function shownEvents(
+  events: readonly Event[],
+  id: string,
+  cwd: string,
+  pendingPermissionSeq: number | null,
+): Event[] {
   const owners = recordOwners(events);
-  const { cwd } = data.conversation;
-  const { answered } = askedQuestions(events);
+  const { hidden } = askedQuestions(events);
   const retired = retiredPermissionRequests(events);
   return events.filter(
     (event) =>
       !isSubagentRecord(event, owners.get(event.seq) ?? null) &&
-      !answered.has(event.seq) &&
+      !hidden.has(event.seq) &&
       (event.type === "question" ||
         event.type === "diff" ||
         (event.type === "permission_request" &&
-          (event.seq === data.pendingPermission?.seq || retired.has(event.seq))) ||
+          (event.seq === pendingPermissionSeq || retired.has(event.seq))) ||
         eventLines(event, id, cwd).length > 0),
   );
 }
@@ -1224,17 +1490,20 @@ function shownEvents(events: readonly Event[], id: string, data: Snapshot): Even
 function eventItems(
   events: readonly Event[],
   id: string,
-  data: Snapshot,
+  cwd: string,
+  pendingPermissionSeq: number | null,
   unreadSeq: number | null,
   keepSeqs: ReadonlySet<number>,
 ): Item[] {
   const owners = recordOwners(events);
-  const { asked, answered } = askedQuestions(events);
-  const visible = new Set(shownEvents(events, id, data).map((event) => event.seq));
+  const { asked, hidden } = askedQuestions(events);
+  const visible = new Set(
+    shownEvents(events, id, cwd, pendingPermissionSeq).map((event) => event.seq),
+  );
   const items: Item[] = [];
   for (const event of events) {
     if (!visible.has(event.seq) && !keepSeqs.has(event.seq)) continue;
-    if (isSubagentRecord(event, owners.get(event.seq) ?? null) || answered.has(event.seq)) continue;
+    if (isSubagentRecord(event, owners.get(event.seq) ?? null) || hidden.has(event.seq)) continue;
     const last = items.at(-1);
     const texts = asked.get(event.seq);
     if (texts) items.push({ kind: "event", event, asked: texts });
@@ -1315,6 +1584,7 @@ function EventView({
         state={pending ? "pending" : answers ? "answered" : "retired"}
         answers={pending ? conversation.answers(event) : (answers ?? {})}
         conversation={conversation}
+        onOpenImages={onOpenImages}
       />
     );
   }
@@ -1533,15 +1803,22 @@ function MarkdownBubble({
   text,
   conversation,
   onOpenImages,
+  highlight,
 }: {
   text: string;
   conversation: string;
   onOpenImages: OpenImages;
+  highlight?: readonly string[];
 }) {
   const wide = useMemo(() => hasWideBlock(text), [text]);
   return (
     <div className={`${wide ? "w-[85%]" : "max-w-[85%]"} min-w-0 rounded-lg bg-sel px-3 py-2`}>
-      <Markdown text={text} imageConversation={conversation} onOpenImages={onOpenImages} />
+      <Markdown
+        text={text}
+        imageConversation={conversation}
+        onOpenImages={onOpenImages}
+        highlight={highlight}
+      />
     </div>
   );
 }
@@ -1855,6 +2132,145 @@ function ConversationWorkingRow({ conversation }: { conversation: PhoneConversat
   );
 }
 
+function MergeProgressPanel({
+  merge,
+  motion,
+  now,
+  schedule,
+}: {
+  merge: Extract<MergeStatus, { state: "merging" }>;
+  motion: MotionPreference;
+  now: () => number;
+  schedule: Schedule;
+}) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  useTicks(schedule, 1000, true);
+  const elapsed = mergeElapsed(merge.startedAt, now());
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p className="text-[15px] text-doing tabular-nums">
+        <span aria-hidden="true" className="inline-block w-[1em] text-center">
+          <WorkingMark still={reduced} schedule={schedule} />
+        </span>{" "}
+        マージしています… (<span aria-live="off">{elapsed}</span>)
+      </p>
+      <p role="status" className="mt-1 text-[12px] text-muted">
+        {mergePhaseText(merge.phase, merge.issue)}
+      </p>
+    </div>
+  );
+}
+
+function MergeFailedPanel({
+  error,
+  disabled,
+  onRetry,
+}: {
+  error: string;
+  disabled: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="alert" className="text-[15px] text-wait">
+        {error}
+      </p>
+      <button
+        type="button"
+        disabled={disabled}
+        className="mt-2 min-h-[44px] w-full rounded-lg border border-line bg-raised text-[15px] font-bold disabled:opacity-50"
+        onClick={onRetry}
+      >
+        もう一度マージする
+      </button>
+    </div>
+  );
+}
+
+function MergeQueuePanel({ position }: { position: number }) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="status" className="text-[15px] text-muted">
+        {mergeWaitingText(position)}
+      </p>
+    </div>
+  );
+}
+
+function MergedPanel({ text, failed }: { text: string; failed: string | null }) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p className="text-[15px] text-muted">{text}</p>
+      {failed !== null ? <p className="mt-1 text-[15px] text-wait">{failed}</p> : null}
+    </div>
+  );
+}
+
+function PrMergeStatusPanel({
+  prMerge,
+  motion,
+  schedule,
+}: {
+  prMerge: PrMergeStatus;
+  motion: MotionPreference;
+  schedule: Schedule;
+}) {
+  const reduced = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const spinning = prMergeSpinning(prMerge);
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="status" className={spinning ? "text-[15px] text-doing" : "text-[15px] text-muted"}>
+        {spinning ? (
+          <>
+            <span aria-hidden="true" className="inline-block w-[1em] text-center">
+              <WorkingMark still={reduced} schedule={schedule} />
+            </span>{" "}
+          </>
+        ) : null}
+        {prMergeStateText(prMerge)}
+      </p>
+    </div>
+  );
+}
+
+function PrMergeWaitingPanel({
+  reason,
+  hasOpenPr,
+  disabled,
+  onContinue,
+  onMerge,
+  onPrMerge,
+}: {
+  reason: string;
+  hasOpenPr: boolean;
+  disabled: boolean;
+  onContinue: () => void;
+  onMerge: () => void;
+  onPrMerge: () => void;
+}) {
+  return (
+    <div className="mx-4 my-3 rounded-lg border border-line bg-surface p-3">
+      <p role="alert" className="text-[15px] text-wait">
+        {reason}
+      </p>
+      {hasOpenPr ? (
+        <button
+          type="button"
+          disabled={disabled}
+          className="mt-2 min-h-[44px] w-full rounded-lg border border-line bg-raised text-[15px] font-bold disabled:opacity-50"
+          onClick={onContinue}
+        >
+          もう一度 PR のマージを続ける
+        </button>
+      ) : (
+        <div className="mt-2">
+          <MergeApprovalButton disabled={disabled} onMerge={onMerge} onPrMerge={onPrMerge} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Timeline({
   conversation,
   opening,
@@ -1880,9 +2296,14 @@ function Timeline({
     new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
   const unreadSeq = opening.tail ? null : opening.unreadSeq;
   const related = relatedTargets(data.relatedConversations ?? [], store.events);
-  const items = eventItems(store.events, store.id, data, unreadSeq, new Set(related.keys())).filter(
-    (item) => item.kind !== "event" || item.event.seq !== hiddenSeq,
-  );
+  const items = eventItems(
+    store.events,
+    store.id,
+    data.conversation.cwd,
+    data.pendingPermission?.seq ?? null,
+    unreadSeq,
+    new Set(related.keys()),
+  ).filter((item) => item.kind !== "event" || item.event.seq !== hiddenSeq);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const group = arrival
       ? items.find(
@@ -2194,6 +2615,11 @@ function ConversationView({
     services.windows.snapshot,
   );
   const data = store.state.data!;
+  const { data: project } = useSWR(
+    data.merge?.state === "merged" ? ["phone-project-settings", data.conversation.projectId] : null,
+    () => services.api.projectSettings(data.conversation.projectId),
+  );
+  const defaultBranch = project?.defaultBranch ?? "";
   const heading = title(data);
   const working = store.working();
   const decisionPending =
@@ -2254,15 +2680,36 @@ function ConversationView({
       if (merging) return;
       setMerging(true);
       try {
-        const project = await services.api.projectSettings(data.conversation.projectId);
-        const result = await services.api.merge(store.id);
-        if (result.result === "merged") {
-          services.flash(mergedMessage(heading, project.defaultBranch, result.failedIssues));
-          navigation.home();
-          return;
-        }
-        notify(result.message);
+        await services.api.merge(store.id);
         await store.refresh().catch(() => undefined);
+      } catch (error) {
+        const message = reason(error);
+        await store.refresh().catch(() => undefined);
+        const state = store.state.data?.merge;
+        if (
+          state?.state === "queued" ||
+          state?.state === "merging" ||
+          state?.state === "failed" ||
+          state?.state === "merged"
+        )
+          return;
+        notify(message);
+      } finally {
+        setMerging(false);
+      }
+    });
+  const requestPrMerge = () =>
+    act(async () => {
+      if (merging) return;
+      setMerging(true);
+      try {
+        await services.api.prMerge(store.id);
+        await store.refresh().catch(() => undefined);
+      } catch (error) {
+        const message = reason(error);
+        await store.refresh().catch(() => undefined);
+        if (store.state.data?.prMerge) return;
+        notify(message);
       } finally {
         setMerging(false);
       }
@@ -2409,10 +2856,55 @@ function ConversationView({
                   onOpenImages={navigation.openViewer}
                   navigation={navigation}
                 />
-                {parent === null && data.currentStage === "merge_approval" ? (
-                  <div className="px-4 pb-3">
-                    <MergeApprovalButton disabled={busy || merging} onPress={() => void merge()} />
-                  </div>
+                {parent === null && data.conversation.closedAt === null ? (
+                  data.merge?.state === "merging" ? (
+                    <MergeProgressPanel
+                      merge={data.merge}
+                      motion={services.motion}
+                      now={() => services.env.now()}
+                      schedule={(callback, ms) => services.env.schedule(callback, ms)}
+                    />
+                  ) : data.merge?.state === "queued" ? (
+                    <MergeQueuePanel position={data.merge.position} />
+                  ) : data.merge?.state === "failed" ? (
+                    <MergeFailedPanel
+                      error={data.merge.error}
+                      disabled={busy || merging}
+                      onRetry={() => void merge()}
+                    />
+                  ) : data.merge?.state === "merged" ? (
+                    <MergedPanel
+                      text={defaultBranch === "" ? "" : mergedMessage(heading, defaultBranch)}
+                      failed={
+                        data.merge.failedIssues.length
+                          ? failedIssuesMessage(data.merge.failedIssues)
+                          : null
+                      }
+                    />
+                  ) : data.prMerge?.state === "waiting_human" ? (
+                    <PrMergeWaitingPanel
+                      reason={data.prMerge.reason ?? ""}
+                      hasOpenPr={data.currentStage === "pr" && data.prMerge.number !== null}
+                      disabled={busy || merging}
+                      onContinue={() => void requestPrMerge()}
+                      onMerge={() => void merge()}
+                      onPrMerge={() => void requestPrMerge()}
+                    />
+                  ) : data.prMerge != null ? (
+                    <PrMergeStatusPanel
+                      prMerge={data.prMerge}
+                      motion={services.motion}
+                      schedule={(callback, ms) => services.env.schedule(callback, ms)}
+                    />
+                  ) : data.currentStage === "merge_approval" ? (
+                    <div className="px-4 pb-3">
+                      <MergeApprovalButton
+                        disabled={busy || merging}
+                        onMerge={() => void merge()}
+                        onPrMerge={() => void requestPrMerge()}
+                      />
+                    </div>
+                  ) : null
                 ) : null}
                 {fresh ? (
                   <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
@@ -2560,10 +3052,6 @@ function ConversationView({
       <StockPromptSheet host={host} onStocked={tracker.clear} />
       {sheet === "more" ? (
         <Sheet title={parent ? "このスレッド" : "この会話"} onClose={navigation.closeSheet}>
-          <SheetButton
-            label="会話の設定"
-            onPress={() => navigation.openSheet("conversation-settings")}
-          />
           {more.map((item) => (
             <SheetButton key={item.label} label={item.label} onPress={item.press} />
           ))}
@@ -2584,6 +3072,7 @@ function ConversationView({
             now,
           })}
           onClose={navigation.closeSheet}
+          onOpenSettings={() => navigation.openSheet("conversation-settings")}
         />
       ) : null}
       {sheet === "stock" ? (
@@ -2875,3 +3364,292 @@ export function ConversationScreen({
 
 export const threadTitle = (data: NonNullable<ConversationStore["state"]["data"]>) =>
   `スレッド: ${data.conversation.title.split("\n")[0]}`;
+
+function previewEventHasMatch(
+  event: Event,
+  asked: readonly string[] | undefined,
+  id: string,
+  cwd: string,
+  terms: readonly string[],
+): boolean {
+  if (asked) return asked.some((text) => textHasMatch(text, terms));
+  if (event.type === "question")
+    return event.payload.questions.some(
+      (item) =>
+        textHasMatch(item.question, terms) ||
+        item.options.some((option) => textHasMatch(option.label, terms)),
+    );
+  return eventLines(event, id, cwd).some(
+    (line) => (line.kind === "text" || line.kind === "ask") && textHasMatch(line.text, terms),
+  );
+}
+
+function PreviewEvent({
+  event,
+  asked,
+  id,
+  cwd,
+  now,
+  terms,
+  answeredMap,
+  retiredPermissions,
+  onOpenImages,
+}: {
+  event: Event;
+  asked: readonly string[] | undefined;
+  id: string;
+  cwd: string;
+  now: () => number;
+  terms: readonly string[];
+  answeredMap: ReadonlyMap<string, Answers>;
+  retiredPermissions: ReadonlySet<number>;
+  onOpenImages: OpenImages;
+}) {
+  if (asked)
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="AI" at={event.createdAt} now={now} />
+        <Markdown
+          text={asked.join("\n\n")}
+          imageConversation={id}
+          onOpenImages={onOpenImages}
+          highlight={terms}
+        />
+      </div>
+    );
+  if (event.type === "assistant_text")
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="AI" at={event.createdAt} now={now} />
+        <Markdown
+          text={event.payload.text}
+          imageConversation={id}
+          onOpenImages={onOpenImages}
+          highlight={terms}
+        />
+      </div>
+    );
+  if (event.type === "question") {
+    const answers = answeredMap.get(event.payload.request_id);
+    return (
+      <QuestionBlock
+        question={event}
+        state={answers ? "answered" : "retired"}
+        answers={answers ?? {}}
+        conversation={null}
+        terms={terms}
+        onOpenImages={onOpenImages}
+      />
+    );
+  }
+  if (event.type === "permission_request" && retiredPermissions.has(event.seq))
+    return <Separator text={retiredPermissionText(event)} />;
+  const lines = eventLines(event, id, cwd);
+  if (lines.length === 0) return null;
+  if (lines[0]!.kind === "separator")
+    return <Separator text={lines.map((line) => line.text).join(" ")} />;
+  if (lines[0]!.kind === "speaker" && lines[0]!.text === "mantra") {
+    const body = lines.slice(1).map((line) => line.text);
+    return (
+      <div className="mx-4 my-2 border-l-2 border-line pl-3">
+        <Speaker who="mantra" at={event.createdAt} now={now} />
+        <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">
+          <HighlightedText text={body.join("\n")} terms={terms} />
+        </p>
+      </div>
+    );
+  }
+  if (lines[0]!.kind === "speaker") {
+    const body = lines.slice(1);
+    const images = body.flatMap((line) => (line.image ? [line.image] : []));
+    const text = body.filter((line) => !line.image);
+    const source = text.map((line) => line.text).join("\n");
+    return (
+      <div className="flex flex-col items-end px-4 py-2">
+        <Speaker who="あなた" at={event.createdAt} now={now} />
+        {text[0]?.markdown ? (
+          <MarkdownBubble
+            text={source}
+            conversation={id}
+            onOpenImages={onOpenImages}
+            highlight={terms}
+          />
+        ) : text.length ? (
+          <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
+            <HighlightedText text={source} terms={terms} />
+          </p>
+        ) : null}
+        {images.length ? (
+          <ImageStrip
+            images={images}
+            numbered
+            right
+            onOpen={(index) => onOpenImages(images, index)}
+          />
+        ) : null}
+      </div>
+    );
+  }
+  return <Separator text={lines.map((line) => line.text).join(" ")} />;
+}
+
+function SearchPreviewBody({
+  preview,
+  terms,
+  now,
+  onOpenImages,
+}: {
+  preview: ConversationHistory;
+  terms: readonly string[];
+  now: () => number;
+  onOpenImages: OpenImages;
+}) {
+  const id = preview.id ?? "";
+  const cwd = preview.cwd;
+  const retracted = new Set(
+    preview.events.flatMap((event) => (event.type === "retracted" ? [event.payload.seq] : [])),
+  );
+  const events = preview.events.filter((event) => !retracted.has(event.seq));
+  const answered = new Map<string, Answers>();
+  for (const event of events)
+    if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
+  const retired = retiredPermissionRequests(events);
+  const items = eventItems(events, id, cwd, null, null, new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const quoting: Quoting = {
+    marks: new Map(),
+    expanded,
+    toggle: (key) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+  };
+  const prepared = items.map((item) => {
+    const lines = itemLines(item, id, cwd, expanded);
+    const indexes = lines.map(() => undefined);
+    return { item, lines, indexes };
+  });
+  const firstMatch = prepared.findIndex(
+    ({ item }) =>
+      item.kind === "event" && previewEventHasMatch(item.event, item.asked, id, cwd, terms),
+  );
+  const scrolled = useRef(false);
+  return (
+    <div className="max-h-[60vh] overflow-y-auto px-3 py-3 text-[15px] leading-6">
+      {prepared.map((entry, index) => {
+        const { item } = entry;
+        return (
+          <div
+            key={itemKey(item)}
+            ref={
+              index === firstMatch
+                ? (element) => {
+                    if (!element || scrolled.current) return;
+                    const mark = element.querySelector("mark");
+                    if (mark) {
+                      scrolled.current = true;
+                      mark.scrollIntoView?.({ block: "start" });
+                    }
+                  }
+                : undefined
+            }
+          >
+            {item.kind === "tools" ? (
+              <ToolGroup
+                prepared={entry}
+                quoting={quoting}
+                id={id}
+                cwd={cwd}
+                arrival={null}
+                onOpenImages={onOpenImages}
+              />
+            ) : (
+              <PreviewEvent
+                event={item.event}
+                asked={item.asked}
+                id={id}
+                cwd={cwd}
+                now={now}
+                terms={terms}
+                answeredMap={answered}
+                retiredPermissions={retired}
+                onOpenImages={onOpenImages}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export type SearchPreviewTarget = {
+  id: string;
+  title: string;
+  terms: readonly string[];
+};
+
+export function SearchPreviewSheet({
+  target,
+  load,
+  now,
+  onOpen,
+  onClose,
+  onOpenImages,
+}: {
+  target: SearchPreviewTarget;
+  load: (id: string, signal?: AbortSignal) => Promise<ConversationHistory>;
+  now: () => number;
+  onOpen: () => void;
+  onClose: () => void;
+  onOpenImages: OpenImages;
+}) {
+  const { data, error, mutate } = useSWR(["phone-search-preview", target.id], ([, id]) => load(id));
+  return (
+    <Sheet
+      title={target.title}
+      onClose={onClose}
+      showClose={false}
+      action={
+        <button
+          type="button"
+          className="button-content h-11 min-w-11 px-2 text-[15px] font-bold text-accent"
+          onClick={onOpen}
+        >
+          開く
+        </button>
+      }
+    >
+      {error ? (
+        <div className="flex flex-col items-start gap-2 px-4 py-3 text-[13px]">
+          <p role="status" className="text-muted">
+            会話の履歴を取得できませんでした
+          </p>
+          <button
+            type="button"
+            className="min-h-11 rounded border border-line px-3 text-accent"
+            onClick={() => void mutate()}
+          >
+            再試行
+          </button>
+        </div>
+      ) : !data ? (
+        <p role="status" className="p-4 text-[13px] text-muted">
+          読み込み中
+        </p>
+      ) : data.events.length === 0 ? (
+        <p className="p-4 text-[13px] text-muted">表示できる発言はありません</p>
+      ) : (
+        <SearchPreviewBody
+          key={target.id}
+          preview={data}
+          terms={target.terms}
+          now={now}
+          onOpenImages={onOpenImages}
+        />
+      )}
+    </Sheet>
+  );
+}

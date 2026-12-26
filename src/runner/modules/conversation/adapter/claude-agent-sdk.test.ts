@@ -1,4 +1,7 @@
 import { ChildProcess } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { historyInstructions } from "../domain/history-instructions";
@@ -29,6 +32,7 @@ import { CliForkOutcomeUnknown, CliHistoryNotFound } from "../usecase/cli-histor
 import { AsyncQueue } from "../../../../shared/async-queue";
 import type {
   McpSdkServerConfigWithInstance,
+  McpServerStatus,
   Options,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -437,7 +441,9 @@ it("complete は会話から独立した記録なしの 1 番の呼び出しで�
     tools: [],
     settingSources: ["user"],
     persistSession: false,
-    maxTurns: 1,
+    maxTurns: 2,
+    systemPrompt:
+      "system\n\nこの呼び出しではツールを使えない。ファイルの読み書きやコマンドの実行を試さず、渡された資料だけから答える",
   });
   expect(captured?.model).toBeUndefined();
   expect(captured?.effort).toBeUndefined();
@@ -856,6 +862,80 @@ it("アプリのツールは最上位に余分なキーを付けた呼び出し�
   const results = [await call(1, { text: "a" }), await call(2, { text: "b", note: "x" })];
 
   expect({ results, received }).toEqual({ results: [false, true], received: [{ text: "a" }] });
+  await server.instance.close();
+  session.close();
+});
+
+it("アプリのツールが返す内容ブロックを、文字と画像の内容ブロックのまま MCP の結果に並べる", async () => {
+  let options: Options | undefined;
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk({
+    query: (args) => {
+      options = args.options;
+      return {
+        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+        interrupt: () => Promise.resolve(),
+        stopTask: () => Promise.resolve(),
+        supportedCommands: () => Promise.resolve([]),
+        close: () => messages.close(),
+      };
+    },
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const image = Buffer.from("image-bytes");
+  const session = sdk.open({
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "default",
+    appendSystemPrompt: "",
+    appTools: [
+      {
+        name: "ask_developer",
+        description: "質問を渡す",
+        input: {},
+        alwaysLoad: true,
+        handler: () =>
+          Promise.resolve({
+            text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)",
+            isError: false,
+            content: [
+              { type: "text", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+              { type: "image", mediaType: "image/png", data: image },
+            ],
+          }),
+      },
+    ],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  });
+  const server = options?.mcpServers?.mantra;
+  if (server?.type !== "sdk") throw new Error("アプリのツールのサーバーがありません。");
+  const sent: { id?: unknown; result?: { content?: unknown } }[] = [];
+  const transport: Transport = {
+    start: () => Promise.resolve(),
+    send: (message) => {
+      sent.push(message as (typeof sent)[number]);
+      return Promise.resolve();
+    },
+    close: () => Promise.resolve(),
+  };
+  await server.instance.connect(transport);
+  transport.onmessage?.({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "ask_developer", arguments: {} },
+  });
+  await expect.poll(() => sent.find((message) => message.id === 1)).toBeDefined();
+  expect(sent.find((message) => message.id === 1)?.result?.content).toEqual([
+    { type: "text", text: "開発者の回答:\nQ: 画面は?\nA: (画像 1 枚)" },
+    { type: "image", data: image.toString("base64"), mimeType: "image/png" },
+  ]);
   await server.instance.close();
   session.close();
 });
@@ -2131,6 +2211,221 @@ function openParams(overrides: Partial<OpenParams> = {}): OpenParams {
   };
 }
 
+function readOnlyQuery(
+  onOptions: (options: Options) => void,
+  options: { servers?: McpServerStatus[]; close?: () => void } = {},
+) {
+  return ({ options: queryOptions }: { options?: Options }) => {
+    onOptions(queryOptions!);
+    const messages = new AsyncQueue<unknown>();
+    return {
+      [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+      mcpServerStatus: async () => options.servers ?? [],
+      interrupt: async () => {},
+      stopTask: async () => {},
+      supportedCommands: async () => [],
+      initializationResult: async () => ({}),
+      close: () => {
+        options.close?.();
+        messages.close();
+      },
+    };
+  };
+}
+
+it("改善案の AI のセッションは読み取りと検索のツールだけを渡し、roots の外の読み取りと検索を断る", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "claude-readonly-")));
+  try {
+    const work = join(root, "work");
+    const agents = join(work, "agents");
+    const single = join(work, "single.md");
+    const outside = join(root, "outside.md");
+    mkdirSync(agents, { recursive: true });
+    mkdirSync(join(work, "agents2"));
+    writeFileSync(join(agents, "a.md"), "中\n");
+    writeFileSync(join(work, "agents2", "b.md"), "境界\n");
+    writeFileSync(single, "単一\n");
+    writeFileSync(outside, "外\n");
+    symlinkSync(outside, join(agents, "link.md"));
+    let captured: Options | undefined;
+    const settingsCalls: { cwd: string; settingSources?: unknown }[] = [];
+    const sdk = new ClaudeAgentSdk({
+      query: readOnlyQuery((options) => {
+        captured = options;
+      }),
+      forkSession: async () => ({ sessionId: "unused" }),
+      resolveSettings: async (options) => {
+        settingsCalls.push(options);
+        return { effective: { enabledPlugins: { "foo@bar": true } } };
+      },
+    });
+    const session = sdk.open(
+      openParams({
+        cwd: work,
+        readOnlyTools: { roots: [agents, single] },
+        appendSystemPrompt: "追加",
+        appTools: [
+          {
+            name: "x",
+            description: "x",
+            input: {},
+            alwaysLoad: true,
+            handler: async () => ({ text: "", isError: false }),
+          },
+        ],
+        harness: { path: "/harness" },
+      }),
+    );
+    expect((await session.initialized?.())?.isOk()).toBe(true);
+    session.close();
+    expect(settingsCalls).toEqual([{ cwd: work, settingSources: ["user"] }]);
+    expect(captured).toMatchObject({
+      cwd: work,
+      tools: ["Read", "Grep", "Glob"],
+      settingSources: ["user"],
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+      strictMcpConfig: true,
+      settings: {
+        cleanupPeriodDays: 36500,
+        disableAllHooks: true,
+        enabledPlugins: { "timeline@claude-timeline": false, "foo@bar": false },
+      },
+    });
+    expect(captured?.mcpServers).toBeUndefined();
+    expect(captured?.plugins).toBeUndefined();
+    expect(captured?.allowedTools).toBeUndefined();
+    expect(captured?.model).toBeUndefined();
+    expect(captured?.effort).toBeUndefined();
+    const hook = captured?.hooks?.PreToolUse?.[0]?.hooks[0];
+    if (!hook) throw new Error("PreToolUse が登録されていません。");
+    const run = (toolName: string, toolInput: unknown) =>
+      hook(
+        {
+          hook_event_name: "PreToolUse",
+          session_id: "session",
+          transcript_path: "/transcript",
+          cwd: work,
+          tool_name: toolName,
+          tool_input: toolInput,
+          tool_use_id: "tool",
+        },
+        "tool",
+        { signal: new AbortController().signal },
+      );
+    const deny = {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: "読める範囲の外のファイルは読めません。",
+      },
+    };
+    expect(await run("Read", { file_path: join(agents, "a.md") })).toEqual({});
+    expect(await run("Read", { file_path: "agents/a.md" })).toEqual({});
+    expect(await run("Read", { file_path: single })).toEqual({});
+    expect(await run("Read", { file_path: outside })).toEqual(deny);
+    expect(await run("Read", { file_path: join(agents, "link.md") })).toEqual(deny);
+    expect(await run("Read", { file_path: join(work, "agents2", "b.md") })).toEqual(deny);
+    expect(await run("Grep", { path: agents, pattern: "中" })).toEqual({});
+    expect(await run("Grep", { pattern: "中" })).toEqual(deny);
+    expect(await run("Grep", { path: agents, pattern: "../outside.md" })).toEqual(deny);
+    expect(await run("Grep", { path: agents, pattern: "/etc/passwd" })).toEqual(deny);
+    expect(await run("Glob", { path: agents, pattern: "*.md" })).toEqual({});
+    expect(await run("Bash", { command: "ls" })).toEqual({});
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("改善案の AI のセッションは MCP サーバーが残っていれば指示を送る前に閉じて失敗にする", async () => {
+  let closed = false;
+  const sdk = new ClaudeAgentSdk({
+    query: readOnlyQuery(() => {}, {
+      servers: [{ name: "mantle", status: "connected" }],
+      close: () => {
+        closed = true;
+      },
+    }),
+    forkSession: async () => ({ sessionId: "unused" }),
+    resolveSettings: async () => ({ effective: {} }),
+  });
+  const session = sdk.open(openParams({ cwd: "/work", readOnlyTools: { roots: ["/work"] } }));
+  const result = await session.initialized?.();
+  expect({ error: result?.isErr(), closed }).toEqual({ error: true, closed: true });
+});
+
+it("改善案の AI のセッションは、Ollama Cloud では選んだモデルと effort max を渡し、デフォルトではモデルと effort を渡さない", async () => {
+  const seen: { options: Options; settingSources: unknown }[] = [];
+  const resolvedSources: unknown[] = [];
+  const sdk = new ClaudeAgentSdk(
+    {
+      query: (args) => {
+        seen.push({
+          options: args.options!,
+          settingSources: undefined,
+        });
+        const messages = new AsyncQueue<unknown>();
+        return {
+          [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+          mcpServerStatus: async () => [],
+          interrupt: async () => {},
+          stopTask: async () => {},
+          supportedCommands: async () => [],
+          initializationResult: async () => ({}),
+          close: () => messages.close(),
+        };
+      },
+      forkSession: async () => ({ sessionId: "unused" }),
+      resolveSettings: async (options) => {
+        resolvedSources.push(options.settingSources);
+        return { effective: {} };
+      },
+    },
+    undefined,
+    undefined,
+    undefined,
+    {
+      ollama: new OllamaCloud({ apiKey: () => "secret" }),
+      environment: () => ({ PATH: "/usr/bin" }),
+    },
+  );
+  const plain = sdk.open(openParams({ cwd: "/work", readOnlyTools: { roots: ["/work"] } }));
+  await plain.initialized?.();
+  plain.close();
+  const cloud = sdk.open(
+    openParams({
+      cwd: "/work",
+      apiProvider: "ollama-cloud",
+      model: "deepseek-v4.1-flash:1214",
+      effort: "max",
+      readOnlyTools: { roots: ["/work"] },
+    }),
+  );
+  await cloud.initialized?.();
+  cloud.close();
+  expect(seen).toHaveLength(2);
+  expect({
+    model: seen[0]!.options.model,
+    effort: seen[0]!.options.effort,
+    settingSources: seen[0]!.options.settingSources,
+  }).toEqual({
+    model: undefined,
+    effort: undefined,
+    settingSources: ["user"],
+  });
+  expect(resolvedSources[0]).toEqual(["user"]);
+  expect({
+    model: seen[1]!.options.model,
+    effort: seen[1]!.options.effort,
+    settingSources: seen[1]!.options.settingSources,
+  }).toEqual({
+    model: "deepseek-v4.1-flash:1214",
+    effort: "max",
+    settingSources: [],
+  });
+  expect(resolvedSources[1]).toEqual([]);
+});
+
 it("Ollama Cloud とデフォルトの実行で接続先と認証の環境変数が混ざらず、子のモデルにも選んだモデルを渡し、Ollama Cloud の会話にだけ effort max を渡す", () => {
   const seen: Options[] = [];
   const messages = new AsyncQueue<unknown>();
@@ -2901,9 +3196,26 @@ describe("Fireworks", () => {
     });
   });
 
-  it("（US-083）Fireworks の会話では、利用枠を問い合わせず、利用枠のイベントを流さず、上限は応答のモデルの Claude Code の値だけを使い、モデルの表示名は実行中のモデル ID にする", async () => {
+  it("（US-083）Fireworks の会話では、Nexus のプランの利用枠を問い合わせて返し、SDK の利用量の問い合わせと利用枠のイベントを使わず、上限は応答のモデルの Claude Code の値だけを使い、モデルの表示名は実行中のモデル ID にする", async () => {
     const output = new AsyncQueue<unknown>();
     let usageQueried = 0;
+    const responses = [
+      () =>
+        new Response(null, {
+          status: 200,
+          headers: {
+            "x-fireworks-account-id": "acct",
+            "x-fireworks-developer-email": "dev@example.com",
+          },
+        }),
+      () => Response.json({ users: [{ name: "accounts/acct/users/u1" }] }),
+      () =>
+        Response.json({
+          rollingWindow: { usedPercent: 2.9637631725, endTime: "2026-12-25T18:07:44Z" },
+          monthly: { usedPercent: 43.505420118, endTime: "2027-01-21T00:00:00Z" },
+        }),
+    ];
+    let fetches = 0;
     const sdk = new ClaudeAgentSdk(
       {
         query: () => ({
@@ -2930,17 +3242,27 @@ describe("Fireworks", () => {
             throw new Error("問い合わせない");
           }) as typeof fetch,
         }),
-        fireworks: new Fireworks({ apiKey: () => "fw-secret" }),
+        fireworks: new Fireworks({
+          apiKey: () => "fw-secret",
+          fetch: (async () => responses[fetches++]!()) as typeof fetch,
+        }),
         environment: () => ({}),
       },
     );
     const session = sdk.open(openParams({ apiProvider: "fireworks", model }));
     expect((await session.usageWindows())._unsafeUnwrap()).toEqual({
-      available: false,
-      fiveHour: null,
+      available: true,
+      fiveHour: {
+        percent: 2.9637631725,
+        resetsAt: Date.parse("2026-12-25T18:07:44Z"),
+      },
       sevenDay: null,
+      monthly: {
+        percent: 43.505420118,
+        resetsAt: Date.parse("2027-01-21T00:00:00Z"),
+      },
     });
-    expect(usageQueried).toBe(0);
+    expect({ usageQueried, fetches }).toEqual({ usageQueried: 0, fetches: 3 });
     output.push({ type: "system", subtype: "init", model, session_id: "s", tools: [] });
     output.push({ type: "rate_limit_event", rate_limit_info: { status: "rejected" } });
     output.push({

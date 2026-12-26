@@ -3,8 +3,8 @@ import { cliOpenConflictSchema, type CliWorkspace } from "../../../shared/conver
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FixedAgent } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
-import { eventKey } from "../../buffer/keymap/notation";
-import { bufferDisclosure } from "../../buffer/line";
+import { handleFinderKey, moveFinderFocus } from "../../components/conversation/ConversationFinder";
+import type { ImeBinding, ImeEditorHandle, ImeStatus } from "../../ime/input-ime";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
 import { ConversationApiError } from "./api";
 import { stepCliImport, type CliImportEvent, type CliImportState } from "./import-cli-transition";
@@ -45,6 +45,7 @@ type View = {
   retryAttempt?: { id: string; message: string };
   importState: CliImportState;
   worktrees: Worktree[];
+  ime: { status: ImeStatus; preedit: boolean };
 };
 const noTitle = "(題名なし)";
 const candidateKey = ({ id, source }: ResumeCandidate) => `${source ?? "project"}:${id}`;
@@ -65,7 +66,8 @@ export class ResumePicker {
   private stop: (() => void) | undefined;
   private nextRequest = 0;
   private state: View;
-  search: HTMLInputElement | null = null;
+  readonly ime: ImeBinding | undefined;
+  search: ImeEditorHandle | null = null;
   workspaceDefault: HTMLButtonElement | null = null;
   dialog: HTMLElement | null = null;
   previewPane: HTMLDivElement | null = null;
@@ -76,10 +78,12 @@ export class ResumePicker {
     now: () => number,
     project: StartProject | null,
     view: (picker: ResumePicker) => ReactNode,
+    ime?: ImeBinding,
   ) {
     this.controller = controller;
     this.api = api;
     this.now = now;
+    this.ime = ime;
     this.state = {
       project,
       query: "",
@@ -93,6 +97,7 @@ export class ResumePicker {
       problem: null,
       importState: "idle",
       worktrees: [],
+      ime: { status: "off", preedit: false },
     };
     this.modal = { content: view(this), receiveKey: this.receiveKey };
   }
@@ -113,6 +118,10 @@ export class ResumePicker {
     this.state = { ...this.state, ...patch };
     this.watches.forEach((listener) => listener());
   }
+  setImeState = (next: { status: ImeStatus; preedit: boolean }) => {
+    if (this.state.ime.status === next.status && this.state.ime.preedit === next.preedit) return;
+    this.set({ ime: next });
+  };
   private step(event: ResumeEvent) {
     const { state, effects } = stepResume(this.machine, event);
     this.machine = state;
@@ -210,6 +219,7 @@ export class ResumePicker {
       problem,
       retryAttempt: undefined,
       worktrees: [],
+      ime: { ...this.state.ime, preedit: false },
     });
     this.step({ kind: "chooseProject", project: project !== null });
   }
@@ -308,6 +318,7 @@ export class ResumePicker {
   };
   pick = (candidate: ResumeCandidate) => {
     if (this.state.importState !== "idle") return;
+    this.search?.cancel();
     if (candidate.source === undefined) {
       this.setProject({ id: candidate.id, name: candidate.title });
       return;
@@ -372,6 +383,7 @@ export class ResumePicker {
   confirm = () => {
     const candidate = this.state.selected;
     if (!candidate || !this.canOpen) return;
+    this.search?.cancel();
     switch (candidate.source) {
       case undefined:
         this.pick(candidate);
@@ -456,70 +468,29 @@ export class ResumePicker {
           .filter(Boolean)
           .join(" · ")
       : "";
-  private moveFocus(backwards: boolean) {
-    const elements = [
-      ...(this.dialog?.querySelectorAll<HTMLElement>(
-        `input,button:not(:disabled),${bufferDisclosure}`,
-      ) ?? []),
-    ];
-    const at = elements.indexOf(this.dialog?.ownerDocument.activeElement as HTMLElement);
-    const next =
+  private moveSelection(down: boolean) {
+    const { candidates, selected } = this.state;
+    const at = selected ? candidates.indexOf(selected) : -1;
+    const index =
       at < 0
-        ? backwards
-          ? elements.length - 1
-          : 0
-        : (at + (backwards ? -1 : 1) + elements.length) % elements.length;
-    elements[next]?.focus();
+        ? down
+          ? 0
+          : candidates.length - 1
+        : (at + (down ? 1 : -1) + candidates.length) % candidates.length;
+    if (candidates[index]) this.selectCandidate(candidates[index]);
   }
   private receiveKey = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    const key = eventKey(event);
-    if (key === "<Esc>" || (event.ctrlKey && event.key === "[")) {
-      event.preventDefault();
-      this.close();
-      return;
-    }
-    if (key === "<Tab>" || key === "<S-Tab>") {
-      event.preventDefault();
-      this.moveFocus(event.shiftKey);
-      return;
-    }
-    if (key === "<CR>" && event.repeat) {
-      event.preventDefault();
-      return;
-    }
-    if (
-      (key === "<CR>" || event.key === " ") &&
-      event.target instanceof HTMLElement &&
-      event.target.matches(bufferDisclosure)
-    ) {
-      event.preventDefault();
-      event.target.click();
-      return;
-    }
-    if (this.state.importState === "workspace") return;
-    if (event.key === "PageUp" || event.key === "PageDown") {
-      event.preventDefault();
-      const scroller = this.previewPane?.querySelector(".cm-scroller");
-      scroller?.scrollBy({ top: scroller.clientHeight * (event.key === "PageUp" ? -1 : 1) });
-      return;
-    }
-    if (this.state.importState === "pending") return;
-    const down = key === "<Down>" || key === "<C-n>";
-    if (down || key === "<Up>" || key === "<C-p>") {
-      event.preventDefault();
-      const { candidates, selected } = this.state;
-      const at = selected ? candidates.indexOf(selected) : -1;
-      const index =
-        at < 0
-          ? down
-            ? 0
-            : candidates.length - 1
-          : (at + (down ? 1 : -1) + candidates.length) % candidates.length;
-      if (candidates[index]) this.selectCandidate(candidates[index]);
-    } else if (key === "<CR>" && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      this.confirm();
-    }
+    handleFinderKey(event, {
+      close: this.close,
+      moveFocus: (backwards) => moveFinderFocus(this.dialog, backwards),
+      move: (delta) => this.moveSelection(delta === 1),
+      confirm: this.confirm,
+      previewPane: () => this.previewPane,
+      workspaceMode: this.state.importState === "workspace",
+      blocked: this.state.importState === "pending",
+      enterOnButton: (event) => event.target instanceof HTMLButtonElement,
+      receiveIme: (event) => this.search?.receiveKey(event) ?? false,
+      editKey: (event) => this.search?.editKey(event) ?? false,
+    });
   };
 }

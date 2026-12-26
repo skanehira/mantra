@@ -287,6 +287,7 @@ it.each([
       layout: {
         kind: "split",
         direction,
+        ratio: 0.5,
         children: ids.map((id) => ({ kind: "leaf", id })),
       },
       focused: "w2",

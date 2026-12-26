@@ -3,6 +3,8 @@ import type {
   ConversationStage,
   ConversationStageEventStage,
 } from "../../../../shared/activity/stage";
+import type { MergePhase } from "../../../../shared/conversation/merge-status";
+export { mergeInterruptedMessage } from "../../../../shared/conversation/merge-status";
 
 export type MergeApprovalRow = {
   conversationId: string;
@@ -13,6 +15,18 @@ export type MergeApprovalRow = {
   createdAt: number;
   mergedAt: number | null;
   mergeCommit: string | null;
+  mergingStartedAt: number | null;
+  mergePhase: MergePhase | null;
+  mergeIssue: number | null;
+  mergeError: string | null;
+  mergeFailedIssues: number[];
+};
+
+export type MergeQueueRow = {
+  conversationId: string;
+  queuedAt: number | null;
+  resolvingSince: number | null;
+  autoMerges: number;
 };
 
 export type MergeApprovalConversation = {
@@ -26,6 +40,7 @@ export type MergeApprovalConversation = {
   cwd: string;
   worktreeId: string | null;
   runState: string;
+  backgroundAlive: boolean;
   closedAt: number | null;
   stage: ConversationStage | null;
   stageChangedAt: number | null;
@@ -56,6 +71,15 @@ export type MergeApprovalStore = {
   }): void;
   setMergeCommit(conversationId: string, commit: string): void;
   clearMergeCommit(conversationId: string): void;
+  startMerging(input: { conversationId: string; at: number }): void;
+  setMergePhase(input: {
+    conversationId: string;
+    phase: MergePhase;
+    issue: number | null;
+  }): boolean;
+  failMerge(input: { conversationId: string; message: string }): void;
+  clearMergeProgress(conversationId: string): void;
+  recoverInterruptedMerges(): string[];
   deleteUnmerged(conversationId: string): void;
   countedPullRequests(conversationId: string): number;
   markMerged(input: { conversationId: string; at: number; mergeCommit: string }): void;
@@ -63,6 +87,26 @@ export type MergeApprovalStore = {
   sourceConversationFor(targetId: string): string | null;
   hasPendingQuestion(conversationId: string): boolean;
   decidedStage(conversationId: string): string;
+  queueRow(conversationId: string): MergeQueueRow | null;
+  queuedHead(projectId: string): string | null;
+  queuedInProject(projectId: string): string[];
+  enqueue(input: {
+    conversationId: string;
+    at: number;
+    autoMerges?: number;
+    deletePrMerge?: boolean;
+  }): void;
+  deleteQueue(conversationId: string): boolean;
+  takeHead(input: { conversationId: string; at: number }): boolean;
+  finishMerged(input: { conversationId: string; failedIssues: number[] }): void;
+  projectsWithQueuedRows(): string[];
+  deleteIdleQueueRows(): void;
+  projectOf(conversationId: string): string | null;
+  hasPrMergeRow(conversationId: string): boolean;
+  prMergeRow(conversationId: string): {
+    state: "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human";
+  } | null;
+  openPullRequestCount(conversationId: string): number;
 };
 
 export type DefaultBranchWorktree = {
@@ -119,7 +163,11 @@ export type MergeGit = {
 };
 
 export type GhIssues = {
-  close(numbers: readonly number[], cwd: string): Promise<{ closed: number[]; failed: number[] }>;
+  close(
+    numbers: readonly number[],
+    cwd: string,
+    beforeClose?: (number: number) => void,
+  ): Promise<{ closed: number[]; failed: number[] }>;
 };
 
 export type { StageApprovalInput } from "../../../../shared/activity/stage";

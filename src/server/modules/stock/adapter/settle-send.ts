@@ -5,6 +5,8 @@ import { err, ok, type Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversationPullRequests,
   conversationStageEvents,
   conversations,
@@ -107,6 +109,10 @@ function settle(
           ),
         )
         .run();
+    if (closedAt !== null || (stageCleared && previousStage?.stage === "merge_approval")) {
+      tx.delete(conversationMergeQueue).where(eq(conversationMergeQueue.conversationId, id)).run();
+      tx.delete(conversationPrMerges).where(eq(conversationPrMerges.conversationId, id)).run();
+    }
     const reopened =
       closedAt !== null &&
       tx

@@ -47,15 +47,21 @@ function closeReserved(
       .filter((thread) => thread.projectId === projectId)
       .map(({ id }) => id);
     return withFamilyReservations(ids, false, deps, async (children) => {
+      let queueChanged: string[] = [];
       const result = deps.repository.transaction(() => {
         if (!deps.repository.activeReservations([...parent, ...children]))
           return err(lifecycleConflict);
         const at = deps.now();
-        deps.repository.close(id, at, [id, ...ids]);
+        const closed = deps.repository.close(id, at, [id, ...ids]);
+        queueChanged = closed.queueChanged;
         return ok({ closedAt: at });
       });
       if (result.isErr()) return result;
       deps.changed(projectId, [id]);
+      if (queueChanged.length) {
+        if (deps.mergeChanged) deps.mergeChanged(queueChanged);
+        else deps.conversationChanged(queueChanged);
+      }
       await withdrawClosedNotifications(id, result.value.closedAt, deps);
       return result;
     });

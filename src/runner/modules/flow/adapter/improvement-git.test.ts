@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -165,17 +166,10 @@ it("改善案は、既定ブランチの先端から作った作業場所のフ�
   });
   expect(added._unsafeUnwrap()).toBeUndefined();
   expect([
-    (await port.listFiles(workspace))._unsafeUnwrap(),
     await port.readFile(workspace, "a.md"),
+    await port.readFile(workspace, "old.md"),
     await port.readFile(workspace, "none.md"),
-  ]).toEqual([
-    [
-      { path: "a.md", size: 12 },
-      { path: "old.md", size: 7 },
-    ],
-    "一\n二\n三\n",
-    null,
-  ]);
+  ]).toEqual(["一\n二\n三\n", "消す\n", null]);
   const changes = new Map([
     ["a.md", "一\n二\n"],
     ["docs/new.md", "新しい\n"],
@@ -219,14 +213,32 @@ it("作業場所の外を指すシンボリックリンクは、一覧に出さ�
   const linked = await port.commit(workspace, new Map([["link.md", "書き換え\n"]]), "題\n");
   const throughDirectory = await port.commit(workspace, new Map([["dir/new.md", "新\n"]]), "題\n");
   expect([
-    (await port.listFiles(workspace))._unsafeUnwrap(),
     await port.readFile(workspace, "link.md"),
     await port.readFile(workspace, "dir/secret.md"),
     linked.isErr(),
     throughDirectory.isErr(),
     readFileSync(join(outside, "secret.md"), "utf8"),
     readdirSync(outside),
-  ]).toEqual([[{ path: "a.md", size: 12 }], null, null, true, true, "外\n", ["secret.md"]]);
+  ]).toEqual([null, null, true, true, "外\n", ["secret.md"]]);
+});
+
+it("sparse checkout は対象のパスだけをチェックアウトし、ディレクトリとファイルをそれぞれのパターンで指定する", async () => {
+  const repo = repository();
+  mkdirSync(join(repo, "agents"));
+  writeFileSync(join(repo, "agents", "dev.md"), "開発\n");
+  writeFileSync(join(repo, "single.md"), "単一\n");
+  writeFileSync(join(repo, "README.md"), "最上位\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-qm", "personal");
+  const { port, workspace } = await workspaceOf(repo);
+  (await port.sparseCheckout(workspace, ["agents", "single.md"]))._unsafeUnwrap();
+  expect([
+    readFileSync(join(workspace, "agents", "dev.md"), "utf8"),
+    readFileSync(join(workspace, "single.md"), "utf8"),
+    existsSync(join(workspace, "README.md")),
+    existsSync(join(workspace, "a.md")),
+  ]).toEqual(["開発\n", "単一\n", false, false]);
+  await port.removeWorkspace(repo, workspace);
 });
 
 it("../ を含むパスは、作業場所の外を読み書きしない", async () => {

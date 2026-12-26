@@ -4,8 +4,7 @@ import { stepSwitcher, type SwitcherEvent, type SwitcherPhase } from "./transiti
 
 const phases: SwitcherPhase[] = ["closed", "loading", "shown", "failed"];
 const events: { name: string; event: (current: number | null) => SwitcherEvent }[] = [
-  { name: "開く (前に読んだ候補なし)", event: () => ({ kind: "open", cached: false }) },
-  { name: "開く (前に読んだ候補あり)", event: () => ({ kind: "open", cached: true }) },
+  { name: "開く", event: () => ({ kind: "open" }) },
   { name: "開き直す", event: () => ({ kind: "reopen" }) },
   { name: "閉じる", event: () => ({ kind: "close" }) },
   { name: "ほかの画面へ移る", event: () => ({ kind: "navigate" }) },
@@ -26,7 +25,6 @@ const events: { name: string; event: (current: number | null) => SwitcherEvent }
 const table: Record<SwitcherPhase, string[]> = {
   closed: [
     "loading:reset,load",
-    "shown:reset,load",
     "closed:",
     "closed:",
     "closed:",
@@ -42,7 +40,6 @@ const table: Record<SwitcherPhase, string[]> = {
     "closed:",
   ],
   loading: [
-    "loading:",
     "loading:",
     "loading:",
     "closed:abort",
@@ -61,7 +58,6 @@ const table: Record<SwitcherPhase, string[]> = {
   shown: [
     "shown:",
     "shown:",
-    "shown:",
     "closed:abort",
     "closed:abort",
     "closed:abort",
@@ -76,7 +72,6 @@ const table: Record<SwitcherPhase, string[]> = {
     "shown:",
   ],
   failed: [
-    "failed:",
     "failed:",
     "failed:",
     "closed:abort",

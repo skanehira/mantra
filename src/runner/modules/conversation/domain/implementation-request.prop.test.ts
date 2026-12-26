@@ -2,7 +2,6 @@ import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
 import {
   buildImplementationRequest,
-  implementationSkillFor,
   parseCompleteDesignInput,
   requestHash,
   type ImplementRequest,
@@ -43,7 +42,7 @@ const optionalText = (min: number, max: number) =>
 const validInput = fc
   .record({
     approval_seq: fc.integer({ min: 1, max: 1_000_000 }),
-    design_skill: fc.constantFrom("dev-feat-spec" as const, "dev-spec" as const),
+    skill: fc.constantFrom("dev-feat-impl" as const, "dev-impl" as const),
     subject: nonBlank(1, 40),
     base_commit: baseCommit,
     documents,
@@ -63,6 +62,7 @@ test.prop([validInput])(
     const parsed = parseCompleteDesignInput({
       mode: "implement",
       approval_seq: input.approval_seq,
+      skill: input.skill,
       subject: input.subject,
       base_commit: input.base_commit,
       ...(input.documents.length ? { documents: input.documents } : {}),
@@ -73,7 +73,8 @@ test.prop([validInput])(
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const request = parsed.request as ImplementRequest;
-    const skill = implementationSkillFor(input.design_skill);
+    const skill = request.skill;
+    expect(request.skill).toBe(input.skill);
     expect(request.subject).toBe(input.subject.trim());
     expect(request.baseCommit).toBe(input.base_commit);
     expect(request.documents).toEqual(input.documents);
@@ -126,6 +127,7 @@ test.prop([validInput])(
     const raw = {
       mode: "implement" as const,
       approval_seq: input.approval_seq,
+      skill: input.skill,
       subject: input.subject,
       base_commit: input.base_commit,
       ...(input.documents.length ? { documents: input.documents } : {}),
@@ -140,6 +142,10 @@ test.prop([validInput])(
     expect(requestHash(a.request)).toBe(requestHash(b.request));
     expect(requestHash(a.request)).not.toBe(
       requestHash({ ...(a.request as ImplementRequest), subject: `${input.subject.trim()}。` }),
+    );
+    const otherSkill = input.skill === "dev-impl" ? "dev-feat-impl" : "dev-impl";
+    expect(requestHash(a.request)).not.toBe(
+      requestHash({ ...(a.request as ImplementRequest), skill: otherSkill }),
     );
   },
 );

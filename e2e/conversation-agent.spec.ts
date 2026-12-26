@@ -101,15 +101,6 @@ test("（US-088）PC の会話の設定で切り替えて、同じ履歴と作�
   ).toBeVisible();
   await expect(previous).toBeVisible();
   await capture(page, "PC の同じ会話に新旧の返答と区切りが並ぶ");
-
-  await page.keyboard.press("Space");
-  await page.keyboard.press("k");
-  const worktree = page
-    .getByRole("region", { name: "worktree", exact: true })
-    .getByRole("option")
-    .filter({ hasText: conversation.worktree.name });
-  await expect(worktree).toContainText("●");
-  await capture(page, "PC の worktree 一覧で元の作業場所が選ばれている");
 });
 
 test("（US-097）PC の会話の設定で Ollama Cloud とモデルを選ぶと、同じ会話の次の指示からその組で動く", async ({

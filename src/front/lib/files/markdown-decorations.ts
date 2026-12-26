@@ -47,6 +47,7 @@ import {
   MD_BODY,
   mdBody,
   TaskCheckbox,
+  type BlockSpacing,
   type CodeLineInfo,
 } from "./markdown-blocks";
 import {
@@ -1146,6 +1147,7 @@ const markdownPlugin = ViewPlugin.fromClass(
 function marginDecorations(state: EditorState): DecorationSet {
   const layout = state.field(foldField);
   const ranges: Range<Decoration>[] = [];
+  const spacings: BlockSpacing[] = [];
   for (const group of layout.groups) {
     const { from, to } = group;
     const tree = layoutTree(state, from, to);
@@ -1153,6 +1155,7 @@ function marginDecorations(state: EditorState): DecorationSet {
       folds: group.folds,
       states: layout.states,
     });
+    spacings.push(spacing);
     for (const [number, { gap, quotes }] of spacing.margins) {
       const line = state.doc.line(number);
       if (line.from < from || line.to > to) continue;
@@ -1164,6 +1167,26 @@ function marginDecorations(state: EditorState): DecorationSet {
         }).range(line.to),
       );
     }
+  }
+  for (let index = 0; index < layout.groups.length - 1; index++) {
+    const previous = layout.groups[index];
+    const next = layout.groups[index + 1];
+    if (previous.quoteCard || next.quoteCard) continue;
+    const previousLast = state.doc.lineAt(previous.to).number;
+    const nextFirst = state.doc.lineAt(next.from).number;
+    if (nextFirst !== previousLast + 1) continue;
+    const gap = Math.max(spacings[index].lastBottom, spacings[index + 1].firstTop);
+    if (gap <= 0) continue;
+    const number = spacings[index].lastLine ?? previousLast;
+    const line = state.doc.line(number);
+    if (line.from < previous.from || line.to > previous.to) continue;
+    ranges.push(
+      Decoration.widget({
+        widget: new MarginWidget(gap, 0, previous.band ?? null),
+        block: true,
+        side: 1,
+      }).range(line.to),
+    );
   }
   return Decoration.set(ranges, true);
 }

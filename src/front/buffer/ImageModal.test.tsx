@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import { App } from "../App";
 import { Buffer, type BufferHandle } from "./Buffer";
 import { BufferController } from "./controller";
+import { Frame } from "./Frame";
+import { Layout } from "./Layout";
 import type { KeymapEntry } from "./keymap/registry";
 import type { LineInfo } from "./line";
 import { diagramImageUrl, mermaidRenderer } from "../lib/files/markdown-mermaid";
@@ -217,6 +219,70 @@ it("画像 1 枚で開くとヒントは Esc 閉じるだけで、読み込め�
     loading: "画像 1 / 1Esc 閉じる読み込み中",
     hint: "Esc 閉じる",
     missing: "画像が見つかりません",
+  });
+});
+
+it("動画の URL はモーダルで操作付きの video を自動で繰り返し再生し、読み込めないときも説明文を出す", async () => {
+  const videoUrl = "/api/local-images?path=%2Ftmp%2Fmodal-spin.webm";
+  const { press, shown } = await mount([videoUrl, "/images/b.png"], 0, [], "image", [
+    "回る印",
+    "次の画面",
+  ]);
+  const dialog = screen.getByRole("dialog");
+  const video = dialog.querySelector("video")!;
+  const opened = {
+    name: shown().name,
+    video: {
+      src: video.getAttribute("src"),
+      controls: video.controls,
+      autoplay: video.autoplay,
+      loop: video.loop,
+      muted: video.muted,
+      playsInline: video.playsInline,
+      preload: video.getAttribute("preload"),
+      hidden: video.classList.contains("invisible"),
+    },
+    img: dialog.querySelector("img"),
+    loading: within(dialog).queryByText("読み込み中")?.textContent ?? null,
+    description: within(dialog).getByText("回る印", { exact: true }).textContent,
+  };
+  fireEvent.loadedMetadata(video);
+  const loaded = {
+    hidden: video.classList.contains("invisible"),
+    loading: within(dialog).queryByText("読み込み中")?.textContent ?? null,
+  };
+  fireEvent.error(video);
+  const missing = {
+    text: within(dialog).getByText("画像が見つかりません", { exact: true }).textContent,
+    description: within(dialog).getByText("回る印", { exact: true }).textContent,
+  };
+  press("l", { ctrlKey: true });
+  const next = {
+    video: dialog.querySelector("video"),
+    src: dialog.querySelector("img")?.getAttribute("src"),
+    description: within(dialog).getByText("次の画面", { exact: true }).textContent,
+  };
+
+  expect({ opened, loaded, missing, next }).toEqual({
+    opened: {
+      name: "画像 1 / 2",
+      video: {
+        src: videoUrl,
+        controls: true,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        preload: "metadata",
+        hidden: true,
+      },
+      img: null,
+      loading: "読み込み中",
+      description: "回る印",
+    },
+    loaded: { hidden: false, loading: null },
+    missing: { text: "画像が見つかりません", description: "回る印" },
+    next: { video: null, src: "/images/b.png", description: "次の画面" },
   });
 });
 
@@ -672,6 +738,62 @@ it("添付画像から本文へ戻る割り当てをすべて解除しても常�
   );
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus();
+});
+
+it("分割ウィンドウの入力欄の画像の段で Ctrl+w H を押すと、その分割ウィンドウが左端へ移り、画像の段とフォーカスが残る", async () => {
+  const controller = new BufferController({
+    url: "/conversations/c1",
+    navigate: vi.fn(),
+  });
+  await controller.openInNewSplit("horizontal", "/conversations/c2", "none");
+  controller.focusSplit("w1");
+  render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <Frame title={`画面 ${id}`} side="main">
+          <Buffer side="main" lines={[{ kind: "text", text: id }]} onReady={() => {}} />
+        </Frame>
+      )}
+    />,
+  );
+  act(() =>
+    controller.openPrompt({
+      label: "指示",
+      target: "会話",
+      verb: "送る",
+      pastedImages: [{ id: "a", url: urls[0] }],
+      submit: vi.fn(),
+      close: vi.fn(),
+    }),
+  );
+  const prompt = EditorView.findFromDOM(screen.getByRole("textbox", { name: "指示" })!)!;
+  act(() => {
+    fireEvent.keyDown(prompt.contentDOM, { key: "Escape" });
+  });
+  await act(async () => {
+    await controller.run("win.down");
+  });
+  const imageRow = screen.getByRole("listbox", { name: "貼った画像" });
+  expect(imageRow).toHaveFocus();
+  act(() => {
+    fireEvent.keyDown(imageRow, { key: "w", ctrlKey: true });
+    fireEvent.keyDown(imageRow, { key: "H" });
+  });
+  expect({
+    ids: controller.splitWindows.ids(),
+    active: controller.snapshot().active,
+    mode: controller.snapshot().mode,
+    image: controller.snapshot().promptImage,
+    focused: document.activeElement === imageRow,
+  }).toEqual({
+    ids: ["w1", "w2"],
+    active: "prompt",
+    mode: "IMAGE",
+    image: "a",
+    focused: true,
+  });
 });
 
 it("画像表示、添付画像と入力欄の移動は未知の打鍵で中断し、Shift だけでは続けられる", async () => {

@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
@@ -11,6 +12,83 @@ import type { LogEntry } from "../shared/log";
 import type { RunnerNotice } from "../shared/ipc";
 import { noUsageWindows, ScriptedAgent } from "./modules/conversation/adapter/scripted-agent";
 import { testEnvironment, xdgDirectoriesIn, xdgVariablesIn } from "../test/directories";
+
+type RunnerRootsReport = { appRoot: string; appBin: string; repository: string };
+type RunnerMainReport = {
+  selfUpdate: boolean;
+  buildOutDir: string | null;
+  runnerRoots: RunnerRootsReport;
+};
+
+async function runnerMainSelfUpdate(options: {
+  nodeEnv: string;
+  ipc: boolean;
+  args?: string[];
+  env?: Record<string, string>;
+}): Promise<RunnerMainReport> {
+  const home = createTempHome();
+  const root = fileURLToPath(new URL("../..", import.meta.url));
+  const script = join(home, "load-runner.mjs");
+  writeFileSync(
+    script,
+    `
+    import { createRequire } from 'node:module';
+    import { pathToFileURL } from 'node:url';
+    const require = createRequire(process.cwd() + '/package.json');
+    const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
+    const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: process.env.XDG_STATE_HOME + '/vite-cache-' + process.pid, envDir: false, server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', optimizeDeps: { entries: [] } });
+    const { runnerApp, runnerRoots } = await server.ssrLoadModule('/src/runner/main.ts');
+    console.log("SELF_UPDATE " + JSON.stringify({
+      selfUpdate: runnerApp.selfUpdate !== undefined,
+      buildOutDir: process.env.MANTRA_BUILD_OUT_DIR ?? null,
+      runnerRoots,
+    }));
+    await runnerApp.shutdown();
+    process.exit(0);
+    `,
+  );
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of [
+    "MANTRA_AGENT",
+    "MANTRA_AGENT_SCRIPT",
+    "MANTRA_GH",
+    "MANTRA_APP_REPOSITORY",
+    "MANTRA_BUILD_OUT_DIR",
+  ])
+    delete env[key];
+  Object.assign(env, {
+    NODE_ENV: options.nodeEnv,
+    ...xdgVariablesIn(home),
+    MANTRA_RUNNER_SOCKET: join(home, "runner.sock"),
+    ...options.env,
+  });
+  const args = options.args ?? [];
+  const child = options.ipc
+    ? fork(script, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe", "ipc"] })
+    : spawn(process.execPath, [script, ...args], {
+        cwd: root,
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  try {
+    const code = await new Promise<number | null>((resolve) => child.once("exit", resolve));
+    if (code !== 0) throw new Error(`runner/main.ts を読み込めませんでした (${code}): ${stderr}`);
+    const line = stdout.split("\n").find((entry) => entry.startsWith("SELF_UPDATE "));
+    if (!line) throw new Error(`自動の更新の有無を受け取れませんでした: ${stdout}\n${stderr}`);
+    return JSON.parse(line.slice("SELF_UPDATE ".length)) as RunnerMainReport;
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    removeTempHome(home);
+  }
+}
 
 it("並行する2会話の全ログに対象の会話とissueを載せる", async () => {
   const home = createTempHome();
@@ -135,7 +213,7 @@ it.each(["working", "waiting_answer", "waiting_permission", "idle"] as const)(
     const code = `
     import { createServer } from 'vite';
     import { appendFileSync } from 'node:fs';
-    const server = await createServer({ configFile: false, root: process.cwd(), server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', optimizeDeps: { entries: [] } });
+    const server = await createServer({ configFile: false, root: process.cwd(), cacheDir: process.env.XDG_STATE_HOME + '/vite-cache-' + process.pid, envDir: false, server: { middlewareMode: true, ws: false, watch: null }, appType: 'custom', optimizeDeps: { entries: [] } });
     const { runnerApp } = await server.ssrLoadModule('/src/runner/main.ts');
     const { AsyncQueue } = await server.ssrLoadModule('/src/shared/async-queue.ts');
     const { initOutput, noUsageWindows, turnEnd } = await server.ssrLoadModule('/src/runner/modules/conversation/adapter/scripted-agent.ts');
@@ -372,7 +450,7 @@ it("台本の text の段の usage を出力トークンの数として知らせ
   }
 });
 
-it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけを消す", async () => {
+it("ランナーは操作を受け付ける前に Ollama Cloud の月枠と Fireworks の利用枠だけを消す", async () => {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   const keep = { fiveHour: null, sevenDay: { percent: 78, resetsAt: 90 }, observedAt: 1 };
@@ -382,6 +460,15 @@ it("ランナーは操作を受け付ける前に Ollama Cloud の月枠だけ�
   insert.run(
     "usage.windows.ollama-cloud",
     JSON.stringify({ ...keep, sevenDay: null, monthly: { percent: 27.5, resetsAt: 99 } }),
+  );
+  insert.run(
+    "usage.windows.fireworks",
+    JSON.stringify({
+      fiveHour: { percent: 2, resetsAt: 100 },
+      sevenDay: null,
+      monthly: { percent: 43, resetsAt: 200 },
+      observedAt: 1,
+    }),
   );
   const app = await startRunnerApp({
     database,
@@ -433,3 +520,58 @@ it("起動の後始末で、前の版のハーネスの取得物と改善案の 
     removeTempHome(home);
   }
 });
+
+const runnerRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+const defaultRunnerRoots = {
+  appRoot: runnerRoot,
+  appBin: join(runnerRoot, "node_modules", ".bin"),
+  repository: runnerRoot,
+};
+
+it.each([
+  { nodeEnv: "development", ipc: false },
+  { nodeEnv: "development", ipc: true },
+  { nodeEnv: "production", ipc: false },
+])(
+  "NODE_ENV=$nodeEnv・IPC=$ipc のランナーには自動の更新を用意しない",
+  async ({ nodeEnv, ipc }) => {
+    expect(await runnerMainSelfUpdate({ nodeEnv, ipc })).toEqual({
+      selfUpdate: false,
+      buildOutDir: null,
+      runnerRoots: defaultRunnerRoots,
+    });
+  },
+  20_000,
+);
+
+it("NODE_ENV=production で親と IPC がつながったランナーには自動の更新を用意する", async () => {
+  expect(await runnerMainSelfUpdate({ nodeEnv: "production", ipc: true })).toEqual({
+    selfUpdate: true,
+    buildOutDir: null,
+    runnerRoots: defaultRunnerRoots,
+  });
+}, 20_000);
+
+it("開発のランナーは起動のときに MANTRA_BUILD_OUT_DIR を消し、prod.mjs の子として渡された process.argv[3] からアプリのルートと node_modules/.bin を求め、MANTRA_APP_REPOSITORY はアプリのリポジトリだけに使う", async () => {
+  const customRoot = join(tmpdir(), "mantra-runner-custom-root");
+  const otherRepository = join(tmpdir(), "mantra-runner-app-repository");
+  expect(
+    await runnerMainSelfUpdate({
+      nodeEnv: "development",
+      ipc: false,
+      args: ["runner", customRoot],
+      env: {
+        MANTRA_BUILD_OUT_DIR: ".mantra-prod/dist",
+        MANTRA_APP_REPOSITORY: otherRepository,
+      },
+    }),
+  ).toEqual({
+    selfUpdate: false,
+    buildOutDir: null,
+    runnerRoots: {
+      appRoot: customRoot,
+      appBin: join(customRoot, "node_modules", ".bin"),
+      repository: otherRepository,
+    },
+  });
+}, 20_000);

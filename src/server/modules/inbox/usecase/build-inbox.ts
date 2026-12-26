@@ -4,7 +4,13 @@ import {
   compareUrgentCards,
 } from "../../../../shared/inbox/order";
 import { normalizeBoardColumns } from "../../../../shared/settings/board-columns";
-import type { ColumnName, InboxCard, InboxResponse } from "../../../../shared/inbox/schema";
+import type {
+  CardSign,
+  ColumnName,
+  InboxCard,
+  InboxResponse,
+  TreeConversationSign,
+} from "../../../../shared/inbox/schema";
 import type {
   InboxConversation,
   InboxDependencies,
@@ -36,15 +42,30 @@ export function projectCards(project: InboxProject, deps: InboxDependencies): Pl
     });
 }
 
-export function sectionedConversations(
+function listedConversations(
+  project: InboxProject,
+  cards: readonly PlacedCard[],
+  include: (entry: PlacedCard) => boolean,
+): InboxConversation[] {
+  const listed = new Set(cards.filter(include).map(({ conversationId }) => conversationId));
+  return project.conversations.filter(
+    (c) => c.kind === "chat" && c.closedAt === null && listed.has(c.id),
+  );
+}
+
+export function treeConversationSign(column: ColumnName, sign: CardSign): TreeConversationSign {
+  return column === "merge" && sign === "waiting" ? "merge_approval" : sign;
+}
+
+export function treeConversations(
   project: InboxProject,
   cards: readonly PlacedCard[],
 ): InboxConversation[] {
-  const sectioned = new Set(
-    cards.filter(({ card }) => card.section !== null).map(({ conversationId }) => conversationId),
-  );
-  return project.conversations.filter(
-    (c) => c.kind === "chat" && c.closedAt === null && sectioned.has(c.id),
+  return listedConversations(
+    project,
+    cards,
+    ({ card, column }) =>
+      card.section !== null || treeConversationSign(column, card.sign) === "merge_approval",
   );
 }
 

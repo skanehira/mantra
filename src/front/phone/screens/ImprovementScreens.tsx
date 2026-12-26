@@ -1,5 +1,6 @@
 // oxlint-disable-next-line no-restricted-imports -- DOM API (入力欄へのフォーカス・端末のスクロール) と画面のライフサイクル (アンマウント時の送信の切り離し) のため
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import useSWR from "swr";
 import type {
   Improvement,
   ImprovementComment,
@@ -7,14 +8,23 @@ import type {
   LastApply,
 } from "../../../shared/api/improvements";
 import type { ServerMessage } from "../../../shared/ws";
+import { WorkProgressBar } from "../../components/working-line";
 import {
   commentAuthor,
   failureText,
   fileChange,
   itemStateWords,
+  proposalEventWords,
+  roundEventWords,
+  roundKindText,
+  roundStepCountText,
+  roundStepName,
+  roundStepStateWords,
   targetWords,
 } from "../../lib/improvement-words";
+import { roundWorkFromSteps } from "../../lib/improvement-work";
 import {
+  ImprovementApiError,
   reviewCount,
   type ImprovementsApi,
   type ImprovementsStore,
@@ -47,21 +57,56 @@ export function ImprovementsRow({
   store: ImprovementsStore;
   navigation: Pick<PhoneNavigation, "open">;
 }) {
-  const { data } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const { data, round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const count = reviewCount(data?.improvements ?? []);
-  if (count === 0) return null;
+  const state = round?.state;
+  const failure = state && !state.running && state.lastError ? state.lastError : null;
+  const retry = state?.retry != null;
+  if (failure === null && count === 0 && !retry) return null;
   return (
-    <button
-      type="button"
-      className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
-      onClick={() => navigation.open("/improvements")}
-    >
-      <span className="flex-1 font-bold">改善案 {count} 件</span>
-      <span className="shrink-0 text-[13px] text-muted">レビューを待っています</span>
-      <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
-        ›
-      </span>
-    </button>
+    <>
+      {failure !== null ? (
+        <button
+          type="button"
+          aria-label={`改善案の回に失敗しました ${failure}`}
+          className="flex min-h-11 w-full items-start gap-2 border-b border-line bg-raised px-4 py-2 text-left"
+          onClick={() => navigation.open("/improvements/progress")}
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-bold text-wait">改善案の回に失敗しました</span>
+            <span className="block truncate text-[12px] text-muted">{failure}</span>
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+            ›
+          </span>
+        </button>
+      ) : null}
+      {count > 0 ? (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
+          onClick={() => navigation.open("/improvements")}
+        >
+          <span className="flex-1 font-bold">改善案 {count} 件</span>
+          <span className="shrink-0 text-[13px] text-muted">レビューを待っています</span>
+          <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+            ›
+          </span>
+        </button>
+      ) : retry ? (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
+          onClick={() => navigation.open("/improvements")}
+        >
+          <span className="flex-1 font-bold">改善案</span>
+          <span className="shrink-0 text-[13px] text-muted">作れなかった改善案をやり直せます</span>
+          <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+            ›
+          </span>
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -85,20 +130,30 @@ function adoptedRefs(improvements: readonly Improvement[]) {
 function RoundRow({
   store,
   services,
+  navigation,
 }: {
   store: ImprovementsStore;
   services: PhoneImprovementServices;
+  navigation: Pick<PhoneNavigation, "open">;
 }) {
   const { round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const [sending, setSending] = useState(false);
   const [pickLimit, setPickLimit] = useState("");
   const [limitError, setLimitError] = useState<string | null>(null);
   const state = round?.state;
+  const stopped = round !== null && !round.enabled;
+  const failure = state && !state.running && state.lastError ? state.lastError : null;
+  const retry = state?.retry != null;
   const start = async () => {
     const raw = pickLimit.trim();
     let limit: number | undefined;
-    if (raw === "") limit = undefined;
-    else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
+    if (raw === "") {
+      if (stopped) {
+        setLimitError("改善を止めているときは、拾う会話の件数を入れてください");
+        return;
+      }
+      limit = undefined;
+    } else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
     else {
       setLimitError("拾う会話の件数は 1 以上の整数で入力してください");
       return;
@@ -114,18 +169,27 @@ function RoundRow({
       setSending(false);
     }
   };
+  const retryRound = async () => {
+    if (sending) return;
+    setLimitError(null);
+    setSending(true);
+    try {
+      await services.api.retry();
+      await store.reloadRound();
+    } catch (error) {
+      services.flash(error instanceof Error ? error.message : "回を始められませんでした。");
+      if (error instanceof ImprovementApiError && error.status === 409) await store.reloadRound();
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <div className="border-b border-line px-4 py-3 text-[12px] text-muted">
       <p>
         最後にまとめた時刻:{" "}
         {state?.lastStartedAt ? services.formatTime(state.lastStartedAt) : "まだありません"}
       </p>
-      {state?.lastError ? (
-        <p className="mt-1 text-wait">最後の回の失敗: {state.lastError}</p>
-      ) : null}
-      {round && !round.enabled ? (
-        <p className="mt-2">改善を止めています。設定の画面で動かすと、まとめられます</p>
-      ) : state?.running ? (
+      {state?.running ? (
         <p role="status" className="mt-2 text-doing">
           <span aria-hidden="true" className="mr-1 inline-block animate-spin">
             ◌
@@ -134,12 +198,48 @@ function RoundRow({
         </p>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
+          {failure !== null || retry ? (
+            <div className="flex flex-col gap-2 rounded-lg border border-wait bg-ground px-3 py-2">
+              {failure !== null ? (
+                <button
+                  type="button"
+                  className="flex min-h-11 w-full items-center gap-2 text-left text-[13px] text-wait"
+                  onClick={() => navigation.open("/improvements/progress")}
+                >
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    最後の回の失敗: {failure}
+                  </span>
+                  <span aria-hidden="true" className="shrink-0 text-[18px] leading-none text-muted">
+                    ›
+                  </span>
+                </button>
+              ) : (
+                <p className="text-[13px] text-ink">作れなかった改善案があります</p>
+              )}
+              {retry ? (
+                <button
+                  type="button"
+                  aria-label="作れなかった改善案をやり直す"
+                  disabled={sending}
+                  className="h-11 w-full rounded-lg border border-line bg-surface px-4 text-[15px] text-accent disabled:opacity-60"
+                  onClick={() => void retryRound()}
+                >
+                  やり直す
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {stopped ? (
+            <p className="text-[12px] text-muted">
+              改善を止めています。件数を入れると、その件数だけまとめます
+            </p>
+          ) : null}
           <label className="flex flex-col gap-1 text-[12px] text-muted">
             拾う会話の件数
             <input
               data-1p-ignore=""
               type="text"
-              placeholder="空なら全部"
+              placeholder={stopped ? "件数 (必須)" : "空なら全部"}
               value={pickLimit}
               disabled={sending}
               onChange={(event) => {
@@ -304,7 +404,10 @@ function LastApplyBox({
     );
   if (lastApply.state === "done")
     return (
-      <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-[13px]">
+      <div
+        data-apply-done=""
+        className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-[13px]"
+      >
         <p className="text-done">{lastApply.appliedCount} 件の変更を反映しました</p>
         <button type="button" className="h-11 px-2 text-accent" onClick={() => setHidden(true)}>
           閉じる
@@ -317,7 +420,9 @@ function LastApplyBox({
         <p className="font-bold text-wait">前回の反映に失敗しました</p>
         <ul className="mt-1 flex flex-col gap-1">
           {lastApply.failures.map((failure, index) => (
-            <li key={index}>・{failureText(failure)}</li>
+            <li key={index} className="[overflow-wrap:anywhere]">
+              ・{failureText(failure)}
+            </li>
           ))}
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -371,7 +476,7 @@ function FailureSheet({
     pendingCount !== null &&
     messages.length > pendingCount &&
     messages[messages.length - 1]?.author === "ai";
-  const replying = sending || (pendingCount !== null && !replied);
+  const replying = lastApply.replying || sending || (pendingCount !== null && !replied);
   useEffect(() => {
     inputRef.current?.focus();
     return () => {
@@ -405,7 +510,7 @@ function FailureSheet({
       closeLabel="やめる"
       describedBy="送信中は閉じられません"
       onClose={() => {
-        if (!replying) onClose();
+        if (!sending) onClose();
       }}
     >
       <div className="px-4 pt-3">
@@ -644,7 +749,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
             onOpenFailure={() => setFailureOpen(true)}
           />
         ) : null}
-        <RoundRow store={store} services={services} />
+        <RoundRow store={store} services={services} navigation={navigation} />
         <div className="border-b border-line px-4 py-2">
           <button
             type="button"
@@ -804,4 +909,190 @@ export function ImprovementsListScreen({ services, navigation }: Props) {
 
 export function ImprovementScreen({ id, services, navigation }: Props & { id: string }) {
   return <ImprovementsView services={services} navigation={navigation} focusId={id} />;
+}
+
+export function ImprovementsProgressScreen({ services, navigation }: Props) {
+  const { data, error, isValidating, mutate } = useSWR(["phone-improvements-progress"], () =>
+    services.api.progress(),
+  );
+  // 外部システムとの同期: 配信の improvements と app の更新を受けて進捗を読み直す
+  useEffect(() => {
+    const reload = () => void mutate();
+    const stops = [
+      services.subscribe("improvements", () => reload()),
+      services.subscribe("app", (message) => {
+        if (!message || message.type === "settings_changed") reload();
+      }),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }, [services, mutate]);
+  const round = data?.round ?? null;
+  const work = round?.running ? roundWorkFromSteps(round.steps) : null;
+  return (
+    <>
+      <TopBar
+        title="改善案の進捗"
+        onBack={navigation.back}
+        actions={
+          <button
+            type="button"
+            className="h-11 rounded-lg border border-line bg-surface px-3 text-[13px] text-accent"
+            onClick={() => navigation.open("/improvements")}
+          >
+            改善案の画面へ
+          </button>
+        }
+      />
+      <main className="flex flex-1 flex-col overflow-y-auto px-4 py-3 text-[14px] leading-6">
+        {data ? (
+          <>
+            <h2 className="text-[13px] font-bold">回の進捗</h2>
+            {round === null ? (
+              <p className="mt-2 text-[13px] text-muted">まとめている回はありません</p>
+            ) : (
+              <>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                  <span>
+                    {roundKindText(round.kind)} · {services.formatTime(round.startedAt)} に開始
+                  </span>
+                  {round.running ? (
+                    <span role="status" className="inline-flex items-center font-bold text-doing">
+                      <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                        ◌
+                      </span>
+                      {work!.text}
+                      {work!.count ? ` ${work!.count}` : ""}
+                    </span>
+                  ) : (
+                    <span className="font-bold text-wait">失敗しました</span>
+                  )}
+                </div>
+                {round.running && work && work.percent !== null ? (
+                  <WorkProgressBar percent={work.percent} className="mt-1" />
+                ) : null}
+                {round.error ? (
+                  <>
+                    <p className="mt-1 text-[13px] text-wait [overflow-wrap:anywhere]">
+                      最後の回の失敗: {round.error}
+                    </p>
+                    <p className="mt-0.5 text-[12px] text-muted">次の回が始まると消えます</p>
+                  </>
+                ) : null}
+                <div className="mt-3 flex flex-col">
+                  {round.steps.map((step) => {
+                    const words = roundStepStateWords(step.state);
+                    const stateClass =
+                      words.tone === "doing-strong"
+                        ? "font-bold text-doing"
+                        : words.tone === "wait"
+                          ? "text-wait"
+                          : "text-muted";
+                    return (
+                      <div
+                        key={step.step}
+                        className="flex min-h-11 items-center gap-3 border-b border-line text-[13px]"
+                      >
+                        <span className="font-medium">{roundStepName(step.step)}</span>
+                        <span className={stateClass}>{words.text}</span>
+                        <span className="ml-auto font-mono text-[12px] text-muted tabular-nums">
+                          {roundStepCountText(step)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <h3 className="mt-3 text-[12px] font-bold text-muted">できごと</h3>
+                {round.events.length === 0 ? (
+                  <p className="mt-1 text-[13px] text-muted">まだできごとはありません</p>
+                ) : (
+                  <div className="mt-1 flex flex-col">
+                    {round.events.map((event) => {
+                      const words = roundEventWords(event);
+                      return (
+                        <div
+                          key={event.id}
+                          className="flex gap-2 border-b border-line py-1 text-[13px] leading-5"
+                        >
+                          <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">
+                            {services.formatTime(event.at)}
+                          </span>
+                          <span
+                            className={`min-w-0 [overflow-wrap:anywhere] ${words.wait ? "text-wait" : ""}`}
+                          >
+                            {words.text}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+            <h2 className="mt-4 text-[13px] font-bold">改善案の動き</h2>
+            <p className="mt-0.5 text-[12px] text-muted leading-5">
+              改善案ができたとき、採用・却下を選んだとき、反映したときの記録です。新しいものが上です
+            </p>
+            {data.proposalEvents.length === 0 ? (
+              <p className="mt-2 text-[13px] text-muted">まだ改善案の動きはありません</p>
+            ) : (
+              <div className="mt-2 flex flex-col">
+                {data.proposalEvents.map((event) => {
+                  const words = proposalEventWords(event);
+                  const tone =
+                    words.tone === "done" ? "text-done" : words.tone === "wait" ? "text-wait" : "";
+                  return (
+                    <div
+                      key={event.id}
+                      className="flex gap-2 border-b border-line py-1 text-[13px] leading-5"
+                    >
+                      <span className="shrink-0 font-mono text-[12px] text-muted tabular-nums">
+                        {services.formatTime(event.at)}
+                      </span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        <span className={tone}>{words.text}</span>
+                        {words.where ? (
+                          <span className="ml-2 text-[12px] text-muted">{words.where}</span>
+                        ) : null}
+                        {words.detail ? (
+                          <span className="block text-[12px] text-muted">{words.detail}</span>
+                        ) : null}
+                        {words.failures.map((failure, index) => (
+                          <span
+                            key={index}
+                            className="block text-[12px] text-wait [overflow-wrap:anywhere]"
+                          >
+                            {failure}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  );
+                })}
+                {data.proposalEventsMore ? (
+                  <p className="mt-1 text-[12px] text-muted">古い動きは省いています</p>
+                ) : null}
+              </div>
+            )}
+          </>
+        ) : error && !isValidating ? (
+          <>
+            <p role="alert" className="text-[15px]">
+              進捗を読み込めませんでした
+            </p>
+            <button
+              type="button"
+              className="mt-2 h-11 rounded border border-line bg-surface px-4 text-[15px] text-accent"
+              onClick={() => void mutate()}
+            >
+              再読み込み
+            </button>
+          </>
+        ) : (
+          <p role="status" className="text-[13px] text-muted">
+            読み込んでいます…
+          </p>
+        )}
+      </main>
+    </>
+  );
 }

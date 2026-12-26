@@ -52,6 +52,31 @@ export function recordCompletionUsage(
   };
 }
 
+export type SessionCompletionUsage = Pick<
+  CompletionUsage,
+  "agent" | "apiProvider" | "purpose" | "model" | "createdAt"
+> & { usage: TokenUsage };
+
+export function recordSessionCompletionUsage(
+  deps: Dependencies,
+  entry: SessionCompletionUsage,
+): void {
+  try {
+    const { usage, ...fields } = entry;
+    deps.save(
+      {
+        id: deps.id(),
+        ...fields,
+        conversationId: null,
+        ...usage,
+      },
+      entry.createdAt - retentionMs,
+    );
+  } catch (error) {
+    deps.failed(error);
+  }
+}
+
 export function recordingAgent(port: AgentPort, deps: Dependencies): AgentPort {
   const wrapped: AgentPort = {
     supportsTimelineReminders: (agent) => port.supportsTimelineReminders?.(agent) ?? false,

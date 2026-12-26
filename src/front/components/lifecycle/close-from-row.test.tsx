@@ -15,7 +15,6 @@ import { createLifecycleApi } from "../../lib/lifecycle/api";
 import { createCloseRunner } from "../../lib/lifecycle/workspace";
 import type { RealtimeSocket } from "../../lib/realtime";
 import { parseRoute } from "../../lib/routes";
-import { worktreeSelection } from "../../lib/worktree-location";
 import { InboxPage } from "../../pages/inbox";
 import { registerBoardActions } from "../board/Board";
 import { fullMotion } from "../working-line";
@@ -240,10 +239,6 @@ function mount(
     store: inbox,
     controller: browser.controller,
     rows: rowActions,
-    removeWorktree: async () => {
-      throw Error("not used");
-    },
-    worktreeSelection: worktreeSelection(window.sessionStorage),
     motion: fullMotion,
     schedule: timer,
   };
@@ -310,9 +305,14 @@ function treeItems() {
   const root = screen.getByRole("region", { name: tree });
   return Array.from(root.querySelectorAll("button"));
 }
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent ?? "";
+}
 function lines(region: string) {
   if (region === tree)
-    return treeItems().map((button) => (button.textContent ?? "").replace(/^[?›] /, ""));
+    return treeItems().map((button) => textWithoutIcons(button).replace(/^[?›] /, ""));
   return editor(region).state.doc.toString().split("\n");
 }
 function choose(region: string, text: string) {

@@ -13,6 +13,8 @@ import { incomingWith } from "../../identity/test-support";
 import { createWorkspaceDependencies } from "./dependencies";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const WEBM = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 1, 2]);
+const MP4 = Uint8Array.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 1, 2, 3]);
 const APP = "http://localhost/conversations/c";
 
 describe("Markdown の画像の API", () => {
@@ -31,9 +33,13 @@ describe("Markdown の画像の API", () => {
     mkdirSync(join(home, ".cache"), { recursive: true });
     mkdirSync(join(cwd, "docs"), { recursive: true });
     writeFileSync(join(root, "shot.png"), PNG);
+    writeFileSync(join(root, "spin.webm"), WEBM);
+    writeFileSync(join(root, "spin.mp4"), MP4);
     writeFileSync(join(root, "text.png"), "これは画像ではない");
+    writeFileSync(join(root, "text.webm"), "これは動画ではない");
     writeFileSync(join(home, ".cache/shot.png"), PNG);
     writeFileSync(join(cwd, "docs/flow.png"), PNG);
+    writeFileSync(join(cwd, "docs/clip.mp4"), MP4);
     database.sqlite
       .prepare(
         "INSERT INTO projects (id, name, path, default_branch, workspace_id) VALUES ('p', 'test', ?, 'main', 'w')",
@@ -74,6 +80,18 @@ describe("Markdown の画像の API", () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
   });
 
+  it.each([
+    { name: "WebM", file: "spin.webm", type: "video/webm", body: WEBM },
+    { name: "MP4", file: "spin.mp4", type: "video/mp4", body: MP4 },
+  ])("ローカルの $name は、先頭のバイト列に合う動画の種類で返る", async ({ file, type, body }) => {
+    const response = await request(local(join(root, file)));
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe(type);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(body);
+  });
+
   it("~/ で始まるパスは、ホームディレクトリから読む", async () => {
     const response = await request(local("~/.cache/shot.png"));
 
@@ -85,6 +103,13 @@ describe("Markdown の画像の API", () => {
     {
       name: "拡張子だけが .png の文字のファイル",
       path: () => join(root, "text.png"),
+      status: 400,
+      code: "invalid_input",
+      message: (path: string) => `画像のファイルではありません: ${path}`,
+    },
+    {
+      name: "拡張子だけが .webm の文字のファイル",
+      path: () => join(root, "text.webm"),
       status: 400,
       code: "invalid_input",
       message: (path: string) => `画像のファイルではありません: ${path}`,
@@ -159,6 +184,14 @@ describe("Markdown の画像の API", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("作業ディレクトリの中の動画も、先頭のバイト列に合う動画の種類で返る", async () => {
+    const response = await request("/api/conversations/c/files/image?path=docs/clip.mp4");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("video/mp4");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(MP4);
   });
 
   it("作業ディレクトリの外を指す相対パスの画像は返さない", async () => {

@@ -123,7 +123,6 @@ async function watchAndStop(page: Page, home: string) {
   await expect(conversation.getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Control+w");
   await page.keyboard.press("l");
-  await page.keyboard.press("Control+h");
   await expect(timeline.getByRole("listbox")).toBeFocused();
   const update3 = timeline.getByText(/会話に戻って検証/);
   await expect(update3).toHaveCount(0);

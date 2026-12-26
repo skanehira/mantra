@@ -34,6 +34,14 @@ import {
   MENU_MAIN,
   MENU_NAME,
   MENU_NUMBER,
+  MENU_PLAIN,
+  MENU_PLAIN_CURSOR,
+  MENU_PLAIN_DESCRIPTION,
+  MENU_PLAIN_DESCRIPTION_BLOCK,
+  MENU_PLAIN_LAST,
+  MENU_PLAIN_NAME,
+  MENU_PLAIN_NUMBER,
+  MENU_PLAIN_QUESTION,
   MENU_SELECTED,
   QUOTE_ACT,
   QUOTE_BUTTON,
@@ -44,6 +52,7 @@ import {
   QUOTE_MORE,
   QUOTE_SOURCE,
   QUOTE_STALE,
+  SEARCH_HIGHLIGHT,
   STRONG,
   TOOL_ELBOW,
   speakerTagClass,
@@ -138,11 +147,13 @@ function lineDecoration(
   band: Band | null,
   def: ColumnDef | undefined,
   end = index + 1,
+  extraClasses: string[] = [],
 ): Decoration {
   const line = lines[index];
-  const classes = [`${KIND_CLASS}${line.kind}`];
+  const classes = [`${KIND_CLASS}${line.kind}`, ...extraClasses];
   if (line.kind === "menu") {
     classes.push(MENU);
+    if (line.plain === true && band !== null) classes.push(band === "you" ? BAND_YOU : BAND_AI);
   } else if (isBody(line) && band !== null) {
     classes.push(band === "you" ? BAND_YOU : BAND_AI);
     if (!isBody(lines[index - 1])) classes.push(BAND_FIRST);
@@ -180,6 +191,8 @@ function lineDecoration(
     class: classes.join(" "),
     attributes: {
       ...(style === "" ? {} : { style }),
+      ...(line.alert === true ? { role: "alert" } : {}),
+      ...(line.status === true ? { role: "status" } : {}),
       ...(disclosure
         ? {
             role: "button",
@@ -283,21 +296,83 @@ export function menuState(state: EditorState): MenuState {
   };
 }
 
+function questionGroupIndex(group: string | undefined): string | null {
+  const match = /^question:(\d+):/.exec(group ?? "");
+  return match ? match[1] : null;
+}
+
+function plainLastRow(lines: LineInfo[], index: number): boolean {
+  const current = questionGroupIndex(lines[index]?.group);
+  if (current === null) return false;
+  const next = lines[index + 1];
+  return !(
+    next?.kind === "menu" &&
+    next.plain === true &&
+    questionGroupIndex(next.group) === current
+  );
+}
+
 function menuDecorations(
   state: EditorState,
   lines: LineInfo[],
   index: number,
   menu: MenuState,
+  band: Band | null,
 ): Range<Decoration>[] {
   const line = lines[index];
   const run = menuRun(lines, index)!;
   const docLine = state.doc.line(index + 1);
-  const [number, name] = columnSpans(line);
+  const spans = columnSpans(line);
+  const [number, name] = spans;
   const ranges: Range<Decoration>[] = [];
+  const cursor = menu.cursor >= run.start && menu.cursor < run.end ? menu.cursor : null;
+  const at = (offset: number) => docLine.from + offset;
+  if (line.plain === true) {
+    const questionRow = questionGroupIndex(line.group) !== null;
+    const extra = [MENU_PLAIN];
+    if (cursor === index) extra.push(MENU_PLAIN_CURSOR);
+    if (plainLastRow(lines, index)) extra.push(MENU_PLAIN_LAST);
+    if (questionRow) extra.push(MENU_PLAIN_QUESTION);
+    const questionBand = questionRow ? band : null;
+    ranges.push(
+      lineDecoration(lines, index, questionBand, undefined, index + 1, extra).range(docLine.from),
+    );
+    if (number === undefined || name === undefined) return ranges;
+    if (number.to > number.from)
+      ranges.push(
+        Decoration.mark({ class: MENU_PLAIN_NUMBER }).range(at(number.from), at(number.to)),
+      );
+    const nameClasses = [MENU_NAME, MENU_PLAIN_NAME];
+    if (line.main === true) nameClasses.push(MENU_MAIN);
+    if (line.danger === true) nameClasses.push(MENU_DANGER);
+    if (line.done === true) nameClasses.push(MENU_DONE);
+    if (name.to > name.from)
+      ranges.push(
+        Decoration.mark({ class: nameClasses.join(" ") }).range(at(name.from), at(name.to)),
+      );
+    const description = spans[2];
+    if (description !== undefined && description.to > description.from) {
+      if (questionRow) {
+        const numberWidth = number.to - number.from;
+        ranges.push(
+          Decoration.mark({
+            class: `${MENU_PLAIN_DESCRIPTION} ${MENU_PLAIN_DESCRIPTION_BLOCK}`,
+            attributes: { style: `padding-left:calc(${numberWidth}ch + 1ch)` },
+          }).range(at(description.from), at(description.to)),
+        );
+      } else
+        ranges.push(
+          Decoration.mark({ class: MENU_PLAIN_DESCRIPTION }).range(
+            at(description.from),
+            at(description.to),
+          ),
+        );
+    }
+    return ranges;
+  }
   if (index === run.start)
     ranges.push(lineDecoration(lines, index, null, undefined).range(docLine.from));
   if (number === undefined || name === undefined) return ranges;
-  const cursor = menu.cursor >= run.start && menu.cursor < run.end ? menu.cursor : null;
   const selected = menu.selected !== null && index >= menu.selected[0] && index <= menu.selected[1];
   const button = [MENU_BUTTON];
   if (line.main === true) button.push(MENU_BUTTON_MAIN);
@@ -309,7 +384,6 @@ function menuDecorations(
   if (line.main === true) nameClasses.push(MENU_MAIN);
   if (line.danger === true) nameClasses.push(MENU_DANGER);
   if (line.done === true) nameClasses.push(MENU_DONE);
-  const at = (offset: number) => docLine.from + offset;
   ranges.push(Decoration.mark({ class: button.join(" ") }).range(at(number.from), at(name.to)));
   if (number.to > number.from)
     ranges.push(
@@ -355,12 +429,14 @@ export function buildDecorations(
     const def = columns.find((column) => column.name === line.colDef);
 
     if (line.kind === "menu") {
-      ranges.push(...menuDecorations(state, lines, index, menu));
+      ranges.push(...menuDecorations(state, lines, index, menu, band));
       continue;
     }
 
     if (line.kind === "speaker") {
       band = speakerBand(line);
+    } else if (line.kind === "ask") {
+      band = "ai";
     } else if (BOUNDARY.has(line.kind)) {
       band = null;
     }
@@ -381,6 +457,19 @@ export function buildDecorations(
     }
 
     ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
+
+    if (line.highlights && line.noHighlight !== true)
+      for (const span of line.highlights) {
+        const from = Math.max(0, Math.min(docLine.length, span.from));
+        const to = Math.max(from, Math.min(docLine.length, span.to));
+        if (to > from)
+          ranges.push(
+            Decoration.mark({ class: SEARCH_HIGHLIGHT }).range(
+              docLine.from + from,
+              docLine.from + to,
+            ),
+          );
+      }
 
     if (line.kind === "output" && line.ansi)
       for (const span of line.ansi)

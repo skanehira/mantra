@@ -197,3 +197,57 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
   expect(body.tools[0]?.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
   bridge.close(config);
 });
+
+it("ツールの結果の内容ブロックを文字と画像のまま中継する", async () => {
+  const app = new Hono();
+  const bridge = createTimelineMcp(
+    "/tmp/runner.sock",
+    "/app/relay.mjs",
+    "/path/node",
+    () => "token",
+  );
+  bridge.register(app);
+  const image = Buffer.from("image-bytes");
+  const read: AppTool = {
+    name: "timeline_read",
+    description: "既存の計画を読む",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({
+      text: "文字の結果",
+      isError: false,
+      content: [
+        { type: "text", text: "文字の結果" },
+        { type: "image", mediaType: "image/png", data: image },
+      ],
+    }),
+  };
+  const config = bridge.open({
+    cwd: "/app",
+    apiProvider: null,
+    agent: "codex",
+    resume: true,
+    sessionId: "session",
+    model: null,
+    permissionMode: "default",
+    appendSystemPrompt: "",
+    context: { conversationId: "c", projectId: "project" },
+    appTools: [read],
+    onQuestion: async () => ({}),
+    onPermission: async () => ({ behavior: "allow" }),
+  });
+  const response = await app.request("/timeline-mcp/tools", {
+    method: "POST",
+    headers: { "x-mantra-timeline-token": config.env[timelineMcpTokenKey]! },
+    body: JSON.stringify({ name: "timeline_read", arguments: {} }),
+  });
+  expect(await response.json()).toEqual({
+    isError: false,
+    content: [
+      { type: "text", text: "文字の結果" },
+      { type: "image", data: image.toString("base64"), mimeType: "image/png" },
+    ],
+    structuredContent: { mantraAccepted: true },
+  });
+  bridge.close(config);
+});

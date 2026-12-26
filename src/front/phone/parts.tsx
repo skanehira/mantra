@@ -1,8 +1,36 @@
-import { useId, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useId,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { NfIcon, type NfIconName } from "../components/NfIcon";
+import { highlightParts } from "../lib/conversation/search-picker";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
 
 const clip = "min-w-0 truncate whitespace-nowrap";
+const highlightStyle: CSSProperties = {
+  backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
+};
+
+export function HighlightedText({ text, terms }: { text: string; terms: readonly string[] }) {
+  return (
+    <>
+      {highlightParts(text, terms).map((part, index) =>
+        part.match ? (
+          <mark key={index} className="text-inherit" style={highlightStyle}>
+            {part.text}
+          </mark>
+        ) : (
+          <Fragment key={index}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
 
 export function TopBar({
   title,
@@ -39,35 +67,40 @@ export function LinkRow({
   first,
   second,
   unread = false,
+  action,
 }: {
   url: string;
   sheet?: PhoneSheet | null;
   navigation: Pick<PhoneNavigation, "open">;
-  first: { title: string; aside?: string };
+  first: { title: ReactNode; aside?: string };
   second: ReactNode;
   unread?: boolean;
+  action?: ReactNode;
 }) {
   const open = (event: MouseEvent) => {
     event.preventDefault();
     navigation.open(url, sheet ?? undefined);
   };
   return (
-    <a
-      href={url}
-      onClick={open}
-      className="block min-h-11 border-b border-line bg-surface px-4 py-2 text-ink no-underline active:bg-sel"
-    >
-      <span className="flex items-baseline gap-2">
-        {unread ? <span className="shrink-0 text-[10px] text-accent">●</span> : null}
-        <span className={`${clip} flex-1 text-[15px] ${unread ? "font-bold" : ""}`}>
-          {first.title}
+    <div className="flex items-start gap-2 border-b border-line bg-surface pr-2">
+      <a
+        href={url}
+        onClick={open}
+        className="block min-h-11 flex-1 px-4 py-2 text-ink no-underline active:bg-sel"
+      >
+        <span className="flex items-baseline gap-2">
+          {unread ? <span className="shrink-0 text-[10px] text-accent">●</span> : null}
+          <span className={`${clip} flex-1 text-[15px] ${unread ? "font-bold" : ""}`}>
+            {first.title}
+          </span>
+          {first.aside ? (
+            <span className="shrink-0 text-xs text-muted tabular-nums">{first.aside}</span>
+          ) : null}
         </span>
-        {first.aside ? (
-          <span className="shrink-0 text-xs text-muted tabular-nums">{first.aside}</span>
-        ) : null}
-      </span>
-      <span className="mt-0.5 flex items-baseline gap-2 text-[13px]">{second}</span>
-    </a>
+        <span className="mt-0.5 flex items-baseline gap-2 text-[13px]">{second}</span>
+      </a>
+      {action ? <div className="shrink-0 self-center">{action}</div> : null}
+    </div>
   );
 }
 
@@ -93,6 +126,7 @@ export function WorkLink({
   project,
   answers,
   secondary,
+  secondaryTone,
   withProgress,
   children,
 }: {
@@ -107,6 +141,7 @@ export function WorkLink({
   project: string | null;
   answers: number;
   secondary: string | null;
+  secondaryTone?: "wait";
   withProgress: boolean;
   children: ReactNode;
 }) {
@@ -159,7 +194,9 @@ export function WorkLink({
         ) : null}
       </span>
       {secondary !== null ? (
-        <span className="phone-secondary block truncate text-[12px] leading-[18px] text-muted">
+        <span
+          className={`phone-secondary block truncate text-[12px] leading-[18px] ${secondaryTone === "wait" ? "text-wait" : "text-muted"}`}
+        >
           {secondary}
         </span>
       ) : null}
@@ -168,15 +205,11 @@ export function WorkLink({
 }
 
 const icons = {
-  decision: [
-    "text-wait",
-    "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01",
-  ],
-  instruction: ["text-accent", "M4 6l6 6-6 6M13 18h7"],
-  working: ["text-doing", "M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
-  waiting: ["text-muted", "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16"],
-  done: ["text-done", "M5 12.5l4.5 4.5L19 7.5"],
-};
+  decision: ["text-wait", "warning"],
+  working: ["text-doing", "loading"],
+  waiting: ["text-muted", "git_pull_request"],
+  done: ["text-done", "check"],
+} as const satisfies Record<string, readonly [string, NfIconName]>;
 
 export function Section({
   title,
@@ -223,23 +256,10 @@ export function Section({
           onClick={onToggle}
         >
           {icon ? (
-            <span className="grid h-[17px] w-[17px] flex-none place-items-center">
-              <svg
-                className={icons[icon][0]}
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  d={icons[icon][1]}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+            <span
+              className={`grid h-[17px] w-[17px] flex-none place-items-center ${icons[icon][0]}`}
+            >
+              <NfIcon name={icons[icon][1]} size={17} />
             </span>
           ) : null}
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -249,22 +269,9 @@ export function Section({
               <span className="text-[12px] leading-none font-medium text-muted">{sub}</span>
             ) : null}
           </span>
-          <svg
-            aria-hidden="true"
-            width="12"
-            height="12"
-            viewBox="0 0 12 12"
-            className="shrink-0 text-muted"
-          >
-            <path
-              d={open ? "M1.5 4L6 8.5 10.5 4" : "M4 1.5L8.5 6 4 10.5"}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <span className="shrink-0 text-muted">
+            <NfIcon name={open ? "chevron_down" : "chevron_right"} size={12} />
+          </span>
         </button>
       </h2>
       <div id={contentId} hidden={!open}>
@@ -291,6 +298,8 @@ export function Sheet({
   title,
   onClose,
   closeLabel = "閉じる",
+  showClose = true,
+  action,
   fitInput,
   details,
   describedBy,
@@ -299,6 +308,8 @@ export function Sheet({
   title: string;
   onClose: () => void;
   closeLabel?: string;
+  showClose?: boolean;
+  action?: ReactNode;
   fitInput?: boolean;
   details?: ReactNode;
   describedBy?: string;
@@ -325,13 +336,16 @@ export function Sheet({
         <div className={fitInput ? "min-h-0 overflow-y-auto" : "contents"}>
           <div className="flex shrink-0 items-center border-b border-line px-4">
             <h2 className="flex-1 py-3 text-[15px] font-bold">{title}</h2>
-            <button
-              type="button"
-              className="button-content h-11 min-w-11 text-accent"
-              onClick={onClose}
-            >
-              {closeLabel}
-            </button>
+            {action}
+            {showClose ? (
+              <button
+                type="button"
+                className="button-content h-11 min-w-11 text-accent"
+                onClick={onClose}
+              >
+                {closeLabel}
+              </button>
+            ) : null}
           </div>
           {details}
         </div>

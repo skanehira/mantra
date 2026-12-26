@@ -23,6 +23,7 @@ test("（US-092）:stats で統計を開き、キーボードだけで左の表�
   await expect(page).toHaveURL("/stats");
   const review = page.locator('[data-stats-row="review"]');
   await expect(review).toHaveAttribute("aria-current", "true");
+  await expect(review).toBeFocused();
   await capture(page, ":stats で開くと、合計の長い「レビュー」が選ばれた統計の画面が出る");
 
   await page.keyboard.press("j");

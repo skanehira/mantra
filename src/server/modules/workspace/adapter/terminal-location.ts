@@ -51,7 +51,7 @@ export function createTerminalLocation(
         if (prompt && conversation?.removed)
           return err({
             code: "conflict" as const,
-            message: "worktree がありません。作業場所を選び直してください",
+            message: "worktree がありません。指示を送ると worktree を作り直します",
           });
         const projectWorktree = and(
           eq(worktrees.projectId, projectId),

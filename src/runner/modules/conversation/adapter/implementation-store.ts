@@ -6,7 +6,11 @@ import {
 } from "../../../../shared/activity/stage";
 import { formatAnswerMessage } from "../../../../shared/conversation/answers";
 import { eventSchema } from "../../../../shared/events";
-import { designSkillFromMessage, type DesignSkill } from "../domain/implementation-request";
+import {
+  designSkillFromMessage,
+  designSkillFromSkillTool,
+  type DesignSkill,
+} from "../domain/implementation-request";
 import type {
   DesignCompletionRow,
   ImplementationStore,
@@ -181,16 +185,25 @@ export function createImplementationStore(sqlite: Database.Database): Implementa
       }
       const rows = sqlite
         .prepare(
-          "SELECT seq, payload FROM conversation_events WHERE conversation_id = ? AND type = 'user_message' ORDER BY seq",
+          "SELECT seq, type, payload FROM conversation_events WHERE conversation_id = ? AND type IN ('user_message', 'tool_use') ORDER BY seq",
         )
-        .all(sourceId) as { seq: number; payload: string }[];
+        .all(sourceId) as { seq: number; type: string; payload: string }[];
       let skill: DesignSkill | null = null;
       for (const row of rows) {
-        if (retracted.has(row.seq)) continue;
         try {
-          const payload = JSON.parse(row.payload) as { text?: unknown };
-          if (typeof payload.text !== "string") continue;
-          const found = designSkillFromMessage(payload.text);
+          const payload = JSON.parse(row.payload) as Record<string, unknown>;
+          if (row.type === "user_message") {
+            if (retracted.has(row.seq)) continue;
+            if (typeof payload.text !== "string") continue;
+            const found = designSkillFromMessage(payload.text);
+            if (found) skill = found;
+            continue;
+          }
+          if (payload.name !== "Skill") continue;
+          if (payload.parent_tool_use_id != null) continue;
+          const input = payload.input;
+          if (typeof input !== "object" || input === null) continue;
+          const found = designSkillFromSkillTool((input as { skill?: unknown }).skill);
           if (found) skill = found;
         } catch {
           continue;

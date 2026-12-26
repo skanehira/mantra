@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
   cliSessionImports,
   conversationCreations,
   conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversations,
   designCompletions,
   notifications,
@@ -13,9 +15,12 @@ import {
   stockItems,
   worktrees,
 } from "../../../../shared/db/schema";
-import { releaseReservationKey, retiredUsageTimerKey } from "../../../../shared/ipc";
+import {
+  closeWithdrawalKeyPrefix,
+  releaseReservationKey,
+  retiredUsageTimerKey,
+} from "../../../../shared/ipc";
 import type { SearchResult } from "../../../../shared/lifecycle";
-import { closeWithdrawalKeyPrefix } from "../../../../shared/inbox/notification";
 import type { ConversationRecord, LifecycleRepository } from "../domain/lifecycle";
 
 const pendingWithdrawalKey = (id: string) => closeWithdrawalKeyPrefix + id;
@@ -112,6 +117,38 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
     },
     close(id, at, conversationIds) {
       const { db } = database();
+      const project = db
+        .select({ projectId: conversations.projectId })
+        .from(conversations)
+        .where(eq(conversations.id, id))
+        .get();
+      const removed = db
+        .delete(conversationMergeQueue)
+        .where(inArray(conversationMergeQueue.conversationId, conversationIds))
+        .run().changes;
+      db.delete(conversationPrMerges)
+        .where(inArray(conversationPrMerges.conversationId, conversationIds))
+        .run();
+      const queueChanged =
+        removed > 0 && project
+          ? db
+              .select({ id: conversationMergeQueue.conversationId })
+              .from(conversationMergeQueue)
+              .innerJoin(conversations, eq(conversations.id, conversationMergeQueue.conversationId))
+              .where(
+                and(
+                  eq(conversations.projectId, project.projectId),
+                  isNotNull(conversationMergeQueue.queuedAt),
+                ),
+              )
+              .orderBy(
+                asc(conversationMergeQueue.queuedAt),
+                asc(sql`conversation_merge_queue.rowid`),
+              )
+              .all()
+              .map((row) => row.id)
+              .filter((other) => !conversationIds.includes(other))
+          : [];
       db.update(conversations).set({ closedAt: at }).where(eq(conversations.id, id)).run();
       const usageLimited = db
         .select({ id: conversations.id, seq: conversations.lastSeq })
@@ -146,6 +183,7 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
         .values({ key: pendingWithdrawalKey(id), value })
         .onConflictDoUpdate({ target: settings.key, set: { value } })
         .run();
+      return { queueChanged };
     },
     pendingWithdrawal(id, at) {
       const row = database()
@@ -260,7 +298,45 @@ function search(
 ): SearchResult[] {
   const words = query.trim().split(/\s+/);
   const patterns = words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`);
-  const conversationTerms = words.map(() => "c.title LIKE ? ESCAPE char(92)");
+  const term = `(
+    c.title LIKE ? ESCAPE char(92)
+    OR EXISTS (
+      SELECT 1 FROM conversation_events e
+      WHERE e.conversation_id=c.id
+        AND e.type IN ('user_message','assistant_text','question','answer')
+        AND (
+          (e.type='user_message'
+            AND COALESCE(json_extract(e.payload,'$.origin'),'') NOT IN ('answer_text','resume','flow','finish_proposal','question_rewrite')
+            AND json_extract(e.payload,'$.text') LIKE ? ESCAPE char(92))
+          OR (e.type='assistant_text'
+            AND json_extract(e.payload,'$.parent_tool_use_id') IS NULL
+            AND json_extract(e.payload,'$.text') LIKE ? ESCAPE char(92))
+          OR (e.type='question' AND EXISTS (
+            SELECT 1 FROM json_each(json_extract(e.payload,'$.questions')) q
+            WHERE json_extract(q.value,'$.question') LIKE ? ESCAPE char(92)
+              OR EXISTS (
+                SELECT 1 FROM json_each(json_extract(q.value,'$.options')) o
+                WHERE json_extract(o.value,'$.label') LIKE ? ESCAPE char(92)
+              )
+          ))
+          OR (e.type='answer' AND EXISTS (
+            SELECT 1 FROM json_each(json_extract(e.payload,'$.answers')) a
+            WHERE json_extract(a.value,'$.text') LIKE ? ESCAPE char(92)
+              OR EXISTS (
+                SELECT 1 FROM json_each(json_extract(a.value,'$.choices')) ch
+                WHERE ch.value LIKE ? ESCAPE char(92)
+              )
+          ))
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_events r
+          WHERE r.conversation_id=c.id AND r.type='retracted'
+            AND json_extract(r.payload,'$.seq')=e.seq
+        )
+    )
+  )`;
+  const conversationTerms = words.map(() => term);
+  const values = words.flatMap((_, index) => Array<string>(7).fill(patterns[index]!));
   const rows = sqlite
     .prepare(`
     SELECT 'conversation' AS type, c.id AS id, c.project_id AS projectId, COALESCE(c.title,'') AS title,
@@ -274,7 +350,7 @@ function search(
     ORDER BY lastActivityAt DESC, id DESC
     LIMIT ?
   `)
-    .all(workspaceId ?? null, workspaceId ?? null, ...patterns, limit) as SqlSearchRow[];
+    .all(workspaceId ?? null, workspaceId ?? null, ...values, limit) as SqlSearchRow[];
   return rows.map((row) => {
     const conversation = {
       id: row.id,

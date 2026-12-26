@@ -16,10 +16,23 @@ import {
   withAiSpeaker,
 } from "../../lib/conversation/lines";
 import type { ResumePreview } from "../../lib/conversation/resume-api";
+import { matchRanges } from "../../lib/conversation/search-picker";
 import { conversationDisplay } from "./tool-images";
 
 type Folds = { groups: Set<number>; results: Set<number>; diffs: Set<number> };
 type Block = { event: ResumePreview["events"][number]; lines: LineInfo[] };
+const highlightable = new Set<LineInfo["kind"]>(["text", "ask"]);
+const noHighlight = (lines: LineInfo[]): LineInfo[] =>
+  lines.map((line) => ({ ...line, noHighlight: true as const }));
+
+function withHighlights(lines: LineInfo[], terms: readonly string[] | undefined): LineInfo[] {
+  if (!terms?.length) return lines;
+  return lines.map((line) => {
+    if (line.noHighlight || !highlightable.has(line.kind)) return line;
+    const highlights = matchRanges(line.text, terms);
+    return highlights.length ? { ...line, highlights } : line;
+  });
+}
 
 function previewLines(
   preview: ResumePreview,
@@ -42,26 +55,28 @@ function previewLines(
       if (use?.event.type === "tool_use")
         use.lines = historyToolLines(use.event, id, preview.cwd, event);
       const expanded = open.results.has(event.seq);
-      lines = eventLines(event, id, preview.cwd, expanded, {
-        use: use?.event.type === "tool_use" ? use.event : undefined,
-        follows,
-      }).map((line) =>
-        line.id === resultSummaryId(event.seq)
-          ? { ...line, disclosure: expanded, open: () => toggle("results", event.seq) }
-          : line,
+      lines = noHighlight(
+        eventLines(event, id, preview.cwd, expanded, {
+          use: use?.event.type === "tool_use" ? use.event : undefined,
+          follows,
+        }).map((line) =>
+          line.id === resultSummaryId(event.seq)
+            ? { ...line, disclosure: expanded, open: () => toggle("results", event.seq) }
+            : line,
+        ),
       );
     } else if (event.type === "tool_use") {
-      lines = historyToolLines(event, id, preview.cwd, null);
+      lines = noHighlight(historyToolLines(event, id, preview.cwd, null));
     } else if (event.type === "question") {
       lines = questionDisplayLines(event, {}, "retired");
     } else if (event.type === "permission_request" && retiredPermissions.has(event.seq)) {
       lines = [retiredPermissionLine(event)];
     } else if (event.type === "diff") {
-      lines = eventLines(event, id, preview.cwd);
+      lines = noHighlight(eventLines(event, id, preview.cwd));
       const summary = lines.at(-1);
       if (summary?.kind === "menu") {
         const expanded = open.diffs.has(event.seq);
-        const rest = eventLines(event, id, preview.cwd, true).slice(lines.length - 1);
+        const rest = noHighlight(eventLines(event, id, preview.cwd, true).slice(lines.length - 1));
         lines = [
           ...lines.slice(0, -1),
           {
@@ -104,13 +119,16 @@ function previewLines(
 export function ConversationPreview({
   preview,
   loadContent,
+  highlight,
 }: {
   preview: ResumePreview;
   loadContent?: (seq: number) => Promise<string>;
+  highlight?: readonly string[];
 }) {
   const handle = useRef<BufferHandle | null>(null);
   const open = useRef<Folds>({ groups: new Set(), results: new Set(), diffs: new Set() });
   const contents = useRef(new Map<number, string>());
+  const build = () => withHighlights(previewLines(preview, open.current, toggle), highlight);
   function toggle(kind: keyof Folds, seq: number) {
     if (kind === "results" && !open.current.results.has(seq)) {
       const event = preview.events.find((entry) => entry.seq === seq);
@@ -124,7 +142,7 @@ export function ConversationPreview({
               contents.current.set(seq, content);
               (event.payload as { content?: string }).content = content;
               open.current.results.add(seq);
-              handle.current?.replaceAll(previewLines(preview, open.current, toggle));
+              handle.current?.replaceAll(build());
             })
             .catch(() => undefined);
           return;
@@ -133,14 +151,16 @@ export function ConversationPreview({
     }
     const folded = open.current[kind];
     if (!folded.delete(seq)) folded.add(seq);
-    handle.current?.replaceAll(previewLines(preview, open.current, toggle));
+    handle.current?.replaceAll(build());
   }
-  const lines = previewLines(preview, open.current, toggle);
+  const lines = build();
+  const firstMatch = lines.findIndex((line) => line.highlights?.length);
   return (
     <BufferControllerContext.Provider value={null}>
       <Buffer
         side="main"
         lines={lines}
+        startLine={highlight?.length ? Math.max(0, firstMatch) : undefined}
         display={preview.id ? conversationDisplay(preview.id) : undefined}
         temporary
         restorePosition={false}

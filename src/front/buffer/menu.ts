@@ -59,8 +59,13 @@ export function numberMenus(lines: LineInfo[], start = 1): LineInfo[] {
   return lines.map((line) => {
     if (line.kind !== "menu") return line;
     const parts = line.cols ?? line.text.split(/ {2,}/);
-    const fields = parts.length >= 3 && /^\d+$/.test(parts[0]) ? parts.slice(1) : parts;
-    const cols = [String(number++), fields[0] ?? "", fields.slice(1).join("  ")];
+    const fields = parts.length >= 3 && /^\d+\.?$/.test(parts[0]) ? parts.slice(1) : parts;
+    const current = number++;
+    const cols = [
+      line.plain ? `${current}.` : String(current),
+      fields[0] ?? "",
+      fields.slice(1).join("  "),
+    ];
     const text = cols.join("  ");
     return line.text === text && line.cols?.join("  ") === text ? line : { ...line, text, cols };
   });

@@ -8,7 +8,6 @@ import { commandListView } from "../components/command/CommandList";
 import { commandView } from "../components/command/CommandWindow";
 import { subagentListView } from "../components/subagent/SubagentList";
 import { subagentView } from "../components/subagent/SubagentWindow";
-import { worktreeView } from "../components/worktree-window";
 import { messagesView } from "../shell/MessagesWindow";
 
 export const rightViews: ReadonlySet<string> = new Set([
@@ -26,6 +25,5 @@ export const rightViews: ReadonlySet<string> = new Set([
   subagentView,
   commandListView,
   commandView,
-  worktreeView,
   messagesView,
 ]);

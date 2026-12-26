@@ -51,7 +51,7 @@ export function registerWindowCommands(
           return;
         input = {
           projectId: found?.projectId ?? null,
-          worktreeId: found?.source === "project" ? found.worktreeId : null,
+          worktreeId: null,
           conversationId: found?.conversationId ?? null,
           cols: 120,
           rows: 40,

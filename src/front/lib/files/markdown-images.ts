@@ -9,13 +9,19 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import {
+  externalVideoFrame,
   IMAGE_FRAME,
   imageFrame,
   imageFrameTheme,
   imageResized,
+  isExternalVideoUrl,
+  isLocalVideoUrl,
   missingFrame,
+  type FramedMedia,
 } from "../../buffer/image-item";
 import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
+import { BAND_PAD, QUOTE_BODY_FONT_SIZE } from "../../buffer/theme";
+import { blockIndentAt } from "./markdown-blocks";
 import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
 
@@ -136,8 +142,12 @@ type Size = { width: number; height: number };
 const sizes = new Map<string, Size>();
 const failedInView = new WeakMap<EditorView, Set<string>>();
 
-export function recordSize(url: string, image: HTMLImageElement): void {
-  sizes.set(url, { width: image.naturalWidth, height: image.naturalHeight });
+export function recordSize(url: string, media: FramedMedia): void {
+  const video = "videoWidth" in media;
+  sizes.set(url, {
+    width: video ? media.videoWidth : media.naturalWidth,
+    height: video ? media.videoHeight : media.naturalHeight,
+  });
 }
 
 function failedImages(view: EditorView): Set<string> {
@@ -167,12 +177,23 @@ export function cellImageWidth(url: string, fonts: FontSizes): number | null {
   return (size.width * height) / size.height / fonts.line;
 }
 
-function cellImageElement(document: Document, url: string, alt: string): HTMLImageElement {
-  const image = document.createElement("img");
-  image.alt = alt;
-  if (WEB.test(url)) image.setAttribute("referrerpolicy", "no-referrer");
-  image.src = url;
-  return image;
+function cellImageElement(document: Document, url: string, alt: string): FramedMedia {
+  const video = isLocalVideoUrl(url);
+  const media: FramedMedia = video
+    ? document.createElement("video")
+    : document.createElement("img");
+  if (video) {
+    const player = media as HTMLVideoElement;
+    player.autoplay = true;
+    player.loop = true;
+    player.muted = true;
+    player.playsInline = true;
+  } else {
+    (media as HTMLImageElement).alt = alt;
+  }
+  if (WEB.test(url)) media.setAttribute("referrerpolicy", "no-referrer");
+  media.src = url;
+  return media;
 }
 
 function selectLineOf(view: EditorView, element: Element): void {
@@ -204,7 +225,8 @@ export class CellImage extends WidgetType {
     label.className = "cm-file-link";
     label.textContent = imageLabel(this.alt);
     const failed = failedImages(view);
-    if (failed.has(this.url)) {
+    if (failed.has(this.url) || isExternalVideoUrl(this.url)) {
+      failed.add(this.url);
       box.append(label);
       return box;
     }
@@ -215,7 +237,7 @@ export class CellImage extends WidgetType {
     }
     image.style.display = "none";
     image.addEventListener(
-      "load",
+      isLocalVideoUrl(this.url) ? "loadedmetadata" : "load",
       () => {
         recordSize(this.url, image);
         label.remove();
@@ -238,7 +260,7 @@ export class CellImage extends WidgetType {
   }
 }
 
-type ShownImage = MarkdownImage & { url: string; line: number };
+type ShownImage = MarkdownImage & { url: string; line: number; paddingLeft: string };
 export type ImageChunk = { from: number; to: number; images: ShownImage[] };
 type ImageState = { chunks: ImageChunk[]; decorations: DecorationSet };
 
@@ -252,6 +274,7 @@ class ImageRow extends WidgetType {
   private readonly closesBand: boolean;
   private readonly quoteCard: boolean;
   private readonly quoteCardEnd: boolean;
+  private readonly paddingLeft: string;
 
   constructor(
     images: readonly ShownImage[],
@@ -259,6 +282,7 @@ class ImageRow extends WidgetType {
     closesBand: boolean,
     quoteCard = false,
     quoteCardEnd = false,
+    paddingLeft = "",
   ) {
     super();
     this.images = images;
@@ -266,6 +290,7 @@ class ImageRow extends WidgetType {
     this.closesBand = closesBand;
     this.quoteCard = quoteCard;
     this.quoteCardEnd = quoteCardEnd;
+    this.paddingLeft = paddingLeft;
   }
   eq(other: ImageRow): boolean {
     return (
@@ -273,6 +298,7 @@ class ImageRow extends WidgetType {
       other.closesBand === this.closesBand &&
       other.quoteCard === this.quoteCard &&
       other.quoteCardEnd === this.quoteCardEnd &&
+      other.paddingLeft === this.paddingLeft &&
       other.images.length === this.images.length &&
       other.images.every(
         (image, index) =>
@@ -292,10 +318,13 @@ class ImageRow extends WidgetType {
       ...(this.quoteCard ? ["cm-file-quote-block"] : []),
       ...(this.quoteCard && this.quoteCardEnd ? ["cm-file-quote-block-end"] : []),
     ].join(" ");
+    if (this.paddingLeft) row.style.paddingLeft = this.paddingLeft;
     const failed = failedImages(view);
     for (const image of this.images) {
       const frame = failed.has(image.url)
-        ? missingFrame(view.dom.ownerDocument)
+        ? isExternalVideoUrl(image.url)
+          ? externalVideoFrame(view.dom.ownerDocument)
+          : missingFrame(view.dom.ownerDocument)
         : imageFrame(view.dom.ownerDocument, image, (loaded) => {
             if (loaded) recordSize(image.url, loaded);
             else failed.add(image.url);
@@ -319,19 +348,28 @@ class ImageRow extends WidgetType {
 type ImageRange = { from: number; to: number; tree?: MarkdownTree };
 
 function imageChunk(doc: Text, { from, to, tree }: ImageRange, base: ImageBase | null): ImageChunk {
-  const images = findImages(doc.sliceString(from, to), base, tree).flatMap((image): ShownImage[] =>
-    image.url === null
-      ? []
-      : [
-          {
-            ...image,
-            url: image.url,
-            from: image.from + from,
-            to: image.to + from,
-            line: doc.lineAt(image.to + from).number,
-          },
-        ],
-  );
+  const text = doc.sliceString(from, to);
+  const parsed = tree ?? markdown.parse(text);
+  const images = findImages(text, base, parsed).flatMap((image): ShownImage[] => {
+    if (image.url === null) return [];
+    const { indent, task } = blockIndentAt(doc, parsed, from, image.from);
+    const paddingLeft =
+      indent === 0
+        ? ""
+        : task
+          ? `calc(var(--line-pad, 0px) + ${indent - 1.2} * var(--md-body-size, 1em) + 13px)`
+          : `calc(var(--line-pad, 0px) + ${indent} * var(--md-body-size, 1em))`;
+    return [
+      {
+        ...image,
+        url: image.url,
+        from: image.from + from,
+        to: image.to + from,
+        line: doc.lineAt(image.to + from).number,
+        paddingLeft,
+      },
+    ];
+  });
   return { from, to, images };
 }
 
@@ -377,7 +415,7 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
       if (closesCard) ranges.push(Decoration.line({ class: "cm-quote-before-block" }).range(start));
       ranges.push(
         Decoration.widget({
-          widget: new ImageRow(images, band, closes, quoteCard, closesCard),
+          widget: new ImageRow(images, band, closes, quoteCard, closesCard, images[0]!.paddingLeft),
           block: true,
           side: 1,
         }).range(end),
@@ -411,7 +449,7 @@ export type ModalImages = {
 
 function modalList(view: EditorView, chunk: ImageChunk): ShownImage[] {
   const failed = failedImages(view);
-  return chunk.images.filter(({ url }) => !failed.has(url));
+  return chunk.images.filter(({ url }) => !failed.has(url) && !isExternalVideoUrl(url));
 }
 
 function chunksAt(state: EditorState, pos: number): ImageChunk | undefined {
@@ -474,7 +512,7 @@ export function imagesAtElement(view: EditorView, target: Element): ModalImages 
 
 export const markdownImageTheme = {
   ...imageFrameTheme,
-  [`.${CELL_IMAGE} > img`]: {
+  [`.${CELL_IMAGE} > img, .${CELL_IMAGE} > video`]: {
     display: "inline-block",
     verticalAlign: "top",
     maxWidth: "100%",
@@ -491,11 +529,17 @@ export const markdownImageTheme = {
     padding: "4px 0 8px 16px",
     lineHeight: "0",
   },
+  [`.${IMAGE_ROW}.cm-file-quote-block`]: {
+    "--line-pad": `calc(24px - ${QUOTE_BODY_FONT_SIZE}px)`,
+    "--md-body-size": `${QUOTE_BODY_FONT_SIZE}px`,
+  },
   [`.${BAND_CLASS.ai}`]: {
+    "--line-pad": BAND_PAD,
     marginLeft: "8px",
     boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
   },
   [`.${BAND_CLASS.you}`]: {
+    "--line-pad": BAND_PAD,
     marginLeft: "8px",
     marginRight: "16px",
     backgroundColor: "var(--color-raised)",

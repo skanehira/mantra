@@ -91,7 +91,17 @@ export function createTimelineMcp(
           : { text: "このツールは使えません。", isError: true };
       return c.json({
         isError: result.isError,
-        content: [{ type: "text", text: result.text }],
+        content: result.content
+          ? result.content.map((block) =>
+              block.type === "text"
+                ? { type: "text", text: block.text }
+                : {
+                    type: "image",
+                    data: block.data.toString("base64"),
+                    mimeType: block.mediaType,
+                  },
+            )
+          : [{ type: "text", text: result.text }],
         structuredContent: { mantraAccepted: !result.isError },
       });
     });

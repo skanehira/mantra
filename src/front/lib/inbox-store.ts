@@ -128,6 +128,7 @@ export class ListingResource<T> {
   private env: InboxEnvironment;
   private onData?: (data: T) => void;
   private retryOnError: boolean;
+  private liveElapsed?: (data: T | null) => boolean;
   private retries = 0;
   private disposed = false;
   constructor(
@@ -136,12 +137,18 @@ export class ListingResource<T> {
     {
       onData,
       retryOnError = onData !== undefined,
-    }: { onData?: (data: T) => void; retryOnError?: boolean } = {},
+      liveElapsed,
+    }: {
+      onData?: (data: T) => void;
+      retryOnError?: boolean;
+      liveElapsed?: (data: T | null) => boolean;
+    } = {},
   ) {
     this.fetchData = fetchData;
     this.env = env;
     this.onData = onData;
     this.retryOnError = retryOnError;
+    this.liveElapsed = liveElapsed;
     this.state = { data: null, error: null, loading: true, now: env.now() };
   }
   snapshot = () => this.state;
@@ -179,10 +186,12 @@ export class ListingResource<T> {
     this.listeners.forEach((listener) => listener());
   }
   private tick() {
+    this.cancelClock?.();
+    const delay = this.liveElapsed?.(this.state.data) ? 1000 : 30000;
     this.cancelClock = this.env.schedule(() => {
       this.publish({ now: this.env.now() });
       if (this.listeners.size > 0) this.tick();
-    }, 30000);
+    }, delay);
   }
   private stopPolling() {
     this.cancelPoll?.();
@@ -261,6 +270,7 @@ export class ListingResource<T> {
         (data) => {
           if (this.disposed) return;
           this.publish({ data, error: null, loading: false, now: this.env.now() });
+          if (this.listeners.size > 0 && this.liveElapsed?.(data)) this.tick();
           this.onData?.(data);
         },
         (error: unknown) => {
@@ -307,6 +317,13 @@ export class ListingResource<T> {
 }
 
 const HOME = "home";
+
+function hasMergingCard(data: InboxResponse | null): boolean {
+  return (
+    data?.columns.some((column) => column.cards.some((card) => card.merge?.state === "merging")) ??
+    false
+  );
+}
 export class InboxStore {
   readonly inbox: ListingResource<InboxResponse>;
   readonly projects: ListingResource<ProjectsResponse>;
@@ -325,6 +342,7 @@ export class InboxStore {
     this.env = env;
     this.inbox = new ListingResource(() => api.inbox({ closed: this.isExpanded(HOME) }), env, {
       retryOnError: onProjectsData !== undefined,
+      liveElapsed: (data) => hasMergingCard(data),
     });
     this.projects = new ListingResource(api.projects, env, { onData: onProjectsData });
   }
@@ -334,6 +352,7 @@ export class InboxStore {
       resource = new ListingResource(
         () => this.api.inbox({ project: id, closed: this.isExpanded(id) }),
         this.env,
+        { liveElapsed: (data) => hasMergingCard(data) },
       );
       this.boards.set(id, resource);
     }

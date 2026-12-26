@@ -98,12 +98,15 @@ export type LineInfo = {
   danger?: boolean;
   done?: boolean;
   group?: string;
+  plain?: true;
   mark?: string;
   markNode?: ReactNode;
   node?: (mark: PartMarker) => ReactNode;
   current?: true;
   progress?: number[];
   tone?: "wait" | "doing" | "done" | "muted";
+  alert?: true;
+  status?: true;
   strong?: boolean;
   seq?: number;
   seqLine?: number;
@@ -124,6 +127,8 @@ export type LineInfo = {
   skip?: true;
   openEvidence?: (states: FoldStates) => void;
   field?: FieldDef;
+  highlights?: readonly { from: number; to: number }[];
+  noHighlight?: true;
 };
 
 export type ColumnDef = {

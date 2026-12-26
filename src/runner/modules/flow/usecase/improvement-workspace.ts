@@ -1,7 +1,14 @@
 import { join } from "node:path";
 import { err, ok, type Result } from "neverthrow";
+import type { ImprovementTarget } from "../../../../shared/api/improvements";
 import type { ImprovementGit } from "../domain/improvement-git-port";
-import { criteriaPath, truncateCriteria } from "../domain/improvements";
+import {
+  criteriaPath,
+  editableRange,
+  readableRange,
+  truncateCriteria,
+  type WorkspacePrompt,
+} from "../domain/improvements";
 
 export type CriteriaRepository = {
   path: string;
@@ -9,6 +16,42 @@ export type CriteriaRepository = {
   tip: string;
   text: string;
 };
+
+export type WorkspaceScope = {
+  target: ImprovementTarget;
+  personalPaths: readonly string[];
+};
+
+export function commentWorkspaceId(itemId: string) {
+  return `comment-${itemId}`;
+}
+
+export function failureWorkspaceId(improvementId: string) {
+  return `failure-${improvementId}`;
+}
+
+export function workspacePrompt(
+  workspace: string,
+  scope: WorkspaceScope,
+  options: {
+    additionalPaths?: readonly string[];
+    editable?: string;
+    readable?: string;
+  } = {},
+): WorkspacePrompt {
+  return {
+    path: workspace,
+    ...(options.additionalPaths?.length ? { additionalPaths: options.additionalPaths } : {}),
+    editable: options.editable ?? editableRange(scope.target, "lessons", scope.personalPaths),
+    readable: options.readable ?? readableRange(scope.target, scope.personalPaths),
+  };
+}
+
+export function workspaceRoots(workspace: string, scope: WorkspaceScope): string[] {
+  return scope.target === "personal" && scope.personalPaths.length > 0
+    ? scope.personalPaths.map((path) => join(workspace, path))
+    : [workspace];
+}
 
 export function improvementWorkspace(deps: {
   git: ImprovementGit;
@@ -22,6 +65,7 @@ export function improvementWorkspace(deps: {
     workspaceId: string,
     commit: string,
     work: (workspace: string) => Promise<Result<T, string>>,
+    scope?: WorkspaceScope,
   ): Promise<Result<T, string>> {
     const workspace = join(state, "improvements", "worktrees", workspaceId);
     let added = await git.addWorkspace({ repositoryPath, path: workspace, commit });
@@ -31,6 +75,10 @@ export function improvementWorkspace(deps: {
     }
     if (added.isErr()) return err(`作業場所を作れませんでした: ${added.error.message}`);
     try {
+      if (scope?.target === "personal" && scope.personalPaths.length > 0) {
+        const sparse = await git.sparseCheckout(workspace, scope.personalPaths);
+        if (sparse.isErr()) return err(`作業場所を作れませんでした: ${sparse.error.message}`);
+      }
       return await work(workspace);
     } finally {
       await git.removeWorkspace(repositoryPath, workspace);

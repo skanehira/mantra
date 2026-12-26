@@ -11,11 +11,8 @@ import {
   hasQuestionBefore,
   wasQuestionSuperseded,
 } from "../../../../shared/conversation/sqlite-question";
-import {
-  readWorkspaceSwitchReceipt,
-  writeWorkspaceSwitchReceipt,
-} from "../../../../shared/conversation/sqlite-workspace-switch-receipts";
 import { eventSchema } from "../../../../shared/events";
+import { decompressEventContent } from "../../../../shared/conversation/event-storage";
 import { answersSchema } from "../../../../shared/events";
 import {
   queueDeliveryContextSchema,
@@ -35,6 +32,8 @@ import type { QueueItem } from "../domain/message-port";
 import { createMessageRetractionReads } from "./message-repository";
 import { commentsFromAnchors, timelineAnchorSchema } from "../../../../shared/progress/draft";
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
+import { mergeStatusFromRow, type MergePhase } from "../../../../shared/conversation/merge-status";
+import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
 export function createConversationRepository(sqlite: Database.Database): ConversationRepository {
   const secretDrafts = new Map<string, PendingAnswerDraft>();
   const discardSecretAnswersBefore = (id: string, agentRevision: number) => {
@@ -71,10 +70,11 @@ export function createConversationRepository(sqlite: Database.Database): Convers
   const toolResultContent: ConversationRepository["toolResultContent"] = (id, seq) => {
     const row = sqlite
       .prepare(
-        "SELECT payload FROM conversation_events WHERE conversation_id=? AND seq=? AND type='tool_result'",
+        "SELECT payload, content_z AS contentZ FROM conversation_events WHERE conversation_id=? AND seq=? AND type='tool_result'",
       )
-      .get(id, seq) as { payload: string } | undefined;
+      .get(id, seq) as { payload: string; contentZ: Buffer | null } | undefined;
     if (!row) return null;
+    if (row.contentZ && row.contentZ.length > 0) return decompressEventContent(row.contentZ);
     try {
       const payload = JSON.parse(row.payload) as { content?: unknown };
       return typeof payload.content === "string" ? payload.content : "";
@@ -115,9 +115,6 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     readSnapshot: (operation) => sqlite.transaction(operation).deferred(),
     conversation: (id) => readPublicConversation(sqlite, id),
     agentSwitchPreview: (id, lastSeq) => readAgentSwitchPreview(sqlite, id, lastSeq),
-    workspaceSwitchReceipt: (attempt, now) => readWorkspaceSwitchReceipt(sqlite, attempt, now),
-    cancelWorkspaceSwitch: (id, attempt, now) =>
-      writeWorkspaceSwitchReceipt(sqlite, attempt, { conversationId: id, conversation: null }, now),
     draft: (id) => readDraft(sqlite, id),
     writeDraft: (id, draft) => writeDraft(sqlite, id, draft),
     queue,
@@ -281,6 +278,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         .get(id) as { parent: string | null } | undefined;
       const reopened: string[] = [];
       const stageCleared: string[] = [];
+      const queueChanged: string[] = [];
       for (const target of [id, ...(row?.parent ? [row.parent] : [])]) {
         const before = sqlite
           .prepare(
@@ -295,21 +293,43 @@ export function createConversationRepository(sqlite: Database.Database): Convers
             .run(target).changes
         ) {
           stageCleared.push(target);
-          if (before?.stage === "merge_approval")
+          if (before?.stage === "merge_approval") {
             sqlite
               .prepare(
                 "DELETE FROM conversation_merge_approvals WHERE conversation_id=? AND merged_at IS NULL",
               )
               .run(target);
+            if (
+              sqlite
+                .prepare("DELETE FROM conversation_merge_queue WHERE conversation_id=?")
+                .run(target).changes > 0
+            ) {
+              const project = sqlite
+                .prepare("SELECT project_id AS projectId FROM conversations WHERE id=?")
+                .get(target) as { projectId: string } | undefined;
+              if (project)
+                for (const other of sqlite
+                  .prepare(
+                    `SELECT q.conversation_id AS id FROM conversation_merge_queue q
+                     JOIN conversations c ON c.id = q.conversation_id
+                     WHERE c.project_id = ? AND q.queued_at IS NOT NULL AND q.conversation_id <> ?
+                     ORDER BY q.queued_at, q.rowid`,
+                  )
+                  .all(project.projectId, target) as { id: string }[])
+                  queueChanged.push(other.id);
+            }
+          }
         }
         if (
           sqlite
             .prepare("UPDATE conversations SET closed_at=NULL WHERE id=? AND closed_at IS NOT NULL")
             .run(target).changes
-        )
+        ) {
           reopened.push(target);
+          sqlite.prepare("DELETE FROM conversation_pr_merges WHERE conversation_id=?").run(target);
+        }
       }
-      return { reopened, stageCleared };
+      return { reopened, stageCleared, queueChanged };
     },
     pullRequestState: (id) =>
       sqlite
@@ -364,6 +384,92 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         },
         pullRequests,
       }).stage;
+    },
+    mergeStatus: (id) => {
+      const row = sqlite
+        .prepare(
+          `SELECT merging_started_at AS mergingStartedAt, merged_at AS mergedAt,
+                  merge_phase AS mergePhase, merge_issue AS mergeIssue, merge_error AS mergeError,
+                  merge_failed_issues AS mergeFailedIssues
+           FROM conversation_merge_approvals WHERE conversation_id = ?`,
+        )
+        .get(id) as
+        | {
+            mergingStartedAt: number | null;
+            mergedAt: number | null;
+            mergePhase: MergePhase | null;
+            mergeIssue: number | null;
+            mergeError: string | null;
+            mergeFailedIssues: string | null;
+          }
+        | undefined;
+      if (!row) return null;
+      const queued = sqlite
+        .prepare(
+          "SELECT queued_at AS queuedAt FROM conversation_merge_queue WHERE conversation_id = ?",
+        )
+        .get(id) as { queuedAt: number | null } | undefined;
+      let position: number | null = null;
+      if (queued?.queuedAt != null) {
+        const project = sqlite
+          .prepare("SELECT project_id AS projectId FROM conversations WHERE id = ?")
+          .get(id) as { projectId: string } | undefined;
+        if (project) {
+          const ids = (
+            sqlite
+              .prepare(
+                `SELECT q.conversation_id AS id FROM conversation_merge_queue q
+                 JOIN conversations c ON c.id = q.conversation_id
+                 WHERE c.project_id = ? AND q.queued_at IS NOT NULL
+                 ORDER BY q.queued_at ASC, q.rowid ASC`,
+              )
+              .all(project.projectId) as { id: string }[]
+          ).map((entry) => entry.id);
+          const index = ids.indexOf(id);
+          if (index >= 0) position = index + 1;
+        }
+      }
+      const { mergeFailedIssues, ...rest } = row;
+      return mergeStatusFromRow(
+        {
+          ...rest,
+          mergeFailedIssues:
+            mergeFailedIssues === null ? [] : (JSON.parse(mergeFailedIssues) as number[]),
+        },
+        position,
+      );
+    },
+    prMergeStatus: (id) => {
+      const row = sqlite
+        .prepare(
+          `SELECT conversation_id AS conversationId, url, number, state,
+                  waiting_kind AS waitingKind, reason, auto_fixes AS autoFixes,
+                  fix_head_commit AS fixHeadCommit, ci_since AS ciSince, created_at AS createdAt
+           FROM conversation_pr_merges WHERE conversation_id = ?`,
+        )
+        .get(id) as
+        | {
+            conversationId: string;
+            url: string | null;
+            number: number | null;
+            state: "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human";
+            waitingKind: string | null;
+            reason: string | null;
+            autoFixes: number;
+            fixHeadCommit: string | null;
+            ciSince: number | null;
+            createdAt: number;
+          }
+        | undefined;
+      if (!row) return null;
+      const pr = row.url
+        ? (sqlite
+            .prepare(
+              "SELECT mergeable, checks FROM conversation_pull_requests WHERE conversation_id = ? AND url = ?",
+            )
+            .get(id, row.url) as { mergeable: string | null; checks: string | null } | undefined)
+        : undefined;
+      return prMergeStatusFromRow(row as never, pr ?? null);
     },
     relatedConversations: (id) => {
       const source = sqlite
@@ -441,10 +547,11 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     conversationStageState: (id) => {
       const row = sqlite
         .prepare(
-          "SELECT kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
+          "SELECT project_id AS projectId, kind, stage, stage_changed_at AS stageChangedAt, stage_manual AS stageManual, closed_at AS closedAt FROM conversations WHERE id = ?",
         )
         .get(id) as
         | {
+            projectId: string;
             kind: string;
             stage: string | null;
             stageChangedAt: number | null;
@@ -468,6 +575,23 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         )
         .run(id);
     },
+    deleteMergeQueue: (id) =>
+      sqlite.prepare("DELETE FROM conversation_merge_queue WHERE conversation_id = ?").run(id)
+        .changes > 0,
+    queuedConversationIds: (projectId) =>
+      (
+        sqlite
+          .prepare(
+            `SELECT q.conversation_id AS id FROM conversation_merge_queue q
+             JOIN conversations c ON c.id = q.conversation_id
+             WHERE c.project_id = ? AND q.queued_at IS NOT NULL
+             ORDER BY q.queued_at ASC, q.rowid ASC`,
+          )
+          .all(projectId) as { id: string }[]
+      ).map((row) => row.id),
+    deletePrMerge: (id) =>
+      sqlite.prepare("DELETE FROM conversation_pr_merges WHERE conversation_id = ?").run(id)
+        .changes > 0,
     appendStageEvent: (id, stage, trigger, at) => {
       const row = sqlite
         .prepare(

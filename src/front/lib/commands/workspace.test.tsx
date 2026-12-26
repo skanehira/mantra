@@ -241,14 +241,14 @@ it("（US-078）一覧には新しい順に状態と表示名と開始時刻が�
   expect(list.getByRole("heading").textContent).toBe("コマンド2件決済");
   expect(list.getByText("開始時刻").parentElement!.textContent).toBe("状態コマンド開始時刻");
   expect(list.getAllByRole("option").map((row) => row.textContent)).toEqual([
-    "完了  終わったコマンド  14:12",
-    "実行中  テストの監視  14:12",
+    "\uEAB2完了  終わったコマンド  14:12",
+    "\uEB19実行中  テストの監視  14:12",
     "Enter 開く",
   ]);
 
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    "実行中  テストの監視  14:12",
+    "\uEB19実行中  テストの監視  14:12",
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く · x 止める");
   fireEvent.keyDown(list.getByRole("listbox"), { key: "Enter" });
@@ -527,7 +527,7 @@ it("（US-078）一覧で x を押すと選んだ実行中のコマンドだけ�
   );
   await waitFor(() =>
     expect(list.getByRole("option", { selected: true }).textContent).toBe(
-      "止まった  テストの監視  14:12",
+      "\uEAD7止まった  テストの監視  14:12",
     ),
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く");
@@ -658,7 +658,7 @@ it("反応なしのコマンドは一覧で止められ、詳細に止めるメ�
   await act(() => controller.run("command.list"));
   const list = within(screen.getByRole("region", { name: "コマンド: 決済" }));
   expect(list.getAllByRole("option").map((row) => row.textContent)).toEqual([
-    "反応なし  テストの監視  14:12",
+    "\uEA6C反応なし  テストの監視  14:12",
     "Enter 開く · x 止める",
   ]);
   await user.keyboard("x");
@@ -675,6 +675,34 @@ it("反応なしのコマンドは一覧で止められ、詳細に止めるメ�
     expect(lines).toContain("まだ出力はありません。");
   });
   expect(scheduler.count(2_000)).toBe(1);
+});
+
+it("（US-078）失敗したコマンドと状態が不明なコマンドの状態のアイコンは Nerd Font のグリフで描かれる", async () => {
+  const failedEvents: Event[] = [
+    baseEvents[0],
+    baseEvents[1],
+    baseEvents[2],
+    backgroundRecord(4, ["c1", "c2"]),
+    {
+      seq: 5,
+      createdAt: at + 60_000,
+      type: "background_command_ended",
+      payload: { task_id: "c1", status: "failed" },
+    },
+    backgroundRecord(6, ["c1"]),
+  ];
+  const { controller } = await mount([], { initial: failedEvents });
+  await act(() => controller.run("command.list"));
+  const list = within(screen.getByRole("region", { name: "コマンド: 決済" }));
+  const icon = (name: string) =>
+    list
+      .getAllByRole("option")
+      .find((option) => option.textContent?.includes(name))!
+      .querySelector(".command-status .nf")?.textContent;
+  expect({ failed: icon("テストの監視"), unknown: icon("終わったコマンド") }).toEqual({
+    failed: "\uEA76",
+    unknown: "\uEB32",
+  });
 });
 
 it("詳細の出力が替わっても、カーソルが末尾に無ければ同じ行に留まる", async () => {
@@ -751,7 +779,7 @@ it("一覧の末尾の案内向けに j を押しても最後のコマンドに�
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   expect(controller.currentLine("right")?.id).toBe("command:c1");
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    "実行中  テストの監視  14:12",
+    "\uEB19実行中  テストの監視  14:12",
   );
   expect(list.getAllByRole("option").at(-1)!.textContent).toBe("Enter 開く · x 止める");
 });

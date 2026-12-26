@@ -220,6 +220,15 @@ export function applyVim(
       return;
     }
     if (event.isComposing || event.defaultPrevented) return;
+    if (controller.snapshot().resize !== null) {
+      if (event.metaKey) return;
+      const resizeToken = controller.bindingKey(event);
+      if (!resizeToken) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.resizeKey(resizeToken);
+      return;
+    }
     prefix = controller.snapshot().prefix;
     const token = controller.bindingKey(event);
     if (!token) return;

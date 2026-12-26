@@ -1,5 +1,4 @@
 import { z } from "zod";
-export const createWorktreeSchema = z.object({ name: z.string() });
 export const worktreeItemSchema = z.object({
   id: z.string().nullable(),
   name: z.string(),
@@ -29,11 +28,4 @@ export const worktreeItemSchema = z.object({
   terminalId: z.string().nullable(),
 });
 export const worktreeListSchema = z.object({ worktrees: z.array(worktreeItemSchema) });
-export const worktreeCreatedSchema = worktreeItemSchema.extend({ notice: z.string().nullable() });
-export const keptBranchSchema = z.object({ name: z.string(), message: z.string() });
-export const worktreeRemovedSchema = z.object({
-  removedBranch: z.boolean(),
-  keptBranch: keptBranchSchema.nullable(),
-  movedConversationIds: z.array(z.string()),
-});
 export type WorktreeItem = z.infer<typeof worktreeItemSchema>;

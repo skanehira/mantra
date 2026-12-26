@@ -4,7 +4,7 @@ import { StrictMode, type ReactNode } from "react";
 import { deferred } from "../deferred.test-support";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { EditorView } from "@codemirror/view";
@@ -20,8 +20,9 @@ import { createNavigation } from "../shell/navigation";
 import { Layout } from "./Layout";
 import { Frame } from "./Frame";
 import { Skeleton } from "../shell/loading";
-import { BufferController } from "./controller";
+import { BufferController, NOTIFICATIONS_SIDE } from "./controller";
 import { PositionStore } from "./position-store";
+import { layoutIds, layoutRects } from "./window-layout";
 import type { KeymapConfig, KeymapEntry } from "./keymap/registry";
 import type { LineInfo } from "./line";
 import { lineView } from "../items/item-window.test-support";
@@ -846,19 +847,20 @@ describe("画面の記憶の操作中のウィンドウ", () => {
     });
     expect(active()).toBe("right");
     act(() => controller.closeRight());
-    expect(controller.positions.screen("/conversations/c1")).toEqual({
+    expect({
+      screen: controller.positions.screen("/conversations/c1"),
+      right: controller.positions.right(),
+    }).toEqual({
+      screen: { active: "main" },
       right: { current: null, stack: [] },
-      active: "main",
     });
   });
   it("画面の記憶から戻した右のウィンドウで Ctrl+h を押すと 1 つ前の表示に戻り、積んだ順が無ければ閉じる", () => {
     const earlier = { view: "timeline", target: "c1" };
     const shown = { view: "file-tree", target: "c1" };
     const positions = new PositionStore();
-    positions.setScreen("/", {
-      right: { current: shown, stack: [earlier] },
-      active: "right",
-    });
+    positions.setRight({ current: shown, stack: [earlier] });
+    positions.setScreen("/", { active: "right" });
     const controller = new BufferController({
       positions,
       url: "/",
@@ -872,10 +874,12 @@ describe("画面の記憶の操作中のウィンドウ", () => {
       right: controller.right.current,
       active: controller.snapshot().active,
       memory: positions.screen("/"),
+      stored: positions.right(),
     }).toEqual({
       right: earlier,
       active: "right",
-      memory: { right: { current: earlier, stack: [] }, active: "right" },
+      memory: { active: "right" },
+      stored: { current: earlier, stack: [] },
     });
     key(views[2], "h", true);
     expect({
@@ -883,11 +887,13 @@ describe("画面の記憶の操作中のウィンドウ", () => {
       closed: controller.rightClosed,
       active: controller.snapshot().active,
       memory: positions.screen("/"),
+      stored: positions.right(),
     }).toEqual({
       right: null,
       closed: true,
       active: "main",
-      memory: { right: { current: null, stack: [] }, active: "main" },
+      memory: { active: "main" },
+      stored: { current: null, stack: [] },
     });
   });
 
@@ -3549,10 +3555,7 @@ describe("分割ウィンドウ", () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     await controller.openInNewSplit("vertical", "/conversations/c2", "none");
     controller.focusSplit("w1");
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: null, stack: [] },
-      active: "tree",
-    });
+    controller.positions.setScreen("/conversations/c2", { active: "tree" });
     const { headingBold } = mountSplits(controller);
     await act(async () => {
       await controller.run("win.down");
@@ -3608,12 +3611,11 @@ describe("分割ウィンドウ", () => {
     expect(controller.snapshot().active).toBe("main");
   });
 
-  it("フォーカスを別の分割ウィンドウへ移すと右のウィンドウはその分割ウィンドウの表示に切り替わり、戻すと元の表示に戻る", async () => {
+  it("フォーカスを別の分割ウィンドウへ移すと右のウィンドウは閉じず、移った先の会話のタイムラインに切り替わり、戻すと元の会話のタイムラインに戻る", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     controller.openRight({ view: "timeline", target: "c1" });
     controller.focus("main");
     await controller.openInNewSplit("vertical", "/conversations/c2", "none");
-    controller.openRight({ view: "file-tree", target: "c2" });
     controller.focus("main");
     const { headingBold } = mountSplits(controller, {
       renderRight: (view) => (
@@ -3622,22 +3624,22 @@ describe("分割ウィンドウ", () => {
         </Frame>
       ),
     });
-    expect(screen.getByRole("region", { name: "file-tree" })).toBeInTheDocument();
-    act(() => controller.focus("main"));
-    act(() => {
-      controller.focusSplit("w1");
-    });
     expect({
       current: controller.right.current,
       region: screen.getByRole("region", { name: "timeline" }) !== null,
     }).toEqual({
-      current: { view: "timeline", target: "c1" },
+      current: { view: "timeline", target: "c2" },
       region: true,
     });
     act(() => {
+      controller.focusSplit("w1");
+    });
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c1" });
+    expect(screen.getByRole("region", { name: "timeline" })).toBeInTheDocument();
+    act(() => {
       controller.focusSplit("w2");
     });
-    expect(controller.right.current).toEqual({ view: "file-tree", target: "c2" });
+    expect(controller.right.current).toEqual({ view: "timeline", target: "c2" });
     expect(headingBold("画面 w2")).toBe(true);
   });
 
@@ -4223,7 +4225,7 @@ describe("分割ウィンドウ", () => {
     }).toEqual({ prompt: null, stored: null, closed: 1, memory: "right" });
   });
 
-  it("右のウィンドウの入力欄を開いたまま主のウィンドウへ移ると、:q と win.close は操作中の分割ウィンドウを閉じる", async () => {
+  it("右のウィンドウの入力欄を開いたまま主のウィンドウへ移ると、:q と win.close は操作中の分割ウィンドウを閉じ、右のウィンドウは閉じずに残った分割の会話に合わせる", async () => {
     const setup = async () => {
       const controller = new BufferController({ url: "/a", navigate: vi.fn() });
       await controller.openInNewSplit("vertical", "/b", "none");
@@ -4249,8 +4251,8 @@ describe("分割ウィンドウ", () => {
       quit: { ids: byQuit.splitWindows.ids(), right: byQuit.right.current },
       close: { ids: byClose.splitWindows.ids(), right: byClose.right.current },
     }).toEqual({
-      quit: { ids: ["w2"], right: null },
-      close: { ids: ["w2"], right: null },
+      quit: { ids: ["w2"], right: { view: "timeline", target: "a" } },
+      close: { ids: ["w2"], right: { view: "timeline", target: "a" } },
     });
   });
 
@@ -4577,7 +4579,7 @@ describe("分割ウィンドウ", () => {
     });
   });
 
-  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して左の分割にフォーカスを移し、右のウィンドウを引き継ぐ", async () => {
+  it("既存の会話を新しい分割ウィンドウで開くと、元の分割を残して左の分割にフォーカスを移し、右のウィンドウは閉じずにその会話の内容へ切り替える", async () => {
     const navigate = vi.fn();
     const controller = new BufferController({ url: "/conversations/c1", navigate });
     controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
@@ -4598,20 +4600,29 @@ describe("分割ウィンドウ", () => {
       urls: ["/conversations/c1", "/conversations/c2"],
       active: "main",
       right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      memory: { right: { current: { view: "timeline", target: "c2" }, stack: [] }, active: "main" },
+      memory: { active: "main" },
       navigate: [["/conversations/c2", undefined]],
     });
   });
 
-  it("既存の会話を新しい分割ウィンドウで開くとき、その会話の画面の記憶があれば右のウィンドウと操作中のウィンドウを記憶に従う", async () => {
+  it("既存の会話を新しい分割ウィンドウで開くと、右のウィンドウの会話の特定の項目の表示は移った先の会話の一覧に切り替わる", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    controller.openRight({ view: "subagent", target: "c1/a", parent: "c1" }, { focus: false });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    await controller.openExistingInNewSplit("vertical", "/conversations/c2");
+    expect(controller.right.state()).toEqual({
+      current: { view: "timeline", target: "c2" },
+      stack: [{ view: "subagents", target: "c2", parent: "c2" }],
+    });
+  });
+
+  it("既存の会話を新しい分割ウィンドウで開くとき、その会話の画面の記憶があれば操作中のウィンドウを記憶に従い、右のウィンドウは閉じずにその会話の内容へ切り替える", async () => {
     const controller = new BufferController({
       url: "/conversations/c1",
       navigate: vi.fn(),
     });
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      active: "right",
-    });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    controller.positions.setScreen("/conversations/c2", { active: "right" });
     await controller.openExistingInNewSplit("vertical", "/conversations/c2");
     expect({
       focused: controller.snapshot().splitId,
@@ -4622,19 +4633,14 @@ describe("分割ウィンドウ", () => {
       focused: "w2",
       active: "right",
       right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      memory: {
-        right: { current: { view: "timeline", target: "c2" }, stack: [] },
-        active: "right",
-      },
+      memory: { active: "right" },
     });
   });
 
   it("既存の会話を新しい分割ウィンドウで開くとき、画面の記憶の操作中のウィンドウが左のツリーなら主のウィンドウとして扱い、記憶も主のウィンドウに書き換える", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
-    controller.positions.setScreen("/conversations/c2", {
-      right: { current: { view: "timeline", target: "c2" }, stack: [] },
-      active: "tree",
-    });
+    controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
+    controller.positions.setScreen("/conversations/c2", { active: "tree" });
     await controller.openExistingInNewSplit("vertical", "/conversations/c2");
     expect({
       focused: controller.snapshot().splitId,
@@ -4643,10 +4649,7 @@ describe("分割ウィンドウ", () => {
     }).toEqual({
       focused: "w2",
       active: "main",
-      memory: {
-        right: { current: { view: "timeline", target: "c2" }, stack: [] },
-        active: "main",
-      },
+      memory: { active: "main" },
     });
   });
 
@@ -4680,10 +4683,7 @@ describe("分割ウィンドウ", () => {
   it("左のツリーにフォーカスがある状態で既存の会話を新しい分割ウィンドウで開いても、元の画面の記憶の操作中のウィンドウを tree で上書きしない", async () => {
     const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
     controller.openRight({ view: "timeline", target: "c1" }, { focus: false });
-    controller.positions.setScreen("/conversations/c1", {
-      right: controller.right.state(),
-      active: "right",
-    });
+    controller.positions.setScreen("/conversations/c1", { active: "right" });
     controller.update({ active: "tree" });
     await controller.openExistingInNewSplit("horizontal", "/conversations/c2");
     expect({
@@ -4745,7 +4745,1646 @@ describe("分割ウィンドウ", () => {
       focused: "w2",
       prompt: null,
       stored: null,
-      memory: { right: { current: null, stack: [] }, active: "main" },
+      memory: { active: "main" },
     });
   });
+});
+
+describe("リサイズモードと分割ウィンドウの移動", () => {
+  const width = (rects: ReturnType<typeof layoutRects>, id: string) =>
+    rects.get(id)!.right - rects.get(id)!.left;
+  const height = (rects: ReturnType<typeof layoutRects>, id: string) =>
+    rects.get(id)!.bottom - rects.get(id)!.top;
+
+  it("上下に分割した分割ウィンドウで Ctrl+r のあと j / k を押すと高さが 0.05 ずつ変わり、0.1 から 0.9 の間で止まる。左右の分割が無いので h / l では変わらない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, "r", true);
+    key(view, "h");
+    key(view, "l");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.5, 9);
+    key(view, "j");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.55, 9);
+    key(view, "k");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.5, 9);
+    for (let step = 0; step < 20; step += 1) key(view, "j");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.9, 9);
+    key(view, "j");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.9, 9);
+    for (let step = 0; step < 20; step += 1) key(view, "k");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.1, 9);
+    key(view, "k");
+    expect(height(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.1, 9);
+    expect(controller.snapshot().resize).toBe("split");
+  });
+
+  it("左右に分割した分割ウィンドウで Ctrl+r のあと l / h を押すと幅が 0.05 ずつ変わり、上下の分割が無いので j / k では変わらない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, "r", true);
+    key(view, "j");
+    key(view, "k");
+    expect(width(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.5, 9);
+    key(view, "l");
+    expect(width(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.55, 9);
+    key(view, "h");
+    expect(width(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.5, 9);
+    for (let step = 0; step < 20; step += 1) key(view, "l");
+    expect(width(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.9, 9);
+    for (let step = 0; step < 20; step += 1) key(view, "h");
+    expect(width(layoutRects(controller.snapshot().layout), "w2")).toBeCloseTo(0.1, 9);
+  });
+
+  it("右のウィンドウにフォーカスがあるとき Ctrl+r のリサイズモードで l / h を押すと幅が 5% ずつ変わり、下限と上限で止まり、j / k では変わらない", () => {
+    const observed: [Element, ResizeObserverCallback][] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private callback: ResizeObserverCallback;
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        observe(element: Element) {
+          observed.push([element, this.callback]);
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const positions = new PositionStore();
+      const controller = new BufferController({ positions });
+      const { views } = mount(controller, lines, { right: true });
+      const right = screen.getByRole("region", { name: "目次" }).parentElement!;
+      const row = right.parentElement!;
+      row.getBoundingClientRect = () => new DOMRect(0, 0, 90 * 16, 600);
+      act(() => {
+        for (const [element, callback] of observed)
+          if (element === row) callback([], {} as ResizeObserver);
+      });
+      act(() => controller.focus("right"));
+      const rightView = views[2];
+      key(rightView, "r", true);
+      expect(controller.snapshot().resize).toBe("right");
+      expect(screen.getByRole("status").firstElementChild!.textContent).toBe("RESIZE");
+      key(rightView, "j");
+      key(rightView, "k");
+      expect(right.style.width).toBe("23rem");
+      key(rightView, "l");
+      expect({ width: right.style.width, remembered: positions.rightWidth() }).toEqual({
+        width: "26.75rem",
+        remembered: 26.75,
+      });
+      key(rightView, "h");
+      expect({ width: right.style.width, remembered: positions.rightWidth() }).toEqual({
+        width: "23rem",
+        remembered: 23,
+      });
+      act(() => controller.setRightWidth(100));
+      expect(right.style.width).toBe("45rem");
+      key(rightView, "l");
+      expect({ width: right.style.width, remembered: positions.rightWidth() }).toEqual({
+        width: "45rem",
+        remembered: 100,
+      });
+      act(() => controller.setRightWidth(10));
+      expect(right.style.width).toBe("16rem");
+      key(rightView, "h");
+      expect({ width: right.style.width, remembered: positions.rightWidth() }).toEqual({
+        width: "16rem",
+        remembered: 10,
+      });
+      key(rightView, "Escape");
+      expect({
+        resize: controller.snapshot().resize,
+        badge: screen.getByRole("status").firstElementChild!.textContent,
+      }).toEqual({ resize: null, badge: "NORMAL" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("段の幅をまだ測れていないときは、右のウィンドウをキーで変えても幅は変わらない", async () => {
+    const positions = new PositionStore();
+    const controller = new BufferController({ positions });
+    mount(controller, lines, { right: true });
+    act(() => controller.focus("right"));
+    const right = screen.getByRole("region", { name: "目次" }).parentElement!;
+    await act(async () => {
+      await controller.run("win.resize");
+    });
+    const view = EditorView.findFromDOM(
+      screen.getByRole("region", { name: "目次" }).querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    key(view, "l");
+    expect({ width: right.style.width, remembered: positions.rightWidth() }).toEqual({
+      width: "23rem",
+      remembered: 23,
+    });
+  });
+
+  it("変えた右のウィンドウの幅は再読み込みしても戻る", () => {
+    const positions = new PositionStore();
+    const first = new BufferController({ positions });
+    first.setRightWidth(30);
+    const reloaded = new BufferController({ positions });
+    render(
+      <Layout
+        controller={reloaded}
+        main={<div>主</div>}
+        right={
+          <Frame title="目次" side="right">
+            <div>目次</div>
+          </Frame>
+        }
+      />,
+    );
+    expect({
+      width: screen.getByRole("region", { name: "目次" }).parentElement!.style.width,
+      remembered: reloaded.snapshot().rightWidth,
+    }).toEqual({ width: "30rem", remembered: 30 });
+  });
+
+  it("分割ウィンドウが 1 つだけのとき、主のウィンドウか会話の横のファイルで Ctrl+r を押しても入らず、メッセージを出す", async () => {
+    const controller = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    const { views } = mount(controller);
+    key(views[1], "r", true);
+    expect({
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    }).toEqual({
+      resize: null,
+      notice: { message: "分割ウィンドウが 1 つなので、大きさを変えられません", kind: "error" },
+    });
+    act(() => {
+      controller.registerSideWindow("c1", { close: vi.fn(), only: vi.fn() });
+      controller.registerWindow(
+        "side",
+        splitHandle("side", "w1", "/conversations/c1"),
+        undefined,
+        "w1",
+      );
+    });
+    act(() => controller.focus("side"));
+    await act(() => controller.run("win.resize"));
+    expect({
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    }).toEqual({
+      resize: null,
+      notice: { message: "分割ウィンドウが 1 つなので、大きさを変えられません", kind: "error" },
+    });
+  });
+
+  it("左のツリーと通知の領域で Ctrl+r を押すと、リサイズモードに入らず、メッセージを出す", async () => {
+    const controller = new BufferController();
+    const { views } = mount(controller);
+    act(() => views[0].focus());
+    key(views[0], "r", true);
+    expect({
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    }).toEqual({
+      resize: null,
+      notice: {
+        message: "分割ウィンドウか右のウィンドウにフォーカスがあるときに使えます",
+        kind: "error",
+      },
+    });
+    act(() => controller.update({ notice: null, active: NOTIFICATIONS_SIDE }));
+    await act(() => controller.run("win.resize"));
+    expect({
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    }).toEqual({
+      resize: null,
+      notice: {
+        message: "分割ウィンドウか右のウィンドウにフォーカスがあるときに使えます",
+        kind: "error",
+      },
+    });
+  });
+
+  it("設定の画面で Ctrl+r を押すと、リサイズモードに入らず、メッセージを出す。Ctrl+w H / J / K / L でも並びは変わらない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    controller.focusSplit("w1");
+    render(
+      <Layout
+        controller={controller}
+        main={null}
+        renderSplit={(id) => (
+          <Frame title={`画面 ${id}`} side="main">
+            <Buffer side="main" viewName="settings" lines={lines} onReady={() => {}} />
+          </Frame>
+        )}
+      />,
+    );
+    const view = EditorView.findFromDOM(
+      screen.getByRole("region", { name: "画面 w1" }).querySelector<HTMLElement>(".cm-editor")!,
+    )!;
+    act(() => view.focus());
+    const ids = layoutIds(controller.snapshot().layout);
+    key(view, "r", true);
+    expect({
+      resize: controller.snapshot().resize,
+      notice: controller.snapshot().notice,
+    }).toEqual({
+      resize: null,
+      notice: { message: "設定の画面では大きさを変えられません", kind: "error" },
+    });
+    key(view, "w", true);
+    key(view, "H");
+    expect(layoutIds(controller.snapshot().layout)).toEqual(ids);
+  });
+
+  it("入力欄の Normal モードで Ctrl+r を押すと、取り消した編集をやり直し、リサイズモードに入らない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    controller.focusSplit("w1");
+    mountSplits(controller);
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        initialText: "書きかけ",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    const prompt = promptView();
+    act(() =>
+      prompt.dispatch({
+        changes: { from: prompt.state.doc.length, insert: "の続き" },
+        selection: { anchor: prompt.state.doc.length + 3 },
+      }),
+    );
+    key(prompt, "Escape");
+    key(prompt, "u");
+    const undone = prompt.state.doc.toString();
+    key(prompt, "r", true);
+    expect({
+      undone,
+      redone: prompt.state.doc.toString(),
+      resize: controller.snapshot().resize,
+    }).toEqual({ undone: "書きかけ", redone: "書きかけの続き", resize: null });
+  });
+
+  it("コマンド行、確認、モーダルでは Ctrl+r でリサイズモードに入らない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, ":");
+    const input = screen.getByRole("textbox", { name: "コマンド" });
+    fireEvent.keyDown(input, { key: "r", ctrlKey: true });
+    const command = controller.snapshot().command;
+    fireEvent.keyDown(input, { key: "Escape" });
+    act(() => {
+      controller.confirm("続けますか?", controller.context(), () => {});
+    });
+    key(view, "r", true);
+    const confirmation = controller.snapshot().confirmation !== null;
+    act(() => {
+      controller.openModal({ content: null, receiveKey: vi.fn() });
+    });
+    key(view, "r", true);
+    expect({
+      command,
+      confirmation,
+      modal: controller.snapshot().modal !== null,
+      resize: controller.snapshot().resize,
+    }).toEqual({ command: "", confirmation: false, modal: true, resize: null });
+  });
+
+  it.each(["Escape", "Enter"])(
+    "リサイズモードのあいだに %s を押すと終わり、変えた大きさが残る",
+    async (leave) => {
+      const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+      await controller.openInNewSplit("horizontal", "/b", "none");
+      const { viewOf } = mountSplits(controller);
+      const view = viewOf("画面 w2");
+      act(() => view.focus());
+      key(view, "r", true);
+      key(view, "l");
+      const resized = width(layoutRects(controller.snapshot().layout), "w2");
+      key(view, leave);
+      expect({
+        resize: controller.snapshot().resize,
+        resized,
+        kept: width(layoutRects(controller.snapshot().layout), "w2"),
+      }).toEqual({ resize: null, resized: 0.55, kept: 0.55 });
+    },
+  );
+
+  it("リサイズモードのあいだにマウスで押すか、フォーカスや画面を移ると終わる", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, "r", true);
+    fireEvent.pointerDown(view.contentDOM);
+    const afterPointer = controller.snapshot().resize;
+    key(view, "r", true);
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    const afterFocus = controller.snapshot().resize;
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => viewOf("画面 w2").focus());
+    key(viewOf("画面 w2"), "r", true);
+    await act(async () => {
+      await controller.navigate("/c");
+    });
+    expect({
+      afterPointer,
+      afterFocus,
+      afterScreen: controller.snapshot().resize,
+    }).toEqual({ afterPointer: null, afterFocus: null, afterScreen: null });
+  });
+
+  it("分割・閉じる・移動・右のウィンドウを閉じることでリサイズモードが終わる", async () => {
+    const splitting = new BufferController({ url: "/a", navigate: vi.fn() });
+    await splitting.openInNewSplit("vertical", "/b", "none");
+    await splitting.run("win.resize");
+    await splitting.openInNewSplit("horizontal", "/c", "none");
+    const closing = new BufferController({ url: "/a", navigate: vi.fn() });
+    await closing.openInNewSplit("vertical", "/b", "none");
+    await closing.run("win.resize");
+    closing.closeSplitWindow();
+    const moving = new BufferController({ url: "/a", navigate: vi.fn() });
+    await moving.openInNewSplit("vertical", "/b", "none");
+    await moving.run("win.resize");
+    await moving.run("win.move.left");
+    const right = new BufferController({ url: "/conversations/c1", navigate: vi.fn() });
+    await right.openInNewSplit("vertical", "/conversations/c2", "none");
+    right.openRight({ view: "timeline", target: "c1" });
+    await right.run("win.resize");
+    const beforeRightClose = right.snapshot().resize;
+    right.closeRight();
+    expect({
+      split: splitting.snapshot().resize,
+      close: closing.snapshot().resize,
+      move: moving.snapshot().resize,
+      right: { before: beforeRightClose, after: right.snapshot().resize },
+    }).toEqual({
+      split: null,
+      close: null,
+      move: null,
+      right: { before: "right", after: null },
+    });
+  });
+
+  it("コマンド行・確認・モーダル・画像のモーダルを開くとリサイズモードが終わる", async () => {
+    const opening: [string, (controller: BufferController) => void][] = [
+      ["command", (controller) => controller.openCommand()],
+      ["confirm", (controller) => controller.confirm("?", controller.context(), () => {})],
+      ["modal", (controller) => controller.openModal({ content: null, receiveKey: vi.fn() })],
+      ["image", (controller) => controller.openImageModal(["/a"], 0)],
+    ];
+    const results: [string, string | null][] = [];
+    for (const [name, open] of opening) {
+      const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+      await controller.openInNewSplit("vertical", "/b", "none");
+      await controller.run("win.resize");
+      open(controller);
+      results.push([name, controller.snapshot().resize]);
+    }
+    expect(results).toEqual([
+      ["command", null],
+      ["confirm", null],
+      ["modal", null],
+      ["image", null],
+    ]);
+  });
+
+  it("3 つの分割ウィンドウが左右に並んでいるとき、1 つで Ctrl+w L を押すと右端に移り 3 つとも同じ幅になり、Ctrl+w H で左端に移り画面いっぱいの高さになる", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    await controller.openInNewSplit("horizontal", "/c", "none");
+    controller.focusSplit("w1");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w1");
+    act(() => view.focus());
+    key(view, "w", true);
+    key(view, "L");
+    const afterL = layoutRects(controller.snapshot().layout);
+    const idsAfterL = layoutIds(controller.snapshot().layout);
+    expect({
+      last: idsAfterL[idsAfterL.length - 1],
+      focused: controller.snapshot().splitId,
+      widths: idsAfterL.map((id) => width(afterL, id)),
+    }).toEqual({
+      last: "w1",
+      focused: "w1",
+      widths: [expect.closeTo(1 / 3, 9), expect.closeTo(1 / 3, 9), expect.closeTo(1 / 3, 9)],
+    });
+    key(view, "w", true);
+    key(view, "H");
+    const afterH = layoutRects(controller.snapshot().layout);
+    const idsAfterH = layoutIds(controller.snapshot().layout);
+    expect({
+      first: idsAfterH[0],
+      focused: controller.snapshot().splitId,
+      heights: idsAfterH.map((id) => height(afterH, id)),
+      focus: view.hasFocus,
+    }).toEqual({
+      first: "w1",
+      focused: "w1",
+      heights: [1, 1, 1],
+      focus: true,
+    });
+  });
+
+  it("左に 1 つ、右に上下 2 つの分割ウィンドウがあるとき、右下で Ctrl+w K を押すと上端に移り、上の 1 つと下の段が半分ずつの高さになり、下に残りの 2 つが左右に並ぶ。Ctrl+w J では下端に移り画面いっぱいの幅になる", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    controller.focusSplit("w1");
+    await controller.openInNewSplit("vertical", "/c", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w3");
+    act(() => view.focus());
+    key(view, "w", true);
+    key(view, "K");
+    const afterK = layoutRects(controller.snapshot().layout);
+    expect({
+      top: {
+        left: afterK.get("w3")!.left,
+        right: afterK.get("w3")!.right,
+        bottom: afterK.get("w3")!.bottom,
+      },
+      left: { top: afterK.get("w2")!.top, bottom: afterK.get("w2")!.bottom },
+      right: { left: afterK.get("w1")!.left, top: afterK.get("w1")!.top },
+    }).toEqual({
+      top: { left: 0, right: 1, bottom: 0.5 },
+      left: { top: 0.5, bottom: 1 },
+      right: { left: 0.5, top: 0.5 },
+    });
+    key(view, "w", true);
+    key(view, "J");
+    const afterJ = layoutRects(controller.snapshot().layout);
+    expect({
+      bottom: {
+        left: afterJ.get("w3")!.left,
+        right: afterJ.get("w3")!.right,
+        top: afterJ.get("w3")!.top,
+      },
+      left: { top: afterJ.get("w2")!.top, bottom: afterJ.get("w2")!.bottom },
+      right: { left: afterJ.get("w1")!.left, top: afterJ.get("w1")!.top },
+    }).toEqual({
+      bottom: { left: 0, right: 1, top: 0.5 },
+      left: { top: 0, bottom: 0.5 },
+      right: { left: 0.5, top: 0 },
+    });
+  });
+
+  it("移動する分割ウィンドウを足すと同じ行 (列) の子が 10 個を超えるときは、等分せず移動したウィンドウと残りを半分ずつにする", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    for (let index = 1; index <= 10; index += 1)
+      await controller.openInNewSplit("horizontal", `/c${index}`, "none");
+    controller.focusSplit("w1");
+    await controller.run("win.move.right");
+    const rects = layoutRects(controller.snapshot().layout);
+    expect({
+      moved: width(rects, "w1"),
+      rest: Math.max(
+        ...controller.splitWindows
+          .ids()
+          .filter((id) => id !== "w1")
+          .map((id) => rects.get(id)!.right),
+      ),
+    }).toEqual({ moved: 0.5, rest: 0.5 });
+  });
+
+  it("分割ウィンドウが 1 つだけのときと通知の領域では Ctrl+w H / J / K / L で並びが変わらない", async () => {
+    const single = new BufferController({ url: "/a", navigate: vi.fn() });
+    const { viewOf } = mountSplits(single);
+    const view = viewOf("画面 w1");
+    act(() => view.focus());
+    key(view, "w", true);
+    key(view, "H");
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    act(() => controller.update({ active: NOTIFICATIONS_SIDE }));
+    for (const action of ["win.move.left", "win.move.right", "win.move.up", "win.move.down"])
+      await act(() => controller.run(action));
+    expect({
+      single: layoutIds(single.snapshot().layout),
+      notifications: layoutIds(controller.snapshot().layout),
+    }).toEqual({ single: ["w1"], notifications: ["w2", "w1"] });
+  });
+
+  it("左のツリーと右のウィンドウで Ctrl+w H / J / K / L を押しても並びは変わらない", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    controller.focusSplit("w1");
+    controller.openRight({ view: "timeline", target: "c1" });
+    controller.focus("main");
+    const { viewOf } = mountSplits(controller, { right: true });
+    const ids = layoutIds(controller.snapshot().layout);
+    const tree = viewOf("ツリー");
+    act(() => tree.focus());
+    key(tree, "w", true);
+    key(tree, "H");
+    const afterTree = layoutIds(controller.snapshot().layout);
+    const right = viewOf("目次");
+    act(() => right.focus());
+    key(right, "w", true);
+    key(right, "J");
+    expect({
+      ids,
+      afterTree,
+      afterRight: layoutIds(controller.snapshot().layout),
+      focused: controller.snapshot().splitId,
+    }).toEqual({ ids, afterTree: ids, afterRight: ids, focused: "w1" });
+  });
+
+  it("分割ウィンドウを Ctrl+w H で移しても画面・カーソル・入力欄・書きかけを保ち、再読み込みで移した並びと大きさが戻る", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    controller.focusSplit("w1");
+    mountSplits(controller);
+    act(() => controller.place("main", 1, 2));
+    const position = controller.windowPosition("main");
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        initialText: "書きかけ",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    const prompt = promptView();
+    key(prompt, "Escape");
+    key(prompt, "w", true);
+    key(prompt, "H");
+    const reloaded = new BufferController({
+      url: "/a",
+      positions: controller.positions,
+      navigate: vi.fn(),
+    });
+    expect({
+      ids: layoutIds(controller.snapshot().layout),
+      active: controller.snapshot().active,
+      prompt: controller.snapshot().prompt?.label,
+      text: prompt.state.doc.toString(),
+      position: controller.windowPosition("main"),
+      focused: prompt.hasFocus,
+      reloaded: {
+        ids: layoutIds(reloaded.splitWindows.layout),
+        layout: reloaded.splitWindows.layout,
+      },
+    }).toEqual({
+      ids: ["w1", "w2"],
+      active: "prompt",
+      prompt: "指示",
+      text: "書きかけ",
+      position,
+      focused: true,
+      reloaded: {
+        ids: ["w1", "w2"],
+        layout: {
+          kind: "split",
+          direction: "horizontal",
+          ratio: 0.5,
+          children: [
+            { kind: "leaf", id: "w1" },
+            { kind: "leaf", id: "w2" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("分割ウィンドウを Ctrl+w L / Ctrl+w J で移しても、スクロールしているウィンドウの先頭に見えている行を保つ", async () => {
+    const moveAndRead = async (
+      direction: "horizontal" | "vertical",
+      action: string,
+      movedId: string,
+    ) => {
+      const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+      await controller.openInNewSplit(direction, "/b", "none");
+      controller.focusSplit(movedId);
+      render(
+        <Layout
+          controller={controller}
+          main={null}
+          renderSplit={(id) => (
+            <Frame title={`画面 ${id}`} side="main">
+              <div data-testid={`scroller-${id}`} className="min-h-0 flex-1 overflow-auto">
+                <div style={{ height: 1200 }} />
+              </div>
+            </Frame>
+          )}
+        />,
+      );
+      const scroller = screen.getByTestId(`scroller-${movedId}`);
+      scroller.scrollTop = 300;
+      act(() =>
+        controller.openPrompt({
+          label: "指示",
+          target: "会話",
+          verb: "送る",
+          initialText: "書きかけ",
+          submit: vi.fn(),
+          close: vi.fn(),
+        }),
+      );
+      const prompt = promptView();
+      key(prompt, "Escape");
+      prompt.scrollDOM.scrollTop = 120;
+      const moved: string[] = [];
+      const resetMoved = (node: Node) => {
+        if (!(node instanceof HTMLElement) || !node.hasAttribute("data-split-window")) return;
+        moved.push(node.getAttribute("data-split-window")!);
+        for (const element of [node, ...node.querySelectorAll<HTMLElement>("*")])
+          element.scrollTop = 0;
+      };
+      const container = scroller.closest("[data-split-window]")!.parentElement!;
+      const insertBefore = container.insertBefore.bind(container);
+      const appendChild = container.appendChild.bind(container);
+      container.insertBefore = ((node: Node, child: Node | null) => {
+        const result = insertBefore(node, child);
+        resetMoved(node);
+        return result;
+      }) as typeof container.insertBefore;
+      container.appendChild = ((node: Node) => {
+        const result = appendChild(node);
+        resetMoved(node);
+        return result;
+      }) as typeof container.appendChild;
+      try {
+        await act(() => controller.run(action));
+      } finally {
+        Reflect.deleteProperty(container, "insertBefore");
+        Reflect.deleteProperty(container, "appendChild");
+      }
+      const result = {
+        moved,
+        top: scroller.scrollTop,
+        promptTop: prompt.scrollDOM.scrollTop,
+        ids: layoutIds(controller.snapshot().layout),
+      };
+      cleanup();
+      return result;
+    };
+    expect([
+      await moveAndRead("horizontal", "win.move.right", "w2"),
+      await moveAndRead("vertical", "win.move.down", "w1"),
+    ]).toEqual([
+      { moved: ["w2"], top: 300, promptTop: 120, ids: ["w1", "w2"] },
+      { moved: ["w1"], top: 300, promptTop: 120, ids: ["w2", "w1"] },
+    ]);
+  });
+
+  it("リサイズモードのあいだに割り当てのないキーを押しても何も起きず、モードは続く。Command を伴うキーはブラウザへ渡る", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, "r", true);
+    const before = layoutRects(controller.snapshot().layout).get("w2")!.right;
+    key(view, "x");
+    key(view, " ");
+    const passed = fireEvent.keyDown(view.contentDOM, { key: "r", metaKey: true });
+    expect({
+      resize: controller.snapshot().resize,
+      right: layoutRects(controller.snapshot().layout).get("w2")!.right,
+      prefix: controller.snapshot().prefix,
+      passed,
+    }).toEqual({ resize: "split", right: before, prefix: "", passed: true });
+  });
+
+  it("window-resize の Esc を解除しても、Esc でリサイズモードを抜けられる", async () => {
+    const controller = new BufferController({
+      url: "/a",
+      navigate: vi.fn(),
+      keymap: {
+        load: async () => ({
+          version: 1,
+          entries: [{ keys: "<Esc>", context: "window-resize", to: null }],
+        }),
+        save: vi.fn(),
+        subscribe: () => () => {},
+      },
+    });
+    await controller.openInNewSplit("horizontal", "/b", "none");
+    const { viewOf } = mountSplits(controller);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const view = viewOf("画面 w2");
+    act(() => view.focus());
+    key(view, "r", true);
+    const entered = controller.snapshot().resize;
+    key(view, "Escape");
+    expect({ entered, left: controller.snapshot().resize }).toEqual({
+      entered: "split",
+      left: null,
+    });
+  });
+
+  it("分割の構成と割合は再読み込みしても戻り、Ctrl+w h / j / k / l で移る隣の分割ウィンドウは変えた大きさに従う", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    controller.focusSplit("w1");
+    await controller.openInNewSplit("horizontal", "/c", "none");
+    controller.focusSplit("w2");
+    await controller.openInNewSplit("horizontal", "/d", "none");
+    const before = controller.splitWindows.neighbor("w3", "down");
+    controller.focusSplit("w3");
+    await controller.run("win.resize");
+    for (let step = 0; step < 8; step += 1) await controller.run("win.resize.widen");
+    controller.focusSplit("w4");
+    await controller.run("win.resize");
+    for (let step = 0; step < 8; step += 1) await controller.run("win.resize.narrow");
+    controller.focusSplit("w3");
+    const neighbor = controller.splitWindows.neighbor("w3", "down");
+    await controller.run("win.down");
+    const reloaded = new BufferController({
+      url: controller.splitWindows.state(controller.splitWindows.focused)?.url,
+      positions: controller.positions,
+      navigate: vi.fn(),
+    });
+    expect({
+      before,
+      neighbor,
+      focused: controller.snapshot().splitId,
+      reloaded: {
+        layout: reloaded.splitWindows.layout,
+        neighbor: reloaded.splitWindows.neighbor("w3", "down"),
+      },
+    }).toEqual({
+      before: "w4",
+      neighbor: "w2",
+      focused: "w2",
+      reloaded: {
+        layout: controller.splitWindows.layout,
+        neighbor: "w2",
+      },
+    });
+  });
+});
+
+describe("ウィンドウの下の行", () => {
+  const splitOf = (title: string) =>
+    screen.getByRole("region", { name: title }).closest<HTMLElement>("[data-split-window]")!;
+  const rightColumn = () => screen.getByRole("region", { name: "目次" }).parentElement!;
+  const pressActive = (key: string, extra: KeyboardEventInit = {}) =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key, ...extra });
+  async function twoSplits(props: { right?: boolean } = {}) {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    controller.focusSplit("w1");
+    if (props.right) controller.rightClosed = false;
+    const mounted = mountSplits(controller, props);
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    return { controller, ...mounted };
+  }
+  async function sideCommandAfterOtherSplitConfirm() {
+    const controller = new BufferController({
+      url: "/conversations/c1",
+      navigate: vi.fn(),
+    });
+    await controller.openInNewSplit("vertical", "/conversations/c2", "none");
+    controller.focusSplit("w2");
+    controller.positions.setSideFile("c2", { path: "src/order.ts" });
+    const close = vi.fn();
+    controller.registerSideWindow("c2", { close, only: vi.fn() });
+    const sideFocus = vi.fn();
+    controller.registerWindow(
+      "side",
+      {
+        focus: sideFocus,
+        lines: () => [],
+        position: () => ({ line: 0, column: 0, topLine: 0 }),
+        place: () => {},
+        view: "side",
+        name: "横のファイル",
+        posKey: "w2:side",
+        url: "/conversations/c2",
+        scrollCursor: () => {},
+      },
+      undefined,
+      "w2",
+    );
+    controller.focus("side");
+    mountSplits(controller);
+    act(() => controller.openCommand());
+    const command = within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(command, { target: { value: "w2の打ちかけ" } });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => {
+      controller.confirm("w1で消しますか?", controller.context(), vi.fn());
+    });
+    act(() => {
+      controller.answer(new KeyboardEvent("keydown", { key: "n" }));
+    });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    return { controller, close, sideFocus, command };
+  }
+
+  it("右のウィンドウのコマンド行・検索の欄・メッセージ・確認は右のウィンドウの下の行に出る", async () => {
+    const { controller, viewOf } = await twoSplits({ right: true });
+    act(() => controller.focus("right"));
+    act(() => controller.openCommand());
+    const command = within(rightColumn()).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(command, { target: { value: "右のコマンド" } });
+    expect({
+      inRight: within(rightColumn()).queryByRole("textbox", { name: "コマンド" }) !== null,
+      inSplits: ["画面 w1", "画面 w2"].map(
+        (title) => within(splitOf(title)).queryByRole("textbox", { name: "コマンド" }) !== null,
+      ),
+    }).toEqual({ inRight: true, inSplits: [false, false] });
+    fireEvent.keyDown(command, { key: "Escape" });
+
+    act(() => controller.openItemSearch("right", 1));
+    expect({
+      inRight: within(rightColumn()).queryByRole("textbox", { name: "検索" }) !== null,
+      inSplits: ["画面 w1", "画面 w2"].map(
+        (title) => within(splitOf(title)).queryByRole("textbox", { name: "検索" }) !== null,
+      ),
+    }).toEqual({ inRight: true, inSplits: [false, false] });
+    fireEvent.keyDown(within(rightColumn()).getByRole("textbox", { name: "検索" }), {
+      key: "Escape",
+    });
+
+    act(() => controller.notify("右のメッセージ"));
+    expect({
+      inRight: within(rightColumn()).queryByRole("status", { name: "メッセージ" }) !== null,
+      inSplits: ["画面 w1", "画面 w2"].map(
+        (title) => within(splitOf(title)).queryByRole("status", { name: "メッセージ" }) !== null,
+      ),
+    }).toEqual({ inRight: true, inSplits: [false, false] });
+    pressActive("j");
+
+    const run = vi.fn();
+    act(() => {
+      controller.confirm("右で消しますか?", controller.context(), run);
+    });
+    expect(within(rightColumn()).getByLabelText("操作の確認").textContent).toBe(
+      "右で消しますか? (y / n)",
+    );
+    fireEvent.keyDown(viewOf("目次").contentDOM, { key: "n" });
+    expect(controller.snapshot().confirmation).toBeNull();
+  });
+
+  it("右のウィンドウのコマンド行・検索の欄・メッセージは別の分割ウィンドウへフォーカスを移すと閉じる", async () => {
+    const { controller } = await twoSplits({ right: true });
+    act(() => controller.focus("right"));
+    act(() => controller.openCommand());
+    fireEvent.change(within(rightColumn()).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "右の打ちかけ" },
+    });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      command: controller.snapshot().command,
+      input: screen.queryByRole("textbox", { name: "コマンド" }),
+    }).toEqual({ command: null, input: null });
+
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }, { focus: false }));
+    act(() => controller.focus("right"));
+    act(() => controller.openItemSearch("right", 1));
+    fireEvent.change(within(rightColumn()).getByRole("textbox", { name: "検索" }), {
+      target: { value: "右の検索" },
+    });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      command: controller.snapshot().command,
+      input: screen.queryByRole("textbox", { name: "検索" }),
+    }).toEqual({ command: null, input: null });
+
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }, { focus: false }));
+    act(() => controller.focus("right"));
+    act(() => controller.notify("右のメッセージ"));
+    expect(within(rightColumn()).getByRole("status", { name: "メッセージ" }).textContent).toBe(
+      "右のメッセージ",
+    );
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      notice: controller.snapshot().notice,
+      message: screen.queryByRole("status", { name: "メッセージ" }),
+    }).toEqual({ notice: null, message: null });
+  });
+
+  it("左のツリーから開いたコマンド行・検索の欄・メッセージ・確認は操作中の分割ウィンドウの下の行に出る", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => controller.focus("tree"));
+    act(() => {
+      void controller.run("cmdline");
+    });
+    expect({
+      inActive: within(splitOf("画面 w2")).queryByRole("textbox", { name: "コマンド" }) !== null,
+      inOther: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+      focused:
+        within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" }) ===
+        document.activeElement,
+    }).toEqual({ inActive: true, inOther: false, focused: true });
+    fireEvent.keyDown(within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" }), {
+      key: "Escape",
+    });
+
+    act(() => controller.openItemSearch("tree", 1));
+    expect({
+      inActive: within(splitOf("画面 w2")).queryByRole("textbox", { name: "検索" }) !== null,
+      inOther: within(splitOf("画面 w1")).queryByRole("textbox", { name: "検索" }) !== null,
+    }).toEqual({ inActive: true, inOther: false });
+    fireEvent.keyDown(within(splitOf("画面 w2")).getByRole("textbox", { name: "検索" }), {
+      key: "Escape",
+    });
+
+    act(() => controller.notify("ツリーのメッセージ"));
+    expect({
+      inActive: within(splitOf("画面 w2")).queryByRole("status", { name: "メッセージ" }) !== null,
+      inOther: within(splitOf("画面 w1")).queryByRole("status", { name: "メッセージ" }) !== null,
+    }).toEqual({ inActive: true, inOther: false });
+    pressActive("j");
+
+    act(() => {
+      controller.confirm("ツリーで消しますか?", controller.context("tree"), vi.fn());
+    });
+    expect({
+      inActive: within(splitOf("画面 w2")).queryByLabelText("操作の確認") !== null,
+      inOther: within(splitOf("画面 w1")).queryByLabelText("操作の確認") !== null,
+    }).toEqual({ inActive: true, inOther: false });
+    pressActive("n");
+  });
+
+  it("分割ウィンドウを閉じると、その分割ウィンドウとその右のウィンドウの下の行のコマンド行・検索の欄・メッセージは閉じる", async () => {
+    const first = await twoSplits();
+    act(() => {
+      first.controller.focusSplit("w2");
+    });
+    act(() => first.controller.openCommand());
+    fireEvent.change(within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "w2の打ちかけ" },
+    });
+    act(() => first.controller.notify("w2のメッセージ"));
+    act(() => {
+      first.controller.closeSplitWindow();
+    });
+    expect({
+      ids: first.controller.splitWindows.ids(),
+      command: first.controller.snapshot().command,
+      notice: first.controller.snapshot().notice,
+      rows:
+        screen.queryByRole("textbox", { name: "コマンド" }) ??
+        screen.queryByRole("status", { name: "メッセージ" }),
+    }).toEqual({ ids: ["w1"], command: null, notice: null, rows: null });
+
+    cleanup();
+    const second = await twoSplits({ right: true });
+    act(() => {
+      second.controller.focusSplit("w1");
+    });
+    act(() => second.controller.openRight({ view: "timeline", target: "a" }));
+    act(() => second.controller.focus("right"));
+    act(() => second.controller.notify("右のメッセージ"));
+    act(() => second.controller.openCommand());
+    fireEvent.change(within(rightColumn()).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "右の打ちかけ" },
+    });
+    act(() => second.controller.focus("main"));
+    expect(second.controller.snapshot().command).not.toBeNull();
+    act(() => {
+      second.controller.closeSplitWindow();
+    });
+    expect({
+      ids: second.controller.splitWindows.ids(),
+      command: second.controller.snapshot().command,
+      notice: second.controller.snapshot().notice,
+      right: second.controller.right.current,
+    }).toEqual({
+      ids: ["w2"],
+      command: null,
+      notice: null,
+      right: { view: "timeline", target: "a" },
+    });
+  });
+
+  it("同じ分割ウィンドウに入力欄と下の行が出るときは入力欄の下に下の行が並ぶ", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() =>
+      controller.openPrompt({
+        label: "指示",
+        target: "会話",
+        verb: "送る",
+        submit: vi.fn(),
+        close: vi.fn(),
+      }),
+    );
+    act(() => controller.openCommand());
+    const prompt = within(splitOf("画面 w2")).getByRole("textbox", { name: "指示" });
+    const input = within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" });
+    const row = input.closest<HTMLElement>("div.relative")!;
+    expect({
+      inSplit: splitOf("画面 w2").contains(row),
+      afterPrompt: prompt.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    }).toEqual({ inSplit: true, afterPrompt: Node.DOCUMENT_POSITION_FOLLOWING });
+  });
+
+  it("右のウィンドウに開いた入力欄の下にも右のウィンドウの下の行が並ぶ", async () => {
+    const { controller } = await twoSplits({ right: true });
+    act(() => controller.focus("right"));
+    act(() =>
+      controller.openPrompt(
+        {
+          label: "返信",
+          target: "会話",
+          verb: "送る",
+          submit: vi.fn(),
+          close: vi.fn(),
+        },
+        "right",
+      ),
+    );
+    act(() => controller.openCommand());
+    const prompt = within(rightColumn()).getByRole("textbox", { name: "返信" });
+    const input = within(rightColumn()).getByRole("textbox", { name: "コマンド" });
+    const row = input.closest<HTMLElement>("div.relative")!;
+    expect({
+      inRight: rightColumn().contains(row),
+      afterPrompt: prompt.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    }).toEqual({ inRight: true, afterPrompt: Node.DOCUMENT_POSITION_FOLLOWING });
+  });
+
+  it("右のウィンドウの入力欄にフォーカスを移しても、主のウィンドウで開いたコマンド行がフォーカスを奪い返さず残る", async () => {
+    const { controller } = await twoSplits({ right: true });
+    act(() => controller.focus("right"));
+    act(() =>
+      controller.openPrompt(
+        {
+          label: "返信",
+          target: "会話",
+          verb: "送る",
+          submit: vi.fn(),
+          close: vi.fn(),
+        },
+        "right",
+      ),
+    );
+    const prompt = within(rightColumn()).getByRole("textbox", { name: "返信" });
+    act(() => controller.focus("main"));
+    act(() => controller.openCommand());
+    const command = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(command, { target: { value: "主の打ちかけ" } });
+    act(() => prompt.focus());
+    expect({
+      promptFocused: prompt === document.activeElement,
+      active: controller.snapshot().active,
+      commandOpen: controller.snapshot().command !== null,
+      commandInW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+    }).toEqual({ promptFocused: true, active: "prompt", commandOpen: true, commandInW1: true });
+  });
+
+  it("別の分割ウィンドウでコマンド行を開いているあいだに右の一覧を押すと右のウィンドウへフォーカスが移る", async () => {
+    const controller = new BufferController({ url: "/a", navigate: vi.fn() });
+    await controller.openInNewSplit("vertical", "/b", "none");
+    controller.focusSplit("w1");
+    mountSplits(controller, {
+      renderRight: () => (
+        <Frame title="目次" side="right" preserveCommandFocus>
+          <Buffer side="right" lines={[{ kind: "text", text: "章" }]} onReady={() => {}} />
+        </Frame>
+      ),
+    });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "w1の打ちかけ" } });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }, { focus: false }));
+    fireEvent.mouseDown(screen.getByRole("region", { name: "目次" }));
+    expect({
+      active: controller.snapshot().active,
+      commandOpen: controller.snapshot().command !== null,
+      commandInW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+    }).toEqual({ active: "right", commandOpen: true, commandInW1: true });
+  });
+
+  it("確認を出しているあいだはキーもマウスのクリックも確認が受け取り、同じウィンドウのコマンド行を閉じて打ちかけを捨てる", async () => {
+    const { controller, viewOf } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "w1の打ちかけ" } });
+    const run = vi.fn();
+    act(() => {
+      controller.confirm("消しますか?", controller.context(), run);
+    });
+    expect({
+      confirmation: within(splitOf("画面 w1")).getByLabelText("操作の確認").textContent,
+      command: controller.snapshot().command,
+      input: screen.queryByRole("textbox", { name: "コマンド" }),
+    }).toEqual({
+      confirmation: "消しますか? (y / n)",
+      command: null,
+      input: null,
+    });
+
+    fireEvent.mouseDown(viewOf("画面 w2").contentDOM);
+    expect({
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+      focusMoved: viewOf("画面 w2").hasFocus,
+    }).toEqual({ split: "w1", active: "main", focusMoved: false });
+
+    pressActive("n");
+    expect({
+      confirmation: controller.snapshot().confirmation,
+      run: run.mock.calls.length,
+    }).toEqual({ confirmation: null, run: 0 });
+
+    act(() => controller.openCommand());
+    expect(within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" })).toHaveValue("");
+  });
+
+  it("確認を出すウィンドウと違うウィンドウのコマンド行は閉じずに残す", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => controller.openCommand());
+    fireEvent.change(within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "w2の打ちかけ" },
+    });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => {
+      controller.confirm("w1で消しますか?", controller.context(), vi.fn());
+    });
+    const w2Input = within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" });
+    expect({
+      commandOpen: controller.snapshot().command !== null,
+      draft: (w2Input as HTMLInputElement).value,
+      inW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+      confirmation: within(splitOf("画面 w1")).queryByLabelText("操作の確認") !== null,
+    }).toEqual({
+      commandOpen: true,
+      draft: "w2の打ちかけ",
+      inW1: false,
+      confirmation: true,
+    });
+    pressActive("n");
+  });
+
+  it("右のウィンドウの表示が替わるときは、右のウィンドウの下の行のコマンド行・検索の欄・メッセージを閉じる", async () => {
+    const { controller } = await twoSplits({ right: true });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }));
+    act(() => controller.openRight({ view: "file-tree", target: "a" }));
+    act(() => controller.focus("right"));
+    act(() => controller.openCommand());
+    fireEvent.change(within(rightColumn()).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "右の打ちかけ" },
+    });
+    act(() => controller.previousRight());
+    expect({
+      command: controller.snapshot().command,
+      right: controller.right.current,
+      input: within(rightColumn()).queryByRole("textbox", { name: "コマンド" }),
+    }).toEqual({
+      command: null,
+      right: { view: "timeline", target: "a" },
+      input: null,
+    });
+
+    act(() => controller.openItemSearch("right", 1));
+    act(() => controller.openRight({ view: "file-tree", target: "a" }));
+    expect(controller.snapshot().command).toBeNull();
+
+    act(() => controller.focus("right"));
+    act(() => controller.openCommand());
+    fireEvent.change(within(rightColumn()).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "右の打ちかけ 2" },
+    });
+    act(() => controller.notify("右のメッセージ"));
+    act(() => controller.openRight({ view: "timeline", target: "a" }));
+    expect({
+      command: controller.snapshot().command,
+      notice: controller.snapshot().notice,
+    }).toEqual({ command: null, notice: null });
+  });
+
+  it("右のウィンドウの表示が替わるときに右のウィンドウのメッセージを閉じ、同じ表示を開き直すだけでは閉じない", async () => {
+    const { controller } = await twoSplits({ right: true });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }));
+    act(() => controller.focus("right"));
+    act(() => controller.notify("右のメッセージ"));
+    act(() => controller.openRight({ view: "timeline", target: "a" }));
+    expect(controller.snapshot().notice).toEqual({
+      message: "右のメッセージ",
+      kind: "info",
+    });
+    act(() => controller.openRight({ view: "file-tree", target: "a" }));
+    expect(controller.snapshot().notice).toBeNull();
+    act(() => controller.notify("右のメッセージ 2"));
+    act(() => controller.closeRight());
+    expect(controller.snapshot().notice).toBeNull();
+  });
+
+  it("分割ウィンドウで開いたコマンド行は別の分割ウィンドウをマウスで押しても残り、戻るとフォーカスを戻す", async () => {
+    const { controller, viewOf } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "残す打ちかけ" } });
+    fireEvent.mouseDown(viewOf("画面 w2").contentDOM);
+    expect({
+      split: controller.snapshot().splitId,
+      w2Focused: viewOf("画面 w2").hasFocus,
+      commandOpen: controller.snapshot().command !== null,
+      inW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+    }).toEqual({ split: "w2", w2Focused: true, commandOpen: true, inW1: true });
+    fireEvent.mouseDown(viewOf("画面 w1").contentDOM);
+    expect({
+      focused: document.activeElement === input,
+      draft: (input as HTMLInputElement).value,
+      mode: controller.snapshot().mode,
+    }).toEqual({ focused: true, draft: "残す打ちかけ", mode: "COMMAND" });
+  });
+
+  it("別の分割ウィンドウへフォーカスを移してから w1 のコマンド行の入力欄にフォーカスすると、操作中の分割ウィンドウが w1 に移り、:q で w1 が閉じる", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "w1の打ちかけ" } });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      commandFocused: controller.snapshot().commandFocused,
+    }).toEqual({ split: "w2", commandFocused: false });
+    act(() => input.focus());
+    expect({
+      split: controller.snapshot().splitId,
+      commandFocused: controller.snapshot().commandFocused,
+      mode: controller.snapshot().mode,
+      focused: document.activeElement === input,
+    }).toEqual({ split: "w1", commandFocused: true, mode: "COMMAND", focused: true });
+    await act(async () => {
+      await controller.command(":q");
+    });
+    expect({
+      ids: controller.splitWindows.ids(),
+      focused: controller.snapshot().splitId,
+    }).toEqual({ ids: ["w2"], focused: "w2" });
+  });
+
+  it("別の分割ウィンドウでの確認のあとに w2 の横のファイルから開いたコマンド行で :q を実行すると、横のファイルだけが閉じて w2 の分割は残る", async () => {
+    const { controller, close } = await sideCommandAfterOtherSplitConfirm();
+    await act(async () => {
+      await controller.command(":q");
+    });
+    expect({
+      closed: close.mock.calls.length,
+      ids: controller.splitWindows.ids(),
+      split: controller.snapshot().splitId,
+      active: controller.snapshot().active,
+    }).toEqual({ closed: 1, ids: ["w1", "w2"], split: "w2", active: "side" });
+  });
+
+  it("別の分割ウィンドウでの確認のあとに w2 の横のファイルから開いたコマンド行を Esc で閉じると、横のファイルへフォーカスが戻る", async () => {
+    const { controller, sideFocus, command } = await sideCommandAfterOtherSplitConfirm();
+    sideFocus.mockClear();
+    fireEvent.keyDown(command, { key: "Escape" });
+    expect({
+      command: controller.snapshot().command,
+      active: controller.snapshot().active,
+      sideFocused: sideFocus.mock.calls.length,
+    }).toEqual({ command: null, active: "side", sideFocused: 1 });
+  });
+
+  it("操作の途中でフォーカスを移した後に届いたメッセージは、届いた時点で操作中のウィンドウに出す", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => controller.notify("遅れて届いたメッセージ"));
+    expect({
+      inW2: within(splitOf("画面 w2")).queryByRole("status", { name: "メッセージ" }) !== null,
+      inW1: within(splitOf("画面 w1")).queryByRole("status", { name: "メッセージ" }) !== null,
+    }).toEqual({ inW2: true, inW1: false });
+  });
+
+  it("分割ウィンドウのメッセージは別の分割ウィンドウへフォーカスを移しても残り、そのウィンドウで押した次のキーで消える", async () => {
+    const { controller, viewOf } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.notify("残すメッセージ"));
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      inW1: within(splitOf("画面 w1")).queryByRole("status", { name: "メッセージ" }) !== null,
+      inW2: within(splitOf("画面 w2")).queryByRole("status", { name: "メッセージ" }) !== null,
+    }).toEqual({ inW1: true, inW2: false });
+    fireEvent.keyDown(viewOf("画面 w2").contentDOM, { key: "j" });
+    expect(controller.snapshot().notice).toBeNull();
+  });
+
+  it("分割ウィンドウの画面が変わるとコマンド行と検索の欄を閉じて打ちかけを捨てる", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    fireEvent.change(within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "画面が変わる打ちかけ" },
+    });
+    act(() => {
+      controller.changeScreen("/c");
+    });
+    expect({
+      command: controller.snapshot().command,
+      input: screen.queryByRole("textbox", { name: "コマンド" }),
+    }).toEqual({ command: null, input: null });
+    act(() => controller.openCommand());
+    expect(within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" })).toHaveValue("");
+    act(() => controller.closeCommand());
+
+    act(() => controller.openItemSearch("main", 1));
+    fireEvent.change(within(splitOf("画面 w1")).getByRole("textbox", { name: "検索" }), {
+      target: { value: "検索の打ちかけ" },
+    });
+    act(() => {
+      controller.changeScreen("/d");
+    });
+    expect({
+      command: controller.snapshot().command,
+      input: screen.queryByRole("textbox", { name: "検索" }),
+    }).toEqual({ command: null, input: null });
+  });
+
+  it("コマンド行と検索の欄は開いた分割ウィンドウに残り、戻ると打ちかけ・カーソル・候補と選んだ候補を保ってフォーカスを戻す", async () => {
+    const { controller, viewOf } = await twoSplits();
+    controller.commands.register({
+      name: "pick",
+      label: "選ぶ",
+      run: () => {},
+      complete: () => [
+        { insert: "a", label: "a", description: "A" },
+        { insert: "b", label: "b", description: "B" },
+      ],
+    });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "pick " } });
+    (input as HTMLInputElement).focus();
+    (input as HTMLInputElement).setSelectionRange(4, 4);
+    fireEvent.select(input);
+    expect({
+      active: document.activeElement === input,
+      selection: (input as HTMLInputElement).selectionStart,
+    }).toEqual({ active: true, selection: 4 });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(within(splitOf("画面 w1")).getByRole("option", { selected: true }).textContent).toBe(
+      "bB",
+    );
+
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      split: controller.snapshot().splitId,
+      w2Focused: viewOf("画面 w2").hasFocus,
+      keptInW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+      commandOpen: controller.snapshot().command !== null,
+    }).toEqual({ split: "w2", w2Focused: true, keptInW1: true, commandOpen: true });
+
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    expect({
+      focused: document.activeElement === input,
+      value: (input as HTMLInputElement).value,
+      cursor: (input as HTMLInputElement).selectionStart,
+      selected: within(splitOf("画面 w1")).getByRole("option", { selected: true }).textContent,
+      mode: controller.snapshot().mode,
+    }).toEqual({ focused: true, value: "pick ", cursor: 4, selected: "bB", mode: "COMMAND" });
+  });
+
+  it("検索の欄は開いた分割ウィンドウに残り、戻ると打ちかけとフォーカスを保つ", async () => {
+    const { controller, viewOf } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openItemSearch("main", 1));
+    const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "検索" });
+    fireEvent.change(input, { target: { value: "検索の打ちかけ" } });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    expect({
+      w2Focused: viewOf("画面 w2").hasFocus,
+      keptInW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "検索" }) !== null,
+      commandOpen: controller.snapshot().command !== null,
+    }).toEqual({ w2Focused: true, keptInW1: true, commandOpen: true });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    expect({
+      focused: document.activeElement === input,
+      value: (input as HTMLInputElement).value,
+      mode: controller.snapshot().mode,
+    }).toEqual({ focused: true, value: "検索の打ちかけ", mode: "COMMAND" });
+  });
+
+  it("行を出すウィンドウが違う場所で : や / を押すと前のコマンド行を閉じて打ちかけを捨て、同じなら打ちかけを残してフォーカスを戻す", async () => {
+    const { controller } = await twoSplits();
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    fireEvent.change(within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" }), {
+      target: { value: "w1の打ちかけ" },
+    });
+    act(() => {
+      controller.focusSplit("w2");
+    });
+    act(() => {
+      void controller.run("cmdline");
+    });
+    const next = within(splitOf("画面 w2")).getByRole("textbox", { name: "コマンド" });
+    expect({
+      command: controller.snapshot().command,
+      inW1: within(splitOf("画面 w1")).queryByRole("textbox", { name: "コマンド" }) !== null,
+      value: (next as HTMLInputElement).value,
+      focused: document.activeElement === next,
+    }).toEqual({
+      command: "",
+      inW1: false,
+      value: "",
+      focused: true,
+    });
+    fireEvent.keyDown(next, { key: "Escape" });
+
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openCommand());
+    const first = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(first, { target: { value: "残す打ちかけ" } });
+    const id = controller.snapshot().commandId;
+    act(() => controller.focus("tree"));
+    act(() => controller.openCommand());
+    expect({
+      commandOpen: controller.snapshot().command !== null,
+      id: controller.snapshot().commandId,
+      focused: document.activeElement === first,
+      value: (first as HTMLInputElement).value,
+    }).toEqual({
+      commandOpen: true,
+      id,
+      focused: true,
+      value: "残す打ちかけ",
+    });
+    act(() => controller.focus("tree"));
+    act(() => controller.openItemSearch("tree", 1));
+    expect({
+      label: within(splitOf("画面 w1"))
+        .getByRole("textbox", { name: "コマンド" })
+        .getAttribute("aria-label"),
+      value: (first as HTMLInputElement).value,
+      focused: document.activeElement === first,
+    }).toEqual({
+      label: "コマンド",
+      value: "残す打ちかけ",
+      focused: true,
+    });
+  });
+
+  it("右のウィンドウから開いたコマンド行は同じ分割ウィンドウの主のウィンドウへ移っても残り、右へ戻るとフォーカスを戻す", async () => {
+    const { controller, viewOf } = await twoSplits({ right: true });
+    act(() => {
+      controller.focusSplit("w1");
+    });
+    act(() => controller.openRight({ view: "timeline", target: "a" }));
+    act(() => controller.focus("right"));
+    act(() => controller.openCommand());
+    const input = within(rightColumn()).getByRole("textbox", { name: "コマンド" });
+    fireEvent.change(input, { target: { value: "右の打ちかけ" } });
+    act(() => controller.focus("main"));
+    expect({
+      commandOpen: controller.snapshot().command !== null,
+      mainFocused: viewOf("画面 w1").hasFocus,
+      inRight: within(rightColumn()).queryByRole("textbox", { name: "コマンド" }) !== null,
+      draft: (input as HTMLInputElement).value,
+    }).toEqual({ commandOpen: true, mainFocused: true, inRight: true, draft: "右の打ちかけ" });
+    act(() => controller.focus("right"));
+    expect({
+      focused: document.activeElement === input,
+      value: (input as HTMLInputElement).value,
+      mode: controller.snapshot().mode,
+    }).toEqual({ focused: true, value: "右の打ちかけ", mode: "COMMAND" });
+  });
+
+  it.each([
+    { frameWidth: 400, width: "400px", left: "0px" },
+    { frameWidth: 800, width: "640px", left: "60px" },
+  ])(
+    "分割ウィンドウの中でコマンド行の補完の候補を出すと、候補はその分割ウィンドウのコマンド行の幅 ($frameWidth px) に収まり、コマンド行のすぐ上に出る",
+    async ({ frameWidth, width, left }) => {
+      const { controller } = await twoSplits();
+      controller.commands.register({
+        name: "pick",
+        label: "選ぶ",
+        run: () => {},
+        complete: () => [{ insert: "a", label: "a", description: "A" }],
+      });
+      act(() => {
+        controller.focusSplit("w1");
+      });
+      act(() => controller.openCommand());
+      const input = within(splitOf("画面 w1")).getByRole("textbox", { name: "コマンド" });
+      const frame = input.closest<HTMLElement>("div.relative")!;
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          if (this === frame) return new DOMRect(200, 300, frameWidth, 40);
+          if (this === input) return new DOMRect(260, 310, 200, 24);
+          return new DOMRect(0, 0, 0, 0);
+        });
+      try {
+        fireEvent.change(input, { target: { value: "pick " } });
+        const candidate = screen.getByLabelText("補完の候補");
+        expect({
+          width: candidate.style.width,
+          left: candidate.style.left,
+          top: candidate.style.top,
+          bottom: candidate.style.bottom,
+          inSplit: candidate.closest("[data-split-window]") === splitOf("画面 w1"),
+        }).toEqual({
+          width,
+          left,
+          top: "",
+          bottom: "40px",
+          inSplit: true,
+        });
+      } finally {
+        rect.mockRestore();
+      }
+    },
+  );
 });

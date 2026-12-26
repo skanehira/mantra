@@ -46,6 +46,26 @@ async function framedImages(row: Locator): Promise<Framed> {
   });
 }
 
+async function resultImageIndent(row: Locator): Promise<{ image: number; resultLine: number }> {
+  return row.evaluate((element: HTMLElement) => {
+    const image = element.querySelector(".cm-image-item")!.getBoundingClientRect();
+    const body = [...document.querySelectorAll(".cm-line")].find((line) =>
+      line.textContent?.includes("Took 3 screenshots"),
+    )!;
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode() as Text | null;
+    let offset = 2;
+    while (node && offset >= node.textContent!.length) {
+      offset -= node.textContent!.length;
+      node = walker.nextNode() as Text | null;
+    }
+    const range = document.createRange();
+    range.setStart(node!, offset);
+    range.setEnd(node!, offset + 1);
+    return { image: image.left, resultLine: range.getBoundingClientRect().left };
+  });
+}
+
 async function rangeImages(row: Locator): Promise<{ selected: string[]; cursor: string | null }> {
   return row.evaluate((element: HTMLElement) => {
     const alt = (item: Element) => item.querySelector("img")?.getAttribute("alt") ?? "";
@@ -112,6 +132,8 @@ test("（US-014）画像が 3 枚あるツールの結果を開くと、画像�
     scrollbar: true,
     topsAligned: true,
   });
+  const indent = await resultImageIndent(row);
+  expect(Math.abs(indent.image - indent.resultLine)).toBeLessThanOrEqual(1);
   await capture(page, "画像 3 枚が横に並び、3 枚目が右にはみ出した状態");
 
   await page.keyboard.press("j");
@@ -132,6 +154,26 @@ test("（US-014）画像が 3 枚あるツールの結果を開くと、画像�
       inView: true,
     });
   await capture(page, "l で 2 枚目の画像を選んだ状態");
+  await page.keyboard.press("l");
+  await expect
+    .poll(() => framedImages(row))
+    .toEqual({
+      framed: ["画像 3 / 3"],
+      cursor: "画像 3 / 3",
+      inView: true,
+    });
+  await page.keyboard.press("h");
+  await page.keyboard.press("h");
+  await expect
+    .poll(() => framedImages(row))
+    .toEqual({
+      framed: ["画像 1 / 3"],
+      cursor: "画像 1 / 3",
+      inView: true,
+    });
+  const restored = await resultImageIndent(row);
+  expect(Math.abs(restored.image - restored.resultLine)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("l");
   await page.keyboard.press("l");
   await expect
     .poll(() => framedImages(row))

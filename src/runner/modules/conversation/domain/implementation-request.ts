@@ -5,12 +5,16 @@ import type { Conversation } from "./conversation-store";
 export const completeDesignModes = ["design_only", "implement"] as const;
 export type CompleteDesignMode = (typeof completeDesignModes)[number];
 
+export const implementationSkills = ["dev-feat-impl", "dev-impl"] as const;
+export type ImplementationSkill = (typeof implementationSkills)[number];
+
 export const implementationSubjectMax = 40;
 export const implementationRequestMax = 8_000;
 
 export const completeDesignInputSchema = z.strictObject({
   mode: z.enum(completeDesignModes),
   approval_seq: z.number().int().positive(),
+  skill: z.string().optional(),
   subject: z.string().optional(),
   base_commit: z.string().optional(),
   documents: z.array(z.string()).optional(),
@@ -30,6 +34,7 @@ export type DesignOnlyRequest = {
 export type ImplementRequest = {
   mode: "implement";
   approvalSeq: number;
+  skill: ImplementationSkill;
   subject: string;
   baseCommit: string;
   documents: string[];
@@ -38,12 +43,10 @@ export type ImplementRequest = {
   instructions: string | null;
 };
 
-export type ResolvedImplementRequest = ImplementRequest & { skill: string };
-
 export const designSkills = ["dev-feat-spec", "dev-spec"] as const;
 export type DesignSkill = (typeof designSkills)[number];
 
-const implementationSkillByDesign: Record<DesignSkill, string> = {
+const implementationSkillByDesign: Record<DesignSkill, ImplementationSkill> = {
   "dev-feat-spec": "dev-feat-impl",
   "dev-spec": "dev-impl",
 };
@@ -53,8 +56,31 @@ export function designSkillFromMessage(text: string): DesignSkill | null {
   return match ? (match[1] as DesignSkill) : null;
 }
 
-export function implementationSkillFor(designSkill: DesignSkill): string {
+export function designSkillFromSkillTool(skill: unknown): DesignSkill | null {
+  if (typeof skill !== "string") return null;
+  const name = skill.startsWith("harness:") ? skill.slice("harness:".length) : skill;
+  return (designSkills as readonly string[]).includes(name) ? (name as DesignSkill) : null;
+}
+
+export function implementationSkillFor(designSkill: DesignSkill): ImplementationSkill {
   return implementationSkillByDesign[designSkill];
+}
+
+export function isImplementationSkill(value: unknown): value is ImplementationSkill {
+  return typeof value === "string" && (implementationSkills as readonly string[]).includes(value);
+}
+
+export function resolveImplementationSkill(
+  designSkill: DesignSkill | null,
+  requested: ImplementationSkill,
+): { ok: true; skill: ImplementationSkill } | { ok: false; message: string } {
+  if (designSkill === null) return { ok: true, skill: requested };
+  const expected = implementationSkillFor(designSkill);
+  if (expected === requested) return { ok: true, skill: requested };
+  return {
+    ok: false,
+    message: `設計に使ったスキル ${designSkill} で決まる実装スキルは ${expected} です。skill には ${expected} を指定してください。`,
+  };
 }
 
 export function implementationRunsAtRoot(skill: string): boolean {
@@ -100,6 +126,9 @@ export function parseCompleteDesignInput(value: unknown): CompleteDesignValidati
     const approvalIssue = issues.find((issue) => issue.path[0] === "approval_seq");
     if (approvalIssue)
       return { ok: false, message: "approval_seq は承認した発言の正の番号を指定してください。" };
+    const skillIssue = issues.find((issue) => issue.path[0] === "skill");
+    if (skillIssue)
+      return { ok: false, message: "skill には dev-feat-impl か dev-impl を指定してください。" };
     const unknown = issues.find((issue) => issue.code === "unrecognized_keys");
     if (unknown && "keys" in unknown)
       return {
@@ -135,6 +164,13 @@ export function parseCompleteDesignInput(value: unknown): CompleteDesignValidati
       };
     return { ok: true, request: { mode: "design_only", approvalSeq: data.approval_seq } };
   }
+  if (data.skill === undefined)
+    return {
+      ok: false,
+      message: "実装を始めるには skill に dev-feat-impl か dev-impl を指定してください。",
+    };
+  if (!isImplementationSkill(data.skill))
+    return { ok: false, message: "skill には dev-feat-impl か dev-impl を指定してください。" };
   if (data.subject === undefined) return { ok: false, message: invalidImplement };
   const subject = data.subject.trim();
   if (subject === "" || Array.from(subject).length > implementationSubjectMax)
@@ -186,6 +222,7 @@ export function parseCompleteDesignInput(value: unknown): CompleteDesignValidati
     request: {
       mode: "implement",
       approvalSeq: data.approval_seq,
+      skill: data.skill,
       subject,
       baseCommit: data.base_commit,
       documents: data.documents ?? [],
@@ -208,13 +245,14 @@ export function implementationTitle(subject: string): string {
   return `実装 · ${subject}`;
 }
 
-export function requestHash(request: CompleteDesignRequest): string {
+function hashRequest(request: CompleteDesignRequest, includeSkill: boolean): string {
   const ordered =
     request.mode === "design_only"
       ? { mode: request.mode, approval_seq: request.approvalSeq }
       : {
           mode: request.mode,
           approval_seq: request.approvalSeq,
+          ...(includeSkill ? { skill: request.skill } : {}),
           subject: request.subject,
           base_commit: request.baseCommit,
           documents: request.documents,
@@ -223,6 +261,23 @@ export function requestHash(request: CompleteDesignRequest): string {
           instructions: request.instructions,
         };
   return createHash("sha256").update(JSON.stringify(ordered)).digest("hex");
+}
+
+export function requestHash(request: CompleteDesignRequest): string {
+  return hashRequest(request, true);
+}
+
+export function legacyRequestHash(request: CompleteDesignRequest): string {
+  return hashRequest(request, false);
+}
+
+export function requestMatches(
+  existingHash: string,
+  request: CompleteDesignRequest,
+  hash: string,
+): boolean {
+  if (existingHash === hash) return true;
+  return request.mode === "implement" && existingHash === legacyRequestHash(request);
 }
 
 export function buildImplementationRequest(input: {
@@ -277,14 +332,15 @@ export function implementationInstructionsText(): string {
 2. 設計の依頼なら、最新の設計が未承認か、差し戻し中か、承認後に設計が変わっていれば、実装の予定も伝えて確定版の承認を待ってください。
 3. 設計が承認済みでも、必要な手順が未完了か失敗しているか判断待ちなら、残りを進めるか、先へ進めない理由を報告してください。
 4. 設計だけの依頼、または実装を取りやめた指定なら、承認と手順の完了を確かめて mode=design_only で complete_design を呼んでください。新しい会話は作られません。
-5. 実装に進む設計なら、設計に使ったスキルを確かめてください。設計は dev-spec か dev-feat-spec を使い、実装スキルは設計に使ったスキルで決まります。dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl です。設計がどちらでもないときは、mode=implement で complete_design を呼ばないでください。
-6. 実装に進む設計で、承認と手順の完了が揃ったら、mode=implement で complete_design を呼んでください。
+5. 実装に進む設計なら、実装スキルを確かめてください。設計は dev-spec か dev-feat-spec、実装は dev-impl か dev-feat-impl を使います。設計スキルを起動した記録がある会話では、記録の設計スキルで実装スキルが決まります。dev-feat-spec なら dev-feat-impl、dev-spec なら dev-impl です。記録が無い会話 (別のスキルから SKILL.md を読んで設計した場合など) では、skill に渡した実装スキルを使います。
+6. 実装に進む設計で、承認と手順の完了が揃ったら、mode=implement で complete_design を呼んでください。このとき必ず skill に実装スキル (dev-feat-impl か dev-impl) を渡し、設計スキルを起動した記録がある会話では記録に合うもの、無い会話では設計の AI が決めたものを渡します。skill_source は指定しません。
 設計だけの指定がなければ、承認後に別の会話と worktree で実装を始めると伝えてください。開発者の発言と回答を読み、承認された版と必要な手順を確かめてください。手順は依頼とプロジェクトの規則、設計に使ったスキルに従い、検査の成功、反映先のコミット、作成した issue の番号と内容などは実際の結果で確かめてください。反映に PR の merge が必要なら、PR を作っただけでは足りません。会話だけで設計が確定したときは、承認された要件と受け入れ条件を渡してください。設計書や issue は必須にしません。
 history_read で承認した発言の番号を確かめ、最後の報告の前に complete_design を呼び、結果を読んでから報告してください。自分の評価、質問の消去、無回答を承認とみなさないでください。「設計だけ」の指定は、設計を承認しても変わりません。実装中の計画作成や設計書の手直しは新しい設計依頼に数えず、設計側の AI が同じ会話で続けて実装することもありません。
-実装スキルは開発者が指定するものではなく、ランナーが設計に使ったスキルから決めます。skill と skill_source は指定しません。設計の会話で dev-spec か dev-feat-spec を起動していないと、実装は始まりません。
+実装スキルは開発者が指定するものではなく、設計スキルの起動記録と skill からランナーが決めます。設計スキルを起動した記録がある会話では記録に合う実装スキルを、無い会話では設計の AI が決めた実装スキルを skill に渡してください。skill は dev-feat-impl か dev-impl だけを受け付けます。skill_source は指定しません。
 complete_design の引数は次のとおりです。
 - mode: design_only は設計の完了のみ、implement は実装への引き渡しも行います。design_only のときは mode と approval_seq だけを指定します。
 - approval_seq: history_read で確認した、開発者が設計を承認した発言の番号です。
+- skill: mode=implement のとき必須の実装スキルです。dev-feat-impl か dev-impl だけを指定します。mode=design_only のときは指定しません。
 - subject: 実装の対象を表す 1 行 (1〜40 文字、例: 予約の取消期限) です。題名の接頭辞やスキル名は入れません。
 - base_commit: 実装の起点にする、このプロジェクトの履歴にある完全なコミット ID (40 桁または 64 桁の小文字の 16 進数) です。設計書はこのコミットで読めるものに限ります。
 - documents: 設計書のリポジトリ相対パスの配列です (例: ["docs/design/booking.md"])。本文を重ねて渡さず、参照先を指定します。

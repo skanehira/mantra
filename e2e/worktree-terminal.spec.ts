@@ -7,7 +7,10 @@ import { basename, join } from "node:path";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
 
-const test = base.extend<{ worktreeProject: string; terminalConversation: string }>({
+const test = base.extend<{
+  worktreeProject: { id: string; path: string };
+  terminalConversation: string;
+}>({
   terminalConversation: async ({ browserName }, use) => {
     const home = process.env.MANTRA_E2E_HOME;
     if (!home) throw new Error("E2E のデータディレクトリがありません。");
@@ -68,7 +71,7 @@ const test = base.extend<{ worktreeProject: string; terminalConversation: string
       db.prepare(
         "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main', '01J0000000000000000000000W')",
       ).run(id, "inventory-terminal", cwd);
-      await use(id);
+      await use({ id, path: cwd });
     } finally {
       try {
         db.prepare("DELETE FROM worktrees WHERE project_id = ?").run(id);
@@ -81,35 +84,13 @@ const test = base.extend<{ worktreeProject: string; terminalConversation: string
   },
 });
 
-test("worktree をキーで作って選び、そのターミナルから出力を読む", async ({
+test("プロジェクトの画面から Space g でターミナルを開くと、プロジェクトのディレクトリで開く", async ({
   page,
   worktreeProject,
 }) => {
-  await page.goto(`/projects/${worktreeProject}`);
+  await page.goto(`/projects/${worktreeProject.id}`);
   const project = page.getByRole("region", { name: "inventory-terminal", exact: true });
   await expect(project.getByRole("listbox")).toBeFocused();
-  await page.keyboard.press("Space");
-  await page.keyboard.press("k");
-  const worktrees = page.getByRole("region", { name: "worktree", exact: true });
-  const list = worktrees.getByRole("listbox");
-  await expect(list).toBeFocused();
-  await expect(worktrees.getByText("worktree を作る", { exact: false })).toBeVisible();
-  await capture(page, "プロジェクトの worktree の一覧");
-
-  await page.keyboard.press("1");
-  await page.keyboard.press("Enter");
-  const name = page.getByRole("textbox", { name: "worktree の名前", exact: true });
-  await expect(name).toBeFocused();
-  await page.keyboard.type("try-2");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Enter");
-
-  await expect(
-    worktrees.locator('[role="option"][aria-selected="true"]').filter({ hasText: "try-2" }),
-  ).toBeVisible();
-  await expect(list).toBeFocused();
-  await page.keyboard.press("Enter");
-  await capture(page, "作成した worktree を選んだ一覧");
   await page.keyboard.press("Space");
   await page.keyboard.press("g");
 
@@ -118,10 +99,8 @@ test("worktree をキーで作って選び、そのターミナルから出力�
   await expect(terminal.locator(".xterm-rows > div").first()).not.toHaveText("");
   await page.keyboard.type("pwd");
   await page.keyboard.press("Enter");
-  await expect(
-    terminal.locator(".xterm-rows").getByText(/\.claude\/worktrees\/try-2/),
-  ).toBeVisible();
-  await capture(page, "worktree のターミナルの出力");
+  await expect(terminal.locator(".xterm-rows").getByText(worktreeProject.path)).toBeVisible();
+  await capture(page, "プロジェクトのディレクトリで開いたターミナル");
 });
 
 test("ターミナルの出力を色のついたまま Normal モードで読み、選んだ語に指示をストックする", async ({

@@ -12,7 +12,7 @@ const { actions } = new BufferController();
 const config: KeymapConfig = { version: 1, entries: [] };
 
 it("固定の解除が移動先の既定を消す場合だけ、その解除を外す確認を組み込みより先に出す", () => {
-  const other = { keys: ",P", context: "normal", to: null } as const;
+  const other = { keys: ",Y", context: "normal", to: null } as const;
   const before = { ...config, entries: [other, { ...other, keys: ",m" }] };
   const change = { kind: "leader", value: "," } as const;
   const first = planChange(before, change, actions);
@@ -52,11 +52,24 @@ it.each([
   ["prompt-images", "prompt.image.leave", "x<Esc>", "x Esc"],
   ["terminal", "terminal.normal", "<Leader>x", "Space x"],
   ["prompt-ime", "prompt.ime.toggle", "ab", "a b"],
+  ["window-resize", "win.resize.narrow", "ab", "a b"],
+  ["window-resize", "win.resize.narrow", "<M-x>", "Command+x"],
+  ["window-resize", "win.resize.narrow", "<Esc>", "Esc"],
 ] as const)("$0 で $1 に $2 は指定できない", (context, action, value, label) => {
   expect(planChange(config, { kind: "action", context, action, keys: [value] }, actions)).toEqual({
     kind: "error",
     message: `この場面では使えないキーです: ${label}`,
   });
+});
+
+it("ウィンドウのリサイズの Esc はリサイズモードを終わる操作にだけ割り当てられる", () => {
+  expect(
+    planChange(
+      config,
+      { kind: "action", context: "window-resize", action: "win.resize.leave", keys: ["<Esc>"] },
+      actions,
+    ).kind,
+  ).toBe("save");
 });
 
 it("別名の追加時には、同じキーを別の行で使う既定の操作や、そのまま残すキーを変更しない", () => {

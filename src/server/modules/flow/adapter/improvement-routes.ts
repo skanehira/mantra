@@ -7,15 +7,20 @@ import {
   improvementsQuerySchema,
   manualRoundInvalidMessage,
   manualRoundRequestSchema,
+  retryRoundInvalidMessage,
+  retryRoundRequestSchema,
   validatedItemText,
+  type ImprovementsProgress,
 } from "../../../../shared/api/improvements";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
 import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
+import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 
 export type ImprovementServerDependencies = {
   read: ReturnType<typeof createImprovementReader>;
+  progress: () => ImprovementsProgress;
   runner: () => Pick<RunnerLink, "forward">;
 };
 
@@ -26,6 +31,7 @@ export function createImprovementDependencies(
   const git = createDiffGit(createGitCli());
   return {
     read: createImprovementReader(database, (cwd, base, head) => git.diff(cwd, base, head)),
+    progress: () => readImprovementProgress(database()),
     runner,
   };
 }
@@ -71,6 +77,20 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         input.data.pickLimit === undefined ? undefined : { pickLimit: input.data.pickLimit },
       );
     })
+    .post("/improvements/round/retry", async (c) => {
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim()) {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json(invalid(retryRoundInvalidMessage), 400);
+        }
+      }
+      if (!retryRoundRequestSchema.safeParse(body).success)
+        return c.json(invalid(retryRoundInvalidMessage), 400);
+      return forward("/improvements/round/retry");
+    })
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success)
@@ -110,6 +130,7 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         body: value.value,
       });
     })
+    .get("/improvements/progress", (c) => c.json(deps.progress()))
     .get("/improvements/:id", async (c) => {
       const detail = await deps.read.detail(c.req.param("id"));
       return detail ? c.json(detail) : c.json({ error: improvementErrors.notFound }, 404);

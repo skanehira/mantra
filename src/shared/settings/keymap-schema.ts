@@ -14,6 +14,7 @@ export const keymapEntrySchema = z.strictObject({
     "prompt-ime",
     "image-modal",
     "terminal",
+    "window-resize",
   ]),
   to: z.union([z.strictObject({ action: z.string().min(1) }), z.strictObject({ keys }), z.null()]),
 });

@@ -1370,7 +1370,7 @@ it("同じ SDK の出力をもう一度受けても記録と番号を増やさ�
 it("IPCの未登録会話は404、保存先の失敗は500に分ける", async () => {
   const f = fixture(holdScript);
   const app = createIpcRoutes(f.runtime, () => {}, undefined, {
-    workspace: async () => err({ code: "internal", message: "保存できませんでした。" }),
+    merge: async () => err({ code: "internal", message: "保存できませんでした。" }),
   });
   const missing = await app.request("/conversations/missing/messages", {
     method: "POST",
@@ -1387,10 +1387,8 @@ it("IPCの未登録会話は404、保存先の失敗は500に分ける", async (
     status: 404,
     body: { error: { code: "not_found", message: "会話が見つかりません。" } },
   });
-  const failed = await app.request("/conversations/missing/workspace", {
+  const failed = await app.request("/conversations/missing/merge", {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cwd: "/tmp" }),
   });
   expect({ status: failed.status, body: await failed.json() }).toEqual({
     status: 500,
@@ -4437,7 +4435,7 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     ]);
   });
 
-  it("バックグラウンドのコマンドを始めた直後に起動のツールの ID が届くと、記録を書き直して実際のコマンドの全文をたどれる", async () => {
+  it("バックグラウンドのコマンドを始めた直後に起動のツールの ID が届くと、記録を書き直して実際のコマンドの 1 行目をたどれる", async () => {
     const f = fixture(holdScript);
     const agent = new ControlledAgent({ rules: [] });
     f.runtime.options.agent = agent;
@@ -4488,7 +4486,7 @@ describe("バックグラウンドのコマンドの一覧と停止と出力", (
     ).toEqual([["c1", "bash-1"]]);
     expect(
       collectCommands(f.store.events(id)).map(({ description, command }) => [description, command]),
-    ).toEqual([["テストの監視", "vp run test -- --watch\n二行目のコマンド"]]);
+    ).toEqual([["テストの監視", "vp run test -- --watch"]]);
   });
 
   it("background_command_ended を書いても会話の last_activity_at は変えず、last_seq だけ進める", async () => {

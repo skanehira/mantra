@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
@@ -138,5 +140,48 @@ test("左のツリーと設定から登録を開き、Esc で補完と登録を�
     await expect(pathField).toBeHidden();
     await expect(register).toBeFocused();
     await capture(page, "登録をやめて" + name + "のボタンに戻った");
+  }
+});
+
+test("（US-001）Space P で登録の欄を開き、2 つのリポジトリのパスを 1 行ずつ書いて Enter を押すと、2 つとも登録され、最後に登録したプロジェクトの設定のタブが開く", async ({
+  page,
+}) => {
+  const base = mkdtempSync(join(tmpdir(), "mantra-p-"));
+  const first = join(base, "space-p-one");
+  const second = join(base, "space-p-two");
+  for (const directory of [first, second]) {
+    mkdirSync(directory, { recursive: true });
+    execFileSync("git", ["-C", directory, "init", "-b", "main"]);
+  }
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const db = new Database(databasePath(process.env.MANTRA_E2E_HOME!), { fileMustExist: true });
+  try {
+    await page.goto("/");
+    const list = page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox");
+    await expect(list).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Shift+P");
+    const target = page.getByRole("button", { name: "登録先のワークスペース" });
+    await expect(target).toBeFocused();
+    await capture(page, "一覧から Space P で登録の欄を開いた");
+    await page.keyboard.press("Enter");
+    const path = page.getByRole("textbox", { name: "プロジェクトのパス" });
+    await expect(path).toBeFocused();
+    await page.keyboard.insertText(`${first}/\n${second}/`);
+    await capture(page, "2 つのリポジトリのパスを 1 行に 1 つずつ書いた");
+    await page.keyboard.press("Enter");
+    const settings = page.getByRole("region", { name: "設定", exact: true });
+    await expect(settings.getByRole("tab", { name: "space-p-two", selected: true })).toBeVisible();
+    const tree = page.getByRole("region", { name: "mantra" });
+    await expect(tree.getByText("space-p-one", { exact: true })).toBeVisible();
+    await expect(tree.getByText("space-p-two", { exact: true })).toBeVisible();
+    await capture(page, "2 つとも登録され、最後に登録したプロジェクトの設定のタブが開いた");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    db.prepare("DELETE FROM projects WHERE name IN ('space-p-one', 'space-p-two')").run();
+    db.close();
+    rmSync(base, { recursive: true, force: true });
   }
 });

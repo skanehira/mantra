@@ -66,8 +66,21 @@ git -C "$APP_REPO" init -q -b main
 git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false add .
 git -C "$APP_REPO" -c user.name=E2E -c user.email=e2e@example.invalid -c commit.gpgsign=false commit -qm base
 MANTRA_APP_REPOSITORY="$APP_REPO"
+GIT_AUTHOR_NAME="E2E"
+GIT_AUTHOR_EMAIL="e2e@example.invalid"
+GIT_COMMITTER_NAME="E2E"
+GIT_COMMITTER_EMAIL="e2e@example.invalid"
+mkdir -p "$E2E_HOME/bin"
+cat > "$E2E_HOME/bin/catshop" <<'CATSHOP'
+#!/bin/sh
+exit 0
+CATSHOP
+chmod 700 "$E2E_HOME/bin/catshop"
+PATH="$E2E_HOME/bin:$PATH"
 export XDG_DATA_HOME XDG_STATE_HOME XDG_RUNTIME_DIR MANTRA_RUNNER_SOCKET
 export MANTRA_AGENT MANTRA_AGENT_SCRIPT MANTRA_GH MANTRA_INBOX_CLOSED_SHOWN CLAUDE_CONFIG_DIR MANTRA_APP_REPOSITORY
+export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+export PATH
 
 runner_pid=""
 cleanup() {

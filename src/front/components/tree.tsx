@@ -10,7 +10,7 @@ import {
 } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: ツリーを離れたらドラッグ中の window の listener を外す
 import { useEffect } from "react";
-import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
+import type { ProjectsResponse, TreeConversationSign } from "../../shared/inbox/schema";
 import { projectOrderSaveFailureMessage } from "../../shared/api/project";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
 import { formatElapsed } from "../../shared/inbox/elapsed";
@@ -24,24 +24,27 @@ import { decideProjectDrop, type DragRect, type ProjectBlockGeometry } from "./t
 import { ConversationApiError } from "../lib/conversation/api";
 import type { InboxStore } from "../lib/inbox-store";
 import { projectColor } from "../lib/project-color";
+import type { ProjectRemoval } from "../lib/projects/removal";
 import { routeUrl, type Route } from "../lib/routes";
 import type { RowActions } from "../pages/inbox";
-import { signWords } from "./board/inbox-board";
+import { NfIcon, type NfIconName } from "./NfIcon";
 
 import { WorkingMark, WorkProgressBar, type MotionPreference, type Schedule } from "./working-line";
 
-const treeSigns: Record<CardSign, { mark: string; tone: string }> = {
-  decision: { mark: "?", tone: "text-wait" },
-  instruction: { mark: "›", tone: "text-accent" },
-  working: { mark: "✻", tone: "text-doing" },
-  waiting: { mark: "○", tone: "text-muted" },
-  done: { mark: "✓", tone: "text-done" },
+const treeSigns: Record<TreeConversationSign, { mark: string; word: string; tone: string }> = {
+  decision: { mark: "?", word: "判断待ち", tone: "text-wait" },
+  instruction: { mark: "›", word: "指示待ち", tone: "text-accent" },
+  working: { mark: "✻", word: "作業中", tone: "text-doing" },
+  waiting: { mark: "○", word: "待ち", tone: "text-muted" },
+  done: { mark: "✓", word: "完了", tone: "text-done" },
+  merge_approval: { mark: "", word: "マージ承認待ち", tone: "text-muted" },
 };
 const counted = [
   ["decision", "判断待ち"],
   ["instruction", "指示待ち"],
   ["working", "作業中"],
 ] as const;
+const otherSplitLabel = "別の分割ウィンドウで開いています";
 
 type TreeMotion = { motion: MotionPreference; schedule: Schedule };
 type ProjectDragView = {
@@ -114,16 +117,22 @@ function projectDropLine(
   return y - list.getBoundingClientRect().top;
 }
 
-function Sign({ sign, motion }: { sign: CardSign; motion: TreeMotion }) {
+function Sign({ sign, motion }: { sign: TreeConversationSign; motion: TreeMotion }) {
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
   const spinning = sign === "working";
   return (
     <span
       role="img"
-      aria-label={signWords[sign]}
+      aria-label={treeSigns[sign].word}
       className={`inline-block w-[1em] text-center font-mono font-bold ${treeSigns[sign].tone}`}
     >
-      {spinning ? <WorkingMark still={still} schedule={motion.schedule} /> : treeSigns[sign].mark}
+      {spinning ? (
+        <WorkingMark still={still} schedule={motion.schedule} />
+      ) : sign === "merge_approval" ? (
+        <NfIcon name="git_pull_request" size={13} />
+      ) : (
+        treeSigns[sign].mark
+      )}
     </span>
   );
 }
@@ -151,7 +160,11 @@ function titleNodes(item: HTMLElement) {
   const nodes: Node[] = [];
   let atStart = true;
   for (const node of Array.from(item.childNodes)) {
-    if (node instanceof SVGElement) continue;
+    if (
+      node instanceof Element &&
+      (node.classList.contains("nf") || node.querySelector(".nf") !== null)
+    )
+      continue;
     const clone = node.cloneNode(true);
     if (atStart && clone.nodeType === Node.TEXT_NODE) {
       const text = clone as Text;
@@ -283,32 +296,31 @@ function Dot({ colorIndex }: { colorIndex: number }) {
   );
 }
 
-function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" | "統計" }) {
-  const path = {
-    統計: "M3 21h18M6 17V11M11 17V5M16 17v-8M21 17v-4",
-    改善案: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
-    設定: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4",
-    ヘルプ: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3v.2",
-    検索: "M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0m-2 5 6 6",
-    会話: "M4 4h16v13H9l-5 4Z",
-  }[name];
+function OtherSplitNote() {
+  return <span className="sr-only">{otherSplitLabel}</span>;
+}
+
+const treeIcons = {
+  統計: { name: "graph", size: 15 },
+  改善案: { name: "lightbulb_sparkle", size: 15 },
+  設定: { name: "settings_gear", size: 15 },
+  ヘルプ: { name: "question", size: 15 },
+  検索: { name: "search", size: 15 },
+  会話: { name: "comment", size: 15 },
+} as const satisfies Record<string, { name: NfIconName; size: number }>;
+
+function Icon({ name }: { name: keyof typeof treeIcons }) {
+  const icon = treeIcons[name];
+  if (name === "会話")
+    return (
+      <span role="img" aria-label="会話" className="inline-block shrink-0 align-[-2px]">
+        <NfIcon name={icon.name} size={icon.size} />
+      </span>
+    );
   return (
-    <svg
-      role={name === "会話" ? "img" : undefined}
-      aria-label={name === "会話" ? name : undefined}
-      aria-hidden={name !== "会話"}
-      width="15"
-      height="15"
-      className="inline-block shrink-0 align-[-2px]"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={path} />
-    </svg>
+    <span className="inline-block shrink-0 align-[-2px]">
+      <NfIcon name={icon.name} size={icon.size} />
+    </span>
   );
 }
 
@@ -316,22 +328,27 @@ function ImprovementsLink({
   store,
   link,
   motion,
+  accent,
+  other,
 }: {
   store: ImprovementsStore;
   link: Record<string, unknown>;
   motion: TreeMotion;
+  accent: boolean;
+  other: boolean;
 }) {
   const { data, round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
   const items = data?.improvements ?? [];
   const count = reviewCount(items);
-  const work = improvementWork(round?.state ?? null, items);
+  const work = improvementWork(round?.state ?? null, items, data?.lastApply?.replying ?? false);
   const chip = count > 0 ? <span className="ml-auto text-accent">{count}</span> : null;
   const label = [
     "改善案",
     work?.text,
     work?.count,
     count > 0 ? `レビューを待つ改善案 ${count} 件` : null,
+    other ? otherSplitLabel : null,
   ]
     .filter(Boolean)
     .join("、");
@@ -340,7 +357,7 @@ function ImprovementsLink({
       <button
         type="button"
         aria-label={label}
-        className="flex w-full items-center gap-1.5 px-1 py-1"
+        className={"flex w-full items-center gap-1.5 px-1 py-1" + (accent ? " text-accent" : "")}
         {...link}
       >
         <Icon name="改善案" />
@@ -355,10 +372,13 @@ function ImprovementsLink({
       className="flex w-full flex-col !items-stretch !gap-0 px-1 !py-1.5"
       {...link}
     >
-      <span className="flex items-center gap-1.5">
+      <span className={"flex items-center gap-1.5" + (accent ? " text-accent" : "")}>
         <span
           aria-hidden="true"
-          className="inline-block w-[15px] shrink-0 text-center font-mono font-bold text-doing"
+          className={
+            "inline-block w-[15px] shrink-0 text-center font-mono font-bold " +
+            (accent ? "text-accent" : "text-doing")
+          }
         >
           <WorkingMark still={still} schedule={motion.schedule} />
         </span>
@@ -641,21 +661,42 @@ export function Tree({
     }
   }, [expanded, state.data, controller]);
   const openRoutes = routes ?? [route];
-  const current = new Set(
-    openRoutes.map((item) =>
-      item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id }),
-    ),
-  );
-  const link = (id: string, url: string) => ({
-    "data-focus": id,
-    "aria-current": current.has(url) ? ("page" as const) : undefined,
-    onClick: () => {
-      controller.pushJump("tree", 0);
-      void controller.navigate(url);
-    },
-  });
+  const multiple = openRoutes.length > 1;
+  const itemKey = (item: Route) =>
+    item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id });
+  const focusedKey = itemKey(route);
+  const openKeys = new Set(openRoutes.map(itemKey));
+  const marks = (url: string) => {
+    const open = openKeys.has(url);
+    const focused = focusedKey === url;
+    return {
+      open,
+      focused,
+      accent: multiple && focused,
+      other: multiple && open && !focused,
+    };
+  };
+  const link = (id: string, url: string) => {
+    const item = marks(url);
+    return {
+      "data-focus": id,
+      "data-open": item.open ? "" : undefined,
+      "aria-current": item.focused ? ("page" as const) : undefined,
+      onClick: () => {
+        controller.pushJump("tree", 0);
+        void controller.navigate(url);
+      },
+    };
+  };
   const improvementsLink = link("improvements", "/improvements");
+  const improvementsMark = marks("/improvements");
   const statsLink = link("stats", "/stats");
+  const statsMark = marks("/stats");
+  const settingsLink = link("settings", "/settings");
+  const settingsMark = marks("/settings");
+  const helpLink = link("help", "/help");
+  const helpMark = marks("/help");
+  const homeMark = marks("/");
   const close = () => {
     setQuery(null);
     request("search");
@@ -703,78 +744,93 @@ export function Tree({
   const entry = (
     id: string,
     title: string,
-    item: { id: string; sign: CardSign; unread: boolean },
+    item: { id: string; sign: TreeConversationSign; unread: boolean },
     urgent?: ProjectsResponse["urgent"][number],
-  ) => (
-    <button
-      type="button"
-      key={id}
-      {...link(id, "/conversations/" + encodeURIComponent(item.id))}
-      data-conversation-id={item.id}
-      data-removable=""
-      data-result=""
-      className={
-        "w-full text-left " +
-        (urgent ? "!items-start !py-2 " : "") +
-        (item.unread ? "font-bold" : "")
-      }
-    >
-      <span className="flex shrink-0 flex-col items-center gap-1">
-        <Sign sign={item.sign} motion={{ motion, schedule }} />
-        {urgent && item.unread ? dot : null}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span data-clip="" className="block truncate">
-          <Icon name="会話" /> {highlighted(title, term)}
+  ) => {
+    const url = "/conversations/" + encodeURIComponent(item.id);
+    const mark = marks(url);
+    return (
+      <button
+        type="button"
+        key={id}
+        {...link(id, url)}
+        data-conversation-id={item.id}
+        data-removable=""
+        data-result=""
+        className={
+          "w-full text-left " +
+          (urgent ? "!items-start !py-2 " : "") +
+          (item.unread ? "font-bold" : "")
+        }
+      >
+        <span className="flex shrink-0 flex-col items-center gap-1">
+          <Sign sign={item.sign} motion={{ motion, schedule }} />
+          {urgent && item.unread ? dot : null}
         </span>
-        {urgent ? (
-          <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
-            <Dot colorIndex={projectColors.get(urgent.project.id) ?? 0} />
-            <span data-clip="" className="min-w-0 flex-1 truncate">
-              {highlighted(urgent.project.name, term)}
+        <span className="min-w-0 flex-1">
+          <span className={"flex min-w-0 items-center gap-1" + (mark.accent ? " text-accent" : "")}>
+            <Icon name="会話" />{" "}
+            <span data-clip="" className={"min-w-0 truncate" + (mark.accent ? " text-accent" : "")}>
+              {highlighted(title, term)}
             </span>
-            <span>{formatElapsed(urgent.lastActivityAt, { now: () => state.now })}</span>
           </span>
-        ) : null}
-      </span>
-      {!urgent && item.unread ? dot : null}
-    </button>
-  );
-  const terminal = (item: ProjectsResponse["homeTerminals"][number], target: TerminalTarget) => (
-    <button
-      key={item.id}
-      type="button"
-      aria-label={"ターミナル " + item.name}
-      data-focus={
-        (target.projectId ? "project:" + target.projectId : "home") + ":terminal:" + item.id
-      }
-      data-removable=""
-      data-result=""
-      aria-current={
-        openRoutes.some((route) => route.kind === "terminal" && route.id === item.id)
-          ? "page"
-          : undefined
-      }
-      onClick={() =>
-        void controller.runMenu("tree", async () => {
-          try {
-            await reloadWhenMissing(store, () =>
-              terminals.open(target, () => controller.pushJump("tree", 0)),
-            );
-          } catch (error) {
-            controller.notify(error instanceof Error ? error.message : "開けませんでした", "error");
-          }
-        })
-      }
-    >
-      <span role="img" aria-label="ターミナル" className="font-mono text-muted">
-        $
-      </span>
-      <span className="truncate" data-clip="">
-        {highlighted(item.name, term)}
-      </span>
-    </button>
-  );
+          {urgent ? (
+            <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">
+              <Dot colorIndex={projectColors.get(urgent.project.id) ?? 0} />
+              <span data-clip="" className="min-w-0 flex-1 truncate">
+                {highlighted(urgent.project.name, term)}
+              </span>
+              <span>{formatElapsed(urgent.lastActivityAt, { now: () => state.now })}</span>
+            </span>
+          ) : null}
+        </span>
+        {!urgent && item.unread ? dot : null}
+        {mark.other ? <OtherSplitNote /> : null}
+      </button>
+    );
+  };
+  const terminal = (item: ProjectsResponse["homeTerminals"][number], target: TerminalTarget) => {
+    const mark = marks(routeUrl({ kind: "terminal", id: item.id }));
+    return (
+      <button
+        key={item.id}
+        type="button"
+        aria-label={"ターミナル " + item.name + (mark.other ? "、" + otherSplitLabel : "")}
+        data-focus={
+          (target.projectId ? "project:" + target.projectId : "home") + ":terminal:" + item.id
+        }
+        data-removable=""
+        data-result=""
+        data-open={mark.open ? "" : undefined}
+        aria-current={mark.focused ? "page" : undefined}
+        onClick={() =>
+          void controller.runMenu("tree", async () => {
+            try {
+              await reloadWhenMissing(store, () =>
+                terminals.open(target, () => controller.pushJump("tree", 0)),
+              );
+            } catch (error) {
+              controller.notify(
+                error instanceof Error ? error.message : "開けませんでした",
+                "error",
+              );
+            }
+          })
+        }
+      >
+        <span
+          role="img"
+          aria-label="ターミナル"
+          className={"font-mono " + (mark.accent ? "text-accent" : "text-muted")}
+        >
+          $
+        </span>
+        <span className={"truncate" + (mark.accent ? " text-accent" : "")} data-clip="">
+          {highlighted(item.name, term)}
+        </span>
+      </button>
+    );
+  };
   const hovered =
     hover === null
       ? null
@@ -796,7 +852,7 @@ export function Tree({
     >
       <div
         ref={host}
-        className={`flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[aria-current]]:bg-sel [&_button[aria-current]]:font-bold ${drag?.active ? "cursor-grabbing select-none [&_button]:cursor-grabbing" : ""}`}
+        className={`flex min-h-0 flex-1 flex-col text-[13px] text-ink [&_button]:flex [&_button]:min-h-7 [&_button]:cursor-pointer [&_button]:items-center [&_button]:gap-1.5 [&_button]:rounded-md [&_button]:px-1.5 [&_button:hover]:bg-raised [&_button:focus]:outline-2 [&_button:focus]:-outline-offset-2 [&_button:focus]:outline-accent [&_button[data-open]]:bg-sel [&_button[data-open]]:font-bold ${drag?.active ? "cursor-grabbing select-none [&_button]:cursor-grabbing" : ""}`}
         onFocus={(event) => {
           onFocus(event);
           setFocused(event.target.closest("[data-tree-list] button"));
@@ -807,8 +863,13 @@ export function Tree({
         onKeyDown={(e) => focusKey(controller, e, "tree", local)}
       >
         <div className="flex shrink-0 gap-2 px-3 py-1 font-bold">
-          <button type="button" className="flex-1" {...link("home", "/")}>
+          <button
+            type="button"
+            className={"flex-1" + (homeMark.accent ? " text-accent" : "")}
+            {...link("home", "/")}
+          >
             一覧
+            {homeMark.other ? <OtherSplitNote /> : null}
           </button>
           <button
             type="button"
@@ -903,7 +964,9 @@ export function Tree({
             ) : null}
             {projects.map((project) => {
               const id = "project:" + project.id;
-              const navigation = link(id, "/projects/" + encodeURIComponent(project.id));
+              const url = "/projects/" + encodeURIComponent(project.id);
+              const navigation = link(id, url);
+              const mark = marks(url);
               return (
                 <div
                   key={id}
@@ -925,6 +988,7 @@ export function Tree({
                     <button
                       type="button"
                       {...navigation}
+                      data-removable=""
                       onClick={(event) => {
                         if (suppressClick.current) {
                           suppressClick.current = false;
@@ -942,7 +1006,12 @@ export function Tree({
                     >
                       <span className="flex w-full min-w-0 items-center gap-1.5">
                         <Dot colorIndex={project.colorIndex} />
-                        <span className="min-w-0 flex-1 truncate" data-clip="">
+                        <span
+                          className={
+                            "min-w-0 flex-1 truncate" + (mark.accent ? " text-accent" : "")
+                          }
+                          data-clip=""
+                        >
                           {highlighted(project.name, term)}
                         </span>
                         {counted.map(([sign, word]) =>
@@ -960,6 +1029,7 @@ export function Tree({
                           ) : null,
                         )}
                       </span>
+                      {mark.other ? <OtherSplitNote /> : null}
                     </button>
                   </div>
                   {project.expanded ? (
@@ -999,6 +1069,8 @@ export function Tree({
             <ImprovementsLink
               store={improvements}
               motion={{ motion, schedule }}
+              accent={improvementsMark.accent}
+              other={improvementsMark.other}
               link={{
                 ...improvementsLink,
                 onClick: () => {
@@ -1015,6 +1087,7 @@ export function Tree({
           <button
             type="button"
             {...statsLink}
+            className={statsMark.accent ? "text-accent" : undefined}
             onClick={() => {
               if (openStats && route.kind === "stats") openStats();
               else statsLink.onClick();
@@ -1023,14 +1096,25 @@ export function Tree({
           >
             <Icon name="統計" />
             統計
+            {statsMark.other ? <OtherSplitNote /> : null}
           </button>
-          <button type="button" {...link("settings", "/settings")}>
+          <button
+            type="button"
+            {...settingsLink}
+            className={settingsMark.accent ? "text-accent" : undefined}
+          >
             <Icon name="設定" />
             設定
+            {settingsMark.other ? <OtherSplitNote /> : null}
           </button>
-          <button type="button" {...link("help", "/help")}>
+          <button
+            type="button"
+            {...helpLink}
+            className={helpMark.accent ? "text-accent" : undefined}
+          >
             <Icon name="ヘルプ" />
             ヘルプ
+            {helpMark.other ? <OtherSplitNote /> : null}
           </button>
         </div>
         {drag?.active ? (
@@ -1097,6 +1181,7 @@ export function registerTreeActions(
   store: InboxStore,
   rows: RowActions,
   terminals: Pick<TreeTerminalActions, "end">,
+  removal?: Pick<ProjectRemoval, "start">,
 ) {
   const remove = controller.registerActionInterceptor("item.delete", {
     views: ["tree"],
@@ -1105,6 +1190,7 @@ export function registerTreeActions(
       const data = store.projects.snapshot().data;
       const urgent = data?.urgent.find((value) => `urgent:${value.key}` === line);
       const id = urgent?.key ?? line?.replace(/^(project:[^:]+|home):/, "");
+      const project = data?.projects.find((value) => `project:${value.id}` === line);
       const conversation = data?.projects
         .flatMap((project) =>
           project.conversations.map((value) => ({ ...value, projectId: project.id })),
@@ -1114,7 +1200,34 @@ export function registerTreeActions(
         ...(data?.projects.flatMap((project) => project.terminals) ?? []),
         ...(data?.homeTerminals ?? []),
       ].find((value) => `terminal:${value.id}` === id);
-      if (conversation)
+      if (project && removal) {
+        const opening = controller.screenOpening();
+        const interaction = controller.interactionRevision();
+        const promptId = controller.snapshot().promptId;
+        const rowId = line;
+        const isCurrent = () => {
+          const state = controller.snapshot();
+          return (
+            controller.screenOpening() === opening &&
+            state.active === context.window &&
+            state.mode === "NORMAL" &&
+            state.promptId === promptId &&
+            !state.prompt &&
+            !state.commandFocused &&
+            controller.windowPosition("tree")?.id === rowId &&
+            store.projects.snapshot().data?.projects.some((value) => value.id === project.id) ===
+              true
+          );
+        };
+        const isStillWaiting = () =>
+          isCurrent() && controller.interactionRevision() === interaction;
+        void removal.start({
+          targets: [project.id],
+          context,
+          isCurrent,
+          isStillWaiting,
+        });
+      } else if (conversation)
         rows.closeConversation(
           conversation.id,
           conversation.title || "(題名なし)",

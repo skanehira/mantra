@@ -61,7 +61,7 @@ const served = (project: ProjectSettings): ProjectSettings => {
 const settingsSeed: Settings = {
   keymap: { version: 1, entries: [] },
   runningAiCount: 0,
-  backup: { schedule: "03:00", lastAt: null, lastError: null, items: [] },
+  backup: { schedule: "03:00", retentionDays: 3, lastAt: null, lastError: null, items: [] },
   lastRestore: null,
   push: { vapidPublicKey: null },
   defaultAgent: { agent: "claude", apiProvider: "default", model: null },
@@ -75,11 +75,13 @@ const settingsSeed: Settings = {
       lastKind: null,
       lastFullStartedAt: null,
       criteriaCheckedAt: null,
+      retry: null,
       running: false,
       lastError: null,
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 
 const listed = (entries: [string, boolean][], repository = false): PathCandidates => ({
@@ -303,6 +305,8 @@ async function setup(
           );
         defaultAgent = data as Settings["defaultAgent"];
       },
+      saveBackup: async (input) => ({ retentionDays: input.retentionDays }),
+      saveAutoUpdate: async () => {},
     },
     (error) => notify(error instanceof Error ? error.message : error, "error"),
   );
@@ -386,6 +390,13 @@ async function setup(
     subscribeInbox: (receive: (message?: ServerMessage) => void) =>
       conversation.subscribeChanges("inbox", receive),
   };
+  controller.actions.register({
+    name: "project.register",
+    label: "プロジェクトを登録する",
+    group: "そのほか",
+    where: "どこでも",
+    run: () => controller.options.workspace?.register(),
+  });
   disposals.push(
     registerWorkspaceControls(controller, workspaces, projects.api, createWorkspaceApi(fetcher)),
   );
@@ -622,7 +633,9 @@ it("登録がなければ空の案内と登録の操作を出す", async () => {
   });
   const input = await screen.findByRole("textbox", { name: "プロジェクトのパス" });
   await app.typeAndSave("/tmp/already-registered");
-  expect(app.notify).toHaveBeenLastCalledWith("すでに登録されています", "error");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "/tmp/already-registered: すでに登録されています",
+  );
   expect(input).toHaveValue("/tmp/already-registered");
   expect(app.navigate).not.toHaveBeenCalled();
 });

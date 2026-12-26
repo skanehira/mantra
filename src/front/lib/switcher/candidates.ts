@@ -10,7 +10,6 @@ type Owned = {
   projectId: string;
   projectName: string;
   colorIndex: number;
-  workspaceName: string;
 };
 type Base = { key: string; id: string; title: string; workspaceId: string };
 export type WorkspaceCandidate = Base & {
@@ -21,7 +20,6 @@ export type WorkspaceCandidate = Base & {
 export type ProjectCandidate = Base & {
   kind: "project";
   colorIndex: number;
-  workspaceName: string;
 } & Pick<Response["projects"][number], "counts" | "conversationCount">;
 export type ConversationCandidate = Base &
   Owned & { kind: "conversation" } & Omit<
@@ -30,11 +28,10 @@ export type ConversationCandidate = Base &
   >;
 export type Candidate = WorkspaceCandidate | ProjectCandidate | ConversationCandidate;
 export type CandidateKind = Candidate["kind"];
-export const kindFilters = ["all", "workspace", "project", "conversation"] as const;
+export const kindFilters = ["conversation", "workspace", "project"] as const;
 export type KindFilter = (typeof kindFilters)[number];
 
 export function buildCandidates(response: Response): Candidate[] {
-  const spaces = new Map(response.workspaces.map((space) => [space.id, space]));
   const projects = new Map(response.projects.map((project) => [project.id, project]));
   const sum = (key: keyof Counts) =>
     response.workspaces.reduce((total, space) => total + space.counts[key], 0);
@@ -46,7 +43,6 @@ export function buildCandidates(response: Response): Candidate[] {
       projectName: entry?.name ?? "",
       colorIndex: entry?.colorIndex ?? 0,
       workspaceId,
-      workspaceName: spaces.get(workspaceId)?.name ?? "",
     };
   };
   return [
@@ -79,7 +75,6 @@ export function buildCandidates(response: Response): Candidate[] {
         id,
         title: name,
         workspaceId,
-        workspaceName: spaces.get(workspaceId)?.name ?? "",
         colorIndex,
         ...rest,
       }),
@@ -104,6 +99,8 @@ const rank = (candidate: Candidate) =>
         ? 3
         : 2;
 
+const isUnread = (candidate: Candidate) => candidate.kind === "conversation" && candidate.unread;
+
 export function orderCandidates(
   candidates: readonly Candidate[],
   recent: readonly RecentEntry[],
@@ -113,6 +110,7 @@ export function orderCandidates(
   const ordered = candidates
     .map((candidate, index) => ({ candidate, index, at: opened.get(candidate.key) }))
     .sort((a, b) => {
+      if (isUnread(a.candidate) !== isUnread(b.candidate)) return isUnread(a.candidate) ? -1 : 1;
       if (a.at !== undefined || b.at !== undefined)
         return a.at === undefined ? 1 : b.at === undefined ? -1 : b.at - a.at;
       const byKind = rank(a.candidate) - rank(b.candidate);
@@ -153,7 +151,7 @@ export function visibleCandidates(
   query: string,
   kind: KindFilter,
 ): { candidate: Candidate; marks: number[] }[] {
-  const shown = ordered.filter((candidate) => kind === "all" || candidate.kind === kind);
+  const shown = ordered.filter((candidate) => candidate.kind === kind);
   return searchResumeCandidates(shown, query).map((candidate) => ({
     candidate,
     marks: matchedPositions(candidate.title, query) ?? [],

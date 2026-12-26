@@ -51,6 +51,7 @@ export function retract(
       }
     },
     callerCancelled,
+    { allowedDuringUpdate: true },
   );
 }
 

@@ -14,21 +14,19 @@ import {
   checkReapply,
   commitMessage,
   editablePath,
-  lessonText,
-  maxSelectedFiles,
-  parseFileSelection,
+  editableRange,
   parsePaths,
+  readableRange,
   reapplyPrompt,
-  selectContents,
   strengthOf,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
-  type ProposalContext,
+  type ReapplyContext,
 } from "../domain/improvements";
-import { askLessons, type LessonDependencies } from "./lesson-queue";
-import { improvementLessons, itemEditPaths } from "./improvement-context";
-import { improvementWorkspace } from "./improvement-workspace";
+import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
+import { improvementWorkspace, workspacePrompt, workspaceRoots } from "./improvement-workspace";
+import type { ImprovementSessionRunner } from "./improvement-session";
 import { improvementStateOf, recomputeImprovement } from "./improvement-items";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
@@ -37,7 +35,7 @@ export type ApplyDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
   github: ImprovementGitHub;
-  ask: Omit<LessonDependencies, "round">;
+  session: ImprovementSessionRunner;
   queue: ImprovementQueue;
   id: () => string;
   now: () => number;
@@ -180,7 +178,7 @@ function isAbsoluteClone(value: string) {
 }
 
 export function createImprovementApply(deps: ApplyDependencies) {
-  const { repo, git, github, ask, queue, id } = deps;
+  const { repo, git, github, session, queue, id } = deps;
   const workspace = improvementWorkspace({
     git,
     state: deps.state,
@@ -296,6 +294,12 @@ export function createImprovementApply(deps: ApplyDependencies) {
         if (improvement.source === "lessons")
           repo.applyLessons(repo.lessonIds(improvement.id), applied.strength, at);
       } else repo.update(improvement.id, { state, updatedAt: at });
+      repo.addEvent({
+        improvementId: improvement.id,
+        at,
+        kind: "apply_succeeded",
+        count: items.length,
+      });
     });
     deps.changed(improvement.id);
     return fullyApplied;
@@ -416,7 +420,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       if (tip !== baseCommit) {
         const criteria = await fetchCriteria();
         if (criteria.isErr()) return revertWith(reapplyAiFailed, { conflict: true });
-        const context: ProposalContext = {
+        const context: ReapplyContext = {
           criteria: criteria.value,
           lessons,
           target: improvement.target,
@@ -436,7 +440,17 @@ export function createImprovementApply(deps: ApplyDependencies) {
             diff: adoptedDiff,
             note: "",
           },
+          background: itemBackground(repo, improvement, selected[0]!, lessons),
         };
+        const personalPaths = parsePaths(repo.settings().personalPaths);
+        const scope = { target: improvement.target, personalPaths };
+        const editable = editableRange(
+          improvement.target,
+          improvement.source,
+          personalPaths,
+          targetPaths,
+        );
+        const readable = readableRange(improvement.target, personalPaths);
         const reapply = await workspace.withWorkspace(
           repositoryPath,
           `reapply-${id()}`,
@@ -456,64 +470,27 @@ export function createImprovementApply(deps: ApplyDependencies) {
               never
             >
           > => {
-            const listed = await git.listFiles(ws);
-            if (listed.isErr())
-              return ok({ kind: "failed" as const, reason: listed.error.message, conflict: true });
-            const files = listed.value.filter((file) =>
-              editablePath(improvement.target, file.path, targetPaths),
-            );
-            const tracked = new Set(files.map((file) => file.path));
-            const selectionPrompt = [
-              `最新の内容に変更を当て直すために読むファイルを ${maxSelectedFiles} 件まで選び、パスの JSON 配列だけを返す。`,
-              "改善案を作る基準",
-              criteria.value,
-              "改善案の題と本文",
-              JSON.stringify({ title: improvement.title, body: improvement.body }),
-              improvement.source === "lessons" ? "関係する教訓" : "判断の記録",
-              improvement.source === "lessons"
-                ? lessonText(lessons)
-                : JSON.stringify(improvement.judgments ?? []),
-              "採用した変更の読んでいた差分",
-              adoptedDiff,
-              "ファイルの一覧 (パスと大きさ)",
-              files.map(({ path, size }) => `${path} ${size}`).join("\n"),
-            ].join("\n");
-            const selection = await askLessons(
-              ask,
-              "improvement_reapply_files",
-              selectionPrompt,
-              (text) => parseFileSelection(text, tracked),
-            );
-            if (selection.isErr())
-              return ok({
-                kind: "failed" as const,
-                reason: selection.error.message.includes("2 回とも反映できませんでした")
-                  ? cannotReapply
-                  : reapplyAiFailed,
-                conflict: true,
-              });
-            const selectedPaths = [...selection.value];
-            for (const item of selected)
-              if (tracked.has(item.path) && !selectedPaths.includes(item.path))
-                selectedPaths.unshift(item.path);
-            const contents = selectContents(
-              await Promise.all(
-                selectedPaths.map(async (path) => ({
-                  path,
-                  content: (await git.readFile(ws, path)) ?? "",
-                })),
+            const outcome = await session.run({
+              purpose: "improvement_reapply_edits",
+              cwd: ws,
+              roots: workspaceRoots(ws, scope),
+              context: {
+                improvementId: improvement.id,
+                projectId: improvement.projectId ?? "",
+              },
+              saved: null,
+              freshPrompt: reapplyPrompt(
+                context,
+                workspacePrompt(ws, scope, { editable, readable }),
               ),
-            );
-            const outcome = await askLessons(
-              ask,
-              "improvement_reapply_edits",
-              reapplyPrompt(context, files, contents),
-              async (text, attempt) => {
+              resumePrompt: "",
+              requireEnabled: false,
+              validate: async (text, attempt) => {
                 const read = new Map<string, string | null>();
                 try {
                   const value = JSON.parse(text) as { edits?: { path?: unknown }[] };
                   for (const edit of Array.isArray(value.edits) ? value.edits : [])
-                    if (typeof edit?.path === "string" && tracked.has(edit.path))
+                    if (typeof edit?.path === "string")
                       read.set(edit.path, await git.readFile(ws, edit.path));
                 } catch {
                   read.clear();
@@ -525,7 +502,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
                   read: (path) => read.get(path) ?? null,
                 });
               },
-            );
+            });
             if (outcome.isErr())
               return ok({
                 kind: "failed" as const,
@@ -549,6 +526,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
               justification: outcome.value.justification,
             });
           },
+          scope,
         );
         if (reapply.isErr()) return revertWith(reapply.error, { conflict: true });
         if (reapply.value.kind === "failed")
@@ -590,6 +568,13 @@ export function createImprovementApply(deps: ApplyDependencies) {
                 createdAt: at,
               });
             }
+            for (const item of selected)
+              repo.addEvent({
+                improvementId: improvement.id,
+                at,
+                kind: "conflict_resolved",
+                path: item.path,
+              });
             recomputeImprovement(repo, improvement.id, at);
           });
           deps.changed(improvement.id);
@@ -792,54 +777,98 @@ export function createImprovementApply(deps: ApplyDependencies) {
   }
 
   async function processRun(runId: string) {
-    const run = repo.getRun(runId);
-    if (!run) return;
-    const failures: ImprovementFailure[] = [];
-    let appliedCount = 0;
-    const touched = new Set<string>();
     try {
-      const items = run.itemIds
-        .map((itemId) => repo.getItem(itemId))
-        .filter((item): item is ImprovementItemRow => item !== null);
+      const run = repo.getRun(runId);
+      if (!run) return;
+      const failures: ImprovementFailure[] = [];
+      const failedByImprovement = new Map<string, ImprovementFailure[]>();
+      const succeeded = new Set<string>();
+      let appliedCount = 0;
+      const touched = new Set<string>();
       const groups = new Map<string, ImprovementItemRow[]>();
-      for (const item of items) {
-        groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
-        touched.add(item.improvementId);
-      }
-      for (const [improvementId, selected] of groups) {
-        const improvement = repo.get(improvementId);
-        if (!improvement) continue;
-        const outcome = await applyImprovement(improvement, selected, runId);
-        if (outcome.kind === "applied") {
-          appliedCount += outcome.count;
-        } else if (outcome.kind === "failed") {
-          failures.push(...outcome.failures);
+      try {
+        const items = run.itemIds
+          .map((itemId) => repo.getItem(itemId))
+          .filter((item): item is ImprovementItemRow => item !== null);
+        for (const item of items) {
+          groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
+          touched.add(item.improvementId);
+        }
+        for (const [improvementId, selected] of groups) {
+          const improvement = repo.get(improvementId);
+          if (!improvement) continue;
+          const outcome = await applyImprovement(improvement, selected, runId);
+          if (outcome.kind === "applied") {
+            appliedCount += outcome.count;
+            succeeded.add(improvementId);
+          } else if (outcome.kind === "failed") {
+            failures.push(...outcome.failures);
+            failedByImprovement.set(improvementId, [
+              ...(failedByImprovement.get(improvementId) ?? []),
+              ...outcome.failures,
+            ]);
+          }
+        }
+      } catch (error) {
+        deps.log("改善案の反映に失敗しました。", error);
+        const failure: ImprovementFailure = {
+          repository: "",
+          path: null,
+          range: null,
+          itemId: null,
+          reason: unexpectedFailure,
+        };
+        failures.push(failure);
+        for (const improvementId of groups.keys()) {
+          if (succeeded.has(improvementId)) continue;
+          failedByImprovement.set(improvementId, [
+            ...(failedByImprovement.get(improvementId) ?? []),
+            failure,
+          ]);
+        }
+        try {
+          await settleUnexpected(runId);
+        } catch (settleError) {
+          deps.log("改善案の反映の後始末に失敗しました。", settleError);
         }
       }
-    } catch (error) {
-      deps.log("改善案の反映に失敗しました。", error);
-      failures.push({
-        repository: "",
-        path: null,
-        range: null,
-        itemId: null,
-        reason: unexpectedFailure,
-      });
-      await settleUnexpected(runId);
+      const at = deps.now();
+      const state = failures.length > 0 ? "failed" : "done";
+      const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
+      try {
+        repo.transaction(() => {
+          repo.updateRun(runId, {
+            state,
+            failures,
+            appliedCount,
+            finishedAt: at,
+            threadId,
+          });
+          if (state === "failed")
+            for (const [improvementId, list] of failedByImprovement)
+              repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
+        });
+      } catch (error) {
+        deps.log("改善案の反映の記録に失敗しました。", error);
+        try {
+          repo.transaction(() => {
+            repo.updateRun(runId, {
+              state,
+              failures,
+              appliedCount,
+              finishedAt: at,
+              threadId,
+            });
+          });
+        } catch {
+          throw error;
+        }
+      }
+      for (const improvementId of touched) deps.changed(improvementId);
+    } finally {
+      activeRun = null;
+      runForcePush.delete(runId);
     }
-    const at = deps.now();
-    const state = failures.length > 0 ? "failed" : "done";
-    const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
-    repo.updateRun(runId, {
-      state,
-      failures,
-      appliedCount,
-      finishedAt: at,
-      threadId,
-    });
-    for (const improvementId of touched) deps.changed(improvementId);
-    activeRun = null;
-    runForcePush.delete(runId);
   }
 
   async function settleUnexpected(runId: string) {
@@ -889,6 +918,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
       const at = deps.now();
       const runId = id();
       const improvementIds = new Set(found.map(({ item }) => item!.improvementId));
+      const startedCounts = new Map<string, number>();
+      for (const { item } of found)
+        startedCounts.set(item!.improvementId, (startedCounts.get(item!.improvementId) ?? 0) + 1);
       repo.transaction(() => {
         repo.insertRun({
           id: runId,
@@ -897,6 +929,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
           itemIds: found.map(({ entry }) => entry.itemId),
           failures: [],
           appliedCount: 0,
+          session: null,
+          replyingSince: null,
           createdAt: at,
           finishedAt: null,
         });
@@ -905,6 +939,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
         for (const improvementId of improvementIds) {
           repo.update(improvementId, { state: "applying", updatedAt: at });
         }
+        for (const [improvementId, count] of startedCounts)
+          repo.addEvent({ improvementId, at, kind: "apply_started", count });
       });
       activeRun = runId;
       runForcePush.set(runId, input.retryRunId !== undefined);
@@ -914,6 +950,8 @@ export function createImprovementApply(deps: ApplyDependencies) {
       return ok({ runId, state: "applying" });
     },
     async recover() {
+      for (const run of repo.allRuns().filter((run) => run.replyingSince !== null))
+        repo.updateRun(run.id, { replyingSince: null });
       for (const item of repo.allItems().filter((item) => item.replyingSince !== null)) {
         repo.updateItem(item.id, { replyingSince: null, updatedAt: deps.now() });
         deps.changed(item.improvementId);
@@ -954,6 +992,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
               replyingSince: null,
               conflictResolved: false,
               error: null,
+              session: null,
               createdAt: at,
               updatedAt: at,
             })),
@@ -963,6 +1002,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       }
       for (const run of repo.applyingRuns()) {
         const failures: ImprovementFailure[] = [];
+        const failedByImprovement = new Map<string, ImprovementFailure[]>();
         let appliedCount = 0;
         const items = run.itemIds
           .map((itemId) => repo.getItem(itemId))
@@ -1032,17 +1072,27 @@ export function createImprovementApply(deps: ApplyDependencies) {
             if (fully) await fastForwardClone(improvement, selected);
           } else {
             failItems(selected, "adopted", false);
-            failures.push(await failureEntry(improvement, selected, interruptedReason));
+            const failure = await failureEntry(improvement, selected, interruptedReason);
+            failures.push(failure);
+            failedByImprovement.set(improvementId, [
+              ...(failedByImprovement.get(improvementId) ?? []),
+              failure,
+            ]);
           }
         }
         const at = deps.now();
         const state = failures.length > 0 ? "failed" : "done";
-        repo.updateRun(run.id, {
-          state,
-          failures,
-          appliedCount,
-          finishedAt: at,
-          threadId: state === "failed" && !run.threadId ? run.id : run.threadId,
+        repo.transaction(() => {
+          repo.updateRun(run.id, {
+            state,
+            failures,
+            appliedCount,
+            finishedAt: at,
+            threadId: state === "failed" && !run.threadId ? run.id : run.threadId,
+          });
+          if (state === "failed")
+            for (const [improvementId, list] of failedByImprovement)
+              repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
         });
         for (const item of items) deps.changed(item.improvementId);
       }

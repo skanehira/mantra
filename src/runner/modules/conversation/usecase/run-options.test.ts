@@ -69,11 +69,10 @@ it("（US-021）スレッドの実行にはシステムプロンプトを要求�
   expect(runOptions.build(conversation("chat")).systemPromptSnapshot).toBeUndefined();
 });
 
-it("（US-021）スレッドの追加の指示にはスレッド用の判断の求め方とファイルを直さない指示を入れ、会話向けの工程と実装の指示は入れない", () => {
+it("（US-021）スレッドの追加の指示には判断の求め方とファイルを直さない指示を入れ、会話向けの工程と実装の指示は入れない", () => {
   const thread = instructionOptions().build(conversation("thread")).appendSystemPrompt;
   expect(thread).toContain(questionGuidance({ kind: "thread" }));
   expect(thread).toContain(threadGuidance({ kind: "thread" }));
-  expect(thread).not.toContain(questionGuidance({ kind: "chat" }));
   expect(thread).not.toContain(stageInstructions({ kind: "chat" }));
   expect(thread).not.toContain(implementationInstructions({ kind: "chat" }));
 

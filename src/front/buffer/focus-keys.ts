@@ -227,7 +227,7 @@ export function useFocusWindow(
       !state.confirmation &&
       !state.workspaceMenu &&
       !state.workspaceMode &&
-      state.command === null &&
+      !state.commandFocused &&
       (pending.current || active === root.ownerDocument.body)
     ) {
       wanted.focus();
@@ -246,7 +246,12 @@ export function useFocusWindow(
     controller.rememberActive(side, splitId);
     controller.positions.setPosition(config.current.key, position());
     if (splitId === undefined || controller.snapshot().splitId === splitId)
-      controller.update({ active: side, mode, ...(changed ? { prefix: "", number: "" } : {}) });
+      controller.update({
+        active: side,
+        mode,
+        commandFocused: false,
+        ...(changed ? { prefix: "", number: "" } : {}),
+      });
     element.scrollIntoView?.({ block: "nearest" });
   }
   return { host, request, onFocus: (event: FocusEvent<HTMLElement>) => recordFocus(event.target) };

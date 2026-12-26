@@ -1,6 +1,9 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { monotonicFactory } from "ulid";
 import { withReadSnapshot, type OpenedDatabase } from "../../../../shared/db/open";
 import {
+  improvementRetryItems,
+  improvementRoundEvents,
   lessonCandidates,
   lessonFailures,
   lessonScans,
@@ -18,6 +21,7 @@ import {
 import { selectedModelFor, resolveDefaultAgent } from "../../../../shared/agent";
 import { defaultAgentKeys, defaultAgentRead } from "../../../../shared/settings/default-agent";
 import { redactLessonText } from "../../../../shared/api/lessons";
+import { decompressEventContent } from "../../../../shared/conversation/event-storage";
 import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 import type { HarnessSource } from "../../../../shared/lessons/harness-source";
 import { activeStates } from "../../conversation/usecase/runtime";
@@ -27,10 +31,11 @@ type ConversationRow = Parameters<typeof closedForLessons>[0] & {
   id: string;
   projectId: string;
   projectName: string;
+  title: string | null;
   runState: typeof conversations.$inferSelect.runState;
   throughSeq: number;
 };
-const unreadSelect = `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+const unreadSelect = `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
   parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq
   FROM conversations c
   JOIN projects p ON p.id=c.project_id AND p.removed_at IS NULL
@@ -49,6 +54,7 @@ export function createLessonRepository(
   turnRunning: (id: string) => boolean,
 ): LessonRepository {
   const { db, sqlite } = database;
+  const eventId = monotonicFactory();
   const setting = (key: string) =>
     db.select().from(settings).where(eq(settings.key, key)).get()?.value;
   const c = lessonCandidates;
@@ -89,11 +95,37 @@ export function createLessonRepository(
     state: () =>
       improvementStateSchema.safeParse(setting("improvement_state")).data ??
       initialImprovementState,
-    writeState(value) {
-      db.insert(settings)
-        .values({ key: "improvement_state", value })
-        .onConflictDoUpdate({ target: settings.key, set: { value } })
-        .run();
+    writeState(value, round) {
+      const write = () => {
+        db.insert(settings)
+          .values({ key: "improvement_state", value })
+          .onConflictDoUpdate({ target: settings.key, set: { value } })
+          .run();
+        if (!round) return;
+        if (round.clear) db.delete(improvementRoundEvents).run();
+        for (const event of round.events)
+          db.insert(improvementRoundEvents)
+            .values({
+              id: eventId(),
+              roundStartedAt: event.roundStartedAt,
+              at: event.at,
+              step: event.step,
+              kind: event.kind,
+              refId: event.refId ?? null,
+              subject: event.subject ?? null,
+              detail: event.detail ?? null,
+              count: event.count ?? null,
+              total: event.total ?? null,
+            })
+            .run();
+        if (round.retryItems) {
+          db.delete(improvementRetryItems).run();
+          for (const item of round.retryItems)
+            db.insert(improvementRetryItems).values({ kind: item.kind, refId: item.refId }).run();
+        }
+      };
+      if (round) sqlite.transaction(write).immediate();
+      else write();
     },
     conversationIds: (parent) => [parent, ...threads(parent)],
     queueableOnClose(id) {
@@ -120,7 +152,7 @@ export function createLessonRepository(
     retryWaiting() {
       const rows = sqlite
         .prepare<[], ConversationRow & { lastFailedAt: number }>(
-          `SELECT c.id, c.kind, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
+          `SELECT c.id, c.kind, c.title, c.run_state AS runState, c.closed_at AS closedAt, c.project_id AS projectId, p.name AS projectName,
              parent.kind AS parentKind, parent.closed_at AS parentClosedAt, coalesce(s.through_seq,0) AS throughSeq,
              f.last_failed_at AS lastFailedAt
            FROM conversations c
@@ -165,6 +197,7 @@ export function createLessonRepository(
               sql`CASE WHEN ${e.type} IN ('user_message','assistant_text','question','answer','stopped','turn_end','subagent_started','subagent_ended','tool_use','tool_result') THEN ${e.payload} ELSE 'null' END`.mapWith(
                 e.payload,
               ),
+            contentZ: e.contentZ,
           })
           .from(e)
           .where(and(retained, sql`${e.seq} > ${row.throughSeq}`))
@@ -175,9 +208,23 @@ export function createLessonRepository(
         return {
           id,
           projectId,
+          title: row.title ? redactLessonText(row.title) : null,
           context: { kind, projectName },
           conversationStartedAt: first.at,
-          events,
+          events: events.map(({ contentZ, ...event }) =>
+            event.type === "tool_result" &&
+            contentZ &&
+            contentZ.length > 0 &&
+            (event.payload as { is_error?: unknown } | null)?.is_error === true
+              ? {
+                  ...event,
+                  payload: {
+                    ...(event.payload as Record<string, unknown>),
+                    content: decompressEventContent(contentZ),
+                  },
+                }
+              : event,
+          ),
         };
       });
     },
@@ -265,6 +312,7 @@ export function createLessonRepository(
           flagged: c.flagged,
           urgency: c.urgency,
           note: c.note,
+          createdAt: c.createdAt,
         })
         .from(c)
         .innerJoin(projects, eq(c.projectId, projects.id))
@@ -280,11 +328,45 @@ export function createLessonRepository(
         .limit(1)
         .get(),
     lessons: () => readLessons(database),
+    lessonUpdatedAt: () =>
+      new Map(
+        db
+          .select({ id: lessons.id, updatedAt: lessons.updatedAt })
+          .from(lessons)
+          .all()
+          .map((row) => [row.id, row.updatedAt]),
+      ),
+    retryItems: () =>
+      db
+        .select({ kind: improvementRetryItems.kind, refId: improvementRetryItems.refId })
+        .from(improvementRetryItems)
+        .all(),
+    activeProjectIds: () =>
+      new Set(
+        db
+          .select({ id: projects.id })
+          .from(projects)
+          .where(isNull(projects.removedAt))
+          .all()
+          .map((row) => row.id),
+      ),
+    personalConfigured: () => keys.personal_repository.parse(setting("personal_repository")) !== "",
+    harnessAvailable: () => harness.hasSkills(),
+    roundPickLimit: () => setting("improvement_round_pick_limit") === true,
+    setRoundPickLimit(value) {
+      if (value)
+        db.insert(settings)
+          .values({ key: "improvement_round_pick_limit", value: true })
+          .onConflictDoUpdate({ target: settings.key, set: { value: true } })
+          .run();
+      else db.delete(settings).where(eq(settings.key, "improvement_round_pick_limit")).run();
+    },
     apply(group, actions, now) {
       const touched = new Set<string>();
       const attach = (candidate: string, lessonId: string) => {
         touched.add(lessonId);
         db.update(c).set({ lessonId }).where(eq(c.id, candidate)).run();
+        db.update(lessons).set({ updatedAt: now }).where(eq(lessons.id, lessonId)).run();
       };
       for (const action of actions) {
         switch (action.op) {

@@ -58,6 +58,59 @@ it("Markdown の画像を押すと、同じかたまりの別の行の画像も�
   ]);
 });
 
+it("入れ子のリストの画像の並びは項目の文の頭にそろえ、地の文の画像の並びには字下げを付けない", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        "![外の画像](https://a.test/out.png)\n\n- 親\n  - [リンク](https://example.com/) と ![入れ子の画像](https://a.test/nested.png)\n    - ![深い画像](https://a.test/deep.png)"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const strips = [...container.querySelectorAll('[aria-label="画像の並び"]')];
+  expect(
+    strips.map((strip) => {
+      const parent = strip.parentElement!;
+      const indented = parent.classList.contains("flex-1");
+      const prefix = indented
+        ? (parent.parentElement!.querySelector(':scope > [aria-hidden="true"]')?.textContent ??
+          null)
+        : null;
+      return { prefix, indented };
+    }),
+  ).toEqual([
+    { prefix: null, indented: false },
+    { prefix: "  • ", indented: true },
+    { prefix: "    • ", indented: true },
+  ]);
+});
+
+it("引用や入れ子のリストの引用の行の画像の並びは、印と空白の分だけ右に置き、引用の線を付ける", () => {
+  const { container } = render(
+    <Markdown
+      text={
+        ">  - ![引用の画像](https://a.test/q.png)\n\n> | 図 |\n> | --- |\n> | ![セル](https://a.test/c.png) |"
+      }
+      imageConversation={null}
+      onOpenImages={() => {}}
+    />,
+  );
+  const strips = [...container.querySelectorAll('[aria-label="画像の並び"]')];
+  expect(
+    strips.map((strip) => {
+      const wrapper = strip.parentElement!.parentElement!;
+      return {
+        prefix: wrapper.querySelector(':scope > [aria-hidden="true"]')?.textContent ?? "",
+        quote: wrapper.classList.contains("border-l-2"),
+      };
+    }),
+  ).toEqual([
+    { prefix: " • ", quote: true },
+    { prefix: "", quote: true },
+  ]);
+});
+
 it("本文と表で URL の直後にある画像を表示し、表の画像から両方を拡大できる", () => {
   const open = vi.fn();
   const first = "https://images.example.com/a.png";
@@ -147,6 +200,100 @@ it("代わりの文の前後の空白を除き、連続する空白を 1 つの�
         1,
       ],
     ],
+  });
+});
+
+it("Markdown の動画の画像は並びで video を自動で繰り返し再生し、画像は img で出し、読み込めない動画は「画像が見つかりません」を出す", () => {
+  const open = vi.fn();
+  const videoUrl = `/api/local-images?path=${encodeURIComponent("/tmp/spin.webm")}`;
+  const { container } = render(
+    <Markdown
+      text={"![動画](/tmp/spin.webm) ![画像](https://a.test/a.png)"}
+      imageConversation={null}
+      onOpenImages={open}
+    />,
+  );
+  const strip = container.querySelector('[aria-label="画像の並び"]')!;
+  const video = strip.querySelector("video")!;
+  const shown = {
+    video: {
+      src: video.getAttribute("src"),
+      autoplay: video.autoplay,
+      loop: video.loop,
+      muted: video.muted,
+      playsInline: video.playsInline,
+      controls: video.controls,
+      loading: video.getAttribute("loading"),
+    },
+    image: {
+      src: strip.querySelector("img")?.getAttribute("src"),
+      loading: strip.querySelector("img")?.getAttribute("loading"),
+    },
+    width: video.closest("button")!.style.width,
+  };
+  Object.defineProperty(video, "videoWidth", { value: 320 });
+  Object.defineProperty(video, "videoHeight", { value: 160 });
+  fireEvent.loadedMetadata(video);
+  const width = video.closest("button")!.style.width;
+  fireEvent.click(screen.getByRole("button", { name: "動画" }));
+  const opened = open.mock.calls;
+  fireEvent.error(video);
+
+  expect({
+    shown,
+    width,
+    opened,
+    missing: screen.getByRole("button", { name: "動画" }).textContent,
+  }).toEqual({
+    shown: {
+      video: {
+        src: videoUrl,
+        autoplay: true,
+        loop: true,
+        muted: true,
+        playsInline: true,
+        controls: false,
+        loading: null,
+      },
+      image: { src: "https://a.test/a.png", loading: "lazy" },
+      width: "6rem",
+    },
+    width: "20rem",
+    opened: [
+      [
+        [
+          { url: videoUrl, alt: "動画", description: "動画" },
+          { url: "https://a.test/a.png", alt: "画像", description: "画像" },
+        ],
+        0,
+      ],
+    ],
+    missing: "画像が見つかりません",
+  });
+});
+
+it("外部の動画の URL は並びで再生せず「外部の動画は再生できません」を出し、押してもビューアを開かない", () => {
+  const open = vi.fn();
+  const { container } = render(
+    <Markdown
+      text={"![外の動画](https://a.test/spin.webm) ![画像](https://a.test/a.png)"}
+      imageConversation={null}
+      onOpenImages={open}
+    />,
+  );
+  const strip = container.querySelector('[aria-label="画像の並び"]')!;
+  fireEvent.click(screen.getByRole("button", { name: "外の動画" }));
+
+  expect({
+    frame: screen.getByRole("button", { name: "外の動画" }).textContent,
+    videos: [...strip.querySelectorAll("video")].map((video) => video.getAttribute("src")),
+    images: [...strip.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+    opened: open.mock.calls,
+  }).toEqual({
+    frame: "外部の動画は再生できません",
+    videos: [],
+    images: ["https://a.test/a.png"],
+    opened: [],
   });
 });
 

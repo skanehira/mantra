@@ -34,7 +34,12 @@ import { resume } from "./resume";
 import { fork } from "./fork";
 import { retract } from "./retract";
 import { responseStarted } from "../domain/retract";
-import { answer } from "./answers";
+import { answer, cancelQuestion } from "./answers";
+import {
+  askDeveloper as askDeveloperUseCase,
+  question as questionUseCase,
+  type AskDeveloperImage,
+} from "./ask-developer";
 import { permission } from "./permissions";
 import { release } from "./release";
 import { ReleaseReservations } from "./release-reservations";
@@ -86,6 +91,11 @@ import {
 import { AppToolRegistry } from "./app-tool-registry";
 import { UsageLimitTimer } from "./usage-limit-timer";
 import {
+  updateGateConflict,
+  updateGateRetryMs,
+  type UpdateGate,
+} from "../../../../shared/settings/update-gate";
+import {
   recordRateLimit,
   recordRateLimitWindow,
   recordUsageWindowsEvent,
@@ -134,6 +144,7 @@ type ConversationPart =
   | "status_line"
   | "stage"
   | "pull_requests"
+  | "merge"
   | "timeline"
   | "title";
 import { agentPrompt, switchAgent } from "./switch-agent";
@@ -158,6 +169,7 @@ export type RuntimeOptions = {
   tools?: AppToolRegistry;
   commands?: CommandCache;
   toolImages?: ImageWritePort;
+  updateGate?: UpdateGate;
   childMerge?: {
     source(targetId: string): string | null;
     pendingQuestion(conversationId: string): boolean;
@@ -271,7 +283,7 @@ type SubagentStart = {
   apiProvider: ApiProvider | null;
   messageIds: Set<string>;
 };
-type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
+export type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiProvider"> & {
   reports: TimelineReports;
   reminders: TimelineReminders;
   cwd: string;
@@ -286,9 +298,10 @@ type Execution = Pick<OpenParams, "model" | "permissionMode" | "agent" | "apiPro
   startSeq: number;
   question?: {
     request: QuestionRequest;
-    resolve: (answer: Record<string, string>) => void;
+    resolve: (answer: Record<string, string>, images?: Record<string, AskDeveloperImage[]>) => void;
     reject: (reason: Error) => void;
   };
+  asking?: true;
   permission?: { request: PermissionRequest; resolve: (answer: PermissionDecision) => void };
   inputOrigin: Origin;
   responseStarted: boolean;
@@ -334,6 +347,7 @@ export class ConversationRuntime {
   private commandLoads = new Map<string, Promise<void>>();
   private commandFailures = new Map<string, string>();
   private operations = new Map<string, Promise<unknown>>();
+  private pendingWork = 0;
   private worktreeRestorer: ((id: string) => Promise<void>) | undefined;
   private acceptedDeliveries = new Map<string, { instructionId: string; job: Promise<void> }>();
   private listeners = new Set<(signal: RuntimeSignal) => void | Promise<void>>();
@@ -389,16 +403,59 @@ export class ConversationRuntime {
   private log(id: string, message: string, error?: unknown): void {
     this.options.log({ conversationId: id }, message, error);
   }
+  updateGated(): boolean {
+    return this.options.updateGate?.isActive() ?? false;
+  }
+  updateGateConflict(): OperationError | null {
+    return updateGateConflict(this.options.updateGate);
+  }
+  enterPendingWork(): () => void {
+    this.pendingWork += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.pendingWork -= 1;
+    };
+  }
+  busy(): boolean {
+    if (this.pendingWork > 0 || this.operations.size > 0 || this.acceptedDeliveries.size > 0)
+      return true;
+    for (const [id, execution] of this.executions) {
+      const waitingForDeveloper =
+        execution.question !== undefined || execution.permission !== undefined;
+      if (
+        !execution.streamEnded &&
+        !waitingForDeveloper &&
+        (execution.turnActive ||
+          execution.sdkTurnSeq !== undefined ||
+          execution.session.hasActiveWork?.())
+      )
+        return true;
+      const background = this.background.get(id)?.state;
+      if (
+        background &&
+        (hasHeldTasks(background) || (!waitingForDeveloper && background.turnActive))
+      )
+        return true;
+    }
+    return false;
+  }
   serial<T, E extends DeliveryError>(
     id: string,
     operation: () => Promise<Result<T, E>>,
     callerCancelled?: () => boolean,
+    options: { allowedDuringUpdate?: boolean } = {},
   ): Promise<Result<T, E | OperationError>> {
     const previous = this.operations.get(id) ?? Promise.resolve();
     const next = previous
       .then(async () => {
         if (this.acceptedDeliveries.has(id)) await this.waitForAcceptedDelivery(id);
         if (callerCancelled?.()) return err<T, OperationError>(unavailableRunnerError);
+        if (!options.allowedDuringUpdate) {
+          const gated = this.updateGateConflict();
+          if (gated) return err<T, OperationError>(gated);
+        }
         return operation();
       })
       .catch((error: unknown) => {
@@ -453,7 +510,6 @@ export class ConversationRuntime {
         this.applyBackgroundTasks(id, { kind: "stopped" });
         background.session = stopping.session;
       }
-      for (const record of records) this.store.addToolQuestions(id, record);
       beforeCommit?.(records);
       return records;
     });
@@ -732,7 +788,10 @@ export class ConversationRuntime {
   }
   sendApplicationMessage(
     id: string,
-    input: { text: string; origin: "merge_conflict" | "child_merged" | "command_stopped" },
+    input: {
+      text: string;
+      origin: "merge_conflict" | "child_merged" | "command_stopped" | "pr_merge";
+    },
   ): Promise<Result<SendResult, DeliveryError>> {
     return sendUnlocked.call(this, id, { text: input.text, images: [], origin: input.origin });
   }
@@ -813,6 +872,7 @@ export class ConversationRuntime {
       changed: (id) => this.partsChanged(id, ["timeline"]),
       failed: (id, reason) =>
         this.log(id, `タイムラインの定期レポートを生成できませんでした (${reason})。`),
+      gate: this.options.updateGate,
     });
     try {
       settings = this.runOptions.build(c);
@@ -907,26 +967,31 @@ export class ConversationRuntime {
     acceptance?: InputAcceptance,
     options: DeliveryOptions = {},
   ): Promise<Result<SendResult, OperationError>> {
-    const c = options.newConversation ?? this.store.get(id);
-    if (!c) throw new Error("会話がありません。");
-    if (options.projectRun) {
-      if (options.projectRun.projectId !== c.projectId)
-        throw new Error("プロジェクトが一致しません。");
-      return this.deliverWithProjectRun(id, input, acceptance, options);
-    }
-    const reservation = this.store.reserveProjectRun(c.projectId);
-    let releaseAfterDelivery = false;
+    const leave = this.enterPendingWork();
     try {
-      const result = await this.deliverWithProjectRun(id, input, acceptance, options);
-      if (options.afterAcceptance && result.isOk()) {
-        releaseAfterDelivery = true;
-        void this.waitForAcceptedDelivery(id)
-          .finally(() => reservation.release())
-          .catch((error: unknown) => this.log(id, "作業の予約を解除できませんでした。", error));
+      const c = options.newConversation ?? this.store.get(id);
+      if (!c) throw new Error("会話がありません。");
+      if (options.projectRun) {
+        if (options.projectRun.projectId !== c.projectId)
+          throw new Error("プロジェクトが一致しません。");
+        return await this.deliverWithProjectRun(id, input, acceptance, options);
       }
-      return result;
+      const reservation = this.store.reserveProjectRun(c.projectId);
+      let releaseAfterDelivery = false;
+      try {
+        const result = await this.deliverWithProjectRun(id, input, acceptance, options);
+        if (options.afterAcceptance && result.isOk()) {
+          releaseAfterDelivery = true;
+          void this.waitForAcceptedDelivery(id)
+            .finally(() => reservation.release())
+            .catch((error: unknown) => this.log(id, "作業の予約を解除できませんでした。", error));
+        }
+        return result;
+      } finally {
+        if (!releaseAfterDelivery) reservation.release();
+      }
     } finally {
-      if (!releaseAfterDelivery) reservation.release();
+      leave();
     }
   }
   readDeliveryInput(
@@ -1001,6 +1066,8 @@ export class ConversationRuntime {
     const { newConversation } = options;
     const prepare = () => this.readDeliveryInput(id, input, options);
     const check = () => {
+      const gated = this.updateGateConflict();
+      if (gated) return gated;
       const refused = acceptance?.check?.();
       if (refused) return refused;
       const conversation = options.checkStage && this.store.get(id);
@@ -1674,17 +1741,22 @@ export class ConversationRuntime {
     const refusedInterrupt = execution.refusedInterrupt;
     if (refusedInterrupt && refusedInterrupt.startSeq === execution.startSeq) {
       delete execution.refusedInterrupt;
-      void this.serial(id, async () => {
-        await this.recordInterruptedStop(
-          id,
-          execution,
-          refusedInterrupt.startSeq,
-          refusedInterrupt.message,
-          { stoppedTasks: null },
-        );
-        if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
-        return ok(undefined);
-      });
+      void this.serial(
+        id,
+        async () => {
+          await this.recordInterruptedStop(
+            id,
+            execution,
+            refusedInterrupt.startSeq,
+            refusedInterrupt.message,
+            { stoppedTasks: null },
+          );
+          if (execution.agent !== "claude") this.retireEndedExecution(id, execution);
+          return ok(undefined);
+        },
+        undefined,
+        { allowedDuringUpdate: true },
+      );
       return;
     }
     const instructionId = execution.acceptedInputId;
@@ -1942,10 +2014,9 @@ export class ConversationRuntime {
         effort: execution.effort,
       });
       const provider = usageProvider(execution.agent, execution.apiProvider);
-      if (provider !== null)
-        void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
-          this.options.warn?.({ conversationId: id }, message, error),
-        );
+      void this.usageQuery.afterTurn(provider, execution.session, (message, error) =>
+        this.options.warn?.({ conversationId: id }, message, error),
+      );
       this.subagentUsage.turnEnded(id);
       const end = records.find((e) => e.type === "turn_end");
       if (end)
@@ -2008,8 +2079,18 @@ export class ConversationRuntime {
       return;
     }
     if (output.kind === "tool_result") {
-      const events = await toolResultEvents(output, (image) =>
-        this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image),
+      const askDeveloperResult = this.store
+        .events(id)
+        .some(
+          (event) =>
+            event.type === "tool_use" &&
+            event.payload.tool_use_id === output.toolUseId &&
+            event.payload.name === "mcp__mantra__ask_developer",
+        );
+      const events = await toolResultEvents(
+        output,
+        (image) => (this.store.recorded(id, output.uuid) ? null : this.writeToolImage(id, image)),
+        { skipImages: askDeveloperResult },
       );
       const matched = this.subagentStartsForTool(execution, output.toolUseId);
       const completed: { start: SubagentStart; endSeq: number }[] = [];
@@ -2217,7 +2298,7 @@ export class ConversationRuntime {
     this.log(id, "ツールの結果の画像を保存できませんでした。", written.error.message);
     return null;
   }
-  private recordAssistantOutput(
+  recordAssistantOutput(
     id: string,
     execution: Execution,
     events: ConversationEvent[],
@@ -2345,7 +2426,7 @@ export class ConversationRuntime {
   private wakeTurnWaiters(execution: Execution): void {
     for (const waiter of execution.turnWaiters.splice(0)) waiter();
   }
-  private decideRequest<T>(
+  decideRequest<T>(
     id: string,
     execution: Execution | undefined,
     fromSubagent: boolean,
@@ -2365,34 +2446,15 @@ export class ConversationRuntime {
       });
     });
   }
-  private question(
+  question(
     id: string,
     execution: Execution | undefined,
     request: QuestionRequest,
   ): Promise<Record<string, string>> {
-    return this.decideRequest(
-      id,
-      execution,
-      request.fromSubagent === true,
-      (accepted) => {
-        const revision = this.store.agentRevision(id);
-        const requestId = revision > 0 ? `${revision}:${request.requestId}` : request.requestId;
-        this.recordAssistantOutput(id, accepted, [
-          {
-            type: "question",
-            payload: {
-              request_id: requestId,
-              questions: request.questions,
-              ...(request.secret ? { secret: request.secret } : {}),
-            },
-          },
-        ]);
-        return new Promise((resolve, reject) => {
-          accepted.question = { request: { ...request, requestId }, resolve, reject };
-        });
-      },
-      () => Promise.reject(new Error("この番は終了しました。")),
-    );
+    return questionUseCase.call(this, id, execution, request);
+  }
+  askDeveloper(id: string, questions: QuestionRequest["questions"]) {
+    return askDeveloperUseCase.call(this, id, questions);
   }
   private askPermission(
     id: string,
@@ -2430,9 +2492,11 @@ export class ConversationRuntime {
     const execution = this.executions.get(id);
     if (!execution) return;
     execution.intent = intent;
-    execution.question?.reject(new Error("開発者が割り込んだ"));
+    const message =
+      intent === "question_cancel" ? "開発者が質問をキャンセルしました" : "開発者が割り込んだ";
+    execution.question?.reject(new Error(message));
     delete execution.question;
-    execution.permission?.resolve({ behavior: "deny", message: "開発者が割り込んだ" });
+    execution.permission?.resolve({ behavior: "deny", message });
     delete execution.permission;
     await execution.session.interrupt();
     await execution.ended;
@@ -2453,6 +2517,7 @@ export class ConversationRuntime {
   fork = fork.bind(this);
   retract = retract.bind(this);
   answer = answer.bind(this);
+  cancelQuestion = cancelQuestion.bind(this);
   permission = permission.bind(this);
   release = release.bind(this);
   private reopenWait(c: Conversation, reopening: Reopening | null): number {
@@ -2471,6 +2536,7 @@ export class ConversationRuntime {
       id,
       c.resetsAt,
       async (current) => {
+        if (this.updateGated()) return updateGateRetryMs;
         let projectBusy = false;
         await this.resume(id, "usage_limit", {
           usageTimerCurrent: () => current() && sameStop(),

@@ -22,6 +22,7 @@ const view = (running: boolean): ImprovementView => ({
     lastError: null,
     progress: null,
     criteriaCheckedAt: null,
+    retry: null,
   },
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -87,6 +88,14 @@ it("改善案の一覧は、改善案と前回の反映をそのまま読む", a
   const api = createImprovementsApi(fetcher as unknown as typeof fetch);
   expect(await api.list()).toEqual(body);
   expect(fetcher).toHaveBeenCalledWith("/api/improvements", undefined);
+});
+
+it("改善案の進捗は、回の進捗と改善案の動きを読む", async () => {
+  const body = { round: null, proposalEvents: [], proposalEventsMore: false };
+  const fetcher = vi.fn(async () => Response.json(body));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.progress()).toEqual(body);
+  expect(fetcher).toHaveBeenCalledWith("/api/improvements/progress", undefined);
 });
 
 it("配信の changed を受けると一覧と回の状態を読み直し、回が終わったら一覧も読み直す", async () => {

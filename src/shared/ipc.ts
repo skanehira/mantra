@@ -7,8 +7,8 @@ import { timelineInputCommentSchema } from "./progress/schema";
 import { timelineAnchorSchema, validTimelineAnchors } from "./progress/draft";
 import {
   mergeConversationResultSchema,
+  prMergeConversationResultSchema,
   restoreConversationDraftSchema,
-  type PublicConversation,
 } from "./conversation/api";
 import { usageWindowsSchema } from "./status-line";
 import { outputDecodeSchema } from "./ws";
@@ -35,6 +35,7 @@ export function runnerCallerCancelled(request: Request, now: () => number) {
 }
 
 export const mergeConversationIpcResponseSchema = mergeConversationResultSchema;
+export const prMergeConversationIpcResponseSchema = prMergeConversationResultSchema;
 export const runnerApplyImprovementsInput = applyImprovementsSchema;
 export type RunnerApplyImprovementsInput = ApplyImprovementsInput;
 export type RunnerApplyImprovementsOutput = { runId: string; state: "applying" };
@@ -100,21 +101,6 @@ export const permissionSchema = z.object({
   behavior: z.enum(["allow", "deny"]),
   message: z.string().optional(),
 });
-export const WORKSPACE_SWITCH_RECEIPT_TTL_MS = 60_000;
-export const workspaceSwitchAttemptSchema = z.object({
-  id: z.uuid(),
-  expires_at: z.number().int().positive(),
-});
-export type WorkspaceSwitchAttempt = z.infer<typeof workspaceSwitchAttemptSchema>;
-export type WorkspaceSwitchReceipt = {
-  conversationId: string;
-  conversation: PublicConversation | null;
-};
-export const workspaceSchema = z.object({
-  cwd: z.string().min(1),
-  worktree_id: z.string().min(1).nullable().optional(),
-  attempt: workspaceSwitchAttemptSchema.optional(),
-});
 export const projectStopResponseSchema = z.object({
   stopped_conversation_ids: z.array(z.string()),
 });
@@ -150,6 +136,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
         "title",
         "stage",
         "pull_requests",
+        "merge",
         "timeline",
       ]),
     ),
@@ -158,6 +145,11 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("project"), project_id: z.string() }),
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
+  z.object({
+    kind: z.literal("conversations_deleted"),
+    conversations: z.array(z.object({ conversation_id: z.string(), project_id: z.string() })),
+    notifications: z.array(z.object({ conversation_id: z.string(), ids: z.array(z.string()) })),
+  }),
   z.object({
     kind: z.literal("notice"),
     level: z.enum(["info", "error"]),
@@ -183,5 +175,6 @@ export const reserveReleaseSchema = z.preprocess(
 export const releaseReservationSchema = z.object({ token: z.string().min(1) });
 export const completeReleaseSchema = z.object({ token: z.string().min(1) });
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
+export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;
 export const retiredUsageTimerKey = (id: string) => `conversation-usage-retired:${id}`;

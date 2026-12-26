@@ -1,12 +1,8 @@
 import { Hono, type Context } from "hono";
 import { err, type Result } from "neverthrow";
-import { createWorktreeSchema } from "../../../../shared/api/worktree";
 import { openTerminalSchema } from "../../../../shared/api/terminal";
 import type { WorktreeDependencies, WorktreeError } from "../domain/worktree-ports";
-import { WORKTREE_NAME_RULE } from "../domain/worktree-rules";
 import { listWorktrees } from "../usecase/list-worktrees";
-import { createWorktree } from "../usecase/create-worktree";
-import { removeWorktree } from "../usecase/remove-worktree";
 import { openTerminal } from "../usecase/open-terminal";
 
 function response<T>(c: Context, result: Result<T, WorktreeError>, status: 200 | 201 = 200) {
@@ -28,21 +24,6 @@ export function createWorktreeRoutes(deps: WorktreeDependencies): Hono {
   );
   app.get("/projects/:id/worktrees", async (c) =>
     response(c, await listWorktrees(c.req.param("id"), deps)),
-  );
-  app.post("/projects/:id/worktrees", async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return response(c, err({ code: "invalid_input", message: WORKTREE_NAME_RULE }));
-    }
-    const parsed = createWorktreeSchema.safeParse(body);
-    if (!parsed.success)
-      return response(c, err({ code: "invalid_input", message: WORKTREE_NAME_RULE }));
-    return response(c, await createWorktree(c.req.param("id"), parsed.data.name, deps), 201);
-  });
-  app.delete("/worktrees/:id", async (c) =>
-    response(c, await removeWorktree(c.req.param("id"), deps)),
   );
   const terminals = deps.terminals;
   if (terminals)

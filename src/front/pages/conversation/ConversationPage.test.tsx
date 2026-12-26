@@ -27,7 +27,13 @@ import { ConversationSession, type ConversationEnvironment } from "../../lib/con
 import { ConversationApiError, createConversationApi } from "../../lib/conversation/api";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { createRecapApi } from "../../lib/recap/api";
-import type { ConversationApi, Draft, Event, Snapshot } from "../../lib/conversation/types";
+import type {
+  ConversationApi,
+  Draft,
+  Event,
+  MessageResult,
+  Snapshot,
+} from "../../lib/conversation/types";
 import type { FilesApi } from "../../lib/files/api";
 import { ConversationPage } from "./ConversationPage";
 import { createConversationWorkspace } from "../../lib/conversation/workspace";
@@ -91,9 +97,11 @@ const question: Event = {
 };
 function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
   return {
-    merge: async () => ({ result: "merged", closedIssues: [], failedIssues: [] }),
+    merge: async () => ({ result: "queued", position: 1 }),
+    prMerge: async () => ({ result: "started" }),
     get: async () => structuredClone(snapshot),
     events: async () => ({ events: [], lastSeq: 0, hasMore: false }),
+    preview: async (id) => ({ id, cwd: snapshot.conversation.cwd, events: [] }),
     toolResultContent: async () => ({ content: "" }),
     projects: async () => [],
     start: async () => ({ conversation: snapshot.conversation }),
@@ -137,6 +145,7 @@ function fakeApi(overrides: Partial<ConversationApi> = {}): ConversationApi {
       pendingAnswers: { questionSeq, answers },
     })),
     sendAnswers: vi.fn(async () => ({})),
+    cancelQuestion: vi.fn(async () => ({})),
     permission: async () => ({}),
     stop: async () => ({}),
     stopBackgroundTask: async () => ({ stopped: true as const }),
@@ -1633,7 +1642,7 @@ describe("会話の画面", () => {
     await openLine(main().state.doc.line(3).text);
     expect(navigate).toHaveBeenCalledWith("/conversations/c1/file?path=src%2Fa.ts&line=1");
   });
-  it("（US-025）i で入力を開き、Normal の Esc で閉じても書きかけが残り、Normal の Enter で送れる", async () => {
+  it("（US-025）i で入力を開き、Normal の Esc で閉じても書きかけが残り、メッセージを出さず、Normal の Enter で送れる", async () => {
     const { api, controller } = await mount();
     key(main(), "i");
     act(() => prompt().dispatch({ changes: { from: 0, insert: "作業を頼む" } }));
@@ -1646,10 +1655,7 @@ describe("会話の画面", () => {
       clientId: "tab",
       editedAt: 1000,
     });
-    expect(controller.snapshot().notice).toEqual({
-      message: "書きかけを残しました。i で続きを書けます",
-      kind: "info",
-    });
+    expect(controller.snapshot().notice).toBeNull();
     key(main(), "i");
     expect(prompt().state.doc.toString()).toBe("作業を頼む");
     key(prompt(), "Escape");
@@ -1662,6 +1668,45 @@ describe("会話の画面", () => {
       clientMessageId: "message-id",
     });
     expect(controller.snapshot().prompt).toBeNull();
+  });
+  it("復帰の応答を待つ間に書きかけを残して入力欄を閉じると、預け直しが確定したあとに保存することを知らせる", async () => {
+    const send = deferred<MessageResult>();
+    const api = persistentQueueApi(
+      {
+        id: "queue-1",
+        text: "後の指示",
+        images: [],
+        position: 1,
+        stockItemId: null,
+        clientId: null,
+        createdAt: 0,
+      },
+      { text: "書きかけ", images: [], updatedAt: 10, updatedBy: "other" },
+    );
+    api.send = vi.fn<ConversationApi["send"]>(() => send.promise);
+    const { controller } = await mount(api);
+    const view = main();
+    const row = Array.from({ length: view.state.doc.lines }, (_, i) =>
+      view.state.doc.line(i + 1),
+    ).find((line) => line.text === "届く前の指示: 後の指示")!;
+    act(() => view.dispatch({ selection: { anchor: row.from } }));
+    key(view, "d");
+    key(view, "d");
+    await flush();
+    key(main(), "i");
+    act(() => controller.focus("main"));
+    key(main(), "u");
+    await flush();
+    act(() => controller.focus("prompt"));
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    expect(controller.snapshot().notice).toEqual({
+      message: "書きかけは預け直しが確定したあとに保存します。",
+      kind: "info",
+    });
+    await act(async () => send.resolve({ result: "delivered", queueItem: null }));
+    await flush();
   });
   it("（US-046）/ の候補は名前に絞る語を含むスキルを説明の一行目と並べ、Tab で選んだスキルを書いた文字列のまま送る", async () => {
     const { api } = await mount();
@@ -2471,6 +2516,78 @@ describe("会話の画面", () => {
       sameRow: true,
     });
   });
+  it("（US-014）ツールの結果の画像の並びは結果の行の 2 文字分の字下げにそろえ、送った画像の並びには字下げを付けない", async () => {
+    await mount(
+      fakeApi({
+        events: async () => ({
+          events: [
+            {
+              seq: 1,
+              createdAt: 0,
+              type: "user_message",
+              payload: {
+                text: "ここを直して",
+                images: [
+                  { path: "images/c1/01J0000000000000000000000A.png", media_type: "image/png" },
+                ],
+                origin: "developer",
+              },
+            },
+            {
+              seq: 2,
+              createdAt: 0,
+              type: "tool_use",
+              payload: {
+                tool_use_id: "t",
+                name: "take_screenshot",
+                input: {},
+                parent_tool_use_id: null,
+              },
+            },
+            {
+              seq: 3,
+              createdAt: 0,
+              type: "tool_result",
+              payload: {
+                tool_use_id: "t",
+                is_error: false,
+                content: "",
+                truncated: false,
+                bytes: 0,
+                images: ["A", "B"].map((id) => ({
+                  id: `01J0000000000000000000000${id}`,
+                  media_type: "image/png",
+                })),
+              },
+            },
+          ],
+          lastSeq: 3,
+          hasMore: false,
+        }),
+      }),
+    );
+    await openToolGroups();
+    await openLine("  ▸ 結果を表示 (画像 2 件)");
+    const indent = (name: string) => {
+      const item = screen.getByRole("img", { name }).closest<HTMLElement>(".cm-image-item")!;
+      return {
+        indent: item.style.getPropertyValue("--image-indent"),
+        margin: item.style.getPropertyValue("margin-left"),
+      };
+    };
+    expect({
+      sent: indent("画像 1 / 1"),
+      first: indent("画像 1 / 2"),
+      second: indent("画像 2 / 2"),
+    }).toEqual({
+      sent: { indent: "", margin: "" },
+      first: {
+        indent: "calc(2ch + var(--line-pad) - var(--image-pad))",
+        margin: "var(--image-indent)",
+      },
+      second: { indent: "", margin: "" },
+    });
+  });
   describe("（US-014）画像の並び", () => {
     const screenshot = (seq: number, id: string): Event[] => [
       {
@@ -2901,15 +3018,15 @@ describe("会話の画面", () => {
   });
   it("（US-016）選択は保存だけを行い、もう一度 Enter で外れ、未回答を残して送ると y の確認を出す", async () => {
     const { api, controller } = await mount(fakeApi(), [question]);
-    await openLine("A");
+    await openLine("A. A");
     expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
       "0": { choices: ["A"], text: null },
     });
-    expect(main().dom.querySelector(".cm-menu-done")?.textContent).toBe("A");
+    expect(main().dom.querySelector(".cm-menu-done")?.textContent).toBe("A. A");
     expect(api.sendAnswers).toHaveBeenCalledTimes(0);
-    await openLine("A");
+    await openLine("A. A");
     expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, { "0": { choices: [], text: null } });
-    await openLine("B");
+    await openLine("B. B");
     await openLine("回答をまとめて送る (1 / 2 件)");
     expect(screen.getByLabelText("操作の確認").textContent).toBe(
       "答えていない質問が 1 件あります。このまま送りますか? (y / n)",
@@ -2932,14 +3049,14 @@ describe("会話の画面", () => {
     }).toEqual({
       sent: [],
       notice: {
-        message: "回答がまだありません。選択肢を選ぶか、文章で答えてください",
+        message: "回答がまだありません。選択肢を選ぶか、回答を書いてください",
         kind: "error",
       },
     });
   });
   it("文章で答えると、質問の下にまだ送っていない回答が出て、メッセージは出さない", async () => {
     const { api, controller } = await mount(fakeApi(), [question]);
-    await openLine("Q1 に文章で答える");
+    await openLine("選択肢にない (自由に書く)");
     await act(async () => {
       await controller.submitPrompt("在庫から引く");
     });
@@ -2950,6 +3067,352 @@ describe("会話の画面", () => {
     }).toEqual({
       saved: ["c1", 1, { "0": { choices: [], text: "在庫から引く" } }],
       notice: null,
+    });
+  });
+  it("（US-016）質問ツールで選択肢のある質問を渡すと、選択肢の行に番号・記号・名前・説明・推奨が出て、キーボードだけで選んで送れる", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            options: [
+              { label: "定期処理", description: "1 分ごとに戻す", recommended: true },
+              { label: "B. 次の処理", description: "次に引き当てるときに戻す" },
+            ],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    view.focus();
+    const lineTexts = () =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].map(
+        (line) => line.textContent,
+      );
+    expect(
+      lineTexts().filter((text) =>
+        /定期処理|次の処理|選択肢にない|回答をまとめて送る/.test(text ?? ""),
+      ),
+    ).toEqual([
+      "1.  A. 定期処理 推奨  1 分ごとに戻す",
+      "2.  B. 次の処理  次に引き当てるときに戻す",
+      "3.  選択肢にない (自由に書く)  選ぶと入力欄が開く",
+      "4.  回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+    ]);
+    const rowWith = (text: string) =>
+      [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+        line.textContent?.includes(text),
+      )!;
+    expect({
+      ask: rowWith("Q1. 戻す方法は?").classList.contains("cm-band-ai"),
+      choice: rowWith("A. 定期処理 推奨").classList.contains("cm-band-ai"),
+      free: rowWith("選択肢にない (自由に書く)").classList.contains("cm-band-ai"),
+      send: rowWith("回答をまとめて送る").classList.contains("cm-band-ai"),
+      description: {
+        display: getComputedStyle(
+          rowWith("A. 定期処理 推奨").querySelector<HTMLElement>(".cm-menu-plain-description")!,
+        ).display,
+        maxWidth: getComputedStyle(
+          rowWith("A. 定期処理 推奨").querySelector<HTMLElement>(".cm-menu-plain-description")!,
+        ).maxWidth,
+      },
+    }).toEqual({
+      ask: true,
+      choice: true,
+      free: true,
+      send: false,
+      description: { display: "block", maxWidth: "46rem" },
+    });
+
+    act(() => controller.place("main", 1, 0));
+    const cursor = () => view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-activeLine");
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent)
+      .join("\n");
+    expect({
+      cursor: cursor()?.textContent,
+      cursorRow: cursor()?.classList.contains("cm-menu-plain-cursor"),
+      selBackground: getComputedStyle(cursor()!).backgroundColor,
+      arrow: /\.cm-menu-plain\.cm-menu-plain-cursor::before[^{]*\{[^}]*content:\s*"›"/.test(css),
+    }).toEqual({
+      cursor: "1.  A. 定期処理 推奨  1 分ごとに戻す",
+      cursorRow: true,
+      selBackground: "var(--color-sel)",
+      arrow: true,
+    });
+
+    key(view, "1");
+    key(view, "Enter");
+    await flush();
+    expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
+      "0": { choices: ["定期処理"], text: null },
+    });
+    expect(view.contentDOM.querySelector(".cm-menu-done")?.textContent).toBe("A. 定期処理 推奨");
+    key(view, "4");
+    key(view, "Enter");
+    await flush();
+    expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
+      questionSeq: 1,
+      confirmUnanswered: false,
+    });
+  });
+  it("（US-016）ask_developer の質問の自由回答では画像を貼ると縮小が並び、決めると質問の区画に画像が出て送れる", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "画像を見せて",
+            header: "",
+            multi_select: false,
+            options: [{ label: "A", description: "案A" }],
+          },
+        ],
+      },
+    };
+    let uploads = 0;
+    const { api, controller } = await mount(
+      fakeApi({
+        upload: async () => ({ image: { id: `img-${++uploads}` } }),
+      }),
+      [asked],
+    );
+    await openLine("選択肢にない (自由に書く)");
+    const answer = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Q1 への回答" }))!;
+    act(() => {
+      answer.focus();
+      fireEvent.paste(answer.contentDOM, {
+        clipboardData: {
+          files: [new File(["image"], "a.png", { type: "image/png" })],
+        },
+      });
+    });
+    await screen.findByRole("option", { name: "画像 1" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("option", { name: "画像 1" }).querySelector("img")?.getAttribute("src"),
+      ).toBe("/api/conversations/c1/images/img-1"),
+    );
+    expect(screen.getByText(/画像 1 件 \(送るときに一緒に届く\)/)).toBeVisible();
+
+    await act(async () => {
+      await controller.submitPrompt("");
+    });
+    await flush();
+    expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
+      "0": { choices: [], text: "", images: ["img-1"] },
+    });
+    expect(screen.getByRole("img", { name: "画像 1 / 1" })).toBeVisible();
+    expect(main().state.doc.toString()).toContain(
+      "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
+    );
+    await openLine("回答をまとめて送る (1 / 1 件)");
+    expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
+      questionSeq: 1,
+      confirmUnanswered: false,
+    });
+  });
+  it("ネイティブの質問の自由回答では画像の貼り付けの案内を出さず、画像を貼っても添えない", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        questions: [{ question: "Q", header: "", multi_select: false, options: [] }],
+      },
+    };
+    const { controller } = await mount(fakeApi(), [asked]);
+    await openLine("回答を書く");
+    const answer = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Q1 への回答" }))!;
+    expect({
+      paste: typeof controller.snapshot().prompt?.paste,
+      pastedImages: controller.snapshot().prompt?.pastedImages,
+      hint: screen.queryByText(/貼り付け/),
+    }).toEqual({ paste: "undefined", pastedImages: undefined, hint: null });
+    act(() => {
+      answer.focus();
+      fireEvent.paste(answer.contentDOM, {
+        clipboardData: {
+          files: [new File(["image"], "a.png", { type: "image/png" })],
+          getData: () => "",
+        },
+      });
+    });
+    await flush();
+    expect({
+      images: screen.queryByRole("listbox", { name: "貼った画像" }),
+      promptImages: controller.snapshot().prompt?.images,
+    }).toEqual({ images: null, promptImages: undefined });
+  });
+  it("（US-014）開発者の発言の直後に呼ばれた新形式の ask_developer の質問は、回答して呼び出しの行が消えたあとも AI の帯と札で出る", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "直して", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: 1,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "ask",
+          name: "mcp__mantra__ask_developer",
+          input: { questions: [{ text: "戻す方法は?" }] },
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 3,
+        createdAt: 2,
+        type: "question",
+        payload: {
+          request_id: "q",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              options: [{ label: "定期処理", description: "" }],
+            },
+          ],
+        },
+      },
+      {
+        seq: 4,
+        createdAt: 3,
+        type: "answer",
+        payload: {
+          request_id: "q",
+          answers: { "0": { choices: ["定期処理"], text: null } },
+          as_message: false,
+        },
+      },
+      {
+        seq: 5,
+        createdAt: 4,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "ask",
+          is_error: false,
+          content: "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理",
+          truncated: false,
+          bytes: 0,
+        },
+      },
+    ]);
+
+    const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
+    const speaker = rows.find((row) => row.textContent === "AI");
+    expect({
+      bandAi: ask.classList.contains("cm-band-ai"),
+      bandYou: ask.classList.contains("cm-band-you"),
+      speaker: speaker
+        ? {
+            before: rows.indexOf(speaker) < rows.indexOf(ask),
+            tag: speaker.querySelector(".cm-speaker-ai") !== null,
+          }
+        : null,
+    }).toEqual({
+      bandAi: true,
+      bandYou: false,
+      speaker: { before: true, tag: true },
+    });
+  });
+  it("（US-014）AI の発言の直後に呼ばれた新形式の ask_developer の質問は、AI の札を重ねずに AI の帯で出す", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text: "直して", images: [], origin: "developer" },
+      },
+      {
+        seq: 2,
+        createdAt: 1,
+        type: "assistant_text",
+        payload: { text: "確認します", parent_tool_use_id: null },
+      },
+      {
+        seq: 3,
+        createdAt: 2,
+        type: "tool_use",
+        payload: {
+          tool_use_id: "ask",
+          name: "mcp__mantra__ask_developer",
+          input: { questions: [{ text: "戻す方法は?" }] },
+          parent_tool_use_id: null,
+        },
+      },
+      {
+        seq: 4,
+        createdAt: 3,
+        type: "question",
+        payload: {
+          request_id: "q",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              options: [{ label: "定期処理", description: "" }],
+            },
+          ],
+        },
+      },
+      {
+        seq: 5,
+        createdAt: 4,
+        type: "answer",
+        payload: {
+          request_id: "q",
+          answers: { "0": { choices: ["定期処理"], text: null } },
+          as_message: false,
+        },
+      },
+      {
+        seq: 6,
+        createdAt: 5,
+        type: "tool_result",
+        payload: {
+          tool_use_id: "ask",
+          is_error: false,
+          content: "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理",
+          truncated: false,
+          bytes: 0,
+        },
+      },
+    ]);
+
+    const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
+    const speakers = rows.filter((row) => row.textContent === "AI");
+    expect({
+      bandAi: ask.classList.contains("cm-band-ai"),
+      bandYou: ask.classList.contains("cm-band-you"),
+      speakers: speakers.length,
+      speakerBefore: rows.indexOf(speakers[0]!) < rows.indexOf(ask),
+      tag: speakers[0]!.querySelector(".cm-speaker-ai") !== null,
+    }).toEqual({
+      bandAi: true,
+      bandYou: false,
+      speakers: 1,
+      speakerBefore: true,
+      tag: true,
     });
   });
   it.each([null, "stock-1"])(
@@ -4861,8 +5324,11 @@ describe("（US-015）送った発言の取り消し", () => {
 });
 
 it("切り替え先を選ぶと自動で渡す上限と同じ会話の古い発言も検索できることを知らせる", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = within(screen.getByRole("dialog", { name: "会話の設定" }));
   const agent = dialog.getByRole("button", { name: "エージェント" });
   fireEvent.click(agent);
@@ -4878,11 +5344,14 @@ it("切り替え先を選ぶと自動で渡す上限と同じ会話の古い発�
 
 it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
   "会話の設定は $key で閉じ、開く前のウィンドウに戻る",
-  async (key) => {
-    await mount();
+  async ({ key: escapeKey, ...extra }) => {
+    const { controller } = await mount();
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
     const view = main();
     act(() => view.focus());
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+    await act(async () => controller.run("conversation.settings"));
     const dialog = screen.getByRole("dialog", { name: "会話の設定" });
     const close = within(dialog).getByRole("button", { name: "閉じる" });
     const select = within(dialog).getByRole("button", { name: "モデル" });
@@ -4890,15 +5359,18 @@ it.each([{ key: "Escape" }, { key: "[", ctrlKey: true }])(
     expect(close).toHaveFocus();
     fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
     expect(select).toHaveFocus();
-    await act(async () => fireEvent.keyDown(select, key));
+    await act(async () => fireEvent.keyDown(select, { key: escapeKey, ...extra }));
     expect(dialog).not.toBeInTheDocument();
     expect(view.contentDOM).toHaveFocus();
   },
 );
 
 it("会話の設定で「閉じる」から Tab を押すと、題名の欄に移る", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const close = within(dialog).getByRole("button", { name: "閉じる" });
   close.focus();
@@ -4909,14 +5381,43 @@ it("会話の設定で「閉じる」から Tab を押すと、題名の欄に�
 });
 
 it("会話の設定は、題名の欄でかな漢字を変換している途中の Esc では閉じない", async () => {
-  await mount();
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "会話の設定" })));
+  const { controller } = await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  await act(async () => controller.run("conversation.settings"));
   const dialog = screen.getByRole("dialog", { name: "会話の設定" });
   const field = within(dialog).getByRole("textbox", { name: "題名" });
 
   await act(async () => fireEvent.keyDown(field, { key: "Escape", isComposing: true }));
 
   expect(screen.getByRole("dialog", { name: "会話の設定" })).toBe(dialog);
+});
+
+it("（US-024）PC の会話の見出しには「会話の設定」のボタンも送り先の名前も出ず、見出しの下に送り先の行は出ず、Normal の Space , を押すと会話の設定のダイアログが開く", async () => {
+  await mount();
+  key(prompt(), "Escape");
+  key(prompt(), "Escape");
+  await flush();
+  const region = screen.getByRole("region", { name: "予約 API" });
+  const heading = within(region).getByRole("heading", { name: "予約 API" });
+  const shown = {
+    header: heading.parentElement?.textContent,
+    settingsButton: within(region).queryByRole("button", { name: "会話の設定" }),
+    destinationLine: within(region).queryByText(/^送り先: /),
+  };
+  act(() => main().focus());
+  key(main(), " ");
+  key(main(), ",");
+  await flush();
+
+  expect({
+    shown,
+    dialog: screen.getByRole("dialog", { name: "会話の設定" }).getAttribute("aria-label"),
+  }).toEqual({
+    shown: { header: "予約 API", settingsButton: null, destinationLine: null },
+    dialog: "会話の設定",
+  });
 });
 
 it("閉じた未読の会話をプレビューして Esc で戻っても、表示中の購読と既読更新は通常の会話を開くまで起きない", async () => {
@@ -5540,7 +6041,7 @@ it("質問が替わったら前の番号では文章回答を開けず、番号�
   await flush();
   await press("Enter");
   expect(controller.snapshot().prompt).toBeNull();
-  await press("3", "Enter");
+  await press("6", "Enter");
   expect(controller.snapshot().prompt?.label).toBe("Q1 への回答");
 });
 
@@ -5648,7 +6149,12 @@ it("選択肢の保存中にキー変更を承認しても、先の保存が終�
   expect(replace).toHaveBeenCalledOnce();
   await press("F2");
   await press("2", "Enter");
-  await act(async () => fireEvent.click(editor.contentDOM.querySelectorAll(".cm-menu-button")[1]));
+  await act(async () => {
+    const row = editor.contentDOM.querySelectorAll(".cm-menu-plain")[1]!;
+    fireEvent.mouseDown(row);
+    fireEvent.mouseUp(row);
+    fireEvent.click(row);
+  });
   await act(async () => first.resolve());
   await press("F2");
   expect(saveAnswers.mock.calls).toEqual([
@@ -6299,4 +6805,173 @@ it("背景の空の会話は自分の分割の入力欄が開いているとき�
     opened: { hint: "指示を書いて送ると、AI が作業を始めます。", focusedPrompt: "指示" },
     closed: { hint: "指示を書いて送ると、AI が作業を始めます。", focusedPrompt: null },
   });
+});
+
+it("（US-093）PC の会話の末尾に、マージ中の回る印と「マージしています… (<経過>)」と段階の文を出し、1 秒ごとに経過を計算し直す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "done",
+      merge: { state: "merging", startedAt: 88_000, phase: "closing_issues", issue: 519 },
+    }),
+  });
+  const schedules: { fn: () => void; ms: number }[] = [];
+  let now = 100_000;
+  await mount(
+    api,
+    [],
+    (fn, ms) => {
+      schedules.push({ fn, ms });
+      return () => {};
+    },
+    () => now,
+  );
+  expect(await screen.findByText(/マージしています…/)).toHaveTextContent(
+    "マージしています… (12秒)",
+  );
+  expect(screen.getByText("issue #519 を閉じています")).toBeVisible();
+  expect(screen.getByText("12秒").getAttribute("aria-live")).toBe("off");
+  const tick = schedules.find((entry) => entry.ms === 1000)!;
+  now = 101_000;
+  await act(async () => {
+    tick.fn();
+  });
+  expect(screen.getByText(/マージしています…/)).toHaveTextContent("マージしています… (13秒)");
+});
+
+it("（US-093）PC の会話でマージに失敗したら、失敗の文を role=alert で出す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      merge: { state: "failed", error: "マージできませんでした。理由" },
+    }),
+  });
+  await mount(api);
+  expect(await screen.findByRole("alert")).toHaveTextContent("マージできませんでした。理由");
+  expect(screen.getByText("もう一度マージする")).toBeVisible();
+});
+
+it("（US-093）PC の会話でマージ待ちは「マージ待ちです (<位置>番目)」を出し、マージの操作を出さない", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      merge: { state: "queued", position: 2 },
+    }),
+  });
+  await mount(api);
+  const note = await screen.findByText("マージ待ちです (2番目)");
+  expect(note).toBeVisible();
+  expect(note.closest('[role="status"]')).not.toBeNull();
+  expect(screen.queryByText("マージ", { exact: true })).toBeNull();
+  expect(screen.queryByText("PRマージ", { exact: true })).toBeNull();
+});
+
+it("（US-093）PC の会話で PR の状態の文を出し、人間の判断待ちの理由と続けるボタンを出す", async () => {
+  const creating = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "merge_approval",
+      prMerge: { state: "creating", number: null, reason: null, cause: null },
+    }),
+  });
+  const first = await mount(creating);
+  const status = await screen.findByText("PR を作っています…");
+  expect(status).toBeVisible();
+  expect(status.closest('[role="status"]')).not.toBeNull();
+  first.unmount();
+
+  const waiting = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "pr",
+      prMerge: {
+        state: "waiting_human",
+        number: 12,
+        reason: "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+        cause: null,
+      },
+    }),
+  });
+  await mount(waiting);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "PR のレビューが必要です。レビューが承認されたら、自動でマージを続けます。",
+  );
+  expect(screen.getByText("もう一度 PR のマージを続ける")).toBeVisible();
+});
+
+it("（US-093）PC の会話で PR のコンフリクトを解いているときは、role=status に文と回る印を出す", async () => {
+  const api = fakeApi({
+    get: async () => ({
+      ...structuredClone(snapshot),
+      currentStage: "pr",
+      prMerge: { state: "fixing", number: 12, reason: null, cause: "conflict" },
+    }),
+  });
+  await mount(
+    api,
+    [],
+    () => () => {},
+    () => 1000,
+  );
+  const text = await screen.findByText("PR #12 のコンフリクトを解いています");
+  const status = text.closest('[role="status"]');
+  expect(status).not.toBeNull();
+  expect({
+    mark: status!.querySelector('[aria-hidden="true"]')?.textContent,
+    doing: status!.className.includes("text-doing"),
+  }).toEqual({ mark: "·", doing: true });
+});
+
+it("（US-016）質問をキャンセルすると、質問の区画は打ち切られた表示で履歴に移り、通常会話に戻れる", async () => {
+  const cancelQuestion = vi.fn(async () => ({}));
+  const { api, session } = await mount(fakeApi({ cancelQuestion }), [question]);
+  const view = main();
+  const cancelRow = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+    line.textContent?.includes("質問をキャンセル"),
+  )!;
+  const name = cancelRow.querySelector<HTMLElement>(".cm-menu-plain-name")!;
+  expect({
+    text: cancelRow.textContent,
+    plain: cancelRow.classList.contains("cm-menu-plain"),
+    danger: name.classList.contains("cm-menu-danger"),
+    color: getComputedStyle(name).color,
+  }).toEqual({
+    text: "7.  質問をキャンセル  質問をやめて AI を止める",
+    plain: true,
+    danger: true,
+    color: "var(--color-wait)",
+  });
+  await openLine("質問をキャンセル");
+  expect(api.cancelQuestion).toHaveBeenCalledWith("c1");
+  await act(async () => {
+    session.receiveEvent({
+      seq: 2,
+      createdAt: 2,
+      type: "stopped",
+      payload: { reason: "user", question_cancelled: true },
+    });
+  });
+  await flush();
+  const doc = main().state.doc.toString();
+  const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+  expect({
+    cancel: doc.includes("質問をやめて AI を止める"),
+    send: doc.includes("回答をまとめて送る"),
+    done: rows.filter((row) => row.querySelector(".cm-menu-done") !== null).length,
+    options: rows
+      .filter((row) => /定期処理|次の処理|変えられる/.test(row.textContent ?? ""))
+      .map((row) => row.textContent),
+    separator: doc.includes("質問をキャンセルしました"),
+  }).toEqual({
+    cancel: false,
+    send: false,
+    done: 0,
+    options: ["1.  A. A  定期処理", "2.  B. B  次の処理", "3.  A. はい  変えられる"],
+    separator: true,
+  });
+  key(main(), "i");
+  await flush();
+  expect(screen.getByRole("textbox", { name: "指示" })).toBeVisible();
 });

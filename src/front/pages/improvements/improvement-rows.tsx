@@ -49,7 +49,7 @@ function stateBadgeClass(tone: ImprovementCard["state"]["tone"], adopted: boolea
 export function ImprovementSection({
   card,
   open,
-  cursorStop,
+  selectedStop,
   active,
   replyOpen,
   rejectOpen,
@@ -67,7 +67,7 @@ export function ImprovementSection({
 }: {
   card: ImprovementCard;
   open: boolean;
-  cursorStop: number | null;
+  selectedStop: number | null;
   active: boolean;
   replyOpen: boolean;
   rejectOpen: boolean;
@@ -84,9 +84,11 @@ export function ImprovementSection({
   onCancelReject: () => void;
 }) {
   const here = (stop: number | null) =>
-    stop !== null && cursorStop === stop && active
+    stop !== null && selectedStop === stop && active
       ? "outline outline-2 outline-accent -outline-offset-2"
       : "";
+  const current = (stop: number | null) =>
+    stop !== null && selectedStop === stop ? "true" : undefined;
   const { improvement, item } = card;
   const location =
     improvement.source === "criteria"
@@ -100,6 +102,7 @@ export function ImprovementSection({
     <section data-improvement-item={item.id}>
       <div
         data-diff-stop={card.stopIndex.item}
+        aria-current={current(card.stopIndex.item)}
         onClick={() => onSelect(card.stopIndex.item)}
         className={`rounded-t-lg border border-line bg-raised px-4 py-3 ${here(card.stopIndex.item)}`}
       >
@@ -125,11 +128,12 @@ export function ImprovementSection({
         </div>
       </div>
       <div className="overflow-hidden border border-t-0 border-line bg-surface">
-        <div className="overflow-x-auto font-mono text-[12px] leading-6">
+        <div data-diff-scroll={item.id} className="overflow-x-auto font-mono text-[12px] leading-6">
           <div className="w-max min-w-full">
             {card.binary && card.stopIndex.binary !== null ? (
               <div
                 data-diff-stop={card.stopIndex.binary}
+                aria-current={current(card.stopIndex.binary)}
                 onClick={() => onSelect(card.stopIndex.binary!)}
                 className={`flex px-3 py-1.5 font-sans text-[13px] text-muted ${here(card.stopIndex.binary)}`}
               >
@@ -141,6 +145,7 @@ export function ImprovementSection({
                   key={row.id}
                   data-diff-row=""
                   data-diff-stop={row.stopIndex}
+                  aria-current={current(row.stopIndex)}
                   onClick={() => onSelect(row.stopIndex)}
                   className={`flex ${
                     row.kind === "add" ? "bg-add" : row.kind === "del" ? "bg-del" : ""
@@ -157,6 +162,7 @@ export function ImprovementSection({
               <button
                 type="button"
                 data-diff-stop={card.stopIndex.more}
+                aria-current={current(card.stopIndex.more)}
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelect(card.stopIndex.more!);
@@ -171,6 +177,7 @@ export function ImprovementSection({
         </div>
         <div
           data-diff-stop={threadStop}
+          aria-current={current(threadStop)}
           onClick={() => onSelect(threadStop)}
           className={`border-t border-line p-3 ${here(threadStop)}`}
         >
@@ -298,16 +305,42 @@ export function ImprovementSection({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        className={`${buttonClass} ${card.adopted ? "border-done text-done" : ""}`}
-                        onClick={onAdopt}
+                        data-diff-stop={card.stopIndex.adopt ?? undefined}
+                        aria-current={current(card.stopIndex.adopt)}
+                        className={`${buttonClass} ${card.adopted ? "border-done text-done" : ""} ${here(card.stopIndex.adopt)}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (card.stopIndex.adopt !== null) onSelect(card.stopIndex.adopt);
+                          onAdopt();
+                        }}
                       >
                         {adoptLabel(item)}
                       </button>
-                      <button type="button" className={buttonClass} onClick={onReject}>
+                      <button
+                        type="button"
+                        data-diff-stop={card.stopIndex.reject ?? undefined}
+                        aria-current={current(card.stopIndex.reject)}
+                        className={`${buttonClass} ${here(card.stopIndex.reject)}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (card.stopIndex.reject !== null) onSelect(card.stopIndex.reject);
+                          onReject();
+                        }}
+                      >
                         却下する
                       </button>
                       {replyOpen ? null : (
-                        <button type="button" className={buttonClass} onClick={onReply}>
+                        <button
+                          type="button"
+                          data-diff-stop={card.stopIndex.reply ?? undefined}
+                          aria-current={current(card.stopIndex.reply)}
+                          className={`${buttonClass} ${here(card.stopIndex.reply)}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (card.stopIndex.reply !== null) onSelect(card.stopIndex.reply);
+                            onReply();
+                          }}
+                        >
                           返信する
                         </button>
                       )}

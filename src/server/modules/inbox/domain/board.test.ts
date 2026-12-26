@@ -58,6 +58,24 @@ describe("ボードのカラムと記号", () => {
       expect(boardPlacement(placement, conversation)).toEqual({ column, sign });
     },
   );
+  it("マージの状態が queued か merging のカードは、セクションによらずマージ承認のカラムに置き、queued は待ち、merging は作業中にする", () => {
+    expect(
+      boardPlacement(
+        { section: "instruction", reason: "turn_ended" },
+        { category: "implement", closed: false, merge: { state: "queued", position: 2 } },
+      ),
+    ).toEqual({ column: "merge", sign: "waiting" });
+    expect(
+      boardPlacement(
+        { section: "working", reason: "working" },
+        {
+          category: "done",
+          closed: false,
+          merge: { state: "merging", startedAt: 1000, phase: "preparing", issue: null },
+        },
+      ),
+    ).toEqual({ column: "merge", sign: "working" });
+  });
   it("セクションが無い開いた会話は、工程の分類が完了なら完了のカラムに完了として出す", () => {
     expect(boardPlacement(null, { category: "done", closed: false })).toEqual({
       column: "done",

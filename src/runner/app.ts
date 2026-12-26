@@ -1,3 +1,5 @@
+import { err } from "neverthrow";
+import { mergeInProgressMessage, mergeQueuedMessage } from "../shared/conversation/merge-status";
 import { createLessonRound } from "./modules/flow/usecase/lesson-round";
 import { createLessonRepository } from "./modules/flow/adapter/lesson-repository";
 import { createImprovementRepository } from "./modules/flow/adapter/improvement-repository";
@@ -9,6 +11,7 @@ import { createImprovementComments } from "./modules/flow/usecase/improvement-co
 import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
 import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
+import { createImprovementSession } from "./modules/flow/usecase/improvement-session";
 import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
 import { createHarnessBuild } from "./modules/flow/adapter/harness-build";
@@ -49,6 +52,8 @@ import { createMergeApprovalStore } from "./modules/conversation/adapter/merge-a
 import { createMergeGit } from "./modules/conversation/adapter/merge-git";
 import { createGhIssues } from "./modules/pull-request/adapter/gh-issues";
 import { createMergeApproval } from "./modules/conversation/usecase/merge-approval";
+import { createPrMergeStore } from "./modules/conversation/adapter/pr-merge-store";
+import { createPrMerge } from "./modules/conversation/usecase/pr-merge";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
@@ -68,7 +73,6 @@ import type { Logger } from "../shared/log";
 import { agentScriptSchema } from "../shared/agent-script";
 import { createGhRunner } from "../shared/gh/gh-runner";
 import { ConversationRuntime } from "./modules/conversation/usecase/runtime";
-import { switchWorkspace } from "./modules/conversation/usecase/switch-workspace";
 import { restoreWorktree } from "./modules/conversation/usecase/restore-worktree";
 import { createWorktreeActivity } from "../shared/workspace/sqlite-worktree-activity";
 import {
@@ -87,6 +91,7 @@ import { SqliteConversationStore } from "./modules/conversation/adapter/sqlite-c
 import {
   type CompletionUsage,
   recordCompletionUsage,
+  recordSessionCompletionUsage,
   recordingAgent,
 } from "./modules/conversation/usecase/record-completion-usage";
 import { saveCompletionUsage } from "./modules/conversation/adapter/sqlite-completion-usage";
@@ -112,6 +117,87 @@ import { createTaskCategoryClassifier } from "./modules/conversation/usecase/cla
 import { createTaskCategoryRepository } from "./modules/conversation/adapter/sqlite-task-categories";
 import { createStatsAggregator } from "./modules/conversation/usecase/aggregate-stats";
 import { createStatsAggregateRepository } from "./modules/conversation/adapter/sqlite-stats";
+import { createUpdateGate, type UpdateGate } from "../shared/settings/update-gate";
+import { createSelfUpdate, type SelfUpdate } from "./modules/settings/usecase/self-update";
+import { createAutoUpdateSettings } from "./modules/settings/adapter/auto-update-settings";
+import { createAiActivity, withAiActivity } from "./modules/conversation/domain/ai-activity";
+import type { SelfUpdateGit } from "./modules/settings/adapter/self-update-git";
+import type { SelfUpdateWorktree } from "./modules/settings/adapter/self-update-worktree";
+import type { SelfUpdateSupervisor } from "./modules/settings/adapter/self-update-supervisor";
+import type { UpdateResultStore } from "./modules/settings/adapter/self-update-result";
+
+export type RunnerIdleDeps = {
+  sqlite: OpenedDatabase["sqlite"];
+  runtimeBusy: () => boolean;
+  completeCount: () => number;
+  classifierBusy: () => boolean;
+  backupBusy: () => boolean;
+  improvementQueueBusy: () => boolean;
+  mergeApprovalBusy: () => boolean;
+  lessonRoundBusy: () => boolean;
+};
+
+export function createRunnerIdleCheck(deps: RunnerIdleDeps): () => boolean {
+  return () =>
+    !deps.runtimeBusy() &&
+    deps.completeCount() === 0 &&
+    !deps.classifierBusy() &&
+    !deps.backupBusy() &&
+    !deps.improvementQueueBusy() &&
+    !deps.mergeApprovalBusy() &&
+    !deps.lessonRoundBusy() &&
+    !runnerDatabaseBusy(deps.sqlite);
+}
+
+function runnerDatabaseBusy(sqlite: OpenedDatabase["sqlite"]): boolean {
+  if (
+    sqlite
+      .prepare(
+        "SELECT 1 FROM conversations c JOIN projects p ON p.id = c.project_id WHERE p.removed_at IS NULL AND (c.run_state = 'working' OR c.background_tasks >= 1) LIMIT 1",
+      )
+      .get()
+  )
+    return true;
+  const stateRow = sqlite
+    .prepare("SELECT value FROM settings WHERE key = 'improvement_state'")
+    .get() as { value: string } | undefined;
+  if (stateRow) {
+    try {
+      if ((JSON.parse(stateRow.value) as { running?: unknown } | null)?.running === true)
+        return true;
+    } catch {}
+  }
+  if (
+    sqlite
+      .prepare(
+        "SELECT 1 FROM improvement_apply_runs WHERE state = 'applying' OR replying_since IS NOT NULL LIMIT 1",
+      )
+      .get()
+  )
+    return true;
+  if (
+    sqlite.prepare("SELECT 1 FROM improvement_items WHERE replying_since IS NOT NULL LIMIT 1").get()
+  )
+    return true;
+  if (
+    sqlite
+      .prepare(
+        "SELECT 1 FROM conversation_merge_approvals WHERE merging_started_at IS NOT NULL LIMIT 1",
+      )
+      .get()
+  )
+    return true;
+  if (sqlite.prepare("SELECT 1 FROM conversation_merge_queue LIMIT 1").get()) return true;
+  if (
+    sqlite
+      .prepare(
+        "SELECT 1 FROM conversation_pr_merges WHERE state IN ('creating', 'fixing', 'merging') LIMIT 1",
+      )
+      .get()
+  )
+    return true;
+  return false;
+}
 
 export async function startRunnerApp(options: {
   database: OpenedDatabase;
@@ -131,11 +217,23 @@ export async function startRunnerApp(options: {
   harnessBuild?: HarnessBuild;
   appRepository?: string;
   lessonGroupSize?: number;
+  updateGate?: UpdateGate;
+  backup?: { busy(): boolean };
+  selfUpdate?: {
+    repository: string;
+    runningCommit: string | null;
+    git: SelfUpdateGit;
+    worktree: SelfUpdateWorktree;
+    supervisor: SelfUpdateSupervisor;
+    result: UpdateResultStore;
+  };
 }) {
   const { environment: env, database, log } = options;
   const socket = await reserveRunnerSocket(env.socket);
   try {
     const clock = options.clock ?? systemClock;
+    const updateGate = options.updateGate ?? createUpdateGate();
+    const aiActivity = createAiActivity();
     const changes = new ChangeFeed(clock);
     const children =
       options.children ?? new ChildProcesses(env.directories.state, {}, options.appBin);
@@ -148,6 +246,7 @@ export async function startRunnerApp(options: {
       });
     const store = new SqliteConversationStore(database.sqlite, database.directories.state);
     store.saveUsageWindows(null, "ollama-cloud");
+    store.saveUsageWindows(null, "fireworks");
     for (const leftover of [
       join(env.directories.state, "harness", "repo.git"),
       join(env.directories.state, "harness", "versions"),
@@ -194,9 +293,12 @@ export async function startRunnerApp(options: {
           error,
         }),
     };
-    const agent = recordingAgent(
-      options.agent ?? (script ? new ScriptedAgent(script) : realAgents()),
-      usageRecorder,
+    const agent = withAiActivity(
+      recordingAgent(
+        options.agent ?? (script ? new ScriptedAgent(script) : realAgents()),
+        usageRecorder,
+      ),
+      aiActivity,
     );
     function realAgents() {
       const claude = new ClaudeAgentSdk(
@@ -213,7 +315,7 @@ export async function startRunnerApp(options: {
           }),
         {
           ollama: new OllamaCloud({ apiKey: () => env.ollamaApiKey, clock }),
-          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey }),
+          fireworks: new Fireworks({ apiKey: () => env.fireworksApiKey, clock }),
           environment: () => process.env,
         },
       );
@@ -261,6 +363,7 @@ export async function startRunnerApp(options: {
       toolImages: imageFiles,
       clock,
       commands,
+      updateGate,
       id: ulid,
       uuid: options.uuid ?? randomUUID,
       log: (context, message, error) =>
@@ -319,11 +422,13 @@ export async function startRunnerApp(options: {
       propose: (targets, round, step) =>
         proposals?.propose(targets, round, step) ?? Promise.resolve(null),
       groupSize: options.lessonGroupSize,
+      gate: updateGate,
     });
     const taskCategories = createTaskCategoryClassifier({
       repo: createTaskCategoryRepository(() => database),
       agent,
       clock,
+      gate: updateGate,
       log: (message, error) =>
         log({ level: "warn", component: "runner.task_categories", message, error }),
     });
@@ -335,9 +440,17 @@ export async function startRunnerApp(options: {
     const titles = new TitleSummaries({
       store: runtime.store,
       agent: options.titleAgent
-        ? { complete: recordCompletionUsage(options.titleAgent, usageRecorder) }
+        ? {
+            complete: (params) => {
+              const leave = aiActivity.enter();
+              const result = recordCompletionUsage(options.titleAgent!, usageRecorder)(params);
+              void result.then(leave, leave);
+              return result;
+            },
+          }
         : agent,
       clock,
+      gate: updateGate,
       changed: (id) =>
         changes.publish({ kind: "conversation_parts", conversation_id: id, parts: ["title"] }),
       failure: (id, error) =>
@@ -425,8 +538,9 @@ export async function startRunnerApp(options: {
       });
     const gh = createGhRunner(env.ghScript);
     const improvementGithub = options.improvementGithub ?? createImprovementGitHub(gh);
-    const improvementQueue = createImprovementQueue((message, error) =>
-      log({ level: "error", component: "runner.improvements", message, error }),
+    const improvementQueue = createImprovementQueue(
+      (message, error) => log({ level: "error", component: "runner.improvements", message, error }),
+      { gate: updateGate, clock },
     );
     const improvementAsk = {
       repo: lessonRepo,
@@ -435,8 +549,18 @@ export async function startRunnerApp(options: {
       log: lessonLog,
       shutdown: improvementStop.signal,
     };
+    const improvementSession = createImprovementSession({
+      agent,
+      settings: () => lessonRepo.agentSettings(),
+      enabled: () => lessonRepo.enabled(),
+      clock,
+      shutdown: improvementStop.signal,
+      uuid: options.uuid ?? randomUUID,
+      recordUsage: (entry) => recordSessionCompletionUsage(usageRecorder, entry),
+    });
     proposals = createImprovementProposals({
       lessons: improvementAsk,
+      session: improvementSession,
       improvements: improvementRepo,
       git: improvementGit,
       id: ulid,
@@ -454,7 +578,7 @@ export async function startRunnerApp(options: {
     const improvementComments = createImprovementComments({
       repo: improvementRepo,
       git: improvementGit,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
@@ -465,7 +589,7 @@ export async function startRunnerApp(options: {
     const improvementFailureChat = createImprovementFailureChat({
       repo: improvementRepo,
       git: improvementGit,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
@@ -481,7 +605,7 @@ export async function startRunnerApp(options: {
       repo: improvementRepo,
       git: improvementGit,
       github: improvementGithub,
-      ask: improvementAsk,
+      session: improvementSession,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
@@ -519,12 +643,36 @@ export async function startRunnerApp(options: {
     );
     const pullRequestStore = createSqlitePullRequestStore(database.sqlite);
     const mergeApprovalStore = createMergeApprovalStore(database.sqlite);
+    const prMergeStore = createPrMergeStore(database.sqlite);
     const mergeGit = git.merge ?? createMergeGit(createGitCli());
     const ghIssues = createGhIssues(gh);
+    const ghPullRequests = createGhPullRequests(gh);
+    const prMerge = createPrMerge({
+      runtime,
+      store: prMergeStore,
+      git: mergeGit,
+      gh: ghPullRequests,
+      ghIssues,
+      now: () => clock.now(),
+      clock,
+      gate: updateGate,
+      log: (conversationId, message, error) =>
+        log({
+          level: "warn",
+          component: "runner.pr_merge",
+          conversation_id: conversationId,
+          message,
+          error,
+        }),
+    });
     const pullRequests = createWatchPullRequests({
       store: pullRequestStore,
-      gh: createGhPullRequests(gh),
+      gh: ghPullRequests,
       mergeApprovals: mergeApprovalStore,
+      prMerges: {
+        bindPullRequest: (id, url, number) => prMerge.bindPullRequest(id, url, number),
+        process: (id, trigger) => prMerge.process(id, trigger),
+      },
       now: () => clock.now(),
       changed: (id) => runtime.partsChanged(id, ["pull_requests"]),
       log: (message, error) =>
@@ -536,6 +684,8 @@ export async function startRunnerApp(options: {
       git: mergeGit,
       ghIssues,
       now: () => clock.now(),
+      clock,
+      gate: updateGate,
       log: (conversationId, message, error) =>
         log({
           level: "warn",
@@ -567,12 +717,22 @@ export async function startRunnerApp(options: {
         );
     });
     runtime.subscribe((signal) => {
+      if (signal.type !== "inputRecorded" || signal.eventType === "resumed") return;
+      const result = pullRequests.developerInputRecorded(signal.conversationId);
+      if (result.stageChanged) runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
+      if (result.queueChanged) mergeApproval.notifyQueueChanged(signal.conversationId);
+      if (result.prMergeContinued) {
+        runtime.partsChanged(signal.conversationId, ["merge"]);
+        void prMerge.process(signal.conversationId, "check");
+      }
+    });
+    runtime.subscribe((signal) => {
       if (
-        signal.type === "inputRecorded" &&
-        signal.eventType !== "resumed" &&
-        pullRequests.developerInputRecorded(signal.conversationId)
+        signal.type === "turnEnded" ||
+        signal.type === "backgroundTasksChanged" ||
+        signal.type === "stopped"
       )
-        runtime.partsChanged(signal.conversationId, ["stage"]);
+        mergeApproval.wakeForConversation(signal.conversationId);
     });
     registerStageTool(runtime.tools, {
       conversation: (id) => pullRequestStore.conversation(id),
@@ -585,6 +745,7 @@ export async function startRunnerApp(options: {
       uncommittedChanges: git.worktreeChanges ?? createWorktreeChanges(createGitCli()),
       headCommit: (cwd) => mergeGit.worktreeHead(cwd),
       countedPullRequests: (id) => mergeApprovalStore.countedPullRequests(id),
+      resolvingSince: (id) => mergeApprovalStore.queueRow(id)?.resolvingSince ?? null,
       report: (id, stage, inputAfterSeq, approval) =>
         pullRequests.reportConversationStage({
           conversationId: id,
@@ -592,7 +753,9 @@ export async function startRunnerApp(options: {
           inputAfterSeq,
           ...(approval ? { approval } : {}),
         }),
-      changed: (id) => runtime.partsChanged(id, ["stage"]),
+      changed: (id, parts) => runtime.partsChanged(id, parts ?? ["stage"]),
+      queueChanged: (id) => mergeApproval.notifyQueueChanged(id),
+      wakeQueue: (id) => mergeApproval.wakeForConversation(id),
       log: (conversationId, message, error) =>
         log({
           level: "warn",
@@ -630,10 +793,14 @@ export async function startRunnerApp(options: {
       list: (id) => store.createdConversations(id),
     });
     registerPullRequestTool(runtime.tools, { watch: pullRequests });
-    registerAskTool(runtime.tools);
+    registerAskTool(runtime.tools, {
+      ask: (conversationId, questions) => runtime.askDeveloper(conversationId, questions),
+    });
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
     recover(runtime);
+    mergeApproval.recover();
+    prMerge.recover();
     void pullRequests
       .recoverAfterMigration(async (conversationIds) => {
         for (const id of conversationIds) await pullRequests.branchScan(id);
@@ -690,14 +857,6 @@ export async function startRunnerApp(options: {
       log,
       { pid: process.pid, started_at: clock.now(), version: "0.0.0" },
       {
-        workspace: (id, input, cancelled) =>
-          switchWorkspace(
-            runtime,
-            id,
-            { cwd: input.cwd, worktreeId: input.worktree_id ?? null },
-            cancelled,
-            input.attempt,
-          ),
         cliImports,
         sendStock: createStockSender(database.db, runtime),
         proposeThreadFinish: (id, cancelled) => proposeThreadFinish(runtime, id, cancelled),
@@ -711,21 +870,66 @@ export async function startRunnerApp(options: {
           failureChat: improvementFailureChat,
           enabled: () => lessonRepo.enabled(),
           manual: (pickLimit) => lessons.manual(pickLimit),
+          retry: () => lessons.retryRound(),
+          updateGateConflict: () => runtime.updateGateConflict(),
+          enterPendingWork: () => runtime.enterPendingWork(),
         }),
-        merge: (id, cancelled) => runtime.serial(id, () => mergeApproval.merge(id), cancelled),
+        merge: (id, cancelled) => {
+          if (mergeApprovalStore.approval(id)?.mergingStartedAt != null)
+            return Promise.resolve(err({ code: "conflict", message: mergeInProgressMessage }));
+          if (mergeApprovalStore.queueRow(id)?.queuedAt != null)
+            return Promise.resolve(err({ code: "conflict", message: mergeQueuedMessage }));
+          return runtime.serial(id, () => mergeApproval.enqueue(id), cancelled);
+        },
+        prMerge: (id) => prMerge.startOrResume(id),
         ...options.ipc,
       },
     );
     timelineMcp?.register(routes);
     socket.activate(routes, changes);
+    const idleCheck = createRunnerIdleCheck({
+      sqlite: database.sqlite,
+      runtimeBusy: () => runtime.busy(),
+      completeCount: () => aiActivity.count(),
+      classifierBusy: () => taskCategories.busy(),
+      backupBusy: () => options.backup?.busy() ?? false,
+      improvementQueueBusy: () => improvementQueue.busy(),
+      mergeApprovalBusy: () => mergeApproval.busy(),
+      lessonRoundBusy: () => lessons.busy(),
+    });
+    const selfUpdate: SelfUpdate | undefined = options.selfUpdate
+      ? createSelfUpdate({
+          clock,
+          repository: options.selfUpdate.repository,
+          runningCommit: options.selfUpdate.runningCommit,
+          intervalMinutes: () => createAutoUpdateSettings(database.sqlite).intervalMinutes(),
+          gate: updateGate,
+          isIdle: idleCheck,
+          git: options.selfUpdate.git,
+          worktree: options.selfUpdate.worktree,
+          supervisor: options.selfUpdate.supervisor,
+          result: options.selfUpdate.result,
+          log: (message, level = "info", error) =>
+            log({
+              level,
+              component: "runner.self_update",
+              message,
+              ...(error === undefined ? {} : { error }),
+            }),
+        })
+      : undefined;
     return {
       runtime,
       changes,
       gh,
       mergeApproval,
+      prMerge,
       lessons,
       taskCategories,
       statsAggregate,
+      updateGate,
+      activity: aiActivity,
+      selfUpdate,
       improvements: {
         ...improvementOps,
         async recover() {
@@ -734,11 +938,15 @@ export async function startRunnerApp(options: {
         },
       },
       shutdown: async () => {
+        await selfUpdate?.stop();
         socket.stopAccepting();
         pullRequests.stop();
+        prMerge.stop();
+        mergeApproval.stop();
         improvementStop.abort();
         await Promise.all([
           runtime.shutdown(),
+          mergeApproval.idle(),
           pullRequests.idle(),
           titles.stop(),
           lessons.stop(),

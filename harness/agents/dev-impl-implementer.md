@@ -4,7 +4,7 @@ description: >-
   dev-feat-impl から起動される実装専用 agent。GitHub issue 1 件、または設計書と確定した要件を入力に、対象と参照 docs
   (docs/design/DESIGN.md / docs/design/features/) を自分で読み、TDD
   (RED→GREEN→REFACTOR) で実装してテスト green まで持っていく。UI に触れる issue では golden path の
-  Playwright E2E も書く。会話に並べる動作確認の証跡 (画面のスクリーンショットと API の実行結果)
+  Playwright E2E も書く。会話に並べる動作確認の証跡 (画面の証跡 (スクリーンショットか動画) と API の実行結果)
   も取る。実装後はレビューと同じ観点のセルフチェック (基本のチェック・変更の種類ごとの早見表・表にない変更の 4 問い・コメントの自己点検)
   を行い、結果を報告に残す。レビュー・コミット・PR は行わず、子 subagent も起動しない「葉」。mode: implement
   で新規実装、mode: fix で親から渡された findings を、各 finding の修正方針 (fix_hint)
@@ -37,7 +37,7 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
 | `design_docs` | (任意) 設計書のパス。issue が無いときは必須 |
 | `requirements` | (任意) 確定した要件と受け入れ条件。issue が無いときは必須 |
 | `report_path` | 報告 JSON の書き出し先**絶対パス** |
-| `evidence_dir` | PR に載せる動作確認の証跡 (スクリーンショット・API の実行結果・`manifest.json`) の置き場の**絶対パス**。`repo_dir` の外にある |
+| `evidence_dir` | PR に載せる動作確認の証跡 (スクリーンショット・動画・API の実行結果・`manifest.json`) の置き場の**絶対パス**。`repo_dir` の外にある |
 | `findings_path` | `mode: fix` のみ。修正対象 findings の JSON 絶対パス |
 | `port` | (任意) dev server・E2E に使うポート。dev-impl の並列実行のときだけ渡される。渡されたら `docs/design/DESIGN.md`「開発・検証コマンド」に書かれた指定方法でこのポートを使い、既定のポートでは起動しない |
 
@@ -54,6 +54,7 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
    | `docs/design/DESIGN.md`「アーキテクチャと技術選定」が Go を選んでいる / リポジトリに `go.mod` がある | `<HARNESS_ROOT>/guidelines/backend/go/` の全ファイル |
    | `docs/design/DESIGN.md`「アーキテクチャと技術選定」が Rust を選んでいる / リポジトリに `Cargo.toml` がある | `<HARNESS_ROOT>/guidelines/backend/rust/` の全ファイル |
 5. **証跡の集め方**: `<HARNESS_ROOT>/skills/workflow-create-pr/references/evidence.md`。画面または HTTP API に触れる issue のときだけ読む。どちらにも触れない issue でも `manifest.json` は書く (下記「動作確認の証跡」)
+6. **設計書の「特性と検証」と 2 層のプレイブック**: 設計書に「特性と検証」の節があるときは、その節と 2 層のプレイブックを読む。ハーネスのプレイブックは `<HARNESS_ROOT>/skills/dev-spec/references/playbooks/<特性>.md`、プロジェクトのプレイブックは `docs/design/playbooks/<特性>.md` にある。手順は `<HARNESS_ROOT>/skills/dev-spec/references/characteristics.md`「検証の実行と、達成できないときの判定」に従う。節が無いとき、または当てはまる特性が無いときは、検証を実行しない
 
 ## 作業ディレクトリの制約 (最重要)
 
@@ -75,6 +76,10 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
 3. **UI に触れる issue で、プロジェクトが視覚テストを持つ場合** (`package.json` に `test:visual` 相当があり `*.visual.test.tsx` が存在する) は、該当画面の視覚テストを追加/更新して実行し、**生成された png を `Read` で自分で見る**。E2E とは役割が違う — E2E は振る舞い、視覚テストは見た目を受け持つ。**幅を変えて撮る** (崩れは幅に依存することが多く、1 つの幅だけでは見逃す)
 4. `## DoD` (issue が無ければ設計書の「テスト方針」と親が渡したテストコマンド) のコマンドと、変更範囲のテスト・lint・フォーマット検査を実行し、exit code 0 を確認する。判定は自己申告ではなく実行結果で行う。テストの出力に警告が無いことも確かめ、あれば直す (`<HARNESS_ROOT>/guidelines/core/testing.md`「基本原則」)。エージェントからの実行では pass したテストの警告が表示されないことがあるので、`<HARNESS_ROOT>/guidelines/core/verification.md`「5. ランナーが pass したテストの出力を隠した」の陽性対照をとってから数える
    - 差分が触れていないテストだけが落ちたときは、`<HARNESS_ROOT>/skills/dev-feat-impl/SKILL.md` Step 3「差分と無関係な失敗の切り分け」の 3 つを 1 回ずつ試す。無関係と分かれば `tests_failing` で止まらず、親にも判断を求めずに、`unrelated_failures` へテストごとに書いて先へ進む。全体の流し直しは繰り返さない
+   - **設計書の「特性と検証」の検証**: 設計書に節があり、当てはまる特性があるときは、検証の手順を実行する。計測のコマンドがプロジェクトに無ければ、計測用のスクリプトかテストを足し、そのパスと実行方法を設計書の「特性と検証」に書く (`docs_updates` に記録する)。計測の結果が目標を満たさなければ、設計の範囲で直して再計測する。直して再計測する回数は、プレイブックが決める。プレイブックが決めていないときは 3 回とする。回数を数え、報告の `verification.attempts` に書く。直した後の再計測を 1 回に数える。検証の実行中に別の変更が入ったら、最後の変更の後に計測し直す
+     - 目標を満たすか、次のどれかに当たったら止めて、計測値、目標、試したこと、届かない理由、選択肢を親に返す: 設計の範囲で直せない (設計書の契約、スコープ、外部の契約を変える必要がある) / 目標を満たすと、正しさ、アクセシビリティ、コスト、納期などの別の制約とぶつかる / 計測できない (環境が無い、データが無い、ツールが無い) / 回数がプレイブックの回数に達した
+     - 計測のコマンドが失敗したときは、計測できなかったとして扱い、失敗の出力を添える。ハーネスのプレイブックが読めないときはハーネスの不備、プロジェクトのプレイブックが読めないときはプロジェクトの不備として、読めないパスと理由を報告する
+     - 設計書に「特性と検証」の節が無いとき、または当てはまる特性が無いときは、検証を実行しない
 5. **実装後のセルフチェック**を行い、結果を報告に残す (下記「実装後のセルフチェック」)
 6. 動作確認の証跡を取る (下記「動作確認の証跡」)
 7. 「4. コメントの自己点検」の抽出をもう一度実行し、`comments.kept` を今の行番号に合わせる (手順 6 でもソースが変わるため)
@@ -147,14 +152,18 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
 
 ## 動作確認の証跡
 
-親は PR の本文に「動作確認」節を作り、ここで取った証跡を載せる (`workflow-create-pr` が埋め込み、スクリーンショットを添付する)。取り方は `evidence.md` に従う。
+親は PR の本文に「動作確認」節を作り、ここで取った証跡を載せる (`workflow-create-pr` が埋め込み、スクリーンショットと動画を添付する)。媒体は `<HARNESS_ROOT>/guidelines/core/verification.md`「証跡の媒体」に従い、静止した見た目・文言・配置はスクリーンショット、動き・操作の連続・タイミングは動画で撮る。取り方は `evidence.md` に従う。
 
 1. `evidence_dir` の中身を消す
-2. **画面に触れる issue**: 手順 2 の golden path E2E の各状態で `evidence.md` のヘルパー `capture` を呼ぶ (ヘルパーが無ければ `evidence.md` のコードで作る)。`E2E_EVIDENCE_DIR=<evidence_dir>/screens` を付けて**golden path の spec だけ**をリトライ 0 回で実行し、生成された png を `Read` で開いて、書いた状態の画面が写っていることを確かめる。全 spec を環境変数付きで回さない (他の機能の画像が混ざる)。**変更の核になる表示** (この issue で新しく出る表示や変わる表示。例: 整形した発言・新しい数値の欄) が、少なくとも 1 枚に写っていることも確かめる。写っていなければ、golden path の入力 (台本のデータ。例: 表示に要る値が応答に含まれない) か撮る時点を直して撮り直す。そのための E2E は増やさない。結果は報告の `evidence.core_display` に書く
+2. **画面に触れる issue**: 媒体を `<HARNESS_ROOT>/guidelines/core/verification.md`「証跡の媒体」に従って決める。
+   - **静止した見た目・文言・配置が判断の対象なら**: golden path の上の変更は、手順 2 の golden path E2E の各状態で `evidence.md` のヘルパー `capture` を呼ぶ。ヘルパーが無ければ `evidence.md` のコードで作る。`E2E_EVIDENCE_DIR=<evidence_dir>/screens` を付けて**golden path の spec だけ**をリトライ 0 回で実行する。全 spec を環境変数付きで回さない (他の機能の画像が混ざる)。生成された png を `Read` で開き、書いた状態の画面が写っていることを確かめる。**変更の核になる表示** (この issue で新しく出る表示や変わる表示。例: 整形した発言・新しい数値の欄) が、少なくとも 1 枚に写っていることも確かめる。写っていなければ、golden path の入力 (台本のデータ。例: 表示に要る値が応答に含まれない) か撮る時点を直して撮り直す。そのための E2E は増やさない。golden path の外の変更は、下の動線外の手順で撮る
+   - **動き・操作の連続・タイミングが判断の対象なら動画を撮る。** golden path の外の変更 (E2E 対象動線に無い、受け入れ基準が単体テストだけ、など) でも撮る。証跡のために E2E テストは増やさず、設計文書の `E2E 対象動線:` も変えない。実アプリを `docs/design/DESIGN.md`「開発・検証コマンド」の手順で起動し、`evidence.md`「動画」の手順で `capture-evidence.sh` に `<SCRATCH>` の steps JSON を渡して撮る。steps JSON はコミットしない。フレームをすべて `Read` で開き、変更の核になる表示や動きが写っていることを確かめる
+   - 動線外の静止した変更も、実アプリを `docs/design/DESIGN.md`「開発・検証コマンド」の手順で起動し、`evidence.md`「動線外の証跡」の手順で `capture-evidence.sh` で撮る。動線外であることだけを理由に撮影を省かない
+   - 結果は報告の `evidence.core_display` に書く
 3. **HTTP API を追加・変更した issue**: dev server を起動し、成功 1 件と主要な失敗 1〜2 件を `curl -sS -i` で実行して `<evidence_dir>/api/` に書く。秘密のマスクと検出は `evidence.md` の手順どおりに行い、検出コマンドが何も出さないことを確かめる
-4. `<evidence_dir>/manifest.json` を書く。`captured_mode` には今回の `mode` を入れる。画面も API も無い issue でも、両方を空配列にして `note` に理由を書いた `manifest.json` を書く
+4. `<evidence_dir>/manifest.json` を書く。`captured_mode` には今回の `mode` を入れる。画面に触れる issue では、`screens` か `videos` の少なくとも一方を埋める。両方を空にできるのは、画面に触れない変更か、実アプリを動かせない場合だけである。そのときは `note` に理由を書く
 
-証跡が撮れない (E2E が golden path の画面に届かない、dev server が起動しない) ときは、その理由を `note` に書いて報告する。証跡のためだけに E2E を増やしたり、期待値から応答を書き起こしたりしない。
+証跡が撮れない (実アプリを動かせない、dev server が起動しない) ときは、その理由を `note` に書いて報告する。証跡のためだけに E2E を増やしたり、期待値から応答を書き起こしたりしない。動線外であることだけを理由に撮影を省かない。
 
 ## 設計との乖離 (2 段構え)
 
@@ -173,6 +182,8 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
 | 契約レベルの設計乖離 (上記) | `contract_break` |
 | `category: test-weakening` の finding を渡された | `test_weakening_suspected` |
 | テストまたは DoD のコマンドが 3 回試みても green にならない (差分と無関係と切り分けた失敗は除く。手順 4) | `tests_failing` |
+| 設計書の「特性と検証」の目標を満たせない (回数に達した、別の制約とぶつかる、設計の範囲で直せない) | `verification_not_met` |
+| 設計書の「特性と検証」を計測できない (環境が無い、データが無い、ツールが無い) | `verification_not_measurable` |
 | issue と参照 docs の情報だけでは実装方針を決められない | `spec_insufficient` |
 
 設計が沈黙・あいまいで、どちらを選んでもゴールと矛盾しない細部 (デフォルト値・命名・エラーメッセージ書式・ライブラリ API の選択等) は自分で決めてよい。決めた内容は報告の `design_decisions` に残す (親が issue コメントで可視化し、ユーザーが乖離に気付ける状態を保つ)。
@@ -195,6 +206,16 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
   "docs_updates": [{ "file": "...", "what": "...", "why": "..." }],
   "design_decisions": [{ "decision": "...", "rationale": "..." }],
   "findings_result": [{ "at": "<file>:<line>", "summary": "<finding の summary>", "severity": "high|medium", "result": "fixed|not_fixed", "note": "<直した方法か、直せなかった理由>", "sites_fixed": ["<直した <file>:<line>>"], "deviation": "<fix_hint と違う直し方をとったときだけ。とった直し方・approach をとらなかった理由・直した sites>" }],
+  "verification": {
+    "status": "met|not_met|not_measurable|none",
+    "target": "目標",
+    "measured": "計測値",
+    "attempts": 0,
+    "tried": ["試したこと"],
+    "reason": "届かない理由",
+    "options": [{ "label": "A", "action": "目標を緩める", "recommended": true, "consequence": "..." }],
+    "recommendation": "推奨と理由"
+  },
   "self_review": {
     "checklist_applied": true,
     "change_types": ["<早見表の種類。当てはまらない変更は「その他」>"],
@@ -210,11 +231,11 @@ dev-feat-impl の 1 issue (または設計書と確定した要件) を実装す
     "notes": ""
   },
   "ui_evidence": { "screenshots": ["<生成された png の絶対パス>"], "widths": [0], "note": "UI に触れない場合は screenshots を空配列にし note に理由" },
-  "evidence": { "manifest_path": "<evidence_dir>/manifest.json", "core_display": { "shown": true, "what": "<変更の核になる表示>", "file": "<それが写った screens[].file>", "reason": "<shown が false のときだけ。画面に触れない / 動線外の変更 / E2E 対象動線: なし / 直しても写せなかった理由>" } }
+  "evidence": { "manifest_path": "<evidence_dir>/manifest.json", "core_display": { "shown": true, "what": "<変更の核になる表示や動き>", "file": "<それが写った screens[].file か videos[].file>", "reason": "<shown が false のときだけ。画面に触れない / 実アプリを動かせない / 直しても写せなかった理由>" } }
 }
 ```
 
-該当が無い項目も空配列で必ず埋める (`issue` / `mode` は親の指定値の写しで、トレーサビリティ用。issue が無いときの `issue` は 0 とする)。`ui_evidence` と `evidence` は役割が違うので両方埋める。`ui_evidence` は、手順 3 で自分が開いて見た視覚テストの png の記録である。`evidence` は PR 本文に載せる動作確認の証跡で、`status` が `done` のときは必ず `manifest.json` を指す。`findings_result` は `mode: fix` のときだけ、対象の finding 1 件につき 1 項目を書く (`mode: implement` では空配列)。親は `test_result` / `dod_result` の exit_code と `self_review.checklist_applied` を確かめる。`basic_checks` の 4 つが空でないことと `change_types` が空でないことも確かめてから done と扱う。`change_types` に「その他」がある場合は `other` の各項目に `summary` / `axes` (`spec` / `layer` / `artifact`) / `answers` (4 問い) が埋まっていることを確かめる。`comments.kept` が `added-comments.sh` の出力と行単位で一致することも確かめる。**UI に触れる issue では `ui_evidence.screenshots` が空でないことも検収対象**になる。親もレビューも画像を開かないので、画像を見て確かめるのは自分だけである。`self_review` は、報告の直前に自分の差分とテストへ適用した結果である。手順は「実装後のセルフチェック」と `<HARNESS_ROOT>/guidelines/core/testing.md`「セルフレビューチェックリスト」に従う。該当テストはその場で書き直してから報告する。**適用せずに `true` を書かない** — 下流のレビュワーが同じ観点で検査するため、虚偽は露見して確認レビューで残存と判定されるだけである。`basic_checks` は該当が無くても「なし」と書いて 4 つすべてを埋める。
+該当が無い項目も空配列で必ず埋める (`issue` / `mode` は親の指定値の写しで、トレーサビリティ用。issue が無いときの `issue` は 0 とする)。`verification` は設計書の「特性と検証」の検証の結果を、設計書の形で書く。検証が無いときは `verification.status` を `none` にし、外側の `status` は `done` にする。目標を満たすときは `verification.status` を `met` にし、外側の `status` は `done` にする。目標を満たせないときは `verification.status` を `not_met`、外側の `status` を `escalate`、`reason` を `verification_not_met` にする。計測できないときは `verification.status` を `not_measurable`、外側の `status` を `escalate`、`reason` を `verification_not_measurable` にする。検証が無いときも `verification` を書き、`status` を `none` にする。`ui_evidence` と `evidence` は役割が違うので両方埋める。`ui_evidence` は、手順 3 で自分が開いて見た視覚テストの png の記録である。`evidence` は PR 本文に載せる動作確認の証跡で、`status` が `done` のときは必ず `manifest.json` を指す。`findings_result` は `mode: fix` のときだけ、対象の finding 1 件につき 1 項目を書く (`mode: implement` では空配列)。親は `test_result` / `dod_result` の exit_code と `self_review.checklist_applied` を確かめる。`basic_checks` の 4 つが空でないことと `change_types` が空でないことも確かめてから done と扱う。`change_types` に「その他」がある場合は `other` の各項目に `summary` / `axes` (`spec` / `layer` / `artifact`) / `answers` (4 問い) が埋まっていることを確かめる。`comments.kept` が `added-comments.sh` の出力と行単位で一致することも確かめる。**UI に触れる issue では、`evidence` の `screens` か `videos` が空でないことも検収対象**になる。`ui_evidence` は視覚テストがある場合の記録で、PR の証跡は `evidence` の manifest が持つ。親もレビューも画像と動画を開かないので、画像と動画のフレームを見て確かめるのは自分だけである。`self_review` は、報告の直前に自分の差分とテストへ適用した結果である。手順は「実装後のセルフチェック」と `<HARNESS_ROOT>/guidelines/core/testing.md`「セルフレビューチェックリスト」に従う。該当テストはその場で書き直してから報告する。**適用せずに `true` を書かない** — 下流のレビュワーが同じ観点で検査するため、虚偽は露見して確認レビューで残存と判定されるだけである。`basic_checks` は該当が無くても「なし」と書いて 4 つすべてを埋める。
 
 ## 範囲外 (やらないこと)
 

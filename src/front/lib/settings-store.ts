@@ -17,6 +17,8 @@ type SettingsApi = {
   replace(entries: KeymapEntry[], revision?: string, leader?: string): Promise<KeymapConfig | null>;
   saveImprovement(input: ImprovementInput): Promise<void>;
   saveDefaultAgent(input: DefaultAgentInput): Promise<void>;
+  saveBackup(input: { retentionDays: number }): Promise<{ retentionDays: number }>;
+  saveAutoUpdate(input: { intervalMinutes: number }): Promise<void>;
 };
 
 const apiMessage = z.object({ error: z.object({ message: z.string() }) });
@@ -61,6 +63,24 @@ export function createSettingsApi(fetcher: typeof fetch): SettingsApi {
         body: JSON.stringify(input),
       });
       await body(response, "全体の AI の設定を保存できませんでした。");
+    },
+    async saveBackup(input) {
+      const response = await fetcher("/api/settings/backup", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      return z
+        .object({ retentionDays: z.number().int().min(1).max(365) })
+        .parse(await body(response, "保存する日数を保存できませんでした。"));
+    },
+    async saveAutoUpdate(input) {
+      const response = await fetcher("/api/settings/auto-update", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      await body(response, "自動の更新の設定を保存できませんでした。");
     },
   };
 }
@@ -184,6 +204,14 @@ export function createSettingsStore(
     await api.saveDefaultAgent(input);
     await refreshAfterSave();
   };
+  const saveBackup = async (retentionDays: number) => {
+    await api.saveBackup({ retentionDays });
+    await refreshAfterSave();
+  };
+  const saveAutoUpdate = async (input: { intervalMinutes: number }) => {
+    await api.saveAutoUpdate(input);
+    await refreshAfterSave();
+  };
   return {
     snapshot: () => current,
     readRevision: () => readRevision,
@@ -196,6 +224,8 @@ export function createSettingsStore(
     keymap,
     saveImprovement,
     saveDefaultAgent,
+    saveBackup,
+    saveAutoUpdate,
   };
 }
 

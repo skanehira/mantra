@@ -91,7 +91,7 @@ export function FileView({
   scope: FileScope;
   url: string;
   path: string;
-  startLine: number;
+  startLine?: number;
   flashEnd?: number;
   initialContent?: FileContentResponse;
   onResolved?: (available: boolean) => void;
@@ -229,7 +229,7 @@ export function FileView({
       ? "ファイルの変更を確認できませんでした。:e で読み直します"
       : null;
   const title = `${singleLine((!error && data?.shownPath) || path)}  ${data && !error ? `${sizeLabel(data.size)}  ` : ""}読み取り専用`;
-  const initial = Math.min(startLine, lines.length - 1);
+  const initial = Math.min(startLine ?? 0, lines.length - 1);
   const view = fileViewName(files.range, path);
   return (
     <Frame title={title} side="main" active>
@@ -242,7 +242,7 @@ export function FileView({
         <FileBuffer
           lines={lines}
           viewName={view}
-          startLine={initial}
+          startLine={startLine === undefined ? undefined : initial}
           onReady={(handle) => {
             flashing.current.handle = handle;
             if (flashEnd !== undefined)

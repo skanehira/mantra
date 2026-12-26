@@ -37,7 +37,11 @@ export function itemRows(window: HTMLElement): HTMLElement[] {
 }
 
 function rowText(row: HTMLElement): string {
-  return row.querySelector(".item-text")?.textContent ?? row.textContent ?? "";
+  const content = row.querySelector(".item-text");
+  if (!content) return row.textContent ?? "";
+  const clone = content.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent ?? "";
 }
 
 export function itemTexts(window: HTMLElement): string[] {

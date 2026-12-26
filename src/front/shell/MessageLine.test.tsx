@@ -47,7 +47,7 @@ function mount(display?: WorkspaceDisplay, previous?: MessageHistory) {
   };
 }
 
-it("（US-024）空の入力欄で送ると、ステータス行のすぐ上の 1 行にエラーのメッセージが出て、次のキーで消え、その行も無くなる", async () => {
+it("（US-024）空の入力欄で送ると、操作したウィンドウの下に 1 行のエラーのメッセージが出て、次のキーで消え、その行も無くなる", async () => {
   const f = mount();
   act(() => {
     f.controller.openPrompt({
@@ -62,19 +62,19 @@ it("（US-024）空の入力欄で送ると、ステータス行のすぐ上の 
     await f.controller.submitPrompt(" ");
   });
   const shown = f.line();
-  const statusBelow = shown?.nextElementSibling?.getAttribute("role");
+  const inWindow = shown?.closest("[data-main-window]") !== null;
   const text = shown?.textContent;
   f.press("a");
   expect({
     role: shown?.getAttribute("role"),
     text,
-    statusBelow,
+    inWindow,
     after: f.line(),
     prompt: f.controller.snapshot().prompt?.label,
   }).toEqual({
     role: "alert",
     text: "! 内容が空です。書いてから送ってください",
-    statusBelow: "status",
+    inWindow: true,
     after: null,
     prompt: "指示",
   });
@@ -277,4 +277,41 @@ it("別画面への移動中に一覧を読み直しても、残ったプロジ�
   await act(async () => current!.controller.command("messages clear"));
   await store.save("A", async () => "q");
   expect(current!.messages.snapshot()).toEqual([]);
+});
+
+it("表示先を切り替えて分割の構成を 1 つに戻すときは、すべてのウィンドウの下の行に出していたコマンド行とメッセージを閉じる", async () => {
+  const a = { id: "A", name: "仕事", projectIds: [] };
+  let current!: ReturnType<typeof mount>;
+  const store = createWorkspaceStore({
+    storage: { getItem: () => "A", setItem: () => {} },
+    api: {
+      list: async () => [a, { id: "B", name: "個人", projectIds: [] }],
+      create: async () => a,
+      contains: async () => false,
+      homeTerminal: async () => false,
+    },
+    display: (next) => {
+      if (next) current = mount(next);
+      else {
+        act(() => {
+          current.stop();
+          cleanup();
+        });
+      }
+    },
+  });
+  await store.open("/");
+  act(() => current.controller.openCommand());
+  act(() => current.controller.notify("閉じるメッセージ"));
+  expect({
+    command: current.controller.snapshot().command,
+    notice: current.controller.snapshot().notice,
+  }).toEqual({ command: "", notice: { message: "閉じるメッセージ", kind: "info" } });
+  await store.select("B");
+  expect({
+    command: current.controller.snapshot().command,
+    notice: current.controller.snapshot().notice,
+    commandInput: screen.queryByRole("textbox", { name: "コマンド" }),
+    message: current.line(),
+  }).toEqual({ command: null, notice: null, commandInput: null, message: null });
 });

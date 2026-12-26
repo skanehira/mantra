@@ -40,6 +40,8 @@ const conversationCard = (values: Partial<InboxCard> = {}): InboxCard => ({
   activity: null,
   progress: null,
   tree: null,
+  merge: null,
+  prMerge: null,
   ...values,
 });
 
@@ -211,6 +213,43 @@ describe(":status の対象の会話", () => {
     },
   );
 
+  it.each([
+    ["タイムライン", "timeline", "c"],
+    ["ファイルツリー", "file-tree", "c"],
+  ] as const)(
+    "右のウィンドウで%sの案内を出しているときは、会話が特定できないというエラーを出す",
+    async (_case, view, target) => {
+      const f = setup("/");
+      f.right(view, target);
+      await f.run(["pending"]);
+      expect(f.setStatus).not.toHaveBeenCalled();
+      expect(f.notices).toEqual([{ message: noConversationMessage, kind: "error" }]);
+    },
+  );
+
+  it("右のウィンドウでストックの 1 件の表示の案内を出しているときは、会話が特定できないというエラーを出す", async () => {
+    const f = setup("/");
+    f.controller.openRight({ view: "stock-item", target: "item1", parent: "c" }, { focus: false });
+    f.controller.update({ active: "right" });
+    await f.run(["pending"]);
+    expect(f.setStatus).not.toHaveBeenCalled();
+    expect(f.notices).toEqual([{ message: noConversationMessage, kind: "error" }]);
+  });
+
+  it.each(["thread", "stock-thread"] as const)(
+    "右のウィンドウでスレッドの表示 (%s) の案内を出していても、スレッドは変えられないというエラーを出す",
+    async (view) => {
+      const f = setup("/");
+      f.controller.openRight({ view, target: "t", parent: "c" }, { focus: false });
+      f.controller.update({ active: "right" });
+      await f.run(["pending"]);
+      expect(f.setStatus).not.toHaveBeenCalled();
+      expect(f.notices).toEqual([
+        { message: "スレッドのステータスは変えられません", kind: "error" },
+      ]);
+    },
+  );
+
   it("右のウィンドウでストックの 1 件の表示を出しているときは、parent の会話のステータスを変える", async () => {
     const f = setup();
     f.controller.openRight({ view: "stock-item", target: "item1", parent: "c" }, { focus: false });
@@ -221,7 +260,6 @@ describe(":status の対象の会話", () => {
   });
 
   it.each([
-    ["プロジェクトの worktree", "worktree", "p"],
     ["プロジェクトのファイルツリー", "project-file-tree", "p"],
     ["バックアップの一覧", "backups", "settings"],
     ["メッセージの一覧", "messages", ""],
@@ -307,6 +345,7 @@ describe(":status のボードとツリーの対象", () => {
     ["プロジェクトの下の行", "project:p:conversation:c", "instruction"],
     ["要対応の行", "urgent:conversation:c", "instruction"],
     ["PR 待ちの行", "project:p:conversation:c", "waiting"],
+    ["マージ承認待ちの行", "project:p:conversation:c", "merge_approval"],
   ] as const)(
     "左のツリーでフォーカスした会話の行 (%s) は手動のステータスでツリーから消えるので、成功のメッセージを出さない",
     async (_case, line, sign) => {
@@ -402,7 +441,10 @@ describe(":status の対象を引く lookup", () => {
         colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversationTotal: 1,
-        conversations: [{ id: "tree", title: "t", sign: "waiting", unread: false }],
+        conversations: [
+          { id: "tree", title: "t", sign: "waiting", unread: false },
+          { id: "merge", title: "m", sign: "merge_approval", unread: false },
+        ],
         terminals: [],
       },
     ],
@@ -443,6 +485,7 @@ describe(":status の対象を引く lookup", () => {
   it.each([
     ["要対応の行", "urgent:conversation:urgent", "decision"],
     ["プロジェクトの会話の行", "project:p:conversation:tree", "waiting"],
+    ["マージ承認待ちの行", "project:p:conversation:merge", "merge_approval"],
   ] as const)("ツリーの%sから記号を返す", (_case, id, sign) => {
     const lookup = createStatusCardLookup({
       url: () => "/",

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { projects, questions, workspaces, worktrees } from "../../../../shared/db/schema";
+import {
+  conversationPullRequests,
+  projects,
+  questions,
+  workspaces,
+  worktrees,
+} from "../../../../shared/db/schema";
 import { switcherResponseSchema, type SwitcherResponse } from "../../../../shared/inbox/schema";
 import { inboxFixture } from "../test-support";
 
@@ -10,18 +16,54 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
   const read = async () =>
     switcherResponseSchema.parse(await (await f.request("/api/switcher")).json());
 
-  it("一覧のセクションに入らない完了や設計完了の会話は候補に出ない", async () => {
+  it("（US-090）一覧のセクションに入らない完了や設計完了の会話は候補に出ず、マージ承認の工程で承認を待つ会話は候補に出る", async () => {
     f.conversation("done", { stage: "done", stageChangedAt: 30, runState: "idle" });
     f.conversation("design-done", {
       stage: "design_completed",
       stageChangedAt: 30,
       runState: "idle",
     });
+    f.conversation("merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
+    f.conversation("pr-wait", { stage: "implement", stageChangedAt: 30, runState: "idle" });
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "pr-wait",
+        url: "https://github.com/o/r/pull/12",
+        source: "reported",
+        number: 12,
+        state: "open",
+        checks: "running",
+        createdAt: 200,
+      })
+      .run();
     f.conversation("done-working", { stage: "done", stageChangedAt: 30, runState: "working" });
     f.conversation("working", { stage: "implement", stageChangedAt: 30, runState: "working" });
     const body = await read();
-    expect(ids(body.conversations).sort()).toEqual(["done-working", "working"]);
-    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(2);
+    expect(ids(body.conversations).sort()).toEqual(["done-working", "merge", "pr-wait", "working"]);
+    expect(body.conversations.find(({ id }) => id === "merge")).toEqual({
+      id: "merge",
+      projectId: "p",
+      title: "merge",
+      sign: "merge_approval",
+      unread: false,
+      status: "",
+      lastActivityAt: 100,
+      worktreeName: null,
+      agent: "claude",
+    });
+    expect(body.conversations.find(({ id }) => id === "pr-wait")).toEqual({
+      id: "pr-wait",
+      projectId: "p",
+      title: "pr-wait",
+      sign: "waiting",
+      unread: false,
+      status: "PR #12 · CI の実行中",
+      lastActivityAt: 100,
+      worktreeName: null,
+      agent: "claude",
+    });
+    expect(body.projects.find(({ id }) => id === "p")?.conversationCount).toBe(4);
   });
 
   it("（US-090）閉じた会話と解除したプロジェクトの会話は候補に出ず、スレッドも候補にしない", async () => {
@@ -53,7 +95,7 @@ describe("切り替えの窓の候補の HTTP API と SQLite", () => {
     });
   });
 
-  it("候補に元の題名、作業場所の名前、AI、件数とその合計を付け、記号・未読・状況・経過を一覧のカードと同じに返す", async () => {
+  it("候補に元の題名、作業場所の名前、AI、件数とその合計を付け、記号は左のツリーの会話の行と同じで、未読・状況・経過は一覧のカードと同じに返す", async () => {
     f.db
       .insert(projects)
       .values({

@@ -44,19 +44,30 @@ export const originSchema = z.enum([
   "merge_conflict",
   "child_merged",
   "command_stopped",
+  "pr_merge",
 ]);
 export type Origin = z.infer<typeof originSchema>;
 export const questionsSchema = z.array(
   z.object({
     question: z.string(),
     header: z.string(),
-    options: z.array(z.object({ label: z.string(), description: z.string() })),
+    options: z.array(
+      z.object({
+        label: z.string(),
+        description: z.string(),
+        recommended: z.boolean().optional(),
+      }),
+    ),
     multi_select: z.boolean(),
   }),
 );
 export const answersSchema = z.record(
   z.string(),
-  z.object({ choices: z.array(z.string()), text: z.string().nullable() }),
+  z.object({
+    choices: z.array(z.string()),
+    text: z.string().nullable(),
+    images: z.array(z.string().min(1)).max(20).optional(),
+  }),
 );
 export type Answers = z.infer<typeof answersSchema>;
 export const hunkSchema = z.object({
@@ -165,6 +176,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       is_error: z.boolean(),
       content: z.string().optional(),
       lines: z.number().int().nonnegative().optional(),
+      question_answer: z.literal(true).optional(),
       truncated: z.boolean(),
       bytes: z.number(),
       images: z.array(z.object({ id: z.string(), media_type: z.string() })).optional(),
@@ -218,6 +230,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       request_id: z.string(),
       questions: questionsSchema,
       secret: z.array(z.number().int().nonnegative()).optional(),
+      source: z.literal("ask_developer").optional(),
     }),
   ),
   event(
@@ -271,6 +284,7 @@ export const eventSchema = z.discriminatedUnion("type", [
       previous_run_state: runStateSchema.optional(),
       background_tasks: z.number().int().positive().optional(),
       tasks_stopped: z.literal(true).optional(),
+      question_cancelled: z.literal(true).optional(),
     }),
   ),
   event(
@@ -350,11 +364,12 @@ export type StoredEvent = ConversationEvent & {
   createdAt: number;
 };
 
+export function toolResultLines(content: string): string[] {
+  return content.replaceAll("\r\n", "\n").split("\n");
+}
+
 export function toolResultLineCount(content: string): number {
-  return content
-    .replaceAll("\r\n", "\n")
-    .split("\n")
-    .filter((line) => line.trim() !== "").length;
+  return toolResultLines(content).filter((line) => line.trim() !== "").length;
 }
 
 export function publicToolResultPayload(payload: Record<string, unknown>): Record<string, unknown> {
@@ -365,7 +380,9 @@ export function publicToolResultPayload(payload: Record<string, unknown>): Recor
       : typeof rest.lines === "number"
         ? rest.lines
         : 0;
-  return { ...rest, lines };
+  const questionAnswer =
+    typeof content === "string" && content.startsWith("開発者の回答:") ? true : undefined;
+  return { ...rest, lines, ...(questionAnswer ? { question_answer: true } : {}) };
 }
 
 export function publicEvent<T extends ConversationEvent>(event: T): T {

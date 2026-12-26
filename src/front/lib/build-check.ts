@@ -1,7 +1,8 @@
 import { meResponseSchema } from "../../shared/api";
 
-export function createBuildCheck({ build, show }: { build: string; show: () => void }) {
-  let lastObserved = build;
+export function createBuildCheck({ show }: { show: () => void }) {
+  let first: string | undefined;
+  let notified = false;
 
   async function observe(response: Response, signal?: AbortSignal): Promise<void> {
     if (!response.ok) return;
@@ -9,9 +10,13 @@ export function createBuildCheck({ build, show }: { build: string; show: () => v
       const result = meResponseSchema.safeParse(await response.clone().json());
       if (!result.success || signal?.aborted) return;
       const next = result.data.build;
-      if (next === lastObserved) return;
-      lastObserved = next;
-      if (next !== build) show();
+      if (first === undefined) {
+        first = next;
+        return;
+      }
+      if (notified || next === first) return;
+      notified = true;
+      show();
     } catch {
       return;
     }

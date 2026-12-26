@@ -33,6 +33,20 @@ const expectedColumns: Record<string, string[]> = {
     "fetched_at",
     "fetch_error",
     "created_at",
+    "mergeable",
+  ],
+  conversation_merge_queue: ["conversation_id", "queued_at", "resolving_since", "auto_merges"],
+  conversation_pr_merges: [
+    "conversation_id",
+    "url",
+    "number",
+    "state",
+    "waiting_kind",
+    "reason",
+    "auto_fixes",
+    "fix_head_commit",
+    "ci_since",
+    "created_at",
   ],
   conversation_stage_events: ["conversation_id", "seq", "stage", "trigger", "at"],
   conversation_merge_approvals: [
@@ -44,6 +58,11 @@ const expectedColumns: Record<string, string[]> = {
     "created_at",
     "merged_at",
     "merge_commit",
+    "merging_started_at",
+    "merge_phase",
+    "merge_issue",
+    "merge_error",
+    "merge_failed_issues",
   ],
   completion_usage: [
     "id",
@@ -148,6 +167,7 @@ const expectedColumns: Record<string, string[]> = {
     "error",
     "created_at",
     "updated_at",
+    "session",
   ],
   improvement_comments: ["id", "item_id", "author", "body", "changed_diff", "failed", "created_at"],
   improvement_apply_runs: [
@@ -159,6 +179,8 @@ const expectedColumns: Record<string, string[]> = {
     "applied_count",
     "created_at",
     "finished_at",
+    "session",
+    "replying_since",
   ],
   improvement_failure_messages: [
     "id",
@@ -169,6 +191,20 @@ const expectedColumns: Record<string, string[]> = {
     "failed",
     "created_at",
   ],
+  improvement_round_events: [
+    "id",
+    "round_started_at",
+    "at",
+    "step",
+    "kind",
+    "ref_id",
+    "subject",
+    "detail",
+    "count",
+    "total",
+  ],
+  improvement_retry_items: ["kind", "ref_id"],
+  improvement_events: ["id", "improvement_id", "at", "kind", "path", "detail", "count", "failures"],
   workspaces: ["id", "name", "created_at"],
   projects: [
     "id",
@@ -270,7 +306,15 @@ const expectedColumns: Record<string, string[]> = {
     "existing_registration",
     "creation",
   ],
-  conversation_events: ["conversation_id", "seq", "type", "payload", "sdk_uuid", "created_at"],
+  conversation_events: [
+    "conversation_id",
+    "seq",
+    "type",
+    "payload",
+    "sdk_uuid",
+    "created_at",
+    "content_z",
+  ],
   conversation_work: ["conversation_id", "work_time_ms", "growing_since"],
   timeline_imports: ["conversation_id", "journal", "reports", "comments"],
   timeline_reports: ["conversation_id", "through_seq", "created_at", "text", "recap"],
@@ -406,6 +450,13 @@ const expectedIndexes: {
   { table: "notifications", columns: ["created_at", "id"], unique: false, partial: true },
   { table: "stats_tasks", columns: ["ended_at"], unique: false, partial: false },
   { table: "stats_subagent_rounds", columns: ["ended_at"], unique: false, partial: false },
+  {
+    table: "improvement_round_events",
+    columns: ["round_started_at", "at", "id"],
+    unique: false,
+    partial: false,
+  },
+  { table: "improvement_events", columns: ["at", "id"], unique: false, partial: false },
 ];
 
 describe("データベースのスキーマ", () => {
@@ -455,6 +506,18 @@ describe("データベースのスキーマ", () => {
     expect(sqlite.prepare("SELECT id,lesson_id FROM lesson_candidates").all()).toEqual([
       { id: "c", lesson_id: "l" },
     ]);
+  });
+
+  it("改善案を削除すると、改善案のできごとも消える", () => {
+    const { sqlite } = opened;
+    sqlite.exec(`
+      INSERT INTO improvements(id, source, target, title, body, loosens_verification, state, created_at, updated_at)
+      VALUES ('i', 'lessons', 'harness', '題', '本文', 0, 'open', 1, 1);
+      INSERT INTO improvement_events(id, improvement_id, at, kind, count)
+      VALUES ('e1', 'i', 1, 'created', 1), ('e2', 'i', 2, 'apply_succeeded', 1);
+      DELETE FROM improvements WHERE id = 'i';
+    `);
+    expect(sqlite.prepare("SELECT id FROM improvement_events").all()).toEqual([]);
   });
 
   it("DESIGN.md に挙げたインデックスがすべてある", () => {

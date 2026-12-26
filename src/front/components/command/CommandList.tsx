@@ -5,17 +5,18 @@ import { firstKeys, resolveHints } from "../../buffer/hints";
 import { ItemWindow } from "../../items/ItemWindow";
 import type { ConversationSession } from "../../lib/conversation/session";
 import { commandListFooter, commandListLines, type CommandListRow } from "../../lib/commands/lines";
+import { NfIcon, type NfIconName } from "../NfIcon";
 import "./CommandList.css";
 
 export const commandListView = "commands";
 
-const statusPaths = {
-  completed: "m5 8 2 2 4-4",
-  running: "M8 2a6 6 0 1 1-6 6",
-  unresponsive: "M8 3v5m0 3v.5",
-  failed: "m6 6 4 4m0-4-4 4",
-  stopped: "M6 6h4v4H6Z",
-  unknown: "M6 6a2 2 0 1 1 3 1.8L8 9m0 2v.1",
+const statusIcons: Record<CommandListRow["status"], NfIconName> = {
+  completed: "check",
+  running: "loading",
+  unresponsive: "warning",
+  failed: "close",
+  stopped: "debug_stop",
+  unknown: "question",
 };
 
 function renderRow(row: CommandListRow) {
@@ -25,20 +26,7 @@ function renderRow(row: CommandListRow) {
         className={`command-status flex items-center ${row.tone === "doing" || row.tone === "wait" ? "font-bold" : "font-medium"}`}
         style={{ color: `var(--color-${row.tone})` }}
       >
-        <svg
-          aria-hidden="true"
-          width="15"
-          height="15"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="8" cy="8" r="6" opacity={row.status === "running" ? 0.25 : 1} />
-          <path d={statusPaths[row.status]} />
-        </svg>
+        <NfIcon name={statusIcons[row.status]} size={15} />
         <span>{row.word}</span>
       </span>
       {"  "}

@@ -2116,6 +2116,37 @@ describe("設計と差分の表示の部品のウィンドウ", () => {
     });
   });
 
+  it("（US-077）外部の動画は Markdown のかたまりの Enter でもモーダルに並ばず、同じかたまりの画像だけを開く", async () => {
+    const md = (value: string, id: string): LineInfo => ({
+      kind: "text",
+      text: value,
+      id,
+      markdown: true,
+    });
+    const { controller, window } = setup([
+      md(
+        "動画 ![外の動画](https://example.test/spin.webm) ![画像](https://example.test/after.png)",
+        "a",
+      ),
+      md("動画だけ ![外の動画](https://example.test/only.webm)", "b"),
+    ]);
+
+    press(window, "<CR>");
+    const withImage = controller.snapshot().imageModal;
+    act(() => controller.closeImageModal());
+    press(window, "j<CR>");
+    await flush();
+
+    expect({ withImage, onlyVideo: controller.snapshot().imageModal }).toEqual({
+      withImage: {
+        urls: ["https://example.test/after.png"],
+        index: 0,
+        descriptions: ["画像"],
+      },
+      onlyVideo: null,
+    });
+  });
+
   it("Markdown のかたまりで Enter を押すと、画像が無ければかたまりの最初の描き終えた図からモーダルに出し、画像があれば画像を出す", async () => {
     const svgs: Record<string, string> = {
       "graph TD": '<svg width="100%" viewBox="0 0 200 100"><text>TD</text></svg>',

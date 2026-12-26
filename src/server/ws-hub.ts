@@ -353,7 +353,19 @@ export class WsHub {
       this.refreshUsageProviders();
     } else if (notice.kind === "improvement_state") this.settingsChanged();
     else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);
-    else if (notice.kind === "usage_windows") this.usageWindowsChanged();
+    else if (notice.kind === "conversations_deleted") {
+      const ids = notice.conversations.map(({ conversation_id }) => conversation_id);
+      const projectIds = [...new Set(notice.conversations.map(({ project_id }) => project_id))];
+      const changed = () => this.inbox(ids, projectIds);
+      if (!this.notifications) {
+        changed();
+        return;
+      }
+      void this.notifications
+        .dismissDeleted(notice.notifications)
+        .catch((error: unknown) => this.notificationError?.(error))
+        .finally(changed);
+    } else if (notice.kind === "usage_windows") this.usageWindowsChanged();
     else if (notice.kind === "notice") {
       const { kind: _, ...alert } = notice;
       this.updateNotifications(() => this.notifications?.recordAlert(alert));

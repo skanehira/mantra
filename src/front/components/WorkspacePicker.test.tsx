@@ -3,7 +3,7 @@ import { inboxFixture } from "../lib/inbox.test-support";
 import { fullMotion } from "./working-line";
 import { workspaceTab } from "../lib/workspaces/store.test-support";
 import { createWorkspaceApi } from "../lib/workspaces/api";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { it, expect, vi } from "vite-plus/test";
 import { BufferController } from "../buffer/controller";
@@ -17,6 +17,13 @@ import { Buffer } from "../buffer/Buffer";
 import { ItemWindow } from "../items/ItemWindow";
 import { Board } from "./board/Board";
 const board = <Board label="一覧のボード" viewName="inbox" posKey="/:main:inbox" columns={[]} />;
+
+function textWithoutIcons(element: Element | null | undefined) {
+  if (!element) return null;
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
 
 function pendingResult<T>() {
   let resolve!: (value: T) => void;
@@ -106,6 +113,30 @@ async function setup(beforeCreate?: () => Promise<void>) {
   return { store, controller, request, spaces, view };
 }
 
+it("（US-002）ワークスペースの選択と候補のアイコンは Nerd Font のグリフで描かれる", async () => {
+  await setup();
+  const toggle = screen.getByRole("button", { name: "ワークスペース" });
+  const glyphs = (element: Element) =>
+    [...element.querySelectorAll(".nf")].map((icon) => icon.textContent);
+  const toggleGlyphs = glyphs(toggle);
+  fireEvent.click(toggle);
+  const choices = screen.getByRole("group", { name: "ワークスペースの候補" });
+  const choiceGlyphs = (name: string) => glyphs(within(choices).getByRole("button", { name }));
+  expect({
+    toggle: toggleGlyphs,
+    all: choiceGlyphs("すべてのワークスペース"),
+    workspace: choiceGlyphs("仕事"),
+    move: choiceGlyphs("登録済みのプロジェクトを移す"),
+    remove: choiceGlyphs("このワークスペースを削除"),
+  }).toEqual({
+    toggle: ["\uEBD2", "\uEAB4"],
+    all: ["\uEACD"],
+    workspace: ["\uEBD2"],
+    move: ["\uEA9C"],
+    remove: ["\uEA81"],
+  });
+});
+
 it("ツリーを閉じてもステータス行に現在名を残し、Space w で候補を開いて選べる", async () => {
   const { controller, store } = await setup();
   act(() => controller.toggleTree());
@@ -144,7 +175,7 @@ it("登録先の確定までパスを補完せず、入力後にワークスペ�
   expect(screen.getByRole("status").textContent).toBe("INSERT表示中 仕事");
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
-  expect(target.textContent).toBe("読書会");
+  expect(textWithoutIcons(target)).toBe("読書会");
   expect(path.value).toBe("/work/new");
   expect(store.snapshot().selected?.id).toBe("a");
   expect(screen.getByRole("status").textContent).toBe("INSERT表示中 仕事");
@@ -251,7 +282,7 @@ it("別タブから同じ所属に追加されても登録先とパスを保ち�
     }),
   );
   expect([
-    screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
+    textWithoutIcons(screen.getByRole("button", { name: "登録先のワークスペース" })),
     screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     request.mock.calls.filter(([path]) => path === "/api/projects"),
   ]).toEqual(["個人", "/work/new", []]);
@@ -384,16 +415,16 @@ it.each(["失敗", "配信と競合"])(
         });
       });
       await act(async () => first.resolve(spaces.slice()));
-      expect(target().textContent).toBe("読書会");
+      expect(textWithoutIcons(target())).toBe("読書会");
       await act(async () => {
         latest.resolve(spaces.slice());
         await refresh;
       });
     }
-    expect(target().textContent).toBe("読書会");
+    expect(textWithoutIcons(target())).toBe("読書会");
     expect(store.snapshot().selected?.name).toBe("仕事");
     await drop("q");
-    expect(target().textContent).toBe("読書会");
+    expect(textWithoutIcons(target())).toBe("読書会");
     await act(async () => screen.getByRole("button", { name: "登録する" }).click());
     expect(
       request.mock.calls.filter(([url]) => url === "/api/projects").map(([, init]) => init?.body),
@@ -428,7 +459,7 @@ it("同じ一覧で別のプロジェクトが外れたら登録先と未送信�
     store.receive({ topic: "inbox", type: "changed", seq: 1, payload: { project_ids: ["p"] } }),
   );
   expect([
-    screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
+    textWithoutIcons(screen.getByRole("button", { name: "登録先のワークスペース" })),
     screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     request.mock.calls.filter(([path]) => path === "/api/projects"),
   ]).toEqual(["個人", "/work/new", []]);
@@ -463,7 +494,7 @@ it("登録の送信前後に別プロジェクトが外れても一度だけ送�
   );
   await drop("q");
   expect([
-    screen.getByRole("button", { name: "登録先のワークスペース" }).textContent,
+    textWithoutIcons(screen.getByRole("button", { name: "登録先のワークスペース" })),
     screen.getByRole<HTMLInputElement>("textbox", { name: "プロジェクトのパス" }).value,
     screen.getByRole("alert").textContent,
     request.mock.calls
@@ -472,7 +503,7 @@ it("登録の送信前後に別プロジェクトが外れても一度だけ送�
   ]).toEqual([
     "個人",
     "/work/new",
-    "! パスがありません: /work/new",
+    "/work/new: パスがありません: /work/new",
     [JSON.stringify({ path: "/work/new", workspaceId: "b" })],
   ]);
   expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled();
@@ -515,7 +546,7 @@ it.each(["登録先のワークスペース", "ワークスペース"])(
     await act(async () => screen.getByRole("button", { name: "作成" }).click());
     expect([
       creating.mock.calls,
-      screen.getByRole("button", { name: label }).textContent,
+      textWithoutIcons(screen.getByRole("button", { name: label })),
       store.snapshot().selected?.name,
     ]).toEqual([[[], []], "読書会2", register ? "仕事" : "読書会2"]);
     if (register)
@@ -531,7 +562,7 @@ it("初回の選択を閉じるとショートカットの案内を出さず、�
   const button = ui.container.querySelector("button")!;
   fireEvent.keyDown(screen.getByRole("button", { name: "仕事" }), { key: "Escape" });
   expect(button).toHaveFocus();
-  expect(button.parentElement?.textContent).toBe("ワークスペース選んでください");
+  expect(textWithoutIcons(button.parentElement)).toBe("ワークスペース選んでください");
 });
 
 it("登録先の確定前に表示先の候補を閉じると、元の登録先に戻って確定と取り消しができる", async () => {
@@ -606,7 +637,9 @@ it("登録先で送信中の名前を左上から重ねて送れず、成功し�
   submit("ワークスペース", " 読書会 ");
   expect(send.mock.calls).toEqual([[]]);
   await act(async () => pending.resolve());
-  expect(screen.getByRole("button", { name: "登録先のワークスペース" }).textContent).toBe("読書会");
+  expect(textWithoutIcons(screen.getByRole("button", { name: "登録先のワークスペース" }))).toBe(
+    "読書会",
+  );
   expect(store.snapshot().selected?.name).toBe("仕事");
 });
 
@@ -637,7 +670,7 @@ it("左上の案内は表示先を選ぶキーの変更と無効化に追従す�
     stop = controller.start();
   });
   const label = () =>
-    screen.getByRole("button", { name: "ワークスペース" }).parentElement?.textContent;
+    textWithoutIcons(screen.getByRole("button", { name: "ワークスペース" }).parentElement);
   expect(label()).toBe("ワークスペースSpace p仕事");
   disabled = true;
   await act(async () => notify());
@@ -731,11 +764,11 @@ it("登録先で確定前に移動した候補は、再表示されても同じ�
   fireEvent.keyDown(screen.getByRole("button", { pressed: true }), { key: "j" });
   spaces.splice(1, 0, { id: "c", name: "読書会", projectIds: [] });
   await drop("q");
-  expect(target().textContent).toBe("仕事");
+  expect(textWithoutIcons(target())).toBe("仕事");
   const personal = screen.getByRole("button", { name: "個人" });
   expect(personal).toHaveFocus();
   await act(async () => personal.click());
-  expect(target().textContent).toBe("個人");
+  expect(textWithoutIcons(target())).toBe("個人");
   expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toHaveFocus();
   fireEvent.click(target());
   fireEvent.keyDown(screen.getByRole("button", { pressed: true }), { key: "k" });
@@ -776,7 +809,7 @@ it("登録先を選び直すときは再表示後も作成ボタンに戻り、�
   await drop("q");
   expect(save()).toHaveFocus();
   await act(async () => save().click());
-  expect(target().textContent).toBe("読書会");
+  expect(textWithoutIcons(target())).toBe("読書会");
   expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toHaveFocus();
 });
 
@@ -900,31 +933,36 @@ it("同じ画面を作り直しても移動候補を保ち、取り消すと現�
   expect(screen.getByRole("button", { name: "ワークスペース" })).toHaveFocus();
 });
 
-it("ツリーを閉じ、検索からボードに戻って移動を取り消すと、ボードでキーを受け付ける", async () => {
+it("ツリーを閉じ、検索の欄を閉じてボードに戻って移動を取り消すと、ボードでキーを受け付ける", async () => {
   const { controller } = await reloadingForm(undefined, board);
   const user = userEvent.setup();
   const main = screen.getByLabelText("一覧のボード");
   act(() => controller().toggleTree());
   await user.keyboard("/order");
+  const search = screen.getByRole("textbox", { name: "検索" });
   await user.click(main);
+  expect(search).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(main).toHaveFocus();
   await user.keyboard(" w");
   await user.click(screen.getByRole("button", { name: "登録済みのプロジェクトを移す" }));
   expect(screen.getByRole("combobox", { name: "移動元" })).toHaveFocus();
   await user.keyboard("{Escape}");
   expect(main).toHaveFocus();
   await user.keyboard("/");
-  expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("order");
+  expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("");
 });
 
-it("ボードへ戻ってコマンドを開き直したときは直前の欄を置き換え、検索への切り替えでも入力できる", async () => {
+it("コマンド行を開いたままボードを押すとコマンド行にフォーカスが戻り、閉じてから検索に切り替えても入力できる", async () => {
   await reloadingForm(undefined, board);
   const user = userEvent.setup();
   const main = screen.getByLabelText("一覧のボード");
   await user.keyboard(":old");
   await user.click(main);
-  await user.keyboard(":x");
-  expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("x");
-  await user.click(main);
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  expect(command).toHaveValue("old");
+  await user.keyboard("{Escape}");
   await user.keyboard("?order");
   expect(screen.getByRole("textbox", { name: "検索" })).toHaveValue("order");
 });
@@ -1000,6 +1038,77 @@ it("コマンドから削除に移ると対象を示し、取り消した後は�
   await user.keyboard("n:p");
   expect(screen.getByRole("textbox", { name: "コマンド" })).toHaveValue("help");
   expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toEqual([]);
+});
+
+it("主のウィンドウでコマンド行を開いたままツリーの「＋」から登録欄を開き、Esc で「＋」ボタンにフォーカスが戻る", async () => {
+  const { view, controller } = await setup();
+  const { store } = inboxFixture();
+  await act(async () =>
+    view.rerender(
+      <Layout
+        controller={controller}
+        tree={
+          <Tree
+            store={store}
+            route={{ kind: "home" }}
+            motion={fullMotion}
+            schedule={() => () => {}}
+            terminals={{ open: async () => {} }}
+          />
+        }
+        main={board}
+      />,
+    ),
+  );
+  act(() => controller.openCommand());
+  const command = screen.getByRole("textbox", { name: "コマンド" });
+  expect(command).toHaveFocus();
+  const registerButton = screen.getByRole("button", { name: "プロジェクトを登録する" });
+  act(() => registerButton.focus());
+  expect(registerButton).toHaveFocus();
+  act(() => {
+    fireEvent.click(registerButton);
+  });
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  fireEvent.keyDown(target, { key: "Escape" });
+  expect(registerButton).toHaveFocus();
+});
+
+it("ツリーでワークスペースの削除確認に n と答えると、主のウィンドウではなくツリーに戻る", async () => {
+  const { controller } = await workspaceScreen("other");
+  const workspaceButton = screen.getByRole("button", { name: "ワークスペース" });
+  const treeFocus = vi.fn(() => {
+    workspaceButton.focus();
+  });
+  act(() => {
+    controller.registerWindow("tree", {
+      focus: treeFocus,
+      lines: () => [],
+      position: () => ({ line: 0, column: 0, topLine: 0 }),
+      place: () => {},
+      view: "tree",
+      name: "ツリー",
+      posKey: "tree",
+      url: "/",
+      scrollCursor: () => {},
+    });
+  });
+  act(() => controller.openCommand());
+  act(() => {
+    controller.focus("tree");
+  });
+  treeFocus.mockClear();
+  act(() => workspaceButton.focus());
+  fireEvent.click(workspaceButton);
+  fireEvent.click(screen.getByRole("button", { name: "このワークスペースを削除" }));
+  expect(screen.getByLabelText("操作の確認")).toBeVisible();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "n" });
+  expect({
+    active: controller.snapshot().active,
+    treeFocused: treeFocus.mock.calls.length,
+    confirmation: controller.snapshot().confirmation,
+  }).toEqual({ active: "tree", treeFocused: 1, confirmation: null });
 });
 
 it("検索から削除に移って y で確定し、確認の後に対象へプロジェクトが移っていたら削除されずにメッセージ行に案内を出す", async () => {
@@ -1153,7 +1262,7 @@ it("表示中の所属が削除されたら候補が 1 件でも選び直しを�
   expect(
     screen.getByText("表示中のワークスペースが削除されました。表示先を選び直してください。"),
   ).toBeVisible();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+  expect(screen.getAllByRole("button").map((b) => textWithoutIcons(b))).toEqual([
     "選んでください",
     "すべてのワークスペース",
     "個人",
@@ -1196,7 +1305,7 @@ it("（US-001）ワークスペースが 1 つも無いと、閉じられない�
   fireEvent.keyDown(name, { key: "Escape" });
   expect([
     screen.getByText("ワークスペースがありません。最初のワークスペースを作成してください。"),
-    screen.getAllByRole("button").map((button) => button.textContent),
+    screen.getAllByRole("button").map((button) => textWithoutIcons(button)),
     screen.getByRole("textbox", { name: "名前" }),
   ]).toEqual([expect.anything(), ["作成"], name]);
   expect(name).toHaveFocus();
@@ -1399,7 +1508,7 @@ it("登録欄を開いたままでも左上で削除を確認でき、取り消�
   expect(path).toHaveFocus();
 });
 
-it("登録のパスは1行で入力し、IME変換中のEnterでは登録しない", async () => {
+it("登録のパスは複数行で入力でき、IME変換中のEnterでは登録も補完もしない", async () => {
   const { controller, request } = await setup();
   act(() => controller.options.workspace?.register());
   await act(async () =>
@@ -1410,7 +1519,7 @@ it("登録のパスは1行で入力し、IME変換中のEnterでは登録しな�
   const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
   fireEvent.change(path, { target: { value: "j k / test\npath" } });
   fireEvent.keyDown(path, { key: "Enter", isComposing: true });
-  expect(path).toHaveValue("j k / testpath");
+  expect(path).toHaveValue("j k / test\npath");
   expect(request.mock.calls.filter((args) => args[0] === "/api/projects")).toEqual([]);
   fireEvent.keyDown(path, { key: "Escape" });
   expect(controller.snapshot().prompt).toBeNull();
@@ -1493,7 +1602,7 @@ it("補完を閉じたまま所属の再確認を終え、入力を変えて候�
   await act(async () => fireEvent.change(path(), { target: { value: "~/sh" } }));
   fireEvent.keyDown(path(), { key: "Enter" });
   expect(path()).toHaveValue("~/shop/");
-  expect(screen.getByText("Enter 登録する Esc キャンセル")).toBeVisible();
+  expect(screen.getByText("Enter 登録する Shift+Enter 改行 Esc キャンセル")).toBeVisible();
   fireEvent.keyDown(path(), { key: "Tab" });
   const submit = screen.getByRole("button", { name: "登録する" });
   expect(submit).toHaveFocus();
@@ -1528,7 +1637,7 @@ it("左上の候補の先頭で「すべてのワークスペース」を選ぶ�
   expect(
     within(choices)
       .getAllByRole("button")
-      .map((button) => button.textContent),
+      .map((button) => textWithoutIcons(button)),
   ).toEqual([
     "すべてのワークスペース",
     "仕事✓",
@@ -1540,7 +1649,7 @@ it("左上の候補の先頭で「すべてのワークスペース」を選ぶ�
   await act(async () =>
     within(choices).getByRole("button", { name: "すべてのワークスペース" }).click(),
   );
-  expect([store.snapshot().selected, toggle.textContent]).toEqual([
+  expect([store.snapshot().selected, textWithoutIcons(toggle)]).toEqual([
     { id: "all", name: "すべてのワークスペース", projectIds: ["p"] },
     "すべてのワークスペース",
   ]);
@@ -1548,7 +1657,7 @@ it("左上の候補の先頭で「すべてのワークスペース」を選ぶ�
   expect(
     within(screen.getByRole("group", { name: "ワークスペースの候補" }))
       .getAllByRole("button")
-      .map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+      .map((button) => [textWithoutIcons(button), button.getAttribute("aria-pressed")]),
   ).toEqual([
     ["すべてのワークスペース✓", "true"],
     ["仕事", "false"],
@@ -1608,7 +1717,10 @@ it("保存した選択のない新しいタブでは「すべて」を選ばず�
   await store.open("/");
   render(<ChooseWorkspace store={store} retry={() => {}} />);
   expect(screen.getByRole("button", { name: "仕事" })).toHaveFocus();
-  expect([screens, screen.getAllByRole("button").map((button) => button.textContent)]).toEqual([
+  expect([
+    screens,
+    screen.getAllByRole("button").map((button) => textWithoutIcons(button)),
+  ]).toEqual([
     [null],
     ["選んでください", "すべてのワークスペース", "仕事", "個人", "＋ ワークスペースを作成"],
   ]);
@@ -1665,7 +1777,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
   fireEvent.keyDown(target, { key: "Tab" });
   expect([
     target.getAttribute("aria-expanded"),
-    target.textContent,
+    textWithoutIcons(target),
     screen.getByPlaceholderText("登録先を確定すると入力できます").closest("label")?.textContent,
   ]).toEqual([
     "false",
@@ -1677,7 +1789,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
   expect([
     within(screen.getByRole("group", { name: "ワークスペースの候補" }))
       .getAllByRole("button")
-      .map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+      .map((button) => [textWithoutIcons(button), button.getAttribute("aria-pressed")]),
     screen.getByPlaceholderText("登録先を確定すると入力できます").closest("label")?.textContent,
   ]).toEqual([
     [
@@ -1708,7 +1820,319 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
 it("空の一覧の移動ボタンは、ワークスペースの表示中だけ出し、「すべて」の表示中は出さない", async () => {
   const { controller, store } = await setup();
   const { container } = render(<>{controller.options.workspace?.moveButton}</>);
-  expect(container.textContent).toBe("登録済みのプロジェクトを移す");
+  expect(textWithoutIcons(container)).toBe("登録済みのプロジェクトを移す");
   await act(async () => store.select("all"));
-  expect(container.textContent).toBe("");
+  expect(textWithoutIcons(container)).toBe("");
+});
+
+async function registrationForm(
+  respond: (path: string, init?: RequestInit) => Response | Promise<Response>,
+  candidates: Record<string, { name: string; repository: boolean }[]> = {},
+) {
+  const spaces = [
+    { id: "a", name: "仕事", projectIds: [] as string[] },
+    { id: "b", name: "個人", projectIds: [] as string[] },
+  ];
+  const screens: (WorkspaceDisplay | null)[] = [];
+  const store = createWorkspaceStore({
+    storage: { getItem: () => "a", setItem: () => {} },
+    display: (next) => screens.push(next),
+    api: {
+      list: async () => spaces.map((space) => ({ ...space, projectIds: [...space.projectIds] })),
+      homeTerminal: async () => false,
+      contains: async () => true,
+      create: async () => ({ id: "c", name: "読書会", projectIds: [] }),
+    },
+  });
+  await store.open("/");
+  const request = vi.fn<typeof fetch>(async (url, init) => {
+    if (url === "/api/projects" && init?.method === "POST") {
+      const body = JSON.parse(init.body as string) as { path: string };
+      return respond(body.path, init);
+    }
+    if (typeof url === "string" && url.startsWith("/api/path-candidates?")) {
+      const directory = new URLSearchParams(url.split("?")[1]).get("directory") ?? "";
+      return Response.json({
+        entries: candidates[directory] ?? [],
+        repository: false,
+        status: "listed",
+        truncated: false,
+      });
+    }
+    return Response.json({ entries: [], repository: false, status: "listed", truncated: false });
+  });
+  const controller = new BufferController();
+  registerWorkspaceControls(
+    controller,
+    store,
+    createProjectSettingsApi(request),
+    createWorkspaceApi(request),
+  );
+  render(<Layout controller={controller} tree={<div>ツリー</div>} main={<div>一覧</div>} />);
+  act(() => controller.options.workspace?.register());
+  const target = screen.getByRole("button", { name: "登録先のワークスペース" });
+  await act(async () => fireEvent.keyDown(target, { key: "Enter" }));
+  const path = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "プロジェクトのパス" });
+  return { store, controller, request, spaces, screens, target, path };
+}
+
+it("登録の欄に 2 行のパスを書いて Enter を押すと、まとめて登録して最後に登録したプロジェクトの設定を開く", async () => {
+  const { request, spaces, screens, controller, path } = await registrationForm((value) => {
+    const id = value === "/one" ? "p1" : "p2";
+    spaces[0]!.projectIds.push(id);
+    return Response.json({
+      project: { id, name: value.slice(1), path: value, defaultBranch: "main" },
+      restored: false,
+      notes: [value === "/one" ? "GitHub を使いません" : "既定ブランチは main"],
+    });
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "/one\n/two" } }));
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(2),
+  );
+  await waitFor(() => expect(controller.snapshot().prompt).toBeNull());
+  expect(
+    request.mock.calls
+      .filter(([url]) => url === "/api/projects")
+      .map(([, init]) => JSON.parse(init?.body as string)),
+  ).toEqual([
+    { path: "/one", workspaceId: "a" },
+    { path: "/two", workspaceId: "a" },
+  ]);
+  expect(screens.at(-1)).toEqual({
+    space: { id: "a", name: "仕事", projectIds: ["p1", "p2"] },
+    url: "/settings?project=p2",
+    reset: true,
+    note: {
+      projectId: "p2",
+      text: "/one: GitHub を使いません / /two: 既定ブランチは main",
+    },
+  });
+});
+
+it("複数のパスのうち一部が登録できないと、登録できた行だけを消し、できなかった行と理由を欄に残す", async () => {
+  const { request, controller, path } = await registrationForm((value) => {
+    if (value === "/one")
+      return Response.json({
+        project: { id: "p1", name: "one", path: value, defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      });
+    return Response.json(
+      { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
+      { status: 409 },
+    );
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "/one\n/two" } }));
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe("/two: このパスはすでに登録されています。"),
+  );
+  expect(path).toHaveValue("/two");
+  expect(controller.snapshot().prompt).not.toBeNull();
+  expect(screen.getByRole("button", { name: "登録する" })).toBeEnabled();
+  expect(
+    request.mock.calls
+      .filter(([url]) => url === "/api/projects")
+      .map(([, init]) => JSON.parse(init?.body as string).path),
+  ).toEqual(["/one", "/two"]);
+});
+
+it("複数のパスのうち途中の行が登録できなくても、後ろの行の登録を続け、できなかった行だけを残す", async () => {
+  const { request, controller, path } = await registrationForm((value) => {
+    if (value === "/two")
+      return Response.json(
+        { error: { code: "conflict", message: "このパスはすでに登録されています。" } },
+        { status: 409 },
+      );
+    return Response.json({
+      project: { id: value.slice(1), name: value.slice(1), path: value, defaultBranch: "main" },
+      restored: false,
+      notes: [],
+    });
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "/one\n/two\n/three" } }));
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe("/two: このパスはすでに登録されています。"),
+  );
+  expect(path).toHaveValue("/two");
+  expect(controller.snapshot().prompt).not.toBeNull();
+  expect(
+    request.mock.calls
+      .filter(([url]) => url === "/api/projects")
+      .map(([, init]) => JSON.parse(init?.body as string).path),
+  ).toEqual(["/one", "/two", "/three"]);
+});
+
+it("2 行以上のパスでは、カーソルのある行に候補を出し、選ぶとその行だけを置き換える", async () => {
+  const { request, path } = await registrationForm(
+    (value) =>
+      Response.json({
+        project: { id: "p1", name: "new", path: value, defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      }),
+    {
+      "~/src/": [
+        { name: "shop-api", repository: true },
+        { name: "shop-notes", repository: false },
+      ],
+      "~/src/shop-notes/": [{ name: "drafts", repository: true }],
+    },
+  );
+  const value = "~/src/other/\n~/src/sh";
+  await act(async () => fireEvent.change(path, { target: { value } }));
+  path.setSelectionRange(value.length, value.length);
+  await act(async () => fireEvent.select(path));
+  const list = await screen.findByRole("listbox", { name: "補完の候補の一覧" });
+  expect(
+    within(list)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["~/src/shop-api/Git リポジトリ", "~/src/shop-notes/"]);
+  await act(async () => fireEvent.keyDown(path, { key: "ArrowDown" }));
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  expect(path).toHaveValue("~/src/other/\n~/src/shop-notes/");
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("listbox", { name: "補完の候補の一覧" }))
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["~/src/shop-notes/drafts/Git リポジトリ"]),
+  );
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  expect(path).toHaveValue("~/src/other/\n~/src/shop-notes/drafts/");
+  expect(screen.queryByLabelText("補完の候補")).toBeNull();
+  expect(
+    request.mock.calls
+      .map(([url]) => url)
+      .filter((url) => typeof url === "string" && url.startsWith("/api/path-candidates")),
+  ).toEqual([
+    `/api/path-candidates?directory=${encodeURIComponent("~/")}`,
+    `/api/path-candidates?directory=${encodeURIComponent("~/src/")}`,
+    `/api/path-candidates?directory=${encodeURIComponent("~/src/shop-notes/")}`,
+  ]);
+});
+
+it("登録のパス欄で Shift+Enter は改行を入れ、候補も確定せず登録もしない", async () => {
+  const user = userEvent.setup();
+  const { request, controller, path } = await registrationForm(
+    (value) =>
+      Response.json({
+        project: { id: "p1", name: "new", path: value, defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      }),
+    { "~/src/": [{ name: "shop-api", repository: true }] },
+  );
+  path.focus();
+  await user.type(path, "~/src/");
+  await screen.findByRole("listbox", { name: "補完の候補の一覧" });
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(path).toHaveValue("~/src/\n");
+  expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toEqual([]);
+  expect(controller.snapshot().prompt).not.toBeNull();
+  await user.type(path, "/two");
+  expect(path).toHaveValue("~/src/\n/two");
+});
+
+it("Enter を候補を入れるキーから外したときは、候補が開いていても Enter で登録する", async () => {
+  const { request, controller, path } = await registrationForm(
+    (value) =>
+      Response.json({
+        project: { id: "p1", name: "new", path: value, defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      }),
+    { "~/src/": [{ name: "shop-api", repository: true }] },
+  );
+  controller.options.keymap = {
+    load: async () => ({
+      version: 1,
+      entries: [{ context: "prompt-completion", keys: "<CR>", to: null }],
+    }),
+    subscribe: () => () => {},
+    save: async () => {},
+  };
+  let stop!: () => void;
+  await act(async () => {
+    stop = controller.start();
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "~/src/" } }));
+  await screen.findByRole("listbox", { name: "補完の候補の一覧" });
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(1),
+  );
+  expect(
+    JSON.parse(request.mock.calls.find(([url]) => url === "/api/projects")![1]?.body as string),
+  ).toEqual({ path: "~/src/", workspaceId: "a" });
+  stop();
+});
+
+it("送信中に Enter を押しても、登録の要求は行の数だけしか送らない", async () => {
+  const pending = [pendingResult<Response>(), pendingResult<Response>()];
+  let sent = 0;
+  const { request, path } = await registrationForm(() => {
+    const next = pending[sent]!;
+    sent += 1;
+    return next.promise;
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "/one\n/two" } }));
+  await act(async () => {
+    fireEvent.keyDown(path, { key: "Enter" });
+    fireEvent.keyDown(path, { key: "Enter" });
+  });
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(1),
+  );
+  expect(path).toBeDisabled();
+  await act(async () => {
+    pending[0]!.resolve(
+      Response.json({
+        project: { id: "p1", name: "one", path: "/one", defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      }),
+    );
+  });
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(2),
+  );
+  await act(async () => {
+    pending[1]!.resolve(
+      Response.json({
+        project: { id: "p2", name: "two", path: "/two", defaultBranch: "main" },
+        restored: false,
+        notes: [],
+      }),
+    );
+  });
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(2),
+  );
+  expect(
+    request.mock.calls
+      .filter(([url]) => url === "/api/projects")
+      .map(([, init]) => JSON.parse(init?.body as string).path),
+  ).toEqual(["/one", "/two"]);
+});
+
+it("登録の欄を開いているあいだに登録の動作を呼んでも、開き直さず書きかけのパスを保つ", async () => {
+  const { controller } = await setup();
+  act(() => controller.options.workspace?.register());
+  await act(async () =>
+    fireEvent.keyDown(screen.getByRole("button", { name: "登録先のワークスペース" }), {
+      key: "Enter",
+    }),
+  );
+  const path = screen.getByRole("textbox", { name: "プロジェクトのパス" });
+  await act(async () => controller.replacePromptText("/work/new"));
+  const promptId = controller.snapshot().promptId;
+  act(() => controller.options.workspace?.register());
+  expect(controller.snapshot().promptId).toBe(promptId);
+  expect(path).toHaveValue("/work/new");
+  expect(screen.getByRole("button", { name: "登録先のワークスペース" })).toBeVisible();
 });

@@ -218,6 +218,9 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
       .at(-1);
     if (!run) return null;
     const thread = run.threadId ?? (run.state === "failed" ? run.id : null);
+    const threadRow = thread
+      ? db.select().from(improvementApplyRuns).where(eq(improvementApplyRuns.id, thread)).get()
+      : undefined;
     const messages =
       run.state === "failed" && thread
         ? db
@@ -234,6 +237,7 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
       appliedCount: run.appliedCount,
       failures: failureView(run),
       messages,
+      replying: (threadRow?.replyingSince ?? null) !== null,
       createdAt: run.createdAt,
       finishedAt: run.finishedAt,
     };

@@ -75,6 +75,7 @@ export type ItemSource = {
 export type ItemEnv = {
   controller: BufferController | null;
   side: string;
+  splitId?: string;
   view: string;
   rowHeight: number;
   preserveRowPosition: boolean;
@@ -556,7 +557,7 @@ export class ItemModel {
     const searching =
       this.anchor !== null &&
       this.env.preserveRowPosition &&
-      this.env.controller?.searchingItems(this.env.side);
+      this.env.controller?.searchingItems(this.env.side, this.env.splitId);
     const beforeSearch = searching ? this.searchState?.restore : undefined;
     const range = this.selection(beforeSearch ? this.searchIndex(beforeSearch) : this.cursor);
     const selectionKeys = (lines: readonly LineInfo[], from: number, to: number) =>

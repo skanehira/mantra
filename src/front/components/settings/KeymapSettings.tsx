@@ -19,6 +19,7 @@ import { SplitWindowContext, type BufferController } from "../../buffer/controll
 import { displayKeys, eventKey } from "../../buffer/keymap/notation";
 import type { KeymapConfig, KeymapEntry } from "../../buffer/keymap/registry";
 import type { SettingsStore } from "../../lib/settings-store";
+import { NfIcon } from "../NfIcon";
 import {
   contextNames,
   keymapFields,
@@ -437,18 +438,7 @@ export function KeymapSettings({ controller, store, back }: Props) {
         </div>
         <div className="km-row km-tools">
           <label className="km-search">
-            <svg
-              width="17"
-              height="17"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="10.5" cy="10.5" r="7" />
-              <path d="m16 16 5 5" />
-            </svg>
+            <NfIcon name="search" size={17} />
             <input
               data-1p-ignore=""
               ref={search}

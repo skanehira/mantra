@@ -6,13 +6,19 @@ import { EditorView } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
-import { BAR_CURSOR, CONCEALED_CURSOR, CURSOR_LETTER, MARK_CURSOR } from "./theme";
+import {
+  BAR_CURSOR,
+  CONCEALED_CURSOR,
+  CURSOR_LETTER,
+  MARK_CURSOR,
+  SEARCH_HIGHLIGHT,
+} from "./theme";
 import { MARK_CURSOR_CLASS } from "../lib/files/markdown-blocks";
 import { mermaidRenderer } from "../lib/files/markdown-mermaid";
 import { fullMotion } from "../components/working-line";
 import type { ConversationSession } from "../lib/conversation/session";
 import { workingSource } from "../lib/conversation/work-monitor";
-import type { ColumnDef, LineInfo } from "./line";
+import type { ColumnDef, LineInfo, QuoteCardPart } from "./line";
 
 function text(value: string, extra: Partial<LineInfo> = {}): LineInfo {
   return { kind: "text", text: value, ...extra };
@@ -502,6 +508,128 @@ describe("発言の帯と札", () => {
       expect(lineClasses(view.state, 3)).not.toContain("cm-band-ai");
     },
   );
+
+  it("選択式の質問の文と選択肢の行は直前の発言者によらず AI の帯に置き、回答をまとめて送る行は帯の外に置く", async () => {
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
+      {
+        kind: "menu",
+        text: "1.  A. はい  すぐ進める",
+        plain: true,
+        group: "question:0:0",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "2.  選択肢にない (自由に書く)  選ぶと入力欄が開く",
+        plain: true,
+        group: "question:0:free",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "3.  回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+        plain: true,
+        group: "send",
+        seq: 2,
+      },
+    ]);
+    await nextFrame();
+    expect({
+      ask: lineClasses(view.state, 2),
+      choice: lineClasses(view.state, 3),
+      free: lineClasses(view.state, 4),
+      send: lineClasses(view.state, 5),
+    }).toEqual({
+      ask: expect.arrayContaining(["cm-band-ai"]),
+      choice: expect.arrayContaining(["cm-band-ai"]),
+      free: expect.arrayContaining(["cm-band-ai"]),
+      send: expect.not.arrayContaining(["cm-band-ai"]),
+    });
+
+    for (const lineNumber of [4, 5]) {
+      view.dispatch({ selection: { anchor: view.state.doc.line(lineNumber).from } });
+      expect(lineClasses(view.state, lineNumber - 1)).toEqual(
+        expect.arrayContaining(["cm-band-ai"]),
+      );
+      expect(lineClasses(view.state, lineNumber - 1)).not.toContain("cm-band-you");
+    }
+  });
+
+  it("質問の選択肢の説明は名前の下の段に block で出し、最大 46rem で折り返し、選択肢の行の間と最後の下に空きを置く", async () => {
+    const { handle, view } = mount({
+      lines: [{ kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 }],
+    });
+    handle.setTail("question", [
+      {
+        kind: "menu",
+        text: "A. はい",
+        cols: ["A. はい", "1 分ごとに戻す"],
+        plain: true,
+        group: "question:0:0",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "B. いいえ",
+        cols: ["B. いいえ", ""],
+        plain: true,
+        group: "question:0:1",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "選択肢にない (自由に書く)",
+        cols: ["選択肢にない (自由に書く)", "選ぶと入力欄が開く"],
+        plain: true,
+        group: "question:0:free",
+        seq: 2,
+      },
+      {
+        kind: "menu",
+        text: "回答をまとめて送る (0 / 1 件)",
+        cols: ["回答をまとめて送る (0 / 1 件)", "答えていない質問が 1 件ある"],
+        plain: true,
+        group: "send",
+        seq: 2,
+        main: true,
+      },
+    ]);
+    await nextFrame();
+    const rows = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    const rowWith = (value: string) => rows.find((row) => row.textContent?.includes(value))!;
+    const choice = rowWith("A. はい");
+    const description = choice.querySelector<HTMLElement>(".cm-menu-plain-description")!;
+    const noDescription = rowWith("B. いいえ");
+    const free = rowWith("選択肢にない");
+    const send = rowWith("回答をまとめて送る");
+    const sendDescription = send.querySelector<HTMLElement>(".cm-menu-plain-description")!;
+    expect({
+      display: getComputedStyle(description).display,
+      maxWidth: getComputedStyle(description).maxWidth,
+      wrap: getComputedStyle(description).whiteSpace,
+      choicePad: getComputedStyle(choice).paddingBottom,
+      freePad: getComputedStyle(free).paddingBottom,
+      noDescription: noDescription.querySelector(".cm-menu-plain-description"),
+      sendDisplay: getComputedStyle(sendDescription).display,
+      lines: view.state.doc.lines,
+    }).toEqual({
+      display: "block",
+      maxWidth: "46rem",
+      wrap: "normal",
+      choicePad: "4px",
+      freePad: "12px",
+      noDescription: null,
+      sendDisplay: "inline",
+      lines: 5,
+    });
+  });
 
   it("カーソルの行は淡い accent の地を本文の桁に塗り、あなたの発言の帯の地 (raised) と分ける", () => {
     mount({
@@ -1520,6 +1648,7 @@ describe("AI の発言の Markdown の表示", () => {
         endFill: rule(".cm-file-quote-block.cm-file-quote-block-end::before"),
         endLine: rule(".cm-file-quote-block.cm-file-quote-block-end::after"),
         cancel: rule(".cm-line.cm-quote-line.cm-quote-last.cm-quote-before-block::before"),
+        quoteVars: rule(".cm-md-images.cm-file-quote-block"),
       }).toEqual({
         images: ["cm-md-images", "cm-md-images-you", "cm-file-quote-block"],
         diagram: ["cm-mermaid", "cm-mermaid-you", "cm-file-quote-block", "cm-file-quote-block-end"],
@@ -1533,6 +1662,9 @@ describe("AI の発言の Markdown の表示", () => {
         endLine: expect.stringMatching(/bottom:\s*4px/),
         cancel: expect.stringMatching(
           /bottom:\s*0[^}]*border-bottom-left-radius:\s*0[^}]*border-bottom-right-radius:\s*0/,
+        ),
+        quoteVars: expect.stringMatching(
+          /--line-pad:\s*calc\(24px - 13px\)[^}]*--md-body-size:\s*13px/,
         ),
       });
     });
@@ -1637,6 +1769,217 @@ describe("AI の発言の Markdown の表示", () => {
     await nextFrame();
 
     expect(texts(view, ".cm-file-strong")).toEqual(["届いた"]);
+  });
+});
+
+describe("隣り合う Markdown のかたまりの境界の余白", () => {
+  const ai = (value: string, seq: number): LineInfo => text(value, { seq, markdown: true });
+  const marginRows = (view: EditorView) =>
+    [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")].map((margin) => {
+      const previous = margin.previousElementSibling;
+      return {
+        before: previous?.classList.contains("cm-line") ? previous.textContent : null,
+        gap: `${/calc\(([\d.]+) \* var\(--md-body-size, 1em\)\)/.exec(margin.style.height)?.[1] ?? "0"}em`,
+        classes: [...margin.classList],
+      };
+    });
+  const blocks: Record<string, (seq: number) => LineInfo[]> = {
+    heading: (seq) => [ai("# 見出し", seq)],
+    paragraph: (seq) => [ai("段落", seq)],
+    list: (seq) => [ai("- 項目", seq)],
+    table: (seq) => [ai("| a |", seq), ai("| --- |", seq), ai("| b |", seq)],
+    code: (seq) => [ai("```", seq), ai("code", seq), ai("```", seq)],
+    quote: (seq) => [ai("> 引用", seq)],
+    hr: (seq) => [ai("---", seq)],
+    fold: (seq) => [
+      ai("<details>", seq),
+      ai("<summary>折りたたみ</summary>", seq),
+      ai("中", seq),
+      ai("</details>", seq),
+    ],
+  };
+  const pair = (previous: string, next: string) =>
+    mount({
+      lines: [{ kind: "speaker", text: "AI", seq: 0 }, ...blocks[previous](1), ...blocks[next](2)],
+    }).view;
+
+  it("（US-014）AI の発言や Agent の結果の本文の直後に質問の文が行を挟まずに続くと、前の最後のブロックと質問の最初のブロックのあいだにブロックの間の余白が入る", async () => {
+    const cases: { name: string; lines: LineInfo[]; before: string; band: string }[] = [
+      {
+        name: "AI の発言 (リスト) と選択式の質問",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          ai("- 検査一", 1),
+          ai("- 検査二", 1),
+          { kind: "ask" as const, text: "Q1. どうする?", markdown: true, seq: 2 },
+          { kind: "menu" as const, text: "はい", seq: 2 },
+        ],
+        before: "検査二",
+        band: "cm-file-margin-ai",
+      },
+      {
+        name: "AI の発言 (段落) と AI が渡した質問の文",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          ai("確認したいことがあります。", 1),
+          text("在庫を戻す方法は?", { seq: 2, markdown: true }),
+        ],
+        before: "確認したいことがあります。",
+        band: "cm-file-margin-ai",
+      },
+      {
+        name: "Agent の結果の本文と選択式の質問",
+        lines: [
+          { kind: "speaker" as const, text: "AI", seq: 1 },
+          { kind: "tool" as const, text: "  ⎿  まとめ", seq: 3 },
+          text("結果の本文です。", { seq: 3, markdown: true }),
+          { kind: "ask" as const, text: "Q1. 次は?", markdown: true, seq: 4 },
+        ],
+        before: "結果の本文です。",
+        band: "cm-file-margin-ai",
+      },
+    ];
+    for (const entry of cases) {
+      const { view } = mount({ lines: entry.lines });
+      expect({ name: entry.name, margins: marginRows(view) }).toEqual({
+        name: entry.name,
+        margins: [{ before: entry.before, gap: "1em", classes: ["cm-file-margin", entry.band] }],
+      });
+    }
+
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
+      { kind: "menu", text: "はい", seq: 2 },
+    ]);
+    await nextFrame();
+    expect(marginRows(view)).toEqual([
+      { before: "直して", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
+    ]);
+  });
+
+  it("（US-077）あなたの発言の直後の質問文の中のブロックの間の余白は AI の帯で続ける", async () => {
+    const { handle, view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("直して", { seq: 1, markdown: true }),
+      ],
+    });
+    handle.setTail("question", [
+      { kind: "ask", text: "Q1. どちらにする?", markdown: true, seq: 2 },
+      ai("- 定期処理で戻す", 2),
+    ]);
+    await nextFrame();
+    expect(marginRows(view)).toEqual([
+      { before: "直して", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
+      {
+        before: "Q1. どちらにする?",
+        gap: "1em",
+        classes: ["cm-file-margin", "cm-file-margin-ai"],
+      },
+    ]);
+  });
+
+  it.each([
+    { label: "見出し", kind: "heading", gap: "1em" },
+    { label: "リスト", kind: "list", gap: "1em" },
+    { label: "表", kind: "table", gap: "1em" },
+    { label: "コードの囲み", kind: "code", gap: "1em" },
+    { label: "引用", kind: "quote", gap: "1em" },
+    { label: "横線", kind: "hr", gap: "1.5em" },
+  ])(
+    "（US-077）前の最後のブロックが $label のとき、次の段落とのあいだに $gap の余白を置く",
+    ({ kind, gap }) => {
+      const view = pair(kind, "paragraph");
+      expect(marginRows(view).map((row) => row.gap)).toEqual([gap]);
+    },
+  );
+
+  it.each([
+    { label: "見出し", kind: "heading", gap: "1.5em" },
+    { label: "段落", kind: "paragraph", gap: "1em" },
+    { label: "リスト", kind: "list", gap: "1em" },
+    { label: "表", kind: "table", gap: "1em" },
+    { label: "コードの囲み", kind: "code", gap: "1em" },
+    { label: "引用", kind: "quote", gap: "1em" },
+    { label: "横線", kind: "hr", gap: "1.5em" },
+    { label: "折りたたみ", kind: "fold", gap: "1em" },
+  ])(
+    "（US-077）次の最初のブロックが $label のとき、前の段落とのあいだに $gap の余白を置く",
+    ({ kind, gap }) => {
+      const view = pair("paragraph", kind);
+      expect(marginRows(view).map((row) => row.gap)).toEqual([gap]);
+    },
+  );
+
+  it("（US-077）閉じた折りたたみで終わるかたまりのあとは、その見出しの後ろに余白を置く", () => {
+    const view = pair("fold", "paragraph");
+    expect(marginRows(view)).toEqual([
+      { before: "折りたたみ", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-ai"] },
+    ]);
+  });
+
+  it("（US-077）送った指示の引用の囲みと前後の発言の本文の境には余白を置かず、会話の引用を 2 件以上まとめて送ったときの本文から次の囲みの境にも置かない", () => {
+    const card = (itemId: string): QuoteCardPart => ({
+      itemId,
+      part: "body",
+      first: true,
+      last: true,
+      button: false,
+      stale: false,
+      quote: {
+        kind: "conversation",
+        mode: "line",
+        text: "引用",
+        start: { seq: 1, line: 0, col: 0 },
+        end: { seq: 1, line: 0, col: 2 },
+      },
+    });
+    const { view } = mount({
+      lines: [
+        { kind: "speaker", text: "あなた", seq: 1 },
+        text("前の文", { seq: 1, seqLine: 0, markdown: true }),
+        text("> 引用一", { seq: 1, seqLine: 1, markdown: true, quoteCard: card("s1") }),
+        text("> 引用二", { seq: 1, seqLine: 2, markdown: true, quoteCard: card("s2") }),
+        text("後の文", { seq: 1, seqLine: 3, markdown: true }),
+        { kind: "speaker", text: "AI", seq: 2 },
+        ai("発言の終わり", 2),
+        { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 3 },
+      ],
+    });
+    expect(marginRows(view)).toEqual([
+      { before: "発言の終わり", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-ai"] },
+    ]);
+  });
+
+  it("（US-077）行を挟んで続くかたまりのあいだには境界の余白を置かず、ブロックの無いかたまりは 0 として扱い、相手側の余白が 0 なら余白を置かない", () => {
+    const separated = mount({
+      lines: [{ kind: "speaker", text: "AI", seq: 1 }, ai("前", 1), text("間の行"), ai("後", 2)],
+    }).view;
+    expect(marginRows(separated)).toEqual([]);
+
+    const emptyBeforeParagraph = mount({
+      lines: [
+        { kind: "speaker", text: "AI", seq: 1 },
+        text("", { seq: 1, markdown: true }),
+        ai("次", 2),
+      ],
+    }).view;
+    expect(marginRows(emptyBeforeParagraph)).toEqual([]);
+
+    const emptyBeforeHeading = mount({
+      lines: [
+        { kind: "speaker", text: "AI", seq: 1 },
+        text("", { seq: 1, markdown: true }),
+        ai("# 次", 2),
+      ],
+    }).view;
+    expect(marginRows(emptyBeforeHeading).map((row) => row.gap)).toEqual(["1.5em"]);
   });
 });
 
@@ -3278,5 +3621,17 @@ describe("末尾の作業中の表示", () => {
     } finally {
       resize.restore();
     }
+  });
+});
+
+describe("一致した単語の印", () => {
+  it("印は一致した文字の範囲にだけ付き、行の地には付けない", () => {
+    const { view } = mount({
+      lines: [text("在庫が足りない", { highlights: [{ from: 0, to: 2 }] }), text("在庫の確認")],
+    });
+    const marks = decorations(view.state).filter((item) => item.class.includes(SEARCH_HIGHLIGHT));
+    expect(marks).toEqual([{ from: 0, to: 2, class: SEARCH_HIGHLIGHT }]);
+    expect(lineClasses(view.state, 0)).not.toContain(SEARCH_HIGHLIGHT);
+    expect(lineClasses(view.state, 1)).not.toContain(SEARCH_HIGHLIGHT);
   });
 });

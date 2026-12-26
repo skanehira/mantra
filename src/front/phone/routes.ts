@@ -10,6 +10,7 @@ export type PhoneScreen =
   | { kind: "files"; scope: FileScope; query: string }
   | { kind: "file"; scope: FileScope; path: string; line: number | null }
   | { kind: "improvements" }
+  | { kind: "improvements-progress" }
   | { kind: "improvement"; id: string }
   | { kind: "unavailable" };
 export type PhoneTab = "inbox" | "projects" | "search";
@@ -32,7 +33,11 @@ export function phoneScreen(url: string): PhoneScreen {
     return route.tab === "projects" ? { kind: "projects" } : { kind: "inbox" };
   if (route.kind === "search") return { kind: "search", query: params.get("q") ?? "" };
   if (route.kind === "improvements")
-    return route.id ? { kind: "improvement", id: route.id } : { kind: "improvements" };
+    return route.view === "progress"
+      ? { kind: "improvements-progress" }
+      : route.id
+        ? { kind: "improvement", id: route.id }
+        : { kind: "improvements" };
   if (route.kind === "project" && route.id && !route.view) return { kind: "project", id: route.id };
   if (route.kind === "conversation" && route.id && !route.view)
     return {
@@ -59,7 +64,8 @@ export function phoneScreen(url: string): PhoneScreen {
 
 export function parentUrl(url: string): string {
   const screen = phoneScreen(url);
-  if (screen.kind === "improvement") return "/improvements";
+  if (screen.kind === "improvement" || screen.kind === "improvements-progress")
+    return "/improvements";
   return screen.kind === "conversation" && screen.thread
     ? `/conversations/${encodeURIComponent(screen.id)}`
     : "/";
@@ -80,7 +86,8 @@ export type PhoneSheet =
   | "skills"
   | "create"
   | "feedback"
-  | "prompt";
+  | "prompt"
+  | "search-preview";
 
 export type ViewerImage = { url: string; alt: string; description?: string };
 export type ViewerKind = "diagram";
@@ -99,6 +106,7 @@ export type PhoneNavigation = {
   openViewer(this: void, images: readonly ViewerImage[], index: number, kind?: ViewerKind): void;
   closeViewer(this: void): void;
   replace(this: void, url: string, options?: { focusInput: boolean }): void;
+  replaceClosingSheet(this: void, url: string): void;
   takeInputFocus(this: void): boolean;
   back(this: void): void;
   home(this: void): void;
@@ -122,18 +130,33 @@ type Entry = {
 export function createHistoryNavigation(browser: HistoryWindow, load = ""): PhoneNavigation {
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
-  let arrived: (() => void) | null = null;
+  type Pending = { replaceUrl?: string; after?: () => void };
+  let pending: Pending | null = null;
+  const queued: (() => void)[] = [];
   let focusInput = false;
   let promptOpen = false;
   let viewing: { token: number; opening: ViewerOpening } | null = null;
   let tokens = 0;
+  const defer = (operation: () => void): boolean => {
+    if (pending === null) return false;
+    queued.push(operation);
+    return true;
+  };
+  const flushQueued = () => {
+    while (queued.length > 0 && pending === null) {
+      const operation = queued.shift();
+      operation?.();
+    }
+  };
   const popped = () => {
     focusInput = false;
     promptOpen = false;
     if (viewing && state().viewer !== viewing.token) viewing = null;
-    const then = arrived;
-    arrived = null;
-    then?.();
+    const currentPending = pending;
+    pending = null;
+    if (currentPending?.replaceUrl !== undefined) replace(currentPending.replaceUrl);
+    currentPending?.after?.();
+    flushQueued();
     notify();
   };
   const state = (): Entry => (browser.history.state as Entry | null) ?? {};
@@ -164,9 +187,9 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
     }
     notify();
   };
-  const goBack = (count: number, then: (() => void) | null) => {
-    arrived = then;
-    if (count === 1 && !then) browser.history.back();
+  const goBack = (count: number, next: Pending, forceGo = false) => {
+    pending = next;
+    if (!forceGo && count === 1 && !next.after) browser.history.back();
     else browser.history.go(-count);
   };
   const openSheet = (sheet: PhoneSheet, sheetScope?: number) => {
@@ -191,46 +214,79 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
       };
     },
     open: (url, sheet) => {
+      if (defer(() => navigation.open(url, sheet))) return;
       promptOpen = sheet === "prompt";
       push(sheet ? { sheet, load } : {}, url);
     },
-    openOverlay: (overlay) => push({ overlay, load, stacked: true }, current()),
-    openSheet,
+    openOverlay: (overlay) => {
+      if (defer(() => navigation.openOverlay(overlay))) return;
+      push({ overlay, load, stacked: true }, current());
+    },
+    openSheet: (sheet: PhoneSheet) => {
+      if (defer(() => navigation.openSheet(sheet))) return;
+      openSheet(sheet);
+    },
     closeSheet: () => {
+      if (defer(() => navigation.closeSheet())) return;
       if (!liveSheet()) return;
       promptOpen = false;
-      if (state().stacked) goBack(1, null);
+      if (state().stacked) goBack(1, {});
       else replace(current());
     },
     viewer: () => (viewerOpen() ? viewing!.opening : null),
     openViewer: (images, index, kind) => {
+      if (defer(() => navigation.openViewer(images, index, kind))) return;
       tokens += 1;
       viewing = { token: tokens, opening: kind ? { images, index, kind } : { images, index } };
       push({ viewer: tokens, load, stacked: true }, current());
     },
     closeViewer: () => {
+      if (defer(() => navigation.closeViewer())) return;
       if (!viewerOpen()) return;
       viewing = null;
-      goBack(1, null);
+      goBack(1, {});
       notify();
     },
-    replace,
+    replace: (url, options) => {
+      if (defer(() => navigation.replace(url, options))) return;
+      replace(url, options);
+    },
+    replaceClosingSheet: (url) => {
+      promptOpen = false;
+      if (pending) {
+        if (pending.replaceUrl !== undefined) {
+          pending.replaceUrl = url;
+          return;
+        }
+        if (defer(() => navigation.replaceClosingSheet(url))) return;
+      }
+      if (!liveSheet()) {
+        replace(url);
+        return;
+      }
+      if (state().stacked) goBack(1, { replaceUrl: url }, true);
+      else replace(url);
+    },
     takeInputFocus: () => {
       const taken = focusInput;
       focusInput = false;
       return taken;
     },
     back: () => {
+      if (defer(() => navigation.back())) return;
       const skip = covering() ? 1 : 0;
-      if (depth() > skip) goBack(1 + skip, null);
-      else if (skip) goBack(1, () => replace(parentUrl(current())));
+      if (depth() > skip) goBack(1 + skip, {});
+      else if (skip) goBack(1, { after: () => replace(parentUrl(current())) });
       else replace(parentUrl(current()));
     },
     home: () => {
+      if (defer(() => navigation.home())) return;
       if (depth() === 0) replace("/");
       else
-        goBack(depth(), () => {
-          if (current() !== "/") replace("/");
+        goBack(depth(), {
+          after: () => {
+            if (current() !== "/") replace("/");
+          },
         });
     },
   };

@@ -16,7 +16,6 @@ import {
   saveConversationDraftSchema,
   sendConversationAnswersSchema,
   startPublicConversationSchema,
-  switchPublicWorkspaceSchema,
   switchConversationAgentSchema,
   changeConversationTitleSchema,
   setConversationStatusSchema,
@@ -31,9 +30,8 @@ import {
   type ConversationWorktrees,
 } from "../domain/ports";
 import { createMessageHandler, createRetractHandler } from "./message-routes";
-import { createMergeHandler } from "./merge-routes";
+import { createMergeHandler, createPrMergeHandler } from "./merge-routes";
 import { startConversation } from "../usecase/start-conversation";
-import { switchWorkspace } from "../usecase/switch-workspace";
 import { prepareMessageAcceptance } from "../usecase/send-message";
 import { saveDraft } from "../usecase/save-draft";
 import { saveAnswers, sendAnswers } from "../usecase/answers";
@@ -212,6 +210,7 @@ export function createConversationRoutes(
     );
   });
   app.post("/conversations/:id/merge", createMergeHandler(deps));
+  app.post("/conversations/:id/pr-merge", createPrMergeHandler(deps));
   app.put("/conversations/:id/status", async (c) => {
     const input = await body(c, setConversationStatusSchema);
     if (!input.success)
@@ -220,12 +219,6 @@ export function createConversationRoutes(
         400,
       );
     return respond(c, setStatus(c.req.param("id"), input.data.status, deps));
-  });
-  app.put("/conversations/:id/workspace", async (c) => {
-    const input = await body(c, switchPublicWorkspaceSchema);
-    return input.success
-      ? wire(c, await switchWorkspace(c.req.param("id"), input.data.worktreeId, deps, worktrees))
-      : c.json({ error: invalid }, 400);
   });
   app.get("/conversations/:id", (c) =>
     deps.repository.readSnapshot(() => {
@@ -242,6 +235,8 @@ export function createConversationRoutes(
       return c.json({
         conversation,
         currentStage: deps.repository.currentStage(id),
+        merge: deps.repository.mergeStatus(id),
+        prMerge: deps.repository.prMergeStatus(id),
         relatedConversations: deps.repository.relatedConversations(id),
         ...(conversation.agentSwitchBlocked === null
           ? {
@@ -351,6 +346,14 @@ export function createConversationRoutes(
     return input.success
       ? wire(c, await sendAnswers(c.req.param("id"), input.data, deps))
       : c.json({ error: invalid }, 400);
+  });
+  app.post("/conversations/:id/questions/cancel", async (c) => {
+    const result = await deps.runner.call(
+      "POST",
+      `/conversations/${encodeURIComponent(c.req.param("id"))}/questions/cancel`,
+    );
+    if (result.isErr() || result.value.status >= 400) return wire(c, result);
+    return c.json({ runState: "stopped" }, 202);
   });
   app.post("/conversations/:id/background-tasks/:taskId/stop", async (c) => {
     const id = c.req.param("id");

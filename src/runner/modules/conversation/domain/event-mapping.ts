@@ -79,7 +79,9 @@ export async function toolResultEvents(
   save: (
     image: ToolResultOutput["images"][number],
   ) => Promise<{ id: string; mediaType: string } | null> | { id: string; mediaType: string } | null,
+  options: { skipImages?: boolean } = {},
 ): Promise<ConversationEvent[]> {
+  if (options.skipImages) return outputEvents(output);
   const images: { id: string; media_type: string }[] = [];
   let omitted = output.omittedImages;
   for (let index = 0; index < output.images.length; index++) {

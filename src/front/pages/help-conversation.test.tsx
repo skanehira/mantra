@@ -18,7 +18,7 @@ import { createNavigation } from "../shell/navigation";
 
 const emptySettings: Settings = {
   keymap: { version: 1, entries: [] },
-  backup: { schedule: "03:00", items: [], lastAt: null, lastError: null },
+  backup: { schedule: "03:00", retentionDays: 3, items: [], lastAt: null, lastError: null },
   runningAiCount: 1,
   lastRestore: null,
   push: { vapidPublicKey: null },
@@ -33,11 +33,13 @@ const emptySettings: Settings = {
       lastKind: null,
       lastFullStartedAt: null,
       criteriaCheckedAt: null,
+      retry: null,
       running: false,
       lastError: null,
       progress: null,
     },
   },
+  autoUpdate: { intervalMinutes: 30 },
 };
 const conversation: Snapshot = {
   conversation: {
@@ -454,21 +456,21 @@ describe("設定の通常操作", () => {
   });
 
   it("確認後の他端末の保存で版が変われば、新しい重なりを示してから保存する", async () => {
-    const first = { keys: "<Space>Pp", context: "normal", to: { action: "win.right" } } as const;
+    const first = { keys: "<Space>Yp", context: "normal", to: { action: "win.right" } } as const;
     const overlapping = {
-      keys: "<Space>Pq",
+      keys: "<Space>Yq",
       context: "normal",
       to: { action: "jump.back" },
     } as const;
     const unrelated = { keys: "<Space>U", context: "normal", to: { action: "open" } } as const;
     const remote = [first, overlapping, unrelated];
     const f = await start({ entries: [first], concurrentSave: remote });
-    await f.command(":map <Space>P win.left");
-    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space P p");
+    await f.command(":map <Space>Y win.left");
+    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space Y p");
     await act(async () => {
       expect(f.controller.answer(new KeyboardEvent("keydown", { key: "y" }))).toBe(true);
     });
-    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space P q");
+    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space Y q");
     expect(f.entries()).toEqual(remote);
     await act(async () => {
       expect(f.controller.answer(new KeyboardEvent("keydown", { key: "y" }))).toBe(true);
@@ -477,7 +479,7 @@ describe("設定の通常操作", () => {
       ...remote,
       { ...first, to: null },
       { ...overlapping, to: null },
-      { keys: "<Space>P", context: "normal", to: { action: "win.left" } },
+      { keys: "<Space>Y", context: "normal", to: { action: "win.left" } },
     ]);
   });
 

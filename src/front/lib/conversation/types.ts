@@ -17,6 +17,7 @@ import type {
   SendMessageResponse,
   ConversationStatusResult,
   MergeConversationResult,
+  PrMergeConversationResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
@@ -33,10 +34,15 @@ export type Conversation = Omit<
   Partial<Pick<PublicConversation, "modelOverride" | "agentRevision" | "agentSwitchBlocked">>;
 export type Snapshot = Omit<
   ConversationSnapshot,
-  "conversation" | "currentStage" | "relatedConversations" | "statusLine"
+  "conversation" | "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
 > & {
   conversation: Conversation;
-} & Partial<Pick<ConversationSnapshot, "currentStage" | "relatedConversations" | "statusLine">>;
+} & Partial<
+    Pick<
+      ConversationSnapshot,
+      "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
+    >
+  >;
 export type Commands = { commands: { name: string; description: string }[]; loading: boolean };
 export type FileList = { files: string[]; truncated: boolean };
 export type DirectoryListing = ConversationDirectory;
@@ -46,6 +52,7 @@ export type Project = {
   conversations: { id: string; title: string }[];
 };
 export type EventsPage = ConversationEventsPage;
+export type ConversationHistory = { id?: string; cwd: string; events: Event[] };
 export type MessageResult = SendMessageResponse & {
   deliveredSeq?: number;
   retractable?: boolean;
@@ -54,6 +61,7 @@ export type MessageResult = SendMessageResponse & {
 export type ConversationApi = {
   get(this: void, id: string): Promise<Snapshot>;
   events(this: void, id: string, after: number): Promise<EventsPage>;
+  preview(this: void, id: string, signal?: AbortSignal): Promise<ConversationHistory>;
   toolResultContent(
     this: void,
     id: string,
@@ -79,6 +87,7 @@ export type ConversationApi = {
   renameTitle(this: void, id: string, title: string): Promise<{ title: string }>;
   setStatus(this: void, id: string, status: ConversationStatus): Promise<ConversationStatusResult>;
   merge(this: void, id: string): Promise<MergeConversationResult>;
+  prMerge(this: void, id: string): Promise<PrMergeConversationResult>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,
@@ -98,6 +107,7 @@ export type ConversationApi = {
     answers: Answers,
   ): Promise<{ pendingAnswers: Snapshot["pendingAnswers"] }>;
   sendAnswers(this: void, id: string, body: SendConversationAnswers): Promise<unknown>;
+  cancelQuestion(this: void, id: string): Promise<unknown>;
   permission(
     this: void,
     id: string,

@@ -64,6 +64,7 @@ export type PullRequestSectionContext = {
     | "excluded"
     | "merged"
     | "draft"
+    | "conflict"
     | "checks_failed"
     | "checks_running"
     | "changes_requested"

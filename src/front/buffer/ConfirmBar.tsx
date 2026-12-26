@@ -2,9 +2,10 @@ export function ConfirmBar({ text, choicesInText }: { text: string; choicesInTex
   return (
     <div
       aria-label="操作の確認"
-      className="flex min-h-7 shrink-0 items-center gap-2 border-t border-line bg-surface px-4 text-[13px] font-bold"
+      className="flex h-7 shrink-0 items-center gap-2 border-t border-line bg-surface px-4 text-[13px] font-bold"
     >
-      {text} {!choicesInText && <span className="font-mono">(y / n)</span>}
+      <span className="min-w-0 flex-1 truncate">{text}</span>{" "}
+      {!choicesInText && <span className="shrink-0 font-mono">(y / n)</span>}
     </div>
   );
 }

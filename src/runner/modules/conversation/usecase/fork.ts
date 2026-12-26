@@ -15,6 +15,8 @@ export function fork(
       return err(conflict(agentFirstThreadMessage));
     if (admitted.sessionId === null) return err(conflict());
     await this.restoreWorktree(id);
+    const gated = this.updateGateConflict();
+    if (gated) return err(gated);
     const snapshot = this.store.readTimelineSnapshot((reader) => {
       const parent = reader.get(id) ?? admitted;
       if (parent.sessionId === null) return null;

@@ -9,6 +9,7 @@ const colors = {
   COMMAND: "bg-ink",
   TERMINAL: "bg-doing",
   IMAGE: "bg-accent",
+  RESIZE: "bg-accent",
 };
 export function StatusLine({
   state,
@@ -21,7 +22,9 @@ export function StatusLine({
   disconnected?: boolean;
   text: string;
 }) {
-  const mode = state.workspaceMode ?? (state.modalInsert ? "INSERT" : state.mode);
+  const mode = state.resize
+    ? "RESIZE"
+    : (state.workspaceMode ?? (state.modalInsert ? "INSERT" : state.mode));
   return (
     <div
       role="status"
@@ -30,6 +33,11 @@ export function StatusLine({
       <span className={`shrink-0 rounded font-mono px-2 font-bold text-ground ${colors[mode]}`}>
         {mode}
       </span>
+      {state.boardMarks ? (
+        <span className="shrink-0 font-bold text-accent">
+          {`マーク ${state.boardMarks.count} 件${state.boardMarks.targetLabel ? ` → ${state.boardMarks.targetLabel}` : ""}`}
+        </span>
+      ) : null}
       {workspaceName ? (
         <span className="max-w-1/4 shrink-0 truncate font-bold text-ink" title={workspaceName}>
           {state.prompt?.registration ? "表示中 " : ""}

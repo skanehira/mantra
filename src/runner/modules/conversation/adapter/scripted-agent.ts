@@ -102,6 +102,7 @@ export class ScriptedAgent implements AgentPort {
   private uuid: () => string;
   private shell: ShellCommand;
   private heldCompletions: { match: string; release: () => void }[] = [];
+  private heldSessions: { match: string; release: () => void }[] = [];
   constructor(
     script: AgentScript,
     uuid: () => string = randomUUID,
@@ -145,11 +146,26 @@ export class ScriptedAgent implements AgentPort {
   releaseCompletion(match?: string): void {
     if (match === undefined) {
       for (const entry of this.heldCompletions.splice(0)) entry.release();
+      for (const entry of this.heldSessions.splice(0)) entry.release();
       return;
     }
-    const index = this.heldCompletions.findIndex((entry) => entry.match === match);
-    if (index < 0) return;
-    const [entry] = this.heldCompletions.splice(index, 1);
+    const completionIndex = this.heldCompletions.findIndex((entry) => entry.match === match);
+    if (completionIndex >= 0) {
+      const [entry] = this.heldCompletions.splice(completionIndex, 1);
+      entry!.release();
+      return;
+    }
+    let matcher: RegExp | null = null;
+    try {
+      matcher = new RegExp(match);
+    } catch {
+      matcher = null;
+    }
+    const sessionIndex = this.heldSessions.findIndex(
+      (entry) => entry.match === match || (matcher !== null && matcher.test(entry.match)),
+    );
+    if (sessionIndex < 0) return;
+    const [entry] = this.heldSessions.splice(sessionIndex, 1);
     entry!.release();
   }
   private usageWindows(): Result<UsageWindowsAnswer, AgentError> {
@@ -212,9 +228,15 @@ export class ScriptedAgent implements AgentPort {
     this.opened.push(params);
     const output = new AsyncQueue<AgentOutput>();
     const codex = params.agent === "codex";
+    const readOnly = params.readOnlyTools !== undefined;
     const session = this.script.sessions?.[params.agent] ?? this.script.session ?? fakeSession;
     const cloud = isCloudApiProvider(params.apiProvider);
-    const actualModel = cloud ? (params.model ?? session.model) : session.model;
+    const resumeModel =
+      params.resume && typeof this.script.session_resume === "object"
+        ? this.script.session_resume.model
+        : undefined;
+    const actualModel = resumeModel ?? (cloud ? (params.model ?? session.model) : session.model);
+    const resumeFailed = params.resume && this.script.session_resume === "fail";
     const actualDisplayName = cloud ? actualModel : session.modelDisplayName;
     const pushInit = () =>
       output.push({
@@ -461,7 +483,7 @@ export class ScriptedAgent implements AgentPort {
         });
       }
     };
-    const play = async (steps: Steps, after: Steps | undefined) => {
+    const play = async (steps: Steps, after: Steps | undefined, ruleMatch?: string) => {
       let ended = false;
       for (const step of steps) {
         if (cancelled) break;
@@ -569,10 +591,27 @@ export class ScriptedAgent implements AgentPort {
             }),
           });
         }
-        if ("hold" in step && !cancelled)
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
+        if ("hold" in step && !cancelled) {
+          if (readOnly) {
+            const entry = { match: ruleMatch ?? "", release: () => {} };
+            await new Promise<void>((resolve) => {
+              const done = () => {
+                turnAbort.signal.removeEventListener("abort", onAbort);
+                const index = this.heldSessions.indexOf(entry);
+                if (index >= 0) this.heldSessions.splice(index, 1);
+                resolve();
+              };
+              const onAbort = () => done();
+              entry.release = done;
+              this.heldSessions.push(entry);
+              turnAbort.signal.addEventListener("abort", onAbort, { once: true });
+            });
+            if (cancelled) break;
+          } else
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+        }
         if ("rate_limit" in step)
           output.push({
             kind: "rate_limit",
@@ -630,7 +669,12 @@ export class ScriptedAgent implements AgentPort {
       output.push(turnEnd("error_during_execution", actualModel));
       turnOpen = false;
     };
-    const startTurn = (steps: Steps, after: Steps | undefined, prompt?: string) => {
+    const startTurn = (
+      steps: Steps,
+      after: Steps | undefined,
+      prompt?: string,
+      ruleMatch?: string,
+    ) => {
       if (turnsStarted++ > 0) pushInit();
       if (prompt !== undefined)
         output.push({
@@ -643,7 +687,7 @@ export class ScriptedAgent implements AgentPort {
       turnAbort = new AbortController();
       playing = true;
       playingSteps = [...steps];
-      running = play(playingSteps, after)
+      running = play(playingSteps, after, ruleMatch)
         .catch(endTurnWithError)
         .finally(() => {
           playing = false;
@@ -708,16 +752,19 @@ export class ScriptedAgent implements AgentPort {
           rule?.steps ?? this.script.fallback ?? [{ end: "success" }],
           rule?.after_background,
           uuid,
+          rule?.match,
         );
       },
       backgroundTerminals: () => Promise.resolve(ok(false)),
       initialized: () =>
         Promise.resolve(
-          rebuildRefused
-            ? err({
-                message: `Resume rejected by --resume-drops-turn: ${params.resumeAt!.dropsTurn}`,
-              })
-            : ok(undefined),
+          resumeFailed
+            ? err({ message: "セッションを再開できませんでした。" })
+            : rebuildRefused
+              ? err({
+                  message: `Resume rejected by --resume-drops-turn: ${params.resumeAt!.dropsTurn}`,
+                })
+              : ok(undefined),
         ),
       interrupt: async () => {
         cancelled = true;

@@ -51,7 +51,7 @@ function worktrees(
 }
 
 describe("コマンド行のシェルコマンドの実行先", () => {
-  it("会話の画面ならその会話、プロジェクトの画面ならプロジェクトか選んだ worktree、ターミナルの画面なら開いたときの ID の組、それ以外はホームにする", async () => {
+  it("会話の画面ならその会話、プロジェクトの画面ならプロジェクト、ターミナルの画面なら開いたときの ID の組、それ以外はホームにする", async () => {
     const { workspace, store } = worktrees();
     expect(await workspace.shellTarget(parseRoute("/conversations/c"))).toEqual({
       projectId: "p",
@@ -67,12 +67,6 @@ describe("コマンド行のシェルコマンドの実行先", () => {
       projectId: "p",
       conversationId: null,
       worktreeId: null,
-    });
-    store.setItem("mantra:worktree:p", "w");
-    expect(await workspace.shellTarget(parseRoute("/projects/p"))).toEqual({
-      projectId: "p",
-      conversationId: null,
-      worktreeId: "w",
     });
     store.setItem(
       "mantra:terminal:t1",

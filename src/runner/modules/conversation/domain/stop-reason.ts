@@ -1,7 +1,7 @@
 import type { AgentOutput } from "./agent-port";
 import type { RunState, ConversationEvent } from "../../../../shared/events";
 export type RateLimit = Extract<AgentOutput, { kind: "rate_limit" }>;
-export type StopIntent = "user" | "interrupt" | "dependency_withdrawn";
+export type StopIntent = "user" | "interrupt" | "dependency_withdrawn" | "question_cancel";
 export type StoppedPayload = Extract<ConversationEvent, { type: "stopped" }>["payload"];
 export function classifyStop(
   end: { subtype: string; terminalReason: string | null },
@@ -11,6 +11,8 @@ export function classifyStop(
 ): { state: RunState; stopped: StoppedPayload | null } {
   if (intent === "dependency_withdrawn")
     return { state: "stopped", stopped: { reason: "user", flow_trigger: intent } };
+  if (intent === "question_cancel")
+    return { state: "stopped", stopped: { reason: "user", question_cancelled: true } };
   if (intent === "user") return { state: "stopped", stopped: { reason: "user" } };
   if (intent === "interrupt") return { state: "working", stopped: null };
   if (

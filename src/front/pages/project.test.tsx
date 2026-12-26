@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ConversationStatus } from "../../shared/activity/stage";
 import type { InboxCard, InboxResponse } from "../../shared/inbox/schema";
 import { BufferController } from "../buffer/controller";
 import { Layout } from "../buffer/Layout";
@@ -55,6 +56,7 @@ function fixture(data: InboxResponse = projectBoard()) {
   const controller = new BufferController({ navigate, notify });
   const closeConversation = vi.fn();
   const deleteConversation = vi.fn(async () => {});
+  const setStatus = vi.fn(async (_id: string, _status: ConversationStatus) => ({}));
   const startConversation = vi.fn(async (_projectId: string, _worktree: boolean) => ({
     conversation: { id: "c9" },
   }));
@@ -67,7 +69,7 @@ function fixture(data: InboxResponse = projectBoard()) {
             store={f.store}
             id="p"
             controller={controller}
-            rows={{ closeConversation, deleteConversation }}
+            rows={{ closeConversation, deleteConversation, setStatus }}
             startConversation={startConversation}
             motion={fullMotion}
             schedule={() => () => {}}
@@ -87,6 +89,7 @@ function fixture(data: InboxResponse = projectBoard()) {
     notify,
     closeConversation,
     deleteConversation,
+    setStatus,
     startConversation,
   };
 }
@@ -283,6 +286,91 @@ describe("プロジェクトのボード", () => {
     press(boardElement(), "dd");
     await waitFor(() => expect(closeConversation.mock.calls).toEqual([["d1", "済んだ件", "p"]]));
     expect(notify.mock.calls).toEqual([]);
+  });
+});
+
+describe("プロジェクトのボードのカードをまとめて移す", () => {
+  const statusLine = () => screen.getAllByRole("status").at(-1)?.textContent ?? "";
+  const markOf = (title: string) => within(cardOf(title)).queryByText("マーク", { exact: true });
+  const targetColumns = () =>
+    screen
+      .getAllByRole("group")
+      .flatMap((column) =>
+        within(column).queryByText("移動先", { exact: true })
+          ? [column.getAttribute("aria-label")]
+          : [],
+      );
+
+  it("（US-024）m でマークし、移動先を選んで Enter でまとめて移し、マークと移動先を消す", async () => {
+    const { boardElement, setStatus, navigate, notify } = fixture(
+      projectBoard({
+        reply: [work("a", "一枚目"), work("b", "二枚目")],
+        design: [work("d", "設計の会話")],
+      }),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    placeCursor("一枚目");
+    press(boardElement(), "m");
+    press(boardElement(), "j");
+    press(boardElement(), "m");
+    expect({
+      status: statusLine(),
+      first: markOf("一枚目")?.textContent,
+      second: markOf("二枚目")?.textContent,
+    }).toEqual({ status: "NORMALマーク 2 件", first: "マーク", second: "マーク" });
+
+    press(boardElement(), "l");
+    expect(targetColumns()).toEqual(["設計"]);
+    press(boardElement(), "<CR>");
+    await waitFor(() =>
+      expect(setStatus.mock.calls).toEqual([
+        ["a", "design"],
+        ["b", "design"],
+      ]),
+    );
+    await waitFor(() => expect(statusLine()).toBe("NORMAL"));
+    expect({
+      navigate: navigate.mock.calls,
+      notify: notify.mock.calls,
+      target: targetColumns(),
+      mark: markOf("一枚目"),
+    }).toEqual({ navigate: [], notify: [], target: [], mark: null });
+  });
+
+  it("会話でないカードで m を押しても何も起きない", async () => {
+    const { boardElement, notify } = fixture(projectBoard({ reply: [work("a", "作業")] }));
+    await screen.findByText("＋ 会話を始める", { exact: true });
+    placeCursor("＋ 会話を始める");
+    press(boardElement(), "m");
+    expect({ status: statusLine(), notify: notify.mock.calls, target: targetColumns() }).toEqual({
+      status: "NORMAL",
+      notify: [],
+      target: [],
+    });
+  });
+
+  it("（US-024）読み直しで別のカラムへ移ったカードのマークを外し、全部外れたらマークと移動先を消す", async () => {
+    const { api, store, boardElement } = fixture(
+      projectBoard({
+        reply: [work("a", "一枚目")],
+        design: [work("d", "設計の会話")],
+      }),
+    );
+    await screen.findByText("一枚目", { exact: true });
+    placeCursor("一枚目");
+    press(boardElement(), "m");
+    press(boardElement(), "l");
+    expect(statusLine()).toBe("NORMALマーク 1 件 → 設計");
+
+    api.inbox.mockResolvedValue(projectBoard({ design: [work("a", "一枚目")] }));
+    await act(() => store.reload());
+    await waitFor(() =>
+      expect({
+        status: statusLine(),
+        target: targetColumns(),
+        mark: screen.queryByText("マーク", { exact: true }),
+      }).toEqual({ status: "NORMAL", target: [], mark: null }),
+    );
   });
 });
 

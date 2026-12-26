@@ -1,10 +1,11 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
-import { changesAgentSettings, type Answers } from "../../../shared/events";
+import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
+import { formatAnswerValue } from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
-import { toolQuestionTexts } from "../../../shared/recap/tool-questions";
+import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
 import { bandAfter, type Band } from "../../buffer/band";
-import type { LineInfo, QuoteCardPart } from "../../buffer/line";
+import type { LineInfo, OpenImages, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
 import { shownQuoteLines, type SentQuoteRange } from "../stock/sent-quotes";
 import type { Event } from "./types";
@@ -18,13 +19,6 @@ export type ToolUseEvent = Extract<Event, { type: "tool_use" }>;
 export type ToolResultEvent = Extract<Event, { type: "tool_result" }>;
 export type ResultSource = { use?: ToolUseEvent; follows: boolean };
 
-export function askedTexts(
-  use: ToolUseEvent,
-  result: { is_error: boolean } | null,
-): string[] | null {
-  if (result === null || result.is_error) return null;
-  return toolQuestionTexts(use.payload);
-}
 export function askedLines(seq: number, texts: readonly string[]): LineInfo[] {
   let seqLine = 0;
   return texts.flatMap((text, index): LineInfo[] => [
@@ -40,10 +34,16 @@ export function askedLines(seq: number, texts: readonly string[]): LineInfo[] {
 }
 export function questionLines(
   use: ToolUseEvent,
-  result: { is_error: boolean } | null,
+  result: {
+    tool_use_id: string;
+    is_error: boolean;
+    content?: string;
+    question_answer?: true;
+  } | null,
 ): LineInfo[] | null {
-  const texts = askedTexts(use, result);
-  return texts && askedLines(use.seq, texts);
+  const display = questionCallDisplay(use.payload, result);
+  if (display?.format === "new") return [];
+  return display?.format === "old" ? askedLines(use.seq, display.texts) : null;
 }
 function askedQuestions(event: Event, lines: readonly unknown[]): boolean {
   return event.type === "tool_use" && (lines[0] as LineInfo | undefined)?.kind === "text";
@@ -85,7 +85,9 @@ export function stoppedText(
   detail?: string,
   resetsAt?: number | null,
   closed = false,
+  questionCancelled = false,
 ): string {
+  if (questionCancelled) return "質問をキャンセルしました";
   switch (reason) {
     case "user":
       return "止めました";
@@ -118,7 +120,11 @@ function toolLabel(name: string, input: unknown, cwd: string): string {
 const BAND_TOOL_EVENTS: ReadonlySet<Event["type"]> = new Set(["tool_use", "tool_result", "diff"]);
 export function withAiSpeaker(event: Event, before: Band | null, lines: LineInfo[]): LineInfo[] {
   const at = lines.findIndex((line) => line.kind !== "separator");
-  if (at < 0 || (!BAND_TOOL_EVENTS.has(event.type) && lines[at].seqs === undefined)) return lines;
+  if (
+    at < 0 ||
+    (!BAND_TOOL_EVENTS.has(event.type) && event.type !== "question" && lines[at].seqs === undefined)
+  )
+    return lines;
   if (bandAfter(lines.slice(0, at), before) === "ai") return lines;
   return [...lines.slice(0, at), { kind: "speaker", text: "AI" }, ...lines.slice(at)];
 }
@@ -258,9 +264,8 @@ function resultLines(
     omitted_images: omitted = 0,
   } = event.payload;
   if (use && questionLines(use, event.payload)) return [];
-  const normalized = content === undefined ? null : content.replaceAll("\r\n", "\n");
-  const saved =
-    normalized === null ? [] : normalized.split("\n").map((text, seqLine) => ({ text, seqLine }));
+  const normalized = content === undefined ? null : toolResultLines(content);
+  const saved = normalized === null ? [] : normalized.map((text, seqLine) => ({ text, seqLine }));
   const filled = saved.filter(({ text }) => text.trim() !== "");
   const bodyLines = normalized === null ? (storedLines ?? 0) : filled.length;
   const report = use !== undefined && isLaunchTool(use.payload.name);
@@ -362,23 +367,78 @@ export function questionDisplayLines(
   question: Extract<Event, { type: "question" }>,
   answers: Answers,
   display: QuestionDisplay,
-): LineInfo[] {
+  conversationId?: string,
+  openImages?: OpenImages,
+): ConversationLine[] {
   const pending = display === "pending";
   const lines = question.payload.questions.flatMap((item, index): LineInfo[] => {
     const answer = answers[index];
+    const hasOptions = item.options.length > 0;
     const choices = item.options.map((option, choice): LineInfo => {
-      if (display === "retired") return { kind: "text", text: option.label, seq: question.seq };
+      const name = optionDisplayName(option, choice);
       const selected = answer?.choices.includes(option.label) ?? false;
       return {
         kind: "menu",
-        text: option.label,
-        cols: [option.label],
-        action: pending ? `conversation.choice.${index}.${choice}` : "conversation.answered",
-        done: selected,
-        group: `question:${index}`,
+        text: name,
+        cols: [name, option.description],
+        plain: true,
+        action: pending
+          ? `conversation.choice.${index}.${choice}`
+          : display === "answered"
+            ? "conversation.answered"
+            : undefined,
+        done: display === "retired" ? false : selected,
+        group: `question:${index}:${choice}`,
         seq: question.seq,
       };
     });
+    const freeRow: LineInfo[] = pending
+      ? [
+          {
+            kind: "menu",
+            text: hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
+            cols: [
+              hasOptions ? "選択肢にない (自由に書く)" : "回答を書く",
+              hasOptions ? "選ぶと入力欄が開く" : "入力欄が開く",
+            ],
+            plain: true,
+            action: `conversation.answer.${index}`,
+            group: `question:${index}:free`,
+            seq: question.seq,
+          },
+        ]
+      : [];
+    const answerLines: ConversationLine[] = [];
+    const text = answer?.text ?? "";
+    const images = pending ? (answer?.images ?? []) : [];
+    if (text || images.length) {
+      answerLines.push(
+        ...splitLines({
+          kind: "text",
+          text:
+            pending && !text
+              ? "→ あなたの回答 (まだ送っていない)"
+              : `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${text}`,
+          noQuote: true,
+          seq: question.seq,
+        }),
+      );
+      if (images.length && conversationId) {
+        const urls = images.map((imageId) => conversationImageUrl(conversationId, imageId));
+        answerLines.push(
+          ...images.map((_, imageIndex): ConversationLine => {
+            const alt = `画像 ${imageIndex + 1} / ${images.length}`;
+            return {
+              kind: "image",
+              text: alt,
+              seq: question.seq,
+              image: { url: urls[imageIndex]!, alt },
+              ...(openImages ? { open: () => openImages(urls, imageIndex) } : {}),
+            };
+          }),
+        );
+      }
+    }
     return [
       ...splitLines({
         kind: "ask",
@@ -387,30 +447,16 @@ export function questionDisplayLines(
         markdown: true,
       }),
       ...choices,
-      ...(pending
-        ? [
-            {
-              kind: "menu" as const,
-              text: `Q${index + 1} に文章で答える`,
-              action: `conversation.answer.${index}`,
-              group: `question:${index}`,
-              seq: question.seq,
-            },
-          ]
+      ...freeRow,
+      ...(display === "retired" && !hasOptions
+        ? [{ kind: "text" as const, text: "", seq: question.seq }]
         : []),
-      ...(answer?.text
-        ? splitLines({
-            kind: "text",
-            text: `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${answer.text}`,
-            noQuote: true,
-            seq: question.seq,
-          })
-        : []),
+      ...answerLines,
     ];
   });
   if (pending) {
     const count = Object.values(answers).filter(
-      (answer) => answer.choices.length || answer.text?.trim(),
+      (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
     ).length;
     const total = question.payload.questions.length;
     const description =
@@ -419,10 +465,21 @@ export function questionDisplayLines(
       kind: "menu",
       text: `回答をまとめて送る (${count} / ${total} 件)  ${description}`,
       cols: [`回答をまとめて送る (${count} / ${total} 件)`, description],
+      plain: true,
       action: "conversation.answers.send",
       group: "send",
       seq: question.seq,
       main: true,
+    });
+    lines.push({
+      kind: "menu",
+      text: "質問をキャンセル",
+      cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+      plain: true,
+      action: "conversation.question.cancel",
+      group: "question-cancel",
+      seq: question.seq,
+      danger: true,
     });
   }
   return lines.map((line, seqLine) => ({ ...line, seqLine }));
@@ -476,7 +533,14 @@ export function eventLines(
       if (origin === "flow") return [line("separator", "自動フローが指示を送りました")];
       if (origin === "finish_proposal") return [line("separator", "確定事項の案を求めました")];
       if (origin === "question_rewrite") return [line("separator", "質問の書き直しを頼みました")];
-      if (origin === "implementation" || origin === "delegation" || origin === "command_stopped")
+      if (
+        origin === "implementation" ||
+        origin === "delegation" ||
+        origin === "command_stopped" ||
+        origin === "merge_conflict" ||
+        origin === "child_merged" ||
+        origin === "pr_merge"
+      )
         return [line("speaker", "mantra"), ...(text === "" ? [] : body(text))];
       return [
         line("speaker", "あなた"),
@@ -537,11 +601,22 @@ export function eventLines(
         : lines;
     }
     case "answer": {
-      const answers = Object.entries(event.payload.answers).map(
-        ([index, answer]) =>
-          `Q${Number(index) + 1}: ${[answer.choices.join("、"), answer.text].filter(Boolean).join(": ")}`,
+      const entries = Object.entries(event.payload.answers);
+      const answers = entries.map(
+        ([index, answer]) => `Q${Number(index) + 1}: ${formatAnswerValue(answer)}`,
       );
-      return [line("speaker", "あなた"), ...(answers.length === 0 ? [] : body(answers.join("\n")))];
+      const images = entries.flatMap(([, answer]) => answer.images ?? []);
+      return [
+        line("speaker", "あなた"),
+        ...(answers.length === 0 ? [] : body(answers.join("\n"))),
+        ...images.map((imageId, index): ConversationLine => {
+          const alt = `画像 ${index + 1} / ${images.length}`;
+          return {
+            ...line("image", alt),
+            image: { url: conversationImageUrl(id, imageId), alt },
+          };
+        }),
+      ];
     }
     case "permission_decision":
       return [line("note", event.payload.behavior === "allow" ? "許可しました" : "拒否しました")];
@@ -549,7 +624,13 @@ export function eventLines(
       return [
         line(
           "separator",
-          stoppedText(event.payload.reason, event.payload.detail, event.payload.resets_at),
+          stoppedText(
+            event.payload.reason,
+            event.payload.detail,
+            event.payload.resets_at,
+            false,
+            event.payload.question_cancelled === true,
+          ),
         ),
       ];
     case "agent_changed": {

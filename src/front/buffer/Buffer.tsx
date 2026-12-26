@@ -111,6 +111,7 @@ import {
   MARK_CURSOR,
   MENU_BUTTON,
   MENU_ON_CURSOR,
+  MENU_PLAIN,
   QUOTE_BUTTON,
   STEADY_CURSOR,
   VISUAL_CHAR,
@@ -197,7 +198,12 @@ const cursorLine = ViewPlugin.define(
 );
 
 type LinePosition = { line: number; column?: number };
-type LinePositionOptions = { remember?: boolean; topLine?: number; column?: number };
+type LinePositionOptions = {
+  remember?: boolean;
+  topLine?: number;
+  column?: number;
+  end?: boolean;
+};
 
 export type BufferHandle = {
   append(lines: LineInfo[], clearTail?: TailPart[]): void;
@@ -285,7 +291,16 @@ function revealTail(view: EditorView, head = view.state.selection.main.head): vo
       (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
       view.scrollDOM.getBoundingClientRect().bottom,
     write: (overflow, view) => {
-      if (overflow > 0) view.scrollDOM.scrollTop += overflow;
+      if (overflow <= 0) return;
+      // measure の中で scrollTop を動かすと、同じ高さの変化を CodeMirror のスクロール
+      // アンカーも補正して二重にスクロールする。measure が終わってから合わせ直す
+      queueMicrotask(() => {
+        if (!view.dom.isConnected) return;
+        const rest =
+          (view.contentDOM.lastElementChild?.getBoundingClientRect().bottom ?? 0) -
+          view.scrollDOM.getBoundingClientRect().bottom;
+        if (rest > 0) view.scrollDOM.scrollTop += rest;
+      });
     },
   });
 }
@@ -293,6 +308,72 @@ function revealTail(view: EditorView, head = view.state.selection.main.head): vo
 export function revealTailAfterResize(view: EditorView): void {
   if (!view.state.facet(tailFollowing)) return;
   revealTail(view);
+}
+
+const SCROLL_ALIGN_MARGIN = 5;
+const SCROLL_ALIGN_ATTEMPTS = 8;
+const SCROLL_ALIGN_STABLE = 2;
+type ScrollAlign = "start" | "nearest" | "end";
+
+function contentEnd(view: EditorView): number {
+  if (view.viewport.to >= view.state.doc.length) {
+    const bottom = view.contentDOM.lastElementChild?.getBoundingClientRect().bottom;
+    if (bottom !== undefined) return bottom - view.documentTop;
+  }
+  return view.lineBlockAt(view.state.doc.length).bottom;
+}
+
+// 本文を置き換えた直後は行の高さがまだ測られておらず、高さの見積もりで決めた位置へ
+// スクロールすると、測り終えたあとの補正で目的の行が画面の外や下の余白に出ることがある。
+// 測り終えてから目的の行の実際の位置に合わせ直し、落ち着くまで数フレーム確かめる。
+function alignScroll(
+  view: EditorView,
+  pos: number,
+  align: ScrollAlign,
+  token: { current: number },
+  id: number,
+  attempt = 0,
+  stable = 0,
+): void {
+  if (view.scrollDOM.clientHeight === 0) return;
+  view.requestMeasure({
+    key: alignScroll,
+    read: (view) => {
+      const block = view.lineBlockAt(pos);
+      const rect = view.scrollDOM.getBoundingClientRect();
+      const top = rect.top - view.documentTop;
+      const bottom = rect.bottom - view.documentTop;
+      const measured = pos >= view.viewport.from && pos <= view.viewport.to;
+      let target: number | null = null;
+      if (align === "start") {
+        target = Math.max(0, block.top - SCROLL_ALIGN_MARGIN);
+      } else if (align === "end") {
+        target = Math.max(0, contentEnd(view) - rect.height);
+      } else if (block.top < top + SCROLL_ALIGN_MARGIN) {
+        target = block.top - SCROLL_ALIGN_MARGIN;
+      } else if (block.bottom > bottom - SCROLL_ALIGN_MARGIN) {
+        target = block.bottom + SCROLL_ALIGN_MARGIN - (bottom - top);
+      }
+      return { target, measured, top };
+    },
+    write: ({ target, measured, top }, view) => {
+      if (token.current !== id) return;
+      const aligned = target === null || (Math.abs(target - top) <= 0.5 && measured);
+      if (target !== null && !aligned) view.scrollDOM.scrollTop += target - top;
+      const nextStable = aligned ? stable + 1 : 0;
+      if (attempt >= SCROLL_ALIGN_ATTEMPTS || nextStable >= SCROLL_ALIGN_STABLE) {
+        if (align !== "start" && aligned) revealTail(view);
+        return;
+      }
+      const next = () => {
+        if (view.dom.isConnected && token.current === id)
+          alignScroll(view, pos, align, token, id, attempt + 1, nextStable);
+      };
+      const win = view.dom.ownerDocument.defaultView;
+      if (win) win.requestAnimationFrame(next);
+      else window.requestAnimationFrame(next);
+    },
+  });
 }
 
 function tailLineInView(view: EditorView, head: number, height: number): boolean {
@@ -656,7 +737,7 @@ export function Buffer({
   const batchRef = useRef<Batch | null>(null);
   const frameRef = useRef<number | null>(null);
   const identity = useRef({});
-  const previousAttachment = useRef<SavedPosition | null>(null);
+  const previousAttachment = useRef<{ position: SavedPosition; restored: boolean } | null>(null);
   const configRef = useRef({
     side,
     lines,
@@ -679,6 +760,14 @@ export function Buffer({
     const display = new Compartment();
     let rememberSelection = () => {};
     let cursorRevision = 0;
+    let jumped = false;
+    let restored = false;
+    let remountRestore = false;
+    const alignToken = { current: 0 };
+    const alignTo = (pos: number, align: ScrollAlign) => {
+      const id = ++alignToken.current;
+      alignScroll(view, pos, align, alignToken, id);
+    };
     let searchKey: KeyboardEvent | undefined;
     const extensions: Extension[] = [
       EditorView.updateListener.of((update) => {
@@ -776,10 +865,13 @@ export function Buffer({
     updateMenuCursor();
     viewRef.current = view;
     view.dispatch({ selection: view.state.selection });
-    if (config.startLine !== undefined)
+    if (config.startLine !== undefined) {
       view.dispatch({
         effects: EditorView.scrollIntoView(view.state.selection.main.head),
       });
+      jumped = true;
+      alignTo(view.state.selection.main.head, "nearest");
+    }
 
     const flush = (): void => {
       frameRef.current = null;
@@ -995,19 +1087,24 @@ export function Buffer({
         const target = Math.max(0, Math.min(requested, view.state.doc.lines - 1));
         const line = view.state.doc.line(target + 1);
         const link = cursorLink(view.state);
-        view.dispatch({
-          annotations: [restoreFoldPosition.of(restore), keepLinkColumn.of(true)],
-          selection: EditorSelection.single(Math.min(line.to, line.from + position.column)),
-          effects: EditorView.scrollIntoView(
-            view.state.doc.line(
+        const startTop = config.startLine !== undefined && remountRestore;
+        remountRestore = false;
+        const scrollLine = startTop
+          ? line
+          : view.state.doc.line(
               Math.max(
                 1,
                 Math.min(position.topLine + requested - position.line + 1, view.state.doc.lines),
               ),
-            ).from,
-            { y: "start" },
-          ),
+            );
+        view.dispatch({
+          annotations: [restoreFoldPosition.of(restore), keepLinkColumn.of(true)],
+          selection: EditorSelection.single(Math.min(line.to, line.from + position.column)),
+          effects: EditorView.scrollIntoView(scrollLine.from, { y: "start" }),
         });
+        restored = true;
+        jumped = false;
+        alignTo(scrollLine.from, "start");
         if (firstCharacter) placeFirstStop(view, link);
       },
       moveCursor: (line) =>
@@ -1029,7 +1126,12 @@ export function Buffer({
       if (event.target !== view.contentDOM) return;
       controller?.rememberActive(logicalSide, splitId);
       if (splitId === undefined || controller?.snapshot().splitId === splitId)
-        controller?.update({ active: logicalSide, mode: vimMode(view), number: vimCount(view) });
+        controller?.update({
+          active: logicalSide,
+          mode: vimMode(view),
+          number: vimCount(view),
+          commandFocused: false,
+        });
     };
     const pressFold = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest(foldButton))
@@ -1051,7 +1153,7 @@ export function Buffer({
           ? target.parentElement
           : target;
       return element instanceof Element
-        ? element.closest(`.${MENU_BUTTON}, .${QUOTE_BUTTON}`)
+        ? element.closest(`.${MENU_BUTTON}, .${MENU_PLAIN}, .${QUOTE_BUTTON}`)
         : null;
     };
     const preventButtonSelection = (event: Event) => {
@@ -1259,6 +1361,12 @@ export function Buffer({
             y: options?.topLine === undefined ? "nearest" : "start",
           }),
         });
+        jumped = true;
+        restored = false;
+        alignTo(
+          lineStart(currentLines, options?.topLine ?? target),
+          options?.end === true ? "end" : options?.topLine === undefined ? "nearest" : "start",
+        );
       },
       cursorRevision: () => cursorRevision,
       pushJump(line, record) {
@@ -1276,7 +1384,10 @@ export function Buffer({
     const initialize = () => {
       config.onReady(handle);
       flushNow();
-      if (previousAttachment.current) window.place(previousAttachment.current, { restore: true });
+      const previous = previousAttachment.current;
+      if (previous && !previous.restored) remountRestore = true;
+      if (previous && (!jumped || previous.restored))
+        window.place(previous.position, { restore: true });
     };
     const unregister = controller?.registerWindow(logicalSide, window, initialize, splitId);
     if (!controller) initialize();
@@ -1311,7 +1422,7 @@ export function Buffer({
     view.scrollDOM.addEventListener("scroll", remember);
 
     return () => {
-      if (!temporary) previousAttachment.current = window.position();
+      if (!temporary) previousAttachment.current = { position: window.position(), restored };
       tailObserver.disconnect();
       unregister?.();
       unmap?.();

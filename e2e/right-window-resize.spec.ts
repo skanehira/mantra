@@ -15,8 +15,8 @@ test("右のウィンドウの境目をドラッグして広げると、開き�
   const project = page.getByRole("region", { name: "shop-api", exact: true });
   await expect(project.getByRole("listbox")).toBeFocused();
   await page.keyboard.press(" ");
-  await page.keyboard.press("k");
-  const right = page.getByRole("region", { name: "worktree", exact: true });
+  await page.keyboard.press("e");
+  const right = page.getByRole("region", { name: "ファイル", exact: true });
   await expect(right).toBeVisible();
   const pane = right.locator("..");
   const row = pane.locator("..");
@@ -42,7 +42,7 @@ test("右のウィンドウの境目をドラッグして広げると、開き�
   await page.keyboard.press("q");
   await expect(right).toHaveCount(0);
   await page.keyboard.press(" ");
-  await page.keyboard.press("k");
+  await page.keyboard.press("e");
   await expect(right).toBeVisible();
   expect(await width(pane)).toBe(widest);
 

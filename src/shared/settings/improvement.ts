@@ -33,7 +33,7 @@ export const improvementSettingsSchema = z.object({
 export const improvementStateSchema = z.object({
   lastStartedAt: z.number().nullable(),
   lastFinishedAt: z.number().nullable(),
-  lastKind: z.enum(["daily", "urgent", "manual"]).nullable(),
+  lastKind: z.enum(["daily", "urgent", "manual", "retry"]).nullable(),
   lastFullStartedAt: z.number().nullable(),
   running: z.boolean(),
   lastError: z.string().nullable(),
@@ -46,6 +46,13 @@ export const improvementStateSchema = z.object({
     .nullable()
     .default(null),
   criteriaCheckedAt: z.number().nullable().default(null),
+  retry: z
+    .object({
+      candidates: z.number().int(),
+      lessons: z.number().int(),
+    })
+    .nullable()
+    .default(null),
 });
 export type ImprovementState = z.infer<typeof improvementStateSchema>;
 export type RoundKind = NonNullable<ImprovementState["lastKind"]>;
@@ -59,6 +66,7 @@ export const initialImprovementState: ImprovementState = {
   lastError: null,
   progress: null,
   criteriaCheckedAt: null,
+  retry: null,
 };
 
 const validPaths = (value: string) =>

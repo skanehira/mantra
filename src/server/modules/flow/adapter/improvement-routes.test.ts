@@ -21,6 +21,7 @@ import {
   settings,
 } from "../../../../shared/db/schema";
 import type { DiffFile } from "../../../../shared/api/improvements";
+import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 
 let home: string;
@@ -52,6 +53,7 @@ function app() {
           return diffResult;
         },
       ),
+      progress: () => readImprovementProgress(database),
       runner: () => ({ forward }),
     },
   });
@@ -228,6 +230,7 @@ it("既定の一覧は、状態が open と applying の改善案を新しい順
         createdAt: 22,
       },
     ],
+    replying: false,
     createdAt: 20,
     finishedAt: 21,
   });
@@ -331,6 +334,13 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
   });
 });
 
+it("進捗の取得は /improvements/:id より先に当たり、回も動きも無ければ空で返す", async () => {
+  expect(await request("/improvements/progress")).toEqual({
+    status: 200,
+    body: { round: null, proposalEvents: [], proposalEventsMore: false },
+  });
+});
+
 it("ハーネスの改善案は、アプリのリポジトリのディレクトリの名前をリポジトリとして返す", async () => {
   seed();
   database.db
@@ -407,6 +417,16 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
     body: { state: "applying" },
   });
   expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round", { pickLimit: 3 });
+  expect(await request("/improvements/round/retry", { method: "POST" })).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round/retry", undefined);
+  expect(await request("/improvements/round/retry", json({}))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round/retry", undefined);
   expect(await request("/improvement-items/i%2F1/adopt", json({ adopted: true }))).toEqual({
     status: 202,
     body: { state: "applying" },
@@ -471,6 +491,12 @@ it.each([
     { pickLimit: 2, extra: true },
     "拾う会話の件数は 1 以上の整数で指定してください",
   ],
+  [
+    "/improvements/round/retry",
+    { extra: true },
+    "やり直しの回の要求は本文を空にするか `{}` にしてください",
+  ],
+  ["/improvements/round/retry", [], "やり直しの回の要求は本文を空にするか `{}` にしてください"],
 ] as const)("%s の入力 %j は 400 で断り、ランナーへ渡さない", async (path, body, message) => {
   expect(await request(path, json(body))).toEqual({
     status: 400,
@@ -490,4 +516,37 @@ it("ランナーの 409 と 404 は、そのまま画面に返す", async () => 
     status: 409,
     body: { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
   });
+});
+
+it("失敗を AI と直す会話のスレッドが返信中なら、最新の反映の回の lastApply.replying を真にする", async () => {
+  seed();
+  database.db
+    .insert(improvementApplyRuns)
+    .values([
+      {
+        id: "r1",
+        threadId: "r1",
+        state: "failed",
+        itemIds: [],
+        failures: [],
+        appliedCount: 0,
+        replyingSince: 23,
+        createdAt: 20,
+        finishedAt: 21,
+      },
+      {
+        id: "r2",
+        threadId: "r1",
+        state: "failed",
+        itemIds: [],
+        failures: [],
+        appliedCount: 0,
+        replyingSince: null,
+        createdAt: 30,
+        finishedAt: 31,
+      },
+    ])
+    .run();
+  const response = await request("/improvements");
+  expect(response.body.lastApply).toMatchObject({ id: "r2", replying: true });
 });

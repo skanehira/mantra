@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { fixedAgentSchema, type Agent, type ApiProvider } from "./agent";
 
-export const usageProviderSchema = z.enum(["claude", "codex", "ollama-cloud"]);
+export const usageProviderSchema = z.enum(["claude", "codex", "ollama-cloud", "fireworks"]);
 export type UsageProvider = z.infer<typeof usageProviderSchema>;
-/** 利用枠の識別子。Fireworks は利用枠を持たないので null を返す (デフォルトの claude にも数えない) */
 export function usageProvider(
   agent: Agent,
   apiProvider: ApiProvider | null | undefined,
-): UsageProvider | null {
-  if (agent === "claude" && apiProvider === "fireworks") return null;
-  return agent === "claude" && apiProvider === "ollama-cloud" ? "ollama-cloud" : agent;
+): UsageProvider {
+  if (agent === "claude" && apiProvider === "ollama-cloud") return "ollama-cloud";
+  if (agent === "claude" && apiProvider === "fireworks") return "fireworks";
+  return agent;
 }
 export function validPercent(percent: number | null): percent is number {
   return percent !== null && percent >= 0 && percent <= 100;
@@ -48,7 +48,7 @@ export type PublicStatusLine = z.infer<typeof publicStatusLineSchema>;
 const usageWindowSchema = z.object({ percent: z.number(), resetsAt: z.number().nullable() });
 export type UsageWindow = z.infer<typeof usageWindowSchema>;
 export const monthlyWindowSchema = z.object({
-  percent: z.number().min(0).max(100),
+  percent: z.number(),
   resetsAt: z.number(),
 });
 export type MonthlyWindow = z.infer<typeof monthlyWindowSchema>;
@@ -64,6 +64,7 @@ export const usageWindowsResponseSchema = z.object({
     claude: usageWindowsSchema.nullable(),
     codex: usageWindowsSchema.nullable(),
     "ollama-cloud": usageWindowsSchema.nullish(),
+    fireworks: usageWindowsSchema.nullish(),
   }),
   agents: z.array(fixedAgentSchema),
   providers: z.array(usageProviderSchema).optional(),
@@ -77,4 +78,5 @@ export const usageWindowsKeys: Record<UsageProvider, string> = {
   claude: "usage.windows",
   codex: "usage.windows.codex",
   "ollama-cloud": "usage.windows.ollama-cloud",
+  fireworks: "usage.windows.fireworks",
 };

@@ -446,3 +446,13 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
+
+.nf {
+  font-family: "Symbols Nerd Font Mono", "Cica", ui-monospace, monospace;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1;
+  display: inline-block;
+  text-align: center;
+  user-select: none;
+}

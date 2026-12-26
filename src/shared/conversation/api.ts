@@ -66,15 +66,15 @@ export const conversationStatusResultSchema = z.strictObject({
   status: z.enum(conversationStatuses),
 });
 export type ConversationStatusResult = { status: ConversationStatus };
-export const mergeConversationResultSchema = z.discriminatedUnion("result", [
-  z.strictObject({
-    result: z.literal("merged"),
-    closedIssues: z.array(z.number().int().positive()),
-    failedIssues: z.array(z.number().int().positive()),
-  }),
-  z.strictObject({ result: z.literal("conflict"), message: z.string() }),
-]);
+export const mergeConversationResultSchema = z.strictObject({
+  result: z.literal("queued"),
+  position: z.number().int().positive(),
+});
 export type MergeConversationResult = z.infer<typeof mergeConversationResultSchema>;
+export const prMergeConversationResultSchema = z.strictObject({
+  result: z.enum(["started", "resumed"]),
+});
+export type PrMergeConversationResult = z.infer<typeof prMergeConversationResultSchema>;
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;
@@ -121,7 +121,6 @@ export const startPublicConversationSchema = z.object({
 export type ConversationWorkspaceChoice = z.infer<
   typeof startPublicConversationSchema
 >["workspace"];
-export const switchPublicWorkspaceSchema = z.object({ worktreeId: z.string().min(1).nullable() });
 export const editableConversationContentSchema = conversationContentSchema.extend({
   timeline_anchors: z.array(timelineAnchorSchema).optional(),
 });
@@ -218,6 +217,8 @@ export type RelatedConversation = {
 export type ConversationSnapshot = {
   conversation: PublicConversation;
   currentStage: import("../activity/stage").ConversationStageEventStage | null;
+  merge: import("./merge-status").MergeStatus | null;
+  prMerge: import("./pr-merge-status").PrMergeStatus | null;
   relatedConversations: RelatedConversation[];
   agentSwitchPreview?: { handoff: boolean; discardsAnswers: boolean };
   draft: ConversationDraft | null;

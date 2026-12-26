@@ -579,41 +579,12 @@ function Setting({ controller, field, save, flush, local, schedule, saves, shown
       }}
       onClick={open}
     >
-      <span>{type === "number" ? String(visible) : displayValue(field, visible)}</span>
-      {type === "number" ? null : (
-        <span aria-hidden="true" className="text-muted">
-          {type === "choice" ? "⌄" : "✎"}
-        </span>
-      )}
+      <span>{displayValue(field, visible)}</span>
+      <span aria-hidden="true" className="text-muted">
+        {type === "choice" ? "⌄" : "✎"}
+      </span>
     </button>
   );
-  if (type === "number")
-    return (
-      <div className="pr-inline">
-        <div className="pr-num">
-          <button
-            type="button"
-            aria-label={decrease}
-            data-focus={name + ":minus"}
-            aria-disabled={!canEdit() || visible === field.min}
-            onClick={() => step(-1)}
-          >
-            −
-          </button>
-          {element}
-          <button
-            type="button"
-            aria-label={increase}
-            data-focus={name + ":plus"}
-            aria-disabled={!canEdit() || visible === field.max}
-            onClick={() => step(1)}
-          >
-            ＋
-          </button>
-        </div>
-        <span>件まで</span>
-      </div>
-    );
   if (type !== "choice") return element;
   return (
     <div
@@ -701,7 +672,7 @@ export function SettingsForm({ controller, section, global, project, save }: For
     settingsPositionKey(controller.splitUrl(splitId), controller.splitEntry(splitId)),
   );
   const projectName = section?.project?.name ?? "プロジェクト";
-  const agent = section?.fields.agent?.name ?? "settings.project.register";
+  const agent = section?.fields.agent?.name ?? "project.register";
   const first = (tab: Tab) => (tab === "global" ? firstGlobal : agent);
   const [remembered] = useState(() =>
     controller.options.restoringPosition === false
@@ -711,6 +682,12 @@ export function SettingsForm({ controller, section, global, project, save }: For
   const [tab, setTab] = useState<Tab>(() =>
     remembered ? settingsTab(remembered) : section?.startAtProject ? "project" : "global",
   );
+  const viewSplit = splitId ?? controller.splitWindows.focused;
+  const viewProject = section?.project?.id ?? null;
+  useLayoutEffect(() => {
+    controller.setSettingsView(viewSplit, { tab, projectId: viewProject });
+  }, [controller, viewSplit, tab, viewProject]);
+  useLayoutEffect(() => () => controller.clearSettingsView(viewSplit), [controller, viewSplit]);
   const [query, setQuery] = useState("");
   const [selectedResult, setSelectedResult] = useState<string>();
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);

@@ -308,7 +308,7 @@ it("作業場所が消えているときは 409 conflict を返す", async () =>
     body: {
       error: {
         code: "conflict",
-        message: "worktree がありません。作業場所を選び直してください",
+        message: "worktree がありません。指示を送ると worktree を作り直します",
       },
     },
   });
@@ -483,7 +483,7 @@ it("プロジェクト・会話・worktree が無いときは 404 not_found、�
     body: {
       error: {
         code: "conflict",
-        message: "worktree がありません。作業場所を選び直してください",
+        message: "worktree がありません。指示を送ると worktree を作り直します",
       },
     },
   });

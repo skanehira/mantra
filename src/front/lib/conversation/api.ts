@@ -1,5 +1,7 @@
+import { z } from "zod";
 import { agentModelsSchema, type Agent, type ApiProvider } from "../../../shared/agent";
-import type { ConversationApi, MessageResult } from "./types";
+import { eventSchema } from "../../../shared/events";
+import type { ConversationApi, Event, MessageResult } from "./types";
 import {
   backgroundCommandOutputSchema,
   backgroundCommandStopSchema,
@@ -9,6 +11,7 @@ import {
   conversationSnapshotSchema,
   conversationStatusResultSchema,
   mergeConversationResultSchema,
+  prMergeConversationResultSchema,
   sendMessageResponseSchema,
   deliveredMessageSequenceHeader,
   deliveredMessageRetractableHeader,
@@ -16,6 +19,16 @@ import {
 import { errorResponseSchema } from "../../../shared/api";
 import { filesResponseSchema } from "../../../shared/files";
 import { projectSettingsSchema } from "../../../shared/api/project";
+
+const previewDetail = z.object({
+  conversation: z.object({ cwd: z.string(), lastSeq: z.number().int().nonnegative() }),
+});
+const previewPage = z.object({
+  events: z.array(
+    eventSchema.and(z.object({ seq: z.number().int().positive(), createdAt: z.number() })),
+  ),
+  hasMore: z.boolean(),
+});
 
 export class ConversationApiError extends Error {
   status: number;
@@ -75,6 +88,37 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       request(`${path(id)}/events?after=${after}&limit=2000`, "GET", undefined, async (response) =>
         conversationEventsPageSchema.parse(await response.json()),
       ),
+    preview: async (id, signal) => {
+      const url = path(id);
+      const { conversation } = await request<{ conversation: { cwd: string; lastSeq: number } }>(
+        url,
+        "GET",
+        undefined,
+        async (response) => previewDetail.parse(await response.json()),
+        signal,
+      );
+      const events: Event[] = [];
+      let after = 0;
+      while (after < conversation.lastSeq) {
+        signal?.throwIfAborted();
+        const page = await request<{
+          events: Event[];
+          hasMore: boolean;
+        }>(
+          `${url}/events?after=${after}&limit=2000`,
+          "GET",
+          undefined,
+          async (response) => previewPage.parse(await response.json()),
+          signal,
+        );
+        signal?.throwIfAborted();
+        events.push(...page.events.filter(({ seq }) => seq <= conversation.lastSeq));
+        const next = page.events.at(-1)?.seq;
+        if (!page.hasMore || !next || next <= after) break;
+        after = next;
+      }
+      return { id, cwd: conversation.cwd, events };
+    },
     toolResultContent: (id, seq, signal) =>
       request(`${path(id)}/events/${seq}/content`, "GET", undefined, undefined, signal),
     projects: async () =>
@@ -102,6 +146,8 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       ),
     merge: async (id) =>
       mergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/merge`, "POST")),
+    prMerge: async (id) =>
+      prMergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/pr-merge`, "POST")),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {
         const result: MessageResult = sendMessageResponseSchema.parse(await response.json());
@@ -125,6 +171,7 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
     saveAnswers: (id, questionSeq, answers) =>
       request(`${path(id)}/answers`, "PUT", { questionSeq, answers }),
     sendAnswers: (id, body) => request(`${path(id)}/answers/send`, "POST", body),
+    cancelQuestion: (id) => request(`${path(id)}/questions/cancel`, "POST"),
     permission: (id, requestId, decision) =>
       request(`${path(id)}/permissions/${encodeURIComponent(requestId)}`, "POST", { decision }),
     stop: (id) => request(`${path(id)}/stop`, "POST"),

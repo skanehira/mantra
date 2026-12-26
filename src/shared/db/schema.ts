@@ -6,14 +6,19 @@ import type {
 } from "../api/lessons";
 import type {
   CommentAuthor,
+  ImprovementEventKind,
   ImprovementFailure,
+  ImprovementFailureSessionRecord,
   ImprovementItemState,
   ImprovementJudgment,
+  ImprovementRoundEventKind,
+  ImprovementSessionRecord,
   ImprovementSkipReason,
   ImprovementSource,
   ImprovementState,
   ImprovementTarget,
 } from "../api/improvements";
+import type { RoundStep } from "../settings/improvement";
 import type { TurnAgent } from "../events";
 import type { TimelineEntry } from "../progress/schema";
 import type { Agent, ApiProvider, LegacyAgent } from "../agent";
@@ -26,7 +31,13 @@ import type {
   ConversationStageEventStage,
   StageTrigger,
 } from "../activity/stage";
-import type { PullRequestChecks, PullRequestState } from "../pull-request/pr-stage";
+import type {
+  PullRequestChecks,
+  PullRequestMergeable,
+  PullRequestState,
+} from "../pull-request/pr-stage";
+import type { MergePhase } from "../conversation/merge-status";
+import type { PrMergeState, PrMergeWaitingKind } from "../conversation/pr-merge-status";
 import {
   blob,
   check,
@@ -156,6 +167,7 @@ export const conversationPullRequests = sqliteTable(
     isDraft: integer("is_draft", { mode: "boolean" }).notNull().default(false),
     reviewDecision: text("review_decision").notNull().default(""),
     reviewRequested: integer("review_requested", { mode: "boolean" }).notNull().default(false),
+    mergeable: text("mergeable").$type<PullRequestMergeable>(),
     checks: text("checks").$type<PullRequestChecks>(),
     mergedAt: integer("merged_at"),
     headCommit: text("head_commit"),
@@ -194,6 +206,35 @@ export const conversationMergeApprovals = sqliteTable("conversation_merge_approv
   createdAt: integer("created_at").notNull(),
   mergedAt: integer("merged_at"),
   mergeCommit: text("merge_commit"),
+  mergingStartedAt: integer("merging_started_at"),
+  mergePhase: text("merge_phase").$type<MergePhase>(),
+  mergeIssue: integer("merge_issue"),
+  mergeError: text("merge_error"),
+  mergeFailedIssues: text("merge_failed_issues", { mode: "json" }).$type<number[]>(),
+});
+
+export const conversationMergeQueue = sqliteTable("conversation_merge_queue", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  queuedAt: integer("queued_at"),
+  resolvingSince: integer("resolving_since"),
+  autoMerges: integer("auto_merges").notNull().default(0),
+});
+
+export const conversationPrMerges = sqliteTable("conversation_pr_merges", {
+  conversationId: text("conversation_id")
+    .primaryKey()
+    .references(() => conversations.id, { onDelete: "cascade" }),
+  url: text("url"),
+  number: integer("number"),
+  state: text("state").$type<PrMergeState>().notNull(),
+  waitingKind: text("waiting_kind").$type<PrMergeWaitingKind>(),
+  reason: text("reason"),
+  autoFixes: integer("auto_fixes").notNull().default(0),
+  fixHeadCommit: text("fix_head_commit"),
+  ciSince: integer("ci_since"),
+  createdAt: integer("created_at").notNull(),
 });
 
 export const designCompletions = sqliteTable(
@@ -358,6 +399,7 @@ export const conversationEvents = sqliteTable(
     payload: text("payload", { mode: "json" }).notNull(),
     sdkUuid: text("sdk_uuid"),
     createdAt: integer("created_at").notNull(),
+    contentZ: blob("content_z").$type<Buffer>(),
   },
   (table) => [
     primaryKey({ columns: [table.conversationId, table.seq] }),
@@ -803,6 +845,7 @@ export const improvementItems = sqliteTable(
     replyingSince: integer("replying_since"),
     conflictResolved: integer("conflict_resolved", { mode: "boolean" }).notNull().default(false),
     error: text("error"),
+    session: text("session", { mode: "json" }).$type<ImprovementSessionRecord>(),
     createdAt: integer("created_at").notNull(),
     updatedAt: integer("updated_at").notNull(),
   },
@@ -832,6 +875,8 @@ export const improvementApplyRuns = sqliteTable("improvement_apply_runs", {
   itemIds: text("item_ids", { mode: "json" }).$type<string[]>().notNull(),
   failures: text("failures", { mode: "json" }).$type<ImprovementFailure[]>().notNull(),
   appliedCount: integer("applied_count").notNull().default(0),
+  session: text("session", { mode: "json" }).$type<ImprovementFailureSessionRecord>(),
+  replyingSince: integer("replying_since"),
   createdAt: integer("created_at").notNull(),
   finishedAt: integer("finished_at"),
 });
@@ -848,6 +893,49 @@ export const improvementFailureMessages = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (table) => [index("improvement_failure_messages_thread").on(table.threadId)],
+);
+
+export const improvementRoundEvents = sqliteTable(
+  "improvement_round_events",
+  {
+    id: text("id").primaryKey(),
+    roundStartedAt: integer("round_started_at").notNull(),
+    at: integer("at").notNull(),
+    step: text("step").$type<RoundStep>().notNull(),
+    kind: text("kind").$type<ImprovementRoundEventKind>().notNull(),
+    refId: text("ref_id"),
+    subject: text("subject"),
+    detail: text("detail"),
+    count: integer("count"),
+    total: integer("total"),
+  },
+  (table) => [index("improvement_round_events_round").on(table.roundStartedAt, table.at, table.id)],
+);
+
+export const improvementRetryItems = sqliteTable(
+  "improvement_retry_items",
+  {
+    kind: text("kind").$type<"candidate" | "lesson">().notNull(),
+    refId: text("ref_id").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.kind, table.refId] })],
+);
+
+export const improvementEvents = sqliteTable(
+  "improvement_events",
+  {
+    id: text("id").primaryKey(),
+    improvementId: text("improvement_id")
+      .notNull()
+      .references(() => improvements.id, { onDelete: "cascade" }),
+    at: integer("at").notNull(),
+    kind: text("kind").$type<ImprovementEventKind>().notNull(),
+    path: text("path"),
+    detail: text("detail"),
+    count: integer("count"),
+    failures: text("failures", { mode: "json" }).$type<ImprovementFailure[]>(),
+  },
+  (table) => [index("improvement_events_at_id").on(table.at, table.id)],
 );
 
 export const imageBlobs = sqliteTable("image_blobs", {

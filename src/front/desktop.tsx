@@ -52,6 +52,7 @@ import {
   loadImprovementsScreen,
   type ImprovementsPlace,
 } from "./pages/improvements/improvements-page";
+import { loadImprovementsProgressScreen } from "./pages/improvements/improvements-progress-page";
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
 import { createStatsScreens } from "./lib/stats-workspace";
 import { createStatsApi } from "./lib/stats-api";
@@ -61,7 +62,6 @@ import { createInboxApi, InboxStore } from "./lib/inbox-store";
 import { InboxPage } from "./pages/inbox";
 import { registerBoardActions } from "./components/board/Board";
 import { createStatusCardLookup, registerStatusCommand } from "./lib/conversation/status-command";
-import { mergeConversation, openMergeConfirm } from "./lib/conversation/merge-approval";
 import { ProjectPage, shownProject } from "./pages/project";
 import { settingsPositionKey, settingsTab } from "./components/settings/SettingsForm";
 import { SettingsSaves } from "./components/settings/field-saves";
@@ -91,7 +91,9 @@ import { createStatusLineSource } from "./lib/status-line/use-status-line";
 import { createImeEngine } from "./ime/engine";
 import { loadAnthyWasm } from "./ime/anthy-wasm";
 import { allWorkspacesId } from "../shared/api/workspaces";
-import { registerSwitcher, type SwitcherCache } from "./components/switcher/Switcher";
+import { registerSwitcher } from "./components/switcher/Switcher";
+import { registerProjectRemoval } from "./components/ProjectRemovalFinder";
+import { createProjectRemoval } from "./lib/projects/removal";
 import { createSwitcherApi } from "./lib/switcher/api";
 import type { Candidate, OpenPlan } from "./lib/switcher/candidates";
 import { createRecentLog, type RecentLog } from "./lib/switcher/recent";
@@ -145,7 +147,6 @@ export function mountDesktop(): () => void {
     storage: window.sessionStorage,
   });
   const buildCheck = createBuildCheck({
-    build: __MANTRA_BUILD_ID__,
     show: () =>
       notifyTab("update", {
         title: "mantra",
@@ -162,7 +163,6 @@ export function mountDesktop(): () => void {
     active?.reportSettingsError(error),
   );
   const recent = createRecentLog(window.localStorage, () => Date.now());
-  const switcher: SwitcherCache = { response: null, readAt: 0 };
   const tab = {
     locals,
     timer,
@@ -172,7 +172,6 @@ export function mountDesktop(): () => void {
     closing,
     settings,
     recent,
-    switcher,
   };
   const waitingFeed = new Realtime({
     connect: connectSocket,
@@ -185,7 +184,11 @@ export function mountDesktop(): () => void {
     invalidMessage: (detail, error) => console.warn(detail, error),
   });
   waitingFeed.subscribe("inbox");
-  const loadServerState = createServerStateLoader(restoreConnection.readServerState);
+  const loadServerState = createServerStateLoader(async (url) => {
+    const response = await restoreConnection.readServerState(url);
+    if (!restoreConnection.reloading()) await buildCheck.observe(response);
+    return response;
+  });
   const workspaces = createWorkspaceStore({
     api: createWorkspaceApi(
       restoreConnection.request,
@@ -319,7 +322,6 @@ function startDesktop(
     closing,
     settings,
     recent,
-    switcher,
   }: {
     locals: Map<string, CenterItem>;
     timer: { schedule: (fn: () => void, ms: number) => () => void };
@@ -329,7 +331,6 @@ function startDesktop(
     closing: ReturnType<typeof createCloseRunner>;
     settings: ReturnType<typeof createSettingsStore>;
     recent: RecentLog;
-    switcher: SwitcherCache;
   },
   previousMessages?: MessageHistory,
   inputs?: WorkspaceInputs,
@@ -518,42 +519,11 @@ function startDesktop(
       terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
     },
   );
-  const mergingConversations = new Set<string>();
   const rowActions = {
     closeConversation: conversations.closeConversation,
     deleteConversation: conversations.deleteConversation,
-    mergeConversation: (id: string, title: string, projectId: string) => {
-      if (mergingConversations.has(id)) return;
-      void (async () => {
-        let defaultBranch: string;
-        try {
-          defaultBranch = (await conversationApi.projectSettings(projectId)).defaultBranch;
-        } catch (error) {
-          controller.notify(
-            error instanceof Error ? error.message : "プロジェクトの設定を読み込めませんでした。",
-            "error",
-          );
-          return;
-        }
-        openMergeConfirm({
-          controller,
-          title,
-          defaultBranch,
-          confirm: () => {
-            if (mergingConversations.has(id)) return;
-            mergingConversations.add(id);
-            void mergeConversation({
-              api: conversationApi,
-              id,
-              title,
-              defaultBranch,
-              controller,
-              refresh: () => inbox.reload(),
-            }).finally(() => mergingConversations.delete(id));
-          },
-        });
-      })();
-    },
+    setStatus: (id: string, status: Parameters<typeof conversationApi.setStatus>[1]) =>
+      conversationApi.setStatus(id, status),
   };
   const stopBoardActions = registerBoardActions(controller, ["inbox", "project"]);
   const stopStatusCommand = registerStatusCommand({
@@ -591,7 +561,6 @@ function startDesktop(
     rememberTerminal: worktrees.rememberTerminal,
   });
   const treeTerminals = { open: worktrees.openFromTree, end: worktreeApi.endTerminal };
-  const stopTreeActions = registerTreeActions(controller, inbox, rowActions, treeTerminals);
   const stopWorktrees = worktrees.start();
   const saves = inputs?.saves ?? new SettingsSaves();
   const stopSaves = controller.onLeave(saves.clear);
@@ -608,6 +577,20 @@ function startDesktop(
       conversations.subscribeChanges("app", receive),
     projectForConversation: conversations.projectForConversation,
   };
+  const removal = createProjectRemoval({
+    controller,
+    api: projectSettings.api,
+    projects: inbox.projects,
+    workspaces,
+    reloadOnListChange: true,
+  });
+  const stopTreeActions = registerTreeActions(
+    controller,
+    inbox,
+    rowActions,
+    treeTerminals,
+    removal,
+  );
   const stopControls = registerWorkspaceControls(
     controller,
     workspaces,
@@ -615,6 +598,43 @@ function startDesktop(
     createWorkspaceApi(request),
     inputs,
   );
+  const stopProjectRegister = controller.actions.register({
+    name: "project.register",
+    label: "プロジェクトを登録する",
+    group: "そのほか",
+    where: "どこでも",
+    run: (context) => {
+      if (context.view === "keymap") return;
+      controller.options.workspace?.register();
+    },
+  });
+  const stopRemovalFinder = registerProjectRemoval(controller, {
+    api: createSwitcherApi(request),
+    remove: (ids, context) => {
+      const opening = controller.screenOpening();
+      const interaction = controller.interactionRevision();
+      const { promptId, splitId } = controller.snapshot();
+      const isCurrent = () => {
+        const state = controller.snapshot();
+        return (
+          controller.screenOpening() === opening &&
+          state.active === context.window &&
+          state.splitId === splitId &&
+          state.mode === "NORMAL" &&
+          state.promptId === promptId &&
+          !state.prompt &&
+          !state.commandFocused
+        );
+      };
+      const isStillWaiting = () => isCurrent() && controller.interactionRevision() === interaction;
+      void removal.start({ targets: ids, context, isCurrent, isStillWaiting });
+    },
+    subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),
+    watchResize: (receive) => {
+      window.addEventListener("resize", receive);
+      return () => window.removeEventListener("resize", receive);
+    },
+  });
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
   const improvementPlaceKey = "mantra.improvements.place";
@@ -637,8 +657,27 @@ function startDesktop(
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
   });
+  const improvementProgressPlaceKey = "mantra.improvements.progress.place";
+  const improvementProgressPlace = (): string | null => {
+    try {
+      return window.sessionStorage.getItem(improvementProgressPlaceKey);
+    } catch {
+      return null;
+    }
+  };
   const loadScreen: ScreenLoader = async (route, splitId) => {
-    if (route.kind === "improvements")
+    if (route.kind === "improvements") {
+      if (route.view === "progress")
+        return loadImprovementsProgressScreen({
+          controller,
+          api: improvementsApi,
+          subscribe: conversations.subscribeChanges,
+          formatTime,
+          place: {
+            read: improvementProgressPlace,
+            remember: (id) => window.sessionStorage.setItem(improvementProgressPlaceKey, id),
+          },
+        });
       return loadImprovementsScreen({
         controller,
         api: improvementsApi,
@@ -651,6 +690,7 @@ function startDesktop(
             window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
         },
       });
+    }
     if (route.kind === "stats") return stats.load(route.query);
     if (route.kind === "home")
       return {
@@ -790,7 +830,6 @@ function startDesktop(
   }
   const stopSwitcher = registerSwitcher(controller, {
     api: createSwitcherApi(request),
-    cache: switcher,
     recent,
     now: () => Date.now(),
     shown: () => ({
@@ -805,6 +844,8 @@ function startDesktop(
       window.addEventListener("resize", receive);
       return () => window.removeEventListener("resize", receive);
     },
+    motion,
+    schedule: timer.schedule,
   });
   const recordRoute = (route: Route) => {
     const key = shownCandidate(route);
@@ -833,6 +874,9 @@ function startDesktop(
     stopMembership();
     stopProjects();
     stopSwitcher();
+    stopRemovalFinder();
+    stopProjectRegister();
+    removal.dispose();
     stopRecording();
     stopControls();
     stopCenter();
@@ -890,10 +934,7 @@ function startDesktop(
       />
     ),
     renderRight: (view) =>
-      renderMessagesRight(view, messages) ??
-      restore.right(view) ??
-      worktrees.renderRight(view) ??
-      conversations.renderRight(view),
+      renderMessagesRight(view, messages) ?? restore.right(view) ?? conversations.renderRight(view),
   };
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;

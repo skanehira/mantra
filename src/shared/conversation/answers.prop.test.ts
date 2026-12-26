@@ -1,10 +1,12 @@
 import { fc, test } from "@fast-check/vitest";
 import { expect } from "vite-plus/test";
-import { sameAnswers } from "./answers";
+import type { ConversationEvent } from "../events";
+import { formatAnswer, formatAnswerMessage, sameAnswers } from "./answers";
 
 const answer = fc.record({
   choices: fc.array(fc.string()),
   text: fc.option(fc.string(), { nil: null }),
+  images: fc.array(fc.string(), { maxLength: 3 }),
 });
 const draft = fc.dictionary(fc.nat({ max: 20 }).map(String), answer, { minKeys: 1 });
 
@@ -12,7 +14,10 @@ test.prop([draft])("同じ回答を読み直した場合は送信確認を使え
   const reread = Object.fromEntries(
     Object.entries(saved)
       .reverse()
-      .map(([index, { choices, text }]) => [index, { text, choices: [...choices] }]),
+      .map(([index, { choices, text, images }]) => [
+        index,
+        { text, choices: [...choices], images: [...images] },
+      ]),
   );
   expect(sameAnswers(saved, reread)).toBe(true);
 });
@@ -44,4 +49,67 @@ test.prop([draft, fc.nat()])("選択肢が変われば送信確認が必要に�
     ? original.choices.map((choice, position) => (position === 0 ? choice + "追記" : choice))
     : ["追加した選択肢"];
   expect(sameAnswers(saved, { ...saved, [index]: { ...original, choices } })).toBe(false);
+});
+
+test("画像の枚数や並びが変われば送信確認が必要になる", () => {
+  const saved = { "0": { choices: [], text: null, images: ["a", "b"] } };
+  expect({
+    same: sameAnswers(saved, { "0": { choices: [], text: null, images: ["a", "b"] } }),
+    reordered: sameAnswers(saved, { "0": { choices: [], text: null, images: ["b", "a"] } }),
+    fewer: sameAnswers(saved, { "0": { choices: [], text: null, images: ["a"] } }),
+    more: sameAnswers(saved, { "0": { choices: [], text: null, images: ["a", "b", "c"] } }),
+    missing: sameAnswers(saved, { "0": { choices: [], text: null } }),
+  }).toEqual({ same: true, reordered: false, fewer: false, more: false, missing: false });
+});
+
+test("画像が無い回答は、images を省いても空の配列でも同じ回答として扱う", () => {
+  expect(
+    sameAnswers(
+      { "0": { choices: ["A"], text: "文" } },
+      { "0": { choices: ["A"], text: "文", images: [] } },
+    ),
+  ).toBe(true);
+});
+
+const questionPayload = (
+  count: number,
+): Extract<ConversationEvent, { type: "question" }>["payload"] => ({
+  request_id: "q",
+  questions: Array.from({ length: count }, (_, index) => ({
+    question: `質問${index + 1}`,
+    header: "",
+    options: [],
+    multi_select: false,
+  })),
+});
+
+test("画像だけの回答は (画像 <n> 枚) の文にし、選択肢や文があればそちらを答える", () => {
+  const payload = questionPayload(4);
+  expect(
+    formatAnswer(payload, {
+      "0": { choices: [], text: null, images: ["a", "b"] },
+      "1": { choices: ["A"], text: null, images: ["a"] },
+      "2": { choices: [], text: "文", images: ["a"] },
+      "3": { choices: ["A"], text: "文", images: ["a"] },
+    }),
+  ).toEqual(["(画像 2 枚)", "A", "文", "A: 文"]);
+});
+
+test("選択肢も文も画像も無い回答は (開発者は答えなかった) にする", () => {
+  const payload = questionPayload(2);
+  expect(
+    formatAnswer(payload, {
+      "0": { choices: [], text: null },
+      "1": { choices: [], text: null, images: [] },
+    }),
+  ).toEqual(["(開発者は答えなかった)", "(開発者は答えなかった)"]);
+});
+
+test("秘密の回答は画像があっても文を (秘密の回答) に伏せる", () => {
+  const payload = { ...questionPayload(1), secret: [0] };
+  expect(
+    formatAnswerMessage(payload, {
+      "0": { choices: [], text: null, images: ["a"] },
+    }),
+  ).toBe("Q: 質問1\nA: (秘密の回答)");
 });

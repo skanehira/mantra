@@ -1,10 +1,12 @@
 import { useId, useSyncExternalStore } from "react";
 import { allWorkspacesId } from "../../../shared/api/workspaces";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
-import type { CardSign, SwitcherResponse } from "../../../shared/inbox/schema";
+import type { SwitcherResponse, TreeConversationSign } from "../../../shared/inbox/schema";
 import { agentNames } from "../../../shared/agent";
 import type { BufferController, FeatureModal } from "../../buffer/controller";
 import type { SplitDirection } from "../../buffer/window-layout";
+import { ImeEditor } from "../../ime/ImeEditor";
+import type { ImeBinding, ImeEditorHandle } from "../../ime/input-ime";
 import { projectColor } from "../../lib/project-color";
 import type { SwitcherApi } from "../../lib/switcher/api";
 import {
@@ -26,8 +28,9 @@ import {
   type SwitcherEvent,
   type SwitcherPhase,
 } from "../../lib/switcher/transition";
+import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
+import { NfIcon } from "../NfIcon";
 
-export type SwitcherCache = { response: SwitcherResponse | null; readAt: number };
 export type SwitcherShown = {
   workspaceId: string;
   workspaceName: string;
@@ -36,13 +39,14 @@ export type SwitcherShown = {
 };
 export type SwitcherDeps = {
   api: SwitcherApi;
-  cache: SwitcherCache;
   recent: RecentLog;
   now: () => number;
   shown: () => SwitcherShown;
   open: (plan: OpenPlan, candidate: Candidate) => void;
   subscribeUpdates: (receive: () => void) => () => void;
   watchResize: (receive: () => void) => () => void;
+  motion: MotionPreference;
+  schedule: Schedule;
 };
 type View = {
   phase: SwitcherPhase;
@@ -59,20 +63,23 @@ type View = {
 };
 
 const kindNames: Record<KindFilter, string> = {
-  all: "すべて",
+  conversation: "会話",
   workspace: "ワークスペース",
   project: "プロジェクト",
-  conversation: "会話",
 };
-const signs: Partial<Record<CardSign, { mark: string; tone: string; word: string }>> = {
+const signs: Partial<Record<TreeConversationSign, { mark: string; tone: string; word: string }>> = {
   decision: { mark: "?", tone: "text-wait", word: "判断待ち" },
   instruction: { mark: "›", tone: "text-accent", word: "指示待ち" },
   working: { mark: "✻", tone: "text-doing", word: "作業中" },
+  waiting: { mark: "○", tone: "text-muted", word: "待ち" },
+  merge_approval: { mark: "", tone: "text-muted", word: "マージ承認待ち" },
 };
 const counted = ["decision", "instruction", "working"] as const;
 
 export class SwitcherWindow {
   readonly modal: FeatureModal;
+  readonly motion: MotionPreference;
+  readonly schedule: Schedule;
   private readonly controller: BufferController;
   private readonly deps: SwitcherDeps;
   private machine = initialSwitcher;
@@ -81,17 +88,29 @@ export class SwitcherWindow {
   private request: AbortController | null = null;
   private nextRequest = 0;
   private stops: (() => void)[] = [];
-  search: HTMLInputElement | null = null;
+  readonly ime: ImeBinding | undefined;
+  search: ImeEditorHandle | null = null;
   list: HTMLElement | null = null;
 
   constructor(controller: BufferController, deps: SwitcherDeps) {
     this.controller = controller;
     this.deps = deps;
+    this.motion = deps.motion;
+    this.schedule = deps.schedule;
+    const engine = controller.options.ime;
+    this.ime = engine
+      ? {
+          engine,
+          action: (keys) => controller.imeAction(keys),
+          entries: () => controller.entries(),
+          notify: (message, kind) => controller.notify(message, kind),
+        }
+      : undefined;
     const shown = deps.shown();
     this.state = {
       phase: "closed",
       query: "",
-      kind: "all",
+      kind: "conversation",
       order: [],
       ordered: false,
       selected: null,
@@ -144,7 +163,7 @@ export class SwitcherWindow {
       this.deps.subscribeUpdates(() => this.step({ kind: "update" })),
       this.deps.watchResize(() => this.step({ kind: "resize" })),
     ];
-    this.step({ kind: "open", cached: this.deps.cache.response !== null });
+    this.step({ kind: "open" });
   }
   private reset() {
     const shown = this.deps.shown();
@@ -153,21 +172,18 @@ export class SwitcherWindow {
       ...shown.current.map(({ key }) => key),
     ]);
     const owners = new Map(shown.current.map(({ key, splitId }) => [key, splitId]));
-    const cached = this.deps.cache.response;
     this.set({
       query: "",
-      kind: "all",
+      kind: "conversation",
       shown,
       current,
       owners,
       updateFailed: false,
-      readAt: this.deps.cache.readAt,
-      ordered: cached !== null,
-      order: cached
-        ? orderCandidates(buildCandidates(cached), this.deps.recent.read(), current)
-        : [],
+      readAt: 0,
+      ordered: false,
+      order: [],
+      selected: null,
     });
-    this.set({ selected: this.firstKey() });
   }
   private async load() {
     const id = ++this.nextRequest;
@@ -185,8 +201,6 @@ export class SwitcherWindow {
   }
   private accept(response: SwitcherResponse) {
     const readAt = this.deps.now();
-    this.deps.cache.response = response;
-    this.deps.cache.readAt = readAt;
     const { order, ordered, current, selected } = this.state;
     const candidates = buildCandidates(response);
     const recent = this.deps.recent.read();
@@ -203,6 +217,10 @@ export class SwitcherWindow {
       updateFailed: false,
       readAt,
     });
+    if (!ordered) {
+      this.set({ selected: this.firstKey() });
+      return;
+    }
     const kept = this.visible().some(({ candidate }) => candidate.key === selected);
     this.set({ selected: kept ? selected : this.firstKey() });
   }
@@ -238,6 +256,7 @@ export class SwitcherWindow {
     void this.load();
   };
   pick = (key: string) => {
+    this.search?.cancel();
     this.set({ selected: key });
     this.confirm();
   };
@@ -247,6 +266,7 @@ export class SwitcherWindow {
       return;
     }
     if (this.state.phase === "loading") return;
+    this.search?.cancel();
     const candidate = this.visible().find(
       ({ candidate }) => candidate.key === this.state.selected,
     )?.candidate;
@@ -290,6 +310,10 @@ export class SwitcherWindow {
   }
   private receiveKey = (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
+    if (this.search?.receiveKey(event)) {
+      event.preventDefault();
+      return;
+    }
     const { key, ctrlKey, shiftKey } = event;
     const handled = () => event.preventDefault();
     if (key === "Escape" || (ctrlKey && key === "[")) {
@@ -316,6 +340,8 @@ export class SwitcherWindow {
     } else if (key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
       handled();
       if (!event.repeat) this.confirm();
+    } else if (this.search?.editKey(event)) {
+      handled();
     }
   };
   elapsed(at: number) {
@@ -346,15 +372,7 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
   if (candidate.kind === "conversation")
     return (
       <span role="img" aria-label="会話" className={box}>
-        <svg
-          viewBox="0 0 24 24"
-          className="h-4 w-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <path d="M4 5h16v11H9l-5 4z" />
-        </svg>
+        <NfIcon name="comment" size={16} />
       </span>
     );
   if (candidate.kind === "project")
@@ -368,15 +386,7 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
     );
   return (
     <span role="img" aria-label="ワークスペース" className={box}>
-      <svg
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      >
-        <path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" />
-      </svg>
+      <NfIcon name="layers" size={16} />
     </span>
   );
 }
@@ -424,12 +434,6 @@ function statusOf(candidate: Candidate, switcher: SwitcherWindow) {
 function Place({ candidate, shown }: { candidate: Candidate; shown: string }) {
   if (candidate.kind === "workspace") return <span className="w-[12rem] shrink-0" />;
   const other = shown !== allWorkspacesId && candidate.workspaceId !== shown;
-  const text =
-    candidate.kind === "project"
-      ? candidate.workspaceName
-      : other
-        ? `${candidate.workspaceName} / ${candidate.projectName}`
-        : candidate.projectName;
   return (
     <span
       className={`flex w-[12rem] shrink-0 items-center justify-end gap-1 text-[12px] ${other ? "text-accent" : "text-muted"}`}
@@ -440,7 +444,9 @@ function Place({ candidate, shown }: { candidate: Candidate; shown: string }) {
           style={{ background: projectColor(candidate.colorIndex) }}
         />
       )}
-      <span className="truncate">{text}</span>
+      {candidate.kind === "conversation" ? (
+        <span className="truncate">{candidate.projectName}</span>
+      ) : null}
       {other ? <span aria-label="別のワークスペース">↗</span> : null}
     </span>
   );
@@ -466,6 +472,35 @@ function detailOf(candidate: Candidate): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+function Sign({
+  sign,
+  motion,
+  schedule,
+}: {
+  sign: TreeConversationSign;
+  motion: MotionPreference;
+  schedule: Schedule;
+}) {
+  const still = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const entry = signs[sign];
+  if (!entry) return null;
+  return (
+    <span
+      role="img"
+      aria-label={entry.word}
+      className={`w-3 shrink-0 text-center font-mono font-bold ${entry.tone}`}
+    >
+      {sign === "working" ? (
+        <WorkingMark still={still} schedule={schedule} />
+      ) : sign === "merge_approval" ? (
+        <NfIcon name="git_pull_request" size={12} />
+      ) : (
+        entry.mark
+      )}
+    </span>
+  );
+}
+
 function Row({
   candidate,
   marks,
@@ -481,7 +516,6 @@ function Row({
   switcher: SwitcherWindow;
   id: string;
 }) {
-  const sign = candidate.kind === "conversation" ? signs[candidate.sign] : undefined;
   const unread = candidate.kind === "conversation" && candidate.unread;
   return (
     <div
@@ -497,12 +531,11 @@ function Row({
     >
       <div className="flex items-center gap-2">
         <KindIcon candidate={candidate} />
-        <span
-          aria-label={sign?.word}
-          className={`w-3 shrink-0 text-center font-mono font-bold ${sign?.tone ?? ""}`}
-        >
-          {sign?.mark}
-        </span>
+        {candidate.kind === "conversation" && signs[candidate.sign] ? (
+          <Sign sign={candidate.sign} motion={switcher.motion} schedule={switcher.schedule} />
+        ) : (
+          <span className="w-3 shrink-0 text-center font-mono font-bold" />
+        )}
         <span className={`min-w-0 flex-1 truncate ${unread ? "font-bold" : "font-medium"}`}>
           <Title title={candidate.title} marks={marks} />
           {unread ? (
@@ -569,26 +602,18 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             表示中: {state.shown.workspaceName}
           </span>
         </header>
-        <div className="shrink-0 border-b border-line p-3">
-          <input
-            data-1p-ignore=""
-            autoFocus
-            role="combobox"
-            aria-label="名前や題名で絞り込む"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={selectedIndex < 0 ? undefined : `${listId}-${selectedIndex}`}
-            autoComplete="off"
-            spellCheck={false}
-            ref={(element) => {
-              switcher.search = element;
-            }}
-            value={state.query}
-            placeholder="名前や題名で絞り込む"
-            onChange={(event) => switcher.input(event.target.value)}
-            className="w-full rounded-md border border-accent bg-surface px-2.5 py-1.5 text-[13px] outline-none"
-          />
-        </div>
+        <ImeEditor
+          variant="search"
+          ime={switcher.ime}
+          field="名前や題名で絞り込む"
+          value={state.query}
+          onChange={switcher.input}
+          listId={listId}
+          selectedId={selectedIndex < 0 ? undefined : `${listId}-${selectedIndex}`}
+          ref={(element) => {
+            switcher.search = element;
+          }}
+        />
         <div
           id={listId}
           role="listbox"
@@ -598,24 +623,23 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
           }}
           className="max-h-[26rem] min-h-0 overflow-y-auto px-2 py-2"
         >
-          {state.phase === "failed"
-            ? null
-            : rows.map(({ candidate, marks }, index) => (
-                <Row
-                  key={candidate.key}
-                  id={`${listId}-${index}`}
-                  candidate={candidate}
-                  marks={marks}
-                  selected={candidate.key === state.selected}
-                  state={state}
-                  switcher={switcher}
-                />
-              ))}
-          {state.phase === "loading" && !state.order.length ? (
+          {state.phase === "loading" ? (
             <p role="status" className="p-2 text-[13px] text-muted">
               候補を読み込んでいます
             </p>
-          ) : null}
+          ) : state.phase === "failed" ? null : (
+            rows.map(({ candidate, marks }, index) => (
+              <Row
+                key={candidate.key}
+                id={`${listId}-${index}`}
+                candidate={candidate}
+                marks={marks}
+                selected={candidate.key === state.selected}
+                state={state}
+                switcher={switcher}
+              />
+            ))
+          )}
           {state.phase === "failed" ? (
             <p className="flex items-center gap-3 p-2 text-[13px]">
               <span role="alert" className="text-wait">
@@ -638,15 +662,6 @@ function SwitcherDialog({ switcher }: { switcher: SwitcherWindow }) {
             </p>
           ) : null}
         </div>
-        <footer className="flex shrink-0 items-center gap-x-2 overflow-hidden border-t border-line bg-ground px-3 py-2 text-[12px] whitespace-nowrap text-muted">
-          <span>↑↓ Ctrl+n/p 選ぶ</span>
-          <span>Tab・Ctrl+i 種類を切り替える</span>
-          <span>Enter 開く</span>
-          <span>Ctrl+v 左右分割</span>
-          <span>Ctrl+x 上下分割</span>
-          <span>↗ 別のワークスペース</span>
-          <span>Esc 閉じる</span>
-        </footer>
       </section>
     </div>
   );

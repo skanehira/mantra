@@ -70,6 +70,7 @@ import { StatusRow } from "./StatusRow";
 import {
   ImprovementScreen,
   ImprovementsListScreen,
+  ImprovementsProgressScreen,
   ImprovementsRow,
   type PhoneImprovementServices,
 } from "./screens/ImprovementScreens";
@@ -218,6 +219,8 @@ function Screen({
             header={<ImprovementsRow store={services.improvements.count} navigation={navigation} />}
             sectionStore={services.sections}
             expandClosed={() => inbox.expandClosed()}
+            motion={services.conversations.motion}
+            schedule={(callback, ms) => services.conversations.env.schedule(callback, ms)}
           />
         </TabScreen>
       );
@@ -237,6 +240,7 @@ function Screen({
           <SearchScreen
             query={screen.query}
             search={services.search}
+            preview={services.conversations.api.preview}
             inbox={inbox}
             navigation={navigation}
             now={() => services.conversations.env.now()}
@@ -254,6 +258,8 @@ function Screen({
             actions={<StartButton navigation={navigation} project={screen.id} />}
             sectionStore={services.sections}
             expandClosed={() => inbox.expandClosed(screen.id)}
+            motion={services.conversations.motion}
+            schedule={(callback, ms) => services.conversations.env.schedule(callback, ms)}
           />
           <AppStatusRow services={services.conversations} />
         </>
@@ -293,6 +299,10 @@ function Screen({
       );
     case "improvements":
       return <ImprovementsListScreen services={services.improvements} navigation={navigation} />;
+    case "improvements-progress":
+      return (
+        <ImprovementsProgressScreen services={services.improvements} navigation={navigation} />
+      );
     case "improvement":
       return (
         <ImprovementScreen
@@ -447,7 +457,7 @@ export function mountPhone(): void {
   });
   const request = restore.request;
   const update = createFlag();
-  const buildCheck = createBuildCheck({ build: __MANTRA_BUILD_ID__, show: update.raise });
+  const buildCheck = createBuildCheck({ show: update.raise });
   buildCheck.watchChunks(window);
   const inbox = new InboxStore(createInboxApi(request), {
     now,
@@ -615,6 +625,7 @@ export function mountPhone(): void {
   const loadServerState = async (): Promise<true> => {
     const response = await restore.readServerState("/api/me");
     if (!response.ok) throw new Error(unavailable);
+    if (!restore.reloading()) await buildCheck.observe(response);
     meResponseSchema.parse(await response.json());
     return true;
   };

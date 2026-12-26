@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { mutate } from "swr";
 import { itemTexts, press } from "./items/item-window.test-support";
+import { setEditorValue } from "./ime/ImeEditor.test-support";
 import { mountDesktop, shownCandidates } from "./desktop";
 import { BufferController } from "./buffer/controller";
 import type { RealtimeSocket } from "./lib/realtime";
@@ -17,6 +18,12 @@ afterEach(async () => {
   history.replaceState(null, "", "/");
   document.body.replaceChildren();
 });
+
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
 
 function expectEmptyUsage(scope: Pick<typeof screen, "getAllByRole">) {
   const empty = scope.getAllByRole("option", { name: "直近 7 日のトークンの記録はありません" });
@@ -132,6 +139,25 @@ it("表示を切り替えて画面を外しても元の未読、通知、下書�
   expect(await screen.findByRole("button", { name: "注文 を開閉" })).toBeVisible();
   expect(terminal).not.toBeInTheDocument();
   expect(work.read()).toEqual(before);
+}, 15000);
+
+it("（US-052）画面を開いたときの /api/me の応答を基準にし、つながり直したときにサーバーの版が変わっていればアプリの更新を知らせる", async () => {
+  const f = await setup();
+  let build = "first";
+  f.request.mockImplementation(async (url, init) => {
+    if (url === "/api/me") return Response.json({ login: "", device: "", build });
+    return f.requestApi(url, init);
+  });
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  build = "second";
+  await f.connect();
+  const notice = await screen.findByRole("option", { name: "知らせ: mantra" });
+  expect(
+    within(notice).getByText("アプリが更新されました。選ぶと読み直して新しい版にします", {
+      exact: true,
+    }),
+  ).toBeVisible();
 });
 
 async function chooseNotification(name: string) {
@@ -365,7 +391,7 @@ it("（US-001）ワークスペースが 1 つも無いと作成の欄だけが�
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
   expect(await screen.findByText("プロジェクトはまだありません")).toBeVisible();
-  expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("読書会");
+  expect(textWithoutIcons(screen.getByRole("button", { name: "ワークスペース" }))).toBe("読書会");
 });
 
 it("（US-034）通知に付いたワークスペースが削除されていたら、その通知を選んでも表示先は変わらず、削除されていることがエラーのメッセージで出る", async () => {
@@ -403,14 +429,23 @@ it("（US-034）通知に付いたワークスペースが削除されていた�
   expect(screen.getByRole("listbox", { name: "通知の一覧" })).toHaveFocus();
 });
 
+async function switcherLoaded(dialog: HTMLElement) {
+  await waitFor(() =>
+    expect(
+      within(dialog).queryAllByRole("option").length > 0 ||
+        within(dialog).queryByText("一致するものはありません") !== null,
+    ).toBe(true),
+  );
+}
+
 async function chooseInSwitcher(text: string, kinds = 0) {
   await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-  await within(dialog).findAllByRole("option");
+  await switcherLoaded(dialog);
   const search = within(dialog).getByRole("combobox");
   for (let count = 0; count < kinds; count++)
     await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: text } });
+  act(() => setEditorValue(search, text));
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
 }
 
@@ -482,7 +517,7 @@ it("切り替えの窓で別の分割ウィンドウに開いている候補を�
     depth: window.history.state?.mantraDepth,
     bold: { p: bold("予約"), q: bold("注文") },
   };
-  await chooseInSwitcher("注文");
+  await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
   expect({
     before,
@@ -514,7 +549,7 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
     expect([window.location.pathname, sessionStorage.getItem("mantra:workspace")]).toEqual([
@@ -528,6 +563,7 @@ it("（US-090）表示中でないワークスペースの会話を切り替え�
         layout: {
           kind: "split",
           direction: "horizontal",
+          ratio: 0.5,
           children: [
             { kind: "leaf", id: "w2" },
             { kind: "leaf", id: "w1" },
@@ -559,7 +595,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "x", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect({
@@ -574,6 +610,7 @@ it("（US-090）表示先と同じワークスペースの会話を切り替え�
       layout: {
         kind: "split",
         direction: "vertical",
+        ratio: 0.5,
         children: [
           { kind: "leaf", id: "w1" },
           { kind: "leaf", id: "w2" },
@@ -601,7 +638,7 @@ it("（US-090）「すべてのワークスペース」の表示中に切り替�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   expect({
@@ -654,7 +691,7 @@ it("（US-090）切り替えの窓で Ctrl+v を押した会話が別の分割�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
   await waitFor(() =>
@@ -675,6 +712,7 @@ it("（US-090）切り替えの窓で Ctrl+v を押した会話が別の分割�
       layout: {
         kind: "split",
         direction: "horizontal",
+        ratio: 0.5,
         children: [
           { kind: "leaf", id: "w1" },
           { kind: "leaf", id: "w2" },
@@ -699,7 +737,7 @@ it("（US-090）切り替えの窓を開いた後に同じワークスペース�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "予約の会話" } });
+  act(() => setEditorValue(search, "予約の会話"));
   f.move("p", f.other);
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
@@ -723,7 +761,7 @@ it("（US-090）切り替えの窓を開いた後に別のワークスペース�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   f.move("q", f.other);
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() =>
@@ -747,7 +785,7 @@ it("（US-090）切り替えの窓を開いた後に会話の所属するワー�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   f.move("q", f.other);
   expect((await f.requestApi("/api/workspaces/" + f.personal, { method: "DELETE" })).status).toBe(
     204,
@@ -768,7 +806,7 @@ it("（US-090）窓を開いた後に対象が別のワークスペースへ移�
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
-  fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "注文の会話" } });
+  act(() => setEditorValue(within(dialog).getByRole("combobox"), "注文の会話"));
   f.move("q", f.other);
   await act(async () => fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }));
   await waitFor(() =>
@@ -790,26 +828,54 @@ it("画面と表示先を開くと記録し、窓を開くと記録の新しい�
   await waitFor(() => expect(window.location.pathname).toBe("/projects/p"));
   await chooseInSwitcher("注文", 2);
   await waitFor(() => expect(window.location.pathname).toBe("/projects/q"));
-  const titles = async () => {
+  const read = async () => {
     await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
     const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-    const options = await within(dialog).findAllByRole("option");
-    return {
-      search: within(dialog).getByRole("combobox"),
-      titles: options.map((option) => option.querySelector(".flex-1")?.firstChild?.textContent),
-    };
+    await within(dialog).findAllByRole("option");
+    const search = within(dialog).getByRole("combobox");
+    const titles = () =>
+      within(dialog)
+        .getAllByRole("option")
+        .map((option) => option.querySelector(".flex-1")?.firstChild?.textContent);
+    const next = () => act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+    return { search, titles, next };
   };
-  const inWork = await titles();
-  await act(async () => fireEvent.keyDown(inWork.search, { key: "Tab" }));
-  fireEvent.change(inWork.search, { target: { value: "個人" } });
+  const inWork = await read();
+  const workConversation = inWork.titles();
+  await inWork.next();
+  const workWorkspace = inWork.titles();
+  await inWork.next();
+  const workProject = inWork.titles();
+  await inWork.next();
+  await inWork.next();
+  act(() => setEditorValue(inWork.search, "個人"));
   await act(async () => fireEvent.keyDown(inWork.search, { key: "Enter" }));
   await screen.findByText("プロジェクトはまだありません");
-  const inPersonal = await titles();
-  expect([inWork.titles[0], inPersonal.titles[0], new Set(inPersonal.titles.slice(1, 3))]).toEqual([
-    "予約",
-    "注文",
-    new Set(["予約", "仕事"]),
-  ]);
+  const inPersonal = await read();
+  const personalConversation = inPersonal.titles();
+  await inPersonal.next();
+  const personalWorkspace = inPersonal.titles();
+  await inPersonal.next();
+  const personalProject = inPersonal.titles();
+  expect({
+    inWork: { conversation: workConversation, workspace: workWorkspace, project: workProject },
+    inPersonal: {
+      conversation: personalConversation,
+      workspace: personalWorkspace,
+      project: personalProject,
+    },
+  }).toEqual({
+    inWork: {
+      conversation: ["注文の会話"],
+      workspace: ["個人", "別の所属", "すべてのワークスペース", "仕事"],
+      project: ["予約", "注文"],
+    },
+    inPersonal: {
+      conversation: ["注文の会話"],
+      workspace: ["仕事", "別の所属", "すべてのワークスペース", "個人"],
+      project: ["注文", "予約"],
+    },
+  });
 });
 
 it.each([["プロジェクト", "予約"]])(
@@ -821,8 +887,11 @@ it.each([["プロジェクト", "予約"]])(
     expect(await screen.findByRole("listbox", { name: "利用量" })).toBeVisible();
     await act(async () => press(document.activeElement as HTMLElement, "<Space>p"));
     const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-    await within(dialog).findAllByRole("option");
-    fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: query } });
+    await switcherLoaded(dialog);
+    const search = within(dialog).getByRole("combobox");
+    for (let count = 0; count < 2; count++)
+      await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+    act(() => setEditorValue(search, query));
     f.move("p", f.other);
     await act(async () =>
       fireEvent.keyDown(within(dialog).getByRole("combobox"), { key: "Enter" }),
@@ -869,10 +938,10 @@ it("選んだワークスペースが窓を開いた後に削除されていた�
   await screen.findByRole("button", { name: "予約 を開閉" });
   await act(async () => press(screen.getByLabelText("一覧のボード"), "<Space>p"));
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
-  await within(dialog).findAllByRole("option");
+  await switcherLoaded(dialog);
   const search = within(dialog).getByRole("combobox");
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
-  fireEvent.change(search, { target: { value: "別の所属" } });
+  act(() => setEditorValue(search, "別の所属"));
   expect((await f.requestApi("/api/workspaces/" + f.other, { method: "DELETE" })).status).toBe(204);
   await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
   expect(
@@ -1243,7 +1312,7 @@ it("画面の記憶の操作中のウィンドウがツリーのままの指示�
   const dialog = await screen.findByRole("dialog", { name: "切り替える" });
   await within(dialog).findAllByRole("option");
   const search = within(dialog).getByRole("combobox");
-  fireEvent.change(search, { target: { value: "注文の会話" } });
+  act(() => setEditorValue(search, "注文の会話"));
   await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "指示" })).toHaveFocus());
   await waitFor(() => {
@@ -1400,7 +1469,7 @@ it("表示先変更後の設定の再取得が失敗しても、無効にした�
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await screen.findByRole("button", { name: "注文 を開閉" });
   toggle();
-  expect(select().textContent).toBe("個人");
+  expect(textWithoutIcons(select())).toBe("個人");
 });
 
 async function openField(name: RegExp) {
@@ -1467,7 +1536,7 @@ it("移動の応答を待つ間に表示先を選び直したら、移動の失�
   fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => release());
-  expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("個人");
+  expect(textWithoutIcons(screen.getByRole("button", { name: "ワークスペース" }))).toBe("個人");
   expect(screen.queryAllByRole("alert")).toEqual([]);
 });
 
@@ -1874,4 +1943,183 @@ it("背景の分割ウィンドウの会話を読み込んでも、操作中の�
     recap: before,
     stock: true,
   });
+});
+
+it("（US-001）一覧で Space P を押すと登録の欄が開き、Esc で閉じると元の画面にフォーカスを戻す", async () => {
+  const f = await setup();
+  await f.open("/");
+  await f.connect();
+  const board = await screen.findByLabelText("一覧のボード");
+  act(() => board.focus());
+  press(board, "<Space>P");
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toBeDisabled();
+  press(target, "<Esc>");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  expect(board).toHaveFocus();
+});
+
+it("（US-001）キーの割り当ての画面では Space P と Space D で登録の欄も解除の窓も開かない", async () => {
+  const f = await setup();
+  await f.open("/settings?section=keymap");
+  await f.connect();
+  const row = await screen.findByRole("button", { name: "開く・実行するを編集" });
+  act(() => row.focus());
+  press(row, "<Space>P");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  press(row, "<Space>D");
+  expect(screen.queryByRole("dialog", { name: "登録を解除する" })).toBeNull();
+});
+
+it("（US-001）ワークスペースが 1 つも無い画面では Space P で登録の欄を開かない", async () => {
+  const f = await setup();
+  f.sqlite.exec("DELETE FROM projects; DELETE FROM workspaces;");
+  await f.open("/");
+  expect(
+    await screen.findByText("ワークスペースがありません。最初のワークスペースを作成してください。"),
+  ).toBeVisible();
+  const name = screen.getByRole("textbox", { name: "名前" });
+  act(() => name.focus());
+  press(name, "<Space>P");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+});
+
+it("（US-001）プロジェクトのボードで Space D を押すと、そのプロジェクトを選んだ状態で解除の窓が開く", async () => {
+  const f = await setup();
+  await f.open("/projects/p");
+  await f.connect();
+  const board = await screen.findByLabelText("予約のボード");
+  act(() => board.focus());
+  press(board, "<Space>D");
+  const dialog = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(dialog).findAllByRole("option");
+  expect(
+    within(dialog)
+      .getAllByRole("option")
+      .map((option) => [
+        option.textContent?.includes("予約"),
+        option.getAttribute("aria-selected"),
+      ]),
+  ).toEqual([
+    [true, "true"],
+    [false, "false"],
+  ]);
+  expect(within(dialog).getByText("選んだ 1 件")).toBeVisible();
+  press(within(dialog).getByRole("combobox"), "<Esc>");
+  expect(screen.queryByRole("dialog", { name: "登録を解除する" })).toBeNull();
+});
+
+it("（US-001）設定のプロジェクトのタブで Space D を押すとそのプロジェクトが選ばれ、「全体」のタブでは選ばれない", async () => {
+  const f = await setup();
+  await f.open("/settings?project=p");
+  await f.connect();
+  const settings = await screen.findByRole("region", { name: "設定" });
+  await within(settings).findByRole("tab", { name: "予約", selected: true });
+  const agent = within(settings).getByRole("button", { name: /^エージェント$/ });
+  act(() => agent.focus());
+  press(agent, "<Space>D");
+  const fromProjectTab = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(fromProjectTab).findAllByRole("option");
+  expect(within(fromProjectTab).getByText("選んだ 1 件")).toBeVisible();
+  press(within(fromProjectTab).getByRole("combobox"), "<Esc>");
+  await waitFor(() => expect(agent).toHaveFocus());
+  press(agent, "h");
+  await waitFor(() =>
+    expect(within(settings).getByRole("tab", { name: "全体", selected: true })).toBeVisible(),
+  );
+  press(document.activeElement as HTMLElement, "<Space>D");
+  const fromGlobalTab = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(fromGlobalTab).findAllByRole("option");
+  expect(within(fromGlobalTab).getByText("選んだ 0 件")).toBeVisible();
+  press(within(fromGlobalTab).getByRole("combobox"), "<Esc>");
+});
+
+it("（US-001）会話の画面で入力欄を開いていたときは、Space P で入力欄を閉じて登録の欄を開き、書きかけは残る", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000031";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.sqlite
+    .prepare("INSERT INTO drafts(conversation_id,text,updated_at,updated_by) VALUES (?,?,1,'pc')")
+    .run(c1, "書きかけ");
+  await f.open("/conversations/" + c1);
+  await f.connect();
+  const region = await screen.findByRole("region", { name: "会話1" });
+  const main = within(region).getByRole("textbox", { name: "バッファ" });
+  act(() => main.focus());
+  press(main, "i");
+  const prompt = await screen.findByRole("textbox", { name: "指示" });
+  expect(prompt.textContent).toBe("書きかけ");
+  press(prompt, "<Esc>");
+  press(prompt, "<C-w>k");
+  expect(main).toHaveFocus();
+  press(main, "<Space>P");
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  expect(screen.queryByRole("textbox", { name: "指示" })).toBeNull();
+  press(target, "<Esc>");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "指示" })).toBeNull();
+  expect(main).toHaveFocus();
+  press(main, "i");
+  expect((await screen.findByRole("textbox", { name: "指示" })).textContent).toBe("書きかけ");
+});
+
+it("（US-001）左のツリーのプロジェクトの行にフォーカスして dd を押すと確認が出て、y でそのプロジェクトの登録が解除される", async () => {
+  const f = await setup();
+  await f.startWork();
+  await f.open("/");
+  await f.connect();
+  const tree = await screen.findByRole("region", { name: "mantra" });
+  const row = tree.querySelector<HTMLButtonElement>('[data-focus="project:p"]')!;
+  act(() => row.focus());
+  press(row, "dd");
+  await waitFor(() =>
+    expect(screen.getByLabelText("操作の確認").textContent).toBe(
+      "プロジェクト「予約」の登録を解除しますか? AI を止める会話 1 件があります。 リポジトリのファイルは消しません。 (y / n)",
+    ),
+  );
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "y" });
+  });
+  await waitFor(() =>
+    expect(
+      f.sqlite.prepare("SELECT removed_at FROM projects WHERE id = 'p'").get() as {
+        removed_at: number | null;
+      },
+    ).toEqual({ removed_at: expect.any(Number) }),
+  );
+  await waitFor(() => expect(tree.querySelector('[data-focus="project:p"]')).toBeNull());
+});
+
+it("（US-001）解除の窓で 2 つのプロジェクトを選んで Enter を押すと、選んだ件数と止まる会話の件数が確認に出て、y でまとめて登録が解除される", async () => {
+  const f = await setup();
+  await f.startWork();
+  await f.open("/");
+  await f.connect();
+  const list = await screen.findByLabelText("一覧のボード");
+  act(() => list.focus());
+  press(list, "<Space>D");
+  const dialog = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(dialog).findAllByRole("option");
+  press(within(dialog).getByRole("combobox"), "<Tab><Down><Tab>");
+  expect(within(dialog).getByText("選んだ 2 件")).toBeVisible();
+  press(within(dialog).getByRole("combobox"), "<CR>");
+  await waitFor(() =>
+    expect(screen.getByLabelText("操作の確認").textContent).toBe(
+      "選んだ 2 件のプロジェクトの登録を解除しますか? AI を止める会話 1 件があります。 リポジトリのファイルは消しません。 (y / n)",
+    ),
+  );
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "y" });
+  });
+  await waitFor(() => {
+    const rows = f.sqlite
+      .prepare("SELECT id, removed_at FROM projects WHERE id IN ('p', 'q') ORDER BY id")
+      .all() as { id: string; removed_at: number | null }[];
+    expect(rows.every((row) => typeof row.removed_at === "number")).toBe(true);
+  });
+  const tree = screen.getByRole("region", { name: "mantra" });
+  await waitFor(() => expect(tree.querySelector('[data-focus="project:p"]')).toBeNull());
+  expect(tree.querySelector('[data-focus="project:q"]')).toBeNull();
 });

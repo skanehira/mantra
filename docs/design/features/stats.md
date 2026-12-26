@@ -604,6 +604,7 @@
 | コマンド `:stats` の登録と、画面の読み込み、集計の要求の効果を API の呼び出しにつなぐこと | UI | `src/front/lib/stats-workspace.tsx` | 足す |
 | 統計の画面の遷移 (状態と出来事から次の状態を返す純粋な関数。集計中の状態と、集計の要求・応答の出来事を含む) | UI | `src/front/pages/stats/stats-state.ts` | 足す |
 | 統計の画面 (題名の行と今すぐ集計のボタンと最後に集計した日時、ワークスペースの複数選択の欄、要約とトークンの合計、左の表と「トークン」の列、右の欄の見出しとトークン、右の欄の時間の長いタスク (回) と時間の長い呼び出しの並び、時間の長いタスク (回) の行のトークン、キー列を待っているあいだのキーをキーの割り当てへ渡すこと、キーの案内、時間の書き方、集計中の表示)。すべてのワークスペースを選んでいるときは `workspaces` を付けずに呼ぶ | UI | `src/front/pages/stats/stats-page.tsx` | 足す |
+| チェックボックスの印 (`NfIcon` の `check`) | UI | `src/front/pages/stats/stats-page.tsx` | 足す |
 | 時間の書き方と、最後に集計した日時の書き方 (画面と左の表の差が使う) | UI | `src/front/pages/stats/stats-format.ts` | 足す |
 | 統計の画面のキーの操作 (フォーカスの場所、`j` / `k`・`gg` / `G`・`h` / `l`・`K`・`Ctrl+a` / `Ctrl+x`・Space・`r`・`R`、選んでいた行の記憶) | UI | `src/front/pages/stats/stats-keys.ts` | 足す |
 | 会話を開く前に、統計の画面の URL をジャンプの履歴に積む (`Ctrl+o` で戻るため) | UI | `src/front/buffer/controller.ts` | 足す |

@@ -69,7 +69,7 @@ flowchart LR
 | コンテキスト | 画面 (`src/front`) | 画面のサーバー (`src/server/modules`) | ランナー (`src/runner/modules`) |
 | --- | --- | --- | --- |
 | `conversation` | `lib/conversation/`、`pages/conversation/` | 指示・下書き・回答などの API と記録の読み取り。AI を動かす操作はランナーへ送る | 会話ごとの Agent SDK の実行、記録の保存、届く前の指示、アプリのツールの登録、利用枠の戻りを待つタイマー |
-| `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、会話の種類ごとの判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
+| `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
 | `stock` | `lib/stock/`、`components/stock/` | ストックの追加・編集と、送信の受付 | ストックの送信と、スレッドの分岐 |
 | `pull-request` | なし | なし | 会話に結びついた PR の確認 (`gh pr view` / `gh pr list --head`)、工程の移り変わりと PR の段階の記録 (`features/conversation-stage.md`「PR の確認」) |
 | `flow` | `pages/improvements/` | 改善案の画面 | 教訓・改善案 (`features/lessons.md`、`features/improvements.md`) |
@@ -121,7 +121,7 @@ URL と画面の対応は `lib/routes.ts` が解析する。今の画面は `she
 | `components/settings/SettingsBuffer.tsx` | 部品のウィンドウだけ |
 | `components/files/FileBuffer.tsx` | バッファだけ (ファイル、スレッド) |
 
-包みを使わない部品のウィンドウの画面 (ファイルツリー、ストック、worktree など) は、`items/ItemWindow.tsx` を直接使う。
+包みを使わない部品のウィンドウの画面 (ファイルツリー、ストックなど) は、`items/ItemWindow.tsx` を直接使う。
 
 | ファイル | 役割 |
 | --- | --- |
@@ -302,7 +302,7 @@ sequenceDiagram
 
 | 形 | 起動のしかた | ランナー |
 | --- | --- | --- |
-| 本番 | `vp run prod` (`scripts/prod.mjs`) が、画面のサーバーとランナーを子プロセスとして起動する | 画面のサーバーとは別の子プロセス |
+| 本番 | `vp run prod` (`scripts/prod.mjs`) が、`.mantra-prod/dist` から画面のサーバーとランナーを子プロセスとして起動する (`features/operations.md`「起動」) | 画面のサーバーとは別の子プロセス |
 | 開発 | `vp dev --port <port> --strictPort` | 開発サーバーが `scripts/dev-runner.ts` で起動する。`src/runner/dev.mjs` が `src/runner`・`src/shared` の変更を見て、ランナーを起動し直す |
 | ランナーだけ | `vp run dev:runner` | `src/runner/dev.mjs` |
 | E2E | Playwright が `e2e/start-server.sh` を呼ぶ。データのディレクトリを一時ディレクトリに置き、試験用のデータを入れてから `vp dev` を起動する | `e2e/start-server.sh` が `src/runner/dev.mjs` で先に起動する。AI と `gh` は偽物にして、台本どおりに動かす |

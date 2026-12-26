@@ -6,6 +6,7 @@ import type {
 } from "../../../../shared/activity/stage";
 import type {
   PullRequestChecks,
+  PullRequestMergeable,
   PullRequestSource,
   PullRequestState,
   StoredPullRequest,
@@ -43,6 +44,26 @@ export type MergeApprovalWriter = {
     createdAt: number;
   }): void;
   deleteUnmerged(conversationId: string): void;
+  queueRow(conversationId: string): {
+    queuedAt: number | null;
+    resolvingSince: number | null;
+    autoMerges: number;
+  } | null;
+  enqueue(input: {
+    conversationId: string;
+    at: number;
+    autoMerges?: number;
+    deletePrMerge?: boolean;
+  }): void;
+  deleteQueue(conversationId: string): boolean;
+  hasPrMergeRow(conversationId: string): boolean;
+};
+
+export type PrMergeInputRow = {
+  state: "creating" | "waiting_ci" | "fixing" | "merging" | "waiting_human";
+  url: string | null;
+  number: number | null;
+  autoFixes: number;
 };
 
 export type PullRequestStore = {
@@ -65,6 +86,7 @@ export type PullRequestStore = {
       isDraft: boolean;
       reviewDecision: string;
       reviewRequested: boolean;
+      mergeable: PullRequestMergeable | null;
       checks: PullRequestChecks;
       mergedAt: number | null;
       headCommit: string;
@@ -81,7 +103,13 @@ export type PullRequestStore = {
   }): void;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
   developerInputAfter(conversationId: string, seq: number): boolean;
-  revertFinishedStage(conversationId: string, at: number): boolean;
+  prMergeRow(conversationId: string): PrMergeInputRow | null;
+  openPullRequestCount(conversationId: string): number;
+  continuePrMerge(conversationId: string, at: number): void;
+  deletePrMerge(conversationId: string): void;
+  deleteUnmergedApproval(conversationId: string): void;
+  deleteQueue(conversationId: string): boolean;
+  prMergeConversationIds(): string[];
   appendStageEvent(row: {
     conversationId: string;
     stage: ConversationStageEventStage;
@@ -108,6 +136,7 @@ export type GhPullRequestView = {
   isDraft: boolean;
   reviewDecision: string;
   reviewRequested: boolean;
+  mergeable: PullRequestMergeable | null;
   checks: PullRequestChecks;
   mergedAt: number | null;
   headCommit: string;
@@ -125,4 +154,5 @@ export type GhPullRequests = {
     head: string,
     cwd: string,
   ): Promise<Result<GhPullRequestCandidate[], GhPullRequestError>>;
+  merge(url: string, cwd: string): Promise<Result<void, string>>;
 };

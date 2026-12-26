@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 export const NOTIFICATION_LIST_LIMIT = 100;
-export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 
 export const notificationItemSchema = z.object({
   id: z.string(),

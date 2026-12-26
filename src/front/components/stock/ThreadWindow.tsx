@@ -2,12 +2,10 @@ import { useCallback, useEffectEvent, useMemo, useRef, useSyncExternalStore } fr
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 表示中のスレッドだけを購読し、スレッド用のキーと入力欄とウィンドウの外のボタンを登録する
 import { useEffect } from "react";
 import useSWR from "swr";
-import { destinationName } from "../../../shared/agent";
 import type { Quote } from "../../../shared/stock";
-import { isThreadRight } from "../../buffer/right-window";
+import { isThreadRight, rightGuide } from "../../buffer/right-window";
 import type { BufferController, OuterButton } from "../../buffer/controller";
 import { firstKeys } from "../../buffer/hints";
-import { ConversationSettingsButton } from "../conversation/ConversationSettings";
 import { Buffer } from "../../buffer/Buffer";
 import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
@@ -111,7 +109,14 @@ export function ThreadWindow({
     data === id && target?.kind === "thread" && target.parentConversationId === stock.id && !denied;
   const focused = () => {
     const view = controller.right.current;
-    return view && isThreadRight(view) && view.target === id && view.parent === stock.id;
+    if (!view || !isThreadRight(view) || view.target !== id || view.parent !== stock.id)
+      return false;
+    return (
+      rightGuide(view, {
+        conversation: controller.activeConversation(),
+        fileRange: controller.activeFileRange(),
+      }) === null
+    );
   };
   useEffect(() => {
     if (error instanceof ConversationApiError && error.status === 404) missing(id, stock.id);
@@ -152,7 +157,7 @@ export function ThreadWindow({
       focused() &&
       state.active === "right" &&
       !state.prompt &&
-      state.command === null &&
+      !state.commandFocused &&
       !state.confirmation &&
       current.prompt === start.prompt &&
       current.interaction === start.interaction &&
@@ -351,19 +356,7 @@ export function ThreadWindow({
   );
   const title = snapshot.data?.conversation.title;
   return (
-    <Frame
-      side="right"
-      title={title ? `スレッド: ${title}` : "スレッド"}
-      aside={
-        target ? (
-          <ConversationSettingsButton
-            store={session.store}
-            controller={controller}
-            destination={destinationName(target.agent, target.apiProvider)}
-          />
-        ) : undefined
-      }
-    >
+    <Frame side="right" title={title ? `スレッド: ${title}` : "スレッド"}>
       {ready && conversation ? (
         <>
           <ThreadHead

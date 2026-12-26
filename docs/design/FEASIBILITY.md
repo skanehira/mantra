@@ -1055,6 +1055,26 @@ SDK から届いたイベントと、保存後の子の履歴を同じ発言 ID 
 - mantra はクラウドの実行でこのメッセージを会話に表示せず、失敗の文に置き換える。
 - 検証日: 2026-12-21
 
+### Fireworks の Nexus のプランの利用量 — verified (confidence 0.9)
+- 検証日: 2026-12-25
+- 観測した事実: `FIREWORKS_API_KEY` を Bearer に付けた `GET https://api.fireworks.ai/v1/accounts/<account>/users/<user>/nexusPlanUsage` が 200 を返した
+  - 応答の `monthly` は `startTime` 2026-12-21T00:00:00Z、`endTime` 2027-01-21T00:00:00Z、`usedPercent` 43.505420118 だった
+  - 応答の `rollingWindow` は `startTime` 2026-12-25T13:07:44Z、`endTime` 2026-12-25T18:07:44Z、`usedPercent` 2.9637631725 だった
+  - `overageStatus` は `OVERAGE_STATUS_ACTIVE` だった
+  - `GET https://api.fireworks.ai/verifyApiKey` の応答ヘッダー `x-fireworks-account-id` と `x-fireworks-developer-email` からアカウント ID とメールを取った
+  - `GET https://api.fireworks.ai/v1/accounts/<account>/users?filter=email="..."&pageSize=2` で `accounts/<account>/users/<user>` を得た
+  - この 2 つの手順は公式の Nexus CLI の `credit-standing.mjs` と同じである。`nexusPlanUsage` は公開の API リファレンスに記載が無い
+  - Fireworks の Serverless の TPM の上限は、推論の応答ヘッダー (`X-Ratelimit-Limit-Tokens-Prompt` など) に付くことがある
+  - このアカウントの Anthropic 互換 `/inference/v1/messages`、Chat Completions、Responses の応答には、そのヘッダーが付かなかった
+  - `GET /v1/accounts/<account>/quotas` の `serverless-inference-rpm` の `usage` は 50 回の連続した要求の後も 0 だった
+  - `updateTime` は 2026-12-21T05:13:38Z のまま変わらなかった
+  - `GET /v1/accounts/<account>/serverlessRateLimits` は 429 を返し、応答が 4MB の上限を超えた (`grpc: received message larger than max (9497822 vs. 4194304)`)
+  - 不正なキーを付けた `GET https://api.fireworks.ai/verifyApiKey` と `nexusPlanUsage` は 401 を返した
+  - 存在しないユーザーの `nexusPlanUsage` は 404 を返した
+  - Nexus のプランがないアカウントでの 403、429 の応答、`usedPercent` が 100 を超える応答は、このアカウントでは観測していない。Nexus CLI は 408・429 以外の 4xx を no plan として扱い、408 と 429 は再試行する。設計では 401 を認証拒否として扱う (`features/status-line.md`「Fireworks」)
+- 結論: Nexus のプランの 5 時間の窓と月枠の使用率と戻る時刻は、`FIREWORKS_API_KEY` だけで取得できる。Serverless の TPM の使用率や残量は API からは取得できない
+- 推奨アプローチ: ステータス行の Fireworks の利用枠は `nexusPlanUsage` の `rollingWindow` と `monthly` を使う (`features/status-line.md`「Fireworks」)。Serverless の TPM の上限は使わない
+
 ### agent-sdk-resume-notice — verified (confidence 0.8)
 - 検証日: 2026-12-21
 - 観測した事実: Agent SDK 0.3.332 で、会話の AI にサブエージェントをバックグラウンドで起動させ、その途中で Claude Code の子プロセスを止めた。別のプロセスで同じ `session_id` を `resume` し、`uuid` を付けた指示を送った

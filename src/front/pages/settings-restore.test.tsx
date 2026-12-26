@@ -17,6 +17,7 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
     runningAiCount: 1,
     backup: {
       schedule: "03:00",
+      retentionDays: 3,
       lastAt: 10,
       lastError: null,
       items: [
@@ -42,11 +43,13 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
         lastKind: null,
         lastFullStartedAt: null,
         criteriaCheckedAt: null,
+        retry: null,
         running: false,
         lastError: null,
         progress: null,
       },
     },
+    autoUpdate: { intervalMinutes: 30 },
   };
   const notice = vi.fn();
   const load = vi.fn(async () => current);
@@ -56,6 +59,8 @@ function fixture(storage?: Storage, initialResult: RestoreLookup | null = { stat
       replace: async () => current.keymap,
       saveImprovement: async () => {},
       saveDefaultAgent: async () => {},
+      saveBackup: async () => ({ retentionDays: 3 }),
+      saveAutoUpdate: async () => {},
     },
     (error) => notice(error instanceof Error ? error.message : error, "error"),
   );

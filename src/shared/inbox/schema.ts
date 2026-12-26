@@ -2,6 +2,8 @@ import { z } from "zod";
 import { progressResponseSchema } from "../progress/schema";
 import { agentSchema } from "../agent";
 import { workTimeSchema } from "../activity/work-time";
+import { mergeStatusSchema } from "../conversation/merge-status";
+import { prMergeStatusSchema } from "../conversation/pr-merge-status";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -48,6 +50,8 @@ export const columnNames = [
 ] as const;
 export const signNames = ["decision", "instruction", "working", "waiting", "done"] as const;
 const signSchema = z.enum(signNames);
+export const treeSignNames = [...signNames, "merge_approval"] as const;
+const treeSignSchema = z.enum(treeSignNames);
 export const inboxCardSchema = z.strictObject({
   key: z.string(),
   id: z.string(),
@@ -75,6 +79,8 @@ export const inboxCardSchema = z.strictObject({
   tree: z
     .strictObject({ task: z.string().nullable(), startedAt: z.number().nullable() })
     .nullable(),
+  merge: mergeStatusSchema.nullable(),
+  prMerge: prMergeStatusSchema.nullable(),
 });
 export const inboxResponseSchema = z.strictObject({
   columns: z.array(
@@ -86,6 +92,7 @@ export const inboxResponseSchema = z.strictObject({
   ),
 });
 const treeItem = { sign: signSchema, unread: z.boolean() };
+const treeConversationItem = { sign: treeSignSchema, unread: z.boolean() };
 export const projectsResponseSchema = z.strictObject({
   urgent: z.array(
     z.strictObject({
@@ -106,7 +113,9 @@ export const projectsResponseSchema = z.strictObject({
         working: z.number(),
       }),
       conversationTotal: z.number(),
-      conversations: z.array(z.strictObject({ id: z.string(), title: z.string(), ...treeItem })),
+      conversations: z.array(
+        z.strictObject({ id: z.string(), title: z.string(), ...treeConversationItem }),
+      ),
       terminals: z.array(
         z.strictObject({ id: z.string(), worktreeId: z.string().nullable(), name: z.string() }),
       ),
@@ -123,7 +132,7 @@ const switcherTarget = {
   id: z.string(),
   projectId: z.string(),
   title: z.string(),
-  sign: signSchema,
+  sign: treeSignSchema,
   unread: z.boolean(),
   status: z.string(),
   lastActivityAt: z.number(),
@@ -162,4 +171,5 @@ export type ProjectsResponse = z.infer<typeof projectsResponseSchema>;
 export type InboxCard = z.infer<typeof inboxCardSchema>;
 export type ColumnName = (typeof columnNames)[number];
 export type CardSign = (typeof signNames)[number];
+export type TreeConversationSign = (typeof treeSignNames)[number];
 export type RowPlacement = Pick<InboxRow, "section" | "reason">;

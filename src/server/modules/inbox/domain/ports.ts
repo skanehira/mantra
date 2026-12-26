@@ -1,6 +1,8 @@
 import type { NotificationItem } from "../../../../shared/inbox/notification";
 import type { BackgroundWait } from "../../../../shared/activity/background-wait";
 import type { ConversationStage } from "../../../../shared/activity/stage";
+import type { MergeStatus } from "../../../../shared/conversation/merge-status";
+import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
 import type { WorkTime } from "../../../../shared/activity/work-time";
 import type { ColumnName } from "../../../../shared/inbox/schema";
 import type { Result } from "neverthrow";
@@ -29,6 +31,8 @@ export type InboxConversation = {
   backgroundTasks: number;
   events: ProgressEvent[];
   questions: string[];
+  merge?: MergeStatus | null;
+  prMerge?: PrMergeStatus | null;
 };
 export type InboxPullRequest = {
   url: string;
@@ -37,6 +41,7 @@ export type InboxPullRequest = {
   isDraft: boolean;
   reviewDecision: string;
   reviewRequested: boolean;
+  mergeable: "mergeable" | "conflicting" | "unknown" | null;
   checks: "none" | "running" | "failed" | "passed" | null;
   mergedAt: number | null;
   headCommit: string | null;

@@ -35,9 +35,13 @@ export function createLifecycleApi(fetcher: typeof fetch) {
         undefined,
         signal,
       ),
-    search: (query: string) =>
+    search: (query: string, signal?: AbortSignal) =>
       request<{ results: SearchResult[]; truncated: boolean }>(
         "/search?" + new URLSearchParams({ q: query }),
+        "GET",
+        undefined,
+        undefined,
+        signal,
       ),
   };
 }
