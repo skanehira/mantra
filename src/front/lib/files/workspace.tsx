@@ -367,7 +367,7 @@ export function createFilesWorkspace({
             scope={file?.scope ?? root}
             url={routeUrl(route)}
             path={path}
-            startLine={positive(params.get("line")) - 1}
+            startLine={params.has("line") ? positive(params.get("line")) - 1 : undefined}
             flashEnd={params.has("end") ? positive(params.get("end")) - 1 : undefined}
             initialContent={file?.data}
             onResolved={onResolved}

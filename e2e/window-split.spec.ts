@@ -818,3 +818,109 @@ test("左右に分割した 2 つの分割ウィンドウで会話を開き、�
     db.close();
   }
 });
+
+function seedLongConversation(
+  db: Database.Database,
+  id: string,
+  title: string,
+  cwd: string,
+  runState: "working" | "idle",
+) {
+  const at = Date.now();
+  let seq = 0;
+  db.prepare(
+    "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,stage,stage_changed_at,stage_manual,last_seq,last_read_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,?,'implement',?,0,0,0,?)",
+  ).run(id, cwd, title, runState, at, at);
+  const insert = (type: string, payload: unknown) => {
+    seq += 1;
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,?,?,?,?)",
+    ).run(id, seq, type, JSON.stringify(payload), at + seq);
+  };
+  for (let turn = 1; turn <= 60; turn += 1) {
+    insert("user_message", {
+      text: `質問 ${turn} です。日本語の長い文章を入れて行の折り返しを増やします。`,
+      images: [],
+      origin: "developer",
+    });
+    insert("assistant_text", {
+      text: [
+        `## 見出し ${turn}`,
+        "",
+        "これは回答の本文です。日本語の文章が長くなるように同じような内容を何度も書いています。画面の幅が狭いと何行にも折り返されて、高さの見積もりと実際の高さがずれます。",
+        "",
+        ...Array.from({ length: 12 }, (_, column) => [
+          "| 列 A | 列 B | 列 C |",
+          "| --- | --- | --- |",
+          `| 値 ${turn}-${column} | 長い説明の文章です。日本語の文章を入れています | 値 ${turn}-${column}b |`,
+          "",
+        ]).flat(),
+        "最後の段落です。ここまでで十分に長いブロックになりました。",
+      ].join("\n"),
+      parent_tool_use_id: null,
+    });
+  }
+  db.prepare(
+    "UPDATE conversations SET last_seq=?, last_read_seq=?, last_activity_at=? WHERE id=?",
+  ).run(seq, seq, at + seq, id);
+}
+
+test("左のツリーから分割ウィンドウで会話を開くと、開く位置の行が画面に入り、本文が画面の下まで埋まる", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const workingId = "00000000000000000000000211";
+  const otherId = "00000000000000000000000212";
+  const workingTitle = "作業中の長い会話";
+  const otherTitle = "もう一つの長い会話";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  const paneState = (pane: import("@playwright/test").Locator) =>
+    pane.evaluate((split) => {
+      const scroller = split.querySelector<HTMLElement>(".cm-scroller");
+      const active = split.querySelector<HTMLElement>(".cm-activeLine");
+      const lines = [...split.querySelectorAll<HTMLElement>(".cm-line")];
+      if (!scroller || !active || lines.length === 0) return { filled: false, visible: false };
+      const rect = scroller.getBoundingClientRect();
+      const last = lines[lines.length - 1]!.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      return {
+        filled: last.bottom >= rect.bottom - 80,
+        visible: activeRect.bottom > rect.top && activeRect.top < rect.bottom,
+      };
+    });
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    seedLongConversation(db, workingId, workingTitle, cwd, "working");
+    seedLongConversation(db, otherId, otherTitle, cwd, "idle");
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    const tree = page.locator("[data-tree-panel]");
+    await tree.getByRole("button", { name: "shop-api を開閉" }).click();
+    const rowFor = (id: string) =>
+      tree.locator(`button[data-focus="project:e2e-shop-api:conversation:${id}"]`);
+    await expect(rowFor(otherId)).toBeVisible();
+    await rowFor(otherId).focus();
+    await page.keyboard.press("Control+v");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${otherId}$`));
+    await expect(page.locator("[data-split-window]")).toHaveCount(2);
+
+    await page.keyboard.press("Control+w");
+    await page.keyboard.press("h");
+    await expect(rowFor(workingId)).toBeVisible();
+    await rowFor(workingId).focus();
+    await capture(page, "左のツリーで作業中の会話を選び Enter を押す前");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/conversations/${workingId}$`));
+    const left = page.locator("[data-split-window]").nth(0);
+    await expect(left.getByRole("region", { name: workingTitle, exact: true })).toBeVisible();
+    await expect.poll(() => paneState(left)).toEqual({ filled: true, visible: true });
+    await capture(page, "左のツリーから開いた作業中の会話が画面の下まで表示された状態");
+  } finally {
+    db.prepare("DELETE FROM conversations WHERE id IN (?, ?)").run(workingId, otherId);
+    db.close();
+  }
+});

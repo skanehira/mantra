@@ -104,7 +104,10 @@ export class RecapSession {
       handle.jumpTo(index >= 0 ? index : moved.index, { remember: false, column: moved.column });
     } else if (line !== null && line >= 0) {
       const topLine = lines[line - 1]?.kind === "separator" ? line - 1 : line;
-      handle.jumpTo(line, { remember: false, ...(this.position.tail ? {} : { topLine }) });
+      handle.jumpTo(line, {
+        remember: false,
+        ...(this.position.tail ? { end: true } : { topLine }),
+      });
     }
     this.tracking.open(this.conversation.receivedThrough());
     this.tracking.cursor(this.cursorSeq());

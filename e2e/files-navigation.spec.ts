@@ -91,7 +91,7 @@ test("会話からキーだけでツリーと検索を開き、一致したフ�
   const boolean = highlightedLine.getByText("true", { exact: true });
   const syntaxColor = await boolean.evaluate((element) => getComputedStyle(element).color);
   await page.keyboard.press("3");
-  await page.keyboard.press("Shift+KeyG");
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press("Control+d");
   await page.keyboard.press("Shift+Digit4");
   const normalCursor = file.locator(".cm-vimCursorLayer .cm-cursor-primary");
   await expect(normalCursor).toHaveText("e");
@@ -455,4 +455,79 @@ test("（US-077）Markdown のファイルの表示では、リストの中の�
     quote: { barLeft: 8, barWidth: 3.25 },
   });
   await capture(page, "Markdown のファイルの表示のコードの囲みと余白の引用の線");
+});
+
+test("ファイルを ?line=N で開くと、指定した行が画面の内側に収まる", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  writeFileSync(
+    join(home, fileConversation, "long.md"),
+    Array.from(
+      { length: 1200 },
+      (_, index) =>
+        `これは ${index + 1} 行目の長い文章です。日本語の文章を入れて、折り返しで行の高さが変わるようにしています。`,
+    ).join("\n"),
+  );
+  await page.goto(`/conversations/${fileConversation}/file?path=long.md&line=1000`);
+  const file = page.getByRole("region", { name: /^long\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  await expect
+    .poll(() =>
+      file.evaluate((region) => {
+        const scroller = region.querySelector<HTMLElement>(".cm-scroller");
+        const active = region.querySelector<HTMLElement>(".cm-activeLine");
+        if (!scroller || !active) return null;
+        const rect = scroller.getBoundingClientRect();
+        const activeRect = active.getBoundingClientRect();
+        return {
+          line: active.textContent?.slice(0, 8),
+          inside: activeRect.top >= rect.top - 1 && activeRect.bottom <= rect.bottom + 8,
+        };
+      }),
+    )
+    .toEqual({ line: "これは 1000", inside: true });
+});
+
+test("?line=N で開いたファイルをスクロールしてから開き直すと、前回の先頭に見えていた行が戻る", async ({
+  page,
+  fileConversation,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  writeFileSync(
+    join(home, fileConversation, "long.md"),
+    Array.from(
+      { length: 1200 },
+      (_, index) =>
+        `これは ${index + 1} 行目の長い文章です。日本語の文章を入れて、折り返しで行の高さが変わるようにしています。`,
+    ).join("\n"),
+  );
+  const url = `/conversations/${fileConversation}/file?path=long.md&line=1000`;
+  await page.goto(url);
+  const file = page.getByRole("region", { name: /^long\.md\b/ });
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  await page.keyboard.press("Shift+KeyG");
+  const activeTop = () =>
+    file.evaluate((region) => {
+      const scroller = region.querySelector<HTMLElement>(".cm-scroller");
+      const active = region.querySelector<HTMLElement>(".cm-activeLine");
+      if (!scroller || !active) return null;
+      const rect = scroller.getBoundingClientRect();
+      const activeRect = active.getBoundingClientRect();
+      return {
+        line: active.textContent?.slice(0, 8),
+        top: Math.round(activeRect.top - rect.top),
+      };
+    });
+  await expect.poll(async () => ((await activeTop())?.top ?? -1) > 0).toBe(true);
+  const before = (await activeTop())!;
+  await page.goto(`/conversations/${fileConversation}`);
+  await page.goto(url);
+  await expect(file.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+  await expect.poll(async () => (await activeTop())?.line).toBe(before.line);
+  const after = (await activeTop())!;
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(40);
 });
