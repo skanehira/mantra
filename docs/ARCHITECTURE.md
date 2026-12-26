@@ -52,13 +52,15 @@ flowchart LR
 
 `src` の下は、プロセスごとの `front`・`server`・`runner` と、3 つが共有する `shared` に分かれる。各プロセスの節では、パスをそのプロセスのディレクトリ (例: `src/front/`) からの相対で書く。`server` と `runner` は、コンテキストごとに `modules/<コンテキスト>/{domain,usecase,adapter}` を置く。
 
-層の依存の向きは `vite.config.ts` の lint の設定 (`no-restricted-imports`) で強制している。
+層の依存の向きとプロセス・コンテキストの境界は `vite.config.ts` の lint の設定 (`no-restricted-imports`) で強制している。
 
 - `domain` は、`usecase`・`adapter`・データベース・フレームワーク (Hono、Drizzle ORM、React など) を import できない
 - `usecase` は、`adapter`・データベース・フレームワークを import できない。外界は `domain` に置いた Port で受ける
 - `src/front` は、`src/server` と `src/runner` を import できない。画面と共有する型は `src/shared` に置く
+- `src/server` と `src/runner` は互いを import できない。共有する型・規則・IO の補助は `src/shared` に置く
+- コンテキストは他のコンテキストの `adapter` を import できない。ランナーの `conversation` は他のコンテキストに依存せず、組み立ては `src/runner/app.ts` で注入する。画面のサーバーの `workspace`・`inbox`・`stock` は `conversation` に依存しない
 
-3 つの層がそろわないコンテキストもある。ランナーの `modules/workspace` は `adapter` だけを持つ。
+3 つの層がそろわないコンテキストもある。画面のサーバーの `flow` と `ime` は `adapter` だけを持つ。
 
 ### コンテキストごとの受け持ち
 
@@ -70,10 +72,11 @@ flowchart LR
 | `recap` | `lib/recap/`、`components/recap/` | 直近の組み立て、既読と読んでいた位置の保存、文章の質問を判断済みにする操作 | 質問を渡すツール `ask_developer` の登録と、会話の種類ごとの判断の求め方の指示。渡された質問は、会話の記録を保存するときに `conversation` の `sqlite-conversation-store.ts` が質問の一覧に足す |
 | `stock` | `lib/stock/`、`components/stock/` | ストックの追加・編集と、送信の受付 | ストックの送信と、スレッドの分岐 |
 | `pull-request` | なし | なし | 会話に結びついた PR の確認 (`gh pr view` / `gh pr list --head`)、工程の移り変わりと PR の段階の記録 (`features/conversation-stage.md`「PR の確認」) |
-| `flow` | なし | 改善案の画面 | 教訓・改善案 (`features/lessons.md`、`features/improvements.md`) |
-| `workspace` | `lib/files/`、`lib/worktree-*`、`pages/terminal/` | プロジェクト、worktree、ファイルの読み取りと `rg` での検索、`node-pty` のターミナル | 会話の worktree の `git` 操作 |
+| `flow` | `pages/improvements/` | 改善案の画面 | 教訓・改善案 (`features/lessons.md`、`features/improvements.md`) |
+| `workspace` | `lib/files/`、`lib/worktree-*`、`pages/terminal/` | プロジェクト、worktree、ファイルの読み取りと `rg` での検索、`node-pty` のターミナル | なし (会話の worktree の `git` 操作は `conversation` が持つ) |
 | `inbox` | `lib/inbox-store.ts`、`pages/inbox.tsx`、`pages/project.tsx`、`components/board/`、`components/tree.tsx` | 一覧とプロジェクトの画面のボード、ツリー、通知を出すかの判定 | なし |
 | `settings` | `lib/settings-store.ts`、`pages/settings.tsx` | 設定、キー割り当て、復元の依頼 | SQLite のバックアップ |
+| `ime` | `ime/` | 日本語入力の辞書の候補と学習 | なし |
 
 ### 共有のモジュール (`src/shared`)
 
@@ -87,6 +90,7 @@ flowchart LR
 | `env.ts` | 環境変数の読み取りと、起動を失敗させる検査 |
 | `log.ts` | 1 行 1 件の JSON を出すロガー |
 | `gh/`、`gh-script.ts`、`agent-script.ts` | `gh` の実行器と、`gh` と AI の偽物が読む台本の形 |
+| `workspace/`、`command.ts` | 2 つのプロセスが共有する `git` の実行・ファイルの読み取り・パス検査・コマンド実行の補助 |
 | `activity/`、`pull-request/`、`recap/`、`conversation/` など | 2 つ以上のプロセスが使うドメインの規則。会話の工程の値と分類 (`activity/stage.ts`) と PR の段階の決め方 (`pull-request/pr-stage.ts`) もここにある |
 
 ## 画面 (`src/front`)
@@ -167,7 +171,7 @@ API は、`lib/` の下にある `fetch` を呼ぶだけの関数から呼ぶ。
 
 リクエストは、`app.ts` のミドルウェアで検査されてから、各コンテキストの `adapter` のルートに届く。本番では Host を検査する (開発では Vite の設定が検査する)。`/api` の書き込みの要求では、Origin と復元世代も検査する。接続範囲の規則は DESIGN.md「横断規約 > 接続範囲」にある。
 
-`modules/*/adapter` には、Hono のルート、SQLite のリポジトリ、`git`・`gh`・`rg` の実行、`node-pty` のターミナルが入る。Port に実物を渡すのは `main.ts` と `dev.ts`、`runtime.ts`、各コンテキストの `adapter/*dependencies.ts` である。
+`modules/*/adapter` には、Hono のルート、SQLite のリポジトリ、`rg` の実行、`node-pty` のターミナルが入る。`git` と `gh` の実行器は `src/shared` に置く。Port に実物を渡すのは `main.ts` と `dev.ts`、`runtime.ts`、各コンテキストの `adapter/*dependencies.ts` である。
 
 `vp dev` では、`runtime.ts` をプロセスに 1 つの部品として保ったまま、HTTP のハンドラだけを作り直す。そのため、`runtime.ts` とその依存を変えたときは開発サーバーを再起動する (DESIGN.md「既知の制約」)。
 

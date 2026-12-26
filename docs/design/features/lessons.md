@@ -494,7 +494,7 @@
 | 回を組み立てて起動時に動かす | インフラ | `src/runner/main.ts` | 足す |
 | ランナーの知らせ `improvement_state` の形 | 共有 | `src/shared/ipc.ts` | 足す |
 | `improvement_state` の知らせを受けて、配信の `app` に `settings_changed` を送る | インフラ | `src/server/ws-hub.ts` | 足す |
-| 台帳の読み出し → lessons, lesson_candidates, improvements, projects | インフラ (Repository) | `src/server/modules/flow/adapter/lesson-read-repository.ts` | 足す |
+| 台帳の読み出し → lessons, lesson_candidates, improvements, projects | インフラ (Repository) | `src/shared/lessons/lesson-read-repository.ts` | 足す |
 | `GET /api/lessons` のハンドラ | API ハンドラ | `src/server/modules/flow/adapter/lesson-routes.ts` | 足す |
 | ハンドラを `/api` に登録する | インフラ | `src/server/app.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
 

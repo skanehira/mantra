@@ -1037,7 +1037,7 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | ローカルの画像と作業ディレクトリの中の画像を返す (`~/` の置き換え、パスの検査、画像のファイルの判定、更新時刻) | ユースケース | `src/server/modules/workspace/usecase/read-image.ts` | 作る |
 | AI が変えた箇所の集計 | ドメイン | `src/server/modules/workspace/domain/changes.ts` | 足す |
 | ツリー・中身・中身の検索・名前の検索・変えた箇所 → conversations、conversation_events | ユースケース | `src/server/modules/workspace/usecase/list-files.ts`、`src/server/modules/workspace/usecase/read-file.ts`、`src/server/modules/workspace/usecase/search-content.ts`、`src/server/modules/workspace/usecase/search-names.ts`、`src/server/modules/workspace/usecase/list-changes.ts` | 足す |
-| ファイルを読む口 (FileSystemPort。画像の中身・大きさ・更新時刻の読み取りとホームディレクトリを足す) と rg を実行する口 (SearchPort) の型と実物 | インフラ | `src/server/modules/workspace/domain/ports.ts`、`src/server/modules/workspace/adapter/fs.ts`、`src/server/modules/workspace/adapter/rg.ts` | 足す |
+| ファイルを読む口 (FileSystemPort。画像の中身・大きさ・更新時刻の読み取りとホームディレクトリを足す) と rg を実行する口 (SearchPort) の型と実物 | インフラ | `src/server/modules/workspace/domain/ports.ts`、`src/shared/workspace/fs.ts`、`src/server/modules/workspace/adapter/rg.ts` | 足す |
 | API ハンドラ (`GET /api/local-images` は `/api` に、ほかは `/api/conversations` に載せる。画像の応答の見出しと 304) | API ハンドラ | `src/server/modules/workspace/adapter/http.ts`、`src/server/app.ts` | 足す |
 | カーソルの下の語からパスと行を取り出す | UI | `src/front/lib/files/path-at-cursor.ts` | 足す |
 | Markdown の構文木で名前付きリンクやコードなどを区別し、直接書いた URL は残りの原文から拾う。文字の位置を範囲の先頭以上・末尾の直後未満で照合する | UI | `src/front/lib/files/markdown-links.ts` | 作る |

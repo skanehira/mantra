@@ -330,7 +330,6 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 判断の求め方の指示の文を、会話の種類で出し分ける。手で済む頼みごとと知らせを渡させない文を足す | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
 | 既読と読んでいた位置の追跡と、開いたときのカーソルの位置。直近の行の組み立て、本文へ移る処理、dd、直近の読み直しを外す | UI | `src/front/lib/recap/session.ts` | 足す |
 | 既読を送る API の口。直近と判断済みにする API の口を外す | UI | `src/front/lib/recap/api.ts` | 足す |
-| 質問を足した記録のあとに `conversation_parts` (`recap`) を出す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 判断の求め方の指示の文を、会話の種類で出し分ける | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
 | 直近の行から本文へ移る (複数行の質問は最初の行と同じ文の行へ)。直近の行の組み立て (質問の行の `markdown` の印と `id`、質問の行の dd) | UI | `src/front/lib/recap/session.ts` | 足す |
 | 直近・既読・判断済みにする API を呼ぶ口 | UI | `src/front/lib/recap/api.ts` | 足す |

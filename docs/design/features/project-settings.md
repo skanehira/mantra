@@ -542,7 +542,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 | 全体の AI の設定の入出力、モデルの問い合わせと設定の配信 | 共有、API ハンドラ | `src/shared/settings/settings-schema.ts`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/domain/ports.ts` | 足す |
 | 「全体」の「AI の実行」の選択肢と保存 | UI | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts` | 足す |
 | 一括適用の確認、配信でのプロジェクト設定の読み直し、モデルの問い合わせ | UI | `src/front/components/settings/project-section.tsx`、`src/front/lib/project-settings-api.ts` | 足す |
-| git の実行 (最上位のパス、既定ブランチ、ブランチの有無)。最上位のパスを得られず、Git の出力が `not a git repository` を含むときは、Git のリポジトリでないことを結果として返す。偽の git (`src/test/fake-git.ts`) も同じ形にする | インフラ (git の Port) | `src/server/modules/workspace/adapter/git-cli.ts` | 足す |
+| git の実行 (最上位のパス、既定ブランチ、ブランチの有無)。最上位のパスを得られず、Git の出力が `not a git repository` を含むときは、Git のリポジトリでないことを結果として返す。偽の git (`src/test/fake-git.ts`) も同じ形にする | インフラ (git の Port) | `src/shared/workspace/git-cli.ts` | 足す |
 | ディレクトリの直下の名前と種類、`.git` の有無 (直下の項目と、探すディレクトリ自身) を読む。名前で絞る引数を外し、直下のディレクトリをすべて確かめる。`.git` を確かめられない項目は偽にする。一覧と確かめを合わせて 3 秒で打ち切る (ホームディレクトリの置き換えは登録のパスと共有する)。直下を読む処理と 3 秒の打ち切りは、会話の入力欄の `@` の候補と共有する `directory-reader.ts` を使い、ディレクトリだけを残す (`features/conversation.md`「実装の配置」) | インフラ (`ProjectDependencies` の口) | `src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/adapter/project-dependencies.ts` | 足す |
 | 利用量の集計 (期間、プロバイダーとモデル別の合計、エージェントとプロジェクトの内訳) → conversation_events, subagent_usage, completion_usage, conversations, projects, settings | ドメイン / ユースケース | `src/server/modules/conversation/domain/usage.ts`、`src/server/modules/conversation/usecase/get-usage.ts` | 足す |
 | プロジェクトと登録のパスの候補 | API ハンドラ | `src/server/modules/workspace/adapter/project-routes.ts` | 足す |

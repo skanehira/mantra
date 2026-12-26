@@ -219,7 +219,7 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 - ファイル: `src/shared/settings/harness.ts` のうち、ハーネスの設定と取得の状態の部分 (個人の指示のリポジトリが使う、取得元の書き方の検査と git の期限は `src/shared/settings/improvement.ts` に移す)、`src/server/modules/settings/usecase/save-harness.ts`、`src/server/modules/settings/usecase/refresh-harness.ts`、`src/runner/modules/settings/domain/harness-git.ts`、`src/runner/modules/settings/adapter/harness-git.ts`、`src/runner/modules/settings/usecase/harness.ts`、`src/runner/modules/settings/adapter/harness-files.ts`、`src/runner/modules/settings/adapter/harness-test-support.ts`、`src/front/components/settings/harness-refresh.ts`、`e2e/harness-settings.spec.ts`
 - ランナーの口 `POST /harness/refresh`・`POST /harness/refresh-and-wait` とランナーの知らせ `harness` (`src/shared/ipc.ts`、`src/runner/modules/conversation/adapter/ipc-routes.ts`、`src/server/ws-hub.ts`)
 - `turn_end` の `payload` の `harness` のスキーマ (`src/shared/events.ts`) と、偽物の AI の `plugin_load` (`src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts`)
-- 教訓の根拠の `harness` (`src/runner/modules/flow/domain/lessons.ts`、`src/shared/api/lessons.ts`、`src/server/modules/flow/adapter/lesson-read-repository.ts`)
+- 教訓の根拠の `harness` (`src/runner/modules/flow/domain/lessons.ts`、`src/shared/api/lessons.ts`、`src/shared/lessons/lesson-read-repository.ts`)
 
 ## エッジケースの決定
 
