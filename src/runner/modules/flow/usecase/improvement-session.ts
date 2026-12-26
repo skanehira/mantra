@@ -76,12 +76,15 @@ type Handle = {
   session: AgentSession;
   iterator: AsyncIterator<AgentOutput>;
   close: () => void;
+  resume: boolean;
+  saved: SavedSession | null;
+  requestedModel: string | null;
+  initSeen: boolean;
 };
-type OpenOutcome =
-  | { kind: "ready"; handle: Handle }
+type TurnOutcome =
+  | { kind: "ok"; text: string }
   | { kind: "retry_fresh" }
   | { kind: "error"; error: CompleteError };
-type TurnOutcome = { kind: "ok"; text: string } | { kind: "error"; error: CompleteError };
 
 const fiveHourLimit = {
   minutes: 5 * 60,
@@ -127,14 +130,13 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
       if (deadline.signal.aborted) stop();
       else deadline.signal.addEventListener("abort", stop, { once: true });
     });
-  async function openSession(
+  function openSession(
     useResume: boolean,
     saved: SavedSession | null,
     settings: Settings,
     requestedModel: string | null,
     params: ImprovementSessionRun<unknown>,
-    deadline: Deadline,
-  ): Promise<OpenOutcome> {
+  ): Handle {
     const cloud = isCloudApiProvider(settings.apiProvider);
     const session = deps.agent.open({
       agent: settings.agent,
@@ -167,55 +169,7 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
       session.close();
     };
     const iterator = session.output[Symbol.asyncIterator]();
-    const stop = stopped(deadline).catch((error: CompleteError) => ({
-      kind: "error" as const,
-      error,
-    }));
-    const work = (async (): Promise<OpenOutcome> => {
-      try {
-        let init: { sessionId: string; model: string } | null = null;
-        for (;;) {
-          const next = await iterator.next();
-          if (next.done) {
-            return useResume
-              ? { kind: "retry_fresh" }
-              : {
-                  kind: "error",
-                  error: { message: agentFailureReasons.connection, kind: "connection" },
-                };
-          }
-          const output = next.value;
-          if (output.kind !== "init") continue;
-          init = { sessionId: output.sessionId, model: output.model };
-          break;
-        }
-        if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
-        if (useResume && saved) {
-          const initialized = session.initialized ? await session.initialized() : ok(undefined);
-          if (initialized.isErr()) return { kind: "retry_fresh" };
-          if (requestedModel === null && init.model !== saved.model) return { kind: "retry_fresh" };
-        }
-        if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
-        params.onSession?.({
-          id: init.sessionId,
-          model: init.model,
-          agent: settings.agent,
-          apiProvider: settings.apiProvider,
-        });
-        return { kind: "ready", handle: { session, iterator, close } };
-      } catch {
-        if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
-        return useResume
-          ? { kind: "retry_fresh" }
-          : {
-              kind: "error",
-              error: { message: agentFailureReasons.connection, kind: "connection" },
-            };
-      }
-    })();
-    const outcome = await Promise.race([stop, work]);
-    if (outcome.kind !== "ready") close();
-    return outcome;
+    return { session, iterator, close, resume: useResume, saved, requestedModel, initSeen: false };
   }
   async function sendTurn(
     handle: Handle,
@@ -228,6 +182,15 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
       kind: "error" as const,
       error,
     }));
+    const failedBeforeInit = (): TurnOutcome => {
+      if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
+      return handle.resume
+        ? { kind: "retry_fresh" }
+        : {
+            kind: "error",
+            error: { message: agentFailureReasons.connection, kind: "connection" },
+          };
+    };
     const work = (async (): Promise<TurnOutcome> => {
       let currentText = "";
       let assistantError: string | null = null;
@@ -237,12 +200,36 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
         handle.session.send({ text: prompt, images: [] });
         for (;;) {
           const next = await handle.iterator.next();
-          if (next.done)
+          if (next.done) {
+            if (!handle.initSeen) return failedBeforeInit();
             return {
               kind: "error",
               error: { message: agentFailureReasons.execution, kind: "execution" },
             };
+          }
           const output = next.value;
+          if (output.kind === "init") {
+            if (!handle.initSeen) {
+              if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
+              if (handle.resume && handle.saved) {
+                const initialized = handle.session.initialized
+                  ? await handle.session.initialized()
+                  : ok(undefined);
+                if (initialized.isErr()) return failedBeforeInit();
+                if (handle.requestedModel === null && output.model !== handle.saved.model)
+                  return failedBeforeInit();
+              }
+              if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
+              params.onSession?.({
+                id: output.sessionId,
+                model: output.model,
+                agent: settings.agent,
+                apiProvider: settings.apiProvider,
+              });
+              handle.initSeen = true;
+            }
+            continue;
+          }
           if (output.kind === "message_start" && output.parentToolUseId === null) {
             currentText = "";
             continue;
@@ -260,6 +247,7 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
             continue;
           }
           if (output.kind !== "turn_end") continue;
+          if (!handle.initSeen) return failedBeforeInit();
           const { state, stopped: reason } = classifyStop(output, rate, assistantError, null);
           const limited =
             state === "usage_limited" ||
@@ -288,6 +276,7 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
         }
       } catch {
         if (deadline.signal.aborted) return { kind: "error", error: abortError(deadline) };
+        if (!handle.initSeen) return failedBeforeInit();
         return {
           kind: "error",
           error: { message: agentFailureReasons.connection, kind: "connection" },
@@ -334,33 +323,13 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
         if (attempt > 0 && deps.clock.now() >= deadline.expiresAt)
           return err({ message: deadline.message });
         if (handle === null) {
-          let opened = await openSession(
+          handle = openSession(
             useResume,
             saved,
             settings,
             requestedModel,
             params as ImprovementSessionRun<unknown>,
-            deadline,
           );
-          if (opened.kind === "retry_fresh") {
-            if (!useResume)
-              return err({ message: agentFailureReasons.connection, kind: "connection" });
-            useResume = false;
-            const blockedFresh = checkGate();
-            if (blockedFresh) return blockedFresh;
-            opened = await openSession(
-              false,
-              saved,
-              settings,
-              requestedModel,
-              params as ImprovementSessionRun<unknown>,
-              deadline,
-            );
-          }
-          if (opened.kind === "retry_fresh")
-            return err({ message: agentFailureReasons.connection, kind: "connection" });
-          if (opened.kind !== "ready") return err(opened.error);
-          handle = opened.handle;
         }
         const prompt =
           attempt === 0
@@ -368,13 +337,38 @@ export function createImprovementSession(deps: ImprovementSessionDependencies) {
               ? params.resumePrompt
               : params.freshPrompt
             : `前の回答の修正点\n${correction}`;
-        const outcome = await sendTurn(
+        let outcome = await sendTurn(
           handle,
           prompt,
           settings,
           params as ImprovementSessionRun<unknown>,
           deadline,
         );
+        if (outcome.kind === "retry_fresh") {
+          handle.close();
+          handle = null;
+          if (!useResume)
+            return err({ message: agentFailureReasons.connection, kind: "connection" });
+          useResume = false;
+          const blockedFresh = checkGate();
+          if (blockedFresh) return blockedFresh;
+          handle = openSession(
+            false,
+            saved,
+            settings,
+            requestedModel,
+            params as ImprovementSessionRun<unknown>,
+          );
+          outcome = await sendTurn(
+            handle,
+            params.freshPrompt,
+            settings,
+            params as ImprovementSessionRun<unknown>,
+            deadline,
+          );
+          if (outcome.kind === "retry_fresh")
+            return err({ message: agentFailureReasons.connection, kind: "connection" });
+        }
         if (outcome.kind === "error") {
           if (outcome.error.kind === "usage_limit" && params.round)
             params.round.limit ??= outcome.error;

@@ -207,7 +207,7 @@
 | --- | --- | --- | --- | --- | --- |
 | アクセシビリティ | 未整備 (一般の手順で書く) | 改善案の画面と進捗の詳細の画面をキーだけで操作でき、読み上げで状態が分かる | 既存の「画面 (PC)」「画面 (スマホ)」のキー操作と読み上げ名の決まり | ボタンと入力欄に名前を付ける。状態の変化を読み上げで知らせる。押せる大きさを確保する。色だけで伝えない | 条件: 改善案の画面と進捗の詳細の画面のテスト。手順: `CI=1 vp test --run src/front/pages/improvements/improvements-page.test.tsx src/front/pages/improvements/improvements-progress-page.test.tsx src/front/phone/screens/ImprovementScreens.test.tsx` を流す。合格の基準: キー操作・読み上げ名・状態のテストがすべて通る |
 | データ量・境界 | 未整備 (一般の手順で書く) | できごとを残しても、画面が読む件数と保存する量を抑えられる | 回のできごとは回ごとに消す、改善案の動きは新しい順に 200 件まで返す、文は既存の上限 (会話の題名 80 文字、教訓の文 200 文字、除外の理由 300 文字、却下の理由 500 文字) に従う | 改善案の動きは改善案と同じく消さないので、件数は増え続ける。画面に出すのは新しい 200 件までとし、古いものを省いたことを出す | 条件: 回のできごとを 2 回分と、改善案の動きを 201 件作る前提データを用意する。手順: 回を 2 回動かすテストを `CI=1 vp test --run src/runner/modules/flow/improvement-integration.test.ts` で、読み出しのテストを `CI=1 vp test --run src/server/modules/flow/adapter/improvement-progress-repository.test.ts` で流す。合格の基準: 新しい回が始まると前の回のできごとが消え、改善案の動きは 200 件と `proposalEventsMore: true` を返す |
-| 外部依存・障害 | 未整備 (一般の手順で書く) | AI と GitHub の呼び出しが失敗しても、失敗の理由を残して次の回や次の操作でやり直せる | 改善案の AI のセッションの期限 (改善案を作る呼び出しと基準の見直しと反映の当て直しは 5 時間、コメントへの返信と失敗を AI と直す会話は 10 分)、利用枠切れで残りの呼び出しを止める、反映の失敗を「前回の反映」に残す、PR と CI の確認は 30 秒おきに最大 15 分 | 失敗を画面に出す。失敗した反映と返信は自動でやり直さない (push を拒まれたときだけ当て直す)。基準の見直しは失敗したら `criteriaCheckedAt` を進めない | 条件: 改善案を作る・反映の結合テストで、時計を差し替え、応答を返さずに止める AI の偽物と、失敗を返す AI・GitHub の偽物の台本を用意する。手順: `CI=1 vp test --run src/runner/modules/flow/improvement-integration.test.ts` を流す。合格の基準: 5 時間と 10 分の期限切れのテストを含む、失敗と再試行のテストがすべて通る |
+| 外部依存・障害 | 未整備 (一般の手順で書く) | AI と GitHub の呼び出しが失敗しても、失敗の理由を残して次の回や次の操作でやり直せる | 改善案の AI のセッションの期限 (改善案を作る呼び出しと基準の見直しと反映の当て直しは 5 時間、コメントへの返信と失敗を AI と直す会話は 10 分)、利用枠切れで残りの呼び出しを止める、反映の失敗を「前回の反映」に残す、PR と CI の確認は 30 秒おきに最大 15 分 | 失敗を画面に出す。失敗した反映と返信は自動でやり直さない (push を拒まれたときだけ当て直す)。基準の見直しは失敗したら `criteriaCheckedAt` を進めない | 条件: 改善案を作る・反映の結合テストで、時計を差し替え、応答を返さずに止める AI の偽物と、失敗を返す AI・GitHub の偽物の台本を用意する。セッションの単体テストで、最初の発言を送るまで `init` を出さないセッションの偽物を用意する。手順: `CI=1 vp test --run src/runner/modules/flow/usecase/improvement-session.test.ts src/runner/modules/flow/improvement-integration.test.ts` を流す。合格の基準: 最初の発言の後に `init` が届く新規と再開のセッションで応答を受け取るテストと、5 時間と 10 分の期限切れのテストを含む、失敗と再試行のテストがすべて通る |
 
 当てはまらないと確認した特性:
 - 性能: 改善案の AI のセッションは 1 回の呼び出しの期限と、同時に動かす数の上限で抑えている。進捗の画面は保存したできごとを読むだけで、目標値で測る応答時間や待ち時間の要件は無い
@@ -681,7 +681,7 @@ type ImprovementState = {
 - 反映したとき、改善案の変えたファイルから `strength` を決める。検査・フック・スクリプトのファイルを変えていれば `check`、レビューの観点のファイルを変えていれば `review`、ほかは `text` とする。ハーネスでは、`harness/scripts/` と `harness/skills/*/scripts/` の下が検査とスクリプト、`harness/agents/review*.md` がレビューの観点のファイルである。同じ改善案の教訓には同じ `strength` を書く
 - 状態か題を書いたら、ランナーの知らせ `improvement` を出す
 - 改善案を消す操作は無い。反映済み・却下した改善案も行を残す
-- セッションの記録は、セッションを開いたときと応答を終えたときに更新する。セッションを再開できなかったときと、エージェント・接続先・モデルが変わったときは、新しいセッションの記録で上書きする
+- セッションの記録は、最初の `init` を受けたときと応答を終えたときに更新する。セッションを再開できなかったときと、エージェント・接続先・モデルが変わったときは、新しいセッションの記録で上書きする
 - 状態が `applied` か `rejected` の変更の単位のスレッドは、セッションを再開しない
 - 起動時の後始末: 状態が `applying` の改善案と変更の単位、`state` が `applying` の反映の回を調べる。反映が終わっていれば反映が成功したときと同じく `applied` にする。終わっていなければ、変更の単位を `adopted` に戻し、反映の回を `failed` にして、「反映の途中でランナーが止まりました。もう一度反映してください」を残す。反映が終わったかは、次のとおり確かめる。直す先がアプリの改善案なら、アプリのリポジトリで `gh pr list --head <branch> --state merged --json mergeCommit` を引いて merge 済みの PR があるかで確かめ、merge 済みならその merge のコミットを `applied_commit` に書く。ほかの改善案なら、既定ブランチ (origin があれば origin の既定ブランチ) に `head_commit` か `applied_commit` が入っているかを `git merge-base --is-ancestor` で確かめる
 - 後始末で `applied` にした改善案の直す先がハーネスなら、アプリのリポジトリの手元の clone を 1 回だけ進める (「反映の手順」の手順 11 と同じ)。直す先が個人の指示で、絶対パスの clone を設定していて origin があるときは、手元の clone の fast-forward も 1 回行う (「反映の手順」の手順 11)
@@ -1590,6 +1590,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | スマホで改善案の変更の単位を採用して反映する E2E | テスト | `e2e/phone.spec.ts` | 足す |
 | 読み取り専用のセッションの開き方と、1 回きりの呼び出しのシステムプロンプトと `maxTurns` のテスト | テスト | `src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`src/runner/modules/conversation/adapter/codex-app-server.test.ts` | 足す |
 | 改善案の AI のセッションの再開・セッションの記録・ツールの実行を記録しないことの結合テスト | テスト | `src/runner/modules/flow/improvement-integration.test.ts` | 足す |
+| 改善案の AI のセッションの最初の発言と `init` の順の単体テスト | テスト | `src/runner/modules/flow/usecase/improvement-session.test.ts` | 作る |
 | 設定の画面の「AI の実行」の説明のテスト | テスト | `src/front/pages/settings.test.tsx` | 足す |
 | 偽物のセッションの保留 (`hold`・`releaseCompletion`) と再開失敗の台本 | テスト | `src/runner/modules/conversation/adapter/scripted-agent.ts`、`src/shared/agent-script.ts` | 足す |
 | 旧い purpose と、スキーマ・ドメイン・教訓の結合テスト・E2E の台本を新しい形に合わせる | テスト | `src/server/modules/conversation/adapter/usage.test.ts`、`src/shared/db/schema.test.ts`、`src/runner/modules/flow/domain/improvements.test.ts`、`src/runner/modules/flow/lesson-integration.test.ts`、`e2e/seed-pr-review.mjs` | 足す |
@@ -1650,6 +1651,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 - 設計書では、`features/lessons.md`「回」、`features/runtime.md`「書くプロセスの分担」「配信 (`/ws`)」、`features/phone.md`「画面と URL」「一覧のセクション」「画面ごとの操作」、`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/USECASES.md` の UC-017 の代替フローと受け入れ基準、`docs/design/OVERVIEW.md` の改善案の説明、`docs/design/UI_SKETCH.html` の `pc-improvements`・`phone-inbox`・`phone-improvements` と新しい画面を変える
 - コードとテストでは、`src/front/pages/improvements/improvements-page.test.tsx` の見出しの要素の並びとキーの移動を新しいボタンに合わせ、`src/front/phone/screens/ImprovementScreens.test.tsx` に失敗の帯と進捗の画面のテストを足し、`src/shared/db/schema.test.ts` に新しいテーブルの確認を足す。`src/runner/modules/flow/improvement-integration.test.ts` と `src/runner/modules/flow/lesson-integration.test.ts` の既存のテストに、回のできごとと改善案のできごとが書かれることの確認を足す
 - 回のできごとの記録は `lesson-round.ts` に溜め、回の状態を書くトランザクションで一緒に書く。`lesson-queue.ts` の `extractConversation` は拾えた候補の件数と拾えなかった理由の文を返す。`Scan` に会話の題名を足す。`improvement-proposals.ts` の `draft` の `skip` は除外の理由 (`skip`・`path`・`reason`) を返す
+- 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では `features/runtime.md`「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。本書「特性と検証」「実装の配置」「テスト方針」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と `features/runtime.md`「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)
 
 ## テスト方針
 
@@ -1696,6 +1698,8 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）改善案の AI のセッションは、Claude Code では読み取りと検索のツールだけを渡し、Codex では読み取り専用のサンドボックスで読み取りのコマンドだけを許す | 単体 |
 | （US-089）ハーネスの差分の検査と教訓の抽出・集約は、ツールなしの 1 回きりの呼び出しのままで、システムプロンプトにツールは使えない旨を渡す。Claude Code の 1 回きりの呼び出しでは `maxTurns` を 2 にする | 単体 |
 | （US-089）改善案の AI のセッションの応答が終わると、1 回の応答 (1 つの `turn_end`。複数のツールの実行を含む) の利用量が `completion_usage` に 1 行で書かれ、`purpose` が呼び出しの用途で `conversation_id` が null になる。やり直したときは応答ごとに 1 行になる | 単体 |
+| （US-089）改善案の AI のセッションは、セッションを開いてすぐに最初の発言を送り、最初の `init` がその後に届いても応答を受け取る | 単体 |
+| （US-089）改善案の AI のセッションを再開するときも、最初の発言を送ってから届く `init` で再開できたかと保存したモデルとの一致を確かめ、応答を受け取る | 単体 |
 | （US-089）改善案を作る AI と基準を見直す AI と反映を当て直す AI のセッションの 1 回の呼び出しが、出力のやり直しを含めて 5 時間を過ぎたら止めて失敗にする | 結合 |
 | （US-089）コメントへの返信と失敗を AI と直す会話の AI のセッションの 1 回の呼び出しが、出力のやり直しを含めて 10 分を過ぎたら止めて失敗にし、セッションの記録は残す | 結合 |
 | （US-089）設定の画面の「AI の実行」の説明に、改善処理でリポジトリのファイルも送ることを出す | 単体 |
