@@ -241,9 +241,12 @@ export function createShellCompletionWorker(
       return "startup_failed";
     }
     const startedAt = performance.now();
+    let debugOutput = "";
     const proc = makeRunning(pty, startup);
     startingProc = proc;
-    pty.onData(() => {});
+    pty.onData((data) => {
+      debugOutput = (debugOutput + data).slice(-2000);
+    });
     pty.onExit(() => onExit(proc));
     pty.write(`. ${quoted(startup.initPath)}\n`);
     const wait = waitFor(() => (existsSync(startup.startedPath) ? true : null), {
@@ -266,7 +269,9 @@ export function createShellCompletionWorker(
       return "closed";
     }
     if (outcome.kind === "timeout") {
-      console.error(`[completion] startup timeout ${Math.round(performance.now() - startedAt)}ms`);
+      console.error(
+        `[completion] startup timeout ${Math.round(performance.now() - startedAt)}ms output=${JSON.stringify(debugOutput)}`,
+      );
       await discardProcess(proc, true);
       return "timeout";
     }
