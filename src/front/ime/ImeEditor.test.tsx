@@ -808,7 +808,7 @@ describe("ImeEditor", () => {
   });
 });
 
-it("編集のキー (Backspace と ← / →) を編集部品に渡すと、本文を消してカーソルを動かす", () => {
+it("編集のキー (Backspace、← / →、Ctrl+a) を編集部品に渡すと、本文を消してカーソルを動かし、すべて選ぶ", () => {
   const app = mountIme({ initial: "ab" });
   app.focus();
   let handled = false;
@@ -831,6 +831,14 @@ it("編集のキー (Backspace と ← / →) を編集部品に渡すと、本�
   });
   expect(handled).toBe(true);
   expect(view.state.selection.main.head).toBe(1);
+  act(() => {
+    handled =
+      app.handle.current?.editKey(new KeyboardEvent("keydown", { key: "a", ctrlKey: true })) ??
+      false;
+  });
+  expect(handled).toBe(true);
+  expect(view.state.selection.main.from).toBe(0);
+  expect(view.state.selection.main.to).toBe(1);
   expect(app.handle.current?.editKey(new KeyboardEvent("keydown", { key: "x" }))).toBe(false);
 });
 

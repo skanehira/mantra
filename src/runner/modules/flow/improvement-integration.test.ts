@@ -1086,6 +1086,67 @@ it("push を拒まれたときは、変更の単位を採用済みに戻し、�
   ]);
 });
 
+it("反映の回の後片付けが失敗しても、次の反映は反映中のままにならずに受け付ける", async () => {
+  prepare();
+  lesson("L");
+  lesson("M", "project", "索引の順を確かめる");
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return ok(
+        completion(
+          JSON.stringify([
+            { op: "create", lessons: ["L"] },
+            { op: "create", lessons: ["M"] },
+          ]),
+        ),
+      );
+    if (params.purpose === "improvement_edits") {
+      const second = params.prompt.includes("索引の順を確かめる");
+      return ok(
+        completion(
+          JSON.stringify(
+            second
+              ? {
+                  ...proposal,
+                  edits: [{ path: "docs/other.md", op: "create", content: "索引を確かめる\n" }],
+                }
+              : proposal,
+          ),
+        ),
+      );
+    }
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(2);
+  const [first, second] = rows();
+  const [firstItem] = itemsOf(first!.id);
+  const [secondItem] = itemsOf(second!.id);
+  await respond(`/improvement-items/${firstItem!.id}/adopt`, { adopted: true });
+  const pushing = deferred();
+  const release = deferred();
+  f.git.before("improvement.push", async () => {
+    pushing.resolve();
+    await release.promise;
+  });
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await post("/improvements/apply", {
+    items: [{ itemId: firstItem!.id, headCommit: first!.headCommit }],
+  });
+  await pushing.promise;
+  f.db.delete(improvements).where(eq(improvements.id, first!.id)).run();
+  release.resolve();
+  await f.runner.improvements.idle();
+  await respond(`/improvement-items/${secondItem!.id}/adopt`, { adopted: true });
+  expect(
+    await respond("/improvements/apply", {
+      items: [{ itemId: secondItem!.id, headCommit: second!.headCommit }],
+    }),
+  ).toMatchObject({ status: 202, body: { state: "applying" } });
+  await f.runner.improvements.idle();
+});
+
 it("変更の単位にコメントすると AI が返信し、差分を直すと題と本文と差分が更新され、返信中は操作できない", async () => {
   prepare();
   lesson();

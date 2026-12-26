@@ -219,7 +219,7 @@ export function ImeEditor(props: ImeEditorProps) {
     const view = viewRef.current;
     if (!view || readOnlyRef.current) return false;
     if (event.isComposing || event.keyCode === 229) return false;
-    if (event.key.length <= 1) return false;
+    if (event.key.length <= 1 && !event.ctrlKey && !event.altKey && !event.metaKey) return false;
     if (document.activeElement !== view.contentDOM) return false;
     if (!runScopeHandlers(view, event, "editor")) return false;
     event.preventDefault();

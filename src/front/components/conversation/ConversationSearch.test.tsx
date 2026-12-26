@@ -5,7 +5,7 @@ import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { createTestIme } from "../../ime/anthy.test-support";
-import { editorValue, setEditorValue } from "../../ime/ImeEditor.test-support";
+import { editorValue, editorViewOf, setEditorValue } from "../../ime/ImeEditor.test-support";
 import type { ImeEngine } from "../../ime/engine";
 import { ConversationApiError } from "../../lib/conversation/api";
 import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
@@ -843,4 +843,21 @@ it("日本語入力の部品が無いときは検索欄はふつうの入力欄�
   await app.press("j", { ctrlKey: true });
   expect(screen.queryByRole("status", { name: "入力モード" })).toBeNull();
   expect(app.dialog().querySelector(".cm-ime-preedit")).toBeNull();
+});
+
+it("検索欄で Ctrl+a を押すと全文が選ばれ、Backspace で消える", async () => {
+  const app = mount();
+  app.open();
+  app.type("xa");
+  const view = editorViewOf(app.input())!;
+  act(() => {
+    view.dispatch({ selection: { anchor: 1 } });
+  });
+  await app.press("a", { ctrlKey: true });
+  expect({
+    from: view.state.selection.main.from,
+    to: view.state.selection.main.to,
+  }).toEqual({ from: 0, to: 2 });
+  await app.press("Backspace");
+  expect(editorValue(app.input())).toBe("");
 });

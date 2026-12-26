@@ -1081,16 +1081,18 @@ it("ツリーでワークスペースの削除確認に n と答えると、主�
   const treeFocus = vi.fn(() => {
     workspaceButton.focus();
   });
-  controller.registerWindow("tree", {
-    focus: treeFocus,
-    lines: () => [],
-    position: () => ({ line: 0, column: 0, topLine: 0 }),
-    place: () => {},
-    view: "tree",
-    name: "ツリー",
-    posKey: "tree",
-    url: "/",
-    scrollCursor: () => {},
+  act(() => {
+    controller.registerWindow("tree", {
+      focus: treeFocus,
+      lines: () => [],
+      position: () => ({ line: 0, column: 0, topLine: 0 }),
+      place: () => {},
+      view: "tree",
+      name: "ツリー",
+      posKey: "tree",
+      url: "/",
+      scrollCursor: () => {},
+    });
   });
   act(() => controller.openCommand());
   act(() => {

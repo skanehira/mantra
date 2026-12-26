@@ -2281,16 +2281,19 @@ describe("左のツリーのプロジェクトの並び替え", () => {
 
 it("コマンド行を開いたままツリーの行にフォーカスを移して Space m でツリーを閉じるとコマンド行にフォーカスが戻り、次のキーを受け付ける", async () => {
   const tree = terminalTree(noTerminals);
-  const unregister = tree.controller.registerWindow("main", {
-    focus: () => {},
-    lines: () => [],
-    position: () => ({ line: 0, column: 0, topLine: 0 }),
-    place: () => {},
-    view: "main",
-    name: "主",
-    posKey: "main",
-    url: "/",
-    scrollCursor: () => {},
+  let unregister = () => {};
+  act(() => {
+    unregister = tree.controller.registerWindow("main", {
+      focus: () => {},
+      lines: () => [],
+      position: () => ({ line: 0, column: 0, topLine: 0 }),
+      place: () => {},
+      view: "main",
+      name: "主",
+      posKey: "main",
+      url: "/",
+      scrollCursor: () => {},
+    });
   });
   act(() => tree.controller.openCommand());
   const command = screen.getByRole("textbox", { name: "コマンド" });

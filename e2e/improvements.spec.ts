@@ -162,6 +162,7 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
     .getByRole("alertdialog", { name: "反映の確認" })
     .getByRole("button", { name: "はい (y)" })
     .click();
+  await expect(page.locator("[data-apply-done]")).toBeVisible();
   await expect.poll(improvements.originHead).not.toBe(beforeRetry);
   await expect(page.getByRole("heading", { name: improvementTitle })).toHaveCount(0);
   expect(improvements.originFile("rule.md")).toBe(

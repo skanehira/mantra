@@ -615,6 +615,7 @@ improvementTest(
     const before = improvement.originHead();
     await page.getByRole("button", { name: "未反映分をまとめて反映する" }).click();
     expect(await page.getByRole("alertdialog").count()).toBe(0);
+    await expect(page.locator("[data-apply-done]")).toBeVisible();
     await expect.poll(improvement.originHead).not.toBe(before);
     expect(improvement.originFile("rule.md")).toBe(longDiffRuleChanged.trim());
     await expect(page.locator("[data-empty-improvements]")).toBeVisible();

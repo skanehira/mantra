@@ -777,74 +777,98 @@ export function createImprovementApply(deps: ApplyDependencies) {
   }
 
   async function processRun(runId: string) {
-    const run = repo.getRun(runId);
-    if (!run) return;
-    const failures: ImprovementFailure[] = [];
-    const failedByImprovement = new Map<string, ImprovementFailure[]>();
-    const succeeded = new Set<string>();
-    let appliedCount = 0;
-    const touched = new Set<string>();
-    const groups = new Map<string, ImprovementItemRow[]>();
     try {
-      const items = run.itemIds
-        .map((itemId) => repo.getItem(itemId))
-        .filter((item): item is ImprovementItemRow => item !== null);
-      for (const item of items) {
-        groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
-        touched.add(item.improvementId);
-      }
-      for (const [improvementId, selected] of groups) {
-        const improvement = repo.get(improvementId);
-        if (!improvement) continue;
-        const outcome = await applyImprovement(improvement, selected, runId);
-        if (outcome.kind === "applied") {
-          appliedCount += outcome.count;
-          succeeded.add(improvementId);
-        } else if (outcome.kind === "failed") {
-          failures.push(...outcome.failures);
+      const run = repo.getRun(runId);
+      if (!run) return;
+      const failures: ImprovementFailure[] = [];
+      const failedByImprovement = new Map<string, ImprovementFailure[]>();
+      const succeeded = new Set<string>();
+      let appliedCount = 0;
+      const touched = new Set<string>();
+      const groups = new Map<string, ImprovementItemRow[]>();
+      try {
+        const items = run.itemIds
+          .map((itemId) => repo.getItem(itemId))
+          .filter((item): item is ImprovementItemRow => item !== null);
+        for (const item of items) {
+          groups.set(item.improvementId, [...(groups.get(item.improvementId) ?? []), item]);
+          touched.add(item.improvementId);
+        }
+        for (const [improvementId, selected] of groups) {
+          const improvement = repo.get(improvementId);
+          if (!improvement) continue;
+          const outcome = await applyImprovement(improvement, selected, runId);
+          if (outcome.kind === "applied") {
+            appliedCount += outcome.count;
+            succeeded.add(improvementId);
+          } else if (outcome.kind === "failed") {
+            failures.push(...outcome.failures);
+            failedByImprovement.set(improvementId, [
+              ...(failedByImprovement.get(improvementId) ?? []),
+              ...outcome.failures,
+            ]);
+          }
+        }
+      } catch (error) {
+        deps.log("改善案の反映に失敗しました。", error);
+        const failure: ImprovementFailure = {
+          repository: "",
+          path: null,
+          range: null,
+          itemId: null,
+          reason: unexpectedFailure,
+        };
+        failures.push(failure);
+        for (const improvementId of groups.keys()) {
+          if (succeeded.has(improvementId)) continue;
           failedByImprovement.set(improvementId, [
             ...(failedByImprovement.get(improvementId) ?? []),
-            ...outcome.failures,
+            failure,
           ]);
         }
+        try {
+          await settleUnexpected(runId);
+        } catch (settleError) {
+          deps.log("改善案の反映の後始末に失敗しました。", settleError);
+        }
       }
-    } catch (error) {
-      deps.log("改善案の反映に失敗しました。", error);
-      const failure: ImprovementFailure = {
-        repository: "",
-        path: null,
-        range: null,
-        itemId: null,
-        reason: unexpectedFailure,
-      };
-      failures.push(failure);
-      for (const improvementId of groups.keys()) {
-        if (succeeded.has(improvementId)) continue;
-        failedByImprovement.set(improvementId, [
-          ...(failedByImprovement.get(improvementId) ?? []),
-          failure,
-        ]);
+      const at = deps.now();
+      const state = failures.length > 0 ? "failed" : "done";
+      const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
+      try {
+        repo.transaction(() => {
+          repo.updateRun(runId, {
+            state,
+            failures,
+            appliedCount,
+            finishedAt: at,
+            threadId,
+          });
+          if (state === "failed")
+            for (const [improvementId, list] of failedByImprovement)
+              repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
+        });
+      } catch (error) {
+        deps.log("改善案の反映の記録に失敗しました。", error);
+        try {
+          repo.transaction(() => {
+            repo.updateRun(runId, {
+              state,
+              failures,
+              appliedCount,
+              finishedAt: at,
+              threadId,
+            });
+          });
+        } catch {
+          throw error;
+        }
       }
-      await settleUnexpected(runId);
+      for (const improvementId of touched) deps.changed(improvementId);
+    } finally {
+      activeRun = null;
+      runForcePush.delete(runId);
     }
-    const at = deps.now();
-    const state = failures.length > 0 ? "failed" : "done";
-    const threadId = state === "failed" && !run.threadId ? run.id : run.threadId;
-    repo.transaction(() => {
-      repo.updateRun(runId, {
-        state,
-        failures,
-        appliedCount,
-        finishedAt: at,
-        threadId,
-      });
-      if (state === "failed")
-        for (const [improvementId, list] of failedByImprovement)
-          repo.addEvent({ improvementId, at, kind: "apply_failed", failures: list });
-    });
-    for (const improvementId of touched) deps.changed(improvementId);
-    activeRun = null;
-    runForcePush.delete(runId);
   }
 
   async function settleUnexpected(runId: string) {

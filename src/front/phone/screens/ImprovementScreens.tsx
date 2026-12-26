@@ -356,7 +356,10 @@ function LastApplyBox({
     );
   if (lastApply.state === "done")
     return (
-      <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-[13px]">
+      <div
+        data-apply-done=""
+        className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-[13px]"
+      >
         <p className="text-done">{lastApply.appliedCount} 件の変更を反映しました</p>
         <button type="button" className="h-11 px-2 text-accent" onClick={() => setHidden(true)}>
           閉じる

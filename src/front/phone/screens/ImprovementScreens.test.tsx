@@ -257,6 +257,25 @@ it("（US-089）スマホで変更の単位を採用して未反映分をまと�
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
+it("（US-089）スマホで反映が終わると反映した件数の完了の欄を出し、閉じるで消える", async () => {
+  await mount({
+    lastApply: {
+      id: "run-1",
+      state: "done",
+      appliedCount: 1,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+    },
+  });
+  expect(screen.getByText("1 件の変更を反映しました")).toBeTruthy();
+  expect(screen.getByText("1 件の変更を反映しました").closest("[data-apply-done]")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.queryByText("1 件の変更を反映しました")).toBeNull();
+});
+
 it("変更の単位ごとに却下・採用・コメントのボタンを出し、最初の変更の単位だけ開く", async () => {
   await mount();
   expect(screen.getByText("改善案 a")).toBeTruthy();
