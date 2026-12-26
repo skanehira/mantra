@@ -51,6 +51,11 @@ const projects: ProjectsResponse = {
 const editor = (region: HTMLElement) => lineView(region);
 const text = (view: EditorView) => view.state.doc.lineAt(view.state.selection.main.head).text;
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
 async function press(view: EditorView, key: string, ctrlKey = false) {
   await act(async () => {
     fireEvent.keyDown(view.contentDOM, { key, ctrlKey });
@@ -204,7 +209,7 @@ it.each([
         expect(
           within(region())
             .getAllByRole("button")
-            .map((el) => el.getAttribute("aria-label") ?? el.textContent),
+            .map((el) => el.getAttribute("aria-label") ?? textWithoutIcons(el)),
         ).toEqual(["一覧", "ツリーを検索", "要対応 0 件", "統計", "設定", "ヘルプ"]);
       const initiator =
         newer === "main" || newer === "default" || newer === "search"

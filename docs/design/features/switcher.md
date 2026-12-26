@@ -119,7 +119,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 
 | 列 | ワークスペース | プロジェクト | 会話 |
 | --- | --- | --- | --- |
-| 種類 | 重なった層のアイコン | プロジェクトの色の四角 | 吹き出しのアイコン |
+| 種類 | `NfIcon` の `layers` | プロジェクトの色の四角 | `NfIcon` の `comment` |
 | 状態の記号 | なし | なし | 判断待ちは `?`、指示待ちは `›`、作業中は回る印 (`✻` で止める。下の決まり)、待ちは `○` |
 | 題名 | 名前 | 名前 | 題名。空なら「(題名なし)」 |
 | 印 | 表示先なら「表示中」 | いずれかの分割ウィンドウで開いていれば「表示中」 | 未読なら太字と accent の点。開いていれば「表示中」 |
@@ -127,6 +127,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | 所属 | なし | 別のワークスペースなら ↗ | 色の四角とプロジェクト名 |
 
 - 記号の色と件数の書き方は、左のツリーと同じにする (features/inbox.md「項目の表示」)。0 件の種類は省く
+- 種類のアイコンは Nerd Font のグリフで描く (`features/buffer-ui.md`「画面のアイコン」)。会話は `comment`、ワークスペース (「すべてのワークスペース」の行を含む) は `layers` とし、プロジェクトは色の四角のままとする
 - 会話の行の作業中の記号は、左のツリーの会話の行や一覧のカードと同じ字を同じ順と速さで回す (features/inbox.md「カードの中身」)。動きを減らす設定 (`prefers-reduced-motion`) のときは `✻` で止める。画面がサーバーとつながらないときも、左のツリーと一覧のカードと同じく回る
 - ワークスペースとプロジェクトの行の件数の記号は回さない。左のツリーのプロジェクトの見出しの件数も回さない
 - 会話の行の状態の記号には `role="img"` と `aria-label` (「判断待ち」「指示待ち」「作業中」「待ち」) を付け、回る印の字そのものは読み上げない。ワークスペース・プロジェクトの行には付けない
@@ -288,6 +289,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (開いたとき。�
 | 順位を決めた一致の文字の位置を返す関数 (下線に使う) | ドメイン | `src/front/lib/conversation/resume-search.ts` | 足す |
 | 最近開いた記録の読み書き | UI | `src/front/lib/switcher/recent.ts` | 作る |
 | 窓の描画、キー、`switcher.open` の登録 | UI | `src/front/components/switcher/Switcher.tsx` | 作る |
+| 候補の行の種類のアイコンを `NfIcon` の `comment` / `layers` にする | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行の作業中の記号を回す (動きの設定と時計の予定を受け取り、件数の記号は回さない) | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 会話の行の状態の記号と語に待ち (`○`・「待ち」) を足す | UI | `src/front/components/switcher/Switcher.tsx` | 足す |
 | 窓の登録、表示先を変えずに開く前の所属の確かめとメッセージ、画面を出したときと表示先を選んだときの記録 | UI | `src/front/desktop.tsx` | 足す |

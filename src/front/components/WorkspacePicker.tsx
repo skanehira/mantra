@@ -18,6 +18,7 @@ import { focusKey, focusBindingAvailable } from "../buffer/focus-keys";
 import { resolveHints } from "../buffer/hints";
 import type { BufferController, FieldDraft } from "../buffer/controller";
 import { MoveButton, moveLabel, registerMoveDialog, type MoveOrigin } from "./MoveProjectDialog";
+import { NfIcon } from "./NfIcon";
 import type { WorkspaceActions } from "../lib/workspaces/api";
 import type { WorkspaceStore } from "../lib/workspaces/store";
 import type { ProjectSettingsApi } from "../lib/project-settings-api";
@@ -318,16 +319,7 @@ function WorkspacePicker({
           ) : (
             "選んでください"
           )}
-          <svg
-            aria-hidden="true"
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            fill="none"
-            stroke="currentColor"
-          >
-            <path d="m3 5 4 4 4-4" />
-          </svg>
+          <NfIcon name="chevron_down" size={14} />
         </button>
       )}
       {open ? (
@@ -441,18 +433,9 @@ function WorkspacePicker({
                   className="w-full rounded px-1 py-2 text-left font-bold hover:bg-ground"
                   onClick={move}
                 >
-                  <svg
-                    aria-hidden="true"
-                    className="inline-block align-middle mr-1"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path d="M13 4h7v16h-7M3 12h13m-5-5 5 5-5 5" />
-                  </svg>
+                  <span className="mr-1 inline-block align-middle">
+                    <NfIcon name="arrow_right" size={14} />
+                  </span>
                   {moveLabel}
                 </button>
               ) : null}
@@ -553,18 +536,9 @@ function ChooseOrCreate({
 
 function DeleteIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      className="inline-block align-middle mr-1"
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-    >
-      <path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6" />
-    </svg>
+    <span className="mr-1 inline-block align-middle">
+      <NfIcon name="trash" size={14} />
+    </span>
   );
 }
 

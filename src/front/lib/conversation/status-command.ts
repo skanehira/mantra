@@ -10,17 +10,17 @@ import {
   type ConversationStatus,
 } from "../../../shared/activity/stage";
 import type {
-  CardSign,
   ColumnName,
   InboxCard,
   InboxResponse,
   ProjectsResponse,
+  TreeConversationSign,
 } from "../../../shared/inbox/schema";
 import { parseRoute } from "../routes";
 
 export type StatusCardLookup = {
   card(key: string, view: "inbox" | "project"): { card: InboxCard; column: ColumnName } | undefined;
-  treeItem(id: string): CardSign | undefined;
+  treeItem(id: string): TreeConversationSign | undefined;
 };
 
 export type StatusLookupSources = {
@@ -63,7 +63,7 @@ export type StatusTarget =
       surface: "board" | "tree" | "other";
       card?: InboxCard;
       column?: ColumnName;
-      treeSign?: CardSign;
+      treeSign?: TreeConversationSign;
     }
   | { kind: "thread" }
   | { kind: "none" };
@@ -159,7 +159,11 @@ export function resolveStatusTarget(
   return { kind: "none" };
 }
 
-const treeSignsLeavingOnManualStatus: ReadonlySet<CardSign> = new Set(["instruction", "waiting"]);
+const treeSignsLeavingOnManualStatus: ReadonlySet<TreeConversationSign> = new Set([
+  "instruction",
+  "waiting",
+  "merge_approval",
+]);
 
 function movesVisibly(target: StatusTarget, status: ConversationStatus): boolean {
   if (target.kind !== "conversation" || target.surface === "other") return false;

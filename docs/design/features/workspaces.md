@@ -111,7 +111,7 @@
 
 「すべてのワークスペース」は、登録中の全プロジェクトを範囲にする表示先である。所属先ではないので、作成、削除、移動、登録の対象にならない。
 
-- 左上の候補の先頭に置き、区切り線の下に各ワークスペースを作成順に並べる。アイコンは 4 つの四角を並べた形にし、ワークスペースの重なった層の形と分ける
+- 左上の候補の先頭に置き、区切り線の下に各ワークスペースを作成順に並べる。アイコンは `NfIcon` の `dashboard` (すべてのワークスペース) と `layers` (ワークスペース) にし、形で分ける
 - 選ぶと、ツリー、一覧、検索、通知、利用量を全プロジェクトで表示する。ワークスペースの見出しを付けず、所属先で分けずに並べる。並びは inbox.md「並びと経過」に従う
 - 表示中は、左上のメニューから「登録済みのプロジェクトを移す」と「このワークスペースを削除」を外す。「ワークスペースを作成」は残し、作成したら新しい一覧に切り替える
 - 登録先、移動先、移動元、設定の「ワークスペース」の候補には出さない
@@ -410,7 +410,8 @@ PC は次の GET に `workspaceId` クエリを付ける。サーバーは登録
 | 「すべて」の選択と保存、全所属をまとめた表示先、所属の変更と削除で選び直さないこと、登録・移動の後に表示先を保つこと、新しいタブで URL から決めた表示先の保存 | UI | `src/front/lib/workspaces/store.ts`、`src/front/lib/workspaces/transition.ts` | 足す |
 | 「すべて」の表示中は読み取りに `workspaceId` を付けない | UI | `src/front/lib/workspaces/api.ts` | 足す |
 | 候補の先頭の「すべてのワークスペース」と区切り線、移動と削除の操作を外すこと、登録先を空で始めること、作成欄で予約の名前を「この名前は使用中です。」と送る前に断ること | UI | `src/front/components/WorkspacePicker.tsx`、`src/front/components/MoveProjectDialog.tsx` (空の一覧の移動ボタン) | 足す |
-| 4 つの四角のアイコン | UI | `src/front/components/WorkspaceName.tsx` | 足す |
+| すべてのワークスペースとワークスペースのアイコン (`NfIcon` の `dashboard` / `layers`) | UI | `src/front/components/WorkspaceName.tsx` | 足す |
+| ワークスペースの選択の開閉 (`chevron_down`)、登録済みのプロジェクトを移す (`arrow_right`)、このワークスペースを削除 (`trash`) のアイコン | UI | `src/front/components/WorkspacePicker.tsx` | 足す |
 | 「すべて」の表示中に設定の「ワークスペース」の欄へ今の所属先を出し、移動元として送る | UI | `src/front/components/settings/project-section.tsx` | 足す |
 | 対象の所属先を探す (`GET /api/workspaces/locate`) → workspaces、projects、conversations | 共有・API・ユースケース・インフラ | `src/shared/api/workspaces.ts`、`src/server/modules/workspace/domain/project-settings.ts`、`src/server/modules/workspace/usecase/workspaces.ts`、`src/server/modules/workspace/adapter/workspace-repository.ts`、`src/server/modules/workspace/adapter/project-routes.ts` | 足す |
 | 対象の所属先を探すクライアント | UI | `src/front/lib/workspaces/api.ts` | 足す |

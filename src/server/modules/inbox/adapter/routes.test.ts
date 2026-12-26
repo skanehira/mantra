@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { eventSchema } from "../../../../shared/events";
 import {
+  conversationMergeApprovals,
+  conversationMergeQueue,
+  conversationPrMerges,
   conversationPullRequests,
   conversations,
   projects,
@@ -63,7 +66,7 @@ describe("一覧のHTTP APIとSQLite", () => {
     ]);
   });
 
-  it("（US-002）マージ承認で開発者の承認を待つ会話はツリーのプロジェクトの一覧に待ちとして出し、完了や設計完了や手動のステータスの会話は出さない", async () => {
+  it("（US-002）マージ承認で開発者の承認を待つ会話はツリーのプロジェクトの一覧にマージ承認待ちの記号で出し、PR 待ちの会話は待ちの記号のままにし、完了や設計完了や手動のステータスの会話は出さない", async () => {
     f.conversation("1-merge", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
     f.event("1-merge", 1, "assistant_text", { text: "承認してください" }, 20);
     f.conversation("2-merge-working", {
@@ -77,22 +80,63 @@ describe("一覧のHTTP APIとSQLite", () => {
       runState: "waiting_answer",
     });
     f.conversation("4-done", { stage: "done", stageChangedAt: 30, runState: "idle" });
+    f.conversation("4-queued", { stage: "merge_approval", stageChangedAt: 30, runState: "idle" });
+    f.db
+      .insert(conversationMergeApprovals)
+      .values({
+        conversationId: "4-queued",
+        worktreeId: "wt",
+        branch: "feature/queued",
+        commit: "abc",
+        issues: [],
+        createdAt: 30,
+      })
+      .run();
+    f.db
+      .insert(conversationMergeQueue)
+      .values({ conversationId: "4-queued", queuedAt: 30, autoMerges: 0 })
+      .run();
     f.conversation("5-design-done", {
       stage: "design_completed",
       stageChangedAt: 30,
       runState: "idle",
     });
+    f.conversation("5-pr-creating", {
+      stage: "merge_approval",
+      stageChangedAt: 30,
+      runState: "idle",
+    });
+    f.db
+      .insert(conversationPrMerges)
+      .values({ conversationId: "5-pr-creating", state: "creating", createdAt: 30 })
+      .run();
     f.conversation("6-manual", {
       stage: "pending",
       stageChangedAt: 30,
       stageManual: true,
       runState: "idle",
     });
+    f.conversation("7-pr-waiting", { stage: "implement", stageChangedAt: 30, runState: "idle" });
+    f.db
+      .insert(conversationPullRequests)
+      .values({
+        conversationId: "7-pr-waiting",
+        url: "https://github.com/o/r/pull/12",
+        source: "reported",
+        number: 12,
+        state: "open",
+        checks: "running",
+        createdAt: 1,
+      })
+      .run();
     const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
     expect(tree.projects[0]!.conversations).toEqual([
-      { id: "1-merge", title: "1-merge", sign: "waiting", unread: false },
+      { id: "1-merge", title: "1-merge", sign: "merge_approval", unread: false },
       { id: "2-merge-working", title: "2-merge-working", sign: "working", unread: false },
       { id: "3-merge-question", title: "3-merge-question", sign: "decision", unread: false },
+      { id: "4-queued", title: "4-queued", sign: "merge_approval", unread: false },
+      { id: "5-pr-creating", title: "5-pr-creating", sign: "merge_approval", unread: false },
+      { id: "7-pr-waiting", title: "7-pr-waiting", sign: "waiting", unread: false },
     ]);
   });
 

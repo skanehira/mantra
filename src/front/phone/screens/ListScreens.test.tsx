@@ -22,6 +22,13 @@ import {
 
 afterEach(() => cleanup());
 
+function textWithoutIcons(element: Element | null | undefined) {
+  if (!element) return null;
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
+
 function memoryStorage() {
   const values = new Map<string, string>();
   return {
@@ -93,7 +100,7 @@ it("（US-028）スマホで一覧を開くと、要対応・進行中・マー�
   expect(
     screen.getAllByRole("region").map((section) => ({
       name: section.getAttribute("aria-label"),
-      heading: within(section).queryByRole("heading")?.textContent ?? null,
+      heading: textWithoutIcons(within(section).queryByRole("heading")),
       rows: within(section)
         .queryAllByRole("link")
         .map((row) => row.textContent),
@@ -247,7 +254,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面で、要対応�
   const sections = () =>
     screen.getAllByRole("region").map((section) => ({
       name: section.getAttribute("aria-label"),
-      heading: within(section).getByRole("heading").textContent,
+      heading: textWithoutIcons(within(section).getByRole("heading")),
       rows: within(section)
         .queryAllByRole("link")
         .map((row) => row.textContent),
@@ -301,7 +308,7 @@ it("（US-028）スマホの一覧では実装中の計画の割合と経過を�
 
   const working = within(screen.getByRole("region", { name: "進行中" }));
   expect({
-    heading: working.getByRole("heading").textContent,
+    heading: textWithoutIcons(working.getByRole("heading")),
     rows: working.getAllByRole("link").map((row) => row.textContent),
     progress: working.getAllByRole("button", { name: /のタスク/ }).map((button) => {
       const bar = within(button).getByRole("progressbar");
@@ -322,13 +329,13 @@ it("（US-028）スマホの一覧では実装中の計画の割合と経過を�
     progress: [
       {
         label: "#i4のタスク、計画全体 25%、2分経過",
-        text: "25%2分経過タスク",
+        text: "25%2分経過タスク\uEAB4",
         value: "25",
         width: "25%",
       },
       {
         label: "#i1のタスク、計画全体 54%、2分経過",
-        text: "54%2分経過タスク",
+        text: "54%2分経過タスク\uEAB4",
         value: "54",
         width: "54%",
       },
@@ -443,10 +450,10 @@ it("（US-028）一覧では開いた計画の割合・経過と最初の進行�
   ]);
   expect(working.getByRole("link").textContent).toBe("注文更新 1分前実装 判定を直すshop-api");
   expect(working.getByRole("button", { name: /注文のタスク/, expanded: true }).textContent).toBe(
-    "31%1分経過閉じる",
+    "31%1分経過閉じる\uEAB7",
   );
   fireEvent.click(working.getByRole("button", { name: /注文のタスク/ }));
-  expect(working.getByRole("button", { name: /注文のタスク/ }).textContent).toBe("0%タスク");
+  expect(working.getByRole("button", { name: /注文のタスク/ }).textContent).toBe("0%タスク\uEAB4");
 });
 
 it("開いた一覧は30秒の時計の更新ではタスクを読まず、同じ進捗率の新しい一覧が届くと入れ替わったタスクを出す", async () => {
@@ -922,7 +929,7 @@ it("（US-028）スマホの一覧の進行中の見出しに、作業中の行�
   const prRow = rowOf("PR を待つ");
   const status = prRow.querySelector(".phone-status")!;
   const withPr = {
-    heading: working.getByRole("heading").textContent,
+    heading: textWithoutIcons(working.getByRole("heading")),
     prRow: {
       status: status.textContent,
       muted: status.innerHTML.includes("text-muted"),
@@ -932,9 +939,9 @@ it("（US-028）スマホの一覧の進行中の見出しに、作業中の行�
   };
   cleanup();
   await mountInbox(inboxFixture(board({ pr: [prWait] })));
-  const prOnly = within(screen.getByRole("region", { name: "進行中" })).getByRole(
-    "heading",
-  ).textContent;
+  const prOnly = textWithoutIcons(
+    within(screen.getByRole("region", { name: "進行中" })).getByRole("heading"),
+  );
 
   expect({ withPr, prOnly }).toEqual({
     withPr: {
@@ -957,8 +964,9 @@ it("（US-028）スマホの一覧で、要対応が空のときは見出しを�
     heading: within(urgent).queryByRole("heading"),
     note: within(urgent).getByRole("note").textContent,
     rows: within(urgent).queryAllByRole("link").length,
-    working: within(screen.getByRole("region", { name: "進行中" })).getByRole("heading")
-      .textContent,
+    working: textWithoutIcons(
+      within(screen.getByRole("region", { name: "進行中" })).getByRole("heading"),
+    ),
   };
   cleanup();
   await mountInbox(
@@ -1078,13 +1086,13 @@ it("（US-028）スマホの一覧の進捗の段とタスクの内訳の割合�
     meters: [
       {
         label: "終わったのタスク、計画全体 100%",
-        text: "100%タスク",
+        text: "100%タスク\uEAB4",
         value: "100",
         width: "100%",
       },
       {
         label: "もう少しのタスク、計画全体 99%",
-        text: "99%タスク",
+        text: "99%タスク\uEAB4",
         value: "99",
         width: "99%",
       },
@@ -1352,7 +1360,7 @@ it("（US-028）スマホの一覧の完了のセクションは、新しい順�
   const titles = () =>
     done.getAllByRole("link").map((row) => row.querySelector(".phone-subject")?.textContent);
   const before = {
-    heading: done.getByRole("heading").textContent,
+    heading: textWithoutIcons(done.getByRole("heading")),
     rows: titles(),
     more: done.getByRole("button", { name: "ほか 3 件を表示する" }).textContent,
   };
@@ -1361,7 +1369,7 @@ it("（US-028）スマホの一覧の完了のセクションは、新しい順�
     fireEvent.click(done.getByRole("button", { name: "ほか 3 件を表示する" }));
   });
   const after = {
-    heading: done.getByRole("heading").textContent,
+    heading: textWithoutIcons(done.getByRole("heading")),
     rows: titles(),
     more: done.queryByRole("button", { name: /ほか .* 件を表示する/ }),
   };
@@ -1535,7 +1543,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: button.className.includes("min-h-11"),
       label: button.getAttribute("aria-label"),
       expanded: button.getAttribute("aria-expanded"),
-      arrow: button.querySelector("svg[width='12'] path")?.getAttribute("d"),
+      icons: [...button.querySelectorAll(".nf")].map((icon) => icon.textContent),
       hidden: content.hidden,
     };
   };
@@ -1553,7 +1561,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "要対応 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEA6C", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1561,7 +1569,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "進行中 2 件、作業 1・PR 待ち 1",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEB19", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1569,7 +1577,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "マージ承認 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEA64", "\uEAB4"],
         hidden: false,
       },
       {
@@ -1577,7 +1585,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
         tall: true,
         label: "完了 1 件",
         expanded: "true",
-        arrow: "M1.5 4L6 8.5 10.5 4",
+        icons: ["\uEAB2", "\uEAB4"],
         hidden: false,
       },
     ],
@@ -1586,7 +1594,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: true,
       label: "完了 1 件",
       expanded: "false",
-      arrow: "M4 1.5L8.5 6 4 10.5",
+      icons: ["\uEAB2", "\uEAB6"],
       hidden: true,
     },
     project: {
@@ -1594,7 +1602,7 @@ it("（US-028）スマホの一覧とプロジェクトの画面のセクショ�
       tall: true,
       label: "完了 1 件",
       expanded: "true",
-      arrow: "M1.5 4L6 8.5 10.5 4",
+      icons: ["\uEAB2", "\uEAB4"],
       hidden: false,
     },
   });
@@ -1623,7 +1631,7 @@ it("（US-028）スマホのプロジェクトの画面にも、要対応・進�
   const doneButton = () => done().getByRole("button", { name: /^完了 12 件/ });
   const before = {
     regions: screen.getAllByRole("region").map((section) => section.getAttribute("aria-label")),
-    heading: done().getByRole("heading").textContent,
+    heading: textWithoutIcons(done().getByRole("heading")),
     rows: done().getAllByRole("link").length,
     more: done().getByRole("button", { name: "ほか 2 件を表示する" }).textContent,
   };

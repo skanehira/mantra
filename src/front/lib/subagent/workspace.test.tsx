@@ -256,14 +256,14 @@ it("（US-082）古い作業が動作中でも先頭を選び、表示中の一�
   await act(() => controller.run("subagent.list"));
   const list = screen.getByRole("listbox", { name: "サブエージェント: 決済" });
   const selected = () => within(list).getByRole("option", { selected: true }).textContent;
-  expect(selected()).toBe("在庫を調べる  完了  ツール 0 回  14:02  1分未満");
+  expect(selected()).toBe("在庫を調べる  \uEAB2完了  ツール \uEB6D0 回  14:02  1分未満");
 
   await user.keyboard("j{Control>}w{/Control}h");
   expect(lineView(screen.getByRole("region", { name: "決済" })).contentDOM).toHaveFocus();
   await user.keyboard(" a");
 
   expect(list).toHaveFocus();
-  expect(selected()).toBe("期限を調べる  動作中  ツール 1 回  14:02  1分未満");
+  expect(selected()).toBe("期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  1分未満");
 });
 
 it("（US-082）読み込み後に先頭に作業が増えても、選んでいた作業を Enter で開ける", async () => {
@@ -278,8 +278,8 @@ it("（US-082）読み込み後に先頭に作業が増えても、選んでい�
       .getAllByRole("option")
       .map((row) => row.textContent),
   ).toEqual([
-    "在庫を調べる  動作中  ツール 0 回  14:02  1分未満",
-    "期限を調べる  完了  ツール 1 回  14:02  1分未満",
+    "在庫を調べる  \uEB19動作中  ツール \uEB6D0 回  14:02  1分未満",
+    "期限を調べる  \uEAB2完了  ツール \uEB6D1 回  14:02  1分未満",
   ]);
   fireEvent.keyDown(list, { key: "Enter" });
   await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
@@ -319,10 +319,10 @@ it("記録の受信中に一覧で作業を選んだ後、上の親に子が増�
   fireEvent.keyDown(list, { key: "j" });
   act(() => lastBatch.forEach((event) => session.receiveEvent(event)));
   expect(within(list).getAllByRole("option")[1].textContent).toBe(
-    "└ (説明なし)  不明  ツール 0 回  14:02  —",
+    "└ (説明なし)  \uEB32不明  ツール \uEB6D0 回  14:02  —",
   );
   expect(within(list).getByRole("option", { selected: true }).textContent).toBe(
-    "在庫を調べる  動作中  ツール 0 回  14:02  1分未満",
+    "在庫を調べる  \uEB19動作中  ツール \uEB6D0 回  14:02  1分未満",
   );
   fireEvent.keyDown(list, { key: "Enter" });
 
@@ -346,7 +346,7 @@ it("行を選択して検索中に見出しを押しても、入力を続けて 
   expect(list.getByRole("listbox")).toHaveFocus();
   expect(screen.getByRole("status").textContent).toBe("VISUAL LINE");
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    "期限を調べる  動作中  ツール 1 回  14:02  1分未満",
+    "期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  1分未満",
   );
 });
 
@@ -526,7 +526,7 @@ it("一覧を読み込み中に開くと、全記録が届いたときに先頭�
     session.receiveEvent(stockStarted);
   });
   const selected = () => list.getByRole("option", { selected: true }).textContent;
-  expect(selected()).toBe("在庫を調べる  動作中  ツール 0 回  14:02  1分未満");
+  expect(selected()).toBe("在庫を調べる  \uEB19動作中  ツール \uEB6D0 回  14:02  1分未満");
   fireEvent.keyDown(list.getByRole("listbox"), { key: "j" });
   act(() =>
     session.receiveEvent({
@@ -535,7 +535,30 @@ it("一覧を読み込み中に開くと、全記録が届いたときに先頭�
       payload: { ...ended.payload, task_id: "a2", agent_tool_use_id: "agent2" },
     }),
   );
-  expect(selected()).toBe("期限を調べる  完了  ツール 1 回  14:02  1分未満");
+  expect(selected()).toBe("期限を調べる  \uEAB2完了  ツール \uEB6D1 回  14:02  1分未満");
+});
+
+it("（US-082）失敗した作業と止まった作業の状態のアイコンは Nerd Font のグリフで描かれる", async () => {
+  const { controller } = await mount("c", [
+    { ...stockStarted, seq: 6 },
+    { ...ended, seq: 7, payload: { ...ended.payload, status: "failed" } },
+    {
+      ...ended,
+      seq: 8,
+      payload: { ...ended.payload, task_id: "a2", agent_tool_use_id: "agent2", status: "stopped" },
+    },
+  ]);
+  await act(() => controller.run("subagent.list"));
+  const list = within(screen.getByRole("region", { name: "サブエージェント: 決済" }));
+  const icon = (name: string) =>
+    list
+      .getAllByRole("option")
+      .find((option) => option.textContent?.includes(name))!
+      .querySelector(".subagent-status .nf")?.textContent;
+  expect({ failed: icon("期限を調べる"), stopped: icon("在庫を調べる") }).toEqual({
+    failed: "\uEA76",
+    stopped: "\uEAD7",
+  });
 });
 
 it("一覧の見出しに件数と会話の題名を出し、一覧を閉じると会話に戻る", async () => {
@@ -596,7 +619,7 @@ it("（US-082）設定行の後の作業名で一覧を検索して開くと、�
   fireEvent.change(search, { target: { value: "取り消し" } });
   fireEvent.keyDown(search, { key: "Enter" });
   expect(list.getByRole("option", { selected: true }).textContent).toBe(
-    `${name}  動作中  ツール 0 回  14:02  1分未満`,
+    `${name}  \uEB19動作中  ツール \uEB6D0 回  14:02  1分未満`,
   );
   fireEvent.keyDown(window, { key: "Enter" });
   const shown = await screen.findByRole("region", { name: `サブエージェント: ${name}` });
@@ -639,13 +662,13 @@ it("（US-082）一覧と詳細の先頭の作業時間は 30 秒ごとに計算
   await act(() => controller.run("subagent.list"));
   const list = screen.getByRole("listbox", { name: "サブエージェント: 決済" });
   expect(within(list).getByRole("option").textContent).toBe(
-    "期限を調べる  動作中  ツール 1 回  14:02  1分未満",
+    "期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  1分未満",
   );
   expect(scheduler.count(30_000)).toBe(1);
   setNow(at + 3 * 60_000);
   await scheduler.advance(30_000);
   expect(within(list).getByRole("option").textContent).toBe(
-    "期限を調べる  動作中  ツール 1 回  14:02  3分",
+    "期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  3分",
   );
   fireEvent.keyDown(list, { key: "Enter" });
   const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
@@ -686,23 +709,23 @@ it("（US-082）完了した作業と動いている作業が一覧に混ざっ�
       .getAllByRole("option")
       .map((row) => row.textContent);
   expect(rows()).toEqual([
-    "在庫を調べる  完了  ツール 0 回  14:02  1分未満",
-    "期限を調べる  動作中  ツール 1 回  14:02  1分未満",
+    "在庫を調べる  \uEAB2完了  ツール \uEB6D0 回  14:02  1分未満",
+    "期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  1分未満",
   ]);
   expect(scheduler.count(30_000)).toBe(1);
   setNow(at + 3 * 60_000);
   await scheduler.advance(30_000);
   expect(rows()).toEqual([
-    "在庫を調べる  完了  ツール 0 回  14:02  1分未満",
-    "期限を調べる  動作中  ツール 1 回  14:02  3分",
+    "在庫を調べる  \uEAB2完了  ツール \uEB6D0 回  14:02  1分未満",
+    "期限を調べる  \uEB19動作中  ツール \uEB6D1 回  14:02  3分",
   ]);
 
   act(() => session.receiveEvent({ ...ended, seq: 8 }));
 
   await waitFor(() =>
     expect(rows()).toEqual([
-      "在庫を調べる  完了  ツール 0 回  14:02  1分未満",
-      "期限を調べる  完了  ツール 1 回  14:02  1分未満",
+      "在庫を調べる  \uEAB2完了  ツール \uEB6D0 回  14:02  1分未満",
+      "期限を調べる  \uEAB2完了  ツール \uEB6D1 回  14:02  1分未満",
     ]),
   );
   expect(scheduler.count(30_000)).toBe(0);

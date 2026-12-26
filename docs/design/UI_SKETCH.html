@@ -76,7 +76,7 @@ input, textarea, select { color:var(--ink); }
 .sa-name { font-size:14px; font-weight:500; }
 .sa-grid :is(time,.sa-time,.sa-count) { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; text-align:right; }
 .sa-grid .sa-count b { display:inline-block; font-weight:inherit; min-width:3ch; max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:right; }
-.sa-grid .sa-label, .sa-wrench { display:none; }
+.sa-grid .sa-label, .sa-grid .sa-wrench { display:none; }
 .sa-grid :is(.sa-count,.sa-time) { white-space:normal; overflow-wrap:anywhere; }
 .iw-right .sa-row { border-radius:0; }
 .iw-right:focus-within .iw-row:has(> .sa-row.iw-cur) { background:var(--cursor-line); }
@@ -99,7 +99,7 @@ input, textarea, select { color:var(--ink); }
   .sa-grid time { display:none; }
   .sa-state { gap:4px; }
   .sa-grid .sa-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .sa-wrench { display:inline-block; vertical-align:middle; }
+  .sa-grid .sa-wrench { display:inline-block; vertical-align:middle; }
 }
 /* 実行中のコマンドは右の幅に合わせて、状態・コマンド・開始時刻を 3 列か 2 段で描く */
 .cmd-grid { display:grid; grid-template-columns:76px minmax(0,1fr) 92px; gap:12px; align-items:center; min-height:34px; white-space:nowrap; }
@@ -306,7 +306,7 @@ input, textarea, select { color:var(--ink); }
 .pref button, .pref input { font:inherit; }
 .pref button { cursor:pointer; }
 .pref button:disabled { cursor:default; opacity:.52; }
-.pref svg { flex:none; }
+.pref svg, .pref .nf { flex:none; }
 .pref :is(button,input):focus-visible, .pref .pr-field:focus { outline:2px solid var(--accent); outline-offset:2px; }
 .pref kbd, .pr-hint kbd { display:inline-grid; place-items:center; min-width:21px; height:21px; padding:0 5px; font:500 12px "JetBrains Mono",monospace; background:var(--surface); color:var(--muted); border:1px solid #d4d9e3; border-bottom-width:2px; border-radius:5px; }
 .pr-hint { display:flex; align-items:center; gap:5px; margin-right:16px; font-weight:500; font-size:12px; color:var(--muted); }
@@ -335,7 +335,7 @@ input, textarea, select { color:var(--ink); }
 .pr-val { min-width:0; }
 .pr-field, .pref .pr-btn, .pref .pr-switch, .pref .pr-light { display:inline-flex; align-items:center; gap:8px; max-width:100%; border:1px solid #cdd2de; border-radius:6px; background:var(--surface); padding:5px 11px; text-align:left; min-height:33px; }
 .pr-field { width:100%; justify-content:space-between; }
-.pr-field svg { color:var(--muted); }
+.pr-field svg, .pr-field .nf { color:var(--muted); }
 .pr-field>span, .pr-val { overflow-wrap:anywhere; }
 .pref .pr-btn { font-size:13px; font-weight:600; }
 .pref .pr-light { border:0; padding:0; min-height:28px; color:var(--accent); }
@@ -401,10 +401,10 @@ input, textarea, select { color:var(--ink); }
 .sn .sn-util {color:var(--muted); width:30px; min-height:29px; flex:none; justify-content:center; padding:0;}
 .sn-toolbar {display:flex; align-items:center; margin:9px 10px 5px; gap:4px;}
 .sn-toolbar .sn-home,.sn-foot button {height:32px; flex:1; font-size:13px; font-weight:700;}
-.sn-home svg,.sn-foot svg {color:var(--muted);}
-.sn [aria-current=page] svg, .sn .sn-open svg, .sn button[data-open] svg {color:var(--ink);}
+.sn-home svg,.sn-foot svg,.sn-home .nf,.sn-foot .nf {color:var(--muted);}
+.sn [aria-current=page] svg, .sn .sn-open svg, .sn button[data-open] svg, .sn [aria-current=page] .sn-label .nf, .sn .sn-open .sn-label .nf, .sn button[data-open] .sn-label .nf {color:var(--ink);}
 .sn button.sn-focus-text, .sn.sn-split button[aria-current=page] {color:var(--accent);}
-.sn button.sn-focus-text svg, .sn.sn-split button[aria-current=page] svg {color:var(--accent);}
+.sn button.sn-focus-text svg, .sn.sn-split button[aria-current=page] svg, .sn button.sn-focus-text .sn-label .nf, .sn.sn-split button[aria-current=page] .sn-label .nf {color:var(--accent);}
 .sn button.sn-focus-text:focus-visible, .sn.sn-split button[aria-current=page]:focus-visible {color:var(--accent);}
 .sn button.sn-focus-text:focus-visible svg, .sn.sn-split button[aria-current=page]:focus-visible svg {color:var(--accent);}
 .sn.sn-split button[aria-current=page] .sn-term {color:var(--accent);}
@@ -495,6 +495,11 @@ input, textarea, select { color:var(--ink); }
 .split-row > section { flex: 1 1 0%; min-width: 0; min-height: 0; }
 /* 作業の統計: 幅が 1,100px 以上なら左の表と右の欄を横に並べる */
 @container (min-width: 1100px) { .stats-cols { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); } .stats-cols > :first-child { border-right: 1px solid var(--line); } }
+@font-face { font-family:"Symbols Nerd Font Mono"; font-style:normal; font-weight:400; font-display:swap; src:url("https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.5.1/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf") format("truetype"); unicode-range:U+23FB-23FE,U+2665,U+26A1,U+2B58,U+E000-F8FF,U+F0000-FFFFD; }
+.nf { font-family:"Symbols Nerd Font Mono","Cica",ui-monospace,monospace; font-style:normal; font-weight:400; line-height:1; display:inline-block; text-align:center; user-select:none; }
+.sn .nf { flex-shrink:0; }
+.sn-label .nf { color:var(--muted); }
+
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -524,7 +529,7 @@ function useKept(k, d) { const [v, set] = useState(() => load(k, d)); useEffect(
  * 見本データ (架空のプロジェクト)
  * ------------------------------------------------------------------ */
 const PROJECTS = [
-  { id: "shop-api", auto: true, terminals: ["main", "try-cache"], worktrees: [["main", "main", "会話 2 件"], ["issue-42", "feat/stock", "#42"], ["try-cache", "try-cache", "会話なし"]], convs: ["予約 API の壁打ち", "エラー処理の調査", "決済の二重確定を直す"] },
+  { id: "shop-api", auto: true, terminals: ["main", "try-cache"], worktrees: [["main", "main", "会話 2 件"], ["issue-42", "feat/stock", "#42"], ["try-cache", "try-cache", "会話なし"]], convs: ["予約 API の壁打ち", "エラー処理の調査", "決済の二重確定を直す", "注文 CSV の文字化けを直す"] },
   { id: "booking-web", auto: true, worktrees: [["main", "main", "会話 2 件"]], convs: ["画面の相談", "確認メールの文面を直す"] },
   { id: "notes-cli", auto: false, worktrees: [["main", "main", "会話 1 件"]], convs: ["README の見直し"] },
 ];
@@ -1725,21 +1730,19 @@ const SUBAGENTS = [
   STOCK_AGENT,
 ];
 const SA_STATE = {
-  完了: ["done", "m5 8 2 2 4-4"], 動作中: ["doing", "M8 2a6 6 0 1 1-6 6"],
-  失敗: ["wait", "m6 6 4 4m0-4-4 4"], 止まった: ["muted", "M6 6h4v4H6Z"],
-  不明: ["muted", "M6 6a2 2 0 1 1 3 1.8L8 9m0 2v.1"],
+  完了: ["done", "\uEAB2"], 動作中: ["doing", "\uEB19"],
+  失敗: ["wait", "\uEA76"], 止まった: ["muted", "\uEAD7"],
+  不明: ["muted", "\uEB32"],
 };
 function SubagentRow({ agent: x }) {
   const [tone, path] = SA_STATE[x.st];
   return <div className="sa-grid">
     <span className="sa-state" style={{ color: "var(--" + tone + ")", fontWeight: tone === "doing" || tone === "wait" ? 700 : 500 }}>
-      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="8" cy="8" r="6" opacity={tone === "doing" ? .25 : 1} /><path d={path} />
-      </svg>{x.st}
+      <span aria-hidden="true" className="nf" style={{fontSize:15}}>{path}</span>{x.st}
     </span>
     <span className="sa-name truncate" style={{ paddingLeft: `min(50%, ${x.depth}rem)` }}>{x.depth > 0 && "└ "}{x.d}</span>
     <span className="sa-count"><span className="sa-label">ツール </span>
-      <svg className="sa-wrench" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M18 5a5.5 5.5 0 0 1-7 7l-6 6a2 2 0 0 1-3-3l6-6a5.5 5.5 0 0 1 7-7l-4 4 1 2 2 1Z"/></svg>
+      <span className="sa-wrench nf" aria-hidden="true" style={{fontSize:14}}>{""}</span>
       <b>{x.n}</b> 回</span>
     <time><span className="sa-label">開始 </span>{x.at}</time>
     <span className="sa-time" data-sketch-change="505:"><span className="sa-label">作業 </span>{x.t}</span>
@@ -1848,17 +1851,15 @@ const cmdShellCands = (c) => {
   });
 };
 const CMD_STATE = {
-  実行中: ["doing", "M8 2a6 6 0 1 1-6 6"], 反応なし: ["wait", "M8 3v5m0 3v.5"],
-  完了: ["done", "m5 8 2 2 4-4"], 失敗: ["wait", "m6 6 4 4m0-4-4 4"], 止まった: ["muted", "M6 6h4v4H6Z"],
-  不明: ["muted", "M6 6a2 2 0 1 1 3 1.8L8 9m0 2v.1"],
+  実行中: ["doing", "\uEB19"], 反応なし: ["wait", "\uEA6C"],
+  完了: ["done", "\uEAB2"], 失敗: ["wait", "\uEA76"], 止まった: ["muted", "\uEAD7"],
+  不明: ["muted", "\uEB32"],
 };
 function CommandRow({ command: x }) {
   const [tone, path] = CMD_STATE[x.st];
   return <div className="cmd-grid">
     <span className="sa-state" style={{ color: "var(--" + tone + ")", fontWeight: tone === "doing" || tone === "wait" ? 700 : 500 }}>
-      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-        <circle cx="8" cy="8" r="6" opacity={tone === "doing" ? .25 : 1} /><path d={path} />
-      </svg>{x.st}
+      <span aria-hidden="true" className="nf" style={{fontSize:15}}>{path}</span>{x.st}
     </span>
     <span className="cmd-name truncate">{x.desc ?? x.cmd}</span>
     <time><span className="cmd-label">開始 </span>{x.at}</time>
@@ -2362,7 +2363,7 @@ function KeymapSettings({ conf, setConf, demo, back, setMode, onFocus }) {
     </div>
     <div className="km-row km-tools">
       <label className="km-search">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        <span aria-hidden="true" className="nf" style={{fontSize:17}}>{""}</span>
         <input ref={search} type="search" aria-label="操作名かキーで検索" placeholder="操作名かキーで検索" disabled={busy} value={query} onChange={(e) => setQuery(e.target.value)} />
         <kbd>/</kbd>
       </label>
@@ -3171,7 +3172,8 @@ function ItemWindow({ lines: linesProp, marks, side, crash, posKey, startLine, r
    回数を付けると、その数だけ動き、端を越える分は端で止まる (Vim と同じ)。gg / G はカラムの最初 / 最後のカード、
    0 / ^ / $ は最初 / 最後のカラム、Ctrl+d / Ctrl+u はカラムの中を半画面分動く */
 const SIGN = { wait: "?", ask: "›", idle: "○", done: "✓", draft: "~", gone: "✕" };
-/* ツリーの記号はボードと同じ。行の作業中の記号はボードと同じくスピナーを回し、見出しの件数の記号は止めた字にする */
+/* ツリーの記号はボードと同じ。ただし、マージ承認のカラムに待ちの記号で置かれる会話の行は、待ちの ○ の代わりに PR のアイコン (git_pull_request、U+EA64) にする (inbox.md「会話の行の記号」)。
+   行の作業中の記号はボードと同じくスピナーを回し、見出しの件数の記号は止めた字にする */
 const TREE_SIGN = { ...SIGN, doing: "✻" };
 const TREE_WORD = { wait: "判断待ち", ask: "指示待ち", doing: "作業中", idle: "順番や開始を待つ", done: "完了", draft: "下書き", gone: "取り下げ" };
 /* AI が作業中のカードの記号。会話の作業中の表示と同じ字・順・速さで回し、動きを減らす設定では ✻ で止める */
@@ -3797,9 +3799,9 @@ function SwTitle({ title, marks }) {
 }
 function SwKind({ row }) {
   const box = "inline-flex h-5 w-5 shrink-0 items-center justify-center";
-  if (row.kind === "会話") return <span aria-label="会話" className={`${box} text-muted`}><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 5h16v11H9l-5 4z" /></svg></span>;
+  if (row.kind === "会話") return <span aria-label="会話" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>;
   if (row.kind === "プロジェクト") return <span aria-label="プロジェクト" className={box}><span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: SW_PCOLOR[row.title] }} /></span>;
-  return <span aria-label="ワークスペース" className={`${box} text-muted`}><svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" /></svg></span>;
+  return <span aria-label="ワークスペース" className={`${box} text-muted`}><span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span></span>;
 }
 function SwPlace({ row, current }) {
   if (row.kind === "ワークスペース") return <span className="w-[12rem] shrink-0" />;
@@ -4076,16 +4078,14 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
 function WorkspaceName({ name, index, full }) {
   if (name === WS_ALL) return <span className="flex items-center gap-2 min-w-0">
     <span className="shrink-0 p-0.5 rounded text-ink bg-raised">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+      <span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span>
     </span>
     <span className={full ? "break-all py-1" : "truncate"}>{name}</span>
   </span>;
   const colors = ["text-accent bg-indigo-50", "text-teal-700 bg-teal-50", "text-orange-700 bg-orange-50", "text-emerald-700 bg-emerald-50"];
   return <span className="flex items-center gap-2 min-w-0">
     <span className={`shrink-0 p-0.5 rounded ${colors[index % colors.length]}`}>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-        <path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>
-      </svg>
+      <span aria-hidden="true" className="nf" style={{fontSize:16}}>{""}</span>
     </span>
     <span className={full ? "break-all py-1" : "truncate"}>{name}</span>
   </span>;
@@ -4149,7 +4149,7 @@ function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show,
         <div className="border-t border-line mt-1 pt-1">
           <button className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-ground text-accent font-bold" onClick={() => show("create")}><Icon s={5} d={ICONS.plus}/>ワークスペースを作成</button>
           {moveHere && selected !== WS_ALL && names.length > 1 && <button data-sketch-change="ws:移動の入口" className="flex items-center gap-2 w-full h-9 px-2 rounded hover:bg-ground font-bold" onClick={moveHere}>
-            <Icon s={5} d={["M13 4h7v16h-7M3 12h13m-5-5 5 5-5 5"]}/>{moveLabel}
+            <Icon s={5} d={""}/>{moveLabel}
           </button>}
         </div>
         {remove && selected !== WS_ALL && <div className="border-t border-line mt-1 pt-1">
@@ -4164,7 +4164,7 @@ function WorkspacePicker({ alias, moveHere, remove, names, selected, menu, show,
 
 const moveLabel = "登録済みのプロジェクトを移す";
 const removeSpaceLabel = "このワークスペースを削除";
-const binIcon = ["M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14M10 10v6m4-6v6"];
+const binIcon = "";
 const deleteSpaceText = (space) => `「${space}」を削除しますか? 登録中のプロジェクトはありません。`;
 /* 登録中のプロジェクトがあるワークスペースは削除できない (workspaces.md「ワークスペースの削除」) */
 const deleteBlockedText = (space, count) => `「${space}」には登録中のプロジェクトが ${count} 件あります。ほかのワークスペースへ移すか、登録を解除してから削除してください。`;
@@ -4215,7 +4215,7 @@ function MoveToSpace({ names, target, projects, members, initial, cancel, move }
               </select>
             </span>
           </label>
-          <span className="mt-[22px] h-11 grid place-items-center text-muted"><Icon d={["M3 12h17m-6-6 6 6-6 6"]}/></span>
+          <span className="mt-[22px] h-11 grid place-items-center text-muted"><Icon d={""}/></span>
           <div className="min-w-0"><p className="mb-1.5 text-xs text-muted font-bold">移動先</p>
             <div className="flex items-center min-h-11 rounded-md bg-ground px-3 font-bold"><WorkspaceName name={target} index={names.indexOf(target)} full/></div>
           </div>
@@ -4229,7 +4229,7 @@ function MoveToSpace({ names, target, projects, members, initial, cancel, move }
               <input type="radio" name="move" value={id} autoFocus={picked === id} checked={picked === id} onChange={() => setPicked(id)} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"/>
               <span className="shrink-0 w-2 h-2 rounded-sm" style={{ background: PROJECT_COLOR[id] || "var(--muted)" }}/>
               <span className="flex-1 break-all">{id}</span>
-              {picked === id && <Icon d={["m5 12 5 5L19 7"]} s={5}/>}
+              {picked === id && <Icon d={""} s={5}/>}
             </label>)}
             {!choices.length && <p className="px-3 py-6 text-center text-muted text-[13px]">{source ? "移せるプロジェクトはありません。移動元を選び直してください。" : "移動元を選ぶと、ここにプロジェクト名が表示されます。"}</p>}
           </div>
@@ -4245,13 +4245,10 @@ function MoveToSpace({ names, target, projects, members, initial, cancel, move }
   </div>;
 }
 
-const PrefIcon = ({name, size=16}) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={({
-  down:"M6 9l6 6 6-6", pencil:"M5 15l11-11 4 4-11 11-5 1zM14 6l4 4", check:"M4 12l5 5L20 6",
-  search:"M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5",
-  globe:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20",
-  more:"M5 12h14M12 5v14", less:"M5 12h14", pause:"M8 5v14m8-14v14", play:"M7 4l12 8-12 8z",
-  right:"M9 6l6 6-6 6", update:"M21 3v6h-6M3 21v-6h6M4 9a9 9 0 0 1 16-2l1 2M3 15l1 2a9 9 0 0 0 16-2"
-})[name]}/></svg>;
+const PrefIcon = ({name, size=16}) => <span aria-hidden="true" className="nf" style={{fontSize:size}}>{({
+  down:"\uEAB4", pencil:"\uEA73", check:"\uEAB2", search:"\uEA6D", globe:"\uEB01",
+  more:"\uEA60", less:"\uEB3B", pause:"\uEAD1", play:"\uEB2C", right:"\uEAB6", update:"\uEB37"
+})[name]}</span>;
 function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setMode,focusMain,moveProject,blocked,spaces,command,returning}) {
   const [scope,setScope] = useState(returning?"global":v.scope || (v.project ? "project":"global"));
   const [query,setQuery] = useState(returning?"":v.filter||"");
@@ -4448,15 +4445,9 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
   </div>;
 }
 
-const NavGlyph=({name,size=16})=><svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={({
-  board:"M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1zM8 7v9m4-9v5m4-5v8",
-  stats:"M3 21h18M6 17V11M11 17V5M16 17v-8M21 17v-4",
-  settings:"M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M12 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
-  help:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3.1 3.1 0 1 1 5.2 2.2c-1.2 1-2.2 1.3-2.2 2.8M12 17h.01",
-  chat:"M5 4h14q2 0 2 2v9q0 2-2 2H9l-5 4v-4q-1 0-1-2V6q0-2 2-2zM7.5 9h9M7.5 12.5h5",
-  x:"M6 6l12 12M6 18L18 6",
-  improvements:"M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
-})[name]}/></svg>;
+const NavGlyph=({name,size=16})=><span aria-hidden="true" className="nf" style={{fontSize:size}}>{({
+  board:"\uEBEB", stats:"\uEB03", settings:"\uEB51", help:"\uEB32", chat:"\uEA6B", x:"\uEA76", improvements:"\uEC1F"
+})[name]}</span>;
 function TreeTip({tip}){
   const ref=useRef(null);
   const [pos,setPos]=useState(null);
@@ -4544,9 +4535,10 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
   function entry(l,n,urgent){
     const key=goKey(l.go), pid=l.go.project;
     const c=urgent?urgentCards.find(c=>goKey(c.go)===key):stateOf[key];
-    const tone=c?.tone||"idle", sign=l.term?"$":tone==="doing"?<Spin/>:TREE_SIGN[tone];
+    const tone=c?.tone||"idle", mergeApproval=!urgent&&!l.term&&c?.col==="マージ承認"&&tone==="idle";
+    const sign=l.term?"$":tone==="doing"?<Spin/>:mergeApproval?<span className="nf" style={{fontSize:12}}>{""}</span>:TREE_SIGN[tone];
     const openRow=isNow(l), focusedRow=isFocused(l);
-    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":TREE_WORD[tone],c?.unread?"未読":"",inSplit&&openRow&&!focusedRow?"別の分割ウィンドウで開いています":""].filter(Boolean).join("、");
+    const spoken=[l.t.trim(),urgent?pid:"",l.term?"":mergeApproval?"マージ承認待ち":TREE_WORD[tone],c?.unread?"未読":"",inSplit&&openRow&&!focusedRow?"別の分割ウィンドウで開いています":""].filter(Boolean).join("、");
     const id=(urgent?"urgent-":"proj-")+key;
     const extra=[]; if (openRow) extra.push("sn-open"); if (focusedRow && inSplit) extra.push("sn-focus-text");
     const change = focusedRow && inSplit ? "window-tree-focus:操作中の分割ウィンドウの会話" : urgent ? "inbox-order:" : undefined;
@@ -5908,17 +5900,17 @@ const RIGHT = { messages: "メッセージ", stock: "ストック", thread: "ス
 /* ------------------------------------------------------------------ *
  * スマホのプロトタイプ
  * ------------------------------------------------------------------ */
-const Icon = ({ d, s = 6 }) => <svg viewBox="0 0 24 24" className={s === 5 ? "w-5 h-5" : "w-6 h-6"} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d.map((x) => <path key={x} d={x} />)}</svg>;
+const Icon = ({ d, s = 6 }) => <span aria-hidden="true" className="nf" style={{fontSize: s === 5 ? 18 : 22}}>{d}</span>;
 const ICONS = {
-  inbox: ["M4 13l2.5-7.5h11L20 13", "M4 13v5.5h16V13", "M4 13h4.5l1 2.5h5l1-2.5H20"],
-  folder: ["M4 7.5h5.5l1.5 2H20v9H4z"],
-  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M16 16l4 4"],
-  plus: ["M12 5.5v13", "M5.5 12h13"],
-  back: ["M14.5 6l-6 6 6 6"],
-  send: ["M12 18.5v-13", "M6.5 11L12 5.5 17.5 11"],
-  stop: ["M8 8h8v8H8z"],
-  more: ["M6 12h.01", "M12 12h.01", "M18 12h.01"],
-  down: ["M7 10l5 5 5-5"],
+  inbox: "\uEB09",
+  folder: "\uEA83",
+  search: "\uEA6D",
+  plus: "\uEA60",
+  back: "\uEAB5",
+  send: "\uEAA1",
+  stop: "\uEAD7",
+  more: "\uEA7C",
+  down: "\uEAB4",
 };
 /* スマホの会話の画像 (phone.md「会話の画像」)。見本の画像はスケッチの中で描く架空のスクリーンショット */
 const P_SHOT = (w, h, c) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'><rect width='${w}' height='${h}' fill='#f4f4f5'/><rect width='${w}' height='${h * 0.12}' fill='${c}'/><rect x='${w * 0.06}' y='${h * 0.22}' width='${w * 0.5}' height='${h * 0.07}' rx='4' fill='#d4d4d8'/><rect x='${w * 0.06}' y='${h * 0.36}' width='${w * 0.88}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.46}' width='${w * 0.8}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.62}' width='${w * 0.3}' height='${h * 0.12}' rx='6' fill='${c}'/></svg>`);
@@ -6020,13 +6012,10 @@ const P_SAMPLE = [
 const P_EMPTY = [LIST[4], P_CSV, P_DESIGN];
 const P_SECTIONS = [LIST[1], LIST[6], LIST[8], LIST[10]];
 const P_GROUPS = {
-  要対応:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
-  進行中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
-  マージ承認:["text-muted","M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16"],
-  完了:["text-done","M5 12.5l4.5 4.5L19 7.5"],
-  判断待ち:["text-wait","M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01"],
-  指示待ち:["text-accent","M4 6l6 6-6 6M13 18h7"],
-  作業中:["text-doing","M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
+  要対応:["text-wait","\uEA6C"],
+  進行中:["text-doing","\uEB19"],
+  マージ承認:["text-muted","\uEA64"],
+  完了:["text-done","\uEAB2"],
 };
 const P_NESTED = { ...P_CSV, elapsed:null, answers:1, tasks:[
   ["done","不具合を再現する",100], ["doing","文字コードの判定",50],
@@ -6098,7 +6087,7 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
         <span aria-hidden="true" className="h-1.5 rounded-full bg-sel"><span className="block h-full rounded-full bg-accent" style={{width:pct+"%"}} /></span>
         <span className="text-xs text-muted text-right">{x.elapsed && x.elapsed + "経過"}</span>
         <span className="flex items-center justify-end gap-1 text-[13px] font-bold">{open ? "閉じる" : "タスク"}
-          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"} stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <span aria-hidden="true" className="nf" style={{fontSize:12}}>{open ? "\uEAB7" : "\uEAB4"}</span>
         </span>
       </button>}
       {open && <div ref={panel}><PTasks row={x} state={opened.state} retry={() => setOpened({key, state:"tasks"})} /></div>}
@@ -6120,9 +6109,9 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
           ? <p className="px-4 py-3 text-[13px] text-muted border-b border-line">要対応はありません</p>
           : <h2 className="sticky top-0 z-[1] bg-ground text-[14px] font-bold shadow-[inset_0_-1px_0_var(--line)]">
               <button type="button" aria-expanded={open} aria-controls={contentId} aria-label={`${name} ${count} 件${sub ? "、" + sub : ""}`} onClick={() => setCollapsed((c) => ({ ...c, [name]: !c[name] }))} className="w-full min-h-11 px-4 flex items-center gap-2 text-left">
-                {icon && <span className="grid h-[17px] w-[17px] flex-none place-items-center"><svg className={tone} width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d={icon} fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" /></svg></span>}
+                {icon && <span className={"grid h-[17px] w-[17px] flex-none place-items-center "+tone}><span aria-hidden="true" className="nf" style={{fontSize:17}}>{icon}</span></span>}
                 <span className="flex flex-1 items-baseline gap-2 min-w-0"><span className="leading-none">{name}</span><span className="text-[13px] leading-none text-muted font-medium">{count}</span>{sub && <span className="text-[12px] leading-none text-muted font-medium">{sub}</span>}</span>
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-muted"><path d={open ? "M1.5 4L6 8.5 10.5 4" : "M4 1.5L8.5 6 4 10.5"} stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span aria-hidden="true" className="nf shrink-0 text-muted" style={{fontSize:12}}>{open ? "\uEAB4" : "\uEAB6"}</span>
               </button>
             </h2>}
         <div id={contentId} hidden={!open}>{open && <>{rows.map(renderRow)}{name === "完了" && doneExtra > 0 && <button type="button" className="block w-full min-h-11 border-b border-line bg-surface px-4 text-left text-[13px] font-bold text-accent">ほか {doneExtra} 件を表示する</button>}</>}</div>

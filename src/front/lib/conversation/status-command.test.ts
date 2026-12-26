@@ -345,6 +345,7 @@ describe(":status のボードとツリーの対象", () => {
     ["プロジェクトの下の行", "project:p:conversation:c", "instruction"],
     ["要対応の行", "urgent:conversation:c", "instruction"],
     ["PR 待ちの行", "project:p:conversation:c", "waiting"],
+    ["マージ承認待ちの行", "project:p:conversation:c", "merge_approval"],
   ] as const)(
     "左のツリーでフォーカスした会話の行 (%s) は手動のステータスでツリーから消えるので、成功のメッセージを出さない",
     async (_case, line, sign) => {
@@ -440,7 +441,10 @@ describe(":status の対象を引く lookup", () => {
         colorIndex: 0,
         counts: { decision: 0, instruction: 0, working: 0 },
         conversationTotal: 1,
-        conversations: [{ id: "tree", title: "t", sign: "waiting", unread: false }],
+        conversations: [
+          { id: "tree", title: "t", sign: "waiting", unread: false },
+          { id: "merge", title: "m", sign: "merge_approval", unread: false },
+        ],
         terminals: [],
       },
     ],
@@ -481,6 +485,7 @@ describe(":status の対象を引く lookup", () => {
   it.each([
     ["要対応の行", "urgent:conversation:urgent", "decision"],
     ["プロジェクトの会話の行", "project:p:conversation:tree", "waiting"],
+    ["マージ承認待ちの行", "project:p:conversation:merge", "merge_approval"],
   ] as const)("ツリーの%sから記号を返す", (_case, id, sign) => {
     const lookup = createStatusCardLookup({
       url: () => "/",

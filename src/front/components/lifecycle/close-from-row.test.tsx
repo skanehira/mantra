@@ -305,9 +305,14 @@ function treeItems() {
   const root = screen.getByRole("region", { name: tree });
   return Array.from(root.querySelectorAll("button"));
 }
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent ?? "";
+}
 function lines(region: string) {
   if (region === tree)
-    return treeItems().map((button) => (button.textContent ?? "").replace(/^[?›] /, ""));
+    return treeItems().map((button) => textWithoutIcons(button).replace(/^[?›] /, ""));
   return editor(region).state.doc.toString().split("\n");
 }
 function choose(region: string, text: string) {

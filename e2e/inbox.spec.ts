@@ -15,6 +15,8 @@ const conversations = [
   [targetId, "ボード検索の壁打ち"],
 ] as const;
 const moveTargets = ["一括移動の対象 1", "一括移動の対象 2"] as const;
+const mergeApprovalId = "00000000000000000000000107";
+const mergeApprovalTitle = "在庫の引き当てを追加する";
 test.beforeAll(() => {
   const home = process.env.MANTRA_E2E_HOME;
   if (!home) throw new Error("E2E のデータの置き場所がありません");
@@ -35,6 +37,17 @@ test.beforeAll(() => {
       "INSERT INTO questions (id, conversation_id, seq, kind, text) VALUES (?, ?, 1, 'text', ?)",
     ).run(`q-${id}`, id, "どの方針で進めますか?");
   }
+  const mergeAt = Date.now() - 3000;
+  db.prepare(
+    "INSERT INTO conversations (id, project_id, kind, cwd, title, run_state, stage, stage_changed_at, last_seq, last_activity_at) VALUES (?, ?, 'chat', ?, ?, 'idle', 'merge_approval', ?, 1, ?)",
+  ).run(mergeApprovalId, projectId, home, mergeApprovalTitle, mergeAt, mergeAt);
+  db.prepare(
+    "INSERT INTO conversation_events (conversation_id, seq, type, payload, created_at) VALUES (?, 1, 'assistant_text', ?, ?)",
+  ).run(
+    mergeApprovalId,
+    JSON.stringify({ text: "マージを承認してください。", parent_tool_use_id: null }),
+    mergeAt,
+  );
   for (const [index, title] of moveTargets.entries()) {
     const id = ulid();
     const at = Date.now() - (index + 1) * 1000;

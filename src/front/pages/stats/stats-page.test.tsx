@@ -291,7 +291,7 @@ describe("統計の画面", () => {
       options.map((option) => [option.textContent, option.getAttribute("aria-checked")]),
     ).toEqual([
       ["1仕事", "false"],
-      ["2個人開発", "true"],
+      ["2\uEAB2個人開発", "true"],
     ]);
     keys("<CR>");
     await waitFor(() => expect(view.api.stats).toHaveBeenCalledTimes(2));

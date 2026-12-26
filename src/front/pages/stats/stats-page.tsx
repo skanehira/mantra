@@ -18,6 +18,7 @@ import {
 import { eventKey } from "../../buffer/keymap/notation";
 import { statsQuery } from "../../lib/routes";
 import type { StatsWorkspace } from "../../lib/stats-api";
+import { NfIcon } from "../../components/NfIcon";
 import { DistributionBar, PercentileValue, percentileDiffs } from "./percentile-bar";
 import { formatDuration, formatLastAggregated } from "./stats-format";
 import {
@@ -422,18 +423,7 @@ function ConditionField({
                     aria-hidden="true"
                     className={`inline-flex h-4 w-4 items-center justify-center rounded border ${checked ? "border-accent bg-accent text-surface" : "border-line"}`}
                   >
-                    {checked ? (
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 10 10"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M1.5 5.5 4 8l4.5-6" />
-                      </svg>
-                    ) : null}
+                    {checked ? <NfIcon name="check" size={10} /> : null}
                   </span>
                 ) : null}
                 {option.label}

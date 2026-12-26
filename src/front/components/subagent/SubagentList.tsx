@@ -6,17 +6,18 @@ import { ItemWindow } from "../../items/ItemWindow";
 import type { ConversationSession } from "../../lib/conversation/session";
 import type { Event } from "../../lib/conversation/types";
 import { listStartLine, subagentListLines, type SubagentListRow } from "../../lib/subagent/lines";
+import { NfIcon, type NfIconName } from "../NfIcon";
 import { useTicks, type Schedule } from "../working-line";
 import "./SubagentList.css";
 
 export const subagentListView = "subagents";
 
-const statusPaths = {
-  completed: "m5 8 2 2 4-4",
-  running: "M8 2a6 6 0 1 1-6 6",
-  failed: "m6 6 4 4m0-4-4 4",
-  stopped: "M6 6h4v4H6Z",
-  unknown: "M6 6a2 2 0 1 1 3 1.8L8 9m0 2v.1",
+const statusIcons: Record<SubagentListRow["status"], NfIconName> = {
+  completed: "check",
+  running: "loading",
+  failed: "close",
+  stopped: "debug_stop",
+  unknown: "question",
 };
 
 function renderRow(row: SubagentListRow) {
@@ -34,37 +35,15 @@ function renderRow(row: SubagentListRow) {
         className={`subagent-status flex items-center ${row.tone === "doing" || row.tone === "wait" ? "font-bold" : "font-medium"}`}
         style={{ color: `var(--color-${row.tone})` }}
       >
-        <svg
-          aria-hidden="true"
-          width="15"
-          height="15"
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <circle cx="8" cy="8" r="6" opacity={row.status === "running" ? 0.25 : 1} />
-          <path d={statusPaths[row.status]} />
-        </svg>
+        <NfIcon name={statusIcons[row.status]} size={15} />
         <span>{row.word}</span>
       </span>
       {"  "}
       <span className="subagent-count text-right text-[12px] text-muted tabular-nums">
         <span className="subagent-label">{row.tools}</span>
-        <svg
-          className="subagent-wrench"
-          aria-hidden="true"
-          width="14"
-          height="14"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-        >
-          <path d="M18 5a5.5 5.5 0 0 1-7 7l-6 6a2 2 0 0 1-3-3l6-6a5.5 5.5 0 0 1 7-7l-4 4 1 2 2 1Z" />
-        </svg>
+        <span className="subagent-wrench leading-none">
+          <NfIcon name="tools" size={14} />
+        </span>
         <span className="inline-block min-w-[3ch] max-w-full text-right">{row.count}</span>
       </span>
       {"  "}

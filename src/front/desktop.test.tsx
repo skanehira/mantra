@@ -18,6 +18,12 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
+
 function expectEmptyUsage(scope: Pick<typeof screen, "getAllByRole">) {
   const empty = scope.getAllByRole("option", { name: "直近 7 日のトークンの記録はありません" });
   expect(empty).toHaveLength(1);
@@ -384,7 +390,7 @@ it("（US-001）ワークスペースが 1 つも無いと作成の欄だけが�
   fireEvent.change(screen.getByRole("textbox", { name: "名前" }), { target: { value: "読書会" } });
   await act(async () => screen.getByRole("button", { name: "作成" }).click());
   expect(await screen.findByText("プロジェクトはまだありません")).toBeVisible();
-  expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("読書会");
+  expect(textWithoutIcons(screen.getByRole("button", { name: "ワークスペース" }))).toBe("読書会");
 });
 
 it("（US-034）通知に付いたワークスペースが削除されていたら、その通知を選んでも表示先は変わらず、削除されていることがエラーのメッセージで出る", async () => {
@@ -1462,7 +1468,7 @@ it("表示先変更後の設定の再取得が失敗しても、無効にした�
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await screen.findByRole("button", { name: "注文 を開閉" });
   toggle();
-  expect(select().textContent).toBe("個人");
+  expect(textWithoutIcons(select())).toBe("個人");
 });
 
 async function openField(name: RegExp) {
@@ -1529,7 +1535,7 @@ it("移動の応答を待つ間に表示先を選び直したら、移動の失�
   fireEvent.click(document.querySelector("[data-workspace-toggle]")!);
   await act(async () => screen.getByRole("button", { name: "個人" }).click());
   await act(async () => release());
-  expect(screen.getByRole("button", { name: "ワークスペース" }).textContent).toBe("個人");
+  expect(textWithoutIcons(screen.getByRole("button", { name: "ワークスペース" }))).toBe("個人");
   expect(screen.queryAllByRole("alert")).toEqual([]);
 });
 

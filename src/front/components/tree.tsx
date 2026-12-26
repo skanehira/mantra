@@ -10,7 +10,7 @@ import {
 } from "react";
 // oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: ツリーを離れたらドラッグ中の window の listener を外す
 import { useEffect } from "react";
-import type { CardSign, ProjectsResponse } from "../../shared/inbox/schema";
+import type { ProjectsResponse, TreeConversationSign } from "../../shared/inbox/schema";
 import { projectOrderSaveFailureMessage } from "../../shared/api/project";
 import { BufferControllerContext, type BufferController } from "../buffer/controller";
 import { formatElapsed } from "../../shared/inbox/elapsed";
@@ -26,16 +26,17 @@ import type { InboxStore } from "../lib/inbox-store";
 import { projectColor } from "../lib/project-color";
 import { routeUrl, type Route } from "../lib/routes";
 import type { RowActions } from "../pages/inbox";
-import { signWords } from "./board/inbox-board";
+import { NfIcon, type NfIconName } from "./NfIcon";
 
 import { WorkingMark, WorkProgressBar, type MotionPreference, type Schedule } from "./working-line";
 
-const treeSigns: Record<CardSign, { mark: string; tone: string }> = {
-  decision: { mark: "?", tone: "text-wait" },
-  instruction: { mark: "›", tone: "text-accent" },
-  working: { mark: "✻", tone: "text-doing" },
-  waiting: { mark: "○", tone: "text-muted" },
-  done: { mark: "✓", tone: "text-done" },
+const treeSigns: Record<TreeConversationSign, { mark: string; word: string; tone: string }> = {
+  decision: { mark: "?", word: "判断待ち", tone: "text-wait" },
+  instruction: { mark: "›", word: "指示待ち", tone: "text-accent" },
+  working: { mark: "✻", word: "作業中", tone: "text-doing" },
+  waiting: { mark: "○", word: "待ち", tone: "text-muted" },
+  done: { mark: "✓", word: "完了", tone: "text-done" },
+  merge_approval: { mark: "", word: "マージ承認待ち", tone: "text-muted" },
 };
 const counted = [
   ["decision", "判断待ち"],
@@ -115,16 +116,22 @@ function projectDropLine(
   return y - list.getBoundingClientRect().top;
 }
 
-function Sign({ sign, motion }: { sign: CardSign; motion: TreeMotion }) {
+function Sign({ sign, motion }: { sign: TreeConversationSign; motion: TreeMotion }) {
   const still = useSyncExternalStore(motion.motion.subscribe, motion.motion.snapshot);
   const spinning = sign === "working";
   return (
     <span
       role="img"
-      aria-label={signWords[sign]}
+      aria-label={treeSigns[sign].word}
       className={`inline-block w-[1em] text-center font-mono font-bold ${treeSigns[sign].tone}`}
     >
-      {spinning ? <WorkingMark still={still} schedule={motion.schedule} /> : treeSigns[sign].mark}
+      {spinning ? (
+        <WorkingMark still={still} schedule={motion.schedule} />
+      ) : sign === "merge_approval" ? (
+        <NfIcon name="git_pull_request" size={13} />
+      ) : (
+        treeSigns[sign].mark
+      )}
     </span>
   );
 }
@@ -152,7 +159,11 @@ function titleNodes(item: HTMLElement) {
   const nodes: Node[] = [];
   let atStart = true;
   for (const node of Array.from(item.childNodes)) {
-    if (node instanceof SVGElement) continue;
+    if (
+      node instanceof Element &&
+      (node.classList.contains("nf") || node.querySelector(".nf") !== null)
+    )
+      continue;
     const clone = node.cloneNode(true);
     if (atStart && clone.nodeType === Node.TEXT_NODE) {
       const text = clone as Text;
@@ -288,32 +299,27 @@ function OtherSplitNote() {
   return <span className="sr-only">{otherSplitLabel}</span>;
 }
 
-function Icon({ name }: { name: "設定" | "ヘルプ" | "検索" | "会話" | "改善案" | "統計" }) {
-  const path = {
-    統計: "M3 21h18M6 17V11M11 17V5M16 17v-8M21 17v-4",
-    改善案: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
-    設定: "M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-7 2v4",
-    ヘルプ: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 2.8c-1 .4-1 1.2-1 2.2m0 3v.2",
-    検索: "M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0m-2 5 6 6",
-    会話: "M4 4h16v13H9l-5 4Z",
-  }[name];
+const treeIcons = {
+  統計: { name: "graph", size: 15 },
+  改善案: { name: "lightbulb_sparkle", size: 15 },
+  設定: { name: "settings_gear", size: 15 },
+  ヘルプ: { name: "question", size: 15 },
+  検索: { name: "search", size: 15 },
+  会話: { name: "comment", size: 15 },
+} as const satisfies Record<string, { name: NfIconName; size: number }>;
+
+function Icon({ name }: { name: keyof typeof treeIcons }) {
+  const icon = treeIcons[name];
+  if (name === "会話")
+    return (
+      <span role="img" aria-label="会話" className="inline-block shrink-0 align-[-2px]">
+        <NfIcon name={icon.name} size={icon.size} />
+      </span>
+    );
   return (
-    <svg
-      role={name === "会話" ? "img" : undefined}
-      aria-label={name === "会話" ? name : undefined}
-      aria-hidden={name !== "会話"}
-      width="15"
-      height="15"
-      className="inline-block shrink-0 align-[-2px]"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d={path} />
-    </svg>
+    <span className="inline-block shrink-0 align-[-2px]">
+      <NfIcon name={icon.name} size={icon.size} />
+    </span>
   );
 }
 
@@ -737,7 +743,7 @@ export function Tree({
   const entry = (
     id: string,
     title: string,
-    item: { id: string; sign: CardSign; unread: boolean },
+    item: { id: string; sign: TreeConversationSign; unread: boolean },
     urgent?: ProjectsResponse["urgent"][number],
   ) => {
     const url = "/conversations/" + encodeURIComponent(item.id);
@@ -761,8 +767,11 @@ export function Tree({
           {urgent && item.unread ? dot : null}
         </span>
         <span className="min-w-0 flex-1">
-          <span data-clip="" className={"block truncate" + (mark.accent ? " text-accent" : "")}>
-            <Icon name="会話" /> {highlighted(title, term)}
+          <span className={"flex min-w-0 items-center gap-1" + (mark.accent ? " text-accent" : "")}>
+            <Icon name="会話" />{" "}
+            <span data-clip="" className={"min-w-0 truncate" + (mark.accent ? " text-accent" : "")}>
+              {highlighted(title, term)}
+            </span>
           </span>
           {urgent ? (
             <span className="mt-1 flex items-center gap-1.5 text-[11px] font-normal text-muted">

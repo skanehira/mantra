@@ -52,6 +52,7 @@ PC では選択中のワークスペースの会話をボードに並べ、要�
 | --- | --- | --- |
 | 行のセクションの判定 (PR の段階と手動のステータスで移すことを含む) | デシジョンテーブル | 状態機械: セクションは会話の実行の状態・判断待ちの質問・裏のタスク・会話の工程・手動で設定した印・PR の段階から毎回決まり、行そのものは状態を持たない |
 | カードのカラムと記号の判定 | デシジョンテーブル | 状態機械: カラムは行のセクション・会話の工程の分類・手動で設定した印・閉じたかから毎回決まり、カードそのものは状態を持たない |
+| 左のツリーの会話の行の記号 (マージ承認待ちのアイコン) | デシジョンテーブル | 状態機械: 記号はカードのカラムと記号から毎回決まり、行そのものは状態を持たない |
 | 実装中のカードの状況の欄の組み立て | デシジョンテーブル | 状態機械: 欄は行の理由・タイムラインの木の有無・進行中のタスクの有無から毎回決まり、欄そのものは状態を持たない |
 | 完了のカードの作業にかかった時間の求め方 | デシジョンテーブル | 状態機械: 時間はタイムラインのタスクと会話を作った時刻と完了の時刻から毎回決まり、自分では状態を持たない |
 | 失敗した会話の状況の文と通知の本文の理由 | デシジョンテーブル | 状態機械: 理由は、会話の記録と止まった理由から毎回決まり、行そのものは状態を持たない |
@@ -63,6 +64,19 @@ PC では選択中のワークスペースの会話をボードに並べ、要�
 | カードのマークと移動先の選択 (キーとカードの条件で何が起きるか) | デシジョンテーブル | 状態機械: マークと移動先はボードの画面が持つ一時の選択で、サーバーの状態を持たず、出来事の一覧の出来事で移り変わらない |
 | 移動先のカラムと、カードに設定するステータス | デシジョンテーブル | 状態機械: カラムから決まる値を返すだけで、状態を持たない |
 | 移動の結果とメッセージ (動いたか、判断待ちで残ったか、失敗したか) | デシジョンテーブル | 状態機械: 移動は既存のステータスの変更と読み直しの結果で決まり、カードの側に新しい状態を持たない |
+
+## 特性と検証
+
+| 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
+| --- | --- | --- | --- | --- | --- |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 左のツリーでマージ承認待ちの会話を他の待ちと見分け、読み上げでも区別できる | 記号の桁 (外側の span) に `role="img"` と `aria-label="マージ承認待ち"` を付け、中の `NfIcon` で `git_pull_request` (U+EA64) を出す | アイコンのグリフそのものを読み上げない。色だけで意味を伝えず、アイコンと読み上げの名前で示す。他の記号と同じ桁幅と位置を保ち、題名の表示位置をずらさない。Symbols Nerd Font Mono を jsDelivr から読めないときは豆腐になる (`features/buffer-ui.md`「見た目の決まり」) | `CI=1 vp test --run src/front/components/tree.test.tsx` が green。`merge_approval` の行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、内容が Nerd Font の `git_pull_request` (U+EA64) であること、`waiting` の行が `○` のままであることを確かめる |
+
+当てはまらないと確認した特性:
+- 性能 (記号 1 文字の描画が変わるだけで、処理するデータ量は変わらない。起動時のフォントの取得は `features/buffer-ui.md`「特性と検証」に従う)
+- セキュリティ (外部からの入力や認証・権限を扱わない)
+- データ量・境界 (保存するデータや件数の上限を変えない)
+- 同時実行・二重実行 (サーバーに状態を増やさず、表示だけを変える)
+- 外部依存・障害 (アイコンのフォントの読み込みは `features/buffer-ui.md`「特性と検証」に従う)
 
 ## 入出力と振る舞い
 
@@ -613,7 +627,7 @@ PC の一覧とプロジェクトのボードで、同じカラムの複数の�
 | 項目 | 表示 |
 | --- | --- |
 | 要対応 | 左に判断待ちの `?` か指示待ちの `›` を置く。題名は 1 行に収める。その下の 1 行にプロジェクトの色の四角と名前を置き、右に最後の更新からの経過を揃える (「並びと経過」) |
-| 会話 | どちらの場所でも吹き出しと題名で示す。状態の記号と色、作業中の回る印は「カードの中身」に従う |
+| 会話 | どちらの場所でも吹き出し (`NfIcon` の `comment`) と題名で示す。状態の記号と色、作業中の回る印は「カードの中身」に従う。プロジェクトの下では、マージ承認のカラムに待ちの記号で置かれる会話の記号だけ、待ちの `○` の代わりに PR のアイコン (`NfIcon` の `git_pull_request`) を出す (下の「会話の行の記号」) |
 | 未読 | どちらの場所でも題名を太字にし、accent の点を付ける。要対応では左の記号の下、プロジェクトの下では右端に置く。判定は「未読の印」に従う |
 | ターミナル | muted の `$` と名前を出す。例は `$ main`、`$ try-cache`、`$ ~`。名前と終了の扱いは `features/worktree-terminal.md`「左のツリーから開く・終える」に従う |
 | いずれかの分割ウィンドウで開いているもの | 薄い選択色の地と太字で示す。要対応とプロジェクトの下に同じ対象があれば両方に付ける。キーボードのフォーカスは別に枠で示す |
@@ -646,6 +660,21 @@ PC の一覧とプロジェクトのボードで、同じカラムの複数の�
 プロジェクト名の右に判断待ち・指示待ち・作業中の記号と件数を並べる (例 `?3 ›1 ✻2`)。0 件の種類は省く。作業中の件数の記号は回さない。
 
 長い題名とプロジェクト名は末尾を「…」で切る。件数と経過の幅は先に確保する。マウスを乗せたときとフォーカスがあるときは省略した全文を読める (`features/buffer-ui.md`「ツリーの行の省略」)。読み上げには省略前の名前と題名を使う。記号やアイコンには「会話」「ターミナル」「判断待ち」などの名前を付け、未読と件数も伝える。
+
+**会話の行の記号**:
+
+プロジェクトの下の会話の行の記号は、カードのカラムと記号から次の表で決める。
+
+| カード | 会話の行の記号 |
+| --- | --- |
+| マージ承認のカラムに待ちの記号で置かれるカード | PR のアイコン (`NfIcon` の `git_pull_request`、U+EA64。読み上げは「マージ承認待ち」) |
+| 上に当たらないカード | カードの記号と同じ |
+
+- マージ承認のカラムに待ちの記号で置かれるカードとは、マージ承認の工程で承認を待つ会話、マージ待ちの列に並んで待つ会話、PR を作っている会話である (`features/merge-approval.md`「マージの進み具合と失敗の記録」「PR の自動マージの状態 (`prMerge`)」)
+- アイコンは、Symbols Nerd Font Mono の Codicon のグリフ `nf-cod-git_pull_request` (U+EA64) を `NfIcon` で描く (`features/buffer-ui.md`「画面のアイコン」)。待ちの `○` と同じ 1em の桁に置き、題名の位置をずらさない。文字色は待ちの記号と同じ muted を継承する
+- 会話の行の記号は `role="img"` とし、`aria-label` に「マージ承認待ち」を付ける。アイコンのグリフそのものは読み上げない
+- 一覧のボードのカードと、PR の工程で CI やレビューを待つ会話の行の記号は変えない (`○` のまま)。スマホの一覧の行と切り替えの窓は待ちの記号を出さないので、この変更の対象にしない
+- 左のツリーの検索・改善案・統計・設定・ヘルプのアイコンも `NfIcon` で描く (`features/buffer-ui.md`「画面のアイコン」)
 
 #### 開閉と移動
 
@@ -942,7 +971,10 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
       "colorIndex": 0,
       "counts": { "decision": 3, "instruction": 1, "working": 2 },
       "conversationTotal": 6,
-      "conversations": [ { "id": "01JE…", "title": "エラー処理の調査", "sign": "working", "unread": false } ],
+      "conversations": [
+        { "id": "01JE…", "title": "エラー処理の調査", "sign": "working", "unread": false },
+        { "id": "01JF…", "title": "注文 CSV の文字化けを直す", "sign": "merge_approval", "unread": false }
+      ],
       "terminals": [ { "id": "01JG…", "worktreeId": null, "name": "main" } ]
     }
   ],
@@ -958,8 +990,8 @@ PC のボードとツリーの GET には `features/workspaces.md`「表示範�
 - `terminals` は、そのプロジェクトで動いている通常のターミナルを、開いた順に返す。終了したものは含めない。`worktreeId` はプロジェクトのディレクトリなら `null`、`name` はプロジェクトのディレクトリなら `main`、worktree ならその名前である。ターミナルはデータベースに無いので、画面のサーバーのプロセスが持つターミナルの一覧から読む (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - `homeTerminals` は、ホームのディレクトリで動いている通常のターミナルを、開いた順に返す。`name` は `~` である (`features/worktree-terminal.md`「開く場所」)
 - 要対応とプロジェクトの両方にある対象は、それぞれの見出しを展開したときに出す。`Space n` の候補は `projects` の名前を使う (`features/conversation.md`「会話を始めるモーダル」)
-- `sign` と `unread` の決め方は「GET /api/inbox」のカードと同じにする
-- `counts` は、そのプロジェクトのカードのうち、記号が判断待ち・指示待ち・作業中のものの枚数である。`urgent` にあるものも数える。承認を待つマージ承認の会話は記号が待ちなので数えない
+- `urgent` の `sign` と `unread` の決め方は「GET /api/inbox」のカードと同じにする。`conversations` の `sign` はカードの記号に、マージ承認のカラムに待ちの記号で置かれる会話の `merge_approval` (マージ承認待ち) を足した値 (「会話の行の記号」) とする。`conversations` の `unread` はカードと同じにする
+- `counts` は、そのプロジェクトのカードのうち、記号が判断待ち・指示待ち・作業中のものの枚数である。`urgent` にあるものも数える。記号が待ちのカードは数えない (マージ承認のカラムに待ちの記号で置かれる会話を含む)
 - `conversationTotal` は、そのプロジェクトの会話のうち、スマホのプロジェクトの画面の 4 つのセクションに出す会話の数である。要対応・進行中・マージ承認・完了の合計で、完了は畳んだ分も含める。スレッドは数えない。スマホのプロジェクトのタブの「会話 <n> 件」に使う (`features/phone.md`「一覧のセクション」)
 
 ### POST /api/push/subscriptions
@@ -1018,9 +1050,11 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 並びの決まり (要対応の最後の更新の新しい順の比較と、完了の時刻の順の比較を含む)、経過の書き方 | 共有 | `src/shared/inbox/order.ts`, `src/shared/inbox/elapsed.ts` | 足す |
 | ボードの応答とツリーの応答のスキーマ (`pullRequests`・`designCompletedAt`・`doneAt`・`workDurationMs`・`stageLabel`・`stageChangedAt`・`workTime` を持ち、完了に使わなくなった `mergedAt` を外す。`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外す。カラムの `name` に `pending` を足し、「エッジケースの決定」12 のとおりにする。issue の行にしか使わない理由 `design_review`・`flow_waiting` と、ツリーの `issues`・`issueCount` も外す)。要対応の各項目にも `lastActivityAt` を必須とする | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | カードのスキーマに `merge` (マージの状態) を足す。形は `src/shared/conversation/merge-status.ts` を使う | 共有 | `src/shared/inbox/schema.ts` | 足す |
+| ツリーの会話の記号のスキーマに、マージ承認待ちを表す `merge_approval` を足す (ツリーの会話だけに使い、ボードのカードと `urgent` の記号には足さない)。型は `TreeConversationSign` として出す | 共有 | `src/shared/inbox/schema.ts` | 足す |
 | ボードの組み立て (一覧とプロジェクトのボード。完了のカラムの畳み、閉じた会話の PR と完了のカード、閉じていない設計完了や完了の会話の完了のカード、実装のカラムのカードの進捗と `tree`、返す完了のカードの作業にかかった時間 (タスクの時間の合計か、タイムラインが無いときは会話を作った時刻から完了までの時間)) → conversations, conversation_events, questions, conversation_pull_requests, timeline_entries, projects, settings | ユースケース | `src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 変化を受けた行の計算し直し (通知の判定に渡す) | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |
 | 要対応の各項目にカードの最終更新時刻を渡す。プロジェクトごとの件数、未読、動いている通常のターミナル、左のツリーに並べる会話 (行のセクションに入る会話とマージ承認の工程で承認を待つ会話)、スマホのプロジェクトの画面に出す会話の数 (`conversationTotal`) をまとめる。ツリーの取得は閉じた会話を読まないため、閉じた会話の数は Repository が数える → projects, conversations | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
+| マージ承認のカラムに待ちの記号で置かれる会話の記号を `merge_approval` にする。条件は `column === "merge"` かつ `card.sign === "waiting"` とする | ユースケース | `src/server/modules/inbox/usecase/build-tree.ts`、`src/server/modules/inbox/usecase/build-inbox.ts` | 足す |
 | 動いている通常のターミナルの一覧を読む Port。実物は、`src/server/app.ts` で workspace のモジュールのターミナルの一覧を読む口を渡す (`features/worktree-terminal.md`「実装の配置」) | ドメイン | `src/server/modules/inbox/domain/ports.ts` | 足す |
 | 通知を出すかの判定 (工程が PR か merge 済みの行は既読でも出すこと、`pr_waiting` から指示待ちに戻った行の契機を含む)、取り下げ (会話を閉じたとき・会話の削除・プロジェクトの解除から呼ぶ口を含む) → notifications (見ている対象は `features/runtime.md` の `ws-hub.ts` から読む) | ユースケース | `src/server/modules/inbox/usecase/notify.ts` | 足す |
 | 通知の契機の基準 (工程が PR か merge 済みの行の PR の段階の変化) | ドメイン | `src/server/modules/inbox/domain/notification-basis.ts` | 足す |
@@ -1052,8 +1086,12 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 検索語と開閉から表示する項目を選び、一覧の更新後にフォーカスを置く項目を決める純粋な関数 | UI | `src/front/components/tree-state.ts` | 作る |
 | 固定した上下のボタン、検索欄、中央の展開と折りたたみ、経過、未読、件数、全文の表示。直接フォーカスを受けるボタンに対象を結び付けて開く操作と `dd` を実行する | UI | `src/front/components/tree.tsx` | 足す |
 | 左のツリーの会話の行の `Ctrl+v` / `Ctrl+x` (固定のキー、会話の行だけ) | UI | `src/front/components/tree.tsx`、`src/front/buffer/focus-keys.ts`、`src/front/buffer/controller.ts` | 足す |
+| 左のツリーの会話の行の記号にマージ承認待ちを足し、`NfIcon` の `git_pull_request` (U+EA64) を出す (`role="img"` と `aria-label="マージ承認待ち"`)。左のツリーの SVG のアイコン (会話 `comment`・検索 `search`・改善案 `lightbulb_sparkle`・統計 `graph`・設定 `settings_gear`・ヘルプ `question`) を `NfIcon` に替える。`treeSigns` に `word` を持たせ、`Sign` の `aria-label` はそれを読む (ボードの `signWords` は変えない)。`treeSigns` と `Sign` と `entry` の型を `TreeConversationSign` にする | UI | `src/front/components/tree.tsx` | 足す |
+| `:status` で左のツリーの行が目に見えて移るかの判定に `merge_approval` を足す。`StatusCardLookup.treeItem` と `StatusTarget.treeSign` の型を `TreeConversationSign` にする | UI | `src/front/lib/conversation/status-command.ts` | 足す |
 | 左のツリーの項目の印 (操作中の分割ウィンドウとほかの分割ウィンドウの区別、読み上げ) | UI | `src/front/App.tsx`、`src/front/components/tree.tsx` | 足す |
 | 左のツリーから会話を新しい分割ウィンドウで開くテスト | テスト | `src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` | 足す |
+| 左のツリーの会話の行のマージ承認待ちの記号 (PR のアイコンと読み上げの名前) と、会話・検索・改善案・統計・設定・ヘルプのアイコン、`:status` で行が目に見えて移るかの判定のテスト | テスト | `src/front/components/tree.test.tsx`、`src/front/lib/conversation/status-command.test.ts` | 足す |
+| マージ承認のカラムに待ちの記号で置かれる会話 (承認待ち・マージ待ち・PR 作成中) の `sign` が `merge_approval` になることのテスト | テスト | `src/server/modules/inbox/adapter/routes.test.ts` | 足す |
 | 左のツリーの項目の印のテスト (分割が 2 つ以上のときの accent の色、分割が 1 つのときの見た目、読み上げ、操作中の分割ウィンドウの画面の受け渡し) | テスト | `src/front/components/tree.test.tsx`、`src/front/App.test.tsx` | 足す |
 | 表示先ごとの要対応と各プロジェクトの開閉、復元するボタンの識別子を読み書きする | UI | `src/front/buffer/position-store.ts` | 足す |
 | ツリーに、ターミナルを開く口と終える API を呼ぶ口を渡す | UI | `src/front/desktop.tsx` | 足す |
@@ -1085,6 +1123,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
    - 再起動で止まった会話は判断待ちとして要対応に移り、再開か指示でその会話の工程のカラムに戻る。会話の AI が工程を知らせると、作業中の会話のカードはその工程のカラムへ移る。要対応にある会話のカードは要対応に残り、補足の止まっている工程だけが変わる
    - PR が結びつくと工程が PR になり、作業中のカードは PR のカラムへ移る。PR の工程で AI が番を終えると、PR の段階が CI の実行中・レビュー依頼中・確認中なら PR のカラムに待ちとして残り、ほかの段階なら要対応へ移る。待ちのあいだに段階が CI の失敗などへ変わると、要対応へ移る
    - PR がすべて merge されたとき、完了や設計完了の知らせが無く、merge より後に別の工程も知らせていない会話は、作業中のカードが PR のカラムに merge 済みで残る。AI が作業を終えていれば要対応の指示待ちへ移り、AI が完了を知らせると完了のカラムへ移る
+   - マージ承認のカラムに待ちの記号で置かれる会話の行の記号は、左のツリーで PR のアイコン (`git_pull_request`) になる。マージが済むか別の工程に移ってマージ承認のカラムの待ちでなくなると、ほかの記号に替わるか左のツリーの行から消える。PR の工程で CI やレビューを待つ会話の行の記号は `○` のままである
    - 閉じると、工程の分類によらず完了のカラムへ移る。開き直すと AI の工程が応答に戻り、PR がすべて merge 済みなら merge 済みに、残っていれば PR の工程のまま、無ければ応答の工程で決め直す
    - 裏の作業を残して番を終えた会話はその工程のカラムに残り、裏の作業が終わって AI が続きの番を終えたときに要対応へ移る
    - 要対応のカードの最後の更新が変わると、そのカードは最後の更新が新しい順の位置へ移る。カーソルは同じ識別子のカードについて行く (BR-083)。例: 判断待ちの会話のスレッドに回答が届くと、元の会話のカードの最後の更新が変わり、上へ移る
@@ -1099,7 +1138,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 10. 端末と画面をまたぐこと: 未読と既読、通知の送信と取り下げの記録は、サーバーに持ち、端末の間で共有する (P3)。カーソルの位置と、完了のカラムの展開はタブごとに持つ。どれか 1 台で見ている対象には、どの端末にも通知を出さない。通知の購読は端末 (ブラウザ) ごとに持つ。マークと移動先は画面だけが持ち、端末とタブの間で共有しない。移動の結果 (ステータスの変更) はサーバーに保存し、ほかのタブと端末にも一覧の配信で届く
    - ツリー内の開閉は「絞り込みと開閉の記憶」に従う。ツリー全体を隠しても見出しの開閉は失わない
    - 分割の構成とフォーカスはタブごとに持つので、左のツリーの印もタブごとに決まり、ほかのタブや端末には影響しない。スマホは分割しないので印を出さない
-11. 並びと数え方: カラムの中は「並びと経過」の順に並べる。要対応のカードは最後の更新が新しい順に並び、同じ時刻なら識別子の大きい順にする。経過は、その会話で AI か開発者が最後に何かをした時刻から数える (BR-084)。完了のカードの時間は「完了のカードの作業にかかった時間」に従う。ペンディングのカードの経過は、`stage_changed_at` から数える。カラムの見出しの枚数は、そのカラムのカードの枚数を数え、完了では畳んだ分を含める。PR の段階の行の件数は、merge されずに閉じた PR を除き、merge 済みの PR を含めて数える。ツリーのプロジェクトの見出しの件数は、要対応の下にも出ている行を 1 件として数え、記号が待ちのカードは数えない。ターミナルの行は数えない。タブの題名の件数は、未読の判断待ちと指示待ちのカードを数える。移動したカードは、移動先のカラムの並びの決まり (要対応は最後の更新、完了は完了の時刻、ほかは作った時刻) に従って並ぶ。カラムの枚数は読み直しで変わる。マークの件数は、マークしたカードの枚数とする
+11. 並びと数え方: カラムの中は「並びと経過」の順に並べる。要対応のカードは最後の更新が新しい順に並び、同じ時刻なら識別子の大きい順にする。経過は、その会話で AI か開発者が最後に何かをした時刻から数える (BR-084)。完了のカードの時間は「完了のカードの作業にかかった時間」に従う。ペンディングのカードの経過は、`stage_changed_at` から数える。カラムの見出しの枚数は、そのカラムのカードの枚数を数え、完了では畳んだ分を含める。PR の段階の行の件数は、merge されずに閉じた PR を除き、merge 済みの PR を含めて数える。ツリーのプロジェクトの見出しの件数は、要対応の下にも出ている行を 1 件として数え、記号が待ちのカードは数えない (マージ承認のカラムに待ちの記号で置かれる行を含む)。ターミナルの行は数えない。タブの題名の件数は、未読の判断待ちと指示待ちのカードを数える。移動したカードは、移動先のカラムの並びの決まり (要対応は最後の更新、完了は完了の時刻、ほかは作った時刻) に従って並ぶ。カラムの枚数は読み直しで変わる。マークの件数は、マークしたカードの枚数とする
 12. 既存への波及:
     - カラムの `name` は、`urgent`・`reply`・`design`・`implement`・`merge`・`pr`・`pending`・`done` にする。カードの項目は、`kind`・`priority`・`children`・`keptWorktree`・`waitingAlive`・`issue` を外し、`pullRequests`・`designCompletedAt`・`doneAt`・`workDurationMs`・`stageLabel`・`stageChangedAt`・`workTime` を持ち、完了に使わなくなった `mergedAt` を外す。この応答を読むスマホの一覧 (`features/phone.md`) と切り替えの窓 (`features/switcher.md`) も合わせて変える
     - 手動のステータスを足すと、行のセクションの判定の入力に手動で設定した印 (`stage_manual`) を足し、カードのカラムと記号の判定にペンディングのカラムと待ちの記号を足す。対象は `src/server/modules/inbox/domain/section.ts`、`src/server/modules/inbox/domain/board.ts`、`src/server/modules/inbox/usecase/refresh-row.ts` である。一覧の取得の材料 (`src/server/modules/inbox/adapter/inbox-repository.ts`) は `stage_manual` も読む
@@ -1137,6 +1176,12 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
     - カラムの並び替えのあとも移動先の選択が表示順に従うことを、`features/ordering.md`「カラムの並び替え」に添える
     - 左のツリーの印を操作中の分割ウィンドウとほかの分割ウィンドウで分ける。`src/front/App.tsx` の `renderTree` に、操作中の分割ウィンドウの画面 (`focusedRoute`) と、開いているすべての分割ウィンドウの画面 (`openRoutes`) を渡す。`src/front/components/tree.tsx` では、地と太字を `aria-current` とは別のクラス (または `data-open` などの印) で付け、`aria-current="page"` は操作中の分割ウィンドウの項目だけに付ける。分割が 2 つ以上のときは操作中の項目の題名とアイコンを accent の色にし、ほかの分割ウィンドウで開いている項目には画面に出さない文「別の分割ウィンドウで開いています」を足す (読み上げの名前を `aria-label` で決めている項目は、その名前に含める)
     - `src/front/components/tree.test.tsx` の `aria-current` で開いている行を探すテストは、分割が 1 つのときはそのまま通る。2 つ以上のときの印と読み上げのテストを足す。`docs/design/USECASES.md` に US-100 の受け入れ基準を足し、`docs/design/UI_SKETCH.html` に `pc-windows--focus-tree` を足して左のツリーの印の見た目を合わせる。`features/window-manager.md` と `features/buffer-ui.md` の左のツリーの印の記述を合わせる
+    - ツリーの会話の `sign` に `merge_approval` を足す。`src/shared/inbox/schema.ts` のツリーの会話のスキーマと `TreeConversationSign` の型を合わせる。`src/server/modules/inbox/usecase/build-tree.ts` の記号の決め方は、`column === "merge"` かつ `card.sign === "waiting"` のとき `merge_approval` にする
+    - ツリーの記号を読む画面と判定を合わせる。`src/front/components/tree.tsx` の `treeSigns`・`Sign`・`entry` の型を `TreeConversationSign` にし、記号の表と読み上げに `merge_approval` を足す。左のツリーの SVG のアイコンも `NfIcon` に替える。全文のカードを組み立てる `titleNodes` は `.nf` のアイコンを飛ばして題名だけを出す (`e2e/tree-truncation.spec.ts` の題名の完全一致も落ちないようにする)。`src/front/lib/conversation/status-command.ts` の `:status` で行が目に見えて移るかの判定に `merge_approval` を足し、`StatusCardLookup.treeItem` と `StatusTarget.treeSign` の型も `TreeConversationSign` にする
+    - テストを合わせる。`src/server/modules/inbox/adapter/routes.test.ts` のマージ承認待ちのツリーの期待値を `merge_approval` に変える。同ファイルで、マージ待ちの列に並んで待つ会話と PR を作っている会話も `merge_approval` になることを確かめる。`src/front/components/tree.test.tsx` と `src/front/lib/conversation/status-command.test.ts` に確かめるテストを足す。`waiting` の見本は PR 待ちの行として残す
+    - ボードのカードの `sign` は変えないので、`GET /api/inbox`、一覧・スマホ・切り替えの窓・ランナーの結合テストは変えない
+    - 旧い版のタブは、更新後に `sign: merge_approval` を含む `GET /api/projects` を `projectsResponseSchema` で読めないので、再読み込みするまでツリーの取得がエラーになる。更新の通知と再読み込みで直る。データの移行は要らない
+    - `docs/design/UI_SKETCH.html` の左のツリーの会話の行の記号を、マージ承認のカラムに待ちの記号で置かれる会話で PR のアイコン (`NfIcon` の `git_pull_request`) にし、読み上げの名前を「マージ承認待ち」にする。スケッチのアイコンの部品も Nerd Font のグリフに替える。手本のツリーにマージ承認待ちの会話を出すため、`shop-api` の会話の見本に `注文 CSV の文字化けを直す` を足す。`pc-home--tree-expanded` など左のツリーを出す画面に加え、プロジェクトのプレビューの会話件数とスマホの検索の見本にもこの会話が出る
 
 ## テスト方針
 
@@ -1182,6 +1227,8 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | （US-002）左のツリーで要対応を畳んでプロジェクトを展開し、会話を開ける。絞り込みを解除すると元の開閉に戻り、設定とヘルプは下部に残る | E2E |
 | （US-002）左のツリーは見出しの開閉をワークスペースとタブごとに覚える。AI の更新で項目が増えても同じ検索語で絞り込み、表示中の同じ項目にフォーカスを保つ | 単体 |
 | （US-002）一覧の行のセクションに入らない完了や設計完了の会話は左のツリーのプロジェクトの下に出ず、ボードの完了のカラムから開ける。マージ承認の工程で承認を待つ会話は左のツリーのプロジェクトの下に出る。行のセクションに入らないペンディングの会話は左のツリーに出ず、ボードのペンディングのカラムから開ける | 結合 |
+| （US-002）左のツリーのプロジェクトの下で、マージ承認のカラムに待ちで置かれる会話の行の記号は、待ちの ○ ではなく PR のアイコンになり、読み上げでは「マージ承認待ち」と読まれる | 単体 |
+| （US-002）一覧のボードのカードと、PR の工程で CI やレビューを待つ会話の行の記号は ○ のままである | 単体 |
 | （US-002）左のツリーで会話の行にフォーカスを置いて `Ctrl+v` を押すと、左右に画面が分かれ、その会話が左の分割ウィンドウに開く。`Ctrl+x` を押すと上下に分かれ、下の分割ウィンドウに開く | 単体 |
 | （US-002）左のツリーで会話の行を選んで `Ctrl+v` / `Ctrl+x` を押したとき、その会話が既に別の分割ウィンドウにあれば新しい分割を作らず、その分割ウィンドウへフォーカスを移す。操作中の分割ウィンドウにあれば何も起きない | 単体 |
 | （US-002）左のツリーで会話以外の行にフォーカスがあるときは、`Ctrl+v` / `Ctrl+x` を押しても分割も画面の移動もしない | 単体 |
@@ -1231,7 +1278,8 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 - US-024 の E2E は、一覧で `l` と `9l` と `0` でカラムを移り、`j` / `k` と `gg` / `G` でカードを移り、`/` の検索と `n` で移ったあと、`Enter` で会話を開くまでをキーだけで行う
 - ツリーの前提データには、要対応とプロジェクトの両方に載る未読の会話を用意する。経過にはボードと同じ時計を渡す
 - ツリーの E2E は、中央だけが縦にあふれる状態で行う。要対応を畳み、プロジェクトを展開する。別のプロジェクトの会話の題名で絞り、Esc で元の開閉と下部のボタンを確かめる。展開したプロジェクトの会話にキーで移って Enter で開く
-- 左のツリーのプロジェクトの下に出す会話は、`GET /api/projects` と `GET /api/inbox` の結合テストで確かめる。完了や設計完了の会話のうち、行のセクションに無いものはプロジェクトの一覧に出ず、完了のカラムには出る。マージ承認の工程で承認を待つ会話はプロジェクトの一覧に出て、マージ承認のカラムにも出る。行のセクションに入らないペンディングの会話はプロジェクトの一覧に出ず、ペンディングのカラムに出る。判断待ちや作業中に出ている会話は、完了や設計完了でも一覧に出る
+- 左のツリーのプロジェクトの下に出す会話は、`GET /api/projects` と `GET /api/inbox` の結合テストで確かめる。完了や設計完了の会話のうち、行のセクションに無いものはプロジェクトの一覧に出ず、完了のカラムには出る。マージ承認の工程で承認を待つ会話はプロジェクトの一覧に出て、マージ承認のカラムにも出る。マージ承認のカラムに待ちの記号で置かれる会話の `sign` は `merge_approval` になる (マージ待ちの列に並んで待つ会話と PR を作っている会話も含む)。行のセクションに入らないペンディングの会話はプロジェクトの一覧に出ず、ペンディングのカラムに出る。判断待ちや作業中に出ている会話は、完了や設計完了でも一覧に出る
+- 左のツリーの会話の行のマージ承認待ちの記号は、`GET /api/projects` の `conversations[].sign` を入力にした画面の単体テストで、PR のアイコン (`git_pull_request`、U+EA64) と読み上げの名前「マージ承認待ち」を確かめる。左のツリーの会話・検索・改善案・統計・設定・ヘルプのアイコンが `NfIcon` のグリフで描かれることも確かめる。`:status` で行が目に見えて移るかの判定は、`merge_approval` の行も含めて `src/front/lib/conversation/status-command.test.ts` の単体テストで確かめる
 - 手動でステータスを変えたカードの配置と PR の段階の行は、本物の SQLite で `PUT /api/conversations/:id/status` を呼び、`GET /api/inbox` を読んで確かめる。ペンディングの会話への入力で応答に戻ることは、ランナーの入力の記録のテストで確かめる
 - ペンディングのカラムの E2E は、一覧のボードで会話のカードにカーソルを置き、`:status pending` を打って Enter を押し、そのカードがペンディングのカラムに移るまでをキー操作だけで行う
 - まとめて移す E2E は、指示待ちか移動先にできるカラムの 2 枚のカードを前提データに置き、一覧のボードで 2 枚を `m` でマークし、`h` / `l` と `0` / `^` / `$` と回数で移動先のカラムを選び直してから `Enter` を押し、2 枚とも移動先のカラムへ移るまでをキー操作だけで行う

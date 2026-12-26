@@ -4,7 +4,13 @@ import {
   compareUrgentCards,
 } from "../../../../shared/inbox/order";
 import { normalizeBoardColumns } from "../../../../shared/settings/board-columns";
-import type { ColumnName, InboxCard, InboxResponse } from "../../../../shared/inbox/schema";
+import type {
+  CardSign,
+  ColumnName,
+  InboxCard,
+  InboxResponse,
+  TreeConversationSign,
+} from "../../../../shared/inbox/schema";
 import type {
   InboxConversation,
   InboxDependencies,
@@ -47,6 +53,10 @@ function listedConversations(
   );
 }
 
+export function treeConversationSign(column: ColumnName, sign: CardSign): TreeConversationSign {
+  return column === "merge" && sign === "waiting" ? "merge_approval" : sign;
+}
+
 export function treeConversations(
   project: InboxProject,
   cards: readonly PlacedCard[],
@@ -54,7 +64,8 @@ export function treeConversations(
   return listedConversations(
     project,
     cards,
-    ({ card, column }) => card.section !== null || (column === "merge" && card.sign === "waiting"),
+    ({ card, column }) =>
+      card.section !== null || treeConversationSign(column, card.sign) === "merge_approval",
   );
 }
 

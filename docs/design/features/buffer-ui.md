@@ -49,6 +49,19 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | Web リンクを開くキー | なし | デシジョンテーブル: キーは「キーの割り当て」で照合し、開くかどうかは `features/files.md`「Web リンクを開く」で決める |
 | あなたの発言の帯の中のコードの囲みの地 | なし | 状態機械: 地の色は行の種類と帯の持ち主で描くたびに決まる。デシジョンテーブル: 条件はあなたの帯の中のコードの囲みの行 (コードの行と囲みの記号の行) か、カーソルの行かの 2 つで、カーソルの行が先に決まる |
 
+## 特性と検証
+
+| 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
+| --- | --- | --- | --- | --- | --- |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる |
+| 外部依存・障害 | 未整備 (一般の手順で書く) | 画面のアイコンを Nerd Font で描く | Symbols Nerd Font Mono を jsDelivr から読む (`font-display: swap`) | オフラインなどで読めないときはアイコンだけが豆腐になる。画面の操作とほかの文字は変わらない | `PORT=<ポート> vp run e2e e2e/icon-font-fallback.spec.ts` を実行する。このテストは Playwright の Chromium で `cdn.jsdelivr.net` へのリクエストを遮断して画面を読み込み、アイコンの書体が読み込めない状態でもアイコンの要素が出て画面を操作できることを確かめる。`E2E_EVIDENCE_DIR=<出力先>` を付けると画面を撮るので、アイコンだけが豆腐になり、ほかの文字と画面の操作が変わらないことを確かめる |
+
+当てはまらないと確認した特性:
+- 性能 (アイコンの描画の処理とデータ量は変わらない。起動時のフォントの取得は「見た目の決まり」の書体の読み込みに従う)
+- セキュリティ (外部からの入力や認証・権限を扱わない)
+- データ量・境界 (保存するデータや件数の上限を変えない)
+- 同時実行・二重実行 (サーバーに状態を増やさず、表示だけを変える)
+
 ## 入出力と振る舞い
 
 ### この機能の前提
@@ -1616,8 +1629,8 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 項目 | 決まり |
 | --- | --- |
 | 明るさ | ライトだけ。明暗の切り替えは作らない。例外はターミナルの画面で、主のウィンドウの枠の内側をいつも暗い配色で描く (`features/worktree-terminal.md`「ターミナルの画面」の「配色」) |
-| 書体 | 画面の文字は Zen Kaku Gothic New (無ければ Hiragino Sans)。等幅は Cica、無ければ JetBrains Mono で、コード・キー・プロジェクト名・行番号・コマンドの文 (一覧と詳細)・コマンドの出力にだけ使う。ターミナルの端末の文字は JetBrains Mono で描く。JetBrains Mono に無い Nerd Fonts のアイコン (`ls` のファイルの種類のアイコンなど) は、Symbols Nerd Font Mono で描く |
-| 書体の読み込み | Zen Kaku Gothic New (400 / 500 / 700) と JetBrains Mono (400 / 600) はアプリに同梱し、外へ取りに行かない。Cica は端末に入っていれば使う。例外は Symbols Nerd Font Mono で、アイコンの文字を描くときだけ jsDelivr から読む。約 2.6 MB あり、同梱するとアプリが大きくなるためである。読めないとき (オフラインなど) は、アイコンだけが豆腐になる |
+| 書体 | 画面の文字は Zen Kaku Gothic New (無ければ Hiragino Sans)。等幅は Cica、無ければ JetBrains Mono で、コード・キー・プロジェクト名・行番号・コマンドの文 (一覧と詳細)・コマンドの出力にだけ使う。ターミナルの端末の文字は JetBrains Mono で描く。JetBrains Mono に無い Nerd Fonts のアイコン (`ls` のファイルの種類のアイコンなど) と画面のアイコンは、Symbols Nerd Font Mono で描く |
+| 書体の読み込み | Zen Kaku Gothic New (400 / 500 / 700) と JetBrains Mono (400 / 600) はアプリに同梱し、外へ取りに行かない。Cica は端末に入っていれば使う。例外は Symbols Nerd Font Mono で、ターミナルのアイコンの文字か画面のアイコンを描くときに jsDelivr から読む。画面のアイコンはどの画面にも出るので、アプリを開くと読む。約 2.6 MB あり、同梱するとアプリが大きくなるためである。読めないとき (オフラインなど) は、アイコンだけが豆腐になる |
 | 地と文字の色 | ground #f4f5f7、surface #ffffff、raised #eceef2、line #e1e4ea、cursor-line #e4e8fa、cursor-line-band #d8ddf5、ink #1a1d24、muted #646c7c |
 | 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9 |
 | 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
@@ -1630,6 +1643,39 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | カーソルの行 | バッファのウィンドウでは、操作中のウィンドウで、文字単位の選択中を除いて地を cursor-line にし、行の左右の余白は塗らずに本文の桁 (左 8px、右 16px の内側) にだけ塗る。表の行では表の幅にだけ塗る (`features/files.md`「表の出し方」)。開発者の発言の行は cursor-line-band を使い、帯の幅いっぱいに塗る。メニューの行は行に地を付けず、ボタンで示す (「メニューの行」)。部品のウィンドウでは地を cursor-line にし (「部品のウィンドウ」)、操作中でないウィンドウのカーソルの行に地を付けない |
 | 選んだ範囲 | 地を sel にする。選択端のブロックカーソルはその上に出す。部品のウィンドウの行単位の選択は、選んだ行の地を sel にする |
 | フォーカスの輪郭 | ボタン・タブ・入力の部品、値の欄の文字の欄、カーソルのあるメニューの行のボタンだけに、2px の accent の線を 2px 離して出す。ほかの行には出さず、カーソルの行の地で示す |
+
+#### 画面のアイコン
+
+画面のアイコンは SVG を使わず、Symbols Nerd Font Mono の Codicon のグリフを文字として置く。グリフの名前は Nerd Fonts の名前から `nf-cod-` を除いたものとし、コードポイントとともに `NfIcon` (`src/front/components/NfIcon.tsx`) の一覧に持つ。`NfIcon` は `aria-hidden="true"` の span (`.nf`) にグリフを出し、大きさを px で受け取る。文字色は親から継承し、アイコンのためだけに色を変えない。書体は 400 で描き、親の太字を継承させない。行の高さは 1、縦位置は置く場所の既存の揃え (flex の中央揃えや `align-middle`) に従う。アイコンのグリフは文字の選択とコピーに入れない (`user-select: none`)。
+
+| 名前 | Nerd Font | コードポイント | 使う場所 |
+| --- | --- | --- | --- |
+| `comment` | `nf-cod-comment` | U+EA6B | 左のツリーの会話の行、切り替えの窓の会話の行 |
+| `git_pull_request` | `nf-cod-git_pull_request` | U+EA64 | 左のツリーのマージ承認待ちの行、スマホの一覧のマージ承認の見出し |
+| `search` | `nf-cod-search` | U+EA6D | 左のツリーの検索、キーの割り当ての検索 |
+| `lightbulb_sparkle` | `nf-cod-lightbulb_sparkle` | U+EC1F | 左のツリーの改善案 |
+| `graph` | `nf-cod-graph` | U+EB03 | 左のツリーの統計 |
+| `settings_gear` | `nf-cod-settings_gear` | U+EB51 | 左のツリーの設定 |
+| `question` | `nf-cod-question` | U+EB32 | 左のツリーのヘルプ、サブエージェントとコマンドの不明 |
+| `dashboard` | `nf-cod-dashboard` | U+EACD | 左上のワークスペースの選択の「すべてのワークスペース」 |
+| `layers` | `nf-cod-layers` | U+EBD2 | ワークスペース、切り替えの窓のワークスペースの行 |
+| `chevron_down` | `nf-cod-chevron_down` | U+EAB4 | ワークスペースの選択、スマホの見出しの開閉 (開いている)、スマホのタスクの開閉 (閉じている) |
+| `chevron_up` | `nf-cod-chevron_up` | U+EAB7 | スマホのタスクの開閉 (開いている) |
+| `chevron_right` | `nf-cod-chevron_right` | U+EAB6 | スマホの見出しの開閉 (閉じている) |
+| `arrow_right` | `nf-cod-arrow_right` | U+EA9C | 登録済みのプロジェクトを移す |
+| `trash` | `nf-cod-trash` | U+EA81 | このワークスペースを削除 |
+| `loading` | `nf-cod-loading` | U+EB19 | サブエージェントの動作中、コマンドの実行中、スマホの作業中の見出し |
+| `check` | `nf-cod-check` | U+EAB2 | サブエージェントとコマンドの完了、スマホの完了の見出し、統計のチェックボックス |
+| `close` | `nf-cod-close` | U+EA76 | サブエージェントとコマンドの失敗 |
+| `debug_stop` | `nf-cod-debug_stop` | U+EAD7 | サブエージェントとコマンドの止まった |
+| `warning` | `nf-cod-warning` | U+EA6C | コマンドの反応なし、スマホの要対応の見出し |
+| `tools` | `nf-cod-tools` | U+EB6D | サブエージェントのツールの回数 |
+
+- 読み上げ: アイコンは `aria-hidden="true"` にし、アイコンのグリフそのものを読み上げない。アイコンだけで意味を伝える要素 (左のツリーのマージ承認待ちの記号、切り替えの窓の種類、スマホの見出しなど) には、これまでと同じ読み上げの名前 (`aria-label`) を付ける
+- 文字の記号 (`▾`・`▸`・`⌄`・`✎`・`✓`・`＋`・`×` など) と、CSS で描いているアイコン (スマホの追加・閉じる・メニュー・開閉のボタンの印、通知の閉じる印) は、この統一の対象にしない
+- `docs/design/UI_SKETCH.html` は画面の見本で、アプリでは文字の記号や CSS で描くアイコンも Nerd Font のグリフにしている
+- 見本でグリフにしているのは、スマホの追加・閉じる・メニュー・開閉・戻る・送る、一覧のボードのアイコン、設定の全体の地球、ワークスペースを作成の追加である
+- 実装では上の「対象にしない」のアイコンは変えない
 
 ## API
 
@@ -1751,7 +1797,9 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 画面の URL と、URL から画面を開く | UI | `src/front/lib/routes.ts` | 足す |
 | ブラウザの履歴、タブごとの保存、ページを離れるときの保存をつなぐ。画面を切り替えるあいだの 1 秒を測るタブの時計を、`src/front/buffer/controller.ts` に渡す | UI | `src/front/lib/browser.ts` | 足す |
 | コピー | UI (土台) | `src/front/buffer/clipboard.ts` | 足す |
-| 書体の同梱と、Symbols Nerd Font Mono の読み込み先 | UI | `src/front/styles/fonts.css` | 足す |
+| 書体の同梱と、Symbols Nerd Font Mono の読み込み先 (画面とターミナルのアイコン) | UI | `src/front/styles/fonts.css` | 足す |
+| 画面のアイコンのグリフの一覧と描画 (Symbols Nerd Font Mono の Codicon のグリフを `aria-hidden="true"` の span で出し、大きさを px で受け取る) | UI (土台) | `src/front/components/NfIcon.tsx` | 作る |
+| アイコンの書体の指定 (`.nf`。400、行の高さ 1、`user-select: none`) | UI (土台) | `src/front/index.css` | 足す |
 | ターミナルの端末の書体 | UI | `src/front/pages/terminal/terminal-surface.ts` | 足す |
 | ツリーの行の省略の規則 (「…」で切る行か、全文を出す行か、全文の表示の左端の位置と切るかの計算。入出力を持たない関数) | UI (土台) | `src/front/items/truncated-line.ts` | 作る |
 | 左のツリーの題名と名前の省略、切れた文字の測り直し、フォーカスとマウスに合わせたツリーの右隣への全文の表示 | UI | `src/front/components/tree.tsx`、`src/front/items/truncated-line.ts` | 足す |
@@ -1785,6 +1833,8 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 20. **既存への波及**: 左のツリーの会話の行に `Ctrl+v` / `Ctrl+x` を足す。固定のキーなので、キーの割り当ての画面の候補と衝突の判定には出さない (Vim の `<C-v>` はバッファの Normal の矩形選択のまま)。左のツリーの検索欄にフォーカスがあるときは、今までどおり欄の貼り付けなどの操作を優先する。ヘルプの「設定と左のツリー」に `Ctrl+v` / `Ctrl+x` の行を足し、`docs/design/UI_SKETCH.html` の `pc-help` を合わせる。`src/front/buffer/focus-keys.ts`、`src/front/components/tree.tsx`、`src/front/buffer/help-lines.ts`、`src/front/components/tree.test.tsx`、`src/front/buffer/interaction.test.tsx` を合わせる
 21. **既存への波及**: 確認・コマンド行・検索の欄・メッセージを、画面の下のメッセージ行から各ウィンドウの下の行に移す。`src/front/buffer/Layout.tsx`、`src/front/shell/MessageLine.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/CommandLine.tsx` を合わせ、`src/front/shell/shell.test.tsx`、`src/front/buffer/interaction.test.tsx`、`src/front/buffer/CommandLine.test.tsx`、`src/front/buffer/switching-keys.test.tsx`、`src/front/buffer/window-manager.test.ts`、`e2e/window-split.spec.ts` を合わせる。`docs/design/UI_SKETCH.html` のメッセージ行を、置いたウィンドウの中に移す
 22. **既存への波及**: ウィンドウのリサイズと移動のキーを足す。キーの割り当ての文脈に `window-resize` を足し、`win.resize` / `win.resize.*` / `win.move.*` の既定のキーとヘルプの行を足す。入力欄の Normal の `Ctrl+r` のやり直しと、コマンド行の `Ctrl+r` は変えない。ステータス行に RESIZE の札を足す。右のウィンドウの幅は、キーでも変えられるようにする。設定の画面ではリサイズモードに入らず、`win.resize` と `win.move.*` は動かない。`src/shared/settings/keymap-schema.ts`、`src/front/components/settings/keymap-fields.ts`、`src/front/components/settings/keymap-fields.test.ts`、`src/front/components/settings/KeymapSettings.test.tsx`、`src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/keymap.test.ts`、`src/front/buffer/help-lines.ts`、`src/front/pages/help.test.tsx`、`src/front/buffer/StatusLine.tsx`、`src/front/buffer/StatusLine.test.tsx`、`src/front/buffer/right-width.ts`、`src/front/buffer/right-width.prop.test.ts`、`src/front/buffer/interaction.test.tsx`、`docs/design/features/operations.md`、`docs/design/USECASES.md`、`docs/design/UI_SKETCH.html` を合わせる。詳しい振る舞いは `features/window-manager.md`「エッジケースの決定」の 12 に従う
+
+23. **既存への波及**: 画面のアイコンを SVG から Symbols Nerd Font Mono のグリフに替える。`src/front/components/NfIcon.tsx` を作り、`src/front/index.css` に `.nf` を足す。`src/front/components/tree.tsx`、`src/front/components/WorkspaceName.tsx`、`src/front/components/WorkspacePicker.tsx`、`src/front/components/switcher/Switcher.tsx`、`src/front/components/settings/KeymapSettings.tsx`、`src/front/components/subagent/SubagentList.tsx`、`src/front/components/command/CommandList.tsx`、`src/front/phone/parts.tsx`、`src/front/phone/screens/ListScreens.tsx`、`src/front/pages/stats/stats-page.tsx` の SVG のアイコンを `NfIcon` に替える。左のツリーの全文のカードを組み立てる `titleNodes` は、題名の前に置く `.nf` のアイコンを飛ばし、題名だけを出す (`e2e/tree-truncation.spec.ts` の題名の完全一致も落ちないようにする)。文字の記号 (`▾`・`▸`・`⌄`・`✎`・`✓`・`＋`・`×` など) と、CSS で描いているアイコン (スマホの追加・閉じる・メニュー・開閉のボタンの印、通知の閉じる印) は変えない。`docs/design/UI_SKETCH.html` のアイコンの部品を Nerd Font のグリフに替える。アイコンの文字を見ているテスト (`src/front/components/tree.test.tsx`、`src/front/lib/subagent/workspace.test.tsx`、`src/front/lib/commands/workspace.test.tsx`、`src/front/phone/screens/ListScreens.test.tsx`、`src/front/phone/PhoneApp.test.tsx`、`src/front/components/switcher/Switcher.test.tsx`、`src/front/components/WorkspacePicker.test.tsx`、`src/front/desktop.test.tsx`、`src/front/pages/stats/stats-page.test.tsx`、`src/front/components/lifecycle/close-from-row.test.tsx`、`src/front/buffer/history-ready.test.tsx`、`src/front/buffer/interaction.test.tsx`、`e2e/tree-truncation.spec.ts`) は新しいグリフに合わせる。`aria-hidden` のグリフも `textContent` に入るので、行の文字を完全一致で比べているテストは期待値にグリフを入れるか、`.nf` を除いて比べるようにする。E2E (`e2e/subagent-resize.spec.ts`) が状態の印を `svg` で探しているので、`.nf` で探すように直す。読み上げの名前 (`aria-label`) は変えない
 
 ## テスト方針
 
@@ -1843,6 +1893,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 右のウィンドウにフォーカスがあるときの `Ctrl+r` のリサイズモードで、`l` / `h` を押すと幅が 5% ずつ変わり、下限と上限で止まる。`j` / `k` では変わらない | 単体 |
 | 同じキーか先頭の重なるキー (Vim の組み込みのキーを含む) に割り当てようとすると、重なる割り当てが返る | 単体 |
 | 読めないキーの書き方か無い動作の名前で :map を打つと、保存されずにメッセージが出る | 単体 |
+| （US-002）SVG で描いていた画面のアイコンは Nerd Font のグリフで描かれ、左のツリーの会話は吹き出し、マージ承認待ちは PR のアイコン、切り替えの窓の種類も同じ書体で描かれる | 単体 |
 | Vim の記法と画面の表記が、表のとおりに変換される | 単体 |
 | 入力欄を開くと Insert モードで、Esc で Normal へ、Normal の Enter で送る処理が呼ばれ、Normal の Esc で閉じて書きかけが渡される | 単体 |
 | 入力欄で Ctrl+Enter を押すと、Insert でも Normal でも、開いた機能が渡したすぐ送る処理が呼ばれ、渡していなければ送る処理が呼ばれる | 単体 |

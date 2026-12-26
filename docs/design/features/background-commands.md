@@ -84,14 +84,14 @@ AI が裏で動かしているコマンドを一覧で見て、状態と出力�
 
 | 状況 | 語 | 色 | 印 |
 | --- | --- | --- | --- |
-| running | 実行中 | doing | 一部が開いた円 |
-| unresponsive | 反応なし | wait | `!` |
-| completed | 完了 | done | チェック |
-| failed | 失敗 | wait | × |
-| stopped | 止まった | muted | 四角 |
-| unknown | 不明 | muted | ? |
+| running | 実行中 | doing | `loading` |
+| unresponsive | 反応なし | wait | `warning` |
+| completed | 完了 | done | `check` |
+| failed | 失敗 | wait | `close` |
+| stopped | 止まった | muted | `debug_stop` |
+| unknown | 不明 | muted | `question` |
 
-- 色と印の形はサブエージェントの一覧 (`features/subagent.md`「回と状況」) に合わせ、語は `実行中` にし、`反応なし` を加える
+- 色はサブエージェントの一覧 (`features/subagent.md`「回と状況」) に合わせ、印は `features/buffer-ui.md`「画面のアイコン」に従う。語は `実行中` にし、`反応なし` を加える
 
 ### 一覧と詳細
 
@@ -263,6 +263,7 @@ AI が裏で動かしているコマンドを一覧で見て、状態と出力�
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
 | 記録からコマンドの一覧と状況と経過と説明・実際のコマンドを求める `collectCommands` | 共有 | `src/shared/conversation/commands.ts` | 足す |
+| 状態のアイコン (`loading` / `warning` / `check` / `close` / `debug_stop` / `question`) を `NfIcon` で描く | UI | `src/front/components/command/CommandList.tsx` | 足す |
 | コマンドの停止と出力の API の形 | 共有 | `src/shared/conversation/api.ts` | 足す |
 | 記録 `background_command_ended` と `background_tasks` の `tool_use_id` | 共有 | `src/shared/events.ts` | 足す |
 | 新しい記録を番の始まりに数えず、未読にしない | 共有・ドメイン | `src/shared/activity/turn-origin.ts`、`src/server/modules/inbox/domain/conversation.ts` | 足す |

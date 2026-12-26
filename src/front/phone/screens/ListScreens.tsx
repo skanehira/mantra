@@ -8,6 +8,7 @@ import {
 } from "../../../shared/inbox/order";
 import type { ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { cardStatus } from "../../components/board/inbox-board";
+import { NfIcon } from "../../components/NfIcon";
 import { WorkingMark, type MotionPreference, type Schedule } from "../../components/working-line";
 import { formatStageElapsed } from "../../../shared/activity/stage";
 import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
@@ -470,16 +471,7 @@ function CardRow({
           <span className="text-right text-xs text-muted">{elapsed}</span>
           <span className="flex items-center justify-end gap-1 text-[13px] font-bold">
             {open ? "閉じる" : "タスク"}
-            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
-              <path
-                d={open ? "M1.5 8L6 3.5 10.5 8" : "M1.5 4L6 8.5 10.5 4"}
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <NfIcon name={open ? "chevron_up" : "chevron_down"} size={12} />
           </span>
         </button>
       ) : null}

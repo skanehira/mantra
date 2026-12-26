@@ -203,11 +203,17 @@ function urgentTree(
   return { store, api, controller, navigate, closeConversation, stop, result };
 }
 
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
+
 function treeButtons() {
   return Array.from(
     screen.getByRole("region", { name: "mantra" }).querySelectorAll("button"),
     (button) => [
-      button.getAttribute("aria-label") ?? button.textContent,
+      button.getAttribute("aria-label") ?? textWithoutIcons(button),
       button.getAttribute("aria-current") === "page",
     ],
   );
@@ -301,6 +307,69 @@ describe("左のツリー", () => {
     expect({ 壁打ち: searchMarks("壁打ち"), shop: searchMarks("shop") }).toEqual({
       壁打ち: ["壁打ち", "壁打ち"],
       shop: ["shop", "shop"],
+    });
+    act(() => tree.stop());
+  });
+
+  it("（US-002）マージ承認待ちの会話の行は PR のアイコンと「マージ承認待ち」の読み上げになり、待ちの会話の行は ○ のままである", async () => {
+    const data: ProjectsResponse = {
+      homeTerminals: [],
+      urgent: [],
+      projects: [
+        {
+          id: "p",
+          name: "shop-api",
+          colorIndex: 0,
+          counts: { decision: 0, instruction: 0, working: 0 },
+          conversationTotal: 2,
+          conversations: [
+            { id: "m", title: "承認待ち", sign: "merge_approval", unread: false },
+            { id: "w", title: "PR 待ち", sign: "waiting", unread: false },
+          ],
+          terminals: [],
+        },
+      ],
+    };
+    const tree = urgentTree({ kind: "home" }, { load: async () => data });
+    await expandProject();
+    const signOf = (title: string, name: string) => {
+      const row = screen.getByText(title).closest("button")!;
+      const sign = row.querySelector(`[role="img"][aria-label="${name}"]`)!;
+      return {
+        label: sign.getAttribute("aria-label"),
+        icon: sign.querySelector(".nf")?.textContent ?? null,
+        mark: sign.querySelector(".nf") === null ? sign.textContent : null,
+      };
+    };
+    expect({
+      merge: signOf("承認待ち", "マージ承認待ち"),
+      waiting: signOf("PR 待ち", "待ち"),
+    }).toEqual({
+      merge: { label: "マージ承認待ち", icon: "\uEA64", mark: null },
+      waiting: { label: "待ち", icon: null, mark: "○" },
+    });
+    act(() => tree.stop());
+  });
+
+  it("（US-002）左のツリーの会話・検索・統計・設定・ヘルプのアイコンは Nerd Font のグリフで描かれる", async () => {
+    const tree = urgentTree();
+    await expandProject();
+    const conversation = document.querySelector<HTMLElement>(
+      'button[data-focus="project:p:conversation:c"]',
+    )!;
+    const icon = (root: Element) => root.querySelector(".nf")?.textContent;
+    expect({
+      conversation: icon(conversation.querySelector('[role="img"][aria-label="会話"]')!),
+      search: icon(screen.getByRole("button", { name: "ツリーを検索" })),
+      stats: icon(screen.getByRole("button", { name: "統計" })),
+      settings: icon(screen.getByRole("button", { name: "設定" })),
+      help: icon(screen.getByRole("button", { name: "ヘルプ" })),
+    }).toEqual({
+      conversation: "\uEA6B",
+      search: "\uEA6D",
+      stats: "\uEB03",
+      settings: "\uEB51",
+      help: "\uEB32",
     });
     act(() => tree.stop());
   });
@@ -1187,7 +1256,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
         text: "·改善案1コメントに返信しています",
         bar: null,
       },
-      { name: "改善案、レビューを待つ改善案 1 件", text: "改善案1", bar: null },
+      { name: "改善案、レビューを待つ改善案 1 件", text: "\uEC1F改善案1", bar: null },
     ]);
   });
 
@@ -1589,13 +1658,14 @@ describe("左のツリーの印 (操作中の分割ウィンドウとほかの�
     const rowW = row("project:p:conversation:w");
     const mark = (button: HTMLButtonElement, title: string) => {
       const titleSpan = clip(button, title);
+      const wrapper = titleSpan.parentElement!;
       return {
         current: button.getAttribute("aria-current"),
         open: button.hasAttribute("data-open"),
         titleAccent: titleSpan.classList.contains("text-accent"),
         iconAccent:
-          titleSpan.querySelector('svg[aria-label="会話"]') !== null &&
-          titleSpan.classList.contains("text-accent"),
+          wrapper.querySelector('[role="img"][aria-label="会話"] .nf') !== null &&
+          wrapper.classList.contains("text-accent"),
         other: button.querySelector(".sr-only")?.textContent ?? null,
       };
     };

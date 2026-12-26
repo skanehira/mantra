@@ -602,6 +602,7 @@ BR-072 は、次の作りで満たす。
 | 版の計算、指定がない値の引き継ぎと版の照合 → settings | ポートとアダプター | `src/server/modules/settings/domain/ports.ts`、`src/server/modules/settings/adapter/dependencies.ts`、`src/server/modules/settings/adapter/keymap-revision.ts` | 足す |
 | 設定の表示の切り替え、取得と置き換え、コマンドと初期化の確認、応答と配信の順序 | UI | `src/front/lib/settings-store.ts`、`src/front/lib/settings-workspace.tsx`、`src/front/buffer/controller.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 設定内のキーの一覧、場面のタブ、検索と編集範囲内のフォーカス、打鍵の記録とプレビュー | UI | `src/front/components/settings/KeymapSettings.tsx`、`src/front/components/settings/KeyRecorder.tsx`、`src/front/components/settings/keymap.css` | 作る |
+| キーの割り当ての検索のアイコン (`search`) を `NfIcon` で描く | UI | `src/front/components/settings/KeymapSettings.tsx` | 足す |
 | 割り当ての欄の生成、変更内容と重なりの計算 | UI | `src/front/components/settings/keymap-fields.ts` | 作る |
 | 設定の API ハンドラ | API ハンドラ | `src/server/modules/settings/adapter/routes.ts` | 足す |
 | ヘルプの画面 (`features/buffer-ui.md` の行を部品のウィンドウで描く) | UI | `src/front/pages/help.tsx` | 足す |

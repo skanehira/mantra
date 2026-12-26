@@ -14,6 +14,12 @@ afterEach(() => {
   stops.splice(0).forEach((stop) => stop());
 });
 
+function textWithoutIcons(element: Element) {
+  const clone = element.cloneNode(true) as Element;
+  clone.querySelectorAll(".nf").forEach((icon) => icon.remove());
+  return clone.textContent;
+}
+
 const now = 10 * 60 * 60 * 1000;
 const minutes = (count: number) => now - count * 60 * 1000;
 const none = { decision: 0, instruction: 0, working: 0 };
@@ -189,7 +195,7 @@ it("（US-090）候補の行に種類、状態の記号、題名、未読の印�
         within(row)
           .getAllByRole("img")
           .map((image) => image.getAttribute("aria-label")),
-        row.textContent,
+        textWithoutIcons(row),
         within(row).queryByLabelText("未読") !== null,
         row.querySelector("p")?.textContent ?? null,
       ]);
@@ -246,16 +252,16 @@ it("（US-090）切り替えの窓の会話の行の作業中の記号は、左�
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   const workspace = within(dialog)
     .getAllByRole("option")
-    .map((row) => row.textContent);
+    .map((row) => textWithoutIcons(row));
   const workspaceTimers = timers.count();
   timers.tick();
   const workspaceAfterTick = within(dialog)
     .getAllByRole("option")
-    .map((row) => row.textContent);
+    .map((row) => textWithoutIcons(row));
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   const project = within(dialog)
     .getAllByRole("option")
-    .map((row) => row.textContent);
+    .map((row) => textWithoutIcons(row));
   const projectTimers = timers.count();
   expect({
     frames,
@@ -293,12 +299,25 @@ it("（US-090）切り替えの窓の待ちの会話の行には ○ と「待�
         .getAllByRole("img")
         .map((image) => image.getAttribute("aria-label")),
       sign: within(waitingRow).getByRole("img", { name: "待ち" }).textContent,
-      text: waitingRow.textContent,
+      text: textWithoutIcons(waitingRow),
     },
   ).toEqual({
     images: ["会話", "待ち"],
     sign: "○",
     text: "○待機中の会話待ち · 2分前shop-api",
+  });
+});
+
+it("（US-002）切り替えの窓の種類のアイコンは Nerd Font のグリフで描かれる", async () => {
+  const { dialog, search } = await openSwitcher(async () => response);
+  await within(dialog).findAllByRole("option");
+  const glyph = (label: string) =>
+    within(dialog).getAllByRole("img", { name: label })[0]?.querySelector(".nf")?.textContent;
+  const conversation = glyph("会話");
+  await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
+  expect({ conversation, workspace: glyph("ワークスペース") }).toEqual({
+    conversation: "\uEA6B",
+    workspace: "\uEBD2",
   });
 });
 
@@ -387,7 +406,7 @@ it("「すべてのワークスペース」の表示中は候補の所属に ↗
   const rows = () =>
     within(dialog)
       .getAllByRole("option")
-      .map((row) => row.textContent);
+      .map((row) => textWithoutIcons(row));
   const conversation = rows();
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));
   await act(async () => fireEvent.keyDown(search, { key: "Tab" }));

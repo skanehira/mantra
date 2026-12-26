@@ -27,6 +27,7 @@ import {
   type SwitcherPhase,
 } from "../../lib/switcher/transition";
 import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
+import { NfIcon } from "../NfIcon";
 
 export type SwitcherCache = { response: SwitcherResponse | null; readAt: number };
 export type SwitcherShown = {
@@ -353,15 +354,7 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
   if (candidate.kind === "conversation")
     return (
       <span role="img" aria-label="会話" className={box}>
-        <svg
-          viewBox="0 0 24 24"
-          className="h-4 w-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <path d="M4 5h16v11H9l-5 4z" />
-        </svg>
+        <NfIcon name="comment" size={16} />
       </span>
     );
   if (candidate.kind === "project")
@@ -375,15 +368,7 @@ function KindIcon({ candidate }: { candidate: Candidate }) {
     );
   return (
     <span role="img" aria-label="ワークスペース" className={box}>
-      <svg
-        viewBox="0 0 24 24"
-        className="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      >
-        <path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" />
-      </svg>
+      <NfIcon name="layers" size={16} />
     </span>
   );
 }

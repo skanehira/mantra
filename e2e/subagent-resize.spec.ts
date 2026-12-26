@@ -100,6 +100,7 @@ test("（US-082）幅を変えても状態・回数・作業時間が揃い、�
 }) => {
   const id = await prepareConversation(request);
   try {
+    await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
     await page.goto(`/conversations/${id}`);
     await page.addStyleTag({
       content: '[role="listbox"]:has(.subagent-grid)::-webkit-scrollbar { width: 15px; }',
@@ -145,12 +146,12 @@ test("（US-082）幅を変えても状態・回数・作業時間が揃い、�
     }
     const stock = list.getByRole("option", { name: /在庫の引き当て/ });
     const status = stock.locator(".subagent-status");
-    const iconWidth = (await status.locator("svg").boundingBox())!.width;
+    const iconWidth = (await status.locator(".nf").boundingBox())!.width;
     await page.keyboard.press("/");
     await page.getByRole("textbox", { name: "検索" }).fill("ま");
     await page.keyboard.press("Enter");
     await expect(status.locator("mark")).toBeVisible();
-    expect((await status.locator("svg").boundingBox())!.width).toBe(iconWidth);
+    expect((await status.locator(".nf").boundingBox())!.width).toBe(iconWidth);
     for (const key of ["z", "t", "k"]) await page.keyboard.press(key);
     const chosen = list.getByRole("option", { selected: true, name: /設定値の読み込み/ });
     await list.hover();

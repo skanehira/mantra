@@ -6,6 +6,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { NfIcon, type NfIconName } from "../components/NfIcon";
 import { highlightParts } from "../lib/conversation/search-picker";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
 import { tabUrls } from "./routes";
@@ -204,15 +205,11 @@ export function WorkLink({
 }
 
 const icons = {
-  decision: [
-    "text-wait",
-    "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20 M9 9a3 3 0 1 1 4.4 2.7Q12 12.5 12 14 M12 17h.01",
-  ],
-  instruction: ["text-accent", "M4 6l6 6-6 6M13 18h7"],
-  working: ["text-doing", "M12 2v20M2 12h20M5 5l14 14M5 19L19 5"],
-  waiting: ["text-muted", "M12 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16"],
-  done: ["text-done", "M5 12.5l4.5 4.5L19 7.5"],
-};
+  decision: ["text-wait", "warning"],
+  working: ["text-doing", "loading"],
+  waiting: ["text-muted", "git_pull_request"],
+  done: ["text-done", "check"],
+} as const satisfies Record<string, readonly [string, NfIconName]>;
 
 export function Section({
   title,
@@ -259,23 +256,10 @@ export function Section({
           onClick={onToggle}
         >
           {icon ? (
-            <span className="grid h-[17px] w-[17px] flex-none place-items-center">
-              <svg
-                className={icons[icon][0]}
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path
-                  d={icons[icon][1]}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+            <span
+              className={`grid h-[17px] w-[17px] flex-none place-items-center ${icons[icon][0]}`}
+            >
+              <NfIcon name={icons[icon][1]} size={17} />
             </span>
           ) : null}
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -285,22 +269,9 @@ export function Section({
               <span className="text-[12px] leading-none font-medium text-muted">{sub}</span>
             ) : null}
           </span>
-          <svg
-            aria-hidden="true"
-            width="12"
-            height="12"
-            viewBox="0 0 12 12"
-            className="shrink-0 text-muted"
-          >
-            <path
-              d={open ? "M1.5 4L6 8.5 10.5 4" : "M4 1.5L8.5 6 4 10.5"}
-              stroke="currentColor"
-              strokeWidth="1.6"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <span className="shrink-0 text-muted">
+            <NfIcon name={open ? "chevron_down" : "chevron_right"} size={12} />
+          </span>
         </button>
       </h2>
       <div id={contentId} hidden={!open}>
