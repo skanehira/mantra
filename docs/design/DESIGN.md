@@ -454,7 +454,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | PUT | `/api/settings/board-columns` | 一覧のカラムの並びを保存する | `features/ordering.md` |
 | GET | `/api/projects` | ツリーの要対応の項目 (最終更新時刻つき) と、プロジェクトとその会話 (記号と件数つき)・動いている通常のターミナル | `features/inbox.md` |
 | PUT | `/api/projects/order` | 左のツリーなどで並べるプロジェクトの並びを保存する | `features/ordering.md` |
-| GET | `/api/switcher` | 切り替えの窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧の行のセクションに入る閉じていない会話・マージ承認待ちの会話 | `features/switcher.md` |
+| GET | `/api/switcher` | 切り替えの窓と解除の窓の候補。全ワークスペースのワークスペース・プロジェクト・一覧の行のセクションに入る閉じていない会話・マージ承認待ちの会話 | `features/switcher.md` |
 | POST | `/api/push/subscriptions` | 通知の購読の登録 | `features/inbox.md` |
 | DELETE | `/api/push/subscriptions/:id` | 通知の購読の解除 | `features/inbox.md` |
 | GET | `/api/notifications` | 消していない通知の一覧 | `features/notices.md` |

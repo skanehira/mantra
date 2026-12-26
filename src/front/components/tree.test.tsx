@@ -6,6 +6,7 @@ import { Layout } from "../buffer/Layout";
 import { BufferController } from "../buffer/controller";
 import { ConversationApiError } from "../lib/conversation/api";
 import { createImprovementsStore } from "../lib/improvements-api";
+import { createProjectRemoval } from "../lib/projects/removal";
 import { inboxFixture } from "../lib/inbox.test-support";
 import { InboxApiError } from "../lib/inbox-store";
 import type { ProjectsResponse } from "../../shared/inbox/schema";
@@ -2324,4 +2325,74 @@ it("コマンド行を開いてツリーの行にフォーカスを移してか�
     mode: tree.controller.snapshot().mode,
   }).toEqual({ focused: true, commandFocused: true, mode: "COMMAND" });
   act(() => tree.stop());
+});
+
+it("プロジェクトの行で dd を押すと確認が出て、y でそのプロジェクトの登録が解除される", async () => {
+  const { store } = inboxFixture();
+  const controller = new BufferController({ notify: vi.fn() });
+  const get = vi.fn(async () => ({
+    id: "p",
+    name: "shop-api",
+    path: "/tmp/shop-api",
+    defaultBranch: "main",
+    agent: "claude" as const,
+    apiProvider: null,
+    model: null,
+    modelApiProvider: null,
+    resolvedAgent: "claude" as const,
+    resolvedApiProvider: "default" as const,
+    resolvedModel: null,
+    permissionMode: "bypassPermissions" as const,
+    settingsRevision: 0,
+    stopTargetCount: 2,
+  }));
+  const remove = vi.fn(async () => ({ stoppedConversationIds: [] }));
+  const workspaces = { refresh: vi.fn(async () => {}) };
+  const removal = createProjectRemoval({
+    controller,
+    api: { get, remove },
+    projects: store.projects,
+    workspaces,
+  });
+  const stop = registerTreeActions(
+    controller,
+    store,
+    { closeConversation: vi.fn() },
+    { end: vi.fn() },
+    removal,
+  );
+  render(
+    <Layout
+      controller={controller}
+      tree={
+        <Tree
+          store={store}
+          route={{ kind: "home" }}
+          terminals={{ open: async () => {} }}
+          motion={fullMotion}
+          schedule={() => () => {}}
+        />
+      }
+      main={<p>主</p>}
+    />,
+  );
+  await screen.findByRole("button", { name: "shop-api を開閉" });
+  const row = screen
+    .getByRole("region", { name: "mantra" })
+    .querySelector<HTMLButtonElement>('[data-focus="project:p"]')!;
+  act(() => row.focus());
+  press(row, "dd");
+  await waitFor(() =>
+    expect(controller.snapshot().confirmation?.text).toBe(
+      "プロジェクト「shop-api」の登録を解除しますか? AI を止める会話 2 件があります。 リポジトリのファイルは消しません。",
+    ),
+  );
+  await act(async () => controller.answer(new KeyboardEvent("keydown", { key: "y" })));
+  await waitFor(() => expect(remove.mock.calls).toEqual([["p"]]));
+  expect(get.mock.calls).toEqual([["p"]]);
+  expect(workspaces.refresh).toHaveBeenCalledTimes(1);
+  act(() => {
+    stop();
+    removal.dispose();
+  });
 });

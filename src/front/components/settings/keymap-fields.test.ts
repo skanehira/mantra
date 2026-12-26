@@ -12,7 +12,7 @@ const { actions } = new BufferController();
 const config: KeymapConfig = { version: 1, entries: [] };
 
 it("固定の解除が移動先の既定を消す場合だけ、その解除を外す確認を組み込みより先に出す", () => {
-  const other = { keys: ",P", context: "normal", to: null } as const;
+  const other = { keys: ",Y", context: "normal", to: null } as const;
   const before = { ...config, entries: [other, { ...other, keys: ",m" }] };
   const change = { kind: "leader", value: "," } as const;
   const first = planChange(before, change, actions);

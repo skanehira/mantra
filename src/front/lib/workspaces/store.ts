@@ -41,7 +41,7 @@ export const switcherWorkspaceDeleted =
 export const switcherTargetMissing =
   "選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。";
 type InboxCheck = { signal: AbortSignal; subscribe: () => Promise<boolean> };
-type SavedProject = { project: string; note?: string };
+type SavedProject = { project: string; note?: string; stay?: true };
 type Destination = {
   id: string | null;
   url: string;
@@ -393,7 +393,7 @@ export function createWorkspaceStore({
       if (id === candidates && !snapshot.selected && !state.failed) await refresh();
     }
   }
-  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } };
+  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } } | "stay";
   async function save<T>(
     kind: "project" | "delete",
     token: number,
@@ -409,10 +409,9 @@ export function createWorkspaceStore({
         if (state.phase !== "unselected") await refresh();
         return true;
       }
-      await verify(
-        { type: "request" },
-        { id: destination.id, url: "/", reset: true, ...after(result) },
-      );
+      const change = after(result);
+      if (change === "stay") return true;
+      await verify({ type: "request" }, { id: destination.id, url: "/", reset: true, ...change });
       return true;
     } catch (error) {
       if (state.phase !== "unselected" || token === operation) await refresh();
@@ -431,9 +430,10 @@ export function createWorkspaceStore({
       "project",
       token,
       write,
-      (result) => ({
-        saved: { ...(typeof result === "string" ? { project: result } : result), workspaceId: id },
-      }),
+      (result) => {
+        const saved = typeof result === "string" ? { project: result } : result;
+        return saved.stay ? "stay" : { saved: { ...saved, workspaceId: id } };
+      },
       active,
     );
   }

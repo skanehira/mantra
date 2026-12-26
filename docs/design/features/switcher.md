@@ -256,7 +256,7 @@ UI スケッチは `UI_SKETCH.html#screen=pc-conv--switch` (読み込みが終�
 
 ### GET /api/switcher
 
-切り替えの窓の候補を、全ワークスペースから返す。`workspaceId` で範囲を絞らない (features/workspaces.md「表示範囲を指定する読み取り」の対象外)。
+切り替えの窓の候補を、全ワークスペースから返す。`workspaceId` で範囲を絞らない (features/workspaces.md「表示範囲を指定する読み取り」の対象外)。解除の窓 (`features/project-settings.md`「解除の窓」) も、同じ応答の `projects` と `workspaces` を使う。
 
 ```json
 {

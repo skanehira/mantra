@@ -22,6 +22,7 @@ import type { InboxStore } from "../../lib/inbox-store";
 import type { ProjectSettingsApi } from "../../lib/project-settings-api";
 import type { SettingsStore } from "../../lib/settings-store";
 import type { WorkspaceStore } from "../../lib/workspaces/store";
+import { createProjectRemoval } from "../../lib/projects/removal";
 import { useInitialProjectDetails, useProjectDetails } from "./project-details";
 import type { SettingsSaves } from "./field-saves";
 import {
@@ -33,7 +34,7 @@ import {
   providerNotices,
 } from "./project-setting-values";
 
-const registerAction = "settings.project.register";
+const registerAction = "project.register";
 const removeAction = "settings.project.remove";
 const usageAction = "settings.project.usage";
 export const applyAllAction = "settings.agent.apply-to-all";
@@ -150,45 +151,19 @@ function selectedProjectId(
 
 const savingModelSettings = new WeakMap<ProjectSettingsApi, Set<string>>();
 
-type Removal = {
-  isCurrent: () => boolean;
-  confirmation: BufferSnapshot["confirmation"];
-  cancel?: () => void;
-};
-
 function useProjectRemoval(
   controller: BufferController,
-  { api, projects }: ProjectSectionOptions,
+  { api, projects, workspaces }: ProjectSectionOptions,
   selectedId: string | null,
   missing: boolean,
 ) {
-  const pending = useRef<Removal | null>(null);
-  useEffect(() => {
-    if (missing) return;
-    const clear = () => {
-      const operation = pending.current;
-      pending.current = null;
-      operation?.cancel?.();
-    };
-    const recheck = () => {
-      const operation = pending.current;
-      if (
-        operation &&
-        (!operation.isCurrent() || controller.snapshot().confirmation !== operation.confirmation)
-      )
-        clear();
-    };
-    const unsubscribeController = controller.subscribe(recheck);
-    const unsubscribeProjects = projects.subscribe(recheck);
-    return () => {
-      unsubscribeController();
-      unsubscribeProjects();
-      clear();
-    };
-  }, [controller, missing, projects, selectedId]);
+  const removal = useRef<ReturnType<typeof createProjectRemoval> | null>(null);
+  if (!removal.current)
+    removal.current = createProjectRemoval({ controller, api, projects, workspaces });
+  useEffect(() => () => removal.current?.dispose(), []);
 
   return useCallback(
-    async ({ id, name }: ProjectSettings, context: ActionContext) => {
+    async ({ id }: ProjectSettings, context: ActionContext) => {
       const opening = controller.screenOpening();
       const interaction = controller.interactionRevision();
       const { promptId } = controller.snapshot();
@@ -213,31 +188,14 @@ function useProjectRemoval(
       };
       const isStillWaiting = () => isCurrent() && controller.interactionRevision() === interaction;
       if (missing || !isCurrent() || controller.snapshot().confirmation) return;
-      const operation: Removal = { isCurrent: isStillWaiting, confirmation: null };
-      pending.current = operation;
-      try {
-        const { stopTargetCount } = await api.get(id);
-        if (pending.current !== operation || !isStillWaiting()) return;
-        const count =
-          stopTargetCount > 0 ? ` AI を止める会話 ${stopTargetCount} 件があります。` : "";
-        pending.current = null;
-        const cancel = controller.confirm(
-          `プロジェクト「${name}」の登録を解除しますか?${count} リポジトリのファイルは消しません。`,
-          context,
-          async () => {
-            if (!isCurrent()) return;
-            await api.remove(id);
-            await projects.refresh();
-          },
-        );
-        pending.current = { isCurrent, confirmation: controller.snapshot().confirmation, cancel };
-      } catch (error) {
-        if (pending.current === operation && isStillWaiting()) throw error;
-      } finally {
-        if (pending.current === operation) pending.current = null;
-      }
+      await removal.current!.start({
+        targets: [id],
+        context,
+        isCurrent,
+        isStillWaiting,
+      });
     },
-    [api, controller, missing, projects, selectedId],
+    [controller, missing, projects, selectedId],
   );
 }
 
@@ -472,10 +430,7 @@ export function useProjectSection(
         views: ["settings"],
         run,
       });
-    const remove = [
-      act(applyAllAction, applyAllLabel, (context) => applyAll(context)),
-      act(registerAction, registerTitle, () => controller.options.workspace?.register()),
-    ];
+    const remove = [act(applyAllAction, applyAllLabel, (context) => applyAll(context))];
     if (project) {
       const { id } = project;
       remove.push(

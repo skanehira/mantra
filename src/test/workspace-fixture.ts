@@ -47,7 +47,12 @@ export function workspaceFixture() {
       () => {},
     ),
     projects: createProjectDependencies(() => database, {
-      runner: () => ({ forward: async () => Response.json({}) }),
+      runner: () => ({
+        forward: async (method: string, path: string) =>
+          method === "POST" && /^\/flow\/projects\/[^/]+\/stop$/.test(path)
+            ? Response.json({ stopped_conversation_ids: [] })
+            : Response.json({}),
+      }),
       git: git.projectPort(),
       terminals: () => sessions,
       changed: () => {},

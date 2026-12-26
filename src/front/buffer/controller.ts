@@ -434,6 +434,10 @@ export class BufferController {
   private promptImagesFocuses = new Map<string, () => void>();
   private promptLabels = new Map<string, () => void>();
   private promptFlushes = new Map<string, () => void>();
+  private settingsViews = new Map<
+    string,
+    { tab: "global" | "project"; projectId: string | null }
+  >();
   private splitRevisionValue = 0;
   private shellVersion = 0;
   private rowMetrics: { row: number; tree: number } | null = null;
@@ -2571,7 +2575,7 @@ export class BufferController {
     this.restoreInputFocus(confirmation.context.window);
     if (
       event.key === "y" &&
-      !(confirmation.workspaceDetails && event.repeat) &&
+      !event.repeat &&
       !event.isComposing &&
       !event.ctrlKey &&
       !event.altKey &&
@@ -3792,6 +3796,20 @@ export class BufferController {
   }
   splitEntry(splitId = this.splitWindows.focused): string | undefined {
     return this.splitWindows.state(splitId)?.entry;
+  }
+  setSettingsView(
+    splitId: string,
+    view: { tab: "global" | "project"; projectId: string | null },
+  ): void {
+    const previous = this.settingsViews.get(splitId);
+    if (previous && previous.tab === view.tab && previous.projectId === view.projectId) return;
+    this.settingsViews.set(splitId, view);
+  }
+  clearSettingsView(splitId: string): void {
+    this.settingsViews.delete(splitId);
+  }
+  settingsView(splitId = this.splitWindows.focused) {
+    return this.settingsViews.get(splitId);
   }
   onLeave(listener: () => void): () => void {
     this.leaving.add(listener);

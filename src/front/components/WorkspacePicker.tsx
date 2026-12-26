@@ -32,9 +32,7 @@ import {
   drawCandidateWindow,
 } from "../buffer/CompletionWindow";
 import {
-  acceptCompletion,
   completionShown,
-  findCompletionWord,
   placeCandidateWindow,
   shownCompletionItems,
   stepSelection,
@@ -43,7 +41,13 @@ import {
   type CompletionWord,
 } from "../buffer/completion-window";
 import { eventKey } from "../buffer/keymap/notation";
-import { createPathCompletion } from "./settings/path-completion";
+import {
+  completionForLine,
+  createPathCompletion,
+  insertLineCompletion,
+  pathLineAt,
+  type PathLine,
+} from "./settings/path-completion";
 
 type PickerControl =
   | `workspace:${string}`
@@ -58,7 +62,7 @@ const missingWorkspace =
   "作成したワークスペースを確認できませんでした。選び直してから、もう一度お試しください。";
 const allChoice: Workspace = { id: allWorkspacesId, name: allWorkspacesName, projectIds: [] };
 
-function selectionOf(input: HTMLInputElement) {
+function selectionOf(input: HTMLInputElement | HTMLTextAreaElement) {
   return [input.selectionStart, input.selectionEnd, input.selectionDirection ?? "none"] as const;
 }
 
@@ -623,13 +627,22 @@ type RegistrationDraft = {
   form: NameForm;
   controller?: BufferController;
   path: string;
-  pathState?: { selection: ReturnType<typeof selectionOf>; closed: boolean };
+  errors: string[];
+  pathState?: { selection: ReturnType<typeof selectionOf>; closed: string | null };
   target?: Workspace;
   saving: boolean;
   choosing: boolean;
   focus?: "target" | "main" | "tree" | "submit";
   rowId?: string;
 };
+
+function registrationNote(registered: { path: string; notes: string[] }[]): string | undefined {
+  if (registered.length === 1) return registered[0]!.notes.join(" / ") || undefined;
+  const parts = registered
+    .filter(({ notes }) => notes.length)
+    .map(({ path, notes }) => `${path}: ${notes.join(" / ")}`);
+  return parts.length ? parts.join(" / ") : undefined;
+}
 
 export type WorkspaceInputs = {
   moveOrigin?: MoveOrigin;
@@ -657,6 +670,7 @@ export function registerWorkspaceControls(
     return false;
   }
   function register(previous?: RegistrationDraft) {
+    if (!previous && controller.snapshot().prompt?.registration) return;
     if (!previous && !beginOperation()) return;
     const { selected: current } = store.snapshot();
     if (!current) return;
@@ -665,6 +679,7 @@ export function registerWorkspaceControls(
       origin: { side, id: controller.windowPosition(side)?.id },
       form: createNameForm(),
       path: "",
+      errors: [],
       saving: false,
       choosing: false,
       focus: "target",
@@ -733,25 +748,64 @@ export function registerWorkspaceControls(
           }}
         />
       ),
-      async submit(path) {
+      async submit(text) {
         const workspaceId = draft.target?.id;
         if (!workspaceId || !store.visible() || draft.saving || draft.choosing) return false;
+        const entries = text
+          .split("\n")
+          .map((raw) => ({ raw, path: raw.trim() }))
+          .filter(({ path }) => path !== "");
+        if (!entries.length) return false;
         controller.pauseCommand();
         draft.saving = true;
         controller.update({});
         const operation = store.operation();
+        const registered: { path: string; project: string; notes: string[] }[] = [];
+        const failures: { raw: string; path: string; reason: string }[] = [];
         try {
           const sent = await store.save(
             store.snapshot().selected?.id === allWorkspacesId ? allWorkspacesId : workspaceId,
             async () => {
-              const result = await api.register(path, workspaceId);
-              return { project: result.project.id, note: result.notes.join(" / ") };
+              for (const entry of entries) {
+                try {
+                  const result = await api.register(entry.path, workspaceId);
+                  registered.push({
+                    path: entry.path,
+                    project: result.project.id,
+                    notes: result.notes,
+                  });
+                } catch (error) {
+                  failures.push({
+                    raw: entry.raw,
+                    path: entry.path,
+                    reason: error instanceof Error ? error.message : "登録できませんでした",
+                  });
+                }
+              }
+              const note = registrationNote(registered);
+              if (failures.length)
+                return { project: registered.at(-1)?.project ?? "", note, stay: true as const };
+              return { project: registered.at(-1)!.project, note };
             },
             operation,
             () => !!draft.controller,
           );
-          if (!sent) draft.controller?.notify(store.savingNotice(), "error", "registration");
-          return sent;
+          if (!sent) {
+            draft.controller?.notify(store.savingNotice(), "error", "registration");
+            return false;
+          }
+          if (failures.length) {
+            const remaining = failures.map(({ raw }) => raw).join("\n");
+            draft.path = remaining;
+            draft.errors = failures.map(({ path, reason }) => `${path}: ${reason}`);
+            const note = registrationNote(registered);
+            if (note) draft.controller?.notify(note, "info", "registration");
+            draft.controller?.replacePromptText(remaining, true);
+            if (draft.controller?.snapshot().active === "prompt")
+              draft.controller.focus("prompt", true);
+            return false;
+          }
+          return true;
         } catch (error) {
           if (operation === store.operation())
             draft.controller?.notify(
@@ -759,6 +813,8 @@ export function registerWorkspaceControls(
               "error",
               "registration",
             );
+          if (draft.controller?.snapshot().active === "prompt")
+            draft.controller.focus("prompt", true);
           return false;
         } finally {
           draft.saving = false;
@@ -1064,6 +1120,10 @@ function Registration({
   );
 }
 
+function lineRows(value: string) {
+  return Math.min(5, Math.max(1, value.split("\n").length));
+}
+
 function RegistrationPath({
   cancel,
   draft,
@@ -1081,28 +1141,41 @@ function RegistrationPath({
   submit: React.RefObject<HTMLButtonElement | null>;
   initialFocus: RegistrationDraft["focus"];
 }) {
-  const path = useRef<HTMLInputElement>(null);
+  const path = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const closed = useRef(draft.pathState?.closed ?? false);
+  const closedLine = useRef<string | null>(draft.pathState?.closed ?? null);
+  const [rows, setRows] = useState(() => lineRows(controller.promptText()));
   const [popup, setPopup] = useState<{
     answer: CompletionAnswer;
     word: CompletionWord;
+    line: PathLine;
     selected: number;
   } | null>(null);
   function refresh() {
     const input = path.current;
-    if (!input || !input.matches(":focus") || composing.current || closed.current) return;
-    const word = findCompletionWord(
-      input.value,
-      input.selectionStart ?? input.value.length,
-      completion.sources,
-    );
-    if (!word) return;
-    const answer = completion.sources[word.index].query(word.query);
+    if (!input || !input.matches(":focus") || composing.current) return;
+    const cursor = input.selectionStart ?? input.value.length;
+    const current = pathLineAt(input.value, cursor);
+    if (closedLine.current !== null) {
+      if (closedLine.current === current.text) {
+        setPopup(null);
+        return;
+      }
+      closedLine.current = null;
+    }
+    const found = completionForLine(input.value, cursor, completion);
+    if (!found) {
+      setPopup(null);
+      return;
+    }
+    const { word, line, answer } = found;
     setPopup((prev) => {
       if (!completionShown(answer)) return null;
       const retained =
-        prev?.word.query === word.query && prev.answer.kind === "items"
+        prev?.word.query === word.query &&
+        prev.word.from === word.from &&
+        prev.line.start === line.start &&
+        prev.answer.kind === "items"
           ? prev.answer.items[prev.selected]?.insert
           : undefined;
       const selected =
@@ -1114,7 +1187,7 @@ function RegistrationPath({
               ),
             )
           : 0;
-      return { answer, word, selected };
+      return { answer, word, line, selected };
     });
   }
   useLayoutEffect(() => {
@@ -1123,15 +1196,16 @@ function RegistrationPath({
     if (selection) input.setSelectionRange(...selection);
     else input.setSelectionRange(input.value.length, input.value.length);
     const flush = controller.registerPromptFlush(() => {
-      draft.pathState = { selection: selectionOf(input), closed: closed.current };
+      draft.pathState = { selection: selectionOf(input), closed: closedLine.current };
     });
     const stop = completion.subscribe(refresh);
     const focus = controller.registerPromptFocus(() => input.focus());
     const update = controller.registerPromptUpdate((text) => {
       input.value = text;
       controller.setPromptDraft(input.value);
-      closed.current = false;
-      refresh();
+      closedLine.current = pathLineAt(input.value, input.value.length).text;
+      setRows(lineRows(input.value));
+      setPopup(null);
     });
     const state = controller.snapshot();
     if (
@@ -1153,13 +1227,25 @@ function RegistrationPath({
     const input = path.current!;
     if (popup?.answer.kind !== "items") return;
     const item = popup.answer.items[index];
-    const inserted = acceptCompletion(input.value, popup.word, item.insert, item.continues);
+    if (!item) return;
+    const inserted = insertLineCompletion(
+      input.value,
+      popup.line,
+      popup.word,
+      item.insert,
+      item.continues ?? false,
+    );
     input.value = inserted.text;
     input.setSelectionRange(inserted.cursor, inserted.cursor);
     controller.setPromptDraft(inserted.text);
-    closed.current = !item.continues;
-    if (item.continues) refresh();
-    else setPopup(null);
+    setRows(lineRows(inserted.text));
+    if (item.continues) {
+      closedLine.current = null;
+      refresh();
+    } else {
+      closedLine.current = item.insert;
+      setPopup(null);
+    }
   }
   function place(el: HTMLDivElement | null) {
     if (!el) return;
@@ -1190,15 +1276,17 @@ function RegistrationPath({
       observer?.disconnect();
     };
   }
-  function keyDown(e: KeyboardEvent<HTMLInputElement>) {
+  function keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     e.stopPropagation();
     if (e.nativeEvent.isComposing || composing.current) return;
+    if (e.key === "Enter" && e.shiftKey) return;
     const token = eventKey(e);
     if (!token) return;
     const action = controller.completionAction(token);
     if (popup && (token === "<Esc>" || action === "prompt.completion.close")) {
       e.preventDefault();
-      closed.current = true;
+      const cursor = e.currentTarget.selectionStart ?? e.currentTarget.value.length;
+      closedLine.current = pathLineAt(e.currentTarget.value, cursor).text;
       setPopup(null);
       return;
     }
@@ -1227,15 +1315,13 @@ function RegistrationPath({
       cancel();
     } else if (token === "<CR>") {
       e.preventDefault();
+      if (draft.saving) return;
       void controller.submitPrompt(e.currentTarget.value);
     } else if (e.key === "Tab") {
       e.preventDefault();
       (e.shiftKey || submit.current?.disabled ? button : submit).current?.focus();
     }
   }
-  const enter = controller.completionAction("<CR>");
-  const registers =
-    !popup || (enter !== "prompt.completion.close" && (popup.answer.kind !== "items" || !enter));
   return (
     <>
       <label className="mb-1.5 block text-xs font-bold">
@@ -1243,20 +1329,23 @@ function RegistrationPath({
         <span className="font-normal text-muted">Git リポジトリかディレクトリ</span>
       </label>
       <div className="registration-path relative">
-        <input
+        <textarea
           data-1p-ignore=""
           ref={path}
-          type="text"
+          rows={rows}
           autoComplete="off"
           spellCheck={false}
-          className="block h-9 w-full rounded-md border border-line bg-surface px-3 font-mono text-sm focus:outline-2 focus:outline-accent"
+          className="block w-full resize-none rounded-md border border-line bg-surface px-3 py-1.5 font-mono text-sm leading-6 focus:outline-2 focus:outline-accent disabled:opacity-60"
           aria-label="プロジェクトのパス"
           defaultValue={controller.promptText()}
+          disabled={draft.saving}
           onKeyDown={keyDown}
           onSelect={refresh}
           onChange={(e) => {
-            closed.current = false;
+            closedLine.current = null;
+            if (draft.errors.length) draft.errors = [];
             controller.setPromptDraft(e.target.value);
+            setRows(lineRows(e.target.value));
             refresh();
           }}
           onFocus={() => {
@@ -1284,9 +1373,18 @@ function RegistrationPath({
         ) : null}
       </div>
       <div className="mt-1.5 text-xs text-muted">
-        {registers ? "Enter 登録する　" : null}
-        {popup ? "Esc 候補を閉じる" : "Esc キャンセル"}
+        {popup ? "Esc 候補を閉じる" : "Enter 登録する　Shift+Enter 改行　Esc キャンセル"}
       </div>
+      {draft.errors.length ? (
+        <ul
+          role="alert"
+          className="mt-1 max-h-16 overflow-y-auto text-[12px] text-wait wrap-anywhere"
+        >
+          {draft.errors.map((error, index) => (
+            <li key={index}>{error}</li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }

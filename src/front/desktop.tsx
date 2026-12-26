@@ -91,6 +91,8 @@ import { createImeEngine } from "./ime/engine";
 import { loadAnthyWasm } from "./ime/anthy-wasm";
 import { allWorkspacesId } from "../shared/api/workspaces";
 import { registerSwitcher } from "./components/switcher/Switcher";
+import { registerProjectRemoval } from "./components/ProjectRemovalFinder";
+import { createProjectRemoval } from "./lib/projects/removal";
 import { createSwitcherApi } from "./lib/switcher/api";
 import type { Candidate, OpenPlan } from "./lib/switcher/candidates";
 import { createRecentLog, type RecentLog } from "./lib/switcher/recent";
@@ -557,7 +559,6 @@ function startDesktop(
     rememberTerminal: worktrees.rememberTerminal,
   });
   const treeTerminals = { open: worktrees.openFromTree, end: worktreeApi.endTerminal };
-  const stopTreeActions = registerTreeActions(controller, inbox, rowActions, treeTerminals);
   const stopWorktrees = worktrees.start();
   const saves = inputs?.saves ?? new SettingsSaves();
   const stopSaves = controller.onLeave(saves.clear);
@@ -574,6 +575,20 @@ function startDesktop(
       conversations.subscribeChanges("app", receive),
     projectForConversation: conversations.projectForConversation,
   };
+  const removal = createProjectRemoval({
+    controller,
+    api: projectSettings.api,
+    projects: inbox.projects,
+    workspaces,
+    reloadOnListChange: true,
+  });
+  const stopTreeActions = registerTreeActions(
+    controller,
+    inbox,
+    rowActions,
+    treeTerminals,
+    removal,
+  );
   const stopControls = registerWorkspaceControls(
     controller,
     workspaces,
@@ -581,6 +596,43 @@ function startDesktop(
     createWorkspaceApi(request),
     inputs,
   );
+  const stopProjectRegister = controller.actions.register({
+    name: "project.register",
+    label: "プロジェクトを登録する",
+    group: "そのほか",
+    where: "どこでも",
+    run: (context) => {
+      if (context.view === "keymap") return;
+      controller.options.workspace?.register();
+    },
+  });
+  const stopRemovalFinder = registerProjectRemoval(controller, {
+    api: createSwitcherApi(request),
+    remove: (ids, context) => {
+      const opening = controller.screenOpening();
+      const interaction = controller.interactionRevision();
+      const { promptId, splitId } = controller.snapshot();
+      const isCurrent = () => {
+        const state = controller.snapshot();
+        return (
+          controller.screenOpening() === opening &&
+          state.active === context.window &&
+          state.splitId === splitId &&
+          state.mode === "NORMAL" &&
+          state.promptId === promptId &&
+          !state.prompt &&
+          !state.commandFocused
+        );
+      };
+      const isStillWaiting = () => isCurrent() && controller.interactionRevision() === interaction;
+      void removal.start({ targets: ids, context, isCurrent, isStillWaiting });
+    },
+    subscribeUpdates: (receive) => conversations.subscribeChanges("inbox", () => receive()),
+    watchResize: (receive) => {
+      window.addEventListener("resize", receive);
+      return () => window.removeEventListener("resize", receive);
+    },
+  });
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
   const improvementPlaceKey = "mantra.improvements.place";
@@ -800,6 +852,9 @@ function startDesktop(
     stopMembership();
     stopProjects();
     stopSwitcher();
+    stopRemovalFinder();
+    stopProjectRegister();
+    removal.dispose();
     stopRecording();
     stopControls();
     stopCenter();

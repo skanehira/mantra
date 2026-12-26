@@ -701,7 +701,7 @@ export function SettingsForm({ controller, section, global, project, save }: For
     settingsPositionKey(controller.splitUrl(splitId), controller.splitEntry(splitId)),
   );
   const projectName = section?.project?.name ?? "プロジェクト";
-  const agent = section?.fields.agent?.name ?? "settings.project.register";
+  const agent = section?.fields.agent?.name ?? "project.register";
   const first = (tab: Tab) => (tab === "global" ? firstGlobal : agent);
   const [remembered] = useState(() =>
     controller.options.restoringPosition === false
@@ -711,6 +711,12 @@ export function SettingsForm({ controller, section, global, project, save }: For
   const [tab, setTab] = useState<Tab>(() =>
     remembered ? settingsTab(remembered) : section?.startAtProject ? "project" : "global",
   );
+  const viewSplit = splitId ?? controller.splitWindows.focused;
+  const viewProject = section?.project?.id ?? null;
+  useLayoutEffect(() => {
+    controller.setSettingsView(viewSplit, { tab, projectId: viewProject });
+  }, [controller, viewSplit, tab, viewProject]);
+  useLayoutEffect(() => () => controller.clearSettingsView(viewSplit), [controller, viewSplit]);
   const [query, setQuery] = useState("");
   const [selectedResult, setSelectedResult] = useState<string>();
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);

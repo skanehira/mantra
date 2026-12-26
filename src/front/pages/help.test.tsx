@@ -159,19 +159,19 @@ describe("ヘルプとキーの設定", () => {
 
   it("別タブの更新で増えた重なりは、承認を取り直したあと一括で外す", async () => {
     const f = mountHelp();
-    const first = { keys: "<Space>Pp", context: "normal", to: { action: "open" } } as const;
+    const first = { keys: "<Space>Yp", context: "normal", to: { action: "open" } } as const;
     const newConflict = {
-      keys: "<Space>Pq",
+      keys: "<Space>Yq",
       context: "normal",
       to: { action: "jump.back" },
     } as const;
     const unrelated = { keys: "<Space>U", context: "normal", to: { action: "open" } } as const;
     await act(async () => f.remote([first]));
-    await act(async () => f.controller.command(":map <Space>P timeline.open"));
-    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space P p");
+    await act(async () => f.controller.command(":map <Space>Y timeline.open"));
+    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space Y p");
     await act(async () => f.remote([first, newConflict, unrelated]));
     await act(async () => answer(f.controller, "y"));
-    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space P q");
+    expect(screen.getByLabelText("操作の確認").textContent).toContain("Space Y q");
     expect(f.put).not.toHaveBeenCalled();
     await act(async () => answer(f.controller, "y"));
     expect(f.put).toHaveBeenCalledExactlyOnceWith([
@@ -180,7 +180,7 @@ describe("ヘルプとキーの設定", () => {
       unrelated,
       { keys: first.keys, context: "normal", to: null },
       { keys: newConflict.keys, context: "normal", to: null },
-      { keys: "<Space>P", context: "normal", to: { action: "timeline.open" } },
+      { keys: "<Space>Y", context: "normal", to: { action: "timeline.open" } },
     ]);
     expect(f.controller.entries()).toContainEqual(unrelated);
     act(() => f.unregister());
@@ -540,5 +540,34 @@ it("ヘルプのコマンドの節に :! と :r! の行を出す", () => {
     "シェルコマンドの出力を入力欄に入れる",
     "—",
     "共通",
+  ]);
+});
+
+it("ヘルプの「そのほか」にプロジェクトの登録と解除の行を出す", () => {
+  const controller = new BufferController();
+  controller.actions.register({
+    name: "project.register",
+    label: "プロジェクトを登録する",
+    group: "そのほか",
+    where: "どこでも",
+    run: () => {},
+  });
+  controller.actions.register({
+    name: "project.remove",
+    label: "プロジェクトの登録を解除する",
+    group: "そのほか",
+    where: "どこでも",
+    run: () => {},
+  });
+  const rows = helpLines(controller.entries(), controller.actions, controller.commands, "help");
+  expect(
+    rows
+      .filter(
+        (line) => line.cols?.[2] === "project.register" || line.cols?.[2] === "project.remove",
+      )
+      .map((line) => line.cols),
+  ).toEqual([
+    ["Space P", "プロジェクトを登録する", "project.register", "どこでも"],
+    ["Space D", "プロジェクトの登録を解除する", "project.remove", "どこでも"],
   ]);
 });

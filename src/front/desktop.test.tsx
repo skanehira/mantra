@@ -1943,3 +1943,182 @@ it("背景の分割ウィンドウの会話を読み込んでも、操作中の�
     stock: true,
   });
 });
+
+it("（US-001）一覧で Space P を押すと登録の欄が開き、Esc で閉じると元の画面にフォーカスを戻す", async () => {
+  const f = await setup();
+  await f.open("/");
+  await f.connect();
+  const board = await screen.findByLabelText("一覧のボード");
+  act(() => board.focus());
+  press(board, "<Space>P");
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  expect(screen.getByRole("textbox", { name: "プロジェクトのパス" })).toBeDisabled();
+  press(target, "<Esc>");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  expect(board).toHaveFocus();
+});
+
+it("（US-001）キーの割り当ての画面では Space P と Space D で登録の欄も解除の窓も開かない", async () => {
+  const f = await setup();
+  await f.open("/settings?section=keymap");
+  await f.connect();
+  const row = await screen.findByRole("button", { name: "開く・実行するを編集" });
+  act(() => row.focus());
+  press(row, "<Space>P");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  press(row, "<Space>D");
+  expect(screen.queryByRole("dialog", { name: "登録を解除する" })).toBeNull();
+});
+
+it("（US-001）ワークスペースが 1 つも無い画面では Space P で登録の欄を開かない", async () => {
+  const f = await setup();
+  f.sqlite.exec("DELETE FROM projects; DELETE FROM workspaces;");
+  await f.open("/");
+  expect(
+    await screen.findByText("ワークスペースがありません。最初のワークスペースを作成してください。"),
+  ).toBeVisible();
+  const name = screen.getByRole("textbox", { name: "名前" });
+  act(() => name.focus());
+  press(name, "<Space>P");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+});
+
+it("（US-001）プロジェクトのボードで Space D を押すと、そのプロジェクトを選んだ状態で解除の窓が開く", async () => {
+  const f = await setup();
+  await f.open("/projects/p");
+  await f.connect();
+  const board = await screen.findByLabelText("予約のボード");
+  act(() => board.focus());
+  press(board, "<Space>D");
+  const dialog = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(dialog).findAllByRole("option");
+  expect(
+    within(dialog)
+      .getAllByRole("option")
+      .map((option) => [
+        option.textContent?.includes("予約"),
+        option.getAttribute("aria-selected"),
+      ]),
+  ).toEqual([
+    [true, "true"],
+    [false, "false"],
+  ]);
+  expect(within(dialog).getByText("選んだ 1 件")).toBeVisible();
+  press(within(dialog).getByRole("combobox"), "<Esc>");
+  expect(screen.queryByRole("dialog", { name: "登録を解除する" })).toBeNull();
+});
+
+it("（US-001）設定のプロジェクトのタブで Space D を押すとそのプロジェクトが選ばれ、「全体」のタブでは選ばれない", async () => {
+  const f = await setup();
+  await f.open("/settings?project=p");
+  await f.connect();
+  const settings = await screen.findByRole("region", { name: "設定" });
+  await within(settings).findByRole("tab", { name: "予約", selected: true });
+  const agent = within(settings).getByRole("button", { name: /^エージェント$/ });
+  act(() => agent.focus());
+  press(agent, "<Space>D");
+  const fromProjectTab = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(fromProjectTab).findAllByRole("option");
+  expect(within(fromProjectTab).getByText("選んだ 1 件")).toBeVisible();
+  press(within(fromProjectTab).getByRole("combobox"), "<Esc>");
+  await waitFor(() => expect(agent).toHaveFocus());
+  press(agent, "h");
+  await waitFor(() =>
+    expect(within(settings).getByRole("tab", { name: "全体", selected: true })).toBeVisible(),
+  );
+  press(document.activeElement as HTMLElement, "<Space>D");
+  const fromGlobalTab = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(fromGlobalTab).findAllByRole("option");
+  expect(within(fromGlobalTab).getByText("選んだ 0 件")).toBeVisible();
+  press(within(fromGlobalTab).getByRole("combobox"), "<Esc>");
+});
+
+it("（US-001）会話の画面で入力欄を開いていたときは、Space P で入力欄を閉じて登録の欄を開き、書きかけは残る", async () => {
+  const f = await setup();
+  const c1 = "00000000000000000000000031";
+  f.seedConversation(c1, "p", "会話1", "一行目");
+  f.sqlite
+    .prepare("INSERT INTO drafts(conversation_id,text,updated_at,updated_by) VALUES (?,?,1,'pc')")
+    .run(c1, "書きかけ");
+  await f.open("/conversations/" + c1);
+  await f.connect();
+  const region = await screen.findByRole("region", { name: "会話1" });
+  const main = within(region).getByRole("textbox", { name: "バッファ" });
+  act(() => main.focus());
+  press(main, "i");
+  const prompt = await screen.findByRole("textbox", { name: "指示" });
+  expect(prompt.textContent).toBe("書きかけ");
+  press(prompt, "<Esc>");
+  press(prompt, "<C-w>k");
+  expect(main).toHaveFocus();
+  press(main, "<Space>P");
+  const target = await screen.findByRole("button", { name: "登録先のワークスペース" });
+  expect(target).toHaveFocus();
+  expect(screen.queryByRole("textbox", { name: "指示" })).toBeNull();
+  press(target, "<Esc>");
+  expect(screen.queryByRole("button", { name: "登録先のワークスペース" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "指示" })).toBeNull();
+  expect(main).toHaveFocus();
+  press(main, "i");
+  expect((await screen.findByRole("textbox", { name: "指示" })).textContent).toBe("書きかけ");
+});
+
+it("（US-001）左のツリーのプロジェクトの行にフォーカスして dd を押すと確認が出て、y でそのプロジェクトの登録が解除される", async () => {
+  const f = await setup();
+  await f.startWork();
+  await f.open("/");
+  await f.connect();
+  const tree = await screen.findByRole("region", { name: "mantra" });
+  const row = tree.querySelector<HTMLButtonElement>('[data-focus="project:p"]')!;
+  act(() => row.focus());
+  press(row, "dd");
+  await waitFor(() =>
+    expect(screen.getByLabelText("操作の確認").textContent).toBe(
+      "プロジェクト「予約」の登録を解除しますか? AI を止める会話 1 件があります。 リポジトリのファイルは消しません。 (y / n)",
+    ),
+  );
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "y" });
+  });
+  await waitFor(() =>
+    expect(
+      f.sqlite.prepare("SELECT removed_at FROM projects WHERE id = 'p'").get() as {
+        removed_at: number | null;
+      },
+    ).toEqual({ removed_at: expect.any(Number) }),
+  );
+  await waitFor(() => expect(tree.querySelector('[data-focus="project:p"]')).toBeNull());
+});
+
+it("（US-001）解除の窓で 2 つのプロジェクトを選んで Enter を押すと、選んだ件数と止まる会話の件数が確認に出て、y でまとめて登録が解除される", async () => {
+  const f = await setup();
+  await f.startWork();
+  await f.open("/");
+  await f.connect();
+  const list = await screen.findByLabelText("一覧のボード");
+  act(() => list.focus());
+  press(list, "<Space>D");
+  const dialog = await screen.findByRole("dialog", { name: "登録を解除する" });
+  await within(dialog).findAllByRole("option");
+  press(within(dialog).getByRole("combobox"), "<Tab><Down><Tab>");
+  expect(within(dialog).getByText("選んだ 2 件")).toBeVisible();
+  press(within(dialog).getByRole("combobox"), "<CR>");
+  await waitFor(() =>
+    expect(screen.getByLabelText("操作の確認").textContent).toBe(
+      "選んだ 2 件のプロジェクトの登録を解除しますか? AI を止める会話 1 件があります。 リポジトリのファイルは消しません。 (y / n)",
+    ),
+  );
+  await act(async () => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "y" });
+  });
+  await waitFor(() => {
+    const rows = f.sqlite
+      .prepare("SELECT id, removed_at FROM projects WHERE id IN ('p', 'q') ORDER BY id")
+      .all() as { id: string; removed_at: number | null }[];
+    expect(rows.every((row) => typeof row.removed_at === "number")).toBe(true);
+  });
+  const tree = screen.getByRole("region", { name: "mantra" });
+  await waitFor(() => expect(tree.querySelector('[data-focus="project:p"]')).toBeNull());
+  expect(tree.querySelector('[data-focus="project:q"]')).toBeNull();
+});

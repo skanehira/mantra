@@ -44,6 +44,8 @@ const normal: [string, string][] = [
   ["<Leader>p", "switcher.open"],
   ["<Leader>m", "tree.toggle"],
   ["<Leader>x", "agent.stop"],
+  ["<Leader>P", "project.register"],
+  ["<Leader>D", "project.remove"],
   ["i", "prompt.open"],
   ["a", "prompt.open"],
   ["dd", "item.delete"],

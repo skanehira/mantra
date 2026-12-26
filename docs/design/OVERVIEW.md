@@ -127,7 +127,7 @@ stateDiagram-v2
 | 会話する | [コマンド行のシェルコマンド](features/command-line-shell.md) | コマンド行でシェルコマンドを実行し、出力を入力欄に入れる |
 | 会話する | [入力欄の日本語入力](features/prompt-ime.md) | IME を切り替えず、入力欄でローマ字から日本語に変換する |
 | worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する |
-| 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録し、全体とプロジェクトごとに AI の動かし方を決める |
+| 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録・解除し、全体とプロジェクトの AI の動かし方を決める |
 | 設定と運用 | [AI のエージェント](features/agent.md) | 全体・プロジェクト・会話の設定で Claude Code の接続先とモデルを選ぶ |
 | 設定と運用 | [ハーネス](features/harness.md) | ハーネスを mantra に置き、会話の AI に渡す。改善案は main に直で入れる |
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |

@@ -3,7 +3,9 @@ import type {
   CompletionAnswer,
   CompletionItem,
   CompletionSpec,
+  CompletionWord,
 } from "../../buffer/completion-window";
+import { acceptCompletion, findCompletionWord } from "../../buffer/completion-window";
 import { createDirectoryListings, matchDirectoryEntries } from "../../buffer/directory-listings";
 
 function splitPathWord(word: string): { directory: string; prefix: string } | null {
@@ -22,6 +24,39 @@ export function pathItems(word: string, listing: PathCandidates): CompletionItem
       ? { insert, label: insert, description: "Git リポジトリ" }
       : { insert, label: insert, description: "", continues: true };
   });
+}
+
+export type PathLine = { start: number; end: number; text: string; cursor: number };
+
+export function pathLineAt(value: string, cursor: number): PathLine {
+  const position = Math.max(0, Math.min(cursor, value.length));
+  const start = value.lastIndexOf("\n", position - 1) + 1;
+  const newline = value.indexOf("\n", position);
+  const end = newline < 0 ? value.length : newline;
+  return { start, end, text: value.slice(start, end), cursor: position - start };
+}
+
+export function completionForLine(
+  value: string,
+  cursor: number,
+  completion: CompletionSpec,
+): { line: PathLine; word: CompletionWord; answer: CompletionAnswer } | null {
+  const line = pathLineAt(value, cursor);
+  const word = findCompletionWord(line.text, line.cursor, completion.sources);
+  if (!word) return null;
+  return { line, word, answer: completion.sources[word.index].query(word.query) };
+}
+
+export function insertLineCompletion(
+  value: string,
+  line: PathLine,
+  word: CompletionWord,
+  insert: string,
+  continues: boolean,
+): { text: string; cursor: number } {
+  const accepted = acceptCompletion(line.text, word, insert, continues);
+  const text = value.slice(0, line.start) + accepted.text + value.slice(line.end);
+  return { text, cursor: line.start + accepted.cursor };
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));

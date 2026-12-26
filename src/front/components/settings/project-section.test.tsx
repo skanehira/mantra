@@ -386,6 +386,13 @@ async function setup(
     subscribeInbox: (receive: (message?: ServerMessage) => void) =>
       conversation.subscribeChanges("inbox", receive),
   };
+  controller.actions.register({
+    name: "project.register",
+    label: "プロジェクトを登録する",
+    group: "そのほか",
+    where: "どこでも",
+    run: () => controller.options.workspace?.register(),
+  });
   disposals.push(
     registerWorkspaceControls(controller, workspaces, projects.api, createWorkspaceApi(fetcher)),
   );
@@ -622,7 +629,9 @@ it("登録がなければ空の案内と登録の操作を出す", async () => {
   });
   const input = await screen.findByRole("textbox", { name: "プロジェクトのパス" });
   await app.typeAndSave("/tmp/already-registered");
-  expect(app.notify).toHaveBeenLastCalledWith("すでに登録されています", "error");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "/tmp/already-registered: すでに登録されています",
+  );
   expect(input).toHaveValue("/tmp/already-registered");
   expect(app.navigate).not.toHaveBeenCalled();
 });

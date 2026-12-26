@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
 import { Frame } from "../../buffer/Frame";
@@ -32,7 +32,7 @@ const projectGroups: Group[] = [
       {
         label: "登録",
         content: (
-          <button type="button" data-focus="settings.project.register">
+          <button type="button" data-focus="project.register">
             登録
           </button>
         ),
@@ -109,7 +109,7 @@ it("背景の分割ウィンドウの設定画面は、マウント・タブの�
       inSettings: true,
       focused: true,
     },
-    saved: "settings.project.register",
+    saved: "project.register",
     otherKey: null,
   });
 });
@@ -154,4 +154,61 @@ it("背景の分割ウィンドウの設定画面は、その分割の URL と e
     await controller.jumpBack();
   });
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "プロジェクト" }));
+});
+
+it("設定の画面は分割ウィンドウごとに選んでいるタブと表示中のプロジェクトを知らせ、画面を離れたら捨てる", async () => {
+  const controller = new BufferController({ url: "/settings?project=p1" });
+  await controller.openInNewSplit("vertical", "/settings?project=p2", "none", "e2");
+  const withProject = (id: string, name: string): ProjectSection => ({
+    ...section(false),
+    project: {
+      id,
+      name,
+      path: `/tmp/${id}`,
+      defaultBranch: "main",
+      agent: "claude",
+      apiProvider: null,
+      model: null,
+      modelApiProvider: null,
+      resolvedAgent: "claude",
+      resolvedApiProvider: "default",
+      resolvedModel: null,
+      permissionMode: "bypassPermissions",
+      settingsRevision: 0,
+      stopTargetCount: 0,
+    },
+    startAtProject: true,
+  });
+  const view = render(
+    <Layout
+      controller={controller}
+      main={null}
+      renderSplit={(id) => (
+        <SettingsForm
+          key={id}
+          controller={controller}
+          section={withProject(id === "w1" ? "p1" : "p2", id === "w1" ? "予約" : "注文")}
+          global={globalGroups}
+          project={projectGroups}
+          save={vi.fn()}
+        />
+      )}
+    />,
+  );
+  expect({
+    w1: controller.settingsView("w1"),
+    w2: controller.settingsView("w2"),
+  }).toEqual({
+    w1: { tab: "project", projectId: "p1" },
+    w2: { tab: "project", projectId: "p2" },
+  });
+  const first = document.querySelector<HTMLElement>('[data-split-window="w1"]')!;
+  fireEvent.click(within(first).getByRole("tab", { name: "全体" }));
+  expect(controller.settingsView("w1")).toEqual({ tab: "global", projectId: "p1" });
+  expect(controller.settingsView("w2")).toEqual({ tab: "project", projectId: "p2" });
+  view.unmount();
+  expect({
+    w1: controller.settingsView("w1"),
+    w2: controller.settingsView("w2"),
+  }).toEqual({ w1: undefined, w2: undefined });
 });

@@ -72,10 +72,10 @@ test.prop([fc.constantFrom("back", "future", "vim"), fc.constantFrom("normal", "
     );
     const to = previous === "vim" ? { keys: "<S-j>" } : { action: previous };
     const custom = [
-      { context, keys: "<Leader><S-p>", to: { keys: "<S-j>" } },
+      { context, keys: "<Leader><S-k>", to: { keys: "<S-j>" } },
       { context, keys: "Z", to: { action: "stock.question" } },
     ];
-    const history = ["Qq", "QP"].flatMap((keys) => [
+    const history = ["Qq", "QY"].flatMap((keys) => [
       { keys, context, to },
       { keys, context, to: null },
     ]);

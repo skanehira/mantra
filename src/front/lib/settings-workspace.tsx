@@ -68,13 +68,6 @@ export function registerSettingsCommands(
         group: "開く・戻る",
       },
       {
-        name: "settings.project.register",
-        label: "プロジェクトを登録する",
-        where: "設定",
-        views: ["settings"],
-        group: "そのほか",
-      },
-      {
         name: "settings.project.usage",
         label: "利用量を見る",
         where: "設定",

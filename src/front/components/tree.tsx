@@ -24,6 +24,7 @@ import { decideProjectDrop, type DragRect, type ProjectBlockGeometry } from "./t
 import { ConversationApiError } from "../lib/conversation/api";
 import type { InboxStore } from "../lib/inbox-store";
 import { projectColor } from "../lib/project-color";
+import type { ProjectRemoval } from "../lib/projects/removal";
 import { routeUrl, type Route } from "../lib/routes";
 import type { RowActions } from "../pages/inbox";
 import { NfIcon, type NfIconName } from "./NfIcon";
@@ -987,6 +988,7 @@ export function Tree({
                     <button
                       type="button"
                       {...navigation}
+                      data-removable=""
                       onClick={(event) => {
                         if (suppressClick.current) {
                           suppressClick.current = false;
@@ -1179,6 +1181,7 @@ export function registerTreeActions(
   store: InboxStore,
   rows: RowActions,
   terminals: Pick<TreeTerminalActions, "end">,
+  removal?: Pick<ProjectRemoval, "start">,
 ) {
   const remove = controller.registerActionInterceptor("item.delete", {
     views: ["tree"],
@@ -1187,6 +1190,7 @@ export function registerTreeActions(
       const data = store.projects.snapshot().data;
       const urgent = data?.urgent.find((value) => `urgent:${value.key}` === line);
       const id = urgent?.key ?? line?.replace(/^(project:[^:]+|home):/, "");
+      const project = data?.projects.find((value) => `project:${value.id}` === line);
       const conversation = data?.projects
         .flatMap((project) =>
           project.conversations.map((value) => ({ ...value, projectId: project.id })),
@@ -1196,7 +1200,34 @@ export function registerTreeActions(
         ...(data?.projects.flatMap((project) => project.terminals) ?? []),
         ...(data?.homeTerminals ?? []),
       ].find((value) => `terminal:${value.id}` === id);
-      if (conversation)
+      if (project && removal) {
+        const opening = controller.screenOpening();
+        const interaction = controller.interactionRevision();
+        const promptId = controller.snapshot().promptId;
+        const rowId = line;
+        const isCurrent = () => {
+          const state = controller.snapshot();
+          return (
+            controller.screenOpening() === opening &&
+            state.active === context.window &&
+            state.mode === "NORMAL" &&
+            state.promptId === promptId &&
+            !state.prompt &&
+            !state.commandFocused &&
+            controller.windowPosition("tree")?.id === rowId &&
+            store.projects.snapshot().data?.projects.some((value) => value.id === project.id) ===
+              true
+          );
+        };
+        const isStillWaiting = () =>
+          isCurrent() && controller.interactionRevision() === interaction;
+        void removal.start({
+          targets: [project.id],
+          context,
+          isCurrent,
+          isStillWaiting,
+        });
+      } else if (conversation)
         rows.closeConversation(
           conversation.id,
           conversation.title || "(題名なし)",

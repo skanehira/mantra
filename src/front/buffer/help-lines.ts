@@ -167,6 +167,10 @@ const actionOrder = new Map(
     "search.open",
     "terminal.open",
     "terminal.normal",
+    "field.increment",
+    "field.decrement",
+    "project.register",
+    "project.remove",
   ].map((name, index) => [name, index]),
 );
 
