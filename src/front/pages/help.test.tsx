@@ -100,60 +100,30 @@ describe("ヘルプとキーの設定", () => {
     expect(screen.getByRole("alert").textContent).toContain("コマンド :h はありません");
   });
 
-  it("Vim のキー列への割り当てを今のヘルプへ出し、外したら消す", async () => {
+  it("組み込みの Vim の移動と選択のキーと :map で Vim のキー列に割り当てたキーはヘルプに出ず、コマンドの節で終わる", async () => {
     const f = mountHelp();
+    const rows = () =>
+      helpLines(f.controller.entries(), f.controller.actions, f.controller.commands, "help");
+    const before = rows();
+    expect(before.filter((line) => line.kind === "heading").map((line) => line.text)).toEqual([
+      "開く・戻る",
+      "ウィンドウ",
+      "会話",
+      "質問と指示",
+      "そのほか",
+      "設定と左のツリー",
+      "コマンド",
+    ]);
+    expect(
+      before.filter((line) => line.text.includes("バッファだけ") || line.text.includes("Vim:")),
+    ).toEqual([]);
     await act(async () => f.controller.command(":map <Space>T j"));
-    await waitFor(() => {
-      const line = screen.getByText("Vim: j").closest('[role="option"]');
-      expect(line?.textContent).toContain("Space T");
-      expect(line?.textContent).toContain("Normal");
-    });
-    await act(async () => f.controller.command(":unmap <Space>T"));
-    await waitFor(() => expect(screen.queryByText("Vim: j")).toBeNull());
-    act(() => f.unregister());
-  });
-
-  it("部品のウィンドウで何もしない組み込みのキーには「バッファだけ」と書き、ターミナルの Normal モードで使えるキーにはその場所も書く", async () => {
-    const f = mountHelp();
-    await act(async () => {});
-    const nativeKeys = helpLines(
-      f.controller.entries(),
-      f.controller.actions,
-      f.controller.commands,
-    )
-      .at(-1)
-      ?.text.split("、");
-    expect(nativeKeys).toEqual(
-      expect.arrayContaining([
-        "f (バッファだけ)",
-        "h (バッファ・ターミナルの Normal モード)",
-        "$ (バッファ・ターミナルの Normal モード)",
-        "j (ターミナルの Normal モードも)",
-        "{",
-        "Ctrl+f (ターミナルの Normal モードも)",
-        "Ctrl+b (ターミナルの Normal モードも)",
-        "← (バッファ・ターミナルの Normal モード)",
-        "→ (バッファ・ターミナルの Normal モード)",
-        "↓ (ターミナルの Normal モードも)",
-        "↑ (ターミナルの Normal モードも)",
-      ]),
-    );
-    act(() => f.unregister());
-  });
-
-  it("上書きした組み込みキーを以前の Vim 動作として案内しない", async () => {
-    const f = mountHelp();
-    const nativeKeys = () =>
-      helpLines(f.controller.entries(), f.controller.actions, f.controller.commands)
-        .at(-1)
-        ?.text.split("、");
-    expect(nativeKeys()).toContain("j (ターミナルの Normal モードも)");
-    await act(async () => f.controller.command(":map j timeline.open"));
-    await act(async () => answer(f.controller, "y"));
-    expect(nativeKeys()).not.toContain("j (ターミナルの Normal モードも)");
-    expect(nativeKeys()).toContain("k (ターミナルの Normal モードも)");
-    await act(async () => f.controller.command(":unmap j"));
-    expect(nativeKeys()).toContain("j (ターミナルの Normal モードも)");
+    await act(async () => f.controller.command(":map X j"));
+    expect(f.controller.entries().filter((entry) => entry.to && "keys" in entry.to)).toEqual([
+      { keys: "<Space>T", context: "normal", to: { keys: "j" } },
+      { keys: "X", context: "normal", to: { keys: "j" } },
+    ]);
+    expect(rows()).toEqual(before);
     act(() => f.unregister());
   });
 
@@ -336,19 +306,10 @@ describe("ヘルプとキーの設定", () => {
     act(() => f.unregister());
   });
 
-  it("割り当て直せる動作の行には :map で使う名前を、組み込みのキーとコマンドの行には「—」を名前の列に出し、先頭で名前の使い方を案内する", async () => {
+  it("割り当て直せる動作の行には :map で使う名前を、コマンドの行には「—」を名前の列に出し、先頭で名前の使い方を案内する", async () => {
     const f = mountHelp();
-    await act(async () => f.controller.command(":map <Space>T j"));
     const rows = () =>
       helpLines(f.controller.entries(), f.controller.actions, f.controller.commands, "help");
-    await waitFor(() =>
-      expect(rows().find((line) => line.text.includes("Vim: j"))?.cols).toEqual([
-        "Space T",
-        "Vim: j",
-        "—",
-        "Normal",
-      ]),
-    );
     expect({
       notes: rows()
         .filter((line) => line.kind === "note")

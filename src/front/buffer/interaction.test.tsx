@@ -2756,7 +2756,7 @@ it("プレフィックス変更後は新しい候補からだけ操作し、同�
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it("メニューの候補は同じキーの通常動作より行の動作を優先し、Vim の右辺も案内する", async () => {
+it("メニューの候補は同じキーの通常動作より行の動作を優先し、Vim の右辺はプレフィックスで始まるものだけ案内する", async () => {
   const controller = new BufferController({
     keymap: {
       load: async () => ({
@@ -2766,6 +2766,7 @@ it("メニューの候補は同じキーの通常動作より行の動作を優�
           { context: "normal", keys: "<Leader>Q", to: { action: "menu.next" } },
           { context: "normal", keys: "<Leader>Q", to: { action: "back" } },
           { context: "normal", keys: "<Leader>Z", to: { keys: "j" } },
+          { context: "normal", keys: "X", to: { keys: "j" } },
           { context: "normal", keys: "<Leader>sZ", to: { action: "back" } },
         ],
       }),

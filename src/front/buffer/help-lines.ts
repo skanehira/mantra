@@ -4,65 +4,8 @@ import type { ActionInfo, ActionRegistry, HelpGroup, KeymapEntry } from "./keyma
 import { displayKeys } from "./keymap/notation";
 import { defaultKeymap } from "./keymap/defaults";
 import { contextNames } from "../components/settings/keymap-fields";
-import { vimKeys } from "./keymap/vim-builtins";
 import type { LineInfo } from "./line";
 import type { CommandInfo, CommandRegistry } from "./commands";
-const bufferOnlyKeys = new Set([
-  "h",
-  "l",
-  "w",
-  "b",
-  "e",
-  "0",
-  "^",
-  "$",
-  "f",
-  "t",
-  ";",
-  ",",
-  "*",
-  "iw",
-  "aw",
-  'i"',
-  'a"',
-  "i(",
-  "a(",
-  "<Left>",
-  "<Right>",
-]);
-const pagingAndArrowKeys = ["<C-f>", "<C-b>", "<Left>", "<Right>", "<Down>", "<Up>"];
-const terminalKeys = new Set([
-  "h",
-  "j",
-  "k",
-  "l",
-  "w",
-  "b",
-  "e",
-  "0",
-  "^",
-  "$",
-  "gg",
-  "G",
-  "<C-d>",
-  "<C-u>",
-  "/",
-  "?",
-  "n",
-  "N",
-  "v",
-  "V",
-  "y",
-  ...pagingAndArrowKeys,
-]);
-function availableKey(keys: string): string {
-  const shown = displayKeys(keys);
-  if (bufferOnlyKeys.has(keys))
-    return terminalKeys.has(keys)
-      ? `${shown} (バッファ・ターミナルの Normal モード)`
-      : `${shown} (バッファだけ)`;
-  return terminalKeys.has(keys) ? `${shown} (ターミナルの Normal モードも)` : shown;
-}
 export const helpGroups: HelpGroup[] = [
   "開く・戻る",
   "ウィンドウ",
@@ -318,48 +261,5 @@ export function helpLines(
       lines.push({ kind: "pair", id: keys, colDef: column, text: cols.join("  "), cols });
     }
   }
-  lines.push({ kind: "heading", text: "移動と選択 (Vim と同じ)" });
-  const labels: Record<KeymapEntry["context"], string> = {
-    normal: "Normal",
-    visual: "Visual",
-    prompt: "入力欄",
-    "prompt-images": "入力欄の画像の段",
-    "prompt-completion": "入力欄の補完のウィンドウ",
-    "prompt-ime": "入力欄の日本語入力",
-    "image-modal": "画像のモーダル",
-    terminal: "ターミナル",
-    "window-resize": "リサイズモード",
-  };
-  for (const entry of entries) {
-    if (!entry.to || !("keys" in entry.to)) continue;
-    const cols = [
-      displayKeys(entry.keys),
-      `Vim: ${displayKeys(entry.to.keys)}`,
-      "—",
-      labels[entry.context],
-    ];
-    lines.push({
-      kind: "pair",
-      text: cols.join("  "),
-      cols,
-      ...(column ? { id: `vim:${entry.context}:${entry.keys}`, colDef: column } : {}),
-    });
-  }
-  const globalMappings = entries.filter(({ context, to }) => {
-    if (context !== "normal" || to === null) return false;
-    return (
-      "keys" in to ||
-      allActions.some((action) => action.name === to.action && !action.views && !action.lines)
-    );
-  });
-  const available = [...vimKeys, ...pagingAndArrowKeys].filter(
-    (keys) =>
-      (!leader || !keys.startsWith(leader)) &&
-      !globalMappings.some((entry) => keys.startsWith(entry.keys)),
-  );
-  lines.push({
-    kind: "text",
-    text: available.map(availableKey).join("、"),
-  });
   return lines;
 }

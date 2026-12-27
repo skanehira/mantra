@@ -1077,7 +1077,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 ヘルプの行は、今の割り当てと登録したコマンドから `helpLines()` で作る。ヘルプの画面は `features/operations.md` が持つ。
 
 - 1 行に 1 組を `pair` の行で書き、「キー / 動作 / 名前 / 使える場所」の 4 桁を揃える。列の見出しはウィンドウの見出しに置く
-- 名前の桁には、動作の名前 (例: `menu.next`) を書く。`:map <キー> <動作>` の `<動作>` に書く名前である。組み込みのキーの行とコマンドの行は「—」にする
+- 名前の桁には、動作の名前 (例: `menu.next`) を書く。`:map <キー> <動作>` の `<動作>` に書く名前である。設定と左のツリーの固定のキーの行とコマンドの行は「—」にする
 - 1 つの動作に複数のキーがあれば、キーの桁に「、」で並べる。キーが無い動作は「—」にする
 - 節は次の表の順に並べ、動作の `group` で振り分ける
 
@@ -1091,9 +1091,9 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | そのほか | `board.left`、`board.right`、`board.first`、`board.last`、`board.mark`、`menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement`、`project.register`、`project.remove` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |
-| 移動と選択 (Vim と同じ) | 組み込みのキー (「既定の割り当て」の表の下の一覧) と、その一覧に無い `Ctrl+f` `Ctrl+b` `←` `→` `↓` `↑` (「ターミナルの Normal モード」の表のキー)。部品のウィンドウで何もしないキーには「バッファだけ」と書く (メニューの行と画像の行の `h` / `l` と、ファイルツリーの `l` / `h` はアプリの動作の節に出る)。ターミナルの Normal モードで使えるキーには、使える場所に「ターミナルの Normal モード」も書く |
 
 - 設定と左のツリーでは、先頭のキーが固定操作と重なって使えない割り当てを、その場所の案内や候補から除く。他の場所で使える割り当ては消さず、ヘルプの「使える場所」を分ける。プレフィックスを優先する場所では、それと重なる移動や絞り込みのキーも案内に出さない
+- 組み込みの Vim の移動と選択のキーと、`:map` で Vim のキー列に割り当てたキーは、ヘルプに載せない。後者は、プレフィックスで始まりその場所で使えるものをプレフィックスの候補に出す (「Space のあとのキー」)。プレフィックスで始まらない Vim のキー列への割り当ては、ヘルプにもプレフィックスの候補にも出ない (`features/operations.md`「キーの割り当ての設定」)
 - 先頭に、Ctrl を使うキーは macOS のブラウザを前提にしていることを `note` の行で書く
 - ほかの機能が動作を足すときは、その機能設計書で節を決め、本書の表に足す
 
@@ -1518,7 +1518,6 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 
 - 移動のキーには回数を付けられる (例: `3w`、`5j`)。数字の読み方は部品のウィンドウと同じである
 - ターミナルの Normal モードの移動は、ジャンプの履歴に積まない。位置を覚えない画面だからである
-- ヘルプの「移動と選択」には、本節の表のキーを「ターミナルの Normal モード」として載せる
 - 画面の見本は `docs/design/UI_SKETCH.html` の `pc-terminal--normal` と `pc-terminal--visual` である
 - `Ctrl+v`、`f` `t` `;` `,`、`o`、テキストオブジェクト、`*`、`{` `}`、`zt` `zz` `zb` は何もしない
 - カーソルは、端末の上に重ねた要素で、カーソルの文字のセルにブロックとして描く。ブロックは accent の地に surface の色でそのセルの文字を描き直し、点滅させない。xterm.js 自身のカーソルは隠す (`features/worktree-terminal.md`「ターミナルの画面」)。位置は、端末の画面の要素の幅と高さを列と行の数で割ったセルの大きさから求める
@@ -1771,7 +1770,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | あなたの発言の帯の中のコードの囲みの箱の地を ground にする (囲みの記号の行も含む。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | あなたの帯の右下の角を、発言の最後に見える行か、その下の図で丸める (Markdown のかたまりが帯の最後の行で終わるかを求め、折りたたみで隠れる行を除いて最後に見える行を決める。その行に角の class を付け、行の下の図にも角の class を付けたときは、その行に角を外す class を付ける) | UI (土台) | `src/front/buffer/markdown.ts`、`src/front/buffer/band.ts`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-mermaid.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |
-| ヘルプの行の生成。設定と左のツリーの操作、補完に使える場所とターミナルの Normal モードのキーを示す | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
+| ヘルプの行の生成。動作とコマンドの行と、設定と左のツリーの操作を並べる | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 今の割り当ての Vim への当て直し (`lines` の合わない行で組み込みの動きへ渡すことを含む) と、モードの変更を画面に伝える処理 | UI (土台) | `src/front/buffer/keymap/apply-vim.ts` | 足す |
 | コマンド行と、コマンドの読み取り | UI | `src/front/buffer/CommandLine.tsx`、`src/front/buffer/commands.ts` | 足す |
 | コマンド行の編集の規則 (前の語を消す、行頭まで消す、直前の文字を消す、レジスター、Ctrl+w の語の切り出し) を純粋な関数にする | UI (土台) | `src/front/buffer/command-line-edit.ts` | 作る |
@@ -1930,6 +1929,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 無いコマンドを打つと、エラーのメッセージに名前とヘルプの案内が出る | 単体 |
 | コマンド行で `:status` の引数を打つと、補完のウィンドウが出て、↑ / ↓ と Ctrl+n / Ctrl+p で候補を移り、Tab で値を入れて閉じ、Enter で値を入れてコマンドを実行する。候補が 0 件ならウィンドウを出さない。ウィンドウを閉じた後は、↑ / ↓ でコマンドの履歴を呼び戻す | 単体 |
 | 設定でキーの割り当てを変えると、新しいキーで動作が呼ばれ、外したキーでは呼ばれず、ヘルプの行のキーも変わる | 単体 |
+| 組み込みの Vim の移動と選択のキーと、`:map` で Vim のキー列に割り当てたキーはヘルプに出ず、プレフィックスで始まる割り当ては使える場所のプレフィックスの候補に出て、プレフィックスで始まらない割り当ては候補に出ない | 単体 |
 | ステータス行のモードの札は、リサイズモードのあいだ RESIZE (地は accent) になり、終わると前のモードに戻る | 単体 |
 | `window-resize` の文脈に `h` / `l` / `k` / `j` と `Esc` / `Enter` の既定のキーがあり、`Esc` は `win.resize.leave` にだけ割り当てられ、解除しても `Esc` で抜けられる | 単体 |
 | `Ctrl+w H` / `Ctrl+w J` / `Ctrl+w K` / `Ctrl+w L` の既定のキーが Normal・入力欄 (Normal)・入力欄の画像の段にあり、ヘルプのウィンドウの節に出る | 単体 |

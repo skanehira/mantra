@@ -2133,7 +2133,7 @@ const TASK_DETAIL = [
   rkv("13:42", "0.00% → 50.00%  正常系が完了"),
   rkv("13:39", "着手"),
 ];
-/* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。組み込みのキーとコマンドは — */
+/* ヘルプの名前の桁 (buffer-ui.md「ヘルプの中身」)。:map <キー> <名前> で使う動作の名前。固定のキーとコマンドは — */
 const HELP_NAME_BY_DESC = { "開く・選ぶ": "open", "その番号の操作を実行する (例: 2 Enter)": "open", "送る": "prompt.submit", "その選択肢で答える": "open" };
 const HELP_NAME_BY_KEY = { "-": "back", "Ctrl+l / Ctrl+h": "view.next / view.prev", "Ctrl+o": "jump.back", "Ctrl+h": "view.prev", "Space h": "home", "Space n": "conversation.new", "Space z": "conversation.close",
   "Ctrl+w h / l": "win.left / win.right", "Ctrl+w j / k": "win.down / win.up", "Ctrl+w c / q": "win.close", "Ctrl+w i": "prompt.image.focus", "Space w": "workspace.select", "Space p": "switcher.open", "Space m": "tree.toggle", "q": "right.close", "i": "prompt.open", "Ctrl+Enter / Alt+Enter": "prompt.interrupt", "Space x": "agent.stop",
@@ -2269,9 +2269,6 @@ const HELP = [
   hk(":h", "このヘルプ"), hk(":home", "一覧"), hk(":set", "設定"), hk(":usage", "利用量"), hk(":project shop-api", "プロジェクトを開く"),
   hk(":resume", "プロジェクトの会話を探す"),
   hk(":stop", "AI を止める", "会話"), hk(":q", "分割が 2 つ以上なら操作中の分割ウィンドウを閉じる。横のファイルや右のウィンドウではそちらを閉じる。1 つだけなら右のウィンドウを閉じる。無ければ戻る"), hk(":new [terminal]", "上下に分割して下に新しい会話かターミナルを開く"), hk(":vnew [terminal]", "左右に分割して左に新しい会話かターミナルを開く"), hk(":messages", "このタブで出したメッセージの一覧"), hk(":map <キー> <コマンド>", "キーの割り当てを変える (すべてのキーを変えられる)"),
-  { k: "head", t: "移動と選択 (Vim と同じ)" },
-  hk("h j k l", "1 文字・1 行"), hk("w b e", "単語"), hk("0 ^ $", "行頭・行末"), hk("gg / G", "先頭・末尾"), hk("{ }", "段落"), hk("Ctrl+d / Ctrl+u", "半画面"),
-  hk("/ ? n N *", "検索"), hk("f t ; ,", "行の中の文字へ"), hk("v / V / Ctrl+v", "文字・行・矩形の選択"), hk("iw ap など", "テキストオブジェクト", "選択中"), hk("y", "コピー"),
 ];
 /* 値の欄 (buffer-ui.md「値の欄」)。設定はフォームで編集し、issue の項目はその行で書く。
    type: text / number / choice / multi / toggle。*/
