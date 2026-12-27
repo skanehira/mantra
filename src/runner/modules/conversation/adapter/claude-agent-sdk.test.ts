@@ -644,13 +644,18 @@ it("SDK の実行で再開設定と保存期間を渡し、入力・質問・許
       blockedPath: "/repo",
     },
   ]);
-  messages.push({ type: "system", subtype: "task_started", task_id: "task" });
+  messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "task", task_type: "local_bash", description: "作業" }],
+  });
   messages.push({
     type: "assistant",
     uuid: "a",
     message: { content: [{ type: "text", text: "done" }] },
   });
   const iterator = session.output[Symbol.asyncIterator]();
+  await iterator.next();
   await iterator.next();
   await iterator.next();
   await session.interrupt();
@@ -1051,6 +1056,185 @@ it("バックグラウンドのタスクだけを止める操作は、番を止�
 
   expect(actions).toEqual(["agent"]);
   session.close();
+});
+
+function stopSession(options: {
+  interrupt: () => Promise<unknown>;
+  stopTask: (id: string) => Promise<void>;
+}) {
+  const messages = new AsyncQueue<unknown>();
+  const actions: string[] = [];
+  const warnings: { context: { conversationId: string }; message: string; error: unknown }[] = [];
+  const sdk = new ClaudeAgentSdk(
+    {
+      query: () => ({
+        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+        interrupt: () => {
+          actions.push("interrupt");
+          return options.interrupt();
+        },
+        stopTask: (id) => {
+          actions.push(`stop:${id}`);
+          return options.stopTask(id);
+        },
+        supportedCommands: () => Promise.resolve([]),
+        close: () => messages.close(),
+      }),
+      forkSession: () => Promise.resolve({ sessionId: "fork" }),
+    },
+    undefined,
+    undefined,
+    (context, message, error) => warnings.push({ context, message, error }),
+  );
+  const session = sdk.open(openParams());
+  const iterator = session.output[Symbol.asyncIterator]();
+  return {
+    session,
+    messages,
+    actions,
+    warnings,
+    iterator,
+    drain: async (count: number) => {
+      for (let index = 0; index < count; index++) await iterator.next();
+    },
+  };
+}
+
+it("停止は task_started だけの前景のタスクに stopTask を呼ばず、Query.interrupt() を呼ぶ", async () => {
+  const h = stopSession({
+    interrupt: () => Promise.resolve(),
+    stopTask: () => Promise.resolve(),
+  });
+  h.messages.push({ type: "system", subtype: "task_started", task_id: "foreground" });
+  await h.drain(1);
+
+  await h.session.interrupt();
+
+  expect(h.actions).toEqual(["interrupt"]);
+  h.session.close();
+});
+
+it("停止は最後に受けた background_tasks_changed の集合のタスクに stopTask を呼び、ambient が真のタスクも止める", async () => {
+  const h = stopSession({
+    interrupt: () => Promise.resolve(),
+    stopTask: () => Promise.resolve(),
+  });
+  h.messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [
+      { task_id: "agent", task_type: "local_agent", description: "レビュー" },
+      { task_id: "watch", task_type: "local_bash", description: "監視", ambient: true },
+    ],
+  });
+  await h.drain(3);
+
+  await h.session.interrupt();
+
+  expect(h.actions).toEqual(["interrupt", "stop:agent", "stop:watch"]);
+  h.session.close();
+});
+
+it("停止で stopTask が失敗しても止める操作は成功し、失敗がログに残る", async () => {
+  const error = new Error("止められません");
+  const h = stopSession({
+    interrupt: () => Promise.resolve(),
+    stopTask: () => Promise.reject(error),
+  });
+  h.messages.push({ type: "system", subtype: "task_started", task_id: "foreground" });
+  h.messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "agent", task_type: "local_agent", description: "レビュー" }],
+  });
+  await h.drain(4);
+
+  await expect(h.session.interrupt()).resolves.toBeUndefined();
+
+  expect({ actions: h.actions, warnings: h.warnings }).toEqual({
+    actions: ["interrupt", "stop:agent"],
+    warnings: [
+      {
+        context: { conversationId: "c" },
+        message: "バックグラウンドのタスクを止められませんでした。",
+        error,
+      },
+    ],
+  });
+  h.session.close();
+});
+
+it("停止で Query.interrupt() が失敗すると、止める操作は失敗する", async () => {
+  const h = stopSession({
+    interrupt: () => Promise.reject(new Error("割り込めません")),
+    stopTask: () => Promise.resolve(),
+  });
+  h.messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "agent", task_type: "local_agent", description: "レビュー" }],
+  });
+  await h.drain(2);
+
+  await expect(h.session.interrupt()).rejects.toThrow("割り込めません");
+  h.session.close();
+});
+
+it("バックグラウンドのタスクだけを止める操作で stopTask が失敗しても、操作は成功し、失敗がログに残る", async () => {
+  const error = new Error("止められません");
+  const h = stopSession({
+    interrupt: () => Promise.resolve(),
+    stopTask: () => Promise.reject(error),
+  });
+  h.messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [
+      { task_id: "agent", task_type: "local_agent", description: "レビュー" },
+      { task_id: "watch", task_type: "local_bash", description: "監視", ambient: true },
+    ],
+  });
+  await h.drain(3);
+
+  await expect(h.session.stopBackgroundTasks()).resolves.toBeUndefined();
+
+  expect({ actions: h.actions, warnings: h.warnings }).toEqual({
+    actions: ["stop:agent"],
+    warnings: [
+      {
+        context: { conversationId: "c" },
+        message: "バックグラウンドのタスクを止められませんでした。",
+        error,
+      },
+    ],
+  });
+  h.session.close();
+});
+
+it("停止のあとも写しの差分に渡す前回の集合を保ち、集合から外れたタスクを止まったとして流す", async () => {
+  const h = stopSession({
+    interrupt: () => Promise.resolve(),
+    stopTask: () => Promise.resolve(),
+  });
+  h.messages.push({
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "agent", task_type: "local_agent", description: "レビュー" }],
+  });
+  await h.drain(2);
+  await h.session.interrupt();
+
+  h.messages.push({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+
+  expect((await h.iterator.next()).value).toEqual({
+    kind: "background_task",
+    taskId: "agent",
+    running: false,
+    toolUseId: null,
+    parentTaskId: null,
+  });
+  expect((await h.iterator.next()).value).toEqual({ kind: "background_tasks", tasks: [] });
+  h.session.close();
 });
 
 it.each(["listed", "failed", "timeout"] as const)(

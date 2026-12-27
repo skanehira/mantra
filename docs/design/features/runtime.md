@@ -45,6 +45,20 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | AI の実行に渡す設定と会話の記録 | 契約 | 状態機械: 接続先とモデルの選び方は `features/agent.md`「エージェントとモデルの選び方」で決まる。ここでは呼び出しと保存の形式を定める |
 | サブエージェントの起動を裏にするかの判定 | デシジョンテーブル | 状態機械: ツールの入力ごとに決まるだけで、状態を持たない。契約: 入出力のやりとりは `Agent` ツールの既存の形を使い、ここで決めるのは書き換える入力の条件だけである |
 | 改善案の AI のセッションの最初の発言と `init` の順 | シーケンス | 状態機械: 決めるのはランナーとセッションが送り合う順と失敗時の扱いで、状態は開いた・最初の発言を送った・ターンが終わったの 3 つに収まる |
+| 停止の操作で `stopTask` を呼ぶタスク | デシジョンテーブル | 状態機械: 止めるタスクは最後に受けた集合だけで決まり、状態を持たない |
+
+## 特性と検証
+
+| 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
+| --- | --- | --- | --- | --- | --- |
+| 外部依存・障害 | 未整備 (一般の手順で書く) | 外部の SDK が `stopTask` を断っても、AI を止める操作は成功する | `stopTask` の対象を最後に受けた `background_tasks_changed` の集合のタスクに限り、`stopTask` の失敗をログに残して止める操作は成功にする | `Query.interrupt()` の失敗は止める操作の失敗にする。`stopTask` の失敗と分ける | 条件: 偽の SDK の `query` が `task_started` と、`ambient` が偽のタスクを含む `background_tasks_changed` を流し、`interrupt` が成功して `stopTask` が失敗する。もう 1 つは `interrupt` が失敗する。手順: `CI=1 vp test --run src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`。合格の基準: `interrupt()` が成功し、失敗がログに残る。`interrupt` が失敗するときは `interrupt()` が失敗する |
+
+当てはまらないと確認した特性:
+- 性能 (停止の操作は動いているタスクの数だけ `stopTask` を呼ぶだけで、件数の多いデータを扱わない)
+- セキュリティ (外部からの入力や認証・権限を扱わない)
+- アクセシビリティ (画面とキーの割り当てを変えない)
+- データ量・境界 (保存するデータを変えない)
+- 同時実行・二重実行 (停止の操作は会話ごとにランナーが 1 列に処理する。前景のタスクには `stopTask` を呼ばず、背景のタスクを `Query.interrupt()` と `stopTask` の両方で止めても、`stopTask` の失敗を成功として扱うので、順序が入れ替わっても結果は変わらない)
 
 ## 入出力と振る舞い
 
@@ -1033,7 +1047,7 @@ type ClientMessage =
 
 ランナーは AI を呼び出す `AgentPort` に、実物か偽物を渡す。実物では `agent` に応じて Claude Code か Codex を呼び出す。保存済みの記録を読むための型と、これから実行できる型を分ける。
 
-接続先とモデルは `features/agent.md`「エージェントとモデルの選び方」に従って決める。Claude Code の起動と再開、停止、分岐には FEASIBILITY.md「PoC 結果」の Agent SDK の手順を使う。
+接続先とモデルは `features/agent.md`「エージェントとモデルの選び方」に従って決める。Claude Code の起動と再開、分岐には FEASIBILITY.md「PoC 結果」の Agent SDK の手順を使い、停止で `stopTask` を呼ぶタスクは本書「停止で止めるタスク」に従う。
 
 ```ts
 interface AgentPort {
@@ -1155,7 +1169,7 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 | 追加のディレクトリ | `OpenParams.additionalDirectories` があれば `options.additionalDirectories` に渡す。反映に失敗したときの会話で、2 つ目以降の改善案の作業場所を渡す (`features/improvements.md`「改善案の AI のセッション」)。Codex では、`thread/start` と `thread/resume` の `runtimeWorkspaceRoots` に `cwd` と合わせて渡す |
 | 追加の指示 | `systemPrompt: { type: "preset", preset: "claude_code", append: <appendSystemPrompt>, ...(OpenParams.systemPromptSnapshot === false && { snapshot: false }) }` で、Claude Code のシステムプロンプトの末尾に足す。再開のたびに同じ文を渡す。`snapshot: false` のときは、会話で記録したシステムプロンプトを使わず、毎回作り直した文を送る |
 | 指示の送信 | `{ type: "user", message: { role: "user", content }, parent_tool_use_id: null, origin: { kind: "human" } }` を入力の流れへ足す。画像は base64 の `image` ブロックにする |
-| 停止 | `Query.interrupt()` を呼ぶ。続けて、動いているバックグラウンドのタスクごとに `stopTask(taskId)` を呼ぶ |
+| 停止 | `Query.interrupt()` を呼ぶ。続けて、最後に受けた `background_tasks_changed` の集合のタスクごとに `stopTask(taskId)` を呼ぶ。前景のツールは `Query.interrupt()` が止め、`stopTask` は呼ばない (下の「停止で止めるタスク」)。`stopTask` が失敗しても止める操作は失敗にせず、ログに残す |
 | 発言の手前からの作り直し | `options.resume` に保存した `session_id`、`options.resumeSessionAt` に `resumeAt.sessionAt`、`options.resumeDropsTurn` に `resumeAt.dropsTurn` を渡して開く。`Query.initializationResult()` を待ち、失敗ならその文を返す。`session_id` は変わらない (同じ記録のファイルに枝分かれして追記される) |
 | 発言の始まりの知らせ | `uuid` を付けて送った発言の `command_lifecycle` (`state` が `started`) を `prompt_started` にする |
 | バックグラウンドのタスクだけを止める | 動いているバックグラウンドのタスク (最後に受けた `background_tasks_changed` の集合のうち、`ambient` が偽のもの) ごとに `stopTask(taskId)` を呼ぶ。`interrupt()` は呼ばない。番が終わったあとの会話で使うためである |
@@ -1183,6 +1197,31 @@ Ollama Cloud への問い合わせに失敗したとき、ランナーは `Usage
 - 配達: 作業場所を確かめる前に、worktree が消えた会話なら worktree を作り直す (`features/worktree-terminal.md`「消した worktree を作り直す」)。配達直前に、共有排他の中で作業場所を確かめ、検証で得た worktree の識別子を実行に使う。古い実行を閉じて出力の消費を待つ間は、共有排他を外す。待機後は作業場所と届く前の指示・画像を読み直し、終了中なら配達しない
 - 出力の記録: worktree の片付けが共有排他を持っていて取れなければ、100 ms ごとに記録し直す。待つあいだは、その会話の出力を先へ読まない
 - 出力の読み取りの失敗: `stopped` (`error`) を記録して実行を閉じる。この記録にも失敗したときは、ログに残して実行を閉じ、ランナーは動かし続ける。1 つの会話の記録の失敗で、ほかの会話の AI まで止めないためである。その会話は `working` のまま残り、ランナーの次の起動で `stopped` (`restarted`) になる (「ランナーの再起動」)
+
+#### 停止で止めるタスク
+
+Claude Code のアダプター (`ClaudeAgentSdk`) が `stopTask(taskId)` を呼ぶタスクは、次の表で決める。判定には、最後に受けた `background_tasks_changed` の集合を使う。`task_started` から写した `background_task` は前景のツールのタスクも含むので、使わない。Codex のアダプターは `stopTask` を使わず、`turn/interrupt` と残った端末の停止で止める (`features/agent.md`「Codex の実行」)。
+
+| 最後に受けた `background_tasks_changed` の集合にある | 停止の操作 (`AgentSession.interrupt()`) | バックグラウンドのタスクだけを止める (`AgentSession.stopBackgroundTasks()`) |
+| --- | --- | --- |
+| あり (`ambient` が偽) | 呼ぶ | 呼ぶ |
+| あり (`ambient` が真) | 呼ぶ | 呼ばない |
+| なし | 呼ばない。前景のツールのタスクは `Query.interrupt()` が止める | 呼ばない |
+
+- 停止の操作では、`Query.interrupt()` を呼んでから、上の表で呼ぶと決めたタスクに `stopTask(taskId)` を呼ぶ
+- `Query.interrupt()` が失敗したときは、止める操作を失敗にする
+- `stopTask(taskId)` が失敗したときは、その失敗をログに残し、止める操作は成功にする。番は `Query.interrupt()` で止まっているので、止めたあとに `stopTask` の失敗で操作を失敗にしない。すでに終わったタスクに `stopTask` を呼んで断られたときも同じである
+- 「バックグラウンドのタスクだけを止める」でも、`stopTask` の失敗はログに残し、操作は失敗にしない
+- 前景のタスクは `task_started` の `is_backgrounded` が偽で届き、集合に入らない。あとで裏へ移ったタスクは集合に入るので、そのときから `stopTask` の対象になる
+- 写しの差分 (`mapSdkMessage`) に渡す前回の集合は、今までどおり `background_task` の出力で更新する。停止のあとに空にしない。停止の対象の判定には使わない
+
+決定: `stopTask` の対象は `background_tasks_changed` の集合のタスクだけにする
+理由: `stop_task` は背景のタスクを 1 件止める操作である (SDK の `perTaskStopAffordance` の説明)。前景のタスクは集合に無く、`Query.interrupt()` が止める。`task_started` の ID は前景のタスクの ID を含むので、`stopTask` の対象に使わない
+採らなかった案: `task_started` の ID も `stopTask` に渡す (前景のタスクの ID を背景のタスクを止める操作に渡すことになる)
+
+決定: 停止の操作で `stopTask` が失敗しても、止める操作は失敗にしない
+理由: 止める操作の目的は番を止めることで、`Query.interrupt()` が成功すれば番は止まっている。止まったあとに `stopTask` の失敗で「止められませんでした」と出すと、利用者は止まったかを判断できない
+採らなかった案: `stopTask` の失敗を止める操作の失敗にする (止まったのにエラーになる)
 
 #### 改善案の AI のセッション
 
@@ -1806,7 +1845,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 10. **端末と画面をまたぐこと**: 同じ会話を購読するすべてのタブとすべての端末に、同じ記録を配信する。「いま見ているもの」は、ページが見えているタブがいずれかの分割ウィンドウか右のウィンドウに出している対象だけから決める
 11. **並びと数え方**: 記録は SDK から届いた順に保存し、`seq` は会話ごとに 1 から振る。質問と許可の確認は、受け付けた時点で保存するので、同じ番の直前の発言より先に並ぶことがある。`created_at` と `last_activity_at` はランナーの時計で付ける。1 通にまとめる届く前の指示は `position` の順に並べる。バックグラウンドのタスクは、親の無いタスクだけを 1 つずつ数え、サブエージェントの中で起動したタスクは数えない。15 分の待ちは、そのタスクの最後の活動の時刻から数える。30 分の待ちは、タスクごとに、番が動いていない状態になった時刻とそのタスクの最後の活動の時刻の遅いほうから数える。60 秒の待ちは、番が動いていない状態になった時刻から数える。それより後に、生きているタスクが無くなったときと、タスクが集合から外れて終わったタスクに加わったときは、その時刻から数え直す。待っている内訳のタスクは起動の時刻の順に並べる
 12. **既存への波及**: 題名、タスクの分類、定期レポート、教訓、ハーネスの差分の検査に同じ `complete` の契約を使う。改善案の AI のセッションは `open` の契約を使う。偽物の応答は「偽物 (`ScriptedAgent`)」に従う。接続先やモデル、`subagent_ended` の `tokens` が無い保存済みの記録も読み取る。会話の配信、利用量とステータスの応答、ログ、偽物の台本には料金を含めない。Claude Code の実行には、既存の会話を再開するときもサブエージェントの起動を裏で動かすフックを渡す。この決まりを入れる前の会話の記録にある前景の回は、画面がこれまでどおり表示する (`features/subagent.md`「この機能の前提」)。
-- 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では本書「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。`features/improvements.md`「特性と検証」「テスト方針」「実装の配置」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と本書「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)。
+- 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では本書「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。`features/improvements.md`「特性と検証」「テスト方針」「実装の配置」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と本書「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)。Claude Code のアダプターの停止のテスト (`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`) は、`task_started` の ID に `stopTask` を呼ぶことを期待しているので、集合のタスクにだけ呼ぶことに合わせる。
 
 ## テスト方針
 
@@ -1873,6 +1912,9 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | サブエージェントの始まりを書いていないタスクの `task_notification` を受けても、終わりの記録は書かれない | 結合 |
 | 会話の AI が書いている途中にサブエージェントの発言が届いても、書きかけの表示は消えない | 単体 |
 | タスクも止まる `stopped` には、バックグラウンドのタスクが 0 でも `tasks_stopped` が入り、開発者が始めた会話の失敗と利用枠切れの `stopped` には入らない。割り込みのあとに次の指示を受理できなかった `stopped` には入り、割り込み自体が失敗した `stopped` には入らない | 結合 |
+| Claude Code の停止は `Query.interrupt()` を呼び、最後に受けた `background_tasks_changed` の集合のタスクに `stopTask` を呼ぶ。`task_started` だけの前景のタスクには `stopTask` を呼ばない | 単体 |
+| Claude Code の停止で `stopTask` が失敗しても、止める操作は成功し、失敗がログに残る | 単体 |
+| Claude Code の停止で `Query.interrupt()` が失敗すると、止める操作は失敗する | 単体 |
 | 作業中の会話があるランナーに終了の合図を送ると、届いた出力を保存して 20 秒以内に終わり、次の起動でその会話が止まった扱いになる | 結合 |
 | 停止か再起動で待ちの消えた質問に回答を送ると、回答が指示の文として届く | 結合 |
 | 利用枠切れで止まった会話は、時計を戻る時刻の 1 分後まで進めると再開し、時刻が無いときは 15 分ごとに再開を試みる | 結合 |

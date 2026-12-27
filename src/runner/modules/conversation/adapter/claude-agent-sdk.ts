@@ -441,7 +441,7 @@ export class ClaudeAgentSdk implements AgentPort {
     const input = new AsyncQueue<SDKUserMessage>();
     const additionalContexts = new Map<string, string>();
     const tasks = new Set<string>();
-    let activeTasks: string[] = [];
+    let backgroundTasks: { taskId: string; ambient: boolean }[] = [];
     const efforts: AgentOutput[] = [];
     const turnUsage = createTurnUsageTracker(params.apiProvider);
     const context = { conversationId: params.context.conversationId };
@@ -714,6 +714,13 @@ export class ClaudeAgentSdk implements AgentPort {
     const displayName = (query: QueryLike, model: string) =>
       this.displayName(query, model, context);
     const thinking = () => this.thinking(params.cwd, context);
+    const stopTaskLoggingFailure = async (run: QueryLike, taskId: string) => {
+      try {
+        await run.stopTask(taskId);
+      } catch (error) {
+        this.warn(context, "バックグラウンドのタスクを止められませんでした。", error);
+      }
+    };
     return {
       output: {
         async *[Symbol.asyncIterator]() {
@@ -788,9 +795,10 @@ export class ClaudeAgentSdk implements AgentPort {
                   else tasks.delete(output.taskId);
                 }
                 if (output.kind === "background_tasks")
-                  activeTasks = output.tasks
-                    .filter((task) => !task.ambient)
-                    .map((task) => task.taskId);
+                  backgroundTasks = output.tasks.map(({ taskId, ambient }) => ({
+                    taskId,
+                    ambient,
+                  }));
                 yield output;
               }
             }
@@ -850,12 +858,15 @@ export class ClaudeAgentSdk implements AgentPort {
       interrupt: async () => {
         const run = await ready;
         await run.interrupt();
-        await Promise.all([...tasks].map((id) => run.stopTask(id)));
-        tasks.clear();
+        await Promise.all(backgroundTasks.map(({ taskId }) => stopTaskLoggingFailure(run, taskId)));
       },
       stopBackgroundTasks: async () => {
         const run = await ready;
-        await Promise.all(activeTasks.map((id) => run.stopTask(id)));
+        await Promise.all(
+          backgroundTasks
+            .filter(({ ambient }) => !ambient)
+            .map(({ taskId }) => stopTaskLoggingFailure(run, taskId)),
+        );
       },
       stopBackgroundTask: async (taskId) => {
         try {
