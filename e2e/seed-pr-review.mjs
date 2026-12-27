@@ -119,6 +119,19 @@ agent.rules.push({
     { end: "success" },
   ],
 });
+agent.rules.push({
+  match: "^長い出力を流して$",
+  steps: [
+    { stream: { prefix: "流れる出力 ", count: 6, interval_ms: 150 } },
+    {
+      text: ["途中の報告です。", "", `![変更後の画面](${markdownShot})`, "", "続きます。"].join(
+        "\n",
+      ),
+    },
+    { stream: { prefix: "後半の出力 ", count: 80, interval_ms: 150 } },
+    { end: "success" },
+  ],
+});
 const stageUrl = "https://github.com/example/shop-api/pull/42";
 const stageMergedMarker = join(root, "e2e-stage-merged");
 const stagePr = (merged) =>

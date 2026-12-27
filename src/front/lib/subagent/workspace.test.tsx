@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import type { EditorView } from "@codemirror/view";
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
 import { ItemWindow } from "../../items/ItemWindow";
@@ -821,6 +821,69 @@ it("表示のカーソルが末尾の行にあると、記録が届いたとき�
   expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe("動作中…");
 });
 
+it("（US-082）表示で末尾の行が見えていないときは記録が届いても表示は末尾へ戻らず、末尾が見える位置に戻ると次の記録から末尾について行く", async () => {
+  const { session } = await mount();
+  act(() => session.openSubagent?.("agent"));
+  const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
+  const view = lineView(shown);
+  const last = () => view.state.doc.line(view.state.doc.lines);
+  act(() => {
+    view.focus();
+    view.dispatch({ selection: { anchor: last().from } });
+  });
+  let top = 800;
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+    if (this.classList.contains("cm-line") && this.textContent === last().text)
+      return new DOMRect(0, top, 0, 24);
+    return new DOMRect(0, 0, 0, 0);
+  });
+  const frames = async () => {
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+  };
+  try {
+    act(() =>
+      session.receiveEvent({
+        seq: 6,
+        createdAt: at,
+        type: "assistant_text",
+        payload: { text: "続けます", parent_tool_use_id: "agent" },
+      }),
+    );
+    await waitFor(() => expect(text(view).slice(-2)).toEqual(["続けます", "動作中…"]));
+    await frames();
+    expect({
+      cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({ cursor: "動作中…", scrollTop: 0 });
+
+    top = 396;
+    act(() =>
+      session.receiveEvent({
+        seq: 7,
+        createdAt: at,
+        type: "assistant_text",
+        payload: { text: "さらに続けます", parent_tool_use_id: "agent" },
+      }),
+    );
+    await waitFor(() => expect(text(view)).toContain("さらに続けます"));
+    await frames();
+    expect({
+      cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({ cursor: "動作中…", scrollTop: 20 });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it("issue の会話の表示から開いたサブエージェントの表示は、issue に結びつけて右に開く", async () => {
   const { controller, session } = await mount("i1");
   act(() => session.openSubagent?.("agent"));
@@ -850,6 +913,112 @@ it("表示のカーソルが末尾以外の行にあると、記録が届いて�
 
   await waitFor(() => expect(text(view).slice(-2)).toEqual(["続けます", "動作中…"]));
   expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe("決済の期限を調べて");
+});
+
+it("本文を API から取得する結果を末尾の要約の行で開いても、カーソルは要約の行に残る", async () => {
+  const records: Event[] = [
+    {
+      seq: 1,
+      createdAt: at,
+      type: "user_message",
+      payload: { text: "調べて", images: [], origin: "developer" },
+    },
+    {
+      seq: 2,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "agent",
+        name: "Agent",
+        input: { description: "期限を調べる", prompt: "決済の期限を調べて" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 3,
+      createdAt: at,
+      type: "subagent_started",
+      payload: {
+        task_id: "a1",
+        run_id: null,
+        agent_tool_use_id: "agent",
+        tool_use_id: "agent",
+        background: true,
+        description: "期限を調べる",
+        subagent_type: null,
+        prompt: "決済の期限を調べて",
+        prompt_truncated: false,
+      },
+    },
+    {
+      seq: 4,
+      createdAt: at,
+      type: "assistant_text",
+      payload: { text: "読みます", parent_tool_use_id: "agent" },
+    },
+    {
+      seq: 5,
+      createdAt: at,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "read",
+        name: "Read",
+        input: { file_path: "a.ts" },
+        parent_tool_use_id: "agent",
+      },
+    },
+    {
+      seq: 6,
+      createdAt: at,
+      type: "tool_result",
+      payload: {
+        tool_use_id: "read",
+        is_error: false,
+        lines: 2,
+        truncated: false,
+        bytes: 10,
+        parent_tool_use_id: "agent",
+      },
+    },
+    {
+      seq: 7,
+      createdAt: at,
+      type: "subagent_ended",
+      payload: {
+        task_id: "a1",
+        run_id: null,
+        agent_tool_use_id: "agent",
+        status: "completed",
+        summary: "完了",
+        truncated: false,
+        usage: null,
+      },
+    },
+  ];
+  const { session } = await mount("c", [], records, "all", undefined, {
+    contents: { 6: "一行目\n二行目" },
+  });
+  act(() => session.openSubagent?.("agent"));
+  const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
+  const view = lineView(shown);
+  const select = (line: string) => {
+    act(() => {
+      view.focus();
+      view.dispatch({
+        selection: {
+          anchor: view.state.doc.line(text(view).findIndex((value) => value.includes(line)) + 1)
+            .from,
+        },
+      });
+    });
+  };
+  select("▸ ツールの実行を表示 (1 件)");
+  fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+  await waitFor(() => expect(text(view).join("\n")).toContain("▸ 結果を表示 (2 行"));
+  select("▸ 結果を表示 (2 行");
+  fireEvent.keyDown(view.contentDOM, { key: "Enter" });
+  await waitFor(() => expect(text(view).join("\n")).toContain("二行目"));
+  expect(view.state.doc.lineAt(view.state.selection.main.head).text).toContain("結果を隠す");
 });
 
 it("サブエージェントの表示で、ツールの実行のまとまり・ツールの結果・差分の残りの行で Enter を押すと、それぞれを開く", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { fireEvent } from "@testing-library/react";
 import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -256,15 +256,18 @@ describe("プレビューの Markdown の画像", () => {
     expect(imagesAtCursor(view)).toEqual({ urls: [url], index: 0, descriptions: [alt] });
   });
 
-  it("表のセルの画像を読み込めたら、列を測り直した後で、画像の大きさが変わったことを知らせる", () => {
+  it("表のセルの画像を読み込む前に測り、読み込めたら列を測り直した後で知らせる", () => {
+    const steps: { at: string; view: boolean; width: string | undefined }[] = [];
+    let view!: EditorView;
     const cellWidth = () =>
       /--cell-width: *([\d.]+)em/.exec(
         view.contentDOM.querySelector(".cm-file-table-cell")?.getAttribute("style") ?? "",
       )?.[1];
-    const widthsWhenResized: (string | undefined)[] = [];
-    const resized = vi.fn(() => widthsWhenResized.push(cellWidth()));
-    const view = open("前置き\n\n| 表 |\n| --- |\n| ![セル](/tmp/resized-cell.png) |", [
-      imageResized.of(resized),
+    view = open("前置き\n\n| 表 |\n| --- |\n| ![セル](/tmp/resized-cell.png) |", [
+      imageResized.of((target) => {
+        steps.push({ at: "before", view: target === view, width: cellWidth() });
+        return () => steps.push({ at: "after", view: target === view, width: cellWidth() });
+      }),
     ]);
     const before = cellWidth();
     const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-cell-image img")!;
@@ -273,9 +276,12 @@ describe("プレビューの Markdown の画像", () => {
 
     fireEvent.load(image);
 
-    expect(resized.mock.calls).toEqual([[view]]);
-    expect(widthsWhenResized).toEqual([cellWidth()]);
-    expect(widthsWhenResized[0]).not.toBe(before);
+    const after = cellWidth();
+    expect(after).not.toBe(before);
+    expect(steps).toEqual([
+      { at: "before", view: true, width: before },
+      { at: "after", view: true, width: after },
+    ]);
   });
 
   it("動画の URL は行の下の枠で video を自動で繰り返し再生し、画像は img で出す", () => {
@@ -310,9 +316,15 @@ describe("プレビューの Markdown の画像", () => {
   });
 
   it("動画を読み込めたら大きさを記録して測り直し、読み込めなければ枠に「画像が見つかりません」を出す", () => {
-    const resized = vi.fn();
+    let captures = 0;
+    let finishes = 0;
     const view = open("![動画](/tmp/loaded-spin.webm) ![壊れた動画](/tmp/gone-spin.webm)", [
-      imageResized.of(resized),
+      imageResized.of(() => {
+        captures += 1;
+        return () => {
+          finishes += 1;
+        };
+      }),
     ]);
     const videos = [...view.contentDOM.querySelectorAll<HTMLVideoElement>(".cm-md-images video")];
     Object.defineProperty(videos[0], "videoWidth", { value: 640 });
@@ -321,7 +333,7 @@ describe("プレビューの Markdown の画像", () => {
     const loaded = {
       size: loadedSize(local("/tmp/loaded-spin.webm")),
       loading: videos[0].closest(".cm-image-frame")?.classList.contains("cm-image-loading"),
-      resized: resized.mock.calls.length,
+      resized: [captures, finishes],
     };
     const failedFrame = videos[1].closest(".cm-image-frame");
     fireEvent.error(videos[1]);
@@ -329,21 +341,27 @@ describe("プレビューの Markdown の画像", () => {
     expect({
       loaded,
       failed: failedFrame?.textContent,
+      afterError: [captures, finishes],
     }).toEqual({
-      loaded: { size: { width: 640, height: 360 }, loading: false, resized: 1 },
+      loaded: { size: { width: 640, height: 360 }, loading: false, resized: [1, 1] },
       failed: "画像が見つかりません",
+      afterError: [2, 2],
     });
   });
 
   it("表のセルの動画は video で出し、loadedmetadata で videoWidth と videoHeight から列を測り直す", () => {
+    const widthsWhenResized: (string | undefined)[] = [];
+    const captures: boolean[] = [];
+    let view!: EditorView;
     const cellWidth = () =>
       /--cell-width: *([\d.]+)em/.exec(
         view.contentDOM.querySelector(".cm-file-table-cell")?.getAttribute("style") ?? "",
       )?.[1];
-    const widthsWhenResized: (string | undefined)[] = [];
-    const resized = vi.fn(() => widthsWhenResized.push(cellWidth()));
-    const view = open("前置き\n\n| 表 |\n| --- |\n| ![セル動画](/tmp/cell-spin.webm) |", [
-      imageResized.of(resized),
+    view = open("前置き\n\n| 表 |\n| --- |\n| ![セル動画](/tmp/cell-spin.webm) |", [
+      imageResized.of((target) => {
+        captures.push(target === view);
+        return () => widthsWhenResized.push(cellWidth());
+      }),
     ]);
     const before = cellWidth();
     const video = view.contentDOM.querySelector<HTMLVideoElement>(".cm-md-cell-image video")!;
@@ -361,12 +379,14 @@ describe("プレビューの Markdown の画像", () => {
     expect({
       attributes,
       img: view.contentDOM.querySelector(".cm-md-cell-image img"),
-      calls: resized.mock.calls.length,
+      captures,
+      finished: widthsWhenResized.length,
       changed: widthsWhenResized[0] !== before,
     }).toEqual({
       attributes: { autoplay: true, loop: true, muted: true, playsInline: true, controls: false },
       img: null,
-      calls: 1,
+      captures: [true],
+      finished: 1,
       changed: true,
     });
   });

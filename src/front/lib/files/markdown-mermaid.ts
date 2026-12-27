@@ -18,6 +18,7 @@ import {
 import { GFM, parser } from "@lezer/markdown";
 import type { Mermaid } from "mermaid";
 import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
+import { beginResize } from "../../buffer/image-item";
 
 export type MermaidRender = (code: string) => Promise<string>;
 export type MermaidBlock = {
@@ -209,15 +210,19 @@ class MermaidDiagram extends WidgetType {
     box.textContent = "Mermaid の図を描いています";
     renderOnce(view.state.facet(mermaidRenderer), this.code).then(
       (svg) => {
+        const finish = beginResize(view);
         box.innerHTML = svg;
         const diagram = box.querySelector("svg");
         if (diagram) fitDiagram(diagram, view.scrollDOM.clientHeight);
         view.requestMeasure();
+        finish();
       },
       (error: unknown) => {
+        const finish = beginResize(view);
         const reason = error instanceof Error ? error.message : String(error);
         box.textContent = `Mermaid の図を描けませんでした: ${reason}`;
         view.requestMeasure();
+        finish();
       },
     );
     return box;

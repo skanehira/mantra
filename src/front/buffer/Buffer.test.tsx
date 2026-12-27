@@ -355,6 +355,227 @@ describe("末尾について行く", () => {
   });
 });
 
+describe("末尾について行く判定と画面の見え方", () => {
+  type LineBox = { top: number; bottom: number };
+  function mockScroll(
+    scroller: () => { top?: number; height: number; width?: number },
+    lines: (element: Element) => LineBox | undefined,
+  ) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("cm-scroller")) {
+        const { top = 0, height, width = 400 } = scroller();
+        return new DOMRect(0, top, width, height);
+      }
+      const box = lines(this);
+      return box ? new DOMRect(0, box.top, 0, box.bottom - box.top) : new DOMRect(0, 0, 0, 0);
+    });
+  }
+  const byText = (boxes: Record<string, LineBox>) => (element: Element) =>
+    element.classList.contains("cm-line") ? boxes[element.textContent ?? ""] : undefined;
+  const cursorText = (view: EditorView) =>
+    view.state.doc.lineAt(view.state.selection.main.head).text;
+
+  it.each([
+    ["追記", "append"],
+    ["末尾の区画の書き換え", "setTail"],
+  ] as const)(
+    "%sで最後に置ける行が見えているときは、カーソルを新しい末尾へ移し、表示を末尾へ合わせる",
+    async (_label, kind) => {
+      mockScroll(
+        () => ({ height: 400 }),
+        byText({ 二: { top: 376, bottom: 400 }, 三: { top: 396, bottom: 420 } }),
+      );
+      const { handle, view } = mount({ lines: [text("二")], followTail: true });
+
+      if (kind === "append") handle.append([text("三")]);
+      else handle.setTail("reply", [text("三")]);
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "三",
+        scrollTop: 20,
+      });
+    },
+  );
+
+  it.each([
+    ["追記", "append"],
+    ["末尾の区画の書き換え", "setTail"],
+  ] as const)(
+    "%sで最後に置ける行が見えていないときは、カーソルだけが新しい末尾へ移り、表示は動かない",
+    async (_label, kind) => {
+      mockScroll(
+        () => ({ height: 400 }),
+        byText({ 二: { top: 800, bottom: 824 }, 三: { top: 824, bottom: 848 } }),
+      );
+      const { handle, view } = mount({ lines: [text("二")], followTail: true });
+
+      if (kind === "append") handle.append([text("三")]);
+      else handle.setTail("reply", [text("三")]);
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "三",
+        scrollTop: 0,
+      });
+    },
+  );
+
+  it("全体を置き換える前に最後に置ける行が見えているときは、カーソルを新しい末尾の行へ移し、表示を末尾へ合わせる", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({ 二: { top: 376, bottom: 400 }, 三: { top: 396, bottom: 420 } }),
+    );
+    const { handle, view } = mount({ lines: [text("二")], followTail: true });
+
+    handle.replaceAll([text("一"), text("二"), text("三")], { followTail: true });
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "三",
+      scrollTop: 20,
+    });
+  });
+
+  it("全体を置き換える前に最後に置ける行が見えていないときは、カーソルだけが新しい末尾の行へ移り、表示は動かない", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({ 二: { top: 800, bottom: 824 }, 三: { top: 824, bottom: 848 } }),
+    );
+    const { handle, view } = mount({ lines: [text("二")], followTail: true });
+
+    handle.replaceAll([text("一"), text("二"), text("三")], { followTail: true });
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "三",
+      scrollTop: 0,
+    });
+  });
+
+  it("全体を置き換えるときにカーソルが最後に置ける行にないときは、同じ id の行へ移り、表示は動かない", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({ B: { top: 376, bottom: 400 }, C: { top: 396, bottom: 420 } }),
+    );
+    const { handle, view } = mount({
+      lines: [text("A", { id: "a" }), text("B", { id: "b" })],
+      followTail: true,
+    });
+    handle.jumpTo(0);
+
+    handle.replaceAll([text("A", { id: "a" }), text("B", { id: "b" }), text("C", { id: "c" })], {
+      followTail: true,
+    });
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "A",
+      scrollTop: 0,
+    });
+  });
+
+  it.each([
+    ["見えている", "合わせる", { top: 396, bottom: 420 }, 20],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "画像の読み込みで高さが変わるとき、変わる前に最後に置ける行が%sときは表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      const { handle, view } = mount({
+        lines: [text("![図](/tmp/tail-row.png)", { markdown: true }), text("終わり")],
+        followTail: true,
+      });
+      handle.jumpTo(1);
+      mockScroll(() => ({ height: 400 }), byText({ 終わり: box }));
+      const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-images img")!;
+
+      fireEvent.load(image);
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "終わり",
+        scrollTop,
+      });
+    },
+  );
+
+  it.each([
+    ["見えている", "合わせる", { top: 396, bottom: 420 }, 20],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "表のセルの画像の読み込みで高さが変わるとき、変わる前に最後に置ける行が%sときは表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      const { handle, view } = mount({
+        lines: [
+          text("| 表 |", { markdown: true }),
+          text("| --- |", { markdown: true }),
+          text("| ![セル](/tmp/tail-cell.png) |", { markdown: true }),
+          text("", { markdown: true }),
+          text("終わり", { markdown: true }),
+        ],
+        followTail: true,
+      });
+      handle.jumpTo(4);
+      mockScroll(() => ({ height: 400 }), byText({ 終わり: box }));
+      const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-cell-image img")!;
+      Object.defineProperty(image, "naturalWidth", { value: 1024 });
+      Object.defineProperty(image, "naturalHeight", { value: 512 });
+
+      fireEvent.load(image);
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "終わり",
+        scrollTop,
+      });
+    },
+  );
+
+  it.each([
+    ["見えている", "合わせる", { top: 396, bottom: 420 }, 20],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "Mermaid の図の描き終えで高さが変わるとき、変わる前に最後に置ける行が%sときは表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      let resolve!: (svg: string) => void;
+      const svg = new Promise<string>((done) => {
+        resolve = done;
+      });
+      const { handle, view } = mount({
+        lines: ["```mermaid", "graph TD", "A-->B", "```", "終わり"].map((line) =>
+          text(line, { markdown: true }),
+        ),
+        followTail: true,
+        display: mermaidRenderer.of(() => svg),
+      });
+      handle.jumpTo(4);
+      mockScroll(() => ({ height: 400 }), byText({ 終わり: box }));
+      expect(view.dom.querySelector(".cm-mermaid")).not.toBeNull();
+
+      await act(async () => {
+        resolve("<svg></svg>");
+        await svg;
+      });
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "終わり",
+        scrollTop,
+      });
+    },
+  );
+});
+
 describe("印の桁と行番号", () => {
   it("主のウィンドウのバッファは印の桁だけを出し、行番号の桁を出さない", () => {
     const { view } = mount({ side: "main", lines: [text("一", { mark: "!" }), text("二")] });

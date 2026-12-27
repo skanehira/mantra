@@ -6371,6 +6371,150 @@ describe("作業中の表示の置き場所", () => {
   });
 });
 
+describe("末尾の追従と画面の高さの変化", () => {
+  const reply = (seq: number, text: string): Event => ({
+    seq,
+    createdAt: 0,
+    type: "assistant_text",
+    payload: { text, parent_tool_use_id: null },
+  });
+  async function mountConversation(events: Event[]) {
+    const data = structuredClone(snapshot);
+    data.conversation.runState = "working";
+    data.conversation.lastSeq = events.at(-1)?.seq ?? 0;
+    const api = fakeApi({
+      get: async () => structuredClone(data),
+      events: async (_id, after) => ({
+        events: events.filter((event) => event.seq > after),
+        lastSeq: data.conversation.lastSeq,
+        hasMore: false,
+      }),
+    });
+    return mount(api, events);
+  }
+  function fakeResize() {
+    const observed = new Map<Element, () => void>();
+    const Original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      private readonly callback: ResizeObserverCallback;
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        observed.set(target, () => this.callback([], this as unknown as ResizeObserver));
+      }
+      unobserve(target: Element) {
+        observed.delete(target);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    } as unknown as typeof ResizeObserver;
+    return {
+      run: (target: Element) => {
+        const callback = observed.get(target);
+        if (!callback) throw new Error("観測されていない要素です");
+        act(() => callback());
+      },
+      restore: () => {
+        globalThis.ResizeObserver = Original;
+      },
+    };
+  }
+  function mockLayout(box: () => { top: number; bottom: number }, height: () => number) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, height());
+      if (
+        this.classList.contains("cm-working") ||
+        (this.classList.contains("cm-line") && this.textContent === "終わり")
+      ) {
+        const { top, bottom } = box();
+        return new DOMRect(0, top, 0, bottom - top);
+      }
+      return new DOMRect(0, 0, 0, 0);
+    });
+  }
+  const placeAtLastLine = (view: EditorView) =>
+    act(() =>
+      view.dispatch({
+        selection: EditorSelection.cursor(view.state.doc.line(view.state.doc.lines).from),
+      }),
+    );
+  const atLastLine = (view: EditorView) =>
+    view.state.doc.lineAt(view.state.selection.main.head).text;
+
+  it.each([
+    ["見えている", "合わせる", { top: 396, bottom: 420 }, 20],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "（US-014）末尾を追っている会話で画像の読み込みで高さが変わるとき、変わる前に最後に置ける行が%sときは表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      const { session } = await mountConversation([
+        reply(1, "画像 ![前](/tmp/tail-follow-conversation.png)\n\n終わり"),
+      ]);
+      const view = main();
+      placeAtLastLine(view);
+      mockLayout(
+        () => box,
+        () => 400,
+      );
+      const image = view.contentDOM.querySelector<HTMLImageElement>(".cm-md-images img")!;
+      expect(image).not.toBeNull();
+
+      act(() => {
+        fireEvent.load(image);
+      });
+      await flush();
+      await flush();
+
+      expect({ cursor: atLastLine(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "終わり",
+        scrollTop,
+      });
+      expect(session.snapshot().data?.conversation.runState).toBe("working");
+    },
+  );
+
+  it.each([
+    ["見えている", "合わせる", { top: 396, bottom: 420 }, 48],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "（US-014）末尾を追っている会話で入力欄を開いて画面の高さが変わるとき、変わる前に最後に置ける行が%sときは表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      const resize = fakeResize();
+      try {
+        let promptOpen = false;
+        mockLayout(
+          () => box,
+          () => (promptOpen ? 372 : 400),
+        );
+        const { session } = await mountConversation([reply(1, "最初の行\n終わり")]);
+        const view = main();
+        placeAtLastLine(view);
+        await flush();
+        view.scrollDOM.scrollTop = 0;
+
+        key(view, "i");
+        promptOpen = true;
+        resize.run(view.scrollDOM);
+        await flush();
+        await flush();
+
+        expect({
+          cursor: atLastLine(view),
+          scrollTop: view.scrollDOM.scrollTop,
+          prompt: screen.queryByRole("textbox", { name: "指示" }) !== null,
+        }).toEqual({ cursor: "終わり", scrollTop, prompt: true });
+        expect(session.snapshot().data?.conversation.runState).toBe("working");
+      } finally {
+        resize.restore();
+      }
+    },
+  );
+});
+
 it("2 つの会話分割で操作中の分割の Space x / dd / 回答 / :images clear は操作中の会話だけを変え、背景の分割を閉じた後も残った分割の操作が動く", async () => {
   const makeData = (id: string, title: string) => {
     const data = structuredClone(snapshot);

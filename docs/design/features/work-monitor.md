@@ -134,7 +134,7 @@ AI が裏の作業の終わりを待って番を終えたときは、待って�
 
 ### 作業中の会話の表示
 
-- 開いた時点で AI が作業中 (`run_state` が `working`) の会話は、カーソルを最後に置ける行に置いて開く (`features/recap.md`)。カーソルが最後に置ける行にあるあいだだけ、新しい出力について行く (BR-093、`features/conversation.md`)
+- 開いた時点で AI が作業中 (`run_state` が `working`) の会話は、カーソルを最後に置ける行に置いて開く (`features/recap.md`)。新しい出力について行くのは、カーソルが最後に置ける行にあり、その行が画面に見えているあいだだけである (BR-093、`features/conversation.md`)
 - AI が `working` のあいだ、作業中の表示を出す。置き場所は、会話の本文の末尾、届く前の指示の行の手前とする。書きかけの区画と質問の区画は AI の出力に含め、その区画の後に置く。会話のウィンドウの下端には固定して出さない。文は次の形にし、`[ ]` の部分は条件を満たすときだけ出す (UI_SKETCH.html の `pc-conv-working`・`pc-conv-working--thinking`・`pc-conv--working`・`phone-chat-working`)
 
 ```text

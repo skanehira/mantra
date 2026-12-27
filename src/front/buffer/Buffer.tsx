@@ -211,7 +211,12 @@ export type BufferHandle = {
   setTail(part: TailPart, lines: LineInfo[], breaks?: readonly number[]): void;
   replaceAll(
     lines: LineInfo[],
-    options?: { missingCursorTarget?: string; ready?: boolean; position?: LinePosition },
+    options?: {
+      missingCursorTarget?: string;
+      ready?: boolean;
+      position?: LinePosition;
+      followTail?: boolean;
+    },
   ): void;
   setDisplay?(extension: Extension): void;
   jumpTo(line: number, options?: LinePositionOptions): void;
@@ -245,7 +250,12 @@ type CursorIntent =
   | { kind: "append" }
   | { kind: "setTail"; from: number; to: number; count: number }
   | { kind: "replace"; from: number; to: number; count: number }
-  | { kind: "replaceAll"; position?: LinePosition; missingCursorTarget?: string };
+  | {
+      kind: "replaceAll";
+      position?: LinePosition;
+      missingCursorTarget?: string;
+      followTail?: boolean;
+    };
 
 type Batch = {
   ready?: boolean;
@@ -305,9 +315,50 @@ function revealTail(view: EditorView, head = view.state.selection.main.head): vo
   });
 }
 
-export function revealTailAfterResize(view: EditorView): void {
-  if (!view.state.facet(tailFollowing)) return;
-  revealTail(view);
+function searchShown(view: EditorView): SearchMatch | undefined {
+  const match = view.state.field(tagPosition);
+  return match && match.query === getCM(view)?.state.vim?.searchState_?.getQuery()
+    ? match
+    : undefined;
+}
+
+function lastPlaceableLineRect(view: EditorView): { top: number; bottom: number } {
+  const { state } = view;
+  const pos = state.doc.line(lastVisibleLine(state) + 1).from;
+  const line = state.doc.lineAt(pos);
+  if (line.from >= view.viewport.from && line.to <= view.viewport.to) {
+    const { node } = view.domAtPos(pos);
+    const element = (node instanceof Element ? node : node.parentElement)?.closest(".cm-line");
+    if (element) {
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom };
+    }
+  }
+  const block = view.lineBlockAt(pos);
+  return { top: block.top + view.documentTop, bottom: block.bottom + view.documentTop };
+}
+
+function tailLineVisible(view: EditorView, height?: number): boolean {
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  const line = lastPlaceableLineRect(view);
+  const bottom = scroller.top + (height ?? scroller.height);
+  return line.top < bottom && line.bottom > scroller.top;
+}
+
+function followsTail(view: EditorView): boolean {
+  if (!view.state.facet(tailFollowing)) return false;
+  if (isBusy(view)) return false;
+  const { state } = view;
+  if (!state.selection.main.empty) return false;
+  if (searchShown(view)) return false;
+  return state.doc.lineAt(state.selection.main.head).number - 1 === lastVisibleLine(state);
+}
+
+function tailResizeFollow(view: EditorView): () => void {
+  const reveal = followsTail(view) && tailLineVisible(view);
+  return () => {
+    if (reveal) revealTail(view);
+  };
 }
 
 const SCROLL_ALIGN_MARGIN = 5;
@@ -376,23 +427,10 @@ function alignScroll(
   });
 }
 
-function tailLineInView(view: EditorView, head: number, height: number): boolean {
-  const { node } = view.domAtPos(head);
-  const element = node instanceof Element ? node : node.parentElement;
-  const line = element?.closest(".cm-line");
-  if (!line) return false;
-  const rect = line.getBoundingClientRect();
-  const scroller = view.scrollDOM.getBoundingClientRect();
-  return rect.top < scroller.top + height && rect.bottom > scroller.top;
-}
-
 function revealTailWhenVisible(view: EditorView, previousHeight: number): void {
-  if (!view.state.facet(tailFollowing)) return;
-  const head = view.state.selection.main.head;
-  if (isBusy(view) || view.state.doc.lineAt(head).number - 1 !== lastVisibleLine(view.state))
-    return;
-  if (!tailLineInView(view, head, previousHeight)) return;
-  revealTail(view, head);
+  if (!followsTail(view)) return;
+  if (!tailLineVisible(view, previousHeight)) return;
+  revealTail(view);
 }
 
 function revealTailOnScroll(view: EditorView, range: SelectionRange): boolean {
@@ -426,12 +464,16 @@ function cursorSelection(
   const cursorLine = doc.lineAt(head).number - 1;
   const nextLines = contentLines(content);
 
-  if (intent.kind === "append" || intent.kind === "setTail") {
-    if (followTail && nextLines.length > 0) {
-      return EditorSelection.single(lineStart(nextLines, nextLines.length - 1));
-    }
-    if (intent.kind === "append") return undefined;
+  if (
+    followTail &&
+    nextLines.length > 0 &&
+    (intent.kind === "append" ||
+      intent.kind === "setTail" ||
+      (intent.kind === "replaceAll" && intent.followTail === true))
+  ) {
+    return EditorSelection.single(lineStart(nextLines, nextLines.length - 1));
   }
+  if (intent.kind === "append") return undefined;
 
   if (intent.kind === "replace" || intent.kind === "setTail") {
     const from = Math.max(0, Math.min(intent.from, lines.length));
@@ -808,7 +850,7 @@ export function Buffer({
       messageMarkdown,
       flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
-      imageResized.of(revealTailAfterResize),
+      imageResized.of(tailResizeFollow),
       display.of(config.display ?? []),
       ...(workingHost
         ? [workingDisplay(workingHost), EditorView.scrollHandler.of(revealTailOnScroll)]
@@ -883,13 +925,15 @@ export function Buffer({
       let selection = view.state.selection;
       let currentLines = view.state.field(bufferField).lines;
       const vimState = getCM(view)?.state.vim;
-      const match = view.state.field(tagPosition);
-      const search =
-        match && match.query === vimState?.searchState_?.getQuery() ? match : undefined;
+      const search = searchShown(view);
       const mayFollow = config.followTail && !isBusy(view) && selection.main.empty && !search;
-      let follow =
-        mayFollow && doc.lineAt(selection.main.head).number - 1 === lastVisibleLine(view.state);
+      const atTail = doc.lineAt(selection.main.head).number - 1 === lastVisibleLine(view.state);
+      const replaceFollow = !isBusy(view) && selection.main.empty && !search && atTail;
+      let follow = mayFollow && atTail;
       let followed = false;
+      let followScroll = false;
+      let visibleBefore: boolean | undefined;
+      const tailVisibleBefore = () => (visibleBefore ??= tailLineVisible(view));
       let explicit = false;
       const number = Number(vimCount(view));
       const columns: VisualColumns | undefined =
@@ -903,9 +947,18 @@ export function Buffer({
           intent.kind === "replaceAll" && intent.position === undefined && vimState?.visualMode
             ? carrySelection(doc, selection, currentLines, nextLines, vimState.visualLine)
             : undefined;
-        if (follow && (intent.kind === "append" || intent.kind === "setTail")) followed = true;
+        const opFollow =
+          intent.kind === "append" || intent.kind === "setTail"
+            ? follow
+            : intent.kind === "replaceAll" && intent.followTail === true
+              ? replaceFollow
+              : false;
+        if (opFollow) {
+          followed = true;
+          if (tailVisibleBefore()) followScroll = true;
+        }
         let resolved =
-          visual ?? cursorSelection(doc, selection, currentLines, intent, op.content, follow);
+          visual ?? cursorSelection(doc, selection, currentLines, intent, op.content, opFollow);
         if (!menuChanged && number && intent.kind === "replaceAll" && intent.missingCursorTarget) {
           const menuId = menuAt(currentLines, number)?.line.id;
           if (menuId && menuAt(nextLines, number)?.line.id !== menuId) {
@@ -919,10 +972,7 @@ export function Buffer({
         selection = resolved ?? selection.map(changes);
         if (resolved !== undefined) {
           options.selection = selection;
-          if (
-            (follow && (intent.kind === "append" || intent.kind === "setTail")) ||
-            (intent.kind === "replaceAll" && intent.position !== undefined)
-          ) {
+          if (intent.kind === "replaceAll" && intent.position !== undefined) {
             options.scrollIntoView = true;
           }
         } else if (options.selection !== undefined) {
@@ -934,7 +984,7 @@ export function Buffer({
           explicit ||= intent.position !== undefined;
           if (explicit || !changes.empty) {
             follow = mayFollow && !explicit && doc.lineAt(selection.main.head).number === doc.lines;
-            followed = false;
+            followed = opFollow && !explicit;
           }
         }
       }
@@ -961,7 +1011,6 @@ export function Buffer({
             selection: followed
               ? EditorSelection.single(view.state.doc.line(lastVisibleLine(view.state) + 1).from)
               : view.state.selection,
-            scrollIntoView: followed,
             annotations: restoreFoldPosition.of(!explicit),
           });
         }
@@ -972,6 +1021,7 @@ export function Buffer({
         if (cm) Vim.handleKey(cm, "<Esc>", "mapping");
         if (controller?.snapshot().active === logicalSide) controller.update({ number: "" });
       }
+      if (followScroll) revealTail(view);
       contentReady = batch.ready ?? contentReady;
       controller?.windowChanged(logicalSide, window, splitId);
     };
@@ -1332,9 +1382,9 @@ export function Buffer({
           (base) => setTailLines(base, part, tailLines, breaks),
         );
       },
-      replaceAll(allLines, { ready = true, missingCursorTarget, position } = {}) {
+      replaceAll(allLines, { ready = true, missingCursorTarget, position, followTail } = {}) {
         enqueue(
-          { kind: "replaceAll", missingCursorTarget, position },
+          { kind: "replaceAll", missingCursorTarget, position, followTail },
           (base) => replaceAllLines(base, numberMenus(allLines, config.menuStart)),
           ready,
         );

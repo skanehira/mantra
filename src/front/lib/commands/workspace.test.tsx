@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EditorView } from "@codemirror/view";
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BackgroundCommandOutput } from "../../../shared/conversation/api";
 import { BufferController } from "../../buffer/controller";
 import { Layout } from "../../buffer/Layout";
@@ -750,6 +750,101 @@ it("詳細の出力が増えたとき、カーソルが末尾にあれば新し�
   await scheduler.advance(2_000);
   await waitFor(() => expect(text(lineView(detail))).toContain("新しい行"));
   expect(controller.windowPosition("right")?.line).toBe(last + 1);
+});
+
+it("（US-078）詳細で末尾の行が見えていないときは出力が新しくなっても表示は末尾へ戻らず、末尾が見える位置に戻ると次の出力から末尾について行く", async () => {
+  let current = "最初の出力\n";
+  const { controller, scheduler } = await mount([], {
+    output: async () => ({
+      output: current,
+      total_bytes: Buffer.byteLength(current),
+      truncated: false,
+    }),
+  });
+  await openDetail(controller, 1);
+  const detail = await screen.findByRole("region", { name: "コマンド: テストの監視" });
+  await waitFor(() => expect(text(lineView(detail))).toContain("最初の出力"));
+  const view = lineView(detail);
+  act(() => controller.place("right", text(view).length - 1, 0));
+  const rects: Record<string, { top: number; bottom: number }> = {
+    最初の出力: { top: 800, bottom: 824 },
+  };
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+    const box = this.classList.contains("cm-line") ? rects[this.textContent ?? ""] : undefined;
+    return box ? new DOMRect(0, box.top, 0, box.bottom - box.top) : new DOMRect(0, 0, 0, 0);
+  });
+  const frames = async () => {
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+  };
+  const shown = () => ({
+    cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+    scrollTop: view.scrollDOM.scrollTop,
+  });
+  try {
+    current = "最初の出力\n新しい行\n";
+    await scheduler.advance(2_000);
+    await waitFor(() => expect(text(view)).toContain("新しい行"));
+    await frames();
+    expect(shown()).toEqual({ cursor: "新しい行", scrollTop: 0 });
+
+    rects["新しい行"] = { top: 396, bottom: 420 };
+    rects["次の行"] = { top: 416, bottom: 440 };
+    current = "最初の出力\n新しい行\n次の行\n";
+    await scheduler.advance(2_000);
+    await waitFor(() => expect(text(view)).toContain("次の行"));
+    await frames();
+    expect(shown()).toEqual({ cursor: "次の行", scrollTop: 40 });
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("（US-078）詳細で経過を計算し直したときは、末尾の行が見えていても表示を末尾へ合わせない", async () => {
+  let clock = at + 60_000;
+  const { controller, scheduler } = await mount([], {
+    now: () => clock,
+    output: async () => ({ output: "最初の出力\n", total_bytes: 16, truncated: false }),
+  });
+  await openDetail(controller, 1);
+  const detail = await screen.findByRole("region", { name: "コマンド: テストの監視" });
+  await waitFor(() => expect(text(lineView(detail))).toContain("最初の出力"));
+  const view = lineView(detail);
+  act(() => controller.place("right", text(view).length - 1, 0));
+  const elapsed = () => text(view).find((line) => line.startsWith("経過")) ?? "";
+  const before = elapsed();
+  const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+    if (this.classList.contains("cm-line") && this.textContent === "最初の出力")
+      return new DOMRect(0, 396, 0, 24);
+    return new DOMRect(0, 0, 0, 0);
+  });
+  try {
+    clock = at + 120_000;
+    await scheduler.advance(30_000);
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+    expect({
+      elapsedChanged: elapsed() !== before,
+      cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({ elapsedChanged: true, cursor: "最初の出力", scrollTop: 0 });
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 it("一覧の末尾の案内は、開くと止める操作の今の割り当てのキーを出す", async () => {

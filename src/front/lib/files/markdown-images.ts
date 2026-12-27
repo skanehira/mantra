@@ -9,11 +9,11 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import {
+  beginResize,
   externalVideoFrame,
   IMAGE_FRAME,
   imageFrame,
   imageFrameTheme,
-  imageResized,
   isExternalVideoUrl,
   isLocalVideoUrl,
   missingFrame,
@@ -159,10 +159,6 @@ function failedImages(view: EditorView): Set<string> {
   return failed;
 }
 
-function resizedIn(view: EditorView): void {
-  for (const resized of view.state.facet(imageResized)) resized(view);
-}
-
 export function loadedSize(url: string): Size | undefined {
   return sizes.get(url);
 }
@@ -239,19 +235,22 @@ export class CellImage extends WidgetType {
     image.addEventListener(
       isLocalVideoUrl(this.url) ? "loadedmetadata" : "load",
       () => {
+        const finish = beginResize(view);
         recordSize(this.url, image);
         label.remove();
         image.style.removeProperty("display");
         this.loaded(view);
-        resizedIn(view);
+        finish();
       },
       { once: true },
     );
     image.addEventListener(
       "error",
       () => {
+        const finish = beginResize(view);
         failed.add(this.url);
         image.remove();
+        finish();
       },
       { once: true },
     );
@@ -325,12 +324,16 @@ class ImageRow extends WidgetType {
         ? isExternalVideoUrl(image.url)
           ? externalVideoFrame(view.dom.ownerDocument)
           : missingFrame(view.dom.ownerDocument)
-        : imageFrame(view.dom.ownerDocument, image, (loaded) => {
-            if (loaded) recordSize(image.url, loaded);
-            else failed.add(image.url);
-            view.requestMeasure();
-            resizedIn(view);
-          });
+        : imageFrame(
+            view.dom.ownerDocument,
+            image,
+            (loaded) => {
+              if (loaded) recordSize(image.url, loaded);
+              else failed.add(image.url);
+              view.requestMeasure();
+            },
+            () => beginResize(view),
+          );
       frame.addEventListener("click", () => {
         const line = view.state.doc.lineAt(view.posAtDOM(row));
         view.focus();

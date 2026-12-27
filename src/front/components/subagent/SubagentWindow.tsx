@@ -14,6 +14,19 @@ import { useTicks, type Schedule } from "../working-line";
 
 export const subagentView = "subagent";
 
+function recordKey(agent: ReturnType<typeof collectSubagents>[number] | undefined): string {
+  if (!agent) return "";
+  let count = 0;
+  let last = 0;
+  for (const run of agent.runs) {
+    const seqs = [run.start.seq, run.started?.seq, run.end?.seq, run.result?.seq, run.stop?.seq];
+    count += run.records.length + seqs.length;
+    for (const seq of seqs) if (seq !== undefined && seq > last) last = seq;
+    for (const record of run.records) if (record.seq > last) last = record.seq;
+  }
+  return `${agent.runs.length}:${count}:${last}`;
+}
+
 export function SubagentWindow({
   session,
   agentId,
@@ -101,8 +114,9 @@ export function SubagentWindow({
       openImages: (urls, index) => session.controller.openImageModal(urls, index),
     });
   }, [snapshot, agent, session, state, now, openChild, groups, results, diffs, openKey, tick]);
+  const records = recordKey(agent);
   const previous = useRef(lines);
-  const received = useRef(snapshot);
+  const previousRecords = useRef(records);
   const place = (target: BufferHandle) => {
     const record = view.placement;
     if (!record) return;
@@ -119,18 +133,11 @@ export function SubagentWindow({
   useEffect(() => {
     const target = handle.current;
     if (!target) return;
+    const arrived = previousRecords.current !== records;
+    previousRecords.current = records;
     if (previous.current !== lines) {
-      const last = previous.current.length - 1;
-      const cursor = session.controller.windowPosition("right")?.line;
-      const arrived = received.current !== snapshot;
       previous.current = lines;
-      received.current = snapshot;
-      target.replaceAll(
-        lines,
-        arrived && cursor === last && lines.length > 0
-          ? { position: { line: lines.length - 1 } }
-          : undefined,
-      );
+      target.replaceAll(lines, arrived ? { followTail: true } : undefined);
     }
     place(target);
   });
@@ -142,12 +149,13 @@ export function SubagentWindow({
         lines={lines}
         columns={subagentColumns}
         display={conversationDisplay(session.id)}
+        followTail
         restorePosition={false}
         ready={snapshot.data !== null}
         onReady={(value) => {
           handle.current = value;
           previous.current = lines;
-          received.current = snapshot;
+          previousRecords.current = records;
           place(value);
         }}
       />

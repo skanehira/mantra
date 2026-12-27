@@ -12,7 +12,14 @@ export const EXTERNAL_VIDEO_MESSAGE = "外部の動画は再生できません";
 export type FramedImage = { url: string; alt: string };
 export type FramedMedia = HTMLImageElement | HTMLVideoElement;
 
-export const imageResized = Facet.define<(view: EditorView) => void>();
+export const imageResized = Facet.define<(view: EditorView) => () => void>();
+
+export function beginResize(view: EditorView): () => void {
+  const finishes = view.state.facet(imageResized).map((capture) => capture(view));
+  return () => {
+    for (const finish of finishes) finish();
+  };
+}
 
 export function isLocalVideoUrl(url: string): boolean {
   if (WEB.test(url)) return false;
@@ -61,6 +68,7 @@ export function imageFrame(
   document: Document,
   { url, alt }: FramedImage,
   settled: (media: FramedMedia | null) => void,
+  beforeResize?: () => () => void,
 ): HTMLElement {
   if (isExternalVideoUrl(url)) {
     settled(null);
@@ -85,18 +93,22 @@ export function imageFrame(
   media.addEventListener(
     video ? "loadedmetadata" : "load",
     () => {
+      const finish = beforeResize?.();
       item.classList.remove(IMAGE_LOADING);
       settled(media);
+      finish?.();
     },
     { once: true },
   );
   media.addEventListener(
     "error",
     () => {
+      const finish = beforeResize?.();
       media.replaceWith(messageText(document, "画像が見つかりません"));
       item.classList.remove(IMAGE_LOADING);
       item.classList.add(IMAGE_MISSING);
       settled(null);
+      finish?.();
     },
     { once: true },
   );

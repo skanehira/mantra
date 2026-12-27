@@ -10,9 +10,8 @@ import { getCM } from "@replit/codemirror-vim";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import type { ConversationLine } from "../../lib/conversation/lines";
 import { markdownImageBase } from "../../lib/files/markdown-images";
-import { revealTailAfterResize } from "../../buffer/Buffer";
 import { runVisualMotion } from "../../buffer/keymap/apply-vim";
-import { imageFrame, imageFrameTheme } from "../../buffer/image-item";
+import { beginResize, imageFrame, imageFrameTheme } from "../../buffer/image-item";
 import { imageRun, type ImageRun } from "../../buffer/line";
 import { bufferChangeAnnotation, bufferField } from "../../buffer/state";
 
@@ -46,11 +45,15 @@ class RowImage extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const item = imageFrame(document, this.image, () => {
-      view.requestMeasure();
-      revealTailAfterResize(view);
-      view.plugin(imageRows)?.resized(item);
-    });
+    const item = imageFrame(
+      document,
+      this.image,
+      () => {
+        view.requestMeasure();
+        view.plugin(imageRows)?.resized(item);
+      },
+      () => beginResize(view),
+    );
     item.classList.add(IMAGE_ITEM);
     if (this.indent > 0) {
       item.style.fontFamily = "var(--font-mono)";

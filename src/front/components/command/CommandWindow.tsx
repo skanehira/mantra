@@ -99,16 +99,17 @@ export function CommandWindow({
     return commandWindowLines(command, { now: now(), output });
   }, [snapshot.data, command, now, output, tick]);
   const previous = useRef(lines);
+  const received = useRef(snapshot);
+  const read = useRef(output);
   useEffect(() => {
     const target = handle.current;
-    if (!target || previous.current === lines) return;
-    const last = previous.current.length - 1;
-    const cursor = session.controller.windowPosition("right")?.line;
+    if (!target) return;
+    const arrived = received.current !== snapshot || read.current !== output;
+    received.current = snapshot;
+    read.current = output;
+    if (previous.current === lines) return;
     previous.current = lines;
-    target.replaceAll(
-      lines,
-      cursor === last && lines.length > 0 ? { position: { line: lines.length - 1 } } : undefined,
-    );
+    target.replaceAll(lines, arrived ? { followTail: true } : undefined);
   });
   return (
     <Frame side="right" title={`コマンド: ${command ? commandDisplayName(command) : ""}`}>
@@ -117,11 +118,14 @@ export function CommandWindow({
         viewName={commandView}
         lines={lines}
         columns={commandColumns}
+        followTail
         restorePosition={false}
         ready={snapshot.data !== null}
         onReady={(value) => {
           handle.current = value;
           previous.current = lines;
+          received.current = snapshot;
+          read.current = output;
         }}
       />
     </Frame>
