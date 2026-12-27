@@ -5,6 +5,7 @@ import type {
   ImprovementFailure,
   ImprovementItemState,
   ImprovementItemView,
+  ImprovementQuote,
   LineRange,
   ProposalEvent,
   RoundEvent,
@@ -149,6 +150,54 @@ export function adoptLabel(item: Pick<ImprovementItemView, "state">) {
 export function commentAuthor(author: ImprovementComment["author"]) {
   return author === "developer" ? "あなた" : "AI";
 }
+
+export function quoteHeading(quote: ImprovementQuote) {
+  if (quote.source === "background") return "変更の背景を引用";
+  return quote.start === quote.end
+    ? `行 ${quote.start} を引用`
+    : `行 ${quote.start}〜${quote.end} を引用`;
+}
+
+export function commentLineWords(item: Pick<ImprovementItemView, "comments" | "replying">) {
+  const state = item.replying
+    ? { text: "AI が返信しています…", tone: "doing" as const }
+    : item.comments.some((comment) => comment.author === "ai")
+      ? { text: "AI が返信しました", tone: "muted" as const }
+      : null;
+  return { count: `コメント ${item.comments.length} 件`, state };
+}
+
+export function threadEmptyMessage() {
+  return "まだコメントはありません。変更の行を選んで Space q 質問 / Space c 指示 を押すか、i でコメントを書くと、AI が返信します";
+}
+
+export const backgroundModalTitle = "変更の背景";
+export const fileLoadingText = "ファイル全体を読み込んでいます…";
+export const fileFailedText = "ファイル全体を読み込めませんでした";
+export const fileBinaryText = "バイナリのためファイル全体を出しません";
+export const fileTooLargeText = "ファイルが大きいため、ファイル全体は出しません";
+export const diffBinaryText = "バイナリのため差分を出しません";
+
+export function fileViewNote(lineCount: number, deleted: boolean) {
+  return deleted
+    ? `ファイル全体 · ${lineCount} 行 (変更前のファイル)`
+    : `ファイル全体 · ${lineCount} 行 (変更後のファイル。削除した行は元の位置に差し込む)`;
+}
+
+export const menuDescriptions = {
+  viewFile: "変更後のファイル全体をこの場所に出す",
+  backToDiff: "差分の表示に戻す",
+  adopt: "この変更を採用する",
+  unadopt: "この変更の採用を取り消す",
+  reject: "理由を書いてこの変更を却下する",
+  apply: "採用した変更をまとめて反映する",
+  round: "拾う会話の件数から回を始める",
+  progress: "改善案の進捗の画面を開く",
+  retry: "作れなかった改善案をやり直す",
+  retryApply: "同じ採用済みの変更でもう一度反映する",
+  toggleChat: "失敗の原因と直し方を AI と相談する",
+  close: "この表示を閉じる",
+} as const;
 
 export function failureText(failure: ImprovementFailure) {
   const range = rangeText(failure.range);

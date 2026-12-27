@@ -537,7 +537,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
     submit(
       runId: string,
       body: string,
-    ): Result<{ message: ImprovementComment }, ImprovementOperationError> {
+    ): Result<{ message: Omit<ImprovementComment, "quote"> }, ImprovementOperationError> {
       const run = repo.getRun(runId);
       if (!run) return err(improvementErrors.runNotFound);
       const threadId = run.threadId ?? run.id;

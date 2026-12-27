@@ -9,6 +9,7 @@ import {
   manualRoundRequestSchema,
   retryRoundInvalidMessage,
   retryRoundRequestSchema,
+  validatedCommentInput,
   validatedItemText,
   type ImprovementsProgress,
 } from "../../../../shared/api/improvements";
@@ -30,7 +31,11 @@ export function createImprovementDependencies(
 ): ImprovementServerDependencies {
   const git = createDiffGit(createGitCli());
   return {
-    read: createImprovementReader(database, (cwd, base, head) => git.diff(cwd, base, head)),
+    read: createImprovementReader(
+      database,
+      (cwd, base, head) => git.diff(cwd, base, head),
+      (cwd, base, head, path) => git.file(cwd, base, head, path),
+    ),
     progress: () => readImprovementProgress(database()),
     runner,
   };
@@ -124,11 +129,28 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
       });
     })
     .post("/improvement-items/:id/comments", async (c) => {
-      const value = validatedItemText(await c.req.json().catch(() => null), "body");
+      const value = validatedCommentInput(await c.req.json().catch(() => null));
       if ("error" in value) return c.json(invalid(value.error), 400);
       return forward(`/improvement-items/${encodeURIComponent(c.req.param("id"))}/comments`, {
-        body: value.value,
+        body: value.value.body,
+        quote: value.value.quote,
       });
+    })
+    .get("/improvement-items/:id/file", async (c) => {
+      const result = await deps.read.file(c.req.param("id"));
+      if (result.kind === "not_found")
+        return c.json({ error: improvementErrors.itemNotFound }, 404);
+      if (result.kind === "failed")
+        return c.json(
+          {
+            error: {
+              code: "internal",
+              message: "ファイル全体を読み込めませんでした",
+            },
+          },
+          500,
+        );
+      return c.json(result.file);
     })
     .get("/improvements/progress", (c) => c.json(deps.progress()))
     .get("/improvements/:id", async (c) => {

@@ -129,6 +129,9 @@ export type PromptSpec = {
   allowChange?(text: string, edits: ChangeDesc): boolean;
   change?(text: string, edits?: ChangeDesc): void;
   quote?: string[];
+  quoteHeading?: string;
+  modal?: true;
+  preventClose?: () => boolean;
   discardOnClose?: boolean;
   images?: number;
   pastedImages?: PastedImage[];
@@ -2213,6 +2216,7 @@ export class BufferController {
   receiveModalKey = (event: KeyboardEvent): boolean => {
     const { modal, notice } = this.state;
     if (!modal || event.metaKey) return false;
+    if (this.state.prompt?.modal === true) return false;
     modal.receiveKey(event);
     const closed = this.state.modal !== modal;
     const replaced = this.state.notice !== notice;
@@ -3608,6 +3612,7 @@ export class BufferController {
     }
     const spec = this.state.prompt;
     if (!spec) return;
+    if (spec.preventClose?.()) return;
     const before = this.promptDraft;
     this.flushPrompt();
     const text = given === undefined || this.promptDraft !== before ? this.promptDraft : given;

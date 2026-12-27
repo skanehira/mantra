@@ -563,6 +563,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
                 itemId: item.id,
                 author: "ai",
                 body: reapply.value.kind === "outcome" ? reapply.value.comment : "",
+                quote: null,
                 changedDiff: true,
                 failed: false,
                 createdAt: at,

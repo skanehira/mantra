@@ -9,6 +9,7 @@ import {
   manualRoundRequestSchema,
   retryRoundInvalidMessage,
   retryRoundRequestSchema,
+  validatedCommentInput,
   validatedItemText,
 } from "../../../../shared/api/improvements";
 import type { ImprovementOperationError } from "../usecase/improvement-items";
@@ -132,10 +133,12 @@ export function createImprovementHandler(deps: {
       return withWork(() => reply(deps.items.reject(c.req.param("id"), value.value), 200));
     })
     .post("/improvement-items/:id/comments", async (c) => {
-      const value = validatedItemText(await c.req.json().catch(() => null), "body");
+      const value = validatedCommentInput(await c.req.json().catch(() => null));
       if ("error" in value) return c.json(invalid(value.error), 400);
       const refused = gated(c);
       if (refused) return refused;
-      return withWork(() => reply(deps.comments.submit(c.req.param("id"), value.value), 202));
+      return withWork(() =>
+        reply(deps.comments.submit(c.req.param("id"), value.value.body, value.value.quote), 202),
+      );
     });
 }

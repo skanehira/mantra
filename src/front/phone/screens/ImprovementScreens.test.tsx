@@ -63,6 +63,7 @@ const item = (id: string, extra: Partial<ImprovementItemView> = {}): Improvement
       id: `${id}-c`,
       author: "developer",
       body: "コメント",
+      quote: null,
       changedDiff: false,
       failed: false,
       createdAt: 100,
@@ -136,6 +137,7 @@ async function mount(
         id: "c",
         author: "developer" as const,
         body: "本文",
+        quote: null,
         changedDiff: false,
         failed: false,
         createdAt: 1,
@@ -703,9 +705,9 @@ it("失敗を AI と直すシートは、サーバーが返信中なら入力欄
   expect(within(sheet).getByText("直してください")).toBeTruthy();
 });
 
-it("反映していない差分が 0 件なら、空の案内を出す", async () => {
+it("反映していない改善案が 0 件なら、空の案内を出す", async () => {
   await mount({ improvements: [] });
-  expect(screen.getByText("反映していない差分はありません")).toBeTruthy();
+  expect(screen.getByText("反映していない改善案はありません")).toBeTruthy();
   expect(
     screen.getByText(
       "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
@@ -1125,4 +1127,48 @@ it("スマホの改善案の進捗の画面は、読み込めなかったら文�
   });
   await screen.findByText("毎日の回 · T100 に開始");
   expect(screen.queryByText("進捗を読み込めませんでした")).toBeNull();
+});
+
+it("コメントに引用があれば引用カードを出し、元の箇所へは出さない", async () => {
+  const quote = {
+    source: "file" as const,
+    path: "a.md",
+    start: 5,
+    end: 6,
+    lines: ["引用の一行", "引用の二行"],
+  };
+  await mount({
+    improvements: [
+      improvement("a", {
+        items: [
+          item("a-i", {
+            comments: [
+              {
+                id: "a-c",
+                author: "developer",
+                body: "引用の質問",
+                quote,
+                changedDiff: false,
+                failed: false,
+                createdAt: 100,
+              },
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+  expect(screen.getByText("行 5〜6 を引用")).toBeTruthy();
+  expect(screen.getByText("引用の一行")).toBeTruthy();
+  expect(screen.getByText("引用の二行")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "元の箇所へ" })).toBeNull();
+});
+
+it("コメントが 0 件の変更の単位では、コメントを書くと AI が返信することを案内する", async () => {
+  await mount({
+    improvements: [improvement("a", { items: [item("a-i", { comments: [] })] })],
+  });
+  expect(
+    screen.getByText("まだコメントはありません。コメントを書くと、AI が返信します"),
+  ).toBeTruthy();
 });

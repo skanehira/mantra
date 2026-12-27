@@ -33,10 +33,17 @@ export function appServices(
         id: "c",
         author: "developer" as const,
         body: "",
+        quote: null,
         changedDiff: false,
         failed: false,
         createdAt: 1,
       },
+    })),
+    file: vi.fn(async (itemId: string) => ({
+      path: `${itemId}.md`,
+      binary: false,
+      tooLarge: false,
+      lines: [],
     })),
     apply: vi.fn(async () => ({ runId: "r", state: "applying" as const })),
     failureMessage: vi.fn(async () => ({

@@ -247,7 +247,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は変更の単位から求める `open` / `applying` / `applied` / `rejected` (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_items` | `id`、`improvement_id`、`path`、`state`、`reject_reason`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`state` は `open` / `adopted` / `rejected` / `applying` / `applied`。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_lessons` | `improvement_id`、`lesson_id` | 改善案と教訓の対応。1 件の教訓が複数の改善案に結びつくことがある (`features/improvements.md`「改善案の持ち方と状態」) |
-| `improvement_comments` | `id`、`item_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
+| `improvement_comments` | `id`、`item_id`、`author`、`body`、`quote`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`quote` はコメントの引用 (JSON: `source` (`diff` / `file` / `background`)、`path`、`start`、`end`、`lines`。`path`・`start`・`end` は `diff` と `file` のときだけ持ち、`background` では `lines` だけを持つ。無ければ空)、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
 | `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した変更の単位、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空 (`features/improvements.md`「反映の手順」) |
 | `improvement_failure_messages` | `id`、`thread_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 反映に失敗したときの AI との会話。`thread_id` は最初の失敗の反映の回の識別子。やり直しても同じスレッドに積む (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | `improvement_round_events` | `id`、`round_started_at`、`at`、`step`、`kind`、`ref_id`、`subject`、`detail`、`count`、`total` | 回の進捗の画面に出す回のできごと。動いている回と、失敗して終わった回 (次の回が始まるまで) の分だけ残し、成功して終わったら消す (`features/improvements.md`「改善案の進捗の記録」) |
@@ -558,6 +558,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/lessons` | 教訓の台帳 (教訓と根拠) を返す | `features/lessons.md` |
 | GET | `/api/improvements` | 反映していない改善案と変更の単位、前回の反映 | `features/improvements.md` |
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・変更の単位・差分・コメント | `features/improvements.md` |
+| GET | `/api/improvement-items/:id/file` | 変更の単位のファイル全体 (行の印とファイルの行番号付き) | `features/improvements.md` |
 | GET | `/api/improvements/progress` | 回の進捗と改善案の動き (進捗の画面) | `features/improvements.md` |
 | POST | `/api/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す | `features/improvements.md` |
 | POST | `/api/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する | `features/improvements.md` |
@@ -684,7 +685,7 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 - 一覧のカラムと左のツリーのプロジェクトの並びは、マウスでドラッグして並び替えられる。並びはサーバーに保存し、全タブ・全端末で共有する (`features/ordering.md`)
 - 新しい画面は、開発者が求めない限り、通常の部品のページで作る (開発者の判断。バッファの画面は、初めて見る人に分かりにくい)。Vim のバッファにするのは、開発者が求めたときだけである
 - キーの割り当ての画面は、通常の部品のページとして作る。カードとボタンを並べ、Tab でフォーカスを動かし、Enter で押す。Space でも押す (`features/operations.md`「キーの割り当ての設定」)
-- 改善案の画面は、差分と変更背景・コメントをカードで縦に並べ、行カーソルを `j` / `k` で動かす (開発者の判断)。`/` 検索・入力欄は会話やファイルの画面と同じものを使う (`features/improvements.md`「画面 (PC)」、UI_SKETCH.html の `pc-improvements`、実装は `ImprovementsPage`)
+- 改善案の画面は、通常会話と同じ Vim のバッファに差分を並べ、範囲を選んで引用して AI に送る (開発者の判断)。AI とのやりとりは右のウィンドウのスレッドに出し、変更の背景はモーダルで開き、承認はメニューの行、反映は y / n の確認で行う。`/` 検索・入力欄は会話やファイルの画面と同じものを使う (`features/improvements.md`「画面 (PC)」、UI_SKETCH.html の `pc-improvements`、実装は `ImprovementsPage`)
 - PC・スマホで整えて出す Markdown 本文の折りたたみは、`features/markdown-fold.md`「入出力と振る舞い」に従う
 - ターミナルの Normal モードは、xterm.js の端末の表示の上で、Vim と同じキーで文字か行を選ぶ
 - 主の領域は 1 つ以上の分割ウィンドウに分けられ、各分割ウィンドウが 1 つの画面を持つ。分割の仕方、フォーカスの移動、大きさと並びの変更、右のウィンドウの表示と閉じる操作、URL と記憶は `features/window-manager.md` が正本である

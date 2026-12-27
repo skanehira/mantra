@@ -2,6 +2,7 @@ import { err, ok, type Result } from "neverthrow";
 import {
   improvementErrors,
   type ImprovementComment,
+  type ImprovementQuote,
   type ImprovementSessionRecord,
 } from "../../../../shared/api/improvements";
 import type { ImprovementGit } from "../domain/improvement-git-port";
@@ -60,6 +61,7 @@ export function createImprovementComments(deps: CommentDependencies) {
         itemId: item.id,
         author: "ai",
         body: `返信できませんでした: ${reason.split(/\r?\n/)[0]}`,
+        quote: null,
         changedDiff: false,
         failed: true,
         createdAt: at,
@@ -98,6 +100,7 @@ export function createImprovementComments(deps: CommentDependencies) {
       const readable = readableRange(improvement.target, personalPaths);
       const before = repo.comments(item.id);
       const { comment, thread } = latestDeveloperMessage(before);
+      const quote = before.findLast((entry) => entry.author === "developer")?.quote ?? null;
       const lessons = improvementLessons(repo, improvement.id);
       const why = itemBackground(repo, improvement, item, lessons);
       const diffResult = await git.diff(repositoryPath, baseCommit, headCommit, item.path);
@@ -145,6 +148,7 @@ export function createImprovementComments(deps: CommentDependencies) {
             })),
             thread,
             comment,
+            quote,
             workspace: info,
           };
           const checked = await session.run({
@@ -225,6 +229,7 @@ export function createImprovementComments(deps: CommentDependencies) {
                 itemId: item.id,
                 author: "ai",
                 body: outcome.reply,
+                quote: null,
                 changedDiff: true,
                 failed: false,
                 createdAt: at,
@@ -252,6 +257,7 @@ export function createImprovementComments(deps: CommentDependencies) {
                 itemId: item.id,
                 author: "ai",
                 body: outcome.reply,
+                quote: null,
                 changedDiff: false,
                 failed: false,
                 createdAt: at,
@@ -276,6 +282,7 @@ export function createImprovementComments(deps: CommentDependencies) {
     submit(
       itemId: string,
       body: string,
+      quote: ImprovementQuote | null = null,
     ): Result<{ comment: ImprovementComment }, ImprovementOperationError> {
       const item = repo.getItem(itemId);
       if (!item) return err(improvementErrors.itemNotFound);
@@ -291,6 +298,7 @@ export function createImprovementComments(deps: CommentDependencies) {
         itemId,
         author: "developer" as const,
         body,
+        quote,
         changedDiff: false,
         failed: false,
         createdAt: at,

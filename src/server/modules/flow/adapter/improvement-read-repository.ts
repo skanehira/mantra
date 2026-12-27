@@ -17,19 +17,33 @@ import {
   type Improvement,
   type ImprovementComment,
   type ImprovementFailure,
+  type ImprovementFailureMessage,
+  type ImprovementFile,
   type ImprovementItemView,
   type ImprovementLesson,
   type ImprovementState,
   type LastApply,
   type LineRange,
 } from "../../../../shared/api/improvements";
+import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { changeBackground, itemCautions } from "../../../../shared/improvements/background";
 import { improvementKindForLesson } from "../../../../shared/lessons/kind";
 import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 
 type Row = typeof improvements.$inferSelect;
 type Diff = (cwd: string, base: string, head: string) => Promise<DiffFile[] | null>;
+type FileLines = (
+  cwd: string,
+  base: string,
+  head: string,
+  path: string,
+) => Promise<DiffFileLines | null>;
 const defaultStates: ImprovementState[] = ["open", "applying"];
+export const maxFileLines = 5000;
+export type ImprovementFileResult =
+  | { kind: "ok"; file: ImprovementFile }
+  | { kind: "not_found" }
+  | { kind: "failed" };
 
 function rangeOf(file: DiffFile | undefined): LineRange {
   if (!file) return { start: 0, end: 0 };
@@ -61,6 +75,7 @@ const commentView = (row: {
   id: string;
   author: "developer" | "ai";
   body: string;
+  quote?: ImprovementComment["quote"];
   changedDiff: boolean;
   failed: boolean;
   createdAt: number;
@@ -68,6 +83,7 @@ const commentView = (row: {
   id: row.id,
   author: row.author,
   body: row.body,
+  quote: row.quote ?? null,
   changedDiff: row.changedDiff,
   failed: row.failed,
   createdAt: row.createdAt,
@@ -76,7 +92,27 @@ const commentView = (row: {
 const failureView = (row: typeof improvementApplyRuns.$inferSelect): ImprovementFailure[] =>
   row.failures ?? [];
 
-export function createImprovementReader(database: () => OpenedDatabase, diff: Diff) {
+const messageView = (row: {
+  id: string;
+  author: "developer" | "ai";
+  body: string;
+  changedDiff: boolean;
+  failed: boolean;
+  createdAt: number;
+}): ImprovementFailureMessage => ({
+  id: row.id,
+  author: row.author,
+  body: row.body,
+  changedDiff: row.changedDiff,
+  failed: row.failed,
+  createdAt: row.createdAt,
+});
+
+export function createImprovementReader(
+  database: () => OpenedDatabase,
+  diff: Diff,
+  fileLines: FileLines,
+) {
   async function readImprovement(opened: OpenedDatabase, row: Row): Promise<Improvement> {
     const { db } = opened;
     const allLessons = new Map(readLessons(opened).map((lesson) => [lesson.id, lesson]));
@@ -229,7 +265,7 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
             .where(eq(improvementFailureMessages.threadId, thread))
             .orderBy(asc(improvementFailureMessages.createdAt), asc(improvementFailureMessages.id))
             .all()
-            .map(commentView)
+            .map(messageView)
         : [];
     return {
       id: run.id,
@@ -263,6 +299,41 @@ export function createImprovementReader(database: () => OpenedDatabase, diff: Di
       const row = opened.db.select().from(improvements).where(eq(improvements.id, id)).get();
       if (!row) return null;
       return readImprovement(opened, row);
+    },
+    async file(itemId: string): Promise<ImprovementFileResult> {
+      const opened = database();
+      const item = opened.db
+        .select()
+        .from(improvementItems)
+        .where(eq(improvementItems.id, itemId))
+        .get();
+      if (!item) return { kind: "not_found" };
+      const row = opened.db
+        .select()
+        .from(improvements)
+        .where(eq(improvements.id, item.improvementId))
+        .get();
+      if (!row || !row.repositoryPath) return { kind: "failed" };
+      const applied = row.state === "applied" && row.appliedCommit;
+      const base = applied ? `${row.appliedCommit}^` : row.baseCommit;
+      const head = applied ? row.appliedCommit : row.headCommit;
+      if (!base || !head) return { kind: "failed" };
+      const result = await fileLines(row.repositoryPath, base, head, item.path);
+      if (!result) return { kind: "failed" };
+      const changedLineCount =
+        result.status === "deleted"
+          ? result.lines.filter((line) => line.kind === "del").length
+          : result.lines.filter((line) => line.kind !== "del").length;
+      const tooLarge = !result.binary && changedLineCount > maxFileLines;
+      return {
+        kind: "ok",
+        file: {
+          path: item.path,
+          binary: result.binary,
+          tooLarge,
+          lines: result.binary || tooLarge ? [] : result.lines,
+        },
+      };
     },
   };
 }

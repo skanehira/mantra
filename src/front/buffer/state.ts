@@ -219,6 +219,7 @@ function startLink(tr: Transaction) {
 
 export type SearchMatch = { position: number; query: RegExp };
 const originalMatch = Annotation.define<SearchMatch>();
+export const searchMatchAnnotation = originalMatch;
 export const tagPosition = StateField.define<SearchMatch | undefined>({
   create: () => undefined,
   update(value, tr) {

@@ -1251,6 +1251,7 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
       id: expect.any(String),
       author: "developer",
       body: "追加して",
+      quote: null,
       changedDiff: false,
       failed: false,
       createdAt: expect.any(Number),
@@ -1311,6 +1312,68 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
     { kind: "created", path: null, detail: null, count: 1, failures: null },
     { kind: "diff_fixed", path: "docs/rule.md", detail: null, count: null, failures: null },
   ]);
+});
+
+it("コメントに引用を付けると本文と別に保存され、AI への返信の入力に引用の行と位置が渡る", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "引用の行について答えました",
+            edits: null,
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  const quote = {
+    source: "diff" as const,
+    path: "docs/rule.md",
+    start: 2,
+    end: 1,
+    lines: ["- 索引を確かめる", ""],
+  };
+  const submitted = await respond(`/improvement-items/${item.id}/comments`, {
+    body: "この行は何のためですか?",
+    quote,
+  });
+  expect(submitted.status).toBe(202);
+  expect(submitted.body).toEqual({
+    comment: {
+      id: expect.any(String),
+      author: "developer",
+      body: "この行は何のためですか?",
+      quote,
+      changedDiff: false,
+      failed: false,
+      createdAt: expect.any(Number),
+    },
+  });
+  await f.runner.improvements.idle();
+  const saved = f.db
+    .select()
+    .from(improvementComments)
+    .where(eq(improvementComments.itemId, item.id))
+    .all();
+  expect(saved.map((comment) => [comment.author, comment.body, comment.quote])).toEqual([
+    ["developer", "この行は何のためですか?", quote],
+    ["ai", "引用の行について答えました", null],
+  ]);
+  const prompt = sessions.calls
+    .filter((call) => call.purpose === "improvement_comment_reply")
+    .at(-1)!.prompt;
+  expect(prompt).toContain("開発者のコメント\nこの行は何のためですか?");
+  expect(prompt).toContain("開発者のコメントの引用\n差分 docs/rule.md 行 2〜1\n- 索引を確かめる\n");
 });
 
 it("変更の単位を理由を書いて却下すると画面から消え、最後の変更の単位なら改善案は却下されて教訓が対象から外れる", async () => {

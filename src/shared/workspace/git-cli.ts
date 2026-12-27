@@ -479,6 +479,53 @@ export function createIgnoreCheck(git: GitRunner = createGitCli()): IgnorePort {
   };
 }
 
+export type DiffFileLine = {
+  kind: "add" | "del" | "ctx";
+  lineNo: number;
+  text: string;
+};
+
+export type DiffFileLines = {
+  path: string;
+  status: "added" | "deleted" | "modified" | "renamed";
+  binary: boolean;
+  lines: DiffFileLine[];
+};
+
+export function parseFileDiff(output: string, path: string): DiffFileLines {
+  const binary = /^(?:Binary files .* differ|GIT binary patch)$/m.test(output);
+  const status: DiffFileLines["status"] = /^new file mode /m.test(output)
+    ? "added"
+    : /^deleted file mode /m.test(output)
+      ? "deleted"
+      : /^rename from /m.test(output)
+        ? "renamed"
+        : "modified";
+  if (binary) return { path, status, binary: true, lines: [] };
+  const lines: DiffFileLine[] = [];
+  let inHunk = false;
+  let oldNo = 0;
+  let newNo = 0;
+  for (const row of output.split("\n")) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
+    if (header) {
+      inHunk = true;
+      oldNo = Number(header[1]);
+      newNo = Number(header[2]);
+      continue;
+    }
+    if (!inHunk) continue;
+    if (row.startsWith("\\ No newline at end of file")) continue;
+    if (row.startsWith("+")) lines.push({ kind: "add", lineNo: newNo++, text: row.slice(1) });
+    else if (row.startsWith("-")) lines.push({ kind: "del", lineNo: oldNo++, text: row.slice(1) });
+    else if (row.startsWith(" ")) {
+      lines.push({ kind: "ctx", lineNo: newNo++, text: row.slice(1) });
+      oldNo++;
+    } else break;
+  }
+  return { path, status, binary: false, lines };
+}
+
 export function createDiffGit(git: GitRunner) {
   return {
     async diff(cwd: string, base: string, head: string) {
@@ -506,6 +553,38 @@ export function createDiffGit(git: GitRunner) {
         { cwd },
       );
       return result.exitCode === 0 ? parseDiffFiles(result.stdout) : null;
+    },
+    async file(
+      cwd: string,
+      base: string,
+      head: string,
+      path: string,
+    ): Promise<DiffFileLines | null> {
+      const result = await git.run(
+        [
+          "-c",
+          "diff.suppressBlankEmpty=false",
+          "diff",
+          "--patch",
+          "--find-renames",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-color",
+          "--no-relative",
+          "--submodule=short",
+          "--no-indent-heuristic",
+          "--output-indicator-new=+",
+          "--output-indicator-old=-",
+          "--output-indicator-context= ",
+          "-U1000000",
+          base,
+          head,
+          "--",
+          path,
+        ],
+        { cwd },
+      );
+      return result.exitCode === 0 ? parseFileDiff(result.stdout, path) : null;
     },
   };
 }

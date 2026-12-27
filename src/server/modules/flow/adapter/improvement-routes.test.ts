@@ -21,6 +21,7 @@ import {
   settings,
 } from "../../../../shared/db/schema";
 import type { DiffFile } from "../../../../shared/api/improvements";
+import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
 import { createImprovementReader } from "./improvement-read-repository";
 
@@ -28,6 +29,8 @@ let home: string;
 let database: OpenedDatabase;
 let diffCalls: { cwd: string; base: string; head: string }[];
 let diffResult: DiffFile[] | null;
+let fileCalls: { cwd: string; base: string; head: string; path: string }[];
+let fileResult: DiffFileLines | null;
 const forward = vi.fn(async () => Response.json({ state: "applying" }, { status: 202 }));
 
 beforeEach(() => {
@@ -35,6 +38,8 @@ beforeEach(() => {
   database = openMigratedDatabase(home);
   diffCalls = [];
   diffResult = [];
+  fileCalls = [];
+  fileResult = null;
   forward.mockClear();
 });
 afterEach(() => {
@@ -51,6 +56,10 @@ function app() {
         async (cwd, base, head) => {
           diffCalls.push({ cwd, base, head });
           return diffResult;
+        },
+        async (cwd, base, head, path) => {
+          fileCalls.push({ cwd, base, head, path });
+          return fileResult;
         },
       ),
       progress: () => readImprovementProgress(database),
@@ -317,6 +326,7 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
             id: "c1",
             author: "developer",
             body: "質問です",
+            quote: null,
             changedDiff: false,
             failed: false,
             createdAt: 2,
@@ -447,6 +457,22 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
   });
   expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i/comments", {
     body: "本文",
+    quote: null,
+  });
+  const quote = {
+    source: "file",
+    path: "a.md",
+    start: 3,
+    end: 2,
+    lines: ["一行目", ""],
+  };
+  expect(await request("/improvement-items/i/comments", json({ body: "本文", quote }))).toEqual({
+    status: 202,
+    body: { state: "applying" },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i/comments", {
+    body: "本文",
+    quote,
   });
   expect(await request("/improvements/apply/r%2F1/messages", json({ body: "直して" }))).toEqual({
     status: 202,
@@ -549,4 +575,180 @@ it("失敗を AI と直す会話のスレッドが返信中なら、最新の反
     .run();
   const response = await request("/improvements");
   expect(response.body.lastApply).toMatchObject({ id: "r2", replying: true });
+});
+
+function seedItem() {
+  seed();
+  database.db
+    .insert(improvements)
+    .values({ ...row(), id: "i", createdAt: 1 })
+    .run();
+  database.db
+    .insert(improvementItems)
+    .values({
+      id: "item1",
+      improvementId: "i",
+      path: "a.md",
+      state: "open",
+      rejectReason: null,
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+}
+
+it("変更の単位のファイル全体は、行の印と行番号付きで返し、削除したファイルは削除の行で返す", async () => {
+  seedItem();
+  fileResult = {
+    path: "a.md",
+    status: "modified",
+    binary: false,
+    lines: [
+      { kind: "ctx", lineNo: 1, text: "見出し" },
+      { kind: "del", lineNo: 2, text: "古い" },
+      { kind: "add", lineNo: 2, text: "新しい" },
+    ],
+  };
+  const response = await request("/improvement-items/item1/file");
+  expect(response).toEqual({
+    status: 200,
+    body: {
+      path: "a.md",
+      binary: false,
+      tooLarge: false,
+      lines: [
+        { kind: "ctx", lineNo: 1, text: "見出し" },
+        { kind: "del", lineNo: 2, text: "古い" },
+        { kind: "add", lineNo: 2, text: "新しい" },
+      ],
+    },
+  });
+  expect(fileCalls).toEqual([{ cwd: home, base: "base", head: "head", path: "a.md" }]);
+  fileResult = {
+    path: "a.md",
+    status: "deleted",
+    binary: false,
+    lines: [{ kind: "del", lineNo: 1, text: "消した" }],
+  };
+  expect((await request("/improvement-items/item1/file")).body).toEqual({
+    path: "a.md",
+    binary: false,
+    tooLarge: false,
+    lines: [{ kind: "del", lineNo: 1, text: "消した" }],
+  });
+});
+
+it("ファイル全体は 5,000 行ちょうどなら行を返し、5,001 行とバイナリは行を空にして印を立て、404 と 500 を返す", async () => {
+  seedItem();
+  const lines = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      kind: "ctx" as const,
+      lineNo: index + 1,
+      text: `行 ${index + 1}`,
+    }));
+  fileResult = { path: "a.md", status: "modified", binary: false, lines: lines(5000) };
+  const exact = await request("/improvement-items/item1/file");
+  expect(exact.status).toBe(200);
+  expect(exact.body.lines).toHaveLength(5000);
+  expect(exact.body.tooLarge).toBe(false);
+  fileResult = { path: "a.md", status: "modified", binary: false, lines: lines(5001) };
+  expect((await request("/improvement-items/item1/file")).body).toEqual({
+    path: "a.md",
+    binary: false,
+    tooLarge: true,
+    lines: [],
+  });
+  fileResult = { path: "a.md", status: "modified", binary: true, lines: [] };
+  expect((await request("/improvement-items/item1/file")).body).toEqual({
+    path: "a.md",
+    binary: true,
+    tooLarge: false,
+    lines: [],
+  });
+  fileResult = null;
+  expect(await request("/improvement-items/item1/file")).toEqual({
+    status: 500,
+    body: { error: { code: "internal", message: "ファイル全体を読み込めませんでした" } },
+  });
+  expect(await request("/improvement-items/missing/file")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "変更の単位が見つかりません。" } },
+  });
+});
+
+it("コメントの引用は 200 行・合計 20,000 文字ちょうどを受け付け、超えるものと形の合わないものを 400 で断る", async () => {
+  const lines200 = Array.from({ length: 200 }, () => "あ");
+  const chars20000 = ["あ".repeat(20000)];
+  const valid = [
+    { source: "background", lines: lines200 },
+    { source: "background", lines: chars20000 },
+    { source: "diff", path: "a.md", start: 3, end: 1, lines: ["a", ""] },
+    { source: "file", path: "a.md", start: 1, end: 1, lines: ["a"] },
+  ];
+  for (const quote of valid) {
+    expect(await request("/improvement-items/i/comments", json({ body: "本文", quote }))).toEqual({
+      status: 202,
+      body: { state: "applying" },
+    });
+  }
+  const invalid: [unknown, string][] = [
+    [
+      { source: "background", lines: Array.from({ length: 201 }, () => "あ") },
+      "引用は 200 行、20,000 文字までにしてください",
+    ],
+    [
+      { source: "background", lines: ["あ".repeat(20001)] },
+      "引用は 200 行、20,000 文字までにしてください",
+    ],
+    [{ source: "other", lines: ["a"] }, "引用の形を確認してください。"],
+    [{ source: "background", path: "a.md", lines: ["a"] }, "引用の形を確認してください。"],
+    [{ source: "diff", lines: ["a"] }, "引用の形を確認してください。"],
+    [
+      { source: "diff", path: "a.md", start: 0, end: 1, lines: ["a"] },
+      "引用の形を確認してください。",
+    ],
+    [{ source: "background", lines: [] }, "引用の形を確認してください。"],
+    [{ source: "background", lines: [1] }, "引用の形を確認してください。"],
+  ];
+  for (const [quote, message] of invalid) {
+    forward.mockClear();
+    expect(await request("/improvement-items/i/comments", json({ body: "本文", quote }))).toEqual({
+      status: 400,
+      body: { error: { code: "invalid_input", message } },
+    });
+    expect(forward).not.toHaveBeenCalled();
+  }
+});
+
+it("保存したコメントの引用を改善案の詳細に返す", async () => {
+  seedItem();
+  const quote = { source: "background" as const, lines: ["背景の行"] };
+  database.db
+    .insert(improvementComments)
+    .values({
+      id: "c1",
+      itemId: "item1",
+      author: "developer",
+      body: "質問です",
+      quote,
+      changedDiff: false,
+      failed: false,
+      createdAt: 2,
+    })
+    .run();
+  const detail = (await request("/improvements/i")).body;
+  expect(detail.items[0].comments).toEqual([
+    {
+      id: "c1",
+      author: "developer",
+      body: "質問です",
+      quote,
+      changedDiff: false,
+      failed: false,
+      createdAt: 2,
+    },
+  ]);
 });

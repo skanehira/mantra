@@ -443,6 +443,7 @@ it("すべての問いは作業場所と読める範囲を伝え、ファイル�
     judgments: [],
     thread: [],
     comment: "コメント",
+    quote: null,
     workspace,
   };
   const failureContext = {
@@ -494,11 +495,54 @@ it("コメントの返信の問いは直す先のリポジトリとブランチ�
     judgments: [],
     thread: [],
     comment: "コメント",
+    quote: null,
     workspace,
   });
   expect(reply).toContain(
     '直す先のリポジトリとブランチ\n{"target":"personal","repositoryPath":"/repos/personal","branch":"mantra/improve-1"}\n変更の単位の現在の差分\n',
   );
+  expect(reply).not.toContain("開発者のコメントの引用");
+  const quoted = commentReplyPrompt({
+    criteria: "基準",
+    target: "personal",
+    repositoryPath: "/repos/personal",
+    branch: "mantra/improve-1",
+    source: "lessons",
+    title: "題",
+    body: "本文",
+    why: "背景",
+    diff: "差分",
+    lessons: [],
+    judgments: [],
+    thread: [],
+    comment: "コメント",
+    quote: { source: "file", path: "a.md", start: 4, end: 5, lines: ["一行目", "二行目"] },
+    workspace,
+  });
+  expect(quoted).toContain(
+    "開発者のコメント\nコメント\n開発者のコメントの引用\nファイル全体 a.md 行 4〜5\n一行目\n二行目",
+  );
+  const background = commentReplyResumePrompt(
+    {
+      criteria: "基準",
+      target: "personal",
+      repositoryPath: "/repos/personal",
+      branch: "mantra/improve-1",
+      source: "lessons",
+      title: "題",
+      body: "本文",
+      why: "背景",
+      diff: "差分",
+      lessons: [],
+      judgments: [],
+      thread: [],
+      comment: "コメント",
+      quote: { source: "background", lines: ["背景の行"] },
+      workspace,
+    },
+    { headChanged: false, criteriaChanged: false },
+  );
+  expect(background).toContain("開発者のコメントの引用\n変更の背景\n背景の行");
   const reapply = reapplyPrompt(
     {
       criteria: "基準",

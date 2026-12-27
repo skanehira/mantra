@@ -36,6 +36,10 @@ export const maxTitleLength = 72;
 export const maxBodyLength = 1000;
 export const maxRejectReasonLength = 500;
 export const maxMessageLength = 2000;
+export const maxQuoteLines = 200;
+export const maxQuoteCharacters = 20_000;
+export const quoteLimitMessage = "引用は 200 行、20,000 文字までにしてください";
+export const quoteInvalidMessage = "引用の形を確認してください。";
 
 const titleText = z
   .string()
@@ -160,7 +164,51 @@ export const diffFileSchema = z.object({
 });
 export type DiffFile = z.infer<typeof diffFileSchema>;
 
+export function quoteCharacterCount(lines: readonly string[]): number {
+  return Array.from(lines.join("\n")).length;
+}
+
+const quotePath = z.string().trim().min(1);
+const quoteLineNumber = z.number().int().min(1);
+const quoteShapeLines = z.array(z.string()).min(1);
+
+const quoteShapeSchema = z.discriminatedUnion("source", [
+  z.strictObject({
+    source: z.literal("diff"),
+    path: quotePath,
+    start: quoteLineNumber,
+    end: quoteLineNumber,
+    lines: quoteShapeLines,
+  }),
+  z.strictObject({
+    source: z.literal("file"),
+    path: quotePath,
+    start: quoteLineNumber,
+    end: quoteLineNumber,
+    lines: quoteShapeLines,
+  }),
+  z.strictObject({ source: z.literal("background"), lines: quoteShapeLines }),
+]);
+export type ImprovementQuote = z.infer<typeof quoteShapeSchema>;
+export type ImprovementQuoteSource = ImprovementQuote["source"];
+
+export const improvementQuoteSchema = quoteShapeSchema.superRefine((quote, context) => {
+  if (quote.lines.length > maxQuoteLines || quoteCharacterCount(quote.lines) > maxQuoteCharacters)
+    context.addIssue({ code: "custom", message: quoteLimitMessage });
+});
+
 export const improvementCommentSchema = z.object({
+  id: z.string(),
+  author: commentAuthors,
+  body: z.string(),
+  quote: improvementQuoteSchema.nullable(),
+  changedDiff: z.boolean(),
+  failed: z.boolean(),
+  createdAt: z.number(),
+});
+export type ImprovementComment = z.infer<typeof improvementCommentSchema>;
+
+export const improvementFailureMessageSchema = z.object({
   id: z.string(),
   author: commentAuthors,
   body: z.string(),
@@ -168,7 +216,22 @@ export const improvementCommentSchema = z.object({
   failed: z.boolean(),
   createdAt: z.number(),
 });
-export type ImprovementComment = z.infer<typeof improvementCommentSchema>;
+export type ImprovementFailureMessage = z.infer<typeof improvementFailureMessageSchema>;
+
+export const improvementFileLineSchema = z.object({
+  kind: z.enum(["add", "del", "ctx"]),
+  lineNo: z.number().int().positive(),
+  text: z.string(),
+});
+export type ImprovementFileLine = z.infer<typeof improvementFileLineSchema>;
+
+export const improvementFileSchema = z.object({
+  path: z.string(),
+  binary: z.boolean(),
+  tooLarge: z.boolean(),
+  lines: z.array(improvementFileLineSchema),
+});
+export type ImprovementFile = z.infer<typeof improvementFileSchema>;
 
 export const improvementJudgmentSchema = z.object({
   improvementId: z.string(),
@@ -263,7 +326,7 @@ export const lastApplySchema = z.object({
   state: applyRunStates,
   appliedCount: z.number().int(),
   failures: z.array(improvementFailureSchema),
-  messages: z.array(improvementCommentSchema),
+  messages: z.array(improvementFailureMessageSchema),
   replying: z.boolean(),
   createdAt: z.number(),
   finishedAt: z.number().nullable(),
@@ -286,7 +349,11 @@ export const improvementsQuerySchema = z.object({
 
 export const adoptImprovementItemSchema = z.strictObject({ adopted: z.boolean() });
 export const rejectImprovementItemSchema = z.strictObject({ reason: z.string() });
-export const commentImprovementItemSchema = z.strictObject({ body: z.string() });
+export const commentImprovementItemSchema = z.strictObject({
+  body: z.string(),
+  quote: improvementQuoteSchema.nullable().optional(),
+});
+export type CommentImprovementInput = z.infer<typeof commentImprovementItemSchema>;
 export const failureMessageSchema = z.strictObject({ body: z.string() });
 export const applyImprovementsSchema = z.strictObject({
   items: z
@@ -318,6 +385,30 @@ export function validatedItemText(
           : "コメントは 2,000 文字までにしてください。",
     };
   return { value: raw };
+}
+
+export function validatedCommentInput(
+  body: unknown,
+): { value: { body: string; quote: ImprovementQuote | null } } | { error: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    return { error: "コメントを書いてください。" };
+  const record = body as Record<string, unknown>;
+  if (Object.keys(record).some((key) => key !== "body" && key !== "quote"))
+    return { error: "コメントを書いてください。" };
+  if (typeof record.body !== "string") return { error: "コメントを書いてください。" };
+  if (record.body.trim() === "") return { error: "コメントを書いてください。" };
+  if (Array.from(record.body).length > maxMessageLength)
+    return { error: "コメントは 2,000 文字までにしてください。" };
+  const rawQuote = record.quote ?? null;
+  if (rawQuote === null) return { value: { body: record.body, quote: null } };
+  const shape = quoteShapeSchema.safeParse(rawQuote);
+  if (!shape.success) return { error: quoteInvalidMessage };
+  if (
+    shape.data.lines.length > maxQuoteLines ||
+    quoteCharacterCount(shape.data.lines) > maxQuoteCharacters
+  )
+    return { error: quoteLimitMessage };
+  return { value: { body: record.body, quote: shape.data } };
 }
 
 export const manualRoundRequestSchema = z.strictObject({

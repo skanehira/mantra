@@ -1,10 +1,14 @@
 import { z } from "zod";
 import {
+  improvementFileSchema,
+  improvementQuoteSchema,
   improvementSchema,
   improvementsProgressSchema,
   improvementsResponseSchema,
   type ImprovementComment,
   type Improvement,
+  type ImprovementFile,
+  type ImprovementQuote,
   type ImprovementsProgress,
   type ImprovementsResponse,
 } from "../../shared/api/improvements";
@@ -35,6 +39,7 @@ const commentSchema = z.object({
     id: z.string(),
     author: z.enum(["developer", "ai"]),
     body: z.string(),
+    quote: improvementQuoteSchema.nullable(),
     changedDiff: z.boolean(),
     failed: z.boolean(),
     createdAt: z.number(),
@@ -84,14 +89,23 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       (await post(`${itemUrl(itemId)}/adopt`, { adopted })) as { state: "adopted" | "open" },
     reject: async (itemId: string, reason: string) =>
       (await post(`${itemUrl(itemId)}/reject`, { reason })) as { state: "rejected" },
-    comment: async (itemId: string, body: string): Promise<{ comment: ImprovementComment }> =>
-      commentSchema.parse(await post(`${itemUrl(itemId)}/comments`, { body })),
+    comment: async (
+      itemId: string,
+      body: string,
+      quote: ImprovementQuote | null = null,
+    ): Promise<{ comment: ImprovementComment }> =>
+      commentSchema.parse(await post(`${itemUrl(itemId)}/comments`, { body, quote })),
+    file: async (itemId: string): Promise<ImprovementFile> =>
+      improvementFileSchema.parse(await request(`${itemUrl(itemId)}/file`)),
     apply: async (items: readonly { itemId: string; headCommit: string }[], retryRunId?: string) =>
       (await post("/api/improvements/apply", {
         items,
         ...(retryRunId ? { retryRunId } : {}),
       })) as { runId: string; state: "applying" },
-    failureMessage: async (runId: string, body: string): Promise<{ message: ImprovementComment }> =>
+    failureMessage: async (
+      runId: string,
+      body: string,
+    ): Promise<{ message: z.infer<typeof messageSchema>["message"] }> =>
       messageSchema.parse(
         await post(`/api/improvements/apply/${encodeURIComponent(runId)}/messages`, { body }),
       ),

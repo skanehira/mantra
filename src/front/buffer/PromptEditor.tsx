@@ -761,6 +761,9 @@ export function PromptEditor({
         <span className="text-muted">{spec.target}</span>
         <span aria-live="polite" className="ml-auto font-bold text-done" />
       </div>
+      {spec.quoteHeading ? (
+        <div className="px-3 text-xs text-muted">{spec.quoteHeading}</div>
+      ) : null}
       {spec.quote?.length ? (
         <div className="px-3 text-xs text-muted">
           {spec.quote.slice(0, 5).map((line, index) => (

@@ -49,6 +49,7 @@ import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-wor
 import { createProjectUsageApi } from "./lib/project-usage-api";
 import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
 import {
+  improvementRight,
   loadImprovementsScreen,
   type ImprovementsPlace,
 } from "./pages/improvements/improvements-page";
@@ -934,7 +935,10 @@ function startDesktop(
       />
     ),
     renderRight: (view) =>
-      renderMessagesRight(view, messages) ?? restore.right(view) ?? conversations.renderRight(view),
+      renderMessagesRight(view, messages) ??
+      restore.right(view) ??
+      improvementRight(controller, view) ??
+      conversations.renderRight(view),
   };
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;

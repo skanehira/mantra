@@ -11,6 +11,7 @@ import { subagentView } from "../components/subagent/SubagentWindow";
 import { messagesView } from "../shell/MessagesWindow";
 
 export const rightViews: ReadonlySet<string> = new Set([
+  "improvement-thread",
   "file-tree",
   projectFileTreeView,
   "timeline",

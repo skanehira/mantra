@@ -23,6 +23,9 @@ const normal: [string, string][] = [
   ["<Leader>c", "stock.instruct"],
   ["<Leader>q", "files.diff-question"],
   ["<Leader>c", "files.diff-instruct"],
+  ["<Leader>q", "improvement.question"],
+  ["<Leader>c", "improvement.instruct"],
+  ["K", "improvement.background"],
   ["<Leader>l", "stock.list"],
   ["<Leader>sa", "stock.send.all"],
   ["<Leader>sq", "stock.send.questions"],
@@ -118,6 +121,8 @@ export const defaultKeymap: KeymapEntry[] = [
     ["<Leader>c", "stock.instruct"],
     ["<Leader>q", "files.diff-question"],
     ["<Leader>c", "files.diff-instruct"],
+    ["<Leader>q", "improvement.question"],
+    ["<Leader>c", "improvement.instruct"],
     [":", "cmdline"],
   ].map(([keys, action]): KeymapEntry => ({ keys, context: "visual", to: { action } })),
   ...promptImages.map(([keys, action]): KeymapEntry => ({

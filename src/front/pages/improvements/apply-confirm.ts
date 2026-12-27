@@ -3,7 +3,6 @@ export type ConfirmState = { status: ConfirmStatus };
 
 export type ConfirmEffect =
   | { type: "reload" }
-  | { type: "focus"; target: "apply" | "no" }
   | { type: "send" }
   | { type: "detach" }
   | { type: "disableOperations" }
@@ -13,7 +12,7 @@ export type ConfirmEffect =
 export type ConfirmEvent =
   | { type: "open" }
   | { type: "reopen" }
-  | { type: "close"; focusOutside?: boolean }
+  | { type: "close" }
   | { type: "request"; adoptedCount: number }
   | { type: "response"; status: number }
   | { type: "failure"; status: number; message: string }
@@ -43,30 +42,19 @@ export function confirmTransition(
   switch (event.type) {
     case "open":
       if (state.status === "idle") return { state, effects: [{ type: "reload" }] };
-      if (state.status === "confirming")
-        return { state: initialConfirm, effects: [{ type: "reload" }] };
-      return {
-        state: initialConfirm,
-        effects: [{ type: "detach" }, { type: "reload" }],
-      };
+      return { state, effects: [] };
     case "reopen":
       return {
         state: initialConfirm,
-        effects: [
-          ...(state.status === "sending" ? [{ type: "detach" as const }] : []),
-          { type: "reload" as const },
-        ],
+        effects: state.status === "sending" ? [{ type: "detach" }] : [],
       };
     case "close":
       if (state.status !== "confirming") return { state, effects: [] };
-      return {
-        state: initialConfirm,
-        effects: event.focusOutside ? [] : [{ type: "focus", target: "apply" }],
-      };
+      return { state: initialConfirm, effects: [] };
     case "request":
       if (state.status === "idle") {
         if (event.adoptedCount < 1) return { state, effects: [] };
-        return { state: { status: "confirming" }, effects: [{ type: "focus", target: "no" }] };
+        return { state: { status: "confirming" }, effects: [] };
       }
       if (state.status === "confirming")
         return { state: { status: "sending" }, effects: [{ type: "send" }] };

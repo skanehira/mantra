@@ -18,6 +18,7 @@ import {
   type ImprovementGroupAction,
   type ImprovementKind,
   type ImprovementProposal,
+  type ImprovementQuote,
   type ImprovementSessionRecord,
   type ImprovementSkip,
   type ImprovementTarget,
@@ -746,10 +747,19 @@ export type ReplyContext = {
   judgments: readonly { title: string; reason: string }[];
   thread: readonly { author: string; body: string; changedDiff: boolean; failed: boolean }[];
   comment: string;
+  quote: ImprovementQuote | null;
   workspace: WorkspacePrompt;
 };
 
 export type ResumeChangeNotes = { headChanged: boolean; criteriaChanged: boolean };
+
+export function quotePromptLines(quote: ImprovementQuote): string[] {
+  const source =
+    quote.source === "background"
+      ? "変更の背景"
+      : `${quote.source === "diff" ? "差分" : "ファイル全体"} ${quote.path} 行 ${quote.start}〜${quote.end}`;
+  return ["開発者のコメントの引用", source, ...quote.lines];
+}
 
 export function commentReplyPrompt(context: ReplyContext) {
   return [
@@ -777,6 +787,7 @@ export function commentReplyPrompt(context: ReplyContext) {
     historyText(context.thread),
     "開発者のコメント",
     context.comment,
+    ...(context.quote ? quotePromptLines(context.quote) : []),
     ...workspaceLines(context.workspace),
   ].join("\n");
 }
@@ -791,6 +802,7 @@ export function commentReplyResumePrompt(context: ReplyContext, notes: ResumeCha
     ...(notes.criteriaChanged ? ["改善案を作る基準が変わりました。", context.criteria] : []),
     "開発者のコメント",
     context.comment,
+    ...(context.quote ? quotePromptLines(context.quote) : []),
     ...workspaceLines(context.workspace),
   ].join("\n");
 }
@@ -965,6 +977,7 @@ export type ImprovementCommentRow = {
   itemId: string;
   author: "developer" | "ai";
   body: string;
+  quote: ImprovementQuote | null;
   changedDiff: boolean;
   failed: boolean;
   createdAt: number;

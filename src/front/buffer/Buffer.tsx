@@ -32,7 +32,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from "@codemirror/view";
-import { getCM, Vim, vim } from "@replit/codemirror-vim";
+import { getCM, Vim, vim, type SearchStateInterface } from "@replit/codemirror-vim";
 import { bufferDisclosure, type ColumnDef, type LineInfo } from "./line";
 import {
   linkViews,
@@ -52,6 +52,7 @@ import {
   bufferChangeFilter,
   restoreFoldPosition,
   keepLinkColumn,
+  searchMatchAnnotation,
   tagPosition,
   type SearchMatch,
   bufferColumns,
@@ -110,6 +111,7 @@ import {
   CURSOR_LETTER,
   BAR_CURSOR,
   MARK_CURSOR,
+  CLICKABLE,
   MENU_BUTTON,
   MENU_ON_CURSOR,
   MENU_PLAIN,
@@ -221,6 +223,8 @@ export type BufferHandle = {
   ): void;
   setDisplay?(extension: Extension): void;
   jumpTo(line: number, options?: LinePositionOptions): void;
+  searchQuery?(): string;
+  restoreSearch?(query: string): void;
   cursorRevision?(): number;
   pushJump(line: number, record?: { seq: number }): void;
   findSeq(seq: number, seqLine?: number): number | null;
@@ -321,6 +325,29 @@ function searchShown(view: EditorView): SearchMatch | undefined {
   return match && match.query === getCM(view)?.state.vim?.searchState_?.getQuery()
     ? match
     : undefined;
+}
+
+function createSearchState(): SearchStateInterface {
+  let query: RegExp | undefined;
+  let overlay: { query: RegExp } | null = null;
+  let annotate: RegExp | null = null;
+  return {
+    highlightTimeout: undefined,
+    getQuery: () => query!,
+    setQuery(next) {
+      query = typeof next === "string" ? new RegExp(next, "m") : next;
+    },
+    getOverlay: () => overlay!,
+    setOverlay(next) {
+      overlay = next;
+    },
+    isReversed: () => false,
+    setReversed() {},
+    getScrollbarAnnotate: () => annotate,
+    setScrollbarAnnotate(next) {
+      annotate = next;
+    },
+  };
 }
 
 function lastPlaceableLineRect(view: EditorView): { top: number; bottom: number } {
@@ -1205,7 +1232,7 @@ export function Buffer({
           ? target.parentElement
           : target;
       return element instanceof Element
-        ? element.closest(`.${MENU_BUTTON}, .${MENU_PLAIN}, .${QUOTE_BUTTON}`)
+        ? element.closest(`.${MENU_BUTTON}, .${MENU_PLAIN}, .${QUOTE_BUTTON}, .${CLICKABLE}`)
         : null;
     };
     const preventButtonSelection = (event: Event) => {
@@ -1222,7 +1249,10 @@ export function Buffer({
       pressed =
         event.button === 0 &&
         !controller.busy(logicalSide) &&
-        (line?.kind === "menu" || line?.quoteCard !== undefined)
+        (line?.kind === "menu" ||
+          line?.quoteCard !== undefined ||
+          line?.inlineButton !== undefined ||
+          line?.clickable === true)
           ? { button, line }
           : "cancelled";
     };
@@ -1365,7 +1395,9 @@ export function Buffer({
       }
       if (!controller.busy(logicalSide)) {
         const line = window.lines()[index];
-        const action = button.matches(`.${QUOTE_BUTTON}`) ? line?.openButton : undefined;
+        const action = button.matches(`.${QUOTE_BUTTON}`)
+          ? (line?.inlineButton?.run ?? line?.openButton)
+          : undefined;
         controller.openFromPointer(logicalSide, index, action, splitId);
       }
     };
@@ -1419,6 +1451,36 @@ export function Buffer({
           lineStart(currentLines, options?.topLine ?? target),
           options?.end === true ? "end" : options?.topLine === undefined ? "nearest" : "start",
         );
+      },
+      searchQuery() {
+        const query = getCM(view)?.state.vim?.searchState_?.getQuery();
+        return query instanceof RegExp ? query.source : "";
+      },
+      restoreSearch(query) {
+        if (!query || viewRef.current !== view) return;
+        flushNow();
+        const cm = getCM(view);
+        const vim = cm?.state.vim;
+        if (!cm || !vim) return;
+        const regexp = new RegExp(query, /^[^A-Z]*$/.test(query) ? "im" : "m");
+        const state = vim.searchState_ ?? createSearchState();
+        vim.searchState_ = state;
+        state.setQuery(regexp);
+        state.setOverlay({ query: regexp });
+        cm.addOverlay({ query: regexp });
+        const text = view.state.doc.toString();
+        const global = new RegExp(regexp.source, `${regexp.flags}g`);
+        const from = view.state.selection.main.head;
+        global.lastIndex = from;
+        let match = global.exec(text);
+        if (!match) {
+          global.lastIndex = 0;
+          match = global.exec(text);
+        }
+        if (match)
+          view.dispatch({
+            annotations: searchMatchAnnotation.of({ position: match.index, query: regexp }),
+          });
       },
       cursorRevision: () => cursorRevision,
       pushJump(line, record) {

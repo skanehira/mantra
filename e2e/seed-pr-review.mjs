@@ -368,6 +368,38 @@ agent.rules.push(
     ],
   },
   {
+    match: "この 2 行を直して",
+    steps: [
+      {
+        text: JSON.stringify({
+          reply: "直します",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      { end: "success" },
+    ],
+  },
+  {
+    match: "この行を残して",
+    steps: [
+      {
+        text: JSON.stringify({
+          reply: "残します",
+          edits: null,
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      },
+      { end: "success" },
+    ],
+  },
+  {
     match: "ほかにもありますか",
     steps: [
       {

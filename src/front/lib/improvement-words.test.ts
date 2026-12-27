@@ -2,11 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ProposalEvent, RoundEvent } from "../../shared/api/improvements";
 import {
   canOperateItem,
+  commentLineWords,
   failureText,
   fileChange,
+  fileViewNote,
   kindWords,
   itemStateWords,
   proposalEventWords,
+  quoteHeading,
   rangeText,
   roundEventWords,
   roundKindText,
@@ -406,5 +409,75 @@ describe("改善案の進捗のできごとの言葉", () => {
     ],
   ])("改善案のできごと: %s", (_label, event, expected) => {
     expect(proposalEventWords(event)).toEqual(expected);
+  });
+});
+
+describe("引用とファイル全体とコメントの言葉", () => {
+  it("引用の見出しは行範囲か 1 行か背景で変わる", () => {
+    expect(quoteHeading({ source: "diff", path: "a.md", start: 58, end: 59, lines: ["a"] })).toBe(
+      "行 58〜59 を引用",
+    );
+    expect(quoteHeading({ source: "file", path: "a.md", start: 58, end: 58, lines: ["a"] })).toBe(
+      "行 58 を引用",
+    );
+    expect(quoteHeading({ source: "background", lines: ["a"] })).toBe("変更の背景を引用");
+  });
+
+  it("コメントの行は件数と状態の文を返し、返信中は doing の色にする", () => {
+    expect(commentLineWords({ comments: [], replying: false })).toEqual({
+      count: "コメント 0 件",
+      state: null,
+    });
+    expect(
+      commentLineWords({
+        comments: [
+          {
+            id: "c1",
+            author: "developer",
+            body: "a",
+            quote: null,
+            changedDiff: false,
+            failed: false,
+            createdAt: 1,
+          },
+          {
+            id: "c2",
+            author: "ai",
+            body: "b",
+            quote: null,
+            changedDiff: false,
+            failed: false,
+            createdAt: 2,
+          },
+        ],
+        replying: false,
+      }),
+    ).toEqual({ count: "コメント 2 件", state: { text: "AI が返信しました", tone: "muted" } });
+    expect(
+      commentLineWords({
+        comments: [
+          {
+            id: "c1",
+            author: "developer",
+            body: "a",
+            quote: null,
+            changedDiff: false,
+            failed: false,
+            createdAt: 1,
+          },
+        ],
+        replying: true,
+      }),
+    ).toEqual({
+      count: "コメント 1 件",
+      state: { text: "AI が返信しています…", tone: "doing" },
+    });
+  });
+
+  it("ファイル全体の注記は変更後のファイルと削除したファイルで書き分ける", () => {
+    expect(fileViewNote(12, false)).toBe(
+      "ファイル全体 · 12 行 (変更後のファイル。削除した行は元の位置に差し込む)",
+    );
+    expect(fileViewNote(3, true)).toBe("ファイル全体 · 3 行 (変更前のファイル)");
   });
 });

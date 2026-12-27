@@ -108,3 +108,73 @@ describe("差分の git のアダプタ", () => {
     ]);
   });
 });
+
+describe("ファイル全体の git のアダプタ", () => {
+  const fileOf = async (stdout: string, path = "a.md") => {
+    const git = new ScriptedGit([{ match: /-U1000000/, stdout }]);
+    const file = await createDiffGit(git).file("/repo", "base", "head", path);
+    return { file, args: git.calls[0]!.args };
+  };
+  it("2 つのコミットの間のファイル全体の行を、削除した行を元の位置に差し込んで返す", async () => {
+    const stdout = [
+      "diff --git a/a.md b/a.md",
+      "index 1..2 100644",
+      "--- a/a.md",
+      "+++ b/a.md",
+      "@@ -1,3 +1,3 @@",
+      " # 規約",
+      "-古い行",
+      "+新しい行",
+      " そのまま",
+      "",
+    ].join("\n");
+    const { file, args } = await fileOf(stdout);
+    expect(file).toEqual({
+      path: "a.md",
+      status: "modified",
+      binary: false,
+      lines: [
+        { kind: "ctx", lineNo: 1, text: "# 規約" },
+        { kind: "del", lineNo: 2, text: "古い行" },
+        { kind: "add", lineNo: 2, text: "新しい行" },
+        { kind: "ctx", lineNo: 3, text: "そのまま" },
+      ],
+    });
+    expect(args).toContain("-U1000000");
+    expect(args.slice(-2)).toEqual(["--", "a.md"]);
+  });
+  it("削除したファイルとバイナリのファイルを印で返す", async () => {
+    const deleted = [
+      "diff --git a/a.md b/a.md",
+      "deleted file mode 100644",
+      "--- a/a.md",
+      "+++ /dev/null",
+      "@@ -1,2 +0,0 @@",
+      "-一行目",
+      "-二行目",
+      "",
+    ].join("\n");
+    expect((await fileOf(deleted)).file).toEqual({
+      path: "a.md",
+      status: "deleted",
+      binary: false,
+      lines: [
+        { kind: "del", lineNo: 1, text: "一行目" },
+        { kind: "del", lineNo: 2, text: "二行目" },
+      ],
+    });
+    const binary = "diff --git a/a.bin b/a.bin\nBinary files a/a.bin and b/a.bin differ\n";
+    expect((await fileOf(binary, "a.bin")).file).toEqual({
+      path: "a.bin",
+      status: "modified",
+      binary: true,
+      lines: [],
+    });
+  });
+  it("git が失敗するとファイル全体を返さない", async () => {
+    const git = new ScriptedGit([
+      { match: /-U1000000/, stderr: "fatal: bad object head", exitCode: 128 },
+    ]);
+    expect(await createDiffGit(git).file("/repo", "base", "head", "a.md")).toBeNull();
+  });
+});

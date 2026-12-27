@@ -169,7 +169,16 @@ const expectedColumns: Record<string, string[]> = {
     "updated_at",
     "session",
   ],
-  improvement_comments: ["id", "item_id", "author", "body", "changed_diff", "failed", "created_at"],
+  improvement_comments: [
+    "id",
+    "item_id",
+    "author",
+    "body",
+    "changed_diff",
+    "failed",
+    "created_at",
+    "quote",
+  ],
   improvement_apply_runs: [
     "id",
     "thread_id",

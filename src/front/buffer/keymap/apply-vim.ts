@@ -201,7 +201,13 @@ export function applyVim(
     } else {
       const name = entry.to.action;
       Vim.defineAction("mantraDispatch", () => {
-        if (context.selection && (name === "stock.question" || name === "stock.instruct"))
+        if (
+          context.selection &&
+          (name === "stock.question" ||
+            name === "stock.instruct" ||
+            name === "improvement.question" ||
+            name === "improvement.instruct")
+        )
           Vim.handleKey(cm, "<Esc>", "mapping");
         void controller.run(name, context);
       });
@@ -253,6 +259,17 @@ export function applyVim(
       return;
     }
     if (event.target !== view.contentDOM && !(event.ctrlKey && event.key === "[")) return;
+    if (
+      prompt &&
+      !state?.insertMode &&
+      controller.snapshot().prompt?.modal &&
+      event.ctrlKey &&
+      event.key.toLowerCase() === "w"
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (state?.insertMode || (state?.expectLiteralNext && !prefix)) return;
     if (!prefix && token === "0" && vimCount(view)) {
       controller.update({ number: vimCount(view) + token });

@@ -16,29 +16,19 @@ function expected(
   switch (event.type) {
     case "open":
       if (status === "idle") return { state, effects: [{ type: "reload" }] };
-      if (status === "confirming") return { state: initialConfirm, effects: [{ type: "reload" }] };
-      return {
-        state: initialConfirm,
-        effects: [{ type: "detach" }, { type: "reload" }],
-      };
+      return { state, effects: [] };
     case "reopen":
       return {
         state: initialConfirm,
-        effects: [
-          ...(status === "sending" ? [{ type: "detach" as const }] : []),
-          { type: "reload" as const },
-        ],
+        effects: status === "sending" ? [{ type: "detach" }] : [],
       };
     case "close":
       if (status !== "confirming") return { state, effects: [] };
-      return {
-        state: initialConfirm,
-        effects: event.focusOutside ? [] : [{ type: "focus", target: "apply" }],
-      };
+      return { state: initialConfirm, effects: [] };
     case "request":
       if (status === "idle") {
         if (event.adoptedCount < 1) return { state, effects: [] };
-        return { state: { status: "confirming" }, effects: [{ type: "focus", target: "no" }] };
+        return { state: { status: "confirming" }, effects: [] };
       }
       if (status === "confirming")
         return { state: { status: "sending" }, effects: [{ type: "send" }] };
@@ -95,7 +85,7 @@ const states: ConfirmState[] = [
 const events: fc.Arbitrary<ConfirmEvent> = fc.oneof(
   fc.constant<ConfirmEvent>({ type: "open" }),
   fc.constant<ConfirmEvent>({ type: "reopen" }),
-  fc.record({ type: fc.constant("close" as const), focusOutside: fc.boolean() }),
+  fc.constant<ConfirmEvent>({ type: "close" }),
   fc.record({
     type: fc.constant("request" as const),
     adoptedCount: fc.integer({ min: 0, max: 3 }),
@@ -136,8 +126,7 @@ test("表のすべての組で、実装の結果が表と一致する", () => {
   const eventCases: { key: string; event: ConfirmEvent }[] = [
     { key: "open", event: { type: "open" } },
     { key: "reopen", event: { type: "reopen" } },
-    { key: "close", event: { type: "close", focusOutside: false } },
-    { key: "close-outside", event: { type: "close", focusOutside: true } },
+    { key: "close", event: { type: "close" } },
     { key: "request-empty", event: { type: "request", adoptedCount: 0 } },
     { key: "request", event: { type: "request", adoptedCount: 1 } },
     { key: "response-202", event: { type: "response", status: 202 } },

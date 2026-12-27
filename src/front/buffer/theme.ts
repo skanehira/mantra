@@ -81,6 +81,7 @@ export const QUOTE_SOURCE = "cm-quote-source";
 export const QUOTE_ACT = "cm-quote-act";
 export const QUOTE_BUTTON = "cm-quote-button";
 export const QUOTE_STALE = "cm-quote-stale";
+export const CLICKABLE = "cm-clickable";
 export const QUOTE_FLASH = "cm-quote-flash";
 export const SEARCH_HIGHLIGHT = "cm-search-highlight";
 
@@ -293,6 +294,10 @@ function createBufferTheme(side: BufferSide): Extension {
       fontFamily: "var(--font-mono)",
       fontSize: `${CODE_LINE_FONT_SIZE}px`,
       whiteSpace: "pre",
+    },
+    [`.cm-line.${KIND_CLASS}code-wrap`]: {
+      fontFamily: "var(--font-mono)",
+      fontSize: `${CODE_LINE_FONT_SIZE}px`,
     },
     [`.cm-line.${KIND_CLASS}tree`]: {
       fontFamily: "var(--font-mono)",

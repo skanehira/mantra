@@ -721,10 +721,10 @@ it("別の端末の変更で選択行が消えたら先頭の一致行へ移り�
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, { target: { value: "Space" } });
   fireEvent.keyDown(search, { key: "Enter" });
-  const first = screen.getByRole("button", { name: "会話を始めるを編集" });
+  const first = screen.getByRole("button", { name: "改善案の箇所に質問を書くを編集" });
   expect(first).toHaveFocus();
-  await remote({ version: 1, entries: [{ context: "normal", keys: "<Leader>n", to: null }] });
-  expect(screen.getByRole("button", { name: "ツリーを開く・閉じるを編集" })).toHaveFocus();
+  await remote({ version: 1, entries: [{ context: "normal", keys: "<Leader>q", to: null }] });
+  expect(screen.getByRole("button", { name: "改善案の箇所に指示を書くを編集" })).toHaveFocus();
   await remote({ version: 1, leader: ",", entries: [] });
   expect(search).toHaveFocus();
 });

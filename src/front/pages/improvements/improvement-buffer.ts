@@ -1,85 +1,73 @@
-import type { Improvement, ImprovementItemView, LastApply } from "../../../shared/api/improvements";
+import type {
+  Improvement,
+  ImprovementFile,
+  ImprovementItemView,
+  ImprovementQuote,
+  LastApply,
+} from "../../../shared/api/improvements";
 import {
+  maxQuoteCharacters,
+  maxQuoteLines,
+  quoteCharacterCount,
+} from "../../../shared/api/improvements";
+import type { ImprovementView } from "../../../shared/settings/improvement";
+import type { BufferSelection } from "../../buffer/selection";
+import type { LineInfo } from "../../buffer/line";
+import {
+  adoptLabel,
   canOperateItem,
-  commentAuthor,
+  commentLineWords,
+  diffBinaryText,
+  emptyMessage,
+  failureText,
+  fileBinaryText,
   fileChange,
+  fileLoadingText,
+  fileTooLargeText,
+  fileViewNote,
   itemStateWords,
+  menuDescriptions,
   rangeText,
   targetWords,
 } from "../../lib/improvement-words";
+import type { FileViewStatus } from "./file-view";
 
-export type RegionId = "header" | "lastApply" | "diff";
-export const regionOrder: readonly RegionId[] = ["header", "lastApply", "diff"];
-
-export type StopType =
-  | "item"
-  | "line"
-  | "binary"
-  | "more"
-  | "thread"
-  | "adopt"
-  | "reject"
-  | "reply"
-  | "progress"
-  | "pickLimit"
-  | "round"
-  | "apply"
-  | "roundRetry"
-  | "closeApply"
-  | "retryApply"
-  | "toggleChat"
-  | "replyFailure";
-
-export type ImprovementStop = {
-  index: number;
-  id: string;
-  type: StopType;
-  improvementId: string;
+export type QuoteRow = {
   itemId: string;
-  searchText: string;
-};
-
-export type DiffRow = {
-  index: number;
-  stopIndex: number;
-  id: string;
-  kind: "add" | "del" | "same";
-  lineNo: number | null;
-  sign: "+" | "-" | " ";
+  source: "diff" | "file";
+  path: string;
+  lineNo: number;
   text: string;
-  display: string;
 };
 
-export type ImprovementCard = {
-  improvement: Improvement;
-  item: ImprovementItemView;
-  target: ReturnType<typeof targetWords>;
-  state: ReturnType<typeof itemStateWords>;
-  adopted: boolean;
-  operable: boolean;
-  fileChange: string;
-  rows: DiffRow[];
-  hiddenCount: number;
-  binary: boolean;
-  range: string;
-  stopIndex: {
-    item: number;
-    binary: number | null;
-    more: number | null;
-    thread: number;
-    adopt: number | null;
-    reject: number | null;
-    reply: number | null;
-  };
+export type FileViewEntry = { status: FileViewStatus; file: ImprovementFile | null };
+
+export type ImprovementBufferInput = {
+  improvements: readonly Improvement[];
+  lastApply: LastApply | null;
+  lastApplyHidden: boolean;
+  round: ImprovementView | null;
+  formatTime: (at: number) => string;
+  expanded: ReadonlySet<string>;
+  fileViews: ReadonlyMap<string, FileViewEntry>;
+  failureChatOpen: boolean;
+  failureReplying: boolean;
+  roundSending: boolean;
+  retrySending: boolean;
+  confirmStatus: "idle" | "confirming" | "sending";
 };
 
-export type ImprovementView = {
-  cards: ImprovementCard[];
-  stops: ImprovementStop[];
+export type ImprovementBufferView = {
+  lines: LineInfo[];
+  quoteRows: Map<string, QuoteRow>;
+  lineItems: Map<string, string>;
+  itemOrder: string[];
+  improvementItems: Map<string, string[]>;
 };
 
 export function visibleItems(improvements: readonly Improvement[]) {
   return improvements
+    .filter((improvement) => improvement.state !== "applied" && improvement.state !== "rejected")
     .map((improvement) => ({
       improvement,
       items: improvement.items.filter(
@@ -92,11 +80,46 @@ export function visibleItems(improvements: readonly Improvement[]) {
 export function improvementsSummary(improvements: readonly Improvement[]) {
   const visible = visibleItems(improvements);
   const files = new Set(visible.flatMap(({ items }) => items.map((item) => item.path)));
-  const adopted = visible.flatMap(({ items }) => items).filter((item) => item.state === "adopted");
+  const adopted = visible.flatMap(({ improvement, items }) =>
+    items
+      .filter((item) => item.state === "adopted")
+      .map((item) => ({
+        itemId: item.id,
+        headCommit: improvement.headCommit,
+        improvementId: improvement.id,
+      })),
+  );
+  return { improvements: visible.length, files: files.size, adopted };
+}
+
+const FOLD_OVER = 25;
+const FOLD_SHOWN = 10;
+
+function menuLine(input: {
+  id: string;
+  group: string;
+  name: string;
+  description: string;
+  action?: string;
+  main?: boolean;
+  danger?: boolean;
+  done?: boolean;
+  ariaLabel?: string;
+  disabled?: boolean;
+}): LineInfo {
   return {
-    improvements: visible.length,
-    files: files.size,
-    adopted,
+    kind: "menu",
+    text: `${input.name}  ${input.description}`,
+    cols: [input.name, input.description],
+    id: input.id,
+    group: input.group,
+    buttonRole: true,
+    ...(input.action ? { action: input.action } : {}),
+    ...(input.main ? { main: true } : {}),
+    ...(input.danger ? { danger: true } : {}),
+    ...(input.done ? { done: true } : {}),
+    ...(input.ariaLabel ? { ariaLabel: input.ariaLabel } : {}),
+    ...(input.disabled ? { disabled: true } : {}),
   };
 }
 
@@ -105,269 +128,613 @@ function locationText(improvement: Improvement, target: ReturnType<typeof target
   return improvement.branch ? `${target.note} の ${improvement.branch} ブランチ` : target.note;
 }
 
-function headerSearchText(
-  improvement: Improvement,
-  item: ImprovementItemView,
-  target: ReturnType<typeof targetWords>,
-  state: ReturnType<typeof itemStateWords>,
-) {
-  return [
-    improvement.title,
-    `［${state.text}］`,
-    target.full,
-    locationText(improvement, target),
-    item.path,
-    fileChange(item.diff),
-    item.loosensVerification ? "検証を緩める変更を含む" : "",
-    item.replying ? "AI が返信しています" : "",
-  ]
-    .filter(Boolean)
-    .join("　");
-}
-
-function threadSearchText(item: ImprovementItemView) {
-  return [
-    rangeText(item.range),
-    "変更背景",
-    ...(item.comments.length > 0 ? [`コメント ${item.comments.length} 件`] : []),
-    item.why,
-    ...item.comments.map((comment) => `${commentAuthor(comment.author)} ${comment.body}`),
-    ...(item.replying ? ["AI が返信しています"] : []),
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
-
-export function buildImprovementBuffer(input: {
-  improvements: readonly Improvement[];
-  expanded: ReadonlySet<string>;
-  openThreads?: ReadonlySet<string>;
-  composer?: { kind: "reply" | "reject" | "failure"; itemId?: string } | null;
-}): ImprovementView {
-  const { improvements, expanded, openThreads, composer } = input;
-  const cards: ImprovementCard[] = [];
-  const stops: ImprovementStop[] = [];
-  const addStop = (stop: Omit<ImprovementStop, "index">) => {
-    const index = stops.length;
-    stops.push({ ...stop, index });
-    return index;
+function roundProgressText(round: ImprovementView | null) {
+  const progress = round?.state.progress ?? null;
+  if (!progress || progress.total < 1) return { text: "◌ まとめています", progress: undefined };
+  const done = Math.min(progress.done, progress.total);
+  const percent = Math.floor((done * 10000) / progress.total) / 100;
+  const ratio = done / progress.total;
+  return {
+    text: `◌ まとめています　${done} / ${progress.total} 件 · ${percent.toFixed(2)}%`,
+    progress: [ratio, 0, 0, 1 - ratio],
   };
-  for (const { improvement, items } of visibleItems(improvements)) {
-    const target = targetWords(improvement);
-    for (const item of items) {
-      const state = itemStateWords(item.state);
-      const range = rangeText(item.range);
-      const itemStop = addStop({
-        id: `item:${item.id}`,
-        type: "item",
-        improvementId: improvement.id,
-        itemId: item.id,
-        searchText: headerSearchText(improvement, item, target, state),
+}
+
+export function buildImprovementBuffer(input: ImprovementBufferInput): ImprovementBufferView {
+  const {
+    improvements,
+    lastApply,
+    lastApplyHidden,
+    round,
+    formatTime,
+    expanded,
+    fileViews,
+    failureChatOpen,
+    failureReplying,
+    roundSending,
+    retrySending,
+    confirmStatus,
+  } = input;
+  const lines: LineInfo[] = [];
+  const quoteRows = new Map<string, QuoteRow>();
+  const lineItems = new Map<string, string>();
+  const itemOrder: string[] = [];
+  const improvementItems = new Map<string, string[]>();
+  const visible = visibleItems(improvements);
+  const summary = improvementsSummary(improvements);
+  const adoptedCount = summary.adopted.length;
+  const running = round?.state.running === true;
+  const stopped = round !== null && !round.enabled;
+  const lastStarted = round?.state.lastStartedAt
+    ? formatTime(round.state.lastStartedAt)
+    : "まだありません";
+
+  lines.push({
+    kind: "heading",
+    text: `改善案　${summary.improvements} 件・${summary.files} ファイル${adoptedCount > 0 ? `　採用済み ${adoptedCount} 件` : ""}　最後にまとめた時刻: ${lastStarted}`,
+    id: "header:title",
+  });
+
+  const applyName =
+    adoptedCount >= 1 ? `採用した ${adoptedCount} 件を反映する` : "採用した変更を反映する";
+  lines.push(
+    menuLine({
+      id: "header:apply",
+      group: "header",
+      name: applyName,
+      description: menuDescriptions.apply,
+      action: adoptedCount >= 1 && confirmStatus === "idle" ? "improvement.apply" : undefined,
+      main: true,
+      disabled: adoptedCount < 1 || confirmStatus !== "idle",
+    }),
+  );
+  if (!running && !roundSending)
+    lines.push(
+      menuLine({
+        id: "header:round",
+        group: "header",
+        name: "今すぐまとめる",
+        description: menuDescriptions.round,
+        action: "improvement.round",
+      }),
+    );
+  lines.push(
+    menuLine({
+      id: "header:progress",
+      group: "header",
+      name: "進捗の詳細",
+      description: menuDescriptions.progress,
+      action: "improvement.progress",
+    }),
+  );
+
+  lines.push({
+    kind: "note",
+    text: "番号を押して Enter で実行　v 選んで Space q 質問 / Space c 指示　K 変更の背景　i コメント　/ 検索",
+    id: "header:guide",
+  });
+
+  if (running) {
+    const work = roundProgressText(round);
+    lines.push({
+      kind: "text",
+      text: work.text,
+      tone: "doing",
+      status: true,
+      ...(work.progress ? { progress: work.progress } : {}),
+      id: "header:running",
+    });
+  }
+  if (!running && stopped)
+    lines.push({
+      kind: "note",
+      text: "改善を止めています。件数を入れると、その件数だけまとめます",
+      id: "header:stopped",
+    });
+  if (!running && (round?.state.lastError || round?.state.retry)) {
+    if (round.state.lastError) {
+      lines.push({
+        kind: "text",
+        text: `最後の回の失敗: ${round.state.lastError}`,
+        tone: "wait",
+        id: "header:last-error",
       });
-      const rows: DiffRow[] = [];
-      let binaryStop: number | null = null;
-      let hiddenCount = 0;
-      if (item.diff.binary) {
-        binaryStop = addStop({
-          id: `binary:${item.id}`,
-          type: "binary",
-          improvementId: improvement.id,
-          itemId: item.id,
-          searchText: "バイナリのため差分を出しません",
-        });
-      } else {
-        const lines = item.diff.hunks.flatMap((hunk) => hunk.lines);
-        const all = lines.map((line, index) => {
-          const lineNo =
-            line.kind === "add"
-              ? line.newNo
-              : line.kind === "del"
-                ? line.oldNo
-                : (line.newNo ?? line.oldNo);
-          const sign: DiffRow["sign"] = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
-          return {
-            index,
-            id: `diff:${item.id}:${index}`,
-            kind:
-              line.kind === "add"
-                ? ("add" as const)
-                : line.kind === "del"
-                  ? ("del" as const)
-                  : ("same" as const),
-            lineNo,
-            sign,
-            text: line.text,
-            display: `${sign}${line.text}`,
-          };
-        });
-        const cut = all.length > 25 && !expanded.has(item.id);
-        const shown = cut ? all.slice(0, 10) : all;
-        hiddenCount = cut ? all.length - 10 : 0;
-        for (const row of shown) {
-          const stopIndex = addStop({
-            id: row.id,
-            type: "line",
-            improvementId: improvement.id,
-            itemId: item.id,
-            searchText: row.display,
-          });
-          rows.push({ ...row, stopIndex });
-        }
-      }
-      let moreStop: number | null = null;
-      if (hiddenCount > 0) {
-        moreStop = addStop({
-          id: `more:${item.id}`,
-          type: "more",
-          improvementId: improvement.id,
-          itemId: item.id,
-          searchText: `残り ${hiddenCount} 行を開く`,
-        });
-      }
-      const threadStop = addStop({
-        id: `thread:${item.id}`,
-        type: "thread",
-        improvementId: improvement.id,
-        itemId: item.id,
-        searchText: threadSearchText(item),
-      });
-      let adoptStop: number | null = null;
-      let rejectStop: number | null = null;
-      let replyStop: number | null = null;
-      const open = openThreads?.has(item.id) ?? false;
-      if (
-        open &&
-        canOperateItem(item) &&
-        !(composer?.kind === "reject" && composer.itemId === item.id)
-      ) {
-        const action = (type: "adopt" | "reject" | "reply", prefix: string) =>
-          addStop({
-            id: `${prefix}:${item.id}`,
-            type,
-            improvementId: improvement.id,
-            itemId: item.id,
-            searchText: "",
-          });
-        adoptStop = action("adopt", "adopt");
-        rejectStop = action("reject", "reject");
-        if (!(composer?.kind === "reply" && composer.itemId === item.id))
-          replyStop = action("reply", "reply");
-      }
-      cards.push({
-        improvement,
-        item,
-        target,
-        state,
-        adopted: item.state === "adopted",
-        operable: canOperateItem(item),
-        fileChange: fileChange(item.diff),
-        rows,
-        hiddenCount,
-        binary: item.diff.binary,
-        range,
-        stopIndex: {
-          item: itemStop,
-          binary: binaryStop,
-          more: moreStop,
-          thread: threadStop,
-          adopt: adoptStop,
-          reject: rejectStop,
-          reply: replyStop,
-        },
+      lines.push({
+        kind: "note",
+        text: "次の回が始まると消えます",
+        id: "header:last-error-note",
       });
     }
+    if (round.state.retry) {
+      lines.push({
+        kind: "text",
+        text: "作れなかった改善案があります",
+        id: "header:retry-message",
+      });
+      if (!roundSending)
+        lines.push(
+          menuLine({
+            id: "header:retry",
+            group: "retry",
+            name: "やり直す",
+            description: menuDescriptions.retry,
+            action: "improvement.retry",
+            ariaLabel: "作れなかった改善案をやり直す",
+          }),
+        );
+    }
   }
-  return { cards, stops };
-}
 
-export function buildHeaderStops(input: {
-  running: boolean;
-  roundSending: boolean;
-  retryAvailable: boolean;
-  adoptedCount: number;
-  sendingApply: boolean;
-}): ImprovementStop[] {
-  const stops: ImprovementStop[] = [];
-  const add = (type: StopType, id: string) => {
-    stops.push({
-      index: stops.length,
-      id,
-      type,
-      improvementId: "",
-      itemId: "",
-      searchText: "",
+  if (lastApply && !lastApplyHidden) {
+    if (lastApply.state === "applying") {
+      lines.push({
+        kind: "text",
+        text: "◌ 反映しています",
+        tone: "doing",
+        status: true,
+        id: "lastApply:applying",
+      });
+      lines.push({
+        kind: "note",
+        text: "終わると自動で読み直します",
+        id: "lastApply:applying-note",
+      });
+    } else if (lastApply.state === "done" && lastApply.failures.length === 0) {
+      lines.push({
+        kind: "text",
+        text: `${lastApply.appliedCount} 件の変更を反映しました`,
+        tone: "done",
+        id: "lastApply:done",
+      });
+      lines.push(
+        menuLine({
+          id: "lastApply:close",
+          group: "lastApply",
+          name: "閉じる",
+          description: menuDescriptions.close,
+          action: "improvement.close-apply",
+        }),
+      );
+    } else if (lastApply.state === "failed") {
+      lines.push({
+        kind: "text",
+        text: "前回の反映に失敗しました",
+        tone: "wait",
+        strong: true,
+        id: "lastApply:failed",
+      });
+      lastApply.failures.forEach((failure, index) => {
+        lines.push({
+          kind: "text",
+          text: `・${failureText(failure)}`,
+          tone: "wait",
+          id: `lastApply:failure:${index}`,
+        });
+      });
+      lines.push(
+        menuLine({
+          id: "lastApply:retry",
+          group: "lastApply",
+          name: "もう一度反映する",
+          description: menuDescriptions.retryApply,
+          action: adoptedCount >= 1 && !retrySending ? "improvement.retry-apply" : undefined,
+          disabled: adoptedCount < 1 || retrySending,
+        }),
+      );
+      lines.push(
+        menuLine({
+          id: "lastApply:toggle-chat",
+          group: "lastApply",
+          name: failureChatOpen ? "AI との会話を閉じる" : "AI と直す",
+          description: menuDescriptions.toggleChat,
+          action: "improvement.toggle-chat",
+        }),
+      );
+      lines.push(
+        menuLine({
+          id: "lastApply:close",
+          group: "lastApply",
+          name: "閉じる",
+          description: menuDescriptions.close,
+          action: "improvement.close-apply",
+        }),
+      );
+      if (failureChatOpen) {
+        for (const message of lastApply.messages) {
+          lines.push({
+            kind: "speaker",
+            text: message.author === "developer" ? "あなた" : "AI",
+            id: `failure:speaker:${message.id}`,
+          });
+          lines.push({
+            kind: "text",
+            text: formatTime(message.createdAt),
+            tone: "muted",
+            id: `failure:time:${message.id}`,
+          });
+          if (message.changedDiff)
+            lines.push({
+              kind: "text",
+              text: "差分を変えました",
+              tone: "done",
+              id: `failure:changed:${message.id}`,
+            });
+          message.body.split("\n").forEach((text, index) => {
+            lines.push({
+              kind: "text",
+              text,
+              ...(message.failed ? { tone: "wait" as const } : {}),
+              id: `failure:body:${message.id}:${index}`,
+            });
+          });
+        }
+        if (failureReplying)
+          lines.push({
+            kind: "text",
+            text: "◌ AI が返信しています…",
+            tone: "doing",
+            status: true,
+            id: "lastApply:replying",
+          });
+      }
+    }
+  }
+
+  const conflicts = visible.flatMap(({ improvement, items }) =>
+    items.filter((item) => item.conflictResolved).map((item) => ({ improvement, item })),
+  );
+  if (conflicts.length > 0) {
+    lines.push({
+      kind: "text",
+      text: "コンフリクトを自動で直して提案しなおしました",
+      tone: "wait",
+      strong: true,
+      id: "conflict:title",
     });
-  };
-  add("progress", "header:progress");
-  if (!input.running) {
-    add("pickLimit", "header:pickLimit");
-    if (!input.roundSending) add("round", "header:round");
-  }
-  if (input.adoptedCount >= 1 && !input.sendingApply) add("apply", "header:apply");
-  if (!input.running && !input.roundSending && input.retryAvailable)
-    add("roundRetry", "header:retry");
-  return stops;
-}
-
-export function buildLastApplyStops(input: {
-  lastApply: LastApply | null;
-  hidden: boolean;
-  adoptedCount: number;
-  retrySending: boolean;
-  chatOpen: boolean;
-  failureReplying: boolean;
-}): ImprovementStop[] {
-  const { lastApply } = input;
-  if (!lastApply || input.hidden || lastApply.state === "applying") return [];
-  const stops: ImprovementStop[] = [];
-  const add = (type: StopType, id: string) => {
-    stops.push({
-      index: stops.length,
-      id,
-      type,
-      improvementId: "",
-      itemId: "",
-      searchText: "",
+    for (const { improvement, item } of conflicts)
+      lines.push({
+        kind: "text",
+        text: `${improvement.repository} の ${item.path} ${rangeText(item.range)}`,
+        id: `conflict:item:${item.id}`,
+      });
+    lines.push({
+      kind: "note",
+      text: "ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています。読んでから採用するか却下するかを選んでください",
+      id: "conflict:note",
     });
+  }
+
+  if (visible.length === 0) {
+    lines.push({
+      kind: "text",
+      strong: true,
+      text: "反映していない改善案はありません",
+      id: "empty:title",
+    });
+    lines.push({ kind: "note", text: emptyMessage(), id: "empty:note" });
+  }
+
+  const diffLinesFor = (item: ImprovementItemView) => {
+    const all: {
+      kind: "add" | "del" | "ctx";
+      lineNo: number;
+      text: string;
+      sign: "+" | "-" | " ";
+    }[] = [];
+    for (const hunk of item.diff.hunks)
+      for (const line of hunk.lines) {
+        const lineNo =
+          line.kind === "add"
+            ? line.newNo
+            : line.kind === "del"
+              ? line.oldNo
+              : (line.newNo ?? line.oldNo);
+        if (lineNo === null || lineNo === undefined) continue;
+        all.push({
+          kind: line.kind,
+          lineNo,
+          text: line.text,
+          sign: line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ",
+        });
+      }
+    return all;
   };
-  add("closeApply", "lastApply:close");
-  if (lastApply.state === "failed") {
-    if (input.adoptedCount >= 1 && !input.retrySending) add("retryApply", "lastApply:retry");
-    add("toggleChat", "lastApply:toggleChat");
-    if (input.chatOpen && !input.failureReplying) add("replyFailure", "lastApply:reply");
+
+  for (const [improvementIndex, { improvement, items }] of visible.entries()) {
+    const target = targetWords(improvement);
+    improvementItems.set(
+      improvement.id,
+      items.map((item) => item.id),
+    );
+    lines.push({
+      kind: "heading",
+      text: `改善案 ${improvementIndex + 1}`,
+      id: `improvement:${improvement.id}:number`,
+    });
+    lines.push({
+      kind: "text",
+      strong: true,
+      text: `${improvement.title}　変更 ${items.length} 件`,
+      id: `improvement:${improvement.id}:title`,
+    });
+    lines.push({
+      kind: "text",
+      text: `${target.full}　${locationText(improvement, target)}`,
+      id: `improvement:${improvement.id}:where`,
+    });
+    if (improvement.body)
+      lines.push({
+        kind: "text",
+        text: improvement.body,
+        id: `improvement:${improvement.id}:body`,
+      });
+    for (const item of items) {
+      itemOrder.push(item.id);
+      const headingId = `item:${item.id}`;
+      const state = itemStateWords(item.state);
+      lines.push({
+        kind: "text",
+        strong: true,
+        text: [
+          item.path,
+          fileChange(item.diff),
+          state.text,
+          ...(item.replying ? ["AI が返信しています"] : []),
+          ...(item.loosensVerification ? ["検証を緩める変更を含む"] : []),
+        ].join("　"),
+        id: headingId,
+      });
+      lineItems.set(headingId, item.id);
+      if (item.error)
+        lines.push({
+          kind: "text",
+          text: item.error,
+          tone: "wait",
+          id: `item-error:${item.id}`,
+        });
+      const view = fileViews.get(item.id) ?? { status: "diff" as const, file: null };
+      const showFile =
+        view.file !== null &&
+        (view.status === "file" || view.status === "loading" || view.status === "failed");
+      const expandedItem = expanded.has(item.id);
+      const pushFolded = (itemId: string, hidden: number, prefix: string) => {
+        const id = `more:${prefix}:${itemId}`;
+        lines.push({
+          kind: "text",
+          text: `残り ${hidden} 行 (Enter か zo で開く)`,
+          id,
+          action: "improvement.expand",
+        });
+        lineItems.set(id, itemId);
+      };
+      if (showFile && view.file) {
+        const file = view.file;
+        if (file.binary) {
+          lines.push({
+            kind: "text",
+            text: fileBinaryText,
+            alert: true,
+            id: `file-binary:${item.id}`,
+          });
+        } else if (file.tooLarge) {
+          lines.push({
+            kind: "text",
+            text: fileTooLargeText,
+            alert: true,
+            id: `file-large:${item.id}`,
+          });
+        } else {
+          lines.push({
+            kind: "note",
+            text: fileViewNote(file.lines.length, item.diff.status === "deleted"),
+            id: `file-note:${item.id}`,
+          });
+          const cut = file.lines.length > FOLD_OVER && !expandedItem;
+          const shown = cut ? file.lines.slice(0, FOLD_SHOWN) : file.lines;
+          shown.forEach((line, index) => {
+            const sign = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
+            const id = `file:${item.id}:${index}`;
+            lines.push({
+              kind: line.kind === "add" ? "add" : line.kind === "del" ? "del" : "code-wrap",
+              text: `${line.lineNo} ${sign}${line.text}`,
+              id,
+            });
+            quoteRows.set(id, {
+              itemId: item.id,
+              source: "file",
+              path: item.path,
+              lineNo: line.lineNo,
+              text: line.text,
+            });
+            lineItems.set(id, item.id);
+          });
+          if (cut) pushFolded(item.id, file.lines.length - FOLD_SHOWN, "file");
+        }
+      } else if (item.diff.binary) {
+        lines.push({
+          kind: "text",
+          text: diffBinaryText,
+          id: `diff-binary:${item.id}`,
+        });
+      } else {
+        const all = diffLinesFor(item);
+        const cut = all.length > FOLD_OVER && !expandedItem;
+        const shown = cut ? all.slice(0, FOLD_SHOWN) : all;
+        shown.forEach((row, index) => {
+          const id = `diff:${item.id}:${index}`;
+          lines.push({
+            kind: row.kind === "add" ? "add" : row.kind === "del" ? "del" : "code-wrap",
+            text: `${row.lineNo} ${row.sign}${row.text}`,
+            id,
+          });
+          quoteRows.set(id, {
+            itemId: item.id,
+            source: "diff",
+            path: item.path,
+            lineNo: row.lineNo,
+            text: row.text,
+          });
+          lineItems.set(id, item.id);
+        });
+        if (cut) pushFolded(item.id, all.length - FOLD_SHOWN, "diff");
+      }
+      if (view.status === "loading")
+        lines.push({
+          kind: "note",
+          text: fileLoadingText,
+          status: true,
+          id: `file-loading:${item.id}`,
+        });
+      const group = `item:${item.id}`;
+      if (canOperateItem(item)) {
+        const adopted = item.state === "adopted";
+        lines.push(
+          menuLine({
+            id: `adopt:${item.id}`,
+            group,
+            name: adoptLabel(item),
+            description: adopted ? menuDescriptions.unadopt : menuDescriptions.adopt,
+            action: "improvement.adopt",
+            main: true,
+          }),
+        );
+        lines.push(
+          menuLine({
+            id: `reject:${item.id}`,
+            group,
+            name: "却下する",
+            description: menuDescriptions.reject,
+            action: "improvement.reject",
+          }),
+        );
+      }
+      const fileViewShown = view.status === "loading" || view.status === "file";
+      if (fileViewShown)
+        lines.push(
+          menuLine({
+            id: `back-to-diff:${item.id}`,
+            group,
+            name: "差分だけに戻す",
+            description: menuDescriptions.backToDiff,
+            action: "improvement.back-to-diff",
+          }),
+        );
+      else if (canOperateItem(item))
+        lines.push(
+          menuLine({
+            id: `view-file:${item.id}`,
+            group,
+            name: "ファイル全体を見る",
+            description: menuDescriptions.viewFile,
+            action: "improvement.view-file",
+          }),
+        );
+      if (item.comments.length > 0 || item.replying) {
+        const words = commentLineWords(item);
+        const id = `comment:${item.id}`;
+        lines.push({
+          kind: "text",
+          text: `${words.count}${words.state ? `　${words.state.text}` : ""}　Enter で開く`,
+          ...(item.replying ? { tone: "doing" as const } : {}),
+          status: true,
+          id,
+          action: "improvement.open-thread",
+          clickable: true,
+        });
+        lineItems.set(id, item.id);
+      }
+    }
   }
-  return stops;
+
+  return {
+    lines,
+    quoteRows,
+    lineItems,
+    itemOrder,
+    improvementItems,
+  };
 }
 
-export function searchMatches(meta: readonly { searchText: string }[], query: string): number[] {
-  const term = query.trim();
-  if (!term) return [];
-  const caseSensitive = /[A-Z]/.test(term);
-  const needle = caseSensitive ? term : term.toLowerCase();
-  const result: number[] = [];
-  meta.forEach((row, index) => {
-    const hay = caseSensitive ? row.searchText : row.searchText.toLowerCase();
-    if (hay.includes(needle)) result.push(index);
-  });
-  return result;
+export type QuoteSelectionResult =
+  | { ok: true; itemId: string; quote: ImprovementQuote }
+  | { ok: false; reason: "not-quotable" | "limit" };
+
+export function quoteFromSelection(input: {
+  lines: readonly LineInfo[];
+  quoteRows: ReadonlyMap<string, QuoteRow>;
+  selection?: BufferSelection;
+  cursorLine: number;
+}): QuoteSelectionResult {
+  const { lines, quoteRows, selection, cursorLine } = input;
+  if (selection?.mode === "block") return { ok: false, reason: "not-quotable" };
+  const cursor = lines[cursorLine];
+  const cursorRow = cursor?.id ? quoteRows.get(cursor.id) : undefined;
+  if (!cursorRow) return { ok: false, reason: "not-quotable" };
+  const cursorItemId = cursorRow.itemId;
+  let indices: number[];
+  if (selection) {
+    indices = [...new Set(selection.ranges.map((range) => range.line))]
+      .filter((line) => line >= 0 && line < lines.length)
+      .sort((a, b) => a - b);
+  } else {
+    indices = [cursorLine];
+  }
+  const rows = indices
+    .map((index) => {
+      const line = lines[index];
+      if (!line?.id) return undefined;
+      const row = quoteRows.get(line.id);
+      return row && row.itemId === cursorItemId ? row : undefined;
+    })
+    .filter((row): row is QuoteRow => row !== undefined);
+  if (rows.length === 0) return { ok: false, reason: "not-quotable" };
+  const first = rows[0]!;
+  const last = rows[rows.length - 1]!;
+  const linesText = rows.map((row) => row.text);
+  if (linesText.length > maxQuoteLines || quoteCharacterCount(linesText) > maxQuoteCharacters)
+    return { ok: false, reason: "limit" };
+  return {
+    ok: true,
+    itemId: cursorItemId,
+    quote: {
+      source: first.source,
+      path: first.path,
+      start: first.lineNo,
+      end: last.lineNo,
+      lines: linesText,
+    },
+  };
 }
 
-export function findMatch(
-  meta: readonly { searchText: string }[],
-  query: string,
-  from: number,
-  direction: 1 | -1,
-): { index: number; wrapped: boolean } | null {
-  const matches = searchMatches(meta, query);
-  if (matches.length === 0) return null;
-  if (direction === 1) {
-    const next = matches.find((index) => index > from);
-    return next === undefined
-      ? { index: matches[0]!, wrapped: true }
-      : { index: next, wrapped: false };
+export function findQuoteRow(input: {
+  lines: readonly LineInfo[];
+  quoteRows: ReadonlyMap<string, QuoteRow>;
+  itemId: string;
+  quote: ImprovementQuote;
+}): number | null {
+  if (input.quote.source === "background") return null;
+  const { lines, quoteRows, itemId, quote } = input;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!line?.id) continue;
+    const row = quoteRows.get(line.id);
+    if (!row || row.itemId !== itemId || row.source !== quote.source) continue;
+    if (row.lineNo !== quote.start || row.text !== quote.lines[0]) continue;
+    let matched = true;
+    for (let offset = 1; offset < quote.lines.length; offset++) {
+      const next = lines[index + offset];
+      const nextRow = next?.id ? quoteRows.get(next.id) : undefined;
+      if (
+        !nextRow ||
+        nextRow.itemId !== itemId ||
+        nextRow.source !== quote.source ||
+        nextRow.text !== quote.lines[offset]
+      ) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return index;
   }
-  const previous = [...matches].reverse().find((index) => index < from);
-  return previous === undefined
-    ? { index: matches[matches.length - 1]!, wrapped: true }
-    : { index: previous, wrapped: false };
+  return null;
 }

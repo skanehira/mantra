@@ -17,6 +17,7 @@ import {
   BAND_FIRST,
   BAND_LAST,
   BAND_YOU,
+  CLICKABLE,
   COLUMN,
   COLUMN_HANG,
   KIND_CLASS,
@@ -172,6 +173,7 @@ function lineDecoration(
   const disclosure = line.disclosure !== undefined && line.id !== undefined;
   if (disclosure)
     classes.push("cursor-pointer", "focus-visible:outline", "focus-visible:-outline-offset-1");
+  if (line.clickable === true) classes.push(CLICKABLE, "cursor-pointer");
   if (line.strong === true) classes.push(STRONG);
   if (line.link === true) classes.push(LINK_CLASS);
   if (line.tone !== undefined) classes.push(toneClass(line.tone));
@@ -222,6 +224,32 @@ class MenuDescription extends WidgetType {
     element.className = MENU_DESCRIPTION;
     element.textContent = this.text;
     return element;
+  }
+}
+
+class InlineButtonWidget extends WidgetType {
+  private readonly label: string;
+
+  constructor(label: string) {
+    super();
+    this.label = label;
+  }
+
+  eq(other: InlineButtonWidget): boolean {
+    return other.label === this.label;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const button = view.dom.ownerDocument.createElement("button");
+    button.type = "button";
+    button.tabIndex = -1;
+    button.className = QUOTE_BUTTON;
+    button.textContent = this.label;
+    return button;
+  }
+
+  ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -384,7 +412,20 @@ function menuDecorations(
   if (line.main === true) nameClasses.push(MENU_MAIN);
   if (line.danger === true) nameClasses.push(MENU_DANGER);
   if (line.done === true) nameClasses.push(MENU_DONE);
-  ranges.push(Decoration.mark({ class: button.join(" ") }).range(at(number.from), at(name.to)));
+  ranges.push(
+    Decoration.mark({
+      class: button.join(" "),
+      ...(line.buttonRole === true
+        ? {
+            attributes: {
+              role: "button",
+              "aria-label": line.ariaLabel ?? line.cols?.[1] ?? line.text,
+              ...(line.disabled === true ? { "aria-disabled": "true" } : {}),
+            },
+          }
+        : {}),
+    }).range(at(number.from), at(name.to)),
+  );
   if (number.to > number.from)
     ranges.push(
       Decoration.mark({
@@ -457,6 +498,14 @@ export function buildDecorations(
     }
 
     ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
+
+    if (line.inlineButton !== undefined)
+      ranges.push(
+        Decoration.widget({
+          widget: new InlineButtonWidget(line.inlineButton.label),
+          side: 2,
+        }).range(docLine.to),
+      );
 
     if (line.highlights && line.noHighlight !== true)
       for (const span of line.highlights) {

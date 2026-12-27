@@ -15,6 +15,7 @@ export type LineKind =
   | "add"
   | "del"
   | "code"
+  | "code-wrap"
   | "note"
   | "separator"
   | "menu"
@@ -88,6 +89,10 @@ export type LineInfo = {
   link?: true;
   open?: () => void | Promise<void>;
   openButton?: () => void | Promise<void>;
+  inlineButton?: { label: string; run: () => void };
+  clickable?: true;
+  buttonRole?: true;
+  disabled?: true;
   disclosure?: boolean;
   cursor?: true;
   action?: string;

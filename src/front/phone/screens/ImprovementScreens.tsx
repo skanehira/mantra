@@ -15,6 +15,7 @@ import {
   fileChange,
   itemStateWords,
   proposalEventWords,
+  quoteHeading,
   roundEventWords,
   roundKindText,
   roundStepCountText,
@@ -325,7 +326,7 @@ function Comments({
       </div>
       {item.comments.length === 0 ? (
         <p className="mt-2 text-[12px] text-muted">
-          まだコメントはありません。この行範囲について質問や直したい点を書くと、AI が返信します
+          まだコメントはありません。コメントを書くと、AI が返信します
         </p>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
@@ -338,6 +339,21 @@ function Comments({
                 {commentAuthor(comment.author)} {formatTime(comment.createdAt)}
                 {comment.changedDiff ? " 差分を変えた" : ""}
               </p>
+              {comment.quote ? (
+                <div className="mt-1 rounded bg-ground py-1 pr-3 pl-2 text-[13px] leading-[22px] text-muted">
+                  <div className="text-[12px]">{quoteHeading(comment.quote)}</div>
+                  <div className="border-l-2 border-line pl-2">
+                    {comment.quote.lines.slice(0, 5).map((line, index) => (
+                      <div key={index} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        {line}
+                      </div>
+                    ))}
+                    {comment.quote.lines.length > 5 ? (
+                      <div>…ほか {comment.quote.lines.length - 5} 行</div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
               <p className={`mt-1 whitespace-pre-wrap ${comment.failed ? "text-wait" : ""}`}>
                 {comment.body}
               </p>
@@ -760,7 +776,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
         </div>
         {data && items.length === 0 ? (
           <div data-empty-improvements="" className="px-4 py-6 text-center">
-            <p className="text-[15px] font-bold">反映していない差分はありません</p>
+            <p className="text-[15px] font-bold">反映していない改善案はありません</p>
             <p className="mt-2 text-[13px] text-muted">
               閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2
               回見つかると、改善案になります。04:00

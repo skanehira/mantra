@@ -127,3 +127,57 @@ it("配信の changed を受けると一覧と回の状態を読み直し、回�
 it("レビューを待つ件数は、状態が open の改善案の数とする", () => {
   expect(reviewCount([{ state: "open" }, { state: "applying" }, { state: "open" }])).toBe(2);
 });
+
+it("コメントは本文と引用を送り、引用付きの応答を読む", async () => {
+  const quote = { source: "diff" as const, path: "a.md", start: 2, end: 1, lines: ["一行", ""] };
+  const comment = {
+    id: "c1",
+    author: "developer" as const,
+    body: "本文",
+    quote,
+    changedDiff: false,
+    failed: false,
+    createdAt: 1,
+  };
+  const fetcher = vi.fn(async () => Response.json({ comment }));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.comment("i1", "本文", quote)).toEqual({ comment });
+  expect(fetcher).toHaveBeenCalledWith("/api/improvement-items/i1/comments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body: "本文", quote }),
+  });
+  await api.comment("i1", "引用なし");
+  expect(fetcher).toHaveBeenLastCalledWith("/api/improvement-items/i1/comments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ body: "引用なし", quote: null }),
+  });
+});
+
+it("ファイル全体は行の印と行番号付きで読み、バイナリと大きすぎるファイルの印も読む", async () => {
+  const body = {
+    path: "a.md",
+    binary: false,
+    tooLarge: false,
+    lines: [{ kind: "add" as const, lineNo: 3, text: "足した" }],
+  };
+  const fetcher = vi.fn(async () => Response.json(body));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.file("i1")).toEqual(body);
+  expect(fetcher).toHaveBeenCalledWith("/api/improvement-items/i1/file", undefined);
+});
+
+it("失敗を AI と直す会話の応答は、引用の無いメッセージを読む", async () => {
+  const message = {
+    id: "m1",
+    author: "developer" as const,
+    body: "直して",
+    changedDiff: false,
+    failed: false,
+    createdAt: 1,
+  };
+  const fetcher = vi.fn(async () => Response.json({ message }));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.failureMessage("r1", "直して")).toEqual({ message });
+});
