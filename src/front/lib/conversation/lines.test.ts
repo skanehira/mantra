@@ -732,28 +732,33 @@ describe("回答の画像", () => {
 });
 
 describe("質問のキャンセル", () => {
-  it("未回答の質問の区画には回答をまとめて送るの下に質問をキャンセルを出し、回答済みと打ち切りには出さない", () => {
-    const asked = event(2, {
+  const asked = (questions: Extract<Event, { type: "question" }>["payload"]["questions"]) =>
+    event(2, {
       type: "question",
-      payload: {
-        request_id: "q",
-        questions: [{ question: "質問", header: "", multi_select: false, options: [] }],
-      },
+      payload: { request_id: "q", questions },
     }) as Extract<Event, { type: "question" }>;
-    const menus = (display: "pending" | "answered" | "retired") =>
-      questionDisplayLines(asked, {}, display)
-        .filter((line) => line.kind === "menu")
-        .map(({ action, text }) => ({ action, text }));
+  const single = { question: "質問", header: "", multi_select: false, options: [] };
+  const menus = (
+    question: Extract<Event, { type: "question" }>,
+    display: "pending" | "answered" | "retired",
+  ) =>
+    questionDisplayLines(question, {}, display)
+      .filter((line) => line.kind === "menu")
+      .map(({ action, text }) => ({ action, text }));
+
+  it("2 問以上の未回答の質問の区画には回答をまとめて送るの下に質問をキャンセルを出し、回答済みと打ち切りには出さない", () => {
+    const question = asked([single, { ...single, question: "次の質問" }]);
     expect({
-      pending: menus("pending"),
-      answered: menus("answered"),
-      retired: menus("retired"),
+      pending: menus(question, "pending"),
+      answered: menus(question, "answered"),
+      retired: menus(question, "retired"),
     }).toEqual({
       pending: [
         { action: "conversation.answer.0", text: "回答を書く" },
+        { action: "conversation.answer.1", text: "回答を書く" },
         {
           action: "conversation.answers.send",
-          text: "回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+          text: "回答をまとめて送る (0 / 2 件)  答えていない質問が 2 件ある",
         },
         { action: "conversation.question.cancel", text: "質問をキャンセル" },
       ],
@@ -761,7 +766,7 @@ describe("質問のキャンセル", () => {
       retired: [],
     });
     expect(
-      questionDisplayLines(asked, {}, "pending").filter(
+      questionDisplayLines(question, {}, "pending").filter(
         (line) => line.action === "conversation.question.cancel",
       ),
     ).toEqual([
@@ -774,8 +779,45 @@ describe("質問のキャンセル", () => {
         group: "question-cancel",
         seq: 2,
         danger: true,
-        seqLine: 3,
+        seqLine: 5,
       },
+    ]);
+  });
+
+  it("1 問だけで複数選べない質問の未回答の区画には回答をまとめて送るを出さず、末尾に質問をキャンセルを出す", () => {
+    const question = asked([single]);
+    expect(menus(question, "pending")).toEqual([
+      { action: "conversation.answer.0", text: "回答を書く" },
+      { action: "conversation.question.cancel", text: "質問をキャンセル" },
+    ]);
+    expect(
+      questionDisplayLines(question, {}, "pending").filter(
+        (line) => line.action === "conversation.question.cancel",
+      ),
+    ).toEqual([
+      {
+        kind: "menu",
+        text: "質問をキャンセル",
+        cols: ["質問をキャンセル", "質問をやめて AI を止める"],
+        plain: true,
+        action: "conversation.question.cancel",
+        group: "question-cancel",
+        seq: 2,
+        danger: true,
+        seqLine: 2,
+      },
+    ]);
+  });
+
+  it("1 問で複数選べる質問の未回答の区画には回答をまとめて送るを出す", () => {
+    const question = asked([{ ...single, multi_select: true }]);
+    expect(menus(question, "pending")).toEqual([
+      { action: "conversation.answer.0", text: "回答を書く" },
+      {
+        action: "conversation.answers.send",
+        text: "回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+      },
+      { action: "conversation.question.cancel", text: "質問をキャンセル" },
     ]);
   });
 

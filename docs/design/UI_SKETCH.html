@@ -744,6 +744,19 @@ const withAnswers = (base, answers, ansSent) => [...base.flatMap((l) => (l.id ==
   : l.act === "answer" ? (ansSent ? [] : [{ ...l, t: l.group === "q2:0" && answers.q2 ? "Q2 の回答を書き直す" : l.t }])
   : [l.choice ? { ...l, picked: answers.q1 === l.choice } : l])),
   ...(ansSent ? [] : [{ k: "action", t: `回答をまとめて送る (${(answers.q1 ? 1 : 0) + (answers.q2 ? 1 : 0)} / 2 件)`, act: "sendanswers", group: "send", qplain: true, d: answers.q1 && answers.q2 ? "1 通にまとめて AI に届く" : `答えていない質問が ${2 - (answers.q1 ? 1 : 0) - (answers.q2 ? 1 : 0)} 件ある` }, { k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+/* 1 問だけの質問。確定で送るので「回答をまとめて送る」の行を出さない (features/question-answer.md「1問の質問では確定で送る」) */
+const QUESTION_SINGLE_DEMO = mk([
+  ["ai", "AI"],
+  ["text", "引き当ての期限は 30 分とし、過ぎたら自動で戻します。戻し方を決めてください。"],
+  ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
+  ["choice", "[ ] A. 1 分ごとの定期処理で戻す 推奨", { choice: "1 分ごとの定期処理で戻す", d: "1 分ごとに期限切れの引き当てを戻す", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] B. 次の引き当てのときに戻す", { choice: "次の引き当てのときに戻す", d: "次の引き当てのときに戻す", desc: true, qplain: true, group: "q1:1" }],
+  ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
+]);
+const withSingleAnswer = (base, answers, ansSent) => [...base.flatMap((l) => (l.act === "answer" ? (ansSent ? [] : [l])
+  : l.choice ? [{ ...l, picked: answers.q1 === l.choice }]
+  : [l])),
+  ...(ansSent ? [] : [{ k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
 /* 会話検索のプレビュー。読み取り用の描画と同じく、未読の区切りと質問の操作行を出さず、ツールのまとまりを会話の中の位置に出す */
 const SEARCH_PREVIEW = mk([
   ["you", "あなた"],
@@ -2871,7 +2884,7 @@ function decorate(lines, doc, demo) {
       if (l.plain) {
         const nextAfter = lines[n + 1];
         const qCls = " app-qrow" + (l.qbtn ? " app-qbtn" + (lines[n - 1]?.k === "ask" ? " app-qbtn-first" : "") + ((!nextAfter || nextAfter.k === "ask" || (nextAfter.k === "act" && nextAfter.main) || nextAfter.k !== "act") ? " app-qbtn-last" : "") : "") + (l.main ? " app-qrow-main" : "");
-        const qBand = l.group && l.group !== "send" ? " app-ai" : "";
+        const qBand = l.group && l.group !== "send" && l.group !== "cancel" ? " app-ai" : "";
         const qOpt = l.qbtn ? " app-opt-row" : "";
         b.add(line.from, line.from, Decoration.line({ class: "app-qrow-cm" + qCls + qBand + qOpt }));
         b.add(line.from, line.from + c[0].length, Decoration.mark({ class: "app-qrow-num" }));
@@ -3884,6 +3897,7 @@ const DRAFT = {};
 const STOCK_DRAFT = {};
 const CONFIRM = { approve: "設計を承認して、実装へ進めますか?", close: "この会話を閉じますか?", rmworktree: "この worktree を消しますか?", restore: "バックアップから復元しますか?", unregister: "このプロジェクトの登録を解除しますか?" };
 const KIND = { プロンプト: "会話に送る", 質問: "質問", 指示: "指示", 確定事項: "確定事項", 差し戻し: "差し戻しの指摘", 預けた指示の編集: "預けた指示を直す", スレッドへの返信: "スレッドへの返信", 項目: "項目を書く", 回答: "Q2 への回答", パス: "プロジェクトのパス", 却下の理由: "却下の理由", コメント: "コメント" };
+const kindLabel = (input) => !input ? "" : input.kind === "回答" ? `Q${Number(input.q) + 1} への回答` : KIND[input.kind];
 const TABLES = new Set(["project", "help", "settings", "usage", "search", "grep", "404", "offline", "loading", "improvements", "improvements-progress"]);
 /* 通知の見本 (notices.md「通知の領域」「通知の中身」)。新しい順に並べる。
    kind: decision 判断待ち / instruction 指示待ち / alert AI 側の知らせ。level は AI 側の知らせのエラーで error */
@@ -5283,6 +5297,7 @@ function PC() {
     : mermaidDemo ? (showMermaid === "tall" ? MD_MERMAID_TALL : MD_MERMAID)
     : userMdDemo ? qjLines(QUOTE_DEMO[showUserMd] || USER_MD, qjAll)
     : v.questionDemo ? withAnswers(QUESTION_DEMO, answers, ansSent)
+    : v.questionSingle ? withSingleAnswer(QUESTION_SINGLE_DEMO, answers, ansSent)
     : rich ? withAnswers(CONV, answers, ansSent)
     : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, improvementError }, impStates, impNone, impRound });
   if (v.handoff) mainLines = handoffPC(v.handoff);
@@ -5574,7 +5589,10 @@ function PC() {
       if (now) { setSent((x) => [...x, { key, text: qs.map((q) => q.text).join("\n"), images }]); setQueue([]); }
       else setQueue(qs);
     }
-    else if (i.kind === "回答") setAnswers((a) => ({ ...a, [i.q]: body }));
+    else if (i.kind === "回答") {
+      if (i.single) { setAnswers({ q1: body }); setAnsSent(true); setSent((x) => [...x, { key, text: `Q1: ${body}`, images: 0 }]); }
+      else setAnswers((a) => ({ ...a, [i.q]: body }));
+    }
     else if (i.kind === "項目") (i.store === "conf" ? setConf : setForm)((f) => ({ ...f, [i.field]: body }));
     else if (i.kind === "パス") {
       const lines = body.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -5662,8 +5680,12 @@ function PC() {
     const l = linesFor[where][at]; if (!l) return;
     if (l.groupKey) return setOpenResults((r) => ({ ...r, [l.groupKey]: !r[l.groupKey] }));
     if (l.resultKey) return setOpenResults((r) => ({ ...r, [l.resultKey]: !r[l.resultKey] }));
-    if (l.act === "answer") return ask("回答", { q: "q2", text: answers.q2 || "" });
-    if (l.choice) { if (ansSent) return showMessage("この質問には、回答を送ってあります"); setAnswers((a) => ({ ...a, q1: a.q1 === l.choice ? undefined : l.choice })); return; }
+    if (l.act === "answer") return ask("回答", v.questionSingle ? { q: "q1", text: answers.q1 || "", single: true } : { q: "q2", text: answers.q2 || "" });
+    if (l.choice) {
+      if (ansSent) return showMessage("この質問には、回答を送ってあります");
+      if (v.questionSingle) { setAnswers({ q1: l.choice }); setAnsSent(true); setSent((x) => [...x, { key, text: `Q1: ${l.choice}`, images: 0 }]); return; }
+      setAnswers((a) => ({ ...a, q1: a.q1 === l.choice ? undefined : l.choice })); return;
+    }
     if (l.jump !== undefined) return jump(l.jump);
     if (l.detail !== undefined) { setRight("task"); return; }
     if (l.stock) { const s = stock.find((x) => x.id === l.stock); if (s && s.key === key) jump(s.line); return; }
@@ -5952,7 +5974,7 @@ function PC() {
   const activePane = panesDemo ? (focus === "main" || focus === "pane2" ? focus : activePaneState) : focus;
   const pane2Title = panesDemo?.second === "terminal" ? `ターミナル  ${project} / ${(termAt ?? wt) === "main" ? "プロジェクトのディレクトリ" : "worktree: " + (termAt ?? wt)}` : panesDemo?.second === "other" ? `${project} / ${pane2Other}` : `${project} / 新しい会話`;
   const pane2Lines = panesDemo?.second === "terminal" ? term.map((t) => ({ k: "code", t })) : panesDemo?.second === "other" ? menuize(otherConv(pane2Other), false) : menuize([{ k: "note", t: "指示を書いて送ると、AI が作業を始めます。" }], false);
-  const WIN = { tree: "ツリー", main: v.s === "conv" ? convName(v) : mainTitle, right: RIGHT[right] || "", prompt: KIND[input?.kind] || "" };
+  const WIN = { tree: "ツリー", main: v.s === "conv" ? convName(v) : mainTitle, right: RIGHT[right] || "", prompt: kindLabel(input) };
   const here = focus === "prompt" ? null : linesFor[focus]?.[at2[focus] ?? 0];
   const hereStock = focus === "main" ? stockAt(at2.main ?? 0) : null;
   const backHint = rstack.length || right === "task" ? [["Ctrl+h", "前の表示へ"]] : [];
@@ -6031,10 +6053,10 @@ function PC() {
   const promptDest = panesDemo?.second === "empty" && panesDemo.focus === "pane2" ? "新しい会話" : dest;
   const promptBox = input && !pathEntry && (
         <div className={`relative mx-2 mb-2 rounded-lg border bg-raised px-3 py-2 shadow-float ${focus === "prompt" ? "border-accent" : "border-line"}`}>
-          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : KIND[input.kind]}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
+          <div className="text-[12px] mb-1"><span className="text-ink font-bold">{input.kind === "項目" ? `${input.field}を書く` : input.id && (input.kind === "質問" || input.kind === "指示") ? `${input.kind}を直す` : input.kind === "預けた指示の編集" ? <span data-sketch-change="148:直している指示">{`預けた指示を直す (${queue.findIndex((x) => x.id === input.id) + 1} / ${queue.length} 件目)`}</span> : kindLabel(input)}{promptImages && <span data-sketch-change="stock:画像の段の札" className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-ground">画像の段</span>}</span>
             <span className="text-muted ml-3">{input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? `送り先: ${promptDest}${working ? " (AI が作業中)" : ""}` : input.kind === "質問" ? `送り先: ${promptDest}。送るとスレッドが始まる。送るまではストックに置く` : input.kind === "指示" ? `送り先: ${promptDest}。ほかの指示とまとめて送る。送るまではストックに置く` : input.kind === "確定事項" ? "AI の案です。直してから指示としてストックに入れる" : input.kind === "パス" ? "Git リポジトリかディレクトリ" : input.kind === "却下の理由" ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います" : input.kind === "コメント" ? "書いたコメントは改善案に残り、AI が返信します。直したい点を書くと、AI が差分を直します" : ""}</span>
             {input.quote && <div className="mt-1 font-mono text-muted border-l-2 border-line pl-2">{input.quote.slice(0, 5).map((q, n) => <div key={n} className="truncate"><span className="inline-block w-6 text-right mr-2">{input.line + 1 + n}</span>{q}</div>)}{input.quote.length > 5 && <div>…ほか {input.quote.length - 5} 行</div>}</div>}</div>
-          <PromptEditor key={input.uid} label={KIND[input.kind]} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} lowerSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "main") : false} upperSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2") : false} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
+          <PromptEditor key={input.uid} label={kindLabel(input)} acceptsImages={["プロンプト", "質問", "指示", "スレッドへの返信", "預けた指示の編集"].includes(input.kind)} lowerSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "main") : false} upperSplit={panesDemo ? (panesDemo.orientation === "horizontal" && panesDemo.focus === "pane2") : false} initial={input.text} initialBlock={input.block} initialImages={input.images} imageSel={input.sel} working={working && input.kind === "プロンプト"} stocking={["質問", "指示", "確定事項"].includes(input.kind)} plain={input.kind !== "プロンプト"} skillComplete={["プロンプト", "スレッドへの返信", "預けた指示の編集", "質問", "指示"].includes(input.kind)} plainVerb={input.kind === "パス" ? "登録する" : input.kind === "却下の理由" ? "却下する" : input.kind === "作り直す点" ? "作り直す" : null} pathComplete={input.kind === "パス"} initialClosed={input.closed} initialIme={input.ime}
             escLabel={input.kind === "却下の理由" || input.kind === "作り直す点" ? "閉じる (書いた文は捨てる)" : null}
             recall={input.kind === "プロンプト" && queue.length ? "届く前の指示を直す" : input.kind === "預けた指示の編集" && queue.findIndex((x) => x.id === input.id) > 0 ? "前の指示へ" : null}
             onRecall={input.kind === "プロンプト" || input.kind === "預けた指示の編集" ? recallQueue : null}
@@ -6082,7 +6104,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionDemo ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionDemo || v.questionSingle ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
@@ -6608,6 +6630,34 @@ function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2
     </div>
   );
 }
+/* 1 問だけの質問。確定で送るので「回答をまとめて送る」の行を出さず、自由記述の入力欄の下に「確定」を置く (features/question-answer.md「1問の質問では確定で送る」) */
+function PhoneQuestionSingleBlock({ ans, pick, setPick, free, setFree, a1, setA1, onSend, onCancel }) {
+  const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
+  const send = (choice) => { if (choice) setPick(choice); onSend(choice); };
+  return (
+    <div className="divide-y divide-line">
+      <div className="divide-y divide-line border-l-2 border-line pl-3">
+        <div className="py-2">
+          {ans && <p className="py-2 text-xs font-bold text-done">回答済み</p>}
+          <p className="font-bold">{CONV[at("q1")].t}</p>
+          <div className="mt-1 divide-y divide-line">
+            {[["A", "1 分ごとの定期処理で戻す", "1 分ごとに期限切れの引き当てを戻す", "推奨"], ["B", "次の引き当てのときに戻す", "次の引き当てのときに戻す", ""]].map(([k, t, d, tag]) => (
+              <button key={k} type="button" disabled={!!ans} onClick={() => send(k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : ""}`}>
+                <span className={`w-4 font-bold ${pick === k ? "text-accent" : ""}`}>{pick === k ? "✓" : ""}</span><span className="flex-1"><span className="block font-medium">{k}. {t}{tag && <span className="ml-2 text-[12px] font-bold text-accent">{tag}</span>}</span><span className="block text-[12px] text-muted">{d}</span></span>
+              </button>))}
+            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && (free || a1) && <div className="py-2">
+              <textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
+              <button type="button" onClick={() => send()} className="mt-2 w-full min-h-[44px] py-2 text-left text-[15px] font-bold text-accent">確定</button>
+            </div>}
+          </div>
+          {ans && a1.trim() && <p className="mt-1 text-[14px]">→ あなたの回答: {a1}</p>}
+        </div>
+      </div>
+      {!ans && <div className="py-2"><button type="button" onClick={onCancel} className="w-full min-h-[44px] text-left text-[15px] text-wait">質問をキャンセル</button></div>}
+    </div>
+  );
+}
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
@@ -6886,6 +6936,16 @@ function Phone() {
                   <button type="button" data-sketch-change="merge-approval:PR を出してマージするボタン" className="mt-2 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">PRマージ</button>
                 </>
               )}
+            </div>
+          </div>
+        ) : s.x.questionSingle ? (
+          <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
+            <div className="border-l-2 border-line pl-3 space-y-2">
+              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
+              <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。戻し方を決めてください。</p>
+            </div>
+            <div className="mt-3">
+              <PhoneQuestionSingleBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
             </div>
           </div>
         ) : s.x.questionDemo ? (
@@ -7709,6 +7769,8 @@ const SKETCH_VIEWS = {
   "pc-conv--answers-pending": pc(CONV_V, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question-answered": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
+  "pc-conv--question-single": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question-single-answered": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す", images: 0 }] } }),
   "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" } } }),
   "pc-conv--answers-answered": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG } }),
@@ -7841,6 +7903,9 @@ const SKETCH_VIEWS = {
   "phone-chat--question": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }]),
   "phone-chat--question-free": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { once: { "phone.free1": true } }),
   "phone-chat--question-answered": phone([{ p: "chat", x: { ...LIST[1], questionDemo: true } }], { keep: { "phone.a2": "変えられるようにして。既定は 30 分" }, once: { "phone.ans": true, "phone.pick": "A" } }),
+  "phone-chat--question-single": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }]),
+  "phone-chat--question-single-free": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.free1": true } }),
+  "phone-chat--question-single-answered": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.ans": true, "phone.pick": "A" } }),
   "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
   "phone-chat--pr-creating": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-creating" } }]),
   "phone-chat--pr-waiting-ci": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-waiting-ci" } }]),

@@ -124,7 +124,39 @@ test("キーだけで会話を始め、指示を送り、2 問に答えると AI
   expect(errors).toEqual([]);
 });
 
-test("（US-016）PC で質問ツールの質問の自由回答に画像を貼って答え、まとめて送ると、質問と回答と画像が会話に残り、AI が続きを進める", async ({
+test("（US-016）PC で 1 問だけで複数選べない質問の選択肢を選ぶと、そのまま回答が送られて AI が続きを進める", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "一覧", exact: true }).getByRole("listbox"),
+  ).toBeFocused();
+  await startInProjectDirectory(page, "shop-api");
+  await expect(page).toHaveURL(/\/conversations\/[^/?]+$/);
+  const conversation = conversationFrame(page);
+  const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+  await expect(prompt).toBeFocused();
+  await page.keyboard.type("PC で 1 問の選択肢に答える");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
+
+  await expect(conversation.getByText("Q1. 戻す方法は?", { exact: true })).toBeVisible();
+  await expect(conversation.getByText(/回答をまとめて送る/)).toHaveCount(0);
+  await capture(page, "PC で 1 問の質問と選択肢が出る");
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  await expect(conversation.getByText("選んだ方法で進めます。", { exact: true })).toBeVisible();
+  await expect(conversation.getByText("Q1: 定期処理", { exact: true })).toBeVisible();
+  await capture(page, "選択肢を選ぶとそのまま回答が送られ AI が続きを書く");
+  expect(errors).toEqual([]);
+});
+
+test("（US-016）PC で質問ツールの質問の自由回答に画像を貼って答え、「決める」を押すと、質問と回答と画像が会話に残り、AI が続きを進める", async ({
   page,
   context,
   baseURL,
@@ -195,18 +227,8 @@ test("（US-016）PC で質問ツールの質問の自由回答に画像を貼�
     })
     .toBeGreaterThan(0);
   await capture(page, "PC の回答の入力欄に画像を貼った状態");
+  await expect(conversation.getByText(/回答をまとめて送る/)).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Enter");
-  const pending = conversation.locator(".cm-kind-image").getByRole("img", { name: "画像 1 / 1" });
-  await expect(pending).toBeVisible();
-  await expect
-    .poll(() => pending.evaluate((image: HTMLImageElement) => image.naturalWidth), {
-      timeout: 10_000,
-    })
-    .toBeGreaterThan(0);
-  await capture(page, "PC で画像だけの回答を決めた状態");
-
-  await page.keyboard.press("4");
   await page.keyboard.press("Enter");
   await expect(conversation.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
   await expect(conversation.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
@@ -262,12 +284,9 @@ test("（US-016）PC で「選択肢にない (自由に書く)」から入力�
   const answer = page.getByRole("textbox", { name: "Q1 への回答" });
   await expect(answer).toBeFocused();
   await page.keyboard.type("45 分にしたい");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Enter");
-  await expect(conversation.getByText(/45 分にしたい/).first()).toBeVisible();
   await capture(page, "選択肢にない自由記述の入力欄に書いた状態");
-
-  await page.keyboard.press("4");
+  await expect(conversation.getByText(/回答をまとめて送る/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
   await expect(conversation.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
   await expect(conversation.getByText(/45 分にしたい/).first()).toBeVisible();

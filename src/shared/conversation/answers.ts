@@ -28,6 +28,12 @@ export function sameAnswers(left: Answers, right: Answers): boolean {
   );
 }
 
+export function sendsOnConfirm(
+  question: Extract<ConversationEvent, { type: "question" }>["payload"],
+): boolean {
+  return question.questions.length === 1 && !question.questions[0]!.multi_select;
+}
+
 export function formatAnswerValue(answer: Answers[string] | undefined): string {
   const choices = answer?.choices.join("、") ?? "";
   const text = answer?.text ?? "";

@@ -1,6 +1,6 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
 import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
-import { formatAnswerValue } from "../../../shared/conversation/answers";
+import { formatAnswerValue, sendsOnConfirm } from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
 import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
@@ -455,22 +455,25 @@ export function questionDisplayLines(
     ];
   });
   if (pending) {
-    const count = Object.values(answers).filter(
-      (answer) => answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
-    ).length;
-    const total = question.payload.questions.length;
-    const description =
-      count === total ? "1 通にまとめて AI に届く" : `答えていない質問が ${total - count} 件ある`;
-    lines.push({
-      kind: "menu",
-      text: `回答をまとめて送る (${count} / ${total} 件)  ${description}`,
-      cols: [`回答をまとめて送る (${count} / ${total} 件)`, description],
-      plain: true,
-      action: "conversation.answers.send",
-      group: "send",
-      seq: question.seq,
-      main: true,
-    });
+    if (!sendsOnConfirm(question.payload)) {
+      const count = Object.values(answers).filter(
+        (answer) =>
+          answer.choices.length || answer.text?.trim() || (answer.images?.length ?? 0) > 0,
+      ).length;
+      const total = question.payload.questions.length;
+      const description =
+        count === total ? "1 通にまとめて AI に届く" : `答えていない質問が ${total - count} 件ある`;
+      lines.push({
+        kind: "menu",
+        text: `回答をまとめて送る (${count} / ${total} 件)  ${description}`,
+        cols: [`回答をまとめて送る (${count} / ${total} 件)`, description],
+        plain: true,
+        action: "conversation.answers.send",
+        group: "send",
+        seq: question.seq,
+        main: true,
+      });
+    }
     lines.push({
       kind: "menu",
       text: "質問をキャンセル",

@@ -51,6 +51,18 @@ async function open(
 
 const replyBox = () => screen.getByRole("textbox", { name: "返事" }) as HTMLTextAreaElement;
 
+function multiQuestion(seq: number, labels: string[]): Event {
+  const event = question(seq, labels);
+  if (event.type !== "question") throw new Error("質問が必要です");
+  return {
+    ...event,
+    payload: {
+      ...event.payload,
+      questions: event.payload.questions.map((item) => ({ ...item, multi_select: true })),
+    },
+  } as Event;
+}
+
 function receiveDeliveredReply(fixture: ReturnType<typeof conversationFixture>) {
   const store = fixture.stores.get("c1")!;
   const body = fixture.api.send.mock.lastCall![1];
@@ -267,7 +279,7 @@ it("既読の後の最初の記録が選択式の質問の会話を開くと、�
   }).toEqual({
     scrolled: ["ここから未読"],
     divider:
-      "ここから未読Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く回答をまとめて送る (0 / 1 件)質問をキャンセル",
+      "ここから未読Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く質問をキャンセル",
   });
 });
 
@@ -1000,8 +1012,9 @@ it("（US-029）スマホの質問の選択肢の行に記号・名前・説明�
   const band = group.closest(".border-l-2");
   expect({
     band: band?.className,
-    sendInBand: band?.contains(screen.getByRole("button", { name: /回答をまとめて送る/ })) ?? null,
-  }).toEqual({ band: "border-l-2 border-line pl-3", sendInBand: false });
+    send: screen.queryByRole("button", { name: /回答をまとめて送る/ }),
+    cancelInBand: band?.contains(screen.getByRole("button", { name: "質問をキャンセル" })) ?? null,
+  }).toEqual({ band: "border-l-2 border-line pl-3", send: null, cancelInBand: false });
   const buttons = within(group).getAllByRole("button");
   expect(
     buttons.map((button) => ({
@@ -1015,8 +1028,14 @@ it("（US-029）スマホの質問の選択肢の行に記号・名前・説明�
     { text: "選択肢にない (自由に書く)選ぶと入力欄が開く", pressed: null, height: true },
   ]);
   expect(screen.queryByRole("textbox", { name: "Q1 に自由に答える" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "確定" })).toBeNull();
   await act(async () => fireEvent.click(buttons[2]!));
   expect(screen.getByRole("textbox", { name: "Q1 に自由に答える" })).toBeVisible();
+  expect({
+    height: screen.getByRole("button", { name: "確定" }).className.includes("min-h-[44px]"),
+    accent: screen.getByRole("button", { name: "確定" }).className.includes("text-accent"),
+    bold: screen.getByRole("button", { name: "確定" }).className.includes("font-bold"),
+  }).toEqual({ height: true, accent: true, bold: true });
 });
 
 it("（US-029）スマホの質問の行は、区切りの無い長い名前と説明を折り返す", async () => {
@@ -1177,15 +1196,22 @@ describe("スマホの自由回答の画像", () => {
     expect(fixture.api.saveAnswers).toHaveBeenLastCalledWith("c1", 2, {
       "0": { choices: [], text: null, images: ["img-a"] },
     });
-    expect(screen.getByRole("button", { name: "回答をまとめて送る (1 / 1 件)" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /回答をまとめて送る/ })).toBeNull();
     expect(screen.queryByText(/答えていない質問が/)).toBeNull();
+    const confirm = screen.getByRole("button", { name: "確定" });
+    expect({
+      height: confirm.className.includes("min-h-[44px]"),
+      accent: confirm.className.includes("text-accent"),
+      bold: confirm.className.includes("font-bold"),
+    }).toEqual({ height: true, accent: true, bold: true });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "回答をまとめて送る (1 / 1 件)" }));
+      fireEvent.click(confirm);
     });
     expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
-      confirmUnanswered: false,
+      confirmUnanswered: true,
       questionSeq: 2,
+      confirmedAnswers: { "0": { choices: [], text: null, images: ["img-a"] } },
     });
 
     await act(async () =>
@@ -1299,7 +1325,7 @@ describe("スマホの自由回答の画像", () => {
     });
   });
 
-  it("画像を上げているあいだに回答をまとめて送ると、上げ終わるのを待ってから保存して送る", async () => {
+  it("画像を上げているあいだに確定を押すと、上げ終わるのを待ってから保存して送る", async () => {
     const { fixture } = await openFree("ask_developer");
     let uploaded = () => {};
     fixture.api.upload.mockImplementationOnce(
@@ -1311,27 +1337,32 @@ describe("スマホの自由回答の画像", () => {
     await act(async () => {
       fireEvent.change(imageInput(), { target: { files: [png()] } });
     });
-    const sending = fireEvent.click(
-      screen.getByRole("button", { name: "回答をまとめて送る (0 / 1 件)" }),
-    );
+    const sending = fireEvent.click(screen.getByRole("button", { name: "確定" }));
     expect({
       sending,
+      disabled: (screen.getByRole("button", { name: "確定" }) as HTMLButtonElement).disabled,
       saves: fixture.api.saveAnswers.mock.calls,
       sends: fixture.api.sendAnswers.mock.calls,
     }).toEqual({
       sending: true,
+      disabled: true,
       saves: [],
       sends: [],
     });
     await act(async () => uploaded());
     await vi.waitFor(() =>
       expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
-        confirmUnanswered: false,
+        confirmUnanswered: true,
         questionSeq: 2,
+        confirmedAnswers: { "0": { choices: [], text: null, images: ["img-a"] } },
       }),
     );
-    expect(fixture.api.saveAnswers).toHaveBeenLastCalledWith("c1", 2, {
-      "0": { choices: [], text: null, images: ["img-a"] },
+    expect({
+      saves: fixture.api.saveAnswers.mock.calls,
+      sends: fixture.api.sendAnswers.mock.calls.length,
+    }).toEqual({
+      saves: [["c1", 2, { "0": { choices: [], text: null, images: ["img-a"] } }]],
+      sends: 1,
     });
   });
 
@@ -2036,7 +2067,7 @@ it("回答の保存の応答を待つあいだに書いた文は、その保存�
 it("文章で答える欄に書いてすぐ「回答をまとめて送る」を押すと、書いた文を含めて保存してから送り、後から保存を送らない", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
+    multiQuestion(2, ["30 分", "1 時間"]),
   ]);
   await open(fixture);
   await act(async () => {
@@ -2079,7 +2110,7 @@ function holdSaveAnswers(fixture: ReturnType<typeof conversationFixture>) {
 it("選択肢を押すと、回答の保存の応答を待たずに選んだ印と答えた件数を出す", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
+    multiQuestion(2, ["30 分", "1 時間"]),
   ]);
   await open(fixture);
   const release = holdSaveAnswers(fixture);
@@ -2156,7 +2187,7 @@ it("文の保存の応答を待つあいだに別の問いの選択肢を押す�
 it("選択肢の保存の応答を待つあいだに文を書いてすぐ「回答をまとめて送る」を押すと、応答を待ってから選択肢と文の両方を保存して送る", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
+    multiQuestion(2, ["30 分", "1 時間"]),
   ]);
   await open(fixture);
   const release = holdSaveAnswers(fixture);
@@ -2191,7 +2222,7 @@ it("選択肢の保存の応答を待つあいだに文を書いてすぐ「回�
 it("「回答をまとめて送る」の前の文の保存が失敗すると、回答を送らずに失敗の理由を出し、後から保存を送り直さない", async () => {
   const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
     userMessage(1, "期限を決めて"),
-    question(2, ["30 分", "1 時間"]),
+    multiQuestion(2, ["30 分", "1 時間"]),
   ]);
   fixture.api.saveAnswers.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await open(fixture);
@@ -2295,6 +2326,337 @@ it("画面が隠れているあいだに許可の答えの送信が失敗する�
     shown: "Failed to fetch",
     before: "Failed to fetch",
     after: null,
+  });
+});
+
+describe("1 問だけで複数選べない質問では確定で送る", () => {
+  const answerQuestion = (source?: "ask_developer", options = true): Event =>
+    ({
+      type: "question",
+      payload: {
+        request_id: "q2",
+        ...(source ? { source } : {}),
+        questions: [
+          {
+            question: "期限はどうしますか?",
+            header: "期限",
+            multi_select: false,
+            options: options
+              ? [
+                  { label: "30 分", description: "" },
+                  { label: "1 時間", description: "" },
+                ]
+              : [],
+          },
+        ],
+      },
+      seq: 2,
+      createdAt: 2000,
+    }) as Event;
+  const png = (name = "a.png") => new File(["image"], name, { type: "image/png" });
+  const imageInput = () => screen.getByLabelText("Q1 の回答の画像") as HTMLInputElement;
+  const openQuestion = async (
+    question = answerQuestion(),
+    data = snapshot({ runState: "waiting_answer" }),
+  ) => {
+    const fixture = conversationFixture(data, [userMessage(1, "期限を決めて"), question]);
+    await open(fixture);
+    return fixture;
+  };
+
+  it("選択肢を押すと保存して、保存した回答を写しに付けてそのまま送る", async () => {
+    const fixture = await openQuestion();
+    const release = holdSaveAnswers(fixture);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    const shown = {
+      pressed: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
+      disabled: (screen.getByRole("button", { name: "✓ A. 30 分" }) as HTMLButtonElement).disabled,
+      sends: fixture.api.sendAnswers.mock.calls.length,
+    };
+    await act(async () => release());
+    expect(shown).toEqual({ pressed: "true", disabled: true, sends: 0 });
+    await vi.waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        questionSeq: 2,
+        confirmUnanswered: true,
+        confirmedAnswers: { "0": { choices: ["30 分"], text: null } },
+      }),
+    );
+  });
+
+  it("送る前の回答に文と画像が保存済みのとき選択肢を押すと、文と画像を残して保存して送る", async () => {
+    const data = snapshot({ runState: "waiting_answer" });
+    data.pendingAnswers = {
+      questionSeq: 2,
+      answers: { "0": { choices: [], text: "45 分にしたい", images: ["img-a"] } },
+    };
+    const fixture = await openQuestion(answerQuestion("ask_developer"), data);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    await waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        questionSeq: 2,
+        confirmUnanswered: true,
+        confirmedAnswers: {
+          "0": { choices: ["30 分"], text: "45 分にしたい", images: ["img-a"] },
+        },
+      }),
+    );
+    expect(fixture.api.saveAnswers.mock.lastCall).toEqual([
+      "c1",
+      2,
+      { "0": { choices: ["30 分"], text: "45 分にしたい", images: ["img-a"] } },
+    ]);
+  });
+
+  it("秘密の質問でも選択肢を押すと保存してそのまま送る", async () => {
+    const question = answerQuestion();
+    if (question.type !== "question") throw new Error("質問が必要です");
+    const fixture = await openQuestion({
+      ...question,
+      payload: { ...question.payload, secret: [0] },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    await vi.waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        questionSeq: 2,
+        confirmUnanswered: true,
+        confirmedAnswers: { "0": { choices: ["30 分"], text: null } },
+      }),
+    );
+  });
+
+  it("選択肢の送信の応答を待つあいだは選択肢の行を押せず、2 回押しても 1 回だけ送る", async () => {
+    const fixture = await openQuestion();
+    let release = () => {};
+    fixture.api.sendAnswers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({});
+        }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    await vi.waitFor(() => expect(fixture.api.sendAnswers).toHaveBeenCalledTimes(1));
+    const button = screen.getByRole("button", { name: "✓ A. 30 分" }) as HTMLButtonElement;
+    expect({
+      disabled: button.disabled,
+      other: (screen.getByRole("button", { name: "B. 1 時間" }) as HTMLButtonElement).disabled,
+    }).toEqual({ disabled: true, other: true });
+    fireEvent.click(button);
+    await act(async () => release());
+    expect(fixture.api.sendAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("確定の送信の応答を待つあいだは確定を押せず、2 回押しても 1 回だけ送る", async () => {
+    const fixture = await openQuestion(answerQuestion(undefined, false));
+    let release = () => {};
+    fixture.api.sendAnswers.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({});
+        }),
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Q1 への回答" }), {
+      target: { value: "在庫から引く" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    });
+    await vi.waitFor(() => expect(fixture.api.sendAnswers).toHaveBeenCalledTimes(1));
+    const confirm = screen.getByRole("button", { name: "確定" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    await act(async () => release());
+    expect(fixture.api.sendAnswers).toHaveBeenCalledTimes(1);
+  });
+
+  it("確定を押すと、文と画像を保存してそのまま送る", async () => {
+    const fixture = await openQuestion(answerQuestion("ask_developer"));
+    fixture.api.upload.mockImplementationOnce(async () => ({ image: { id: "img-a" } }));
+    await openFreeInput();
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png()] } });
+    });
+    await vi.waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "添えた画像 1" })
+          .querySelector("img")
+          ?.getAttribute("src"),
+      ).toBe("/api/conversations/c1/images/img-a"),
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Q1 に自由に答える" }), {
+      target: { value: "45 分にしたい" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    });
+    await vi.waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        questionSeq: 2,
+        confirmUnanswered: true,
+        confirmedAnswers: {
+          "0": { choices: [], text: "45 分にしたい", images: ["img-a"] },
+        },
+      }),
+    );
+    expect(fixture.api.saveAnswers).toHaveBeenLastCalledWith("c1", 2, {
+      "0": { choices: [], text: "45 分にしたい", images: ["img-a"] },
+    });
+  });
+
+  it("文も画像も空のまま確定すると、保存も送信もせず PC の決めると同じ文を出す", async () => {
+    const cases = [
+      { source: undefined, message: "内容が空です。書いてから送ってください" },
+      { source: "ask_developer" as const, message: "回答を書くか、画像を貼ってください" },
+    ];
+    for (const { source, message } of cases) {
+      const fixture = await openQuestion(answerQuestion(source, false));
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "確定" }));
+      });
+      expect({
+        alert: screen.getByRole("alert").textContent,
+        saves: fixture.api.saveAnswers.mock.calls,
+        sends: fixture.api.sendAnswers.mock.calls,
+      }).toEqual({ alert: message, saves: [], sends: [] });
+      cleanup();
+    }
+  });
+
+  it("送れなかったときは回答と質問を残し、同じ選択肢を選び直すと印を外さずに送り直し、別の選択肢は置き換えて送る", async () => {
+    const fixture = await openQuestion();
+    fixture.api.sendAnswers.mockRejectedValueOnce(
+      new ConversationApiError(500, "internal", "送れませんでした"),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe("送れませんでした"));
+    expect({
+      selected: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
+      question: screen.getByText(/期限はどうしますか/).textContent,
+    }).toEqual({ selected: "true", question: "Q1. 期限はどうしますか?" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "✓ A. 30 分" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "B. 1 時間" }));
+    });
+    expect(fixture.api.sendAnswers.mock.calls.map(([, body]) => body.confirmedAnswers)).toEqual([
+      { "0": { choices: ["30 分"], text: null } },
+      { "0": { choices: ["30 分"], text: null } },
+      { "0": { choices: ["1 時間"], text: null } },
+    ]);
+  });
+
+  it("確定が送れなかったときは回答と質問を残し、確定し直すと送り直す", async () => {
+    const fixture = await openQuestion(answerQuestion(undefined, false));
+    fixture.api.sendAnswers.mockRejectedValueOnce(
+      new ConversationApiError(500, "internal", "送れませんでした"),
+    );
+    const input = screen.getByRole("textbox", { name: "Q1 への回答" });
+    fireEvent.change(input, { target: { value: "在庫から引く" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    });
+    await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe("送れませんでした"));
+    expect({
+      input: (input as HTMLTextAreaElement).value,
+      question: screen.getByText(/期限はどうしますか/).textContent,
+    }).toEqual({ input: "在庫から引く", question: "Q1. 期限はどうしますか?" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "確定" }));
+    });
+    expect(fixture.api.sendAnswers.mock.calls.map(([, body]) => body.confirmedAnswers)).toEqual([
+      { "0": { choices: [], text: "在庫から引く" } },
+      { "0": { choices: [], text: "在庫から引く" } },
+    ]);
+  });
+
+  it("ほかの端末が同じあいだに回答を変えていたら、送らずに読み直して answers_changed を知らせる", async () => {
+    const fixture = await openQuestion();
+    const originalGet = fixture.api.get.getMockImplementation()!;
+    const originalSave = fixture.api.saveAnswers.getMockImplementation()!;
+    let changed = false;
+    fixture.api.get.mockImplementation(async (id) => {
+      const result = await originalGet(id);
+      return changed
+        ? {
+            ...result,
+            pendingAnswers: {
+              questionSeq: 2,
+              answers: { "0": { choices: ["1 時間"], text: null } },
+            },
+          }
+        : result;
+    });
+    fixture.api.saveAnswers.mockImplementation(async (id, seq, answers) => {
+      const result = await originalSave(id, seq, answers);
+      changed = true;
+      return result;
+    });
+    fixture.api.sendAnswers.mockRejectedValueOnce(
+      new ConversationApiError(
+        409,
+        "answers_changed",
+        "回答が変わりました。内容を確認してからもう一度送ってください。",
+      ),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "回答が変わりました。内容を確認してからもう一度送ってください。",
+      ),
+    );
+    expect({
+      sends: fixture.api.sendAnswers.mock.calls.length,
+      selected: screen.getByRole("button", { name: "✓ B. 1 時間" }).getAttribute("aria-pressed"),
+    }).toEqual({ sends: 1, selected: "true" });
+  });
+
+  it("画像を上げているあいだに選択肢を押すと、上げ終わってから画像を含めて 1 回だけ保存して送る", async () => {
+    const fixture = await openQuestion(answerQuestion("ask_developer"));
+    let uploaded = () => {};
+    fixture.api.upload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          uploaded = () => resolve({ image: { id: "img-a" } });
+        }),
+    );
+    await openFreeInput();
+    await act(async () => {
+      fireEvent.change(imageInput(), { target: { files: [png()] } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "A. 30 分" }));
+    });
+    expect({
+      saves: fixture.api.saveAnswers.mock.calls,
+      sends: fixture.api.sendAnswers.mock.calls,
+    }).toEqual({ saves: [], sends: [] });
+    await act(async () => uploaded());
+    await vi.waitFor(() =>
+      expect(fixture.api.sendAnswers).toHaveBeenCalledWith("c1", {
+        questionSeq: 2,
+        confirmUnanswered: true,
+        confirmedAnswers: {
+          "0": { choices: ["30 分"], text: null, images: ["img-a"] },
+        },
+      }),
+    );
+    expect(fixture.api.saveAnswers.mock.calls).toEqual([
+      ["c1", 2, { "0": { choices: ["30 分"], text: null, images: ["img-a"] } }],
+    ]);
   });
 });
 

@@ -346,6 +346,39 @@
       ]
     },
     {
+      "match": "^PC で 1 問の選択肢に答える$",
+      "steps": [
+        {
+          "text": "確認したいことがあります。"
+        },
+        {
+          "ask": [
+            {
+              "question": "戻す方法は?",
+              "header": "方法",
+              "multi_select": false,
+              "options": [
+                {
+                  "label": "定期処理",
+                  "description": "1分ごと"
+                },
+                {
+                  "label": "次の処理",
+                  "description": "必要なとき"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "text": "選んだ方法で進めます。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
       "match": "^予約 API を作って$",
       "steps": [
         {

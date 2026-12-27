@@ -14,7 +14,7 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
-function fixture(source?: "ask_developer", questions = 1) {
+function fixture(source?: "ask_developer", questions = 1, secret?: number[]) {
   const home = createTempHome();
   const database = openMigratedDatabase(home);
   cleanups.push(() => {
@@ -41,6 +41,7 @@ function fixture(source?: "ask_developer", questions = 1) {
       multi_select: false,
     })),
     ...(source ? { source } : {}),
+    ...(secret ? { secret } : {}),
   };
   sqlite
     .prepare(
@@ -231,6 +232,86 @@ describe("回答の保存と送信", () => {
       received: 1,
       pending: null,
     });
+  });
+
+  it("1 問の質問を確定で送るとき、保存した回答の写しが違えば送らず answers_changed を返し、合えば送る", async () => {
+    const f = fixture();
+    const saved = { "0": { choices: ["A"], text: null } };
+    saveAnswers("c", { questionSeq: 1, answers: saved }, f.deps);
+    const changed = await sendAnswers(
+      "c",
+      {
+        questionSeq: 1,
+        confirmUnanswered: true,
+        confirmedAnswers: { "0": { choices: ["B"], text: null } },
+      },
+      f.deps,
+    );
+    expect(changed._unsafeUnwrapErr()).toEqual({
+      code: "answers_changed",
+      message: "回答が変わりました。内容を確認してからもう一度送ってください。",
+    });
+    expect(f.calls).toEqual([]);
+    expect(f.pending()?.answers).toEqual(saved);
+    const sent = await sendAnswers(
+      "c",
+      { questionSeq: 1, confirmUnanswered: true, confirmedAnswers: saved },
+      f.deps,
+    );
+    expect(sent._unsafeUnwrap()).toEqual({ status: 202, body: { result: "answered" } });
+    expect(f.calls).toEqual([
+      {
+        method: "POST",
+        path: "/conversations/c/answers/checked",
+        input: { request_id: "req", question_seq: 1, answers: saved },
+      },
+    ]);
+  });
+
+  it("秘密の 1 問の質問で下書きの版が変わっていたら、確定で送らず answers_changed を返す", async () => {
+    const f = fixture(undefined, 1, [0]);
+    const first = { "0": { choices: [], text: "架空の旧回答" } };
+    const latest = { "0": { choices: [], text: "架空の新回答" } };
+    saveAnswers("c", { questionSeq: 1, answers: first }, f.deps);
+    const before = f.pending()!;
+    saveAnswers("c", { questionSeq: 1, answers: latest }, f.deps);
+    const changed = await sendAnswers(
+      "c",
+      { questionSeq: 1, confirmUnanswered: true, confirmedAnswers: first },
+      f.deps,
+    );
+    expect({
+      result: changed._unsafeUnwrapErr(),
+      calls: f.calls,
+      pending: f.pending()?.answers,
+      revision: f.pending()?.revision,
+    }).toEqual({
+      result: {
+        code: "answers_changed",
+        message: "回答が変わりました。内容を確認してからもう一度送ってください。",
+      },
+      calls: [],
+      pending: latest,
+      revision: before.revision + 1,
+    });
+    const sent = await sendAnswers(
+      "c",
+      { questionSeq: 1, confirmUnanswered: true, confirmedAnswers: latest },
+      f.deps,
+    );
+    expect(sent._unsafeUnwrap()).toEqual({ status: 202, body: { result: "answered" } });
+    expect(f.calls).toEqual([
+      {
+        method: "POST",
+        path: "/conversations/c/answers/checked",
+        input: {
+          request_id: "req",
+          question_seq: 1,
+          draft_revision: before.revision + 1,
+          answers: latest,
+        },
+      },
+    ]);
   });
 
   it("ランナーが画像を見つけられず 400 を返したらそのまま返し、送る前の回答を残す", async () => {

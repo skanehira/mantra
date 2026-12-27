@@ -14,7 +14,7 @@ import {
   type ConversationDraft,
   type ConversationMessage,
 } from "../../../shared/conversation/api";
-import { answersChanged } from "../../../shared/conversation/answers";
+import { answersChanged, sendsOnConfirm } from "../../../shared/conversation/answers";
 import { expiredStockSendMessage, type Quote, type StockItem } from "../../../shared/stock";
 import { sentQuoteHeading, sentQuoteRanges } from "../stock/sent-quotes";
 import type { ChangeDesc } from "@codemirror/state";
@@ -1251,14 +1251,39 @@ export class ConversationSession {
           run,
         ),
       );
-    register(conversationActions.sendAnswers, (context) => this.sendAnswers(context));
-    register(conversationActions.confirmAnswers, (context) => this.sendAnswers(context));
+    register(conversationActions.sendAnswers, async (context) => {
+      await this.sendAnswers(context);
+    });
+    register(conversationActions.confirmAnswers, async (context) => {
+      await this.sendAnswers(context);
+    });
     register(conversationActions.cancelQuestion, () => this.cancelQuestion());
     question.payload.questions.forEach((item, index) => {
       item.options.forEach((option, choice) =>
         register(
           numberedConversationAction(`conversation.choice.${index}.${choice}`)!,
-          async () => {
+          async (context) => {
+            if (sendsOnConfirm(question.payload)) {
+              const prompt = await this.answerPromptContent(question.seq);
+              const current = this.answersForCurrentQuestion();
+              const base = prompt
+                ? {
+                    ...current,
+                    [prompt.index]: {
+                      choices: current[prompt.index]?.choices ?? [],
+                      text: prompt.text,
+                      ...(prompt.images.length ? { images: prompt.images } : {}),
+                    },
+                  }
+                : current;
+              const answer = base[index] ?? { choices: [], text: null };
+              const next = { ...base, [index]: { ...answer, choices: [option.label] } };
+              if (!(await this.saveAnswers(question.seq, next))) return;
+              if (await this.sendAnswers(context, next, question.seq)) {
+                if (prompt) this.closeAnswerPrompt(question.seq, prompt.promptId);
+              }
+              return;
+            }
             const current = this.answersForCurrentQuestion();
             const answer = current[index] ?? { choices: [], text: null };
             const choices = answer.choices.includes(option.label)
@@ -1359,6 +1384,7 @@ export class ConversationSession {
             submit: async (text) => {
               if (this.controller.busy(context.window)) return false;
               let refused: string | null = null;
+              let sent = true;
               await this.controller.runMenu(context.window, async () => {
                 while (answerState.uploads.size)
                   await Promise.allSettled(answerState.uploads.values());
@@ -1370,19 +1396,25 @@ export class ConversationSession {
                   return;
                 }
                 const latest = this.answersForCurrentQuestion();
-                await this.saveAnswers(question.seq, {
+                const nextAnswers = {
                   ...latest,
                   [index]: {
                     choices: latest[index]?.choices ?? [],
                     text,
                     ...(nextImages.length ? { images: nextImages } : {}),
                   },
-                });
+                };
+                if (
+                  (await this.saveAnswers(question.seq, nextAnswers)) &&
+                  sendsOnConfirm(question.payload)
+                )
+                  sent = await this.sendAnswers(context, nextAnswers, question.seq);
               });
               if (refused) {
                 this.controller.notify(refused, "error");
                 return false;
               }
+              return sent;
             },
             close: () => {
               answerState.uploads.clear();
@@ -1427,6 +1459,35 @@ export class ConversationSession {
     this.emit();
     return true;
   }
+  private async answerPromptContent(
+    questionSeq: number,
+  ): Promise<{ index: number; promptId: number; text: string; images: string[] } | null> {
+    const answer = this.answerPrompt;
+    if (!answer || answer.questionSeq !== questionSeq) return null;
+    const state = this.controller.snapshot();
+    if (
+      answer.promptId !== state.promptId ||
+      state.prompt === null ||
+      state.prompt.scope !== this.id
+    )
+      return null;
+    while (answer.uploads.size) await Promise.allSettled(answer.uploads.values());
+    if (this.answerPrompt !== answer) return null;
+    const current = this.controller.snapshot();
+    if (current.promptId !== answer.promptId || current.prompt?.scope !== this.id) return null;
+    return {
+      index: answer.index,
+      promptId: answer.promptId,
+      text: this.controller.promptText(answer.splitId),
+      images: [...answer.images],
+    };
+  }
+  private closeAnswerPrompt(questionSeq: number, promptId: number): void {
+    const answer = this.answerPrompt;
+    if (!answer || answer.questionSeq !== questionSeq || answer.promptId !== promptId) return;
+    if (this.controller.snapshot().promptId === promptId)
+      this.controller.closePrompt(undefined, undefined, true, answer.splitId);
+  }
   private confirmAnswerSend(
     context: ActionContext,
     questionSeq: number,
@@ -1438,7 +1499,9 @@ export class ConversationSession {
       dismiss: this.controller.confirm(
         `答えていない質問が ${missing} 件あります。このまま送りますか?`,
         context,
-        () => this.sendAnswers(context, answers, questionSeq),
+        async () => {
+          await this.sendAnswers(context, answers, questionSeq);
+        },
       ),
     };
   }
@@ -1446,8 +1509,8 @@ export class ConversationSession {
     context: ActionContext,
     confirmedAnswers?: Answers,
     questionSeq = this.question?.seq,
-  ): Promise<void> {
-    if (questionSeq === undefined) return;
+  ): Promise<boolean> {
+    if (questionSeq === undefined) return false;
     const question = this.question;
     if (question?.seq !== questionSeq)
       throw new Error("回答する質問が変わりました。読み直してください。");
@@ -1486,14 +1549,17 @@ export class ConversationSession {
     ).length;
     if (!count) {
       this.controller.notify("回答がまだありません。選択肢を選ぶか、回答を書いてください", "error");
-      return;
+      return false;
     }
     const missing = question.payload.questions.length - count;
-    if (missing && !confirmedAnswers)
-      return this.confirmAnswerSend(context, questionSeq, missing, answers);
+    if (missing && !confirmedAnswers) {
+      this.confirmAnswerSend(context, questionSeq, missing, answers);
+      return false;
+    }
     const viewConnection = this.viewConnection;
     try {
       await this.actions.sendAnswers(this.id, questionSeq, confirmedAnswers);
+      return true;
     } catch (error) {
       if (
         !(error instanceof ConversationApiError) ||
@@ -1504,14 +1570,15 @@ export class ConversationSession {
         viewConnection !== null &&
         this.viewConnection === viewConnection &&
         this.question?.seq === questionSeq;
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return false;
       try {
         await this.refresh(false, stillCurrent);
       } catch (readError) {
         if (stillCurrent()) throw readError;
-        return;
+        return false;
       }
       if (stillCurrent()) this.controller.notify(answersChanged.message, "error");
+      return false;
     }
   }
   private refreshTail(): void {

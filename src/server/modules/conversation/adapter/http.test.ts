@@ -1821,6 +1821,183 @@ it("回答を全問まとめて一度だけAIに返し、確認が必要な未�
       .all(id),
   }).toEqual({ pending: null, questions: [{ answered: 1 }, { answered: 1 }] });
 });
+it("1 問だけで複数選べない質問を確定で送ると、答えが AI に届いて続きを進める", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [
+      {
+        tool: "mcp__mantra__ask_developer",
+        tool_use_id: "ask-one",
+        input: {
+          questions: [
+            {
+              text: "戻す方法は?",
+              options: [
+                { label: "定期処理", description: "1 分ごと" },
+                { label: "次の処理", description: "次に引き当てるとき" },
+              ],
+            },
+          ],
+        },
+      },
+      { text: "選んだ方法で進めます。" },
+      { end: "success" },
+    ],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const q = f
+    .runner()
+    .runtime.store.events(id)
+    .find((event) => event.type === "question")!;
+  const path = `/conversations/${id}/answers`;
+  const answers = { "0": { choices: ["定期処理"], text: null } };
+  expect(await f.request(path, "PUT", { questionSeq: q.seq, answers })).toEqual({
+    status: 200,
+    body: { pendingAnswers: { questionSeq: q.seq, answers } },
+  });
+  expect(
+    await f.request(`${path}/send`, "POST", {
+      questionSeq: q.seq,
+      confirmUnanswered: true,
+      confirmedAnswers: answers,
+    }),
+  ).toEqual({ status: 202, body: { result: "answered" } });
+  await settled(f, id, "idle");
+  const events = f.runner().runtime.store.events(id);
+  const result = events.find(
+    (event) => event.type === "tool_result" && event.payload.tool_use_id === "ask-one",
+  );
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect({
+    content: toolResultContent(f.database.sqlite, id, result.seq),
+    continuation: events.find((event) => event.type === "assistant_text")?.payload.text,
+    pending: (await f.snapshot(id)).body.pendingAnswers,
+    answered: f.database.sqlite
+      .prepare("SELECT answered FROM questions WHERE conversation_id=? AND seq=?")
+      .get(id, q.seq),
+  }).toEqual({
+    content: "開発者の回答:\nQ: 戻す方法は?\nA: 定期処理",
+    continuation: "選んだ方法で進めます。",
+    pending: null,
+    answered: { answered: 1 },
+  });
+});
+
+it("1 問だけで複数選べない質問の自由記述を確定で送ると、文と画像が AI に届いて続きを進める", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [
+      {
+        tool: "mcp__mantra__ask_developer",
+        tool_use_id: "ask-free",
+        input: {
+          questions: [
+            {
+              text: "期限はどうしますか?",
+              options: [{ label: "30 分", description: "短く切る" }],
+            },
+          ],
+        },
+      },
+      { text: "45 分で進めます。" },
+      { end: "success" },
+    ],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const q = f
+    .runner()
+    .runtime.store.events(id)
+    .find((event) => event.type === "question")!;
+  const image = (await f.upload(id)).body.image.id;
+  const path = `/conversations/${id}/answers`;
+  const answers = { "0": { choices: [], text: "45 分にしたい", images: [image] } };
+  expect(await f.request(path, "PUT", { questionSeq: q.seq, answers })).toEqual({
+    status: 200,
+    body: { pendingAnswers: { questionSeq: q.seq, answers } },
+  });
+  expect(
+    await f.request(`${path}/send`, "POST", {
+      questionSeq: q.seq,
+      confirmUnanswered: true,
+      confirmedAnswers: answers,
+    }),
+  ).toEqual({ status: 202, body: { result: "answered" } });
+  await settled(f, id, "idle");
+  const events = f.runner().runtime.store.events(id);
+  const result = events.find(
+    (event) => event.type === "tool_result" && event.payload.tool_use_id === "ask-free",
+  );
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect({
+    content: toolResultContent(f.database.sqlite, id, result.seq),
+    answer: events.find((event) => event.type === "answer")?.payload,
+    continuation: events.find((event) => event.type === "assistant_text")?.payload.text,
+    pending: (await f.snapshot(id)).body.pendingAnswers,
+  }).toEqual({
+    content: "開発者の回答:\nQ: 期限はどうしますか?\nA: 45 分にしたい",
+    answer: { request_id: q.payload.request_id, answers, as_message: false },
+    continuation: "45 分で進めます。",
+    pending: null,
+  });
+});
+
+it("画像だけを添えた回答も答えとして数え、1 問の質問を確定で送ると画像が AI に届く", async () => {
+  const f = await fixture({
+    rules: [],
+    fallback: [
+      {
+        tool: "mcp__mantra__ask_developer",
+        tool_use_id: "ask-image",
+        input: { questions: [{ text: "画像を見せて" }] },
+      },
+      { text: "画像を受け取りました。" },
+      { end: "success" },
+    ],
+  });
+  const id = await f.start();
+  await f.send(id, "尋ねて");
+  await settled(f, id, "waiting_answer");
+  const q = f
+    .runner()
+    .runtime.store.events(id)
+    .find((event) => event.type === "question")!;
+  const image = (await f.upload(id)).body.image.id;
+  const path = `/conversations/${id}/answers`;
+  const answers = { "0": { choices: [], text: null, images: [image] } };
+  expect(await f.request(path, "PUT", { questionSeq: q.seq, answers })).toEqual({
+    status: 200,
+    body: { pendingAnswers: { questionSeq: q.seq, answers } },
+  });
+  expect(
+    await f.request(`${path}/send`, "POST", {
+      questionSeq: q.seq,
+      confirmUnanswered: true,
+      confirmedAnswers: answers,
+    }),
+  ).toEqual({ status: 202, body: { result: "answered" } });
+  await settled(f, id, "idle");
+  const events = f.runner().runtime.store.events(id);
+  const result = events.find(
+    (event) => event.type === "tool_result" && event.payload.tool_use_id === "ask-image",
+  );
+  if (result?.type !== "tool_result") throw new Error("結果の記録がありません");
+  expect({
+    content: toolResultContent(f.database.sqlite, id, result.seq),
+    answer: events.find((event) => event.type === "answer")?.payload,
+    continuation: events.find((event) => event.type === "assistant_text")?.payload.text,
+    pending: (await f.snapshot(id)).body.pendingAnswers,
+  }).toEqual({
+    content: "開発者の回答:\nQ: 画像を見せて\nA: (画像 1 枚)",
+    answer: { request_id: q.payload.request_id, answers, as_message: false },
+    continuation: "画像を受け取りました。",
+    pending: null,
+  });
+});
+
 it("質問をキャンセルすると、ツールにキャンセルのエラーを返し、送る前の回答を消して質問を回答済みにし、質問のキャンセルの停止を記録する", async () => {
   const f = await fixture({
     rules: [],

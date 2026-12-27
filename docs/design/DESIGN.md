@@ -414,7 +414,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 会話のイベントの保存 | `conversation_events` への追加、`conversations` の `last_seq`・`run_state`・`last_activity_at` の更新、`conversation_work` の更新 (`features/work-monitor.md`「作業の状況の求め方」)、`chat` の会話の最初の指示の仮の題名 (`title`) の書き込み (`features/conversation.md`「会話の題名」。タスクの集合の記録では `last_activity_at` を変えない。`features/runtime.md`「タスクの集合の記録」)。計画ツールの呼び出しと成功結果が揃った記録か、サブエージェントの起動の記録を保存したときは、`timeline_entries` の追加か `agent_id` の更新と、`timeline_summaries` の書き直し (`features/work-monitor.md`「計画の持ち方」) |
 | Claude Code の子の終了 | 会話のイベントの保存と同じ書き込みに加えて、対応する `subagent_usage` の行を 1 件作る。前景の子で終了通知がなければ起動ツールの結果を保存するときに作る |
 | 子の利用量の確定 | SDK の履歴をトランザクションの外で読み、`subagent_usage` の内訳の保存と再読用の情報の消去を同時に行う。会話のイベントは追加しない |
-| 回答をまとめて送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
+| 回答を送る | `pending_answers` の削除、`questions` の `answered` の更新、送った回答の `conversation_events` への追加 |
 | 設計を完了する | `design_completions` の確定と設計側の工程・時刻の記録を同時に行う。新しい worktree を作る場合だけ Git 操作の前に予約し、確定時に実装の会話、工程と時刻、最初の指示、リンクの対応も一緒に保存する。worktree を引き継ぐときは予約しない。未配達の指示、停止、解除も再確認する |
 | 新しい会話を作る | Git 操作の前に `worktrees` と `conversation_creations` に予約し、確定時に会話、最初の指示、`conversation_creations` の `target_id`・`source_seq`・`completed_at` をまとめて保存する。元の会話の未配達の指示、停止、解除、閉じていること、番の変化も再確認する |
 | ストックの質問を送る (質問 1 件ごと) | スレッドの `conversations` の追加、元の会話の計画の操作の `timeline_entries` への写しと `timeline_summaries` の追加、最初の指示の `conversation_events` への追加 (件の画像を発言の `images` に含める)、その `stock_items` の `state` の更新。1 件の失敗でほかの件を止めない |
@@ -485,7 +485,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | PATCH | `/api/conversations/:id/queue/:itemId` | 届く前の指示を直す | `features/conversation.md` |
 | DELETE | `/api/conversations/:id/queue/:itemId` | 届く前の指示を取り消す | `features/conversation.md` |
 | PUT | `/api/conversations/:id/answers` | 送る前の回答を保存する | `features/conversation.md`、`features/question-answer.md` |
-| POST | `/api/conversations/:id/answers/send` | 回答をまとめて送る | `features/conversation.md`、`features/question-answer.md` |
+| POST | `/api/conversations/:id/answers/send` | 回答を送る (1 問だけで複数選べないときは確定で送る) | `features/conversation.md`、`features/question-answer.md` |
 | POST | `/api/conversations/:id/questions/cancel` | 待っている質問をキャンセルし、AI を止める | `features/conversation.md` |
 | POST | `/api/conversations/:id/permissions/:requestId` | 許可の確認に答える | `features/conversation.md` |
 | POST | `/api/conversations/:id/read` | 既読の位置と読んでいた位置を保存する | `features/recap.md` |

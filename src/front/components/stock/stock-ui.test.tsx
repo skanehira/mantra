@@ -1999,12 +1999,12 @@ it("PC のスレッドの表示の番号は、「元の箇所へ」を 1、会�
       .split("\n")
       .flatMap((line) => /^\d+/.exec(line) ?? []);
     act(() => lineView(thread).focus());
-    await f.press("7", "Enter");
+    await f.press("6", "Enter");
     await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
     expect({ numbers, inner, closeOnly: closeOnly.textContent }).toEqual({
-      numbers: ["1元の箇所へ", "i返信する", "7閉じるだけ", "8AI を止める"],
-      inner: ["2", "3", "4", "5", "6"],
-      closeOnly: "7閉じるだけ",
+      numbers: ["1元の箇所へ", "i返信する", "6閉じるだけ", "7AI を止める"],
+      inner: ["2", "3", "4", "5"],
+      closeOnly: "6閉じるだけ",
     });
   } finally {
     f.close();

@@ -83,6 +83,7 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await row.click();
   const options = page.getByRole("group", { name: "Q1" });
   await expect(options).toBeVisible();
+  await expect(page.getByRole("button", { name: /^回答をまとめて送る/ })).toHaveCount(0);
   await capture(page, "会話を開くと AI の質問が出る");
   const pressed = await options.getByRole("button", { name: /A\. 30 分/ }).evaluate((element) => ({
     pressed: element.getAttribute("aria-pressed"),
@@ -94,10 +95,8 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   });
 
   await options.getByRole("button", { name: /A\. 30 分/ }).click();
-  await expect(options.getByRole("button", { name: /✓ A\. 30 分/ })).toBeVisible();
-  await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
   await expect(page.getByText("期限を 30 分にして進めます。")).toBeVisible();
-  await capture(page, "回答を送ると AI が続きを書く");
+  await capture(page, "選択肢を押すとそのまま回答が送られ AI が続きを書く");
 
   await page.getByRole("textbox", { name: "返事" }).fill("スマホから続きを頼む");
   await page.getByRole("button", { name: "送る", exact: true }).click();
@@ -105,7 +104,7 @@ test("（US-029）スマホで AI の質問に答えるか指示を送ると、A
   await capture(page, "指示を送ると AI が続きを書く");
 });
 
-test("（US-016）スマホで質問ツールの質問の自由回答に「+」から画像を選んで答え、まとめて送ると、質問と回答と画像が会話に残り、AI が続きを進める", async ({
+test("（US-016）スマホで質問ツールの質問の自由回答に「+」から画像を選んで答え、「確定」を押すと、質問と回答と画像が会話に残り、AI が続きを進める", async ({
   page,
   request,
 }) => {
@@ -165,9 +164,11 @@ test("（US-016）スマホで質問ツールの質問の自由回答に「+」�
     })
     .toBeGreaterThan(0);
   await capture(page, "スマホの回答の入力欄に画像を添えた状態");
-  const send = page.getByRole("button", { name: /^回答をまとめて送る \(1 \/ 1 件\)/ });
-  await expect(send).toBeVisible();
-  await send.click();
+  await expect(page.getByRole("button", { name: /^回答をまとめて送る/ })).toHaveCount(0);
+  const confirm = page.getByRole("button", { name: "確定" });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toHaveCSS("min-height", "44px");
+  await confirm.click();
 
   await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
   await expect(page.getByText(/画面の期限はどうしますか\?/)).toBeVisible();
@@ -217,7 +218,8 @@ test("（US-016）スマホで「選択肢にない (自由に書く)」から�
   await expect(input).toBeVisible();
   await input.fill("45 分にしたい");
   await capture(page, "選択肢にない自由記述の入力欄を開いて書いた状態");
-  await page.getByRole("button", { name: /^回答をまとめて送る/ }).click();
+  await expect(page.getByRole("button", { name: /^回答をまとめて送る/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "確定" }).click();
 
   await expect(page.getByText("回答を受け取りました。", { exact: true })).toBeVisible();
   await expect(page.getByText(/45 分にしたい/).first()).toBeVisible();

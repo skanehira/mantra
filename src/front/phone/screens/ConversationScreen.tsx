@@ -6,7 +6,11 @@ import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNo
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
 import useSWR from "swr";
-import { publicAnswers } from "../../../shared/conversation/answers";
+import {
+  answersChanged,
+  publicAnswers,
+  sendsOnConfirm,
+} from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { isSubagentRecord, recordOwners } from "../../../shared/conversation/subagents";
@@ -760,8 +764,68 @@ class PhoneConversation {
     this.changed();
   }
   choose(question: QuestionEvent, index: number, label: string, multi: boolean): void {
+    if (this.sending || this.retracting) return;
+    if (sendsOnConfirm(question.payload)) {
+      this.cancelAnswerSave?.();
+      this.cancelAnswerSave = null;
+      this.changeAnswers(question, (answers) => {
+        const answer = answers[index] ?? { choices: [], text: null };
+        return { ...answers, [index]: { ...answer, choices: [label] } };
+      });
+      void this.sendConfirmed(question, index, label);
+      return;
+    }
     this.changeAnswers(question, (answers) => toggle(answers, index, label, multi));
     void this.saveAnswers();
+  }
+  confirmAnswer(question: QuestionEvent, index: number): void {
+    if (this.sending || this.retracting) return;
+    this.cancelAnswerSave?.();
+    this.cancelAnswerSave = null;
+    void this.sendConfirmed(question, index);
+  }
+  private async sendConfirmed(
+    question: QuestionEvent,
+    index: number,
+    choice?: string,
+  ): Promise<void> {
+    this.sending = true;
+    this.changed();
+    try {
+      await this.waitAnswerUploads(question);
+      if (this.store.question?.seq !== question.seq) return;
+      const current = this.answers(question);
+      const answer = current[index] ?? { choices: [], text: null };
+      if (choice === undefined) {
+        const text = answer.text ?? "";
+        const images = answer.images ?? [];
+        if (!text.trim() && images.length === 0) {
+          this.notify(
+            question.payload.source === "ask_developer"
+              ? "回答を書くか、画像を貼ってください"
+              : "内容が空です。書いてから送ってください",
+          );
+          return;
+        }
+      } else if (!(answer.choices.length === 1 && answer.choices[0] === choice)) {
+        this.changeAnswers(question, () => ({
+          ...current,
+          [index]: { ...answer, choices: [choice] },
+        }));
+      }
+      if (!(await this.saveAnswers())) return;
+      const saved = this.answers(question);
+      await this.services.actions.sendAnswers(this.store.id, question.seq, saved);
+      this.localAnswers = null;
+      await this.store.refresh();
+    } catch (error) {
+      if (error instanceof ConversationApiError && error.code === answersChanged.code)
+        await this.store.refresh().catch(() => {});
+      this.notify(reason(error));
+    } finally {
+      this.sending = false;
+      this.changed();
+    }
   }
   writeAnswer(question: QuestionEvent, index: number, text: string): void {
     this.changeAnswers(question, (answers) => withText(answers, index, text));
@@ -912,6 +976,7 @@ class PhoneConversation {
     await this.run(() => this.services.actions.cancelQuestion(this.store.id));
   }
   async sendAnswers(question: QuestionEvent): Promise<void> {
+    if (this.sending || this.retracting) return;
     this.cancelAnswerSave?.();
     this.cancelAnswerSave = null;
     this.sending = true;
@@ -985,6 +1050,8 @@ function QuestionBlock({
   const count = answeredCount(answers);
   const total = question.payload.questions.length;
   const imageAllowed = question.payload.source === "ask_developer";
+  const confirmSend = sendsOnConfirm(question.payload);
+  const busy = (conversation?.sending ?? false) || (conversation?.retracting ?? false);
   return (
     <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
       <div className="border-l-2 border-line pl-3">
@@ -1016,7 +1083,7 @@ function QuestionBlock({
                       key={option.label}
                       type="button"
                       aria-pressed={selected}
-                      disabled={!pending}
+                      disabled={!pending || busy}
                       className={`flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px] disabled:text-muted ${selected ? "bg-sel" : ""}`}
                       onClick={() =>
                         conversation?.choose(question, index, option.label, item.multi_select)
@@ -1077,11 +1144,7 @@ function QuestionBlock({
                         <button
                           type="button"
                           aria-label="画像を足す"
-                          disabled={
-                            !pending ||
-                            (conversation?.sending ?? false) ||
-                            (conversation?.retracting ?? false)
-                          }
+                          disabled={!pending || busy}
                           className="button-content h-11 min-w-11 shrink-0 text-accent disabled:opacity-50"
                           onClick={() => inputRefs.current[index]?.click()}
                         >
@@ -1096,11 +1159,7 @@ function QuestionBlock({
                           multiple
                           aria-label={`Q${index + 1} の回答の画像`}
                           className="sr-only"
-                          disabled={
-                            !pending ||
-                            (conversation?.sending ?? false) ||
-                            (conversation?.retracting ?? false)
-                          }
+                          disabled={!pending || busy}
                           onChange={(event) => {
                             const files = [...(event.target.files ?? [])];
                             event.target.value = "";
@@ -1112,11 +1171,7 @@ function QuestionBlock({
                           <AttachedImages
                             images={viewerImages}
                             uploading={conversation?.answerUploading(question, index) ?? 0}
-                            disabled={
-                              !pending ||
-                              (conversation?.sending ?? false) ||
-                              (conversation?.retracting ?? false)
-                            }
+                            disabled={!pending || busy}
                             onOpen={(imageIndex) => onOpenImages(viewerImages, imageIndex)}
                             onRemove={(imageIndex) => {
                               const imageId = images[imageIndex];
@@ -1126,6 +1181,16 @@ function QuestionBlock({
                           />
                         </div>
                       </div>
+                    ) : null}
+                    {confirmSend ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] font-bold text-accent disabled:text-muted"
+                        onClick={() => conversation?.confirmAnswer(question, index)}
+                      >
+                        確定
+                      </button>
                     ) : null}
                   </>
                 ) : null}
@@ -1141,20 +1206,24 @@ function QuestionBlock({
       </div>
       {pending ? (
         <>
-          <button
-            type="button"
-            disabled={conversation?.sending}
-            className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] font-bold text-accent disabled:text-muted"
-            onClick={() => {
-              if (conversation) void conversation.sendAnswers(question);
-            }}
-          >
-            回答をまとめて送る ({count} / {total} 件)
-          </button>
-          {count > 0 && count < total ? (
-            <p className="py-1 text-[12px] text-wait">
-              答えていない質問が {total - count} 件あります。このまま送ることもできます。
-            </p>
+          {!confirmSend ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                className="min-h-[44px] w-full px-0 py-2 text-left text-[15px] font-bold text-accent disabled:text-muted"
+                onClick={() => {
+                  if (conversation) void conversation.sendAnswers(question);
+                }}
+              >
+                回答をまとめて送る ({count} / {total} 件)
+              </button>
+              {count > 0 && count < total ? (
+                <p className="py-1 text-[12px] text-wait">
+                  答えていない質問が {total - count} 件あります。このまま送ることもできます。
+                </p>
+              ) : null}
+            </>
           ) : null}
           <button
             type="button"

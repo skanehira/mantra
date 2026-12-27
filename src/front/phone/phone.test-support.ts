@@ -215,7 +215,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
       data.pendingAnswers = { questionSeq, answers };
       return { pendingAnswers: structuredClone(data.pendingAnswers) };
     }),
-    sendAnswers: vi.fn(async () => ({})),
+    sendAnswers: vi.fn<ConversationApi["sendAnswers"]>(async () => ({})),
     cancelQuestion: vi.fn(async () => ({})),
     merge: vi.fn<ConversationApi["merge"]>(async () => ({ result: "queued", position: 1 })),
     prMerge: vi.fn<ConversationApi["prMerge"]>(async () => ({ result: "started" })),

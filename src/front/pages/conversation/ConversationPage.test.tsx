@@ -3098,13 +3098,13 @@ describe("会話の画面", () => {
       );
     expect(
       lineTexts().filter((text) =>
-        /定期処理|次の処理|選択肢にない|回答をまとめて送る/.test(text ?? ""),
+        /定期処理|次の処理|選択肢にない|回答をまとめて送る|質問をキャンセル/.test(text ?? ""),
       ),
     ).toEqual([
       "1.  A. 定期処理 推奨  1 分ごとに戻す",
       "2.  B. 次の処理  次に引き当てるときに戻す",
       "3.  選択肢にない (自由に書く)  選ぶと入力欄が開く",
-      "4.  回答をまとめて送る (0 / 1 件)  答えていない質問が 1 件ある",
+      "4.  質問をキャンセル  質問をやめて AI を止める",
     ]);
     const rowWith = (text: string) =>
       [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
@@ -3114,7 +3114,7 @@ describe("会話の画面", () => {
       ask: rowWith("Q1. 戻す方法は?").classList.contains("cm-band-ai"),
       choice: rowWith("A. 定期処理 推奨").classList.contains("cm-band-ai"),
       free: rowWith("選択肢にない (自由に書く)").classList.contains("cm-band-ai"),
-      send: rowWith("回答をまとめて送る").classList.contains("cm-band-ai"),
+      send: lineTexts().some((text) => text?.includes("回答をまとめて送る")),
       description: {
         display: getComputedStyle(
           rowWith("A. 定期処理 推奨").querySelector<HTMLElement>(".cm-menu-plain-description")!,
@@ -3155,15 +3155,13 @@ describe("会話の画面", () => {
       "0": { choices: ["定期処理"], text: null },
     });
     expect(view.contentDOM.querySelector(".cm-menu-done")?.textContent).toBe("A. 定期処理 推奨");
-    key(view, "4");
-    key(view, "Enter");
-    await flush();
     expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
       questionSeq: 1,
-      confirmUnanswered: false,
+      confirmUnanswered: true,
+      confirmedAnswers: { "0": { choices: ["定期処理"], text: null } },
     });
   });
-  it("（US-016）ask_developer の質問の自由回答では画像を貼ると縮小が並び、決めると質問の区画に画像が出て送れる", async () => {
+  it("（US-016）ask_developer の質問の自由回答では画像を貼ると縮小が並び、決めると画像だけの回答がそのまま送られる", async () => {
     const asked: Event = {
       seq: 1,
       createdAt: 0,
@@ -3213,15 +3211,14 @@ describe("会話の画面", () => {
     expect(api.saveAnswers).toHaveBeenLastCalledWith("c1", 1, {
       "0": { choices: [], text: "", images: ["img-1"] },
     });
-    expect(screen.getByRole("img", { name: "画像 1 / 1" })).toBeVisible();
-    expect(main().state.doc.toString()).toContain(
-      "回答をまとめて送る (1 / 1 件)  1 通にまとめて AI に届く",
-    );
-    await openLine("回答をまとめて送る (1 / 1 件)");
     expect(api.sendAnswers).toHaveBeenCalledWith("c1", {
       questionSeq: 1,
-      confirmUnanswered: false,
+      confirmUnanswered: true,
+      confirmedAnswers: { "0": { choices: [], text: "", images: ["img-1"] } },
     });
+    expect(screen.getByRole("img", { name: "画像 1 / 1" })).toBeVisible();
+    expect(main().state.doc.toString()).not.toContain("回答をまとめて送る");
+    expect(main().state.doc.toString()).toContain("質問をキャンセル");
   });
   it("ネイティブの質問の自由回答では画像の貼り付けの案内を出さず、画像を貼っても添えない", async () => {
     const asked: Event = {

@@ -53,9 +53,8 @@ test("スレッドの AI が質問ツールで渡した質問に選択肢で答�
   await expect(thread.getByText("選択肢にない (自由に書く)", { exact: true })).toBeVisible();
   await capture(page, "スレッドの質問と選択肢");
 
+  await expect(thread.getByText(/回答をまとめて送る/)).toHaveCount(0);
   await press("2", "Enter");
-  await expect(thread.getByText(/回答をまとめて送る \(1 \/ 1 件\)/)).toBeVisible();
-  await press("5", "Enter");
   await expect(thread.getByText("期限を 30 分にしました。", { exact: true })).toBeVisible();
   await expect(thread.getByText("Q1: 30 分", { exact: true })).toBeVisible();
   await capture(page, "スレッドの質問に答えたあと質問と回答と続きが残る");
