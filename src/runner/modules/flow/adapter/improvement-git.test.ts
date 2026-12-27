@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -315,4 +316,89 @@ it.each([
 ] as const)("既定ブランチは、%sの名前にする", async (_name, prepare) => {
   const path = prepare();
   expect((await improvementGit().defaultBranch(path))._unsafeUnwrap()).toBe("trunk");
+});
+
+it("リポジトリのフックがあっても、改善案の作業場所・コミット・merge・fetch・ref の操作はフックを実行しない", async () => {
+  const repo = repository();
+  const origin = join(root, "origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  const originWork = join(root, "origin-work");
+  execFileSync("git", ["clone", "-q", origin, originWork]);
+  const local = join(root, "local");
+  execFileSync("git", ["clone", "-q", origin, local]);
+  const marker = join(root, "hook-ran");
+  const installHooks = (gitDir: string, names: readonly string[]) => {
+    mkdirSync(join(gitDir, "hooks"), { recursive: true });
+    for (const name of names) {
+      const hook = join(gitDir, "hooks", name);
+      writeFileSync(hook, `#!/bin/sh\necho ${name} >> '${marker}'\nexit 1\n`);
+      chmodSync(hook, 0o755);
+    }
+  };
+  installHooks(join(repo, ".git"), [
+    "prepare-commit-msg",
+    "post-checkout",
+    "post-merge",
+    "reference-transaction",
+  ]);
+  installHooks(join(local, ".git"), ["post-merge", "reference-transaction"]);
+  const { port, workspace } = await workspaceOf(repo);
+  const committed = await port.commit(workspace, new Map([["a.md", "一\n二\n"]]), "題\n");
+  writeFileSync(join(workspace, "b.md"), "別\n");
+  const amended = await port.amend(workspace);
+  const from = git(repo, "rev-parse", "main");
+  const to = amended.isOk() ? amended._unsafeUnwrap().commit : "";
+  const updated = await port.updateBranch(repo, "mantra/improve-x", to);
+  await port.removeBranch(repo, "mantra/improve-x");
+  const fetched = await port.fetchTip(repo, "main");
+  const advanced = await port.advance(repo, { defaultBranch: "main", from, to });
+  commitFile(originWork, "c.md", "三つ目\n");
+  git(originWork, "push", "-q", "origin", "main");
+  const fastForwarded = await port.fastForward(local, "main");
+  const pushed = git(origin, "rev-parse", "main");
+  const contained = await port.contains(local, "main", pushed);
+  expect([
+    existsSync(marker),
+    committed.isOk(),
+    amended.isOk(),
+    updated.isOk(),
+    git(repo, "branch", "--list", "mantra/improve-x"),
+    fetched.isOk(),
+    advanced.isOk(),
+    fastForwarded,
+    contained,
+    git(repo, "show", `${to}:a.md`),
+    git(repo, "show", `${to}:b.md`),
+    git(local, "rev-parse", "main"),
+  ]).toEqual([false, true, true, true, "", true, true, true, true, "一\n二", "別", pushed]);
+});
+
+it("リポジトリのフックがあっても、改善案の push はフックを実行しない", async () => {
+  const repo = repository("push-repo");
+  const bare = join(root, "bare.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  git(repo, "remote", "add", "origin", bare);
+  const head = git(repo, "rev-parse", "HEAD");
+  const marker = join(root, "push-hook-ran");
+  mkdirSync(join(repo, ".git", "hooks"), { recursive: true });
+  for (const name of ["pre-push", "reference-transaction"]) {
+    const hook = join(repo, ".git", "hooks", name);
+    writeFileSync(hook, `#!/bin/sh\necho ${name} >> '${marker}'\nexit 1\n`);
+    chmodSync(hook, 0o755);
+  }
+  const port = improvementGit();
+  const pushedBranch = await port.pushBranch(repo, "mantra/improve-push", head, false);
+  const remoteBranch = git(bare, "rev-parse", "refs/heads/mantra/improve-push");
+  await port.deleteRemoteBranch(repo, "mantra/improve-push");
+  const pushedMain = await port.push(repo, head, "main");
+  expect([
+    existsSync(marker),
+    pushedBranch.isOk(),
+    remoteBranch,
+    git(bare, "branch", "--list", "mantra/improve-push"),
+    pushedMain.isOk(),
+    git(bare, "rev-parse", "main"),
+  ]).toEqual([false, true, head, "", true, head]);
 });

@@ -308,6 +308,11 @@ type ImprovementState = {
 - コメントへの返信は、その変更の単位のスレッドの作業場所を作ってコミットを積み、終わったら消す。改善案を作る・作り直す・基準を直す案を作る作業場所は、コミットしてブランチを付け替えたら消す。当て直しの作業場所は、ブランチを `newHead` に付け替えたら消し、反映が成功したらブランチも消す
 - 既定ブランチは、プロジェクトなら `projects.default_branch`、ほかは origin の HEAD が指すブランチとする。origin が無い clone では、その clone の HEAD が指すブランチとし、detached HEAD なら `main` とする
 - git は環境変数 `GIT_TERMINAL_PROMPT=0` を付けて起動し、1 つのコマンドが 120 秒で終わらなければ止める
+- 改善案の git 操作 (作業場所の作成の `worktree add --detach`、コミットの `commit`・`amend`、既定ブランチを進める `merge --ff-only`、`fetch`、`update-ref`、`branch -D`、`push`) では、リポジトリのフックを実行しない (`-c core.hooksPath=/dev/null` を付ける)
+
+決定: 改善案の git 操作では、push を含めてリポジトリのフックを実行しない (開発者の判断)
+理由: 改善案の作業場所には依存を入れる手順が無く、フック (`prepare-commit-msg`・`post-checkout`・`post-merge`・`reference-transaction`・`pre-push`) が依存を入れたり 120 秒の期限で止まったりすると、改善案の作成と反映が失敗するためである。改善案の差分の検査はアプリが別に行う。`features/operations.md`「起動」の pre-push の `vp build` はマージ承認の push の話で、改善案の反映の push はこれと別である
+採らなかった案: commit と amend だけでフックを止める (post-checkout や post-merge フックがあると作業場所を作れず、既定ブランチを進められない)。push はフックを実行する (pre-push が改善案の作業場所で依存を入れたり `vp check`・`vp build` で 120 秒の期限に達したりして、反映が失敗する)
 - 改善案を作る手順とコメントへの返信では、作業の前に既定ブランチの先端を取得する。当て直しの途中でブランチの先頭を新しいコミットに付け替えるので、作業場所は `git worktree add` の後に作ったブランチをリセットして使う
 
 ### 改善案の AI のセッション

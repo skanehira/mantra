@@ -38,8 +38,9 @@ export function createImprovementGit(options: {
   stop?: AbortSignal;
 }): ImprovementGit {
   const stop = options.stop ?? new AbortController().signal;
+  const noHooks = ["-c", "core.hooksPath=/dev/null"];
   const run = (cwd: string, args: string[], stdin?: string) =>
-    runCommand("git", args, {
+    runCommand("git", [...noHooks, ...args], {
       cwd,
       env: gitEnv,
       stdin,
