@@ -4,6 +4,7 @@ import {
   validateConsolidation,
   lessonGroups,
   extractionPrompt,
+  extractionRepairPrompt,
   consolidationPrompt,
   consolidationTooLarge,
   parseExtraction,
@@ -302,4 +303,27 @@ it.each([
 ])("渡す教訓の文と場面の合計が %i 文字なら、多すぎるかは %s", (length, expected) => {
   const statement = "あ".repeat(length - 2);
   expect(consolidationTooLarge([{ ...lesson, statement, appliesWhen: "場面" }])).toBe(expected);
+});
+
+it("（US-089）教訓を拾う AI の呼び出しのプロンプトには、候補の項目名を例のとおりにした出力の形の JSON の例を渡す", () => {
+  const example = `[
+  {
+    "kind": "missing_viewpoint",
+    "statement": "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる",
+    "appliesWhen": "新しい検索・並び替え・絞り込みを入れる機能追加",
+    "ruleStatus": "absent",
+    "direction": "short",
+    "firstFailedStage": "design",
+    "target": "harness",
+    "seqFrom": 1,
+    "seqTo": 283,
+    "flagged": false,
+    "urgency": "normal",
+    "note": "開発の流れの外で、索引の不足と画面の遅さを直した"
+  }
+]`;
+  const prompt = extractionPrompt({ projectName: "在庫", kind: "chat" }, null, []);
+  const repair = extractionRepairPrompt("[]", "0.kind invalid_value");
+  expect(prompt.split("例\n")[1]!.split("\n直す先の分け方\n")[0]).toBe(example);
+  expect(repair.split("例\n")[1]!.split("\n直す先の分け方\n")[0]).toBe(example);
 });

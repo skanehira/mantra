@@ -222,7 +222,7 @@
 | 項目 | 中身 |
 | --- | --- |
 | 失敗の種類 | 上の表の `last_kind` |
-| 失敗の理由 | 検証に落ちた項目のパスとコード (例: `0.kind invalid_value`)、JSON を読めなかったときの種類 (末尾で切れた、途中で壊れている)、呼び出しの失敗の理由。300 文字まで。AI が返した値は含めない |
+| 失敗の理由 | 検証に落ちた項目のパスとコード (例: `0.kind invalid_value`)、範囲の外の seq・空の statement・上限を超えた項目などの理由、JSON を読めなかったときの種類 (末尾で切れた、途中で壊れている、JSON 配列がありません)、候補が残らなかったときの理由 (候補が残りませんでした・候補がありません)、呼び出しの失敗の理由。300 文字まで。AI が返した値は含めない |
 | 終了理由 | `features/runtime.md`「Agent SDK を包む Port」の `Completion.finishReason`。`stop` (最後まで出力した)、`length` (長さの上限で切れた)、空 (判別できない) |
 | 出力トークン数と本文の長さ | 最後の試行の値。返った利用量と、本文の文字数。利用量や本文が返らない失敗 (`timeout`、`connection`、`execution`) では空にする |
 | 試行回数とかかった時間 | その会話の処理で呼んだ回数 (1 回か 2 回) と、かかった時間の合計 |
@@ -231,6 +231,7 @@
 - 1 回目の出力は、2 回目の呼び出しで直させるためだけに使い、ログと失敗の理由には写さない。2 回目の呼び出しの失敗の診断も、2 回目の出力ではなく項目のパスとコードで書く
 - 会話の処理が失敗で終わったときは、同じ内容を `lesson_failures` に書く。`lesson_failures` は会話ごとに 1 行で、`failures` (続けて失敗した回数)、`gave_up_at` (自動で拾うのをやめた時刻)、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq` (列から取り出したときに決めた読む範囲の最後の記録番号)、`last_failed_at` を持つ (DESIGN.md「データスキーマ」)
 - 会話の処理が成功したら、候補の保存と同じトランザクションで `lesson_failures` の行を消す (DESIGN.md「トランザクション境界」)
+- 出力の形を読み取れなかったときは、`last_detail` と同じ診断の値を、進捗の詳細の `pick_failed` のできごとの `detail` にも入れる (`features/improvements.md`「改善案の進捗の記録」)。AI が返した本文と値は `detail` にも入らない
 
 **再試行の決まり**:
 
@@ -242,7 +243,11 @@
 
 決定: 失敗した会話は、失敗の種類と診断を必ず記録し、直せるものはその場で直し、直せないものは上限つきで次の毎日の回に再試行する
 理由: 失敗した理由が残らないと、直すべきなのか、出力が途中で切れたのか、時間切れなのかを分けられない。失敗した会話を未読のまま毎回同じ条件で拾うと、同じ長い会話が列の先頭に来て新しい会話と急ぎの回を待たせる。上限を 3 回にすると、成功する見込みがある間に試し、だめなら見送りにできる
-採らなかった案: 失敗した会話を未読のまま残し、次の回で毎回拾う (同じ会話が何度も試され、未読の列の先頭をふさぐ)。1 回失敗したらすぐに見送りにする (次の回で成功する会話を落とす)。失敗の理由を画面に出す (会話ごとの失敗は次の回で直ればよく、画面を増やさない)
+採らなかった案: 失敗した会話を未読のまま残し、次の回で毎回拾う (同じ会話が何度も試され、未読の列の先頭をふさぐ)。1 回失敗したらすぐに見送りにする (次の回で成功する会話を落とす)
+
+決定: 回の手順で拾った会話の失敗の理由は、改善案の進捗の詳細のできごとにも出す。出力の形を読み取れなかったときは、失敗の記録と同じ診断の値 (形式に合わない項目のパスとコードなど) を添える
+理由: 画面に決まった文だけが出ると、何が悪かったのかを切り分けられない。診断の値は失敗の記録と同じ値で、AI の本文と値は含まない
+採らなかった案: 失敗の理由を画面に出さず、ランナーのログと `lesson_failures` にだけ残す (画面を見る開発者が原因を切り分けられない)。失敗の種類だけを分けて診断の値を出さない (どの項目で落ちたかが分からず、同じ失敗を直せない)
 
 ### 教訓と根拠に残す文
 
@@ -260,7 +265,7 @@
 
 | 入力 | 中身 |
 | --- | --- |
-| 問い | 下の「拾う問い」の表と、出力の形 |
+| 問い | 下の「拾う問い」の表と、出力の形 (下の「出力」の節の文・JSON の例・項目の説明) |
 | ハーネスの目次 | アプリのリポジトリにあるハーネスの原本の、スキルの名前と説明、サブエージェントの名前と説明、規約のファイルのパスの一覧、スキルの `references/playbooks/` の下のプレイブックのファイルのパスの一覧 (`features/harness.md`「ハーネスの原本の読み出し」)。原本が無ければ「ハーネスは見つからない」と書く |
 | 会話の前提 | プロジェクトの名前、会話の種類 |
 | mantra が足した指示 | mantra がその会話の AI に毎回足す指示の文。会話を開くときにランナーが AI に渡す追加の指示と同じ文を、拾うときにその会話から作り直す |
@@ -334,6 +339,7 @@
 | `urgency` | `high` / `normal`。下の「急ぎの判定」に当たれば `high`、ほかは `normal` |
 | `note` | 何が起きたかを 300 文字以内で書いた 1 文。発言を引用するときも「教訓と根拠に残す文」に従う |
 
+- この節の JSON の例を、拾う AI の呼び出しと形式に合わなかったときの 2 回目の呼び出しのプロンプトに渡す。候補の項目名は例のとおりに書かせる
 - アプリは出力から JSON 配列を取り出す。前後の説明やコードの囲みがあれば外し、最初の `[` から最後の `]` までを JSON として読む
 - アプリは候補を 1 件ずつ Zod で読む。形式に合わない候補は捨て、残った候補を保存する。範囲の外の `seq` を持つ候補と、`statement` が空の候補も捨てる。捨てた件数と理由 (範囲の外の `seq`、空の `statement`、形式違反の項目のパスとコード。AI が返した値は含めない) はランナーのログに出す
 - JSON 配列として最後まで読めて候補が 1 件以上残ったときは、終了理由が長さの上限でも保存する
@@ -521,13 +527,13 @@
 | やり直しの対象のテーブル (`improvement_retry_items`) → improvement_retry_items | インフラ | `src/shared/db/schema.ts` | 足す |
 | 拾う AI とまとめる AI の入出力の Zod のスキーマ、`GET /api/lessons` の応答の形、失敗の種類と診断の形 | 共有 | `src/shared/api/lessons.ts` | 足す |
 | 教訓の状態と改善案の対象の求め方。画面のサーバー (`GET /api/lessons`) とランナー (回) の両方から使う | 共有 | `src/shared/lessons/status.ts` | 足す |
-| 拾う会話の選び方、読む範囲、サブエージェントの報告と失敗したツールの実行結果の取り込み、JSON の取り出し、候補 1 件ごとの検証、失敗の種類の判定、2 回目の修復の依頼の文、まとめる AI の出力の検査 | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 足す |
+| 拾う会話の選び方、読む範囲、サブエージェントの報告と失敗したツールの実行結果の取り込み、JSON の取り出し、候補 1 件ごとの検証、失敗の種類の判定、2 回目の修復の依頼の文、拾う AI のプロンプトに渡す出力の形の JSON の例、まとめる AI の出力の検査 | ドメイン | `src/runner/modules/flow/domain/lessons.ts` | 足す |
 | 拾う会話の本文に、サブエージェントの報告と失敗したツールの実行結果を足すテスト、JSON の取り出しと候補 1 件ごとの検証と失敗の種類の判定のテスト | テスト | `src/runner/modules/flow/domain/lessons.test.ts` | 作る |
 | 教訓のテーブルに `merged_into` の列を足す。マイグレーションは DESIGN.md「開発・検証コマンド」のマイグレーションの生成で作る | インフラ | `src/shared/db/schema.ts` | 足す |
 | 会話から mantra が足した指示の文を作る口。ランナーが会話を開くときと同じ組み立てを使う | ユースケース | `src/runner/modules/conversation/usecase/run-options.ts` | 足す |
 | 会話から mantra が足した指示の文を作る口を、拾う列へつなぐ | インフラ | `src/runner/app.ts` | 足す |
 | 回 (毎日・急ぎ・手動・やり直し) の時計と始め方、回の種類ごとに行う手順 (急ぎの回とやり直しの回は拾い残しを拾わない)、未読と再試行待ちの拾い残しの選び方、手動の回の拾う会話の件数、まとめる AI の呼び出しと反映。改善を止めているあいだも `pickLimit` を指定した手動の回とやり直しの回を始め、その回の手順を行う。回の実行ごとに印を持たせ、止めているあいだの手動の回とやり直しの回では `begin`・`canContinue`・`merge` の enabled のゲートを通す。`pickLimit` を指定した手動の回では、件数に数えて列に足した会話を覚えておき、手順 3 の候補を件数に数えた会話の候補に、手順 4 の教訓をその回で候補を寄せたか作った教訓に絞る。やり直しの回は `improvement_retry_items` の候補と教訓だけを手順 3・4 の対象にし、急ぎの回で 2 回失敗した `deferred` の候補も処理する。`lastFullStartedAt` を書き換えず、急ぎの回の時計と `deferred`・`retry` の集合を変えない。回を終えるときに残った候補と教訓を求めて `improvement_retry_items` と `improvement_state.retry` に書き、起動時に動いていた回を止めたときは `lastStartedAt` 以降の候補と教訓から求め直す | ユースケース | `src/runner/modules/flow/usecase/lesson-round.ts` | 足す |
-| 拾う列 (同時に 3 会話まで) と 1 回きりの AI 呼び出し、会話 1 本の期限 15 分、失敗の記録とログ、候補の保存と急ぎの回の時計の開始。止めているあいだは会話を閉じたときの列への追加を止め、手動の回の分だけ列に足して拾う。止めているあいだの手動の回では `askLessons`・`extractConversation`・`runExtract`・`stopped` の enabled のゲートを通し、会話を閉じたときの `add` は止めたままにする。手順 2 の `add` は、実際に列に足した会話の ID を返す | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
+| 拾う列 (同時に 3 会話まで) と 1 回きりの AI 呼び出し、会話 1 本の期限 15 分、失敗の記録とログ、拾えなかったときのできごとの理由に診断の値を添えること、候補の保存と急ぎの回の時計の開始。止めているあいだは会話を閉じたときの列への追加を止め、手動の回の分だけ列に足して拾う。止めているあいだの手動の回では `askLessons`・`extractConversation`・`runExtract`・`stopped` の enabled のゲートを通し、会話を閉じたときの `add` は止めたままにする。手順 2 の `add` は、実際に列に足した会話の ID を返す | ユースケース | `src/runner/modules/flow/usecase/lesson-queue.ts` | 足す |
 | 終了の予約を解除したとき (会話を閉じた、スレッドを終えた)、`closed_at` があれば合図 `conversationClosed` を出す | ユースケース | `src/runner/modules/conversation/usecase/release-reservations.ts` | 足す |
 | 合図 `conversationClosed` の型 | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts` | 足す |
 | 合図 `conversationClosed` を拾う列へつなぎ、列を組み立てる | インフラ | `src/runner/app.ts` | 足す |
@@ -548,8 +554,8 @@
 ## エッジケースの決定
 
 1. **空・最小データ**: 初めての回は、閉じた会話をすべて読むので、その回で利用枠を大きく使う。止めたいときは設定の画面で止める。拾い残しが無い回は、AI を呼ばずに手順 3 へ進む。候補が 0 件の会話も、読んだ位置を進める。教訓が 0 件なら `GET /api/lessons` は空の配列を返す。候補が 1 件以上あり 1 件も残らなかった会話は、失敗として記録する。手動の回で拾う会話の件数を指定し、件数に数えた会話の候補が 0 件のときは、まとめる AI と改善案を作る AI を呼ばない。以前からたまっている候補と改善案の対象の教訓は、次の毎日の回か、件数を指定しない手動の回に回す。やり直しの対象が 1 つも無ければ、やり直しの回を始めず、改善案の画面に「作れなかった改善案をやり直す」を出さない。やり直しの回でまとめ残しの候補が 0 件なら、まとめる AI を呼ばずに手順 4 だけを行う。まとめ残しの候補から対象の教訓ができなければ、改善案を作る AI は呼ばずに基準の見直しだけを行う
-2. **上限・境界値**: 会話の本文は 200,000 文字までを渡す (「拾う AI」)。`statement` と `appliesWhen` は 200 文字、`note` は 300 文字まで。超えた候補は切らずに捨て、ログに出す。まとめる AI には、種類を問わず候補を 100 件ずつ渡す。教訓は、種類と状態を問わずすべての文を渡し、件数で区切らない。文と場面の合計が 400,000 文字を超えたら、まとめる AI を呼ばずに回の失敗の理由に出す。mantra が足した指示は 50,000 文字までを渡す。期限は拾う AI が会話 1 本で 15 分 (最大 2 回の試行を合わせる)、まとめる AI が 10 分である。失敗の回数の上限は 3 回 (初回を含み、毎日の回での再試行は最大 2 回) で、1 回の処理で呼ぶ拾う AI の回数は 2 回までである。同時に動かす拾う呼び出しは 3 つまでである。手動の回の拾う会話の件数は 1 以上の整数で、上限は設けない。未読の会話の数より大きいときは、あるだけ拾う。件数を指定した回でまとめる候補は件数に数えた会話の候補だけで、改善案を作る教訓は、その候補から作った教訓と、その候補を寄せた教訓だけである。やり直しの対象は回が扱った候補と教訓の数までで、件数に上限は設けず、まとめ残しの候補は 100 件ずつの組にする
-3. **エラー時に利用者へ見えるもの**: 回の失敗の理由は、設定の画面の「全体」タブの「改善」の項目に出す (`features/improvements.md`「改善の設定」)。会話ごとの失敗は画面に出さず、`lesson_failures` とランナーのログに残す。次の毎日の回で上限まで読み直す。やり直しの回が失敗したときも、ほかの回と同じく失敗の理由を `lastError` に残す
+2. **上限・境界値**: 会話の本文は 200,000 文字までを渡す (「拾う AI」)。`statement` と `appliesWhen` は 200 文字、`note` は 300 文字まで。超えた候補は切らずに捨て、ログに出す。まとめる AI には、種類を問わず候補を 100 件ずつ渡す。教訓は、種類と状態を問わずすべての文を渡し、件数で区切らない。文と場面の合計が 400,000 文字を超えたら、まとめる AI を呼ばずに回の失敗の理由に出す。mantra が足した指示は 50,000 文字までを渡す。期限は拾う AI が会話 1 本で 15 分 (最大 2 回の試行を合わせる)、まとめる AI が 10 分である。失敗の回数の上限は 3 回 (初回を含み、毎日の回での再試行は最大 2 回) で、1 回の処理で呼ぶ拾う AI の回数は 2 回までである。同時に動かす拾う呼び出しは 3 つまでである。手動の回の拾う会話の件数は 1 以上の整数で、上限は設けない。未読の会話の数より大きいときは、あるだけ拾う。件数を指定した回でまとめる候補は件数に数えた会話の候補だけで、改善案を作る教訓は、その候補から作った教訓と、その候補を寄せた教訓だけである。やり直しの対象は回が扱った候補と教訓の数までで、件数に上限は設けず、まとめ残しの候補は 100 件ずつの組にする。失敗の理由に添える診断の値は 300 文字までにする
+3. **エラー時に利用者へ見えるもの**: 回の失敗の理由は、設定の画面の「全体」タブの「改善」の項目に出す (`features/improvements.md`「改善の設定」)。回の手順で拾った会話の失敗の理由は、進捗の詳細のできごとに出す (`features/improvements.md`「改善案の進捗の記録」)。出力の形を読み取れなかったときは診断の値を添え、AI が返した本文と値は出さない。会話を閉じた直後の拾いと待ちから戻った拾いの失敗は、できごとに書かず、失敗の記録とランナーのログにだけ残す。失敗の記録 (`lesson_failures`) とランナーのログには診断の値も残す。次の毎日の回で上限まで読み直す。やり直しの回が失敗したときも、ほかの回と同じく失敗の理由を `lastError` に残す
 4. **並行操作・二重実行**: 回は 1 つずつ動かし、重ねない。やり直しの回も重ねない。拾う列は同時に 3 会話まで拾うが、同じ会話を 2 つ同時に読まない。列にある会話は重ねて足さない。拾っている会話を開発者が開き直して発言しても、読む範囲は列から取り出したときに決めた最後の記録までとする。続きは、次に閉じたときか次の回で読む。改善案を作る手順の並行と予約は `features/improvements.md`「改善案を作る」に従う。`improvement_retry_items` の入れ替えと `improvement_state.retry` の更新は、回の終わりの状態の書き込みと同じトランザクションで行う
 5. **再表示時の整合**: 台帳は保存した記録から毎回求めて返す。教訓の状態は保存せず、要求のたびに求める。やり直しの対象の有無は `improvement_state.retry` から読む。やり直しの回を始めるときに、残した候補と教訓のうち、まだまとめていない候補とまだ改善案の対象の教訓だけを確かめ、1 つも無ければ回を始めず、`improvement_state.retry` と `improvement_retry_items` を空にする。空にしたときは `improvement_state` の知らせを出し、画面はボタンを消す
 6. **表示の寿命**: 該当なし (台帳そのものは画面に出さない。改善案の画面の寿命は `features/improvements.md` が持つ)
@@ -558,7 +564,7 @@
 9. **自動で進むこと**: 会話を閉じたときとスレッドを終えたときに、その会話を拾う列に足す。毎日 04:00 と、ランナーの起動時 (最後の毎日の回か手動の回が無いか、24 時間たっていれば) に毎日の回を動かす。`high` の候補を保存してから 5 分後に急ぎの回を動かす。失敗した会話は、初回を含めて 3 回失敗するまで毎日の回で自動でやり直し、3 回目で見送りにする。まとめの失敗は次の回でやり直す。利用枠が切れたら、その回の残りを飛ばす。失敗した回の候補と改善案の作成は自動でやり直さず、開発者が「作れなかった改善案をやり直す」を押したときだけやり直す
 10. **端末と画面をまたぐこと**: 台帳はサーバーにあり、どの端末から読んでも同じ値を返す。やり直しの対象もサーバーにあり、PC とスマホで同じものを読む
 11. **並びと数え方**: 拾う列は足された順に読む。回は、未読の会話を閉じた時刻の古い順 (「拾う会話の選び方」)、続けて再試行待ちの会話を最後に失敗した時刻の古い順に列へ足す。毎日の回だけが再試行待ちを足す。まとめる AI には、種類を問わず、候補を拾った時刻の古い順に渡す。手動の回で拾う会話の件数を指定したときも、件数に数えた会話の候補だけを、候補を拾った時刻の古い順に渡す。やり直しの回でも、まとめ残しの候補を拾った時刻の古い順に渡し、改善案を作る対象の教訓は作った時刻の古い順に 100 件ずつの組にする。根拠を数えるときは、同じ会話の候補を 1 件と数える。根拠の起きた時刻は範囲の最後の記録の時刻、会話の始まった時刻は会話の最初の記録の時刻とする
-12. **既存への波及**: 記録に接続先が無い場合は、現在の設定で補わない。拾う AI の期限・失敗の再試行・拾う列の並列を確かめる既存の結合テスト (`src/runner/modules/flow/lesson-integration.test.ts`) は新しい決まりに合わせ、単体テスト (`src/runner/modules/flow/domain/lessons.test.ts`) は新しく作る。1 回きりの呼び出しの戻り値に終了理由を足し、Claude Code の既定ではモデルと effort を渡さずに `~/.claude/settings.json` に従う。そのため、それを組み立てるテストと偽物 (`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`codex-app-server.test.ts`、`scripted-agent.ts`、各テストの偽物の `complete`) も新しい決まりに合わせる。`GET /api/lessons` は変えず、`POST /api/improvements/round` の本文に `pickLimit` を足す。改善を止めているあいだも `pickLimit` を指定した手動の回を行うため、`src/runner/modules/flow/usecase/lesson-round.ts`・`lesson-queue.ts` と `features/improvements.md` の回の呼び出しのゲートを、回の実行ごとに止めているあいだも通すように変える。手動の回で拾う会話の件数を指定したときの手順 3・4 の対象の範囲を変える。`features/improvements.md`「POST `/api/improvements/round`」「改善案を作る」と `docs/design/USECASES.md` の UC-017 の BR-137・代替フロー F・H・受け入れ基準を合わせる。`src/runner/modules/flow/improvement-integration.test.ts` の既存の結合テスト (`その件数だけの手動の回が始まって改善案ができる`) を直す。このテストは、拾った会話の候補から作った教訓が対象になるときに改善案ができることを確かめる形にする。以前からある対象教訓がその回に処理されないことも合わせて確かめる。`src/runner/modules/flow/lesson-integration.test.ts` の手動の回のテストにも、以前からたまっている候補と改善案の対象の教訓が処理されないことを確かめるものを足す。やり直しの回を足すため、`src/shared/settings/improvement.ts` の `ImprovementState` に `lastKind` の `retry` と `retry` の件数を足し、保存済みの値に `retry` が無ければ `null` として読む。`src/shared/api/improvements.ts` の `roundKinds` に `retry` を足し、`src/front/lib/improvement-words.ts` の回の種類の文と `src/server/modules/flow/adapter/improvement-progress-repository.ts` の手順の状態に `retry` を足す。`src/front/lib/improvement-words.test.ts`、`src/server/modules/flow/adapter/improvement-routes.test.ts`、`src/shared/api/improvements.test.ts` の既存のテストを新しい形に合わせる。`src/shared/settings/improvement.test.ts` の期待値と、`ImprovementState` を組み立てるテストの見本 (`src/front/lib/improvements-api.test.ts`・`src/front/components/tree.test.tsx`・`src/front/lib/improvement-work.prop.test.ts`) に `retry: null` を足す。`improvement_retry_items` のテーブルはマイグレーションを DESIGN.md「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に足す。`src/runner/modules/flow/adapter/lesson-repository.ts` に `improvement_retry_items` の読み書きを足し、`src/runner/modules/flow/usecase/lesson-round.ts` にやり直しの回とやり直しの対象の記録を足す。`src/runner/modules/flow/improvement-integration.test.ts` と `src/runner/modules/flow/lesson-integration.test.ts` に、失敗した回の残りをやり直す結合テストを足す。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/features/improvements.md`、`docs/design/features/runtime.md`「画面のサーバーからランナーへの操作」、`docs/design/features/phone.md`「画面ごとの操作」、`docs/design/USECASES.md` の UC-017、`docs/design/UI_SKETCH.html` を合わせる
+12. **既存への波及**: 記録に接続先が無い場合は、現在の設定で補わない。拾う AI の期限・失敗の再試行・拾う列の並列を確かめる既存の結合テスト (`src/runner/modules/flow/lesson-integration.test.ts`) は新しい決まりに合わせ、単体テスト (`src/runner/modules/flow/domain/lessons.test.ts`) は新しく作る。1 回きりの呼び出しの戻り値に終了理由を足し、Claude Code の既定ではモデルと effort を渡さずに `~/.claude/settings.json` に従う。そのため、それを組み立てるテストと偽物 (`src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`codex-app-server.test.ts`、`scripted-agent.ts`、各テストの偽物の `complete`) も新しい決まりに合わせる。`GET /api/lessons` は変えず、`POST /api/improvements/round` の本文に `pickLimit` を足す。改善を止めているあいだも `pickLimit` を指定した手動の回を行うため、`src/runner/modules/flow/usecase/lesson-round.ts`・`lesson-queue.ts` と `features/improvements.md` の回の呼び出しのゲートを、回の実行ごとに止めているあいだも通すように変える。手動の回で拾う会話の件数を指定したときの手順 3・4 の対象の範囲を変える。`features/improvements.md`「POST `/api/improvements/round`」「改善案を作る」と `docs/design/USECASES.md` の UC-017 の BR-137・代替フロー F・H・受け入れ基準を合わせる。`src/runner/modules/flow/improvement-integration.test.ts` の既存の結合テスト (`その件数だけの手動の回が始まって改善案ができる`) を直す。このテストは、拾った会話の候補から作った教訓が対象になるときに改善案ができることを確かめる形にする。以前からある対象教訓がその回に処理されないことも合わせて確かめる。`src/runner/modules/flow/lesson-integration.test.ts` の手動の回のテストにも、以前からたまっている候補と改善案の対象の教訓が処理されないことを確かめるものを足す。やり直しの回を足すため、`src/shared/settings/improvement.ts` の `ImprovementState` に `lastKind` の `retry` と `retry` の件数を足し、保存済みの値に `retry` が無ければ `null` として読む。`src/shared/api/improvements.ts` の `roundKinds` に `retry` を足し、`src/front/lib/improvement-words.ts` の回の種類の文と `src/server/modules/flow/adapter/improvement-progress-repository.ts` の手順の状態に `retry` を足す。`src/front/lib/improvement-words.test.ts`、`src/server/modules/flow/adapter/improvement-routes.test.ts`、`src/shared/api/improvements.test.ts` の既存のテストを新しい形に合わせる。`src/shared/settings/improvement.test.ts` の期待値と、`ImprovementState` を組み立てるテストの見本 (`src/front/lib/improvements-api.test.ts`・`src/front/components/tree.test.tsx`・`src/front/lib/improvement-work.prop.test.ts`) に `retry: null` を足す。`improvement_retry_items` のテーブルはマイグレーションを DESIGN.md「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に足す。`src/runner/modules/flow/adapter/lesson-repository.ts` に `improvement_retry_items` の読み書きを足し、`src/runner/modules/flow/usecase/lesson-round.ts` にやり直しの回とやり直しの対象の記録を足す。`src/runner/modules/flow/improvement-integration.test.ts` と `src/runner/modules/flow/lesson-integration.test.ts` に、失敗した回の残りをやり直す結合テストを足す。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/features/improvements.md`、`docs/design/features/runtime.md`「画面のサーバーからランナーへの操作」、`docs/design/features/phone.md`「画面ごとの操作」、`docs/design/USECASES.md` の UC-017、`docs/design/UI_SKETCH.html` を合わせる。抽出のプロンプトに設計の JSON の例を渡すため、`src/runner/modules/flow/domain/lessons.prop.test.ts` に、拾う AI の呼び出し (1 回目と 2 回目) のプロンプトに例の項目名が含まれることを確かめるテストを足す。`src/runner/modules/flow/lesson-integration.test.ts` の `pick_failed` の理由を確かめるテストのうち出力の形が合わない場合は、診断の値を添えた文に合わせる。形式に違反した候補 (項目名が snake_case のもの) で `pick_failed` の `detail` に診断の値が入ることを確かめるテストを足す。同ファイルの失敗の記録とログを確かめるテストに、`pick_failed` の `detail` も確かめることを足す
 
 ## テスト方針
 
@@ -599,6 +605,7 @@
 | （US-089）会話から教訓を拾う呼び出しが要求を拒否されたときは、再試行せずに見送りにし、失敗の記録に理由を残す | 結合 |
 | （US-089）まとめる AI の出力に JSON 配列の前後の説明やコードの囲みがあるときは、それを外して読む | 単体 |
 | （US-089）拾う AI の 1 回目の出力の形式が崩れているか形式に違反したときは (途中で切れた出力は除く)、2 回目の呼び出しで元の会話を送り直さず、出力の形の指示と直前の出力と検証エラーだけを渡して直させる | 結合 |
+| （US-089）教訓を拾う AI の呼び出し (形式に合わなかったときの 2 回目を含む) のプロンプトには、出力の形の JSON の例を渡し、候補の項目名を例のとおりにする | 単体 |
 
 - 結合は、本物の SQLite と Agent SDK の偽物 (`ScriptedAgent`) で確かめる。偽物の 1 回きりの呼び出しは、`purpose` が `lesson_extract` と `lesson_consolidate` の台本を返す。時計は偽物に差し替え、04:00 と起動時の回を進める。急ぎの回は、偽の時計で 5 分を進めて確かめる。会話を閉じる操作とスレッドを終える操作は、ランナーの口を本物のまま呼ぶ。やり直しの回の結合テストでは、改善案を作る AI の偽物に失敗を返させる台本を使う
 - 並列に動く呼び出しの数を確かめる結合テストは、偽物の 1 回きりの呼び出しを `hold: true` で止め、テストが `releaseCompletion` を呼ぶまで返らないようにする。切り詰めの台本は `finishReason: "length"` を返す

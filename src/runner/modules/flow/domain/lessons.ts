@@ -148,6 +148,22 @@ function conversationBody(events: readonly LessonEvent[]) {
   return tail.reverse().join("\n");
 }
 
+const extractionExample = `[
+  {
+    "kind": "missing_viewpoint",
+    "statement": "DB のクエリを足す設計とレビューでは、支える索引を実行計画で確かめる",
+    "appliesWhen": "新しい検索・並び替え・絞り込みを入れる機能追加",
+    "ruleStatus": "absent",
+    "direction": "short",
+    "firstFailedStage": "design",
+    "target": "harness",
+    "seqFrom": 1,
+    "seqTo": 283,
+    "flagged": false,
+    "urgency": "normal",
+    "note": "開発の流れの外で、索引の不足と画面の遅さを直した"
+  }
+]`;
 const extractionQuestions = `次の問いごとに、会話から繰り返し役立つ教訓を拾う。
 拾う問い
 ${Object.entries(questions)
@@ -158,6 +174,8 @@ ${Object.entries(questions)
 ${format}
 seqFrom と seqTo は根拠の最初と最後の記録番号（整数）。note は何が起きたかを 300 文字以内で 1 文。flagged は記録や再発防止の依頼があれば true、ほかは false。
 urgency は flagged が真か、次の作業で使うハーネスまたは個人の設計・実装・レビューなどのスキルに手順か観点を足すときだけ high、ほかは normal。
+例
+${extractionExample}
 直す先の分け方
 ${targets}
 ${mantraNote}`;

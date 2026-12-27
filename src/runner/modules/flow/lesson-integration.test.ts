@@ -2558,6 +2558,7 @@ it("15 分の期限ちょうどに 1 回目の形が崩れた出力が返った�
 });
 
 it("（US-089）会話から教訓を拾う呼び出しが失敗として記録されたときは、失敗の種類・終了理由・検証に落ちた項目とコード・出力トークン数・試行回数がログと失敗の記録に残り、AI が返した本文と値は残らない", async () => {
+  f.git.commit(f.appRepository, "基準を消す", { "docs/improvement-criteria.md": null });
   seed("a", { closedAt: 1 });
   const text = JSON.stringify([
     { ...candidate, kind: "SECRET-KIND-VALUE", note: "SECRET-NOTE-VALUE" },
@@ -2602,6 +2603,11 @@ it("（US-089）会話から教訓を拾う呼び出しが失敗として記録�
   ]);
   expect(JSON.stringify(failures())).not.toContain("SECRET");
   expect(JSON.stringify(f.logs)).not.toContain("SECRET");
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "pick_failed")
+      .map((event) => event.detail),
+  ).toEqual(["教訓の形を読み取れませんでした (0.kind invalid_value)。"]);
 });
 
 it("（US-089）拾う AI の出力が途中で切れているときは、同じ会話で 2 回目を呼ばずに失敗として記録し、次の毎日の回で再試行する", async () => {
@@ -2940,7 +2946,11 @@ const pickFailureCases: [string, () => Result<Completion, CompleteError>, string
     () => err({ kind: "execution", message: "壊れた" }),
     "エージェントでの実行に失敗しました。",
   ],
-  ["出力の形が合わない", () => ok(completion("形が違う")), "教訓の形を読み取れませんでした。"],
+  [
+    "出力の形が合わない",
+    () => ok(completion("形が違う")),
+    "教訓の形を読み取れませんでした (JSON 配列がありません)。",
+  ],
 ];
 
 it.each(pickFailureCases)(
@@ -2967,3 +2977,21 @@ it.each(pickFailureCases)(
     ]);
   },
 );
+
+it("（US-089）会話から教訓を拾えなかったときは、形式に違反した候補の診断の値を回のできごとの detail に残す", async () => {
+  f.git.commit(f.appRepository, "基準を消す", { "docs/improvement-criteria.md": null });
+  seed("a", { closedAt: 1 });
+  const { appliesWhen, ...rest } = candidate;
+  const text = JSON.stringify([{ ...rest, applies_when: appliesWhen }]);
+  f.agent.complete = async (params) => {
+    if (params.purpose !== "lesson_extract") return reply([]);
+    return ok(completion(text));
+  };
+  f.runner.lessons.start();
+  await f.runner.lessons.idle();
+  expect(
+    roundEvents()
+      .filter((event) => event.kind === "pick_failed")
+      .map((event) => event.detail),
+  ).toEqual(["教訓の形を読み取れませんでした (0.appliesWhen invalid_type, 0 unrecognized_keys)。"]);
+});

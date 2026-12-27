@@ -134,7 +134,7 @@ export type QueueProgress = { added(): void; finished(): void };
 
 const extractionTimeoutMs = 15 * 60 * 1000;
 const extractionTimeoutDetail = "会話 1 本の抽出が 15 分以内に終わりませんでした。";
-const extractionShapeDetail = "教訓の形を読み取れませんでした。";
+const extractionShapeDetail = (detail: string) => `教訓の形を読み取れませんでした (${detail})。`;
 const extractionReadDetail = "会話を読み取れませんでした。";
 const detailLimit = 300;
 const limitDetail = (text: string) => Array.from(text).slice(0, detailLimit).join("");
@@ -372,22 +372,38 @@ export function createLessonQueue(
         lastFailure = failure;
         if (parsed.failureKind === "truncated") {
           recordFailure(scan, failure, to);
-          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
+          return {
+            kind: "failed",
+            reason: extractionShapeDetail(failure.detail),
+            title: scan.title,
+          };
         }
         if (attempts >= 2) {
           recordFailure(scan, failure, to);
-          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
+          return {
+            kind: "failed",
+            reason: extractionShapeDetail(failure.detail),
+            title: scan.title,
+          };
         }
         if (extractedRemaining(startedAt) <= 0) {
           recordFailure(scan, failure, to);
-          return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
+          return {
+            kind: "failed",
+            reason: extractionShapeDetail(failure.detail),
+            title: scan.title,
+          };
         }
         if (quotaExhausted()) return { kind: "stopped" };
         prompt = extractionRepairPrompt(completion.text, parsed.detail);
       }
       if (lastFailure) {
         recordFailure(scan, lastFailure, to);
-        return { kind: "failed", reason: extractionShapeDetail, title: scan.title };
+        return {
+          kind: "failed",
+          reason: extractionShapeDetail(lastFailure.detail),
+          title: scan.title,
+        };
       }
       return { kind: "none" };
     } finally {
