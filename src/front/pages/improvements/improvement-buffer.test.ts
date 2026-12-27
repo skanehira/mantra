@@ -201,6 +201,74 @@ describe("改善案の画面の変更の単位とカーソルの止まる行", (
     );
   });
 
+  it("折り返す長い行を含む差分でも、差分の行は 1 行につき 1 つの止まる位置で、j / k の移動先と / の一致は元の行のまま", () => {
+    const long = (no: number) => line("add", no, `折り返す語折り返す語${"長い語".repeat(40)}`);
+    const lines = [long(1), long(2), long(3)];
+    const { cards, stops } = build({
+      improvements: [
+        improvement({
+          items: [
+            item({
+              diff: {
+                path: "rule.md",
+                status: "modified",
+                binary: false,
+                hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 3, lines }],
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+    expect(cards[0]?.rows).toHaveLength(3);
+    expect(stops.filter((stop) => stop.type === "line").map((stop) => stop.id)).toEqual([
+      "diff:i1:0",
+      "diff:i1:1",
+      "diff:i1:2",
+    ]);
+    const matches = searchMatches(stops, "折り返す語");
+    expect(matches).toEqual([1, 2, 3]);
+    expect(findMatch(stops, "折り返す語", 1, 1)).toEqual({ index: 2, wrapped: false });
+    expect(findMatch(stops, "折り返す語", 2, -1)).toEqual({ index: 1, wrapped: false });
+  });
+
+  it("25 行の畳み方は折り返した後の見た目の行数ではなく元の行数で数える", () => {
+    const long = (no: number) => line("add", no, `${"折り返す語".repeat(2)}${"長い語".repeat(40)}`);
+    const withLines = (count: number) =>
+      build({
+        improvements: [
+          improvement({
+            items: [
+              item({
+                diff: {
+                  path: "rule.md",
+                  status: "modified",
+                  binary: false,
+                  hunks: [
+                    {
+                      oldStart: 1,
+                      oldLines: 0,
+                      newStart: 1,
+                      newLines: count,
+                      lines: Array.from({ length: count }, (_, index) => long(index + 1)),
+                    },
+                  ],
+                },
+              }),
+            ],
+          }),
+        ],
+      });
+    const at25 = withLines(25);
+    expect(at25.cards[0]?.rows).toHaveLength(25);
+    expect(at25.cards[0]?.hiddenCount).toBe(0);
+    expect(at25.stops.some((stop) => stop.type === "more")).toBe(false);
+    const at26 = withLines(26);
+    expect(at26.cards[0]?.rows).toHaveLength(10);
+    expect(at26.cards[0]?.hiddenCount).toBe(16);
+    expect(at26.stops.find((stop) => stop.type === "more")?.searchText).toBe("残り 16 行を開く");
+  });
+
   it("変更背景とコメントは開閉に関わらず検索の対象に含み、返信中も示す", () => {
     const { stops } = build();
     const thread = stops.find((stop) => stop.type === "thread");

@@ -1005,12 +1005,6 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     }
     return false;
   };
-  const scrollDiff = (itemId: string, delta: number) => {
-    const element = rootRef.current?.querySelector<HTMLElement>(`[data-diff-scroll="${itemId}"]`);
-    if (!element) return;
-    const max = Math.max(0, element.scrollWidth - element.clientWidth);
-    element.scrollLeft = Math.max(0, Math.min(max, element.scrollLeft + delta));
-  };
   const closeConfirmForMovement = () => {
     if (confirmRef.current.status !== "confirming") return;
     dispatchConfirm({ type: "close", focusOutside: true });
@@ -1215,11 +1209,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
       return;
     }
     if (key === "h" || key === "<Left>" || key === "l" || key === "<Right>") {
-      const selection = currentSelection();
-      if (selection.region !== "diff" || !selection.element?.itemId) return;
-      const count = takeCount();
       handled();
-      scrollDiff(selection.element.itemId, (key === "h" || key === "<Left>" ? -1 : 1) * count * 96);
       return;
     }
     if (key === "m") {

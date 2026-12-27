@@ -1010,7 +1010,7 @@ it("前回の反映の閉じるは Enter でも押せ、閉じると差分の領
   expect(host().getAttribute("data-cursor-stop")).toBe("item:i1");
 });
 
-it("差分の行で h / l と ← / → を押すと、その変更の単位の差分が横に 96px ずつスクロールし、回数を付けるとその数だけ動き、端で止まり、差分ごとに位置を持つ", async () => {
+it("改善案の画面で回数を入力してから h / l と ← / → を押しても何も起きず、次に j を押すと 1 行だけ移る", async () => {
   const { host, press } = await mount({
     data: {
       improvements: [improvement({ items: [item(), item({ id: "i2", path: "other.md" })] })],
@@ -1018,38 +1018,29 @@ it("差分の行で h / l と ← / → を押すと、その変更の単位の�
     },
   });
   await act(async () => host().focus());
-  const scrollOf = (id: string) =>
-    document.querySelector<HTMLElement>(`[data-diff-scroll="${id}"]`)!;
-  for (const id of ["i1", "i2"]) {
-    const element = scrollOf(id);
-    Object.defineProperty(element, "scrollWidth", { value: 500, configurable: true });
-    Object.defineProperty(element, "clientWidth", { value: 100, configurable: true });
-  }
-  await press("l");
-  expect(scrollOf("i1").scrollLeft).toBe(96);
-  await press("3");
-  await press("l");
-  expect(scrollOf("i1").scrollLeft).toBe(384);
-  await press("l");
-  expect(scrollOf("i1").scrollLeft).toBe(400);
-  await press("h");
-  expect(scrollOf("i1").scrollLeft).toBe(304);
-  await press("ArrowLeft");
-  expect(scrollOf("i1").scrollLeft).toBe(208);
   await press("j");
-  expect(scrollOf("i1").scrollLeft).toBe(208);
-  await press("G");
-  expect(host().getAttribute("data-cursor-stop")).toBe("thread:i2");
-  await press("l");
-  expect(scrollOf("i2").scrollLeft).toBe(96);
-  expect(scrollOf("i1").scrollLeft).toBe(208);
-  await press("ArrowRight");
-  expect(scrollOf("i2").scrollLeft).toBe(192);
-  await press("w", { ctrlKey: true });
-  await press("k");
-  expect(host().getAttribute("data-cursor-stop")).toBe("header:progress");
-  await press("l");
-  expect(scrollOf("i2").scrollLeft).toBe(192);
+  expect(host().getAttribute("data-cursor-stop")).toBe("diff:i1:0");
+  const row = document.querySelector("[data-diff-row]")!;
+  const scrollers: Element[] = [];
+  for (let el = row.parentElement; el && el !== host(); el = el.parentElement) {
+    if (el.className.includes("overflow-x-auto")) scrollers.push(el);
+  }
+  expect(scrollers).toEqual([]);
+  for (const key of ["l", "h", "ArrowLeft", "ArrowRight"]) {
+    await press("3");
+    await press(key);
+    expect(host().getAttribute("data-cursor-stop")).toBe("diff:i1:0");
+  }
+  await press("j");
+  expect(host().getAttribute("data-cursor-stop")).toBe("diff:i1:1");
+});
+
+it("改善案の画面の見出しのキーの案内は「j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映」と出す", async () => {
+  await mount();
+  const guide = screen.getByText("j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映", {
+    normalizer: (value) => value,
+  });
+  expect(guide.textContent).toBe("j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映");
 });
 
 it("改善を止めているときの見出しは、件数の欄と今すぐまとめるを出し、空なら回を始めずにメッセージ行に理由を出し、件数を入れるとその件数で回を始める", async () => {

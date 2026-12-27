@@ -1137,7 +1137,7 @@ const IMPROVEMENTS = [
     ],
     files: [
       { path: "harness/agents/review-impl.md", st: "変更", add: 0, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"]] },
-      { path: "harness/guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼る。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
+      { path: "harness/guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼り、使う索引と全件の走査 (SCAN) が出ていないかを確かめる。索引が無いまま実装すると、本番のデータで遅くなる。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
     ],
     comments: [
       { author: "developer", time: "今日 04:30", body: "索引の観点は、レビューだけでなく設計のときにも要りますか?" },
@@ -1248,7 +1248,7 @@ const impCautions = (x, st) => [
    一覧とタブを置かず、コメント 1 つを改善案 1 件として、反映していない差分をすべて縦に並べる。
    コメント (行範囲の変更背景) は普段は閉じておき、Enter で開く。i で返信の入力欄を開く。
    コメントごとに 採用 / 却下 を決め、採用したものを上でまとめて反映する。反映の失敗は画面の上にまとめて出す。
-   見出し・前回の反映・ファイルごとの差分を別のウィンドウとして扱い、Ctrl+w j / k で領域を切り替える。j / k は領域の中だけを移り、h / l で差分を横にスクロールする。
+   見出し・前回の反映・ファイルごとの差分を別のウィンドウとして扱い、Ctrl+w j / k で領域を切り替える。j / k は領域の中だけを移り、差分の長い行は差分の枠の幅で折り返す。
    キー: j / k 移動、gg / G 先頭・末尾、Enter 開く、m まとめる、w 反映、r もう一度、f AI と直す、c 閉じる、i 返信、a 採用、x 却下、/ 検索、Esc 戻る。 */
 const impNow = () => "たった今";
 function impAiReply(text) {
@@ -1664,7 +1664,7 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
         <button disabled={adoptedKeys.length === 0} onClick={() => setApplyConfirm(true)} className={`ml-auto km-btn ${adoptedKeys.length > 0 ? "km-apply" : "opacity-40"}`}>未反映分をまとめて反映する</button>
       </div>
       {retryBand}
-      <p className="mt-1 text-[12px] text-muted">j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映</p>
+      <p data-sketch-change="improvements-wrap:キーの案内" className="mt-1 text-[12px] text-muted">j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映</p>
       {applyConfirm && <div role="alertdialog" aria-label="反映の確認" className="mt-2 rounded-md border border-line bg-ground p-3">
         <p className="text-[13px] font-bold">採用した {adoptedKeys.length} 件の変更をまとめて反映しますか? 取り消せません。</p>
         <p className="text-[12px] text-muted mt-1">最新の内容に当て直し、コンフリクトした箇所は自動で直して提案しなおします</p>
@@ -1748,18 +1748,16 @@ function ImprovementsPage({ v, open, states, setStates, none, round, setRound, a
               </div>
             </div>
             <div className="border border-t-0 border-line bg-surface overflow-hidden">
-              <div className="overflow-x-auto font-mono text-[12px] leading-6">
-                <div className="w-max min-w-full">
-                  {rows.map(([kk, tt], li) => {
-                    const m = /^\s*(\d+) (.*)$/.exec(tt);
-                    const stop = stopIdx((s) => s.type === "line" && s.key === key && s.li === li);
-                    return <div key={li} data-diff-stop={stop} onClick={() => setDiffCursor(stop)} className={`flex ${kk === "add" ? "bg-add" : kk === "del" ? "bg-del" : ""} ${diffCursor === stop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
-                      <span className="w-[3rem] pr-2 text-right text-muted shrink-0 select-none">{m ? m[1] : ""}</span>
-                      <span className="pr-3 whitespace-pre">{hl(m ? m[2] : tt)}</span>
-                    </div>;
-                  })}
-                  {moreStop >= 0 && <button data-diff-stop={moreStop} onClick={(e) => { e.stopPropagation(); setDiffCursor(moreStop); setExpanded((p) => ({ ...p, [key]: true })); }} className={`w-full text-left px-3 py-1 font-sans text-accent hover:bg-raised ${diffCursor === moreStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>残り {f.rest} 行を開く (Enter)</button>}
-                </div>
+              <div data-sketch-change="improvements-wrap:差分の折り返し" className="font-mono text-[12px] leading-6">
+                {rows.map(([kk, tt], li) => {
+                  const m = /^\s*(\d+) (.*)$/.exec(tt);
+                  const stop = stopIdx((s) => s.type === "line" && s.key === key && s.li === li);
+                  return <div key={li} data-diff-stop={stop} onClick={() => setDiffCursor(stop)} className={`flex ${kk === "add" ? "bg-add" : kk === "del" ? "bg-del" : ""} ${diffCursor === stop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
+                    <span className="w-[3rem] pr-2 text-right text-muted shrink-0 select-none">{m ? m[1] : ""}</span>
+                    <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{hl(m ? m[2] : tt)}</span>
+                  </div>;
+                })}
+                {moreStop >= 0 && <button data-diff-stop={moreStop} onClick={(e) => { e.stopPropagation(); setDiffCursor(moreStop); setExpanded((p) => ({ ...p, [key]: true })); }} className={`w-full text-left px-3 py-1 font-sans text-accent hover:bg-raised ${diffCursor === moreStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>残り {f.rest} 行を開く (Enter)</button>}
               </div>
               <div data-diff-stop={tStop} onClick={() => setDiffCursor(tStop)} className={`p-3 border-t border-line ${diffCursor === tStop ? "outline outline-2 outline-accent -outline-offset-2" : ""}`}>
                 <div data-sketch-change="improvements:行範囲の変更背景とコメント" className={`rounded-lg border overflow-hidden bg-surface ${adopted ? "border-done" : "border-line"}`}>
@@ -6816,7 +6814,10 @@ function Phone() {
   const DiffFile = ({ f, open, onToggle }) => (
     <div className="mt-2 rounded-lg border border-line overflow-hidden font-mono text-[12px] leading-5">
       <button onClick={onToggle} aria-expanded={open} className="w-full min-h-[44px] px-3 flex items-center gap-2 bg-raised text-left text-muted"><span>{open ? "▾" : "▸"}</span><span className="flex-1 truncate">{f.path}</span><span className="shrink-0 font-sans">{impLines(f)}</span></button>
-      {open && f.rows.map(([k, t]) => <div key={t} className={`px-3 whitespace-pre overflow-x-auto ${k === "add" ? "bg-add" : "bg-del"}`}>{t.trim()}</div>)}
+      {open && <div data-sketch-change="improvements-wrap:差分の折り返し">{f.rows.map(([k, t]) => { const m = /^\s*(\d+) (.*)$/.exec(t); return <div key={t} className={`flex ${k === "add" ? "bg-add" : "bg-del"}`}>
+        <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">{m ? m[1] : ""}</span>
+        <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{m ? m[2] : t.trim()}</span>
+      </div>; })}</div>}
       {open && f.rest ? <button className="w-full min-h-[44px] px-3 text-left font-sans text-[13px] text-accent font-bold">残り {f.rest} 行</button> : null}
     </div>
   );

@@ -678,24 +678,41 @@ improvementTest(
     await expect(page).toHaveURL("/improvements");
     await expect(page.getByText(improvementTitle)).toBeVisible();
 
-    const scroller = page.locator("div.overflow-x-auto").filter({ hasText: longDiffMarker });
-    await scroller.hover();
-    await page.mouse.wheel(1000, 0);
-    await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
-    await capture(page, "改善案の差分を右端まで横スクロールした状態");
-    const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
+    const section = page.locator("section").filter({ hasText: longDiffMarker });
+    const longRow = section.getByText(new RegExp(longDiffMarker)).locator("xpath=..");
+    const metrics = await longRow.evaluate((element) => {
+      const text = element.querySelector("span:last-child")!;
+      const frame = element.parentElement!;
+      return {
+        rowHeight: element.getBoundingClientRect().height,
+        rowRight: element.getBoundingClientRect().right,
+        textRight: text.getBoundingClientRect().right,
+        textOverflow: text.scrollWidth - text.clientWidth,
+        frameRight: frame.getBoundingClientRect().right,
+        frameOverflow: frame.scrollWidth - frame.clientWidth,
+        lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+        pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    expect(metrics.rowHeight).toBeGreaterThan(metrics.lineHeight * 1.5);
+    expect(metrics.textRight).toBeLessThanOrEqual(metrics.frameRight + 1);
+    expect(metrics.rowRight).toBeLessThanOrEqual(metrics.frameRight + 1);
+    expect(metrics.textOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.frameOverflow).toBeLessThanOrEqual(1);
+    expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+    await capture(page, "改善案の差分の長い行が画面の幅で折り返して右端まで見える");
     const rows = [
-      scroller.getByText(new RegExp(longDiffMarker)),
-      scroller.getByText("-- 既存", { exact: true }),
-      scroller.getByText("+- 置き換えた規則", { exact: true }),
+      longRow,
+      section.getByText("-- 既存", { exact: true }).locator("xpath=.."),
+      section.getByText("+- 置き換えた規則", { exact: true }).locator("xpath=.."),
     ];
     for (const row of rows) {
-      const background = await row.locator("xpath=..").evaluate((element) => ({
+      const background = await row.evaluate((element) => ({
         right: element.getBoundingClientRect().right,
         color: getComputedStyle(element).backgroundColor,
       }));
       expect(background.color).not.toBe("rgba(0, 0, 0, 0)");
-      expect(background.right).toBeGreaterThanOrEqual(right - 1);
+      expect(background.right).toBeGreaterThanOrEqual(metrics.frameRight - 1);
     }
     expect(await page.evaluate(() => document.documentElement.scrollLeft)).toBe(0);
 

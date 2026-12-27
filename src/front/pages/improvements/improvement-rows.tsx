@@ -128,52 +128,52 @@ export function ImprovementSection({
         </div>
       </div>
       <div className="overflow-hidden border border-t-0 border-line bg-surface">
-        <div data-diff-scroll={item.id} className="overflow-x-auto font-mono text-[12px] leading-6">
-          <div className="w-max min-w-full">
-            {card.binary && card.stopIndex.binary !== null ? (
+        <div className="font-mono text-[12px] leading-6">
+          {card.binary && card.stopIndex.binary !== null ? (
+            <div
+              data-diff-stop={card.stopIndex.binary}
+              aria-current={current(card.stopIndex.binary)}
+              onClick={() => onSelect(card.stopIndex.binary!)}
+              className={`flex px-3 py-1.5 font-sans text-[13px] text-muted ${here(card.stopIndex.binary)}`}
+            >
+              バイナリのため差分を出しません
+            </div>
+          ) : (
+            card.rows.map((row) => (
               <div
-                data-diff-stop={card.stopIndex.binary}
-                aria-current={current(card.stopIndex.binary)}
-                onClick={() => onSelect(card.stopIndex.binary!)}
-                className={`flex px-3 py-1.5 font-sans text-[13px] text-muted ${here(card.stopIndex.binary)}`}
+                key={row.id}
+                data-diff-row=""
+                data-diff-stop={row.stopIndex}
+                aria-current={current(row.stopIndex)}
+                onClick={() => onSelect(row.stopIndex)}
+                className={`flex ${
+                  row.kind === "add" ? "bg-add" : row.kind === "del" ? "bg-del" : ""
+                } ${here(row.stopIndex)}`}
               >
-                バイナリのため差分を出しません
+                <span className="w-[3rem] shrink-0 pr-2 text-right text-muted select-none">
+                  {row.lineNo ?? ""}
+                </span>
+                <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {highlight(row.display)}
+                </span>
               </div>
-            ) : (
-              card.rows.map((row) => (
-                <div
-                  key={row.id}
-                  data-diff-row=""
-                  data-diff-stop={row.stopIndex}
-                  aria-current={current(row.stopIndex)}
-                  onClick={() => onSelect(row.stopIndex)}
-                  className={`flex ${
-                    row.kind === "add" ? "bg-add" : row.kind === "del" ? "bg-del" : ""
-                  } ${here(row.stopIndex)}`}
-                >
-                  <span className="w-[3rem] shrink-0 pr-2 text-right text-muted select-none">
-                    {row.lineNo ?? ""}
-                  </span>
-                  <span className="pr-3 whitespace-pre">{highlight(row.display)}</span>
-                </div>
-              ))
-            )}
-            {card.stopIndex.more !== null ? (
-              <button
-                type="button"
-                data-diff-stop={card.stopIndex.more}
-                aria-current={current(card.stopIndex.more)}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelect(card.stopIndex.more!);
-                  onExpand(item.id);
-                }}
-                className={`w-full text-left px-3 py-1 font-sans text-accent hover:bg-raised ${here(card.stopIndex.more)}`}
-              >
-                残り {card.hiddenCount} 行を開く (Enter)
-              </button>
-            ) : null}
-          </div>
+            ))
+          )}
+          {card.stopIndex.more !== null ? (
+            <button
+              type="button"
+              data-diff-stop={card.stopIndex.more}
+              aria-current={current(card.stopIndex.more)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelect(card.stopIndex.more!);
+                onExpand(item.id);
+              }}
+              className={`w-full text-left px-3 py-1 font-sans text-accent hover:bg-raised ${here(card.stopIndex.more)}`}
+            >
+              残り {card.hiddenCount} 行を開く (Enter)
+            </button>
+          ) : null}
         </div>
         <div
           data-diff-stop={threadStop}

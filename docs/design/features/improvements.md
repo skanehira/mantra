@@ -205,7 +205,7 @@
 
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 改善案の画面と進捗の詳細の画面をキーだけで操作でき、作れなかった改善案をやり直すボタンもキーで押せ、読み上げで状態が分かる | 既存の「画面 (PC)」「画面 (スマホ)」のキー操作と読み上げ名の決まり | ボタンと入力欄に名前を付ける。状態の変化を読み上げで知らせる。押せる大きさを確保する。色だけで伝えない | 条件: 改善案の画面と進捗の詳細の画面のテスト。手順: `CI=1 vp test --run src/front/pages/improvements/improvements-page.test.tsx src/front/pages/improvements/improvement-buffer.test.ts src/front/pages/improvements/improvements-progress-page.test.tsx src/front/phone/screens/ImprovementScreens.test.tsx` を流す。合格の基準: キー操作・読み上げ名・状態のテストがすべて通る |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 改善案の画面と進捗の詳細の画面をキーだけで操作でき、作れなかった改善案をやり直すボタンもキーで押せ、読み上げで状態が分かる | 既存の「画面 (PC)」「画面 (スマホ)」のキー操作と読み上げ名の決まり | ボタンと入力欄に名前を付ける。状態の変化を読み上げで知らせる。押せる大きさを確保する。色だけで伝えない | 条件: 改善案の画面と進捗の詳細の画面のテスト (PC とスマホ、狭い幅での折り返しを含む)。手順: `CI=1 vp test --run src/front/pages/improvements/improvements-page.test.tsx src/front/pages/improvements/improvement-buffer.test.ts src/front/pages/improvements/improvements-progress-page.test.tsx src/front/phone/screens/ImprovementScreens.test.tsx` と `vp run e2e e2e/improvements.spec.ts e2e/phone.spec.ts` を流す。合格の基準: キー操作・読み上げ名・状態のテストと、長い差分の行が折り返して横にスクロールせず、`h` / `l` と `←` / `→` を押しても差分もカーソルも動かない E2E がすべて通る |
 | データ量・境界 | 未整備 (一般の手順で書く) | できごとを残しても、画面が読む件数と保存する量を抑えられる | 回のできごとは回ごとに消す、改善案の動きは新しい順に 200 件まで返す、やり直しの対象は回を終えるたびに入れ替えて残りが無ければ消す、文は既存の上限 (会話の題名 80 文字、教訓の文 200 文字、除外の理由 300 文字、却下の理由 500 文字) に従う | 改善案の動きは改善案と同じく消さないので、件数は増え続ける。画面に出すのは新しい 200 件までとし、古いものを省いたことを出す | 条件: 回のできごとを 2 回分、改善案の動きを 201 件、やり直しの対象が残る回と残らなくなる回を作る前提データを用意する。手順: 回を 2 回動かすテストとやり直しの回のテストを `CI=1 vp test --run src/runner/modules/flow/improvement-integration.test.ts` で、読み出しのテストを `CI=1 vp test --run src/server/modules/flow/adapter/improvement-progress-repository.test.ts` で流す。合格の基準: 新しい回が始まると前の回のできごとが消え、改善案の動きは 200 件と `proposalEventsMore: true` を返し、やり直しの対象が残らなくなると `improvement_retry_items` の行が消え `improvement_state.retry` が `null` になり、残るときは前の対象が入れ替わる |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | AI と GitHub の呼び出しが失敗しても、失敗の理由を残して次の回や次の操作か、作れなかった改善案をやり直す操作でやり直せる | 改善案の AI のセッションの期限 (改善案を作る呼び出しと基準の見直しと反映の当て直しは 5 時間、コメントへの返信と失敗を AI と直す会話は 10 分)、利用枠切れで残りの呼び出しを止める、反映の失敗を「前回の反映」に残す、失敗した回が残した候補と教訓を `improvement_retry_items` に残して画面からやり直す、PR と CI の確認は 30 秒おきに最大 15 分 | 失敗を画面に出す (拾えなかったときの理由には診断の値を添える)。失敗した反映と返信と回は自動でやり直さない (push を拒まれたときだけ当て直す)。やり直しの回は拾う会話を拾わない。基準の見直しは失敗したら `criteriaCheckedAt` を進めない | 条件: 改善案を作る・反映の結合テストで、時計を差し替え、応答を返さずに止める AI の偽物と、失敗を返す AI・GitHub の偽物の台本と、失敗した回の残りをやり直す台本を用意する。セッションの単体テストで、最初の発言を送るまで `init` を出さないセッションの偽物を用意する。手順: `CI=1 vp test --run src/runner/modules/flow/usecase/improvement-session.test.ts src/runner/modules/flow/improvement-integration.test.ts src/runner/modules/flow/lesson-integration.test.ts` を流す。合格の基準: 最初の発言の後に `init` が届く新規と再開のセッションで応答を受け取るテストと、5 時間と 10 分の期限切れのテストとやり直しのテストを含む、失敗と再試行のテストがすべて通る |
 
@@ -224,7 +224,7 @@
 - 教訓の持ち方・状態・回 (毎日・急ぎ・手動・やり直し) は `features/lessons.md` が持つ。改善案を作る手順は、その回の手順 4 として動く
 - 改善案と改善の状態の記録はランナーが書く。改善の設定 (`improvement_enabled`・`personal_repository`・`personal_paths`) は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - 反映とコメントの返信の Git の操作と失敗の文は、本書「反映の手順」「コメントと AI の返信」が正本である
-- 差分の形は「GET `/api/improvements/:id`」の `files`、表示は「画面 (PC)」の 8 に従う
+- 差分の形は「GET `/api/improvements/:id`」の `files`、表示は「画面 (PC)」の「差分の行」に従う
 - 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--apply-failed`、`pc-improvements--round`、`pc-improvements--empty`、`pc-improvements--stopped`、`pc-improvements--round-failed`、`pc-improvements--retry`、`pc-improvements--retry-only`、`pc-improvements-progress`、`pc-improvements-progress--failed`、`pc-improvements-progress--empty`、`pc-settings--improvement`、`phone-inbox`、`phone-inbox--round-failed`、`phone-inbox--round-failed-empty`、`phone-inbox--retry-empty`、`phone-improvements`、`phone-improvements--round`、`phone-improvements--stopped`、`phone-improvements--round-failed`、`phone-improvements--retry`、`phone-improvements--retry-only`、`phone-improvements-progress`、`phone-improvements-progress--failed`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--comments`、`phone-improvement--comment`、`phone-improvement--reject` を手本にする
 - 画面のサーバーとランナーのあいだの口 (反映・却下・コメント・手動の回・やり直しの回)、知らせ (`improvement`)、配信の topic (`improvements`) は `features/runtime.md`「画面のサーバーからランナーへの操作」「ランナーからの知らせ」「配信 (`/ws`)」が正本である
 
@@ -933,7 +933,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 1. 1 行目に、見出し「反映していない差分」と、件数「改善案 n 件・m ファイル」、採用済みの件数「採用済み k 件」(k が 0 なら出さない) を並べる。右端に、最後にまとめた時刻「最後にまとめた時刻: <`lastStartedAt` の時刻> (まだ無ければ「まだありません」) と「進捗の詳細 ›」の文字のボタン (accent の太字) を並べる。押すと改善案の進捗の画面 (`/improvements/progress`) を開く
 2. 2 行目に、左から回の操作 (改善を止めているときの文、拾う会話の件数の入力欄、回の操作の文字のボタン「今すぐまとめる」(accent の太字)) を並べる。右端に主の操作「未反映分をまとめて反映する」(accent の地) を並べる。入力欄のラベルは「拾う会話の件数」とし、placeholder は「空なら全部」にする。件数は前後の空白を除いて空なら上限なし、1 以上の整数ならその件数として送る。入力欄の値は保存せず、画面を離れると消える。回が動いているあいだは、左の回の操作の代わりに doing の Spinner と「まとめています」を出す。採用した変更が 0 件のあいだは、主の操作を押せない
 3. 回が動いていないとき、最後の回が失敗しているか `improvement.state.retry` が空でないときは、2 行目の下に wait の枠の帯を出す。最後の回が失敗しているときは、wait の色で「最後の回の失敗: <`lastError`>」と、muted で「次の回が始まると消えます」を出す。`improvement.state.retry` が空でないときは、帯の右端に「やり直す」のボタンを出す。ボタンの表示は「やり直す」とし、読み上げの名前は「作れなかった改善案をやり直す」にする。最後の回の失敗が無く `improvement.state.retry` が空でないときは、帯の左に「作れなかった改善案があります」を出す
-4. 見出しの下に、キーの案内「j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映」を muted で 1 行で出す。件数の入力欄にフォーカスがあるあいだは「Enter でまとめる　Esc で戻る」に替える
+4. 見出しの下に、キーの案内「j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映」を muted で 1 行で出す。件数の入力欄にフォーカスがあるあいだは「Enter でまとめる　Esc で戻る」に替える
 5. `GET /api/settings` の `improvement.state` を読み、改善を止めているかは `improvement.enabled` から読む。止めているあいだは、2 行目に「改善を止めています。件数を入れると、その件数だけまとめます」を出し、入力欄の placeholder を「件数 (必須)」にする
 6. 拾う会話の件数の入力欄は、前後の空白を除いた文字列が空なら、改善を止めているあいだは回を始めず、メッセージ行に wait の色で「改善を止めているときは、拾う会話の件数を入れてください」を出す。改善を止めていなければ上限なしとして送る。`^[1-9][0-9]*$` に合うならその件数として送る。どちらでもないときに「今すぐまとめる」を押すと、回は始めない。メッセージ行に wait の色で「拾う会話の件数は 1 以上の整数で入力してください」を出す
 7. 入力欄にフォーカスがあるあいだは、バッファのキーの割り当てを使わず、文字入力として扱う。`Enter` で「今すぐまとめる」を押したときと同じ操作をし、`Esc` でバッファへフォーカスを戻す
@@ -956,7 +956,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 バッファには、反映していない変更の単位を、改善案を作った時刻の新しい順に並べる。変更の単位は、次の順で 1 つのまとまりにする。
 
 1. **見出しの行** (変更の単位の頭): 改善案の題 (15px 太字)、状態の印、直す先の名前、リポジトリとブランチ、ファイルのパス (等幅)、変わり方と行数。検証を緩める変更なら、wait の枠の「検証を緩める変更を含む」を出す。返信中なら「AI が返信しています」を doing で出す。変更の単位が `adopted` なら、done の枠の「採用済み」を出す
-2. **差分の行**: ファイルの差分を行番号付きで出す。追加は add の地、削除は del の地にする。25 行を超えるファイルの差分は、先頭 10 行と「残り n 行を開く」の行を出し、残りを畳む。「残り n 行を開く」もバッファの行として `j` / `k` で移れ、`Enter` かクリックで開く。25 行以下は畳まない。バイナリのファイルは「バイナリのため差分を出しません」とする
+2. **差分の行**: ファイルの差分を行番号付きで出す。追加は add の地、削除は del の地にする。行の文字が差分の枠の幅に収まらないときは折り返す。横にはスクロールしない。行番号は折り返したまとまりの先頭にだけ出し、続きの行は文字の頭 (行番号の欄の右) にそろえる。地の色は折り返した行も含め、行の幅いっぱいに塗る。空白の無い長い語も途中で折り返す。折り返しても 1 つの差分の行として扱う。`j` / `k` で移る先と検索の一致は、元の行のままとする。25 行を超えるファイルの差分は、折り返した後の見た目の行数ではなく元の行数で数える。先頭 10 行と「残り n 行を開く」の行を出し、残りを畳む。「残り n 行を開く」もバッファの行として `j` / `k` で移れ、`Enter` かクリックで開く。25 行以下は畳まない。バイナリのファイルは「バイナリのため差分を出しません」とする
 3. **変更背景とコメントの行**: 差分の下に 1 行置き、普段は閉じておく。閉じているときは「▸ 行 58〜59 変更背景・コメント n 件　Enter 開く」と出し、採用済みなら右に「採用済み」を出す。行範囲は差分の行番号から求める。`Enter` かクリックで開閉する。開くと次の順に出す
    - 変更背景: その行範囲の教訓の 1 文と当てはまる場面、根拠の会話の要点、気を付ける点、コンフリクトを直した理由 (あるとき)。Markdown として描く。検証を緩める変更なら、その説明と根拠を出す
    - コメントの一覧: その変更の単位のスレッドのメッセージを古い順に並べる。1 件ごとに、書いた人 (「あなた」か「AI」)、時刻、差分を変えた印、本文を出す。あなたの枠は raised、AI の枠は surface にする。AI の失敗 (`failed`) は本文を wait の色で出す。AI がツールでファイルを読んだ記録は出さず、AI の返信だけを並べる。0 件なら「まだコメントはありません。この行範囲について質問や直したい点を書くと、AI が返信します」を出す。返信中は Spinner と「AI が返信しています…」を出す
@@ -1003,8 +1003,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - `m` は件数の入力欄へ、`w` は反映の確認へ、`r` はもう一度反映へ、`f` は AI と直すへ、`c` は前回の反映を閉じるへ、領域を移ってから操作する。
 - `m` は回が動いているあいだ、`w` は押せないあいだ、`r` はもう一度反映するを押せないあいだ、`f` は失敗の回を出していないあいだ、`c` は失敗か完了の回を出していないあいだは何もしない
 - `c` で前回の反映を閉じた後は、閉じる前に選んでいた領域の要素へ戻る。その領域が前回の反映の領域か、要素が無くなっていれば差分の領域、差分の領域に要素が無ければ見出しの領域へ戻る
-- `h` / `l` と `←` / `→` は、カーソルのある変更の単位の差分を左 / 右へ 96px (等幅 8 文字分) 横にスクロールする。回数を付けるとその数だけ動く。端では止まる。見出しと前回の反映の領域では何もしない。カーソルが差分の行になくても、その変更の単位の見出しや変更背景とコメントの行、残り n 行を開く、操作のボタンにあれば同じ差分が動く
-- `j` / `k` で行を移っても、差分の横の位置は変わらない。差分ごとに横の位置を持つ
+- 差分は折り返して全体を出すため、横にスクロールする操作は無い。改善案の画面のバッファで `h` / `l` と `←` / `→` を押しても何も起きない (カーソルも選択も変わらない)。回数を入力した後に押したときも、その回数は捨て、次のキーに持ち越さない
 - 検索で一致へ移ったときは差分の領域に移る。検索をやめたときは、検索を始めた領域の要素へ戻る
 
 **残りの操作**:
@@ -1020,7 +1019,6 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 | `r` | 前回の反映の領域へ移り、「もう一度反映する」を押す。押せないあいだは何もしない |
 | `f` | 前回の反映の領域へ移り、「AI と直す」か「AI との会話を閉じる」を押す。失敗の回を出していないあいだは何もしない |
 | `c` | 前回の反映の領域へ移り、「閉じる」を押す。完了か失敗の回を出していないあいだは何もしない。閉じた後は、閉じる前に選んでいた領域へ戻る。その領域が無ければ差分、差分も無ければ見出しへ戻る |
-| `h` / `l`、`←` / `→` | カーソルのある変更の単位の差分を左 / 右へ 96px 横にスクロールする。回数を付けるとその数だけ動く。端では止まる。見出しと前回の反映の領域では何もしない |
 | `i` | カーソルの行が変更背景とコメントの行か、その中なら、コメントを開いて下の入力欄を Insert モードで開く。返信するボタンの上でも同じ。失敗を AI と直す会話の返信するボタンの上なら、失敗を AI と直す入力欄を Insert モードで開く |
 | `a` | カーソルのある変更の単位の採用を切り替える (`open` なら `adopted`、`adopted` なら `open`)。差分の領域の変更の単位の上でのみ働く。`rejected`・`applying`・返信中では何もしない |
 | `x` | カーソルのある変更の単位の却下の入力欄を開く。差分の領域の変更の単位の上でのみ働く。`rejected`・`applying`・返信中では何もしない |
@@ -1044,7 +1042,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - 画面を離れて戻ったときは、カーソルの要素と検索語をタブごとに覚えて戻す
 - 要素の選択は輪郭で示し、DOM のフォーカスはバッファに置いたままにする。入力欄へ移るときだけ入力欄にフォーカスを置く。ボタンは Enter で押す
 - 画面にフォーカスがあるあいだは、上の表のキーを個別の割り当てより優先する。`Ctrl+w j` / `Ctrl+w k` は 3 つの領域の切り替えに使い、ほかの `Ctrl+w` のキー (`h` / `l`、`c` など) と Space で始まるプレフィックスのキーは、ほかの画面と同じに働く。分割ウィンドウが上下にあるときも、改善案の画面の主のウィンドウにフォーカスがあるあいだの `Ctrl+w j` / `Ctrl+w k` は、領域の切り替えに使う
-- 見出しのメタデータと操作の行は、収まらないときは折り返す。差分は h / l と ← / → で横にスクロールする
+- 見出しのメタデータと操作の行、差分の行は、収まらないときは折り返す。横にはスクロールしない
 
 改善案が 0 件なら、バッファに、太字の「反映していない差分はありません」と、muted の「閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。」を出す。
 
@@ -1097,9 +1095,9 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 理由: `R` はブラウザの再読み込みと重なるため使えない。`m` は「まとめる」の意味で、この画面の他のキーと重ならない
 採らなかった案: `R` にする (ブラウザの再読み込みと重なる)。キーを置かず `j` / `k` だけで移る (差分の奥から見出しの入力欄まで戻るのに時間がかかる)
 
-決定: カーソルのある変更の単位の差分を、`h` / `l` と `←` / `→` で横にスクロールする。1 回に 96px (等幅 8 文字分) 動かし、回数を付けるとその数だけ動く
-理由: 長い行を読むときに、カーソルを行の上に置いたまま左右に動かせる。1 文字ずつにすると端までに何度もキーを押すことになり、画面の半分ずつにすると短いあふれで行き過ぎる
-採らなかった案: 1 文字ずつ動かす (押す回数が増える)。画面の半分ずつ動かす (少し長い行で行き過ぎる)
+決定: 改善案の差分の長い行は、差分の枠の幅で折り返して見せる。横にスクロールする操作は置かない (開発者の判断)
+理由: 長い行の右端を見るためにキーや指で何度も送らずに済み、行の右側が画面の外に隠れない。PC とスマホで同じ見え方になる
+採らなかった案: `h` / `l` と `←` / `→` で横にスクロールして読む (行の右端を見るのにキーを何度も押すことになり、スマホでは指で送る回数が増える)
 
 #### 改善案の進捗の画面 (PC)
 
@@ -1241,7 +1239,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - 回の行の失敗とやり直しの枠は、最後の回が失敗しているか `improvement.state.retry` が空でないときに、wait の枠で出す。最後の回が失敗しているあいだは「最後の回の失敗: <理由>」を、右端に「›」を付けた押せる行 (高さ 44px 以上) にして、押すと `/improvements/progress` を開く。`improvement.state.retry` が空でないときは、枠の中に「やり直す」のボタン (高さ 44px、表示は「やり直す」、読み上げの名前は「作れなかった改善案をやり直す」) を置く。最後の回の失敗が無く `improvement.state.retry` が空でないときは、枠の上に「作れなかった改善案があります」を出す
 - 改善案の進捗の画面は、TopBar に「改善案の進捗」と戻るを出し、その右に「改善案の画面へ」のボタンを出す。押すと改善案の画面 (`/improvements`) を開く。本文をスクロールできる。回の進捗は、回の種類と開始時刻、状態、手順の 3 行、できごとを PC と同じ順に並べる。改善案の動きは、できごとを新しい順に並べる。行は押せない。ボタンは高さ 44px 以上にする
 - 改善案の進捗の画面を読み込んでいるあいだは「読み込んでいます…」を出し、読み込めなかったときは本文に「進捗を読み込めませんでした」と「再読み込み」のボタンを出す
-- 差分の行の畳み方は `features/phone.md`「会話の表示」の 25 行の決まりに従う。変更の単位の見出しと操作のボタンは高さ 44px 以上にする
+- 差分の行の畳み方は `features/phone.md`「会話の表示」の 25 行の決まりに従う。差分の長い行の折り返しの見た目 (行番号の位置、続きの行のそろえ方、地の色、空白の無い語の折り返し) は「画面 (PC)」の「差分の行」に従う。変更の単位の見出しと操作のボタンは高さ 44px 以上にする
 - 変更背景とコメントは、変更の単位ごとにまとめて開く。ツールの実行は出さず、AI の返信だけを並べる。コメントが 0 件なら PC と同じ案内を出し、返信中は Spinner と「AI が返信しています…」を出す
 - 返信中と `applying` のあいだは、「採用する」「却下する」「コメントする」を出さない
 - 「前回の反映」は PC と同じく画面の上部に出す。失敗の一覧と、閉じる・もう一度反映する・AI と直すのボタンを並べる。会話はシートで開く
@@ -1613,12 +1611,12 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | 改善案の画面 (PC) の反映の確認の遷移 (状態機械の表) | ドメイン | `src/front/pages/improvements/apply-confirm.ts` | 足す |
 | 改善案の画面の言葉と、気を付ける点の項目の選び方、回の種類の文 (`retry` は「やり直しの回」)。PC とスマホの画面が使う | UI | `src/front/lib/improvement-words.ts` | 足す |
 | 差分と変更背景・コメントのカード、カーソルの止まる行の組み立て (見出し・差分の行・「残り n 行を開く」・変更背景とコメントの行・操作のボタン)、3 つの領域 (見出し・前回の反映・差分) と操作の要素、検索の対象の文字。見出しの領域に「やり直す」の要素を足す (読み上げの名前は「作れなかった改善案をやり直す」) | UI | `src/front/pages/improvements/improvement-buffer.ts` | 作る |
-| 変更の単位の見出しのカード、差分の枠、変更背景とコメントの枠、採用・却下・返信の操作の部品。操作のボタンをカーソルの要素にし、差分の横スクロールの対象を付ける | UI | `src/front/pages/improvements/improvement-rows.tsx` | 作る |
+| 変更の単位の見出しのカード、差分の枠、変更背景とコメントの枠、採用・却下・返信の操作の部品。操作のボタンをカーソルの要素にし、差分の行を差分の枠の幅で折り返す | UI | `src/front/pages/improvements/improvement-rows.tsx` | 作る |
 | 画面上部の見出し、回の枠、拾う会話の件数の入力欄と検査、失敗とやり直しの帯と「やり直す」のボタン、前回の反映の枠、失敗を AI と直す会話の枠。止めているときの文と placeholder、キーの案内、操作している要素の輪郭 | UI | `src/front/pages/improvements/improvement-panels.tsx` | 作る |
-| 改善案の画面 (PC)。UI_SKETCH.html の `pc-improvements` のカードに差分とコメントを並べ (実装は `ImprovementsPage`)、入力欄 (会話と同じ部品) と `i`・`a`・`x`・`Enter` の操作、反映の確認、「今すぐまとめる」に拾う会話の件数を付けて送ることをつなぐ。3 つの領域の切り替え (`Ctrl+w j` / `Ctrl+w k`)、領域ごとのカーソル、`m` / `w` / `r` / `f` / `c` のキー、差分の横スクロール、作れなかった改善案をやり直すの要求 | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
+| 改善案の画面 (PC)。UI_SKETCH.html の `pc-improvements` のカードに差分とコメントを並べ (実装は `ImprovementsPage`)、入力欄 (会話と同じ部品) と `i`・`a`・`x`・`Enter` の操作、反映の確認、「今すぐまとめる」に拾う会話の件数を付けて送ることをつなぐ。3 つの領域の切り替え (`Ctrl+w j` / `Ctrl+w k`)、領域ごとのカーソル、`m` / `w` / `r` / `f` / `c` のキー、作れなかった改善案をやり直すの要求 | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
 | `/api/improvements` を呼ぶ口、変更の単位の採用・却下・コメントを送る口、まとめて反映と失敗の会話を送る口、手動の回に拾う会話の件数を渡す口、やり直しの回を送る口、レビューを待つ件数の数え方 (PC とスマホの画面が使う) | UI | `src/front/lib/improvements-api.ts` | 足す |
 | スマホの改善案の詳細のシートの遷移 (状態機械の表) | ドメイン | `src/front/phone/screens/improvement-sheet.ts` | 作る |
-| スマホの改善案の画面、一覧の改善案の帯 (セクションの上に置き、会話の行と区別する raised の地。高さ 44px 以上)、回の行 (拾う会話の件数の入力欄と検査と作れなかった改善案をやり直すのボタンを含む。止めているときも出し、件数を必須にする)、差分の開閉、採用・却下・コメントと失敗を AI と直す会話のシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 足す |
+| スマホの改善案の画面、一覧の改善案の帯 (セクションの上に置き、会話の行と区別する raised の地。高さ 44px 以上)、回の行 (拾う会話の件数の入力欄と検査と作れなかった改善案をやり直すのボタンを含む。止めているときも出し、件数を必須にする)、差分の開閉と折り返し、採用・却下・コメントと失敗を AI と直す会話のシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 足す |
 | スマホの一覧のセクションの上に改善案の帯を渡す | UI | `src/front/phone/PhoneApp.tsx` | 足す |
 | 左のツリーの「改善案」の作業中の 2 段か 3 段の表示 (返信中の文を含む) と回る印 | UI | `src/front/components/tree.tsx` | 足す |
 | 左のツリーの作業中の表示の決め方 (回の状態と改善案の一覧から、2 段目の文と 3 段目の件数と割合を求め、返信中の行を含める) | ドメイン | `src/front/lib/improvement-work.ts` | 足す |
@@ -1626,6 +1624,8 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | 設定の画面の「AI の実行」の説明に、改善処理でリポジトリのファイルも送ることを出す | UI | `src/front/pages/settings.tsx` | 足す |
 | PC で改善案の変更の単位を採用・却下し、コメントして差分を直し、まとめて反映し、失敗を AI と直す E2E | テスト | `e2e/improvements.spec.ts` | 足す |
 | スマホで改善案の変更の単位を採用して反映する E2E | テスト | `e2e/phone.spec.ts` | 足す |
+| PC とスマホの改善案の画面で長い差分の行が差分の枠の幅で折り返して右端まで見え、横にスクロールせず、PC では `h` / `l` と `←` / `→` を押しても差分もカーソルも動かない E2E (スマホは `e2e/phone.spec.ts` の既存のテストを直す) | テスト | `e2e/improvements.spec.ts`、`e2e/phone.spec.ts` | 足す |
+| 回数を入力してから `h` / `l` と `←` / `→` を押しても何も起きず次に `j` を押すと 1 行だけ移るテスト、キーの案内の文言のテスト、折り返す長い行を含む差分でも 1 行が 1 つの止まる位置で `j` / `k` の移動先と `/` の一致が増えず 25 行の畳み方を元の行数で数えるテスト | テスト | `src/front/pages/improvements/improvements-page.test.tsx`、`src/front/pages/improvements/improvement-buffer.test.ts` | 足す |
 | 読み取り専用のセッションの開き方と、1 回きりの呼び出しのシステムプロンプトと `maxTurns` のテスト | テスト | `src/runner/modules/conversation/adapter/claude-agent-sdk.test.ts`、`src/runner/modules/conversation/adapter/codex-app-server.test.ts` | 足す |
 | 改善案の AI のセッションの再開・セッションの記録・ツールの実行を記録しないことの結合テスト | テスト | `src/runner/modules/flow/improvement-integration.test.ts` | 足す |
 | 改善案の AI のセッションの最初の発言と `init` の順の単体テスト | テスト | `src/runner/modules/flow/usecase/improvement-session.test.ts` | 作る |
@@ -1669,7 +1669,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 ## エッジケースの決定
 
 1. **空・最小データ**: 反映していない変更の単位が 0 件なら、画面に「反映していない差分はありません」と、改善案ができる条件を出す (「画面 (PC)」)。対象の教訓が無い回は、改善案を作らない。変更の単位のコメントが 0 件なら、コメントの欄に案内を出し、AI の返信待ちの表示を出さない。改善案の対象の教訓には根拠が 1 件以上ある。セッションの記録が無いスレッドの最初のコメントでは、新しいセッションを開く。スレッドの履歴が 0 件なら、履歴の欄を空にする。進捗の画面は、回もできごとも無ければ「まとめている回はありません」と「まだ改善案の動きはありません」を出す。回のできごとが 0 件の回は「まだできごとはありません」を出す。やり直しの対象が 1 つも無ければ、やり直しの回を始めず、改善案の画面に「作れなかった改善案をやり直す」を出さない。やり直しの回でまとめ残しの候補が 0 件なら、まとめる AI を呼ばずに改善案を作る手順だけを行い、対象の教訓も 0 件なら改善案を作る AI を呼ばずに基準の見直しだけを行う
-2. **上限・境界値**: AI がツールで読むファイルの件数と大きさに上限は設けない (エージェントのコンテキストの上限に従う)。改善案の件数と差分の行数には上限を設けない。題は 72 文字、本文は 1,000 文字、却下の理由は 500 文字、コメントと失敗の会話のメッセージは 2,000 文字、AI の返信と当て直しのコメントは 2,000 文字まで。基準のファイルは先頭 50,000 文字までを使う。組分けに渡す教訓は 1 回に 100 件まで、新しいセッションを開くときに渡すスレッドの履歴は 100 件・合計 30,000 文字まで。改善案の AI のセッションの 1 回の呼び出しの期限は、改善案を作る呼び出しと基準の見直しと反映の当て直しが 5 時間、コメントへの返信と失敗を AI と直す会話が 10 分である。5 時間は DESIGN.md「既知の制約」の `setTimeout` の上限 (約 24.8 日) より短い。1 回の呼び出しは出力のやり直しを含めて 5 時間で打ち切る。反映の当て直しは反映の手順 4 からの試行が 3 回までなので、最大 15 時間になる。ハーネスの差分を検査する AI の期限は 5 分である。基準を直す案の PR の先頭の反映と検査の登録は 10 秒おきに最大 12 回、CI の確認は 30 秒おきに最大 15 分である。ハーネスの Codex 用のサブエージェントの生成のコマンドの期限は 5 分である。手動の回の拾う会話の件数は 1 以上の整数で、上限は設けない。未読の会話の数より大きいときは、あるだけ拾う。改善を止めているときの手動の回も、件数は必須とする。進捗の画面が読む改善案の動きは、新しい順に 200 件までとし、それより古いものがあるときは「古い動きは省いています」と出す。回のできごとは、1 つの回の分をすべて返し、件数の上限は設けない。やり直しの対象は回が扱った候補と教訓の数までで、件数に上限は設けない。会話から教訓を拾えなかったできごとの `detail` は診断の値を 300 文字まで含み、画面は長い文を行の中で折り返す
+2. **上限・境界値**: AI がツールで読むファイルの件数と大きさに上限は設けない (エージェントのコンテキストの上限に従う)。改善案の件数と差分の行数には上限を設けない。題は 72 文字、本文は 1,000 文字、却下の理由は 500 文字、コメントと失敗の会話のメッセージは 2,000 文字、AI の返信と当て直しのコメントは 2,000 文字まで。基準のファイルは先頭 50,000 文字までを使う。組分けに渡す教訓は 1 回に 100 件まで、新しいセッションを開くときに渡すスレッドの履歴は 100 件・合計 30,000 文字まで。改善案の AI のセッションの 1 回の呼び出しの期限は、改善案を作る呼び出しと基準の見直しと反映の当て直しが 5 時間、コメントへの返信と失敗を AI と直す会話が 10 分である。5 時間は DESIGN.md「既知の制約」の `setTimeout` の上限 (約 24.8 日) より短い。1 回の呼び出しは出力のやり直しを含めて 5 時間で打ち切る。反映の当て直しは反映の手順 4 からの試行が 3 回までなので、最大 15 時間になる。ハーネスの差分を検査する AI の期限は 5 分である。基準を直す案の PR の先頭の反映と検査の登録は 10 秒おきに最大 12 回、CI の確認は 30 秒おきに最大 15 分である。ハーネスの Codex 用のサブエージェントの生成のコマンドの期限は 5 分である。手動の回の拾う会話の件数は 1 以上の整数で、上限は設けない。未読の会話の数より大きいときは、あるだけ拾う。改善を止めているときの手動の回も、件数は必須とする。進捗の画面が読む改善案の動きは、新しい順に 200 件までとし、それより古いものがあるときは「古い動きは省いています」と出す。回のできごとは、1 つの回の分をすべて返し、件数の上限は設けない。やり直しの対象は回が扱った候補と教訓の数までで、件数に上限は設けない。会話から教訓を拾えなかったできごとの `detail` は診断の値を 300 文字まで含み、画面は長い文を行の中で折り返す。改善案の差分の長い行は差分の枠の幅で折り返す。25 行の畳み方は、折り返した後の見た目の行数ではなく元の行数で決める。空白の無い長い語も途中で折り返す
 3. **エラー時に利用者へ見えるもの**: 反映の失敗は、画面上部の「前回の反映」に失敗の一覧 (理由・リポジトリ・該当する変更のファイルと行範囲) を並べて出す。コンフリクトを自動で直して提案しなおしたときは、その知らせと、変更背景に直した理由を出す。AI の返信の失敗は、コメントの枠か失敗の会話の枠に「返信できませんでした: <理由>」と出す。AI のセッションを再開できないときと、エージェント・接続先・モデルが変わったときは、新しいセッションを開いてやり直す (利用者には見せない)。ツールの実行は画面に出さない。作れなかった改善案は画面に出さず、回の失敗の理由として、設定の画面と改善案の画面の見出しと進捗の画面に出す。進捗の画面を読み込めなかったときは「進捗を読み込めませんでした。r で読み直します。」を出し (スマホは「進捗を読み込めませんでした」と「再読み込み」)、改善案の画面の操作でランナーに届かなければ 503 の `message` を出す。やり直しの回の要求は、回が動いていれば 409 の「回が動いています。終わってから、もう一度始めてください」、やり直す対象が無ければ 409 の「作れなかった改善案はありません」を返し、画面はその `message` をエラーのメッセージに出す。会話から教訓を拾えなかったできごとは、失敗の理由を出す。出力の形を読み取れなかったときは、検証に落ちた項目のパスとコードなどの診断の値を添え、AI が返した本文と値は出さない (「改善案の進捗の記録」)。
 4. **並行操作・二重実行**: 反映の要求は採用した変更の識別子と各改善案の `headCommit` を付け、変わっていれば 409 にする。同じ変更の単位への採用・却下・コメントは、ランナーの列で 1 つずつ行い、返信中か反映中の変更の単位に操作すると 409 になる。同じスレッドのセッションは、同時に 1 つの実行だけが再開する。ほかの反映が動いているあいだに反映を送ると 409 にする。返信中に別の端末からコメントしても、先に受けた返信が終わるまで 409 になる。既定ブランチの先頭が反映の途中で進んだときは、取り直して当て直す (3 回まで)。回の手順は、反映中と返信中の改善案に教訓を足さない。改善案を作る手順では、直す先ごとの組と操作の下書きを合わせて同時に 3 つまで並行に動かす。同じ直す先の組は順番に進める。同じ既存の改善案に足す操作は 1 つずつ、同じ clone の Git の操作も 1 つずつ行う。変えるファイルは、編集の検証が通ってから保存が終わるまで予約し、同じ直す先のほかのレビュー待ちの案か予約と重なる操作は保存しない。やり直しの回もほかの回と同じく 1 つずつ動かし、重ねない。回が動いているあいだにやり直しを要求すると 409 にする。改善案の進捗の画面 (PC): 状態機械の表で決めた
 5. **再表示時の整合**: 画面は、配信の `improvements` の `changed` と、画面を開いたときに読み直す。状態とコメントは保存した値を返す。反映の回と失敗の会話は保存した値を返し、開き直しても前回の反映が見える。進捗の画面は、開いたときと配信の `improvements` の `changed` と `app` の `settings_changed` で読み直し、`r` でも読み直す。選んでいた要素は同じタブに残し、開き直したときに同じ要素がまだあればそこへ戻す。改善案の画面の「作れなかった改善案をやり直す」は、`GET /api/settings` の `improvement.state.retry` と配信の `app` の `settings_changed` で読み直す。改善案の進捗の画面 (PC): 状態機械の表で決めた
@@ -1682,7 +1682,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 12. **既存への波及**: 保存済みの改善案の移行は、「実装の配置」の後のマイグレーションの箇条書きに従う。改善案の AI の呼び出しをセッションに変えるので、設計書とテストを合わせて変える。設計書では、`features/runtime.md`「Agent SDK を包む Port」と「アプリの AI 呼び出しの利用量の記録」を変える。`features/agent.md`「エージェントとモデルの選び方」「API プロバイダー」「改善案の AI のセッション」も変える。`features/harness.md`「実行に渡すもの」と `features/project-settings.md`「値の使われ方」「全体の AI の設定」「利用量」も変える。`features/lessons.md`「回」も変える。`docs/design/USECASES.md` の UC-017 の受け入れ基準と、`docs/design/OVERVIEW.md` の改善案の説明も変える。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「既知の制約」と `docs/design/UI_SKETCH.html` の設定の画面の説明も変える。コードとテストでは、ファイル選択の呼び出しの purpose とプロンプト・検査を消す。改善案の結合テスト (`src/runner/modules/flow/improvement-integration.test.ts`) の台本は、セッションの台本に変える。偽物の `complete` の台本から改善案の purpose を消し、偽物の `open` の台本で読み取りのツールの実行と最後の JSON を返す。偽物の `open` の台本に、`hold`・`releaseCompletion` と再開失敗の指定 (`session_resume`) を足す (形は `features/runtime.md`「偽物 (`ScriptedAgent`)」)。アダプタのテスト (`claude-agent-sdk.test.ts`・`codex-app-server.test.ts`) に、読み取り専用のセッションと 1 回きりの呼び出しの修正を足す。`ImprovementGit` の偽物 (`src/test/fake-git.ts`) から `listFiles` を消し、個人の指示の作業場所の口を足す。設定の画面の説明のテスト (`src/front/pages/settings.test.tsx`) と見本を合わせる。旧い 4 つの purpose が `improvement` に写ることを確かめる `src/server/modules/conversation/adapter/usage.test.ts` は残し、スキーマの `src/shared/db/schema.test.ts`、ドメインの `src/runner/modules/flow/domain/improvements.test.ts`、教訓の結合テスト `src/runner/modules/flow/lesson-integration.test.ts`、E2E の台本 `e2e/seed-pr-review.mjs` は新しい形に合わせる。改善案の AI のセッションの期限を呼び出しの用途ごとに分けるときは、`src/runner/modules/flow/improvement-integration.test.ts` の期限切れのテスト (コメントへの返信、10 分) を残し、5 時間側の期限切れのテストを足す。やり直しの回を足すため、`src/shared/settings/improvement.ts` の `ImprovementState` に `lastKind` の `retry` と `retry` の件数を足し、保存済みの値に `retry` が無ければ `null` として読む。`src/shared/api/improvements.ts` にやり直しの回の要求と 409 の文言、`roundKinds` の `retry` を足す。`improvement_retry_items` のテーブルは新しいマイグレーションで空のまま足す。`src/front/lib/improvement-words.ts` の回の種類の文と `src/server/modules/flow/adapter/improvement-progress-repository.ts` の手順の状態に `retry` を足す。`src/front/lib/improvement-words.test.ts`、`src/server/modules/flow/adapter/improvement-routes.test.ts`、`src/shared/api/improvements.test.ts` の既存のテストを新しい形に合わせる。`src/shared/settings/improvement.test.ts` の期待値と、`ImprovementState` を組み立てるテストの見本 (`src/front/lib/improvements-api.test.ts`・`src/front/components/tree.test.tsx`・`src/front/lib/improvement-work.prop.test.ts`) に `retry: null` を足す。`src/runner/modules/flow/adapter/improvement-handler.ts` と `src/server/modules/flow/adapter/improvement-routes.ts` にやり直しの回の口を足し、`src/runner/modules/flow/usecase/lesson-round.ts` にやり直しの回とやり直しの対象の記録を足す。`src/front/pages/improvements/improvements-page.tsx`・`improvement-panels.tsx`・`improvement-buffer.ts` と `src/front/phone/screens/ImprovementScreens.tsx` と `src/front/lib/improvements-api.ts` に、作れなかった改善案をやり直すのボタンと要求を足す。`src/runner/modules/flow/improvement-integration.test.ts`・`lesson-integration.test.ts`・`src/front/pages/improvements/improvements-page.test.tsx`・`improvement-buffer.test.ts`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` にやり直しのテストを足す。`src/shared/db/schema.test.ts` に `improvement_retry_items` の確認を足す。`docs/design/DESIGN.md`「データスキーマ」「トランザクション境界」「API 一覧」、`docs/design/USECASES.md` の UC-017、`docs/design/UI_SKETCH.html`、`docs/design/features/runtime.md`「画面のサーバーからランナーへの操作」、`docs/design/features/phone.md`「画面ごとの操作」を合わせる。教訓を拾えなかったできごとの理由に診断の値を添えるため、`src/runner/modules/flow/lesson-integration.test.ts` の `pick_failed` の理由を確かめるテスト (出力の形が合わない場合) を新しい文に合わせる。形式に違反した候補 (項目名が snake_case のもの) で `pick_failed` の `detail` に診断の値が入ることを確かめるテストを足す。同ファイルの失敗の記録とログを確かめるテスト (AI が返した本文と値が残らないことを確かめるもの) に、`pick_failed` の `detail` も確かめることを足す。`src/front/lib/improvement-words.test.ts`・`src/front/pages/improvements/improvements-progress-page.test.tsx`・`src/front/phone/screens/ImprovementScreens.test.tsx`・`src/server/modules/flow/adapter/improvement-progress-repository.test.ts` の見本は時間切れや接続の失敗の文なので変えない。抽出のプロンプトに JSON の例を渡すため、`src/runner/modules/flow/domain/lessons.prop.test.ts` に、拾う AI の呼び出し (1 回目と 2 回目) のプロンプトに例の項目名が含まれることを確かめるテストを足す。
 - 今回の変更では、設計書として `features/lessons.md`「回」、`features/window-manager.md`「分割ウィンドウの間の移動」とキーの表、`features/buffer-ui.md`「ウィンドウの作り分け」「ウィンドウの間の移動」、`features/runtime.md` のランナーの口の表を変える。
 - 受け入れ基準は `docs/design/USECASES.md` の UC-017 と UC-002 を変え、`docs/design/UI_SKETCH.html` の `pc-improvements`・`pc-improvements--stopped`・`pc-improvements--round-failed`・`pc-improvements--retry`・`pc-improvements--retry-only`・`phone-improvements`・`phone-improvements--stopped`・`phone-improvements--round-failed`・`phone-improvements--retry`・`phone-improvements--retry-only` を合わせる。
-- コードとテストでは、`improvement-integration.test.ts` の既存の 409 の文言の期待値を変え、改善案の画面の領域・キーの割り当て・横スクロール・止めているときの入力欄と手動の回とやり直しの回の結合テストを足す。
+- コードとテストでは、`improvement-integration.test.ts` の既存の 409 の文言の期待値を変え、改善案の画面の領域・キーの割り当て・止めているときの入力欄と手動の回とやり直しの回の結合テストを足す。
 - 止めているあいだの手動の回とやり直しの回を通すため、回の実行ごとに印を持たせ、`lesson-round.ts` の `begin`・`canContinue`・`merge`、`lesson-queue.ts` の `askLessons`・`extractConversation`・`runExtract`・`stopped`・`add` (会話を閉じたときは止めたまま)、`improvement-proposals.ts` の `stopped()` と `requireEnabled` のゲートを、その印がある回だけ通す
 - 手動の回で拾う会話の件数を指定したときの手順 3・4 の対象の範囲を変える。`features/lessons.md`「回」と `docs/design/USECASES.md` の UC-017 の BR-137・代替フロー F・H・受け入れ基準を合わせる。`src/runner/modules/flow/improvement-integration.test.ts` の既存の結合テスト (`その件数だけの手動の回が始まって改善案ができる`) を直す。このテストは、拾った会話の候補から作った教訓が対象になるときに改善案ができることを確かめる形にする。以前からある対象教訓がその回に処理されないことも合わせて確かめる。`src/runner/modules/flow/lesson-integration.test.ts` の手動の回のテストにも、以前からたまっている候補と改善案の対象の教訓が処理されないことを確かめるものを足す
 - 改善案の進捗の 2 つのテーブル (`improvement_round_events`・`improvement_events`) は、マイグレーションを DESIGN.md「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に足す。既存の表の列は変えない
@@ -1690,6 +1690,15 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 - コードとテストでは、`src/front/pages/improvements/improvements-page.test.tsx` の見出しの要素の並びとキーの移動を新しいボタンに合わせ、`src/front/phone/screens/ImprovementScreens.test.tsx` に失敗の帯と進捗の画面のテストを足し、`src/shared/db/schema.test.ts` に新しいテーブルの確認を足す。`src/runner/modules/flow/improvement-integration.test.ts` と `src/runner/modules/flow/lesson-integration.test.ts` の既存のテストに、回のできごとと改善案のできごとが書かれることの確認を足す
 - 回のできごとの記録は `lesson-round.ts` に溜め、回の状態を書くトランザクションで一緒に書く。`lesson-queue.ts` の `extractConversation` は拾えた候補の件数と拾えなかった理由の文を返す。`Scan` に会話の題名を足す。`improvement-proposals.ts` の `draft` の `skip` は除外の理由 (`skip`・`path`・`reason`) を返す
 - 改善案の AI のセッションの Port の契約を変える。`init` を待ってから発言を送る形から、セッションを開いてすぐに最初の発言を送り、最初の `init` をターンの中で処理する形にする。設計書では `features/runtime.md`「Agent SDK を包む Port」の改善案の AI のセッションの節と外部の契約、`docs/design/DESIGN.md`「既知の制約」を変える。本書「特性と検証」「実装の配置」「テスト方針」と `docs/design/USECASES.md` の UC-017 の受け入れ基準も変える。コードでは `src/runner/modules/flow/usecase/improvement-session.ts` の `openSession`・`sendTurn`・`run` を直し、単体テスト `src/runner/modules/flow/usecase/improvement-session.test.ts` を足す。共有のテストの偽物 (`src/test/session-mock.ts`・`src/runner/modules/conversation/adapter/scripted-agent.ts`) と `features/runtime.md`「偽物 (`ScriptedAgent`)」の記述は、実物の CLI と違って開いた直後に `init` を出すままにする (別 issue)
+- 改善案の差分の折り返しに合わせて、本書「特性と検証」「画面 (PC)」「画面 (スマホ)」「実装の配置」「エッジケースの決定」「テスト方針」を変える。あわせて `docs/design/USECASES.md` の UC-017 の代替フロー K と受け入れ基準、`docs/design/UI_SKETCH.html` の `pc-improvements` の差分とキーの案内と `phone-improvement` の差分 (`DiffFile`) も変える
+- `src/front/pages/improvements/improvement-rows.tsx` の差分の枠から横スクロールを無くし、差分の行を折り返す
+- `src/front/pages/improvements/improvements-page.tsx` の `scrollDiff` を消し、`h` / `l` と `←` / `→` は回数も捨てて何もしない分岐にする。`src/front/pages/improvements/improvement-panels.tsx` のキーの案内から「h / l 横スクロール」を消す
+- `src/front/phone/screens/ImprovementScreens.tsx` の `PhoneDiff` も横スクロールを無くして折り返す
+- `src/front/pages/improvements/improvements-page.test.tsx` の横スクロールを確かめるテストを消し、回数を入力してから `h` / `l` と `←` / `→` を押しても何も起きず、次に `j` を押すと 1 行だけ移るテストを足す
+- `src/front/pages/improvements/improvements-page.test.tsx` にキーの案内の文言のテストを足す。`src/front/pages/improvements/improvement-buffer.test.ts` に、折り返す長い行を含む差分でも 1 行が 1 つの止まる位置で `j` / `k` の移動先と `/` の一致が増えず、25 行の畳み方を元の行数で数えるテストを足す
+- `e2e/improvements.spec.ts` に、PC で長い差分の行が差分の枠の幅で折り返して右端まで見え、横にスクロールしないことと、`h` / `l` と `←` / `→` を押しても差分もカーソルも動かないことを確かめる E2E を足す
+- `e2e/phone.spec.ts` の `longDiffImprovement` を使う「スマホで変更の単位を採用して未反映分をまとめて反映する」テストは、横スクロールの代わりに折り返して右端まで見え、横にはみ出さないことを確かめる形に直す
+- 同じテストの `div.overflow-x-auto` のセレクタと撮影名「改善案の差分を右端まで横スクロールした状態」も直す。会話の差分を確かめる US-081 のテストは変えない
 
 ## テスト方針
 
@@ -1784,7 +1793,11 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）改善を止めているときに手動の回を件数なしで始めようとすると、409 で件数を入れるよう断られ、回は始まらない | 結合 |
 | （US-089）改善案の画面は、見出し・前回の反映・ファイルごとの差分の 3 つの領域を `Ctrl+w j` / `Ctrl+w k` で切り替え、`j` / `k` と `gg` / `G` は選んでいる領域の中だけを移り、領域ごとに前にいた要素を覚える | 単体 |
 | （US-089）改善案の画面の見出しと前回の反映のボタンと入力欄は、`j` / `k` で選んで `Enter` で押せ、`m` / `w` / `r` / `f` / `c` のキーでも操作できる。操作している領域の要素にだけカーソルの輪郭が出る | 単体 |
-| （US-089）改善案の画面の差分の行で `h` / `l` (または `←` / `→`) を押すと、その変更の単位の差分が横に 96px ずつスクロールし、回数を付けるとその数だけ動き、端で止まる | 単体 |
+| （US-089）改善案の画面 (PC とスマホ) の差分の長い行は、差分の枠の幅で折り返して右端まで見え、横にスクロールしない。PC では差分の行で `h` / `l` と `←` / `→` を押しても差分は動かず、カーソルも移らない | E2E |
+| （US-089）改善案の画面の差分の行は、長い行が折り返しても 1 行として扱い、`j` / `k` で 1 回に 1 つの元の行へ移り、`/` 検索の一致も元の行に 1 つ出る | 単体 |
+| （US-089）改善案の画面の差分は、25 行を超えるファイルを折り返した後の見た目の行数ではなく元の行数で数えて先頭 10 行と「残り n 行を開く」に畳む | 単体 |
+| （US-089）改善案の画面の見出しのキーの案内は「j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映」と出す | 単体 |
+| （US-089）改善案の画面で回数を入力してから `h` / `l` と `←` / `→` を押しても何も起きず、次に `j` を押すと 1 行だけ移る | 単体 |
 | （US-089）改善案の画面の見出しの「進捗の詳細」を押すと進捗の画面が開き、まとめている回の手順と件数と、扱った会話・教訓・改善案・失敗のできごとが新しい順に並び、改善案の状態の移り変わりも同じ画面に出る | 単体 |
 | （US-089）回が手順を進めると、進捗の画面は配信の更新を受けて読み直し、手順と件数とできごとが進む | 単体 |
 | （US-089）回が成功して終わると回のできごとは消え、回が失敗して終わるとその回のできごとが次の回が始まるまで (ランナーを起動し直しても) 残り、失敗の理由とできごとを確かめられる | 結合 |
@@ -1804,6 +1817,8 @@ E2E 対象動線: （US-089）改善案の画面で変更の単位ごとに採�
 E2E 対象動線: （US-089）変更の単位にコメントすると、AI がリポジトリのファイルを読み取り・検索して返信し、直したい点を書くと差分が更新されて同じ変更の単位のまま確かめ直せる。スレッドは同じ変更の単位で続き、変更背景・差分・基準・スレッドの履歴が AI に渡る
 
 E2E 対象動線: （US-089）スマホで変更の単位を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる
+
+E2E 対象動線: （US-089）改善案の画面 (PC とスマホ) の差分の長い行は、差分の枠の幅で折り返して右端まで見え、横にスクロールしない。PC では差分の行で `h` / `l` と `←` / `→` を押しても差分は動かず、カーソルも移らない
 
 E2E 対象動線: （US-089）反映に失敗したときは、画面上部の「前回の反映」に複数の失敗 (リポジトリごと・変更ごと) が並び、もう一度反映するか、1 つの会話で AI と直せる。直した変更の単位は未判定に戻り、差分と変更背景を確かめてもう一度採用できる
 

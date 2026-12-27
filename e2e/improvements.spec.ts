@@ -1,6 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { capture } from "./evidence";
-import { improvementTitle, ruleChanged, secondImprovementTitle, test } from "./improvement-fixture";
+import {
+  improvementTitle,
+  longDiffMarker,
+  ruleChanged,
+  secondImprovementTitle,
+  test,
+} from "./improvement-fixture";
 
 function sectionOf(page: Page, title: string): Locator {
   return page.locator("[data-improvement-item]").filter({
@@ -58,6 +64,50 @@ test("（US-089）改善案の画面で変更の単位ごとに採用・却下�
   expect(improvements.originSubjects()[0]).toBe(improvementTitle);
   expect(improvements.originFile("rule.md")).toBe(ruleChanged.trim());
   await capture(page, "反映すると、反映した変更の単位が画面から消えて結果が出る");
+});
+
+test("（US-089）改善案の画面の差分の長い行は差分の枠の幅で折り返して右端まで見え、横にスクロールせず、h / l と ← / → を押しても差分もカーソルも動かない", async ({
+  page,
+  longDiffImprovement: _improvement,
+}) => {
+  await page.goto("/improvements");
+  await expect(page.getByRole("heading", { name: improvementTitle }).first()).toBeVisible();
+  const row = page.locator("[data-diff-row]").filter({ hasText: longDiffMarker }).first();
+  await expect(row).toBeVisible();
+  const metrics = await row.evaluate((element) => {
+    const text = element.querySelector("span:last-child")!;
+    const frame = element.parentElement!;
+    return {
+      rowHeight: element.getBoundingClientRect().height,
+      rowRight: element.getBoundingClientRect().right,
+      textRight: text.getBoundingClientRect().right,
+      textOverflow: text.scrollWidth - text.clientWidth,
+      frameRight: frame.getBoundingClientRect().right,
+      frameOverflow: frame.scrollWidth - frame.clientWidth,
+      lineHeight: parseFloat(getComputedStyle(element).lineHeight),
+      pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    };
+  });
+  expect(metrics.rowHeight).toBeGreaterThan(metrics.lineHeight * 1.5);
+  expect(metrics.textRight).toBeLessThanOrEqual(metrics.frameRight + 1);
+  expect(metrics.rowRight).toBeLessThanOrEqual(metrics.frameRight + 1);
+  expect(metrics.textOverflow).toBeLessThanOrEqual(1);
+  expect(metrics.frameOverflow).toBeLessThanOrEqual(1);
+  expect(metrics.pageOverflow).toBeLessThanOrEqual(0);
+  await capture(page, "改善案の差分の長い行が差分の枠の幅で折り返して右端まで見える");
+
+  const buffer = page.locator('[role="group"][aria-label="バッファ"]');
+  await buffer.focus();
+  await page.keyboard.press("j");
+  await expect(buffer).toHaveAttribute("data-cursor-stop", /^diff:/);
+  const stop = await buffer.getAttribute("data-cursor-stop");
+  for (const key of ["l", "h", "ArrowLeft", "ArrowRight"]) {
+    await page.keyboard.press("3");
+    await page.keyboard.press(key);
+    expect(await buffer.getAttribute("data-cursor-stop")).toBe(stop);
+    expect(await row.evaluate((element) => element.parentElement!.scrollLeft)).toBe(0);
+  }
+  await capture(page, "h / l と ← / → を押しても差分もカーソルも動かない");
 });
 
 test("（US-089）変更の単位にコメントすると、AI が返信し、直したい点を書くと差分が更新されて同じ変更の単位のまま確かめ直せる", async ({

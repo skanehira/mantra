@@ -250,7 +250,7 @@ export function HeaderBar({
       <p className="mt-1 text-[12px] text-muted">
         {pickLimitFocused
           ? "Enter でまとめる　Esc で戻る"
-          : "j / k 選ぶ　h / l 横スクロール　Ctrl+w j / k 領域　m まとめる　w 反映"}
+          : "j / k 選ぶ　Ctrl+w j / k 領域　m まとめる　w 反映"}
       </p>
       {confirmStatus === "confirming" ? (
         <ApplyConfirmDialog
