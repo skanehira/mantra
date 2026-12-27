@@ -11,6 +11,7 @@ export function createConversationDependencies(options: {
   now: () => number;
   changed: ConversationDependencies["changed"];
   reopened: ConversationDependencies["reopened"];
+  scheduleRetry?: ConversationDependencies["scheduleRetry"];
 }): ConversationDependencies {
   const database = options.sqlite;
   return {
@@ -20,6 +21,7 @@ export function createConversationDependencies(options: {
     now: options.now,
     changed: options.changed,
     reopened: options.reopened,
+    ...(options.scheduleRetry ? { scheduleRetry: options.scheduleRetry } : {}),
     images: {
       save: async (conversationId, imageId, mediaType, data) => {
         try {

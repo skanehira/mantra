@@ -320,6 +320,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | 開発者の発言 | 「あなた」の札の行のあとに本文の行。画像があれば、本文の行の後に送った画像を並べる (「送った画像」)。アプリが前置きを付けた文 (メニューからの差し戻しなど) も、前置きを含めて出す。ストックから送った指示の引用は、薄いグレーの囲みで出す (`features/stock-thread.md`「送った指示の引用の囲み」) |
 | アプリが送った最初の指示 (`origin` が `implementation` か `delegation`) | 「mantra」の札と本文を出す。`features/design-implementation.md`「PC とスマホの表示」、`features/conversation-creation.md`「元の会話のリンク」に従う |
 | アプリが送った指示 (`origin` が `merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) | 「mantra」の札と本文を出す。開発者の発言としては出さない (`features/merge-approval.md`、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| 定期タスクが届けた指示 (`origin` が `schedule`) | 「定期タスク」の札と本文を出す。開発者の発言としては出さない (`features/scheduled-tasks.md`) |
 | 設計と実装の会話、AI が作った会話へのリンク | 設計の完了を知らせた番の末尾と実装の初回指示の直後、AI が作った会話では AI が作った番の末尾に独立した行で出す。Enter かダブルクリックで同じタブに開く (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」) |
 | 保存済みの `flow` の記録 | 「自動フローが指示を送りました」の区切りの行。開発者の発言としては出さない |
 | エージェントの変更 (`agent_changed`) | 「エージェントを Codex に切り替えました」のように、変更先を示す区切りを 1 行出す |
@@ -341,7 +342,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | 許可の確認 | 「許可の確認: <ツール名>(<対象>)」の行と、「許可する」「拒否する」のメニューの行 (1 つのボタンの並び) |
 | 止まったこと | 区切りの行 (状態の表の「会話の末尾に出す行」) |
 | worktree の準備 (`features/worktree-preparation.md`) | 作成中は、本文の末尾に「worktree を作成しています… (<経過>)」の行と段階の行を出す。失敗したときは、失敗の文と「worktree を作り直す」の行を出す。取得の注意があるときは、記録がまだ無いあいだ注意の行を出す |
-| 届く前の指示 | 会話の末尾に「届く前の指示: <1 行目>」の行を書いた順に並べる。最後に「届く前の指示を送る」の行 (AI が作業中でなく、worktree を作成中でも失敗中でもないときだけ)。`origin` が `child_merged` か `command_stopped` の行は並べず、編集・取り消し・今すぐ送るの対象にもしない (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| 届く前の指示 | 会話の末尾に「届く前の指示: <1 行目>」の行を書いた順に並べる。最後に「届く前の指示を送る」の行 (AI が作業中でなく、worktree を作成中でも失敗中でもないときだけ)。`origin` が `child_merged` か `command_stopped` か `schedule` の行は並べず、編集・取り消し・今すぐ送るの対象にもしない (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
 
 - AI の発言の本文の行は、書きかけも含めて Markdown として整えて出す。行に `markdown` の印を付け、整え方は `features/buffer-ui.md`「行の種類と装飾の持ち方」に従う。記号は選択がかかる行でだけ出す (`features/files.md`「記号を出す行」)
 - Markdown は発言ごとに読む。ある発言のコードの囲みが閉じていなくても、次の発言の見た目は変わらない
@@ -517,10 +518,10 @@ Agent ツール (名前が Task のものを含む) の結果の本文は、サ�
 開発者が送ったものと預かった指示は、次の 1 つの規則で届ける。
 
 - AI が作業中 (`working` / `waiting_answer` / `waiting_permission`) のときに普通に送った指示は、`queued_instructions` に預ける
-- 番が正常に終わったら、預かった指示を書いた順に改行 2 つでつなぎ、1 通にして届ける。各指示の画像も同じ 1 通に付ける。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
+- 番が正常に終わったら、預かった指示を書いた順に改行 2 つでつなぎ、1 通にして届ける。各指示の画像も同じ 1 通に付ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
 - 番が止まって終わったら (開発者の停止、失敗、利用枠切れ、再起動)、預かった指示は届けずに残す
-- AI が作業中でないときに開発者が指示を送ったら、残っている預かった指示を前に付けて 1 通にして、すぐに届ける。「届く前の指示を送る」は、新しい指示なしで同じことをする。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
-- 割り込みで送ったら、AI を止めてから、預かった指示を前に付けて 1 通にして、すぐに届ける。新しい指示の本文も画像も無い割り込みでは、預かった指示だけを 1 通にして届ける。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
+- AI が作業中でないときに開発者が指示を送ったら、残っている預かった指示を前に付けて 1 通にして、すぐに届ける。「届く前の指示を送る」は、新しい指示なしで同じことをする。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
+- 割り込みで送ったら、AI を止めてから、預かった指示を前に付けて 1 通にして、すぐに届ける。新しい指示の本文も画像も無い割り込みでは、預かった指示だけを 1 通にして届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
 - 再開は、預かった指示を届けない。再開した番が正常に終わったら、上の規則で届ける
 - worktree を作成中か作成に失敗している会話では、送った指示を AI に届けず預ける。ストックの指示を送る操作も同じく預け、本文も画像もストックも無い送信 (届く前の指示を送る) とストックの質問の送信は断る。作成が終わったら、ランナーが預かった指示を書いた順に 1 通にまとめて届ける (`features/worktree-preparation.md`「作成中と失敗のあいだの操作」)
 
@@ -553,7 +554,7 @@ Agent ツール (名前が Task のものを含む) の結果の本文は、サ�
 | 指示を直している入力欄で ↑ (カーソルが先頭の行) | 1 つ古い指示へ移る。いちばん古い指示では何もしない |
 | 指示を直している入力欄で ↓ (カーソルが末尾の行) | 1 つ新しい指示へ移る。いちばん新しい指示からは、脇に置いた書きかけに戻る |
 | 指示を直している入力欄 (Normal) で Enter | 直した内容を保存して入力欄を閉じる |
-| 指示を直している入力欄 (Insert、Normal) で Ctrl+Enter か Alt+Enter | 直した内容を保存してから、届く前の指示をすべて、書いた順に 1 通にまとめてすぐに届け、入力欄を閉じる。AI が作業中なら止めてから届ける。作業中でなければ「届く前の指示を送る」と同じに届ける。`origin` が `child_merged` か `command_stopped` の行は混ぜず、別の `user_message` として届ける |
+| 指示を直している入力欄 (Insert、Normal) で Ctrl+Enter か Alt+Enter | 直した内容を保存してから、届く前の指示をすべて、書いた順に 1 通にまとめてすぐに届け、入力欄を閉じる。AI が作業中なら止めてから届ける。作業中でなければ「届く前の指示を送る」と同じに届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行は混ぜず、別の `user_message` として届ける |
 | 指示を直している入力欄 (Normal) で Esc | 直した内容を保存して入力欄を閉じる。次に i で開くと書きかけが出る |
 
 - 指示を直しているあいだ、欄の名前は「預けた指示を直す (k / n 件目)」にする。k は古い方から数えた位置、n は届く前の指示の件数である
@@ -988,7 +989,7 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 
 - 手動で始める会話では、指示を送るまでの題名は「新しい会話」とする
 - 最初の指示とは、その会話で最初に保存した開発者の発言 (`user_message`) で、`origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` のものとする。取り消した発言 (「送った発言の取り消し」) は数えない。合図 `inputRecorded` を出す発言と同じである。題名を付けるのはこの 1 回だけで、以後の発言では変えない
-- 最初の指示を保存するとき、同じトランザクションで、1 行目の先頭 40 文字を仮の題名として書く。書くのは、上の最初の指示を保存するときで、開発者が題名を変えておらず、題名が空か「新しい会話」のときだけである。1 行目が空なら仮の題名は空になる。AI や設計から届いた最初の指示 (`origin` が `delegation` か `implementation`) では、作成時に指定した題名を変えない
+- 最初の指示を保存するとき、同じトランザクションで、1 行目の先頭 40 文字を仮の題名として書く。書くのは、上の最初の指示を保存するときで、開発者が題名を変えておらず、題名が空か「新しい会話」のときだけである。1 行目が空なら仮の題名は空になる。AI や設計や定期タスクから届いた最初の指示 (`origin` が `delegation`・`implementation`・`schedule`) では、作成時に指定した題名を変えず、要約も行わない
 - 要約のきっかけは、ランナーの合図 `inputRecorded` (`features/runtime.md`「ランナーの中の合図」) である。受けた記録が `chat` の会話の最初の指示のときだけ要約する。最初の指示かは、ストアに問い合わせて決める
 - 指示の文が空白だけ (画像だけの指示) なら要約しない
 - 要約には会話のエージェントと API プロバイダーを使う。モデルは `features/agent.md`「エージェントとモデルの選び方」に従う
@@ -1097,12 +1098,13 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 
 | 会話の種類 (`conversations.kind`) | 渡すツール |
 | --- | --- |
-| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`complete_design`、`create_conversation`、`list_created_conversations` |
+| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`complete_design`、`create_conversation`、`list_created_conversations`、`schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit` |
 | `thread` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read` |
 
 - `ask_developer`、計画と履歴のツール、`report_conversation_stage`、`report_pull_request` は `autoAllow` を真にする。どれも会話の記録と画面の表示だけを変え、ファイルに触れないので、許可の確認で開発者を待たせない
 - `complete_design` も `autoAllow` を真にする。設計の承認と実装スキルは会話で確かめるので、実行の可否を重ねて聞かない。入力と照合は `features/design-implementation.md`「設計の完了を知らせるツール」に従う
 - `create_conversation` と `list_created_conversations` も `autoAllow` を真にする。会話と worktree を作るか読むだけで、ファイルの中身を変えないためである。入力と照合は `features/conversation-creation.md`「新しい会話を作るツール」「作った会話の一覧を読むツール」に従う
+- 定期タスクの 4 つのツール (`schedule_create`・`schedule_list`・`schedule_view`・`schedule_edit`) も `autoAllow` を真にする。タスクを作り・読み・変えるだけで、ファイルの中身を変えないためである。入力と照合は `features/scheduled-tasks.md`「AI に渡すツール」に従う
 - 分岐したスレッドは元の会話のツールを引き継ぐので、スレッドに渡さないツールも AI から見える。その呼び出しは断る (`features/agent.md`「アプリのツール」)
 
 #### 開発者に判断を求めるツール
@@ -1205,7 +1207,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 
 ### GET /api/conversations/:id
 
-会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。`merge` はマージの状態 (マージ待ち・マージ中・失敗・マージ済み) で、`features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。
+会話の状態を返す。`currentStage` は PR を反映した現在の工程で、手動で設定したステータスを優先し、スレッドでは空とする。`relatedConversations` に、設計と実装の会話のリンクと、AI が作った会話へのリンクを置くための情報を返す (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」)。`scheduleTasks` は、その会話に結び付いた有効な定期タスクの一覧で、`features/scheduled-tasks.md`「配信と更新」に従う。`merge` はマージの状態 (マージ待ち・マージ中・失敗・マージ済み) で、`features/merge-approval.md`「マージの進み具合と失敗の記録」に従う。
 
 ```json
 {

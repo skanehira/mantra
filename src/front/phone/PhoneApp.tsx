@@ -76,6 +76,14 @@ import {
   type PhoneImprovementServices,
 } from "./screens/ImprovementScreens";
 import { createImprovementsApi, createImprovementsStore } from "../lib/improvements-api";
+import { createScheduleApi } from "../lib/schedule/api";
+import { systemTimeZone } from "../../shared/schedule/timing";
+import {
+  ScheduleDetailScreen,
+  ScheduleListScreen,
+  ScheduleNewScreen,
+  type PhoneScheduleServices,
+} from "./screens/ScheduleScreens";
 import { createUnsentStore } from "./unsent-store";
 import { createSectionStore, type SectionStore } from "./section-store";
 import { tabVisibility } from "../lib/visibility";
@@ -98,6 +106,7 @@ export type PhoneServices = {
   ) => Promise<{ conversation: Conversation; notice: string | null }>;
   conversations: PhoneConversationServices;
   improvements: PhoneImprovementServices;
+  schedule: PhoneScheduleServices;
   flash: Flash;
   orientation: Orientation;
   update: Flag;
@@ -312,6 +321,19 @@ function Screen({
           navigation={navigation}
         />
       );
+    case "schedule":
+      return <ScheduleListScreen services={services.schedule} navigation={navigation} />;
+    case "schedule-new":
+      return <ScheduleNewScreen services={services.schedule} navigation={navigation} />;
+    case "schedule-task":
+      return (
+        <ScheduleDetailScreen
+          id={screen.id}
+          tab={screen.tab}
+          services={services.schedule}
+          navigation={navigation}
+        />
+      );
     case "unavailable":
       return <UnavailableScreen navigation={navigation} />;
   }
@@ -482,6 +504,8 @@ export function mountPhone(): void {
       inbox.receive(message);
       if (message.topic === "app" && message.type === "runner")
         for (const store of shown) store.runnerConnection(message.payload.connected);
+      if (message.topic === "app" && message.type === "schedule_changed")
+        for (const store of shown) void store.refresh().catch(() => undefined);
     },
     reload: (topic) => {
       if (topic === "inbox") void inbox.reload();
@@ -516,6 +540,19 @@ export function mountPhone(): void {
   unsent.prune();
   const flash = createFlash(schedule);
   const lifecycle = createLifecycleApi(request);
+  const scheduleApi = createScheduleApi(request);
+  let scheduleTimeZoneValue = systemTimeZone();
+  void scheduleApi.timeZone().then((zone) => {
+    scheduleTimeZoneValue = zone;
+  });
+  const scheduleServices: PhoneScheduleServices = {
+    api: scheduleApi,
+    subscribe: routing.subscribe,
+    timeZone: () => scheduleTimeZoneValue,
+    now,
+    schedule,
+    notify: flash.show,
+  };
   const conversations: PhoneConversationServices = {
     store: (id) => {
       const existing = stores.get(id);
@@ -579,6 +616,7 @@ export function mountPhone(): void {
     },
     selection: documentSelection(document),
     lifecycle,
+    schedule: scheduleServices,
   };
   const files = {
     conversations: createFilesApi(request, "conversations"),
@@ -586,6 +624,7 @@ export function mountPhone(): void {
   };
   const worktrees = createWorktreeApi(request);
   const improvementsApi = createImprovementsApi(request);
+
   const timeFormat = new Intl.DateTimeFormat("ja-JP", {
     month: "numeric",
     day: "numeric",
@@ -593,6 +632,7 @@ export function mountPhone(): void {
     minute: "2-digit",
   });
   const services: PhoneServices = {
+    schedule: scheduleServices,
     improvements: {
       api: improvementsApi,
       subscribe: routing.subscribe,

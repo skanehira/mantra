@@ -23,7 +23,15 @@ export type Environment = {
   appRepository: string | null;
   logLevel: "debug" | "info" | "warn" | "error";
   production: boolean;
+  fakeClock: boolean;
 };
+
+export function fakeClockEnabled(
+  env: Variables,
+  production = env.NODE_ENV === "production",
+): boolean {
+  return !production && env.MANTRA_FAKE_CLOCK === "1";
+}
 
 function baseDirectory(env: Variables, name: string): string | undefined {
   const value = env[name];
@@ -69,8 +77,9 @@ export function readEnvironment(
           "MANTRA_GH",
           "MANTRA_APP_REPOSITORY",
           "MANTRA_BUILD_OUT_DIR",
+          "MANTRA_FAKE_CLOCK",
         ]
-      : ["MANTRA_GH", "MANTRA_INBOX_CLOSED_SHOWN", "MANTRA_BUILD_OUT_DIR"];
+      : ["MANTRA_GH", "MANTRA_INBOX_CLOSED_SHOWN", "MANTRA_BUILD_OUT_DIR", "MANTRA_FAKE_CLOCK"];
   for (const key of forbidden) {
     if (production && env[key] !== undefined)
       return err({ message: `本番では ${key} を指定できません。` });
@@ -105,6 +114,7 @@ export function readEnvironment(
     appRepository: env.MANTRA_APP_REPOSITORY ?? null,
     logLevel: parseLogLevel(env.MANTRA_LOG_LEVEL),
     production,
+    fakeClock: env.MANTRA_FAKE_CLOCK === "1",
   });
 }
 

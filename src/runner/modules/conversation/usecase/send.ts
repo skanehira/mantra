@@ -194,8 +194,10 @@ export async function sendUnlocked(
             position: (queue.at(-1)?.position ?? 0) + 1,
             deliveryContext: queued.deliveryContext,
             clientId: input.clientId ?? null,
+            origin: input.origin === "schedule" ? "schedule" : undefined,
             createdAt: this.options.clock.now(),
           });
+          input.acceptedHook?.({ queuedId });
         },
         undefined,
         () => {

@@ -28,6 +28,7 @@ import { createFileRealtime } from "../files/realtime";
 import { createFilesWorkspace, filesRouteViews } from "../files/workspace";
 import type { RealtimeSocket } from "../realtime";
 import { createRealtimeRouting } from "../realtime-routing";
+import { ConversationScheduleClock } from "../../components/conversation/ScheduleClock";
 import { parseRoute, requestsConversationTail, screenKey, type Route } from "../routes";
 import { Frame } from "../../buffer/Frame";
 import { ConversationApiError } from "./api";
@@ -64,6 +65,7 @@ export function createConversationWorkspace(
     resumeApi,
     mainWidth,
     terminalDestination,
+    scheduleTimeZone,
   }: {
     progress?: Pick<WorkMonitorOptions, "api" | "storage" | "motion">;
     recap?: { api: RecapApi; storage: TabStorage };
@@ -79,6 +81,7 @@ export function createConversationWorkspace(
     resumeApi?: ResumeApi;
     mainWidth?: (splitId?: string) => number;
     terminalDestination?: (terminalId: string) => string | null;
+    scheduleTimeZone?: () => string;
   } = {},
 ) {
   if (terminalDestination) controller.options.terminalDestination = terminalDestination;
@@ -146,6 +149,9 @@ export function createConversationWorkspace(
       inbox?.receive(message);
       notifications?.receive(message);
       if (message.topic === "app" && message.type === "settings_changed") settingsChanged?.();
+      if (message.topic === "app" && message.type === "schedule_changed") {
+        for (const session of active.keys()) void session.refresh().catch(() => undefined);
+      }
       for (const session of active.keys()) session.receive(message);
       fileRealtime?.receive(message);
     },
@@ -460,6 +466,14 @@ export function createConversationWorkspace(
               conversationSource(lines, (seq) => session.launchSeqInBody(seq)),
             )}
           positionKey={`${screenKey(route)}:main`}
+          aside={
+            <ConversationScheduleClock
+              session={session}
+              timeZone={scheduleTimeZone}
+              now={() => env.now()}
+              openUrl={(url) => void controller.navigate(url)}
+            />
+          }
           activity={
             session.monitor ? (
               <WaitingActivity monitor={session.monitor} session={session} />

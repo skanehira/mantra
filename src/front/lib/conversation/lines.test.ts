@@ -57,6 +57,28 @@ describe("会話の行", () => {
     };
     expect(eventLines(diff, "c1", "/project")).toEqual([]);
   });
+  it("定期タスクから届いた指示は「定期タスク」の札と本文を出す", () => {
+    expect(
+      eventLines(
+        event(1, {
+          type: "user_message",
+          payload: {
+            text: "定期タスク「確認」(id: t1) から届いた指示です。\n\n状態を見て",
+            images: [],
+            origin: "schedule",
+          },
+        }),
+        "c1",
+        "/project",
+      ),
+    ).toEqual([
+      { kind: "speaker", text: "定期タスク", seq: 1 },
+      { kind: "text", text: "定期タスク「確認」(id: t1) から届いた指示です。", seq: 1, seqLine: 0 },
+      { kind: "text", text: "", seq: 1, seqLine: 1 },
+      { kind: "text", text: "状態を見て", seq: 1, seqLine: 2 },
+    ]);
+  });
+
   it("（US-047）画像 2 件の発言は、札と本文の行の後に、送った画像の行を貼った順に並べ、画像の API で開く", () => {
     expect(
       eventLines(

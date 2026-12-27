@@ -57,6 +57,16 @@ import { loadImprovementsProgressScreen } from "./pages/improvements/improvement
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
 import { createStatsScreens } from "./lib/stats-workspace";
 import { createStatsApi } from "./lib/stats-api";
+import { createScheduleApi } from "./lib/schedule/api";
+import { createScheduleStore } from "./lib/schedule/store";
+import { SchedulePage } from "./pages/schedule/schedule-page";
+import {
+  ScheduleDetailPage,
+  ScheduleNewPage,
+  scheduleNewInitialProject,
+  scheduleTabFromQuery,
+} from "./pages/schedule/schedule-detail-page";
+import { systemTimeZone } from "../shared/schedule/timing";
 import type { StatsPlace } from "./pages/stats/stats-page";
 import { ulid } from "ulid";
 import { createInboxApi, InboxStore } from "./lib/inbox-store";
@@ -518,6 +528,7 @@ function startDesktop(
         return main ? main.getBoundingClientRect().width / rem : 0;
       },
       terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
+      scheduleTimeZone: () => scheduleTimeZoneValue,
     },
   );
   const rowActions = {
@@ -638,6 +649,11 @@ function startDesktop(
   });
   const stopSettingsCommands = registerSettingsCommands(controller, projectSettings);
   const improvementsApi = createImprovementsApi(request);
+  const scheduleApi = createScheduleApi(request);
+  let scheduleTimeZoneValue = systemTimeZone();
+  void scheduleApi.timeZone().then((zone) => {
+    scheduleTimeZoneValue = zone;
+  });
   const improvementPlaceKey = "mantra.improvements.place";
   const improvementPlace = (): ImprovementsPlace | null => {
     try {
@@ -692,6 +708,58 @@ function startDesktop(
         },
       });
     }
+    if (route.kind === "schedule") {
+      if (route.view === "new")
+        return {
+          kind: "ready",
+          title: "定期タスク",
+          fullWindow: true,
+          content: (
+            <ScheduleNewPage
+              controller={controller}
+              api={scheduleApi}
+              initialProjectId={scheduleNewInitialProject(route.query)}
+              now={() => Date.now()}
+            />
+          ),
+        };
+      if (route.id)
+        return {
+          kind: "ready",
+          title: "定期タスク",
+          fullWindow: true,
+          content: (
+            <ScheduleDetailPage
+              key={route.id}
+              controller={controller}
+              api={scheduleApi}
+              taskId={route.id}
+              tab={scheduleTabFromQuery(route.query)}
+              subscribeChanges={conversations.subscribeChanges}
+              schedule={timer.schedule}
+              now={() => Date.now()}
+            />
+          ),
+        };
+      const scheduleStore = createScheduleStore({
+        api: scheduleApi,
+        subscribeChanges: conversations.subscribeChanges,
+      });
+      return {
+        kind: "ready",
+        title: "定期タスク",
+        fullWindow: true,
+        content: (
+          <SchedulePage
+            controller={controller}
+            api={scheduleApi}
+            store={scheduleStore}
+            schedule={timer.schedule}
+            now={() => Date.now()}
+          />
+        ),
+      };
+    }
     if (route.kind === "stats") return stats.load(route.query);
     if (route.kind === "home")
       return {
@@ -705,6 +773,7 @@ function startDesktop(
             rows={rowActions}
             motion={motion}
             schedule={timer.schedule}
+            timeZone={() => scheduleTimeZoneValue}
           />
         ),
       };
@@ -723,6 +792,7 @@ function startDesktop(
             startConversation={conversationApi.start}
             motion={motion}
             schedule={timer.schedule}
+            timeZone={() => scheduleTimeZoneValue}
           />
         ),
       };

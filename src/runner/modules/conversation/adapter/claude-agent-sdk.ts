@@ -66,6 +66,7 @@ import {
 import { isTimelineTool } from "./timeline-tools";
 import { historyInstructions } from "../domain/history-instructions";
 import { historyToolSchema } from "./history-tools";
+import { scheduleSubagentRefusal, scheduleToolNames } from "../../../../shared/schedule/task";
 
 export interface QueryLike extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
@@ -180,6 +181,19 @@ function readOnlyPathHook(roots: readonly string[], cwd: string): HookCallback {
     return {};
   };
 }
+const scheduleToolNamesInClaude = new Set(scheduleToolNames.map((name) => `mcp__mantra__${name}`));
+const scheduleSubagentHook: HookCallback = async (event) => {
+  if (event.hook_event_name !== "PreToolUse") return {};
+  if (event.agent_id === undefined) return {};
+  if (!scheduleToolNamesInClaude.has(event.tool_name)) return {};
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: scheduleSubagentRefusal,
+    },
+  } satisfies HookJSONOutput;
+};
 const forceBackgroundHook: HookCallback = async (event) => {
   if (event.hook_event_name !== "PreToolUse") return {};
   if (event.tool_name !== "Agent" && event.tool_name !== "Task") return {};
@@ -577,7 +591,7 @@ export class ClaudeAgentSdk implements AgentPort {
           hooks: readOnly
             ? { PreToolUse: [{ hooks: [readOnlyHook!] }] }
             : {
-                PreToolUse: [{ hooks: [forceBackgroundHook] }],
+                PreToolUse: [{ hooks: [forceBackgroundHook, scheduleSubagentHook] }],
                 UserPromptSubmit: [
                   {
                     hooks: [

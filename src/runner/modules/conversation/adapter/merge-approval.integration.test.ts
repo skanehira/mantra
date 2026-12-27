@@ -40,6 +40,16 @@ function deferred() {
   return { promise, resolve };
 }
 
+const scheduleInput = {
+  type: "user_message" as const,
+  payload: {
+    text: "定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。",
+    images: [],
+    origin: "schedule" as const,
+    schedule: { task_id: "task-1", title: "デプロイの確認", occurrence_at: 1000 },
+  },
+};
+
 function directMerge(
   f: Awaited<ReturnType<typeof setup>>,
   options: {
@@ -899,6 +909,100 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
         )
         .get(),
     ).toEqual({ count: 0 });
+  });
+
+  it("（US-103）マージ承認の会話に定期タスクの指示が届くと、工程が実装に戻り、承認と列と自動マージの記録が消える", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES ('c', 1, 'merge_approval', 'report', 100)",
+      )
+      .run();
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_merge_queue (conversation_id, queued_at, resolving_since, auto_merges) VALUES ('c', 100, NULL, 0)",
+      )
+      .run();
+    f.database.sqlite
+      .prepare(
+        `INSERT INTO conversation_pr_merges
+           (conversation_id,url,number,state,auto_fixes,ci_since,created_at)
+         VALUES ('c','https://github.com/o/r/pull/42',42,'waiting_ci',0,100,100)`,
+      )
+      .run();
+    f.runner.runtime.record("c", [scheduleInput]);
+    expect(
+      f.database.sqlite
+        .prepare("SELECT stage, stage_manual AS manual FROM conversations WHERE id='c'")
+        .get(),
+    ).toEqual({ stage: "implement", manual: 0 });
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "merge_approval", trigger: "report", at: 100 },
+      { seq: 2, stage: "implement", trigger: "input", at: expect.any(Number) },
+    ]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 0 });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM conversation_merge_queue WHERE conversation_id='c'")
+        .get(),
+    ).toEqual({ count: 0 });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT COUNT(*) AS count FROM conversation_pr_merges WHERE conversation_id='c'")
+        .get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it("（US-103）自動マージの記録があり開いている PR があるマージ承認の会話に定期タスクの指示が届いても、工程と自動マージの記録を変えない", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO conversation_stage_events (conversation_id, seq, stage, trigger, at) VALUES ('c', 1, 'merge_approval', 'report', 100)",
+      )
+      .run();
+    f.database.sqlite
+      .prepare(
+        `INSERT INTO conversation_pull_requests
+           (conversation_id,url,source,number,state,is_draft,review_decision,review_requested,mergeable,checks,fetched_at,fetch_error,created_at)
+         VALUES ('c','https://github.com/o/r/pull/42','reported',42,'open',0,'',0,'mergeable','passed',100,'',100)`,
+      )
+      .run();
+    f.database.sqlite
+      .prepare(
+        `INSERT INTO conversation_pr_merges
+           (conversation_id,url,number,state,auto_fixes,ci_since,created_at)
+         VALUES ('c','https://github.com/o/r/pull/42',42,'waiting_ci',0,100,100)`,
+      )
+      .run();
+    f.runner.runtime.record("c", [scheduleInput]);
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "merge_approval" },
+    );
+    expect(f.events("c")).toEqual([
+      { seq: 1, stage: "merge_approval", trigger: "report", at: 100 },
+    ]);
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ count: 1 });
+    expect(
+      f.database.sqlite
+        .prepare("SELECT state FROM conversation_pr_merges WHERE conversation_id='c'")
+        .get(),
+    ).toEqual({ state: "waiting_ci" });
   });
 
   it("（US-093）マージ承認のあとに worktree の HEAD が変わっているか、未コミットの変更があるときは、マージできない", async () => {

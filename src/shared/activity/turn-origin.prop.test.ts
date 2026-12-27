@@ -28,7 +28,7 @@ test.prop([fc.array(step, { maxLength: 30 })])(
     expect(lastTurn(events)?.origin ?? null).toBe(
       origin === null
         ? null
-        : ["developer", "stock", "queued", "interrupt", "answer_text"].includes(origin)
+        : ["developer", "stock", "queued", "interrupt", "answer_text", "schedule"].includes(origin)
           ? "developer"
           : "flow",
     );

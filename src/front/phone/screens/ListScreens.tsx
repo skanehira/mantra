@@ -442,6 +442,18 @@ function CardRow({
             : undefined
         }
         withProgress={shown !== null}
+        scheduleMark={
+          card.closedAt === null && (card.scheduleTaskCount ?? 0) > 0 ? (
+            <span
+              role="img"
+              aria-label={`定期タスク ${card.scheduleTaskCount} 件`}
+              className="nf shrink-0 text-muted"
+              style={{ fontSize: 13 }}
+            >
+              <NfIcon name="clock" size={13} />
+            </span>
+          ) : null
+        }
       >
         {status.primary}
       </WorkLink>

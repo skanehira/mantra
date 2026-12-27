@@ -1,5 +1,6 @@
 import {
   importMcpName,
+  isScheduleToolName,
   isSessionMcpTool,
   timelineMcpName,
   timelineMcpTokenKey,
@@ -1091,15 +1092,17 @@ class CodexSession implements AgentSession {
       case "mcpServer/elicitation/request": {
         const { _meta, serverName } = request.params;
         const tool = _meta?.tool_name;
-        const allowed =
-          _meta?.codex_approval_kind === "mcp_tool_call" &&
-          typeof tool === "string" &&
-          ((serverName === timelineMcpName && isSessionMcpTool(tool)) ||
-            (serverName === importMcpName && this.importTool(tool)) ||
-            (await permit({
+        let allowed = false;
+        if (_meta?.codex_approval_kind === "mcp_tool_call" && typeof tool === "string") {
+          if (serverName === timelineMcpName && isSessionMcpTool(tool))
+            allowed = !(fromSubagent && isScheduleToolName(tool));
+          else if (serverName === importMcpName && this.importTool(tool)) allowed = true;
+          else
+            allowed = await permit({
               toolName: `mcp__${serverName}__${tool}`,
               input: _meta.tool_params,
-            })));
+            });
+        }
         return { action: allowed ? "accept" : "decline", content: null, _meta: null };
       }
       case "item/tool/call": {
@@ -1113,7 +1116,10 @@ class CodexSession implements AgentSession {
           if (!validated.success) return toolResult(validated.error.message, false);
         }
         try {
-          const result = await registered.handler(input, this.params.context);
+          const result = await registered.handler(input, {
+            ...this.params.context,
+            ...(fromSubagent ? { subagent: true } : {}),
+          });
           return toolResult(result.text, !result.isError, result.content);
         } catch (error) {
           return toolResult(codexErrorMessage(error), false);

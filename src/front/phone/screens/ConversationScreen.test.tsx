@@ -8112,3 +8112,21 @@ describe("worktree の準備の表示", () => {
     expect(screen.queryByText(notice)).toBeNull();
   });
 });
+
+it("定期タスクから届いた指示は「定期タスク」の札で左に出す", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    {
+      type: "user_message",
+      payload: {
+        text: "定期タスク「確認」(id: t1) から届いた指示です。次の指示を実行してください。\n\n状態を見て",
+        images: [],
+        origin: "schedule",
+      },
+      seq: 1,
+      createdAt: 1000,
+    } as Event,
+  ]);
+  await open(fixture);
+  expect(screen.getByText(/^定期タスク · /)).toBeInTheDocument();
+  expect(screen.getByText(/状態を見て/)).toBeInTheDocument();
+});

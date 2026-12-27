@@ -99,6 +99,12 @@ export function createStockDependencies(options: {
       });
     },
     changed: options.changed,
+    scheduleRetry: (conversationId) => {
+      void options
+        .runner()
+        .forward("POST", "/schedule/retry", { conversation_id: conversationId })
+        .catch(() => undefined);
+    },
     id: options.id,
     now: options.now,
   };

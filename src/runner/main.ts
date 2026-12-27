@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { createBackupFiles } from "./modules/settings/adapter/backup-files";
 import { startBackup } from "./modules/settings/usecase/backup";
 import { systemClock } from "./modules/conversation/adapter/system-clock";
+import { createFakeClock } from "./fake-clock";
 import { startDatabase } from "../shared/db/startup";
 import { readEnvironment, resolveRunnerRoots } from "../shared/env";
 import { createLogger } from "../shared/log";
@@ -132,7 +133,18 @@ const selfUpdate =
         ),
       }
     : undefined;
+const fakeClock = environment.value.fakeClock ? createFakeClock() : undefined;
+const clock = fakeClock ?? systemClock;
 export const runnerApp = await startRunnerApp({
+  clock,
+  ...(fakeClock
+    ? {
+        ipc: {
+          clockAdvance: (ms: number) => fakeClock.advance(ms),
+          deadlineNow: () => Date.now(),
+        },
+      }
+    : {}),
   database: database.value,
   timelineRelay: fileURLToPath(new URL("./timeline-mcp-relay.mjs", import.meta.url)),
   appBin,

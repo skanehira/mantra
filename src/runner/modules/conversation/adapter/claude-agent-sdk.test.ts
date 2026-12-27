@@ -2234,6 +2234,83 @@ it("Claude Code の実行に渡す PreToolUse フックは Agent と Task の前
   }
 });
 
+it("Claude の PreToolUse フックはサブエージェントからの定期タスクの 4 ツールを断り、主の AI の呼び出しは通す", async () => {
+  let options: Options | undefined;
+  const messages = new AsyncQueue<unknown>();
+  const sdk = new ClaudeAgentSdk({
+    query: (args) => {
+      options = args.options;
+      return {
+        [Symbol.asyncIterator]: () => messages[Symbol.asyncIterator](),
+        interrupt: () => Promise.resolve(),
+        stopTask: () => Promise.resolve(),
+        supportedCommands: () => Promise.resolve([]),
+        close: () => messages.close(),
+      };
+    },
+    forkSession: () => Promise.resolve({ sessionId: "fork" }),
+  });
+  const session = sdk.open({
+    apiProvider: null,
+    agent: "claude",
+    sessionId: "session",
+    resume: false,
+    cwd: "/repo",
+    model: null,
+    permissionMode: "default",
+    appendSystemPrompt: "",
+    appTools: [
+      {
+        name: "schedule_create",
+        description: "定期タスクを作る",
+        input: {},
+        alwaysLoad: true,
+        autoAllow: true,
+        handler: () => Promise.resolve({ text: "", isError: false }),
+      },
+    ],
+    context: { conversationId: "c", projectId: "p" },
+    onQuestion: () => Promise.resolve({}),
+    onPermission: () => Promise.resolve({ behavior: "allow" }),
+  });
+  const hooks = options?.hooks?.PreToolUse?.[0]?.hooks ?? [];
+  const run = async (toolName: string, agentId?: string) => {
+    const results: unknown[] = [];
+    for (const hook of hooks)
+      results.push(
+        await hook(
+          {
+            hook_event_name: "PreToolUse",
+            session_id: "session",
+            transcript_path: "/transcript",
+            cwd: "/repo",
+            tool_name: toolName,
+            tool_input: {},
+            tool_use_id: "tool",
+            ...(agentId === undefined ? {} : { agent_id: agentId }),
+          },
+          "tool",
+          { signal: new AbortController().signal },
+        ),
+      );
+    return results;
+  };
+  const denied = {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason:
+        "サブエージェントからは定期タスクを扱えません。この会話の主の AI から呼んでください。",
+    },
+  };
+  for (const name of ["schedule_create", "schedule_list", "schedule_view", "schedule_edit"]) {
+    const toolName = `mcp__mantra__${name}`;
+    expect(await run(toolName, "agent-1")).toEqual([{}, denied]);
+    expect(await run(toolName)).toEqual([{}, {}]);
+  }
+  expect(await run("mcp__mantra__history_read", "agent-1")).toEqual([{}, {}]);
+  session.close();
+});
 it("Claude の候補を全ディレクトリから読み、アーカイブを除いて利用者と AI のテキストだけ表示する", async () => {
   const calls: unknown[] = [];
   const metadata = { summary: "題名", createdAt: 21, lastModified: 45, cwd: "/project/src" };

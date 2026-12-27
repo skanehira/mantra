@@ -17,6 +17,7 @@ import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-sta
 import type { QueueItem, MessageDependencies } from "./message-port";
 import type { WorktreeActivityLease } from "../../../../shared/workspace/worktree-activity";
 import type { WorktreePreparation } from "../../../../shared/workspace/worktree-preparation";
+import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
 export type ConversationError = {
   code:
     | "not_found"
@@ -107,6 +108,7 @@ export interface ConversationRepository extends MessageRetractionReads {
   deletePrMerge(id: string): boolean;
   worktreePreparation(id: string): WorktreePreparation | null;
   worktreePreparationByWorktree(worktreeId: string): { conversationId: string } | null;
+  scheduleTasks(id: string): ScheduleTaskSummary[];
 }
 export type ImageStorage = {
   save(
@@ -132,6 +134,7 @@ export type ConversationDependencies = {
   ): void;
   inboxChanged?(projectIds: string[]): void;
   reopened(ids: string[]): void;
+  scheduleRetry?(conversationId: string): void;
 };
 export const emptyDraft = (draft: ConversationDraft | null): ConversationDraft | null =>
   draft && (draft.text || draft.images.length) ? draft : null;

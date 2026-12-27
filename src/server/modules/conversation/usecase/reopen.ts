@@ -9,7 +9,10 @@ function decidedStage(pullRequests: { state: string | null }[]): string {
 
 export function reopen(
   id: string,
-  deps: Pick<ConversationDependencies, "repository" | "reopened" | "changed" | "now">,
+  deps: Pick<
+    ConversationDependencies,
+    "repository" | "reopened" | "changed" | "now" | "scheduleRetry"
+  >,
 ): void {
   const { reopened, stageCleared, queueChanged } = deps.repository.transaction(() => {
     const result = deps.repository.reopen(id);
@@ -24,6 +27,7 @@ export function reopen(
     return { ...result, stageCleared: cleared };
   });
   if (reopened.length) deps.reopened(reopened);
+  for (const id of reopened) deps.scheduleRetry?.(id);
   for (const cleared of stageCleared) deps.changed(cleared, ["stage"]);
   for (const other of queueChanged ?? []) deps.changed(other, ["merge"]);
 }

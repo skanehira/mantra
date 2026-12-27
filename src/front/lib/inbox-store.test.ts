@@ -675,3 +675,14 @@ it("ランナーのつながりの知らせを受けると、つながり具合�
   expect([store.runnerConnected(), notified]).toEqual([true, 2]);
   unsubscribe();
 });
+
+it("配信の app の schedule_changed を受けたら一覧を読み直す", async () => {
+  const f = fixture();
+  const unsubscribe = f.store.inbox.subscribe(() => {});
+  await f.store.inbox.refresh();
+  const before = f.api.inbox.mock.calls.length;
+  f.store.receive({ topic: "app", seq: 1, type: "schedule_changed", payload: {} });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.api.inbox.mock.calls.length).toBeGreaterThan(before);
+  unsubscribe();
+});

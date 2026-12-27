@@ -5,6 +5,10 @@ import {
 } from "./modules/flow/adapter/improvement-routes";
 import { createUsageRoutes } from "./modules/conversation/adapter/usage-routes";
 import { createStatsRoutes } from "./modules/conversation/adapter/stats-routes";
+import {
+  createScheduleRoutes,
+  type ScheduleServerDependencies,
+} from "./modules/schedule/adapter/http";
 import type { StatsDependencies } from "./modules/conversation/usecase/get-stats";
 import type { UsageDependencies } from "./modules/conversation/usecase/get-usage";
 import { workspaceIdSchema } from "../shared/api/workspaces";
@@ -28,6 +32,7 @@ import type { MessageDependencies } from "./modules/conversation/domain/message-
 import { createMessageHandler } from "./modules/conversation/adapter/message-routes";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
+import { z } from "zod";
 import { compress } from "hono/compress";
 import { allowsRequestAuthority } from "./network-access";
 import { isReadOnlyHttpMethod, type HealthResponse } from "../shared/api";
@@ -63,6 +68,8 @@ export type AppOptions = {
   projects?: ProjectDependencies;
   usage?: UsageDependencies;
   stats?: StatsDependencies;
+  schedule?: ScheduleServerDependencies;
+  testClock?: boolean;
   lessons?: Parameters<typeof createLessonRoutes>[0];
   improvements?: ImprovementServerDependencies;
   clientDir?: string;
@@ -195,6 +202,23 @@ export function createApp(options: AppOptions): Hono {
   if (options.improvements) app.route("/api", createImprovementRoutes(options.improvements));
   if (options.usage) app.route("/api", createUsageRoutes(options.usage));
   if (options.stats) app.route("/api", createStatsRoutes(options.stats));
+  if (options.schedule) app.route("/api", createScheduleRoutes(options.schedule));
+  if (options.testClock)
+    app.post("/api/test/clock/advance", async (c) => {
+      const body = await c.req.json().catch(() => null);
+      const parsed = z.strictObject({ ms: z.number().int().min(0) }).safeParse(body);
+      if (!parsed.success)
+        return c.json(
+          { error: { code: "invalid_input", message: "ms を指定してください。" } },
+          400,
+        );
+      if (!options.schedule)
+        return c.json(
+          { error: { code: "runner_unavailable", message: "ランナーにつながりません。" } },
+          503,
+        );
+      return options.schedule.runner().forward("POST", "/test/clock/advance", parsed.data);
+    });
   if (options.recap) app.route("/api/conversations", createRecapRoutes(options.recap));
 
   if (options.workspace) {

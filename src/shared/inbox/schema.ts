@@ -4,6 +4,7 @@ import { agentSchema } from "../agent";
 import { workTimeSchema } from "../activity/work-time";
 import { mergeStatusSchema } from "../conversation/merge-status";
 import { prMergeStatusSchema } from "../conversation/pr-merge-status";
+import { scheduleTaskSummarySchema } from "../schedule/task";
 
 export const sectionNames = ["decision", "instruction", "working"] as const;
 export const reasonSchema = z.enum([
@@ -82,6 +83,8 @@ export const inboxCardSchema = z.strictObject({
     .nullable(),
   merge: mergeStatusSchema.nullable(),
   prMerge: prMergeStatusSchema.nullable(),
+  scheduleTasks: z.array(scheduleTaskSummarySchema).optional(),
+  scheduleTaskCount: z.number().optional(),
 });
 export const inboxResponseSchema = z.strictObject({
   columns: z.array(
@@ -115,7 +118,13 @@ export const projectsResponseSchema = z.strictObject({
       }),
       conversationTotal: z.number(),
       conversations: z.array(
-        z.strictObject({ id: z.string(), title: z.string(), ...treeConversationItem }),
+        z.strictObject({
+          id: z.string(),
+          title: z.string(),
+          ...treeConversationItem,
+          scheduleTasks: z.array(scheduleTaskSummarySchema).optional(),
+          scheduleTaskCount: z.number().optional(),
+        }),
       ),
       terminals: z.array(
         z.strictObject({ id: z.string(), worktreeId: z.string().nullable(), name: z.string() }),

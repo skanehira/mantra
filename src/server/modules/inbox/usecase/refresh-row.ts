@@ -224,6 +224,8 @@ export function evaluateConversation(
       tree: null,
       merge: conversation.merge ?? null,
       prMerge,
+      scheduleTasks: closed ? [] : (conversation.scheduleTasks ?? []),
+      scheduleTaskCount: closed ? 0 : (conversation.scheduleTaskCount ?? 0),
     };
   }
   return { cardPlacement, row, card };

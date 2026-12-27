@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentEnvironment,
+  fakeClockEnabled,
   fireworksEnvironment,
   inboxClosedShown,
   ollamaCloudEnvironment,
@@ -45,6 +46,16 @@ describe("起動の環境変数", () => {
       "server",
       { NODE_ENV: "production", MANTRA_BUILD_OUT_DIR: ".mantra-prod/dist" },
       "本番では MANTRA_BUILD_OUT_DIR を指定できません。",
+    ],
+    [
+      "runner",
+      { NODE_ENV: "production", MANTRA_FAKE_CLOCK: "1" },
+      "本番では MANTRA_FAKE_CLOCK を指定できません。",
+    ],
+    [
+      "server",
+      { NODE_ENV: "production", MANTRA_FAKE_CLOCK: "1" },
+      "本番では MANTRA_FAKE_CLOCK を指定できません。",
     ],
     [
       "runner",
@@ -119,6 +130,7 @@ describe("起動の環境変数", () => {
       appRepository: null,
       logLevel: "info",
       production: false,
+      fakeClock: false,
     });
     expect(
       readEnvironment(
@@ -144,7 +156,30 @@ describe("起動の環境変数", () => {
       appRepository: null,
       logLevel: "info",
       production: true,
+      fakeClock: false,
     });
+  });
+
+  it.each(["runner", "server"] as const)(
+    "%s は MANTRA_FAKE_CLOCK=1 のとき偽物の時計を使う設定を返す",
+    (role) => {
+      expect(
+        readEnvironment(role, { MANTRA_FAKE_CLOCK: "1" }, "/home/test", () => false)._unsafeUnwrap()
+          .fakeClock,
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      "NODE_ENV=production と MANTRA_FAKE_CLOCK=1",
+      { NODE_ENV: "production", MANTRA_FAKE_CLOCK: "1" },
+      false,
+    ],
+    ["MANTRA_FAKE_CLOCK=1", { MANTRA_FAKE_CLOCK: "1" }, true],
+    ["MANTRA_FAKE_CLOCK が無い", {}, false],
+  ] as const)("開発の入口の偽物の時計は %s のとき %j になる", (_label, env, expected) => {
+    expect(fakeClockEnabled(env)).toBe(expected);
   });
 
   it.each([

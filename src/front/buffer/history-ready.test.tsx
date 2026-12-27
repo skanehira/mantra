@@ -210,7 +210,7 @@ it.each([
           within(region())
             .getAllByRole("button")
             .map((el) => el.getAttribute("aria-label") ?? textWithoutIcons(el)),
-        ).toEqual(["一覧", "ツリーを検索", "要対応 0 件", "統計", "設定", "ヘルプ"]);
+        ).toEqual(["一覧", "ツリーを検索", "要対応 0 件", "定期タスク", "統計", "設定", "ヘルプ"]);
       const initiator =
         newer === "main" || newer === "default" || newer === "search"
           ? editor(mainRegion())

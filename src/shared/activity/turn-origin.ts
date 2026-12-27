@@ -4,7 +4,7 @@ export type TurnEvent = { seq: number; type: string; payload: unknown };
 export type TurnOrigin = "developer" | "flow";
 export type LastTurn = { startSeq: number; origin: TurnOrigin | null };
 
-const developerOrigins = ["developer", "stock", "queued", "interrupt", "answer_text"];
+const developerOrigins = ["developer", "stock", "queued", "interrupt", "answer_text", "schedule"];
 const subagentOutputTypes = ["assistant_text", "tool_use", "tool_result", "diff"];
 const heldCounts = ["alive", "unresponsive"];
 const memberCounts = [...heldCounts, "child"];

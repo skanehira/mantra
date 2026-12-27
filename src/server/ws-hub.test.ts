@@ -220,6 +220,21 @@ it("ランナーの利用枠の知らせを、購読によらず全部の接続�
   });
 });
 
+it("ランナーの schedule の知らせを、購読によらず全部の接続へ app の schedule_changed で送る", () => {
+  conversation("c1", 2);
+  const hub = new WsHub(database.sqlite);
+  const watching = client();
+  const other = client();
+  hub.add(watching.socket);
+  hub.add(other.socket);
+  hub.receive(watching.socket, { op: "subscribe", topic: "conversation:c1", after: 2 });
+  hub.notice({ kind: "schedule" });
+  expect({ watching: watching.sent, other: other.sent }).toEqual({
+    watching: [{ topic: "app", seq: 1, type: "schedule_changed", payload: {} }],
+    other: [{ topic: "app", seq: 1, type: "schedule_changed", payload: {} }],
+  });
+});
+
 it("所属が変わらない端末や設定の変更を inbox に明示する", () => {
   const hub = new WsHub(database.sqlite);
   const c = client();

@@ -18,6 +18,13 @@ it.each([
   { url: "/improvements", screen: { kind: "improvements" } },
   { url: "/improvements/i1", screen: { kind: "improvement", id: "i1" } },
   { url: "/improvements/progress", screen: { kind: "improvements-progress" } },
+  { url: "/schedule", screen: { kind: "schedule" } },
+  { url: "/schedule/new", screen: { kind: "schedule-new" } },
+  { url: "/schedule/t1", screen: { kind: "schedule-task", id: "t1", tab: "rules" } },
+  {
+    url: "/schedule/t1?tab=records",
+    screen: { kind: "schedule-task", id: "t1", tab: "records" },
+  },
   { url: "/projects/p1/import", screen: { kind: "unavailable" } },
 ])("URL $url をスマホの画面に振り分ける", ({ url, screen }) => {
   expect(phoneScreen(url)).toEqual(screen);

@@ -2536,7 +2536,7 @@ function convNameOf(v) { return (v.created === "source" ? CREATED.source : typeo
 const convName = convNameOf;
 const titleOf = (v) => ({
   home: "一覧", project: `プロジェクト ${v.project}`,
-  conv: `${v.project} / ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案", "improvements-progress": "改善案",
+  conv: `${v.project} / ${convName(v)}`, file: v.file, grep: "ファイルの中身を検索", search: "会話を検索", help: "ヘルプ", settings: "設定", usage: "利用量", improvements: "改善案", "improvements-progress": "改善案", schedule: "定期タスク",
   terminal: "ターミナル", 404: "見つかりません", offline: "サーバーにつながりません", loading: "読み込み中",
 }[v.s] || v.s);
 
@@ -3328,7 +3328,7 @@ function Spin() {
 }
 const BOARD_LOCAL = ["h", "l", "j", "k", "gg", "G", "0", "^", "$", "<C-d>", "<C-u>", "yy", "<Esc>", "dd", "cc", "i", "a", "<CR>"];
 const BOARD_SEQS = [...BOARD_LOCAL, ...KEYS.map(([k]) => k).filter((k) => !BOARD_LOCAL.includes(k))];
-function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine, drag, multi }) {
+function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, onView, onFocus, onLine, drag, multi, scheduleMark }) {
   if (crash) throw new Error("demo");
   const host = useRef(null), cards = useRef([]), seq = useRef(""), count = useRef(""), latest = useRef({});
   const fit = (n) => Math.max(0, Math.min(lines.length - 1, n));
@@ -3390,7 +3390,7 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
     <div ref={host} tabIndex={0} role="grid" aria-label="ボード" data-sketch-change="kanban:一覧をカンバンにする" className={"bd" + (drag ? " bd--dragging" : "")} onKeyDown={onKeyDown} onFocus={() => latest.current.onFocus?.()}>
       <div className="bd-cols" data-sketch-change="board-width:カラムの幅">
         {columns.map((c) => { const xs = lines.flatMap((l, i) => (l.col === c ? [i] : [])), n = xs.filter((i) => lines[i].k === "card").length; const dragSource = drag?.from === c, dragTarget = drag?.to === c; return (
-          <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "") + (multi?.target === c ? " bd-target" : "")} aria-label={c}>
+          <section key={c} className={"bd-col" + (dragSource ? " bd-drag-source" : "") + (dragTarget ? (drag.side === "after" ? " bd-drop-after" : " bd-drop-before") : "") + (multi?.target === c ? " bd-target" : "")} style={scheduleMark ? { overflow: "visible" } : undefined} aria-label={c}>
             {dragTarget ? <div className="bd-drag-ghost" aria-hidden="true"><span>{drag.from}</span><span className="bd-n">{lines.filter((l) => l.col === drag.from && l.k === "card").length}</span></div> : null}
             <div className="bd-colhead" {...(c === "要対応" ? { "data-sketch-change": "inbox-order:更新が新しい順" } : {})}><span>{c}</span>{c === "要対応" && n ? <span className="bd-hot">{n}</span> : <span className="bd-n">{n}</span>}{multi?.target === c && <span className="bd-target-tag">移動先</span>}</div>
             {xs.map((i) => { const l = lines[i], on = i === cur ? " bd-cur" : "";
@@ -3407,7 +3407,7 @@ function Board({ lines, columns, posKey, startLine, crash, act, onKeys, onMode, 
                     {l.prog && <div className="bd-prog" data-sketch-change="inbox-progress:進捗の行" title={l.prog}>{l.prog}</div>}
                     {l.pct != null && <div className="bd-bar" role="progressbar" aria-valuenow={l.pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${l.pct}%` }} /></div>}
                   </div>
-                  {(l.l3 || l.showAgo) && <div className="bd-foot" {...(l.note ? { "data-sketch-change": "inbox-progress:待ちは補足へ" } : {})}><span className={l.tool ? "bd-tool" : l.note ? `bd-note${l.alert ? " bd-alert" : ""}` : ""}>{l.state && <span className="bd-state">{l.state}</span>}{l.l3 && (l.l3.includes("\n") ? <span className="bd-foot-lines">{l.l3.split("\n").map((line) => <span key={line}>{line}</span>)}</span> : <span>{l.l3}</span>)}</span>{l.showAgo && <span className="bd-ago">{l.ago}</span>}</div>}
+                  {(l.l3 || l.showAgo || (scheduleMark && l.title === "予約の変更画面を作る")) && <div className="bd-foot" {...(l.note ? { "data-sketch-change": "inbox-progress:待ちは補足へ" } : {})}><span className={l.tool ? "bd-tool" : l.note ? `bd-note${l.alert ? " bd-alert" : ""}` : ""}>{l.state && <span className="bd-state">{l.state}</span>}{l.l3 && (l.l3.includes("\n") ? <span className="bd-foot-lines">{l.l3.split("\n").map((line) => <span key={line}>{line}</span>)}</span> : <span>{l.l3}</span>)}</span>{scheduleMark && l.title === "予約の変更画面を作る" ? <span className="relative inline-flex items-center" data-sketch-change="schedule:一覧のカードの時計"><span aria-label="定期タスク 2 件" className="inline-flex text-muted"><NavGlyph name="clock" size={13} /></span><span className="absolute right-0 top-6 z-30 w-[17rem] rounded-md border border-line bg-surface p-2 text-[12px] font-normal shadow-lg"><span className="block text-ink">デプロイの確認</span><span className="block text-muted">毎日 09:00 · 次 12/28 09:00</span><span className="mt-1 block text-ink">見張りの PR チェック</span><span className="block text-muted">15 分ごと · 次 12/27 17:45</span></span></span> : null}{l.showAgo && <span className="bd-ago">{l.ago}</span>}</div>}
                 </div>); })}
             {!xs.length && <div className="bd-empty">{c}はありません</div>}
           </section>); })}
@@ -4726,7 +4726,7 @@ function Preferences({v,conf,setConf,act,back,paused,space,improvementError,setM
 }
 
 const NavGlyph=({name,size=16})=><span aria-hidden="true" className="nf" style={{fontSize:size}}>{({
-  board:"\uEBEB", stats:"\uEB03", settings:"\uEB51", help:"\uEB32", chat:"\uEA6B", x:"\uEA76", improvements:"\uEC1F"
+  board:"\uEBEB", stats:"\uEB03", settings:"\uEB51", help:"\uEB32", chat:"\uEA6B", x:"\uEA76", improvements:"\uEC1F", schedule:"\uEA82", clock:"\uEA82"
 })[name]}</span>;
 function TreeTip({tip}){
   const ref=useRef(null);
@@ -4871,7 +4871,7 @@ function SideNav({space,initialQuery,longTitle,lines,urgentCards,stateOf,countOf
         })}
       </>
     </div>
-    <div className="sn-foot">{(()=>{const n=index("improvements"),c=lines[n]?.impCount||0,w=impWork(),chip=c>0&&<span className="sn-chip" style={w?{marginLeft:"auto"}:undefined} title={`レビューを待つ改善案 ${c} 件`}>{c}</span>;return <button {...attrs("improvements",n)} className="sn-imp" style={w?{height:"auto"}:undefined} data-sketch-change={w?"imp-work:作業中の表示":"improvements:ツリーの改善案"} aria-label={["改善案",w?.text,w?.prog,c?`レビューを待つ改善案 ${c} 件`:null].filter(Boolean).join("、")} onClick={()=>open({s:"improvements"})}>{w?<span className="flex flex-col w-full items-stretch py-1.5"><span className="flex items-center gap-1.5"><ImpSpin/>改善案{chip}</span><span className="text-[12px] text-doing font-normal pl-[21px] text-left leading-5">{w.text}</span>{w.prog&&<><span className="text-[12px] text-muted font-normal pl-[21px] text-left leading-5 tabular-nums">{w.prog}</span><span className="bd-bar" style={{"--tone":"var(--doing)",margin:"3px 0 0 21px"}}><span style={{width:w.pct+"%"}}/></span></>}</span>:<><NavGlyph name="improvements"/>改善案{chip}</>}</button>})()}<span className="inline-flex flex-1" data-sketch-change="stats:ツリーの統計">{foot("stats","統計")}</span>{foot("settings","設定")}{foot("help","ヘルプ")}</div>
+    <div className="sn-foot">{(()=>{const n=index("improvements"),c=lines[n]?.impCount||0,w=impWork(),chip=c>0&&<span className="sn-chip" style={w?{marginLeft:"auto"}:undefined} title={`レビューを待つ改善案 ${c} 件`}>{c}</span>;return <button {...attrs("improvements",n)} className="sn-imp" style={w?{height:"auto"}:undefined} data-sketch-change={w?"imp-work:作業中の表示":"improvements:ツリーの改善案"} aria-label={["改善案",w?.text,w?.prog,c?`レビューを待つ改善案 ${c} 件`:null].filter(Boolean).join("、")} onClick={()=>open({s:"improvements"})}>{w?<span className="flex flex-col w-full items-stretch py-1.5"><span className="flex items-center gap-1.5"><ImpSpin/>改善案{chip}</span><span className="text-[12px] text-doing font-normal pl-[21px] text-left leading-5">{w.text}</span>{w.prog&&<><span className="text-[12px] text-muted font-normal pl-[21px] text-left leading-5 tabular-nums">{w.prog}</span><span className="bd-bar" style={{"--tone":"var(--doing)",margin:"3px 0 0 21px"}}><span style={{width:w.pct+"%"}}/></span></>}</span>:<><NavGlyph name="improvements"/>改善案{chip}</>}</button>})()}<button {...attrs("schedule",index("schedule"))} className="sn-imp" data-sketch-change="schedule:ツリーの定期タスク" onClick={()=>open({s:"schedule"})}><NavGlyph name="schedule"/>定期タスク</button><span className="inline-flex flex-1" data-sketch-change="stats:ツリーの統計">{foot("stats","統計")}</span>{foot("settings","設定")}{foot("help","ヘルプ")}</div>
     {tip&&<TreeTip tip={tip}/>}
   </nav>;
 }
@@ -5209,6 +5209,7 @@ function PC() {
     { k: "item", t: "＋ プロジェクトを登録する", act: "project", cls: "text-accent" },
     { k: "head", t: "アプリ" },
     { k: "item", t: "改善案", go: { s: "improvements" }, impCount },
+    { k: "item", t: "定期タスク", go: { s: "schedule" } },
     { k: "item", t: "統計", go: { s: "stats" } }, { k: "item", t: "設定", go: { s: "settings" } }, { k: "item", t: "ヘルプ", go: { s: "help" } },
   ];
   let mainLines = v.s === "home" ? boardLines(seen, hidden, waiting).filter((c) => inSpace(c.project))
@@ -5256,7 +5257,7 @@ function PC() {
   /* ツリーにもボードと同じ状態を出す。「一覧」の下に要対応のセクションを置き、判断待ちと指示待ちの会話をそこにも並べる。
      要対応の中はボードの要対応のカラムと同じ並びにし、行の右にプロジェクトの名前を出す。プロジェクトの下には要対応のものも含めて残し、行のセクションに入らない完了や設計完了の会話は出さない (見本では完了のカラムの会話を外す)。会話は始めた順のまま動かさない。
      会話の行は印の桁に状態の記号を置き、プロジェクトの見出しには判断待ち・指示待ち・作業中の件数を出す。開いている行は、印の桁ではなく行の地と太字で示す。分割が 2 つ以上のときは、操作中の分割ウィンドウで開いている行の題名とアイコンを accent の色にする */
-  const isMainNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" || l.go.s === "stats" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
+  const isMainNow = (l) => !!l.go && (l.go.s === "home" || l.go.s === "settings" || l.go.s === "help" || l.go.s === "improvements" || l.go.s === "stats" || l.go.s === "schedule" ? v.s === l.go.s : l.go.s === "terminal" ? v.s === "terminal" && l.go.project === project && l.term === (termAt ?? wt) : l.go.s === "project" ? v.s === "project" && v.project === l.go.project : chatV && (v.s === "conv" || v.s === "issue" || v.s === "file") && goKey(l.go) === goKey(chatV));
   const pane2Other = panesDemo?.other ?? "注文 CSV の文字化けを直す";
   const pane2Index = (PROJECTS.find((p) => p.id === project)?.convs ?? []).indexOf(pane2Other);
   const pane2Go = panesDemo?.second === "other" ? { s: "conv", project, conv: pane2Index >= 0 ? pane2Index : 3 } : null;
@@ -5936,7 +5937,7 @@ function PC() {
     : focus === "tree" ? [["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Ctrl+w l", "主のウィンドウへ"]]
     : v.s === "home" ? [["●", "未読"], ["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["/", "検索"], ["Space n", "会話を始める"], ["Space", "ほかのキー"]]
     : v.s === "project" ? [["h / l", "カラムを移る"], ["Enter", "開く"], ["dd", "締めくくる", "row-dd:dd の案内"], ["Space n", "会話を始める"], ["-", "戻る"]]
-    : v.s === "improvements" || v.s === "improvements-progress" ? []
+    : v.s === "improvements" || v.s === "improvements-progress" || v.s === "schedule" ? []
     : v.s === "terminal" ? [["i", "入力へ戻る"], ["-", "戻る"]]
     : working ? [["i", "指示を預ける"], ["Space x", "AI を止める"], ...tabHint, ["Space t", "タイムライン"], ["-", "戻る"]]
     : chat ? [...(right ? [["Ctrl+w l", "右へ"]] : []), ["i", "入力"], ["Space q", "質問"], ["Space c", "指示"], ...tabHint.slice(0, 1), ["-", "戻る"], ["Space", "ほかのキー"]]
@@ -6016,7 +6017,7 @@ function PC() {
         <div className="split-row flex min-h-0 min-w-0 flex-1" style={panesDemo?.ratio ? { flexGrow: panesDemo.ratio } : undefined}>
         <Frame edge={treeOpen ? true : "bare"} change={treeOpen ? undefined : "tree-toggle:ツリーの幅まで広がる"} dark={v.s === "terminal"} title={mainTitle} focused={activePane === "main"} sub={keymap || pref ? null : sub}
           heading={keymap ? <span className="inline-flex items-center gap-3 text-[14px]"><button onClick={back} className="text-muted font-medium hover:underline">‹ 設定</button><span className="text-muted font-normal">/</span>キーの割り当て</span> : null}
-          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" || v.s === "improvements-progress" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : null}>
+          right={pref ? <div className="pr-hint"><kbd>h</kbd><kbd>l</kbd><span>タブ切り替え</span><kbd>j</kbd><kbd>k</kbd><span>移動</span><kbd>Tab</kbd><span>次の項目</span><kbd>Enter</kbd>決定</div> : keymap ? <span className="km-shortcuts text-[12px] font-medium text-muted pr-2">h / l　場面の切り替え　　j / k　移動　　Enter　編集</span> : v.s === "improvements" || v.s === "improvements-progress" || v.s === "schedule" ? null : v.s === "terminal" && mode === "TERMINAL" ? <span data-sketch-change="statusline:戻るキーの案内" className="text-[12px] font-normal shrink-0"><Hint items={[["Ctrl+]", "Normal へ"]]} /></span> : v.scheduleClock ? <span className="relative flex shrink-0 items-center" data-sketch-change="schedule:会話の見出しの時計"><button type="button" aria-label="定期タスク 2 件" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-raised"><NavGlyph name="clock" size={15} /></button><span role="menu" aria-label="定期タスク" className="absolute right-0 top-8 z-30 w-[18rem] rounded-md border border-line bg-surface py-1 text-[13px] font-normal shadow-lg"><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">デプロイの確認</span><span className="block text-[12px] text-muted">毎日 09:00 · 次 12/28 09:00</span></button><button role="menuitem" className="block w-full px-3 py-2 text-left hover:bg-raised"><span className="block text-ink">見張りの PR チェック</span><span className="block text-[12px] text-muted">15 分ごと · 次 12/27 17:45</span></button></span></span> : null}>
           <Boundary scope="ウィンドウ" onReset={() => setCrash(false)} onHome={() => { setCrash(false); open({ s: "home" }); }}>
             {pref ? <Preferences key={space+hist.length+key} {...{v,setConf,act,back,paused,space,improvementError,setMode,spaces}} moveProject={name=>{if(name!==settingConf.ワークスペース)setFieldValue({field:"ワークスペース"},name)}} conf={settingConf}
                 command={()=>onAct("main")("cmd")} returning={prefLast.current==="keymap"} blocked={!!(registration||input)} focusMain={()=>{if(prefLast.current==="keymap")prefLast.current=null;setFocus("main")}}/> : keymap ? <KeymapSettings conf={conf} setConf={setConf} demo={keyDemo} back={back} setMode={setMode} onFocus={() => setFocus("main")} />
@@ -6029,9 +6030,10 @@ function PC() {
                   <button className={BTN} onClick={register}>＋ プロジェクトを登録する</button>
                 </div>
               </div>
-              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi}
+              : v.s === "home" || v.s === "project" ? <Board key={space + key} posKey={space + key} lines={mainMenu} columns={boardCols(v.s === "project" ? v.project : null)} crash={crash} drag={columnDrag} multi={multi} scheduleMark={v.scheduleMark}
                   {...bufProps("main")} />
               : v.s === "improvements" ? <ImpConvPage key={key} open={open} states={impStates} none={impNone} round={impRound} demo={impConvDemo || {}} stopped={impStopped} failed={impRoundFailed} retry={impRetry} />
+              : v.s === "schedule" ? <SchedulePage key={key} v={v} open={open} />
               : v.s === "improvements-progress" ? <ImprovementsProgressPage key={key} demo={load("pc.impProgress", "running")} open={open} />
               : itemMain ? <ItemWindow key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} change={v.s === "settings" || v.s === "issueForm" ? "15:値の欄" : "15:部品のウィンドウ"}
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
@@ -6231,6 +6233,7 @@ const ICONS = {
   stop: "\uEAD7",
   more: "\uEA7C",
   down: "\uEAB4",
+  clock: "\uEA82",
 };
 /* スマホの会話の画像 (phone.md「会話の画像」)。見本の画像はスケッチの中で描く架空のスクリーンショット */
 const P_SHOT = (w, h, c) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'><rect width='${w}' height='${h}' fill='#f4f4f5'/><rect width='${w}' height='${h * 0.12}' fill='${c}'/><rect x='${w * 0.06}' y='${h * 0.22}' width='${w * 0.5}' height='${h * 0.07}' rx='4' fill='#d4d4d8'/><rect x='${w * 0.06}' y='${h * 0.36}' width='${w * 0.88}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.46}' width='${w * 0.8}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.62}' width='${w * 0.3}' height='${h * 0.12}' rx='6' fill='${c}'/></svg>`);
@@ -6391,6 +6394,7 @@ function PWorkList({ groups, project, seen, openRow, sample, top }) {
           {unread && <span className="absolute -left-3.5 top-[7.5px] rounded-full w-[7px] h-[7px] bg-accent" role="img" aria-label="未読" />}
           {sign}
           <span className={"p-subject flex-1 min-w-0 truncate " + (unread ? "font-bold" : "")}>{x.title}</span>
+          {sample === "schedule-mark" && item === LIST[1] && <span aria-label="定期タスク 2 件" data-sketch-change="schedule:一覧の行の時計" className="nf shrink-0 text-muted" style={{ fontSize: 13 }}>{""}</span>}
           {!isDone && <span className="p-time shrink-0 text-xs text-muted">{showUpdate ? "更新 " : ""}{x.ago}</span>}
         </span>
         {x.answers > 0 && <span className="block text-xs text-muted">スレッドの回答 {x.answers} 件</span>}
@@ -6843,7 +6847,7 @@ function Phone() {
         <div className="flex-1 overflow-auto">{q.trim() ? (PROJECTS.flatMap((p) => rowsOf(p.id)).filter((x) => x.title.includes(q.trim())).map((x) => <SearchRow key={x.project + x.title} x={x} />).concat(PROJECTS.flatMap((p) => rowsOf(p.id)).some((x) => x.title.includes(q.trim())) ? [] : [<p key="none" className="px-4 py-3 text-[13px] text-muted">「{q.trim()}」を含む 会話はありません</p>])) : <p className="px-4 py-3 text-[13px] text-muted">題名と会話の中身から探します</p>}</div>
       </>))}
       {s.p === "chat" && (<>
-        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : s.x.worktreePrep === "preparing" ? "worktree を作成中" : s.x.worktreePrep === "failed" ? "worktree を作成できませんでした" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
+        <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : s.x.worktreePrep === "preparing" ? "worktree を作成中" : s.x.worktreePrep === "failed" ? "worktree を作成できませんでした" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}{s.x.scheduleClock && <IconBtn label="定期タスク 2 件" d={ICONS.clock} onClick={() => setSheet("schedule")} tone="text-muted" />}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
         {s.x.mergeApproval ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
             <div className="border-l-2 border-line pl-3 space-y-2">
@@ -7309,6 +7313,84 @@ function Phone() {
           {s.kind === "files" && FILES.map((f) => <button key={f.t} disabled={f.k === "dir"} className="block w-full min-h-[44px] px-4 text-left border-b border-line font-mono text-[13px] whitespace-pre disabled:text-muted" onClick={() => say("プロトタイプでは、ファイルの中身を省略しています")}>{f.t}</button>)}
         </div>
       </>)}
+      {s.p === "schedule" && (<>
+        <Top title="定期タスク" right={<button type="button" className="h-11 px-3 text-[13px] font-bold text-accent" onClick={() => go({ p: "schedule-new" })}>新規</button>} />
+        <div className="flex gap-2 border-b border-line bg-surface px-3 py-2">
+          <PhoneSelect defaultValue="有効" aria-label="状態" className="w-[7.5rem] shrink-0"><option>すべて</option><option>有効</option><option>一時停止</option><option>終了</option></PhoneSelect>
+          <input readOnly data-1p-ignore="" placeholder="題名と指示で検索" aria-label="定期タスクを検索" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-ground px-3 text-[16px]" />
+        </div>
+        <div className="flex-1 overflow-auto" data-sketch-change="schedule:スマホの一覧">
+          {s.empty ? <p className="px-4 py-6 text-[14px] text-muted">定期タスクはありません</p> : SCHEDULE_TASKS.filter((t) => t.status === "有効").sort((a, b) => a.next.localeCompare(b.next)).map((t) => (
+            <button key={t.id} type="button" onClick={() => go({ p: "schedule-task", id: t.id })} className="block min-h-[56px] w-full border-b border-line px-4 py-2 text-left active:bg-raised">
+              <span className="block text-[15px] font-medium">{t.title}</span>
+              <span className="block truncate text-[12px] text-muted">{t.status} · {t.kind}{t.next ? ` · 次 ${t.next}` : ""}{t.error ? ` · 配達できません: ${t.error}` : ""}</span>
+            </button>
+          ))}
+        </div>
+        <StatusRow />
+      </>)}
+      {s.p === "schedule-task" && (() => {
+        const t = SCHEDULE_TASKS.find((x) => x.id === s.id) ?? SCHEDULE_TASKS[0];
+        const tab = s.tab === "records" ? "記録" : "ルール";
+        const fld = "w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]";
+        return (<>
+          <Bar title="定期タスク" sub={t.title} />
+          <div className="flex border-b border-line bg-surface" role="tablist" aria-label="定期タスクの表示">
+            <button type="button" role="tab" aria-selected={tab === "ルール"} onClick={() => go({ p: "schedule-task", id: t.id })} className={`min-h-[44px] flex-1 border-b-2 text-[15px] ${tab === "ルール" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>ルール</button>
+            <button type="button" role="tab" aria-selected={tab === "記録"} onClick={() => go({ p: "schedule-task", id: t.id, tab: "records" })} className={`min-h-[44px] flex-1 border-b-2 text-[15px] ${tab === "記録" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>記録</button>
+          </div>
+          <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
+            {tab === "記録" ? <>
+              <p className="text-[12px] text-muted">新しい順に 20 件ずつ読み込みます。</p>
+              {SCHEDULE_RECORDS.map((r, i) => <div key={i} className="mt-3 rounded-lg border border-line bg-surface p-3">
+                <div className="flex items-center gap-2 text-[12px] text-muted"><span className="font-mono text-ink">{r.at}</span><button type="button" className="rounded border border-line px-2 text-accent">会話「{r.conv}」を開く</button>{i === 1 ? <button type="button" disabled className="rounded border border-line px-2 text-muted">会話が見つかりません</button> : null}</div>
+                <p className="mt-1 text-[14px] leading-5">{r.prompt}</p>
+              </div>)}
+              <button type="button" className="mt-3 h-11 w-full rounded-lg border border-line bg-surface text-[15px]">さらに読み込む</button>
+              {s.pruned ? <p className="mt-3 text-[12px] text-muted">古い配達の記録は消えました (タスクごとに最新 200 件・30 日分を残します)</p> : null}
+            </> : <>
+              {t.status !== "有効" ? <p className="mb-3 rounded-lg border border-line bg-raised px-3 py-2 text-[13px]">{t.status === "終了" ? "終了しました。時刻を変えると有効に戻ります。" : "一時停止中です。"}</p> : null}
+              {t.error || s.unavailable ? <p role="alert" className="mb-3 rounded-lg border border-wait bg-ground px-3 py-2 text-[13px] text-wait">配達できません: {t.error || "配達先の会話が閉じています。開き直すと配達できます。"}</p> : null}
+              <div className="flex flex-col gap-3">
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" value={t.title} className={fld} /></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={3} value={t.prompt} className={fld} /></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue={t.targetKind}><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue={t.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
+                {t.targetKind === "既存の会話" ? <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">会話</span><PhoneSelect defaultValue={t.conversation}><option>{t.conversation}</option></PhoneSelect><span className="mt-1 block text-[12px] text-muted">会話「{t.conversation}」は開いています</span></label> : <span className="-mt-1 block text-[12px] text-muted">配達先: {t.target}</span>}
+                <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[t.timing]}><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect>
+                  <span className="mt-2 flex flex-wrap items-end gap-2">
+                    {t.timing === "once" ? <><input readOnly data-1p-ignore="" value={t.at || "2026-12-27"} aria-label="日付" className={fld + " max-w-[10rem]"} /><input readOnly data-1p-ignore="" value={t.time || "09:00"} aria-label="時刻" className={fld + " max-w-[7rem]"} /></> : null}
+                    {t.timing === "interval" ? <><input readOnly data-1p-ignore="" value={t.interval || "15"} aria-label="間隔" className={fld + " max-w-[6rem]"} /><PhoneSelect aria-label="単位" className="max-w-[6rem]"><option>分</option><option>時間</option></PhoneSelect></> : null}
+                    {t.timing === "daily" || t.timing === "weekly" || t.timing === "monthly" ? <input readOnly data-1p-ignore="" value={t.time || "09:00"} aria-label="時刻" className={fld + " max-w-[7rem]"} /> : null}
+                    {t.timing === "weekly" ? <span className="flex gap-1">{["月", "火", "水", "木", "金", "土", "日"].map((d) => <span key={d} className={`inline-flex h-11 w-9 items-center justify-center rounded-lg border ${t.weekdays.includes(d) ? "border-accent bg-sel text-accent" : "border-line"}`}>{d}</span>)}</span> : null}
+                    {t.timing === "cron" ? <input readOnly data-1p-ignore="" value={t.cron} aria-label="cron の式" className={fld + " max-w-[12rem] font-mono"} /> : null}
+                  </span>
+                  <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。頻度: {t.kind}</span></label>
+              </div>
+              <div className="mt-4 flex gap-2"><button type="button" className="h-11 flex-1 rounded-lg bg-accent text-[15px] font-bold text-surface">保存する</button><button type="button" className="h-11 flex-1 rounded-lg border border-line bg-surface text-[15px]">変更を取り消す</button></div>
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
+                <button type="button" className="h-11 rounded-lg border border-line bg-surface px-4 text-[15px]">{t.status === "一時停止" ? "再開" : "一時停止"}</button>
+                <button type="button" disabled={!!t.error || s.unavailable} className={`h-11 rounded-lg border border-line bg-surface px-4 text-[15px] ${t.error || s.unavailable ? "text-muted" : ""}`}>今すぐ実行</button>
+                <button type="button" className="ml-auto h-11 rounded-lg border border-wait px-4 text-[15px] text-wait">削除する</button>
+              </div>
+            </>}
+          </div>
+          <StatusRow />
+        </>);
+      })()}
+      {s.p === "schedule-new" && (<>
+        <Bar title="新しい定期タスク" sub="時刻になったら指示を届けます" />
+        <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6">
+          <div className="flex flex-col gap-3">
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">定期タスクの名前</span><input readOnly data-1p-ignore="" placeholder="例: デプロイの確認" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">指示</span><textarea readOnly data-1p-ignore="" rows={4} placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px]" /></label>
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">配達先</span><PhoneSelect defaultValue="最初の実行で会話を作り、使い回す"><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></PhoneSelect></label>
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">プロジェクト</span><PhoneSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</PhoneSelect></label>
+            <label className="block"><span className="mb-1 block text-[12px] font-bold text-muted">実行時刻</span><PhoneSelect defaultValue="1 回"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></PhoneSelect><span className="mt-2 flex gap-2"><input readOnly data-1p-ignore="" value="2026-12-27" aria-label="日付" className="h-11 max-w-[10rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /><input readOnly data-1p-ignore="" value="18:30" aria-label="時刻" className="h-11 max-w-[7rem] rounded-lg border border-line bg-ground px-3 text-[16px]" /></span><span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span></label>
+          </div>
+        </div>
+        <Foot><button type="button" onClick={() => go({ p: "schedule-task", id: "st1" })} className="h-12 flex-1 rounded-lg bg-accent font-bold text-surface">作成する</button><button type="button" onClick={pop} className="h-12 flex-1 rounded-lg border border-line bg-surface">やめる</button></Foot>
+      </>)}
       {s.p === "unavailable" && (<>
         <Bar title="開けない画面" sub="PC だけの画面" />
         <div data-sketch-change="phone:PC だけの画面" className="flex-1 px-4 py-6 text-[15px] leading-6"><p>この画面はスマホでは開けません。PC で開いてください</p><button className="mt-3 h-11 px-4 rounded-lg border border-line font-bold" onClick={() => setStack([{ p: "inbox" }])}>一覧へ戻る</button></div>
@@ -7322,6 +7404,16 @@ function Phone() {
         </div>
         <Foot><span data-sketch-change="newconv:始めるだけのボタン" className="flex-1 flex"><button className="flex-1 h-12 rounded-lg bg-accent text-ground font-bold" onClick={() => setStack((st) => [...st.slice(0, -1), { p: "chat", x: NEW_CONV(s.id || "shop-api") }])}>始める</button></span></Foot>
       </>)}
+      {sheet === "schedule" && <PSheet onClose={closeSheet} title="定期タスク">
+        <div className="-mx-4" data-sketch-change="schedule:スマホの会話の時計のシート">
+          {[{ id: "st1", title: "デプロイの確認", meta: "毎日 09:00 · 次 12/28 09:00" }, { id: "st2", title: "見張りの PR チェック", meta: "15 分ごと · 次 12/27 17:45" }].map((t) => (
+            <button key={t.id} type="button" onClick={() => { setSheet(null); go({ p: "schedule-task", id: t.id }); }} className="block min-h-[48px] w-full border-b border-line px-4 py-2 text-left active:bg-raised">
+              <span className="block text-[15px] font-medium">{t.title}</span>
+              <span className="block text-[12px] text-muted">{t.meta}</span>
+            </button>
+          ))}
+        </div>
+      </PSheet>}
       {sheet === "more" && <PSheet onClose={closeSheet} title="この会話">
         <div data-sketch-change="settings-entry:「会話の設定」を外す">
         {[["timeline", "タイムライン", "50.00%"], ["files", "ファイル", ""]].map(([kind, a, b]) => <Item key={kind} a={a} b={b} onClick={() => { setSheet(null); go({ p: "read", kind, x: s.x }); }} />)}
@@ -7456,6 +7548,8 @@ const SCREENS = [
     "phone-chat--threads-error / phone-chat--band-empty。" +
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "一覧の上の「改善案 n 件」の帯から開く一覧と詳細。コメントはシートで書き、AI が返信して差分を直す。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
+  ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "一覧・詳細 (ルールと記録)・新規の画面と、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -7612,6 +7706,168 @@ const keysScreen = (demo = {}, values = {}) => pc({ s: "settings", keys: true },
   hist: [{ s: "home" }, { s: "settings" }, { s: "settings", keys: true }],
   once: { "pc.keyDemo": demo }, keep: { "pc.conf2": { ...CONF0, ...values } },
 });
+/* 定期タスク (features/scheduled-tasks.md)。PC の一覧・詳細・記録・新規の見本 */
+const SCHEDULE_TASKS = [
+  { id: "st1", title: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。", kind: "毎日 09:00", targetKind: "既存の会話", target: "既存の会話「デプロイの確認」", project: "shop-api", conversation: "デプロイの確認", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: null, timing: "daily", time: "09:00", day: "", weekdays: [], interval: "", cron: "" },
+  { id: "st2", title: "見張りの PR チェック", prompt: "開いている PR の CI が失敗していないか確かめてください。", kind: "15 分ごと", targetKind: "実行のたびに新しい会話", target: "実行のたびに新しい会話 (shop-api)", project: "shop-api", conversation: null, status: "有効", next: "12/27 17:45", rel: "あと 3 分", error: null, timing: "interval", time: "", day: "", weekdays: [], interval: "15", cron: "" },
+  { id: "st3", title: "週報の下書き", prompt: "今週の会話から、週報に書く進捗と詰まりをまとめてください。", kind: "毎週 月・水・金 18:00", targetKind: "最初の実行で作った会話", target: "作った会話へ　週報の下書き", project: "notes-cli", conversation: "週報の下書き", status: "一時停止", next: null, rel: null, error: null, timing: "weekly", time: "18:00", day: "", weekdays: ["月", "水", "金"], interval: "", cron: "" },
+  { id: "st4", title: "依存の更新確認", prompt: "依存の新しい版があるか確かめ、安全に上げられるか調べてください。", kind: "1 回", targetKind: "既存の会話", target: "既存の会話「依存の更新」", project: "booking-web", conversation: "依存の更新", status: "終了", next: null, rel: null, error: null, timing: "once", time: "09:00", day: "", weekdays: [], interval: "", cron: "", at: "2026-12-27" },
+  { id: "st5", title: "リリース前チェック", prompt: "リリース前の確認をしてください。", kind: "cron 0 9 * * 1-5", targetKind: "既存の会話", target: "既存の会話「リリース前チェック」", project: "shop-api", conversation: "リリース前チェック", status: "有効", next: "12/28 09:00", rel: "あと 2 時間", error: "配達先の会話が閉じています", timing: "cron", time: "", day: "", weekdays: [], interval: "", cron: "0 9 * * 1-5" },
+];
+const SCHEDULE_RECORDS = [
+  { at: "2026-12-27 09:00", conv: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。" },
+  { at: "2026-12-26 09:00", conv: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。" },
+  { at: "2026-12-25 09:00", conv: "デプロイの確認", prompt: "デプロイの状態を確認してください。問題があれば原因と直し方を報告してください。" },
+];
+const schedInput = "h-9 w-full rounded-md border border-line bg-surface px-3 text-[13px] text-ink";
+function SchedSelect({ className = "", children, ...props }) {
+  return <span className={"relative block " + className}>
+    <select {...props} className="h-9 w-full appearance-none rounded-md border border-line bg-surface pl-3 pr-8 text-[13px] text-ink">{children}</select>
+    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] leading-none text-muted">▾</span>
+  </span>;
+}
+function PhoneSelect({ className = "", children, ...props }) {
+  return <span className={"relative block " + className}>
+    <select {...props} className="h-11 w-full appearance-none rounded-lg border border-line bg-ground pl-3 pr-8 text-[16px] text-ink">{children}</select>
+    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[14px] leading-none text-muted">▾</span>
+  </span>;
+}
+function SchedField({ label, children, hint }) {
+  return <label className="block max-w-[36rem]"><span className="mb-1 block text-[12px] font-medium text-muted">{label}</span>{children}{hint ? <span className="mt-1 block text-[12px] text-muted">{hint}</span> : null}</label>;
+}
+function SchedulePage({ v, open }) {
+  const [confirm, setConfirm] = useState(!!v.deleteConfirm);
+  const [status, setStatus] = useState(v.ended ? "終了" : v.empty ? "有効" : "有効");
+  const task = v.id ? SCHEDULE_TASKS.find((x) => x.id === v.id) ?? SCHEDULE_TASKS[0] : null;
+  if (v.new) {
+    return (
+      <div className="flex-1 min-h-0 overflow-auto bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:新規の画面">
+        <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
+          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
+          <h1 className="text-[18px] font-bold">新しい定期タスク</h1>
+          <p className="mt-1 text-[12px] text-muted">時刻になると、決めた指示を選んだ会話に届けます。</p>
+          <div className="mt-3 flex flex-col gap-2">
+            <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value="" placeholder="例: デプロイの確認" className={schedInput} /></SchedField>
+            <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value="" placeholder="時刻になったら AI に届ける指示を書きます" className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
+            <SchedField label="配達先"><SchedSelect defaultValue="最初の実行で会話を作り、使い回す"><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
+            <SchedField label="プロジェクト"><SchedSelect defaultValue="shop-api">{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
+            <SchedField label="実行時刻">
+              <div className="flex flex-wrap items-end gap-2">
+                <SchedSelect defaultValue="1 回" className="w-[11rem]"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></SchedSelect>
+                <input readOnly data-1p-ignore="" value="2026-12-27" aria-label="日付" className={schedInput + " max-w-[10rem]"} />
+                <input readOnly data-1p-ignore="" value="18:30" aria-label="時刻" className={schedInput + " max-w-[7rem]"} />
+              </div>
+              <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。</span>
+            </SchedField>
+          </div>
+          <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+            <button type="button" onClick={() => open({ s: "schedule", id: "st1" })} className="h-9 rounded-md bg-accent px-4 text-[13px] font-bold text-surface">作成する</button>
+            <button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">やめる</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (task) {
+    const tab = v.tab === "records" ? "記録" : "ルール";
+    const paused = task.status === "一時停止";
+    const ended = task.status === "終了";
+    const unavailable = !!v.unavailable;
+    return (
+      <div className="flex-1 min-h-0 overflow-auto bg-ground p-4 text-[13px] leading-6" data-sketch-change="schedule:詳細の画面">
+        <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-4">
+          <button type="button" onClick={() => open({ s: "schedule" })} className="mb-2 text-[12px] text-muted hover:underline">‹ 一覧へ戻る</button>
+          <div className="flex items-start gap-3">
+            <h1 className="flex-1 text-[18px] font-bold">{task.title}</h1>
+            <span className={`rounded-full border px-2 py-0.5 text-[12px] ${ended ? "border-line text-muted" : paused ? "border-line text-muted" : "border-accent text-accent"}`}>{task.status}</span>
+          </div>
+          <div className="mt-3 flex gap-1 border-b border-line" role="tablist" aria-label="定期タスクの表示">
+            <button type="button" role="tab" aria-selected={tab === "ルール"} onClick={() => open({ s: "schedule", id: task.id })} className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${tab === "ルール" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>ルール</button>
+            <button type="button" role="tab" aria-selected={tab === "記録"} onClick={() => open({ s: "schedule", id: task.id, tab: "records" })} className={`-mb-px border-b-2 px-3 py-2 text-[13px] ${tab === "記録" ? "border-accent font-bold text-accent" : "border-transparent text-muted"}`}>記録</button>
+          </div>
+          {confirm ? <div className="mt-3 rounded-md border border-line bg-raised p-3" data-sketch-change="schedule:削除の確認"><p className="text-[13px]">定期タスク「{task.title}」と配達の記録を削除しますか? 会話と届いた指示は残ります。</p><div className="mt-2 flex gap-2"><button type="button" onClick={() => setConfirm(false)} className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">いいえ (n)</button><button type="button" onClick={() => open({ s: "schedule" })} className="h-9 rounded-md bg-wait px-4 text-[13px] font-bold text-surface">はい (y)</button></div></div> : null}
+          {tab === "記録" ? (
+            <div className="mt-4" data-sketch-change="schedule:配達の記録">
+              <p className="text-[12px] text-muted">配達した記録です。新しい順に 20 件ずつ読み込みます。</p>
+              {SCHEDULE_RECORDS.map((r, i) => (
+                <div key={i} className="mt-3 rounded-lg border border-line bg-ground p-3">
+                  <div className="flex items-center gap-3 text-[12px] text-muted">
+                    <span className="font-mono text-ink">{r.at}</span>
+                    <button type="button" className="rounded border border-line bg-surface px-2 text-accent">会話「{r.conv}」を開く</button>
+                    {i === 1 ? <button type="button" disabled className="rounded border border-line bg-surface px-2 text-muted">会話が見つかりません</button> : null}
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-[13px]">{r.prompt}</p>
+                </div>
+              ))}
+              <button type="button" className="mt-3 h-9 rounded-md border border-line bg-surface px-4 text-[13px]">さらに読み込む</button>
+              {v.pruned ? <p className="mt-3 text-[12px] text-muted">古い配達の記録は消えました (タスクごとに最新 200 件・30 日分を残します)</p> : null}
+            </div>
+          ) : (
+            <div className="mt-4">
+              {paused ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">一時停止中です。再開すると次の回から配達します。</p> : null}
+              {ended ? <p className="mb-3 rounded-md border border-line bg-raised px-3 py-2 text-[13px]">終了しました。時刻を変えると有効に戻ります。</p> : null}
+              {task.error || unavailable ? <p className="mb-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px] text-wait" role="alert">配達できません: {task.error || "配達先の会話が閉じています。開き直すと配達できます。"}</p> : null}
+              {v.conflict ? <div className="mb-3 flex items-center gap-3 rounded-md border border-wait bg-ground px-3 py-2 text-[13px]" role="alert"><span className="flex-1 text-wait">ほかでタスクが変わりました。最新を読み込んでから、もう一度編集してください。</span><button type="button" className="h-8 shrink-0 rounded-md border border-line bg-surface px-3">最新を読み込む</button></div> : null}
+              <div className="flex flex-col gap-2">
+                <SchedField label="定期タスクの名前"><input readOnly data-1p-ignore="" value={task.title} className={schedInput} /></SchedField>
+                <SchedField label="指示"><textarea readOnly data-1p-ignore="" rows={2} value={task.prompt} className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px]" /></SchedField>
+                <div className="grid grid-cols-2 gap-2">
+                  <SchedField label="配達先"><SchedSelect defaultValue={task.targetKind}><option>既存の会話</option><option>最初の実行で会話を作り、使い回す</option><option>実行のたびに新しい会話を作る</option></SchedSelect></SchedField>
+                  <SchedField label="プロジェクト"><SchedSelect defaultValue={task.project}>{PROJECTS.map((p) => <option key={p.id}>{p.id}</option>)}</SchedSelect></SchedField>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {task.targetKind === "既存の会話" ? <SchedField label="会話"><SchedSelect defaultValue={task.conversation}><option>{task.conversation}</option><option>予約 API の壁打ち</option></SchedSelect><span className="mt-1 block text-[12px] text-muted">会話「{task.conversation}」は開いています</span></SchedField> : <span className="self-end pb-2 text-[12px] text-muted">配達先: {task.target}</span>}
+                  <SchedField label="実行時刻">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <SchedSelect defaultValue={{ once: "1 回", interval: "N 分ごと", daily: "毎日", weekly: "毎週", monthly: "毎月", cron: "cron" }[task.timing]} className="w-[9rem]"><option>1 回</option><option>N 分ごと</option><option>N 時間ごと</option><option>毎日</option><option>毎週</option><option>毎月</option><option>cron</option></SchedSelect>
+                      {task.timing === "daily" || task.timing === "weekly" || task.timing === "monthly" || task.timing === "once" ? <input readOnly data-1p-ignore="" value={task.time || "09:00"} aria-label="時刻" className={schedInput + " max-w-[6rem]"} /> : null}
+                      {task.timing === "interval" ? <input readOnly data-1p-ignore="" value={task.interval || "15"} aria-label="間隔" className={schedInput + " max-w-[5rem]"} /> : null}
+                      {task.timing === "weekly" ? <span className="flex gap-1">{["月", "火", "水", "木", "金", "土", "日"].map((d) => <span key={d} className={`inline-flex h-9 w-8 items-center justify-center rounded-md border ${task.weekdays.includes(d) ? "border-accent bg-sel text-accent" : "border-line"}`}>{d}</span>)}</span> : null}
+                      {task.timing === "cron" ? <input readOnly data-1p-ignore="" value={task.cron} aria-label="cron の式" className={schedInput + " max-w-[10rem] font-mono"} /> : null}
+                      {task.timing === "once" ? <input readOnly data-1p-ignore="" value={task.at || "2026-12-27"} aria-label="日付" className={schedInput + " max-w-[9rem]"} /> : null}
+                    </div>
+                    <span className="mt-1 block text-[12px] text-muted">時刻は Mac のタイムゾーン (Asia/Tokyo) で解釈します。頻度: {task.kind}</span>
+                  </SchedField>
+                </div>
+              </div>
+              {v.dirty || v.conflict ? <div className="mt-4 flex items-center gap-2"><button type="button" disabled={v.conflict} className={`h-9 rounded-md px-4 text-[13px] font-bold ${v.conflict ? "bg-raised text-muted" : "bg-accent text-surface"}`}>保存する</button><button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">変更を取り消す</button></div> : null}
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                {paused ? <button type="button" className="h-9 rounded-md border border-line bg-surface px-4 text-[13px]">再開</button> : <button type="button" disabled={ended} className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${ended ? "text-muted" : ""}`}>一時停止</button>}
+                <button type="button" disabled={unavailable || !!task.error} className={`h-9 rounded-md border border-line bg-surface px-4 text-[13px] ${unavailable || task.error ? "text-muted" : ""}`}>今すぐ実行</button>
+                <span className="text-[12px] text-muted">{unavailable || task.error ? "配達先の会話が閉じているため、今すぐ実行できません" : task.rel ? `次 ${task.next} (${task.rel})` : ""}</span>
+                <button type="button" onClick={() => setConfirm(true)} className="ml-auto h-9 rounded-md border border-wait px-4 text-[13px] text-wait">削除する</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+  const rows = v.empty ? [] : SCHEDULE_TASKS.filter((x) => status === "終了" ? x.status === "終了" : status === "一時停止" ? x.status === "一時停止" : status === "有効" ? x.status === "有効" : true).sort((a, b) => a.status === "有効" && b.status === "有効" ? a.next.localeCompare(b.next) : 0);
+  return (
+    <div className="flex-1 min-h-0 overflow-auto bg-ground p-5 text-[13px] leading-6" data-sketch-change="schedule:一覧の画面">
+      <div className="mx-auto max-w-[52rem] rounded-xl border border-line bg-surface p-5">
+        <div className="flex items-center gap-3">
+          <h1 className="flex-1 text-[18px] font-bold">定期タスク</h1>
+          <button type="button" onClick={() => open({ s: "schedule", new: true })} className="h-9 w-[11rem] rounded-md bg-accent px-4 text-[13px] font-bold text-surface">新しい定期タスク</button>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-2"><span className="text-[12px] text-muted">状態</span><SchedSelect value={status} onChange={(e) => setStatus(e.target.value)} className="w-[9rem]"><option>すべて</option><option>有効</option><option>一時停止</option><option>終了</option></SchedSelect></label>
+          <input readOnly data-1p-ignore="" value="" placeholder="題名と指示で検索" aria-label="定期タスクを検索" className={schedInput + " max-w-[16rem]"} />
+          {!v.empty && SCHEDULE_TASKS.some((x) => x.status === "終了") ? <button type="button" className="ml-auto h-9 w-[11rem] rounded-md border border-line bg-surface px-4 text-[13px] font-medium">終了したタスクを消す</button> : null}
+        </div>
+        <div className="mt-4 border-t border-line">
+          {rows.length ? rows.map((t) => (
+            <button key={t.id} type="button" onClick={() => open({ s: "schedule", id: t.id })} className="block w-full border-b border-line px-1 py-3 text-left hover:bg-raised" data-sketch-change="schedule:タスクの行">
+              <span className="block text-[14px] font-medium text-ink">{t.title}</span>
+              <span className="mt-0.5 block text-[12px] text-muted">{t.status} · {t.kind}{t.next ? ` · 次 ${t.next} (${t.rel})` : ""}{t.error ? <span className="text-wait"> · 配達できません: {t.error}</span> : null}</span>
+            </button>
+          )) : <p className="py-8 text-center text-[13px] text-muted">{v.empty || status === "すべて" ? "定期タスクはありません" : `条件に合う定期タスクはありません`}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
 const SKETCH_VIEWS = {
   "pc-home": pc({ s: "home" }),
   "pc-home--column-drag": pc({ s: "home" }, null, { once: { "pc.columnDrag": { from: "設計", to: "実装", side: "before" } } }),
@@ -7906,6 +8162,18 @@ const SKETCH_VIEWS = {
   "pc-improvements-progress": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "running" } }),
   "pc-improvements-progress--failed": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "failed" } }),
   "pc-improvements-progress--empty": pc({ s: "improvements-progress" }, null, { keep: { "pc.impProgress": "empty" } }),
+  "pc-schedule": pc({ s: "schedule" }),
+  "pc-schedule--empty": pc({ s: "schedule", empty: true }),
+  "pc-schedule--ended": pc({ s: "schedule", ended: true }),
+  "pc-schedule-task": pc({ s: "schedule", id: "st1" }),
+  "pc-schedule-task--records": pc({ s: "schedule", id: "st1", tab: "records" }),
+  "pc-schedule-task--records-pruned": pc({ s: "schedule", id: "st1", tab: "records", pruned: true }),
+  "pc-schedule-task--delete": pc({ s: "schedule", id: "st1", deleteConfirm: true }),
+  "pc-schedule-task--conflict": pc({ s: "schedule", id: "st1", conflict: true }),
+  "pc-schedule-task--unavailable": pc({ s: "schedule", id: "st5", unavailable: true }),
+  "pc-schedule-new": pc({ s: "schedule", new: true }),
+  "pc-conv--schedule-clock": pc({ ...CONV_V, scheduleClock: true }),
+  "pc-home--schedule-mark": pc({ s: "home", scheduleMark: true }),
   "pc-404": pc({ s: "404", tab: 0 }),
   "pc-offline": pc({ s: "home" }, null, { keep: { "pc.offline": true } }),
   "pc-loading": pc({ s: "loading", tab: 0 }),
@@ -8021,10 +8289,19 @@ const SKETCH_VIEWS = {
   "phone-improvement--comments": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.impScroll": "comments" } }),
   "phone-improvement--comment": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impComment" } }),
   "phone-improvement--reject": phone([{ p: "improvements" }, { p: "improvement", id: "i1" }], { once: { "phone.sheet": "impReject" } }),
+  "phone-schedule": phone([{ p: "schedule" }]),
+  "phone-schedule--empty": phone([{ p: "schedule", empty: true }]),
+  "phone-schedule-task": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1" }]),
+  "phone-schedule-task--records": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records" }]),
+  "phone-schedule-task--records-pruned": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records", pruned: true }]),
+  "phone-schedule-task--unavailable": phone([{ p: "schedule" }, { p: "schedule-task", id: "st5", unavailable: true }]),
+  "phone-schedule-new": phone([{ p: "schedule" }, { p: "schedule-new" }]),
+  "phone-chat--schedule-clock": phone([{ p: "chat", x: { ...LIST[1], scheduleClock: true } }], { once: { "phone.sheet": "schedule" } }),
+  "phone-inbox--schedule-mark": phone([{ p: "inbox" }], { once: { "phone.list": "schedule-mark" } }),
   "doc-screens": { page: "画面一覧" }, "doc-flows": { page: "ユーザーフロー" }, "doc-ops": { page: "操作" }, "doc-policy": { page: "デザイン方針" }, "doc-shell": { page: "アプリシェル" },
 };
 /* いまの画面を 1 つの文字列にする。画面 ID との照合に使う */
-const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["project", "issue", "tab"], file: ["file"], improvements: ["sel"] };
+const V_KEYS = { project: ["project"], conv: ["project", "conv"], issue: ["project", "issue", "tab"], file: ["file"], improvements: ["sel"], schedule: ["id", "tab", "new"] };
 const sigOf = (page, v, right, top) => (page === "PC" ? ["PC", v.s, ...(V_KEYS[v.s] || []).map((k) => v[k] ?? 0), right || ""].join("|") : page === "スマホ" ? ["SP", top.p, top.id || "", top.kind || "", top.x?.title || ""].join("|") : page);
 const defSig = (d) => sigOf(d.page, d.hist?.[d.hist.length - 1], d.right, d.stack?.[d.stack.length - 1]);
 const curSig = () => sigOf(load("page", "PC"), load("pc.hist", [{ s: "home" }]).slice(-1)[0], load("pc.right", null), load("phone.stack", [{ p: "inbox" }]).slice(-1)[0]);

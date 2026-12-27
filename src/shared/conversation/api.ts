@@ -28,6 +28,7 @@ import {
   worktreePreparationSchema,
   type WorktreePreparation,
 } from "../workspace/worktree-preparation";
+import { scheduleTaskSummarySchema, type ScheduleTaskSummary } from "../schedule/task";
 
 export const draftReceiptSchema = z
   .strictObject({
@@ -236,6 +237,7 @@ export type ConversationSnapshot = {
   backgroundWait: BackgroundWaitView | null;
   statusLine: PublicStatusLine;
   worktreePreparation: WorktreePreparation | null;
+  scheduleTasks?: ScheduleTaskSummary[];
 };
 export type BackgroundWaitView = { tasks: WaitTaskView[] };
 export const backgroundCommandOutputSchema = z.object({
@@ -265,8 +267,15 @@ export type ConversationEventsPage = {
   hasMore: boolean;
 };
 
+export const scheduleDeliveryContextSchema = z.object({
+  task_id: z.string(),
+  title: z.string(),
+  occurrence_at: z.number(),
+});
+
 export const queueDeliveryContextSchema = z.object({
   answerDerived: z.boolean().optional(),
+  schedule: scheduleDeliveryContextSchema.optional(),
   stockIds: z.array(z.string()).optional(),
   original: z
     .object({
@@ -409,6 +418,7 @@ export const conversationSnapshotSchema = z
       .nullable(),
     statusLine: publicStatusLineSchema.optional(),
     worktreePreparation: worktreePreparationSchema.nullable().optional(),
+    scheduleTasks: z.array(scheduleTaskSummarySchema).optional(),
   })
   .passthrough();
 

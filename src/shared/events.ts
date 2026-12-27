@@ -45,6 +45,7 @@ export const originSchema = z.enum([
   "child_merged",
   "command_stopped",
   "pr_merge",
+  "schedule",
 ]);
 export type Origin = z.infer<typeof originSchema>;
 export const questionsSchema = z.array(
@@ -143,6 +144,13 @@ export const eventSchema = z.discriminatedUnion("type", [
         )
         .optional(),
       imported: z.literal(true).optional(),
+      schedule: z
+        .object({
+          task_id: z.string(),
+          title: z.string(),
+          occurrence_at: z.number(),
+        })
+        .optional(),
       retract: z
         .object({
           sdk_uuid: z.string(),

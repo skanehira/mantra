@@ -32,6 +32,7 @@ export function ConversationPage({
   tabs,
   columns,
   monitor,
+  aside,
 }: {
   session: ConversationSession;
   activity?: ReactNode;
@@ -48,6 +49,7 @@ export function ConversationPage({
   tabs?: ReactNode;
   columns?: ColumnDef[];
   monitor?: WorkMonitor;
+  aside?: ReactNode;
 }) {
   const splitId = useContext(SplitWindowContext) ?? undefined;
   const { data } = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot);
@@ -68,6 +70,7 @@ export function ConversationPage({
       title={title ?? (data ? data.conversation.title || "(題名なし)" : "会話")}
       side="main"
       active
+      aside={aside}
     >
       {tabs}
       <Buffer

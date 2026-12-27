@@ -170,6 +170,8 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     tree: null,
     merge: null,
     prMerge: null,
+    scheduleTasks: [],
+    scheduleTaskCount: 0,
     ...values,
   };
 }

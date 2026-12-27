@@ -29,6 +29,8 @@ import {
   workspaces,
   worktreePreparations,
   worktrees,
+  scheduledTasks,
+  scheduledTaskInvolvements,
 } from "../../../../shared/db/schema";
 import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
@@ -40,6 +42,12 @@ import {
   boardColumnsSettingKey,
   normalizeBoardColumns,
 } from "../../../../shared/settings/board-columns";
+import {
+  frequencyLabel,
+  publicTiming,
+  storedTimingSchema,
+} from "../../../../shared/schedule/timing";
+import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
 
 export function createInboxRepository(database: () => OpenedDatabase["db"]): InboxRepositoryPort {
   function loadSnapshot(
@@ -222,6 +230,43 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
         .all()
         .map((row) => [row.conversationId, { state: row.state, error: row.error }]),
     );
+    const activeScheduleTasks = db
+      .select()
+      .from(scheduledTasks)
+      .where(eq(scheduledTasks.status, "active"))
+      .all();
+    const involvementRows = db
+      .select()
+      .from(scheduledTaskInvolvements)
+      .where(inArray(scheduledTaskInvolvements.conversationId, conversationIds))
+      .all();
+    const involvementsByConversation = groupBy(involvementRows, (row) => row.conversationId);
+    const scheduleSummaries = (conversationId: string, closedAt: number | null) => {
+      if (closedAt !== null)
+        return { scheduleTasks: [] as ScheduleTaskSummary[], scheduleTaskCount: 0 };
+      const involved = new Set(
+        (involvementsByConversation.get(conversationId) ?? []).map((row) => row.taskId),
+      );
+      const linked = activeScheduleTasks
+        .filter(
+          (task) =>
+            task.targetConversationId === conversationId ||
+            task.lastDeliveryConversationId === conversationId ||
+            involved.has(task.id),
+        )
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          frequency: frequencyLabel(publicTiming(storedTimingSchema.parse(task.timing))),
+          nextRunAt: task.nextRunAt,
+        }))
+        .sort(
+          (a, b) =>
+            (a.nextRunAt ?? Number.MAX_SAFE_INTEGER) - (b.nextRunAt ?? Number.MAX_SAFE_INTEGER) ||
+            a.id.localeCompare(b.id),
+        );
+      return { scheduleTasks: linked.slice(0, 2), scheduleTaskCount: linked.length };
+    };
     const closedChatCounts = new Map(
       db
         .select({ projectId: conversations.projectId, total: count() })
@@ -267,6 +312,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           merge: mergeRows.get(conversation.id) ?? null,
           prMerge: prMergeRows.get(conversation.id) ?? null,
           worktreePreparation: preparationRows.get(conversation.id) ?? null,
+          ...scheduleSummaries(conversation.id, conversation.closedAt),
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

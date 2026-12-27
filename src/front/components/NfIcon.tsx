@@ -19,6 +19,7 @@ const glyphs = {
   debug_stop: "\uEAD7",
   warning: "\uEA6C",
   tools: "\uEB6D",
+  clock: "\uEA82",
 } as const;
 
 export type NfIconName = keyof typeof glyphs;

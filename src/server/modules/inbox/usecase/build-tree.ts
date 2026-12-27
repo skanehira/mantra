@@ -56,6 +56,8 @@ export function buildTree(snapshot: InboxSnapshot, deps: InboxDependencies): Pro
             id: c.id,
             title: c.title ?? "",
             ...signOf(cardsByKey, `conversation:${c.id}`),
+            scheduleTasks: c.closedAt !== null ? [] : (c.scheduleTasks ?? []),
+            scheduleTaskCount: c.closedAt !== null ? 0 : (c.scheduleTaskCount ?? 0),
           })),
         terminals: terminals
           .filter((terminal) => terminal.projectId === p.id)

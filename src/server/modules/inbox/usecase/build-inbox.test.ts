@@ -92,6 +92,8 @@ function card(values: Partial<InboxCard>): InboxCard {
     doneAt: null,
     workDurationMs: null,
     workTime: null,
+    scheduleTasks: [],
+    scheduleTaskCount: 0,
     ...values,
   };
 }

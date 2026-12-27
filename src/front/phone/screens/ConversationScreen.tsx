@@ -5,6 +5,7 @@ import { staleAgentMessage } from "../../../shared/conversation/agent-switch";
 import { Fragment, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { destinationName } from "../../../shared/agent";
 import { ConversationSettings } from "../../components/conversation/ConversationSettings";
+import { NfIcon } from "../../components/NfIcon";
 import useSWR from "swr";
 import {
   answersChanged,
@@ -86,6 +87,8 @@ import {
   type TabStorage,
 } from "../../lib/recap/read-tracking";
 import { formatStatusLine, statusLineElements } from "../../lib/status-line/format";
+import { scheduleTaskLine, sortScheduleTasks } from "../../components/conversation/ScheduleClock";
+import { systemTimeZone } from "../../../shared/schedule/timing";
 import type { StatusLineSource, StatusLineValues } from "../../lib/status-line/use-status-line";
 import type { LifecycleApi } from "../../lib/lifecycle/api";
 import { remainingRows, type RemainingRow } from "../../lib/lifecycle/remaining-rows";
@@ -170,6 +173,7 @@ export type PhoneConversationServices = {
   selection: PhoneSelection;
   lifecycle: Pick<LifecycleApi, "closingSummary" | "close">;
   observeOverflow?: ObserveOverflow;
+  schedule?: { timeZone: () => string };
 };
 type Opening = ReturnType<typeof openPosition> & { focusSeq?: number | null };
 type Item = { kind: "event"; event: Event; asked?: string[] } | { kind: "tools"; events: Event[] };
@@ -1730,11 +1734,14 @@ function EventView({
   if (lines.length === 0) return null;
   if (lines[0].kind === "separator")
     return <Separator text={lines[0].text} eventType={event.type} />;
-  if (lines[0].kind === "speaker" && lines[0].text === "mantra") {
+  if (
+    lines[0].kind === "speaker" &&
+    (lines[0].text === "mantra" || lines[0].text === "定期タスク")
+  ) {
     const body = lines.slice(1).map((line) => line.text);
     return (
       <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who="mantra" at={event.createdAt} now={now} />
+        <Speaker who={lines[0].text} at={event.createdAt} now={now} />
         <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">{body.join("\n")}</p>
       </div>
     );
@@ -3016,6 +3023,16 @@ function ConversationView({
                         止める
                       </button>
                     ) : null}
+                    {(data.scheduleTasks ?? []).length > 0 ? (
+                      <button
+                        type="button"
+                        aria-label={`定期タスク ${(data.scheduleTasks ?? []).length} 件`}
+                        className="button-content h-11 min-w-11 text-muted"
+                        onClick={() => navigation.openSheet("schedule")}
+                      >
+                        <NfIcon name="clock" size={15} />
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       aria-label="この会話"
@@ -3261,6 +3278,32 @@ function ConversationView({
           {more.map((item) => (
             <SheetButton key={item.label} label={item.label} onPress={item.press} />
           ))}
+        </Sheet>
+      ) : null}
+      {sheet === "schedule" ? (
+        <Sheet title="定期タスク" onClose={navigation.closeSheet}>
+          <div className="-mx-4">
+            {sortScheduleTasks(data.scheduleTasks ?? []).map((task) => (
+              <button
+                key={task.id}
+                type="button"
+                className="block min-h-[48px] w-full border-b border-line px-4 py-2 text-left active:bg-raised"
+                onClick={() => {
+                  navigation.closeSheet();
+                  navigation.open(`/schedule/${encodeURIComponent(task.id)}`);
+                }}
+              >
+                <span className="block text-[15px] font-medium">{task.title}</span>
+                <span className="block text-[12px] text-muted">
+                  {scheduleTaskLine(
+                    task,
+                    services.env.now(),
+                    services.schedule?.timeZone() ?? systemTimeZone(),
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
         </Sheet>
       ) : null}
       {sheet === "conversation-settings" ? (
@@ -3655,11 +3698,14 @@ function PreviewEvent({
   if (lines.length === 0) return null;
   if (lines[0]!.kind === "separator")
     return <Separator text={lines.map((line) => line.text).join(" ")} />;
-  if (lines[0]!.kind === "speaker" && lines[0]!.text === "mantra") {
+  if (
+    lines[0]!.kind === "speaker" &&
+    (lines[0]!.text === "mantra" || lines[0]!.text === "定期タスク")
+  ) {
     const body = lines.slice(1).map((line) => line.text);
     return (
       <div className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who="mantra" at={event.createdAt} now={now} />
+        <Speaker who={lines[0]!.text} at={event.createdAt} now={now} />
         <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">
           <HighlightedText text={body.join("\n")} terms={terms} />
         </p>

@@ -14,6 +14,7 @@ export const meResponseSchema = z.strictObject({
   login: z.string(),
   device: z.string(),
   build: z.string(),
+  timeZone: z.string().optional(),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;

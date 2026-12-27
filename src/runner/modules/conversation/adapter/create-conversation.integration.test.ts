@@ -713,7 +713,7 @@ describe("AI が新しい会話を作る", () => {
     ).toEqual({ count: 1 });
   });
 
-  it("元の会話に child_merged か command_stopped の行だけが預けられていても作成を保留せず、開発者の届く前の指示があれば保留する", async () => {
+  it("元の会話に child_merged か command_stopped か schedule の行だけが預けられていても作成を保留せず、開発者の届く前の指示があれば保留する", async () => {
     const f = await setup();
     const withChild = await f.sourceConversation("issue #12 を進めて");
     f.database.sqlite
@@ -724,6 +724,11 @@ describe("AI が新しい会話を作る", () => {
     f.database.sqlite
       .prepare(
         "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('stopped',?,'バックグラウンドのコマンドを止めました。','[]',2,1,'command_stopped')",
+      )
+      .run(withChild);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('schedule',?,'定期タスク「確認」(id: task-1) から届いた指示です。次の指示を実行してください。','[]',3,1,'schedule')",
       )
       .run(withChild);
     expect((await f.create(withChild)).isError).toBe(false);

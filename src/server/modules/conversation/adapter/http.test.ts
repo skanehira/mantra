@@ -174,6 +174,7 @@ async function fixture(
     },
     connection: () => {},
   });
+  const scheduleRetries: string[] = [];
   const deps = createConversationDependencies({
     sqlite: database.sqlite,
     runner: link,
@@ -187,6 +188,7 @@ async function fixture(
       ids.forEach((id) =>
         hub.notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
       ),
+    scheduleRetry: (id) => scheduleRetries.push(id),
   });
   const app = createApp({
     build: "test",
@@ -254,6 +256,7 @@ async function fixture(
     hub,
     link,
     notices,
+    scheduleRetries,
     request,
     snapshot: (id: string) => request<ConversationSnapshot>(`/conversations/${id}`),
     resume: (id: string) => request(`/conversations/${id}/resume`, "POST"),
@@ -505,6 +508,10 @@ it.each([
           "timeline_read",
           "history_search",
           "history_read",
+          "schedule_create",
+          "schedule_list",
+          "schedule_view",
+          "schedule_edit",
         ],
       },
     });
@@ -729,6 +736,7 @@ it("正常に開き直したあとでも再度閉じた利用枠停止は自動�
   await settled(f, id, "failed");
   f.database.sqlite.prepare("UPDATE conversations SET closed_at=50 WHERE id=?").run(id);
   expect(await f.resume(id)).toEqual(resumeAccepted);
+  expect(f.scheduleRetries).toEqual([id]);
   await settled(f, id, "usage_limited");
   expect((await f.snapshot(id)).body.conversation.closedAt).toBeNull();
   const released = await f.link.call("POST", `/conversations/${id}/release`);
@@ -1294,6 +1302,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       merge: null,
       prMerge: null,
       relatedConversations: [],
+      scheduleTasks: [],
       draft: null,
       queue: [],
       pendingAnswers: null,
@@ -1340,6 +1349,10 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       "timeline_read",
       "history_search",
       "history_read",
+      "schedule_create",
+      "schedule_list",
+      "schedule_view",
+      "schedule_edit",
     ],
     resume: false,
     sent: ["/dev-spec 要件を整理\n次の行"],
@@ -1685,7 +1698,7 @@ it("キューの編集・取消しは書きかけとストックへ戻り、停�
   });
 });
 
-it("会話の詳細の届く前の指示と切り替えの判定から child_merged と command_stopped の発言を除き、取り消しの対象にしない", async () => {
+it("会話の詳細の届く前の指示と切り替えの判定から child_merged と command_stopped と schedule の発言を除き、取り消しの対象にしない", async () => {
   const f = await fixture();
   const id = await f.start();
   f.database.sqlite
@@ -1698,6 +1711,11 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
       "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('stopped',?,'バックグラウンドのコマンドを止めました。','[]',2,1000,'command_stopped')",
     )
     .run(id);
+  f.database.sqlite
+    .prepare(
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('schedule',?,'定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。','[]',3,1000,'schedule')",
+    )
+    .run(id);
   const childOnly = (await f.snapshot(id)).body;
   expect({
     queue: childOnly.queue,
@@ -1706,7 +1724,7 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
 
   f.database.sqlite
     .prepare(
-      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',3,1000)",
+      "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at) VALUES ('dev',?,'開発者の指示','[]',4,1000)",
     )
     .run(id);
   const withDeveloper = (await f.snapshot(id)).body;
@@ -1723,6 +1741,10 @@ it("会話の詳細の届く前の指示と切り替えの判定から child_mer
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });
   expect(await f.request(`/conversations/${id}/queue/stopped`, "DELETE")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "すでに届きました" } },
+  });
+  expect(await f.request(`/conversations/${id}/queue/schedule`, "DELETE")).toEqual({
     status: 404,
     body: { error: { code: "not_found", message: "すでに届きました" } },
   });
@@ -2888,6 +2910,7 @@ it("停止した質問への保存済み回答は通常の指示として届け�
     "Q: Q1\nA: A\n\nQ: Q2\nA: (開発者は答えなかった)",
   ]);
   expect((await f.snapshot(id)).body.conversation.closedAt).toBe(null);
+  expect(f.scheduleRetries).toEqual([id]);
 });
 it("古い履歴にこの版が知らない記録があっても、詳細に最新の許可要求を返す", async () => {
   const f = await fixture();

@@ -89,7 +89,7 @@ export function createConversationCreationStore(
     queuedCount(conversationId) {
       const row = sqlite
         .prepare(
-          "SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped'))",
+          "SELECT COUNT(*) AS count FROM queued_instructions WHERE conversation_id = ? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule'))",
         )
         .get(conversationId) as { count: number };
       return row.count;

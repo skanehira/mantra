@@ -2,6 +2,7 @@ import { createLessonReader } from "../shared/lessons/lesson-read-repository";
 import { createImprovementDependencies } from "./modules/flow/adapter/improvement-routes";
 import { createUsageDependencies } from "./modules/conversation/adapter/usage-routes";
 import { createStatsDependencies } from "./modules/conversation/adapter/stats-repository";
+import { createScheduleReadRepository } from "./modules/schedule/adapter/repository";
 import { createSettingsDependencies } from "./modules/settings/adapter/dependencies";
 import { createInboxRepository, formatResetTime } from "./modules/inbox/adapter/inbox-repository";
 import { createRecapDependencies } from "./modules/recap/adapter/dependencies";
@@ -136,6 +137,11 @@ const server = serve(
 
       usage: createUsageDependencies(getDatabase),
       stats: createStatsDependencies(getDatabase, getRunnerLink),
+      schedule: {
+        repository: createScheduleReadRepository(getDatabase().sqlite),
+        runner: getRunnerLink,
+      },
+      testClock: env.fakeClock,
       lessons: createLessonReader(getDatabase),
       improvements: createImprovementDependencies(getDatabase, getRunnerLink),
       projects: createProjectDependencies(getDatabase, {

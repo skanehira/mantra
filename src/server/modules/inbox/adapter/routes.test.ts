@@ -131,12 +131,54 @@ describe("一覧のHTTP APIとSQLite", () => {
       .run();
     const tree = projectsResponseSchema.parse(await (await f.request("/api/projects")).json());
     expect(tree.projects[0]!.conversations).toEqual([
-      { id: "1-merge", title: "1-merge", sign: "merge_approval", unread: false },
-      { id: "2-merge-working", title: "2-merge-working", sign: "working", unread: false },
-      { id: "3-merge-question", title: "3-merge-question", sign: "decision", unread: false },
-      { id: "4-queued", title: "4-queued", sign: "merge_approval", unread: false },
-      { id: "5-pr-creating", title: "5-pr-creating", sign: "merge_approval", unread: false },
-      { id: "7-pr-waiting", title: "7-pr-waiting", sign: "waiting", unread: false },
+      {
+        id: "1-merge",
+        title: "1-merge",
+        sign: "merge_approval",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
+      {
+        id: "2-merge-working",
+        title: "2-merge-working",
+        sign: "working",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
+      {
+        id: "3-merge-question",
+        title: "3-merge-question",
+        sign: "decision",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
+      {
+        id: "4-queued",
+        title: "4-queued",
+        sign: "merge_approval",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
+      {
+        id: "5-pr-creating",
+        title: "5-pr-creating",
+        sign: "merge_approval",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
+      {
+        id: "7-pr-waiting",
+        title: "7-pr-waiting",
+        sign: "waiting",
+        unread: false,
+        scheduleTasks: [],
+        scheduleTaskCount: 0,
+      },
     ]);
   });
 

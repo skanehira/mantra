@@ -1,10 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { formatStageElapsed, formatWorkDuration } from "../../../shared/activity/stage";
 import { formatWorkTime } from "../../../shared/activity/work-time";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { mergeElapsed, mergePhaseText } from "../../../shared/conversation/merge-status";
 import type { CardSign, ColumnName, InboxCard, InboxResponse } from "../../../shared/inbox/schema";
 import { MarkdownInline } from "../../items/MarkdownBlock";
+import { systemTimeZone } from "../../../shared/schedule/timing";
+import { NfIcon } from "../NfIcon";
+import { scheduleTaskLine, sortScheduleTasks } from "../conversation/ScheduleClock";
 import { WorkingMark, type MotionPreference, type Schedule } from "../working-line";
 import type { BoardColumnView, BoardItem } from "./Board";
 
@@ -65,7 +68,72 @@ export type CardEnvironment = {
   colorOf(projectId: string): string;
   motion: MotionPreference;
   schedule: Schedule;
+  timeZone?: () => string;
 };
+
+function ScheduleCardMark({
+  card,
+  timeZone,
+  now,
+}: {
+  card: InboxCard;
+  timeZone?: () => string;
+  now: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ left: 0, top: 0 });
+  const markRef = useRef<HTMLSpanElement>(null);
+  const count = card.scheduleTaskCount ?? 0;
+  if (card.closedAt !== null || count === 0) return null;
+  const tasks = sortScheduleTasks(card.scheduleTasks ?? []);
+  const zone = timeZone?.() ?? systemTimeZone();
+  const show = () => {
+    const mark = markRef.current;
+    if (mark) {
+      const rect = mark.getBoundingClientRect();
+      const host = mark.closest("[data-board-row]")?.parentElement?.getBoundingClientRect();
+      const minLeft = (host?.left ?? 0) + 8;
+      const maxLeft = Math.max(minLeft, (host?.right ?? window.innerWidth) - 8 - 272);
+      setPosition({
+        left: Math.min(Math.max(rect.right - 272, minLeft), maxLeft),
+        top: rect.bottom + 4,
+      });
+    }
+    setOpen(true);
+  };
+  return (
+    <span
+      ref={markRef}
+      className="relative inline-flex shrink-0 items-center text-muted"
+      tabIndex={0}
+      role="img"
+      aria-label={`定期タスク ${count} 件`}
+      onMouseEnter={show}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={show}
+      onBlur={() => setOpen(false)}
+    >
+      <NfIcon name="clock" size={13} />
+      {open ? (
+        <span
+          role="tooltip"
+          style={{ position: "fixed", left: position.left, top: position.top }}
+          className="z-30 block w-[17rem] rounded-md border border-line bg-surface p-2 text-[12px] font-normal text-ink shadow-lg"
+        >
+          {tasks.map((task) => (
+            <span key={task.id} className="block">
+              <span className="block truncate text-ink">{task.title}</span>
+              <span className="block truncate text-muted">{scheduleTaskLine(task, now, zone)}</span>
+            </span>
+          ))}
+          {count > tasks.length ? (
+            <span className="mt-1 block text-muted">ほか {count - tasks.length} 件</span>
+          ) : null}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 const stageText = (
   activity: NonNullable<InboxCard["activity"]>,
@@ -321,16 +389,23 @@ function CardContent({
           </div>
         )}
       </div>
-      {column === "merge" && foot ? (
-        <div
-          className={`mt-1.5 text-[12px] leading-[18px] ${mergeFailed ? "text-wait" : "text-muted"}`}
-          style={clipStyle}
-          title={mergeFailed && card.merge?.state === "failed" ? card.merge.error : foot}
-        >
-          {foot}
+      {column === "merge" && (foot || (card.scheduleTaskCount ?? 0) > 0) ? (
+        <div className="mt-1.5 flex items-center gap-2 text-[12px] leading-[18px]">
+          <div
+            className={`min-w-0 flex-1 ${mergeFailed ? "text-wait" : "text-muted"}`}
+            style={clipStyle}
+            title={mergeFailed && card.merge?.state === "failed" ? card.merge.error : foot}
+          >
+            {foot}
+          </div>
+          <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
         </div>
       ) : null}
-      {column !== "merge" && (foot || column === "urgent" || pendingElapsed) ? (
+      {column !== "merge" &&
+      (foot ||
+        column === "urgent" ||
+        pendingElapsed ||
+        (card.closedAt === null && (card.scheduleTaskCount ?? 0) > 0)) ? (
         <div className="mt-1.5 flex items-baseline gap-2.5 text-[12px] leading-[18px] text-muted">
           {column === "urgent" ? (
             <>
@@ -344,18 +419,22 @@ function CardContent({
                   <span className={tone.sign}>{signWords[card.sign]}</span> {card.stage}
                 </div>
               </div>
+              <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
               <span className="flex-none whitespace-nowrap">
                 {formatElapsed(card.lastActivityAt, clock(env.now))}
               </span>
             </>
           ) : column === "done" ? (
-            <div className="min-w-0 flex-1">
-              {foot.split("\n").map((line) => (
-                <div key={line} className="min-w-0" style={clipStyle} title={line}>
-                  {line}
-                </div>
-              ))}
-            </div>
+            <>
+              <div className="min-w-0 flex-1">
+                {foot.split("\n").map((line) => (
+                  <div key={line} className="min-w-0" style={clipStyle} title={line}>
+                    {line}
+                  </div>
+                ))}
+              </div>
+              <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
+            </>
           ) : column === "pending" ? (
             <>
               <div
@@ -365,30 +444,37 @@ function CardContent({
               >
                 {card.pullRequests}
               </div>
+              <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
               {pendingElapsed ? (
                 <span className="flex-none whitespace-nowrap">{pendingElapsed}</span>
               ) : null}
             </>
           ) : column === "pr" ? (
-            <span className="min-w-0 flex-1" style={clipStyle} title={foot}>
-              {foot}
-            </span>
+            <>
+              <span className="min-w-0 flex-1" style={clipStyle} title={foot}>
+                {foot}
+              </span>
+              <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
+            </>
           ) : (
-            <span
-              className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${well ? footTones[well.footTone] : ""}`}
-            >
-              {foot.split("\n").map((line, index, lines) =>
-                line === card.pullRequests || index < lines.length - 1 ? (
-                  <div key={index} className="min-w-0" style={clipStyle} title={line}>
-                    {line}
-                  </div>
-                ) : index === 0 ? (
-                  line
-                ) : (
-                  <span key={index}>{line}</span>
-                ),
-              )}
-            </span>
+            <>
+              <span
+                className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${well ? footTones[well.footTone] : ""}`}
+              >
+                {foot.split("\n").map((line, index, lines) =>
+                  line === card.pullRequests || index < lines.length - 1 ? (
+                    <div key={index} className="min-w-0" style={clipStyle} title={line}>
+                      {line}
+                    </div>
+                  ) : index === 0 ? (
+                    line
+                  ) : (
+                    <span key={index}>{line}</span>
+                  ),
+                )}
+              </span>
+              <ScheduleCardMark card={card} timeZone={env.timeZone} now={env.now} />
+            </>
           )}
         </div>
       ) : null}

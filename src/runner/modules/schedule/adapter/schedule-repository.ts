@@ -1,0 +1,300 @@
+import type Database from "better-sqlite3";
+import type { ScheduleTaskView } from "../../../../shared/schedule/api";
+import {
+  deliveryIntervalMs,
+  type StoredTask,
+  type TargetKind,
+  type TaskStatus,
+} from "../../../../shared/schedule/task";
+import { publicTiming, storedTimingSchema } from "../../../../shared/schedule/timing";
+import {
+  defaultRetentionLimits,
+  deliveriesToPrune,
+  type DeliveryStamp,
+  type RetentionLimits,
+} from "../domain/retention";
+
+type TaskRow = {
+  id: string;
+  title: string;
+  prompt: string;
+  timing: string;
+  target_kind: TargetKind;
+  target_conversation_id: string | null;
+  target_project_id: string | null;
+  status: TaskStatus;
+  next_run_at: number | null;
+  revision: number;
+  last_delivered_at: number | null;
+  last_occurrence_at: number | null;
+  last_delivery_conversation_id: string | null;
+  last_error: string | null;
+  history_pruned: number;
+  created_at: number;
+  updated_at: number;
+};
+
+type ConversationRow = {
+  id: string;
+  projectId: string;
+  kind: string;
+  title: string | null;
+  closedAt: number | null;
+};
+
+type ProjectRow = {
+  id: string;
+  name: string;
+  path: string;
+  removedAt: number | null;
+};
+
+function toTask(row: TaskRow): StoredTask {
+  return {
+    id: row.id,
+    title: row.title,
+    prompt: row.prompt,
+    timing: storedTimingSchema.parse(JSON.parse(row.timing)),
+    targetKind: row.target_kind,
+    targetConversationId: row.target_conversation_id,
+    targetProjectId: row.target_project_id,
+    status: row.status,
+    nextRunAt: row.next_run_at,
+    revision: row.revision,
+    lastDeliveredAt: row.last_delivered_at,
+    lastOccurrenceAt: row.last_occurrence_at,
+    lastDeliveryConversationId: row.last_delivery_conversation_id,
+    lastError: row.last_error,
+    historyPruned: row.history_pruned === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function createScheduleRepository(
+  sqlite: Database.Database,
+  retention: RetentionLimits = defaultRetentionLimits,
+) {
+  const conversationRow = (id: string | null): ConversationRow | undefined => {
+    if (id === null) return undefined;
+    return sqlite
+      .prepare(
+        "SELECT id, project_id AS projectId, kind, title, closed_at AS closedAt FROM conversations WHERE id = ?",
+      )
+      .get(id) as ConversationRow | undefined;
+  };
+  const projectRow = (id: string | null): ProjectRow | undefined => {
+    if (id === null) return undefined;
+    return sqlite
+      .prepare("SELECT id, name, path, removed_at AS removedAt FROM projects WHERE id = ?")
+      .get(id) as ProjectRow | undefined;
+  };
+  const get = (id: string): StoredTask | null => {
+    const row = sqlite.prepare("SELECT * FROM scheduled_tasks WHERE id = ?").get(id) as
+      | TaskRow
+      | undefined;
+    return row ? toTask(row) : null;
+  };
+  const list = (): StoredTask[] =>
+    (sqlite.prepare("SELECT * FROM scheduled_tasks").all() as TaskRow[]).map(toTask);
+
+  const insert = (task: StoredTask): void => {
+    sqlite
+      .prepare(
+        `INSERT INTO scheduled_tasks
+          (id, title, prompt, timing, target_kind, target_conversation_id, target_project_id, status, next_run_at, revision, last_delivered_at, last_occurrence_at, last_delivery_conversation_id, last_error, history_pruned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        task.id,
+        task.title,
+        task.prompt,
+        JSON.stringify(task.timing),
+        task.targetKind,
+        task.targetConversationId,
+        task.targetProjectId,
+        task.status,
+        task.nextRunAt,
+        task.revision,
+        task.lastDeliveredAt,
+        task.lastOccurrenceAt,
+        task.lastDeliveryConversationId,
+        task.lastError,
+        task.historyPruned ? 1 : 0,
+        task.createdAt,
+        task.updatedAt,
+      );
+  };
+
+  const update = (task: StoredTask): void => {
+    sqlite
+      .prepare(
+        `UPDATE scheduled_tasks SET
+          title = ?, prompt = ?, timing = ?, target_kind = ?, target_conversation_id = ?,
+          target_project_id = ?, status = ?, next_run_at = ?, revision = ?,
+          last_delivered_at = ?, last_occurrence_at = ?, last_delivery_conversation_id = ?,
+          last_error = ?, history_pruned = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        task.title,
+        task.prompt,
+        JSON.stringify(task.timing),
+        task.targetKind,
+        task.targetConversationId,
+        task.targetProjectId,
+        task.status,
+        task.nextRunAt,
+        task.revision,
+        task.lastDeliveredAt,
+        task.lastOccurrenceAt,
+        task.lastDeliveryConversationId,
+        task.lastError,
+        task.historyPruned ? 1 : 0,
+        task.updatedAt,
+        task.id,
+      );
+  };
+
+  const remove = (id: string): boolean =>
+    sqlite.prepare("DELETE FROM scheduled_tasks WHERE id = ?").run(id).changes > 0;
+
+  const clearEnded = (): number =>
+    sqlite.prepare("DELETE FROM scheduled_tasks WHERE status = 'ended'").run().changes;
+
+  const addInvolvement = (taskId: string, conversationId: string): void => {
+    sqlite
+      .prepare(
+        "INSERT OR IGNORE INTO scheduled_task_involvements (task_id, conversation_id) VALUES (?, ?)",
+      )
+      .run(taskId, conversationId);
+  };
+
+  const addDelivery = (input: {
+    taskId: string;
+    occurrenceAt: number;
+    deliveredAt: number;
+    conversationId: string;
+    prompt: string;
+  }): number => {
+    const result = sqlite
+      .prepare(
+        "INSERT INTO scheduled_task_deliveries (task_id, occurrence_at, delivered_at, conversation_id, prompt) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(input.taskId, input.occurrenceAt, input.deliveredAt, input.conversationId, input.prompt);
+    return Number(result.lastInsertRowid);
+  };
+
+  const pruneDeliveries = (taskId: string, now: number): boolean => {
+    const rows = sqlite
+      .prepare(
+        "SELECT seq, delivered_at AS deliveredAt FROM scheduled_task_deliveries WHERE task_id = ?",
+      )
+      .all(taskId) as DeliveryStamp[];
+    const seqs = deliveriesToPrune(rows, now, retention);
+    if (seqs.length === 0) return false;
+    const placeholders = seqs.map(() => "?").join(", ");
+    sqlite
+      .prepare(
+        `DELETE FROM scheduled_task_deliveries WHERE task_id = ? AND seq IN (${placeholders})`,
+      )
+      .run(taskId, ...seqs);
+    return true;
+  };
+
+  const taskView = (task: StoredTask): ScheduleTaskView => {
+    const targetConversation = conversationRow(task.targetConversationId);
+    const targetProjectId = task.targetProjectId ?? targetConversation?.projectId ?? null;
+    const targetProject = projectRow(targetProjectId);
+    const lastConversation = conversationRow(task.lastDeliveryConversationId);
+    const lastProject = lastConversation ? projectRow(lastConversation.projectId) : undefined;
+    const hasTargetConversation = task.targetConversationId !== null;
+    return {
+      id: task.id,
+      title: task.title,
+      prompt: task.prompt,
+      timing: publicTiming(task.timing),
+      target: {
+        kind: task.targetKind,
+        conversationId: task.targetConversationId,
+        projectId: targetProjectId,
+        projectName: targetProject?.name ?? "",
+        conversationTitle: hasTargetConversation ? (targetConversation?.title ?? null) : null,
+        conversationExists: Boolean(targetConversation),
+        conversationClosed: targetConversation?.closedAt != null,
+        projectRemoved: !targetProject || targetProject.removedAt !== null,
+      },
+      status: task.status,
+      revision: task.revision,
+      nextRunAt: task.status === "active" ? task.nextRunAt : null,
+      lastDeliveredAt: task.lastDeliveredAt,
+      lastError: task.lastError,
+      historyPruned: task.historyPruned,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      lastDelivery:
+        task.lastDeliveredAt !== null &&
+        task.lastOccurrenceAt !== null &&
+        task.lastDeliveryConversationId !== null
+          ? {
+              occurrenceAt: task.lastOccurrenceAt,
+              deliveredAt: task.lastDeliveredAt,
+              conversationId: task.lastDeliveryConversationId,
+              conversationTitle: lastConversation?.title ?? null,
+              conversationAvailable: Boolean(
+                lastConversation && lastProject && lastProject.removedAt === null,
+              ),
+            }
+          : null,
+      runNowAvailableAt:
+        task.lastDeliveredAt === null ? null : task.lastDeliveredAt + deliveryIntervalMs,
+    };
+  };
+
+  return {
+    get,
+    list,
+    insert,
+    update,
+    remove,
+    clearEnded,
+    addInvolvement,
+    addDelivery,
+    pruneDeliveries,
+    taskView,
+    dueTasks: (now: number): StoredTask[] =>
+      (
+        sqlite
+          .prepare(
+            "SELECT * FROM scheduled_tasks WHERE status = 'active' AND next_run_at IS NOT NULL AND next_run_at <= ? ORDER BY next_run_at ASC, id ASC",
+          )
+          .all(now) as TaskRow[]
+      ).map(toTask),
+    timerCandidate: (): number | null => {
+      const row = sqlite
+        .prepare(
+          "SELECT MIN(next_run_at) AS next FROM scheduled_tasks WHERE status = 'active' AND last_error IS NULL AND next_run_at IS NOT NULL",
+        )
+        .get() as { next: number | null };
+      return row.next;
+    },
+    retryTargets: (conversationId: string): StoredTask[] =>
+      (
+        sqlite
+          .prepare(
+            `SELECT * FROM scheduled_tasks
+             WHERE status = 'active' AND last_error IS NOT NULL AND (
+               (target_kind = 'conversation' AND target_conversation_id = ?)
+               OR (target_kind = 'new_once' AND target_conversation_id = ?)
+             )
+             ORDER BY next_run_at ASC, id ASC`,
+          )
+          .all(conversationId, conversationId) as TaskRow[]
+      ).map(toTask),
+    conversation: conversationRow,
+    project: projectRow,
+    transaction<T>(operation: () => T): T {
+      return sqlite.transaction(operation)();
+    },
+  };
+}

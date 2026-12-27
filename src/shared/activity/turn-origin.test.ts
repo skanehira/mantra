@@ -57,7 +57,7 @@ describe("最後の番が開発者の発言で始まったか", () => {
     expect(lastTurn(events)).toEqual({ startSeq: 1, origin: "developer" });
   });
 
-  it.each(["developer", "stock", "queued", "interrupt", "answer_text"])(
+  it.each(["developer", "stock", "queued", "interrupt", "answer_text", "schedule"])(
     "由来が %s の指示で始まった番は、開発者の番になる",
     (origin) => {
       expect(lastTurn(record([{ message: origin }, "reply", "end"]))).toEqual({

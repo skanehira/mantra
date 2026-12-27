@@ -342,6 +342,11 @@ export function getConversationDependencies(): ConversationDependencies {
         ids.forEach((id) =>
           getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
         ),
+      scheduleRetry: (conversationId) => {
+        void getRunnerLink()
+          .forward("POST", "/schedule/retry", { conversation_id: conversationId })
+          .catch(() => undefined);
+      },
     }),
     inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
   });

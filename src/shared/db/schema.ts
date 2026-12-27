@@ -25,6 +25,8 @@ import type { TimelineEntry } from "../progress/schema";
 import type { Agent, ApiProvider, LegacyAgent } from "../agent";
 import type { StatsSavedCall } from "../stats/aggregate";
 import type { QueueDeliveryContext } from "../conversation/api";
+import type { StoredTiming } from "../schedule/timing";
+import type { TargetKind, TaskStatus } from "../schedule/task";
 import type { TimelineAnchor } from "../progress/draft";
 import { sql } from "drizzle-orm";
 import type {
@@ -589,7 +591,7 @@ export const queuedInstructions = sqliteTable(
     stockItemId: text("stock_item_id"),
     deliveryContext: text("delivery_context", { mode: "json" }).$type<QueueDeliveryContext>(),
     clientId: text("client_id"),
-    origin: text("origin").$type<"child_merged" | "command_stopped">(),
+    origin: text("origin").$type<"child_merged" | "command_stopped" | "schedule">(),
     createdAt: integer("created_at").notNull(),
     timelineAnchors: text("timeline_anchors", { mode: "json" }).$type<TimelineAnchor[]>(),
     timelineComments: text("timeline_comments", { mode: "json" }).$type<
@@ -990,5 +992,69 @@ export const imeLearning = sqliteTable("ime_learning", {
   name: text("name").primaryKey(),
   content: blob("content").$type<Buffer>().notNull(),
 });
+
+export const scheduledTasks = sqliteTable(
+  "scheduled_tasks",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    prompt: text("prompt").notNull(),
+    timing: text("timing", { mode: "json" }).$type<StoredTiming>().notNull(),
+    targetKind: text("target_kind").$type<TargetKind>().notNull(),
+    targetConversationId: text("target_conversation_id"),
+    targetProjectId: text("target_project_id"),
+    status: text("status").$type<TaskStatus>().notNull(),
+    nextRunAt: integer("next_run_at"),
+    revision: integer("revision").notNull(),
+    lastDeliveredAt: integer("last_delivered_at"),
+    lastOccurrenceAt: integer("last_occurrence_at"),
+    lastDeliveryConversationId: text("last_delivery_conversation_id"),
+    lastError: text("last_error"),
+    historyPruned: integer("history_pruned", { mode: "boolean" }).notNull().default(false),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (table) => [
+    index("scheduled_tasks_status_next_run_at_index").on(table.status, table.nextRunAt),
+    index("scheduled_tasks_target_conversation_id_index").on(table.targetConversationId),
+    index("scheduled_tasks_last_delivery_conversation_id_index").on(
+      table.lastDeliveryConversationId,
+    ),
+  ],
+);
+
+export const scheduledTaskDeliveries = sqliteTable(
+  "scheduled_task_deliveries",
+  {
+    seq: integer("seq").primaryKey({ autoIncrement: true }),
+    taskId: text("task_id")
+      .notNull()
+      .references(() => scheduledTasks.id, { onDelete: "cascade" }),
+    occurrenceAt: integer("occurrence_at").notNull(),
+    deliveredAt: integer("delivered_at").notNull(),
+    conversationId: text("conversation_id").notNull(),
+    prompt: text("prompt").notNull(),
+  },
+  (table) => [index("scheduled_task_deliveries_task_id_seq_index").on(table.taskId, table.seq)],
+);
+
+export const scheduledTaskInvolvements = sqliteTable(
+  "scheduled_task_involvements",
+  {
+    taskId: text("task_id")
+      .notNull()
+      .references(() => scheduledTasks.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.taskId, table.conversationId] }),
+    index("scheduled_task_involvements_conversation_id_task_id_index").on(
+      table.conversationId,
+      table.taskId,
+    ),
+  ],
+);
 
 export type ImprovementSkipReasonRow = ImprovementSkipReason;

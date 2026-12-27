@@ -263,6 +263,7 @@ describe("左のツリー", () => {
       ["shop-api を開閉", false],
       ["shop-api", true],
       ["· (題名なし)", false],
+      ["定期タスク", false],
       ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
@@ -290,6 +291,7 @@ describe("左のツリー", () => {
       ["shop-api›1✻1", false],
       ["› 壁打ち", true],
       ["· 調査", false],
+      ["定期タスク", false],
       ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
@@ -483,8 +485,9 @@ describe("左のツリー", () => {
     const home = screen.getByText("ホーム");
     expect(home.previousElementSibling?.textContent?.endsWith("$main")).toBe(true);
     expect(home.nextElementSibling?.textContent).toBe("$~");
-    expect(treeButtons().slice(-4)).toEqual([
+    expect(treeButtons().slice(-5)).toEqual([
       ["ターミナル ~", false],
+      ["定期タスク", false],
       ["統計", false],
       ["設定", false],
       ["ヘルプ", false],
@@ -1442,6 +1445,27 @@ it.each([
     });
   },
 );
+
+it("（US-103）定期タスクの詳細を開いているあいだは左のツリーの「定期タスク」に現在の画面の印を付ける", async () => {
+  await act(async () => {
+    urgentTree({ kind: "schedule", id: "t1" });
+  });
+  expect(screen.getByRole("button", { name: "定期タスク" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+it("（US-103）別の分割ウィンドウに定期タスクの詳細を開いているときは読み上げ名に「別の分割ウィンドウで開いています」を含める", async () => {
+  const focused = { kind: "home" } as Route;
+  const other = { kind: "schedule", id: "t1" } as Route;
+  await act(async () => {
+    urgentTree(focused, { routes: [focused, other] });
+  });
+  expect(
+    screen.getByRole("button", { name: "定期タスク、別の分割ウィンドウで開いています" }),
+  ).toBeInTheDocument();
+});
 
 it("（US-002）左のツリーで会話の行にフォーカスを置いて Ctrl+s を押しても分割しない", async () => {
   const tree = urgentTree({ kind: "home" });

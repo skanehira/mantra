@@ -553,6 +553,19 @@ describe("通知の URL", () => {
     expect(open.mock.calls).toEqual([[route]]);
     expect(routeUrl(route)).toBe(url);
   });
+
+  it.each([
+    ["/schedule", { kind: "schedule" }],
+    ["/schedule/new", { kind: "schedule", view: "new" }],
+    ["/schedule/t1", { kind: "schedule", id: "t1" }],
+    ["/schedule/t1?tab=records", { kind: "schedule", id: "t1", query: "tab=records" }],
+    ["/schedule/new?project=p1", { kind: "schedule", view: "new", query: "project=p1" }],
+  ])("%s を定期タスクの URL として解析し、組み立て直す", (url, route) => {
+    const open = vi.fn();
+    openRoute(url, open);
+    expect(open.mock.calls).toEqual([[route]]);
+    expect(routeUrl(route)).toBe(url);
+  });
 });
 
 describe("コピー", () => {

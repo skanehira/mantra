@@ -1191,6 +1191,53 @@
           "end": "success"
         }
       ]
+    },
+    {
+      "match": "^定期タスク「",
+      "steps": [
+        {
+          "text": "定期タスクの指示を確認しました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^毎日 9 時にデプロイの状態を確認して$",
+      "steps": [
+        {
+          "tool": "mcp__mantra__schedule_create",
+          "input": {
+            "title": "デプロイの確認",
+            "prompt": "デプロイの状態を確認してください。",
+            "timing": {
+              "kind": "daily",
+              "time": "09:00"
+            },
+            "target": {
+              "kind": "this_conversation"
+            }
+          }
+        },
+        {
+          "text": "定期タスクを作りました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
+    },
+    {
+      "match": "^予約の確認を準備して$",
+      "steps": [
+        {
+          "text": "準備ができました。"
+        },
+        {
+          "end": "success"
+        }
+      ]
     }
   ],
   "commands": [

@@ -12,6 +12,14 @@ import {
 } from "./conversation/api";
 import { usageWindowsSchema } from "./status-line";
 import { outputDecodeSchema } from "./ws";
+import {
+  clearEndedScheduleTasksBodySchema,
+  createScheduleTaskBodySchema,
+  deleteScheduleTaskBodySchema,
+  patchScheduleTaskBodySchema,
+  runScheduleTaskBodySchema,
+  scheduleRetryBodySchema,
+} from "./schedule/api";
 
 export const agentModelsPath = (agent: string, apiProvider?: string) =>
   `/agents/${encodeURIComponent(agent)}/models${apiProvider === undefined ? "" : `?apiProvider=${encodeURIComponent(apiProvider)}`}`;
@@ -147,6 +155,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("project"), project_id: z.string() }),
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
+  z.object({ kind: z.literal("schedule") }),
   z.object({
     kind: z.literal("conversations_deleted"),
     conversations: z.array(z.object({ conversation_id: z.string(), project_id: z.string() })),
@@ -176,6 +185,16 @@ export const reserveReleaseSchema = z.preprocess(
 );
 export const releaseReservationSchema = z.object({ token: z.string().min(1) });
 export const completeReleaseSchema = z.object({ token: z.string().min(1) });
+export const scheduleCreateIpcSchema = createScheduleTaskBodySchema.extend({
+  actor_conversation_id: z.string().min(1).optional(),
+});
+export const scheduleEditIpcSchema = patchScheduleTaskBodySchema.extend({
+  actor_conversation_id: z.string().min(1).optional(),
+});
+export const scheduleRunIpcSchema = runScheduleTaskBodySchema;
+export const scheduleDeleteIpcSchema = deleteScheduleTaskBodySchema;
+export const scheduleClearEndedIpcSchema = clearEndedScheduleTasksBodySchema;
+export const scheduleRetryIpcSchema = scheduleRetryBodySchema;
 export const RELEASE_RESERVATION_PREFIX = "runner-release:";
 export const closeWithdrawalKeyPrefix = "conversation-close-withdraw:";
 export const releaseReservationKey = (id: string) => `${RELEASE_RESERVATION_PREFIX}${id}`;

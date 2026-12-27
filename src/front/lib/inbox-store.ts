@@ -389,6 +389,13 @@ export class InboxStore {
       }
       return;
     }
+    if (message.topic === "app" && message.type === "schedule_changed") {
+      this.inbox.invalidate();
+      this.projects.invalidate();
+      for (const resource of this.boards.values()) resource.invalidate();
+      void this.reload();
+      return;
+    }
     if (message.topic !== "inbox" || message.type !== "changed") return;
     this.inbox.invalidate();
     this.projects.invalidate();

@@ -257,6 +257,9 @@ export class WsHub {
   private refreshUsageProviders(): void {
     if (this.providersKey !== readUsageProviders(this.database).join()) this.usageWindowsChanged();
   }
+  scheduleChanged(): void {
+    this.broadcast({ topic: "app", seq: ++this.seq, type: "schedule_changed", payload: {} });
+  }
   settingsChanged(): void {
     this.refreshUsageProviders();
     this.broadcast({ topic: "app", seq: ++this.seq, type: "settings_changed", payload: {} });
@@ -366,6 +369,7 @@ export class WsHub {
         .catch((error: unknown) => this.notificationError?.(error))
         .finally(changed);
     } else if (notice.kind === "usage_windows") this.usageWindowsChanged();
+    else if (notice.kind === "schedule") this.scheduleChanged();
     else if (notice.kind === "notice") {
       const { kind: _, ...alert } = notice;
       this.updateNotifications(() => this.notifications?.recordAlert(alert));

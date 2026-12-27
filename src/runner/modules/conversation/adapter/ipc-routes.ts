@@ -46,6 +46,9 @@ function wireResult(value: unknown): unknown {
 export type IpcExtensions = {
   cliImports?: Pick<CliSessionImports, "list" | "messages" | "open">;
   improvements?: Hono;
+  schedule?: Hono;
+  clockAdvance?: (ms: number) => Promise<void>;
+  deadlineNow?: () => number;
   aggregateStats?: () => Promise<void>;
   sendStock?: (
     id: string,
@@ -68,6 +71,7 @@ export function createIpcRoutes(
   extensions: IpcExtensions = {},
 ): Hono {
   const app = new Hono();
+  const deadlineNow = extensions.deadlineNow ?? (() => runtime.options.clock.now());
   app.use("*", async (c, next) => {
     log({ level: "info", component: "runner.ipc", message: `${c.req.method} ${c.req.path}` });
     if (runtime.closing) {
@@ -126,7 +130,7 @@ export function createIpcRoutes(
           c.req.param("id") ?? "",
           parsed.data,
           c.req.param(),
-          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+          runnerCallerCancelled(c.req.raw, deadlineNow),
         );
         return result.isErr()
           ? c.json(
@@ -371,7 +375,7 @@ export function createIpcRoutes(
       try {
         const result = await merge(
           c.req.param("id") ?? "",
-          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+          runnerCallerCancelled(c.req.raw, deadlineNow),
         );
         if (result.isOk()) return c.json(result.value);
         const status =
@@ -399,7 +403,7 @@ export function createIpcRoutes(
       try {
         const result = await prMerge(
           c.req.param("id") ?? "",
-          runnerCallerCancelled(c.req.raw, () => runtime.options.clock.now()),
+          runnerCallerCancelled(c.req.raw, deadlineNow),
         );
         if (result.isOk()) return c.json(result.value);
         const status =
@@ -423,6 +427,21 @@ export function createIpcRoutes(
       stopProjectRoute(id, callerCancelled),
     );
   if (extensions.improvements) app.route("/", extensions.improvements);
+  if (extensions.schedule) app.route("/", extensions.schedule);
+  const clockAdvance = extensions.clockAdvance;
+  if (clockAdvance)
+    app.post("/test/clock/advance", async (c) => {
+      const parsed = z
+        .strictObject({ ms: z.number().int().min(0) })
+        .safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success)
+        return c.json(
+          { error: { code: "invalid_input", message: "ms を指定してください。" } },
+          400,
+        );
+      await clockAdvance(parsed.data.ms);
+      return c.json({ now: runtime.options.clock.now() });
+    });
   const aggregateStats = extensions.aggregateStats;
   if (aggregateStats)
     app.post("/stats/aggregate", async (c) => {

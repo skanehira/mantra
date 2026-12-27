@@ -153,6 +153,15 @@ const developerInputs = {
     },
   },
 } satisfies Record<string, ConversationEvent>;
+const scheduleInput: ConversationEvent = {
+  type: "user_message",
+  payload: {
+    text: "定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。",
+    images: [],
+    origin: "schedule",
+    schedule: { task_id: "task-1", title: "デプロイの確認", occurrence_at: 1000 },
+  },
+};
 
 describe("完了の知らせの受け付け", () => {
   it.each([
@@ -336,6 +345,21 @@ describe("完了の会話への開発者の入力", () => {
     expect(f.events(id)).toEqual([{ stage: "done", trigger: "report" }]);
     expect(f.stageNotices).toEqual([id]);
   });
+
+  it("（US-103）完了の会話に定期タスクの指示が届くと、会話の工程が応答に戻り、入力の工程のイベントが足される", async () => {
+    const f = await setup();
+    const id = await f.start();
+    expect(await f.report(id, "done")).toEqual(recorded);
+
+    f.runner.runtime.record(id, [scheduleInput]);
+
+    expect(f.stage(id)).toEqual({ stage: "reply" });
+    expect(f.events(id)).toEqual([
+      { stage: "done", trigger: "report" },
+      { stage: "reply", trigger: "input" },
+    ]);
+    expect(f.stageNotices).toEqual([id, id]);
+  });
 });
 
 describe("ペンディングの会話への開発者の入力", () => {
@@ -386,4 +410,18 @@ describe("ペンディングの会話への開発者の入力", () => {
       expect(await f.card("pending", id)).toBeNull();
     },
   );
+
+  it("（US-103）ペンディングの会話に定期タスクの指示が届くと、会話の工程が応答に戻り、手動で設定した印を空にする", async () => {
+    const f = await setup();
+    const id = await pending(f);
+
+    f.runner.runtime.record(id, [scheduleInput]);
+
+    expect(f.stage(id)).toEqual({ stage: "reply" });
+    expect(manual(f, id)).toEqual({ manual: 0 });
+    expect(f.events(id)).toEqual([
+      { stage: "pending", trigger: "manual" },
+      { stage: "reply", trigger: "input" },
+    ]);
+  });
 });

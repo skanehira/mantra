@@ -33,6 +33,7 @@ export function ProjectPage({
   startConversation,
   motion,
   schedule,
+  timeZone,
 }: BoardPageOptions & {
   id: string;
   startConversation: StartConversation;
@@ -91,6 +92,7 @@ export function ProjectPage({
                     colorOf,
                     motion,
                     schedule,
+                    timeZone,
                   },
                   { start: startCard },
                 )

@@ -45,7 +45,7 @@ export type AppTool = {
   autoAllow?: boolean;
   handler(
     input: unknown,
-    ctx: { conversationId: string; projectId: string },
+    ctx: { conversationId: string; projectId: string; subagent?: boolean },
   ): Promise<AppToolResult>;
 };
 export type AgentHarness = { path: string };

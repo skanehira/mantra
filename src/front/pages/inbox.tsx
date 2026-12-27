@@ -20,6 +20,7 @@ export type BoardPageOptions = {
   rows: CardActions;
   motion: MotionPreference;
   schedule: Schedule;
+  timeZone?: () => string;
 };
 
 export function useProjectColors(store: InboxStore) {
@@ -30,7 +31,14 @@ export function useProjectColors(store: InboxStore) {
   return (id: string) => projectColor(colorIndexes.get(id) ?? 0);
 }
 
-export function InboxPage({ store, controller, rows, motion, schedule }: BoardPageOptions) {
+export function InboxPage({
+  store,
+  controller,
+  rows,
+  motion,
+  schedule,
+  timeZone,
+}: BoardPageOptions) {
   const state = useSyncExternalStore(store.inbox.subscribe, store.inbox.snapshot);
   const projects = useSyncExternalStore(store.projects.subscribe, store.projects.snapshot);
   const runnerConnected = useSyncExternalStore(store.subscribeRunner, store.runnerConnected);
@@ -85,6 +93,7 @@ export function InboxPage({ store, controller, rows, motion, schedule }: BoardPa
                   colorOf,
                   motion,
                   schedule,
+                  timeZone,
                 })
               : []
           }

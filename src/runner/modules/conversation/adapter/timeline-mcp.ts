@@ -3,17 +3,21 @@ import type { Hono } from "hono";
 import type { OpenParams } from "../domain/agent-port";
 import { isTimelineTool } from "./timeline-tools";
 import { historyToolSchema } from "./history-tools";
+import { scheduleToolNames } from "../../../../shared/schedule/task";
 
 export const timelineMcpName = "mantra_timeline";
 export const importMcpName = "mantra_import";
 type RelayName = typeof timelineMcpName | typeof importMcpName | "mantra";
 export const timelineMcpTokenKey = "MANTRA_TIMELINE_TOKEN";
+export const isScheduleToolName = (name: string) =>
+  (scheduleToolNames as readonly string[]).includes(name);
 export const isSessionMcpTool = (name: string) =>
   isTimelineTool(name) ||
   historyToolSchema(name) !== undefined ||
   name === "complete_design" ||
   name === "create_conversation" ||
-  name === "list_created_conversations";
+  name === "list_created_conversations" ||
+  isScheduleToolName(name);
 
 type RelayConfig = {
   command: string;

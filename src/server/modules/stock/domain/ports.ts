@@ -88,6 +88,7 @@ export type StockDependencies = {
     idleOnly?: boolean,
   ): Promise<Result<{ token: string; complete(): Promise<void> }, StockError>>;
   changed(id: string, parts: ("stock" | "threads" | "stage")[]): void;
+  scheduleRetry?(conversationId: string): void;
   id(): string;
   now(): number;
 };

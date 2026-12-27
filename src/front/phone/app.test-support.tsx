@@ -8,6 +8,8 @@ import { createFlash } from "./parts";
 import { createSectionStore } from "./section-store";
 import { PhoneApp, type PhoneServices } from "./PhoneApp";
 import { createImprovementsStore, type ImprovementsApi } from "../lib/improvements-api";
+import type { ScheduleApi } from "../lib/schedule/api";
+import type { PhoneScheduleServices } from "./screens/ScheduleScreens";
 import {
   conversationFixture,
   createMemoryNavigation,
@@ -80,7 +82,35 @@ export function appServices(
       },
     })),
   } satisfies ImprovementsApi;
+  const scheduleApi = {
+    list: vi.fn(async () => []),
+    get: vi.fn(async () => {
+      throw new Error("定期タスクを用意していません");
+    }),
+    deliveries: vi.fn(async () => ({ deliveries: [], hasMore: false, historyPruned: false })),
+    create: vi.fn(async () => {
+      throw new Error("定期タスクを用意していません");
+    }),
+    patch: vi.fn(async () => {
+      throw new Error("定期タスクを用意していません");
+    }),
+    run: vi.fn(async () => ({ conversationId: "c1", conversationTitle: "会話", deliveredAt: 1 })),
+    remove: vi.fn(async () => ({ id: "t1", deleted: true as const })),
+    clearEnded: vi.fn(async () => ({ deleted: 0 })),
+    timeZone: vi.fn(async () => "Asia/Tokyo"),
+    projects: vi.fn(async () => []),
+    conversations: vi.fn(async () => []),
+  } satisfies ScheduleApi;
+  const schedule: PhoneScheduleServices = {
+    api: scheduleApi,
+    subscribe: () => () => {},
+    timeZone: () => "Asia/Tokyo",
+    now: () => conversation.clock.now(),
+    schedule: conversation.clock.schedule,
+    notify: flash.show,
+  };
   const services: PhoneServices = {
+    schedule,
     improvements: {
       api: improvementsApi,
       subscribe: () => () => {},

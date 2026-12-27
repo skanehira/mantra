@@ -67,6 +67,7 @@ const recordKinds: Record<Origin, "user_message" | "mantra_message"> = {
   child_merged: "mantra_message",
   command_stopped: "mantra_message",
   pr_merge: "mantra_message",
+  schedule: "mantra_message",
 };
 function conversationBody(events: readonly LessonEvent[]) {
   const descriptions = new Map<string, string>();

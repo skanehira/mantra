@@ -287,6 +287,7 @@ export function createConversationRoutes(
         backgroundWait: wait ? { tasks: waitTaskViews(wait) } : null,
         statusLine: deps.repository.statusLine(id),
         worktreePreparation: deps.repository.worktreePreparation(id),
+        scheduleTasks: deps.repository.scheduleTasks(id),
       });
     }),
   );

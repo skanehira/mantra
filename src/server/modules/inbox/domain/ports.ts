@@ -9,6 +9,7 @@ import type { Result } from "neverthrow";
 import type { ProgressEvent, TaskDurationRequest } from "../../../../shared/progress/events";
 import type { Agent } from "../../../../shared/agent";
 import type { WorktreePreparationState } from "../../../../shared/workspace/worktree-preparation";
+import type { ScheduleTaskSummary } from "../../../../shared/schedule/task";
 export type InboxConversation = {
   id: string;
   projectId: string;
@@ -35,6 +36,8 @@ export type InboxConversation = {
   merge?: MergeStatus | null;
   prMerge?: PrMergeStatus | null;
   worktreePreparation?: { state: WorktreePreparationState; error: string | null } | null;
+  scheduleTasks?: ScheduleTaskSummary[];
+  scheduleTaskCount?: number;
 };
 export type InboxPullRequest = {
   url: string;

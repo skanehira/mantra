@@ -34,6 +34,12 @@ import { commentsFromAnchors, timelineAnchorSchema } from "../../../../shared/pr
 import { timelineInputCommentSchema } from "../../../../shared/progress/schema";
 import { mergeStatusFromRow, type MergePhase } from "../../../../shared/conversation/merge-status";
 import { prMergeStatusFromRow } from "../../../../shared/conversation/pr-merge-status";
+import {
+  frequencyLabel,
+  publicTiming,
+  storedTimingSchema,
+} from "../../../../shared/schedule/timing";
+import { sortSummaries, type ScheduleTaskSummary } from "../../../../shared/schedule/task";
 export function createConversationRepository(sqlite: Database.Database): ConversationRepository {
   const secretDrafts = new Map<string, PendingAnswerDraft>();
   const discardSecretAnswersBefore = (id: string, agentRevision: number) => {
@@ -44,7 +50,7 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     (
       sqlite
         .prepare(
-          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped')) ORDER BY position,rowid",
+          "SELECT id,text,images,position,stock_item_id AS stockItemId,client_id AS clientId,created_at AS createdAt,timeline_comments AS comments,timeline_anchors AS anchors,delivery_context AS deliveryContext FROM queued_instructions WHERE conversation_id=? AND (origin IS NULL OR origin NOT IN ('child_merged', 'command_stopped', 'schedule')) ORDER BY position,rowid",
         )
         .all(id) as (Omit<QueueItem, "images" | "deliveryContext"> & {
         images: string;
@@ -616,6 +622,35 @@ export function createConversationRepository(sqlite: Database.Database): Convers
         )
         .get(worktreeId) as { conversationId: string } | undefined;
       return row ?? null;
+    },
+    scheduleTasks: (id: string): ScheduleTaskSummary[] => {
+      const rows = sqlite
+        .prepare(
+          `SELECT DISTINCT t.id, t.title, t.timing, t.next_run_at AS nextRunAt
+           FROM scheduled_tasks t
+           WHERE t.status = 'active' AND (
+             t.target_conversation_id = ? OR t.last_delivery_conversation_id = ?
+             OR EXISTS (
+               SELECT 1 FROM scheduled_task_involvements i
+               WHERE i.task_id = t.id AND i.conversation_id = ?
+             )
+           )
+           ORDER BY COALESCE(t.next_run_at, 9223372036854775807), t.created_at, t.id`,
+        )
+        .all(id, id, id) as {
+        id: string;
+        title: string;
+        timing: string;
+        nextRunAt: number | null;
+      }[];
+      return sortSummaries(
+        rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          frequency: frequencyLabel(publicTiming(storedTimingSchema.parse(JSON.parse(row.timing)))),
+          nextRunAt: row.nextRunAt,
+        })),
+      );
     },
     appendStageEvent: (id, stage, trigger, at) => {
       const row = sqlite

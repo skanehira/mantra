@@ -12,6 +12,9 @@ export type PhoneScreen =
   | { kind: "improvements" }
   | { kind: "improvements-progress" }
   | { kind: "improvement"; id: string }
+  | { kind: "schedule" }
+  | { kind: "schedule-new" }
+  | { kind: "schedule-task"; id: string; tab: "rules" | "records" }
   | { kind: "unavailable" };
 export type PhoneTab = "inbox" | "projects" | "search";
 
@@ -38,6 +41,16 @@ export function phoneScreen(url: string): PhoneScreen {
       : route.id
         ? { kind: "improvement", id: route.id }
         : { kind: "improvements" };
+  if (route.kind === "schedule") {
+    if (route.view === "new") return { kind: "schedule-new" };
+    if (route.id)
+      return {
+        kind: "schedule-task",
+        id: route.id,
+        tab: params.get("tab") === "records" ? "records" : "rules",
+      };
+    return { kind: "schedule" };
+  }
   if (route.kind === "project" && route.id && !route.view) return { kind: "project", id: route.id };
   if (route.kind === "conversation" && route.id && !route.view)
     return {
@@ -66,6 +79,7 @@ export function parentUrl(url: string): string {
   const screen = phoneScreen(url);
   if (screen.kind === "improvement" || screen.kind === "improvements-progress")
     return "/improvements";
+  if (screen.kind === "schedule-task" || screen.kind === "schedule-new") return "/schedule";
   return screen.kind === "conversation" && screen.thread
     ? `/conversations/${encodeURIComponent(screen.id)}`
     : "/";
@@ -87,7 +101,8 @@ export type PhoneSheet =
   | "create"
   | "feedback"
   | "prompt"
-  | "search-preview";
+  | "search-preview"
+  | "schedule";
 
 export type ViewerImage = { url: string; alt: string; description?: string };
 export type ViewerKind = "diagram";

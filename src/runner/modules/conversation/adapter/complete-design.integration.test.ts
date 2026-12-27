@@ -1181,7 +1181,7 @@ describe("設計の完了を受け付けない場合", () => {
     expect((await f.complete(designId)).isError).toBe(false);
   });
 
-  it("設計側に child_merged か command_stopped の行だけが預けられていても、実装への引き渡しと設計だけの完了を保留しない", async () => {
+  it("設計側に child_merged か command_stopped か schedule の行だけが預けられていても、実装への引き渡しと設計だけの完了を保留しない", async () => {
     const f = await setup();
     const designId = await f.designConversation();
     f.database.sqlite
@@ -1192,6 +1192,11 @@ describe("設計の完了を受け付けない場合", () => {
     f.database.sqlite
       .prepare(
         "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('stopped',?,'バックグラウンドのコマンドを止めました。','[]',2,1,'command_stopped')",
+      )
+      .run(designId);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('schedule',?,'定期タスク「確認」(id: task-1) から届いた指示です。次の指示を実行してください。','[]',3,1,'schedule')",
       )
       .run(designId);
     expect((await f.complete(designId)).isError).toBe(false);
@@ -1205,6 +1210,11 @@ describe("設計の完了を受け付けない場合", () => {
     f.database.sqlite
       .prepare(
         "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('stopped2',?,'バックグラウンドのコマンドを止めました。','[]',2,1,'command_stopped')",
+      )
+      .run(designOnlyId);
+    f.database.sqlite
+      .prepare(
+        "INSERT INTO queued_instructions (id,conversation_id,text,images,position,created_at,origin) VALUES ('schedule2',?,'定期タスク「確認」(id: task-2) から届いた指示です。次の指示を実行してください。','[]',3,1,'schedule')",
       )
       .run(designOnlyId);
     expect(

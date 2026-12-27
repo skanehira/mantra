@@ -150,7 +150,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `timeline_entries_copied` | ランナー | 起動時の計画の写しが済んだ印 (`features/work-monitor.md`「計画の持ち方」) |
 | `settings` のキー `stats_aggregated_at` | ランナー | 統計を最後に集計した時刻 (`features/stats.md`「統計の集計」) |
 | `timeline_imports` | アプリ外の移行作業を行う AI | 旧版のタイムラインの操作・報告・相談を一度だけ書く (`features/work-monitor.md`「旧版からの更新と会話の分岐」) |
-| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` のときだけ入れ、配達のときの `user_message` の origin に使う (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| `queued_instructions` の追加 (`stock_item_id`、`origin`、`delivery_context` を含む) と、届けたときの削除 | ランナー | 預けるか届けるかは、ランナーだけが知る AI の状態で決まる。`origin` は `child_merged` か `command_stopped` か `schedule` のときだけ入れ、配達のときの `user_message` の origin に使う。`schedule` のときは `delivery_context` に `schedule` (`task_id`、`title`、`occurrence_at`) を持つ (`features/merge-approval.md`「元の会話への知らせ」、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」) |
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
 | `pending_answers` の保存 (回答の文と画像の識別子) | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
@@ -182,6 +182,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`) |
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
+| `scheduled_tasks`、`scheduled_task_deliveries`、`scheduled_task_involvements` | ランナー | 定期タスクの管理の操作と配達を 1 つの列で行うのはランナーである。画面のサーバーは読み取り、変更はランナーの口へ渡す (`features/scheduled-tasks.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
 | `cli_session_imports` | ランナー、画面のサーバー | ランナーが試行と成功の記録を書く。画面のサーバーは、会話の削除と同時に対応行のリンクを外す |
 | `conversations.codex_import_tools` | ランナー | Codex の引き継ぎとスレッドの分岐、エージェントの切り替えで書く (`features/agent.md`「アプリのツール」) |
@@ -254,10 +255,18 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントと引用を保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字)、`quote?` (引用。`source` (`diff` / `background`)、`path`・`start`・`end` (`diff` のとき)、`lines`。200 行・合計 20,000 文字まで) | `comment` (`id`・`author`・`body`・`quote`・`changedDiff`・`failed`・`createdAt`) |
 | POST | `/improvements/round` | 手動の回を始める。拾う会話の件数 (`pickLimit`) を指定できる。改善を止めているときは `pickLimit` を指定したときだけ始め、無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round`」) | `pickLimit?` (1 以上の整数。手動の回で拾う会話の件数。改善を止めているときは必須。省略時は上限なし) | なし (202) |
 | POST | `/improvements/round/retry` | やり直しの回を始める。拾う会話は拾わず、`improvement_retry_items` に残した候補と教訓だけを処理する。改善を止めていても始める。回が動いていれば 409、やり直す対象が無ければ 409 を返す。始めたら応答を返し、回は応答の後に続ける (`features/lessons.md`「回」、`features/improvements.md`「POST `/api/improvements/round/retry`」) | なし | なし (202) |
+| POST | `/schedule/tasks` | 定期タスクを作る (`features/scheduled-tasks.md`「API」) | `title`、`prompt`、`timing`、`target`、`actor_conversation_id?` | 作ったタスク |
+| POST | `/schedule/tasks/:id/edit` | 定期タスクを変える。一時停止と再開もここで行う | `expected_revision`、`title?`、`prompt?`、`timing?`、`target?`、`active?`、`actor_conversation_id?` | 変えたタスク |
+| POST | `/schedule/tasks/:id/run` | 定期タスクの指示を今すぐ 1 回配達する | `expected_revision` | `conversation_id`、`conversation_title`、`delivered_at` |
+| POST | `/schedule/tasks/:id/delete` | 定期タスクと配達の記録を消す | `expected_revision` | `deleted: true` |
+| POST | `/schedule/tasks/clear-ended` | 終了した定期タスクと配達の記録を消す | なし | `deleted` (件数) |
+| POST | `/schedule/retry` | 会話を開き直したときに、その会話を配達先とする配達できない有効なタスクをもう一度試す (`features/scheduled-tasks.md`「配達と管理の操作の順」) | `conversation_id` | なし |
+| POST | `/test/clock/advance` | テスト用の時計を進める。`MANTRA_FAKE_CLOCK=1` のときだけ登録する (`features/operations.md`「環境変数」) | `ms` | `now` |
 | GET | `/agents/:agent/models` | エージェントのモデル一覧と接続先の利用可否 | クエリ `apiProvider?` | `models`、`apiProviders` (`features/agent.md`「モデルの一覧」) |
 | GET | `/health` | 生きているかと版 | なし | `pid`、`started_at`、`version` |
 | GET | `/changes` | ランナーからの変化の知らせを受け続ける | なし | 改行区切りの JSON の流れ |
 
+- 画面のサーバーは、`MANTRA_FAKE_CLOCK=1` のときだけ `POST /api/test/clock/advance` を開き、本文の `ms` をランナーの `/test/clock/advance` へ渡す。本番の起動では `MANTRA_FAKE_CLOCK` を指定できない
 - 親会話からスレッドを始める操作と分岐は、親会話の直列処理で行う。待っている間に親が閉じたら 409 を、削除されたら 404 を返す
 - `only_idle` を指定して終了を予約する場合、ランナーは同じ会話で先に届いた操作を処理してから状態を読む。作業中、回答待ち、許可待ちなら、AI を止めずに 409 を返す
 - 状態が合わない操作は 409 (`conflict`) を返す。例: 作業中でない会話の停止、再開できない状態の会話の再開、待っていない許可の確認への答え
@@ -286,9 +295,9 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | 会話の状態 | `interrupt` | 動き |
 | --- | --- | --- |
-| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `idle` / `stopped` / `failed` / `usage_limited` | どちらでも | 残っている届く前の指示を書いた順に並べ、最後に新しい指示を付けて、すぐに 1 通で届ける。止まっていた会話はこの指示で再開する。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 | `working` / `waiting_answer` / `waiting_permission` | `false` | `queued_instructions` に預ける |
-| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` か `command_stopped` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
+| `working` / `waiting_answer` / `waiting_permission` | `true` | AI を止め、届く前の指示を書いた順に並べ、最後に新しい指示を付けて 1 通で届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はこの 1 通に混ぜず、別の `user_message` として届ける |
 
 1 通にまとめるときは、各指示の本文を空行 1 つで区切ってつなぐ。画像は、まとめた指示の画像を書いた順に並べる。ストックから送った指示も同じで、件の順に件の画像を並べる (`features/stock-thread.md`「画像の持ち方」)。
 
@@ -311,6 +320,7 @@ type RunnerNotice =
   | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
   | { kind: "improvement_state" } // features/lessons.md「回」
+  | { kind: "schedule" } // features/scheduled-tasks.md「配信と更新」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string };
 ```
 
@@ -323,6 +333,7 @@ type RunnerNotice =
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案か変更の単位の状態・`error`・`head_commit`・題・本文・`replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
+- `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
 - `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
@@ -374,7 +385,8 @@ type RunnerNotice =
 type UserMessage = {
   text: string;
   images: { path: string; media_type: string }[]; // path はデータのディレクトリからの相対
-  origin: "implementation" | "delegation" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged" | "command_stopped" | "pr_merge";
+  origin: "implementation" | "delegation" | "schedule" | "developer" | "queued" | "interrupt" | "stock" | "resume" | "flow" | "answer_text" | "finish_proposal" | "question_rewrite" | "merge_conflict" | "child_merged" | "command_stopped" | "pr_merge";
+  schedule?: { task_id: string; title: string; occurrence_at: number }; // origin が schedule のときだけ付ける。occurrence_at は Unix ミリ秒
   client_receipts?: ({ client_id: string; received_at: number } & ({ result: "queued"; queued_id: string } | { result: "delivered" }))[];
   client_ids?: string[]; // 1 通にまとめた指示の client_id (届く前の指示の分を含む)
   queued_ids?: string[]; // まとめて届けた届く前の指示の id
@@ -467,12 +479,13 @@ type SubagentEnded = {
 | `origin` | 出どころ |
 | --- | --- |
 | `developer` | 開発者が入力欄で書いて送った。会話には開発者の発言として出す |
-| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` か `command_stopped` があるときは、その値を origin にして記録する |
+| `queued` | 届く前の指示を、番の終わりにまとめて届けた。`queued_instructions.origin` に `child_merged` か `command_stopped` か `schedule` があるときは、その値を origin にして記録する |
 | `interrupt` | 割り込みで、届く前の指示と新しい指示をまとめて届けた |
 | `stock` | ストックの指示を送った (`features/stock-thread.md`) |
 | `resume` | アプリが再開の文を送った。必要なら初回の実装の依頼や、AI が作った会話の最初の指示も添える |
 | `implementation` | 設計の承認後、アプリが新しい会話に送る実装の依頼。開発者の発言には数えない (`features/design-implementation.md`) |
 | `delegation` | AI が新しい会話に送った最初の指示。開発者の発言には数えない (`features/conversation-creation.md`) |
+| `schedule` | 定期タスクが届けた指示。`payload` に `schedule` (`task_id`、`title`、`occurrence_at`) を持つ。会話には「定期タスク」の札で出す (`features/scheduled-tasks.md`) |
 | `flow` | 保存済みの記録を読むためだけに残す。ランナーはもう送らない。会話には「自動フローが指示を送りました」の区切りの行で出す (`features/conversation.md`「会話に並べる行」) |
 | `answer_text` | 停止か再起動で待ちが消えた質問への回答を、指示として送った |
 | `finish_proposal` | スレッドを終えるときに、確定事項の案を求める決まった文を送った (`features/stock-thread.md`) |
@@ -677,10 +690,12 @@ Codex は、子のスレッドから最後に受けた `total` を `subagent_end
 | `backgroundTasksEnded` (`conversation_id`) | バックグラウンドのタスクが外れて `conversations.background_tasks` が 0 になったあと | `features/merge-approval.md`「列を処理する」 (作業中で待っていた会話の列の処理)、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (止まった・失敗の確認) |
 | `runStateChanged` (`conversation_id`、前と後の `run_state`) | `run_state` が変わったあと | スレッドの元の会話への `conversation_parts` (`stock`、`threads`) の知らせ (`features/stock-thread.md`) |
 | `stopped` (`conversation_id`、`reason`、`previous_run_state?`) | `stopped` を保存したあと | `features/lessons.md`「拾う列」、`features/merge-approval.md`「PR を出して CI がパスしたらマージする」 (AI が止まった合図の確認)、ランナーのログ |
-| `inputRecorded` (`conversation_id`、記録の `seq` と `type`) | `origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message` か、`answer` か、`resumed` を保存したあと | `features/conversation.md`「会話の題名」 (最初の指示の要約) |
+| `inputRecorded` (`conversation_id`、記録の `seq` と `type`) | `origin` が `developer`・`stock`・`queued`・`interrupt`・`answer_text` の `user_message` か、`answer` か、`resumed` を保存したあと。`origin` が `schedule` の `user_message` では出さない | `features/conversation.md`「会話の題名」 (最初の指示の要約) |
 | `conversationClosed` (`conversation_id`) | 終了の予約を解除したとき (`/conversations/:id/release/complete`。会話を閉じたときとスレッドを終えたとき) に、会話の `closed_at` があれば | `features/lessons.md`「拾う列」 |
 
 合図の受け手が失敗しても、記録の保存は取り消さない。失敗はログに出す。
+
+`origin` が `schedule` の `user_message` を保存したときは、`inputRecorded` を出さず、完了かペンディングかマージ承認の会話の工程を戻す (`features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」)。
 
 ### 番の始まりの番号
 
@@ -764,7 +779,7 @@ SDK が始めた番で受け付けたあとの操作と出来事は、ランナ�
 
 ### 届く前の指示と番の終わり
 
-- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` か `command_stopped` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」)
+- 番が `success` で終わったとき、`queued_instructions` に行があれば、`position` の順に 1 通にまとめて届ける。`origin` が `child_merged` か `command_stopped` か `schedule` の行はまとめず、別の `user_message` として届ける (`features/merge-approval.md`「元の会話への知らせ」、`features/scheduled-tasks.md`「配達と管理の操作の順」)
 - 画像を準備したあと、配達を確定するトランザクションの中で、控えた指示の ID・本文・画像 ID・順序・受付情報・相談コメント・ストック参照を照合する。一致したときだけ実行を開き、指示の削除と `user_message` の追加、`stock_items.sent_seq` の更新を行う。変わっていれば確定せずにトランザクションを抜け、現在の作業場所と最新の指示・画像でやり直す (DESIGN.md「トランザクション境界」)
 - 番が `stopped` で終わったときは届けない (BR-088)。開発者が `queue/deliver` か、指示の送信で届ける
 - 発言の取り消しで中断した番の後も届けない。`stopped` と同じに扱う (本書「送った発言の取り消し」)
@@ -984,7 +999,7 @@ type ClientMessage =
 | `inbox` | `subscribed` (購読の受付)、`changed` (`conversation_ids`、`project_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 | `conversation:<id>` | `event` (記録の 1 行。`tool_result` は `content` を省き `lines` を入れた形。「会話の記録の種類」)、`delta`、`output_tokens` (`tokens`、`decode`)、`state` (`run_state`、`stop_reason`、`resets_at`)、`changed` (`parts`)、`resync` (`last_seq`) | `event` は記録の `seq`。ほかはその時点の `last_seq` | `after` より後の `event` を順に再送する。`state` と `changed` の分は画面が API で読み直す |
 | `improvements` | `changed` (`improvement_ids`) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
-| `app` | `notification` (通知)、`notification_dismissed` (消した通知)、`runner` (`connected`)、`settings_changed`、`usage_windows` (payload は [GET `/api/usage/windows`](status-line.md#get-apiusagewindows) と同じ)、`ping` (死活確認) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
+| `app` | `notification` (通知)、`notification_dismissed` (消した通知)、`runner` (`connected`)、`settings_changed`、`schedule_changed` (payload は `{}`)、`usage_windows` (payload は [GET `/api/usage/windows`](status-line.md#get-apiusagewindows) と同じ)、`ping` (死活確認) | 画面のサーバーの中の通し番号 | 画面が API で読み直す |
 
 `conversation:<id>` の `changed` の `parts` は、次の値の配列である。
 
@@ -1010,6 +1025,7 @@ type ClientMessage =
 - 一覧、ツリー、プロジェクトの画面は `inbox` を購読する。`changed` を受けたら、表示している一覧を API で読み直す
 - 改善案の画面、左のツリー、スマホの一覧は `improvements` を購読する。`changed` を受けたら、`GET /api/improvements` で読み直す (`features/improvements.md`「一覧のツリーの件数」)
 - 改善案の進捗の画面は `improvements` と `app` を購読し、`changed` か `settings_changed` を受けたら、`GET /api/improvements/progress` で読み直す (`features/improvements.md`「改善案の進捗の画面 (PC)」)
+- 定期タスクの一覧と詳細の画面、会話の画面、一覧のボードは `app` を購読し、`schedule_changed` を受けたら、それぞれの API (`GET /api/schedule/tasks`、`GET /api/conversations/:id`、`GET /api/inbox` など) で読み直す (`features/scheduled-tasks.md`「配信と更新」)
 - `inbox` の購読要求に `ack: true` があれば、サーバーは購読を登録してから、要求した接続だけに `subscribed` を返す。`payload` は `{}` とする。受付の確認と所属変更の扱いは `features/workspaces.md`「読み込みと配信の順」に従う
 - 画面のサーバーは、ランナーの `project` の知らせを受けるたびに、`inbox` へ `changed` を出す。`conversation` と `conversation_parts` の知らせでは、次の表で出すかを決める。`conversations_deleted` では、常に消した会話の ID とプロジェクトの ID を付けて出す
 

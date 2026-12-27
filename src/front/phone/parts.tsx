@@ -6,6 +6,8 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: シートを開いているあいだ Esc を画面全体で受ける
+import { useEffect } from "react";
 import { NfIcon, type NfIconName } from "../components/NfIcon";
 import { highlightParts } from "../lib/conversation/search-picker";
 import type { PhoneNavigation, PhoneSheet, PhoneTab } from "./routes";
@@ -135,6 +137,7 @@ export function WorkLink({
   secondary,
   secondaryTone,
   withProgress,
+  scheduleMark,
   children,
 }: {
   url: string;
@@ -150,6 +153,7 @@ export function WorkLink({
   secondary: string | null;
   secondaryTone?: "wait";
   withProgress: boolean;
+  scheduleMark?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -184,6 +188,7 @@ export function WorkLink({
             {title}
           </span>
         </span>
+        {scheduleMark ?? null}
         {updated !== null ? (
           <span className="phone-updated shrink-0 text-xs text-muted">
             {updatePrefix ? <span className="phone-updated-prefix">更新 </span> : null}
@@ -323,6 +328,14 @@ export function Sheet({
   children: ReactNode;
 }) {
   const descriptionId = useId();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   return (
     <div
       className={`phone-sheet fixed inset-x-0 z-20 flex flex-col justify-end bg-ink/30 ${fitInput ? "top-[var(--phone-top,0px)] h-[var(--phone-height,100%)] [container:prompt/size]" : "inset-y-0"}`}

@@ -192,6 +192,7 @@ export type SendInput = {
   restoreDraft?: RestoreConversationDraft;
   stockIds?: string[];
   deliveryContext?: QueueDeliveryContext;
+  acceptedHook?: (receipt: { seq?: number; queuedId?: string }) => void;
 };
 type DeliveryOptions = {
   includeQueued?: boolean;
@@ -254,10 +255,14 @@ type BackgroundPlan = {
 };
 
 const reopenWaitMs = RUNNER_IPC_TIMEOUT_MS + 5_000;
-type SeparateQueuedOrigin = "child_merged" | "command_stopped";
+type SeparateQueuedOrigin = "child_merged" | "command_stopped" | "schedule";
 type SeparateQueuedInstruction = QueuedInstruction & { origin: SeparateQueuedOrigin };
 function isSeparateQueuedInstruction(entry: QueuedInstruction): entry is SeparateQueuedInstruction {
-  return entry.origin === "child_merged" || entry.origin === "command_stopped";
+  return (
+    entry.origin === "child_merged" ||
+    entry.origin === "command_stopped" ||
+    entry.origin === "schedule"
+  );
 }
 function separateQueuedEvent(row: SeparateQueuedInstruction): ConversationEvent {
   return {
@@ -269,6 +274,9 @@ function separateQueuedEvent(row: SeparateQueuedInstruction): ConversationEvent 
       client_ids: [],
       queued_ids: [row.id],
       client_receipts: [],
+      ...(row.origin === "schedule" && row.deliveryContext?.schedule
+        ? { schedule: row.deliveryContext.schedule }
+        : {}),
     },
   };
 }
@@ -1200,12 +1208,21 @@ export class ConversationRuntime {
               original: options.acceptedOriginal,
             })
           : undefined;
+        const firstSeparate =
+          separate.length && !text.length && images.length === 0 ? separate[0] : undefined;
+        const schedulePayload =
+          input.origin === "schedule"
+            ? input.deliveryContext?.schedule
+            : firstSeparate?.origin === "schedule"
+              ? firstSeparate.deliveryContext?.schedule
+              : undefined;
         const event: ConversationEvent = {
           type: "user_message",
           payload: {
             text: eventText,
             images: images.map(({ path, mediaType }) => ({ path, media_type: mediaType })),
             origin: eventOrigin,
+            ...(schedulePayload ? { schedule: schedulePayload } : {}),
             ...(hasStructuredComments
               ? {
                   timeline_comments: inputs.flatMap((entry) => entry.timelineComments ?? []),
@@ -1288,6 +1305,7 @@ export class ConversationRuntime {
                   for (const row of separate) this.store.dequeueOne(id, row.id);
                 }
                 this.store.recordStockDelivery(id, queuedStockIds(input), seq);
+                input.acceptedHook?.({ seq });
               }
             },
             () =>

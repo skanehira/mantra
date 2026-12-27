@@ -111,6 +111,12 @@ import { createIpcRoutes, type IpcExtensions } from "./modules/conversation/adap
 import { reserveRunnerSocket } from "./modules/conversation/adapter/ipc-socket";
 import type { Clock } from "./modules/conversation/domain/clock";
 import { registerAskTool } from "./modules/recap/adapter/ask-tool";
+import { createScheduleRepository } from "./modules/schedule/adapter/schedule-repository";
+import { defaultRetentionLimits, type RetentionLimits } from "./modules/schedule/domain/retention";
+import { createScheduleService } from "./modules/schedule/usecase/schedule-service";
+import { registerScheduleTools } from "./modules/schedule/adapter/schedule-tools";
+import { createScheduleIpcRoutes } from "./modules/schedule/adapter/ipc-routes";
+import { systemTimeZone } from "../shared/schedule/timing";
 import { questionGuidance } from "./modules/recap/domain/question-guidance";
 import { TitleSummaries } from "./modules/conversation/usecase/summarize-title";
 import { createTaskCategoryClassifier } from "./modules/conversation/usecase/classify-task-categories";
@@ -217,6 +223,8 @@ export async function startRunnerApp(options: {
   harnessBuild?: HarnessBuild;
   appRepository?: string;
   lessonGroupSize?: number;
+  timeZone?: string;
+  scheduleRetention?: Partial<RetentionLimits>;
   updateGate?: UpdateGate;
   backup?: { busy(): boolean };
   selfUpdate?: {
@@ -717,6 +725,17 @@ export async function startRunnerApp(options: {
         );
     });
     runtime.subscribe((signal) => {
+      if (
+        signal.type !== "event" ||
+        signal.event.type !== "user_message" ||
+        signal.event.payload.origin !== "schedule"
+      )
+        return;
+      const result = pullRequests.scheduleInputRecorded(signal.conversationId);
+      if (result.stageChanged) runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
+      if (result.queueChanged) mergeApproval.notifyQueueChanged(signal.conversationId);
+    });
+    runtime.subscribe((signal) => {
       if (signal.type !== "inputRecorded" || signal.eventType === "resumed") return;
       const result = pullRequests.developerInputRecorded(signal.conversationId);
       if (result.stageChanged) runtime.partsChanged(signal.conversationId, ["stage", "merge"]);
@@ -798,6 +817,25 @@ export async function startRunnerApp(options: {
     });
     registerTimelineTools(runtime.tools, store);
     registerHistoryTools(runtime.tools, store);
+    const schedule = createScheduleService({
+      runtime,
+      repo: createScheduleRepository(database.sqlite, {
+        ...defaultRetentionLimits,
+        ...options.scheduleRetention,
+      }),
+      clock,
+      id: ulid,
+      timeZone: options.timeZone ?? systemTimeZone(),
+      changed: () => changes.publish({ kind: "schedule" }),
+      log: (message, error) => log({ level: "warn", component: "runner.schedule", message, error }),
+    });
+    registerScheduleTools(runtime.tools, {
+      service: schedule,
+      conversation: (id) => {
+        const conversation = store.get(id);
+        return conversation ? { kind: conversation.kind } : null;
+      },
+    });
     recover(runtime);
     mergeApproval.recover();
     prMerge.recover();
@@ -882,11 +920,13 @@ export async function startRunnerApp(options: {
           return runtime.serial(id, () => mergeApproval.enqueue(id), cancelled);
         },
         prMerge: (id) => prMerge.startOrResume(id),
+        schedule: createScheduleIpcRoutes({ service: schedule }),
         ...options.ipc,
       },
     );
     timelineMcp?.register(routes);
     socket.activate(routes, changes);
+    await schedule.start();
     const idleCheck = createRunnerIdleCheck({
       sqlite: database.sqlite,
       runtimeBusy: () => runtime.busy(),
@@ -930,6 +970,7 @@ export async function startRunnerApp(options: {
       updateGate,
       activity: aiActivity,
       selfUpdate,
+      schedule,
       improvements: {
         ...improvementOps,
         async recover() {
@@ -939,6 +980,7 @@ export async function startRunnerApp(options: {
       },
       shutdown: async () => {
         await selfUpdate?.stop();
+        schedule.stop();
         socket.stopAccepting();
         pullRequests.stop();
         prMerge.stop();
@@ -952,6 +994,7 @@ export async function startRunnerApp(options: {
           lessons.stop(),
           taskCategories.stop(),
           statsAggregate.stop(),
+          schedule.settle(),
           improvementOps.idle(),
         ]);
         changes.close();

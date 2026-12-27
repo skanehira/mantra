@@ -1991,3 +1991,36 @@ it("（US-093）スマホの一覧の PR を作成中の行は、動きを減ら
       .querySelector(".phone-status")?.textContent,
   ).toBe("✻ PR を作っています…");
 });
+
+it("スマホの一覧の行で、閉じていない会話に結び付いた有効な定期タスクがあるときだけ時計の印を件数の読み上げ名で出す", async () => {
+  const scheduleTasks = [
+    { id: "t1", title: "デプロイの確認", frequency: "毎日 09:00", nextRunAt: 1000 },
+    { id: "t2", title: "見張り", frequency: "15 分ごと", nextRunAt: 2000 },
+  ];
+  const fixture = inboxFixture(
+    board({
+      urgent: [
+        card({
+          id: "open",
+          key: "conversation:open",
+          title: "開いた会話",
+          scheduleTasks,
+          scheduleTaskCount: 2,
+        }),
+      ],
+      done: [
+        card({
+          id: "closed",
+          key: "conversation:closed",
+          title: "閉じた会話",
+          closedAt: 100,
+          scheduleTasks,
+          scheduleTaskCount: 2,
+        }),
+      ],
+    }),
+  );
+  await mountInbox(fixture);
+  expect(screen.getByRole("img", { name: "定期タスク 2 件" })).toBeInTheDocument();
+  expect(screen.getAllByRole("img", { name: "定期タスク 2 件" })).toHaveLength(1);
+});

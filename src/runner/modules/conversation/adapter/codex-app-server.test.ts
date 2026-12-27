@@ -1129,6 +1129,58 @@ it("MCP のツール承認では tool_name と tool_params を表示し、許可
   session.close();
 });
 
+it("サブエージェントのスレッドから mantra_timeline の定期タスクの 4 ツールを承認しようとすると断り、主のスレッドからは受け入れる", async () => {
+  const { agent, connections } = setup();
+  const session = agent.open({
+    ...settings,
+    appTools: ["schedule_create", "schedule_list", "schedule_view", "schedule_edit"].map(
+      (name) => ({
+        ...tool,
+        name,
+      }),
+    ),
+  });
+  await session.initialized?.();
+  const request = (threadId: string, tool_name: string) =>
+    connections[0].events.request("approval", "mcpServer/elicitation/request", {
+      threadId,
+      serverName: "mantra_timeline",
+      _meta: { codex_approval_kind: "mcp_tool_call", tool_name, tool_params: {} },
+    });
+  for (const name of ["schedule_create", "schedule_list", "schedule_view", "schedule_edit"]) {
+    expect(await request("thread", name)).toEqual({ action: "accept", content: null, _meta: null });
+    expect(await request("subagent-thread", name)).toEqual({
+      action: "decline",
+      content: null,
+      _meta: null,
+    });
+  }
+  session.close();
+});
+
+it("サブエージェントのスレッドからのアプリのツール呼び出しは subagent を真にして handler に渡す", async () => {
+  const handler = vi.fn((input, ctx) => tool.handler(input, ctx));
+  const { agent, connections } = setup();
+  const session = agent.open({ ...settings, appTools: [{ ...tool, handler }] });
+  await session.initialized?.();
+  const call = {
+    turnId: "turn",
+    callId: "call",
+    tool: "mantra__create_issue",
+    arguments: { title: "Example" },
+  };
+  await connections[0].events.request(1, "item/tool/call", { ...call, threadId: "thread" });
+  await connections[0].events.request(2, "item/tool/call", {
+    ...call,
+    threadId: "subagent-thread",
+  });
+  expect(handler.mock.calls).toEqual([
+    [{ title: "Example" }, context],
+    [{ title: "Example" }, { ...context, subagent: true }],
+  ]);
+  session.close();
+});
+
 it.each([
   { codexErrorInfo: "usageLimitExceeded", kind: "usage_limit" },
   { codexErrorInfo: "projectSpendLimitExceeded", kind: "usage_limit" },
@@ -1950,6 +2002,10 @@ async function expectCodexTimeline(
     "timeline_read",
     "history_search",
     "history_read",
+    "schedule_create",
+    "schedule_list",
+    "schedule_view",
+    "schedule_edit",
   ]);
 }
 

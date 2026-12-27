@@ -417,12 +417,30 @@ export class ScriptedAgent implements AgentPort {
             input: step.input,
             parentToolUseId: launchId,
           });
+          let content = step.result;
+          let isError = false;
+          if (step.tool.startsWith("mcp__mantra__")) {
+            const tool = params.appTools.find(
+              (t) => t.name === step.tool.slice("mcp__mantra__".length),
+            );
+            if (!tool) {
+              content = "ツールが登録されていません。";
+              isError = true;
+            } else {
+              const result = await tool.handler(step.input, {
+                ...params.context,
+                subagent: true,
+              });
+              content = result.text;
+              isError = result.isError;
+            }
+          }
           output.push({
             kind: "tool_result",
             uuid: this.uuid(),
             toolUseId: toolId,
-            isError: false,
-            content: step.result,
+            isError,
+            content,
             images: [],
             omittedImages: 0,
             diff: step.diff ?? null,

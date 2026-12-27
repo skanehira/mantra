@@ -219,7 +219,10 @@
 
 ただし、PR の自動マージの記録 (`conversation_pr_merges`) があり、開いている PR があるときは、工程を戻さず、承認の行も消さず、自動マージの記録を残して続きを進める。詳しくは `features/merge-approval.md`「PR を出して CI がパスしたらマージする」に従う。開いている PR が無いときは、これまでどおり工程を `implement` に戻し、承認の行と列の行を消す。
 
-- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) と、止まった AI の再開 (`resumed`) は数えない
+定期タスクが届けた指示 (`origin` が `schedule`) を会話の記録に書いたときも、完了かペンディングの会話は応答に、マージ承認の会話は実装に戻し、手動で設定した印を外し、承認の行と列の行を消す。ただし、PR の自動マージの記録があり開いている PR があるときは、工程を戻さず、自動マージの記録も `auto_fixes` も変えない (`features/scheduled-tasks.md`「配達と管理の操作の順」)。
+
+- 開発者の入力は、会話の記録に書いた開発者の発言と、質問への回答 (`answer`) である。開発者の発言は、`user_message` のうち `origin` が `developer`・`queued`・`interrupt`・`stock`・`answer_text` のものを指す。アプリが送る発言 (`origin` が `resume`・`flow`・`finish_proposal`・`question_rewrite`・`implementation`・`delegation`・`merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`・`schedule`) と、止まった AI の再開 (`resumed`) は数えない。定期タスクの指示は、この開発者の入力の一覧には入れず、上の段落の規則で工程を戻す
+- 定期タスクの指示は `inputRecorded` を出さないので、題名の仮の題名と要約の対象にしない (`features/conversation.md`「会話の題名」)
 - 届く前の指示 (`queued`) は、予約した時点ではなく、会話の記録に書いた時点で数える。届ける前に取り消した指示は数えない
 - スレッドに送った入力は、閉じていない元の会話の工程を変えない。閉じた元の会話は、スレッドへの返信で開き直すので、開き直しで応答に戻る (`features/conversation-lifecycle.md`)
 - ランナーは入力を会話の記録に書いた後、`conversations.stage` が `done` か `pending` のときは `reply` に、`merge_approval` のときは `implement` にする。`stage_changed_at` を書いた時刻にし、`stage_manual` を外し、`merge_approval` のときは `conversation_merge_approvals` の行を消す。`stage` は開き直しと手動の変更で画面のサーバーも書く列なので、`done`・`pending`・`merge_approval` であることを条件にした更新にする (`features/runtime.md`「書くプロセスの分担」)。`conversation_merge_queue` の行があれば、同じトランザクションで消す (工程が `merge_approval` のときは承認の行も消す)。同じトランザクションで「工程の移り変わりの記録」を行い、知らせ `conversation_parts` (`stage`) を出す。列の行を消したときは、同じプロジェクトで列に並んでいる会話の `merge` の知らせも出す。PR の自動マージの記録があり、開いている PR があるときは、この更新を行わず、`conversation_pr_merges` の `auto_fixes` を 0 に戻し、待ちの理由を空にし、`state` が `merging` でなければ `waiting_ci` にして `merge` の知らせを出す

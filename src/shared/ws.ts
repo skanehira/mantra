@@ -98,6 +98,7 @@ export const serverMessageSchema = z
       z.object({ type: z.literal("ping"), payload: z.object({}) }),
       z.object({ type: z.literal("runner"), payload: z.object({ connected: z.boolean() }) }),
       z.object({ type: z.literal("settings_changed"), payload: z.record(z.string(), z.unknown()) }),
+      z.object({ type: z.literal("schedule_changed"), payload: z.object({}) }),
       z.object({ type: z.literal("usage_windows"), payload: usageWindowsResponseSchema }),
     ]),
   );

@@ -1,0 +1,550 @@
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { eq } from "drizzle-orm";
+import { createApp } from "../../../app";
+import { incomingWith } from "../../identity/test-support";
+import {
+  createTempHome,
+  openMigratedDatabase,
+  removeTempHome,
+  type OpenedDatabase,
+} from "../../../../shared/db/test-helpers";
+import {
+  conversations,
+  projects,
+  scheduledTaskDeliveries,
+  scheduledTaskInvolvements,
+  scheduledTasks,
+  workspaces,
+} from "../../../../shared/db/schema";
+import { ok } from "neverthrow";
+import { createScheduleReadRepository } from "./repository";
+import { inboxResponseSchema, projectsResponseSchema } from "../../../../shared/inbox/schema";
+import { createInboxRepository } from "../../inbox/adapter/inbox-repository";
+import { createConversationDependencies } from "../../conversation/adapter/dependencies";
+
+let home: string;
+let database: OpenedDatabase;
+const forward = vi.fn(async (_method: string, _path: string, _body?: unknown) =>
+  Response.json({ task: { id: "t1" } }, { status: 201 }),
+);
+
+beforeEach(() => {
+  home = createTempHome();
+  database = openMigratedDatabase(home);
+  forward.mockClear();
+  database.db
+    .insert(workspaces)
+    .values({ id: "w", name: "既定", createdAt: 1 })
+    .onConflictDoNothing()
+    .run();
+  database.db
+    .insert(projects)
+    .values({
+      workspaceId: "w",
+      id: "p",
+      name: "shop-api",
+      path: home,
+      defaultBranch: "main",
+    })
+    .run();
+  database.db
+    .insert(conversations)
+    .values([
+      {
+        id: "c1",
+        projectId: "p",
+        kind: "chat",
+        title: "デプロイの確認",
+        cwd: home,
+        runState: "idle",
+      },
+      {
+        id: "c2",
+        projectId: "p",
+        kind: "chat",
+        title: "見張り",
+        cwd: home,
+        runState: "idle",
+      },
+    ])
+    .run();
+});
+
+afterEach(() => {
+  database.close();
+  removeTempHome(home);
+});
+
+function app() {
+  return createApp({
+    build: "test",
+    schedule: {
+      repository: createScheduleReadRepository(database.sqlite),
+      runner: () => ({ forward }),
+    },
+    inbox: {
+      repository: createInboxRepository(() => database.db),
+      resetTime: () => "12:34",
+    },
+    conversations: createConversationDependencies({
+      sqlite: database.sqlite,
+      runner: { call: async () => ok({ status: 200, body: {} }) },
+      id: () => "01J00000000000000000000009",
+      now: () => 1000,
+      changed: () => {},
+      reopened: () => {},
+    }),
+  });
+}
+async function request(path: string, init?: RequestInit) {
+  const response = await app().request("/api" + path, init, incomingWith("127.0.0.1", 5000));
+  return { status: response.status, body: await response.json() };
+}
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+function seedTask(values: Partial<typeof scheduledTasks.$inferInsert> & { id: string }) {
+  database.db
+    .insert(scheduledTasks)
+    .values({
+      title: values.id,
+      prompt: "確認してください。",
+      timing: { kind: "daily", time: "09:00" },
+      targetKind: "conversation",
+      targetConversationId: "c1",
+      targetProjectId: "p",
+      status: "active",
+      nextRunAt: 1000,
+      revision: 1,
+      lastDeliveredAt: null,
+      lastOccurrenceAt: null,
+      lastDeliveryConversationId: null,
+      lastError: null,
+      historyPruned: false,
+      createdAt: 100,
+      updatedAt: 100,
+      ...values,
+    })
+    .run();
+}
+
+it("タスクの一覧を有効は次の回の早い順、一時停止と終了は更新の新しい順に返し、詳細と 404 を返す", async () => {
+  seedTask({ id: "late", nextRunAt: 3000 });
+  seedTask({ id: "early", nextRunAt: 2000 });
+  seedTask({ id: "paused", status: "paused", nextRunAt: null, updatedAt: 500 });
+  seedTask({ id: "ended", status: "ended", nextRunAt: null, updatedAt: 900 });
+  const list = await request("/schedule/tasks");
+  expect(list.status).toBe(200);
+  expect(list.body.tasks.map((task: { id: string }) => task.id)).toEqual([
+    "early",
+    "late",
+    "ended",
+    "paused",
+  ]);
+  const detail = await request("/schedule/tasks/early");
+  expect(detail.status).toBe(200);
+  expect(detail.body.task).toMatchObject({
+    id: "early",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "conversation",
+      conversationId: "c1",
+      projectId: "p",
+      projectName: "shop-api",
+      conversationTitle: "デプロイの確認",
+      conversationExists: true,
+      conversationClosed: false,
+      projectRemoved: false,
+    },
+    status: "active",
+    nextRunAt: 2000,
+    lastDelivery: null,
+    runNowAvailableAt: null,
+  });
+  const missing = await request("/schedule/tasks/missing");
+  expect(missing.status).toBe(404);
+  expect(missing.body.error.code).toBe("not_found");
+});
+
+it("配達の記録は 20 件ずつ新しい順に返し、hasMore と before で続きを読める", async () => {
+  seedTask({
+    id: "t1",
+    lastDeliveredAt: 5000,
+    lastOccurrenceAt: 4000,
+    lastDeliveryConversationId: "c1",
+    historyPruned: true,
+  });
+  for (let index = 1; index <= 25; index++)
+    database.db
+      .insert(scheduledTaskDeliveries)
+      .values({
+        taskId: "t1",
+        occurrenceAt: 1000 + index,
+        deliveredAt: 2000 + index,
+        conversationId: "c1",
+        prompt: `指示 ${index}`,
+      })
+      .run();
+  const first = await request("/schedule/tasks/t1/deliveries");
+  expect(first.status).toBe(200);
+  expect(first.body.deliveries).toHaveLength(20);
+  expect(first.body.hasMore).toBe(true);
+  expect(first.body.historyPruned).toBe(true);
+  expect(first.body.deliveries[0]).toMatchObject({
+    seq: 25,
+    occurrenceAt: 1025,
+    deliveredAt: 2025,
+    conversationId: "c1",
+    conversationTitle: "デプロイの確認",
+    conversationAvailable: true,
+    prompt: "指示 25",
+  });
+  expect(first.body.deliveries[19].seq).toBe(6);
+  const second = await request("/schedule/tasks/t1/deliveries?before=6");
+  expect(second.status).toBe(200);
+  expect(second.body.deliveries.map((row: { seq: number }) => row.seq)).toEqual([5, 4, 3, 2, 1]);
+  expect(second.body.hasMore).toBe(false);
+  const invalid = await request("/schedule/tasks/t1/deliveries?before=0");
+  expect(invalid.status).toBe(400);
+  expect(invalid.body.error.code).toBe("invalid_input");
+  const tooLarge = await request("/schedule/tasks/t1/deliveries?limit=101");
+  expect(tooLarge.status).toBe(400);
+  const missing = await request("/schedule/tasks/missing/deliveries");
+  expect(missing.status).toBe(404);
+});
+
+it("作成・変更・今すぐ実行・削除・終了したタスクの削除をランナーの口へ渡す", async () => {
+  const createBody = {
+    title: "デプロイの確認",
+    prompt: "状態を確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: { kind: "conversation", conversationId: "c1" },
+  };
+  const created = await request("/schedule/tasks", json("POST", createBody));
+  expect(created.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks", createBody);
+  const edited = await request(
+    "/schedule/tasks/t1",
+    json("PATCH", { expected_revision: 1, title: "新しい題名" }),
+  );
+  expect(edited.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/t1/edit", {
+    expected_revision: 1,
+    title: "新しい題名",
+  });
+  const ran = await request("/schedule/tasks/t1/run", json("POST", { expected_revision: 2 }));
+  expect(ran.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/t1/run", {
+    expected_revision: 2,
+  });
+  const removed = await request("/schedule/tasks/t1", json("DELETE", { expected_revision: 3 }));
+  expect(removed.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/t1/delete", {
+    expected_revision: 3,
+  });
+  const cleared = await request("/schedule/tasks/clear-ended", json("POST", {}));
+  expect(cleared.status).toBe(201);
+  expect(forward).toHaveBeenLastCalledWith("POST", "/schedule/tasks/clear-ended", undefined);
+});
+
+it("入力の検査に落ちたときは 400 invalid_input を返し、ランナーへ渡さない", async () => {
+  const missing = await request("/schedule/tasks", json("POST", { title: "x" }));
+  expect(missing.status).toBe(400);
+  expect(missing.body.error.code).toBe("invalid_input");
+  const noChange = await request("/schedule/tasks/t1", json("PATCH", { expected_revision: 1 }));
+  expect(noChange.status).toBe(400);
+  expect(noChange.body.error.message).toBe("変える項目を 1 つ以上指定してください。");
+  const noRevision = await request("/schedule/tasks/t1/run", json("POST", {}));
+  expect(noRevision.status).toBe(400);
+  const noDeleteRevision = await request("/schedule/tasks/t1", json("DELETE", {}));
+  expect(noDeleteRevision.status).toBe(400);
+  expect(forward).not.toHaveBeenCalled();
+});
+
+it("ランナーにつながらないときは 503 runner_unavailable を返す", async () => {
+  forward.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "runner_unavailable", message: "つながりません" } },
+      { status: 503 },
+    ),
+  );
+  const created = await request(
+    "/schedule/tasks",
+    json("POST", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "new", projectId: "p" },
+    }),
+  );
+  expect(created.status).toBe(503);
+  expect(created.body.error.code).toBe("runner_unavailable");
+});
+
+it("詳細は閉じた会話・解除したプロジェクト・まだ会話を作っていない new_once・配達済み・一時停止と終了の配達先と次の回を返す", async () => {
+  database.db
+    .insert(projects)
+    .values({
+      workspaceId: "w",
+      id: "p2",
+      name: "old-api",
+      path: `${home}/old-api`,
+      defaultBranch: "main",
+      removedAt: 200,
+    })
+    .run();
+  database.db.update(conversations).set({ closedAt: 200 }).where(eq(conversations.id, "c2")).run();
+  seedTask({ id: "closed", title: "閉じた会話", targetConversationId: "c2", nextRunAt: 2000 });
+  seedTask({
+    id: "removed",
+    title: "解除したプロジェクト",
+    targetKind: "new_once",
+    targetConversationId: null,
+    targetProjectId: "p2",
+    nextRunAt: 2500,
+  });
+  seedTask({
+    id: "new-once",
+    title: "まだ作っていない",
+    targetKind: "new_once",
+    targetConversationId: null,
+    targetProjectId: "p",
+    nextRunAt: 3000,
+  });
+  seedTask({
+    id: "delivered",
+    title: "配達済み",
+    targetConversationId: "c1",
+    nextRunAt: 4000,
+    lastDeliveredAt: 5000,
+    lastOccurrenceAt: 4000,
+    lastDeliveryConversationId: "c1",
+  });
+  seedTask({ id: "paused", title: "一時停止", status: "paused", nextRunAt: null });
+  seedTask({ id: "ended", title: "終了", status: "ended", nextRunAt: null });
+  const task = async (id: string) => {
+    const response = await request(`/schedule/tasks/${id}`);
+    expect(response.status).toBe(200);
+    return response.body.task;
+  };
+  expect(await task("closed")).toEqual({
+    id: "closed",
+    title: "閉じた会話",
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "conversation",
+      conversationId: "c2",
+      projectId: "p",
+      projectName: "shop-api",
+      conversationTitle: "見張り",
+      conversationExists: true,
+      conversationClosed: true,
+      projectRemoved: false,
+    },
+    status: "active",
+    revision: 1,
+    nextRunAt: 2000,
+    lastDeliveredAt: null,
+    lastError: null,
+    historyPruned: false,
+    createdAt: 100,
+    updatedAt: 100,
+    lastDelivery: null,
+    runNowAvailableAt: null,
+  });
+  expect(await task("removed")).toEqual({
+    id: "removed",
+    title: "解除したプロジェクト",
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "new_once",
+      conversationId: null,
+      projectId: "p2",
+      projectName: "old-api",
+      conversationTitle: null,
+      conversationExists: false,
+      conversationClosed: false,
+      projectRemoved: true,
+    },
+    status: "active",
+    revision: 1,
+    nextRunAt: 2500,
+    lastDeliveredAt: null,
+    lastError: null,
+    historyPruned: false,
+    createdAt: 100,
+    updatedAt: 100,
+    lastDelivery: null,
+    runNowAvailableAt: null,
+  });
+  expect(await task("new-once")).toEqual({
+    id: "new-once",
+    title: "まだ作っていない",
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "new_once",
+      conversationId: null,
+      projectId: "p",
+      projectName: "shop-api",
+      conversationTitle: null,
+      conversationExists: false,
+      conversationClosed: false,
+      projectRemoved: false,
+    },
+    status: "active",
+    revision: 1,
+    nextRunAt: 3000,
+    lastDeliveredAt: null,
+    lastError: null,
+    historyPruned: false,
+    createdAt: 100,
+    updatedAt: 100,
+    lastDelivery: null,
+    runNowAvailableAt: null,
+  });
+  expect(await task("delivered")).toEqual({
+    id: "delivered",
+    title: "配達済み",
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "conversation",
+      conversationId: "c1",
+      projectId: "p",
+      projectName: "shop-api",
+      conversationTitle: "デプロイの確認",
+      conversationExists: true,
+      conversationClosed: false,
+      projectRemoved: false,
+    },
+    status: "active",
+    revision: 1,
+    nextRunAt: 4000,
+    lastDeliveredAt: 5000,
+    lastError: null,
+    historyPruned: false,
+    createdAt: 100,
+    updatedAt: 100,
+    lastDelivery: {
+      occurrenceAt: 4000,
+      deliveredAt: 5000,
+      conversationId: "c1",
+      conversationTitle: "デプロイの確認",
+      conversationAvailable: true,
+    },
+    runNowAvailableAt: 65000,
+  });
+  const inactive = (id: string, title: string, status: "paused" | "ended") => ({
+    id,
+    title,
+    prompt: "確認してください。",
+    timing: { kind: "daily", time: "09:00" },
+    target: {
+      kind: "conversation",
+      conversationId: "c1",
+      projectId: "p",
+      projectName: "shop-api",
+      conversationTitle: "デプロイの確認",
+      conversationExists: true,
+      conversationClosed: false,
+      projectRemoved: false,
+    },
+    status,
+    revision: 1,
+    nextRunAt: null,
+    lastDeliveredAt: null,
+    lastError: null,
+    historyPruned: false,
+    createdAt: 100,
+    updatedAt: 100,
+    lastDelivery: null,
+    runNowAvailableAt: null,
+  });
+  expect(await task("paused")).toEqual(inactive("paused", "一時停止", "paused"));
+  expect(await task("ended")).toEqual(inactive("ended", "終了", "ended"));
+});
+
+it("画面の API は actor_conversation_id を受け付けず、ランナーへ渡さない", async () => {
+  const created = await request(
+    "/schedule/tasks",
+    json("POST", {
+      title: "確認",
+      prompt: "状態を見て",
+      timing: { kind: "daily", time: "09:00" },
+      target: { kind: "conversation", conversationId: "c1" },
+      actor_conversation_id: "c1",
+    }),
+  );
+  expect(created.status).toBe(400);
+  expect(created.body.error.code).toBe("invalid_input");
+  const edited = await request(
+    "/schedule/tasks/t1",
+    json("PATCH", { expected_revision: 1, title: "新しい題名", actor_conversation_id: "c1" }),
+  );
+  expect(edited.status).toBe(400);
+  expect(edited.body.error.code).toBe("invalid_input");
+  expect(forward).not.toHaveBeenCalled();
+});
+
+it("会話の詳細と一覧・ツリーの応答に結び付いた有効な定期タスクを入れる", async () => {
+  seedTask({ id: "t-late", title: "遅いタスク", targetConversationId: "c1", nextRunAt: 3000 });
+  seedTask({ id: "t-early", title: "早いタスク", targetConversationId: "c1", nextRunAt: 2000 });
+  seedTask({
+    id: "t-involved",
+    title: "関わったタスク",
+    targetKind: "new",
+    targetConversationId: null,
+    nextRunAt: 1000,
+  });
+  database.db
+    .insert(scheduledTaskInvolvements)
+    .values({ taskId: "t-involved", conversationId: "c1" })
+    .run();
+  seedTask({
+    id: "t-paused",
+    title: "一時停止",
+    status: "paused",
+    nextRunAt: null,
+    targetConversationId: "c1",
+  });
+  database.db.update(conversations).set({ closedAt: 200 }).where(eq(conversations.id, "c2")).run();
+  seedTask({
+    id: "t-closed",
+    title: "閉じた会話のタスク",
+    targetConversationId: "c2",
+    nextRunAt: 1500,
+  });
+  const detail = (await request("/conversations/c1")).body;
+  expect(detail.scheduleTasks.map((task: { id: string }) => task.id)).toEqual([
+    "t-involved",
+    "t-early",
+    "t-late",
+  ]);
+  expect(detail.scheduleTasks[1]).toEqual({
+    id: "t-early",
+    title: "早いタスク",
+    frequency: "毎日 09:00",
+    nextRunAt: 2000,
+  });
+  const board = inboxResponseSchema.parse((await request("/inbox")).body);
+  const openCard = board.columns.flatMap((column) => column.cards).find((card) => card.id === "c1");
+  expect(openCard?.scheduleTasks?.map((task) => task.id)).toEqual(["t-involved", "t-early"]);
+  expect(openCard?.scheduleTaskCount).toBe(3);
+  const closedCard = board.columns
+    .flatMap((column) => column.cards)
+    .find((card) => card.id === "c2");
+  expect(closedCard?.scheduleTasks).toEqual([]);
+  expect(closedCard?.scheduleTaskCount).toBe(0);
+  const tree = projectsResponseSchema.parse((await request("/projects")).body);
+  const openRow = tree.projects
+    .flatMap((project) => project.conversations)
+    .find((row) => row.id === "c1");
+  expect(openRow?.scheduleTasks?.map((task) => task.id)).toEqual(["t-involved", "t-early"]);
+  expect(openRow?.scheduleTaskCount).toBe(3);
+});

@@ -680,6 +680,63 @@ it("番の終わりに child_merged の行を 2 件預けたとき、配達す�
   });
 });
 
+it("番の終わりに開発者の指示と schedule の行を預けたとき、dequeue は schedule の行を消さず別の user_message として届ける", async () => {
+  const f = fixture(holdScript);
+  const agent = new ControlledAgent({ rules: [] });
+  f.runtime.options.agent = agent;
+  const id = await f.start("chat", "hold");
+  await f.runtime.send(id, send("one"));
+  await f.runtime.send(id, send("two"));
+  const schedule = { task_id: "task-1", title: "デプロイの確認", occurrence_at: 1000 };
+  f.store.enqueue({
+    id: "scheduled",
+    conversationId: id,
+    text: "定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。",
+    images: [],
+    position: 3,
+    clientId: null,
+    createdAt: f.clock.now(),
+    origin: "schedule",
+    deliveryContext: { schedule },
+  });
+  agent.outputs[0].push(turnEnd("success"));
+  await f.until(id, () => f.store.events(id).some((e) => e.type === "turn_end"));
+  await f.runtime.serial(id, () => Promise.resolve(ok(undefined)));
+  await f.until(id, () =>
+    f.store.events(id).some((e) => e.type === "user_message" && e.payload.origin === "schedule"),
+  );
+  expect({
+    messages: f.store
+      .events(id)
+      .filter((event) => event.type === "user_message")
+      .map((event) => {
+        if (event.type !== "user_message") return null;
+        return {
+          text: event.payload.text,
+          origin: event.payload.origin,
+          ...(event.payload.schedule ? { schedule: event.payload.schedule } : {}),
+        };
+      }),
+    queue: f.store.queue(id),
+    sent: agent.sent.map((message) => message.text),
+  }).toEqual({
+    messages: [
+      { text: "hold", origin: "developer" },
+      { text: "one\n\ntwo", origin: "queued" },
+      {
+        text: "定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。",
+        origin: "schedule",
+        schedule,
+      },
+    ],
+    queue: [],
+    sent: [
+      "hold",
+      "one\n\ntwo\n\n定期タスク「デプロイの確認」(id: task-1) から届いた指示です。次の指示を実行してください。\n\n状態を確認してください。",
+    ],
+  });
+});
+
 it("番の終わりに child_merged の行を開発者の指示と混ぜず、別の user_message として届ける", async () => {
   const f = fixture(holdScript);
   const agent = new ControlledAgent({ rules: [] });

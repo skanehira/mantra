@@ -29,6 +29,8 @@ let home: string;
 let runnerDb: OpenedDatabase;
 let server: OpenedDatabase;
 let published: { id: string; parts: string[] }[];
+let retried: string[];
+let forwarded: { method: string; path: string; input: unknown }[];
 let app: ReturnType<typeof createApp>;
 
 beforeEach(() => {
@@ -73,6 +75,8 @@ beforeEach(() => {
       await tool.handler({ stage: "implement" }, { conversationId: id, projectId: "p" });
   };
   published = [];
+  retried = [];
+  forwarded = [];
   app = createApp({
     build: "test",
     conversations: createConversationDependencies({
@@ -87,12 +91,15 @@ beforeEach(() => {
       now: () => reopenedAt,
       changed: (id, parts) => published.push({ id, parts }),
       reopened: () => {},
+      scheduleRetry: (id) => retried.push(id),
     }),
     stock: createStockDependencies({
       database: () => server,
       workspace: createWorkspaceDependencies(() => server.db),
       runner: () => ({
-        forward: async (_method, path, input) => {
+        forward: async (method, path, input) => {
+          forwarded.push({ method, path, input });
+          if (path === "/schedule/retry") return Response.json({});
           const id = decodeURIComponent(path.split("/")[2]!);
           const { attempt_id } = input as { attempt_id: string };
           const instructions = { count: 1, delivery: "delivered" } as const;
@@ -160,6 +167,16 @@ it.each(Object.keys(send) as (keyof typeof send)[])(
     expect(published.filter(({ parts }) => parts.includes("stage"))).toEqual([
       { id: "before", parts: ["stage"] },
     ]);
+    expect(
+      path === "指示の送信" ? retried : forwarded.filter(({ path }) => path === "/schedule/retry"),
+    ).toEqual(
+      path === "指示の送信"
+        ? ["before", "after"]
+        : [
+            { method: "POST", path: "/schedule/retry", input: { conversation_id: "before" } },
+            { method: "POST", path: "/schedule/retry", input: { conversation_id: "after" } },
+          ],
+    );
   },
 );
 

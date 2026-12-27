@@ -305,6 +305,7 @@ const treeIcons = {
   改善案: { name: "lightbulb_sparkle", size: 15 },
   設定: { name: "settings_gear", size: 15 },
   ヘルプ: { name: "question", size: 15 },
+  定期タスク: { name: "clock", size: 15 },
   検索: { name: "search", size: 15 },
   会話: { name: "comment", size: 15 },
 } as const satisfies Record<string, { name: NfIconName; size: number }>;
@@ -663,7 +664,11 @@ export function Tree({
   const openRoutes = routes ?? [route];
   const multiple = openRoutes.length > 1;
   const itemKey = (item: Route) =>
-    item.kind === "improvements" ? "/improvements" : routeUrl({ kind: item.kind, id: item.id });
+    item.kind === "improvements"
+      ? "/improvements"
+      : item.kind === "schedule"
+        ? "/schedule"
+        : routeUrl({ kind: item.kind, id: item.id });
   const focusedKey = itemKey(route);
   const openKeys = new Set(openRoutes.map(itemKey));
   const marks = (url: string) => {
@@ -690,6 +695,8 @@ export function Tree({
   };
   const improvementsLink = link("improvements", "/improvements");
   const improvementsMark = marks("/improvements");
+  const scheduleLink = link("schedule", "/schedule");
+  const scheduleMark = marks("/schedule");
   const statsLink = link("stats", "/stats");
   const statsMark = marks("/stats");
   const settingsLink = link("settings", "/settings");
@@ -1082,8 +1089,26 @@ export function Tree({
           </div>
         ) : null}
         <div
-          className={`flex shrink-0 gap-1 p-2 [&_button]:flex-1 [&_button]:justify-center ${improvements ? "" : "border-t border-line"}`}
+          className={`flex shrink-0 gap-1 px-2 pt-2 ${improvements ? "" : "border-t border-line"}`}
         >
+          <button
+            type="button"
+            aria-label={scheduleMark.other ? `定期タスク、${otherSplitLabel}` : "定期タスク"}
+            {...scheduleLink}
+            className={
+              "flex w-full items-center gap-1.5 px-1 py-1" +
+              (scheduleMark.accent ? " text-accent" : "")
+            }
+            onClick={() => {
+              scheduleLink.onClick();
+              controller.focus("main");
+            }}
+          >
+            <Icon name="定期タスク" />
+            定期タスク
+          </button>
+        </div>
+        <div className="flex shrink-0 gap-1 p-2 [&_button]:flex-1 [&_button]:justify-center">
           <button
             type="button"
             {...statsLink}
