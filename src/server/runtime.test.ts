@@ -9,6 +9,7 @@ import type { OpenedDatabase } from "../shared/db/open";
 import { createTempHome, removeTempHome } from "../shared/db/test-helpers";
 import {
   attachUpgradeHandler,
+  conversationSerial,
   createUpgradeHandler,
   getDatabase,
   initializeRuntime,
@@ -139,6 +140,18 @@ describe("attachUpgradeHandler", () => {
 
     await new Promise<void>((resolve) => client.once("close", () => resolve()));
     expect(client.destroyed).toBe(true);
+  });
+});
+
+describe("conversationSerial", () => {
+  it("処理が拒否されても、後片付けの Promise が未処理の拒否を作らない", async () => {
+    const error = new Error("失敗");
+    await expect(
+      conversationSerial("c-serial-fail", async () => {
+        throw error;
+      }),
+    ).rejects.toBe(error);
+    await expect(conversationSerial("c-serial-fail", async () => "次")).resolves.toBe("次");
   });
 });
 

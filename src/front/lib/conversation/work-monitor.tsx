@@ -30,7 +30,12 @@ import {
 import { WaitingLine } from "../../components/waiting-line";
 import { firstKeys } from "../../buffer/hints";
 import { turnProgress } from "../../../shared/activity/last-action";
+import { formatTurnElapsed } from "../../../shared/activity/stage";
 import { workTimeFromEvents, type WorkTime } from "../../../shared/activity/work-time";
+import {
+  worktreePreparationPhaseText,
+  type WorktreePreparation,
+} from "../../../shared/workspace/worktree-preparation";
 import { progressResponseSchema, type ProgressResponse } from "../../../shared/progress/schema";
 import type { Event } from "./types";
 import type { ServerMessage } from "../../../shared/ws";
@@ -485,6 +490,32 @@ function PrMergeProgress({ prMerge, monitor }: { prMerge: PrMergeStatus; monitor
   );
 }
 
+function WorktreePreparationProgress({
+  preparation,
+  monitor,
+}: {
+  preparation: WorktreePreparation;
+  monitor: WorkingSource;
+}) {
+  const { motion } = monitor;
+  const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  useTicks(monitor.schedule, 1000, true);
+  const elapsed = formatTurnElapsed(preparation.startedAt, { now: () => monitor.now() });
+  return (
+    <span aria-label="worktree の準備の状況">
+      <span className="block text-doing tabular-nums">
+        <span aria-hidden="true" className="inline-block w-[1em] text-center">
+          <WorkingMark still={reducedMotion} schedule={monitor.schedule} />
+        </span>{" "}
+        worktree を作成しています… <span aria-live="off">({elapsed})</span>
+      </span>
+      <span role="status" className="block text-[12px] text-muted">
+        {worktreePreparationPhaseText(preparation.phase)}
+      </span>
+    </span>
+  );
+}
+
 export function WorkingActivity({
   monitor,
   session,
@@ -497,6 +528,9 @@ export function WorkingActivity({
   const signals = useSyncExternalStore(session.subscribeWorking, session.workingSnapshot);
   const { motion } = monitor;
   const reducedMotion = useSyncExternalStore(motion.subscribe, motion.snapshot);
+  const preparation = data?.worktreePreparation ?? null;
+  if (preparation?.state === "preparing")
+    return <WorktreePreparationProgress preparation={preparation} monitor={monitor} />;
   const merge = data?.conversation.closedAt === null ? data?.merge : null;
   if (merge?.state === "merging") return <MergeProgress merge={merge} monitor={monitor} />;
   const prMerge = data?.conversation.closedAt === null ? (data?.prMerge ?? null) : null;

@@ -35,6 +35,7 @@ export const conversationActions = {
   settings: conversationAction("conversation.settings", "会話の設定"),
   merge: conversationAction("conversation.merge", "マージ"),
   prMerge: conversationAction("conversation.prMerge", "PRマージ"),
+  retryWorktree: conversationAction("conversation.worktree.retry", "worktree を作り直す"),
   stop: conversationAction("agent.stop", "AI を止める"),
   resume: conversationAction("conversation.resume", "再開する"),
   sendQueue: conversationAction("conversation.queue.send", "届く前の指示を送る"),

@@ -12,6 +12,7 @@ import type { TerminalSessionsPort } from "../domain/terminal-ports";
 import { createGitCli, createWorktreeGit } from "../../../../shared/workspace/git-cli";
 import { createWorktreeRemovalStorage } from "./worktree-removal-storage";
 import { createWorktreeRepository } from "./worktree-repository";
+import { createWorktreePreparationRepository } from "./worktree-preparation-repository";
 import { createTerminalLocation } from "./terminal-location";
 
 export function createTerminalDependencies(
@@ -66,6 +67,7 @@ export function createWorktreeDependencies(
     },
     removals: createWorktreeRemovalStorage(git),
     repository: createWorktreeRepository(() => database().db),
+    preparations: createWorktreePreparationRepository(() => database().db),
     git,
     now: options.now ?? (() => Date.now()),
     id: options.id ?? ulid,

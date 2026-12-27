@@ -32,7 +32,8 @@ import {
 } from "../../../../shared/db/test-helpers";
 import { worktreeListSchema } from "../../../../shared/api/worktree";
 import { createApp } from "../../../app";
-import { createWorktree } from "../usecase/create-worktree";
+import { createReservedWorktree, reserveWorktree } from "../usecase/create-worktree";
+import { listWorktrees } from "../usecase/list-worktrees";
 import { removeWorktree, type ClosingCheck } from "../usecase/remove-worktree";
 import { incomingWith } from "../../identity/test-support";
 import { createWorktreeDependencies } from "./worktree-dependencies";
@@ -66,12 +67,18 @@ describe("worktree API", () => {
       )
       .run(id, path, branch, origin, Number(branchCreated));
   }
-  function conversation(id: string, path: string, state = "idle", closedAt: number | null = null) {
+  function conversation(
+    id: string,
+    path: string,
+    state = "idle",
+    closedAt: number | null = null,
+    worktreeId = "w",
+  ) {
     database.sqlite
       .prepare(
-        "INSERT INTO conversations (id, project_id, kind, title, cwd, worktree_id, run_state, closed_at) VALUES (?, 'p', 'chat', ?, ?, 'w', ?, ?)",
+        "INSERT INTO conversations (id, project_id, kind, title, cwd, worktree_id, run_state, closed_at) VALUES (?, 'p', 'chat', ?, ?, ?, ?, ?)",
       )
-      .run(id, `会話 ${id}`, path, state, closedAt);
+      .run(id, `会話 ${id}`, path, worktreeId, state, closedAt);
   }
   function depsFor(
     git: WorktreeGitPort = fake.worktreePort(),
@@ -152,9 +159,18 @@ describe("worktree API", () => {
   }
 
   async function create(name: string) {
-    const result = await createWorktree("p", name, depsFor());
-    if (result.isErr()) throw new Error(result.error.message);
-    return result.value;
+    const deps = depsFor();
+    const reserved = await reserveWorktree("p", name, deps);
+    if (reserved.isErr()) throw new Error(reserved.error.message);
+    const snapshot = deps.repository.snapshot("p");
+    if (snapshot.isErr()) throw new Error(snapshot.error.message);
+    const created = await createReservedWorktree(reserved.value, snapshot.value.project, deps.git);
+    if (created.isErr()) throw new Error(created.error.message);
+    const listed = await listWorktrees("p", deps);
+    if (listed.isErr()) throw new Error(listed.error.message);
+    const item = listed.value.worktrees.find((entry) => entry.path === reserved.value.path);
+    if (!item) throw new Error("作った worktree が見つかりませんでした");
+    return { ...item, id: reserved.value.id, notice: created.value.notice };
   }
 
   beforeEach(() => {
@@ -257,6 +273,28 @@ describe("worktree API", () => {
     expect(database.sqlite.prepare("SELECT COUNT(*) AS count FROM worktrees").get()).toEqual({
       count: 2,
     });
+  });
+
+  it.each([
+    { state: "preparing", expected: "出さない" },
+    { state: "failed", expected: "出さない" },
+    { state: "ready", expected: "出す" },
+  ])("一覧は準備の状態が $state の worktree を$expected", async ({ state, expected }) => {
+    const listed = expected === "出す";
+    const created = await create(`listed-${state}`);
+    conversation("c", created.path, "idle", null, created.id);
+    database.sqlite
+      .prepare(
+        "INSERT INTO worktree_preparations (conversation_id, worktree_id, state, phase, started_at) VALUES ('c', ?, ?, ?, 1000)",
+      )
+      .run(created.id, state, state === "preparing" ? "creating" : null);
+
+    const response = await request("/api/projects/p/worktrees");
+
+    expect(response.status).toBe(200);
+    expect(
+      worktreeListSchema.parse(await response.json()).worktrees.map((entry) => entry.path),
+    ).toEqual(listed ? [cwd, created.path] : [cwd]);
   });
 
   it("origin の既定ブランチを fetch して新しい HEAD から作り、ローカル exclude だけ足す", async () => {
@@ -471,7 +509,7 @@ describe("worktree API", () => {
   });
 
   it.each(["main"])("不正な名前 %s は理由を返す", async (name) => {
-    const result = await createWorktree("p", name, depsFor());
+    const result = await reserveWorktree("p", name, depsFor());
     expect(result._unsafeUnwrapErr()).toEqual({
       code: "invalid_input",
       message:
@@ -490,7 +528,7 @@ describe("worktree API", () => {
           branch: "duplicate",
           start: "refs/heads/main",
         });
-      const result = await createWorktree("p", "duplicate", depsFor());
+      const result = await reserveWorktree("p", "duplicate", depsFor());
       expect(result._unsafeUnwrapErr()).toEqual({
         code: "conflict",
         message: "同じ名前の worktree、フォルダ、または使用中のブランチがあります",
@@ -500,8 +538,8 @@ describe("worktree API", () => {
 
   it("同時に同じ名前を作っても 1 件だけ成功する", async () => {
     const results = await Promise.all([
-      createWorktree("p", "race", depsFor()),
-      createWorktree("p", "race", depsFor()),
+      reserveWorktree("p", "race", depsFor()),
+      reserveWorktree("p", "race", depsFor()),
     ]);
     expect(results.map((result) => result.isOk()).sort((a, b) => Number(a) - Number(b))).toEqual([
       false,
@@ -516,7 +554,7 @@ describe("worktree API", () => {
 
   it("git の失敗は git のエラーの行を worktree_failed で返す", async () => {
     fake.failNext("list", "fatal: test failure");
-    const result = await createWorktree("p", "error", depsFor());
+    const result = await reserveWorktree("p", "error", depsFor());
     expect(result._unsafeUnwrapErr()).toEqual({
       code: "worktree_failed",
       message: "fatal: test failure",
@@ -544,17 +582,21 @@ describe("worktree API", () => {
     );
   });
 
-  it("git add が失敗すると予約した記録を削除済みにし、同じ名前でやり直せる", async () => {
+  it("git add が失敗すると worktree_failed を返し、予約は残る", async () => {
     fake.failNext("add", "fatal: add failed");
-    const failed = await createWorktree("p", "retry", depsFor());
+    const deps = depsFor();
+    const reserved = await reserveWorktree("p", "retry", deps);
+    if (reserved.isErr()) throw new Error(reserved.error.message);
+    const snapshot = deps.repository.snapshot("p");
+    if (snapshot.isErr()) throw new Error(snapshot.error.message);
+    const failed = await createReservedWorktree(reserved.value, snapshot.value.project, deps.git);
     expect(failed._unsafeUnwrapErr()).toEqual({
       code: "worktree_failed",
       message: "fatal: add failed",
     });
     expect(database.sqlite.prepare("SELECT removed_at FROM worktrees").all()).toEqual([
-      { removed_at: 12345 },
+      { removed_at: null },
     ]);
-    expect(await create("retry")).toEqual({ ...row("retry"), notice: null });
   });
 
   it("消す検査の間に AI が動き始めたら、最新の状態で拒否する", async () => {

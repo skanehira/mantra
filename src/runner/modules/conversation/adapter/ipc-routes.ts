@@ -194,6 +194,7 @@ export function createIpcRoutes(
       message: p.message,
       worktreeId: p.worktree_id,
       parentConversationId: p.parent_conversation_id,
+      worktreePreparing: p.worktree_preparing,
     };
     return input.kind === "thread" && input.parentConversationId
       ? withConversationAdmission(
@@ -261,8 +262,12 @@ export function createIpcRoutes(
     (id, input, params, cancelled) =>
       runtime.retract(id, params.clientId ?? "", cancelled, input.seq),
   );
-  route("/conversations/:id/queue/deliver", empty, (id, _p, _params, cancelled) =>
-    runtime.deliverQueue(id, cancelled),
+  const deliverQueueInput = z.preprocess(
+    (input) => (input === undefined ? {} : input),
+    z.strictObject({ from_preparation: z.boolean().optional() }),
+  );
+  route("/conversations/:id/queue/deliver", deliverQueueInput, (id, p, _params, cancelled) =>
+    runtime.deliverQueue(id, cancelled, { fromPreparation: p.from_preparation }),
   );
   route("/conversations/:id/stop", empty, (id, _p, _params, cancelled) =>
     runtime.stop(id, undefined, undefined, cancelled),

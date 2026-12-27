@@ -38,6 +38,10 @@ import type {
 } from "../pull-request/pr-stage";
 import type { MergePhase } from "../conversation/merge-status";
 import type { PrMergeState, PrMergeWaitingKind } from "../conversation/pr-merge-status";
+import type {
+  WorktreePreparationPhase,
+  WorktreePreparationState,
+} from "../workspace/worktree-preparation";
 import {
   blob,
   check,
@@ -672,6 +676,23 @@ export const worktrees = sqliteTable(
       .on(table.projectId, table.path)
       .where(sql`${table.removedAt} is null`),
   ],
+);
+
+export const worktreePreparations = sqliteTable(
+  "worktree_preparations",
+  {
+    conversationId: text("conversation_id")
+      .primaryKey()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    worktreeId: text("worktree_id").notNull(),
+    state: text("state").$type<WorktreePreparationState>().notNull(),
+    phase: text("phase").$type<WorktreePreparationPhase>(),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at"),
+    error: text("error"),
+    notice: text("notice"),
+  },
+  (table) => [uniqueIndex("worktree_preparations_worktree_id_unique").on(table.worktreeId)],
 );
 
 export const notifications = sqliteTable(

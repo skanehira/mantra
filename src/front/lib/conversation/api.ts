@@ -12,6 +12,7 @@ import {
   conversationStatusResultSchema,
   mergeConversationResultSchema,
   prMergeConversationResultSchema,
+  worktreeRetryResultSchema,
   sendMessageResponseSchema,
   deliveredMessageSequenceHeader,
   deliveredMessageRetractableHeader,
@@ -148,6 +149,10 @@ export function createConversationApi(fetcher: typeof fetch): ConversationApi {
       mergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/merge`, "POST")),
     prMerge: async (id) =>
       prMergeConversationResultSchema.parse(await request<unknown>(`${path(id)}/pr-merge`, "POST")),
+    retryWorktree: async (id) =>
+      worktreeRetryResultSchema.parse(
+        await request<unknown>(`${path(id)}/worktree/retry`, "POST", {}),
+      ),
     send: (id, body) =>
       request(`${path(id)}/messages`, "POST", body, async (response) => {
         const result: MessageResult = sendMessageResponseSchema.parse(await response.json());

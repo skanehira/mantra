@@ -22,6 +22,7 @@ export type CompletionClock = Pick<ConversationEnvironment, "now" | "schedule">;
 type SkillList = { commands: Commands["commands"] | null; failure: string | null };
 type Skills = {
   list: SkillList;
+  loading: boolean;
   holders: number;
   request: number;
   cancelRetry: (() => void) | null;
@@ -43,15 +44,21 @@ export class ConversationCompletion {
   private readonly conversations = new Map<string, Skills>();
   private readonly api: CompletionApi;
   private readonly clock: CompletionClock;
+  private readonly blocked: (id: string) => string | null;
 
-  constructor(api: CompletionApi, clock: CompletionClock) {
+  constructor(
+    api: CompletionApi,
+    clock: CompletionClock,
+    blocked: (id: string) => string | null = () => null,
+  ) {
     this.api = api;
     this.clock = clock;
+    this.blocked = blocked;
   }
 
   show(id: string): () => void {
     const release = this.hold(id);
-    this.loadSkills(id);
+    if (this.blocked(id) === null) this.loadSkills(id);
     return release;
   }
 
@@ -59,15 +66,15 @@ export class ConversationCompletion {
     const skills = this.skills(id);
     skills.list = { commands: null, failure: null };
     this.stopSkills(skills);
+    if (skills.holders > 0 && this.blocked(id) === null) this.loadSkills(id);
     skills.listeners.forEach((listener) => listener());
-    if (skills.holders > 0) this.loadSkills(id);
   }
 
   spec(id: string): CompletionSpec {
     const skills = this.skills(id);
     const changed = () => skills.listeners.forEach((listener) => listener());
     return {
-      sources: [this.skillSource(skills), this.fileSource(id, changed)],
+      sources: [this.skillSource(skills, id), this.fileSource(id, changed)],
       subscribe: (listener) => {
         skills.listeners.add(listener);
         const release = this.show(id);
@@ -84,6 +91,7 @@ export class ConversationCompletion {
     if (!skills) {
       skills = {
         list: { commands: null, failure: null },
+        loading: false,
         holders: 0,
         request: 0,
         cancelRetry: null,
@@ -108,6 +116,7 @@ export class ConversationCompletion {
 
   private stopSkills(skills: Skills): void {
     skills.request += 1;
+    skills.loading = false;
     skills.cancelRetry?.();
     skills.cancelRetry = null;
   }
@@ -117,8 +126,10 @@ export class ConversationCompletion {
     this.stopSkills(skills);
     const request = skills.request;
     const started = this.clock.now();
+    skills.loading = true;
     skills.list = { ...skills.list, failure: null };
     const settle = (list: SkillList) => {
+      skills.loading = false;
       skills.list = list;
       skills.listeners.forEach((listener) => listener());
     };
@@ -149,15 +160,20 @@ export class ConversationCompletion {
     ask();
   }
 
-  private skillSource(skills: Skills): CompletionSource {
+  private skillSource(skills: Skills, id: string): CompletionSource {
     return {
       char: "/",
       anywhere: false,
       name: "スキル",
       query: (term) => {
+        const blocked = this.blocked(id);
+        if (blocked !== null) return { kind: "message", text: blocked };
         const { commands, failure } = skills.list;
         if (failure !== null) return { kind: "message", text: failure };
-        if (commands === null) return loadingSkills;
+        if (commands === null) {
+          if (!skills.loading) this.loadSkills(id);
+          return loadingSkills;
+        }
         return { kind: "items", items: matchSkills(commands, term).map(skillItem) };
       },
     };
@@ -188,6 +204,8 @@ export class ConversationCompletion {
       anywhere: true,
       name: "ファイル",
       query: (term) => {
+        const blocked = this.blocked(id);
+        if (blocked !== null) return { kind: "message", text: blocked };
         const path = splitPathTerm(term);
         if (path) return directories(path.directory, path.prefix);
         if (files.kind === "idle") load();
@@ -217,6 +235,8 @@ export class ConversationCompletion {
       changed,
     );
     return (directory, prefix) => {
+      const blocked = this.blocked(id);
+      if (blocked !== null) return { kind: "message", text: blocked };
       const state = lookup(directory);
       if (state.kind === "failed")
         return {

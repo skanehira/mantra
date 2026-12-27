@@ -42,6 +42,7 @@ import { readImage } from "../usecase/read-image";
 import { publicEvent } from "../../../../shared/events";
 import { resumeConversation } from "../usecase/resume";
 import { agentChangeReplySchema } from "../../../../shared/ipc";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 import type { Context } from "hono";
 const invalid = { code: "invalid_input", message: "入力を確認してください。" };
 const updateAgentRunner = "ランナーを更新してから、エージェントを切り替えてください。";
@@ -158,6 +159,27 @@ export function createConversationRoutes(
       return c.json({ error: missingConversation }, 404);
     await next();
   });
+  const preparationConflict = (c: Context, purpose: "use" | "sendEmpty") => {
+    const preparation = deps.repository.worktreePreparation(c.req.param("id")!);
+    if (!preparation || preparation.state === "ready") return null;
+    return c.json(
+      {
+        error: {
+          code: "conflict",
+          message: worktreePreparationBlockedMessage(preparation.state, purpose),
+        },
+      },
+      409,
+    );
+  };
+  app.post("/conversations/:id/worktree/retry", async (c) => {
+    if (!worktrees)
+      return c.json(
+        { error: { code: "internal", message: "worktree を作成する仕組みがありません。" } },
+        500,
+      );
+    return respond(c, await worktrees.retry(c.req.param("id")), 202);
+  });
   app.put("/conversations/:id/agent", async (c) => {
     const input = await body(c, switchConversationAgentSchema);
     if (!input.success) return c.json({ error: invalid }, 400);
@@ -264,18 +286,21 @@ export function createConversationRoutes(
           : null,
         backgroundWait: wait ? { tasks: waitTaskViews(wait) } : null,
         statusLine: deps.repository.statusLine(id),
+        worktreePreparation: deps.repository.worktreePreparation(id),
       });
     }),
   );
-  app.get("/conversations/:id/commands", async (c) =>
-    wire(
+  app.get("/conversations/:id/commands", async (c) => {
+    const conflict = preparationConflict(c, "use");
+    if (conflict) return conflict;
+    return wire(
       c,
       await deps.runner.call(
         "GET",
         `/conversations/${encodeURIComponent(c.req.param("id"))}/commands`,
       ),
-    ),
-  );
+    );
+  });
   app.get("/conversations/:id/events", (c) => {
     const parsed = eventPageSchema.safeParse(c.req.query());
     if (!parsed.success) return c.json({ error: invalid }, 400);
@@ -382,6 +407,8 @@ export function createConversationRoutes(
     );
   });
   app.post("/conversations/:id/stop", async (c) => {
+    const conflict = preparationConflict(c, "use");
+    if (conflict) return conflict;
     const result = await deps.runner.call(
       "POST",
       `/conversations/${encodeURIComponent(c.req.param("id"))}/stop`,
@@ -392,9 +419,11 @@ export function createConversationRoutes(
       ? wire(c, result)
       : c.json({ runState: "stopped" }, 202);
   });
-  app.post("/conversations/:id/resume", async (c) =>
-    wire(c, await resumeConversation(c.req.param("id"), deps)),
-  );
+  app.post("/conversations/:id/resume", async (c) => {
+    const conflict = preparationConflict(c, "use");
+    if (conflict) return conflict;
+    return wire(c, await resumeConversation(c.req.param("id"), deps));
+  });
   app.post("/conversations/:id/permissions/:requestId", async (c) => {
     const input = await body(c, permissionDecisionSchema);
     if (!input.success) return c.json({ error: invalid }, 400);

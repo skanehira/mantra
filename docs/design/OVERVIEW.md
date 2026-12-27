@@ -117,11 +117,12 @@ stateDiagram-v2
 | 状況をつかむ | [実行中のコマンドの表示](features/background-commands.md) | 裏で動くコマンドの状態と出力を見て止める |
 | 状況をつかむ | [ステータス行](features/status-line.md) | 画面の下に経過時間・コンテキスト・利用枠・モデルを出す |
 | 会話する | [会話](features/conversation.md) | AI に指示を送り、出力を読み、質問に答える |
+| 会話する | [worktree を裏で作る](features/worktree-preparation.md) | 作成中の指示を預け、終わったら AI に届ける |
 | 会話する | [質問への回答](features/question-answer.md) | 選択肢を読みやすくし、1 問は決めると送る。画像を添える |
 | 会話する | [設計から実装へ](features/design-implementation.md) | 設計の会話を完了にし、同じ worktree とブランチで別の会話から実装する |
 | 会話する | [マージ承認](features/merge-approval.md) | ローカルか PR で CI がパスしたら merge するかを選び、失敗を直してマージする |
 | 会話する | [AI が新しい会話を作る](features/conversation-creation.md) | issue ごとに会話と worktree を作る |
-| 会話する | [会話の振り返り](features/recap.md) | 会話を未読の先頭から開き、AI の質問を判断待ちに出す |
+| 会話する | [会話の振り返り](features/recap.md) | 会話を未読の先頭から開き、質問を判断待ちに出す |
 | 会話する | [ストックとスレッド](features/stock-thread.md) | 箇所を選んだ質問と指示を書きためて送る |
 | 会話する | [ファイル](features/files.md) | ファイルを探して読む。回答のパスのファイルは横に並べる |
 | 会話する | [会話の締めくくり](features/conversation-lifecycle.md) | 残りを確かめて閉じ、あとで検索して再開する。worktree とブランチは条件で消す |
@@ -130,18 +131,18 @@ stateDiagram-v2
 | 会話する | [入力欄の日本語入力](features/prompt-ime.md) | IME を切り替えず、入力欄でローマ字から日本語に変換する |
 | 会話する | [検索欄の日本語入力](features/search-ime.md) | IME なしで探せる |
 | worktree とターミナル | [worktree とターミナル](features/worktree-terminal.md) | worktree を作って消し、ターミナルでコマンドを実行する |
-| 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録・解除し、全体とプロジェクトの AI の動かし方を決める |
+| 設定と運用 | [プロジェクトの設定](features/project-settings.md) | プロジェクトを登録・解除し、AI の動かし方を決める |
 | 設定と運用 | [AI のエージェント](features/agent.md) | 全体・プロジェクト・会話の設定で Claude Code の接続先とモデルを選ぶ |
 | 設定と運用 | [ハーネス](features/harness.md) | ハーネスを mantra に置き、会話の AI に渡す。改善案は main に直で入れる |
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |
 | 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
 | 設定と運用 | [教訓の台帳](features/lessons.md) | 会話が閉じると教訓を拾い、まとめて改善案にする |
-| 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 未反映の差分を単位ごとに読み、採用・却下を選び、コメントで AI とやりとりし、既定ブランチに反映する |
+| 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 差分を単位ごとに読み、採用・却下を選び、コメントで AI とやりとりして反映する |
 | 設定と運用 | [導入と運用](features/operations.md) | 起動、自動と手動の更新、バックアップ、キーを設定する |
 | 設定と運用 | [データの容量を抑える](features/storage.md) | 記録とバックアップを縮め、古い会話を消す |
 | スマホ | [スマホの画面](features/phone.md) | 外出先で自分待ちの会話を見て、進捗・返事・停止・会話を始める |
 | 土台 | [ウィンドウ管理](features/window-manager.md) | 会話やターミナルを分割して並べ、大きさや並びを変える |
-| 土台 | [画面の土台](features/buffer-ui.md) | 一覧・設定・変更箇所は React、ターミナルは端末、設定とツリーはボタンで操作する |
+| 土台 | [画面の土台](features/buffer-ui.md) | 一覧・設定・変更箇所は React、ターミナルは端末で操作する |
 | 土台 | [Markdown の折りたたみ](features/markdown-fold.md) | 見出しを開閉し、必要なときだけ長い説明や表を読む |
 | 土台 | [実行の土台](features/runtime.md) | AI を動かす部分と画面を分け、出力を保存して届ける |
 

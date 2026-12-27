@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { diffSchema } from "../../../../shared/events";
 import type { ContentMatch } from "../../../../shared/files";
 import type { IgnorePort } from "../../../../shared/workspace/git-types";
+import type { WorktreePreparationState } from "../../../../shared/workspace/worktree-preparation";
 
 export type WorkspaceError = {
   code: "invalid_input" | "not_found" | "conflict" | "internal";
@@ -27,7 +28,12 @@ export interface SearchPort {
   >;
 }
 export interface WorkspaceRepositoryPort {
-  conversation(id: string): Result<{ cwd: string } | undefined, WorkspaceError>;
+  conversation(
+    id: string,
+  ): Result<
+    { cwd: string; preparation?: WorktreePreparationState | null } | undefined,
+    WorkspaceError
+  >;
   project(id: string): Result<{ path: string } | undefined, WorkspaceError>;
   diffs(id: string): Result<DiffRecord[], WorkspaceError>;
 }

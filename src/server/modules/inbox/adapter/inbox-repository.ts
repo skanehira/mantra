@@ -27,6 +27,7 @@ import {
   questions,
   settings,
   workspaces,
+  worktreePreparations,
   worktrees,
 } from "../../../../shared/db/schema";
 import { mergeStatusFromRow } from "../../../../shared/conversation/merge-status";
@@ -209,6 +210,18 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           { workTimeMs: row.workTimeMs, growingSince: row.growingSince },
         ]),
     );
+    const preparationRows = new Map(
+      db
+        .select({
+          conversationId: worktreePreparations.conversationId,
+          state: worktreePreparations.state,
+          error: worktreePreparations.error,
+        })
+        .from(worktreePreparations)
+        .where(inArray(worktreePreparations.conversationId, conversationIds))
+        .all()
+        .map((row) => [row.conversationId, { state: row.state, error: row.error }]),
+    );
     const closedChatCounts = new Map(
       db
         .select({ projectId: conversations.projectId, total: count() })
@@ -253,6 +266,7 @@ export function createInboxRepository(database: () => OpenedDatabase["db"]): Inb
           workTime: workTimeRows.get(conversation.id) ?? null,
           merge: mergeRows.get(conversation.id) ?? null,
           prMerge: prMergeRows.get(conversation.id) ?? null,
+          worktreePreparation: preparationRows.get(conversation.id) ?? null,
           events: events.get(conversation.id) ?? [],
           questions: (openQuestions.get(conversation.id) ?? []).map((q) => q.text),
         })),

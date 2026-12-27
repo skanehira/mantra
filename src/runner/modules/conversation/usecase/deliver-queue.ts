@@ -7,11 +7,13 @@ import {
   type ConversationRuntime,
   type DeliveryError,
 } from "./runtime";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function deliverQueue(
   this: ConversationRuntime,
   id: string,
   callerCancelled?: () => boolean,
+  options: { fromPreparation?: boolean } = {},
 ): Promise<Result<{ seq: number }, DeliveryError>> {
   const deliverPending = async () => {
     const conversation = this.store.get(id);
@@ -20,6 +22,14 @@ export function deliverQueue(
       this.closing ||
       activeStates.includes(conversation.runState) ||
       !this.store.queue(id).length
+    )
+      return err(conflict());
+    const preparation = this.store.preparation(id);
+    if (preparation !== null && preparation.state !== "ready")
+      return err(conflict(worktreePreparationBlockedMessage(preparation.state, "use")));
+    if (
+      options.fromPreparation &&
+      (conversation.closedAt !== null || this.releases.has(id) || preparation?.state !== "ready")
     )
       return err(conflict());
     const input = { text: "", images: [], origin: "queued" as const };

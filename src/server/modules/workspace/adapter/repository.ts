@@ -1,7 +1,12 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { Result } from "neverthrow";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { conversationEvents, conversations, projects } from "../../../../shared/db/schema";
+import {
+  conversationEvents,
+  conversations,
+  projects,
+  worktreePreparations,
+} from "../../../../shared/db/schema";
 import { diffSchema } from "../../../../shared/events";
 import type { WorkspaceRepositoryPort } from "../domain/ports";
 
@@ -11,12 +16,21 @@ export function createWorkspaceRepository(
   return {
     conversation: (id) =>
       Result.fromThrowable(
-        () =>
-          database()
-            .select({ cwd: conversations.cwd })
+        () => {
+          const row = database()
+            .select({
+              cwd: conversations.cwd,
+              preparation: worktreePreparations.state,
+            })
             .from(conversations)
+            .leftJoin(
+              worktreePreparations,
+              eq(worktreePreparations.conversationId, conversations.id),
+            )
             .where(eq(conversations.id, id))
-            .get(),
+            .get();
+          return row ? { cwd: row.cwd, preparation: row.preparation ?? null } : undefined;
+        },
         () => ({ code: "internal" as const, message: "会話を読み取れませんでした" }),
       )(),
     project: (id) =>

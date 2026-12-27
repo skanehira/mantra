@@ -18,6 +18,7 @@ import { formatStockInstructions, formatStockItem } from "../domain/message-form
 import type { OutgoingStock, OutgoingStockRepository } from "../domain/ports";
 import { canForkStockHistory, startStockThread } from "./start-stock-thread";
 import { cancelledStockSend, stockChanged, StockSendRefused } from "./stock-send-refused";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export type SendStockDependencies = {
   runtime: ConversationRuntime;
@@ -65,6 +66,13 @@ export function createSendStock(deps: SendStockDependencies) {
           : selected.filter((item) => item.kind === "instruction" && !hasMissingImages(item));
       const questions =
         input.kinds === "instructions" ? [] : selected.filter((item) => item.kind === "question");
+      const preparation = runtime.store.preparation(id);
+      if (
+        preparation !== null &&
+        preparation.state !== "ready" &&
+        questions.some((question) => !hasMissingImages(question))
+      )
+        return err(conflict(worktreePreparationBlockedMessage(preparation.state, "use")));
       if (
         receipt &&
         !runtime.store.transaction(
@@ -182,28 +190,35 @@ async function sendInstructions(
     }
     verify();
     current = runtime.store.get(id)!;
-    const rejection = runtime.runOptions.rejectReviewedDesign(
-      current,
-      input,
-      {
-        events: [],
-        check,
-        checkBeforeCommit: check,
-        before: () => {
-          const now = runtime.options.clock.now();
-          items.forEach((item) => markSent(item, now));
-          receipt?.instructions({ count: items.length, delivery: "delivered" }, current.closedAt);
-        },
-      },
-      { ids: items.map(({ id }) => id) },
-    );
+    const preparation = runtime.store.preparation(id);
+    const blocked = preparation !== null && preparation.state !== "ready";
+    const rejection = blocked
+      ? undefined
+      : runtime.runOptions.rejectReviewedDesign(
+          current,
+          input,
+          {
+            events: [],
+            check,
+            checkBeforeCommit: check,
+            before: () => {
+              const now = runtime.options.clock.now();
+              items.forEach((item) => markSent(item, now));
+              receipt?.instructions(
+                { count: items.length, delivery: "delivered" },
+                current.closedAt,
+              );
+            },
+          },
+          { ids: items.map(({ id }) => id) },
+        );
     if (rejection) {
       const result = await rejection;
       if (result.isErr()) return err(result.error);
       runtime.partsChanged(id, ["stock"]);
       return ok("delivered");
     }
-    if (activeStates.includes(current.runState)) {
+    if (blocked || activeStates.includes(current.runState)) {
       const queuedIds = messages.map(() => runtime.options.id());
       const guidanceId = runtime.options.id();
       const prepared = runtime.runOptions.prepareQueue(current, input, cancelled, [

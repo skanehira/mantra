@@ -3,6 +3,22 @@ import {
   type BackgroundWait,
 } from "../../../../shared/activity/background-wait";
 import type { InboxRow } from "../../../../shared/inbox/schema";
+import {
+  truncateCardDetail,
+  worktreePreparationCardStatus,
+  type WorktreePreparationState,
+} from "../../../../shared/workspace/worktree-preparation";
+
+export function worktreeStatusText(state: WorktreePreparationState): string {
+  return worktreePreparationCardStatus(state) ?? "";
+}
+
+export function worktreeStatusDetail(
+  state: WorktreePreparationState,
+  error: string | null,
+): string {
+  return state === "failed" ? truncateCardDetail(error ?? "") : "";
+}
 export type StatusContext = {
   detail?: string;
   stopReason?: string | null;

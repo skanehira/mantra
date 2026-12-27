@@ -290,7 +290,12 @@ function CardContent({
           >
             <SignMark sign={card.sign} motion={env.motion} schedule={env.schedule} />
           </span>
-          <span className="min-w-0" style={clipStyle} title={status}>
+          <span
+            className="min-w-0"
+            style={clipStyle}
+            title={card.statusDetail || status}
+            {...(card.statusDetail ? { "aria-label": `${status} ${card.statusDetail}` } : {})}
+          >
             {status}
           </span>
         </div>

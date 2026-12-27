@@ -84,11 +84,13 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
   worktreeCreationComplete(path: string, identity: string, lockReason: string): boolean;
   releaseCreationLock(path: string, identity: string, lockReason: string): void;
 } {
-  const run = (cwd: string, args: string[]) =>
-    ResultAsync.fromPromise(git.run(args, { cwd }), (error) => gitError(String(error))).andThen(
-      (result): Result<string, WorktreeError> =>
-        result.exitCode === 0 ? ok(result.stdout) : err(gitError(result.stderr || result.stdout)),
+  const runWith = (cwd: string, args: string[], signal?: AbortSignal) =>
+    ResultAsync.fromPromise(git.run(args, { cwd, ...(signal ? { signal } : {}) }), (error) =>
+      gitError(String(error)),
+    ).andThen((result): Result<string, WorktreeError> =>
+      result.exitCode === 0 ? ok(result.stdout) : err(gitError(result.stderr || result.stdout)),
     );
+  const run = (cwd: string, args: string[]) => runWith(cwd, args);
   const exists = (path: string) =>
     ResultAsync.fromPromise(lstat(path), (error): WorktreeError => ({
       code: "internal",
@@ -255,13 +257,17 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
       ]);
       return listed.map((output) => output.trim().length > 0);
     },
-    async add(cwd, path, branch, start, lockReason) {
-      const result = await run(cwd, [
-        "worktree",
-        "add",
-        ...(lockReason ? ["--lock", "--reason", lockReason] : []),
-        ...(start === null ? [path, branch] : ["-b", branch, path, start]),
-      ]);
+    async add(cwd, path, branch, start, lockReason, signal) {
+      const result = await runWith(
+        cwd,
+        [
+          "worktree",
+          "add",
+          ...(lockReason ? ["--lock", "--reason", lockReason] : []),
+          ...(start === null ? [path, branch] : ["-b", branch, path, start]),
+        ],
+        signal,
+      );
       if (
         result.isErr() &&
         /already exists|already checked out|already used|already registered/.test(
@@ -281,6 +287,8 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
     },
     remove: async (cwd, path) =>
       (await run(cwd, ["worktree", "remove", path])).map(() => undefined),
+    removeForce: async (cwd, path, signal) =>
+      (await runWith(cwd, ["worktree", "remove", "--force", path], signal)).map(() => undefined),
     async branchTip(cwd, branch) {
       const result = await git.run(
         ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`],

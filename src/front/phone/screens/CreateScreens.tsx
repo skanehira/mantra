@@ -96,7 +96,7 @@ export function StartConversationScreen({
       }
       const started =
         choice.kind === "new_worktree"
-          ? `worktree ${conversation.worktree?.name ?? ""} を作り、その中で会話を始めました`
+          ? `worktree ${conversation.worktree?.name ?? ""} を作り始め、その中で会話を始めました`
           : `${conversation.projectName} で会話を始めました`;
       services.flash.show([started, notice].filter(Boolean).join("。"));
     } catch (error) {

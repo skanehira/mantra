@@ -592,6 +592,31 @@ export function createConversationRepository(sqlite: Database.Database): Convers
     deletePrMerge: (id) =>
       sqlite.prepare("DELETE FROM conversation_pr_merges WHERE conversation_id = ?").run(id)
         .changes > 0,
+    worktreePreparation: (id) => {
+      const row = sqlite
+        .prepare(
+          "SELECT state, phase, started_at AS startedAt, finished_at AS finishedAt, error, notice FROM worktree_preparations WHERE conversation_id = ?",
+        )
+        .get(id) as
+        | {
+            state: "preparing" | "ready" | "failed";
+            phase: "starting" | "fetching" | "creating" | "verifying" | null;
+            startedAt: number;
+            finishedAt: number | null;
+            error: string | null;
+            notice: string | null;
+          }
+        | undefined;
+      return row ?? null;
+    },
+    worktreePreparationByWorktree: (worktreeId) => {
+      const row = sqlite
+        .prepare(
+          "SELECT conversation_id AS conversationId FROM worktree_preparations WHERE worktree_id = ?",
+        )
+        .get(worktreeId) as { conversationId: string } | undefined;
+      return row ?? null;
+    },
     appendStageEvent: (id, stage, trigger, at) => {
       const row = sqlite
         .prepare(

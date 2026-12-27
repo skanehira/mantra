@@ -105,6 +105,7 @@ function developmentRuntime(): Plugin {
           await Promise.all([
             terminals.close(),
             runtime.closeShellCompletion(),
+            runtime.shutdownWorktreePreparation(),
             runnerLaunch?.then((stop) => stop?.()),
           ]);
         } finally {

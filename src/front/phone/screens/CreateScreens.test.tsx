@@ -153,7 +153,7 @@ it.each([
     worktree: { id: "w1", name: "try-cache", branch: "try-cache" },
     notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
     message:
-      "worktree try-cache を作り、その中で会話を始めました。GitHub から取得できなかったので、手元の既定ブランチから作りました",
+      "worktree try-cache を作り始め、その中で会話を始めました。GitHub から取得できなかったので、手元の既定ブランチから作りました",
   },
 ])(
   "$label で始める応答を待つあいだに戻ると、届いても会話の画面へ移らず、メッセージに「$message」を出す",

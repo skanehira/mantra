@@ -20,6 +20,7 @@ export function card(patch: Partial<InboxCard> = {}): InboxCard {
     section: "decision",
     reason: "question",
     status: "質問 1 件: 期限は?",
+    statusDetail: "",
     notice: "期限は?",
     stage: "応答",
     pullRequests: null,

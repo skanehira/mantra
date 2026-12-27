@@ -14,6 +14,7 @@ import { createConversationApi, createConversationRequest } from "../lib/convers
 import type { Conversation } from "../lib/conversation/types";
 import type { ConversationWorkspaceChoice } from "../../shared/conversation/api";
 import { ConversationCompletion } from "../lib/conversation/completion";
+import { worktreePreparationBlockedMessage } from "../../shared/workspace/worktree-preparation";
 import { ConversationStore } from "../lib/conversation/conversation-store";
 import { createProgressApi } from "../lib/conversation/work-monitor";
 import { createInboxApi, InboxStore } from "../lib/inbox-store";
@@ -565,7 +566,12 @@ export function mountPhone(): void {
     motion: reducedMotionPreference(window),
     flash: flash.show,
     stock: {
-      completion: new ConversationCompletion(api, env),
+      completion: new ConversationCompletion(api, env, (id) => {
+        const preparation = stores.get(id)?.state.data?.worktreePreparation;
+        return preparation && preparation.state !== "ready"
+          ? worktreePreparationBlockedMessage(preparation.state, "use")
+          : null;
+      }),
       api: createStockApi(request),
       upload: (id, file) => api.upload(id, file),
       id: env.id,

@@ -24,6 +24,10 @@ import {
 } from "../events";
 import { timelineInputCommentSchema } from "../progress/schema";
 import { queueDraftContent, timelineAnchorSchema, validTimelineAnchors } from "../progress/draft";
+import {
+  worktreePreparationSchema,
+  type WorktreePreparation,
+} from "../workspace/worktree-preparation";
 
 export const draftReceiptSchema = z
   .strictObject({
@@ -75,6 +79,10 @@ export const prMergeConversationResultSchema = z.strictObject({
   result: z.enum(["started", "resumed"]),
 });
 export type PrMergeConversationResult = z.infer<typeof prMergeConversationResultSchema>;
+export const worktreeRetryResultSchema = z.strictObject({
+  result: z.literal("started"),
+});
+export type WorktreeRetryResult = z.infer<typeof worktreeRetryResultSchema>;
 export type ConversationAgentChange = {
   agent: Agent;
   apiProvider: ApiProvider | null;
@@ -227,6 +235,7 @@ export type ConversationSnapshot = {
   pendingPermission: { requestId: string; seq: number; toolName: string; summary: string } | null;
   backgroundWait: BackgroundWaitView | null;
   statusLine: PublicStatusLine;
+  worktreePreparation: WorktreePreparation | null;
 };
 export type BackgroundWaitView = { tasks: WaitTaskView[] };
 export const backgroundCommandOutputSchema = z.object({
@@ -399,6 +408,7 @@ export const conversationSnapshotSchema = z
       })
       .nullable(),
     statusLine: publicStatusLineSchema.optional(),
+    worktreePreparation: worktreePreparationSchema.nullable().optional(),
   })
   .passthrough();
 

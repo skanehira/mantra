@@ -151,6 +151,7 @@ export function expectedCard(values: Partial<InboxCard>): InboxCard {
     section: "instruction",
     reason: "turn_ended",
     status: "",
+    statusDetail: "",
     notice: "",
     stage: "応答",
     pullRequests: null,

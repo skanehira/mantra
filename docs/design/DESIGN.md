@@ -149,8 +149,9 @@ flowchart LR
 | コマンド行のシェルコマンドの E2E (zsh の補完と実行結果の確認) | `MANTRA_E2E_SHELL=zsh vp run e2e e2e/command-shell.spec.ts` |
 | 本番の起動 | `PORT=<port> vp run prod` (`MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` を付けた `vp build` のあとに `scripts/prod.mjs` が 2 つのプロセスを起動する。`features/operations.md`「起動」) |
 | 自動の更新の TLA+ モデルの検査 | `docs/design/verification/auto-update/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
+| worktree の準備の TLA+ モデルの検査 | `docs/design/verification/worktree-preparation/README.md` の手順 (`full.cfg` と壊した 4 つの cfg) |
 
-- コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない。例外は `harness/` の下で、Deno と Python とシェルで動かすことと、自動の更新の TLA+ モデルの検査で `java` と `tla2tools.jar` を直接動かすことである。`harness/` は `vp check` と TypeScript の検査の対象から外す
+- コマンドは `vp` に揃え、`pnpm`・`vite`・`vitest` を直接実行しない。例外は `harness/` の下で、Deno と Python とシェルで動かすことと、TLA+ モデルの検査 (自動の更新と worktree の準備) で `java` と `tla2tools.jar` を直接動かすことである。`harness/` は `vp check` と TypeScript の検査の対象から外す
 - `vp dev` は画面サーバーとランナーを起動する。ランナーのソケットに接続できれば、そのランナーを使う。`vp dev` の終了や全体の再起動では、自分が起動したランナーを止める
 - `vp dev` は、Vite の依存の事前変換 (dependency pre-bundling) の結果を `node_modules/.vite-dev` に置く。`vite.config.ts` のルートの `cacheDir` で決める
   - 理由: 一部のテストは、設定ファイルを使わない Vite のサーバーを作る (`configFile: false`)。そのサーバーは、既定の置き場所 `node_modules/.vite` を自分の設定で作り直す。開発サーバーが同じ場所を使うと、動いている間に事前変換したファイルが消える。消えたファイルを初めて読むと、開発サーバーは 504 (Outdated Optimize Dep) を返し、Mermaid の図などが描けなくなる
@@ -235,6 +236,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `ime_learning` | `name`、`content` | 入力欄の日本語入力の学習。`name` は学習の名前、`content` はその中身 (BLOB) で、中身が空の学習も行を持つ |
 | `questions` | `id`、`conversation_id`、`seq`、`kind`、`text`、`answered` | AI が判断を求めている質問の一覧。`kind` は `choice` (選択式) / `text` (文章)。`ask_developer` の質問と、Claude Code と Codex の質問ツールの質問は `choice` にする。`text` は保存済みの記録 (前の版の `ask_developer` の文章の質問) だけが持つ |
 | `worktrees` | `id`、`project_id`、`path`、`branch`、`branch_created`、`origin`、`removed_at`、`keep_after_conversation` | worktree。`origin` は `user` (承認後に実装用に作るものも含む) である。worktree の名前は、`path` の最後のディレクトリの名前とする。`keep_after_conversation` は会話を閉じたり削除したりしたときに worktree を残す値。既定は偽 |
+| `worktree_preparations` | `conversation_id`、`worktree_id`、`state`、`phase`、`started_at`、`finished_at`、`error`、`notice` | 会話を始めるときに裏で作る worktree の準備。会話ごとに 1 行で、`worktree_id` は一意とする。`state` は `preparing` / `ready` / `failed`、`phase` は `starting` / `fetching` / `creating` / `verifying` / null、`error` は失敗の理由、`notice` は既定ブランチを取得できなかったときの注意の文である。会話を削除すると外部キーで消える (`features/worktree-preparation.md`) |
 | `notifications` | `id`、`target_kind`、`target_id`、`reason`、`title`、`body`、`created_at`、`dismissed_at` | 出した通知。判断待ち・指示待ちの通知と、`reason` が `merge_approval` のマージ承認待ちの通知と、`reason` が `alert_error` か `alert_info` の AI 側の知らせの通知を持つ (`features/notices.md`) |
 | `push_subscriptions` | `id`、`endpoint`、`keys`、`user_agent`、`created_at` | Web Push の購読 |
 | `settings` | `key`、`value` | アプリ全体の設定。キーの割り当てと共通のプレフィックス、改善の設定と回の状態 (`features/improvements.md`「改善の設定」)、最後に受け取った利用枠の状態と使用率、Web Push の VAPID の鍵 (`vapid_key`。`{ "publicKey", "privateKey" }` の JSON)、統計を最後に集計した時刻 (`stats_aggregated_at`)、一覧のカラムの並び (`board_column_order`。8 つのカラム名の JSON の配列、`features/ordering.md`)、バックアップを残す日数 (`backup_retention_days`。既定 3、`features/operations.md`「バックアップ」)、会話の記録を縮めた印 (`conversation_events_storage_compacted`)、自動の更新の確認の間隔 (`auto_update_interval_minutes`、1〜1440 の整数、既定 30 分、`features/operations.md`「自動の更新」) など |
@@ -254,6 +256,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - `conversations.codex_import_tools` は Codex の会話で引き継ぎ用の MCP を使う値。既定は偽 (`features/agent.md`「アプリのツール」)。
+- `worktree_preparations` の行は、ランナーが会話の作成と同じ取引で `preparing` で足し、画面のサーバーが状態と段階と失敗の理由と注意の文を更新する (`features/worktree-preparation.md`)。
 - `cli_session_imports` の `id` は試行の ULID。元の会話と分岐先の識別子はエージェントが発行する。状態は `preparing` / `forked` / `unknown` / `imported` / `failed` / `detached`。末尾の 2 状態を除き、同じプロジェクト・エージェント・元の会話の組に 1 行だけ持つ。会話を削除したら、対応行を `detached` にし、`conversation_id` を空にする。
 - 会話の記録は、Agent SDK と Codex が持つ記録とは別に、`conversation_events` に保存する。画面の表示、未読の位置、引用の位置は `seq` で指す。Agent SDK と Codex の記録は、AI の文脈を続けるためだけに使う
 - 会話のイベントの `tool_result` の本文は `content_z` に圧縮して保存し、`payload` には行数 (`lines`) を保存する。`ask_developer` の成功した回答の結果 (本文が「開発者の回答:」で始まるもの) には `payload` に `question_answer: true` を入れる。画面はこれで新形式の `ask_developer` の呼び出しを本文に出さない。`tool_use` の `input` は表示と機能が読む項目だけを保存する。形と読み書きは `features/runtime.md`「会話の記録の種類」が正本である。HTTP の `GET /api/conversations/:id/events` と `/ws` は `payload` の形をそのまま返し、本文は `GET /api/conversations/:id/events/:seq/content` が `content_z` を展開して返す
@@ -311,7 +314,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
   - 登録中のプロジェクトがあれば、そのワークスペースは名前「デフォルト」のまま、ふつうのワークスペースとして残す。ほかと同じく、空にすれば削除できる
 - 所属先の削除には「トランザクション境界」を適用する
 - 一意の制約: `workspaces (name)`、`projects (path)`、`worktrees (project_id, path)` (`removed_at` が空のときだけ)、`conversation_events (conversation_id, sdk_uuid)` (値があるときだけ。Agent SDK の同じメッセージを二重に保存しない)
-- 外部キー: 親を消すと子も消す関係にだけ張り、`ON DELETE CASCADE` とする。対象は会話とそのイベント、報告、タイムラインの記録、書きかけ、届く前の指示、送る前の回答、ストック、質問、結びついた PR である。マージ承認の記録、マージ待ちの列の記録、PR の自動マージの記録、工程の移り変わりの記録も対象である。残す参照 (`stock_items.thread_conversation_id`、`conversations.worktree_id`) には張らない。指す先が無いときの表示は、各機能設計書が決める
+- 外部キー: 親を消すと子も消す関係にだけ張り、`ON DELETE CASCADE` とする。対象は会話とそのイベント、報告、タイムラインの記録、書きかけ、届く前の指示、送る前の回答、ストック、質問、結びついた PR である。マージ承認の記録、マージ待ちの列の記録、PR の自動マージの記録、工程の移り変わりの記録、worktree の準備の記録も対象である。残す参照 (`stock_items.thread_conversation_id`、`conversations.worktree_id`) には張らない。指す先が無いときの表示は、各機能設計書が決める
 - マイグレーション: Drizzle Kit で SQL を生成してリポジトリに置き、両方のプロセスが起動時に未適用の分を当てる。当てるあいだだけ排他のロックを取り、動いているあいだはロックを持たない。画面のサーバーの入れ替えを、動いているランナーが待たせないためである (BR-069)
 
 ### 設計から実装への引き継ぎ
@@ -440,6 +443,8 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 反映を始める | `improvement_apply_runs` の追加、`improvement_items` の `state` の更新、`improvements` の `state` の更新、`improvement_events` の追加 (`apply_started`) (`features/improvements.md`「反映の手順」) |
 | 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `state`・`error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの直す先では push の前に、アプリでは merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
 | 変更の単位を却下する | `improvement_items` の `state`・`reject_reason` の更新と、改善案に残る変更が無くなったときの `improvements.state` と `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新、`improvement_events` の追加 (`item_rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
+| 会話を始めるときに worktree を予約して会話を作る | 予約の `worktrees` の行を置いたあと、会話の行と `worktree_preparations` の行を同じ取引で保存する (`features/worktree-preparation.md`) |
+| worktree の準備の状態を変える | `worktree_preparations` の状態・段階・失敗の理由・注意の文・時刻を更新する (状態を条件に付ける)。会話を閉じたときは行を消す |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
 | CLI 履歴を引き継ぐ | 会話と発言の追加、既存 worktree の保護、引き継ぎ試行の確定、作成した worktree の予約の解除 |
 | worktree を消す | `worktrees.removed_at` の更新、その worktree を作業ディレクトリにしていた `conversations` の `cwd`・`worktree_id`・`removed_worktree_id` の更新 |
@@ -522,6 +527,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/projects/:id/worktrees` | worktree の一覧 | `features/worktree-terminal.md` |
 | PUT | `/api/conversations/:id/title` | 会話の題名を変える | `features/conversation.md` |
 | PUT | `/api/conversations/:id/status` | 会話のステータスを手動で変える | `features/conversation-stage.md` |
+| POST | `/api/conversations/:id/worktree/retry` | 失敗した worktree の作成をやり直す | `features/worktree-preparation.md` |
 | POST | `/api/conversations/:id/merge` | マージ承認の会話をプロジェクトのマージ待ちの列に並べる | `features/merge-approval.md` |
 | POST | `/api/conversations/:id/pr-merge` | マージ承認の会話で、PR を出して CI がパスしたらマージする操作を始めるか、人間の判断待ちのあいだ止まっている操作を続ける | `features/merge-approval.md` |
 | PUT | `/api/conversations/:id/agent` | 会話のエージェント、接続先、モデル指定をまとめて変更する | `features/agent.md` |

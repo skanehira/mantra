@@ -34,10 +34,12 @@ export function HighlightedText({ text, terms }: { text: string; terms: readonly
 
 export function TopBar({
   title,
+  sub,
   onBack,
   actions,
 }: {
   title: string;
+  sub?: string;
   onBack?: () => void;
   actions?: ReactNode;
 }) {
@@ -54,7 +56,12 @@ export function TopBar({
       ) : (
         <span className="w-2" />
       )}
-      <h1 className={`${clip} flex-1 text-[15px] font-bold`}>{title}</h1>
+      <h1 className="min-w-0 flex-1">
+        <span className={`${clip} block text-[15px] leading-5 font-bold`}>{title}</span>
+        {sub ? (
+          <span className={`${clip} block text-[12px] leading-4 text-muted`}>{sub}</span>
+        ) : null}
+      </h1>
       {actions}
     </header>
   );

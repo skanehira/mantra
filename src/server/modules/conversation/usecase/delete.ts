@@ -7,6 +7,12 @@ import {
   type LifecycleError,
 } from "../domain/lifecycle";
 import { withFamilyReservations } from "./reserve-family";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
+
+const preparingDelete = {
+  code: "conflict" as const,
+  message: worktreePreparationBlockedMessage("preparing", "delete"),
+};
 
 export function deleteConversation(
   id: string,
@@ -16,6 +22,7 @@ export function deleteConversation(
   return deps.serial(key, async () => {
     const current = deps.repository.conversation(id);
     if (!current) return err(lifecycleMissing);
+    if (deps.repository.preparationState(id) === "preparing") return err(preparingDelete);
     const workspace = current.kind === "chat" ? deps.worktree.workspace(id) : null;
     const deleted = await deleteReserved(id, current, deps);
     if (deleted.isOk() && workspace) await deps.worktree.removeDeleted(id, workspace);
@@ -43,6 +50,7 @@ function deleteReserved(
       const result = deps.repository.transaction(() => {
         if (!deps.repository.activeReservations([...parent, ...reservations]))
           return err(lifecycleConflict);
+        if (deps.repository.preparationState(id) === "preparing") return err(preparingDelete);
         deps.repository.delete(ids);
         return ok({ deleted: ids });
       });

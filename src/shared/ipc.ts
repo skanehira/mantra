@@ -48,6 +48,7 @@ export const startConversationSchema = z.object({
   message: z.string().optional(),
   worktree_id: z.string().nullable().optional(),
   parent_conversation_id: z.string().nullable().optional(),
+  worktree_preparing: z.boolean().optional(),
 });
 export const switchAgentIpcSchema = z
   .strictObject({
@@ -138,6 +139,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
         "pull_requests",
         "merge",
         "timeline",
+        "workspace",
       ]),
     ),
   }),

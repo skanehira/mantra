@@ -75,6 +75,7 @@ export const serverMessageSchema = z
                 "stage",
                 "pull_requests",
                 "merge",
+                "workspace",
               ]),
             )
             .optional(),

@@ -9,6 +9,7 @@ import {
 } from "../domain/directory-entries";
 import type { DirectoryItem, WorkspaceDependencies, WorkspaceError } from "../domain/ports";
 import { workspaceContext } from "./workspace-context";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 const unreadable: ConversationDirectory = { entries: [], truncated: false, status: "unreadable" };
 
@@ -39,7 +40,12 @@ function conversationCwd(
   const conversation = deps.repository.conversation(id);
   if (conversation.isErr()) return err(conversation.error);
   if (!conversation.value) return err({ code: "not_found", message: "会話がありません" });
-  return ok(conversation.value);
+  if (conversation.value.preparation && conversation.value.preparation !== "ready")
+    return err({
+      code: "conflict",
+      message: worktreePreparationBlockedMessage(conversation.value.preparation, "use"),
+    });
+  return ok({ cwd: conversation.value.cwd });
 }
 
 export async function listDirectory(
@@ -47,12 +53,14 @@ export async function listDirectory(
   path: string,
   deps: WorkspaceDependencies,
 ): Promise<Result<ConversationDirectory, WorkspaceError>> {
+  const initial = conversationCwd(id, deps);
+  if (initial.isErr()) return err(initial.error);
   const query = parseDirectoryPath(path);
   if (query.isErr()) return err(query.error);
   const context =
     query.value.base === "cwd"
       ? await workspaceContext({ kind: "conversation", id }, deps)
-      : conversationCwd(id, deps);
+      : initial;
   if (context.isErr()) return err(context.error);
   const { cwd } = context.value;
   const target = resolveDirectoryQuery(query.value, { home: deps.directories.home, cwd });

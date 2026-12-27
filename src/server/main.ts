@@ -23,6 +23,8 @@ import {
   getProgressDependencies,
   getConversationDependencies,
   getLifecycleDependencies,
+  getWorktreePreparationRunner,
+  shutdownWorktreePreparation,
   getRunnerLink,
   getWsHub,
   initializeRuntime,
@@ -147,11 +149,15 @@ const server = serve(
           dismissProject: (id, at) => getWsHub().projectRemoved(id, at),
           restoreProject: (id) => getWsHub().projectRestored(id),
         },
+        worktreePreparations: {
+          abortProject: (projectId) => getWorktreePreparationRunner().abortProject(projectId),
+        },
       }),
       worktrees: createWorktreeDependencies(getDatabase, {
         terminals: getPtySessions(),
         inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
       }),
+      worktreePreparation: getWorktreePreparationRunner(),
       recap: createRecapDependencies(
         () => getDatabase().db,
         (id) => getWsHub().conversationRead(id),
@@ -188,9 +194,11 @@ restrictNetworkAccess(server);
 attachUpgradeHandler(server, { hostnames });
 
 function shutdownTerminals() {
-  void Promise.allSettled([getPtySessions().close(), closeShellCompletion()]).finally(() =>
-    process.exit(0),
-  );
+  void Promise.allSettled([
+    shutdownWorktreePreparation(),
+    getPtySessions().close(),
+    closeShellCompletion(),
+  ]).finally(() => process.exit(0));
 }
 process.once("SIGINT", shutdownTerminals);
 process.once("SIGTERM", shutdownTerminals);

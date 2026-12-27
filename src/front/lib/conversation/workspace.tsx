@@ -33,6 +33,7 @@ import { Frame } from "../../buffer/Frame";
 import { ConversationApiError } from "./api";
 import { ConversationSession, type ConversationEnvironment } from "./session";
 import { ConversationCompletion } from "./completion";
+import { worktreePreparationBlockedMessage } from "../../../shared/workspace/worktree-preparation";
 import type { ConversationApi, Conversation, Snapshot } from "./types";
 import type { StockApi } from "../stock/api";
 import { conversationSource } from "../stock/quote";
@@ -80,9 +81,14 @@ export function createConversationWorkspace(
     terminalDestination?: (terminalId: string) => string | null;
   } = {},
 ) {
-  const completion = new ConversationCompletion(api, env);
   if (terminalDestination) controller.options.terminalDestination = terminalDestination;
   const sessions = new Map<string, ConversationSession>();
+  const completion = new ConversationCompletion(api, env, (id) => {
+    const preparation = sessions.get(id)?.snapshot().data?.worktreePreparation;
+    return preparation && preparation.state !== "ready"
+      ? worktreePreparationBlockedMessage(preparation.state, "use")
+      : null;
+  });
   const loadedSessions = new WeakSet<ConversationSession>();
   const active = new Map<ConversationSession, () => void>();
   const rightTimelines = new Set<ConversationSession>();

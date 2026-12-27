@@ -245,7 +245,7 @@ PR の工程と手動のステータスで待つ行: 表で指示待ちになっ
 
 | カラム | 2 行目 (状況の欄) | 3 行目 (補足) |
 | --- | --- | --- |
-| 要対応 | 下の「状況の文」 | 数える PR があり、工程が PR か merge 済みか手動で設定したステータスなら、1 行目に PR の段階の行。続けて `判断待ち` か `指示待ち` (記号と同じ色) と、止まっている工程 (merge 済みのときは省く)、最後の更新からの経過 |
+| 要対応 | 下の「状況の文」。worktree を作成中か作成に失敗している会話は「worktree を作成中」か「worktree を作成できませんでした」 (`features/worktree-preparation.md`「進み具合と注意」)。失敗の理由は `statusDetail` に 120 字で切って入れ、カードの説明 (`title`) と読み上げの名前に使う | 数える PR があり、工程が PR か merge 済みか手動で設定したステータスなら、1 行目に PR の段階の行。続けて `判断待ち` か `指示待ち` (記号と同じ色) と、止まっている工程 (merge 済みのときは省く)、最後の更新からの経過 |
 | 応答 | `<工程> <作業時間> · <最後にしたこと>`。理由が `working` でなければ「状況の文」 | なし |
 | 設計 | 応答と同じ | なし |
 | 実装 | 下の「実装中のカードの状況の欄」 | 同じ節の表に従う |
@@ -1063,6 +1063,7 @@ topic の一覧と形は `features/runtime.md`「配信」が正本である。�
 | 一覧の行の材料に、マージの状態 (`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error`・`merged_at`・`merge_failed_issues`) と、同じプロジェクトのマージ待ちの列の行 (`queued_at`) を読み、`InboxConversation` に `merge` (列の位置を含む) を足す → conversation_merge_approvals, conversation_merge_queue | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | 一覧の行の材料に、PR の自動マージの記録を読み、`InboxConversation` に `prMerge` を足す → conversation_pr_merges | インフラ (Repository) | `src/server/modules/inbox/domain/ports.ts`, `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
 | PR の自動マージが人間の判断待ち (`prMerge.state` が `waiting_human`) の行を、判断待ちの行を除き要対応の指示待ちにし、`status` と通知の本文に理由を出す | ドメイン、ユースケース | `src/server/modules/inbox/domain/section.ts`, `src/server/modules/inbox/usecase/refresh-row.ts`, `src/server/modules/inbox/domain/status-text.ts` | 足す |
+| 一覧の行の材料に `worktree_preparations` を読み、作成中と失敗の会話の状況の欄を「worktree を作成中」「worktree を作成できませんでした」にし、失敗の理由を `statusDetail` に入れる → worktree_preparations | 共有、インフラ (Repository)、ユースケース、UI | `src/shared/inbox/schema.ts`、`src/server/modules/inbox/domain/ports.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/inbox/usecase/refresh-row.ts`、`src/server/modules/inbox/domain/status-text.ts`、`src/front/components/board/inbox-board.tsx` | 足す |
 | カードの状況の欄に、`prMerge` の状態の文と人間の判断待ちの理由を出す | UI | `src/front/components/board/inbox-board.tsx` | 足す |
 | マージの状態が `merging` のカードを、セクションによらずマージ承認のカラムに置き、記号を作業中にする (会話の工程が完了でも、閉じた会話を除く)。マージ待ちのカードもセクションによらずマージ承認のカラムに置き、記号は待ちにする。`merged` はカードの置き場所に使わない。マージの状態は `src/shared/conversation/merge-status.ts` を使う | ドメイン | `src/server/modules/inbox/domain/board.ts` | 足す |
 | カードにマージの状態 (`merge`) を入れ、マージ待ちとマージ中のカードの置き場所と記号を上の行に従って決める | ユースケース | `src/server/modules/inbox/usecase/refresh-row.ts` | 足す |

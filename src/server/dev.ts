@@ -36,6 +36,7 @@ function createDevApp({
   getConversationDependencies,
   getPtySessions,
   getLifecycleDependencies,
+  getWorktreePreparationRunner,
   getImeDependencies,
   getShellCompletionWorker,
   writeRuntimeLog,
@@ -94,11 +95,15 @@ function createDevApp({
         dismissProject: (id, at) => getWsHub().projectRemoved(id, at),
         restoreProject: (id) => getWsHub().projectRestored(id),
       },
+      worktreePreparations: {
+        abortProject: (projectId) => getWorktreePreparationRunner().abortProject(projectId),
+      },
     }),
     worktrees: createWorktreeDependencies(getDatabase, {
       terminals: getPtySessions(),
       inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
     }),
+    worktreePreparation: getWorktreePreparationRunner(),
     recap: createRecapDependencies(
       () => getDatabase().db,
       (id) => getWsHub().conversationRead(id),

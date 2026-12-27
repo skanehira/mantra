@@ -13,6 +13,13 @@ import {
 } from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
+import { formatTurnElapsed } from "../../../shared/activity/stage";
+import {
+  worktreePreparationCardStatus,
+  worktreePreparationFailureText,
+  worktreePreparationPhaseText,
+  worktreePreparingEmptyHint,
+} from "../../../shared/workspace/worktree-preparation";
 import { isSubagentRecord, recordOwners } from "../../../shared/conversation/subagents";
 import {
   WorkingMark,
@@ -2176,6 +2183,52 @@ function ConversationStatus({
   );
 }
 
+function WorktreePreparationPanel({ conversation }: { conversation: PhoneConversation }) {
+  const { services, store } = conversation;
+  const { data } = useSyncExternalStore(store.subscribe, store.snapshot);
+  const reduced = useSyncExternalStore(services.motion.subscribe, services.motion.snapshot);
+  const preparation = data?.worktreePreparation ?? null;
+  const schedule = (callback: () => void, ms: number) => services.env.schedule(callback, ms);
+  useTicks(schedule, 1000, preparation?.state === "preparing");
+  if (!preparation || preparation.state === "ready" || data?.conversation.closedAt !== null)
+    return null;
+  if (preparation.state === "preparing") {
+    const elapsed = formatTurnElapsed(preparation.startedAt, { now: () => services.env.now() });
+    return (
+      <div className="mx-4 my-2 text-[15px] leading-6">
+        <p className="font-bold text-doing tabular-nums">
+          <span aria-hidden="true" className="mr-1 inline-block w-[1em] text-center">
+            <WorkingMark still={reduced} schedule={schedule} />
+          </span>
+          worktree を作成しています…{" "}
+          <span aria-live="off" className="font-normal">
+            ({elapsed})
+          </span>
+        </p>
+        <p className="mt-1 text-[13px] text-muted">
+          <span role="status">{worktreePreparationPhaseText(preparation.phase)}</span>
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="mx-4 my-2 text-[15px] leading-6">
+      <p role="alert" className="text-[13px] text-wait">
+        {worktreePreparationFailureText(preparation.error)}
+      </p>
+      <button
+        type="button"
+        className="mt-2 min-h-[44px] w-full rounded-lg border border-line bg-raised text-[15px] font-bold"
+        onClick={() =>
+          void conversation.run(() => conversation.services.actions.retryWorktree(store.id))
+        }
+      >
+        worktree を作り直す
+      </button>
+    </div>
+  );
+}
+
 function ConversationWorkingRow({ conversation }: { conversation: PhoneConversation }) {
   const { services, store } = conversation;
   const working = useSyncExternalStore(
@@ -2572,6 +2625,7 @@ function Timeline({
         </div>
       ) : null}
       <ResumeRow conversation={conversation} />
+      <WorktreePreparationPanel conversation={conversation} />
       <ConversationWorkingRow conversation={conversation} />
       {queue.map((item) => (
         <div
@@ -2580,14 +2634,18 @@ function Timeline({
         >
           <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[15px]">{item.text}</p>
           <div className="flex basis-full justify-end gap-1">
-            <button
-              type="button"
-              disabled={conversation.sendingNow || conversation.retracting || conversation.resuming}
-              className="h-11 min-w-11 px-2 text-[13px] font-bold text-accent disabled:opacity-50"
-              onClick={() => void conversation.sendQueueNow()}
-            >
-              {queue.length > 1 ? `${queue.length} 件を今すぐ送る` : "今すぐ送る"}
-            </button>
+            {data.worktreePreparation && data.worktreePreparation.state !== "ready" ? null : (
+              <button
+                type="button"
+                disabled={
+                  conversation.sendingNow || conversation.retracting || conversation.resuming
+                }
+                className="h-11 min-w-11 px-2 text-[13px] font-bold text-accent disabled:opacity-50"
+                onClick={() => void conversation.sendQueueNow()}
+              >
+                {queue.length > 1 ? `${queue.length} 件を今すぐ送る` : "今すぐ送る"}
+              </button>
+            )}
             <button
               type="button"
               disabled={conversation.sendingNow || conversation.retracting}
@@ -2690,6 +2748,15 @@ function ConversationView({
   );
   const defaultBranch = project?.defaultBranch ?? "";
   const heading = title(data);
+  const preparation = data.worktreePreparation ?? null;
+  const preparationStatus =
+    preparation && preparation.state !== "ready"
+      ? worktreePreparationCardStatus(preparation.state)
+      : null;
+  const preparationNotice =
+    preparation?.state === "ready" && preparation.notice && store.events.length === 0
+      ? preparation.notice
+      : null;
   const working = store.working();
   const decisionPending =
     ["waiting_answer", "waiting_permission", "failed", "usage_limited"].includes(
@@ -2868,6 +2935,7 @@ function ConversationView({
               {notices?.banner}
               <TopBar
                 title={heading}
+                sub={preparationStatus ?? undefined}
                 onBack={navigation.back}
                 actions={
                   <>
@@ -2975,8 +3043,17 @@ function ConversationView({
                     </div>
                   ) : null
                 ) : null}
-                {fresh ? (
-                  <p className="px-4 py-3 text-[15px] text-muted">{firstInstructionHint}</p>
+                {fresh &&
+                preparation?.state !== "failed" &&
+                !(preparation?.state === "preparing" && data.queue.length > 0) ? (
+                  <p className="px-4 py-3 text-[15px] text-muted">
+                    {preparation?.state === "preparing"
+                      ? worktreePreparingEmptyHint(null, { phone: true })
+                      : firstInstructionHint}
+                  </p>
+                ) : null}
+                {preparationNotice ? (
+                  <p className="px-4 py-3 text-[15px] text-muted">{preparationNotice}</p>
                 ) : null}
               </main>
               <ConversationStatus conversation={conversation} connected={connected} />

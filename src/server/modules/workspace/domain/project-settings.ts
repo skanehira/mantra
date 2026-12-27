@@ -95,4 +95,7 @@ export type ProjectDependencies = {
     dismissProject(id: string, at: number): void;
     restoreProject(id: string): void;
   };
+  worktreePreparations?: {
+    abortProject(projectId: string): Promise<void>;
+  };
 };

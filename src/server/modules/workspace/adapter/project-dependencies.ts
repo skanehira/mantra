@@ -58,6 +58,7 @@ type Options = {
   workspacesChanged?(projectIds: string[]): void;
   terminals?: Parameters<typeof createWorkspaceRepository>[1];
   notifications?: ProjectDependencies["notifications"];
+  worktreePreparations?: ProjectDependencies["worktreePreparations"];
   git?: ProjectGit;
   home?: string;
   directories?: DirectoryReader;
@@ -123,6 +124,7 @@ export function createProjectDependencies(
           });
     },
     notifications: options.notifications,
+    worktreePreparations: options.worktreePreparations,
     async models(agent, apiProvider?: ApiProvider) {
       const response = await options.runner().forward("GET", agentModelsPath(agent, apiProvider));
       if (!response.ok) return response;

@@ -18,6 +18,7 @@ import {
 } from "../../../../shared/conversation/agent-switch";
 import { agentCommandBlocked } from "./switch-agent";
 import { retractMessages } from "../domain/retract";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 function retractedResend(runtime: ConversationRuntime, id: string, input: SendInput) {
   return input.clientId !== undefined && runtime.store.retractedClient(id, input.clientId)
@@ -97,7 +98,14 @@ export async function sendUnlocked(
   c = this.store.get(id);
   if (!c) return err({ code: "not_found", message: "会話が見つかりません。" });
   if (this.closing) return err(conflict());
+  const preparation = this.store.preparation(id);
+  const blocked = preparation !== null && preparation.state !== "ready";
   const hasMessage = input.text.length > 0 || input.images.length > 0;
+  if (blocked && !hasMessage && !input.stockIds?.length)
+    return err({
+      code: "conflict",
+      message: worktreePreparationBlockedMessage(preparation.state, "sendEmpty"),
+    });
   if (!hasMessage && !input.stockIds?.length && this.store.queue(id).length === 0)
     return err({ code: "invalid_input", message: "入力を確認してください。" });
   if (input.stockIds?.length) {
@@ -146,7 +154,7 @@ export async function sendUnlocked(
     }
     return result;
   }
-  if (activeStates.includes(c.runState) && !input.interrupt) {
+  if (blocked || (activeStates.includes(c.runState) && !input.interrupt)) {
     for (const imageId of input.images) {
       const image = this.options.images.read(id, imageId);
       if (image.isErr()) return err(image.error);

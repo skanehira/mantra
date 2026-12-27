@@ -19,6 +19,10 @@ import type {
   UsageProvider,
 } from "../../../../shared/status-line";
 import type { Agent, ApiProvider } from "../../../../shared/agent";
+import type {
+  WorktreePreparationPhase,
+  WorktreePreparationState,
+} from "../../../../shared/workspace/worktree-preparation";
 import type { OpenParams } from "./agent-port";
 export type ConversationKind = "chat" | "thread";
 export type Conversation = {
@@ -189,6 +193,13 @@ export interface ConversationStore extends WorktreeRestoreStore {
   abandonSubagentUsage(conversationId: string, startSeq: number): void;
   list(): Conversation[];
   create(conversation: Conversation): void;
+  createPreparing(
+    conversation: Conversation,
+    startedAt: number,
+  ): { conversationId: string; created: boolean };
+  preparation(
+    id: string,
+  ): { state: WorktreePreparationState; phase: WorktreePreparationPhase | null } | null;
   session(id: string, sessionId: string): void;
   forgetSession(id: string, preserveTitle?: boolean): void;
   retractedClient(id: string, clientId: string): boolean;

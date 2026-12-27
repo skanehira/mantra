@@ -1309,6 +1309,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
         contextPercent: null,
         sessionId: null,
       },
+      worktreePreparation: null,
     },
   });
   expect(f.database.sqlite.prepare("SELECT * FROM worktrees").all()).toEqual([]);

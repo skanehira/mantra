@@ -61,6 +61,7 @@ export const inboxCardSchema = z.strictObject({
   section: z.enum(sectionNames).nullable(),
   reason: reasonSchema.nullable(),
   status: z.string(),
+  statusDetail: z.string(),
   notice: z.string(),
   stage: z.string().nullable(),
   pullRequests: z.string().nullable(),

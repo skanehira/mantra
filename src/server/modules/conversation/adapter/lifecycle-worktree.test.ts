@@ -19,6 +19,7 @@ import { RunnerLink } from "../../../runner-link";
 import { incomingWith } from "../../identity/test-support";
 import { createWorkspaceAgent } from "../../workspace/adapter/worktree-conversation-test-support";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { WorktreePreparationRunner } from "../../workspace/adapter/worktree-preparation-runner";
 import { createConversationDependencies } from "./dependencies";
 import { createLifecycleDependencies } from "./lifecycle-dependencies";
 
@@ -71,17 +72,41 @@ async function fixture() {
     git: fake.worktreePort(),
     inboxChanged: () => {},
   });
+  const preparation = new WorktreePreparationRunner({
+    database: () => serverDb,
+    git: fake.worktreePort(),
+    now: () => closedAt,
+    schedule: (callback, milliseconds) => {
+      const timer = setTimeout(callback, milliseconds);
+      return () => clearTimeout(timer);
+    },
+    changed: () => {},
+    deliver: async (conversationId) => {
+      await link.forward(
+        "POST",
+        `/conversations/${encodeURIComponent(conversationId)}/queue/deliver`.replace(
+          "conversations",
+          "conversations",
+        ),
+      );
+    },
+    serial: (_id, run) => run(),
+  });
   const app = createApp({
     build: "test",
-    conversations: createConversationDependencies({
-      sqlite: serverDb.sqlite,
-      runner: link,
-      id: () => "image",
-      now: () => closedAt,
-      changed: () => {},
-      reopened: () => {},
-    }),
+    conversations: {
+      ...createConversationDependencies({
+        sqlite: serverDb.sqlite,
+        runner: link,
+        id: () => "image",
+        now: () => closedAt,
+        changed: () => {},
+        reopened: () => {},
+      }),
+      inboxChanged: () => {},
+    },
     worktrees,
+    worktreePreparation: preparation,
     lifecycle: createLifecycleDependencies({
       database: () => serverDb,
       now: () => closedAt,
@@ -100,6 +125,7 @@ async function fixture() {
     }),
   });
   cleanups.push(async () => {
+    await preparation.shutdown();
     disconnect();
     await runner.shutdown();
     await sdk.dispose();
@@ -142,6 +168,17 @@ async function fixture() {
     });
     expect(response.status).toBe(201);
     const conversation = response.body.conversation;
+    if (workspace.kind === "new_worktree")
+      await expect
+        .poll(
+          () =>
+            (
+              serverDb.sqlite
+                .prepare("SELECT state FROM worktree_preparations WHERE conversation_id=?")
+                .get(conversation.id) as { state: string } | undefined
+            )?.state,
+        )
+        .toBe("ready");
     await send(conversation.id, `${conversation.id} の最初の指示`);
     return {
       id: conversation.id,

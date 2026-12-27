@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -7799,5 +7800,143 @@ it("（US-016）スマホで「質問をキャンセル」の行を押すと、�
       { text: "B. 1 時間", pressed: "false", disabled: true },
     ],
     replyDisabled: false,
+  });
+});
+
+describe("worktree の準備の表示", () => {
+  const preparation = (
+    values: Partial<NonNullable<Snapshot["worktreePreparation"]>> = {},
+  ): NonNullable<Snapshot["worktreePreparation"]> => ({
+    state: "preparing",
+    phase: "creating",
+    startedAt: 100_000,
+    finishedAt: null,
+    error: null,
+    notice: null,
+    ...values,
+  });
+  it("作成中の会話では、上の帯の下に状態を出し、本文の末尾に段階の行を role=status、経過を aria-live=off で出し、今すぐ送るを出さない", async () => {
+    const fixture = conversationFixture(
+      {
+        ...snapshot(),
+        worktreePreparation: preparation(),
+        queue: [
+          {
+            id: "q1",
+            position: 1,
+            text: "依存を入れてからテストを流して",
+            images: [],
+            stockItemId: null,
+            clientId: null,
+            createdAt: 1,
+          },
+        ],
+      },
+      [],
+    );
+    await open(fixture);
+    expect(screen.getAllByRole("status").map((element) => element.textContent)).toContain(
+      "チェックアウトとリポジトリのフックを実行しています",
+    );
+    expect(
+      Array.from(document.querySelectorAll('[aria-live="off"]')).map(
+        (element) => element.textContent,
+      ),
+    ).toContain("(0秒)");
+    expect(screen.getByText("worktree を作成中".replace("worktree", "worktree"))).toBeTruthy();
+    expect(screen.getByText("依存を入れてからテストを流して")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "今すぐ送る" })).toBeNull();
+  });
+  it("作成中の空の会話では、作成が終わってから AI が始まる案内を出す", async () => {
+    const fixture = conversationFixture({ ...snapshot(), worktreePreparation: preparation() }, []);
+    await open(fixture);
+    expect(
+      screen.getByText(
+        "指示を書いて送ると、作成が終わってから AI が始めます。入力欄の左の + で、画像を添えられます。",
+      ),
+    ).toBeTruthy();
+  });
+  it("失敗した会話では、失敗の文を role=alert で出し、作り直しの行をキーボードで実行できる", async () => {
+    const fixture = conversationFixture(
+      {
+        ...snapshot(),
+        worktreePreparation: preparation({
+          state: "failed",
+          phase: null,
+          finishedAt: 200_000,
+          error: "fatal: hook failed",
+        }),
+      },
+      [],
+    );
+    await open(fixture);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "worktree を作成できませんでした: fatal: hook failed",
+    );
+    expect(screen.getByText("worktree を作成できませんでした")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。",
+      ),
+    ).toBeNull();
+    const retry = screen.getByRole("button", { name: "worktree を作り直す" });
+    retry.focus();
+    const user = userEvent.setup();
+    await user.keyboard("{Enter}");
+    expect(fixture.api.retryWorktree).toHaveBeenCalledWith("c1");
+  });
+  it("失敗した会話では、預けた指示があっても通常の空の会話の案内を出さない", async () => {
+    const fixture = conversationFixture(
+      {
+        ...snapshot(),
+        worktreePreparation: preparation({
+          state: "failed",
+          phase: null,
+          finishedAt: 200_000,
+          error: "fatal: hook failed",
+        }),
+        queue: [
+          {
+            id: "q1",
+            position: 1,
+            text: "失敗中に預けた指示",
+            images: [],
+            stockItemId: null,
+            clientId: null,
+            createdAt: 1,
+          },
+        ],
+      },
+      [],
+    );
+    await open(fixture);
+    expect(screen.getByText("失敗中に預けた指示")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "worktree を作成できませんでした: fatal: hook failed",
+    );
+    expect(
+      screen.queryByText(
+        "指示を書いて送ると、AI が作業を始めます。入力欄の左の + で、画像とスキルを添えられます。",
+      ),
+    ).toBeNull();
+  });
+  it("既定ブランチを取得できなかった会話では、記録が無いあいだ本文の末尾に注意の行を出し、最初の指示が届くと消す", async () => {
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから作りました";
+    const fixture = conversationFixture(
+      {
+        ...snapshot(),
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 200_000,
+          notice,
+        }),
+      },
+      [],
+    );
+    await open(fixture);
+    expect(screen.getByText(notice)).toBeTruthy();
+    await act(async () => fixture.stores.get("c1")!.receiveEvent(userMessage(1, "最初の指示")));
+    expect(screen.queryByText(notice)).toBeNull();
   });
 });

@@ -2,8 +2,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { err, ok, Result } from "neverthrow";
 import { basename } from "node:path";
 import type { OpenedDatabase } from "../../../../shared/db/open";
-import { conversations, projects, worktrees } from "../../../../shared/db/schema";
+import {
+  conversations,
+  projects,
+  worktreePreparations,
+  worktrees,
+} from "../../../../shared/db/schema";
 import type { TerminalDependencies } from "../domain/terminal-ports";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function createTerminalLocation(
   database: () => OpenedDatabase["db"],
@@ -48,6 +54,18 @@ export function createTerminalLocation(
                 .get();
         if (conversation === undefined)
           return err({ code: "not_found" as const, message: "会話がありません" });
+        if (conversation && input.conversationId !== null) {
+          const preparation = db
+            .select({ state: worktreePreparations.state })
+            .from(worktreePreparations)
+            .where(eq(worktreePreparations.conversationId, input.conversationId))
+            .get();
+          if (preparation && preparation.state !== "ready")
+            return err({
+              code: "conflict" as const,
+              message: worktreePreparationBlockedMessage(preparation.state, "use"),
+            });
+        }
         if (prompt && conversation?.removed)
           return err({
             code: "conflict" as const,

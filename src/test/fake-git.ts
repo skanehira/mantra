@@ -545,7 +545,8 @@ export class FakeGit {
         return ok(repository.branches.has(branch));
       },
       exclude: async () => ok(undefined),
-      fetch: async (cwd, branch) => {
+      fetch: async (cwd, branch, signal) => {
+        if (signal?.aborted) return err(failed("fatal: operation aborted"));
         const repository = this.repositoryAt(cwd);
         const remote = repository?.remote?.branches.get(branch);
         if (!repository || !remote)
@@ -558,7 +559,8 @@ export class FakeGit {
         if (!repository) return err(failed("fatal: not a git repository"));
         return ok(repository.remoteRefs.has(branch));
       },
-      add: async (cwd, path, branch, start) => {
+      add: async (cwd, path, branch, start, _lockReason, signal) => {
+        if (signal?.aborted) return err(failed("fatal: operation aborted"));
         const repository = this.repositoryAt(cwd);
         if (!repository) return err(failed("fatal: not a git repository"));
         return this.createTree(repository, path, branch, start, false);
@@ -577,6 +579,22 @@ export class FakeGit {
           );
         this.removeWorktree(path);
         return ok(undefined);
+      },
+      removeForce: async (_cwd, path, signal) => {
+        if (signal?.aborted) return err(failed("fatal: operation aborted"));
+        const tree = this.liveTree(path);
+        if (!tree) {
+          if (!this.onDisk(path)) return ok(undefined);
+          return err(failed(`fatal: '${path}' is not a working tree`));
+        }
+        this.removeWorktree(path);
+        return ok(undefined);
+      },
+      resolveStart: async (cwd, ref) => {
+        const repository = this.repositoryAt(cwd);
+        if (!repository) return err(failed("fatal: not a git repository"));
+        const sha = this.resolve(repository, ref);
+        return sha ? ok(sha) : err(failed(`fatal: Needed a single revision: ${ref}`));
       },
       branchTip: async (cwd, branch) => {
         const repository = this.repositoryAt(cwd);

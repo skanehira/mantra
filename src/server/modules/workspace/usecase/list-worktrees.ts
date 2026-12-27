@@ -66,6 +66,9 @@ export async function listWorktrees(projectId: string, deps: WorktreeDependencie
   if (snapshot.isErr()) return err(snapshot.error);
   const listed = await deps.git.list(snapshot.value.project.path);
   if (listed.isErr()) return err(listed.error);
+  const blocked = deps.preparations.blockedWorktreeIds(projectId);
+  if (blocked.isErr()) return err(blocked.error);
+  const blockedIds = new Set(blocked.value);
   const entries = [
     ...listed.value.filter((entry) => entry.path === snapshot.value.project.path),
     ...listed.value.filter((entry) => entry.path !== snapshot.value.project.path),
@@ -85,6 +88,7 @@ export async function listWorktrees(projectId: string, deps: WorktreeDependencie
       if (discovered.isErr()) return err(discovered.error);
       record = discovered.value;
     }
+    if (record && blockedIds.has(record.id)) continue;
     const described = await describeWorktree(snapshot.value, entry, record, deps);
     if (described.isErr()) return err(described.error);
     worktrees.push(described.value.item);

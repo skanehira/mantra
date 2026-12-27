@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { databasePath } from "./database-path";
 import { capture } from "./evidence";
@@ -11,7 +11,7 @@ import {
   startInProjectDirectory,
 } from "./start-conversation";
 
-test("（US-065）一覧で Space n を押し、プロジェクトの欄に名前の一部を打って候補から選ぶと「worktree を作って始める」が選ばれ、Enter を押すと新しい worktree が作られ、その中で動く会話が開く", async ({
+test("（US-065）一覧で Space n を押し、プロジェクトの欄に名前の一部を打って候補から選ぶと「worktree を作って始める」が選ばれ、Enter を押すと作成を待たずに会話が開き、作成中に送った指示が作成の終わりに届く", async ({
   page,
 }) => {
   const home = process.env.MANTRA_E2E_HOME;
@@ -38,6 +38,9 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
       "initial",
       "--allow-empty",
     ]);
+    const hook = join(cwd, ".git", "hooks", "post-checkout");
+    writeFileSync(hook, "#!/bin/sh\nsleep 5\n");
+    chmodSync(hook, 0o755);
     db.prepare(
       "INSERT INTO projects(id,name,path,default_branch,workspace_id) VALUES (?, ?, ?, 'main','01J0000000000000000000000W')",
     ).run(id, "warehouse-api", cwd);
@@ -69,7 +72,25 @@ test("（US-065）一覧で Space n を押し、プロジェクトの欄に名�
     };
     await expect(page).toHaveURL(`/conversations/${conversation.id}`);
     await expect(starter.dialog).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
+    const prompt = page.getByRole("textbox", { name: "指示", exact: true });
+    await expect(prompt).toBeFocused();
+    await expect(page.getByText(/worktree を作成しています…/)).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({
+        hasText:
+          /worktree を用意しています|既定ブランチを取得しています|チェックアウトとリポジトリのフックを実行しています|作った worktree を確かめています/,
+      }),
+    ).toBeVisible();
+    await capture(page, "worktree を作成中の会話の画面");
+    await page.keyboard.insertText("予約の変更手順を確認して");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("届く前の指示: 予約の変更手順を確認して")).toBeVisible();
+    await capture(page, "作成中に指示を預けた状態");
+    await expect(page.getByText("予約の変更手順を確認しました。", { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+    await capture(page, "作成が終わり預けた指示が AI に届いた状態");
   } finally {
     try {
       db.transaction(() => {

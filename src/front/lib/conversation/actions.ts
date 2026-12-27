@@ -82,6 +82,10 @@ export function createConversationActions(api: ConversationApi) {
     cancelQuestion: (id: string): Promise<unknown> => api.cancelQuestion(id),
     stop: (id: string): Promise<unknown> => api.stop(id),
     resume: (id: string): Promise<unknown> => api.resume(id),
+    retryWorktree: (id: string): Promise<unknown> =>
+      api.retryWorktree
+        ? api.retryWorktree(id)
+        : Promise.reject(new Error("worktree を作り直せません")),
     deleteQueue: (id: string, itemId: string): Promise<void> => api.deleteQueue(id, itemId),
   };
 }

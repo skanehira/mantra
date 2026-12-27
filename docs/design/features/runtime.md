@@ -178,7 +178,8 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
 | `settings` のキー `inbox_notification_sequence` | 画面のサーバー | 表示通知の最後の発行番号 (`features/inbox.md`「通知の文面」) |
 | `settings` のほかのキー、`projects`、`workspaces` | 画面のサーバー | 開発者の操作 |
-| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始で登録する |
+| `worktrees` の行の作成 (`origin = user`) | 画面のサーバー、ランナー | 画面のサーバーは開発者が作った worktree と、一覧で外から見つけた worktree、会話を始めるときに予約した worktree を登録する。ランナーは再作成、CLI の会話の引き継ぎ、設計からの実装の開始、AI が作る新しい会話の開始で登録する |
+| `worktree_preparations` | 画面のサーバー、ランナー | ランナーが会話の作成と同じ取引で行を足す。画面のサーバーが状態・段階・失敗の理由・注意の文を書き、作り直しと起動時の付け替えを行う (`features/worktree-preparation.md`) |
 | `design_completions` | ランナー | 設計の完了、作成予約と実装先を記録する。設計の会話を削除したときは外部キーにより対応も消える |
 | `conversation_creations` | ランナー | AI が新しい会話を作る依頼の予約、作った会話と元の会話の対応を記録する。元の会話を削除したときは外部キーにより対応も消え、作った会話を削除しても記録は残る (`features/conversation-creation.md`) |
 | `worktrees.keep_after_conversation` | ランナー | CLI の会話から引き継ぐ worktree に付け、会話の確定と同時に書く (`features/conversation-resume.md`「CLI の会話を開く」) |
@@ -195,6 +196,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 - `drafts` の `text`、`images`、`updated_at`、`updated_by`、`timeline_anchors`。ランナーは、取り消した指示の復帰では、画面から送られた版と保存済みの版が一致する下書きだけを更新する
 - `conversations` の `cwd` と `worktree_id`。worktree の削除では、画面のサーバーが `cwd` が消した worktree のパスのときだけ書く。消した worktree を作り直したときはランナーが書き、`worktree_id` が空で `cwd` がプロジェクトのディレクトリのときだけ書く (`features/worktree-terminal.md`)
 - `worktrees` の `removed_at`。どちらのプロセスも、`removed_at` が空のときだけ書く (`features/worktree-terminal.md`「書くプロセス」)
+- `worktree_preparations`。ランナーが会話の作成と同じ取引で行を足し、画面のサーバーがその行の状態・段階・失敗の理由・注意の文を書く。作り直しで `failed` から `preparing` に戻すのも画面のサーバーである。ランナーは行を足すだけで、同じ `worktree_id` の行があれば既存の会話を返す (`features/worktree-preparation.md`)
 - `conversations` の `removed_worktree_id`。画面のサーバーは、worktree を消して会話を移すときに、`cwd` が消した worktree のパスのときだけ入れる。ランナーは、作り直した worktree へ会話を戻すときに空にする。スレッドを分岐する前に作り直せなかったときは、元の会話の値をスレッドに写す (`features/worktree-terminal.md`「消した worktree を作り直す」)
 - `conversations` の `stage`、`stage_changed_at`、`stage_manual`。ランナーは AI の知らせと設計の完了で書く。画面のサーバーは、開発者が `:status` でステータスを変えたときに書く。開き直すときは、`closed_at` を空にするのと同じトランザクションで、`stage_changed_at` が空か `closed_at` 以前のときだけ `stage`・`stage_changed_at`・`stage_manual` を空にする。ランナーが送信を受け付けた後に知らせた工程を上書きしないためである (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」)
 - `conversation_stage_events` の行の追加。ランナーは工程を求め直して変わったときに足し、画面のサーバーは開き直しで工程を空にしたときと、開発者が `:status` でステータスを変えて求めた工程が変わったときに足す。どちらも行を足すだけで、既存の行を書き換えない
@@ -221,7 +223,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 
 | メソッド | パス | 用途 | 主な入力 | 主な出力 |
 | --- | --- | --- | --- | --- |
-| POST | `/conversations` | 会話を始める | `project_id`、`kind`、`cwd`、`worktree_id?`、`parent_conversation_id?`、`title`、`message?` | `conversation_id` |
+| POST | `/conversations` | 会話を始める | `project_id`、`kind`、`cwd`、`worktree_id?`、`parent_conversation_id?`、`title`、`message?`、`worktree_preparing?` | `conversation_id` |
 | POST | `/conversations/:id/messages` | 指示を送る | `text`、`images`、`interrupt`、`client_id`、`origin`、`restore_draft?`、`stock_ids?`、`expected_agent_revision?` | `result` (`delivered` / `queued`)、`queued_id?`、`seq?` |
 | POST | `/conversations/:id/queue/deliver` | 残った届く前の指示をいま届ける (BR-088) | なし | `seq` |
 | POST | `/conversations/:id/stop` | AI を止める | なし | `run_state` |
@@ -303,7 +305,7 @@ type RunnerNotice =
   | { kind: "conversation"; conversation_id: string; seq: number; type?: string; run_state: RunState; project_id: string }
   | { kind: "delta"; conversation_id: string; text: string }
   | { kind: "output_tokens"; conversation_id: string; tokens: number; decode: { tokens: number; ms: number; streaming: boolean } | null }
-  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "merge" | "timeline")[] }
+  | { kind: "conversation_parts"; conversation_id: string; parts: ("queue" | "answers" | "draft" | "stock" | "threads" | "status_line" | "background_tasks" | "background_wait" | "title" | "stage" | "pull_requests" | "merge" | "timeline" | "workspace")[] }
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
   | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
@@ -316,7 +318,8 @@ type RunnerNotice =
 - `delta` は、AI の発言の書きかけの文字である。保存しない。会話ごとに 100 ミリ秒の間の分をまとめて 1 件にする
 - `delta` を出すのは、サブエージェントでない AI の発言 (`parent_tool_use_id` が無いもの) だけにする。1 つの会話で同時に書きかけになる発言は 1 つである
 - `output_tokens` は、作業中の表示に出す、AI が出力したトークンの数と、出力の速さの材料である。数え方は「番の途中の出力トークンの数」に従う。保存しない。会話ごとに 500 ミリ秒の間に変わった分を、最後の値の 1 件にまとめる。まとめた知らせを出すときに、生成中の材料の経過ミリ秒を求める
-- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージ待ちの位置とマージの進み具合と失敗とマージ済み、PR の自動マージの状態)
+- `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージ待ちの位置とマージの進み具合と失敗とマージ済み、PR の自動マージの状態、worktree の準備の状態)
+- `conversation_parts` の `parts` の `workspace` は、画面のサーバーが配るためだけに使い、ランナーは送らない
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
 - `improvement` は、改善案か変更の単位を足したときと、改善案か変更の単位の状態・`error`・`head_commit`・題・本文・`replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
@@ -992,6 +995,7 @@ type ClientMessage =
 | `title` | 会話の題名。要約と開発者の変更で変わる (`features/conversation.md`「会話の題名」) | ランナー |
 | `stage` | 開発者が始めた会話の工程 (`features/conversation-stage.md`「AI が知らせる工程」「開発者がステータスを変える」) | ランナー、画面のサーバー (開き直しで工程を空にしたときと、手動のステータスを変えたとき) |
 | `merge` | マージ待ちの位置とマージの進み具合と失敗とマージ済み (閉じられなかった issue) と PR の自動マージの状態 (`features/merge-approval.md`「マージの進み具合と失敗の記録」「PR の自動マージの状態 (`prMerge`)」) | ランナー、画面のサーバー (会話を閉じたときと、手動のステータスを変えたときと、開き直しで工程を空にしたとき) |
+| `workspace` | worktree の準備の状態と段階 (`features/worktree-preparation.md`「進み具合と注意」) | 画面のサーバー |
 
 - 知らせ `conversation_parts` の `pull_requests` (会話に結びついた PR の状態) を受けた画面のサーバーは、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す。PR の状態で会話の工程が変わることがあるので、開いている会話の作業中の表示に工程を読み直させる (`features/conversation-stage.md`「PR の確認」)
 
@@ -1013,7 +1017,8 @@ type ClientMessage =
   | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
-- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す。プロジェクトの設定を書いたときと worktree を消したときは `project_ids` を付ける
+- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す
+- `inbox` の `changed` に `project_ids` を付けるのは、プロジェクトの設定を書いたときと、worktree を消したときと、worktree の準備の状態を変えたときである
 - 画面のサーバーは、通常のターミナルでシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す
 - 配信する `event` と再送する `event` の `tool_result` は、`content` を省いて `lines` を入れた形にする (「会話の記録の種類」)。結果の文字は画面が `GET /api/conversations/:id/events/:seq/content` で読む
@@ -1815,6 +1820,8 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `/ws` の受け口、購読、再送、いま見ているもの → `conversation_events` (読み取り) | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | 知らせ `conversation` に記録の種類 (`type`) を足し、ランナーが保存した記録の種類を入れる | 共有のスキーマ・配線 | `src/shared/ipc.ts`, `src/runner/app.ts` | 足す |
 | 知らせ `conversation_parts` の `pull_requests` を受けて、`inbox` の `changed` と、`conversation:<id>` の `changed` (`parts` に `stage`) を出す | 共有のスキーマ・画面のサーバーの組み立て | `src/shared/ipc.ts`, `src/server/ws-hub.ts` | 足す |
+| 会話の作成で worktree の準備の行を同じ取引で足し、準備中と失敗のあいだは指示を預けて届く前の指示を送る操作を断る → conversations, worktree_preparations, queued_instructions | 共有のスキーマ・ユースケース・インフラ | `src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/start.ts`、`src/runner/modules/conversation/usecase/send.ts`、`src/runner/modules/conversation/usecase/deliver-queue.ts`、`src/runner/modules/conversation/domain/conversation-store.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| `changed` の `parts` に `workspace` を足し、worktree の準備の状態を配る | 共有のスキーマ・画面のサーバーの組み立て | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/ws-hub.ts` | 足す |
 | 知らせから `inbox` の `changed` を出すかの判定 (「配信」の表) と、会話ごとの最後の `run_state` | 画面のサーバーの組み立て (インフラ) | `src/server/ws-hub.ts` | 足す |
 | 画面の `/ws` の接続、購読、つなぎ直し | UI | `src/front/lib/realtime.ts` | 足す |
 | 主の発言の ID とモデル、子の発言の ID を受け取り、履歴を読む `SubagentHistory` を実装する | ドメインとインフラ | `src/runner/modules/conversation/domain/agent-port.ts`、`src/runner/modules/conversation/adapter/sdk-message-mapping.ts`、`src/runner/modules/conversation/adapter/claude-agent-sdk.ts` | 足す |

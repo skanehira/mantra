@@ -10,6 +10,7 @@ import {
 } from "../domain/lifecycle";
 import type { ClosedConversation } from "../../../../shared/lifecycle";
 import { withFamilyReservations } from "./reserve-family";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function closeConversation(
   id: string,
@@ -28,6 +29,11 @@ export function closeConversation(
       });
     }
     if (!stopIfWorking && isWorking(current.runState)) return err(workingConflict);
+    if (deps.repository.preparationState(id) === "preparing")
+      return err({
+        code: "conflict" as const,
+        message: worktreePreparationBlockedMessage("preparing", "close"),
+      });
     const { background } = deps.worktree.workspace(id);
     const closed = await closeReserved(id, current.projectId, stopIfWorking, deps);
     if (closed.isErr()) return err(closed.error);
@@ -51,6 +57,11 @@ function closeReserved(
       const result = deps.repository.transaction(() => {
         if (!deps.repository.activeReservations([...parent, ...children]))
           return err(lifecycleConflict);
+        if (deps.repository.preparationState(id) === "preparing")
+          return err({
+            code: "conflict" as const,
+            message: worktreePreparationBlockedMessage("preparing", "close"),
+          });
         const at = deps.now();
         const closed = deps.repository.close(id, at, [id, ...ids]);
         queueChanged = closed.queueChanged;

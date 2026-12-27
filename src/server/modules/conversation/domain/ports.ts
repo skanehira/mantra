@@ -15,6 +15,8 @@ import type { ConversationStatus } from "../../../../shared/activity/stage";
 import type { MergeStatus } from "../../../../shared/conversation/merge-status";
 import type { PrMergeStatus } from "../../../../shared/conversation/pr-merge-status";
 import type { QueueItem, MessageDependencies } from "./message-port";
+import type { WorktreeActivityLease } from "../../../../shared/workspace/worktree-activity";
+import type { WorktreePreparation } from "../../../../shared/workspace/worktree-preparation";
 export type ConversationError = {
   code:
     | "not_found"
@@ -28,12 +30,26 @@ export type ConversationError = {
   message: string;
 };
 type ConversationWorktree = { id: string; path: string };
+export type WorktreeReservation = ConversationWorktree & {
+  branch: string;
+  lease: WorktreeActivityLease;
+};
 export interface ConversationWorktrees {
   find(projectId: string, id: string): Promise<Result<ConversationWorktree, ConversationError>>;
-  create(
+  reserve(
     projectId: string,
     name?: string,
-  ): Promise<Result<ConversationWorktree & { notice: string | null }, ConversationError>>;
+  ): Promise<Result<WorktreeReservation, ConversationError>>;
+  abandon(worktreeId: string): Promise<Result<void, ConversationError>>;
+  begin(input: {
+    conversationId: string;
+    worktreeId: string;
+    projectId: string;
+    lease: WorktreeActivityLease;
+  }): void;
+  retry(
+    conversationId: string,
+  ): Promise<Result<{ result: "started" }, { code: string; message: string }>>;
 }
 export type PendingAnswerDraft = PendingAnswers & { revision: number };
 export interface ConversationRepository extends MessageRetractionReads {
@@ -89,6 +105,8 @@ export interface ConversationRepository extends MessageRetractionReads {
   deleteMergeQueue(id: string): boolean;
   queuedConversationIds(projectId: string): string[];
   deletePrMerge(id: string): boolean;
+  worktreePreparation(id: string): WorktreePreparation | null;
+  worktreePreparationByWorktree(worktreeId: string): { conversationId: string } | null;
 }
 export type ImageStorage = {
   save(
@@ -108,7 +126,11 @@ export type ConversationDependencies = {
   images: ImageStorage;
   id(): string;
   now(): number;
-  changed(id: string, parts: ("draft" | "queue" | "answers" | "stock" | "stage" | "merge")[]): void;
+  changed(
+    id: string,
+    parts: ("draft" | "queue" | "answers" | "stock" | "stage" | "merge" | "workspace")[],
+  ): void;
+  inboxChanged?(projectIds: string[]): void;
   reopened(ids: string[]): void;
 };
 export const emptyDraft = (draft: ConversationDraft | null): ConversationDraft | null =>

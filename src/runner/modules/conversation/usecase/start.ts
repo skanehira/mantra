@@ -79,6 +79,7 @@ export async function start(
     codexImportTools?: boolean;
     inheritedTimeline?: TimelineEntry[];
     callerCancelled?: () => boolean;
+    worktreePreparing?: boolean;
   },
   firstInput?: { message: SendInput; acceptance(id: string): InputAcceptance },
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
@@ -116,8 +117,21 @@ export async function start(
       ...(input.inheritedTimeline?.length && { inheritedTimeline: input.inheritedTimeline }),
     };
     let projectRun: ProjectRunReservation | undefined;
+    const preparing = input.worktreePreparing === true && input.worktreeId != null;
+    let prepared: { conversationId: string; created: boolean } | undefined;
     try {
       projectRun = this.store.reserveProjectRun(input.projectId);
+      if (preparing) {
+        const created = this.store.transaction(() => {
+          if (input.callerCancelled?.()) throw new StartCancelled();
+          if (this.updateGated()) throw new StartGated();
+          prepared = this.store.createPreparing(conversation, this.options.clock.now());
+          if (input.callerCancelled?.()) throw new StartCancelled();
+          return true;
+        });
+        if (!created) return err(missingParent);
+        return ok({ conversationId: prepared!.conversationId });
+      }
       if (firstInput) {
         const base = firstInput.acceptance(id);
         const acceptance = {

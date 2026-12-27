@@ -179,7 +179,7 @@ class Starter {
       } else {
         this.controller.notify(
           worktree
-            ? `worktree ${conversation.worktree?.name ?? ""} を作り、その中で会話を始めました`
+            ? `worktree ${conversation.worktree?.name ?? ""} を作り始め、その中で会話を始めました`
             : `${project.name} で会話を始めました`,
         );
         if (notice) this.controller.notify(notice);

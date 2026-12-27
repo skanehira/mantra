@@ -7,6 +7,7 @@ import type {
   WorktreeProject,
 } from "../../../../shared/workspace/git-types";
 import type { TerminalDependencies } from "./terminal-ports";
+import type { WorktreePreparationRepositoryPort } from "./worktree-preparation";
 
 export type {
   GitWorktree,
@@ -80,6 +81,7 @@ export interface WorktreeRemovalStoragePort {
 }
 export type WorktreeDependencies = {
   repository: WorktreeRepositoryPort;
+  preparations: WorktreePreparationRepositoryPort;
   activity: Pick<WorktreeActivity, "acquire">;
   unitOfWork: WorktreeUnitOfWorkPort;
   removals: WorktreeRemovalStoragePort;

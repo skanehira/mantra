@@ -7116,3 +7116,106 @@ it("（US-016）質問をキャンセルすると、質問の区画は打ち切�
   await flush();
   expect(screen.getByRole("textbox", { name: "指示" })).toBeVisible();
 });
+
+describe("worktree の準備の表示", () => {
+  const preparation = (
+    values: Partial<NonNullable<Snapshot["worktreePreparation"]>> = {},
+  ): NonNullable<Snapshot["worktreePreparation"]> => ({
+    state: "preparing",
+    phase: "creating",
+    startedAt: 1000,
+    finishedAt: null,
+    error: null,
+    notice: null,
+    ...values,
+  });
+  it("作成中の会話では、段階の行を role=status で出し、経過を aria-live=off にして分ける", async () => {
+    const api = fakeApi({
+      get: async () => ({ ...structuredClone(snapshot), worktreePreparation: preparation() }),
+    });
+    await mount(api, [], undefined, () => 1000);
+    await flush();
+    const statuses = screen.getAllByRole("status").map((element) => element.textContent);
+    expect(statuses).toContain("チェックアウトとリポジトリのフックを実行しています");
+    const elapsed = Array.from(document.querySelectorAll('[aria-live="off"]')).map(
+      (element) => element.textContent,
+    );
+    expect(elapsed).toContain("(0秒)");
+    expect(screen.getByText("指示を書いて送ると、作成が終わってから AI が始めます。")).toBeTruthy();
+  });
+  it("作成中に預けた指示があるときは、届く前の指示を送る行を出さない", async () => {
+    const api = fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        worktreePreparation: preparation(),
+        queue: [
+          {
+            id: "q1",
+            position: 1,
+            text: "依存を入れてからテストを流して",
+            images: [],
+            stockItemId: null,
+            clientId: null,
+            createdAt: 1,
+          },
+        ],
+      }),
+    });
+    await mount(api);
+    await flush();
+    expect(main().state.doc.toString()).toContain("届く前の指示: 依存を入れてからテストを流して");
+    expect(main().state.doc.toString()).not.toContain("届く前の指示を送る");
+  });
+  it("失敗した会話では、失敗の文を role=alert で出し、作り直しの行を Enter で実行できる", async () => {
+    const retryWorktree = vi.fn(async () => ({ result: "started" as const }));
+    const api = fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        worktreePreparation: preparation({
+          state: "failed",
+          phase: null,
+          finishedAt: 2000,
+          error: "fatal: hook failed",
+        }),
+      }),
+      retryWorktree,
+    });
+    await mount(api);
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "worktree を作成できませんでした: fatal: hook failed",
+    );
+    key(prompt(), "Escape");
+    key(prompt(), "Escape");
+    await flush();
+    await openLine("worktree を作り直す");
+    expect(retryWorktree).toHaveBeenCalledWith("c1");
+  });
+  it("既定ブランチを取得できなかった会話では、記録が無いあいだ本文の末尾に注意の行を出し、最初の指示が届くと消す", async () => {
+    const notice = "GitHub から取得できなかったので、手元の既定ブランチから作りました";
+    const api = fakeApi({
+      get: async () => ({
+        ...structuredClone(snapshot),
+        worktreePreparation: preparation({
+          state: "ready",
+          phase: null,
+          finishedAt: 2000,
+          notice,
+        }),
+      }),
+    });
+    const { session } = await mount(api);
+    await flush();
+    expect(main().state.doc.toString()).toContain(notice);
+    await act(async () => {
+      session.receiveEvent({
+        seq: 1,
+        createdAt: 1,
+        type: "user_message",
+        payload: { text: "最初の指示", images: [], origin: "developer" },
+      } as Event);
+    });
+    await flush();
+    expect(main().state.doc.toString()).not.toContain(notice);
+  });
+});

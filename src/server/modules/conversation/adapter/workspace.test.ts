@@ -18,6 +18,7 @@ import {
   WorkspaceClock,
 } from "../../workspace/adapter/worktree-conversation-test-support";
 import { createWorktreeDependencies } from "../../workspace/adapter/worktree-dependencies";
+import { WorktreePreparationRunner } from "../../workspace/adapter/worktree-preparation-runner";
 import { createProjectDependencies } from "../../workspace/adapter/project-dependencies";
 import { FakeGit } from "../../../../test/fake-git";
 import { createConversationDependencies } from "./dependencies";
@@ -62,31 +63,57 @@ async function fixture(options: { git?: (fake: FakeGit) => void } = {}) {
       connected = value;
     },
   });
+  const worktrees = createWorktreeDependencies(() => serverDb, {
+    now: () => date.getTime(),
+    inboxChanged: () => {},
+    git: fake.worktreePort(),
+  });
+  const preparation = new WorktreePreparationRunner({
+    database: () => serverDb,
+    git: fake.worktreePort(),
+    now: clock.now,
+    schedule: (callback, milliseconds) => {
+      const timer = setTimeout(callback, milliseconds);
+      return () => clearTimeout(timer);
+    },
+    changed: () => {},
+    deliver: async (conversationId) => {
+      await link.forward(
+        "POST",
+        `/conversations/${encodeURIComponent(conversationId)}/queue/deliver`,
+      );
+    },
+    serial: (_id, run) => run(),
+  });
   const app = createApp({
     build: "test",
-    conversations: createConversationDependencies({
-      sqlite: serverDb.sqlite,
-      runner: link,
-      id: () => "image",
-      now: clock.now,
-      changed: () => {},
-      reopened: () => {},
-    }),
-    worktrees: createWorktreeDependencies(() => serverDb, {
-      now: () => date.getTime(),
+    conversations: {
+      ...createConversationDependencies({
+        sqlite: serverDb.sqlite,
+        runner: link,
+        id: () => "image",
+        now: clock.now,
+        changed: () => {},
+        reopened: () => {},
+      }),
       inboxChanged: () => {},
-      git: fake.worktreePort(),
-    }),
+    },
+    worktrees,
+    worktreePreparation: preparation,
     projects: createProjectDependencies(() => serverDb, {
       runner: () => link,
       changed: () => {},
       git: fake.projectPort(),
       home,
       id: () => "registered",
+      worktreePreparations: {
+        abortProject: (projectId) => preparation.abortProject(projectId),
+      },
     }),
   });
 
   cleanups.push(async () => {
+    await preparation.shutdown();
     link.stop();
     sdk.delayClose((finish) => finish());
     await runner.shutdown();
@@ -131,6 +158,28 @@ async function fixture(options: { git?: (fake: FakeGit) => void } = {}) {
     await expect.poll(() => runner.runtime.store.get(id)?.runState).toBe(state);
   }
 
+  function preparationRow(id: string) {
+    return serverDb.sqlite
+      .prepare(
+        "SELECT state, phase, started_at AS startedAt, finished_at AS finishedAt, error, notice FROM worktree_preparations WHERE conversation_id=?",
+      )
+      .get(id) as
+      | {
+          state: "preparing" | "ready" | "failed";
+          phase: string | null;
+          startedAt: number;
+          finishedAt: number | null;
+          error: string | null;
+          notice: string | null;
+        }
+      | undefined;
+  }
+
+  async function waitReady(id: string) {
+    await expect.poll(() => preparationRow(id)?.state).not.toBe("preparing");
+    return preparationRow(id)!;
+  }
+
   async function send(id: string, text: string) {
     const response = await request("POST", `/conversations/${id}/messages`, {
       text,
@@ -152,6 +201,9 @@ async function fixture(options: { git?: (fake: FakeGit) => void } = {}) {
     start,
     waitFor,
     send,
+    preparation,
+    preparationRow,
+    waitReady,
   };
 }
 
@@ -161,7 +213,9 @@ it("名前を付けて新しい worktree で会話を始めると、空の会話
   const response = await f.start({ kind: "new_worktree", name: "draft-api" });
 
   expect(response.status).toBe(201);
+  expect(response.body).toMatchObject({ notice: null });
   const c = response.body.conversation;
+  expect(await f.waitReady(c.id)).toMatchObject({ state: "ready", phase: null });
   const path = join(f.project, ".claude/worktrees/draft-api");
   const worktree = f.serverDb.sqlite.prepare("SELECT id,path,branch FROM worktrees").get();
   expect(worktree).toEqual({ id: c.worktree?.id, path, branch: "draft-api" });
@@ -186,17 +240,31 @@ it("名前を付けて新しい worktree で会話を始めると、空の会話
     expect(toolResultContent(f.runnerDb.sqlite, c.id, toolResult.seq)).toContain(path);
 });
 
-it("既定ブランチを取得できなかったときは、会話を始めた応答の notice が注意の文になる", async () => {
+it("既定ブランチを取得できなかったときは応答の notice を空にし、作成が終わったあとの会話の準備に注意の文を残す", async () => {
   const f = await fixture();
   f.fake.failNext("fetch", "fatal: unable to access the remote");
 
-  const response = await f.request<{ notice: string | null }>("POST", "/conversations", {
-    projectId: "p",
-    workspace: { kind: "new_worktree", name: "offline" },
-  });
+  const response = await f.request<{ conversation: PublicConversation; notice: string | null }>(
+    "POST",
+    "/conversations",
+    { projectId: "p", workspace: { kind: "new_worktree", name: "offline" } },
+  );
 
   expect({ status: response.status, notice: response.body.notice }).toEqual({
     status: 201,
+    notice: null,
+  });
+  const prepared = await f.waitReady(response.body.conversation.id);
+  expect(prepared).toMatchObject({
+    state: "ready",
+    notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
+  });
+  const snapshot = await f.request<{
+    worktreePreparation: { state: string; notice: string | null };
+  }>("GET", `/conversations/${response.body.conversation.id}`);
+  expect(snapshot.body.worktreePreparation).toMatchObject({
+    state: "ready",
+    phase: null,
     notice: "GitHub から取得できなかったので、手元の既定ブランチから作りました",
   });
 });
@@ -213,6 +281,7 @@ it("名前を省くと、同時刻の未使用の番号で新たなブランチ�
     cwd: join(f.project, ".claude/worktrees/chat-20261126-1030-3"),
     worktree: { name: "chat-20261126-1030-3", branch: "chat-20261126-1030-3" },
   });
+  await f.waitReady(response.body.conversation.id);
   expect(
     f.serverDb.sqlite
       .prepare("SELECT branch_created FROM worktrees WHERE branch=?")
@@ -224,6 +293,7 @@ it("既存 worktree の ID で会話を始めるとその場所を使い、存�
   const f = await fixture();
   const first = await f.start({ kind: "new_worktree", name: "existing" });
   expect(first.status).toBe(201);
+  await f.waitReady(first.body.conversation.id);
   const target = first.body.conversation.worktree!;
 
   const response = await f.start({ kind: "worktree", worktreeId: target.id });
@@ -242,6 +312,28 @@ it("既存 worktree の ID で会話を始めるとその場所を使い、存�
     n: 2,
   });
 });
+
+it.each(["preparing", "failed"] as const)(
+  "準備の状態が %s の worktree の ID を指定すると会話を作らず 404 を返す",
+  async (state) => {
+    const f = await fixture();
+    const created = await f.start({ kind: "new_worktree", name: `blocked-${state}` });
+    expect(created.status).toBe(201);
+    const id = created.body.conversation.id;
+    await f.waitReady(id);
+    const target = created.body.conversation.worktree!;
+    f.serverDb.sqlite
+      .prepare("UPDATE worktree_preparations SET state=? WHERE conversation_id=?")
+      .run(state, id);
+
+    const response = await f.start({ kind: "worktree", worktreeId: target.id });
+
+    expect(response).toMatchObject({ status: 404, body: { error: { code: "not_found" } } });
+    expect(f.serverDb.sqlite.prepare("SELECT COUNT(*) AS n FROM conversations").get()).toEqual({
+      n: 1,
+    });
+  },
+);
 
 it("Git リポジトリではない場所から worktree を作ると Git の理由を返し、会話を残さない", async () => {
   const f = await fixture();
@@ -338,6 +430,7 @@ it("同じ分に名前を省いて会話を始めると、別々の最小空き�
 
   expect(results.map((result) => result.status)).toEqual([201, 201]);
   const created = results.map(({ body }) => body.conversation);
+  for (const { id } of created) expect((await f.waitReady(id)).state).toBe("ready");
   expect(new Set(created.map(({ id }) => id)).size).toBe(2);
   expect(new Set(created.map(({ worktree }) => worktree?.id)).size).toBe(2);
   expect(created.map(({ worktree }) => worktree!.name).sort((a, b) => a.localeCompare(b))).toEqual([
@@ -363,12 +456,14 @@ it("明示名が同じ場合は片方だけが作られ、もう片方は同名�
   expect(results.find((result) => result.status === 409)?.body).toMatchObject({
     error: { code: "conflict" },
   });
+  const created = results.find((result) => result.status === 201)!;
+  expect((await f.waitReady(created.body.conversation.id)).state).toBe("ready");
   expect(
     f.serverDb.sqlite.prepare("SELECT branch FROM worktrees WHERE removed_at IS NULL").all(),
   ).toEqual([{ branch: "explicit" }]);
 });
 
-it("Git 追加直前に自動名のブランチが作られると、失敗した予約を解除して次の名前を作る", async () => {
+it("Git 追加直前に自動名のブランチが作られると、作成は失敗になり、会話と予約を残す", async () => {
   let collision = false;
   const f = await fixture({
     git: (fake) =>
@@ -381,17 +476,17 @@ it("Git 追加直前に自動名のブランチが作られると、失敗した
 
   const result = await f.start({ kind: "new_worktree" });
 
+  expect(result.status).toBe(201);
+  const prepared = await f.waitReady(result.body.conversation.id);
   expect(collision).toBe(true);
-  expect(result).toMatchObject({
-    status: 201,
-    body: { conversation: { worktree: { name: "chat-20261126-1030-2" } } },
+  expect(prepared).toMatchObject({
+    state: "failed",
+    phase: null,
+    error: "同じ名前の worktree、フォルダ、または使用中のブランチがあります",
   });
   expect(
     f.serverDb.sqlite
       .prepare("SELECT branch, removed_at IS NULL AS live FROM worktrees ORDER BY branch")
       .all(),
-  ).toEqual([
-    { branch: "chat-20261126-1030", live: 0 },
-    { branch: "chat-20261126-1030-2", live: 1 },
-  ]);
+  ).toEqual([{ branch: "chat-20261126-1030", live: 1 }]);
 });

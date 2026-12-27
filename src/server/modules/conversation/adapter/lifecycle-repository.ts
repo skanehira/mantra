@@ -13,6 +13,7 @@ import {
   projects,
   settings,
   stockItems,
+  worktreePreparations,
   worktrees,
 } from "../../../../shared/db/schema";
 import {
@@ -129,6 +130,9 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       db.delete(conversationPrMerges)
         .where(inArray(conversationPrMerges.conversationId, conversationIds))
         .run();
+      db.delete(worktreePreparations)
+        .where(inArray(worktreePreparations.conversationId, conversationIds))
+        .run();
       const queueChanged =
         removed > 0 && project
           ? db
@@ -198,6 +202,15 @@ export function createLifecycleRepository(database: () => OpenedDatabase): Lifec
       database()
         .sqlite.prepare("DELETE FROM settings WHERE key=? AND json_extract(value,'$.closedAt')=?")
         .run(pendingWithdrawalKey(id), at);
+    },
+    preparationState(id) {
+      return (
+        database()
+          .db.select({ state: worktreePreparations.state })
+          .from(worktreePreparations)
+          .where(eq(worktreePreparations.conversationId, id))
+          .get()?.state ?? null
+      );
     },
     mergedApprovalCommits(cwd) {
       const rows = database()

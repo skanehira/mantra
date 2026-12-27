@@ -18,6 +18,7 @@ import type {
   ConversationStatusResult,
   MergeConversationResult,
   PrMergeConversationResult,
+  WorktreeRetryResult,
 } from "../../../shared/conversation/api";
 import type { StockSendInput } from "../../../shared/stock";
 import type { ProjectSettings } from "../../../shared/api/project";
@@ -34,13 +35,24 @@ export type Conversation = Omit<
   Partial<Pick<PublicConversation, "modelOverride" | "agentRevision" | "agentSwitchBlocked">>;
 export type Snapshot = Omit<
   ConversationSnapshot,
-  "conversation" | "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
+  | "conversation"
+  | "currentStage"
+  | "relatedConversations"
+  | "statusLine"
+  | "merge"
+  | "prMerge"
+  | "worktreePreparation"
 > & {
   conversation: Conversation;
 } & Partial<
     Pick<
       ConversationSnapshot,
-      "currentStage" | "relatedConversations" | "statusLine" | "merge" | "prMerge"
+      | "currentStage"
+      | "relatedConversations"
+      | "statusLine"
+      | "merge"
+      | "prMerge"
+      | "worktreePreparation"
     >
   >;
 export type Commands = { commands: { name: string; description: string }[]; loading: boolean };
@@ -88,6 +100,7 @@ export type ConversationApi = {
   setStatus(this: void, id: string, status: ConversationStatus): Promise<ConversationStatusResult>;
   merge(this: void, id: string): Promise<MergeConversationResult>;
   prMerge(this: void, id: string): Promise<PrMergeConversationResult>;
+  retryWorktree?(this: void, id: string): Promise<WorktreeRetryResult>;
   send(this: void, id: string, body: ConversationMessage): Promise<MessageResult>;
   retract(
     this: void,

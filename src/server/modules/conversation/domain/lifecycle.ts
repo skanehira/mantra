@@ -62,6 +62,7 @@ export interface LifecycleRepository {
   delete(ids: string[]): void;
   relatedConversationIds(ids: string[]): string[];
   mergedApprovalCommits(cwd: string): string[];
+  preparationState(id: string): "preparing" | "ready" | "failed" | null;
 }
 
 export type WithdrawalTarget =

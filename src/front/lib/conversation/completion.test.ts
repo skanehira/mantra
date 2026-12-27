@@ -111,3 +111,60 @@ it("問い合わせ直して一覧を受け取った後に、置き換えた前�
     items: [{ insert: "/dev-spec", label: "/dev-spec", description: "設計を進める" }],
   });
 });
+
+it("作成中と失敗のあいだはスキルとファイルの候補を読み込まず、理由を出し、作成が終わると読み込む", async () => {
+  const clock = fakeClock();
+  const commands = vi.fn(async () => ({ commands: skillList, loading: false }));
+  const files = vi.fn(async () => ({ files: ["a.ts"], truncated: false }));
+  const directory = vi.fn(async () => ({
+    entries: [],
+    truncated: false,
+    status: "listed" as const,
+  }));
+  let state: "preparing" | "failed" | "ready" = "preparing";
+  const message = () =>
+    state === "preparing"
+      ? "worktree を作成中です。作成が終わってから使えます。"
+      : state === "failed"
+        ? "worktree を作成できませんでした。作り直してから使えます。"
+        : null;
+  const completion = new ConversationCompletion({ commands, files, directory }, clock, message);
+
+  completion.show("c");
+  expect({
+    skills: completion.spec("c").sources[0].query(""),
+    files: completion.spec("c").sources[1].query(""),
+    asked: [commands.mock.calls.length, files.mock.calls.length],
+  }).toEqual({
+    skills: { kind: "message", text: "worktree を作成中です。作成が終わってから使えます。" },
+    files: { kind: "message", text: "worktree を作成中です。作成が終わってから使えます。" },
+    asked: [0, 0],
+  });
+
+  state = "failed";
+  expect({
+    skills: completion.spec("c").sources[0].query(""),
+    files: completion.spec("c").sources[1].query(""),
+  }).toEqual({
+    skills: {
+      kind: "message",
+      text: "worktree を作成できませんでした。作り直してから使えます。",
+    },
+    files: {
+      kind: "message",
+      text: "worktree を作成できませんでした。作り直してから使えます。",
+    },
+  });
+
+  state = "ready";
+  expect(completion.spec("c").sources[0].query("")).toEqual({
+    kind: "message",
+    text: "スキルを読み込んでいます…",
+  });
+  await settle();
+  expect(commands).toHaveBeenCalledWith("c");
+  expect(skillsShown(completion)).toEqual({
+    kind: "items",
+    items: [{ insert: "/dev-spec", label: "/dev-spec", description: "設計を進める" }],
+  });
+});

@@ -17,6 +17,7 @@ export async function unregisterProject(
     if (deps.repository.find(id)?.removedAt !== null) return err(projectNotFound);
     const stopped = await deps.stop(id);
     if (stopped.isErr()) return err(stopped.error);
+    await deps.worktreePreparations?.abortProject(id);
     const removed = deps.transaction(() => {
       if (deps.repository.find(id)?.removedAt !== null) return false;
       const removedAt = deps.now();

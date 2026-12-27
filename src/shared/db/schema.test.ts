@@ -401,6 +401,16 @@ const expectedColumns: Record<string, string[]> = {
     "removed_at",
     "keep_after_conversation",
   ],
+  worktree_preparations: [
+    "conversation_id",
+    "worktree_id",
+    "state",
+    "phase",
+    "started_at",
+    "finished_at",
+    "error",
+    "notice",
+  ],
   notifications: [
     "id",
     "target_kind",
@@ -433,6 +443,12 @@ const expectedIndexes: {
   },
   { table: "stock_items", columns: ["conversation_id", "state"], unique: false, partial: false },
   { table: "worktrees", columns: ["project_id", "path"], unique: false, partial: false },
+  {
+    table: "worktree_preparations",
+    columns: ["worktree_id"],
+    unique: true,
+    partial: false,
+  },
   { table: "questions", columns: ["conversation_id", "seq"], unique: false, partial: false },
   { table: "conversation_images", columns: ["blob_hash"], unique: false, partial: false },
   {

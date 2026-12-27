@@ -15,6 +15,10 @@ import {
   type ConversationMessage,
 } from "../../../shared/conversation/api";
 import { answersChanged, sendsOnConfirm } from "../../../shared/conversation/answers";
+import {
+  worktreePreparationFailureText,
+  worktreePreparingEmptyHint,
+} from "../../../shared/workspace/worktree-preparation";
 import { expiredStockSendMessage, type Quote, type StockItem } from "../../../shared/stock";
 import { sentQuoteHeading, sentQuoteRanges } from "../stock/sent-quotes";
 import type { ChangeDesc } from "@codemirror/state";
@@ -542,6 +546,16 @@ export class ConversationSession {
         await this.refresh();
       },
     );
+    this.bindAction(
+      {
+        ...conversationActions.retryWorktree,
+        menuTarget: this.menuTarget(conversationActions.retryWorktree.name),
+      },
+      async () => {
+        await this.actions.retryWorktree(this.id);
+        await this.refresh();
+      },
+    );
     this.bindAction(conversationActions.settings, () => {
       if (this.state.data) openConversationSettings(this.store, this.controller);
     });
@@ -866,22 +880,34 @@ export class ConversationSession {
     const active = this.splitPrompt();
     return active?.prompt.scope === this.id && active.prompt.draftBinding?.kind === "message";
   }
-  private emptyHint(): LineInfo {
+  private emptyHint(): LineInfo | null {
     const open = firstKeys(this.controller.entries(), "normal", "prompt.open");
+    const key = open && !this.conversationPromptOpen() ? open : null;
+    const preparation = this.state.data?.worktreePreparation?.state;
+    if (preparation === "failed") return null;
     return {
       kind: "note",
       text:
-        (open && !this.conversationPromptOpen() ? `${open} で` : "") +
-        "指示を書いて送ると、AI が作業を始めます。",
+        preparation === "preparing"
+          ? worktreePreparingEmptyHint(key)
+          : `${key ? `${key} で` : ""}指示を書いて送ると、AI が作業を始めます。`,
     };
   }
   private syncEmptyHint(): void {
     if (this.view !== "conversation") return;
     if (!this.emptyConversation() || this.tailLines.reply?.length) {
+      if (this.emptyHintText !== null && this.blocks.length === 0)
+        this.handle?.replace(this.head.length, this.head.length + 1, []);
       this.emptyHintText = null;
       return;
     }
     const hint = this.emptyHint();
+    if (hint === null) {
+      if (this.emptyHintText !== null && this.blocks.length === 0)
+        this.handle?.replace(this.head.length, this.head.length + 1, []);
+      this.emptyHintText = null;
+      return;
+    }
     if (this.emptyHintText === hint.text) return;
     this.emptyHintText = hint.text;
     this.handle?.replace(this.head.length, this.head.length + 1, [hint]);
@@ -906,6 +932,12 @@ export class ConversationSession {
   private updateKeyHints() {
     if (this.emptyConversation() && !this.tailLines.reply?.length) {
       const hint = this.emptyHint();
+      if (hint === null) {
+        if (this.emptyHintText !== null)
+          this.handle?.replace(this.head.length, this.head.length + 1, []);
+        this.emptyHintText = null;
+        return;
+      }
       this.emptyHintText = hint.text;
       this.handle?.replace(this.head.length, this.head.length + 1, [hint]);
       return;
@@ -944,10 +976,13 @@ export class ConversationSession {
       this.state.data ? this.searchLines() : [],
     );
     this.restyle();
+    const hint = this.view === "conversation" && this.emptyConversation() ? this.emptyHint() : null;
     const body: LineInfo[] =
       this.view === "stock-thread" || !this.emptyConversation()
         ? this.blocks.flatMap((block) => block.shown)
-        : [this.emptyHint()];
+        : hint === null
+          ? []
+          : [hint];
     this.emptyHintText =
       this.view === "conversation" && this.emptyConversation() && body[0]
         ? String(body[0].text)
@@ -1635,6 +1670,11 @@ export class ConversationSession {
       }
     }
     this.setTail("question", questionLines);
+    const preparation = data.worktreePreparation ?? null;
+    const blockedPreparation =
+      preparation !== null && preparation.state !== "ready" && data.conversation.closedAt === null
+        ? preparation
+        : null;
     const queued = [...data.queue]
       .sort((a, b) => a.position - b.position)
       .map((item): LineInfo => ({
@@ -1642,7 +1682,7 @@ export class ConversationSession {
         text: `届く前の指示: ${item.text.split("\n")[0]}`,
         id: `queue:${item.id}`,
       }));
-    if (data.queue.length && !this.working())
+    if (data.queue.length && !this.working() && blockedPreparation === null)
       queued.push({
         kind: "menu",
         text: "届く前の指示を送る",
@@ -1751,7 +1791,31 @@ export class ConversationSession {
         }
       }
     }
-    this.setTail("queue", queued);
+    const preparationPrefix: LineInfo[] = [];
+    if (blockedPreparation?.state === "failed") {
+      preparationPrefix.push({
+        kind: "note",
+        text: worktreePreparationFailureText(blockedPreparation.error),
+        tone: "wait",
+        alert: true,
+      });
+      preparationPrefix.push({
+        kind: "menu",
+        text: "worktree を作り直す",
+        action: conversationActions.retryWorktree.name,
+        menuTarget: this.menuTarget(conversationActions.retryWorktree.name),
+        main: true,
+      });
+    }
+    const preparationNotice: LineInfo[] =
+      data.conversation.closedAt === null &&
+      preparation?.state === "ready" &&
+      preparation.notice &&
+      this.events.length === 0
+        ? [{ kind: "note", text: preparation.notice, tone: "muted" }]
+        : [];
+    this.setTail("queue", [...preparationPrefix, ...queued, ...preparationNotice]);
+    this.syncEmptyHint();
   }
   private ensureDefaultBranch(projectId: string): string | undefined {
     const known = this.defaultBranches.get(projectId);

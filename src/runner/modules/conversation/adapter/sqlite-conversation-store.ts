@@ -92,6 +92,10 @@ import {
 import type { Agent, ApiProvider } from "../../../../shared/agent";
 import type { OpenParams } from "../domain/agent-port";
 import type {
+  WorktreePreparationPhase,
+  WorktreePreparationState,
+} from "../../../../shared/workspace/worktree-preparation";
+import type {
   AcceptedInstruction,
   Conversation,
   ConversationStore,
@@ -753,36 +757,76 @@ export class SqliteConversationStore implements ConversationStore {
   create(c: Conversation): void {
     this.withValidWorkspace(
       () => c,
-      () => {
-        this.sqlite
-          .prepare(
-            `INSERT INTO conversations (id, project_id, kind, parent_conversation_id, title, agent, api_provider, model_override, session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            c.id,
-            c.projectId,
-            c.kind,
-            c.parentConversationId,
-            c.title,
-            c.agent,
-            c.apiProvider,
-            c.modelOverride ?? null,
-            c.sessionId,
-            Number(c.codexImportTools === true),
-            c.previousImportCwd ?? null,
-            c.cwd,
-            c.worktreeId,
-            c.removedWorktreeId ?? null,
-            c.runState,
-          );
-        inheritTimeline(this.sqlite, c.id, c.inheritedTimeline ?? []);
-        this.sqlite
-          .prepare(
-            "INSERT INTO conversation_work (conversation_id, work_time_ms, growing_since) VALUES (?, 0, NULL)",
-          )
-          .run(c.id);
-      },
+      () => this.insertConversation(c),
     );
+  }
+  private insertConversation(c: Conversation): void {
+    this.sqlite
+      .prepare(
+        `INSERT INTO conversations (id, project_id, kind, parent_conversation_id, title, agent, api_provider, model_override, session_id, codex_import_tools, previous_import_cwd, cwd, worktree_id, removed_worktree_id, run_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        c.id,
+        c.projectId,
+        c.kind,
+        c.parentConversationId,
+        c.title,
+        c.agent,
+        c.apiProvider,
+        c.modelOverride ?? null,
+        c.sessionId,
+        Number(c.codexImportTools === true),
+        c.previousImportCwd ?? null,
+        c.cwd,
+        c.worktreeId,
+        c.removedWorktreeId ?? null,
+        c.runState,
+      );
+    inheritTimeline(this.sqlite, c.id, c.inheritedTimeline ?? []);
+    this.sqlite
+      .prepare(
+        "INSERT INTO conversation_work (conversation_id, work_time_ms, growing_since) VALUES (?, 0, NULL)",
+      )
+      .run(c.id);
+  }
+  createPreparing(
+    c: Conversation,
+    startedAt: number,
+  ): { conversationId: string; created: boolean } {
+    if (!c.worktreeId) throw new Error("worktree の id がありません。");
+    const existing = this.sqlite
+      .prepare(
+        "SELECT conversation_id AS conversationId FROM worktree_preparations WHERE worktree_id=?",
+      )
+      .get(c.worktreeId) as { conversationId: string } | undefined;
+    if (existing) return { conversationId: existing.conversationId, created: false };
+    try {
+      this.insertConversation(c);
+      this.sqlite
+        .prepare(
+          "INSERT INTO worktree_preparations (conversation_id, worktree_id, state, phase, started_at) VALUES (?, ?, 'preparing', 'starting', ?)",
+        )
+        .run(c.id, c.worktreeId, startedAt);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+        const row = this.sqlite
+          .prepare(
+            "SELECT conversation_id AS conversationId FROM worktree_preparations WHERE worktree_id=?",
+          )
+          .get(c.worktreeId) as { conversationId: string } | undefined;
+        if (row) return { conversationId: row.conversationId, created: false };
+      }
+      throw error;
+    }
+    return { conversationId: c.id, created: true };
+  }
+  preparation(id: string) {
+    const row = this.sqlite
+      .prepare("SELECT state, phase FROM worktree_preparations WHERE conversation_id=?")
+      .get(id) as
+      | { state: WorktreePreparationState; phase: WorktreePreparationPhase | null }
+      | undefined;
+    return row ?? null;
   }
 
   session(id: string, sessionId: string): void {

@@ -43,8 +43,15 @@ export interface WorktreeGitPort {
     branch: string,
     start: string | null,
     lockReason?: string,
+    signal?: AbortSignal,
   ): Promise<Result<void, WorktreeError>>;
   remove(cwd: string, path: string): Promise<Result<void, WorktreeError>>;
+  removeForce(
+    cwd: string,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<Result<void, WorktreeError>>;
+  resolveStart(cwd: string, ref: string): Promise<Result<string, WorktreeError>>;
   branchTip(cwd: string, branch: string): Promise<Result<string | null, WorktreeError>>;
   unpushedAt(
     project: WorktreeProject,

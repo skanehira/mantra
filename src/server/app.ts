@@ -15,7 +15,10 @@ import { createLifecycleRoutes } from "./modules/conversation/adapter/lifecycle-
 import type { LifecycleDependencies } from "./modules/conversation/domain/lifecycle";
 import { createInboxRoutes } from "./modules/inbox/adapter/routes";
 import type { InboxDependencies } from "./modules/inbox/domain/ports";
-import { createConversationWorktrees } from "./modules/conversation/adapter/worktrees";
+import {
+  createConversationWorktrees,
+  type ConversationPreparationRunner,
+} from "./modules/conversation/adapter/worktrees";
 import { createConversationRoutes } from "./modules/conversation/adapter/http";
 import type { ConversationDependencies } from "./modules/conversation/domain/ports";
 import { createConversationProgressHandler } from "./modules/conversation/adapter/progress-routes";
@@ -76,6 +79,7 @@ export type AppOptions = {
 
   inbox?: InboxDependencies;
   worktrees?: WorktreeDependencies;
+  worktreePreparation?: ConversationPreparationRunner;
   recap?: RecapDependencies;
   ime?: ImeDependencies;
   shell?: ShellCandidatesDependencies;
@@ -152,7 +156,8 @@ export function createApp(options: AppOptions): Hono {
       "/api",
       createConversationRoutes(
         options.conversations,
-        options.worktrees && createConversationWorktrees(options.worktrees),
+        options.worktrees &&
+          createConversationWorktrees(options.worktrees, options.worktreePreparation),
       ),
     );
   if (options.messages)

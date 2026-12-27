@@ -2,6 +2,7 @@ import { err, type Result } from "neverthrow";
 import { conflict, type ConversationRuntime, type DeliveryError } from "./runtime";
 import { agentFirstThreadMessage } from "../../../../shared/conversation/agent-switch";
 import { withConversationAdmission } from "./start";
+import { worktreePreparationBlockedMessage } from "../../../../shared/workspace/worktree-preparation";
 
 export function fork(
   this: ConversationRuntime,
@@ -10,6 +11,9 @@ export function fork(
   callerCancelled = () => false,
 ): Promise<Result<{ conversationId: string }, DeliveryError>> {
   return withConversationAdmission(this, id, "thread", callerCancelled, async (admitted) => {
+    const preparation = this.store.preparation(id);
+    if (preparation !== null && preparation.state !== "ready")
+      return err(conflict(worktreePreparationBlockedMessage(preparation.state, "use")));
     const revision = this.store.handoffBoundary(id)?.seq ?? 0;
     if (revision > 0 && !this.store.hasAgentTurn(id, revision))
       return err(conflict(agentFirstThreadMessage));

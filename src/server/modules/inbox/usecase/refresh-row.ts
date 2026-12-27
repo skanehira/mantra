@@ -27,7 +27,13 @@ import {
   refineSectionWithPullRequest,
   threadNeedsDecision,
 } from "../domain/section";
-import { statusText, threadAnswersPrefix, type StatusContext } from "../domain/status-text";
+import {
+  statusText,
+  threadAnswersPrefix,
+  worktreeStatusDetail,
+  worktreeStatusText,
+  type StatusContext,
+} from "../domain/status-text";
 
 export type EvaluatedConversation = {
   cardPlacement: CardPlacement | null;
@@ -102,8 +108,15 @@ export function evaluateConversation(
   const closedRemaining = closed && counted.some((pr) => pr.state !== "merged");
   const threadAnswers = threadAnswerCount(conversation, relations);
   const context = conversationStatus(conversation, deps);
-  const text =
-    placement === null
+  const preparation = conversation.worktreePreparation ?? null;
+  const preparationBlocked =
+    preparation !== null && preparation.state !== "ready" && !closed ? preparation : null;
+  const text = preparationBlocked
+    ? (() => {
+        const status = worktreeStatusText(preparationBlocked.state);
+        return { status, notice: status };
+      })()
+    : placement === null
       ? { status: "", notice: "" }
       : waitingHuman && placement.section === "instruction" && prMerge?.reason != null
         ? {
@@ -167,8 +180,9 @@ export function evaluateConversation(
         };
   let card: InboxCard | null = null;
   if (cardPlacement !== null) {
-    const status =
-      conversation.merge?.state === "queued"
+    const status = preparationBlocked
+      ? worktreeStatusText(preparationBlocked.state)
+      : conversation.merge?.state === "queued"
         ? mergeCardWaitingText(conversation.merge.position)
         : prMerge?.state === "creating"
           ? "PR を作っています…"
@@ -186,6 +200,9 @@ export function evaluateConversation(
       section: placement?.section ?? null,
       reason: placement?.reason ?? null,
       status,
+      statusDetail: preparationBlocked
+        ? worktreeStatusDetail(preparationBlocked.state, preparationBlocked.error)
+        : "",
       notice: row?.notice ?? "",
       stage:
         placement !== null && cardPlacement.column === "urgent" && decided.stage !== "merged"

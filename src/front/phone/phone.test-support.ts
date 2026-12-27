@@ -3,6 +3,7 @@ import { emptyUsageWindowsResponse } from "../../shared/status-line";
 import { vi } from "vite-plus/test";
 import { fullMotion } from "../components/working-line";
 import { createConversationActions } from "../lib/conversation/actions";
+import { worktreePreparationBlockedMessage } from "../../shared/workspace/worktree-preparation";
 import { ConversationCompletion } from "../lib/conversation/completion";
 import { ConversationStore } from "../lib/conversation/conversation-store";
 import type { ConversationApi, Event, Snapshot } from "../lib/conversation/types";
@@ -224,6 +225,7 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     stopBackgroundTask: vi.fn(async () => ({ stopped: true as const })),
     backgroundTaskOutput: vi.fn(async () => ({ output: "", total_bytes: 0, truncated: false })),
     resume: vi.fn(async () => ({})),
+    retryWorktree: vi.fn(async () => ({ result: "started" as const })),
     editQueue: vi.fn(async () => ({})),
     deleteQueue: vi.fn(async () => {}),
     sendStock: vi.fn(async () => ({})),
@@ -350,7 +352,12 @@ export function conversationFixture(data: Snapshot, events: Event[] = []) {
     motion: fullMotion,
     flash: vi.fn(),
     stock: {
-      completion: new ConversationCompletion(api, env),
+      completion: new ConversationCompletion(api, env, (id) => {
+        const preparation = stores.get(id)?.state.data?.worktreePreparation;
+        return preparation && preparation.state !== "ready"
+          ? worktreePreparationBlockedMessage(preparation.state, "use")
+          : null;
+      }),
       api: stockApi,
       upload: api.upload,
       id: env.id,

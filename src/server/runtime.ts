@@ -38,6 +38,7 @@ import {
 } from "./modules/workspace/adapter/shell-completion-worker";
 import type { TerminalDependencies } from "./modules/workspace/domain/terminal-ports";
 import { connectTerminal } from "./modules/workspace/adapter/terminal-ws";
+import { WorktreePreparationRunner } from "./modules/workspace/adapter/worktree-preparation-runner";
 
 export type UpgradeHandler = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 
@@ -208,6 +209,18 @@ let runner: RunnerLink | undefined;
 let initializing: Promise<Result<void, StartupError>> | undefined;
 let worktreeGit: WorktreeGitPort | undefined;
 let conversationDependencies: ConversationDependencies | undefined;
+let preparationRunner: WorktreePreparationRunner | undefined;
+const serialQueues = new Map<string, Promise<unknown>>();
+export function conversationSerial<T>(id: string, run: () => Promise<T>): Promise<T> {
+  const previous = serialQueues.get(id) ?? Promise.resolve();
+  const task = previous.then(run, run);
+  serialQueues.set(id, task);
+  const cleanup = () => {
+    if (serialQueues.get(id) === task) serialQueues.delete(id);
+  };
+  void task.then(cleanup, cleanup);
+  return task;
+}
 const now = () => Date.now();
 let log: Logger = createLogger({
   now: () => Date.now(),
@@ -271,6 +284,7 @@ export async function initializeRuntime(
       },
     });
     runner.start();
+    getWorktreePreparationRunner().recover();
     return ok(undefined);
   })();
   const result = await initializing;
@@ -311,23 +325,69 @@ export function getWsHub(): WsHub {
 }
 
 export function getConversationDependencies(): ConversationDependencies {
-  return (conversationDependencies ??= createConversationDependencies({
-    sqlite: getDatabase().sqlite,
-    runner: {
-      call: async (...args: Parameters<RunnerLink["call"]>) => {
-        const response = await getRunnerLink().forward(...args);
-        return ok({ status: response.status, body: (await response.json()) as unknown });
+  return (conversationDependencies ??= {
+    ...createConversationDependencies({
+      sqlite: getDatabase().sqlite,
+      runner: {
+        call: async (...args: Parameters<RunnerLink["call"]>) => {
+          const response = await getRunnerLink().forward(...args);
+          return ok({ status: response.status, body: (await response.json()) as unknown });
+        },
       },
-    },
-    id: ulid,
+      id: ulid,
+      now,
+      changed: (id, parts) =>
+        getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts }),
+      reopened: (ids) =>
+        ids.forEach((id) =>
+          getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
+        ),
+    }),
+    inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
+  });
+}
+
+export function getWorktreePreparationRunner(): WorktreePreparationRunner {
+  return (preparationRunner ??= new WorktreePreparationRunner({
+    database: getDatabase,
+    ...(worktreeGit ? { git: worktreeGit } : {}),
     now,
-    changed: (id, parts) =>
-      getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts }),
-    reopened: (ids) =>
-      ids.forEach((id) =>
-        getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: [] }),
-      ),
+    schedule: (callback, milliseconds) => {
+      const timer = setTimeout(callback, milliseconds);
+      return () => clearTimeout(timer);
+    },
+    changed: (conversationId, projectId) => {
+      const hub = getWsHub();
+      hub.conversationParts(conversationId, ["workspace"]);
+      hub.inbox([], [projectId], false);
+    },
+    deliver: async (conversationId) => {
+      const response = await getRunnerLink().forward(
+        "POST",
+        `/conversations/${encodeURIComponent(conversationId)}/queue/deliver`,
+        { from_preparation: true },
+      );
+      if (!response.ok)
+        writeRuntimeLog({
+          level: "warn",
+          component: "server.worktree",
+          conversation_id: conversationId,
+          message: "預けた指示を届けられませんでした。",
+        });
+    },
+    serial: conversationSerial,
+    log: (message, error) =>
+      writeRuntimeLog({
+        level: "warn",
+        component: "server.worktree",
+        message,
+        ...(error === undefined ? {} : { error }),
+      }),
   }));
+}
+
+export async function shutdownWorktreePreparation(): Promise<void> {
+  await preparationRunner?.shutdown();
 }
 
 let lifecycleDependencies: LifecycleDependencies | undefined;
@@ -357,6 +417,7 @@ export function getLifecycleDependencies(): LifecycleDependencies {
       ids.forEach((id) =>
         getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["merge"] }),
       ),
+    serial: conversationSerial,
   });
   return lifecycleDependencies;
 }

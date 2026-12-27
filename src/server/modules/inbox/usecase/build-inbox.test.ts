@@ -73,6 +73,7 @@ function card(values: Partial<InboxCard>): InboxCard {
     section: null,
     reason: null,
     status: "",
+    statusDetail: "",
     notice: "",
     stage: null,
     unread: false,
@@ -1029,5 +1030,75 @@ describe("PR の自動マージ中で完了になったカード", () => {
     ]);
     expect(columnOf(board, "done")?.cards).toEqual([]);
     expect(columnOf(board, "urgent")?.cards).toEqual([]);
+  });
+});
+
+describe("worktree の準備のカード", () => {
+  it("作成中と失敗の会話は、カードの状況を準備の状態にし、失敗の理由を 120 字で切って statusDetail に入れる", async () => {
+    const long = `fatal: ${"x".repeat(200)}`;
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("prep", {
+                runState: "idle",
+                lastActivityAt: 10,
+                worktreePreparation: { state: "preparing", error: null },
+              }),
+              chatConversation("fail", {
+                runState: "idle",
+                lastActivityAt: 20,
+                worktreePreparation: { state: "failed", error: long },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    const urgent = columnOf(board, "urgent")?.cards ?? [];
+    expect(
+      urgent
+        .map(({ id, sign, status, statusDetail }) => ({ id, sign, status, statusDetail }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    ).toEqual([
+      {
+        id: "fail",
+        sign: "instruction",
+        status: "worktree を作成できませんでした",
+        statusDetail: `${long.slice(0, 120)}…`,
+      },
+      {
+        id: "prep",
+        sign: "instruction",
+        status: "worktree を作成中",
+        statusDetail: "",
+      },
+    ]);
+  });
+  it("手動でステータスを設定した会話では、そのステータスのカラムと記号を優先する", async () => {
+    const board = await buildInbox(
+      {
+        projects: [
+          project({
+            conversations: [
+              chatConversation("manual", {
+                runState: "idle",
+                stage: "implement",
+                stageManual: true,
+                worktreePreparation: { state: "preparing", error: null },
+              }),
+            ],
+          }),
+        ],
+      },
+      deps,
+      { allClosed: false },
+    );
+    expect(
+      columnOf(board, "implement")?.cards.map(({ id, sign, status }) => ({ id, sign, status })),
+    ).toEqual([{ id: "manual", sign: "waiting", status: "worktree を作成中" }]);
   });
 });
