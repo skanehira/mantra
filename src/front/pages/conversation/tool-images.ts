@@ -9,9 +9,22 @@ import {
 import { getCM } from "@replit/codemirror-vim";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type ViewUpdate } from "@codemirror/view";
 import type { ConversationLine } from "../../lib/conversation/lines";
-import { markdownImageBase } from "../../lib/files/markdown-images";
+import { loadedSize, markdownImageBase, recordSize } from "../../lib/files/markdown-images";
+import {
+  markQuestionImageFailed,
+  markQuestionImageLoaded,
+  modalQuestionImages,
+  questionImageOpener,
+  type QuestionImage,
+} from "../../lib/files/question-images";
 import { runVisualMotion } from "../../buffer/keymap/apply-vim";
-import { beginResize, imageFrame, imageFrameTheme } from "../../buffer/image-item";
+import {
+  beginResize,
+  externalVideoFrame,
+  imageFrame,
+  imageFrameTheme,
+  isExternalVideoUrl,
+} from "../../buffer/image-item";
 import { imageRun, type ImageRun } from "../../buffer/line";
 import { bufferChangeAnnotation, bufferField } from "../../buffer/state";
 
@@ -20,6 +33,12 @@ const IMAGE_NUMBER = "cm-image-number";
 const IMAGE_CURSOR = "cm-image-cursor";
 const IMAGE_SELECTED = "cm-image-selected";
 const RESULT_IMAGE_INDENT = 2;
+const QUESTION_IMAGES = "cm-question-images";
+const QUESTION_IMAGES_QUESTION = "cm-question-images-question";
+const QUESTION_IMAGES_OPTION = "cm-question-images-option";
+const QUESTION_IMAGES_LAST = "cm-question-images-last";
+const QUESTION_IMAGE_FRAME = "cm-question-image-frame";
+const QUESTION_IMAGE_HEIGHT_REM = 4;
 
 type RowImageInfo = NonNullable<ConversationLine["image"]>;
 
@@ -77,16 +96,127 @@ class RowImage extends WidgetType {
   }
 }
 
+function questionFrame(view: EditorView, image: QuestionImage): HTMLElement {
+  const document = view.dom.ownerDocument;
+  if (isExternalVideoUrl(image.url)) {
+    const frame = externalVideoFrame(document);
+    frame.classList.add(QUESTION_IMAGE_FRAME);
+    return frame;
+  }
+  const frame = imageFrame(
+    document,
+    image,
+    (media) => {
+      if (media) {
+        recordSize(image.url, media);
+        markQuestionImageLoaded(image.url);
+        const size = loadedSize(image.url);
+        if (size && size.height > 0)
+          frame.style.width = `${(size.width / size.height) * QUESTION_IMAGE_HEIGHT_REM}rem`;
+      } else {
+        markQuestionImageFailed(image.url);
+        frame.style.removeProperty("width");
+      }
+      view.requestMeasure();
+    },
+    () => beginResize(view),
+  );
+  frame.classList.add(QUESTION_IMAGE_FRAME);
+  const size = loadedSize(image.url);
+  if (size && size.height > 0)
+    frame.style.width = `${(size.width / size.height) * QUESTION_IMAGE_HEIGHT_REM}rem`;
+  const video = frame.querySelector("video");
+  if (video) video.setAttribute("aria-label", image.alt);
+  return frame;
+}
+
+class QuestionImageRow extends WidgetType {
+  private readonly images: readonly QuestionImage[];
+  private readonly option: boolean;
+  private readonly last: boolean;
+
+  constructor(images: readonly QuestionImage[], option: boolean, last: boolean) {
+    super();
+    this.images = images;
+    this.option = option;
+    this.last = last;
+  }
+
+  eq(other: QuestionImageRow): boolean {
+    return (
+      this.option === other.option &&
+      this.last === other.last &&
+      this.images.length === other.images.length &&
+      this.images.every(
+        (image, index) =>
+          image.url === other.images[index]?.url && image.alt === other.images[index]?.alt,
+      )
+    );
+  }
+
+  get estimatedHeight(): number {
+    return 84;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const row = view.dom.ownerDocument.createElement("div");
+    row.className = [
+      QUESTION_IMAGES,
+      this.option ? QUESTION_IMAGES_OPTION : QUESTION_IMAGES_QUESTION,
+      ...(this.last ? [QUESTION_IMAGES_LAST] : []),
+    ].join(" ");
+    this.images.forEach((image) => {
+      const frame = questionFrame(view, image);
+      frame.addEventListener("click", () => {
+        const line = view.state.doc.lineAt(view.posAtDOM(row));
+        view.focus();
+        view.dispatch({
+          selection: EditorSelection.single(line.from),
+          userEvent: "select.pointer",
+        });
+      });
+      frame.addEventListener("dblclick", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const opener = view.state.facet(questionImageOpener);
+        const shown = modalQuestionImages(this.images);
+        const index = shown.indexOf(image);
+        if (opener && index >= 0)
+          opener(
+            shown.map(({ url }) => url),
+            index,
+          );
+      });
+      row.append(frame);
+    });
+    return row;
+  }
+}
+
 function rows(state: EditorState) {
   const lines: ConversationLine[] = state.field(bufferField).lines;
   return Decoration.set(
-    lines.flatMap(({ image, text }, index): Range<Decoration>[] => {
-      const run = imageRun(lines, index);
-      if (!image || !run) return [];
+    lines.flatMap(({ image, text, kind, questionImages }, index): Range<Decoration>[] => {
       const line = state.doc.line(index + 1);
+      const attached = questionImages
+        ? [
+            Decoration.widget({
+              widget: new QuestionImageRow(
+                questionImages.images,
+                kind === "menu",
+                questionImages.last === true,
+              ),
+              block: true,
+              side: 1,
+            }).range(line.to),
+          ]
+        : [];
+      const run = imageRun(lines, index);
+      if (!image || !run) return attached;
       const result = text.endsWith(image.alt) && text.length > image.alt.length;
       const indent = index === run.start && result ? RESULT_IMAGE_INDENT : 0;
       return [
+        ...attached,
         Decoration.replace({ widget: new RowImage(image, index - run.start + 1, indent) }).range(
           line.from,
           line.to,
@@ -292,6 +422,48 @@ export const toolImageDisplay = [
     [`&.cm-focused .${IMAGE_CURSOR}`]: {
       outline: "2px solid var(--color-accent)",
       outlineOffset: "-1px",
+    },
+    [`.${QUESTION_IMAGES}`]: {
+      display: "block",
+      marginLeft: "8px",
+      padding: "2px 16px 8px 12px",
+      boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+      whiteSpace: "nowrap",
+      overflowX: "auto",
+      overflowY: "hidden",
+      lineHeight: "0",
+      containerType: "inline-size",
+    },
+    [`.${QUESTION_IMAGES_QUESTION}`]: { paddingBottom: "8px" },
+    [`.${QUESTION_IMAGES_OPTION}`]: {
+      paddingLeft: "calc(12px + 1.4rem)",
+      paddingBottom: "4px",
+    },
+    [`.${QUESTION_IMAGES_OPTION}.${QUESTION_IMAGES_LAST}`]: { paddingBottom: "12px" },
+    [`.${QUESTION_IMAGE_FRAME}`]: {
+      height: "4rem",
+      minWidth: "44px",
+      maxWidth: "100%",
+      boxSizing: "border-box",
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "var(--color-ground)",
+      verticalAlign: "top",
+    },
+    [`.${QUESTION_IMAGE_FRAME} > img, .${QUESTION_IMAGE_FRAME} > video`]: {
+      display: "block",
+      width: "auto",
+      height: "auto",
+      maxWidth: "100%",
+      maxHeight: "4rem",
+      objectFit: "contain",
+    },
+    [`.${QUESTION_IMAGE_FRAME}:last-of-type`]: { marginRight: "8px" },
+    [`.${QUESTION_IMAGE_FRAME}.cm-image-missing`]: {
+      minWidth: "6rem",
+      padding: "0 12px",
+      justifyContent: "flex-start",
     },
   }),
 ];

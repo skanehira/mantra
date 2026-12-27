@@ -2,6 +2,12 @@ import { z } from "zod";
 
 export const answerMessagePrefix = "開発者の回答:";
 
+const imageLocationSchema = z
+  .string({ error: "画像の場所は文字列で指定してください。" })
+  .min(1, "画像の場所は空にできません。")
+  .max(2000, "画像の場所は 1 行 2,000 字までにしてください。")
+  .refine((value) => !/[\r\n]/.test(value), "画像の場所は改行を含まない 1 行にしてください。");
+
 const optionSchema = z.object(
   {
     label: z
@@ -23,8 +29,13 @@ const optionSchema = z.object(
     recommended: z
       .boolean({ error: "recommended は true か false で指定してください。" })
       .optional(),
+    images: z
+      .array(imageLocationSchema, { error: "選択肢の images は画像の場所の配列にしてください。" })
+      .optional(),
   },
-  { error: "選択肢は label と省略できる description・recommended を持つ形にしてください。" },
+  {
+    error: "選択肢は label と省略できる description・recommended・images を持つ形にしてください。",
+  },
 );
 
 const askDeveloperQuestionSchema = z
@@ -34,6 +45,9 @@ const askDeveloperQuestionSchema = z
         .string()
         .min(1, "質問の text は 1〜2,000 字にしてください。")
         .max(2000, "質問の text は 1〜2,000 字にしてください。"),
+      images: z
+        .array(imageLocationSchema, { error: "質問の images は画像の場所の配列にしてください。" })
+        .optional(),
       options: z
         .array(optionSchema, { error: "options は 1〜20 件の配列にしてください。" })
         .min(1, "options は 1〜20 件にしてください。")
@@ -43,7 +57,9 @@ const askDeveloperQuestionSchema = z
         .boolean({ error: "multi_select は true か false で指定してください。" })
         .optional(),
     },
-    { error: "各質問は text と省略できる options・multi_select を持つ形にしてください。" },
+    {
+      error: "各質問は text と省略できる images・options・multi_select を持つ形にしてください。",
+    },
   )
   .superRefine((value, context) => {
     const recommended = value.options?.filter((option) => option.recommended === true).length ?? 0;
@@ -58,6 +74,15 @@ const askDeveloperQuestionSchema = z
         code: "custom",
         path: ["multi_select"],
         message: "multi_select は options があるときだけ true にしてください。",
+      });
+    const imageCount =
+      (value.images?.length ?? 0) +
+      (value.options ?? []).reduce((count, option) => count + (option.images?.length ?? 0), 0);
+    if (imageCount > 20)
+      context.addIssue({
+        code: "custom",
+        path: ["images"],
+        message: "質問と選択肢の画像は 1 問に 20 枚までにしてください。",
       });
   });
 
@@ -77,8 +102,14 @@ export type AskDeveloperQuestionInput = AskDeveloperInput["questions"][number];
 export type QuestionRecordQuestion = {
   question: string;
   header: string;
-  options: { label: string; description: string; recommended?: boolean }[];
+  options: {
+    label: string;
+    description: string;
+    recommended?: boolean;
+    images?: string[];
+  }[];
   multi_select: boolean;
+  images?: string[];
 };
 
 export function askDeveloperQuestions(input: AskDeveloperInput): QuestionRecordQuestion[] {
@@ -89,8 +120,10 @@ export function askDeveloperQuestions(input: AskDeveloperInput): QuestionRecordQ
       label: option.label,
       description: option.description ?? "",
       ...(option.recommended ? { recommended: true } : {}),
+      ...(option.images?.length ? { images: option.images } : {}),
     })),
     multi_select: question.options ? (question.multi_select ?? false) : false,
+    ...(question.images?.length ? { images: question.images } : {}),
   }));
 }
 

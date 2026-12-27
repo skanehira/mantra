@@ -725,6 +725,16 @@ export class BufferController {
         if (url) this.options.openLink?.(url);
       },
     });
+    this.actions.register({
+      name: "question.image.open",
+      label: "質問と選択肢の画像を開く",
+      group: "開く・戻る",
+      where: "質問と選択肢の行",
+      views: ["conversation", "stock-thread"],
+      run: ({ window }) => {
+        this.currentLine(window)?.openQuestionImages?.();
+      },
+    });
     const builtins: [string, string, string, () => void][] = [
       ["open", "開く・実行する", "開く・戻る", () => this.open()],
       ["back", "戻る", "開く・戻る", () => this.back()],

@@ -855,14 +855,17 @@ async function openToolGroups() {
 
 async function openLine(text: string) {
   await flush();
+  placeLine(text);
+  key(main(), "Enter");
+  await flush();
+}
+function placeLine(text: string) {
   const view = main();
   const line = Array.from({ length: view.state.doc.lines }, (_, i) =>
     view.state.doc.line(i + 1),
   ).find((line) => line.text === text || line.text.split("  ")[1] === text)!;
   expect(line).toBeDefined();
   act(() => view.dispatch({ selection: { anchor: line.from } }));
-  key(view, "Enter");
-  await flush();
 }
 
 describe("会話を開いたときの入力欄", () => {
@@ -3161,6 +3164,295 @@ describe("会話の画面", () => {
       confirmedAnswers: { "0": { choices: ["定期処理"], text: null } },
     });
   });
+  it("（US-016）質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、Enter とダブルクリックでモーダルに出す", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            images: ["/tmp/question-q.png"],
+            options: [
+              { label: "A", description: "案 A の説明", images: ["/tmp/question-a.png"] },
+              { label: "B", description: "案 B の説明" },
+            ],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    const questionFrame = view.contentDOM.querySelector<HTMLElement>(
+      ".cm-question-images-question .cm-question-image-frame",
+    )!;
+    const questionImage = questionFrame.querySelector<HTMLImageElement>("img")!;
+    const optionRow = [
+      ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-question-images-option"),
+    ];
+    const optionImage = optionRow[0]!.querySelector<HTMLImageElement>("img")!;
+    expect({
+      questionImage: {
+        alt: questionImage.alt,
+        src: questionImage.getAttribute("src"),
+        height: getComputedStyle(questionFrame).height,
+        minWidth: getComputedStyle(questionFrame).minWidth,
+      },
+      optionRows: optionRow.length,
+      optionImage: {
+        alt: optionImage.alt,
+        src: optionImage.getAttribute("src"),
+      },
+      optionHasOpen: view.state
+        .field(bufferField)
+        .lines.some(
+          (line) =>
+            line.kind === "menu" && line.questionImages !== undefined && line.open !== undefined,
+        ),
+    }).toEqual({
+      questionImage: {
+        alt: "質問の画像 1 / 1",
+        src: "/api/local-images?path=%2Ftmp%2Fquestion-q.png",
+        height: "4rem",
+        minWidth: "44px",
+      },
+      optionRows: 1,
+      optionImage: {
+        alt: "案 A の画像 1 / 1",
+        src: "/api/local-images?path=%2Ftmp%2Fquestion-a.png",
+      },
+      optionHasOpen: false,
+    });
+
+    await openLine("Q1. 戻す方法は?");
+    expect(controller.snapshot().imageModal).toEqual({
+      urls: ["/api/local-images?path=%2Ftmp%2Fquestion-q.png"],
+      index: 0,
+    });
+    act(() => controller.closeImageModal());
+
+    act(() => {
+      fireEvent.doubleClick(questionImage);
+    });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls: ["/api/local-images?path=%2Ftmp%2Fquestion-q.png"],
+      index: 0,
+    });
+    act(() => controller.closeImageModal());
+
+    act(() => {
+      fireEvent.doubleClick(optionImage);
+    });
+    expect({
+      modal: controller.snapshot().imageModal,
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+    }).toEqual({
+      modal: { urls: ["/api/local-images?path=%2Ftmp%2Fquestion-a.png"], index: 0 },
+      saved: [],
+    });
+  });
+
+  it("（US-016）選択肢の行で gi を押すとその選択肢の画像だけがモーダルに開き、選択肢を選ばず回答も送らず、画像の無い選択肢では何も開かず、Enter は選択肢を選ぶ", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            images: ["/tmp/question-q.png"],
+            options: [
+              {
+                label: "A",
+                description: "案 A の説明",
+                images: ["/tmp/question-a1.png", "/tmp/question-a2.png"],
+              },
+              { label: "B", description: "案 B の説明" },
+            ],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    placeLine("1.  A. A  案 A の説明");
+    key(view, "g");
+    key(view, "i");
+    await flush();
+    expect({
+      modal: controller.snapshot().imageModal,
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+      sent: vi.mocked(api.sendAnswers).mock.calls,
+    }).toEqual({
+      modal: {
+        urls: [
+          "/api/local-images?path=%2Ftmp%2Fquestion-a1.png",
+          "/api/local-images?path=%2Ftmp%2Fquestion-a2.png",
+        ],
+        index: 0,
+      },
+      saved: [],
+      sent: [],
+    });
+    act(() => controller.closeImageModal());
+
+    placeLine("2.  B. B  案 B の説明");
+    key(view, "g");
+    key(view, "i");
+    await flush();
+    expect({
+      modal: controller.snapshot().imageModal,
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+      sent: vi.mocked(api.sendAnswers).mock.calls,
+    }).toEqual({ modal: null, saved: [], sent: [] });
+
+    placeLine("1.  A. A  案 A の説明");
+    key(view, "Enter");
+    await flush();
+    expect({
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+      sent: vi.mocked(api.sendAnswers).mock.calls,
+    }).toEqual({
+      saved: [["c1", 1, { "0": { choices: ["A"], text: null } }]],
+      sent: [
+        [
+          "c1",
+          {
+            questionSeq: 1,
+            confirmUnanswered: true,
+            confirmedAnswers: { "0": { choices: ["A"], text: null } },
+          },
+        ],
+      ],
+    });
+  });
+
+  it("（US-016）質問の文の行で gi を押すと質問全体の画像がモーダルに開き、複数行の質問では続きの行でも開く", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "戻す方法は?\n続きの説明",
+            header: "",
+            multi_select: false,
+            images: ["/tmp/question-q1.png", "/tmp/question-q2.png"],
+            options: [{ label: "A", description: "案 A の説明" }],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    const modals = [];
+    for (const text of ["Q1. 戻す方法は?", "続きの説明"]) {
+      placeLine(text);
+      key(view, "g");
+      key(view, "i");
+      await flush();
+      modals.push(controller.snapshot().imageModal);
+      act(() => controller.closeImageModal());
+    }
+    expect({
+      modals,
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+      sent: vi.mocked(api.sendAnswers).mock.calls,
+    }).toEqual({
+      modals: [
+        {
+          urls: [
+            "/api/local-images?path=%2Ftmp%2Fquestion-q1.png",
+            "/api/local-images?path=%2Ftmp%2Fquestion-q2.png",
+          ],
+          index: 0,
+        },
+        {
+          urls: [
+            "/api/local-images?path=%2Ftmp%2Fquestion-q1.png",
+            "/api/local-images?path=%2Ftmp%2Fquestion-q2.png",
+          ],
+          index: 0,
+        },
+      ],
+      saved: [],
+      sent: [],
+    });
+  });
+
+  it("（US-016）質問と選択肢の画像に無いファイルや画像でないファイルを渡されると枠に画像が見つかりませんと出て、外部の動画は再生できず、質問に答えられる", async () => {
+    const asked: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            images: ["/tmp/question-missing.png"],
+            options: [
+              {
+                label: "A",
+                description: "案 A の説明",
+                images: ["/tmp/question-broken.png", "https://example.com/question-video.webm"],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const { api, controller } = await mount(fakeApi(), [asked]);
+    const view = main();
+    const questionImage = view.contentDOM.querySelector<HTMLImageElement>(
+      ".cm-question-images-question img",
+    )!;
+    const optionImages = [
+      ...view.contentDOM.querySelectorAll<HTMLImageElement>(".cm-question-images-option img"),
+    ];
+    act(() => {
+      fireEvent.error(questionImage);
+    });
+    act(() => {
+      for (const image of optionImages) fireEvent.error(image);
+    });
+    await flush();
+    expect({
+      missing: screen.getAllByText("画像が見つかりません", { exact: true }).length,
+      external: screen.getByText("外部の動画は再生できません", { exact: true }).textContent,
+      optionVideo: view.contentDOM.querySelector(".cm-question-images-option video"),
+    }).toEqual({ missing: 2, external: "外部の動画は再生できません", optionVideo: null });
+
+    await openLine("Q1. 戻す方法は?");
+    expect(controller.snapshot().imageModal).toBeNull();
+
+    act(() => {
+      fireEvent.doubleClick(view.contentDOM.querySelector(".cm-question-images-option")!);
+    });
+    expect(controller.snapshot().imageModal).toBeNull();
+
+    await openLine("1.  A. A  案 A の説明");
+    expect(api.saveAnswers).toHaveBeenCalledWith("c1", 1, {
+      "0": { choices: ["A"], text: null },
+    });
+  });
+
   it("（US-016）ask_developer の質問の自由回答では画像を貼ると縮小が並び、決めると画像だけの回答がそのまま送られる", async () => {
     const asked: Event = {
       seq: 1,

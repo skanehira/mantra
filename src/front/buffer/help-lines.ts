@@ -25,6 +25,7 @@ const actionOrder = new Map(
     "conversation.close",
     "files.open-path",
     "link.open",
+    "question.image.open",
     "notifications.open",
     "switcher.open",
     "win.left",

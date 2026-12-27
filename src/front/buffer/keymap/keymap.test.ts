@@ -478,6 +478,25 @@ describe("入力欄の動作", () => {
   });
 });
 
+describe("質問と選択肢の画像を開く動作", () => {
+  it("Normal の gi に割り当てられ、ヘルプの開く・戻るの節に並ぶ", () => {
+    expect(defaultKeymap).toContainEqual({
+      keys: "gi",
+      context: "normal",
+      to: { action: "question.image.open" },
+    });
+    const controller = new BufferController();
+    const lines = helpLines(controller.entries(), controller.actions, []);
+    const start = lines.findIndex((line) => line.kind === "heading" && line.text === "開く・戻る");
+    const end = lines.findIndex((line, index) => index > start && line.kind === "heading");
+    const texts = lines.slice(start + 1, end).map((line) => line.text);
+    const link = texts.findIndex((text) => text.includes("link.open"));
+    expect(texts[link + 1]).toBe(
+      "g i  質問と選択肢の画像を開く  question.image.open  質問と選択肢の行",
+    );
+  });
+});
+
 it("（US-027）範囲選択で質問を解除しプレフィックスを替えると、通常操作の質問は選択中に実行しない", async () => {
   const controller = new BufferController({
     keymap: {

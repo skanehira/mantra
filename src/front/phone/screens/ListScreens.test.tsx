@@ -752,6 +752,56 @@ it("検索の結果の行をタップすると、シートを開かずに会話�
   expect(screen.queryByRole("dialog", { name: "在庫の相談" })).toBeNull();
 });
 
+it("検索のプレビューの質問と選択肢に相対パスの画像があると、会話の ID で解決した画像を出す", async () => {
+  const navigation = createMemoryNavigation("/search?q=在庫");
+  const events: Event[] = [
+    {
+      seq: 1,
+      createdAt: 1000,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "在庫の上限は?",
+            header: "",
+            multi_select: false,
+            images: ["screens/question.png"],
+            options: [{ label: "在庫を残す", description: "", images: ["screens/option.png"] }],
+          },
+        ],
+      },
+    },
+  ];
+  await act(async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <SearchScreen
+          query="在庫"
+          search={async () => ({ results: searchResults })}
+          preview={searchPreview("c1", events)}
+          inbox={inboxFixture().store}
+          navigation={navigation}
+          now={() => 120000}
+        />
+      </SWRConfig>,
+    );
+  });
+  await act(async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "プレビュー" }));
+  });
+  const sheet = await screen.findByRole("dialog", { name: "在庫の相談" });
+  const questionImage = await within(sheet).findByRole("img", { name: "質問の画像 1 / 1" });
+  expect(questionImage.getAttribute("src")).toBe(
+    "/api/conversations/c1/files/image?path=screens%2Fquestion.png",
+  );
+  const optionImage = within(sheet).getByRole("img", { name: "案 A の画像 1 / 1" });
+  expect(optionImage.getAttribute("src")).toBe(
+    "/api/conversations/c1/files/image?path=screens%2Foption.png",
+  );
+});
+
 it("検索のプレビューのシートで記録が 0 件なら「表示できる発言はありません」を出し、読めなければ再試行できる", async () => {
   const navigation = createMemoryNavigation("/search?q=在庫");
   let calls = 0;

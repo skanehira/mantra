@@ -175,7 +175,7 @@
 - ツールの引数と戻り、渡す会話の種類は `features/conversation.md`「AI に渡すツール」が正本である
 - ランナーは、`ask_developer` の呼び出しを受けたら、入力がそのツールの入力のスキーマに合うときだけ、`question` の記録を書く。記録と同じトランザクションで、`questions` の表に 1 問につき 1 行を足す (`features/runtime.md`「会話の記録の種類」)。`kind` は `choice`、`seq` は `question` の記録の `seq`、`answered` は偽、`id` は `<会話の id>:<seq>:<質問の番号>`、`text` は質問の文 (`text`) とする。質問の番号は、引数の `questions` の中の 0 から始まる位置である
 - `question` の記録の `payload` には、質問の出どころを `source` として持たせる。`ask_developer` から出た質問のときだけ `source` を `ask_developer` にし、ネイティブの質問ツールと保存済みの古い記録には `source` を入れない。画面とサーバーとランナーは、`source` が `ask_developer` のときだけ回答に画像を添えられる (`features/question-answer.md`「回答に画像を添える」)
-- `question` の記録の `questions` は、1 問を `{ question: text, header: "", options, multi_select }` にする。`options` は、渡された `options` を `{ label, description, recommended? }` に写す。`description` を省いた選択肢は空にし、`recommended` は真のときだけ入れる。`options` を省いた質問は `options: []`、`multi_select` は偽にする
+- `question` の記録の `questions` は、1 問を `{ question: text, header: "", options, multi_select, images? }` にする。`images` は質問全体の画像の場所の配列で、空でないときだけ入れる。`options` は、渡された `options` を `{ label, description, recommended?, images? }` に写す。`description` を省いた選択肢は空にし、`recommended` は真のときだけ入れる。`images` は空でないときだけ入れる。`options` を省いた質問は `options: []`、`multi_select` は偽にする。ネイティブの質問ツールの質問と保存済みの古い記録には `images` が無い
 - 会話は `waiting_answer` になり、一覧の判断待ちと通知に出る。ネイティブの質問ツールから出た質問と同じである
 - ランナーは、質問を記録したあと、開発者が回答を送るまでツールの呼び出しを返さない。回答が届いたら、`features/conversation.md`「選択式の質問と許可の確認」の形で 1 通にまとめた答えの文を戻りとして返す。AI は同じ番の続きで、その文を読んで作業を進める
 - 割り込みか停止かキャンセルで保留を解いたときは、エラーの結果を返す。キャンセルのときは、理由を「開発者が質問をキャンセルしました」とし、送る前の回答を消して質問を回答済みにする。質問は記録済みなので、会話の履歴に打ち切られた質問の区画が残る
@@ -202,7 +202,7 @@
 
 | 会話の種類 | `<質問を渡す文>` |
 | --- | --- |
-| `chat`、`thread` | 判断を求めるときは、mcp__mantra__ask_developer で、判断することを 1 件ずつ渡してください。渡した質問は、画面の質問の区画と一覧の「判断待ち」に出て、開発者に通知されます。発言の文章だけに書いた問いは、開発者に知らされません。手で済む頼みごと (手元のコマンドを止める、画面を確かめるなど) と知らせは、判断を求めるものではないので渡さず、発言に書いてください。選べる案があるときは options に案の名前 (label) と、選んだときに起きることを (description) を入れ、推奨の案に recommended を付けます。案は 2〜4 件にし (一覧から選ぶ問いは 20 件まで)、Yes か No で答えられる確認なら 2 件にします。選べる案が無い問いは options を省くと、入力欄だけで答えます。渡した質問は、開発者が答えるまで待って、回答がツールの戻りで届きます。回答が届いたら、どの案を選んだかを 1 行で復唱してから、その内容で続きを進めてください。サブエージェントからは呼ばず、この会話で呼んでください。質問の文は、渡す前に本文に書きません (画面の画像は本文に書けます)。 |
+| `chat`、`thread` | 判断を求めるときは、mcp__mantra__ask_developer で、判断することを 1 件ずつ渡してください。渡した質問は、画面の質問の区画と一覧の「判断待ち」に出て、開発者に通知されます。発言の文章だけに書いた問いは、開発者に知らされません。手で済む頼みごと (手元のコマンドを止める、画面を確かめるなど) と知らせは、判断を求めるものではないので渡さず、発言に書いてください。選べる案があるときは options に案の名前 (label) と、選んだときに起きることを (description) を入れ、推奨の案に recommended を付けます。案は 2〜4 件にし (一覧から選ぶ問いは 20 件まで)、Yes か No で答えられる確認なら 2 件にします。選べる案が無い問いは options を省くと、入力欄だけで答えます。画面の画像や動画は、質問全体なら質問の images に、選択肢の画面ならその選択肢の images に、パスか URL を入れて渡します。画像がない質問と選択肢には images を付けません。渡した質問は、開発者が答えるまで待って、回答がツールの戻りで届きます。回答が届いたら、どの案を選んだかを 1 行で復唱してから、その内容で続きを進めてください。サブエージェントからは呼ばず、この会話で呼んでください。質問の文と画像は、渡す前に本文に書きません。 |
 
 ```text
 開発者に判断を求めるときの書き方:
@@ -306,7 +306,9 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | API のハンドラ (既読、直近、判断済みにする) | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
 | API の入出力のスキーマとエラーの形 | ドメイン | `src/shared/recap/api.ts`、`src/shared/recap/ports.ts`、`src/server/modules/recap/domain/ports.ts` | 足す |
 | テーブルの読み書き | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| `ask_developer` の入力のスキーマ (選択肢・説明・推奨・複数選択) と、`question` の記録の質問への写し。前の版の記録の質問を読む判定 (`tool_use` の名前・`parent_tool_use_id`・`tool_result` の `is_error`・戻り文が「開発者の回答:」で始まらないこと) と、旧形式の文の組み立て (入力のスキーマ。保存済みの記録の `report_needs_human` の選択肢の行は、画面の AI の質問の行だけが使う)。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 足す |
+| `ask_developer` の入力のスキーマ (選択肢・説明・推奨・複数選択・画像の場所) と、画像の上限の検査、`question` の記録の質問への写し (空の `images` を省く)。前の版の記録の質問を読む判定 (`tool_use` の名前・`parent_tool_use_id`・`tool_result` の `is_error`・戻り文が「開発者の回答:」で始まらないこと) と、旧形式の文の組み立て (入力のスキーマ。保存済みの記録の `report_needs_human` の選択肢の行は、画面の AI の質問の行だけが使う)。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 足す |
+| 判断の求め方の指示に、画像は質問と選択肢の `images` に渡し、本文に書かない書き方を足す | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
+| `ask_developer` の説明に、画像を質問と選択肢の `images` に渡す書き方を足す | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
 | `ask_developer` の登録 (`chat` と `thread` に渡す)、入力の検査、ランナーに質問を頼む口と、回答の文・エラーの文の戻り。手本は `src/runner/modules/conversation/adapter/stage-tool.ts` | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
 | `tool_result` を保存するときに文章の質問を足す処理 (`addToolQuestions`) を外す。保存済みの記録の表示だけ残す | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
 | 質問を足した記録のあとと、エージェントを切り替えたときに出していた `conversation_parts` の `recap` を外す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |

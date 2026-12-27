@@ -146,6 +146,11 @@ input, textarea, select { color:var(--ink); }
 .cm-line.app-qrow-cm.app-opt-row { padding-bottom: 4px; }
 .cm-line.app-qrow-cm.app-opt-row.app-qbtn-last { padding-bottom: 12px; }
 .app-opt-desc { display:block; margin-left:1.4rem; max-width:46rem; padding-top:2px; line-height:20px; font-size:12px; color:var(--muted); white-space:normal; overflow-wrap:anywhere; }
+/* 質問と選択肢の画像。行の文字の下に高さ 4rem の縮小で並べ、並びに入りきらない分は横にスクロールする。番号は重ねない */
+.app-qimg { display: block; margin-left: 8px; padding: 2px 16px 10px calc(12px + 1.4rem); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent); white-space: nowrap; overflow-x: auto; line-height: 0; container-type: inline-size; }
+.app-qimg-ask { padding-left: 12px; }
+.app-qimg .app-shot-item { margin-left: 0; margin-right: 8px; min-width: 44px; }
+.app-qimg .app-shot-item img { display: block; max-height: 4rem; max-width: calc(100cqw - 10px); }
 .cm-line.app-qrow-cm.app-ai { padding-left: 12px; margin-left: 8px; box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent); }
 .cm-line.app-qrow-cm.cm-activeLine { background-color: var(--sel) !important; }
 .cm-line.app-qrow-cm.cm-activeLine::before { content: "›"; position: absolute; left: 8px; top: 0; color: var(--accent); font-weight: 700; }
@@ -757,6 +762,26 @@ const withSingleAnswer = (base, answers, ansSent) => [...base.flatMap((l) => (l.
   : l.choice ? [{ ...l, picked: answers.q1 === l.choice }]
   : [l])),
   ...(ansSent ? [] : [{ k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
+/* 選択肢と質問全体に画像を添えた質問。画像は選択肢の説明の下に高さ 4rem の縮小で並べ、画像がない選択肢は何も出さない (features/question-answer.md「質問と選択肢の画像」) */
+const QUESTION_IMAGES_DEMO = mk([
+  ["ai", "AI"],
+  ["text", "改善案の画面の構成を決めてください。"],
+  ["ask", "Q1. 改善案の画面 (PC) の構成を 3 案のどれにしますか?", { id: "q1" }],
+  ["choice", "[ ] A. 1 画面に改善案ごとのカード 推奨", { choice: "1 画面に改善案ごとのカード", d: "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。画面を移らずにすべての差分を読めます。", desc: true, qplain: true, group: "q1:0", qimgs: [{ shot: 0, alt: "案 A の画像 1 / 1" }] }],
+  ["choice", "[ ] B. 一覧と詳細の 2 画面", { choice: "一覧と詳細の 2 画面", d: "一覧で改善案を選び、詳細の画面で差分を読んで採用・却下を選びます。改善案が多いときは見通しがよくなりますが、選んで開く操作が増えます。", desc: true, qplain: true, group: "q1:1", qimgs: [{ shot: 2, alt: "案 B の画像 1 / 1" }] }],
+  ["choice", "[ ] C. 左に一覧、右に詳細の 2 ペイン", { choice: "左に一覧、右に詳細の 2 ペイン", d: "左の一覧で改善案を切り替えながら、右に選んだ改善案の差分を出します。一覧と詳細を行き来せずに済みますが、差分の幅は狭くなります。", desc: true, qplain: true, group: "q1:2" }],
+  ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:3" }],
+  ["action", "質問をキャンセル", { act: "cancelquestion", d: "質問をやめて AI を止める", qplain: true, group: "cancel" }],
+]);
+const QUESTION_SHARED_IMAGE_DEMO = mk([
+  ["ai", "AI"],
+  ["text", "改善案の画面の構成を決めてください。"],
+  ["ask", "Q1. この画面の構成でよいですか?", { id: "q1", qimgs: [{ shot: 0, alt: "質問の画像 1 / 1" }] }],
+  ["choice", "[ ] A. このままでよい 推奨", { choice: "このままでよい", d: "いまの画面の構成のまま進めます。", desc: true, qplain: true, group: "q1:0" }],
+  ["choice", "[ ] B. 変えたい", { choice: "変えたい", d: "変えたい点を入力欄に書きます。", desc: true, qplain: true, group: "q1:1" }],
+  ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
+  ["action", "質問をキャンセル", { act: "cancelquestion", d: "質問をやめて AI を止める", qplain: true, group: "cancel" }],
+]);
 /* 会話検索のプレビュー。読み取り用の描画と同じく、未読の区切りと質問の操作行を出さず、ツールのまとまりを会話の中の位置に出す */
 const SEARCH_PREVIEW = mk([
   ["you", "あなた"],
@@ -2840,6 +2865,28 @@ class MdImageWidget extends WidgetType {
     return box;
   }
 }
+/* 質問と選択肢の画像。行の文字の下に高さ 4rem の縮小で並べ、番号は重ねない。画像がないときは何も出さない (features/question-answer.md「質問と選択肢の画像」) */
+class QImageWidget extends WidgetType {
+  constructor(shots, opts) { super(); this.shots = shots; this.opts = opts || {}; }
+  eq(o) { return JSON.stringify(this.shots) === JSON.stringify(o.shots) && JSON.stringify(this.opts) === JSON.stringify(o.opts); }
+  toDOM() {
+    const box = document.createElement("div");
+    box.className = "app-qimg" + (this.opts.ask ? " app-qimg-ask" : "");
+    box.setAttribute("data-sketch-change", this.opts.ask ? "question-images:質問全体の画像" : "question-images:選択肢の画像");
+    this.shots.forEach((entry, k) => {
+      const shot = typeof entry === "object" ? entry.shot : entry;
+      const alt = typeof entry === "object" ? entry.alt : (this.opts.ask ? `質問の画像 ${k + 1} / ${this.shots.length}` : `画像 ${k + 1} / ${this.shots.length}`);
+      const item = document.createElement("span");
+      item.className = "app-shot-item";
+      const img = document.createElement("img");
+      img.src = SHOTS[shot % SHOTS.length].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'");
+      img.alt = alt;
+      item.append(img);
+      box.append(item);
+    });
+    return box;
+  }
+}
 /* Mermaid の図。縦に 6 段の図を、行の幅とウィンドウの表示の高さの半分に収まるように縮めて描く */
 const MERMAID_STEPS = ["空き枠を検索", "枠を選ぶ", "在庫を引き当てる", "支払いを受ける", "予約を確定する", "確認のメールを送る"];
 /* 縦に長い図 (モーダルで元の大きさのままスクロールする例) */
@@ -2903,6 +2950,7 @@ function decorate(lines, doc, demo) {
         b.add(line.from, line.from + c[0].length, Decoration.mark({ class: "app-qrow-num" }));
         b.add(nameEnd - c[1].length, nameEnd, Decoration.mark({ class: "app-qrow-name" + (l.done ? " app-qrow-done" : "") + (l.danger ? " app-qrow-danger" : "") }));
         if (end > nameEnd + 2) b.add(nameEnd + 2, end, Decoration.mark({ class: l.qbtn ? "app-opt-desc" : "app-btn-desc" }));
+        if (l.qimgs) b.add(line.to, line.to, Decoration.widget({ widget: new QImageWidget(l.qimgs), block: true, side: 1 }));
         return;
       }
       if (!sameRow(lines[n - 1], l)) {
@@ -2932,6 +2980,7 @@ function decorate(lines, doc, demo) {
     if (demo === "normal" && l.id === "d1") b.add(line.from + 4, line.from + 5, Decoration.mark({ attributes: { "data-sketch-change": "165:カーソル" } }));
     if (l.mdImage && line.length) b.add(line.from, line.to, Decoration.mark({ class: "text-accent" }));
     if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
+    if (l.qimgs && l.k !== "act") b.add(line.to, line.to, Decoration.widget({ widget: new QImageWidget(l.qimgs, { ask: true }), block: true, side: 1 }));
     if (l.mermaid) b.add(line.to, line.to, Decoration.widget({ widget: new MermaidWidget(l.mermaid === "tall" ? MERMAID_TALL : MERMAID_STEPS), block: true, side: 1 }));
     if ((l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
     if (l.k === "bar") { let p = line.from; l.parts.forEach((w, m) => { if (w) b.add(p, p + w, Decoration.mark({ class: BAR[m] })); p += w; }); }
@@ -5311,6 +5360,8 @@ function PC() {
     : userMdDemo ? qjLines(QUOTE_DEMO[showUserMd] || USER_MD, qjAll)
     : v.questionDemo ? withAnswers(QUESTION_DEMO, answers, ansSent)
     : v.questionSingle ? withSingleAnswer(QUESTION_SINGLE_DEMO, answers, ansSent)
+    : v.questionImages ? QUESTION_IMAGES_DEMO
+    : v.questionShared ? QUESTION_SHARED_IMAGE_DEMO
     : rich ? withAnswers(CONV, answers, ansSent)
     : linesOf(v, { form, query, paused, conf: settingConf, projects: projectsHere, inSpace, project, hidden, closed, gone, keptGone, threads, fieldUi: { edit: fieldEdit, open: fieldOpen, definitions, improvementError }, impStates, impNone, impRound });
   if (v.handoff) mainLines = handoffPC(v.handoff);
@@ -6118,7 +6169,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionDemo || v.questionSingle ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionImages || v.questionShared ? mainMenu.findIndex(l => l.k === "ask") : v.questionDemo || v.questionSingle ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
@@ -6316,11 +6367,12 @@ const ICONS = {
 const P_SHOT = (w, h, c) => "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'><rect width='${w}' height='${h}' fill='#f4f4f5'/><rect width='${w}' height='${h * 0.12}' fill='${c}'/><rect x='${w * 0.06}' y='${h * 0.22}' width='${w * 0.5}' height='${h * 0.07}' rx='4' fill='#d4d4d8'/><rect x='${w * 0.06}' y='${h * 0.36}' width='${w * 0.88}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.46}' width='${w * 0.8}' height='${h * 0.05}' rx='3' fill='#e4e4e7'/><rect x='${w * 0.06}' y='${h * 0.62}' width='${w * 0.3}' height='${h * 0.12}' rx='6' fill='${c}'/></svg>`);
 const P_SHOTS = { sent: [[1280, 800, "#2563eb"]], tool: [[1280, 800, "#16a34a"], [1170, 2532, "#9333ea"]], md: [[1600, 400, "#ea580c"]] };
 /* 高さ 10rem の枠に縦横比を保って収める。2 枚以上なら、次の画像の端が見えるよう幅を並びの幅 - 24px までにする。右寄せは収まるときだけ (先頭の ml-auto) */
-function PImgs({ list, num = true, right = false, onOpen, mark }) {
+function PImgs({ list, num = true, right = false, onOpen, mark, thumb = false, alts }) {
+  const frame = thumb ? 64 : 160;
   return (
     <div data-sketch-change={mark} className="flex gap-2 overflow-x-auto snap-x snap-mandatory py-1 select-none">
       {list.map(([w, h, c], k) => (
-        <button key={k} onClick={() => onOpen(k)} aria-label={`画像 ${k + 1} / ${list.length}`} className={`relative shrink-0 snap-start h-40 rounded-md border border-line bg-ground overflow-hidden ${right && k === 0 ? "ml-auto" : ""}`} style={{ width: (w / h) * 160, maxWidth: list.length > 1 ? "calc(100% - 24px)" : "100%" }}>
+        <button key={k} onClick={() => onOpen(k)} aria-label={alts?.[k] ?? `画像 ${k + 1} / ${list.length}`} className={`relative shrink-0 snap-start ${thumb ? "h-16 min-w-11" : "h-40"} rounded-md border border-line bg-ground overflow-hidden ${right && k === 0 ? "ml-auto" : ""}`} style={{ width: (w / h) * frame, maxWidth: list.length > 1 ? "calc(100% - 24px)" : "100%" }}>
           <img src={P_SHOT(w, h, c)} alt="" className="w-full h-full object-contain" />
           {num && <span className="absolute left-1 top-1 rounded bg-raised px-1 font-mono text-[11px]">{k + 1}</span>}
         </button>))}
@@ -6672,6 +6724,47 @@ function PhoneQuestionSingleBlock({ ans, pick, setPick, free, setFree, a1, setA1
     </div>
   );
 }
+/* 選択肢と質問全体に画像を添えた質問。画像は選択肢の説明の下に高さ 4rem の縮小で並べ、画像がない選択肢は何も出さない。
+   画像を押しても選択肢は選ばず、画像のビューアで大きく開く (features/question-answer.md「質問と選択肢の画像」) */
+const PHONE_Q_IMGS = { a: [[1280, 800, "#2563eb"]], b: [[1280, 800, "#059669"]], q: [[1280, 800, "#4f46e5"]] };
+function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1, onSend, onCancel, onOpen, shared }) {
+  const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
+  const send = (choice) => { if (choice) setPick(choice); onSend(choice); };
+  const options = [
+    { k: "A", t: "1 画面に改善案ごとのカード", d: "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。", tag: "推奨", imgs: PHONE_Q_IMGS.a, alts: ["案 A の画像 1 / 1"] },
+    { k: "B", t: "一覧と詳細の 2 画面", d: "一覧で改善案を選び、詳細の画面で差分を読んで採用・却下を選びます。", tag: "", imgs: PHONE_Q_IMGS.b, alts: ["案 B の画像 1 / 1"] },
+    { k: "C", t: "左に一覧、右に詳細の 2 ペイン", d: "左の一覧で改善案を切り替えながら、右に選んだ改善案の差分を出します。", tag: "", imgs: null },
+  ];
+  return (
+    <div className="divide-y divide-line">
+      <div className="divide-y divide-line border-l-2 border-line pl-3">
+        <div className="py-2">
+          {ans && <p className="py-2 text-xs font-bold text-done">回答済み</p>}
+          <p className="font-bold">Q1. {shared ? "この画面の構成でよいですか?" : "改善案の画面 (PC) の構成を 3 案のどれにしますか?"}</p>
+          {shared && <div className="mt-1" data-sketch-change="question-images:質問全体の画像"><PImgs list={PHONE_Q_IMGS.q} num={false} thumb alts={["質問の画像 1 / 1"]} onOpen={(k) => onOpen(PHONE_Q_IMGS.q, k)} /></div>}
+          <div className="mt-1 divide-y divide-line">
+            {(shared ? [{ k: "A", t: "このままでよい", d: "いまの画面の構成のまま進めます。", tag: "推奨", imgs: null }, { k: "B", t: "変えたい", d: "変えたい点を入力欄に書きます。", tag: "", imgs: null }] : options).map((o) => (
+              <div key={o.k} className={pick === o.k ? "bg-sel" : ""}>
+                <button type="button" disabled={!!ans} onClick={() => send(o.k)} aria-pressed={pick === o.k} className={row}>
+                  <span className={`w-4 font-bold ${pick === o.k ? "text-accent" : ""}`}>{pick === o.k ? "✓" : ""}</span>
+                  <span className="flex-1"><span className="block font-medium">{o.k}. {o.t}{o.tag && <span className="ml-2 text-[12px] font-bold text-accent">{o.tag}</span>}</span><span className="block text-[12px] text-muted">{o.d}</span></span>
+                </button>
+                {o.imgs && <div className="pb-2 pl-6" data-sketch-change="question-images:選択肢の画像"><PImgs list={o.imgs} num={false} thumb alts={o.alts} onOpen={(k) => onOpen(o.imgs, k)} /></div>}
+              </div>
+            ))}
+            {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
+            {!ans && (free || a1) && <div className="py-2">
+              <textarea aria-label="Q1 に自由に答える" rows={2} value={a1} onChange={(e) => setA1(e.target.value)} placeholder="選択肢にない場合はここに書く" className="w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />
+              <button type="button" onClick={() => send()} className="mt-2 w-full min-h-[44px] py-2 text-left text-[15px] font-bold text-accent">確定</button>
+            </div>}
+          </div>
+          {ans && a1.trim() && <p className="mt-1 text-[14px]">→ あなたの回答: {a1}</p>}
+        </div>
+      </div>
+      {!ans && <div className="py-2"><button type="button" onClick={onCancel} className="w-full min-h-[44px] text-left text-[15px] text-wait">質問をキャンセル</button></div>}
+    </div>
+  );
+}
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
@@ -6953,6 +7046,16 @@ function Phone() {
                   <button type="button" data-sketch-change="merge-approval:PR を出してマージするボタン" className="mt-2 w-full min-h-[44px] rounded-lg border border-line bg-raised text-[15px] font-bold">PRマージ</button>
                 </>
               )}
+            </div>
+          </div>
+        ) : s.x.questionImages ? (
+          <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
+            <div className="border-l-2 border-line pl-3 space-y-2">
+              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
+              <p>改善案の画面の構成を決めてください。</p>
+            </div>
+            <div className="mt-3">
+              <PhoneQuestionImagesBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} shared={s.x.questionShared === true} onOpen={(list, k) => setViewer({ list, k })} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
             </div>
           </div>
         ) : s.x.questionSingle ? (
@@ -7812,6 +7915,8 @@ const SKETCH_VIEWS = {
   "pc-conv--question-answered": pc({ ...CONV_V, questionDemo: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--question-single": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question-single-answered": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す", images: 0 }] } }),
+  "pc-conv--question-images": pc({ ...CONV_V, questionImages: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question-image-shared": pc({ ...CONV_V, questionShared: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" } } }),
   "pc-conv--answers-answered": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG } }),
@@ -7947,6 +8052,8 @@ const SKETCH_VIEWS = {
   "phone-chat--question-single": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }]),
   "phone-chat--question-single-free": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.free1": true } }),
   "phone-chat--question-single-answered": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.ans": true, "phone.pick": "A" } }),
+  "phone-chat--question-images": phone([{ p: "chat", x: { ...LIST[1], questionImages: true } }]),
+  "phone-chat--question-image-shared": phone([{ p: "chat", x: { ...LIST[1], questionImages: true, questionShared: true } }]),
   "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
   "phone-chat--pr-creating": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-creating" } }]),
   "phone-chat--pr-waiting-ci": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-waiting-ci" } }]),

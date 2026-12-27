@@ -149,12 +149,14 @@ test.prop([
   fc.array(
     fc.record({
       text,
+      images: fc.option(fc.array(text, { minLength: 0, maxLength: 3 }), { nil: undefined }),
       options: fc.option(
         fc.array(
           fc.record({
             label: text,
             description: fc.option(text, { nil: undefined }),
             recommended: fc.option(fc.boolean(), { nil: undefined }),
+            images: fc.option(fc.array(text, { minLength: 0, maxLength: 3 }), { nil: undefined }),
           }),
           { minLength: 1, maxLength: 4 },
         ),
@@ -174,8 +176,10 @@ test.prop([
         label: option.label,
         description: option.description ?? "",
         ...(option.recommended ? { recommended: true } : {}),
+        ...(option.images?.length ? { images: option.images } : {}),
       })),
       multi_select: question.options ? (question.multi_select ?? false) : false,
+      ...(question.images?.length ? { images: question.images } : {}),
     })),
   );
 });

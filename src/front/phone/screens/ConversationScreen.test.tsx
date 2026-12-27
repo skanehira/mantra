@@ -1129,6 +1129,178 @@ it("（US-057）PC で AI の質問に答えると、スマホでもその質問
   });
 });
 
+describe("スマホの質問と選択肢の画像", () => {
+  const askedQuestion = (): Event =>
+    ({
+      type: "question",
+      seq: 2,
+      createdAt: 2000,
+      payload: {
+        request_id: "q-images",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "戻す方法は?",
+            header: "",
+            multi_select: false,
+            images: ["/tmp/phone-question.png", "data:image/png;base64,AAAA"],
+            options: [
+              { label: "A", description: "案 A の説明", images: ["docs/phone-a.png"] },
+              { label: "B", description: "案 B の説明" },
+            ],
+          },
+        ],
+      },
+    }) as never;
+
+  it("質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、画像を押すとその画像のビューアを開き、選択肢は選ばない", async () => {
+    const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+      userMessage(1, "決めて"),
+      askedQuestion(),
+    ]);
+    const navigation = await openTracked(fixture);
+    const group = screen.getByRole("group", { name: "Q1" });
+    const questionImage = within(group).getByRole("button", { name: "質問の画像 1 / 1" });
+    const optionImage = within(group).getByRole("button", { name: "案 A の画像 1 / 1" });
+    const optionButton = () =>
+      within(group)
+        .getAllByRole("button")
+        .find(
+          (button) =>
+            button.getAttribute("aria-pressed") !== null && button.textContent?.includes("A. A"),
+        )!;
+    expect({
+      questionHeight: getComputedStyle(questionImage).height,
+      questionMinWidth: getComputedStyle(questionImage).minWidth,
+      questionImage: questionImage.querySelector("img")?.getAttribute("src"),
+      questionImages: within(group).queryAllByRole("button", { name: /^質問の画像/ }).length,
+      optionImage: optionImage.querySelector("img")?.getAttribute("src"),
+      optionImageHeight: getComputedStyle(optionImage).height,
+      optionImages: within(group).queryAllByRole("button", { name: /^案 [A-Z] の画像/ }).length,
+      optionButtonHasImage: optionButton().contains(optionImage),
+      optionInsideImage: optionImage.contains(optionButton()),
+    }).toEqual({
+      questionHeight: "4rem",
+      questionMinWidth: "44px",
+      questionImage: "/api/local-images?path=%2Ftmp%2Fphone-question.png",
+      questionImages: 1,
+      optionImage: "/api/conversations/c1/files/image?path=docs%2Fphone-a.png",
+      optionImageHeight: "4rem",
+      optionImages: 1,
+      optionButtonHasImage: false,
+      optionInsideImage: false,
+    });
+
+    fireEvent.click(optionImage);
+    expect({
+      viewer: navigation.viewer(),
+      pressed: optionButton().getAttribute("aria-pressed"),
+      saved: fixture.api.saveAnswers.mock.calls,
+    }).toEqual({
+      viewer: {
+        images: [
+          {
+            url: "/api/conversations/c1/files/image?path=docs%2Fphone-a.png",
+            alt: "案 A の画像 1 / 1",
+          },
+        ],
+        index: 0,
+      },
+      pressed: "false",
+      saved: [],
+    });
+
+    fireEvent.click(questionImage);
+    expect(navigation.viewer()).toEqual({
+      images: [
+        {
+          url: "/api/local-images?path=%2Ftmp%2Fphone-question.png",
+          alt: "質問の画像 1 / 1",
+        },
+      ],
+      index: 0,
+    });
+    act(() => navigation.closeViewer());
+
+    await act(async () => {
+      fireEvent.click(optionButton());
+    });
+    expect({
+      pressed: optionButton().getAttribute("aria-pressed"),
+      saved: fixture.api.saveAnswers.mock.calls,
+    }).toEqual({
+      pressed: "true",
+      saved: [["c1", 2, { "0": { choices: ["A"], text: null } }]],
+    });
+  });
+
+  it("質問と選択肢の画像に無いファイルや外部の動画を渡されると枠に文を出し、押してもビューアを開かず、ローカルの動画は自動で繰り返し再生する", async () => {
+    const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+      userMessage(1, "決めて"),
+      {
+        type: "question",
+        seq: 2,
+        createdAt: 2000,
+        payload: {
+          request_id: "q-images-broken",
+          source: "ask_developer",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              images: ["/tmp/phone-missing.png"],
+              options: [
+                {
+                  label: "A",
+                  description: "案 A の説明",
+                  images: ["https://example.com/phone-video.webm", "/tmp/phone-movie.webm"],
+                },
+              ],
+            },
+          ],
+        },
+      } as never,
+    ]);
+    const navigation = await openTracked(fixture);
+    const group = screen.getByRole("group", { name: "Q1" });
+    const missing = within(group).getByRole("button", { name: "質問の画像 1 / 1" });
+    fireEvent.error(missing.querySelector("img")!);
+    const external = within(group).getByRole("button", { name: "案 A の画像 1 / 2" });
+    const local = within(group).getByRole("button", { name: "案 A の画像 2 / 2" });
+    const video = local.querySelector("video")!;
+    expect({
+      missing: missing.textContent,
+      external: external.textContent,
+      externalVideo: external.querySelector("video"),
+      localVideo: {
+        src: video.getAttribute("src"),
+        autoplay: video.autoplay,
+        loop: video.loop,
+        muted: video.muted,
+        controls: video.controls,
+        playsInline: video.playsInline,
+      },
+    }).toEqual({
+      missing: "画像が見つかりません",
+      external: "外部の動画は再生できません",
+      externalVideo: null,
+      localVideo: {
+        src: "/api/local-images?path=%2Ftmp%2Fphone-movie.webm",
+        autoplay: true,
+        loop: true,
+        muted: true,
+        controls: false,
+        playsInline: true,
+      },
+    });
+
+    fireEvent.click(missing);
+    fireEvent.click(external);
+    expect(navigation.viewer()).toBeNull();
+  });
+});
+
 describe("スマホの自由回答の画像", () => {
   const answerQuestion = (source?: "ask_developer"): Event =>
     ({

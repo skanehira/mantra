@@ -3,7 +3,13 @@ import { changesAgentSettings, toolResultLines, type Answers } from "../../../sh
 import { formatAnswerValue, sendsOnConfirm } from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
 import { isLaunchTool } from "../../../shared/conversation/subagents";
-import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
+import {
+  optionDisplayName,
+  optionSymbol,
+  questionCallDisplay,
+} from "../../../shared/recap/tool-questions";
+import { imageUrl } from "../files/markdown-images";
+import { modalQuestionImages, type QuestionImage } from "../files/question-images";
 import { bandAfter, type Band } from "../../buffer/band";
 import type { LineInfo, OpenImages, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
@@ -363,6 +369,19 @@ export function questionPrefix(line: LineInfo): number {
 function withoutLeadingQuestionNumber(question: string): string {
   return question.replace(/^\s*Q\d+(?:\s*[.:：．)）]\s*|\s+)/i, "");
 }
+function questionImages(
+  locations: readonly string[] | undefined,
+  conversationId: string | undefined,
+  alt: (index: number, count: number) => string,
+): QuestionImage[] {
+  const base = conversationId ? { conversation: conversationId } : null;
+  const urls = (locations ?? []).flatMap((location) => {
+    const url = imageUrl(location, base);
+    return url === null ? [] : [url];
+  });
+  return urls.map((url, index) => ({ url, alt: alt(index + 1, urls.length) }));
+}
+
 export function questionDisplayLines(
   question: Extract<Event, { type: "question" }>,
   answers: Answers,
@@ -371,12 +390,48 @@ export function questionDisplayLines(
   openImages?: OpenImages,
 ): ConversationLine[] {
   const pending = display === "pending";
+  const openQuestionImagesFor = (images: readonly QuestionImage[]): (() => void) | undefined =>
+    openImages && images.length
+      ? () => {
+          const shown = modalQuestionImages(images);
+          if (shown.length)
+            openImages(
+              shown.map(({ url }) => url),
+              0,
+            );
+        }
+      : undefined;
   const lines = question.payload.questions.flatMap((item, index): LineInfo[] => {
     const answer = answers[index];
     const hasOptions = item.options.length > 0;
+    const itemImages = questionImages(
+      item.images,
+      conversationId,
+      (k, n) => `質問の画像 ${k} / ${n}`,
+    );
+    const openItemImages = openQuestionImagesFor(itemImages);
+    const askLines = splitLines({
+      kind: "ask",
+      text: `Q${index + 1}. ${withoutLeadingQuestionNumber(item.question)}`,
+      seq: question.seq,
+      markdown: true,
+    }).map((line) =>
+      openItemImages ? { ...line, open: openItemImages, openQuestionImages: openItemImages } : line,
+    );
+    if (itemImages.length)
+      askLines[askLines.length - 1] = {
+        ...askLines[askLines.length - 1]!,
+        questionImages: { images: itemImages },
+      };
     const choices = item.options.map((option, choice): LineInfo => {
       const name = optionDisplayName(option, choice);
       const selected = answer?.choices.includes(option.label) ?? false;
+      const optionImages = questionImages(
+        option.images,
+        conversationId,
+        (k, n) => `案 ${optionSymbol(choice)} の画像 ${k} / ${n}`,
+      );
+      const openOptionImages = openQuestionImagesFor(optionImages);
       return {
         kind: "menu",
         text: name,
@@ -390,6 +445,15 @@ export function questionDisplayLines(
         done: display === "retired" ? false : selected,
         group: `question:${index}:${choice}`,
         seq: question.seq,
+        ...(openOptionImages ? { openQuestionImages: openOptionImages } : {}),
+        ...(optionImages.length
+          ? {
+              questionImages: {
+                images: optionImages,
+                ...(choice === item.options.length - 1 ? { last: true as const } : {}),
+              },
+            }
+          : {}),
       };
     });
     const freeRow: LineInfo[] = pending
@@ -440,12 +504,7 @@ export function questionDisplayLines(
       }
     }
     return [
-      ...splitLines({
-        kind: "ask",
-        text: `Q${index + 1}. ${withoutLeadingQuestionNumber(item.question)}`,
-        seq: question.seq,
-        markdown: true,
-      }),
+      ...askLines,
       ...choices,
       ...freeRow,
       ...(display === "retired" && !hasOptions

@@ -929,6 +929,7 @@ type KeymapEntry = {
 | `gf` | `files.open-path` | カーソルの下の語をパスとして、会話の横に開く (`features/files.md`「会話の横に開く」) | Normal (会話) | `files` |
 | `Ctrl+w o` | `win.only` | 会話の横のファイルを閉じる。横のファイルで押すと、そのファイルを画面いっぱいに開く | Normal (会話、会話の横のファイル) | `buffer-ui` (呼ぶ)、`files` (閉じる・開く) |
 | `go` | `link.open` | カーソルの下のリンクを開く | Normal (会話・スレッド・サブエージェント・Markdown ファイル) | `files` |
+| `gi` | `question.image.open` | 質問と選択肢の画像を開く。画像の無い行では何もしない | Normal (質問と選択肢の行) | `question-answer` |
 | `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話) | `conversation` |
 | `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話) | `conversation` |
 | `zo` | `stock.quote.expand` | ストックの 1 件の表示の引用元を全文に開く。引用の行が 3 行以上のときだけ | Normal (ストックの 1 件の表示) | `stock-thread` |
@@ -1083,7 +1084,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | 節 | 動作の名前 |
 | --- | --- |
-| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`notifications.open`、`switcher.open` |
+| 開く・戻る | `open`、`back`、`view.prev`、`jump.back`、`home`、`conversation.new`、`conversation.close`、`files.open-path`、`link.open`、`question.image.open`、`notifications.open`、`switcher.open` |
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`win.resize`、`win.resize.narrow`、`win.resize.widen`、`win.resize.shorter`、`win.resize.taller`、`win.resize.leave`、`win.move.left`、`win.move.right`、`win.move.up`、`win.move.down`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |

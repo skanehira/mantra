@@ -58,6 +58,7 @@ const normal: [string, string][] = [
   ["[t", "timeline.prev"],
   ["gf", "files.open-path"],
   ["go", "link.open"],
+  ["gi", "question.image.open"],
   ["zo", "diff.expand"],
   ["zc", "diff.collapse"],
   ["zo", "stock.quote.expand"],

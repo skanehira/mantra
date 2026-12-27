@@ -56,9 +56,11 @@ export const questionsSchema = z.array(
         label: z.string(),
         description: z.string(),
         recommended: z.boolean().optional(),
+        images: z.array(z.string()).optional(),
       }),
     ),
     multi_select: z.boolean(),
+    images: z.array(z.string()).optional(),
   }),
 );
 export const answersSchema = z.record(

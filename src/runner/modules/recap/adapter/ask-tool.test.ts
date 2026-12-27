@@ -35,9 +35,9 @@ it("ask_developer は会話とスレッドの両方に渡す", () => {
   expect(registry.all("thread").map(({ name }) => name)).toContain("ask_developer");
 });
 
-it("ask_developer の説明は、選択肢と推奨を構造で渡し、回答が届くまで待つよう求める", () => {
+it("ask_developer の説明は、選択肢と推奨と画像を構造で渡し、回答が届くまで待つよう求める", () => {
   expect(askTool().tool.description).toBe(
-    "開発者に判断を求める質問を 1 件ずつ渡します。選べる案があるときは options に案の名前と、選んだときに起きることを入れ、推奨の案に recommended を付けます。渡した質問は、画面の質問の区画と一覧の「判断待ち」に出て、開発者に通知されます。手で済む頼みごとと知らせは渡さず、発言に書いてください。回答が届くまで待ち、回答を読んでから続きを進めてください。サブエージェントからは呼ばず、この会話で呼んでください",
+    "開発者に判断を求める質問を 1 件ずつ渡します。選べる案があるときは options に案の名前と、選んだときに起きることを入れ、推奨の案に recommended を付けます。画面の画像や動画は、質問全体なら質問の images に、選択肢の画面ならその選択肢の images に、パスか URL を入れて渡します。画像がない質問と選択肢には images を付けません。渡した質問は、画面の質問の区画と一覧の「判断待ち」に出て、開発者に通知されます。手で済む頼みごとと知らせは渡さず、発言に書いてください。回答が届くまで待ち、回答を読んでから続きを進めてください。サブエージェントからは呼ばず、この会話で呼んでください",
   );
 });
 
@@ -63,6 +63,41 @@ it("ask_developer は質問と選択肢を question の記録の形で渡し、�
       ],
       multi_select: false,
     },
+  ]);
+});
+
+it("ask_developer は質問全体と選択肢の画像の場所を question の記録に写し、空の配列は写さない", async () => {
+  const { tool, ask } = askTool();
+
+  await tool.handler(
+    {
+      questions: [
+        {
+          text: "問い",
+          images: ["/tmp/a.png", "docs/b.png"],
+          options: [
+            { label: "A", images: ["~/c.png"] },
+            { label: "B", images: [] },
+          ],
+        },
+        { text: "画像なし", images: [] },
+      ],
+    },
+    context,
+  );
+
+  expect(ask).toHaveBeenCalledWith("c", [
+    {
+      question: "問い",
+      header: "",
+      options: [
+        { label: "A", description: "", images: ["~/c.png"] },
+        { label: "B", description: "" },
+      ],
+      multi_select: false,
+      images: ["/tmp/a.png", "docs/b.png"],
+    },
+    { question: "画像なし", header: "", options: [], multi_select: false },
   ]);
 });
 
@@ -161,6 +196,23 @@ it.each([
     [{ text: "問い", options: [{ label: "A", description: "あ".repeat(500) }] }],
   ],
   ["text 2,000 字", [{ text: "あ".repeat(2000) }]],
+  ["画像 20 枚", [{ text: "問い", images: Array.from({ length: 20 }, (_, i) => `/tmp/${i}.png`) }]],
+  [
+    "質問と選択肢の画像が合わせて 20 枚",
+    [
+      {
+        text: "問い",
+        images: ["/tmp/q.png"],
+        options: [
+          {
+            label: "A",
+            images: Array.from({ length: 19 }, (_, i) => `/tmp/${i}.png`),
+          },
+        ],
+      },
+    ],
+  ],
+  ["画像の場所 2,000 字", [{ text: "問い", images: [`/${"a".repeat(1999)}`] }]],
   [
     "options ありで multi_select を真",
     [{ text: "問い", options: [{ label: "A" }], multi_select: true }],
@@ -186,6 +238,29 @@ it.each([
   ],
   ["text 0 字", [{ text: "" }]],
   ["text 2,001 字", [{ text: "あ".repeat(2001) }]],
+  ["画像 21 枚", [{ text: "問い", images: Array.from({ length: 21 }, (_, i) => `/tmp/${i}.png`) }]],
+  [
+    "質問と選択肢の画像が合わせて 21 枚",
+    [
+      {
+        text: "問い",
+        images: ["/tmp/q.png"],
+        options: [
+          {
+            label: "A",
+            images: Array.from({ length: 20 }, (_, i) => `/tmp/${i}.png`),
+          },
+        ],
+      },
+    ],
+  ],
+  ["画像の場所 0 字", [{ text: "問い", images: [""] }]],
+  ["画像の場所 2,001 字", [{ text: "問い", images: [`/${"a".repeat(2000)}`] }]],
+  ["画像の場所に改行", [{ text: "問い", images: ["/tmp/a\nb.png"] }]],
+  [
+    "選択肢の画像の場所に改行",
+    [{ text: "問い", options: [{ label: "A", images: ["/tmp/a\nb.png"] }] }],
+  ],
   [
     "recommended が 2 件",
     [

@@ -148,6 +148,111 @@ export function ImageStrip({
   );
 }
 
+const questionFrameRem = 4;
+const questionLoadingRem = 6;
+
+function QuestionFrame({
+  image,
+  many,
+  onOpen,
+  onFailed,
+}: {
+  image: ViewerImage;
+  many: boolean;
+  onOpen: () => void;
+  onFailed: (url: string) => void;
+}) {
+  const [size, setSize] = useState(() => loadedSize(image.url) ?? null);
+  const external = isExternalVideoUrl(image.url);
+  const [failed, setFailed] = useState(external);
+  const width = failed
+    ? undefined
+    : size && size.height > 0
+      ? `${(size.width / size.height) * questionFrameRem}rem`
+      : `${questionLoadingRem}rem`;
+  return (
+    <button
+      type="button"
+      aria-label={image.alt}
+      className="relative shrink-0 snap-start overflow-hidden rounded-md border border-line bg-ground"
+      style={{
+        width,
+        minWidth: "44px",
+        height: `${questionFrameRem}rem`,
+        maxWidth: many ? "calc(100% - 24px)" : "100%",
+      }}
+      onClick={onOpen}
+    >
+      {failed ? (
+        <span className="grid h-full place-items-center px-3 text-[13px] text-muted">
+          {external ? EXTERNAL_VIDEO_MESSAGE : "画像が見つかりません"}
+        </span>
+      ) : isLocalVideoUrl(image.url) ? (
+        <video
+          src={image.url}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="h-full w-full object-contain"
+          onLoadedMetadata={(event) => {
+            recordSize(image.url, event.currentTarget);
+            setSize(loadedSize(image.url) ?? null);
+          }}
+          onError={() => {
+            setFailed(true);
+            onFailed(image.url);
+          }}
+        />
+      ) : (
+        <img
+          src={image.url}
+          alt={image.alt}
+          loading="lazy"
+          {...referrer(image.url)}
+          className="h-full w-full object-contain"
+          onLoad={(event) => {
+            recordSize(image.url, event.currentTarget);
+            setSize(loadedSize(image.url) ?? null);
+          }}
+          onError={() => {
+            setFailed(true);
+            onFailed(image.url);
+          }}
+        />
+      )}
+    </button>
+  );
+}
+
+export function QuestionImageStrip({
+  images,
+  onOpen,
+  onFailed = ignoreFailure,
+}: {
+  images: readonly ViewerImage[];
+  onOpen: (index: number) => void;
+  onFailed?: (url: string) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="画像の並び"
+      className="flex snap-x snap-mandatory gap-2 self-stretch overflow-x-auto py-1 select-none"
+    >
+      {images.map((image, index) => (
+        <QuestionFrame
+          key={`${index}:${image.url}`}
+          image={image}
+          many={images.length > 1}
+          onOpen={() => onOpen(index)}
+          onFailed={onFailed}
+        />
+      ))}
+    </div>
+  );
+}
+
 const unchanged = () => 0;
 
 export function useViewerScope(closeViewer: () => void): void {

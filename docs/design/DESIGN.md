@@ -266,6 +266,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 - 画像は、画面のサーバーが受け取った貼り付けた画像と回答の画像、ランナーが保存するツールの結果の画像を、同じ口 (`src/shared/images/store.ts`) で保存する。PNG は可逆 WebP に変換してから保存し、変換できない PNG は元のまま保存する。`media_type` は保存したバイト列の形式で、読み出しは保存した `media_type` と `data` を返す
 - `conversation_images` は `(conversation_id, image_id)` を主キーにするので、同じ会話の同じ画像の識別子には上書きできない。会話を消すと会話の対応を消し、参照が残らない実体を `image_blobs` から消す。スレッドの会話から引くときは、自分の会話に無ければ元の会話の画像を探す
 - `drafts.images`、`queued_instructions.images` と `delivery_context` の `original.images`、`stock_items.images`、`pending_answers.answers` の `images`、`answer` の記録の `images`、`user_message` と `tool_result` の記録の `images` は、画像の識別子で会話ごとの画像を指す。ストックの件の画像は、件を持つ会話の画像として持つ (`features/stock-thread.md`「画像の持ち方」)
+- 質問と選択肢の画像は、`question` の記録の `questions` に場所の文字列の配列で持つ。会話ごとの画像の識別子を使わず、画像の実体を保存しない (`features/question-answer.md`「質問と選択肢の画像」)
 - 日本語入力の学習は `ime_learning` にファイルごとの行で持つ。学習の 3 ファイルのうち、あるファイルだけが行を持つ
 - どの列をどちらのプロセスが書くかは `features/runtime.md`「書くプロセスの分担」が正本である。同じ列を 2 つのプロセスが書くのは、分担の表に挙げた列だけとし、その更新は元の値を条件にして、前の変化を上書きしないようにする
 - `conversations.run_state` は `idle` / `working` / `waiting_answer` / `waiting_permission` / `stopped` / `failed` / `usage_limited` とする。一覧の行のセクション (判断待ち・指示待ち・作業中) は、この値と `questions`、裏のタスクの数 (`background_tasks`) と待っている内訳 (`background_wait`)、会話の工程と PR の段階から求める (決まりは `features/inbox.md`)
@@ -506,8 +507,8 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/conversations/:id/files` | ファイルツリー | `features/files.md` |
 | GET | `/api/conversations/:id/files/content` | ファイルの中身。回答のパスから開く、作業ディレクトリの外のファイルも読む | `features/files.md` |
 | POST | `/api/conversations/:id/files/open` | ファイルツリーの行のファイルかフォルダを、画面のサーバーが動く Mac の open コマンドで開く | `features/files.md` |
-| GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像と動画のファイル (Markdown の相対パスの画像) | `features/files.md` |
-| GET | `/api/local-images` | ローカルの画像と動画のファイル (Markdown の絶対パスの画像。置き場所を問わず、画像と動画のファイルだけを返す) | `features/files.md` |
+| GET | `/api/conversations/:id/files/image` | 作業ディレクトリの中の画像と動画のファイル (Markdown の相対パスの画像と、質問と選択肢の画像の相対パス) | `features/files.md` |
+| GET | `/api/local-images` | ローカルの画像と動画のファイル (Markdown の絶対パスの画像と、質問と選択肢の画像の絶対パス。置き場所を問わず、画像と動画のファイルだけを返す) | `features/files.md` |
 | GET | `/api/conversations/:id/search` | ファイルの中身と名前の検索 | `features/files.md` |
 | GET | `/api/conversations/:id/changes` | AI が変えた箇所 | `features/files.md` |
 | GET | `/api/projects/:id/files` | プロジェクトのディレクトリのファイルツリー | `features/files.md` |

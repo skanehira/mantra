@@ -118,7 +118,7 @@ stateDiagram-v2
 | 状況をつかむ | [ステータス行](features/status-line.md) | 画面の下に経過時間・コンテキスト・利用枠・モデルを出す |
 | 会話する | [会話](features/conversation.md) | AI に指示を送り、出力を読み、質問に答える |
 | 会話する | [worktree を裏で作る](features/worktree-preparation.md) | 作成中の指示を預け、終わったら AI に届ける |
-| 会話する | [質問への回答](features/question-answer.md) | 選択肢を読みやすくし、1 問は決めると送る。画像を添える |
+| 会話する | [質問への回答](features/question-answer.md) | 選択肢と画像を並べ、1 問は決めると送る。画像を添える |
 | 会話する | [設計から実装へ](features/design-implementation.md) | 設計の会話を完了にし、同じ worktree とブランチで別の会話から実装する |
 | 会話する | [マージ承認](features/merge-approval.md) | ローカルか PR で CI がパスしたら merge するかを選び、失敗を直してマージする |
 | 会話する | [AI が新しい会話を作る](features/conversation-creation.md) | issue ごとに会話と worktree を作る |

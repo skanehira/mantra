@@ -63,7 +63,14 @@ import {
   type ConversationLine,
 } from "../../lib/conversation/lines";
 import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
-import { optionDisplayName, questionCallDisplay } from "../../../shared/recap/tool-questions";
+import {
+  optionDisplayName,
+  optionSymbol,
+  questionCallDisplay,
+} from "../../../shared/recap/tool-questions";
+import { imageUrl } from "../../lib/files/markdown-images";
+import { isExternalVideoUrl } from "../../buffer/image-item";
+import type { ViewerImage } from "../routes";
 import { hasMatch as textHasMatch } from "../../lib/conversation/search-picker";
 import { relatedTargets } from "../../lib/conversation/related";
 import type { ProgressApi } from "../../lib/conversation/work-monitor";
@@ -101,7 +108,7 @@ import {
   type ObserveOverflow,
   type ThreadImage,
 } from "../../components/stock/thread-parts";
-import { AttachedImages, ImageStrip, useViewerScope } from "../images";
+import { AttachedImages, ImageStrip, QuestionImageStrip, useViewerScope } from "../images";
 import {
   hasWideBlock,
   Markdown,
@@ -1041,6 +1048,7 @@ function QuestionBlock({
   state,
   answers,
   conversation,
+  conversationId: conversationIdProp,
   terms,
   onOpenImages,
 }: {
@@ -1048,17 +1056,39 @@ function QuestionBlock({
   state: "pending" | "answered" | "retired";
   answers: Answers;
   conversation?: PhoneConversation | null;
+  conversationId?: string;
   terms?: readonly string[];
   onOpenImages: OpenImages;
 }) {
   const pending = state === "pending";
   const [openFree, setOpenFree] = useState<Record<number, boolean>>({});
+  const [failedImages, setFailedImages] = useState<ReadonlySet<string>>(new Set());
   const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
   const count = answeredCount(answers);
   const total = question.payload.questions.length;
   const imageAllowed = question.payload.source === "ask_developer";
   const confirmSend = sendsOnConfirm(question.payload);
   const busy = (conversation?.sending ?? false) || (conversation?.retracting ?? false);
+  const conversationId = conversation?.store.id ?? conversationIdProp ?? "";
+  const base = conversationId ? { conversation: conversationId } : null;
+  const questionImagesFor = (
+    locations: readonly string[] | undefined,
+    alt: (index: number, count: number) => string,
+  ): ViewerImage[] => {
+    const urls = (locations ?? []).flatMap((location) => {
+      const url = imageUrl(location, base);
+      return url === null ? [] : [url];
+    });
+    return urls.map((url, imageIndex) => ({ url, alt: alt(imageIndex + 1, urls.length) }));
+  };
+  const openImages = (images: readonly ViewerImage[], clicked: ViewerImage) => {
+    const shown = images.filter(({ url }) => !failedImages.has(url) && !isExternalVideoUrl(url));
+    const index = shown.indexOf(clicked);
+    if (index >= 0) onOpenImages(shown, index);
+  };
+  const failImage = (url: string) => {
+    setFailedImages((current) => new Set(current).add(url));
+  };
   return (
     <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
       <div className="border-l-2 border-line pl-3">
@@ -1074,6 +1104,10 @@ function QuestionBlock({
                 alt: `画像 ${imageIndex + 1} / ${images.length}`,
               }))
             : [];
+          const itemImages = questionImagesFor(
+            item.images,
+            (imageIndex, imageCount) => `質問の画像 ${imageIndex} / ${imageCount}`,
+          );
           const showInput =
             pending &&
             (hasOptions ? openFree[index] === true || text !== "" || images.length > 0 : true);
@@ -1082,37 +1116,63 @@ function QuestionBlock({
               <p className="break-words font-bold">
                 Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
               </p>
+              {itemImages.length ? (
+                <div className="mt-1">
+                  <QuestionImageStrip
+                    images={itemImages}
+                    onOpen={(imageIndex) => openImages(itemImages, itemImages[imageIndex]!)}
+                    onFailed={failImage}
+                  />
+                </div>
+              ) : null}
               <div className="mt-1 divide-y divide-line">
                 {item.options.map((option, choice) => {
                   const selected = answer?.choices.includes(option.label) ?? false;
+                  const optionImages = questionImagesFor(
+                    option.images,
+                    (imageIndex, imageCount) =>
+                      `案 ${optionSymbol(choice)} の画像 ${imageIndex} / ${imageCount}`,
+                  );
                   return (
-                    <button
-                      key={option.label}
-                      type="button"
-                      aria-pressed={selected}
-                      disabled={!pending || busy}
-                      className={`flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px] disabled:text-muted ${selected ? "bg-sel" : ""}`}
-                      onClick={() =>
-                        conversation?.choose(question, index, option.label, item.multi_select)
-                      }
-                    >
-                      <span className="min-w-0 flex-1 break-words">
-                        <span
-                          className={`block break-words font-medium ${selected ? "text-accent" : ""}`}
-                        >
-                          {selected ? "✓ " : ""}
-                          <HighlightedText
-                            text={optionDisplayName(option, choice)}
-                            terms={terms ?? []}
-                          />
-                        </span>
-                        {option.description ? (
-                          <span className="block break-words text-[12px] text-muted">
-                            <HighlightedText text={option.description} terms={terms ?? []} />
+                    <div key={option.label} className={selected ? "bg-sel" : ""}>
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={!pending || busy}
+                        className="flex min-h-[44px] w-full items-start gap-2 px-0 py-2 text-left text-[15px] disabled:text-muted"
+                        onClick={() =>
+                          conversation?.choose(question, index, option.label, item.multi_select)
+                        }
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          <span
+                            className={`block break-words font-medium ${selected ? "text-accent" : ""}`}
+                          >
+                            {selected ? "✓ " : ""}
+                            <HighlightedText
+                              text={optionDisplayName(option, choice)}
+                              terms={terms ?? []}
+                            />
                           </span>
-                        ) : null}
-                      </span>
-                    </button>
+                          {option.description ? (
+                            <span className="block break-words text-[12px] text-muted">
+                              <HighlightedText text={option.description} terms={terms ?? []} />
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                      {optionImages.length ? (
+                        <div className="pb-2">
+                          <QuestionImageStrip
+                            images={optionImages}
+                            onOpen={(imageIndex) =>
+                              openImages(optionImages, optionImages[imageIndex]!)
+                            }
+                            onFailed={failImage}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
                   );
                 })}
                 {pending ? (
@@ -3583,6 +3643,7 @@ function PreviewEvent({
         state={answers ? "answered" : "retired"}
         answers={answers ?? {}}
         conversation={null}
+        conversationId={id}
         terms={terms}
         onOpenImages={onOpenImages}
       />

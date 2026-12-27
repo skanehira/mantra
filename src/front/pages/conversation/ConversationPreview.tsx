@@ -68,7 +68,7 @@ function previewLines(
     } else if (event.type === "tool_use") {
       lines = noHighlight(historyToolLines(event, id, preview.cwd, null));
     } else if (event.type === "question") {
-      lines = questionDisplayLines(event, {}, "retired");
+      lines = questionDisplayLines(event, {}, "retired", preview.id ?? undefined);
     } else if (event.type === "permission_request" && retiredPermissions.has(event.seq)) {
       lines = [retiredPermissionLine(event)];
     } else if (event.type === "diff") {

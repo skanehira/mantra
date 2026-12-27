@@ -91,6 +91,7 @@ import {
 } from "./markdown";
 import { imageResized } from "./image-item";
 import { imagesAtCursor, imagesAtElement, isMarkdownImage } from "../lib/files/markdown-images";
+import { questionImageOpener } from "../lib/files/question-images";
 import {
   diagramsAtCursor,
   diagramsAtElement,
@@ -851,6 +852,7 @@ export function Buffer({
       flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(tailResizeFollow),
+      questionImageOpener.of((urls, index) => controller?.openImageModal(urls, index)),
       display.of(config.display ?? []),
       ...(workingHost
         ? [workingDisplay(workingHost), EditorView.scrollHandler.of(revealTailOnScroll)]

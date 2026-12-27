@@ -113,6 +113,8 @@ export type LineInfo = {
   seqs?: number[];
   lineNumber?: number;
   belowImage?: { url: string; alt: string; onLoad?: () => void; onError?: () => void };
+  questionImages?: { images: readonly { url: string; alt: string }[]; last?: true };
+  openQuestionImages?: () => void;
   designDiff?: { path: string; newNo?: number; row?: { side: "old" | "new"; line: number } };
   noQuote?: true;
   markdown?: true;

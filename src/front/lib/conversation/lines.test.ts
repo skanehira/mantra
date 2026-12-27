@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { toolResultLineCount } from "../../../shared/events";
 import { eventLines, questionDisplayLines, type ResultSource } from "./lines";
+import { markQuestionImageFailed } from "../files/question-images";
 import type { Event } from "./types";
 
 const event = (seq: number, value: Omit<Event, "seq" | "createdAt">): Event =>
@@ -728,6 +729,335 @@ describe("回答の画像", () => {
         .filter((line) => line.kind === "text" || line.kind === "image")
         .map(({ kind, text }) => ({ kind, text })),
     ).toEqual([{ kind: "text", text: "→ あなたの回答: 文" }]);
+  });
+});
+
+describe("質問と選択肢の画像", () => {
+  const asked = (
+    question: string,
+    options: {
+      label: string;
+      description?: string;
+      images?: string[];
+    }[],
+    images?: string[],
+  ) =>
+    event(2, {
+      type: "question",
+      payload: {
+        request_id: "q",
+        source: "ask_developer",
+        questions: [
+          {
+            question,
+            header: "",
+            multi_select: false,
+            options: options.map((option) => ({
+              label: option.label,
+              description: option.description ?? "",
+              ...(option.images ? { images: option.images } : {}),
+            })),
+            ...(images ? { images } : {}),
+          },
+        ],
+      },
+    }) as Extract<Event, { type: "question" }>;
+
+  it("質問全体の画像は質問の文の最後の行の下に読み込みの URL で付け、data: と file: は並びに出さない", () => {
+    const opened: { urls: readonly string[]; index: number }[] = [];
+    const question = asked(
+      "質問\n続きの文",
+      [],
+      [
+        "/tmp/q.png",
+        "~/q.png",
+        "docs/q.png",
+        "https://example.com/q.png",
+        "data:image/png;base64,AAAA",
+        "file:///tmp/q.png",
+      ],
+    );
+    const lines = questionDisplayLines(question, {}, "pending", "c1", (urls, index) =>
+      opened.push({ urls, index }),
+    );
+    expect(
+      lines.map(({ kind, text, questionImages, open }) => ({
+        kind,
+        text,
+        questionImages,
+        hasOpen: open !== undefined,
+      })),
+    ).toEqual([
+      { kind: "ask", text: "Q1. 質問", questionImages: undefined, hasOpen: true },
+      {
+        kind: "text",
+        text: "続きの文",
+        questionImages: {
+          images: [
+            { url: "/api/local-images?path=%2Ftmp%2Fq.png", alt: "質問の画像 1 / 4" },
+            { url: "/api/local-images?path=~%2Fq.png", alt: "質問の画像 2 / 4" },
+            {
+              url: "/api/conversations/c1/files/image?path=docs%2Fq.png",
+              alt: "質問の画像 3 / 4",
+            },
+            { url: "https://example.com/q.png", alt: "質問の画像 4 / 4" },
+          ],
+        },
+        hasOpen: true,
+      },
+      { kind: "menu", text: "回答を書く", questionImages: undefined, hasOpen: false },
+      { kind: "menu", text: "質問をキャンセル", questionImages: undefined, hasOpen: false },
+    ]);
+    void lines[0]!.open?.();
+    void lines[1]!.open?.();
+    expect(opened).toEqual([
+      {
+        urls: [
+          "/api/local-images?path=%2Ftmp%2Fq.png",
+          "/api/local-images?path=~%2Fq.png",
+          "/api/conversations/c1/files/image?path=docs%2Fq.png",
+          "https://example.com/q.png",
+        ],
+        index: 0,
+      },
+      {
+        urls: [
+          "/api/local-images?path=%2Ftmp%2Fq.png",
+          "/api/local-images?path=~%2Fq.png",
+          "/api/conversations/c1/files/image?path=docs%2Fq.png",
+          "https://example.com/q.png",
+        ],
+        index: 0,
+      },
+    ]);
+
+    const onlyUnreadable = questionDisplayLines(
+      asked("質問", [], ["data:image/png;base64,AAAA", "file:///tmp/q.png"]),
+      {},
+      "pending",
+      "c1",
+      (urls, index) => opened.push({ urls, index }),
+    );
+    expect(
+      onlyUnreadable.map(({ kind, text, questionImages, open }) => ({
+        kind,
+        text,
+        questionImages,
+        hasOpen: open !== undefined,
+      })),
+    ).toEqual([
+      { kind: "ask", text: "Q1. 質問", questionImages: undefined, hasOpen: false },
+      { kind: "menu", text: "回答を書く", questionImages: undefined, hasOpen: false },
+      { kind: "menu", text: "質問をキャンセル", questionImages: undefined, hasOpen: false },
+    ]);
+  });
+
+  it("選択肢の画像はその選択肢の行の下に案の記号で付け、画像がない選択肢には付けず、Enter の動きは選択肢のままにする", () => {
+    const question = asked(
+      "質問",
+      [
+        { label: "A", description: "案 A", images: ["/tmp/a.png", "https://example.com/a.webm"] },
+        { label: "B", description: "案 B" },
+        { label: "C", description: "案 C", images: ["docs/c.png"] },
+      ],
+      ["https://example.com/q.webm"],
+    );
+    const lines = questionDisplayLines(question, {}, "pending", "c1", () => {});
+    expect(
+      lines.map(({ kind, text, action, questionImages, open, openQuestionImages }) => ({
+        kind,
+        text,
+        action,
+        questionImages,
+        hasOpen: open !== undefined,
+        hasOpenQuestionImages: openQuestionImages !== undefined,
+      })),
+    ).toEqual([
+      {
+        kind: "ask",
+        text: "Q1. 質問",
+        action: undefined,
+        questionImages: {
+          images: [{ url: "https://example.com/q.webm", alt: "質問の画像 1 / 1" }],
+        },
+        hasOpen: true,
+        hasOpenQuestionImages: true,
+      },
+      {
+        kind: "menu",
+        text: "A. A",
+        action: "conversation.choice.0.0",
+        questionImages: {
+          images: [
+            { url: "/api/local-images?path=%2Ftmp%2Fa.png", alt: "案 A の画像 1 / 2" },
+            { url: "https://example.com/a.webm", alt: "案 A の画像 2 / 2" },
+          ],
+        },
+        hasOpen: false,
+        hasOpenQuestionImages: true,
+      },
+      {
+        kind: "menu",
+        text: "B. B",
+        action: "conversation.choice.0.1",
+        questionImages: undefined,
+        hasOpen: false,
+        hasOpenQuestionImages: false,
+      },
+      {
+        kind: "menu",
+        text: "C. C",
+        action: "conversation.choice.0.2",
+        questionImages: {
+          images: [
+            {
+              url: "/api/conversations/c1/files/image?path=docs%2Fc.png",
+              alt: "案 C の画像 1 / 1",
+            },
+          ],
+          last: true,
+        },
+        hasOpen: false,
+        hasOpenQuestionImages: true,
+      },
+      {
+        kind: "menu",
+        text: "選択肢にない (自由に書く)",
+        action: "conversation.answer.0",
+        questionImages: undefined,
+        hasOpen: false,
+        hasOpenQuestionImages: false,
+      },
+      {
+        kind: "menu",
+        text: "質問をキャンセル",
+        action: "conversation.question.cancel",
+        questionImages: undefined,
+        hasOpen: false,
+        hasOpenQuestionImages: false,
+      },
+    ]);
+  });
+
+  it("質問の文の複数行すべてに openQuestionImages を付け、呼ぶと質問全体の画像を先頭から開く", () => {
+    const opened: { urls: readonly string[]; index: number }[] = [];
+    const lines = questionDisplayLines(
+      asked("質問\n続きの文", [], ["/tmp/q1.png", "/tmp/q2.png"]),
+      {},
+      "pending",
+      "c1",
+      (urls, index) => opened.push({ urls, index }),
+    );
+    const questionLines = lines.filter((line) => line.kind === "ask" || line.text === "続きの文");
+    expect(questionLines.map((line) => line.openQuestionImages !== undefined)).toEqual([
+      true,
+      true,
+    ]);
+    for (const line of questionLines) line.openQuestionImages?.();
+    expect(opened).toEqual([
+      {
+        urls: ["/api/local-images?path=%2Ftmp%2Fq1.png", "/api/local-images?path=%2Ftmp%2Fq2.png"],
+        index: 0,
+      },
+      {
+        urls: ["/api/local-images?path=%2Ftmp%2Fq1.png", "/api/local-images?path=%2Ftmp%2Fq2.png"],
+        index: 0,
+      },
+    ]);
+  });
+
+  it("選択肢の行の openQuestionImages はその選択肢の画像だけを先頭から開き、読み込めなかった画像と外部の動画は並べず、並べるものが無ければ開かない", () => {
+    const opened: { urls: readonly string[]; index: number }[] = [];
+    markQuestionImageFailed("/api/local-images?path=%2Ftmp%2Ffailed.png");
+    markQuestionImageFailed("/api/local-images?path=%2Ftmp%2Ffailed-only.png");
+    const question = asked(
+      "質問",
+      [
+        {
+          label: "A",
+          description: "案 A",
+          images: ["/tmp/a1.png", "/tmp/failed.png", "https://example.com/a.webm", "/tmp/a2.png"],
+        },
+        { label: "B", description: "案 B", images: ["/tmp/failed-only.png"] },
+        { label: "C", description: "案 C", images: ["https://example.com/c.webm"] },
+      ],
+      ["/tmp/q.png"],
+    );
+    const lines = questionDisplayLines(question, {}, "pending", "c1", (urls, index) =>
+      opened.push({ urls, index }),
+    );
+    for (const text of ["A. A", "B. B", "C. C"])
+      lines.find((line) => line.text === text)!.openQuestionImages?.();
+    expect(opened).toEqual([
+      {
+        urls: ["/api/local-images?path=%2Ftmp%2Fa1.png", "/api/local-images?path=%2Ftmp%2Fa2.png"],
+        index: 0,
+      },
+    ]);
+    const withoutOpen = questionDisplayLines(question, {}, "pending", "c1");
+    expect(
+      withoutOpen.filter(
+        (line) => line.openQuestionImages !== undefined || line.open !== undefined,
+      ),
+    ).toEqual([]);
+    const noImages = questionDisplayLines(
+      asked("質問", [{ label: "A", description: "案 A" }]),
+      {},
+      "pending",
+      "c1",
+      () => {},
+    );
+    expect(noImages.filter((line) => line.openQuestionImages !== undefined)).toEqual([]);
+  });
+
+  it("回答済みと打ち切りの質問にも、質問全体と選択肢の画像を同じに付ける", () => {
+    const question = asked(
+      "質問",
+      [{ label: "A", description: "案 A", images: ["/tmp/a.png"] }],
+      ["/tmp/q.png"],
+    );
+    for (const display of ["answered", "retired"] as const) {
+      const lines = questionDisplayLines(question, {}, display, "c1", () => {});
+      expect(
+        lines.map(({ kind, text, questionImages, openQuestionImages }) => ({
+          kind,
+          text,
+          questionImages,
+          hasOpenQuestionImages: openQuestionImages !== undefined,
+        })),
+      ).toEqual([
+        {
+          kind: "ask",
+          text: "Q1. 質問",
+          questionImages: {
+            images: [{ url: "/api/local-images?path=%2Ftmp%2Fq.png", alt: "質問の画像 1 / 1" }],
+          },
+          hasOpenQuestionImages: true,
+        },
+        {
+          kind: "menu",
+          text: "A. A",
+          questionImages: {
+            images: [{ url: "/api/local-images?path=%2Ftmp%2Fa.png", alt: "案 A の画像 1 / 1" }],
+            last: true,
+          },
+          hasOpenQuestionImages: true,
+        },
+      ]);
+    }
+  });
+
+  it("質問全体の画像を開くときは外部の動画と読み込めなかった画像を並べない", () => {
+    const opened: { urls: readonly string[]; index: number }[] = [];
+    const lines = questionDisplayLines(
+      asked("質問", [], ["https://example.com/q.webm", "/tmp/q.png"]),
+      {},
+      "pending",
+      "c1",
+      (urls, index) => opened.push({ urls, index }),
+    );
+    void lines[0]!.open?.();
+    expect(opened).toEqual([{ urls: ["/api/local-images?path=%2Ftmp%2Fq.png"], index: 0 }]);
   });
 });
 

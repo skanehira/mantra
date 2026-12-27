@@ -341,7 +341,7 @@ type RunnerNotice =
 | `diff` | ファイルの編集の結果が届いたとき (`tool_result` の直後) | `tool_use_id`、`path`、`change` (`edit` / `create` / `update`)、`hunks`、`content?`、`truncated`、`parent_tool_use_id?` |
 | `subagent_started` | サブエージェントの 1 回が始まったとき (本書「サブエージェントの記録」) | `task_id`、`run_id`、`agent_tool_use_id`、`tool_use_id`、`background`、`description`、`subagent_type`、`prompt`、`prompt_truncated` |
 | `subagent_ended` | サブエージェントの 1 回が終わったとき | `task_id`、`run_id`、`agent_tool_use_id`、`status` (`completed` / `failed` / `stopped`)、`summary`、`truncated`、`usage`、`tokens?` (Codex と保存済みの記録。本書「サブエージェントの記録」) |
-| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)、`source?` (`ask_developer` から出た質問のときだけ `ask_developer`)。`questions` の選択肢は `{ label, description, recommended? }` を持つ (`ask_developer` の `recommended` を写す) |
+| `question` | AI が質問を出したとき (選択式の質問のツール、`ask_developer`) | `request_id`、`questions`、`secret?` (秘密の質問があるときだけ、0 始まりの位置の配列)、`source?` (`ask_developer` から出た質問のときだけ `ask_developer`)。`questions` の 1 問は `{ question, header, options, multi_select, images? }` を持ち、`images` は質問全体の画像の場所の配列 (空のときは省く)。`options` の 1 件は `{ label, description, recommended?, images? }` を持ち、`images` はその選択肢の画像の場所の配列 (空のときは省く)。`recommended` は `ask_developer` の `recommended` を写す |
 | `answer` | 開発者の回答を受け付けたとき | `request_id`、`answers`、`as_message`、`queued_id?`。`answers` の各回答は `choices`、`text`、`images?` (画像の識別子の配列、1 問 20 枚まで) を持つ。秘密の回答は `features/agent.md`「質問と許可の確認」に従う |
 | `permission_request` | AI がツールの実行の許可を求めたとき | `request_id`、`tool_name`、`input`、`title?`、`reason?`、`blocked_path?` |
 | `permission_decision` | 開発者が許可か拒否をしたとき | `request_id`、`behavior`、`message?` |
@@ -421,7 +421,13 @@ type TurnEnd = {
 };
 type Question = {
   request_id: string;
-  questions: { question: string; header: string; options: { label: string; description: string; recommended?: boolean }[]; multi_select: boolean }[];
+  questions: {
+    question: string;
+    header: string;
+    options: { label: string; description: string; recommended?: boolean; images?: string[] }[];
+    multi_select: boolean;
+    images?: string[];
+  }[];
   source?: "ask_developer"; // `ask_developer` から出た質問のときだけ付ける。ネイティブの質問ツールには付かない
 };
 type Stopped = {
