@@ -659,7 +659,7 @@ it.each([
     });
     await screen.findByRole("textbox", { name: "プロジェクトのパス" });
     await app.typeAndSave(path);
-    await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/settings?project=p3"));
+    await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/projects/p3"));
     expect(app.destinationNotice()).toEqual(notices);
     expect(app.notify.mock.calls).toEqual([]);
   },
@@ -746,7 +746,7 @@ it("（US-001）登録の入力欄で Git のリポジトリの候補を ↓ で
     window: screen.queryByLabelText("補完の候補"),
   };
   await registration.key("Enter");
-  await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/settings?project=p3"));
+  await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/projects/p3"));
   expect({ accepted, writes: app.writes() }).toEqual({
     accepted: { text: "~/src/Shop-web/", window: null },
     writes: [

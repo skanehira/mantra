@@ -200,7 +200,7 @@ it("A→B→A と切り替えた後に届く最初の A の確認で、元の会
   expect(show.mock.calls).toEqual([]);
 });
 it.each(["配信が先", "応答が先", "操作中に画面を移動", "再確認までに再移動"])(
-  "%s のとき保存したタブだけが最新の所属の設定を開く",
+  "%s のとき登録の保存で保存したタブだけが最新の所属のプロジェクトの画面を開く",
   async (order) => {
     const { store, list, screens, selection } = fixture();
     await store.open("/");
@@ -216,10 +216,20 @@ it.each(["配信が先", "応答が先", "操作中に画面を移動", "再確�
     const success = order === "配信が先" || order === "応答が先";
     expect(selection()).toBe(success ? "B" : "A");
     expect(screens.at(-1)?.url).toBe(
-      success ? "/settings?project=p" : order === "操作中に画面を移動" ? "/help" : "/",
+      success ? "/projects/p" : order === "操作中に画面を移動" ? "/help" : "/",
     );
   },
 );
+it("移動の保存では保存したタブだけが移動先の所属の設定を開く", async () => {
+  const { store, list, screens, selection } = fixture("B");
+  await store.open("/");
+  list.mockResolvedValue([
+    { ...a, projectIds: [] },
+    { ...b, projectIds: ["p"] },
+  ]);
+  await store.move("B", async () => "p", store.operation(), "B");
+  expect([selection(), screens.at(-1)?.url]).toEqual(["B", "/settings?project=p"]);
+});
 
 it("所属先が 1 件しかなく直接開いた会話も存在しないなら、ほかの所属のデータを取得せず見つからない画面にする", async () => {
   const { store, list, screens } = fixture();

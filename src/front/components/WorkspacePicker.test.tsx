@@ -1735,7 +1735,7 @@ it("保存した選択のない新しいタブでは「すべて」を選ばず�
   ]);
 });
 
-it("「すべて」の表示中に登録欄を開くと登録先を空で始め、選んだ先に登録しても表示先を変えずにそのプロジェクトの設定を開く", async () => {
+it("「すべて」の表示中に登録欄を開くと登録先を空で始め、選んだ先に登録しても表示先を変えずにそのプロジェクトの画面を開く", async () => {
   const spaces = [
     { id: "a", name: "仕事", projectIds: ["p"] },
     { id: "b", name: "個人", projectIds: new Array<string>() },
@@ -1811,7 +1811,7 @@ it("「すべて」の表示中に登録欄を開くと登録先を空で始め�
     "all",
     {
       space: { id: "all", name: "すべてのワークスペース", projectIds: ["p", "new"] },
-      url: "/settings?project=new",
+      url: "/projects/new",
       reset: true,
     },
   ]);
@@ -1876,7 +1876,7 @@ async function registrationForm(
   return { store, controller, request, spaces, screens, target, path };
 }
 
-it("登録の欄に 2 行のパスを書いて Enter を押すと、まとめて登録して最後に登録したプロジェクトの設定を開く", async () => {
+it("登録の欄に 2 行のパスを書いて Enter を押すと、まとめて登録して最後に登録したプロジェクトの画面を開く", async () => {
   const { request, spaces, screens, controller, path } = await registrationForm((value) => {
     const id = value === "/one" ? "p1" : "p2";
     spaces[0]!.projectIds.push(id);
@@ -1902,12 +1902,34 @@ it("登録の欄に 2 行のパスを書いて Enter を押すと、まとめて
   ]);
   expect(screens.at(-1)).toEqual({
     space: { id: "a", name: "仕事", projectIds: ["p1", "p2"] },
-    url: "/settings?project=p2",
+    url: "/projects/p2",
     reset: true,
     note: {
       projectId: "p2",
       text: "/one: GitHub を使いません / /two: 既定ブランチは main",
     },
+  });
+});
+
+it("解除したプロジェクトを同じパスで登録し直すと、そのプロジェクトの画面を開く", async () => {
+  const { request, spaces, screens, controller, path } = await registrationForm((value) => {
+    spaces[0]!.projectIds.push("p1");
+    return Response.json({
+      project: { id: "p1", name: "one", path: value, defaultBranch: "main" },
+      restored: true,
+      notes: [],
+    });
+  });
+  await act(async () => fireEvent.change(path, { target: { value: "/one" } }));
+  await act(async () => fireEvent.keyDown(path, { key: "Enter" }));
+  await waitFor(() =>
+    expect(request.mock.calls.filter(([url]) => url === "/api/projects")).toHaveLength(1),
+  );
+  await waitFor(() => expect(controller.snapshot().prompt).toBeNull());
+  expect(screens.at(-1)).toEqual({
+    space: { id: "a", name: "仕事", projectIds: ["p1"] },
+    url: "/projects/p1",
+    reset: true,
   });
 });
 

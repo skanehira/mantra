@@ -42,13 +42,14 @@ export const switcherTargetMissing =
   "選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。";
 type InboxCheck = { signal: AbortSignal; subscribe: () => Promise<boolean> };
 type SavedProject = { project: string; note?: string; stay?: true };
+type SavedView = "project" | "settings";
 type Destination = {
   id: string | null;
   url: string;
   reset: boolean;
   history?: HistoryEntry;
   deleted?: boolean;
-  saved?: SavedProject & { workspaceId: string };
+  saved?: SavedProject & { workspaceId: string; view: SavedView };
   navigation?: { push: boolean; state: HistoryEntry };
   notification?: string;
   switcher?: true;
@@ -293,7 +294,10 @@ export function createWorkspaceStore({
         (firstVisit && spaces.length === 1 ? spaces[0] : undefined);
       const revision = space ? memberships.get(space.id)!.revision : 0;
       const next =
-        moved && saved ? "/settings?project=" + encodeURIComponent(saved.project) : target.url;
+        moved && saved
+          ? (saved.view === "project" ? "/projects/" : "/settings?project=") +
+            encodeURIComponent(saved.project)
+          : target.url;
       const requestedHistory = target.history ?? target.navigation?.state;
       const permitted = !!space && (await allowed(api, space, next, requestedHistory));
       if (request !== state.request || state.phase !== "checking") return;
@@ -393,7 +397,10 @@ export function createWorkspaceStore({
       if (id === candidates && !snapshot.selected && !state.failed) await refresh();
     }
   }
-  type Change = { deleted: true } | { saved: SavedProject & { workspaceId: string } } | "stay";
+  type Change =
+    | { deleted: true }
+    | { saved: SavedProject & { workspaceId: string; view: SavedView } }
+    | "stay";
   async function save<T>(
     kind: "project" | "delete",
     token: number,
@@ -423,6 +430,7 @@ export function createWorkspaceStore({
   function saveProject(
     id: string,
     write: () => Promise<string | SavedProject>,
+    view: SavedView,
     token = operation,
     active = () => true,
   ) {
@@ -432,7 +440,7 @@ export function createWorkspaceStore({
       write,
       (result) => {
         const saved = typeof result === "string" ? { project: result } : result;
-        return saved.stay ? "stay" : { saved: { ...saved, workspaceId: id } };
+        return saved.stay ? "stay" : { saved: { ...saved, workspaceId: id, view } };
       },
       active,
     );
@@ -621,9 +629,14 @@ export function createWorkspaceStore({
       return saveMembership(token, target.id, pending);
     },
     move(id: string, write: () => Promise<string>, token: number, origin: string) {
-      return saveMembership(token, origin, saveProject(id, write, token));
+      return saveMembership(token, origin, saveProject(id, write, "settings", token));
     },
-    save: saveProject,
+    save: (
+      id: string,
+      write: () => Promise<string | SavedProject>,
+      token?: number,
+      active?: () => boolean,
+    ) => saveProject(id, write, "project", token, active),
     close() {
       operation++;
       candidates++;

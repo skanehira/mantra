@@ -9,7 +9,7 @@ import { capture } from "./evidence";
 
 test.use({ viewport: { width: Number(process.env.UI_VIEWPORT_WIDTH ?? 1440), height: 900 } });
 
-test("設定から補完のウィンドウで Git リポジトリのパスを入れて登録し、その節とツリーに表示する", async ({
+test("（US-001）設定から補完のウィンドウで Git リポジトリのパスを入れて登録すると、そのワークスペースに切り替わり、ツリーにプロジェクトが出て、そのプロジェクトの画面が開く", async ({
   page,
 }, testInfo) => {
   const path = testInfo.outputPath("tools-ui");
@@ -74,15 +74,15 @@ test("設定から補完のウィンドウで Git リポジトリのパスを入
 
     const tree = page.getByRole("region", { name: "mantra" });
     await expect(tree.getByText("tools-ui", { exact: true })).toBeVisible();
-    await expect(settings.getByRole("tab", { name: "tools-ui", selected: true })).toBeVisible();
-    await expect(settings.getByRole("button", { name: "エージェント" })).toBeFocused();
     await expect(
       page
         .locator("[data-tree-panel]")
         .getByRole("button", { name: "ワークスペース", exact: true })
         .filter({ hasText: "開発ツール" }),
     ).toBeVisible();
-    await capture(page, "新しいプロジェクトをツリーと設定に表示");
+    await expect(page).toHaveURL(/\/projects\/[^/?]+$/);
+    await expect(page.getByRole("region", { name: "tools-ui", exact: true })).toBeVisible();
+    await capture(page, "新しいプロジェクトをツリーとプロジェクトの画面に表示");
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -143,7 +143,7 @@ test("左のツリーと設定から登録を開き、Esc で補完と登録を�
   }
 });
 
-test("（US-001）Space P で登録の欄を開き、2 つのリポジトリのパスを 1 行ずつ書いて Enter を押すと、2 つとも登録され、最後に登録したプロジェクトの設定のタブが開く", async ({
+test("（US-001）Space P で登録の欄を開き、2 つのリポジトリのパスを 1 行ずつ書いて Enter を押すと、2 つとも登録され、最後に登録したプロジェクトの画面が開く", async ({
   page,
 }) => {
   const base = mkdtempSync(join(tmpdir(), "mantra-p-"));
@@ -171,12 +171,12 @@ test("（US-001）Space P で登録の欄を開き、2 つのリポジトリの�
     await page.keyboard.insertText(`${first}/\n${second}/`);
     await capture(page, "2 つのリポジトリのパスを 1 行に 1 つずつ書いた");
     await page.keyboard.press("Enter");
-    const settings = page.getByRole("region", { name: "設定", exact: true });
-    await expect(settings.getByRole("tab", { name: "space-p-two", selected: true })).toBeVisible();
     const tree = page.getByRole("region", { name: "mantra" });
     await expect(tree.getByText("space-p-one", { exact: true })).toBeVisible();
     await expect(tree.getByText("space-p-two", { exact: true })).toBeVisible();
-    await capture(page, "2 つとも登録され、最後に登録したプロジェクトの設定のタブが開いた");
+    await expect(page).toHaveURL(/\/projects\/[^/?]+$/);
+    await expect(page.getByRole("region", { name: "space-p-two", exact: true })).toBeVisible();
+    await capture(page, "2 つとも登録され、最後に登録したプロジェクトの画面が開いた");
     expect(errors).toEqual([]);
   } finally {
     await page.close();

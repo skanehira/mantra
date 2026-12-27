@@ -5231,14 +5231,14 @@ function PC() {
 
   const key = `${v.s}-${v.project ?? ""}-${v.issue ?? ""}-${v.tab ?? 0}-${v.file ?? ""}-${v.conv ?? ""}-${v.agent ?? ""}`;
   const project = v.project || projectsHere[0]?.id || "";
-  const changeSpace = (name, registered) => {
+  const changeSpace = (name, registered, screen = "settings") => {
     setSpaceMenu(null);
     if (!spaces.includes(name)) setSpaces([...spaces, name]);
     if (!registered && name === space) { views.current[focus]?.focus(); return; }
     setRegistration(null); setSpace(name); setInput(null); setRight(null); setRstack([]); setFieldOpen(null); setFieldEdit(null);
     setNoteView("hidden"); setMsg(null); setMsgLog([]); setQuery(""); setViewer(null); setConfirm(null); setLeader("");
     const home = { s: "home" };
-    setHist(registered ? [home, { s: "settings", project: registered }] : [home]);
+    setHist(registered ? [home, { s: screen, project: registered }] : [home]);
     setMode("NORMAL"); setFocus("main");
   };
   const register = () => { registrationFrom.current=document.activeElement; setRegistration({ target: space === WS_ALL ? "" : space }); setInput(null); setMode("NORMAL"); };
@@ -5627,7 +5627,8 @@ function PC() {
         setInput({ ...i, text, errors: failed.map(({ line, reason }) => `${line}: ${reason}`) });
         return showMessage("登録できなかったパスがあります", "error");
       }
-      return changeSpace(space === WS_ALL ? WS_ALL : registerTo, added[added.length - 1].id);
+      /* 登録のあとはそのプロジェクトの画面を開く (features/workspaces.md「PC の操作」) */
+      return changeSpace(space === WS_ALL ? WS_ALL : registerTo, added[added.length - 1].id, "project");
     }
     else if (["差し戻し", "スレッドへの返信"].includes(i.kind)) { /* 何もしない (プロトタイプ) */ }
     else if (i.kind === "却下の理由") setImpStates((m) => ({ ...m, [i.imp]: "rejected" }));
@@ -7902,7 +7903,7 @@ const SKETCH_VIEWS = {
   "pc-settings--register-choose": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.registration": { target: "仕事", menu: "list" } } }),
   "pc-settings--workspace-all": pc({ s: "settings", project: "notes-cli" }, null, { keep: { "pc.space": WS_ALL, "pc.members": { "notes-cli": "個人開発" } }, once: {} }),
   "pc-settings--register-all": pc({ s: "settings", project: "shop-api" }, null, { keep: { "pc.space": WS_ALL }, once: { "pc.registration": { target: "" } } }),
-  "pc-settings--registered": pc({ s: "settings", project: "tech-book" }, null, { keep: { "pc.space": "同人誌制作", "pc.members": { "tech-book": "同人誌制作" }, "pc.extraProjects": [{ id: "tech-book", path: "~/src/tech-book/", auto: true, convs: [], worktrees: [] }] }, once: {} }),
+  "pc-project--registered": pc({ s: "project", project: "tech-book" }, null, { keep: { "pc.space": "同人誌制作", "pc.members": { "tech-book": "同人誌制作" }, "pc.extraProjects": [{ id: "tech-book", path: "~/src/tech-book/", auto: true, convs: [], worktrees: [] }] }, once: {} }),
   "pc-settings--register": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/sh" } } }),
   "pc-settings--register-candidates": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "" } } }),
   "pc-settings--register-repo": pc({ s: "settings", project: "shop-api" }, null, { once: { "pc.input": { uid: 1, kind: "パス", text: "~/src/tech-book/", closed: true }, "pc.registration": { target: "同人誌制作" } } }),

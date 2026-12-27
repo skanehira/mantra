@@ -1477,9 +1477,12 @@ it("所属先の検査で読み取りが失敗したら、共通のエラーと�
   }
 });
 
-it.each(["登録", "移動"])(
-  "%s の配信を成功応答の前に受けたとき、操作したタブだけが移動先の設定を開く",
-  async (operation) => {
+it.each([
+  { operation: "登録", view: "プロジェクトの画面" },
+  { operation: "移動", view: "設定のタブ" },
+])(
+  "$operation の配信を成功応答の前に受けたとき、操作したタブだけが最新の所属で$viewを開く",
+  async ({ operation }) => {
     const { repository, database, register, fetchApi, messages } = await fixture();
     database.sqlite.prepare("INSERT INTO workspaces VALUES (?, '個人', 10)").run(secondId);
     if (operation === "移動") await register();
@@ -1518,14 +1521,20 @@ it.each(["登録", "移動"])(
       expect([first.screen()?.url, second.screen()?.url]).toEqual(["/", "/"]);
       return response;
     });
-    await first.tab.save(secondId, async () =>
-      operation === "登録"
-        ? (await settings.register(repository, secondId)).project.id
-        : (await settings.update("p1", { workspaceId: secondId, expectedWorkspaceId: initialId }))
-            .id,
-    );
+    let savedId = "p1";
+    const write = async () => {
+      if (operation === "登録") {
+        savedId = (await settings.register(repository, secondId)).project.id;
+        return savedId;
+      }
+      return (
+        await settings.update("p1", { workspaceId: secondId, expectedWorkspaceId: initialId })
+      ).id;
+    };
+    if (operation === "登録") await first.tab.save(secondId, write);
+    else await first.tab.move(secondId, write, first.tab.operation(), initialId);
     expect([first, second].map(({ screen }) => [screen()?.space.id, screen()?.url])).toEqual([
-      [secondId, "/settings?project=p1"],
+      [secondId, operation === "登録" ? `/projects/${savedId}` : "/settings?project=p1"],
       [initialId, "/"],
     ]);
   },
