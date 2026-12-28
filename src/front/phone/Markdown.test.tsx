@@ -684,6 +684,152 @@ describe("Mermaid の図", () => {
   });
 });
 
+describe("リストの項目の直後にある表の字下げ", () => {
+  const tableWrapper = (container: HTMLElement) =>
+    container.querySelector("table")!.parentElement!.parentElement!.parentElement!;
+  const indentSpacer = (container: HTMLElement) =>
+    tableWrapper(container).querySelector<HTMLElement>(':scope > [aria-hidden="true"]');
+
+  it.each([
+    {
+      label: "箇条書きのリストの後ろ",
+      source: "- 手順\n- 次\n\n| a |\n| --- |\n| b |",
+      indent: "• ",
+      quote: false,
+    },
+    {
+      label: "番号付きのリストの後ろ",
+      source: "10. 手順\n\n| a |\n| --- |\n| b |",
+      indent: "10. ",
+      quote: false,
+    },
+    {
+      label: "タスクのリストの後ろ",
+      source: "- [ ] 未\n\n| a |\n| --- |\n| b |",
+      indent: "• ☐ ",
+      quote: false,
+    },
+    {
+      label: "入れ子のリストの後ろ",
+      source: "- 親\n  - 子\n\n| a |\n| --- |\n| b |",
+      indent: "  • ",
+      quote: false,
+    },
+    {
+      label: "リストの項目の中の入れ子のリストの後ろ",
+      source: "- 親\n  - 子\n\n  | a |\n  | --- |\n  | b |",
+      indent: "  • ",
+      quote: false,
+    },
+    {
+      label: "引用の中のリストの後ろ",
+      source: "> - 項目\n>\n> | a |\n> | --- |\n> | b |",
+      indent: "• ",
+      quote: true,
+    },
+    {
+      label: "深い入れ子のリストの後ろ",
+      source: "- 一\n  - 二\n    - 三\n\n| a |\n| --- |\n| b |",
+      indent: "    • ",
+      quote: false,
+    },
+  ])(
+    "リストの項目の直後にある表は、$label のとき「$indent」の幅だけ字下げし、半分を超える分を抑える",
+    ({ source, indent, quote }) => {
+      const { container } = render(
+        <Markdown text={source} imageConversation={null} onOpenImages={() => {}} />,
+      );
+      const wrapper = tableWrapper(container);
+      const spacer = indentSpacer(container)!;
+
+      expect({
+        indent: spacer.textContent,
+        maxWidth: spacer.style.maxWidth,
+        overflow: spacer.style.overflow,
+        quote: wrapper.classList.contains("border-l-2"),
+      }).toEqual({
+        indent,
+        maxWidth: "50%",
+        overflow: "hidden",
+        quote,
+      });
+    },
+  );
+
+  it.each([
+    {
+      label: "別の引用に分かれた表",
+      source: "> - 項目\n\n> | a |\n> | --- |\n> | b |",
+      prefix: "",
+      quote: true,
+    },
+    {
+      label: "段落の直後にある表",
+      source: "段落\n\n| a |\n| --- |\n| b |",
+      prefix: null,
+      quote: false,
+    },
+  ])("$label は字下げしない", ({ source, prefix, quote }) => {
+    const { container } = render(
+      <Markdown text={source} imageConversation={null} onOpenImages={() => {}} />,
+    );
+    const wrapper = tableWrapper(container);
+    const first = wrapper.firstElementChild;
+
+    expect({
+      spacer: indentSpacer(container),
+      prefix: first?.tagName === "SPAN" ? first.textContent : null,
+      quote: wrapper.classList.contains("border-l-2"),
+    }).toEqual({
+      spacer: null,
+      prefix,
+      quote,
+    });
+  });
+
+  it("表のすぐ下の画像の並びも、表と同じ字下げにそろえる", () => {
+    const table = "- 手順\n\n| 画面 |\n| --- |\n| ![予約](https://a.test/1.png) |";
+    const quoted = "> - 手順\n>\n> | 画面 |\n> | --- |\n> | ![予約](https://a.test/2.png) |";
+    const stripSpacer = (container: HTMLElement) => {
+      const strip = container.querySelector('[aria-label="画像の並び"]')!;
+      const wrapper = strip.parentElement!.parentElement!;
+      return {
+        indent: wrapper.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')?.textContent,
+        maxWidth: wrapper.querySelector<HTMLElement>(':scope > [aria-hidden="true"]')?.style
+          .maxWidth,
+        quote: wrapper.classList.contains("border-l-2"),
+      };
+    };
+
+    const plain = render(
+      <Markdown text={table} imageConversation={null} onOpenImages={() => {}} />,
+    );
+    const quote = render(
+      <Markdown text={quoted} imageConversation={null} onOpenImages={() => {}} />,
+    );
+
+    expect({
+      plain: {
+        table: indentSpacer(plain.container)?.textContent,
+        strip: stripSpacer(plain.container),
+      },
+      quote: {
+        table: indentSpacer(quote.container)?.textContent,
+        strip: stripSpacer(quote.container),
+      },
+    }).toEqual({
+      plain: {
+        table: "• ",
+        strip: { indent: "• ", maxWidth: "50%", quote: false },
+      },
+      quote: {
+        table: "• ",
+        strip: { indent: "• ", maxWidth: "50%", quote: true },
+      },
+    });
+  });
+});
+
 it("（US-077）スマホの Markdown は見出し・HTML・文字参照・絵文字・タスクの印を今のまま出し、画像は行に「[画像: <代わりの文>]」の文字を残して行の下に並べる", () => {
   const { container } = render(
     <Markdown

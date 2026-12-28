@@ -674,6 +674,64 @@ describe("部品のウィンドウの Markdown の見た目", () => {
       },
     ]);
   });
+  const two = "calc(2 * var(--md-body-size, 1em))";
+  const four = "calc(4 * var(--md-body-size, 1em))";
+  it.each([
+    {
+      label: "箇条書きのリストの後ろ",
+      source: "- 一\n- 二\n\n| a |\n| --- |\n| b |",
+      marginLeft: two,
+    },
+    {
+      label: "入れ子のリストの後ろ",
+      source: "- 親\n  - 子\n\n| a |\n| --- |\n| b |",
+      marginLeft: four,
+    },
+    {
+      label: "タスクのリストの後ろ",
+      source: "- [ ] 未\n\n| a |\n| --- |\n| b |",
+      marginLeft: two,
+    },
+    {
+      label: "引用の中のリストの後ろ",
+      source: "> - 項目\n>\n> | a |\n> | --- |\n> | b |",
+      marginLeft: two,
+    },
+    {
+      label: "リストの項目の中の入れ子のリストの後ろ",
+      source: "- 親\n  - 子\n\n  | a |\n  | --- |\n  | b |",
+      marginLeft: two,
+    },
+    {
+      label: "リストの項目の中の段落の直後",
+      source: "- 手順\n\n  | a |\n  | --- |\n  | b |",
+      marginLeft: "",
+    },
+    {
+      label: "段落の直後",
+      source: "段落\n\n| a |\n| --- |\n| b |",
+      marginLeft: "",
+    },
+    {
+      label: "別の引用に分かれた表",
+      source: "> - 項目\n\n> | a |\n> | --- |\n> | b |",
+      marginLeft: "",
+    },
+  ])(
+    "リストの項目の直後にある表は、$label のとき字下げの分だけ左の余白を取り、最大の幅をその分狭める",
+    ({ source, marginLeft }) => {
+      const { container } = render(<MarkdownBlock source={source} />);
+      const table = container.querySelector("table")!;
+
+      expect({
+        marginLeft: table.style.marginLeft,
+        maxWidth: table.style.maxWidth,
+      }).toEqual({
+        marginLeft,
+        maxWidth: marginLeft ? `calc(100% - ${marginLeft})` : "",
+      });
+    },
+  );
 });
 
 describe("部品のウィンドウの Markdown の余白と見出しと文字参照と絵文字", () => {

@@ -1232,6 +1232,100 @@ describe("タスクと折りたたみと HTML の修正", () => {
   });
 });
 
+describe("リストの項目の直後にある表の字下げ", () => {
+  const indents = (lines: HTMLElement[]) => lines.map((line) => em(line, "padding-left"));
+
+  it("入れ子のリストの後ろの表は、そのリストの段の分だけ字下げする", () => {
+    const lines = open(["- 親", "  - 子", "", "| a |", "| --- |", "| b |"]);
+    const table = lines.slice(3);
+
+    expect({
+      indents: indents(table),
+      origins: table.map((line) => declarations(line, "background-origin")[0]),
+    }).toEqual({
+      indents: [4, 4, 4],
+      origins: ["content-box", "content-box", "content-box"],
+    });
+  });
+
+  it("タスクのリストの後ろの表は 2em の字下げにする", () => {
+    const lines = open(["- [ ] 未", "", "| a |", "| --- |", "| b |"]);
+
+    expect(indents(lines.slice(2))).toEqual([2, 2, 2]);
+  });
+
+  it("引用の中のリストの後ろの表は、引用の字下げにリストの段の字下げを足す", () => {
+    const lines = open(["> - 項目", ">", "> | a |", "> | --- |", "> | b |"]);
+    const table = lines.slice(2);
+    const left = "calc(var(--line-pad, 0px) + 3.25 * var(--md-body-size, 1em))";
+
+    expect({
+      indents: indents(table),
+      ruleAtListHead: declarations(table[0], "background-position")[0].includes(`${left} top`),
+    }).toEqual({
+      indents: [3.25, 3.25, 3.25],
+      ruleAtListHead: true,
+    });
+  });
+
+  it("リストの項目の中に書いた表でも、直前の入れ子のリストの段の文の頭に揃える", () => {
+    const lines = open(["- 親", "  - 子", "", "  | a |", "  | --- |", "  | b |"]);
+
+    expect(indents(lines.slice(3))).toEqual([4, 4, 4]);
+  });
+
+  it("直前が段落の表と、別の引用に分かれた表は字下げしない", () => {
+    const lines = open([
+      "- 一",
+      "",
+      "| a |",
+      "| --- |",
+      "| b |",
+      "",
+      "段落",
+      "",
+      "| c |",
+      "| --- |",
+      "| d |",
+    ]);
+    const quoted = open(["> - 項目", "", "> | a |", "> | --- |", "> | b |"]);
+
+    expect({
+      afterList: indents(lines.slice(2, 5)),
+      afterParagraph: indents(lines.slice(8, 11)),
+      separateQuote: indents(quoted.slice(2)),
+    }).toEqual({
+      afterList: [2, 2, 2],
+      afterParagraph: [0, 0, 0],
+      separateQuote: [1.25, 1.25, 1.25],
+    });
+  });
+
+  it("選択がかかる表の行は字下げを外し、ほかの行は字下げを保つ", () => {
+    const doc = "- 親\n  - 子\n\n| a |\n| --- |\n| b |";
+    const selected = "| b |";
+    const from = doc.indexOf(selected);
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: from, head: from + selected.length },
+        extensions: [markdownPreview],
+      }),
+    });
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+
+    expect({
+      text: lines[5].textContent,
+      selected: em(lines[5], "padding-left"),
+      head: em(lines[3], "padding-left"),
+      rule: em(lines[4], "padding-left"),
+    }).toEqual({ text: "| b |", selected: 0, head: 4, rule: 4 });
+  });
+});
+
 describe("ファイル表示の Markdown の折り返し", () => {
   function openFileLine(extensions: Extension[]): HTMLElement {
     view?.destroy();

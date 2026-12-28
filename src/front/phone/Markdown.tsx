@@ -37,10 +37,12 @@ import {
   type ModalDiagrams,
 } from "../lib/files/markdown-mermaid";
 import {
+  BLOCK_NAMES,
   markdownSpans,
   plainDoc,
   type InlineFormat,
   type MarkdownDoc,
+  type MarkdownNode,
 } from "../lib/files/markdown-ranges";
 import { openWebLink } from "../lib/browser";
 import { markdownLinks, linkAt, webMarkdown } from "../lib/files/markdown-links";
@@ -85,6 +87,7 @@ type MarkdownTable = {
   delimiter: number;
   align: Align[];
   prefix: Segment[];
+  indent: string | null;
   quote: boolean;
   rows: TableRow[];
 };
@@ -102,6 +105,7 @@ type SourceTable = {
   last: number;
   delimiter: number;
   align: Align[];
+  indentLine: number | null;
   rows: SourceRow[];
 };
 
@@ -182,6 +186,23 @@ function structuralAtoms(tree: ReturnType<typeof webMarkdown.parse>, text: strin
   return atoms;
 }
 
+function lastListItem(node: MarkdownNode): MarkdownNode | null {
+  let found = node.name === "ListItem" ? node : null;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    const inner = lastListItem(child);
+    if (inner !== null) found = inner;
+  }
+  return found;
+}
+
+function listIndentLine(node: MarkdownNode, lineOf: (pos: number) => number): number | null {
+  let previous = node.prevSibling;
+  while (previous && !BLOCK_NAMES.has(previous.name)) previous = previous.prevSibling;
+  if (!previous || (previous.name !== "BulletList" && previous.name !== "OrderedList")) return null;
+  const mark = lastListItem(previous)?.getChild("ListMark");
+  return mark ? lineOf(mark.from) : null;
+}
+
 function sourceTables(
   tree: ReturnType<typeof webMarkdown.parse>,
   doc: MarkdownDoc,
@@ -198,6 +219,7 @@ function sourceTables(
         last: lineOf(ref.to),
         delimiter: -1,
         align: [],
+        indentLine: listIndentLine(ref.node, lineOf),
         rows: [],
       };
       for (let child = ref.node.firstChild; child !== null; child = child.nextSibling) {
@@ -252,6 +274,7 @@ function markdownTable(source: SourceTable, lines: MarkdownLine[]): MarkdownTabl
     delimiter: source.delimiter,
     align: source.align,
     prefix: lines[head.line].segments.filter((segment) => segment.from < head.start),
+    indent: source.indentLine === null ? null : (lines[source.indentLine]?.prefix ?? null),
     quote: lines[head.line].style.quote,
     rows: source.rows.map((row) => ({
       line: row.line,
@@ -665,6 +688,18 @@ function TableRowView({
   );
 }
 
+function IndentSpacer({ text }: { text: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="invisible block shrink-0 whitespace-pre select-none"
+      style={{ maxWidth: "50%", overflow: "hidden" }}
+    >
+      {text}
+    </span>
+  );
+}
+
 function MarkdownTableView({
   table,
   quoteLine,
@@ -692,7 +727,9 @@ function MarkdownTableView({
   );
   return (
     <div className={`flex ${table.quote ? quoteClass : ""}`}>
-      {table.prefix.length ? (
+      {table.indent !== null ? (
+        <IndentSpacer text={table.indent} />
+      ) : table.prefix.length ? (
         <span className="whitespace-pre">
           {table.prefix.map((segment) => (
             <SegmentView key={segment.from} segment={segment} />
@@ -987,7 +1024,7 @@ export function MarkdownContent({
         index,
       );
   };
-  const strip = (row: LineImage[], prefix = "", quote = false) => {
+  const strip = (row: LineImage[], prefix = "", quote = false, capped = false) => {
     if (!row.length) return null;
     const strip = (
       <ImageStrip
@@ -1001,9 +1038,13 @@ export function MarkdownContent({
     return (
       <div className={`flex ${quote ? quoteClass : ""}`}>
         {prefix ? (
-          <span aria-hidden="true" className="invisible whitespace-pre select-none">
-            {prefix}
-          </span>
+          capped ? (
+            <IndentSpacer text={prefix} />
+          ) : (
+            <span aria-hidden="true" className="invisible whitespace-pre select-none">
+              {prefix}
+            </span>
+          )
         ) : null}
         <div className="min-w-0 flex-1">{strip}</div>
       </div>
@@ -1025,8 +1066,9 @@ export function MarkdownContent({
                 images.filter(
                   (image) => image.line >= block.table.first && image.line <= block.table.last,
                 ),
-                segmentsText(block.table.prefix),
+                block.table.indent ?? segmentsText(block.table.prefix),
                 block.table.quote,
+                block.table.indent !== null,
               )}
             </Fragment>
           );

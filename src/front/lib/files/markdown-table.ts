@@ -149,14 +149,6 @@ export function measureWidth(view: EditorView, base: "sans" | "mono"): TextWidth
 const relayout = StateEffect.define<null>();
 
 const CONTENT_SIDES = ["paddingLeft", "paddingRight"] as const;
-const LINE_SIDES = [
-  "marginLeft",
-  "marginRight",
-  "borderLeftWidth",
-  "borderRightWidth",
-  "paddingLeft",
-  "paddingRight",
-] as const;
 
 function sidesWidth(style: CSSStyleDeclaration | undefined, sides: readonly string[]): number {
   return sides.reduce(
@@ -169,33 +161,79 @@ function kebab(name: string): string {
   return name.replace(/[A-Z]/g, (char) => `-${char.toLowerCase()}`);
 }
 
-type Measured = { available: number; line: number; root: number };
+export type TableMetrics = { available: number; line: number; root: number };
 
-function fontSizes(view: EditorView, line: Element): { line: number; root: number } {
-  const styleOf = (element: Element) =>
-    view.dom.ownerDocument.defaultView?.getComputedStyle(element);
-  return {
-    line: Number.parseFloat(styleOf(line)?.fontSize ?? "") || 16,
-    root: Number.parseFloat(styleOf(view.dom.ownerDocument.documentElement)?.fontSize ?? "") || 16,
-  };
+type Measured = { fallback: TableMetrics; lines: Map<number, TableMetrics> };
+
+function styleOf(view: EditorView) {
+  return (element: Element) => view.dom.ownerDocument.defaultView?.getComputedStyle(element);
 }
 
-function measureLayout(view: EditorView): Measured {
-  const styleOf = (element: Element) =>
-    view.dom.ownerDocument.defaultView?.getComputedStyle(element);
-  const width = view.contentDOM.clientWidth;
-  const line =
-    view.contentDOM.querySelector(`.${CELL}`)?.closest(".cm-line") ??
-    view.contentDOM.querySelector(".cm-line") ??
-    view.contentDOM;
-  const lineStyle = styleOf(line);
-  const { line: fontSize, root } = fontSizes(view, line);
+function rootFontSize(view: EditorView): number {
+  const style = styleOf(view)(view.dom.ownerDocument.documentElement);
+  return Number.parseFloat(style?.fontSize ?? "") || 16;
+}
+
+function lineMetrics(view: EditorView, line: Element, width: number, root: number): TableMetrics {
+  const style = styleOf(view)(line);
+  const fontSize = Number.parseFloat(style?.fontSize ?? "") || 16;
   if (width === 0) return { available: Number.POSITIVE_INFINITY, line: fontSize, root };
   const inner =
     width -
-    sidesWidth(styleOf(view.contentDOM), CONTENT_SIDES) -
-    (line === view.contentDOM ? 0 : sidesWidth(lineStyle, LINE_SIDES));
+    sidesWidth(styleOf(view)(view.contentDOM), CONTENT_SIDES) -
+    (line === view.contentDOM ? 0 : lineSides(style));
   return { available: inner / fontSize - AVAILABLE_MARGIN, line: fontSize, root };
+}
+
+function measureLayout(view: EditorView): Measured {
+  const width = view.contentDOM.clientWidth;
+  const root = rootFontSize(view);
+  const lines = new Map<number, TableMetrics>();
+  for (const line of view.contentDOM.querySelectorAll(".cm-line.cm-file-table-row")) {
+    try {
+      const number = view.state.doc.lineAt(view.posAtDOM(line, 0)).number;
+      lines.set(number, lineMetrics(view, line, width, root));
+    } catch {
+      continue;
+    }
+  }
+  return { fallback: lineMetrics(view, view.contentDOM, width, root), lines };
+}
+
+function sameMetrics(a: TableMetrics, b: TableMetrics): boolean {
+  return (
+    a.line === b.line &&
+    a.root === b.root &&
+    (a.available === b.available || Math.abs(a.available - b.available) < 0.5)
+  );
+}
+
+function sameLines(a: Map<number, TableMetrics>, b: Map<number, TableMetrics>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [number, metrics] of a) {
+    const other = b.get(number);
+    if (other === undefined || !sameMetrics(metrics, other)) return false;
+  }
+  return true;
+}
+
+function lineSides(style: CSSStyleDeclaration | undefined): number {
+  const sides = sidesWidth(style, [
+    "marginLeft",
+    "marginRight",
+    "borderLeftWidth",
+    "borderRightWidth",
+  ]);
+  const paddingRight = Number.parseFloat(style?.getPropertyValue("padding-right") ?? "") || 0;
+  return sides + cssPx(style?.getPropertyValue("--line-pad") ?? "") + paddingRight;
+}
+
+function cssPx(value: string): number {
+  const text = value.trim();
+  const px = /^([\d.]+)px$/.exec(text);
+  if (px) return Number(px[1]);
+  const calc = /^calc\(\s*([\d.]+)px\s*-\s*([\d.]+)px\s*\)$/.exec(text);
+  return calc ? Number(calc[1]) - Number(calc[2]) : 0;
 }
 
 export function relayoutTables(view: EditorView): void {
@@ -204,10 +242,8 @@ export function relayoutTables(view: EditorView): void {
 
 export class TableLayout {
   readonly width: TextWidth;
-  available = Number.POSITIVE_INFINITY;
-  private fonts: { line: number; root: number } = { line: 16, root: 16 };
-  lineFont = 16;
-  private fontsUsed = false;
+  private fallback: TableMetrics = { available: Number.POSITIVE_INFINITY, line: 16, root: 16 };
+  private lines = new Map<number, TableMetrics>();
   private destroyed = false;
   private readonly stopFonts: () => void;
 
@@ -219,13 +255,18 @@ export class TableLayout {
     this.stopFonts = () => fonts?.removeEventListener("loadingdone", reload);
     this.measure(view);
   }
-  readonly imageWidth = (url: string): number | null => {
-    const width = cellImageWidth(url, this.fonts);
-    if (width !== null) this.fontsUsed = true;
-    return width;
-  };
+  readonly imageWidth = (url: string, fonts: TableMetrics): number | null =>
+    cellImageWidth(url, fonts);
+  metricsAt(first: number, last: number): TableMetrics {
+    for (let line = first; line <= last; line += 1) {
+      const metrics = this.lines.get(line);
+      if (metrics !== undefined) return metrics;
+    }
+    return this.fallback;
+  }
   changed(update: ViewUpdate): boolean {
-    if (update.geometryChanged) this.measure(update.view);
+    if (update.geometryChanged || update.viewportChanged || update.selectionSet)
+      this.measure(update.view);
     return update.transactions.some((tr) => tr.effects.some((effect) => effect.is(relayout)));
   }
   destroy(): void {
@@ -236,18 +277,10 @@ export class TableLayout {
     view.requestMeasure({
       key: this,
       read: measureLayout,
-      write: ({ available, line, root }) => {
-        const fonts = this.fontsUsed && (line !== this.fonts.line || root !== this.fonts.root);
-        const lineChanged = line !== this.fonts.line;
-        this.fonts = { line, root };
-        this.lineFont = line;
-        if (
-          !fonts &&
-          !lineChanged &&
-          (available === this.available || Math.abs(available - this.available) < 0.5)
-        )
-          return;
-        this.available = available;
+      write: ({ fallback, lines }) => {
+        if (sameMetrics(this.fallback, fallback) && sameLines(this.lines, lines)) return;
+        this.fallback = fallback;
+        this.lines = lines;
         queueMicrotask(() => this.dispatch(view));
       },
     });

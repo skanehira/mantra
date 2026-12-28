@@ -151,6 +151,139 @@ describe("表のセルの幅の測り方", () => {
   });
 });
 
+describe("リストの項目の直後の表の幅", () => {
+  const long = "長".repeat(40);
+  const cellWidths = (
+    doc: Text,
+    ranges: ReturnType<typeof markdownRanges>,
+    lineNumber: number,
+  ): number[] => {
+    const line = doc.line(lineNumber);
+    return ranges
+      .filter(
+        ({ from, value }) =>
+          from >= line.from &&
+          from <= line.to &&
+          String(value.spec.class ?? "").includes("cm-file-table-cell"),
+      )
+      .map(({ value }) =>
+        Number(/--cell-width:([\d.]+)em/.exec(String(value.spec.attributes?.style ?? ""))?.[1]),
+      );
+  };
+  const measure = (lines: string[], available: number) => {
+    const doc = Text.of(lines);
+    return {
+      doc,
+      ranges: markdownRanges(doc, new Set(), 0, doc.length, {
+        width: (text) => text.length,
+        available,
+      }),
+    };
+  };
+
+  it("引用やリストの中の表も表ごとにその表の字下げを引いた幅に収め、ほかの表の字下げには左右されない", () => {
+    const { doc, ranges } = measure(
+      [
+        "> | a | b |",
+        "> | --- | --- |",
+        `> | 短 | ${long} |`,
+        "",
+        "| a | b |",
+        "| --- | --- |",
+        `| 短 | ${long} |`,
+      ],
+      20,
+    );
+
+    expect(cellWidths(doc, ranges, 1).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 1.25,
+      6,
+    );
+    expect(cellWidths(doc, ranges, 5).reduce((sum, width) => sum + width, 0)).toBeCloseTo(20, 6);
+  });
+
+  it("リストの後ろの表は、そのリストの段の字下げを引いた幅に収める", () => {
+    const { doc, ranges } = measure(
+      [
+        "- 一",
+        "",
+        "| a | b |",
+        "| --- | --- |",
+        `| 短 | ${long} |`,
+        "",
+        "- 親",
+        "  - 子",
+        "",
+        "| a | b |",
+        "| --- | --- |",
+        `| 短 | ${long} |`,
+      ],
+      20,
+    );
+
+    expect(cellWidths(doc, ranges, 3).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 2,
+      6,
+    );
+    expect(cellWidths(doc, ranges, 10).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 4,
+      6,
+    );
+  });
+
+  it("引用の中のリストの後ろの表と項目の中の表と段落の直後の表は、それぞれの字下げを引いた幅に収める", () => {
+    const { doc, ranges } = measure(
+      [
+        "> - 項目",
+        ">",
+        "> | a | b |",
+        "> | --- | --- |",
+        `> | 短 | ${long} |`,
+        "",
+        "> | a | b |",
+        "> | --- | --- |",
+        `> | 短 | ${long} |`,
+        "",
+        "- 手順",
+        "",
+        "  | a | b |",
+        "  | --- | --- |",
+        `  | 短 | ${long} |`,
+        "",
+        "段落",
+        "",
+        "| a | b |",
+        "| --- | --- |",
+        `| 短 | ${long} |`,
+      ],
+      20,
+    );
+
+    expect(cellWidths(doc, ranges, 3).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 3.25,
+      6,
+    );
+    expect(cellWidths(doc, ranges, 7).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 1.25,
+      6,
+    );
+    expect(cellWidths(doc, ranges, 13).reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      20 - 2,
+      6,
+    );
+    expect(cellWidths(doc, ranges, 19).reduce((sum, width) => sum + width, 0)).toBeCloseTo(20, 6);
+  });
+
+  it("字下げがウィンドウの幅を超える表は、表に使える幅を 0 にして列の幅を負にしない", () => {
+    const { doc, ranges } = measure(
+      ["- 一", "  - 二", "    - 三", "", "| a | b |", "| --- | --- |", `| 短 | ${long} |`],
+      4,
+    );
+
+    expect(cellWidths(doc, ranges, 5)).toEqual([0, 0]);
+  });
+});
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => resolve());
@@ -185,6 +318,135 @@ describe("ファイルのプレビューの表の幅", () => {
     );
 
     expect(widths[1]).toBeCloseTo(25 * 0.6 * 1.05 + 28 / 10 + 0.1, 6);
+  });
+
+  it("表ごとに、その表の行の文字の大きさと余白で使える幅を測る", async () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const long = "長".repeat(40);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: [
+          "> | a | b |",
+          "> | --- | --- |",
+          `> | 短 | ${long} |`,
+          "",
+          "| a | b |",
+          "| --- | --- |",
+          `| 短 | ${long} |`,
+        ].join("\n"),
+        extensions: [
+          markdownPreview,
+          EditorView.theme({
+            "&": { fontSize: "16px" },
+            ".cm-line": { fontSize: "15px", paddingRight: "16px" },
+            ".cm-line.cm-file-quote": { fontSize: "13px", paddingRight: "24px" },
+          }),
+        ],
+      }),
+    });
+    Object.defineProperty(view.contentDOM, "clientWidth", { value: 400, configurable: true });
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const widthsOf = (lineNumber: number) => {
+      const line = view!.contentDOM.querySelectorAll<HTMLElement>(".cm-line")[lineNumber - 1];
+      return [...line.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+        Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+      );
+    };
+    const quote = widthsOf(3);
+    const body = widthsOf(7);
+
+    expect(quote.reduce((sum, width) => sum + width, 0)).toBeCloseTo(
+      (400 - 24) / 13 - 0.5 - 1.25,
+      6,
+    );
+    expect(body.reduce((sum, width) => sum + width, 0)).toBeCloseTo((400 - 16) / 15 - 0.5, 6);
+  });
+
+  it("表の見出しの行が選択でソースに変わっても、残りの行の大きさと余白で幅を測る", async () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const long = "長".repeat(40);
+    const doc = [
+      "> | a | b |",
+      "> | --- | --- |",
+      `> | 短 | ${long} |`,
+      "",
+      "| a | b |",
+      "| --- | --- |",
+      `| 短 | ${long} |`,
+    ].join("\n");
+    const lines = Text.of(doc.split("\n"));
+    const header = lines.line(5);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: header.from, head: header.to },
+        extensions: [
+          markdownPreview,
+          EditorView.theme({
+            "&": { fontSize: "16px" },
+            ".cm-line": { fontSize: "15px", paddingRight: "16px" },
+            ".cm-line.cm-file-quote": { fontSize: "13px", paddingRight: "24px" },
+          }),
+        ],
+      }),
+    });
+    Object.defineProperty(view.contentDOM, "clientWidth", { value: 400, configurable: true });
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const line = view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")[6];
+    const widths = [...line.querySelectorAll<HTMLElement>(".cm-file-table-cell")].map((cell) =>
+      Number(/--cell-width: *([\d.]+)em/.exec(cell.getAttribute("style") ?? "")?.[1]),
+    );
+
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo((400 - 16) / 15 - 0.5, 6);
+  });
+
+  it("見出しだけの表の見出しの行が選択されていても、区切りの行の幅をその表の行の値で測る", async () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const long = "長".repeat(40);
+    const doc = [
+      "> | a | b |",
+      "> | --- | --- |",
+      `> | 短 | ${long} |`,
+      "",
+      `| ${long} | ${long} |`,
+      "| --- | --- |",
+    ].join("\n");
+    const lines = Text.of(doc.split("\n"));
+    const header = lines.line(5);
+    view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: header.from, head: header.to },
+        extensions: [
+          markdownPreview,
+          EditorView.theme({
+            "&": { fontSize: "16px" },
+            ".cm-line": { fontSize: "15px", paddingRight: "16px" },
+            ".cm-line.cm-file-quote": { fontSize: "13px", paddingRight: "24px" },
+          }),
+        ],
+      }),
+    });
+    Object.defineProperty(view.contentDOM, "clientWidth", { value: 400, configurable: true });
+    await nextFrame();
+    await nextFrame();
+    await nextFrame();
+    const rule = view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")[5];
+    const size = /background-size:([^;]+)/
+      .exec(rule.getAttribute("style") ?? "")?.[1]
+      ?.split(",")[0];
+
+    expect(Number.parseFloat(size ?? "")).toBeCloseTo((400 - 16) / 15 - 0.5, 6);
   });
 });
 

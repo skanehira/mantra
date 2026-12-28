@@ -226,12 +226,77 @@ function isBlock(node: SyntaxNode) {
   return BLOCK_NAMES.has(node.name);
 }
 
+function isListBlock(node: SyntaxNode) {
+  return node.name === "BulletList" || node.name === "OrderedList";
+}
+
+function previousBlock(node: SyntaxNode): SyntaxNode | null {
+  for (let sibling = node.prevSibling; sibling; sibling = sibling.prevSibling)
+    if (isBlock(sibling)) return sibling;
+  return null;
+}
+
+function lastListItem(node: SyntaxNode): SyntaxNode | null {
+  let found = node.name === "ListItem" ? node : null;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    const inner = lastListItem(child);
+    if (inner !== null) found = inner;
+  }
+  return found;
+}
+
+function listDepth(node: SyntaxNode): number {
+  let depth = 0;
+  for (let current: SyntaxNode | null = node; current; current = current.parent)
+    if (current.name === "ListItem") depth += 1;
+  return depth;
+}
+
+function quoteDepth(node: SyntaxNode): number {
+  let depth = 0;
+  for (let current: SyntaxNode | null = node; current; current = current.parent)
+    if (current.name === "Blockquote") depth += 1;
+  return depth;
+}
+
+export function listIndentBefore(node: SyntaxNode): number {
+  const previous = previousBlock(node);
+  if (previous === null || !isListBlock(previous)) return 0;
+  const last = lastListItem(previous);
+  if (last === null) return 0;
+  return Math.max(0, listDepth(last) - listDepth(node));
+}
+
+export function tableIndent(node: SyntaxNode): number {
+  return quoteDepth(node) * QUOTE_STEP + (listDepth(node) + listIndentBefore(node)) * LIST_STEP;
+}
+
+export function tableLineIndents(
+  doc: Text,
+  tree: ReturnType<typeof markdown.parse>,
+  offset: number,
+): Map<number, number> {
+  const indents = new Map<number, number>();
+  tree.iterate({
+    enter(ref) {
+      if (ref.name !== "Table") return undefined;
+      const indent = tableIndent(ref.node);
+      const first = doc.lineAt(ref.from + offset).number;
+      const last = doc.lineAt(Math.max(ref.from + offset, ref.to + offset - 1)).number;
+      for (let number = first; number <= last; number += 1) indents.set(number, indent);
+      return false;
+    },
+  });
+  return indents;
+}
+
 export function blockRanges(
   doc: Text,
   tree: ReturnType<typeof markdown.parse>,
   offset: number,
   reveal: ReadonlySet<number>,
   lineLayers: QuotedRules,
+  tableIndents: ReadonlyMap<number, number>,
   codeLines: ReadonlyMap<number, CodeLineInfo> | undefined,
   window?: { from: number; to: number },
   cursor?: number,
@@ -335,11 +400,14 @@ export function blockRanges(
     const { from, to } = doc.line(number);
     const innermost = line.items.at(-1);
     const marked = innermost !== undefined && innermost.markerLine === number;
-    const layout = blockLayout({
+    const baseLayout = blockLayout({
       quotes: line.quotes,
       lists: line.items.map((item) => item.level),
       marked,
     });
+    const lineTableIndent = tableIndents.get(number);
+    const layout =
+      lineTableIndent === undefined ? baseLayout : { ...baseLayout, indent: lineTableIndent };
     const info = codeLines?.get(number);
     const start = Math.max(from, line.quoteEnd);
     let contentStart: number;

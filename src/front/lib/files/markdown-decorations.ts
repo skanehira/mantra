@@ -33,6 +33,7 @@ import {
   relayoutTables,
   TableLayout,
   tableLayers,
+  type TableMetrics,
   tableRanges,
   tableTheme,
   type QuotedRules,
@@ -46,6 +47,8 @@ import {
   Marker,
   MD_BODY,
   mdBody,
+  tableIndent,
+  tableLineIndents,
   TaskCheckbox,
   type BlockSpacing,
   type CodeLineInfo,
@@ -314,6 +317,7 @@ export function markdownRanges(
     available = Number.POSITIVE_INFINITY,
     base = null,
     imageWidth = () => null,
+    tableMetrics,
     window,
     fontSize = 16,
     link,
@@ -324,7 +328,8 @@ export function markdownRanges(
     width?: TextWidth;
     available?: number;
     base?: ImageBase | null;
-    imageWidth?: (url: string) => number | null;
+    imageWidth?: (url: string, metrics: TableMetrics) => number | null;
+    tableMetrics?: (first: number, last: number) => TableMetrics;
     window?: { from: number; to: number };
     fontSize?: number;
     link?: LinkSpan | null;
@@ -333,10 +338,6 @@ export function markdownRanges(
   } = {},
 ): Range<Decoration>[] {
   const slice = (start: number, end: number) => doc.sliceString(start + from, end + from);
-  const cellWidth = (node: SyntaxNode) => {
-    const { url } = imageOf(node, slice, base);
-    return url === null ? null : imageWidth(url);
-  };
   const imageWidget = (node: SyntaxNode, at: number) => {
     const { alt, url } = imageOf(node, slice, base);
     return url !== null && inCell(node)
@@ -344,6 +345,7 @@ export function markdownRanges(
       : new ImageLabel(alt, at === cursor);
   };
   const lineLayers: QuotedRules = new Map();
+  const tableIndents = tableLineIndents(doc, tree, from);
   const ranges = markdownSpans(doc, reveal, from, to, tree, window, link, true).flatMap(
     (range): Range<Decoration>[] => {
       switch (range.kind) {
@@ -361,19 +363,28 @@ export function markdownRanges(
           return [Decoration.mark({ class: format[range.format] }).range(range.from, range.to)];
         case "align":
           return [Decoration.line({ class: `cm-file-align-${range.align}` }).range(range.from)];
-        case "table":
+        case "table": {
+          const start = range.node.from + from;
+          const end = range.node.to + from;
+          const metrics = tableMetrics
+            ? tableMetrics(doc.lineAt(start).number, doc.lineAt(Math.max(start, end - 1)).number)
+            : { available, line: fontSize, root: 16 };
           return tableRanges(
             doc,
             range.node,
             from,
             reveal,
             width,
-            available,
-            cellWidth,
-            fontSize,
+            Math.max(0, metrics.available - tableIndent(range.node)),
+            (image) => {
+              const { url } = imageOf(image, slice, base);
+              return url === null ? null : imageWidth(url, metrics);
+            },
+            metrics.line,
             lineLayers,
             activeLine,
           );
+        }
         case "line":
           if (range.format === "blank") {
             return [Decoration.line({ class: "cm-file-blank" }).range(range.at)];
@@ -395,16 +406,33 @@ export function markdownRanges(
     },
   );
   const codeLines = codeBlockLines(doc, tree, from, reveal);
-  const block = blockRanges(doc, tree, from, reveal, lineLayers, codeLines, window, cursor);
+  const block = blockRanges(
+    doc,
+    tree,
+    from,
+    reveal,
+    lineLayers,
+    tableIndents,
+    codeLines,
+    window,
+    cursor,
+  );
   const extra: Range<Decoration>[] = [];
   for (const [number, layers] of lineLayers) {
     if (block.decorated.has(number)) continue;
     const layersList = tableLayers(layers, "0px");
     if (layersList.length === 0) continue;
+    const indent = tableIndents.get(number) ?? 0;
+    const style = [
+      indent > 0 ? `padding-left:calc(var(--line-pad, 0px) + ${indent} * ${MD_BODY})` : "",
+      layersStyle(layersList, "content-box"),
+    ]
+      .filter((value) => value !== "")
+      .join(";");
     extra.push(
       Decoration.line({
         class: "cm-file-table-row",
-        attributes: { style: layersStyle(layersList, "content-box") },
+        attributes: { style },
       }).range(doc.line(number).from),
     );
   }
@@ -861,10 +889,9 @@ function decorations(
         ...markdownRanges(doc, reveal, from, to, {
           tree,
           width: layout.width,
-          available: layout.available,
+          tableMetrics: (first, last) => layout.metricsAt(first, last),
           base: view.state.facet(markdownImageBase),
           imageWidth: layout.imageWidth,
-          fontSize: layout.lineFont,
           link,
           cursor,
           activeLine: doc.lineAt(selection.main.head).number,

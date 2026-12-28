@@ -36,6 +36,7 @@ import {
 import {
   bulletLabel,
   bulletShape,
+  listIndentBefore,
   orderedLabel,
   type BulletShape,
 } from "../lib/files/markdown-blocks";
@@ -1187,8 +1188,14 @@ function element(
         head ? cellColumns(head) : 0,
         ...rows.map(cellColumns),
       );
+      const indent = listIndentBefore(node) * 2;
+      const style: CSSProperties = marginStyle(options);
+      if (indent > 0) {
+        style.marginLeft = em(indent);
+        style.maxWidth = `calc(100% - ${em(indent)})`;
+      }
       return (
-        <table key={key} style={marginStyle(options)} className="max-w-full border-collapse">
+        <table key={key} style={style} className="max-w-full border-collapse">
           {head ? (
             <thead>
               <tr>
