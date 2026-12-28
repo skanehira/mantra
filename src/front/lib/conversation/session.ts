@@ -1249,7 +1249,8 @@ export class ConversationSession {
       answers ?? {},
       answers ? "answered" : "retired",
       this.id,
-      (urls, index) => this.controller.openImageModal(urls, index),
+      (urls, index, descriptions) =>
+        this.controller.openImageModal(urls, index, "image", descriptions),
     );
     const index = chronological
       ? this.blocks.findIndex((block) => block.event.seq > question.seq)
@@ -1637,7 +1638,8 @@ export class ConversationSession {
           this.answersForCurrentQuestion(),
           "pending",
           this.id,
-          (urls, index) => this.controller.openImageModal(urls, index),
+          (urls, index, descriptions) =>
+            this.controller.openImageModal(urls, index, "image", descriptions),
         ).map((line) =>
           line.action
             ? {

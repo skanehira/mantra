@@ -1074,3 +1074,120 @@ test("（US-081）スマホの会話で、入れ子のリストの画像の並�
     await request.delete(`/api/conversations/${conversation.id}`);
   }
 });
+
+test("（US-016）スマホで選択肢の画像をビューアに開くと、長い説明のキャプションが折り返して画面の高さの 3 割を超えず、20 枚の選択肢の画像は画像 20 / 20 まで切り替えられる", async ({
+  page,
+  request,
+}) => {
+  const home = realpathSync(process.env.MANTRA_E2E_HOME!);
+  const started = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(started).toBeOK();
+  const { conversation } = (await started.json()) as { conversation: { id: string } };
+  const image = join(home, "markdown-image", "shot.png");
+  const description = "あ".repeat(500);
+  const twenty = Array.from({ length: 20 }, () => image);
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.pragma("busy_timeout = 5000");
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES(?,1,'question',?,?)",
+    ).run(
+      conversation.id,
+      JSON.stringify({
+        request_id: "q-images",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "在庫を戻す方法は?",
+            header: "方法",
+            multi_select: false,
+            images: [image],
+            options: [
+              { label: "長い説明", description, recommended: true, images: [image] },
+              { label: "短い説明", description: "短く戻す", images: [image] },
+            ],
+          },
+          {
+            question: "20 枚の画像",
+            header: "画像",
+            multi_select: false,
+            options: [
+              { label: "最初", description: "最初の選択肢", images: twenty.slice(0, 10) },
+              { label: "次", description: "次の選択肢", images: twenty.slice(10) },
+            ],
+          },
+        ],
+      }),
+      Date.now(),
+    );
+    db.prepare(
+      "UPDATE conversations SET last_seq = 1, last_read_seq = 1, run_state = 'waiting_answer' WHERE id = ?",
+    ).run(conversation.id);
+  } finally {
+    db.close();
+  }
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    const first = page.getByRole("group", { name: "Q1" });
+    await expect(first.getByRole("button", { name: "案 A の画像 1 / 1" })).toBeVisible();
+    await first.getByRole("button", { name: "案 A の画像 1 / 1" }).click();
+    const viewer = page.getByRole("dialog", { name: "画像のビューア" });
+    await expect(viewer.getByRole("heading")).toHaveText("画像 1 / 2");
+    const caption = await viewer.evaluate((root) => {
+      const paragraph = root.querySelector<HTMLElement>("p");
+      if (!paragraph) return null;
+      const rect = paragraph.getBoundingClientRect();
+      return {
+        textLength: paragraph.textContent?.length ?? 0,
+        height: rect.height,
+        width: rect.width,
+        wrapped: rect.height > 20,
+        horizontalOverflow: paragraph.scrollWidth - paragraph.clientWidth,
+        viewportWidth: window.innerWidth,
+        screenHeight: window.innerHeight,
+      };
+    });
+    expect({
+      textLength: caption?.textLength,
+      wrapped: caption?.wrapped,
+      withinWidth: caption ? caption.width <= caption.viewportWidth : false,
+      withinHeight: caption ? caption.height <= Math.floor(caption.screenHeight * 0.3) + 1 : false,
+      horizontalOverflow: caption?.horizontalOverflow,
+    }).toEqual({
+      textLength: 500,
+      wrapped: true,
+      withinWidth: true,
+      withinHeight: true,
+      horizontalOverflow: 0,
+    });
+    const firstCaption = await viewer.locator("p").textContent();
+    await viewer.getByRole("button", { name: "次の画像" }).click();
+    await expect(viewer.getByRole("heading")).toHaveText("画像 2 / 2");
+    expect(await viewer.locator("p").textContent()).not.toBe(firstCaption);
+    await viewer.getByRole("button", { name: "前の画像" }).click();
+    await expect(viewer.getByRole("heading")).toHaveText("画像 1 / 2");
+    await viewer.getByRole("button", { name: "閉じる" }).click();
+    await expect(viewer).toHaveCount(0);
+
+    await first.getByRole("button", { name: "質問の画像 1 / 1" }).click();
+    const questionViewer = page.getByRole("dialog", { name: "画像のビューア" });
+    await expect(questionViewer.getByRole("heading")).toHaveText("画像 1 / 1");
+    expect(await questionViewer.locator("p").count()).toBe(0);
+    await questionViewer.getByRole("button", { name: "閉じる" }).click();
+    await expect(questionViewer).toHaveCount(0);
+
+    const second = page.getByRole("group", { name: "Q2" });
+    await expect(second.getByRole("button", { name: "案 A の画像 1 / 10" })).toBeVisible();
+    await second.getByRole("button", { name: "案 A の画像 1 / 10" }).click();
+    const twentyViewer = page.getByRole("dialog", { name: "画像のビューア" });
+    await expect(twentyViewer.getByRole("heading")).toHaveText("画像 1 / 20");
+    for (let index = 0; index < 19; index += 1)
+      await twentyViewer.getByRole("button", { name: "次の画像" }).click();
+    await expect(twentyViewer.getByRole("heading")).toHaveText("画像 20 / 20");
+    await twentyViewer.getByRole("button", { name: "閉じる" }).click();
+  } finally {
+    await request.delete(`/api/conversations/${conversation.id}`);
+  }
+});

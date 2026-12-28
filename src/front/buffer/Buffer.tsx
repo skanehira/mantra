@@ -891,7 +891,9 @@ export function Buffer({
       flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
       imageResized.of(tailResizeFollow),
-      questionImageOpener.of((urls, index) => controller?.openImageModal(urls, index)),
+      questionImageOpener.of((urls, index, descriptions) =>
+        controller?.openImageModal(urls, index, "image", descriptions),
+      ),
       display.of(config.display ?? []),
       ...(workingHost
         ? [workingDisplay(workingHost), EditorView.scrollHandler.of(revealTailOnScroll)]

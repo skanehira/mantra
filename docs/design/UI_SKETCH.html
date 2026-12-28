@@ -763,12 +763,16 @@ const withSingleAnswer = (base, answers, ansSent) => [...base.flatMap((l) => (l.
   : [l])),
   ...(ansSent ? [] : [{ k: "action", t: "質問をキャンセル", act: "cancelquestion", group: "cancel", qplain: true, d: "質問をやめて AI を止める" }])];
 /* 選択肢と質問全体に画像を添えた質問。画像は選択肢の説明の下に高さ 4rem の縮小で並べ、画像がない選択肢は何も出さない (features/question-answer.md「質問と選択肢の画像」) */
+const QUESTION_IMAGE_DESCS = [
+  "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。画面を移らずにすべての差分を読めます。",
+  "一覧で改善案を選び、詳細の画面で差分を読んで採用・却下を選びます。改善案が多いときは見通しがよくなりますが、選んで開く操作が増えます。",
+];
 const QUESTION_IMAGES_DEMO = mk([
   ["ai", "AI"],
   ["text", "改善案の画面の構成を決めてください。"],
   ["ask", "Q1. 改善案の画面 (PC) の構成を 3 案のどれにしますか?", { id: "q1" }],
-  ["choice", "[ ] A. 1 画面に改善案ごとのカード 推奨", { choice: "1 画面に改善案ごとのカード", d: "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。画面を移らずにすべての差分を読めます。", desc: true, qplain: true, group: "q1:0", qimgs: [{ shot: 0, alt: "案 A の画像 1 / 1" }] }],
-  ["choice", "[ ] B. 一覧と詳細の 2 画面", { choice: "一覧と詳細の 2 画面", d: "一覧で改善案を選び、詳細の画面で差分を読んで採用・却下を選びます。改善案が多いときは見通しがよくなりますが、選んで開く操作が増えます。", desc: true, qplain: true, group: "q1:1", qimgs: [{ shot: 2, alt: "案 B の画像 1 / 1" }] }],
+  ["choice", "[ ] A. 1 画面に改善案ごとのカード 推奨", { choice: "1 画面に改善案ごとのカード", d: QUESTION_IMAGE_DESCS[0], desc: true, qplain: true, group: "q1:0", qimgs: [{ shot: 0, alt: "案 A の画像 1 / 1" }] }],
+  ["choice", "[ ] B. 一覧と詳細の 2 画面", { choice: "一覧と詳細の 2 画面", d: QUESTION_IMAGE_DESCS[1], desc: true, qplain: true, group: "q1:1", qimgs: [{ shot: 2, alt: "案 B の画像 1 / 1" }] }],
   ["choice", "[ ] C. 左に一覧、右に詳細の 2 ペイン", { choice: "左に一覧、右に詳細の 2 ペイン", d: "左の一覧で改善案を切り替えながら、右に選んだ改善案の差分を出します。一覧と詳細を行き来せずに済みますが、差分の幅は狭くなります。", desc: true, qplain: true, group: "q1:2" }],
   ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:3" }],
   ["action", "質問をキャンセル", { act: "cancelquestion", d: "質問をやめて AI を止める", qplain: true, group: "cancel" }],
@@ -5853,7 +5857,7 @@ function PC() {
       if (e.key === "Enter") { if (projectsHere.some((x) => x.id === starter.text)) { stop(null); startConv(starter.text, starter.btn === 0); } else stop({ focus: "field", note: "候補からプロジェクトを選んでください" }); return; }
       return stop({});
     }
-    if (viewer) { e.preventDefault(); e.stopPropagation(); if (e.nativeEvent?.isComposing) return; if (e.ctrlKey && e.key === "n") setViewer((x) => ({ ...x, k: Math.min(x.k + 1, x.n) })); else if (e.ctrlKey && e.key === "p") setViewer((x) => ({ ...x, k: Math.max(x.k - 1, 1) })); else if (isEsc(e) || e.key === "q") setViewer(null); return; }
+    if (viewer) { e.preventDefault(); e.stopPropagation(); if (e.nativeEvent?.isComposing) return; if (e.ctrlKey && e.key === "l") setViewer((x) => ({ ...x, k: Math.min(x.k + 1, x.n) })); else if (e.ctrlKey && e.key === "h") setViewer((x) => ({ ...x, k: Math.max(x.k - 1, 1) })); else if (isEsc(e) || e.key === "q") setViewer(null); return; }
   };
   const candidates = kmCandidates(conf, leader, v.s, mode, focus);
   const showCandidates = (focus==="tree" || (pref&&focus==="main")) ?
@@ -6094,10 +6098,14 @@ function PC() {
             ? <div className="min-h-0 w-full flex-1 overflow-auto rounded border border-line bg-ground p-4" style={{ maxHeight: "calc(100% - 2rem)" }}><img src={"data:image/svg+xml;utf8," + encodeURIComponent(mermaidSvg(MERMAID_TALL))} alt={`図 ${viewer.k} / ${viewer.n}`} className="mx-auto block max-w-none" /></div>
             : viewer.diagram
             ? <img src={"data:image/svg+xml;utf8," + encodeURIComponent(mermaidSvg())} alt={`図 ${viewer.k} / ${viewer.n}`} className="min-h-0 max-w-full rounded border border-line bg-ground p-4" style={{ height: "calc(100% - 2rem)", width: "auto" }} />
-            : <>
-              <img src={SHOTS[(viewer.k - 1) % SHOTS.length].replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'")} alt={`画像 ${viewer.k} / ${viewer.n}`} className="min-h-0 max-w-full rounded border border-line" style={{ maxHeight: viewer.desc ? "calc(100% - 3.5rem)" : "calc(100% - 2rem)" }} />
-              {viewer.desc ? <p data-sketch-change="image-modal:説明文" className="max-w-[min(100%,48rem)] text-center text-[13px] leading-5 text-ground [overflow-wrap:anywhere]">{viewer.desc}</p> : null}
-            </>}
+            : (() => {
+              const desc = viewer.descs ? viewer.descs[viewer.k - 1] : viewer.desc;
+              const shot = SHOTS[(viewer.shots ? viewer.shots[viewer.k - 1] : viewer.k - 1) % SHOTS.length];
+              return <>
+                <img src={shot.replace("width%3D'320'%20height%3D'180'", "width%3D'1280'%20height%3D'720'")} alt={`画像 ${viewer.k} / ${viewer.n}`} className="min-h-0 max-w-full rounded border border-line" style={{ maxHeight: desc ? "calc(100% - 3.5rem)" : "calc(100% - 2rem)" }} />
+                {desc ? <p data-sketch-change="image-modal:説明文" className="max-w-[min(100%,48rem)] text-center text-[13px] leading-5 text-ground [overflow-wrap:anywhere]">{desc}</p> : null}
+              </>;
+            })()}
         </div>
       )}
       {agentMenu && <div className="absolute inset-0 bottom-7 z-20 bg-ink/60 px-4 pt-[15vh] pb-10 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) setAgentMenu(null); }}>
@@ -6594,14 +6602,21 @@ function PhoneQuestionSingleBlock({ ans, pick, setPick, free, setFree, a1, setA1
 /* 選択肢と質問全体に画像を添えた質問。画像は選択肢の説明の下に高さ 4rem の縮小で並べ、画像がない選択肢は何も出さない。
    画像を押しても選択肢は選ばず、画像のビューアで大きく開く (features/question-answer.md「質問と選択肢の画像」) */
 const PHONE_Q_IMGS = { a: [[1280, 800, "#2563eb"]], b: [[1280, 800, "#059669"]], q: [[1280, 800, "#4f46e5"]] };
+const PHONE_Q_OPTS = [
+  { k: "A", t: "1 画面に改善案ごとのカード", d: QUESTION_IMAGE_DESCS[0], tag: "推奨", imgs: PHONE_Q_IMGS.a, alts: ["案 A の画像 1 / 1"] },
+  { k: "B", t: "一覧と詳細の 2 画面", d: QUESTION_IMAGE_DESCS[1], tag: "", imgs: PHONE_Q_IMGS.b, alts: ["案 B の画像 1 / 1"] },
+  { k: "C", t: "左に一覧、右に詳細の 2 ペイン", d: "左の一覧で改善案を切り替えながら、右に選んだ改善案の差分を出します。", tag: "", imgs: null },
+];
+const PHONE_Q_OPTION_IMAGES = PHONE_Q_OPTS.filter((o) => o.imgs).flatMap((o) => o.imgs);
+const PHONE_Q_OPTION_DESCS = PHONE_Q_OPTS.filter((o) => o.imgs).flatMap((o) => o.imgs.map(() => o.d));
 function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1, onSend, onCancel, onOpen, shared }) {
   const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
   const send = (choice) => { if (choice) setPick(choice); onSend(choice); };
-  const options = [
-    { k: "A", t: "1 画面に改善案ごとのカード", d: "改善案ごとにカードを縦に並べ、変更ごとに差分と「採用する」「却下する」「コメントする」を常に表示します。", tag: "推奨", imgs: PHONE_Q_IMGS.a, alts: ["案 A の画像 1 / 1"] },
-    { k: "B", t: "一覧と詳細の 2 画面", d: "一覧で改善案を選び、詳細の画面で差分を読んで採用・却下を選びます。", tag: "", imgs: PHONE_Q_IMGS.b, alts: ["案 B の画像 1 / 1"] },
-    { k: "C", t: "左に一覧、右に詳細の 2 ペイン", d: "左の一覧で改善案を切り替えながら、右に選んだ改善案の差分を出します。", tag: "", imgs: null },
-  ];
+  const options = PHONE_Q_OPTS;
+  const optionEntries = options.filter((o) => o.imgs);
+  const optionImages = optionEntries.flatMap((o) => o.imgs);
+  const optionDescs = optionEntries.flatMap((o) => o.imgs.map(() => o.d));
+  const offsetOf = (o) => optionEntries.slice(0, optionEntries.indexOf(o)).reduce((n, x) => n + x.imgs.length, 0);
   return (
     <div className="divide-y divide-line">
       <div className="divide-y divide-line border-l-2 border-line pl-3">
@@ -6616,7 +6631,7 @@ function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1
                   <span className={`w-4 font-bold ${pick === o.k ? "text-accent" : ""}`}>{pick === o.k ? "✓" : ""}</span>
                   <span className="flex-1"><span className="block font-medium">{o.k}. {o.t}{o.tag && <span className="ml-2 text-[12px] font-bold text-accent">{o.tag}</span>}</span><span className="block text-[12px] text-muted">{o.d}</span></span>
                 </button>
-                {o.imgs && <div className="pb-2 pl-6" data-sketch-change="question-images:選択肢の画像"><PImgs list={o.imgs} num={false} thumb alts={o.alts} onOpen={(k) => onOpen(o.imgs, k)} /></div>}
+                {o.imgs && <div className="pb-2 pl-6" data-sketch-change="question-images:選択肢の画像"><PImgs list={o.imgs} num={false} thumb alts={o.alts} onOpen={(k) => onOpen(optionImages, offsetOf(o) + k, optionDescs)} /></div>}
               </div>
             ))}
             {!ans && <button type="button" onClick={() => setFree(true)} className={row}><span className="w-4" /><span className="flex-1"><span className="block font-medium">選択肢にない (自由に書く)</span><span className="block text-[12px] text-muted">選ぶと入力欄が開く</span></span></button>}
@@ -6657,7 +6672,7 @@ function Phone() {
   const phoneAgentChanges = phoneAgents[phoneAgentKey] || [];
   const phoneAgent = phoneAgentChanges.at(-1) || initialAgentFor(s.x?.cloud, s.x?.fw);
   /* 画像のビューア: 並びと見ている画像。URL を変えずに開く */
-  const [viewer, setViewer] = useState(() => { const v = once("phone.viewer"); return v === "diagram" ? { list: P_DIAGRAMS, k: 0, diagram: true } : v === "md" ? { list: P_SHOTS.md, k: 0, descs: ["予約の画面"] } : v ? { list: P_SHOTS.tool, k: 0 } : null; });
+  const [viewer, setViewer] = useState(() => { const v = once("phone.viewer"); return v === "diagram" ? { list: P_DIAGRAMS, k: 0, diagram: true } : v === "md" ? { list: P_SHOTS.md, k: 0, descs: ["予約の画面"] } : v === "question-option" ? { list: PHONE_Q_OPTION_IMAGES, k: 0, descs: PHONE_Q_OPTION_DESCS } : v === "question-option-b" ? { list: PHONE_Q_OPTION_IMAGES, k: 1, descs: PHONE_Q_OPTION_DESCS } : v ? { list: P_SHOTS.tool, k: 0 } : null; });
   const [listSample, setListSample] = useState(() => once("phone.list"));
   useEffect(() => {
     if (s.p !== "inbox" && s.p !== "project") setListSample(null);
@@ -6922,7 +6937,7 @@ function Phone() {
               <p>改善案の画面の構成を決めてください。</p>
             </div>
             <div className="mt-3">
-              <PhoneQuestionImagesBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} shared={s.x.questionShared === true} onOpen={(list, k) => setViewer({ list, k })} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
+              <PhoneQuestionImagesBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} shared={s.x.questionShared === true} onOpen={(list, k, descs) => setViewer({ list, k, ...(descs ? { descs } : {}) })} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
             </div>
           </div>
         ) : s.x.questionSingle ? (
@@ -8036,6 +8051,8 @@ const SKETCH_VIEWS = {
   "pc-conv--question-single-answered": pc({ ...CONV_V, questionSingle: true }, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す", images: 0 }] } }),
   "pc-conv--question-images": pc({ ...CONV_V, questionImages: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
   "pc-conv--question-image-shared": pc({ ...CONV_V, questionShared: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false } }),
+  "pc-conv--question-image-modal": pc({ ...CONV_V, questionImages: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false }, once: { "pc.viewer": { k: 1, n: 2, shots: [0, 2], descs: QUESTION_IMAGE_DESCS } } }),
+  "pc-conv--question-image-modal-b": pc({ ...CONV_V, questionImages: true }, null, { keep: { "pc.answers": {}, "pc.ansSent": false }, once: { "pc.viewer": { k: 2, n: 2, shots: [0, 2], descs: QUESTION_IMAGE_DESCS } } }),
   "pc-conv--answers": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" } } }),
   "pc-conv--answers-answered": pc(CONV_V, null, { keep: { "pc.answers": { q1: "1 分ごとの定期処理で戻す", q2: "変えられるようにして。既定は 30 分" }, "pc.ansSent": true, "pc.sent": [{ key: "conv-shop-api--0--0-", text: "Q1: 1 分ごとの定期処理で戻す\nQ2: 変えられるようにして。既定は 30 分", images: 0 }] } }),
   "pc-conv--stock": pc(CONV_V, "stock", { keep: { "pc.stock": STOCK_LONG } }),
@@ -8188,6 +8205,8 @@ const SKETCH_VIEWS = {
   "phone-chat--question-single-answered": phone([{ p: "chat", x: { ...LIST[1], questionSingle: true } }], { once: { "phone.ans": true, "phone.pick": "A" } }),
   "phone-chat--question-images": phone([{ p: "chat", x: { ...LIST[1], questionImages: true } }]),
   "phone-chat--question-image-shared": phone([{ p: "chat", x: { ...LIST[1], questionImages: true, questionShared: true } }]),
+  "phone-chat--question-image-viewer": phone([{ p: "chat", x: { ...LIST[1], questionImages: true } }], { once: { "phone.viewer": "question-option" } }),
+  "phone-chat--question-image-viewer-b": phone([{ p: "chat", x: { ...LIST[1], questionImages: true } }], { once: { "phone.viewer": "question-option-b" } }),
   "phone-chat--merge-approval": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true } }]),
   "phone-chat--pr-creating": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-creating" } }]),
   "phone-chat--pr-waiting-ci": phone([{ p: "chat", x: { ...LIST[6], mergeApproval: true, mergeState: "pr-waiting-ci" } }]),

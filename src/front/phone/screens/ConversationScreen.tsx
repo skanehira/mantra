@@ -1078,12 +1078,17 @@ function QuestionBlock({
   const questionImagesFor = (
     locations: readonly string[] | undefined,
     alt: (index: number, count: number) => string,
+    description?: string,
   ): ViewerImage[] => {
     const urls = (locations ?? []).flatMap((location) => {
       const url = imageUrl(location, base);
       return url === null ? [] : [url];
     });
-    return urls.map((url, imageIndex) => ({ url, alt: alt(imageIndex + 1, urls.length) }));
+    return urls.map((url, imageIndex) => ({
+      url,
+      alt: alt(imageIndex + 1, urls.length),
+      ...(description === undefined ? {} : { description }),
+    }));
   };
   const openImages = (images: readonly ViewerImage[], clicked: ViewerImage) => {
     const shown = images.filter(({ url }) => !failedImages.has(url) && !isExternalVideoUrl(url));
@@ -1112,6 +1117,15 @@ function QuestionBlock({
             item.images,
             (imageIndex, imageCount) => `質問の画像 ${imageIndex} / ${imageCount}`,
           );
+          const optionImageGroups = item.options.map((option, choice) =>
+            questionImagesFor(
+              option.images,
+              (imageIndex, imageCount) =>
+                `案 ${optionSymbol(choice)} の画像 ${imageIndex} / ${imageCount}`,
+              option.description.trim() === "" ? undefined : option.description,
+            ),
+          );
+          const allOptionImages = optionImageGroups.flat();
           const showInput =
             pending &&
             (hasOptions ? openFree[index] === true || text !== "" || images.length > 0 : true);
@@ -1132,11 +1146,7 @@ function QuestionBlock({
               <div className="mt-1 divide-y divide-line">
                 {item.options.map((option, choice) => {
                   const selected = answer?.choices.includes(option.label) ?? false;
-                  const optionImages = questionImagesFor(
-                    option.images,
-                    (imageIndex, imageCount) =>
-                      `案 ${optionSymbol(choice)} の画像 ${imageIndex} / ${imageCount}`,
-                  );
+                  const optionImages = optionImageGroups[choice]!;
                   return (
                     <div key={option.label} className={selected ? "bg-sel" : ""}>
                       <button
@@ -1170,7 +1180,7 @@ function QuestionBlock({
                           <QuestionImageStrip
                             images={optionImages}
                             onOpen={(imageIndex) =>
-                              openImages(optionImages, optionImages[imageIndex]!)
+                              openImages(allOptionImages, optionImages[imageIndex]!)
                             }
                             onFailed={failImage}
                           />

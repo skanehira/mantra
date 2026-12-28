@@ -1,4 +1,5 @@
 import type { MarkdownFold, FoldStates } from "../lib/files/markdown-fold";
+import type { QuestionImage } from "../lib/files/question-images";
 import type { ReactNode } from "react";
 import type { Quote } from "../../shared/stock";
 import type { CompletionSpec } from "./completion-window";
@@ -119,7 +120,11 @@ export type LineInfo = {
   seqs?: number[];
   lineNumber?: number;
   belowImage?: { url: string; alt: string; onLoad?: () => void; onError?: () => void };
-  questionImages?: { images: readonly { url: string; alt: string }[]; last?: true };
+  questionImages?: {
+    images: readonly QuestionImage[];
+    optionImages?: readonly QuestionImage[];
+    last?: true;
+  };
   openQuestionImages?: () => void;
   designDiff?: { path: string; newNo?: number; row?: { side: "old" | "new"; line: number } };
   noQuote?: true;
@@ -180,7 +185,11 @@ export function imageRun(lines: readonly LineInfo[], index: number): ImageRun | 
   return { start, end };
 }
 
-export type OpenImages = (urls: readonly string[], index: number) => void;
+export type OpenImages = (
+  urls: readonly string[],
+  index: number,
+  descriptions?: readonly (string | undefined)[],
+) => void;
 
 export function withImageModal<T extends LineInfo & { image?: { url: string } }>(
   lines: readonly T[],

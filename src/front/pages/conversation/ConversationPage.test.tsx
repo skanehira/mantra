@@ -3164,7 +3164,7 @@ describe("会話の画面", () => {
       confirmedAnswers: { "0": { choices: ["定期処理"], text: null } },
     });
   });
-  it("（US-016）質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、Enter とダブルクリックでモーダルに出す", async () => {
+  it("（US-016）質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、選択肢の画像はその問いの選択肢の画像すべてを説明文つきで開き、質問全体の画像は説明文なしで開く", async () => {
     const asked: Event = {
       seq: 1,
       createdAt: 0,
@@ -3180,7 +3180,8 @@ describe("会話の画面", () => {
             images: ["/tmp/question-q.png"],
             options: [
               { label: "A", description: "案 A の説明", images: ["/tmp/question-a.png"] },
-              { label: "B", description: "案 B の説明" },
+              { label: "B", description: "案 B の説明", images: ["/tmp/question-b.png"] },
+              { label: "C", description: "   ", images: ["/tmp/question-c.png"] },
             ],
           },
         ],
@@ -3196,6 +3197,7 @@ describe("会話の画面", () => {
       ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-question-images-option"),
     ];
     const optionImage = optionRow[0]!.querySelector<HTMLImageElement>("img")!;
+    const optionBImage = optionRow[1]!.querySelector<HTMLImageElement>("img")!;
     expect({
       questionImage: {
         alt: questionImage.alt,
@@ -3204,10 +3206,7 @@ describe("会話の画面", () => {
         minWidth: getComputedStyle(questionFrame).minWidth,
       },
       optionRows: optionRow.length,
-      optionImage: {
-        alt: optionImage.alt,
-        src: optionImage.getAttribute("src"),
-      },
+      optionImages: optionRow.map((row) => row.querySelector("img")?.alt),
       optionHasOpen: view.state
         .field(bufferField)
         .lines.some(
@@ -3221,18 +3220,29 @@ describe("会話の画面", () => {
         height: "4rem",
         minWidth: "44px",
       },
-      optionRows: 1,
-      optionImage: {
-        alt: "案 A の画像 1 / 1",
-        src: "/api/local-images?path=%2Ftmp%2Fquestion-a.png",
-      },
+      optionRows: 3,
+      optionImages: ["案 A の画像 1 / 1", "案 B の画像 1 / 1", "案 C の画像 1 / 1"],
       optionHasOpen: false,
     });
 
+    const modal = () => {
+      const dialog = screen.getByRole("dialog");
+      return { name: dialog.getAttribute("aria-label"), text: dialog.textContent };
+    };
+    const urls = [
+      "/api/local-images?path=%2Ftmp%2Fquestion-a.png",
+      "/api/local-images?path=%2Ftmp%2Fquestion-b.png",
+      "/api/local-images?path=%2Ftmp%2Fquestion-c.png",
+    ];
+    const descriptions = ["案 A の説明", "案 B の説明", undefined];
+
     await openLine("Q1. 戻す方法は?");
-    expect(controller.snapshot().imageModal).toEqual({
-      urls: ["/api/local-images?path=%2Ftmp%2Fquestion-q.png"],
-      index: 0,
+    expect({
+      state: controller.snapshot().imageModal,
+      shown: modal(),
+    }).toEqual({
+      state: { urls: ["/api/local-images?path=%2Ftmp%2Fquestion-q.png"], index: 0 },
+      shown: { name: "画像 1 / 1", text: "画像 1 / 1Esc 閉じる読み込み中" },
     });
     act(() => controller.closeImageModal());
 
@@ -3249,15 +3259,45 @@ describe("会話の画面", () => {
       fireEvent.doubleClick(optionImage);
     });
     expect({
-      modal: controller.snapshot().imageModal,
+      state: controller.snapshot().imageModal,
       saved: vi.mocked(api.saveAnswers).mock.calls,
+      shown: modal(),
     }).toEqual({
-      modal: { urls: ["/api/local-images?path=%2Ftmp%2Fquestion-a.png"], index: 0 },
+      state: { urls, index: 0, descriptions },
       saved: [],
+      shown: {
+        name: "画像 1 / 3",
+        text: "画像 1 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中案 A の説明",
+      },
     });
+    act(() => {
+      fireEvent.keyDown(document.activeElement!, { key: "l", ctrlKey: true });
+    });
+    expect(modal()).toEqual({
+      name: "画像 2 / 3",
+      text: "画像 2 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中案 B の説明",
+    });
+    act(() => {
+      fireEvent.keyDown(document.activeElement!, { key: "l", ctrlKey: true });
+    });
+    expect(modal()).toEqual({
+      name: "画像 3 / 3",
+      text: "画像 3 / 3Ctrl+h 前の画像　Ctrl+l 次の画像　Esc 閉じる読み込み中",
+    });
+    act(() => controller.closeImageModal());
+
+    act(() => {
+      fireEvent.doubleClick(optionBImage);
+    });
+    expect(controller.snapshot().imageModal).toEqual({
+      urls,
+      index: 1,
+      descriptions,
+    });
+    act(() => controller.closeImageModal());
   });
 
-  it("（US-016）選択肢の行で gi を押すとその選択肢の画像だけがモーダルに開き、選択肢を選ばず回答も送らず、画像の無い選択肢では何も開かず、Enter は選択肢を選ぶ", async () => {
+  it("（US-016）選択肢の行で gi を押すとその問いの選択肢の画像すべてが説明文つきでモーダルに開き、選択肢を選ばず回答も送らず、画像の無い選択肢では何も開かず、Enter は選択肢を選ぶ", async () => {
     const asked: Event = {
       seq: 1,
       createdAt: 0,
@@ -3277,7 +3317,8 @@ describe("会話の画面", () => {
                 description: "案 A の説明",
                 images: ["/tmp/question-a1.png", "/tmp/question-a2.png"],
               },
-              { label: "B", description: "案 B の説明" },
+              { label: "B", description: "案 B の説明", images: ["/tmp/question-b.png"] },
+              { label: "C", description: "案 C の説明" },
             ],
           },
         ],
@@ -3285,6 +3326,12 @@ describe("会話の画面", () => {
     };
     const { api, controller } = await mount(fakeApi(), [asked]);
     const view = main();
+    const urls = [
+      "/api/local-images?path=%2Ftmp%2Fquestion-a1.png",
+      "/api/local-images?path=%2Ftmp%2Fquestion-a2.png",
+      "/api/local-images?path=%2Ftmp%2Fquestion-b.png",
+    ];
+    const descriptions = ["案 A の説明", "案 A の説明", "案 B の説明"];
     placeLine("1.  A. A  案 A の説明");
     key(view, "g");
     key(view, "i");
@@ -3294,19 +3341,28 @@ describe("会話の画面", () => {
       saved: vi.mocked(api.saveAnswers).mock.calls,
       sent: vi.mocked(api.sendAnswers).mock.calls,
     }).toEqual({
-      modal: {
-        urls: [
-          "/api/local-images?path=%2Ftmp%2Fquestion-a1.png",
-          "/api/local-images?path=%2Ftmp%2Fquestion-a2.png",
-        ],
-        index: 0,
-      },
+      modal: { urls, index: 0, descriptions },
       saved: [],
       sent: [],
     });
     act(() => controller.closeImageModal());
 
     placeLine("2.  B. B  案 B の説明");
+    key(view, "g");
+    key(view, "i");
+    await flush();
+    expect({
+      modal: controller.snapshot().imageModal,
+      saved: vi.mocked(api.saveAnswers).mock.calls,
+      sent: vi.mocked(api.sendAnswers).mock.calls,
+    }).toEqual({
+      modal: { urls, index: 2, descriptions },
+      saved: [],
+      sent: [],
+    });
+    act(() => controller.closeImageModal());
+
+    placeLine("3.  C. C  案 C の説明");
     key(view, "g");
     key(view, "i");
     await flush();

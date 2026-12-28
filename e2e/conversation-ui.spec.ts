@@ -343,3 +343,232 @@ test("500 字の説明の選択肢は名前の下の段で折り返し、横ス�
   await capture(page, "500 字の説明の選択肢が名前の下の段で折り返した状態");
   expect(errors).toEqual([]);
 });
+
+test("（US-016）選択肢の画像をモーダルに開くと、長い説明のキャプションが折り返して地の高さの 3 割を超えず、20 枚の選択肢の画像は画像 20 / 20 まで切り替えられる", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  const now = Date.now();
+  const description = "あ".repeat(500);
+  const twenty = Array.from({ length: 20 }, (_, index) => `/tmp/question-${index}.png`);
+  const snapshot: Snapshot = {
+    conversation: {
+      id: "c1",
+      projectId: "p1",
+      projectName: "shop-api",
+      kind: "chat",
+      apiProvider: null,
+      agent: "claude",
+      parentConversationId: null,
+      title: "在庫の戻し方",
+      cwd: "/fixture/shop-api",
+      worktree: null,
+      runState: "waiting_answer",
+      stopReason: null,
+      resetsAt: null,
+      lastSeq: 2,
+      lastReadSeq: 2,
+      lastPosition: null,
+      closedAt: null,
+    },
+    draft: null,
+    queue: [],
+    pendingAnswers: null,
+    pendingPermission: null,
+    backgroundWait: null,
+  };
+  const events: Event[] = [
+    {
+      seq: 1,
+      createdAt: now - 60_000,
+      type: "assistant_text",
+      payload: { text: "確認したいことがあります。", parent_tool_use_id: null },
+    },
+    {
+      seq: 2,
+      createdAt: now - 30_000,
+      type: "question",
+      payload: {
+        request_id: "q1",
+        source: "ask_developer",
+        questions: [
+          {
+            question: "在庫を戻す方法は?",
+            header: "方法",
+            multi_select: false,
+            images: ["/tmp/question-main.png"],
+            options: [
+              {
+                label: "長い説明",
+                description,
+                recommended: true,
+                images: ["/tmp/question-long.png"],
+              },
+              { label: "短い説明", description: "短く戻す", images: ["/tmp/question-short.png"] },
+            ],
+          },
+          {
+            question: "20 枚の画像",
+            header: "画像",
+            multi_select: false,
+            options: [
+              { label: "最初", description: "最初の選択肢", images: twenty.slice(0, 10) },
+              { label: "次", description: "次の選択肢", images: twenty.slice(10) },
+            ],
+          },
+        ],
+      },
+    },
+  ];
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.routeWebSocket("**/ws", forwardInboxSubscription);
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/local-images")
+        return route.fulfill({ contentType: "image/png", body: png });
+      if (path === "/api/conversations/c1/stock") return route.fulfill({ json: { items: [] } });
+      if (path === "/api/conversations/c1/threads") return route.fulfill({ json: { threads: [] } });
+      if (path === "/api/workspaces")
+        return route.fulfill({
+          json: {
+            workspaces: [{ id: "01J0000000000000000000000W", name: "仕事", projectIds: ["p1"] }],
+          },
+        });
+      if (path === "/api/workspaces/01J0000000000000000000000W/contains")
+        return route.fulfill({ json: { included: true } });
+      if (
+        path === "/api/me" ||
+        path === "/api/health" ||
+        path === "/api/settings" ||
+        path === "/api/improvements" ||
+        path === "/api/inbox"
+      )
+        return route.continue();
+      if (path === "/api/projects")
+        return route.fulfill({
+          json: { projects: [{ id: "p1", name: "shop-api", conversations: [] }] },
+        });
+      if (path === "/api/conversations/c1/read") return route.fulfill({ status: 204 });
+      if (path === "/api/conversations/c1/events")
+        return route.fulfill({ json: { events, lastSeq: 2, hasMore: false } });
+      if (path === "/api/conversations/c1/draft")
+        return route.fulfill({ json: { draft: null, applied: true } });
+      if (path === "/api/conversations/c1/commands")
+        return route.fulfill({ json: { commands: [], loading: false } });
+      if (path === "/api/conversations/c1") return route.fulfill({ json: snapshot });
+      if (path === "/api/usage/windows") return route.fulfill({ json: { windows: null } });
+      if (path === "/api/notifications") return route.fulfill({ json: { notifications: [] } });
+      return route.fulfill({
+        status: 404,
+        json: { error: { code: "not_found", message: "fixture対象外です" } },
+      });
+    },
+  );
+
+  await page.goto("/conversations/c1");
+  const conversation = page.getByRole("region", { name: "在庫の戻し方", exact: true });
+  await expect(conversation.getByText("Q1. 在庫を戻す方法は?")).toBeVisible();
+  const optionRows = conversation.locator(".cm-question-images-option");
+  const longRow = optionRows.first();
+  const longImage = longRow.locator(".cm-question-image-frame img");
+  await expect
+    .poll(() => longImage.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
+  const longFrame = longRow.locator(".cm-question-image-frame");
+  await longFrame.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await expect(longFrame).toBeInViewport();
+  await longFrame.dblclick();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("画像 1 / 2");
+  const caption = await dialog.evaluate((root) => {
+    const paragraphs = [...root.querySelectorAll<HTMLElement>("p")];
+    const longest = paragraphs.reduce((best, current) =>
+      (current.textContent?.length ?? 0) > (best.textContent?.length ?? 0) ? current : best,
+    );
+    const rect = longest.getBoundingClientRect();
+    return {
+      textLength: longest.textContent?.length ?? 0,
+      height: rect.height,
+      width: rect.width,
+      wrapped: rect.height > 20,
+      horizontalOverflow: longest.scrollWidth - longest.clientWidth,
+      groundHeight: root.clientHeight,
+    };
+  });
+  expect({
+    textLength: caption.textLength,
+    wrapped: caption.wrapped,
+    withinMaxWidth: caption.width <= 48 * 16 + 1,
+    withinHeight: caption.height <= Math.floor(caption.groundHeight * 0.3) + 1,
+    horizontalOverflow: caption.horizontalOverflow,
+  }).toEqual({
+    textLength: 500,
+    wrapped: true,
+    withinMaxWidth: true,
+    withinHeight: true,
+    horizontalOverflow: 0,
+  });
+  await page.keyboard.press("Control+l");
+  await expect(dialog).toHaveAccessibleName("画像 2 / 2");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const questionFrame = conversation
+    .locator(".cm-question-images-question .cm-question-image-frame")
+    .first();
+  await questionFrame.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await expect(questionFrame).toBeInViewport();
+  await questionFrame.dblclick();
+  const questionDialog = page.getByRole("dialog");
+  await expect(questionDialog).toHaveAccessibleName("画像 1 / 1");
+  const questionLongest = await questionDialog.evaluate((root) =>
+    Math.max(
+      ...[...root.querySelectorAll("p")].map((paragraph) => paragraph.textContent?.length ?? 0),
+    ),
+  );
+  expect(questionLongest).toBeLessThan(20);
+  await page.keyboard.press("Escape");
+  await expect(questionDialog).toHaveCount(0);
+
+  await conversation.locator(".cm-scroller").evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(conversation.getByText("Q2. 20 枚の画像")).toBeVisible();
+  await expect
+    .poll(async () =>
+      (
+        await optionRows.evaluateAll((elements) =>
+          elements.map((element) => element.querySelectorAll(".cm-question-image-frame").length),
+        )
+      ).some((count) => count === 10),
+    )
+    .toBe(true);
+  const frameCounts = await optionRows.evaluateAll((elements) =>
+    elements.map((element) => element.querySelectorAll(".cm-question-image-frame").length),
+  );
+  const twentyRow = optionRows.nth(frameCounts.findIndex((count) => count === 10));
+  const twentyImage = twentyRow.locator(".cm-question-image-frame img").first();
+  await expect
+    .poll(() => twentyImage.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBeGreaterThan(0);
+  const twentyFrame = twentyRow.locator(".cm-question-image-frame").first();
+  await twentyFrame.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await expect(twentyFrame).toBeInViewport();
+  await twentyFrame.dblclick();
+  const twentyDialog = page.getByRole("dialog");
+  await expect(twentyDialog).toHaveAccessibleName("画像 1 / 20");
+  for (let index = 0; index < 19; index += 1) await page.keyboard.press("Control+l");
+  await expect(twentyDialog).toHaveAccessibleName("画像 20 / 20");
+  await page.keyboard.press("Escape");
+  await expect(twentyDialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

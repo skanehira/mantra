@@ -1146,14 +1146,15 @@ describe("スマホの質問と選択肢の画像", () => {
             images: ["/tmp/phone-question.png", "data:image/png;base64,AAAA"],
             options: [
               { label: "A", description: "案 A の説明", images: ["docs/phone-a.png"] },
-              { label: "B", description: "案 B の説明" },
+              { label: "B", description: "案 B の説明", images: ["/tmp/phone-b.png"] },
+              { label: "C", description: "   ", images: ["/tmp/phone-c.png"] },
             ],
           },
         ],
       },
     }) as never;
 
-  it("質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、画像を押すとその画像のビューアを開き、選択肢は選ばない", async () => {
+  it("質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、選択肢の画像を押すとその問いの選択肢の画像すべてを説明文つきで押した画像からビューアに開き、質問全体の画像は説明文なしで開き、選択肢は選ばない", async () => {
     const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
       userMessage(1, "決めて"),
       askedQuestion(),
@@ -1162,6 +1163,7 @@ describe("スマホの質問と選択肢の画像", () => {
     const group = screen.getByRole("group", { name: "Q1" });
     const questionImage = within(group).getByRole("button", { name: "質問の画像 1 / 1" });
     const optionImage = within(group).getByRole("button", { name: "案 A の画像 1 / 1" });
+    const optionBImage = within(group).getByRole("button", { name: "案 B の画像 1 / 1" });
     const optionButton = () =>
       within(group)
         .getAllByRole("button")
@@ -1186,29 +1188,43 @@ describe("スマホの質問と選択肢の画像", () => {
       questionImages: 1,
       optionImage: "/api/conversations/c1/files/image?path=docs%2Fphone-a.png",
       optionImageHeight: "4rem",
-      optionImages: 1,
+      optionImages: 3,
       optionButtonHasImage: false,
       optionInsideImage: false,
     });
 
+    const optionViewer = {
+      images: [
+        {
+          url: "/api/conversations/c1/files/image?path=docs%2Fphone-a.png",
+          alt: "案 A の画像 1 / 1",
+          description: "案 A の説明",
+        },
+        {
+          url: "/api/local-images?path=%2Ftmp%2Fphone-b.png",
+          alt: "案 B の画像 1 / 1",
+          description: "案 B の説明",
+        },
+        {
+          url: "/api/local-images?path=%2Ftmp%2Fphone-c.png",
+          alt: "案 C の画像 1 / 1",
+        },
+      ],
+      index: 0,
+    };
     fireEvent.click(optionImage);
     expect({
       viewer: navigation.viewer(),
       pressed: optionButton().getAttribute("aria-pressed"),
       saved: fixture.api.saveAnswers.mock.calls,
     }).toEqual({
-      viewer: {
-        images: [
-          {
-            url: "/api/conversations/c1/files/image?path=docs%2Fphone-a.png",
-            alt: "案 A の画像 1 / 1",
-          },
-        ],
-        index: 0,
-      },
+      viewer: optionViewer,
       pressed: "false",
       saved: [],
     });
+
+    fireEvent.click(optionBImage);
+    expect(navigation.viewer()).toEqual({ ...optionViewer, index: 1 });
 
     fireEvent.click(questionImage);
     expect(navigation.viewer()).toEqual({
@@ -1231,6 +1247,94 @@ describe("スマホの質問と選択肢の画像", () => {
     }).toEqual({
       pressed: "true",
       saved: [["c1", 2, { "0": { choices: ["A"], text: null } }]],
+    });
+  });
+
+  it("（US-016）スマホで選択肢の画像を押すと、その問いの選択肢の画像が選択肢の順に並んでビューアに開き、前後のボタンで画像と説明が替わり、説明が無い選択肢と質問全体の画像では説明を出さない", async () => {
+    const fixture = conversationFixture(snapshot({ runState: "waiting_answer" }), [
+      userMessage(1, "決めて"),
+      {
+        type: "question",
+        seq: 2,
+        createdAt: 2000,
+        payload: {
+          request_id: "q-viewer",
+          source: "ask_developer",
+          questions: [
+            {
+              question: "戻す方法は?",
+              header: "",
+              multi_select: false,
+              images: ["/tmp/phone-question.png"],
+              options: [
+                {
+                  label: "A",
+                  description: "案 A の説明",
+                  recommended: true,
+                  images: ["/tmp/phone-a.png"],
+                },
+                { label: "B", description: "", images: ["/tmp/phone-b.png"] },
+              ],
+            },
+          ],
+        },
+      } as never,
+    ]);
+    const { services } = appServices("/conversations/c1", {}, fixture);
+    await openPhone(services);
+    fireEvent.click(await screen.findByRole("button", { name: "案 A の画像 1 / 1" }));
+    const viewer = screen.getByRole("dialog", { name: "画像のビューア" });
+    const step = (name: string) =>
+      within(viewer).getByRole("button", { name }) as HTMLButtonElement;
+    const shown = () => ({
+      title: within(viewer).getByRole("heading").textContent,
+      text: viewer.textContent,
+    });
+    const size = (name: string) =>
+      ["h-11", "w-11"].filter((token) => step(name).className.split(" ").includes(token));
+    const opened = {
+      ...shown(),
+      previous: step("前の画像").disabled,
+      next: step("次の画像").disabled,
+      buttonSize: {
+        previous: size("前の画像"),
+        next: size("次の画像"),
+      },
+    };
+    fireEvent.click(step("次の画像"));
+    const second = shown();
+    fireEvent.click(step("前の画像"));
+    const back = shown();
+    fireEvent.click(within(viewer).getByRole("button", { name: "閉じる" }));
+    const group = screen.getByRole("group", { name: "Q1" });
+    fireEvent.click(within(group).getByRole("button", { name: "質問の画像 1 / 1" }));
+    const questionViewer = screen.getByRole("dialog", { name: "画像のビューア" });
+    const question = {
+      title: within(questionViewer).getByRole("heading").textContent,
+      text: questionViewer.textContent,
+      stepButtons: within(questionViewer).queryAllByRole("button", {
+        name: /^(前|次)の画像$/,
+      }).length,
+    };
+
+    expect({ opened, second, back, question }).toEqual({
+      opened: {
+        title: "画像 1 / 2",
+        text: "画像 1 / 2閉じる案 A の説明",
+        previous: true,
+        next: false,
+        buttonSize: {
+          previous: ["h-11", "w-11"],
+          next: ["h-11", "w-11"],
+        },
+      },
+      second: { title: "画像 2 / 2", text: "画像 2 / 2閉じる" },
+      back: { title: "画像 1 / 2", text: "画像 1 / 2閉じる案 A の説明" },
+      question: {
+        title: "画像 1 / 1",
+        text: "画像 1 / 1閉じる",
+        stepButtons: 0,
+      },
     });
   });
 

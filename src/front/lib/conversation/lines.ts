@@ -9,7 +9,11 @@ import {
   questionCallDisplay,
 } from "../../../shared/recap/tool-questions";
 import { imageUrl } from "../files/markdown-images";
-import { modalQuestionImages, type QuestionImage } from "../files/question-images";
+import {
+  modalQuestionImages,
+  questionImageDescriptions,
+  type QuestionImage,
+} from "../files/question-images";
 import { bandAfter, type Band } from "../../buffer/band";
 import type { LineInfo, OpenImages, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
@@ -373,13 +377,18 @@ function questionImages(
   locations: readonly string[] | undefined,
   conversationId: string | undefined,
   alt: (index: number, count: number) => string,
+  description?: string,
 ): QuestionImage[] {
   const base = conversationId ? { conversation: conversationId } : null;
   const urls = (locations ?? []).flatMap((location) => {
     const url = imageUrl(location, base);
     return url === null ? [] : [url];
   });
-  return urls.map((url, index) => ({ url, alt: alt(index + 1, urls.length) }));
+  return urls.map((url, index) => ({
+    url,
+    alt: alt(index + 1, urls.length),
+    ...(description === undefined ? {} : { description }),
+  }));
 }
 
 export function questionDisplayLines(
@@ -390,15 +399,18 @@ export function questionDisplayLines(
   openImages?: OpenImages,
 ): ConversationLine[] {
   const pending = display === "pending";
+  const openImageList = (shown: readonly QuestionImage[], index: number): void => {
+    openImages?.(
+      shown.map(({ url }) => url),
+      index,
+      questionImageDescriptions(shown),
+    );
+  };
   const openQuestionImagesFor = (images: readonly QuestionImage[]): (() => void) | undefined =>
     openImages && images.length
       ? () => {
           const shown = modalQuestionImages(images);
-          if (shown.length)
-            openImages(
-              shown.map(({ url }) => url),
-              0,
-            );
+          if (shown.length) openImageList(shown, 0);
         }
       : undefined;
   const lines = question.payload.questions.flatMap((item, index): LineInfo[] => {
@@ -423,15 +435,30 @@ export function questionDisplayLines(
         ...askLines[askLines.length - 1]!,
         questionImages: { images: itemImages },
       };
-    const choices = item.options.map((option, choice): LineInfo => {
-      const name = optionDisplayName(option, choice);
-      const selected = answer?.choices.includes(option.label) ?? false;
-      const optionImages = questionImages(
+    const optionImageGroups = item.options.map((option, choice) =>
+      questionImages(
         option.images,
         conversationId,
         (k, n) => `案 ${optionSymbol(choice)} の画像 ${k} / ${n}`,
-      );
-      const openOptionImages = openQuestionImagesFor(optionImages);
+        option.description.trim() === "" ? undefined : option.description,
+      ),
+    );
+    const allOptionImages = optionImageGroups.flat();
+    const openOptionImagesFor = (
+      optionImages: readonly QuestionImage[],
+    ): (() => void) | undefined =>
+      openImages && optionImages.length
+        ? () => {
+            const shown = modalQuestionImages(allOptionImages);
+            const first = optionImages.find((image) => shown.includes(image));
+            if (first) openImageList(shown, shown.indexOf(first));
+          }
+        : undefined;
+    const choices = item.options.map((option, choice): LineInfo => {
+      const name = optionDisplayName(option, choice);
+      const selected = answer?.choices.includes(option.label) ?? false;
+      const optionImages = optionImageGroups[choice]!;
+      const openOptionImages = openOptionImagesFor(optionImages);
       return {
         kind: "menu",
         text: name,
@@ -450,6 +477,7 @@ export function questionDisplayLines(
           ? {
               questionImages: {
                 images: optionImages,
+                optionImages: allOptionImages,
                 ...(choice === item.options.length - 1 ? { last: true as const } : {}),
               },
             }

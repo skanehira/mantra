@@ -14,6 +14,7 @@ import {
   markQuestionImageFailed,
   markQuestionImageLoaded,
   modalQuestionImages,
+  questionImageDescriptions,
   questionImageOpener,
   type QuestionImage,
 } from "../../lib/files/question-images";
@@ -132,12 +133,19 @@ function questionFrame(view: EditorView, image: QuestionImage): HTMLElement {
 
 class QuestionImageRow extends WidgetType {
   private readonly images: readonly QuestionImage[];
+  private readonly optionImages: readonly QuestionImage[] | undefined;
   private readonly option: boolean;
   private readonly last: boolean;
 
-  constructor(images: readonly QuestionImage[], option: boolean, last: boolean) {
+  constructor(
+    images: readonly QuestionImage[],
+    optionImages: readonly QuestionImage[] | undefined,
+    option: boolean,
+    last: boolean,
+  ) {
     super();
     this.images = images;
+    this.optionImages = optionImages;
     this.option = option;
     this.last = last;
   }
@@ -146,11 +154,8 @@ class QuestionImageRow extends WidgetType {
     return (
       this.option === other.option &&
       this.last === other.last &&
-      this.images.length === other.images.length &&
-      this.images.every(
-        (image, index) =>
-          image.url === other.images[index]?.url && image.alt === other.images[index]?.alt,
-      )
+      sameQuestionImages(this.images, other.images) &&
+      sameQuestionImages(this.optionImages, other.optionImages)
     );
   }
 
@@ -179,18 +184,35 @@ class QuestionImageRow extends WidgetType {
         event.preventDefault();
         event.stopPropagation();
         const opener = view.state.facet(questionImageOpener);
-        const shown = modalQuestionImages(this.images);
+        const shown = modalQuestionImages(this.optionImages ?? this.images);
         const index = shown.indexOf(image);
         if (opener && index >= 0)
           opener(
             shown.map(({ url }) => url),
             index,
+            questionImageDescriptions(shown),
           );
       });
       row.append(frame);
     });
     return row;
   }
+}
+
+function sameQuestionImages(
+  left: readonly QuestionImage[] | undefined,
+  right: readonly QuestionImage[] | undefined,
+): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return (
+    left.length === right.length &&
+    left.every(
+      (image, index) =>
+        image.url === right[index]?.url &&
+        image.alt === right[index]?.alt &&
+        image.description === right[index]?.description,
+    )
+  );
 }
 
 function rows(state: EditorState) {
@@ -203,6 +225,7 @@ function rows(state: EditorState) {
             Decoration.widget({
               widget: new QuestionImageRow(
                 questionImages.images,
+                questionImages.optionImages,
                 kind === "menu",
                 questionImages.last === true,
               ),
