@@ -318,9 +318,9 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | イベント | 出す行 |
 | --- | --- |
 | 開発者の発言 | あなたの帯に本文の行 (最初の行の左に「›」)。画像があれば、本文の行の後に送った画像を並べる (「送った画像」)。アプリが前置きを付けた文 (メニューからの差し戻しなど) も、前置きを含めて出す。ストックから送った指示の引用は、薄いグレーの囲みで出す (`features/stock-thread.md`「送った指示の引用の囲み」) |
-| アプリが送った最初の指示 (`origin` が `implementation` か `delegation`) | 「mantra」の札と本文を出す。`features/design-implementation.md`「PC とスマホの表示」、`features/conversation-creation.md`「元の会話のリンク」に従う |
-| アプリが送った指示 (`origin` が `merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) | 「mantra」の札と本文を出す。開発者の発言としては出さない (`features/merge-approval.md`、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
-| 定期タスクが届けた指示 (`origin` が `schedule`) | 「定期タスク」の札と本文を出す。開発者の発言としては出さない (`features/scheduled-tasks.md`) |
+| アプリが送った最初の指示 (`origin` が `implementation` か `delegation`) | 「mantra」の札と本文 (Markdown として整える) を出す。`features/design-implementation.md`「PC とスマホの表示」、`features/conversation-creation.md`「元の会話のリンク」に従う |
+| アプリが送った指示 (`origin` が `merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) | 「mantra」の札と本文 (Markdown として整える) を出す。開発者の発言としては出さない (`features/merge-approval.md`、`features/background-commands.md`「コマンドを止めたあとの AI への知らせ」) |
+| 定期タスクが届けた指示 (`origin` が `schedule`) | 「定期タスク」の札と本文 (Markdown として整える) を出す。開発者の発言としては出さない (`features/scheduled-tasks.md`) |
 | 設計と実装の会話、AI が作った会話へのリンク | 設計の完了を知らせた番の末尾と実装の初回指示の直後、AI が作った会話では AI が作った番の末尾に独立した行で出す。Enter かダブルクリックで同じタブに開く (`features/design-implementation.md`「会話の対応とリンク」、`features/conversation-creation.md`「元の会話のリンク」) |
 | 保存済みの `flow` の記録 | 「自動フローが指示を送りました」の区切りの行。開発者の発言としては出さない |
 | エージェントの変更 (`agent_changed`) | 「エージェントを Codex に切り替えました」のように、変更先を示す区切りを 1 行出す |
@@ -346,8 +346,8 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 
 - AI の発言の本文の行は、書きかけも含めて Markdown として整えて出す。行に `markdown` の印を付け、整え方は `features/buffer-ui.md`「行の種類と装飾の持ち方」に従う。記号は選択がかかる行でだけ出す (`features/files.md`「記号を出す行」)
 - Markdown は発言ごとに読む。ある発言のコードの囲みが閉じていなくても、次の発言の見た目は変わらない
-- 開発者の発言の本文の行も、AI の発言と同じく Markdown として整えて出す。行に `markdown` の印を付け、Markdown は発言ごとに読む。整え方、画像、Mermaid の図、折りたたみ、Web リンクは AI の発言と同じである
-  - 印を付けるのは、あなたの帯に出す発言 (`origin` が `developer`・`queued`・`interrupt`・`stock`) の本文の行だけである。送った画像の行、送った回答の行 (「Q1: <回答>」)、区切りの行で出す発言には付けない
+- 開発者の発言と、mantra と定期タスクの札を付ける発言の本文の行も、AI の発言と同じく Markdown として整えて出す。行に `markdown` の印を付け、Markdown は発言ごとに読む。整え方、画像、Mermaid の図、折りたたみ、Web リンクは AI の発言と同じである
+  - 印を付けるのは、あなたの帯に出す発言 (`origin` が `developer`・`queued`・`interrupt`・`stock`) の本文の行である。mantra と定期タスクの札を付ける発言の本文の行にも付ける。送った画像の行、送った回答の行 (「Q1: <回答>」)、区切りの行で出す発言には付けない
   - 行の文字と `seq`・`seqLine` は変えない。引用の位置と読んでいた位置は今と同じに決まる。送った指示の引用の囲みで足す見出しの行と「残り n 行」の行は、発言の `seq` を持ち、`seqLine` を持たない。ファイルとターミナルの引用の見出しは、発言の本文にある位置の行をそのまま使う
   - あなたの帯の中のコードの囲み (囲みの記号の行を含む) の地の色は `features/buffer-ui.md`「発言の帯と札」に従う
   - 例: 開発者が「出力は次のとおり。」の後に、`` ``` `` で囲んだコマンドの出力を送る。「あなた」の帯の中で、コードの囲みは ground の地の箱になり、囲みの記号の行も箱の上下の余白として同じ地の色になる。囲みの記号は選択がかかる行でだけ出る。画面の例は UI_SKETCH.html の `pc-conv--user-markdown` である

@@ -2959,6 +2959,34 @@ describe("会話の画面", () => {
       ai: body(0),
     });
   });
+  it("設計の完了から始まった実装の会話の最初の依頼は、「mantra」の札の下で Markdown として整う", async () => {
+    const text =
+      "**予約の取消期限**を実装してください。\n設計書　docs/design/booking.md\n1. 実装スキル　api-build";
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "user_message",
+        payload: { text, images: [], origin: "implementation" },
+      },
+      {
+        seq: 2,
+        createdAt: 0,
+        type: "assistant_text",
+        payload: { text: "設計書を確認しました。", parent_tool_use_id: null },
+      },
+    ]);
+    const parts = (selector: string) =>
+      [...main().contentDOM.querySelectorAll(selector)].map((part) => part.textContent);
+
+    expect(parts(".cm-file-strong")).toEqual(["予約の取消期限"]);
+    expect(main().state.doc.toString().split("\n").slice(0, 4)).toEqual([
+      "mantra",
+      "**予約の取消期限**を実装してください。",
+      "設計書　docs/design/booking.md",
+      "1. 実装スキル　api-build",
+    ]);
+  });
   it("（US-020）引用を含む指示を送ると、開発者の発言で、引用した文は引用の線の右に、指示の本文は引用の外に出る", async () => {
     const text =
       "ストックした指示が 1 件あります。順に対応してください。\n\n1. src/a.ts 5〜6 行目\n> await reserve(tx, id);\n> await commit(tx);\n\n期限は設定値から読むようにして";

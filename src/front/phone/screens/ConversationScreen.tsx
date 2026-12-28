@@ -1754,7 +1754,7 @@ function EventView({
     return (
       <div id={`event-${event.seq}`} className="mx-4 my-2">
         <Tag label={lines[0].text} />
-        <p className="text-[15px] leading-6 break-words whitespace-pre-wrap">{body.join("\n")}</p>
+        <Markdown text={body.join("\n")} imageConversation={id} onOpenImages={onOpenImages} />
       </div>
     );
   }
@@ -3721,9 +3721,12 @@ function PreviewEvent({
     return (
       <div className="mx-4 my-2">
         <Tag label={lines[0]!.text} />
-        <p className="text-[15px] leading-6 break-words whitespace-pre-wrap">
-          <HighlightedText text={body.join("\n")} terms={terms} />
-        </p>
+        <Markdown
+          text={body.join("\n")}
+          imageConversation={id}
+          onOpenImages={onOpenImages}
+          highlight={terms}
+        />
       </div>
     );
   }
