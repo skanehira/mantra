@@ -2,6 +2,10 @@ import type { Result } from "neverthrow";
 
 export type ImprovementGitHubError = { message: string };
 export type ImprovementPullRequest = { number: number; url: string };
+export type ImprovementMergedPullRequest = {
+  mergeCommit: string | null;
+  headRefOid: string | null;
+};
 export type ImprovementPullRequestView = {
   state: "open" | "merged" | "closed";
   headRefOid: string | null;
@@ -34,5 +38,5 @@ export interface ImprovementGitHub {
   mergedPullRequest(
     repositoryPath: string,
     branch: string,
-  ): Promise<Result<string | null, ImprovementGitHubError>>;
+  ): Promise<Result<ImprovementMergedPullRequest | null, ImprovementGitHubError>>;
 }

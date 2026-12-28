@@ -358,13 +358,11 @@ export function createImprovementGit(options: {
         ).exitCode === 0
       );
     },
-    async contains(repositoryPath, defaultBranch, commit) {
-      const origin = await hasOrigin(repositoryPath);
-      if (origin) await run(repositoryPath, ["fetch", "-q", "origin", defaultBranch]);
-      const ref = origin ? `refs/remotes/origin/${defaultBranch}` : `refs/heads/${defaultBranch}`;
-      return (
-        (await run(repositoryPath, ["merge-base", "--is-ancestor", commit, ref])).exitCode === 0
-      );
+    async isAncestor(repositoryPath, commit, tip) {
+      const result = await run(repositoryPath, ["merge-base", "--is-ancestor", commit, tip]);
+      if (result.exitCode === 0) return ok(true);
+      if (result.exitCode === 1) return ok(false);
+      return err(failure(result));
     },
   };
 }

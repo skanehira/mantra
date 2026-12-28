@@ -256,6 +256,7 @@ export function createImprovementComments(deps: CommentDependencies) {
                 headCommit: newHead,
                 title,
                 body,
+                appliedCommit: null,
                 loosensVerification: outcome.loosensVerification,
                 justification: outcome.justification,
                 updatedAt: at,

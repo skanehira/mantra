@@ -145,7 +145,7 @@ it("push の後、既定ブランチを開いたきれいな手元の clone だ�
   expect(git(local, "rev-parse", "HEAD")).toBe(pushed);
 });
 
-it("起動時の後始末では、origin の既定ブランチにコミットが入っているかを merge-base --is-ancestor で確かめる", async () => {
+it("取得した既定ブランチの先端に対して、コミットが入っているかを merge-base --is-ancestor で確かめる", async () => {
   const origin = repository("origin");
   const local = join(root, "local");
   execFileSync("git", ["clone", "-q", origin, local]);
@@ -153,10 +153,16 @@ it("起動時の後始末では、origin の既定ブランチにコミットが
   const unpushed = commitFile(local, "c.md", "未反映\n");
   const pushed = commitFile(origin, "a.md", "一\n二\n三\n四\n");
   const port = improvementGit();
+  const fetched = await port.fetchTip(local, "main");
+  const tip = fetched.isOk() ? fetched.value.tip : "";
+  const pushedResult = await port.isAncestor(local, pushed, tip);
+  const unpushedResult = await port.isAncestor(local, unpushed, tip);
   expect([
-    await port.contains(local, "main", pushed),
-    await port.contains(local, "main", unpushed),
+    pushedResult.isOk() ? pushedResult.value : null,
+    unpushedResult.isOk() ? unpushedResult.value : null,
   ]).toEqual([true, false]);
+  const broken = await port.isAncestor(local, "nonexistent", tip);
+  expect(broken.isErr()).toBe(true);
 });
 
 it("改善案は、既定ブランチの先端から作った作業場所のファイルを読み、変更・追加・削除を 1 つのコミットにして作業場所を消す", async () => {
@@ -363,7 +369,8 @@ it("リポジトリのフックがあっても、改善案の作業場所・コ�
   git(originWork, "push", "-q", "origin", "main");
   const fastForwarded = await port.fastForward(local, "main");
   const pushed = git(origin, "rev-parse", "main");
-  const contained = await port.contains(local, "main", pushed);
+  const containedResult = await port.isAncestor(local, pushed, pushed);
+  const contained = containedResult.isOk() ? containedResult.value : false;
   expect([
     existsSync(marker),
     committed.isOk(),

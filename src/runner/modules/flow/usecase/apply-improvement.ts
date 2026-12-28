@@ -17,6 +17,13 @@ import {
 } from "../domain/improvements";
 import { diffItemPaths, filterItemPaths } from "./improvement-context";
 import type { ImprovementOperationError } from "./improvement-items";
+import {
+  createLandedChecker,
+  fastForwardClone,
+  finishLandedImprovement,
+  landedCheckFailedReason,
+  type ImprovementLandedDependencies,
+} from "./improvement-landed";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementRebaseService } from "./improvement-rebase";
 
@@ -36,12 +43,6 @@ export type ApplyDependencies = {
   sleep: (milliseconds: number) => Promise<void>;
 };
 
-const staleClone =
-  "手元の clone が古いので、新しい版はまだ取り込めません。手元で pull してください";
-const staleHarnessClone =
-  "手元の clone が古いので、新しいハーネスはまだ会話に使えません。手元で pull してください";
-const staleAppClone =
-  "手元の clone が古いので、新しいアプリの変更はまだ使えません。手元で pull してください";
 const interruptedReason = "反映の途中でランナーが止まりました。もう一度反映してください";
 const unexpectedFailure = "反映の処理が失敗しました。";
 const applyRunMoved =
@@ -70,10 +71,6 @@ function repositoryName(improvement: ImprovementRow, repo: ImprovementRepository
   return improvement.repositoryPath ? basename(improvement.repositoryPath) : "";
 }
 
-function isAbsoluteClone(value: string) {
-  return value.startsWith("/") || value.startsWith("~/");
-}
-
 function byCreatedAt(left: ImprovementRow, right: ImprovementRow) {
   return left.createdAt - right.createdAt || left.id.localeCompare(right.id);
 }
@@ -96,36 +93,14 @@ type RepositoryOutcome = {
 export function createImprovementApply(deps: ApplyDependencies) {
   const { repo, git, github, queue, id } = deps;
   let activeRun: string | null = null;
-
-  async function fastForwardClone(improvement: ImprovementRow) {
-    const settings = repo.settings();
-    const appLessons = improvement.target === "app" && improvement.source === "lessons";
-    const configured =
-      improvement.target === "harness" || appLessons
-        ? deps.appRepository
-        : improvement.target === "personal"
-          ? settings.personalRepository
-          : null;
-    if (
-      !configured ||
-      (improvement.target === "personal" && !isAbsoluteClone(configured)) ||
-      !improvement.repositoryPath ||
-      !improvement.defaultBranch
-    )
-      return;
-    if (!(await git.hasOrigin(improvement.repositoryPath))) return;
-    if (await git.fastForward(improvement.repositoryPath, improvement.defaultBranch)) return;
-    const at = deps.now();
-    const message =
-      improvement.target === "harness"
-        ? staleHarnessClone
-        : appLessons
-          ? staleAppClone
-          : staleClone;
-    for (const item of repo.items(improvement.id))
-      repo.updateItem(item.id, { error: message, updatedAt: at });
-    deps.changed(improvement.id);
-  }
+  const landedDeps: ImprovementLandedDependencies = {
+    repo,
+    git,
+    github,
+    appRepository: deps.appRepository,
+    now: deps.now,
+    changed: deps.changed,
+  };
 
   async function failureEntry(
     improvement: ImprovementRow,
@@ -227,6 +202,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
         baseCommit: onto,
         headCommit: value.newHead,
         state: "open",
+        appliedCommit: null,
         loosensVerification: value.loosensVerification,
         justification: value.justification,
         updatedAt: at,
@@ -307,6 +283,17 @@ export function createImprovementApply(deps: ApplyDependencies) {
       return { kind: "failed", failures: [await failImprovement(improvement, reason)] };
     }
     const tip = fetched.value.tip;
+    const checker = createLandedChecker({ git, github });
+    const checked = await checker.check(improvement);
+    if (checked.isErr())
+      return {
+        kind: "failed",
+        failures: [await failImprovement(improvement, landedCheckFailedReason(checked.error))],
+      };
+    if (checked.value.landed) {
+      await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
+      return { kind: "applied" };
+    }
     let newHead = improvement.headCommit;
     let loosensVerification = improvement.loosensVerification;
     let justification = improvement.justification;
@@ -383,7 +370,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     });
     await git.deleteRemoteBranch(repositoryPath, branch);
     await git.removeBranch(repositoryPath, branch);
-    await fastForwardClone(improvement);
+    await fastForwardClone(landedDeps, improvement);
     return { kind: "applied" };
   }
 
@@ -465,6 +452,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
     const failures: ImprovementFailure[] = [];
     const failedByImprovement = new Map<string, ImprovementFailure[]>();
     const succeeded = new Set<string>();
+    const checker = createLandedChecker({ git, github });
     let candidates = [...improvements].sort(byCreatedAt);
     let attempts = 0;
 
@@ -521,6 +509,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       }
       const tip = fetched.value.tip;
       const origin = fetched.value.origin;
+      checker.useTip(repositoryPath, defaultBranch, tip);
       let head = tip;
       const column: ColumnEntry[] = [];
       const kept: ImprovementRow[] = [];
@@ -532,6 +521,17 @@ export function createImprovementApply(deps: ApplyDependencies) {
           !improvement.headCommit
         ) {
           await failOne(improvement, "改善案のブランチがありません。");
+          continue;
+        }
+        const checked = await checker.check(improvement);
+        if (checked.isErr()) {
+          await failOne(improvement, landedCheckFailedReason(checked.error));
+          continue;
+        }
+        if (checked.value.landed) {
+          await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
+          applied++;
+          succeeded.add(improvement.id);
           continue;
         }
         let newHead = improvement.headCommit;
@@ -668,7 +668,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
         succeeded.add(entry.improvement.id);
         if (entry.improvement.branch)
           await git.removeBranch(repositoryPath, entry.improvement.branch);
-        await fastForwardClone(entry.improvement);
+        await fastForwardClone(landedDeps, entry.improvement);
       }
       break;
     }
@@ -800,45 +800,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
     }
   }
 
-  async function isLanded(improvement: ImprovementRow): Promise<{
-    landed: boolean;
-    appliedCommit: string | null;
-  }> {
-    if (improvement.source === "criteria" && improvement.branch) {
-      const merged = await github.mergedPullRequest(
-        improvement.repositoryPath ?? "",
-        improvement.branch,
-      );
-      const mergeCommit = merged.isOk() ? merged.value : null;
-      return { landed: mergeCommit !== null, appliedCommit: mergeCommit };
-    }
-    if (
-      improvement.repositoryPath &&
-      improvement.defaultBranch &&
-      (improvement.headCommit || improvement.appliedCommit)
-    ) {
-      const commit = improvement.headCommit ?? improvement.appliedCommit!;
-      let landed = await git.contains(
-        improvement.repositoryPath,
-        improvement.defaultBranch,
-        commit,
-      );
-      if (improvement.appliedCommit)
-        landed =
-          landed ||
-          (await git.contains(
-            improvement.repositoryPath,
-            improvement.defaultBranch,
-            improvement.appliedCommit,
-          ));
-      return {
-        landed,
-        appliedCommit: improvement.appliedCommit ?? improvement.headCommit ?? null,
-      };
-    }
-    return { landed: false, appliedCommit: null };
-  }
-
   async function settleApplyingRun(runId: string): Promise<{
     applied: number;
     appliedIds: string[];
@@ -847,29 +808,15 @@ export function createImprovementApply(deps: ApplyDependencies) {
     const run = repo.getRun(runId);
     if (!run) return { applied: 0, appliedIds: [], failedIds: [] };
     const improvementIds = await improvementIdsOfRun(runId);
+    const checker = createLandedChecker({ git, github });
     const appliedIds: string[] = [];
     const failedIds: string[] = [];
     for (const improvementId of improvementIds) {
       const improvement = repo.get(improvementId);
       if (!improvement || improvement.state !== "applying") continue;
-      const { landed, appliedCommit } = await isLanded(improvement);
-      if (landed) {
-        const paths =
-          improvement.repositoryPath && improvement.baseCommit && improvement.headCommit
-            ? (
-                await git.changedPaths(
-                  improvement.repositoryPath,
-                  improvement.baseCommit,
-                  improvement.headCommit,
-                )
-              ).unwrapOr([])
-            : [];
-        finishImprovementSuccess(improvement, {
-          appliedCommit: appliedCommit ?? improvement.headCommit ?? "",
-          strength: strengthOf(paths),
-          loosensVerification: improvement.loosensVerification,
-          justification: improvement.justification,
-        });
+      const checked = await checker.check(improvement);
+      if (checked.isOk() && checked.value.landed) {
+        await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
         appliedIds.push(improvement.id);
       } else {
         const at = deps.now();
@@ -983,45 +930,39 @@ export function createImprovementApply(deps: ApplyDependencies) {
         });
         deps.changed(improvement.id);
       }
+      const checker = createLandedChecker({ git, github });
       for (const run of repo.applyingRuns()) {
         const failures: ImprovementFailure[] = [];
         const failedByImprovement = new Map<string, ImprovementFailure[]>();
         const improvementIds = await improvementIdsOfRun(run.id);
-        let appliedCount = 0;
         for (const improvementId of improvementIds) {
           const improvement = repo.get(improvementId);
-          if (!improvement || improvement.state !== "applying") continue;
-          const { landed, appliedCommit } = await isLanded(improvement);
-          if (landed) {
-            const paths =
-              improvement.repositoryPath && improvement.baseCommit && improvement.headCommit
-                ? (
-                    await git.changedPaths(
-                      improvement.repositoryPath,
-                      improvement.baseCommit,
-                      improvement.headCommit,
-                    )
-                  ).unwrapOr([])
-                : [];
-            finishImprovementSuccess(improvement, {
-              appliedCommit: appliedCommit ?? improvement.headCommit ?? "",
-              strength: strengthOf(paths),
-              loosensVerification: improvement.loosensVerification,
-              justification: improvement.justification,
-            });
-            appliedCount++;
-            if (improvement.repositoryPath && improvement.branch) {
-              if (improvement.source === "criteria")
-                await git.deleteRemoteBranch(improvement.repositoryPath, improvement.branch);
-              await git.removeBranch(improvement.repositoryPath, improvement.branch);
-            }
-            await fastForwardClone(improvement);
+          if (!improvement || improvement.state === "applied") continue;
+          if (improvement.state !== "applying") {
+            const failure = await failureEntry(
+              improvement,
+              repo.items(improvementId),
+              interruptedReason,
+            );
+            failures.push(failure);
+            failedByImprovement.set(improvementId, [failure]);
+            continue;
+          }
+          const checked = await checker.check(improvement);
+          if (checked.isOk() && checked.value.landed) {
+            await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
           } else {
-            const failure = await failImprovement(improvement, interruptedReason);
+            const reason = checked.isErr()
+              ? landedCheckFailedReason(checked.error)
+              : interruptedReason;
+            const failure = await failImprovement(improvement, reason);
             failures.push(failure);
             failedByImprovement.set(improvementId, [failure]);
           }
         }
+        const appliedCount = improvementIds.filter(
+          (improvementId) => repo.get(improvementId)?.state === "applied",
+        ).length;
         const at = deps.now();
         const state = failures.length > 0 ? "failed" : "done";
         repo.transaction(() => {
@@ -1039,8 +980,31 @@ export function createImprovementApply(deps: ApplyDependencies) {
         for (const improvementId of improvementIds) deps.changed(improvementId);
       }
       for (const improvement of repo.list(["applying"])) {
-        repo.update(improvement.id, { state: "adopted", updatedAt: deps.now() });
+        const checked = await checker.check(improvement);
+        if (checked.isOk() && checked.value.landed) {
+          await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
+          continue;
+        }
+        if (checked.isErr())
+          deps.log(
+            `改善案 ${improvement.id} の変更が既定ブランチに入っているかを確かめられませんでした。`,
+            checked.error,
+          );
+        const at = deps.now();
+        repo.update(improvement.id, { state: "adopted", updatedAt: at });
         deps.changed(improvement.id);
+      }
+      for (const improvement of repo.list(["open", "adopted"])) {
+        const checked = await checker.check(improvement);
+        if (checked.isErr()) {
+          deps.log(
+            `改善案 ${improvement.id} の変更が既定ブランチに入っているかを確かめられませんでした。`,
+            checked.error,
+          );
+          continue;
+        }
+        if (!checked.value.landed) continue;
+        await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
       }
     },
     idle: () => queue.idle(),

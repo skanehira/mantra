@@ -966,7 +966,13 @@ export class FakeGit {
               .join(""),
           );
         },
-        changedPaths: async (_repositoryPath, from, to) => ok(this.changed(from, to)),
+        changedPaths: async (repositoryPath, from, to) => {
+          const repository = this.repository(repositoryPath);
+          const resolvedFrom = this.resolve(repository, from);
+          const resolvedTo = this.resolve(repository, to);
+          if (!resolvedFrom || !resolvedTo) return err({ message: "fatal: bad revision" });
+          return ok(this.changed(resolvedFrom, resolvedTo));
+        },
         push: async (repositoryPath, commit, defaultBranch) => {
           const repository = this.repository(repositoryPath);
           if (!repository.remote)
@@ -1029,10 +1035,10 @@ export class FakeGit {
           this.checkoutFiles(tree, head, remote);
           return true;
         },
-        contains: async (repositoryPath, defaultBranch, commit) => {
-          const repository = this.repository(repositoryPath);
-          const head = tip(repository, defaultBranch);
-          return !!head && this.ancestors(head).has(commit);
+        isAncestor: async (_repositoryPath, commit, head) => {
+          if (!this.commits.has(head) || !this.commits.has(commit))
+            return err({ message: "fatal: Not a valid object name" });
+          return ok(this.ancestors(head).has(commit));
         },
       },
       "improvement.",

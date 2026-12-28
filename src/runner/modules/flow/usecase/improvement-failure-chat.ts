@@ -539,6 +539,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               headCommit: entry.newHead,
               title: title ?? target.improvement.title,
               body: body ?? target.improvement.body,
+              appliedCommit: null,
               loosensVerification,
               justification,
               state: "open",

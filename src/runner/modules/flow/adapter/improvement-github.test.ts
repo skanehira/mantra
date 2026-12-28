@@ -195,12 +195,12 @@ describe("改善案の gh の口", () => {
     ]);
   });
 
-  it("merge 済みの PR の merge のコミットをブランチから探す", async () => {
+  it("merge 済みの PR の merge のコミットと先頭のコミットをブランチから探す", async () => {
     const gh = new ScriptedGh({
       responses: [
         {
-          match: "^pr list --head mantra/improve-1 --state merged --json mergeCommit$",
-          stdout: JSON.stringify([{ mergeCommit: { oid: "merge-sha" } }]),
+          match: "^pr list --head mantra/improve-1 --state merged --json mergeCommit,headRefOid$",
+          stdout: JSON.stringify([{ mergeCommit: { oid: "merge-sha" }, headRefOid: "head-sha" }]),
           stderr: "",
           exit_code: 0,
         },
@@ -208,7 +208,26 @@ describe("改善案の gh の口", () => {
       fallback,
     });
     const result = await createImprovementGitHub(gh).mergedPullRequest("/repo", "mantra/improve-1");
-    expect(result.isOk() && result.value).toBe("merge-sha");
+    expect(result.isOk() && result.value).toEqual({
+      mergeCommit: "merge-sha",
+      headRefOid: "head-sha",
+    });
+    const none = new ScriptedGh({
+      responses: [
+        {
+          match: "^pr list --head mantra/improve-1 --state merged --json mergeCommit,headRefOid$",
+          stdout: "[]",
+          stderr: "",
+          exit_code: 0,
+        },
+      ],
+      fallback,
+    });
+    const empty = await createImprovementGitHub(none).mergedPullRequest(
+      "/repo",
+      "mantra/improve-1",
+    );
+    expect(empty.isOk() && empty.value).toBeNull();
   });
 
   it("gh が失敗したら標準エラーの 1 行目を返し、読めない応答は理由を付けて断る", async () => {

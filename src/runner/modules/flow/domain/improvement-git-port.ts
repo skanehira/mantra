@@ -79,5 +79,9 @@ export interface ImprovementGit {
     input: { defaultBranch: string; from: string; to: string },
   ): Promise<Result<void, ImprovementGitError & { kind: "moved" | "dirty" | "failed" }>>;
   fastForward(repositoryPath: string, defaultBranch: string): Promise<boolean>;
-  contains(repositoryPath: string, defaultBranch: string, commit: string): Promise<boolean>;
+  isAncestor(
+    repositoryPath: string,
+    commit: string,
+    tip: string,
+  ): Promise<Result<boolean, ImprovementGitError>>;
 }

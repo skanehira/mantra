@@ -456,6 +456,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               justification: proposal.justification,
               baseCommit: tip,
               headCommit,
+              appliedCommit: null,
               state: "open",
               updatedAt: at,
             };
@@ -467,6 +468,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                 justification: saved.justification,
                 baseCommit: tip,
                 headCommit,
+                appliedCommit: null,
                 state: "open",
                 updatedAt: at,
               });

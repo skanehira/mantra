@@ -37,7 +37,12 @@ const viewSchema = z.object({
   mergeCommit: z.object({ oid: z.string() }).nullish(),
 });
 
-const mergedSchema = z.array(z.object({ mergeCommit: z.object({ oid: z.string() }).nullish() }));
+const mergedSchema = z.array(
+  z.object({
+    mergeCommit: z.object({ oid: z.string() }).nullish(),
+    headRefOid: z.string().nullish(),
+  }),
+);
 
 function toCheckRow(raw: z.infer<typeof rawCheck>): CheckRow {
   if (raw.__typename === "StatusContext")
@@ -184,7 +189,7 @@ export function createImprovementGitHub(gh: GhRunner): ImprovementGitHub {
         "--state",
         "merged",
         "--json",
-        "mergeCommit",
+        "mergeCommit,headRefOid",
       ]);
       if (result.isErr()) return err(result.error);
       let json: unknown;
@@ -195,7 +200,12 @@ export function createImprovementGitHub(gh: GhRunner): ImprovementGitHub {
       }
       const parsed = mergedSchema.safeParse(json);
       if (!parsed.success) return err({ message: "gh の応答を読めませんでした" });
-      return ok(parsed.data[0]?.mergeCommit?.oid ?? null);
+      const entry = parsed.data[0];
+      return ok(
+        entry
+          ? { mergeCommit: entry.mergeCommit?.oid ?? null, headRefOid: entry.headRefOid ?? null }
+          : null,
+      );
     },
   };
 }

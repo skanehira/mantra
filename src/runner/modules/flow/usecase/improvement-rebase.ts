@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "neverthrow";
 import type { Clock } from "../../conversation/domain/clock";
 import type { ImprovementGit } from "../domain/improvement-git-port";
+import type { ImprovementGitHub } from "../domain/improvement-github-port";
 import {
   checkReapply,
   commitMessage,
@@ -35,6 +36,11 @@ import {
   type WorkspaceScope,
 } from "./improvement-workspace";
 import type { HarnessBuild } from "../domain/harness-build-port";
+import {
+  createLandedChecker,
+  finishLandedImprovement,
+  type ImprovementLandedDependencies,
+} from "./improvement-landed";
 
 export const rebaseCheckIntervalMs = 5 * 60_000;
 
@@ -53,6 +59,7 @@ export type RebaseFailure = { reason: string };
 export type ImprovementRebaseDependencies = {
   repo: ImprovementRepository;
   git: ImprovementGit;
+  github: ImprovementGitHub;
   session: ImprovementSessionRunner;
   harnessBuild: HarnessBuild;
   queue: ImprovementQueue;
@@ -72,6 +79,14 @@ const rebaseAiFailed = "最新の内容に変更を当て直す AI の呼び出�
 
 export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
   const { repo, git, session, id, rebasing } = deps;
+  const landedDeps: ImprovementLandedDependencies = {
+    repo,
+    git,
+    github: deps.github,
+    appRepository: deps.appRepository,
+    now: deps.now,
+    changed: deps.changed,
+  };
   const workspace = improvementWorkspace({
     git,
     state: deps.state,
@@ -340,6 +355,20 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
         }
         targetTip = fetched.value.tip;
       }
+      const checker = createLandedChecker({ git, github: deps.github });
+      checker.useTip(repositoryPath, defaultBranch, targetTip);
+      const checked = await checker.check(improvement);
+      if (checked.isErr()) {
+        deps.log(
+          `改善案 ${improvement.id} の変更が既定ブランチに入っているかを確かめられませんでした。`,
+          checked.error,
+        );
+        return;
+      }
+      if (checked.value.landed) {
+        await finishLandedImprovement(landedDeps, improvement, checked.value.appliedCommit!);
+        return;
+      }
       if (targetTip === improvement.baseCommit) return;
       const snapshot = { state: improvement.state, headCommit: improvement.headCommit };
       const otherFiles = pendingInRepository(repositoryPath, improvement.id).flatMap(
@@ -410,6 +439,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
           baseCommit: targetTip,
           headCommit: value.newHead,
           state: "open",
+          appliedCommit: null,
           loosensVerification: value.loosensVerification,
           justification: value.justification,
           updatedAt: at,
@@ -472,10 +502,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
         }
         targetTip = fetched.value.tip;
       }
-      for (const row of list) {
-        if (row.baseCommit === targetTip) continue;
-        await rebaseOne(row.id, targetTip);
-      }
+      for (const row of list) await rebaseOne(row.id, targetTip);
     }
   }
 
@@ -509,10 +536,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
             continue;
           }
           const tip = fetched.value.tip;
-          for (const row of branchRows) {
-            if (row.baseCommit === tip) continue;
-            await rebaseOne(row.id, tip);
-          }
+          for (const row of branchRows) await rebaseOne(row.id, tip);
         }
       }
     });

@@ -1000,7 +1000,7 @@ it("改善案を作る基準を見直す必要があるときは基準を直す�
       if (head) f.git.pushCommit(appRepository(), "main", head);
       return ok(undefined);
     }),
-    mergedPullRequest: vi.fn(async () => ok("merge-commit-sha")),
+    mergedPullRequest: vi.fn(async () => ok(null)),
   };
   const criteriaItem = itemsOf(criteria.id)[0]!;
   expect(await adoptItem(criteriaItem.id)).toEqual({
@@ -1269,6 +1269,11 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: row!.headCommit })
+    .where(eq(improvements.id, row!.id))
+    .run();
   f.git.commitOnRemote(f.home, "main", "同じ行", { "docs/rule.md": "# 規約\n- 既存\n- 別\n" });
   sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_reapply_edits")
@@ -1296,10 +1301,11 @@ it("当て直した差分が読んでいたものと変わるときは、反映�
   await f.runner.improvements.idle();
   const after = rows()[0]!;
   const afterItem = itemsOf(row!.id)[0]!;
-  expect([after.state, afterItem.conflictResolved, afterItem.error]).toEqual([
+  expect([after.state, afterItem.conflictResolved, afterItem.error, after.appliedCommit]).toEqual([
     "open",
     true,
     "衝突した箇所を直した",
+    null,
   ]);
   expect(eventSummary(row!.id)).toEqual([
     { kind: "adopted", path: null, detail: null, count: null, failures: null },
@@ -1514,6 +1520,11 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
   await round();
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: row!.headCommit })
+    .where(eq(improvements.id, row!.id))
+    .run();
   sessions.set((params) => {
     if (params.purpose === "improvement_comment_reply")
       return ok(
@@ -1576,12 +1587,13 @@ it("変更の単位にコメントすると AI が返信し、差分を直すと
   await f.runner.improvements.idle();
   const after = rows()[0]!;
   const afterItem = itemsOf(row!.id)[0]!;
-  expect([afterItem.replyingSince, after.state, after.title, after.body]).toEqual([
-    null,
-    "open",
-    "新しい題",
-    "新しい本文",
-  ]);
+  expect([
+    afterItem.replyingSince,
+    after.state,
+    after.title,
+    after.body,
+    after.appliedCommit,
+  ]).toEqual([null, "open", "新しい題", "新しい本文", null]);
   expect(after.headCommit).not.toBe(row!.headCommit);
   expect(afterItem.session).toMatchObject({
     id: expect.any(String),
@@ -1706,6 +1718,11 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
   await applyItems([{ itemId: item.id }]);
   await f.runner.improvements.idle();
   const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: row!.headCommit })
+    .where(eq(improvements.id, row!.id))
+    .run();
   sessions.wrap((params, previous) => {
     if (params.purpose === "improvement_failure_reply")
       return ok(
@@ -1749,7 +1766,11 @@ it("反映に失敗したときの AI との会話は、差分を直すと変更
   await f.runner.improvements.idle();
   const afterRow = rows()[0]!;
   const afterItem = itemsOf(row!.id)[0]!;
-  expect([afterRow.state, afterItem.conflictResolved]).toEqual(["open", false]);
+  expect([afterRow.state, afterItem.conflictResolved, afterRow.appliedCommit]).toEqual([
+    "open",
+    false,
+    null,
+  ]);
   expect(afterRow.headCommit).not.toBe(row!.headCommit);
   expect(
     f.db
@@ -2332,6 +2353,11 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
   const [existing] = rows();
   const [existingItem] = itemsOf(existing!.id);
   f.db
+    .update(improvements)
+    .set({ appliedCommit: existing!.headCommit })
+    .where(eq(improvements.id, existing!.id))
+    .run();
+  f.db
     .insert(improvementComments)
     .values({
       id: "c1",
@@ -2370,7 +2396,12 @@ it("既存の open な改善案に教訓を attach すると、題と本文と�
   await f.runner.lessons.idle();
   expect(rows().map((row) => row.id)).toEqual([existing!.id]);
   const row = rows()[0]!;
-  expect([row.title, row.body, row.state]).toEqual([attached.title, attached.body, "open"]);
+  expect([row.title, row.body, row.state, row.appliedCommit]).toEqual([
+    attached.title,
+    attached.body,
+    "open",
+    null,
+  ]);
   expect(row.headCommit).not.toBe(existing!.headCommit);
   expect(itemsOf(row.id).map((item) => [item.id, item.path])).toEqual([
     [existingItem!.id, "docs/rule.md"],
@@ -2933,6 +2964,12 @@ it("基準を直す案の反映で CI が失敗したときは失敗の理由を
         stdout: created
           ? JSON.stringify([{ number: 12, url: "https://github.com/o/app/pull/12" }])
           : "[]",
+        stderr: "",
+        exit_code: 0,
+      },
+      {
+        match: "^pr list --head mantra/improve-crit --state merged --json mergeCommit,headRefOid$",
+        stdout: "[]",
         stderr: "",
         exit_code: 0,
       },
@@ -5953,6 +5990,11 @@ it("載せ替えで衝突したファイルは AI に直させ、差分が変わ
   const [row] = rows();
   const item = itemsOf(row!.id)[0]!;
   await adoptItem(item.id);
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: row!.headCommit })
+    .where(eq(improvements.id, row!.id))
+    .run();
   const tip = f.git.commitOnRemote(f.home, "main", "同じ行", {
     "docs/rule.md": "# 規約\n- 既存\n- 別\n",
   });
@@ -5981,7 +6023,7 @@ it("載せ替えで衝突したファイルは AI に直させ、差分が変わ
   await f.runner.improvements.idle();
   const after = rows()[0]!;
   const afterItem = itemsOf(row!.id)[0]!;
-  expect([after.state, after.baseCommit]).toEqual(["open", tip]);
+  expect([after.state, after.baseCommit, after.appliedCommit]).toEqual(["open", tip, null]);
   expect([afterItem.conflictResolved, afterItem.error]).toEqual([true, "衝突した箇所を直した"]);
   expect(
     f.db
@@ -7448,7 +7490,7 @@ it("基準を直す案の反映で差分を計算できないときは、変更�
       if (head) f.git.pushCommit(appRepo, "main", head);
       return ok(undefined);
     }),
-    mergedPullRequest: vi.fn(async () => ok("merge-commit-sha")),
+    mergedPullRequest: vi.fn(async () => ok(null)),
   };
   await adoptItem("crit-item");
   f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
@@ -7669,4 +7711,556 @@ it("採用した改善案が複数のリポジトリにまたがるときは、�
   expect(f.git.commits.get(f.git.remoteHeadOf(other, "main")!)!.files["docs/rule.md"]).toBe(
     "# 規約\n- 既存\n- 二つ目\n",
   );
+});
+
+function insertImprovementRow(input: {
+  id: string;
+  source?: "lessons" | "criteria";
+  target?: "project" | "harness" | "personal" | "app";
+  projectId?: string | null;
+  repositoryPath: string;
+  defaultBranch?: string;
+  branch: string;
+  baseCommit: string;
+  headCommit: string;
+  state?: "open" | "adopted" | "applying" | "applied" | "rejected";
+  appliedCommit?: string | null;
+  createdAt?: number;
+  path?: string;
+  lessonId?: string;
+}) {
+  const target = input.target ?? "project";
+  f.db
+    .insert(improvements)
+    .values({
+      id: input.id,
+      source: input.source ?? "lessons",
+      target,
+      projectId: target === "project" ? (input.projectId ?? "p") : null,
+      repositoryPath: input.repositoryPath,
+      defaultBranch: input.defaultBranch ?? "main",
+      branch: input.branch,
+      baseCommit: input.baseCommit,
+      headCommit: input.headCommit,
+      title: `改善案 ${input.id}`,
+      body: "本文",
+      loosensVerification: false,
+      justification: null,
+      judgments: input.source === "criteria" ? [] : null,
+      state: input.state ?? "open",
+      rejectReason: null,
+      appliedCommit: input.appliedCommit ?? null,
+      appliedAt: null,
+      createdAt: input.createdAt ?? 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: `${input.id}-item`,
+      improvementId: input.id,
+      path: input.path ?? "docs/rule.md",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  if (input.lessonId)
+    f.db
+      .insert(improvementLessons)
+      .values({ improvementId: input.id, lessonId: input.lessonId })
+      .run();
+  return { itemId: `${input.id}-item` };
+}
+
+it("起動時の後始末で、既定ブランチに変更がすでに入っている open の改善案は当て直さずに反映済みにし、未反映の一覧から消し、教訓も反映済みにする", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  const before = f.git.calls.length;
+  await f.runner.improvements.recover();
+  const after = rows()[0]!;
+  const now = f.runner.runtime.options.clock.now();
+  expect([after.state, after.appliedCommit, after.appliedAt]).toEqual([
+    "applied",
+    row!.headCommit,
+    now,
+  ]);
+  expect([lessonRow().appliedAt, lessonRow().strength]).toEqual([now, "text"]);
+  expect(eventSummary(row!.id)).toEqual([
+    { kind: "apply_succeeded", path: null, detail: null, count: 1, failures: null },
+    { kind: "created", path: null, detail: null, count: 1, failures: null },
+  ]);
+  expect(f.git.branchHead(f.home, row!.branch!)).toBeNull();
+  expect(rows().filter((entry) => ["open", "adopted", "applying"].includes(entry.state))).toEqual(
+    [],
+  );
+  expect(f.git.calls.slice(before).filter((call) => call.method === "improvement.push")).toEqual(
+    [],
+  );
+  expect(
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.fetchTip"),
+  ).toHaveLength(1);
+});
+
+it("起動時の後始末で、既定ブランチに変更がすでに入っている applying の改善案と入っていない改善案があるとき、反映済みにした件数を applied_count に書き、失敗の回にする", async () => {
+  prepare();
+  lesson("L1");
+  lesson("L2");
+  const base = f.git.remoteHeadOf(f.home, "main")!;
+  const head1 = f.git.commitObject(base, "改善1", { "docs/one.md": "1\n" });
+  const head2 = f.git.commitObject(base, "改善2", { "docs/two.md": "2\n" });
+  f.git.branch(f.home, "mantra/improve-1", head1);
+  f.git.branch(f.home, "mantra/improve-2", head2);
+  const first = insertImprovementRow({
+    id: "imp1",
+    repositoryPath: f.home,
+    branch: "mantra/improve-1",
+    baseCommit: base,
+    headCommit: head1,
+    state: "applying",
+    path: "docs/one.md",
+    lessonId: "L1",
+    createdAt: 1,
+  });
+  const second = insertImprovementRow({
+    id: "imp2",
+    repositoryPath: f.home,
+    branch: "mantra/improve-2",
+    baseCommit: base,
+    headCommit: head2,
+    state: "applying",
+    path: "docs/two.md",
+    lessonId: "L2",
+    createdAt: 2,
+  });
+  f.db
+    .insert(improvementApplyRuns)
+    .values({
+      id: "run-mixed",
+      threadId: null,
+      state: "applying",
+      itemIds: [first.itemId, second.itemId],
+      failures: [],
+      appliedCount: 0,
+      createdAt: 1,
+      finishedAt: null,
+    })
+    .run();
+  f.git.pushCommit(f.home, "main", head1);
+  const before = f.git.calls.length;
+  await f.runner.improvements.recover();
+  const run = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .all()
+    .find((entry) => entry.id === "run-mixed")!;
+  expect([run.state, run.appliedCount, run.failures.map((failure) => failure.reason)]).toEqual([
+    "failed",
+    1,
+    ["反映の途中でランナーが止まりました。もう一度反映してください"],
+  ]);
+  expect(rows().map((row) => [row.id, row.state, row.appliedCommit])).toEqual([
+    ["imp1", "applied", head1],
+    ["imp2", "adopted", null],
+  ]);
+  expect([lessonRow("L1").appliedAt, lessonRow("L2").appliedAt]).toEqual([
+    f.runner.runtime.options.clock.now(),
+    null,
+  ]);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.kind === "apply_failed")
+      .map((event) => [event.improvementId, event.failures?.map((failure) => failure.reason)]),
+  ).toEqual([["imp2", ["反映の途中でランナーが止まりました。もう一度反映してください"]]]);
+  expect(
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.fetchTip"),
+  ).toHaveLength(1);
+});
+
+it("起動時の後始末で open の改善案の確認に失敗したときは状態を変えずにログに残し、次の起動でやり直す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  f.git.failNext("improvement.fetchTip", "fatal: fetch failed");
+  await f.runner.improvements.recover();
+  expect(rows()[0]!.state).toBe("open");
+  expect(f.logs.join("\n")).toContain(
+    `改善案 ${row!.id} の変更が既定ブランチに入っているかを確かめられませんでした。`,
+  );
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  await f.runner.improvements.recover();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["applied", row!.headCommit]);
+});
+
+it("起動時の後始末で applying の改善案の確認に失敗したときは、その改善案の失敗として理由を残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.db.update(improvements).set({ state: "applying" }).where(eq(improvements.id, row!.id)).run();
+  f.db
+    .insert(improvementApplyRuns)
+    .values({
+      id: "run-check-failed",
+      threadId: null,
+      state: "applying",
+      itemIds: [item.id],
+      failures: [],
+      appliedCount: 0,
+      createdAt: 1,
+      finishedAt: null,
+    })
+    .run();
+  f.git.failNext("improvement.fetchTip", "fatal: fetch failed");
+  await f.runner.improvements.recover();
+  const run = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .all()
+    .find((entry) => entry.id === "run-check-failed")!;
+  const reason =
+    "既定ブランチに変更が入っているかを確かめられませんでした: fatal: fetch failed。時間をおいて、もう一度反映してください";
+  expect([
+    rows()[0]!.state,
+    run.state,
+    run.appliedCount,
+    run.failures.map((failure) => failure.reason),
+  ]).toEqual(["adopted", "failed", 0, [reason]]);
+});
+
+it("起動時の後始末で、基準を直す案の merge 済みの PR の headRefOid が head_commit と同じなら反映済みにし、origin のブランチも消す", async () => {
+  const appRepo = appRepository();
+  f.git.addRemote(appRepo);
+  const seeded = seedCriteriaImprovement("crit-landed");
+  const head = rows().find((row) => row.id === "crit-landed")!.headCommit!;
+  f.git.pushCommit(appRepo, seeded.branch, head);
+  const merged = vi.fn(async () => ok({ mergeCommit: "merge-sha", headRefOid: head }));
+  github.impl = { ...defaultGithub().impl, mergedPullRequest: merged };
+  await f.runner.improvements.recover();
+  const after = rows().find((row) => row.id === "crit-landed")!;
+  expect([after.state, after.appliedCommit]).toEqual(["applied", "merge-sha"]);
+  expect(f.git.branchHead(appRepo, seeded.branch)).toBeNull();
+  expect(f.git.remoteBranches(appRepo).includes(seeded.branch)).toBe(false);
+  expect(merged).toHaveBeenCalledWith(appRepo, seeded.branch);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.improvementId === "crit-landed" && event.kind === "apply_succeeded")
+      .map((event) => event.count),
+  ).toEqual([1]);
+});
+
+it("載せ替えで、既定ブランチに変更がすでに入っている改善案は当て直さずに反映済みにし、未反映の一覧から消し、教訓も反映済みにする", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  const before = f.git.calls.length;
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  const after = rows()[0]!;
+  expect([after.state, after.appliedCommit]).toEqual(["applied", row!.headCommit]);
+  expect(lessonRow().appliedAt).not.toBeNull();
+  expect(f.git.branchHead(f.home, row!.branch!)).toBeNull();
+  expect(sessions.calls.filter((call) => call.purpose === "improvement_rebase")).toEqual([]);
+  expect(f.git.calls.slice(before).filter((call) => call.method === "improvement.push")).toEqual(
+    [],
+  );
+});
+
+it("載せ替えで base_commit が tip と同じ改善案でも、既定ブランチに変更がすでに入っているかを確かめて反映済みにする", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  const tip = f.git.commitOnRemote(f.home, "main", "あとの変更", { "other.md": "後\n" });
+  f.db.update(improvements).set({ baseCommit: tip }).where(eq(improvements.id, row!.id)).run();
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["applied", row!.headCommit]);
+});
+
+it("載せ替えで確認に失敗したときは状態を変えずにログに残し、次の機会にやり直す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  f.git.failNext("improvement.isAncestor", "fatal: bad revision");
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, rows()[0]!.baseCommit, rows()[0]!.headCommit]).toEqual([
+    "open",
+    row!.baseCommit,
+    row!.headCommit,
+  ]);
+  expect(f.git.branchHead(f.home, row!.branch!)).toBe(row!.headCommit);
+  expect(f.logs.join("\n")).toContain(
+    `改善案 ${row!.id} の変更が既定ブランチに入っているかを確かめられませんでした。`,
+  );
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["applied", row!.headCommit]);
+});
+
+it("載せ替えで、基準を直す案の merge 済みの PR の headRefOid が head_commit と同じなら反映済みにする", async () => {
+  const appRepo = appRepository();
+  const seeded = seedCriteriaImprovement("crit-rebase-landed");
+  const head = rows().find((row) => row.id === "crit-rebase-landed")!.headCommit!;
+  const merged = vi.fn(async () => ok({ mergeCommit: "merge-sha", headRefOid: head }));
+  github.impl = { ...defaultGithub().impl, mergedPullRequest: merged };
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  const after = rows().find((row) => row.id === "crit-rebase-landed")!;
+  expect([after.state, after.appliedCommit]).toEqual(["applied", "merge-sha"]);
+  expect(f.git.branchHead(appRepo, seeded.branch)).toBeNull();
+  expect(merged).toHaveBeenCalledWith(appRepo, seeded.branch);
+});
+
+it("載せ替えで基準を直す案の merge 済みの PR を確かめられないときは、状態を変えずにログに残す", async () => {
+  seedCriteriaImprovement("crit-rebase-failed");
+  github.impl = {
+    ...defaultGithub().impl,
+    mergedPullRequest: vi.fn(async () => err({ message: "gh: 500" })),
+  };
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect(rows().find((row) => row.id === "crit-rebase-failed")!.state).toBe("open");
+  expect(f.logs.join("\n")).toContain("gh: 500");
+});
+
+it("反映の当て直しで、既定ブランチに変更がすでに入っている改善案は当て直さずに反映済みにし、applied_count に数える", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await adoptItem(item.id);
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  const before = f.git.calls.length;
+  await applyItems([{ itemId: item.id }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  const after = rows()[0]!;
+  expect([run.state, run.appliedCount, after.state, after.appliedCommit]).toEqual([
+    "done",
+    1,
+    "applied",
+    row!.headCommit,
+  ]);
+  expect(lessonRow().appliedAt).not.toBeNull();
+  expect(f.git.branchHead(f.home, row!.branch!)).toBeNull();
+  expect(f.git.calls.slice(before).filter((call) => call.method === "improvement.push")).toEqual(
+    [],
+  );
+  expect(sessions.calls.filter((call) => call.purpose === "improvement_reapply_edits")).toEqual([]);
+  expect(
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.fetchTip"),
+  ).toHaveLength(1);
+});
+
+it("反映の当て直しで既定ブランチに入っていたコミットから教訓の強さを決める", async () => {
+  const harness = f.appRepository;
+  f.git.init(harness, {
+    files: {
+      "docs/improvement-criteria.md": defaultCriteria,
+      "harness/agents/review-impl.md": "# 観点\n- 残す\n",
+    },
+  });
+  f.git.addRemote(harness);
+  setImprovementState();
+  const base = f.git.remoteHeadOf(harness, "main")!;
+  const head = f.git.commitObject(base, "観点を直す", {
+    "harness/agents/review-impl.md": "# 観点\n- 残す\n- 足す\n",
+  });
+  f.git.branch(harness, "mantra/improve-h", head);
+  lesson("H", "harness");
+  const seeded = insertImprovementRow({
+    id: "h",
+    target: "harness",
+    repositoryPath: harness,
+    branch: "mantra/improve-h",
+    baseCommit: base,
+    headCommit: head,
+    state: "adopted",
+    path: "harness/agents/review-impl.md",
+    lessonId: "H",
+  });
+  f.git.pushCommit(harness, "main", head);
+  await applyItems([{ itemId: seeded.itemId }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit, lessonRow("H").strength]).toEqual([
+    "applied",
+    head,
+    "review",
+  ]);
+});
+
+it("反映の当て直しで確認に失敗したときは、その改善案を採用済みに戻して失敗の一覧に理由を残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await adoptItem(item.id);
+  f.git.failNext("improvement.isAncestor", "fatal: bad revision");
+  await applyItems([{ itemId: item.id }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  const reason =
+    "既定ブランチに変更が入っているかを確かめられませんでした: fatal: bad revision。時間をおいて、もう一度反映してください";
+  expect([
+    run.state,
+    run.appliedCount,
+    rows()[0]!.state,
+    run.failures.map((failure) => failure.reason),
+  ]).toEqual(["failed", 0, "adopted", [reason]]);
+  expect(
+    improvementEventsList()
+      .filter((event) => event.kind === "apply_failed")
+      .map((event) => event.failures?.map((failure) => failure.reason)),
+  ).toEqual([[reason]]);
+});
+
+it("基準を直す案の反映で、merge 済みの PR の headRefOid が head_commit と同じなら当て直さずに反映済みにし、origin のブランチも消す", async () => {
+  const appRepo = appRepository();
+  f.git.addRemote(appRepo);
+  const seeded = seedCriteriaImprovement("crit-apply-landed");
+  const head = rows().find((row) => row.id === "crit-apply-landed")!.headCommit!;
+  f.git.pushCommit(appRepo, seeded.branch, head);
+  const merged = vi.fn(async () => ok({ mergeCommit: "merge-sha", headRefOid: head }));
+  github.impl = { ...defaultGithub().impl, mergedPullRequest: merged };
+  await adoptItem(seeded.itemId);
+  const before = f.git.calls.length;
+  await applyItems([{ itemId: seeded.itemId }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  const after = rows().find((row) => row.id === "crit-apply-landed")!;
+  expect([run.state, run.appliedCount, after.state, after.appliedCommit]).toEqual([
+    "done",
+    1,
+    "applied",
+    "merge-sha",
+  ]);
+  expect(f.git.branchHead(appRepo, seeded.branch)).toBeNull();
+  expect(f.git.remoteBranches(appRepo).includes(seeded.branch)).toBe(false);
+  expect(
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.pushBranch"),
+  ).toEqual([]);
+  expect(merged).toHaveBeenCalledWith(appRepo, seeded.branch);
+});
+
+it("基準を直す案の反映で、merge 済みの PR の headRefOid が head_commit と違うときは反映済みにせず、通常どおり反映する", async () => {
+  const appRepo = appRepository();
+  f.git.addRemote(appRepo);
+  const seeded = seedCriteriaImprovement("crit-apply-mismatch");
+  let merged = false;
+  const pushedHead = () =>
+    (f.git.calls.filter((call) => call.method === "improvement.pushBranch").at(-1)?.args[2] as
+      | string
+      | undefined) ?? null;
+  github.impl = {
+    ...defaultGithub().impl,
+    openPullRequest: vi.fn(async () => ok(null)),
+    createPullRequest: vi.fn(async () => ok({ number: 9, url: "https://github.com/o/app/pull/9" })),
+    viewPullRequest: vi.fn(async () =>
+      ok({
+        state: merged ? ("merged" as const) : ("open" as const),
+        headRefOid: pushedHead(),
+        checks: "passed" as const,
+        failedChecks: [],
+        mergeCommit: merged ? "new-merge" : null,
+      }),
+    ),
+    mergePullRequest: vi.fn(async () => {
+      merged = true;
+      const head = pushedHead();
+      if (head) f.git.pushCommit(appRepo, "main", head);
+      return ok(undefined);
+    }),
+    mergedPullRequest: vi.fn(async () => ok({ mergeCommit: "old-merge", headRefOid: "old-head" })),
+  };
+  await adoptItem(seeded.itemId);
+  const before = f.git.calls.length;
+  await applyItems([{ itemId: seeded.itemId }]);
+  await f.runner.improvements.idle();
+  const after = rows().find((row) => row.id === "crit-apply-mismatch")!;
+  expect([after.state, after.appliedCommit]).toEqual(["applied", "new-merge"]);
+  expect(
+    f.git.calls.slice(before).filter((call) => call.method === "improvement.pushBranch"),
+  ).toHaveLength(1);
+});
+
+it("基準を直す案の反映で merge 済みの PR を確かめられないときは、その改善案を採用済みに戻して失敗の一覧に理由を残す", async () => {
+  const appRepo = appRepository();
+  f.git.addRemote(appRepo);
+  const seeded = seedCriteriaImprovement("crit-apply-failed");
+  github.impl = {
+    ...defaultGithub().impl,
+    mergedPullRequest: vi.fn(async () => err({ message: "gh: 500" })),
+  };
+  await adoptItem(seeded.itemId);
+  await applyItems([{ itemId: seeded.itemId }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  const reason =
+    "既定ブランチに変更が入っているかを確かめられませんでした: gh: 500。時間をおいて、もう一度反映してください";
+  expect([
+    run.state,
+    run.appliedCount,
+    rows().find((row) => row.id === "crit-apply-failed")!.state,
+    run.failures.map((failure) => failure.reason),
+  ]).toEqual(["failed", 0, "adopted", [reason]]);
+});
+
+it("差分が変わった改善案は、前に反映したときのコミットが既定ブランチに入っていても反映済みにせず未反映のままにする", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.git.pushCommit(f.home, "main", row!.headCommit);
+  f.db
+    .update(improvements)
+    .set({ appliedCommit: row!.headCommit })
+    .where(eq(improvements.id, row!.id))
+    .run();
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "直しました",
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "# 規約\n- 既存\n- 索引を確かめる\n",
+                new: "# 規約\n- 既存\n- 索引を確かめる\n- 追加\n",
+              },
+            ],
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  await respond(`/improvement-items/${item.id}/comments`, { body: "追加して" });
+  await f.runner.improvements.idle();
+  const changed = rows()[0]!;
+  expect([changed.appliedCommit, changed.headCommit === row!.headCommit]).toEqual([null, false]);
+  await f.runner.improvements.recover();
+  expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["open", null]);
 });

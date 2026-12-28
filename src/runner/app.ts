@@ -593,6 +593,7 @@ export async function startRunnerApp(options: {
     const improvementRebase = createImprovementRebase({
       repo: improvementRepo,
       git: improvementGit,
+      github: improvementGithub,
       session: improvementSession,
       harnessBuild: improvementHarnessBuild,
       queue: improvementQueue,
