@@ -40,6 +40,8 @@ git リポジトリでない場合は「git リポジトリではありません
 
 サブエージェント `review-impl` を起動する (モデル: opus を明示)。完了を待ってから次の手順へ進む。検証器は一律 opus を明示する (`<HARNESS_ROOT>/guidelines/core/orchestration.md` の割当表)。
 
+レビューの前後で `git status --porcelain` と `git diff` の出力を比べ、レビューがファイルを変えていないことを確かめる。変わっていれば元に戻す。
+
 - 説明 (起動時に付ける表示用の短いラベル): `working tree のレビュー`
 - 次の内容を渡す:
 
