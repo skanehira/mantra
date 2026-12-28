@@ -1,4 +1,5 @@
 import { expect, it } from "vite-plus/test";
+import { diffPaths } from "../../../../shared/improvements/diff-hash";
 import { improvementKindForLesson } from "../../../../shared/lessons/kind";
 import {
   applyEdits,
@@ -18,11 +19,14 @@ import {
   groupingPrompt,
   historyText,
   latestDeveloperMessage,
+  loosensByDiffText,
+  loosensByFullChanges,
   missingJustification,
   readableRange,
   reapplyPrompt,
   strengthOf,
   validateGrouping,
+  verificationFile,
   type GroupingExisting,
   type GroupingLesson,
   type ProposalContext,
@@ -195,14 +199,14 @@ it("改善案を作る差分の検査は、検証を緩める変更を見つけ�
   const context = {
     target: "harness" as const,
     paths: [],
-    read: (path: string) => (path === "agents/review-impl.md" ? "残す\n消す\n" : null),
+    read: (path: string) => (path === "harness/agents/review-impl.md" ? "残す\n消す\n" : null),
   };
   const text = JSON.stringify({
     title: "題",
     body: "本文",
     loosensVerification: false,
     justification: null,
-    edits: [{ path: "agents/review-impl.md", op: "replace", old: "消す\n", new: "" }],
+    edits: [{ path: "harness/agents/review-impl.md", op: "replace", old: "消す\n", new: "" }],
   });
   expect(checkProposal(text, 0, context)).toMatchObject({
     error: expect.stringContaining("loosensVerification を真に"),
@@ -241,13 +245,13 @@ it("コメントの返信と当て直しと基準の見直しは、形と対象�
     target: "harness" as const,
     source: "lessons" as const,
     paths: [] as string[],
-    read: (path: string) => (path === "a.md" ? "一\n" : null),
+    read: (path: string) => (path === "harness/a.md" ? "一\n" : null),
   };
   expect(
     checkCommentReply(
       JSON.stringify({
         reply: "直しました",
-        edits: [{ path: "a.md", op: "replace", old: "一", new: "1" }],
+        edits: [{ path: "harness/a.md", op: "replace", old: "一", new: "1" }],
         title: null,
         body: null,
         loosensVerification: false,
@@ -299,6 +303,24 @@ it("ハーネスの案は harness/ の下の原本だけを変えられ、codex-
   expect(editablePath("harness", "harness/skills/dev-spec/SKILL.md", ["harness"])).toBe(true);
   expect(editablePath("harness", "harness/codex-agents/review-impl.toml", ["harness"])).toBe(false);
   expect(editablePath("harness", "docs/rule.md", ["harness"])).toBe(false);
+  expect(editablePath("app", "docs/rule.md", [])).toBe(true);
+  expect(editablePath("app", "harness/agents/a.md", [])).toBe(false);
+  expect(
+    applyEdits(
+      [{ path: "docs/rule.md", op: "create", content: "x" }],
+      () => null,
+      [],
+      "app",
+    ).isOk(),
+  ).toBe(true);
+  expect(
+    applyEdits(
+      [{ path: "harness/agents/a.md", op: "create", content: "x" }],
+      () => null,
+      [],
+      "app",
+    ).isErr(),
+  ).toBe(true);
   const read = (path: string) => (path === "harness/agents/a.md" ? "元\n" : null);
   expect(
     applyEdits(
@@ -578,8 +600,101 @@ it("個人の指示の変えてよい範囲と読める範囲は対象のパス�
     "docs/improvement-criteria.md",
   );
   expect(editableRange("app", "lessons", ["agents"], ["harness"])).toBe(
+    "harness/ の下を除くリポジトリ全体",
+  );
+  expect(editableRange("app", "criteria", ["agents"], ["harness"])).toBe(
     "docs/improvement-criteria.md",
   );
   for (const target of ["harness", "project", "app"] as const)
     expect(readableRange(target, ["agents"])).toBe("リポジトリ全体");
+});
+
+it("検証を緩める判定は、内容が -- で始まる削除行も差分の削除として数える", () => {
+  const diff = [
+    "diff --git a/harness/agents/review-impl.md b/harness/agents/review-impl.md",
+    "--- a/harness/agents/review-impl.md",
+    "+++ b/harness/agents/review-impl.md",
+    "@@ -1,1 +1,0 @@",
+    "--- 消す行",
+    "",
+  ].join("\n");
+  expect(loosensByDiffText("harness", diff)).toBe(true);
+  expect(
+    loosensByDiffText(
+      "harness",
+      "diff --git a/harness/guidelines/core/a.md b/harness/guidelines/core/a.md\n--- a/harness/guidelines/core/a.md\n+++ b/harness/guidelines/core/a.md\n@@ -1,1 +1,0 @@\n--- 消す行\n",
+    ),
+  ).toBe(false);
+});
+
+it("当て直しの検証を緩める判定は、衝突マーカーの内容ではなく直す前の内容を基準にする", () => {
+  const context = {
+    target: "harness" as const,
+    source: "lessons" as const,
+    paths: ["harness"] as string[],
+    read: (path: string) =>
+      path === "harness/agents/review-impl.md"
+        ? "<<<<<<< ours\n- 別\n=======\n- 残す\n>>>>>>> theirs\n"
+        : null,
+    readBefore: (path: string) => (path === "harness/agents/review-impl.md" ? "- 残す\n" : null),
+  };
+  const outcome = checkReapply(
+    JSON.stringify({
+      comment: "直した",
+      loosensVerification: false,
+      justification: null,
+      edits: [
+        {
+          path: "harness/agents/review-impl.md",
+          op: "replace",
+          old: "<<<<<<< ours\n- 別\n=======\n- 残す\n>>>>>>> theirs\n",
+          new: "- 残す\n- 足した\n",
+        },
+      ],
+    }),
+    0,
+    context,
+  );
+  expect(outcome.isOk()).toBe(true);
+  expect(outcome._unsafeUnwrap()).toMatchObject({ loosensVerification: false });
+});
+
+it("検証を緩める全体差分の判定は、rename の元の検証ファイルの削除を拾い、新規作成の検証ファイルを削除と取り違えない", () => {
+  const renamed = [
+    "diff --git a/harness/agents/review-impl.md b/harness/scripts/check.mjs",
+    "similarity index 100%",
+    "rename from harness/agents/review-impl.md",
+    "rename to harness/scripts/check.mjs",
+    "",
+  ].join("\n");
+  const paths = diffPaths(renamed).filter(verificationFile);
+  expect(paths.sort()).toEqual(["harness/agents/review-impl.md", "harness/scripts/check.mjs"]);
+  const base = new Map(
+    paths.map((path) => [
+      path,
+      path === "harness/agents/review-impl.md" ? "# 観点\n- 残す\n" : null,
+    ]),
+  );
+  const current = new Map(
+    paths.map((path) => [path, path === "harness/scripts/check.mjs" ? "# 観点\n- 残す\n" : null]),
+  );
+  expect(loosensByFullChanges("harness", base, current, null)).toBe(true);
+  const created = [
+    "diff --git a/harness/scripts/new.mjs b/harness/scripts/new.mjs",
+    "new file mode 100755",
+    "--- /dev/null",
+    "+++ b/harness/scripts/new.mjs",
+    "@@ -0,0 +1,1 @@",
+    "+#!/usr/bin/env node",
+    "",
+  ].join("\n");
+  expect(diffPaths(created).filter(verificationFile)).toEqual(["harness/scripts/new.mjs"]);
+  expect(
+    loosensByFullChanges(
+      "harness",
+      new Map([["harness/scripts/new.mjs", null]]),
+      new Map([["harness/scripts/new.mjs", "#!/usr/bin/env node\n"]]),
+      null,
+    ),
+  ).toBe(false);
 });

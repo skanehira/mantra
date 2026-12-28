@@ -7,19 +7,23 @@ import {
   validatedCommentInput,
 } from "./improvements";
 
-it("反映の要求は、変更の単位と改善案の commit の配列を受け付け、空の配列と形の違う項目を断る", () => {
+it("反映の要求は、改善案と差分のハッシュの配列を受け付け、空の配列と形の違う項目を断る", () => {
   expect(
     applyImprovementsSchema.safeParse({
-      items: [{ itemId: "i0", headCommit: "c" }],
+      improvements: [{ improvementId: "i0", diffHash: "h" }],
       retryRunId: "r",
     }).success,
   ).toBe(true);
-  expect(applyImprovementsSchema.safeParse({ items: [] }).success).toBe(false);
-  expect(applyImprovementsSchema.safeParse({ items: [{ id: "i", headCommit: "c" }] }).success).toBe(
-    false,
-  );
+  expect(applyImprovementsSchema.safeParse({ improvements: [] }).success).toBe(false);
   expect(
-    applyImprovementsSchema.safeParse({ items: [{ itemId: "i", headCommit: "" }] }).success,
+    applyImprovementsSchema.safeParse({
+      improvements: [{ id: "i", diffHash: "h" }],
+    }).success,
+  ).toBe(false);
+  expect(
+    applyImprovementsSchema.safeParse({
+      improvements: [{ improvementId: "i", diffHash: "" }],
+    }).success,
   ).toBe(false);
 });
 

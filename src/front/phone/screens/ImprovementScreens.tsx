@@ -1,21 +1,24 @@
 // oxlint-disable-next-line no-restricted-imports -- DOM API (入力欄へのフォーカス・端末のスクロール) と画面のライフサイクル (アンマウント時の送信の切り離し) のため
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import useSWR from "swr";
-import type {
-  Improvement,
-  ImprovementComment,
-  ImprovementItemView,
-  LastApply,
-} from "../../../shared/api/improvements";
+import type { Improvement, ImprovementComment, LastApply } from "../../../shared/api/improvements";
 import type { ServerMessage } from "../../../shared/ws";
 import { WorkProgressBar } from "../../components/working-line";
 import {
+  adoptLabel,
+  canAdoptOrReject,
+  canComment,
   commentAuthor,
+  commentEmptyText,
+  conflictResolvedDescription,
+  conflictResolvedTitle,
+  emptyMessage,
   failureText,
   fileChange,
-  itemStateWords,
+  improvementStateWords,
+  inputLabels,
+  inputPlaceholders,
   proposalEventWords,
-  quoteHeading,
   roundEventWords,
   roundKindText,
   roundStepCountText,
@@ -31,15 +34,24 @@ import {
   type ImprovementsStore,
 } from "../../lib/improvements-api";
 import { ScreenMessage, Sheet, TopBar } from "../parts";
-import { Markdown } from "../Markdown";
 import type { PhoneNavigation } from "../routes";
 import {
-  initialSheet,
-  sheetTransition,
-  type SheetEvent,
-  type SheetKind,
-  type SheetState,
-} from "./improvement-sheet";
+  inputTarget,
+  inputTransition,
+  initialInput,
+  type InputEffect,
+  type InputEvent,
+  type InputKind,
+  type InputState,
+} from "../../pages/improvements/improvement-input";
+import {
+  Background,
+  CautionBlock,
+  CommentCard,
+  ConflictBlock,
+  DiffRows,
+  type ConflictEntry,
+} from "../../pages/improvements/improvement-parts";
 
 export type PhoneImprovementServices = {
   api: ImprovementsApi;
@@ -70,7 +82,7 @@ export function ImprovementsRow({
         <button
           type="button"
           aria-label={`改善案の回に失敗しました ${failure}`}
-          className="flex min-h-11 w-full items-start gap-2 border-b border-line bg-raised px-4 py-2 text-left"
+          className="flex min-h-11 w-full items-start gap-2 border-b border-line bg-raised px-4 py-2 text-left text-left"
           onClick={() => navigation.open("/improvements/progress")}
         >
           <span className="min-w-0 flex-1">
@@ -111,20 +123,12 @@ export function ImprovementsRow({
   );
 }
 
-function visibleItems(improvements: readonly Improvement[]) {
-  return improvements.flatMap((improvement) =>
-    improvement.items
-      .filter((item) => item.state !== "applied" && item.state !== "rejected")
-      .map((item) => ({ improvement, item })),
-  );
-}
-
 function adoptedRefs(improvements: readonly Improvement[]) {
-  return visibleItems(improvements)
-    .filter(({ item }) => item.state === "adopted")
-    .map(({ improvement, item }) => ({
-      itemId: item.id,
-      headCommit: improvement.headCommit,
+  return improvements
+    .filter((improvement) => improvement.state === "adopted")
+    .map((improvement) => ({
+      improvementId: improvement.id,
+      diffHash: improvement.diffHash,
     }));
 }
 
@@ -146,6 +150,7 @@ function RoundRow({
   const failure = state && !state.running && state.lastError ? state.lastError : null;
   const retry = state?.retry != null;
   const start = async () => {
+    if (sending) return;
     const raw = pickLimit.trim();
     let limit: number | undefined;
     if (raw === "") {
@@ -186,19 +191,20 @@ function RoundRow({
   };
   return (
     <div className="border-b border-line px-4 py-3 text-[12px] text-muted">
-      <p>
-        最後にまとめた時刻:{" "}
-        {state?.lastStartedAt ? services.formatTime(state.lastStartedAt) : "まだありません"}
-      </p>
       {state?.running ? (
-        <p role="status" className="mt-2 text-doing">
+        <p role="status" className="text-doing">
           <span aria-hidden="true" className="mr-1 inline-block animate-spin">
             ◌
           </span>
           まとめています
         </p>
       ) : (
-        <div className="mt-2 flex flex-col gap-2">
+        <div className="flex flex-col gap-2">
+          <p className={stopped ? "text-ink" : "text-muted"}>
+            {stopped
+              ? "改善を止めています。件数を入れると、その件数だけまとめます"
+              : "毎日 04:00 と、会話を閉じたときに教訓をまとめます"}
+          </p>
           {failure !== null || retry ? (
             <div className="flex flex-col gap-2 rounded-lg border border-wait bg-ground px-3 py-2">
               {failure !== null ? (
@@ -230,16 +236,12 @@ function RoundRow({
               ) : null}
             </div>
           ) : null}
-          {stopped ? (
-            <p className="text-[12px] text-muted">
-              改善を止めています。件数を入れると、その件数だけまとめます
-            </p>
-          ) : null}
           <label className="flex flex-col gap-1 text-[12px] text-muted">
             拾う会話の件数
             <input
               data-1p-ignore=""
               type="text"
+              inputMode="numeric"
               placeholder={stopped ? "件数 (必須)" : "空なら全部"}
               value={pickLimit}
               disabled={sending}
@@ -265,110 +267,6 @@ function RoundRow({
           </button>
         </div>
       )}
-    </div>
-  );
-}
-
-function PhoneDiff({
-  item,
-  expanded,
-  onExpand,
-}: {
-  item: ImprovementItemView;
-  expanded: boolean;
-  onExpand: () => void;
-}) {
-  if (item.diff.binary)
-    return <p className="px-4 py-2 text-[13px] text-muted">バイナリのため差分を出しません</p>;
-  const lines = item.diff.hunks.flatMap((hunk) => hunk.lines);
-  const cut = lines.length > 25 && !expanded;
-  const shown = cut ? lines.slice(0, 10) : lines;
-  return (
-    <div className="border-y border-line font-mono text-[12px] leading-6">
-      {shown.map((line, index) => (
-        <div
-          key={index}
-          className={`flex ${line.kind === "add" ? "bg-add" : line.kind === "del" ? "bg-del" : ""}`}
-        >
-          <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">
-            {line.kind === "add" ? line.newNo : line.kind === "del" ? line.oldNo : line.newNo}
-          </span>
-          <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-            {line.text}
-          </span>
-        </div>
-      ))}
-      {cut ? (
-        <button
-          type="button"
-          className="block w-full border-t border-line px-4 py-2 text-left text-[13px] text-accent"
-          onClick={onExpand}
-        >
-          残り {lines.length - 10} 行を開く
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-function Comments({
-  item,
-  formatTime,
-}: {
-  item: ImprovementItemView;
-  formatTime: (at: number) => string;
-}) {
-  return (
-    <div className="border-b border-line px-4 py-3 text-[13px]">
-      <div className="text-ink">
-        <Markdown text={item.why} imageConversation={null} onOpenImages={() => {}} />
-      </div>
-      {item.comments.length === 0 ? (
-        <p className="mt-2 text-[12px] text-muted">
-          まだコメントはありません。コメントを書くと、AI が返信します
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-col gap-2">
-          {item.comments.map((comment: ImprovementComment) => (
-            <div
-              key={comment.id}
-              className={`rounded border border-line p-2 ${comment.author === "developer" ? "bg-raised" : "bg-surface"}`}
-            >
-              <p className="text-[11px] text-muted">
-                {commentAuthor(comment.author)} {formatTime(comment.createdAt)}
-                {comment.changedDiff ? " 差分を変えた" : ""}
-              </p>
-              {comment.quote ? (
-                <div className="mt-1 rounded bg-ground py-1 pr-3 pl-2 text-[13px] leading-[22px] text-muted">
-                  <div className="text-[12px]">{quoteHeading(comment.quote)}</div>
-                  <div className="border-l-2 border-line pl-2">
-                    {comment.quote.lines.slice(0, 5).map((line, index) => (
-                      <div key={index} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                        {line}
-                      </div>
-                    ))}
-                    {comment.quote.lines.length > 5 ? (
-                      <div>…ほか {comment.quote.lines.length - 5} 行</div>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-              <p className={`mt-1 whitespace-pre-wrap ${comment.failed ? "text-wait" : ""}`}>
-                {comment.body}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-      {item.replying ? (
-        <p role="status" className="mt-2 text-doing">
-          <span aria-hidden="true" className="mr-1 inline-block animate-spin">
-            ◌
-          </span>
-          AI が返信しています…
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -422,7 +320,11 @@ function LastApplyBox({
         data-apply-done=""
         className="flex items-center justify-between border-b border-line bg-surface px-4 py-2 text-[13px]"
       >
-        <p className="text-done">{lastApply.appliedCount} 件の変更を反映しました</p>
+        <p className="text-done">
+          {lastApply.appliedCount > 0
+            ? `${lastApply.appliedCount} 件の改善案を反映しました`
+            : "反映した改善案はありません"}
+        </p>
         <button type="button" className="h-11 px-2 text-accent" onClick={() => setHidden(true)}>
           閉じる
         </button>
@@ -582,154 +484,168 @@ function FailureSheet({
 
 function ImprovementsView({ services, navigation, focusId }: Props & { focusId?: string }) {
   const store = services.count;
-  const storeChangeRef = useRef<() => void>(() => {});
-  const subscribeStore = useCallback(
-    (listener: () => void) =>
-      store.subscribe(() => {
-        storeChangeRef.current();
-        listener();
-      }),
-    [store],
-  );
+  const subscribeStore = useCallback((listener: () => void) => store.subscribe(listener), [store]);
   const { data, error } = useSyncExternalStore(subscribeStore, store.snapshot);
   const improvements = data?.improvements ?? [];
-  const items = visibleItems(improvements);
   const adopted = adoptedRefs(improvements);
   const lastApply = data?.lastApply ?? null;
   const [openItems, setOpenItems] = useState<Set<string> | null>(null);
+  const openItemsRef = useRef<Set<string>>(new Set());
   const initialOpenRef = useRef<string | null | undefined>(undefined);
-  if (initialOpenRef.current === undefined && items.length > 0) {
+  if (initialOpenRef.current === undefined && improvements.length > 0) {
     const target = focusId
-      ? items.find(({ improvement }) => improvement.id === focusId)?.item
-      : items[0]?.item;
-    initialOpenRef.current = target?.id ?? null;
+      ? improvements.find((improvement) => improvement.id === focusId)
+      : improvements[0];
+    initialOpenRef.current = (target ?? improvements[0])?.items[0]?.id ?? null;
   }
   const effectiveOpenItems =
     openItems ?? new Set(initialOpenRef.current ? [initialOpenRef.current] : []);
+  openItemsRef.current = effectiveOpenItems;
   const [expandedDiff, setExpandedDiff] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
-  const [sheetState, setSheetState] = useState<SheetState>(initialSheet);
-  const sheetStateRef = useRef<SheetState>(initialSheet);
-  const [sheetKind, setSheetKind] = useState<SheetKind | null>(null);
-  const [sheetItemId, setSheetItemId] = useState<string | null>(null);
-  const [sheetText, setSheetText] = useState("");
+  const [adoptingId, setAdoptingId] = useState<string | null>(null);
+  const [inputState, setInputState] = useState<InputState>(initialInput);
+  const inputRef = useRef<InputState>(initialInput);
+  const [inputText, setInputText] = useState("");
+  const inputTextRef = useRef("");
+  inputTextRef.current = inputText;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [failureOpen, setFailureOpen] = useState(false);
   const focusRef = useRef<HTMLElement | null>(null);
-  const sheetInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const sheetTokenRef = useRef(0);
-  const sheetOperableRef = useRef<string | null>(null);
-  const sheetItem = sheetItemId ? items.find(({ item }) => item.id === sheetItemId) : null;
   useEffect(() => {
     if (focusId && typeof focusRef.current?.scrollIntoView === "function")
       focusRef.current.scrollIntoView({ block: "start" });
   }, [focusId, improvements.length]);
-  const dispatchSheet = (event: SheetEvent) => {
-    const { state, effects } = sheetTransition(sheetStateRef.current, event);
-    sheetStateRef.current = state;
-    setSheetState(state);
-    if (state.status === "closed") {
-      setSheetKind(null);
-      setSheetItemId(null);
-      setSheetText("");
+
+  const target = inputTarget(inputState);
+  const sheetImprovement =
+    target === null
+      ? null
+      : target.kind === "reject"
+        ? (improvements.find((improvement) => improvement.id === target.targetId) ?? null)
+        : (improvements.find((improvement) =>
+            improvement.items.some((item) => item.id === target.targetId),
+          ) ?? null);
+  const sheetItem =
+    target?.kind === "comment"
+      ? (sheetImprovement?.items.find((item) => item.id === target.targetId) ?? null)
+      : null;
+
+  async function sendReject(improvementId: string, text: string) {
+    try {
+      await services.api.reject(improvementId, text);
+      dispatchInput({ type: "response" });
+    } catch (failure) {
+      dispatchInput({
+        type: "failure",
+        message: failure instanceof Error ? failure.message : "送れませんでした",
+      });
     }
+  }
+  async function sendComment(itemId: string, text: string) {
+    try {
+      await services.api.comment(itemId, text);
+      dispatchInput({ type: "response" });
+    } catch (failure) {
+      dispatchInput({
+        type: "failure",
+        message: failure instanceof Error ? failure.message : "送れませんでした",
+      });
+    }
+  }
+  function processEffects(effects: InputEffect[], fromExternal: boolean) {
     for (const effect of effects) {
-      if (effect.type === "send") {
-        const item = sheetItemId
-          ? items.find(({ item: entry }) => entry.id === sheetItemId)?.item
-          : null;
-        if (!item) continue;
-        const token = ++sheetTokenRef.current;
-        const text = sheetText;
-        void (async () => {
-          try {
-            if (effect.kind === "reject") await services.api.reject(item.id, text);
-            else await services.api.comment(item.id, text);
-            if (token !== sheetTokenRef.current) return;
-            dispatchSheet({ type: "response" });
-          } catch (failure) {
-            if (token !== sheetTokenRef.current) return;
-            dispatchSheet({
-              type: "failure",
-              message: failure instanceof Error ? failure.message : "送れませんでした",
-            });
-          }
-        })();
-      } else if (effect.type === "navigateList") {
-        services.flash(effect.message);
-        navigation.replace("/improvements");
-      } else if (effect.type === "showComment") {
-        void store.reloadList();
+      if (effect.type === "focusInput") queueMicrotask(() => textareaRef.current?.focus());
+      else if (effect.type === "clear") {
+        setInputText("");
+        inputTextRef.current = "";
+      } else if (effect.type === "send") {
+        if (effect.kind === "reject") void sendReject(effect.targetId, inputTextRef.current);
+        else void sendComment(effect.targetId, inputTextRef.current);
       } else if (effect.type === "reload") {
+        if (!fromExternal) void store.reloadList();
+      } else if (effect.type === "rejected") {
+        services.flash("却下しました");
+        void store.reloadList();
+      } else if (effect.type === "commented") {
         void store.reloadList();
       } else if (effect.type === "message") {
         services.flash(effect.text);
-      } else if (effect.type === "focusInput") {
-        queueMicrotask(() => sheetInputRef.current?.focus());
-      } else if (effect.type === "detach") {
-        sheetTokenRef.current++;
       }
     }
-  };
-  const dispatchSheetRef = useRef(dispatchSheet);
-  dispatchSheetRef.current = dispatchSheet;
-  const handleStoreChange = () => {
-    if (sheetStateRef.current.status === "closed") {
-      sheetOperableRef.current = null;
-      return;
-    }
-    const nextItems = visibleItems(store.snapshot().data?.improvements ?? []);
-    const current = sheetItemId ? nextItems.find(({ item }) => item.id === sheetItemId) : undefined;
-    const operable = current
-      ? (current.item.state === "open" || current.item.state === "adopted") &&
-        !current.item.replying
-      : false;
-    const replying = current?.item.replying ?? false;
-    const key = `${operable}:${replying}`;
-    const previous = sheetOperableRef.current;
-    if (previous === null) {
-      sheetOperableRef.current = key;
-      return;
-    }
-    if (previous !== key) {
-      sheetOperableRef.current = key;
-      dispatchSheetRef.current({ type: "externalUpdate", operable, replying });
-    }
-  };
-  storeChangeRef.current = handleStoreChange;
+  }
+  function dispatchInput(event: InputEvent, fromExternal = false) {
+    const { state, effects } = inputTransition(inputRef.current, event);
+    inputRef.current = state;
+    setInputState(state);
+    processEffects(effects, fromExternal);
+  }
   useEffect(() => {
-    if (sheetState.status === "rejecting" || sheetState.status === "commenting")
-      sheetInputRef.current?.focus();
-  }, [sheetState.status, sheetKind, sheetItemId]);
-  useEffect(
-    () => () => {
-      sheetTokenRef.current++;
-    },
-    [],
-  );
-  const openSheet = (kind: SheetKind, itemId: string) => {
-    const item = items.find(({ item: entry }) => entry.id === itemId)?.item;
-    sheetOperableRef.current = item
-      ? `${(item.state === "open" || item.state === "adopted") && !item.replying}:${item.replying}`
-      : null;
-    setSheetItemId(itemId);
-    setSheetKind(kind);
-    setSheetText("");
-    dispatchSheet({ type: "open", kind });
+    if (inputState.status === "rejecting" || inputState.status === "commenting")
+      textareaRef.current?.focus();
+  }, [inputState]);
+
+  const prevDataRef = useRef<NonNullable<typeof data> | null>(null);
+  const initialisedRef = useRef(false);
+  useEffect(() => {
+    if (!data) return;
+    const previous = prevDataRef.current;
+    prevDataRef.current = data;
+    if (!initialisedRef.current) {
+      initialisedRef.current = true;
+      return;
+    }
+    if (previous === null || previous === data) return;
+    const currentTarget = inputTarget(inputRef.current);
+    if (currentTarget) {
+      if (currentTarget.kind === "reject") {
+        const improvement = data.improvements.find((entry) => entry.id === currentTarget.targetId);
+        dispatchInput(
+          {
+            type: "externalUpdate",
+            operable: improvement ? canAdoptOrReject(improvement) : false,
+            replying: improvement?.items.some((item) => item.replying) ?? false,
+          },
+          true,
+        );
+      } else {
+        const improvement = data.improvements.find((entry) =>
+          entry.items.some((item) => item.id === currentTarget.targetId),
+        );
+        const item = improvement?.items.find((entry) => entry.id === currentTarget.targetId);
+        dispatchInput(
+          {
+            type: "externalUpdate",
+            operable: improvement && item ? canComment(improvement, item) : false,
+            replying: item?.replying ?? false,
+          },
+          true,
+        );
+      }
+    }
+  }, [data]);
+
+  const openSheet = (kind: InputKind, targetId: string) => {
+    dispatchInput({ type: "open", kind, targetId });
   };
   const closeSheet = () => {
-    if (sheetState.status === "sending") return;
-    dispatchSheet({ type: "close" });
+    if (inputState.status === "sending") return;
+    dispatchInput({ type: "close" });
   };
   const submitSheet = () => {
-    if (!sheetText.trim() || sheetState.status === "sending") return;
-    dispatchSheet({ type: "request" });
+    if (!inputText.trim() || inputState.status === "sending") return;
+    dispatchInput({ type: "request" });
   };
-  const adopt = async (item: ImprovementItemView) => {
+  const adopt = async (improvement: Improvement) => {
+    if (adoptingId !== null) return;
+    setAdoptingId(improvement.id);
     try {
-      await services.api.adopt(item.id, item.state !== "adopted");
+      await services.api.adopt(improvement.id, improvement.state !== "adopted");
       await store.reloadList();
     } catch (failure) {
       services.flash(failure instanceof Error ? failure.message : "操作に失敗しました。");
+    } finally {
+      setAdoptingId(null);
     }
   };
   const apply = async () => {
@@ -744,7 +660,18 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
       setApplying(false);
     }
   };
-  const closeBlocked = sheetState.status === "sending";
+  const conflictEntries: ConflictEntry[] = improvements.flatMap((improvement) =>
+    improvement.items
+      .filter((item) => item.conflictResolved)
+      .map((item) => ({
+        improvementId: improvement.id,
+        title: improvement.title,
+        path: item.path,
+        range: item.range,
+      })),
+  );
+  const sending = inputState.status === "sending";
+
   return (
     <>
       <TopBar title="改善案" onBack={navigation.back} />
@@ -774,133 +701,216 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
             未反映分をまとめて反映する
           </button>
         </div>
-        {data && items.length === 0 ? (
-          <div data-empty-improvements="" className="px-4 py-6 text-center">
-            <p className="text-[15px] font-bold">反映していない改善案はありません</p>
-            <p className="mt-2 text-[13px] text-muted">
-              閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2
-              回見つかると、改善案になります。04:00
-              を待たずに作るときは「今すぐまとめる」を押します。
-            </p>
+        {conflictEntries.length > 0 ? (
+          <div className="px-4 py-2">
+            <ConflictBlock
+              entries={conflictEntries}
+              title={conflictResolvedTitle}
+              description={conflictResolvedDescription}
+            />
           </div>
         ) : null}
-        {items.map(({ improvement, item }) => {
-          const open = effectiveOpenItems.has(item.id);
+        {data && improvements.length === 0 ? (
+          <div data-empty-improvements="" className="px-4 py-6 text-center">
+            <p className="text-[15px] font-bold">反映していない改善案はありません</p>
+            <p className="mt-2 text-[13px] text-muted">{emptyMessage()}</p>
+          </div>
+        ) : null}
+        {improvements.map((improvement) => {
           const names = targetWords(improvement);
-          const operable = (item.state === "open" || item.state === "adopted") && !item.replying;
-          const isFocus =
-            focusId === improvement.id &&
-            items.findIndex(({ improvement: entry }) => entry.id === improvement.id) ===
-              items.findIndex(({ item: entry }) => entry.id === item.id);
+          const stateWords = improvementStateWords(improvement.state);
+          const anyReplying = improvement.items.some((item) => item.replying);
+          const operable = canAdoptOrReject(improvement);
+          const isFocus = focusId === improvement.id;
           return (
             <section
-              key={item.id}
+              key={improvement.id}
               ref={isFocus ? focusRef : undefined}
               className="border-b border-line bg-surface"
             >
-              <button
-                type="button"
-                aria-expanded={open}
-                className="flex min-h-11 w-full flex-col items-start gap-0.5 px-4 py-2 text-left"
-                onClick={() =>
-                  setOpenItems((prev) => {
-                    const next = new Set(prev ?? effectiveOpenItems);
-                    if (next.has(item.id)) next.delete(item.id);
-                    else next.add(item.id);
-                    return next;
-                  })
-                }
-              >
-                <span className="text-[15px] font-bold">{improvement.title}</span>
-                <span className="text-[12px] text-muted">
-                  {itemStateWords(item.state).text}　{names.full}　{item.path}
-                  {fileChange(item.diff)}
-                </span>
-                {item.loosensVerification ? (
-                  <span className="text-[12px] text-wait">検証を緩める変更を含む</span>
+              <div className="px-4 pt-3">
+                <p className="text-[15px] font-bold">{improvement.title}</p>
+                <p className="mt-0.5 text-[12px] text-muted">
+                  {stateWords.text}　{names.full}
+                  {improvement.source === "criteria"
+                    ? names.note
+                    : `${names.note} の ${improvement.branch} ブランチ`}
+                </p>
+                <p className="mt-1 text-[14px] leading-6">{improvement.body}</p>
+                {improvement.cautions.length > 0 ? (
+                  <div className="mb-2 mt-2">
+                    <CautionBlock cautions={improvement.cautions} />
+                  </div>
                 ) : null}
-                {item.replying ? (
-                  <span className="text-[12px] text-doing">AI が返信しています</span>
+                {anyReplying ? (
+                  <p className="mt-1 text-[12px] text-doing">AI が返信しています</p>
                 ) : null}
-              </button>
-              {open ? (
-                <>
-                  <PhoneDiff
-                    item={item}
-                    expanded={expandedDiff.has(item.id)}
-                    onExpand={() => setExpandedDiff((prev) => new Set(prev).add(item.id))}
-                  />
-                  <Comments item={item} formatTime={services.formatTime} />
-                </>
-              ) : null}
+              </div>
               {operable ? (
                 <div className="flex flex-wrap gap-2 px-4 py-2">
                   <button
                     type="button"
-                    className="h-11 rounded border border-line px-3 text-[15px]"
-                    onClick={() => openSheet("reject", item.id)}
+                    disabled={sending}
+                    className="h-11 rounded border border-line px-3 text-[15px] disabled:opacity-40"
+                    onClick={() => openSheet("reject", improvement.id)}
                   >
                     却下する
                   </button>
                   <button
                     type="button"
-                    className={`h-11 rounded px-3 text-[15px] ${item.state === "adopted" ? "border border-done text-done" : "bg-accent text-white"}`}
-                    onClick={() => void adopt(item)}
+                    disabled={adoptingId === improvement.id}
+                    className={`h-11 rounded px-3 text-[15px] ${
+                      improvement.state === "adopted"
+                        ? "border border-done text-done"
+                        : "bg-accent text-white"
+                    }`}
+                    onClick={() => void adopt(improvement)}
                   >
-                    {item.state === "adopted" ? "採用を取り消す" : "採用する"}
-                  </button>
-                  <button
-                    type="button"
-                    className="h-11 rounded border border-line px-3 text-[15px]"
-                    onClick={() => openSheet("comment", item.id)}
-                  >
-                    コメントする
+                    {adoptLabel(improvement)}
                   </button>
                 </div>
               ) : null}
+              <Background why={improvement.why} />
+              {improvement.items.map((item) => {
+                const open = effectiveOpenItems.has(item.id);
+                const expanded = expandedDiff.has(item.id);
+                return (
+                  <div key={item.id}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      className="flex min-h-11 w-full items-center gap-2 border-t border-line bg-raised px-4 text-left"
+                      onClick={() =>
+                        setOpenItems((prev) => {
+                          const next = new Set(prev ?? effectiveOpenItems);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          return next;
+                        })
+                      }
+                    >
+                      <span aria-hidden="true" className="text-muted">
+                        {open ? "▾" : "▸"}
+                      </span>
+                      <span className="min-w-0 flex-1 font-mono text-[12px] [overflow-wrap:anywhere]">
+                        {item.path}
+                      </span>
+                      {item.replying ? (
+                        <span className="shrink-0 text-[12px] text-doing">AI が返信しています</span>
+                      ) : null}
+                      <span className="shrink-0 text-[12px] text-muted">
+                        {fileChange(item.diff)}
+                      </span>
+                    </button>
+                    {item.error ? (
+                      <p className="px-4 py-1 text-[12px] text-wait">{item.error}</p>
+                    ) : null}
+                    {open ? (
+                      <div className="border-b border-line">
+                        <DiffRows
+                          item={item}
+                          expanded={expanded}
+                          onExpand={() =>
+                            setExpandedDiff((previous) => new Set(previous).add(item.id))
+                          }
+                        />
+                        <div className="px-4 py-2 text-[13px]">
+                          {item.comments.length === 0 ? (
+                            <p className="text-[12px] text-muted">{commentEmptyText}</p>
+                          ) : (
+                            <div className="flex flex-col gap-2">
+                              {item.comments.map((comment: ImprovementComment) => (
+                                <CommentCard
+                                  key={comment.id}
+                                  comment={comment}
+                                  formatTime={services.formatTime}
+                                />
+                              ))}
+                            </div>
+                          )}
+                          {item.replying ? (
+                            <p role="status" className="mt-2 text-doing">
+                              <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                                ◌
+                              </span>
+                              AI が返信しています…
+                            </p>
+                          ) : null}
+                          {canComment(improvement, item) ? (
+                            <button
+                              type="button"
+                              disabled={sending}
+                              className="mt-2 h-11 rounded border border-line px-3 text-[15px] disabled:opacity-40"
+                              onClick={() => openSheet("comment", item.id)}
+                            >
+                              コメントする
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </section>
           );
         })}
       </main>
-      {sheetState.status !== "closed" && sheetKind && sheetItem && sheetItemId ? (
+      {inputState.status !== "closed" && target && sheetImprovement ? (
         <Sheet
-          title={sheetKind === "reject" ? "却下の理由" : "コメント"}
+          title={target.kind === "reject" ? "却下の理由" : "コメント"}
           closeLabel="やめる"
           describedBy="送信中は閉じられません"
           onClose={closeSheet}
         >
           <div className="px-4 pt-3">
-            <p className="text-[15px] font-bold">{sheetItem.improvement.title}</p>
-            <p className="mt-1 text-[13px] text-muted">
-              {sheetKind === "reject"
-                ? "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います"
-                : "変更の単位へのコメントを AI に送ります"}
-            </p>
+            <p className="text-[15px] font-bold">{sheetImprovement.title}</p>
+            {target.kind === "comment" && sheetItem ? (
+              <p className="mt-0.5 font-mono text-[12px] text-muted [overflow-wrap:anywhere]">
+                {sheetItem.path}
+              </p>
+            ) : null}
+            {target.kind === "reject" ? (
+              <p className="mt-1 text-[13px] text-muted">
+                書いた理由は改善案に残り、改善案を作る基準を見直すのに使います
+              </p>
+            ) : (
+              <p className="mt-1 text-[13px] text-muted">変更の単位へのコメントを AI に送ります</p>
+            )}
             <textarea
               data-1p-ignore=""
-              ref={sheetInputRef}
-              aria-label={sheetKind === "reject" ? "却下の理由 (必須)" : "コメント"}
-              placeholder={sheetKind === "reject" ? "却下の理由 (必須)" : "コメント"}
+              ref={textareaRef}
+              aria-label={target.kind === "reject" ? inputLabels.rejectReason : inputLabels.comment}
+              placeholder={
+                target.kind === "reject"
+                  ? inputPlaceholders.rejectReason
+                  : inputPlaceholders.comment
+              }
               className="mt-2 block h-28 w-full rounded border border-line p-2 text-[15px]"
-              value={sheetText}
-              onChange={(event) => setSheetText(event.target.value)}
-              disabled={closeBlocked}
+              value={inputText}
+              onChange={(event) => {
+                setInputText(event.target.value);
+                inputTextRef.current = event.target.value;
+              }}
+              disabled={sending}
             />
-            {"error" in sheetState && sheetState.error ? (
-              <p className="mt-1 text-[13px] text-wait">{sheetState.error}</p>
+            {"error" in inputState && inputState.error ? (
+              <p role="alert" className="mt-1 text-[13px] text-wait">
+                {inputState.error}
+              </p>
             ) : null}
-            {!sheetText.trim() ? (
+            {!inputText.trim() ? (
               <p className="mt-1 text-[12px] text-muted">
-                {sheetKind === "reject" ? "理由を書くと却下できる" : "コメントを書くと送れる"}
+                {target.kind === "reject" ? "理由を書くと却下できる" : "コメントを書くと送れる"}
               </p>
             ) : null}
             <button
               type="button"
-              disabled={!sheetText.trim() || closeBlocked}
+              disabled={!inputText.trim() || sending}
               className="mt-2 h-11 w-full rounded bg-accent text-[15px] text-white disabled:opacity-60"
               onClick={submitSheet}
             >
-              {sheetKind === "reject" ? "却下する" : "送る"}
+              {target.kind === "reject" ? "却下する" : "送る"}
             </button>
           </div>
         </Sheet>
@@ -1043,7 +1053,7 @@ export function ImprovementsProgressScreen({ services, navigation }: Props) {
               </>
             )}
             <h2 className="mt-4 text-[13px] font-bold">改善案の動き</h2>
-            <p className="mt-0.5 text-[12px] text-muted leading-5">
+            <p className="mt-0.5 text-[12px] leading-5 text-muted">
               改善案ができたとき、採用・却下を選んだとき、反映したときの記録です。新しいものが上です
             </p>
             {data.proposalEvents.length === 0 ? (

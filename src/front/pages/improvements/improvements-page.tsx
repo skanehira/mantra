@@ -1,47 +1,35 @@
-import {
-  useCallback,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
-// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: Buffer の行の差し替え、画面のウィンドウとキーの動作の登録、モーダルの寿命のため
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+// oxlint-disable-next-line no-restricted-imports -- 外部システムとの同期: 配信の更新とキー入力の購読のため
 import { useEffect } from "react";
-import {
-  maxMessageLength,
-  maxRejectReasonLength,
-  quoteLimitMessage,
-  type Improvement,
-  type ImprovementFile,
-  type ImprovementItemView,
-  type ImprovementQuote,
+import type {
+  Improvement,
+  ImprovementFailureMessage,
+  ImprovementFile,
 } from "../../../shared/api/improvements";
 import type { ReadyScreen } from "../../App";
-import { Buffer, type BufferHandle } from "../../buffer/Buffer";
-import {
-  SplitWindowContext,
-  type BufferController,
-  type PromptSpec,
-} from "../../buffer/controller";
-import type { ActionContext, HelpGroup } from "../../buffer/keymap/registry";
-import { Frame } from "../../buffer/Frame";
-import type { LineInfo } from "../../buffer/line";
-import type { RightView } from "../../buffer/right-window";
+import type { BufferController } from "../../buffer/controller";
 import {
   createImprovementsStore,
   ImprovementApiError,
   type ImprovementsApi,
   type ImprovementsStore,
 } from "../../lib/improvements-api";
-import { canOperateItem, quoteHeading } from "../../lib/improvement-words";
 import {
-  buildImprovementBuffer,
-  findQuoteRow,
-  quoteFromSelection,
-  type ImprovementBufferView,
-} from "./improvement-buffer";
+  canAdoptOrReject,
+  canComment,
+  commentEmptyText,
+  commentAuthor,
+  conflictResolvedDescription,
+  conflictResolvedTitle,
+  emptyMessage,
+  failureText as failureLineText,
+  fileChange,
+  fileFailedText,
+  fileLoadingText,
+  improvementFileCount,
+  inputLabels,
+  inputPlaceholders,
+} from "../../lib/improvement-words";
 import {
   confirmMessage,
   confirmTransition,
@@ -58,1095 +46,1119 @@ import {
   type FileViewState,
 } from "./file-view";
 import {
-  errorMessage,
-  findItem,
-  ImprovementThreadPane,
-  modalContent,
-  type DraftStore,
-} from "./improvement-panels";
+  inputTarget,
+  inputTransition,
+  initialInput,
+  type InputEffect,
+  type InputEvent,
+  type InputKind,
+  type InputState,
+} from "./improvement-input";
+import {
+  Background,
+  CommentCard,
+  CommentForm,
+  ConflictBlock,
+  DiffRows,
+  FileRows,
+  ImprovementHeading,
+  ImprovementOperations,
+  RejectForm,
+  type ConflictEntry,
+} from "./improvement-parts";
 
 export const improvementsTitle = "改善案";
 
-export type ImprovementsPlace = { lineId: string | null; search: string };
-
-const improvementRightRenderers = new WeakMap<BufferController, (view: RightView) => ReactNode>();
-
-export function improvementRight(controller: BufferController, view: RightView): ReactNode | null {
-  return improvementRightRenderers.get(controller)?.(view) ?? null;
-}
-
 type Props = {
-  controller: BufferController;
+  controller: Pick<BufferController, "navigate">;
   store: ImprovementsStore;
   api: ImprovementsApi;
   formatTime: (at: number) => string;
   id?: string;
-  place?: {
-    read: () => ImprovementsPlace | null;
-    remember: (place: ImprovementsPlace) => void;
-  };
 };
 
 type FileViewRecord = { state: FileViewState; file: ImprovementFile | null };
 
-function itemIdOfLineId(lineId: string): string | null {
-  if (lineId.startsWith("more:file:")) return lineId.slice("more:file:".length);
-  if (lineId.startsWith("more:diff:")) return lineId.slice("more:diff:".length);
-  if (lineId.startsWith("file:")) {
-    const rest = lineId.slice("file:".length);
-    const at = rest.indexOf(":");
-    return at >= 0 ? rest.slice(0, at) : rest;
-  }
-  if (lineId.startsWith("diff:")) {
-    const rest = lineId.slice("diff:".length);
-    const at = rest.indexOf(":");
-    return at >= 0 ? rest.slice(0, at) : rest;
-  }
-  return null;
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "操作に失敗しました。";
 }
 
-function nextItemTarget(
-  itemId: string,
-  data: ImprovementsApiData | null,
-  view: ImprovementBufferView | null,
-): string {
-  if (!data || !view) return "header:title";
-  const improvement = data.improvements.find((entry) =>
-    entry.items.some((item) => item.id === itemId),
-  );
-  if (improvement) {
-    const ids = view.improvementItems.get(improvement.id) ?? [];
-    const at = ids.indexOf(itemId);
-    if (at >= 0 && at + 1 < ids.length) return `item:${ids[at + 1]}`;
-    const index = data.improvements.findIndex((entry) => entry.id === improvement.id);
-    for (let next = index + 1; next < data.improvements.length; next++) {
-      const first = view.improvementItems.get(data.improvements[next]!.id)?.[0];
-      if (first) return `item:${first}`;
-    }
-  }
-  const order = view.itemOrder;
-  const position = order.indexOf(itemId);
-  if (position >= 0 && position + 1 < order.length) return `item:${order[position + 1]}`;
-  return "header:title";
-}
-
-type ImprovementsApiData = NonNullable<ReturnType<ImprovementsStore["snapshot"]>["data"]>;
-
-export function ImprovementsPage({ controller, store, api, formatTime, id, place }: Props) {
-  const splitId = useContext(SplitWindowContext) ?? undefined;
-  const storeChangeRef = useRef<() => void>(() => {});
-  const subscribeStore = useCallback(
-    (listener: () => void) =>
-      store.subscribe(() => {
-        storeChangeRef.current();
-        listener();
-      }),
-    [store],
-  );
+export function ImprovementsPage({ controller, store, api, formatTime, id }: Props) {
+  const subscribeStore = useCallback((listener: () => void) => store.subscribe(listener), [store]);
   const snapshot = useSyncExternalStore(subscribeStore, store.snapshot);
-  const controllerSnapshot = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const data = snapshot.data;
   const round = snapshot.round;
-  const improvements = data?.improvements ?? [];
+  const improvements = useMemo(
+    () => [...(data?.improvements ?? [])].sort((a, b) => b.createdAt - a.createdAt),
+    [data],
+  );
   const lastApply = data?.lastApply ?? null;
-  const lastApplyRef = useRef(lastApply);
-  lastApplyRef.current = lastApply;
-  const dataRef = useRef(data);
-  dataRef.current = data;
-  const roundRef = useRef(round);
-  roundRef.current = round;
 
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const expandedRef = useRef(expanded);
-  expandedRef.current = expanded;
-  const [lastApplyHidden, setLastApplyHidden] = useState<string | null>(null);
-  const lastApplyHiddenRef = useRef(lastApplyHidden);
-  lastApplyHiddenRef.current = lastApplyHidden;
-  const [failureChatOpen, setFailureChatOpen] = useState(false);
-  const failureChatOpenRef = useRef(failureChatOpen);
-  failureChatOpenRef.current = failureChatOpen;
-  const [failurePendingCount, setFailurePendingCount] = useState<number | null>(null);
-  const [roundSending, setRoundSending] = useState(false);
-  const roundSendingRef = useRef(roundSending);
-  roundSendingRef.current = roundSending;
-  const [retrySending, setRetrySending] = useState(false);
-  const retrySendingRef = useRef(retrySending);
-  retrySendingRef.current = retrySending;
-  const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
-  const confirmRef = useRef<ConfirmState>(initialConfirm);
-  const [applyingPending, setApplyingPending] = useState(false);
-
-  const draftsRef = useRef<Record<string, string>>({});
-  const drafts = useMemo<DraftStore>(
-    () => ({
-      get: (key) => draftsRef.current[key] ?? "",
-      set: (key, text) => {
-        draftsRef.current[key] = text;
-      },
-      clear: (key) => {
-        delete draftsRef.current[key];
-      },
-    }),
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const noticeTimers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      for (const timer of noticeTimers.current) clearTimeout(timer);
+    },
     [],
   );
+  const showNotice = (text: string) => {
+    setNotice(text);
+    const timer = window.setTimeout(() => {
+      setNotice((current) => (current === text ? null : current));
+    }, 3000);
+    noticeTimers.current.push(timer);
+  };
 
-  const mainHandleRef = useRef<BufferHandle | null>(null);
-  const bufferRef = useRef<ImprovementBufferView | null>(null);
-  const linesRef = useRef<LineInfo[]>([]);
-  const pendingCursorIdRef = useRef<string | null>(null);
-  const pendingSearchRef = useRef<string | null>(null);
-  const pendingQuoteJumpRef = useRef<{
-    itemId: string;
-    quote: ImprovementQuote;
-    from: "thread" | "modal";
-  } | null>(null);
-  const restoredRef = useRef(false);
-  const previousDataRef = useRef<ImprovementsApiData | null>(null);
-  const sendGenRef = useRef(0);
-  const confirmCancelRef = useRef<(() => void) | null>(null);
-  const confirmAcceptedRef = useRef(false);
-  const dispatchConfirmRef = useRef<
-    (event: ConfirmEvent, options?: { skipReload?: boolean }) => ConfirmState
-  >(() => initialConfirm);
-  const handlersRef = useRef<Record<string, (ctx: ActionContext) => void | Promise<void>>>({});
-  const rightRenderRef = useRef<(view: RightView) => ReactNode>(() => null);
+  const reloadList = useCallback(async () => {
+    await store.reloadList();
+  }, [store]);
 
-  const fileViewsRef = useRef<Map<string, FileViewRecord>>(new Map());
-  const fileGenRef = useRef<Map<string, number>>(new Map());
-  const [fileViewsVersion, setFileViewsVersion] = useState(0);
+  const [hiddenApplyId, setHiddenApplyId] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [failureChatOpen, setFailureChatOpen] = useState(false);
+  const [failureText, setFailureText] = useState("");
+  const [failureError, setFailureError] = useState<string | null>(null);
+  const [failureSending, setFailureSending] = useState(false);
+  const failureTextRef = useRef("");
+  failureTextRef.current = failureText;
 
-  const adoptedItems = useMemo(
-    () =>
-      improvements.flatMap((improvement) =>
-        improvement.items
-          .filter((item) => item.state === "adopted")
-          .map((item) => ({ itemId: item.id, headCommit: improvement.headCommit })),
-      ),
-    [improvements],
-  );
-  const adoptedRef = useRef(adoptedItems);
-  adoptedRef.current = adoptedItems;
+  const [openItems, setOpenItems] = useState<Set<string> | null>(null);
+  const openItemsRef = useRef<Set<string>>(new Set());
+  const initialOpenRef = useRef<string | null | undefined>(undefined);
+  if (initialOpenRef.current === undefined && data) {
+    const target = id ? improvements.find((entry) => entry.id === id) : improvements[0];
+    initialOpenRef.current = (target ?? improvements[0])?.items[0]?.id ?? null;
+  }
+  const effectiveOpen =
+    openItems ?? new Set(initialOpenRef.current ? [initialOpenRef.current] : []);
+  openItemsRef.current = effectiveOpen;
+  const toggleItem = (itemId: string) => {
+    setOpenItems((previous) => {
+      const next = new Set(previous ?? effectiveOpen);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  };
+  const [expandedDiff, setExpandedDiff] = useState<Set<string>>(new Set());
 
-  const failureReplyArrived =
-    failurePendingCount !== null &&
-    (lastApply?.messages.length ?? 0) > failurePendingCount &&
-    lastApply?.messages.at(-1)?.author === "ai";
-  const failureReplying =
-    lastApply?.replying === true || (failurePendingCount !== null && !failureReplyArrived);
+  const fileViewsRef = useRef<Record<string, FileViewRecord>>({});
+  const fileTokensRef = useRef<Record<string, number>>({});
+  const [, setFileTick] = useState(0);
+  const refreshFileViews = () => setFileTick((value) => value + 1);
 
-  const fileViewsForBuffer = useMemo(() => {
-    void fileViewsVersion;
-    return new Map(
-      [...fileViewsRef.current].map(([itemId, record]) => [
-        itemId,
-        { status: record.state.status, file: record.file },
-      ]),
-    );
-  }, [fileViewsVersion]);
-
-  const lastApplyShown = lastApply && lastApply.id !== lastApplyHidden ? lastApply : null;
-  const buffer = useMemo(
-    () =>
-      buildImprovementBuffer({
-        improvements,
-        lastApply: lastApplyShown,
-        lastApplyHidden: lastApply === null || lastApply.id === lastApplyHidden,
-        round,
-        formatTime,
-        expanded,
-        fileViews: fileViewsForBuffer,
-        failureChatOpen,
-        failureReplying,
-        roundSending,
-        retrySending,
-        confirmStatus: confirmState.status,
-      }),
-    [
-      improvements,
-      lastApply,
-      lastApplyShown,
-      lastApplyHidden,
-      round,
-      formatTime,
-      expanded,
-      fileViewsForBuffer,
-      failureChatOpen,
-      failureReplying,
-      roundSending,
-      retrySending,
-      confirmState.status,
-    ],
-  );
-  bufferRef.current = buffer;
-
-  const displayLines: LineInfo[] = useMemo(
-    () =>
-      snapshot.data === null
-        ? [{ kind: "skeleton", text: snapshot.error ?? "読み込み中" }]
-        : buffer.lines,
-    [snapshot.data, snapshot.error, buffer],
-  );
-  linesRef.current = displayLines;
-
-  const runFileEffects = (itemId: string, effects: FileViewEffect[]) => {
-    for (const effect of effects) {
-      if (effect.type === "fetch") startFileFetch(itemId);
-      else if (effect.type === "discard") {
-        fileGenRef.current.set(itemId, (fileGenRef.current.get(itemId) ?? 0) + 1);
-      } else if (effect.type === "message") {
-        controller.notify(effect.text, "error");
-      }
+  const fetchFile = async (itemId: string) => {
+    const token = (fileTokensRef.current[itemId] ?? 0) + 1;
+    fileTokensRef.current[itemId] = token;
+    try {
+      const file = await api.file(itemId);
+      if (fileTokensRef.current[itemId] !== token) return;
+      const current = fileViewsRef.current[itemId];
+      if (!current) return;
+      fileViewsRef.current[itemId] = { ...current, file };
+      dispatchFile(itemId, { type: "response" });
+    } catch {
+      if (fileTokensRef.current[itemId] !== token) return;
+      dispatchFile(itemId, { type: "failure" });
     }
   };
 
-  const dispatchFileView = (itemId: string, event: FileViewEvent) => {
-    const current = fileViewsRef.current.get(itemId) ?? {
+  function processFileEffects(itemId: string, effects: FileViewEffect[]) {
+    for (const effect of effects) {
+      if (effect.type === "fetch") void fetchFile(itemId);
+      else if (effect.type === "discard") {
+        fileTokensRef.current[itemId] = (fileTokensRef.current[itemId] ?? 0) + 1;
+      }
+    }
+  }
+
+  function dispatchFile(itemId: string, event: FileViewEvent) {
+    const current = fileViewsRef.current[itemId] ?? {
       state: initialFileView,
       file: null,
     };
-    const result = fileViewTransition(current.state, event);
-    fileViewsRef.current.set(itemId, { ...current, state: result.state });
-    setFileViewsVersion((value) => value + 1);
-    runFileEffects(itemId, result.effects);
-  };
+    const { state, effects } = fileViewTransition(current.state, event);
+    fileViewsRef.current = {
+      ...fileViewsRef.current,
+      [itemId]: {
+        state,
+        file: state.status === "diff" ? null : current.file,
+      },
+    };
+    refreshFileViews();
+    processFileEffects(itemId, effects);
+  }
 
-  const startFileFetch = (itemId: string) => {
-    const generation = (fileGenRef.current.get(itemId) ?? 0) + 1;
-    fileGenRef.current.set(itemId, generation);
-    void api.file(itemId).then(
-      (file) => {
-        if (fileGenRef.current.get(itemId) !== generation) return;
-        const current = fileViewsRef.current.get(itemId) ?? {
-          state: initialFileView,
-          file: null,
-        };
-        fileViewsRef.current.set(itemId, { ...current, file });
-        dispatchFileView(itemId, { type: "response" });
-      },
-      () => {
-        if (fileGenRef.current.get(itemId) !== generation) return;
-        dispatchFileView(itemId, { type: "failure" });
-      },
+  function toggleFile(itemId: string) {
+    const current = fileViewsRef.current[itemId] ?? {
+      state: initialFileView,
+      file: null,
+    };
+    if (current.state.status === "loading" || current.state.status === "file")
+      dispatchFile(itemId, { type: "close" });
+    else dispatchFile(itemId, { type: "request" });
+  }
+
+  const [confirmState, setConfirmState] = useState<ConfirmState>(initialConfirm);
+  const confirmRef = useRef<ConfirmState>(initialConfirm);
+  const applyRef = useRef<HTMLButtonElement | null>(null);
+  const yesRef = useRef<HTMLButtonElement | null>(null);
+  const noRef = useRef<HTMLButtonElement | null>(null);
+  const sendingRef = useRef<HTMLParagraphElement | null>(null);
+
+  const adoptedRefs = () =>
+    (store.snapshot().data?.improvements ?? [])
+      .filter((entry) => entry.state === "adopted")
+      .map((entry) => ({ improvementId: entry.id, diffHash: entry.diffHash }));
+
+  async function sendApply(retryRunId?: string) {
+    const refs = adoptedRefs();
+    if (refs.length === 0) return;
+    try {
+      await api.apply(refs, retryRunId);
+      dispatchConfirm({ type: "response", status: 202 });
+    } catch (failure) {
+      const status = failure instanceof ImprovementApiError ? failure.status : 0;
+      dispatchConfirm({ type: "failure", status, message: errorMessage(failure) });
+    }
+  }
+
+  function processConfirmEffects(effects: ConfirmEffect[], fromExternal: boolean) {
+    for (const effect of effects) {
+      if (effect.type === "reload") {
+        if (!fromExternal) void reloadList();
+      } else if (effect.type === "send") {
+        void sendApply();
+      } else if (effect.type === "focusApply") {
+        queueMicrotask(() => applyRef.current?.focus());
+      } else if (effect.type === "message") {
+        showNotice(effect.text);
+      } else if (effect.type === "error") {
+        setError(effect.text);
+      }
+    }
+  }
+
+  function dispatchConfirm(event: ConfirmEvent, fromExternal = false) {
+    const { state, effects } = confirmTransition(confirmRef.current, event);
+    confirmRef.current = state;
+    setConfirmState(state);
+    processConfirmEffects(effects, fromExternal);
+  }
+
+  useEffect(() => {
+    if (confirmState.status === "confirming") noRef.current?.focus();
+    else if (confirmState.status === "sending") sendingRef.current?.focus();
+  }, [confirmState.status]);
+
+  const [rejectState, setRejectState] = useState<InputState>(initialInput);
+  const rejectRef = useRef<InputState>(initialInput);
+  const [rejectText, setRejectText] = useState("");
+  const rejectTextRef = useRef("");
+  rejectTextRef.current = rejectText;
+  const rejectInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [commentState, setCommentState] = useState<InputState>(initialInput);
+  const commentRef = useRef<InputState>(initialInput);
+  const [commentText, setCommentText] = useState("");
+  const commentTextRef = useRef("");
+  commentTextRef.current = commentText;
+  const commentInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  async function sendReject(improvementId: string, text: string) {
+    try {
+      await api.reject(improvementId, text);
+      dispatchInput("reject", { type: "response" });
+    } catch (failure) {
+      dispatchInput("reject", { type: "failure", message: errorMessage(failure) });
+    }
+  }
+
+  async function sendComment(itemId: string, text: string) {
+    try {
+      await api.comment(itemId, text);
+      dispatchInput("comment", { type: "response" });
+    } catch (failure) {
+      dispatchInput("comment", { type: "failure", message: errorMessage(failure) });
+    }
+  }
+
+  function processInputEffects(kind: InputKind, effects: InputEffect[], fromExternal: boolean) {
+    for (const effect of effects) {
+      if (effect.type === "focusInput") {
+        queueMicrotask(() => {
+          if (kind === "reject") rejectInputRef.current?.focus();
+          else commentInputRef.current?.focus();
+        });
+      } else if (effect.type === "clear") {
+        if (kind === "reject") {
+          setRejectText("");
+          rejectTextRef.current = "";
+        } else {
+          setCommentText("");
+          commentTextRef.current = "";
+        }
+      } else if (effect.type === "send") {
+        if (effect.kind === "reject") void sendReject(effect.targetId, rejectTextRef.current);
+        else void sendComment(effect.targetId, commentTextRef.current);
+      } else if (effect.type === "reload") {
+        if (!fromExternal) void reloadList();
+      } else if (effect.type === "rejected") {
+        showNotice("却下しました");
+        void reloadList();
+      } else if (effect.type === "commented") {
+        void reloadList();
+      } else if (effect.type === "message") {
+        showNotice(effect.text);
+      }
+    }
+  }
+
+  function dispatchInput(kind: InputKind, event: InputEvent, fromExternal = false) {
+    const ref = kind === "reject" ? rejectRef : commentRef;
+    const setState = kind === "reject" ? setRejectState : setCommentState;
+    const { state, effects } = inputTransition(ref.current, event);
+    ref.current = state;
+    setState(state);
+    processInputEffects(kind, effects, fromExternal);
+  }
+
+  useEffect(() => {
+    const state = rejectState;
+    if (state.status === "rejecting" || state.status === "commenting")
+      rejectInputRef.current?.focus();
+  }, [rejectState]);
+  useEffect(() => {
+    const state = commentState;
+    if (state.status === "commenting") commentInputRef.current?.focus();
+  }, [commentState]);
+
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const prevItemsRef = useRef<{ itemId: string; improvementId: string; index: number }[]>([]);
+  useEffect(() => {
+    if (!data) return;
+    const currentItems = improvements.flatMap((improvement, index) =>
+      improvement.items.map((item) => ({
+        itemId: item.id,
+        improvementId: improvement.id,
+        index,
+      })),
     );
-  };
-
-  const itemIdFromLine = (lineId: string | undefined): string | null => {
-    if (!lineId) return null;
-    return bufferRef.current?.lineItems.get(lineId) ?? null;
-  };
-
-  const menuItemId = (lineId: string | undefined, prefix: string): string | null => {
-    if (!lineId?.startsWith(prefix)) return null;
-    return lineId.slice(prefix.length);
-  };
-
-  const placeCursorById = (lineId: string) => {
-    const index = linesRef.current.findIndex((line) => line.id === lineId);
-    if (index >= 0) mainHandleRef.current?.jumpTo(index, { remember: false });
-  };
-
-  const openCommentPrompt = (
-    item: ImprovementItemView,
-    improvement: Improvement,
-    quote: ImprovementQuote | null,
-    kind: "question" | "instruct" | null,
-  ) => {
-    controller.openPrompt(buildCommentSpec(item, improvement, quote, kind));
-  };
-
-  const buildCommentSpec = (
-    item: ImprovementItemView,
-    improvement: Improvement,
-    quote: ImprovementQuote | null,
-    kind: "question" | "instruct" | null,
-  ): PromptSpec => {
-    const key = `comment:${item.id}`;
-    const label = quote ? (kind === "question" ? "質問" : "指示") : `コメント (${item.path})`;
-    const target = quote
-      ? `送り先: ${item.path}${quote.source === "file" ? " のファイル全体" : ""}`
-      : `送り先: ${item.path}`;
-    return {
-      label,
-      target,
-      verb: "送る",
-      shell: { max: maxMessageLength },
-      initialText: drafts.get(key),
-      ...(quote ? { quote: quote.lines, quoteHeading: quoteHeading(quote) } : {}),
-      emptyMessage: "コメントを書いてから送ってください",
-      change(text) {
-        drafts.set(key, text);
-      },
-      close(text) {
-        drafts.set(key, text);
-      },
-      async submit(text) {
-        try {
-          await api.comment(item.id, text, quote);
-          drafts.clear(key);
-          controller.openRight(
-            { view: "improvement-thread", target: item.id, parent: improvement.id },
-            { focus: false },
-          );
-          await store.reloadList();
-          return true;
-        } catch (error) {
-          throw new Error(`送れませんでした: ${errorMessage(error)}`);
+    const currentIds = new Set(currentItems.map((entry) => entry.itemId));
+    const open = openItemsRef.current;
+    if (open.size > 0) {
+      const existing = [...open].filter((itemId) => currentIds.has(itemId));
+      if (existing.length === 0) {
+        const previous = prevItemsRef.current.find((entry) => open.has(entry.itemId));
+        const nextImprovement =
+          previous && previous.index < improvements.length ? improvements[previous.index] : null;
+        const nextItem = nextImprovement?.items[0]?.id ?? null;
+        if (nextItem) {
+          const next = new Set([nextItem]);
+          openItemsRef.current = next;
+          setOpenItems(next);
+        } else {
+          openItemsRef.current = new Set();
+          setOpenItems(new Set());
+          if (scrollRef.current) scrollRef.current.scrollTop = 0;
         }
-      },
-    };
-  };
-
-  const buildRejectSpec = (item: ImprovementItemView): PromptSpec => {
-    const key = `reject:${item.id}`;
-    return {
-      label: "却下の理由",
-      target: "書いた理由は改善案に残り、改善案を作る基準を見直すのに使います",
-      verb: "却下する",
-      shell: { max: maxRejectReasonLength },
-      initialText: drafts.get(key),
-      emptyMessage: "理由を書くと却下できます",
-      change(text) {
-        drafts.set(key, text);
-      },
-      close(text) {
-        drafts.set(key, text);
-      },
-      async submit(text) {
-        const target = nextItemTarget(item.id, dataRef.current, bufferRef.current);
-        pendingCursorIdRef.current = target;
-        try {
-          await api.reject(item.id, text);
-          drafts.clear(key);
-          await store.reloadList();
-          return true;
-        } catch (error) {
-          pendingCursorIdRef.current = null;
-          throw new Error(`送れませんでした: ${errorMessage(error)}`);
-        }
-      },
-    };
-  };
-
-  const buildFailureSpec = (): PromptSpec => {
-    const key = "failure";
-    return {
-      label: "失敗を AI と直す",
-      target: "「どう直せばよいか」を聞いたり、「直して」と頼んだりできます",
-      verb: "送る",
-      shell: { max: maxMessageLength },
-      initialText: drafts.get(key),
-      emptyMessage: "メッセージを書いてから送ってください",
-      change(text) {
-        drafts.set(key, text);
-      },
-      close(text) {
-        drafts.set(key, text);
-      },
-      async submit(text) {
-        const apply = lastApplyRef.current;
-        if (!apply) throw new Error("失敗した反映がありません。");
-        try {
-          await api.failureMessage(apply.id, text);
-          setFailurePendingCount(apply.messages.length);
-          drafts.clear(key);
-          await store.reloadList();
-          return true;
-        } catch (error) {
-          throw new Error(`送れませんでした: ${errorMessage(error)}`);
-        }
-      },
-    };
-  };
-
-  const buildPickLimitSpec = (): PromptSpec => {
-    const key = "pickLimit";
-    const stopped = roundRef.current !== null && !roundRef.current.enabled;
-    return {
-      label: "拾う会話の件数",
-      target: stopped ? "件数 (必須)" : "空なら全部",
-      verb: "まとめる",
-      singleLine: true,
-      allowEmpty: true,
-      initialText: drafts.get(key),
-      change(text) {
-        drafts.set(key, text);
-      },
-      close(text) {
-        drafts.set(key, text);
-      },
-      async submit(text) {
-        const raw = text.trim();
-        let limit: number | undefined;
-        if (raw === "") {
-          if (stopped) {
-            controller.notify("改善を止めているときは、拾う会話の件数を入れてください", "error");
-            return false;
-          }
-          limit = undefined;
-        } else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
-        else {
-          controller.notify("拾う会話の件数は 1 以上の整数で入力してください", "error");
-          return false;
-        }
-        setRoundSending(true);
-        try {
-          await api.round(limit);
-          drafts.clear(key);
-          await store.reloadRound();
-          return true;
-        } catch (error) {
-          throw new Error(errorMessage(error));
-        } finally {
-          setRoundSending(false);
-        }
-      },
-    };
-  };
-
-  const promptForCurrentLine = (): PromptSpec | undefined => {
-    const line = controller.currentLine("main");
-    if (!line?.id) return undefined;
-    if (line.id.startsWith("failure:")) {
-      const apply = lastApplyRef.current;
-      if (!apply || apply.state !== "failed" || failureReplying) return undefined;
-      return buildFailureSpec();
+      } else if (existing.length !== open.size) {
+        const next = new Set(existing);
+        openItemsRef.current = next;
+        setOpenItems(next);
+      }
     }
-    const itemId = itemIdFromLine(line.id);
-    if (!itemId) return undefined;
-    const found = findItem(dataRef.current?.improvements ?? [], itemId);
-    if (!found || !canOperateItem(found.item)) return undefined;
-    return buildCommentSpec(found.item, found.improvement, null, null);
-  };
+    prevItemsRef.current = currentItems;
+  }, [data, improvements]);
 
-  const jumpToItem = (itemId: string) => {
-    if (controller.right.current?.view === "improvement-thread")
-      controller.pushJump("right", controller.windowPosition("right")?.line ?? 0);
-    controller.focus("main");
-    placeCursorById(`item:${itemId}`);
-  };
+  const cardRefs = useRef(new Map<string, HTMLElement>());
+  const scrolledRef = useRef(false);
+  useEffect(() => {
+    if (!id || scrolledRef.current || !data) return;
+    const element = cardRefs.current.get(id);
+    if (element && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ block: "start" });
+      scrolledRef.current = true;
+    }
+  }, [id, data]);
 
-  const attemptQuoteJump = () => {
-    const pending = pendingQuoteJumpRef.current;
-    if (!pending) return;
-    const { itemId, quote, from } = pending;
-    if (quote.source === "background") {
-      pendingQuoteJumpRef.current = null;
+  const prevDataRef = useRef<NonNullable<typeof data> | null>(null);
+  const initialisedRef = useRef(false);
+  useEffect(() => {
+    if (!data) return;
+    const previous = prevDataRef.current;
+    prevDataRef.current = data;
+    if (!initialisedRef.current) {
+      initialisedRef.current = true;
       return;
     }
-    const view = bufferRef.current;
-    if (!view || !view.itemOrder.includes(itemId)) {
-      pendingQuoteJumpRef.current = null;
-      return;
+    if (previous === null || previous === data) return;
+    const adoptedSet = (list: readonly Improvement[]) =>
+      list
+        .filter((entry) => entry.state === "adopted")
+        .map((entry) => entry.id)
+        .sort()
+        .join(",");
+    const adoptedChanged = adoptedSet(previous.improvements) !== adoptedSet(data.improvements);
+    const previousHashes = new Map(
+      previous.improvements.map((entry) => [entry.id, entry.diffHash]),
+    );
+    const diffHashChanged = data.improvements.some(
+      (entry) =>
+        entry.state === "adopted" &&
+        previousHashes.has(entry.id) &&
+        previousHashes.get(entry.id) !== entry.diffHash,
+    );
+    const replyingIds = (list: readonly Improvement[]) =>
+      new Set(
+        list.flatMap((entry) => entry.items.filter((item) => item.replying).map((item) => item.id)),
+      );
+    const applyingIds = (list: readonly Improvement[]) =>
+      new Set(list.filter((entry) => entry.state === "applying").map((entry) => entry.id));
+    const previousReplying = replyingIds(previous.improvements);
+    const nextReplying = replyingIds(data.improvements);
+    const previousApplying = applyingIds(previous.improvements);
+    const nextApplying = applyingIds(data.improvements);
+    const replyingOrApplyingAdded =
+      [...nextReplying].some((entry) => !previousReplying.has(entry)) ||
+      [...nextApplying].some((entry) => !previousApplying.has(entry));
+    dispatchConfirm(
+      {
+        type: "externalUpdate",
+        adoptedChanged,
+        diffHashChanged,
+        replyingOrApplyingAdded,
+      },
+      true,
+    );
+    const rejectTarget = inputTarget(rejectRef.current);
+    if (rejectTarget) {
+      const improvement = data.improvements.find((entry) => entry.id === rejectTarget.targetId);
+      dispatchInput(
+        "reject",
+        {
+          type: "externalUpdate",
+          operable: improvement ? canAdoptOrReject(improvement) : false,
+          replying: improvement?.items.some((item) => item.replying) ?? false,
+        },
+        true,
+      );
     }
-    if (quote.source === "file") {
-      const record = fileViewsRef.current.get(itemId);
-      if (!record || record.state.status === "diff") {
-        dispatchFileView(itemId, { type: "request" });
+    const commentTarget = inputTarget(commentRef.current);
+    if (commentTarget) {
+      const improvement = data.improvements.find((entry) =>
+        entry.items.some((item) => item.id === commentTarget.targetId),
+      );
+      const item = improvement?.items.find((entry) => entry.id === commentTarget.targetId);
+      dispatchInput(
+        "comment",
+        {
+          type: "externalUpdate",
+          operable: improvement && item ? canComment(improvement, item) : false,
+          replying: item?.replying ?? false,
+        },
+        true,
+      );
+    }
+    const itemIds = new Set(
+      data.improvements.flatMap((entry) => entry.items.map((item) => item.id)),
+    );
+    for (const itemId of Object.keys(fileViewsRef.current)) {
+      if (!itemIds.has(itemId)) dispatchFile(itemId, { type: "delete" });
+      else dispatchFile(itemId, { type: "externalUpdate" });
+    }
+  }, [data]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return;
+      if (confirmRef.current.status !== "confirming") return;
+      const adoptedCount = (store.snapshot().data?.improvements ?? []).filter(
+        (entry) => entry.state === "adopted",
+      ).length;
+      if (event.key === "y") {
+        event.preventDefault();
+        dispatchConfirm({ type: "request", adoptedCount });
+      } else if (event.key === "n" || event.key === "Escape") {
+        event.preventDefault();
+        dispatchConfirm({ type: "close" });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [store]);
+
+  const [adoptingIds, setAdoptingIds] = useState<Set<string>>(new Set());
+  const adopt = async (improvement: Improvement) => {
+    if (adoptingIds.has(improvement.id)) return;
+    setError(null);
+    setAdoptingIds((previous) => new Set(previous).add(improvement.id));
+    try {
+      await api.adopt(improvement.id, improvement.state !== "adopted");
+      await reloadList();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      if (failure instanceof ImprovementApiError && failure.status === 409) await reloadList();
+    } finally {
+      setAdoptingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(improvement.id);
+        return next;
+      });
+    }
+  };
+
+  const retryApply = async () => {
+    if (retrying || !lastApply) return;
+    const refs = adoptedRefs();
+    if (refs.length === 0) return;
+    setError(null);
+    setRetrying(true);
+    try {
+      await api.apply(refs, lastApply.state === "failed" ? lastApply.id : undefined);
+      await reloadList();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      await reloadList();
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const submitFailureMessage = async () => {
+    if (!lastApply || failureSending || !failureTextRef.current.trim()) return;
+    setFailureSending(true);
+    setFailureError(null);
+    try {
+      await api.failureMessage(lastApply.id, failureTextRef.current);
+      setFailureText("");
+      failureTextRef.current = "";
+      await reloadList();
+    } catch (failure) {
+      setFailureError(`送れませんでした: ${errorMessage(failure)}`);
+    } finally {
+      setFailureSending(false);
+    }
+  };
+
+  const [pickLimit, setPickLimit] = useState("");
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [roundSending, setRoundSending] = useState(false);
+  const roundState = round?.state ?? null;
+  const stopped = round !== null && !round.enabled;
+  const startRound = async () => {
+    if (roundSending) return;
+    const raw = pickLimit.trim();
+    let limit: number | undefined;
+    if (raw === "") {
+      if (stopped) {
+        setPickError("改善を止めているときは、拾う会話の件数を入れてください");
         return;
       }
-      if (record.state.status === "loading") return;
-      if (record.state.status === "failed" && !record.file) return;
-    }
-    const index = findQuoteRow({
-      lines: linesRef.current,
-      quoteRows: view.quoteRows,
-      itemId,
-      quote,
-    });
-    if (index === null) {
-      const record = fileViewsRef.current.get(itemId);
-      if (quote.source === "file" && record?.state.status !== "file") return;
-      if (!expandedRef.current.has(itemId)) {
-        setExpanded((previous) => new Set(previous).add(itemId));
-        return;
-      }
-      pendingQuoteJumpRef.current = null;
+      limit = undefined;
+    } else if (/^[1-9][0-9]*$/.test(raw)) limit = Number(raw);
+    else {
+      setPickError("拾う会話の件数は 1 以上の整数で入力してください");
       return;
     }
-    pendingQuoteJumpRef.current = null;
-    if (from === "thread")
-      controller.pushJump("right", controller.windowPosition("right")?.line ?? 0);
-    else controller.pushJump("main", controller.windowPosition("main")?.line ?? 0);
-    controller.focus("main");
-    mainHandleRef.current?.jumpTo(index, { remember: false });
-  };
-
-  const jumpToQuote = (itemId: string, quote: ImprovementQuote, from: "thread" | "modal") => {
-    if (quote.source === "background") return;
-    pendingQuoteJumpRef.current = { itemId, quote, from };
-    const record = fileViewsRef.current.get(itemId);
-    if (quote.source === "file") {
-      if (!record || record.state.status === "diff" || record.state.status === "failed")
-        dispatchFileView(itemId, { type: "request" });
-    } else if (record) {
-      if (record.state.status === "file" || record.state.status === "loading")
-        dispatchFileView(itemId, { type: "close" });
-      else if (record.state.status === "failed") dispatchFileView(itemId, { type: "open" });
-    }
-    attemptQuoteJump();
-  };
-
-  const openBackgroundModal = (itemId: string, initialQuote?: ImprovementQuote) => {
-    const found = findItem(dataRef.current?.improvements ?? [], itemId);
-    if (!found) return;
-    const { modal } = modalContent({
-      controller,
-      store,
-      api,
-      formatTime,
-      itemId: found.item.id,
-      improvementId: found.improvement.id,
-      drafts,
-      initialQuote,
-      onJumpQuote: (target, quote, from) => jumpToQuote(target, quote, from),
-    });
-    controller.openModal(modal);
-  };
-
-  const dispatchConfirm = (event: ConfirmEvent, options?: { skipReload?: boolean }) => {
-    const result = confirmTransition(confirmRef.current, event);
-    confirmRef.current = result.state;
-    setConfirmState(result.state);
-    if (result.state.status !== "confirming") {
-      confirmCancelRef.current?.();
-      confirmCancelRef.current = null;
-    }
-    for (const effect of result.effects) runConfirmEffect(effect, options);
-    return result.state;
-  };
-  dispatchConfirmRef.current = dispatchConfirm;
-
-  const runConfirmEffect = (effect: ConfirmEffect, options?: { skipReload?: boolean }) => {
-    if (effect.type === "reload") {
-      if (!options?.skipReload) void store.reloadList().then(() => setApplyingPending(false));
-    } else if (effect.type === "send") {
-      const generation = ++sendGenRef.current;
-      void (async () => {
-        try {
-          await api.apply(adoptedRef.current);
-          if (generation !== sendGenRef.current) return;
-          dispatchConfirmRef.current({ type: "response", status: 202 });
-        } catch (error) {
-          if (generation !== sendGenRef.current) return;
-          const status = error instanceof ImprovementApiError ? error.status : 500;
-          dispatchConfirmRef.current({
-            type: "failure",
-            status,
-            message: errorMessage(error),
-          });
-        }
-      })();
-    } else if (effect.type === "detach") {
-      sendGenRef.current++;
-    } else if (effect.type === "message") {
-      if (effect.text === "反映しています") setApplyingPending(true);
-      else controller.notify(effect.text, "info");
-    } else if (effect.type === "error") {
-      controller.notify(effect.text, "error");
+    setPickError(null);
+    setError(null);
+    setRoundSending(true);
+    try {
+      await api.round(limit);
+      await store.reloadRound();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setRoundSending(false);
     }
   };
-
-  const pressApply = () => {
-    if (confirmRef.current.status !== "idle") return;
-    const adopted = adoptedRef.current;
-    if (adopted.length < 1) return;
-    const next = dispatchConfirm({ type: "request", adoptedCount: adopted.length });
-    if (next.status !== "confirming") return;
-    const cancel = controller.confirm(
-      confirmMessage(adopted.length),
-      controller.context("main"),
-      () => {
-        confirmAcceptedRef.current = true;
-        dispatchConfirmRef.current({ type: "request", adoptedCount: adopted.length });
-      },
-    );
-    confirmCancelRef.current = cancel;
-    if (controller.snapshot().confirmation === null) {
-      dispatchConfirm({ type: "close" });
-      confirmCancelRef.current = null;
-    }
-  };
-
-  const sendRetryRound = async () => {
-    if (roundSendingRef.current) return;
+  const retryRound = async () => {
+    if (roundSending) return;
+    setPickError(null);
+    setError(null);
     setRoundSending(true);
     try {
       await api.retry();
       await store.reloadRound();
-    } catch (error) {
-      controller.notify(errorMessage(error), "error");
-      if (error instanceof ImprovementApiError && error.status === 409) await store.reloadRound();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      if (failure instanceof ImprovementApiError && failure.status === 409)
+        await store.reloadRound();
     } finally {
       setRoundSending(false);
     }
   };
 
-  const retryApply = async () => {
-    const apply = lastApplyRef.current;
-    if (!apply || retrySendingRef.current) return;
-    setRetrySending(true);
-    try {
-      await api.apply(adoptedRef.current, apply.state === "failed" ? apply.id : undefined);
-      setLastApplyHidden(null);
-      await store.reloadList();
-    } catch (error) {
-      controller.notify(errorMessage(error), "error");
-      if (error instanceof ImprovementApiError && error.status === 409) await store.reloadList();
-    } finally {
-      setRetrySending(false);
-    }
-  };
-
-  const closeFailurePanel = () => {
-    setLastApplyHidden(lastApplyRef.current?.id ?? null);
-    setFailureChatOpen(false);
-    if (controller.snapshot().prompt?.label === "失敗を AI と直す") controller.closePrompt();
-  };
-
-  const toggleFailureChat = () => {
-    if (failureChatOpenRef.current) {
-      setFailureChatOpen(false);
-      if (controller.snapshot().prompt?.label === "失敗を AI と直す") controller.closePrompt();
-      return;
-    }
-    setFailureChatOpen(true);
-    if (!failureReplying) controller.openPrompt(buildFailureSpec());
-  };
-
-  const adoptItem = async (item: ImprovementItemView) => {
-    if (!canOperateItem(item)) return;
-    try {
-      await api.adopt(item.id, item.state !== "adopted");
-      await store.reloadList();
-    } catch (error) {
-      controller.notify(errorMessage(error), "error");
-    }
-  };
-
-  handlersRef.current = {
-    "improvement.question": (ctx) => quoteAction(ctx, "question"),
-    "improvement.instruct": (ctx) => quoteAction(ctx, "instruct"),
-    "improvement.background": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = itemIdFromLine(line?.id);
-      if (!itemId) {
-        controller.notify("変更の行で押してください", "error");
-        return;
-      }
-      openBackgroundModal(itemId);
-    },
-    "improvement.expand": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = itemIdFromLine(line?.id);
-      if (itemId) setExpanded((previous) => new Set(previous).add(itemId));
-    },
-    "diff.expand": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = itemIdFromLine(line?.id);
-      if (itemId) setExpanded((previous) => new Set(previous).add(itemId));
-    },
-    "diff.collapse": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = itemIdFromLine(line?.id);
-      if (itemId)
-        setExpanded((previous) => {
-          const next = new Set(previous);
-          next.delete(itemId);
-          return next;
-        });
-    },
-    "improvement.apply": () => pressApply(),
-    "improvement.round": () => controller.openPrompt(buildPickLimitSpec()),
-    "improvement.progress": () => void controller.navigate("/improvements/progress"),
-    "improvement.retry": () => void sendRetryRound(),
-    "improvement.retry-apply": () => void retryApply(),
-    "improvement.toggle-chat": () => toggleFailureChat(),
-    "improvement.close-apply": () => closeFailurePanel(),
-    "improvement.adopt": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = menuItemId(line?.id, "adopt:");
-      if (!itemId) return;
-      const found = findItem(dataRef.current?.improvements ?? [], itemId);
-      if (found) void adoptItem(found.item);
-    },
-    "improvement.reject": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = menuItemId(line?.id, "reject:");
-      if (!itemId) return;
-      const found = findItem(dataRef.current?.improvements ?? [], itemId);
-      if (!found || !canOperateItem(found.item)) return;
-      controller.openPrompt(buildRejectSpec(found.item));
-    },
-    "improvement.view-file": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = menuItemId(line?.id, "view-file:");
-      if (itemId) dispatchFileView(itemId, { type: "request" });
-    },
-    "improvement.back-to-diff": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = menuItemId(line?.id, "back-to-diff:");
-      if (!itemId) return;
-      dispatchFileView(itemId, { type: "close" });
-      pendingCursorIdRef.current = `item:${itemId}`;
-    },
-    "improvement.open-thread": (ctx) => {
-      const line = linesRef.current[ctx.line];
-      const itemId = itemIdFromLine(line?.id);
-      if (!itemId) return;
-      const found = findItem(dataRef.current?.improvements ?? [], itemId);
-      if (found)
-        controller.openRight({
-          view: "improvement-thread",
-          target: found.item.id,
-          parent: found.improvement.id,
-        });
-    },
-  };
-
-  function quoteAction(ctx: ActionContext, kind: "question" | "instruct") {
-    const view = bufferRef.current;
-    if (!view) return;
-    const result = quoteFromSelection({
-      lines: linesRef.current,
-      quoteRows: view.quoteRows,
-      selection: ctx.selection,
-      cursorLine: ctx.line,
-    });
-    if (!result.ok) {
-      controller.notify(
-        result.reason === "limit" ? quoteLimitMessage : "変更の行で押してください",
-        "error",
-      );
-      return;
-    }
-    const found = findItem(dataRef.current?.improvements ?? [], result.itemId);
-    if (!found) return;
-    openCommentPrompt(found.item, found.improvement, result.quote, kind);
-  }
-
-  const currentLineIdMapped = (): string | null => {
-    const id = controller.windowPosition("main")?.id ?? null;
-    if (!id) return null;
-    if (id.startsWith("file:") || id.startsWith("more:file:")) {
-      const itemId = itemIdOfLineId(id);
-      if (itemId) return `item:${itemId}`;
-    }
-    return id;
-  };
-
-  const handleStoreChange = () => {
-    const next = store.snapshot().data;
-    const previous = previousDataRef.current;
-    if (previous === next) return;
-    previousDataRef.current = next;
-    if (next && !restoredRef.current) {
-      restoredRef.current = true;
-      const remembered = place?.read() ?? null;
-      if (id) {
-        const improvement = next.improvements.find((entry) => entry.id === id);
-        if (!improvement) {
-          controller.notify("改善案が見つかりません", "error");
-          if (splitId !== undefined && splitId !== controller.snapshot().splitId)
-            controller.replaceViewUrlInSplit(splitId, "/improvements");
-          else controller.replaceViewUrl("/improvements");
-        } else {
-          const first = improvement.items.find(
-            (item) => item.state !== "applied" && item.state !== "rejected",
-          );
-          if (first) pendingCursorIdRef.current = `item:${first.id}`;
-        }
-      } else if (remembered) {
-        if (remembered.lineId) {
-          const target = remembered.lineId;
-          const itemId =
-            target.startsWith("file:") || target.startsWith("more:file:")
-              ? itemIdOfLineId(target)
-              : null;
-          pendingCursorIdRef.current = itemId ? `item:${itemId}` : target;
-        }
-        if (remembered.search) pendingSearchRef.current = remembered.search;
-      }
-    }
-    if (next) {
-      const visibleIds = new Set(
-        next.improvements.flatMap((improvement) =>
-          improvement.items
-            .filter((item) => item.state !== "applied" && item.state !== "rejected")
-            .map((item) => item.id),
-        ),
-      );
-      for (const [itemId, record] of fileViewsRef.current) {
-        if (!visibleIds.has(itemId)) {
-          dispatchFileView(itemId, { type: "delete" });
-          fileViewsRef.current.delete(itemId);
-          if (pendingQuoteJumpRef.current?.itemId === itemId) pendingQuoteJumpRef.current = null;
-          setFileViewsVersion((value) => value + 1);
-        } else if (record.state.status === "loading" || record.state.status === "file") {
-          dispatchFileView(itemId, { type: "externalUpdate" });
-        }
-      }
-      const right = controller.right.current;
-      if (right?.view === "improvement-thread" && !visibleIds.has(right.target))
-        controller.closeRight();
-    }
-    if (previous !== null && next !== null) {
-      const adoptedKey = (value: ImprovementsApiData) =>
-        new Set(
-          value.improvements.flatMap((improvement) =>
-            improvement.items
-              .filter((item) => item.state === "adopted")
-              .map((item) => `${item.id}:${improvement.headCommit}`),
-          ),
-        );
-      const replyingSet = (value: ImprovementsApiData) =>
-        new Set(
-          value.improvements.flatMap((improvement) =>
-            improvement.items
-              .filter((item) => item.replying || item.state === "applying")
-              .map((item) => item.id),
-          ),
-        );
-      const beforeAdopted = adoptedKey(previous);
-      const afterAdopted = adoptedKey(next);
-      const adoptedChanged =
-        beforeAdopted.size !== afterAdopted.size ||
-        [...afterAdopted].some((key) => !beforeAdopted.has(key));
-      const beforeReplying = replyingSet(previous);
-      const replyingOrApplyingAdded = [...replyingSet(next)].some(
-        (itemId) => !beforeReplying.has(itemId),
-      );
-      dispatchConfirmRef.current(
-        {
-          type: "externalUpdate",
-          adoptedChanged,
-          headCommitChanged: adoptedChanged,
-          replyingOrApplyingAdded,
-        },
-        { skipReload: true },
-      );
-    }
-  };
-  storeChangeRef.current = handleStoreChange;
-
-  rightRenderRef.current = (view) => {
-    if (view.view !== "improvement-thread" || !view.parent) return null;
-    return (
-      <ImprovementThreadPane
-        key={view.target}
-        controller={controller}
-        store={store}
-        api={api}
-        itemId={view.target}
-        improvementId={view.parent}
-        drafts={drafts}
-        onJumpQuote={(itemId, quote) => {
-          if (quote.source === "background") {
-            openBackgroundModal(itemId, quote);
-            return;
-          }
-          jumpToQuote(itemId, quote, "thread");
-        }}
-        onJumpItem={jumpToItem}
-      />
-    );
-  };
-
-  useEffect(() => {
-    improvementRightRenderers.set(controller, (view) => rightRenderRef.current(view));
-    return () => {
-      improvementRightRenderers.delete(controller);
-    };
-  }, [controller]);
-
-  useEffect(() => {
-    const actions: {
-      name: string;
-      label: string;
-      group: HelpGroup;
-      where: string;
-      views: string[];
-      range?: boolean;
-    }[] = [
-      {
-        name: "improvement.question",
-        label: "改善案の箇所に質問を書く",
-        group: "質問と指示",
-        where: "改善案の差分とファイル全体",
-        views: ["improvements"],
-        range: true,
-      },
-      {
-        name: "improvement.instruct",
-        label: "改善案の箇所に指示を書く",
-        group: "質問と指示",
-        where: "改善案の差分とファイル全体",
-        views: ["improvements"],
-        range: true,
-      },
-      {
-        name: "improvement.background",
-        label: "変更の背景を開く",
-        group: "会話",
-        where: "改善案の変更の単位",
-        views: ["improvements"],
-      },
-      {
-        name: "diff.expand",
-        label: "差分かファイル全体を開く",
-        group: "そのほか",
-        where: "改善案の差分とファイル全体",
-        views: ["improvements"],
-      },
-      {
-        name: "diff.collapse",
-        label: "差分かファイル全体を畳む",
-        group: "そのほか",
-        where: "改善案の差分とファイル全体",
-        views: ["improvements"],
-      },
-      ...(
-        [
-          ["improvement.apply", "採用した変更を反映する"],
-          ["improvement.round", "今すぐまとめる"],
-          ["improvement.progress", "進捗の詳細"],
-          ["improvement.retry", "作れなかった改善案をやり直す"],
-          ["improvement.retry-apply", "もう一度反映する"],
-          ["improvement.toggle-chat", "失敗を AI と直す"],
-          ["improvement.close-apply", "前回の反映を閉じる"],
-          ["improvement.adopt", "変更の単位を採用する"],
-          ["improvement.reject", "変更の単位を却下する"],
-          ["improvement.view-file", "ファイル全体を見る"],
-          ["improvement.back-to-diff", "差分だけに戻す"],
-          ["improvement.open-thread", "変更の単位のスレッドを開く"],
-          ["improvement.expand", "畳んだ差分を開く"],
-        ] as const
-      ).map(([name, label]) => ({
-        name,
-        label,
-        group: "そのほか" as const,
-        where: "改善案のメニューの行",
-        views: ["improvements"],
+  const adoptedCount = improvements.filter((entry) => entry.state === "adopted").length;
+  const fileCount = improvementFileCount(improvements.flatMap((entry) => entry.items));
+  const lastStarted = roundState?.lastStartedAt
+    ? formatTime(roundState.lastStartedAt)
+    : "まだありません";
+  const roundFailure =
+    roundState && !roundState.running && roundState.lastError ? roundState.lastError : null;
+  const retryAvailable = roundState?.retry != null;
+  const conflictEntries: ConflictEntry[] = improvements.flatMap((improvement) =>
+    improvement.items
+      .filter((item) => item.conflictResolved)
+      .map((item) => ({
+        improvementId: improvement.id,
+        title: improvement.title,
+        path: item.path,
+        range: item.range,
       })),
-    ];
-    const unregisters = actions.map((action) =>
-      controller.actions.register({
-        ...action,
-        run: (ctx) => handlersRef.current[action.name]?.(ctx),
-      }),
-    );
-    const unregisterPrompt = controller.registerWindowPrompt("improvements", () =>
-      promptForCurrentLine(),
-    );
-    return () => {
-      unregisterPrompt();
-      unregisters.forEach((unregister) => unregister());
-    };
-  }, [controller]);
-
-  useEffect(() => {
-    return controller.subscribe(() => {
-      if (
-        confirmRef.current.status === "confirming" &&
-        controller.snapshot().confirmation === null
-      ) {
-        queueMicrotask(() => {
-          if (confirmRef.current.status === "confirming" && !confirmAcceptedRef.current)
-            dispatchConfirmRef.current({ type: "close" });
-          confirmAcceptedRef.current = false;
-        });
-      }
-    });
-  }, [controller]);
-
-  useEffect(() => {
-    const unsubscribe = controller.onLeave(() => {
-      place?.remember({
-        lineId: currentLineIdMapped(),
-        search: mainHandleRef.current?.searchQuery?.() ?? "",
-      });
-      dispatchConfirmRef.current({ type: "leaveScreen" });
-      for (const itemId of fileViewsRef.current.keys())
-        dispatchFileView(itemId, { type: "leaveScreen" });
-      if (controller.right.current?.view === "improvement-thread") controller.closeRight();
-    });
-    return () => {
-      unsubscribe();
-      sendGenRef.current++;
-      for (const itemId of fileGenRef.current.keys())
-        fileGenRef.current.set(itemId, (fileGenRef.current.get(itemId) ?? 0) + 1);
-    };
-  }, [controller, place]);
-
-  useEffect(() => {
-    dispatchConfirmRef.current({ type: "open" }, { skipReload: true });
-  }, []);
-
-  useEffect(() => {
-    const handle = mainHandleRef.current;
-    if (!handle) return;
-    const pending = pendingCursorIdRef.current;
-    handle.replaceAll(displayLines, pending ? { missingCursorTarget: pending } : {});
-    if (pending) {
-      let target = pending;
-      let index = displayLines.findIndex((line) => line.id === target);
-      if (index < 0 && (target.startsWith("diff:") || target.startsWith("more:diff:"))) {
-        const itemId = itemIdOfLineId(target);
-        if (itemId) {
-          target = `item:${itemId}`;
-          index = displayLines.findIndex((line) => line.id === target);
-        }
-      }
-      if (index >= 0) {
-        pendingCursorIdRef.current = null;
-        handle.jumpTo(index, { remember: false });
-      }
-    }
-    const search = pendingSearchRef.current;
-    if (search) {
-      pendingSearchRef.current = null;
-      handle.restoreSearch?.(search);
-    }
-    attemptQuoteJump();
-  }, [displayLines]);
-
-  useEffect(() => {
-    void controllerSnapshot;
-    const right = controller.right.current;
-    if (right?.view === "improvement-thread") {
-      const view = bufferRef.current;
-      const visible = view?.itemOrder.includes(right.target) ?? false;
-      if (!visible && dataRef.current !== null) controller.closeRight();
-    }
-  }, [controller, controllerSnapshot]);
-
-  const statusText =
-    confirmState.status === "sending" || (applyingPending && lastApply?.state !== "applying")
-      ? "反映しています"
-      : null;
+  );
+  const rejectTarget = inputTarget(rejectState);
+  const commentTarget = inputTarget(commentState);
+  const applySending = confirmState.status === "sending";
 
   return (
-    <Frame title={improvementsTitle} side="main">
-      <Buffer
-        side="main"
-        conversation
-        viewName="improvements"
-        posKey="/improvements:main"
-        lines={displayLines}
-        menuStart={1}
-        onReady={(handle) => {
-          mainHandleRef.current = handle;
-        }}
-      />
-      {statusText ? (
-        <div
-          role="status"
-          aria-label="メッセージ"
-          className="relative z-30 flex h-7 shrink-0 items-center border-t border-line bg-surface px-4 text-[13px] text-ink"
-        >
-          {statusText}
+    <div
+      ref={scrollRef}
+      data-improvements-scroll=""
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface"
+    >
+      <div className="mx-auto flex w-full max-w-[56rem] flex-col gap-4 px-6 py-4 text-[15px] leading-6">
+        {notice || error ? (
+          <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-1 bg-surface px-6 py-1">
+            {notice ? (
+              <p role="status" className="text-[13px] text-ink">
+                {notice}
+              </p>
+            ) : null}
+            {error ? (
+              <p role="alert" className="text-[13px] text-wait">
+                {error}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="text-[15px] font-bold">改善案</h1>
+          <span className="text-[12px] text-muted">
+            {improvements.length} 件・{fileCount} ファイル
+          </span>
+          {adoptedCount > 0 ? (
+            <span className="text-[12px] font-bold text-done">採用済み {adoptedCount} 件</span>
+          ) : null}
+          <span className="ml-auto text-[12px] text-muted">最後にまとめた時刻: {lastStarted}</span>
+          <button
+            type="button"
+            onClick={() => controller.navigate("/improvements/progress")}
+            className="rounded border border-line bg-surface px-2 py-1 text-[12px] text-accent"
+          >
+            進捗の詳細
+          </button>
         </div>
-      ) : null}
-    </Frame>
+
+        {lastApply && lastApply.id !== hiddenApplyId ? (
+          <div className="rounded-lg border border-line bg-surface p-3 text-[13px]">
+            {lastApply.state === "applying" ? (
+              <div>
+                <p role="status" className="text-doing">
+                  <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                    ◌
+                  </span>
+                  反映しています
+                </p>
+                <p className="mt-1 text-[12px] text-muted">終わると自動で読み直します</p>
+              </div>
+            ) : lastApply.state === "done" ? (
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-done">
+                  {lastApply.appliedCount > 0
+                    ? `${lastApply.appliedCount} 件の改善案を反映しました`
+                    : "反映した改善案はありません"}
+                </p>
+                <button
+                  type="button"
+                  className="rounded border border-line px-2 py-1 text-[13px] text-accent"
+                  onClick={() => setHiddenApplyId(lastApply.id)}
+                >
+                  閉じる
+                </button>
+              </div>
+            ) : (
+              <div className="rounded border border-wait bg-ground p-3">
+                <p className="font-bold text-wait">前回の反映に失敗しました</p>
+                <ul className="mt-1 flex flex-col gap-1 text-[13px] leading-5">
+                  {lastApply.failures.map((failure, index) => (
+                    <li key={index} className="[overflow-wrap:anywhere]">
+                      ・{failureLineText(failure)}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="h-9 rounded border border-line px-3"
+                    onClick={() => setHiddenApplyId(lastApply.id)}
+                  >
+                    閉じる
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adoptedCount === 0 || retrying}
+                    className="h-9 rounded border border-line px-3 disabled:opacity-40"
+                    onClick={() => void retryApply()}
+                  >
+                    もう一度反映する
+                  </button>
+                  <button
+                    type="button"
+                    className="h-9 rounded border border-line px-3"
+                    onClick={() => setFailureChatOpen((open) => !open)}
+                  >
+                    {failureChatOpen ? "AI との会話を閉じる" : "AI と直す"}
+                  </button>
+                </div>
+                {failureChatOpen ? (
+                  <div className="mt-2">
+                    <div className="flex flex-col gap-2">
+                      {lastApply.messages.map((message) => (
+                        <FailureMessageCard
+                          key={message.id}
+                          message={message}
+                          formatTime={formatTime}
+                        />
+                      ))}
+                    </div>
+                    {lastApply.replying ? (
+                      <p role="status" className="mt-2 text-doing">
+                        <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                          ◌
+                        </span>
+                        AI が返信しています…
+                      </p>
+                    ) : (
+                      <>
+                        <textarea
+                          data-1p-ignore=""
+                          aria-label={inputLabels.failureChat}
+                          rows={3}
+                          value={failureText}
+                          disabled={failureSending}
+                          onChange={(event) => {
+                            setFailureText(event.target.value);
+                            failureTextRef.current = event.target.value;
+                            setFailureError(null);
+                          }}
+                          placeholder={inputPlaceholders.failureChat}
+                          className="mt-2 block w-full rounded border border-line bg-ground p-2 text-[14px]"
+                        />
+                        {failureError ? (
+                          <p role="alert" className="mt-1 text-[12px] text-wait">
+                            {failureError}
+                          </p>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={!failureText.trim() || failureSending}
+                          className="mt-2 h-9 rounded bg-accent px-4 text-[14px] font-bold text-white disabled:opacity-40"
+                          onClick={() => void submitFailureMessage()}
+                        >
+                          送る
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        <div className="rounded-lg border border-line bg-surface px-4 py-3 text-[13px]">
+          {roundState?.running ? (
+            <p role="status" className="text-doing">
+              <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                ◌
+              </span>
+              まとめています
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <p className={`min-w-0 flex-1 text-[13px] ${stopped ? "text-ink" : "text-muted"}`}>
+                  {stopped
+                    ? "改善を止めています。件数を入れると、その件数だけまとめます"
+                    : "毎日 04:00 と、会話を閉じたときに教訓をまとめます"}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-[13px] text-muted">
+                    拾う会話の件数
+                    <input
+                      data-1p-ignore=""
+                      type="text"
+                      inputMode="numeric"
+                      placeholder={
+                        stopped ? inputPlaceholders.pickLimitStopped : inputPlaceholders.pickLimit
+                      }
+                      value={pickLimit}
+                      disabled={roundSending}
+                      onChange={(event) => {
+                        setPickLimit(event.target.value);
+                        setPickError(null);
+                      }}
+                      className="h-9 w-28 rounded border border-line bg-ground px-2 text-[14px] text-ink"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={roundSending}
+                    className="h-9 rounded border border-line bg-surface px-4 text-[13px] text-accent disabled:opacity-60"
+                    onClick={() => void startRound()}
+                  >
+                    今すぐまとめる
+                  </button>
+                </div>
+              </div>
+              {pickError ? (
+                <p role="alert" className="text-[12px] text-wait">
+                  {pickError}
+                </p>
+              ) : null}
+              {roundFailure !== null || retryAvailable ? (
+                <div className="flex flex-col gap-2 rounded border border-wait bg-ground px-3 py-2">
+                  {roundFailure !== null ? (
+                    <button
+                      type="button"
+                      onClick={() => controller.navigate("/improvements/progress")}
+                      className="flex min-h-[36px] w-full items-center gap-2 text-left text-[13px] text-wait"
+                    >
+                      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                        最後の回の失敗: {roundFailure}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-[18px] leading-none text-muted"
+                      >
+                        ›
+                      </span>
+                    </button>
+                  ) : (
+                    <p className="text-[13px] text-ink">作れなかった改善案があります</p>
+                  )}
+                  {retryAvailable ? (
+                    <button
+                      type="button"
+                      aria-label="作れなかった改善案をやり直す"
+                      disabled={roundSending}
+                      className="h-9 rounded border border-line bg-surface px-4 text-[13px] text-accent disabled:opacity-60"
+                      onClick={() => void retryRound()}
+                    >
+                      やり直す
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            ref={applyRef}
+            disabled={adoptedCount === 0 || confirmState.status !== "idle"}
+            className="h-10 rounded bg-accent px-4 text-[14px] font-bold text-white disabled:opacity-40"
+            onClick={() => {
+              setError(null);
+              dispatchConfirm({ type: "request", adoptedCount });
+            }}
+          >
+            {adoptedCount > 0
+              ? `採用した ${adoptedCount} 件を反映する`
+              : "採用した改善案を反映する"}
+          </button>
+          {confirmState.status === "confirming" ? (
+            <div className="flex flex-wrap items-center gap-2 rounded border border-line bg-raised px-3 py-2 text-[13px]">
+              <span>{confirmMessage(adoptedCount)}</span>
+              <button
+                type="button"
+                ref={yesRef}
+                onClick={() => {
+                  setError(null);
+                  dispatchConfirm({ type: "request", adoptedCount });
+                }}
+                className="h-8 rounded border border-line bg-surface px-3 text-accent"
+              >
+                はい (y)
+              </button>
+              <button
+                type="button"
+                ref={noRef}
+                onClick={() => dispatchConfirm({ type: "close" })}
+                className="h-8 rounded border border-line bg-surface px-3"
+              >
+                いいえ (n)
+              </button>
+            </div>
+          ) : null}
+          {applySending ? (
+            <p
+              role="status"
+              tabIndex={-1}
+              ref={sendingRef}
+              className="text-[13px] text-doing outline-none"
+            >
+              反映しています
+            </p>
+          ) : null}
+        </div>
+
+        <ConflictBlock
+          entries={conflictEntries}
+          title={conflictResolvedTitle}
+          description={conflictResolvedDescription}
+        />
+
+        {data && improvements.length === 0 ? (
+          <div data-empty-improvements="" className="px-4 py-6 text-center">
+            <p className="text-[15px] font-bold">反映していない改善案はありません</p>
+            <p className="mt-2 text-[13px] text-muted">{emptyMessage()}</p>
+          </div>
+        ) : null}
+
+        {improvements.map((improvement) => {
+          const isRejectOpen =
+            rejectTarget !== null &&
+            rejectTarget.kind === "reject" &&
+            rejectTarget.targetId === improvement.id;
+          const rejectSending = rejectState.status === "sending";
+          return (
+            <section
+              key={improvement.id}
+              data-imp={improvement.id}
+              ref={(element) => {
+                if (element) cardRefs.current.set(improvement.id, element);
+                else cardRefs.current.delete(improvement.id);
+              }}
+              className="rounded-lg border border-line bg-surface"
+            >
+              <ImprovementHeading improvement={improvement} />
+              <ImprovementOperations
+                improvement={improvement}
+                rejecting={rejectSending}
+                adopting={adoptingIds.has(improvement.id)}
+                onReject={() =>
+                  dispatchInput("reject", {
+                    type: "open",
+                    kind: "reject",
+                    targetId: improvement.id,
+                  })
+                }
+                onAdopt={() => void adopt(improvement)}
+              />
+              {isRejectOpen ? (
+                <RejectForm
+                  key={rejectTarget.targetId}
+                  text={rejectText}
+                  onText={(value) => {
+                    setRejectText(value);
+                    rejectTextRef.current = value;
+                  }}
+                  error={"error" in rejectState ? rejectState.error : null}
+                  sending={rejectSending}
+                  inputRef={rejectInputRef}
+                  onSubmit={() => {
+                    if (!rejectTextRef.current.trim() || rejectSending) return;
+                    dispatchInput("reject", { type: "request" });
+                  }}
+                  onCancel={() => dispatchInput("reject", { type: "close" })}
+                />
+              ) : null}
+              <Background why={improvement.why} />
+              {improvement.items.map((item) => {
+                const open = effectiveOpen.has(item.id);
+                const fileView = fileViewsRef.current[item.id] ?? {
+                  state: initialFileView,
+                  file: null,
+                };
+                const status = fileView.state.status;
+                const fileShown =
+                  fileView.file !== null &&
+                  (status === "file" || status === "loading" || status === "failed");
+                const isCommentOpen =
+                  commentTarget !== null &&
+                  commentTarget.kind === "comment" &&
+                  commentTarget.targetId === item.id;
+                const commentSending = commentState.status === "sending";
+                const expanded = expandedDiff.has(item.id);
+                return (
+                  <div key={item.id}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => toggleItem(item.id)}
+                      className="flex min-h-[40px] w-full items-center gap-2 border-t border-line bg-raised px-4 text-left"
+                    >
+                      <span aria-hidden="true" className="text-muted">
+                        {open ? "▾" : "▸"}
+                      </span>
+                      <span className="min-w-0 flex-1 font-mono text-[12px] [overflow-wrap:anywhere]">
+                        {item.path}
+                      </span>
+                      {item.replying ? (
+                        <span className="shrink-0 text-[12px] text-doing">AI が返信しています</span>
+                      ) : null}
+                      <span className="shrink-0 text-[12px] text-muted">
+                        {fileChange(item.diff)}
+                      </span>
+                    </button>
+                    {item.error ? (
+                      <p className="px-4 py-1 text-[12px] text-wait">{item.error}</p>
+                    ) : null}
+                    {open ? (
+                      <div className="border-b border-line">
+                        <div className="flex flex-wrap items-center gap-2 px-4 pt-2">
+                          <button
+                            type="button"
+                            className="h-8 rounded border border-line bg-surface px-2 text-[12px] text-accent"
+                            onClick={() => toggleFile(item.id)}
+                          >
+                            {status === "loading" || status === "file"
+                              ? "差分だけに戻す"
+                              : "ファイル全体を見る"}
+                          </button>
+                          {status === "failed" ? (
+                            <span className="text-[12px] text-wait">{fileFailedText}</span>
+                          ) : null}
+                        </div>
+                        {fileShown && fileView.file ? (
+                          <FileRows
+                            file={fileView.file}
+                            deleted={item.diff.status === "deleted"}
+                            expanded={expanded}
+                            onExpand={() =>
+                              setExpandedDiff((previous) => new Set(previous).add(item.id))
+                            }
+                          />
+                        ) : (
+                          <DiffRows
+                            item={item}
+                            expanded={expanded}
+                            onExpand={() =>
+                              setExpandedDiff((previous) => new Set(previous).add(item.id))
+                            }
+                          />
+                        )}
+                        {status === "loading" ? (
+                          <p className="px-4 py-1 text-[12px] text-muted">{fileLoadingText}</p>
+                        ) : null}
+                        <div className="px-4 py-2 text-[13px]">
+                          {item.comments.length === 0 ? (
+                            <p className="text-[12px] text-muted">{commentEmptyText}</p>
+                          ) : (
+                            <div className="flex flex-col gap-2">
+                              {item.comments.map((comment) => (
+                                <CommentCard
+                                  key={comment.id}
+                                  comment={comment}
+                                  formatTime={formatTime}
+                                />
+                              ))}
+                            </div>
+                          )}
+                          {item.replying ? (
+                            <p role="status" className="mt-2 text-doing">
+                              <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                                ◌
+                              </span>
+                              AI が返信しています…
+                            </p>
+                          ) : null}
+                          {canComment(improvement, item) ? (
+                            <button
+                              type="button"
+                              disabled={commentSending}
+                              className="mt-2 h-9 rounded border border-line bg-surface px-3 text-[13px] disabled:opacity-40"
+                              onClick={() =>
+                                dispatchInput("comment", {
+                                  type: "open",
+                                  kind: "comment",
+                                  targetId: item.id,
+                                })
+                              }
+                            >
+                              コメントする
+                            </button>
+                          ) : null}
+                          {isCommentOpen ? (
+                            <CommentForm
+                              key={commentTarget.targetId}
+                              text={commentText}
+                              onText={(value) => {
+                                setCommentText(value);
+                                commentTextRef.current = value;
+                              }}
+                              error={"error" in commentState ? commentState.error : null}
+                              sending={commentSending}
+                              inputRef={commentInputRef}
+                              onSubmit={() => {
+                                if (!commentTextRef.current.trim() || commentSending) return;
+                                dispatchInput("comment", { type: "request" });
+                              }}
+                              onCancel={() => dispatchInput("comment", { type: "close" })}
+                            />
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function FailureMessageCard({
+  message,
+  formatTime,
+}: {
+  message: ImprovementFailureMessage;
+  formatTime: (at: number) => string;
+}) {
+  return (
+    <div
+      className={`rounded border border-line p-2 text-[13px] ${message.author === "developer" ? "bg-raised" : "bg-surface"}`}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted">
+        <span
+          className={`inline-block rounded px-1.5 text-[12px] leading-4 font-bold ${
+            message.author === "developer" ? "bg-accent text-white" : "bg-raised text-ink"
+          }`}
+        >
+          {commentAuthor(message.author)}
+        </span>
+        <span>{formatTime(message.createdAt)}</span>
+        {message.changedDiff ? (
+          <span className="inline-block rounded border border-done px-1.5 text-[12px] leading-4 text-done">
+            差分を直しました
+          </span>
+        ) : null}
+      </div>
+      <p className={`mt-1 whitespace-pre-wrap ${message.failed ? "text-wait" : ""}`}>
+        {message.body}
+      </p>
+    </div>
   );
 }
 
@@ -1156,17 +1168,12 @@ export function loadImprovementsScreen({
   subscribe,
   formatTime,
   id,
-  place,
 }: {
-  controller: BufferController;
+  controller: Pick<BufferController, "navigate">;
   api: ImprovementsApi;
   subscribe: Parameters<typeof createImprovementsStore>[0]["subscribe"];
   formatTime: (at: number) => string;
   id: string | undefined;
-  place: {
-    read: () => ImprovementsPlace | null;
-    remember: (place: ImprovementsPlace) => void;
-  };
 }) {
   const store = createImprovementsStore({ api, subscribe });
   return Promise.resolve<ReadyScreen>({
@@ -1180,7 +1187,6 @@ export function loadImprovementsScreen({
         api={api}
         formatTime={formatTime}
         id={id}
-        place={place}
       />
     ),
   });

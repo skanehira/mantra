@@ -49,11 +49,7 @@ import { createSettingsApi, createSettingsStore } from "./lib/settings-store";
 import { loadSettingsScreen, registerSettingsCommands } from "./lib/settings-workspace";
 import { createProjectUsageApi } from "./lib/project-usage-api";
 import { createImprovementsApi, createImprovementsStore } from "./lib/improvements-api";
-import {
-  improvementRight,
-  loadImprovementsScreen,
-  type ImprovementsPlace,
-} from "./pages/improvements/improvements-page";
+import { loadImprovementsScreen } from "./pages/improvements/improvements-page";
 import { loadImprovementsProgressScreen } from "./pages/improvements/improvements-progress-page";
 import { loadProjectUsageScreen, registerUsageCommand } from "./lib/project-usage-workspace";
 import { createStatsScreens } from "./lib/stats-workspace";
@@ -668,22 +664,6 @@ function startDesktop(
   void scheduleApi.timeZone().then((zone) => {
     scheduleTimeZoneValue = zone;
   });
-  const improvementPlaceKey = "mantra.improvements.place";
-  const improvementPlace = (): ImprovementsPlace | null => {
-    try {
-      const value: unknown = JSON.parse(
-        window.sessionStorage.getItem(improvementPlaceKey) ?? "null",
-      );
-      if (!value || typeof value !== "object") return null;
-      const candidate = value as { lineId?: unknown; search?: unknown };
-      return {
-        lineId: typeof candidate.lineId === "string" ? candidate.lineId : null,
-        search: typeof candidate.search === "string" ? candidate.search : "",
-      };
-    } catch {
-      return null;
-    }
-  };
   const improvementCount = createImprovementsStore({
     api: improvementsApi,
     subscribe: conversations.subscribeChanges,
@@ -715,11 +695,6 @@ function startDesktop(
         subscribe: conversations.subscribeChanges,
         formatTime,
         id: route.id,
-        place: {
-          read: improvementPlace,
-          remember: (place) =>
-            window.sessionStorage.setItem(improvementPlaceKey, JSON.stringify(place)),
-        },
       });
     }
     if (route.kind === "schedule") {
@@ -1018,10 +993,7 @@ function startDesktop(
       />
     ),
     renderRight: (view) =>
-      renderMessagesRight(view, messages) ??
-      restore.right(view) ??
-      improvementRight(controller, view) ??
-      conversations.renderRight(view),
+      renderMessagesRight(view, messages) ?? restore.right(view) ?? conversations.renderRight(view),
   };
   let field: WorkspaceInputs["field"];
   let settingsId: string | undefined;

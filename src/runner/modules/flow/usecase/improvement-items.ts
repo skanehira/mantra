@@ -1,110 +1,102 @@
 import { err, ok, type Result } from "neverthrow";
 import { improvementErrors } from "../../../../shared/api/improvements";
-import type {
-  ImprovementRepository,
-  ImprovementRow,
-  ImprovementItemRow,
-} from "../domain/improvements";
+import type { ImprovementGitHub } from "../domain/improvement-github-port";
+import type { ImprovementRepository, ImprovementRow } from "../domain/improvements";
 
 export type ImprovementOperationError = {
   code: "not_found" | "conflict";
   message: string;
 };
 
-export function improvementStateOf(
-  items: readonly Pick<ImprovementItemRow, "state">[],
-): ImprovementRow["state"] {
-  if (items.length > 0 && items.every((item) => item.state === "applied")) return "applied";
-  if (items.length > 0 && items.every((item) => item.state === "rejected")) return "rejected";
-  if (items.some((item) => item.state === "applying")) return "applying";
-  return "open";
-}
-
-export function recomputeImprovement(
+export function operableImprovement(
   repo: ImprovementRepository,
   improvementId: string,
-  now: number,
-) {
-  const state = improvementStateOf(repo.items(improvementId));
-  repo.update(improvementId, { state, updatedAt: now });
-  if (state === "rejected") repo.dismissLessons(repo.lessonIds(improvementId), now);
-  return state;
-}
-
-export function operableItem(
-  repo: ImprovementRepository,
-  itemId: string,
-): Result<{ item: ImprovementItemRow; improvement: ImprovementRow }, ImprovementOperationError> {
-  const item = repo.getItem(itemId);
-  if (!item) return err(improvementErrors.itemNotFound);
-  const improvement = repo.get(item.improvementId);
+  rebasing: ReadonlySet<string>,
+): Result<ImprovementRow, ImprovementOperationError> {
+  const improvement = repo.get(improvementId);
   if (!improvement) return err(improvementErrors.notFound);
-  if (item.replyingSince !== null) return err(improvementErrors.replying);
-  if (item.state === "applying") return err(improvementErrors.applying);
-  if (item.state !== "open" && item.state !== "adopted")
+  if (rebasing.has(improvementId)) return err(improvementErrors.rebasing);
+  if (improvement.state === "applying") return err(improvementErrors.applying);
+  if (improvement.state !== "open" && improvement.state !== "adopted")
     return err(improvementErrors.itemUnavailable);
-  return ok({ item, improvement });
+  if (repo.items(improvementId).some((item) => item.replyingSince !== null))
+    return err(improvementErrors.replying);
+  return ok(improvement);
 }
 
 export function createImprovementItems(deps: {
   repo: ImprovementRepository;
+  github?: ImprovementGitHub;
+  rebasing: ReadonlySet<string>;
   now: () => number;
   changed: (id: string) => void;
 }) {
   const { repo } = deps;
   return {
     adopt(
-      itemId: string,
+      improvementId: string,
       adopted: boolean,
     ): Result<{ state: "adopted" | "open" }, ImprovementOperationError> {
-      const checked = operableItem(repo, itemId);
+      const checked = operableImprovement(repo, improvementId, deps.rebasing);
       if (checked.isErr()) return err(checked.error);
-      const { item } = checked.value;
+      const improvement = checked.value;
       const state = adopted ? "adopted" : "open";
       const at = deps.now();
       repo.transaction(() => {
-        repo.updateItem(item.id, {
-          state,
-          conflictResolved: false,
-          updatedAt: at,
-        });
-        if (state !== item.state)
+        repo.update(improvement.id, { state, updatedAt: at });
+        if (adopted)
+          for (const item of repo.items(improvement.id))
+            if (item.conflictResolved)
+              repo.updateItem(item.id, { conflictResolved: false, updatedAt: at });
+        if (state !== improvement.state)
           repo.addEvent({
-            improvementId: item.improvementId,
+            improvementId: improvement.id,
             at,
-            kind: adopted ? "item_adopted" : "item_unadopted",
-            path: item.path,
+            kind: adopted ? "adopted" : "unadopted",
           });
-        recomputeImprovement(repo, item.improvementId, at);
       });
-      deps.changed(item.improvementId);
+      deps.changed(improvement.id);
       return ok({ state });
     },
-    reject(
-      itemId: string,
+    async reject(
+      improvementId: string,
       reason: string,
-    ): Result<{ state: "rejected" }, ImprovementOperationError> {
-      const checked = operableItem(repo, itemId);
+    ): Promise<Result<{ state: "rejected" }, ImprovementOperationError>> {
+      const checked = operableImprovement(repo, improvementId, deps.rebasing);
       if (checked.isErr()) return err(checked.error);
-      const { item } = checked.value;
+      const improvement = checked.value;
       const at = deps.now();
       repo.transaction(() => {
-        repo.updateItem(item.id, {
+        repo.update(improvement.id, {
           state: "rejected",
           rejectReason: reason,
-          conflictResolved: false,
           updatedAt: at,
         });
+        for (const item of repo.items(improvement.id))
+          if (item.conflictResolved)
+            repo.updateItem(item.id, { conflictResolved: false, updatedAt: at });
+        repo.dismissLessons(repo.lessonIds(improvement.id), at);
         repo.addEvent({
-          improvementId: item.improvementId,
+          improvementId: improvement.id,
           at,
-          kind: "item_rejected",
-          path: item.path,
+          kind: "rejected",
           detail: reason,
         });
-        recomputeImprovement(repo, item.improvementId, at);
       });
-      deps.changed(item.improvementId);
+      deps.changed(improvement.id);
+      if (
+        improvement.source === "criteria" &&
+        deps.github &&
+        improvement.repositoryPath &&
+        improvement.branch
+      ) {
+        const opened = await deps.github.openPullRequest(
+          improvement.repositoryPath,
+          improvement.branch,
+        );
+        if (opened.isOk() && opened.value)
+          await deps.github.closePullRequest(improvement.repositoryPath, opened.value);
+      }
       return ok({ state: "rejected" });
     },
   };

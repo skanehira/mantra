@@ -171,6 +171,10 @@ export function createImprovementGitHub(gh: GhRunner): ImprovementGitHub {
       ]);
       return result.map(() => undefined);
     },
+    async closePullRequest(repositoryPath, pr) {
+      const result = await run(repositoryPath, ["pr", "close", String(pr.number || pr.url)]);
+      return result.map(() => undefined);
+    },
     async mergedPullRequest(repositoryPath, branch) {
       const result = await run(repositoryPath, [
         "pr",

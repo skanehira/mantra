@@ -349,7 +349,7 @@ export class FakeGit {
         this.commits.get(commit.parents[0]!)!.files,
         this.commits.get(current)!.files,
         commit.files,
-        { ours: onto, theirs: sha },
+        { ours: "ours", theirs: "theirs" },
       );
       if (merged.conflicts.length)
         throw new Error(`rebase が衝突しました: ${merged.conflicts.join(", ")}`);
@@ -744,7 +744,12 @@ export class FakeGit {
     const filesOf = (workspace: string) => {
       const tree = this.liveTree(workspace);
       if (!tree) return null;
-      const files = this.commits.get(this.headOf(tree))!.files;
+      const files = { ...this.commits.get(this.headOf(tree))!.files };
+      for (const name of tree.uncommitted) {
+        const contents = this.readDisk(tree.path, name);
+        if (contents === null) delete files[name];
+        else files[name] = contents;
+      }
       return tree.sparse === null ? files : filterSparse(files, tree.sparse);
     };
     return this.instrument<ImprovementGit>(
@@ -787,6 +792,12 @@ export class FakeGit {
           return ok(undefined);
         },
         readFile: async (workspace, path) => filesOf(workspace)?.[path] ?? null,
+        readFileAt: async (workspace, commit, path) => {
+          const tree = this.liveTree(workspace);
+          if (!tree) return null;
+          const sha = this.resolve(tree.repository, commit);
+          return sha ? (this.commits.get(sha)?.files[path] ?? null) : null;
+        },
         commit: async (workspace, changes, message) =>
           ok(this.commit(workspace, message, Object.fromEntries(changes))),
         amend: async (workspace) => {
@@ -797,6 +808,43 @@ export class FakeGit {
           const message = this.commits.get(head)!.message;
           const commit = this.commit(workspace, message, {}, { amend: true });
           return ok({ commit, changed: true });
+        },
+        rebase: async ({ workspace, baseCommit, headCommit, message }) => {
+          const tree = this.liveTree(workspace);
+          if (!tree) return err({ message: `fatal: not a git repository: ${workspace}` });
+          const head = this.headOf(tree);
+          const base = this.resolve(tree.repository, baseCommit);
+          const target = this.resolve(tree.repository, headCommit);
+          if (!base || !target) return err({ message: "fatal: invalid reference" });
+          const merged = this.mergeFiles(
+            this.commits.get(base)!.files,
+            this.commits.get(head)!.files,
+            this.commits.get(target)!.files,
+            { ours: "ours", theirs: "theirs" },
+          );
+          if (merged.conflicts.length === 0) {
+            const changed = this.changedFiles(this.commits.get(head)!.files, merged.files);
+            if (changed.length === 0) return ok({ commit: head, conflicts: [] });
+            const sha = this.createCommit([head], message, merged.files);
+            this.moveHead(tree, sha);
+            this.checkoutFiles(tree, head, sha);
+            return ok({ commit: sha, conflicts: [] });
+          }
+          const current = this.commits.get(head)!.files;
+          const names = new Set([...Object.keys(current), ...Object.keys(merged.files)]);
+          for (const name of names) {
+            const contents = merged.files[name];
+            if (current[name] === contents) continue;
+            this.writeFiles(tree.path, { [name]: contents ?? null });
+            if (!tree.uncommitted.includes(name)) tree.uncommitted.push(name);
+          }
+          return ok({
+            commit: null,
+            conflicts: merged.conflicts.map((path) => ({
+              path,
+              content: merged.files[path] ?? "",
+            })),
+          });
         },
         removeWorkspace: async (_repositoryPath, path) => {
           if (this.liveTree(path)) this.removeWorktree(path);
@@ -818,20 +866,68 @@ export class FakeGit {
           if (repository.remote) repository.remoteRefs.set(defaultBranch, head);
           return ok({ tip: head, origin: repository.remote !== null });
         },
-        diff: async (_repositoryPath, from, to, path) =>
-          ok(
-            this.designFiles(this.commits.get(from)!.files, this.commits.get(to)!.files)
-              .filter((file) => !path || file.path === path)
-              .map(
-                (file) =>
+        diff: async (_repositoryPath, from, to, path) => {
+          const before = this.commits.get(from)!.files;
+          const after = this.commits.get(to)!.files;
+          const files = this.designFiles(before, after).filter(
+            (file) => !path || file.path === path,
+          );
+          const renamedFrom = new Map<string, string>();
+          const renamedTo = new Set<string>();
+          if (!path) {
+            const deleted = files.filter((file) => file.status === "deleted");
+            const added = files.filter((file) => file.status === "added");
+            for (const oldFile of deleted) {
+              const match = added.find(
+                (newFile) =>
+                  !renamedTo.has(newFile.path) && before[oldFile.path] === after[newFile.path],
+              );
+              if (!match) continue;
+              renamedFrom.set(oldFile.path, match.path);
+              renamedTo.add(match.path);
+            }
+          }
+          return ok(
+            files
+              .map((file) => {
+                if (renamedTo.has(file.path)) return "";
+                const renamed = renamedFrom.get(file.path);
+                if (renamed)
+                  return (
+                    `diff --git a/${file.path} b/${renamed}\n` +
+                    `similarity index 100%\n` +
+                    `rename from ${file.path}\n` +
+                    `rename to ${renamed}\n`
+                  );
+                const oldHeader = file.status === "added" ? "--- /dev/null" : `--- a/${file.path}`;
+                const newHeader =
+                  file.status === "deleted" ? "+++ /dev/null" : `+++ b/${file.path}`;
+                if (file.binary)
+                  return (
+                    `diff --git a/${file.path} b/${file.path}\n` +
+                    `${oldHeader}\n${newHeader}\n` +
+                    `Binary files a/${file.path} and b/${file.path} differ\n`
+                  );
+                const hunks = file.hunks
+                  .map(
+                    (hunk) =>
+                      `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@\n` +
+                      hunk.lines
+                        .map(
+                          (line) =>
+                            ({ add: "+", del: "-", ctx: " " })[line.kind] + line.text + "\n",
+                        )
+                        .join(""),
+                  )
+                  .join("");
+                return (
                   `diff --git a/${file.path} b/${file.path}\n` +
-                  file.hunks
-                    .flatMap((hunk) => hunk.lines)
-                    .map((line) => ({ add: "+", del: "-", ctx: " " })[line.kind] + line.text + "\n")
-                    .join(""),
-              )
+                  `${oldHeader}\n${newHeader}\n${hunks}`
+                );
+              })
               .join(""),
-          ),
+          );
+        },
         changedPaths: async (_repositoryPath, from, to) => this.changed(from, to),
         push: async (repositoryPath, commit, defaultBranch) => {
           const repository = this.repository(repositoryPath);
@@ -865,6 +961,8 @@ export class FakeGit {
           repository.remote?.branches.delete(branch);
           repository.remoteRefs.delete(branch);
         },
+        hasRemoteBranch: async (repositoryPath, branch) =>
+          this.repository(repositoryPath).remote?.branches.has(branch) ?? false,
         advance: async (repositoryPath, { defaultBranch, from, to }) => {
           const repository = this.repository(repositoryPath);
           const current = repository.branches.get(defaultBranch);

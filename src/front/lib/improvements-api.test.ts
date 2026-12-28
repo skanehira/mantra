@@ -38,15 +38,15 @@ function feed() {
   };
 }
 
-it("反映の要求は、採用した変更の識別子と headCommit を送り、やり直すときは前の反映の回を付ける", async () => {
+it("反映の要求は、採用した改善案の識別子と diffHash を送り、やり直すときは前の反映の回を付ける", async () => {
   const fetcher = vi.fn(async () => Response.json({ runId: "r", state: "applying" }));
   const api = createImprovementsApi(fetcher as unknown as typeof fetch);
-  await api.apply([{ itemId: "i", headCommit: "h" }], "prev");
+  await api.apply([{ improvementId: "i", diffHash: "h" }], "prev");
   expect(fetcher).toHaveBeenCalledWith("/api/improvements/apply", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      items: [{ itemId: "i", headCommit: "h" }],
+      improvements: [{ improvementId: "i", diffHash: "h" }],
       retryRunId: "prev",
     }),
   });
@@ -128,7 +128,7 @@ it("レビューを待つ件数は、状態が open の改善案の数とする"
   expect(reviewCount([{ state: "open" }, { state: "applying" }, { state: "open" }])).toBe(2);
 });
 
-it("コメントは本文と引用を送り、引用付きの応答を読む", async () => {
+it("コメントは本文だけを送り、引用付きの応答を読む", async () => {
   const quote = { source: "diff" as const, path: "a.md", start: 2, end: 1, lines: ["一行", ""] };
   const comment = {
     id: "c1",
@@ -141,17 +141,28 @@ it("コメントは本文と引用を送り、引用付きの応答を読む", a
   };
   const fetcher = vi.fn(async () => Response.json({ comment }));
   const api = createImprovementsApi(fetcher as unknown as typeof fetch);
-  expect(await api.comment("i1", "本文", quote)).toEqual({ comment });
+  expect(await api.comment("i1", "本文")).toEqual({ comment });
   expect(fetcher).toHaveBeenCalledWith("/api/improvement-items/i1/comments", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ body: "本文", quote }),
+    body: JSON.stringify({ body: "本文" }),
   });
-  await api.comment("i1", "引用なし");
-  expect(fetcher).toHaveBeenLastCalledWith("/api/improvement-items/i1/comments", {
+});
+
+it("改善案の採用と却下は改善案の口へ送る", async () => {
+  const fetcher = vi.fn(async () => Response.json({ state: "adopted" }));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  await api.adopt("imp1", true);
+  expect(fetcher).toHaveBeenCalledWith("/api/improvements/imp1/adopt", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ body: "引用なし", quote: null }),
+    body: JSON.stringify({ adopted: true }),
+  });
+  await api.reject("imp1", "要らない");
+  expect(fetcher).toHaveBeenLastCalledWith("/api/improvements/imp1/reject", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ reason: "要らない" }),
   });
 });
 

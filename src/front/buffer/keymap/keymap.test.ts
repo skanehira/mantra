@@ -58,23 +58,8 @@ describe("今の割り当て", () => {
     ).toEqual([
       {
         kind: "pair",
-        text: "K  変更の背景を開く  improvement.background  改善案の変更の単位",
-        cols: ["K", "変更の背景を開く", "improvement.background", "改善案の変更の単位"],
-      },
-      {
-        kind: "pair",
         text: `Q  質問  ${action.name}  会話`,
         cols: ["Q", "質問", action.name, "会話"],
-      },
-      {
-        kind: "pair",
-        text: "Space c  改善案の箇所に指示を書く  improvement.instruct  改善案の差分とファイル全体",
-        cols: [
-          "Space c",
-          "改善案の箇所に指示を書く",
-          "improvement.instruct",
-          "改善案の差分とファイル全体",
-        ],
       },
     ]);
   });
@@ -441,7 +426,6 @@ describe("入力欄の動作", () => {
       "h  スクロールできる図を左へ動かす  image.left  画像のモーダル",
       "l  スクロールできる図を右へ動かす  image.right  画像のモーダル",
       "Esc、q  画像のモーダルを閉じる  image.close  画像のモーダル",
-      "K  変更の背景を開く  improvement.background  改善案の変更の単位",
       "Ctrl+j  日本語入力のオンとオフを切り替える  prompt.ime.toggle  入力欄 (Insert)・検索欄",
       ";  ASCII モードに入る・出る  prompt.ime.ascii  入力欄と検索欄の日本語入力 (日本語入力がオン)",
       "Space  変換を始める。変換中は次の候補を選ぶ  prompt.ime.convert  入力欄と検索欄の日本語入力 (読みの入力中、変換中)",

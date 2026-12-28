@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -95,7 +95,7 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
       const rows = db
         .select()
         .from(improvements)
-        .where(and(eq(improvements.source, "lessons"), eq(improvements.state, "open")))
+        .where(inArray(improvements.state, ["open", "adopted", "applying"]))
         .orderBy(improvements.createdAt)
         .all();
       const allItems = db.select().from(improvementItems).all();
@@ -114,9 +114,9 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
           .filter((link) => link.improvementId === row.id)
           .map(({ id, statement }) => ({ id, statement })),
         files: allItems.filter((item) => item.improvementId === row.id).map((item) => item.path),
-        attachable: !allItems.some(
-          (item) => item.improvementId === row.id && item.replyingSince !== null,
-        ),
+        attachable:
+          row.state === "open" &&
+          !allItems.some((item) => item.improvementId === row.id && item.replyingSince !== null),
       }));
     },
     get: (id) => {
@@ -191,11 +191,10 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
               id: id(),
               improvementId,
               path,
-              state: "open",
-              rejectReason: null,
               replyingSince: null,
               conflictResolved: false,
               error: null,
+              session: null,
               createdAt: now,
               updatedAt: now,
             })
@@ -256,14 +255,13 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
     newRejections(since) {
       const rows = db
         .select({
-          improvementId: improvementItems.improvementId,
+          improvementId: improvements.id,
           title: improvements.title,
-          reason: improvementItems.rejectReason,
-          rejectedAt: improvementItems.updatedAt,
+          reason: improvements.rejectReason,
+          rejectedAt: improvements.updatedAt,
         })
-        .from(improvementItems)
-        .innerJoin(improvements, eq(improvements.id, improvementItems.improvementId))
-        .where(eq(improvementItems.state, "rejected"))
+        .from(improvements)
+        .where(eq(improvements.state, "rejected"))
         .all()
         .filter(
           (row) =>

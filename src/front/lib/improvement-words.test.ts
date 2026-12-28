@@ -1,16 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ProposalEvent, RoundEvent } from "../../shared/api/improvements";
 import {
-  canOperateItem,
-  commentLineWords,
+  adoptLabel,
+  canAdoptOrReject,
+  canComment,
+  commentEmptyText,
+  conflictResolvedDescription,
+  conflictResolvedTitle,
+  emptyMessage,
   failureText,
   fileChange,
   fileViewNote,
+  improvementStateWords,
+  inputLabels,
+  inputPlaceholders,
   kindWords,
-  itemStateWords,
+  parseBackground,
   proposalEventWords,
   quoteHeading,
   rangeText,
+  rejectEmptyHint,
+  commentEmptyHint,
   roundEventWords,
   roundKindText,
   roundStepCountText,
@@ -75,6 +85,12 @@ describe("直す先と変え方の言葉", () => {
       where: "このアプリの docs/improvement-criteria.md",
       note: "このアプリの docs/improvement-criteria.md",
     });
+    expect(targetWords({ ...base, target: "app" })).toEqual({
+      full: "このアプリ",
+      short: "このアプリ",
+      where: "owner/harness",
+      note: "このアプリのリポジトリ",
+    });
   });
 
   it.each([
@@ -106,15 +122,27 @@ describe("直す先と変え方の言葉", () => {
     ).toBe("新しいファイル、追加 2 行");
   });
 
-  it("変更の単位の状態と操作できるかは、状態と返信中かの組で決まる", () => {
-    expect(itemStateWords("open")).toEqual({ text: "レビュー待ち", tone: "muted" });
-    expect(itemStateWords("adopted")).toEqual({ text: "採用済み", tone: "done" });
-    expect(itemStateWords("applying")).toEqual({ text: "反映しています", tone: "doing-strong" });
-    expect(canOperateItem({ state: "open", replying: false })).toBe(true);
-    expect(canOperateItem({ state: "adopted", replying: false })).toBe(true);
-    expect(canOperateItem({ state: "open", replying: true })).toBe(false);
-    expect(canOperateItem({ state: "applying", replying: false })).toBe(false);
-    expect(canOperateItem({ state: "rejected", replying: false })).toBe(false);
+  it("改善案の状態と操作できるかは、状態と返信中かの組で決まる", () => {
+    expect(improvementStateWords("open")).toEqual({ text: "レビュー待ち", tone: "muted" });
+    expect(improvementStateWords("adopted")).toEqual({ text: "採用済み", tone: "done" });
+    expect(improvementStateWords("applying")).toEqual({
+      text: "反映しています",
+      tone: "doing-strong",
+    });
+    expect(improvementStateWords("applied")).toEqual({ text: "反映しました", tone: "done" });
+    expect(improvementStateWords("rejected")).toEqual({ text: "却下しました", tone: "muted" });
+    const items = [{ replying: false }];
+    expect(canAdoptOrReject({ state: "open", items })).toBe(true);
+    expect(canAdoptOrReject({ state: "adopted", items })).toBe(true);
+    expect(canAdoptOrReject({ state: "open", items: [{ replying: true }] })).toBe(false);
+    expect(canAdoptOrReject({ state: "applying", items })).toBe(false);
+    expect(canAdoptOrReject({ state: "rejected", items })).toBe(false);
+    expect(canComment({ state: "open" }, { replying: false })).toBe(true);
+    expect(canComment({ state: "adopted" }, { replying: false })).toBe(true);
+    expect(canComment({ state: "open" }, { replying: true })).toBe(false);
+    expect(canComment({ state: "applying" }, { replying: false })).toBe(false);
+    expect(adoptLabel({ state: "adopted" })).toBe("採用を取り消す");
+    expect(adoptLabel({ state: "open" })).toBe("採用する");
   });
 
   it("行範囲と失敗の文を組み立てる", () => {
@@ -309,10 +337,10 @@ describe("改善案の進捗のできごとの言葉", () => {
       },
     ],
     [
-      "item_adopted は採用したパスを書く",
-      proposalEvent({ kind: "item_adopted", path: "a.md" }),
+      "adopted は改善案を採用したと書く",
+      proposalEvent({ kind: "adopted" }),
       {
-        text: "改善案「索引の確認を足す」の「a.md」を採用しました",
+        text: "改善案「索引の確認を足す」を採用しました",
         tone: null,
         where: null,
         detail: null,
@@ -320,10 +348,10 @@ describe("改善案の進捗のできごとの言葉", () => {
       },
     ],
     [
-      "item_unadopted は採用を取り消したパスを書く",
-      proposalEvent({ kind: "item_unadopted", path: "a.md" }),
+      "unadopted は改善案の採用を取り消したと書く",
+      proposalEvent({ kind: "unadopted" }),
       {
-        text: "改善案「索引の確認を足す」の「a.md」の採用を取り消しました",
+        text: "改善案「索引の確認を足す」の採用を取り消しました",
         tone: null,
         where: null,
         detail: null,
@@ -331,10 +359,10 @@ describe("改善案の進捗のできごとの言葉", () => {
       },
     ],
     [
-      "item_rejected は却下したパスと理由を書く",
-      proposalEvent({ kind: "item_rejected", path: "a.md", reason: "要らない" }),
+      "rejected は改善案を却下したことと理由を書く",
+      proposalEvent({ kind: "rejected", reason: "要らない" }),
       {
-        text: "改善案「索引の確認を足す」の「a.md」を却下しました",
+        text: "改善案「索引の確認を足す」を却下しました",
         tone: null,
         where: null,
         detail: "理由: 要らない",
@@ -423,55 +451,53 @@ describe("引用とファイル全体とコメントの言葉", () => {
     expect(quoteHeading({ source: "background", lines: ["a"] })).toBe("変更の背景を引用");
   });
 
-  it("コメントの行は件数と状態の文を返し、返信中は doing の色にする", () => {
-    expect(commentLineWords({ comments: [], replying: false })).toEqual({
-      count: "コメント 0 件",
-      state: null,
+  it("入力欄のラベルと placeholder と空のときの案内の文を返す", () => {
+    expect(inputLabels).toEqual({
+      comment: "コメント",
+      rejectReason: "却下の理由 (必須)",
+      failureChat: "失敗を AI と直す",
+      pickLimit: "拾う会話の件数",
     });
-    expect(
-      commentLineWords({
-        comments: [
-          {
-            id: "c1",
-            author: "developer",
-            body: "a",
-            quote: null,
-            changedDiff: false,
-            failed: false,
-            createdAt: 1,
-          },
-          {
-            id: "c2",
-            author: "ai",
-            body: "b",
-            quote: null,
-            changedDiff: false,
-            failed: false,
-            createdAt: 2,
-          },
-        ],
-        replying: false,
-      }),
-    ).toEqual({ count: "コメント 2 件", state: { text: "AI が返信しました", tone: "muted" } });
-    expect(
-      commentLineWords({
-        comments: [
-          {
-            id: "c1",
-            author: "developer",
-            body: "a",
-            quote: null,
-            changedDiff: false,
-            failed: false,
-            createdAt: 1,
-          },
-        ],
-        replying: true,
-      }),
-    ).toEqual({
-      count: "コメント 1 件",
-      state: { text: "AI が返信しています…", tone: "doing" },
+    expect(inputPlaceholders).toEqual({
+      comment: "コメントを書く",
+      rejectReason: "却下の理由 (必須)",
+      failureChat: "失敗の原因や直し方を AI に書く",
+      pickLimit: "空なら全部",
+      pickLimitStopped: "件数 (必須)",
     });
+    expect(commentEmptyText).toBe("まだコメントはありません。コメントを書くと、AI が返信します");
+    expect(commentEmptyHint).toBe("コメントを書くと送れる");
+    expect(rejectEmptyHint).toBe("理由を書くと却下できる");
+    expect(emptyMessage()).toBe(
+      "閉じた会話から教訓を拾い、同じ教訓が別々の会話で 2 回見つかると、改善案になります。04:00 を待たずに作るときは「今すぐまとめる」を押します。",
+    );
+    expect(conflictResolvedTitle).toBe("コンフリクトを自動で直して提案しなおしました");
+    expect(conflictResolvedDescription).toBe(
+      "最新の内容に合わせて差分を直しました。ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています。読んでから改善案を採用するか却下するかを選んでください",
+    );
+  });
+
+  it("変更の背景は箇条書きの項目と下の行に分けて読む", () => {
+    expect(
+      parseBackground(
+        [
+          "- **索引を確かめる**",
+          "  当てはまる場面: 検索を足すとき",
+          "  根拠 (在庫の会話): 索引が無かった",
+          "",
+          "直した理由: 衝突を直した",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      {
+        statement: "索引を確かめる",
+        lines: [
+          { label: "当てはまる場面", value: "検索を足すとき" },
+          { label: "根拠 (在庫の会話)", value: "索引が無かった" },
+        ],
+      },
+      { statement: "直した理由", lines: [{ label: null, value: "衝突を直した" }] },
+    ]);
   });
 
   it("ファイル全体の注記は変更後のファイルと削除したファイルで書き分ける", () => {
@@ -479,5 +505,7 @@ describe("引用とファイル全体とコメントの言葉", () => {
       "ファイル全体 · 12 行 (変更後のファイル。削除した行は元の位置に差し込む)",
     );
     expect(fileViewNote(3, true)).toBe("ファイル全体 · 3 行 (変更前のファイル)");
+    expect(fileViewNote(0, false)).toBe("ファイル全体 · 0 行");
+    expect(fileViewNote(0, true)).toBe("ファイル全体 · 0 行");
   });
 });

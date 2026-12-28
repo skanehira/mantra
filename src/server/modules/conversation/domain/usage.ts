@@ -134,6 +134,7 @@ function purposeOf(purpose: string): UsagePurpose {
     case "improvement_failure_reply":
     case "improvement_reapply_files":
     case "improvement_reapply_edits":
+    case "improvement_rebase":
     case "criteria_update":
       return "improvement";
     default:

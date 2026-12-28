@@ -27,6 +27,7 @@ import {
 } from "../../../../shared/api/improvements";
 import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { changeBackground, itemCautions } from "../../../../shared/improvements/background";
+import { diffHashFromDiffFiles } from "../../../../shared/improvements/diff-hash";
 import { improvementKindForLesson } from "../../../../shared/lessons/kind";
 import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
 
@@ -38,7 +39,7 @@ type FileLines = (
   head: string,
   path: string,
 ) => Promise<DiffFileLines | null>;
-const defaultStates: ImprovementState[] = ["open", "applying"];
+const defaultStates: ImprovementState[] = ["open", "adopted", "applying"];
 export const maxFileLines = 5000;
 export type ImprovementFileResult =
   | { kind: "ok"; file: ImprovementFile }
@@ -187,37 +188,39 @@ export function createImprovementReader(
     const fileByPath = new Map((files ?? []).map((file) => [file.path, file]));
     const itemList: ImprovementItemView[] = itemRows.map((item) => {
       const file = fileByPath.get(item.path) ?? emptyDiff(item.path);
-      const why = changeBackground({
-        source: row.source,
-        lessons: improvementLessonsList.map((lesson) => ({
-          statement: lesson.statement,
-          appliesWhen: lesson.appliesWhen,
-          evidence: lesson.evidence,
-        })),
-        judgments,
-        error: item.error,
-        loosensVerification: row.loosensVerification,
-        justification: row.justification,
-      });
       return {
         id: item.id,
         path: item.path,
-        state: item.state,
         conflictResolved: item.conflictResolved,
         replying: item.replyingSince !== null,
-        rejectReason: item.rejectReason,
         error: item.error,
         range: rangeOf(file),
-        loosensVerification: row.loosensVerification,
-        justification: row.justification,
-        why,
-        cautions: itemCautions({
-          loosensVerification: row.loosensVerification,
-          justification: row.justification,
-        }),
         diff: file,
         comments: commentsByItem.get(item.id) ?? [],
       };
+    });
+    const errors = [
+      ...new Set(
+        itemRows
+          .map((item) => item.error)
+          .filter((error): error is string => error !== null && error.trim() !== ""),
+      ),
+    ];
+    const why = changeBackground({
+      source: row.source,
+      lessons: improvementLessonsList.map((lesson) => ({
+        statement: lesson.statement,
+        appliesWhen: lesson.appliesWhen,
+        evidence: lesson.evidence,
+      })),
+      judgments,
+      error: errors.length > 0 ? errors.join("\n") : null,
+      loosensVerification: false,
+      justification: null,
+    });
+    const cautions = itemCautions({
+      loosensVerification: row.loosensVerification,
+      justification: row.justification,
     });
     const applied = row.state === "applied";
     return {
@@ -234,8 +237,12 @@ export function createImprovementReader(
       branch: row.branch ?? "",
       baseCommit: row.baseCommit ?? "",
       headCommit: row.headCommit ?? "",
+      diffHash: diffHashFromDiffFiles(files ?? []),
       state: row.state,
+      rejectReason: row.rejectReason,
       loosensVerification: row.loosensVerification,
+      why,
+      cautions,
       createdAt: row.createdAt,
       appliedCommit: applied ? row.appliedCommit : null,
       lessons: improvementLessonsList,

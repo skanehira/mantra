@@ -13,18 +13,26 @@ import {
   commitMessage,
   editableRange,
   latestDeveloperMessage,
+  loosensByFullChanges,
+  overlappingPaths,
   parsePaths,
   readableRange,
+  verificationFile,
 } from "../domain/improvements";
+import { diffPaths } from "../../../../shared/improvements/diff-hash";
 import type { ImprovementItemRow, ImprovementRepository } from "../domain/improvements";
-import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
+import {
+  improvementLessons,
+  itemBackground,
+  itemEditPaths,
+  otherPendingFiles,
+} from "./improvement-context";
 import {
   commentWorkspaceId,
   improvementWorkspace,
   workspacePrompt,
   workspaceRoots,
 } from "./improvement-workspace";
-import { recomputeImprovement } from "./improvement-items";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementSessionRunner } from "./improvement-session";
@@ -34,6 +42,7 @@ export type CommentDependencies = {
   git: ImprovementGit;
   session: ImprovementSessionRunner;
   queue: ImprovementQueue;
+  rebasing: ReadonlySet<string>;
   id: () => string;
   now: () => number;
   changed: (id: string) => void;
@@ -66,7 +75,6 @@ export function createImprovementComments(deps: CommentDependencies) {
         failed: true,
         createdAt: at,
       });
-      recomputeImprovement(repo, item.improvementId, at);
     });
     deps.changed(item.improvementId);
   }
@@ -102,7 +110,7 @@ export function createImprovementComments(deps: CommentDependencies) {
       const { comment, thread } = latestDeveloperMessage(before);
       const quote = before.findLast((entry) => entry.author === "developer")?.quote ?? null;
       const lessons = improvementLessons(repo, improvement.id);
-      const why = itemBackground(repo, improvement, item, lessons);
+      const why = itemBackground(repo, improvement, lessons);
       const diffResult = await git.diff(repositoryPath, baseCommit, headCommit, item.path);
       const diff = diffResult.isOk() ? diffResult.value : "";
       const saved = item.session;
@@ -131,6 +139,17 @@ export function createImprovementComments(deps: CommentDependencies) {
         headCommit,
         async (workspacePath): Promise<Result<void, string>> => {
           const info = workspacePrompt(workspacePath, scope, { editable, readable });
+          const baseContents = new Map<string, string | null>();
+          const currentContents = new Map<string, string | null>();
+          if (improvement.target === "harness") {
+            const fullDiff = await git.diff(repositoryPath, baseCommit, headCommit);
+            if (fullDiff.isOk()) {
+              for (const path of diffPaths(fullDiff.value).filter(verificationFile)) {
+                baseContents.set(path, await git.readFileAt(workspacePath, baseCommit, path));
+                currentContents.set(path, await git.readFile(workspacePath, path));
+              }
+            }
+          }
           const context = {
             criteria: criteria.value.text,
             target: improvement.target,
@@ -176,17 +195,41 @@ export function createImprovementComments(deps: CommentDependencies) {
               try {
                 const value = JSON.parse(text) as { edits?: { path?: unknown }[] | null };
                 for (const edit of Array.isArray(value.edits) ? value.edits : [])
-                  if (typeof edit?.path === "string")
+                  if (typeof edit?.path === "string") {
                     read.set(edit.path, await git.readFile(workspacePath, edit.path));
+                    if (
+                      improvement.target === "harness" &&
+                      verificationFile(edit.path) &&
+                      !baseContents.has(edit.path)
+                    ) {
+                      baseContents.set(
+                        edit.path,
+                        await git.readFileAt(workspacePath, baseCommit, edit.path),
+                      );
+                      currentContents.set(edit.path, read.get(edit.path) ?? null);
+                    }
+                  }
               } catch {
                 read.clear();
               }
-              return checkCommentReply(text, attempt, {
+              const checked = checkCommentReply(text, attempt, {
                 target: improvement.target,
                 source: improvement.source,
                 paths,
                 read: (path) => read.get(path) ?? null,
+                appLoosens: (changes) =>
+                  loosensByFullChanges(improvement.target, baseContents, currentContents, changes),
               });
+              if (checked.isErr()) return checked;
+              if (checked.value.changes) {
+                const otherFiles = otherPendingFiles(repo, repositoryPath, improvement.id);
+                const overlap = overlappingPaths([...checked.value.changes.keys()], otherFiles);
+                if (overlap.length > 0)
+                  return err(
+                    `変えるファイルが同じリポジトリのほかの未反映の案と重なります: ${overlap.join(", ")}`,
+                  );
+              }
+              return checked;
             },
           });
           if (checked.isErr()) return err(checked.error.message);
@@ -224,6 +267,11 @@ export function createImprovementComments(deps: CommentDependencies) {
                 updatedAt: at,
                 ...(sessionRecord ? { session: sessionRecord } : {}),
               });
+              for (const path of fixedPaths) {
+                const fixedItem = repo.items(improvement.id).find((entry) => entry.path === path);
+                if (fixedItem && fixedItem.conflictResolved)
+                  repo.updateItem(fixedItem.id, { conflictResolved: false, updatedAt: at });
+              }
               repo.addComment({
                 id: id(),
                 itemId: item.id,
@@ -241,7 +289,6 @@ export function createImprovementComments(deps: CommentDependencies) {
                   kind: "diff_fixed",
                   path,
                 });
-              recomputeImprovement(repo, improvement.id, at);
             });
           } else {
             repo.transaction(() => {
@@ -262,7 +309,6 @@ export function createImprovementComments(deps: CommentDependencies) {
                 failed: false,
                 createdAt: at,
               });
-              recomputeImprovement(repo, improvement.id, at);
             });
           }
           deps.changed(improvement.id);
@@ -288,10 +334,11 @@ export function createImprovementComments(deps: CommentDependencies) {
       if (!item) return err(improvementErrors.itemNotFound);
       const improvement = repo.get(item.improvementId);
       if (!improvement) return err(improvementErrors.notFound);
-      if (item.replyingSince !== null) return err(improvementErrors.replying);
-      if (item.state === "applying") return err(improvementErrors.applying);
-      if (item.state !== "open" && item.state !== "adopted")
+      if (improvement.state === "applying") return err(improvementErrors.applying);
+      if (improvement.state !== "open" && improvement.state !== "adopted")
         return err(improvementErrors.itemUnavailable);
+      if (deps.rebasing.has(improvement.id)) return err(improvementErrors.rebasing);
+      if (item.replyingSince !== null) return err(improvementErrors.replying);
       const at = deps.now();
       const comment = {
         id: id(),

@@ -144,13 +144,7 @@ it("（US-089）改善案の進捗の画面は、回の種類と開始時刻、�
     proposalEvents: [
       proposal("p1", "open", { kind: "created", lessons: 2 }, "索引の確認を足す", 204),
       proposal("p2", "applied", { kind: "apply_succeeded", count: 2 }, "索引の確認を足す", 203),
-      proposal(
-        "p3",
-        "rejected",
-        { kind: "item_rejected", path: "a.md", reason: "要らない" },
-        "別の案",
-        202,
-      ),
+      proposal("p3", "rejected", { kind: "rejected", reason: "要らない" }, "別の案", 202),
       proposal(
         "p4",
         "open",
@@ -214,8 +208,8 @@ it("（US-089）改善案の進捗の画面は、回の種類と開始時刻、�
       .getByText("改善案「索引の確認を足す」の変更 2 件を反映しました")
       .className.includes("text-done"),
   ).toBe(true);
-  expect(proposalRow("改善案「別の案」の「a.md」を却下しました")?.textContent).toBe(
-    "T202改善案「別の案」の「a.md」を却下しました理由: 要らない",
+  expect(proposalRow("改善案「別の案」を却下しました")?.textContent).toBe(
+    "T202改善案「別の案」を却下しました理由: 要らない",
   );
   expect(
     screen.getByText("改善案「失敗した案」の反映に失敗しました").className.includes("text-wait"),
@@ -231,12 +225,12 @@ it("（US-089）改善案の進捗の画面は、回の種類と開始時刻、�
   expect(
     follows(
       screen.getByText("改善案「索引の確認を足す」の変更 2 件を反映しました"),
-      screen.getByText("改善案「別の案」の「a.md」を却下しました"),
+      screen.getByText("改善案「別の案」を却下しました"),
     ),
   ).toBe(true);
   expect(
     follows(
-      screen.getByText("改善案「別の案」の「a.md」を却下しました"),
+      screen.getByText("改善案「別の案」を却下しました"),
       screen.getByText("改善案「失敗した案」の反映に失敗しました"),
     ),
   ).toBe(true);
@@ -279,14 +273,10 @@ it("（US-089）進捗の画面の改善案の動きの行で Enter を押すと
     round: round({ events: [picked("r1", 150, "注文", 1)] }),
     proposalEvents: [
       proposal("p-open", "open", { kind: "created", lessons: 1 }, "案 A"),
+      proposal("p-adopted", "adopted", { kind: "adopted" }, "案 E"),
       proposal("p-applying", "applying", { kind: "apply_started", count: 1 }, "案 B"),
       proposal("p-applied", "applied", { kind: "apply_succeeded", count: 1 }, "案 C"),
-      proposal(
-        "p-rejected",
-        "rejected",
-        { kind: "item_rejected", path: "a.md", reason: "要らない" },
-        "案 D",
-      ),
+      proposal("p-rejected", "rejected", { kind: "rejected", reason: "要らない" }, "案 D"),
     ],
     proposalEventsMore: false,
   };
@@ -306,6 +296,11 @@ it("（US-089）進捗の画面の改善案の動きの行で Enter を押すと
   expect(navigate).toHaveBeenLastCalledWith("/improvements/imp-p-open");
   vi.mocked(navigate).mockClear();
   await press("j");
+  expect(current()?.textContent).toBe("T200改善案「案 E」を採用しました");
+  await press("Enter");
+  expect(navigate).toHaveBeenLastCalledWith("/improvements/imp-p-adopted");
+  vi.mocked(navigate).mockClear();
+  await press("j");
   expect(current()?.textContent).toBe("T200改善案「案 B」の変更 1 件を反映しています");
   await press("Enter");
   expect(navigate).toHaveBeenLastCalledWith("/improvements/imp-p-applying");
@@ -315,13 +310,13 @@ it("（US-089）進捗の画面の改善案の動きの行で Enter を押すと
   await press("Enter");
   expect(navigate).not.toHaveBeenCalled();
   await press("j");
-  expect(current()?.textContent).toBe("T200改善案「案 D」の「a.md」を却下しました理由: 要らない");
+  expect(current()?.textContent).toBe("T200改善案「案 D」を却下しました理由: 要らない");
   await press("Enter");
   expect(navigate).not.toHaveBeenCalled();
   await press("j");
-  expect(current()?.textContent).toBe("T200改善案「案 D」の「a.md」を却下しました理由: 要らない");
+  expect(current()?.textContent).toBe("T200改善案「案 D」を却下しました理由: 要らない");
   await press("G");
-  expect(current()?.textContent).toBe("T200改善案「案 D」の「a.md」を却下しました理由: 要らない");
+  expect(current()?.textContent).toBe("T200改善案「案 D」を却下しました理由: 要らない");
   await press("k");
   expect(current()?.textContent).toBe("T200改善案「案 C」の変更 1 件を反映しました");
   await press("g");

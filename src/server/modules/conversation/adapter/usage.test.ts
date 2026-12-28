@@ -529,6 +529,7 @@ it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会
         "comment_reply",
         "failure_reply",
         "reapply_edits",
+        "rebase",
         "criteria_update",
         "files",
         "comment_files",
@@ -562,7 +563,7 @@ it("アプリの AI 呼び出しはプロジェクトの合計に含めず、会
   expect(all.projects).toEqual([]);
   expect(all.agents[0].appCalls.purposes).toEqual([
     { purpose: "title", tokens5h: 35, tokens7d: 35 },
-    { purpose: "improvement", tokens5h: 20, tokens7d: 20 },
+    { purpose: "improvement", tokens5h: 22, tokens7d: 22 },
     { purpose: "task_category", tokens5h: 5, tokens7d: 5 },
     { purpose: "lesson_consolidate", tokens5h: 4, tokens7d: 4 },
     { purpose: "harness_diff", tokens5h: 3, tokens7d: 3 },

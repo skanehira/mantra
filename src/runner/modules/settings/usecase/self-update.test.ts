@@ -597,7 +597,7 @@ const dbBusyCases: { name: string; setup: (f: ReturnType<typeof setup>) => void 
     setup: (f) =>
       f.database.sqlite
         .prepare(
-          "INSERT INTO improvement_items (id, improvement_id, path, state, replying_since, created_at, updated_at) VALUES ('i1', 'x', 'a.ts', 'open', 1, 1, 1)",
+          "INSERT INTO improvement_items (id, improvement_id, path, replying_since, created_at, updated_at) VALUES ('i1', 'x', 'a.ts', 1, 1, 1)",
         )
         .run(),
   },

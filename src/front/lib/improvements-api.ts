@@ -8,7 +8,6 @@ import {
   type ImprovementComment,
   type Improvement,
   type ImprovementFile,
-  type ImprovementQuote,
   type ImprovementsProgress,
   type ImprovementsResponse,
 } from "../../shared/api/improvements";
@@ -78,6 +77,7 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       body: JSON.stringify(body ?? {}),
     });
   const itemUrl = (id: string) => `/api/improvement-items/${encodeURIComponent(id)}`;
+  const improvementUrl = (id: string) => `/api/improvements/${encodeURIComponent(id)}`;
   return {
     list: async (): Promise<ImprovementsResponse> =>
       improvementsResponseSchema.parse(await request("/api/improvements")),
@@ -85,21 +85,22 @@ export function createImprovementsApi(fetcher: typeof fetch) {
       improvementSchema.parse(await request(`/api/improvements/${encodeURIComponent(id)}`)),
     progress: async (): Promise<ImprovementsProgress> =>
       improvementsProgressSchema.parse(await request("/api/improvements/progress")),
-    adopt: async (itemId: string, adopted: boolean) =>
-      (await post(`${itemUrl(itemId)}/adopt`, { adopted })) as { state: "adopted" | "open" },
-    reject: async (itemId: string, reason: string) =>
-      (await post(`${itemUrl(itemId)}/reject`, { reason })) as { state: "rejected" },
-    comment: async (
-      itemId: string,
-      body: string,
-      quote: ImprovementQuote | null = null,
-    ): Promise<{ comment: ImprovementComment }> =>
-      commentSchema.parse(await post(`${itemUrl(itemId)}/comments`, { body, quote })),
+    adopt: async (improvementId: string, adopted: boolean) =>
+      (await post(`${improvementUrl(improvementId)}/adopt`, { adopted })) as {
+        state: "adopted" | "open";
+      },
+    reject: async (improvementId: string, reason: string) =>
+      (await post(`${improvementUrl(improvementId)}/reject`, { reason })) as { state: "rejected" },
+    comment: async (itemId: string, body: string): Promise<{ comment: ImprovementComment }> =>
+      commentSchema.parse(await post(`${itemUrl(itemId)}/comments`, { body })),
     file: async (itemId: string): Promise<ImprovementFile> =>
       improvementFileSchema.parse(await request(`${itemUrl(itemId)}/file`)),
-    apply: async (items: readonly { itemId: string; headCommit: string }[], retryRunId?: string) =>
+    apply: async (
+      improvements: readonly { improvementId: string; diffHash: string }[],
+      retryRunId?: string,
+    ) =>
       (await post("/api/improvements/apply", {
-        items,
+        improvements,
         ...(retryRunId ? { retryRunId } : {}),
       })) as { runId: string; state: "applying" },
     failureMessage: async (

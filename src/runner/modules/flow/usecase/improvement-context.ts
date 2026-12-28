@@ -1,9 +1,5 @@
 import { changeBackground } from "../../../../shared/improvements/background";
-import type {
-  ImprovementItemRow,
-  ImprovementRepository,
-  ImprovementRow,
-} from "../domain/improvements";
+import type { ImprovementRepository, ImprovementRow } from "../domain/improvements";
 import type { RecordedLesson } from "../domain/lessons";
 
 export function improvementLessons(
@@ -19,9 +15,16 @@ export function improvementLessons(
 export function itemBackground(
   repo: ImprovementRepository,
   improvement: ImprovementRow,
-  item: ImprovementItemRow,
   lessons = improvementLessons(repo, improvement.id),
 ): string {
+  const errors = [
+    ...new Set(
+      repo
+        .items(improvement.id)
+        .map((item) => item.error)
+        .filter((error): error is string => error !== null && error.trim() !== ""),
+    ),
+  ];
   return changeBackground({
     source: improvement.source,
     lessons: lessons.map((lesson) => ({
@@ -36,10 +39,21 @@ export function itemBackground(
       title: judgment.title,
       reason: judgment.reason,
     })),
-    error: item.error,
+    error: errors.length > 0 ? errors.join("\n") : null,
     loosensVerification: improvement.loosensVerification,
     justification: improvement.justification,
   });
+}
+
+export function otherPendingFiles(
+  repo: ImprovementRepository,
+  repositoryPath: string,
+  excludeImprovementId: string,
+): string[] {
+  return repo
+    .existing()
+    .filter((row) => row.repositoryPath === repositoryPath && row.id !== excludeImprovementId)
+    .flatMap((row) => row.files);
 }
 
 export function itemEditPaths(

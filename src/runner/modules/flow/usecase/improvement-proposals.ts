@@ -18,6 +18,7 @@ import {
   groupingPrompt,
   hasFlaggedEvidence,
   insidePaths,
+  overlappingPaths,
   parsePaths,
   readableRange,
   skipEffect,
@@ -54,6 +55,7 @@ export type ProposalDependencies = {
   harnessAvailable: () => boolean;
   changed: (id: string) => void;
   stateChanged: () => void;
+  rebasing?: ReadonlySet<string>;
 };
 
 type Round = NonNullable<LessonDependencies["round"]>;
@@ -99,13 +101,18 @@ export function createImprovementProposals(deps: ProposalDependencies) {
     return repo
       .existing()
       .filter(
-        (row) => row.target === target && (target !== "project" || row.projectId === projectId),
+        (row) =>
+          row.source === "lessons" &&
+          (row.state === "open" || row.state === "adopted") &&
+          row.target === target &&
+          (target !== "project" || row.projectId === projectId),
       );
   }
 
-  function existingFilesNow(target: ImprovementTarget, projectId: string | null, exclude?: string) {
-    return existingPool(target, projectId)
-      .filter((row) => row.id !== exclude)
+  function existingFilesNow(repositoryPath: string, exclude?: string) {
+    return repo
+      .existing()
+      .filter((row) => row.repositoryPath === repositoryPath && row.id !== exclude)
       .flatMap((row) => row.files);
   }
 
@@ -280,7 +287,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       projectName: options.projectName,
       personalPaths: paths,
       source: "lessons",
-      existingFiles: existingFilesNow(options.target, options.projectId, attach?.id),
+      existingFiles: existingFilesNow(repoDir.path, attach?.id),
     };
     const flagged = hasFlaggedEvidence(targetLessons);
     const ruleExistsAllowed = !attachMode && !flagged;
@@ -291,7 +298,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       id,
       tip,
       async (workspace): Promise<Result<DraftOutcome, string>> => {
-        const existingFiles = existingFilesNow(options.target, options.projectId, attach?.id);
+        const existingFiles = existingFilesNow(repoDir.path, attach?.id);
         const checked = await session.run({
           purpose: "improvement_edits",
           cwd: workspace,
@@ -369,9 +376,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             if (result.isErr()) return result;
             if ("skip" in result.value) return ok(result.value);
             const changed = [...result.value.changes.keys()];
-            const overlap = changed.filter((path) =>
-              existingFilesNow(options.target, options.projectId, attach?.id).includes(path),
-            );
+            const overlap = overlappingPaths(changed, existingFilesNow(repoDir.path, attach?.id));
             if (overlap.length > 0)
               return err(
                 `変えるファイルが、ほかのレビュー待ちの案と同じです: ${overlap.join(", ")}`,
@@ -392,7 +397,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
         if ("skip" in checked.value) return ok({ kind: "skip", skip: checked.value.skip });
         const { proposal, changes } = checked.value;
         const draftPaths = [...changes.keys()];
-        const preOverlap = draftPaths.filter((path) => reservedPaths(repoDir.path).has(path));
+        const preOverlap = overlappingPaths(draftPaths, [...reservedPaths(repoDir.path)]);
         if (preOverlap.length > 0) {
           deps.lessons.log(
             `変えるファイルが他の操作の予約と重なったため、案を保存せずに次の回に回します: ${preOverlap.join(", ")}`,
@@ -418,8 +423,9 @@ export function createImprovementProposals(deps: ProposalDependencies) {
             git.changedPaths(repoDir.path, tip, headCommit),
           );
           if (changedPaths.length === 0) return err("差分が空です。");
-          const saveOverlap = draftPaths.filter((path) =>
-            existingFilesNow(options.target, options.projectId, attach?.id).includes(path),
+          const saveOverlap = overlappingPaths(
+            draftPaths,
+            existingFilesNow(repoDir.path, attach?.id),
           );
           if (saveOverlap.length > 0) {
             deps.lessons.log(
@@ -430,7 +436,8 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           if (attach) {
             const current = repo.get(attach.id);
             const busy = repo.items(attach.id).some((item) => item.replyingSince !== null);
-            if (!current || current.state !== "open" || busy) return ok({ kind: "defer" });
+            if (!current || current.state !== "open" || busy || deps.rebasing?.has(attach.id))
+              return ok({ kind: "defer" });
           }
           const updatedBranch = await serializedGit(repoDir.path, () =>
             git.updateBranch(repoDir.path, branch, headCommit),
@@ -490,6 +497,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
               justification: proposal.justification,
               judgments: null,
               state: "open",
+              rejectReason: null,
               appliedCommit: null,
               appliedAt: null,
               createdAt: at,
@@ -649,6 +657,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       justification: null,
       judgments,
       state: "open",
+      rejectReason: null,
       appliedCommit: null,
       appliedAt: null,
       createdAt: at,
@@ -971,6 +980,7 @@ export function createImprovementProposals(deps: ProposalDependencies) {
                       groupLessons,
                       existingForPrompt,
                       workspacePrompt(workspace, scope, { editable, readable }),
+                      existingFilesNow(targetRepository.path),
                     ),
                     resumePrompt: "",
                     validate: (text) => validateGrouping(text, groupLessons, existingForPrompt),

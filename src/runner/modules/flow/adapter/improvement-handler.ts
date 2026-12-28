@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Result } from "neverthrow";
 import {
-  adoptImprovementItemSchema,
+  adoptImprovementSchema,
   applyImprovementsSchema,
   failureMessageSchema,
   improvementErrors,
@@ -105,10 +105,10 @@ export function createImprovementHandler(deps: {
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success)
-        return c.json(invalid("反映する変更の単位と改善案の commit を指定してください。"), 400);
+        return c.json(invalid("反映する改善案と差分のハッシュを指定してください。"), 400);
       const refused = gated(c);
       if (refused) return refused;
-      return withWork(() => reply(deps.operations.apply(input.data), 202));
+      return withWork(async () => reply(await deps.operations.apply(input.data), 202));
     })
     .post("/improvements/apply/:runId/messages", async (c) => {
       const parsed = failureMessageSchema.safeParse(await c.req.json().catch(() => null));
@@ -122,15 +122,17 @@ export function createImprovementHandler(deps: {
         reply(deps.failureChat.submit(c.req.param("runId"), parsed.data.body), 202),
       );
     })
-    .post("/improvement-items/:id/adopt", async (c) => {
-      const input = adoptImprovementItemSchema.safeParse(await c.req.json().catch(() => null));
+    .post("/improvements/:id/adopt", async (c) => {
+      const input = adoptImprovementSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);
       return withWork(() => reply(deps.items.adopt(c.req.param("id"), input.data.adopted), 200));
     })
-    .post("/improvement-items/:id/reject", async (c) => {
+    .post("/improvements/:id/reject", async (c) => {
       const value = validatedItemText(await c.req.json().catch(() => null), "reason");
       if ("error" in value) return c.json(invalid(value.error), 400);
-      return withWork(() => reply(deps.items.reject(c.req.param("id"), value.value), 200));
+      return withWork(async () =>
+        reply(await deps.items.reject(c.req.param("id"), value.value), 200),
+      );
     })
     .post("/improvement-items/:id/comments", async (c) => {
       const value = validatedCommentInput(await c.req.json().catch(() => null));

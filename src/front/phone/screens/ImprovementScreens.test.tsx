@@ -18,6 +18,7 @@ import { inboxFixture } from "../../lib/inbox.test-support";
 import { fullMotion } from "../../components/working-line";
 import { createMemoryNavigation } from "../phone.test-support";
 import { createSectionStore } from "../section-store";
+import { conflictResolvedDescription, conflictResolvedTitle } from "../../lib/improvement-words";
 import {
   ImprovementScreen,
   ImprovementsListScreen,
@@ -31,16 +32,10 @@ afterEach(cleanup);
 const item = (id: string, extra: Partial<ImprovementItemView> = {}): ImprovementItemView => ({
   id,
   path: `${id}.md`,
-  state: "open" as const,
   conflictResolved: false,
   replying: false,
-  rejectReason: null,
   error: null,
   range: { start: 1, end: 2 },
-  loosensVerification: false,
-  justification: null,
-  why: "- **索引を確かめる**\n  当てはまる場面: 検索を足すとき",
-  cautions: [],
   diff: {
     path: `${id}.md`,
     status: "modified",
@@ -86,8 +81,12 @@ const improvement = (id: string, extra: Partial<Improvement> = {}): Improvement 
   branch: "main",
   baseCommit: "b",
   headCommit: `${id}-head`,
+  diffHash: `${id}-hash`,
   state: "open",
+  rejectReason: null,
   loosensVerification: false,
+  why: "- **索引を確かめる**\n  当てはまる場面: 検索を足すとき",
+  cautions: [],
   createdAt: 1000,
   appliedCommit: null,
   lessons: [],
@@ -244,20 +243,42 @@ it("（US-028）一覧の改善案の帯は、セクションの上に出る", a
   );
 });
 
-it("（US-089）スマホで変更の単位を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる", async () => {
+it("（US-089）スマホの改善案の画面は、コンフリクトを自動で直したブロックを反映のボタンの下に出し、conflictResolved が偽になると消す", async () => {
+  const view = await mount({
+    improvements: [
+      improvement("a", {
+        items: [item("a-i", { conflictResolved: true, range: { start: 2, end: 3 } })],
+      }),
+    ],
+  });
+  const apply = screen.getByRole("button", { name: "未反映分をまとめて反映する" });
+  const title = screen.getByText(conflictResolvedTitle);
+  expect(screen.getByText("改善案「改善案 a」 · a-i.md 行 2〜3")).toBeTruthy();
+  expect(screen.getByText(conflictResolvedDescription)).toBeTruthy();
+  expect((apply.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(
+    true,
+  );
+  view.state.improvements[0]!.items[0]!.conflictResolved = false;
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  await waitFor(() => expect(screen.queryByText(conflictResolvedTitle)).toBeNull());
+});
+
+it("（US-089）スマホで改善案を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる", async () => {
   const view = await mount();
   vi.mocked(view.api.adopt).mockImplementation(async () => {
-    view.state.improvements[0]!.items[0]!.state = "adopted";
+    view.state.improvements[0]!.state = "adopted";
     return { state: "adopted" };
   });
   await act(async () => {
     fireEvent.click(screen.getAllByRole("button", { name: "採用する" })[0]!);
   });
-  expect(view.api.adopt).toHaveBeenCalledWith("a-i", true);
+  expect(view.api.adopt).toHaveBeenCalledWith("a", true);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "未反映分をまとめて反映する" }));
   });
-  expect(view.api.apply).toHaveBeenCalledWith([{ itemId: "a-i", headCommit: "a-head" }]);
+  expect(view.api.apply).toHaveBeenCalledWith([{ improvementId: "a", diffHash: "a-hash" }]);
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
@@ -274,30 +295,40 @@ it("（US-089）スマホで反映が終わると反映した件数の完了の�
       finishedAt: 2,
     },
   });
-  expect(screen.getByText("1 件の変更を反映しました")).toBeTruthy();
-  expect(screen.getByText("1 件の変更を反映しました").closest("[data-apply-done]")).not.toBeNull();
+  expect(screen.getByText("1 件の改善案を反映しました")).toBeTruthy();
+  expect(
+    screen.getByText("1 件の改善案を反映しました").closest("[data-apply-done]"),
+  ).not.toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-  expect(screen.queryByText("1 件の変更を反映しました")).toBeNull();
+  expect(screen.queryByText("1 件の改善案を反映しました")).toBeNull();
 });
 
-it("変更の単位ごとに却下・採用・コメントのボタンを出し、最初の変更の単位だけ開く", async () => {
+it("改善案ごとに却下・採用のボタンを出し、変更の単位ごとにコメントのボタンを出し、最初の変更の単位だけ開く", async () => {
   await mount();
   expect(screen.getByText("改善案 a")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "却下する" })).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "採用する" })).toHaveLength(2);
-  expect(screen.getAllByRole("button", { name: "コメントする" })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: "コメントする" })).toHaveLength(1);
   expect(screen.getAllByText("-古い").length).toBeGreaterThanOrEqual(1);
-  expect(screen.getByText("索引を確かめる")).toBeTruthy();
+  expect(screen.getAllByText("索引を確かめる").length).toBeGreaterThan(0);
   expect(screen.queryByText(/\*\*/)).toBeNull();
-  expect(screen.getByText("改善案 b").closest("button")!.getAttribute("aria-expanded")).toBe(
+  expect(screen.getByRole("button", { name: /a-i\.md/ }).getAttribute("aria-expanded")).toBe(
+    "true",
+  );
+  expect(screen.getByRole("button", { name: /b-i\.md/ }).getAttribute("aria-expanded")).toBe(
     "false",
   );
 });
 
-it("（US-089）スマホの却下のシートは理由を書くまで却下できず、書くと却下を送って一覧へ戻る", async () => {
+it("（US-089）スマホの却下のシートは理由を書くまで却下できず、書くと却下を送って改善案を画面から消す", async () => {
   const view = await mount();
+  vi.mocked(view.api.reject).mockImplementation(async () => {
+    view.state.improvements = view.state.improvements.filter((entry) => entry.id !== "a");
+    return { state: "rejected" };
+  });
   fireEvent.click(screen.getAllByRole("button", { name: "却下する" })[0]!);
   const sheet = screen.getByRole("dialog", { name: "却下の理由" });
+  expect(within(sheet).getByText("改善案 a")).toBeTruthy();
   expect(within(sheet).getByText("理由を書くと却下できる")).toBeTruthy();
   expect(within(sheet).getByRole("button", { name: "却下する" })).toBeDisabled();
   fireEvent.change(within(sheet).getByRole("textbox", { name: "却下の理由 (必須)" }), {
@@ -306,9 +337,10 @@ it("（US-089）スマホの却下のシートは理由を書くまで却下で�
   await act(async () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "却下する" }));
   });
-  expect(view.api.reject).toHaveBeenCalledWith("a-i", "要らない");
-  expect(view.replace).toHaveBeenCalledWith("/improvements");
+  expect(view.api.reject).toHaveBeenCalledWith("a", "要らない");
   expect(view.flash).toHaveBeenCalledWith("却下しました");
+  expect(screen.queryByRole("dialog", { name: "却下の理由" })).toBeNull();
+  expect(screen.queryByText("改善案 a")).toBeNull();
 });
 
 it("スマホで却下を送れなかったら、シートを開いたまま書いた理由を残し、シートの中に送れなかったことを出す", async () => {
@@ -343,6 +375,47 @@ it("スマホのコメントのシートは、空のあいだ送れず、書く�
   });
   expect(view.api.comment).toHaveBeenCalledWith("a-i", "質問です");
   expect(screen.queryByRole("dialog", { name: "コメント" })).toBeNull();
+});
+
+it("スマホの却下とコメントのシートは、送信に成功したあと開き直すと前の文が残っていない", async () => {
+  const view = await mount();
+  vi.mocked(view.api.reject).mockImplementation(async () => {
+    view.state.improvements = view.state.improvements.filter((entry) => entry.id !== "a");
+    return { state: "rejected" };
+  });
+  fireEvent.click(screen.getAllByRole("button", { name: "却下する" })[0]!);
+  const rejectSheet = screen.getByRole("dialog", { name: "却下の理由" });
+  fireEvent.change(within(rejectSheet).getByRole("textbox", { name: "却下の理由 (必須)" }), {
+    target: { value: "要らない" },
+  });
+  await act(async () => {
+    fireEvent.click(within(rejectSheet).getByRole("button", { name: "却下する" }));
+  });
+  expect(screen.queryByRole("dialog", { name: "却下の理由" })).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: "却下する" })[0]!);
+  const nextReject = screen.getByRole("dialog", { name: "却下の理由" });
+  expect(
+    (within(nextReject).getByRole("textbox", { name: "却下の理由 (必須)" }) as HTMLTextAreaElement)
+      .value,
+  ).toBe("");
+  fireEvent.click(within(nextReject).getByRole("button", { name: "やめる" }));
+  expect(screen.queryByRole("dialog", { name: "却下の理由" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /b-i\.md/ }));
+  fireEvent.click(screen.getByRole("button", { name: "コメントする" }));
+  const commentSheet = screen.getByRole("dialog", { name: "コメント" });
+  fireEvent.change(within(commentSheet).getByRole("textbox", { name: "コメント" }), {
+    target: { value: "質問です" },
+  });
+  await act(async () => {
+    fireEvent.click(within(commentSheet).getByRole("button", { name: "送る" }));
+  });
+  expect(screen.queryByRole("dialog", { name: "コメント" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "コメントする" }));
+  const nextComment = screen.getByRole("dialog", { name: "コメント" });
+  expect(
+    (within(nextComment).getByRole("textbox", { name: "コメント" }) as HTMLTextAreaElement).value,
+  ).toBe("");
 });
 
 it("前回の反映に失敗しているときは、失敗の一覧と「AI と直す」を出し、シートから会話を送れる", async () => {
@@ -548,8 +621,8 @@ it("改善案の ID を指定して開くと、その改善案の先頭の変更
     await act(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     });
-    const target = screen.getByText("改善案 b").closest("button")!;
-    const other = screen.getByText("改善案 a").closest("button")!;
+    const target = screen.getByRole("button", { name: /b-i\.md/ });
+    const other = screen.getByRole("button", { name: /a-i\.md/ });
     expect(target.getAttribute("aria-expanded")).toBe("true");
     expect(other.getAttribute("aria-expanded")).toBe("false");
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
@@ -595,7 +668,7 @@ it("シートを開いている間に変更の単位が画面から消えると�
   const view = await mount();
   fireEvent.click(screen.getAllByRole("button", { name: "コメントする" })[0]!);
   expect(screen.getByRole("dialog", { name: "コメント" })).toBeTruthy();
-  view.state.improvements[0]!.items[0]!.state = "applied";
+  view.state.improvements = view.state.improvements.filter((entry) => entry.id !== "a");
   await act(async () => {
     await view.store.reloadList();
   });

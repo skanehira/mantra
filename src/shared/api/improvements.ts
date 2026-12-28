@@ -6,10 +6,8 @@ export const improvementSources = z.enum(["lessons", "criteria"]);
 export type ImprovementSource = z.infer<typeof improvementSources>;
 export const improvementTargets = z.enum(["harness", "personal", "project", "app"]);
 export type ImprovementTarget = z.infer<typeof improvementTargets>;
-export const improvementStates = z.enum(["open", "applying", "applied", "rejected"]);
+export const improvementStates = z.enum(["open", "adopted", "applying", "applied", "rejected"]);
 export type ImprovementState = z.infer<typeof improvementStates>;
-export const improvementItemStates = z.enum(["open", "adopted", "rejected", "applying", "applied"]);
-export type ImprovementItemState = z.infer<typeof improvementItemStates>;
 export const improvementKinds = z.enum(["add", "enforce", "strengthen", "praise"]);
 export type ImprovementKind = z.infer<typeof improvementKinds>;
 export const improvementSkipReasons = z.enum(["duplicate", "project_specific", "rule_exists"]);
@@ -276,16 +274,10 @@ export type ImprovementFailureSessionRecord = z.infer<typeof improvementFailureS
 export const improvementItemViewSchema = z.object({
   id: z.string(),
   path: z.string(),
-  state: improvementItemStates,
   conflictResolved: z.boolean(),
   replying: z.boolean(),
-  rejectReason: z.string().nullable(),
   error: z.string().nullable(),
   range: lineRangeSchema,
-  loosensVerification: z.boolean(),
-  justification: z.string().nullable(),
-  why: z.string(),
-  cautions: z.array(z.tuple([z.string(), z.string()])),
   diff: diffFileSchema,
   comments: z.array(improvementCommentSchema),
 });
@@ -310,8 +302,12 @@ export const improvementSchema = z.object({
   branch: z.string(),
   baseCommit: z.string(),
   headCommit: z.string(),
+  diffHash: z.string(),
   state: improvementStates,
+  rejectReason: z.string().nullable(),
   loosensVerification: z.boolean(),
+  why: z.string(),
+  cautions: z.array(z.tuple([z.string(), z.string()])),
   createdAt: z.number(),
   appliedCommit: z.string().nullable(),
   lessons: z.array(improvementLessonSchema),
@@ -347,8 +343,8 @@ export const improvementsQuerySchema = z.object({
     .optional(),
 });
 
-export const adoptImprovementItemSchema = z.strictObject({ adopted: z.boolean() });
-export const rejectImprovementItemSchema = z.strictObject({ reason: z.string() });
+export const adoptImprovementSchema = z.strictObject({ adopted: z.boolean() });
+export const rejectImprovementSchema = z.strictObject({ reason: z.string() });
 export const commentImprovementItemSchema = z.strictObject({
   body: z.string(),
   quote: improvementQuoteSchema.nullable().optional(),
@@ -356,8 +352,8 @@ export const commentImprovementItemSchema = z.strictObject({
 export type CommentImprovementInput = z.infer<typeof commentImprovementItemSchema>;
 export const failureMessageSchema = z.strictObject({ body: z.string() });
 export const applyImprovementsSchema = z.strictObject({
-  items: z
-    .array(z.strictObject({ itemId: z.string().min(1), headCommit: z.string().min(1) }))
+  improvements: z
+    .array(z.strictObject({ improvementId: z.string().min(1), diffHash: z.string().min(1) }))
     .min(1),
   retryRunId: z.string().min(1).optional(),
 });
@@ -368,7 +364,7 @@ export function validatedItemText(
   field: "reason" | "body",
 ): { value: string } | { error: string } {
   const parsed = (
-    field === "reason" ? rejectImprovementItemSchema : commentImprovementItemSchema
+    field === "reason" ? rejectImprovementSchema : commentImprovementItemSchema
   ).safeParse(body);
   if (!parsed.success) return { error: "本文を文で書いてください。" };
   const raw = "reason" in parsed.data ? parsed.data.reason : parsed.data.body;
@@ -448,9 +444,9 @@ export type ImprovementRoundEventKind = z.infer<typeof improvementRoundEventKind
 export const improvementEventKinds = z.enum([
   "created",
   "lessons_added",
-  "item_adopted",
-  "item_unadopted",
-  "item_rejected",
+  "adopted",
+  "unadopted",
+  "rejected",
   "apply_started",
   "apply_succeeded",
   "apply_failed",
@@ -563,9 +559,9 @@ export type ImprovementSummary = z.infer<typeof improvementSummarySchema>;
 export const improvementEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("created"), lessons: z.number().int().nullable() }),
   z.object({ kind: z.literal("lessons_added"), lessons: z.number().int() }),
-  z.object({ kind: z.literal("item_adopted"), path: z.string() }),
-  z.object({ kind: z.literal("item_unadopted"), path: z.string() }),
-  z.object({ kind: z.literal("item_rejected"), path: z.string(), reason: z.string() }),
+  z.object({ kind: z.literal("adopted") }),
+  z.object({ kind: z.literal("unadopted") }),
+  z.object({ kind: z.literal("rejected"), reason: z.string() }),
   z.object({ kind: z.literal("apply_started"), count: z.number().int() }),
   z.object({ kind: z.literal("apply_succeeded"), count: z.number().int() }),
   z.object({ kind: z.literal("apply_failed"), failures: z.array(improvementFailureSchema) }),
@@ -605,6 +601,10 @@ export const improvementErrors = {
     code: "conflict",
     message: "変更を反映しています。終わるまで待ってください",
   },
+  rebasing: {
+    code: "conflict",
+    message: "改善案を最新の内容に合わせています。終わるまで待ってください",
+  },
   applyRunning: {
     code: "conflict",
     message: "反映しています。終わるまで待ってください",
@@ -625,6 +625,6 @@ export const improvementErrors = {
     code: "conflict",
     message: "作れなかった改善案はありません",
   },
-  itemUnavailable: { code: "conflict", message: "この変更の単位は操作できません。" },
+  itemUnavailable: { code: "conflict", message: "この改善案は操作できません。" },
   runNotFailed: { code: "conflict", message: "失敗した反映ではありません。" },
 } as const;

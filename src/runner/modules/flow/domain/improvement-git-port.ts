@@ -2,6 +2,8 @@ import type { Result } from "neverthrow";
 
 export type ImprovementGitError = { message: string };
 
+export type ImprovementRebaseConflict = { path: string; content: string };
+
 export interface ImprovementGit {
   clone(input: {
     target: "personal";
@@ -23,6 +25,7 @@ export interface ImprovementGit {
     paths: readonly string[],
   ): Promise<Result<void, ImprovementGitError>>;
   readFile(workspace: string, path: string): Promise<string | null>;
+  readFileAt(workspace: string, commit: string, path: string): Promise<string | null>;
   commit(
     workspace: string,
     changes: ReadonlyMap<string, string | null>,
@@ -31,6 +34,15 @@ export interface ImprovementGit {
   amend(
     workspace: string,
   ): Promise<Result<{ commit: string; changed: boolean }, ImprovementGitError>>;
+  rebase(input: {
+    repositoryPath: string;
+    workspace: string;
+    baseCommit: string;
+    headCommit: string;
+    message: string;
+  }): Promise<
+    Result<{ commit: string | null; conflicts: ImprovementRebaseConflict[] }, ImprovementGitError>
+  >;
   removeWorkspace(repositoryPath: string, path: string): Promise<void>;
   removeBranch(repositoryPath: string, branch: string): Promise<void>;
   fetchTip(
@@ -56,6 +68,7 @@ export interface ImprovementGit {
     commit: string,
     forceWithLease: boolean,
   ): Promise<Result<void, ImprovementGitError>>;
+  hasRemoteBranch(repositoryPath: string, branch: string): Promise<boolean>;
   deleteRemoteBranch(repositoryPath: string, branch: string): Promise<void>;
   advance(
     repositoryPath: string,

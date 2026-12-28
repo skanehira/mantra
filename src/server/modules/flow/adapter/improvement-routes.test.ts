@@ -92,6 +92,7 @@ const row = () => ({
   justification: null,
   judgments: null,
   state: "open" as const,
+  rejectReason: null,
   appliedCommit: null,
   appliedAt: null,
   createdAt: 1,
@@ -163,13 +164,14 @@ function seed() {
       .run();
 }
 
-it("既定の一覧は、状態が open と applying の改善案を新しい順に返し、前回の反映も返す", async () => {
+it("既定の一覧は、状態が open と adopted と applying の改善案を新しい順に返し、前回の反映も返す", async () => {
   seed();
   const now = 10;
   database.db
     .insert(improvements)
     .values([
       { ...row(), id: "open-old", state: "open", createdAt: 10 },
+      { ...row(), id: "adopted", state: "adopted", createdAt: 35 },
       { ...row(), id: "applying", state: "applying", createdAt: 40 },
       { ...row(), id: "applied", state: "applied", createdAt: 50 },
       { ...row(), id: "rejected", state: "rejected", createdAt: 60 },
@@ -213,6 +215,7 @@ it("既定の一覧は、状態が open と applying の改善案を新しい順
   expect(response.status).toBe(200);
   expect((response.body.improvements as { id: string }[]).map((item) => item.id)).toEqual([
     "applying",
+    "adopted",
     "open-new",
     "open-old",
   ]);
@@ -269,8 +272,6 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
       id: "item1",
       improvementId: "i",
       path: "a.md",
-      state: "open",
-      rejectReason: null,
       replyingSince: null,
       conflictResolved: false,
       error: null,
@@ -296,6 +297,10 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
     id: detail.id,
     repository: detail.repository,
     state: detail.state,
+    rejectReason: detail.rejectReason,
+    diffHash: typeof detail.diffHash === "string" && detail.diffHash.length > 0,
+    why: detail.why,
+    cautions: detail.cautions,
     lessons: detail.lessons.map((lesson: { id: string; improvementKind: string }) => ({
       id: lesson.id,
       improvementKind: lesson.improvementKind,
@@ -303,24 +308,30 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
     items: detail.items.map((item: Record<string, unknown>) => ({
       id: item.id,
       path: item.path,
-      state: item.state,
       range: item.range,
+      conflictResolved: item.conflictResolved,
+      replying: item.replying,
+      error: item.error,
       comments: item.comments,
-      why: item.why,
-      cautions: item.cautions,
       diff: item.diff,
     })),
   }).toEqual({
     id: "i",
     repository: "在庫",
     state: "open",
+    rejectReason: null,
+    diffHash: true,
+    why: expect.stringContaining("範囲を確かめる"),
+    cautions: [],
     lessons: [{ id: "L", improvementKind: "add" }],
     items: [
       {
         id: "item1",
         path: "a.md",
-        state: "open",
         range: { start: 58, end: 59 },
+        conflictResolved: false,
+        replying: false,
+        error: null,
         comments: [
           {
             id: "c1",
@@ -332,8 +343,6 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
             createdAt: 2,
           },
         ],
-        why: expect.stringContaining("範囲を確かめる"),
-        cautions: [],
         diff: diffFile("a.md"),
       },
     ],
@@ -342,6 +351,29 @@ it("改善案の詳細は、教訓・変更の単位・差分・行範囲・変�
     status: 404,
     body: { error: { code: "not_found", message: "改善案が見つかりません。" } },
   });
+});
+
+it("検証を緩める変更の説明は cautions にだけ入れ、変更の背景 (why) には入れない", async () => {
+  seed();
+  diffResult = [diffFile("a.md")];
+  database.db
+    .insert(improvements)
+    .values({
+      ...row(),
+      id: "loose",
+      loosensVerification: true,
+      justification: "この規則は判断を変えていない",
+      createdAt: 1,
+    })
+    .run();
+  const detail = (await request("/improvements/loose")).body;
+  expect(detail.why).not.toContain("検証を緩める変更");
+  expect(detail.cautions).toEqual([
+    [
+      "検証を緩める変更を含む",
+      "レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。AI が示した根拠: この規則は判断を変えていない",
+    ],
+  ]);
 });
 
 it("進捗の取得は /improvements/:id より先に当たり、回も動きも無ければ空で返す", async () => {
@@ -383,8 +415,6 @@ it("反映済みの改善案は、反映したコミットの親との差分を�
       id: "item1",
       improvementId: "done",
       path: "b.md",
-      state: "applied",
-      rejectReason: null,
       replyingSince: null,
       conflictResolved: false,
       error: null,
@@ -402,14 +432,14 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
   expect(
     await request(
       "/improvements/apply",
-      json({ items: [{ itemId: "i", headCommit: "h" }], retryRunId: "r" }),
+      json({ improvements: [{ improvementId: "i", diffHash: "h" }], retryRunId: "r" }),
     ),
   ).toEqual({
     status: 202,
     body: { state: "applying" },
   });
   expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/apply", {
-    items: [{ itemId: "i", headCommit: "h" }],
+    improvements: [{ improvementId: "i", diffHash: "h" }],
     retryRunId: "r",
   });
   expect(await request("/improvements/round", json({}))).toEqual({
@@ -437,18 +467,18 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
     body: { state: "applying" },
   });
   expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/round/retry", undefined);
-  expect(await request("/improvement-items/i%2F1/adopt", json({ adopted: true }))).toEqual({
+  expect(await request("/improvements/i%2F1/adopt", json({ adopted: true }))).toEqual({
     status: 202,
     body: { state: "applying" },
   });
-  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i%2F1/adopt", {
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/i%2F1/adopt", {
     adopted: true,
   });
-  expect(await request("/improvement-items/i/reject", json({ reason: "理由" }))).toEqual({
+  expect(await request("/improvements/i/reject", json({ reason: "理由" }))).toEqual({
     status: 202,
     body: { state: "applying" },
   });
-  expect(forward).toHaveBeenLastCalledWith("POST", "/improvement-items/i/reject", {
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/i/reject", {
     reason: "理由",
   });
   expect(await request("/improvement-items/i/comments", json({ body: "本文" }))).toEqual({
@@ -486,19 +516,19 @@ it("ランナーの口へ渡す操作は、入力を確かめてからランナ�
 it.each([
   [
     "/improvements/apply",
-    { items: [] },
-    "反映する変更の単位と改善案の commit を指定してください。",
+    { improvements: [] },
+    "反映する改善案と差分のハッシュを指定してください。",
   ],
   [
     "/improvements/apply",
-    { items: [{ itemId: "i" }] },
-    "反映する変更の単位と改善案の commit を指定してください。",
+    { improvements: [{ improvementId: "i" }] },
+    "反映する改善案と差分のハッシュを指定してください。",
   ],
-  ["/improvement-items/i/adopt", { adopted: "yes" }, "採用するかどうかを真偽で指定してください。"],
-  ["/improvement-items/i/reject", { reason: "" }, "却下の理由を書いてください。"],
-  ["/improvement-items/i/reject", { reason: "  " }, "却下の理由を書いてください。"],
+  ["/improvements/i/adopt", { adopted: "yes" }, "採用するかどうかを真偽で指定してください。"],
+  ["/improvements/i/reject", { reason: "" }, "却下の理由を書いてください。"],
+  ["/improvements/i/reject", { reason: "  " }, "却下の理由を書いてください。"],
   [
-    "/improvement-items/i/reject",
+    "/improvements/i/reject",
     { reason: "あ".repeat(501) },
     "却下の理由は 500 文字までにしてください。",
   ],
@@ -538,7 +568,7 @@ it("ランナーの 409 と 404 は、そのまま画面に返す", async () => 
       { status: 409 },
     ),
   );
-  expect(await request("/improvement-items/i/adopt", json({ adopted: true }))).toEqual({
+  expect(await request("/improvements/i/adopt", json({ adopted: true }))).toEqual({
     status: 409,
     body: { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
   });
@@ -589,8 +619,6 @@ function seedItem() {
       id: "item1",
       improvementId: "i",
       path: "a.md",
-      state: "open",
-      rejectReason: null,
       replyingSince: null,
       conflictResolved: false,
       error: null,

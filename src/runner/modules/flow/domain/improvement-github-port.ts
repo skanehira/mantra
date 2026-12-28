@@ -27,6 +27,10 @@ export interface ImprovementGitHub {
     repositoryPath: string,
     input: { pr: ImprovementPullRequest; head: string },
   ): Promise<Result<void, ImprovementGitHubError>>;
+  closePullRequest(
+    repositoryPath: string,
+    pr: ImprovementPullRequest,
+  ): Promise<Result<void, ImprovementGitHubError>>;
   mergedPullRequest(
     repositoryPath: string,
     branch: string,

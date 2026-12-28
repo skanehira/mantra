@@ -717,14 +717,33 @@ it.each([
 );
 
 it("別の端末の変更で選択行が消えたら先頭の一致行へ移り、0件になれば検索欄へ戻る", async () => {
-  const { remote } = await setup();
+  const { remote } = await setup([], "<Space>", false, (controller) => {
+    controller.actions.declareHelp([
+      {
+        name: "stock.question",
+        where: "会話",
+        label: "箇所に質問を書く",
+        group: "質問と指示",
+        views: ["conversation"],
+        range: true,
+      },
+      {
+        name: "stock.instruct",
+        where: "会話",
+        label: "箇所に指示を書く",
+        group: "質問と指示",
+        views: ["conversation"],
+        range: true,
+      },
+    ]);
+  });
   const search = screen.getByRole("searchbox");
   fireEvent.change(search, { target: { value: "Space" } });
   fireEvent.keyDown(search, { key: "Enter" });
-  const first = screen.getByRole("button", { name: "改善案の箇所に質問を書くを編集" });
+  const first = screen.getByRole("button", { name: "箇所に質問を書くを編集" });
   expect(first).toHaveFocus();
   await remote({ version: 1, entries: [{ context: "normal", keys: "<Leader>q", to: null }] });
-  expect(screen.getByRole("button", { name: "改善案の箇所に指示を書くを編集" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "箇所に指示を書くを編集" })).toHaveFocus();
   await remote({ version: 1, leader: ",", entries: [] });
   expect(search).toHaveFocus();
 });

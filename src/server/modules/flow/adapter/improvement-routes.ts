@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  adoptImprovementItemSchema,
+  adoptImprovementSchema,
   applyImprovementsSchema,
   failureMessageSchema,
   improvementErrors,
@@ -99,7 +99,7 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success)
-        return c.json(invalid("反映する変更の単位と改善案の commit を指定してください。"), 400);
+        return c.json(invalid("反映する改善案と差分のハッシュを指定してください。"), 400);
       return forward("/improvements/apply", input.data);
     })
     .post("/improvements/apply/:runId/messages", async (c) => {
@@ -113,18 +113,15 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         body: parsed.data.body,
       });
     })
-    .post("/improvement-items/:id/adopt", async (c) => {
-      const input = adoptImprovementItemSchema.safeParse(await c.req.json().catch(() => null));
+    .post("/improvements/:id/adopt", async (c) => {
+      const input = adoptImprovementSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);
-      return forward(
-        `/improvement-items/${encodeURIComponent(c.req.param("id"))}/adopt`,
-        input.data,
-      );
+      return forward(`/improvements/${encodeURIComponent(c.req.param("id"))}/adopt`, input.data);
     })
-    .post("/improvement-items/:id/reject", async (c) => {
+    .post("/improvements/:id/reject", async (c) => {
       const value = validatedItemText(await c.req.json().catch(() => null), "reason");
       if ("error" in value) return c.json(invalid(value.error), 400);
-      return forward(`/improvement-items/${encodeURIComponent(c.req.param("id"))}/reject`, {
+      return forward(`/improvements/${encodeURIComponent(c.req.param("id"))}/reject`, {
         reason: value.value,
       });
     })

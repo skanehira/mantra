@@ -3,6 +3,7 @@ import { expect } from "vite-plus/test";
 import {
   applyEdits,
   hasFlaggedEvidence,
+  overlappingPaths,
   validateGrouping,
   type GroupingLesson,
 } from "./improvements";
@@ -105,3 +106,15 @@ test.prop([
   }
   expect([...counted.values()]).toEqual(Array(count).fill(1));
 });
+
+test.prop([fc.uniqueArray(segment, { maxLength: 5 }), fc.uniqueArray(segment, { maxLength: 5 })])(
+  "同じファイルを変える 2 つの改善案は重なりとして検出され、同じ未反映の一覧に同時に残らない",
+  (left, right) => {
+    const overlap = overlappingPaths(left, right);
+    expect(overlap).toEqual([...new Set(left)].filter((path) => right.includes(path)));
+    const pending = [left];
+    const saved = overlap.length === 0 ? [...pending, right] : pending;
+    const files = saved.flat();
+    expect(new Set(files).size).toBe(files.length);
+  },
+);

@@ -32,7 +32,13 @@ export function createImprovementQueue(
       return next;
     },
     busy: () => pending > 0,
-    idle: () => tail,
+    async idle() {
+      let current: Promise<void>;
+      do {
+        current = tail;
+        await current;
+      } while (current !== tail);
+    },
   };
 }
 

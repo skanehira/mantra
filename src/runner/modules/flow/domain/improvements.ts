@@ -25,6 +25,7 @@ import {
   type ReapplyOutcome,
 } from "../../../../shared/api/improvements";
 import type { LessonStrength } from "../../../../shared/api/lessons";
+import { diffLinesFromText } from "../../../../shared/improvements/diff-hash";
 import type { RecordedLesson } from "./lessons";
 
 export type LessonImprovementKind = ImprovementKind;
@@ -52,6 +53,14 @@ export function insidePaths(path: string, paths: readonly string[]): boolean {
   return paths.length === 0 || paths.some((root) => path === root || path.startsWith(root + "/"));
 }
 
+export function overlappingPaths(
+  paths: readonly string[],
+  existingPaths: readonly string[],
+): string[] {
+  const existing = new Set(existingPaths);
+  return [...new Set(paths)].filter((path) => existing.has(path));
+}
+
 export const harnessTarget = "harness";
 export const harnessGeneratedPrefix = "harness/codex-agents/";
 
@@ -62,6 +71,7 @@ export function editablePath(
 ): boolean {
   if (target === "harness")
     return path.startsWith(`${harnessTarget}/`) && !path.startsWith(harnessGeneratedPrefix);
+  if (target === "app") return !path.startsWith(`${harnessTarget}/`) && insidePaths(path, paths);
   return insidePaths(path, paths);
 }
 
@@ -84,7 +94,13 @@ export function applyEdits(
       return err(
         `${edit.path} は Codex 用の生成物なので変えられません。原本 (harness/agents/*.md) を直してください。`,
       );
-    if (!insidePaths(edit.path, paths))
+    if (target === "app" && edit.path.startsWith(`${harnessTarget}/`))
+      return err(
+        `${edit.path} はアプリの改善案では変えられません。harness/ の下のファイルは変えないでください。`,
+      );
+    const allowed =
+      target === undefined ? insidePaths(edit.path, paths) : editablePath(target, edit.path, paths);
+    if (!allowed)
       return err(
         `${edit.path} は対象のパスの外のファイルです。対象のパスの中だけを変えてください。`,
       );
@@ -111,7 +127,7 @@ export function applyEdits(
 }
 
 const reviewFile = (path: string) => /^(?:harness\/)?agents\/review[^/]*\.md$/.test(path);
-const verificationFile = (path: string) =>
+export const verificationFile = (path: string) =>
   /^(?:harness\/)?agents\/review-impl\.md$/.test(path) ||
   path.startsWith("hooks/") ||
   /^(?:harness\/)?scripts\//.test(path) ||
@@ -136,6 +152,37 @@ export function loosensByApp(target: ImprovementTarget, changes: FileChanges): b
       ([path, { before, after }]) => verificationFile(path) && removesLines(before, after),
     )
   );
+}
+
+export function loosensByFullChanges(
+  target: ImprovementTarget,
+  baseContents: ReadonlyMap<string, string | null>,
+  currentContents: ReadonlyMap<string, string | null>,
+  changes: FileChanges | null,
+): boolean {
+  if (target !== "harness") return false;
+  const all: FileChanges = new Map();
+  const edited: FileChanges =
+    changes ?? new Map<string, { before: string | null; after: string | null }>();
+  for (const [path, before] of baseContents) {
+    const change = edited.get(path);
+    all.set(path, {
+      before,
+      after: change ? change.after : (currentContents.get(path) ?? null),
+    });
+  }
+  for (const [path, change] of edited) {
+    if (!all.has(path))
+      all.set(path, { before: baseContents.get(path) ?? null, after: change.after });
+  }
+  return loosensByApp("harness", all);
+}
+
+export function loosensByDiffText(target: ImprovementTarget, diff: string): boolean {
+  if (target !== "harness") return false;
+  for (const [path, lines] of diffLinesFromText(diff))
+    if (verificationFile(path) && lines.deleted.some((line) => line.trim() !== "")) return true;
+  return false;
 }
 
 export const missingJustification = "(根拠が示されていません)";
@@ -208,17 +255,33 @@ export type EditCheckContext = {
   source: "lessons" | "criteria";
   paths: readonly string[];
   read: (path: string) => string | null;
+  readBefore?: (path: string) => string | null;
+  appLoosens?: (changes: FileChanges | null) => boolean;
 };
+
+function withBefore(
+  changes: FileChanges | null,
+  readBefore?: (path: string) => string | null,
+): FileChanges | null {
+  if (!changes || !readBefore) return changes;
+  return new Map(
+    [...changes].map(([path, change]) => [path, { before: readBefore(path), after: change.after }]),
+  );
+}
 
 function checkLoosens(
   target: ImprovementTarget,
   outcome: { loosensVerification: boolean; justification: string | null },
   changes: FileChanges | null,
   attempt: number,
+  appLoosens?: (changes: FileChanges | null) => boolean,
 ): { loosensVerification: boolean; justification: string | null } | { retry: string } {
   if (outcome.loosensVerification && outcome.justification === null)
     return { retry: "loosensVerification を真にしたときは justification に根拠を書いてください。" };
-  if (changes && !outcome.loosensVerification && loosensByApp(target, changes)) {
+  const loosens = appLoosens
+    ? appLoosens(changes)
+    : changes !== null && loosensByApp(target, changes);
+  if (!outcome.loosensVerification && loosens) {
     if (attempt === 0)
       return {
         retry:
@@ -254,8 +317,9 @@ export function checkCommentReply(
       loosensVerification: reply.loosensVerification,
       justification: reply.justification,
     },
-    changes,
+    withBefore(changes, context.readBefore),
     attempt,
+    context.appLoosens,
   );
   if ("retry" in loosens) return err(loosens.retry);
   return ok({
@@ -284,8 +348,9 @@ export function checkReapply(
       loosensVerification: outcome.loosensVerification,
       justification: outcome.justification,
     },
-    applied.value,
+    withBefore(applied.value, context.readBefore),
     attempt,
+    context.appLoosens,
   );
   if ("retry" in loosens) return err(loosens.retry);
   return ok({ ...outcome, ...loosens, changes: applied.value });
@@ -321,8 +386,9 @@ export function checkFailureReply(
   const loosens = checkLoosens(
     context.target,
     { loosensVerification: reply.loosensVerification, justification: reply.justification },
-    changes,
+    withBefore(changes, context.readBefore),
     attempt,
+    context.appLoosens,
   );
   if ("retry" in loosens) return err(loosens.retry);
   return ok({
@@ -403,8 +469,9 @@ export function editableRange(
   personalPaths: readonly string[],
   paths: readonly string[] = [],
 ): string {
-  if (source === "criteria" || target === "app") return criteriaPath;
+  if (source === "criteria") return criteriaPath;
   if (target === "harness") return "harness/ の下 (harness/codex-agents/ を除く)";
+  if (target === "app") return "harness/ の下を除くリポジトリ全体";
   if (target === "personal")
     return personalPaths.length > 0 ? `${personalPaths.join(", ")} の下` : "リポジトリ全体";
   return paths.length > 0 ? paths.join(", ") : "リポジトリ全体";
@@ -437,6 +504,7 @@ export function groupingPrompt(
   lessons: readonly GroupingLesson[],
   existing: readonly GroupingExisting[],
   workspace: WorkspacePrompt,
+  blockedFiles: readonly string[] = [],
 ) {
   return [
     "改善案を作るために、対象の教訓を組分けする。次の形の JSON 配列を 1 つだけ返す。",
@@ -449,6 +517,8 @@ export function groupingPrompt(
     JSON.stringify(lessons),
     "既存の改善案の一覧",
     JSON.stringify(existing),
+    "同じリポジトリのほかの未反映の案が変えるファイルのパス",
+    JSON.stringify(blockedFiles),
     ...workspaceLines(workspace, { edits: false }),
   ].join("\n");
 }
@@ -597,7 +667,7 @@ export function editsPrompt(
       : []),
     "直す先",
     JSON.stringify({ target: context.target, project: context.projectName }),
-    "ほかのレビュー待ちの案が変えるファイルのパス",
+    "同じリポジトリのほかの未反映の案が変えるファイルのパス",
     JSON.stringify(context.existingFiles),
     ...workspaceLines(workspace),
   ].join("\n");
@@ -872,6 +942,39 @@ export function reapplyPrompt(context: ReapplyContext, workspace: WorkspacePromp
   ].join("\n");
 }
 
+export type RebaseConflict = { path: string; content: string };
+
+export function rebasePrompt(
+  context: ReapplyContext,
+  workspace: WorkspacePrompt,
+  conflicts: readonly RebaseConflict[],
+  purpose: "improvement_rebase" | "improvement_reapply_edits" = "improvement_rebase",
+) {
+  return [
+    purpose === "improvement_reapply_edits"
+      ? "最新の既定ブランチの内容に変更を当て直す。衝突したファイルを直す。次の形の JSON を 1 つだけ返す。"
+      : "最新の既定ブランチに載せ替えるため、衝突したファイルを直す。次の形の JSON を 1 つだけ返す。",
+    `{"comment":"<変えた点。1〜2,000 文字>","loosensVerification":false,"justification":null,"edits":[{"path":"...","op":"replace","old":"...","new":"..."}]}`,
+    "衝突したファイルだけを edits で直し、変える目的を保つ。衝突した箇所の目印 (<<<<<<< / ======= / >>>>>>>) を残さない。",
+    "レビューの観点・検査・止まる基準を消すか弱めるときは loosensVerification を真にし、justification にその規則が判断を変えていない根拠を書く。",
+    "改善案を作る基準",
+    context.criteria,
+    "改善案の題と本文",
+    JSON.stringify({ title: context.revision?.title, body: context.revision?.body }),
+    "変更背景",
+    context.background,
+    "関係する教訓か判断の記録",
+    context.source === "lessons"
+      ? lessonText(context.lessons)
+      : JSON.stringify(context.judgments ?? []),
+    "読んでいた差分",
+    context.revision?.diff ?? "",
+    "衝突したファイルと衝突した箇所",
+    ...conflicts.flatMap((conflict) => [`--- ${conflict.path}`, conflict.content]),
+    ...workspaceLines(workspace),
+  ].join("\n");
+}
+
 export function criteriaPrompt(
   criteria: string,
   judgments: readonly {
@@ -919,7 +1022,8 @@ export type ImprovementRow = {
   loosensVerification: boolean;
   justification: string | null;
   judgments: ImprovementJudgment[] | null;
-  state: "open" | "applying" | "applied" | "rejected";
+  state: "open" | "adopted" | "applying" | "applied" | "rejected";
+  rejectReason: string | null;
   appliedCommit: string | null;
   appliedAt: number | null;
   createdAt: number;
@@ -930,8 +1034,6 @@ export type ImprovementItemRow = {
   id: string;
   improvementId: string;
   path: string;
-  state: "open" | "adopted" | "rejected" | "applying" | "applied";
-  rejectReason: string | null;
   replyingSince: number | null;
   conflictResolved: boolean;
   error: string | null;

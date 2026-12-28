@@ -32,7 +32,12 @@ const git = (path: string, ...args: string[]) =>
     { encoding: "utf8" },
   ).trim();
 
-type Change = { title: string; file: string; content: string };
+type Change = {
+  title: string;
+  file: string;
+  content: string;
+  extraFiles?: { file: string; content: string }[];
+};
 export type SeededImprovement = { id: string; itemId: string; lessonId: string; head: string };
 
 async function seedImprovements<T>(
@@ -83,6 +88,8 @@ async function seedImprovements<T>(
     const heads = changes.map((change, index) => {
       git(repository, "checkout", "-qb", `mantra/improve-${ids[index]}`, baseCommit);
       writeFileSync(join(repository, change.file), change.content);
+      for (const extra of change.extraFiles ?? [])
+        writeFileSync(join(repository, extra.file), extra.content);
       git(repository, "add", ".");
       git(repository, "commit", "-qm", change.title);
       return git(repository, "rev-parse", "HEAD");
@@ -138,9 +145,14 @@ async function seedImprovements<T>(
           lesson,
         );
         db.prepare(
-          `INSERT INTO improvement_items (id,improvement_id,path,state,conflict_resolved,created_at,updated_at)
-           VALUES (?,?,?,'open',0,?,?)`,
+          `INSERT INTO improvement_items (id,improvement_id,path,conflict_resolved,created_at,updated_at)
+           VALUES (?,?,?,0,?,?)`,
         ).run(itemIds[index]!, ids[index]!, change.file, now, now);
+        for (const extra of change.extraFiles ?? [])
+          db.prepare(
+            `INSERT INTO improvement_items (id,improvement_id,path,conflict_resolved,created_at,updated_at)
+             VALUES (?,?,?,0,?,?)`,
+          ).run(ulid(), ids[index]!, extra.file, now, now);
         db.prepare(
           `INSERT INTO improvement_comments (id,item_id,author,body,changed_diff,failed,created_at)
            VALUES (?,?,'developer','設計でも確かめますか?',0,0,?)`,
@@ -269,7 +281,12 @@ export const test = base.extend<{
       browserName,
       info,
       [
-        { title: improvementTitle, file: "rule.md", content: ruleChanged },
+        {
+          title: improvementTitle,
+          file: "rule.md",
+          content: ruleChanged,
+          extraFiles: [{ file: "z-notes.md", content: "# メモ\n" }],
+        },
         {
           title: secondImprovementTitle,
           file: "guide.md",

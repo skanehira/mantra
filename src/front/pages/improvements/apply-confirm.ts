@@ -6,6 +6,7 @@ export type ConfirmEffect =
   | { type: "send" }
   | { type: "detach" }
   | { type: "disableOperations" }
+  | { type: "focusApply" }
   | { type: "message"; text: string }
   | { type: "error"; text: string };
 
@@ -21,7 +22,7 @@ export type ConfirmEvent =
   | {
       type: "externalUpdate";
       adoptedChanged: boolean;
-      headCommitChanged: boolean;
+      diffHashChanged: boolean;
       replyingOrApplyingAdded: boolean;
     }
   | { type: "time" }
@@ -32,7 +33,7 @@ export type ConfirmEvent =
 export const initialConfirm: ConfirmState = { status: "idle" };
 
 export function confirmMessage(count: number) {
-  return `採用した ${count} 件の変更をまとめて反映しますか? 取り消せません。`;
+  return `採用した ${count} 件の改善案をまとめて反映しますか? 取り消せません。`;
 }
 
 export function confirmTransition(
@@ -42,7 +43,10 @@ export function confirmTransition(
   switch (event.type) {
     case "open":
       if (state.status === "idle") return { state, effects: [{ type: "reload" }] };
-      return { state, effects: [] };
+      return {
+        state: initialConfirm,
+        effects: state.status === "sending" ? [{ type: "detach" }] : [],
+      };
     case "reopen":
       return {
         state: initialConfirm,
@@ -50,7 +54,7 @@ export function confirmTransition(
       };
     case "close":
       if (state.status !== "confirming") return { state, effects: [] };
-      return { state: initialConfirm, effects: [] };
+      return { state: initialConfirm, effects: [{ type: "focusApply" }] };
     case "request":
       if (state.status === "idle") {
         if (event.adoptedCount < 1) return { state, effects: [] };
@@ -63,10 +67,7 @@ export function confirmTransition(
       if (state.status !== "sending") return { state, effects: [] };
       return {
         state: initialConfirm,
-        effects:
-          event.status === 202
-            ? [{ type: "reload" }, { type: "message", text: "反映しています" }]
-            : [],
+        effects: event.status === 202 ? [{ type: "reload" }] : [],
       };
     case "failure":
       if (state.status !== "sending") return { state, effects: [] };
@@ -88,7 +89,7 @@ export function confirmTransition(
       if (state.status === "confirming") {
         const effects: ConfirmEffect[] = [{ type: "reload" }];
         if (event.replyingOrApplyingAdded) effects.push({ type: "disableOperations" });
-        if (event.adoptedChanged || event.headCommitChanged) {
+        if (event.adoptedChanged || event.diffHashChanged) {
           effects.push({ type: "message", text: "採用した変更が変わりました" });
           return { state: initialConfirm, effects };
         }

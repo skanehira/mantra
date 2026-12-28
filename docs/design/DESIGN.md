@@ -249,11 +249,11 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `lesson_failures` | `conversation_id`、`failures`、`gave_up_at`、`last_kind`、`last_detail`、`last_stop_reason`、`last_output_tokens`、`last_text_length`、`last_attempts`、`last_duration_ms`、`last_seq`、`last_failed_at` | 教訓を拾う処理に失敗した会話。会話ごとに 1 行。`failures` は続けて失敗した回数、`gave_up_at` は自動で拾うのをやめた時刻、`last_seq` は列から取り出したときに決めた読む範囲の最後の記録番号、`last_*` は最後の失敗の診断である。AI が返した本文と値は入れない (`features/lessons.md`「失敗の記録と再試行」) |
 | `lesson_candidates` | `id`、`conversation_id`、`project_id`、`conversation_started_at`、`conversation_title`、`seq_from`、`seq_to`、`occurred_at`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`flagged`、`urgency`、`note`、`agent`、`lesson_id`、`discard_reason`、`created_at` | 拾う AI が出した教訓の候補。`lesson_id` はまとめた先の教訓で、まだまとめていなければ空。`agent` は根拠の範囲の番の終わりから写した JSON。`project_id`・`conversation_started_at`・`conversation_title` は、会話が削除されても根拠を読めるように、保存のときに会話から写す。`project_id` で教訓のプロジェクトを決める (`features/lessons.md`「拾う AI」) |
 | `lessons` | `id`、`project_id`、`kind`、`statement`、`applies_when`、`rule_status`、`direction`、`first_failed_stage`、`target`、`strength`、`applied_at`、`dismissed_at`、`merged_into`、`created_at`、`updated_at` | 教訓。`merged_into` は、改善案を作る AI が重複と除外して根拠を移した先の教訓。`updated_at` は候補を寄せたときと文を直したときに更新する。状態は保存せず、根拠と改善案の記録から求める (`features/lessons.md`「教訓の状態と、改善案の対象」) |
-| `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は変更の単位から求める `open` / `applying` / `applied` / `rejected` (`features/improvements.md`「改善案の持ち方と状態」) |
-| `improvement_items` | `id`、`improvement_id`、`path`、`state`、`reject_reason`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`state` は `open` / `adopted` / `rejected` / `applying` / `applied`。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
+| `improvements` | `id`、`source`、`target`、`project_id`、`repository_path`、`default_branch`、`branch`、`base_commit`、`head_commit`、`title`、`body`、`loosens_verification`、`justification`、`judgments`、`state`、`reject_reason`、`applied_commit`、`applied_at`、`created_at`、`updated_at` | 改善案 (変更セット)。`source` は `lessons` (教訓から作った案) / `criteria` (改善案を作る基準を直す案)、`judgments` は基準を直す案がもとにした判断の記録の JSON、`state` は改善案ごとに持つ `open` / `adopted` / `applying` / `applied` / `rejected`、`reject_reason` は開発者が却下した理由の文 (`features/improvements.md`「改善案の持ち方と状態」) |
+| `improvement_items` | `id`、`improvement_id`、`path`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_lessons` | `improvement_id`、`lesson_id` | 改善案と教訓の対応。1 件の教訓が複数の改善案に結びつくことがある (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_comments` | `id`、`item_id`、`author`、`body`、`quote`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`quote` はコメントの引用 (JSON: `source` (`diff` / `file` / `background`)、`path`、`start`、`end`、`lines`。`path`・`start`・`end` は `diff` と `file` のときだけ持ち、`background` では `lines` だけを持つ。無ければ空)、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
-| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した変更の単位、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空 (`features/improvements.md`「反映の手順」) |
+| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した改善案の変更の単位、`applied_count` は反映した改善案の数、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空 (`features/improvements.md`「反映の手順」) |
 | `improvement_failure_messages` | `id`、`thread_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 反映に失敗したときの AI との会話。`thread_id` は最初の失敗の反映の回の識別子。やり直しても同じスレッドに積む (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | `improvement_round_events` | `id`、`round_started_at`、`at`、`step`、`kind`、`ref_id`、`subject`、`detail`、`count`、`total` | 回の進捗の画面に出す回のできごと。動いている回と、失敗して終わった回 (次の回が始まるまで) の分だけ残し、成功して終わったら消す (`features/improvements.md`「改善案の進捗の記録」) |
 | `improvement_retry_items` | `kind`、`ref_id` | やり直しの回で処理する、まとめ残しの候補と作れなかった改善案の対象の教訓。`kind` は `candidate` (候補) / `lesson` (教訓)、`ref_id` はその ID。`(kind, ref_id)` を主キーにし、回を終えるたびにランナーが入れ替え、残りが無ければ行を消す。候補と教訓は消さないので外部キーは張らない (`features/lessons.md`「回」) |
@@ -415,6 +415,18 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 - 改善の状態 (`improvement_state`) に `criteriaCheckedAt` を足す。保存済みの値に無ければ `null` として読む
 - 改善の状態 (`improvement_state`) に `retry` と `lastKind` の `retry` を足す。保存済みの値に `retry` が無ければ `null` として読む。やり直しの対象の ID は `improvement_retry_items` に置き、マイグレーションで空のまま足す
 
+### 改善案の採用・却下を改善案の単位にする移行
+
+この移行は、採用と却下を変更の単位から改善案の単位に変える。`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
+
+1. `improvements` に `reject_reason` (既定 null) の列を足す
+2. 保存済みの改善案の状態を、変更の単位の状態から移す。変更の単位が 1 件以上ある改善案について、すべて `applied` なら `applied`、すべて `rejected` なら `rejected`、どれかが `applying` なら `applying`、どれかが `adopted` なら `adopted`、ほかは `open` とする。変更の単位が 0 件の改善案は `open` のままにする
+3. 状態が `rejected` の改善案に、却下した変更の単位のうち `updated_at` が最も新しいものの `reject_reason` を写す
+4. `improvement_items` から `state` と `reject_reason` の列を消す
+5. 状態が `done` の反映の回の `applied_count` を、`item_ids` の変更の単位が属する改善案の数に変える
+
+- 旧い失敗の理由の文は直さない
+
 ### トランザクション境界
 
 | 操作 | 1 つのトランザクションに入れる書き込み |
@@ -445,11 +457,11 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新、`improvement_events` の追加 (`created`・`lessons_added`)。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
 | 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`、`target` が `app`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新、`improvement_events` の追加 (`created`) (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
 | コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved`・`session` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新、差分を直したときの `improvement_events` の追加 (`diff_fixed`) (`features/improvements.md`「コメントと AI の返信」) |
-| 変更の単位を採用・却下する | `improvement_items` の `state`・`reject_reason`・`conflict_resolved` の更新と、改善案に残る変更が無くなったときの `improvements.state` と教訓の `dismissed_at` の更新、`improvement_events` の追加 (`item_adopted`・`item_unadopted`・`item_rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
-| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新、差分を直したときの `improvement_events` の追加 (`diff_fixed`) (`features/improvements.md`「反映に失敗したときの AI との会話」) |
-| 反映を始める | `improvement_apply_runs` の追加、`improvement_items` の `state` の更新、`improvements` の `state` の更新、`improvement_events` の追加 (`apply_started`) (`features/improvements.md`「反映の手順」) |
-| 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `state`・`error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの案では push の前に、基準を直す案では merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
-| 変更の単位を却下する | `improvement_items` の `state`・`reject_reason` の更新と、改善案に残る変更が無くなったときの `improvements.state` と `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新、`improvement_events` の追加 (`item_rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
+| 改善案を採用・却下する | `improvements` の `state`・`reject_reason` と `improvement_items` の `conflict_resolved` の更新、却下したときの `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新、`improvement_events` の追加 (`adopted`・`unadopted`・`rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
+| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新、差分を直したときの `improvement_events` の追加 (`diff_fixed`。採用を取り消したときは `unadopted` も) (`features/improvements.md`「反映に失敗したときの AI との会話」) |
+| 反映を始める | `improvement_apply_runs` の追加、`improvements` の `state` の更新、`improvement_items` の `conflict_resolved` の更新、`improvement_events` の追加 (`apply_started`) (`features/improvements.md`「反映の手順」) |
+| 改善案を載せ替える (差分が変わったとき) | `improvements` の `base_commit`・`head_commit`・`state`・`updated_at` の更新、`improvement_items` の `conflict_resolved`・`error` の更新、`improvement_comments` の追加、`improvement_events` の追加 (`conflict_resolved`、状態が `open` でなかったときは `unadopted`) (`features/improvements.md`「改善案の載せ替え」) |
+| 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの案では列の push の後に、基準を直す案では merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
 | 会話を始めるときに worktree を予約して会話を作る | 予約の `worktrees` の行を置いたあと、会話の行と `worktree_preparations` の行を同じ取引で保存する (`features/worktree-preparation.md`) |
 | worktree の準備の状態を変える | `worktree_preparations` の状態・段階・失敗の理由・注意の文・時刻を更新する (状態を条件に付ける)。会話を閉じたときは行を消す |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
@@ -577,10 +589,10 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | GET | `/api/improvements/:id` | 改善案の教訓・根拠・変更の単位・差分・コメント | `features/improvements.md` |
 | GET | `/api/improvement-items/:id/file` | 変更の単位のファイル全体 (行の印とファイルの行番号付き) | `features/improvements.md` |
 | GET | `/api/improvements/progress` | 回の進捗と改善案の動き (進捗の画面) | `features/improvements.md` |
-| POST | `/api/improvement-items/:id/adopt` | 変更の単位を採用するか、採用を取り消す | `features/improvements.md` |
-| POST | `/api/improvement-items/:id/reject` | 理由の文を書いて変更の単位を却下する | `features/improvements.md` |
+| POST | `/api/improvements/:id/adopt` | 改善案を採用するか、採用を取り消す | `features/improvements.md` |
+| POST | `/api/improvements/:id/reject` | 理由の文を書いて改善案を却下する | `features/improvements.md` |
 | POST | `/api/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む | `features/improvements.md` |
-| POST | `/api/improvements/apply` | 採用した変更をまとめて最新の既定ブランチに当て直して commit・push する | `features/improvements.md` |
+| POST | `/api/improvements/apply` | 採用した改善案の変更をまとめて最新の既定ブランチに当て直して commit・push する | `features/improvements.md` |
 | POST | `/api/improvements/apply/:runId/messages` | 反映に失敗したときの AI との会話に書く | `features/improvements.md` |
 | POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る) を始める | `features/improvements.md` |
 | POST | `/api/improvements/round/retry` | 失敗した回が残した候補と教訓を、拾う会話を拾わずにやり直す | `features/improvements.md` |
@@ -612,7 +624,7 @@ USECASES.md「挙動の方針」の写しである。機能設計書は、エッ
 | P4 | 対応が要る変化を記録し、PC では選択中のワークスペースの一覧に出す。通知は、どのワークスペースの分も出す。いま見ているものには通知を出さない |
 | P6 | 取り返しのつかない操作は、PC では確認を挟む。スマホでは確認を挟まずにすぐ実行する |
 
-P1 の例外が 2 つある。引用に質問か指示を書いている途中の文は、ストックに入れるまで、ブラウザのタブの中だけに持つ。短い文で、引用の位置と組で意味を持つためである。改善案のコメントと却下の理由の書きかけは、送るか閉じるまでブラウザのタブの中だけに持つ。差分とやりとりを読んで決める一時の画面で、改善案ごとの下書きを残す必要が無いためである。
+P1 の例外が 2 つある。引用に質問か指示を書いている途中の文は、ストックに入れるまで、ブラウザのタブの中だけに持つ。短い文で、引用の位置と組で意味を持つためである。改善案のコメント・却下の理由・失敗を AI と直す会話の書きかけは、送るか閉じるか画面を離れるまでブラウザのタブの中だけに持つ。差分とやりとりを読んで決める一時の画面で、改善案ごとの下書きを残す必要が無いためである。
 
 P2 の例外が 1 つある。定期タスクが届ける指示は、開発者が作ったタスクの時刻に、開発者の操作なしで会話に届ける (`features/scheduled-tasks.md`)。
 
@@ -704,13 +716,13 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 - 一覧のカラムと左のツリーのプロジェクトの並びは、マウスでドラッグして並び替えられる。並びはサーバーに保存し、全タブ・全端末で共有する (`features/ordering.md`)
 - 新しい画面は、開発者が求めない限り、通常の部品のページで作る (開発者の判断。バッファの画面は、初めて見る人に分かりにくい)。Vim のバッファにするのは、開発者が求めたときだけである
 - キーの割り当ての画面は、通常の部品のページとして作る。カードとボタンを並べ、Tab でフォーカスを動かし、Enter で押す。Space でも押す (`features/operations.md`「キーの割り当ての設定」)
-- 改善案の画面は、通常会話と同じ Vim のバッファに差分を並べ、範囲を選んで引用して AI に送る (開発者の判断)。AI とのやりとりは右のウィンドウのスレッドに出し、変更の背景はモーダルで開き、承認はメニューの行、反映は y / n の確認で行う。`/` 検索・入力欄は会話やファイルの画面と同じものを使う (`features/improvements.md`「画面 (PC)」、UI_SKETCH.html の `pc-improvements`、実装は `ImprovementsPage`)
+- 改善案の画面は、PC でもスマホと同じ通常の部品のカードのページにする (開発者の判断)。改善案ごとのカードに見出し・操作・変更の背景・ファイルごとに開閉する変更の単位を並べ、変更の単位の下でコメントと AI の返信を並べてやりとりする。反映の確認は操作の欄に「はい (y)」「いいえ (n)」のボタンを出し、`y` / `n` / Esc のキーでも答える (`features/improvements.md`「画面 (PC)」、UI_SKETCH.html の `pc-improvements`、実装は `ImprovementsPage`)
 - PC・スマホで整えて出す Markdown 本文の折りたたみは、`features/markdown-fold.md`「入出力と振る舞い」に従う
 - ターミナルの Normal モードは、xterm.js の端末の表示の上で、Vim と同じキーで文字か行を選ぶ
 - 主の領域は 1 つ以上の分割ウィンドウに分けられ、各分割ウィンドウが 1 つの画面を持つ。分割の仕方、フォーカスの移動、大きさと並びの変更、右のウィンドウの表示と閉じる操作、URL と記憶は `features/window-manager.md` が正本である
 - 設計書のキー表記は、個別に指定がない限り既定の割り当てを示す。Space から始まる操作の先頭のキーをプレフィックスと呼ぶ。開発者は設定画面でプレフィックスと個々の割り当てを変えられる。キーの解釈は `features/buffer-ui.md`「キーの割り当て」、設定の保存は `features/operations.md`「キーの割り当ての設定」に従う
 - どの作りも、キーの割り当てとステータス行を共有する。行を扱うウィンドウは、行の種類と位置の記憶も共有する。作り分けとそれぞれの作りは `features/buffer-ui.md` が正本である
-- 取り返しのつかない操作は、PC では実行の前に y / n の確認を挟む。当たる操作は、削除、ターミナルの終了、プロジェクトの解除、復元、改善案の反映である。通常の部品のページのほかは、メッセージ行に確認を出す (`features/buffer-ui.md`「y / n の確認」)。通常の部品のページでは、操作の欄の中に確認の文と「はい (y)」「いいえ (n)」のボタンを出し、`y` / `n` のキーでも答えられるようにする。フォーカスは「いいえ (n)」に置く。マージの承認は、PC でも確認を挟まずに操作したらすぐに始める (`features/merge-approval.md`「画面 (PC とスマホ)」)。スマホでは確認を挟まず、押したらすぐに実行する (P6)。AI の停止と送った返事は、5 秒のあいだ取り消せる (`features/phone.md`「状態機械: 取り消しの帯」)
+- 取り返しのつかない操作は、PC では実行の前に y / n の確認を挟む。当たる操作は、削除、ターミナルの終了、プロジェクトの解除、復元、改善案の反映である。通常の部品のページのほかは、メッセージ行に確認を出す (`features/buffer-ui.md`「y / n の確認」)。通常の部品のページでは、操作の欄の中に確認の文と「はい (y)」「いいえ (n)」のボタンを出し、`y` / `n` / Esc のキーでも答えられるようにする。フォーカスは「いいえ (n)」に置く。マージの承認は、PC でも確認を挟まずに操作したらすぐに始める (`features/merge-approval.md`「画面 (PC とスマホ)」)。スマホでは確認を挟まず、押したらすぐに実行する (P6)。AI の停止と送った返事は、5 秒のあいだ取り消せる (`features/phone.md`「状態機械: 取り消しの帯」)
 - スマホの画面は Vim のキーとバッファを使わず、タッチで操作する。端末の判定、画面と URL、画面の作りは `features/phone.md` が正本である
 - 会話を閉じたときの worktree の削除は、確認を挟まない。CLI の会話から引き継いで保護を付けた worktree は残す。削除の対象は未コミットの変更と未 push のコミットが無い worktree で、追跡しているファイルの変更はブランチと既定ブランチに残るためである。.gitignore で無視するファイルは消える (`features/conversation-lifecycle.md`「閉じた会話の worktree を消す」)
 - 明るさはライトだけとする。例外はターミナルの画面で、いつも暗い配色で描く (`features/buffer-ui.md`「見た目の決まり」)

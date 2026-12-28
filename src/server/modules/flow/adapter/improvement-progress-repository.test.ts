@@ -399,14 +399,13 @@ it("改善案の動きは改善案の名前を組み立てて新しい順に返�
       { id: "e01", improvementId: "i-project", at: 1, kind: "created", count: 2 },
       { id: "e02", improvementId: "i-criteria", at: 2, kind: "created", count: null },
       { id: "e03", improvementId: "i-project", at: 3, kind: "lessons_added", count: 1 },
-      { id: "e04", improvementId: "i-project", at: 4, kind: "item_adopted", path: "a.md" },
-      { id: "e05", improvementId: "i-project", at: 5, kind: "item_unadopted", path: "a.md" },
+      { id: "e04", improvementId: "i-project", at: 4, kind: "adopted" },
+      { id: "e05", improvementId: "i-project", at: 5, kind: "unadopted" },
       {
         id: "e06",
         improvementId: "i-project",
         at: 6,
-        kind: "item_rejected",
-        path: "a.md",
+        kind: "rejected",
         detail: "要らない",
       },
       { id: "e07", improvementId: "i-personal", at: 7, kind: "apply_started", count: 2 },
@@ -427,7 +426,7 @@ it("改善案の動きは改善案の名前を組み立てて新しい順に返�
   opened.sqlite.pragma("foreign_keys = OFF");
   opened.db
     .insert(improvementEvents)
-    .values({ id: "orphan", improvementId: "missing", at: 100, kind: "item_adopted", path: "z" })
+    .values({ id: "orphan", improvementId: "missing", at: 100, kind: "adopted" })
     .run();
   opened.sqlite.pragma("foreign_keys = ON");
   const progress = readImprovementProgress(opened);
@@ -519,7 +518,7 @@ it("改善案の動きは改善案の名前を組み立てて新しい順に返�
         repository: "在庫",
         state: "open",
       },
-      event: { kind: "item_rejected", path: "a.md", reason: "要らない" },
+      event: { kind: "rejected", reason: "要らない" },
     },
     {
       id: "e05",
@@ -533,7 +532,7 @@ it("改善案の動きは改善案の名前を組み立てて新しい順に返�
         repository: "在庫",
         state: "open",
       },
-      event: { kind: "item_unadopted", path: "a.md" },
+      event: { kind: "unadopted" },
     },
     {
       id: "e04",
@@ -547,7 +546,7 @@ it("改善案の動きは改善案の名前を組み立てて新しい順に返�
         repository: "在庫",
         state: "open",
       },
-      event: { kind: "item_adopted", path: "a.md" },
+      event: { kind: "adopted" },
     },
     {
       id: "e03",
@@ -601,9 +600,9 @@ describe("改善案の動きの件数の上限", () => {
     opened.db
       .insert(improvementEvents)
       .values([
-        { id: "e1", improvementId: "i", at: 1, kind: "item_adopted", path: "a.md" },
-        { id: "e2", improvementId: "i", at: 2, kind: "item_adopted", path: "b.md" },
-        { id: "e3", improvementId: "i", at: 3, kind: "item_adopted", path: "c.md" },
+        { id: "e1", improvementId: "i", at: 1, kind: "adopted" },
+        { id: "e2", improvementId: "i", at: 2, kind: "adopted" },
+        { id: "e3", improvementId: "i", at: 3, kind: "adopted" },
       ])
       .run();
   });
@@ -619,4 +618,36 @@ describe("改善案の動きの件数の上限", () => {
     expect(progress.proposalEvents.map((event) => event.id)).toEqual(["e3", "e2"]);
     expect(progress.proposalEventsMore).toBe(true);
   });
+});
+
+it("古い種類の改善案のできごとも新しい種類として返し、上限の件数に数える", () => {
+  improvement("i");
+  opened.sqlite
+    .prepare(
+      "INSERT INTO improvement_events (id, improvement_id, at, kind, path, detail, count, failures) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
+    )
+    .run("e1", "i", 1, "item_adopted", null, null);
+  opened.sqlite
+    .prepare(
+      "INSERT INTO improvement_events (id, improvement_id, at, kind, path, detail, count, failures) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
+    )
+    .run("e2", "i", 2, "item_unadopted", null, null);
+  opened.sqlite
+    .prepare(
+      "INSERT INTO improvement_events (id, improvement_id, at, kind, path, detail, count, failures) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL)",
+    )
+    .run("e3", "i", 3, "item_rejected", "a.md", "理由");
+  const limited = readImprovementProgress(opened, 2);
+  expect(limited.proposalEvents.map((event) => [event.id, event.event])).toEqual([
+    ["e3", { kind: "rejected", reason: "理由" }],
+    ["e2", { kind: "unadopted" }],
+  ]);
+  expect(limited.proposalEventsMore).toBe(true);
+  const all = readImprovementProgress(opened, 3);
+  expect(all.proposalEvents.map((event) => [event.id, event.event.kind])).toEqual([
+    ["e3", "rejected"],
+    ["e2", "unadopted"],
+    ["e1", "adopted"],
+  ]);
+  expect(all.proposalEventsMore).toBe(false);
 });

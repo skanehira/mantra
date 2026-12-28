@@ -11,6 +11,7 @@ import { createImprovementComments } from "./modules/flow/usecase/improvement-co
 import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
 import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
+import { createImprovementRebase } from "./modules/flow/usecase/improvement-rebase";
 import { createImprovementSession } from "./modules/flow/usecase/improvement-session";
 import { createImprovementGitHub } from "./modules/flow/adapter/improvement-github";
 import { inspectHarnessDiff } from "./modules/flow/usecase/inspect-harness-diff";
@@ -566,6 +567,7 @@ export async function startRunnerApp(options: {
       uuid: options.uuid ?? randomUUID,
       recordUsage: (entry) => recordSessionCompletionUsage(usageRecorder, entry),
     });
+    const improvementRebasing = new Set<string>();
     proposals = createImprovementProposals({
       lessons: improvementAsk,
       session: improvementSession,
@@ -577,17 +579,39 @@ export async function startRunnerApp(options: {
       harnessAvailable: () => harnessSource.hasSkills(),
       changed: improvementChanged,
       stateChanged: () => changes.publish({ kind: "improvement_state" }),
+      rebasing: improvementRebasing,
     });
+    const improvementHarnessBuild =
+      options.harnessBuild ?? createHarnessBuild({ stop: improvementStop.signal });
     const improvementItems = createImprovementItems({
       repo: improvementRepo,
+      github: improvementGithub,
+      rebasing: improvementRebasing,
       now: () => clock.now(),
       changed: improvementChanged,
+    });
+    const improvementRebase = createImprovementRebase({
+      repo: improvementRepo,
+      git: improvementGit,
+      session: improvementSession,
+      harnessBuild: improvementHarnessBuild,
+      queue: improvementQueue,
+      clock,
+      id: ulid,
+      now: () => clock.now(),
+      changed: improvementChanged,
+      state: env.directories.state,
+      appRepository,
+      log: (message, error) =>
+        log({ level: "error", component: "runner.improvements", message, error }),
+      rebasing: improvementRebasing,
     });
     const improvementComments = createImprovementComments({
       repo: improvementRepo,
       git: improvementGit,
       session: improvementSession,
       queue: improvementQueue,
+      rebasing: improvementRebasing,
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
@@ -613,16 +637,15 @@ export async function startRunnerApp(options: {
       repo: improvementRepo,
       git: improvementGit,
       github: improvementGithub,
-      session: improvementSession,
+      rebase: improvementRebase,
+      rebasing: improvementRebasing,
       queue: improvementQueue,
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
-      harnessBuild: options.harnessBuild ?? createHarnessBuild({ stop: improvementStop.signal }),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),
-      state: env.directories.state,
       appRepository,
       sleep,
     });
@@ -973,6 +996,7 @@ export async function startRunnerApp(options: {
       schedule,
       improvements: {
         ...improvementOps,
+        rebase: improvementRebase,
         async recover() {
           improvementFailureChat.recover();
           await improvementOps.recover();
@@ -986,6 +1010,7 @@ export async function startRunnerApp(options: {
         prMerge.stop();
         mergeApproval.stop();
         improvementStop.abort();
+        improvementRebase.stop();
         await Promise.all([
           runtime.shutdown(),
           mergeApproval.idle(),

@@ -667,7 +667,7 @@ test("（US-081）スマホの会話からリンク名と直接書いた Web リ
 });
 
 improvementTest(
-  "（US-089）スマホで変更の単位を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる",
+  "（US-089）スマホで改善案を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる",
   async ({ page, longDiffImprovement: improvement }) => {
     await page.goto("/");
     const row = page.getByRole("button", { name: /改善案 \d+ 件/ });
@@ -717,7 +717,7 @@ improvementTest(
 
     await page.getByRole("button", { name: "採用する", exact: true }).click();
     await expect(page.getByRole("button", { name: "採用を取り消す", exact: true })).toBeVisible();
-    await capture(page, "変更の単位を採用すると、未反映分をまとめて反映するを押せる");
+    await capture(page, "改善案を採用すると、未反映分をまとめて反映するを押せる");
     const before = improvement.originHead();
     await page.getByRole("button", { name: "未反映分をまとめて反映する" }).click();
     expect(await page.getByRole("alertdialog").count()).toBe(0);

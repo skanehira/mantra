@@ -201,13 +201,7 @@ export function applyVim(
     } else {
       const name = entry.to.action;
       Vim.defineAction("mantraDispatch", () => {
-        if (
-          context.selection &&
-          (name === "stock.question" ||
-            name === "stock.instruct" ||
-            name === "improvement.question" ||
-            name === "improvement.instruct")
-        )
+        if (context.selection && (name === "stock.question" || name === "stock.instruct"))
           Vim.handleKey(cm, "<Esc>", "mapping");
         void controller.run(name, context);
       });

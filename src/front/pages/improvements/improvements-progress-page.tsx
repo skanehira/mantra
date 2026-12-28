@@ -40,7 +40,6 @@ import {
   type ProgressEvent,
   type ProgressState,
 } from "./improvements-progress-state";
-import { Spinner } from "./improvement-panels";
 
 export const improvementsProgressTitle = "改善案の進捗";
 const frameTitle = "改善案";
@@ -279,7 +278,7 @@ export function ImprovementsProgressPage({
       if (element.kind === "proposal") {
         handled();
         const target = element.event.improvement;
-        if (target.state === "open" || target.state === "applying")
+        if (target.state === "open" || target.state === "adopted" || target.state === "applying")
           void controller.navigate(`/improvements/${encodeURIComponent(target.id)}`);
         return;
       }
@@ -358,7 +357,9 @@ export function ImprovementsProgressPage({
                             role="status"
                             className="inline-flex items-center font-bold text-doing"
                           >
-                            <Spinner />
+                            <span aria-hidden="true" className="mr-1 inline-block animate-spin">
+                              ◌
+                            </span>
                             {roundWork!.text}
                             {roundWork!.count ? ` ${roundWork!.count}` : ""}
                           </span>

@@ -162,6 +162,7 @@ runnerApp.lessons.start();
 runnerApp.taskCategories.start();
 runnerApp.statsAggregate.start();
 void runnerApp.improvements.recover();
+runnerApp.improvements.rebase.start();
 runnerApp.selfUpdate?.start();
 const cleanup = startCleanupSchedule(
   () => {

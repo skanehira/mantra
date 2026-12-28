@@ -60,13 +60,13 @@ export function improvementWorkspace(deps: {
   appRepository: string;
 }) {
   const { git, state, id } = deps;
-  async function withWorkspace<T>(
+  async function withWorkspace<T, E = string>(
     repositoryPath: string,
     workspaceId: string,
     commit: string,
-    work: (workspace: string) => Promise<Result<T, string>>,
+    work: (workspace: string) => Promise<Result<T, E>>,
     scope?: WorkspaceScope,
-  ): Promise<Result<T, string>> {
+  ): Promise<Result<T, E | string>> {
     const workspace = join(state, "improvements", "worktrees", workspaceId);
     let added = await git.addWorkspace({ repositoryPath, path: workspace, commit });
     if (added.isErr()) {

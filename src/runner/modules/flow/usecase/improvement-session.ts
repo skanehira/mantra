@@ -21,6 +21,7 @@ export type ImprovementPurpose =
   | "improvement_edits"
   | "improvement_comment_reply"
   | "improvement_failure_reply"
+  | "improvement_rebase"
   | "improvement_reapply_edits"
   | "criteria_update";
 
@@ -96,6 +97,7 @@ const sessionLimits: Record<ImprovementPurpose, { minutes: number; message: stri
   improvement_edits: fiveHourLimit,
   criteria_update: fiveHourLimit,
   improvement_reapply_edits: fiveHourLimit,
+  improvement_rebase: tenMinuteLimit,
   improvement_comment_reply: tenMinuteLimit,
   improvement_failure_reply: tenMinuteLimit,
 };

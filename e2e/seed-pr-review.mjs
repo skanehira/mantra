@@ -340,7 +340,8 @@ agent.rules.push(
 agent.completions = agent.completions ?? [];
 agent.rules.push(
   {
-    match: "設計の確認も手順に足して",
+    match:
+      "^(?=[\\s\\S]*設計の確認も手順に足して)(?=[\\s\\S]*変更背景)(?=[\\s\\S]*検索を足す設計では索引を確かめる)(?=[\\s\\S]*設計でも確かめますか\\?)[\\s\\S]*$",
     steps: [
       {
         tool: "Read",

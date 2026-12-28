@@ -80,7 +80,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 
 文字の位置で選んで引用するウィンドウには、Vim の読み取り専用のバッファを使う。以下、これを「バッファのウィンドウ」と呼ぶ。
 
-React で行を並べて行カーソルを動かすものを「部品のウィンドウ」と呼ぶ。設定と左のツリーも React で作るが、操作先はボタンや欄のフォーカスで決める。ボードはカードを選ぶ。キーの割り当ての画面は、カードとボタンを並べ、Tab でフォーカスを動かす通常の部品のページで作る。改善案の画面は、通常会話と同じバッファに差分とメニューの行を並べ、右のウィンドウに変更の単位のスレッドを出し、変更の背景はモーダルで開く (`features/improvements.md`「画面 (PC)」、実装は `ImprovementsPage`)。キーと見た目は `features/improvements.md`「画面 (PC)」が決める。ターミナルの Normal モードでは xterm.js の端末の表示の上で操作する。
+React で行を並べて行カーソルを動かすものを「部品のウィンドウ」と呼ぶ。設定と左のツリーも React で作るが、操作先はボタンや欄のフォーカスで決める。ボードはカードを選ぶ。キーの割り当ての画面は、カードとボタンを並べ、Tab でフォーカスを動かす通常の部品のページで作る。改善案の画面も、PC ではスマホと同じ通常の部品のページで作る (`features/improvements.md`「画面 (PC)」、実装は `ImprovementsPage`)。ターミナルの Normal モードでは xterm.js の端末の表示の上で操作する。
 
 | ウィンドウの中身 | 作り | 決めた理由 |
 | --- | --- | --- |
@@ -93,7 +93,7 @@ React で行を並べて行カーソルを動かすものを「部品のウィ�
 | 入力欄 | 編集できるバッファ | 指示・質問を Vim と同じモードで書く (BR-010) |
 | 一覧、プロジェクトの画面 | ボード | 会話をカードにして工程のカラムに並べ、カードを選んで開くか操作するだけで、文字の位置で選ばない。カードの中身とキーは `features/inbox.md` が持つ |
 | 設定 (キーの割り当ての画面を除く) と左のツリー | ボタン・タブ・欄 | 1 項目に複数の操作がある。キーボードでもマウスでも同じ対象を直接選べるようにする (「設定と左のツリーのキー」) |
-| 改善案の画面 (`features/improvements.md`「画面 (PC)」、実装は `ImprovementsPage`) | バッファ (主のウィンドウと右のウィンドウのスレッド) | 通常会話と同じ行の形で差分とメニューの行を並べ、範囲を選んで引用し、AI とやりとりする。右のウィンドウのスレッドは会話と同じ行の形、変更の背景のモーダルは「機能が描くモーダル」の土台に従う。`/` 検索・入力欄は会話と同じものを使う |
+| 改善案の画面 (`features/improvements.md`「画面 (PC)」、実装は `ImprovementsPage`) | 通常の部品のページ | 文字の行を持たず、改善案ごとのカード・変更の単位の見出しのボタン・差分の行・ページの中の入力欄・操作の欄の確認を並べる。ボタンは Tab で選び、Enter と Space で押す。PC だけに置くファイル全体の表示は、変更の単位の中のボタンで切り替える |
 | キーの割り当ての画面 (`features/operations.md`「キーの割り当ての設定」) | 通常の部品のページ | 文字の行を持たず、形の違う情報 (カード・注意の囲み・記録中のキー) とボタンを並べる。ボタンは Tab で選び、取り返しのつかない操作の確認は y / n のメッセージ行ではなく、ページの中に「はい (y)」「いいえ (n)」で出す |
 | 定期タスクの一覧・詳細・記録・新規の画面 (`features/scheduled-tasks.md`「タスクの管理画面 (PC とスマホ)」) | 通常の部品のページ | 文字の行を持たず、欄・タブ・ボタンを並べる。ボタンと欄は Tab で移り、Enter と Space で押す。取り返しのつかない操作の確認は、ページの中に「はい (y)」「いいえ (n)」で出す |
 | ヘルプ、利用量、ファイルの中身と名前の検索の結果、AI が変えた箇所の一覧 | 部品 | 行を選んで開くか操作するだけで、文字の位置で選ばない |
@@ -632,7 +632,7 @@ type BufferProps = {
 - 右のウィンドウは、開いた表示の順を覚える。別の表示を開くと、今の表示を順の最後に積む。同じ表示は 2 度積まない
 - `Ctrl+h` か `-` で 1 つ前の表示へ戻る。積んだ表示が無ければ閉じる
 - 会話の横のファイルを操作中の `:q` は、横のファイルを閉じる (`features/files.md`「会話の横に開く」)。右のウィンドウ (入力欄を含む) を操作中の `:q` は、右のウィンドウを閉じる。それ以外で分割が 2 つ以上あるときの `:q` は、操作中の分割ウィンドウを閉じる。分割が 1 つだけのときの `:q` は、右のウィンドウを閉じる。無ければ 1 つ前の画面へ戻る (`features/window-manager.md`「閉じる」)。`q` で閉じ、積んだ順も消す。右のウィンドウを閉じたら主へフォーカスを戻す。主の表示が準備中なら、準備が済んだ時点で戻す
-- 右のウィンドウの表示は、操作中の分割ウィンドウの会話に合わせて内容を切り替える。会話の特定の項目を出している表示は、別の会話に変わるとその項目の一覧に切り替える。会話を開いていない画面では、表示を閉じずに案内を出す。改善案のスレッドは会話に結び付かないので、改善案の画面を離れたら閉じる (`features/window-manager.md`「右のウィンドウの表示と閉じる操作」)
+- 右のウィンドウの表示は、操作中の分割ウィンドウの会話に合わせて内容を切り替える。会話の特定の項目を出している表示は、別の会話に変わるとその項目の一覧に切り替える。会話を開いていない画面では、表示を閉じずに案内を出す
 - 操作中の分割ウィンドウがターミナルのときは、そのターミナルの送り先の会話を操作中の会話とする。送り先の会話が無ければ、会話を開いていない画面として案内を出す
 - 主のウィンドウで押した `q` でも、右のウィンドウを閉じる
 - 右のウィンドウの表示と積んだ順は、画面ごとではなく、タブと表示先ごとに覚え、再読み込みで戻す (`features/window-manager.md`「記憶の置き場所」)。表示先を切り替えると閉じて、積んだ順も消す
@@ -946,18 +946,16 @@ type KeymapEntry = {
 | `]c` / `[c` | `mark.next` / `mark.prev` | 次 / 前の印へ | Normal | `stock-thread` |
 | `]t` / `[t` | `timeline.next` / `timeline.prev` | 次 / 前のタスクの木を出す | Normal (タイムライン) | `work-monitor` |
 | `gf` | `files.open-path` | カーソルの下の語をパスとして、会話の横に開く (`features/files.md`「会話の横に開く」) | Normal (会話) | `files` |
-| `K` | `improvement.background` | カーソルの行の変更の単位の「変更の背景」のモーダルを開く | Normal (改善案の画面) | `improvements` |
 | `Ctrl+w o` | `win.only` | 会話の横のファイルを閉じる。横のファイルで押すと、そのファイルを画面いっぱいに開く | Normal (会話、会話の横のファイル) | `buffer-ui` (呼ぶ)、`files` (閉じる・開く) |
 | `go` | `link.open` | カーソルの下のリンクを開く | Normal (会話・スレッド・サブエージェント・Markdown ファイル) | `files` |
 | `gi` | `question.image.open` | 質問と選択肢の画像を開く。画像の無い行では何もしない | Normal (質問と選択肢の行) | `question-answer` |
-| `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話、改善案の画面) | `conversation`、`improvements` |
-| `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話、改善案の画面) | `conversation`、`improvements` |
+| `zo` | `diff.expand` | 畳んだ差分を開く。「残り n 行」の行の Enter でも開く | Normal (会話) | `conversation` |
+| `zc` | `diff.collapse` | 開いた差分を畳む | Normal (会話) | `conversation` |
 | `zo` | `stock.quote.expand` | ストックの 1 件の表示の引用元を全文に開く。引用の行が 3 行以上のときだけ | Normal (ストックの 1 件の表示) | `stock-thread` |
 | `zc` | `stock.quote.collapse` | 開いた引用元を先頭 2 行に畳む | Normal (ストックの 1 件の表示) | `stock-thread` |
 | `zo` / `zc`、`l` / `h` | `files.folder-open` / `files.folder-close` | フォルダを開く / 閉じる。フォルダの行の Enter でも開け閉めする | Normal (ファイルツリー) | `files` |
 | `x` | `files.system-open` | サーバーの Mac で開く。カーソルの行のファイルかフォルダを open コマンドに渡す | Normal (ファイルツリー) | `files` |
 | `Space q` / `Space c` | `stock.question` / `stock.instruct` | 選んだ箇所に質問 / 指示を書いてストックする | Normal、Visual | `stock-thread` |
-| `Space q` / `Space c` | `improvement.question` / `improvement.instruct` | 選んだ行 (選ばずに押したときはカーソルの行) を引用して質問 / 指示を書き、変更の単位のスレッドに送る | Normal、Visual (改善案の画面) | `improvements` |
 | `Space l` | `stock.list` | ストックの一覧 | Normal | `stock-thread` |
 | `Space s a` / `Space s q` / `Space s c` | `stock.send.all` / `stock.send.questions` / `stock.send.instructions` | ストックを全部 / 質問だけ / 指示だけ送る | Normal | `stock-thread` |
 | `Space r` | `thread.list` | スレッド | Normal | `stock-thread` |
@@ -1287,7 +1285,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - 会話検索の fuzzy finder は `features/conversation-lifecycle.md`「会話の検索」
 - 切り替えの窓は `features/switcher.md`
 - 登録を解除する窓は `features/project-settings.md`「解除の窓」
-- 変更の背景のモーダルは `features/improvements.md`「画面 (PC)」
 
 土台は次の処理を受け持つ。
 
@@ -1630,7 +1627,7 @@ Replace では、Ctrl+v と macOS の Cmd+V を文字の上書きとして扱わ
 | `/projects/<識別子>/file`、`/grep`、`/files` | プロジェクトのディレクトリのファイル、中身の検索、名前の検索 (引数は `features/files.md`) | `files` |
 | `/help` | ヘルプ | `operations` |
 | `/settings` | 設定。対象を `project=<識別子>` で指定できる。`section=keymap` でキーの割り当てを開く | `operations` |
-| `/improvements`、`/improvements/<識別子>` | 改善案の画面。識別子があればその改善案を選んで開く | `improvements` |
+| `/improvements`、`/improvements/<識別子>` | 改善案の画面。識別子があればその改善案のカードまでスクロールして先頭の変更の単位を開く | `improvements` |
 | `/usage` | 利用量 | `project-settings` |
 | `/stats` | 作業の統計。条件を `group`・`days`・`workspaces`・`project` で指定できる | `stats` |
 | `/schedule`、`/schedule/new`、`/schedule/<識別子>` | 定期タスクの一覧、新しい定期タスク、定期タスクの詳細。`tab=records` で詳細の記録を開く | `schedule` |

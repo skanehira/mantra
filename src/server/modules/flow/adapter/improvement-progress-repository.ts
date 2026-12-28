@@ -163,17 +163,21 @@ function readRound(
 }
 
 function improvementEventView(row: ImprovementEventRow): ImprovementEvent | null {
-  switch (row.kind) {
+  const kind: string = row.kind;
+  switch (kind) {
     case "created":
       return { kind: "created", lessons: row.count };
     case "lessons_added":
       return { kind: "lessons_added", lessons: row.count ?? 0 };
+    case "adopted":
     case "item_adopted":
-      return { kind: "item_adopted", path: row.path ?? "" };
+      return { kind: "adopted" };
+    case "unadopted":
     case "item_unadopted":
-      return { kind: "item_unadopted", path: row.path ?? "" };
+      return { kind: "unadopted" };
+    case "rejected":
     case "item_rejected":
-      return { kind: "item_rejected", path: row.path ?? "", reason: row.detail ?? "" };
+      return { kind: "rejected", reason: row.detail ?? "" };
     case "apply_started":
       return { kind: "apply_started", count: row.count ?? 0 };
     case "apply_succeeded":

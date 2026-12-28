@@ -14,6 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vite-plus/test";
+import {
+  diffHashFromDiffFiles,
+  diffHashFromDiffText,
+} from "../../../../shared/improvements/diff-hash";
+import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
 import { createImprovementGit } from "./improvement-git";
 
 let root: string;
@@ -401,4 +406,102 @@ it("リポジトリのフックがあっても、改善案の push はフック�
     pushedMain.isOk(),
     git(bare, "rev-parse", "main"),
   ]).toEqual([false, true, head, "", true, head]);
+});
+
+it("本物の git で、衝突しない rebase は tip を親にしたコミットを返し、衝突する rebase は衝突ファイルとマーカーを返す", async () => {
+  const repo = repository("rebase-repo");
+  const origin = join(root, "rebase-origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  const base = git(repo, "rev-parse", "HEAD");
+  git(repo, "checkout", "-qb", "proposal");
+  const head = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  git(repo, "checkout", "-q", "main");
+  const cleanTip = commitFile(repo, "other.md", "別\n");
+  const port = improvementGit();
+  const cleanWorkspace = join(root, "state", "ws-clean");
+  (
+    await port.addWorkspace({ repositoryPath: repo, path: cleanWorkspace, commit: cleanTip })
+  )._unsafeUnwrap();
+  const clean = await port.rebase({
+    repositoryPath: repo,
+    workspace: cleanWorkspace,
+    baseCommit: base,
+    headCommit: head,
+    message: "改善\n",
+  });
+  const cleanValue = clean._unsafeUnwrap();
+  expect(cleanValue.conflicts).toEqual([]);
+  expect(cleanValue.commit).not.toBeNull();
+  expect(git(repo, "rev-parse", `${cleanValue.commit}^`)).toBe(cleanTip);
+  expect(git(repo, "show", `${cleanValue.commit}:a.md`)).toBe("一\n二\n三\n四");
+  await port.removeWorkspace(repo, cleanWorkspace);
+
+  const conflictTip = commitFile(repo, "a.md", "一\n二\n三\n別\n");
+  const conflictWorkspace = join(root, "state", "ws-conflict");
+  (
+    await port.addWorkspace({ repositoryPath: repo, path: conflictWorkspace, commit: conflictTip })
+  )._unsafeUnwrap();
+  const conflict = await port.rebase({
+    repositoryPath: repo,
+    workspace: conflictWorkspace,
+    baseCommit: base,
+    headCommit: head,
+    message: "改善\n",
+  });
+  const conflictValue = conflict._unsafeUnwrap();
+  expect(conflictValue.commit).toBeNull();
+  expect(conflictValue.conflicts.map((item) => item.path)).toEqual(["a.md"]);
+  expect(conflictValue.conflicts[0]!.content).toMatch(/^<<<<<<< /m);
+  expect(conflictValue.conflicts[0]!.content).toMatch(/^=======$/m);
+  expect(conflictValue.conflicts[0]!.content).toMatch(/^>>>>>>> /m);
+  await port.removeWorkspace(repo, conflictWorkspace);
+});
+
+it("本物の git で、hasRemoteBranch は origin のブランチの有無を返す", async () => {
+  const repo = repository("remote-branch-repo");
+  const origin = join(root, "remote-branch-origin.git");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  git(repo, "remote", "add", "origin", origin);
+  git(repo, "push", "-q", "origin", "main");
+  const head = git(repo, "rev-parse", "HEAD");
+  const port = improvementGit();
+  expect(await port.hasRemoteBranch(repo, "mantra/improve-x")).toBe(false);
+  (await port.pushBranch(repo, "mantra/improve-x", head, false))._unsafeUnwrap();
+  expect(await port.hasRemoteBranch(repo, "mantra/improve-x")).toBe(true);
+  await port.deleteRemoteBranch(repo, "mantra/improve-x");
+  expect(await port.hasRemoteBranch(repo, "mantra/improve-x")).toBe(false);
+});
+
+it("本物の git の差分で、内容が ++ / -- で始まる行を含んでも画面の DiffFile と差分テキストの diffHash が一致する", async () => {
+  const repo = repository("hash-repo");
+  const base = commitFile(repo, "notes.sql", "-- old comment\nkeep\n");
+  git(repo, "checkout", "-qb", "proposal");
+  const head = commitFile(repo, "notes.sql", "++ new line\nkeep\n--- md line\n");
+  git(repo, "checkout", "-q", "main");
+  const text = (await improvementGit().diff(repo, base, head))._unsafeUnwrap();
+  expect(text).toContain("--- old comment");
+  expect(text).toContain("+++ new line");
+  const files = await createDiffGit(createGitCli()).diff(repo, base, head);
+  expect(files).not.toBeNull();
+  expect(diffHashFromDiffText(text)).toBe(diffHashFromDiffFiles(files!));
+});
+
+it("本物の git で、readFileAt は指定コミットのファイル内容を返し、パスやコミットが無ければ null を返す", async () => {
+  const repo = repository("read-at-repo");
+  const first = git(repo, "rev-parse", "HEAD");
+  const second = commitFile(repo, "a.md", "一\n二\n三\n四\n");
+  const port = improvementGit();
+  const workspace = join(root, "state", "ws-read-at");
+  (
+    await port.addWorkspace({ repositoryPath: repo, path: workspace, commit: second })
+  )._unsafeUnwrap();
+  expect(await port.readFileAt(workspace, first, "a.md")).toBe("一\n二\n三\n");
+  expect(await port.readFileAt(workspace, second, "a.md")).toBe("一\n二\n三\n四\n");
+  expect(await port.readFileAt(workspace, second, "none.md")).toBeNull();
+  expect(
+    await port.readFileAt(workspace, "0000000000000000000000000000000000000000", "a.md"),
+  ).toBeNull();
+  await port.removeWorkspace(repo, workspace);
 });

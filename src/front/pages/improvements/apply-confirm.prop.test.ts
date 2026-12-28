@@ -16,7 +16,10 @@ function expected(
   switch (event.type) {
     case "open":
       if (status === "idle") return { state, effects: [{ type: "reload" }] };
-      return { state, effects: [] };
+      return {
+        state: initialConfirm,
+        effects: status === "sending" ? [{ type: "detach" }] : [],
+      };
     case "reopen":
       return {
         state: initialConfirm,
@@ -24,7 +27,7 @@ function expected(
       };
     case "close":
       if (status !== "confirming") return { state, effects: [] };
-      return { state: initialConfirm, effects: [] };
+      return { state: initialConfirm, effects: [{ type: "focusApply" }] };
     case "request":
       if (status === "idle") {
         if (event.adoptedCount < 1) return { state, effects: [] };
@@ -37,10 +40,7 @@ function expected(
       if (status !== "sending") return { state, effects: [] };
       return {
         state: initialConfirm,
-        effects:
-          event.status === 202
-            ? [{ type: "reload" }, { type: "message", text: "反映しています" }]
-            : [],
+        effects: event.status === 202 ? [{ type: "reload" }] : [],
       };
     case "failure":
       if (status !== "sending") return { state, effects: [] };
@@ -63,7 +63,7 @@ function expected(
       {
         const effects: ConfirmEffect[] = [{ type: "reload" }];
         if (event.replyingOrApplyingAdded) effects.push({ type: "disableOperations" });
-        if (event.adoptedChanged || event.headCommitChanged) {
+        if (event.adoptedChanged || event.diffHashChanged) {
           effects.push({ type: "message", text: "採用した変更が変わりました" });
           return { state: initialConfirm, effects };
         }
@@ -101,7 +101,7 @@ const events: fc.Arbitrary<ConfirmEvent> = fc.oneof(
   fc.record({
     type: fc.constant("externalUpdate" as const),
     adoptedChanged: fc.boolean(),
-    headCommitChanged: fc.boolean(),
+    diffHashChanged: fc.boolean(),
     replyingOrApplyingAdded: fc.boolean(),
   }),
   fc.constant<ConfirmEvent>({ type: "time" }),
@@ -140,7 +140,7 @@ test("表のすべての組で、実装の結果が表と一致する", () => {
       event: {
         type: "externalUpdate",
         adoptedChanged: false,
-        headCommitChanged: false,
+        diffHashChanged: false,
         replyingOrApplyingAdded: false,
       },
     },
@@ -149,16 +149,16 @@ test("表のすべての組で、実装の結果が表と一致する", () => {
       event: {
         type: "externalUpdate",
         adoptedChanged: true,
-        headCommitChanged: false,
+        diffHashChanged: false,
         replyingOrApplyingAdded: false,
       },
     },
     {
-      key: "externalUpdate-head",
+      key: "externalUpdate-diffHash",
       event: {
         type: "externalUpdate",
         adoptedChanged: false,
-        headCommitChanged: true,
+        diffHashChanged: true,
         replyingOrApplyingAdded: false,
       },
     },
@@ -167,7 +167,7 @@ test("表のすべての組で、実装の結果が表と一致する", () => {
       event: {
         type: "externalUpdate",
         adoptedChanged: false,
-        headCommitChanged: false,
+        diffHashChanged: false,
         replyingOrApplyingAdded: true,
       },
     },
@@ -176,7 +176,7 @@ test("表のすべての組で、実装の結果が表と一致する", () => {
       event: {
         type: "externalUpdate",
         adoptedChanged: true,
-        headCommitChanged: true,
+        diffHashChanged: true,
         replyingOrApplyingAdded: true,
       },
     },

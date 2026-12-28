@@ -33,18 +33,12 @@ export function improvementWork(
   state: ImprovementState | null,
   improvements: readonly {
     state: string;
-    items: readonly { state: string; replying: boolean }[];
+    items: readonly { replying: boolean }[];
   }[],
   lastApplyReplying = false,
 ): ImprovementWork | null {
   if (state?.running) return roundWork(state.progress);
-  if (
-    improvements.some(
-      (improvement) =>
-        improvement.state === "applying" ||
-        improvement.items.some((item) => item.state === "applying"),
-    )
-  )
+  if (improvements.some((improvement) => improvement.state === "applying"))
     return { text: "反映しています", count: null, percent: null };
   if (
     lastApplyReplying ||

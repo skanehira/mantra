@@ -509,7 +509,7 @@ PC の設定で「利用量を見る」を押すか、`:usage` を実行する�
 | `timeline_report` | タイムラインの定期レポート |
 | `lesson_extract` | 教訓を拾う |
 | `lesson_consolidate` | 教訓をまとめる |
-| `improvement_group`、`improvement_edits`、`improvement_reapply_edits`、`improvement_comment_reply`、`improvement_failure_reply`、`criteria_update`、旧い `improvement_files`・`improvement_comment_files`・`improvement_failure_files`・`improvement_reapply_files` | 改善案の AI のセッション (改善案を作る・コメントへの返信・失敗を AI と直す会話・当て直し・基準の見直し。旧い 4 つは前の版の呼び出し) |
+| `improvement_group`、`improvement_edits`、`improvement_rebase`、`improvement_reapply_edits`、`improvement_comment_reply`、`improvement_failure_reply`、`criteria_update`、旧い `improvement_files`・`improvement_comment_files`・`improvement_failure_files`・`improvement_reapply_files` | 改善案の AI のセッション (改善案を作る・コメントへの返信・失敗を AI と直す会話・載せ替え・当て直し・基準の見直し。旧い 4 つは前の版の呼び出し) |
 | `harness_diff` | ハーネスの差分の検査 |
 | 上のどれでもない値 | その他 |
 

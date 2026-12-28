@@ -182,14 +182,13 @@ const expectedColumns: Record<string, string[]> = {
     "applied_at",
     "created_at",
     "updated_at",
+    "reject_reason",
   ],
   improvement_lessons: ["improvement_id", "lesson_id"],
   improvement_items: [
     "id",
     "improvement_id",
     "path",
-    "state",
-    "reject_reason",
     "replying_since",
     "conflict_resolved",
     "error",
@@ -659,7 +658,7 @@ it("改善案を変更セットとコメントに合わせる移行で、AI が�
         id: "rejected",
         source: "lessons",
         target: "project",
-        state: "rejected",
+        state: "open",
         head_commit: "c2",
       },
     ]);
@@ -773,5 +772,76 @@ it("ハーネスの設定と取得物の片付けの移行で、旧設定とレ�
   } finally {
     sqlite.close();
     removeTempHome(home);
+  }
+});
+
+it("改善案を改善案単位の状態に移す移行で、変更の単位の状態から改善案の状態と最新の却下理由を決め、反映の回の反映件数を数え直し、できごとの種類を写す", () => {
+  const sqlite = new Database(":memory:");
+  try {
+    applyMigrations(sqlite, migrations.slice(0, 59))._unsafeUnwrap();
+    sqlite.exec(`
+      INSERT INTO improvements (id, source, target, title, body, loosens_verification, state, created_at, updated_at) VALUES
+        ('applied', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1),
+        ('rejected', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1),
+        ('mixed', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1),
+        ('applying', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1),
+        ('adopted', 'lessons', 'project', '題', '本文', 0, 'open', 1, 1),
+        ('empty', 'lessons', 'project', '題', '本文', 0, 'rejected', 1, 1);
+      INSERT INTO improvement_items (id, improvement_id, path, state, reject_reason, replying_since, conflict_resolved, error, session, created_at, updated_at) VALUES
+        ('i-a1', 'applied', 'a.md', 'applied', NULL, NULL, 0, NULL, NULL, 1, 1),
+        ('i-a2', 'applied', 'b.md', 'applied', NULL, NULL, 0, NULL, NULL, 1, 1),
+        ('i-r1', 'rejected', 'a.md', 'rejected', '古い理由', NULL, 0, NULL, NULL, 1, 10),
+        ('i-r2', 'rejected', 'b.md', 'rejected', '同じ時刻の理由', NULL, 0, NULL, NULL, 1, 20),
+        ('i-r3', 'rejected', 'c.md', 'rejected', '同じ時刻で id が大きい理由', NULL, 0, NULL, NULL, 1, 20),
+        ('i-m1', 'mixed', 'a.md', 'rejected', '消される理由', NULL, 0, NULL, NULL, 1, 5),
+        ('i-m2', 'mixed', 'b.md', 'open', NULL, NULL, 0, NULL, NULL, 1, 5),
+        ('i-p1', 'applying', 'a.md', 'applying', NULL, NULL, 0, NULL, NULL, 1, 1),
+        ('i-p2', 'applying', 'b.md', 'adopted', NULL, NULL, 0, NULL, NULL, 1, 1),
+        ('i-d1', 'adopted', 'a.md', 'adopted', NULL, NULL, 0, NULL, NULL, 1, 1);
+      INSERT INTO improvement_events (id, improvement_id, at, kind, path, detail, count, failures) VALUES
+        ('e-adopted', 'applied', 1, 'item_adopted', NULL, NULL, NULL, NULL),
+        ('e-unadopted', 'applied', 2, 'item_unadopted', NULL, NULL, NULL, NULL),
+        ('e-rejected', 'rejected', 3, 'item_rejected', 'a.md', '理由', NULL, NULL),
+        ('e-created', 'applied', 4, 'created', NULL, NULL, 1, NULL);
+      INSERT INTO improvement_apply_runs (id, thread_id, state, item_ids, failures, applied_count, session, replying_since, created_at, finished_at) VALUES
+        ('run-done', NULL, 'done', '["i-a1","i-r1","i-d1"]', '[]', 0, NULL, NULL, 1, 2),
+        ('run-applying', NULL, 'applying', '["i-a1","i-r1"]', '[]', 0, NULL, NULL, 1, NULL),
+        ('run-failed', NULL, 'failed', '["i-a1"]', '[]', 1, NULL, NULL, 1, 2);
+    `);
+    applyMigrations(sqlite, migrations)._unsafeUnwrap();
+    expect(
+      sqlite.prepare("SELECT id, state, reject_reason FROM improvements ORDER BY id").all(),
+    ).toEqual([
+      { id: "adopted", state: "adopted", reject_reason: null },
+      { id: "applied", state: "applied", reject_reason: null },
+      { id: "applying", state: "applying", reject_reason: null },
+      { id: "empty", state: "open", reject_reason: null },
+      { id: "mixed", state: "open", reject_reason: null },
+      { id: "rejected", state: "rejected", reject_reason: "同じ時刻で id が大きい理由" },
+    ]);
+    expect(
+      sqlite
+        .prepare("SELECT id, kind, path, detail, count FROM improvement_events ORDER BY id")
+        .all(),
+    ).toEqual([
+      { id: "e-adopted", kind: "adopted", path: null, detail: null, count: null },
+      { id: "e-created", kind: "created", path: null, detail: null, count: 1 },
+      { id: "e-rejected", kind: "rejected", path: "a.md", detail: "理由", count: null },
+      { id: "e-unadopted", kind: "unadopted", path: null, detail: null, count: null },
+    ]);
+    expect(
+      sqlite.prepare("SELECT id, applied_count FROM improvement_apply_runs ORDER BY id").all(),
+    ).toEqual([
+      { id: "run-applying", applied_count: 0 },
+      { id: "run-done", applied_count: 3 },
+      { id: "run-failed", applied_count: 1 },
+    ]);
+    const columns = sqlite
+      .prepare("SELECT name FROM pragma_table_info('improvement_items')")
+      .all()
+      .map((row) => (row as { name: string }).name);
+    expect(columns).not.toEqual(expect.arrayContaining(["state", "reject_reason"]));
+  } finally {
+    sqlite.close();
   }
 });

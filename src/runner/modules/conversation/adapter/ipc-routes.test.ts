@@ -699,8 +699,8 @@ it.each([
   ["POST", "/conversations/c1/title"],
   ["POST", "/conversations/c1/agent"],
   ["POST", "/stats/aggregate"],
-  ["POST", "/improvement-items/i1/adopt"],
-  ["POST", "/improvement-items/i1/reject"],
+  ["POST", "/improvements/i1/adopt"],
+  ["POST", "/improvements/i1/reject"],
   ["POST", "/projects/p/cli-sessions/claude/s1/open"],
   ["POST", "/flow/projects/p/stop"],
 ] as const)("ゲート中も %s %s は通す", (method, path) => {
@@ -930,8 +930,8 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
   const handler = createImprovementHandler({
     operations: { apply: () => ok({ runId: "r", state: "applying" }) as never },
     items: {
-      adopt: () => ok({ item: {} } as never),
-      reject: () => ok({ item: {} } as never),
+      adopt: () => ok({ state: "adopted" } as never),
+      reject: async () => ok({ state: "rejected" } as never),
     },
     comments: { submit: () => ok({ comment: {} } as never) },
     failureChat: { submit: () => ok({ message: {} } as never) },
@@ -950,7 +950,7 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
   for (const [path, body] of [
     ["/improvements/round", {}],
     ["/improvements/round/retry", {}],
-    ["/improvements/apply", { items: [{ itemId: "i1", headCommit: "abc" }] }],
+    ["/improvements/apply", { improvements: [{ improvementId: "i1", diffHash: "abc" }] }],
     ["/improvements/apply/r1/messages", { body: "直して" }],
     ["/improvement-items/i1/comments", { body: "どう？" }],
   ] as const) {
@@ -961,6 +961,6 @@ it("改善案の採用と却下はゲート中も通り、回・反映・コメ�
       { error: conflict },
     ]);
   }
-  expect((await request("/improvement-items/i1/adopt", { adopted: true })).status).toBe(200);
-  expect((await request("/improvement-items/i1/reject", { reason: "いらない" })).status).toBe(200);
+  expect((await request("/improvements/i1/adopt", { adopted: true })).status).toBe(200);
+  expect((await request("/improvements/i1/reject", { reason: "いらない" })).status).toBe(200);
 });

@@ -33,6 +33,7 @@ export function inferSessionPurpose(prompt: string) {
   if (prompt.includes("改善案を作る基準を直す必要があるか判定する")) return "criteria_update";
   if (prompt.includes("開発者のコメントに返信し")) return "improvement_comment_reply";
   if (prompt.includes("反映に失敗した理由を調べ")) return "improvement_failure_reply";
+  if (prompt.includes("最新の既定ブランチに載せ替えるため")) return "improvement_rebase";
   if (prompt.includes("最新の既定ブランチの内容に変更を当て直す"))
     return "improvement_reapply_edits";
   if (prompt.includes("次の形の JSON を 1 つだけ返す:")) return "improvement_edits";

@@ -13,15 +13,19 @@ import {
   failureReplyPrompt,
   failureReplyResumePrompt,
   latestDeveloperMessage,
+  loosensByFullChanges,
+  overlappingPaths,
   parsePaths,
   readableRange,
+  verificationFile,
   type FileChanges,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
   type WorkspacePrompt,
 } from "../domain/improvements";
-import { improvementLessons, itemBackground } from "./improvement-context";
+import { diffPaths } from "../../../../shared/improvements/diff-hash";
+import { improvementLessons, itemBackground, otherPendingFiles } from "./improvement-context";
 import {
   failureWorkspaceId,
   improvementWorkspace,
@@ -29,7 +33,7 @@ import {
   workspaceRoots,
   type WorkspaceScope,
 } from "./improvement-workspace";
-import { recomputeImprovement, type ImprovementOperationError } from "./improvement-items";
+import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementSessionRunner } from "./improvement-session";
 
@@ -171,7 +175,7 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               title: improvement.title,
               path: item.path,
               branch,
-              why: itemBackground(repo, improvement, item, lessons),
+              why: itemBackground(repo, improvement, lessons),
               diff: diff.isOk() ? diff.value : "",
             };
           }),
@@ -276,6 +280,27 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           for (const path of target.editPaths)
             target.contents.set(path, await git.readFile(target.workspacePath, path));
         }
+        const fullBase = new Map<string, Map<string, string | null>>();
+        const fullCurrent = new Map<string, Map<string, string | null>>();
+        for (const target of targets) {
+          const baseContents = new Map<string, string | null>();
+          const currentContents = new Map<string, string | null>();
+          if (target.improvement.target === "harness") {
+            const baseCommit = target.improvement.baseCommit ?? target.headCommit;
+            const fullDiff = await git.diff(target.repositoryPath, baseCommit, target.headCommit);
+            const paths = new Set(
+              [...(fullDiff.isOk() ? diffPaths(fullDiff.value) : []), ...target.editPaths].filter(
+                verificationFile,
+              ),
+            );
+            for (const path of paths) {
+              baseContents.set(path, await git.readFileAt(target.workspacePath, baseCommit, path));
+              currentContents.set(path, await git.readFile(target.workspacePath, path));
+            }
+          }
+          fullBase.set(target.improvement.id, baseContents);
+          fullCurrent.set(target.improvement.id, currentContents);
+        }
         const cwd = entries[0]!.workspacePath;
         const additionalPaths = entries.slice(1).map((entry) => entry.workspacePath);
         const roots = entries.flatMap((entry) => workspaceRoots(entry.workspacePath, entry.scope));
@@ -348,6 +373,13 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
                 source: first.improvement.source,
                 paths: first.editPaths,
                 read: (path) => first.contents.get(path) ?? null,
+                appLoosens: (changes) =>
+                  loosensByFullChanges(
+                    first.improvement.target,
+                    fullBase.get(first.improvement.id)!,
+                    fullCurrent.get(first.improvement.id)!,
+                    changes,
+                  ),
               });
               return checked.map((value) => [{ target: first, value }]);
             }
@@ -378,8 +410,27 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
                 source: target.improvement.source,
                 paths: target.editPaths,
                 read: (path) => target.contents.get(path) ?? null,
+                appLoosens: (changes) =>
+                  loosensByFullChanges(
+                    target.improvement.target,
+                    fullBase.get(target.improvement.id)!,
+                    fullCurrent.get(target.improvement.id)!,
+                    changes,
+                  ),
               });
               if (checked.isErr()) return err(checked.error);
+              if (checked.value.changes) {
+                const otherFiles = otherPendingFiles(
+                  repo,
+                  target.repositoryPath,
+                  target.improvement.id,
+                );
+                const overlap = overlappingPaths([...checked.value.changes.keys()], otherFiles);
+                if (overlap.length > 0)
+                  return err(
+                    `変えるファイルが同じリポジトリのほかの未反映の案と重なります: ${overlap.join(", ")}`,
+                  );
+              }
               checkedList.push({ target, value: checked.value });
             }
             return ok(checkedList);
@@ -470,19 +521,21 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
         repo.transaction(() => {
           for (const entry of committed) {
             const { target } = entry;
+            const latest = repo.get(target.improvement.id) ?? target.improvement;
+            const wasOpen = latest.state === "open";
             repo.update(target.improvement.id, {
               headCommit: entry.newHead,
               title: title ?? target.improvement.title,
               body: body ?? target.improvement.body,
               loosensVerification,
               justification,
+              state: "open",
               updatedAt: at,
             });
-            for (const item of target.selected)
+            for (const item of repo.items(target.improvement.id))
               if (entry.changedPaths.has(item.path))
                 repo.updateItem(item.id, {
-                  state: "open",
-                  conflictResolved: true,
+                  conflictResolved: false,
                   error: entry.error,
                   updatedAt: at,
                 });
@@ -493,7 +546,12 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
                 kind: "diff_fixed",
                 path,
               });
-            recomputeImprovement(repo, target.improvement.id, at);
+            if (!wasOpen)
+              repo.addEvent({
+                improvementId: target.improvement.id,
+                at,
+                kind: "unadopted",
+              });
           }
           repo.updateRun(threadId, {
             replyingSince: null,

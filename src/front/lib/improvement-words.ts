@@ -3,9 +3,9 @@ import type {
   Improvement,
   ImprovementComment,
   ImprovementFailure,
-  ImprovementItemState,
   ImprovementItemView,
   ImprovementQuote,
+  ImprovementState,
   LineRange,
   ProposalEvent,
   RoundEvent,
@@ -60,10 +60,10 @@ export function targetWords(
       };
     default:
       return {
-        full: "改善案を作る基準",
-        short: "改善案を作る基準",
+        full: "このアプリ",
+        short: "このアプリ",
         where: improvement.repository,
-        note: "このアプリの docs/improvement-criteria.md",
+        note: "このアプリのリポジトリ",
       };
   }
 }
@@ -124,7 +124,7 @@ export function rangeText(range: LineRange | null | undefined) {
   return range.start === range.end ? `行 ${range.start}` : `行 ${range.start}〜${range.end}`;
 }
 
-export function itemStateWords(state: ImprovementItemState): { text: string; tone: Tone } {
+export function improvementStateWords(state: ImprovementState): { text: string; tone: Tone } {
   switch (state) {
     case "open":
       return { text: "レビュー待ち", tone: "muted" };
@@ -139,12 +139,26 @@ export function itemStateWords(state: ImprovementItemState): { text: string; ton
   }
 }
 
-export function canOperateItem(item: Pick<ImprovementItemView, "state" | "replying">) {
-  return (item.state === "open" || item.state === "adopted") && !item.replying;
+export function canAdoptOrReject(
+  improvement: Pick<Improvement, "state"> & {
+    items: readonly Pick<ImprovementItemView, "replying">[];
+  },
+): boolean {
+  return (
+    (improvement.state === "open" || improvement.state === "adopted") &&
+    !improvement.items.some((item) => item.replying)
+  );
 }
 
-export function adoptLabel(item: Pick<ImprovementItemView, "state">) {
-  return item.state === "adopted" ? "採用を取り消す" : "採用する";
+export function canComment(
+  improvement: Pick<Improvement, "state">,
+  item: Pick<ImprovementItemView, "replying">,
+): boolean {
+  return (improvement.state === "open" || improvement.state === "adopted") && !item.replying;
+}
+
+export function adoptLabel(improvement: Pick<Improvement, "state">) {
+  return improvement.state === "adopted" ? "採用を取り消す" : "採用する";
 }
 
 export function commentAuthor(author: ImprovementComment["author"]) {
@@ -158,20 +172,6 @@ export function quoteHeading(quote: ImprovementQuote) {
     : `行 ${quote.start}〜${quote.end} を引用`;
 }
 
-export function commentLineWords(item: Pick<ImprovementItemView, "comments" | "replying">) {
-  const state = item.replying
-    ? { text: "AI が返信しています…", tone: "doing" as const }
-    : item.comments.some((comment) => comment.author === "ai")
-      ? { text: "AI が返信しました", tone: "muted" as const }
-      : null;
-  return { count: `コメント ${item.comments.length} 件`, state };
-}
-
-export function threadEmptyMessage() {
-  return "まだコメントはありません。変更の行を選んで Space q 質問 / Space c 指示 を押すか、i でコメントを書くと、AI が返信します";
-}
-
-export const backgroundModalTitle = "変更の背景";
 export const fileLoadingText = "ファイル全体を読み込んでいます…";
 export const fileFailedText = "ファイル全体を読み込めませんでした";
 export const fileBinaryText = "バイナリのためファイル全体を出しません";
@@ -179,25 +179,33 @@ export const fileTooLargeText = "ファイルが大きいため、ファイル�
 export const diffBinaryText = "バイナリのため差分を出しません";
 
 export function fileViewNote(lineCount: number, deleted: boolean) {
+  if (lineCount === 0) return "ファイル全体 · 0 行";
   return deleted
     ? `ファイル全体 · ${lineCount} 行 (変更前のファイル)`
     : `ファイル全体 · ${lineCount} 行 (変更後のファイル。削除した行は元の位置に差し込む)`;
 }
 
-export const menuDescriptions = {
-  viewFile: "変更後のファイル全体をこの場所に出す",
-  backToDiff: "差分の表示に戻す",
-  adopt: "この変更を採用する",
-  unadopt: "この変更の採用を取り消す",
-  reject: "理由を書いてこの変更を却下する",
-  apply: "採用した変更をまとめて反映する",
-  round: "拾う会話の件数から回を始める",
-  progress: "改善案の進捗の画面を開く",
-  retry: "作れなかった改善案をやり直す",
-  retryApply: "同じ採用済みの変更でもう一度反映する",
-  toggleChat: "失敗の原因と直し方を AI と相談する",
-  close: "この表示を閉じる",
+export const inputLabels = {
+  comment: "コメント",
+  rejectReason: "却下の理由 (必須)",
+  failureChat: "失敗を AI と直す",
+  pickLimit: "拾う会話の件数",
 } as const;
+
+export const inputPlaceholders = {
+  comment: "コメントを書く",
+  rejectReason: "却下の理由 (必須)",
+  failureChat: "失敗の原因や直し方を AI に書く",
+  pickLimit: "空なら全部",
+  pickLimitStopped: "件数 (必須)",
+} as const;
+
+export const commentEmptyText = "まだコメントはありません。コメントを書くと、AI が返信します";
+export const commentEmptyHint = "コメントを書くと送れる";
+export const rejectEmptyHint = "理由を書くと却下できる";
+export const conflictResolvedTitle = "コンフリクトを自動で直して提案しなおしました";
+export const conflictResolvedDescription =
+  "最新の内容に合わせて差分を直しました。ぶつかった箇所を含めた差分と、直した理由を変更背景に書いています。読んでから改善案を採用するか却下するかを選んでください";
 
 export function failureText(failure: ImprovementFailure) {
   const range = rangeText(failure.range);
@@ -359,13 +367,13 @@ export function proposalEventWords(event: ProposalEvent): ProposalEventWords {
       };
     case "lessons_added":
       return plain(`${name}に教訓を ${e.lessons} 件足しました`);
-    case "item_adopted":
-      return plain(`${name}の「${e.path}」を採用しました`);
-    case "item_unadopted":
-      return plain(`${name}の「${e.path}」の採用を取り消しました`);
-    case "item_rejected":
+    case "adopted":
+      return plain(`${name}を採用しました`);
+    case "unadopted":
+      return plain(`${name}の採用を取り消しました`);
+    case "rejected":
       return {
-        text: `${name}の「${e.path}」を却下しました`,
+        text: `${name}を却下しました`,
         tone: null,
         where: null,
         detail: `理由: ${e.reason}`,
@@ -391,4 +399,49 @@ export function proposalEventWords(event: ProposalEvent): ProposalEventWords {
     case "diff_fixed":
       return plain(`${name}の「${e.path}」の差分を AI が直して提案しなおしました`);
   }
+}
+
+export type BackgroundGroup = {
+  statement: string;
+  lines: { label: string | null; value: string }[];
+};
+
+function splitLabel(value: string): { label: string | null; value: string } {
+  const at = value.indexOf(": ");
+  if (at < 0) return { label: null, value };
+  return { label: value.slice(0, at), value: value.slice(at + 2) };
+}
+
+export function parseBackground(why: string): BackgroundGroup[] {
+  const groups: BackgroundGroup[] = [];
+  for (const line of why.split("\n")) {
+    if (line.trim() === "") continue;
+    if (line.startsWith("- **")) {
+      const end = line.indexOf("**", 4);
+      const statement = end >= 0 ? line.slice(4, end) : line.slice(4);
+      groups.push({ statement, lines: [] });
+      continue;
+    }
+    if (line.startsWith("  ") && groups.length > 0) {
+      groups.at(-1)!.lines.push(splitLabel(line.trim()));
+      continue;
+    }
+    if (line.startsWith("- ")) {
+      const rest = line.slice(2);
+      const at = rest.indexOf(": ");
+      if (at >= 0)
+        groups.push({
+          statement: rest.slice(0, at),
+          lines: [{ label: null, value: rest.slice(at + 2) }],
+        });
+      else groups.push({ statement: rest, lines: [] });
+      continue;
+    }
+    const split = splitLabel(line);
+    groups.push({
+      statement: split.label ?? split.value,
+      lines: split.label ? [{ label: null, value: split.value }] : [],
+    });
+  }
+  return groups;
 }

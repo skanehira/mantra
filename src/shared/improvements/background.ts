@@ -33,7 +33,7 @@ export function changeBackground(input: {
   if (input.loosensVerification) {
     parts.push(
       [
-        "検証を緩める変更を含みます",
+        "検証を緩める変更を含む",
         `レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。`,
         `AI が示した根拠: ${input.justification ?? ""}`,
       ].join("\n"),
@@ -49,8 +49,8 @@ export function itemCautions(input: {
   if (!input.loosensVerification) return [];
   return [
     [
-      "検証を緩める変更を含みます",
-      `レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。 AI が示した根拠: ${input.justification ?? ""}`,
+      "検証を緩める変更を含む",
+      `レビューの観点か機械の検査を、消すか弱める変更です。差分で消える行を確かめてください。AI が示した根拠: ${input.justification ?? ""}`,
     ],
   ];
 }

@@ -167,6 +167,10 @@ export function createImprovementGit(options: {
       const file = await insideWorkspace(workspace, path);
       return file === null ? null : readFile(file, "utf8").catch(() => null);
     },
+    async readFileAt(workspace, commit, path) {
+      const result = await run(workspace, ["show", `${commit}:${path}`]);
+      return result.exitCode === 0 ? result.stdout : null;
+    },
     async commit(workspace, changes, message) {
       const writes: [string, string | null][] = [];
       for (const [path, content] of changes) {
@@ -206,6 +210,51 @@ export function createImprovementGit(options: {
         changed: true,
       }));
     },
+    async rebase({ repositoryPath, workspace, baseCommit, headCommit, message }) {
+      const patch = await run(repositoryPath, [
+        "diff",
+        "--binary",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        baseCommit,
+        headCommit,
+        "--",
+      ]);
+      if (patch.exitCode !== 0) return err(failure(patch));
+      if (patch.stdout.trim() === "") {
+        const head = await checked(workspace, ["rev-parse", "HEAD"]);
+        return head.map((commit) => ({ commit, conflicts: [] }));
+      }
+      const applied = await run(
+        workspace,
+        ["apply", "--3way", "--index", "--whitespace=nowarn"],
+        patch.stdout,
+      );
+      if (applied.exitCode === 0) {
+        const status = await run(workspace, ["status", "--porcelain"]);
+        if (status.exitCode === 0 && status.stdout.trim() === "") {
+          const head = await checked(workspace, ["rev-parse", "HEAD"]);
+          return head.map((commit) => ({ commit, conflicts: [] }));
+        }
+        const committed = await checked(workspace, ["commit", "--no-verify", "-q", "-m", message]);
+        if (committed.isErr()) return err(committed.error);
+        return (await checked(workspace, ["rev-parse", "HEAD"])).map((commit) => ({
+          commit,
+          conflicts: [],
+        }));
+      }
+      const unmerged = await run(workspace, ["diff", "--name-only", "--diff-filter=U", "-z"]);
+      const paths = unmerged.stdout.split("\0").filter(Boolean).sort();
+      if (unmerged.exitCode !== 0 || paths.length === 0) return err(failure(applied));
+      const conflicts: { path: string; content: string }[] = [];
+      for (const path of paths) {
+        const file = await insideWorkspace(workspace, path);
+        const content = file === null ? "" : await readFile(file, "utf8").catch(() => "");
+        conflicts.push({ path, content });
+      }
+      return ok({ commit: null, conflicts });
+    },
     async removeWorkspace(repositoryPath, path) {
       await run(repositoryPath, ["worktree", "remove", "--force", path]);
       await rm(path, { recursive: true, force: true });
@@ -216,7 +265,10 @@ export function createImprovementGit(options: {
     },
     async diff(repositoryPath, from, to, path) {
       const result = await run(repositoryPath, [
+        "-c",
+        "core.quotePath=false",
         "diff",
+        "--find-renames",
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",
@@ -255,6 +307,10 @@ export function createImprovementGit(options: {
     },
     async deleteRemoteBranch(repositoryPath, branch) {
       await run(repositoryPath, ["push", "-q", "origin", "--delete", branch]);
+    },
+    async hasRemoteBranch(repositoryPath, branch) {
+      const listed = await run(repositoryPath, ["ls-remote", "--heads", "origin", branch]);
+      return listed.exitCode === 0 && listed.stdout.trim() !== "";
     },
     async advance(repositoryPath, { defaultBranch, from, to }) {
       const current = await checked(repositoryPath, [

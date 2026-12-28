@@ -41,7 +41,7 @@ const allowedPostPatterns = [
   /^\/conversations\/[^/]+\/title$/,
   /^\/conversations\/[^/]+\/agent$/,
   /^\/stats\/aggregate$/,
-  /^\/improvement-items\/[^/]+\/(?:adopt|reject)$/,
+  /^\/improvements\/[^/]+\/(?:adopt|reject)$/,
   /^\/projects\/[^/]+\/cli-sessions\/[^/]+\/[^/]+\/open$/,
   /^\/flow\/projects\/[^/]+\/stop$/,
 ];

@@ -178,6 +178,23 @@ describe("改善案の gh の口", () => {
     });
   });
 
+  it("開いている PR を番号で閉じ、番号が 0 なら URL で閉じる", async () => {
+    const gh = new ScriptedGh({ responses: [], fallback: response("") });
+    const byNumber = await createImprovementGitHub(gh).closePullRequest("/repo", {
+      number: 9,
+      url: "https://github.com/o/r/pull/9",
+    });
+    const byUrl = await createImprovementGitHub(gh).closePullRequest("/repo", {
+      number: 0,
+      url: "https://github.com/o/r/pull/9",
+    });
+    expect([byNumber.isOk(), byUrl.isOk()]).toEqual([true, true]);
+    expect(gh.calls.map((call) => ({ args: call.args, cwd: call.cwd }))).toEqual([
+      { args: ["pr", "close", "9"], cwd: "/repo" },
+      { args: ["pr", "close", "https://github.com/o/r/pull/9"], cwd: "/repo" },
+    ]);
+  });
+
   it("merge 済みの PR の merge のコミットをブランチから探す", async () => {
     const gh = new ScriptedGh({
       responses: [
