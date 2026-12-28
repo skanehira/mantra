@@ -115,9 +115,11 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
     await store.reloadList();
   }, [store]);
 
-  const [hiddenApplyId, setHiddenApplyId] = useState<string | null>(null);
+  const [closingApply, setClosingApply] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [failureChatOpen, setFailureChatOpen] = useState(false);
+  const [failureChatOpenId, setFailureChatOpenId] = useState<string | null>(null);
+  const failureChatOpen =
+    lastApply !== null && failureChatOpenId === lastApply.id && lastApply.closedAt === null;
   const [failureText, setFailureText] = useState("");
   const [failureError, setFailureError] = useState<string | null>(null);
   const [failureSending, setFailureSending] = useState(false);
@@ -520,6 +522,25 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
     }
   };
 
+  const closeApply = async () => {
+    if (!lastApply || closingApply) return;
+    setError(null);
+    setClosingApply(true);
+    try {
+      await api.closeApply(lastApply.id);
+      await reloadList();
+    } catch (failure) {
+      setError(errorMessage(failure));
+      if (
+        failure instanceof ImprovementApiError &&
+        (failure.status === 409 || failure.status === 404)
+      )
+        await reloadList();
+    } finally {
+      setClosingApply(false);
+    }
+  };
+
   const retryApply = async () => {
     if (retrying || !lastApply) return;
     const refs = adoptedRefs();
@@ -664,7 +685,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
           </button>
         </div>
 
-        {lastApply && lastApply.id !== hiddenApplyId ? (
+        {lastApply && lastApply.closedAt === null ? (
           <div className="rounded-lg border border-line bg-surface p-3 text-[13px]">
             {lastApply.state === "applying" ? (
               <div>
@@ -685,8 +706,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
                 </p>
                 <button
                   type="button"
-                  className="rounded border border-line px-2 py-1 text-[13px] text-accent"
-                  onClick={() => setHiddenApplyId(lastApply.id)}
+                  disabled={closingApply}
+                  className="rounded border border-line px-2 py-1 text-[13px] text-accent disabled:opacity-40"
+                  onClick={() => void closeApply()}
                 >
                   閉じる
                 </button>
@@ -704,8 +726,9 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
                 <div className="mt-2 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="h-9 rounded border border-line px-3"
-                    onClick={() => setHiddenApplyId(lastApply.id)}
+                    disabled={closingApply}
+                    className="h-9 rounded border border-line px-3 disabled:opacity-40"
+                    onClick={() => void closeApply()}
                   >
                     閉じる
                   </button>
@@ -720,7 +743,11 @@ export function ImprovementsPage({ controller, store, api, formatTime, id }: Pro
                   <button
                     type="button"
                     className="h-9 rounded border border-line px-3"
-                    onClick={() => setFailureChatOpen((open) => !open)}
+                    onClick={() =>
+                      setFailureChatOpenId((current) =>
+                        current === lastApply.id ? null : lastApply.id,
+                      )
+                    }
                   >
                     {failureChatOpen ? "AI との会話を閉じる" : "AI と直す"}
                   </button>

@@ -31,7 +31,7 @@ const reply = <T>(result: Result<T, OperationError>, success: 200 | 202) =>
       );
 
 export function createImprovementHandler(deps: {
-  operations: Pick<ReturnType<typeof createImprovementApply>, "apply">;
+  operations: Pick<ReturnType<typeof createImprovementApply>, "apply" | "closeRun">;
   items: Pick<ReturnType<typeof createImprovementItems>, "adopt" | "reject">;
   comments: Pick<ReturnType<typeof createImprovementComments>, "submit">;
   failureChat: Pick<ReturnType<typeof createImprovementFailureChat>, "submit">;
@@ -122,6 +122,9 @@ export function createImprovementHandler(deps: {
         reply(deps.failureChat.submit(c.req.param("runId"), parsed.data.body), 202),
       );
     })
+    .post("/improvements/apply/:runId/close", (c) =>
+      withWork(() => reply(deps.operations.closeRun(c.req.param("runId")), 200)),
+    )
     .post("/improvements/:id/adopt", async (c) => {
       const input = adoptImprovementSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);

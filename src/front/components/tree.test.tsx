@@ -1228,6 +1228,7 @@ describe("左のツリーの「改善案」の作業中の表示", () => {
           replying: true,
           createdAt: 1,
           finishedAt: 2,
+          closedAt: null,
         },
       },
     });

@@ -155,6 +155,7 @@ async function mount(
     })),
     round: vi.fn(async () => ({})),
     retry: vi.fn(async () => ({})),
+    closeApply: vi.fn(async () => ({ closedAt: 100 })),
     settings: vi.fn(async () => options.round ?? round),
     ...options.api,
   } as unknown as ImprovementsApi;
@@ -282,8 +283,8 @@ it("（US-089）スマホで改善案を採用して未反映分をまとめて�
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it("（US-089）スマホで反映が終わると反映した件数の完了の欄を出し、閉じるで消える", async () => {
-  await mount({
+it("（US-089）スマホで反映が終わると反映した件数の完了の欄を出し、閉じるを押すと送信が成功した後に消える", async () => {
+  const view = await mount({
     lastApply: {
       id: "run-1",
       state: "done",
@@ -293,14 +294,196 @@ it("（US-089）スマホで反映が終わると反映した件数の完了の�
       replying: false,
       createdAt: 1,
       finishedAt: 2,
+      closedAt: null,
     },
   });
   expect(screen.getByText("1 件の改善案を反映しました")).toBeTruthy();
   expect(
     screen.getByText("1 件の改善案を反映しました").closest("[data-apply-done]"),
   ).not.toBeNull();
+  const pending = deferred<{ closedAt: number }>();
+  vi.mocked(view.api.closeApply).mockImplementation(async () => {
+    const result = await pending.promise;
+    view.state.lastApply = { ...view.state.lastApply!, closedAt: result.closedAt };
+    return result;
+  });
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-  expect(screen.queryByText("1 件の改善案を反映しました")).toBeNull();
+  expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(true);
+  await act(async () => {
+    pending.resolve({ closedAt: 9 });
+  });
+  await waitFor(() => expect(screen.queryByText("1 件の改善案を反映しました")).toBeNull());
+  expect(view.api.closeApply).toHaveBeenCalledWith("run-1");
+});
+
+it.each([409, 404])(
+  "（US-089）スマホの前回の反映の「閉じる」が %i で失敗したらブロックを残してメッセージを出し、一覧を読み直す",
+  async (status) => {
+    const view = await mount({
+      lastApply: {
+        id: "r1",
+        state: "failed",
+        appliedCount: 0,
+        failures: [],
+        messages: [],
+        replying: false,
+        createdAt: 1,
+        finishedAt: 2,
+        closedAt: null,
+      },
+    });
+    vi.mocked(view.api.closeApply).mockRejectedValueOnce(
+      new ImprovementApiError(status, "conflict", "反映しています。終わるまで待ってください"),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    });
+    expect(view.flash).toHaveBeenCalledWith("反映しています。終わるまで待ってください");
+    expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(false);
+    expect(view.api.list).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("（US-089）スマホの前回の反映の「閉じる」が 409 と 404 以外で失敗したら、ブロックを残してメッセージを出し、一覧は読み直さない", async () => {
+  const view = await mount({
+    lastApply: {
+      id: "r1",
+      state: "done",
+      appliedCount: 1,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+      closedAt: null,
+    },
+  });
+  vi.mocked(view.api.closeApply).mockRejectedValueOnce(
+    new ImprovementApiError(500, "internal", "操作に失敗しました。"),
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  });
+  expect(view.flash).toHaveBeenCalledWith("操作に失敗しました。");
+  expect(screen.getByText("1 件の改善案を反映しました")).toBeTruthy();
+  expect(view.api.list).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(false);
+});
+
+it("（US-089）スマホの前回の反映の失敗のブロックは AI が返信中でも「閉じる」を押せ、送信中もほかのボタンは押せる", async () => {
+  const pending = deferred<{ closedAt: number }>();
+  const view = await mount({
+    improvements: [improvement("a", { state: "adopted" })],
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [],
+      messages: [],
+      replying: true,
+      createdAt: 1,
+      finishedAt: 2,
+      closedAt: null,
+    },
+  });
+  vi.mocked(view.api.closeApply).mockImplementation(async () => {
+    const result = await pending.promise;
+    view.state.lastApply = { ...view.state.lastApply!, closedAt: result.closedAt };
+    return result;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "もう一度反映する" }).hasAttribute("disabled")).toBe(
+    false,
+  );
+  expect(screen.getByRole("button", { name: "AI と直す" }).hasAttribute("disabled")).toBe(false);
+  await act(async () => {
+    pending.resolve({ closedAt: 20 });
+  });
+  await waitFor(() => expect(screen.queryByText("前回の反映に失敗しました")).toBeNull());
+});
+
+it("（US-089）スマホの前回の反映は閉じた回のブロックを出さず、開いている失敗の会話のシートも閉じる", async () => {
+  const closed = await mount({
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+      closedAt: 10,
+    },
+  });
+  expect(closed.api.list).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("改善案 a")).toBeTruthy();
+  expect(screen.queryByText("前回の反映に失敗しました")).toBeNull();
+  expect(screen.queryByRole("button", { name: "閉じる" })).toBeNull();
+  cleanup();
+  const open = await mount({
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+      closedAt: null,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "AI と直す" }));
+  expect(screen.getByRole("dialog", { name: "失敗を AI と直す" })).toBeTruthy();
+  open.state.lastApply = { ...open.state.lastApply!, closedAt: 10 };
+  await act(async () => {
+    await open.store.reloadList();
+  });
+  expect(screen.queryByRole("dialog", { name: "失敗を AI と直す" })).toBeNull();
+  expect(screen.queryByText("前回の反映に失敗しました")).toBeNull();
+});
+
+it("（US-089）スマホで前回の反映の失敗の会話のシートを開いて閉じた後は、次の反映の回が始まってもシートを開かない", async () => {
+  const view = await mount({
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [],
+      messages: [],
+      replying: false,
+      createdAt: 1,
+      finishedAt: 2,
+      closedAt: null,
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "AI と直す" }));
+  expect(screen.getByRole("dialog", { name: "失敗を AI と直す" })).toBeTruthy();
+  view.state.lastApply = { ...view.state.lastApply!, closedAt: 10 };
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  expect(screen.queryByRole("dialog", { name: "失敗を AI と直す" })).toBeNull();
+  view.state.lastApply = {
+    id: "r2",
+    state: "failed",
+    appliedCount: 0,
+    failures: [],
+    messages: [],
+    replying: false,
+    createdAt: 3,
+    finishedAt: 4,
+    closedAt: null,
+  };
+  await act(async () => {
+    await view.store.reloadList();
+  });
+  expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "AI と直す" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "失敗を AI と直す" })).toBeNull();
 });
 
 it("改善案ごとに却下・採用のボタンを出し、変更の単位ごとにコメントのボタンを出し、最初の変更の単位だけ開く", async () => {
@@ -437,6 +620,7 @@ it("前回の反映に失敗しているときは、失敗の一覧と「AI と�
       createdAt: 1,
       replying: false,
       finishedAt: 2,
+      closedAt: null,
     },
   });
   expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
@@ -696,6 +880,7 @@ it("失敗を AI と直すシートは、送信中に閉じられず、送れな
       createdAt: 1,
       replying: false,
       finishedAt: 2,
+      closedAt: null,
     },
     api: {
       failureMessage: vi.fn(
@@ -768,6 +953,7 @@ it("失敗を AI と直すシートは、サーバーが返信中なら入力欄
       createdAt: 1,
       replying: true,
       finishedAt: 2,
+      closedAt: null,
     },
   });
   fireEvent.click(screen.getByRole("button", { name: "AI と直す" }));

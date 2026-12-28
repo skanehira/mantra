@@ -245,6 +245,7 @@ it("既定の一覧は、状態が open と adopted と applying の改善案を
     replying: false,
     createdAt: 20,
     finishedAt: 21,
+    closedAt: null,
   });
   expect(
     ((await request("/improvements?state=applied")).body.improvements as { id: string }[]).map(
@@ -615,6 +616,35 @@ it("ランナーの 409 と 404 は、そのまま画面に返す", async () => 
   expect(await request("/improvements/i/adopt", json({ adopted: true }))).toEqual({
     status: 409,
     body: { error: { code: "conflict", message: "AI が返信しています。終わるまで待ってください" } },
+  });
+});
+
+it("反映の回を閉じる要求は、本文なしでランナーへ中継し、成功・409・404 の応答をそのまま返す", async () => {
+  forward.mockResolvedValueOnce(Response.json({ closedAt: 123 }, { status: 200 }));
+  expect(await request("/improvements/apply/r%2F1/close", { method: "POST" })).toEqual({
+    status: 200,
+    body: { closedAt: 123 },
+  });
+  expect(forward).toHaveBeenLastCalledWith("POST", "/improvements/apply/r%2F1/close", undefined);
+  forward.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "conflict", message: "反映しています。終わるまで待ってください" } },
+      { status: 409 },
+    ),
+  );
+  expect(await request("/improvements/apply/r1/close", { method: "POST" })).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "反映しています。終わるまで待ってください" } },
+  });
+  forward.mockResolvedValueOnce(
+    Response.json(
+      { error: { code: "not_found", message: "反映の回が見つかりません。" } },
+      { status: 404 },
+    ),
+  );
+  expect(await request("/improvements/apply/missing/close", { method: "POST" })).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "反映の回が見つかりません。" } },
   });
 });
 

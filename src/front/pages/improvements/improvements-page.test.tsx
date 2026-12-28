@@ -141,6 +141,7 @@ const lastApply = (extra: Partial<LastApply> = {}): LastApply => ({
   replying: false,
   createdAt: 10,
   finishedAt: 11,
+  closedAt: null,
   ...extra,
 });
 
@@ -207,6 +208,7 @@ async function mount(
         createdAt: 1,
       },
     })),
+    closeApply: vi.fn(async () => ({ closedAt: 100 })),
     round: vi.fn(async () => ({})),
     retry: vi.fn(async () => ({})),
     detail: vi.fn(),
@@ -774,6 +776,146 @@ it("前回の反映の失敗の会話が返信中なら入力欄を置かず AI 
     expect(api.apply).toHaveBeenCalledWith([{ improvementId: "imp1", diffHash: "hash-1" }], "run1"),
   );
   expect(screen.queryByText(/まとめて反映しますか/)).toBeNull();
+});
+
+it("前回の反映の「閉じる」は送信中に押せず、成功するとブロックを消す", async () => {
+  const pending = deferred<{ closedAt: number }>();
+  const { api, updateState } = await mount({
+    data: {
+      improvements: [improvement({ state: "adopted" })],
+      lastApply: lastApply({ state: "done", appliedCount: 1, failures: [] }),
+    },
+  });
+  expect(screen.getByText("1 件の改善案を反映しました")).toBeTruthy();
+  vi.mocked(api.closeApply).mockImplementation(async () => {
+    const result = await pending.promise;
+    updateState((current) => {
+      current.lastApply = { ...current.lastApply!, closedAt: result.closedAt };
+    });
+    return result;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(true);
+  await act(async () => {
+    pending.resolve({ closedAt: 99 });
+  });
+  await waitFor(() => expect(screen.queryByText("1 件の改善案を反映しました")).toBeNull());
+  expect(api.closeApply).toHaveBeenCalledWith("run1");
+});
+
+it("前回の反映の失敗のブロックは AI が返信中でも「閉じる」を押せ、送信中もほかのボタンは押せる", async () => {
+  const pending = deferred<{ closedAt: number }>();
+  const { api, updateState } = await mount({
+    data: {
+      improvements: [improvement({ state: "adopted" })],
+      lastApply: lastApply({ replying: true }),
+    },
+  });
+  vi.mocked(api.closeApply).mockImplementation(async () => {
+    const result = await pending.promise;
+    updateState((current) => {
+      current.lastApply = { ...current.lastApply!, closedAt: result.closedAt };
+    });
+    return result;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "もう一度反映する" }).hasAttribute("disabled")).toBe(
+    false,
+  );
+  expect(screen.getByRole("button", { name: "AI と直す" }).hasAttribute("disabled")).toBe(false);
+  await act(async () => {
+    pending.resolve({ closedAt: 50 });
+  });
+  await waitFor(() => expect(screen.queryByText("前回の反映に失敗しました")).toBeNull());
+});
+
+it.each([409, 404])(
+  "前回の反映の「閉じる」が %i で失敗したらブロックを残してエラーを出し、一覧を読み直す",
+  async (status) => {
+    const { api } = await mount({
+      data: {
+        improvements: [improvement({ state: "adopted" })],
+        lastApply: lastApply(),
+      },
+    });
+    const list = api.list as ReturnType<typeof vi.fn>;
+    vi.mocked(api.closeApply).mockRejectedValueOnce(
+      new ImprovementApiError(status, "conflict", "反映しています。終わるまで待ってください"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "反映しています。終わるまで待ってください",
+      ),
+    );
+    expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(false),
+    );
+  },
+);
+
+it("前回の反映の「閉じる」が 409 と 404 以外で失敗したら、ブロックを残してエラーを出し、一覧は読み直さない", async () => {
+  const { api } = await mount({
+    data: {
+      improvements: [improvement({ state: "adopted" })],
+      lastApply: lastApply({ state: "done", appliedCount: 1, failures: [] }),
+    },
+  });
+  const list = api.list as ReturnType<typeof vi.fn>;
+  vi.mocked(api.closeApply).mockRejectedValueOnce(
+    new ImprovementApiError(500, "internal", "操作に失敗しました。"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("操作に失敗しました。"));
+  expect(screen.getByText("1 件の改善案を反映しました")).toBeTruthy();
+  expect(list).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "閉じる" }).hasAttribute("disabled")).toBe(false),
+  );
+});
+
+it("前回の反映の閉じた回はブロックを出さない", async () => {
+  await mount({
+    data: {
+      improvements: [improvement({ state: "adopted" })],
+      lastApply: lastApply({ state: "done", appliedCount: 1, failures: [], closedAt: 99 }),
+    },
+  });
+  expect(screen.getByRole("heading", { level: 1, name: "改善案" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "採用した 1 件を反映する" })).toBeTruthy();
+  expect(screen.queryByText("1 件の改善案を反映しました")).toBeNull();
+  expect(screen.queryByRole("button", { name: "閉じる" })).toBeNull();
+});
+
+it("前回の反映の失敗の会話を開いて閉じた後は、次の反映の回が始まっても会話の欄を開かない", async () => {
+  const { api, updateState, store } = await mount({
+    data: {
+      improvements: [improvement({ state: "adopted" })],
+      lastApply: lastApply(),
+    },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "AI と直す" }));
+  expect(screen.getByRole("textbox", { name: "失敗を AI と直す" })).toBeTruthy();
+  vi.mocked(api.closeApply).mockImplementation(async () => {
+    updateState((current) => {
+      current.lastApply = { ...current.lastApply!, closedAt: 50 };
+    });
+    return { closedAt: 50 };
+  });
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  await waitFor(() => expect(screen.queryByText("前回の反映に失敗しました")).toBeNull());
+  updateState((current) => {
+    current.lastApply = lastApply({ id: "run2", createdAt: 20 });
+  });
+  await act(async () => {
+    await store.reloadList();
+  });
+  expect(screen.getByText("前回の反映に失敗しました")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "AI と直す" })).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "失敗を AI と直す" })).toBeNull();
 });
 
 it("回の行は改善を止めているときに件数を必須にし、検証の文と 202 でまとめていますを出す", async () => {

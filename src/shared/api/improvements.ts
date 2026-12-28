@@ -326,8 +326,12 @@ export const lastApplySchema = z.object({
   replying: z.boolean(),
   createdAt: z.number(),
   finishedAt: z.number().nullable(),
+  closedAt: z.number().nullable(),
 });
 export type LastApply = z.infer<typeof lastApplySchema>;
+
+export const closeApplyResponseSchema = z.object({ closedAt: z.number() });
+export type CloseApplyResponse = z.infer<typeof closeApplyResponseSchema>;
 
 export const improvementsResponseSchema = z.object({
   improvements: z.array(improvementSchema),

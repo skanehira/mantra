@@ -356,6 +356,7 @@ export class WsHub {
       this.refreshUsageProviders();
     } else if (notice.kind === "improvement_state") this.settingsChanged();
     else if (notice.kind === "improvement") this.improvementsChanged([notice.improvement_id]);
+    else if (notice.kind === "improvement_apply") this.improvementsChanged();
     else if (notice.kind === "conversations_deleted") {
       const ids = notice.conversations.map(({ conversation_id }) => conversation_id);
       const projectIds = [...new Set(notice.conversations.map(({ project_id }) => project_id))];

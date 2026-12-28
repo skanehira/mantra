@@ -113,6 +113,9 @@ export function createImprovementRoutes(deps: ImprovementServerDependencies) {
         body: parsed.data.body,
       });
     })
+    .post("/improvements/apply/:runId/close", (c) =>
+      forward(`/improvements/apply/${encodeURIComponent(c.req.param("runId"))}/close`),
+    )
     .post("/improvements/:id/adopt", async (c) => {
       const input = adoptImprovementSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);

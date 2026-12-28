@@ -903,6 +903,7 @@ export const improvementApplyRuns = sqliteTable("improvement_apply_runs", {
   replyingSince: integer("replying_since"),
   createdAt: integer("created_at").notNull(),
   finishedAt: integer("finished_at"),
+  closedAt: integer("closed_at"),
 });
 
 export const improvementFailureMessages = sqliteTable(

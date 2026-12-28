@@ -179,6 +179,15 @@ it("ファイル全体は行の印と行番号付きで読み、バイナリと�
   expect(fetcher).toHaveBeenCalledWith("/api/improvement-items/i1/file", undefined);
 });
 
+it("反映の回を閉じる要求は本文なしで送り、閉じた時刻を読む", async () => {
+  const fetcher = vi.fn(async () => Response.json({ closedAt: 123 }));
+  const api = createImprovementsApi(fetcher as unknown as typeof fetch);
+  expect(await api.closeApply("r/1")).toEqual({ closedAt: 123 });
+  expect(fetcher).toHaveBeenCalledWith("/api/improvements/apply/r%2F1/close", {
+    method: "POST",
+  });
+});
+
 it("失敗を AI と直す会話の応答は、引用の無いメッセージを読む", async () => {
   const message = {
     id: "m1",

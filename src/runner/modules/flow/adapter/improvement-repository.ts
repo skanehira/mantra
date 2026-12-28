@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { monotonicFactory } from "ulid";
 import type { OpenedDatabase } from "../../../../shared/db/open";
 import {
@@ -251,6 +251,15 @@ export function createImprovementRepository(database: OpenedDatabase): Improveme
     },
     updateRun(id, fields) {
       db.update(improvementApplyRuns).set(fields).where(eq(improvementApplyRuns.id, id)).run();
+    },
+    closeRun(id, at) {
+      return (
+        db
+          .update(improvementApplyRuns)
+          .set({ closedAt: at })
+          .where(and(eq(improvementApplyRuns.id, id), isNull(improvementApplyRuns.closedAt)))
+          .run().changes > 0
+      );
     },
     newRejections(since) {
       const rows = db

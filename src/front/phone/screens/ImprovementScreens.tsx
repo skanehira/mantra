@@ -284,9 +284,22 @@ function LastApplyBox({
   store: ImprovementsStore;
   onOpenFailure: () => void;
 }) {
-  const [hidden, setHidden] = useState(false);
+  const [closing, setClosing] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  if (hidden) return null;
+  const close = async () => {
+    if (closing) return;
+    setClosing(true);
+    try {
+      await services.api.closeApply(lastApply.id);
+      await store.reloadList();
+    } catch (error) {
+      services.flash(error instanceof Error ? error.message : "操作に失敗しました。");
+      if (error instanceof ImprovementApiError && (error.status === 409 || error.status === 404))
+        await store.reloadList();
+    } finally {
+      setClosing(false);
+    }
+  };
   const retry = async () => {
     if (retrying || adoptedCount === 0) return;
     setRetrying(true);
@@ -325,7 +338,12 @@ function LastApplyBox({
             ? `${lastApply.appliedCount} 件の改善案を反映しました`
             : "反映した改善案はありません"}
         </p>
-        <button type="button" className="h-11 px-2 text-accent" onClick={() => setHidden(true)}>
+        <button
+          type="button"
+          disabled={closing}
+          className="h-11 px-2 text-accent disabled:opacity-40"
+          onClick={() => void close()}
+        >
           閉じる
         </button>
       </div>
@@ -344,8 +362,9 @@ function LastApplyBox({
         <div className="mt-2 flex flex-wrap gap-2">
           <button
             type="button"
-            className="h-11 rounded border border-line px-3"
-            onClick={() => setHidden(true)}
+            disabled={closing}
+            className="h-11 rounded border border-line px-3 disabled:opacity-40"
+            onClick={() => void close()}
           >
             閉じる
           </button>
@@ -510,7 +529,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
   const inputTextRef = useRef("");
   inputTextRef.current = inputText;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [failureOpen, setFailureOpen] = useState(false);
+  const [failureOpenId, setFailureOpenId] = useState<string | null>(null);
   const focusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (focusId && typeof focusRef.current?.scrollIntoView === "function")
@@ -680,14 +699,14 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
           レビューを待つ {reviewCount(improvements)} 件
         </p>
         {error ? <ScreenMessage message={error} navigation={navigation} /> : null}
-        {lastApply && data ? (
+        {lastApply && lastApply.closedAt === null && data ? (
           <LastApplyBox
             key={lastApply.id}
             lastApply={lastApply}
             adoptedCount={adopted.length}
             services={services}
             store={store}
-            onOpenFailure={() => setFailureOpen(true)}
+            onOpenFailure={() => setFailureOpenId(lastApply.id)}
           />
         ) : null}
         <RoundRow store={store} services={services} navigation={navigation} />
@@ -915,12 +934,16 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
           </div>
         </Sheet>
       ) : null}
-      {failureOpen && lastApply ? (
+      {failureOpenId !== null &&
+      lastApply &&
+      lastApply.id === failureOpenId &&
+      lastApply.state === "failed" &&
+      lastApply.closedAt === null ? (
         <FailureSheet
           lastApply={lastApply}
           services={services}
           store={store}
-          onClose={() => setFailureOpen(false)}
+          onClose={() => setFailureOpenId(null)}
         />
       ) : null}
     </>

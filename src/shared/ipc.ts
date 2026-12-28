@@ -155,6 +155,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("project"), project_id: z.string() }),
   z.object({ kind: z.literal("improvement_state") }),
   z.object({ kind: z.literal("improvement"), improvement_id: z.string() }),
+  z.object({ kind: z.literal("improvement_apply") }),
   z.object({ kind: z.literal("schedule") }),
   z.object({
     kind: z.literal("conversations_deleted"),

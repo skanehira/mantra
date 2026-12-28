@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  closeApplyResponseSchema,
   improvementFileSchema,
   improvementQuoteSchema,
   improvementSchema,
@@ -109,6 +110,12 @@ export function createImprovementsApi(fetcher: typeof fetch) {
     ): Promise<{ message: z.infer<typeof messageSchema>["message"] }> =>
       messageSchema.parse(
         await post(`/api/improvements/apply/${encodeURIComponent(runId)}/messages`, { body }),
+      ),
+    closeApply: async (runId: string) =>
+      closeApplyResponseSchema.parse(
+        await request(`/api/improvements/apply/${encodeURIComponent(runId)}/close`, {
+          method: "POST",
+        }),
       ),
     round: async (pickLimit?: number) =>
       (await post(

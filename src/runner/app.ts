@@ -644,6 +644,7 @@ export async function startRunnerApp(options: {
       id: ulid,
       now: () => clock.now(),
       changed: improvementChanged,
+      applyChanged: () => changes.publish({ kind: "improvement_apply" }),
       inspect: (diff) => inspectHarnessDiff({ repo: lessonRepo, agent, clock }, diff),
       log: (message, error) =>
         log({ level: "error", component: "runner.improvements", message, error }),

@@ -928,7 +928,10 @@ it("worktree を復元する待ちのあとにゲートが掛かっていれば�
 it("改善案の採用と却下はゲート中も通り、回・反映・コメントの操作は 409 で断る", async () => {
   const conflict = { code: "conflict", message: updateGateMessage };
   const handler = createImprovementHandler({
-    operations: { apply: () => ok({ runId: "r", state: "applying" }) as never },
+    operations: {
+      apply: () => ok({ runId: "r", state: "applying" }) as never,
+      closeRun: () => ok({ closedAt: 1 }) as never,
+    },
     items: {
       adopt: () => ok({ state: "adopted" } as never),
       reject: async () => ok({ state: "rejected" } as never),

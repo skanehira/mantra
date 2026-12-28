@@ -255,7 +255,7 @@ SQLite のファイルを 1 つ使う。識別子は ULID の文字列、時刻�
 | `improvement_items` | `id`、`improvement_id`、`path`、`replying_since`、`conflict_resolved`、`error`、`session`、`created_at`、`updated_at` | 変更の単位 (画面のコメント 1 つ)。改善案の差分のファイル 1 つ分。`conflict_resolved` はコンフリクトを自動で直して提案しなおした印。`session` はコメントのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommit`。`model` は `init` で届いた実際のモデル) (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_lessons` | `improvement_id`、`lesson_id` | 改善案と教訓の対応。1 件の教訓が複数の改善案に結びつくことがある (`features/improvements.md`「改善案の持ち方と状態」) |
 | `improvement_comments` | `id`、`item_id`、`author`、`body`、`quote`、`changed_diff`、`failed`、`created_at` | 変更の単位ごとのコメントのスレッド。`author` は `developer` / `ai`、`quote` はコメントの引用 (JSON: `source` (`diff` / `file` / `background`)、`path`、`start`、`end`、`lines`。`path`・`start`・`end` は `diff` と `file` のときだけ持ち、`background` では `lines` だけを持つ。無ければ空)、`changed_diff` は AI が差分を変えたか、`failed` は AI の返信の失敗か (`features/improvements.md`「コメントと AI の返信」) |
-| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した改善案の変更の単位、`applied_count` は反映した改善案の数、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空 (`features/improvements.md`「反映の手順」) |
+| `improvement_apply_runs` | `id`、`thread_id`、`state`、`item_ids`、`failures`、`applied_count`、`session`、`replying_since`、`created_at`、`finished_at`、`closed_at` | 反映の操作 1 回ごとの回。`state` は `applying` / `done` / `failed`、`item_ids` は採用した改善案の変更の単位、`applied_count` は反映した改善案の数、`failures` は失敗の一覧 (理由・リポジトリ・ファイルと行範囲) の JSON、`thread_id` は失敗を AI と直す会話のスレッド、`session` はそのスレッドの AI のセッションの JSON (`id`・`agent`・`apiProvider`・`model`・`criteriaTip`・`headCommits` (改善案の id と先頭のコミットの組)。`id` が `thread_id` と同じ行に `session` と `replying_since` を書く)、`replying_since` はそのスレッドの AI が返信している間の開始時刻で、返信の途中でなければ空。`closed_at` は開発者が「前回の反映」の「閉じる」を押して回を閉じた時刻で、閉じていなければ空 (`features/improvements.md`「画面 (PC)」「POST `/api/improvements/apply/:runId/close`」) |
 | `improvement_failure_messages` | `id`、`thread_id`、`author`、`body`、`changed_diff`、`failed`、`created_at` | 反映に失敗したときの AI との会話。`thread_id` は最初の失敗の反映の回の識別子。やり直しても同じスレッドに積む (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | `improvement_round_events` | `id`、`round_started_at`、`at`、`step`、`kind`、`ref_id`、`subject`、`detail`、`count`、`total` | 回の進捗の画面に出す回のできごと。動いている回と、失敗して終わった回 (次の回が始まるまで) の分だけ残し、成功して終わったら消す (`features/improvements.md`「改善案の進捗の記録」) |
 | `improvement_retry_items` | `kind`、`ref_id` | やり直しの回で処理する、まとめ残しの候補と作れなかった改善案の対象の教訓。`kind` は `candidate` (候補) / `lesson` (教訓)、`ref_id` はその ID。`(kind, ref_id)` を主キーにし、回を終えるたびにランナーが入れ替え、残りが無ければ行を消す。候補と教訓は消さないので外部キーは張らない (`features/lessons.md`「回」) |
@@ -430,6 +430,14 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 - 旧い失敗の理由の文は直さない
 - この移行で `applied` と `rejected` の変更の単位が混在した改善案は `open` に、`applied` と `adopted` の変更の単位が混在した改善案は `adopted` になる。変更が既定ブランチに入っていれば、ランナーの起動時の後始末で `applied` になる (`features/improvements.md`「改善案の持ち方と状態」)
 
+### 反映の回に閉じた時刻を足す移行
+
+この移行は、「前回の反映」の「閉じる」を押した状態をサーバーに持つため、反映の回に閉じた時刻の列を足す。`vp run prod` を起動し直す更新で当てる (`features/operations.md`「更新」)。
+
+1. `improvement_apply_runs` に `closed_at` (整数、既定 null) の列を足す
+
+- 保存済みの反映の回は閉じていないものとして読む (`closed_at` が null)
+
 ### トランザクション境界
 
 | 操作 | 1 つのトランザクションに入れる書き込み |
@@ -463,6 +471,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 改善案を採用・却下する | `improvements` の `state`・`reject_reason` と `improvement_items` の `conflict_resolved` の更新、却下したときの `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新、`improvement_events` の追加 (`adopted`・`unadopted`・`rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
 | 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新、差分を直したときの `applied_commit` を空にする更新と `improvement_events` の追加 (`diff_fixed`。採用を取り消したときは `unadopted` も) (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | 反映を始める | `improvement_apply_runs` の追加、`improvements` の `state` の更新、`improvement_items` の `conflict_resolved` の更新、`improvement_events` の追加 (`apply_started`) (`features/improvements.md`「反映の手順」) |
+| 反映の回を閉じる | `improvement_apply_runs` の `closed_at` の更新 (閉じた時刻が空のときだけ) (`features/improvements.md`「画面 (PC)」「POST `/api/improvements/apply/:runId/close`」) |
 | 改善案を載せ替える (差分が変わったとき) | `improvements` の `base_commit`・`head_commit`・`state`・`updated_at` の更新と `applied_commit` を空にする更新、`improvement_items` の `conflict_resolved`・`error` の更新、`improvement_comments` の追加、`improvement_events` の追加 (`conflict_resolved`、状態が `open` でなかったときは `unadopted`) (`features/improvements.md`「改善案の載せ替え」) |
 | 改善案を反映し終える・変更がすでに入っている改善案を反映済みにする | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの案では列の push の後に、基準を直す案では merge の後に、既定ブランチに変更がすでに入っていたときは確認した時点で書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」「改善案の持ち方と状態」) |
 | 会話を始めるときに worktree を予約して会話を作る | 予約の `worktrees` の行を置いたあと、会話の行と `worktree_preparations` の行を同じ取引で保存する (`features/worktree-preparation.md`) |
@@ -597,6 +606,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | POST | `/api/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む | `features/improvements.md` |
 | POST | `/api/improvements/apply` | 採用した改善案の変更をまとめて最新の既定ブランチに当て直して commit・push する | `features/improvements.md` |
 | POST | `/api/improvements/apply/:runId/messages` | 反映に失敗したときの AI との会話に書く | `features/improvements.md` |
+| POST | `/api/improvements/apply/:runId/close` | 反映の回を閉じる | `features/improvements.md` |
 | POST | `/api/improvements/round` | 毎日の回を待たずに、手動の回 (拾い残しを拾う・まとめる・改善案を作る) を始める | `features/improvements.md` |
 | POST | `/api/improvements/round/retry` | 失敗した回が残した候補と教訓を、拾う会話を拾わずにやり直す | `features/improvements.md` |
 | PUT | `/api/settings/improvement` | 改善の設定 (止める、個人の指示のリポジトリと対象のパス) を保存する | `features/improvements.md` |

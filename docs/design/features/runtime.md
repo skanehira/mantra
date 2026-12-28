@@ -172,7 +172,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `settings` のキー `conversation_events_storage_compacted` | ランナー | 起動時の記録の圧縮が済んだ印 (`features/storage.md`「起動時の記録の圧縮」) |
 | `settings` のキー `improvement_enabled`、`personal_repository`、`personal_paths` | 画面のサーバー | 開発者の操作で決まる (`features/improvements.md`「改善の設定」) |
 | `settings` のキー `improvement_state` | ランナー | 回はランナーが動かす (`features/lessons.md`「回」) |
-| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages`、`improvement_round_events`、`improvement_retry_items`、`improvement_events` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、改善案の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。回のできごとと改善案のできごととやり直しの対象も書く (`features/improvements.md`「改善案の進捗の記録」、`features/lessons.md`「回」)。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
+| `lesson_scans`、`lesson_candidates`、`lesson_failures`、`lessons`、`improvements`、`improvement_lessons`、`improvement_items`、`improvement_comments`、`improvement_apply_runs`、`improvement_failure_messages`、`improvement_round_events`、`improvement_retry_items`、`improvement_events` | ランナー | 教訓を拾い、まとめ、改善案を作り、コメントに返信し、改善案の採用・却下を書き、まとめて反映し、失敗を AI と直す会話を進めるのはランナーである。改善案の AI のセッションの記録 (`improvement_items.session`・`improvement_apply_runs.session`) も書く。回のできごとと改善案のできごととやり直しの対象も書く (`features/improvements.md`「改善案の進捗の記録」、`features/lessons.md`「回」)。画面のサーバーは開発者の採用・却下・コメント・反映・失敗の会話・反映の回を閉じる操作をランナーの口へ渡す (`features/lessons.md`、`features/improvements.md`) |
 | `settings` のキー `last_restore` | 復元の処理と、起動時の後始末 (`db.lock` の中) | 復元結果は置き換えの成否を記録する (`features/operations.md`「復元」) |
 | `settings` のキー `restore_generation` | 復元の処理 (`db.lock` の中) | データベースの置き換えを識別する (`features/operations.md`「復元」) |
 | `settings` の `inbox_notification_markers:` で始まるキー | 画面のサーバー | 待機中の通知の契機を再起動後も照合する (`features/inbox.md`「通知を出す条件」) |
@@ -250,6 +250,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | POST | `/stats/aggregate` | 統計の集計をその場で行い、終わってから返す (`features/stats.md`「統計の集計」) | なし | なし |
 | POST | `/improvements/apply` | 採用した改善案の変更をまとめて最新の既定ブランチに当て直して反映する。反映の回を作って反映中にしたら応答を返し、反映は応答の後に続ける (`features/improvements.md`「反映の手順」) | `improvements` (`improvementId` と `diffHash` の配列)、`retryRunId?` | `runId`、`state` (`applying`) |
 | POST | `/improvements/apply/:runId/messages` | 反映に失敗したときの AI との会話にメッセージを送り、返信を頼む。保存して返信を列に入れたら応答を返す (`features/improvements.md`「反映に失敗したときの AI との会話」) | `body` (1〜2,000 文字) | `message` (`id`・`author`・`body`・`changedDiff`・`failed`・`createdAt`) |
+| POST | `/improvements/apply/:runId/close` | 反映の回を閉じる。回が `done` か `failed` のときだけ閉じ、閉じた時刻を返す (`features/improvements.md`「画面 (PC)」「POST `/api/improvements/apply/:runId/close`」) | なし | `closedAt` |
 | POST | `/improvements/:id/adopt` | 改善案を採用するか、採用を取り消す (`features/improvements.md`「改善案の持ち方と状態」) | `adopted` (真偽) | `state` (`adopted` / `open`) |
 | POST | `/improvements/:id/reject` | 理由の文を書いて改善案を却下する (`features/improvements.md`「改善案の持ち方と状態」) | `reason` (却下の理由の文。1〜500 文字) | `state` (`rejected`) |
 | POST | `/improvement-items/:id/comments` | 変更の単位にコメントし、AI に返信を頼む。コメントと引用を保存して返信を列に入れたら応答を返す (`features/improvements.md`「コメントと AI の返信」) | `body` (1〜2,000 文字)、`quote?` (引用。`source` (`diff` / `file` / `background`)、`path`・`start`・`end` (`diff` と `file` のとき)、`lines`。200 行・合計 20,000 文字まで) | `comment` (`id`・`author`・`body`・`quote`・`changedDiff`・`failed`・`createdAt`) |
@@ -320,6 +321,7 @@ type RunnerNotice =
   | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
   | { kind: "merge_completed"; conversation_id: string } // features/worktree-terminal.md「マージが済んだときの片付け」
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
+  | { kind: "improvement_apply" } // features/improvements.md「画面 (PC)」
   | { kind: "improvement_state" } // features/lessons.md「回」
   | { kind: "schedule" } // features/scheduled-tasks.md「配信と更新」
   | { kind: "notice"; level: "info" | "error"; message: string; conversation_id?: string };
@@ -332,7 +334,8 @@ type RunnerNotice =
 - `conversation_parts` は、記録以外のものが変わったときに出す (届く前の指示、送る前の回答、ストック、スレッド、ステータスラインの値、バックグラウンドのタスクの数、待っている内訳、会話の題名、開発者が始めた会話の工程、会話に結びついた PR の状態、マージ待ちの位置とマージの進み具合と失敗とマージ済み、PR の自動マージの状態、worktree の準備の状態)
 - `conversation_parts` の `parts` の `workspace` は、画面のサーバーが配るためだけに使い、ランナーは送らない
 - 操作の受け付けを始めたランナーは、`features/status-line.md`「値の持ち方」の利用枠のどれかを書き替えたときに `usage_windows` を知らせる
-- `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回を書き替えたときにも出す。画面のサーバーは、配信の `improvements` に `changed` を送る
+- `improvement` は、改善案か変更の単位を足したときと、改善案の状態・`reject_reason`・`error`・`head_commit`・題・本文・変更の単位の `replying_since`・`conflict_resolved` を書き替えたときに出す。コメントか失敗の会話のメッセージを足したときと、反映の回の状態・`applied_count`・`failures`・`finished_at` を書き替えたときにも出す (閉じる操作は `improvement_apply` を出す)。画面のサーバーは、配信の `improvements` に `changed` を送る
+- `improvement_apply` は、反映の回を新しく閉じたときに出す。画面のサーバーは、配信の `improvements` に `changed` を送る
 - `improvement_state` は、`settings` の `improvement_state` を書き替えたときに出す。回の進み具合 (`progress`) だけを書き替えたときも出す。画面のサーバーは、配信の `app` の `settings_changed` を送る
 - `schedule` は、定期タスクの作成・変更・一時停止・再開・今すぐ実行・削除・終了したタスクの削除・配達のあとに出す。画面のサーバーは、配信の `app` の `schedule_changed` を送る
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない

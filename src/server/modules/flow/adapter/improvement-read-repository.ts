@@ -285,6 +285,7 @@ export function createImprovementReader(
       replying: (threadRow?.replyingSince ?? null) !== null,
       createdAt: run.createdAt,
       finishedAt: run.finishedAt,
+      closedAt: run.closedAt,
     };
   }
 

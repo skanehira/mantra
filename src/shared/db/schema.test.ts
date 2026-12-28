@@ -218,6 +218,7 @@ const expectedColumns: Record<string, string[]> = {
     "finished_at",
     "session",
     "replying_since",
+    "closed_at",
   ],
   improvement_failure_messages: [
     "id",
@@ -831,11 +832,13 @@ it("改善案を改善案単位の状態に移す移行で、変更の単位の�
       { id: "e-unadopted", kind: "unadopted", path: null, detail: null, count: null },
     ]);
     expect(
-      sqlite.prepare("SELECT id, applied_count FROM improvement_apply_runs ORDER BY id").all(),
+      sqlite
+        .prepare("SELECT id, applied_count, closed_at FROM improvement_apply_runs ORDER BY id")
+        .all(),
     ).toEqual([
-      { id: "run-applying", applied_count: 0 },
-      { id: "run-done", applied_count: 3 },
-      { id: "run-failed", applied_count: 1 },
+      { id: "run-applying", applied_count: 0, closed_at: null },
+      { id: "run-done", applied_count: 3, closed_at: null },
+      { id: "run-failed", applied_count: 1, closed_at: null },
     ]);
     const columns = sqlite
       .prepare("SELECT name FROM pragma_table_info('improvement_items')")

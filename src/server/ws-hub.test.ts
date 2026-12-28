@@ -303,6 +303,17 @@ it("改善案が変わったら、改善案の購読者に changed を送り、�
     { topic: "improvements", seq: 3, type: "changed", payload: { improvement_ids: [] } },
   ]);
 });
+
+it("反映の回を閉じた知らせを受けたら、改善案の購読者に changed を送る", () => {
+  const hub = new WsHub(database.sqlite);
+  const c = client();
+  hub.add(c.socket);
+  hub.receive(c.socket, { op: "subscribe", topic: "improvements" });
+  hub.notice({ kind: "improvement_apply" });
+  expect(c.sent.filter((message) => message.topic === "improvements")).toEqual([
+    { topic: "improvements", seq: 1, type: "changed", payload: { improvement_ids: [] } },
+  ]);
+});
 describe("ランナーの会話の知らせから inbox の changed を出すか", () => {
   const notice = (run_state: "working" | "waiting_answer", type?: string) =>
     ({

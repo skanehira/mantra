@@ -37,6 +37,7 @@ export type ApplyDependencies = {
   id: () => string;
   now: () => number;
   changed: (id: string) => void;
+  applyChanged: () => void;
   inspect: (diff: string) => Promise<Result<void, string>>;
   log: (message: string, error?: unknown) => void;
   appRepository: string;
@@ -885,6 +886,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
           replyingSince: null,
           createdAt: at,
           finishedAt: null,
+          closedAt: null,
         });
         for (const improvementId of improvementIds) {
           repo.update(improvementId, { state: "applying", updatedAt: at });
@@ -899,6 +901,22 @@ export function createImprovementApply(deps: ApplyDependencies) {
       for (const improvementId of improvementIds) deps.changed(improvementId);
       void queue.enqueue(() => processRun(runId));
       return ok({ runId, state: "applying" });
+    },
+    closeRun(runId: string): Result<{ closedAt: number }, ImprovementOperationError> {
+      const run = repo.getRun(runId);
+      if (!run) return err(improvementErrors.runNotFound);
+      if (run.state === "applying") return err(improvementErrors.applyRunning);
+      if (run.closedAt !== null) return ok({ closedAt: run.closedAt });
+      const at = deps.now();
+      const closed = repo.transaction(() => {
+        const changed = repo.closeRun(runId, at);
+        return {
+          changed,
+          closedAt: changed ? at : (repo.getRun(runId)?.closedAt ?? at),
+        };
+      });
+      if (closed.changed) deps.applyChanged();
+      return ok({ closedAt: closed.closedAt });
     },
     async recover() {
       for (const run of repo.allRuns().filter((run) => run.replyingSince !== null))

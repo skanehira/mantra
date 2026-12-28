@@ -60,6 +60,7 @@ export function appServices(
     })),
     round: vi.fn(async () => ({})),
     retry: vi.fn(async () => ({})),
+    closeApply: vi.fn(async () => ({ closedAt: 1 })),
     progress: vi.fn(async () => ({
       round: null,
       proposalEvents: [],

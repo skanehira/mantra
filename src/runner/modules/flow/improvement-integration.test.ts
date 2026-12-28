@@ -8264,3 +8264,164 @@ it("差分が変わった改善案は、前に反映したときのコミット�
   await f.runner.improvements.recover();
   expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["open", null]);
 });
+
+it("（US-089）反映の回を閉じると閉じた時刻を保存して返し、同じ回は何度閉じても最初の時刻のままで、新しく閉じたときだけ知らせ improvement_apply を出し、次に反映すると新しい回のブロックが出る", async () => {
+  prepare();
+  lesson("L");
+  lesson("M", "project", "索引の順を確かめる");
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_group")
+      return ok(
+        completion(
+          JSON.stringify([
+            { op: "create", lessons: ["L"] },
+            { op: "create", lessons: ["M"] },
+          ]),
+        ),
+      );
+    if (params.purpose === "improvement_edits") {
+      const second = params.prompt.includes("索引の順を確かめる");
+      return ok(
+        completion(
+          JSON.stringify(
+            second
+              ? {
+                  ...proposal,
+                  edits: [{ path: "docs/other.md", op: "create", content: "索引を確かめる\n" }],
+                }
+              : proposal,
+          ),
+        ),
+      );
+    }
+    return previous(params);
+  });
+  f.runner.lessons.manual();
+  await f.runner.lessons.idle();
+  expect(rows()).toHaveLength(2);
+  const first = rows().find((row) => itemsOf(row.id).some((item) => item.path === "docs/rule.md"))!;
+  const second = rows().find((row) =>
+    itemsOf(row.id).some((item) => item.path === "docs/other.md"),
+  )!;
+  const [firstItem] = itemsOf(first.id);
+  const [secondItem] = itemsOf(second.id);
+  const reader = createImprovementReader(
+    () => f.opened,
+    async (cwd, base, head) => f.git.diffFiles(cwd, base, head) as DiffFile[] | null,
+    async () => null,
+  );
+  await adoptItem(firstItem!.id);
+  await applyItems([{ itemId: firstItem!.id }]);
+  await f.runner.improvements.idle();
+  const firstRun = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect(reader.lastApply()).toMatchObject({ id: firstRun.id, closedAt: null });
+
+  const closedAt = f.runner.runtime.options.clock.now();
+  f.notices.length = 0;
+  expect(await respond(`/improvements/apply/${firstRun.id}/close`)).toEqual({
+    status: 200,
+    body: { closedAt },
+  });
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_apply"));
+  expect(
+    f.db.select().from(improvementApplyRuns).where(eq(improvementApplyRuns.id, firstRun.id)).get()!
+      .closedAt,
+  ).toBe(closedAt);
+  expect(reader.lastApply()).toMatchObject({ id: firstRun.id, closedAt });
+  expect(f.notices.filter((notice) => notice.kind === "improvement_apply")).toHaveLength(1);
+
+  f.setTime(closedAt + 5000);
+  f.notices.length = 0;
+  expect(await respond(`/improvements/apply/${firstRun.id}/close`)).toEqual({
+    status: 200,
+    body: { closedAt },
+  });
+  expect(
+    f.db.select().from(improvementApplyRuns).where(eq(improvementApplyRuns.id, firstRun.id)).get()!
+      .closedAt,
+  ).toBe(closedAt);
+  expect(f.notices.filter((notice) => notice.kind === "improvement_apply")).toEqual([]);
+
+  await adoptItem(secondItem!.id);
+  await applyItems([{ itemId: secondItem!.id }]);
+  await f.runner.improvements.idle();
+  const secondRun = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect(secondRun.id).not.toBe(firstRun.id);
+  expect(reader.lastApply()).toMatchObject({ id: secondRun.id, closedAt: null });
+  f.notices.length = 0;
+  const [left, right] = await Promise.all([
+    respond(`/improvements/apply/${secondRun.id}/close`),
+    respond(`/improvements/apply/${secondRun.id}/close`),
+  ]);
+  expect([left.status, right.status]).toEqual([200, 200]);
+  expect(left.body.closedAt).toBe(right.body.closedAt);
+  await f.waitNotice(() => f.notices.some((notice) => notice.kind === "improvement_apply"));
+  expect(f.notices.filter((notice) => notice.kind === "improvement_apply")).toHaveLength(1);
+  expect(
+    f.db.select().from(improvementApplyRuns).where(eq(improvementApplyRuns.id, secondRun.id)).get()!
+      .closedAt,
+  ).toBe(left.body.closedAt);
+});
+
+it("（US-089）反映中の回を閉じようとすると 409、存在しない回は 404 を返し、閉じた時刻を書かず知らせ improvement_apply を出さない", async () => {
+  prepare();
+  f.db
+    .insert(improvementApplyRuns)
+    .values({
+      id: "run-applying",
+      threadId: null,
+      state: "applying",
+      itemIds: [],
+      failures: [],
+      appliedCount: 0,
+      createdAt: 1,
+      finishedAt: null,
+    })
+    .run();
+  f.notices.length = 0;
+  expect(await respond("/improvements/apply/run-applying/close")).toEqual({
+    status: 409,
+    body: { error: { code: "conflict", message: "反映しています。終わるまで待ってください" } },
+  });
+  expect(await respond("/improvements/apply/missing/close")).toEqual({
+    status: 404,
+    body: { error: { code: "not_found", message: "反映の回が見つかりません。" } },
+  });
+  expect(
+    f.db
+      .select()
+      .from(improvementApplyRuns)
+      .where(eq(improvementApplyRuns.id, "run-applying"))
+      .get()!.closedAt,
+  ).toBeNull();
+  expect(f.notices.filter((notice) => notice.kind === "improvement_apply")).toEqual([]);
+});
+
+it("（US-089）失敗した反映の回も閉じられ、失敗を AI と直す会話が返信中でも閉じられる", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  await adoptItem(item.id);
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await applyItems([{ itemId: item.id }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  expect(run.state).toBe("failed");
+  const { release } = hold("improvement_failure_reply");
+  await respond(`/improvements/apply/${run.id}/messages`, { body: "直して" });
+  const closedAt = f.runner.runtime.options.clock.now();
+  expect(await respond(`/improvements/apply/${run.id}/close`)).toEqual({
+    status: 200,
+    body: { closedAt },
+  });
+  release();
+  await f.runner.improvements.idle();
+  const closed = f.db
+    .select()
+    .from(improvementApplyRuns)
+    .where(eq(improvementApplyRuns.id, run.id))
+    .get()!;
+  expect([closed.state, closed.closedAt, closed.replyingSince]).toEqual(["failed", closedAt, null]);
+});

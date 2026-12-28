@@ -1070,6 +1070,7 @@ export type ImprovementApplyRunRow = {
   replyingSince: number | null;
   createdAt: number;
   finishedAt: number | null;
+  closedAt: number | null;
 };
 
 export type ImprovementFailureMessageRow = {
@@ -1138,6 +1139,7 @@ export interface ImprovementRepository {
   getRun(id: string): ImprovementApplyRunRow | null;
   insertRun(row: ImprovementApplyRunRow): void;
   updateRun(id: string, fields: Partial<ImprovementApplyRunRow>): void;
+  closeRun(id: string, at: number): boolean;
   failureMessages(threadId: string): ImprovementFailureMessageRow[];
   addFailureMessage(row: ImprovementFailureMessageRow): void;
   newRejections(since: number | null): ImprovementJudgment[];
