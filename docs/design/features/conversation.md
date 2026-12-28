@@ -1080,7 +1080,7 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
   - 会話の `cwd`。追加の読み取りディレクトリは渡さない
   - プロジェクトの許可の扱い。値の読み方は `features/project-settings.md` が決める
   - アプリのツール (下の「AI に渡すツール」)
-  - 追加の指示。どの会話にも、下の「会話の履歴ツール」の履歴の調べ方を伝える。`features/recap.md`「判断の求め方の指示」の文も渡す。開発者が始めた会話 (`kind` が `chat`) には、`features/conversation-stage.md`「AI への追加の指示」の文も渡す。スレッド (`kind` が `thread`) には、`features/stock-thread.md`「スレッドの AI への指示」の文も渡す。スレッドの Claude Code の実行では、この文がモデルに届くよう、システムプロンプトを要求ごとに作り直す (`features/stock-thread.md`「スレッドの AI への指示」)。下の「計画の組み立ての指示」の文も渡す
+  - 追加の指示。どの会話にも、下の「会話の履歴ツール」の履歴の調べ方を伝える。`features/recap.md`「判断の求め方の指示」の文も渡す。開発者が始めた会話 (`kind` が `chat`) には、`features/conversation-stage.md`「AI への追加の指示」の文と、`features/app-guide.md`「AI への追加の指示」の文 (定期タスク・改善案・会話の機能の説明とツールの使い方) も渡す。スレッド (`kind` が `thread`) には、`features/stock-thread.md`「スレッドの AI への指示」の文も渡す。スレッドの Claude Code の実行では、この文がモデルに届くよう、システムプロンプトを要求ごとに作り直す (`features/stock-thread.md`「スレッドの AI への指示」)。下の「計画の組み立ての指示」の文も渡す
   - 通常の会話では、`features/design-implementation.md`「設計の完了」「実装スキルを決める」に従い、設計を完了する条件と、実装スキルを決めることと、実装側の手順を伝える。設計は `dev-spec` / `dev-feat-spec`、実装は `dev-impl` / `dev-feat-impl` を使うことも伝える
   - ハーネスのディレクトリがあるときは、プラグインとして渡す。渡し方は `features/harness.md`「実行に渡すもの」に従う
   - ハーネスのディレクトリがあるときは、`features/harness.md`「ハーネスの追加の指示」の文も渡す
@@ -1101,13 +1101,14 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 
 | 会話の種類 (`conversations.kind`) | 渡すツール |
 | --- | --- |
-| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`complete_design`、`create_conversation`、`list_created_conversations`、`schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit` |
+| `chat` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read`、`report_conversation_stage`、`report_pull_request`、`complete_design`、`create_conversation`、`list_created_conversations`、`schedule_create`、`schedule_list`、`schedule_view`、`schedule_edit`、`improvement_list`、`improvement_view`、`improvement_adopt`、`improvement_reject`、`improvement_round` |
 | `thread` | `ask_developer`、`timeline_tasks`、`timeline_read`、`history_search`、`history_read` |
 
 - `ask_developer`、計画と履歴のツール、`report_conversation_stage`、`report_pull_request` は `autoAllow` を真にする。どれも会話の記録と画面の表示だけを変え、ファイルに触れないので、許可の確認で開発者を待たせない
 - `complete_design` も `autoAllow` を真にする。設計の承認と実装スキルは会話で確かめるので、実行の可否を重ねて聞かない。入力と照合は `features/design-implementation.md`「設計の完了を知らせるツール」に従う
 - `create_conversation` と `list_created_conversations` も `autoAllow` を真にする。会話と worktree を作るか読むだけで、ファイルの中身を変えないためである。入力と照合は `features/conversation-creation.md`「新しい会話を作るツール」「作った会話の一覧を読むツール」に従う
 - 定期タスクの 4 つのツール (`schedule_create`・`schedule_list`・`schedule_view`・`schedule_edit`) も `autoAllow` を真にする。タスクを作り・読み・変えるだけで、ファイルの中身を変えないためである。入力と照合は `features/scheduled-tasks.md`「AI に渡すツール」に従う
+- 改善案の 5 つのツール (`improvement_list`・`improvement_view`・`improvement_adopt`・`improvement_reject`・`improvement_round`) も `autoAllow` を真にする。改善案を読み、採用・却下・回の開始をするだけで、ファイルの中身を変えないためである。入力と照合は `features/app-guide.md`「改善案の操作ツール」に従う
 - 分岐したスレッドは元の会話のツールを引き継ぐので、スレッドに渡さないツールも AI から見える。その呼び出しは断る (`features/agent.md`「アプリのツール」)
 
 #### 開発者に判断を求めるツール

@@ -210,7 +210,7 @@ Codex は、サブエージェントの定義に TOML の設定ファイルを�
 | 追加の指示の文を返す (プラグインの名前は `harness` に固定) | ドメイン | `src/runner/modules/settings/domain/harness-instructions.ts` | 足す |
 | ハーネスの改善案の直す先をアプリのリポジトリにし、`harness/` の外を変える差分を断る。強さと検証を緩める判定のパスを `harness/` の形にする (`features/improvements.md`) | ユースケース・ドメイン・アダプター | `src/runner/modules/flow/usecase/improvement-proposals.ts`、`src/runner/modules/flow/domain/improvements.ts`、`src/runner/modules/flow/adapter/improvement-repository.ts`、`src/runner/modules/flow/adapter/improvement-git.ts`、`src/runner/modules/flow/domain/improvement-git-port.ts` | 足す |
 | ハーネスの改善案を main に直で反映する (差分の検査、生成物の作り直し、push のやり直し、手元の clone の fast-forward、起動時の後始末) | ユースケース・ドメイン・アダプター | `src/runner/modules/flow/usecase/apply-improvement.ts`、`src/runner/modules/flow/usecase/inspect-harness-diff.ts` | 足す |
-| 改善案の直す先の表示 (「このアプリの harness/」) とリポジトリの名前 | UI・アダプター | `src/front/lib/improvement-words.ts`、`src/server/modules/flow/adapter/improvement-read-repository.ts` | 足す |
+| 改善案の直す先の表示 (「このアプリの harness/」) とリポジトリの名前 | UI・アダプター | `src/front/lib/improvement-words.ts`、`src/shared/improvements/read-repository.ts` | 足す |
 | 個人の指示のリポジトリの書き方の検査と git の期限を、ハーネスの設定から移す | 共有 | `src/shared/settings/improvement.ts` | 足す |
 | 設定の画面と API からハーネスの行を外す | UI・API ハンドラ・ユースケース | `src/front/pages/settings.tsx`、`src/front/lib/settings-store.ts`、`src/front/components/settings/SettingsForm.tsx`、`src/server/modules/settings/adapter/routes.ts`、`src/server/modules/settings/usecase/get-settings.ts`、`src/shared/settings/settings-schema.ts` | 足す |
 | マイグレーション (`settings` の 2 つのキー、`improvements` の行、`lesson_candidates` の列) → settings, improvements, lesson_candidates | インフラ | `src/shared/db/schema.ts` | 足す |
