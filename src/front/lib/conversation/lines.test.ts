@@ -57,7 +57,7 @@ describe("会話の行", () => {
     };
     expect(eventLines(diff, "c1", "/project")).toEqual([]);
   });
-  it("定期タスクから届いた指示は「定期タスク」の札と本文を出す", () => {
+  it("定期タスクから届いた指示は「定期タスク」の札と本文を出し、本文を Markdown として整える", () => {
     expect(
       eventLines(
         event(1, {
@@ -78,10 +78,11 @@ describe("会話の行", () => {
         text: "定期タスク「確認」(id: t1) から届いた指示です。",
         seq: 1,
         seqLine: 0,
+        markdown: true,
         band: "you",
       },
-      { kind: "text", text: "", seq: 1, seqLine: 1, band: "you" },
-      { kind: "text", text: "状態を見て", seq: 1, seqLine: 2, band: "you" },
+      { kind: "text", text: "", seq: 1, seqLine: 1, markdown: true, band: "you" },
+      { kind: "text", text: "状態を見て", seq: 1, seqLine: 2, markdown: true, band: "you" },
     ]);
   });
 
@@ -682,8 +683,11 @@ describe("発言の札と帯の持ち主", () => {
 });
 
 describe("アプリが送った最初の指示", () => {
-  it.each([["AI が作った会話", "delegation"]] as const)(
-    "%s の最初の指示は「mantra」の札の下に全文をそのまま並べ、Markdown として整えない",
+  it.each([
+    ["AI が作った会話", "delegation"],
+    ["設計の完了から始まった実装の会話", "implementation"],
+  ] as const)(
+    "%s の最初の指示は「mantra」の札の下に全文を並べ、本文を Markdown として整える",
     (_name, origin) => {
       const lines = eventLines(
         event(1, {
@@ -704,6 +708,7 @@ describe("アプリが送った最初の指示", () => {
           text: "予約の取消期限を実装してください。",
           seq: 1,
           seqLine: 0,
+          markdown: true,
           band: "you",
         },
         {
@@ -711,14 +716,22 @@ describe("アプリが送った最初の指示", () => {
           text: "設計書　docs/design/booking.md",
           seq: 1,
           seqLine: 1,
+          markdown: true,
           band: "you",
         },
-        { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2, band: "you" },
+        {
+          kind: "text",
+          text: "実装スキル　api-build",
+          seq: 1,
+          seqLine: 2,
+          markdown: true,
+          band: "you",
+        },
       ]);
     },
   );
 
-  it("コマンドを止めたことを伝える発言は「mantra」の札と本文を出す", () => {
+  it("コマンドを止めたことを伝える発言は「mantra」の札と本文を出し、本文を Markdown として整える", () => {
     const lines = eventLines(
       event(1, {
         type: "user_message",
@@ -738,6 +751,7 @@ describe("アプリが送った最初の指示", () => {
         text: "バックグラウンドのコマンドを止めました。",
         seq: 1,
         seqLine: 0,
+        markdown: true,
         band: "you",
       },
     ]);

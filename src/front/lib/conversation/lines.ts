@@ -628,7 +628,9 @@ export function eventLines(
       if (origin === "schedule")
         return [
           line("speaker", "定期タスク"),
-          ...(text === "" ? [] : body(text).map((item): LineInfo => ({ ...item, band: "you" }))),
+          ...(text === ""
+            ? []
+            : body(text).map((item): LineInfo => ({ ...item, markdown: true, band: "you" }))),
         ];
       if (
         origin === "implementation" ||
@@ -640,7 +642,9 @@ export function eventLines(
       )
         return [
           line("speaker", "mantra"),
-          ...(text === "" ? [] : body(text).map((item): LineInfo => ({ ...item, band: "you" }))),
+          ...(text === ""
+            ? []
+            : body(text).map((item): LineInfo => ({ ...item, markdown: true, band: "you" }))),
         ];
       return [
         ...(text === ""

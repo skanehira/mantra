@@ -7662,9 +7662,9 @@ describe("設計と実装の会話", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
-  it("実装の会話では最初の依頼を「mantra」の発言として左側に出し、その直下から設計の会話へ移れる", async () => {
+  it("実装の会話では最初の依頼を「mantra」の発言として左側に Markdown で出し、その直下から設計の会話へ移れる", async () => {
     const text =
-      "予約の取消期限を実装してください。\n設計書　docs/design/booking.md\n実装スキル　api-build";
+      "**予約の取消期限**を実装してください。\n設計書　docs/design/booking.md\n1. 実装スキル　api-build";
     const data: Snapshot = {
       ...snapshot({ title: "実装 · 予約の取消期限" }),
       currentStage: "implement",
@@ -7684,7 +7684,11 @@ describe("設計と実装の会話", () => {
     const navigation = await renderWith(fixture);
     const open = vi.spyOn(navigation, "open");
     expect(screen.getByText(/^mantra/)).toBeVisible();
-    expect(screen.getByText(/^予約の取消期限を実装してください。/)).toBeVisible();
+    expect(screen.getByText("予約の取消期限")).toHaveClass("font-bold");
+    const body = document.getElementById("event-1")!;
+    expect(body.textContent).toContain("予約の取消期限を実装してください。");
+    expect(body.textContent).toContain("設計書　docs/design/booking.md");
+    expect(body.textContent).not.toContain("**");
     expect(screen.queryByText("あなた")).toBeNull();
     const link = screen.getByRole("button", { name: "設計の会話へ　予約の取消期限の設計" });
     expect(link).toHaveClass("underline");
@@ -8240,12 +8244,12 @@ describe("worktree の準備の表示", () => {
   });
 });
 
-it("定期タスクから届いた指示は「定期タスク」の札で左に出す", async () => {
+it("定期タスクから届いた指示は「定期タスク」の札で左に出し、本文を Markdown として整える", async () => {
   const fixture = conversationFixture(snapshot(), [
     {
       type: "user_message",
       payload: {
-        text: "定期タスク「確認」(id: t1) から届いた指示です。次の指示を実行してください。\n\n状態を見て",
+        text: "定期タスク「確認」(id: t1) から届いた指示です。次の指示を実行してください。\n\n**状態を見て**",
         images: [],
         origin: "schedule",
       },
@@ -8255,5 +8259,5 @@ it("定期タスクから届いた指示は「定期タスク」の札で左に�
   ]);
   await open(fixture);
   expect(screen.getByText("定期タスク")).toBeInTheDocument();
-  expect(screen.getByText(/状態を見て/)).toBeInTheDocument();
+  expect(screen.getByText("状態を見て")).toHaveClass("font-bold");
 });
