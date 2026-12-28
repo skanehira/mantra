@@ -68,7 +68,7 @@ export function ImprovementsRow({
   navigation,
 }: {
   store: ImprovementsStore;
-  navigation: Pick<PhoneNavigation, "open">;
+  navigation: Pick<PhoneNavigation, "open" | "replace">;
 }) {
   const { data, round } = useSyncExternalStore(store.subscribe, store.snapshot);
   const count = reviewCount(data?.improvements ?? []);
@@ -98,7 +98,7 @@ export function ImprovementsRow({
         <button
           type="button"
           className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
-          onClick={() => navigation.open("/improvements")}
+          onClick={() => navigation.replace("/improvements")}
         >
           <span className="flex-1 font-bold">改善案 {count} 件</span>
           <span className="shrink-0 text-[13px] text-muted">レビューを待っています</span>
@@ -110,7 +110,7 @@ export function ImprovementsRow({
         <button
           type="button"
           className="flex min-h-11 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left text-[15px]"
-          onClick={() => navigation.open("/improvements")}
+          onClick={() => navigation.replace("/improvements")}
         >
           <span className="flex-1 font-bold">改善案</span>
           <span className="shrink-0 text-[13px] text-muted">作れなかった改善案をやり直せます</span>
@@ -674,7 +674,7 @@ function ImprovementsView({ services, navigation, focusId }: Props & { focusId?:
 
   return (
     <>
-      <TopBar title="改善案" onBack={navigation.back} />
+      <TopBar title="改善案" />
       <main className="flex flex-1 flex-col overflow-y-auto">
         <p className="border-b border-line px-4 py-2 text-[12px] text-muted">
           レビューを待つ {reviewCount(improvements)} 件
@@ -961,7 +961,7 @@ export function ImprovementsProgressScreen({ services, navigation }: Props) {
           <button
             type="button"
             className="h-11 rounded-lg border border-line bg-surface px-3 text-[13px] text-accent"
-            onClick={() => navigation.open("/improvements")}
+            onClick={() => navigation.returnToTab("improvements")}
           >
             改善案の画面へ
           </button>

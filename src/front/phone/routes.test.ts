@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
-import { memoryWindow } from "./phone.test-support";
-import { createHistoryNavigation, phoneScreen } from "./routes";
+import { createMemoryNavigation, memoryWindow } from "./phone.test-support";
+import { createHistoryNavigation, phoneScreen, tabUrls } from "./routes";
 
 it.each([
   { url: "/", screen: { kind: "inbox" } },
@@ -104,6 +104,86 @@ it.each([
 
   expect({ url: navigation.current(), backs }).toEqual(expected);
 });
+
+it("下のタブの URL は 4 つのタブの画面を指す", () => {
+  expect(tabUrls).toEqual({
+    inbox: "/",
+    projects: "/?tab=projects",
+    search: "/search",
+    improvements: "/improvements",
+  });
+});
+
+it("積んだ画面を戻って改善案の画面に着き、ブラウザの戻るで進捗の画面に戻らない", () => {
+  const navigation = createMemoryNavigation("/improvements");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/improvements/progress");
+
+  navigation.returnToTab("improvements");
+  const arrived = navigation.current();
+  navigation.browserBack();
+
+  stop();
+  expect({ arrived, afterBack: navigation.current() }).toEqual({
+    arrived: "/improvements",
+    afterBack: "/improvements",
+  });
+});
+
+it("直接開いた進捗の画面で改善案のタブの画面へ戻ると、改善案の画面に置き換える", () => {
+  const navigation = createMemoryNavigation("/improvements/progress");
+
+  navigation.returnToTab("improvements");
+
+  expect(navigation.current()).toBe("/improvements");
+});
+
+it("積んだ画面の一番下が改善案のタブの画面でなければ、改善案の画面に置き換える", () => {
+  const navigation = createMemoryNavigation("/");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/improvements/progress");
+
+  navigation.returnToTab("improvements");
+
+  stop();
+  expect(navigation.current()).toBe("/improvements");
+});
+
+it("積んだ画面の一番下が改善案の詳細なら、改善案のタブの画面のまま留まる", () => {
+  const navigation = createMemoryNavigation("/improvements/i1");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/improvements/progress");
+
+  navigation.returnToTab("improvements");
+
+  stop();
+  expect(navigation.current()).toBe("/improvements/i1");
+});
+
+it.each([
+  { tab: "inbox", arrived: "/", target: "/", other: "/projects/p1" },
+  { tab: "projects", arrived: "/?tab=projects", target: "/?tab=projects", other: "/" },
+  { tab: "search", arrived: "/search?q=a", target: "/search", other: "/" },
+] as const)(
+  "積んだ画面を戻って $tab のタブの画面に着き、着いた画面が違えば $tab の画面に置き換える",
+  ({ tab, arrived, target, other }) => {
+    const stay = createMemoryNavigation(arrived);
+    const stopStay = stay.subscribe(() => {});
+    stay.open("/improvements/progress");
+    stay.returnToTab(tab);
+    stopStay();
+    const replaced = createMemoryNavigation(other);
+    const stopReplaced = replaced.subscribe(() => {});
+    replaced.open("/improvements/progress");
+    replaced.returnToTab(tab);
+    stopReplaced();
+
+    expect({ stay: stay.current(), replaced: replaced.current() }).toEqual({
+      stay: arrived,
+      replaced: target,
+    });
+  },
+);
 
 it.each([
   {
@@ -398,6 +478,22 @@ it("シートを閉じる待ちの間に home すると、待ちの完了後に�
     sheet: navigation.sheet(),
     calls: fake.calls,
   }).toEqual({ url: "/", sheet: null, calls: ["go:-1"] });
+  stop();
+});
+
+it("シートを閉じる待ちの間に returnToTab すると、待ちの完了後に改善案の画面へ移る", () => {
+  const fake = delayedHistoryWindow("/search?q=old");
+  const navigation = createHistoryNavigation(fake.browser, "test");
+  const stop = navigation.subscribe(() => {});
+  navigation.openSheet("search-preview");
+  navigation.replaceClosingSheet("/search?q=new");
+  navigation.returnToTab("improvements");
+  fake.completeBack();
+  expect({
+    url: navigation.current(),
+    sheet: navigation.sheet(),
+    calls: fake.calls,
+  }).toEqual({ url: "/improvements", sheet: null, calls: ["go:-1"] });
   stop();
 });
 

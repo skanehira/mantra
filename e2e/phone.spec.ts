@@ -666,6 +666,31 @@ test("（US-081）スマホの会話からリンク名と直接書いた Web リ
   await capture(page, "スマホで新しいタブを閉じた後も元の会話が残る");
 });
 
+test("（US-028）スマホの下のタブに一覧・プロジェクト・検索と並んで改善案があり、改善案が 0 件でも押すと改善案の画面が開く", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "タブ" });
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("button")).toHaveCount(4);
+  for (const name of ["プロジェクト", "検索", "改善案"]) {
+    const tab = nav.getByRole("button", { name, exact: true });
+    await expect(tab).toBeVisible();
+    const box = await tab.boundingBox();
+    expect(box?.height).toBe(48);
+  }
+  await capture(page, "下のタブに一覧・プロジェクト・検索と並んで改善案がある");
+  await nav.getByRole("button", { name: "改善案", exact: true }).click();
+  await expect(page).toHaveURL("/improvements");
+  await expect(page.getByRole("heading", { name: "改善案" })).toBeVisible();
+  await expect(page.locator("[data-empty-improvements]")).toBeVisible();
+  const active = nav.getByRole("button", { name: "改善案", exact: true });
+  expect(await active.getAttribute("aria-current")).toBe("page");
+  expect(await active.evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
+  await expect(page.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
+  await capture(page, "改善案が 0 件でも下のタブから改善案の画面が開く");
+});
+
 improvementTest(
   "（US-089）スマホで改善案を採用して未反映分をまとめて反映するを押すと、確認なしで反映が始まる",
   async ({ page, longDiffImprovement: improvement }) => {

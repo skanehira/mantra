@@ -290,7 +290,7 @@ type ColumnDef = {
 
 #### 印の桁と行番号
 
-- 会話のバッファ (会話・スレッド・サブエージェント・改善案の画面の会話・会話を再開するプレビュー・検索から開くスレッドの記録) では、印の桁を置かない。印は行の左の余白 (ウィンドウの左端から 3px) に重ねて描き、印が無い行でも場所を空けない。印は行の左の余白 (10px) に収まる
+- 会話のバッファ (会話・スレッド・サブエージェント・会話を再開するプレビュー・検索から開くスレッドの記録) では、印の桁を置かない。印は行の左の余白 (ウィンドウの左端から 3px) に重ねて描き、印が無い行でも場所を空けない。印は行の左の余白 (10px) に収まる
 - 会話以外のバッファのウィンドウでは、印の桁は、印が無い行でも幅を取る。主のウィンドウで 20px、右で 16px とする。左のツリー・設定・ボードには印の桁を置かない
 - 印は accent の太字 12px で、文字は各機能が決める
 - バッファのウィンドウと部品のウィンドウには行番号の桁を置かない
@@ -1793,7 +1793,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 補完のウィンドウを置く処理 (`measure`) で、語の書き出しの文字とカーソルの位置の上端と下端 (`coordsAtPos`)、本文の見える範囲、画面の下端を読み、置き場所の計算に渡す。ウィンドウが出ているあいだは、本文のスクロール、入力欄の枠の大きさの変化 (`ResizeObserver`)、ブラウザの窓の大きさの変化でも置き直す | UI | `src/front/buffer/PromptEditor.tsx` | 足す |
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
-| 発言の帯と印の見た目 (あなたの帯の raised の四角い箱と外側の 3px、最初の行の左の「›」、AI の帯の行の左の余白と「•」、mantra と定期タスクの小さな文字の札、会話のバッファでは印の桁を置かず印を重ねる)。会話の行を出すバッファ (会話の主のウィンドウ、スレッドの表示、サブエージェントの表示、改善案の画面の会話、会話を再開するプレビュー、検索から開くスレッドの記録) には `Buffer` の `conversation` を渡し、ファイルの表示には渡さない | UI (土台) | `src/front/buffer/line.ts`、`src/front/buffer/theme.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/gutters.ts`、`src/front/buffer/Buffer.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/pages/conversation/ConversationPreview.tsx`、`src/front/components/lifecycle/ThreadPreview.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/subagent/SubagentWindow.tsx`、`src/front/pages/improvements/improvement-panels.tsx`、`src/front/pages/improvements/improvements-page.tsx` | 足す |
+| 発言の帯と印の見た目 (あなたの帯の raised の四角い箱と外側の 3px、最初の行の左の「›」、AI の帯の行の左の余白と「•」、mantra と定期タスクの小さな文字の札、会話のバッファでは印の桁を置かず印を重ねる)。会話の行を出すバッファ (会話の主のウィンドウ、スレッドの表示、サブエージェントの表示、会話を再開するプレビュー、検索から開くスレッドの記録) には `Buffer` の `conversation` を渡し、ファイルの表示には渡さない | UI (土台) | `src/front/buffer/line.ts`、`src/front/buffer/theme.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/gutters.ts`、`src/front/buffer/Buffer.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/pages/conversation/ConversationPreview.tsx`、`src/front/components/lifecycle/ThreadPreview.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/subagent/SubagentWindow.tsx` | 足す |
 | スクロールバーを隠す (画面のすべてのスクロールする場所。会話とファイルの画像の並びの行だけ表示を戻す。右のウィンドウのスレッドの見出しの質問の画像の並びは `scrollbar-width: thin` のまま) | UI (土台) | `src/front/index.css`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-images.ts` | 足す |
 | あなたの発言の帯の中のコードの囲みの箱の地を ground にする (囲みの記号の行も含む。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |

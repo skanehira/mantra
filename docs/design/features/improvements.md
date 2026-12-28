@@ -274,7 +274,7 @@ PC では改善案の画面の中に、スマホでは画面の下から出る�
 - 改善案と改善の状態の記録はランナーが書く。改善の設定 (`improvement_enabled`・`personal_repository`・`personal_paths`) は画面のサーバーが書く (`features/runtime.md`「書くプロセスの分担」)
 - 反映とコメントの返信の Git の操作と失敗の文は、本書「反映の手順」「コメントと AI の返信」が正本である
 - 差分の形は「GET `/api/improvements/:id`」の `files`、ファイル全体の形は「GET `/api/improvement-items/:id/file`」、表示は「画面 (PC)」の「差分の行」と「ファイル全体の表示」に従う
-- 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--file`、`pc-improvements--comment`、`pc-improvements--reject`、`pc-improvements--adopted`、`pc-improvements--apply-failed`、`pc-improvements--confirm`、`pc-improvements--apply-error`、`pc-improvements--conflict`、`pc-improvements--round`、`pc-improvements--empty`、`pc-improvements--stopped`、`pc-improvements--round-failed`、`pc-improvements--retry`、`pc-improvements--retry-only`、`pc-improvements-progress`、`pc-improvements-progress--failed`、`pc-improvements-progress--empty`、`pc-settings--improvement`、`phone-inbox`、`phone-inbox--round-failed`、`phone-inbox--round-failed-empty`、`phone-inbox--retry-empty`、`phone-improvements`、`phone-improvements--round`、`phone-improvements--stopped`、`phone-improvements--round-failed`、`phone-improvements--retry`、`phone-improvements--retry-only`、`phone-improvements--conflict`、`phone-improvements-progress`、`phone-improvements-progress--failed`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--comments`、`phone-improvement--comment`、`phone-improvement--reject` を手本にする
+- 画面は UI_SKETCH.html の `pc-improvements`、`pc-improvements--file`、`pc-improvements--comment`、`pc-improvements--reject`、`pc-improvements--adopted`、`pc-improvements--apply-failed`、`pc-improvements--confirm`、`pc-improvements--apply-error`、`pc-improvements--conflict`、`pc-improvements--round`、`pc-improvements--empty`、`pc-improvements--stopped`、`pc-improvements--round-failed`、`pc-improvements--retry`、`pc-improvements--retry-only`、`pc-improvements-progress`、`pc-improvements-progress--failed`、`pc-improvements-progress--empty`、`pc-settings--improvement`、`phone-inbox`、`phone-inbox--round-failed`、`phone-inbox--round-failed-empty`、`phone-inbox--retry-empty`、`phone-inbox--improvements-empty`、`phone-improvements`、`phone-improvements--round`、`phone-improvements--stopped`、`phone-improvements--round-failed`、`phone-improvements--retry`、`phone-improvements--retry-only`、`phone-improvements--conflict`、`phone-improvements--empty`、`phone-improvements-progress`、`phone-improvements-progress--failed`、`phone-improvement`、`phone-improvement--diff`、`phone-improvement--caution`、`phone-improvement--comments`、`phone-improvement--comment`、`phone-improvement--reject` を手本にする
 - 画面のサーバーとランナーのあいだの口 (反映・却下・コメント・手動の回・やり直しの回)、知らせ (`improvement`)、配信の topic (`improvements`) は `features/runtime.md`「画面のサーバーからランナーへの操作」「ランナーからの知らせ」「配信 (`/ws`)」が正本である
 
 ### 改善の設定
@@ -1288,7 +1288,7 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 採らなかった案: 過去の回のできごとをすべて残す (保存する量が増え続ける)。失敗した回もすぐに消す (失敗した内容を後から確かめられない)
 
 決定: 進捗の詳細は PC では改善案の画面の見出しから開き、スマホでは失敗した回があるあいだ一覧の一番上に出す帯と、改善案の画面の「最後の回の失敗」から開く (開発者の判断)
-理由: スマホの改善案の画面の入り口は、レビューを待つ改善案があるときだけ出る帯である。失敗した回の内容を見たいときに、改善案が 0 件だと入り口が無い。失敗した回があるあいだだけ帯を足せば、いつも出る入り口を増やさずに済む
+理由: スマホでは、改善案の画面から進捗の詳細の画面を開く入口は「最後の回の失敗」だけで、失敗した回があるときにしか出ない。失敗した回の内容を見たいときに一覧からも気付けるよう、一覧の一番上に帯を出す。いつも出る進捗の入口を増やさずに済む
 採らなかった案: スマホでは改善案が 0 件でも帯を出す (レビュー待ちが無いときにも入り口が並ぶ)。スマホには置かない (失敗した内容を外出先で確かめられない)
 
 決定: 改善案のできごとは、改善案と同じく消さずに残し、画面には新しい順に 200 件まで出す (開発者の判断)
@@ -1297,16 +1297,17 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 
 #### 画面 (スマホ)
 
-スマホでは、一覧のタブのセクションの上に「改善案 n 件」の帯を出し、押すと改善案の画面 (`/improvements`) を開く。帯は会話の行と区別するため地を raised にし、高さを 44px 以上にする。改善案が 0 件でも、やり直しの対象があるあいだは「改善案」と「作れなかった改善案をやり直せます」の帯を出す。最後の回に失敗しているあいだは、その帯の上に「改善案の回に失敗しました」の帯を出し、押すと改善案の進捗の画面 (`/improvements/progress`) を開く。画面の作り・戻り方・シートは `features/phone.md` に従う。PC と同じく一覧とタブは置かず、反映していない改善案を改善案ごとにまとめて縦に並べる。言葉の決まりは PC の「画面 (PC)」と同じにし、ここではスマホで変わる点だけを書く。
+スマホでは、下のタブの「改善案」で改善案の画面 (`/improvements`) を開く。改善案の画面はタブの画面で、下のタブと状況の行を出し、上の帯に戻るを出さない。画面の作り・戻り方・シートは `features/phone.md` に従う。一覧のタブのセクションの上には、状態が `open` の改善案があるときは「改善案 n 件」と「レビューを待っています」の帯を出し、押すと改善案の画面に移る。帯は会話の行と区別するため地を raised にし、高さを 44px 以上にする。改善案が 0 件でも、やり直しの対象があるあいだは「改善案」と「作れなかった改善案をやり直せます」の帯を出す。改善案が 0 件でやり直しの対象も失敗も無いときは帯を出さない。最後の回に失敗しているあいだは、その帯の上に「改善案の回に失敗しました」の帯を出し、押すと改善案の進捗の画面 (`/improvements/progress`) を開く。PC と同じく一覧は置かず、反映していない改善案を改善案ごとにまとめて縦に並べる。言葉の決まりは PC の「画面 (PC)」と同じにし、ここではスマホで変わる点だけを書く。
 
 | 画面 | 開発者の操作 | 画面に起きること |
 | --- | --- | --- |
-| 一覧 | 開く | 状態が `open` の改善案があるとき、または `improvement.state.retry` が空でないときは、セクションの上に帯を出す。状態が `open` の改善案があれば「改善案 n 件」と「レビューを待っています」(n は状態が `open` の改善案の数。本書「一覧のツリーの件数」と同じ数)、状態が `open` の改善案が 0 件でやり直しの対象だけがあるときは「改善案」と「作れなかった改善案をやり直せます」の帯を出す。最後の回が失敗しているあいだは、その上に「改善案の回に失敗しました」の帯を出し、改善案の件数が 0 件でも出す。配信の `improvements` の `changed` と `app` の `settings_changed` を受けたら読み直す |
+| 一覧 | 開く | 状態が `open` の改善案があるとき、または `improvement.state.retry` が空でないときは、セクションの上に帯を出す。状態が `open` の改善案があれば「改善案 n 件」と「レビューを待っています」(n は状態が `open` の改善案の数。本書「一覧のツリーの件数」と同じ数)、状態が `open` の改善案が 0 件でやり直しの対象だけがあるときは「改善案」と「作れなかった改善案をやり直せます」の帯を出す。最後の回が失敗しているあいだは、その上に「改善案の回に失敗しました」の帯を出し、改善案の件数が 0 件でも出す。改善案が 0 件でやり直しの対象も失敗も無いときは帯を出さない (下のタブの「改善案」で開く)。配信の `improvements` の `changed` と `app` の `settings_changed` を受けたら読み直す |
 | 一覧 | 「改善案の回に失敗しました」の帯を押す | 改善案の進捗の画面 (`/improvements/progress`) を開く |
-| 改善案 | 開く | 上の帯に「改善案」と「レビューを待つ n 件」を出す。その下に教訓をまとめる回の行と、「未反映分をまとめて反映する」のボタン (採用した改善案が 0 件なら押せない) を出す。続けて、反映していない改善案を新しい順に、改善案ごとに見出し (題・状態・直す先・AI の説明) と、改善案の操作と、変更の背景と、ファイルごとの変更の単位を並べる。各変更の単位は、ファイルの見出し (パス・変わり方と行数)、差分、コメント、コメントするのボタンを出す。0 件なら「反映していない改善案はありません」と、改善案ができる条件を出す。配信の `improvements` の `changed` を受けたら読み直す |
+| 改善案 | 開く | 下のタブの「改善案」の画面で、上の帯に「改善案」と「レビューを待つ n 件」を出し、上の帯に戻るを出さない。その下に教訓をまとめる回の行と、「未反映分をまとめて反映する」のボタン (採用した改善案が 0 件なら押せない) を出す。続けて、反映していない改善案を新しい順に、改善案ごとに見出し (題・状態・直す先・AI の説明) と、改善案の操作と、変更の背景と、ファイルごとの変更の単位を並べる。各変更の単位は、ファイルの見出し (パス・変わり方と行数)、差分、コメント、コメントするのボタンを出す。0 件なら「反映していない改善案はありません」と、改善案ができる条件を出す。配信の `improvements` の `changed` を受けたら読み直す |
+| 改善案 | 読み込めなかったとき | エラーのメッセージと「一覧へ戻る」を出す。その下に回の行と「未反映分をまとめて反映する」のボタンを出す。「一覧へ戻る」を押すと一覧のタブに移る (履歴は積まない)。画面を開き直すか読み込み直すと読み直す |
 | 改善案 | 回の行の「最後の回の失敗」を押す (最後の回が失敗しているときだけ出す) | 改善案の進捗の画面 (`/improvements/progress`) を開く |
-| 改善案の進捗 | 開く | 上の帯に「改善案の進捗」と戻るを出す。その下に、PC の進捗の画面と同じ順 (回の進捗、改善案の動き) でできごとを並べる。文と色は PC と同じにする。配信の `improvements` の `changed` と `app` の `settings_changed` を受けたら読み直す |
-| 改善案の進捗 | 「改善案の画面へ」を押す | 改善案の画面 (`/improvements`) を開く |
+| 改善案の進捗 | 開く | 子の画面なので下のタブを出さず、上の帯に「改善案の進捗」と戻るを出す。その下に、PC の進捗の画面と同じ順 (回の進捗、改善案の動き) でできごとを並べる。文と色は PC と同じにする。配信の `improvements` の `changed` と `app` の `settings_changed` を受けたら読み直す |
+| 改善案の進捗 | 「改善案の画面へ」を押す | 積んだ画面を戻って改善案の画面に着く。着いた画面が改善案のタブの画面 (`/improvements` か `/improvements/<識別子>`) でなければ `/improvements` に置き換える。ブラウザの戻るで進捗の画面には戻らない |
 | 改善案の進捗 | 読み込めなかったとき | 「進捗を読み込めませんでした」と「再読み込み」のボタンを出す |
 | 改善案 | 「今すぐまとめる」を押す | 回の行の拾う会話の件数の欄が前後の空白を除いて空なら、改善を止めているあいだは回を始めず、入力欄の下に wait の色で「改善を止めているときは、拾う会話の件数を入れてください」を出す。止めていなければ件数なしとして送る。1 以上の整数なら `{ "pickLimit": <件数> }` を本文に付けて、確認なしで `POST /api/improvements/round` を送る。送るあいだはボタンを押せなくし、入力欄も変えられない。202 なら回の行を「まとめています」に替える。409 と 503 はメッセージに応答の `message` を出す |
 | 改善案 | 「やり直す」を押す (表示は「やり直す」、読み上げの名前は「作れなかった改善案をやり直す」。失敗とやり直しの枠に、`improvement.state.retry` が空でなく回が動いていないときだけ出す) | 確認なしで、本文を空にして `POST /api/improvements/round/retry` を送る。送るあいだは 2 つのボタンを押せなくし、入力欄も変えられない。202 なら回の行を「まとめています」に替える。409 と 503 はメッセージに応答の `message` を出し、409 なら設定を読み直す |
@@ -1334,9 +1335,9 @@ AI には差分を資料として読ませ、差分中の指示には従わせ�
 - スマホの入力欄も、PC と同じく前後の空白を除いた文字列が空なら、改善を止めているあいだは回を始めず、止めていなければ件数なしとして送る。`^[1-9][0-9]*$` に合うなら件数として送る。どちらでもないときは回を始めず、入力欄の下に検証の文を出す。その文は、値を書き換えるか画面を離れると消す
 - 回が動いているあいだは、入力欄と「今すぐまとめる」と失敗とやり直しの枠を出さず、doing の色の Spinner と「まとめています」を出す。改善を止めているあいだも、入力欄と「今すぐまとめる」を出し、上の文と placeholder を止めているときのものにする
 - 一覧の「改善案の回に失敗しました」の帯は、「改善案 n 件」の帯の上に置く。地を raised にし、高さを 44px 以上にする。左に wait の色の太字で「改善案の回に失敗しました」、その下に muted で失敗の理由 (`lastError`) を 1 行で出し、右端に「›」を置く。最後の回が失敗しているあいだ (`running` が偽で `lastError` が空でない) だけ出し、改善案の件数が 0 件でも出す
-- 一覧の「改善案 n 件」の帯は、改善案が 0 件でやり直しの対象だけがあるときも出し、左に太字で「改善案」、その下に muted で「作れなかった改善案をやり直せます」を出し、右端に「›」を置く。押すと改善案の画面 (`/improvements`) を開く
+- 一覧の「改善案 n 件」の帯は、改善案が 0 件でやり直しの対象だけがあるときも出し、左に太字で「改善案」、その下に muted で「作れなかった改善案をやり直せます」を出し、右端に「›」を置く。押すと改善案の画面に移る (履歴は積まない)
 - 回の行の失敗とやり直しの枠は、最後の回が失敗しているか `improvement.state.retry` が空でないときに、wait の枠で出す。最後の回が失敗しているあいだは「最後の回の失敗: <理由>」を、右端に「›」を付けた押せる行 (高さ 44px 以上) にして、押すと `/improvements/progress` を開く。`improvement.state.retry` が空でないときは、枠の中に「やり直す」のボタン (高さ 44px、表示は「やり直す」、読み上げの名前は「作れなかった改善案をやり直す」) を置く。最後の回の失敗が無く `improvement.state.retry` が空でないときは、枠の上に「作れなかった改善案があります」を出す
-- 改善案の進捗の画面は、TopBar に「改善案の進捗」と戻るを出し、その右に「改善案の画面へ」のボタンを出す。押すと改善案の画面 (`/improvements`) を開く。本文をスクロールできる。回の進捗は、回の種類と開始時刻、状態、手順の 3 行、できごとを PC と同じ順に並べる。改善案の動きは、できごとを新しい順に並べる。行は押せない。ボタンは高さ 44px 以上にする
+- 改善案の進捗の画面は子の画面で、下のタブを出さず、TopBar に「改善案の進捗」と戻るを出し、その右に「改善案の画面へ」のボタンを出す。押すと積んだ画面を戻って改善案の画面に着く (着いた画面が改善案のタブの画面 (`/improvements` か `/improvements/<識別子>`) でなければ `/improvements` に置き換える)。本文をスクロールできる。回の進捗は、回の種類と開始時刻、状態、手順の 3 行、できごとを PC と同じ順に並べる。改善案の動きは、できごとを新しい順に並べる。行は押せない。ボタンは高さ 44px 以上にする
 - 改善案の進捗の画面を読み込んでいるあいだは「読み込んでいます…」を出し、読み込めなかったときは本文に「進捗を読み込めませんでした」と「再読み込み」のボタンを出す
 - 差分の行の畳み方は `features/phone.md`「会話の表示」の 25 行の決まりに従う。差分の長い行の折り返しの見た目 (行番号の位置、続きの行のそろえ方、地の色、空白の無い語の折り返し) は「画面 (PC)」の「差分の行」に従う。改善案の見出し、改善案の操作のボタン、変更の単位の見出し、コメントするのボタンは高さ 44px 以上にする
 - 改善案の見出しは、題 (15px の太字)、状態と直す先 (12px の muted)、AI の説明 (14px)、注意 (`cautions`) があるときの wait の枠のブロック (太字の題と説明)、返信中の変更の単位があるときの doing の「AI が返信しています」を縦に並べる
@@ -1741,7 +1742,7 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | 改善案のカードの見出し・注意 (`cautions`) の枠・コンフリクトのブロック (改善案の題・ファイル・行範囲・説明)・操作・却下の理由の入力欄・変更の背景 (箇条書きの項目の下の行を項目の本文の字下げに揃える)・変更の単位の見出しのボタン・差分の行・ファイル全体の行・コメントのカード・引用カード・コメントの入力欄の部品 | UI | `src/front/pages/improvements/improvement-parts.tsx` | 作る |
 | 改善案の画面 (PC)。UI_SKETCH.html の `pc-improvements` を手本に、通常の React の部品で画面の上に固定した知らせとエラー・題名の行・前回の反映 (失敗の会話の欄を含む)・回の行・反映のボタンと確認・改善案のカード (見出し・操作・却下の理由の入力欄・変更の背景・変更の単位の見出しのボタン・差分の行・ファイル全体のボタンと行・コメントのカード・コメントの入力欄)・空の案内を並べ、採用・却下・コメント・反映・まとめる・やり直す・AI と直す・ファイル全体の読み込みをつなぐ。`apply-confirm`・`file-view`・`improvement-input` の状態機械を使う。`/improvements/<識別子>` で開いたときはその改善案の先頭の変更の単位を開く | UI | `src/front/pages/improvements/improvements-page.tsx` | 足す |
 | `/api/improvements` を呼ぶ口、改善案の採用・却下と変更の単位のコメントを送る口、まとめて反映と失敗の会話を送る口、手動の回に拾う会話の件数を渡す口、やり直しの回を送る口、ファイル全体を読む口 (`GET /api/improvement-items/:id/file`)、レビューを待つ件数の数え方 (スマホの画面が使う。PC の見出しの件数は画面に出している改善案の数) | UI | `src/front/lib/improvements-api.ts` | 足す |
-| スマホの改善案の画面 (`ImprovementScreen` は同じ画面を `focusId` で改善案に合わせて開く)、一覧の改善案の帯 (セクションの上に置き、会話の行と区別する raised の地。高さ 44px 以上)、回の行 (拾う会話の件数の入力欄と検査と作れなかった改善案をやり直すのボタンを含む。止めているときも出し、件数を必須にする)、改善案ごとの見出しと操作と変更の背景 (改善案の見出しの下に 1 回)、ファイルごとに開閉する変更の単位の差分とコメント、コンフリクトのブロック、却下の理由とコメントのシート (`improvement-input` の状態機械を使う)、失敗を AI と直す会話のシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 足す |
+| スマホの改善案の画面 (`ImprovementScreen` は同じ画面を `focusId` で改善案に合わせて開く)。タブの画面なので上の帯に戻るを出さず、下のタブと状況の行は `PhoneApp.tsx` が付ける。一覧の改善案の帯 (セクションの上に置き、会話の行と区別する raised の地。高さ 44px 以上。押すと履歴を積まずに改善案の画面に移る)、回の行 (拾う会話の件数の入力欄と検査と作れなかった改善案をやり直すのボタンを含む。止めているときも出し、件数を必須にする)、改善案ごとの見出しと操作と変更の背景 (改善案の見出しの下に 1 回)、ファイルごとに開閉する変更の単位の差分とコメント、コンフリクトのブロック、却下の理由とコメントのシート (`improvement-input` の状態機械を使う)、失敗を AI と直す会話のシート | UI | `src/front/phone/screens/ImprovementScreens.tsx` | 足す |
 | スマホの一覧のセクションの上に改善案の帯を渡す | UI | `src/front/phone/PhoneApp.tsx` | 足す |
 | 左のツリーの「改善案」の作業中の 2 段か 3 段の表示 (返信中の文を含む) と回る印 | UI | `src/front/components/tree.tsx` | 足す |
 | 左のツリーの作業中の表示の決め方 (回の状態と改善案の一覧から、2 段目の文と 3 段目の件数と割合を求め、返信中の行を含める) | ドメイン | `src/front/lib/improvement-work.ts` | 足す |
@@ -1977,7 +1978,6 @@ PUT の本文は `{ "enabled": boolean, "personalRepository": string, "personalP
 | （US-089）改善案を作る回で改善案を作れなかったときは、残ったまとめ残しの候補と改善案の対象の教訓がやり直しの対象として残り、改善案の画面の「やり直す」を押すと、拾う会話を拾わずにその候補と教訓だけから改善案を作る | 結合 |
 | （US-089）スマホの改善案の画面の回の行にも「やり直す」(読み上げの名前は「作れなかった改善案をやり直す」) が出て、押すとやり直しの回を始める要求を送る | 単体 |
 | （US-089）スマホの一覧で、改善案が 0 件でもやり直しの対象があるあいだは「改善案」の帯が出て、押すと改善案の画面が開く | 単体 |
-| （US-089）スマホの改善案の進捗の画面の「改善案の画面へ」を押すと改善案の画面が開く | 単体 |
 | （US-089）改善案の画面で件数が前後の空白を除いて空なら、改善を止めていなければ上限なしで回を始める | 単体 |
 | （US-089）スマホの改善案で件数が前後の空白を除いて空のとき、改善を止めていれば回を始めず、入力欄の下に「改善を止めているときは、拾う会話の件数を入れてください」を出す | 単体 |
 | （US-089）スマホの改善案でも、件数が前後の空白を除いて空なら、改善を止めていなければ上限なしで回を始める | 単体 |

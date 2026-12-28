@@ -182,7 +182,7 @@ async function mount(
   return { api, flash, navigation, replace, state, store };
 }
 
-it("一覧の改善案の行は、状態が open の改善案の件数を出し、押すと改善案の画面を開く", async () => {
+it("一覧の改善案の行は、状態が open の改善案の件数を出し、押すと履歴を積まずに改善案の画面に移る", async () => {
   const state: ImprovementsResponse = {
     improvements: [improvement("a"), improvement("b", { state: "applying" })],
     lastApply: null,
@@ -192,9 +192,9 @@ it("一覧の改善案の行は、状態が open の改善案の件数を出し�
     settings: vi.fn(async () => round),
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({ api, subscribe: () => () => {} });
-  const open = vi.fn();
+  const replace = vi.fn();
   await act(async () => {
-    render(<ImprovementsRow store={store} navigation={{ open }} />);
+    render(<ImprovementsRow store={store} navigation={{ open: vi.fn(), replace }} />);
   });
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -205,7 +205,7 @@ it("一覧の改善案の行は、状態が open の改善案の件数を出し�
     tall: band.className.includes("min-h-11"),
   }).toEqual({ raised: true, tall: true });
   fireEvent.click(band);
-  expect(open).toHaveBeenCalledWith("/improvements");
+  expect(replace).toHaveBeenCalledWith("/improvements");
 });
 
 it("（US-028）一覧の改善案の帯は、セクションの上に出る", async () => {
@@ -811,23 +811,24 @@ async function mountProgressRow(options: {
   } as unknown as ImprovementsApi;
   const store = createImprovementsStore({ api, subscribe: () => () => {} });
   const open = vi.fn();
+  const replace = vi.fn();
   await act(async () => {
-    render(<ImprovementsRow store={store} navigation={{ open }} />);
+    render(<ImprovementsRow store={store} navigation={{ open, replace }} />);
   });
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
-  return { open };
+  return { open, replace };
 }
 
 it("（US-089）スマホの一覧で、改善案が 0 件でもやり直しの対象があるあいだは「改善案」の帯が出て、押すと改善案の画面が開く", async () => {
-  const { open } = await mountProgressRow({ improvements: [], settings: roundRetry });
+  const { replace } = await mountProgressRow({ improvements: [], settings: roundRetry });
   const band = screen.getByRole("button", {
     name: "改善案作れなかった改善案をやり直せます",
   });
   expect(band.textContent).toBe("改善案作れなかった改善案をやり直せます›");
   fireEvent.click(band);
-  expect(open).toHaveBeenCalledWith("/improvements");
+  expect(replace).toHaveBeenCalledWith("/improvements");
   cleanup();
   await mountProgressRow({ improvements: [], settings: round });
   expect(
@@ -1006,6 +1007,7 @@ async function mountProgressScreen(
   progress: () => Promise<ImprovementsProgress>,
   options: {
     subscribe?: (topic: string, receive: (message?: ServerMessage) => void) => () => void;
+    initial?: string;
   } = {},
 ) {
   const progressMock = vi.fn(progress);
@@ -1017,7 +1019,8 @@ async function mountProgressScreen(
     } as unknown as ImprovementsApi,
     subscribe: () => () => {},
   });
-  const navigation = createMemoryNavigation("/improvements/progress");
+  const navigation = createMemoryNavigation(options.initial ?? "/improvements/progress");
+  if (options.initial) navigation.open("/improvements/progress");
   await act(async () => {
     render(
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
@@ -1037,11 +1040,18 @@ async function mountProgressScreen(
   return { progress: progressMock, navigation };
 }
 
-it("スマホの改善案の進捗の画面の「改善案の画面へ」を押すと改善案の画面が開く", async () => {
-  const { navigation } = await mountProgressScreen(async () => progressFixture());
+it("スマホの改善案の進捗の画面の「改善案の画面へ」を押すと、積んだ画面を戻って改善案の画面に着き、ブラウザの戻るで進捗の画面に戻らない", async () => {
+  const { navigation } = await mountProgressScreen(async () => progressFixture(), {
+    initial: "/improvements",
+  });
   await screen.findByText("毎日の回 · T100 に開始");
   fireEvent.click(screen.getByRole("button", { name: "改善案の画面へ" }));
-  expect(navigation.current()).toBe("/improvements");
+  const arrived = navigation.current();
+  navigation.browserBack();
+  expect({ arrived, afterBack: navigation.current() }).toEqual({
+    arrived: "/improvements",
+    afterBack: "/improvements",
+  });
 });
 
 it("スマホの改善案の進捗の画面は、回の進捗と改善案の動きを PC と同じ文と色で並べ、配信の更新を受けて読み直す", async () => {

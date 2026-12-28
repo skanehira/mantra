@@ -653,6 +653,70 @@ it("（US-028）スマホの一覧のタブの赤い丸に、要対応の行の�
   }).toEqual({ text: "2", red: true, tab: "一覧2" });
 });
 
+it("（US-028）スマホの改善案の画面は下のタブと状況の行を出し、改善案のタブが現在のページとして選ばれ、上の帯に戻るが出ない", async () => {
+  const fixture = conversationFixture(snapshot(), []);
+  fixture.setConnected(false);
+  const { services } = appServices("/improvements", {}, fixture);
+  await openPhone(services);
+  await screen.findByText("反映していない改善案はありません");
+  const nav = screen.getByRole("navigation", { name: "タブ" });
+  const buttons = within(nav).getAllByRole("button");
+  expect(buttons).toHaveLength(4);
+  expect(buttons[0]!.textContent?.startsWith("一覧")).toBe(true);
+  expect(buttons.slice(1).map((button) => button.textContent)).toEqual([
+    "プロジェクト",
+    "検索",
+    "改善案",
+  ]);
+  expect(
+    ["プロジェクト", "検索", "改善案"].map((name) =>
+      within(nav).getByRole("button", { name }).className.includes("h-12"),
+    ),
+  ).toEqual([true, true, true]);
+  expect(
+    buttons.map((button) => ({
+      current: button.getAttribute("aria-current"),
+      bold: button.className.includes("font-bold"),
+      accent: button.className.includes("text-accent"),
+    })),
+  ).toEqual([
+    { current: null, bold: false, accent: false },
+    { current: null, bold: false, accent: false },
+    { current: null, bold: false, accent: false },
+    { current: "page", bold: true, accent: true },
+  ]);
+  expect(screen.getByRole("status", { name: "状況の行" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^改善案/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
+});
+
+it("（US-028）スマホの改善案の詳細の画面も、下のタブと状況の行を出し、改善案のタブが現在のページとして選ばれ、上の帯に戻るが出ない", async () => {
+  const fixture = conversationFixture(snapshot(), []);
+  fixture.setConnected(false);
+  const { services } = appServices("/improvements/i1", {}, fixture);
+  await openPhone(services);
+  await screen.findByText("反映していない改善案はありません");
+  const nav = screen.getByRole("navigation", { name: "タブ" });
+  const active = within(nav).getByRole("button", { name: "改善案" });
+  expect({
+    tabs: within(nav).getAllByRole("button").length,
+    current: active.getAttribute("aria-current"),
+    bold: active.className.includes("font-bold"),
+    accent: active.className.includes("text-accent"),
+    status: screen.getByRole("status", { name: "状況の行" }) !== null,
+    heading: screen.getByRole("heading", { name: /^改善案/ }) !== null,
+    back: screen.queryByRole("button", { name: "戻る" }),
+  }).toEqual({
+    tabs: 4,
+    current: "page",
+    bold: true,
+    accent: true,
+    status: true,
+    heading: true,
+    back: null,
+  });
+});
+
 it("スマホでスレッドを開くと月枠を読み直し、状況の行とシートにスレッドの値を出し、更新日時で月枠を消す", async () => {
   const data = snapshot({
     kind: "thread",

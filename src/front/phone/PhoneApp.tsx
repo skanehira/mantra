@@ -308,18 +308,24 @@ function Screen({
         />
       );
     case "improvements":
-      return <ImprovementsListScreen services={services.improvements} navigation={navigation} />;
+      return (
+        <TabScreen tab="improvements" services={services}>
+          <ImprovementsListScreen services={services.improvements} navigation={navigation} />
+        </TabScreen>
+      );
     case "improvements-progress":
       return (
         <ImprovementsProgressScreen services={services.improvements} navigation={navigation} />
       );
     case "improvement":
       return (
-        <ImprovementScreen
-          id={screen.id}
-          services={services.improvements}
-          navigation={navigation}
-        />
+        <TabScreen tab="improvements" services={services}>
+          <ImprovementScreen
+            id={screen.id}
+            services={services.improvements}
+            navigation={navigation}
+          />
+        </TabScreen>
       );
     case "schedule":
       return <ScheduleListScreen services={services.schedule} navigation={navigation} />;

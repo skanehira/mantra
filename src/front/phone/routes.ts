@@ -16,13 +16,22 @@ export type PhoneScreen =
   | { kind: "schedule-new" }
   | { kind: "schedule-task"; id: string; tab: "rules" | "records" }
   | { kind: "unavailable" };
-export type PhoneTab = "inbox" | "projects" | "search";
+export type PhoneTab = "inbox" | "projects" | "search" | "improvements";
 
 export const tabUrls: Record<PhoneTab, string> = {
   inbox: "/",
   projects: "/?tab=projects",
   search: "/search",
+  improvements: "/improvements",
 };
+
+function isTabScreen(url: string, tab: PhoneTab): boolean {
+  const screen = phoneScreen(url);
+  if (tab === "inbox") return screen.kind === "inbox";
+  if (tab === "projects") return screen.kind === "projects";
+  if (tab === "search") return screen.kind === "search";
+  return screen.kind === "improvements" || screen.kind === "improvement";
+}
 
 export function phoneScreen(url: string): PhoneScreen {
   const route = parseRoute(url);
@@ -125,6 +134,7 @@ export type PhoneNavigation = {
   takeInputFocus(this: void): boolean;
   back(this: void): void;
   home(this: void): void;
+  returnToTab(this: void, tab: PhoneTab): void;
 };
 
 type HistoryWindow = Pick<
@@ -303,6 +313,14 @@ export function createHistoryNavigation(browser: HistoryWindow, load = ""): Phon
             if (current() !== "/") replace("/");
           },
         });
+    },
+    returnToTab: (tab) => {
+      if (defer(() => navigation.returnToTab(tab))) return;
+      const settle = () => {
+        if (!isTabScreen(current(), tab)) replace(tabUrls[tab]);
+      };
+      if (depth() === 0) settle();
+      else goBack(depth(), { after: settle });
     },
   };
   return navigation;

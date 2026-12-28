@@ -409,6 +409,7 @@ export function TabBar({
     ["inbox", "一覧"],
     ["projects", "プロジェクト"],
     ["search", "検索"],
+    ["improvements", "改善案"],
   ];
   return (
     <nav aria-label="タブ" className="flex shrink-0 border-t border-line bg-surface">
