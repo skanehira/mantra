@@ -427,6 +427,7 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 5. 状態が `done` の反映の回の `applied_count` を、`item_ids` の変更の単位が属する改善案の数に変える
 
 - 旧い失敗の理由の文は直さない
+- この移行で `applied` と `rejected` の変更の単位が混在した改善案は `open` に、`applied` と `adopted` の変更の単位が混在した改善案は `adopted` になる。変更が既定ブランチに入っていれば、ランナーの起動時の後始末で `applied` になる (`features/improvements.md`「改善案の持ち方と状態」)
 
 ### トランザクション境界
 
@@ -455,14 +456,14 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | 会話から教訓を拾えなかったとき | `lesson_failures` の行の追加か更新。`failures` を 1 増やし、`gave_up_at` が空のとき、初めて上限に達したか要求が拒否されたら `gave_up_at` を書き、`last_*` と `last_seq` を書き換える (`features/lessons.md`「失敗の記録と再試行」) |
 | 候補を教訓にまとめる | `lessons` の追加と `statement`・`applies_when`・`updated_at` の更新、`lesson_candidates` の `lesson_id`・`discard_reason` の更新 (`features/lessons.md`「まとめる AI」) |
 | 回のできごとを保存する | `improvement_round_events` の追加と、`improvement_retry_items` の入れ替え、`settings` の `improvement_state` の更新 (`progress` と `retry` を含む)。回を始めるときと成功して終わるとき、起動時に動いていた回を止めるときは `improvement_round_events` の行をすべて消す (`features/improvements.md`「改善案の進捗の記録」、`features/lessons.md`「回」) |
-| 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新、`improvement_events` の追加 (`created`・`lessons_added`)。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
+| 改善案を作る・教訓を足して作り直す | `improvements` の追加か更新 (教訓を足して作り直したときは `applied_commit` を空にする)、`improvement_lessons` の追加、変更の単位 (`improvement_items`) の追加か更新、`improvement_events` の追加 (`created`・`lessons_added`)。教訓を除外したときは `lessons` の `dismissed_at`・`target`・`project_id`・`applied_at`・`strength`・`merged_into` の更新と、`lesson_candidates` の `lesson_id` の付け替え (`features/improvements.md`「改善案を作る」) |
 | 基準を直す案を作る | `improvements` への追加 (`source` が `criteria`、`target` が `app`) と、`settings` の `improvement_state.criteriaCheckedAt` の更新、`improvement_events` の追加 (`created`) (`features/improvements.md`「改善案を作る基準と、基準を直す案」) |
-| コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved`・`session` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新、差分を直したときの `improvement_events` の追加 (`diff_fixed`) (`features/improvements.md`「コメントと AI の返信」) |
+| コメントと返信を保存する | `improvement_comments` の追加と、変更の単位の `replying_since`・`conflict_resolved`・`session` の更新、`improvements` の `head_commit`・題・本文・`loosens_verification`・`justification` の更新、差分を直したときの `applied_commit` を空にする更新と `improvement_events` の追加 (`diff_fixed`) (`features/improvements.md`「コメントと AI の返信」) |
 | 改善案を採用・却下する | `improvements` の `state`・`reject_reason` と `improvement_items` の `conflict_resolved` の更新、却下したときの `improvement_lessons` で結びついた `lessons` の `dismissed_at` の更新、`improvement_events` の追加 (`adopted`・`unadopted`・`rejected`) (`features/improvements.md`「改善案の持ち方と状態」) |
-| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新、差分を直したときの `improvement_events` の追加 (`diff_fixed`。採用を取り消したときは `unadopted` も) (`features/improvements.md`「反映に失敗したときの AI との会話」) |
+| 失敗を AI と直す会話を保存する | `improvement_failure_messages` の追加と、`improvement_apply_runs` の失敗・直した差分の反映と `session`・`replying_since` の更新、差分を直したときの `applied_commit` を空にする更新と `improvement_events` の追加 (`diff_fixed`。採用を取り消したときは `unadopted` も) (`features/improvements.md`「反映に失敗したときの AI との会話」) |
 | 反映を始める | `improvement_apply_runs` の追加、`improvements` の `state` の更新、`improvement_items` の `conflict_resolved` の更新、`improvement_events` の追加 (`apply_started`) (`features/improvements.md`「反映の手順」) |
-| 改善案を載せ替える (差分が変わったとき) | `improvements` の `base_commit`・`head_commit`・`state`・`updated_at` の更新、`improvement_items` の `conflict_resolved`・`error` の更新、`improvement_comments` の追加、`improvement_events` の追加 (`conflict_resolved`、状態が `open` でなかったときは `unadopted`) (`features/improvements.md`「改善案の載せ替え」) |
-| 改善案を反映し終える | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの案では列の push の後に、基準を直す案では merge の後に書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」) |
+| 改善案を載せ替える (差分が変わったとき) | `improvements` の `base_commit`・`head_commit`・`state`・`updated_at` の更新と `applied_commit` を空にする更新、`improvement_items` の `conflict_resolved`・`error` の更新、`improvement_comments` の追加、`improvement_events` の追加 (`conflict_resolved`、状態が `open` でなかったときは `unadopted`) (`features/improvements.md`「改善案の載せ替え」) |
+| 改善案を反映し終える・変更がすでに入っている改善案を反映済みにする | `improvement_apply_runs` の `state`・`failures`・`applied_count`・`finished_at` の更新、`improvement_items` の `error` の更新、`improvements` の `state`・`applied_at` の更新 (`applied_commit` は、ほかの案では列の push の後に、基準を直す案では merge の後に、既定ブランチに変更がすでに入っていたときは確認した時点で書く)、`improvement_lessons` で結びついた `lessons` の `applied_at`・`strength` の更新、`improvement_events` の追加 (`apply_succeeded`・`apply_failed`・`conflict_resolved`)。Git の操作はトランザクションの外で行う (`features/improvements.md`「反映の手順」「改善案の持ち方と状態」) |
 | 会話を始めるときに worktree を予約して会話を作る | 予約の `worktrees` の行を置いたあと、会話の行と `worktree_preparations` の行を同じ取引で保存する (`features/worktree-preparation.md`) |
 | worktree の準備の状態を変える | `worktree_preparations` の状態・段階・失敗の理由・注意の文・時刻を更新する (状態を条件に付ける)。会話を閉じたときは行を消す |
 | CLI 履歴から作る worktree を予約する | 作る worktree の行を確保し、`cli_session_workspaces` に登録する |
