@@ -2666,8 +2666,8 @@ export class BufferController {
     )
       return;
     if (!number && handle.toggleFold?.()) return;
-    if (number && !options.keepCursor)
-      handle.place({ line: chosen.index, column: 0, topLine: chosen.index });
+    if (number && !options.keepCursor && handle.position().line !== chosen.index)
+      handle.moveCursor?.(chosen.index);
     const { line } = chosen;
     if (line.open) {
       const open = line.open;

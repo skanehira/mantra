@@ -322,6 +322,30 @@ describe("部品のウィンドウのメニューの行", () => {
     expect([cursorText(window), window.scrollTop]).toEqual(["下0", 11 * 26]);
   });
 
+  it("メニューの行を番号 + Enter で実行すると、その行へカーソルが移り、上下 2 行の内側に見えるようにスクロールする", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(130);
+    const take = vi.fn();
+    const { window, controller } = setup(tall());
+    act(() => {
+      controller.actions.register({
+        name: "t.a",
+        label: "一",
+        group: "そのほか",
+        where: "一覧",
+        run: take,
+      });
+    });
+
+    press(window, "1<CR>");
+    await flush();
+
+    expect({
+      cursor: cursorText(window),
+      scrollTop: window.scrollTop,
+      ran: take.mock.calls.length,
+    }).toEqual({ cursor: "1  一", scrollTop: 208, ran: 1 });
+  });
+
   it("値の欄の選択肢を開いているあいだはボタンの番号を隠し、選択肢を閉じると番号を出す", () => {
     const { window } = setup([fieldLine(choiceField), ...buttons().slice(1, 4)]);
     const hidden = () =>

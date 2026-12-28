@@ -477,6 +477,132 @@ describe("末尾について行く判定と画面の見え方", () => {
   });
 
   it.each([
+    ["消す", "setTail"],
+    ["本文へ移す", "append"],
+  ] as const)(
+    "末尾の質問の区画の行を%s書き換えで、カーソルがその区画の行にあり最後に置ける行が見えているときは、カーソルを新しい最後に置ける行へ移し表示を末尾へ合わせる",
+    async (_label, kind) => {
+      mockScroll(
+        () => ({ height: 400 }),
+        byText({
+          一: { top: 0, bottom: 24 },
+          二: { top: 24, bottom: 48 },
+          質問: { top: 48, bottom: 72 },
+          選択肢1: { top: 72, bottom: 96 },
+          選択肢2: { top: 96, bottom: 120 },
+          届く前A: { top: 120, bottom: 144 },
+          届く前B: { top: 396, bottom: 420 },
+          三: { top: 144, bottom: 168 },
+        }),
+      );
+      const { handle, view } = mount({ lines: [text("一"), text("二")], followTail: true });
+      handle.setTail("question", [text("質問"), text("選択肢1"), text("選択肢2")]);
+      handle.setTail("queue", [text("届く前A"), text("届く前B")]);
+      await nextFrame();
+      handle.jumpTo(3);
+
+      if (kind === "append") handle.append([text("三")], ["question"]);
+      else handle.setTail("question", []);
+      await nextFrame();
+      await nextFrame();
+
+      expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+        cursor: "届く前B",
+        scrollTop: 20,
+      });
+    },
+  );
+
+  it("末尾の質問の区画の行を消す書き換えで最後に置ける行が見えていないときは、カーソルだけを新しい最後に置ける行へ移し表示は動かさない", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({
+        一: { top: 0, bottom: 24 },
+        二: { top: 24, bottom: 48 },
+        質問: { top: 48, bottom: 72 },
+        選択肢1: { top: 72, bottom: 96 },
+        選択肢2: { top: 96, bottom: 120 },
+        届く前A: { top: 120, bottom: 144 },
+        届く前B: { top: 800, bottom: 824 },
+      }),
+    );
+    const { handle, view } = mount({ lines: [text("一"), text("二")], followTail: true });
+    handle.setTail("question", [text("質問"), text("選択肢1"), text("選択肢2")]);
+    handle.setTail("queue", [text("届く前A"), text("届く前B")]);
+    await nextFrame();
+    handle.jumpTo(3);
+
+    handle.setTail("question", []);
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "届く前B",
+      scrollTop: 0,
+    });
+  });
+
+  it("末尾の質問の区画の行を本文へ移す書き換えでカーソルがその区画の行にないときは、カーソルも表示も動かさない", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({
+        一: { top: 0, bottom: 24 },
+        二: { top: 24, bottom: 48 },
+        質問: { top: 48, bottom: 72 },
+        選択肢1: { top: 72, bottom: 96 },
+        選択肢2: { top: 96, bottom: 120 },
+        届く前A: { top: 120, bottom: 144 },
+        届く前B: { top: 396, bottom: 420 },
+        三: { top: 144, bottom: 168 },
+      }),
+    );
+    const { handle, view } = mount({ lines: [text("一"), text("二")], followTail: true });
+    handle.setTail("question", [text("質問"), text("選択肢1"), text("選択肢2")]);
+    handle.setTail("queue", [text("届く前A"), text("届く前B")]);
+    await nextFrame();
+    handle.jumpTo(0);
+
+    handle.append([text("三")], ["question"]);
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "一",
+      scrollTop: 0,
+    });
+  });
+
+  it("同じ描画でまとめた操作のあとに質問の区画へ別の行が入るときも、カーソルは新しい最後に置ける行へ移る", async () => {
+    mockScroll(
+      () => ({ height: 400 }),
+      byText({
+        一: { top: 0, bottom: 24 },
+        二: { top: 24, bottom: 48 },
+        質問1: { top: 48, bottom: 72 },
+        選択肢1a: { top: 72, bottom: 96 },
+        選択肢1b: { top: 800, bottom: 824 },
+        質問2: { top: 824, bottom: 848 },
+        選択肢2a: { top: 848, bottom: 872 },
+        選択肢2b: { top: 872, bottom: 896 },
+      }),
+    );
+    const { handle, view } = mount({ lines: [text("一"), text("二")], followTail: true });
+    handle.setTail("question", [text("質問1"), text("選択肢1a"), text("選択肢1b")]);
+    await nextFrame();
+    handle.jumpTo(3);
+
+    handle.setTail("question", []);
+    handle.setTail("question", [text("質問2"), text("選択肢2a"), text("選択肢2b")]);
+    await nextFrame();
+    await nextFrame();
+
+    expect({ cursor: cursorText(view), scrollTop: view.scrollDOM.scrollTop }).toEqual({
+      cursor: "選択肢2b",
+      scrollTop: 0,
+    });
+  });
+
+  it.each([
     ["見えている", "合わせる", { top: 396, bottom: 420 }, 20],
     ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
   ] as const)(

@@ -3157,6 +3157,118 @@ describe("会話の画面", () => {
       confirmedAnswers: { "0": { choices: ["定期処理"], text: null } },
     });
   });
+  it.each([
+    ["見えている", "合わせる", { top: 376, bottom: 400 }, 20],
+    ["見えていない", "合わせない", { top: 800, bottom: 824 }, 0],
+  ] as const)(
+    "（US-016）末尾を追っている会話で質問の選択肢の行にカーソルがあるときに回答が届くと、最後に置ける行が%sときはカーソルを新しい末尾の行へ移し表示を末尾へ%s",
+    async (_label, _expectation, box, scrollTop) => {
+      const long: Event = {
+        seq: 1,
+        createdAt: 0,
+        type: "assistant_text",
+        payload: {
+          text: Array.from({ length: 40 }, (_, index) => `前の応答 ${index + 1}`).join("\n"),
+          parent_tool_use_id: null,
+        },
+      };
+      const asked: Event = { ...question, seq: 2 } as Event;
+      const { session } = await mount(fakeApi(), [long, asked]);
+      const view = main();
+      const option = Array.from({ length: view.state.doc.lines }, (_, index) =>
+        view.state.doc.line(index + 1),
+      ).find((line) => line.text.includes("A. A"))!;
+      act(() => view.dispatch({ selection: EditorSelection.cursor(option.from) }));
+      const rectSpy = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+          if (this.classList.contains("cm-working")) return new DOMRect(0, 396, 0, 24);
+          if (this.classList.contains("cm-line")) {
+            const text = this.textContent ?? "";
+            if (text.includes("質問をキャンセル"))
+              return new DOMRect(0, box.top, 0, box.bottom - box.top);
+            if (text === "Q1: A") return new DOMRect(0, 396, 0, 24);
+          }
+          return new DOMRect(0, 0, 0, 0);
+        });
+      try {
+        act(() =>
+          session.receiveEvent({
+            seq: 3,
+            createdAt: 3,
+            type: "answer",
+            payload: {
+              request_id: "q1",
+              answers: { "0": { choices: ["A"], text: null } },
+              as_message: false,
+            },
+          }),
+        );
+        await flush();
+        await flush();
+      } finally {
+        rectSpy.mockRestore();
+      }
+
+      expect({
+        cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+        scrollTop: view.scrollDOM.scrollTop,
+      }).toEqual({ cursor: "Q1: A", scrollTop });
+    },
+  );
+  it("（US-016）末尾を追っている会話で質問の区画の行にカーソルがないときに回答が届いても、カーソルも表示も動かさない", async () => {
+    const long: Event = {
+      seq: 1,
+      createdAt: 0,
+      type: "assistant_text",
+      payload: {
+        text: Array.from({ length: 40 }, (_, index) => `前の応答 ${index + 1}`).join("\n"),
+        parent_tool_use_id: null,
+      },
+    };
+    const asked: Event = { ...question, seq: 2 } as Event;
+    const { session } = await mount(fakeApi(), [long, asked]);
+    const view = main();
+    const first = Array.from({ length: view.state.doc.lines }, (_, index) =>
+      view.state.doc.line(index + 1),
+    ).find((line) => line.text === "前の応答 1")!;
+    act(() => view.dispatch({ selection: EditorSelection.cursor(first.from) }));
+    const rectSpy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.classList.contains("cm-scroller")) return new DOMRect(0, 0, 400, 400);
+        if (this.classList.contains("cm-line")) {
+          const text = this.textContent ?? "";
+          if (text.includes("質問をキャンセル")) return new DOMRect(0, 376, 0, 24);
+          if (text === "Q1: A") return new DOMRect(0, 396, 0, 24);
+        }
+        return new DOMRect(0, 0, 0, 0);
+      });
+    try {
+      act(() =>
+        session.receiveEvent({
+          seq: 3,
+          createdAt: 3,
+          type: "answer",
+          payload: {
+            request_id: "q1",
+            answers: { "0": { choices: ["A"], text: null } },
+            as_message: false,
+          },
+        }),
+      );
+      await flush();
+      await flush();
+    } finally {
+      rectSpy.mockRestore();
+    }
+
+    expect({
+      cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+      scrollTop: view.scrollDOM.scrollTop,
+    }).toEqual({ cursor: "前の応答 1", scrollTop: 0 });
+  });
   it("（US-016）質問全体と選択肢の画像を質問の文の下と選択肢の説明の下に高さ 4rem で並べ、選択肢の画像はその問いの選択肢の画像すべてを説明文つきで開き、質問全体の画像は説明文なしで開く", async () => {
     const asked: Event = {
       seq: 1,

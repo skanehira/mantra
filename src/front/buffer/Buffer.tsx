@@ -979,6 +979,7 @@ export function Buffer({
       let doc = view.state.doc;
       let selection = view.state.selection;
       let currentLines = view.state.field(bufferField).lines;
+      let currentContent = view.state.field(bufferField).content;
       const vimState = getCM(view)?.state.vim;
       const search = searchShown(view);
       const mayFollow = config.followTail && !isBusy(view) && selection.main.empty && !search;
@@ -990,6 +991,7 @@ export function Buffer({
       let visibleBefore: boolean | undefined;
       const tailVisibleBefore = () => (visibleBefore ??= tailLineVisible(view));
       let explicit = false;
+      let questionFollow = false;
       const number = Number(vimCount(view));
       const columns: VisualColumns | undefined =
         vimState?.visualBlock || vimState?.visualLine
@@ -1002,6 +1004,19 @@ export function Buffer({
           intent.kind === "replaceAll" && intent.position === undefined && vimState?.visualMode
             ? carrySelection(doc, selection, currentLines, nextLines, vimState.visualLine)
             : undefined;
+        const question = tailPartRange(currentContent, "question");
+        const cursorLine = doc.lineAt(selection.main.head).number - 1;
+        if (
+          !questionFollow &&
+          mayFollow &&
+          currentContent.tail.question.length > 0 &&
+          op.content.tail.question.length === 0 &&
+          cursorLine >= question.from &&
+          cursorLine < question.to
+        ) {
+          questionFollow = true;
+          if (tailVisibleBefore()) followScroll = true;
+        }
         const opFollow =
           intent.kind === "append" || intent.kind === "setTail"
             ? follow
@@ -1035,6 +1050,7 @@ export function Buffer({
         }
         doc = changes.apply(doc);
         currentLines = nextLines;
+        currentContent = op.content;
         if (intent.kind === "replaceAll") {
           explicit ||= intent.position !== undefined;
           if (explicit || !changes.empty) {
@@ -1042,6 +1058,13 @@ export function Buffer({
             followed = opFollow && !explicit;
           }
         }
+      }
+      if (questionFollow) {
+        let target = currentLines.length - 1;
+        while (target > 0 && !canPlaceCursor(currentLines[target])) target -= 1;
+        selection = EditorSelection.single(lineStart(currentLines, Math.max(0, target)));
+        options.selection = selection;
+        followed = true;
       }
       const mapping = replyMap(view.state, batch.content, doc);
       options.locateReply = mapping?.locate;

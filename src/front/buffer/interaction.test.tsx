@@ -266,6 +266,70 @@ describe("メニューと確認", () => {
     expect(screen.getByRole("alert").textContent).toBe("! 9 番の操作は、この画面にありません");
     expect(remove).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ["見えていれば表示は動かさず", { top: 100, bottom: 124 }, 0],
+    ["見えていなければ見える位置まで最小限だけスクロールする", { top: 500, bottom: 524 }, 129],
+  ] as const)(
+    "バッファのウィンドウでメニューの行を番号 + Enter で実行すると、その行が%s",
+    async (_label, box, scrollTop) => {
+      const controller = new BufferController();
+      register(controller, "delete");
+      const { views } = mount(controller, [
+        { kind: "text", text: "本文" },
+        { kind: "menu", text: "削除  内容を削除する", action: "delete" },
+      ]);
+      const view = views[1];
+      const scroll = view.scrollDOM;
+      scroll.style.overflowY = "auto";
+      Object.defineProperty(scroll, "clientHeight", { configurable: true, value: 400 });
+      Object.defineProperty(scroll, "scrollHeight", { configurable: true, value: 10_000 });
+      Object.defineProperty(scroll, "offsetHeight", { configurable: true, value: 400 });
+      Object.defineProperty(scroll, "offsetWidth", { configurable: true, value: 400 });
+      const boxes: Record<string, { top: number; bottom: number }> = {
+        本文: { top: 0, bottom: 24 },
+        "1  削除": box,
+      };
+      const boxOf = (element: Element) =>
+        element.classList.contains("cm-line") && view.contentDOM.contains(element)
+          ? boxes[element.textContent ?? ""]
+          : undefined;
+      const rectOf = (value: { top: number; bottom: number }) =>
+        new DOMRect(100, value.top - scroll.scrollTop, 100, value.bottom - value.top);
+      const rangeSpy = vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (
+        this: Range,
+      ) {
+        const node = this.startContainer;
+        const element = node instanceof Element ? node : node.parentElement;
+        const line = element?.closest(".cm-line");
+        const value = line ? boxOf(line) : undefined;
+        const rect = value ? rectOf(value) : new DOMRect(0, 0, 0, 0);
+        return Object.assign([rect], { item: () => rect }) as unknown as DOMRectList;
+      });
+      const rectSpy = vi
+        .spyOn(Element.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: Element) {
+          if (this === scroll) return new DOMRect(0, 0, 400, 400);
+          const value = boxOf(this);
+          return value ? rectOf(value) : new DOMRect(0, 0, 0, 0);
+        });
+      try {
+        key(view, "1");
+        key(view, "Enter");
+        for (let frame = 0; frame < 2; frame += 1)
+          await act(async () => {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          });
+      } finally {
+        rangeSpy.mockRestore();
+        rectSpy.mockRestore();
+      }
+
+      expect({
+        cursor: view.state.doc.lineAt(view.state.selection.main.head).text,
+        scrollTop: scroll.scrollTop,
+      }).toEqual({ cursor: "1  削除  内容を削除する", scrollTop });
+    },
+  );
   it.each(["n", "Escape", "変換中"])(
     "確認の %s は中止して確認を消し、メッセージを出さず、y だけ実行する",
     async (cancel) => {

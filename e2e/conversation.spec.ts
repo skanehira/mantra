@@ -169,11 +169,77 @@ test("（US-016）PC で 1 問だけで複数選べない質問の選択肢を�
   await expect(conversation.getByText("Q1. 戻す方法は?", { exact: true })).toBeVisible();
   await expect(conversation.getByText(/回答をまとめて送る/)).toHaveCount(0);
   await capture(page, "PC で 1 問の質問と選択肢が出る");
-  await page.keyboard.press("1");
-  await page.keyboard.press("Enter");
-  await expect(conversation.getByText("選んだ方法で進めます。", { exact: true })).toBeVisible();
+
+  const scroller = conversation.locator(".cm-scroller");
+  const active = conversation.locator(".cm-activeLine");
+  const option = conversation.locator(".cm-line").filter({ hasText: "1.  A. 定期処理" });
+  const inView = async (locator: ReturnType<typeof conversation.locator>) => {
+    const box = await locator.boundingBox();
+    const clip = await scroller.boundingBox();
+    if (!box || !clip) return false;
+    return box.y + box.height > clip.y + 1 && box.y < clip.y + clip.height - 1;
+  };
+  await expect.poll(() => inView(option)).toBe(true);
+  const before = {
+    scrollTop: await scroller.evaluate((element) => element.scrollTop),
+    optionTop: (await option.boundingBox())!.y,
+  };
+  let releaseAnswer = () => {};
+  const answerGate = new Promise<void>((resolve) => {
+    releaseAnswer = resolve;
+  });
+  const gated = (url: URL) => url.pathname.endsWith("/answers/send");
+  await page.route(gated, async (route) => {
+    await answerGate;
+    await route.continue();
+  });
+  try {
+    await page.keyboard.press("1");
+    await page.keyboard.press("Enter");
+    await expect(active).toContainText("定期処理");
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    const after = {
+      scrollTop: await scroller.evaluate((element) => element.scrollTop),
+      optionTop: (await option.boundingBox())!.y,
+    };
+    expect(after).toEqual(before);
+    const sent = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith("/answers/send") &&
+        response.request().method() === "POST",
+    );
+    releaseAnswer();
+    await sent;
+  } finally {
+    releaseAnswer();
+    await page.unroute(gated);
+  }
+
   await expect(conversation.getByText("Q1: 定期処理", { exact: true })).toBeVisible();
+  await expect(conversation.getByText("選んだ方法で進めます。", { exact: true })).toBeVisible();
   await capture(page, "選択肢を選ぶとそのまま回答が送られ AI が続きを書く");
+  await expect
+    .poll(async () => {
+      const text = (await active.textContent()) ?? "";
+      return /^続きの出力 \d+$/.test(text) && (await inView(active));
+    })
+    .toBe(true);
+  await expect(conversation.getByText("続きの出力 12", { exact: true })).toBeVisible();
+  await expect(active).toHaveText("続きの出力 12");
+  await expect.poll(() => inView(active)).toBe(true);
+  const gap = await scroller.evaluate((element) => {
+    const line = element.querySelector(".cm-activeLine");
+    return line
+      ? element.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom
+      : Number.POSITIVE_INFINITY;
+  });
+  expect(gap).toBeLessThanOrEqual(40);
+  await capture(page, "回答のあともカーソルが末尾にあり続く AI の出力について行く");
   expect(errors).toEqual([]);
 });
 
