@@ -333,7 +333,7 @@
 | `ruleStatus` | `absent` (規約が無かった) / `not_followed` (規約があるのに守られなかった) / `wrong` (規約が誤っていた) / `none` (`praised` のとき) |
 | `direction` | `short` (足りない) / `excess` (やりすぎ) / `none` (`praised` のとき) |
 | `firstFailedStage` | `requirements` / `design` / `implementation` / `test` / `review` / `verification` / `report` / `question` / `environment` / `none` |
-| `target` | `harness` / `personal` (開発者の個人の指示) / `project` / `none` (どこを直しても防げない)。分け方は下の「直す先の分け方」 |
+| `target` | `harness` / `personal` (開発者の個人の指示) / `project` / `app` (AI を動かすアプリ自身) / `none` (どこを直しても防げない)。分け方は下の「直す先の分け方」 |
 | `seqFrom`、`seqTo` | 根拠の記録の番号の範囲。読む範囲の中に限る |
 | `flagged` | 開発者が会話で、記録や再発防止を頼んだときに真 |
 | `urgency` | `high` / `normal`。下の「急ぎの判定」に当たれば `high`、ほかは `normal` |
@@ -370,7 +370,10 @@
 | `none` | どこを直しても防げない。外の事情 (継承した環境変数、外のサービスの障害) で起きた | 実行環境から受け継いだ `NODE_ENV` でテストが落ちた |
 | `project` | そのプロジェクトのリポジトリの規約・設計書を直せば防げる | 設計書の在庫の不変条件が読まれなかった |
 | `personal` | 開発者の個人の指示を直せば防げる | 返答の書き方の好み |
+| `app` | AI を動かすアプリ自身 (mantra) のコードや、そのコードに含まれて会話に足される指示を直せば防げる | mantra が会話に足す指示の不足 |
 | `harness` | 上のどれにも当たらず、ハーネスの規約・スキルを直せば、どのプロジェクトでも防げる | レビューの観点に索引の確かめを足す |
+
+- `target` が `app` の教訓も、ほかの直す先と同じく改善案を作る。直す先はアプリ (mantra) のリポジトリで、反映はハーネスの案と同じくアプリのリポジトリの main に直で push する (`features/improvements.md`「改善案を作る」)
 
 ### まとめる AI
 

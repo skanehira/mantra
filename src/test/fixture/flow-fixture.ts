@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach } from "vite-plus/test";
 import { randomUUID } from "node:crypto";
 import {
@@ -17,9 +18,13 @@ import { WsHub } from "../../server/ws-hub";
 import { testEnvironment } from "../directories";
 import { FakeGit } from "../fake-git";
 import { registeredCommands, type RegisteredCommand } from "../registered-commands";
-import { defaultCriteria } from "../../runner/modules/flow/domain/improvements";
 import type { ImprovementGitHub } from "../../runner/modules/flow/domain/improvement-github-port";
 import type { HarnessBuild } from "../../runner/modules/flow/domain/harness-build-port";
+
+const defaultCriteria = readFileSync(
+  resolve(import.meta.dirname, "../../../docs/improvement-criteria.md"),
+  "utf8",
+);
 
 export function flowFixture(
   script: AgentScript = { rules: [], fallback: [{ hold: true }] },

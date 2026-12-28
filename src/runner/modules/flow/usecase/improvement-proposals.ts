@@ -12,7 +12,6 @@ import {
   commitMessage,
   criteriaPath,
   criteriaPrompt,
-  defaultCriteria,
   editablePath,
   editableRange,
   editsPrompt,
@@ -1050,5 +1049,3 @@ export function createImprovementProposals(deps: ProposalDependencies) {
 
   return { propose };
 }
-
-export { defaultCriteria };

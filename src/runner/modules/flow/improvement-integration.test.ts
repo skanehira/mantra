@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { err, ok } from "neverthrow";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { completion } from "../../../test/completion";
 import { flowFixture } from "../../../test/fixture/flow-fixture";
@@ -37,8 +37,12 @@ import {
 } from "../../../shared/db/schema";
 import { readImprovementProgress } from "../../../server/modules/flow/adapter/improvement-progress-repository";
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
-import { defaultCriteria } from "./domain/improvements";
 import type { HarnessBuild } from "./domain/harness-build-port";
+
+const defaultCriteria = readFileSync(
+  resolve(import.meta.dirname, "../../../../docs/improvement-criteria.md"),
+  "utf8",
+);
 
 const proposal = {
   title: "設計の規約に索引の確認を足す",
