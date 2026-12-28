@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { Buffer } from "../../buffer/Buffer";
 import { BufferController } from "../../buffer/controller";
@@ -9,6 +10,42 @@ import type { Event } from "../../lib/conversation/types";
 import { createResumeApi } from "../../lib/conversation/resume-api";
 import { ConversationPreview } from "../../pages/conversation/ConversationPreview";
 import { registerConversationResume } from "./ConversationResume";
+
+function mockScrollGeometry(view: EditorView) {
+  const scrollDOM = view.scrollDOM;
+  let top = 0;
+  Object.defineProperty(scrollDOM, "clientHeight", { value: 400, configurable: true });
+  Object.defineProperty(scrollDOM, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = value;
+    },
+    configurable: true,
+  });
+  scrollDOM.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+  view.contentDOM.getBoundingClientRect = () => new DOMRect(0, -top, 400, 400);
+  const block = (index: number) =>
+    ({
+      from: view.state.doc.line(index + 1).from,
+      top: index * 24,
+      bottom: (index + 1) * 24,
+      height: 24,
+    }) as unknown as ReturnType<typeof view.lineBlockAt>;
+  view.lineBlockAt = ((pos: number) =>
+    block(view.state.doc.lineAt(pos).number - 1)) as typeof view.lineBlockAt;
+  view.lineBlockAtHeight = ((height: number) =>
+    block(
+      Math.max(0, Math.min(view.state.doc.lines - 1, Math.floor(height / 24))),
+    )) as typeof view.lineBlockAtHeight;
+  return () => top;
+}
+
+async function settleScroll() {
+  for (let index = 0; index < 5; index += 1)
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+}
 
 let release: (() => void) | undefined;
 afterEach(() => {
@@ -115,7 +152,7 @@ async function openResume(fetcher: typeof fetch) {
     await controller.command(":resume");
   });
   const dialog = within(screen.getByRole("dialog", { name: "会話を探す" }));
-  return { main, dialog, navigate, search: dialog.getByRole("combobox") };
+  return { main, controller, dialog, navigate, search: dialog.getByRole("combobox") };
 }
 
 const blankCandidates = () => Response.json({ conversations: [], issueThreads: [] });
@@ -651,7 +688,7 @@ it("プレビューの結果を開くと本文の API から本文を取得し�
   expect(reads).toEqual(["/api/conversations/a/events/2/content"]);
 });
 
-it(":resume のプレビューを Ctrl+d / Ctrl+u で半画面ずつスクロールし、候補の選択を保つ", async () => {
+it(":resume のプレビューを Ctrl+d / Ctrl+u で半画面ずつスクロールし、候補の選択を保ち、PgUp / PgDn では動かず案内にも出ない", async () => {
   const events: Event[] = Array.from({ length: 40 }, (_, index) => ({
     seq: index + 1,
     createdAt: 0,
@@ -677,10 +714,14 @@ it(":resume のプレビューを Ctrl+d / Ctrl+u で半画面ずつスクロー
   const scrollBy = vi.fn();
   scroller.scrollBy = scrollBy;
   Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+  expect(dialog.queryByText(/PgUp|PgDn/)).toBeNull();
   await act(async () => fireEvent.keyDown(search, { key: "d", ctrlKey: true }));
   expect(scrollBy).toHaveBeenLastCalledWith({ top: 200 });
   await act(async () => fireEvent.keyDown(search, { key: "u", ctrlKey: true }));
   expect(scrollBy).toHaveBeenLastCalledWith({ top: -200 });
+  await act(async () => fireEvent.keyDown(search, { key: "PageDown" }));
+  await act(async () => fireEvent.keyDown(search, { key: "PageUp" }));
+  expect(scrollBy.mock.calls).toEqual([[{ top: 200 }], [{ top: -200 }]]);
   expect(dialog.getByRole("option", { name: /長い履歴/ })).toHaveAttribute("aria-selected", "true");
 });
 
@@ -865,4 +906,422 @@ it("（US-085）:resume の引き継ぎ中は検索欄が読み取り専用に�
     complete(Response.json({ conversationId: "opened" }));
   });
   await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/conversations/opened"));
+});
+
+it("モーダルを閉じてから開き直すと段階・プロジェクト・検索語・候補・選んでいる候補・プレビュー (先頭の行と折りたたみ) が戻る", async () => {
+  const reads: string[] = [];
+  const events: Event[] = [
+    {
+      seq: 1,
+      createdAt: 0,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "tool",
+        name: "Bash",
+        input: { command: "echo" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 2,
+      createdAt: 0,
+      type: "tool_result",
+      payload: { tool_use_id: "tool", lines: 2, bytes: 16, truncated: false, is_error: false },
+    },
+    ...Array.from({ length: 40 }, (_, index) => ({
+      seq: index + 3,
+      createdAt: 0,
+      type: "assistant_text" as const,
+      payload: { text: `行 ${index + 3}`, parent_tool_use_id: null },
+    })),
+  ];
+  const { controller, dialog, search } = await openResume(async (input) => {
+    const path = requestPath(input);
+    reads.push(path);
+    if (path.endsWith("/conversations"))
+      return Response.json({
+        conversations: [candidate("a", "ツールの履歴", 100), candidate("b", "別の履歴", 50)],
+        issueThreads: [],
+      });
+    if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+    if (path === "/api/conversations/a")
+      return Response.json({ conversation: { cwd: "/project", lastSeq: events.length } });
+    if (path === "/api/conversations/a/events/2/content")
+      return Response.json({ content: "一行目\n二行目" });
+    if (path.includes("/a/events")) return Response.json({ events, hasMore: false });
+    if (path === "/api/conversations/b")
+      return Response.json({ conversation: { cwd: "/project", lastSeq: 1 } });
+    if (path.includes("/b/events")) return eventPage("別の会話の本文");
+    throw new Error("Unexpected route " + path);
+  });
+  const pane = within(dialog.getByRole("region", { name: "プレビュー" }));
+  const group = await pane.findByRole("button", { name: /ツールの実行を表示/ });
+  await act(async () => fireEvent.click(group));
+  await act(async () =>
+    fireEvent.click(await pane.findByRole("button", { name: /結果を表示 \(2 行/ })),
+  );
+  expect(await pane.findByText(/一行目/)).toBeVisible();
+  await act(async () => setEditorValue(search, "ツール"));
+  const buffer = pane.getByRole("textbox", { name: "バッファ" });
+  const view = EditorView.findFromDOM(buffer)!;
+  const original = view.lineBlockAtHeight.bind(view);
+  const firstBlock = original(0);
+  view.lineBlockAtHeight = ((height: number) =>
+    height >= 24
+      ? (Object.assign(Object.create(null) as object, firstBlock, {
+          from: view.state.doc.line(22).from,
+        }) as ReturnType<typeof original>)
+      : original(height)) as typeof view.lineBlockAtHeight;
+  let top = 24;
+  Object.defineProperty(view.scrollDOM, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = value;
+    },
+    configurable: true,
+  });
+  await act(async () => fireEvent.scroll(view.scrollDOM));
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  expect(screen.queryByRole("dialog", { name: "会話を探す" })).toBeNull();
+  const readsBefore = reads.length;
+  const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  try {
+    await act(async () => {
+      await controller.command(":resume");
+    });
+    const reopened = within(screen.getByRole("dialog", { name: "会話を探す" }));
+    expect(reopened.getByRole("button", { name: /プロジェクトを変更 プロジェクト/ })).toBeVisible();
+    expect(editorValue(reopened.getByRole("combobox"))).toBe("ツール");
+    expect(reopened.getByRole("option", { name: /ツールの履歴/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await reopened.findByRole("button", { name: /結果を隠す/ })).toBeVisible();
+    expect(reopened.getByText(/一行目/)).toBeVisible();
+    const restoredView = EditorView.findFromDOM(
+      reopened.getByRole("textbox", { name: "バッファ" }),
+    )!;
+    expect(restoredView.state.doc.lineAt(restoredView.state.selection.main.head).number - 1).toBe(
+      21,
+    );
+    const restoredTop = mockScrollGeometry(restoredView);
+    await settleScroll();
+    expect({
+      topLine:
+        restoredView.state.doc.lineAt(restoredView.lineBlockAtHeight(restoredTop()).from).number -
+        1,
+      scrollTop: restoredTop(),
+    }).toEqual({ topLine: 21, scrollTop: 21 * 24 });
+    expect(reads.length).toBe(readsBefore);
+  } finally {
+    clientHeight.mockRestore();
+  }
+});
+
+it("プロジェクトを選ぶ段階で閉じてから開き直すと、選んだプロジェクトの会話を探す段階に戻る", async () => {
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate });
+  release = registerConversationResume(
+    controller,
+    createResumeApi(async (input) => {
+      const path = requestPath(input);
+      if (path === "/api/projects")
+        return Response.json({ projects: [{ id: "p", name: "プロジェクト" }] });
+      if (path.endsWith("/conversations")) return blankCandidates();
+      if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+      throw new Error("Unexpected route " + path);
+    }),
+    () => 100,
+    () => null,
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={<Buffer side="main" lines={[{ kind: "text", text: "元の画面" }]} onReady={() => {}} />}
+    />,
+  );
+  const main = screen.getByRole("textbox", { name: "バッファ" });
+  await act(async () => {
+    main.focus();
+    await controller.command(":resume");
+  });
+  const chooser = within(screen.getByRole("dialog", { name: "プロジェクトを選ぶ" }));
+  await act(async () => fireEvent.keyDown(chooser.getByRole("combobox"), { key: "Enter" }));
+  expect(screen.getByRole("dialog", { name: "会話を探す" })).toBeVisible();
+  await act(async () =>
+    fireEvent.keyDown(
+      within(screen.getByRole("dialog", { name: "会話を探す" })).getByRole("combobox"),
+      { key: "Escape" },
+    ),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  const reopened = within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(reopened.getByRole("button", { name: /プロジェクトを変更 プロジェクト/ })).toBeVisible();
+});
+
+it("閉じたときに読み込み中だった読み取りは開き直すと読み直す", async () => {
+  const pendingConversations: ((response: Response) => void)[] = [];
+  const pendingPreview: ((response: Response) => void)[] = [];
+  const seen: string[] = [];
+  const { controller } = await openResume(async (input) => {
+    const path = requestPath(input);
+    seen.push(path);
+    if (path.endsWith("/conversations"))
+      return new Promise<Response>((resolve) => pendingConversations.push(resolve));
+    if (path.endsWith("/claude") || path.endsWith("/codex")) return blankHistory();
+    if (path === "/api/conversations/a")
+      return new Promise<Response>((resolve) => pendingPreview.push(resolve));
+    if (path.includes("/a/events")) return eventPage("履歴 a");
+    throw new Error("Unexpected route " + path);
+  });
+  const current = () => within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(seen.filter((path) => path.endsWith("/conversations"))).toHaveLength(1);
+  await act(async () => fireEvent.keyDown(current().getByRole("combobox"), { key: "Escape" }));
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  expect(seen.filter((path) => path.endsWith("/conversations"))).toHaveLength(2);
+  await act(async () =>
+    pendingConversations[1]!(
+      Response.json({
+        conversations: [candidate("a", "会話 a", 100)],
+        issueThreads: [],
+      }),
+    ),
+  );
+  await waitFor(() => expect(current().getByRole("option", { name: /会話 a/ })).toBeVisible());
+  expect(seen.filter((path) => path === "/api/conversations/a")).toHaveLength(1);
+  await act(async () => fireEvent.keyDown(current().getByRole("combobox"), { key: "Escape" }));
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  expect(seen.filter((path) => path === "/api/conversations/a")).toHaveLength(2);
+  await act(async () =>
+    pendingPreview[1]!(Response.json({ conversation: { cwd: "/project", lastSeq: 1 } })),
+  );
+  expect(await current().findByText("履歴 a", { exact: true })).toBeVisible();
+});
+
+it("CLI の引き継ぎ中に閉じてから開き直すと検索の状態に戻り、遅れて届いた結果は通知だけにする", async () => {
+  let complete!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const { controller, dialog, navigate, search } = await openResume(async (input) => {
+    const path = requestPath(input);
+    if (path.endsWith("/conversations")) return blankCandidates();
+    if (path.endsWith("/claude")) return blankHistory();
+    if (path.endsWith("/codex")) return cliCandidates();
+    if (path.endsWith("/other")) return Response.json({ messages: [] });
+    if (path.endsWith("/other/open")) return pending;
+    throw new Error("Unexpected route " + path);
+  });
+  await act(async () => setEditorValue(search, "ほか"));
+  await act(async () =>
+    fireEvent.click(await dialog.findByRole("button", { name: "Mantra で開く" })),
+  );
+  expect(dialog.getByText("引き継ぎ中")).toBeVisible();
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  expect(screen.queryByRole("dialog", { name: "会話を探す" })).toBeNull();
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  const reopened = within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(editorValue(reopened.getByRole("combobox"))).toBe("ほか");
+  expect(reopened.getByRole("option", { name: /ほかの作業/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(reopened.queryByText("引き継ぎ中")).toBeNull();
+  expect(reopened.getByRole("button", { name: "Mantra で開く" })).toBeEnabled();
+  await act(async () => complete(Response.json({ conversationId: "opened" })));
+  expect(screen.getByRole("status", { name: "メッセージ" })).toHaveTextContent(
+    "CLI の会話を引き継ぎました",
+  );
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "会話を探す" })).toBeVisible();
+  expect(editorValue(reopened.getByRole("combobox"))).toBe("ほか");
+});
+
+it("CLI の引き継ぎの失敗の理由と「もう一度分岐する」は閉じて開き直しても残る", async () => {
+  const { controller, dialog, search } = await openResume(async (input) => {
+    const path = requestPath(input);
+    if (path.endsWith("/conversations")) return blankCandidates();
+    if (path.endsWith("/claude")) return blankHistory();
+    if (path.endsWith("/codex")) return cliCandidates();
+    if (path.endsWith("/other")) return Response.json({ messages: [] });
+    if (path.endsWith("/other/open"))
+      return Response.json(
+        {
+          error: {
+            code: "conflict",
+            message: "分岐の結果を確認できませんでした",
+            details: { reason: "fork_outcome_unknown", attemptId: "attempt" },
+          },
+        },
+        { status: 409 },
+      );
+    throw new Error("Unexpected route " + path);
+  });
+  await act(async () => setEditorValue(search, "ほか"));
+  await act(async () =>
+    fireEvent.click(await dialog.findByRole("button", { name: "Mantra で開く" })),
+  );
+  expect(
+    await dialog.findByText("分岐の結果を確認できませんでした", { exact: true }),
+  ).toBeVisible();
+  expect(dialog.getByRole("button", { name: "もう一度分岐する" })).toBeVisible();
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  const reopened = within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(editorValue(reopened.getByRole("combobox"))).toBe("ほか");
+  expect(reopened.getByRole("option", { name: /ほかの作業/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(reopened.getByText("分岐の結果を確認できませんでした", { exact: true })).toBeVisible();
+  expect(reopened.getByRole("button", { name: "もう一度分岐する" })).toBeVisible();
+});
+
+it("閉じたときに読み込み中だったプロジェクトの一覧は開き直すと読み直す", async () => {
+  const pending: ((response: Response) => void)[] = [];
+  const seen: string[] = [];
+  const navigate = vi.fn();
+  const controller = new BufferController({ navigate });
+  release = registerConversationResume(
+    controller,
+    createResumeApi(async (input) => {
+      const path = requestPath(input);
+      seen.push(path);
+      if (path === "/api/projects")
+        return new Promise<Response>((resolve) => pending.push(resolve));
+      throw new Error("Unexpected route " + path);
+    }),
+    () => 100,
+    () => null,
+  );
+  render(
+    <Layout
+      controller={controller}
+      main={<Buffer side="main" lines={[{ kind: "text", text: "元の画面" }]} onReady={() => {}} />}
+    />,
+  );
+  const main = screen.getByRole("textbox", { name: "バッファ" });
+  await act(async () => {
+    main.focus();
+    await controller.command(":resume");
+  });
+  expect(seen.filter((path) => path === "/api/projects")).toHaveLength(1);
+  await act(async () =>
+    fireEvent.keyDown(
+      within(screen.getByRole("dialog", { name: "プロジェクトを選ぶ" })).getByRole("combobox"),
+      { key: "Escape" },
+    ),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  expect(seen.filter((path) => path === "/api/projects")).toHaveLength(2);
+  await act(async () =>
+    pending[1]!(Response.json({ projects: [{ id: "p", name: "プロジェクト" }] })),
+  );
+  const chooser = within(screen.getByRole("dialog", { name: "プロジェクトを選ぶ" }));
+  expect(await chooser.findByRole("option", { name: "プロジェクト" })).toBeVisible();
+});
+
+it("閉じたときに読み込み中だった Claude Code と Codex CLI の候補は開き直すと読み直す", async () => {
+  const pending: Record<"claude" | "codex", ((response: Response) => void)[]> = {
+    claude: [],
+    codex: [],
+  };
+  const seen: string[] = [];
+  const { controller } = await openResume(async (input) => {
+    const path = requestPath(input);
+    seen.push(path);
+    if (path.endsWith("/conversations")) return blankCandidates();
+    if (path.endsWith("/cli-sessions/claude"))
+      return new Promise<Response>((resolve) => pending.claude.push(resolve));
+    if (path.endsWith("/cli-sessions/codex"))
+      return new Promise<Response>((resolve) => pending.codex.push(resolve));
+    if (path.endsWith("/cli-sessions/claude/c")) return Response.json({ messages: [] });
+    if (path.endsWith("/cli-sessions/codex/x")) return Response.json({ messages: [] });
+    throw new Error("Unexpected route " + path);
+  });
+  const current = () => within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(seen.filter((path) => path.endsWith("/cli-sessions/claude"))).toHaveLength(1);
+  expect(seen.filter((path) => path.endsWith("/cli-sessions/codex"))).toHaveLength(1);
+  await act(async () => fireEvent.keyDown(current().getByRole("combobox"), { key: "Escape" }));
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  expect(seen.filter((path) => path.endsWith("/cli-sessions/claude"))).toHaveLength(2);
+  expect(seen.filter((path) => path.endsWith("/cli-sessions/codex"))).toHaveLength(2);
+  await act(async () => {
+    pending.claude[1]!(
+      Response.json({
+        sessions: [{ id: "c", title: "Claude の会話", lastActivityAt: 100 }],
+        nextCursor: null,
+      }),
+    );
+    pending.codex[1]!(
+      Response.json({
+        sessions: [{ id: "x", title: "Codex の会話", lastActivityAt: 50 }],
+        nextCursor: null,
+      }),
+    );
+  });
+  expect(await current().findByRole("option", { name: /Claude の会話/ })).toBeVisible();
+  expect(current().getByRole("option", { name: /Codex の会話/ })).toBeVisible();
+});
+
+it("CLI の引き継ぎ中に閉じてから開き直した後に失敗が届くと、失敗の理由を通知だけにする", async () => {
+  let complete!: (value: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    complete = resolve;
+  });
+  const { controller, dialog, navigate, search } = await openResume(async (input) => {
+    const path = requestPath(input);
+    if (path.endsWith("/conversations")) return blankCandidates();
+    if (path.endsWith("/claude")) return blankHistory();
+    if (path.endsWith("/codex")) return cliCandidates();
+    if (path.endsWith("/other")) return Response.json({ messages: [] });
+    if (path.endsWith("/other/open")) return pending;
+    throw new Error("Unexpected route " + path);
+  });
+  await act(async () => setEditorValue(search, "ほか"));
+  await act(async () =>
+    fireEvent.click(await dialog.findByRole("button", { name: "Mantra で開く" })),
+  );
+  expect(dialog.getByText("引き継ぎ中")).toBeVisible();
+  await act(async () => fireEvent.keyDown(search, { key: "Escape" }));
+  await act(async () => {
+    await controller.command(":resume");
+  });
+  const reopened = within(screen.getByRole("dialog", { name: "会話を探す" }));
+  expect(editorValue(reopened.getByRole("combobox"))).toBe("ほか");
+  await act(async () =>
+    complete(
+      Response.json(
+        { error: { code: "internal", message: "CLI の引き継ぎに失敗しました" } },
+        { status: 500 },
+      ),
+    ),
+  );
+  expect(screen.getByRole("alert", { name: "メッセージ" })).toHaveTextContent(
+    "! CLI の引き継ぎに失敗しました",
+  );
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "会話を探す" })).toBeVisible();
+  expect(reopened.queryByText("引き継ぎ中")).toBeNull();
+  expect(editorValue(reopened.getByRole("combobox"))).toBe("ほか");
+  expect(reopened.getByRole("option", { name: /ほかの作業/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });

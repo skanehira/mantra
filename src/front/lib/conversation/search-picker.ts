@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatElapsed } from "../../../shared/inbox/elapsed";
 import type { FeatureModal } from "../../buffer/controller";
+import type { SplitDirection } from "../../buffer/window-layout";
 import type { ImeBinding, ImeEditorHandle, ImeStatus } from "../../ime/input-ime";
 import type { SearchResult } from "../lifecycle/api";
 import { conversationStatus, conversationUrl } from "../lifecycle/rows";
@@ -13,7 +14,7 @@ import {
   type SearchSlot,
   type SearchState,
 } from "./search-transition";
-import type { ConversationHistory } from "./types";
+import { emptyPreviewView, type ConversationHistory, type PreviewView } from "./types";
 
 export const searchQueryLimit = 200;
 export const searchMessages = {
@@ -34,9 +35,10 @@ export type SearchView = {
   selected: SearchResult | undefined;
   truncated: boolean;
   now: number;
-  load: { search: SearchListState; preview: SearchListState };
+  load: { search: SearchListState; preview: SearchListState; projects: SearchListState };
   preview: ConversationHistory | null;
   previewKey: number;
+  previewView: PreviewView;
   previewProblem: string | null;
   projects: { id: string; name: string }[];
   ime: { status: ImeStatus; preedit: boolean };
@@ -87,12 +89,14 @@ export class SearchPicker {
   private readonly clock: SearchClock;
   private readonly keyHandler?: (picker: SearchPicker, event: KeyboardEvent) => void;
   private readonly onClosed?: () => void;
+  private readonly openSplit?: (direction: SplitDirection, id: string) => void | Promise<void>;
   private machine: SearchState = initialSearch;
   private readonly watches = new Set<() => void>();
   private readonly requests = new Map<SearchSlot, AbortController>();
   private timer: (() => void) | null = null;
   private stop: (() => void) | undefined;
   private nextRequest = 0;
+  private projectsToken = 0;
   private composing = false;
   private state: SearchView;
   readonly ime: ImeBinding | undefined;
@@ -108,6 +112,7 @@ export class SearchPicker {
     options: {
       keyHandler?: (picker: SearchPicker, event: KeyboardEvent) => void;
       onClosed?: () => void;
+      openSplit?: (direction: SplitDirection, id: string) => void | Promise<void>;
       ime?: ImeBinding;
     } = {},
   ) {
@@ -116,6 +121,7 @@ export class SearchPicker {
     this.clock = clock;
     this.keyHandler = options.keyHandler;
     this.onClosed = options.onClosed;
+    this.openSplit = options.openSplit;
     this.ime = options.ime;
     this.state = {
       query: "",
@@ -123,9 +129,10 @@ export class SearchPicker {
       selected: undefined,
       truncated: false,
       now: clock.now(),
-      load: { search: "idle", preview: "idle" },
+      load: { search: "idle", preview: "idle", projects: "idle" },
       preview: null,
       previewKey: 0,
+      previewView: emptyPreviewView(),
       previewProblem: null,
       projects: [],
       ime: { status: "off", preedit: false },
@@ -167,34 +174,33 @@ export class SearchPicker {
     this.requests.clear();
   }
   open(query = "") {
-    if (this.machine.open) {
+    if (this.machine.phase === "open") {
       this.step({ kind: "reopen" });
       return true;
     }
+    const reset = this.machine.phase !== "previous" || query.trim() !== "";
     if (!this.controller.openModal(this.modal)) return false;
     this.stop = this.controller.subscribe(() => {
       if (this.controller.snapshot().modal !== this.modal) this.dismiss("navigate");
     });
-    this.set({
-      query,
-      results: [],
-      selected: undefined,
-      truncated: false,
-      now: this.clock.now(),
-      load: { search: "idle", preview: "idle" },
-      preview: null,
-      previewKey: this.state.previewKey + 1,
-      previewProblem: null,
-    });
+    if (reset)
+      this.set({
+        query,
+        results: [],
+        selected: undefined,
+        truncated: false,
+        now: this.clock.now(),
+        load: { search: "idle", preview: "idle", projects: "idle" },
+        preview: null,
+        previewKey: this.state.previewKey + 1,
+        previewView: emptyPreviewView(),
+        previewProblem: null,
+        projects: [],
+      });
     const effects = this.step({ kind: "open", query });
-    if (effects.includes("startSearch")) this.beginQuery(query, true);
-    void this.api.projects().then(
-      (projects) => {
-        if (this.machine.open)
-          this.set({ projects: projects.map(({ id, name }) => ({ id, name })) });
-      },
-      () => undefined,
-    );
+    if (reset) this.fetchProjects();
+    if (effects.includes("startSearch")) this.beginQuery(this.state.query, true);
+    if (effects.includes("restoreState")) this.reloadLoading();
     return true;
   }
   reopen = () => {
@@ -203,22 +209,37 @@ export class SearchPicker {
   close = () => this.dismiss("close");
   backdrop = () => this.dismiss("close");
   private dismiss(reason: "close" | "navigate") {
+    if (this.machine.phase !== "open") return;
     this.cancelTimer();
     this.abortAll();
     this.stop?.();
     this.stop = undefined;
     const effects = this.step({ kind: reason === "navigate" ? "navigate" : "close" });
     if (effects.includes("restore")) this.controller.closeModal(this.modal);
-    this.set({
-      query: "",
-      results: [],
-      selected: undefined,
-      truncated: false,
-      load: { search: "idle", preview: "idle" },
-      preview: null,
-      previewProblem: null,
-    });
     this.onClosed?.();
+  }
+  private fetchProjects() {
+    const token = ++this.projectsToken;
+    this.set({ load: { ...this.state.load, projects: "loading" } });
+    void this.api.projects().then(
+      (projects) => {
+        if (token !== this.projectsToken || this.machine.phase !== "open") return;
+        this.set({
+          projects: projects.map(({ id, name }) => ({ id, name })),
+          load: { ...this.state.load, projects: "ready" },
+        });
+      },
+      () => {
+        if (token !== this.projectsToken || this.machine.phase !== "open") return;
+        this.set({ load: { ...this.state.load, projects: "failed" } });
+      },
+    );
+  }
+  private reloadLoading() {
+    const { load, selected, query } = this.state;
+    if (load.search === "loading" && query.trim() !== "") this.beginQuery(query, true);
+    else if (load.preview === "loading" && selected) this.loadPreview(selected);
+    if (load.projects === "loading") this.fetchProjects();
   }
   private beginQuery(query: string, immediate: boolean) {
     this.cancelTimer();
@@ -234,8 +255,13 @@ export class SearchPicker {
       truncated: false,
       preview: null,
       previewKey: this.state.previewKey + 1,
+      previewView: emptyPreviewView(),
       previewProblem: null,
-      load: { search: valid && !this.composing ? "loading" : "idle", preview: "idle" },
+      load: {
+        ...this.state.load,
+        search: valid && !this.composing ? "loading" : "idle",
+        preview: "idle",
+      },
     });
     if (!valid || this.composing) return;
     const run = () => {
@@ -267,6 +293,7 @@ export class SearchPicker {
       else
         this.set({
           preview: null,
+          previewView: emptyPreviewView(),
           previewProblem: null,
           load: { ...this.state.load, preview: "idle" },
         });
@@ -286,6 +313,7 @@ export class SearchPicker {
     this.set({
       preview: null,
       previewKey: this.state.previewKey + 1,
+      previewView: emptyPreviewView(),
       previewProblem: null,
       load: { ...this.state.load, preview: "loading" },
     });
@@ -308,6 +336,7 @@ export class SearchPicker {
               results,
               selected: undefined,
               preview: null,
+              previewView: emptyPreviewView(),
               previewProblem: searchMessages.notFound,
               load: { ...this.state.load, preview: "ready" },
             });
@@ -358,22 +387,23 @@ export class SearchPicker {
       candidate.kind === "thread"
         ? conversationUrl(candidate.parentId, candidate.id)
         : conversationUrl(candidate.id);
+    this.cancelTimer();
     this.abortAll();
     this.stop?.();
     this.stop = undefined;
     this.step({ kind: "navigate" });
     this.controller.closeModal(this.modal, false);
-    this.set({
-      query: "",
-      results: [],
-      selected: undefined,
-      truncated: false,
-      preview: null,
-      previewProblem: null,
-      load: { search: "idle", preview: "idle" },
-    });
     this.onClosed?.();
     void this.controller.navigate(url);
+  };
+  split = (direction: SplitDirection, candidate = this.state.selected) => {
+    if (!candidate || candidate.kind === "thread") return;
+    this.close();
+    void this.openSplit?.(direction, candidate.id);
+  };
+  setPreviewView = (previewView: PreviewView) => this.set({ previewView });
+  setPreviewTopLine = (topLine: number) => {
+    this.state = { ...this.state, previewView: { ...this.state.previewView, topLine } };
   };
   retrySearch = () => {
     const query = this.state.query;

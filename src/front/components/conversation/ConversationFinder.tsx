@@ -3,6 +3,8 @@ import { bufferDisclosure } from "../../buffer/line";
 import { eventKey } from "../../buffer/keymap/notation";
 import { highlightParts } from "../../lib/conversation/search-picker";
 import type { ResumePreview } from "../../lib/conversation/resume-api";
+import type { PreviewView } from "../../lib/conversation/types";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { ConversationPreview } from "../../pages/conversation/ConversationPreview";
 
 export const actionClass =
@@ -159,6 +161,9 @@ export function FinderPreviewPane({
   onRetry,
   preview,
   previewKey,
+  previewView,
+  onPreviewViewChange,
+  onPreviewTopLineChange,
   loadContent,
   highlight,
   emptyMessage = "表示できる発言はありません",
@@ -172,6 +177,9 @@ export function FinderPreviewPane({
   onRetry: () => void;
   preview: ResumePreview | null;
   previewKey: number;
+  previewView?: PreviewView;
+  onPreviewViewChange?: (view: PreviewView) => void;
+  onPreviewTopLineChange?: (topLine: number) => void;
   loadContent?: (seq: number) => Promise<string>;
   highlight?: readonly string[];
   emptyMessage?: string;
@@ -202,6 +210,9 @@ export function FinderPreviewPane({
               key={previewKey}
               preview={preview}
               highlight={highlight}
+              {...(previewView ? { view: previewView } : {})}
+              {...(onPreviewViewChange ? { onViewChange: onPreviewViewChange } : {})}
+              {...(onPreviewTopLineChange ? { onTopLineChange: onPreviewTopLineChange } : {})}
               {...(preview.id && loadContent ? { loadContent } : {})}
             />
           ) : (
@@ -236,6 +247,7 @@ export type FinderKeyHandlers = {
   moveFocus: (backwards: boolean) => void;
   move: (delta: 1 | -1) => void;
   confirm: () => void;
+  split?: (direction: SplitDirection) => void;
   previewPane: () => HTMLElement | null;
   blocked?: boolean;
   workspaceMode?: boolean;
@@ -275,12 +287,11 @@ export function handleFinderKey(event: KeyboardEvent, handlers: FinderKeyHandler
     return;
   }
   if (handlers.workspaceMode) return;
-  const scroller = handlers.previewPane()?.querySelector<HTMLElement>(".cm-scroller");
   if (event.key === "PageUp" || event.key === "PageDown") {
     event.preventDefault();
-    scroller?.scrollBy({ top: scroller.clientHeight * (event.key === "PageUp" ? -1 : 1) });
     return;
   }
+  const scroller = handlers.previewPane()?.querySelector<HTMLElement>(".cm-scroller");
   if (
     event.ctrlKey &&
     !event.altKey &&
@@ -292,6 +303,18 @@ export function handleFinderKey(event: KeyboardEvent, handlers: FinderKeyHandler
     return;
   }
   if (handlers.blocked) return;
+  if (
+    handlers.split &&
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (event.key.toLowerCase() === "v" || event.key.toLowerCase() === "x")
+  ) {
+    event.preventDefault();
+    if (!event.repeat) handlers.split(event.key.toLowerCase() === "v" ? "horizontal" : "vertical");
+    return;
+  }
   const down = key === "<Down>" || key === "<C-n>";
   if (down || key === "<Up>" || key === "<C-p>") {
     event.preventDefault();

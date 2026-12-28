@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import Database from "better-sqlite3";
 import { capture } from "./evidence";
 import { databasePath } from "./database-path";
+import { replaceSearchText } from "./ime";
 
 const chatId = "00000000000000000000000201";
 const title = "分割の元になる会話";
@@ -921,6 +922,75 @@ test("左のツリーから分割ウィンドウで会話を開くと、開く�
     await capture(page, "左のツリーから開いた作業中の会話が画面の下まで表示された状態");
   } finally {
     db.prepare("DELETE FROM conversations WHERE id IN (?, ?)").run(workingId, otherId);
+    db.close();
+  }
+});
+
+test("会話の検索で会話を選んで Ctrl+v を押すと、窓が閉じ、左右に画面が分かれて左の分割ウィンドウにその会話が開き、元の画面は右に残る", async ({
+  page,
+}) => {
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータの置き場所がありません");
+  const secondId = "00000000000000000000000205";
+  const secondTitle = "検索から分割で開く会話";
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+  });
+  try {
+    const { path: cwd } = db
+      .prepare("SELECT path FROM projects WHERE id = 'e2e-shop-api'")
+      .get() as { path: string };
+    const at = Date.now();
+    db.prepare(
+      "INSERT INTO conversations(id,project_id,kind,cwd,title,run_state,last_seq,last_activity_at) VALUES (?,'e2e-shop-api','chat',?,?,'idle',1,?)",
+    ).run(secondId, cwd, secondTitle, at);
+    db.prepare(
+      "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES (?,1,'assistant_text',?,?)",
+    ).run(
+      secondId,
+      JSON.stringify({ text: "検索から開く会話の本文", parent_tool_use_id: null }),
+      at,
+    );
+    await page.goto(`/conversations/${chatId}`);
+    await expect(page.getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "バッファ", exact: true })).toBeFocused();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("f");
+    const dialog = page.getByRole("dialog", { name: "会話を検索", exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("combobox")).toBeFocused();
+    await replaceSearchText(page, dialog.getByRole("combobox"), "検索から分割");
+    const option = dialog.getByRole("option", { name: new RegExp(secondTitle) });
+    await expect(option).toBeVisible();
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    await capture(page, "会話の検索で分割して開く会話を選んだ状態");
+    await page.keyboard.press("Control+v");
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/conversations/${secondId}$`));
+    const splits = page.locator("[data-split-window]");
+    await expect(splits).toHaveCount(2);
+    const [left, right] = await Promise.all([
+      splits.nth(0).boundingBox(),
+      splits.nth(1).boundingBox(),
+    ]);
+    expect(left).not.toBeNull();
+    expect(right).not.toBeNull();
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x + 1);
+    expect(Math.abs(left!.width - right!.width)).toBeLessThan(2);
+    await expect(
+      splits.nth(0).getByRole("region", { name: secondTitle, exact: true }),
+    ).toBeVisible();
+    await expect(splits.nth(1).getByRole("region", { name: title, exact: true })).toBeVisible();
+    await expect(
+      splits.nth(0).getByRole("textbox", { name: "バッファ", exact: true }),
+    ).toBeFocused();
+    await capture(page, "会話の検索から左右に分割して左の分割ウィンドウに会話を開いた状態");
+    expect(errors).toEqual([]);
+  } finally {
+    db.prepare("DELETE FROM conversations WHERE id=?").run(secondId);
     db.close();
   }
 });

@@ -35,6 +35,7 @@ import { createRecapApi } from "./lib/recap/api";
 import { createResumeApi } from "./lib/conversation/resume-api";
 import { createConversationApi } from "./lib/conversation/api";
 import { createLifecycleApi } from "./lib/lifecycle/api";
+import { conversationUrl } from "./lib/lifecycle/rows";
 import { createCloseRunner } from "./lib/lifecycle/workspace";
 import { createProgressApi } from "./lib/conversation/work-monitor";
 import { reducedMotionPreference } from "./components/working-line";
@@ -478,6 +479,7 @@ function startDesktop(
   const stopRestore = restore.start();
   const conversationApi = createConversationApi(request);
   const stockApi = createStockApi(request);
+  const workspaceApi = createWorkspaceApi(request);
   let worktrees: ReturnType<typeof createWorktreeWorkspace> | undefined;
   const conversations = createConversationWorkspace(
     conversationApi,
@@ -529,6 +531,18 @@ function startDesktop(
       },
       terminalDestination: (id) => worktrees?.terminalDestination(id) ?? null,
       scheduleTimeZone: () => scheduleTimeZoneValue,
+      openConversationInSplit: async (direction, id) => {
+        const included = await workspaceApi
+          .contains(space.id, "conversation", id)
+          .catch(() => undefined);
+        if (!running) return;
+        if (included === false) {
+          controller.notify(switcherTargetMissing, "error");
+          controller.restoreWindowFocus();
+          return;
+        }
+        await controller.openExistingInNewSplit(direction, conversationUrl(id), { openUrl: true });
+      },
     },
   );
   const rowActions = {
@@ -828,7 +842,6 @@ function startDesktop(
     void inbox.reload();
   });
   const stopConversations = conversations.start();
-  const workspaceApi = createWorkspaceApi(request);
   async function openCandidate(plan: OpenPlan, candidate: Candidate) {
     if (plan.kind === "stay") return;
     if (plan.kind === "focus") {

@@ -13,6 +13,7 @@ import type { LifecycleFeed } from "../../components/lifecycle/use-lifecycle";
 import { createLifecycleWorkspace, type LifecycleOptions } from "../lifecycle/workspace";
 import { ItemWindow } from "../../items/ItemWindow";
 import type { BufferController } from "../../buffer/controller";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { registerConversationStart } from "../../components/conversation/ConversationStart";
 import { registerConversationResume } from "../../components/conversation/ConversationResume";
 import { registerConversationSearch } from "../../components/conversation/ConversationSearch";
@@ -66,6 +67,7 @@ export function createConversationWorkspace(
     mainWidth,
     terminalDestination,
     scheduleTimeZone,
+    openConversationInSplit,
   }: {
     progress?: Pick<WorkMonitorOptions, "api" | "storage" | "motion">;
     recap?: { api: RecapApi; storage: TabStorage };
@@ -82,6 +84,7 @@ export function createConversationWorkspace(
     mainWidth?: (splitId?: string) => number;
     terminalDestination?: (terminalId: string) => string | null;
     scheduleTimeZone?: () => string;
+    openConversationInSplit?: (direction: SplitDirection, id: string) => void | Promise<void>;
   } = {},
 ) {
   if (terminalDestination) controller.options.terminalDestination = terminalDestination;
@@ -694,7 +697,14 @@ export function createConversationWorkspace(
         resumeApi &&
         registerConversationResume(controller, resumeApi, () => env.now(), currentProject);
       const unregisterSearch =
-        lifecycleOptions && registerConversationSearch(controller, lifecycleOptions.api, api, env);
+        lifecycleOptions &&
+        registerConversationSearch(
+          controller,
+          lifecycleOptions.api,
+          api,
+          env,
+          openConversationInSplit,
+        );
       const unregisterLifecycle = lifecycle?.start();
       const unsubscribeFileFocus = progress && controller.subscribe(releaseUnavailableFileFocus);
       const unregisterTimeline = progress

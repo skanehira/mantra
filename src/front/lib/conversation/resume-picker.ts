@@ -18,6 +18,7 @@ import {
   type ResumeSlot,
 } from "./resume-transition";
 import type { StartProject } from "./start-modal";
+import { emptyPreviewView, type PreviewView } from "./types";
 
 export const sourceNames = { mantra: "Mantra", claude: "Claude Code", codex: "Codex CLI" };
 export const sources = ["mantra", "claude", "codex"] as const;
@@ -41,6 +42,7 @@ type View = {
   load: Partial<Record<ResumeSlot, ListState>>;
   preview: ResumePreview | null;
   previewKey: number;
+  previewView: PreviewView;
   problem: string | null;
   retryAttempt?: { id: string; message: string };
   importState: CliImportState;
@@ -65,6 +67,7 @@ export class ResumePicker {
   private readonly removed = new Set<string>();
   private stop: (() => void) | undefined;
   private nextRequest = 0;
+  private importOperation = 0;
   private state: View;
   readonly ime: ImeBinding | undefined;
   search: ImeEditorHandle | null = null;
@@ -94,6 +97,7 @@ export class ResumePicker {
       load: {},
       preview: null,
       previewKey: 0,
+      previewView: emptyPreviewView(),
       problem: null,
       importState: "idle",
       worktrees: [],
@@ -141,17 +145,33 @@ export class ResumePicker {
     }
     return result.effect;
   }
-  open() {
-    if (!this.controller.openModal(this.modal)) return;
+  open(): boolean {
+    if (this.machine.mode !== "closed") return true;
+    if (!this.controller.openModal(this.modal)) return false;
     this.stop = this.controller.subscribe(() => {
       if (this.controller.snapshot().modal !== this.modal) this.dismiss("navigate");
     });
     this.controller.setModalInsert(this.modal, true);
-    this.step({ kind: "open", project: this.state.project !== null });
+    const effects = this.step({ kind: "open", project: this.state.project !== null });
+    if (this.state.importState !== "idle") {
+      this.importOperation++;
+      this.set({ importState: "idle" });
+    }
+    if (effects.includes("restoreState")) this.reloadLoading();
+    return true;
+  }
+  private reloadLoading() {
+    const { load, selected } = this.state;
+    if (load.projects === "loading") void this.loadProjects();
+    if (load.mantra === "loading") void this.loadMantra();
+    if (load.claude === "loading") void this.loadCli("claude");
+    if (load.codex === "loading") void this.loadCli("codex");
+    if (load.preview === "loading" && selected) this.loadPreview(selected);
   }
   close = () => this.dismiss("close");
   backdrop = () => this.dismiss("backdrop");
   private dismiss(reason: "close" | "backdrop" | "navigate") {
+    if (this.machine.mode === "closed") return;
     const effect = this.importStep(reason);
     if (effect === "back") {
       this.requests.get("workspaces")?.abort();
@@ -215,6 +235,7 @@ export class ResumePicker {
       count: 0,
       now: this.now(),
       preview: null,
+      previewView: emptyPreviewView(),
       load: {},
       problem,
       retryAttempt: undefined,
@@ -333,14 +354,18 @@ export class ResumePicker {
   }
   private clearPreview() {
     this.requests.get("preview")?.abort();
-    this.set({ preview: null });
+    this.set({ preview: null, previewView: emptyPreviewView() });
     this.setLoad("preview", "ready");
   }
   private loadPreview(candidate: ResumeCandidate) {
     if (!candidate.source || !this.state.project) return;
     const { id, source } = candidate;
     const project = this.state.project.id;
-    this.set({ preview: null, previewKey: this.state.previewKey + 1 });
+    this.set({
+      preview: null,
+      previewKey: this.state.previewKey + 1,
+      previewView: emptyPreviewView(),
+    });
     void this.read(
       "preview",
       (signal) =>
@@ -351,7 +376,11 @@ export class ResumePicker {
       (error) => {
         if (!(error instanceof ConversationApiError) || error.status !== 404) return;
         this.removed.add(candidateKey(candidate));
-        this.set({ selected: undefined, problem: "会話が見つかりません" });
+        this.set({
+          selected: undefined,
+          previewView: emptyPreviewView(),
+          problem: "会話が見つかりません",
+        });
         this.refreshCandidates(false, false);
         this.setLoad("preview", "ready");
         if (source === "mantra") void this.loadMantra();
@@ -423,16 +452,25 @@ export class ResumePicker {
     if (!project || source === undefined || source === "mantra") return;
     this.search?.focus();
     if (this.importStep(action) !== "send") return;
+    const token = ++this.importOperation;
     this.set({ problem: null });
     try {
       const { conversationId } = await this.api.openCli(project.id, source, id, {
         workspace,
         retryUnknownAttemptId: retryAttempt?.id,
       });
+      if (token !== this.importOperation) {
+        this.controller.notify("CLI の会話を引き継ぎました");
+        return;
+      }
       const result = this.importStep("success");
       if (result === "navigate") await this.navigate(conversationId);
       if (result === "notifySuccess") this.controller.notify("CLI の会話を引き継ぎました");
     } catch (error) {
+      if (token !== this.importOperation) {
+        this.controller.notify(currentMessage(error), "error");
+        return;
+      }
       const details =
         error instanceof ConversationApiError && error.status === 409
           ? cliOpenConflictSchema.safeParse(error.details).data
@@ -468,6 +506,10 @@ export class ResumePicker {
           .filter(Boolean)
           .join(" · ")
       : "";
+  setPreviewView = (previewView: PreviewView) => this.set({ previewView });
+  setPreviewTopLine = (topLine: number) => {
+    this.state = { ...this.state, previewView: { ...this.state.previewView, topLine } };
+  };
   private moveSelection(down: boolean) {
     const { candidates, selected } = this.state;
     const at = selected ? candidates.indexOf(selected) : -1;

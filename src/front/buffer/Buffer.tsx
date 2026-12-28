@@ -239,6 +239,8 @@ export type BufferProps = {
   lines: LineInfo[];
   columns?: ColumnDef[];
   startLine?: number;
+  startTopLine?: number;
+  onScroll?: (topLine: number) => void;
   display?: Extension;
   marks?: BufferMarks;
   followTail?: boolean;
@@ -392,7 +394,7 @@ function tailResizeFollow(view: EditorView): () => void {
 const SCROLL_ALIGN_MARGIN = 5;
 const SCROLL_ALIGN_ATTEMPTS = 8;
 const SCROLL_ALIGN_STABLE = 2;
-type ScrollAlign = "start" | "nearest" | "end";
+type ScrollAlign = "start" | "top" | "nearest" | "end";
 
 function contentEnd(view: EditorView): number {
   if (view.viewport.to >= view.state.doc.length) {
@@ -426,6 +428,8 @@ function alignScroll(
       let target: number | null = null;
       if (align === "start") {
         target = Math.max(0, block.top - SCROLL_ALIGN_MARGIN);
+      } else if (align === "top") {
+        target = Math.max(0, block.top);
       } else if (align === "end") {
         target = Math.max(0, contentEnd(view) - rect.height);
       } else if (block.top < top + SCROLL_ALIGN_MARGIN) {
@@ -441,7 +445,7 @@ function alignScroll(
       if (target !== null && !aligned) view.scrollDOM.scrollTop += target - top;
       const nextStable = aligned ? stable + 1 : 0;
       if (attempt >= SCROLL_ALIGN_ATTEMPTS || nextStable >= SCROLL_ALIGN_STABLE) {
-        if (align !== "start" && aligned) revealTail(view);
+        if (align !== "start" && align !== "top" && aligned) revealTail(view);
         return;
       }
       const next = () => {
@@ -764,6 +768,8 @@ export function Buffer({
   lines,
   columns,
   startLine,
+  startTopLine,
+  onScroll,
   display,
   marks,
   followTail = false,
@@ -813,6 +819,8 @@ export function Buffer({
     lines,
     columns: columns ?? [],
     startLine,
+    startTopLine,
+    onScroll,
     display,
     followTail,
     scrollPastEnd,
@@ -826,7 +834,11 @@ export function Buffer({
     const config = configRef.current;
     let contentReady = ready;
     const content = createContent(numberMenus(config.lines, config.menuStart));
-    const initial = initialLine(config.lines, config.startLine);
+    const startTopLine =
+      config.startTopLine === undefined
+        ? undefined
+        : Math.max(0, Math.min(config.startTopLine, config.lines.length - 1));
+    const initial = initialLine(config.lines, startTopLine ?? config.startLine);
     const display = new Compartment();
     let rememberSelection = () => {};
     let cursorRevision = 0;
@@ -936,7 +948,15 @@ export function Buffer({
     updateMenuCursor();
     viewRef.current = view;
     view.dispatch({ selection: view.state.selection });
-    if (config.startLine !== undefined) {
+    if (startTopLine !== undefined) {
+      const lines = contentLines(content);
+      if (lines.length > 0) {
+        const pos = lineStart(lines, Math.min(startTopLine, lines.length - 1));
+        view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: "start" }) });
+        jumped = true;
+        alignTo(pos, "top");
+      }
+    } else if (config.startLine !== undefined) {
       view.dispatch({
         effects: EditorView.scrollIntoView(view.state.selection.main.head),
       });
@@ -1534,6 +1554,8 @@ export function Buffer({
     view.dom.addEventListener("click", click);
     view.dom.addEventListener("keyup", remember);
     view.scrollDOM.addEventListener("scroll", remember);
+    const reportScroll = () => config.onScroll?.(window.position().topLine);
+    view.scrollDOM.addEventListener("scroll", reportScroll);
 
     return () => {
       if (!temporary) previousAttachment.current = { position: window.position(), restored };
@@ -1559,6 +1581,7 @@ export function Buffer({
       view.dom.removeEventListener("click", click);
       view.dom.removeEventListener("keyup", remember);
       view.scrollDOM.removeEventListener("scroll", remember);
+      view.scrollDOM.removeEventListener("scroll", reportScroll);
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
       batchRef.current = null;

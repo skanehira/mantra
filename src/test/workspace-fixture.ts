@@ -6,6 +6,7 @@ import { createInboxRepository } from "../server/modules/inbox/adapter/inbox-rep
 import { createSettingsDependencies } from "../server/modules/settings/adapter/dependencies";
 import { createProjectDependencies } from "../server/modules/workspace/adapter/project-dependencies";
 import { createWorktreeDependencies } from "../server/modules/workspace/adapter/worktree-dependencies";
+import { createLifecycleDependencies } from "../server/modules/conversation/adapter/lifecycle-dependencies";
 import { createUsageDependencies } from "../server/modules/conversation/adapter/usage-routes";
 import { createConversationDependencies } from "../server/modules/conversation/adapter/dependencies";
 import { createPtySessions } from "../server/modules/workspace/adapter/pty-session";
@@ -30,6 +31,12 @@ export function workspaceFixture() {
   const git = new FakeGit();
   const inbox = { repository: createInboxRepository(() => database.db), resetTime: () => "" };
   const hub = new WsHub(sqlite, { inbox, now: clock.now, id: () => "notice" });
+  const worktrees = createWorktreeDependencies(() => database, {
+    terminals: sessions,
+    git: git.worktreePort(),
+    home,
+    inboxChanged: () => {},
+  });
   const app = createApp({
     build: __MANTRA_BUILD_ID__,
     usage: createUsageDependencies(() => database, clock.now),
@@ -58,11 +65,20 @@ export function workspaceFixture() {
       changed: () => {},
       workspacesChanged: (ids) => hub.inbox([], ids),
     }),
-    worktrees: createWorktreeDependencies(() => database, {
-      terminals: sessions,
-      git: git.worktreePort(),
-      home,
-      inboxChanged: () => {},
+    worktrees,
+    lifecycle: createLifecycleDependencies({
+      database: () => database,
+      runner: {
+        async forward() {
+          throw new Error("テストではランナーを呼びません");
+        },
+      },
+      worktrees,
+      log: () => {},
+      now: clock.now,
+      withdraw: async () => {},
+      changed: () => {},
+      conversationChanged: () => {},
     }),
     inbox: {
       ...inbox,

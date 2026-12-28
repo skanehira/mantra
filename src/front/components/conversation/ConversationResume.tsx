@@ -46,7 +46,8 @@ export function registerConversationResume(
       notify: (message, kind) => controller.notify(message, kind),
     };
   };
-  return controller.commands.register({
+  let current: ResumePicker | null = null;
+  const remove = controller.commands.register({
     name: "resume",
     label: "プロジェクトの会話を探す",
     run: (args) => {
@@ -54,16 +55,25 @@ export function registerConversationResume(
         controller.notify("使い方: :resume", "error");
         return;
       }
-      new ResumePicker(
+      if (current) {
+        current.open();
+        return;
+      }
+      const picker = new ResumePicker(
         controller,
         api,
         now,
         initial(),
         (picker) => <ConversationResume picker={picker} />,
         imeBinding(),
-      ).open();
+      );
+      if (picker.open()) current = picker;
     },
   });
+  return () => {
+    remove();
+    current?.close();
+  };
 }
 
 function WorkspacePicker({
@@ -235,6 +245,9 @@ function PreviewPane({
       onRetry={() => picker.retry("preview")}
       preview={preview}
       previewKey={previewKey}
+      previewView={state.previewView}
+      onPreviewViewChange={picker.setPreviewView}
+      onPreviewTopLineChange={picker.setPreviewTopLine}
       {...(preview?.id
         ? {
             loadContent: (seq: number) =>
@@ -318,7 +331,6 @@ function ConversationResume({ picker }: { picker: ResumePicker }) {
             ) : null}
             {imeHint ? <span>{imeHint}</span> : null}
             {project ? <span>Ctrl+d / Ctrl+u 履歴をスクロール</span> : null}
-            {project ? <span>PgUp / PgDn 履歴をスクロール</span> : null}
             <span>Esc 閉じる</span>
           </>
         )

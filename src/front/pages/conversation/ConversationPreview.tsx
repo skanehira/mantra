@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { isSubagentRecord, SubagentOwners } from "../../../shared/conversation/subagents";
 import { bandAfter, type Band } from "../../buffer/band";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
@@ -17,6 +17,11 @@ import {
 } from "../../lib/conversation/lines";
 import type { ResumePreview } from "../../lib/conversation/resume-api";
 import { matchRanges } from "../../lib/conversation/search-picker";
+import {
+  emptyPreviewView,
+  type PreviewFolds,
+  type PreviewView,
+} from "../../lib/conversation/types";
 import { conversationDisplay } from "./tool-images";
 
 type Folds = { groups: Set<number>; results: Set<number>; diffs: Set<number> };
@@ -116,54 +121,126 @@ function previewLines(
   });
 }
 
+function foldsOf(view: PreviewView): Folds {
+  return {
+    groups: new Set(view.folds.groups),
+    results: new Set(view.folds.results),
+    diffs: new Set(view.folds.diffs),
+  };
+}
+
+function toggleList(list: readonly number[], seq: number): number[] {
+  return list.includes(seq) ? list.filter((value) => value !== seq) : [...list, seq];
+}
+
 export function ConversationPreview({
   preview,
   loadContent,
   highlight,
+  view,
+  onViewChange,
+  onTopLineChange,
 }: {
   preview: ResumePreview;
   loadContent?: (seq: number) => Promise<string>;
   highlight?: readonly string[];
+  view?: PreviewView;
+  onViewChange?: (view: PreviewView) => void;
+  onTopLineChange?: (topLine: number) => void;
 }) {
   const handle = useRef<BufferHandle | null>(null);
-  const open = useRef<Folds>({ groups: new Set(), results: new Set(), diffs: new Set() });
   const contents = useRef(new Map<number, string>());
-  const build = () => withHighlights(previewLines(preview, open.current, toggle), highlight);
-  function toggle(kind: keyof Folds, seq: number) {
-    if (kind === "results" && !open.current.results.has(seq)) {
-      const event = preview.events.find((entry) => entry.seq === seq);
+  const [localView, setLocalView] = useState<PreviewView>(() => view ?? emptyPreviewView());
+  const current = view ?? localView;
+  const viewRef = useRef(current);
+  viewRef.current = current;
+  const controlledRef = useRef(view !== undefined);
+  controlledRef.current = view !== undefined;
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
+  const onTopLineChangeRef = useRef(onTopLineChange);
+  onTopLineChangeRef.current = onTopLineChange;
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const highlightRef = useRef(highlight);
+  highlightRef.current = highlight;
+  const loadContentRef = useRef(loadContent);
+  loadContentRef.current = loadContent;
+
+  const report = (next: PreviewView) => {
+    viewRef.current = next;
+    if (controlledRef.current) onViewChangeRef.current?.(next);
+    else setLocalView(next);
+  };
+  const build = (target: PreviewView) => {
+    const lines = previewLines(previewRef.current, foldsOf(target), toggle);
+    return withHighlights(lines, highlightRef.current);
+  };
+  function toggle(kind: keyof PreviewFolds, seq: number) {
+    const base = viewRef.current;
+    const opening = !base.folds[kind].includes(seq);
+    if (kind === "results" && opening) {
+      const event = previewRef.current.events.find((entry) => entry.seq === seq);
       if (event?.type === "tool_result" && event.payload.content === undefined) {
         const cached = contents.current.get(seq);
         if (cached !== undefined) {
           (event.payload as { content?: string }).content = cached;
-        } else if (loadContent) {
-          void loadContent(seq)
+        } else if (loadContentRef.current) {
+          void loadContentRef
+            .current(seq)
             .then((content) => {
               contents.current.set(seq, content);
               (event.payload as { content?: string }).content = content;
-              open.current.results.add(seq);
-              handle.current?.replaceAll(build());
+              const latest = viewRef.current;
+              const next: PreviewView = {
+                ...latest,
+                folds: {
+                  ...latest.folds,
+                  results: latest.folds.results.includes(seq)
+                    ? latest.folds.results
+                    : [...latest.folds.results, seq],
+                },
+              };
+              report(next);
+              handle.current?.replaceAll(build(next));
             })
             .catch(() => undefined);
           return;
         }
       }
     }
-    const folded = open.current[kind];
-    if (!folded.delete(seq)) folded.add(seq);
-    handle.current?.replaceAll(build());
+    const next: PreviewView = {
+      ...base,
+      folds: { ...base.folds, [kind]: toggleList(base.folds[kind], seq) },
+    };
+    report(next);
+    handle.current?.replaceAll(build(next));
   }
-  const lines = build();
+
+  const scrollHandler = useRef<(topLine: number) => void>(() => {});
+  scrollHandler.current = (topLine) => {
+    const latest = viewRef.current;
+    if (latest.topLine === topLine) return;
+    viewRef.current = { ...latest, topLine };
+    onTopLineChangeRef.current?.(topLine);
+  };
+
+  const lines = build(current);
   const firstMatch = lines.findIndex((line) => line.highlights?.length);
+  const startTopLine = current.topLine ?? undefined;
+  const startLine =
+    startTopLine === undefined && highlight?.length ? Math.max(0, firstMatch) : undefined;
   return (
     <BufferControllerContext.Provider value={null}>
       <Buffer
         side="main"
         lines={lines}
-        startLine={highlight?.length ? Math.max(0, firstMatch) : undefined}
+        startLine={startLine}
+        startTopLine={startTopLine}
         display={preview.id ? conversationDisplay(preview.id) : undefined}
         temporary
         restorePosition={false}
+        onScroll={(topLine) => scrollHandler.current(topLine)}
         onReady={(buffer) => {
           handle.current = buffer;
         }}

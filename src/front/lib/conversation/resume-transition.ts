@@ -1,6 +1,10 @@
 export type ResumeSlot = "projects" | "mantra" | "claude" | "codex" | "preview" | "workspaces";
-type ResumeMode = "closed" | "projects" | "conversations";
-export type ResumeState = { mode: ResumeMode; requests: Partial<Record<ResumeSlot, number>> };
+export type ResumeStage = "projects" | "conversations";
+export type ResumeState = {
+  mode: "closed" | ResumeStage;
+  previous: ResumeStage | null;
+  requests: Partial<Record<ResumeSlot, number>>;
+};
 export type ResumeEvent =
   | { kind: "open" | "chooseProject"; project: boolean }
   | { kind: "request" | "response" | "failure"; slot: ResumeSlot; id: number }
@@ -21,11 +25,12 @@ type Effect =
   | "listConversations"
   | "abort"
   | "restore"
+  | "restoreState"
   | "loading"
   | "accept"
   | "showFailure";
 
-export const initialResume: ResumeState = { mode: "closed", requests: {} };
+export const initialResume: ResumeState = { mode: "closed", previous: null, requests: {} };
 export const isResumeRequest = (state: ResumeState, slot: ResumeSlot, id: number) =>
   state.mode !== "closed" && state.requests[slot] === id;
 
@@ -34,23 +39,47 @@ export function stepResume(
   event: ResumeEvent,
 ): { state: ResumeState; effects: Effect[] } {
   switch (event.kind) {
-    case "open":
-    case "chooseProject": {
-      if ((event.kind === "open") !== (state.mode === "closed")) break;
+    case "open": {
+      if (state.mode !== "closed") break;
+      if (state.previous !== null)
+        return {
+          state: { mode: state.previous, previous: null, requests: {} },
+          effects: ["restoreState"],
+        };
       return {
-        state: { mode: event.project ? "conversations" : "projects", requests: {} },
-        effects: [
-          ...(event.kind === "chooseProject" ? ["abort" as const] : []),
-          event.project ? "listConversations" : "listProjects",
-        ],
+        state: {
+          mode: event.project ? "conversations" : "projects",
+          previous: null,
+          requests: {},
+        },
+        effects: [event.project ? "listConversations" : "listProjects"],
+      };
+    }
+    case "chooseProject": {
+      if (state.mode === "closed") break;
+      return {
+        state: {
+          mode: event.project ? "conversations" : "projects",
+          previous: null,
+          requests: {},
+        },
+        effects: ["abort", event.project ? "listConversations" : "listProjects"],
       };
     }
     case "close":
-      if (state.mode !== "closed") return { state: initialResume, effects: ["abort", "restore"] };
+      if (state.mode !== "closed")
+        return {
+          state: { mode: "closed", previous: state.mode, requests: {} },
+          effects: ["abort", "restore"],
+        };
       break;
     case "navigate":
     case "history":
-      if (state.mode !== "closed") return { state: initialResume, effects: ["abort"] };
+      if (state.mode !== "closed")
+        return {
+          state: { mode: "closed", previous: state.mode, requests: {} },
+          effects: ["abort"],
+        };
       break;
     case "request":
       if (state.mode !== "closed")

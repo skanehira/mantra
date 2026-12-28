@@ -2123,3 +2123,87 @@ it("（US-001）解除の窓で 2 つのプロジェクトを選んで Enter を
   await waitFor(() => expect(tree.querySelector('[data-focus="project:p"]')).toBeNull());
   expect(tree.querySelector('[data-focus="project:q"]')).toBeNull();
 });
+
+it("（US-062）会話の検索で Ctrl+v を押した後に所属を確かめ、確かめられなければ分割せずメッセージを出す", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000041";
+  f.seedConversation(conversation, "p", "検索の会話", "本文");
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  const list = screen.getByLabelText("一覧のボード");
+  act(() => list.focus());
+  await act(async () => press(list, "<Space>f"));
+  const dialog = await screen.findByRole("dialog", { name: "会話を検索" });
+  const search = within(dialog).getByRole("combobox");
+  act(() => setEditorValue(search, "検索の会話"));
+  await waitFor(() =>
+    expect(within(dialog).getByRole("option", { name: /検索の会話/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  f.move("p", f.other);
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "! 選んだ対象を開けませんでした。別のワークスペースに移ったか、消えています。",
+    ),
+  );
+  expect({
+    workspace: sessionStorage.getItem("mantra:workspace"),
+    path: window.location.pathname,
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ workspace: f.work, path: "/", splits: 1 });
+});
+
+it("（US-062）会話の検索の所属を確かめる要求が失敗したときは開く側に進み、確かめるのはモーダルを閉じた後で 1 回だけ", async () => {
+  const f = await setup();
+  const conversation = "00000000000000000000000042";
+  f.seedConversation(conversation, "p", "検索の会話", "本文");
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const containsUrls: string[] = [];
+  const base = f.requestApi;
+  f.request.mockImplementation(async (url, init) => {
+    if (typeof url === "string" && url.startsWith(`/api/workspaces/${f.work}/contains?`)) {
+      containsUrls.push(url);
+      if (containsUrls.length === 1) {
+        await pending;
+        return Response.json({ error: { code: "internal", message: "失敗" } }, { status: 500 });
+      }
+    }
+    return base(url, init);
+  });
+  await f.open("/");
+  await screen.findByRole("button", { name: "予約 を開閉" });
+  const list = screen.getByLabelText("一覧のボード");
+  act(() => list.focus());
+  await act(async () => press(list, "<Space>f"));
+  const dialog = await screen.findByRole("dialog", { name: "会話を検索" });
+  const search = within(dialog).getByRole("combobox");
+  act(() => setEditorValue(search, "検索の会話"));
+  await waitFor(() =>
+    expect(within(dialog).getByRole("option", { name: /検索の会話/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    ),
+  );
+  await act(async () => fireEvent.keyDown(search, { key: "v", ctrlKey: true }));
+  await waitFor(() => expect(containsUrls).toHaveLength(1));
+  expect({
+    dialog: screen.queryByRole("dialog", { name: "会話を検索" }),
+    splits: document.querySelectorAll("[data-split-window]").length,
+  }).toEqual({ dialog: null, splits: 1 });
+  await act(async () => release());
+  await waitFor(() => expect(window.location.pathname).toBe("/conversations/" + conversation));
+  const splits = [...document.querySelectorAll<HTMLElement>("[data-split-window]")];
+  await waitFor(() =>
+    expect(splits[0]!.contains(screen.getByRole("region", { name: /^検索の会話$/ }))).toBe(true),
+  );
+  expect({ splits: splits.length, firstContains: containsUrls[0] }).toEqual({
+    splits: 2,
+    firstContains: `/api/workspaces/${f.work}/contains?kind=conversation&target=${conversation}`,
+  });
+});

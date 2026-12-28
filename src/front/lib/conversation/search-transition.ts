@@ -1,10 +1,11 @@
 export type SearchSlot = "search" | "preview";
+export type SearchPhase = "none" | "previous" | "open";
 export type SearchState = {
-  open: boolean;
+  phase: SearchPhase;
   query: string;
   requests: Partial<Record<SearchSlot, number>>;
 };
-export const initialSearch: SearchState = { open: false, query: "", requests: {} };
+export const initialSearch: SearchState = { phase: "none", query: "", requests: {} };
 export type SearchEvent =
   | { kind: "open"; query: string }
   | { kind: "reopen" }
@@ -22,6 +23,7 @@ export type SearchEvent =
 export type SearchEffect =
   | "focus"
   | "startSearch"
+  | "restoreState"
   | "restore"
   | "abort"
   | "loading"
@@ -30,7 +32,7 @@ export type SearchEffect =
   | "discard";
 
 export const isSearchRequest = (state: SearchState, slot: SearchSlot, id: number) =>
-  state.open && state.requests[slot] === id;
+  state.phase === "open" && state.requests[slot] === id;
 
 export function stepSearch(
   state: SearchState,
@@ -43,22 +45,33 @@ export function stepSearch(
   };
   switch (event.kind) {
     case "open":
-      if (state.open) return { state, effects: [] };
+      if (state.phase === "open") return { state, effects: [] };
+      if (state.phase === "previous" && !event.query.trim())
+        return {
+          state: { phase: "open", query: state.query, requests: {} },
+          effects: ["focus", "restoreState"],
+        };
       return {
-        state: { open: true, query: event.query, requests: {} },
+        state: { phase: "open", query: event.query, requests: {} },
         effects: event.query.trim() ? ["focus", "startSearch"] : ["focus"],
       };
     case "reopen":
       return { state, effects: [] };
     case "close":
-      if (!state.open) return { state, effects: [] };
-      return { state: { open: false, query: "", requests: {} }, effects: ["abort", "restore"] };
+      if (state.phase !== "open") return { state, effects: [] };
+      return {
+        state: { phase: "previous", query: state.query, requests: {} },
+        effects: ["abort", "restore"],
+      };
     case "navigate":
     case "history":
-      if (!state.open) return { state, effects: [] };
-      return { state: { open: false, query: "", requests: {} }, effects: ["abort"] };
+      if (state.phase !== "open") return { state, effects: [] };
+      return {
+        state: { phase: "previous", query: state.query, requests: {} },
+        effects: ["abort"],
+      };
     case "request":
-      if (!state.open) return { state, effects: [] };
+      if (state.phase !== "open") return { state, effects: [] };
       return {
         state: {
           ...state,
@@ -72,7 +85,7 @@ export function stepSearch(
       };
     case "response":
     case "failure": {
-      if (!state.open || state.requests[event.slot] !== event.id)
+      if (state.phase !== "open" || state.requests[event.slot] !== event.id)
         return { state, effects: ["discard"] };
       return {
         state: clear(event.slot),

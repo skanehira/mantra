@@ -1,7 +1,6 @@
 import { fc } from "@fast-check/vitest";
 import { expect, it } from "vite-plus/test";
 import {
-  initialSearch,
   isSearchRequest,
   stepSearch,
   type SearchEffect,
@@ -13,6 +12,7 @@ import {
 const events: SearchEvent[] = [
   { kind: "open", query: "" },
   { kind: "open", query: "在庫" },
+  { kind: "open", query: "予約" },
   { kind: "reopen" },
   { kind: "close" },
   { kind: "navigate" },
@@ -30,14 +30,14 @@ const events: SearchEvent[] = [
   { kind: "delete" },
 ];
 
+type Phase = "none" | "previous" | "open";
 type Model = {
-  open: boolean;
+  phase: Phase;
   query: string;
   requests: Partial<Record<SearchSlot, number>>;
 };
 
 function modelStep(state: Model, event: SearchEvent): { state: Model; effects: SearchEffect[] } {
-  const closed = { open: false, query: "", requests: {} };
   const clear = (slot: SearchSlot) => {
     const requests = { ...state.requests };
     delete requests[slot];
@@ -45,20 +45,33 @@ function modelStep(state: Model, event: SearchEvent): { state: Model; effects: S
   };
   switch (event.kind) {
     case "open":
-      if (state.open) return { state, effects: [] };
+      if (state.phase === "open") return { state, effects: [] };
+      if (state.phase === "previous" && event.query.trim() === "")
+        return {
+          state: { phase: "open", query: state.query, requests: {} },
+          effects: ["focus", "restoreState"],
+        };
       return {
-        state: { open: true, query: event.query, requests: {} },
+        state: { phase: "open", query: event.query, requests: {} },
         effects: event.query.trim() ? ["focus", "startSearch"] : ["focus"],
       };
     case "reopen":
       return { state, effects: [] };
     case "close":
-      return state.open ? { state: closed, effects: ["abort", "restore"] } : { state, effects: [] };
+      if (state.phase !== "open") return { state, effects: [] };
+      return {
+        state: { phase: "previous", query: state.query, requests: {} },
+        effects: ["abort", "restore"],
+      };
     case "navigate":
     case "history":
-      return state.open ? { state: closed, effects: ["abort"] } : { state, effects: [] };
+      if (state.phase !== "open") return { state, effects: [] };
+      return {
+        state: { phase: "previous", query: state.query, requests: {} },
+        effects: ["abort"],
+      };
     case "request":
-      if (!state.open) return { state, effects: [] };
+      if (state.phase !== "open") return { state, effects: [] };
       return {
         state: {
           ...state,
@@ -72,8 +85,8 @@ function modelStep(state: Model, event: SearchEvent): { state: Model; effects: S
       };
     case "response":
     case "failure": {
-      if (!state.open) return { state, effects: ["discard"] };
-      if (state.requests[event.slot] !== event.id) return { state, effects: ["discard"] };
+      if (state.phase !== "open" || state.requests[event.slot] !== event.id)
+        return { state, effects: ["discard"] };
       return {
         state: clear(event.slot),
         effects: [event.kind === "response" ? "accept" : "showFailure"],
@@ -88,41 +101,30 @@ function modelStep(state: Model, event: SearchEvent): { state: Model; effects: S
   }
 }
 
-const start = (open: boolean): SearchState =>
-  open
-    ? { open: true, query: "在庫", requests: { search: 2, preview: 3 } }
-    : { ...initialSearch, requests: {} };
+const start = (phase: Phase): SearchState =>
+  phase === "open"
+    ? { phase: "open", query: "在庫", requests: { search: 2, preview: 3 } }
+    : phase === "previous"
+      ? { phase: "previous", query: "在庫", requests: {} }
+      : { phase: "none", query: "", requests: {} };
 
-const row = (state: Model, event: SearchEvent) =>
-  [
-    "open",
-    "reopen",
-    "close",
-    "navigate",
-    "history",
-    "request",
-    "response",
-    "failure",
-    "resize",
-  ].includes(event.kind)
-    ? `${state.open ? "open" : "closed"}:${event.kind}`
-    : `*:${event.kind}`;
+const row = (phase: Phase, event: SearchEvent) => `${phase}:${JSON.stringify(event)}`;
 
 it("状態機械: 会話検索の fuzzy finder の表の全組で、次の状態と外で起こすことが一致する", () => {
+  const phases: Phase[] = ["none", "previous", "open"];
   const required = new Set<string>();
-  for (const open of [false, true])
-    for (const event of events) required.add(row({ open, query: "", requests: {} }, event));
+  for (const phase of phases) for (const event of events) required.add(row(phase, event));
   const visited = new Set<string>();
   const check = (model: Model, real: SearchState, event: SearchEvent) => {
     const expected = modelStep(model, event);
     const result = stepSearch(real, event);
     expect({ state: result.state, effects: result.effects }).toEqual(expected);
-    visited.add(row(model, event));
+    visited.add(row(model.phase, event));
     return expected.state;
   };
-  for (const open of [false, true])
+  for (const phase of phases)
     for (const event of events) {
-      const initial = start(open);
+      const initial = start(phase);
       check(initial, initial, event);
     }
   expect([...required].every((entry) => visited.has(entry))).toBe(true);
@@ -135,8 +137,8 @@ it("状態機械: 会話検索の fuzzy finder の表の全組で、次の状態
           const expected = modelStep(model, event);
           const actual = stepSearch(real.state, event);
           expect({ state: actual.state, effects: actual.effects }).toEqual(expected);
-          visited.add(row(model, event));
-          model.open = expected.state.open;
+          visited.add(row(model.phase, event));
+          model.phase = expected.state.phase;
           model.query = expected.state.query;
           model.requests = expected.state.requests;
           real.state = actual.state;
@@ -151,7 +153,7 @@ it("状態機械: 会話検索の fuzzy finder の表の全組で、次の状態
         { maxCommands: 20 },
       ),
       (list) => {
-        const initial = start(true);
+        const initial = start("open");
         fc.modelRun(() => ({ model: { ...initial }, real: { state: initial } }), list);
       },
     ),
@@ -159,10 +161,10 @@ it("状態機械: 会話検索の fuzzy finder の表の全組で、次の状態
 });
 
 it("今の要求の番号と一致するときだけ、その読み取りの応答を受け取る", () => {
-  const state = start(true);
+  const state = start("open");
   expect(isSearchRequest(state, "search", 2)).toBe(true);
   expect(isSearchRequest(state, "search", 1)).toBe(false);
-  expect(isSearchRequest({ ...state, open: false }, "search", 2)).toBe(false);
+  expect(isSearchRequest({ ...state, phase: "previous" }, "search", 2)).toBe(false);
   expect(stepSearch(state, { kind: "response", slot: "search", id: 1 })).toEqual({
     state,
     effects: ["discard"],

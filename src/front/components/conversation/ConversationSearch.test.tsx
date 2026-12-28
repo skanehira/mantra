@@ -10,7 +10,44 @@ import type { ImeEngine } from "../../ime/engine";
 import { ConversationApiError } from "../../lib/conversation/api";
 import type { ConversationApi, ConversationHistory, Event } from "../../lib/conversation/types";
 import type { SearchResult } from "../../lib/lifecycle/api";
+import { conversationUrl } from "../../lib/lifecycle/rows";
 import { registerConversationSearch } from "./ConversationSearch";
+
+function mockScrollGeometry(view: EditorView) {
+  const scrollDOM = view.scrollDOM;
+  let top = 0;
+  Object.defineProperty(scrollDOM, "clientHeight", { value: 400, configurable: true });
+  Object.defineProperty(scrollDOM, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = value;
+    },
+    configurable: true,
+  });
+  scrollDOM.getBoundingClientRect = () => new DOMRect(0, 0, 400, 400);
+  view.contentDOM.getBoundingClientRect = () => new DOMRect(0, -top, 400, 400);
+  const block = (index: number) =>
+    ({
+      from: view.state.doc.line(index + 1).from,
+      top: index * 24,
+      bottom: (index + 1) * 24,
+      height: 24,
+    }) as unknown as ReturnType<typeof view.lineBlockAt>;
+  view.lineBlockAt = ((pos: number) =>
+    block(view.state.doc.lineAt(pos).number - 1)) as typeof view.lineBlockAt;
+  view.lineBlockAtHeight = ((height: number) =>
+    block(
+      Math.max(0, Math.min(view.state.doc.lines - 1, Math.floor(height / 24))),
+    )) as typeof view.lineBlockAtHeight;
+  return () => top;
+}
+
+async function settleScroll() {
+  for (let index = 0; index < 5; index += 1)
+    await act(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    });
+}
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -83,12 +120,14 @@ type Options = {
   ime?: ImeEngine;
   settle?: () => Promise<void>;
   keymap?: NonNullable<ConstructorParameters<typeof BufferController>[0]>["keymap"];
+  url?: string;
 };
 
 function mount(options: Options = {}) {
   const clock = scheduler();
   const navigate = vi.fn();
   const controller = new BufferController({
+    url: options.url ?? "/",
     navigate,
     ...(options.ime ? { ime: options.ime } : {}),
     ...(options.keymap ? { keymap: options.keymap } : {}),
@@ -107,7 +146,15 @@ function mount(options: Options = {}) {
     options.toolResultContent ?? (async () => ({ content: "" })),
   );
   const conversations = { projects, preview, toolResultContent } as unknown as ConversationApi;
-  const unregister = registerConversationSearch(controller, { search }, conversations, clock);
+  const unregister = registerConversationSearch(
+    controller,
+    { search },
+    conversations,
+    clock,
+    async (direction, id) => {
+      await controller.openExistingInNewSplit(direction, conversationUrl(id), { openUrl: true });
+    },
+  );
   cleanups.push(unregister);
   render(
     <Layout
@@ -369,6 +416,9 @@ it("履歴の 404 で候補から外して選択を空にし、ほかの候補�
     fireEvent.keyDown(app.input(), { key: "Enter" });
   });
   expect(app.navigate).not.toHaveBeenCalled();
+  await app.press("v", { ctrlKey: true });
+  expect(app.dialog()).toBeVisible();
+  expect(app.controller.splitWindows.ids()).toEqual(["w1"]);
   act(() => {
     fireEvent.click(within(dialog).getByRole("option", { name: /残る会話/ }));
   });
@@ -389,7 +439,7 @@ it("記録が 0 件のときに「表示できる発言はありません」を�
   expect(await within(app.dialog()).findByText("表示できる発言はありません")).toBeVisible();
 });
 
-it("候補を選ぶと右に履歴が出て、Ctrl+d / Ctrl+u と PgUp / PgDn でスクロールしても選択を保つ", async () => {
+it("候補を選ぶと右に履歴が出て、Ctrl+d / Ctrl+u でスクロールしても選択を保ち、PgUp / PgDn では動かず案内にも出ない", async () => {
   const app = mount({
     search: vi.fn(async () => ({
       results: [result("a", { title: "長い履歴" }), result("b", { title: "別の履歴" })],
@@ -406,6 +456,9 @@ it("候補を選ぶと右に履歴が出て、Ctrl+d / Ctrl+u と PgUp / PgDn �
   app.type("在庫");
   app.advance();
   const dialog = app.dialog();
+  expect(within(dialog).getByText("Ctrl+v 左に分割して開く")).toBeVisible();
+  expect(within(dialog).getByText("Ctrl+x 下に分割して開く")).toBeVisible();
+  expect(within(dialog).queryByText(/PgUp|PgDn/)).toBeNull();
   const buffer = await within(dialog).findByRole("textbox", { name: "バッファ" });
   const scroller = buffer.closest(".cm-editor")!.querySelector<HTMLElement>(".cm-scroller")!;
   const scrollBy = vi.fn();
@@ -419,12 +472,7 @@ it("候補を選ぶと右に履歴が出て、Ctrl+d / Ctrl+u と PgUp / PgDn �
   press("u", true);
   press("PageDown");
   press("PageUp");
-  expect(scrollBy.mock.calls).toEqual([
-    [{ top: 200 }],
-    [{ top: -200 }],
-    [{ top: 400 }],
-    [{ top: -400 }],
-  ]);
+  expect(scrollBy.mock.calls).toEqual([[{ top: 200 }], [{ top: -200 }]]);
   expect(within(dialog).getByRole("option", { name: /長い履歴/ })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -554,7 +602,7 @@ it("プレビューの開閉のボタンを Tab と Enter / Space で操作で�
   expect(app.toolResultContent).toHaveBeenCalledWith("a", 2, undefined);
 });
 
-it("画面が移るとモーダルを閉じ、候補とプレビューを破棄する", async () => {
+it("画面が移るとモーダルを閉じ、検索語と候補を残して開き直すと戻す", async () => {
   const app = mount();
   app.open();
   app.type("在庫");
@@ -564,6 +612,14 @@ it("画面が移るとモーダルを閉じ、候補とプレビューを破棄�
     await app.controller.navigate("/help");
   });
   expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull();
+  expect(app.search).toHaveBeenCalledTimes(1);
+  app.open();
+  expect(editorValue(app.input())).toBe("在庫");
+  expect(within(app.dialog()).getByRole("option", { name: /在庫の相談/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(app.search).toHaveBeenCalledTimes(1);
 });
 
 const modeBadge = () => {
@@ -860,4 +916,363 @@ it("検索欄で Ctrl+a を押すと全文が選ばれ、Backspace で消える"
   }).toEqual({ from: 0, to: 2 });
   await app.press("Backspace");
   expect(editorValue(app.input())).toBe("");
+});
+
+it("モーダルを閉じてから Space f を押し直すと検索語・候補・選んでいる候補・プレビュー (先頭の行と折りたたみ) が戻る", async () => {
+  const events: Event[] = [
+    {
+      seq: 1,
+      createdAt: 1000,
+      type: "tool_use",
+      payload: {
+        tool_use_id: "t",
+        name: "Bash",
+        input: { command: "echo" },
+        parent_tool_use_id: null,
+      },
+    },
+    {
+      seq: 2,
+      createdAt: 2000,
+      type: "tool_result",
+      payload: { tool_use_id: "t", lines: 2, bytes: 16, truncated: false, is_error: false },
+    },
+    ...Array.from({ length: 40 }, (_, index) => assistant(index + 3, `行 ${index + 3}`)),
+  ];
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("a", { title: "長い履歴" })],
+      truncated: false,
+    })),
+    preview: vi.fn(async (id: string) => history(id, events)),
+    toolResultContent: vi.fn(async () => ({ content: "一行目\n二行目" })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  const dialog = app.dialog();
+  const group = await within(dialog).findByRole("button", { name: /ツールの実行を表示/ });
+  act(() => {
+    fireEvent.click(group);
+  });
+  act(() => {
+    fireEvent.click(within(dialog).getByRole("button", { name: /結果を表示 \(2 行/ }));
+  });
+  expect(await within(dialog).findByText(/一行目/)).toBeVisible();
+  const buffer = within(dialog).getByRole("textbox", { name: "バッファ" });
+  const view = EditorView.findFromDOM(buffer)!;
+  const original = view.lineBlockAtHeight.bind(view);
+  const firstBlock = original(0);
+  view.lineBlockAtHeight = ((height: number) =>
+    height >= 24
+      ? (Object.assign(Object.create(null) as object, firstBlock, {
+          from: view.state.doc.line(22).from,
+        }) as ReturnType<typeof original>)
+      : original(height)) as typeof view.lineBlockAtHeight;
+  let top = 24;
+  Object.defineProperty(view.scrollDOM, "scrollTop", {
+    get: () => top,
+    set: (value: number) => {
+      top = value;
+    },
+    configurable: true,
+  });
+  act(() => {
+    fireEvent.scroll(view.scrollDOM);
+  });
+  act(() => {
+    fireEvent.keyDown(app.input(), { key: "Escape" });
+  });
+  expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull();
+  const clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  try {
+    app.open();
+    expect(editorValue(app.input())).toBe("在庫");
+    expect(within(app.dialog()).getByRole("option", { name: /長い履歴/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(await within(app.dialog()).findByRole("button", { name: /結果を隠す/ })).toBeVisible();
+    expect(within(app.dialog()).getByText(/一行目/)).toBeVisible();
+    const restoredBuffer = within(app.dialog()).getByRole("textbox", { name: "バッファ" });
+    const restoredView = EditorView.findFromDOM(restoredBuffer)!;
+    expect(restoredView.state.doc.lineAt(restoredView.state.selection.main.head).number - 1).toBe(
+      21,
+    );
+    const restoredTop = mockScrollGeometry(restoredView);
+    await settleScroll();
+    expect({
+      topLine:
+        restoredView.state.doc.lineAt(restoredView.lineBlockAtHeight(restoredTop()).from).number -
+        1,
+      scrollTop: restoredTop(),
+    }).toEqual({ topLine: 21, scrollTop: 21 * 24 });
+    expect(app.search).toHaveBeenCalledTimes(1);
+    expect(app.preview).toHaveBeenCalledTimes(1);
+  } finally {
+    clientHeight.mockRestore();
+  }
+});
+
+it("モーダルを閉じてから :find <語> を実行すると前の候補を捨てて <語> で検索し直す", async () => {
+  const search = vi.fn(async (query: string) => ({
+    results: [
+      result(query === "予約" ? "b" : "a", {
+        title: query === "予約" ? "予約の会話" : "在庫の会話",
+      }),
+    ],
+    truncated: false,
+  }));
+  const app = mount({ search });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /在庫の会話/ })).toBeVisible(),
+  );
+  act(() => {
+    fireEvent.keyDown(app.input(), { key: "Escape" });
+  });
+  await act(async () => {
+    await app.controller.command(":find 予約");
+  });
+  expect(editorValue(app.input())).toBe("予約");
+  expect(within(app.dialog()).queryByRole("option", { name: /在庫の会話/ })).toBeNull();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /予約の会話/ })).toBeVisible(),
+  );
+  expect(search).toHaveBeenLastCalledWith("予約", expect.any(AbortSignal));
+});
+
+it("会話の候補を Ctrl+v で左右に分割して左の新しい分割ウィンドウに開き、閉じた会話も開ける", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("closed", { title: "閉じた会話", closedAt: 5 })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /閉じた会話/ })).toBeVisible(),
+  );
+  const direction = () => {
+    const layout = app.controller.snapshot().layout;
+    return layout.kind === "split" ? layout.direction : null;
+  };
+  await app.press("v", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  await waitFor(() =>
+    expect({
+      ids: app.controller.splitWindows.ids(),
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      focused: app.controller.snapshot().splitId,
+      direction: direction(),
+    }).toEqual({
+      ids: ["w2", "w1"],
+      urls: ["/conversations/closed", "/"],
+      focused: "w2",
+      direction: "horizontal",
+    }),
+  );
+});
+
+it("会話の候補を Ctrl+x で上下に分割して下の新しい分割ウィンドウに開く", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("a", { title: "在庫の相談" })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /在庫の相談/ })).toBeVisible(),
+  );
+  const direction = () => {
+    const layout = app.controller.snapshot().layout;
+    return layout.kind === "split" ? layout.direction : null;
+  };
+  await app.press("x", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  await waitFor(() =>
+    expect({
+      ids: app.controller.splitWindows.ids(),
+      urls: app.controller.splitWindows.splits().map((split) => split.url),
+      focused: app.controller.snapshot().splitId,
+      direction: direction(),
+    }).toEqual({
+      ids: ["w1", "w2"],
+      urls: ["/", "/conversations/a"],
+      focused: "w2",
+      direction: "vertical",
+    }),
+  );
+});
+
+it("スレッドの候補と選んでいる候補が無いときは Ctrl+v / Ctrl+x を押しても何も起きない", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("t1", { kind: "thread", parentId: "c1", title: "スレッドの質問" })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  await app.press("v", { ctrlKey: true });
+  expect(app.dialog()).toBeVisible();
+  expect(app.controller.splitWindows.ids()).toEqual(["w1"]);
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /スレッドの質問/ })).toBeVisible(),
+  );
+  await app.press("v", { ctrlKey: true });
+  await app.press("x", { ctrlKey: true });
+  expect(app.dialog()).toBeVisible();
+  expect(editorValue(app.input())).toBe("在庫");
+  expect(app.controller.splitWindows.ids()).toEqual(["w1"]);
+});
+
+it("既に別の分割ウィンドウに開いている会話は新しい分割を作らずフォーカスを移し、操作中の分割で同じ URL なら画面を変えない", async () => {
+  const app = mount({
+    search: vi.fn(async () => ({
+      results: [result("a", { title: "会話 A" })],
+      truncated: false,
+    })),
+  });
+  await act(async () => {
+    await app.controller.openInNewSplit("vertical", "/conversations/a", "none");
+  });
+  act(() => {
+    app.controller.focusSplit("w1");
+  });
+  app.navigate.mockClear();
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /会話 A/ })).toBeVisible(),
+  );
+  await app.press("v", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  expect({
+    ids: app.controller.splitWindows.ids(),
+    focused: app.controller.snapshot().splitId,
+    navigate: app.navigate.mock.calls,
+  }).toEqual({ ids: ["w1", "w2"], focused: "w2", navigate: [] });
+  app.open();
+  await app.press("x", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  expect({
+    ids: app.controller.splitWindows.ids(),
+    focused: app.controller.snapshot().splitId,
+    navigate: app.navigate.mock.calls,
+  }).toEqual({ ids: ["w1", "w2"], focused: "w2", navigate: [] });
+});
+
+it("操作中の分割ウィンドウにクエリの違う URL で開いている会話を Ctrl+v で選ぶと、その会話の画面に替える", async () => {
+  const app = mount({
+    url: "/conversations/a?thread=t1",
+    search: vi.fn(async () => ({
+      results: [result("a", { title: "会話 A" })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /会話 A/ })).toBeVisible(),
+  );
+  await app.press("v", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  await waitFor(() => expect(app.navigate).toHaveBeenCalledWith("/conversations/a"));
+  expect({
+    ids: app.controller.splitWindows.ids(),
+    url: app.controller.splitUrl("w1"),
+  }).toEqual({ ids: ["w1"], url: "/conversations/a" });
+});
+
+it("（US-085）会話の検索の検索欄で未確定の文字があるときに Ctrl+v を押すと、未確定の文字を確定してから確定前に選んでいた会話を分割で開く", async () => {
+  const ime = createTestIme({ words: { にほんご: ["日本語", "二本後"] } });
+  const app = mount({
+    ime: ime.engine,
+    settle: ime.settle,
+    search: vi.fn(async (query: string) => ({
+      results: [result("a", { title: query === "日本語" ? "日本語の会話" : "在庫の会話" })],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /在庫の会話/ })).toBeVisible(),
+  );
+  await app.press("j", { ctrlKey: true });
+  await app.typeKeys("nihongo");
+  expect(app.dialog().querySelector(".cm-ime-preedit")?.textContent).toBe("にほんご");
+  await app.press("v", { ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "会話を検索" })).toBeNull());
+  await waitFor(() =>
+    expect(app.controller.splitWindows.splits().map((split) => split.url)).toEqual([
+      "/conversations/a",
+      "/",
+    ]),
+  );
+  app.open();
+  expect(editorValue(app.input())).toBe("在庫にほんご");
+  await waitFor(() =>
+    expect(app.search).toHaveBeenCalledWith("在庫にほんご", expect.any(AbortSignal)),
+  );
+});
+
+it("（US-085）会話の検索の検索欄で未確定の文字があるときに Ctrl+v を押し、確定前に選んでいた候補が無ければ確定だけして何も起きない", async () => {
+  const ime = createTestIme({ words: { にほんご: ["日本語", "二本後"] } });
+  const app = mount({ ime: ime.engine, settle: ime.settle });
+  app.open();
+  await app.press("j", { ctrlKey: true });
+  await app.typeKeys("nihongo");
+  await app.press("v", { ctrlKey: true });
+  expect(app.dialog()).toBeVisible();
+  expect(editorValue(app.input())).toBe("にほんご");
+  expect(app.controller.splitWindows.ids()).toEqual(["w1"]);
+  app.advance(150);
+  await waitFor(() => expect(app.search).toHaveBeenCalledWith("にほんご", expect.any(AbortSignal)));
+});
+
+it("（US-085）会話の検索の検索欄で未確定の文字があるときに Ctrl+v を押し、確定前に選んでいた候補がスレッドなら確定だけして何も起きない", async () => {
+  const ime = createTestIme({ words: { にほんご: ["日本語", "二本後"] } });
+  const app = mount({
+    ime: ime.engine,
+    settle: ime.settle,
+    search: vi.fn(async (query: string) => ({
+      results: [
+        result("t1", {
+          kind: "thread",
+          parentId: "c1",
+          title: query === "日本語" ? "日本語のスレッド" : "在庫のスレッド",
+        }),
+      ],
+      truncated: false,
+    })),
+  });
+  app.open();
+  app.type("在庫");
+  app.advance();
+  await waitFor(() =>
+    expect(within(app.dialog()).getByRole("option", { name: /在庫のスレッド/ })).toBeVisible(),
+  );
+  await app.press("j", { ctrlKey: true });
+  await app.typeKeys("nihongo");
+  await app.press("v", { ctrlKey: true });
+  expect(app.dialog()).toBeVisible();
+  expect(editorValue(app.input())).toBe("在庫にほんご");
+  expect(app.controller.splitWindows.ids()).toEqual(["w1"]);
+  app.advance(150);
+  await waitFor(() =>
+    expect(app.search).toHaveBeenCalledWith("在庫にほんご", expect.any(AbortSignal)),
+  );
 });

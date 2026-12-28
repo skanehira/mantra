@@ -4178,10 +4178,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
     else if ((up || down) && rows.length && !pending) setState({ ...state, picked: (picked + (up ? -1 : 1) + rows.length) % rows.length });
     else if (key === "Enter" && event.repeat) event.preventDefault();
     else if (key === "Enter" && event.target.tagName !== "BUTTON") choose(selected);
-    else if (["PageUp", "PageDown"].includes(key) && preview.current) {
-      const pane = preview.current.querySelector(".cm-scroller");
-      pane?.scrollBy({ top: pane.clientHeight * (key === "PageUp" ? -1 : 1) });
-    } else return;
+    else return;
     event.preventDefault();
   };
   if (workspace) {
@@ -4259,7 +4256,7 @@ function ResumePicker({ projects, state, setState, closed, gone, onClose, onOpen
           </div>}
         </div>
         <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
-          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <>{!pending && <><span>↑↓ 候補を選ぶ</span><span>Enter {project ? "開く" : "決める"}</span><span>Ctrl+j 日本語入力</span></>}{project && <span>PgUp / PgDn 履歴をスクロール</span>}<span>Esc 閉じる</span></>}
+          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <>{!pending && <><span>↑↓ 候補を選ぶ</span><span>Enter {project ? "開く" : "決める"}</span><span>Ctrl+j 日本語入力</span></>}{project && <span>Ctrl+d / Ctrl+u 履歴をスクロール</span>}<span>Esc 閉じる</span></>}
         </footer>
       </section>
     </div>
@@ -4282,10 +4279,7 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
     else if ((up || down) && rows.length) setState({ ...state, picked: (picked + (up ? -1 : 1) + rows.length) % rows.length });
     else if (key === "Enter" && event.repeat) event.preventDefault();
     else if (key === "Enter" && event.target.tagName !== "BUTTON" && selected) onOpen(selected.go);
-    else if (["PageUp", "PageDown"].includes(key) && preview.current) {
-      const pane = preview.current.querySelector(".cm-scroller");
-      pane?.scrollBy({ top: pane.clientHeight * (key === "PageUp" ? -1 : 1) });
-    } else return;
+    else return;
     event.preventDefault();
   };
   return (
@@ -4331,7 +4325,7 @@ function SearchPicker({ state, setState, onClose, onOpen }) {
           </div>
         </div>
         <footer className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line bg-ground px-4 py-2 text-[12px] text-muted">
-          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <><span>↑↓ 候補を選ぶ</span><span>Enter 開く</span><span>Ctrl+d / Ctrl+u 履歴をスクロール</span><span>Ctrl+j 日本語入力</span><span>Esc 閉じる</span></>}
+          {ime ? <span>Ctrl+j 日本語入力を止める</span> : <><span>↑↓ 候補を選ぶ</span><span>Enter 開く</span><span>Ctrl+v 左に分割して開く</span><span>Ctrl+x 下に分割して開く</span><span>Ctrl+d / Ctrl+u 履歴をスクロール</span><span>Ctrl+j 日本語入力</span><span>Esc 閉じる</span></>}
         </footer>
       </section>
     </div>

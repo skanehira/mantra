@@ -65,6 +65,12 @@ export type Project = {
 };
 export type EventsPage = ConversationEventsPage;
 export type ConversationHistory = { id?: string; cwd: string; events: Event[] };
+export type PreviewFolds = { groups: number[]; results: number[]; diffs: number[] };
+export type PreviewView = { topLine: number | null; folds: PreviewFolds };
+export const emptyPreviewView = (): PreviewView => ({
+  topLine: null,
+  folds: { groups: [], results: [], diffs: [] },
+});
 export type MessageResult = SendMessageResponse & {
   deliveredSeq?: number;
   retractable?: boolean;

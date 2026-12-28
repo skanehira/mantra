@@ -1,5 +1,6 @@
 import { useId, useSyncExternalStore, type ReactNode } from "react";
 import type { BufferController } from "../../buffer/controller";
+import type { SplitDirection } from "../../buffer/window-layout";
 import { ImeEditor } from "../../ime/ImeEditor";
 import { imeToggleKey, type ImeBinding } from "../../ime/input-ime";
 import type { ConversationApi } from "../../lib/conversation/types";
@@ -31,6 +32,7 @@ export function registerConversationSearch(
   lifecycle: Pick<LifecycleApi, "search">,
   conversations: ConversationApi,
   env: { now(): number; schedule(callback: () => void, ms: number): () => void },
+  openInSplit?: (direction: SplitDirection, id: string) => void | Promise<void>,
 ): () => void {
   const api: SearchPickerApi = {
     search: (query, signal) => lifecycle.search(query, signal),
@@ -51,7 +53,7 @@ export function registerConversationSearch(
   };
   const open = (query: string) => {
     if (current) {
-      current.reopen();
+      current.open(query);
       return;
     }
     const picker: SearchPicker = new SearchPicker(
@@ -61,19 +63,20 @@ export function registerConversationSearch(
       (picker) => <ConversationSearch picker={picker} />,
       {
         ime: imeBinding(),
-        keyHandler: (picker, event) =>
+        openSplit: openInSplit,
+        keyHandler: (picker, event) => {
+          const before = picker.snapshot().selected;
           handleFinderKey(event, {
             close: picker.close,
             moveFocus: (backwards) => moveFinderFocus(picker.dialog, backwards),
             move: (delta) => picker.move(delta),
             confirm: picker.confirm,
+            split: (direction) => picker.split(direction, before),
             previewPane: () => picker.previewPane,
             enterOnButton: (event) => event.target instanceof HTMLButtonElement,
             receiveIme: (event) => picker.search?.receiveKey(event) ?? false,
             editKey: (event) => picker.search?.editKey(event) ?? false,
-          }),
-        onClosed: () => {
-          if (current === picker) current = null;
+          });
         },
       },
     );
@@ -174,8 +177,9 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
           <>
             <span>↑↓ 候補を選ぶ</span>
             <span>Enter 開く</span>
+            <span>Ctrl+v 左に分割して開く</span>
+            <span>Ctrl+x 下に分割して開く</span>
             <span>Ctrl+d / Ctrl+u 履歴をスクロール</span>
-            <span>PgUp / PgDn 履歴をスクロール</span>
             {imeHint ? <span>{imeHint}</span> : null}
             <span>Esc 閉じる</span>
           </>
@@ -242,6 +246,9 @@ function ConversationSearch({ picker }: { picker: SearchPicker }) {
         onRetry={picker.retryPreview}
         preview={state.preview}
         previewKey={state.previewKey}
+        previewView={state.previewView}
+        onPreviewViewChange={picker.setPreviewView}
+        onPreviewTopLineChange={picker.setPreviewTopLine}
         loadContent={loadContent}
         highlight={terms}
         emptyMessage={searchMessages.noEvents}
