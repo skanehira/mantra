@@ -63,7 +63,7 @@ test("（US-085）入力欄の Insert で Ctrl+j を押し、nihongo と打っ�
   await capture(page, "Enter で確定し、本文に入った状態");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
-  await expect(conversation.locator(".cm-kind-speaker")).toHaveCount(1);
+  await expect(conversation.locator(".cm-line.cm-band-you")).toHaveCount(1);
   await expect(
     conversation.getByRole("textbox", { name: "バッファ" }).getByText("日本語", { exact: true }),
   ).toBeVisible();

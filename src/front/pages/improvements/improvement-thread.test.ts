@@ -20,9 +20,7 @@ const item = (extra: Partial<ImprovementItemView> = {}): ImprovementItemView => 
   ...extra,
 });
 
-const formatTime = (at: number) => `時刻:${at}`;
-
-it("あなたと AI の帯の下に、時刻と引用カードと本文と差分を変えた印を古い順に並べる", () => {
+it("あなたと AI の帯に、引用カードと本文と差分を変えた印を古い順に並べ、時刻の行は出さない", () => {
   const quote = {
     source: "diff" as const,
     path: "docs/rule.md",
@@ -63,7 +61,6 @@ it("あなたと AI の帯の下に、時刻と引用カードと本文と差分
         },
       ],
     }),
-    formatTime,
     jumpQuote: jump,
   });
   expect(
@@ -71,31 +68,93 @@ it("あなたと AI の帯の下に、時刻と引用カードと本文と差分
       kind: line.kind,
       text: line.text,
       tone: line.tone,
+      band: line.band,
       hasButton: line.inlineButton?.label,
     })),
   ).toEqual([
-    { kind: "speaker", text: "あなた", tone: undefined, hasButton: undefined },
-    { kind: "text", text: "時刻:10", tone: "muted", hasButton: undefined },
-    { kind: "note", text: "行 58〜59 を引用", tone: undefined, hasButton: "元の箇所へ" },
-    { kind: "note", text: "一行目", tone: undefined, hasButton: undefined },
-    { kind: "note", text: "二行目", tone: undefined, hasButton: undefined },
-    { kind: "text", text: "設計でも要りますか?", tone: undefined, hasButton: undefined },
-    { kind: "speaker", text: "AI", tone: undefined, hasButton: undefined },
-    { kind: "text", text: "時刻:20", tone: "muted", hasButton: undefined },
-    { kind: "text", text: "差分を変えました", tone: "done", hasButton: undefined },
-    { kind: "text", text: "要ります", tone: undefined, hasButton: undefined },
-    { kind: "text", text: "足しました", tone: undefined, hasButton: undefined },
-    { kind: "speaker", text: "AI", tone: undefined, hasButton: undefined },
-    { kind: "text", text: "時刻:30", tone: "muted", hasButton: undefined },
-    { kind: "text", text: "返信できませんでした: 理由", tone: "wait", hasButton: undefined },
+    {
+      kind: "note",
+      text: "行 58〜59 を引用",
+      tone: undefined,
+      band: "you",
+      hasButton: "元の箇所へ",
+    },
+    { kind: "note", text: "一行目", tone: undefined, band: "you", hasButton: undefined },
+    { kind: "note", text: "二行目", tone: undefined, band: "you", hasButton: undefined },
+    {
+      kind: "text",
+      text: "設計でも要りますか?",
+      tone: undefined,
+      band: "you",
+      hasButton: undefined,
+    },
+    {
+      kind: "text",
+      text: "差分を変えました",
+      tone: "done",
+      band: "ai",
+      hasButton: undefined,
+    },
+    { kind: "text", text: "要ります", tone: undefined, band: "ai", hasButton: undefined },
+    { kind: "text", text: "足しました", tone: undefined, band: "ai", hasButton: undefined },
+    {
+      kind: "text",
+      text: "返信できませんでした: 理由",
+      tone: "wait",
+      band: "ai",
+      hasButton: undefined,
+    },
   ]);
   const head = lines.find((line) => line.inlineButton !== undefined);
   head?.inlineButton?.run();
   expect(jump).toHaveBeenCalledWith(quote);
 });
 
+it("AI の返信の最初の本文の行にだけ「•」の印を付け、2 行目以降と開発者の行には付けない", () => {
+  const lines = buildThreadLines({
+    item: item({
+      comments: [
+        {
+          id: "c1",
+          author: "developer",
+          body: "直して",
+          quote: null,
+          changedDiff: false,
+          failed: false,
+          createdAt: 1,
+        },
+        {
+          id: "c2",
+          author: "ai",
+          body: "直しました\nほかの行",
+          quote: null,
+          changedDiff: true,
+          failed: false,
+          createdAt: 2,
+        },
+        {
+          id: "c3",
+          author: "ai",
+          body: "返信できませんでした",
+          quote: null,
+          changedDiff: false,
+          failed: true,
+          createdAt: 3,
+        },
+      ],
+    }),
+  });
+  expect(lines.map((line) => ({ id: line.id, aiBullet: line.aiBullet === true }))).toEqual([
+    { id: "thread:c1:body:0", aiBullet: false },
+    { id: "thread:c2:changed", aiBullet: false },
+    { id: "thread:c2:body:0", aiBullet: true },
+    { id: "thread:c2:body:1", aiBullet: false },
+    { id: "thread:c3:body:0", aiBullet: true },
+  ]);
+});
+
 it("コメントが 0 件なら案内を出し、返信中は返信中の表示を出す", () => {
-  expect(buildThreadLines({ item: item(), formatTime }).map((line) => line.text)).toEqual([
+  expect(buildThreadLines({ item: item() }).map((line) => line.text)).toEqual([
     "まだコメントはありません。変更の行を選んで Space q 質問 / Space c 指示 を押すか、i でコメントを書くと、AI が返信します",
   ]);
   const replying = buildThreadLines({
@@ -113,12 +172,12 @@ it("コメントが 0 件なら案内を出し、返信中は返信中の表示�
         },
       ],
     }),
-    formatTime,
   });
   expect(replying.at(-1)).toMatchObject({
     text: "◌ AI が返信しています…",
     tone: "doing",
     status: true,
+    band: "ai",
   });
 });
 

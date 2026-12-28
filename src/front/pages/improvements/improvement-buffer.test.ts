@@ -508,6 +508,15 @@ it("前回の反映の失敗と会話とコンフリクトの知らせを出し�
   expect(texts(view.lines)).toContain("コンフリクトを自動で直して提案しなおしました");
   expect(texts(view.lines)).toContain("直して");
   expect(texts(view.lines)).toContain("差分を変えました");
+  expect(
+    view.lines
+      .filter((line) => line.id?.startsWith("failure:"))
+      .map((line) => ({ id: line.id, aiBullet: line.aiBullet === true })),
+  ).toEqual([
+    { id: "failure:body:m1:0", aiBullet: false },
+    { id: "failure:changed:m2", aiBullet: false },
+    { id: "failure:body:m2:0", aiBullet: true },
+  ]);
   const menus = view.lines.filter((line) => line.group === "lastApply");
   expect(menus.map((line) => line.cols?.[0])).toEqual([
     "もう一度反映する",

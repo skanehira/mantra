@@ -521,6 +521,12 @@ input, textarea, select { color:var(--ink); }
 .sn .nf { flex-shrink:0; }
 .sn-label .nf { color:var(--muted); }
 
+/* スクロールバーを隠す。画像の並び (横に送る行) だけは残す */
+*::-webkit-scrollbar { display: none; }
+.cm-line.app-shotrow-cm::-webkit-scrollbar, .app-mdimage::-webkit-scrollbar, .app-qimg::-webkit-scrollbar { display: block; height: 8px; }
+.cm-line.app-shotrow-cm::-webkit-scrollbar-thumb, .app-mdimage::-webkit-scrollbar-thumb, .app-qimg::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+/* 会話の発言の札: あなたと AI の札は出さず、mantra と定期タスクだけ小さな文字で出す */
+.cm-line.app-speaker-label { font-size: 12px; line-height: 18px; color: var(--muted); padding-top: 12px; padding-bottom: 2px; }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
@@ -1446,27 +1452,18 @@ function ImpCQuote({ head, lines, more, jump, numbered, firstNo = 1 }) {
   );
 }
 
-function ImpCYou({ time, children }) {
+function ImpCYou({ children }) {
   return (
-    <div className="ml-2 mr-4 rounded-r-md border-l-[3px] border-accent bg-raised py-1 pr-4 pl-3">
-      <div className="flex flex-wrap items-center gap-x-2 text-[12px]">
-        <ImpCBadge tone="you">あなた</ImpCBadge>
-        <span className="text-muted">{time}</span>
-      </div>
-      <div className="mt-0.5 text-[15px] leading-6">{children}</div>
+    <div className="mx-1 bg-raised py-1 pr-3">
+      <div className="mt-0.5 text-[15px] leading-6"><p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">›</span>{children}</p></div>
     </div>
   );
 }
 
-function ImpCAi({ time, changedDiff, children }) {
+function ImpCAi({ changedDiff, children }) {
   return (
-    <div className="ml-2 rounded-r-md border-l-[3px] border-[#1a1d2447] py-1 pr-4 pl-3">
-      <div className="flex flex-wrap items-center gap-x-2 text-[12px]">
-        <ImpCBadge tone="ai">AI</ImpCBadge>
-        <span className="text-muted">{time}</span>
-        {changedDiff ? <ImpCBadge tone="done">差分を変えました</ImpCBadge> : null}
-      </div>
-      <div className="mt-0.5 text-[15px] leading-6">{children}</div>
+    <div className="pr-3 py-1">
+      <div className="mt-0.5 text-[15px] leading-6"><p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>{children}{changedDiff ? <span className="ml-1"><ImpCBadge tone="done">差分を変えました</ImpCBadge></span> : null}</p></div>
     </div>
   );
 }
@@ -2787,17 +2784,32 @@ class MermaidWidget extends WidgetType {
     return box;
   }
 }
-function decorate(lines, doc, demo) {
+function decorate(lines, doc, demo, marks) {
   const b = new RangeSetBuilder();
   let mine = false;
   lines.forEach((l, n) => {
     const line = doc.line(n + 1);
-    /* 発言の持ち主を、次の発言者の行まで引き継ぐ。持ち主ごとに左の帯と地の色を変える */
-    if (l.k === "you" || l.k === "ai") mine = l.k; else if (END.has(l.k)) mine = false;
+    /* 発言の持ち主を、次の発言者の行まで引き継ぐ。あなたは地の色の箱、AI は地も線もなし */
+    const label = l.k === "you" || l.k === "ai" ? l.t : null;
+    const hiddenSpeaker = label === "あなた" || label === "AI";
+    const specialSpeaker = label === "mantra" || label === "定期タスク";
+    const labelSpeaker = label !== null && !hiddenSpeaker;
+    if (l.k === "you" || l.k === "ai") mine = specialSpeaker ? "you" : l.k; else if (END.has(l.k)) mine = false;
+    if (hiddenSpeaker) {
+      b.add(line.from, line.from, Decoration.line({ class: "app-speaker-hidden" }));
+      if (line.to > line.from) b.add(line.from, line.to, Decoration.replace({}));
+      return;
+    }
     const body = (x) => x && !END.has(x.k) && x.k !== "you" && x.k !== "ai" && x.k !== "act";
     const own = mine && body(l) ? ` app-${mine}` + (!body(lines[n - 1]) ? " app-turn-a" : "") + (!body(lines[n + 1]) ? " app-turn-z" : "") : "";
+    const prevL = lines[n - 1];
+    const lineMark = marks?.[n];
+    const aiText = mine === "ai" && (l.k === "text" || l.k === "ask");
+    const aiBullet = aiText && !lineMark && (l.k === "ask" ? true : !(prevL && prevL.k !== "you" && prevL.k !== "ai" && (prevL.k === "text" || prevL.k === "ask")));
+    const simpleCls = (labelSpeaker ? " app-speaker-label" : "") + (aiText ? " app-ai-text" : "") + (aiBullet ? " app-ai-bullet" : "") + (lineMark ? " app-mark" : "");
     const baseStyle = (padTop(lines, n) || padBottom(lines, n) ? `padding-top:${PAD[l.k] || 0}px` + gapStyle(lines, n) : "") + (l.lineStyle ? (padTop(lines, n) || padBottom(lines, n) ? ";" : "") + l.lineStyle : "");
     const attrs = { ...(baseStyle ? { style: baseStyle } : {}),
+      ...(lineMark ? { "data-mark": lineMark } : {}),
       ...(l.change || (l.k === "shot") ? { "data-sketch-change": l.change || "153:ツールの結果の画像" } : {}),
       ...(demo === "visual" && l.id === "d1" ? { "data-sketch-change": "165:文字単位の選択" } : {}) };
     /* 画像の行は、続く画像の行のあいだの改行と行の文字を隠して 1 つの表示行にし、行ごとの画像を横に並べる。並びに入りきらない分は横にスクロールする */
@@ -2841,7 +2853,7 @@ function decorate(lines, doc, demo) {
       return;
     }
     const qcCls = l.qc ? " app-qline" + ((l.qfirst || l.qhead) ? " app-qline-a" : "") + (l.qhead ? " app-qline-head" : "") + (!lines[n + 1]?.qc ? " app-qline-z" : "") + (l.qmore ? " app-qline-more" : "") + (l.qbtn ? " app-qline-act" : "") + (l.qcodeLine ? " font-mono text-[13px] whitespace-pre" : "") : "";
-    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : "") + (l.mdCodePad ? ` app-md-code-pad app-md-code-${l.mdCodePad}` : "") + (!l.qc && (l.t || "").startsWith("• ") ? " app-md-list" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
+    b.add(line.from, line.from, Decoration.line({ class: (LINE[l.k] || "") + own + simpleCls + qcCls + (l.qhit ? " app-qhit" : "") + (l.mdCode ? " app-md-code" : "") + (l.mdCodePad ? ` app-md-code-pad app-md-code-${l.mdCodePad}` : "") + (!l.qc && (l.t || "").startsWith("• ") ? " app-md-list" : ""), ...(Object.keys(attrs).length ? { attributes: attrs } : {}) }));
     if (l.spans) for (const [from, to, style] of l.spans) b.add(line.from + from, line.from + to, Decoration.mark({ attributes: { style } }));
     if (l.k === "related") b.add(line.from, line.to, Decoration.mark({ class: "text-accent underline underline-offset-4 cursor-pointer" }));
     if (l.bold) b.add(line.from + l.bold[0], line.from + l.bold[1], Decoration.mark({ class: "font-bold" }));
@@ -2854,7 +2866,7 @@ function decorate(lines, doc, demo) {
     if (l.mdImage) b.add(line.to, line.to, Decoration.widget({ widget: new MdImageWidget("変更後 (予約の一覧)"), block: true, side: 1 }));
     if (l.qimgs && l.k !== "act") b.add(line.to, line.to, Decoration.widget({ widget: new QImageWidget(l.qimgs, { ask: true }), block: true, side: 1 }));
     if (l.mermaid) b.add(line.to, line.to, Decoration.widget({ widget: new MermaidWidget(l.mermaid === "tall" ? MERMAID_TALL : MERMAID_STEPS), block: true, side: 1 }));
-    if ((l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
+    if (false && (l.k === "you" || l.k === "ai") && line.length) b.add(line.from, line.to, Decoration.mark({ class: "inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink") }));
     if (l.k === "bar") { let p = line.from; l.parts.forEach((w, m) => { if (w) b.add(p, p + w, Decoration.mark({ class: BAR[m] })); p += w; }); }
     else if (l.k === "flow") { let p = line.from; l.parts.forEach(([st, t]) => { b.add(p, p + t.length + 2, Decoration.mark({ class: st === "doing" ? "text-ink font-bold" : st === "done" ? "text-ink" : "" })); b.add(p, p + 1, Decoration.mark({ class: ST[st][1] })); p += t.length + 2 + 5; }); }
     else if (l.cols) {
@@ -2873,7 +2885,7 @@ const SANS = '"Zen Kaku Gothic New","Hiragino Sans",sans-serif', MONO = '"Cica",
 /* ウィンドウの種類ごとの文字の大きさと行の高さ (px)。list = 一覧、table = 表の形の画面、無印 = 会話や文書 */
 const SIZE = { tree: [13, 26], list: [14, 26], table: [14, 26], right: [13, 22], prompt: [15, 24], main: [15, 24] };
 const SIGN_W = { list: 24, tree: 16, right: 16, main: 20, table: 20 };
-const THEME = (side) => EditorView.theme({
+const THEME = (side, conv = false) => EditorView.theme({
   "&": { flex: "1", minHeight: "0", color: "var(--ink)", backgroundColor: "transparent", fontSize: SIZE[side][0] + "px" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: SANS, lineHeight: SIZE[side][1] + "px", padding: side === "prompt" ? "4px 0" : "4px 0 24px" },
@@ -2958,6 +2970,30 @@ const THEME = (side) => EditorView.theme({
   "&:not(.cm-focused) .cm-fat-cursor": { background: "none !important", outline: "none !important", color: "inherit !important" },
   ".cm-panels": { backgroundColor: "var(--ground)", color: "var(--ink)", borderTop: "1px solid var(--line)" },
   ".cm-vim-panel": { padding: "4px 12px", fontSize: "13px", fontFamily: MONO }, ".cm-vim-panel input": { color: "var(--ink)", background: "transparent" }, ".cm-vim-message": { color: "var(--muted) !important" },
+  ...(conv ? {
+    ".cm-line": { padding: "0" },
+    ".cm-gutters": { display: "none" },
+    ".cm-line.app-you": { backgroundColor: "var(--raised)", boxShadow: "none", borderRadius: "0", marginLeft: "3px", marginRight: "3px", position: "relative", paddingLeft: "10px", paddingRight: "12px" },
+    ".cm-line.app-ai": { boxShadow: "none", paddingLeft: "10px", marginLeft: "3px", marginRight: "3px", position: "relative" },
+    ".cm-line.app-ai.app-ai-text": { paddingLeft: "10px", position: "relative" },
+    ".cm-line.app-ai.app-ai-bullet::before": { content: '"•"', position: "absolute", left: "0", top: "0", color: "var(--muted)" },
+    ".cm-line.app-you.app-turn-a:not(.app-qline):not(.app-mark)::before": { content: '"›"', position: "absolute", left: "0", top: "0", color: "var(--muted)", fontWeight: "500" },
+    ".cm-line.app-you.app-turn-a, .cm-line.app-you.app-turn-z": { borderRadius: "0" },
+    ".cm-line.app-mark::before": { content: "attr(data-mark)", position: "absolute", left: "0", top: "0", color: "var(--accent)", fontWeight: "700", fontSize: "12px" },
+    ".cm-line.app-shotrow-cm": { padding: "4px 16px 8px 10px", marginLeft: "3px", marginRight: "3px" },
+    ".cm-line:not(.app-you):not(.app-ai):not(.app-qrow-cm)": { paddingLeft: "0", paddingRight: "0", marginLeft: "3px", marginRight: "3px" },
+    ".cm-line.app-qrow-cm": { paddingLeft: "10px", paddingRight: "0", marginLeft: "3px", marginRight: "3px" },
+    ".cm-line.app-qrow-cm.cm-activeLine::before": { left: "0px" },
+    ".cm-line.app-qrow-cm.app-ai.cm-activeLine::before": { left: "0px" },
+    ".app-mermaid, .app-qimg, .app-mdimage": { boxShadow: "none", marginLeft: "3px" },
+    ".app-qimg, .app-qimg-ask": { paddingLeft: "10px" },
+    ".cm-line.app-you.app-md-code, .cm-line.app-you.app-md-code-pad": { backgroundPosition: "10px 0", backgroundSize: "calc(100% - 22px) 100%", paddingLeft: "26px", paddingRight: "28px" },
+    ".cm-line.app-ai.app-md-code, .cm-line.app-ai.app-md-code-pad": { backgroundPosition: "10px 0", backgroundSize: "calc(100% - 10px) 100%", paddingLeft: "26px", paddingRight: "16px" },
+    ".cm-line.app-you.app-md-list": { paddingLeft: "calc(10px + 2em)" },
+    ".cm-line.app-ai.app-md-list": { paddingLeft: "calc(10px + 2em)" },
+    ".cm-line.app-speaker-hidden": { height: "12px", lineHeight: "0", padding: "0", overflow: "hidden", fontSize: "0" },
+    ".cm-line.app-qrow-cm.app-ai": { boxShadow: "none" },
+  } : {}),
 });
 
 /* カーソルを置けない行: 発言者の札、区切り、見出し、空の行 (開ける見出しは除く)。カーソルは文字のある行にだけ置ける */
@@ -2966,7 +3002,7 @@ const NOCUR = (l) => !!l && (l.k === "stockband" || l.k === "you" || l.k === "ai
 const POS = load("pos", {});
 window.addEventListener("pagehide", () => save("pos", POS));
 const modeName = (e) => e.mode === "visual" ? { linewise: "VISUAL LINE", blockwise: "VISUAL BLOCK" }[e.subMode] || "VISUAL" : e.mode === "insert" ? "INSERT" : e.mode === "replace" ? "REPLACE" : "NORMAL";
-function Buffer({ lines, marks, side, crash, posKey, startLine, demo, act, onKeys, onMode, onView, onFocus, onLine }) {
+function Buffer({ lines, marks, side, crash, posKey, startLine, demo, act, onKeys, onMode, onView, onFocus, onLine, conv = false }) {
   if (crash) throw new Error("demo");
   const host = useRef(null), view = useRef(null), latest = useRef({}), lastKey = useRef("");
   const [bufferMode, setBufferMode] = useState("NORMAL");
@@ -2979,7 +3015,7 @@ function Buffer({ lines, marks, side, crash, posKey, startLine, demo, act, onKey
       extensions: [vim(), signGutter(lines, marks),
         drawSelection(), highlightActiveLine(), EditorView.lineWrapping, EditorState.allowMultipleSelections.of(true),
         EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.changeFilter.of(() => false),
-        EditorView.contentAttributes.of({ tabindex: posKey ? "0" : "-1", "aria-label": "バッファ" }), EditorView.decorations.of(decorate(lines, doc, demo)), THEME(side),
+        EditorView.contentAttributes.of({ tabindex: posKey ? "0" : "-1", "aria-label": "バッファ" }), EditorView.decorations.of(decorate(lines, doc, demo, marks)), THEME(side, conv),
         EditorView.domEventHandlers({ focus: () => { latest.current.onFocus?.(); }, dblclick: () => { latest.current.act?.("enter"); } }),
         /* 読み取り専用なので入力モードには入れない。i と a は入力欄を開き、dd と cc はストックの取り消しと編集に使う。Vim より先にキーを見る */
         Prec.highest(EditorView.domEventHandlers({ keydown: (e, w) => {
@@ -3018,7 +3054,8 @@ function Buffer({ lines, marks, side, crash, posKey, startLine, demo, act, onKey
     /* 開いたときのカーソルは、見出しではなく最初の中身の行に置く */
     const top = Math.max(0, lines.findIndex((l) => !["head", "sect"].includes(l.k) && !NOCUR(l)));
     let at0 = startLine || top; while (at0 < lines.length - 1 && NOCUR(lines[at0])) at0 += 1; while (at0 > 0 && NOCUR(lines[at0])) at0 -= 1;
-    const demoLine = demo && first.line(lines.findIndex((line) => line.id === "d1") + 1);
+    const demoIdx = lines.findIndex((line) => line.id === "d1");
+    const demoLine = demo && demoIdx >= 0 ? first.line(demoIdx + 1) : null;
     const head = demoLine ? demoLine.from + 4 : (posKey ? POS[posKey] : undefined) ?? first.line(Math.min(at0 + 1, first.lines)).from;
     view.current = new EditorView({ parent: host.current, state: make(head) });
     if (startLine) view.current.dispatch({ effects: EditorView.scrollIntoView(head, { y: "start" }) });
@@ -3073,7 +3110,7 @@ function ItemBody({ l, cur, onFieldText, onFieldSave, onFieldCancel }) {
       {l.noteError && <span className="ml-3 text-[12px] text-wait">{l.noteError}</span>}
     </>;
   }
-  if (l.k === "you" || l.k === "ai") return <span className={"inline-block rounded px-1.5 leading-4 text-[12px] font-bold " + (l.k === "you" ? "bg-accent text-surface" : "bg-raised text-ink")}>{l.t}</span>;
+  if (l.k === "you" || l.k === "ai") return l.t === "あなた" || l.t === "AI" ? null : <span className="text-[12px] text-muted">{l.t}</span>;
   if (l.k === "bar") { let p = 0; return l.parts.map((w, m) => { p += w; return w ? <span key={m} className={BAR[m]}>{"━".repeat(w)}</span> : null; }); }
   if (l.cols) return colsOf(l).map((c, m) => {
     const w = colW(l.of || l.k, m), at = l.st && m === 0 ? l.d * 4 : -1;
@@ -6037,7 +6074,7 @@ function PC() {
                   range={fieldOpen ? [mainMenu.findIndex((l) => l.opt), mainMenu.length - 1 - [...mainMenu].reverse().findIndex((l) => l.opt)] : undefined}
                   startLine={v.s === "help" && v.helpAt !== undefined ? v.helpAt : fieldStart ?? undefined}
                   onFieldText={(t) => setFieldEdit((e) => (e ? { ...e, text: t } : e))} onFieldSave={saveEdit} onFieldCancel={cancelEdit} {...bufProps("main")} />
-              : <Buffer key={key} side={side} posKey={key} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionImages || v.questionShared ? mainMenu.findIndex(l => l.k === "ask") : v.questionDemo || v.questionSingle ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
+              : <Buffer key={key} side={side} posKey={key} conv={v.s === "conv"} lines={mainMenu} marks={v.s === "home" ? listMarks(mainLines) : marks} crash={crash} demo={bufferDemo} startLine={v.questionImages || v.questionShared ? mainMenu.findIndex(l => l.k === "ask") : v.questionDemo || v.questionSingle ? mainMenu.findIndex(l => l.k === "act" && l.qbtn) : v.created === "source" || v.handoff ? mainMenu.findIndex(l => l.k === "related") : toolResultsDemo || mdImagesDemo || mermaidDemo || userMdDemo ? 0 : hasUnread(v) ? at("unread") : working ? (chatWorking && v.s === "conv" ? WORKING_CHAT.length : thinking ? WORKING_THINKING.length : WORKING.length) - 1 : 0} {...bufProps("main")} />}
           </Boundary>
           {waitingShown && <WaitingStrip unresponsive={waiting === "unresponsive"} command={waiting === "command"} />}
         </Frame>
@@ -6521,18 +6558,16 @@ function PhoneSearchSheet() {
           <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 truncate text-[16px] font-bold">予約 API の壁打ち</h2><button className="min-h-11 px-2 text-[15px] font-bold text-accent">開く</button></div>
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
-          <p className="ml-auto w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">{mark("在庫の引き当ても同じ API でやりたい。")}</p>
-          <div className="mt-3 border-l-2 border-line pl-3 space-y-1">
-            <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>
-            <p>{mark("在庫の引き当ては、予約の作成と同じトランザクションで行います。")}</p>
+          <p className="ml-auto w-fit max-w-[85%] bg-raised px-3 py-2">{mark("在庫の引き当ても同じ API でやりたい。")}</p>
+          <div className="mt-3 space-y-1">
+            <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>{mark("在庫の引き当ては、予約の作成と同じトランザクションで行います。")}</p>
             <p>{mark("在庫が足りないときは、予約を作らずにエラーを返します。")}</p>
             <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。</p>
             <p>決めてほしいことが 2 つあります。</p>
           </div>
-          <p className="ml-auto mt-3 w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">取り消しはいつまでできる?</p>
-          <div className="mt-3 border-l-2 border-line pl-3 space-y-1">
-            <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 4分前</div>
-            <p>開始の 24 時間前までとします。過ぎたら店舗への連絡を案内します。</p>
+          <p className="ml-auto mt-3 w-fit max-w-[85%] bg-raised px-3 py-2">取り消しはいつまでできる?</p>
+          <div className="mt-3 space-y-1">
+            <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>開始の 24 時間前までとします。過ぎたら店舗への連絡を案内します。</p>
           </div>
         </div>
       </div>
@@ -6544,9 +6579,9 @@ function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2
   const row = "w-full min-h-[44px] px-0 py-2 text-left text-[15px] flex items-start gap-2 disabled:text-muted";
   return (
     <div className="divide-y divide-line">
-      <div className="divide-y divide-line border-l-2 border-line pl-3">
+      <div className="divide-y divide-line">
         <div className="py-2">
-          <p className="font-bold">{CONV[at("q1")].t}</p>
+          <p className="relative pl-2 font-bold"><span className="absolute left-0 top-0 select-none font-normal text-muted" aria-hidden="true">•</span>{CONV[at("q1")].t}</p>
           <div className="mt-1 divide-y divide-line">
             {[["A", "1 分ごとの定期処理で戻す", "1 分ごとに期限切れの引き当てを戻す", "推奨"], ["B", "次の引き当てのときに戻す", "次の引き当てのときに戻す", ""]].map(([k, t, d, tag]) => (
               <button key={k} disabled={!!ans} onClick={() => setPick(pick === k ? null : k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : "active:bg-raised"}`}>
@@ -6558,7 +6593,7 @@ function PhoneQuestionBlock({ ans, pick, setPick, free1, setFree1, a1, setA1, a2
           {ans && a1.trim() && <p className="mt-1 text-[14px]">→ あなたの回答: {a1}</p>}
         </div>
         <div className="py-2">
-          <p className="font-bold">{CONV[at("q2")].t}</p>
+          <p className="relative pl-2 font-bold"><span className="absolute left-0 top-0 select-none font-normal text-muted" aria-hidden="true">•</span>{CONV[at("q2")].t}</p>
           {ans ? <p className="mt-1 text-[14px]">→ あなたの回答: {a2 || "(答えていない)"}</p> : <textarea aria-label="Q2 への回答" rows={2} value={a2} onChange={(e) => setA2(e.target.value)} placeholder="回答を書く" className="mt-2 w-full rounded-lg border border-line bg-ground px-3 py-2 text-[16px] leading-6" />}
         </div>
       </div>
@@ -6577,10 +6612,10 @@ function PhoneQuestionSingleBlock({ ans, pick, setPick, free, setFree, a1, setA1
   const send = (choice) => { if (choice) setPick(choice); onSend(choice); };
   return (
     <div className="divide-y divide-line">
-      <div className="divide-y divide-line border-l-2 border-line pl-3">
+      <div className="divide-y divide-line">
         <div className="py-2">
           {ans && <p className="py-2 text-xs font-bold text-done">回答済み</p>}
-          <p className="font-bold">{CONV[at("q1")].t}</p>
+          <p className="relative pl-2 font-bold"><span className="absolute left-0 top-0 select-none font-normal text-muted" aria-hidden="true">•</span>{CONV[at("q1")].t}</p>
           <div className="mt-1 divide-y divide-line">
             {[["A", "1 分ごとの定期処理で戻す", "1 分ごとに期限切れの引き当てを戻す", "推奨"], ["B", "次の引き当てのときに戻す", "次の引き当てのときに戻す", ""]].map(([k, t, d, tag]) => (
               <button key={k} type="button" disabled={!!ans} onClick={() => send(k)} aria-pressed={pick === k} className={`${row} ${pick === k ? "bg-sel" : ""}`}>
@@ -6619,10 +6654,10 @@ function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1
   const offsetOf = (o) => optionEntries.slice(0, optionEntries.indexOf(o)).reduce((n, x) => n + x.imgs.length, 0);
   return (
     <div className="divide-y divide-line">
-      <div className="divide-y divide-line border-l-2 border-line pl-3">
+      <div className="divide-y divide-line">
         <div className="py-2">
           {ans && <p className="py-2 text-xs font-bold text-done">回答済み</p>}
-          <p className="font-bold">Q1. {shared ? "この画面の構成でよいですか?" : "改善案の画面 (PC) の構成を 3 案のどれにしますか?"}</p>
+          <p className="relative pl-2 font-bold"><span className="absolute left-0 top-0 select-none font-normal text-muted" aria-hidden="true">•</span>Q1. {shared ? "この画面の構成でよいですか?" : "改善案の画面 (PC) の構成を 3 案のどれにしますか?"}</p>
           {shared && <div className="mt-1" data-sketch-change="question-images:質問全体の画像"><PImgs list={PHONE_Q_IMGS.q} num={false} thumb alts={["質問の画像 1 / 1"]} onOpen={(k) => onOpen(PHONE_Q_IMGS.q, k)} /></div>}
           <div className="mt-1 divide-y divide-line">
             {(shared ? [{ k: "A", t: "このままでよい", d: "いまの画面の構成のまま進めます。", tag: "推奨", imgs: null }, { k: "B", t: "変えたい", d: "変えたい点を入力欄に書きます。", tag: "", imgs: null }] : options).map((o) => (
@@ -6859,9 +6894,8 @@ function Phone() {
         <Bar title={s.x.title} sub={`${s.x.project} · ${s.x.mergeApproval ? "マージ承認" : s.x.sect === "作業中" ? "AI が作業中 · " + s.x.why.split(" · ")[0] : s.x.handoff === "design" ? "設計完了" : s.x.worktreePrep === "preparing" ? "worktree を作成中" : s.x.worktreePrep === "failed" ? "worktree を作成できませんでした" : "返事を待っています"}`} right={<>{s.x.sect === "作業中" && !s.x.mergeApproval && <button className="h-11 px-3 rounded-lg border border-wait text-wait text-[13px] font-bold shrink-0" onClick={() => say("AI を止めました。作業は保存され、指示待ちになります", () => setMsg(null))}>止める</button>}{s.x.scheduleClock && <IconBtn label="定期タスク 2 件" d={ICONS.clock} onClick={() => setSheet("schedule")} tone="text-muted" />}<IconBtn label="この会話" d={ICONS.more} onClick={() => setSheet("more")} /></>} />
         {s.x.mergeApproval ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
-            <div className="border-l-2 border-line pl-3 space-y-2">
-              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 3分前</div>
-              <p>文字コードの判定を直し、テストを通しました。</p>
+            <div className="space-y-2">
+              <p><span className="mr-1 select-none text-muted" aria-hidden="true">•</span>文字コードの判定を直し、テストを通しました。</p>
               <p>変更後の画面です。</p>
               <PImgs list={P_SHOTS.md} num={false} mark="phone-img:Markdown の画像" onOpen={() => setViewer({ list: P_SHOTS.md, k: 0, descs: ["注文 CSV の画面"] })} />
               <p>API の結果です。</p>
@@ -6932,9 +6966,8 @@ function Phone() {
           </div>
         ) : s.x.questionImages ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
-            <div className="border-l-2 border-line pl-3 space-y-2">
-              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
-              <p>改善案の画面の構成を決めてください。</p>
+            <div className="space-y-2">
+              <p><span className="mr-1 select-none text-muted" aria-hidden="true">•</span>改善案の画面の構成を決めてください。</p>
             </div>
             <div className="mt-3">
               <PhoneQuestionImagesBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} shared={s.x.questionShared === true} onOpen={(list, k, descs) => setViewer({ list, k, ...(descs ? { descs } : {}) })} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
@@ -6942,9 +6975,8 @@ function Phone() {
           </div>
         ) : s.x.questionSingle ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
-            <div className="border-l-2 border-line pl-3 space-y-2">
-              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
-              <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。戻し方を決めてください。</p>
+            <div className="space-y-2">
+              <p><span className="mr-1 select-none text-muted" aria-hidden="true">•</span>引き当ての期限は 30 分とし、過ぎたら自動で戻します。戻し方を決めてください。</p>
             </div>
             <div className="mt-3">
               <PhoneQuestionSingleBlock ans={ans} pick={pick} setPick={setPick} free={free1} setFree={setFree1} a1={a1} setA1={setA1} onSend={(choice) => { setAns(true); say(choice ? "選択肢を選ぶと、そのまま回答を送りました" : "確定を押すと、そのまま回答を送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
@@ -6952,9 +6984,8 @@ function Phone() {
           </div>
         ) : s.x.questionDemo ? (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6" style={{ overflow: "auto" }}>
-            <div className="border-l-2 border-line pl-3 space-y-2">
-              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前</div>
-              <p>引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。</p>
+            <div className="space-y-2">
+              <p><span className="mr-1 select-none text-muted" aria-hidden="true">•</span>引き当ての期限は 30 分とし、過ぎたら自動で戻します。決めてほしいことが 2 つあります。</p>
             </div>
             <div className="mt-3">
               <PhoneQuestionBlock ans={ans} pick={pick} setPick={setPick} free1={free1} setFree1={setFree1} a1={a1} setA1={setA1} a2={a2} setA2={setA2} onSend={() => { setAns(true); say("回答を 1 通にまとめて送りました"); }} onCancel={() => say("質問をキャンセルしました")} />
@@ -6971,8 +7002,7 @@ function Phone() {
           </button>
         </div>
         <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
-          <div className="text-[12px] text-muted text-right mb-1"><span className="font-bold text-accent">あなた</span> · 8分前</div>
-          {userMd === "quote" ? <div className="ml-auto w-[85%] break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">
+          {userMd === "quote" ? <div className="ml-auto w-[85%] break-words bg-raised px-3 py-2">
               <div data-sketch-change="quote:薄いグレーの囲みと元の箇所へ" className="my-1 select-none rounded-md bg-ground px-2.5 py-2">
                 <div className="border-l-2 border-line pl-2">
                   <div className="text-[13px] leading-relaxed text-muted">
@@ -6987,19 +7017,19 @@ function Phone() {
               </div>
               <p>これは対応なしでよい</p>
             </div>
-          : userMd ? <div className="ml-auto w-[85%] break-words rounded-xl rounded-tr-sm bg-sel px-3 py-2">
+          : userMd ? <div className="ml-auto w-[85%] break-words bg-raised px-3 py-2">
               <p>{USER_MD_SRC[0]}</p>
-              <pre data-sketch-change="usermd:コードブロック" className="my-1 whitespace-pre overflow-x-auto bg-raised px-2 font-mono text-[13px] leading-6">{USER_MD_SRC.slice(2, 5).join("\n")}</pre>
+              <pre data-sketch-change="usermd:コードブロック" className="my-1 whitespace-pre overflow-x-auto bg-ground px-2 font-mono text-[13px] leading-6">{USER_MD_SRC.slice(2, 5).join("\n")}</pre>
               <p data-sketch-change="usermd:強調"><b>残りの手順</b>は次の 2 つ。</p>
               <p data-sketch-change="usermd:箇条書き">• テストを流す</p>
               <p>• 結果を報告する</p>
             </div>
-            : <p className="ml-auto w-fit max-w-[85%] rounded-xl rounded-tr-sm bg-sel px-3 py-2">{CONV[at("mine")].t}</p>}
+            : <p className="ml-auto w-fit max-w-[85%] bg-raised px-3 py-2">{CONV[at("mine")].t}</p>}
           <PImgs list={P_SHOTS.sent} right mark="phone-img:送った画像" onOpen={(k) => setViewer({ list: P_SHOTS.sent, k })} />
           {fresh === goKey(s.x.go) ? <div className="flex items-center gap-3 text-[12px] text-accent font-medium my-3"><span className="h-px flex-1 bg-line" />ここから未読<span className="h-px flex-1 bg-line" /></div> : <div className="h-3" />}
-          <div className="border-l-2 border-line pl-3 space-y-2">
-            <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · 5分前 · 文字を長押しで選ぶと質問・指示を書けます</div>
-            {P_AI.map(([id, t]) => <p key={id} data-quote={id} className={`select-text ${stock.some((x) => x.id === id) ? "border-l-2 border-accent pl-2" : ""}`}>{sel === id && selText && t.includes(selText) ? <>{t.slice(0, t.indexOf(selText))}<mark data-sketch-change="phone:文字を選んだ範囲" className="bg-sel text-ink">{selText}</mark>{t.slice(t.indexOf(selText) + selText.length)}</> : t}</p>)}
+          <div className="space-y-2">
+            <div className="text-[12px] text-muted">文字を長押しで選ぶと質問・指示を書けます</div>
+            {P_AI.map(([id, t], pIdx) => <p key={id} data-quote={id} className={`select-text ${pIdx === 0 ? "relative pl-2" : ""} ${stock.some((x) => x.id === id) ? "border-l-2 border-accent pl-2" : ""}`}>{pIdx === 0 && <span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>}{sel === id && selText && t.includes(selText) ? <>{t.slice(0, t.indexOf(selText))}<mark data-sketch-change="phone:文字を選んだ範囲" className="bg-sel text-ink">{selText}</mark>{t.slice(t.indexOf(selText) + selText.length)}</> : t}</p>)}
             <div className="-ml-3" ref={(el) => { if (el && (toolView || toolOpen)) setTimeout(() => el.scrollIntoView({ block: "center" }), 50); }}>
               <button type="button" aria-expanded={toolOpen ? "true" : "false"} onClick={() => setToolOpen((v) => !v)} className="min-h-11 w-full flex items-center justify-between gap-2 text-left pl-3 font-mono text-[13px] text-muted"><span className="min-w-0 truncate">● Bash(npx playwright screenshot) ほか 1 件</span><span className="shrink-0">画像 2 件</span></button>
               {toolOpen && <>
@@ -7045,22 +7075,21 @@ function Phone() {
         </>) : s.x.created === "source" ? (
           <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
             {CREATED.turns.map(([kind, speaker, text], n) =>
-              <div key={n} className={kind === "you" ? "flex flex-col items-end" : "border-l-2 border-line pl-3"}>
-                <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
-                <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] rounded-lg bg-sel px-3 py-2" : "")}>{text}</p>
+              <div key={n} className={kind === "you" ? "flex flex-col items-end" : ""}>
+                {speaker === "mantra" && <div className="text-[12px] text-muted mb-1">mantra</div>}
+                <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] bg-raised px-3 py-2" : speaker === "mantra" ? "" : "relative pl-2")}>{kind !== "you" && speaker !== "mantra" && <span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>}{text}</p>
               </div>)}
             {CREATED.items.map((it, i) =>
               <button key={it.title} data-sketch-change="created:作った会話へのリンク" className="block min-h-11 text-left font-medium text-accent underline underline-offset-4 break-words" onClick={() => go(createdTargetPhone(i))}>作った会話へ　{it.title}</button>)}
           </div>
         ) : typeof s.x.created === "number" ? (() => { const it = CREATED.items[s.x.created]; return (
           <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
-            <div className="border-l-2 border-line pl-3">
-              <div className="text-[12px] text-muted"><b className="text-ink" data-sketch-change="created:最初の指示の札">mantra</b> · 2分前</div>
+            <div>
+              <div className="text-[12px] text-muted mb-1" data-sketch-change="created:最初の指示の札">mantra</div>
               <p className="whitespace-pre-wrap break-words">{it.instruction}</p>
             </div>
-            <div className="border-l-2 border-line pl-3">
-              <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 1分前</div>
-              <p>{it.reply}</p>
+            <div>
+              <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>{it.reply}</p>
             </div>
             <p className="text-[13px] text-doing tabular-nums">✻ 考え中… (12秒 · ↓ 180 トークン · 20 tok/s)</p>
           </div>
@@ -7068,9 +7097,9 @@ function Phone() {
           <div className="flex-1 overflow-auto px-4 py-3 text-[15px] leading-6 space-y-3">
             {handoffTurns(s.x.handoff).map(([kind, speaker, text], n) =>
               <React.Fragment key={n}>
-                <div className={kind === "you" ? "flex flex-col items-end" : "border-l-2 border-line pl-3"}>
-                  <div className="text-[12px] text-muted"><b className={kind === "you" ? "text-accent" : "text-ink"} data-sketch-change={speaker === "mantra" ? "mantra:スマホの実装の会話の札" : undefined}>{speaker}</b> · {n === 0 ? "2分前" : "1分前"}</div>
-                  <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] rounded-lg bg-sel px-3 py-2" : "")}>{text}</p>
+                <div className={kind === "you" ? "flex flex-col items-end" : ""}>
+                  {speaker === "mantra" && <div className="text-[12px] text-muted mb-1" data-sketch-change="mantra:スマホの実装の会話の札">mantra</div>}
+                  <p className={"whitespace-pre-wrap break-words " + (kind === "you" ? "max-w-[85%] bg-raised px-3 py-2" : speaker === "mantra" ? "" : "relative pl-2")}>{kind !== "you" && speaker !== "mantra" && <span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>}{text}</p>
                 </div>
                 {n === (s.x.handoff === "design" ? HANDOFF.turns.length - 1 : 0) &&
                   <button className="block min-h-11 text-left font-medium text-accent underline underline-offset-4 break-words" onClick={() => go(handoffPhone(handoffOther(s.x.handoff)))}>{handoffLabel(s.x.handoff)}</button>}
@@ -7102,9 +7131,8 @@ function Phone() {
           </div>
         ) : (
           <div className="flex-1 overflow-auto px-3 py-3 text-[15px] leading-6">
-            <div className="border-l-2 border-line pl-3 space-y-2">
-              <div className="text-[12px] text-muted"><span className="font-bold text-ink">AI</span> · {s.x.ago}</div>
-              <p>{s.x.why}</p>
+            <div className="space-y-2">
+              <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>{s.x.why}</p>
             </div>
             {s.x.sect === "作業中" && <p className="mt-1 text-[13px] text-doing tabular-nums">✻ 考え中… (1分54秒 · ↓ 8.8k トークン · 100 tok/s) / 実装 1時間24分</p>}
             {phoneAgentChanges.map((name, index) => <div key={index} data-sketch-change="conversation-agent:履歴の切り替えの区切り" className="flex items-center gap-3 text-[12px] text-muted my-3"><span className="h-px flex-1 bg-line" />{agentChangeText(phoneAgentChanges[index - 1] ?? initialAgentFor(s.x?.cloud, s.x?.fw), name)}<span className="h-px flex-1 bg-line" /></div>)}
@@ -8406,9 +8434,8 @@ function LinkSample({ active, select, mobile, file, marker, table }) {
     const kind = marker === "bullet" ? "bullet" : "number";
     return (
       <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
-        <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
-          <div className="text-muted font-bold text-[13px]">AI</div>
-          <div className="text-[1.25em] font-bold border-b border-line mb-2">根本原因</div>
+        <div className="pl-5 pr-3">
+          <div className="text-[1.25em] font-bold border-b border-line mb-2"><span className="mr-1 select-none align-middle text-[15px] font-normal text-muted" aria-hidden="true">•</span>根本原因</div>
           {item(1, <>直接の原因は、{code("src/runner/module.ts")} が終了の知らせを待たないことです。</>, false, kind)}
           {item(2, <>AI への指示文 ({code("src/runner/prompt.ts")}) は、作業を終えたときに {code("done")} を禁じる条件があります。</>, true, kind)}
           {item(3, <>指示文は provider によらず同じ文を使っています。</>, false, kind)}
@@ -8421,9 +8448,8 @@ function LinkSample({ active, select, mobile, file, marker, table }) {
     const td = "border border-line px-[13px] py-[6px] align-middle";
     return (
       <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
-        <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
-          <div className="text-muted font-bold text-[13px]">AI</div>
-          <p>手順の参照先です。</p>
+        <div className="pl-5 pr-3">
+          <p><span className="mr-1 select-none text-muted" aria-hidden="true">•</span>手順の参照先です。</p>
           <table className="border-collapse table-fixed">
             <colgroup><col style={{ width: "7em" }} /><col style={{ width: "8em" }} /></colgroup>
             <thead><tr><th className={th}>手順</th><th className={th}>参照</th></tr></thead>
@@ -8446,24 +8472,20 @@ function LinkSample({ active, select, mobile, file, marker, table }) {
   );
   if (mobile) return (
     <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-6 p-4 break-words">
-      <div className="text-[12px] text-muted text-right mb-1"><b className="text-accent">あなた</b> · 8分前</div>
-      <p className="ml-auto w-fit max-w-[85%] rounded-lg bg-sel px-3 py-2">{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
-      <div className="mt-3 border-l-2 border-line pl-3 space-y-2" data-sketch-change="link:タップで開く">
-        <div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>
-        <p>予約の変更手順を確認しました。</p>
+      <p className="ml-auto w-fit max-w-[85%] bg-raised px-3 py-2">{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
+      <div className="mt-3 space-y-2" data-sketch-change="link:タップで開く">
+        <p className="relative pl-2"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>予約の変更手順を確認しました。</p>
         <p>{link(guide, "操作ガイド")} と {link("https://example.com/faq", "よくある質問")} を参照してください。</p>
       </div>
     </main>
   );
   return (
     <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-7 p-4">
-      <div className="pl-3 mb-3 bg-raised rounded-r-lg" style={{ boxShadow: "inset 3px 0 0 var(--accent)" }}>
-        <div className="text-muted font-bold text-[13px]">あなた</div>
-        <p>{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
+      <div className="mx-1 mb-3 bg-raised py-1 pr-3">
+        <p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">›</span>{link("https://example.com/demo")} で予約の変更手順を確認して。</p>
       </div>
-      <div className="pl-3" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
-        <div className="text-muted font-bold text-[13px]">AI</div>
-        <p>予約の変更手順を確認しました。</p>
+      <div className="pr-3">
+        <p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>予約の変更手順を確認しました。</p>
         {select ? (
           <p data-sketch-change="link:選択がかかる行の記号と URL">
             <span className="bg-sel">{named(guide, "操作ガイド")} と {named("https://example.com/faq", "よくある質問")} を参照してください</span><span className="bg-accent text-surface rounded-[2px]">。</span>
@@ -8644,9 +8666,9 @@ function MarkdownFoldSample({ issue, mobile, expanded }) {
   };
   return (
     <main data-sketch-screen={shownId} className="bg-surface text-[15px] leading-6 p-4">
-      <div className={issue ? "" : mobile ? "border-l-2 border-line pl-3" : "pl-4"} style={issue || mobile ? {} : { boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}>
-        <div className="text-muted font-bold text-[13px] mb-1">{issue ? "本文" : "AI"}</div>
-        {issue ? <><b>ゴール</b><p>設定画面から改善の回を手動で始められるようにする。</p></> : <p>「改善」の行に回を始めるボタンを置きます。</p>}
+      <div className={issue ? "" : mobile ? "" : "pr-3"}>
+        {issue ? <div className="text-muted font-bold text-[13px] mb-1">本文</div> : null}
+        {issue ? <><b>ゴール</b><p>設定画面から改善の回を手動で始められるようにする。</p></> : <p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>「改善」の行に回を始めるボタンを置きます。</p>}
         <details className="my-1" open={expanded} data-sketch-change="md-fold:見出しで開閉">
           <summary className="font-bold cursor-pointer marker:text-accent rounded hover:bg-raised focus-visible:outline-accent" style={{ paddingBlock: mobile ? 10 : 4 }}
             onClick={(e) => { if (!mobile && e.detail > 1) e.preventDefault(); }}>
@@ -8729,11 +8751,11 @@ function ThHead({ phone, st = "working", at = "12秒前" }) {
 }
 function ThTalk({ phone, short }) {
   const you = (txt) => phone
-    ? <div className="mt-3"><div className="text-[12px] text-muted text-right mb-1"><b className="text-accent">あなた</b> · 6分前</div><p className="ml-auto w-fit max-w-[85%] rounded-lg bg-sel px-3 py-2">{txt}</p></div>
-    : <div className="pl-3 mt-2 bg-raised rounded-r-lg" style={{ boxShadow: "inset 3px 0 0 var(--accent)" }}><div className="text-muted font-bold text-[12px]">あなた</div><p>{txt}</p></div>;
+    ? <div className="mt-3"><p className="ml-auto w-fit max-w-[85%] bg-raised px-3 py-2">{txt}</p></div>
+    : <div className="mx-1 mt-2 bg-raised py-1 pr-3"><p className="relative pl-[10px]"><span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">›</span>{txt}</p></div>;
   const ai = (lines) => phone
-    ? <div className="mt-3 border-l-2 border-line pl-3 space-y-2"><div className="text-[12px] text-muted"><b className="text-ink">AI</b> · 5分前</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>
-    : <div className="pl-3 mt-2" style={{ boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--ink) 28%, transparent)" }}><div className="text-muted font-bold text-[12px]">AI</div>{lines.map((l) => <p key={l}>{l}</p>)}</div>;
+    ? <div className="mt-3 space-y-2">{lines.map((l, i) => <p key={l} className={i === 0 ? "relative pl-2" : ""}>{i === 0 && <span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>}{l}</p>)}</div>
+    : <div className="mt-2 pr-3">{lines.map((l, i) => <p key={l} className={i === 0 ? "relative pl-[10px]" : ""}>{i === 0 && <span className="absolute left-0 top-0 select-none text-muted" aria-hidden="true">•</span>}{l}</p>)}</div>;
   return short ? <>
     {ai(["注文の API が 409 を使っています。揃えるなら 409 です。"])}
   </> : <>

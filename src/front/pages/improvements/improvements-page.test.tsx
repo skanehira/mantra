@@ -523,9 +523,25 @@ it("コメントの行で Enter を押すと右のウィンドウにスレッド
   expect(within(region).getByText("古い行")).toBeTruthy();
   expect(within(region).getByText("差分を変えました")).toBeTruthy();
   expect(within(region).getByText("改善案: 索引の確認を足す")).toBeTruthy();
-  expect(within(region).getByText("あなた")).toBeTruthy();
-  expect(within(region).getByText("AI")).toBeTruthy();
   const view = EditorView.findFromDOM(within(region).getByLabelText("バッファ"))!;
+  const threadLines = [...view.contentDOM.querySelectorAll(".cm-line")];
+  expect({
+    you: threadLines.find((line) => line.textContent === "設計でも要りますか?")?.className,
+    ai: threadLines.find((line) => line.textContent === "足しました")?.className,
+    aiBullet: threadLines
+      .find((line) => line.textContent === "足しました")
+      ?.classList.contains("cm-ai-bullet"),
+    changedBullet: threadLines
+      .find((line) => line.textContent === "差分を変えました")
+      ?.classList.contains("cm-ai-bullet"),
+    time: within(region).queryByText(/^時刻:/),
+  }).toEqual({
+    you: expect.stringContaining("cm-band-you"),
+    ai: expect.stringContaining("cm-band-ai"),
+    aiBullet: true,
+    changedBullet: false,
+    time: null,
+  });
   await act(async () => {
     controller.focus("right");
   });
@@ -1175,7 +1191,7 @@ it("前回の反映の失敗のブロックは、失敗の一覧とメニュー�
   await flush();
   expect(api.failureMessage).toHaveBeenCalledWith("run1", "直して");
   await placeLine(
-    controller.windowLines("main").findIndex((line) => line.id === "failure:speaker:m1"),
+    controller.windowLines("main").findIndex((line) => line.id === "failure:body:m1:0"),
   );
   await key("i");
   expect(controller.snapshot().prompt?.label).toBe("失敗を AI と直す");

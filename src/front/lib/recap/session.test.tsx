@@ -358,19 +358,17 @@ it("（US-014）前回読んでいた行が畳んだまとまりの中にある�
     lastPosition: 7,
   });
   const view = editor("再開");
-  expect(view.state.doc.toString().split("\n").slice(-3)).toEqual([
+  expect(view.state.doc.toString().split("\n").slice(-2)).toEqual([
     "▸ ツールの実行を表示 (1 件)",
-    "AI",
     "後の回答",
   ]);
   await act(() => controller.jumpBack());
   await flush();
   expect(selected(view)).toBe("  ▸ 結果を表示 (1 行)");
-  expect(view.state.doc.toString().split("\n").slice(-5)).toEqual([
+  expect(view.state.doc.toString().split("\n").slice(-4)).toEqual([
     "▾ ツールの実行を隠す (1 件)",
     "● Bash(ls)",
     "  ▸ 結果を表示 (1 行)",
-    "AI",
     "後の回答",
   ]);
 });
@@ -480,8 +478,8 @@ it("未読の許可の確認から開く", async () => {
 });
 
 it.each([
-  { operation: "同じ発言内の改行", row: 3, column: 0, text: "2行目" },
-  { operation: "同じ行の1文字先", row: 2, column: 1, text: "1行目" },
+  { operation: "同じ発言内の改行", row: 2, column: 0, text: "2行目" },
+  { operation: "同じ行の1文字先", row: 1, column: 1, text: "1行目" },
 ])("$operation に移動してから2秒止まって位置を保存する", async ({ row, column, text }) => {
   const { requests } = await mount({
     lastReadSeq: 1,
@@ -502,7 +500,7 @@ it.each([
   try {
     const main = editor("再開");
     act(() => {
-      main.dispatch({ selection: { anchor: main.state.doc.line(2).from + 2 } });
+      main.dispatch({ selection: { anchor: main.state.doc.line(1).from + 2 } });
     });
     act(() => {
       vi.advanceTimersByTime(1800);
@@ -689,11 +687,10 @@ it.each([
     name: "ツールの実行",
     events: [...events.slice(0, 3), bashUse(4), bashResult(5, "a.ts")],
     lastReadSeq: 3,
-    folded: ["最後の指示", "ここから未読", "AI", "▸ ツールの実行を表示 (1 件)"],
+    folded: ["最後の指示", "ここから未読", "▸ ツールの実行を表示 (1 件)"],
     expected: [
       "最後の指示",
       "ここから未読",
-      "AI",
       "▾ ツールの実行を隠す (1 件)",
       "● Bash(ls)",
       "  ▸ 結果を表示 (1 行)",
@@ -712,7 +709,6 @@ it.each([
       "調べます",
       "▸ ツールの実行を表示 (1 件)",
       "ここから未読",
-      "AI",
       "▸ ツールの実行を表示 (1 件)",
     ],
     expected: [
@@ -720,7 +716,6 @@ it.each([
       "▾ ツールの実行を隠す (1 件)",
       "● Bash(ls)",
       "ここから未読",
-      "AI",
       "▾ ツールの実行を隠す (1 件)",
       "  ▸ 結果を表示 (1 行)",
     ],

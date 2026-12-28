@@ -449,12 +449,8 @@ test("（US-014）開発者の発言の直後に AI がツールを続けて実�
   const read = lines.filter({ hasText: "● Read(src/payment.ts)" });
   const readSummary = read.locator("xpath=following-sibling::div[1]");
   await expect(group).toBeVisible();
-  await expect(
-    group.locator("xpath=preceding-sibling::div[1]").locator(".cm-speaker-ai"),
-  ).toHaveCount(1);
-  await expect(
-    group.locator("xpath=following-sibling::div[1]").locator(".cm-speaker-ai"),
-  ).toHaveCount(1);
+  await expect(group).toHaveClass(/cm-band-ai/);
+  await expect(group).not.toHaveClass(/cm-ai-bullet/);
   await expect(bash).toHaveCount(0);
   await expect(read).toHaveCount(0);
   await expect(lines.filter({ hasText: "会話を開く" })).toHaveCount(0);
@@ -587,10 +583,10 @@ test("（US-077）AI の発言のリストの中のコードの囲みは、コ�
     };
   });
   expect(measured).toEqual({
-    pad: { boxLeft: 42, paddingLeft: 42 },
-    code: { boxLeft: 42, paddingLeft: 58 },
-    indented: { boxLeft: 42, paddingLeft: 58 },
-    heading: { paddingLeft: 42, underlineLeft: 42, markerWidth: 30 },
+    pad: { boxLeft: 40, paddingLeft: 40 },
+    code: { boxLeft: 40, paddingLeft: 56 },
+    indented: { boxLeft: 40, paddingLeft: 56 },
+    heading: { paddingLeft: 40, underlineLeft: 40, markerWidth: 30 },
   });
   await capture(page, "AI の発言のリストの中のコードの囲みの地が箱の左端と揃った状態");
 });

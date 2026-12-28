@@ -106,6 +106,8 @@ export type LineInfo = {
   group?: string;
   plain?: true;
   mark?: string;
+  band?: "you" | "ai";
+  aiBullet?: true;
   markNode?: ReactNode;
   node?: (mark: PartMarker) => ReactNode;
   current?: true;

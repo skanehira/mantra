@@ -43,6 +43,7 @@ function mount(
     side?: "main" | "list" | "table";
     treeLines?: LineInfo[];
     display?: BufferProps["display"];
+    conversation?: boolean;
   } = {},
 ) {
   const handles: BufferHandle[] = [];
@@ -73,6 +74,7 @@ function mount(
             side={props.side ?? "main"}
             viewName={props.view}
             display={props.display}
+            conversation={props.conversation}
             lines={value}
             onReady={(h) => handles.push(h)}
           />
@@ -1042,6 +1044,26 @@ describe("画面の復元とコピー", () => {
     key(main, "y");
     key(main, "w");
     expect(write.mock.calls).toEqual([["yep"], ["一覧\n"], ["ab"], ["ab"]]);
+  });
+  it("（US-014）あなたと AI の発言の行を選んで y でコピーした文字に「›」「•」「あなた」「AI」が入らない", async () => {
+    const write = vi.fn(async (_text: string) => {});
+    const controller = new BufferController({
+      clipboard: { secure: true, fallback: vi.fn(), write, notify: vi.fn() },
+    });
+    const { views } = mount(
+      controller,
+      [
+        { kind: "text", text: "直して", seq: 1, markdown: true, band: "you" },
+        { kind: "text", text: "直しました", seq: 2, markdown: true, band: "ai" },
+      ],
+      { view: "conversation", conversation: true },
+    );
+    const view = views[1];
+    key(view, "V");
+    key(view, "j");
+    key(view, "y");
+    await act(async () => {});
+    expect(write.mock.calls).toEqual([["直して\n直しました\n"]]);
   });
 
   const quoteCardLines = (): LineInfo[] => {
@@ -3139,14 +3161,12 @@ describe("本文の Web リンク", () => {
     const { views } = mount(
       new BufferController({ openLink }),
       [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        { kind: "text", text: "<details open>", seq: 1, seqLine: 0 },
-        { kind: "text", text: "[資料](https://doc.test)", seq: 1, seqLine: 1 },
-        { kind: "text", text: "</details>", seq: 1, seqLine: 2 },
-        { kind: "text", text: body, seq: 1, seqLine: 3 },
-        { kind: "tool", text: "https://tool.com", seq: 2 },
-        { kind: "speaker", text: "AI", seq: 3 },
-        { ...answer, text: "[資料](./index.md) [送信](mailto:a@test)" },
+        { kind: "text", text: "<details open>", seq: 1, seqLine: 0, band: "you" },
+        { kind: "text", text: "[資料](https://doc.test)", seq: 1, seqLine: 1, band: "you" },
+        { kind: "text", text: "</details>", seq: 1, seqLine: 2, band: "you" },
+        { kind: "text", text: body, seq: 1, seqLine: 3, band: "you" },
+        { kind: "tool", text: "https://tool.com", seq: 2, band: "ai" },
+        { ...answer, text: "[資料](./index.md) [送信](mailto:a@test)", band: "you" },
       ],
       { view: "conversation" },
     );

@@ -73,9 +73,15 @@ describe("会話の行", () => {
       ),
     ).toEqual([
       { kind: "speaker", text: "定期タスク", seq: 1 },
-      { kind: "text", text: "定期タスク「確認」(id: t1) から届いた指示です。", seq: 1, seqLine: 0 },
-      { kind: "text", text: "", seq: 1, seqLine: 1 },
-      { kind: "text", text: "状態を見て", seq: 1, seqLine: 2 },
+      {
+        kind: "text",
+        text: "定期タスク「確認」(id: t1) から届いた指示です。",
+        seq: 1,
+        seqLine: 0,
+        band: "you",
+      },
+      { kind: "text", text: "", seq: 1, seqLine: 1, band: "you" },
+      { kind: "text", text: "状態を見て", seq: 1, seqLine: 2, band: "you" },
     ]);
   });
 
@@ -97,13 +103,13 @@ describe("会話の行", () => {
         "/project",
       ),
     ).toEqual([
-      { kind: "speaker", text: "あなた", seq: 1 },
-      { kind: "text", text: "指示", seq: 1, seqLine: 0, markdown: true },
-      { kind: "text", text: "次の行", seq: 1, seqLine: 1, markdown: true },
+      { kind: "text", text: "指示", seq: 1, seqLine: 0, markdown: true, band: "you" },
+      { kind: "text", text: "次の行", seq: 1, seqLine: 1, markdown: true, band: "you" },
       {
         kind: "image",
         text: "画像 1 / 2",
         seq: 1,
+        band: "you",
         image: {
           url: "/api/conversations/c1/images/01J0000000000000000000000A",
           alt: "画像 1 / 2",
@@ -113,6 +119,7 @@ describe("会話の行", () => {
         kind: "image",
         text: "画像 2 / 2",
         seq: 1,
+        band: "you",
         image: {
           url: "/api/conversations/c1/images/01J0000000000000000000000B",
           alt: "画像 2 / 2",
@@ -135,11 +142,11 @@ describe("会話の行", () => {
         "/project",
       ),
     ).toEqual([
-      { kind: "speaker", text: "あなた", seq: 1 },
       {
         kind: "image",
         text: "画像 1 / 1",
         seq: 1,
+        band: "you",
         image: {
           url: "/api/conversations/c1/images/01J0000000000000000000000A",
           alt: "画像 1 / 1",
@@ -284,7 +291,7 @@ describe("会話の行", () => {
     "表示する本文も画像も無い結果が $name なら、開閉しない 1 行だけを出す",
     ({ payload, source, text }) => {
       expect(eventLines(result(4, payload), "c1", "/project", true, source)).toEqual([
-        { kind: "tool", text, seq: 4 },
+        { kind: "tool", text, seq: 4, band: "ai" },
       ]);
     },
   );
@@ -329,13 +336,14 @@ describe("会話の行", () => {
   ])("結果が $name のとき、要約に「$count」を出す", ({ payload, source, count }) => {
     const lines = (open: boolean) => eventLines(result(4, payload), "c1", "/project", open, source);
     expect(lines(false)).toEqual([
-      { kind: "tool", text: `  ▸ 結果を表示 (${count})`, seq: 4, id: "result:4" },
+      { kind: "tool", text: `  ▸ 結果を表示 (${count})`, seq: 4, id: "result:4", band: "ai" },
     ]);
     expect(lines(true)[0]).toEqual({
       kind: "tool",
       text: `  ▾ 結果を隠す (${count})`,
       seq: 4,
       id: "result:4",
+      band: "ai",
     });
   });
   it("（US-014）開いた結果は空白だけの行を詰め、本文の字下げと保存した本文の行番号を保つ", () => {
@@ -347,20 +355,20 @@ describe("会話の行", () => {
         true,
       ),
     ).toEqual([
-      { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4" },
-      { kind: "tool", text: "  ⎿    RUN 会話のテスト", seq: 4, seqLine: 1 },
-      { kind: "tool", text: "         ✓ 会話を開く", seq: 4, seqLine: 3 },
-      { kind: "tool", text: "     1 passed", seq: 4, seqLine: 5 },
+      { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4", band: "ai" },
+      { kind: "tool", text: "  ⎿    RUN 会話のテスト", seq: 4, seqLine: 1, band: "ai" },
+      { kind: "tool", text: "         ✓ 会話を開く", seq: 4, seqLine: 3, band: "ai" },
+      { kind: "tool", text: "     1 passed", seq: 4, seqLine: 5, band: "ai" },
     ]);
   });
   it("CRLF で区切られた結果を開くと、行末の CR を出さずに行を分ける", () => {
     expect(
       eventLines(result(4, { content: "一\r\n二\r\n三\r\n\r\n" }), "c1", "/project", true),
     ).toEqual([
-      { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4" },
-      { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0 },
-      { kind: "tool", text: "     二", seq: 4, seqLine: 1 },
-      { kind: "tool", text: "     三", seq: 4, seqLine: 2 },
+      { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4", band: "ai" },
+      { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0, band: "ai" },
+      { kind: "tool", text: "     二", seq: 4, seqLine: 1, band: "ai" },
+      { kind: "tool", text: "     三", seq: 4, seqLine: 2, band: "ai" },
     ]);
   });
   it("単独の CR は改行にせず、保存した行数と開いた本文の行数が一致する", () => {
@@ -369,21 +377,23 @@ describe("会話の行", () => {
     expect(stored).toBe(2);
     expect(
       eventLines(result(4, { content: undefined, lines: stored }), "c1", "/project", false),
-    ).toEqual([{ kind: "tool", text: "  ▸ 結果を表示 (2 行)", seq: 4, id: "result:4" }]);
+    ).toEqual([
+      { kind: "tool", text: "  ▸ 結果を表示 (2 行)", seq: 4, id: "result:4", band: "ai" },
+    ]);
     expect(eventLines(result(4, { content, lines: stored }), "c1", "/project", true)).toEqual([
-      { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4" },
-      { kind: "tool", text: "  ⎿  a\rb", seq: 4, seqLine: 0 },
-      { kind: "tool", text: "     c", seq: 4, seqLine: 1 },
+      { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4", band: "ai" },
+      { kind: "tool", text: "  ⎿  a\rb", seq: 4, seqLine: 0, band: "ai" },
+      { kind: "tool", text: "     c", seq: 4, seqLine: 1, band: "ai" },
     ]);
   });
   it("切り詰められた結果を開くと、本文の後に保存されていない旨を出す", () => {
     expect(
       eventLines(result(4, { content: "一\n二", truncated: true }), "c1", "/project", true),
     ).toEqual([
-      { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4" },
-      { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0 },
-      { kind: "tool", text: "     二", seq: 4, seqLine: 1 },
-      { kind: "tool", text: "     出力の一部は保存されていません", seq: 4 },
+      { kind: "tool", text: "  ▾ 結果を隠す (2 行)", seq: 4, id: "result:4", band: "ai" },
+      { kind: "tool", text: "  ⎿  一", seq: 4, seqLine: 0, band: "ai" },
+      { kind: "tool", text: "     二", seq: 4, seqLine: 1, band: "ai" },
+      { kind: "tool", text: "     出力の一部は保存されていません", seq: 4, band: "ai" },
     ]);
   });
   it("（US-014）Agent と Task の結果の本文は、「⎿」と字下げを付けずに Markdown の行で出し、中の空行を残し、ほかのツールと実行の記録が無い結果は記号のまま空白の行を詰めて出す", () => {
@@ -405,21 +415,32 @@ describe("会話の行", () => {
         true,
         source,
       );
-    const summary = { kind: "tool", text: "  ▾ 結果を隠す (3 行)", seq: 4, id: "result:4" };
-    const truncation = { kind: "tool", text: "     出力の一部は保存されていません", seq: 4 };
+    const summary = {
+      kind: "tool",
+      text: "  ▾ 結果を隠す (3 行)",
+      seq: 4,
+      id: "result:4",
+      band: "ai",
+    };
+    const truncation = {
+      kind: "tool",
+      text: "     出力の一部は保存されていません",
+      seq: 4,
+      band: "ai",
+    };
     const report = [
       summary,
-      { kind: "text", text: "## 報告", seq: 4, seqLine: 1, markdown: true },
-      { kind: "text", text: "", seq: 4, seqLine: 2, markdown: true },
-      { kind: "text", text: "    字下げ", seq: 4, seqLine: 3, markdown: true },
-      { kind: "text", text: "- 項目", seq: 4, seqLine: 4, markdown: true },
+      { kind: "text", text: "## 報告", seq: 4, seqLine: 1, markdown: true, band: "ai" },
+      { kind: "text", text: "", seq: 4, seqLine: 2, markdown: true, band: "ai" },
+      { kind: "text", text: "    字下げ", seq: 4, seqLine: 3, markdown: true, band: "ai" },
+      { kind: "text", text: "- 項目", seq: 4, seqLine: 4, markdown: true, band: "ai" },
       truncation,
     ];
     const plain = [
       summary,
-      { kind: "tool", text: "  ⎿  ## 報告", seq: 4, seqLine: 1 },
-      { kind: "tool", text: "         字下げ", seq: 4, seqLine: 3 },
-      { kind: "tool", text: "     - 項目", seq: 4, seqLine: 4 },
+      { kind: "tool", text: "  ⎿  ## 報告", seq: 4, seqLine: 1, band: "ai" },
+      { kind: "tool", text: "         字下げ", seq: 4, seqLine: 3, band: "ai" },
+      { kind: "tool", text: "     - 項目", seq: 4, seqLine: 4, band: "ai" },
       truncation,
     ];
 
@@ -437,12 +458,19 @@ describe("会話の行", () => {
       images: ["01J0000000000000000000000A", "01J0000000000000000000000B"],
       omitted: 1,
       expected: [
-        { kind: "tool", text: "  ▾ 結果を隠す (1 行・画像 2 件)", seq: 5, id: "result:5" },
-        { kind: "tool", text: "  ⎿  Took a screenshot.", seq: 5, seqLine: 0 },
+        {
+          kind: "tool",
+          text: "  ▾ 結果を隠す (1 行・画像 2 件)",
+          seq: 5,
+          id: "result:5",
+          band: "ai",
+        },
+        { kind: "tool", text: "  ⎿  Took a screenshot.", seq: 5, seqLine: 0, band: "ai" },
         {
           kind: "image",
           text: "     画像 1 / 2",
           seq: 5,
+          band: "ai",
           image: {
             url: "/api/conversations/c1/images/01J0000000000000000000000A",
             alt: "画像 1 / 2",
@@ -452,12 +480,18 @@ describe("会話の行", () => {
           kind: "image",
           text: "     画像 2 / 2",
           seq: 5,
+          band: "ai",
           image: {
             url: "/api/conversations/c1/images/01J0000000000000000000000B",
             alt: "画像 2 / 2",
           },
         },
-        { kind: "tool", text: "     画像 1 件は保存できなかったため表示できません", seq: 5 },
+        {
+          kind: "tool",
+          text: "     画像 1 件は保存できなかったため表示できません",
+          seq: 5,
+          band: "ai",
+        },
       ],
     },
     {
@@ -466,11 +500,18 @@ describe("会話の行", () => {
       images: ["01J0000000000000000000000A"],
       omitted: 0,
       expected: [
-        { kind: "tool", text: "  ▾ 結果を隠す (画像 1 件)", seq: 5, id: "result:5" },
+        {
+          kind: "tool",
+          text: "  ▾ 結果を隠す (画像 1 件)",
+          seq: 5,
+          id: "result:5",
+          band: "ai",
+        },
         {
           kind: "image",
           text: "  ⎿  画像 1 / 1",
           seq: 5,
+          band: "ai",
           image: {
             url: "/api/conversations/c1/images/01J0000000000000000000000A",
             alt: "画像 1 / 1",
@@ -544,6 +585,102 @@ it.each([
   ]);
 });
 
+describe("発言の札と帯の持ち主", () => {
+  it("開発者と AI の発言には札の行を置かず帯の持ち主を行に持たせ、mantra と定期タスクの発言にだけ札の行を置く", () => {
+    const developer = eventLines(
+      event(1, {
+        type: "user_message",
+        payload: { text: "指示", images: [], origin: "developer" },
+      }),
+      "c1",
+      "/project",
+    );
+    const ai = eventLines(
+      event(2, {
+        type: "assistant_text",
+        payload: { text: "回答", parent_tool_use_id: null },
+      }),
+      "c1",
+      "/project",
+    );
+    const mantra = eventLines(
+      event(3, {
+        type: "user_message",
+        payload: { text: "依頼", images: [], origin: "delegation" },
+      }),
+      "c1",
+      "/project",
+    );
+    const schedule = eventLines(
+      event(4, {
+        type: "user_message",
+        payload: { text: "定時", images: [], origin: "schedule" },
+      }),
+      "c1",
+      "/project",
+    );
+    expect({
+      developer: developer.map(({ kind, text, band }) => ({ kind, text, band })),
+      ai: ai.map(({ kind, text, band }) => ({ kind, text, band })),
+      mantra: mantra.map(({ kind, text, band }) => ({ kind, text, band })),
+      schedule: schedule.map(({ kind, text, band }) => ({ kind, text, band })),
+    }).toEqual({
+      developer: [{ kind: "text", text: "指示", band: "you" }],
+      ai: [{ kind: "text", text: "回答", band: "ai" }],
+      mantra: [
+        { kind: "speaker", text: "mantra", band: undefined },
+        { kind: "text", text: "依頼", band: "you" },
+      ],
+      schedule: [
+        { kind: "speaker", text: "定期タスク", band: undefined },
+        { kind: "text", text: "定時", band: "you" },
+      ],
+    });
+  });
+
+  it("選択式の質問の文と選択肢の行は AI の帯を持ち、回答をまとめて送る行と質問をキャンセルする行は帯を持たない", () => {
+    const question = event(2, {
+      type: "question",
+      payload: {
+        request_id: "q",
+        questions: [
+          {
+            question: "Q1",
+            header: "",
+            multi_select: true,
+            options: [{ label: "A", description: "" }],
+          },
+          {
+            question: "Q2",
+            header: "",
+            multi_select: true,
+            options: [{ label: "B", description: "" }],
+          },
+        ],
+      },
+    }) as Extract<Event, { type: "question" }>;
+    const lines = questionDisplayLines(question, {}, "pending");
+    expect(
+      lines
+        .filter((line) => line.kind === "ask" || line.kind === "menu")
+        .map(({ kind, text, band }) => ({ kind, text, band })),
+    ).toEqual([
+      { kind: "ask", text: "Q1. Q1", band: "ai" },
+      { kind: "menu", text: "A. A", band: "ai" },
+      { kind: "menu", text: "選択肢にない (自由に書く)", band: "ai" },
+      { kind: "ask", text: "Q2. Q2", band: "ai" },
+      { kind: "menu", text: "A. B", band: "ai" },
+      { kind: "menu", text: "選択肢にない (自由に書く)", band: "ai" },
+      {
+        kind: "menu",
+        text: "回答をまとめて送る (0 / 2 件)  答えていない質問が 2 件ある",
+        band: undefined,
+      },
+      { kind: "menu", text: "質問をキャンセル", band: undefined },
+    ]);
+  });
+});
+
 describe("アプリが送った最初の指示", () => {
   it.each([["AI が作った会話", "delegation"]] as const)(
     "%s の最初の指示は「mantra」の札の下に全文をそのまま並べ、Markdown として整えない",
@@ -562,9 +699,21 @@ describe("アプリが送った最初の指示", () => {
       );
       expect(lines).toEqual([
         { kind: "speaker", text: "mantra", seq: 1 },
-        { kind: "text", text: "予約の取消期限を実装してください。", seq: 1, seqLine: 0 },
-        { kind: "text", text: "設計書　docs/design/booking.md", seq: 1, seqLine: 1 },
-        { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2 },
+        {
+          kind: "text",
+          text: "予約の取消期限を実装してください。",
+          seq: 1,
+          seqLine: 0,
+          band: "you",
+        },
+        {
+          kind: "text",
+          text: "設計書　docs/design/booking.md",
+          seq: 1,
+          seqLine: 1,
+          band: "you",
+        },
+        { kind: "text", text: "実装スキル　api-build", seq: 1, seqLine: 2, band: "you" },
       ]);
     },
   );
@@ -589,6 +738,7 @@ describe("アプリが送った最初の指示", () => {
         text: "バックグラウンドのコマンドを止めました。",
         seq: 1,
         seqLine: 0,
+        band: "you",
       },
     ]);
   });
@@ -613,25 +763,27 @@ describe("回答の画像", () => {
         "/project",
       ),
     ).toEqual([
-      { kind: "speaker", text: "あなた", seq: 5 },
-      { kind: "text", text: "Q1: A: 補足", seq: 5, seqLine: 0 },
-      { kind: "text", text: "Q2: (画像 1 枚)", seq: 5, seqLine: 1 },
+      { kind: "text", text: "Q1: A: 補足", seq: 5, seqLine: 0, band: "you" },
+      { kind: "text", text: "Q2: (画像 1 枚)", seq: 5, seqLine: 1, band: "you" },
       {
         kind: "image",
         text: "画像 1 / 3",
         seq: 5,
+        band: "you",
         image: { url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 3" },
       },
       {
         kind: "image",
         text: "画像 2 / 3",
         seq: 5,
+        band: "you",
         image: { url: "/api/conversations/c1/images/img-b", alt: "画像 2 / 3" },
       },
       {
         kind: "image",
         text: "画像 3 / 3",
         seq: 5,
+        band: "you",
         image: { url: "/api/conversations/c1/images/img-c", alt: "画像 3 / 3" },
       },
     ]);
@@ -652,12 +804,12 @@ describe("回答の画像", () => {
         "/project",
       ),
     ).toEqual([
-      { kind: "speaker", text: "あなた", seq: 5 },
-      { kind: "text", text: "Q1: (画像 1 枚)", seq: 5, seqLine: 0 },
+      { kind: "text", text: "Q1: (画像 1 枚)", seq: 5, seqLine: 0, band: "you" },
       {
         kind: "image",
         text: "画像 1 / 1",
         seq: 5,
+        band: "you",
         image: { url: "/api/conversations/c1/images/img-a", alt: "画像 1 / 1" },
       },
     ]);

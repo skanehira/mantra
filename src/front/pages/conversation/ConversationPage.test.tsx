@@ -241,7 +241,7 @@ it.each([
   [false, "ordinary", false, "即応", "移動なし"],
   [false, "cached", true, "即応", "移動なし"],
   [false, "cached", true, "保留", "ツリーを選択"],
-  [false, "cached", true, "保留", "3G"],
+  [false, "cached", true, "保留", "2G"],
   [false, "cached", true, "保留", "Ctrl+o"],
   [false, "cached", true, "保留", "離脱して再訪"],
   [true, "cached", false, "保留", "移動なし"],
@@ -353,11 +353,11 @@ it.each([
         expect(controller.currentLine()?.text).toBe("最後の行");
       }
       if (revisit !== "fresh") {
-        act(() => main().dispatch({ selection: { anchor: main().state.doc.line(2).from } }));
+        act(() => main().dispatch({ selection: { anchor: main().state.doc.line(1).from } }));
         await home();
         if (revisit === "ordinary") {
           await open("/conversations/c1");
-          act(() => main().dispatch({ selection: { anchor: main().state.doc.line(2).from } }));
+          act(() => main().dispatch({ selection: { anchor: main().state.doc.line(1).from } }));
           await home();
         }
         const readCount = statesRead.length;
@@ -404,16 +404,16 @@ it.each([
           expect(controller.currentLine()?.text).toBe(reopenWorking ? "最後の行" : "最初の行");
         }
       }
-      if (action === "3G") {
-        key(main(), "3");
+      if (action === "2G") {
+        key(main(), "2");
         key(main(), "G", { shiftKey: true });
       } else if (action === "Ctrl+o") {
-        controller.pushJump("main", 2);
+        controller.pushJump("main", 1);
         await act(async () => {
           key(main(), "o", { ctrlKey: true });
         });
       } else {
-        act(() => main().dispatch({ selection: { anchor: main().state.doc.line(3).from } }));
+        act(() => main().dispatch({ selection: { anchor: main().state.doc.line(2).from } }));
       }
       expect(controller.currentLine()?.text).toBe("途中の行");
       const event: Event = {
@@ -1497,7 +1497,6 @@ describe("会話の画面", () => {
       await openLine("残り 16 行 (Enter か zo で開く)");
       expect(main().state.doc.toString()).toBe(
         [
-          "AI",
           "▾ ツールの実行を隠す (続き)",
           ...Array.from({ length: 26 }, (_, index) => `${index + 1} +line ${index + 1}`),
         ].join("\n"),
@@ -1507,7 +1506,6 @@ describe("会話の画面", () => {
       await flush();
       expect(main().state.doc.toString()).toBe(
         [
-          "AI",
           "▾ ツールの実行を隠す (続き)",
           ...Array.from({ length: 10 }, (_, index) => `${index + 1} +line ${index + 1}`),
           "1  残り 16 行 (Enter か zo で開く)  ",
@@ -1533,11 +1531,11 @@ describe("会話の画面", () => {
     ]);
     await flush();
     const view = main();
-    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from } }));
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(1).from } }));
     key(view, "z");
     key(view, "o");
     await flush();
-    expect(main().state.doc.toString()).toBe(["AI", "▸ ツールの実行を表示 (続き)"].join("\n"));
+    expect(main().state.doc.toString()).toBe("▸ ツールの実行を表示 (続き)");
     await openToolGroups();
     expect(main().state.doc.toString().split("\n").at(-1)).toBe(
       "1  残り 16 行 (Enter か zo で開く)  ",
@@ -1638,11 +1636,11 @@ describe("会話の画面", () => {
     await openLine("  ▸ 結果を表示 (1 行)");
     await openLine("  ▾ 結果を隠す (1 行)");
     expect(main().state.doc.toString()).toBe(
-      ["AI", "▾ ツールの実行を隠す (1 件)", "● Read(src/a.ts)", "  ▸ 結果を表示 (1 行)"].join("\n"),
+      ["▾ ツールの実行を隠す (1 件)", "● Read(src/a.ts)", "  ▸ 結果を表示 (1 行)"].join("\n"),
     );
     const navigate = vi.fn();
     controller.options.navigate = navigate;
-    await openLine(main().state.doc.line(3).text);
+    await openLine(main().state.doc.line(2).text);
     expect(navigate).toHaveBeenCalledWith("/conversations/c1/file?path=src%2Fa.ts&line=1");
   });
   it("（US-025）i で入力を開き、Normal の Esc で閉じても書きかけが残り、メッセージを出さず、Normal の Enter で送れる", async () => {
@@ -2194,7 +2192,7 @@ describe("会話の画面", () => {
           button.getAttribute("aria-expanded"),
         ),
       ).toEqual(["false", "true"]);
-      expect(getCM(main())?.getCursor()).toEqual({ line: 15, ch: 9 });
+      expect(getCM(main())?.getCursor()).toEqual({ line: 14, ch: 9 });
     },
   );
 
@@ -2215,7 +2213,7 @@ describe("会話の画面", () => {
       });
     });
     await flush();
-    expect(main().state.doc.toString()).toBe("AI\n調べています");
+    expect(main().state.doc.toString()).toBe("調べています");
     act(() => session.delta("\n**太字**\n次"));
     await flush();
     expect(
@@ -2230,10 +2228,10 @@ describe("会話の画面", () => {
       }),
     );
     await flush();
-    expect(main().state.doc.toString()).toBe("AI\n調べました");
+    expect(main().state.doc.toString()).toBe("調べました");
     act(() => session.delta("続き"));
     await flush();
-    expect(main().state.doc.toString()).toBe("AI\n調べました\nAI\n続き");
+    expect(main().state.doc.toString()).toBe("調べました\n続き");
     act(() =>
       session.receiveEvent({
         seq: 2,
@@ -2253,7 +2251,7 @@ describe("会話の画面", () => {
       }),
     );
     await flush();
-    expect(main().state.doc.toString()).toBe("AI\n調べました");
+    expect(main().state.doc.toString()).toBe("調べました");
   });
   it("（US-014）ツールの結果の画像を並びに出し、読み込めない画像は見つからないと出し、2 件目の行で Enter を押すと結果の画像の並びの 2 件目からモーダルに出す", async () => {
     const urls = ["A", "B"].map(
@@ -2505,16 +2503,11 @@ describe("会話の画面", () => {
     const bands = (name: string, classes: string[]) =>
       classes.filter((band) => row(name).classList.contains(band));
     expect({
-      sent: ["画像 1 / 2", "画像 2 / 2"].map((name) =>
-        bands(name, ["cm-band-you", "cm-band-last"]),
-      ),
+      sent: ["画像 1 / 2", "画像 2 / 2"].map((name) => bands(name, ["cm-band-you"])),
       result: bands("画像 1 / 1", ["cm-band-you", "cm-band-ai"]),
       sameRow: row("画像 1 / 2") === row("画像 2 / 2"),
     }).toEqual({
-      sent: [
-        ["cm-band-you", "cm-band-last"],
-        ["cm-band-you", "cm-band-last"],
-      ],
+      sent: [["cm-band-you"], ["cm-band-you"]],
       result: ["cm-band-ai"],
       sameRow: true,
     });
@@ -2947,7 +2940,7 @@ describe("会話の画面", () => {
     const body = (from: number) =>
       [...main().contentDOM.querySelectorAll(".cm-line")].slice(from, from + 6).map(look);
 
-    expect({ you: body(1), ai: body(8) }).toEqual({
+    expect({ you: body(0), ai: body(6) }).toEqual({
       you: [
         { text: "出力は次のとおり。", line: [], parts: [] },
         { text: "", line: ["cm-file-code-pad", "cm-file-code-pad-top"], parts: [] },
@@ -2963,7 +2956,7 @@ describe("会話の画面", () => {
           ],
         },
       ],
-      ai: body(1),
+      ai: body(0),
     });
   });
   it("（US-020）引用を含む指示を送ると、開発者の発言で、引用した文は引用の線の右に、指示の本文は引用の外に出る", async () => {
@@ -2986,7 +2979,7 @@ describe("会話の画面", () => {
 
     expect(
       [...main().contentDOM.querySelectorAll(".cm-line")]
-        .slice(1, 8)
+        .slice(0, 7)
         .map((line) => [line.textContent, line.classList.contains("cm-file-quote")]),
     ).toEqual([
       ["ストックした指示が 1 件あります。順に対応してください。", false],
@@ -3662,20 +3655,14 @@ describe("会話の画面", () => {
 
     const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
     const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
-    const speaker = rows.find((row) => row.textContent === "AI");
     expect({
       bandAi: ask.classList.contains("cm-band-ai"),
       bandYou: ask.classList.contains("cm-band-you"),
-      speaker: speaker
-        ? {
-            before: rows.indexOf(speaker) < rows.indexOf(ask),
-            tag: speaker.querySelector(".cm-speaker-ai") !== null,
-          }
-        : null,
+      speakers: rows.filter((row) => row.textContent === "AI").length,
     }).toEqual({
       bandAi: true,
       bandYou: false,
-      speaker: { before: true, tag: true },
+      speakers: 0,
     });
   });
   it("（US-014）AI の発言の直後に呼ばれた新形式の ask_developer の質問は、AI の札を重ねずに AI の帯で出す", async () => {
@@ -3745,19 +3732,14 @@ describe("会話の画面", () => {
 
     const rows = [...main().contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
     const ask = rows.find((row) => row.textContent?.startsWith("Q1. 戻す方法は?"))!;
-    const speakers = rows.filter((row) => row.textContent === "AI");
     expect({
       bandAi: ask.classList.contains("cm-band-ai"),
       bandYou: ask.classList.contains("cm-band-you"),
-      speakers: speakers.length,
-      speakerBefore: rows.indexOf(speakers[0]!) < rows.indexOf(ask),
-      tag: speakers[0]!.querySelector(".cm-speaker-ai") !== null,
+      speakers: rows.filter((row) => row.textContent === "AI").length,
     }).toEqual({
       bandAi: true,
       bandYou: false,
-      speakers: 1,
-      speakerBefore: true,
-      tag: true,
+      speakers: 0,
     });
   });
   it.each([null, "stock-1"])(
@@ -3897,35 +3879,22 @@ describe("（US-014）ツールの結果の開閉と結果の本文への移動"
             payload: { text: "別の会話の行", parent_tool_use_id: null },
           },
         ];
-  const folded = [
-    "あなた",
-    "テストを実行して",
-    "AI",
-    "▸ ツールの実行を表示 (1 件)",
-    "AI",
-    "最後の行",
-  ].join("\n");
+  const folded = ["テストを実行して", "▸ ツールの実行を表示 (1 件)", "最後の行"].join("\n");
   const collapsed = [
-    "あなた",
     "テストを実行して",
-    "AI",
     "▾ ツールの実行を隠す (1 件)",
     "● Bash(vp test --run)",
     "  ▸ 結果を表示 (3 行)",
-    "AI",
     "最後の行",
   ].join("\n");
   const opened = [
-    "あなた",
     "テストを実行して",
-    "AI",
     "▾ ツールの実行を隠す (1 件)",
     "● Bash(vp test --run)",
     "  ▾ 結果を隠す (3 行)",
     "  ⎿  RUN",
     "       ✓ ok",
     "     1 passed",
-    "AI",
     "最後の行",
   ].join("\n");
   function conversationApp() {
@@ -4136,7 +4105,7 @@ it(
       act(() => socket.onmessage?.({ data: JSON.stringify(message) }));
       await flush();
     };
-    const expected = "AI\n独立試験の途中出力";
+    const expected = "独立試験の途中出力";
     try {
       await screen.findByRole("region", { name: "予約 API" });
       await receive({
@@ -4145,7 +4114,7 @@ it(
         type: "delta",
         payload: { text: "独立試験の途中出力" },
       });
-      await waitFor(() => expect(main().state.doc.lines).toBe(2));
+      await waitFor(() => expect(main().state.doc.lines).toBe(1));
       const interim = main().state.doc.toString();
       await receive({
         topic: "conversation:c1",
@@ -5632,7 +5601,7 @@ describe("（US-015）送った発言の取り消し", () => {
     await flush();
 
     expect({ before, after: main().state.doc.toString() }).toEqual({
-      before: "あなた\n直して\nAI\n書きかけの返事",
+      before: "直して\n書きかけの返事",
       after: "i で指示を書いて送ると、AI が作業を始めます。",
     });
   });
@@ -5663,7 +5632,7 @@ describe("（US-015）送った発言の取り消し", () => {
 
     expect({ afterRetract, afterMessage: main().state.doc.toString() }).toEqual({
       afterRetract: "i で指示を書いて送ると、AI が作業を始めます。",
-      afterMessage: "あなた\n新しい指示",
+      afterMessage: "新しい指示",
     });
   });
 });

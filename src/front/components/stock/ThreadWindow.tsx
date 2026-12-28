@@ -389,6 +389,7 @@ export function ThreadWindow({
           />
           <Buffer
             side="right"
+            conversation
             viewName={stockThreadView}
             lines={emptyLines}
             menuStart={before.length + 1}

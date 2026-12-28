@@ -639,7 +639,7 @@ it("（US-082）動いているあいだは一覧の状況が動作中で、終�
   expect(text(lineView(list))).toEqual(["期限を調べる  動作中  ツール 1 回  14:02  1分未満"]);
   fireEvent.keyDown(lineView(list).contentDOM, { key: "Enter" });
   const shown = await screen.findByRole("region", { name: "サブエージェント: 期限を調べる" });
-  expect(text(lineView(shown)).slice(-3)).toEqual(["AI", "▸ ツールの実行を表示 (1 件)", "動作中…"]);
+  expect(text(lineView(shown)).slice(-2)).toEqual(["▸ ツールの実行を表示 (1 件)", "動作中…"]);
 
   act(() => session.receiveEvent(ended));
 
@@ -1074,7 +1074,10 @@ it("サブエージェントの表示で、ツールの実行のまとまり・�
     });
     fireEvent.keyDown(view.contentDOM, { key: "Enter" });
   };
-  const body = () => text(view).slice(text(view).indexOf("AI"));
+  const body = () => {
+    const lines = text(view);
+    return lines.slice(lines.findIndex((line) => /^[▸▾] ツールの実行/.test(line)));
+  };
 
   const diffLines = written.map((line, index) => `${index + 1} ${line}`);
   const edited = ["● Edit(a.ts)", "1 -a", "1 +b"];
@@ -1083,7 +1086,6 @@ it("サブエージェントの表示で、ツールの実行のまとまり・�
   enterOn("▸ ツールの実行を表示 (2 件)");
   await waitFor(() =>
     expect(body()).toEqual([
-      "AI",
       "▾ ツールの実行を隠す (2 件)",
       ...edited,
       "  ▸ 結果を表示 (2 行・Edit(a.ts))",
@@ -1096,7 +1098,6 @@ it("サブエージェントの表示で、ツールの実行のまとまり・�
   enterOn("  ▸ 結果を表示 (2 行・Edit(a.ts))");
   await waitFor(() =>
     expect(body()).toEqual([
-      "AI",
       "▾ ツールの実行を隠す (2 件)",
       ...edited,
       ...resultShown,
@@ -1122,7 +1123,6 @@ it("サブエージェントの表示で、ツールの実行のまとまり・�
   enterOn("1  残り 16 行 (Enter で開く)  ");
   await waitFor(() =>
     expect(body()).toEqual([
-      "AI",
       "▾ ツールの実行を隠す (2 件)",
       ...edited,
       ...resultShown,
@@ -1182,7 +1182,7 @@ it("（US-082）途中までを出した依頼の閉じていないコードの�
     "```ts",
     "const a = 1;",
     "(長いため途中までを出しています)",
-    "AI",
+    "**読みます**",
   ]);
 });
 

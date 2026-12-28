@@ -943,7 +943,6 @@ export function SearchScreen({
             terms: searchTerms(term),
           }}
           load={preview}
-          now={now}
           onOpen={() => {
             setPreviewing(null);
             navigation.open(searchUrl(shown));

@@ -123,7 +123,7 @@ it("（US-028）判断待ちの会話を開くと、未読の先頭に「ここ�
 
   expect(scrolled.map((element) => element.textContent)).toEqual(["ここから未読"]);
   expect(screen.getByText("ここから未読").parentElement?.textContent).toBe(
-    "ここから未読AI · 1分前 · 文字を長押しで選ぶと質問・指示を書けます新しい回答",
+    "ここから未読文字を長押しで選ぶと質問・指示を書けます•新しい回答",
   );
 });
 
@@ -149,7 +149,7 @@ it("未読の先頭がツールの実行の会話を開くと、畳んだツー�
   }).toEqual({
     scrolled: ["ここから未読"],
     next: "● Read()",
-    hint: "AI · 1分前 · 文字を長押しで選ぶと質問・指示を書けます",
+    hint: "文字を長押しで選ぶと質問・指示を書けます",
   });
 });
 
@@ -195,7 +195,7 @@ it("URL に発言の番号があれば、最後の自分の発言ではなくそ
 
   await open(fixture, false, 2);
 
-  expect(scrolled.map((element) => element.textContent)).toEqual(["AI · 1分前調べました"]);
+  expect(scrolled.map((element) => element.textContent)).toEqual(["•調べました"]);
 });
 
 it("既読の後にタスクの集合の記録しか無い会話を開くと、「ここから未読」を出さずに最後の自分の発言を画面の上端に出す", async () => {
@@ -210,7 +210,7 @@ it("既読の後にタスクの集合の記録しか無い会話を開くと、�
   expect({
     scrolled: scrolled.map((element) => element.textContent),
     unread: screen.queryByText("ここから未読"),
-  }).toEqual({ scrolled: ["あなた · 1分前調べて"], unread: null });
+  }).toEqual({ scrolled: ["調べて"], unread: null });
 });
 
 it("既読の後にサブエージェントの記録しか無い会話を開くと、「ここから未読」を出さずに最後の自分の発言を画面の上端に出す", async () => {
@@ -235,7 +235,7 @@ it("既読の後にサブエージェントの記録しか無い会話を開く�
   expect({
     scrolled: scrolled.map((element) => element.textContent),
     unread: screen.queryByText("ここから未読"),
-  }).toEqual({ scrolled: ["あなた · 1分前調べて"], unread: null });
+  }).toEqual({ scrolled: ["調べて"], unread: null });
 });
 
 it("既読の後の最初の記録が空のファイルを作った差分の会話を開くと、まとまりの行の前に「ここから未読」を出して画面の上端に出す", async () => {
@@ -280,7 +280,7 @@ it("既読の後の最初の記録が選択式の質問の会話を開くと、�
   }).toEqual({
     scrolled: ["ここから未読"],
     divider:
-      "ここから未読Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く質問をキャンセル",
+      "ここから未読•Q1. 期限はどうしますか?A. 30 分B. 1 時間選択肢にない (自由に書く)選ぶと入力欄が開く質問をキャンセル",
   });
 });
 
@@ -1012,10 +1012,10 @@ it("（US-029）スマホの質問の選択肢の行に記号・名前・説明�
   const group = screen.getByRole("group", { name: "Q1" });
   const band = group.closest(".border-l-2");
   expect({
-    band: band?.className,
+    band,
     send: screen.queryByRole("button", { name: /回答をまとめて送る/ }),
-    cancelInBand: band?.contains(screen.getByRole("button", { name: "質問をキャンセル" })) ?? null,
-  }).toEqual({ band: "border-l-2 border-line pl-3", send: null, cancelInBand: false });
+    cancelInBand: band?.contains(screen.getByRole("button", { name: "質問をキャンセル" })) ?? false,
+  }).toEqual({ band: null, send: null, cancelInBand: false });
   const buttons = within(group).getAllByRole("button");
   expect(
     buttons.map((button) => ({
@@ -2820,7 +2820,7 @@ describe("1 問だけで複数選べない質問では確定で送る", () => {
     expect({
       selected: screen.getByRole("button", { name: "✓ A. 30 分" }).getAttribute("aria-pressed"),
       question: screen.getByText(/期限はどうしますか/).textContent,
-    }).toEqual({ selected: "true", question: "Q1. 期限はどうしますか?" });
+    }).toEqual({ selected: "true", question: "•Q1. 期限はどうしますか?" });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "✓ A. 30 分" }));
     });
@@ -2848,7 +2848,7 @@ describe("1 問だけで複数選べない質問では確定で送る", () => {
     expect({
       input: (input as HTMLTextAreaElement).value,
       question: screen.getByText(/期限はどうしますか/).textContent,
-    }).toEqual({ input: "在庫から引く", question: "Q1. 期限はどうしますか?" });
+    }).toEqual({ input: "在庫から引く", question: "•Q1. 期限はどうしますか?" });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "確定" }));
     });
@@ -4389,7 +4389,11 @@ function threadWithParent(
   return fixture;
 }
 const youBubbles = () =>
-  screen.queryAllByText("あなた", { exact: false }).filter((element) => element.closest("main"));
+  [...document.querySelectorAll("main [id^='event-']")]
+    .filter((event) => event.classList.contains("items-end"))
+    .flatMap((event) =>
+      [...event.children].filter((child) => child.classList.contains("bg-raised")),
+    );
 
 it("（US-081）スマホでスレッドの会話を開くと、本文の先頭に状況・質問・元の会話の引用の見出しを出し、見出しと同じ最初の発言は並べず、「元の箇所へ」で元の会話の引用した箇所を開く", async () => {
   const fixture = threadWithParent([questionItem("期限は延ばせますか?")], "延ばせますか?");
@@ -4599,7 +4603,7 @@ it("AI が質問を渡すツールを呼ぶと、ツールの行ではなく渡�
       .getAllByRole("button")
       .flatMap((button) => (button.textContent?.startsWith("●") ? [button.textContent] : [])),
   }).toEqual({
-    asked: "AI · 1分前コミットしてよいですか?push してよいですか?",
+    asked: "•コミットしてよいですか?•push してよいですか?",
     tools: ["● ask_developer()"],
   });
 });
@@ -4872,7 +4876,7 @@ it("（US-081）送った画像は、吹き出しに「画像 k / n」を出さ�
 
   await open(fixture);
 
-  const bubble = document.getElementById("event-1")!.children[1];
+  const bubble = document.getElementById("event-1")!.children[0];
   expect({ bubble: bubble.textContent, strip: stripOf(bubble.nextElementSibling) }).toEqual({
     bubble: "この画面を見て",
     strip: [
@@ -4882,15 +4886,15 @@ it("（US-081）送った画像は、吹き出しに「画像 k / n」を出さ�
   });
 });
 
-it("本文が空で画像だけを送った発言は、吹き出しを出さずに、話し手の下に画像の並びだけを出す", async () => {
+it("本文が空で画像だけを送った発言は、吹き出しを出さずに、画像の並びだけを出す", async () => {
   const fixture = conversationFixture(snapshot(), [sentImages(1, "", ["A"])]);
 
   await open(fixture);
 
-  const speaker = screen.getByText(/^あなた · /);
+  const event = document.getElementById("event-1")!;
   expect({
-    next: stripOf(speaker.nextElementSibling),
-    after: speaker.nextElementSibling?.nextElementSibling ?? null,
+    next: stripOf(event.children[0]),
+    after: event.children[1] ?? null,
   }).toEqual({ next: [{ src: "/api/conversations/c1/images/A", number: "1" }], after: null });
 });
 
@@ -5459,13 +5463,30 @@ it("（US-081）スマホの会話で、開発者の発言のコードの囲み�
 
   await open(fixture);
 
-  const bubble = (seq: number) => document.getElementById(`event-${seq}`)!.children[1];
+  const bubble = (seq: number) => {
+    const children = [...document.getElementById(`event-${seq}`)!.children];
+    return children.find(
+      (child) => child.classList.contains("bg-raised") || child.classList.contains("relative"),
+    )!;
+  };
+  const content = (seq: number) => (seq === 2 ? bubble(2).children[1] : bubble(seq).children[0]);
   const shown = (root: Element) =>
-    [...root.children].map((line) => ({ className: line.className, html: line.innerHTML }));
+    [...root.children].map((line) => ({
+      className: line.className.replace("bg-ground", "bg-raised"),
+      html: line.innerHTML,
+    }));
   expect({
-    you: shown(bubble(1).children[0]),
+    you: shown(content(1)),
+    code: [
+      content(1).querySelector(".font-mono")?.className.includes("bg-ground"),
+      content(2).querySelector(".font-mono")?.className.includes("bg-raised"),
+    ],
     wide: [bubble(1), bubble(3)].map((element) => element.classList.contains("w-[85%]")),
-  }).toEqual({ you: shown(bubble(2)), wide: [true, false] });
+  }).toEqual({
+    you: shown(content(2)),
+    code: [true, true],
+    wide: [true, false],
+  });
   expect(bubble(1).textContent).toBe(
     "出力は次のとおり。$ vp i残りの手順は次の 2 つ。• テストを流す",
   );
@@ -7208,7 +7229,9 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
   await act(async () => navigation.browserBack());
   const returned = await waitFor(() => {
     expect(scrolled.length).toBeGreaterThan(0);
-    return scrolled.map((element) => element.textContent?.startsWith("あなた"));
+    return scrolled.map((element) =>
+      element.textContent?.startsWith("古い表を読み取り専用にする。"),
+    );
   });
 
   expect({ shown, opened, arrived, returned, back: navigation.current() }).toEqual({
@@ -7220,7 +7243,7 @@ it("（US-081）スマホの会話で、送った指示の引用が吹き出し�
       buttons: ["元の箇所へ"],
     },
     opened: "/conversations/c1?seq=1&quote=1",
-    arrived: [[`AI · 1分前→${quoted.replace("\n", "")}`, "quote-arrival"]],
+    arrived: [[`•→${quoted.replace("\n", "")}`, "quote-arrival"]],
     returned: [true],
     back: "/conversations/c1?seq=2",
   });
@@ -8231,6 +8254,6 @@ it("定期タスクから届いた指示は「定期タスク」の札で左に�
     } as Event,
   ]);
   await open(fixture);
-  expect(screen.getByText(/^定期タスク · /)).toBeInTheDocument();
+  expect(screen.getByText("定期タスク")).toBeInTheDocument();
   expect(screen.getByText(/状態を見て/)).toBeInTheDocument();
 });

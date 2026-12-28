@@ -965,13 +965,11 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
     act(() => app.socket.onopen?.());
     const threadTitle = "スレッド: 在庫の質問";
     await find(threadTitle, "▸ ツールの実行を表示 (3 件)");
-    const folded = ["あなた", "調べて", "AI", "▸ ツールの実行を表示 (3 件)"];
+    const folded = ["調べて", "▸ ツールの実行を表示 (3 件)"];
     expect(editor(threadTitle).state.doc.toString()).toBe(folded.join("\n"));
     key(choose(threadTitle, "▸ ツールの実行を表示 (3 件)"), "Enter");
     const collapsed = [
-      "あなた",
       "調べて",
-      "AI",
       "▾ ツールの実行を隠す (3 件)",
       "● Read(/tmp/shop/src/a.ts)",
       "● Bash(ls)",
@@ -984,11 +982,11 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
     );
     key(choose(threadTitle, "▸ 結果を表示 (2 行・Read"), "Enter");
     const opened = [
-      ...collapsed.slice(0, 6),
+      ...collapsed.slice(0, 4),
       "  ▾ 結果を隠す (2 行・Read(/tmp/shop/src/a.ts))",
       "  ⎿  一",
       "       二",
-      ...collapsed.slice(7),
+      ...collapsed.slice(5),
     ];
     await waitFor(() => expect(editor(threadTitle).state.doc.toString()).toBe(opened.join("\n")));
     records.push({
@@ -1013,20 +1011,16 @@ it("（US-014）右に開いたスレッドの記録でもまとまりと結果�
       }),
     );
     await find(threadTitle, "読みました");
-    expect(editor(threadTitle).state.doc.toString()).toBe(
-      [...opened, "AI", "読みました"].join("\n"),
-    );
+    expect(editor(threadTitle).state.doc.toString()).toBe([...opened, "読みました"].join("\n"));
     key(choose(threadTitle, "▾ 結果を隠す (2 行・Read"), "Enter");
     await waitFor(() =>
       expect(editor(threadTitle).state.doc.toString()).toBe(
-        [...collapsed, "AI", "読みました"].join("\n"),
+        [...collapsed, "読みました"].join("\n"),
       ),
     );
     key(choose(threadTitle, "▾ ツールの実行を隠す (3 件)"), "Enter");
     await waitFor(() =>
-      expect(editor(threadTitle).state.doc.toString()).toBe(
-        [...folded, "AI", "読みました"].join("\n"),
-      ),
+      expect(editor(threadTitle).state.doc.toString()).toBe([...folded, "読みました"].join("\n")),
     );
   } finally {
     app.close();

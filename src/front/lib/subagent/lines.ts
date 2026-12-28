@@ -7,14 +7,12 @@ import {
   type SubagentRun,
   type SubagentStatus,
 } from "../../../shared/conversation/subagents";
-import { bandAfter, type Band } from "../../buffer/band";
 import { withImageModal, type ColumnDef, type LineInfo, type OpenImages } from "../../buffer/line";
 import {
   eventLines,
   groupedLines,
   resultSource,
   resultSummaryId,
-  withAiSpeaker,
   type ToolUseEvent,
 } from "../conversation/lines";
 import type { Event } from "../conversation/types";
@@ -190,17 +188,12 @@ function recordLines(run: SubagentRun<SubagentEvent>, display: SubagentDisplay):
       });
     else blocks.push({ event, lines: eventLines(event, id, cwd) });
   }
-  let band: Band | null = null;
   return groupedLines(
     blocks,
     null,
     (seq) => display.openGroups.has(seq),
     (seq) => display.toggleGroup(seq),
-  ).flatMap(({ lines }, index) => {
-    const shown = withAiSpeaker(blocks[index].event, band, lines);
-    band = bandAfter(shown, band);
-    return shown;
-  });
+  ).flatMap(({ lines }) => lines);
 }
 
 function endLines(run: SubagentRun<SubagentEvent>): LineInfo[] {

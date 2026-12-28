@@ -6,13 +6,11 @@ import { BufferControllerContext } from "../../buffer/controller";
 import { Frame } from "../../buffer/Frame";
 import { withImageModal, type LineInfo, type OpenImages } from "../../buffer/line";
 import { ConversationApiError } from "../../lib/conversation/api";
-import { bandAfter, type Band } from "../../buffer/band";
 import {
   eventLines,
   groupedLines,
   resultSource,
   resultSummaryId,
-  withAiSpeaker,
 } from "../../lib/conversation/lines";
 import type { ConversationApi, Event } from "../../lib/conversation/types";
 import { singleLine } from "../../lib/lifecycle/rows";
@@ -77,17 +75,12 @@ function recordLines(
     );
     blocks.push({ event, lines: opening });
   }
-  let band: Band | null = null;
   return groupedLines(
     blocks,
     null,
     (seq) => opened.groups.has(seq),
     (seq) => toggle("groups", seq),
-  ).flatMap(({ lines }, index) => {
-    const shown = withAiSpeaker(blocks[index].event, band, lines);
-    band = bandAfter(shown, band);
-    return shown;
-  });
+  ).flatMap(({ lines }) => lines);
 }
 
 export function ThreadPreview({
@@ -186,6 +179,7 @@ export function ThreadPreview({
     <Frame title={thread ? "スレッド: " + thread.title : "スレッド"} side="right">
       <LifecycleBuffer
         buffer
+        conversation
         side="right"
         viewName={threadView}
         lines={lines}

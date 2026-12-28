@@ -49,7 +49,6 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   await page.goto(`/conversations/${conversation.id}`);
   const main = conversationFrame(page);
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
-  const marks = main.locator(".cm-gutter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "ストックの確認を始める");
   await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
@@ -75,7 +74,7 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
   await page.keyboard.insertText("この画面を見て回答して");
   await capture(page, "質問の入力欄に画像を貼ると縮小が番号付きで並ぶ");
   await press("Escape", "Enter");
-  await expect(marks.getByText("?", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="?"]')).toBeVisible();
 
   await press("j");
   await press("Space", "c");
@@ -91,10 +90,10 @@ test("画像を添えた質問と指示をストックして送ると、スレ�
     .toBeGreaterThan(0);
   await page.keyboard.insertText("エラー画面はこのとおり");
   await press("Escape", "Enter");
-  await expect(marks.getByText("!", { exact: true }).first()).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="!"]').first()).toBeVisible();
 
   await press("Space", "s", "a");
-  await expect(marks.getByText("»", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="»"]')).toBeVisible();
   const thread = page.getByRole("region", {
     name: "スレッド: この画面を見て回答して",
     exact: true,

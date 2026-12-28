@@ -1052,7 +1052,6 @@ test.each([
     open: 1,
     from: "     src/order.ts:2",
     returned: [
-      "AI",
       "▾ ツールの実行を隠す (2 件)",
       "● Bash(cat first.log)",
       "  ▾ 結果を隠す (3 行)",
@@ -1061,7 +1060,6 @@ test.each([
       "     end",
       "● Bash(cat second.log)",
       "  ▸ 結果を表示 (3 行)",
-      "AI",
       "次を調べます",
       "▸ ツールの実行を表示 (1 件)",
     ],
@@ -1071,7 +1069,6 @@ test.each([
     open: 2,
     from: "     src/order.ts:1",
     returned: [
-      "AI",
       "▾ ツールの実行を隠す (2 件)",
       "● Bash(cat first.log)",
       "  ▸ 結果を表示 (3 行)",
@@ -1080,7 +1077,6 @@ test.each([
       "  ⎿  second",
       "     src/order.ts:1",
       "     last",
-      "AI",
       "次を調べます",
       "▸ ツールの実行を表示 (1 件)",
     ],

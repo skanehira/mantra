@@ -77,7 +77,7 @@ import {
   type LineRange,
   type TailPart,
 } from "./tail";
-import { bufferGutters } from "./gutters";
+import { bufferMarks } from "./gutters";
 import {
   sentMessages,
   messageMarkdown,
@@ -243,6 +243,7 @@ export type BufferProps = {
   onScroll?: (topLine: number) => void;
   display?: Extension;
   marks?: BufferMarks;
+  conversation?: boolean;
   followTail?: boolean;
   scrollPastEnd?: boolean;
   restorePosition?: boolean;
@@ -772,6 +773,7 @@ export function Buffer({
   onScroll,
   display,
   marks,
+  conversation = false,
   followTail = false,
   scrollPastEnd = false,
   restorePosition = true,
@@ -822,6 +824,8 @@ export function Buffer({
     startTopLine,
     onScroll,
     display,
+    marks,
+    conversation,
     followTail,
     scrollPastEnd,
     menuStart,
@@ -885,8 +889,8 @@ export function Buffer({
       ),
       bufferColumns.of(config.columns),
       bufferField.init((state) => initialBufferView(state, content, config.columns)),
-      gutters.of(bufferGutters()),
-      bufferTheme(config.side),
+      gutters.of(bufferMarks(config.marks, config.conversation)),
+      bufferTheme(config.side, config.conversation),
       messageMarkdown,
       flashField,
       linkViews.includes(viewName ?? side) ? webLinkSource.of(sentMessages) : [],
@@ -1595,9 +1599,9 @@ export function Buffer({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    view.dispatch({ effects: gutters.reconfigure(bufferGutters(marks)) });
+    view.dispatch({ effects: gutters.reconfigure(bufferMarks(marks, conversation)) });
     return marks?.subscribe(() => view.dispatch({ effects: refreshMarks.of(null) }));
-  }, [gutters, marks]);
+  }, [gutters, marks, conversation]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

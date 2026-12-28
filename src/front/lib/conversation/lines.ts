@@ -14,7 +14,6 @@ import {
   questionImageDescriptions,
   type QuestionImage,
 } from "../files/question-images";
-import { bandAfter, type Band } from "../../buffer/band";
 import type { LineInfo, OpenImages, QuoteCardPart } from "../../buffer/line";
 import type { Quote } from "../../../shared/stock";
 import { shownQuoteLines, type SentQuoteRange } from "../stock/sent-quotes";
@@ -32,13 +31,16 @@ export type ResultSource = { use?: ToolUseEvent; follows: boolean };
 export function askedLines(seq: number, texts: readonly string[]): LineInfo[] {
   let seqLine = 0;
   return texts.flatMap((text, index): LineInfo[] => [
-    ...(index === 0 ? [] : [{ kind: "text" as const, text: "", seq, seqLine: seqLine++ }]),
+    ...(index === 0
+      ? []
+      : [{ kind: "text" as const, text: "", seq, seqLine: seqLine++, band: "ai" as const }]),
     ...text.split("\n").map((line): LineInfo => ({
       kind: "text",
       text: line,
       seq,
       seqLine: seqLine++,
       markdown: true,
+      band: "ai",
     })),
   ]);
 }
@@ -127,17 +129,6 @@ function toolLabel(name: string, input: unknown, cwd: string): string {
   const tool = name.startsWith("mcp__") ? name.split("__").at(-1)! : name;
   return `${tool}(${toolSubject(name, input, cwd)})`;
 }
-const BAND_TOOL_EVENTS: ReadonlySet<Event["type"]> = new Set(["tool_use", "tool_result", "diff"]);
-export function withAiSpeaker(event: Event, before: Band | null, lines: LineInfo[]): LineInfo[] {
-  const at = lines.findIndex((line) => line.kind !== "separator");
-  if (
-    at < 0 ||
-    (!BAND_TOOL_EVENTS.has(event.type) && event.type !== "question" && lines[at].seqs === undefined)
-  )
-    return lines;
-  if (bandAfter(lines.slice(0, at), before) === "ai") return lines;
-  return [...lines.slice(0, at), { kind: "speaker", text: "AI" }, ...lines.slice(at)];
-}
 export const retractedMessageSeq = (event: Event) =>
   event.type === "retracted" ? event.payload.seq : null;
 
@@ -212,6 +203,7 @@ function toolGroupLine(group: ToolGroup, seqs: number[], open: boolean): LineInf
     kind: "tool",
     text: `${open ? "▾ ツールの実行を隠す" : "▸ ツールの実行を表示"} (${count})`,
     seq: seqs[0],
+    band: "ai",
     id: toolGroupId(seqs[0]),
     seqs,
   };
@@ -298,6 +290,7 @@ function resultLines(
           .filter(Boolean)
           .join("  "),
         seq,
+        band: "ai",
       },
     ];
   const count = [
@@ -313,6 +306,7 @@ function resultLines(
     text: `  ${open ? "▾ 結果を隠す" : "▸ 結果を表示"} (${count})`,
     seq,
     id: resultSummaryId(seq),
+    band: "ai",
   };
   if (!open) return [summary];
   const following: (Omit<ConversationLine, "seq"> | Omit<ConversationLine, "kind" | "seq">)[] = [
@@ -333,6 +327,7 @@ function resultLines(
       ...line,
       text: `${index + offset === 0 ? RESULT_HEAD : RESULT_INDENT}${line.text}`,
       seq,
+      band: "ai",
     }));
   return [
     summary,
@@ -344,6 +339,7 @@ function resultLines(
             seq,
             seqLine,
             markdown: true,
+            band: "ai",
           })),
           ...tool(following, body.length),
         ]
@@ -363,6 +359,7 @@ export function splitLines(line: LineInfo): LineInfo[] {
       seq: line.seq,
       ...(line.noQuote ? { noQuote: true as const } : {}),
       ...(line.markdown ? { markdown: true as const } : {}),
+      ...(line.band ? { band: line.band } : {}),
     })),
   ];
 }
@@ -427,6 +424,7 @@ export function questionDisplayLines(
       text: `Q${index + 1}. ${withoutLeadingQuestionNumber(item.question)}`,
       seq: question.seq,
       markdown: true,
+      band: "ai",
     }).map((line) =>
       openItemImages ? { ...line, open: openItemImages, openQuestionImages: openItemImages } : line,
     );
@@ -472,6 +470,7 @@ export function questionDisplayLines(
         done: display === "retired" ? false : selected,
         group: `question:${index}:${choice}`,
         seq: question.seq,
+        band: "ai",
         ...(openOptionImages ? { openQuestionImages: openOptionImages } : {}),
         ...(optionImages.length
           ? {
@@ -497,6 +496,7 @@ export function questionDisplayLines(
             action: `conversation.answer.${index}`,
             group: `question:${index}:free`,
             seq: question.seq,
+            band: "ai",
           },
         ]
       : [];
@@ -513,6 +513,7 @@ export function questionDisplayLines(
               : `→ あなたの回答${pending ? " (まだ送っていない)" : ""}: ${text}`,
           noQuote: true,
           seq: question.seq,
+          band: "ai",
         }),
       );
       if (images.length && conversationId) {
@@ -524,6 +525,7 @@ export function questionDisplayLines(
               kind: "image",
               text: alt,
               seq: question.seq,
+              band: "ai",
               image: { url: urls[imageIndex]!, alt },
               ...(openImages ? { open: () => openImages(urls, imageIndex) } : {}),
             };
@@ -624,7 +626,10 @@ export function eventLines(
       if (origin === "finish_proposal") return [line("separator", "確定事項の案を求めました")];
       if (origin === "question_rewrite") return [line("separator", "質問の書き直しを頼みました")];
       if (origin === "schedule")
-        return [line("speaker", "定期タスク"), ...(text === "" ? [] : body(text))];
+        return [
+          line("speaker", "定期タスク"),
+          ...(text === "" ? [] : body(text).map((item): LineInfo => ({ ...item, band: "you" }))),
+        ];
       if (
         origin === "implementation" ||
         origin === "delegation" ||
@@ -633,30 +638,36 @@ export function eventLines(
         origin === "child_merged" ||
         origin === "pr_merge"
       )
-        return [line("speaker", "mantra"), ...(text === "" ? [] : body(text))];
+        return [
+          line("speaker", "mantra"),
+          ...(text === "" ? [] : body(text).map((item): LineInfo => ({ ...item, band: "you" }))),
+        ];
       return [
-        line("speaker", "あなた"),
-        ...(text === "" ? [] : body(text).map((line): LineInfo => ({ ...line, markdown: true }))),
+        ...(text === ""
+          ? []
+          : body(text).map((item): LineInfo => ({ ...item, markdown: true, band: "you" }))),
         ...images.map((image, index): ConversationLine => {
           const alt = `画像 ${index + 1} / ${images.length}`;
           return {
-            ...line("image", alt),
+            ...line("image", alt, { band: "you" }),
             image: { url: conversationImageUrl(id, imageIdOf(image.path)), alt },
           };
         }),
       ];
     }
     case "assistant_text":
-      return [
-        line("speaker", "AI"),
-        ...body(event.payload.text).map((text): LineInfo => ({ ...text, markdown: true })),
-      ];
+      return body(event.payload.text).map((text): LineInfo => ({
+        ...text,
+        markdown: true,
+        band: "ai",
+      }));
     case "tool_use": {
       const { name, input } = event.payload;
       const target = toolTarget(name, input, id, cwd);
       return [
         line("tool", `● ${toolLabel(name, input, cwd)}`, {
           seqLine: 0,
+          band: "ai",
           ...(target ? { target } : {}),
         }),
       ];
@@ -679,7 +690,7 @@ export function eventLines(
           const number = kind === "del" ? oldLine : newLine;
           if (kind !== "add") oldLine++;
           if (kind !== "del") newLine++;
-          return line(kind, `${number} ${text}`, { seqLine: seqLine++ });
+          return line(kind, `${number} ${text}`, { seqLine: seqLine++, band: "ai" });
         });
       });
       return lines.length > 25 && !expanded
@@ -699,19 +710,24 @@ export function eventLines(
       );
       const images = entries.flatMap(([, answer]) => answer.images ?? []);
       return [
-        line("speaker", "あなた"),
-        ...(answers.length === 0 ? [] : body(answers.join("\n"))),
+        ...(answers.length === 0
+          ? []
+          : body(answers.join("\n")).map((item): LineInfo => ({ ...item, band: "you" }))),
         ...images.map((imageId, index): ConversationLine => {
           const alt = `画像 ${index + 1} / ${images.length}`;
           return {
-            ...line("image", alt),
+            ...line("image", alt, { band: "you" }),
             image: { url: conversationImageUrl(id, imageId), alt },
           };
         }),
       ];
     }
     case "permission_decision":
-      return [line("note", event.payload.behavior === "allow" ? "許可しました" : "拒否しました")];
+      return [
+        line("note", event.payload.behavior === "allow" ? "許可しました" : "拒否しました", {
+          band: "ai",
+        }),
+      ];
     case "stopped":
       return [
         line(
@@ -841,6 +857,7 @@ export function withSentQuotes(
               kind: "text",
               text: card.heading,
               ...(seq === undefined ? {} : { seq }),
+              ...(line.band ? { band: line.band } : {}),
               id: quoteHeadId(item.id),
               quoteCard: part("head", false, true, quote.kind === "file"),
               open: jump,
@@ -879,6 +896,7 @@ export function withSentQuotes(
         kind: "text",
         text: display.more(count - shown),
         ...(seq === undefined ? {} : { seq }),
+        ...(line.band ? { band: line.band } : {}),
         id: quoteMoreId(item.id),
         quoteCard: part("more", true, false, buttonOnLast),
         open: () => display.expand(item.id),

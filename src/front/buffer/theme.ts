@@ -1,6 +1,5 @@
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { BAND_BEFORE_END, BAND_END } from "./band";
 
 export type BufferSide = "tree" | "list" | "table" | "main" | "side" | "right";
 
@@ -30,10 +29,10 @@ export const KIND_CLASS = "cm-kind-";
 export const BAND_YOU = "cm-band-you";
 export const BAND_AI = "cm-band-ai";
 export const BAND_FIRST = "cm-band-first";
-export const BAND_LAST = "cm-band-last";
-export const SPEAKER_TAG = "cm-speaker-tag";
-export const SPEAKER_YOU = "cm-speaker-you";
-export const SPEAKER_AI = "cm-speaker-ai";
+export const BAND_TOP = "cm-band-top";
+export const AI_BULLET = "cm-ai-bullet";
+export const LINE_MARK = "cm-line-mark";
+export const LINE_MARK_WIDGET = "cm-line-mark-widget";
 export const MENU = "cm-menu";
 export const MENU_BUTTON = "cm-menu-button";
 export const MENU_BUTTON_MAIN = "cm-menu-button-main";
@@ -86,13 +85,13 @@ export const QUOTE_FLASH = "cm-quote-flash";
 export const SEARCH_HIGHLIGHT = "cm-search-highlight";
 export const PROGRESS_BAR = "cm-progress-bar";
 
-export const BAND_PAD = "12px";
-
-function createBufferTheme(side: BufferSide): Extension {
+function createBufferTheme(side: BufferSide, conversation: boolean): Extension {
   const metrics = sideMetrics(side);
   const linePad = side === "tree" || side === "right" ? "4px" : "8px";
   const lineEnd = side === "tree" ? "8px" : side === "right" ? "12px" : "16px";
   const activeLine = `&.cm-focused > .cm-scroller:not(.${VISUAL_CHAR}) .cm-line.cm-activeLine`;
+  const basePad = conversation ? "0" : linePad;
+  const baseEnd = conversation ? "0" : lineEnd;
   return EditorView.theme({
     "&": {
       flex: "1",
@@ -117,14 +116,15 @@ function createBufferTheme(side: BufferSide): Extension {
       maxWidth: side === "list" || side === "table" ? "64rem" : "none",
       padding: "0",
       caretColor: "transparent",
-      "--line-pad": linePad,
-      "--line-end": lineEnd,
+      "--line-pad": basePad,
+      "--line-end": baseEnd,
     },
     ".cm-line": {
-      "--line-pad": linePad,
-      "--line-end": lineEnd,
-      padding: `0 ${lineEnd} 0 ${linePad}`,
+      "--line-pad": basePad,
+      "--line-end": baseEnd,
+      padding: `0 ${baseEnd} 0 ${basePad}`,
       borderRadius: "6px",
+      ...(conversation ? { marginLeft: "3px", marginRight: "3px" } : {}),
     },
     [`.cm-line.${KIND_CLASS}add, .cm-line.${KIND_CLASS}del`]: { borderRadius: "0" },
     ...(side === "tree"
@@ -142,6 +142,7 @@ function createBufferTheme(side: BufferSide): Extension {
       paddingTop: "4px",
       backgroundColor: "transparent",
       borderRadius: "0",
+      ...(conversation ? { paddingLeft: "10px" } : {}),
     },
     [`.${MENU_BUTTON}`]: {
       display: "inline-flex",
@@ -236,23 +237,115 @@ function createBufferTheme(side: BufferSide): Extension {
       textIndent: "calc(-4rem - 8px)",
     },
     [`.cm-line.${COLUMN_HANG} > span`]: { textIndent: "0" },
-    [`.cm-line.${BAND_YOU}, .cm-line.${BAND_AI}`]: {
-      borderRadius: "0",
-      "--line-pad": BAND_PAD,
-      paddingLeft: BAND_PAD,
-      marginLeft: "8px",
-    },
-    [`.cm-line.${BAND_YOU}`]: {
-      backgroundColor: "var(--color-raised)",
-      boxShadow: "inset 3px 0 0 var(--color-accent)",
-      marginRight: "16px",
-    },
-    [`.cm-line.${BAND_AI}`]: {
-      boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
-    },
-    [`.cm-line.${BAND_YOU}.${BAND_FIRST}`]: { borderTopRightRadius: "8px" },
-    [`.cm-line.${BAND_YOU}.${BAND_LAST}:not(.${BAND_BEFORE_END}), .cm-line.${BAND_YOU}.${BAND_END}:not(.${BAND_BEFORE_END})`]:
-      { borderBottomRightRadius: "8px" },
+    ...(conversation
+      ? {
+          [`.cm-line.${BAND_YOU}, .cm-line.${BAND_AI}`]: {
+            borderRadius: "0",
+            "--line-pad": "10px",
+            paddingLeft: "10px",
+            marginLeft: "3px",
+            marginRight: "3px",
+            position: "relative",
+          },
+          [`.cm-line.${BAND_YOU}`]: {
+            backgroundColor: "var(--color-raised)",
+            backgroundClip: "padding-box",
+            paddingRight: "12px",
+            "--line-end": "12px",
+          },
+          [`.cm-line.${BAND_AI}`]: {
+            paddingRight: "0",
+            "--line-end": "0px",
+          },
+          [`.cm-line.${BAND_TOP}`]: { borderTop: "12px solid transparent" },
+          [`.cm-line.${KIND_CLASS}speaker`]: {
+            fontSize: "12px",
+            lineHeight: "18px",
+            color: "var(--color-muted)",
+            paddingTop: "12px",
+            paddingBottom: "2px",
+            backgroundColor: "transparent",
+          },
+          [`.cm-line.${BAND_YOU}.${BAND_FIRST}:not(.${QUOTE_LINE}):not(.${LINE_MARK})::before`]: {
+            content: '"›"',
+            position: "absolute",
+            left: "0",
+            top: "0",
+            color: "var(--color-muted)",
+            fontWeight: "500",
+            lineHeight: `${metrics.lineHeight}px`,
+            pointerEvents: "none",
+            userSelect: "none",
+          },
+          [`.cm-line.${BAND_AI}.${AI_BULLET}:not(.${LINE_MARK})::before`]: {
+            content: '"•"',
+            position: "absolute",
+            left: "0",
+            top: "0",
+            color: "var(--color-muted)",
+            lineHeight: `${metrics.lineHeight}px`,
+            pointerEvents: "none",
+            userSelect: "none",
+          },
+          [`.cm-line.${LINE_MARK}`]: { position: "relative" },
+          [`.cm-line.${LINE_MARK}::before`]: {
+            content: "attr(data-mark)",
+            position: "absolute",
+            left: "0",
+            top: "0",
+            color: "var(--color-accent)",
+            fontWeight: "700",
+            fontSize: "12px",
+            lineHeight: `${metrics.lineHeight}px`,
+            pointerEvents: "none",
+            userSelect: "none",
+          },
+          [`.cm-line.${LINE_MARK}.cm-file-code-line:not(.${QUOTE_LINE})::before, .cm-line.${LINE_MARK}.cm-file-code-pad:not(.${QUOTE_LINE})::before`]:
+            {
+              content: '""',
+              left: "var(--code-box-left, var(--line-pad, 0px))",
+            },
+          [`.cm-line.${LINE_MARK}.cm-file-code-line:not(.${QUOTE_LINE})::after, .cm-line.${LINE_MARK}.cm-file-code-pad:not(.${QUOTE_LINE})::after`]:
+            {
+              content: "attr(data-mark)",
+              position: "absolute",
+              left: "0",
+              top: "0",
+              color: "var(--color-accent)",
+              fontWeight: "700",
+              fontSize: "12px",
+              lineHeight: `${metrics.lineHeight}px`,
+              pointerEvents: "none",
+              userSelect: "none",
+            },
+          [`.${LINE_MARK_WIDGET}`]: {
+            position: "absolute",
+            left: "0",
+            top: "0",
+            color: "var(--color-accent)",
+            fontWeight: "700",
+            fontSize: "12px",
+            lineHeight: `${metrics.lineHeight}px`,
+            pointerEvents: "none",
+            userSelect: "none",
+          },
+        }
+      : {
+          [`.cm-line.${BAND_YOU}, .cm-line.${BAND_AI}`]: {
+            borderRadius: "0",
+            "--line-pad": "12px",
+            paddingLeft: "12px",
+            marginLeft: "8px",
+          },
+          [`.cm-line.${BAND_YOU}`]: {
+            backgroundColor: "var(--color-raised)",
+            boxShadow: "inset 3px 0 0 var(--color-accent)",
+            marginRight: "16px",
+          },
+          [`.cm-line.${BAND_AI}`]: {
+            boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+          },
+        }),
     [`.cm-line.${KIND_CLASS}skeleton`]: {
       backgroundImage: "linear-gradient(var(--color-raised), var(--color-raised))",
       backgroundSize: "60% 12px",
@@ -332,7 +425,10 @@ function createBufferTheme(side: BufferSide): Extension {
       whiteSpace: "nowrap",
       overflow: "hidden",
       textOverflow: "ellipsis",
-      padding: `0 ${side === "tree" ? "8px" : side === "right" ? "12px" : "16px"} 0 ${linePad}`,
+      padding: conversation
+        ? "0"
+        : `0 ${side === "tree" ? "8px" : side === "right" ? "12px" : "16px"} 0 ${linePad}`,
+      ...(conversation ? { margin: "0 3px" } : {}),
       lineHeight: `${metrics.lineHeight}px`,
     },
     [`.cm-line.${KIND_CLASS}row`]: { whiteSpace: "pre" },
@@ -358,22 +454,6 @@ function createBufferTheme(side: BufferSide): Extension {
       whiteSpace: "pre",
       overflow: "hidden",
       textOverflow: "ellipsis",
-    },
-    [`.${COLUMN}.${SPEAKER_TAG}`]: {
-      display: "inline-block",
-      borderRadius: "4px",
-      padding: "0 6px",
-      lineHeight: "1rem",
-      fontSize: "12px",
-      fontWeight: "700",
-    },
-    [`.${COLUMN}.${SPEAKER_YOU}`]: {
-      backgroundColor: "var(--color-accent)",
-      color: "var(--color-surface)",
-    },
-    [`.${COLUMN}.${SPEAKER_AI}`]: {
-      backgroundColor: "var(--color-raised)",
-      color: "var(--color-ink)",
     },
     ".cm-gutters": {
       backgroundColor: "transparent",
@@ -415,7 +495,7 @@ function createBufferTheme(side: BufferSide): Extension {
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
     [`${activeLine}.${BAND_YOU}`]: {
       backgroundColor: "var(--color-cursor-line-band)",
-      backgroundClip: "border-box",
+      backgroundClip: conversation ? "padding-box" : "border-box",
     },
     [`.cm-line.${BAND_YOU}.${QUOTE_LINE}`]: {
       "--quote-fill": "var(--color-ground)",
@@ -519,10 +599,11 @@ function createBufferTheme(side: BufferSide): Extension {
       overflowX: "auto",
       overflowY: "hidden",
       "--image-pad": "16px",
-      padding: "4px 0 8px var(--image-pad)",
+      padding: conversation ? "4px 0 8px 16px" : "4px 0 8px var(--image-pad)",
+      ...(conversation ? { marginLeft: "3px", marginRight: "3px" } : {}),
       lineHeight: "0",
     },
-    [`.cm-line.${KIND_CLASS}image::-webkit-scrollbar`]: { height: "8px" },
+    [`.cm-line.${KIND_CLASS}image::-webkit-scrollbar`]: { display: "block", height: "8px" },
     [`.cm-line.${KIND_CLASS}image::-webkit-scrollbar-thumb`]: {
       backgroundColor: "var(--color-line)",
       borderRadius: "4px",
@@ -593,6 +674,9 @@ function createBufferTheme(side: BufferSide): Extension {
       borderRadius: "0",
       backgroundColor: "transparent",
       position: "relative",
+      ...(conversation
+        ? { paddingLeft: "10px", paddingRight: "0", marginLeft: "3px", marginRight: "3px" }
+        : {}),
     },
     [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_LAST}`]: { paddingBottom: "12px" },
     [`.cm-line.${MENU_PLAIN}.${MENU_PLAIN_QUESTION}`]: {
@@ -634,7 +718,7 @@ function createBufferTheme(side: BufferSide): Extension {
     [`${activeLine}.${MENU_PLAIN}.${MENU_PLAIN_CURSOR}::before`]: {
       content: '"›"',
       position: "absolute",
-      left: "-8px",
+      left: conversation ? "0" : "-8px",
       top: "0",
       color: "var(--color-accent)",
       fontWeight: "700",
@@ -649,21 +733,16 @@ function createBufferTheme(side: BufferSide): Extension {
   });
 }
 
-const BUFFER_THEMES: Record<BufferSide, Extension> = {
-  tree: createBufferTheme("tree"),
-  list: createBufferTheme("list"),
-  table: createBufferTheme("table"),
-  main: createBufferTheme("main"),
-  side: createBufferTheme("side"),
-  right: createBufferTheme("right"),
-};
+const BUFFER_THEMES = new Map<string, Extension>();
 
-export function bufferTheme(side: BufferSide): Extension {
-  return BUFFER_THEMES[side];
-}
-
-export function speakerTagClass(speaker: "you" | "ai"): string {
-  return `${COLUMN} ${SPEAKER_TAG} ${speaker === "you" ? SPEAKER_YOU : SPEAKER_AI}`;
+export function bufferTheme(side: BufferSide, conversation = false): Extension {
+  const key = `${side}:${conversation ? "conversation" : "plain"}`;
+  let theme = BUFFER_THEMES.get(key);
+  if (!theme) {
+    theme = createBufferTheme(side, conversation);
+    BUFFER_THEMES.set(key, theme);
+  }
+  return theme;
 }
 
 export function toneClass(tone: "wait" | "doing" | "done" | "muted"): string {

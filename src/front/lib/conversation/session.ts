@@ -77,7 +77,6 @@ import {
   type CancelledDraft,
 } from "./queue-undo";
 import { ConversationApiError } from "./api";
-import { bandAfter, type Band } from "../../buffer/band";
 import {
   conversationImageUrl,
   eventLines,
@@ -86,7 +85,6 @@ import {
   retractedMessageSeq,
   resultSummaryId,
   stoppedText,
-  withAiSpeaker,
   retiredPermissionRequests,
   retiredPermissionLine,
   questionDisplayLines,
@@ -113,7 +111,6 @@ type Block = {
   event: Event;
   lines: LineInfo[];
   shown: LineInfo[];
-  band: Band | null;
   source?: ResultSource;
   head?: Block | null;
   layout?: string;
@@ -993,13 +990,6 @@ export class ConversationSession {
     else if (openAtTail && this.state.data?.conversation.runState === "working")
       handle.jumpTo(Math.max(0, this.bodyLines().length - 1), { remember: false });
   };
-  private display(event: Event, lines: LineInfo[], before: Band | null) {
-    const shown = withAiSpeaker(event, before, this.withUnread(lines));
-    return { shown, band: bandAfter(shown, before) };
-  }
-  private bandBefore(index: number): Band | null {
-    return index > 0 ? this.blocks[index - 1].band : null;
-  }
   private layout(from: number, redraw: ReadonlySet<Block> = new Set()): Redraw[] {
     let start = Math.min(from, this.blocks.length);
     while (start > 0 && !this.separatesGroups(this.blocks[start - 1])) start -= 1;
@@ -1013,14 +1003,13 @@ export class ConversationSession {
     placed.forEach(({ lines, head }, offset) => {
       const index = start + offset;
       const block = this.blocks[index];
-      const before = this.bandBefore(index);
       const summary = head === block ? lines[0] : undefined;
-      const layout = `${head === null ? "plain" : summary ? `head:${summary.text}:${summary.seqs!.join(",")}` : lines.length ? "open" : "hidden"}:${before}`;
+      const layout = `${head === null ? "plain" : summary ? `head:${summary.text}:${summary.seqs!.join(",")}` : lines.length ? "open" : "hidden"}`;
       block.head = head;
       if (block.layout === layout && !redraw.has(block)) return;
       block.layout = layout;
       changed.push({ block, previous: block.shown.length });
-      Object.assign(block, this.display(block.event, lines, before));
+      block.shown = this.withUnread(lines);
     });
     return changed;
   }
@@ -1050,7 +1039,6 @@ export class ConversationSession {
       event,
       lines,
       shown: [],
-      band: this.bandBefore(this.blocks.length),
       ...(source ? { source } : {}),
     };
     this.blocks.push(block);
@@ -1077,7 +1065,7 @@ export class ConversationSession {
         .find((block) => block.head === split && block.lines.length > 0);
       if (rest) this.openGroups.add(rest.event.seq);
     }
-    const block: Block = { event, lines, shown: [], band: this.bandBefore(index) };
+    const block: Block = { event, lines, shown: [] };
     this.blocks.splice(index, 0, block);
     if (!this.loadingUnboundHistory) this.relayout(index, new Set([block]));
   }
@@ -1623,12 +1611,9 @@ export class ConversationSession {
     this.setTail(
       "reply",
       this.store.reply
-        ? [
-            { kind: "speaker", text: "AI" },
-            ...this.store.reply
-              .split("\n")
-              .map((text): LineInfo => ({ kind: "text", text, markdown: true })),
-          ]
+        ? this.store.reply
+            .split("\n")
+            .map((text): LineInfo => ({ kind: "text", text, markdown: true, band: "ai" }))
         : [],
     );
     const question = this.question;
@@ -1656,6 +1641,7 @@ export class ConversationSession {
         kind: "ask",
         text: `許可の確認: ${permission.toolName}(${permission.summary})`,
         seq: permission.seq,
+        band: "ai",
       }).map((line, seqLine) => ({ ...line, seqLine }));
       questionLines.push(...title);
       const choices = ["allow", "deny"] as const;
@@ -3146,7 +3132,7 @@ export class ConversationSession {
       this.view !== "conversation" ||
       !items?.length ||
       event.type !== "user_message" ||
-      lines[0]?.kind !== "speaker"
+      lines[0]?.band === undefined
     )
       return lines;
     const body = lines.flatMap((line) => (line.seqLine === undefined ? [] : [line.text]));

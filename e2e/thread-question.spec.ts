@@ -35,10 +35,9 @@ test("スレッドの AI が質問ツールで渡した質問に選択肢で答�
   await expect(line).toBeVisible();
   await press("Shift+KeyG", "k", "k", "0");
 
-  const marks = main.locator(".cm-gutter");
   await press("Space", "q");
   await enterPrompt("質問", "スレッドで期限を決める");
-  await expect(marks.getByText("?", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="?"]')).toBeVisible();
   await press("Space", "s", "a");
 
   const thread = page.getByRole("region", {

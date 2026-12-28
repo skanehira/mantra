@@ -145,6 +145,7 @@ export function SubagentWindow({
     <Frame side="right" title={`サブエージェント: ${agent?.description ?? ""}`}>
       <Buffer
         side="right"
+        conversation
         viewName={subagentView}
         lines={lines}
         columns={subagentColumns}

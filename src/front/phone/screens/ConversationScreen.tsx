@@ -13,7 +13,6 @@ import {
   sendsOnConfirm,
 } from "../../../shared/conversation/answers";
 import type { Answers } from "../../../shared/events";
-import { formatElapsed } from "../../../shared/inbox/elapsed";
 import { formatTurnElapsed } from "../../../shared/activity/stage";
 import {
   worktreePreparationCardStatus,
@@ -1100,7 +1099,7 @@ function QuestionBlock({
   };
   return (
     <div id={`event-${question.seq}`} className="flex flex-col px-4 py-2">
-      <div className="border-l-2 border-line pl-3">
+      <div>
         {state === "answered" ? <p className="py-2 text-xs font-bold text-done">回答済み</p> : null}
         {question.payload.questions.map((item, index) => {
           const hasOptions = item.options.length > 0;
@@ -1131,7 +1130,13 @@ function QuestionBlock({
             (hasOptions ? openFree[index] === true || text !== "" || images.length > 0 : true);
           return (
             <div key={index} role="group" aria-label={`Q${index + 1}`} className="min-w-0 py-2">
-              <p className="break-words font-bold">
+              <p className="relative break-words pl-[10px] font-bold">
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 left-0 font-normal text-muted select-none"
+                >
+                  •
+                </span>
                 Q{index + 1}. <HighlightedText text={item.question} terms={terms ?? []} />
               </p>
               {itemImages.length ? (
@@ -1341,23 +1346,21 @@ function Separator({
   );
 }
 
-function Speaker({
-  who,
-  at,
-  now,
-  hint,
-}: {
-  who: string;
-  at: number;
-  now: () => number;
-  hint?: string;
-}) {
+const LONG_PRESS_HINT = "文字を長押しで選ぶと質問・指示を書けます";
+
+function AiBullet({ children }: { children: ReactNode }) {
   return (
-    <p className="text-xs text-muted select-none">
-      {who} · {formatElapsed(at, { now })}
-      {hint ? ` · ${hint}` : ""}
-    </p>
+    <div className="relative pl-[10px] text-[15px] leading-relaxed">
+      <span aria-hidden="true" className="absolute left-0 top-0 text-muted select-none">
+        •
+      </span>
+      {children}
+    </div>
   );
+}
+
+function Tag({ label }: { label: string }) {
+  return <p className="text-xs text-muted select-none">{label}</p>;
 }
 
 const itemKey = (item: Item) =>
@@ -1415,7 +1418,11 @@ function QuotedLine({
   const split = number ? line.text.indexOf(" ") + 1 : 0;
   return (
     <div className="relative" {...(index === undefined ? {} : { [quoteLineAttribute]: index })}>
-      {mark ? <span className="absolute -left-3 select-none text-accent">{mark}</span> : null}
+      {mark ? (
+        <span aria-hidden="true" className="absolute -left-3 text-accent select-none">
+          {mark}
+        </span>
+      ) : null}
       {split > 0 ? (
         <span data-col={0} data-col-end={split} className="select-none text-muted">
           {line.text.slice(0, split)}
@@ -1670,7 +1677,6 @@ function EventView({
   prepared,
   quoting,
   conversation,
-  now,
   answered,
   retiredPermissions,
   firstUnread,
@@ -1682,7 +1688,6 @@ function EventView({
   prepared: EventPrepared;
   quoting: Quoting;
   conversation: PhoneConversation;
-  now: () => number;
   answered: Map<string, Answers>;
   retiredPermissions: ReadonlySet<number>;
   firstUnread: boolean;
@@ -1694,7 +1699,7 @@ function EventView({
   const store = conversation.store;
   const { id } = store;
   const cwd = store.state.data?.conversation.cwd ?? "";
-  const bodyIndex = (line: number) => prepared.indexes[line + 1];
+  const bodyIndex = (line: number) => prepared.indexes[line];
   if (prepared.item.asked)
     return (
       <AskedQuestions
@@ -1702,27 +1707,24 @@ function EventView({
         id={id}
         texts={prepared.item.asked}
         quoting={quoting}
-        now={now}
+        firstUnread={firstUnread}
         onOpenImages={onOpenImages}
       />
     );
   if (event.type === "assistant_text")
     return (
-      <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker
-          who="AI"
-          at={event.createdAt}
-          now={now}
-          {...(firstUnread ? { hint: "文字を長押しで選ぶと質問・指示を書けます" } : {})}
-        />
-        <Markdown
-          initialFolds={initialFolds}
-          text={event.payload.text}
-          imageConversation={id}
-          onOpenImages={onOpenImages}
-          quoteLine={bodyIndex}
-          markOf={(line) => quoteMark(quoting, bodyIndex(line))}
-        />
+      <div id={`event-${event.seq}`} className="mx-4 my-2">
+        {firstUnread ? <p className="text-xs text-muted select-none">{LONG_PRESS_HINT}</p> : null}
+        <AiBullet>
+          <Markdown
+            initialFolds={initialFolds}
+            text={event.payload.text}
+            imageConversation={id}
+            onOpenImages={onOpenImages}
+            quoteLine={bodyIndex}
+            markOf={(line) => quoteMark(quoting, bodyIndex(line))}
+          />
+        </AiBullet>
       </div>
     );
   if (event.type === "question") {
@@ -1750,20 +1752,19 @@ function EventView({
   ) {
     const body = lines.slice(1).map((line) => line.text);
     return (
-      <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who={lines[0].text} at={event.createdAt} now={now} />
-        <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">{body.join("\n")}</p>
+      <div id={`event-${event.seq}`} className="mx-4 my-2">
+        <Tag label={lines[0].text} />
+        <p className="text-[15px] leading-6 break-words whitespace-pre-wrap">{body.join("\n")}</p>
       </div>
     );
   }
-  if (lines[0].kind === "speaker") {
-    const body = lines.slice(1);
+  if (lines[0].band === "you") {
+    const body = lines;
     const images = body.flatMap((line) => (line.image ? [line.image] : []));
     const text = body.filter((line) => !line.image);
     const source = text.map((line) => line.text).join("\n");
     return (
       <div id={`event-${event.seq}`} className="flex flex-col items-end px-4 py-2">
-        <Speaker who="あなた" at={event.createdAt} now={now} />
         {text[0]?.markdown && sent.length ? (
           <SentQuoteBubble
             body={text.map((line) => line.text)}
@@ -1776,7 +1777,7 @@ function EventView({
         ) : text[0]?.markdown ? (
           <MarkdownBubble text={source} conversation={id} onOpenImages={onOpenImages} />
         ) : text.length ? (
-          <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
+          <p className="max-w-[85%] bg-raised px-3 py-2 text-[15px] break-words whitespace-pre-wrap">
             {rawLinkLines(
               text.map((line) => line.text),
               "sent",
@@ -1838,13 +1839,14 @@ function SentQuoteBubble({
   }
   if (at < body.length) parts.push({ kind: "text", text: body.slice(at).join("\n") });
   return (
-    <div className="w-[85%] min-w-0 rounded-lg bg-sel px-3 py-2">
+    <div className="w-[85%] min-w-0 bg-raised px-3 py-2">
       {parts.map((part, index) =>
         part.kind === "text" ? (
           part.text.trim() ? (
             <Markdown
               key={index}
               text={part.text}
+              bubble
               imageConversation={conversation}
               onOpenImages={onOpenImages}
             />
@@ -1965,9 +1967,10 @@ function MarkdownBubble({
 }) {
   const wide = useMemo(() => hasWideBlock(text), [text]);
   return (
-    <div className={`${wide ? "w-[85%]" : "max-w-[85%]"} min-w-0 rounded-lg bg-sel px-3 py-2`}>
+    <div className={`${wide ? "w-[85%]" : "max-w-[85%]"} min-w-0 bg-raised px-3 py-2`}>
       <Markdown
         text={text}
+        bubble
         imageConversation={conversation}
         onOpenImages={onOpenImages}
         highlight={highlight}
@@ -1981,14 +1984,14 @@ function AskedQuestions({
   id,
   texts,
   quoting,
-  now,
+  firstUnread,
   onOpenImages,
 }: {
   prepared: EventPrepared;
   id: string;
   texts: readonly string[];
   quoting: Quoting;
-  now: () => number;
+  firstUnread?: boolean;
   onOpenImages: OpenImages;
 }) {
   const { event } = prepared.item;
@@ -1996,17 +1999,19 @@ function AskedQuestions({
     texts.slice(0, index).reduce((sum, text) => sum + text.split("\n").length + 1, 0),
   );
   return (
-    <div id={`event-${event.seq}`} className="mx-4 my-2 border-l-2 border-line pl-3">
-      <Speaker who="AI" at={event.createdAt} now={now} />
+    <div id={`event-${event.seq}`} className="mx-4 my-2">
+      {firstUnread ? <p className="text-xs text-muted select-none">{LONG_PRESS_HINT}</p> : null}
       {texts.map((text, index) => (
         <div key={index} id={`event-${event.seq}-${index}`}>
-          <Markdown
-            text={text}
-            imageConversation={id}
-            onOpenImages={onOpenImages}
-            quoteLine={(line) => prepared.indexes[starts[index] + line]}
-            markOf={(line) => quoteMark(quoting, prepared.indexes[starts[index] + line])}
-          />
+          <AiBullet>
+            <Markdown
+              text={text}
+              imageConversation={id}
+              onOpenImages={onOpenImages}
+              quoteLine={(line) => prepared.indexes[starts[index] + line]}
+              markOf={(line) => quoteMark(quoting, prepared.indexes[starts[index] + line])}
+            />
+          </AiBullet>
         </div>
       ))}
     </div>
@@ -2512,7 +2517,6 @@ function Timeline({
     return new Set(group ? [itemKey(group)] : []);
   });
   const stockState = useSyncExternalStore(stock.subscribe, stock.snapshot);
-  const now = () => conversation.services.env.now();
   const answered = new Map<string, Answers>();
   for (const event of store.events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
@@ -2621,7 +2625,6 @@ function Timeline({
                     prepared={entry as EventPrepared}
                     quoting={quoting}
                     conversation={conversation}
-                    now={now}
                     answered={answered}
                     retiredPermissions={retiredPermissions}
                     firstUnread={item.event.seq === hintSeq}
@@ -2651,24 +2654,26 @@ function Timeline({
         })}
       </div>
       {store.reply ? (
-        <div className="mx-4 my-2 border-l-2 border-doing pl-3">
-          <p className="text-xs text-muted">AI · 書いています</p>
-          <MarkdownContent
-            key={after}
-            document={reply}
-            imageConversation={store.id}
-            onOpenImages={onOpenImages}
-            states={partial?.after === after ? partial.states : new Map()}
-            toggle={(fold) =>
-              setPartial((current) => {
-                const states = retainFolds(
-                  current?.after === after ? current.states : new Map(),
-                  reply.folds,
-                );
-                return { after, states: setFold(states, fold, !foldOpen(states, fold)) };
-              })
-            }
-          />
+        <div className="mx-4 my-2">
+          <p className="text-xs text-muted select-none">書いています</p>
+          <AiBullet>
+            <MarkdownContent
+              key={after}
+              document={reply}
+              imageConversation={store.id}
+              onOpenImages={onOpenImages}
+              states={partial?.after === after ? partial.states : new Map()}
+              toggle={(fold) =>
+                setPartial((current) => {
+                  const states = retainFolds(
+                    current?.after === after ? current.states : new Map(),
+                    reply.folds,
+                  );
+                  return { after, states: setFold(states, fold, !foldOpen(states, fold)) };
+                })
+              }
+            />
+          </AiBullet>
         </div>
       ) : null}
       {permission ? (
@@ -3648,7 +3653,6 @@ function PreviewEvent({
   asked,
   id,
   cwd,
-  now,
   terms,
   answeredMap,
   retiredPermissions,
@@ -3658,7 +3662,6 @@ function PreviewEvent({
   asked: readonly string[] | undefined;
   id: string;
   cwd: string;
-  now: () => number;
   terms: readonly string[];
   answeredMap: ReadonlyMap<string, Answers>;
   retiredPermissions: ReadonlySet<number>;
@@ -3666,26 +3669,28 @@ function PreviewEvent({
 }) {
   if (asked)
     return (
-      <div className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who="AI" at={event.createdAt} now={now} />
-        <Markdown
-          text={asked.join("\n\n")}
-          imageConversation={id}
-          onOpenImages={onOpenImages}
-          highlight={terms}
-        />
+      <div className="mx-4 my-2">
+        <AiBullet>
+          <Markdown
+            text={asked.join("\n\n")}
+            imageConversation={id}
+            onOpenImages={onOpenImages}
+            highlight={terms}
+          />
+        </AiBullet>
       </div>
     );
   if (event.type === "assistant_text")
     return (
-      <div className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who="AI" at={event.createdAt} now={now} />
-        <Markdown
-          text={event.payload.text}
-          imageConversation={id}
-          onOpenImages={onOpenImages}
-          highlight={terms}
-        />
+      <div className="mx-4 my-2">
+        <AiBullet>
+          <Markdown
+            text={event.payload.text}
+            imageConversation={id}
+            onOpenImages={onOpenImages}
+            highlight={terms}
+          />
+        </AiBullet>
       </div>
     );
   if (event.type === "question") {
@@ -3714,22 +3719,21 @@ function PreviewEvent({
   ) {
     const body = lines.slice(1).map((line) => line.text);
     return (
-      <div className="mx-4 my-2 border-l-2 border-line pl-3">
-        <Speaker who={lines[0]!.text} at={event.createdAt} now={now} />
-        <p className="text-[15px] leading-6 whitespace-pre-wrap break-words">
+      <div className="mx-4 my-2">
+        <Tag label={lines[0]!.text} />
+        <p className="text-[15px] leading-6 break-words whitespace-pre-wrap">
           <HighlightedText text={body.join("\n")} terms={terms} />
         </p>
       </div>
     );
   }
-  if (lines[0]!.kind === "speaker") {
-    const body = lines.slice(1);
+  if (lines[0]!.band === "you") {
+    const body = lines;
     const images = body.flatMap((line) => (line.image ? [line.image] : []));
     const text = body.filter((line) => !line.image);
     const source = text.map((line) => line.text).join("\n");
     return (
       <div className="flex flex-col items-end px-4 py-2">
-        <Speaker who="あなた" at={event.createdAt} now={now} />
         {text[0]?.markdown ? (
           <MarkdownBubble
             text={source}
@@ -3738,7 +3742,7 @@ function PreviewEvent({
             highlight={terms}
           />
         ) : text.length ? (
-          <p className="max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-sel px-3 py-2 text-[15px]">
+          <p className="max-w-[85%] bg-raised px-3 py-2 text-[15px] break-words whitespace-pre-wrap">
             <HighlightedText text={source} terms={terms} />
           </p>
         ) : null}
@@ -3759,12 +3763,10 @@ function PreviewEvent({
 function SearchPreviewBody({
   preview,
   terms,
-  now,
   onOpenImages,
 }: {
   preview: ConversationHistory;
   terms: readonly string[];
-  now: () => number;
   onOpenImages: OpenImages;
 }) {
   const id = preview.id ?? "";
@@ -3834,7 +3836,6 @@ function SearchPreviewBody({
                 asked={item.asked}
                 id={id}
                 cwd={cwd}
-                now={now}
                 terms={terms}
                 answeredMap={answered}
                 retiredPermissions={retired}
@@ -3857,14 +3858,12 @@ export type SearchPreviewTarget = {
 export function SearchPreviewSheet({
   target,
   load,
-  now,
   onOpen,
   onClose,
   onOpenImages,
 }: {
   target: SearchPreviewTarget;
   load: (id: string, signal?: AbortSignal) => Promise<ConversationHistory>;
-  now: () => number;
   onOpen: () => void;
   onClose: () => void;
   onOpenImages: OpenImages;
@@ -3909,7 +3908,6 @@ export function SearchPreviewSheet({
           key={target.id}
           preview={data}
           terms={target.terms}
-          now={now}
           onOpenImages={onOpenImages}
         />
       )}

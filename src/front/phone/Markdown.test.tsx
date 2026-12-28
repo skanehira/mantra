@@ -297,6 +297,30 @@ it("外部の動画の URL は並びで再生せず「外部の動画は再生�
   });
 });
 
+it("吹き出しの中では、インラインコードと表の見出しのセルの地を吹き出しと区別する ground にし、吹き出しの外では raised のままにする", () => {
+  const text = "`code`\n\n| 見出し |\n| --- |\n| 値 |";
+  const bubble = render(
+    <Markdown text={text} bubble imageConversation={null} onOpenImages={() => {}} />,
+  ).container;
+  const plain = render(
+    <Markdown text={text} imageConversation={null} onOpenImages={() => {}} />,
+  ).container;
+  const look = (root: HTMLElement) => ({
+    inline: [...root.querySelectorAll("span.font-mono")].map((span) => span.className),
+    head: [...root.querySelectorAll("th")].map((cell) => cell.className),
+  });
+  expect({ bubble: look(bubble), plain: look(plain) }).toEqual({
+    bubble: {
+      inline: ["rounded bg-ground px-0.5 font-mono text-[13px]"],
+      head: ["border border-line px-2 py-1 align-top bg-ground font-bold"],
+    },
+    plain: {
+      inline: ["rounded bg-raised px-0.5 font-mono text-[13px]"],
+      head: ["border border-line px-2 py-1 align-top bg-raised font-bold"],
+    },
+  });
+});
+
 it("表のセルに画像の記法があれば、セルに画像の文字を残し、画像は表のすぐ下の 1 つの並びに、上の行から行の中では左のセルから順に並べる", () => {
   const { container } = render(
     <Markdown

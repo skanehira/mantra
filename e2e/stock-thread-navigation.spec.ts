@@ -16,13 +16,13 @@ type PaintColor = (typeof PAINT_COLORS)[number];
 type PaintColumn = number | "after-text" | "right";
 
 async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
-  const xs = await line.evaluate((element, columns) => {
+  const measured = await line.evaluate((element, columns) => {
     const row = element.getBoundingClientRect();
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const textNodes: Text[] = [];
     for (let node = walker.nextNode(); node; node = walker.nextNode()) textNodes.push(node as Text);
     const range = document.createRange();
-    return columns.map((column) => {
+    const xs = columns.map((column) => {
       if (column === "right") return Math.floor(row.width - 6);
       if (column === "after-text") {
         range.selectNodeContents(element);
@@ -41,10 +41,11 @@ async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
       }
       throw new Error(`No character at column ${column}`);
     });
+    return { xs, top: element.clientTop, height: element.clientHeight };
   }, columns);
   const png = (await line.screenshot({ scale: "css" })).toString("base64");
   return line.page().evaluate(
-    async ({ png, xs, colors }) => {
+    async ({ png, xs, top, height, colors }) => {
       const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
       const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
@@ -57,7 +58,7 @@ async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
           : Number.parseInt(theme.getPropertyValue(`--color-${name}`).trim().slice(1), 16),
       );
       return xs.map((x) => {
-        const pixels = ctx.getImageData(x, 0, 1, bitmap.height).data;
+        const pixels = ctx.getImageData(x, top, 1, height).data;
         const counts = codes.map(() => 0);
         for (let i = 0; i < pixels.length; i += 4) {
           const code = pixels[i] * 65_536 + pixels[i + 1] * 256 + pixels[i + 2];
@@ -68,7 +69,7 @@ async function paintedBackgrounds(line: Locator, columns: PaintColumn[]) {
         return largest > 0 ? colors[counts.indexOf(largest)] : "other";
       });
     },
-    { png, xs, colors: PAINT_COLORS },
+    { png, ...measured, colors: PAINT_COLORS },
   );
 }
 
@@ -99,7 +100,6 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await page.goto(`/conversations/${conversation.id}`);
   const main = conversationFrame(page);
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
-  const marks = main.locator(".cm-gutter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "ストックの確認を始める");
   await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
@@ -111,9 +111,9 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   const lastReply = mainBuffer.locator(".cm-line").filter({ hasText: "結果を返します。" });
   const instruction = mainBuffer.locator(".cm-line").filter({ hasText: "ストックの確認を始める" });
   await press("Shift+KeyG", "k", "k", "0");
-  await expectPaint(firstReply, [0, 1, "right"], ["accent", "cursor-line", "surface"]);
+  await expectPaint(firstReply, [0, 1, "right"], ["accent", "cursor-line", "cursor-line"]);
   await press("l");
-  await expectPaint(firstReply, [0, 1, "right"], ["cursor-line", "accent", "surface"]);
+  await expectPaint(firstReply, [0, 1, "right"], ["cursor-line", "accent", "cursor-line"]);
   await expect(cursorLayer).toHaveCSS("animation-name", "none");
   await capture(page, "Normal モードで会話の本文にブロックカーソルを表示");
 
@@ -149,7 +149,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expectPaint(
     firstReply,
     [0, 1, 2, "right"],
-    ["cursor-line", "accent", "cursor-line", "surface"],
+    ["cursor-line", "accent", "cursor-line", "cursor-line"],
   );
   await capture(page, "選択解除後に Normal モードでカーソルを移動");
 
@@ -200,11 +200,11 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await expect(cursor).toBeHidden();
   await capture(page, "選択した箇所を引用した指示の入力欄");
   await enterPrompt("指示", "在庫は永続化してください");
-  await expect(marks.getByText("!", { exact: true }).first()).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="!"]').first()).toBeVisible();
 
   await press("j", "j", "Space", "q");
   await enterPrompt("質問", "期限の理由を教えて");
-  await expect(marks.getByText("?", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="?"]')).toBeVisible();
   await press("Space", "l");
   const stock = page.getByRole("region", { name: /^ストック: / });
   await expect(stock.getByText(/在庫は永続化してください/).first()).toBeVisible();
@@ -212,7 +212,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
   await capture(page, "質問と指示を見直すストックの一覧");
 
   await press("Space", "s", "a");
-  await expect(marks.getByText("»", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="»"]')).toBeVisible();
   const thread = page.getByRole("region", {
     name: "スレッド: 期限の理由を教えて",
     exact: true,
@@ -274,7 +274,7 @@ test("選んだ箇所をストックして見直し、送ってスレッドを�
 
   await press("Space", "s", "a");
   await expect(main.getByText("期限は 30 分に統一します。", { exact: true })).toBeVisible();
-  await expect(marks.getByText("✓", { exact: true })).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="✓"]')).toBeVisible();
   await capture(page, "確定事項を送った会話と終了したスレッドの印");
   expect(errors).toEqual([]);
 });
@@ -304,14 +304,13 @@ test("ストックの一覧の 1 件で Enter を押して 1 件の表示を開�
   await page.goto(`/conversations/${conversation.id}`);
   const main = conversationFrame(page);
   const mainBuffer = main.getByRole("textbox", { name: "バッファ", exact: true });
-  const marks = main.locator(".cm-gutter");
   await expect(page.getByRole("textbox", { name: "指示", exact: true })).toBeFocused();
   await enterPrompt("指示", "ストックの確認を始める");
   await expect(main.getByText("結果を返します。", { exact: true })).toBeVisible();
   await press("Shift+KeyG", "k", "k", "0");
   await press("Space", "c");
   await enterPrompt("指示", "在庫は永続化してください");
-  await expect(marks.getByText("!", { exact: true }).first()).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="!"]').first()).toBeVisible();
   await press("Space", "l");
   const right = page.getByRole("region", { name: /^ストック: / });
   const listbox = right.getByRole("listbox");

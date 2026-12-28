@@ -69,12 +69,6 @@ function lineClasses(state: EditorState, index: number): string[] {
     .filter((name) => name !== "");
 }
 
-function speakerTags(state: EditorState): string[] {
-  return decorations(state)
-    .filter((item) => item.from !== item.to && item.class.includes("cm-speaker-tag"))
-    .map((item) => item.class);
-}
-
 function cursorLine(view: EditorView): number {
   return view.state.doc.lineAt(view.state.selection.main.head).number - 1;
 }
@@ -577,14 +571,29 @@ describe("末尾について行く判定と画面の見え方", () => {
 });
 
 describe("印の桁と行番号", () => {
-  it("主のウィンドウのバッファは印の桁だけを出し、行番号の桁を出さない", () => {
-    const { view } = mount({ side: "main", lines: [text("一", { mark: "!" }), text("二")] });
-
+  it("主のウィンドウのファイルなどのバッファには印の桁だけが出て、行番号の桁は出ない。会話のバッファには印の桁も出ない", () => {
+    const file = mount({ side: "main", lines: [text("一", { mark: "!" }), text("二")] });
     expect(
-      [...view.dom.querySelectorAll(".cm-gutter")].map((gutter) =>
+      [...file.view.dom.querySelectorAll(".cm-gutter")].map((gutter) =>
         [...gutter.classList].filter((name) => name !== "cm-gutter"),
       ),
     ).toEqual([["cm-mark-gutter"]]);
+    const marks = {
+      read: () => new Map([[0, "!"]]),
+      subscribe: () => () => {},
+    };
+    const conversation = mount({
+      side: "main",
+      conversation: true,
+      marks,
+      lines: [text("一", { band: "you" }), text("二", { band: "you" })],
+    });
+    expect(conversation.view.dom.querySelectorAll(".cm-gutter")).toHaveLength(0);
+    const marked = conversation.view.contentDOM.querySelector<HTMLElement>(".cm-line");
+    expect({
+      mark: marked?.classList.contains("cm-line-mark"),
+      data: marked?.getAttribute("data-mark"),
+    }).toEqual({ mark: true, data: "!" });
   });
 });
 
@@ -695,21 +704,19 @@ describe("出力の行の選択の地", () => {
 
 describe("発言の帯と札", () => {
   it("追記で発言が続いても、前の最終行から作り直されて途切れない", async () => {
-    const { handle, view } = mount({
-      lines: [{ kind: "speaker", text: "あなた" }, text("一"), text("二")],
-    });
+    const you = (value: string): LineInfo => text(value, { band: "you" });
+    const { handle, view } = mount({ lines: [you("一"), you("二")] });
 
-    handle.append([text("三"), text("四")]);
+    handle.append([you("三"), you("四")]);
     await nextFrame();
 
+    expect(lineClasses(view.state, 0)).toContain("cm-band-you");
+    expect(lineClasses(view.state, 0)).toContain("cm-band-first");
+    expect(lineClasses(view.state, 1)).toContain("cm-band-you");
+    expect(lineClasses(view.state, 1)).not.toContain("cm-band-first");
     expect(lineClasses(view.state, 2)).toContain("cm-band-you");
-    expect(lineClasses(view.state, 2)).not.toContain("cm-band-last");
     expect(lineClasses(view.state, 3)).toContain("cm-band-you");
-    expect(lineClasses(view.state, 3)).not.toContain("cm-band-last");
-    expect(lineClasses(view.state, 4)).toContain("cm-band-you");
-    expect(lineClasses(view.state, 4)).toContain("cm-band-last");
-    expect(speakerTags(view.state)).toHaveLength(1);
-    expect(speakerTags(view.state)[0]).toContain("cm-speaker-you");
+    expect(lineClasses(view.state, 3)).not.toContain("cm-band-first");
   });
 
   it.each(["separator", "heading", "section", "row", "note", "queued"] as const)(
@@ -721,30 +728,28 @@ describe("発言の帯と札", () => {
         ...(kind === "heading" ? { target: { url: "/x" } } : {}),
       };
       const { view } = mount({
-        lines: [{ kind: "speaker", text: "あなた" }, text("一"), boundary, text("二")],
+        lines: [text("一", { band: "you" }), boundary, text("二")],
       });
 
-      expect(lineClasses(view.state, 1)).toContain("cm-band-you");
-      expect(lineClasses(view.state, 3)).not.toContain("cm-band-you");
-      expect(lineClasses(view.state, 3)).not.toContain("cm-band-ai");
+      expect(lineClasses(view.state, 0)).toContain("cm-band-you");
+      expect(lineClasses(view.state, 2)).not.toContain("cm-band-you");
+      expect(lineClasses(view.state, 2)).not.toContain("cm-band-ai");
     },
   );
 
   it("選択式の質問の文と選択肢の行は直前の発言者によらず AI の帯に置き、回答をまとめて送る行は帯の外に置く", async () => {
     const { handle, view } = mount({
-      lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        text("直して", { seq: 1, markdown: true }),
-      ],
+      lines: [text("直して", { seq: 1, markdown: true, band: "you" })],
     });
     handle.setTail("question", [
-      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2, band: "ai" },
       {
         kind: "menu",
         text: "1.  A. はい  すぐ進める",
         plain: true,
         group: "question:0:0",
         seq: 2,
+        band: "ai",
       },
       {
         kind: "menu",
@@ -752,6 +757,7 @@ describe("発言の帯と札", () => {
         plain: true,
         group: "question:0:free",
         seq: 2,
+        band: "ai",
       },
       {
         kind: "menu",
@@ -763,10 +769,10 @@ describe("発言の帯と札", () => {
     ]);
     await nextFrame();
     expect({
-      ask: lineClasses(view.state, 2),
-      choice: lineClasses(view.state, 3),
-      free: lineClasses(view.state, 4),
-      send: lineClasses(view.state, 5),
+      ask: lineClasses(view.state, 1),
+      choice: lineClasses(view.state, 2),
+      free: lineClasses(view.state, 3),
+      send: lineClasses(view.state, 4),
     }).toEqual({
       ask: expect.arrayContaining(["cm-band-ai"]),
       choice: expect.arrayContaining(["cm-band-ai"]),
@@ -774,7 +780,7 @@ describe("発言の帯と札", () => {
       send: expect.not.arrayContaining(["cm-band-ai"]),
     });
 
-    for (const lineNumber of [4, 5]) {
+    for (const lineNumber of [3, 4]) {
       view.dispatch({ selection: { anchor: view.state.doc.line(lineNumber).from } });
       expect(lineClasses(view.state, lineNumber - 1)).toEqual(
         expect.arrayContaining(["cm-band-ai"]),
@@ -879,18 +885,12 @@ describe("発言の帯と札", () => {
 
   it("あなたの発言の中のコードの囲みは箱の地を ground にし、囲みの記号の行も箱にし、カーソルを置いた行は帯の地のままコードの箱の中だけを cursor-line-band の地にする", () => {
     const you = (value: string, seqLine: number) =>
-      text(value, { seq: 1, seqLine, markdown: true });
+      text(value, { seq: 1, seqLine, markdown: true, band: "you" });
     const { view } = mount({
-      lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        you("出力", 0),
-        you("```", 1),
-        you("$ vp i", 2),
-        you("Done", 3),
-        you("```", 4),
-      ],
+      conversation: true,
+      lines: [you("出力", 0), you("```", 1), you("$ vp i", 2), you("Done", 3), you("```", 4)],
     });
-    const lines = () => [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].slice(1);
+    const lines = () => [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
     view.focus();
     act(() => view.dispatch({ selection: { anchor: view.state.doc.line(5).from } }));
     const css = [...document.head.querySelectorAll("style")]
@@ -970,19 +970,18 @@ describe("発言の帯と札", () => {
     expect(lineClasses(view.state, 3)).not.toContain("cm-band-you");
   });
 
-  it("発言の帯の中のブロックの間の余白にも、帯の左の線と地の色を引き、引用の線を帯の字下げに合わせる", () => {
-    const markdownLine = (value: string, seq: number, seqLine: number) =>
-      text(value, { seq, seqLine, markdown: true });
+  it("発言の帯の中のブロックの間の余白にも、帯の地の色を塗り、引用の線を帯の字下げに合わせる", () => {
+    const markdownLine = (value: string, seq: number, seqLine: number, band: "you" | "ai") =>
+      text(value, { seq, seqLine, markdown: true, band });
     const { view } = mount({
+      conversation: true,
       lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        markdownLine("> 引用1", 1, 0),
-        markdownLine(">", 1, 1),
-        markdownLine("> 引用2", 1, 2),
-        { kind: "speaker", text: "AI", seq: 2 },
-        markdownLine("一", 2, 0),
-        markdownLine("", 2, 1),
-        markdownLine("二", 2, 2),
+        markdownLine("> 引用1", 1, 0, "you"),
+        markdownLine(">", 1, 1, "you"),
+        markdownLine("> 引用2", 1, 2, "you"),
+        markdownLine("一", 2, 0, "ai"),
+        markdownLine("", 2, 1, "ai"),
+        markdownLine("二", 2, 2, "ai"),
       ],
     });
     const margins = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")];
@@ -994,24 +993,310 @@ describe("発言の帯と札", () => {
 
     expect(margins.map((margin) => [...margin.classList])).toEqual([
       ["cm-file-margin", "cm-file-margin-you"],
+      ["cm-file-margin", "cm-file-margin-you"],
       ["cm-file-margin", "cm-file-margin-ai"],
     ]);
     expect(margins[0].style.backgroundPosition).toBe(
       "calc(var(--line-pad, 0px) + 0 * var(--md-body-size, 1em)) 0",
     );
     expect(rule(".cm-file-margin-you")).toMatch(/background-color:\s*var\(--color-raised\)/);
-    expect(rule(".cm-file-margin-you")).toMatch(
-      /box-shadow:\s*inset 3px 0 0 var\(--color-accent\)/,
-    );
-    expect(rule(".cm-file-margin-you")).toMatch(/margin-left:\s*8px/);
-    expect(rule(".cm-file-margin-you")).toMatch(/margin-right:\s*16px/);
-    expect(rule(".cm-file-margin-you")).toMatch(/--line-pad:\s*12px/);
-    expect(rule(".cm-file-margin-ai")).toMatch(
-      /box-shadow:\s*inset 3px 0 0 color-mix\(in srgb, var\(--color-ink\) 28%, transparent\)/,
-    );
-    expect(rule(".cm-file-margin-ai")).toMatch(/margin-left:\s*8px/);
-    expect(rule(".cm-file-margin-ai")).not.toMatch(/margin-right/);
-    expect(rule(".cm-file-margin-ai")).toMatch(/--line-pad:\s*12px/);
+    expect(rule(".cm-file-margin-you")).not.toMatch(/box-shadow/);
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-left:\s*3px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/margin-right:\s*3px/);
+    expect(rule(".cm-file-margin-you")).toMatch(/--line-pad:\s*10px/);
+    expect(rule(".cm-file-margin-ai")).not.toMatch(/box-shadow/);
+    expect(rule(".cm-file-margin-ai")).toMatch(/margin-left:\s*3px/);
+    expect(rule(".cm-file-margin-ai")).toMatch(/margin-right:\s*3px/);
+    expect(rule(".cm-file-margin-ai")).toMatch(/--line-pad:\s*10px/);
+  });
+  it("あなたの帯の最初の行に「›」、AI の発言の最初の本文の行に「•」が装飾で付き、行の文字には入らない", () => {
+    const { view } = mount({
+      conversation: true,
+      lines: [
+        text("指示", { seq: 1, markdown: true, band: "you" }),
+        text("続き", { seq: 1, markdown: true, band: "you" }),
+        text("回答", { seq: 2, markdown: true, band: "ai" }),
+        text("回答の続き", { seq: 2, markdown: true, band: "ai" }),
+        text("次の発言", { seq: 3, markdown: true, band: "ai" }),
+        { kind: "speaker", text: "定期タスク", seq: 4 },
+        text("定期タスクの本文", { seq: 4, band: "you" }),
+      ],
+    });
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .filter((text) => text.includes(".cm-line-mark"))
+      .join("\n");
+    expect({
+      youFirst: lineClasses(view.state, 0),
+      youSecond: lineClasses(view.state, 1),
+      aiFirst: lineClasses(view.state, 2),
+      aiSecond: lineClasses(view.state, 3),
+      aiNext: lineClasses(view.state, 4),
+      speaker: lineClasses(view.state, 5),
+      scheduleFirst: lineClasses(view.state, 6),
+      text: view.state.doc.toString(),
+      arrow:
+        /\.cm-line\.cm-band-you\.cm-band-first:not\(\.cm-quote-line\):not\(\.cm-line-mark\)::before\s*\{[^}]*content:\s*"›"/.test(
+          css,
+        ),
+      bullet:
+        /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\)::before\s*\{[^}]*content:\s*"•"/.test(
+          css,
+        ),
+      label:
+        /\.cm-line\.cm-kind-speaker\s*\{[^}]*font-size:\s*12px[^}]*color:\s*var\(--color-muted\)/.test(
+          css,
+        ),
+    }).toEqual({
+      youFirst: expect.arrayContaining(["cm-band-you", "cm-band-first"]),
+      youSecond: expect.not.arrayContaining(["cm-band-first"]),
+      aiFirst: expect.arrayContaining(["cm-band-ai", "cm-ai-bullet"]),
+      aiSecond: expect.not.arrayContaining(["cm-ai-bullet"]),
+      aiNext: expect.arrayContaining(["cm-band-ai", "cm-ai-bullet"]),
+      speaker: expect.arrayContaining(["cm-kind-speaker"]),
+      scheduleFirst: expect.arrayContaining(["cm-band-you", "cm-band-first"]),
+      text: "指示\n続き\n回答\n回答の続き\n次の発言\n定期タスク\n定期タスクの本文",
+      arrow: true,
+      bullet: true,
+      label: true,
+    });
+  });
+
+  it("会話のバッファでは印の桁が無く、行と帯は左右を 3px 空け、あなたの帯の角を丸めず、印を行の左の余白に重ねて描き、印のある行には「•」を付けない", () => {
+    const marks = {
+      read: () => new Map([[1, "?"]]),
+      subscribe: () => () => {},
+    };
+    const { view } = mount({
+      conversation: true,
+      marks,
+      lines: [
+        text("指示", { seq: 1, markdown: true, band: "you" }),
+        text("回答", { seq: 2, markdown: true, band: "ai" }),
+      ],
+    });
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const rule = (selector: string) =>
+      [...css.matchAll(new RegExp(`${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`, "g"))].at(
+        -1,
+      )?.[1] ?? "";
+    const lines = view.contentDOM.querySelectorAll<HTMLElement>(".cm-line");
+    const you = getComputedStyle(lines[0]);
+    const ai = getComputedStyle(lines[1]);
+    expect({
+      gutters: view.dom.querySelectorAll(".cm-gutter").length,
+      markClass: lines[1].classList.contains("cm-line-mark"),
+      dataMark: lines[1].getAttribute("data-mark"),
+      bulletClass: lines[1].classList.contains("cm-ai-bullet"),
+      base: /\.cm-line\s*\{[^}]*margin-left:\s*3px[^}]*margin-right:\s*3px/.test(css),
+      you: {
+        background: you.backgroundColor,
+        radius: you.borderRadius,
+        paddingLeft: you.paddingLeft,
+        paddingRight: you.paddingRight,
+        marginLeft: you.marginLeft,
+        marginRight: you.marginRight,
+        shadow: you.boxShadow,
+        borderTop: `${you.borderTopWidth} ${you.borderTopStyle} ${you.borderTopColor}`,
+      },
+      ai: {
+        background: ai.backgroundColor,
+        radius: ai.borderRadius,
+        paddingLeft: ai.paddingLeft,
+        paddingRight: ai.paddingRight,
+        marginLeft: ai.marginLeft,
+        marginRight: ai.marginRight,
+        shadow: ai.boxShadow,
+      },
+      mark: rule(".cm-line.cm-line-mark::before"),
+      bulletSuppressed: /\.cm-line\.cm-band-ai\.cm-ai-bullet:not\(\.cm-line-mark\)::before/.test(
+        css,
+      ),
+    }).toEqual({
+      gutters: 0,
+      markClass: true,
+      dataMark: "?",
+      bulletClass: true,
+      base: true,
+      you: {
+        background: "var(--color-raised)",
+        radius: "0px",
+        paddingLeft: "10px",
+        paddingRight: "12px",
+        marginLeft: "3px",
+        marginRight: "3px",
+        shadow: "",
+        borderTop: "12px solid rgba(0, 0, 0, 0)",
+      },
+      ai: {
+        background: "rgba(0, 0, 0, 0)",
+        radius: "0px",
+        paddingLeft: "10px",
+        paddingRight: "0px",
+        marginLeft: "3px",
+        marginRight: "3px",
+        shadow: "",
+      },
+      mark: expect.stringMatching(
+        /content:\s*attr\(data-mark\)[^}]*left:\s*0[^}]*color:\s*var\(--color-accent\)/,
+      ),
+      bulletSuppressed: true,
+    });
+  });
+
+  it("mantra と定期タスクの発言では札の行の下の最初の本文の行に帯の上余白を付けず、札の無い帯の最初の行には 12px の上余白を付ける", () => {
+    const { view } = mount({
+      conversation: true,
+      lines: [
+        { kind: "speaker", text: "定期タスク", seq: 1 },
+        text("定期タスクの本文", { seq: 1, band: "you" }),
+        text("AI の発言", { seq: 2, band: "ai" }),
+      ],
+    });
+    const lines = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")];
+    expect({
+      speakerPad: getComputedStyle(lines[0]).paddingTop,
+      afterSpeaker: {
+        bandFirst: lines[1].classList.contains("cm-band-first"),
+        bandTop: lines[1].classList.contains("cm-band-top"),
+        borderTopStyle: getComputedStyle(lines[1]).borderTopStyle,
+      },
+      noSpeaker: {
+        bandFirst: lines[2].classList.contains("cm-band-first"),
+        bandTop: lines[2].classList.contains("cm-band-top"),
+        borderTopStyle: getComputedStyle(lines[2]).borderTopStyle,
+        borderTopWidth: getComputedStyle(lines[2]).borderTopWidth,
+      },
+    }).toEqual({
+      speakerPad: "12px",
+      afterSpeaker: { bandFirst: true, bandTop: false, borderTopStyle: "none" },
+      noSpeaker: {
+        bandFirst: true,
+        bandTop: true,
+        borderTopStyle: "solid",
+        borderTopWidth: "12px",
+      },
+    });
+  });
+
+  it("会話のバッファのボタンの並びの行は左端を AI の発言の本文の左端 (ウィンドウの左端から 13px) にそろえ、ほかのバッファのメニューの行の余白は変えない", () => {
+    const menu: LineInfo = {
+      kind: "menu",
+      text: "1  残り 20 行",
+      cols: ["1", "残り 20 行"],
+      action: "conversation.diff.1",
+    };
+    const conversation = mount({ conversation: true, lines: [menu] });
+    const file = mount({ lines: [menu] });
+    const read = (view: EditorView) => {
+      const line = view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-menu")!;
+      const style = getComputedStyle(line);
+      return { paddingLeft: style.paddingLeft, marginLeft: style.marginLeft };
+    };
+    expect({ conversation: read(conversation.view), file: read(file.view) }).toEqual({
+      conversation: { paddingLeft: "10px", marginLeft: "3px" },
+      file: { paddingLeft: "8px", marginLeft: "0" },
+    });
+  });
+
+  it("Markdown として描かない AI の本文の行も、発言の先頭に印を付けた行に「•」を付ける", () => {
+    const { view } = mount({
+      conversation: true,
+      lines: [
+        text("1 行目", { seq: 1, band: "ai", aiBullet: true }),
+        text("2 行目", { seq: 1, band: "ai" }),
+        text("別の返信", { seq: 2, band: "ai", aiBullet: true }),
+      ],
+    });
+    expect({
+      first: lineClasses(view.state, 0),
+      second: lineClasses(view.state, 1),
+      next: lineClasses(view.state, 2),
+    }).toEqual({
+      first: expect.arrayContaining(["cm-band-ai", "cm-ai-bullet"]),
+      second: expect.not.arrayContaining(["cm-ai-bullet"]),
+      next: expect.arrayContaining(["cm-band-ai", "cm-ai-bullet"]),
+    });
+  });
+
+  it("引用の囲みの行に印が付いたときは、囲みの地の ::before を保ったまま、印を行頭の別の要素で描く", () => {
+    const quote = {
+      kind: "conversation" as const,
+      mode: "line" as const,
+      text: "引用",
+      start: { seq: 1, line: 0, col: 0 },
+      end: { seq: 1, line: 0, col: 1 },
+    };
+    const marks = { read: () => new Map([[1, "?"]]), subscribe: () => () => {} };
+    const { view } = mount({
+      conversation: true,
+      marks,
+      lines: [
+        text("指示", { seq: 1, seqLine: 0, markdown: true, band: "you" }),
+        text("> 引用", {
+          seq: 1,
+          seqLine: 1,
+          markdown: true,
+          band: "you",
+          quoteCard: {
+            itemId: "s1",
+            part: "body",
+            first: true,
+            last: true,
+            button: false,
+            stale: false,
+            quote,
+          },
+        }),
+      ],
+    });
+    const line = view.contentDOM.querySelector<HTMLElement>(".cm-line.cm-quote-line")!;
+    const widget = line.querySelector<HTMLElement>(".cm-line-mark-widget");
+    expect({
+      mark: line.classList.contains("cm-line-mark"),
+      dataMark: line.getAttribute("data-mark"),
+      widget: widget?.textContent ?? null,
+      ariaHidden: widget?.getAttribute("aria-hidden") ?? null,
+      plainWidget:
+        view.contentDOM
+          .querySelector<HTMLElement>(".cm-line.cm-line-mark:not(.cm-quote-line)")
+          ?.querySelector(".cm-line-mark-widget") ?? null,
+    }).toEqual({
+      mark: true,
+      dataMark: "?",
+      widget: "?",
+      ariaHidden: "true",
+      plainWidget: null,
+    });
+  });
+
+  it("コードの囲みの行に印が付いたときは、箱の左端を保ったまま、印を ::before と別の ::after で描く", async () => {
+    const marks = { read: () => new Map([[2, "?"]]), subscribe: () => () => {} };
+    const you = (value: string, seqLine: number) =>
+      text(value, { seq: 1, seqLine, markdown: true, band: "you" });
+    const { view } = mount({
+      conversation: true,
+      marks,
+      lines: [you("出力", 0), you("```", 1), you("$ vp i", 2), you("Done", 3), you("```", 4)],
+    });
+    await nextFrame();
+    const css = [...document.head.querySelectorAll("style")]
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    const line = view.contentDOM.querySelector<HTMLElement>(".cm-file-code-line")!;
+    expect({
+      mark: line.classList.contains("cm-line-mark"),
+      dataMark: line.getAttribute("data-mark"),
+      box: /\.cm-line\.cm-line-mark\.cm-file-code-line:not\(\.cm-quote-line\)::before[^{]*\{[^}]*content:\s*""[^}]*left:\s*var\(--code-box-left, var\(--line-pad, 0px\)\)/.test(
+        css,
+      ),
+      markAfter:
+        /\.cm-line\.cm-line-mark\.cm-file-code-line:not\(\.cm-quote-line\)::after[^{]*\{[^}]*content:\s*attr\(data-mark\)/.test(
+          css,
+        ),
+    }).toEqual({ mark: true, dataMark: "?", box: true, markAfter: true });
   });
 });
 
@@ -1328,7 +1613,7 @@ describe("バッファのウィンドウのメニューの行", () => {
 
 describe("AI の発言の Markdown の表示", () => {
   const ai = (value: string, seq: number, extra: Partial<LineInfo> = {}): LineInfo =>
-    text(value, { seq, markdown: true, ...extra });
+    text(value, { seq, markdown: true, band: "ai", ...extra });
   const texts = (view: EditorView, selector: string): string[] =>
     [...view.contentDOM.querySelectorAll(selector)].map((el) => el.textContent ?? "");
 
@@ -1560,8 +1845,8 @@ describe("AI の発言の Markdown の表示", () => {
 
     it("ウィンドウより広い表は、短い列の幅を保って、長い列だけを発言の行の内側に収まるまで縮める", async () => {
       const { view } = mount({
+        conversation: true,
         lines: [
-          { kind: "speaker", text: "AI" },
           ai("前置き", 1),
           ai("| a | b |", 1),
           ai("| --- | --- |", 1),
@@ -1579,7 +1864,7 @@ describe("AI の発言の Markdown の表示", () => {
       const inner = 300 - sides.reduce((sum, side) => sum + Number.parseFloat(style[side]), 0);
       const table = (widthEm(body[0]) + widthEm(body[1])) * size;
 
-      expect(300 - inner).toBeGreaterThan(2 * size);
+      expect(300 - inner).toBe(16);
       expect(widthEm(body[0])).toBeCloseTo(1 + 28 / size + 0.1, 6);
       expect(table).toBeLessThanOrEqual(inner);
       expect(table).toBeGreaterThan(inner - size);
@@ -1667,11 +1952,11 @@ describe("AI の発言の Markdown の表示", () => {
     });
   });
 
-  it("（US-077）あなたの発言の帯の中の表でも帯の地の色と左の線を残し、本文の 2 行目から 1 行おきに薄い地色を重ねる", () => {
-    const you = (value: string): LineInfo => text(value, { seq: 1, markdown: true });
+  it("（US-077）あなたの発言の帯の中の表でも帯の地の色を残し、本文の 2 行目から 1 行おきに薄い地色を重ねる", () => {
+    const you = (value: string): LineInfo => text(value, { seq: 1, markdown: true, band: "you" });
     const { view } = mount({
+      conversation: true,
       lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
         you("| 見出し | 値 |"),
         you("| --- | --- |"),
         you("| 一 | あ |"),
@@ -1694,7 +1979,7 @@ describe("AI の発言の Markdown の表示", () => {
     }).toEqual({
       band: true,
       background: "var(--color-raised)",
-      bar: "inset 3px 0 0 var(--color-accent)",
+      bar: "",
       stripe: true,
       firstStripe: false,
       inlineBackground: "",
@@ -1742,15 +2027,10 @@ describe("AI の発言の Markdown の表示", () => {
       expect(view.state.doc.lines).toBe(10);
     });
 
-    it("発言の帯の中の図は、あなたの帯なら raised の地と accent の線、AI の帯なら AI の線を引き継ぐ", async () => {
-      const you = (line: string) => text(line, { seq: 1, markdown: true });
+    it("発言の帯の中の図は、あなたの帯なら raised の地、AI の帯なら地も線も付けない", async () => {
+      const you = (line: string) => text(line, { seq: 1, markdown: true, band: "you" });
       const { view } = mount({
-        lines: [
-          { kind: "speaker", text: "あなた", seq: 1 },
-          ...diagram.map(you),
-          { kind: "speaker", text: "AI", seq: 2 },
-          ...diagram.map((line) => ai(line, 2)),
-        ],
+        lines: [...diagram.map(you), ...diagram.map((line) => ai(line, 2))],
         display: mermaidRenderer.of(async () => "<svg></svg>"),
       });
       await nextFrame();
@@ -1761,64 +2041,25 @@ describe("AI の発言の Markdown の表示", () => {
           return { background: style.backgroundColor, bar: style.boxShadow };
         }),
       ).toEqual([
-        { background: "var(--color-raised)", bar: "inset 3px 0 0 var(--color-accent)" },
-        {
-          background: "rgba(0, 0, 0, 0)",
-          bar: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
-        },
+        { background: "var(--color-raised)", bar: "" },
+        { background: "rgba(0, 0, 0, 0)", bar: "" },
       ]);
     });
 
-    it("同じ図の発言の札が替わると、図の帯も替わる", async () => {
-      const lines = (speaker: string) => [
-        { kind: "speaker" as const, text: speaker, seq: 1 },
-        ...diagram.map((line) => text(line, { seq: 1, markdown: true })),
-      ];
+    it("同じ図の帯の持ち主が替わると、図の帯も替わる", async () => {
+      const lines = (band: "you" | "ai") =>
+        diagram.map((line) => text(line, { seq: 1, markdown: true, band }));
       const { handle, view } = mount({
-        lines: lines("あなた"),
+        lines: lines("you"),
         display: mermaidRenderer.of(async () => "<svg></svg>"),
       });
       await nextFrame();
 
-      handle.replaceAll(lines("AI"));
+      handle.replaceAll(lines("ai"));
       await nextFrame();
 
       expect(view.dom.querySelector(".cm-mermaid")?.className).toBe("cm-mermaid cm-mermaid-ai");
     });
-
-    it.each([
-      {
-        last: "図",
-        body: ["![画面](/tmp/a.png)", ...diagram],
-        corners: { images: "0", diagram: "8px", line: "0" },
-      },
-      {
-        last: "画像の並び",
-        body: [...diagram, "![画面](/tmp/a.png)"],
-        corners: { images: "8px", diagram: "0", line: "0" },
-      },
-    ])(
-      "あなたの発言が $last で終わると、帯の右下の角を最後の $last の下で丸め、その上の行と途中の図や並びは丸めない",
-      async ({ body, corners }) => {
-        const { view } = mount({
-          lines: [
-            { kind: "speaker", text: "あなた", seq: 1 },
-            ...body.map((line) => text(line, { seq: 1, markdown: true })),
-            { kind: "separator", text: "区切り", seq: 2 },
-          ],
-          display: mermaidRenderer.of(async () => "<svg></svg>"),
-        });
-        await nextFrame();
-        const corner = (selector: string) =>
-          getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
-
-        expect({
-          images: corner(".cm-md-images"),
-          diagram: corner(".cm-mermaid"),
-          line: corner(".cm-band-last"),
-        }).toEqual(corners);
-      },
-    );
 
     it("送った指示の引用の囲みの中の画像と図は、囲みの地と左の線を引き継ぐ", async () => {
       const quote = {
@@ -1838,17 +2079,16 @@ describe("AI の発言の Markdown の表示", () => {
         quote,
       });
       const quoted = (value: string, seqLine: number, first: boolean, last: boolean): LineInfo =>
-        text(value, { seq: 1, seqLine, markdown: true, quoteCard: card(first, last) });
+        text(value, { seq: 1, seqLine, markdown: true, band: "you", quoteCard: card(first, last) });
       const { view } = mount({
         lines: [
-          { kind: "speaker", text: "あなた", seq: 1 },
           quoted("> ![画面](/tmp/a.png)", 0, true, false),
           quoted(">", 1, false, false),
           quoted("> ```mermaid", 2, false, false),
           quoted("> graph TD", 3, false, false),
           quoted("> A-->B", 4, false, false),
           quoted("> ```", 5, false, true),
-          text("直して", { seq: 1, seqLine: 6 }),
+          text("直して", { seq: 1, seqLine: 6, band: "you" }),
         ],
         display: [mermaidRenderer.of(async () => "<svg></svg>"), conversationDisplay("c")],
       });
@@ -1890,75 +2130,6 @@ describe("AI の発言の Markdown の表示", () => {
       });
     });
 
-    it("あなたの発言の本文が図で終わっても、送った画像が続くときは、帯の右下の角を送った画像の並びで丸め、図は丸めない", async () => {
-      const sent = {
-        kind: "image" as const,
-        text: "画像 1 / 1",
-        seq: 1,
-        image: { url: "/a.png", alt: "画像 1 / 1" },
-      };
-      const { view } = mount({
-        lines: [
-          { kind: "speaker", text: "あなた", seq: 1 },
-          ...diagram.map((line) => text(line, { seq: 1, markdown: true })),
-          sent,
-          { kind: "separator", text: "区切り", seq: 2 },
-        ],
-        display: [mermaidRenderer.of(async () => "<svg></svg>"), conversationDisplay("c")],
-      });
-      await nextFrame();
-      const corner = (selector: string) =>
-        getComputedStyle(view.contentDOM.querySelector(selector)!).borderBottomRightRadius;
-
-      expect({ diagram: corner(".cm-mermaid"), sent: corner(".cm-band-last") }).toEqual({
-        diagram: "0",
-        sent: "8px",
-      });
-    });
-
-    it.each([
-      {
-        shape: "閉じた節",
-        body: ["本文", "<details>", "<summary>Results</summary>", "one", "</details>"],
-        corners: ["0", "8px"],
-      },
-      {
-        shape: "開いた節の最後の画像の並び",
-        body: [
-          "本文",
-          "<details open>",
-          "<summary>R</summary>",
-          "![画面](/tmp/a.png)",
-          "</details>",
-        ],
-        corners: ["0", "0", "0", "8px"],
-      },
-      {
-        shape: "開いた節の最後の図",
-        body: ["本文", "<details open>", "<summary>R</summary>", ...diagram, "</details>"],
-        corners: ["0", "0", "0", "0", "0", "0", "8px"],
-      },
-    ])(
-      "あなたの発言が $shape で終わると、帯の右下の角を最後に見える行か図・並びで丸める",
-      async ({ body, corners }) => {
-        const { view } = mount({
-          lines: [
-            { kind: "speaker", text: "あなた", seq: 1 },
-            ...body.map((line) => text(line, { seq: 1, markdown: true })),
-            { kind: "separator", text: "区切り", seq: 2 },
-          ],
-          display: mermaidRenderer.of(async () => "<svg></svg>"),
-        });
-        await nextFrame();
-
-        expect(
-          [
-            ...view.contentDOM.querySelectorAll(".cm-band-you, .cm-md-images-you, .cm-mermaid-you"),
-          ].map((element) => getComputedStyle(element).borderBottomRightRadius),
-        ).toEqual(corners);
-      },
-    );
-
     it("書きかけの発言でフェンスが閉じると図を描く", async () => {
       const codes: string[] = [];
       const { handle, view } = mount({
@@ -1994,7 +2165,8 @@ describe("AI の発言の Markdown の表示", () => {
 });
 
 describe("隣り合う Markdown のかたまりの境界の余白", () => {
-  const ai = (value: string, seq: number): LineInfo => text(value, { seq, markdown: true });
+  const ai = (value: string, seq: number): LineInfo =>
+    text(value, { seq, markdown: true, band: "ai" });
   const marginRows = (view: EditorView) =>
     [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-file-margin")].map((margin) => {
       const previous = margin.previousElementSibling;
@@ -2029,11 +2201,10 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
       {
         name: "AI の発言 (リスト) と選択式の質問",
         lines: [
-          { kind: "speaker" as const, text: "AI", seq: 1 },
           ai("- 検査一", 1),
           ai("- 検査二", 1),
-          { kind: "ask" as const, text: "Q1. どうする?", markdown: true, seq: 2 },
-          { kind: "menu" as const, text: "はい", seq: 2 },
+          { kind: "ask" as const, text: "Q1. どうする?", markdown: true, seq: 2, band: "ai" },
+          { kind: "menu" as const, text: "はい", seq: 2, band: "ai" },
         ],
         before: "検査二",
         band: "cm-file-margin-ai",
@@ -2041,9 +2212,8 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
       {
         name: "AI の発言 (段落) と AI が渡した質問の文",
         lines: [
-          { kind: "speaker" as const, text: "AI", seq: 1 },
           ai("確認したいことがあります。", 1),
-          text("在庫を戻す方法は?", { seq: 2, markdown: true }),
+          text("在庫を戻す方法は?", { seq: 2, markdown: true, band: "ai" }),
         ],
         before: "確認したいことがあります。",
         band: "cm-file-margin-ai",
@@ -2051,10 +2221,9 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
       {
         name: "Agent の結果の本文と選択式の質問",
         lines: [
-          { kind: "speaker" as const, text: "AI", seq: 1 },
-          { kind: "tool" as const, text: "  ⎿  まとめ", seq: 3 },
-          text("結果の本文です。", { seq: 3, markdown: true }),
-          { kind: "ask" as const, text: "Q1. 次は?", markdown: true, seq: 4 },
+          { kind: "tool" as const, text: "  ⎿  まとめ", seq: 3, band: "ai" },
+          text("結果の本文です。", { seq: 3, markdown: true, band: "ai" }),
+          { kind: "ask" as const, text: "Q1. 次は?", markdown: true, seq: 4, band: "ai" },
         ],
         before: "結果の本文です。",
         band: "cm-file-margin-ai",
@@ -2069,14 +2238,11 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
     }
 
     const { handle, view } = mount({
-      lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        text("直して", { seq: 1, markdown: true }),
-      ],
+      lines: [text("直して", { seq: 1, markdown: true, band: "you" })],
     });
     handle.setTail("question", [
-      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2 },
-      { kind: "menu", text: "はい", seq: 2 },
+      { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 2, band: "ai" },
+      { kind: "menu", text: "はい", seq: 2, band: "ai" },
     ]);
     await nextFrame();
     expect(marginRows(view)).toEqual([
@@ -2086,13 +2252,10 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
 
   it("（US-077）あなたの発言の直後の質問文の中のブロックの間の余白は AI の帯で続ける", async () => {
     const { handle, view } = mount({
-      lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        text("直して", { seq: 1, markdown: true }),
-      ],
+      lines: [text("直して", { seq: 1, markdown: true, band: "you" })],
     });
     handle.setTail("question", [
-      { kind: "ask", text: "Q1. どちらにする?", markdown: true, seq: 2 },
+      { kind: "ask", text: "Q1. どちらにする?", markdown: true, seq: 2, band: "ai" },
       ai("- 定期処理で戻す", 2),
     ]);
     await nextFrame();
@@ -2163,42 +2326,45 @@ describe("隣り合う Markdown のかたまりの境界の余白", () => {
     });
     const { view } = mount({
       lines: [
-        { kind: "speaker", text: "あなた", seq: 1 },
-        text("前の文", { seq: 1, seqLine: 0, markdown: true }),
-        text("> 引用一", { seq: 1, seqLine: 1, markdown: true, quoteCard: card("s1") }),
-        text("> 引用二", { seq: 1, seqLine: 2, markdown: true, quoteCard: card("s2") }),
-        text("後の文", { seq: 1, seqLine: 3, markdown: true }),
-        { kind: "speaker", text: "AI", seq: 2 },
+        text("前の文", { seq: 1, seqLine: 0, markdown: true, band: "you" }),
+        text("> 引用一", {
+          seq: 1,
+          seqLine: 1,
+          markdown: true,
+          band: "you",
+          quoteCard: card("s1"),
+        }),
+        text("> 引用二", {
+          seq: 1,
+          seqLine: 2,
+          markdown: true,
+          band: "you",
+          quoteCard: card("s2"),
+        }),
+        text("後の文", { seq: 1, seqLine: 3, markdown: true, band: "you" }),
         ai("発言の終わり", 2),
-        { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 3 },
+        { kind: "ask", text: "Q1. どうする?", markdown: true, seq: 3, band: "ai" },
       ],
     });
     expect(marginRows(view)).toEqual([
+      { before: "後の文", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-you"] },
       { before: "発言の終わり", gap: "1em", classes: ["cm-file-margin", "cm-file-margin-ai"] },
     ]);
   });
 
   it("（US-077）行を挟んで続くかたまりのあいだには境界の余白を置かず、ブロックの無いかたまりは 0 として扱い、相手側の余白が 0 なら余白を置かない", () => {
     const separated = mount({
-      lines: [{ kind: "speaker", text: "AI", seq: 1 }, ai("前", 1), text("間の行"), ai("後", 2)],
+      lines: [ai("前", 1), text("間の行"), ai("後", 2)],
     }).view;
     expect(marginRows(separated)).toEqual([]);
 
     const emptyBeforeParagraph = mount({
-      lines: [
-        { kind: "speaker", text: "AI", seq: 1 },
-        text("", { seq: 1, markdown: true }),
-        ai("次", 2),
-      ],
+      lines: [text("", { seq: 1, markdown: true, band: "ai" }), ai("次", 2)],
     }).view;
     expect(marginRows(emptyBeforeParagraph)).toEqual([]);
 
     const emptyBeforeHeading = mount({
-      lines: [
-        { kind: "speaker", text: "AI", seq: 1 },
-        text("", { seq: 1, markdown: true }),
-        ai("# 次", 2),
-      ],
+      lines: [text("", { seq: 1, markdown: true, band: "ai" }), ai("# 次", 2)],
     }).view;
     expect(marginRows(emptyBeforeHeading).map((row) => row.gap)).toEqual(["1.5em"]);
   });

@@ -30,6 +30,7 @@ test.prop([
       text: `${index + 1} +${line}`,
       seq: 7,
       seqLine: index,
+      band: "ai",
     })),
   );
 });
@@ -66,6 +67,7 @@ test.prop([
     text: `${start + index} +${line}`,
     seq: 7,
     seqLine: index,
+    band: "ai",
   }));
   expect(eventLines(event, "c1", "/project", true)).toEqual(expected);
   const collapsed = eventLines(event, "c1", "/project");
@@ -104,6 +106,7 @@ test.prop([fc.array(row, { minLength: 1, maxLength: 20 })])(
         text: `${index === 0 ? "  ⎿  " : "     "}${text}`,
         seq: 9,
         seqLine,
+        band: "ai",
       })),
     );
   },
@@ -135,6 +138,7 @@ test.prop([fc.array(row, { minLength: 1, maxLength: 20 }), fc.boolean(), fc.nat(
         text: expect.stringMatching(/^ {2}▸ 結果を表示 \(.+\)$/),
         seq: 9,
         id: "result:9",
+        band: "ai",
       },
     ]);
   },
@@ -165,6 +169,7 @@ test.prop([
         kind: "image",
         text: `     画像 ${index + 1} / ${images.length}`,
         seq: 9,
+        band: "ai",
         image: {
           url: `/api/conversations/c1/images/${id}`,
           alt: `画像 ${index + 1} / ${images.length}`,
@@ -176,6 +181,7 @@ test.prop([
               kind: "tool",
               text: `     画像 ${omitted} 件は保存できなかったため表示できません`,
               seq: 9,
+              band: "ai",
             },
           ]
         : []),
@@ -311,8 +317,8 @@ test.prop([
       as_message: false,
     },
   };
-  const [speaker, ...body] = eventLines(event, "c1", "/project");
-  expect(speaker).toEqual({ kind: "speaker", text: "あなた", seq: 5 });
+  const body = eventLines(event, "c1", "/project");
+  expect(body.every((line) => line.band === "you")).toBe(true);
   expect(body.every((line) => line.kind === "text" && !line.text.includes("\n"))).toBe(true);
   expect(body.map((line) => line.seqLine)).toEqual(body.map((_, index) => index));
   expect(body.map((line) => line.text).join("\n")).toBe(

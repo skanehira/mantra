@@ -812,7 +812,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Chromium では右クリックで文字を選ぶことがある。会話のボタンで単語を選んで Vim のビジュアルモードに入らないよう、ボタン内だけ `selectstart` を取り消す
 - Chromium では、フォーカスのあるボタンに `disabled` を付けるとフォーカスが外れる。保存中もフォーカスを保つボタンには `aria-disabled` を付け、クリックとキーの処理でも操作を止める
 - Chromium では、ラベルの文字を押すと、チェックボックスにフォーカスが移る前に元のボタンからフォーカスが外れる。編集中の範囲を `tabIndex={-1}` でフォーカスできるようにし、範囲外へ移ったときだけ編集を中止する
-- Chromium は、スクロールバーの見た目を指定しない要素では、macOS で必要なときだけ重ねて出すスクロールバーを使う。常に出してレイアウトの幅を取らせるには `::-webkit-scrollbar` で見た目を指定し、同じ要素に `scrollbar-width` も `scrollbar-color` も指定しない (どちらかを指定すると `::-webkit-scrollbar` が無視される)。Playwright のヘッドレスの Chromium は `--hide-scrollbars` で起動するので、スクロールバーの高さを確かめる E2E は `launchOptions` の `ignoreDefaultArgs` でこの引数を外す
+- Chromium は、スクロールバーの見た目を指定しない要素では、macOS で必要なときだけ重ねて出すスクロールバーを使う。常に出してレイアウトの幅を取らせるには `::-webkit-scrollbar` で見た目を指定し、同じ要素に `scrollbar-width` も `scrollbar-color` も指定しない (どちらかを指定すると `::-webkit-scrollbar` が無視される)。Playwright のヘッドレスの Chromium は `--hide-scrollbars` で起動するので、スクロールバーの高さを確かめる E2E は `launchOptions` の `ignoreDefaultArgs` でこの引数を外す。スクロールバーを隠すには、すべての要素に `::-webkit-scrollbar { display: none }` を当て、画像の並びの要素だけ `display: block` を戻す。`*` に `scrollbar-width: none` を当てると、画像の並びの `::-webkit-scrollbar` も無視され、横のスクロールバーを出せなくなる (2026-12-28 に Chromium で確かめた)。右のウィンドウのスレッドの見出しの質問の画像の並びは `scrollbar-width: thin` を指定しているので、この指定の対象外で細いスクロールバーが出る (`features/buffer-ui.md`「見た目の決まり」)
 - Chromium では、CSS のコンテナーを入れ子にして外側の幅で行の配置を切り替えると、幅を変えた直後に切り替え前の行の高さが返ることがある。サブエージェントの一覧では右のウィンドウだけをコンテナーにし、見出しと行を同じ幅で切り替える
 - Chromium では、`inert` 属性を付けた範囲で `focus()` を呼んでもフォーカスは移らない。所属を確認して `inert` を外したら、ほかの操作が始まっていない場合に限り、元の要素か操作中のウィンドウにフォーカスを戻す
 - Chromium は、クリップボードへの書き込みと読み取りが重なると、読み取りを拒む。E2E でクリップボードに入れ直すときは、前の貼り付けの結果が画面に出るのを待ってから書き込む

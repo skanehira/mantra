@@ -16,7 +16,6 @@ import { visibleStops } from "../lib/files/markdown-stops";
 import { foldOpen, setFold } from "../lib/files/markdown-fold";
 import { questionPrefix } from "../lib/conversation/lines";
 import { bandOf } from "./band";
-import { isBody } from "./decorate";
 import { bufferField, characterAt, tagPosition } from "./state";
 import { imageRun } from "./line";
 import { menuRun } from "./menu";
@@ -58,7 +57,6 @@ function messages(state: EditorState) {
         : JSON.stringify([line.seq, line.id, ordinal]),
       prefix: questionPrefix(line),
       band,
-      closesBand: band === "you" && !isBody(lines[last + 1]),
       quoteCard: line.quoteCard !== undefined,
       quoteCardEnd: lines[last].quoteCard?.last === true,
     });

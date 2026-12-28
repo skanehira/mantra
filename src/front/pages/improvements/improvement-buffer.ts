@@ -340,28 +340,21 @@ export function buildImprovementBuffer(input: ImprovementBufferInput): Improveme
       );
       if (failureChatOpen) {
         for (const message of lastApply.messages) {
-          lines.push({
-            kind: "speaker",
-            text: message.author === "developer" ? "あなた" : "AI",
-            id: `failure:speaker:${message.id}`,
-          });
-          lines.push({
-            kind: "text",
-            text: formatTime(message.createdAt),
-            tone: "muted",
-            id: `failure:time:${message.id}`,
-          });
+          const band = message.author === "developer" ? "you" : "ai";
           if (message.changedDiff)
             lines.push({
               kind: "text",
               text: "差分を変えました",
               tone: "done",
+              band,
               id: `failure:changed:${message.id}`,
             });
           message.body.split("\n").forEach((text, index) => {
             lines.push({
               kind: "text",
               text,
+              band,
+              ...(band === "ai" && index === 0 ? { aiBullet: true as const } : {}),
               ...(message.failed ? { tone: "wait" as const } : {}),
               id: `failure:body:${message.id}:${index}`,
             });
@@ -373,6 +366,7 @@ export function buildImprovementBuffer(input: ImprovementBufferInput): Improveme
             text: "◌ AI が返信しています…",
             tone: "doing",
             status: true,
+            band: "ai",
             id: "lastApply:replying",
           });
       }

@@ -19,8 +19,8 @@ import {
   missingFrame,
   type FramedMedia,
 } from "../../buffer/image-item";
-import { BAND_BEFORE_END, BAND_END, type Band } from "../../buffer/band";
-import { BAND_PAD, QUOTE_BODY_FONT_SIZE } from "../../buffer/theme";
+import type { Band } from "../../buffer/band";
+import { QUOTE_BODY_FONT_SIZE } from "../../buffer/theme";
 import { blockIndentAt } from "./markdown-blocks";
 import { inCell, linkParts } from "./markdown-ranges";
 import { markdown } from "./markdown-syntax";
@@ -270,7 +270,6 @@ function chunkAt(chunks: readonly ImageChunk[], pos: number): ImageChunk | undef
 class ImageRow extends WidgetType {
   private readonly images: readonly ShownImage[];
   private readonly band: Band | null;
-  private readonly closesBand: boolean;
   private readonly quoteCard: boolean;
   private readonly quoteCardEnd: boolean;
   private readonly paddingLeft: string;
@@ -278,7 +277,6 @@ class ImageRow extends WidgetType {
   constructor(
     images: readonly ShownImage[],
     band: Band | null,
-    closesBand: boolean,
     quoteCard = false,
     quoteCardEnd = false,
     paddingLeft = "",
@@ -286,7 +284,6 @@ class ImageRow extends WidgetType {
     super();
     this.images = images;
     this.band = band;
-    this.closesBand = closesBand;
     this.quoteCard = quoteCard;
     this.quoteCardEnd = quoteCardEnd;
     this.paddingLeft = paddingLeft;
@@ -294,7 +291,6 @@ class ImageRow extends WidgetType {
   eq(other: ImageRow): boolean {
     return (
       other.band === this.band &&
-      other.closesBand === this.closesBand &&
       other.quoteCard === this.quoteCard &&
       other.quoteCardEnd === this.quoteCardEnd &&
       other.paddingLeft === this.paddingLeft &&
@@ -313,7 +309,6 @@ class ImageRow extends WidgetType {
     row.className = [
       IMAGE_ROW,
       ...(this.band ? [BAND_CLASS[this.band]] : []),
-      ...(this.closesBand ? [BAND_END] : []),
       ...(this.quoteCard ? ["cm-file-quote-block"] : []),
       ...(this.quoteCard && this.quoteCardEnd ? ["cm-file-quote-block-end"] : []),
     ].join(" ");
@@ -380,7 +375,6 @@ export type ImageSpan = {
   from: number;
   to: number;
   band?: Band | null;
-  bandEnd?: number;
   quoteCard?: boolean;
   quoteCardEnd?: boolean;
   ranges?: ImageRange[];
@@ -394,7 +388,6 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
     from,
     to,
     band = null,
-    bandEnd,
     quoteCard = false,
     quoteCardEnd = false,
     ranges: parts = [{ from, to }],
@@ -411,14 +404,12 @@ function imageState(state: EditorState, spans: readonly ImageSpan[]): ImageState
       if (!image.cell) rows.set(image.line, [...(rows.get(image.line) ?? []), image]);
     const lastLine = state.doc.lineAt(Math.max(to - 1, 0)).number;
     for (const [line, images] of rows) {
-      const closes = line === bandEnd;
       const closesCard = quoteCard && quoteCardEnd && line === lastLine;
       const { from: start, to: end } = state.doc.line(line);
-      if (closes) ranges.push(Decoration.line({ class: BAND_BEFORE_END }).range(start));
       if (closesCard) ranges.push(Decoration.line({ class: "cm-quote-before-block" }).range(start));
       ranges.push(
         Decoration.widget({
-          widget: new ImageRow(images, band, closes, quoteCard, closesCard, images[0]!.paddingLeft),
+          widget: new ImageRow(images, band, quoteCard, closesCard, images[0]!.paddingLeft),
           block: true,
           side: 1,
         }).range(end),
@@ -537,19 +528,19 @@ export const markdownImageTheme = {
     "--md-body-size": `${QUOTE_BODY_FONT_SIZE}px`,
   },
   [`.${BAND_CLASS.ai}`]: {
-    "--line-pad": BAND_PAD,
-    marginLeft: "8px",
-    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
+    "--line-pad": "10px",
+    "--line-end": "0px",
+    marginLeft: "3px",
+    marginRight: "3px",
   },
   [`.${BAND_CLASS.you}`]: {
-    "--line-pad": BAND_PAD,
-    marginLeft: "8px",
-    marginRight: "16px",
+    "--line-pad": "10px",
+    "--line-end": "12px",
+    marginLeft: "3px",
+    marginRight: "3px",
     backgroundColor: "var(--color-raised)",
-    boxShadow: "inset 3px 0 0 var(--color-accent)",
   },
-  [`.${BAND_CLASS.you}.${BAND_END}`]: { borderBottomRightRadius: "8px" },
-  [`.${IMAGE_ROW}::-webkit-scrollbar`]: { height: "8px" },
+  [`.${IMAGE_ROW}::-webkit-scrollbar`]: { display: "block", height: "8px" },
   [`.${IMAGE_ROW}::-webkit-scrollbar-thumb`]: {
     backgroundColor: "var(--color-line)",
     borderRadius: "4px",

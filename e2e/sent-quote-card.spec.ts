@@ -36,7 +36,7 @@ test("送った指示の引用の囲みの行で Enter を押すと元の AI の
   await page.keyboard.insertText("古い表を");
   await press("Enter", "0", "Shift+KeyV", "j", "Space", "c");
   await enterPrompt("指示", "この 2 つは順序を逆にして");
-  await expect(main.locator(".cm-gutter").getByText("!", { exact: true }).first()).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="!"]').first()).toBeVisible();
   await press("Space", "s", "c");
   await expect(main.getByText("順序を入れ替えました。", { exact: true })).toBeVisible();
   const card = buffer.locator(".cm-line.cm-quote-line");
@@ -96,7 +96,7 @@ test("送った指示の引用の囲みの中でブロックが変わるとき�
   await page.keyboard.insertText("題名");
   await press("Enter", "0", "Shift+KeyV", "j", "Space", "c");
   await enterPrompt("指示", "この 2 つを引用して直して");
-  await expect(main.locator(".cm-gutter").getByText("!", { exact: true }).first()).toBeVisible();
+  await expect(main.locator('.cm-line-mark[data-mark="!"]').first()).toBeVisible();
   await press("Space", "s", "c");
   await expect(
     buffer.locator(".cm-line.cm-quote-line").filter({ hasText: "本文の段落です。" }),

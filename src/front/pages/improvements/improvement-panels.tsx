@@ -166,7 +166,6 @@ export function ImprovementThreadPane({
   controller,
   store,
   api,
-  formatTime,
   itemId,
   improvementId,
   drafts,
@@ -176,7 +175,6 @@ export function ImprovementThreadPane({
   controller: BufferController;
   store: ImprovementsStore;
   api: { comment(itemId: string, body: string): Promise<unknown> };
-  formatTime: (at: number) => string;
   itemId: string;
   improvementId: string;
   drafts: DraftStore;
@@ -194,7 +192,6 @@ export function ImprovementThreadPane({
   const lines = item
     ? buildThreadLines({
         item,
-        formatTime,
         jumpQuote: (quote) =>
           onJumpQuote(item.id, quote, controller.windowPosition("right")?.line ?? 0),
       })
@@ -261,6 +258,7 @@ export function ImprovementThreadPane({
       </div>
       <Buffer
         side="right"
+        conversation
         viewName="improvement-thread"
         lines={lines}
         onReady={(handle) => {

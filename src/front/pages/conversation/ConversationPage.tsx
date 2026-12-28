@@ -75,6 +75,7 @@ export function ConversationPage({
       {tabs}
       <Buffer
         side="main"
+        conversation
         viewName="conversation"
         posKey={positionKey ?? `/conversations/${session.id}:main`}
         lines={loading}

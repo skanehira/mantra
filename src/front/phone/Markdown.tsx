@@ -109,10 +109,9 @@ type SourceTable = {
   rows: SourceRow[];
 };
 
-const formatClass: Record<InlineFormat, string> = {
+const formatClass: Record<Exclude<InlineFormat, "inline-code">, string> = {
   strong: "font-bold",
   emphasis: "italic",
-  "inline-code": "rounded bg-raised px-0.5 font-mono text-[13px]",
   strike: "line-through",
   link: "text-accent",
   underline: "underline",
@@ -125,6 +124,8 @@ const formatClass: Record<InlineFormat, string> = {
   rt: "",
   rp: "",
 };
+const inlineCodeClass = (bubble: boolean) =>
+  `rounded ${bubble ? "bg-ground" : "bg-raised"} px-0.5 font-mono text-[13px]`;
 const headingClass = [
   "",
   "text-[17px] font-bold",
@@ -432,8 +433,9 @@ const segmentsText = (segments: Segment[]) => {
   return text;
 };
 
-function lineClass({ heading, code, rule, quote }: LineStyle): string {
-  if (code) return "whitespace-pre overflow-x-auto bg-raised px-2 font-mono text-[13px]";
+function lineClass({ heading, code, rule, quote }: LineStyle, bubble: boolean): string {
+  if (code)
+    return `whitespace-pre overflow-x-auto ${bubble ? "bg-ground" : "bg-raised"} px-2 font-mono text-[13px]`;
   if (rule) return "my-2 h-px bg-line";
   return [
     "min-h-[1em] whitespace-pre-wrap break-words",
@@ -503,7 +505,15 @@ const markStyle = {
   backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
 };
 
-function SegmentView({ segment, highlight }: { segment: Segment; highlight?: readonly string[] }) {
+function SegmentView({
+  segment,
+  highlight,
+  bubble,
+}: {
+  segment: Segment;
+  highlight?: readonly string[];
+  bubble: boolean;
+}) {
   if (segment.kind === "cell-break")
     return <br data-col={segment.from} data-col-end={segment.to} />;
   if (segment.kind === "atom")
@@ -516,12 +526,14 @@ function SegmentView({ segment, highlight }: { segment: Segment; highlight?: rea
     return (
       <LinkText key={segment.url} url={segment.url}>
         {segment.parts.map((part) => (
-          <SegmentView key={part.from} segment={part} highlight={highlight} />
+          <SegmentView key={part.from} segment={part} highlight={highlight} bubble={bubble} />
         ))}
       </LinkText>
     );
   const { from, text, formats } = segment;
-  const className = formats.map((format) => formatClass[format]).join(" ");
+  const className = formats
+    .map((format) => (format === "inline-code" ? inlineCodeClass(bubble) : formatClass[format]))
+    .join(" ");
   return (
     <span data-col={from} className={className}>
       {highlight?.length
@@ -582,20 +594,26 @@ export function MarkdownLineView({
   quoteLine,
   mark,
   highlight,
+  bubble = false,
 }: {
   line: MarkdownLine;
   quoteLine?: number;
   mark?: string;
   highlight?: readonly string[];
+  bubble?: boolean;
 }) {
   return (
     <div
-      className={`relative ${lineClass(line.style)}`}
+      className={`relative ${lineClass(line.style, bubble)}`}
       {...(quoteLine === undefined ? {} : { [quoteLineAttribute]: quoteLine })}
     >
-      {mark ? <span className="absolute -left-4 select-none text-accent">{mark}</span> : null}
+      {mark ? (
+        <span aria-hidden="true" className="absolute -left-4 text-accent select-none">
+          {mark}
+        </span>
+      ) : null}
       {line.segments.map((segment) => (
-        <SegmentView key={segment.from} segment={segment} highlight={highlight} />
+        <SegmentView key={segment.from} segment={segment} highlight={highlight} bubble={bubble} />
       ))}
     </div>
   );
@@ -658,12 +676,14 @@ function TableRowView({
   quoteLine,
   mark,
   highlight,
+  bubble,
 }: {
   row: TableRow;
   align: Align[];
   quoteLine?: number;
   mark?: string;
   highlight?: readonly string[];
+  bubble: boolean;
 }) {
   const Cell = row.head ? "th" : "td";
   return (
@@ -671,15 +691,25 @@ function TableRowView({
       {row.cells.map((segments, column) => (
         <Cell
           key={column}
-          className={`border border-line px-2 py-1 align-top ${row.head ? "bg-raised font-bold" : ""}`}
+          className={`border border-line px-2 py-1 align-top ${row.head ? `${bubble ? "bg-ground" : "bg-raised"} font-bold` : ""}`}
           style={{ textAlign: align[column] ?? "left" }}
         >
           {column === 0 && mark ? (
-            <span className="absolute -left-4 select-none font-normal text-accent">{mark}</span>
+            <span
+              aria-hidden="true"
+              className="absolute -left-4 font-normal text-accent select-none"
+            >
+              {mark}
+            </span>
           ) : null}
           <div className="w-max max-w-[16em] whitespace-pre-wrap break-words">
             {segments.map((segment) => (
-              <SegmentView key={segment.from} segment={segment} highlight={highlight} />
+              <SegmentView
+                key={segment.from}
+                segment={segment}
+                highlight={highlight}
+                bubble={bubble}
+              />
             ))}
           </div>
         </Cell>
@@ -705,11 +735,13 @@ function MarkdownTableView({
   quoteLine,
   markOf,
   highlight,
+  bubble,
 }: {
   table: MarkdownTable;
   quoteLine?: (line: number) => number | undefined;
   markOf?: (line: number) => string | undefined;
   highlight?: readonly string[];
+  bubble: boolean;
 }) {
   const row = (item: TableRow) => (
     <TableRowView
@@ -723,6 +755,7 @@ function MarkdownTableView({
           : markOf?.(item.line)
       }
       highlight={highlight}
+      bubble={bubble}
     />
   );
   return (
@@ -732,7 +765,7 @@ function MarkdownTableView({
       ) : table.prefix.length ? (
         <span className="whitespace-pre">
           {table.prefix.map((segment) => (
-            <SegmentView key={segment.from} segment={segment} />
+            <SegmentView key={segment.from} segment={segment} bubble={bubble} />
           ))}
         </span>
       ) : null}
@@ -830,7 +863,11 @@ function DiagramFrame({
 }) {
   return (
     <div className="relative py-1 select-none">
-      {mark ? <span className="absolute -left-4 text-accent">{mark}</span> : null}
+      {mark ? (
+        <span aria-hidden="true" className="absolute -left-4 text-accent select-none">
+          {mark}
+        </span>
+      ) : null}
       {state === undefined ? (
         <div className={`grid place-items-center ${frameClass}`}>Mermaid の図を描いています</div>
       ) : "reason" in state ? (
@@ -924,6 +961,7 @@ type MarkdownProps = {
   markOf?: (line: number) => string | undefined;
   highlight?: readonly string[];
   className?: string;
+  bubble?: boolean;
 };
 
 export function Markdown({
@@ -951,6 +989,7 @@ export function MarkdownContent({
   markOf,
   highlight,
   className = "text-[15px] leading-relaxed",
+  bubble = false,
 }: MarkdownProps & {
   document: ReturnType<typeof useMarkdownDocument>;
   states: FoldStates;
@@ -1061,6 +1100,7 @@ export function MarkdownContent({
                 quoteLine={quoteLine}
                 markOf={markOf}
                 highlight={highlight}
+                bubble={bubble}
               />
               {strip(
                 images.filter(
@@ -1107,6 +1147,7 @@ export function MarkdownContent({
               quoteLine={quoteLine?.(index)}
               mark={markOf?.(index)}
               highlight={highlight}
+              bubble={bubble}
             />
             {strip(
               images.filter((image) => image.line === index),

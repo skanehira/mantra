@@ -936,7 +936,6 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
         controller={controller}
         store={store}
         api={api}
-        formatTime={formatTime}
         itemId={view.target}
         improvementId={view.parent}
         drafts={drafts}
@@ -1129,6 +1128,7 @@ export function ImprovementsPage({ controller, store, api, formatTime, id, place
     <Frame title={improvementsTitle} side="main">
       <Buffer
         side="main"
+        conversation
         viewName="improvements"
         posKey="/improvements:main"
         lines={displayLines}

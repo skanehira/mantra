@@ -1,7 +1,7 @@
 import type { EditorState, Range } from "@codemirror/state";
 import { Decoration, type EditorView, WidgetType } from "@codemirror/view";
 import { stockLocation } from "../../shared/stock-message";
-import { BOUNDARY, bandOf, speakerBand, type Band } from "./band";
+import { BOUNDARY, bandOf, type Band } from "./band";
 import {
   columnSpans,
   columnWidth,
@@ -13,9 +13,10 @@ import {
 } from "./line";
 import { menuRun } from "./menu";
 import {
+  AI_BULLET,
   BAND_AI,
   BAND_FIRST,
-  BAND_LAST,
+  BAND_TOP,
   BAND_YOU,
   CLICKABLE,
   COLUMN,
@@ -57,16 +58,23 @@ import {
   SEARCH_HIGHLIGHT,
   STRONG,
   TOOL_ELBOW,
-  speakerTagClass,
   toneClass,
 } from "./theme";
 
-const PAD: Partial<Record<LineKind, number>> = { heading: 14, speaker: 4, section: 8 };
+const PAD: Partial<Record<LineKind, number>> = { heading: 14, section: 8 };
 
 const TOOL_RESULT_HEAD = "  ⎿";
 
-export function isBody(line: LineInfo | undefined): boolean {
-  return line !== undefined && !BOUNDARY.has(line.kind) && line.kind !== "menu";
+function startsMarkdownBlock(lines: readonly LineInfo[], index: number): boolean {
+  const line = lines[index];
+  if (line.markdown !== true || (line.kind !== "text" && line.kind !== "ask")) return false;
+  if (line.kind === "ask") return true;
+  const prev = lines[index - 1];
+  return !(
+    prev?.markdown === true &&
+    prev.seq === line.seq &&
+    prev.quoteCard?.itemId === line.quoteCard?.itemId
+  );
 }
 
 function paddingStyle(lines: LineInfo[], index: number): string | null {
@@ -148,7 +156,6 @@ function lineDecoration(
   index: number,
   band: Band | null,
   def: ColumnDef | undefined,
-  end = index + 1,
   extraClasses: string[] = [],
 ): Decoration {
   const line = lines[index];
@@ -156,10 +163,15 @@ function lineDecoration(
   if (line.kind === "menu") {
     classes.push(MENU);
     if (line.plain === true && band !== null) classes.push(band === "you" ? BAND_YOU : BAND_AI);
-  } else if (isBody(line) && band !== null) {
+  } else if (band !== null) {
     classes.push(band === "you" ? BAND_YOU : BAND_AI);
-    if (!isBody(lines[index - 1])) classes.push(BAND_FIRST);
-    if (!isBody(lines[end])) classes.push(BAND_LAST);
+    const prevBand = index > 0 ? bandOf(lines, index - 1) : null;
+    if (prevBand !== band) {
+      classes.push(BAND_FIRST);
+      if (lines[index - 1]?.kind !== "speaker") classes.push(BAND_TOP);
+    }
+    if (band === "ai" && (startsMarkdownBlock(lines, index) || line.aiBullet === true))
+      classes.push(AI_BULLET);
   }
   const card = line.quoteCard;
   if (card) {
@@ -390,10 +402,7 @@ function menuDecorations(
     if (cursor === index) extra.push(MENU_PLAIN_CURSOR);
     if (plainLastRow(lines, index)) extra.push(MENU_PLAIN_LAST);
     if (questionRow) extra.push(MENU_PLAIN_QUESTION);
-    const questionBand = questionRow ? band : null;
-    ranges.push(
-      lineDecoration(lines, index, questionBand, undefined, index + 1, extra).range(docLine.from),
-    );
+    ranges.push(lineDecoration(lines, index, band, undefined, extra).range(docLine.from));
     if (number === undefined || name === undefined) return ranges;
     if (number.to > number.from)
       ranges.push(
@@ -499,14 +508,13 @@ export function buildDecorations(
     const def = columns.find((column) => column.name === line.colDef);
 
     if (line.kind === "menu") {
+      band = line.band ?? null;
       ranges.push(...menuDecorations(state, lines, index, menu, band));
       continue;
     }
 
-    if (line.kind === "speaker") {
-      band = speakerBand(line);
-    } else if (line.kind === "ask") {
-      band = "ai";
+    if (line.band !== undefined) {
+      band = line.band;
     } else if (BOUNDARY.has(line.kind)) {
       band = null;
     }
@@ -514,7 +522,7 @@ export function buildDecorations(
     const images = imageRun(lines, index);
     if (images) {
       if (index === images.start)
-        ranges.push(lineDecoration(lines, index, band, def, images.end).range(docLine.from));
+        ranges.push(lineDecoration(lines, index, band, def).range(docLine.from));
       continue;
     }
 
@@ -528,12 +536,6 @@ export function buildDecorations(
           side: 1,
         }).range(docLine.to),
       );
-
-    if (line.kind === "speaker" && docLine.length > 0 && band !== null) {
-      ranges.push(
-        Decoration.mark({ class: speakerTagClass(band) }).range(docLine.from, docLine.to),
-      );
-    }
 
     ranges.push(...quoteDecorations(line, docLine.from, docLine.to));
 

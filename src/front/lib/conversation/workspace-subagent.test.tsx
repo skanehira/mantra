@@ -265,18 +265,16 @@ it("サブエージェントのツールの行を引用した質問の印は、�
   const main = screen.getByRole("region", { name: "決済" });
 
   const marks = () =>
-    [...main.querySelectorAll(".cm-mark-gutter .cm-gutterElement")].map((node) => node.textContent);
+    [...main.querySelectorAll(".cm-line-mark")].map((node) => node.getAttribute("data-mark"));
 
   await waitFor(() =>
     expect(controller.windowLines("main").map((line) => line.text)).toEqual([
-      "あなた",
       "調べて",
-      "AI",
       "▾ ツールの実行を隠す (1 件)",
       "● Agent(期限を調べる)",
     ]),
   );
-  await waitFor(() => expect(marks()).toEqual(["", "", "", "", "?"]));
+  await waitFor(() => expect(marks()).toEqual(["?"]));
   act(() => controller.place("main", 0, 0));
   await act(async () => controller.run("mark.next"));
 

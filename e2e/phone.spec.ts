@@ -18,6 +18,8 @@ import {
   test as improvementTest,
 } from "./improvement-fixture";
 
+test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
 test("（US-028）スマホの一覧でタスクの内訳を開き、題名を押して対象の会話を開く", async ({
   page,
   request,
@@ -433,10 +435,7 @@ test("（US-081）スマホの最初の指示でスキルとファイルを絞�
     await page.getByRole("button", { name: "送る", exact: true }).tap();
     const sent = page
       .getByRole("main")
-      .locator("p")
-      .filter({ hasText: /^あなた · / })
-      .locator("xpath=following-sibling::*[1][self::div]")
-      .filter({ hasText: /^\/dev-spec @order-stock\.ts を確認して$/ });
+      .getByText("/dev-spec @order-stock.ts を確認して", { exact: true });
     await expect(sent).toBeVisible();
     await capture(page, "送った発言にスキルとファイルパスが残る");
   } finally {
@@ -1070,6 +1069,75 @@ test("（US-081）スマホの会話で、入れ子のリストの画像の並�
     for (const [index, left] of measured.links.entries())
       expect(Math.abs(measured.strips[index]! - left)).toBeLessThanOrEqual(1);
     await capture(page, "入れ子のリストの画像の並びがリンクと同じ字下げで並ぶ");
+  } finally {
+    await request.delete(`/api/conversations/${conversation.id}`);
+  }
+});
+
+test("（US-014）スマホの会話の画面でも、スクロールする場所にスクロールバーが出ない", async ({
+  page,
+  request,
+}) => {
+  const created = await request.post("/api/conversations", {
+    data: { projectId: "e2e-shop-api", workspace: { kind: "project" } },
+  });
+  await expect(created).toBeOK();
+  const { conversation } = (await created.json()) as { conversation: { id: string } };
+  const home = process.env.MANTRA_E2E_HOME;
+  if (!home) throw new Error("E2E のデータディレクトリがありません。");
+  const db = new Database(databasePath(home), { fileMustExist: true });
+  try {
+    db.transaction(() => {
+      const insert = db.prepare(
+        "INSERT INTO conversation_events(conversation_id,seq,type,payload,created_at) VALUES(?,?,?,?,?)",
+      );
+      for (let index = 0; index < 60; index += 1)
+        insert.run(
+          conversation.id,
+          index + 1,
+          "assistant_text",
+          JSON.stringify({ text: `スマホの行 ${index + 1}`, parent_tool_use_id: null }),
+          Date.now() + index,
+        );
+      db.prepare("UPDATE conversations SET last_seq = 60, last_read_seq = 60 WHERE id = ?").run(
+        conversation.id,
+      );
+    })();
+  } finally {
+    db.close();
+  }
+  try {
+    await page.goto(`/conversations/${conversation.id}`);
+    await expect(page.getByText("スマホの行 60", { exact: true })).toBeVisible();
+    const report = await page.evaluate(() => {
+      const border = (style: CSSStyleDeclaration, side: string) =>
+        Number.parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0;
+      const nodes = [document.body, ...document.body.querySelectorAll<HTMLElement>("*")];
+      const scrollbars = nodes.flatMap((node) => {
+        const style = getComputedStyle(node);
+        const scrollable =
+          /(auto|scroll)/.test(style.overflowX) || /(auto|scroll)/.test(style.overflowY);
+        if (!scrollable) return [];
+        const width =
+          node.offsetWidth - node.clientWidth - border(style, "left") - border(style, "right");
+        const height =
+          node.offsetHeight - node.clientHeight - border(style, "top") - border(style, "bottom");
+        if (width === 0 && height === 0) return [];
+        return [{ className: node.getAttribute("class") ?? "", width, height }];
+      });
+      const scroller = document.querySelector<HTMLElement>("main");
+      return {
+        scrollbars,
+        overflow: scroller ? scroller.scrollHeight > scroller.clientHeight + 1 : false,
+        scrollerScrollbar: scroller ? scroller.offsetHeight - scroller.clientHeight : null,
+      };
+    });
+
+    expect({
+      scrollbars: report.scrollbars,
+      overflow: report.overflow,
+      scrollerScrollbar: report.scrollerScrollbar,
+    }).toEqual({ scrollbars: [], overflow: true, scrollerScrollbar: 0 });
   } finally {
     await request.delete(`/api/conversations/${conversation.id}`);
   }

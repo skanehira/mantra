@@ -1,7 +1,7 @@
 import type { Extension } from "@codemirror/state";
 import { gutter, GutterMarker } from "@codemirror/view";
 import { strongestSymbol } from "../lib/stock/marks";
-import { headingLines, markField, type BufferMarks } from "./marks";
+import { headingLines, markField, markOverlayField, type BufferMarks } from "./marks";
 import { bufferField } from "./state";
 import { MARK_GUTTER } from "./theme";
 
@@ -49,4 +49,11 @@ function markGutter(field?: ReturnType<typeof markField>): Extension {
 export function bufferGutters(marks?: BufferMarks): Extension[] {
   const field = marks && markField(marks);
   return field ? [field, markGutter(field)] : [markGutter()];
+}
+
+export function bufferMarks(marks: BufferMarks | undefined, conversation: boolean): Extension[] {
+  if (!conversation) return bufferGutters(marks);
+  if (!marks) return [];
+  const field = markField(marks);
+  return [field, markOverlayField(field)];
 }

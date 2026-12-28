@@ -182,9 +182,10 @@ async function fixture(
       controller.place("main", line, col);
     });
   const marks = () =>
-    [...main.querySelectorAll(".cm-gutters .cm-gutterElement span")]
-      .map((node) => node.textContent)
-      .filter((text) => text === "!" || text === "?" || text === "›");
+    [
+      ...[...main.querySelectorAll(".cm-gutterElement span")].map((node) => node.textContent),
+      ...[...main.querySelectorAll(".cm-line-mark")].map((node) => node.getAttribute("data-mark")),
+    ].filter((text) => text === "!" || text === "?" || text === "›");
   return {
     api,
     controller,
@@ -1863,7 +1864,7 @@ it.each([
       expect([heading, ...pressable].map((element) => scroller.contains(element))).toEqual(
         Array.from({ length: buttons.length + 1 }, () => false),
       );
-      await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
+      await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
     } finally {
       f.close();
     }
@@ -1928,8 +1929,8 @@ it("PC のスレッドの表示で、ウィンドウの幅が変わって質問�
     observeOverflow: overflow.observe,
   });
   try {
-    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
-    act(() => f.controller.place("right", 1, 0));
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
+    act(() => f.controller.place("right", 0, 1));
 
     overflow.set(true);
 
@@ -1938,7 +1939,7 @@ it("PC のスレッドの表示で、ウィンドウの幅が変わって質問�
       expect({
         lines: state.doc.lines,
         cursor: state.doc.lineAt(state.selection.main.head).text,
-      }).toEqual({ lines: 8, cursor: "期限は 30 分" });
+      }).toEqual({ lines: 6, cursor: "期限は 30 分" });
     });
   } finally {
     f.close();
@@ -2107,7 +2108,7 @@ it("PC のスレッドの表示の案内は、一覧の上に開くと Ctrl+h �
 it("PC のスレッドの表示で、番号を押して Enter で操作のボタンを押しても、会話の行のカーソルは動かない", async () => {
   const { f, thread } = await openThread(answerEvents, { closedAt: null });
   try {
-    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("AI\n期限は 30 分"));
+    await waitFor(() => expect(lineView(thread).state.doc.toString()).toBe("期限は 30 分"));
     const before = f.controller.windowPosition("right");
     await pressThreadButton(f, thread, "閉じるだけ");
     await waitFor(() => expect(f.api.close).toHaveBeenCalledWith("thread"));
@@ -2183,7 +2184,7 @@ async function pressThreadButton(
 }
 function toolLines(region: HTMLElement) {
   const lines = lineView(region).state.doc.toString().split("\n");
-  const from = lines.findIndex((line) => /^[▸▾] ツールの実行/.test(line)) - 1;
+  const from = lines.findIndex((line) => /^[▸▾] ツールの実行/.test(line));
   const end = lines.findIndex(
     (line, index) => index > from + 1 && !line.startsWith(" ") && !line.startsWith("●"),
   );
@@ -2217,7 +2218,6 @@ it("（US-014）右に開いたストックのスレッドで、要約の行の 
     },
   ]);
   const opened = [
-    "AI",
     "▾ ツールの実行を隠す (1 件)",
     "● Bash(ls)",
     "  ▾ 結果を隠す (2 行)",
@@ -2226,11 +2226,10 @@ it("（US-014）右に開いたストックのスレッドで、要約の行の 
   ];
   try {
     await within(thread).findByText("▸ ツールの実行を表示 (1 件)", { exact: false });
-    expect(toolLines(thread)).toEqual(["AI", "▸ ツールの実行を表示 (1 件)"]);
+    expect(toolLines(thread)).toEqual(["▸ ツールの実行を表示 (1 件)"]);
     await pressOn(f, thread, "▸ ツールの実行を表示 (1 件)", "Enter");
     await waitFor(() =>
       expect(toolLines(thread)).toEqual([
-        "AI",
         "▾ ツールの実行を隠す (1 件)",
         "● Bash(ls)",
         "  ▸ 結果を表示 (2 行)",
@@ -2244,7 +2243,7 @@ it("（US-014）右に開いたストックのスレッドで、要約の行の 
     });
     expect(toolLines(thread)).toEqual(opened);
     await pressOn(f, thread, "▾ ツールの実行を隠す (1 件)", "Enter");
-    await waitFor(() => expect(toolLines(thread)).toEqual(["AI", "▸ ツールの実行を表示 (1 件)"]));
+    await waitFor(() => expect(toolLines(thread)).toEqual(["▸ ツールの実行を表示 (1 件)"]));
     await pressOn(f, thread, "▸ ツールの実行を表示 (1 件)", "Enter");
     await waitFor(() => expect(toolLines(thread)).toEqual(opened));
     await f.press("q");
@@ -2253,11 +2252,10 @@ it("（US-014）右に開いたストックのスレッドで、要約の行の 
     await f.press("Enter");
     const reopened = await screen.findByRole("region", { name: /^スレッド:/ });
     await within(reopened).findByText("▸ ツールの実行を表示 (1 件)", { exact: false });
-    expect(toolLines(reopened)).toEqual(["AI", "▸ ツールの実行を表示 (1 件)"]);
+    expect(toolLines(reopened)).toEqual(["▸ ツールの実行を表示 (1 件)"]);
     await pressOn(f, reopened, "▸ ツールの実行を表示 (1 件)", "Enter");
     await waitFor(() =>
       expect(toolLines(reopened)).toEqual([
-        "AI",
         "▾ ツールの実行を隠す (1 件)",
         "● Bash(ls)",
         "  ▸ 結果を表示 (2 行)",
@@ -2808,10 +2806,9 @@ const bashEvents: Event[] = [
     payload: { tool_use_id: "t", is_error: false, content: "a.ts", truncated: false, bytes: 0 },
   },
 ];
-const foldedBash = ["AI", "▸ ツールの実行を表示 (1 件)"];
-const collapsedBash = ["AI", "▾ ツールの実行を隠す (1 件)", "● Bash(ls)", "  ▸ 結果を表示 (1 行)"];
+const foldedBash = ["▸ ツールの実行を表示 (1 件)"];
+const collapsedBash = ["▾ ツールの実行を隠す (1 件)", "● Bash(ls)", "  ▸ 結果を表示 (1 行)"];
 const openedBash = [
-  "AI",
   "▾ ツールの実行を隠す (1 件)",
   "● Bash(ls)",
   "  ▾ 結果を隠す (1 行)",

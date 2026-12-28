@@ -67,7 +67,7 @@ import {
 import { findMermaid, mermaidField, mermaidTheme } from "./markdown-mermaid";
 import { linkAt, markdownLinks, webMarkdown, type WebLink } from "./markdown-links";
 import { inlineMarkdown, markdown } from "./markdown-syntax";
-import { BAND_END, type Band } from "../../buffer/band";
+import type { Band } from "../../buffer/band";
 import { CODE_LINE_FONT_SIZE, QUOTE_BODY_FONT_SIZE } from "../../buffer/theme";
 import {
   inCell,
@@ -476,7 +476,6 @@ export type MarkdownSource = {
   last: number;
   scope: string;
   band?: ImageSpan["band"];
-  closesBand?: boolean;
   quoteCard?: boolean;
   quoteCardEnd?: boolean;
   prefix?: number;
@@ -601,16 +600,6 @@ function decorateFold(
   }
 }
 
-function lastShownLine(
-  line: number,
-  hidden: ReadonlyMap<number, MarkdownFold>,
-  headings: ReadonlyMap<number, MarkdownFold>,
-): number {
-  const fold = hidden.get(line);
-  if (fold === undefined) return headings.get(line)?.start ?? line;
-  return line === fold.end ? lastShownLine(line - 1, hidden, headings) : fold.start;
-}
-
 function readSources(state: EditorState) {
   const { doc } = state;
   const sources: MarkdownSource[] = state.facet(filePreview).length
@@ -660,17 +649,12 @@ function foldLayout(state: EditorState, sources: Sources, states: FoldStates) {
       for (let i = open ? fold.end : fold.heading + 1; i <= fold.end; i++) hidden.set(i, fold);
       decorateFold(doc, fold, open, decorations, fold.prefix);
     }
-    const bandEnd = source.closesBand
-      ? doc.line(lastShownLine(last, hidden, headings) + 1)
-      : undefined;
-    if (bandEnd) decorations.push(Decoration.line({ class: BAND_END }).range(bandEnd.from));
     return {
       from: doc.line(first + 1).from,
       to: doc.line(last + 1).to,
       band: source.band,
       quoteCard: source.quoteCard === true,
       quoteCardEnd: source.quoteCardEnd === true,
-      bandEnd: bandEnd?.number,
       ranges,
       folds: absolute,
     };
@@ -998,11 +982,11 @@ export const markdownTheme: Extension = EditorView.theme({
     "--line-pad": `calc(24px - ${QUOTE_BODY_FONT_SIZE}px)`,
   },
   ".cm-file-margin-you": {
-    marginLeft: "8px",
-    marginRight: "16px",
+    marginLeft: "3px",
+    marginRight: "3px",
     backgroundColor: "var(--color-raised)",
-    boxShadow: "inset 3px 0 0 var(--color-accent)",
-    "--line-pad": "12px",
+    "--line-pad": "10px",
+    "--line-end": "12px",
   },
   ".cm-file-quote-block": { position: "relative", isolation: "isolate" },
   ".cm-file-quote-block::before": {
@@ -1031,9 +1015,10 @@ export const markdownTheme: Extension = EditorView.theme({
   },
   ".cm-file-quote-block.cm-file-quote-block-end::after": { bottom: "4px" },
   ".cm-file-margin-ai": {
-    marginLeft: "8px",
-    boxShadow: "inset 3px 0 0 color-mix(in srgb, var(--color-ink) 28%, transparent)",
-    "--line-pad": "12px",
+    marginLeft: "3px",
+    marginRight: "3px",
+    "--line-pad": "10px",
+    "--line-end": "0px",
   },
   ".cm-file-align-left": { textAlign: "left" },
   ".cm-file-align-center": { textAlign: "center" },
@@ -1241,7 +1226,6 @@ export const markdownDisplay: Extension = [
             (block) => ({
               ...block,
               band: group.band,
-              closesBand: state.doc.lineAt(block.end).number === group.bandEnd,
               quoteCard: group.quoteCard,
               quoteCardEnd:
                 group.quoteCardEnd &&

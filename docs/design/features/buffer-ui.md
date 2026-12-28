@@ -55,6 +55,7 @@ PC でキーボードを使って画面を移り、会話を読んだり設定�
 | 特性 | プレイブック | やりたいこと | 手段 | 考慮すべきこと | 検証 |
 | --- | --- | --- | --- | --- | --- |
 | アクセシビリティ | 未整備 (一般の手順で書く) | 画面のアイコンを読み上げず、アイコンだけで意味を伝える要素には名前を付ける | `NfIcon` は `aria-hidden="true"`、意味を伝える要素に `aria-label` | アイコンのグリフを読み上げない。色だけで意味を伝えない | `CI=1 vp test --run src/front/components/tree.test.tsx src/front/components/switcher/Switcher.test.tsx` が green。左のツリーのマージ承認待ちの行と切り替えの窓のマージ承認待ちの行が `role="img"` と `aria-label="マージ承認待ち"` を持ち、切り替えの窓の種類の行が `aria-label="会話"` などを持つことを確かめる |
+| アクセシビリティ | 未整備 (一般の手順で書く) | あなた・AI の発言の印 (「›」「•」) は読み上げと選択の対象にせず、発言を選んでコピーした文字に印と「あなた」「AI」の札を入れない。スクロールバーを隠しても、キー・ホイール・タッチでスクロールできる | 印は行の装飾の `::before` で描き、文字にしない。スマホの印は `aria-hidden="true"` と `user-select: none` で描く | 印が無くても、あなたの発言は地の色の箱、AI の発言は地の色の無い本文で見分けられる。色だけで意味を伝えない | `CI=1 vp test --run src/front/buffer/Buffer.test.tsx src/front/lib/conversation/lines.test.ts src/front/phone/screens/ConversationScreen.test.tsx` が green。あなたと AI の発言の行を選んでコピーした文字に「›」「•」「あなた」「AI」が入らず、スマホの印が `aria-hidden="true"` と `user-select: none` を持つことを確かめる。`e2e/conversation-ui.spec.ts` でスクロールバーが 0 の会話をホイールでスクロールし、表示が動くことを確かめる |
 | 性能 | performance.md「よくある手段と考慮すべきこと」「検証の手順」 | 1 万行の会話に AI の出力が届いているあいだも、キーの操作から表示が変わるまでを 0.1 秒以内に保つ (BR-072) | 仮想スクロール (CodeMirror が見えている範囲だけを描く), 最後に置ける行の見え方は 1 回のレイアウトの読み取りで決める | 仮想スクロールでは、見えていない最後に置ける行の DOM が無い。最後に置ける行の位置は行の高さの地図から求める。追記のたびの読み取りを 1 回に収め、測るたびに画面を描き直さない | 条件: 1 万行の会話を 12 個用意し、すべてに出力を流す。手順: `PORT=<ポート> vp run e2e e2e/conversation-performance.spec.ts` を実行する。合格の基準: 会話の表示でキーを 50 回押したときの、キーから表示が変わるまでの 95%tile が 100 ミリ秒以下である |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | 画面のアイコンを Nerd Font で描く | Symbols Nerd Font Mono を jsDelivr から読む (`font-display: swap`) | オフラインなどで読めないときはアイコンだけが豆腐になる。画面の操作とほかの文字は変わらない | `PORT=<ポート> vp run e2e e2e/icon-font-fallback.spec.ts` を実行する。このテストは Playwright の Chromium で `cdn.jsdelivr.net` へのリクエストを遮断して画面を読み込み、アイコンの書体が読み込めない状態でもアイコンの要素が出て画面を操作できることを確かめる。`E2E_EVIDENCE_DIR=<出力先>` を付けると画面を撮るので、アイコンだけが豆腐になり、ほかの文字と画面の操作が変わらないことを確かめる |
 
@@ -134,11 +135,12 @@ type LineInfo = {
   done?: boolean; // 選んだ選択肢
   group?: string; // メニューの行だけ。続くメニューの行のうち、同じ group のものを 1 つのボタンの並びにする (「メニューの行」)
   plain?: true; // メニューの行だけ。ボタンの枠と角を付けない行にする (「メニューの行」)。会話の選択式の質問の選択肢が使う
-  mark?: string; // 印の桁に出す 1 文字
+  mark?: string; // 行の左に出す 1 文字。会話のバッファでは行の左の余白に重ねて描き、それ以外は印の桁に出す
   tone?: "wait" | "doing" | "done" | "muted"; // 状態の色
   strong?: boolean; // 未読の題名など
   seq?: number; // 会話の行の元になったイベントの seq
   seqLine?: number; // 引用の位置に使える行だけ。そのイベントを並べた行のうち何行目か (0 から)
+  band?: "you" | "ai"; // 会話の発言の帯の持ち主。帯に入る本文・ツール・結果・差分・画像・質問の文・選択肢・「選択肢にない」/「回答を書く」の行だけが持つ (「発言の帯と札」)
   markdown?: true; // Markdown として整えて出す行。どの行に付けるかは下の箇条書きの各機能が決める
   ansi?: { from: number; to: number; style: string }[]; // 出力の行の色と装飾の範囲。位置は text の UTF-16 コード単位の開始と終了 (`features/background-commands.md`)
   progress?: number[]; // separator の行に引く進み具合の帯。完了・作業中・判断待ち・残りの割合 (0〜1) の順 (タイムライン)
@@ -171,6 +173,7 @@ type QuoteCardPart = {
 ```
 
 - 会話の行は、元になったイベントの `seq` を持つ。読んでいた位置 (`features/recap.md`) は、カーソルの行の `seq` で決める
+- `band` は、会話の発言の帯の持ち主 (`you` / `ai`) を示す。あなたと AI の発言の本文・ツールの実行・結果・差分・画像の行が持ち、発言の帯の始まりと終わりは行の並びから求める (「発言の帯と札」)
 - `seqLine` は、引用に使える行が、元の本文の何行目かを示す。位置の規則は `features/stock-thread.md`「引用の持ち方」に従う
 - どの行にどの `seq` と `seqLine` を付けるかは `features/conversation.md`「会話に並べる行」が決める
 - バッファのウィンドウでは、`markdown` の付いた行のうち、`seq` が同じで続く行を 1 つの Markdown として読み、`features/files.md`「ファイルの表示」の整えた表示と同じ装飾を当てる。送った指示の引用の囲みの行 (`quoteCard` を持つ行) は、同じ `seq` でも前後の行と別の Markdown として読む (`features/stock-thread.md`「送った指示の引用の囲み」)。`seq` の無い行どうしは同じ `seq` として扱う。そのため `seq` を付けない行は、あいだに `markdown` の無い行を置いて区切る。文字列は変えないので、カーソルと選んだ範囲の位置はずれない。どの行に付けるかは次の節が決める
@@ -185,7 +188,7 @@ type QuoteCardPart = {
 | `heading` | 節の見出し | 13px 太字の ink、下に 1px の線。上に 14px | Enter で開ける見出しだけ置ける |
 | `section` | 一覧の区分の見出し (件数つき) | 1 桁目 13px 太字、2 桁目 12px 等幅の muted。上に 8px | Enter で開けるときだけ置ける |
 | `colhead` | バッファの中に置く列の見出し | 12px の muted、下に 1px の線 | 置けない |
-| `speaker` | 発言者の札 (あなた、AI) | 「発言の帯と札」 | 置けない |
+| `speaker` | 発言者の札 (mantra、定期タスク)。あなたと AI の札は出さない | 「発言の帯と札」 | 置けない |
 | `text` | 発言と文書の本文 | 既定の文字 | 置ける |
 | `ask` | AI が判断を求める質問の文 | 太字 | 置ける |
 | `tool` | ツールの実行と結果 | 等幅 12px の muted。折り返した行は 5 文字分下げる。結果の行の「⎿」は 1 文字分の幅に収め、続きの行と字の頭を揃える | 置ける |
@@ -267,20 +270,28 @@ type ColumnDef = {
 
 #### 発言の帯と札
 
-- 札 (`speaker`) の行から、次の札か `separator`・`heading`・`section`・`row`・`note`・`queued` の行の手前までを、同じ発言者の帯とする。会話で AI の札を置く位置は `features/conversation.md`「会話に並べる行」に従う
-- あなたの発言の行は、地の色を raised にし、左に 3px の accent の帯を引く。右の余白は 16px で、発言の最初と最後の行の右の角を 8px 丸める
-- あなたの帯の右下の角は、発言の最後に見えるものの下で丸める。発言が折りたたみの節の終了行で終わるときは、閉じた節では見出しの行を、開いた節では終了行のすぐ上の行を最後に見える行とする。すぐ上の行も節の終了行なら、その節に同じ決まりを当てる
-- 最後に見える行の下に Mermaid の図か、スマホの Markdown の画像の並びが出るなら、右下の角はその図か並びの下で丸め、その行では丸めない。図や並びの後に本文か送った画像が続くときは、図や並びの角を丸めない (送った画像の並びの角は `features/conversation.md`「送った画像」)
-- あなたの発言の中のコードの囲み (`features/files.md`「見出しとコードの見た目」で ground の地の箱にする範囲。コードの行と、囲みの記号の行) は、箱の地の色を ground にする。帯の raised より優先し、左の accent の帯と角の丸めは残す。カーソルの行は、あなたの発言の中のほかのカーソルの行と同じく cursor-line-band の地にする。コードの箱の地も cursor-line-band にし、箱の外の帯の地は raised のままにする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の箱として見分けられる
-- AI の発言の行は、左に 3px の帯 (ink を 28% にした色) を引く
-- 発言の帯の地の色と左の線は、ブロックの間の余白の要素にも続ける (`features/files.md`「ブロックの間の余白」)
-- 発言の行の左の余白は 12px、外の左の余白は 8px とする
-- 札の文字は 12px 太字、角 4px で、あなたは accent の地に surface の字、AI は raised の地に ink の字とする。札の行の上に 4px 空ける
-- メニューの行は発言の帯の外に置き、帯はボタンの並びの前後の空きで途切れさせる。ただし、会話の選択式の質問の選択肢の行と「選択肢にない (自由に書く)」か「回答を書く」の行は、質問の文と 1 つのまとまりとして AI の発言の帯の中に置き、左の帯の線を続ける。質問の文の行は、直前の発言者によらず AI の帯に置く。「回答をまとめて送る」の行は帯の外に置く
+- 会話の発言は、あなたの帯 (`you`) と AI の帯 (`ai`) に分ける。帯の持ち主は行の `band` が持ち、会話の行の組み立てが決める (`features/conversation.md`「会話に並べる行」)。mantra と定期タスクの発言は、札の行のあとに本文の行を置き、あなたの帯と同じ見た目にする
+- あなたの帯は、地の色を raised にし、ウィンドウの左右の端から 3px 空ける。角は丸めない (四角)。左に線は引かない
+- あなたの帯の最初の行の左 (帯の左端、ウィンドウの左端から 3px) に「›」を muted で描く。印は行の文字には含めない。本文の行は帯の左端から 10px 空け、右は 12px 空ける。最初の行が送った指示の引用の囲みのときは「›」を出さない (囲みの地と枠で始まりが分かる)
+- AI の帯は、地の色も線も付けない。行はウィンドウの左右の端から 3px 空ける。本文の行もツールの実行・結果・差分の行も行の左端から 10px (ウィンドウの左端から 13px) 空ける。本文のかたまり (1 つの AI の発言か 1 つの問いの文) の最初の行の左 (ウィンドウの左端から 3px) に「•」を muted で描く。印は行の文字には含めない。印 (「›」と「•」) は同じ位置に置き、印から本文までの隙間は 2〜3px にする
+- 質問の文の行・選択肢の行・「選択肢にない (自由に書く)」か「回答を書く」の行も AI の帯 (`band: "ai"`) を持つ。問いの文の最初の行に「•」を描き、選択肢の行の文字は AI の本文の左端にそろえる。「回答をまとめて送る」と「質問をキャンセル」の行は帯の外に置き、`band` を持たない
+- 会話のバッファでは、印の桁を置かない (「印の桁と行番号」)。印は行の装飾で描き、行の左の余白 (ウィンドウの左端から 3px) に重ねて描く。行に `cm-line-mark` の class と印の 1 文字の `data-mark` を付ける。印のある行には「•」を付けない。あなたの帯の最初の行に印があるときは、「›」の代わりに印を出す
+- 会話のバッファのすべての行は左右を 3px 空ける。帯の外の行 (区切り・設計と実装のリンク・作業中の表示・mantra と定期タスクの札) の文字は、行の左端 (ウィンドウの左端から 3px) から出す
+- 「あなた」と「AI」の札の行は置かない。mantra と定期タスクの発言は、帯の上に小さな muted の文字 (12px、地と角なし) で「mantra」「定期タスク」の札を出す。発言の帯の最初の行の上に 12px 空ける (札がある発言では、札の行がその場所に置かれる)
+- 帯は発言の最後の行で終わる。最後が Mermaid の図かスマホの Markdown の画像の並びなら、その下で終わる (図や並びの後に本文か送った画像が続くときは続ける)
+- あなたの発言の中のコードの囲み (`features/files.md`「見出しとコードの見た目」で ground の地の箱にする範囲。コードの行と、囲みの記号の行) は、箱の地の色を ground にする。帯の raised より優先し、最初の行の「›」は残す。カーソルの行は、あなたの発言の中のほかのカーソルの行と同じく cursor-line-band の地にする。コードの箱の地も cursor-line-band にし、箱の外の帯の地は raised のままにする。例: `` ``` `` で囲んだ 3 行の出力は、raised の帯の中で ground の地の箱として見分けられる
+- 発言の帯の地の色は、ブロックの間の余白の要素にも続ける (`features/files.md`「ブロックの間の余白」)
+- 印は選択の対象にしない。あなたと AI の札の行は置かないので、行を選んでコピーした文字に「›」「•」「あなた」「AI」は入らない。mantra と定期タスクの札は行の文字として出る
+- メニューの行は発言の帯の外に置き、帯はボタンの並びの前後の空きで途切れさせる。ただし、会話の選択式の質問の選択肢の行と「選択肢にない (自由に書く)」か「回答を書く」の行は、質問の文と 1 つのまとまりとして AI の発言の帯の中に置く (「メニューの行」)。「回答をまとめて送る」の行は帯の外に置く
+
+決定: 会話の発言の札と左の線をやめ、あなたの発言は地の色の箱に「›」、AI の発言は地も線もなく「•」で示す
+理由: 開発者の判断。Codex の会話の画面のように、発言のたびに色の付いた札と線が並ぶのをやめ、読む文字だけを残す。あなたと AI は箱の有無と 1 文字の印で見分けられる。mantra と定期タスクの発言は、開発者や AI の発言ではないので、小さな文字の札だけを残す。本文はウィンドウの左右いっぱいに広げ、ウィンドウの端から 3px だけ空ける。あなたの帯の角は丸めない。印の桁も置かない
+採らなかった案: 「あなた」「AI」を小さな文字の札で残す (誰の発言かは文字で分かるが、行の数だけ札が並び、Codex の画面の簡素さにならない)。札と左の線を残して色だけ薄くする (発言のたびに札と線が並ぶままである)
 
 #### 印の桁と行番号
 
-- 印の桁は、印が無い行でも幅を取る。主のウィンドウで 20px、右で 16px とする。左のツリー・設定・ボードには印の桁を置かない
+- 会話のバッファ (会話・スレッド・サブエージェント・改善案の画面の会話・会話を再開するプレビュー・検索から開くスレッドの記録) では、印の桁を置かない。印は行の左の余白 (ウィンドウの左端から 3px) に重ねて描き、印が無い行でも場所を空けない。印は行の左の余白 (10px) に収まる
+- 会話以外のバッファのウィンドウでは、印の桁は、印が無い行でも幅を取る。主のウィンドウで 20px、右で 16px とする。左のツリー・設定・ボードには印の桁を置かない
 - 印は accent の太字 12px で、文字は各機能が決める
 - バッファのウィンドウと部品のウィンドウには行番号の桁を置かない
 
@@ -299,7 +310,7 @@ type ColumnDef = {
 3. 追記・書き換えは、`changes` (文字の変更)、`effects` (新しい行の情報を載せた `StateEffect`)、`annotations` (追記用の `Annotation`) を 1 つの transaction にして dispatch する。`scrollIntoView` と `selection` は付けない
 4. 読み取り専用は、`EditorState.readOnly`、`EditorView.editable(false)`、`changeFilter` で作る。`changeFilter` は追記用の `Annotation` が付いた transaction だけを通す。`filter: false` は使わない
 5. `StateField` の更新では、`DecorationSet` を `tr.changes` で写し、変わった範囲の装飾を消して作り直す。範囲は、追記なら前の最終行から末尾まで、書き換えなら書き換えた行の 1 行前から 1 行後までとする。カーソルのある並びは、範囲によらず並び全体を作り直す。メニューの行の装飾のうち、範囲の外の行に付くのは、カーソルのボタンの印と説明の行だけだからである (「バッファのウィンドウでの作り」)
-6. 発言の帯の持ち主は、作り直す範囲の手前から、札か区切りの行まで遡って求める
+6. 発言の帯の持ち主は、作り直す範囲の手前から、帯の持ち主を持つ行か区切りの行まで遡って求める
 7. React のバッファの部品は、`append`・`replace` などの操作で届いた差分を dispatch に変える。`lines` を受け取るたびに行の配列全体を比べて作り直すことはしない。行を比べるのは `replaceAll` の中だけである (8)
 8. `replaceAll` の文字の変更は、置き換える前の行と後の行の文字を比べ、文字が変わった行の範囲だけにする。変わった範囲が離れて複数あれば、範囲ごとの変更を 1 つの transaction に載せる。行の情報と装飾は、文字の同じ行も含めて全体を新しい行のものに替える
    - 比べる文字は、メニューの行に番号を振った後の文字とする。`replaceAll` は、渡された行に番号を振ってから比べる。番号の変わらないメニューの行を変更に含めず、番号を直す変更が組の変更と混ざらないためである
@@ -334,6 +345,7 @@ type BufferProps = {
   onReady(handle: BufferHandle): void; // 下の表の操作を持つ
   placement?: { id: string }; // 部品のウィンドウだけ。新しい値を渡すと、その id の行へカーソルを置く。行がまだ無ければ、届いたときに置く
   missingCursorTarget?: string; // 部品のウィンドウだけ。置き換えでカーソルの行が無くなったときに移る行の id
+  conversation?: boolean; // バッファのウィンドウだけ。会話の行を出すバッファか (印の桁を置かず、左右を 3px 空けて本文を左から 10px 下げる)
 };
 ```
 
@@ -1118,8 +1130,8 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - ボタンは 1px の line の枠、角 6px、地 surface とし、高さは行の高さに上下 4px を足した分、左の余白 8px、右の余白 12px とする
 - ボタンの間は 8px 空ける。ウィンドウの幅に収まらないボタンは、次の段へ折り返す。1 つのボタンの名前が幅に収まらないときは、ボタンの中で名前を折り返す
 - 並びの上に 8px、下に 4px 空ける。空きは透明に作り、発言の帯とカーソルの行の地を並びの前後で途切れさせる
-- 会話の選択式の質問の選択肢の並びは、質問の文と 1 つのまとまりとする。質問の文のすぐ下に置く行は上の空きを 0 にし、質問の最後の行 (「選択肢にない (自由に書く)」か「回答を書く」の行) は下に 12px 空けて次の問いと分ける。質問の文と選択肢の並びは AI の発言の帯の中に置き、左の帯の線を続ける。質問の文の行は、直前の発言者によらず AI の帯に置く。「回答をまとめて送る」の行は帯の外に置く
-- 並びの左端は、印の桁のすぐ右 (ほかの行の文字の始まりと同じ位置) とする。折り返した段の間は 8px 空ける
+- 会話の選択式の質問の選択肢の並びは、質問の文と 1 つのまとまりとする。質問の文のすぐ下に置く行は上の空きを 0 にし、質問の最後の行 (「選択肢にない (自由に書く)」か「回答を書く」の行) は下に 12px 空けて次の問いと分ける。質問の文と選択肢の並びは AI の発言の帯の中に置く。質問の文の行は、直前の発言者によらず AI の帯に置く。「回答をまとめて送る」の行は帯の外に置く
+- 並びの左端は、印の桁のある画面では印の桁のすぐ右 (ほかの行の文字の始まりと同じ位置)、会話のバッファでは AI の発言の本文の左端 (ウィンドウの左端から 13px) とする。折り返した段の間は 8px 空ける
 - 主の操作 (`main`) は、地と枠を accent にし、名前を surface の太字、番号の枠と字を surface にする
 - 止める・解除する操作 (`danger`) は、名前を wait の色にする。主の操作でもある場合は、地と枠を wait にし、名前を surface の太字にする
 - 選んだ選択肢 (`done`) は、枠と名前を accent にし、名前の前に「✓」を添える。「✓」は行の文字に含めない。`done` が `main` か `danger` と重なったときは、`main` か `danger` の見た目に「✓」だけを添える
@@ -1136,7 +1148,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 - 操作中のウィンドウかは、カーソルの行の地と同じ条件で決める。バッファのウィンドウではエディタにフォーカスがあるとき (`.cm-focused`)、部品のウィンドウでは操作中のウィンドウ (「ウィンドウの構成と移動」) がそのウィンドウであることである。確認を出しているあいだは、どちらの作りでも輪郭と説明の行を残す。コマンド行と入力欄を開いたあいだは、カーソルの行の地と同じく、バッファのウィンドウでは消え、部品のウィンドウでは残る
 - バッファのウィンドウでは、メニューの行に文字の上のブロックカーソルを出さない。カーソルが行のどの文字 (隠した説明の桁を含む) にあっても、そのボタンを選んでいるとみなす
 - 操作中のウィンドウでカーソルが並びにあるときは、並びのすぐ下に「<名前>: <説明>」を 12px の muted で 1 行出す。幅に収まらない分は「…」で切る。説明の行が出るあいだ、並びより下の行は 1 行分下がる。カーソルが並びの外へ出るか、ウィンドウの操作をやめたら消す。この行にはカーソルを置けない
-- 会話の選択式の質問の選択肢は、`plain` のメニューの行にして、ボタンの枠と角を付けずに 1 行 1 つ縦に並べる。番号は `1.` の形で 12px の muted の等幅、名前は 13px、説明は名前の下の段に 12px の muted で出す。説明は名前の頭にそろえて字下げし、最大 46rem で折り返す。選んだ選択肢は名前の前に「✓」を付ける。主の操作 (`main`) は名前を accent の太字にする (地と枠は付けない)。カーソルの行は行の地を sel にし、行の左に「›」を出す (地と印は名前と説明の 2 段の全体に掛ける)。選択肢の各行のあいだは 4px、最後の行の下は 12px 空ける。並びの下の説明の行は出さない。「回答をまとめて送る」の行の説明は 1 行のまま並べる。選択肢の行と「選択肢にない (自由に書く)」か「回答を書く」の行は AI の発言の帯の中に置き、左の帯の線を引く
+- 会話の選択式の質問の選択肢は、`plain` のメニューの行にして、ボタンの枠と角を付けずに 1 行 1 つ縦に並べる。番号は `1.` の形で 12px の muted の等幅、名前は 13px、説明は名前の下の段に 12px の muted で出す。説明は名前の頭にそろえて字下げし、最大 46rem で折り返す。選んだ選択肢は名前の前に「✓」を付ける。主の操作 (`main`) は名前を accent の太字にする (地と枠は付けない)。カーソルの行は行の地を sel にし、行の左に「›」を出す (地と印は名前と説明の 2 段の全体に掛ける)。選択肢の各行のあいだは 4px、最後の行の下は 12px 空ける。並びの下の説明の行は出さない。「回答をまとめて送る」の行の説明は 1 行のまま並べる。選択肢の行と「選択肢にない (自由に書く)」か「回答を書く」の行は AI の発言の帯の中に置く
 - 名前と説明は、行の 2 桁目と 3 桁目から取る。説明が空のボタンにカーソルがあるときは、説明の行を出さない
 
 #### 動かし方と実行
@@ -1677,14 +1689,15 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9 |
 | 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
 | 文字の大きさ | 12 / 13 / 14 / 15px だけを使う。例外は Markdown の整えた表示で、`features/files.md`「見出しとコードの見た目」「表の出し方」「リストと引用と横線の出し方」「HTML と文字参照」に従う (本文の大きさを基準にした em と % と、見出しの大きさ) |
-| 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px と Markdown の整えた表示の寸法 (`features/files.md`「ブロックの間の余白」「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
+| 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px、会話の本文の外側の 3px、会話の発言の印から本文までの 2〜3px (本文は行の左端から 10px)、Markdown の整えた表示の寸法 (`features/files.md`「ブロックの間の余白」「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
 | 行の高さ | 「ウィンドウの構成と移動」の表のとおり。例外は Markdown の整えた表示の見出し・インラインコード・コードの囲み・横線 (`features/files.md`「見出しとコードの見た目」) と表の区切りの行 (`features/files.md`「表の出し方」) |
-| 角 | 外枠 12px、入力欄と左のツリーの全文のカード 8px、行とボタン 6px。サブエージェント一覧とコマンド一覧の行は角を丸めない。Markdown のインラインコードとコードの囲みは 6px (`features/files.md`「見出しとコードの見た目」) |
+| 角 | 外枠 12px、入力欄と左のツリーの全文のカード 8px、行とボタン 6px。あなたの帯は角を丸めない。サブエージェント一覧とコマンド一覧の行は角を丸めない。Markdown のインラインコードとコードの囲みは 6px (`features/files.md`「見出しとコードの見た目」) |
 | 影 | 入力欄・通知の領域・左のツリーの全文のカードの float の 1 段だけ |
 | カーソル | バッファのウィンドウでは accent の地に surface の字を出す (角 2px)。表示するモードとウィンドウは「カーソルと文字単位の選択」に従う。部品のウィンドウには文字の上のカーソルを出さない |
-| カーソルの行 | バッファのウィンドウでは、操作中のウィンドウで、文字単位の選択中を除いて地を cursor-line にし、行の左右の余白は塗らずに本文の桁 (左 8px、右 16px の内側) にだけ塗る。表の行では表の幅にだけ塗る (`features/files.md`「表の出し方」)。開発者の発言の行は cursor-line-band を使い、帯の幅いっぱいに塗る。メニューの行は行に地を付けず、ボタンで示す (「メニューの行」)。部品のウィンドウでは地を cursor-line にし (「部品のウィンドウ」)、操作中でないウィンドウのカーソルの行に地を付けない |
+| カーソルの行 | バッファのウィンドウでは、操作中のウィンドウで、文字単位の選択中を除いて地を cursor-line にし、行の左右の余白は塗らずに本文の桁にだけ塗る。会話のバッファでは、AI の帯の行は行の左端から 10px (ウィンドウの左端から 13px) の位置から帯の右端 (ウィンドウの右端から 3px) まで塗り、あなたの帯の行は帯の幅いっぱいを cursor-line-band で塗る。ほかの画面では本文の桁 (左 8px、右 16px の内側) にだけ塗る。表の行では表の幅にだけ塗る (`features/files.md`「表の出し方」)。メニューの行は行に地を付けず、ボタンで示す (「メニューの行」)。部品のウィンドウでは地を cursor-line にし (「部品のウィンドウ」)、操作中でないウィンドウのカーソルの行に地を付けない |
 | 選んだ範囲 | 地を sel にする。選択端のブロックカーソルはその上に出す。部品のウィンドウの行単位の選択は、選んだ行の地を sel にする |
 | フォーカスの輪郭 | ボタン・タブ・入力の部品、値の欄の文字の欄、カーソルのあるメニューの行のボタンだけに、2px の accent の線を 2px 離して出す。ほかの行には出さず、カーソルの行の地で示す |
+| スクロールバー | 画面のどのスクロールする場所にも出さない。例外は画像の並びで、会話とファイルの画像の並びの行は枠に収まらないとき常に 8px の横スクロールバーを出し (`features/conversation.md`「画像の並び」、`features/files.md`「画像の出し方」)、右のウィンドウのスレッドの見出しの質問の画像の並びは `scrollbar-width: thin` の細いスクロールバーを出す (`features/stock-thread.md`「スレッドの表示」)。隠しても、ホイール・キー・タッチでのスクロールは今のまま。CSS はすべての要素に `::-webkit-scrollbar` の表示を消す指定を当て、画像の並びの行だけ表示を戻す (DESIGN.md「既知の制約」のスクロールバーの項) |
 
 #### 画面のアイコン
 
@@ -1750,10 +1763,10 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |
 | 装飾の作り直し (帯、桁、空き、メニューの行のボタンの並び・改行を隠す置き換え・カーソルのあるボタン・説明の行) | UI (土台) | `src/front/buffer/decorate.ts` | 足す |
-| 発言の帯の持ち主の求め方 (装飾と、会話で札を置く位置の規則が共有する) | UI (土台) | `src/front/buffer/band.ts` | 作る |
+| 発言の帯の持ち主の求め方 (行の `band` から、帯の始まりと終わりを求める。質問の文・選択肢・自由記述の行も AI の帯とする。装飾と、会話で帯を分ける規則が共有する) | UI (土台) | `src/front/buffer/band.ts` | 足す |
 | `markdown` の付いた行の装飾と Mermaid の図 (装飾の作りは `src/front/lib/files/markdown-decorations.ts`・`markdown-table.ts`・`markdown-mermaid.ts` と共有する) | UI (土台) | `src/front/buffer/markdown.ts` | 作る |
 | カーソルを置けない行 | UI (土台) | `src/front/buffer/no-cursor.ts` | 足す |
-| 印の桁 | UI (土台) | `src/front/buffer/gutters.ts` | 足す |
+| 印の桁 (会話のバッファでは置かず、印を行の左の余白に重ねる) | UI (土台) | `src/front/buffer/gutters.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/Buffer.tsx` | 足す |
 | メニューの行の番号付けと実行 | UI (土台) | `src/front/buffer/menu.ts` | 足す |
 | バッファの部品 (追記・書き換え・末尾について行く・飛ぶ、カーソルと選択の描画、メニューの行でブロックカーソルを隠すことと `h`・`l` でボタンを移ること、ボタンのクリック) | UI | `src/front/buffer/Buffer.tsx` | 足す |
 | 末尾について行くかの判定 (最後に置ける行が画面に見えているか) を、追記と全体の置き換えと高さの変化で共通に使う。画像の読み込み、表のセルの画像、Mermaid の図の描き終えで高さが変わる前に見えていたかを測る | UI (土台) | `src/front/buffer/Buffer.tsx`、`src/front/buffer/image-item.ts`、`src/front/lib/files/markdown-images.ts`、`src/front/lib/files/markdown-mermaid.ts` | 足す |
@@ -1774,8 +1787,9 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 補完のウィンドウを置く処理 (`measure`) で、語の書き出しの文字とカーソルの位置の上端と下端 (`coordsAtPos`)、本文の見える範囲、画面の下端を読み、置き場所の計算に渡す。ウィンドウが出ているあいだは、本文のスクロール、入力欄の枠の大きさの変化 (`ResizeObserver`)、ブラウザの窓の大きさの変化でも置き直す | UI | `src/front/buffer/PromptEditor.tsx` | 足す |
 | 割り当ての `prompt-completion` の文脈と既定のキー、ヘルプでの場所の名前 (「入力欄の補完のウィンドウ」)、設定の `keymap` の形で受け付ける文脈 | UI と共有 | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/help-lines.ts`、`src/shared/settings/keymap-schema.ts` | 足す |
 | 見た目 (EditorView のテーマ、色と寸法の値、カーソル行と選択の背景) | UI (土台) | `src/front/buffer/theme.ts` | 足す |
+| 発言の帯と印の見た目 (あなたの帯の raised の四角い箱と外側の 3px、最初の行の左の「›」、AI の帯の行の左の余白と「•」、mantra と定期タスクの小さな文字の札、会話のバッファでは印の桁を置かず印を重ねる)。会話の行を出すバッファ (会話の主のウィンドウ、スレッドの表示、サブエージェントの表示、改善案の画面の会話、会話を再開するプレビュー、検索から開くスレッドの記録) には `Buffer` の `conversation` を渡し、ファイルの表示には渡さない | UI (土台) | `src/front/buffer/line.ts`、`src/front/buffer/theme.ts`、`src/front/buffer/decorate.ts`、`src/front/buffer/gutters.ts`、`src/front/buffer/Buffer.tsx`、`src/front/pages/conversation/ConversationPage.tsx`、`src/front/pages/conversation/ConversationPreview.tsx`、`src/front/components/lifecycle/ThreadPreview.tsx`、`src/front/components/stock/ThreadWindow.tsx`、`src/front/components/subagent/SubagentWindow.tsx`、`src/front/pages/improvements/improvement-panels.tsx`、`src/front/pages/improvements/improvements-page.tsx` | 足す |
+| スクロールバーを隠す (画面のすべてのスクロールする場所。会話とファイルの画像の並びの行だけ表示を戻す。右のウィンドウのスレッドの見出しの質問の画像の並びは `scrollbar-width: thin` のまま) | UI (土台) | `src/front/index.css`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-images.ts` | 足す |
 | あなたの発言の帯の中のコードの囲みの箱の地を ground にする (囲みの記号の行も含む。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
-| あなたの帯の右下の角を、発言の最後に見える行か、その下の図で丸める (Markdown のかたまりが帯の最後の行で終わるかを求め、折りたたみで隠れる行を除いて最後に見える行を決める。その行に角の class を付け、行の下の図にも角の class を付けたときは、その行に角を外す class を付ける) | UI (土台) | `src/front/buffer/markdown.ts`、`src/front/buffer/band.ts`、`src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts`、`src/front/lib/files/markdown-mermaid.ts` | 足す |
 | 既定の割り当て、バッファ・部品のウィンドウ・ターミナルの Normal モードの組み込みのキー、動作とコマンドの登録 (カーソルの行の種類で絞る `lines` を含む)、今の割り当ての計算、重なりの判定、記法の変換 | UI (土台) | `src/front/buffer/keymap/defaults.ts`、`src/front/buffer/keymap/vim-builtins.ts`、`src/front/buffer/keymap/registry.ts`、`src/front/buffer/keymap/resolve.ts`、`src/front/buffer/keymap/conflicts.ts`、`src/front/buffer/keymap/notation.ts` | 足す |
 | ヘルプの行の生成。動作とコマンドの行と、設定と左のツリーの操作を並べる | UI (土台) | `src/front/buffer/help-lines.ts`、`src/front/buffer/keymap/registry.ts` | 足す |
 | 今の割り当ての Vim への当て直し (`lines` の合わない行で組み込みの動きへ渡すことを含む) と、モードの変更を画面に伝える処理 | UI (土台) | `src/front/buffer/keymap/apply-vim.ts` | 足す |
@@ -1882,6 +1896,30 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 
 24. **既存への波及**: 末尾について行く判定に、最後に置ける行が画面に見えているかを足す。`src/front/components/subagent/SubagentWindow.tsx` と `src/front/components/command/CommandWindow.tsx` は、`followTail` を渡し、自分で最後に置ける行にあるかを比べず `replaceAll` の `options.followTail` に任せる。`src/front/buffer/Buffer.test.tsx` の末尾の追従のテストは、最後に置ける行の矩形とスクロールする領域の矩形を偽物にして、見えているときだけ表示が末尾へ合うことを確かめる。`src/front/lib/files/markdown-images.ts` と `src/front/pages/conversation/tool-images.ts` は、画像の読み込みで高さが変わる前に見えていたかを `image-item.ts` から受け取る。`src/front/lib/subagent/workspace.test.tsx`、`src/front/lib/commands/workspace.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`e2e/work-monitor.spec.ts`、`e2e/conversation-tail-scroll.spec.ts` の末尾の追従のテストを合わせる。`src/front/items/item-model.ts` の `followTail` は変えない。部品のウィンドウは画面に見えているかを見ないためである
 
+25. **既存への波及**: 会話の発言の見た目を簡素化する。発言者の札の地と角、あなたの帯の左の accent の線、AI の帯の左の線をやめ、あなたと AI の札の行を出さない。行の `band` を足し、あなたの帯の最初の行の「›」と AI の発言の最初の本文の行の「•」は行の装飾の `::before` で描く。行の文字とコピーの範囲は変えない。
+    - `src/front/buffer/Buffer.test.tsx` の札と帯の装飾、帯の色、印の桁のテストを合わせる。
+    - `src/front/lib/conversation/lines.test.ts`・`lines.prop.test.ts`・`session.test.ts` の札の行と `band` のテストを合わせる。
+    - `src/front/pages/conversation/ConversationPage.test.tsx` と `src/front/lib/subagent/lines.test.ts` を合わせる。
+    - `src/front/pages/improvements/improvement-thread.test.ts`・`improvements-page.test.tsx` を合わせる。
+    - `src/front/components/stock/stock-ui.test.tsx` と `src/front/lib/conversation/workspace-subagent.test.tsx` を合わせる。
+    - `src/front/phone/screens/ConversationScreen.test.tsx` の札と吹き出しの色、経過の行のテストを合わせる。
+    - 改善案のスレッドの行の組み立て (`improvement-thread.ts`・`improvement-buffer.ts`) は帯の持ち主を持たせる。
+    - サブエージェントの行の組み立て (`subagent/lines.ts`) も帯の持ち主を持たせる。
+    - 会話のプレビュー (`ConversationPreview.tsx`) と検索から開くスレッドの記録 (`ThreadPreview.tsx`) も同じにする。
+    - E2E の `e2e/conversation-ui.spec.ts`、`e2e/image-modal.spec.ts`、`e2e/subagent-resize.spec.ts` を合わせる。
+    - `e2e/conversation.spec.ts` で `.cm-speaker-ai` を数えるテストを帯の class に替える。
+    - 印の桁を `.cm-gutter` で探す `e2e/stock-images.spec.ts`・`e2e/sent-quote-card.spec.ts` を合わせる。
+    - 同じく `e2e/thread-question.spec.ts`・`e2e/stock-thread-navigation.spec.ts` の印の桁のテストを合わせる。
+    - `e2e/subagent-resize.spec.ts` のスクロールバーの幅の差し込みをやめ、幅を変える操作だけで確かめる。
+    - `docs/design/UI_SKETCH.html` の会話の見本も直す。札の行の文字で行を探すテストは帯と印の class で探す。
+    - スクロールバーを隠す指定は `src/front/index.css` に当て、画像の並びの行だけ表示を戻す。対象は `src/front/buffer/theme.ts`・`src/front/lib/files/markdown-images.ts` である。
+    - 右のウィンドウのスレッドの見出しの質問の画像の並び (`src/front/components/stock/thread-parts.tsx`) は `scrollbar-width: thin` のままにする。
+    - 帯の右下の角の class (`BAND_END`・`BAND_BEFORE_END` と `border-bottom-right-radius` の指定) を消す。対象は `src/front/buffer/theme.ts`・`src/front/buffer/band.ts`・`src/front/lib/files/markdown-decorations.ts`・`markdown-mermaid.ts`・`markdown-images.ts` である。
+    - 質問と選択肢の画像の並びの widget (`src/front/pages/conversation/tool-images.ts`) は左の線と `margin-left: 8px` をやめ、左の余白を 3px、画像を質問の文の頭 (ウィンドウの左端から 23px) にそろえる。横スクロールバーは 8px を常に出す。
+    - 改善案のスレッドの時刻の行を出さない。`src/front/pages/improvements/improvement-thread.ts`・`improvement-buffer.ts` の時刻の行と札の行をやめ、帯の持ち主を持たせる。
+    - `src/front/lib/conversation/session.ts` の、送った指示の引用の囲みを付ける条件 (先頭が札の行か) を帯の持ち主を持つ行かに変える。書きかけの区画の AI の札の行も帯の持ち主に置き換える。
+    - `src/front/components/lifecycle/lifecycle.test.tsx`、`src/front/lib/subagent/workspace.test.tsx`、`src/front/lib/recap/session.test.tsx`、`src/front/components/files/files-ui.test.tsx` の、札の行の文字を期待するテストも合わせる。
+
 ## テスト方針
 
 | 確かめること | レベル |
@@ -1899,6 +1937,9 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | 末尾について行く指定のあるバッファで、全体を置き換える前に最後に置ける行が画面に見えていないときは、カーソルだけが新しい末尾の行へ移り、表示は動かない。見えているときは表示が末尾へ合う | 単体 |
 | 末尾について行く指定のあるバッファで、最後に置ける行が画面に見えていないときは、画像の読み込み、表のセルの画像、Mermaid の図の描き終え、画面の高さの変化のあとも表示を末尾へ合わせない。変わる前に見えていたときは末尾へ合わせる | 単体 |
 | 発言の行の帯と札の装飾は、追記で発言が続いても、前の最終行から作り直されて途切れない | 単体 |
+| あなたの帯の最初の行に「›」、AI の発言の最初の本文の行に「•」が装飾で付き、行の文字には入らない。あなたと AI の札の行は並ばず、mantra と定期タスクの発言にだけ小さな文字の札の行が並ぶ | 単体 |
+| あなたと AI の発言の行を選んで y でコピーした文字に「›」「•」「あなた」「AI」が入らない | 単体 |
+| 会話のバッファでは印の桁が無く、あなたの帯と本文の行がウィンドウの左右の端から 3px 空けて広がり、あなたの帯の角は丸めない。印は行の左の余白に重ねて描かれ、印のある行には「•」が付かない | 単体 |
 | j / k で発言者の札・区切り・空の行に乗ると、同じ向きの次の置ける行へ移り、端では逆の向きの置ける行に置かれる | 単体 |
 | 部品のウィンドウで j・k・5j・gg・G・Ctrl+d・{ } を押すと、置ける行の単位でカーソルが動き、列の見出しと空の行を飛ばす | 単体 |
 | 部品のウィンドウで / に語を打つと一致した行へ移り、n / N で次 / 前の一致へ移り、Esc で検索を始めた行へ戻る。語に大文字があるときだけ大文字と小文字を区別する | 単体 |
@@ -1970,7 +2011,7 @@ CodeMirror が更新中の間は、Vim のモード変更を画面の購読処�
 | ターミナルの Normal モードで `Ctrl+d` / `Ctrl+u` / `Ctrl+f` / `Ctrl+b` を押すと、カーソルが表示の高さの半分か全体だけ動き、同じだけスクロールする | 単体 |
 | ターミナルの Normal モードで出力をドラッグして選ぶと `v` の選択になり、クリックで選択を抜けてその文字にカーソルが置かれる。プログラムがマウスの報告を使っているあいだは、クリックでカーソルが動かない | 単体 |
 | ターミナルの Normal モードで `v` と `V` を押すと、ステータス行のモードの札が VISUAL と VISUAL LINE になり、Esc で NORMAL に戻る | 単体 |
-| 主のウィンドウのバッファには印の桁だけが出て、行番号の桁は出ない | 単体 |
+| 主のウィンドウのファイルなどのバッファには印の桁だけが出て、行番号の桁は出ない。会話のバッファには印の桁も出ない | 単体 |
 | Ctrl+w h / l でウィンドウを移ると、右のウィンドウが無いときは主のウィンドウで止まる | 単体 |
 | 右のウィンドウで別の表示を開いてから Ctrl+h を押すと前の表示に戻り、積んだ表示が無ければ閉じる | 単体 |
 | 再読み込みすると、そのタブのウィンドウごとのカーソルと、右のウィンドウの表示と積んだ順が戻る | 単体 |
@@ -2074,3 +2115,5 @@ E2E 対象動線: （US-002）左のツリーの要対応で、題名が 1 行�
 E2E 対象動線: 会話の入力欄に 3 行書き、3 行目で `@` に続けてファイルの名前の一部を打つと、補完のウィンドウが 3 行目のすぐ上に出て、ウィンドウの下端が 3 行目の上端にそろい、1 行目と 2 行目に重なる
 
 `e2e/conversation.spec.ts` に足す。E2E の `shop-api` のディレクトリは空で、`@` の候補が 0 件になりウィンドウが出ないので、テストの中で会話の作業ディレクトリにファイルを 1 つ書いてから会話を始める (`e2e/work-monitor.spec.ts` と同じ書き方)。入力欄の Insert で 2 行書いて改行し、3 行目でそのファイルの名前の一部を `@` に続けて打つ。ウィンドウの下端が 3 行目の文字の上端 (3 行目の文字の範囲の矩形) と 1px 以内でそろうことと、ウィンドウの下端が入力欄の枠の上端より下にあることを、ブラウザの中の位置で確かめる。レイアウトの無い jsdom では位置を確かめられないためである。ウィンドウが出た画面を撮影する。テストの終わりに、書いたファイルを消す (`e2e/work-monitor.spec.ts` と同じ。後に流れる E2E がファイルツリーの行を数えるため)。
+
+

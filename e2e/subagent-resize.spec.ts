@@ -102,9 +102,6 @@ test("（US-082）幅を変えても状態・回数・作業時間が揃い、�
   try {
     await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
     await page.goto(`/conversations/${id}`);
-    await page.addStyleTag({
-      content: '[role="listbox"]:has(.subagent-grid)::-webkit-scrollbar { width: 15px; }',
-    });
     const conversation = conversationFrame(page);
     await expect(conversation.getByRole("textbox", { name: "バッファ" })).toBeFocused();
     await page.keyboard.press("Space");
@@ -115,9 +112,6 @@ test("（US-082）幅を変えても状態・回数・作業時間が揃い、�
     await expect(list.getByRole("option", { selected: true, name: /決済履歴/ })).toBeInViewport({
       ratio: 1,
     });
-    await expect
-      .poll(() => list.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth))
-      .toBeGreaterThan(0);
     await capture(page, "決済と予約の作業の一覧");
     const edge = page.getByRole("separator", { name: "右のウィンドウの幅" });
     const pane = panel.locator("..");

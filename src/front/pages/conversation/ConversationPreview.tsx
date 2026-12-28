@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import { isSubagentRecord, SubagentOwners } from "../../../shared/conversation/subagents";
-import { bandAfter, type Band } from "../../buffer/band";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import { BufferControllerContext } from "../../buffer/controller";
 import type { LineInfo } from "../../buffer/line";
@@ -13,7 +12,6 @@ import {
   retiredPermissionRequests,
   resultSummaryId,
   retractedMessageSeq,
-  withAiSpeaker,
 } from "../../lib/conversation/lines";
 import type { ResumePreview } from "../../lib/conversation/resume-api";
 import { matchRanges } from "../../lib/conversation/search-picker";
@@ -104,21 +102,18 @@ function previewLines(
       firstToolUses.set(event.payload.tool_use_id, block);
     if (lines.length > 0) lastVisible = block;
   }
-  let band: Band | null = null;
   return groupedLines(
     blocks,
     null,
     (seq) => open.groups.has(seq),
     (seq) => toggle("groups", seq),
-  ).flatMap(({ lines }, index) => {
-    const shown = withAiSpeaker(blocks[index]!.event, band, lines).map((line) =>
+  ).flatMap(({ lines }) =>
+    lines.map((line) =>
       line.seqs && line.seq !== undefined
         ? { ...line, disclosure: open.groups.has(line.seq) }
         : line,
-    );
-    band = bandAfter(shown, band);
-    return shown;
-  });
+    ),
+  );
 }
 
 function foldsOf(view: PreviewView): Folds {
@@ -234,6 +229,7 @@ export function ConversationPreview({
     <BufferControllerContext.Provider value={null}>
       <Buffer
         side="main"
+        conversation
         lines={lines}
         startLine={startLine}
         startTopLine={startTopLine}

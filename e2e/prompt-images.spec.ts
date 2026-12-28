@@ -50,7 +50,7 @@ test("（US-047）PC の入力欄にブラウザから画像を貼ると、縮�
 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Enter");
-  await expect(conversation.locator(".cm-kind-speaker")).toHaveCount(1);
+  await expect(conversation.locator(".cm-line.cm-kind-image.cm-band-you")).toBeVisible();
   const sent = conversation.locator(".cm-kind-image").getByRole("img", { name: "画像 1 / 1" });
   await expect(sent).toBeVisible();
   await expect
