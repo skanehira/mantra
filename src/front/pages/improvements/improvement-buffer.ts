@@ -471,6 +471,7 @@ export function buildImprovementBuffer(input: ImprovementBufferInput): Improveme
       itemOrder.push(item.id);
       const headingId = `item:${item.id}`;
       const state = itemStateWords(item.state);
+      lines.push({ kind: "text", text: "", id: `item-gap:${item.id}` });
       lines.push({
         kind: "text",
         strong: true,

@@ -156,6 +156,65 @@ it("見出しの行とメニューの行とキーの案内を並べ、改善案�
   });
 });
 
+it("変更の単位の見出しの行の前にバッファの空の行を 1 つ置き、その空の行は引用の対象にならない", () => {
+  const view = build({
+    improvements: [
+      improvement({
+        items: [
+          item({ id: "i1" }),
+          item({
+            id: "i2",
+            path: "docs/other.md",
+            diff: {
+              path: "docs/other.md",
+              status: "modified",
+              binary: false,
+              hunks: [
+                {
+                  oldStart: 10,
+                  oldLines: 1,
+                  newStart: 10,
+                  newLines: 1,
+                  lines: [{ kind: "del", oldNo: 10, newNo: null, text: "別の古い" }],
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+  const lines = view.lines;
+  const firstHeading = lines.findIndex((line) => line.id === "item:i1");
+  expect(lines[firstHeading - 2]?.id).toBe("improvement:imp1:body");
+  for (const id of ["i1", "i2"]) {
+    const heading = lines.findIndex((line) => line.id === `item:${id}`);
+    expect(lines[heading - 1]).toEqual({ kind: "text", text: "", id: `item-gap:${id}` });
+  }
+  expect(lines.filter((line) => line.text === "").map((line) => line.id)).toEqual([
+    "item-gap:i1",
+    "item-gap:i2",
+  ]);
+  const gap = lines.findIndex((line) => line.id === "item-gap:i2");
+  expect(quoteFromSelection({ lines, quoteRows: view.quoteRows, cursorLine: gap })).toEqual({
+    ok: false,
+    reason: "not-quotable",
+  });
+  const other = lines.findIndex((line) => line.id === "diff:i2:0");
+  expect(
+    quoteFromSelection({
+      lines,
+      quoteRows: view.quoteRows,
+      selection: selection([gap, other]),
+      cursorLine: other,
+    }),
+  ).toEqual({
+    ok: true,
+    itemId: "i2",
+    quote: { source: "diff", path: "docs/other.md", start: 10, end: 10, lines: ["別の古い"] },
+  });
+});
+
 it("採用済みの件数があれば反映のボタンに件数を出し、返信中や applying のときは採用と却下を出さずファイルの切り替えだけを出す", () => {
   const adopted = build({
     improvements: [improvement({ items: [item({ state: "adopted" })] })],

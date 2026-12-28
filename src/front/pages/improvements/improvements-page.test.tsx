@@ -307,6 +307,56 @@ it("通常会話と同じバッファに見出しのメニューの行、改善�
   ]);
 });
 
+it("変更の単位の見出しの行の前の空の行では通常の移動のカーソルが止まらず、選んでも引用の対象にならない", async () => {
+  const second = item({
+    id: "i2",
+    path: "docs/other.md",
+    diff: {
+      path: "docs/other.md",
+      status: "modified",
+      binary: false,
+      hunks: [
+        {
+          oldStart: 10,
+          oldLines: 1,
+          newStart: 10,
+          newLines: 1,
+          lines: [{ kind: "del", oldNo: 10, newNo: null, text: "別の古い" }],
+        },
+      ],
+    },
+  });
+  const { controller, key, placeLine, mainView } = await mount({
+    data: { improvements: [improvement({ items: [item(), second] })], lastApply: null },
+  });
+  const lines = controller.windowLines("main");
+  for (const id of ["i1", "i2"]) {
+    const heading = lines.findIndex((line) => line.id === `item:${id}`);
+    expect(lines[heading - 1]).toMatchObject({ kind: "text", text: "" });
+  }
+  const move = vi.spyOn(mainView(), "moveVertically").mockImplementation((range) => range);
+  await placeLine(lines.findIndex((line) => line.id === "improvement:imp1:body"));
+  await key("j");
+  expect(controller.currentLine("main")?.id).toBe("item:i1");
+  await key("k");
+  expect(controller.currentLine("main")?.id).toBe("improvement:imp1:body");
+  await placeLine(lines.findIndex((line) => line.id === "view-file:i1"));
+  await key("j");
+  expect(controller.currentLine("main")?.id).toBe("item:i2");
+  await key("k");
+  expect(controller.currentLine("main")?.id).toBe("view-file:i1");
+  move.mockRestore();
+  await placeLine(lines.findIndex((line) => line.id === "item-gap:i2"));
+  await key("v");
+  await key(" ");
+  await key("q");
+  expect(controller.snapshot().prompt).toBeNull();
+  expect(controller.snapshot().notice).toEqual({
+    message: "変更の行で押してください",
+    kind: "error",
+  });
+});
+
 it("差分の 2 行を v で選んで Space q を押すと、引用の見出しと行を入力欄に出し、送るとコメントと引用を保存して右のスレッドを開く", async () => {
   const { api, controller, key, placeLine, flush, mainView } = await mount();
   const from = controller.windowLines("main").findIndex((line) => line.id === "diff:i1:0");
@@ -683,6 +733,42 @@ it("変更の背景のモーダルは、入力欄を閉じているときは Esc
   dialog = screen.getByRole("dialog", { name: "変更の背景" });
   await act(async () => {
     fireEvent.keyDown(dialog, { key: "q" });
+  });
+  expect(screen.queryByRole("dialog", { name: "変更の背景" })).toBeNull();
+  expect(controller.currentLine("main")?.id).toBe("item:i1");
+});
+
+it("変更の背景のモーダルは入力欄を閉じているときは Ctrl+[ で閉じ、入力欄を開いているあいだの Ctrl+[ は入力欄が受け取る", async () => {
+  const { controller, key, placeLine } = await mount();
+  await placeLine(controller.windowLines("main").findIndex((line) => line.id === "item:i1"));
+  await key("K");
+  let dialog = screen.getByRole("dialog", { name: "変更の背景" });
+  await act(async () => {
+    fireEvent.keyDown(dialog, { key: "[", ctrlKey: true });
+  });
+  expect(screen.queryByRole("dialog", { name: "変更の背景" })).toBeNull();
+  expect(controller.currentLine("main")?.id).toBe("item:i1");
+  await key("K");
+  dialog = screen.getByRole("dialog", { name: "変更の背景" });
+  await act(async () => {
+    fireEvent.keyDown(dialog, { key: "i" });
+  });
+  const input = screen.getByRole("textbox", { name: "コメント" });
+  const inputView = EditorView.findFromDOM(input)!;
+  await act(async () => {
+    fireEvent.keyDown(inputView.contentDOM, { key: "[", ctrlKey: true });
+  });
+  expect(controller.snapshot().prompt?.label).toBe("コメント");
+  expect(controller.snapshot().mode).toBe("NORMAL");
+  expect(screen.getByRole("dialog", { name: "変更の背景" })).toBeTruthy();
+  await act(async () => {
+    fireEvent.keyDown(inputView.contentDOM, { key: "[", ctrlKey: true });
+  });
+  expect(controller.snapshot().prompt).toBeNull();
+  expect(screen.getByRole("dialog", { name: "変更の背景" })).toBeTruthy();
+  dialog = screen.getByRole("dialog", { name: "変更の背景" });
+  await act(async () => {
+    fireEvent.keyDown(dialog, { key: "[", ctrlKey: true });
   });
   expect(screen.queryByRole("dialog", { name: "変更の背景" })).toBeNull();
   expect(controller.currentLine("main")?.id).toBe("item:i1");

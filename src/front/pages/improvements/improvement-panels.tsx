@@ -589,6 +589,10 @@ export function BackgroundModal({
         event.preventDefault();
         closeSelf();
         return;
+      case "[":
+        event.preventDefault();
+        if (event.ctrlKey) closeSelf();
+        return;
       case "i":
         event.preventDefault();
         openInput("コメント", null);
