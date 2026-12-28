@@ -84,6 +84,7 @@ export const QUOTE_STALE = "cm-quote-stale";
 export const CLICKABLE = "cm-clickable";
 export const QUOTE_FLASH = "cm-quote-flash";
 export const SEARCH_HIGHLIGHT = "cm-search-highlight";
+export const PROGRESS_BAR = "cm-progress-bar";
 
 export const BAND_PAD = "12px";
 
@@ -279,6 +280,20 @@ function createBufferTheme(side: BufferSide): Extension {
       color: "var(--color-accent)",
       fontSize: "12px",
       fontWeight: "500",
+    },
+    [`.${PROGRESS_BAR}`]: {
+      display: "block",
+      height: "3px",
+      maxWidth: "24rem",
+      margin: `4px ${lineEnd} 0 ${linePad}`,
+      borderRadius: "2px",
+      overflow: "hidden",
+      backgroundColor: "color-mix(in srgb, var(--color-doing) 18%, white)",
+    },
+    [`.${PROGRESS_BAR} > span`]: {
+      display: "block",
+      height: "100%",
+      backgroundColor: "var(--color-doing)",
     },
     [`.cm-line.${KIND_CLASS}add`]: {
       fontFamily: "var(--font-mono)",

@@ -398,12 +398,9 @@ it("反映していない改善案が 0 件なら空の案内を出し、回の�
     tone: "doing",
     status: true,
   });
-  expect(running.lines.find((line) => line.id === "header:running")?.progress).toEqual([
-    3 / 8,
-    0,
-    0,
-    5 / 8,
-  ]);
+  const runningLine = running.lines.find((line) => line.id === "header:running");
+  expect(runningLine?.progressBar).toBe(37.5);
+  expect(runningLine?.progress).toBeUndefined();
 });
 
 it("前回の反映の失敗と会話とコンフリクトの知らせを出し、閉じるを押すと前回の表示を消す", () => {

@@ -1134,6 +1134,28 @@ it("見出しの「今すぐまとめる」を押すと拾う会話の件数の�
   expect(controller.windowLines("main").map((line) => line.text)).toContain("◌ まとめています");
 });
 
+it("回が動いているあいだの進捗の棒は「まとめています」の行に重ねず、その行の下に別の棒として出し、割合を読み上げの値にする", async () => {
+  const { mainView } = await mount({
+    round: round({
+      state: {
+        ...round().state,
+        running: true,
+        progress: { step: "propose", done: 3, total: 8 },
+      },
+    }),
+  });
+  const view = mainView();
+  const running = [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-line")].find((line) =>
+    line.textContent?.includes("まとめています"),
+  );
+  expect(running?.textContent).toBe("◌ まとめています　3 / 8 件 · 37.50%");
+  const bar = view.contentDOM.querySelector<HTMLElement>('[role="progressbar"][aria-label="進捗"]');
+  expect(bar).not.toBeNull();
+  expect(bar!.getAttribute("aria-valuenow")).toBe("37.5");
+  expect(running!.contains(bar!)).toBe(false);
+  expect(running!.compareDocumentPosition(bar!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 it("改善を止めているときに今すぐまとめるで空の件数を送ると、回を始めずメッセージ行に理由を出す", async () => {
   const { api, controller, pressMenu } = await mount({
     round: round({ enabled: false }),

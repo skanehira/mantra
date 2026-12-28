@@ -44,6 +44,7 @@ import {
   MENU_PLAIN_NUMBER,
   MENU_PLAIN_QUESTION,
   MENU_SELECTED,
+  PROGRESS_BAR,
   QUOTE_ACT,
   QUOTE_BUTTON,
   QUOTE_FIRST,
@@ -250,6 +251,34 @@ class InlineButtonWidget extends WidgetType {
 
   ignoreEvent(): boolean {
     return false;
+  }
+}
+
+class ProgressBarWidget extends WidgetType {
+  private readonly percent: number;
+
+  constructor(percent: number) {
+    super();
+    this.percent = percent;
+  }
+
+  eq(other: ProgressBarWidget): boolean {
+    return other.percent === this.percent;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const document = view.dom.ownerDocument;
+    const bar = document.createElement("span");
+    bar.className = PROGRESS_BAR;
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-label", "進捗");
+    bar.setAttribute("aria-valuenow", String(this.percent));
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    const fill = document.createElement("span");
+    fill.style.width = `${this.percent}%`;
+    bar.appendChild(fill);
+    return bar;
   }
 }
 
@@ -490,6 +519,15 @@ export function buildDecorations(
     }
 
     ranges.push(lineDecoration(lines, index, band, def).range(docLine.from));
+
+    if (line.progressBar !== undefined)
+      ranges.push(
+        Decoration.widget({
+          widget: new ProgressBarWidget(line.progressBar),
+          block: true,
+          side: 1,
+        }).range(docLine.to),
+      );
 
     if (line.kind === "speaker" && docLine.length > 0 && band !== null) {
       ranges.push(

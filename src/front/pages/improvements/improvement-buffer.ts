@@ -130,13 +130,12 @@ function locationText(improvement: Improvement, target: ReturnType<typeof target
 
 function roundProgressText(round: ImprovementView | null) {
   const progress = round?.state.progress ?? null;
-  if (!progress || progress.total < 1) return { text: "◌ まとめています", progress: undefined };
+  if (!progress || progress.total < 1) return { text: "◌ まとめています", progressBar: undefined };
   const done = Math.min(progress.done, progress.total);
   const percent = Math.floor((done * 10000) / progress.total) / 100;
-  const ratio = done / progress.total;
   return {
     text: `◌ まとめています　${done} / ${progress.total} 件 · ${percent.toFixed(2)}%`,
-    progress: [ratio, 0, 0, 1 - ratio],
+    progressBar: percent,
   };
 }
 
@@ -221,7 +220,7 @@ export function buildImprovementBuffer(input: ImprovementBufferInput): Improveme
       text: work.text,
       tone: "doing",
       status: true,
-      ...(work.progress ? { progress: work.progress } : {}),
+      ...(work.progressBar !== undefined ? { progressBar: work.progressBar } : {}),
       id: "header:running",
     });
   }

@@ -108,7 +108,8 @@ export type LineInfo = {
   markNode?: ReactNode;
   node?: (mark: PartMarker) => ReactNode;
   current?: true;
-  progress?: number[];
+  progress?: number[]; // separator の行に引く進み具合の帯 (タイムライン)
+  progressBar?: number; // 行の下に引く進捗の棒の割合 (0〜100)
   tone?: "wait" | "doing" | "done" | "muted";
   alert?: true;
   status?: true;
