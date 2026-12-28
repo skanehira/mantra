@@ -13,6 +13,7 @@ import type { WorktreeChanges } from "./worktree-changes";
 const input = {
   stage: z.string(),
   issues: z.array(z.number().int().positive()).optional(),
+  auto_merge: z.boolean().optional(),
 };
 const recorded = { text: "記録しました", isError: false };
 const autoMergedRecorded = { text: "記録しました。自動でマージし直します。", isError: false };

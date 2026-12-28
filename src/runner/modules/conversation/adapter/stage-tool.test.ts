@@ -127,4 +127,17 @@ describe("会話の工程を知らせるツール", () => {
       },
     });
   });
+
+  it("入力スキーマは auto_merge を真偽値として AI に伝え、auto_merge 付きの入力を受け付ける", () => {
+    const f = fixture(null);
+    const tool = f.registry.all("chat").find((t) => t.name === "report_conversation_stage")!;
+    expect(z.toJSONSchema(z.strictObject(tool.input), { io: "input" })).toMatchObject({
+      properties: {
+        auto_merge: { type: "boolean" },
+      },
+    });
+    expect(
+      z.strictObject(tool.input).safeParse({ stage: "merge_approval", auto_merge: true }).success,
+    ).toBe(true);
+  });
 });
