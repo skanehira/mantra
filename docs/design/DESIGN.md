@@ -5,7 +5,7 @@
 
 ## 目的とスコープ
 
-Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/agent.md`)。Mac Studio で動かし、Tailscale につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。Git のリポジトリは GitHub のものを前提とし、登録のときに確かめない。Git のリポジトリでないディレクトリも登録でき、会話をそのディレクトリで始めて使う (`features/project-settings.md`「登録」)。
+Claude Code と Codex のエージェントを、プロジェクトと会話の単位で動かして見張るための Web アプリを作る。プロジェクトの既定は設定で選び、開発者が始めた会話では途中でも切り替えられる (`features/agent.md`)。Mac Studio で動かし、Tailscale か同じローカルネットワーク (Wi-Fi) につないだ PC のブラウザから、Vim と同じ操作感で使う。スマホやタブレットなど、タッチで操作する端末のブラウザからは、スマホ専用の画面で使う。使うのは開発者 1 人である。Git のリポジトリは GitHub のものを前提とし、登録のときに確かめない。Git のリポジトリでないディレクトリも登録でき、会話をそのディレクトリで始めて使う (`features/project-settings.md`「登録」)。
 
 設計と検証は、開発者 1 人が普段使う場面に絞る。自分で複数のタブを使うことや、操作中に AI が作業を進めることも含む。通常の利用では起きない組み合わせに専用の処理やテストは設けない。
 
@@ -28,7 +28,7 @@ Claude Code と Codex のエージェントを、プロジェクトと会話の�
 
 - issue の管理と、issue を監視して AI を起動する処理。issue・PR の差分・CI の結果は GitHub で見る。開発の進め方は「横断規約 > 既存のスキルと GitHub」に従う
 
-- ブラウザの通知 (Web Push と Service Worker)。アプリは `http://macstudio:<port>` で開き、対応が要る変化は、画面の右上の通知の領域とタブの題名の件数で知らせる (`features/notices.md`)。通知を出す判定と記録は作るので、HTTPS で開く構成にしたときは、通知の送信と購読だけを足す
+- ブラウザの通知 (Web Push と Service Worker)。アプリは `http://macstudio:<port>` か `http://macstudio.local:<port>` で開き、対応が要る変化は、画面の右上の通知の領域とタブの題名の件数で知らせる (`features/notices.md`)。通知を出す判定と記録は作るので、HTTPS で開く構成にしたときは、通知の送信と購読だけを足す
 - iPhone への通知
 - タブレット専用の画面。iPad などのタブレットには、スマホの画面を画面の幅いっぱいに出す (`features/phone.md`「端末の判定」)。スマホより大きい画面に合わせた画面は、別に設計する
 - ダークテーマ (アプリ全体の明暗の切り替え)。ターミナルの画面だけは暗い配色に固定する (`features/worktree-terminal.md`「ターミナルの画面」)
@@ -100,7 +100,7 @@ flowchart LR
 | 画面との通信 | REST の API と WebSocket (`ws`) | 操作は API、AI の出力と状態の変化の配信は WebSocket に分ける |
 | 検証と型 | Zod、neverthrow、ulid | テンプレートと同じ |
 | テスト | Vitest (`vp test`)、Testing Library、Playwright、fast-check (`@fast-check/vitest`) | 画面 (jsdom) とサーバー (本物の SQLite) を 1 つの設定で流せた (PoC `vite-plus-node-stack`)。fast-check は、Vitest と Vite+ の設定を変えずに、project を分けても動く |
-| 接続範囲 | ループバックと Tailscale IPv4 | TCP の接続元で判定する |
+| 接続範囲 | ループバック、Tailscale IPv4、ローカルネットワークのプライベート IPv4 | TCP の接続元で判定する |
 | 通知 | Web Push (`web-push`、VAPID)、Service Worker | 購読・送信・ページを閉じた状態での受信・取り下げが通った (PoC `web-push-tailscale`) |
 | ターミナル | `node-pty`、xterm.js | 擬似端末がビルドの成果物から動いた (PoC `vite-plus-node-stack`)。Normal モードも xterm.js の表示の上で、選択とスクロールの API を使って作る (`features/buffer-ui.md`「ターミナルの Normal モード」) |
 
@@ -108,7 +108,7 @@ flowchart LR
 
 | 却下した案 | 採用した案 | 理由 |
 | --- | --- | --- |
-| Tailscale の HTTPS (`tailscale serve`) で配信して Web Push を使う | サーバーが 0.0.0.0 で待ち受け、`http://macstudio:<port>` で開く。通知は、ページが安全なオリジンとして開かれているときだけ有効にする | `tailscale serve` を使わないと決めたため。`http://macstudio:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定をするか HTTPS で開くと使える (PoC `web-push-tailscale`)。有効にする手段は「未解決の論点」に書く |
+| Tailscale の HTTPS (`tailscale serve`) で配信して Web Push を使う | サーバーが 0.0.0.0 で待ち受け、`http://macstudio:<port>` か `http://macstudio.local:<port>` で開く。通知は、ページが安全なオリジンとして開かれているときだけ有効にする | `tailscale serve` を使わないと決めたため。`http://macstudio:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定をするか HTTPS で開くと使える (PoC `web-push-tailscale`)。有効にする手段は「未解決の論点」に書く |
 | 追記のたびにエディターの状態を作り直す (UI スケッチの作り) | 追記を transaction の dispatch で行う | 作り直すと、入力途中の回数の指定・ビジュアルモード・検索の入力欄が消え、スクロールの位置も飛ぶ (PoC `codemirror-vim-buffer`) |
 | issue をアプリで管理し、AI にアプリのツールで読み書きさせる | issue は GitHub の issue を使い、AI が会話の中で `gh` で読み書きする | 既存のスキルは `gh` で GitHub の issue を読み書きする。アプリで管理すると、スキルの手順をアプリのツールに読み替えさせる指示が要る |
 | issue をきっかけに、アプリが精査・設計・実装の会話を始めて merge まで進める | 開発者が会話で設計を頼み、承認後に設計の AI が実装を依頼する | プロジェクト独自のスキルを使うプロジェクトや、既定ブランチへの直接 push を禁止したプロジェクトでは、アプリが固定した流れとスキルが使いにくい |
@@ -677,11 +677,23 @@ P6 の例外が 1 つある。マージの承認は PC でも確認を挟まず�
 
 ### 接続範囲
 
-- 開発サーバーと本番サーバーは、TCP の接続元がループバック (`127.0.0.1`、`::1`) または Tailscale IPv4 (`100.64.0.0/10`) のときに接続を受け付ける。範囲外の接続は HTTP の処理に渡す前に閉じる
-- 同じ接続範囲を静的ファイル、API、WebSocket に適用する。Tailnet 内の端末やユーザーのアクセス制御は Tailscale に任せる (BR-067、BR-068)。
+- 開発サーバーと本番サーバーは、接続元がループバック (`127.0.0.1`、`::1`)、Tailscale IPv4 (`100.64.0.0/10`)、またはローカルネットワークのプライベート IPv4 のときに接続を受け付ける。プライベート IPv4 の範囲は `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16` とする。範囲外の接続は HTTP の処理に渡す前に閉じる
+- 同じ接続範囲を静的ファイル、API、WebSocket に適用する。Tailnet 内とローカルネットワーク内の端末やユーザーのアクセス制御は、Tailscale とローカルネットワーク (Wi-Fi のパスワードなど) に任せる (BR-067、BR-068)。
+- IPv6 のローカルネットワークのアドレスは範囲に含めない。開発サーバーの既定は `::1` だけ、本番と `--host 0.0.0.0` の開発サーバーは IPv4 で待ち受けるので、IPv6 のローカルネットワークのアドレスからは届かない
 - 本番サーバーは IPv4 で待ち受ける。同じ Mac からは `127.0.0.1` で開く
 - 開発サーバー (`vp dev`) は、`--host` を付けないと `localhost` で待ち受け、macOS では `::1` だけになる。同じ Mac からは `localhost` で開き、`127.0.0.1` では繋がらない
-- 開発・本番ともに、ループバック名、IP アドレス、端末のホスト名と MagicDNS 名を自動で受け付ける。開発サーバーは起動時に名前を取得し、本番は稼働中も定期的に取り直す。別端末から開くときは、`vp dev --host "$(tailscale ip -4)" --port 5173 --strictPort` で起動し、Tailscale の IP または MagicDNS 名で開く
+- 開発・本番ともに、ループバック名、IP アドレス、端末のホスト名と MagicDNS 名を自動で受け付ける。端末のホスト名からは、短い名前と `<短い名前>.local` (mDNS の名前) も許可名にする。開発サーバーは起動時に名前を取得し、本番は稼働中も定期的に取り直す
+- 同じローカルネットワークの端末から本番を開くときは、`vp run prod` を起動し (ポートは `PORT` で指定した番号、指定しなければ 5173)、`http://macstudio.local:<port>` で開く。`macstudio.local` はこの Mac のホスト名から作る `<短い名前>.local` の許可名で通る
+- 別端末から開発サーバーを開くときは、`vp dev --host 0.0.0.0 --port 5173 --strictPort` で起動し、Tailscale の IP または MagicDNS 名か `http://macstudio.local:5173` で開く
+
+接続の受け付けは、次の条件で決める。
+
+| 接続元の TCP アドレス | Host ヘッダー | Origin | 結果 |
+| --- | --- | --- | --- |
+| 範囲内 | 許可名に一致する | 無い、または接続先と一致する | 画面・API・WebSocket を受け付ける |
+| 範囲内 | 許可名に一致する | 接続先と違う | 変更要求の API と WebSocket の upgrade は 401。画面と読み取りの API は通す |
+| 範囲内 | 許可名に一致しない | どれでも | 画面と API は 403。WebSocket の upgrade は接続を閉じる |
+| 範囲外 | どれでも | どれでも | HTTP の処理に渡す前に TCP 接続を閉じる |
 
 ### 配信
 
@@ -783,7 +795,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 ## インフラ
 
 - 動かす場所: Mac Studio。`vp run prod` が、画面のサーバーとランナーを子プロセスとして起動する。OS のサービスには登録しないので、Mac の再起動のあとは開発者が起動し直す (UC-015 C)
-- 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、`http://macstudio:<port>` (Tailscale の MagicDNS の名前) で開く
+- 画面のサーバーは 0.0.0.0 の指定したポートで待ち受け、Tailscale の MagicDNS の名前 (`http://macstudio:<port>`) か、同じローカルネットワークの mDNS の名前 (`http://macstudio.local:<port>`) で開く
 - ファイルは XDG Base Directory の決まりに従って置く。データのディレクトリ (既定は `~/.local/share/mantra`) に SQLite のファイルとバックアップを置く。会話の画像、VAPID の鍵、日本語入力の学習は SQLite の中に置く。状態のディレクトリ (既定は `~/.local/state/mantra`) にロック、子プロセスの記録を置き、ランナーのソケットは実行時のディレクトリに置く。ディレクトリの決め方とファイルの名前は `features/operations.md`「データの置き場所」が正本である
 - 配置先には `node_modules` が要る。SQLite のドライバと擬似端末の部品は、ビルドの成果物に同梱しない
 - 本番の成果物: `vp run prod` は `MANTRA_BUILD_OUT_DIR=.mantra-prod/dist` でビルドし、画面のサーバーとランナーと復元と更新の処理を `.mantra-prod/dist` から動かす。main のチェックアウトの `dist/` は `vp build` の出力先で、動いている版の配信には使わない (`features/operations.md`「起動」)
@@ -831,7 +843,7 @@ E2E 対象動線: 届く前の指示を空にして保存すると、メッセ�
 - Vite+ のテストは、`it.each` の題名の `$<列名>` に日本語が続くと、その日本語までを列名として読み、`undefined` と出す。`$label` の直後には空白か括弧を置く。`-t` に合うテストが 1 件も無くても終了コードは 0 なので、`-t` で選んだテストが走ったことを件数で確かめる
 - シェルに `NODE_ENV=production` があると、`vp test` は React の本番用の版を読む。部品のテストは `React.act is not a function` で軒並み落ちる。ランナーは AI に渡す環境変数からこの変数を外す (`features/operations.md`「起動」)。ほかのシェルでは `env -u NODE_ENV CI=1 vp test --run` のように外して流す
 - worktree (`.claude/worktrees/` の下) で `vp` を呼ぶと、PATH の順によっては元のチェックアウトの `node_modules/.bin/vp` が動く。その `vp` では、fast-check の property テストが `Vitest failed to find the current suite` で落ちる。ランナーは AI に渡す PATH からアプリの `node_modules/.bin` を外す (`features/operations.md`「起動」)。ほかのシェルでは `./node_modules/.bin/vp` を指定して流す
-- `http://macstudio:<port>` は安全なオリジンではない。Service Worker、通知の許可、Web Push の購読、クリップボードの読み取り (Clipboard API の `read`) は使えない。使えるかは実行時に判定し、使えないときは通知の購読を試みない (PoC `web-push-tailscale`)。クリップボードの扱いは `features/conversation.md`「貼り付けた画像」に従う
+- `http://macstudio:<port>` と `http://macstudio.local:<port>` は安全なオリジンではない。Service Worker、通知の許可、Web Push の購読、クリップボードの読み取り (Clipboard API の `read`) は使えない。使えるかは実行時に判定し、使えないときは通知の購読を試みない (PoC `web-push-tailscale`)。クリップボードの扱いは `features/conversation.md`「貼り付けた画像」に従う
 - Playwright の `Desktop Chrome` は `navigator.userAgentData.platform` を `Windows` にする。macOS かどうかは `navigator.platform` で判定する。画像の貼り付けを確かめる E2E では、実行する OS の貼り付けキーを `ControlOrMeta+v` で指定する
 - Playwright のテスト内で作る別のブラウザコンテキストは、テストの端末設定を継ぐ。スマホのテストから PC の画面を開くときは、`Desktop Chrome` の端末設定を指定する。
 - Chromium では右クリックで文字を選ぶことがある。会話のボタンで単語を選んで Vim のビジュアルモードに入らないよう、ボタン内だけ `selectstart` を取り消す

@@ -13,24 +13,64 @@ test.prop([fc.integer({ min: 64, max: 127 }), octet, octet])(
   },
 );
 
-test.prop([fc.constantFrom(10, 192), octet, octet])(
-  "通常のプライベートネットワークからの接続を拒否する",
-  (first, third, fourth) => {
-    const address = [first, first === 192 ? 168 : 0, third, fourth].join(".");
-    expect(allowsClientAddress(address)).toBe(false);
+test.prop([octet, octet, octet])(
+  "プライベート IPv4 10.0.0.0/8 の範囲全体を通す",
+  (second, third, fourth) => {
+    const address = ["10", second, third, fourth].join(".");
+    expect(allowsClientAddress(address)).toBe(true);
+    expect(allowsClientAddress("::ffff:" + address)).toBe(true);
   },
 );
+
+test.prop([fc.integer({ min: 16, max: 31 }), octet, octet])(
+  "プライベート IPv4 172.16.0.0/12 の範囲全体を通す",
+  (second, third, fourth) => {
+    const address = ["172", second, third, fourth].join(".");
+    expect(allowsClientAddress(address)).toBe(true);
+    expect(allowsClientAddress("::ffff:" + address)).toBe(true);
+  },
+);
+
+test.prop([octet, octet])("プライベート IPv4 192.168.0.0/16 の範囲全体を通す", (third, fourth) => {
+  const address = ["192", "168", third, fourth].join(".");
+  expect(allowsClientAddress(address)).toBe(true);
+  expect(allowsClientAddress("::ffff:" + address)).toBe(true);
+});
+
+it.each([
+  "10.0.0.0",
+  "10.255.255.255",
+  "172.16.0.0",
+  "172.31.255.255",
+  "192.168.0.0",
+  "192.168.255.255",
+  "100.64.0.0",
+  "100.127.255.255",
+])("接続範囲の境界 %s と ::ffff: 付きの形を通す", (address) => {
+  expect(allowsClientAddress(address)).toBe(true);
+  expect(allowsClientAddress("::ffff:" + address)).toBe(true);
+});
 
 it.each(["127.0.0.1", "::1"])("ループバックの %s を通す", (address) => {
   expect(allowsClientAddress(address)).toBe(true);
 });
 
-it.each(["100.63.255.255", "100.128.0.0", "invalid", undefined])(
-  "接続範囲に含まれない %s を拒否する",
-  (address) => {
-    expect(allowsClientAddress(address)).toBe(false);
-  },
-);
+it.each([
+  "9.255.255.255",
+  "11.0.0.0",
+  "172.15.255.255",
+  "172.32.0.0",
+  "192.167.255.255",
+  "192.169.0.0",
+  "100.63.255.255",
+  "100.128.0.0",
+  "8.8.8.8",
+  "::2",
+  "invalid",
+  undefined,
+])("接続範囲に含まれない %s を拒否する", (address) => {
+  expect(allowsClientAddress(address)).toBe(false);
+});
 
 const names = new Set(["macstudio", "macstudio.local", "macstudio.tailnet.ts.net"]);
 

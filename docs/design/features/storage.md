@@ -46,7 +46,7 @@
 | 外部依存・障害 | 未整備 (一般の手順で書く) | バックアップが壊れていても元のデータベースを壊さず、失敗の理由が分かる | チャンクの SHA-256 の確認, SQLite の `integrity_check`, 一時ファイルからの名前の付け替え | チャンクの欠けと壊れ、容量不足、途中の終了 | 条件: 一時ディレクトリのテスト用の写し。手順: `CI=1 vp test --run src/runner/modules/conversation/adapter/storage-verification.integration.test.ts` と `CI=1 vp test --run src/server/modules/settings/adapter/restore.integration.test.ts` を流す。チャンクを 1 つ消す・壊す・途中のファイルを残す場合を確かめる。合格: 復元が失敗し、`last_restore` 以外は元のデータベースと設定が変わらず、`last_restore` に理由が記録される |
 
 当てはまらないと確認した特性:
-- セキュリティ: 外部からの入力や公開する API を増やさない。バックアップと設定は今までどおり Tailscale 内の開発者だけが使う
+- セキュリティ: 外部からの入力や公開する API を増やさない。バックアップと設定は今までどおり接続範囲内の開発者だけが使う
 - アクセシビリティ: 設定の数値の欄は既存の数値の欄の部品を使い、読み上げの名前とキー操作の規則を変えない
 
 ## 入出力と振る舞い

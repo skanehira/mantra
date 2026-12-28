@@ -1678,7 +1678,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 
 - バッファのウィンドウの `y` は、Vim のレジスタに入れ、OS のクリップボードにも書く
 - 部品のウィンドウの `yy` と、行単位の選択のあとの `y` は、行の文字を OS のクリップボードに書く。Vim のレジスタは持たない。桁を持つ行は、桁を空白 2 つでつないだ `text` を書く。値の欄は「<項目の名前>  <値>」を書く
-- `http://macstudio:<port>` は安全なオリジンではなく、`navigator.clipboard` が使えない。そのため、隠した入力欄に文字を入れて `document.execCommand("copy")` で書く。安全なオリジンで開いたときは `navigator.clipboard.writeText` を使う
+- `http://macstudio:<port>` と `http://macstudio.local:<port>` は安全なオリジンではなく、`navigator.clipboard` が使えない。そのため、隠した入力欄に文字を入れて `document.execCommand("copy")` で書く。安全なオリジンで開いたときは `navigator.clipboard.writeText` を使う
 - ターミナルの Normal モードの `y` と `yy` は、選んだ文字かカーソルの行の文字を OS のクリップボードに書く。Vim のレジスタは持たない。文字は、引用の文と同じ作り方で端末の行から作る (`features/worktree-terminal.md`「ターミナルの画面」)
 - クリップボードに書けなかったときは、バッファのウィンドウではエラーのメッセージ「クリップボードに書けませんでした。Vim のレジスタには入っています」を、部品のウィンドウとターミナルの Normal モードではエラーのメッセージ「クリップボードに書けませんでした」を出す
 

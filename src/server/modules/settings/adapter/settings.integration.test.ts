@@ -1,7 +1,7 @@
 import { getRequestListener } from "@hono/node-server";
 import { once } from "node:events";
 import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -82,6 +82,7 @@ describe("設定と配信", () => {
     const hub = new WsHub(database.sqlite);
     const app = createApp({
       build: "settings-test",
+      hostnames: new Set(["macstudio", "macstudio.local"]),
       restoreGeneration,
       settings: createSettingsDependencies(
         () => database.db,
@@ -109,6 +110,9 @@ describe("設定と配信", () => {
     const owner = await serve("100.64.0.2");
     const peer = await serve("100.64.0.3");
     const lan = await serve("192.168.0.3");
+    const lan10 = await serve("10.0.0.2");
+    const lan172 = await serve("172.16.0.2");
+    const outside = await serve("8.8.8.8");
     const connect = (url: string) => {
       const ws = new WebSocket(url.replace(/^http/, "ws") + "/ws");
       cleanup.push(() => ws.terminate());
@@ -136,6 +140,9 @@ describe("設定と配信", () => {
       owner,
       peer,
       lan,
+      lan10,
+      lan172,
+      outside,
       connect,
       read,
       save,
@@ -866,7 +873,7 @@ describe("設定と配信", () => {
     expect((await f.read()).autoUpdate).toEqual({ intervalMinutes: 30 });
   });
 
-  it("Tailscale の接続へ記録を再送し、LAN からの HTTP と WebSocket は切断する", async () => {
+  it("Tailscale とローカルネットワークの接続へ記録を再送し、接続範囲外からの HTTP と WebSocket は切断する", async () => {
     const f = await fixture();
     f.database.db
       .insert(conversations)
@@ -878,7 +885,7 @@ describe("設定と配信", () => {
       )
       .run(JSON.stringify({ text: "saved reply" }));
 
-    for (const url of [f.owner, f.peer]) {
+    for (const url of [f.owner, f.peer, f.lan, f.lan10, f.lan172]) {
       const allowed = f.connect(url);
       await once(allowed, "open");
       const replay = nextMessage(allowed);
@@ -890,8 +897,11 @@ describe("設定と配信", () => {
       });
     }
 
-    await expect(fetch(f.lan + "/api/settings")).rejects.toThrow();
-    const rejected = f.connect(f.lan);
+    for (const url of [f.owner, f.lan, f.lan10, f.lan172])
+      expect(await statusWithHost(url + "/api/me", "macstudio.local:5173")).toBe(200);
+
+    await expect(fetch(f.outside + "/api/settings")).rejects.toThrow();
+    const rejected = f.connect(f.outside);
     await expect(once(rejected, "open")).rejects.toThrow();
   });
 });
@@ -905,6 +915,17 @@ async function waitForEvents(messages: ServerMessage[], count: number) {
 function close(server: Server): Promise<void> {
   return new Promise((resolve, reject) => {
     server.close((error) => (error ? reject(error) : resolve()));
+  });
+}
+
+function statusWithHost(url: string, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { headers: { host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on("error", reject);
+    req.end();
   });
 }
 

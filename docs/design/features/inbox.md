@@ -763,7 +763,7 @@ PC の一覧とプロジェクトのボードで、同じカラムの複数の�
 #### 通知を有効にする条件
 
 決定: ブラウザの通知は Web Push と Service Worker で作り、ページが安全なオリジンとして開かれているときだけ有効にする。
-理由: `http://macstudio:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定か HTTPS で開いたときは使える (FEASIBILITY.md「PoC 結果」web-push-tailscale)。
+理由: `http://macstudio:<port>` や `http://macstudio.local:<port>` では Chrome が Service Worker と通知を使わせない。Chrome の例外指定か HTTPS で開いたときは使える (FEASIBILITY.md「PoC 結果」web-push-tailscale)。
 採らなかった案: Tailscale の HTTPS で配信する (`tailscale serve` を使わない決定のため)。
 
 - 画面は、起動時に `window.isSecureContext` と `navigator.serviceWorker` の有無を見る。両方そろうときだけ Service Worker (`/sw.js`、範囲は `/`) を登録する
@@ -901,7 +901,7 @@ Web Push を使う構成でデータベースを復元するときは、現在�
 
 有効にする方法の説明は、次の 2 つを並べる。どちらを使うかは開発者が決める (DESIGN.md「未解決の論点」)。
 
-- Chrome で `chrome://flags/#unsafely-treat-insecure-origin-as-secure` を開き、このアプリのオリジン (例: `http://macstudio:<port>`。ポートまで一致させる) を登録して、Chrome を再起動する
+- Chrome で `chrome://flags/#unsafely-treat-insecure-origin-as-secure` を開き、このアプリのオリジン (例: `http://macstudio:<port>` か `http://macstudio.local:<port>`。ポートまで一致させる) を登録して、Chrome を再起動する
 - サーバーに証明書を持たせ、HTTPS で開く
 
 「この端末の通知を止める」は、購読を解除し、`DELETE /api/push/subscriptions/:id` を呼ぶ。購読の識別子は、登録の応答で受けてブラウザの `localStorage` に持つ。

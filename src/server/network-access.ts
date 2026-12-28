@@ -7,6 +7,9 @@ import { z } from "zod";
 const allowedIPv4 = new BlockList();
 allowedIPv4.addAddress("127.0.0.1");
 allowedIPv4.addSubnet("100.64.0.0", 10);
+allowedIPv4.addSubnet("10.0.0.0", 8);
+allowedIPv4.addSubnet("172.16.0.0", 12);
+allowedIPv4.addSubnet("192.168.0.0", 16);
 
 const localStatus = z.object({ Self: z.object({ DNSName: z.string() }) });
 const exec = promisify(execFile);
