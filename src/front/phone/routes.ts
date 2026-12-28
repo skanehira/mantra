@@ -16,13 +16,14 @@ export type PhoneScreen =
   | { kind: "schedule-new" }
   | { kind: "schedule-task"; id: string; tab: "rules" | "records" }
   | { kind: "unavailable" };
-export type PhoneTab = "inbox" | "projects" | "search" | "improvements";
+export type PhoneTab = "inbox" | "projects" | "search" | "improvements" | "schedule";
 
 export const tabUrls: Record<PhoneTab, string> = {
   inbox: "/",
   projects: "/?tab=projects",
   search: "/search",
   improvements: "/improvements",
+  schedule: "/schedule",
 };
 
 function isTabScreen(url: string, tab: PhoneTab): boolean {
@@ -30,6 +31,7 @@ function isTabScreen(url: string, tab: PhoneTab): boolean {
   if (tab === "inbox") return screen.kind === "inbox";
   if (tab === "projects") return screen.kind === "projects";
   if (tab === "search") return screen.kind === "search";
+  if (tab === "schedule") return screen.kind === "schedule";
   return screen.kind === "improvements" || screen.kind === "improvement";
 }
 

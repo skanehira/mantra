@@ -410,15 +410,16 @@ export function TabBar({
     ["projects", "プロジェクト"],
     ["search", "検索"],
     ["improvements", "改善案"],
+    ["schedule", "定期タスク"],
   ];
   return (
-    <nav aria-label="タブ" className="flex shrink-0 border-t border-line bg-surface">
+    <nav aria-label="タブ" className="grid shrink-0 grid-cols-5 border-t border-line bg-surface">
       {tabs.map(([tab, label]) => (
         <button
           key={tab}
           type="button"
           aria-current={tab === current ? "page" : undefined}
-          className={`button-content h-12 flex-1 gap-1 text-[13px] ${tab === current ? "font-bold text-accent" : "text-muted"}`}
+          className={`button-content h-12 min-w-0 gap-1 text-[clamp(10px,3.2vw,12px)] whitespace-nowrap ${tab === current ? "font-bold text-accent" : "text-muted"}`}
           onClick={() => navigation.replace(tabUrls[tab])}
         >
           {label}

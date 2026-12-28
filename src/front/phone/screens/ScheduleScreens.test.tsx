@@ -462,7 +462,8 @@ describe("スマホの定期タスク", () => {
         new ScheduleApiError(404, "not_found", "定期タスクが見つかりません。"),
       );
     const notify = vi.fn();
-    const navigation = createMemoryNavigation("/schedule/t1");
+    const navigation = createMemoryNavigation("/schedule");
+    navigation.open("/schedule/t1");
     renderSwr(
       <ScheduleDetailScreen
         id="t1"
@@ -484,6 +485,14 @@ describe("スマホの定期タスク", () => {
     );
     await waitFor(() => expect(navigation.current()).toBe("/schedule"));
     expect(notify).toHaveBeenCalledWith("定期タスクは削除されました");
+    const arrived = { url: navigation.current(), depth: navigation.depth() };
+    await act(async () => {
+      navigation.browserBack();
+    });
+    expect({ arrived, afterBack: navigation.current() }).toEqual({
+      arrived: { url: "/schedule", depth: 0 },
+      afterBack: "/schedule",
+    });
   });
 
   it("詳細を編集しているあいだにほかでタスクが変わると競合になり、最新を読み込むと表示に戻る", async () => {
@@ -611,7 +620,7 @@ describe("スマホの定期タスク", () => {
     );
   });
 
-  it("削除したあとは一覧へ置き換えて戻り、戻る操作で削除した詳細に戻らない", async () => {
+  it("一覧のタブから開いた詳細を削除すると、積んだ画面を戻って一覧のタブの画面に着き、ブラウザの戻るで詳細にも重複した一覧にも戻らない", async () => {
     const remove = vi.fn(async (id: string) => ({ id, deleted: true as const }));
     const navigation = createMemoryNavigation("/schedule");
     navigation.open("/schedule/t1");
@@ -626,11 +635,57 @@ describe("スマホの定期タスク", () => {
     await screen.findByLabelText("定期タスクの名前");
     fireEvent.click(screen.getByRole("button", { name: "削除する" }));
     await waitFor(() => expect(navigation.current()).toBe("/schedule"));
+    const arrived = { url: navigation.current(), depth: navigation.depth() };
     await act(async () => {
       navigation.browserBack();
     });
-    expect(navigation.current()).toBe("/schedule");
+    expect({ arrived, afterBack: navigation.current() }).toEqual({
+      arrived: { url: "/schedule", depth: 0 },
+      afterBack: "/schedule",
+    });
   });
+
+  it.each([
+    {
+      label: "見つからない",
+      error: new ScheduleApiError(404, "not_found", "定期タスクが見つかりません。"),
+      message: "定期タスクが見つかりません。",
+    },
+    {
+      label: "読み込みに失敗した",
+      error: new ScheduleApiError(
+        0,
+        "network",
+        "サーバーにつながりません。少し待ってからお試しください。",
+      ),
+      message: "サーバーにつながりません。少し待ってからお試しください。",
+    },
+  ])(
+    "詳細が $label 画面で一覧へ戻ると、積んだ画面を戻って一覧のタブの画面に着き、ブラウザの戻るで詳細にも重複した一覧にも戻らない",
+    async ({ error, message }) => {
+      const get = vi.fn<ScheduleApi["get"]>().mockRejectedValue(error);
+      const navigation = createMemoryNavigation("/schedule");
+      navigation.open("/schedule/t1");
+      renderSwr(
+        <ScheduleDetailScreen
+          id="t1"
+          tab="rules"
+          services={services({ api: apiMock({ get }) })}
+          navigation={navigation}
+        />,
+      );
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "一覧へ戻る" }));
+      const arrived = { url: navigation.current(), depth: navigation.depth() };
+      await act(async () => {
+        navigation.browserBack();
+      });
+      expect({ arrived, afterBack: navigation.current() }).toEqual({
+        arrived: { url: "/schedule", depth: 0 },
+        afterBack: "/schedule",
+      });
+    },
+  );
 
   it("題名の末尾に空白を足しただけでは保存するを出さず、表示に戻る", async () => {
     renderSwr(

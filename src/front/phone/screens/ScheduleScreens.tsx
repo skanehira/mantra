@@ -222,7 +222,7 @@ export function ScheduleDetailScreen({
   id: string;
   tab: "rules" | "records";
   services: PhoneScheduleServices;
-  navigation: Pick<PhoneNavigation, "open" | "back" | "replace">;
+  navigation: Pick<PhoneNavigation, "open" | "back" | "replace" | "returnToTab">;
 }) {
   const {
     data: taskData,
@@ -302,12 +302,13 @@ export function ScheduleDetailScreen({
 
   const applyDeleted = useCallback(() => {
     const state = editorRef.current;
-    applyEffect(
-      state
-        ? editorTransition(state, { type: "deleted" }, services.timeZone()).effect
-        : { type: "navigate", url: "/schedule", notify: deletedMessage },
-    );
-  }, [applyEffect, services]);
+    const effect = state
+      ? editorTransition(state, { type: "deleted" }, services.timeZone()).effect
+      : { type: "navigate", url: "/schedule", notify: deletedMessage };
+    if (effect.type !== "navigate") return;
+    navigation.returnToTab("schedule");
+    if (effect.notify) services.notify(effect.notify);
+  }, [navigation, services]);
 
   const refreshTask = useCallback(async () => {
     const current = ++refreshGeneration.current;
@@ -444,7 +445,7 @@ export function ScheduleDetailScreen({
     setBusy(true);
     try {
       await services.api.remove(id, currentTask.revision);
-      navigation.replace("/schedule");
+      navigation.returnToTab("schedule");
       services.notify("定期タスクを削除しました");
     } catch (error) {
       if (isNotFound(error)) {
@@ -467,7 +468,7 @@ export function ScheduleDetailScreen({
           <button
             type="button"
             className="mt-3 h-11 rounded-lg border border-line px-4"
-            onClick={() => navigation.open("/schedule")}
+            onClick={() => navigation.returnToTab("schedule")}
           >
             一覧へ戻る
           </button>
@@ -486,7 +487,7 @@ export function ScheduleDetailScreen({
             <button
               type="button"
               className="h-11 rounded-lg border border-line px-4"
-              onClick={() => navigation.open("/schedule")}
+              onClick={() => navigation.returnToTab("schedule")}
             >
               一覧へ戻る
             </button>

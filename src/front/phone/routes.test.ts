@@ -105,12 +105,13 @@ it.each([
   expect({ url: navigation.current(), backs }).toEqual(expected);
 });
 
-it("下のタブの URL は 4 つのタブの画面を指す", () => {
+it("下のタブの URL は 5 つのタブの画面を指す", () => {
   expect(tabUrls).toEqual({
     inbox: "/",
     projects: "/?tab=projects",
     search: "/search",
     improvements: "/improvements",
+    schedule: "/schedule",
   });
 });
 
@@ -160,10 +161,27 @@ it("積んだ画面の一番下が改善案の詳細なら、改善案のタブ�
   expect(navigation.current()).toBe("/improvements/i1");
 });
 
+it("積んだ画面を戻って定期タスクの一覧に着き、ブラウザの戻るで詳細に戻らない", () => {
+  const navigation = createMemoryNavigation("/schedule");
+  const stop = navigation.subscribe(() => {});
+  navigation.open("/schedule/t1");
+
+  navigation.returnToTab("schedule");
+  const arrived = { url: navigation.current(), depth: navigation.depth() };
+  navigation.browserBack();
+
+  stop();
+  expect({ arrived, afterBack: navigation.current() }).toEqual({
+    arrived: { url: "/schedule", depth: 0 },
+    afterBack: "/schedule",
+  });
+});
+
 it.each([
   { tab: "inbox", arrived: "/", target: "/", other: "/projects/p1" },
   { tab: "projects", arrived: "/?tab=projects", target: "/?tab=projects", other: "/" },
   { tab: "search", arrived: "/search?q=a", target: "/search", other: "/" },
+  { tab: "schedule", arrived: "/schedule", target: "/schedule", other: "/schedule/t1" },
 ] as const)(
   "積んだ画面を戻って $tab のタブの画面に着き、着いた画面が違えば $tab の画面に置き換える",
   ({ tab, arrived, target, other }) => {

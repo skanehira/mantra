@@ -11,7 +11,7 @@
 
 **流れ**:
 
-1. 開発者が会話で AI に頼むか、左のツリーの「定期タスク」を開いて作る
+1. 開発者が会話で AI に頼むか、PC の左のツリーかスマホの下のタブの「定期タスク」を開いて作る
 2. 時刻になると、指示が選んだ会話に届く。実行のたびに新しい会話を作ることもできる
 3. 会話の AI は、届いた指示を読んで作業を始める
 4. 開発者は一覧と詳細で、次に実行する時刻と配達の記録を見て、一時停止・再開・今すぐ実行・編集・削除をする
@@ -82,7 +82,7 @@
 | 同時実行・二重実行 | `concurrency.md`「いつ選ぶか」「よくある手段と考慮すべきこと」「検証の手順」 | 時刻の配達と開発者の操作 (編集・一時停止・再開・今すぐ実行・削除) が重なっても、二重に配達せず、削除したタスクを配達せず、変更を取りこぼさない。同じタスクの配達は前の配達から 60 秒空ける | 状態を 1 か所で決める (タスクの行)、すべての管理の操作と配達をランナーの 1 つの FIFO で直列にする、版 (`revision`) を条件にした更新、冪等な操作 (削除と終了したタスクの一括削除は同じ要求を繰り返しても行が重複して消えない)、単一飛行 (同じタスクの配達は 1 つだけ) | 確認と書き込みのあいだに別の操作が割り込まないこと。配達の途中でタスクが一時停止・削除・編集されたときの扱い。再起動のあとに遅れた回を 1 回だけ配達すること。60 秒の間隔のあいだの今すぐ実行と時刻の配達 | 条件: 時計を差し替えたランナーと本物の SQLite、Agent SDK の偽物で、1 つのタスクと 2 つのタスクを用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/runner/modules/schedule/domain/timing.test.ts src/runner/modules/schedule/domain/timing.prop.test.ts` を流す。合格の基準: (1) 時刻が来るのと同時に編集・一時停止・削除・再開をしても、配達は 1 回だけで、削除・一時停止したタスクは配達されない。(2) 今すぐ実行のあと、応答で返った新しい `revision` を付けて 60 秒以内にもう一度送ると、`delivery_interval` の 409 で断られ、配達は 1 回だけ。(3) 時刻の配達と今すぐ実行が重なっても、同じ回を二重に配達せず、記録の `seq` が重複しない。(4) ランナーの起動時に過ぎた回が 3 回あっても、配達は最新の 1 回だけ。(5) 削除を 2 回送ると 2 回目は 404、終了したタスクの一括削除を 2 回送ると 2 回目は 0 件で、行は重複して消えない |
 | データ量・境界 | 未整備 (一般の手順で書く) | 配達の記録が増え続けても保存する量を抑え、画面が読む件数を抑える。指示と題名の長さの上限で保存する量を決める | 配達の記録は、タスクごとに最新 200 件・30 日分だけ残し、追記のたびに消す (最新の 1 件は必ず残す)。画面は新しい順に 20 件ずつ読む。題名は 120 文字、指示は 8,000 文字まで | 古い記録を消したことを画面に出す。消した記録は戻せない。保持の日数や件数を超えても最新の 1 件は残る。タスクを削除すると記録も消える | 条件: タスク 1 件に配達を 201 回と、`delivered_at` を 31 日前にした配達を 1 回、用意する。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts src/server/modules/schedule/adapter/schedule-routes.test.ts` を流す。合格の基準: 201 回の配達のあと記録は 200 件で、最も古い 1 件が消え、最新の 1 件は残り、`historyPruned` が真になる。31 日前の配達は、ほかの記録が 30 日以内でも消え、最新の 1 件は残る。配達の記録の API は 20 件ずつ新しい順に返し、`hasMore` と `before` で続きを読める |
 | 外部依存・障害 | 未整備 (一般の手順で書く) | ランナーの再起動、閉じた会話や消えた会話、登録を解除したプロジェクト、遠い未来の時刻でも、タスクを失わず、理由を画面で確かめられる | タスクの状態と次の回を SQLite に保存する。起動時に過ぎた回を 1 回だけ配達する。配達できないときは回を進めず理由を残し、タイマーの対象から外して、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。2^31-1 ms を超える待ちは分けて仕掛け直す | 失敗の理由を利用者に見せる。配達できないあいだもタスクを残す。再起動のあとに同じ回を二重に配達しない。閉じた会話を勝手に開き直さない。配達できないタスクでタイマーがすぐに起き続けない。配達の途中で落ちたときに同じ回を配達し直さない (会話の作成・指示・記録・タスクの更新を 1 つの取引で行う) | 条件: 偽物の時計と本物の SQLite、Agent SDK の偽物で、(1) ランナーを起動し直す、(2) 配達先の会話を閉じる、(3) 配達先の会話を削除する、(4) プロジェクトの登録を解除する、(5) 次の回を 30 日後にする。手順: `CI=1 vp test --run src/runner/modules/schedule/schedule-integration.test.ts` を流す。合格の基準: (1) 再起動で過ぎた回が 1 回だけ配達され、次の回は規則から求め直される。(2)(3)(4) は配達せず、タスクは有効のまま理由が残り、タイマーがすぐに何度も起きない。会話を開き直すか、タスクを編集して保存するか、一時停止のタスクを再開するか、配達先が使えるようになったあとに今すぐ実行するか、起動し直すと配達される。(5) 30 日後の時刻でもタイマーがすぐに起きず、時刻になると配達される |
-| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。スマホでは指で押せる大きさを確保する | 通常の部品のページ (ボタン・欄・タブ)、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める | 色だけで状態を伝えない。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含める | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバーを PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンが 44px 以上ある |
+| アクセシビリティ | 未整備 (一般の手順で書く) | 管理画面と会話の時計を、キーボードと読み上げで確かめられる。スマホでは指で押せる大きさを確保する | 通常の部品のページ (ボタン・欄・タブ)、会話の見出しの時計のボタンとポップオーバー、スマホの 44px 以上のボタンとシート。読み上げ名に件数と状態を含める | 色だけで状態を伝えない。フォーカスを奪わない。保存中もフォーカスを保つ。欄に表示名と役割を付ける。時計の印は読み上げ名にタスクの件数を含める。スマホの下のタブの「定期タスク」の名前・高さ・現在のタブの示し方は `features/phone.md`「特性と検証」に従う | 条件: 定期タスクの一覧・詳細・記録の画面と、会話の時計のポップオーバーを PC とスマホで描く。手順: `CI=1 vp test --run src/front/pages/schedule/schedule-page.test.tsx src/front/phone/screens/ScheduleScreens.test.tsx src/front/components/conversation/ScheduleClock.test.tsx` を流す。合格の基準: Tab と Enter で一覧から詳細を開き、欄を編集して保存し、一時停止・再開・今すぐ実行・削除までキーだけで操作でき、時計のボタンの読み上げ名に件数が入り、Esc でポップオーバーとシートを閉じられ、スマホのボタンが 44px 以上ある |
 
 当てはまらないと確認した特性:
 - 性能: 定期タスクは 1 人の開発者が使う少数のタスクを扱い、一覧と記録の読み出しはインデックスで絞る。応答時間の目標値を設ける必要は無い。時刻の探索は cron でも 400 年を上限にして終わる
@@ -320,10 +320,11 @@
 
 #### スマホ
 
-- URL は、一覧が `/schedule`、新しいタスクが `/schedule/new`、詳細のルールが `/schedule/<id>`、詳細の記録が `/schedule/<id>?tab=records` とする。画面を開くたびに履歴に積む
+- URL は、一覧が `/schedule`、新しいタスクが `/schedule/new`、詳細のルールが `/schedule/<id>`、詳細の記録が `/schedule/<id>?tab=records` とする。一覧はタブの画面なので、下のタブから開くときは履歴を積まずに URL を置き換える。それ以外の画面を開くときは履歴に積む
+- 下のタブの「定期タスク」から一覧を開く (`features/phone.md`「画面と URL」参照)。定期タスクの一覧はタブの画面として下のタブと状況の行を出し、上の帯に「戻る」を出さない。詳細の削除が成功したときの戻りと、詳細を開いているあいだに削除されたとき・見つからないとき・読み込みに失敗したときの「一覧へ戻る」は、積んだ画面を戻って一覧のタブの画面に着く
 - 一覧は、上の帯の題名を「定期タスク」にし、右に「新規」のボタンを置く。下に状態の絞り込み (すべて / 有効 / 一時停止 / 終了。既定は有効) と検索の欄を置き、行は PC と同じ内容でタップすると詳細を開く。行の高さは 48px 以上とする
 - 詳細は、上の帯に「戻る」と題名「定期タスク」を置く。「ルール」と「記録」の切り替え (高さ 44px 以上) を置く。ルールは PC と同じ欄と種類ごとの欄を 1 列に並べ、下に「保存する」「変更を取り消す」と操作の行 (一時停止 / 再開、今すぐ実行、削除する) を置く。欄の文字は 16px 以上にする
-- 削除は、PC と違って確認を挟まずにすぐ実行し (P6)、成功したら一覧へ戻ってお知らせを出す
+- 削除は、PC と違って確認を挟まずにすぐ実行し (P6)、成功したら積んだ画面を戻って一覧のタブの画面に着いてお知らせを出す
 - 記録は、PC と同じ内容を 1 列に並べ、「さらに読み込む」で続きを足す
 - 会話の画面の上の帯に、その会話に結び付いた有効な定期タスクがあるときだけ、時計のアイコンのボタン (44px 以上、読み上げ名「定期タスク <件数> 件」) を「…」の左に出す。押すと下から「定期タスク」のシートを開く。1 件でも一覧のシートを出し、行を押すとシートを閉じてそのタスクの詳細を開く
 - 一覧の行で、閉じていない会話に結び付いた有効な定期タスクがあるとき、題名の行の右 (経過の左) に時計のアイコン (muted、読み上げ名「定期タスク <件数> 件」) を出す
@@ -545,7 +546,7 @@
 | 時計のアイコン `clock` | UI | `src/front/components/NfIcon.tsx` | 足す |
 | 定期タスクの API の呼び出しと状態 | UI | `src/front/lib/schedule/api.ts`、`src/front/lib/schedule/store.ts` | 作る |
 | PC の一覧・詳細・記録・新規の画面と編集の欄の状態 | UI | `src/front/pages/schedule/schedule-page.tsx`、`src/front/pages/schedule/schedule-detail-page.tsx`、`src/front/pages/schedule/schedule-editor.tsx`、`src/front/pages/schedule/schedule-records.tsx`、`src/front/pages/schedule/editor-state.ts` | 作る |
-| スマホの一覧・詳細・記録・新規の画面 | UI | `src/front/phone/screens/ScheduleScreens.tsx` | 作る |
+| スマホの一覧・詳細・記録・新規の画面。詳細の削除が成功したとき・詳細を開いているあいだに削除されたとき・見つからないとき・読み込みに失敗したときは、積んだ画面を戻って一覧のタブの画面に着く | UI | `src/front/phone/screens/ScheduleScreens.tsx` | 作る |
 | スマホの定期タスクの URL の解釈と画面の切り替え | UI | `src/front/phone/routes.ts`、`src/front/phone/PhoneApp.tsx` | 足す |
 | 会話の見出しの時計とポップオーバー | UI | `src/front/components/conversation/ScheduleClock.tsx` | 作る |
 | 会話の状態の `scheduleTasks` と、会話の画面への時計の追加 | UI | `src/front/pages/conversation/ConversationPage.tsx`、`src/front/lib/conversation/workspace.tsx`、`src/front/lib/conversation/conversation-store.ts` | 足す |
@@ -556,7 +557,7 @@
 | `schedule` の発言の「定期タスク」の札と本文 | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | 画面の組み立てと `schedule_changed` での読み直し | UI | `src/front/desktop.tsx`、`src/front/App.tsx` | 足す |
 | 画面の見本 (PC とスマホ) | 文書 | `docs/design/UI_SKETCH.html` | 足す |
-| 結合と単体のテスト、property テスト、画面のテスト | テスト | `src/runner/modules/schedule/schedule-integration.test.ts`、`src/runner/modules/schedule/domain/task.test.ts`、`src/runner/modules/schedule/domain/timing.test.ts`、`src/runner/modules/schedule/domain/timing.prop.test.ts`、`src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx`、`src/front/components/conversation/ScheduleClock.test.tsx` | 作る |
+| 結合と単体のテスト、property テスト、画面のテスト (スマホの詳細から一覧へ戻るテストを含む) | テスト | `src/runner/modules/schedule/schedule-integration.test.ts`、`src/runner/modules/schedule/domain/task.test.ts`、`src/runner/modules/schedule/domain/timing.test.ts`、`src/runner/modules/schedule/domain/timing.prop.test.ts`、`src/runner/modules/schedule/adapter/schedule-tools.test.ts`、`src/server/modules/schedule/adapter/schedule-routes.test.ts`、`src/front/pages/schedule/schedule-page.test.tsx`、`src/front/phone/screens/ScheduleScreens.test.tsx`、`src/front/components/conversation/ScheduleClock.test.tsx` | 作る |
 
 マイグレーションは `DESIGN.md`「開発・検証コマンド」のマイグレーションの生成で `src/shared/db/migrations` の下に足す。
 
@@ -571,7 +572,7 @@
 7. 送る前のデータ: 詳細の欄の書きかけは画面を移ると捨てる。保存するまでタスクに反映せず、端末の画面ごとに持つ。削除の確認中にほかの端末でタスクが変わっても、確認を出した時点のタスクを対象にし、版が合わなければ失敗する
 8. 状態の移り変わり: タスクの状態は `active` / `paused` / `ended` で、「タスクの状態と操作の結果」の表で決まる。編集の欄の状態は「タスクの編集の欄」の状態機械の表で決まる
 9. 自動で進むこと: 時刻の配達は、ランナーが動いているあいだ自動で行う。起動時に過ぎた回を 1 回だけ配達する。失敗した配達は自動で繰り返さず、管理の操作・会話を開き直したとき・起動・別のタスクの時刻の配達のときに試す。AI のツールで作ったタスクも同じに動く。終了したタスクは自動で消さず、開発者が消す
-10. 端末と画面をまたぐこと: タスクと配達の記録はサーバーに 1 つだけ持ち、PC とスマホで同じに見える。欄の書きかけは端末の画面ごとに持つ。時計・印・一覧・詳細は配信でどの端末も更新される。画面を開いていない間も配達は続く
+10. 端末と画面をまたぐこと: タスクと配達の記録はサーバーに 1 つだけ持ち、PC とスマホで同じに見える。一覧は PC では左のツリーの「定期タスク」、スマホでは下のタブの「定期タスク」から開く。欄の書きかけは端末の画面ごとに持つ。時計・印・一覧・詳細は配信でどの端末も更新される。画面を開いていない間も配達は続く
 11. 並びと数え方: 一覧は有効を次の回の早い順、一時停止と終了を更新の新しい順に並べる。結び付いたタスクは次の回の早い順に並べる。記録は新しい順 (保存の順) に並べる。経過と「あと <時間>」は端末の時計で計算し、時刻は Mac のタイムゾーンで出す。タスクの件数は状態を問わずすべて数え、時計と印は有効なタスクだけを数える
 12. 既存への波及:
     - `origin` に `schedule` を足す。会話の表示 (PC とスマホ) では「定期タスク」の札で出す。教訓を拾うときは `mantra` が送った発言として扱い、開発者の発言に数えない。切り替え先へ渡す発言と履歴ツール、ターンの始まりの分類では開発者の指示として扱う。`developerMessageOrigins` は変えない。`schedule` の `user_message` を記録したときは `inputRecorded` を出さず、題名の仮の題名と要約の対象にしない。工程の戻しは `schedule` の `user_message` を記録したときに行う
@@ -582,6 +583,7 @@
     - `features/runtime.md`「書くプロセスの分担」に `scheduled_tasks`・`scheduled_task_deliveries`・`scheduled_task_involvements` を足す。「画面のサーバーからランナーへの操作」に schedule の口と `/schedule/retry` を足し、「ランナーからの知らせ」に `schedule` を足す。「配信 (`/ws`)」の `app` の一覧に `schedule_changed` を足す。「会話の記録の種類」の `UserMessage` の型に `schedule` を足す
     - `features/inbox.md` のカードと `features/phone.md` の一覧の行に時計の印を足す。`GET /api/inbox` と `GET /api/projects` の応答に `scheduleTasks` と `scheduleTaskCount` を足す。`features/buffer-ui.md`「画面のアイコン」に `clock` を足し、左のツリーの下部に「定期タスク」を足す。`features/buffer-ui.md`「画面の URL」に `/schedule` の画面を足す
     - `features/phone.md`「画面と URL」に `/schedule` の画面を足し、親の画面の説明に `/schedule` を足す。「画面ごとの操作」に定期タスクの画面とシートの行を足し、「一覧の更新とほかの端末」に `schedule_changed` での読み直しを足す。`features/operations.md`「設定の画面」は変えない (定期タスクの設定は無い)
+    - スマホの下のタブに「定期タスク」を足すので、`features/phone.md`「画面と URL」のタブの一覧を 5 つにし、`/schedule` を定期タスクの一覧のタブにする。「画面ごとの操作」に定期タスクのタブとタブの画面の行を足し、「何を作るか」の流れと「特性と検証」と「エッジケースの決定」を合わせる。`docs/design/OVERVIEW.md`「仕事の流れ」の定期タスクの文を合わせる。`docs/design/USECASES.md` の BR-080 のタブの一覧に定期タスクを足す。`docs/design/UI_SKETCH.html` のスマホの下のタブに「定期タスク」を足して 5 つにし、`phone-schedule` などの一覧の見本を下のタブと状況の行を出すタブの画面に直す。`src/front/phone/routes.ts` の `PhoneTab` と `tabUrls` に `schedule` を足し、`src/front/phone/parts.tsx` の `TabBar` のタブを 5 つにし、`src/front/phone/PhoneApp.tsx` の `schedule` の画面を `TabScreen` で包む。`src/front/phone/screens/ScheduleScreens.tsx` の詳細の削除・見つからない・読み込み失敗の遷移を `navigation.returnToTab("schedule")` に変える。`src/front/phone/PhoneApp.test.tsx` と `src/front/phone/routes.test.ts` の下のタブの数 (4 つ) を確かめるテストを 5 つに合わせ、`e2e/phone.spec.ts` の下のタブのテストに定期タスクを足す
     - `docs/design/DESIGN.md`「目的とスコープ」「アーキテクチャと技術選定」(コンテキストに `schedule` を足す)「データスキーマ」「トランザクション境界」「API 一覧」「横断規約 > 挙動の方針」を合わせる。`docs/design/OVERVIEW.md`「機能の一覧」を合わせる。`docs/design/USECASES.md` に UC-019 と BR を足し、挙動の方針 P2 に定期タスクの例外を足し、`docs/design/USER_STORIES.md` に US-103 を足す
     - 画面の見本 (`docs/design/UI_SKETCH.html`) に schedule の画面を足す
     - 次の既存のテストを、`schedule` の origin、届く前の指示の扱い、ツールの一覧、スマホの URL、一覧の配信の変更に合わせる: `src/front/lib/conversation/lines.test.ts`、`src/shared/activity/turn-origin.test.ts`、`src/runner/modules/flow/domain/lessons.prop.test.ts`、`src/runner/modules/conversation/adapter/conversation.test.ts`、`src/runner/modules/conversation/adapter/sqlite-conversation-store.test.ts`、`src/front/phone/routes.test.ts`、`src/front/phone/PhoneApp.test.tsx`、`src/front/lib/inbox-store.test.tsx`、`src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/components/board/inbox-board.test.tsx`
@@ -610,6 +612,10 @@
 | （US-103）PC の会話の見出しの時計は、その会話に結び付いた有効なタスクがあるときだけ出て、1 件ならそのタスクの詳細を開き、2 件以上なら一覧のポップオーバーを開いて選んだタスクの詳細を開ける | 単体 |
 | （US-103）一覧のカードには、結び付いた有効なタスクがある閉じていない会話にだけ時計の印が出て、マウスを乗せるかフォーカスすると最大 2 件のタスクの題名・頻度・次に実行する時刻が出る。スマホの一覧の行にも同じ印が出る | 単体 |
 | （US-103）スマホでも定期タスクの一覧・詳細・記録を開き、一覧は既定で有効なタスクだけを出し、作成・編集・一時停止・再開・今すぐ実行・削除ができ、削除は確認を挟まずに実行される | 単体 |
+| （US-103）スマホの下のタブに一覧・プロジェクト・検索・改善案と並んで定期タスクがあり、押すと定期タスクの一覧が開く | E2E |
+| （US-103）スマホの定期タスクの一覧は下のタブと状況の行を出し、定期タスクのタブが現在のページとして選ばれ、上の帯に戻るが出ない | 単体 |
+| （US-103）スマホの定期タスクの詳細の削除が成功したときと、詳細を開いているあいだに削除されたときと、見つからない・読み込みに失敗したときに一覧へ戻ると、積んだ画面を戻って定期タスクの一覧のタブの画面に着き、ブラウザの戻るで詳細にも重複した一覧にも戻らない | 単体 |
+| （US-103）スマホの画面の幅が 320px でも、下のタブの 5 つのラベルが折り返さず、はみ出さない | E2E |
 | （US-103）ランナーを起動し直すと、過ぎた回は 1 回だけ (最新の回) 配達され、次の回は規則から求め直され、30 日後の回でもタイマーはすぐに起きない | 結合 |
 | （US-103）配達できない理由は詳細に出て、配達先を変えずにタスクを編集して保存でき、配達できたときに理由が消える。詳細の書きかけの欄は、ほかでタスクが変わると競合として保存を止め、最新を読み込むまで保存できない | 単体 |
 
@@ -621,3 +627,7 @@ E2E 対象動線: （US-103）管理画面で題名・指示・配達先・実�
 E2E 対象動線: （US-103）時刻になると、選んだ会話に「定期タスク」の札の指示が届き、会話の AI がその指示を読んで作業を始める
 
 E2E 対象動線: （US-103）会話で AI に頼むと、AI が `schedule_create` で定期タスクを作り、会話の見出しの時計からそのタスクの詳細を開ける
+
+E2E 対象動線: （US-103）スマホの下のタブに一覧・プロジェクト・検索・改善案と並んで定期タスクがあり、押すと定期タスクの一覧が開く
+
+E2E 対象動線: （US-103）スマホの画面の幅が 320px でも、下のタブの 5 つのラベルが折り返さず、はみ出さない

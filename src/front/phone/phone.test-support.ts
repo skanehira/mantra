@@ -55,9 +55,16 @@ export function memoryWindow(initial: string) {
 
 export function createMemoryNavigation(
   initial: string,
-): PhoneNavigation & { browserBack(this: void): void } {
+): PhoneNavigation & { browserBack(this: void): void; depth(this: void): number } {
   const browser = memoryWindow(initial);
-  return { ...createHistoryNavigation(browser, "test"), browserBack: () => browser.history.back() };
+  return {
+    ...createHistoryNavigation(browser, "test"),
+    browserBack: () => browser.history.back(),
+    depth: () => {
+      const state = browser.history.state as { phoneDepth?: unknown } | null;
+      return typeof state?.phoneDepth === "number" ? state.phoneDepth : 0;
+    },
+  };
 }
 
 export function snapshot(patch: Partial<Snapshot["conversation"]> = {}): Snapshot {

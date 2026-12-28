@@ -672,14 +672,14 @@ test("（US-028）スマホの下のタブに一覧・プロジェクト・検�
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "タブ" });
   await expect(nav).toBeVisible();
-  await expect(nav.getByRole("button")).toHaveCount(4);
-  for (const name of ["プロジェクト", "検索", "改善案"]) {
+  await expect(nav.getByRole("button")).toHaveCount(5);
+  for (const name of ["プロジェクト", "検索", "改善案", "定期タスク"]) {
     const tab = nav.getByRole("button", { name, exact: true });
     await expect(tab).toBeVisible();
     const box = await tab.boundingBox();
     expect(box?.height).toBe(48);
   }
-  await capture(page, "下のタブに一覧・プロジェクト・検索と並んで改善案がある");
+  await capture(page, "下のタブに一覧・プロジェクト・検索・改善案・定期タスクがある");
   await nav.getByRole("button", { name: "改善案", exact: true }).click();
   await expect(page).toHaveURL("/improvements");
   await expect(page.getByRole("heading", { name: "改善案" })).toBeVisible();
@@ -689,6 +689,86 @@ test("（US-028）スマホの下のタブに一覧・プロジェクト・検�
   expect(await active.evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
   await expect(page.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
   await capture(page, "改善案が 0 件でも下のタブから改善案の画面が開く");
+});
+
+test("（US-103）スマホの下のタブに一覧・プロジェクト・検索・改善案と並んで定期タスクがあり、押すと定期タスクの一覧が開き、幅 320px でも 5 つのラベルが折り返さずはみ出さない", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "タブ" });
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("button")).toHaveCount(5);
+  const scheduleTab = nav.getByRole("button", { name: "定期タスク", exact: true });
+  await expect(scheduleTab).toBeVisible();
+  await capture(page, "下のタブに一覧・プロジェクト・検索・改善案と並んで定期タスクがある");
+  await scheduleTab.click();
+  await expect(page).toHaveURL("/schedule");
+  await expect(page.getByRole("heading", { name: "定期タスク", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "状態" })).toBeVisible();
+  expect(await scheduleTab.getAttribute("aria-current")).toBe("page");
+  expect(await scheduleTab.evaluate((element) => getComputedStyle(element).fontWeight)).toBe("700");
+  await expect(page.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
+  await capture(page, "定期タスクのタブを押すと定期タスクの一覧が開く");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(nav.getByRole("button")).toHaveCount(5);
+  const tabs = await nav.getByRole("button").evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const rect = button.getBoundingClientRect();
+      const text = Array.from(button.childNodes).find(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "",
+      );
+      const range = document.createRange();
+      range.selectNodeContents(text ?? button);
+      const line = range.getClientRects()[0];
+      const style = getComputedStyle(button);
+      return {
+        label: text?.textContent ?? "",
+        whiteSpace: style.whiteSpace,
+        fontSize: parseFloat(style.fontSize),
+        lineCount: range.getClientRects().length,
+        scrollWidth: button.scrollWidth,
+        clientWidth: button.clientWidth,
+        left: rect.left,
+        right: rect.right,
+        textLeft: line?.left ?? 0,
+        textRight: line?.right ?? 0,
+      };
+    }),
+  );
+  expect(
+    tabs.map(
+      ({
+        label,
+        whiteSpace,
+        lineCount,
+        scrollWidth,
+        clientWidth,
+        left,
+        right,
+        textLeft,
+        textRight,
+      }) => ({
+        label,
+        nowrap: whiteSpace === "nowrap",
+        oneLine: lineCount === 1,
+        fits: scrollWidth <= clientWidth + 1,
+        inside: left >= 0 && right <= 320 && textLeft >= left - 1 && textRight <= right + 1,
+      }),
+    ),
+  ).toEqual([
+    { label: "一覧", nowrap: true, oneLine: true, fits: true, inside: true },
+    { label: "プロジェクト", nowrap: true, oneLine: true, fits: true, inside: true },
+    { label: "検索", nowrap: true, oneLine: true, fits: true, inside: true },
+    { label: "改善案", nowrap: true, oneLine: true, fits: true, inside: true },
+    { label: "定期タスク", nowrap: true, oneLine: true, fits: true, inside: true },
+  ]);
+  expect(tabs.every((tab) => tab.fontSize >= 10 && tab.fontSize <= 12)).toBe(true);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  await capture(page, "幅 320px でも下のタブの 5 つのラベルが折り返さずはみ出さない");
 });
 
 improvementTest(

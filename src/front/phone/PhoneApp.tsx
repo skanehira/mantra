@@ -328,7 +328,11 @@ function Screen({
         </TabScreen>
       );
     case "schedule":
-      return <ScheduleListScreen services={services.schedule} navigation={navigation} />;
+      return (
+        <TabScreen tab="schedule" services={services}>
+          <ScheduleListScreen services={services.schedule} navigation={navigation} />
+        </TabScreen>
+      );
     case "schedule-new":
       return <ScheduleNewScreen services={services.schedule} navigation={navigation} />;
     case "schedule-task":

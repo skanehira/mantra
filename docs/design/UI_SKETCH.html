@@ -6917,7 +6917,7 @@ function PhoneQuestionImagesBlock({ ans, pick, setPick, free, setFree, a1, setA1
 function Phone() {
   const [stack, setStack] = useKept("phone.stack", [{ p: "inbox" }]);
   const s = stack[stack.length - 1];
-  const go = (x) => { setMsg(null); setStack((st) => (["inbox", "projects", "search", "improvements"].includes(x.p) ? [x] : [...st, x])); };
+  const go = (x) => { setMsg(null); setStack((st) => (["inbox", "projects", "search", "improvements", "schedule"].includes(x.p) ? [x] : [...st, x])); };
   const pop = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
   const [msg, setMsg] = useState(() => { const t = once("phone.sent"); return t ? { t: "送りました", undo: () => {}, sent: t } : null; });
   const [seen, setSeen] = useState(new Set());
@@ -7071,7 +7071,7 @@ function Phone() {
     </div>
   );
   const Foot = ({ children }) => <><StatusRow /><div className="p-2 border-t border-line bg-surface flex gap-2 shrink-0">{children}</div></>;
-  const tabs = [["inbox", "一覧"], ["projects", "プロジェクト"], ["search", "検索"], ["improvements", "改善案"]];
+  const tabs = [["inbox", "一覧"], ["projects", "プロジェクト"], ["search", "検索"], ["improvements", "改善案"], ["schedule", "定期タスク"]];
   /* 承認や許可を済ませた行は、判断待ちから作業中へ移る */
   const planOf = (x) => x === LIST[6] ? P_CSV : x === LIST[7] ? P_DESIGN : x;
   /* 一覧は、判断待ちと指示待ちを要対応に、作業中を進行中に、マージ承認をマージ承認に、完了を完了に置く (phone.md「一覧のセクション」)。要対応は最後の更新が新しい順、進行中とマージ承認は会話を作った時刻が新しい順、完了は完了の時刻が新しい順のまま */
@@ -7651,7 +7651,7 @@ function Phone() {
           <PhoneSelect defaultValue="有効" aria-label="状態" className="w-[7.5rem] shrink-0"><option>すべて</option><option>有効</option><option>一時停止</option><option>終了</option></PhoneSelect>
           <input readOnly data-1p-ignore="" placeholder="題名と指示で検索" aria-label="定期タスクを検索" className="h-11 min-w-0 flex-1 rounded-lg border border-line bg-ground px-3 text-[16px]" />
         </div>
-        <div className="flex-1 overflow-auto" data-sketch-change="schedule:スマホの一覧">
+        <div className="flex-1 overflow-auto" data-sketch-change="schedule:タブの定期タスク一覧">
           {s.empty ? <p className="px-4 py-6 text-[14px] text-muted">定期タスクはありません</p> : SCHEDULE_TASKS.filter((t) => t.status === "有効").sort((a, b) => a.next.localeCompare(b.next)).map((t) => (
             <button key={t.id} type="button" onClick={() => go({ p: "schedule-task", id: t.id })} className="block min-h-[56px] w-full border-b border-line px-4 py-2 text-left active:bg-raised">
               <span className="block text-[15px] font-medium">{t.title}</span>
@@ -7659,7 +7659,6 @@ function Phone() {
             </button>
           ))}
         </div>
-        <StatusRow />
       </>)}
       {s.p === "schedule-task" && (() => {
         const t = SCHEDULE_TASKS.find((x) => x.id === s.id) ?? SCHEDULE_TASKS[0];
@@ -7849,11 +7848,11 @@ function Phone() {
       </PSheet>}
       {sheet === "new" && <PSheet onClose={closeSheet} title="作る"><Item a="会話を始める" b="" onClick={() => { setSheet(null); go({ p: "newconv" }); }} /></PSheet>}
       {msg && <div role="status" data-sketch-change={msg.undo ? "phone:取り消しの帯" : undefined} className={`absolute left-3 right-3 z-30 ${sheet ? "top-16" : "bottom-24"} rounded-lg bg-ink text-ground px-3 py-2 text-[14px] shadow-float flex items-center gap-2`}><span className="flex-1">{msg.t}</span>{msg.undo && <button className="font-bold underline h-11 px-3" onClick={() => { const u = msg.undo; setMsg(null); u(); }}>取り消す</button>}</div>}
-      {["inbox", "projects", "search", "improvements"].includes(s.p) && <StatusRow />}
-      {["inbox", "projects", "search", "improvements"].includes(s.p) && (
-        <nav className="h-12 border-t border-line bg-surface grid grid-cols-4 shrink-0">
+      {["inbox", "projects", "search", "improvements", "schedule"].includes(s.p) && <StatusRow />}
+      {["inbox", "projects", "search", "improvements", "schedule"].includes(s.p) && (
+        <nav className="h-12 border-t border-line bg-surface grid grid-cols-5 shrink-0">
           {tabs.map(([id, label]) => (
-            <button key={id} onClick={() => go({ p: id })} aria-current={s.p === id ? "page" : undefined} className={`flex items-center justify-center gap-1 text-[12px] ${s.p === id ? "font-bold text-accent" : "text-muted"}`}>
+            <button key={id} onClick={() => go({ p: id })} aria-current={s.p === id ? "page" : undefined} {...(id === "schedule" ? { "data-sketch-change": "schedule:下のタブの定期タスク" } : {})} className={`flex items-center justify-center gap-1 text-[clamp(10px,3.2vw,12px)] whitespace-nowrap ${s.p === id ? "font-bold text-accent" : "text-muted"}`}>
               {label}{id === "inbox" && judge > 0 && <span aria-label={`要対応 ${judge} 件`} className="min-w-5 rounded-full bg-wait px-1.5 text-[11px] leading-4 font-bold text-surface">{judge}</span>}
             </button>))}
         </nav>
@@ -7884,7 +7883,7 @@ const SCREENS = [
   ["PC", "エラー", "404、接続切れ、ウィンドウの例外", "US-030"],
   ["PC", "通知 / メッセージ", "右上の通知の領域 (バナーと開いた一覧)、操作したウィンドウの下のメッセージ行、:messages の一覧 (右のウィンドウ)", "US-024, 034"],
   ["PC", "分割ウィンドウ", "上下・左右に分けた分割ウィンドウと右のウィンドウ。確認・コマンド行・検索の欄・メッセージは操作したウィンドウの下の行に出る。pc-windows--new / pc-windows--focus / pc-windows--focus-tree / pc-windows--terminal / pc-windows--cmdline / pc-windows--cmdline-input / pc-windows--message / pc-windows--right-cmdline", "US-100, UC-002"],
-  ["スマホ", "一覧 / プロジェクト / 検索 / 改善案", "下のタブで切り替える 4 つの画面。要対応・進行中・マージ承認・完了の一覧、見出しの開閉、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索", "US-028"],
+  ["スマホ", "一覧 / プロジェクト / 検索 / 改善案 / 定期タスク", "下のタブで切り替える 5 つの画面。要対応・進行中・マージ承認・完了の一覧、見出しの開閉、プロジェクトごとの会話、タスクごとの進捗の開閉、会話の検索、定期タスクの一覧", "US-028, US-103"],
   ["スマホ", "会話",
     "目的と現状の帯 (押すとタイムライン)、会話、選択肢で答える、文字を長押しで選んで質問・指示をストックする、" +
     "入力欄で / と @ の候補をタップする、入力欄の上のスレッドとストックの帯 (押すとそれぞれの一覧、スレッドの帯は件数だけを出す)、" +
@@ -7897,7 +7896,7 @@ const SCREENS = [
     "終了したスレッドだけのときは帯が出ないのは phone-chat--band-all-closed", "US-029, 081"],
   ["スマホ", "改善案", "下のタブの「改善案」から開く改善案の画面。一覧の上の「改善案 n 件」の帯からも開ける。改善案が 0 件でも開け、改善案ごとに題・状態・直す先・AI の説明を出し、改善案ごとに却下する・採用するを選び、変更の背景を改善案の見出しの下に出す。ファイルごとに開閉する変更の単位の差分とコメントを並べ、コメントはシートで書く。反映は押すとすぐ実行し、却下はシートで理由の文を書く", "US-089, UC-017"],
   ["PC", "定期タスク", "左のツリーの「定期タスク」から開く一覧と、タスクの詳細 (ルールと記録)、新規の画面。会話の見出しの時計と、一覧のカードの時計の印も示す。管理画面は通常の部品のページで、ボタンと欄は Tab と Enter で操作する", "US-103, UC-019"],
-  ["スマホ", "定期タスク", "一覧・詳細 (ルールと記録)・新規の画面と、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する", "US-103, UC-019"],
+  ["スマホ", "定期タスク", "下のタブの「定期タスク」から開く一覧と、詳細 (ルールと記録)・新規の画面、会話の上の帯の時計から開くシート。削除は確認を挟まずにすぐ実行する", "US-103, UC-019"],
   ["スマホ", "状況の行 / PC だけの画面", "画面の下のつながりと会話の値、設定・ターミナルなど PC だけの URL を開いたときの案内", "US-081, 083"],
 ];
 const FLOWS = [
@@ -8014,7 +8013,7 @@ const PHONE_THREADS_CLOSED = [TH_DEMO[5]];
 const phone = (stack, extra) => {
   const last = stack[stack.length - 1];
   const defaultThreads = last?.p === "chat" && last.x?.title === LIST[1].title && !("phone.threads" in (extra?.keep || {})) && !("phone.threads" in (extra?.once || {}));
-  const base = { page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search", "improvements"].includes(stack[0]?.p) ? 1 : 0), ...extra };
+  const base = { page: "スマホ", width: 480, stack: [{ p: "inbox" }, ...stack].slice(stack[0]?.p === "inbox" || ["projects", "search", "improvements", "schedule"].includes(stack[0]?.p) ? 1 : 0), ...extra };
   return defaultThreads ? { ...base, keep: { ...(extra?.keep || {}), "phone.threads": PHONE_THREADS } } : base;
 };
 const STOCK_DEMO = [
@@ -8647,11 +8646,11 @@ const SKETCH_VIEWS = {
   "phone-improvement--reject": phone([{ p: "improvements", focus: "i1" }], { once: { "phone.sheet": "impReject" } }),
   "phone-schedule": phone([{ p: "schedule" }]),
   "phone-schedule--empty": phone([{ p: "schedule", empty: true }]),
-  "phone-schedule-task": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1" }]),
-  "phone-schedule-task--records": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records" }]),
-  "phone-schedule-task--records-pruned": phone([{ p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records", pruned: true }]),
-  "phone-schedule-task--unavailable": phone([{ p: "schedule" }, { p: "schedule-task", id: "st5", unavailable: true }]),
-  "phone-schedule-new": phone([{ p: "schedule" }, { p: "schedule-new" }]),
+  "phone-schedule-task": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1" }]),
+  "phone-schedule-task--records": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records" }]),
+  "phone-schedule-task--records-pruned": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st1", tab: "records", pruned: true }]),
+  "phone-schedule-task--unavailable": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-task", id: "st5", unavailable: true }]),
+  "phone-schedule-new": phone([{ p: "inbox" }, { p: "schedule" }, { p: "schedule-new" }]),
   "phone-chat--schedule-clock": phone([{ p: "chat", x: { ...LIST[1], scheduleClock: true } }], { once: { "phone.sheet": "schedule" } }),
   "phone-inbox--schedule-mark": phone([{ p: "inbox" }], { once: { "phone.list": "schedule-mark" } }),
   "doc-screens": { page: "画面一覧" }, "doc-flows": { page: "ユーザーフロー" }, "doc-ops": { page: "操作" }, "doc-policy": { page: "デザイン方針" }, "doc-shell": { page: "アプリシェル" },

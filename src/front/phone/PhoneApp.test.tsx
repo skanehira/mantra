@@ -661,18 +661,19 @@ it("（US-028）スマホの改善案の画面は下のタブと状況の行を�
   await screen.findByText("反映していない改善案はありません");
   const nav = screen.getByRole("navigation", { name: "タブ" });
   const buttons = within(nav).getAllByRole("button");
-  expect(buttons).toHaveLength(4);
+  expect(buttons).toHaveLength(5);
   expect(buttons[0]!.textContent?.startsWith("一覧")).toBe(true);
   expect(buttons.slice(1).map((button) => button.textContent)).toEqual([
     "プロジェクト",
     "検索",
     "改善案",
+    "定期タスク",
   ]);
   expect(
-    ["プロジェクト", "検索", "改善案"].map((name) =>
+    ["プロジェクト", "検索", "改善案", "定期タスク"].map((name) =>
       within(nav).getByRole("button", { name }).className.includes("h-12"),
     ),
-  ).toEqual([true, true, true]);
+  ).toEqual([true, true, true, true]);
   expect(
     buttons.map((button) => ({
       current: button.getAttribute("aria-current"),
@@ -684,6 +685,7 @@ it("（US-028）スマホの改善案の画面は下のタブと状況の行を�
     { current: null, bold: false, accent: false },
     { current: null, bold: false, accent: false },
     { current: "page", bold: true, accent: true },
+    { current: null, bold: false, accent: false },
   ]);
   expect(screen.getByRole("status", { name: "状況の行" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: /^改善案/ })).toBeTruthy();
@@ -707,7 +709,7 @@ it("（US-028）スマホの改善案の詳細の画面も、下のタブと状�
     heading: screen.getByRole("heading", { name: /^改善案/ }) !== null,
     back: screen.queryByRole("button", { name: "戻る" }),
   }).toEqual({
-    tabs: 4,
+    tabs: 5,
     current: "page",
     bold: true,
     accent: true,
@@ -716,6 +718,52 @@ it("（US-028）スマホの改善案の詳細の画面も、下のタブと状�
     back: null,
   });
 });
+
+it("（US-103）スマホの定期タスクの一覧は下のタブと状況の行を出し、定期タスクのタブが現在のページとして選ばれ、上の帯に戻るが出ない", async () => {
+  const fixture = conversationFixture(snapshot(), []);
+  fixture.setConnected(false);
+  const { services } = appServices("/schedule", {}, fixture);
+  await openPhone(services);
+  await screen.findByText("定期タスクはありません");
+  const nav = screen.getByRole("navigation", { name: "タブ" });
+  const buttons = within(nav).getAllByRole("button");
+  const active = within(nav).getByRole("button", { name: "定期タスク" });
+  expect({
+    tabs: [
+      buttons[0]!.textContent?.startsWith("一覧"),
+      ...buttons.slice(1).map((b) => b.textContent),
+    ],
+    current: active.getAttribute("aria-current"),
+    bold: active.className.includes("font-bold"),
+    accent: active.className.includes("text-accent"),
+    status: screen.getByRole("status", { name: "状況の行" }) !== null,
+    heading: screen.getByRole("heading", { name: "定期タスク" }) !== null,
+    back: screen.queryByRole("button", { name: "戻る" }),
+  }).toEqual({
+    tabs: [true, "プロジェクト", "検索", "改善案", "定期タスク"],
+    current: "page",
+    bold: true,
+    accent: true,
+    status: true,
+    heading: true,
+    back: null,
+  });
+});
+
+it.each(["/", "/?tab=projects", "/search", "/improvements"])(
+  "（US-103）$url のタブの画面から定期タスクのタブを押すと /schedule の一覧が開く",
+  async (url) => {
+    const fixture = conversationFixture(snapshot(), []);
+    const navigation = createMemoryNavigation(url);
+    const { services } = appServices(url, { navigation }, fixture);
+    await openPhone(services);
+    const nav = screen.getByRole("navigation", { name: "タブ" });
+    fireEvent.click(within(nav).getByRole("button", { name: "定期タスク" }));
+    await waitFor(() => expect(navigation.current()).toBe("/schedule"));
+    expect(await screen.findByText("定期タスクはありません")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "定期タスク" })).toBeInTheDocument();
+  },
+);
 
 it("スマホでスレッドを開くと月枠を読み直し、状況の行とシートにスレッドの値を出し、更新日時で月枠を消す", async () => {
   const data = snapshot({
