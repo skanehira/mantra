@@ -606,6 +606,44 @@ export class FakeGit {
         if (!repository) return err(failed("fatal: not a git repository"));
         return ok(this.unpushed(repository, project.defaultBranch, tip, mergedPrHeads));
       },
+      unmergedAt: async (project, tip, mergedPrHeads = []) => {
+        const repository = this.repositoryAt(project.path);
+        if (!repository) return err(failed("fatal: not a git repository"));
+        return ok(this.unmerged(repository, project.defaultBranch, tip, mergedPrHeads));
+      },
+      hasOrigin: async (cwd) => {
+        const repository = this.repositoryAt(cwd);
+        if (!repository) return err(failed("fatal: not a git repository"));
+        return ok(repository.remote !== null);
+      },
+      remoteBranchTip: async (cwd, branch, signal) => {
+        if (signal?.aborted) return err({ message: "fatal: operation aborted", timedOut: true });
+        const repository = this.repositoryAt(cwd);
+        if (!repository) return err({ message: "fatal: not a git repository" });
+        if (!repository.remote)
+          return err({ message: "fatal: 'origin' does not appear to be a git repository" });
+        return ok(repository.remote.branches.get(branch) ?? null);
+      },
+      deleteRemoteBranch: async (cwd, branch, tip, signal) => {
+        if (signal?.aborted)
+          return err({ changed: false, message: "fatal: operation aborted", timedOut: true });
+        const repository = this.repositoryAt(cwd);
+        if (!repository) return err({ changed: false, message: "fatal: not a git repository" });
+        if (!repository.remote)
+          return err({
+            changed: false,
+            message: "fatal: 'origin' does not appear to be a git repository",
+          });
+        const current = repository.remote.branches.get(branch);
+        if (current !== tip)
+          return err({
+            changed: current !== undefined,
+            message: `! [rejected]        (delete) -> ${branch} (stale info)`,
+          });
+        repository.remote.branches.delete(branch);
+        repository.remoteRefs.delete(branch);
+        return ok(undefined);
+      },
       deleteBranch: async (cwd, branch, tip) => {
         const repository = this.repositoryAt(cwd);
         if (!repository) return err({ changed: false, message: "fatal: not a git repository" });
@@ -1140,6 +1178,22 @@ export class FakeGit {
     const bases = [
       ...repository.remoteRefs.values(),
       repository.branches.get(defaultBranch),
+      ...mergedPrHeads.filter((sha) => this.commits.has(sha)),
+    ].filter((sha): sha is string => !!sha);
+    for (const base of bases) for (const sha of this.ancestors(base)) known.add(sha);
+    return [...this.ancestors(head)].filter((sha) => !known.has(sha)).length;
+  }
+
+  private unmerged(
+    repository: Repository,
+    defaultBranch: string,
+    head: string,
+    mergedPrHeads: readonly string[] = [],
+  ): number {
+    const known = new Set<string>();
+    const bases = [
+      repository.branches.get(defaultBranch),
+      repository.remoteRefs.get(defaultBranch),
       ...mergedPrHeads.filter((sha) => this.commits.has(sha)),
     ].filter((sha): sha is string => !!sha);
     for (const base of bases) for (const sha of this.ancestors(base)) known.add(sha);

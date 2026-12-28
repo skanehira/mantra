@@ -30,6 +30,7 @@ export type PrMergeDependencies = {
   now(): number;
   clock?: Clock;
   gate?: UpdateGate;
+  mergeCompleted?(conversationId: string): void;
   log(conversationId: string, message: string, error?: unknown): void;
 };
 
@@ -160,6 +161,7 @@ export function createPrMerge(deps: PrMergeDependencies): PrMerge {
       completed = store.completePrMerge({ conversationId: id, at });
     });
     if (!completed) return false;
+    deps.mergeCompleted?.(id);
     runtime.partsChanged(id, ["stage", "merge"]);
     let closedIssues: number[] = [];
     let failedIssues: number[] = [];

@@ -336,6 +336,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         let stageChanged = false;
         if (conversation.stage === "done" || conversation.stage === "pending") {
           store.saveConversationStage(conversationId, "reply", at);
+          if (conversation.stage === "done") store.clearCleanupRequest(conversationId);
           stageChanged = true;
         } else if (conversation.stage === "merge_approval") {
           store.saveConversationStage(conversationId, "implement", at);
@@ -359,6 +360,7 @@ export function createWatchPullRequests(deps: WatchPullRequestsDependencies): Wa
         let stageChanged = false;
         if (conversation.stage === "done" || conversation.stage === "pending") {
           store.saveConversationStage(conversationId, "reply", at);
+          if (conversation.stage === "done") store.clearCleanupRequest(conversationId);
           stageChanged = true;
         } else if (conversation.stage === "merge_approval") {
           store.saveConversationStage(conversationId, "implement", at);

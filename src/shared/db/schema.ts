@@ -217,6 +217,7 @@ export const conversationMergeApprovals = sqliteTable("conversation_merge_approv
   mergeIssue: integer("merge_issue"),
   mergeError: text("merge_error"),
   mergeFailedIssues: text("merge_failed_issues", { mode: "json" }).$type<number[]>(),
+  cleanupRequestedAt: integer("cleanup_requested_at"),
 });
 
 export const conversationMergeQueue = sqliteTable("conversation_merge_queue", {

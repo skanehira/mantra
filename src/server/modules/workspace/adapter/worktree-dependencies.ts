@@ -40,6 +40,7 @@ export function createWorktreeDependencies(
     terminals?: TerminalSessionsPort;
     home?: string;
     inboxChanged: (projectIds: string[]) => void;
+    log?: (message: string, error?: unknown) => void;
   },
 ): WorktreeDependencies {
   const git = options.git ?? createWorktreeGit(createGitCli());
@@ -72,6 +73,7 @@ export function createWorktreeDependencies(
     now: options.now ?? (() => Date.now()),
     id: options.id ?? ulid,
     inboxChanged: options.inboxChanged,
+    ...(options.log && { log: options.log }),
     ...(options.terminals && {
       terminals: createTerminalDependencies(database, options.terminals, options.home),
     }),

@@ -486,6 +486,8 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
         "INSERT INTO conversation_creations (source_id,title,request_hash,target_id,source_seq,completed_at) VALUES ('source','注文 CSV を直す','hash','c',1,100)",
       )
       .run();
+    const notices: unknown[] = [];
+    f.runner.changes.subscribe((notice) => notices.push(notice));
     const started = await f.runner.prMerge.startOrResume("c");
     expect(started._unsafeUnwrap()).toEqual({ result: "started" });
     await expect
@@ -493,13 +495,17 @@ describe("PR を出して CI がパスしたらマージする結合テスト", 
       .toEqual({ stage: "done" });
     expect(f.mergeCalls()).toEqual([`pr merge ${f.url} --squash`]);
     expect(f.row("c")).toBeUndefined();
-    expect(
-      f.database.sqlite
-        .prepare(
-          "SELECT merged_at AS mergedAt, merge_failed_issues AS failed FROM conversation_merge_approvals WHERE conversation_id='c'",
-        )
-        .get(),
-    ).toEqual({ mergedAt: expect.any(Number), failed: "[]" });
+    const approval = f.database.sqlite
+      .prepare(
+        "SELECT merged_at AS mergedAt, merge_failed_issues AS failed, cleanup_requested_at AS cleanupRequestedAt FROM conversation_merge_approvals WHERE conversation_id='c'",
+      )
+      .get() as { mergedAt: number; failed: string; cleanupRequestedAt: number | null };
+    expect(approval).toEqual({
+      mergedAt: expect.any(Number),
+      failed: "[]",
+      cleanupRequestedAt: approval.mergedAt,
+    });
+    expect(notices).toContainEqual({ kind: "merge_completed", conversation_id: "c" });
     expect((await f.snapshot("c")).body.merge).toEqual({ state: "merged", failedIssues: [] });
     expect((await f.snapshot("c")).body.prMerge).toBeNull();
     expect(await f.card("done", "c")).toMatchObject({ sign: "done" });

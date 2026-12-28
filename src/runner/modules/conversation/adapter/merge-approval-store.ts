@@ -186,7 +186,8 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
              merge_phase = NULL,
              merge_issue = NULL,
              merge_error = NULL,
-             merge_failed_issues = excluded.merge_failed_issues`,
+             merge_failed_issues = excluded.merge_failed_issues,
+             cleanup_requested_at = NULL`,
         )
         .run(
           row.conversationId,
@@ -299,9 +300,9 @@ export function createMergeApprovalStore(sqlite: Database.Database): MergeApprov
     markMerged({ conversationId, at, mergeCommit }) {
       sqlite
         .prepare(
-          "UPDATE conversation_merge_approvals SET merged_at = ?, merge_commit = ? WHERE conversation_id = ?",
+          "UPDATE conversation_merge_approvals SET merged_at = ?, merge_commit = ?, cleanup_requested_at = ? WHERE conversation_id = ?",
         )
-        .run(at, mergeCommit, conversationId);
+        .run(at, mergeCommit, at, conversationId);
       sqlite
         .prepare(
           "UPDATE conversations SET stage = 'done', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",

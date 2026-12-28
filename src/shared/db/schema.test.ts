@@ -91,6 +91,7 @@ const expectedColumns: Record<string, string[]> = {
     "merge_issue",
     "merge_error",
     "merge_failed_issues",
+    "cleanup_requested_at",
   ],
   completion_usage: [
     "id",

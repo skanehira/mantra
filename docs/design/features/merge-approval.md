@@ -8,15 +8,15 @@
 
 実装が終わった会話を「マージ承認」に置く。開発者が証跡を確かめて「マージ」を押すと、会話はプロジェクトごとのマージ待ちの列に並ぶ。
 
-アプリは列の先頭から 1 件ずつ手元の main に squash merge し、origin があれば push し、issue を閉じて会話を完了にする。待っている会話は列の何番目かを会話と一覧に出す。
+アプリは列の先頭から 1 件ずつ手元の main に squash merge し、origin があれば push し、issue を閉じて会話を完了にする。待っている会話は列の何番目かを会話と一覧に出す。マージが済むと worktree とブランチも条件に従って消す。
 
 コンフリクトしたら、会話を列から外して実装に戻し、AI に既定ブランチの変更を取り込んで解かせる。
 
 振る舞いやテストを変えず証跡も取り直さないときは、確認を待たずに列の後ろに並べ直す。変えたときは、もう一度「マージ」を押すまで待つ。
 
-衝突した会話を待たず、次のマージを進める。コンフリクトを減らすため、実装の会話はマージ承認の前に既定ブランチを取り込む。
+衝突した会話を待たず、次のマージを進める。実装の会話はマージ承認の前に既定ブランチを取り込む。
 
-マージ承認では、ローカルか、PR を出して CI がパスしたらマージするかを選べる。後者では会話の AI が PR を作り、アプリが CI を見てマージする。CI の失敗やコンフリクトは AI が直し、人間の判断が要るときだけ止まる。
+ローカルか、PR を出して CI がパスしたらマージするかを選べる。PR では会話の AI が PR を作り、アプリが CI を見てマージする。CI の失敗やコンフリクトは AI が直し、人間の判断が要るときだけ止まる。
 
 **使う人**: 実装の結果を確かめて、手元の main に取り込みたい開発者。
 
@@ -50,6 +50,7 @@
 | 元の会話への知らせ | シーケンス | 状態機械: 会話の作成の対応 (`conversation_creations`) から親を引き、知らせるかの条件を当てて、1 件の発言を送るだけ |
 | マージの進み具合と失敗 (`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error`・`merge_failed_issues` と画面の状態) | デシジョンテーブル | 状態機械: 状態は列から毎回決まり、自分では状態を持たない。移り変わりはマージの操作の手順と、承認の行を書き換える規則に従う |
 | 工程の値とカードの欄 | なし | デシジョンテーブル: 工程の分類とカラムは `features/conversation-stage.md` と `features/inbox.md` の表に 1 行足すだけで、組み合わせで結果が変わらない |
+| マージが済んだときの片付けの依頼 (「マージの手順」の 6、「PR を出して CI がパスしたらマージする」の 5) | なし | 状態機械: 依頼はマージが済んだ記録と同じトランザクションで残すだけで、状態を増やさない。重なりと処理の順は `features/worktree-terminal.md`「マージが済んだときの片付け」が持つ |
 
 ## 入出力と振る舞い
 
@@ -91,7 +92,7 @@
 - `auto_merge: true` で列に並べたときは、`merge` の知らせを、同じプロジェクトで列に並んでいるほかの会話と、この会話に出す。並べた会話の `stage` の知らせも出す。列の処理を起こす
 - 列の処理で衝突したときは、承認の行を消して列の行に `resolving_since` を入れる。そのあと AI が `auto_merge: true` で知らせ直すと、列の行を消して入れ直し、列の後ろに並べ直す (`resolving_since` があることを受け付けの条件にする)。この行が無いと `auto_merge: true` を受け付けない
 - 同じ会話に行がすでにあれば上書きし、`merged_at`・`merge_commit`・`merge_failed_issues`・`merging_started_at`・`merge_phase`・`merge_issue`・`merge_error` を空に戻す (コンフリクトや指摘のあとに知らせ直したとき)
-- 同じ値の `merge_approval` を知らせ直したときも、承認の記録は上書きする。工程と工程の履歴は、上のとおり工程が変わるときだけ書く
+- 同じ値の `merge_approval` を知らせ直したときも、承認の記録は上書きする。工程と工程の履歴は、上のとおり工程が変わるときだけ書く。上書きでは `cleanup_requested_at` も空にする (前のマージの片付けの依頼を残さない)
 - 工程がマージ承認から離れたら、`conversation_merge_approvals` の行と `conversation_merge_queue` の行を消す。離れる契機は AI の知らせ・開発者の入力・手動のステータス・開き直しで工程を空にしたとき (その工程がマージ承認だったとき) である。ただし、列の処理でコンフリクトしたときは承認の行だけを消し、列の行は `resolving_since` を残して残す。この列の行は、工程が `implement` のあいだだけ残す。AI が `merge_approval` 以外の工程を知らせたときは、`implement` なら列の行を残し、それ以外なら消す (`implement` を知らせても `resolving_since` は消さない)。`:status` で手動のステータスに変えたとき、開発者の入力が届いたとき、会話を閉じたとき、開き直しで工程を空にしたときは消す。列の行を消したときは、同じプロジェクトで列に並んでいる会話に `merge` の知らせも出す。`merged_at` がある行は残し、列の行はマージが済んだときに消す
 - PR の自動マージの記録 (`conversation_pr_merges`) があるあいだは、AI が `merge_approval` 以外の工程を知らせても承認の行を消さない (`features/conversation-stage.md`「AI が知らせる工程」)。
 - 保存した工程が `merge_approval` の会話に開発者の入力が届いたら、ランナーは工程を `implement` に戻し、`stage_manual` を外し、工程の履歴を足し、承認の行と列の行を消す。ただし、PR の自動マージの記録があり、開いている PR があるときは、工程を戻さず、承認の行と列の行も消さず、自動マージの記録を残して続きを進める。詳しくは `features/conversation-stage.md`「完了かペンディングかマージ承認の会話への開発者の入力」と、下の PR 節に従う。開発者の入力の範囲は同じ節のとおりとし、アプリが送る発言 (`merge_conflict`・`child_merged`・`command_stopped`・`pr_merge`) は数えない
@@ -116,6 +117,7 @@
 | `merge_issue` | `closing_issues` のとき、いま閉じている issue の番号。ほかのときは空 |
 | `merge_error` | 直前のマージに失敗したときの文。失敗していなければ空 |
 | `merge_failed_issues` | マージが済んだときに閉じられなかった issue 番号の配列 (JSON)。閉じられなかった番号が無ければ空配列 |
+| `cleanup_requested_at` | マージが済んだときの worktree とブランチの片付けを依頼した時刻。処理が終わると空。まだなら空 |
 
 `conversation_merge_queue` の列は次のとおりとする。
 
@@ -169,7 +171,7 @@
    - origin の先端が `merge_commit` と同じなら、push は済んでいるので 6 へ進む
    - origin の先端が直前の基準 (初回は元の先端。`merge_commit` から再開したときはその親、やり直しの後は直前の origin の先端) と同じか、その子孫でないときは、下の「push が失敗したとき」に従って失敗を返す
    - origin の先端が直前の基準の子孫なら、origin の先端を親にして、`git merge-tree --write-tree` で既定ブランチの先端 (origin の先端) と承認のコミットを試し直し、`git commit-tree` でコミットを作り直す。コミットのメッセージは `git log --reverse --no-merges --format=%B <origin の先端>..<承認のコミット>` から作り、空なら会話の題名を使う。衝突すれば「コンフリクトしたとき」へ進む。衝突しなければ、先に `merge_commit` を新しいコミットに書き換えてから、手元の既定ブランチを新しいコミットまで進め、もう一度 push する。このやり直しは 2 回まで行う (push は最大 3 回)。2 回やり直しても push できないときは、下の「push が失敗したとき」に従って失敗を返す
-6. **記録**: トランザクションで、承認の行の `merged_at` に時刻を書き、会話の工程を `done` にし (`stage_changed_at` を書いた時刻にし、`stage_manual` を外す)、工程の履歴を足す (きっかけは `merge`)。トランザクションの中で、承認の行の `worktree_id`・`branch`・`commit`・`issues` と会話の工程が「マージを承認する」の手順 1 と 2 の確認の結果のままであることを確かめ直す (`merging_started_at` と `queued_at` の確認は除く。マージ中なので入っている)。変わっていれば、push していなければ既定ブランチを元の先端に戻し (`merge_commit` を空に戻す)、「マージを承認する」の手順 1 の 409 の文を返す。push が済んでいれば、既定ブランチを戻さない (承認の行が残っていれば `merge_commit` もそのままにする)。issue が無いときは、この後に `merge_failed_issues` を空配列にし、進み具合を空にし、列の行を消し、`merge` の知らせを出す。issue があるときは、手順 7 の issue を閉じるあいだも進み具合を表示する
+6. **記録**: トランザクションで、承認の行の `merged_at` に時刻を書く。片付けの依頼の時刻を `cleanup_requested_at` に書く。会話の工程を `done` にし (`stage_changed_at` を書いた時刻にし、`stage_manual` を外す)、工程の履歴を足す (きっかけは `merge`)。トランザクションの中で、承認の行の `worktree_id`・`branch`・`commit`・`issues` と会話の工程が「マージを承認する」の手順 1 と 2 の確認の結果のままであることを確かめ直す (`merging_started_at` と `queued_at` の確認は除く。マージ中なので入っている)。変わっていれば、push していなければ既定ブランチを元の先端に戻し (`merge_commit` を空に戻す)、「マージを承認する」の手順 1 の 409 の文を返す。push が済んでいれば、既定ブランチを戻さない (承認の行が残っていれば `merge_commit` もそのままにする)。トランザクションが確定したら、知らせ `merge_completed` を出し、画面のサーバーに worktree とブランチの片付けを頼む (`features/worktree-terminal.md`「マージが済んだときの片付け」)。issue が無いときは、この後に `merge_failed_issues` を空配列にし、進み具合を空にし、列の行を消し、`merge` の知らせを出す。issue があるときは、手順 7 の issue を閉じるあいだも進み具合を表示する
 7. **issue を閉じる**: `issues` の各番号を、プロジェクトのディレクトリで `gh issue close <番号>` で閉じる。各番号を閉じる直前に、`merge_phase` を `closing_issues`、`merge_issue` をその番号にする。閉じられた番号と閉じられなかった番号を分けて返す。閉じられなくても、マージは取り消さない。閉じ終わったら、閉じられなかった番号の配列を `merge_failed_issues` に書き、進み具合を空にし、列の行を消し、`merge` の知らせを出す
 8. **元の会話への知らせ**: 下の「元の会話への知らせ」を行う
 9. **一時的な worktree の片付け**: 1 で一時的な worktree を作ったなら、成功・コンフリクト・失敗のどの経路でも、最後に消す
@@ -291,7 +293,7 @@ issue を閉じた番号が無ければ 2 行目は省く。番号が複数な�
 2. ランナーはマージ承認の確認をして `conversation_pr_merges` に `state` が `creating` の行を作り、会話の AI にアプリからの発言 (origin `pr_merge`) で PR を作るよう頼む。AI は `/workflow-create-pr` の非対話モード (`--yes`) を使い、会話の題名と変更内容・証跡から PR を作り、URL を `report_pull_request` で知らせる
 3. PR が会話に結びつくと、自動マージの行に URL と番号を書き、`state` を `waiting_ci` にする。open の PR があるので会話の工程は PR になる
 4. アプリは PR の確認 (`features/conversation-stage.md`「PR の確認」) のたびに、下の表で続きを決める
-5. CI がパスしたら `gh pr merge <url> --squash` で PR をマージし、PR の行を merged にし、承認の行に `merged_at` を書いて工程を `done` にし、issue を閉じる。元の会話への知らせと、閉じられなかった issue の記録はローカルのマージと同じ
+5. CI がパスしたら `gh pr merge <url> --squash` で PR をマージし、PR の行を merged にし、承認の行に `merged_at` と `cleanup_requested_at` を書いて工程を `done` にし、issue を閉じる。確定のあと知らせ `merge_completed` を出し、画面のサーバーが worktree とブランチを片付ける (`features/worktree-terminal.md`「マージが済んだときの片付け」)。元の会話への知らせと、閉じられなかった issue の記録はローカルのマージと同じ
 6. CI が失敗したかコンフリクトしたら、会話の AI に修正を頼む。AI は直して PR のブランチへ push し、番を終える。アプリは CI の結果を待ち、パスしたらマージする
 7. 人間の判断が要る状態 (下の表) になったら、自動で進めるのをやめて理由を残し、画面に出す。開発者が「もう一度 PR のマージを続ける」を押すか、会話に入力すると続きを進める
 
@@ -531,7 +533,9 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | マージ待ちの列の表と `merge_failed_issues` の列を足す移行 | インフラ | `src/shared/db/migrations/0051_merge_queue.sql` | 作る |
 | マージの状態のスキーマ・段階の値・段階の文 (`mergePhaseText` など) と、列の値からマージの状態 (`queued`・`merging`・`failed`・`merged`) を求める関数 | 共有 | `src/shared/conversation/merge-status.ts` | 足す |
 | `report_conversation_stage` の `issues` と `auto_merge` の検査、マージ承認の検査と記録、列の行の更新 (`auto_merge: true` の列への並べ直しと上限の判定)、工程が離れたときの行の削除、承認の行を上書きしたときの `merge` の知らせ | アダプター (MCP) | `src/runner/modules/conversation/adapter/stage-tool.ts` | 足す |
-| マージ承認の記録と進み具合とマージ待ちの列の読み書き (列に並べる・先頭を取る・衝突を記録する・自動でマージし直す・列から外す・位置を数える・失敗を書く・片付ける・起動時の後始末) → conversation_merge_approvals, conversation_merge_queue | アダプター (Repository) | `src/runner/modules/conversation/adapter/merge-approval-store.ts` | 足す |
+| マージ承認の記録と進み具合とマージ待ちの列の読み書き (列に並べる・先頭を取る・衝突を記録する・自動でマージし直す・列から外す・位置を数える・失敗を書く・片付ける・起動時の後始末。承認の行を上書きするときは `cleanup_requested_at` を空にする) → conversation_merge_approvals, conversation_merge_queue | アダプター (Repository) | `src/runner/modules/conversation/adapter/merge-approval-store.ts` | 足す |
+| マージの記録と同じトランザクションで `cleanup_requested_at` を書き、記録のあと知らせ `merge_completed` を出す → conversation_merge_approvals | インフラ、ユースケース、共有 | `src/runner/modules/conversation/adapter/merge-approval-store.ts`、`src/runner/modules/conversation/adapter/pr-merge-store.ts`、`src/runner/modules/conversation/usecase/merge-approval.ts`、`src/runner/modules/conversation/usecase/pr-merge.ts`、`src/shared/ipc.ts` | 足す |
+| 知らせ `merge_completed` を出す配線を、マージのユースケースと PR の自動マージのユースケースに渡す | 配線 | `src/runner/app.ts` | 足す |
 | マージ承認の記録とマージ待ちの列の Port (`MergeApprovalStore` に列の操作と `merge_failed_issues` のメソッドを足す) | ドメイン | `src/runner/modules/conversation/domain/merge-approval.ts` | 足す |
 | 列に並べる・列の処理 (先頭から 1 件ずつ、プロジェクトごとに直列)・マージの手順 (承認の確認、worktree の確認、衝突の確認、commit-tree、既定ブランチを進める、origin への push とやり直し、記録、issue の close、親への知らせ)・進み具合と失敗の記録・`merge` の知らせ・位置が変わった会話への知らせ・起動時の後始末 | ユースケース | `src/runner/modules/conversation/usecase/merge-approval.ts` | 足す |
 | 既定ブランチの worktree を探す・作る・消す、`git merge-tree` (共有の `src/shared/workspace/isolated-merge-tree.ts` を使う)、`git commit-tree`、`git reset`、未コミットの変更の数え方、origin の確認、`git push`、`git fetch`、系譜の確認 (`git merge-base --is-ancestor`) | アダプター | `src/runner/modules/conversation/adapter/merge-git.ts` | 足す |
@@ -589,12 +593,12 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 1. **空・最小データ**: issue を指定しないマージ承認でも、マージはできる (issue を閉じる処理だけを行わない)。`issues` が空配列のときも同じである。マージ承認の記録が無い会話はマージできない。origin が無く閉じる issue も無ければ、段階は `preparing` のあとすぐに進み具合が消え、`merged` になる。マージの状態は、承認の行が無い会話と、列に並んでおらず進み具合も失敗も `merged` も無い会話では `null` になる。列に 1 件だけ並んでいる会話の位置は 1 である。PR の自動マージでは、issue が無く CI も無い PR は、PR を記録してから 60 秒たっても検査が無ければマージする。`prMerge` は行が無ければ `null` になる
 2. **上限・境界値**: `issues` の件数と列に並べる会話の件数に上限は設けない (issue の重複は許さない)。マージのコミットメッセージが空になるときは会話の題名を使う。閉じる issue が複数あれば、1 件閉じるたびに `merge_issue` を書き換える。経過は 59 秒まで `<秒>秒`、60 秒から `1分<秒>秒` と書く (`features/work-monitor.md`「作業中の会話の表示」)。自動でマージし直す回数は、開発者の承認 1 回につき 2 回までとする。PR の自動マージで自動で直す回数は、同じ PR で 3 回までとする
 3. **エラー時に利用者へ見えるもの**: 列に並べるときの確認の失敗は、サーバーの `message` を画面に出す。列の処理での失敗は、失敗の文を承認の行の `merge_error` に残し (承認の行があり `merged_at` が空のとき)、会話の画面、一覧のカード、スマホの一覧の行に「画面 (PC とスマホ)」に従って出す。マージの手順 4 の失敗と、手順 5 で push できない失敗 (コンフリクトを除く) では、既定ブランチを戻して `merge_commit` を空に戻す。戻す git の操作も失敗したときは、その理由を失敗の文に添える。issue を閉じられなかったときは、マージを完了したうえで、閉じられなかった番号を `merge_failed_issues` に書き、会話の「マージ」の位置に出す文に含める。期限切れで応答だけが失敗したときと、ランナーが途中で止まったときの扱いは「マージの進み具合と失敗の記録」に従う。PR の自動マージの失敗と人間の判断待ちは `conversation_pr_merges.reason` に残し、会話の画面と一覧のカードに出す。PR の確認で PR が読めないときは、理由を変えずに次の確認を待つ。マージと PRマージの操作は、既定ブランチを読まずに受け付ける。画面がプロジェクトの設定を読めないときも、そのまま受け付ける
-4. **並行操作・二重実行**: 同じ会話へのマージの要求は、列に並べる部分を会話の直列処理で 1 つずつ扱う。マージ中のあいだに届いた要求は「マージしています。終わるまで待ってください。」で失敗し、マージ待ちのあいだに届いた要求は「マージ待ちです。順番が来るまで待ってください。」で失敗する。別の会話のマージが同時に来ても、列の処理をプロジェクトを単位にした排他で 1 件ずつにする。列に並べる操作は排他を待たない。列の先頭を取ってからマージが終わるまで、そのプロジェクトの次の会話は処理しない。先頭の会話が作業中なら、排他を離れて待ち、ほかの会話のマージを待たせない。列の処理の途中で別の会話が列に並ぶと、今の会話の後ろに並び、処理の終わりに列を確かめ直して続ける。手順 3 と 4 の間、または 5 の push の途中で止まったときの再試行は、`merge_commit` と既定ブランチの先端で再開位置を決める (手順 4)。push が成功して記録の前に止まったときは、同じコミットをもう一度 push しても fast-forward で成功する。マージ中のあいだは画面のマージの操作を出さず、`:merge` を実行してもメッセージ「マージしています。終わるまで待ってください。」を出して開始しない。別の端末で開いた画面にも同じマージ待ちの位置とマージ中の表示が出る。マージの途中に開発者の入力か `:status` で工程が変わったときは、承認の行と列の行が消え、進み具合も表示も消える。マージの手順 6 の確かめ直しで失敗し、push していなければ既定ブランチを戻す (既存の規則)。PR の自動マージとローカルのマージは同時に進めない。PR の自動マージが `creating`・`waiting_ci`・`fixing`・`merging` のいずれかか、`waiting_human` で開いている PR があるあいだはローカルのマージを受け付けない。ローカルのマージの記録があるあいだは PR の自動マージを受け付けない。PR の自動マージの処理は会話の直列処理と PR の確認の直列処理で 1 つずつ行い、修正を頼むのは会話が `idle` のときだけにする。同じ失敗で修正を頼むのは、PR の先頭のコミットが変わったか、別の確認で失敗が続いたときだけにする
+4. **並行操作・二重実行**: 同じ会話へのマージの要求は、列に並べる部分を会話の直列処理で 1 つずつ扱う。マージ中のあいだに届いた要求は「マージしています。終わるまで待ってください。」で失敗し、マージ待ちのあいだに届いた要求は「マージ待ちです。順番が来るまで待ってください。」で失敗する。別の会話のマージが同時に来ても、列の処理をプロジェクトを単位にした排他で 1 件ずつにする。列に並べる操作は排他を待たない。列の先頭を取ってからマージが終わるまで、そのプロジェクトの次の会話は処理しない。先頭の会話が作業中なら、排他を離れて待ち、ほかの会話のマージを待たせない。列の処理の途中で別の会話が列に並ぶと、今の会話の後ろに並び、処理の終わりに列を確かめ直して続ける。手順 3 と 4 の間、または 5 の push の途中で止まったときの再試行は、`merge_commit` と既定ブランチの先端で再開位置を決める (手順 4)。push が成功して記録の前に止まったときは、同じコミットをもう一度 push しても fast-forward で成功する。マージ中のあいだは画面のマージの操作を出さず、`:merge` を実行してもメッセージ「マージしています。終わるまで待ってください。」を出して開始しない。別の端末で開いた画面にも同じマージ待ちの位置とマージ中の表示が出る。マージの途中に開発者の入力か `:status` で工程が変わったときは、承認の行と列の行が消え、進み具合も表示も消える。マージの手順 6 の確かめ直しで失敗し、push していなければ既定ブランチを戻す (既存の規則)。PR の自動マージとローカルのマージは同時に進めない。PR の自動マージが `creating`・`waiting_ci`・`fixing`・`merging` のいずれかか、`waiting_human` で開いている PR があるあいだはローカルのマージを受け付けない。ローカルのマージの記録があるあいだは PR の自動マージを受け付けない。PR の自動マージの処理は会話の直列処理と PR の確認の直列処理で 1 つずつ行い、修正を頼むのは会話が `idle` のときだけにする。同じ失敗で修正を頼むのは、PR の先頭のコミットが変わったか、別の確認で失敗が続いたときだけにする。マージが済んだときの片付けの依頼は、マージの記録と同じトランザクションで残し、画面のサーバーが知らせを受けたとき、ランナーとつなぎ直したとき、起動したときに処理する。片付けと、会話を閉じる操作・開発者の入力・worktree の作り直しの重なりは `features/worktree-terminal.md`「マージが済んだときの片付け」に従う
 5. **再表示時の整合**: 列に並べる操作と列の処理のあいだは、ランナーが `merge` の知らせを出し (列の位置が変わった会話も含む)、画面のサーバーが `inbox` と `conversation:<id>` の `changed` を出す。画面はそれを受けて一覧と会話を読み直す。会話の詳細と一覧は、つなぎ直したときと開き直したときに SQLite から最新の値を読む。5 秒ごとの一覧の読み直しでも追いつく
-6. **表示の寿命**: マージ待ちの表示は、列の行の `queued_at` が空になる (マージが始まるか、列から外れる) まで出す。マージ中の表示は進み具合が消えるまで、失敗の表示はもう一度マージするか承認の記録が変わるまで出す。`merged` の状態はマージが済んだ会話に残る。マージ承認の承認の行は、工程がマージ承認から離れたら消す (コンフリクトのときも消す)。マージが済んだ行は残す (会話の worktree を消すときの未 push の判定に使う)。列の行は、マージが済んだとき、失敗したとき、列から外れたときに消す (コンフリクトのときは `resolving_since` を残して残す)。マージ承認待ちの通知は、マージするか PRマージを押すか、会話に指示を送るか、工程が変わると消える (`features/inbox.md`「ほかの端末の通知を消す」)
+6. **表示の寿命**: マージ待ちの表示は、列の行の `queued_at` が空になる (マージが始まるか、列から外れる) まで出す。マージ中の表示は進み具合が消えるまで、失敗の表示はもう一度マージするか承認の記録が変わるまで出す。`merged` の状態はマージが済んだ会話に残る。マージ承認の承認の行は、工程がマージ承認から離れたら消す (コンフリクトのときも消す)。マージが済んだ行は残す (会話の worktree を消すときの未 push の判定に使う)。`cleanup_requested_at` は片付けの依頼が残っているあいだだけ入り、処理が終わると空になる。列の行は、マージが済んだとき、失敗したとき、列から外れたときに消す (コンフリクトのときは `resolving_since` を残して残す)。マージ承認待ちの通知は、マージするか PRマージを押すか、会話に指示を送るか、工程が変わると消える (`features/inbox.md`「ほかの端末の通知を消す」)
 7. **送る前のデータ**: マージ承認の知らせに、開発者の書きかけや届く前の指示は関係しない。承認の知らせを受けてからマージするまでのあいだに開発者の入力が記録されたら、`done` の知らせと同じく、承認を記録しない (控えた `seq` より後に開発者の入力があれば記録しない)。届く前の指示が預けられただけで記録に書かれていないときは承認を記録し、その指示が配達されたときに開発者の入力として実装へ戻す。進み具合と失敗の記録と列の位置に、開発者の書きかけや届く前の指示は関係しない
 8. **状態の移り変わり**: 工程は `merge_approval` から `done` (マージ) か `implement` (コンフリクト・開発者の入力) に移る。`merge_approval` のあいだに AI がほかの工程を知らせたら、その工程に移り、承認の行と列の行を消す (PR の自動マージの記録があるあいだは承認の行を消さない)。`:status` ではマージ承認を設定できないが、`:status` で別のステータスに変えるとマージ承認から離れて承認の行と列の行を消す (`merged_at` がある行は残す)。列の行は、`queued_at` があれば待ち、`queued_at` が空で `resolving_since` があれば衝突を解いている最中、どちらも空ならマージ中か処理の直前である。マージの状態は、承認の行と列の行から求める (`merged`・`merging`・`failed`・`queued`・無し)。`merging` は成功・コンフリクト・失敗で無し (または `merged`/`failed`) に移る。`failed` はもう一度マージすると `queued` に、承認の行が上書きか削除されると無しになる。`queued` は列の先頭を取ると `merging` に、列から外れると無しになる。`merged` は承認の行が上書きか削除されると無しになる。PR の自動マージの状態は `creating` から始まり、PR が結びつくと `waiting_ci`、CI の失敗かコンフリクトで `fixing`、修正の push を確認すると `waiting_ci`、CI がパスすると `merging` に移る。人間の判断待ちは `waiting_human` で、理由が解消するか、もう一度続けるか、開発者が入力すると `waiting_ci` か `creating` に戻る。完了・会話を閉じる・`:status`・開き直し・開いている PR が無いときの開発者の入力で行を消す
-9. **自動で進むこと**: マージは、開発者が列に並べたときと、AI が `auto_merge: true` を付けて知らせたときにだけ行う。工程の変化や起動をきっかけにしない。ただし、列に並んだままランナーが止まったときは、起動後に列の処理を続ける。作業中で待っていた会話は、番の終わりや裏のタスクの終わりに列の処理を起こす。番が終わる前にランナーが止まったときは、起動後に会話が止まった状態になるので、列の処理は失敗として残す。コンフリクトのときに会話の AI を始めるのは列の処理の一部として行う。マージが済んだときに元の会話の番を始めるのも、同じく列の処理の一部として行う (`child_merged`)。起動時の後始末は、途中で止まったマージの失敗を記録するだけで、マージをやり直さない。画面も失敗の表示を出しただけで、自動でやり直さない。PR の自動マージでは、開発者がボタンを押したときと、開発者がもう一度続けるか会話に入力したときにだけ AI を動かす。PR の確認と番の終わりで、PR の作成の確認、CI の失敗かコンフリクトの修正、CI がパスした PR のマージを進める。AI が PR の作成や修正の途中で質問しているあいだは進めない
+9. **自動で進むこと**: マージは、開発者が列に並べたときと、AI が `auto_merge: true` を付けて知らせたときにだけ行う。工程の変化や起動をきっかけにしない。ただし、列に並んだままランナーが止まったときは、起動後に列の処理を続ける。作業中で待っていた会話は、番の終わりや裏のタスクの終わりに列の処理を起こす。番が終わる前にランナーが止まったときは、起動後に会話が止まった状態になるので、列の処理は失敗として残す。コンフリクトのときに会話の AI を始めるのは列の処理の一部として行う。マージが済んだときに元の会話の番を始めるのも、同じく列の処理の一部として行う (`child_merged`)。起動時の後始末は、途中で止まったマージの失敗を記録するだけで、マージをやり直さない。画面も失敗の表示を出しただけで、自動でやり直さない。PR の自動マージでは、開発者がボタンを押したときと、開発者がもう一度続けるか会話に入力したときにだけ AI を動かす。PR の確認と番の終わりで、PR の作成の確認、CI の失敗かコンフリクトの修正、CI がパスした PR のマージを進める。AI が PR の作成や修正の途中で質問しているあいだは進めない。マージが済むと、画面のサーバーが worktree とブランチを消す。画面のサーバーが止まっていたときは、起動したときに消す
 10. **端末と画面をまたぐこと**: マージの操作と結果と列の位置はサーバーに 1 つだけ持ち、どの端末も同じ値を見る。マージの状態もサーバーに 1 つだけ持ち、どの端末も同じ段階と失敗の理由を見る。マージの要求を出した端末以外にも、`changed` で一覧と会話の更新を届ける
 11. **並びと数え方**: マージ承認のカードは、ほかの工程のカラムと同じく、会話を作った時刻の新しい順に並べる。マージ承認のカードの作業時間は `features/work-monitor.md`「作業の状況の求め方」で求める。マージ待ちとマージ中のカードもマージ承認のカラムで同じ並びのままにし、経過は `merging_started_at` から数える。列の順は `queued_at` の古い順 (同じ時刻なら行の追加順) とし、位置は 1 から数える。マージの操作の時間は作業時間に数えない
 12. **既存への波及**:
@@ -611,6 +615,9 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
     - `conversation_merge_approvals` を消すのは、AI の知らせ・開発者の入力・マージの操作 (コンフリクト) のランナーと、手動のステータスを変える画面のサーバーと、開き直す画面のサーバーである。PR の自動マージの記録があるあいだは、AI の知らせと開発者の入力で承認の行を消さない。書くプロセスの分担は `features/runtime.md`「書くプロセスの分担」に足す。`conversation_merge_queue` の行も同じ契機で消し、コンフリクトのときだけ `resolving_since` を残す
     - `conversation_merge_approvals` に `merge_failed_issues` の列を足し、`conversation_merge_queue` の表を足すと、移行 (`0051_merge_queue.sql`) と `src/shared/db/schema.ts`、`src/runner/modules/conversation/adapter/merge-approval-store.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts`、`src/server/modules/conversation/adapter/repository.ts` を合わせる。既存の行は列が空のままなので、見え方は変わらない
     - `conversation_parts` に `merge` を足すと、`src/shared/ipc.ts`、`src/runner/modules/conversation/usecase/runtime.ts`、`src/server/ws-hub.ts` の値とテストを合わせる
+    - `conversation_merge_approvals` に `cleanup_requested_at` の列を足すと、移行 (`0060_merge_cleanup.sql`) と `src/shared/db/schema.ts`、`src/runner/modules/conversation/adapter/merge-approval-store.ts`、`src/runner/modules/conversation/adapter/pr-merge-store.ts`、`src/server/modules/workspace/adapter/worktree-repository.ts` を合わせる。既存の行は列が空のままなので、見え方は変わらない
+    - 知らせ `merge_completed` を足すと、`src/shared/ipc.ts`、`src/runner/app.ts`、`src/server/runtime.ts` とテストを合わせる
+    - マージが済んだときの片付けを足すと、`src/runner/modules/conversation/adapter/merge-approval.integration.test.ts`、`src/runner/modules/conversation/adapter/pr-merge.integration.test.ts`、`src/server/modules/conversation/adapter/lifecycle-worktree.test.ts` に片付けの確認を足す。すでにマージが済んだ会話は依頼の列が空なので、アプリは後から消し直さない
     - 会話の詳細と一覧のカードに `merge` を足すと、`src/shared/conversation/api.ts`、`src/front/lib/conversation/types.ts`、`src/front/lib/inbox.test-support.ts`、一覧と会話のテストの見本を合わせる。`merge` に `queued` と `merged` を足すと、`src/shared/conversation/merge-status.test.ts`、`src/server/modules/inbox/usecase/build-inbox.test.ts`、`src/server/modules/inbox/adapter/*.test.ts`、`src/front/components/board/inbox-board.test.ts`、`src/front/phone/screens/ListScreens.test.tsx` を合わせる
     - `POST /api/conversations/:id/merge` の応答を `queued` に変えると、`src/front/lib/conversation/merge-approval.ts`、`src/front/lib/conversation/session.ts`、`src/front/lib/conversation/merge-command.ts`、`src/front/phone/screens/ConversationScreen.tsx` と、その単体テストを合わせる。E2E (`e2e/merge-approval.spec.ts`、`e2e/phone.spec.ts`) は、マージを押したあとカードが完了のカラムへ移るのを待ってから結果を確かめる形に変える
     - `docs/design/features/inbox.md`、`docs/design/features/phone.md`、`docs/design/features/runtime.md`、`docs/design/features/conversation.md`、`docs/design/features/conversation-stage.md`、`docs/design/DESIGN.md`、`docs/design/OVERVIEW.md`、`docs/design/USECASES.md` の記述と `docs/design/UI_SKETCH.html` の画面を合わせる
@@ -630,6 +637,13 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 | （US-093）AI が `merge_approval` を issue の番号つきで知らせると、承認の記録にその番号と worktree の HEAD が保存される | 結合 |
 | （US-093）会話の worktree に未コミットの変更が残っているあいだに AI が `merge_approval` を知らせると、ツールの失敗が返り、工程は変わらない | 結合 |
 | （US-093）マージ承認の会話で開発者がマージすると、会話のブランチが手元の既定ブランチへ squash merge され、issue が閉じられ、会話の工程が完了になる | 結合 |
+| （US-093）マージ承認の会話でマージが済むと、その会話の worktree とアプリが作ったブランチがローカルとリモートから消え、会話は完了の工程のまま残る | 結合 |
+| （US-093）PR の CI がパスしてマージが済むと、その会話の worktree とアプリが作ったブランチがローカルとリモートから消え、会話は完了の工程のまま残る | 結合 |
+| （US-093）設計から実装へ引き継いだ worktree で実装のマージが済むと、設計完了の工程で開いている設計の会話があっても、worktree とブランチは消え、設計の会話の作業ディレクトリはプロジェクトのディレクトリに移る | 結合 |
+| （US-093）マージが済んだあと、片付ける前に開発者が会話に入力を送ると、worktree とブランチは消えない | 結合 |
+| （US-093）マージが済んで片付ける前に画面のサーバーが止まったときは、起動したあとに worktree とブランチが消える | 結合 |
+| （US-093）マージが済んだときの片付けが worktree の排他を持っているあいだに開発者が入力を送ると、送信は「worktree を削除しています。完了してから、もう一度操作してください」で断られ、そのあと送り直すと worktree を作り直して届く | 結合 |
+| （US-093）マージが済んだときの片付けでブランチを残したときは、画面に新しいメッセージを出さず、画面のサーバーのログに理由を残す | 結合 |
 | （US-093）マージ承認の会話で開発者がマージすると、その会話はプロジェクトのマージ待ちの列に並び、並べた位置が応答と会話の状態と一覧のカードに入る | 結合 |
 | （US-093）マージ待ちの会話の画面には「マージ待ちです (<位置>番目)」が、一覧のカードには「マージ待ち (<位置>番目)」が、スマホの一覧の行には「マージ待ち (<位置>番目)」が表示される | 単体 |
 | （US-093）同じプロジェクトの複数の会話が列に並ぶと、並んだ順に 1 件ずつマージされ、前の会話のマージが失敗しても次の会話のマージが進む | 結合 |
@@ -703,6 +717,7 @@ PR #<番号> が既定ブランチ <名前> とコンフリクトしています
 - origin は、一時ディレクトリに作った本物の bare リポジトリで確かめる。origin の先端を進める変更は、別の clone から push して作る
 - 進み具合の段階は、git と gh の偽物が返るまで待たせて、段階と issue の番号が変わることを確かめる
 - 単体は、マージの状態を持たせた会話とカード、マージの状態を返す偽の API で確かめる
+- 結合 (片付け): マージの記録と同じトランザクションで `cleanup_requested_at` が入ることと、知らせ `merge_completed` を受けた画面のサーバーが worktree とブランチを消すことを確かめる。設計完了の会話が同じ worktree を作業ディレクトリにしていても消えることを確かめる。会話に入力が届いたときと閉じたときは消えないこと、画面のサーバーの起動時に依頼の列が残っていれば処理することも確かめる。片付けが worktree の排他を持っているあいだに送った入力が 409 で断られ、そのあと送り直すと worktree を作り直して届くことも確かめる。ブランチを残したときは、画面に新しいメッセージを出さずに画面のサーバーのログに理由が残ることを確かめる
 
 E2E 対象動線: （US-093）PC のマージ承認の会話の画面で「マージ」ボタンを押すと、確認なしで会話がマージされる
 

@@ -53,12 +53,17 @@ async function fixture() {
     git: () => ({ ...fake.runnerPorts(), implementation: fakeImplementationGit(fake, project) }),
   });
   let connected = false;
+  let lifecycle: ReturnType<typeof createLifecycleDependencies> | undefined;
   const link = new RunnerLink({
     socket: environment.socket,
     log: () => {},
-    notice: () => {},
+    notice: (notice) => {
+      if (notice.kind === "merge_completed")
+        void lifecycle?.mergeCleanup?.processConversation(notice.conversation_id);
+    },
     connection: (value) => {
       connected = value;
+      if (value) void lifecycle?.mergeCleanup?.processPending();
     },
   });
   let linked = true;
@@ -67,10 +72,14 @@ async function fixture() {
     linked = false;
     link.stop();
   };
+  const logs: { conversationId?: string; message: string }[] = [];
+  const inboxChanges: string[][] = [];
+  const workspaceChanged: string[][] = [];
+  const lifecycleChanged: { projectId: string; conversationIds: string[] }[] = [];
   let beforeComplete: (() => void) | undefined;
   const worktrees = createWorktreeDependencies(() => serverDb, {
     git: fake.worktreePort(),
-    inboxChanged: () => {},
+    inboxChanged: (projectIds) => inboxChanges.push(projectIds),
   });
   const preparation = new WorktreePreparationRunner({
     database: () => serverDb,
@@ -92,6 +101,23 @@ async function fixture() {
     },
     serial: (_id, run) => run(),
   });
+  lifecycle = createLifecycleDependencies({
+    database: () => serverDb,
+    now: () => closedAt,
+    runner: {
+      forward: async (method, path, input) => {
+        if (path.endsWith("/release/complete")) beforeComplete?.();
+        return link.forward(method, path, input);
+      },
+    },
+    git: fake.closingPort(),
+    worktrees,
+    log: (entry) => logs.push({ conversationId: entry.conversation_id, message: entry.message }),
+    withdraw: async () => {},
+    changed: (projectId, ids) => lifecycleChanged.push({ projectId, conversationIds: ids }),
+    conversationChanged: () => {},
+    workspaceChanged: (ids) => workspaceChanged.push(ids),
+  });
   const app = createApp({
     build: "test",
     conversations: {
@@ -107,22 +133,7 @@ async function fixture() {
     },
     worktrees,
     worktreePreparation: preparation,
-    lifecycle: createLifecycleDependencies({
-      database: () => serverDb,
-      now: () => closedAt,
-      runner: {
-        forward: async (method, path, input) => {
-          if (path.endsWith("/release/complete")) beforeComplete?.();
-          return link.forward(method, path, input);
-        },
-      },
-      git: fake.closingPort(),
-      worktrees,
-      log: () => {},
-      withdraw: async () => {},
-      changed: () => {},
-      conversationChanged: () => {},
-    }),
+    lifecycle,
   });
   cleanups.push(async () => {
     await preparation.shutdown();
@@ -208,6 +219,53 @@ async function fixture() {
     serverDb.sqlite
       .prepare("SELECT COUNT(*) AS count FROM conversation_events WHERE conversation_id=?")
       .get(id);
+  const stageRow = (id: string) =>
+    serverDb.sqlite
+      .prepare("SELECT stage, cwd, worktree_id, removed_worktree_id FROM conversations WHERE id=?")
+      .get(id) as {
+      stage: string | null;
+      cwd: string;
+      worktree_id: string | null;
+      removed_worktree_id: string | null;
+    };
+  const requestAt = (id: string) =>
+    (
+      serverDb.sqlite
+        .prepare(
+          "SELECT cleanup_requested_at AS at FROM conversation_merge_approvals WHERE conversation_id=?",
+        )
+        .get(id) as { at: number | null } | undefined
+    )?.at ?? null;
+  const markMerged = (
+    chat: { id: string; path: string; worktreeId: string },
+    options: { commit?: string } = {},
+  ) => {
+    const record = serverDb.sqlite
+      .prepare("SELECT branch FROM worktrees WHERE id=?")
+      .get(chat.worktreeId) as { branch: string };
+    serverDb.sqlite
+      .prepare(
+        "UPDATE conversations SET stage='done', stage_changed_at=?, stage_manual=0 WHERE id=?",
+      )
+      .run(closedAt, chat.id);
+    serverDb.sqlite
+      .prepare(
+        `INSERT INTO conversation_merge_approvals
+           (conversation_id,worktree_id,branch,"commit",issues,created_at,merged_at,cleanup_requested_at)
+         VALUES (?,?,?,?, '[]', 100, ?, ?)
+         ON CONFLICT(conversation_id) DO UPDATE SET
+           merged_at = excluded.merged_at,
+           cleanup_requested_at = excluded.cleanup_requested_at`,
+      )
+      .run(
+        chat.id,
+        chat.worktreeId,
+        record.branch,
+        options.commit ?? fake.head(chat.path),
+        closedAt,
+        closedAt,
+      );
+  };
   return {
     project,
     fake,
@@ -221,12 +279,25 @@ async function fixture() {
     restoreRow,
     liveWorktrees,
     runner,
+    lifecycle: lifecycle!,
+    logs,
+    inboxChanges,
+    workspaceChanged,
+    lifecycleChanged,
+    markMerged,
+    requestAt,
+    stageRow,
     forward: (method: string, path: string, input?: unknown) => link.forward(method, path, input),
     removedAt,
     eventCount,
     async disconnect() {
       disconnect();
       await expect.poll(() => connected).toBe(false);
+    },
+    async reconnect() {
+      linked = true;
+      link.start();
+      await expect.poll(() => connected).toBe(true);
     },
     beforeComplete(callback: () => void) {
       beforeComplete = callback;
@@ -344,10 +415,12 @@ it.each([
   },
 );
 
-it("worktree の中で別のブランチに切り替え、アプリが作ったブランチに未 push のコミットを残した会話を閉じると、worktree は消え、残したブランチと理由が応答に入る", async () => {
+it("worktree の中で別のブランチに切り替え、アプリが作ったブランチに既定ブランチに入っていない変更を残して会話を閉じると、worktree は消え、そのブランチはローカルにもリモートにも残り、残した理由が表示される", async () => {
   const f = await fixture();
+  f.fake.addRemote(f.project);
   const chat = await f.start({ kind: "new_worktree", name: "kept-branch" });
-  const head = f.fake.commit(chat.path, "未 push の作業", { "work.ts": "draft\n" });
+  const head = f.fake.commit(chat.path, "未マージの作業", { "work.ts": "draft\n" });
+  f.fake.pushCommit(f.project, "kept-branch", head);
   f.fake.checkout(chat.path, { branch: "other" });
   f.fake.reset(chat.path, "refs/heads/main");
 
@@ -359,11 +432,14 @@ it("worktree の中で別のブランチに切り替え、アプリが作った�
         name: "kept-branch",
         result: "removed",
         message: null,
-        keptBranch: { name: "kept-branch", message: "未 push のコミットがあるため残しました" },
+        keptBranch: { name: "kept-branch", message: "マージされていない変更があるため残しました" },
       },
     },
   });
-  expect(f.fake.branchHead(f.project, "kept-branch")).toBe(head);
+  expect({
+    local: f.fake.branchHead(f.project, "kept-branch"),
+    remote: f.fake.remoteHeadOf(f.project, "kept-branch"),
+  }).toEqual({ local: head, remote: head });
 });
 
 it("git でロックされた worktree で動く会話を閉じると、worktree を残し、ロックの理由を返す", async () => {
@@ -868,4 +944,294 @@ it("CLI の引き継ぎに使った worktree は、最後の別の会話を閉�
       )
       .get(),
   ).toEqual({ state: "detached", conversation_id: null, fork_session_id: "fork" });
+});
+
+it("（US-065）origin のブランチが手元と同じ先端のときは、会話を閉じると worktree とブランチがローカルとリモートから消える", async () => {
+  const f = await fixture();
+  f.fake.addRemote(f.project);
+  const chat = await f.start({ kind: "new_worktree", name: "remote-clean" });
+  f.fake.pushCommit(f.project, "remote-clean", f.fake.branchHead(f.project, "remote-clean")!);
+
+  expect(await f.close(chat.id)).toEqual({
+    status: 200,
+    body: {
+      closedAt,
+      worktree: { name: "remote-clean", result: "removed", message: null, keptBranch: null },
+    },
+  });
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    branches: f.fake.branches(f.project),
+    remote: f.fake.remoteBranches(f.project),
+  }).toEqual({ worktrees: [f.project], branches: ["main"], remote: ["main"] });
+});
+
+it("（US-065）アプリが作ったブランチのリモートの先端が手元と違うときは、会話を閉じてもそのブランチはローカルにもリモートにも残り、残した理由が表示される", async () => {
+  const f = await fixture();
+  f.fake.addRemote(f.project);
+  const chat = await f.start({ kind: "new_worktree", name: "remote-diff" });
+  const head = f.fake.branchHead(f.project, "remote-diff")!;
+  f.fake.pushCommit(f.project, "remote-diff", head);
+  const remote = f.fake.commitOnRemote(f.project, "remote-diff", "リモートの変更");
+
+  expect(await f.close(chat.id)).toEqual({
+    status: 200,
+    body: {
+      closedAt,
+      worktree: {
+        name: "remote-diff",
+        result: "removed",
+        message: null,
+        keptBranch: {
+          name: "remote-diff",
+          message: "リモートのブランチが手元のブランチと違うため残しました",
+        },
+      },
+    },
+  });
+  expect({
+    local: f.fake.branchHead(f.project, "remote-diff"),
+    remote: f.fake.remoteHeadOf(f.project, "remote-diff"),
+  }).toEqual({ local: head, remote });
+});
+
+it("（US-065）origin に届かないときは、会話を閉じてもブランチをローカルにもリモートにも残し、git の 1 行を添える", async () => {
+  const f = await fixture();
+  f.fake.addRemote(f.project);
+  const chat = await f.start({ kind: "new_worktree", name: "remote-error" });
+  const head = f.fake.branchHead(f.project, "remote-error")!;
+  f.fake.pushCommit(f.project, "remote-error", head);
+  f.fake.failNext("remoteBranchTip", "fatal: could not read from remote");
+
+  expect(await f.close(chat.id)).toEqual({
+    status: 200,
+    body: {
+      closedAt,
+      worktree: {
+        name: "remote-error",
+        result: "removed",
+        message: null,
+        keptBranch: {
+          name: "remote-error",
+          message: "ブランチを消せませんでした: fatal: could not read from remote",
+        },
+      },
+    },
+  });
+  expect({
+    local: f.fake.branchHead(f.project, "remote-error"),
+    remote: f.fake.remoteHeadOf(f.project, "remote-error"),
+  }).toEqual({ local: head, remote: head });
+});
+
+it("（US-065）アプリが作っていないブランチで作った worktree を閉じると、worktree は消え、ブランチは残る", async () => {
+  const f = await fixture();
+  f.fake.branch(f.project, "existing");
+  const chat = await f.start({ kind: "new_worktree", name: "existing" });
+
+  expect(await f.close(chat.id)).toEqual({
+    status: 200,
+    body: {
+      closedAt,
+      worktree: { name: "existing", result: "removed", message: null, keptBranch: null },
+    },
+  });
+  expect(f.fake.branches(f.project)).toEqual(["existing", "main"]);
+});
+
+it("（US-093）マージが済むと、知らせを受けた画面のサーバーが worktree とアプリが作ったブランチをローカルとリモートから消し、会話は完了の工程のまま残る", async () => {
+  const f = await fixture();
+  f.fake.addRemote(f.project);
+  const chat = await f.start({ kind: "new_worktree", name: "merged-clean" });
+  f.fake.pushCommit(f.project, "merged-clean", f.fake.branchHead(f.project, "merged-clean")!);
+  f.markMerged(chat);
+  const events = f.eventCount(chat.id);
+
+  f.runner.changes.publish({ kind: "merge_completed", conversation_id: chat.id });
+  await expect.poll(() => f.stageRow(chat.id).worktree_id).toBeNull();
+  await expect.poll(() => f.requestAt(chat.id)).toBeNull();
+
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    branches: f.fake.branches(f.project),
+    remote: f.fake.remoteBranches(f.project),
+    row: f.stageRow(chat.id),
+    events: f.eventCount(chat.id),
+    workspaceChanged: f.workspaceChanged,
+    lifecycleChanged: f.lifecycleChanged,
+    inboxChanges: f.inboxChanges.filter((ids) => ids.includes("p")),
+  }).toEqual({
+    worktrees: [f.project],
+    branches: ["main"],
+    remote: ["main"],
+    row: {
+      stage: "done",
+      cwd: f.project,
+      worktree_id: null,
+      removed_worktree_id: chat.worktreeId,
+    },
+    events,
+    workspaceChanged: [[chat.id]],
+    lifecycleChanged: [{ projectId: "p", conversationIds: [chat.id] }],
+    inboxChanges: [["p"]],
+  });
+});
+
+it("（US-093）設計完了の工程で開いている設計の会話があっても、実装のマージが済むと worktree とブランチは消え、設計の会話の作業ディレクトリはプロジェクトのディレクトリに移る", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "design-shared" });
+  const insert = f.serverDb.sqlite.prepare(
+    "INSERT INTO conversations (id,project_id,kind,parent_conversation_id,title,cwd,worktree_id,run_state,stage) VALUES (?,'p',?,?,?,?,?,'idle',?)",
+  );
+  insert.run("design", "chat", null, "設計の会話", chat.path, chat.worktreeId, "design_completed");
+  insert.run("thread", "thread", "design", "スレッド", chat.path, chat.worktreeId, null);
+  f.markMerged(chat);
+
+  f.runner.changes.publish({ kind: "merge_completed", conversation_id: chat.id });
+  await expect.poll(() => f.stageRow(chat.id).worktree_id).toBeNull();
+
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    branches: f.fake.branches(f.project),
+    design: f.stageRow("design"),
+    thread: f.stageRow("thread"),
+  }).toEqual({
+    worktrees: [f.project],
+    branches: ["main"],
+    design: {
+      stage: "design_completed",
+      cwd: f.project,
+      worktree_id: null,
+      removed_worktree_id: chat.worktreeId,
+    },
+    thread: {
+      stage: null,
+      cwd: f.project,
+      worktree_id: null,
+      removed_worktree_id: chat.worktreeId,
+    },
+  });
+});
+
+it("（US-093）マージが済んだあと、片付ける前に開発者が会話に入力を送ると、worktree とブランチは消えない", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "input-keeps" });
+  f.markMerged(chat);
+
+  await f.send(chat.id, "続きをお願いします");
+
+  expect({ stage: f.stageRow(chat.id).stage, request: f.requestAt(chat.id) }).toEqual({
+    stage: "reply",
+    request: null,
+  });
+  f.runner.changes.publish({ kind: "merge_completed", conversation_id: chat.id });
+  await f.lifecycle.mergeCleanup!.processConversation(chat.id);
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    branches: f.fake.branches(f.project),
+    row: f.stageRow(chat.id),
+  }).toEqual({
+    worktrees: [f.project, chat.path],
+    branches: ["input-keeps", "main"],
+    row: {
+      stage: "reply",
+      cwd: chat.path,
+      worktree_id: chat.worktreeId,
+      removed_worktree_id: null,
+    },
+  });
+});
+
+it("（US-093）マージが済んで片付ける前に画面のサーバーが止まったときは、つなぎ直したあとに worktree とブランチが消える", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "reconnect-clean" });
+  f.markMerged(chat);
+
+  await f.disconnect();
+  await f.reconnect();
+
+  await expect.poll(() => f.stageRow(chat.id).worktree_id).toBeNull();
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    branches: f.fake.branches(f.project),
+    request: f.requestAt(chat.id),
+  }).toEqual({ worktrees: [f.project], branches: ["main"], request: null });
+});
+
+it("（US-093）マージが済んだときの片付けが worktree の排他を持っているあいだに開発者が入力を送ると、送信は断られ、そのあと送り直すと worktree を作り直して届く", async () => {
+  const f = await fixture();
+  const chat = await f.start({ kind: "new_worktree", name: "busy-clean" });
+  f.markMerged(chat);
+  const lease = createWorktreeActivity(f.serverDb.directories.state)
+    .acquire([chat.worktreeId])
+    ._unsafeUnwrap();
+
+  const busy = await f.request("POST", `/conversations/${chat.id}/messages`, {
+    text: "続きをお願いします",
+    clientMessageId: "busy-1",
+    images: [],
+    mode: "send",
+  });
+  lease.release();
+
+  expect(busy).toEqual({
+    status: 409,
+    body: {
+      error: {
+        code: "conflict",
+        message: "worktree を削除しています。完了してから、もう一度操作してください",
+      },
+    },
+  });
+  f.runner.changes.publish({ kind: "merge_completed", conversation_id: chat.id });
+  await expect.poll(() => f.stageRow(chat.id).worktree_id).toBeNull();
+  await f.send(chat.id, "続きをお願いします");
+  const restored = f.restoreRow(chat.id);
+  expect({
+    cwd: restored.cwd,
+    worktree: restored.worktree_id === chat.worktreeId ? "old" : "new",
+    removed_worktree_id: restored.removed_worktree_id,
+    branch: f.fake.currentBranch(chat.path),
+    opened: f.sdk.opened.at(-1)?.cwd,
+  }).toEqual({
+    cwd: chat.path,
+    worktree: "new",
+    removed_worktree_id: null,
+    branch: "busy-clean",
+    opened: chat.path,
+  });
+});
+
+it("（US-093）マージが済んだときの片付けでブランチを残したときは、画面に新しいメッセージを出さず、画面のサーバーのログに理由を残す", async () => {
+  const f = await fixture();
+  f.fake.addRemote(f.project);
+  const chat = await f.start({ kind: "new_worktree", name: "kept-clean" });
+  const head = f.fake.commit(chat.path, "未マージの作業", { "work.ts": "draft\n" });
+  f.fake.pushCommit(f.project, "kept-clean", head);
+  f.fake.checkout(chat.path, { branch: "other" });
+  f.fake.reset(chat.path, "refs/heads/main");
+  f.markMerged(chat, { commit: f.fake.branchHead(f.project, "main")! });
+  const events = f.eventCount(chat.id);
+
+  f.runner.changes.publish({ kind: "merge_completed", conversation_id: chat.id });
+  await expect.poll(() => f.stageRow(chat.id).worktree_id).toBeNull();
+
+  expect({
+    worktrees: f.fake.worktreePaths(f.project),
+    local: f.fake.branchHead(f.project, "kept-clean"),
+    remote: f.fake.remoteHeadOf(f.project, "kept-clean"),
+    events: f.eventCount(chat.id),
+    logs: f.logs
+      .filter(({ conversationId }) => conversationId === chat.id)
+      .map(({ message }) => message),
+  }).toEqual({
+    worktrees: [f.project],
+    local: head,
+    remote: head,
+    events,
+    logs: [
+      "マージが済んだときの片付けでブランチ kept-clean は残しました: マージされていない変更があるため残しました",
+      "マージが済んだときの片付けで worktree を消しました。",
+    ],
+  });
 });

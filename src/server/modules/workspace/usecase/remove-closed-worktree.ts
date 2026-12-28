@@ -47,6 +47,7 @@ export async function removeClosedWorktree(
       return { name, result: "blocked", message: backgroundRetainedMessage, keptBranch: null };
     case "protected":
     case "reopened":
+    case "none":
       return null;
   }
 }

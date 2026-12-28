@@ -132,7 +132,7 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `conversations` の `agent`、`api_provider`、`model_override` | ランナー | 会話の作成時と設定の変更時に書く。変更の記録と会話の値を同時に確定する (`features/agent.md`「会話の設定」) |
 | `conversations` の `status_line` | ランナー | 会話の実行の知らせから決まる (`features/status-line.md`「値の持ち方」) |
 | `conversations` の `stage`、`stage_changed_at`、`stage_manual` | ランナー、画面のサーバー | ランナーは AI の知らせ、設計の完了、マージの操作で書き (`features/conversation-stage.md`「AI が知らせる工程」、`features/merge-approval.md`)、完了かペンディングの会話に開発者の入力が届くと、`done` か `pending` を条件に応答へ戻し、マージ承認の会話に開発者の入力が届くと `merge_approval` を条件に実装へ戻して、手動で設定した印を外す。画面のサーバーは、開発者が `:status` でステータスを変えたときと、開き直すときに書く (表の下の、2 つのプロセスが書く列) |
-| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト・`merge_failed_issues`) と開発者の入力で行を書き・消す。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
+| `conversation_merge_approvals` | ランナー、画面のサーバー | ランナーが AI の知らせとマージの操作 (進み具合・失敗・コンフリクト・`merge_failed_issues`) と開発者の入力で行を書き・消す。マージが済んだときは、記録と同じトランザクションで `cleanup_requested_at` に入れ、完了の会話に開発者の入力が届いて工程を `reply` に戻すときは、同じトランザクションで `cleanup_requested_at` を空にする。画面のサーバーは、手動のステータスを変えてマージ承認から離れるときと、開き直しで工程がマージ承認のときに行を消し、片付けの処理が終わったときに `cleanup_requested_at` を空にする (`features/merge-approval.md`、`features/worktree-terminal.md`「マージが済んだときの片付け」) |
 | `conversation_merge_queue` | ランナー、画面のサーバー | ランナーが列に並べる操作、列の処理、衝突の記録、AI の知らせ (自動でマージし直す)、開発者の入力で行を書き・消す。画面のサーバーは、会話を閉じたときと、手動のステータスを変えたとき (マージ承認から離れたときと衝突を解いている最中のとき) と、開き直しで工程がマージ承認のときに行を消す (`features/merge-approval.md`) |
 | `conversations` の `last_read_seq`、`last_position` | 画面のサーバー | 開発者の操作で決まる |
 | `conversations` の `closed_at` | 画面のサーバー | 開発者の操作で決まる (`features/conversation-lifecycle.md`) |
@@ -318,6 +318,7 @@ type RunnerNotice =
   | { kind: "usage_windows"; windows: UsageWindows } // features/status-line.md「値の持ち方」
   | { kind: "project"; project_id: string }
   | { kind: "conversations_deleted"; conversations: { conversation_id: string; project_id: string }[]; notifications: { conversation_id: string; ids: string[] }[] }
+  | { kind: "merge_completed"; conversation_id: string } // features/worktree-terminal.md「マージが済んだときの片付け」
   | { kind: "improvement"; improvement_id: string } // features/improvements.md「改善案の持ち方と状態」
   | { kind: "improvement_state" } // features/lessons.md「回」
   | { kind: "schedule" } // features/scheduled-tasks.md「配信と更新」
@@ -337,6 +338,7 @@ type RunnerNotice =
 - タイムラインの更新を保存したときも、`conversation_parts` (`timeline`) を出す (`features/work-monitor.md`「タイムラインの更新」)。この知らせのために会話のイベント番号を進めない
 - `notice` は、開発者に知らせる AI 側の出来事である。例: 預けた指示の画像が見つからず外して届けた。画面のサーバーは、これを AI 側の知らせの通知にする (`features/notices.md`「AI 側の知らせ」)。同じ処理で会話を失敗 (`failed`) か `stopped` (`error`) に移すときは送らない。失敗は判断待ちの通知で知らせるためである
 - `conversations_deleted` は、ランナーが消費済みの閉じた会話を削除したときに出す。`conversations` は消した会話とそのプロジェクト、`notifications` は消す前に読んだ、その会話を対象とする通知の ID である。画面のサーバーは、`notifications` の ID をそのまま使って push を取り下げて `notification_dismissed` を配信し、配信の `inbox` に消した会話の ID とプロジェクトの ID の `changed` を送る。通知の行はもう消えているので、行を引き直さない (`features/operations.md`「データの削除」)
+- `merge_completed` は、マージ承認のローカルマージか PR の自動マージが済んだとき (マージの記録を確定したとき) に出す。画面のサーバーは、その会話の片付けの依頼を処理する。起動したときと、ランナーとつなぎ直したときも、依頼の列が残っていれば処理する (`features/worktree-terminal.md`「マージが済んだときの片付け」)
 - 知らせには番号を振らない。画面のサーバーは、つなぎ直したときに、購読中の対象を SQLite から読み直す (「配信」)。知らせが欠けても記録は欠けない
 
 ### 会話の記録の種類
@@ -1599,6 +1601,7 @@ git は、外界の中でテストが最も多く起動するもの (1 回の実
 | `src/shared/workspace/git-cli.ts` | `fetch`、`worktree prune`、会話を閉じる前の確認の `rev-list --count @{u}..HEAD` と `remote` (同じ関数が呼ぶ `status --untracked-files=all`、`rev-parse --verify --quiet`、`rev-list --count HEAD --not --remotes` も一緒に通る)、プロジェクトのブランチの有無を確かめる `rev-parse --verify --quiet <参照>^{commit}` | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | 未 push の数え方 (`features/worktree-terminal.md`「消す」の 1〜4) の `cherry` と `merge-tree --write-tree`。merge は利用者の merge driver・属性・`merge.default` の設定を使わない | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | ブランチを消す `update-ref -d <参照> <先端>` と `config --remove-section branch.<名前>` (`features/worktree-terminal.md`「ブランチを消す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
+| `src/shared/workspace/git-cli.ts` | リモートのブランチの先端を読む `ls-remote --heads origin refs/heads/<名前>`、先端を条件にリモートのブランチを消す `push --force-with-lease=refs/heads/<名前>:<先端> origin --delete <名前>` (成功すると手元の追跡ブランチも消える。先端が違うと `stale info` で断られる)、既定ブランチに入っていないコミットを数える `rev-list <先端> --not refs/heads/<既定ブランチ> refs/remotes/origin/<既定ブランチ> <マージ済みの PR の head_commit>... <マージ承認済みのコミット>...` (`features/worktree-terminal.md`「ブランチを消す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/shared/workspace/git-cli.ts` | 消した worktree を作り直すときに、リモートに同じ名前のブランチがあるかを読む `for-each-ref --count=1 refs/remotes/*/<名前>` (`features/worktree-terminal.md`「消した worktree を作り直す」) | `src/server/modules/workspace/adapter/git-cli.test.ts` |
 | `src/server/modules/workspace/adapter/rg.ts` | `check-ignore --no-index` | `src/server/modules/workspace/adapter/rg.test.ts` |
 | `src/shared/workspace/git-cli.ts` | 入力欄の `@` の候補のディレクトリの API が、作業ディレクトリの中で .gitignore で除く名前を判定する `check-ignore -z --stdin` | `src/server/modules/workspace/adapter/directory-routes.test.ts` |

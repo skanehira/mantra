@@ -58,6 +58,23 @@ export interface WorktreeGitPort {
     tip: string,
     mergedPrHeads?: string[],
   ): Promise<Result<number, WorktreeError>>;
+  unmergedAt(
+    project: WorktreeProject,
+    tip: string,
+    mergedPrHeads?: string[],
+  ): Promise<Result<number, WorktreeError>>;
+  hasOrigin(cwd: string): Promise<Result<boolean, WorktreeError>>;
+  remoteBranchTip(
+    cwd: string,
+    branch: string,
+    signal?: AbortSignal,
+  ): Promise<Result<string | null, { message: string; timedOut?: boolean }>>;
+  deleteRemoteBranch(
+    cwd: string,
+    branch: string,
+    tip: string,
+    signal?: AbortSignal,
+  ): Promise<Result<void, { changed: boolean; message: string; timedOut?: boolean }>>;
   deleteBranch(
     cwd: string,
     branch: string,

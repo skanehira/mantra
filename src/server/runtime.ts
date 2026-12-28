@@ -276,15 +276,47 @@ export async function initializeRuntime(
       notice: (notice) => {
         if (notice.kind === "conversation")
           conversationDependencies?.repository.reconcileSecretAnswers(notice.conversation_id);
+        if (notice.kind === "merge_completed") {
+          const cleanup = getLifecycleDependencies().mergeCleanup;
+          void cleanup?.processConversation(notice.conversation_id).catch((error) => {
+            writeRuntimeLog({
+              level: "warn",
+              component: "server.worktree",
+              conversation_id: notice.conversation_id,
+              message: "マージが済んだときの片付けに失敗しました。",
+              error,
+            });
+          });
+        }
         hub?.notice(notice, false);
       },
       connection: (connected) => {
-        if (connected) conversationDependencies?.repository.reconcileSecretAnswers();
+        if (connected) {
+          conversationDependencies?.repository.reconcileSecretAnswers();
+          const cleanup = getLifecycleDependencies().mergeCleanup;
+          void cleanup?.processPending().catch((error) => {
+            writeRuntimeLog({
+              level: "warn",
+              component: "server.worktree",
+              message: "マージが済んだときの片付けに失敗しました。",
+              error,
+            });
+          });
+        }
         hub?.connection(connected);
       },
     });
     runner.start();
     getWorktreePreparationRunner().recover();
+    const mergeCleanup = getLifecycleDependencies().mergeCleanup;
+    void mergeCleanup?.processPending().catch((error) => {
+      writeRuntimeLog({
+        level: "warn",
+        component: "server.worktree",
+        message: "マージが済んだときの片付けに失敗しました。",
+        error,
+      });
+    });
     return ok(undefined);
   })();
   const result = await initializing;
@@ -405,6 +437,13 @@ export function getLifecycleDependencies(): LifecycleDependencies {
       ...(worktreeGit && { git: worktreeGit }),
       terminals: terminalSessions,
       inboxChanged: (projectIds) => getWsHub().inbox([], projectIds, false),
+      log: (message, error) =>
+        writeRuntimeLog({
+          level: "warn",
+          component: "server.worktree",
+          message,
+          ...(error === undefined ? {} : { error }),
+        }),
     }),
     log: writeRuntimeLog,
     now,
@@ -421,6 +460,14 @@ export function getLifecycleDependencies(): LifecycleDependencies {
     mergeChanged: (ids) =>
       ids.forEach((id) =>
         getWsHub().notice({ kind: "conversation_parts", conversation_id: id, parts: ["merge"] }),
+      ),
+    workspaceChanged: (ids) =>
+      ids.forEach((id) =>
+        getWsHub().notice({
+          kind: "conversation_parts",
+          conversation_id: id,
+          parts: ["workspace"],
+        }),
       ),
     serial: conversationSerial,
   });

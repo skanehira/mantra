@@ -687,6 +687,8 @@ export async function startRunnerApp(options: {
       now: () => clock.now(),
       clock,
       gate: updateGate,
+      mergeCompleted: (conversationId) =>
+        changes.publish({ kind: "merge_completed", conversation_id: conversationId }),
       log: (conversationId, message, error) =>
         log({
           level: "warn",
@@ -717,6 +719,8 @@ export async function startRunnerApp(options: {
       now: () => clock.now(),
       clock,
       gate: updateGate,
+      mergeCompleted: (conversationId) =>
+        changes.publish({ kind: "merge_completed", conversation_id: conversationId }),
       log: (conversationId, message, error) =>
         log({
           level: "warn",

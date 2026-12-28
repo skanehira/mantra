@@ -374,9 +374,9 @@ export function createPrMergeStore(sqlite: Database.Database): PrMergeStore {
             .run(at, conversationId, row.url);
         sqlite
           .prepare(
-            "UPDATE conversation_merge_approvals SET merged_at = ? WHERE conversation_id = ?",
+            "UPDATE conversation_merge_approvals SET merged_at = ?, cleanup_requested_at = ? WHERE conversation_id = ?",
           )
-          .run(at, conversationId);
+          .run(at, at, conversationId);
         sqlite
           .prepare(
             "UPDATE conversations SET stage = 'done', stage_changed_at = ?, stage_manual = 0 WHERE id = ?",

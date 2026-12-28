@@ -70,26 +70,87 @@ const removable: BranchRemovalInput = {
   branchCreated: true,
   tip: "tip",
   openedElsewhere: false,
-  unpushedCount: 0,
+  unmergedCount: 0,
+  origin: false,
+  remoteTip: null,
+  failure: null,
+  changed: false,
 };
 
 describe("worktree を消したあとにブランチを消すかの判定", () => {
   it.each<[string, Partial<BranchRemovalInput>, ReturnType<typeof branchRemoval>]>([
     [
       "アプリが作っていないブランチは何もしない",
-      { branchCreated: false, openedElsewhere: true, unpushedCount: 1 },
+      { branchCreated: false, openedElsewhere: true, unmergedCount: 1 },
       { action: "none" },
     ],
-    ["ブランチが無ければ何もしない", { tip: null, openedElsewhere: true }, { action: "none" }],
+    [
+      "ブランチが無ければ何もしない",
+      { tip: null, openedElsewhere: true, unmergedCount: 1 },
+      { action: "none" },
+    ],
     [
       "ほかの worktree が開いていれば残す",
-      { openedElsewhere: true, unpushedCount: 1 },
+      { openedElsewhere: true, unmergedCount: 1 },
       { action: "keep", message: "ほかの worktree で開いているため残しました" },
     ],
     [
-      "先端に未 push のコミットがあれば残す",
-      { unpushedCount: 1 },
-      { action: "keep", message: "未 push のコミットがあるため残しました" },
+      "既定ブランチに入っていないコミットがあれば残す",
+      { unmergedCount: 1, origin: true, remoteTip: "other" },
+      { action: "keep", message: "マージされていない変更があるため残しました" },
+    ],
+    [
+      "リモートの先端が手元と違えば残す",
+      { origin: true, remoteTip: "other", failure: "fatal: x" },
+      { action: "keep", message: "リモートのブランチが手元のブランチと違うため残しました" },
+    ],
+    [
+      "確かめているあいだにブランチが変わったら残す",
+      { changed: true, failure: "fatal: x" },
+      { action: "keep", message: "確かめているあいだにブランチが変わったため残しました" },
+    ],
+    [
+      "git が失敗したら最初のエラーの 1 行を添えて残す",
+      { failure: "fatal: 数えられない" },
+      { action: "keep", message: "ブランチを消せませんでした: fatal: 数えられない" },
+    ],
+    [
+      "リモートのブランチを消せなかったら残す",
+      {
+        origin: true,
+        remoteTip: "tip",
+        remoteDelete: { ok: false, changed: false, message: "fatal: x" },
+      },
+      { action: "keep", message: "リモートのブランチを消せませんでした: fatal: x" },
+    ],
+    [
+      "リモートのブランチの先端が変わって断られたら残す",
+      {
+        origin: true,
+        remoteTip: "tip",
+        remoteDelete: { ok: false, changed: true, message: "stale" },
+      },
+      { action: "keep", message: "確かめているあいだにブランチが変わったため残しました" },
+    ],
+    [
+      "ローカルのブランチを消せなかったら残す",
+      { localDelete: { ok: false, changed: false, message: "fatal: y" } },
+      { action: "keep", message: "ブランチを消せませんでした: fatal: y" },
+    ],
+    [
+      "origin が無ければローカルのブランチだけを消す",
+      {},
+      { action: "delete", tip: "tip", remote: false },
+    ],
+    [
+      "origin がありリモートのブランチが無ければローカルのブランチだけを消す",
+      { origin: true, remoteTip: null },
+      { action: "delete", tip: "tip", remote: false },
+    ],
+    [
+      "origin がありリモートのブランチの先端が同じなら両方消す",
+      { origin: true, remoteTip: "tip" },
+      { action: "delete", tip: "tip", remote: true },
     ],
   ])("%s", (_name, patch, expected) => {
     expect(branchRemoval({ ...removable, ...patch })).toEqual(expected);

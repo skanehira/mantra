@@ -54,25 +54,57 @@ export function worktreeSafety(input: WorktreeSafetyInput): {
   return { allowed: true, conflict: null };
 }
 
+export type BranchDeleteOutcome = { ok: true } | { ok: false; changed: boolean; message: string };
 export type BranchRemovalInput = {
   branchCreated: boolean;
   tip: string | null;
   openedElsewhere: boolean;
-  unpushedCount: number;
+  unmergedCount: number;
+  origin: boolean;
+  remoteTip: string | null;
+  failure: string | null;
+  changed: boolean;
+  remoteDelete?: BranchDeleteOutcome | null;
+  localDelete?: BranchDeleteOutcome | null;
 };
 export type BranchRemovalDecision =
   | { action: "none" }
   | { action: "keep"; message: string }
-  | { action: "delete"; tip: string };
+  | { action: "delete"; tip: string; remote: boolean };
 
 export const BRANCH_CHANGED_MESSAGE = "確かめているあいだにブランチが変わったため残しました";
 export const branchDeleteFailedMessage = (line: string) => `ブランチを消せませんでした: ${line}`;
+export const remoteBranchDeleteFailedMessage = (line: string) =>
+  `リモートのブランチを消せませんでした: ${line}`;
 
 export function branchRemoval(input: BranchRemovalInput): BranchRemovalDecision {
   if (!input.branchCreated || input.tip === null) return { action: "none" };
   if (input.openedElsewhere)
     return { action: "keep", message: "ほかの worktree で開いているため残しました" };
-  if (input.unpushedCount > 0)
-    return { action: "keep", message: "未 push のコミットがあるため残しました" };
-  return { action: "delete", tip: input.tip };
+  if (input.unmergedCount > 0)
+    return { action: "keep", message: "マージされていない変更があるため残しました" };
+  if (input.origin && input.remoteTip !== null && input.remoteTip !== input.tip)
+    return { action: "keep", message: "リモートのブランチが手元のブランチと違うため残しました" };
+  if (input.changed) return { action: "keep", message: BRANCH_CHANGED_MESSAGE };
+  if (input.failure !== null)
+    return { action: "keep", message: branchDeleteFailedMessage(input.failure) };
+  if (input.remoteDelete && !input.remoteDelete.ok)
+    return {
+      action: "keep",
+      message: input.remoteDelete.changed
+        ? BRANCH_CHANGED_MESSAGE
+        : remoteBranchDeleteFailedMessage(input.remoteDelete.message),
+    };
+  if (input.localDelete && !input.localDelete.ok)
+    return {
+      action: "keep",
+      message: input.localDelete.changed
+        ? BRANCH_CHANGED_MESSAGE
+        : branchDeleteFailedMessage(input.localDelete.message),
+    };
+  return {
+    action: "delete",
+    tip: input.tip,
+    remote: input.origin && input.remoteTip !== null,
+  };
 }

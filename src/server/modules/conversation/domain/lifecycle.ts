@@ -79,6 +79,11 @@ export interface ClosedWorktreePort {
   ): Promise<ClosedWorktree | null>;
 }
 
+export interface MergeCleanupPort {
+  processPending(): Promise<void>;
+  processConversation(conversationId: string): Promise<void>;
+}
+
 export interface LifecycleDependencies {
   repository: LifecycleRepository;
   worktree: ClosedWorktreePort;
@@ -89,6 +94,7 @@ export interface LifecycleDependencies {
   changed(projectId: string, conversationIds: string[], parentId?: string): void;
   conversationChanged(conversationIds: string[]): void;
   mergeChanged?(conversationIds: string[]): void;
+  mergeCleanup?: MergeCleanupPort;
   logWithdrawalFailure(id: string, error: unknown): void;
   now(): number;
   serial<T>(id: string, run: () => Promise<T>): Promise<T>;

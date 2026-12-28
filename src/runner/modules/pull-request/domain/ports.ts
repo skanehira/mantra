@@ -102,6 +102,7 @@ export type PullRequestStore = {
     fetchedAt: number;
   }): void;
   saveConversationStage(id: string, stage: ConversationStage, at: number): void;
+  clearCleanupRequest(conversationId: string): void;
   developerInputAfter(conversationId: string, seq: number): boolean;
   prMergeRow(conversationId: string): PrMergeInputRow | null;
   openPullRequestCount(conversationId: string): number;

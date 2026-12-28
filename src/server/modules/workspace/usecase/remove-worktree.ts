@@ -3,6 +3,7 @@ import {
   worktreeSafety,
   type WorktreeSafetyInput,
 } from "../../../../shared/workspace/worktree-safety";
+import type { WorktreeActivityLease } from "../../../../shared/workspace/worktree-activity";
 import {
   WORKTREE_CHANGED,
   type WorktreeDependencies,
@@ -10,6 +11,7 @@ import {
   type WorktreeRecord,
   type WorktreeRemovalPlan,
   type WorktreeSnapshot,
+  type WorktreeConversation,
 } from "../domain/worktree-ports";
 import { describeWorktree, mergedPrHeadsAt } from "./list-worktrees";
 import {
@@ -18,48 +20,66 @@ import {
 } from "../../../../shared/workspace/worktree-branch";
 
 export type ClosingCheck = {
+  kind?: "closing";
   conversationId: string;
   background: boolean;
   requireClosed: boolean;
 };
+export type CleanupCheck = {
+  kind: "cleanup";
+  conversationId: string;
+};
+export type RemovalCheck = ClosingCheck | CleanupCheck;
 export type ClosingOutcome =
-  | { kind: "removed"; keptBranch: KeptBranch | null }
-  | { kind: "reopened" | "protected" }
-  | { kind: "shared" }
-  | { kind: "background" };
+  | { kind: "removed"; keptBranch: KeptBranch | null; moved?: string[] }
+  | { kind: "reopened" | "protected" | "shared" | "background" | "none" };
 
 export async function removeWorktree(
   id: string,
   deps: WorktreeDependencies,
-  closing: ClosingCheck,
+  closing: RemovalCheck,
+  heldLease?: WorktreeActivityLease,
 ): Promise<Result<ClosingOutcome, WorktreeError>> {
   const found = deps.repository.find(id, true);
-  if (found.isErr()) return err(found.error);
+  if (found.isErr()) {
+    if (closing.kind === "cleanup" && found.error.code === "not_found") return ok({ kind: "none" });
+    return err(found.error);
+  }
   const record = found.value;
+  if (closing.kind === "cleanup" && record.removedAt != null) return ok({ kind: "none" });
   const snapshot = deps.repository.snapshot(record.projectId);
   if (snapshot.isErr()) return err(snapshot.error);
   const state = snapshot.value;
   const { project } = state;
-  const access = deps.activity.acquire([record.id]);
+  const access: Result<WorktreeActivityLease, WorktreeError> = heldLease
+    ? ok(heldLease)
+    : deps.activity.acquire([record.id]);
   if (access.isErr()) return err(access.error);
   try {
     const removed = await removeReserved();
     if (removed.isOk() && removed.value.kind === "removed") deps.inboxChanged([record.projectId]);
     return removed;
   } finally {
-    access.value.release();
+    if (!heldLease) access.value.release();
   }
   async function removeReserved(): Promise<Result<ClosingOutcome, WorktreeError>> {
     const stored = await deps.removals.load(project, id);
     if (stored.isErr()) return err(stored.error);
     let plan = stored.value;
     if (record.removedAt != null && !plan)
-      return err({ code: "not_found" as const, message: "worktree がありません" });
+      return closing.kind === "cleanup"
+        ? ok({ kind: "none" })
+        : err({ code: "not_found" as const, message: "worktree がありません" });
     const closingSnapshot = deps.repository.snapshot(project.id);
     if (closingSnapshot.isErr()) return err(closingSnapshot.error);
+    if (closing.kind === "cleanup" && !cleanupState(closingSnapshot.value, record, closing))
+      return ok({ kind: "none" });
     if (closingSnapshot.value.worktrees.find(({ id }) => id === record.id)?.keepAfterConversation)
       return ok({ kind: "protected" });
-    const stop = closingStop(closingSnapshot.value, record, closing);
+    const stop =
+      closing.kind === "cleanup"
+        ? cleanupStop(closingSnapshot.value, record, closing)
+        : closingStop(closingSnapshot.value, record, closing);
     if (stop) return ok(stop);
     const listed = await deps.git.list(project.path);
     if (listed.isErr()) return err(listed.error);
@@ -165,9 +185,54 @@ export async function removeWorktree(
     if (moved.isErr()) return err(moved.error);
     const cleared = await deps.removals.clear(project, id);
     if (cleared.isErr()) return err(cleared.error);
-    const branch = await removeWorktreeBranch(deps.git, project, record, { mergedPrHeads });
-    return ok({ kind: "removed" as const, keptBranch: branch.kept });
+    const branch = await removeWorktreeBranch(deps.git, project, record, {
+      mergedPrHeads,
+      ...(deps.log ? { log: (message) => deps.log!(message) } : {}),
+    });
+    return ok({
+      kind: "removed" as const,
+      keptBranch: branch.kept,
+      ...(closing.kind === "cleanup" ? { moved: moved.value } : {}),
+    });
   }
+}
+
+function cleanupState(snapshot: WorktreeSnapshot, record: WorktreeRecord, check: CleanupCheck) {
+  const conversation = snapshot.conversations.find(
+    (conversation) => conversation.id === check.conversationId,
+  );
+  return (
+    !!conversation &&
+    conversation.closedAt === null &&
+    conversation.stage === "done" &&
+    conversation.worktreeId === record.id &&
+    conversation.approvalMergedAt !== null
+  );
+}
+
+function cleanupStop(
+  snapshot: WorktreeSnapshot,
+  record: WorktreeRecord,
+  check: CleanupCheck,
+): ClosingOutcome | null {
+  const byId = new Map(
+    snapshot.conversations.map((conversation) => [conversation.id, conversation]),
+  );
+  const designCompleted = (conversation: WorktreeConversation) =>
+    conversation.stage === "design_completed" ||
+    (conversation.parentId !== null &&
+      byId.get(conversation.parentId)?.stage === "design_completed");
+  const open = snapshot.conversations.filter(
+    (conversation) => conversation.cwd === record.path && conversation.closedAt === null,
+  );
+  if (
+    open.some(
+      (conversation) => conversation.id !== check.conversationId && !designCompleted(conversation),
+    )
+  )
+    return { kind: "shared" };
+  if (open.some((conversation) => conversation.liveBackground)) return { kind: "background" };
+  return null;
 }
 
 function inClosingFamily(

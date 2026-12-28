@@ -70,18 +70,22 @@ export function createWorktreeRepository(
               ...(mergedHeads.get(pr.conversationId) ?? []),
               pr.headCommit,
             ]);
+        const approvals = new Map<string, number | null>();
         for (const approval of db
           .select({
             conversationId: conversationMergeApprovals.conversationId,
             commit: conversationMergeApprovals.commit,
+            mergedAt: conversationMergeApprovals.mergedAt,
           })
           .from(conversationMergeApprovals)
-          .where(isNotNull(conversationMergeApprovals.mergedAt))
-          .all())
-          mergedHeads.set(approval.conversationId, [
-            ...(mergedHeads.get(approval.conversationId) ?? []),
-            approval.commit,
-          ]);
+          .all()) {
+          approvals.set(approval.conversationId, approval.mergedAt);
+          if (approval.mergedAt !== null)
+            mergedHeads.set(approval.conversationId, [
+              ...(mergedHeads.get(approval.conversationId) ?? []),
+              approval.commit,
+            ]);
+        }
         return {
           project,
           worktrees: registered,
@@ -89,10 +93,12 @@ export function createWorktreeRepository(
             .select({
               id: conversations.id,
               cwd: conversations.cwd,
+              worktreeId: conversations.worktreeId,
               title: conversations.title,
               runState: conversations.runState,
               closedAt: conversations.closedAt,
               parentId: conversations.parentConversationId,
+              stage: conversations.stage,
               backgroundWait: conversations.backgroundWait,
             })
             .from(conversations)
@@ -102,6 +108,7 @@ export function createWorktreeRepository(
             .map(({ backgroundWait, ...conversation }) => ({
               ...conversation,
               liveBackground: hasLiveBackground(backgroundWait),
+              approvalMergedAt: approvals.get(conversation.id) ?? null,
               mergedPrHeads: [...new Set(mergedHeads.get(conversation.id) ?? [])],
             })),
         };
@@ -139,6 +146,37 @@ export function createWorktreeRepository(
         if (!row) return null;
         const { backgroundWait, ...workspace } = row;
         return { ...workspace, liveBackground: hasLiveBackground(backgroundWait) };
+      });
+    },
+    cleanupRequests() {
+      return safe(() =>
+        database()
+          .select({
+            conversationId: conversationMergeApprovals.conversationId,
+            requestedAt: conversationMergeApprovals.cleanupRequestedAt,
+            worktreeId: conversationMergeApprovals.worktreeId,
+            projectId: conversations.projectId,
+          })
+          .from(conversationMergeApprovals)
+          .innerJoin(conversations, eq(conversations.id, conversationMergeApprovals.conversationId))
+          .where(isNotNull(conversationMergeApprovals.cleanupRequestedAt))
+          .orderBy(asc(conversationMergeApprovals.conversationId))
+          .all()
+          .map((row) => ({ ...row, requestedAt: row.requestedAt! })),
+      );
+    },
+    clearCleanupRequest(conversationId, requestedAt) {
+      return safe(() => {
+        database()
+          .update(conversationMergeApprovals)
+          .set({ cleanupRequestedAt: null })
+          .where(
+            and(
+              eq(conversationMergeApprovals.conversationId, conversationId),
+              eq(conversationMergeApprovals.cleanupRequestedAt, requestedAt),
+            ),
+          )
+          .run();
       });
     },
     discover(record) {

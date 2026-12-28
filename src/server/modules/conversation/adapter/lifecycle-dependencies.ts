@@ -16,6 +16,7 @@ import {
   type LifecycleDependencies,
 } from "../domain/lifecycle";
 import { createLifecycleRepository } from "./lifecycle-repository";
+import { createMergeCleanup } from "../../workspace/usecase/merge-cleanup";
 
 const ipcError = z.object({ error: z.object({ message: z.string() }) });
 
@@ -30,11 +31,50 @@ export function createLifecycleDependencies(options: {
   changed: LifecycleDependencies["changed"];
   conversationChanged: LifecycleDependencies["conversationChanged"];
   mergeChanged?: LifecycleDependencies["mergeChanged"];
+  workspaceChanged?: (conversationIds: string[]) => void;
+  clock?: { setTimeout(callback: () => void | Promise<void>, milliseconds: number): () => void };
   serial?: LifecycleDependencies["serial"];
 }): LifecycleDependencies {
   const running = new Map<string, Promise<unknown>>();
   const repository = createLifecycleRepository(options.database);
   const worktrees = options.worktrees;
+  const serial: LifecycleDependencies["serial"] = async (id, run) => {
+    if (options.serial) return options.serial(id, run);
+    const previous = running.get(id);
+    const task = (previous ?? Promise.resolve()).then(run, run);
+    running.set(id, task);
+    try {
+      return await task;
+    } finally {
+      if (running.get(id) === task) running.delete(id);
+    }
+  };
+  const mergeCleanup = createMergeCleanup({
+    worktrees,
+    serial,
+    now: options.now,
+    setTimeout: options.clock
+      ? (callback, milliseconds) => options.clock!.setTimeout(callback, milliseconds)
+      : (callback, milliseconds) => {
+          const timer = setTimeout(callback, milliseconds);
+          return () => clearTimeout(timer);
+        },
+    log: (conversationId, message, error) =>
+      options.log({
+        level: error === undefined ? "info" : "warn",
+        component: "server.worktree",
+        conversation_id: conversationId,
+        message,
+        ...(error === undefined ? {} : { error }),
+      }),
+    changed: (projectId, conversationIds) => {
+      if (conversationIds.length > 0) {
+        if (options.workspaceChanged) options.workspaceChanged(conversationIds);
+        else options.conversationChanged(conversationIds);
+      }
+      options.changed(projectId, conversationIds);
+    },
+  });
   return {
     repository,
     worktree: {
@@ -115,18 +155,9 @@ export function createLifecycleDependencies(options: {
     changed: options.changed,
     conversationChanged: options.conversationChanged,
     ...(options.mergeChanged ? { mergeChanged: options.mergeChanged } : {}),
+    mergeCleanup,
     now: options.now,
-    async serial(id, run) {
-      if (options.serial) return options.serial(id, run);
-      const previous = running.get(id);
-      const task = (previous ?? Promise.resolve()).then(run, run);
-      running.set(id, task);
-      try {
-        return await task;
-      } finally {
-        if (running.get(id) === task) running.delete(id);
-      }
-    },
+    serial,
   };
 }
 

@@ -134,6 +134,13 @@ export function createSqlitePullRequestStore(sqlite: Database.Database): PullReq
         )
         .run(stage, at, id);
     },
+    clearCleanupRequest(conversationId) {
+      sqlite
+        .prepare(
+          "UPDATE conversation_merge_approvals SET cleanup_requested_at = NULL WHERE conversation_id = ?",
+        )
+        .run(conversationId);
+    },
     developerInputAfter(conversationId, seq) {
       return (
         sqlite

@@ -1,4 +1,5 @@
 import type { WorktreeActivity } from "../../../../shared/workspace/worktree-activity";
+import type { ConversationStage } from "../../../../shared/activity/stage";
 import type { Result } from "neverthrow";
 import type { WorktreeItem } from "../../../../shared/api/worktree";
 import type {
@@ -30,14 +31,23 @@ export type WorktreeRecord = {
 };
 export type WorktreeConversation = WorktreeItem["conversations"][number] & {
   cwd: string;
+  worktreeId: string | null;
   closedAt: number | null;
   parentId: string | null;
   liveBackground: boolean;
+  stage: ConversationStage | null;
+  approvalMergedAt: number | null;
   mergedPrHeads: string[];
 };
 export type ConversationWorkspace = {
   worktreeId: string | null;
   liveBackground: boolean;
+};
+export type CleanupRequest = {
+  conversationId: string;
+  requestedAt: number;
+  worktreeId: string;
+  projectId: string;
 };
 export type WorktreeSnapshot = {
   project: WorktreeProject;
@@ -48,6 +58,8 @@ export interface WorktreeRepositoryPort {
   snapshot(projectId: string): Result<WorktreeSnapshot, WorktreeError>;
   find(id: string, includeRemoved?: boolean): Result<WorktreeRecord, WorktreeError>;
   conversationWorkspace(id: string): Result<ConversationWorkspace | null, WorktreeError>;
+  cleanupRequests(): Result<CleanupRequest[], WorktreeError>;
+  clearCleanupRequest(conversationId: string, requestedAt: number): Result<void, WorktreeError>;
   discover(record: WorktreeRecord): Result<WorktreeRecord, WorktreeError>;
   reserve(record: WorktreeRecord): Result<void, WorktreeError>;
   abandon(id: string, now: number): Result<void, WorktreeError>;
@@ -89,5 +101,6 @@ export type WorktreeDependencies = {
   now: () => number;
   id: () => string;
   inboxChanged: (projectIds: string[]) => void;
+  log?: (message: string, error?: unknown) => void;
   terminals?: TerminalDependencies;
 };

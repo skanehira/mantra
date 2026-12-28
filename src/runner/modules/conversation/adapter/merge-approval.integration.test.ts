@@ -515,6 +515,41 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
     expect(ghCalls).toEqual(["issue close 12"]);
   });
 
+  it("（US-093）マージが済むと片付けの依頼の時刻を記録して知らせを出し、そのあと開発者の入力が届くと工程を応答に戻して依頼を空にする", async () => {
+    const f = await setup();
+    f.conversation("c", { stage: "merge_approval" });
+    f.approval("c", [12]);
+    const notices: unknown[] = [];
+    f.runner.changes.subscribe((notice) => notices.push(notice));
+
+    expect((await f.merge("c"))._unsafeUnwrap()).toEqual({ result: "queued", position: 1 });
+
+    const merged = f.database.sqlite
+      .prepare(
+        "SELECT merged_at AS mergedAt, cleanup_requested_at AS cleanupRequestedAt FROM conversation_merge_approvals WHERE conversation_id='c'",
+      )
+      .get() as { mergedAt: number; cleanupRequestedAt: number | null };
+    expect(merged.cleanupRequestedAt).toBe(merged.mergedAt);
+    expect(notices).toContainEqual({ kind: "merge_completed", conversation_id: "c" });
+
+    const sent = await f.runner.runtime.send("c", {
+      text: "直して",
+      images: [],
+      origin: "developer",
+    });
+    expect(sent.isOk()).toBe(true);
+    expect(f.database.sqlite.prepare("SELECT stage FROM conversations WHERE id='c'").get()).toEqual(
+      { stage: "reply" },
+    );
+    expect(
+      f.database.sqlite
+        .prepare(
+          "SELECT cleanup_requested_at AS cleanupRequestedAt FROM conversation_merge_approvals WHERE conversation_id='c'",
+        )
+        .get(),
+    ).toEqual({ cleanupRequestedAt: null });
+  });
+
   it("（US-093）origin があるときは、マージした既定ブランチを origin へ push する", async () => {
     const f = await setup({ origin: true });
     f.conversation("c", { stage: "merge_approval" });
@@ -1558,7 +1593,8 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
     f.database.sqlite
       .prepare(
         `UPDATE conversation_merge_approvals
-         SET merging_started_at = 3000, merge_phase = 'pushing', merge_error = '前の失敗'
+         SET merging_started_at = 3000, merge_phase = 'pushing', merge_error = '前の失敗',
+             cleanup_requested_at = 500
          WHERE conversation_id = 'c'`,
       )
       .run();
@@ -1575,11 +1611,18 @@ describe("マージ承認とローカルでのマージの結合テスト", () =
       f.database.sqlite
         .prepare(
           `SELECT merging_started_at AS mergingStartedAt, merge_phase AS mergePhase,
-                  merge_issue AS mergeIssue, merge_error AS mergeError
+                  merge_issue AS mergeIssue, merge_error AS mergeError,
+                  cleanup_requested_at AS cleanupRequestedAt
            FROM conversation_merge_approvals WHERE conversation_id = 'c'`,
         )
         .get(),
-    ).toEqual({ mergingStartedAt: null, mergePhase: null, mergeIssue: null, mergeError: null });
+    ).toEqual({
+      mergingStartedAt: null,
+      mergePhase: null,
+      mergeIssue: null,
+      mergeError: null,
+      cleanupRequestedAt: null,
+    });
     expect(notices).toEqual([{ parts: ["merge"] }]);
     expect((await f.snapshot("c")).body.merge).toBeNull();
   });

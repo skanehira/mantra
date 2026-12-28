@@ -35,6 +35,13 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
           : {}),
       },
     ).trim();
+  const tryRun = (cwd: string, args: string[]) => {
+    try {
+      return run(cwd, args);
+    } catch {
+      return null;
+    }
+  };
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "mantra-server-git-")));
   });
@@ -348,6 +355,124 @@ describe("画面のサーバーの git のアダプタ (本物の git)", () => {
       pruned: pruned.isOk(),
       listed: (await port.list(project))._unsafeUnwrap().map(({ path }) => path),
     }).toEqual({ pruned: true, listed: [project] });
+  });
+
+  it("origin があるかとリモートのブランチの先端を読み、origin が無いときは無いと返す", async () => {
+    const remote = join(root, "remote.git");
+    const project = join(root, "project");
+    const noRemote = join(root, "no-remote");
+    run(root, ["init", "-q", "--bare", "-b", "main", remote]);
+    run(root, ["init", "-q", "-b", "main", project]);
+    run(project, ["commit", "-q", "--allow-empty", "-m", "base"]);
+    run(project, ["remote", "add", "origin", remote]);
+    run(project, ["push", "-q", "origin", "main"]);
+    const tip = run(project, ["rev-parse", "HEAD"]);
+    run(project, ["push", "-q", "origin", "main:refs/heads/chat-1"]);
+    run(root, ["init", "-q", "-b", "main", noRemote]);
+    const git = createWorktreeGit(serverGit());
+
+    const results = {
+      withOrigin: (await git.hasOrigin(project))._unsafeUnwrap(),
+      withoutOrigin: (await git.hasOrigin(noRemote))._unsafeUnwrap(),
+      tip: (await git.remoteBranchTip(project, "chat-1"))._unsafeUnwrap(),
+      missing: (await git.remoteBranchTip(project, "missing"))._unsafeUnwrap(),
+    };
+
+    expect(results).toEqual({ withOrigin: true, withoutOrigin: false, tip, missing: null });
+  });
+
+  it("先端を条件にリモートのブランチを消し、手元の追跡ブランチも消す。先端が違えば消さずに changed を返す", async () => {
+    const remote = join(root, "remote.git");
+    const project = join(root, "project");
+    const other = join(root, "other");
+    run(root, ["init", "-q", "--bare", "-b", "main", remote]);
+    run(root, ["init", "-q", "-b", "main", project]);
+    writeFileSync(join(project, "a.txt"), "base\n");
+    run(project, ["add", "a.txt"]);
+    run(project, ["commit", "-q", "-m", "base"]);
+    run(project, ["remote", "add", "origin", remote]);
+    run(project, ["push", "-q", "origin", "main"]);
+    run(project, ["push", "-q", "origin", "main:refs/heads/chat-1", "main:refs/heads/chat-2"]);
+    run(project, ["fetch", "-q", "origin"]);
+    const base = run(project, ["rev-parse", "HEAD"]);
+    run(root, ["clone", "-q", remote, other]);
+    run(other, ["switch", "-q", "chat-2"]);
+    writeFileSync(join(other, "b.txt"), "remote\n");
+    run(other, ["add", "b.txt"]);
+    run(other, ["commit", "-q", "-m", "remote advance"]);
+    run(other, ["push", "-q", "origin", "chat-2"]);
+    const advanced = run(other, ["rev-parse", "HEAD"]);
+    const git = createWorktreeGit(serverGit());
+
+    const deleted = await git.deleteRemoteBranch(project, "chat-1", base);
+    const stale = await git.deleteRemoteBranch(project, "chat-2", base);
+
+    expect({
+      deleted: deleted.isOk(),
+      chat1: tryRun(remote, ["rev-parse", "--verify", "--quiet", "refs/heads/chat-1"]),
+      tracking1: tryRun(project, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "refs/remotes/origin/chat-1",
+      ]),
+      staleChanged: stale._unsafeUnwrapErr().changed,
+      chat2: run(remote, ["rev-parse", "refs/heads/chat-2"]),
+    }).toEqual({
+      deleted: true,
+      chat1: null,
+      tracking1: null,
+      staleChanged: true,
+      chat2: advanced,
+    });
+  });
+
+  it("origin に届かないときは、リモートのブランチの先端を読めない", async () => {
+    const project = join(root, "project");
+    run(root, ["init", "-q", "-b", "main", project]);
+    run(project, ["commit", "-q", "--allow-empty", "-m", "base"]);
+    run(project, ["remote", "add", "origin", join(root, "missing.git")]);
+
+    const result = await createWorktreeGit(serverGit()).remoteBranchTip(project, "chat-1");
+
+    expect(result.isErr()).toBe(true);
+  });
+
+  it("既定ブランチに入っていないコミットを数え、origin の既定ブランチとマージ済みの PR の先頭に含まれるコミットは数えない", async () => {
+    const remote = join(root, "remote.git");
+    const project = join(root, "project");
+    const tree = join(root, "tree");
+    run(root, ["init", "-q", "--bare", "-b", "main", remote]);
+    run(root, ["init", "-q", "-b", "main", project]);
+    writeFileSync(join(project, "a.txt"), "one\ntwo\n");
+    run(project, ["add", "a.txt"]);
+    run(project, ["commit", "-q", "-m", "base"]);
+    run(project, ["remote", "add", "origin", remote]);
+    run(project, ["push", "-q", "origin", "main"]);
+    run(project, ["worktree", "add", "-q", "-b", "work", tree]);
+    writeFileSync(join(tree, "a.txt"), "one\nTWO\n");
+    run(tree, ["commit", "-q", "-am", "work-1"]);
+    const first = run(tree, ["rev-parse", "HEAD"]);
+    const git = createWorktreeGit(serverGit());
+    const projectInfo = { id: "p", path: project, defaultBranch: "main" };
+    const before = await git.unmergedAt(projectInfo, first);
+    run(project, ["push", "-q", "origin", "work:main"]);
+    run(project, ["fetch", "-q", "origin", "main"]);
+    const inOriginMain = await git.unmergedAt(projectInfo, first);
+    writeFileSync(join(tree, "a.txt"), "one\nTWO\nthree\n");
+    run(tree, ["commit", "-q", "-am", "work-2"]);
+    const second = run(tree, ["rev-parse", "HEAD"]);
+    run(project, ["push", "-q", "origin", "work:other"]);
+    run(project, ["fetch", "-q", "origin", "other"]);
+    const onlyOtherRemote = await git.unmergedAt(projectInfo, second);
+    const mergedHead = await git.unmergedAt(projectInfo, second, [second]);
+
+    expect({
+      before: before._unsafeUnwrap(),
+      inOriginMain: inOriginMain._unsafeUnwrap(),
+      onlyOtherRemote: onlyOtherRemote._unsafeUnwrap(),
+      mergedHead: mergedHead._unsafeUnwrap(),
+    }).toEqual({ before: 1, inOriginMain: 0, onlyOtherRemote: 1, mergedHead: 0 });
   });
 
   it("会話を閉じる前の確認は、上流があれば上流にないコミットを数える", async () => {

@@ -161,6 +161,7 @@ export const runnerNoticeSchema = z.discriminatedUnion("kind", [
     conversations: z.array(z.object({ conversation_id: z.string(), project_id: z.string() })),
     notifications: z.array(z.object({ conversation_id: z.string(), ids: z.array(z.string()) })),
   }),
+  z.object({ kind: z.literal("merge_completed"), conversation_id: z.string() }),
   z.object({
     kind: z.literal("notice"),
     level: z.enum(["info", "error"]),

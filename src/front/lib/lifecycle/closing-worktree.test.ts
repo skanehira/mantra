@@ -23,10 +23,10 @@ it.each<{ label: string; worktree: ClosedWorktree | null; message: string }>([
     label: "worktree を消し、アプリが作ったブランチを残した",
     worktree: closed("removed", null, {
       name: "chat-20261206-2229",
-      message: "未 push のコミットがあるため残しました",
+      message: "マージされていない変更があるため残しました",
     }),
     message:
-      "在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。ブランチ chat-20261206-2229 は残しました: 未 push のコミットがあるため残しました。一覧から開き直せます",
+      "在庫の設計 を閉じ、worktree chat-20261206-2229 を消しました。ブランチ chat-20261206-2229 は残しました: マージされていない変更があるため残しました。一覧から開き直せます",
   },
   {
     label: "worktree を残した",

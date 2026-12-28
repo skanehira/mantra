@@ -181,6 +181,14 @@ describe("worktree の git のアダプタ", () => {
       { match: /^status --porcelain=v1 -z$/, stdout: "" },
       { match: /^rev-parse --verify HEAD$/, stdout: `${"b".repeat(40)}\n` },
       { match: /^symbolic-ref --quiet HEAD$/, stdout: "refs/heads/paths\n" },
+      {
+        match: /^rev-parse --verify --quiet refs\/heads\/main\^\{commit\}$/,
+        stdout: `${"d".repeat(40)}\n`,
+      },
+      {
+        match: /^rev-parse --verify --quiet refs\/remotes\/origin\/main\^\{commit\}$/,
+        exitCode: 1,
+      },
       { match: /^rev-list /, stderr: "fatal: bad revision\n", exitCode: 128 },
     ]);
 

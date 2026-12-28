@@ -32,6 +32,7 @@ export type MergeApprovalDependencies = {
   now(): number;
   clock?: Clock;
   gate?: UpdateGate;
+  mergeCompleted?(conversationId: string): void;
   log(conversationId: string, message: string, error?: unknown): void;
 };
 
@@ -558,6 +559,7 @@ export function createMergeApproval(deps: MergeApprovalDependencies): MergeAppro
         throw error;
       }
       runtime.partsChanged(id, ["stage"]);
+      deps.mergeCompleted?.(id);
 
       let closedIssues: number[] = [];
       let failedIssues: number[] = [];

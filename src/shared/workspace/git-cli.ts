@@ -98,20 +98,24 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
     }))
       .map(() => true)
       .orElse((error) => (error.message.includes("ENOENT") ? ok(false) : err(error)));
-  const defaultTips = async (project: WorktreeProject) => {
+  const defaultBranches = async (project: WorktreeProject) => {
     const refs = [
       `refs/heads/${project.defaultBranch}`,
       `refs/remotes/origin/${project.defaultBranch}`,
     ];
+    const existing: string[] = [];
     const tips: string[] = [];
     for (const ref of refs) {
       const resolved = await git.run(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], {
         cwd: project.path,
       });
-      if (resolved.exitCode === 0) tips.push(resolved.stdout.trim());
-      else if (resolved.exitCode !== 1) return err(gitError(resolved.stderr));
+      if (resolved.exitCode === 0) {
+        existing.push(ref);
+        const tip = resolved.stdout.trim();
+        if (tip) tips.push(tip);
+      } else if (resolved.exitCode !== 1) return err(gitError(resolved.stderr));
     }
-    return ok(tips);
+    return ok({ refs: existing, tips });
   };
   const mergedInto = async (project: WorktreeProject, tip: string, head: string) => {
     const merged = await isolatedMergeTree(git, project.path, tip, null, head, "temporary");
@@ -120,10 +124,11 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
     const tree = await run(project.path, ["rev-parse", "--verify", `${tip}^{tree}`]);
     return tree.map((value) => value.trim() === merged.value.stdout.split("\0")[0]);
   };
-  const unpushed = async (
+  const countUnmerged = async (
     project: WorktreeProject,
     head: string,
-    mergedPrHeads: string[] = [],
+    mergedPrHeads: string[],
+    includeRemotes: boolean,
   ): Promise<Result<number, WorktreeError>> => {
     const published: string[] = [];
     for (const candidate of mergedPrHeads) {
@@ -133,20 +138,21 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
       );
       if (resolved.exitCode === 0 && resolved.stdout.trim()) published.push(candidate);
     }
-    const listed = await run(project.path, [
-      "rev-list",
-      head,
-      "--not",
-      "--remotes",
-      `refs/heads/${project.defaultBranch}`,
+    const defaults = await defaultBranches(project);
+    if (defaults.isErr()) return err(defaults.error);
+    const negations = [
+      ...(includeRemotes ? ["--remotes"] : []),
+      ...defaults.value.refs,
       ...published,
-    ]);
+    ];
+    const listed = await run(
+      project.path,
+      negations.length ? ["rev-list", head, "--not", ...negations] : ["rev-list", head],
+    );
     if (listed.isErr()) return err(listed.error);
     let remaining = listed.value.split("\n").filter(Boolean);
     if (!remaining.length) return ok(0);
-    const tips = await defaultTips(project);
-    if (tips.isErr()) return err(tips.error);
-    for (const tip of tips.value) {
+    for (const tip of defaults.value.tips) {
       const cherry = await run(project.path, ["cherry", tip, head]);
       if (cherry.isErr()) return err(cherry.error);
       const applied = new Set(
@@ -157,12 +163,30 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
       );
       remaining = remaining.filter((commit) => !applied.has(commit));
     }
-    for (const tip of tips.value) {
+    for (const tip of defaults.value.tips) {
       const merged = await mergedInto(project, tip, head);
       if (merged.isErr()) return err(merged.error);
       if (merged.value) return ok(0);
     }
     return ok(remaining.length);
+  };
+  const unpushed = (
+    project: WorktreeProject,
+    head: string,
+    mergedPrHeads: string[] = [],
+  ): Promise<Result<number, WorktreeError>> => countUnmerged(project, head, mergedPrHeads, true);
+  const runRemote = async (cwd: string, args: string[], signal?: AbortSignal) => {
+    const result = await ResultAsync.fromPromise(
+      git.run(args, { cwd, ...(signal ? { signal } : {}) }),
+      (error) => ({
+        code: "worktree_failed" as const,
+        message: gitError(String(error)).message,
+        timedOut: signal?.aborted ?? false,
+        stderr: "",
+      }),
+    );
+    if (result.isErr()) return err(result.error);
+    return ok(result.value);
   };
   return {
     resolveStart: async (cwd, ref) =>
@@ -298,6 +322,72 @@ export function createWorktreeGit(git: GitRunner): WorktreeGitPort & {
       return result.exitCode === 1 ? ok(null) : err(gitError(result.stderr));
     },
     unpushedAt: (project, tip, mergedPrHeads = []) => unpushed(project, tip, mergedPrHeads),
+    unmergedAt: (project, tip, mergedPrHeads = []) =>
+      countUnmerged(project, tip, mergedPrHeads, false),
+    async hasOrigin(cwd) {
+      const result = await git.run(["remote"], { cwd });
+      if (result.exitCode !== 0) return err(gitError(result.stderr || result.stdout));
+      return ok(result.stdout.split(/\r?\n/).includes("origin"));
+    },
+    async remoteBranchTip(cwd, branch, signal) {
+      const result = await runRemote(
+        cwd,
+        ["ls-remote", "--heads", "origin", `refs/heads/${branch}`],
+        signal,
+      );
+      if (result.isErr())
+        return err({
+          message: result.error.message,
+          ...(result.error.timedOut ? { timedOut: true } : {}),
+        });
+      if (result.value.exitCode !== 0)
+        return err({
+          message: gitError(result.value.stderr || result.value.stdout).message,
+          ...(signal?.aborted ? { timedOut: true } : {}),
+        });
+      const ref = `refs/heads/${branch}`;
+      const line = result.value.stdout.split(/\r?\n/).find((row) => row.split(/\s+/)[1] === ref);
+      if (!line) return ok(null);
+      const sha = line.split(/\s+/)[0];
+      return ok(sha || null);
+    },
+    async deleteRemoteBranch(cwd, branch, tip, signal) {
+      const ref = `refs/heads/${branch}`;
+      const result = await runRemote(
+        cwd,
+        ["push", `--force-with-lease=${ref}:${tip}`, "origin", "--delete", branch],
+        signal,
+      );
+      if (result.isErr())
+        return err({
+          changed: false,
+          message: result.error.message,
+          ...(result.error.timedOut ? { timedOut: true } : {}),
+        });
+      if (result.value.exitCode !== 0) {
+        const stderr = result.value.stderr || result.value.stdout;
+        return err({
+          changed: /stale info/.test(stderr),
+          message: gitError(stderr).message,
+          ...(signal?.aborted ? { timedOut: true } : {}),
+        });
+      }
+      const tracking = `refs/remotes/origin/${branch}`;
+      const exists = await git.run(["rev-parse", "--verify", "--quiet", `${tracking}^{commit}`], {
+        cwd,
+      });
+      if (exists.exitCode === 0) {
+        const removed = await git.run(["update-ref", "-d", tracking], { cwd });
+        if (removed.exitCode !== 0)
+          return err({
+            changed: false,
+            message: gitError(removed.stderr || removed.stdout).message,
+          });
+      } else if (exists.exitCode !== 1) {
+        return err({ changed: false, message: gitError(exists.stderr).message });
+      }
+      return ok(undefined);
+    },
     async deleteBranch(cwd, branch, tip) {
       const deleted = await git.run(["update-ref", "-d", `refs/heads/${branch}`, tip], { cwd });
       if (deleted.exitCode !== 0)

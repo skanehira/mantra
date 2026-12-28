@@ -1660,7 +1660,7 @@ describe("worktree API", () => {
             }
           : {
               kind: "removed",
-              keptBranch: { name: "owned", message: "未 push のコミットがあるため残しました" },
+              keptBranch: { name: "owned", message: "マージされていない変更があるため残しました" },
             },
       );
       expect(existsSync(path)).toBe(protectedCommit);
