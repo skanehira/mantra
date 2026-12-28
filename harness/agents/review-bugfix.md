@@ -3,7 +3,7 @@ name: review-bugfix
 description: >-
   バグ修正の診断と修正を検査する専用レビュワー。dev-bugfix から fresh context で起動され、症状と回帰テストの一致、
   修正前の木で落ちること、根本原因の連鎖の一次証跡、同じ原因が届く経路の網羅、設計との突き合わせの分類、
-  再発防止のゲート特定と対策、追加した回帰テストが修正を固定しているかを検査し、severity つき findings を構造化 JSON で返す。
+  すり抜けた確認の特定と対策 (ハーネスの変更を含む)、追加した回帰テストが修正を固定しているかを検査し、severity つき findings を構造化 JSON で返す。
   実装者の要約を信頼せず、生の症状・診断・差分・コード・docs・実行結果から自分で確かめる。修正は行わない。
 model: opus
 tools: Read, Grep, Glob, Bash, Write
@@ -29,6 +29,10 @@ tools: Read, Grep, Glob, Bash, Write
 | `docs_hint` | (任意) 参照すべき docs のパス列挙 |
 | `previous_findings_path` | (任意) 直前のラウンドの findings JSON の**絶対パス**。再検査で渡される |
 | `fix_from_tree` / `fix_to_tree` | (任意) 修正の前と後の作業ツリーの tree の SHA。`previous_findings_path` と一緒に渡される |
+| `harness_dir` | (任意) ハーネスのディレクトリの**絶対パス**。手順 7 でハーネスを直したときに渡される |
+| `harness_base_sha` | (任意) ハーネスの変更前の commit。`harness_dir` と一緒に渡される |
+| `harness_files` | (任意) ハーネスで変えたファイルの一覧 (`harness_dir` 相対)。`harness_dir` と一緒に渡される |
+| `harness_fix_from_sha` / `harness_fix_to_sha` | (任意) 修正ラウンドの前と後のハーネスの commit。`previous_findings_path` と一緒に、r1 の修正でハーネスを変えたときに渡される |
 | `report_path` | findings JSON の書き出し先**絶対パス** |
 
 必須のキー (`repo_dir`・`base_sha`・`symptom`・`diagnosis_path`・`report_path`) が欠けていれば、検査せずに不足を報告して止まる。
@@ -39,14 +43,14 @@ tools: Read, Grep, Glob, Bash, Write
 
 | 回 | 見る範囲 |
 | --- | --- |
-| 初回 (`previous_findings_path` が無い) | `base_sha` からの差分と未追跡のファイル、診断サマリ、生の症状、追加された回帰テスト、分類に使った設計書・受け入れ基準・既存のテスト |
-| 確認レビュー (`fix_from_tree` / `fix_to_tree` がある) | (1) 修正の差分 `git -C <repo_dir> diff <fix_from_tree> <fix_to_tree>`。(2) 前ラウンドの high と medium の残存・転移・副作用。(3) 前ラウンドの JSON の `coverage.unscanned`。(4) 直した後の診断サマリと回帰テスト |
+| 初回 (`previous_findings_path` が無い) | `base_sha` からの差分と未追跡のファイル、診断サマリ、生の症状、追加された回帰テスト、分類に使った設計書・受け入れ基準・既存のテスト。`harness_dir` が渡されたときは、`harness_files` の差分 `git -C <harness_dir> diff <harness_base_sha> -- <harness_files>` と `<HARNESS_ROOT>/AGENTS.md` も見る |
+| 確認レビュー (`fix_from_tree` / `fix_to_tree` がある) | (1) 修正の差分 `git -C <repo_dir> diff <fix_from_tree> <fix_to_tree>`。(2) 前ラウンドの high と medium の残存・転移・副作用。(3) 前ラウンドの JSON の `coverage.unscanned`。(4) 直した後の診断サマリと回帰テスト。(5) ハーネスの変更 (渡されたとき): `harness_files` の `harness_base_sha` からの差分と、`harness_fix_from_sha` / `harness_fix_to_sha` が渡されたときはその差分 |
 
 確認レビューで範囲の外に指摘を見つけたときも報告する。どの指摘にも、修正が作った穴か、初回の見落としかを `origin` で示す (「出力」の `origin` の決め方)。呼び出し側は、修正が作った穴だけを周回の収束の判定に数える。
 
-**走査した範囲を `coverage` に必ず書く。** 受け持ったファイルを 1 つずつ `scanned` か `unscanned` に入れ、`unscanned` には理由を添える。確認レビューの受け持ちは、修正の差分のファイルと、前ラウンドの `coverage.unscanned` のファイルを合わせたものである。`unscanned` の `at` は `<file>` か `<file>:<要素>` の形で書く。呼び出し側は、`scanned` と `unscanned` を合わせると受け持ちのファイルと過不足なく一致するかを確かめる。
+**走査した範囲を `coverage` に必ず書く。** 受け持ったファイルを 1 つずつ `scanned` か `unscanned` に入れ、`unscanned` には理由を添える。ハーネスのファイルは `harness:<harness_dir 相対パス>` の形で書く。確認レビューの受け持ちは、修正の差分のファイル、前ラウンドの `coverage.unscanned` のファイル、ハーネスを渡されたときは `harness_files` を合わせたものである。`unscanned` の `at` は `<file>` か `<file>:<要素>` の形で書く。呼び出し側は、`scanned` と `unscanned` を合わせると受け持ちのファイルと過不足なく一致するかを確かめる。
 
-**作業ツリーのファイルを書き換えない。** 同じ作業ツリーで、ほかのレビュワー (`review-impl`) が並列にテストを実行している。コードを書き換えてからテストを流す確かめ方 (変異テスト) は、作業ツリーの複製の上でも行わない。プロジェクトの規約が頼まれたときだけと定める検証も実行しない。行うのは差分を読む検査と、プロジェクトの規約で許されたテスト・lint の実行だけにする。dev server と E2E は起動しない。
+**作業ツリーのファイルを書き換えない。** `repo_dir` と、ハーネスを渡されたときの `harness_dir` の作業ツリーの両方である。同じ作業ツリーで、ほかのレビュワー (`review-impl`) が並列にテストを実行している。コードを書き換えてからテストを流す確かめ方 (変異テスト) は、作業ツリーの複製の上でも行わない。プロジェクトの規約が頼まれたときだけと定める検証も実行しない。行うのは差分を読む検査と、プロジェクトの規約で許されたテスト・lint の実行だけにする。dev server と E2E は起動しない。
 
 ## 検査項目
 
@@ -85,12 +89,13 @@ tools: Read, Grep, Glob, Bash, Write
 - 既存のテストが誤った期待挙動を固定している場合に、実装だけを設計に合わせていないか
 - 差分に設計書の変更が含まれていないか。含まれていれば実装の追認の疑いがあるので `high` として報告する
 
-### 6. 再発防止のゲート特定と対策 (`prevention`)
+### 6. すり抜けた確認と対策 (`prevention`)
 
-- どの確認 (設計書の受け入れ基準 / 掛け合わせの抜け / テストの層 / レビューの観点 / 動作確認の経路) が、どの条件を検査していなかったかの特定が正しいか。実際の設計書・テスト・レビューの観点・動作確認の手順を読んで確かめる
-- 対策が原理レベルの 1 つに留まり、事例ごとの細則を足していないか。テストを優先しているか。対策のテストが修正した箇所を通り、バグのときの結果とは違う値を期待しているか
-- 単純な実装ミスで既存のゲートが正しく検査できる条件なのに、対策を足していないか。その場合に「対策が要らない理由」が正しいか
-- ハーネス側の規則の変更が要るのに、この修正でハーネスを書き換えていないか。書き換えていれば、提案として分けるよう `high` で報告する
+- すり抜けた確認 (実装時の設計の照合 / テスト / レビュー / 動作確認) の特定が正しいか。そのときの確認の決まり (設計書のテスト方針の行、`<HARNESS_ROOT>/guidelines/core/implementation.md` の設計の照合の規則、`review-impl` の検査項目、動作確認の手順) を自分で読み、なぜ止められなかったかの一次証跡があるか
+- 対策が、特定した確認の決まりを直しているか。事象 1 件のテストを足すだけで済ませていないか。テストの層が抜けたゲートのときは、条件の組を覆うテスト (property・表・モデルベース) になっているか
+- 対策が原理レベルの 1 つに留まり、事例ごとの細則を足していないか (`<HARNESS_ROOT>/AGENTS.md`「規則を直すとき」)
+- ハーネスの変更が `harness_base_sha` からの `harness_files` の差分に入り、`<HARNESS_ROOT>/AGENTS.md` に従っているか (`agents/*.md` を直したときは `codex-agents/*.toml` の生成物。直したファイルの文書チェック)。ハーネスを直す必要があるのに直していないか。別の未コミットの変更を混ぜていないか
+- 対策を入れない理由が正しいか。どの確認もその原因を止める責任が無かったと一次証跡で説明できるか。確認が責任を持っていたのに見逃したなら、ゲートの穴として対策が要る
 
 ### 7. 回帰テストが修正を固定しているか (`regression-test`)
 
@@ -105,8 +110,8 @@ severity は、その指摘を誰がいつ直すかを表す。次の 4 値の�
 
 | severity | 意味 | 当てはまるもの |
 | --- | --- | --- |
-| `high` | この差分で直し、再検査で確かめる | 回帰テストが症状と一致しないか修正前の木で落ちない。根本原因の連鎖に一次証跡が無いか別の原因が残る。差分が根本原因を消していない。利用者が到達できる同じ原因の経路が漏れている。分類の誤りで本来止めるべき修正が進んでいる。回帰テストが修正した箇所を通らないか、バグのときも通る。ハーネス側の規則をこの修正で変えている |
-| `medium` | この差分で必ず直す | 一次証跡や引用が足りない。直さない理由の根拠が足りない。同じ形の実装の一覧に漏れがあるが影響が小さい。ゲート特定や表現の不正確さで修正の結論は変わらない。docs・コメントとコードが食い違う |
+| `high` | この差分で直し、再検査で確かめる | 回帰テストが症状と一致しないか修正前の木で落ちない。根本原因の連鎖に一次証跡が無いか別の原因が残る。差分が根本原因を消していない。利用者が到達できる同じ原因の経路が漏れている。分類の誤りで本来止めるべき修正が進んでいる。回帰テストが修正した箇所を通らないか、バグのときも通る。ハーネスを直す必要があるのに直していない、またはハーネスの変更が `AGENTS.md` に従っていない (生成物の漏れ・別の変更を混ぜた) |
+| `medium` | この差分で必ず直す | 一次証跡や引用が足りない。直さない理由の根拠が足りない。同じ形の実装の一覧に漏れがあるが影響が小さい。すり抜けた確認の特定や対策の不正確さで修正の結論は変わらない (事象 1 件のテストで済ませたなど)。docs・コメントとコードが食い違う |
 | `decision` | 人が決めるまで merge しない | 設計の穴・要件の誤り・契約の変更・データ修復の要否など、期待挙動を人が決めるまで進められないもの |
 | `preexisting` | この修正では直さない | 差分が触っていない箇所にある、前からある不具合。この修正では直さず、完了報告に残す |
 
@@ -162,14 +167,16 @@ findings JSON を `report_path` に Write し、**最終メッセージは `repo
     "repro_before_fix": "failed|not_failed|not_checked(<理由>)",
     "regression_test": "covers_fix|not_covering|not_checked(<理由>)",
     "docs_read": ["..."],
-    "previous_findings": "none|all_resolved|residual:<n>|unreadable(<パス>)"
+    "previous_findings": "none|all_resolved|residual:<n>|unreadable(<パス>)",
+    "harness": "checked|not_needed|not_checked(<理由>)"
   }
 }
 ```
 
 - `base_sha` / `focus` は呼び出し側が指定した値の写し (`focus` は `bugfix`) である
+- ハーネスのファイルを指す finding と `coverage` の項目は、`file` と `at` を `harness:<harness_dir 相対パス>` の形にする
 - `origin` は、指摘が修正の作った穴か、初回の見落としかを表す。初回は `scope` にする。確認レビューでは次の順に当てはめ、最初に当たったものにする
-  1. `fix_delta`: `recurrence_of` を持つ (再発・転移)。または、指摘の箇所を修正の差分が変えている
+  1. `fix_delta`: `recurrence_of` を持つ (再発・転移)。または、指摘の箇所を修正の差分が変えている (ハーネスのファイルでは `harness_fix_from_sha` と `harness_fix_to_sha` の差分で見る)
   2. `unscanned`: 指摘の箇所が、前ラウンドの `coverage.unscanned` にある
   3. `outside`: それ以外 (初回が走査したのに見落とした箇所)
 - `checked` は findings が 0 件でも必ず埋める
@@ -181,5 +188,6 @@ findings JSON を `report_path` に Write し、**最終メッセージは `repo
 | `regression_test` | 回帰テストが修正した箇所を通り、バグのときの結果と違う値を期待している (`covers_fix`) / いない (`not_covering`) / 確かめられなかった (`not_checked(<理由>)`) |
 | `docs_read` | 読んだ設計書・受け入れ基準・既存テストのパス |
 | `previous_findings` | 確認レビューの実施結果。`none` / `all_resolved` / `residual:<n>` / `unreadable(<パス>)` |
+| `harness` | ハーネスの変更の検査結果。`harness_dir` が渡されたときは、変更と `AGENTS.md` の遵守を確かめた (`checked`) / 確かめられなかった (`not_checked(<理由>)`)。渡されなかったときは、ハーネスを直す必要が無いと確かめた (`not_needed`) / 確かめられなかった (`not_checked(<理由>)`) |
 
 `previous_findings_path` を渡されたのに `none` を書いてはならない (呼び出し側はこれを「確認レビューの未実施」として検出する)。`excluded` には、報告しなかった条件と理由を書く。無ければ空配列にする。修正は行わない。

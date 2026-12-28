@@ -52,7 +52,7 @@ frontmatter の `model` は、開発者が `/dev-bugfix` を直接入力して�
 
 ## 作業場所
 
-作業ディレクトリは会話の作業場所 (`$WT`) である。worktree で始めた会話ではその worktree、プロジェクトのルートで始めた会話ではプロジェクトのルートである。マージ承認では、アプリが会話の worktree のブランチを手元の既定ブランチへマージする。そのため、自分で worktree やブランチを作らない。手元の clone の既定ブランチと、この会話の作業場所に無い未コミットの変更には触れない。
+作業ディレクトリは会話の作業場所 (`$WT`) である。worktree で始めた会話ではその worktree、プロジェクトのルートで始めた会話ではプロジェクトのルートである。マージ承認では、アプリが会話の worktree のブランチを手元の既定ブランチへマージする。そのため、自分で worktree やブランチを作らない。手元の clone の既定ブランチと、この会話の作業場所に無い未コミットの変更には触れない (手順 7 でハーネスを直すときは、直すファイルに別の未コミットの変更があれば触らずに止まる)。
 
 未コミットの変更が残っていれば、下のコマンドの前に扱いを決める。このスキルの変更と分けるため、コミットするか退避 (`git stash push -u -m "dev-bugfix-<時刻>"`) してから始める。退避した変更は引き継ぎのときに戻さない。
 
@@ -66,7 +66,7 @@ DIAGNOSIS="$SCRATCH/diagnosis.md"
 ```
 
 - `BASE_SHA` は修正前の基準 commit で、レビューの `base_sha` に渡す。未コミットの変更をコミットしたときは、そのコミットの後の HEAD を使う
-- Claude Code の Bash ではシェルの変数が呼び出しをまたいで残らない場合がある。`REPO_SLUG`・`DEFAULT`・`WT`・`BASE_SHA`・`SCRATCH`・`DIAGNOSIS` の値を控え、以降のコマンドではその値に置き換えて書く。`git -C "$WT"` か `cd "$WT" && ...` の形で実行し、Read・Edit・Write も `$WT` の下の絶対パスを使う
+- Claude Code の Bash ではシェルの変数が呼び出しをまたいで残らない場合がある。`REPO_SLUG`・`DEFAULT`・`WT`・`BASE_SHA`・`SCRATCH`・`DIAGNOSIS` の値と、手順 7 と手順 8 で控える `HARNESS_REPO`・`HARNESS_BASE_SHA`・`HARNESS_FILES`・`HARNESS_COMMITS`・`HARNESS_R1_SHA` の値を控え、以降のコマンドではその値に置き換えて書く。`git -C "$WT"` か `cd "$WT" && ...` の形で実行し、Read・Edit・Write は `$WT` と、手順 7 で直す `<HARNESS_ROOT>` の下の絶対パスを使う
 - worktree のセットアップは、`docs/design/DESIGN.md`「開発・検証コマンド」の worktree セットアップ手順に従う。無ければ `.worktreeinclude` に列挙された gitignored なファイルを複製し、lock ファイルから依存を入れる。セットアップ後にプロジェクトのテストを 1 回流し、環境の原因で動かなければ診断に入らずに止まって報告する
 - 診断サマリ `$DIAGNOSIS`、レビュー JSON、証跡の画像と API の実行結果は `$SCRATCH` に置く。**リポジトリに分析書を置かない。** `$DIAGNOSIS` は完了報告に載せる 5 つの見出し (`症状` / `根本原因` / `設計との突き合わせ` / `影響と範囲` / `再発防止`) を同じ見出しで持つ
 - 会話に並べた画像は、会話を閉じるまで残す。撮り直しで残した前の `evidence-<k>` は、使わなくなった時点で消す
@@ -151,7 +151,7 @@ DIAGNOSIS="$SCRATCH/diagnosis.md"
 
 設計が必要と分かったら、修正に入らず、`dev-feat-spec` を読み込んで設計の手順に引き継ぐ。開発者に `/dev-feat-spec` の起動を頼まない。
 
-1. 手順 1 で足した再現テストと、手順 6 以降で入れた修正を `$WT` から元に戻す。`git -C "$WT" status --porcelain` で変えたファイルを確かめ、追跡しているファイルは `git -C "$WT" checkout "$BASE_SHA" -- <パス>` で `BASE_SHA` の内容に戻し、追跡していないファイルのうちこのスキルで足したもの (手順 1 で足した再現テストなど) は消す。作業ツリーに未コミットの変更が無くなったことを確かめる。再現の手順と結果は `$DIAGNOSIS` に残す。設計が終わると、ランナーは会話が worktree で作業していればこの worktree を、そうでなければ新しい worktree を実装の会話に使う。worktree を引き継ぐときは未コミットの変更が残っていると引き継げない
+1. 手順 1 で足した再現テストと、手順 6 以降で入れた修正を `$WT` から元に戻す。`git -C "$WT" status --porcelain` で変えたファイルを確かめ、追跡しているファイルは `git -C "$WT" checkout "$BASE_SHA" -- <パス>` で `BASE_SHA` の内容に戻し、追跡していないファイルのうちこのスキルで足したもの (手順 1 で足した再現テストなど) は消す。手順 7 以降でハーネスを直していたら、`HARNESS_COMMITS` の各コミットを新しい順に `git -C "$HARNESS_REPO" revert --no-edit <コミット>` で元に戻す。作業ツリーに未コミットの変更が無くなったことを確かめる。再現の手順と結果は `$DIAGNOSIS` に残す。設計が終わると、ランナーは会話が worktree で作業していればこの worktree を、そうでなければ新しい worktree を実装の会話に使う。worktree を引き継ぐときは未コミットの変更が残っていると引き継げない
 2. Skill ツールで `dev-feat-spec` を起動し、要望の文に次を入れる。
    - 症状 (観測したことと期待したこと)
    - 根本原因と、設計との突き合わせの分類 (設計の穴・設計や要件の誤り) と根拠 (設計書の節・受け入れ基準・既存のテスト)。レビューで分類が変わったときは、その指摘も入れる
@@ -176,18 +176,36 @@ DIAGNOSIS="$SCRATCH/diagnosis.md"
 
 ### 7. 再発防止
 
-次の観点から、どの確認がどの条件を検査していなかったかを 1〜2 行で `$DIAGNOSIS` に書く。
+再発防止は、同じ根本原因が次にすり抜けないよう、すり抜けた確認 (ゲート) の決まりを直す。事象 1 件の固定は手順 1 と手順 6 の回帰テストが担うので、ここでは扱わない。
 
-- 設計書の受け入れ基準
-- 掛け合わせの抜け
-- テストの層
-- レビューの観点
-- 動作確認の経路
+1. すり抜けた確認を特定する。手順 3 の分類が実装の逸脱なので、設計は期待挙動を一意に決めていた。そのずれを止める責任があった確認を上流から挙げ、なぜ止められなかったかを `$DIAGNOSIS` に書く。読むのは、設計書のテスト方針の行と `<HARNESS_ROOT>/guidelines/core/implementation.md` の設計の照合の規則である。あわせて、`review-impl` の検査項目と動作確認の手順も読む。
 
-既存の原理に穴がはっきりしているときだけ、対策を 1 つ入れる。複数の対策を足さない。テストを優先し、テストで塞ぐなら、そのテストが修正した箇所を通り、バグのときの結果とは違う値を期待していることを、テストとコードを読んで確かめる。
+| 確認 (上流から) | 本来止められたもの | 止められなかった原因の例 |
+| --- | --- | --- |
+| 実装時の設計の照合 | 設計の契約の節と実装の対応 | 契約の節を読まず要約で実装した / 食い違いに気づいたが確認せず進んだ |
+| テスト (受け入れ基準・テスト方針の層) | 受け入れ基準の振る舞い | 対応する層・行が無い / 条件の組が抜けた |
+| レビュー (`review-impl` の設計準拠) | 契約の条項と実装の突合 | 観点が無い / 差分だけを見て設計書と突き合わせない |
+| 動作確認 (E2E・実画面・API) | 利用者から見た経路 | 動線が無い / その経路を通っていない |
 
-- 対策がハーネス側の規則の変更になる場合は、ハーネスを書き換えず、提案として完了報告に分ける
-- 単純な実装ミスで、既存のゲートが正しく動いたなら、対策は入れず、その理由だけを書く
+2. 直す確認を 1 つ選び、その確認の決まりを直す。一番早く止められた確認 (上流) を選ぶ。対策の型は確認の種類で決まる。
+
+| 直す確認 | 対策の型 | 置き場所 |
+| --- | --- | --- |
+| 実装時の照合 | 実装手順に照合の 1 文を足す | ハーネス (`<HARNESS_ROOT>/guidelines/core/implementation.md`) |
+| テスト | 抜けた層・条件の組を覆うテスト (property・表・モデルベース)。事象 1 件のテストは書かない | このリポジトリ |
+| レビュー | 検査項目に原理 1 文を足す | ハーネス (`<HARNESS_ROOT>/agents/review-impl.md` など) |
+| 動作確認 | 証跡の手順か E2E の動線を足す | ハーネス / プロジェクト |
+
+対策は原理レベルの 1 つに留め、事例ごとの細則を足さない (`<HARNESS_ROOT>/AGENTS.md`「規則を直すとき」)。テストを対策にするときは、そのテストが修正した箇所を通り、バグのときの結果とは違う値を期待していることを、テストとコードを読んで確かめる。
+
+3. 対策を入れる。
+   - このリポジトリ (`$WT`) で直せるものは、この修正に含める
+   - ハーネスの規則 (`<HARNESS_ROOT>` の下) は、どこにあっても直接直す。直す前に `HARNESS_REPO=$(git -C "<HARNESS_ROOT>" rev-parse --show-toplevel)` と `HARNESS_BASE_SHA=$(git -C "$HARNESS_REPO" rev-parse HEAD)` を控え、直すファイルに別の未コミットの変更があれば触らずに止まって報告する
+   - ハーネスを直したら `<HARNESS_ROOT>/AGENTS.md` に従う。`agents/*.md` を直したら `deno run -A <HARNESS_ROOT>/tools/build-codex-agents.ts` で `codex-agents/*.toml` を作り直す。直したファイルに `python3 <HARNESS_ROOT>/skills/workflow-doc-write/scripts/doc_check.py <パス>` と `python3 <HARNESS_ROOT>/skills/yomiyasu/scripts/yomiyasu_lint.py <パス>` を流す
+   - ハーネスの変更は、`$WT` と同じリポジトリなら会話のブランチに別コミット、別のリポジトリならそのリポジトリの作業ツリーでこの作業が変えたファイルだけをコミットする。どちらも push はしない。ハーネスのパス、`HARNESS_BASE_SHA`、変えたファイルの一覧 (`HARNESS_FILES`、`<HARNESS_ROOT>` 相対)、この作業で作ったハーネスのコミットのハッシュの一覧 (`HARNESS_COMMITS`) を控えて `$DIAGNOSIS` に残す
+   - 手順 8 の `review-bugfix` に、ハーネスを直したときだけ `harness_dir`・`harness_base_sha`・`harness_files` を渡す
+
+4. 対策を入れないのは、どの確認もその原因を止める責任が無かったと一次証跡で説明できるときだけにする。そのときは、対策が要らない理由を `$DIAGNOSIS` に書く。確認が責任を持っていたのに見逃したなら、ゲートの穴として直す。
 
 ### 8. 検査
 
@@ -206,7 +224,7 @@ idx=$(mktemp) \
   && GIT_INDEX_FILE="$idx" git -C "$WT" write-tree > "$SCRATCH/tree-r1.txt"; rm -f "$idx"
 ```
 
-同一ターンで 2 体を起動する。
+同一ターンで 2 体を起動する。r1 を起動する前に、ハーネスを直したときと r1 の修正で直す可能性があるときは、`HARNESS_REPO=$(git -C "<HARNESS_ROOT>" rev-parse --show-toplevel)` と `HARNESS_R1_SHA=$(git -C "$HARNESS_REPO" rev-parse HEAD)` を控える。
 
 - 説明: `review-bugfix (r1)`、渡す内容:
 
@@ -219,6 +237,9 @@ diagnosis_path: <SCRATCH>/diagnosis.md
 regression_test: <回帰テストのパスとテスト名・実行コマンド>
 issue_number: <N>   # issue 番号から始めたときだけ
 docs_hint: <分類に使った設計書のパス>   # 任意
+harness_dir: <HARNESS_ROOT の絶対パス>   # 手順 7 でハーネスを直したときだけ
+harness_base_sha: <HARNESS_BASE_SHA>   # 手順 7 でハーネスを直したときだけ
+harness_files: <ハーネスで変えたファイルの一覧 (HARNESS_ROOT 相対)>   # 手順 7 でハーネスを直したときだけ
 report_path: <SCRATCH>/review-bugfix-r1.json
 ```
 
@@ -234,7 +255,7 @@ docs_hint: <手順 3 で読んだ設計書のパス>   # issue 番号が無い�
 report_path: <SCRATCH>/review-impl-r1.json
 ```
 
-どちらも作業ツリーを書き換えない。レビューの前後で `git -C "$WT" diff` と `git -C "$WT" status --porcelain` の出力を比べ、レビューがファイルを変えていないことを確かめる。変わっていれば元に戻す。結果の JSON を読み、`checked` と `coverage` が埋まり、`report_path` が存在することを確かめる。無い・パースできないときは同じ入力を 1 回だけ再実行し、再失敗なら止まって報告する。
+どちらも作業ツリーを書き換えない。レビューの前後で `git -C "$WT" diff` と `git -C "$WT" status --porcelain` の出力を比べ、レビューがファイルを変えていないことを確かめる。ハーネスを直したときは `git -C "$HARNESS_REPO" diff` と `git -C "$HARNESS_REPO" status --porcelain` の出力も比べる。変わっていれば元に戻す。結果の JSON を読み、`checked` と `coverage` が埋まり、`report_path` が存在することを確かめる。無い・パースできないときは同じ入力を 1 回だけ再実行し、再失敗なら止まって報告する。
 
 指摘は次のように扱う。
 
@@ -246,7 +267,8 @@ report_path: <SCRATCH>/review-impl-r1.json
 
 - `high` も `medium` も無ければ手順 9 へ進む
 - 修正後、`$SCRATCH/tree-r2.txt` に tree を記録し直す (上のコマンドの出力先だけを変える)
-- `review-bugfix` や `review-impl` の指摘で、手順 3 の分類が誤っていたと分かった (設計の穴・要件の誤りなど) ときは、修正を続けず手順 5 に戻る。設計が必要なら、レビューの指摘と直した分類を `$DIAGNOSIS` に追記し、修正と再現テストを元に戻してから `dev-feat-spec` を読み込む (「設計スキルへの引き継ぎ」)
+- r1 の指摘を直すときにハーネスを直すときは、手順 7 の 3 と同じように控え・検査・コミットする。このとき初めてハーネスを直すなら、直す前に `HARNESS_BASE_SHA` を `HARNESS_R1_SHA` に合わせて控える。ハーネスのコミットは `HARNESS_COMMITS` に足す
+- `review-bugfix` や `review-impl` の指摘で、手順 3 の分類が誤っていたと分かった (設計の穴・要件の誤りなど) ときは、修正を続けず手順 5 に戻る。設計が必要なら、レビューの指摘と直した分類を `$DIAGNOSIS` に追記し、修正と再現テスト、手順 7 以降で入れたハーネスの変更を元に戻してから `dev-feat-spec` を読み込む (「設計スキルへの引き継ぎ」)
 
 #### r2: 再検査
 
@@ -256,9 +278,12 @@ r1 で `high` か `medium` を直したら、同じターンで 2 体を再起�
 previous_findings_path: <SCRATCH>/review-bugfix-r1.json   # review-impl には review-impl-r1.json を渡す
 fix_from_tree: <tree-r1.txt の SHA>
 fix_to_tree: <tree-r2.txt の SHA>
+harness_fix_from_sha: <HARNESS_R1_SHA>   # r1 の修正でハーネスを変えたときだけ
+harness_fix_to_sha: <r2 のときのハーネスの HEAD>   # r1 の修正でハーネスを変えたときだけ
 report_path: <SCRATCH>/review-bugfix-r2.json   # review-impl は review-impl-r2.json
 ```
 
+- ハーネスを直したときは、`harness_files` を `HARNESS_BASE_SHA` から変えたファイルの一覧に更新する。r1 の修正でハーネスを変えたときは、`harness_fix_from_sha` と `harness_fix_to_sha` を足す。r1 の修正で初めてハーネスを直したときは、`harness_dir`・`harness_base_sha`・`harness_files` も r2 の依頼に足す
 - r2 で `high`・`medium`・`decision` のどれかが残れば、それ以上直さずに止まり、残った指摘・`$DIAGNOSIS`・`$WT` のパスを報告する
 - r2 で `high` と `medium` が 0 件なら手順 9 へ進む
 
@@ -290,7 +315,7 @@ API に触れる修正では、実際に送ったリクエストと返った応�
 
 検証が通ったら、結果と証跡を会話に並べてから、アプリの `report_conversation_stage` ツールで `merge_approval` を知らせる。会話に書くものは次の 5 点である。
 
-1. 診断サマリ: `$DIAGNOSIS` の 5 つの見出し (`症状` / `根本原因` / `設計との突き合わせ` / `影響と範囲` / `再発防止`) の内容。症状の文から始めたときは、**issue を作らず**、ここに書く
+1. 診断サマリ: `$DIAGNOSIS` の 5 つの見出し (`症状` / `根本原因` / `設計との突き合わせ` / `影響と範囲` / `再発防止`) の内容。`再発防止` には、すり抜けた確認と止められなかった原因、直す確認と対策、置き場所 (このリポジトリ / ハーネスとそのコミット) を書く。対策を入れないときは、その理由を書く。症状の文から始めたときは、**issue を作らず**、ここに書く
 2. 動作確認結果: 流した検証コマンドと件数、実画面で確かめたこと、`review-bugfix` と `review-impl` の指摘の有無と周回数
 3. 証跡: UI に触れる修正では `$SCRATCH/evidence-<k>/screens/` のスクリーンショット (最後に撮った k) を操作の順に並べ、各画像の説明のすぐ下に `![画面名と状態](画像の絶対パス)` を置く。各画像の説明には、変更の核になる表示と操作の前後が写っていることを 1 文で書く。UI の変更が無いときは、スクリーンショットが無いこととその理由を書く。API に触れる修正では、実行したリクエストと応答を書く
 4. 既知の残骸: 別 issue にするもの、直さない理由を付けたもの、確かめきれなかった範囲
@@ -321,7 +346,8 @@ API に触れる修正では、実際に送ったリクエストと返った応�
 - 修正前の木で落ちる回帰テストがある
 - 根本原因の連鎖に一次証跡がある
 - 同じ原因の経路を一覧にし、直した・別 issue・直さない理由を書いた
-- 再発防止のゲートと対策、または対策が要らない理由を書いた
+- すり抜けた確認と止められなかった原因、直す確認の対策 (または対策が要らない理由) を書いた
+- ハーネスを直したときは、生成物と文書チェックを済ませ、コミットした
 - 設計の判断が要る不具合は `dev-feat-spec` を読み込んで引き継ぎ、このスキルで設計書を書き換えていない
 - `review-bugfix` と `review-impl` を通し、プロジェクトの検証コマンドが通った
 - UI に触れる修正では実画面の証跡のスクリーンショットを撮り、会話に並べた
