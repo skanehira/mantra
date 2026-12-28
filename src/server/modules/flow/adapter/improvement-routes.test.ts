@@ -23,7 +23,7 @@ import {
 import type { DiffFile } from "../../../../shared/api/improvements";
 import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
-import { createImprovementReader } from "./improvement-read-repository";
+import { createImprovementReader } from "../../../../shared/improvements/read-repository";
 
 let home: string;
 let database: OpenedDatabase;

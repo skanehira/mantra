@@ -22,6 +22,7 @@ import { err, ok } from "neverthrow";
 import { collectCommands } from "../../../../shared/conversation/commands";
 import { questionGuidance } from "../../../../runner/modules/recap/domain/question-guidance";
 import { stageInstructions } from "../../../../runner/modules/conversation/domain/stage-instructions";
+import { appGuide } from "../../../../runner/modules/conversation/domain/app-guide";
 import { implementationInstructions } from "../../../../runner/modules/conversation/domain/implementation-request";
 import {
   createTempHome,
@@ -496,7 +497,7 @@ it.each([
         cwd: f.home,
         model: "sonnet",
         permissionMode: "acceptEdits",
-        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}`,
+        instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${appGuide({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}`,
         tools: [
           "report_conversation_stage",
           "complete_design",
@@ -512,6 +513,11 @@ it.each([
           "schedule_list",
           "schedule_view",
           "schedule_edit",
+          "improvement_list",
+          "improvement_view",
+          "improvement_adopt",
+          "improvement_reject",
+          "improvement_round",
         ],
       },
     });
@@ -1337,7 +1343,7 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
     cwd: f.home,
     model: "sonnet",
     permissionMode: "acceptEdits",
-    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n追加の指示`,
+    instructions: `${questionGuidance({ kind: "chat" })}\n\n${stageInstructions({ kind: "chat" })}\n\n${appGuide({ kind: "chat" })}\n\n${implementationInstructions({ kind: "chat" })}\n\n${timelineInstructions("claude")}\n\n${historyInstructions}\n\n追加の指示`,
     tools: [
       "report_conversation_stage",
       "complete_design",
@@ -1353,6 +1359,11 @@ it("プロジェクトの空の会話を開始し、初回指示で題名・発�
       "schedule_list",
       "schedule_view",
       "schedule_edit",
+      "improvement_list",
+      "improvement_view",
+      "improvement_adopt",
+      "improvement_reject",
+      "improvement_round",
     ],
     resume: false,
     sent: ["/dev-spec 要件を整理\n次の行"],

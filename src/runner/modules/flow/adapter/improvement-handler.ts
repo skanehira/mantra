@@ -4,7 +4,6 @@ import {
   adoptImprovementSchema,
   applyImprovementsSchema,
   failureMessageSchema,
-  improvementErrors,
   manualRoundInvalidMessage,
   manualRoundRequestSchema,
   retryRoundInvalidMessage,
@@ -12,17 +11,16 @@ import {
   validatedCommentInput,
   validatedItemText,
 } from "../../../../shared/api/improvements";
-import type { ImprovementOperationError } from "../usecase/improvement-items";
 import type { createImprovementApply } from "../usecase/apply-improvement";
 import type { createImprovementComments } from "../usecase/improvement-comments";
 import type { createImprovementFailureChat } from "../usecase/improvement-failure-chat";
-import type { createImprovementItems } from "../usecase/improvement-items";
+import type {
+  ImprovementActionError,
+  createImprovementActions,
+} from "../usecase/improvement-actions";
 
 const invalid = (message: string) => ({ error: { code: "invalid_input", message } });
-type OperationError =
-  | ImprovementOperationError
-  | { code: "not_found" | "conflict"; message: string };
-const reply = <T>(result: Result<T, OperationError>, success: 200 | 202) =>
+const reply = <T>(result: Result<T, ImprovementActionError>, success: 200 | 202) =>
   result.isOk()
     ? Response.json(result.value, { status: success })
     : Response.json(
@@ -32,12 +30,12 @@ const reply = <T>(result: Result<T, OperationError>, success: 200 | 202) =>
 
 export function createImprovementHandler(deps: {
   operations: Pick<ReturnType<typeof createImprovementApply>, "apply" | "closeRun">;
-  items: Pick<ReturnType<typeof createImprovementItems>, "adopt" | "reject">;
+  actions: Pick<
+    ReturnType<typeof createImprovementActions>,
+    "adopt" | "reject" | "startRound" | "retryRound"
+  >;
   comments: Pick<ReturnType<typeof createImprovementComments>, "submit">;
   failureChat: Pick<ReturnType<typeof createImprovementFailureChat>, "submit">;
-  enabled: () => boolean;
-  manual: (pickLimit?: number) => boolean;
-  retry: () => "started" | "running" | "empty";
   updateGateConflict?: () => { code: string; message: string } | null;
   enterPendingWork?: () => () => void;
 }) {
@@ -66,15 +64,9 @@ export function createImprovementHandler(deps: {
       }
       const input = manualRoundRequestSchema.safeParse(body);
       if (!input.success) return c.json(invalid(manualRoundInvalidMessage), 400);
-      const refused = gated(c);
-      if (refused) return refused;
-      return withWork(() => {
-        if (!deps.enabled() && input.data.pickLimit === undefined)
-          return c.json({ error: improvementErrors.disabled }, 409);
-        if (!deps.manual(input.data.pickLimit))
-          return c.json({ error: improvementErrors.roundRunning }, 409);
-        return c.json({}, 202);
-      });
+      const result = await deps.actions.startRound(input.data.pickLimit);
+      if (result.isErr()) return c.json({ error: result.error }, 409);
+      return c.json({}, 202);
     })
     .post("/improvements/round/retry", async (c) => {
       const text = await c.req.text();
@@ -88,19 +80,9 @@ export function createImprovementHandler(deps: {
       }
       if (!retryRoundRequestSchema.safeParse(body).success)
         return c.json(invalid(retryRoundInvalidMessage), 400);
-      const refused = gated(c);
-      if (refused) return refused;
-      return withWork(() => {
-        const outcome = deps.retry();
-        if (outcome === "started") return c.json({}, 202);
-        return c.json(
-          {
-            error:
-              outcome === "empty" ? improvementErrors.retryNothing : improvementErrors.roundRunning,
-          },
-          409,
-        );
-      });
+      const result = await deps.actions.retryRound();
+      if (result.isErr()) return c.json({ error: result.error }, 409);
+      return c.json({}, 202);
     })
     .post("/improvements/apply", async (c) => {
       const input = applyImprovementsSchema.safeParse(await c.req.json().catch(() => null));
@@ -128,14 +110,12 @@ export function createImprovementHandler(deps: {
     .post("/improvements/:id/adopt", async (c) => {
       const input = adoptImprovementSchema.safeParse(await c.req.json().catch(() => null));
       if (!input.success) return c.json(invalid("採用するかどうかを真偽で指定してください。"), 400);
-      return withWork(() => reply(deps.items.adopt(c.req.param("id"), input.data.adopted), 200));
+      return reply(await deps.actions.adopt(c.req.param("id"), input.data.adopted), 200);
     })
     .post("/improvements/:id/reject", async (c) => {
       const value = validatedItemText(await c.req.json().catch(() => null), "reason");
       if ("error" in value) return c.json(invalid(value.error), 400);
-      return withWork(async () =>
-        reply(await deps.items.reject(c.req.param("id"), value.value), 200),
-      );
+      return reply(await deps.actions.reject(c.req.param("id"), value.value), 200);
     })
     .post("/improvement-items/:id/comments", async (c) => {
       const value = validatedCommentInput(await c.req.json().catch(() => null));

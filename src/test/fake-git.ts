@@ -23,6 +23,7 @@ import {
   type WorktreeGitPort,
 } from "../server/modules/workspace/domain/worktree-ports";
 import type { ImprovementGit } from "../runner/modules/flow/domain/improvement-git-port";
+import type { DiffFile } from "../shared/api/improvements";
 import type { RunnerGitPorts } from "../runner/git-ports";
 import type { ProjectGit } from "../server/modules/workspace/domain/project-settings";
 import type { LifecycleDependencies } from "../server/modules/conversation/domain/lifecycle";
@@ -766,7 +767,11 @@ export class FakeGit {
   }
 
   runnerPorts(): RunnerGitPorts {
-    return { workspace: this.worktreePort(), improvement: this.improvementPort() };
+    return {
+      workspace: this.worktreePort(),
+      improvement: this.improvementPort(),
+      diff: async (cwd, base, head) => this.diffFiles(cwd, base, head) as DiffFile[] | null,
+    };
   }
 
   diffFiles(cwd: string, base: string, head: string) {

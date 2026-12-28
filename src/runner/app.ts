@@ -9,6 +9,10 @@ import { createImprovementProposals } from "./modules/flow/usecase/improvement-p
 import { createImprovementApply } from "./modules/flow/usecase/apply-improvement";
 import { createImprovementComments } from "./modules/flow/usecase/improvement-comments";
 import { createImprovementItems } from "./modules/flow/usecase/improvement-items";
+import { createImprovementActions } from "./modules/flow/usecase/improvement-actions";
+import { registerImprovementTools } from "./modules/flow/adapter/improvement-tools";
+import { createImprovementReader } from "../shared/improvements/read-repository";
+import { appGuide } from "./modules/conversation/domain/app-guide";
 import { createImprovementFailureChat } from "./modules/flow/usecase/improvement-failure-chat";
 import { createImprovementQueue } from "./modules/flow/usecase/improvement-queue";
 import { createImprovementRebase } from "./modules/flow/usecase/improvement-rebase";
@@ -59,7 +63,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { createGitCli, createWorktreeGit } from "../shared/workspace/git-cli";
+import { createDiffGit, createGitCli, createWorktreeGit } from "../shared/workspace/git-cli";
 import { scriptedCliHistories } from "./modules/conversation/adapter/scripted-cli-history";
 import { CliSessionImports } from "./modules/conversation/usecase/import-cli-session";
 import type { CliHistoryPort } from "./modules/conversation/usecase/cli-history-port";
@@ -475,6 +479,7 @@ export async function startRunnerApp(options: {
     runtime.runOptions.registerHarness(harness);
     runtime.runOptions.registerInstructions(questionGuidance);
     runtime.runOptions.registerInstructions(stageInstructions);
+    runtime.runOptions.registerInstructions(appGuide);
     runtime.runOptions.registerInstructions((conversation) =>
       implementationInstructions(conversation),
     );
@@ -589,6 +594,23 @@ export async function startRunnerApp(options: {
       rebasing: improvementRebasing,
       now: () => clock.now(),
       changed: improvementChanged,
+    });
+    const diffGit = createDiffGit(createGitCli());
+    const improvementReader = createImprovementReader(
+      () => database,
+      git.diff ?? ((cwd, base, head) => diffGit.diff(cwd, base, head)),
+      git.fileLines ?? ((cwd, base, head, path) => diffGit.file(cwd, base, head, path)),
+    );
+    const improvementActions = createImprovementActions({
+      items: improvementItems,
+      enabled: () => lessonRepo.enabled(),
+      manual: (pickLimit) => lessons.manual(pickLimit),
+      retry: () => lessons.retryRound(),
+      updateGateConflict: () => {
+        const conflict = runtime.updateGateConflict();
+        return conflict ? { code: "conflict", message: conflict.message } : null;
+      },
+      enterPendingWork: () => runtime.enterPendingWork(),
     });
     const improvementRebase = createImprovementRebase({
       repo: improvementRepo,
@@ -865,6 +887,14 @@ export async function startRunnerApp(options: {
         return conversation ? { kind: conversation.kind } : null;
       },
     });
+    registerImprovementTools(runtime.tools, {
+      reader: improvementReader,
+      actions: improvementActions,
+      conversation: (id) => {
+        const conversation = store.get(id);
+        return conversation ? { kind: conversation.kind } : null;
+      },
+    });
     recover(runtime);
     mergeApproval.recover();
     prMerge.recover();
@@ -932,12 +962,9 @@ export async function startRunnerApp(options: {
         aggregateStats: () => statsAggregate.aggregateNow(),
         improvements: createImprovementHandler({
           operations: improvementOps,
-          items: improvementItems,
+          actions: improvementActions,
           comments: improvementComments,
           failureChat: improvementFailureChat,
-          enabled: () => lessonRepo.enabled(),
-          manual: (pickLimit) => lessons.manual(pickLimit),
-          retry: () => lessons.retryRound(),
           updateGateConflict: () => runtime.updateGateConflict(),
           enterPendingWork: () => runtime.enterPendingWork(),
         }),

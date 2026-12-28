@@ -17,7 +17,7 @@ import type { OpenedDatabase } from "../../../../shared/db/open";
 import type { RunnerLink } from "../../../runner-link";
 import { createDiffGit, createGitCli } from "../../../../shared/workspace/git-cli";
 import { readImprovementProgress } from "./improvement-progress-repository";
-import { createImprovementReader } from "./improvement-read-repository";
+import { createImprovementReader } from "../../../../shared/improvements/read-repository";
 
 export type ImprovementServerDependencies = {
   read: ReturnType<typeof createImprovementReader>;

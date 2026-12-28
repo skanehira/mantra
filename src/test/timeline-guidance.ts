@@ -18,7 +18,9 @@ export function expectTimelineGuidance(
 - other (その他): 上のどれにも当たらない
 - excluded (対象外): コミットを作る、PR を作る、CI を待つ・直す、merge して後片付けし、完了を報告する、前提を確かめる、worktree を作る、依存を入れる`;
   expect({
-    instructions: instructions?.split("\n\n").filter((text) => text.includes("timeline_tasks")),
+    instructions: instructions
+      ?.split("\n\n")
+      .filter((text) => text.includes("複数の手順がある作業の計画と進み具合は")),
     description: tools.find(({ name }) => name === "timeline_tasks")?.description,
   }).toEqual({
     instructions: [

@@ -685,6 +685,7 @@ import {
   updateGateMessage,
 } from "../../../../shared/settings/update-gate";
 import { createImprovementHandler } from "../../flow/adapter/improvement-handler";
+import { createImprovementActions } from "../../flow/usecase/improvement-actions";
 import { ok } from "neverthrow";
 
 it.each([
@@ -926,21 +927,26 @@ it("worktree を復元する待ちのあとにゲートが掛かっていれば�
 });
 
 it("改善案の採用と却下はゲート中も通り、回・反映・コメントの操作は 409 で断る", async () => {
-  const conflict = { code: "conflict", message: updateGateMessage };
+  const conflict = { code: "conflict" as const, message: updateGateMessage };
+  const actions = createImprovementActions({
+    items: {
+      adopt: () => ok({ state: "adopted" } as never),
+      reject: async () => ok({ state: "rejected" } as never),
+    },
+    enabled: () => true,
+    manual: () => true,
+    retry: () => "started",
+    updateGateConflict: () => conflict,
+    enterPendingWork: () => () => {},
+  });
   const handler = createImprovementHandler({
     operations: {
       apply: () => ok({ runId: "r", state: "applying" }) as never,
       closeRun: () => ok({ closedAt: 1 }) as never,
     },
-    items: {
-      adopt: () => ok({ state: "adopted" } as never),
-      reject: async () => ok({ state: "rejected" } as never),
-    },
+    actions,
     comments: { submit: () => ok({ comment: {} } as never) },
     failureChat: { submit: () => ok({ message: {} } as never) },
-    enabled: () => true,
-    manual: () => true,
-    retry: () => "started",
     updateGateConflict: () => conflict,
     enterPendingWork: () => () => {},
   });

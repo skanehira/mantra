@@ -1798,7 +1798,7 @@ function appendedInstructions(options?: Options) {
 function expectHistoryTools(options?: Options) {
   const guidance = appendedInstructions(options)
     ?.split("\n\n")
-    .filter((text) => text.includes("history_search"));
+    .filter((text) => text.includes("履歴の引用です"));
   expect(guidance).toEqual([historyInstructions]);
   expect(options?.allowedTools?.filter((tool) => tool.startsWith("mcp__mantra__history_"))).toEqual(
     ["mcp__mantra__history_search", "mcp__mantra__history_read"],
@@ -2234,7 +2234,7 @@ it("Claude Code の実行に渡す PreToolUse フックは Agent と Task の前
   }
 });
 
-it("Claude の PreToolUse フックはサブエージェントからの定期タスクの 4 ツールを断り、主の AI の呼び出しは通す", async () => {
+it("Claude の PreToolUse フックはサブエージェントからの定期タスクと改善案のツールを断り、主の AI の呼び出しは通す", async () => {
   let options: Options | undefined;
   const messages = new AsyncQueue<unknown>();
   const sdk = new ClaudeAgentSdk({
@@ -2295,17 +2295,33 @@ it("Claude の PreToolUse フックはサブエージェントからの定期タ
       );
     return results;
   };
-  const denied = {
+  const denied = (reason: string) => ({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason:
-        "サブエージェントからは定期タスクを扱えません。この会話の主の AI から呼んでください。",
+      permissionDecisionReason: reason,
     },
-  };
+  });
+  const scheduleDenied = denied(
+    "サブエージェントからは定期タスクを扱えません。この会話の主の AI から呼んでください。",
+  );
+  const improvementDenied = denied(
+    "サブエージェントからは改善案を扱えません。この会話の主の AI から呼んでください。",
+  );
   for (const name of ["schedule_create", "schedule_list", "schedule_view", "schedule_edit"]) {
     const toolName = `mcp__mantra__${name}`;
-    expect(await run(toolName, "agent-1")).toEqual([{}, denied]);
+    expect(await run(toolName, "agent-1")).toEqual([{}, scheduleDenied]);
+    expect(await run(toolName)).toEqual([{}, {}]);
+  }
+  for (const name of [
+    "improvement_list",
+    "improvement_view",
+    "improvement_adopt",
+    "improvement_reject",
+    "improvement_round",
+  ]) {
+    const toolName = `mcp__mantra__${name}`;
+    expect(await run(toolName, "agent-1")).toEqual([{}, improvementDenied]);
     expect(await run(toolName)).toEqual([{}, {}]);
   }
   expect(await run("mcp__mantra__history_read", "agent-1")).toEqual([{}, {}]);

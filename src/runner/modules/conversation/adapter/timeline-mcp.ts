@@ -4,6 +4,7 @@ import type { OpenParams } from "../domain/agent-port";
 import { isTimelineTool } from "./timeline-tools";
 import { historyToolSchema } from "./history-tools";
 import { scheduleToolNames } from "../../../../shared/schedule/task";
+import { isImprovementToolName } from "../../../../shared/improvements/tools";
 
 export const timelineMcpName = "mantra_timeline";
 export const importMcpName = "mantra_import";
@@ -17,7 +18,8 @@ export const isSessionMcpTool = (name: string) =>
   name === "complete_design" ||
   name === "create_conversation" ||
   name === "list_created_conversations" ||
-  isScheduleToolName(name);
+  isScheduleToolName(name) ||
+  isImprovementToolName(name);
 
 type RelayConfig = {
   command: string;

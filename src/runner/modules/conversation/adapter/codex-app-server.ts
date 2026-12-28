@@ -6,6 +6,7 @@ import {
   timelineMcpTokenKey,
   type TimelineMcp,
 } from "./timeline-mcp";
+import { isImprovementToolName } from "../../../../shared/improvements/tools";
 import { err, ok } from "neverthrow";
 import { z } from "zod";
 import { AsyncQueue } from "../../../../shared/async-queue";
@@ -1095,7 +1096,7 @@ class CodexSession implements AgentSession {
         let allowed = false;
         if (_meta?.codex_approval_kind === "mcp_tool_call" && typeof tool === "string") {
           if (serverName === timelineMcpName && isSessionMcpTool(tool))
-            allowed = !(fromSubagent && isScheduleToolName(tool));
+            allowed = !(fromSubagent && (isScheduleToolName(tool) || isImprovementToolName(tool)));
           else if (serverName === importMcpName && this.importTool(tool)) allowed = true;
           else
             allowed = await permit({

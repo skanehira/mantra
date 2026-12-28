@@ -1,15 +1,15 @@
 import { fc, test } from "@fast-check/vitest";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect } from "vite-plus/test";
-import type { DiffFile } from "../../../../shared/api/improvements";
-import { improvementItems, improvements } from "../../../../shared/db/schema";
+import type { DiffFile } from "../api/improvements";
+import { improvementItems, improvements } from "../db/schema";
 import {
   createTempHome,
   openMigratedDatabase,
   removeTempHome,
   type OpenedDatabase,
-} from "../../../../shared/db/test-helpers";
-import { createImprovementReader } from "./improvement-read-repository";
+} from "../db/test-helpers";
+import { createImprovementReader } from "./read-repository";
 
 let home: string;
 let opened: OpenedDatabase;

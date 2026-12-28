@@ -171,6 +171,13 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     alwaysLoad: true,
     handler: async () => ({ text: "{}", isError: false }),
   };
+  const improvement: AppTool = {
+    name: "improvement_list",
+    description: "改善案の一覧を返す",
+    input: {},
+    alwaysLoad: true,
+    handler: async () => ({ text: "{}", isError: false }),
+  };
   const config = bridge.open({
     cwd: "/app",
     apiProvider: null,
@@ -181,7 +188,7 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     permissionMode: "default",
     appendSystemPrompt: "",
     context: { conversationId: "c", projectId: "project" },
-    appTools: [complete, create, listCreated, ask],
+    appTools: [complete, create, listCreated, ask, improvement],
     onQuestion: async () => ({}),
     onPermission: async () => ({ behavior: "allow" }),
   });
@@ -193,6 +200,7 @@ it("Codex の計画の中継は設計の完了と新しい会話を作るツー�
     "complete_design",
     "create_conversation",
     "list_created_conversations",
+    "improvement_list",
   ]);
   expect(body.tools[0]?.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
   bridge.close(config);

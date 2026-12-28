@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { asc, eq, inArray } from "drizzle-orm";
-import type { OpenedDatabase } from "../../../../shared/db/open";
+import type { OpenedDatabase } from "../db/open";
 import {
   improvementApplyRuns,
   improvementComments,
@@ -11,7 +11,7 @@ import {
   lessons,
   projects,
   settings,
-} from "../../../../shared/db/schema";
+} from "../db/schema";
 import {
   type DiffFile,
   type Improvement,
@@ -24,12 +24,12 @@ import {
   type ImprovementState,
   type LastApply,
   type LineRange,
-} from "../../../../shared/api/improvements";
-import type { DiffFileLines } from "../../../../shared/workspace/git-cli";
-import { changeBackground, itemCautions } from "../../../../shared/improvements/background";
-import { diffHashFromDiffFiles } from "../../../../shared/improvements/diff-hash";
-import { improvementKindForLesson } from "../../../../shared/lessons/kind";
-import { readLessons } from "../../../../shared/lessons/lesson-read-repository";
+} from "../api/improvements";
+import type { DiffFileLines } from "../workspace/git-cli";
+import { changeBackground, itemCautions } from "./background";
+import { diffHashFromDiffFiles } from "./diff-hash";
+import { improvementKindForLesson } from "../lessons/kind";
+import { readLessons } from "../lessons/lesson-read-repository";
 
 type Row = typeof improvements.$inferSelect;
 type Diff = (cwd: string, base: string, head: string) => Promise<DiffFile[] | null>;

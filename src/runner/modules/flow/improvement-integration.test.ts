@@ -38,7 +38,7 @@ import {
   settings,
 } from "../../../shared/db/schema";
 import { readImprovementProgress } from "../../../server/modules/flow/adapter/improvement-progress-repository";
-import { createImprovementReader } from "../../../server/modules/flow/adapter/improvement-read-repository";
+import { createImprovementReader } from "../../../shared/improvements/read-repository";
 import type { DiffFile } from "../../../shared/api/improvements";
 import type { ImprovementGitHub } from "./domain/improvement-github-port";
 import type { HarnessBuild } from "./domain/harness-build-port";
@@ -417,6 +417,19 @@ const post = (path: string, body?: unknown) => f.link.forward("POST", path, body
 async function respond(path: string, body?: unknown) {
   const response = await post(path, body);
   return { status: response.status, body: await response.json() };
+}
+async function callTool(
+  name: string,
+  input: unknown,
+  context = { conversationId: "c1", projectId: "p" },
+) {
+  const tool = f.runner.runtime.tools.all("chat").find((entry) => entry.name === name)!;
+  const result = await tool.handler(input, context);
+  return {
+    isError: result.isError,
+    text: result.text,
+    json: result.isError ? null : (JSON.parse(result.text) as any),
+  };
 }
 function improvementIdOfItem(itemId: string) {
   return f.db.select().from(improvementItems).where(eq(improvementItems.id, itemId)).get()!
@@ -8263,6 +8276,344 @@ it("差分が変わった改善案は、前に反映したときのコミット�
   expect([changed.appliedCommit, changed.headCommit === row!.headCommit]).toEqual([null, false]);
   await f.runner.improvements.recover();
   expect([rows()[0]!.state, rows()[0]!.appliedCommit]).toEqual(["open", null]);
+});
+
+it("（US-104）会話の AI のツールで、改善案の一覧と詳細を見て、採用・採用の取り消し・理由を書いた却下ができる", async () => {
+  prepare();
+  lesson();
+  await round();
+  seedConversation("c1", 50, "c1");
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+
+  const listed = await callTool("improvement_list", {});
+  expect(listed.isError).toBe(false);
+  const listedJson = listed.json as {
+    improvements: {
+      id: string;
+      title: string;
+      state: string;
+      items: { id: string; path: string }[];
+    }[];
+  };
+  expect(
+    listedJson.improvements.map(({ id, title, state, items }) => ({
+      id,
+      title,
+      state,
+      items: items.map(({ id: itemId, path }) => ({ id: itemId, path })),
+    })),
+  ).toEqual([
+    {
+      id: row!.id,
+      title: proposal.title,
+      state: "open",
+      items: [{ id: item.id, path: "docs/rule.md" }],
+    },
+  ]);
+
+  const view = await callTool("improvement_view", { id: row!.id });
+  expect(view.isError).toBe(false);
+  const viewJson = view.json as { id: string; body: string; items: unknown[] };
+  expect({ id: viewJson.id, body: viewJson.body, items: viewJson.items.length }).toEqual({
+    id: row!.id,
+    body: proposal.body,
+    items: 1,
+  });
+
+  expect(await callTool("improvement_adopt", { id: row!.id, adopted: true })).toEqual({
+    isError: false,
+    text: JSON.stringify({ id: row!.id, state: "adopted" }),
+    json: { id: row!.id, state: "adopted" },
+  });
+  expect(rows()[0]!.state).toBe("adopted");
+  expect(await callTool("improvement_adopt", { id: row!.id, adopted: false })).toEqual({
+    isError: false,
+    text: JSON.stringify({ id: row!.id, state: "open" }),
+    json: { id: row!.id, state: "open" },
+  });
+  expect(rows()[0]!.state).toBe("open");
+  expect(await callTool("improvement_reject", { id: row!.id, reason: "規則が重なる" })).toEqual({
+    isError: false,
+    text: JSON.stringify({ id: row!.id, state: "rejected" }),
+    json: { id: row!.id, state: "rejected" },
+  });
+  expect([rows()[0]!.state, rows()[0]!.rejectReason]).toEqual(["rejected", "規則が重なる"]);
+});
+
+it("（US-104）改善案のツールの一覧は、既定で反映していない改善案を返し、状態を指定するとその状態だけを返す。前回の反映の結果も返す", async () => {
+  prepare();
+  seedConversation("c1", 50, "c1");
+  expect((await callTool("improvement_list", {})).json).toEqual({
+    improvements: [],
+    lastApply: null,
+  });
+  for (const [id, state, createdAt] of [
+    ["open-old", "open", 10],
+    ["adopted", "adopted", 30],
+    ["applying", "applying", 40],
+    ["applied", "applied", 50],
+    ["rejected", "rejected", 60],
+    ["open-new", "open", 20],
+  ] as const) {
+    f.db
+      .insert(improvements)
+      .values({
+        id,
+        source: "lessons",
+        target: "project",
+        projectId: "p",
+        repositoryPath: f.home,
+        defaultBranch: "main",
+        branch: `mantra/improve-${id}`,
+        baseCommit: "base",
+        headCommit: "head",
+        title: id,
+        body: "本文",
+        loosensVerification: false,
+        justification: null,
+        judgments: null,
+        state,
+        rejectReason: null,
+        appliedCommit: null,
+        appliedAt: null,
+        createdAt,
+        updatedAt: createdAt,
+      })
+      .run();
+  }
+  f.db
+    .insert(improvementApplyRuns)
+    .values({
+      id: "r1",
+      threadId: "r1",
+      state: "failed",
+      itemIds: ["i1"],
+      failures: [
+        {
+          repository: "確認",
+          path: "a.md",
+          range: { start: 1, end: 2 },
+          itemId: "i1",
+          reason: "push を拒まれました",
+        },
+      ],
+      appliedCount: 0,
+      createdAt: 20,
+      finishedAt: 21,
+    })
+    .run();
+  f.db
+    .insert(improvementFailureMessages)
+    .values({
+      id: "m1",
+      threadId: "r1",
+      author: "developer",
+      body: "直して",
+      changedDiff: false,
+      failed: false,
+      createdAt: 22,
+    })
+    .run();
+  const listed = await callTool("improvement_list", {});
+  expect(listed.isError).toBe(false);
+  expect(listed.json).toEqual({
+    improvements: [
+      {
+        id: "applying",
+        title: "applying",
+        state: "applying",
+        source: "lessons",
+        target: "project",
+        project: { id: "p", name: "確認" },
+        repository: "確認",
+        loosensVerification: false,
+        lessons: 0,
+        items: [],
+        createdAt: 40,
+      },
+      {
+        id: "adopted",
+        title: "adopted",
+        state: "adopted",
+        source: "lessons",
+        target: "project",
+        project: { id: "p", name: "確認" },
+        repository: "確認",
+        loosensVerification: false,
+        lessons: 0,
+        items: [],
+        createdAt: 30,
+      },
+      {
+        id: "open-new",
+        title: "open-new",
+        state: "open",
+        source: "lessons",
+        target: "project",
+        project: { id: "p", name: "確認" },
+        repository: "確認",
+        loosensVerification: false,
+        lessons: 0,
+        items: [],
+        createdAt: 20,
+      },
+      {
+        id: "open-old",
+        title: "open-old",
+        state: "open",
+        source: "lessons",
+        target: "project",
+        project: { id: "p", name: "確認" },
+        repository: "確認",
+        loosensVerification: false,
+        lessons: 0,
+        items: [],
+        createdAt: 10,
+      },
+    ],
+    lastApply: {
+      id: "r1",
+      state: "failed",
+      appliedCount: 0,
+      failures: [
+        {
+          repository: "確認",
+          path: "a.md",
+          range: { start: 1, end: 2 },
+          reason: "push を拒まれました",
+        },
+      ],
+      replying: false,
+      createdAt: 20,
+      finishedAt: 21,
+    },
+  });
+  const applied = await callTool("improvement_list", { state: "applied" });
+  expect(applied.isError).toBe(false);
+  expect(
+    (applied.json as { improvements: { id: string }[] }).improvements.map((entry) => entry.id),
+  ).toEqual(["applied"]);
+});
+
+it("（US-104）会話の AI のツールで、手動の回 (拾う会話の件数を指定できる) とやり直しの回を始められる", async () => {
+  prepare();
+  const prompts: string[] = [];
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_extract") {
+      prompts.push(params.prompt);
+      return ok(completion("[]"));
+    }
+    return ok(completion("[]"));
+  };
+  for (const [id, at] of [
+    ["c1", 50],
+    ["c2", 100],
+    ["c3", 200],
+  ] as const)
+    seedConversation(id, at, id);
+  expect(await callTool("improvement_round", { action: "start", pick_limit: 1 })).toEqual({
+    isError: false,
+    text: '{"started":true}',
+    json: { started: true },
+  });
+  await f.runner.lessons.idle();
+  expect(prompts.map((prompt) => /1 user_message (c\d)/.exec(prompt)?.[1])).toEqual(["c1"]);
+  expect(improvementState()!.lastKind).toBe("manual");
+
+  lesson("L");
+  pendingCandidate("C1");
+  seedRetry(["C1"], ["L"]);
+  f.agent.complete = async (params) => {
+    if (params.purpose === "lesson_consolidate")
+      return ok(
+        completion(JSON.stringify([{ op: "discard", candidate: "C1", reason: "一度きり" }])),
+      );
+    return ok(completion("[]"));
+  };
+  expect(await callTool("improvement_round", { action: "retry" })).toEqual({
+    isError: false,
+    text: '{"started":true}',
+    json: { started: true },
+  });
+  await f.runner.lessons.idle();
+  expect(improvementState()!.lastKind).toBe("retry");
+  expect(improvementState()!.lastError).toBeNull();
+  expect(rows()).toHaveLength(1);
+  expect(retryItems()).toEqual([]);
+});
+
+it("（US-104）改善案のツールの詳細は、画面と同じ改善案の詳細 (本文・変更の背景・差分・コメント・教訓) を返す", async () => {
+  prepare();
+  lesson();
+  await round();
+  seedConversation("c1", 50, "c1");
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  addDeveloperComment(item.id);
+  const view = await callTool("improvement_view", { id: row!.id });
+  expect(view.isError).toBe(false);
+  const reader = createImprovementReader(
+    () => f.opened,
+    async (cwd, base, head) => f.git.diffFiles(cwd, base, head) as DiffFile[] | null,
+    async () => null,
+  );
+  expect(view.json).toEqual(await reader.detail(row!.id));
+  const detail = view.json as {
+    id: string;
+    title: string;
+    body: string;
+    state: string;
+    why: string;
+    lessons: { id: string; improvementKind: string }[];
+    items: {
+      id: string;
+      path: string;
+      comments: { author: string; body: string }[];
+      diff: { path: string; hunks: { lines: { kind: string; text: string }[] }[] };
+    }[];
+  };
+  expect({
+    id: detail.id,
+    title: detail.title,
+    body: detail.body,
+    state: detail.state,
+    why: detail.why,
+    lessons: detail.lessons.map(({ id, improvementKind }) => ({ id, improvementKind })),
+    items: detail.items.map((entry) => ({
+      id: entry.id,
+      path: entry.path,
+      comments: entry.comments.map(({ author, body }) => ({ author, body })),
+      diff: {
+        path: entry.diff.path,
+        lines: entry.diff.hunks.flatMap((hunk) =>
+          hunk.lines.map(({ kind, text }) => ({ kind, text })),
+        ),
+      },
+    })),
+  }).toEqual({
+    id: row!.id,
+    title: proposal.title,
+    body: proposal.body,
+    state: "open",
+    why: expect.stringContaining("検索を足す設計では索引を確かめる"),
+    lessons: [{ id: "L", improvementKind: "add" }],
+    items: [
+      {
+        id: item.id,
+        path: "docs/rule.md",
+        comments: [{ author: "developer", body: "質問です" }],
+        diff: {
+          path: "docs/rule.md",
+          lines: [
+            { kind: "ctx", text: "# 規約" },
+            { kind: "ctx", text: "- 既存" },
+            { kind: "add", text: "- 索引を確かめる" },
+          ],
+        },
+      },
+    ],
+  });
 });
 
 it("（US-089）反映の回を閉じると閉じた時刻を保存して返し、同じ回は何度閉じても最初の時刻のままで、新しく閉じたときだけ知らせ improvement_apply を出し、次に反映すると新しい回のブロックが出る", async () => {

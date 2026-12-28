@@ -67,6 +67,10 @@ import { isTimelineTool } from "./timeline-tools";
 import { historyInstructions } from "../domain/history-instructions";
 import { historyToolSchema } from "./history-tools";
 import { scheduleSubagentRefusal, scheduleToolNames } from "../../../../shared/schedule/task";
+import {
+  improvementSubagentRefusal,
+  improvementToolNames,
+} from "../../../../shared/improvements/tools";
 
 export interface QueryLike extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
@@ -181,16 +185,22 @@ function readOnlyPathHook(roots: readonly string[], cwd: string): HookCallback {
     return {};
   };
 }
-const scheduleToolNamesInClaude = new Set(scheduleToolNames.map((name) => `mcp__mantra__${name}`));
-const scheduleSubagentHook: HookCallback = async (event) => {
+const subagentToolRefusals = new Map<string, string>([
+  ...scheduleToolNames.map((name) => [`mcp__mantra__${name}`, scheduleSubagentRefusal] as const),
+  ...improvementToolNames.map(
+    (name) => [`mcp__mantra__${name}`, improvementSubagentRefusal] as const,
+  ),
+]);
+const subagentToolRefusalHook: HookCallback = async (event) => {
   if (event.hook_event_name !== "PreToolUse") return {};
   if (event.agent_id === undefined) return {};
-  if (!scheduleToolNamesInClaude.has(event.tool_name)) return {};
+  const reason = subagentToolRefusals.get(event.tool_name);
+  if (reason === undefined) return {};
   return {
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: scheduleSubagentRefusal,
+      permissionDecisionReason: reason,
     },
   } satisfies HookJSONOutput;
 };
@@ -591,7 +601,7 @@ export class ClaudeAgentSdk implements AgentPort {
           hooks: readOnly
             ? { PreToolUse: [{ hooks: [readOnlyHook!] }] }
             : {
-                PreToolUse: [{ hooks: [forceBackgroundHook, scheduleSubagentHook] }],
+                PreToolUse: [{ hooks: [forceBackgroundHook, subagentToolRefusalHook] }],
                 UserPromptSubmit: [
                   {
                     hooks: [
