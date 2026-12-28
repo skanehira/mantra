@@ -20,7 +20,12 @@ import {
   diffPaths,
   sameDiffTexts,
 } from "../../../../shared/improvements/diff-hash";
-import { improvementLessons, itemBackground, itemEditPaths } from "./improvement-context";
+import {
+  diffItemPaths,
+  improvementLessons,
+  itemBackground,
+  itemEditPaths,
+} from "./improvement-context";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementSessionRunner } from "./improvement-session";
 import {
@@ -386,6 +391,7 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
         return;
       }
       const at = deps.now();
+      const itemPaths = await diffItemPaths(git, improvement, targetTip, value.newHead);
       let aborted = false;
       repo.transaction(() => {
         const latest = repo.get(improvement.id);
@@ -399,7 +405,6 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
           return;
         }
         const wasAdopted = latest.state !== "open";
-        const items = repo.items(improvement.id);
         const changedSet = new Set(value.changedPaths);
         repo.update(improvement.id, {
           baseCommit: targetTip,
@@ -409,8 +414,9 @@ export function createImprovementRebase(deps: ImprovementRebaseDependencies) {
           justification: value.justification,
           updatedAt: at,
         });
+        if (itemPaths !== null) repo.syncItemPaths(improvement.id, itemPaths, at, id);
         if (value.aiFixed) {
-          for (const item of items) {
+          for (const item of repo.items(improvement.id)) {
             if (!changedSet.has(item.path)) continue;
             repo.updateItem(item.id, {
               conflictResolved: true,

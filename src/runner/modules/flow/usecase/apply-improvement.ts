@@ -10,14 +10,12 @@ import { diffHashFromDiffText, diffTextLines } from "../../../../shared/improvem
 import type { ImprovementGit } from "../domain/improvement-git-port";
 import type { ImprovementGitHub, ImprovementPullRequest } from "../domain/improvement-github-port";
 import {
-  editablePath,
-  parsePaths,
   strengthOf,
   type ImprovementItemRow,
   type ImprovementRepository,
   type ImprovementRow,
 } from "../domain/improvements";
-import { itemEditPaths } from "./improvement-context";
+import { diffItemPaths, filterItemPaths } from "./improvement-context";
 import type { ImprovementOperationError } from "./improvement-items";
 import type { ImprovementQueue } from "./improvement-queue";
 import type { ImprovementRebaseService } from "./improvement-rebase";
@@ -210,6 +208,7 @@ export function createImprovementApply(deps: ApplyDependencies) {
       changedPaths: string[];
     },
     onto: string,
+    itemPaths: readonly string[] | null,
   ): boolean {
     const at = deps.now();
     let written = false;
@@ -223,7 +222,6 @@ export function createImprovementApply(deps: ApplyDependencies) {
       )
         return;
       written = true;
-      const items = repo.items(improvement.id);
       const changedSet = new Set(value.changedPaths);
       repo.update(improvement.id, {
         baseCommit: onto,
@@ -233,8 +231,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
         justification: value.justification,
         updatedAt: at,
       });
+      if (itemPaths !== null) repo.syncItemPaths(improvement.id, itemPaths, at, id);
       if (value.aiFixed) {
-        for (const item of items) {
+        for (const item of repo.items(improvement.id)) {
           if (!changedSet.has(item.path)) continue;
           repo.updateItem(item.id, {
             conflictResolved: true,
@@ -332,16 +331,21 @@ export function createImprovementApply(deps: ApplyDependencies) {
           kind: "failed",
           failures: [await failImprovement(improvement, updatedBranch.error.message)],
         };
+      const itemPaths = await diffItemPaths(git, improvement, tip, newHead);
       if (!value.same) {
-        writeRebaseChanged(improvement, value, tip);
+        writeRebaseChanged(improvement, value, tip, itemPaths);
         return { kind: "excluded" };
       }
-      repo.update(improvement.id, {
-        baseCommit: tip,
-        headCommit: newHead,
-        loosensVerification,
-        justification,
-        updatedAt: deps.now(),
+      const at = deps.now();
+      repo.transaction(() => {
+        repo.update(improvement.id, {
+          baseCommit: tip,
+          headCommit: newHead,
+          loosensVerification,
+          justification,
+          updatedAt: at,
+        });
+        if (itemPaths !== null) repo.syncItemPaths(improvement.id, itemPaths, at, id);
       });
     }
     const forceWithLease = await git.hasRemoteBranch(repositoryPath, branch);
@@ -368,7 +372,9 @@ export function createImprovementApply(deps: ApplyDependencies) {
         failures: [await failImprovement(improvement, prResult.error)],
       };
     const mergeCommit = prResult.value;
-    const paths = await git.changedPaths(repositoryPath, improvement.baseCommit, newHead);
+    const paths = (
+      await git.changedPaths(repositoryPath, improvement.baseCommit, newHead)
+    ).unwrapOr([]);
     finishImprovementSuccess(improvement, {
       appliedCommit: mergeCommit,
       strength: strengthOf(paths),
@@ -576,21 +582,30 @@ export function createImprovementApply(deps: ApplyDependencies) {
           continue;
         }
         if (!same) {
+          const itemPaths = await diffItemPaths(git, improvement, head, newHead);
           writeRebaseChanged(
             improvement,
             { newHead, aiFixed, comment, loosensVerification, justification, changedPaths },
             head,
+            itemPaths,
           );
           continue;
         }
-        const paths = await git.changedPaths(repositoryPath, head, newHead);
+        const pathsResult = await git.changedPaths(repositoryPath, head, newHead);
+        const paths = pathsResult.isOk() ? pathsResult.value : [];
+        const itemPaths = pathsResult.isOk()
+          ? filterItemPaths(improvement, pathsResult.value)
+          : null;
         const at = deps.now();
-        repo.update(improvement.id, {
-          baseCommit: head,
-          headCommit: newHead,
-          loosensVerification,
-          justification,
-          updatedAt: at,
+        repo.transaction(() => {
+          repo.update(improvement.id, {
+            baseCommit: head,
+            headCommit: newHead,
+            loosensVerification,
+            justification,
+            updatedAt: at,
+          });
+          if (itemPaths !== null) repo.syncItemPaths(improvement.id, itemPaths, at, id);
         });
         column.push({
           improvement,
@@ -841,11 +856,13 @@ export function createImprovementApply(deps: ApplyDependencies) {
       if (landed) {
         const paths =
           improvement.repositoryPath && improvement.baseCommit && improvement.headCommit
-            ? await git.changedPaths(
-                improvement.repositoryPath,
-                improvement.baseCommit,
-                improvement.headCommit,
-              )
+            ? (
+                await git.changedPaths(
+                  improvement.repositoryPath,
+                  improvement.baseCommit,
+                  improvement.headCommit,
+                )
+              ).unwrapOr([])
             : [];
         finishImprovementSuccess(improvement, {
           appliedCommit: appliedCommit ?? improvement.headCommit ?? "",
@@ -944,38 +961,25 @@ export function createImprovementApply(deps: ApplyDependencies) {
         deps.changed(item.improvementId);
       }
       for (const improvement of repo.list(["open", "adopted", "applying", "applied", "rejected"])) {
-        if (repo.items(improvement.id).length > 0) continue;
-        if (!improvement.repositoryPath || !improvement.baseCommit || !improvement.headCommit)
+        if (!improvement.repositoryPath) continue;
+        const applied = improvement.state === "applied" && improvement.appliedCommit;
+        const base = applied ? `${improvement.appliedCommit}^` : improvement.baseCommit;
+        const head = applied ? improvement.appliedCommit : improvement.headCommit;
+        if (!base || !head) continue;
+        const paths = await diffItemPaths(git, improvement, base, head);
+        if (paths === null) continue;
+        const current = repo
+          .items(improvement.id)
+          .map((item) => item.path)
+          .sort();
+        if (
+          current.length === paths.length &&
+          current.every((path, index) => path === paths[index])
+        )
           continue;
-        const paths = (
-          await git.changedPaths(
-            improvement.repositoryPath,
-            improvement.baseCommit,
-            improvement.headCommit,
-          )
-        ).filter((path) =>
-          editablePath(
-            improvement.target,
-            path,
-            itemEditPaths(improvement, repo.settings(), parsePaths),
-          ),
-        );
-        if (paths.length === 0) continue;
         const at = deps.now();
         repo.transaction(() => {
-          repo.insertItems(
-            paths.map((path) => ({
-              id: id(),
-              improvementId: improvement.id,
-              path,
-              replyingSince: null,
-              conflictResolved: false,
-              error: null,
-              session: null,
-              createdAt: at,
-              updatedAt: at,
-            })),
-          );
+          repo.syncItemPaths(improvement.id, paths, at, id);
         });
         deps.changed(improvement.id);
       }
@@ -991,11 +995,13 @@ export function createImprovementApply(deps: ApplyDependencies) {
           if (landed) {
             const paths =
               improvement.repositoryPath && improvement.baseCommit && improvement.headCommit
-                ? await git.changedPaths(
-                    improvement.repositoryPath,
-                    improvement.baseCommit,
-                    improvement.headCommit,
-                  )
+                ? (
+                    await git.changedPaths(
+                      improvement.repositoryPath,
+                      improvement.baseCommit,
+                      improvement.headCommit,
+                    )
+                  ).unwrapOr([])
                 : [];
             finishImprovementSuccess(improvement, {
               appliedCommit: appliedCommit ?? improvement.headCommit ?? "",

@@ -928,7 +928,7 @@ export class FakeGit {
               .join(""),
           );
         },
-        changedPaths: async (_repositoryPath, from, to) => this.changed(from, to),
+        changedPaths: async (_repositoryPath, from, to) => ok(this.changed(from, to)),
         push: async (repositoryPath, commit, defaultBranch) => {
           const repository = this.repository(repositoryPath);
           if (!repository.remote)

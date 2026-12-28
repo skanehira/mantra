@@ -419,9 +419,11 @@ export function createImprovementProposals(deps: ProposalDependencies) {
           );
           if (committed.isErr()) return err(committed.error.message);
           const headCommit = committed.value;
-          const changedPaths = await serializedGit(repoDir.path, () =>
+          const changedPathsResult = await serializedGit(repoDir.path, () =>
             git.changedPaths(repoDir.path, tip, headCommit),
           );
+          if (changedPathsResult.isErr()) return err(changedPathsResult.error.message);
+          const changedPaths = changedPathsResult.value;
           if (changedPaths.length === 0) return err("差分が空です。");
           const saveOverlap = overlappingPaths(
             draftPaths,
@@ -632,9 +634,11 @@ export function createImprovementProposals(deps: ProposalDependencies) {
       return null;
     }
     const { outcome, headCommit } = result.value;
-    const changedPaths = await serializedGit(criteria.repository.path, () =>
+    const changedPathsResult = await serializedGit(criteria.repository.path, () =>
       git.changedPaths(criteria.repository.path, tip, headCommit),
     );
+    if (changedPathsResult.isErr()) return changedPathsResult.error.message;
+    const changedPaths = changedPathsResult.value;
     if (changedPaths.length === 0) return "差分が空です。";
     const updatedBranch = await serializedGit(criteria.repository.path, () =>
       git.updateBranch(criteria.repository.path, branch, headCommit),

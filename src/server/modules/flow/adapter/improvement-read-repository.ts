@@ -186,7 +186,9 @@ export function createImprovementReader(
         files = await diff(path, row.baseCommit, row.headCommit);
     }
     const fileByPath = new Map((files ?? []).map((file) => [file.path, file]));
-    const itemList: ImprovementItemView[] = itemRows.map((item) => {
+    const shownItems =
+      files === null ? itemRows : itemRows.filter((item) => fileByPath.has(item.path));
+    const itemList: ImprovementItemView[] = shownItems.map((item) => {
       const file = fileByPath.get(item.path) ?? emptyDiff(item.path);
       return {
         id: item.id,

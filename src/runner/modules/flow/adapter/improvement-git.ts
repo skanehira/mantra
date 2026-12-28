@@ -281,7 +281,9 @@ export function createImprovementGit(options: {
     },
     async changedPaths(repositoryPath, from, to) {
       const result = await run(repositoryPath, ["diff", "--name-only", "-z", from, to, "--"]);
-      return result.exitCode === 0 ? result.stdout.split("\0").filter(Boolean) : [];
+      return result.exitCode === 0
+        ? ok(result.stdout.split("\0").filter(Boolean))
+        : err(failure(result));
     },
     async push(repositoryPath, commit, defaultBranch) {
       return (

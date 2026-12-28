@@ -428,6 +428,50 @@ it("反映済みの改善案は、反映したコミットの親との差分を�
   expect(detail.items[0].diff.path).toBe("b.md");
 });
 
+it("差分に無いファイルの変更の単位は一覧に返さない", async () => {
+  seed();
+  diffResult = [diffFile("a.md")];
+  database.db
+    .insert(improvements)
+    .values({ ...row(), id: "i", createdAt: 1 })
+    .run();
+  database.db
+    .insert(improvementItems)
+    .values([
+      {
+        id: "item1",
+        improvementId: "i",
+        path: "a.md",
+        replyingSince: null,
+        conflictResolved: false,
+        error: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      {
+        id: "item2",
+        improvementId: "i",
+        path: "b.md",
+        replyingSince: null,
+        conflictResolved: false,
+        error: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    .run();
+  const list = (await request("/improvements")).body.improvements as {
+    id: string;
+    items: { id: string; path: string; diff: DiffFile }[];
+  }[];
+  expect(
+    list.map(({ id, items }) => ({
+      id,
+      items: items.map((item) => ({ id: item.id, path: item.path, diff: item.diff })),
+    })),
+  ).toEqual([{ id: "i", items: [{ id: "item1", path: "a.md", diff: diffFile("a.md") }] }]);
+});
+
 it("ランナーの口へ渡す操作は、入力を確かめてからランナーへ渡し、応答をそのまま返す", async () => {
   expect(
     await request(
@@ -609,6 +653,7 @@ it("失敗を AI と直す会話のスレッドが返信中なら、最新の反
 
 function seedItem() {
   seed();
+  diffResult = [diffFile("a.md")];
   database.db
     .insert(improvements)
     .values({ ...row(), id: "i", createdAt: 1 })

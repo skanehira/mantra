@@ -249,6 +249,7 @@ export function createImprovementComments(deps: CommentDependencies) {
             const updated = await git.updateBranch(repositoryPath, branch, newHead);
             if (updated.isErr()) return err(updated.error.message);
             const changedPaths = await git.changedPaths(repositoryPath, baseCommit, newHead);
+            const syncedPaths = changedPaths.isOk() ? changedPaths.value : null;
             if (sessionRecord !== null) sessionRecord = { ...sessionRecord, headCommit: newHead };
             repo.transaction(() => {
               repo.update(improvement.id, {
@@ -259,7 +260,7 @@ export function createImprovementComments(deps: CommentDependencies) {
                 justification: outcome.justification,
                 updatedAt: at,
               });
-              repo.syncItemPaths(improvement.id, changedPaths, at, id);
+              if (syncedPaths !== null) repo.syncItemPaths(improvement.id, syncedPaths, at, id);
               const current = repo.getItem(item.id);
               if (!current) return;
               repo.updateItem(item.id, {

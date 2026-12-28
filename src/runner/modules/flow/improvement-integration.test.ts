@@ -502,6 +502,56 @@ async function harnessTwoFileImprovement() {
   const [row] = rows();
   return { harness, row: row!, items: itemsOf(row!.id) };
 }
+async function twoFileImprovement() {
+  prepare();
+  lesson();
+  sessions.wrap((params, previous) => {
+    if (params.purpose === "improvement_edits")
+      return ok(
+        completion(
+          JSON.stringify({
+            title: "二つのファイルを直す",
+            body: "本文",
+            loosensVerification: false,
+            justification: null,
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "- 既存\n",
+                new: "- 既存\n- 索引を確かめる\n",
+              },
+              { path: "docs/notes.md", op: "create", content: "手順\n" },
+            ],
+          }),
+        ),
+      );
+    return previous(params);
+  });
+  await round();
+  const [row] = rows();
+  return { row: row!, items: itemsOf(row!.id) };
+}
+function addDeveloperComment(itemId: string) {
+  f.db
+    .insert(improvementComments)
+    .values({
+      id: "c1",
+      itemId,
+      author: "developer",
+      body: "質問です",
+      changedDiff: false,
+      failed: false,
+      createdAt: 2,
+    })
+    .run();
+}
+const commentIds = () =>
+  f.db
+    .select()
+    .from(improvementComments)
+    .all()
+    .map((comment) => comment.id);
 async function harnessVerificationProposal(
   edits: {
     path: string;
@@ -1991,6 +2041,79 @@ it("ハーネスの改善案を反映すると、手元の clone を 1 回進め
     f.git.branchHead(harness, "main"),
     f.git.remoteHeadOf(harness, "main"),
   ]).toEqual(["applied", 1, f.git.remoteHeadOf(harness, "main"), rows()[0]!.appliedCommit]);
+});
+
+it("起動時の後始末で、変更の単位を差分のファイルに合わせ、差分に無いファイルの変更の単位を消し、足りないファイルの変更の単位を足す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  f.db.delete(improvementItems).where(eq(improvementItems.id, item.id)).run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "ghost",
+      improvementId: row!.id,
+      path: "docs/ghost.md",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  await f.runner.improvements.recover();
+  expect(itemsOf(row!.id).map((entry) => entry.path)).toEqual(["docs/rule.md"]);
+});
+
+it("起動時の後始末で差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  addDeveloperComment(item.id);
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  await expect(f.runner.improvements.recover()).resolves.toBeUndefined();
+  expect(itemsOf(row!.id).map((entry) => entry.path)).toEqual(["docs/rule.md"]);
+  expect(commentIds()).toEqual(["c1"]);
+});
+
+it("起動時の後始末で、個人の指示の対象のパスを後から変えても、差分に残るファイルの変更の単位とコメントは消さない", async () => {
+  f.git.init(f.home, { files: { "agents/rule.md": original } });
+  f.git.addRemote(f.home);
+  setImprovementState();
+  setting("personal_repository", f.home);
+  setting("personal_paths", "");
+  lesson("P", "personal");
+  sessions.set((params) => {
+    if (params.purpose === "improvement_edits")
+      return ok(
+        completion(
+          JSON.stringify({
+            ...proposal,
+            edits: [
+              {
+                path: "agents/rule.md",
+                op: "replace",
+                old: "- 既存\n",
+                new: "- 既存\n- 索引を確かめる\n",
+              },
+            ],
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  addDeveloperComment(item.id);
+  setting("personal_paths", "docs");
+  await f.runner.improvements.recover();
+  expect(itemsOf(row!.id).map((entry) => entry.path)).toEqual(["agents/rule.md"]);
+  expect(commentIds()).toEqual(["c1"]);
 });
 
 it("ハーネスの手元の clone に未コミットの変更があれば、反映済みにして、手元で pull するよう書く", async () => {
@@ -6096,6 +6219,115 @@ it("失敗を AI と直す返信で別のファイルだけを変えたときも
   expect(calls[1]!.sessionId).toBe(calls[0]!.sessionId);
 });
 
+it("失敗を AI と直す会話で差分から消えたファイルの変更の単位は一覧から消す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await applyItems([{ itemId: items[0]!.id }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  sessions.wrap((params, previous) => {
+    if (params.purpose !== "improvement_failure_reply") return previous(params);
+    return ok(
+      completion(
+        JSON.stringify({
+          reply: "notes を元に戻しました",
+          edits: [{ path: "docs/notes.md", op: "delete" }],
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      ),
+    );
+  });
+  expect(
+    await respond(`/improvements/apply/${run.id}/messages`, { body: "notes を消して" }),
+  ).toMatchObject({ status: 202 });
+  await f.runner.improvements.idle();
+  expect(itemsOf(row.id).map((item) => item.path)).toEqual(["docs/rule.md"]);
+});
+
+it("失敗を AI と直す会話で差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  addDeveloperComment(items[0]!.id);
+  f.git.failNext("improvement.push", "! [rejected] non-fast-forward");
+  await applyItems([{ itemId: items[0]!.id }]);
+  await f.runner.improvements.idle();
+  const run = f.db.select().from(improvementApplyRuns).all().at(-1)!;
+  sessions.wrap((params, previous) => {
+    if (params.purpose !== "improvement_failure_reply") return previous(params);
+    return ok(
+      completion(
+        JSON.stringify({
+          reply: "notes を元に戻しました",
+          edits: [{ path: "docs/notes.md", op: "delete" }],
+          title: null,
+          body: null,
+          loosensVerification: false,
+          justification: null,
+        }),
+      ),
+    );
+  });
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  expect(
+    await respond(`/improvements/apply/${run.id}/messages`, { body: "notes を消して" }),
+  ).toMatchObject({ status: 202 });
+  await f.runner.improvements.idle();
+  expect(itemsOf(row.id).map((item) => item.path)).toEqual(["docs/notes.md", "docs/rule.md"]);
+  expect(commentIds()).toEqual(["c1"]);
+});
+
+it("コメントへの返信で差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  prepare();
+  lesson();
+  await round();
+  const [row] = rows();
+  const item = itemsOf(row!.id)[0]!;
+  sessions.set((params) => {
+    if (params.purpose === "improvement_comment_reply")
+      return ok(
+        completion(
+          JSON.stringify({
+            reply: "直しました",
+            edits: [
+              {
+                path: "docs/rule.md",
+                op: "replace",
+                old: "# 規約\n- 既存\n- 索引を確かめる\n",
+                new: "# 規約\n- 既存\n- 索引を確かめる\n- 追加\n",
+              },
+            ],
+            title: null,
+            body: null,
+            loosensVerification: false,
+            justification: null,
+          }),
+        ),
+      );
+    return defaultReply(params);
+  });
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  expect(
+    await respond(`/improvement-items/${item.id}/comments`, { body: "追加して" }),
+  ).toMatchObject({ status: 202 });
+  await f.runner.improvements.idle();
+  expect(itemsOf(row!.id).map((entry) => entry.path)).toEqual(["docs/rule.md"]);
+  expect(
+    f.db
+      .select()
+      .from(improvementComments)
+      .where(eq(improvementComments.itemId, item.id))
+      .all()
+      .map((comment) => [comment.author, comment.body]),
+  ).toEqual([
+    ["developer", "追加して"],
+    ["ai", "直しました"],
+  ]);
+});
+
 it("載せ替えで検証ファイルが rename され削除が畳まれても、AI が緩めないと申告すれば全体の新しい差分で判定し直して根拠を求める", async () => {
   const { harness, items } = await harnessVerificationProposal(
     [
@@ -6471,23 +6703,19 @@ it("載せ替えの AI が 2 回とも当てられないか呼び出しに失敗
   expect(rows()[0]!.baseCommit).not.toBe(row!.baseCommit);
 });
 
-it("衝突が無く機械的に当てた結果だけで載せ替えの差分が変わったときは、conflict_resolved を真にせず AI のコメントも書かず open に戻す", async () => {
-  prepare();
-  lesson();
-  await round();
-  const [row] = rows();
-  await adoptItem(itemsOf(row!.id)[0]!.id);
-  const tip = f.git.commitOnRemote(f.home, "main", "同じ行を足す", {
-    "docs/rule.md": "# 規約\n- 既存\n- 索引を確かめる\n",
-  });
+it("衝突が無く機械的に当てた結果だけで載せ替えの差分が変わったときは、conflict_resolved を真にせず AI のコメントも書かず open に戻し、差分から消えたファイルの変更の単位を消す", async () => {
+  const { row } = await twoFileImprovement();
+  await adoptItem(itemsOf(row.id)[0]!.id);
+  const tip = f.git.commitOnRemote(f.home, "main", "同じ変更", { "docs/notes.md": "手順\n" });
   await f.runner.improvements.rebase.checkTips();
   await f.runner.improvements.idle();
   const after = rows()[0]!;
-  const afterItem = itemsOf(row!.id)[0]!;
-  expect([after.state, after.baseCommit, after.headCommit]).toEqual(["open", tip, tip]);
-  expect([afterItem.conflictResolved, afterItem.error]).toEqual([false, null]);
+  expect([after.state, after.baseCommit, after.headCommit === tip]).toEqual(["open", tip, false]);
+  expect(itemsOf(row.id).map((item) => [item.path, item.conflictResolved, item.error])).toEqual([
+    ["docs/rule.md", false, null],
+  ]);
   expect(f.db.select().from(improvementComments).all()).toEqual([]);
-  expect(eventSummary(row!.id)).toEqual([
+  expect(eventSummary(row.id)).toEqual([
     { kind: "adopted", path: null, detail: null, count: null, failures: null },
     { kind: "created", path: null, detail: null, count: 1, failures: null },
     { kind: "unadopted", path: null, detail: null, count: null, failures: null },
@@ -6934,6 +7162,69 @@ it("載せ替えで差分が変わらなければ diffHash は変わらず、画
   expect(rows()[0]!.state).toBe("applied");
 });
 
+it("載せ替えで差分から消えたファイルの変更の単位は一覧から消す", async () => {
+  const { row, items } = await twoFileImprovement();
+  expect(items.map((item) => item.path)).toEqual(["docs/notes.md", "docs/rule.md"]);
+  f.git.commitOnRemote(f.home, "main", "同じ変更", { "docs/notes.md": "手順\n" });
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect(itemsOf(row.id).map((item) => item.path)).toEqual(["docs/rule.md"]);
+});
+
+it("反映の当て直しで差分から消えたファイルの変更の単位は一覧から消す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  f.git.commitOnRemote(f.home, "main", "同じ変更", { "docs/notes.md": "手順\n" });
+  await applyItems([{ itemId: items[0]!.id }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, itemsOf(row.id).map((item) => item.path)]).toEqual([
+    "open",
+    ["docs/rule.md"],
+  ]);
+});
+
+it("載せ替えで差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  addDeveloperComment(items[0]!.id);
+  f.git.commitOnRemote(f.home, "main", "同じ変更", { "docs/notes.md": "手順\n" });
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  await f.runner.improvements.rebase.checkTips();
+  await f.runner.improvements.idle();
+  expect(itemsOf(row.id).map((item) => item.path)).toEqual(["docs/notes.md", "docs/rule.md"]);
+  expect(commentIds()).toEqual(["c1"]);
+});
+
+it("反映の当て直しで差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  addDeveloperComment(items[0]!.id);
+  f.git.commitOnRemote(f.home, "main", "同じ変更", { "docs/notes.md": "手順\n" });
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  await applyItems([{ itemId: items[0]!.id }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, itemsOf(row.id).map((item) => item.path)]).toEqual([
+    "open",
+    ["docs/notes.md", "docs/rule.md"],
+  ]);
+  expect(commentIds()).toEqual(["c1"]);
+});
+
+it("反映の列で当て直した後に差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  const { row, items } = await twoFileImprovement();
+  await adoptItem(items[0]!.id);
+  addDeveloperComment(items[0]!.id);
+  f.git.commitOnRemote(f.home, "main", "別の変更", { "other.md": "別\n" });
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  await applyItems([{ itemId: items[0]!.id }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, itemsOf(row.id).map((item) => item.path)]).toEqual([
+    "applied",
+    ["docs/notes.md", "docs/rule.md"],
+  ]);
+  expect(commentIds()).toEqual(["c1"]);
+});
+
 it("基準を直す案の反映で当て直した結果差分が変わったときは失敗にせず open に戻して次の改善案の反映へ進む", async () => {
   const appRepo = appRepository();
   f.git.init(appRepo, {
@@ -7076,6 +7367,98 @@ it("基準を直す案の反映で当て直した結果差分が変わったと�
   expect(f.git.commits.get(app.appliedCommit!)!.files["docs/rule.md"]).toBe(
     "# 規約\n- 既存\n- 索引を確かめる\n",
   );
+});
+
+it("基準を直す案の反映で差分を計算できないときは、変更の単位とコメントを残す", async () => {
+  const appRepo = appRepository();
+  f.git.init(appRepo, {
+    files: {
+      "docs/improvement-criteria.md": "# 基準\n- 既存\n",
+      "docs/rule.md": "# 規約\n- 既存\n",
+    },
+  });
+  f.git.addRemote(appRepo);
+  const base = f.git.remoteHeadOf(appRepo, "main")!;
+  const criteriaHead = f.git.commitObject(base, "基準を直す", {
+    "docs/improvement-criteria.md": "# 基準\n- 既存\n- 直した\n",
+  });
+  f.git.branch(appRepo, "mantra/improve-crit", criteriaHead);
+  f.git.commitOnRemote(appRepo, "main", "別の変更", { "docs/rule.md": "# 規約\n- 既存\n- 別\n" });
+  setImprovementState();
+  f.db
+    .insert(improvements)
+    .values({
+      id: "crit",
+      source: "criteria",
+      target: "app",
+      projectId: null,
+      repositoryPath: appRepo,
+      defaultBranch: "main",
+      branch: "mantra/improve-crit",
+      baseCommit: base,
+      headCommit: criteriaHead,
+      title: "基準を直す",
+      body: "本文",
+      loosensVerification: false,
+      justification: null,
+      judgments: [],
+      state: "open",
+      rejectReason: null,
+      appliedCommit: null,
+      appliedAt: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  f.db
+    .insert(improvementItems)
+    .values({
+      id: "crit-item",
+      improvementId: "crit",
+      path: "docs/improvement-criteria.md",
+      replyingSince: null,
+      conflictResolved: false,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .run();
+  addDeveloperComment("crit-item");
+  let merged = false;
+  const pushedHead = () =>
+    (f.git.calls.filter((call) => call.method === "improvement.pushBranch").at(-1)?.args[2] as
+      | string
+      | undefined) ?? null;
+  github.impl = {
+    ...defaultGithub().impl,
+    openPullRequest: vi.fn(async () => ok(null)),
+    createPullRequest: vi.fn(async () => ok({ number: 9, url: "https://github.com/o/app/pull/9" })),
+    viewPullRequest: vi.fn(async () =>
+      ok({
+        state: merged ? ("merged" as const) : ("open" as const),
+        headRefOid: pushedHead(),
+        checks: "passed" as const,
+        failedChecks: [],
+        mergeCommit: merged ? "merge-commit-sha" : null,
+      }),
+    ),
+    mergePullRequest: vi.fn(async () => {
+      merged = true;
+      const head = pushedHead();
+      if (head) f.git.pushCommit(appRepo, "main", head);
+      return ok(undefined);
+    }),
+    mergedPullRequest: vi.fn(async () => ok("merge-commit-sha")),
+  };
+  await adoptItem("crit-item");
+  f.git.failNext("improvement.changedPaths", "git diff が失敗しました");
+  await applyItems([{ itemId: "crit-item" }]);
+  await f.runner.improvements.idle();
+  expect([rows()[0]!.state, itemsOf("crit").map((item) => item.path)]).toEqual([
+    "applied",
+    ["docs/improvement-criteria.md"],
+  ]);
+  expect(commentIds()).toEqual(["c1"]);
 });
 
 it("載せ替えの AI のセッションの応答が 10 分を過ぎたら止めて失敗にし、状態を変えず次の機会にやり直す", async () => {

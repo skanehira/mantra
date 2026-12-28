@@ -141,6 +141,7 @@ export function DiffRows({
   if (item.diff.binary) return <p className="px-4 py-2 text-[13px] text-muted">{diffBinaryText}</p>;
   const lines = item.diff.hunks.flatMap((hunk) => hunk.lines);
   const total = lines.length;
+  if (total === 0) return null;
   const cut = total > 25 && !expanded;
   const shown = cut ? lines.slice(0, 10) : lines;
   return (

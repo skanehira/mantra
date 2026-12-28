@@ -55,7 +55,11 @@ export interface ImprovementGit {
     to: string,
     path?: string,
   ): Promise<Result<string, ImprovementGitError>>;
-  changedPaths(repositoryPath: string, from: string, to: string): Promise<string[]>;
+  changedPaths(
+    repositoryPath: string,
+    from: string,
+    to: string,
+  ): Promise<Result<string[], ImprovementGitError>>;
   push(
     repositoryPath: string,
     commit: string,

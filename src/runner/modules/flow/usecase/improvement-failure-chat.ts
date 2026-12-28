@@ -25,7 +25,12 @@ import {
   type WorkspacePrompt,
 } from "../domain/improvements";
 import { diffPaths } from "../../../../shared/improvements/diff-hash";
-import { improvementLessons, itemBackground, otherPendingFiles } from "./improvement-context";
+import {
+  diffItemPaths,
+  improvementLessons,
+  itemBackground,
+  otherPendingFiles,
+} from "./improvement-context";
 import {
   failureWorkspaceId,
   improvementWorkspace,
@@ -510,6 +515,13 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
           const workspaceEntry = entryByImprovement.get(entry.target.improvement.id);
           if (workspaceEntry) workspaceEntry.headCommit = entry.newHead;
         }
+        const itemPathsByImprovement = new Map<string, string[]>();
+        for (const entry of committed) {
+          const row = repo.get(entry.target.improvement.id) ?? entry.target.improvement;
+          if (!row.repositoryPath || !row.baseCommit) continue;
+          const itemPaths = await diffItemPaths(git, row, row.baseCommit, entry.newHead);
+          if (itemPaths !== null) itemPathsByImprovement.set(row.id, itemPaths);
+        }
         if (sessionRecord !== null)
           sessionRecord = {
             ...sessionRecord,
@@ -532,6 +544,8 @@ export function createImprovementFailureChat(deps: FailureChatDependencies) {
               state: "open",
               updatedAt: at,
             });
+            const itemPaths = itemPathsByImprovement.get(target.improvement.id);
+            if (itemPaths) repo.syncItemPaths(target.improvement.id, itemPaths, at, id);
             for (const item of repo.items(target.improvement.id))
               if (entry.changedPaths.has(item.path))
                 repo.updateItem(item.id, {

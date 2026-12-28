@@ -114,7 +114,7 @@ test("（US-089）変更の単位にコメントすると、AI がリポジト�
   await expect(first.getByText("ほかにはありません", { exact: true })).toBeVisible();
 });
 
-test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のファイル全体の長い行は、枠の幅で折り返して右端まで見え、横にスクロールしない", async ({
+test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のファイル全体の長い行は、枠の幅で折り返して右端まで見え、横にスクロールせず、ファイル全体のボタンが差分の枠の線に重ならない", async ({
   page,
   longDiffImprovement: _improvement,
 }) => {
@@ -122,6 +122,11 @@ test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のフ�
   const first = card(page, improvementTitle);
   const row = first.getByText(new RegExp(longDiffMarker)).first().locator("xpath=..");
   await expect(row).toBeVisible();
+  const buttonBox = await first
+    .getByRole("button", { name: "ファイル全体を見る", exact: true })
+    .boundingBox();
+  const diffBox = await row.locator("xpath=..").boundingBox();
+  expect(buttonBox!.y + buttonBox!.height).toBeLessThan(diffBox!.y);
   const diffMetrics = await wrapMetrics(row);
   expect(diffMetrics.rowHeight).toBeGreaterThan(diffMetrics.lineHeight * 1.5);
   expect(diffMetrics.rowRight).toBeLessThanOrEqual(diffMetrics.frameRight + 1);
