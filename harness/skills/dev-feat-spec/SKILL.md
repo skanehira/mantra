@@ -30,7 +30,8 @@ argument-hint: <要望の文>
 
 ## 手順
 
-1. 要望の文と関係する設計書とコードを読み、既存の決定を先に確かめる (ADR・用語集・機能設計書・DESIGN.md「目的とスコープ」)。依存先の issue と、同じ名前・契約・設計書・ADR を扱う兄弟の issue があれば、それらの設計も読む (読み方と照合する項目は `<HARNESS_ROOT>/guidelines/core/design.md`「並行する issue の設計をそろえる」)。決めるのに要る点を開発者に質問する。質問は `ask_developer` で渡し、選べる案は `options` に案の名前・選んだときに起きること・推奨を入れる。質問の形は `<HARNESS_ROOT>/guidelines/core/questions.md` に従う。
+1. 要望の文と関係する設計書とコードを読み、既存の決定を先に確かめる (ADR・用語集・機能設計書・DESIGN.md「目的とスコープ」)。決めるのに要る点を開発者に質問する。質問は `ask_developer` で渡し、選べる案は `options` に案の名前・選んだときに起きること・推奨を入れる。質問の形は `<HARNESS_ROOT>/guidelines/core/questions.md` に従う。
+   - 依存先の issue と、同じ名前・契約・設計書・ADR を扱う兄弟の issue があれば、それらの設計も読む (読み方と照合する項目は `<HARNESS_ROOT>/guidelines/core/design.md`「並行する issue の設計をそろえる」)
    - 要望から特性を抽出し、特性のカタログと 2 層のプレイブックから当てはまるプレイブックを選んで読む (`<HARNESS_ROOT>/skills/dev-spec/references/characteristics.md` の手順に従う)。足りない目標値・データ量・同時数・優先度・必須かどうかなど、開発者しか決められないことは、推奨と理由を添えて 1 回にまとめて聞く。プロジェクトのプレイブックが無ければ、ハーネスのプレイブックだけで進める
    - 画面・表示項目・操作を足すときは、案を作る前に `references/sketch-capture.md`「既存の部品と用語を調べる」を行い、流用できる範囲を示してから、既存の部品・見た目の決まり・呼び名に沿った案を出す
    - 画面・表示項目・操作を足すときは、案を作る前に Skill ツールで名前が `ux-heuristics` で終わるスキルを起動して使い勝手を評価し、続けて名前が `frontend-design` で終わるスキルを起動して見た目を作り込む。起動していない案を確認点に出さない。起動のしかたは `<HARNESS_ROOT>/skills/dev-spec/references/ui-sketch.md`「ux-heuristics の起動のしかた」「frontend-design の起動のしかた」に従う。見つからないときは黙って進めず、開発者に伝える。計画 (`timeline_tasks`) にも案の評価と作り込みを子タスクとして足す
