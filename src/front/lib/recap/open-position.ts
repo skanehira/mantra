@@ -19,7 +19,7 @@ export function openPosition<Event extends { seq: number; type: string }>(
   return {
     seq: tail ? (events.findLast(visible)?.seq ?? null) : (unreadSeq ?? lastUser?.seq ?? null),
     unreadSeq,
-    recent: unreadSeq !== null,
+    hasUnread: unreadSeq !== null,
     tail,
   };
 }

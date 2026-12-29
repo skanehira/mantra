@@ -154,7 +154,6 @@ AI を動かすランナーと画面のサーバーを別々に動かし、AI �
 | `queued_instructions` の編集と取り消し | 画面のサーバー | 開発者の操作。届けた行は残っていないので、409 になる |
 | `pending_answers` の保存 (回答の文と画像の識別子) | 画面のサーバー | 開発者の操作 |
 | `pending_answers` の削除、`questions` の `answered` | ランナー | 回答を送ったときと、会話の AI の設定変更を確定したときに書く。待ちの消えた選択式の質問は、回答以外の指示を届けて AI が次の応答を始めたときにも書く (BR-090、`features/conversation.md`) |
-| `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー | 開発者の操作。立てるだけで戻さないので、ランナーの書き込みとぶつからない (`features/recap.md`「質問を判断済みにする」) |
 | `drafts` の通常の保存 | 画面のサーバー | 画面から受け取る (`features/conversation.md`「書きかけの入力と未送信」) |
 | `image_blobs` と `conversation_images` の行 (貼り付けた画像、回答の画像、ストックの画像) | 画面のサーバー | 画面から受け取る。共有の保存処理 (`src/shared/images/store.ts`) を使う。同じ `(conversation_id, image_id)` の行は書き換えない (`features/conversation.md`「画像」) |
 | `image_blobs` と `conversation_images` の行 (ツールの結果の画像) | ランナー | ツールの結果を記録するのはランナーだけである (「Agent SDK のメッセージからの写し方」)。画面のサーバーと同じ保存処理を使う |
@@ -1044,7 +1043,7 @@ type ClientMessage =
   | `conversations_deleted` | 出す (`conversation_ids` と `project_ids` を付ける) |
 
 - 作業の記録が変えるのは、一覧の最後にしたこと・未読の印・実装の進捗だけで、カラムと記号は変えない。これらは画面が 5 秒ごとに読み直して替える (`features/inbox.md`「開いたままの更新とカーソルの追従」)。画面のサーバーは、会話ごとに最後に受けた `run_state` を覚えておく。再起動の後に初めて受けた知らせは、`run_state` が変わったものとして扱う
-- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化、質問を判断済みにする) をしたときも、`inbox` へ `changed` を出す
+- 画面のサーバーが自分で一覧の行を変える書き込み (既読の位置、閉じる・開き直す・削除、プロジェクトの設定、worktree の削除、worktree の準備の状態の変化) をしたときも、`inbox` へ `changed` を出す
 - `inbox` の `changed` に `project_ids` を付けるのは、プロジェクトの設定を書いたときと、worktree を消したときと、worktree の準備の状態を変えたときである
 - 画面のサーバーは、通常のターミナルでシェルを開いたときと、シェルが終わったときも、`inbox` へ `project_ids` 付きの `changed` を出す。ツリーのターミナルの行が変わるためである (`features/worktree-terminal.md`「ターミナルの持ち方」)
 - 再送は 1 回の購読で 1,000 件までとする。超えるときは再送せずに `resync` (`last_seq`) を送り、画面は API で記録を読み直す

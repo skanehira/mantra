@@ -137,6 +137,7 @@ test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のフ�
 
   await first.getByRole("button", { name: "ファイル全体を見る", exact: true }).click();
   await expect(first.getByRole("button", { name: "差分だけに戻す", exact: true })).toBeVisible();
+  await expect(first.getByText(/^ファイル全体 · /)).toBeVisible();
   const fileRow = first.locator("div.bg-add", { hasText: longDiffMarker }).first();
   await expect(fileRow).toBeVisible();
   const fileMetrics = await wrapMetrics(fileRow);
@@ -180,7 +181,6 @@ test("（US-089）反映に失敗したときは、画面上部の「前回の�
   await expect(input).toBeVisible();
   await input.fill("直して");
   await page.getByRole("button", { name: "送る", exact: true }).click();
-  await expect(page.locator("p[role=status]").first()).toBeVisible();
   await expect(first.getByText(/失敗を直した/).first()).toBeVisible();
   await expect(first.getByRole("button", { name: "採用する", exact: true })).toBeVisible();
   await capture(page, "AI と直すで差分が直り、改善案がレビュー待ちに戻る");

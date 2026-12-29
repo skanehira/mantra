@@ -6120,15 +6120,6 @@ it("閉じた未読の会話をプレビューして Esc で戻っても、表�
       if (readSeq !== undefined) target.lastReadSeq = readSeq;
       return new Response(null, { status: 204 });
     }
-    if (path.endsWith("/recap"))
-      return Response.json({
-        questions: [],
-        pendingPermission: null,
-        draft: { exists: false },
-        counts: { stock: 0, threads: 0, activeThreads: 0, queue: 0 },
-        lastReadSeq: target.lastReadSeq,
-        lastPosition: null,
-      });
     throw new Error("Unexpected route " + path);
   };
   const sent: ClientMessage[] = [];

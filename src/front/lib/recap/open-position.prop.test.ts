@@ -17,13 +17,13 @@ test.prop([fc.array(fc.boolean(), { minLength: 1, maxLength: 50 }), fc.nat(50)])
     expect(result).toEqual({
       seq: unread[0] ?? (lastUser || users.length),
       unreadSeq: unread[0] ?? null,
-      recent: unread.length > 0,
+      hasUnread: unread.length > 0,
       tail: unread.length === 0 && lastUser === 0,
     });
     expect(openPosition(events, read, true)).toEqual({
       seq: users.length,
       unreadSeq: unread[0] ?? null,
-      recent: unread.length > 0,
+      hasUnread: unread.length > 0,
       tail: true,
     });
   },

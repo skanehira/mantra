@@ -37,24 +37,15 @@
 ### この機能の前提
 
 - 会話の本文の表示、イベントの読み込み、表示の追従は `features/conversation.md` が持つ。本書は、開いたときのカーソルの位置を持つ
-- ジャンプの履歴 (Ctrl+o) の作りは `features/buffer-ui.md` が正本である
-- 質問の一覧 (`questions`) は、選択式の質問と文章の質問の両方を持つ。選択式は、`ask_developer` の呼び出しとネイティブの質問ツールの質問を、ランナーが `question` の記録と同じトランザクションで追加し、回答を送ると回答済みにする (`features/conversation.md`「選択式の質問と許可の確認」)。文章の質問 (`kind` が `text`) は、前の版の `ask_developer` の記録のために残した行で、後に開発者の発言があるか、開発者が判断済みにすると判断待ちから外す (「判断待ちの質問」「質問を判断済みにする」)
-- 会話の本文の表示、イベントの読み込み、表示の追従は `features/conversation.md` が持つ。本書は、開いたときのカーソルの位置を持つ
-- ジャンプの履歴 (Ctrl+o) の作りは `features/buffer-ui.md` が正本である
-- 質問の一覧 (`questions`) は、選択式の質問と文章の質問の両方を持つ。選択式は、`ask_developer` の呼び出しとネイティブの質問ツールの質問を、ランナーが `question` の記録と同じトランザクションで追加し、回答を送ると回答済みにする (`features/conversation.md`「選択式の質問と許可の確認」)。文章の質問 (`kind` が `text`) は、前の版の `ask_developer` の記録のために残した行で、後に開発者の発言があるか、開発者が判断済みにすると判断待ちから外す (「判断待ちの質問」「質問を判断済みにする」)
-- 会話の本文の表示、イベントの読み込み、表示の追従は `features/conversation.md` が持つ。本書は、開いたときのカーソルの位置と、右のウィンドウの直近を持つ
 - 右のウィンドウ、表示の履歴 (Ctrl+h で 1 つ前の表示へ戻る)、ジャンプの履歴 (Ctrl+o) の作りは `features/buffer-ui.md` が正本である
-- 直近は、部品のウィンドウで作る (`features/buffer-ui.md`「ウィンドウの作り分け」)。行を選んで移る先の会話の本文は、バッファのウィンドウである
-- 質問の一覧 (`questions`) は、選択式の質問と文章の質問の両方を持つ。選択式は、`ask_developer` の呼び出しとネイティブの質問ツールの質問を、ランナーが `question` の記録と同じトランザクションで追加し、回答を送ると回答済みにする (`features/conversation.md`「選択式の質問と許可の確認」)。文章の質問 (`kind` が `text`) は、前の版の `ask_developer` の記録のために残した行で、後に開発者の発言があるか、開発者が判断済みにすると判断待ちから外す (「判断待ちの質問」「質問を判断済みにする」)
+- 質問の一覧 (`questions`) は、選択式の質問と文章の質問の両方を持つ。選択式は、`ask_developer` の呼び出しとネイティブの質問ツールの質問を、ランナーが `question` の記録と同じトランザクションで追加し、回答を送ると回答済みにする (`features/conversation.md`「選択式の質問と許可の確認」)。文章の質問 (`kind` が `text`) は、前の版の `ask_developer` の記録のために残した行で、後に開発者の発言があると判断待ちから外す (「判断待ちの質問」)
 - 一覧の「判断待ち」の判定 (BR-073) と未読の印 (BR-004) は、本書が持つ質問の一覧と既読の位置を `features/inbox.md` が読んで決める
 - 選択式の質問は番の途中で足し、番の途中で答える。番が終わった時点で質問の一覧は決まっている。一覧は、番の終わりにほかの処理を待たずにセクションを決めて通知する
 - 質問を渡すツールと、そのツールを会話の種類ごとにどう渡すかは `features/conversation.md`「AI に渡すツール」が持つ。ツールの呼び出しと質問を会話の本文にどう出すかは `features/conversation.md`「会話に並べる行」が持つ
-- ストックとスレッドの件数は `features/stock-thread.md` から読む
 
 ### 会話を開いたときの位置
 
 画面は UI_SKETCH.html の `pc-conv--unread` を手本にする。会話を開いても、右のウィンドウには何も開かない。
-画面は UI_SKETCH.html の `pc-conv--recent` を手本にする。
 
 | 開いたときの条件 | カーソルを置く行 |
 | --- | --- |
@@ -62,18 +53,6 @@
 | 未読の回答が無く、開発者の発言がある | 開発者の最後の発言の最初の行 |
 | 開発者の発言も無い | 末尾の行 |
 | 開いた時点で `run_state` が `working` | 末尾の行 (表示を追う状態) |
-| 開いたときの条件 | カーソルを置く行 |
-| --- | --- |
-| 未読の回答がある | 「ここから未読」の区切りのあとで、最初にカーソルを置ける行。区切りとその行をウィンドウの上部に出す |
-| 未読の回答が無く、開発者の発言がある | 開発者の最後の発言の最初の行 |
-| 開発者の発言も無い | 末尾の行 |
-| 開いた時点で `run_state` が `working` | 末尾の行 (表示を追う状態) |
-| 開いたときの条件 | カーソルを置く行 | 右のウィンドウ |
-| --- | --- | --- |
-| 未読の回答がある | 「ここから未読」の区切りのあとで、最初にカーソルを置ける行。区切りとその行をウィンドウの上部に出す | 右の表示を維持する条件に当たらなければ、直近を自動で開く (BR-102) |
-| 未読の回答が無く、開発者の発言がある | 開発者の最後の発言の最初の行 | 開かない |
-| 開発者の発言も無い | 末尾の行 | 開かない |
-| 開いた時点で `run_state` が `working` | 末尾の行 (表示を追う状態) | 未読があり、右の表示を維持する条件に当たらなければ、直近を開く |
 
 - 未読の回答は、`seq` が `conversations.last_read_seq` より大きいイベントから、次の記録を除いたものとする。どれも会話の本文に出ないためである
   - 開発者の発言、サブエージェントの記録、タスクの集合の記録 (`background_tasks`)、コマンドの終わりの記録 (`background_command_ended`)、取り消しの記録 (`retracted`)
@@ -82,7 +61,6 @@
 - 会話の画面を離れると、そのタブで覚えた区切りを消す。次に開いたときは、そのときの `last_read_seq` で区切りを置き直す
 - 通常の表示では、開いたときの `conversations.last_position` を「前回読んでいた位置」としてタブの中に覚え、ジャンプの履歴に積む。開いた直後の Ctrl+o で、その位置へ移る (UC-003 F)
 - 引用先を明示して開くときは前回位置を積まない。直後の Ctrl+o で引用を開いた場所に戻れるようにする (`features/buffer-ui.md`「ジャンプの履歴」)
-- 右のウィンドウの直近は、別の会話へ移ると閉じる。移った先に未読の回答があれば、表の条件で直近を開く。自動で開くときは、操作中のウィンドウや入力欄のフォーカスを保つ
 - URL がスレッドを指定している場合は、そのスレッドを保つ。スレッドの維持方法は `features/buffer-ui.md`「ウィンドウの構成と移動」に従う
 
 ### 既読と読んでいた位置の保存
@@ -96,42 +74,17 @@
 - タブを閉じるときの保存は、ページを離れても届く送り方 (`fetch` の `keepalive`) で送る
 
 ### 右のウィンドウに直近を出さない
-### 直近
 
 決定: 右のウィンドウの「直近」と、それを開く `Space i` を持たない。AI が判断を求めている質問は、会話の本文と一覧の判断待ちと通知で知る
 理由: 開発者は、判断することを会話の本文で読んで判断している。直近の「判断すること」は本文と同じ文を並べるだけで、開いても判断の材料は増えない。書きかけ・ストック・スレッドの件数も、開発者の判断に使っていない。会話の状況をつかむ表示は、タイムラインの先頭の概要が受け持つ (`features/work-monitor.md`「概要の出し方」)
 採らなかった案: 直近に会話の概要を出す (タイムラインと右の表示が 2 つに分かれ、概要を作る処理も定期レポートと別に要る)。直近を書きかけの件数だけの表示として残す (開発者が使わない表示が残る)
-決定: 右のウィンドウの「直近」と、それを開く `Space i` を持たない。AI が判断を求めている質問は、会話の本文と一覧の判断待ちと通知で知る
-理由: 開発者は、判断することを会話の本文で読んで判断している。直近の「判断すること」は本文と同じ文を並べるだけで、開いても判断の材料は増えない。書きかけ・ストック・スレッドの件数も、開発者の判断に使っていない。会話の状況をつかむ表示は、タイムラインの先頭の概要が受け持つ (`features/work-monitor.md`「概要の出し方」)
-採らなかった案: 直近に会話の概要を出す (タイムラインと右の表示が 2 つに分かれ、概要を作る処理も定期レポートと別に要る)。直近を書きかけの件数だけの表示として残す (開発者が使わない表示が残る)
-右のウィンドウに、見出し「判断すること」と「書きかけ」をこの順で出す。
 
 - 未読の回答がある会話を開いても、右のウィンドウは開かない
 - 返事の要らない質問を判断済みにする操作は持たない。返事の要らない頼みごとと知らせは、AI に質問として渡させない (「判断の求め方の指示」)
-- 未読の回答がある会話を開いても、右のウィンドウは開かない
-- 返事の要らない質問を判断済みにする操作は持たない。返事の要らない頼みごとと知らせは、AI に質問として渡させない (「判断の求め方の指示」)
-| 見出し | 行 | Enter | dd |
-| --- | --- | --- | --- |
-| 判断すること n | 判断待ちの質問 (「判断待ちの質問」) の文を、質問ごとにそのまま。許可の確認を待っていれば「許可の確認: <ツール名>(<対象>)」も | 本文のその質問の最初の行へ移る | 文章の質問を判断済みにする (「質問を判断済みにする」) |
-| 書きかけ | 「入力の書きかけ (i で続きを書く)」(あるときだけ)、「ストック n 件」、「スレッド n 件 (動いているもの m 件)」、「届く前の指示 n 件」(あるときだけ) | ストックとスレッドは、その一覧を右のウィンドウに開く | 何もしない |
-
-- 未読が無いときは、開発者が Space i で開く (BR-102)
-- 質問の行には、質問の文全体を出す。右のウィンドウの幅を超える文は折り返す
-- 質問の行は Markdown として描く。行に `markdown` の印、質問の `seq`、`id` (`question:<質問の id>`) を付け、描き方は `features/buffer-ui.md`「部品のウィンドウの操作」の「Markdown の行を部品で描く」に従う
-- 例: 質問「- 手元で `npm run dev` が動いたままです。不要なら止めてください。」は、先頭の `-` が箇条の印になり、`npm run dev` がコードの見た目で出る
-- 1 つの質問が 1 つのかたまりになる。1 回のツールの呼び出しで渡された質問どうしも `id` が違うので別のかたまりになり、Enter と dd は質問ごとに当たる。複数行の質問 (文に改行がある文章の質問と選択式の質問) は、その質問の行だけで 1 つのかたまりになる
-- 例: 文章の質問「Q1. 手法を書く表を、どの書式にしますか?」に、文脈の 1 行と、「- A (推奨): Markdown の表。…」「- B: YAML。…」の 2 行が続く。この 4 行が 1 つのかたまりになり、案の 2 行は箇条で出る
-- Enter で移る先は、文章の質問なら、本文のその質問の最初の行とする (`features/conversation.md`「会話に並べる行」の AI の質問の行)。行の位置は、`id` の末尾の質問の番号から、同じ呼び出しで前に渡された質問の行と区切りの空の行を数えて決める。その位置の文が質問の最初の行と違えば、その `seq` の最初の行へ移る
-- 例: 1 回の呼び出しで「別の書き出しです。」「同じ書き出しです。」「同じ書き出しです。」の 3 件が渡されたとき、2 件目を選ぶと、本文の 2 件目の行へ移る。同じ文の 3 件目の行へは移らない
-- 見出し、「許可の確認」の行、「ありません」の行は Markdown として描かない
-
-決定: 直近には、判断することと書きかけだけを出す。開発者の最後の発言と、本文の位置へ移る行 (未読の先頭、前回読んでいた位置) は出さない
-理由: 直近は、次に答えることと送り残したものをつかむための表示である。自分の最後の発言は、未読の無い会話を開いたときにカーソルの位置で分かる。前回読んでいた位置へは、通常の表示で開いた直後の Ctrl+o で戻れる (「会話を開いたときの位置」)。同じ操作を直近に並べると、判断することを探す妨げになる
 
 ### 判断待ちの質問
 
 一覧の判断待ち (BR-073) は、次の両方を満たす質問を数える。
-直近の「判断すること」と、一覧の判断待ち (BR-073) は、次の両方を満たす質問を数える。
 
 - `answered` が偽である
 - 文章の質問 (前の版の `ask_developer` の記録) なら、その質問の `seq` より後に、開発者が質問を読んだ後に送った発言が無い
@@ -150,18 +103,7 @@
 理由: 開発者が次の発言を送った時点で、それより前の質問への判断は済んでいる。開発者が質問に触れずに次を頼んだときも同じである。アプリは、発言がどの質問に答えたかを読み取らない。読み出しの条件にすると、すでに残っている質問にも効く
 採らなかった案: 開発者の発言を記録するときに `answered` を書く (すでに残っている質問を直すデータの移行が別に要る)。発言がどの質問に答えたかを別のモデルに判定させる (番ごとに呼び出しが増え、外れるかがそのモデルの読み方に左右される)
 
-- 条件は、直近の API と一覧の判断待ちの判定 (`features/inbox.md`) の 2 か所で同じにする。2 か所の読み出しはどちらも Drizzle で書かれているので、条件は Drizzle の `sql` の WHERE の断片として 1 か所に置き、2 か所から使う (「実装の配置」)
-
-### 質問を判断済みにする
-
-直近の文章の質問の行で dd を押すと、その質問を判断済みにし、直近と一覧の判断待ちから外す。返事を送らずに判断を終えた質問を外すための操作である。例: AI が渡した「手元で `npm run dev` が動いたままです。不要なら止めてください。」は、開発者が手元で済ませれば返事は要らない。dd でその行が直近から消える。
-
-- 確認は出さない。本文の質問の行は残る
-- 判断済みにした質問を直近へ戻す操作は作らない。本文の質問は残るので、答えるときは本文の行から引用して送る
-- 選択式の質問の行と「許可の確認」の行で dd を押すと、エラーのメッセージ「選択式の質問と許可の確認は、会話で答えてください」を出し、何もしない
-- 新しい `ask_developer` の質問は選択式なので、この操作の対象ではない。答えるには、画面の選択肢を選ぶか入力欄に書く。1 問だけで複数選べないときは確定するとそのまま送り、それ以外は回答をまとめて送る (`features/question-answer.md`「1問の質問では確定で送る」)
-- 画面のサーバーが `questions.answered` を立て (`POST /api/conversations/:id/questions/:questionId/dismiss`)、`conversation:<id>` へ `changed` (`recap`) を、`inbox` へ `changed` を出す。開いている直近と一覧は、これを受けて読み直す
-- API がエラーを返したら (例: 別のタブで会話を消した後の 404)、`message` をエラーのメッセージに出し、直近を読み直す
+- 条件は Drizzle の `sql` の WHERE の断片として 1 か所に置き、一覧の判断待ちの判定 (`features/inbox.md`) が使う (「実装の配置」)
 
 ### 質問の受け取り
 
@@ -182,7 +124,8 @@
 - 入力がスキーマに合わない呼び出しは、`question` の記録も `questions` の行も作らず、何が合わないかと直し方を書いたエラーの結果を返す。Codex の `item/tool/call` は、ツールの処理に渡す前の検査で断らず、`ask_developer` の処理で検査して同じ文を返す (`features/runtime.md`「アプリのツールの受け渡し」)
 - 回答を待っている質問があるあいだに同じ会話で `ask_developer` が呼ばれたら、後から来た呼び出しは断り、エラーの結果を返す
 - サブエージェントから呼ばれたときも、同じに質問を記録して回答を待つ。サブエージェントの記録は会話の本文に出ないが、質問の記録は本文に出るので、開発者は答えてサブエージェントに返せる。ツールの説明と判断の求め方の指示では、主の AI がこの会話で呼ぶよう伝える
-- `tool_result` を保存するときに文章の質問を足す処理は外す。`ask_developer` の質問は呼び出しのときに `question` の記録として足すので、同じ質問を 2 通りに足さないためである。保存済みの記録の `kind` が `text` の行は、そのまま判断待ちと質問の一覧に使う
+- `tool_result` を保存するときに文章の質問を足す処理は持たない。`ask_developer` の質問は呼び出しのときに `question` の記録として足すので、同じ質問を 2 通りに足さないためである。保存済みの記録の `kind` が `text` の行は、そのまま判断待ちと質問の一覧に使う
+- 発言の出どころの `question_rewrite` と `user_message` の `question_ids` は、保存済みの記録を読むために `src/shared/events.ts` に残す。ランナーは、この出どころの発言を送らない
 - 例: 開発者が始めた会話で、AI が `ask_developer` に「この変更をコミットしてよいですか? (認証の修正の続きです)」を渡す。会話の本文に質問と選択肢が出て、一覧ではその会話が判断待ちに入る。開発者が答えると、その答えがツールの戻りとして AI に届き、AI が続きを進める
 
 決定: アプリのツール `ask_developer` の質問も、ネイティブの質問ツールと同じ `question` の記録と `questions` の行にする
@@ -259,176 +202,77 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 - 204
 - 404 `not_found`
 
-### GET /api/conversations/:id/recap
-
-```json
-{
-  "questions": [{ "id": "01J...", "seq": 121, "kind": "choice", "text": "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?" }],
-  "pendingPermission": null,
-  "draft": { "exists": true },
-  "counts": { "stock": 2, "threads": 1, "activeThreads": 1, "queue": 0 },
-  "lastReadSeq": 120,
-  "lastPosition": 96
-}
-```
-
-- `questions` は判断待ちの質問 (「判断待ちの質問」) だけを、`seq` の順、同じイベントの中は出てきた順に返す
-- `kind` は `choice` (選択式) / `text` (前の版の `ask_developer` の文章の質問) とする
-- 404 `not_found`
-
-### POST /api/conversations/:id/questions/:questionId/dismiss
-
-- 保存済みの記録の文章の質問を判断済みにする (「質問を判断済みにする」)。本文は無い
-- `answered` を立てる。すでに立っていれば何もしない
-- 204。`answered` を立てたときだけ、`conversation:<id>` へ `changed` (`recap`) を、`inbox` へ `changed` を出す
-- 400 `invalid_input`: 選択式の質問である。`message` は「選択式の質問は、会話で答えてください」
-- 404 `not_found`: 会話が無いか、その会話に質問が無い
-
 ## 実装の配置
 
 | 処理 | 層 | 実装先ファイル | 作る / 足す |
 | --- | --- | --- | --- |
-| 未読の先頭と開いたときの位置の決め方。PC が直近を自動で開く処理を外す。スマホが未読の先頭へ移るのに使う値 (未読があるか) は残す | ドメイン | `src/front/lib/recap/open-position.ts` | 足す |
-| 未読の先頭と開いたときの位置の決め方 | ドメイン | `src/front/lib/recap/open-position.ts` | 足す |
+| 未読の先頭と開いたときの位置の決め方。未読があるかの値はスマホが未読の先頭へ移るのに使う | ドメイン | `src/front/lib/recap/open-position.ts` | 足す |
 | 既読と読んでいた位置の保存 → conversations | ユースケース | `src/server/modules/recap/usecase/save-read.ts` | 足す |
-| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片。一覧と自動で閉じる判定の 2 か所が使う | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
+| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片 | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
+| 保存済みの記録の文章の質問の判定と、旧形式の質問の文の組み立て | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 足す |
 | 一覧の判断待ちの数の読み出し | インフラ (Repository) | `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
-| API のハンドラ (既読)。直近と判断済みにする API を外す | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
-| API の入出力のスキーマとエラーの形。直近の応答のスキーマを外す | ドメイン | `src/shared/recap/api.ts`、`src/shared/recap/ports.ts`、`src/server/modules/recap/domain/ports.ts` | 足す |
-| テーブルの読み書き。直近の組み立てと判断済みにする書き込みを外す | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片。一覧と自動で閉じる判定の 2 か所が使う | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
-| 一覧の判断待ちの数の読み出し | インフラ (Repository) | `src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
-| API のハンドラ (既読)。直近と判断済みにする API を外す | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
-| API の入出力のスキーマとエラーの形。直近の応答のスキーマを外す | ドメイン | `src/shared/recap/api.ts`、`src/shared/recap/ports.ts`、`src/server/modules/recap/domain/ports.ts` | 足す |
-| テーブルの読み書き。直近の組み立てと判断済みにする書き込みを外す | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| 判断待ちの質問の条件 (文章の質問の後に開発者の発言が無い)。Drizzle の `sql` の WHERE の断片。直近と一覧の 2 か所が使う | インフラ | `src/shared/conversation/sqlite-question.ts` | 足す |
-| 判断待ちの質問の読み出し (直近の `questions`、一覧の判断待ちの数) | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts`、`src/server/modules/inbox/adapter/inbox-repository.ts` | 足す |
-| API のハンドラ (既読、直近、判断済みにする) | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
+| API のハンドラ (既読) | API ハンドラ | `src/server/modules/recap/adapter/http.ts` | 足す |
 | API の入出力のスキーマとエラーの形 | ドメイン | `src/shared/recap/api.ts`、`src/shared/recap/ports.ts`、`src/server/modules/recap/domain/ports.ts` | 足す |
-| テーブルの読み書き | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
-| `ask_developer` の入力のスキーマ (選択肢・説明・推奨・複数選択・画像の場所) と、画像の上限の検査、`question` の記録の質問への写し (空の `images` を省く)。前の版の記録の質問を読む判定 (`tool_use` の名前・`parent_tool_use_id`・`tool_result` の `is_error`・戻り文が「開発者の回答:」で始まらないこと) と、旧形式の文の組み立て (入力のスキーマ。保存済みの記録の `report_needs_human` の選択肢の行は、画面の AI の質問の行だけが使う)。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」) が使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 足す |
+| テーブルの読み書き (既読と読んでいた位置の保存、スレッドの既読が進んだときの元の会話の特定) | インフラ (Repository) | `src/server/modules/recap/adapter/repository.ts` | 足す |
+| `ask_developer` の入力のスキーマ (選択肢・説明・推奨・複数選択・画像の場所) と、画像の上限の検査、`question` の記録の質問への写し (空の `images` を省く)。前の版の記録の質問を読む判定 (`tool_use` の名前・`parent_tool_use_id`・`tool_result` の `is_error` と `tool_use_id` の一致・`question_answer` の印が無く戻り文が「開発者の回答:」で始まらないこと) と、旧形式の文の組み立て (入力のスキーマ。保存済みの記録の `report_needs_human` の選択肢の行も読める)。ランナーの受け取りと、画面の AI の質問の行 (`features/conversation.md`「会話に並べる行」)、ストックの引用の見出し、タイムラインの定期レポートが使う | 共有 (純粋な関数) | `src/shared/recap/tool-questions.ts` | 足す |
 | 判断の求め方の指示に、画像は質問と選択肢の `images` に渡し、本文に書かない書き方を足す | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
 | `ask_developer` の説明に、画像を質問と選択肢の `images` に渡す書き方を足す | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
-| `ask_developer` の登録 (`chat` と `thread` に渡す)、入力の検査、ランナーに質問を頼む口と、回答の文・エラーの文の戻り。手本は `src/runner/modules/conversation/adapter/stage-tool.ts` | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
-| `tool_result` を保存するときに文章の質問を足す処理 (`addToolQuestions`) を外す。保存済みの記録の表示だけ残す | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
-| 質問を足した記録のあとと、エージェントを切り替えたときに出していた `conversation_parts` の `recap` を外す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
-| 知らせと配信の `parts` の値から `recap` を外す | 共有・アダプター | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
-| 判断の求め方の指示の文を、会話とスレッドに同じ文で渡す。質問と選択肢を `ask_developer` の引数で渡す書き方と、手で済む頼みごとと知らせを渡させない文にする | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
-| 既読と読んでいた位置の追跡と、開いたときのカーソルの位置。直近の行の組み立て、本文へ移る処理、dd、直近の読み直しを外す | UI | `src/front/lib/recap/session.ts` | 足す |
-| 既読を送る API の口。直近と判断済みにする API の口を外す | UI | `src/front/lib/recap/api.ts` | 足す |
-| 質問を足した記録のあとと、エージェントを切り替えたときに出していた `conversation_parts` の `recap` を外す | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
-| 知らせと配信の `parts` の値から `recap` を外す | 共有・アダプター | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
-| 判断の求め方の指示の文を、会話とスレッドに同じ文で渡す。質問と選択肢を `ask_developer` の引数で渡す書き方と、手で済む頼みごとと知らせを渡させない文にする | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
-| 既読と読んでいた位置の追跡と、開いたときのカーソルの位置。直近の行の組み立て、本文へ移る処理、dd、直近の読み直しを外す | UI | `src/front/lib/recap/session.ts` | 足す |
-| 既読を送る API の口。直近と判断済みにする API の口を外す | UI | `src/front/lib/recap/api.ts` | 足す |
-| 判断の求め方の指示の文を、会話とスレッドに同じ文で渡す。質問と選択肢を `ask_developer` の引数で渡す書き方にする | ドメイン | `src/runner/modules/recap/domain/question-guidance.ts` | 足す |
-| 直近の行から本文へ移る (複数行の質問は最初の行と同じ文の行へ)。直近の行の組み立て (質問の行の `markdown` の印と `id`、質問の行の dd) | UI | `src/front/lib/recap/session.ts` | 足す |
-| 直近・既読・判断済みにする API を呼ぶ口 | UI | `src/front/lib/recap/api.ts` | 足す |
+| `ask_developer` の登録 (`chat` と `thread` に渡す)、入力の検査、ランナーに質問を頼む口と、回答の文・エラーの文の戻り | インフラ (ツールの口) | `src/runner/modules/recap/adapter/ask-tool.ts` | 足す |
+| `tool_result` を保存するときに文章の質問を足す処理 (`addToolQuestions`) を持たない。保存済みの記録の表示だけ残す | インフラ (Repository) | `src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` | 足す |
+| 質問を足した記録のあとと、エージェントを切り替えたときの `conversation_parts` に `recap` を入れない | ユースケース | `src/runner/modules/conversation/usecase/runtime.ts`、`src/runner/modules/conversation/usecase/switch-agent.ts` | 足す |
+| 知らせと配信の `parts` に `recap` を持たない | 共有・アダプター | `src/shared/ipc.ts`、`src/shared/ws.ts`、`src/server/main.ts`、`src/server/dev.ts` | 足す |
+| 既読と読んでいた位置の追跡と、開いたときのカーソルの位置 | UI | `src/front/lib/recap/session.ts` | 足す |
+| 既読を送る API の口 | UI | `src/front/lib/recap/api.ts` | 足す |
 | 既読と位置の送信、区切りの記憶 | UI | `src/front/lib/recap/read-tracking.ts` | 足す |
-| 右のウィンドウに出したスレッドの既読の送信。右のウィンドウの表示から直近を外す。別の会話へ移ると直近を閉じる例外の判定と、タブに保存した右の表示を戻すときに読む表示の名前の一覧から `recent` を外す。更新前に直近を開いていたタブでも、中身の無い右のウィンドウを戻さない | UI | `src/front/lib/recap/shown-read.ts`、`src/front/lib/conversation/workspace.tsx`、`src/front/buffer/right-window.ts`、`src/front/lib/right-views.ts` | 足す |
 | 右のウィンドウに出したスレッドの既読の送信 | UI | `src/front/lib/recap/shown-read.ts`、`src/front/lib/conversation/workspace.tsx` | 足す |
-| `conversations` の `recap_seq`・`recap_failed_at` を消す。Drizzle Kit でマイグレーションを生成する (DESIGN.md「開発・検証コマンド」)。生成した SQL が `ALTER TABLE ... DROP COLUMN` の 2 文であることを確かめ、表を作り直す形なら 2 文に書き直す (作り直すと、外部キーの連鎖で子の表の行が消える) | インフラ | `src/shared/db/schema.ts` | 足す |
-| 利用量の画面の注記から「質問の一覧の更新などに使った分は含みません」を外す。注記の文は `features/project-settings.md`「利用量」に従う | UI | `src/front/pages/usage.tsx` | 足す |
-| 判断の求め方の指示を、すべての会話の実行の追加の指示に登録する。`ask_developer` を登録する。文章の質問を小さいモデルで拾う更新の組み立てを外す | インフラ | `src/runner/app.ts` | 足す |
-
-直近の表示と、質問を判断済みにする処理は持たない。次のファイルは消す。`Space i` の割り当てと動作の名前 `recap.recent` の扱いは `features/buffer-ui.md` が決める。
-
-- `src/front/components/recap/RecapPanel.tsx`、`src/front/lib/recap/keymap.ts`
-- `src/server/modules/recap/usecase/get-recap.ts`、`src/server/modules/recap/usecase/dismiss-question.ts`
-- 上のファイルのテスト
-
-E2E は次のとおり直す。
-
-- `e2e/recap-navigation.spec.ts`: 未読の先頭を読んで回答を送る流れに書き直す
-- `e2e/recap-ui.spec.ts`: 直近を開く・残すことを確かめる部分を外し、未読の先頭と再読み込みのあとの区切りを確かめる部分を残す
-- `e2e/workspaces.spec.ts`、`e2e/lifecycle-ui.spec.ts`: 直近の右のウィンドウと `/recap` の模擬応答に頼る部分を外す
-- `e2e/conversation-ui.spec.ts`: `/recap` の模擬応答を外す
-- `e2e/settings-ui.spec.ts`: 割り当てを変える例の動作を `recap.recent` から `timeline.open` に替え、変えたキーでタイムラインが開くことを確かめる
-
-直近と関係なく、右の表示の見本に `recent` を使っている単体テスト (`src/front/lib/browser.test.ts`、`src/front/buffer/navigation.test.ts`、`src/front/lib/conversation/workspace-recap-stock.test.tsx`) は、見本を `timeline` に替える。
-
-直近の表示と、質問を判断済みにする処理は持たない。次のファイルは消す。`Space i` の割り当てと動作の名前 `recap.recent` の扱いは `features/buffer-ui.md` が決める。
-
-- `src/front/components/recap/RecapPanel.tsx`、`src/front/lib/recap/keymap.ts`
-- `src/server/modules/recap/usecase/get-recap.ts`、`src/server/modules/recap/usecase/dismiss-question.ts`
-- 上のファイルのテスト
-
-E2E は次のとおり直す。
-
-- `e2e/recap-navigation.spec.ts`: 未読の先頭を読んで回答を送る流れに書き直す
-- `e2e/recap-ui.spec.ts`: 直近を開く・残すことを確かめる部分を外し、未読の先頭と再読み込みのあとの区切りを確かめる部分を残す
-- `e2e/workspaces.spec.ts`、`e2e/lifecycle-ui.spec.ts`: 直近の右のウィンドウと `/recap` の模擬応答に頼る部分を外す
-- `e2e/conversation-ui.spec.ts`: `/recap` の模擬応答を外す
-- `e2e/settings-ui.spec.ts`: 割り当てを変える例の動作を `recap.recent` から `timeline.open` に替え、変えたキーでタイムラインが開くことを確かめる
-
-直近と関係なく、右の表示の見本に `recent` を使っている単体テスト (`src/front/lib/browser.test.ts`、`src/front/buffer/navigation.test.ts`、`src/front/lib/conversation/workspace-recap-stock.test.tsx`) は、見本を `timeline` に替える。
-
-文章の質問を小さいモデルで拾う処理と、質問の書き直しを頼む処理は持たない。次のファイルは消す。
-
-- `src/runner/modules/recap/domain/turn-summary.ts`、`src/runner/modules/recap/domain/summarizer-port.ts`、`src/runner/modules/recap/domain/rewrite-port.ts`、`src/runner/modules/recap/domain/repository.ts`
-- `src/runner/modules/recap/adapter/summarizer.ts`、`src/runner/modules/recap/adapter/rewrite-request.ts`、`src/runner/modules/recap/adapter/repository.ts`
-- `src/runner/modules/recap/usecase/update-recap.ts`、`src/runner/modules/recap/usecase/save-recap.ts`
-- 上のファイルのテスト
-
-発言の出どころの `question_rewrite` と `user_message` の `question_ids` は、保存済みの記録を読むために `src/shared/events.ts` に残す。ランナーは、この出どころの発言をもう送らない。
+| 判断の求め方の指示を、すべての会話の実行の追加の指示に登録する。`ask_developer` を登録する | インフラ | `src/runner/app.ts` | 足す |
 
 書く列の分担 (`features/runtime.md`「書くプロセスの分担」の表に無い分を本書が決める):
 
 | テーブル・列 | 書くプロセス |
 | --- | --- |
-| `questions` の行の追加と `answered` (選択式と文章の両方) | ランナー |
-| `questions` の `answered` (開発者が文章の質問を判断済みにする) | 画面のサーバー。立てるだけで戻さないので、ランナーの書き込みとぶつからない |
+| `questions` の行の追加と、選択式の質問の `answered` | ランナー |
 
 ## エッジケースの決定
 
-1. 空・最小データ: AI の応答が 1 件も無い会話では、区切りを出さない。質問が無ければ「判断すること 0」の見出しの下に「ありません」を出す
+1. 空・最小データ: AI の応答が 1 件も無い会話では、区切りを出さない
 2. 上限・境界値: 1 回の呼び出しで渡せる質問の件数と 1 件の文の長さ、選択肢の数と名前・説明の長さ、推奨の数は、ツールの入力のスキーマで決める (`features/conversation.md`「AI に渡すツール」)。スキーマに合わない呼び出しは、ツールが断り、質問を記録しない
-3. エラー時に利用者へ見えるもの: ツールが断った呼び出しは、AI にエラーの文が返るだけで、質問の一覧には何も足さない。AI が渡し直すまで、一覧の判断待ちに出ない。判断済みにする操作の失敗は `message` をエラーのメッセージに出す
-4. 並行操作・二重実行: 回答を待っている質問があるあいだに同じ会話で `ask_developer` を呼ぶと、後から来た呼び出しは断られ、質問は 1 件だけ記録される。1 件目の回答が返った後に同じ質問を渡すと、2 件の質問として数える。呼び出しのあいだに会話が止まったときは、質問を打ち切り、次に回答を送ると答えの文が指示として届く。2 つのタブの既読は大きい方を残し、読んでいた位置は後から届いた方を残す。同じ質問を 2 つのタブで判断済みにしても、2 回目は何もせずに 204 を返す
-5. 再表示時の整合: 通常の表示で開いたときのカーソルの位置は、開くたびに会話の `last_read_seq` と `last_position` で決め直す。質問を足した配信と、判断済みにした配信を受けたら、開いている直近を読み直す
-6. 表示の寿命: 「ここから未読」の区切りは、会話の画面を離れると消え、再読み込みでは消えない。直近は別の会話へ移ると閉じる
+3. エラー時に利用者へ見えるもの: ツールが断った呼び出しは、AI にエラーの文が返るだけで、質問の一覧には何も足さない。AI が渡し直すまで、一覧の判断待ちに出ない
+4. 並行操作・二重実行: 回答を待っている質問があるあいだに同じ会話で `ask_developer` を呼ぶと、後から来た呼び出しは断られ、質問は 1 件だけ記録される。1 件目の回答が返った後に同じ質問を渡すと、2 件の質問として数える。呼び出しのあいだに会話が止まったときは、質問を打ち切り、次に回答を送ると答えの文が指示として届く。2 つのタブの既読は大きい方を残し、読んでいた位置は後から届いた方を残す
+5. 再表示時の整合: 通常の表示で開いたときのカーソルの位置は、開くたびに会話の `last_read_seq` と `last_position` で決め直す
+6. 表示の寿命: 「ここから未読」の区切りは、会話の画面を離れると消え、再読み込みでは消えない
 7. 送る前のデータ: 区切りの位置と前回読んでいた位置の写しはタブの中 (sessionStorage) に置き、会話から離れると消す
-8. 状態の移り変わり: 選択式の質問は、`question` の記録を書くと一覧の判断待ちに入り、回答を送ると消える。割り込みか停止で打ち切られた質問は、次の番の最初の記録を保存したときに回答済みになる。文章の質問 (前の版の記録) は、ツールの成功の結果が記録されると一覧の判断待ちに入り、開発者が後で発言するか dd で判断済みにすると消える。保存済みの記録の、小さいモデルが拾った文章の質問と、書き直しを頼んだ文は、そのまま残して同じ規則で扱う。以前に開発者が判断済みにした質問は、`answered` が立ったまま残り、判断待ちに数えない
+8. 状態の移り変わり: 選択式の質問は、`question` の記録を書くと一覧の判断待ちに入り、回答を送ると消える。割り込みか停止で打ち切られた質問は、次の番の最初の記録を保存したときに回答済みになる。保存済みの記録にある文章の質問 (前の版の `ask_developer` の記録) は、開発者が後で発言すると一覧の判断待ちから消える。保存済みの記録の、小さいモデルが拾った文章の質問と、書き直しを頼んだ文は、そのまま残して同じ規則で扱う。以前に開発者が判断済みにした質問は、`answered` が立ったまま残り、判断待ちに数えない
 9. 自動で進むこと: 回答を送ると、ランナーは同じ番の続きでツールの呼び出しを返し、AI が続きを進める。それ以外に自動で走る処理は無い
 10. 端末と画面をまたぐこと: 既読の位置と前回読んでいた位置はサーバーに置き、どの端末でも同じにする (P3)。区切りの位置、右のウィンドウで開いている表示、カーソルはタブごとに持つ
-11. 並びと数え方: 質問の一覧は `seq` の順、同じイベントの中は出てきた順。直近の件数は、ストックは未送信のもの、スレッドは終えたものを含む数と動いているものの数
+11. 並びと数え方: 質問の一覧は `seq` の順、同じイベントの中は出てきた順
 
 ## テスト方針
 
 | 受け入れ基準 (docs/design/USECASES.md) | レベル |
 | --- | --- |
 | （US-073）未読の回答がある会話を開くと、未読の回答の先頭が表示される | 単体 |
+| （US-073）未読の回答がある会話を開いても、右のウィンドウは自動で開かない | 単体 |
 | （US-073）AI が文章の質問を渡したあとに開発者が発言すると、その質問は一覧の判断待ちから消える | 結合 |
-| （US-073）会話を開くと、AI が判断を求めている質問の一覧、書きかけの入力、ストックとスレッドの件数が表示される | 結合 |
-| （US-073）AI が文章の質問を渡したあとに開発者が発言すると、その質問は質問の一覧と一覧の判断待ちから消える | 結合 |
-| （US-073）質問の一覧で文章の質問を判断済みにすると、その質問は質問の一覧と一覧の判断待ちから消える | 結合 |
-| （US-073）質問の一覧の文は Markdown として整えて表示される | 単体 |
-| （US-073）質問の一覧には AI の文がそのまま並び、1 つを選ぶと本文のその質問の場所へ移動する | 単体 |
 | （US-073）未読の回答がある会話を開くと、未読の回答の先頭に「ここから未読」の区切りが表示される | 単体 |
 | （US-073）区切りが出ている会話から別の画面へ移って開き直すと、区切りは表示されない | 単体 |
 | （US-073）未読の回答が無い会話を開くと、開発者の最後の発言の場所が表示される | 単体 |
-| （US-073）一覧から会話を開いた直後に Ctrl+o を押すと、前回読んでいた位置へ移動する | 単体 |
+| （US-073）会話を開いた後で前回の位置へ戻る操作をすると、前回読んでいた位置へ移動する | 単体 |
 | （US-073）AI が質問を渡すツールで判断を求めると、渡した文が要約されずに 1 件ずつ質問の一覧に加わり、その会話が一覧の判断待ちに入る | 結合 |
+| （US-073）質問を渡すツールが断った呼び出しの質問は、質問の一覧に加わらない | 結合 |
 | （US-073）AI が質問ツールで選択肢のある質問を渡すと、会話は回答待ちになり、一覧の判断待ちと通知に出る。答えると判断待ちから外れる | 結合 |
 | （US-073）スレッドの AI が質問ツールで選択肢のある質問を渡すと、スレッドの会話が回答待ちになり、答えるとスレッドの AI に回答が戻る | 結合 |
 | （US-073）スレッドの AI が質問ツールで渡した質問に選択肢で答えると、質問と回答がスレッドに残り AI が続きを進める | E2E |
-| （US-073）AI が質問を渡すツールで判断を求めると、渡した文が要約されずに 1 件ずつ質問の一覧に加わる | 結合 |
-| （US-073）質問を渡すツールが断った呼び出しの質問は、質問の一覧に加わらない | 結合 |
-| （US-024）会話を開いてから、未読の先頭を読み、返事を送るまでを、Vim と同じ操作感のキーボード操作だけで行える | E2E |
-| （US-024）会話を開いてから、未読の先頭を読み、返事を送るまでを、Vim と同じ操作感のキーボード操作だけで行える | E2E |
 | （US-073）会話とスレッドの AI には、判断を求めるときに、質問と選択肢 (名前・説明・推奨) を質問ツールで渡し、回答が届くまで待つ指示が渡る | 単体 |
 | （US-073）会話の AI には、スキルを使っていない通常会話でも、判断を求めるときに質問ツールで質問と選択肢を渡す指示が、システムプロンプトで渡る | 単体 |
-| （US-024）会話を開いてから、質問を選んで本文へ移動するまでを、Vim と同じ操作感のキーボード操作だけで行える | E2E |
+| （US-024）会話を開いてから、未読の先頭を読み、返事を送るまでを、Vim と同じ操作感のキーボード操作だけで行える | E2E |
 
 - 結合のテストは、本物の SQLite と Agent SDK の偽物で通す。偽物は、台本で `mcp__mantra__ask_developer` を呼び、登録した処理を実際に通す (`features/runtime.md`「偽物 (`ScriptedAgent`)」)
 - 画面の単体のテストは、API の呼び出しを偽物に差し替え、カーソルの行と区切りの行を確かめる
-- 画面の単体のテストは、API の呼び出しを偽物に差し替え、カーソルの行・区切りの行・右のウィンドウの行を確かめる
-- 旧形式の質問として読むかの判定と 1 件の文の組み立ては入出力を持たない関数なので、property テスト (`tool-questions.prop.test.ts`) で確かめる。確かめるのは、`tool_use` の名前が合い、`parent_tool_use_id` が空で、成功した結果の本文が固定の戻り文と一致するときにだけ読むことである。seed の扱いは DESIGN.md「開発・検証コマンド」に従う
+- 旧形式の質問として読むかの判定と 1 件の文の組み立ては入出力を持たない関数なので、property テスト (`tool-questions.prop.test.ts`) で確かめる。確かめるのは、`tool_use` の名前が合い、`parent_tool_use_id` が空で、結果が失敗しておらず、`question_answer` の印が無く本文が「開発者の回答:」で始まらないときにだけ旧形式として読むことである。seed の扱いは DESIGN.md「開発・検証コマンド」に従う
 - E2E は、前提データ (イベントと文章の質問) で未読のある会話を用意し、一覧と会話の層をまたいで通す
   - 一覧からその会話を開き、未読の先頭が出ることを確かめる
-  - 直近の質問を選んで、カーソルが本文のその質問の行へ移ることを確かめる
   - 最後に回答を書いて送り、会話に開発者の発言が出ることを確かめる
 
 E2E 対象動線: （US-024）会話を開いてから、未読の先頭を読み、返事を送るまでを、Vim と同じ操作感のキーボード操作だけで行える
-E2E 対象動線: （US-024）会話を開いてから、質問を選んで本文へ移動するまでを、Vim と同じ操作感のキーボード操作だけで行える
 E2E 対象動線: （US-073）スレッドの AI が質問ツールで渡した質問に選択肢で答えると、質問と回答がスレッドに残り AI が続きを進める

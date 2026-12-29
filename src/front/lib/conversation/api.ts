@@ -49,10 +49,12 @@ export function createConversationRequest(fetcher: typeof fetch) {
     body?: unknown,
     read?: (response: Response) => T | Promise<T>,
     signal?: AbortSignal,
+    options?: { keepalive?: boolean },
   ): Promise<T> {
     const response = await fetcher(`/api${path}`, {
       method,
       ...(signal && { signal }),
+      ...(options?.keepalive === undefined ? {} : { keepalive: options.keepalive }),
       ...(body === undefined
         ? {}
         : body instanceof File

@@ -69,41 +69,44 @@ function lineRanges(
   return ranges;
 }
 
+type CachedLine = { tokens: Token[]; texts: string[]; overLimit: boolean };
+
+function cachedLine(text: string, cache: Map<string, CachedLine>): CachedLine {
+  const cached = cache.get(text);
+  if (cached) return cached;
+  const overLimit = exceedsLineLimit(text);
+  const tokens = overLimit ? [] : tokenize(text);
+  const entry = { tokens, texts: tokens.map((token) => token.text), overLimit };
+  cache.set(text, entry);
+  return entry;
+}
+
 function compareGroup(
   lines: readonly InlineDiffLine[],
   start: number,
   end: number,
   result: InlineRange[][],
+  cache: Map<string, CachedLine>,
 ): void {
+  const entries: CachedLine[] = [];
   for (let index = start; index < end; index += 1) {
-    if (exceedsLineLimit(lines[index].text)) return;
+    const entry = cachedLine(lines[index].text, cache);
+    if (entry.overLimit) return;
+    entries.push(entry);
   }
-  const oldTokens: Token[] = [];
-  const newTokens: Token[] = [];
-  const oldRefs: { line: number; token: number }[] = [];
-  const newRefs: { line: number; token: number }[] = [];
-  const lineTokens: Token[][] = [];
-  const lineChanged: boolean[][] = [];
+  const oldTexts: string[] = [];
+  const newTexts: string[] = [];
+  const sides: { line: number; old: boolean; offset: number }[] = [];
   for (let index = start; index < end; index += 1) {
-    const tokens = tokenize(lines[index].text);
-    const changed = Array.from({ length: tokens.length }, () => false);
-    lineTokens[index] = tokens;
-    lineChanged[index] = changed;
-    const refs = lines[index].kind === "del" ? oldRefs : newRefs;
-    const all = lines[index].kind === "del" ? oldTokens : newTokens;
-    tokens.forEach((token, tokenIndex) => {
-      refs.push({ line: index, token: tokenIndex });
-      all.push(token);
-    });
+    const old = lines[index].kind === "del";
+    const texts = old ? oldTexts : newTexts;
+    sides.push({ line: index, old, offset: texts.length });
+    for (const text of entries[index - start].texts) texts.push(text);
   }
-  const changes = diffArrays(
-    oldTokens.map((token) => token.text),
-    newTokens.map((token) => token.text),
-    { maxEditLength: MAX_EDIT_LENGTH },
-  );
+  const changes = diffArrays(oldTexts, newTexts, { maxEditLength: MAX_EDIT_LENGTH });
   if (changes === undefined) return;
-  const oldChanged = Array.from({ length: oldTokens.length }, () => false);
-  const newChanged = Array.from({ length: newTokens.length }, () => false);
+  const oldChanged = Array.from({ length: oldTexts.length }, () => false);
+  const newChanged = Array.from({ length: newTexts.length }, () => false);
   let oldPos = 0;
   let newPos = 0;
   for (const change of changes) {
@@ -119,14 +122,11 @@ function compareGroup(
       newPos += count;
     }
   }
-  oldRefs.forEach((ref, tokenIndex) => {
-    lineChanged[ref.line][ref.token] = oldChanged[tokenIndex];
-  });
-  newRefs.forEach((ref, tokenIndex) => {
-    lineChanged[ref.line][ref.token] = newChanged[tokenIndex];
-  });
-  for (let index = start; index < end; index += 1) {
-    result[index] = lineRanges(lines[index].text, lineTokens[index], lineChanged[index]);
+  for (const side of sides) {
+    const changed = side.old ? oldChanged : newChanged;
+    const { tokens } = entries[side.line - start];
+    const lineChanged = tokens.map((_, tokenIndex) => changed[side.offset + tokenIndex] ?? false);
+    result[side.line] = lineRanges(lines[side.line].text, tokens, lineChanged);
   }
 }
 
@@ -149,6 +149,7 @@ export function inlineDiffRanges(
   maxGroups = MAX_INLINE_GROUPS,
 ): InlineRange[][] {
   const result: InlineRange[][] = lines.map(() => []);
+  const cache = new Map<string, CachedLine>();
   let groupCount = 0;
   let index = 0;
   while (index < lines.length) {
@@ -159,7 +160,7 @@ export function inlineDiffRanges(
     let end = index;
     while (end < lines.length && lines[end].kind !== "ctx") end += 1;
     groupCount += 1;
-    if (groupCount <= maxGroups) compareGroup(lines, index, end, result);
+    if (groupCount <= maxGroups) compareGroup(lines, index, end, result, cache);
     index = end;
   }
   return result;
