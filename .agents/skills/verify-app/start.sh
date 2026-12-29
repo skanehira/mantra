@@ -56,6 +56,7 @@ stop() {
     # 記録が残っているときは、止める対象が無くても消しにいく
     MANTRA_VERIFY_PROJECT="$verify_home/project"
     remove_claude_logs
+    remove_codex_logs
     return 0
   fi
   load_state
@@ -84,6 +85,7 @@ stop() {
     sleep 0.2
   done
   remove_claude_logs
+  remove_codex_logs
   rm -rf "$verify_home" "$socket_dir"
   echo "止めました: $name (一時ディレクトリ・ソケット・ポート・検証の会話の記録を開放済み)"
 }
@@ -104,6 +106,66 @@ remove_claude_logs() {
   done
 }
 
+normalize_path() {
+  local path="$1" resolved
+  if [[ -n "$path" ]] && resolved="$(cd "$path" 2>/dev/null && pwd -P)"; then
+    printf '%s' "$resolved"
+  else
+    printf '%s' "$path"
+  fi
+}
+
+remove_codex_logs() {
+  [[ -n "${MANTRA_VERIFY_PROJECT:-}" ]] || return 0
+  local codex_home="${CODEX_HOME:-$HOME/.codex}"
+  local sessions="$codex_home/sessions"
+  [[ -d "$sessions" ]] || return 0
+  local project cwd id file first
+  project="$(normalize_path "$MANTRA_VERIFY_PROJECT")"
+  local ids=()
+  while IFS= read -r -d '' file; do
+    first=""
+    IFS= read -r first <"$file" 2>/dev/null || [[ -n "$first" ]] || continue
+    cwd="$(printf '%s\n' "$first" | jq -r '((.payload? | .cwd?) // .cwd?) | select(type == "string")' 2>/dev/null)" || continue
+    [[ -n "$cwd" ]] || continue
+    cwd="$(normalize_path "$cwd")"
+    [[ "$cwd" == "$project" || "$cwd" == "$project/"* ]] || continue
+    id="$(printf '%s\n' "$first" | jq -r '((.payload? | .id?) // .id?) | select(type == "string")' 2>/dev/null)" || id=""
+    if [[ -z "$id" ]] && [[ "$(basename "$file")" =~ ([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}) ]]; then
+      id="${BASH_REMATCH[1]}"
+    fi
+    rm -f "$file" || continue
+    if [[ -n "$id" ]]; then
+      ids+=("$id")
+    fi
+  done < <(find "$sessions" -type f -name 'rollout-*.jsonl' -print0 2>/dev/null)
+  [[ "${#ids[@]}" -gt 0 ]] || return 0
+  local index="$codex_home/session_index.jsonl"
+  [[ -r "$index" ]] || return 0
+  local tmp line line_id keep matched=0
+  tmp="$(mktemp "$codex_home/.session_index.XXXXXX" 2>/dev/null)" || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line_id="$(printf '%s\n' "$line" | jq -r '(.id? // empty) | select(type == "string")' 2>/dev/null)" || line_id=""
+    keep=1
+    for id in "${ids[@]}"; do
+      if [[ -n "$line_id" && "$line_id" == "$id" ]]; then
+        keep=0
+        break
+      fi
+    done
+    if [[ "$keep" == 0 ]]; then
+      matched=$((matched + 1))
+    else
+      printf '%s\n' "$line"
+    fi
+  done <"$index" >"$tmp"
+  if [[ "$matched" -gt 0 ]]; then
+    mv "$tmp" "$index"
+  else
+    rm -f "$tmp"
+  fi
+}
+
 if [[ "$action" == "stop" ]]; then
   stop
   exit 0
@@ -119,11 +181,6 @@ if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "ポート $port は既に使われています。別のポートを渡してください (例: 5190)。" >&2
   echo "何が動いているかは次で確かめてください。本番を止めてはいけません。" >&2
   lsof -nP -iTCP:"$port" -sTCP:LISTEN >&2
-  exit 1
-fi
-
-if [[ -z "${FIREWORKS_API_KEY:-}" ]]; then
-  echo "FIREWORKS_API_KEY が未設定です。Fireworks を使うには、起動前に環境変数へ設定してください (docs/design/features/operations.md)。" >&2
   exit 1
 fi
 
@@ -181,19 +238,18 @@ for _ in $(seq 240); do
       echo "プロジェクトを登録できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
-    # 動作確認の会話は Claude Code と Fireworks にする
     agent_set=""
     for _ in $(seq 120); do
       if curl -sf -m 10 -X PUT "http://localhost:$port/api/settings/agent" \
         -H 'content-type: application/json' \
-        -d '{"agent":"claude","apiProvider":"fireworks","model":"deepseek-v4p1-flash-1214-ultrafast"}' >/dev/null 2>&1; then
+        -d '{"agent":"codex","apiProvider":null,"model":null}' >/dev/null 2>&1; then
         agent_set=1
         break
       fi
       sleep 0.5
     done
     if [[ -z "$agent_set" ]]; then
-      echo "会話の接続先を Fireworks に設定できませんでした。ログ: $verify_home/logs/app.log" >&2
+      echo "会話の接続先を Codex に設定できませんでした。ログ: $verify_home/logs/app.log" >&2
       exit 1
     fi
     echo "起動しました: http://localhost:$port"
