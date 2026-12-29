@@ -528,8 +528,6 @@ Claude の全体設定と会話では `default`、`ollama-cloud`、`fireworks` �
 | POST | `/api/conversations/:id/questions/cancel` | 待っている質問をキャンセルし、AI を止める | `features/conversation.md` |
 | POST | `/api/conversations/:id/permissions/:requestId` | 許可の確認に答える | `features/conversation.md` |
 | POST | `/api/conversations/:id/read` | 既読の位置と読んでいた位置を保存する | `features/recap.md` |
-| GET | `/api/conversations/:id/recap` | 直近 (判断待ちの質問の一覧、件数) | `features/recap.md` |
-| POST | `/api/conversations/:id/questions/:questionId/dismiss` | 文章の質問を判断済みにする | `features/recap.md` |
 | GET | `/api/conversations/:id/stock` | ストックの一覧 | `features/stock-thread.md` |
 | POST | `/api/conversations/:id/stock` | ストックに入れる | `features/stock-thread.md` |
 | PATCH | `/api/stock/:id` | ストックを直す | `features/stock-thread.md` |

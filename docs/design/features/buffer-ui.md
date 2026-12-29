@@ -962,7 +962,6 @@ type KeymapEntry = {
 | `Space a` | `subagent.list` | サブエージェントの一覧 | Normal (会話) | `subagent` |
 | `Space j` | `command.list` | 実行中のコマンドの一覧 | Normal (会話) | `background-commands` |
 | `x` | `command.stop` | 選んだコマンドを止める | Normal (コマンドの一覧、コマンドの表示) | `background-commands` |
-| `Space i` | `recap.recent` | 直近 | Normal (会話) | `recap` |
 | `Space t` | `timeline.open` | タイムライン | Normal | `work-monitor` |
 | `Space e` | `files.tree` | ファイルツリー | Normal | `files` |
 | `Space /` | `files.grep` | ファイルの中身を検索する | Normal | `files` |
@@ -1006,7 +1005,7 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 
 | Space のあと | 割り当て (このうち今の画面で動くものだけを候補に出す) |
 | --- | --- |
-| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、i 直近、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、z 会話を締めくくる、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める、P プロジェクトを登録する、D プロジェクトの登録を解除する |
+| (Space だけ) | q 質問、c 指示、l ストック、s +送る、r スレッド、a サブエージェント、j 実行中のコマンド、t タイムライン、e ファイル、/ 中身を検索、f 会話を検索、n 会話を始める、, 会話の設定、z 会話を締めくくる、g ターミナル、h 一覧、u 通知、w ワークスペースの選択、p 切り替えの窓、m ツリーを開く・閉じる、x AI を止める、P プロジェクトを登録する、D プロジェクトの登録を解除する |
 | `s` | a 全部送る、q 質問だけ送る、c 指示だけ送る |
 
 - 候補の並びは、既定の割り当ての順に、設定で足したものを後ろに続ける。続けて押せるキーの組は「+」を付けた名前で出す
@@ -1107,7 +1106,6 @@ UI_SKETCH.html の `pc-home--prefix` はカンマに変えた例である。候�
 | ウィンドウ | `win.left`、`win.right`、`win.down`、`win.up`、`win.close`、`win.resize`、`win.resize.narrow`、`win.resize.widen`、`win.resize.shorter`、`win.resize.taller`、`win.resize.leave`、`win.move.left`、`win.move.right`、`win.move.up`、`win.move.down`、`right.close`、`workspace.select`、`tree.toggle` |
 | 会話 | `conversation.settings`、`prompt.open`、`prompt.submit`、`prompt.interrupt`、`prompt.prev`、`prompt.next`、`prompt.completion.next`、`prompt.completion.prev`、`prompt.completion.accept`、`prompt.completion.close`、`prompt.ime.` で始まる動作 (`features/prompt-ime.md`「日本語入力のキー」)、`prompt.image.focus`、`prompt.image.prev`、`prompt.image.next`、`prompt.image.delete`、`prompt.image.open`、`prompt.image.leave`、`prompt.image.insert`、`image.row.prev`、`image.row.next`、`image.next`、`image.prev`、`image.close`、`agent.stop`、`diff.expand`、`diff.collapse` |
 | 質問と指示 | `stock.question`、`stock.instruct`、`stock.list`、`item.edit`、`item.delete`、`item.undo`、`stock.quote.expand`、`stock.quote.collapse`、`mark.next`、`mark.prev`、`stock.send.all`、`stock.send.questions`、`stock.send.instructions`、`thread.list`、`subagent.list` |
-| 状況を思い出す | `recap.recent` |
 | そのほか | `board.left`、`board.right`、`board.first`、`board.last`、`board.mark`、`menu.prev`、`menu.next`、`cmdline`、`timeline.open`、`timeline.next`、`timeline.prev`、`command.list`、`command.stop`、`files.tree`、`files.folder-open`、`files.folder-close`、`files.system-open`、`files.grep`、`search.open`、`terminal.open`、`terminal.normal`、`field.increment`、`field.decrement`、`project.register`、`project.remove` |
 | 設定と左のツリー | 「設定と左のツリーのキー」の固定操作。名前の桁は「—」とし、設定とツリーで働きが違うキーは別の行にする |
 | コマンド | 登録したコマンド (「コマンド (`:` で始まる)」の表) |

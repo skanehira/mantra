@@ -107,7 +107,6 @@
 - 主のウィンドウ・入力欄・メニューの行の作りは `features/buffer-ui.md` が正本である。本書は、会話の画面に出す行と、会話に固有のキーを決める
 - 会話を閉じる・削除する・閉じた会話の一覧は `features/conversation-lifecycle.md`、設計を承認した後の会話と worktree の作成は `features/design-implementation.md`、通常の worktree の作成は `features/worktree-terminal.md`、ストックとスレッドは `features/stock-thread.md` が持つ
 - 未読の区切り・判断待ちの質問・既読の位置は `features/recap.md` が持つ。会話を開いたときにカーソルを置く行も recap.md が決める
-- 未読の区切り・直近・判断待ちの質問・既読の位置は `features/recap.md` が持つ。会話を開いたときにカーソルを置く行も recap.md が決める
 - 会話は、`conversations.run_state` と `conversations.stop_reason` で状態を持つ (DESIGN.md「データスキーマ」)。行のセクションへの振り分けは `features/inbox.md` が決める
 - AI は、画面を開いているかどうかに関係なく動き続ける (BR-011)。画面を閉じても、ランナーは同じ実行を続ける
 
@@ -1135,7 +1134,7 @@ PC ではブラウザの貼り付けで画像と文字を受け取る。入力�
 
 決定: `ask_developer` は回答が届くまで待ち、回答をツールの戻りとして返す (Claude Code の AskUserQuestion と Codex の requestUserInput と同じ)
 理由: 回答を受けた AI が同じ番の続きで作業を進めるので、開発者は答えたあとに続きが進むのを見られる。質問の記録・回答の仕組み・画面を、ネイティブの質問ツールと同じものにできる
-採らなかった案: 質問を渡したら番を終えさせ、回答を次の発言として届ける (AI が回答を読むまで次の番を起こす必要があり、答えたあとに作業が進み始めるまで間が空く。判断待ちの質問を後から発言で答える形と、質問を判断済みにする操作を別に持つ必要がある)
+採らなかった案: 質問を渡したら番を終えさせ、回答を次の発言として届ける (AI が回答を読むまで次の番を起こす必要があり、答えたあとに作業が進み始めるまで間が空く。判断待ちの質問を後から発言で答える形を別に持つ必要がある)
 採らなかった案: Claude Code の AskUserQuestion と Codex の requestUserInput を AI に使わせる。ランタイムごとにツール名と引数が違う。推奨を表す欄が無いため、推奨の印を名前や説明の文字から読み取るしかない
 
 決定: `ask_developer` の質問も、ネイティブの質問ツールと同じ `question` の記録と回答の API で扱う
@@ -1619,7 +1618,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
     - 空の会話を API や DB で作って開く E2E と、会話を始めるモーダルを自前で操作する E2E も同じに直す。対象は `e2e/stock-thread-navigation.spec.ts`、`e2e/sent-quote-card.spec.ts`、`e2e/stock-images.spec.ts`、`e2e/conversation-agent.spec.ts`、`e2e/conversation-title.spec.ts`、`e2e/files-navigation.spec.ts`、`e2e/worktree-terminal.spec.ts`、`e2e/right-window-resize.spec.ts`、`e2e/agent-settings.spec.ts`、`e2e/keymap-settings.spec.ts` である。`assistant_text` だけの種の会話 (`e2e/side-file.spec.ts`、`e2e/lifecycle-navigation.spec.ts`、`e2e/lifecycle-row-close.spec.ts`、`e2e/history-ready.spec.ts`、`e2e/conversation-resume.spec.ts`) は本文に行があるので、指示をまだ送っていない会話に当たらず、直さない
     - ハーネスの質問の規約 (`harness/guidelines/core/questions.md`) と、dev-feat-spec と dev-spec のスキルの手順と資料を、質問と選択肢を `ask_developer` の引数で渡す形に直す。端末の Claude Code と Codex でもハーネスを使う場合に備え、質問ツールが無いとき (端末のランタイムなど) に本文へ Q1 / A / B で書く形を残す
     - ネイティブの質問ツール (AskUserQuestion と requestUserInput) から出た質問も同じ画面にするため、選択肢の説明・推奨の印・「選択肢にない (自由に書く)」が付く。既存の `src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/phone/screens/ConversationScreen.test.tsx`、`src/front/buffer/Buffer.test.tsx`、`src/front/lib/conversation/session.test.ts` (選択肢の行・`group`・「Qn に文章で答える」の完全一致)、`e2e/recap-navigation.spec.ts`、`e2e/phone.spec.ts` (選択肢のボタンの名前)、`e2e/conversation-ui.spec.ts` (選択肢のボタンの数と文字) の質問の表示と操作のテストを直す
-    - `questions` の表の `kind` が `text` の行は、保存済みの記録だけが持つ。新しくは作らない (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` の `addToolQuestions` を外す)。旧形式の `ask_developer` の記録の AI の質問の行、判断待ち、判断済みにする操作は、保存済みの記録のために残す
+    - `questions` の表の `kind` が `text` の行は、保存済みの記録だけが持つ。新しくは作らない (`src/runner/modules/conversation/adapter/sqlite-conversation-store.ts` の `addToolQuestions` を外す)。旧形式の `ask_developer` の記録の AI の質問の行と判断待ちは、保存済みの記録のために残す
     - 旧形式の `ask_developer` の質問で、答えが返るまで待つ前提の結合テスト (`src/runner/modules/recap/adapter/question-reception.test.ts`) は、旧形式の固定の戻り文を返す台本に直し、質問が 1 度だけ足されることを確かめる
     - 判断の求め方の指示の完全一致を確かめる `src/runner/modules/recap/domain/question-guidance.test.ts` を新しい文に直す
     - 統計の時間の内訳 (`src/shared/stats/time-breakdown.ts`) は、`question` の記録の待ちを developer の時間として数える既存の扱いのままにする。`ask_developer` のツールの実行は待ちのあいだ developer の時間として数えられる (待ちの印が優先される)。確認は既存の `src/shared/stats/time-breakdown.test.ts` で行う
