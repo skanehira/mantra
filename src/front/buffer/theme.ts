@@ -83,6 +83,8 @@ export const QUOTE_STALE = "cm-quote-stale";
 export const CLICKABLE = "cm-clickable";
 export const QUOTE_FLASH = "cm-quote-flash";
 export const SEARCH_HIGHLIGHT = "cm-search-highlight";
+export const ADD_STRONG = "cm-add-strong";
+export const DEL_STRONG = "cm-del-strong";
 export const PROGRESS_BAR = "cm-progress-bar";
 
 function createBufferTheme(side: BufferSide, conversation: boolean): Extension {
@@ -491,6 +493,8 @@ function createBufferTheme(side: BufferSide, conversation: boolean): Extension {
     [`.${SEARCH_HIGHLIGHT}`]: {
       backgroundColor: "color-mix(in srgb, var(--color-accent) 25%, transparent)",
     },
+    [`.${ADD_STRONG}`]: { backgroundColor: "var(--color-add-strong)" },
+    [`.${DEL_STRONG}`]: { backgroundColor: "var(--color-del-strong)" },
     "&:not(.cm-focused) .cm-cursorLayer": { display: "none" },
     [`${activeLine}.${MENU}`]: { backgroundColor: "transparent" },
     [`${activeLine}.${BAND_YOU}`]: {

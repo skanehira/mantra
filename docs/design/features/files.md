@@ -914,7 +914,7 @@ Markdown では、強調や取り消し線の閉じ記号と、表のセルの�
 - 記録の相対パスと、作業ディレクトリ内を指す絶対パスは、同じ正規化済み相対パスへそろえる。変更印、集計の単位、返すパスにはこの表記を使う
 - 記録のパスも実体が作業ディレクトリ内にあることを検査し、外や `.git` を指すものは除く。削除済みのファイルは、残っている最も近い親の実体を検査し、差分は保持する
 - 主のウィンドウ「AI が変えた箇所」は部品のウィンドウで作る。ファイルごとに見出し「<パス>  追加 n 行、削除 m 行」を出し、その下に編集ごとの差分を並べる
-- 差分は、会話の中と同じ見せ方 (行番号付きで追加と削除を色分け) にする (BR-075)。ここでは畳まない
+- 差分は、会話の中と同じ見せ方 (行番号付きで追加と削除を色分け) にする (BR-075)。削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけを濃い地の色で示す (`features/diff-display.md`)。ここでは畳まない
 - 編集ごとに「<時刻> <編集 / 作成 / 書き換え>」の行を置く。この行で Enter を押すと、会話のその記録の行へ移る。移動先の URL は `/conversations/:id?seq=<記録の番号>` とする
 - 差分の行で Enter を押すと、ファイルを開いてその行へ移る。追加と前後の行は新しい行番号、削除の行はその位置の新しい行番号を使う
 - 記録が途中で切られた差分 (`truncated`) には「(差分が大きいため、一部を省いています)」の行を出す
@@ -1129,6 +1129,8 @@ DESIGN.md「API 一覧」のうち、本機能の 12 本を持つ。会話の範
 | あなたの発言の帯の中のコードの囲みの箱の地 (囲みの記号の行も ground にする。帯の地より優先し、カーソルの行は cursor-line-band のまま) | UI (土台) | `src/front/buffer/theme.ts`、`src/front/lib/files/markdown-decorations.ts` | 足す |
 | ファイルの表示 (バッファのウィンドウ) | UI | `src/front/components/files/FileView.tsx`、`src/front/components/files/FileBuffer.tsx` | 足す |
 | ファイルツリー、中身と名前の検索の結果、AI が変えた箇所の一覧 (部品のウィンドウ。行を `ItemWindow` で描く) | UI | `src/front/components/files/FileTree.tsx`、`src/front/components/files/SearchResults.tsx`、`src/front/components/files/ChangesView.tsx` | 足す |
+| AI が変えた箇所の一覧の差分の行に diff-inline.ts の結果を付ける (ハンクごとに計算) | UI | `src/front/components/files/ChangesView.tsx` | 足す |
+| AI が変えた箇所の一覧の差分の、行の中で変わった部分の色付けのテスト | テスト | `src/front/components/files/files-ui.test.tsx` | 足す |
 | 対象のディレクトリを範囲で求める (会話は `conversations.cwd`、プロジェクトは解除していない `projects.path`。無いときの 404 と 409 の文) → conversations、projects | ユースケース | `src/server/modules/workspace/usecase/workspace-context.ts` | 足す |
 | プロジェクトの範囲の一覧・中身・画像・検索 (`changed` は空、パスの検査の文を範囲で替える) | ユースケース、ドメイン | `src/server/modules/workspace/usecase/list-files.ts`、`src/server/modules/workspace/usecase/read-file.ts`、`src/server/modules/workspace/usecase/read-image.ts`、`src/server/modules/workspace/usecase/search-content.ts`、`src/server/modules/workspace/usecase/search-names.ts`、`src/server/modules/workspace/domain/path-guard.ts` | 足す |
 | プロジェクトのディレクトリを引く口 (WorkspaceRepositoryPort にプロジェクトの取得を足す) → projects | インフラ (Repository) | `src/server/modules/workspace/domain/ports.ts`、`src/server/modules/workspace/adapter/repository.ts` | 足す |

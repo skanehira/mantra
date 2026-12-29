@@ -336,7 +336,7 @@ Space n は、どの画面でも「会話を始める」のモーダルを開く
 | AI が質問を渡したツールの実行 (下の「AI の質問の行」) | 旧形式の記録は渡した質問の文の行 (AI の発言と同じく Markdown として描く)。新形式の記録は行を出さず、`question` の記録から出す質問の区画で出す |
 | ツールの実行 | 「● <ツール名>(<対象>)」の行。結果が届くと、届いた位置に結果の要約を並べる (「ツールの結果を開く・隠す」)。続けて出た実行・結果・差分は、1 行の要約に畳む (「ツールの実行をまとめて畳む」) |
 | サブエージェントの発言・ツールの実行・結果・差分、サブエージェントの始まりと終わり | 出さない。サブエージェントごとの表示に出す (`features/subagent.md`「会話の本文での扱い」) |
-| ファイルの編集の差分 | 届いた位置に、行番号付きの追加と削除の行。25 行を超える差分は先頭 10 行だけを出し、「残り n 行 (Enter か zo で開く)」の行で畳む |
+| ファイルの編集の差分 | 届いた位置に、行番号付きの追加と削除の行。削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけを濃い地の色で示す (`features/diff-display.md`)。25 行を超える差分は先頭 10 行だけを出し、「残り n 行 (Enter か zo で開く)」の行で畳む |
 | 選択式の質問 | 質問の文の行 (Markdown として描く。下の箇条書き)、質問全体の画像の並び (画像があるときだけ)、選択肢の行 (1 段目に番号・記号・名前・推奨の印、2 段目に説明、その下に選択肢の画像の並び (画像があるときだけ))、選択肢があるときは最後に「選択肢にない (自由に書く)」の行 (選択肢が無いときは「回答を書く」の行)、2 問以上の質問と 1 問で複数選べる質問では最後に「回答をまとめて送る (n / m 件)」の行 (1 問で複数選べない質問では出さない)。選択肢の行はボタンの枠と角を付けず、1 行 1 つにして縦に並べる (`group` は行ごとに分ける。`features/buffer-ui.md`「メニューの行」)。質問と選択肢の画像の並びは行に数えず、カーソルは並びに止まらない (`features/question-answer.md`「質問と選択肢の画像」) |
 | 送った回答 | あなたの帯に「Q1: <回答>」の形で 1 行ずつ。画像があれば、その下に送った画像を並べる (「画像の並び」) |
 | 許可の確認 | 「許可の確認: <ツール名>(<対象>)」の行と、「許可する」「拒否する」のメニューの行 (1 つのボタンの並び) |
@@ -1483,6 +1483,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | ツールの結果の本文の API (`GET /api/conversations/:id/events/:seq/content`) と、イベントの応答と配信から `tool_result` の本文を外して行数 (`lines`) を入れること | API ハンドラと共有 | `src/server/modules/conversation/adapter/http.ts`、`src/server/modules/conversation/adapter/repository.ts`、`src/shared/events.ts`、`src/server/ws-hub.ts` | 足す |
 | 偽物の台本の画像付きの結果 | インフラ | `src/shared/agent-script.ts`、`src/runner/modules/conversation/adapter/scripted-agent.ts` | 足す |
 | ツールの結果の要約と出力なしの行、結果本文と画像の行の組み立て (Agent の結果の本文を Markdown の行にすることを含む)、AI の帯を始める位置の規則 | UI | `src/front/lib/conversation/lines.ts` | 足す |
+| 会話の差分の行に diff-inline.ts の結果を付ける (ハンクごとに計算し、作成したファイルの差分も対象) | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | 開発者の発言の画像の行の組み立て (ツールの結果の画像の行と同じ形で、画像の URL と代わりの文を行の情報に持たせる。パスから画像の ID を取る) | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | 開発者の発言の本文の行に `markdown` の印を付ける (送った画像の行と、区切りの行で出す発言には付けない) | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | ストックから預けた指示を直すときに、開発者が書いた本文の範囲から引用の後の空行 1 つを外す (空行の無い古い形も読む) | UI | `src/front/lib/conversation/session.ts` | 足す |
@@ -1490,6 +1491,7 @@ DESIGN.md「API 一覧」のうち本機能の分を書く。エラーの形と�
 | 新しい出力が届いたとき、最後に置ける行が画面に見えていないときは表示を末尾へ戻さず、見えているときだけ末尾へ合わせる | UI | `src/front/buffer/Buffer.tsx` | 足す |
 | 末尾の質問の区画の行を本文へ移すか消す書き換えが当たるとき (回答を送る、質問をキャンセルする、許可の確認に答える、AI が次の応答を始める、質問が入れ替わる) に、カーソルがその区画の行にあれば、カーソルを新しい末尾の行へ移し、移る前に末尾の行が画面に見えていたときだけ表示を末尾へ合わせる (ビジュアルモード等でないときに限る。条件は `features/buffer-ui.md`「末尾について行く」による) | UI | `src/front/buffer/Buffer.tsx` | 足す |
 | 末尾の質問の区画の行を本文へ移すか消すときのカーソルと表示の単体テスト | テスト | `src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/buffer/Buffer.test.tsx` | 足す |
+| 差分の行の、行の中で変わった部分の色付けのテスト (PC の会話) | テスト | `src/front/lib/conversation/lines.test.ts`、`src/front/pages/conversation/ConversationPage.test.tsx`、`src/front/buffer/Buffer.test.tsx` | 足す |
 | イベントの API の応答から、画像が無い件数 (`missingImages`) と、画像の有無を調べる口 (`ImageStorage.exists`) を外す | API ハンドラと共有と Port | `src/server/modules/conversation/adapter/http.ts`、`src/shared/conversation/api.ts`、`src/front/lib/conversation/types.ts`、`src/server/modules/conversation/domain/ports.ts`、`src/server/modules/conversation/adapter/dependencies.ts` | 足す |
 | ツールの実行のまとまりの範囲 (未読の位置を受け取って分ける)、件数と失敗の件数、要約の行の組み立て | UI | `src/front/lib/conversation/lines.ts` | 足す |
 | AI の質問の行 (出し方の表、成功の結果が届いたときの組み直し、質問ごとの文の行と `markdown` の印、まとまりを分けること)。1 件の文の組み立ては、ランナーと同じ共有の関数 (`features/recap.md`「実装の配置」) を使う | UI | `src/front/lib/conversation/lines.ts` | 足す |

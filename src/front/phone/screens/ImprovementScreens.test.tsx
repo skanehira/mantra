@@ -522,7 +522,9 @@ it("改善案ごとに却下・採用のボタンを出し、変更の単位ご�
   expect(screen.getAllByRole("button", { name: "却下する" })).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "採用する" })).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "コメントする" })).toHaveLength(1);
-  expect(screen.getAllByText("-古い").length).toBeGreaterThanOrEqual(1);
+  const delLine = screen.getByText("古い");
+  expect(delLine.parentElement?.textContent).toBe("-古い");
+  expect(delLine.className).toContain("bg-del-strong");
   expect(screen.getAllByText("索引を確かめる").length).toBeGreaterThan(0);
   expect(screen.queryByText(/\*\*/)).toBeNull();
   expect(screen.getByRole("button", { name: /a-i\.md/ }).getAttribute("aria-expanded")).toBe(
@@ -531,6 +533,53 @@ it("改善案ごとに却下・採用のボタンを出し、変更の単位ご�
   expect(screen.getByRole("button", { name: /b-i\.md/ }).getAttribute("aria-expanded")).toBe(
     "false",
   );
+});
+
+it("（US-089）スマホの改善案の画面の差分で、行の中で変わった語や記号だけが濃い地の色になる", async () => {
+  await mount({
+    improvements: [
+      improvement("a", {
+        items: [
+          item("a-i", {
+            diff: {
+              path: "a-i.md",
+              status: "modified",
+              binary: false,
+              hunks: [
+                {
+                  oldStart: 1,
+                  oldLines: 1,
+                  newStart: 1,
+                  newLines: 1,
+                  lines: [
+                    { kind: "del", oldNo: 1, newNo: null, text: "在庫は出荷時に減らす。" },
+                    {
+                      kind: "add",
+                      oldNo: null,
+                      newNo: 1,
+                      text: "在庫は予約の作成時に引き当て、出荷時に減らす。",
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+
+  expect({
+    del: [...document.querySelectorAll(".bg-del-strong")].map((span) => span.textContent),
+    add: [...document.querySelectorAll(".bg-add-strong")].map((span) => span.textContent),
+    delLine: screen.getByText("-在庫は出荷時に減らす。").textContent,
+    addLine: screen.getByText("+在庫は出荷時に減らす。").textContent,
+  }).toEqual({
+    del: [],
+    add: ["予約の作成時に引き当て、"],
+    delLine: "-在庫は出荷時に減らす。",
+    addLine: "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+  });
 });
 
 it("（US-089）スマホの却下のシートは理由を書くまで却下できず、書くと却下を送って改善案を画面から消す", async () => {

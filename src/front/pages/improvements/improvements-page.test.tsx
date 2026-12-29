@@ -380,7 +380,7 @@ it("変更の背景は 14px で項目の下の行を本文の字下げに揃え�
   const heading = screen.getByText("変更の背景");
   expect(heading.className).toContain("text-[13px]");
   expect(heading.className).toContain("font-bold");
-  const statement = screen.getByText("索引を確かめる");
+  const statement = within(heading.parentElement!).getByText("索引を確かめる");
   expect(statement.className).toContain("text-[14px]");
   expect(statement.className).toContain("font-bold");
   const group = statement.parentElement!;
@@ -1063,7 +1063,7 @@ it("ファイル全体を見るボタンで読み込み中は差分を残し、�
   fireEvent.click(screen.getByRole("button", { name: "ファイル全体を見る" }));
   expect(screen.getByRole("button", { name: "差分だけに戻す" })).toBeTruthy();
   expect(screen.getByText("ファイル全体を読み込んでいます…")).toBeTruthy();
-  expect(screen.getByText(/古い行/)).toBeTruthy();
+  expect(screen.getByText("古い").parentElement?.textContent).toBe("-古い行");
   await act(async () => {
     pending.resolve(
       file({
@@ -1087,6 +1087,86 @@ it("ファイル全体を見るボタンで読み込み中は差分を残し、�
   expect(screen.queryByText(/ファイル全体 · /)).toBeNull();
 });
 
+it("（US-089）改善案の画面の差分とファイル全体の表示で、行の中で変わった語や記号だけが濃い地の色になる", async () => {
+  const strong = () => ({
+    del: [...document.querySelectorAll(".bg-del-strong")].map((span) => span.textContent),
+    add: [...document.querySelectorAll(".bg-add-strong")].map((span) => span.textContent),
+  });
+  await mount({
+    data: {
+      improvements: [
+        improvement({
+          items: [
+            item({
+              diff: {
+                path: "docs/rule.md",
+                status: "modified",
+                binary: false,
+                hunks: [
+                  {
+                    oldStart: 1,
+                    oldLines: 1,
+                    newStart: 1,
+                    newLines: 1,
+                    lines: [
+                      { kind: "del", oldNo: 1, newNo: null, text: "在庫は出荷時に減らす。" },
+                      {
+                        kind: "add",
+                        oldNo: null,
+                        newNo: 1,
+                        text: "在庫は予約の作成時に引き当て、出荷時に減らす。",
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
+          ],
+        }),
+      ],
+      lastApply: null,
+    },
+    api: {
+      file: vi.fn(async () =>
+        file({
+          lines: [
+            { kind: "ctx", lineNo: 1, text: "見出し" },
+            { kind: "del", lineNo: 2, text: "在庫は出荷時に減らす。" },
+            { kind: "add", lineNo: 2, text: "在庫は予約の作成時に引き当て、出荷時に減らす。" },
+          ],
+        }),
+      ),
+    },
+  });
+
+  expect({
+    strong: strong(),
+    del: screen.getByText("-在庫は出荷時に減らす。").textContent,
+    add: screen.getByText("+在庫は出荷時に減らす。").textContent,
+  }).toEqual({
+    strong: { del: [], add: ["予約の作成時に引き当て、"] },
+    del: "-在庫は出荷時に減らす。",
+    add: "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "ファイル全体を見る" }));
+  await waitFor(() =>
+    expect(
+      screen.getByText("ファイル全体 · 3 行 (変更後のファイル。削除した行は元の位置に差し込む)"),
+    ).toBeTruthy(),
+  );
+
+  expect({
+    strong: strong(),
+    del: screen.getByText("-在庫は出荷時に減らす。").textContent,
+    add: screen.getByText("+在庫は出荷時に減らす。").textContent,
+  }).toEqual({
+    strong: { del: [], add: ["予約の作成時に引き当て、"] },
+    del: "-在庫は出荷時に減らす。",
+    add: "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+  });
+});
+
 it("ファイル全体を読み込めなかったときは行を残してボタンの近くに文を出し、もう一度押せる", async () => {
   const file = vi.fn(async () => {
     throw new Error("読めない");
@@ -1094,7 +1174,7 @@ it("ファイル全体を読み込めなかったときは行を残してボタ�
   await mount({ api: { file } });
   fireEvent.click(screen.getByRole("button", { name: "ファイル全体を見る" }));
   await waitFor(() => expect(screen.getByText("ファイル全体を読み込めませんでした")).toBeTruthy());
-  expect(screen.getByText(/古い行/)).toBeTruthy();
+  expect(screen.getByText("古い").parentElement?.textContent).toBe("-古い行");
   expect(screen.getByRole("button", { name: "ファイル全体を見る" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "ファイル全体を見る" }));
   await waitFor(() => expect(file).toHaveBeenCalledTimes(2));

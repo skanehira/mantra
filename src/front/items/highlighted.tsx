@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { PartMarker } from "../buffer/line";
+import type { InlineRange } from "../lib/diff-inline";
 
 function originalSpans(text: string) {
   const spans: { from: number; to: number }[] = [];
@@ -57,6 +58,52 @@ export function partMarker(text: string, query: string | null): PartMarker {
   };
 }
 
-export function highlighted(text: string, query: string | null): ReactNode {
-  return partMarker(text, query)(text, 0);
+function clippedRanges(text: string, ranges: readonly InlineRange[]): [number, number][] {
+  const clipped: [number, number][] = [];
+  for (const range of ranges) {
+    const from = Math.max(0, Math.min(text.length, range.from));
+    const to = Math.max(from, Math.min(text.length, range.to));
+    if (to > from) clipped.push([from, to]);
+  }
+  return clipped;
+}
+
+export function highlighted(
+  text: string,
+  query: string | null,
+  strong?: { ranges: readonly InlineRange[]; className: string },
+): ReactNode {
+  if (!strong) return partMarker(text, query)(text, 0);
+  const marks = matchRanges(text, query);
+  const strongRanges = clippedRanges(text, strong.ranges);
+  if (marks.length === 0 && strongRanges.length === 0) return text;
+  const boundaries = new Set<number>([0, text.length]);
+  for (const [from, to] of [...marks, ...strongRanges]) {
+    boundaries.add(from);
+    boundaries.add(to);
+  }
+  const points = [...boundaries].sort((left, right) => left - right);
+  const covers = (ranges: readonly [number, number][], at: number) =>
+    ranges.some(([from, to]) => from <= at && at < to);
+  const parts: ReactNode[] = [];
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const from = points[index];
+    const to = points[index + 1];
+    if (to <= from) continue;
+    const piece = text.slice(from, to);
+    if (covers(marks, from))
+      parts.push(
+        <mark key={from} className="bg-sel text-inherit">
+          {piece}
+        </mark>,
+      );
+    else if (covers(strongRanges, from))
+      parts.push(
+        <span key={from} className={strong.className}>
+          {piece}
+        </span>,
+      );
+    else parts.push(piece);
+  }
+  return parts;
 }

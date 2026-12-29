@@ -120,7 +120,7 @@ test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のフ�
 }) => {
   await openImprovements(page);
   const first = card(page, improvementTitle);
-  const row = first.getByText(new RegExp(longDiffMarker)).first().locator("xpath=..");
+  const row = first.locator("div.bg-add", { hasText: longDiffMarker }).first();
   await expect(row).toBeVisible();
   const buttonBox = await first
     .getByRole("button", { name: "ファイル全体を見る", exact: true })
@@ -137,7 +137,7 @@ test("（US-089）改善案の画面 (PC とスマホ) の差分と、PC のフ�
 
   await first.getByRole("button", { name: "ファイル全体を見る", exact: true }).click();
   await expect(first.getByRole("button", { name: "差分だけに戻す", exact: true })).toBeVisible();
-  const fileRow = first.getByText(new RegExp(longDiffMarker)).first().locator("xpath=..");
+  const fileRow = first.locator("div.bg-add", { hasText: longDiffMarker }).first();
   await expect(fileRow).toBeVisible();
   const fileMetrics = await wrapMetrics(fileRow);
   expect(fileMetrics.rowHeight).toBeGreaterThan(fileMetrics.lineHeight * 1.5);

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { isSubagentRecord, SubagentOwners } from "../../../shared/conversation/subagents";
 import { Buffer, type BufferHandle } from "../../buffer/Buffer";
 import { BufferControllerContext } from "../../buffer/controller";
@@ -167,9 +167,28 @@ export function ConversationPreview({
     if (controlledRef.current) onViewChangeRef.current?.(next);
     else setLocalView(next);
   };
+  const built = useRef<{
+    preview: ResumePreview;
+    view: PreviewView;
+    highlightKey: string;
+    lines: LineInfo[];
+  } | null>(null);
+  const highlightKey = JSON.stringify(highlight ?? []);
   const build = (target: PreviewView) => {
-    const lines = previewLines(previewRef.current, foldsOf(target), toggle);
-    return withHighlights(lines, highlightRef.current);
+    const preview = previewRef.current;
+    const terms = highlightRef.current;
+    const key = JSON.stringify(terms ?? []);
+    const cached = built.current;
+    if (
+      cached &&
+      cached.preview === preview &&
+      cached.view === target &&
+      cached.highlightKey === key
+    )
+      return cached.lines;
+    const lines = withHighlights(previewLines(preview, foldsOf(target), toggle), terms);
+    built.current = { preview, view: target, highlightKey: key, lines };
+    return lines;
   };
   function toggle(kind: keyof PreviewFolds, seq: number) {
     const base = viewRef.current;
@@ -196,8 +215,9 @@ export function ConversationPreview({
                     : [...latest.folds.results, seq],
                 },
               };
+              const lines = build(next);
               report(next);
-              handle.current?.replaceAll(build(next));
+              handle.current?.replaceAll(lines);
             })
             .catch(() => undefined);
           return;
@@ -208,8 +228,9 @@ export function ConversationPreview({
       ...base,
       folds: { ...base.folds, [kind]: toggleList(base.folds[kind], seq) },
     };
+    const lines = build(next);
     report(next);
-    handle.current?.replaceAll(build(next));
+    handle.current?.replaceAll(lines);
   }
 
   const scrollHandler = useRef<(topLine: number) => void>(() => {});
@@ -220,7 +241,17 @@ export function ConversationPreview({
     onTopLineChangeRef.current?.(topLine);
   };
 
-  const lines = build(current);
+  const lines = useMemo(() => {
+    const cached = built.current;
+    if (
+      cached &&
+      cached.preview === preview &&
+      cached.view === current &&
+      cached.highlightKey === highlightKey
+    )
+      return cached.lines;
+    return withHighlights(previewLines(preview, foldsOf(current), toggle), highlight);
+  }, [preview, current, highlightKey]);
   const firstMatch = lines.findIndex((line) => line.highlights?.length);
   const startTopLine = current.topLine ?? undefined;
   const startLine =

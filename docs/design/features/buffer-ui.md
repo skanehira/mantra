@@ -193,7 +193,7 @@ type QuoteCardPart = {
 | `ask` | AI が判断を求める質問の文 | 太字 | 置ける |
 | `tool` | ツールの実行と結果 | 等幅 12px の muted。折り返した行は 5 文字分下げる。結果の行の「⎿」は 1 文字分の幅に収め、続きの行と字の頭を揃える | 置ける |
 | `image` | 発言、回答、ツールの結果の画像。続く `image` の行のうち `seq` が同じものを、1 つの画像の並びにする | 行の文字を隠し、画像を横に並べる (`features/conversation.md`「画像の並び」) | 置ける |
-| `add` / `del` | 差分の追加と削除の行 | 等幅 12px、地の色 add / del、角なし | 置ける |
+| `add` / `del` | 差分の追加と削除の行 | 等幅 12px、地の色 add / del、角なし。行の中で変わった部分は地の色 add-strong / del-strong (`features/diff-display.md`) | 置ける |
 | `code` | コードとファイルの中身 | 等幅 13px、空白をそのまま出す | 置ける |
 | `output` | バックグラウンドのコマンドの出力 | 等幅 13px、行の高さ 22px。色と装飾は `ansi` の範囲で付ける (`features/background-commands.md`) | 置ける |
 | `note` | 補足と、中身が空のときの案内 | 13px の muted | 置ける |
@@ -1690,7 +1690,7 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 書体 | 画面の文字は Zen Kaku Gothic New (無ければ Hiragino Sans)。等幅は Cica、無ければ JetBrains Mono で、コード・キー・プロジェクト名・行番号・コマンドの文 (一覧と詳細)・コマンドの出力にだけ使う。ターミナルの端末の文字は JetBrains Mono で描く。JetBrains Mono に無い Nerd Fonts のアイコン (`ls` のファイルの種類のアイコンなど) と画面のアイコンは、Symbols Nerd Font Mono で描く |
 | 書体の読み込み | Zen Kaku Gothic New (400 / 500 / 700) と JetBrains Mono (400 / 600) はアプリに同梱し、外へ取りに行かない。Cica は端末に入っていれば使う。例外は Symbols Nerd Font Mono で、ターミナルのアイコンの文字か画面のアイコンを描くときに jsDelivr から読む。画面のアイコンはどの画面にも出るので、アプリを開くと読む。約 2.6 MB あり、同梱するとアプリが大きくなるためである。読めないとき (オフラインなど) は、アイコンだけが豆腐になる |
 | 地と文字の色 | ground #f4f5f7、surface #ffffff、raised #eceef2、line #e1e4ea、cursor-line #e4e8fa、cursor-line-band #d8ddf5、ink #1a1d24、muted #646c7c |
-| 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9 |
+| 状態の色 | 強調と選んだもの accent #4753d6、選択の地 sel #dde1ff、完了 done #1c8650、作業中 doing #946200、判断待ちと失敗 wait #b8264c、差分の追加 add #e0f4e7、差分の削除 del #fde4e9、差分の追加の変わった部分 add-strong #93d8aa、差分の削除の変わった部分 del-strong #f5a9ba |
 | 色の使い方 | 色は状態とコマンドの出力の ANSI の色にだけ使う (`features/background-commands.md`)。それ以外は ink と muted だけで、強弱は文字の太さと大きさで付ける |
 | 文字の大きさ | 12 / 13 / 14 / 15px だけを使う。例外は Markdown の整えた表示で、`features/files.md`「見出しとコードの見た目」「表の出し方」「リストと引用と横線の出し方」「HTML と文字参照」に従う (本文の大きさを基準にした em と % と、見出しの大きさ) |
 | 余白 | 4 / 8 / 12 / 16px だけを使う。例外は、見出しの上の 14px、会話の本文の外側の 3px、会話の発言の印から本文までの 2〜3px (本文は行の左端から 10px)、Markdown の整えた表示の寸法 (`features/files.md`「ブロックの間の余白」「表の出し方」「見出しとコードの見た目」「リストと引用と横線の出し方」) |
@@ -1767,6 +1767,11 @@ Ctrl+o で画面を開くあいだに押したキーは、「画面を切り替�
 | 読み込み中・描画の失敗・開く前の仮の表示・案内の 1 行だけのウィンドウを `ItemWindow` で描く | UI | `src/front/shell/loading.tsx`、`src/front/shell/ShellBoundary.tsx`、`src/front/App.tsx`、`src/front/lib/worktree-workspace.tsx`、`src/front/lib/conversation/workspace.tsx` | 足す |
 | 行の情報と装飾を持つ `StateField`、追記用の `Annotation`、`changeFilter` | UI (土台) | `src/front/buffer/state.ts` | 足す |
 | 装飾の作り直し (帯、桁、空き、メニューの行のボタンの並び・改行を隠す置き換え・カーソルのあるボタン・説明の行) | UI (土台) | `src/front/buffer/decorate.ts` | 足す |
+| 行の情報に、行の中で変わった文字の範囲を持つ | UI (土台) | `src/front/buffer/line.ts` | 足す |
+| バッファの差分の行に、行の中で変わった範囲の色 (add-strong / del-strong) を付ける (検索の一致の範囲で濃い範囲を分け、検索の一致を内側に出す) | UI (土台) | `src/front/buffer/decorate.ts`、`src/front/buffer/theme.ts` | 足す |
+| 部品のウィンドウの差分の行に、行の中で変わった範囲の色を付ける (検索の一致の色付けと両立する) | UI (土台) | `src/front/items/ItemWindow.tsx`、`src/front/items/highlighted.tsx` | 足す |
+| 濃い地の色の色の値 (add-strong / del-strong) | UI (土台) | `src/front/index.css` | 足す |
+| バッファと部品のウィンドウの差分の行の、行の中で変わった部分の色付けのテスト | テスト | `src/front/buffer/Buffer.test.tsx`、`src/front/items/ItemWindow.test.tsx` | 足す |
 | 発言の帯の持ち主の求め方 (行の `band` から、帯の始まりと終わりを求める。質問の文・選択肢・自由記述の行も AI の帯とする。装飾と、会話で帯を分ける規則が共有する) | UI (土台) | `src/front/buffer/band.ts` | 足す |
 | `markdown` の付いた行の装飾と Mermaid の図 (装飾の作りは `src/front/lib/files/markdown-decorations.ts`・`markdown-table.ts`・`markdown-mermaid.ts` と共有する) | UI (土台) | `src/front/buffer/markdown.ts` | 作る |
 | カーソルを置けない行 | UI (土台) | `src/front/buffer/no-cursor.ts` | 足す |

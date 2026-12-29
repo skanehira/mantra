@@ -57,6 +57,105 @@ describe("会話の行", () => {
     };
     expect(eventLines(diff, "c1", "/project")).toEqual([]);
   });
+  it("（US-014）差分の行に、行番号と記号の分を足した変わった範囲を付け、作成したファイルの追加だけの行も本文全体にする", () => {
+    const edit: Event = event(3, {
+      type: "diff",
+      payload: {
+        tool_use_id: "tool",
+        path: "a.ts",
+        change: "edit",
+        content: "",
+        hunks: [
+          {
+            old_start: 12,
+            old_lines: 1,
+            new_start: 12,
+            new_lines: 1,
+            lines: ["-在庫は出荷時に減らす。", "+在庫は予約の作成時に引き当て、出荷時に減らす。"],
+          },
+        ],
+        truncated: false,
+      },
+    });
+    const edited = eventLines(edit, "c1", "/project");
+    const created: Event = event(4, {
+      type: "diff",
+      payload: {
+        tool_use_id: "tool",
+        path: "b.ts",
+        change: "create",
+        content: "在庫は出荷時に減らす。\n",
+        hunks: [],
+        truncated: false,
+      },
+    });
+    const added = eventLines(created, "c1", "/project");
+
+    expect(
+      [...edited, ...added].map(({ text, diffRanges }) => ({
+        text,
+        diffRanges: diffRanges ?? null,
+      })),
+    ).toEqual([
+      { text: "12 -在庫は出荷時に減らす。", diffRanges: null },
+      {
+        text: "12 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+        diffRanges: [{ from: 7, to: 19 }],
+      },
+      { text: "1 +在庫は出荷時に減らす。", diffRanges: [{ from: 3, to: 14 }] },
+    ]);
+  });
+  it("（US-014）1 つの差分で 500 組まではハンクをまたいでも比べ、501 組目からは比べない", () => {
+    const groupLines = (count: number) => {
+      const lines: string[] = [];
+      for (let index = 0; index < count; index += 1) {
+        lines.push("-a", "+b");
+        if (index < count - 1) lines.push(" ctx");
+      }
+      return lines;
+    };
+    const diff: Event = event(5, {
+      type: "diff",
+      payload: {
+        tool_use_id: "tool",
+        path: "a.ts",
+        change: "edit",
+        content: "",
+        hunks: [
+          {
+            old_start: 1,
+            old_lines: 300,
+            new_start: 1,
+            new_lines: 300,
+            lines: groupLines(300),
+          },
+          {
+            old_start: 1000,
+            old_lines: 201,
+            new_start: 1000,
+            new_lines: 201,
+            lines: groupLines(201),
+          },
+        ],
+        truncated: false,
+      },
+    });
+
+    const lines = eventLines(diff, "c1", "/project", true);
+
+    expect({
+      compared: lines.filter((line) => line.diffRanges?.length).length,
+      tail: lines
+        .slice(-2)
+        .map((line) => ({ kind: line.kind, diffRanges: line.diffRanges ?? null })),
+    }).toEqual({
+      compared: 1000,
+      tail: [
+        { kind: "del", diffRanges: null },
+        { kind: "add", diffRanges: null },
+      ],
+    });
+  });
   it("定期タスクから届いた指示は「定期タスク」の札と本文を出し、本文を Markdown として整える", () => {
     expect(
       eventLines(

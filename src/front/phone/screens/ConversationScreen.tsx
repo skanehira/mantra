@@ -1416,6 +1416,45 @@ function QuotedLine({
   number: boolean;
 }) {
   const split = number ? line.text.indexOf(" ") + 1 : 0;
+  const rest = line.text.slice(split);
+  const strong = line.kind === "add" ? "bg-add-strong" : line.kind === "del" ? "bg-del-strong" : "";
+  const ranges = (line.diffRanges ?? [])
+    .map((range) => {
+      const from = Math.max(0, Math.min(rest.length, range.from - split));
+      const to = Math.max(0, Math.min(rest.length, range.to - split));
+      return { from, to };
+    })
+    .filter((range) => range.to > range.from);
+  const segments: ReactNode[] = [];
+  if (ranges.length === 0) {
+    segments.push(
+      <span key="plain" data-col={split}>
+        {rest}
+      </span>,
+    );
+  } else {
+    const push = (from: number, to: number, strongPart: boolean) => {
+      if (to <= from) return;
+      segments.push(
+        <span
+          key={`${strongPart ? "strong" : "plain"}:${split + from}`}
+          data-col={split + from}
+          className={strongPart ? strong : undefined}
+        >
+          {rest.slice(from, to)}
+        </span>,
+      );
+    };
+    let at = 0;
+    for (const range of ranges) {
+      const from = Math.max(at, range.from);
+      const to = Math.max(from, range.to);
+      if (from > at) push(at, from, false);
+      if (to > from) push(from, to, true);
+      at = to;
+    }
+    if (at < rest.length) push(at, rest.length, false);
+  }
   return (
     <div className="relative" {...(index === undefined ? {} : { [quoteLineAttribute]: index })}>
       {mark ? (
@@ -1428,7 +1467,7 @@ function QuotedLine({
           {line.text.slice(0, split)}
         </span>
       ) : null}
-      <span data-col={split}>{line.text.slice(split)}</span>
+      {segments}
     </div>
   );
 }
@@ -1462,8 +1501,19 @@ function ToolGroup({
   arrival: Arrival | null;
   onOpenImages: OpenImages;
 }) {
-  if (item.kind !== "tools") return null;
   const open = quoting.expanded.has(itemKey(item));
+  const segments = useMemo(
+    () =>
+      item.kind === "tools" && open
+        ? item.events.reduce<{ event: Event; from: number; to: number }[]>((all, event) => {
+            const from = all.at(-1)?.to ?? 0;
+            const to = from + groupedEventLines(event, id, cwd, quoting.expanded).length;
+            return [...all, { event, from, to }];
+          }, [])
+        : [],
+    [open, item, id, cwd, quoting.expanded],
+  );
+  if (item.kind !== "tools") return null;
   const uses = item.events.filter((event) => event.type === "tool_use");
   const diffs = item.events.filter((event) => event.type === "diff");
   const first = uses[0] ? (eventLines(uses[0], id, cwd)[0]?.text ?? "") : "";
@@ -1485,13 +1535,6 @@ function ToolGroup({
           number={false}
         />
       ));
-  const segments = open
-    ? item.events.reduce<{ event: Event; from: number; to: number }[]>((all, event) => {
-        const from = all.at(-1)?.to ?? 0;
-        const to = from + groupedEventLines(event, id, cwd, quoting.expanded).length;
-        return [...all, { event, from, to }];
-      }, [])
-    : [];
   return (
     <div className="px-4 py-1">
       <button
@@ -2499,15 +2542,31 @@ function Timeline({
     focusSeq !== null &&
     new URLSearchParams(navigation.current().split("?")[1] ?? "").get("quote") === "1";
   const unreadSeq = opening.tail ? null : opening.unreadSeq;
-  const related = relatedTargets(data.relatedConversations ?? [], store.events);
-  const items = eventItems(
-    store.events,
-    store.id,
-    data.conversation.cwd,
-    data.pendingPermission?.seq ?? null,
-    unreadSeq,
-    new Set(related.keys()),
-  ).filter((item) => item.kind !== "event" || item.event.seq !== hiddenSeq);
+  const receivedThrough = store.receivedThrough();
+  const related = useMemo(
+    () => relatedTargets(data.relatedConversations ?? [], store.events),
+    [data.relatedConversations, store, receivedThrough],
+  );
+  const items = useMemo(
+    () =>
+      eventItems(
+        store.events,
+        store.id,
+        data.conversation.cwd,
+        data.pendingPermission?.seq ?? null,
+        unreadSeq,
+        new Set(related.keys()),
+      ).filter((item) => item.kind !== "event" || item.event.seq !== hiddenSeq),
+    [
+      store,
+      receivedThrough,
+      data.conversation.cwd,
+      data.pendingPermission?.seq,
+      unreadSeq,
+      related,
+      hiddenSeq,
+    ],
+  );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => {
     const group = arrival
       ? items.find(
@@ -2532,18 +2591,21 @@ function Timeline({
   const confirmed = completed?.type === "assistant_text" ? completed.seq : null;
   const retiredPermissions = retiredPermissionRequests(store.events);
   const permission = store.pendingPermission();
-  const texts: string[] = [];
-  const positions: { seq: number; line: number }[] = [];
-  const prepared = items.map((item): Prepared => {
-    const lines = itemLines(item, store.id, data.conversation.cwd, expanded);
-    const indexes = lines.map((line) => {
-      if (!quotable(line)) return undefined;
-      texts.push(line.text);
-      positions.push({ seq: line.seq!, line: line.seqLine! });
-      return texts.length - 1;
+  const { prepared, texts, positions } = useMemo(() => {
+    const texts: string[] = [];
+    const positions: { seq: number; line: number }[] = [];
+    const prepared = items.map((item): Prepared => {
+      const lines = itemLines(item, store.id, data.conversation.cwd, expanded);
+      const indexes = lines.map((line) => {
+        if (!quotable(line)) return undefined;
+        texts.push(line.text);
+        positions.push({ seq: line.seq!, line: line.seqLine! });
+        return texts.length - 1;
+      });
+      return { item, lines, indexes };
     });
-    return { item, lines, indexes };
-  });
+    return { prepared, texts, positions };
+  }, [items, expanded, store.id, data.conversation.cwd]);
   const lines: QuoteLines = { source: { kind: "conversation", positions }, texts, mode: "char" };
   const quoting: Quoting = {
     marks: stockMarks(lines.source, stockState.items, stockState.draft?.quote),
@@ -3774,15 +3836,20 @@ function SearchPreviewBody({
 }) {
   const id = preview.id ?? "";
   const cwd = preview.cwd;
-  const retracted = new Set(
-    preview.events.flatMap((event) => (event.type === "retracted" ? [event.payload.seq] : [])),
-  );
-  const events = preview.events.filter((event) => !retracted.has(event.seq));
+  const events = useMemo(() => {
+    const retracted = new Set(
+      preview.events.flatMap((event) => (event.type === "retracted" ? [event.payload.seq] : [])),
+    );
+    return preview.events.filter((event) => !retracted.has(event.seq));
+  }, [preview]);
   const answered = new Map<string, Answers>();
   for (const event of events)
     if (event.type === "answer") answered.set(event.payload.request_id, event.payload.answers);
   const retired = retiredPermissionRequests(events);
-  const items = eventItems(events, id, cwd, null, null, new Set());
+  const items = useMemo(
+    () => eventItems(events, id, cwd, null, null, new Set()),
+    [events, id, cwd],
+  );
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const quoting: Quoting = {
     marks: new Map(),
@@ -3794,11 +3861,15 @@ function SearchPreviewBody({
         return next;
       }),
   };
-  const prepared = items.map((item) => {
-    const lines = itemLines(item, id, cwd, expanded);
-    const indexes = lines.map(() => undefined);
-    return { item, lines, indexes };
-  });
+  const prepared = useMemo(
+    () =>
+      items.map((item) => {
+        const lines = itemLines(item, id, cwd, expanded);
+        const indexes = lines.map(() => undefined);
+        return { item, lines, indexes };
+      }),
+    [items, id, cwd, expanded],
+  );
   const firstMatch = prepared.findIndex(
     ({ item }) =>
       item.kind === "event" && previewEventHasMatch(item.event, item.asked, id, cwd, terms),

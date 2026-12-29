@@ -494,6 +494,45 @@ describe("部品のウィンドウの Space の候補", () => {
   });
 });
 
+describe("差分の行の濃い地の色", () => {
+  it("変わった範囲に濃い地の色を付け、検索の一致の色付けと両立する", () => {
+    const { window } = setup([
+      {
+        kind: "add",
+        text: "1 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+        diffRanges: [{ from: 6, to: 18 }],
+      },
+    ]);
+    const row = itemRows(window)[0];
+    const strong = () =>
+      [...row.querySelectorAll("span.bg-add-strong")].map((span) => span.textContent);
+
+    expect({
+      text: row.querySelector(".item-text")?.textContent,
+      strong: strong(),
+      marks: [...row.querySelectorAll("mark.bg-sel")].map((mark) => mark.textContent),
+    }).toEqual({
+      text: "1 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+      strong: ["予約の作成時に引き当て、"],
+      marks: [],
+    });
+    press(window, "/");
+    fireEvent.change(screen.getByRole("textbox", { name: "検索" }), {
+      target: { value: "引き当て" },
+    });
+
+    expect({
+      text: row.querySelector(".item-text")?.textContent,
+      strong: strong(),
+      marks: [...row.querySelectorAll("mark.bg-sel")].map((mark) => mark.textContent),
+    }).toEqual({
+      text: "1 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+      strong: ["予約の作成時に", "、"],
+      marks: ["引き当て"],
+    });
+  });
+});
+
 describe("部品のウィンドウの検索", () => {
   it.each([
     { cols: ["状態", "未着手"], query: "態  未", matches: ["態", "  ", "未"] },

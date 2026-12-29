@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { ChangesResponse } from "../../../shared/files";
 import { Frame } from "../../buffer/Frame";
 import type { LineInfo } from "../../buffer/line";
+import { inlineHunkRanges } from "../../lib/diff-inline";
 import type { FileViewContext } from "../../lib/files/context";
 import { singleLine } from "../../lib/files/display";
 import { useFileChanges } from "../../lib/files/use-changes";
@@ -19,33 +20,60 @@ function changesLines(files: FileViewContext, id: string, data: ChangesResponse)
       : []),
     ...data.files.flatMap(({ path, added, removed, changes }): LineInfo[] => [
       { kind: "heading", text: `${singleLine(path)}  追加 ${added} 行、削除 ${removed} 行` },
-      ...changes.flatMap(({ seq, createdAt, change, hunks, truncated }): LineInfo[] => [
-        {
-          kind: "row",
-          id: `change:${seq}`,
-          text: `${time.format(createdAt)} ${labels[change]}`,
-          open: () => files.openRecord(id, seq),
-        },
-        ...hunks.flatMap(({ oldStart, newStart, lines }) => {
+      ...changes.flatMap(({ seq, createdAt, change, hunks, truncated }): LineInfo[] => {
+        const parsedHunks = hunks.map(({ oldStart, newStart, lines }) => {
           let oldLine = oldStart,
             newLine = newStart;
-          return lines.map((line): LineInfo => {
-            const kind = line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "code";
+          return lines.map((line) => {
+            const kind: "add" | "del" | "code" = line.startsWith("+")
+              ? "add"
+              : line.startsWith("-")
+                ? "del"
+                : "code";
             const destination = Math.max(1, newLine);
             const number = kind === "del" ? oldLine : newLine;
             if (kind !== "add") oldLine++;
             if (kind !== "del") newLine++;
+            const display = singleLine(line);
+            return { kind, destination, number, display, body: display.slice(1) };
+          });
+        });
+        const hunkRanges = inlineHunkRanges(
+          parsedHunks.map((parsed) =>
+            parsed.map(({ kind, body }) => ({
+              kind: kind === "code" ? ("ctx" as const) : kind,
+              text: body,
+            })),
+          ),
+        );
+        const diffLines = parsedHunks.flatMap((parsed, hunkIndex) =>
+          parsed.map(({ kind, destination, number, display }, index): LineInfo => {
+            const offset = String(number).length + 2;
+            const diffRanges = hunkRanges[hunkIndex][index].map((range) => ({
+              from: range.from + offset,
+              to: range.to + offset,
+            }));
             return {
               kind,
-              text: `${number} ${singleLine(line)}`,
+              text: `${number} ${display}`,
               open: () => files.openFile(id, path, destination),
+              ...(diffRanges.length ? { diffRanges } : {}),
             };
-          });
-        }),
-        ...(truncated
-          ? [{ kind: "note" as const, text: "(差分が大きいため、一部を省いています)" }]
-          : []),
-      ]),
+          }),
+        );
+        return [
+          {
+            kind: "row",
+            id: `change:${seq}`,
+            text: `${time.format(createdAt)} ${labels[change]}`,
+            open: () => files.openRecord(id, seq),
+          },
+          ...diffLines,
+          ...(truncated
+            ? [{ kind: "note" as const, text: "(差分が大きいため、一部を省いています)" }]
+            : []),
+        ];
+      }),
     ]),
   ];
 }

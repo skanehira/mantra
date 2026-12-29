@@ -521,8 +521,8 @@ test("（US-081）スマホの会話で、ツールの実行のまとまりの�
   await capture(page, "会話の差分を右端まで横スクロールした状態");
 
   const right = await scroller.evaluate((element) => element.getBoundingClientRect().right);
-  for (const code of [/getPreviousReservationWindowForCustomer/, /getReservationWindow\(item\)/]) {
-    const row = scroller.getByText(code).locator("xpath=../..");
+  for (const code of ["getPreviousReservationWindowForCustomer", "getReservationWindow"]) {
+    const row = scroller.getByText(code, { exact: true }).locator("xpath=../..");
     const background = await row.evaluate((element) => ({
       right: element.getBoundingClientRect().right,
       color: getComputedStyle(element).backgroundColor,
@@ -783,7 +783,7 @@ improvementTest(
     await expect(page.getByText(improvementTitle)).toBeVisible();
 
     const section = page.locator("section").filter({ hasText: longDiffMarker });
-    const longRow = section.getByText(new RegExp(longDiffMarker)).locator("xpath=..");
+    const longRow = section.locator("div.bg-add", { hasText: longDiffMarker }).first();
     const metrics = await longRow.evaluate((element) => {
       const text = element.querySelector("span:last-child")!;
       const frame = element.parentElement!;
@@ -807,8 +807,8 @@ improvementTest(
     await capture(page, "改善案の差分の長い行が画面の幅で折り返して右端まで見える");
     const rows = [
       longRow,
-      section.getByText("-- 既存", { exact: true }).locator("xpath=.."),
-      section.getByText("+- 置き換えた規則", { exact: true }).locator("xpath=.."),
+      section.locator("div.bg-del", { hasText: "既存" }).first(),
+      section.locator("div.bg-add", { hasText: "置き換えた規則" }).first(),
     ];
     for (const row of rows) {
       const background = await row.evaluate((element) => ({

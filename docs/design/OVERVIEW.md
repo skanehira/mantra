@@ -138,13 +138,14 @@ stateDiagram-v2
 | 設定と運用 | [設計の特性とプレイブック](features/design-playbooks.md) | 特性の考慮点と検証を決める |
 | 設定と運用 | [作業の統計](features/stats.md) | 過去の会話の計画を集計し、分類やサブエージェントごとの時間・トークン・長い呼び出しを見せる |
 | 設定と運用 | [教訓の台帳](features/lessons.md) | 会話が閉じると教訓を拾い、まとめて改善案にする |
-| 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 改善案ごとにまとまった差分を読み、採用・却下を選び、ファイルごとにコメントで AI とやりとりして反映する |
+| 設定と運用 | [改善案のレビューと反映](features/improvements.md) | 差分を読み、採用・却下を選んで反映する |
 | 設定と運用 | [導入と運用](features/operations.md) | 起動、自動と手動の更新、バックアップ、キーを設定する |
 | 設定と運用 | [データの容量を抑える](features/storage.md) | 記録とバックアップを縮め、古い会話を消す |
 | スマホ | [スマホの画面](features/phone.md) | 外出先で自分待ちの会話を見て、進捗・返事・停止・会話を始める |
 | 土台 | [ウィンドウ管理](features/window-manager.md) | 会話やターミナルを分割して並べ、大きさや並びを変える |
 | 土台 | [画面の土台](features/buffer-ui.md) | 一覧・設定・変更箇所は React、ターミナルは端末で操作する |
 | 土台 | [Markdown の折りたたみ](features/markdown-fold.md) | 見出しを開閉し、必要なときだけ長い説明や表を読む |
+| 土台 | [差分の行の表示](features/diff-display.md) | 差分の行の変わった語や記号を濃く示す |
 | 土台 | [実行の土台](features/runtime.md) | AI を動かす部分と画面を分け、出力を保存して届ける |
 
 ## 作らないもの

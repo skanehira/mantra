@@ -473,6 +473,24 @@ it.each([
 function main(): EditorView {
   return lineView(screen.getByRole("region", { name: "予約 API" }));
 }
+function diffLineViews() {
+  return [...main().contentDOM.querySelectorAll(".cm-line")].flatMap((line) => {
+    if (
+      !line.classList.contains("cm-kind-add") &&
+      !line.classList.contains("cm-kind-del") &&
+      !line.classList.contains("cm-kind-code")
+    )
+      return [];
+    return [
+      {
+        text: line.textContent ?? "",
+        strong: [...line.querySelectorAll(".cm-add-strong, .cm-del-strong")].map(
+          (span) => span.textContent ?? "",
+        ),
+      },
+    ];
+  });
+}
 const navigationRecords: Event[] = [
   {
     seq: 1,
@@ -1513,6 +1531,162 @@ describe("会話の画面", () => {
       );
     },
   );
+  it("（US-014）PC の会話の差分で、削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけが濃い地の色になる", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "diff",
+        payload: {
+          tool_use_id: "tool",
+          path: "a.ts",
+          change: "edit",
+          hunks: [
+            {
+              old_start: 1,
+              old_lines: 1,
+              new_start: 1,
+              new_lines: 1,
+              lines: ["-在庫は出荷時に減らす。", "+在庫は予約の作成時に引き当て、出荷時に減らす。"],
+            },
+          ],
+          truncated: false,
+        },
+      },
+    ]);
+    await openToolGroups();
+
+    expect(diffLineViews()).toEqual([
+      {
+        text: "1 -在庫は出荷時に減らす。",
+        strong: [],
+      },
+      {
+        text: "1 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+        strong: ["予約の作成時に引き当て、"],
+      },
+    ]);
+  });
+  it("（US-014）共通する語や記号が無いかたまりは行の本文全体が濃い地の色になり、削除した行の語や記号がすべて追加した行に同じ順で残るときは削除した行に濃い部分が出ない", async () => {
+    const diff = (lines: string[]): Event => ({
+      seq: 1,
+      createdAt: 0,
+      type: "diff",
+      payload: {
+        tool_use_id: "tool",
+        path: "a.ts",
+        change: "edit",
+        hunks: [{ old_start: 1, old_lines: 1, new_start: 1, new_lines: 1, lines }],
+        truncated: false,
+      },
+    });
+    const first = await mount(fakeApi(), [diff(["-alpha beta", "+gamma delta"])]);
+    await openToolGroups();
+    const noCommon = diffLineViews();
+    first.unmount();
+
+    await mount(fakeApi(), [diff(["-alpha beta", "+alpha x beta"])]);
+    await openToolGroups();
+
+    expect({ noCommon, kept: diffLineViews() }).toEqual({
+      noCommon: [
+        { text: "1 -alpha beta", strong: ["alpha beta"] },
+        { text: "1 +gamma delta", strong: ["gamma delta"] },
+      ],
+      kept: [
+        { text: "1 -alpha beta", strong: [] },
+        { text: "1 +alpha x beta", strong: ["x "] },
+      ],
+    });
+  });
+  it("（US-014）削除した行と追加した行の数が違ってもかたまり全体で比べ、共通の部分に 1 つも選ばれなかった行は行の本文全体が濃い地の色になる", async () => {
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "diff",
+        payload: {
+          tool_use_id: "tool",
+          path: "a.ts",
+          change: "edit",
+          hunks: [
+            {
+              old_start: 1,
+              old_lines: 1,
+              new_start: 1,
+              new_lines: 2,
+              lines: ["-alpha beta", "+alpha", "+gamma"],
+            },
+          ],
+          truncated: false,
+        },
+      },
+    ]);
+    await openToolGroups();
+
+    expect(diffLineViews()).toEqual([
+      { text: "1 -alpha beta", strong: [" beta"] },
+      { text: "1 +alpha", strong: [] },
+      { text: "2 +gamma", strong: ["gamma"] },
+    ]);
+  });
+  it("（US-014）変わる区切りが 100 を超える組と 5,000 文字を超える行を含む組は行の中を比べず、行の地の色だけになる", async () => {
+    const old100 = "あ、".repeat(25);
+    const new100 = "い。".repeat(25);
+    const long5000 = "a".repeat(5000);
+    const long5001 = "a".repeat(5001);
+    await mount(fakeApi(), [
+      {
+        seq: 1,
+        createdAt: 0,
+        type: "diff",
+        payload: {
+          tool_use_id: "tool",
+          path: "a.ts",
+          change: "edit",
+          hunks: [
+            {
+              old_start: 1,
+              old_lines: 1,
+              new_start: 1,
+              new_lines: 1,
+              lines: [
+                `-${old100}`,
+                `+${new100}`,
+                " ctx",
+                `-${old100}`,
+                `+${new100}う`,
+                " ctx",
+                `-${long5000}`,
+                `+${"b".repeat(5000)}`,
+                " ctx",
+                `-${long5001}`,
+                `+${"b".repeat(5001)}`,
+              ],
+            },
+          ],
+          truncated: false,
+        },
+      },
+    ]);
+    await openToolGroups();
+    const views = diffLineViews();
+
+    expect(views.map(({ strong }) => strong.map((part) => part.length))).toEqual([
+      [50],
+      [50],
+      [],
+      [],
+      [],
+      [],
+      [5000],
+      [5000],
+      [],
+      [],
+      [],
+    ]);
+  });
+
   it("まとまりの要約の行で zo を押しても、中の差分を開かない", async () => {
     await mount(fakeApi(), [
       {

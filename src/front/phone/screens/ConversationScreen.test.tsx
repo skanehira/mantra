@@ -4860,6 +4860,13 @@ function diffEvent(seq: number, path: string, lines: string[]): Event {
   } as Event;
 }
 
+const diffLines = () =>
+  [...document.querySelectorAll(".bg-add, .bg-del")].map((row) =>
+    [...row.querySelectorAll("[data-col]:not([data-col-end])")]
+      .map((span) => span.textContent ?? "")
+      .join(""),
+  );
+
 const numberedDiffLines = (count: number) =>
   Array.from({ length: count }, (_, index) => `+line ${index + 1}`);
 
@@ -5232,7 +5239,7 @@ it("（US-081）スマホの会話で、ツールの実行のまとまりの行�
   const opened = {
     expanded: row.getAttribute("aria-expanded"),
     heading: screen.getByText("src/order/reserve.ts", { exact: true }).textContent,
-    lines: screen.getAllByText(/^[-+]const /).map((line) => line.textContent),
+    lines: diffLines(),
   };
   fireEvent.click(row);
   const reclosed = {
@@ -5265,7 +5272,7 @@ it("（US-081）スマホの会話で、ツールの実行が無く差分だけ�
     before,
     after: row.getAttribute("aria-expanded"),
     heading: screen.getByText("src/order/reserve.ts", { exact: true }).textContent,
-    lines: screen.getAllByText(/^[-+](old|new)$/).map((line) => line.textContent),
+    lines: diffLines(),
   }).toEqual({
     before: "false",
     after: "true",
@@ -5283,7 +5290,7 @@ it("（US-081）スマホの会話で、25 行を超える差分は、まとま�
   ]);
   await open(fixture);
   fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
-  const shown = () => screen.getAllByText(/^\+line /).map((line) => line.textContent);
+  const shown = () => diffLines();
   const folded = {
     lines: shown(),
     more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
@@ -5320,12 +5327,12 @@ it("（US-081）スマホの会話で、開いた長い差分の末尾の「畳�
   await open(fixture);
   fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
   fireEvent.click(screen.getByRole("button", { name: "残り 20 行" }));
-  const before = screen.getAllByText(/^\+line /).length;
+  const before = diffLines().length;
   fireEvent.click(screen.getByRole("button", { name: "畳む" }));
 
   expect({
     before,
-    lines: screen.getAllByText(/^\+line /).map((line) => line.textContent),
+    lines: diffLines(),
     more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
     fold: screen.queryByRole("button", { name: "畳む" }),
   }).toEqual({
@@ -5348,15 +5355,87 @@ it("（US-081）スマホの会話で、まとまりを閉じて開き直して�
   fireEvent.click(row);
   fireEvent.click(screen.getByRole("button", { name: "残り 20 行" }));
   fireEvent.click(row);
-  const closed = screen.queryAllByText(/^\+line /).length;
+  const closed = diffLines().length;
   fireEvent.click(row);
 
   expect({
     closed,
-    lines: screen.getAllByText(/^\+line /).length,
+    lines: diffLines().length,
     fold: screen.getByRole("button", { name: "畳む" }).textContent,
     more: screen.queryByRole("button", { name: "残り 20 行" }),
   }).toEqual({ closed: 0, lines: 30, fold: "畳む", more: null });
+});
+
+it("（US-081）スマホの会話の差分でも、削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけが濃い地の色で示される", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", [
+      "-在庫は出荷時に減らす。",
+      "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+    ]),
+  ]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
+  const strong = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((element) => ({
+      text: element.textContent,
+      col: element.getAttribute("data-col"),
+    }));
+  const number = document.querySelector(".bg-add [data-col-end]");
+
+  expect({
+    del: strong(".bg-del-strong"),
+    add: strong(".bg-add-strong"),
+    lines: diffLines(),
+    number: {
+      col: number?.getAttribute("data-col"),
+      end: number?.getAttribute("data-col-end"),
+    },
+  }).toEqual({
+    del: [],
+    add: [{ text: "予約の作成時に引き当て、", col: "6" }],
+    lines: ["-在庫は出荷時に減らす。", "+在庫は予約の作成時に引き当て、出荷時に減らす。"],
+    number: { col: "0", end: "2" },
+  });
+});
+
+it("（US-081）スマホの会話の差分で、濃い地の色が付いた行を選んで引用すると、変わった部分の前後を含む元の桁と文字がそのまま引用される", async () => {
+  const fixture = conversationFixture(snapshot(), [
+    userMessage(1, "直して"),
+    editUse(2, "src/order/reserve.ts"),
+    diffEvent(3, "src/order/reserve.ts", [
+      "-在庫は出荷時に減らす。",
+      "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+    ]),
+  ]);
+  await open(fixture);
+  fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
+  selectBetween(["+在庫は", 2], ["出荷時に減らす。", 2]);
+  fireEvent.click(await screen.findByRole("button", { name: "質問" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
+    target: { value: "何を変えた?" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "ストックする" }));
+  });
+
+  expect(fixture.stockApi.add.mock.calls).toEqual([
+    [
+      "c1",
+      {
+        kind: "question",
+        text: "何を変えた?",
+        quote: {
+          kind: "conversation",
+          mode: "char",
+          text: "庫は予約の作成時に引き当て、出荷",
+          start: { seq: 3, line: 1, col: 4 },
+          end: { seq: 3, line: 1, col: 20 },
+        },
+      },
+    ],
+  ]);
 });
 
 it("スマホの会話で、まとまりを開いて出た差分の行を選ぶと、PC と同じ行と桁で引用をストックできる", async () => {
@@ -5367,7 +5446,7 @@ it("スマホの会話で、まとまりを開いて出た差分の行を選ぶ�
   ]);
   await open(fixture);
   fireEvent.click(screen.getByRole("button", { name: "● Edit(src/order/reserve.ts)" }));
-  selectText("-old", 1, 4);
+  selectText("old", 0, 3);
   fireEvent.click(await screen.findByRole("button", { name: "質問" }));
   fireEvent.change(screen.getByRole("textbox", { name: "質問" }), {
     target: { value: "何を変えた?" },
@@ -5421,7 +5500,7 @@ it("スマホで差分の引用へ移ると、まとまりだけを開いて差�
 
   expect({
     expanded: row.getAttribute("aria-expanded"),
-    lines: screen.getAllByText(/^\+line /).length,
+    lines: diffLines().length,
     more: screen.getByRole("button", { name: "残り 20 行" }).textContent,
     arrived: arrived?.textContent?.startsWith("src/order/reserve.ts"),
     scrolled: scrolled.map((element) => element === arrived),

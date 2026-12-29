@@ -25,13 +25,18 @@ test.prop([
     },
   };
   expect(eventLines(event, "c1", "/project", true)).toEqual(
-    text.map((line, index) => ({
-      kind: "add",
-      text: `${index + 1} +${line}`,
-      seq: 7,
-      seqLine: index,
-      band: "ai",
-    })),
+    text.map((line, index) => {
+      const number = index + 1;
+      const offset = String(number).length + 2;
+      return {
+        kind: "add",
+        text: `${number} +${line}`,
+        seq: 7,
+        seqLine: index,
+        band: "ai",
+        ...(line.trim() === "" ? {} : { diffRanges: [{ from: offset, to: offset + line.length }] }),
+      };
+    }),
   );
 });
 
@@ -62,13 +67,18 @@ test.prop([
       truncated: false,
     },
   };
-  const expected = text.map((line, index) => ({
-    kind: "add",
-    text: `${start + index} +${line}`,
-    seq: 7,
-    seqLine: index,
-    band: "ai",
-  }));
+  const expected = text.map((line, index) => {
+    const number = start + index;
+    const offset = String(number).length + 2;
+    return {
+      kind: "add",
+      text: `${number} +${line}`,
+      seq: 7,
+      seqLine: index,
+      band: "ai",
+      ...(line.trim() === "" ? {} : { diffRanges: [{ from: offset, to: offset + line.length }] }),
+    };
+  });
   expect(eventLines(event, "c1", "/project", true)).toEqual(expected);
   const collapsed = eventLines(event, "c1", "/project");
   expect(collapsed.filter((line) => line.kind === "add")).toEqual(

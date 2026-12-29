@@ -35,6 +35,8 @@
   --color-wait: #b8264c;
   --color-add: #e0f4e7;
   --color-del: #fde4e9;
+  --color-add-strong: #93d8aa;
+  --color-del-strong: #f5a9ba;
   --font-sans: "Backtick Fallback", "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
   --font-mono: "Cica", "JetBrains Mono", ui-monospace, monospace;
 }

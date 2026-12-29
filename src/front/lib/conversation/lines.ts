@@ -1,4 +1,5 @@
 import { foldedDiff, type DiffKeys } from "../../buffer/hints";
+import { inlineHunkRanges } from "../diff-inline";
 import { changesAgentSettings, toolResultLines, type Answers } from "../../../shared/events";
 import { formatAnswerValue, sendsOnConfirm } from "../../../shared/conversation/answers";
 import { legacyAgentNames, legacyProviderName } from "../../../shared/agent";
@@ -686,17 +687,42 @@ export function eventLines(
         event.payload.change === "create"
           ? [{ old_start: 1, new_start: 1, lines: created.map((text) => `+${text}`) }]
           : event.payload.hunks;
-      const lines = hunks.flatMap((hunk) => {
+      const parsedHunks = hunks.map((hunk) => {
         let oldLine = hunk.old_start,
           newLine = hunk.new_start;
         return hunk.lines.map((text) => {
-          const kind = text.startsWith("+") ? "add" : text.startsWith("-") ? "del" : "code";
+          const kind: "add" | "del" | "code" = text.startsWith("+")
+            ? "add"
+            : text.startsWith("-")
+              ? "del"
+              : "code";
           const number = kind === "del" ? oldLine : newLine;
           if (kind !== "add") oldLine++;
           if (kind !== "del") newLine++;
-          return line(kind, `${number} ${text}`, { seqLine: seqLine++, band: "ai" });
+          return { kind, number, text, body: text.slice(1) };
         });
       });
+      const hunkRanges = inlineHunkRanges(
+        parsedHunks.map((parsed) =>
+          parsed.map(({ kind, body }) => ({
+            kind: kind === "code" ? ("ctx" as const) : kind,
+            text: body,
+          })),
+        ),
+      );
+      const lines = parsedHunks.flatMap((parsed, hunkIndex) =>
+        parsed.map(({ kind, number, text }, index) => {
+          const offset = String(number).length + 2;
+          const diffRanges = hunkRanges[hunkIndex][index].map((range) => ({
+            from: range.from + offset,
+            to: range.to + offset,
+          }));
+          return {
+            ...line(kind, `${number} ${text}`, { seqLine: seqLine++, band: "ai" }),
+            ...(diffRanges.length ? { diffRanges } : {}),
+          };
+        }),
+      );
       return lines.length > 25 && !expanded
         ? [
             ...lines.slice(0, 10),

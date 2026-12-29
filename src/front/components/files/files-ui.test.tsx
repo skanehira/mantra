@@ -1424,6 +1424,60 @@ test("差分には概要・合計・省略を表示し、削除行を開くと�
   }
 });
 
+test("（US-049）AI が変えた箇所の差分で、削除した行と追加した行が続くかたまりでは、行の中で変わった語や記号だけが濃い地の色になる", async () => {
+  const app = mount(
+    {
+      changes: async () => ({
+        files: [
+          {
+            path: "src/order.ts",
+            added: 1,
+            removed: 1,
+            changes: [
+              {
+                seq: 2,
+                createdAt: 0,
+                change: "edit",
+                truncated: false,
+                hunks: [
+                  {
+                    oldStart: 1,
+                    oldLines: 1,
+                    newStart: 1,
+                    newLines: 1,
+                    lines: [
+                      "-在庫は出荷時に減らす。",
+                      "+在庫は予約の作成時に引き当て、出荷時に減らす。",
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    },
+    "/conversations/c1/changes",
+  );
+  try {
+    const view = await buffer("AI が変えた箇所", "在庫は出荷時に減らす。");
+    const rows = [...view.contentDOM.querySelectorAll('[role="option"]')].map((row) => ({
+      text: row.querySelector(".item-text")?.textContent,
+      strong: [...row.querySelectorAll(".bg-add-strong, .bg-del-strong")].map(
+        (span) => span.textContent,
+      ),
+    }));
+
+    expect(rows).toContainEqual({ text: "1 -在庫は出荷時に減らす。", strong: [] });
+    expect(rows).toContainEqual({
+      text: "1 +在庫は予約の作成時に引き当て、出荷時に減らす。",
+      strong: ["予約の作成時に引き当て、"],
+    });
+  } finally {
+    app.close();
+  }
+});
+
 test("差分の編集行のEnterで元の会話の記録へ移る", async () => {
   const app = mount({}, "/conversations/c1/changes");
   try {

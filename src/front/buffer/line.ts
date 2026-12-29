@@ -1,3 +1,4 @@
+import type { InlineRange } from "../lib/diff-inline";
 import type { MarkdownFold, FoldStates } from "../lib/files/markdown-fold";
 import type { QuestionImage } from "../lib/files/question-images";
 import type { ReactNode } from "react";
@@ -144,6 +145,7 @@ export type LineInfo = {
   field?: FieldDef;
   highlights?: readonly { from: number; to: number }[];
   noHighlight?: true;
+  diffRanges?: readonly InlineRange[];
 };
 
 export type ColumnDef = {

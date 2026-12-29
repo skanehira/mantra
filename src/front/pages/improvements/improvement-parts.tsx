@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useMemo, type ReactNode, type Ref } from "react";
 import type {
   Improvement,
   ImprovementComment,
@@ -7,6 +7,7 @@ import type {
   ImprovementQuote,
   LineRange,
 } from "../../../shared/api/improvements";
+import { inlineDiffRanges, inlineHunkRanges, type InlineRange } from "../../lib/diff-inline";
 import {
   adoptLabel,
   canAdoptOrReject,
@@ -109,21 +110,52 @@ export function Background({ why }: { why: string }) {
   );
 }
 
+function StrongText({
+  text,
+  ranges,
+  className,
+}: {
+  text: string;
+  ranges: readonly InlineRange[] | undefined;
+  className: string;
+}) {
+  if (!ranges || ranges.length === 0) return text;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const range of ranges) {
+    const from = Math.max(at, Math.min(text.length, range.from));
+    const to = Math.max(from, Math.min(text.length, range.to));
+    if (to <= from) continue;
+    if (from > at) parts.push(text.slice(at, from));
+    parts.push(
+      <span key={from} className={className}>
+        {text.slice(from, to)}
+      </span>,
+    );
+    at = to;
+  }
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
+}
+
 function DiffLineRow({
   kind,
   lineNo,
   text,
+  ranges,
 }: {
   kind: "add" | "del" | "ctx";
   lineNo: number | null;
   text: string;
+  ranges?: readonly InlineRange[];
 }) {
+  const strong = kind === "add" ? "bg-add-strong" : kind === "del" ? "bg-del-strong" : "";
   return (
     <div className={`flex ${kind === "add" ? "bg-add" : kind === "del" ? "bg-del" : ""}`}>
       <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">{lineNo ?? ""}</span>
       <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
         {kind === "add" ? "+" : kind === "del" ? "-" : " "}
-        {text}
+        <StrongText text={text} ranges={ranges} className={strong} />
       </span>
     </div>
   );
@@ -138,6 +170,10 @@ export function DiffRows({
   expanded: boolean;
   onExpand: () => void;
 }) {
+  const ranges = useMemo(
+    () => inlineHunkRanges(item.diff.hunks.map((hunk) => hunk.lines)).flat(),
+    [item.diff.hunks],
+  );
   if (item.diff.binary) return <p className="px-4 py-2 text-[13px] text-muted">{diffBinaryText}</p>;
   const lines = item.diff.hunks.flatMap((hunk) => hunk.lines);
   const total = lines.length;
@@ -152,6 +188,7 @@ export function DiffRows({
           kind={line.kind}
           lineNo={line.kind === "del" ? line.oldNo : line.newNo}
           text={line.text}
+          ranges={ranges[index]}
         />
       ))}
       {cut ? (
@@ -178,6 +215,7 @@ export function FileRows({
   expanded: boolean;
   onExpand: () => void;
 }) {
+  const ranges = useMemo(() => inlineDiffRanges(file.lines), [file.lines]);
   if (file.binary) return <p className="px-4 py-2 text-[13px] text-muted">{fileBinaryText}</p>;
   if (file.tooLarge) return <p className="px-4 py-2 text-[13px] text-muted">{fileTooLargeText}</p>;
   const total = file.lines.length;
@@ -189,7 +227,13 @@ export function FileRows({
       {total > 0 ? (
         <div className="border-y border-line font-mono text-[12px] leading-6">
           {shown.map((line, index) => (
-            <DiffLineRow key={index} kind={line.kind} lineNo={line.lineNo} text={line.text} />
+            <DiffLineRow
+              key={index}
+              kind={line.kind}
+              lineNo={line.lineNo}
+              text={line.text}
+              ranges={ranges[index]}
+            />
           ))}
           {cut ? (
             <button

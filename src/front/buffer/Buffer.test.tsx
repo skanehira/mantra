@@ -7,9 +7,11 @@ import { getCM, Vim } from "@replit/codemirror-vim";
 import { Buffer, type BufferHandle, type BufferProps } from "./Buffer";
 import { bufferField } from "./state";
 import {
+  ADD_STRONG,
   BAR_CURSOR,
   CONCEALED_CURSOR,
   CURSOR_LETTER,
+  DEL_STRONG,
   MARK_CURSOR,
   SEARCH_HIGHLIGHT,
 } from "./theme";
@@ -4134,6 +4136,73 @@ describe("末尾の作業中の表示", () => {
     } finally {
       resize.restore();
     }
+  });
+});
+
+describe("差分の行の中で変わった部分の濃い地の色", () => {
+  it("追加と削除の行の変わった範囲にだけ濃い地の色の印を付け、行の地には付けない", () => {
+    const { view } = mount({
+      lines: [
+        { kind: "add", text: "0123456789", diffRanges: [{ from: 2, to: 8 }] },
+        { kind: "del", text: "abcdefghij", diffRanges: [{ from: 1, to: 4 }] },
+        { kind: "code", text: "klmnopqrst", diffRanges: [{ from: 2, to: 5 }] },
+      ],
+    });
+    const strong = decorations(view.state).filter(
+      (item) => item.class.includes(ADD_STRONG) || item.class.includes(DEL_STRONG),
+    );
+
+    expect(strong).toEqual([
+      { from: 2, to: 8, class: ADD_STRONG },
+      { from: 12, to: 15, class: DEL_STRONG },
+    ]);
+    expect(view.state.doc.toString()).toBe("0123456789\nabcdefghij\nklmnopqrst");
+  });
+
+  it("検索の一致の範囲で濃い範囲を分け、検索の一致を内側に出す", () => {
+    const { view } = mount({
+      lines: [
+        {
+          kind: "add",
+          text: "0123456789",
+          diffRanges: [{ from: 2, to: 8 }],
+          highlights: [{ from: 4, to: 6 }],
+        },
+      ],
+    });
+    const marks = decorations(view.state).filter(
+      (item) => item.class.includes(ADD_STRONG) || item.class.includes(SEARCH_HIGHLIGHT),
+    );
+
+    expect(marks).toEqual([
+      { from: 2, to: 4, class: ADD_STRONG },
+      { from: 4, to: 6, class: SEARCH_HIGHLIGHT },
+      { from: 6, to: 8, class: ADD_STRONG },
+    ]);
+    expect(view.contentDOM.querySelector(".cm-line")?.innerHTML).toBe(
+      '01<span class="cm-add-strong">23</span><span class="cm-search-highlight">45</span><span class="cm-add-strong">67</span>89',
+    );
+  });
+
+  it("検索の一致の範囲が濃い範囲より広いときも、検索の一致の文字の地を検索の色にする", () => {
+    const { view } = mount({
+      lines: [
+        {
+          kind: "add",
+          text: "0123456789",
+          diffRanges: [{ from: 3, to: 5 }],
+          highlights: [{ from: 1, to: 9 }],
+        },
+      ],
+    });
+    const marks = decorations(view.state).filter(
+      (item) => item.class.includes(ADD_STRONG) || item.class.includes(SEARCH_HIGHLIGHT),
+    );
+
+    expect(marks).toEqual([{ from: 1, to: 9, class: SEARCH_HIGHLIGHT }]);
+    expect(view.contentDOM.querySelector(".cm-line")?.innerHTML).toBe(
+      '0<span class="cm-search-highlight">12345678</span>9',
+    );
   });
 });
 

@@ -35,7 +35,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-:root { --ground:#f4f5f7; --surface:#ffffff; --raised:#eceef2; --line:#e1e4ea; --cursor-line:#e4e8fa; --cursor-line-band:#d8ddf5; --ink:#1a1d24; --muted:#646c7c; --sel:#dde1ff; --accent:#4753d6; --done:#1c8650; --doing:#946200; --wait:#b8264c; --add:#e0f4e7; --del:#fde4e9; color-scheme:light; }
+:root { --ground:#f4f5f7; --surface:#ffffff; --raised:#eceef2; --line:#e1e4ea; --cursor-line:#e4e8fa; --cursor-line-band:#d8ddf5; --ink:#1a1d24; --muted:#646c7c; --sel:#dde1ff; --accent:#4753d6; --done:#1c8650; --doing:#946200; --wait:#b8264c; --add:#e0f4e7; --del:#fde4e9; --add-strong:#93d8aa; --del-strong:#f5a9ba; color-scheme:light; }
 body { background:var(--ground); color:var(--ink); font-family:"Zen Kaku Gothic New","Hiragino Sans",sans-serif; -webkit-font-smoothing:antialiased; word-break:auto-phrase; }
 .cmd-input { caret-color:var(--accent); }
 .cmd-input:focus-visible { outline:none; }
@@ -530,7 +530,7 @@ input, textarea, select { color:var(--ink); }
 </style>
 <script>
 tailwind.config = { theme: { extend: {
-  colors: { ground:"var(--ground)", surface:"var(--surface)", raised:"var(--raised)", line:"var(--line)", ink:"var(--ink)", muted:"var(--muted)", sel:"var(--sel)", accent:"var(--accent)", done:"var(--done)", doing:"var(--doing)", wait:"var(--wait)", add:"var(--add)", del:"var(--del)" },
+  colors: { ground:"var(--ground)", surface:"var(--surface)", raised:"var(--raised)", line:"var(--line)", ink:"var(--ink)", muted:"var(--muted)", sel:"var(--sel)", accent:"var(--accent)", done:"var(--done)", doing:"var(--doing)", wait:"var(--wait)", add:"var(--add)", del:"var(--del)", "add-strong":"var(--add-strong)", "del-strong":"var(--del-strong)" },
   fontFamily: { mono: ['"Cica"', '"JetBrains Mono"', "ui-monospace", "monospace"] },
   boxShadow: { float: "0 1px 2px rgb(0 0 0 / 0.16), 0 8px 24px -8px rgb(0 0 0 / 0.32)", overlay: "0 2px 4px rgb(0 0 0 / 0.16), 0 24px 48px -16px rgb(0 0 0 / 0.4)" },
 } } };
@@ -699,7 +699,108 @@ const MD_MERMAID = mk([
   ["text", "在庫を引き当ててから 30 分のうちに支払いが無ければ、引き当てを戻します。"],
 ]);
 const MD_MERMAID_TALL = MD_MERMAID.map((l) => (l.mermaid ? { ...l, mermaid: "tall" } : l));
-const CONV = mk([
+/* 差分の行の中で変わった部分の範囲。同じ変わりかたのかたまりの削除した行と追加した行をまとめて、
+   語や記号の区切りで比べ、変わった語や記号の文字の範囲を返す (features/diff-display.md) */
+const inlineSeg = new Intl.Segmenter("ja", { granularity: "word" });
+const inlineTokens = (s) => [...inlineSeg.segment(s)].map((x) => x.segment);
+function inlineLcsChanged(a, b) {
+  const n = a.length, m = b.length;
+  const aCh = new Array(n).fill(true), bCh = new Array(m).fill(true);
+  if (n === 0 || m === 0) return { aCh, bCh };
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1)
+    for (let j = m - 1; j >= 0; j -= 1)
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) { aCh[i] = false; bCh[j] = false; i += 1; j += 1; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i += 1;
+    else j += 1;
+  }
+  return { aCh, bCh };
+}
+function inlineRanges(tokens, changed) {
+  const merged = changed.slice();
+  for (let k = 1; k < tokens.length - 1; k += 1)
+    if (!merged[k] && /^\s+$/u.test(tokens[k]) && merged[k - 1] && merged[k + 1]) merged[k] = true;
+  const out = []; let start = -1, pos = 0;
+  for (let k = 0; k < tokens.length; k += 1) {
+    if (merged[k]) { if (start < 0) start = pos; }
+    else if (start >= 0) { out.push([start, pos]); start = -1; }
+    pos += tokens[k].length;
+  }
+  if (start >= 0) out.push([start, pos]);
+  return out;
+}
+function inlineDiffRanges(lines) {
+  const ranges = lines.map(() => []);
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].kind !== "del" && lines[i].kind !== "add") { i += 1; continue; }
+    let j = i;
+    while (j < lines.length && (lines[j].kind === "del" || lines[j].kind === "add")) j += 1;
+    const block = lines.slice(i, j);
+    const oldToks = [], oldAt = [], newToks = [], newAt = [];
+    block.forEach((l, k) => {
+      const toks = inlineTokens(l.text);
+      if (l.kind === "del") toks.forEach((t) => { oldToks.push(t); oldAt.push(k); });
+      else toks.forEach((t) => { newToks.push(t); newAt.push(k); });
+    });
+    const { aCh, bCh } = inlineLcsChanged(oldToks, newToks);
+    const oldBy = block.map(() => []), newBy = block.map(() => []);
+    oldToks.forEach((t, idx) => oldBy[oldAt[idx]].push(idx));
+    newToks.forEach((t, idx) => newBy[newAt[idx]].push(idx));
+    block.forEach((l, k) => {
+      if (l.kind === "del") ranges[i + k] = inlineRanges(oldBy[k].map((idx) => oldToks[idx]), oldBy[k].map((idx) => aCh[idx]));
+      else ranges[i + k] = inlineRanges(newBy[k].map((idx) => newToks[idx]), newBy[k].map((idx) => bCh[idx]));
+    });
+    i = j;
+  }
+  return ranges;
+}
+function withDiffSpans(lines) {
+  const out = lines.map((l) => ({ ...l }));
+  for (const l of out) if (l.details) l.details = withDiffSpans(l.details);
+  let i = 0;
+  while (i < out.length) {
+    if (out[i].k !== "del" && out[i].k !== "add") { i += 1; continue; }
+    let j = i;
+    while (j < out.length && (out[j].k === "del" || out[j].k === "add")) j += 1;
+    const block = out.slice(i, j);
+    const parsed = block.map((l) => { const m = /^(\s*\d+ )([+-])(.*)$/.exec(l.t); return { kind: l.k, text: m ? m[3] : l.t, prefix: m ? m[1].length + 1 : 0 }; });
+    const ranges = inlineDiffRanges(parsed);
+    block.forEach((l, k) => {
+      if (ranges[k].length) l.spans = ranges[k].map(([from, to]) => [parsed[k].prefix + from, parsed[k].prefix + to, `background-color: var(--${l.k === "add" ? "add" : "del"}-strong)`]);
+    });
+    i = j;
+  }
+  return out;
+}
+function SketchDiffRow({ kind, lineNo, sign, text, ranges }) {
+  const strong = kind === "add" ? "bg-add-strong" : kind === "del" ? "bg-del-strong" : "";
+  const parts = []; let pos = 0;
+  for (const [from, to] of ranges || []) {
+    if (from > pos) parts.push(text.slice(pos, from));
+    parts.push(<span key={from} className={strong}>{text.slice(from, to)}</span>);
+    pos = to;
+  }
+  if (pos < text.length) parts.push(text.slice(pos));
+  return (
+    <div className={`flex ${kind === "add" ? "bg-add" : kind === "del" ? "bg-del" : ""}`}>
+      <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">{lineNo || ""}</span>
+      <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{sign}{parts}</span>
+    </div>
+  );
+}
+function SketchDiffRows({ rows, mark }) {
+  const ranges = inlineDiffRanges(rows.map((r) => ({ kind: r.kind, text: r.text })));
+  return (
+    <div {...(mark ? { "data-sketch-change": mark } : {})} className="border-y border-line font-mono text-[12px] leading-6">
+      {rows.map((r, n) => <SketchDiffRow key={n} kind={r.kind} lineNo={r.lineNo} sign={r.sign} text={r.text} ranges={ranges[n]} />)}
+    </div>
+  );
+}
+const CONV = withDiffSpans(mk([
   ["you", "あなた"],
   ["text", "予約 API を作りたい。まず必要な機能を整理して。"],
   ["ai", "AI"],
@@ -728,9 +829,9 @@ const CONV = mk([
   ["text", "引き当ての期限は 30 分とし、過ぎたら自動で戻します。", { id: "limit" }],
   ["tool", "", { groupKey: "convedit", count: "1 件", details: mk([
     ["tool", "● Update(docs/design/features/stock.md)  追加 2 行、削除 1 行", { go: { s: "file", file: "docs/design/features/stock.md" } }],
-    ["del", "  12 - 在庫は出荷時に減らす。"],
-    ["add", "  12 + 在庫は予約の作成時に引き当て、出荷時に減らす。"],
-    ["add", "  13 + 引き当ては 30 分で期限切れになる。"],
+    ["del", "  12 - 在庫は出荷時に減らす。", { change: "0:差分の行" }],
+    ["add", "  12 + 在庫は予約の作成時に引き当て、出荷時に減らす。", { change: "0:差分の行" }],
+    ["add", "  13 + 引き当ては 30 分で期限切れになる。", { change: "0:差分の行" }],
   ]) }],
   ["text", "決めてほしいことが 2 つあります。"],
   ["ask", "Q1. 期限切れの引き当てを戻す方法はどちらにしますか?", { id: "q1" }],
@@ -739,7 +840,7 @@ const CONV = mk([
   ["action", "選択肢にない (自由に書く)", { act: "answer", d: "選ぶと入力欄が開く", qplain: true, group: "q1:2" }],
   ["ask", "Q2. 期限の 30 分は、設定で変えられるようにしますか?", { id: "q2" }],
   ["action", "回答を書く", { act: "answer", d: "入力欄が開く", qplain: true, group: "q2:0" }],
-]);
+]));
 /* 質問の画面だけを見せる短い会話。確認点の画像を撮るときに使う */
 const QUESTION_DEMO = mk([
   ["ai", "AI"],
@@ -1172,7 +1273,7 @@ const IMPROVEMENTS = [
       { title: "商品検索を速くする", from: 40, to: 112, agent: null, note: "開発者が「索引を見て」と指摘した" },
     ],
     files: [
-      { path: "harness/agents/review-impl.md", st: "変更", add: 0, del: 2, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["del", "  59 - - 揃っていなければ medium で指摘する"]] },
+      { path: "harness/agents/review-impl.md", st: "変更", add: 1, del: 1, rows: [["del", "  58 - - コメントと識別子の言語が、リポジトリの主な言語と揃っているか"], ["add", "  58 + - コメントと識別子の言語が、リポジトリの主な言語と、コメントの書き方の決まりに揃っているか"]] },
       { path: "harness/guidelines/core/db.md", st: "新しいファイル", add: 4, del: 0, rows: [["add", "   1 + # DB のクエリ"], ["add", "   3 + 検索・並び替え・絞り込みを足すときは、EXPLAIN の結果を設計書に貼り、使う索引と全件の走査 (SCAN) が出ていないかを確かめる。索引が無いまま実装すると、本番のデータで遅くなる。"], ["add", "   7 + - 足すクエリごとに、使う索引を書く"], ["add", "  12 + - 実行計画に全件の走査 (SCAN) が出ていないか"]] },
     ],
     comments: [
@@ -1397,7 +1498,7 @@ function ImprovementsProgressPage({ demo, open }) {
  * AI が返信して差分を直す。承認は改善案のカードのボタン (採用する / 却下する)、反映は操作の欄の確認 (はい (y) / いいえ (n)) で行う。
  * ================================================================== */
 const IMP_CONV = IMPROVEMENTS.filter((x) => x.id !== "i5");
-const IMP_CONV_QUOTE58 = ["コメントと識別子の言語が、リポジトリの主な言語と揃っているか", "揃っていなければ medium で指摘する"];
+const IMP_CONV_QUOTE58 = ["コメントと識別子の言語が、リポジトリの主な言語と、コメントの書き方の決まりに揃っているか"];
 const IMP_CONV_FILE = [
   ["ctx", 51, "## レビューの観点"],
   ["ctx", 52, "- 仕様と食い違う点を優先して指摘する"],
@@ -1407,10 +1508,10 @@ const IMP_CONV_FILE = [
   ["ctx", 56, ""],
   ["ctx", 57, "- 指摘は行番号と理由を添える"],
   ["del", 58, "- コメントと識別子の言語が、リポジトリの主な言語と揃っているか"],
-  ["del", 59, "- 揃っていなければ medium で指摘する"],
-  ["ctx", 58, "- 日本語のコメントは、リポジトリの主な言語に合わせる"],
-  ["ctx", 59, "- 指摘の重大さは high / medium / low で示す"],
-  ["ctx", 60, "### 報告"],
+  ["add", 58, "- コメントと識別子の言語が、リポジトリの主な言語と、コメントの書き方の決まりに揃っているか"],
+  ["ctx", 59, "- 日本語のコメントは、リポジトリの主な言語に合わせる"],
+  ["ctx", 60, "- 指摘の重大さは high / medium / low で示す"],
+  ["ctx", 61, "### 報告"],
 ];
 const impCBtn = "inline-flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-1 text-[13px] font-medium";
 const impCBtnMain = "inline-flex items-center gap-2 rounded-md border border-accent bg-accent px-3 py-1 text-[13px] font-bold text-white";
@@ -1522,14 +1623,10 @@ function ImpCaution({ x, className = "" }) {
   );
 }
 function ImpCDiffRows({ rows }) {
+  const ranges = inlineDiffRanges(rows.map((r) => ({ kind: r.kind, text: r.text })));
   return (
-    <div className="border-y border-line font-mono text-[12px] leading-6">
-      {rows.map((r, n) => (
-        <div key={n} className={`flex ${r.kind === "add" ? "bg-add" : r.kind === "del" ? "bg-del" : ""}`}>
-          <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">{r.lineNo || ""}</span>
-          <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{r.sign}{r.text}</span>
-        </div>
-      ))}
+    <div data-sketch-change="improvements-wrap:差分の行" className="border-y border-line font-mono text-[12px] leading-6">
+      {rows.map((r, n) => <SketchDiffRow key={n} kind={r.kind} lineNo={r.lineNo} sign={r.sign} text={r.text} ranges={ranges[n]} />)}
     </div>
   );
 }
@@ -7299,9 +7396,21 @@ function Phone() {
                   <p className="truncate font-mono text-xs font-bold select-none">docs/design/features/stock.md</p>
                   <div className="overflow-x-auto font-mono text-xs whitespace-pre">
                     <div className="w-max min-w-full">
-                      <div className="bg-del">12 - 在庫は出荷時に減らす。</div>
-                      <div className="bg-add">12 + 在庫は予約の作成時に引き当て、出荷時に減らす。</div>
-                      <div className="bg-add">13 + 引き当ては 30 分で期限切れになる。</div>
+                      {(() => {
+                        const rows = [
+                          { kind: "del", no: "12", sign: "-", text: "在庫は出荷時に減らす。" },
+                          { kind: "add", no: "12", sign: "+", text: "在庫は予約の作成時に引き当て、出荷時に減らす。" },
+                          { kind: "add", no: "13", sign: "+", text: "引き当ては 30 分で期限切れになる。" },
+                        ];
+                        const ranges = inlineDiffRanges(rows);
+                        return rows.map((r, n) => {
+                          const strong = r.kind === "add" ? "bg-add-strong" : "bg-del-strong";
+                          const parts = []; let pos = 0;
+                          for (const [from, to] of ranges[n]) { if (from > pos) parts.push(r.text.slice(pos, from)); parts.push(<span key={from} className={strong}>{r.text.slice(from, to)}</span>); pos = to; }
+                          if (pos < r.text.length) parts.push(r.text.slice(pos));
+                          return <div key={n} className={r.kind === "add" ? "bg-add" : "bg-del"}>{r.no} {r.sign} {parts}</div>;
+                        });
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -7458,20 +7567,21 @@ function Phone() {
           if (x.loosens) parts.push(`検証を緩める変更を含む。AI が示した根拠: ${x.loosens}`);
           return parts.join("\n");
         };
-        const PhoneDiffRows = ({ f }) => (
-          <div className="border-y border-line font-mono text-[12px] leading-6">
-            {(f.rows || []).map(([k, t], n) => {
-              const m = /^\s*(\d+) (.*)$/.exec(t);
-              return (
-                <div key={n} className={`flex ${k === "add" ? "bg-add" : k === "del" ? "bg-del" : ""}`}>
-                  <span className="w-12 shrink-0 pr-2 text-right text-muted select-none">{m ? m[1] : ""}</span>
-                  <span className="min-w-0 flex-1 pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{m ? m[2] : t.trim()}</span>
-                </div>
-              );
-            })}
-            {f.rest ? <button type="button" className="block w-full border-t border-line px-4 py-2 text-left font-sans text-[13px] text-accent">残り {f.rest} 行を開く</button> : null}
-          </div>
-        );
+        const PhoneDiffRows = ({ f }) => {
+          const rows = (f.rows || []).map(([k, t]) => {
+            const m = /^\s*(\d+) (.*)$/.exec(t);
+            const rest = m ? m[2] : t.trim();
+            const marked = rest[0] === "+" || rest[0] === "-";
+            return { kind: k === "add" ? "add" : k === "del" ? "del" : "ctx", lineNo: m ? m[1] : "", sign: marked ? rest[0] : " ", text: marked ? rest.slice(1) : rest };
+          });
+          const ranges = inlineDiffRanges(rows);
+          return (
+            <div data-sketch-change="improvements-wrap:差分の行" className="border-y border-line font-mono text-[12px] leading-6">
+              {rows.map((r, n) => <SketchDiffRow key={n} kind={r.kind} lineNo={r.lineNo} sign={r.sign} text={r.text} ranges={ranges[n]} />)}
+              {f.rest ? <button type="button" className="block w-full border-t border-line px-4 py-2 text-left font-sans text-[13px] text-accent">残り {f.rest} 行を開く</button> : null}
+            </div>
+          );
+        };
         return (<>
         <Top title="改善案" />
         <div className="flex flex-wrap gap-x-2 border-b border-line px-4 py-2 text-[12px] text-muted tabular-nums">
@@ -8344,6 +8454,7 @@ const SKETCH_VIEWS = {
   "pc-windows--resize-right": pc(CONV_V, "timeline", { keep: { "pc.rightW": 38 }, once: { "pc.focus": "right", "pc.mode": "RESIZE" } }),
   "pc-conv--tree-closed": pc({ s: "conv", project: "shop-api", conv: 1, tab: 0 }, null, { keep: { "pc.treeOpen": false } }),
   "pc-conv--tool-images-open": pc(CONV_V, null, { once: { "pc.bufferDemo": "normal", "pc.openResults": { convtools: true, screenshot: true } } }),
+  "pc-conv--diff-open": pc(CONV_V, null, { once: { "pc.openResults": { convedit: true } } }),
   "pc-conv--tool-results": pc(CONV_V, null, { once: { "pc.toolResults": true } }),
   "pc-conv--link-read": { width: 720, link: { active: false } },
   "pc-conv--link-cursor": { width: 720, link: { active: true } },
@@ -9171,6 +9282,7 @@ function App() {
 }
 createRoot(document.getElementById("root")).render(statsSample ? <StatsSample {...statsSample} /> : threadSample ? <ThreadUiSample {...threadSample} /> : linkSample ? <LinkSample {...linkSample} /> : foldSample ? <MarkdownFoldSample {...foldSample} /> : <App />);
 </script>
+
 </body>
 </html>
 <!-- ui-sketch: finalized -->

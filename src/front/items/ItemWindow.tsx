@@ -149,6 +149,16 @@ function Columns({
   });
 }
 
+function strongText(
+  line: LineInfo,
+): { ranges: NonNullable<LineInfo["diffRanges"]>; className: string } | undefined {
+  if (!line.diffRanges?.length || (line.kind !== "add" && line.kind !== "del")) return undefined;
+  return {
+    ranges: line.diffRanges,
+    className: line.kind === "add" ? "bg-add-strong" : "bg-del-strong",
+  };
+}
+
 function rowClass(line: LineInfo, side: BufferSide): string {
   const classes: string[] = [];
   switch (line.kind) {
@@ -338,7 +348,7 @@ const Row = memo(function Row({
         ) : line.cols ? (
           <Columns line={line} def={def} query={query} />
         ) : (
-          highlighted(line.text, query)
+          highlighted(line.text, query, strongText(line))
         )}
       </div>
     );
@@ -1187,7 +1197,7 @@ export function ItemWindow({
               <div className="item-text min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-pre">
                 {line.node
                   ? line.node(partMarker(line.text, model.highlight))
-                  : highlighted(line.text, model.highlight)}
+                  : highlighted(line.text, model.highlight, strongText(line))}
               </div>
             </div>
           );

@@ -13,6 +13,7 @@ import {
 } from "./line";
 import { menuRun } from "./menu";
 import {
+  ADD_STRONG,
   AI_BULLET,
   BAND_AI,
   BAND_FIRST,
@@ -21,6 +22,7 @@ import {
   CLICKABLE,
   COLUMN,
   COLUMN_HANG,
+  DEL_STRONG,
   KIND_CLASS,
   LINK_CLASS,
   MENU,
@@ -490,6 +492,31 @@ function menuDecorations(
   return ranges;
 }
 
+type TextSpan = { from: number; to: number };
+
+function clipSpan(span: TextSpan, length: number): TextSpan | null {
+  const from = Math.max(0, Math.min(length, span.from));
+  const to = Math.max(from, Math.min(length, span.to));
+  return to > from ? { from, to } : null;
+}
+
+function withoutSpans(span: TextSpan, holes: readonly TextSpan[]): TextSpan[] {
+  let pieces = [span];
+  for (const hole of holes) {
+    const next: TextSpan[] = [];
+    for (const piece of pieces) {
+      if (hole.to <= piece.from || hole.from >= piece.to) {
+        next.push(piece);
+        continue;
+      }
+      if (hole.from > piece.from) next.push({ from: piece.from, to: hole.from });
+      if (hole.to < piece.to) next.push({ from: hole.to, to: piece.to });
+    }
+    pieces = next;
+  }
+  return pieces;
+}
+
 export function buildDecorations(
   state: EditorState,
   lines: LineInfo[],
@@ -547,18 +574,32 @@ export function buildDecorations(
         }).range(docLine.to),
       );
 
-    if (line.highlights && line.noHighlight !== true)
-      for (const span of line.highlights) {
-        const from = Math.max(0, Math.min(docLine.length, span.from));
-        const to = Math.max(from, Math.min(docLine.length, span.to));
-        if (to > from)
+    const searchSpans =
+      line.highlights && line.noHighlight !== true
+        ? line.highlights
+            .map((span) => clipSpan(span, docLine.length))
+            .filter((span): span is TextSpan => span !== null)
+        : [];
+    const strongClass = line.kind === "add" ? ADD_STRONG : line.kind === "del" ? DEL_STRONG : null;
+    if (strongClass !== null && line.diffRanges)
+      for (const span of line.diffRanges) {
+        const clipped = clipSpan(span, docLine.length);
+        if (clipped === null) continue;
+        for (const piece of withoutSpans(clipped, searchSpans))
           ranges.push(
-            Decoration.mark({ class: SEARCH_HIGHLIGHT }).range(
-              docLine.from + from,
-              docLine.from + to,
+            Decoration.mark({ class: strongClass }).range(
+              docLine.from + piece.from,
+              docLine.from + piece.to,
             ),
           );
       }
+    for (const span of searchSpans)
+      ranges.push(
+        Decoration.mark({ class: SEARCH_HIGHLIGHT }).range(
+          docLine.from + span.from,
+          docLine.from + span.to,
+        ),
+      );
 
     if (line.kind === "output" && line.ansi)
       for (const span of line.ansi)
